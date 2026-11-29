@@ -151,6 +151,27 @@ export interface KettuStrings {
   youColorMode: string;
   youOn: string;
   youOff: string;
+
+  // Device name dialog & About page (Kettu for Android EditDeviceNameDialog / AboutSettingsSubScreen)
+  deviceNameDialogTitle: string;
+  deviceNameDialogHint: string;
+  deviceNameUpdated: string;
+  actionSave: string;
+  actionCancel: string;
+  actionDone: string;
+  actionCopied: string;
+  aboutTitle: string;
+  aboutAppLine: string;
+  aboutSoftwareUpdate: string;
+  aboutUpToDate: string;
+  aboutUpToDateHint: string;
+  aboutWebsite: string;
+  aboutPrivacy: string;
+  aboutLicenses: string;
+  aboutTrademarkNote: string;
+  aboutDiagnostics: string;
+  aboutDiagnosticsNote: string;
+  aboutCopyDiagnostics: string;
 }
 
 const EN_STRINGS: KettuStrings = {
@@ -293,6 +314,26 @@ const EN_STRINGS: KettuStrings = {
   youColorMode: 'Color mode',
   youOn: 'On',
   youOff: 'Off',
+
+  deviceNameDialogTitle: 'Device name',
+  deviceNameDialogHint: 'Computers you pair with from now on will display this name.',
+  deviceNameUpdated: 'Device name updated',
+  actionSave: 'Save',
+  actionCancel: 'Cancel',
+  actionDone: 'Done',
+  actionCopied: 'Copied',
+  aboutTitle: 'About',
+  aboutAppLine: 'Kettu for HarmonyOS',
+  aboutSoftwareUpdate: 'Software Update',
+  aboutUpToDate: 'Up to date',
+  aboutUpToDateHint: '%s is the latest release. Tap to recheck.',
+  aboutWebsite: 'Website',
+  aboutPrivacy: 'Privacy',
+  aboutLicenses: 'Open source licenses',
+  aboutTrademarkNote: 'Agent names and marks are trademarks of their respective owners.',
+  aboutDiagnostics: 'Diagnostics',
+  aboutDiagnosticsNote: 'Includes app version, device model, and connection mode only—never keys or session contents.',
+  aboutCopyDiagnostics: 'Copy diagnostic info',
 };
 
 const ZH_STRINGS: KettuStrings = {
@@ -435,6 +476,26 @@ const ZH_STRINGS: KettuStrings = {
   youColorMode: '颜色模式',
   youOn: '开启',
   youOff: '关闭',
+
+  deviceNameDialogTitle: '修改设备名称',
+  deviceNameDialogHint: '新配对的电脑将在设备列表中显示此名称。',
+  deviceNameUpdated: '设备名称已更新',
+  actionSave: '保存',
+  actionCancel: '取消',
+  actionDone: '完成',
+  actionCopied: '已复制',
+  aboutTitle: '关于',
+  aboutAppLine: 'Kettu 鸿蒙版',
+  aboutSoftwareUpdate: '软件更新',
+  aboutUpToDate: '已是最新版本',
+  aboutUpToDateHint: '当前为最新正式版 %s，点击重新检查',
+  aboutWebsite: '官方网站',
+  aboutPrivacy: '隐私',
+  aboutLicenses: '开源协议与致谢',
+  aboutTrademarkNote: '各智能体品牌名称与商标归其各自所有者所有。',
+  aboutDiagnostics: '诊断信息',
+  aboutDiagnosticsNote: '仅包含应用版本、系统型号与连接模式摘要，不含任何密钥或聊天内容。',
+  aboutCopyDiagnostics: '拷贝诊断信息',
 };
 
 export function stringsFor(lang: AppLanguage): KettuStrings {

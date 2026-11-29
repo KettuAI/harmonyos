@@ -69,6 +69,8 @@ export class AppStore {
   // The GitHub star card on the You screen, dismissed for the rest of the run.
   starDismissed: boolean = false;
   activeSessionId: string | null = null;
+  // User-chosen device name shown to paired computers; null falls back to the device model.
+  chosenDeviceName: string | null = null;
 
   pairing: PairingFlowState = {
     active: false,

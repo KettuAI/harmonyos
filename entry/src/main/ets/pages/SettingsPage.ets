@@ -1,21 +1,29 @@
 // "You" settings screen ported from Kettu for Android YouScreen: sign-in prompt, GitHub star card,
-// Computers, This device, Connection and About & Support groups, plus the Appearance and Language
-// sub pages. Rows that lead to features the HarmonyOS app does not have yet show a toast.
+// Computers, This device, Connection and About & Support groups, plus the Appearance, Language and
+// About sub pages. Rows that lead to features the HarmonyOS app does not have yet show a toast.
 
 import { common } from '@kit.AbilityKit';
-import { deviceInfo } from '@kit.BasicServicesKit';
+import { deviceInfo, pasteboard } from '@kit.BasicServicesKit';
 import type { HostSummary } from '@kettu/kit';
 import type { AppStore, LanguagePreference, ThemePreference } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
-import { KettuType, scaledFont, TEXT_SCALE_STEPS } from '../theme/Typography';
+import { KettuType, MONO_FONT_FAMILY, scaledFont, TEXT_SCALE_STEPS } from '../theme/Typography';
 import { KettuButton } from '../components/KettuControls';
 import { KettuIcon } from '../components/KettuIcon';
 
-export type YouSubPage = 'none' | 'appearance' | 'language';
+export type YouSubPage = 'none' | 'appearance' | 'language' | 'about';
 
 const KETTU_GITHUB_URL: string = 'https://github.com/KettuAI/Kettu';
+const KETTU_WEBSITE_URL: string = 'https://www.kettu.sh';
+const KETTU_PRIVACY_URL: string = 'https://www.kettu.sh/privacy/';
 const APP_VERSION: string = '0.0.1';
+const APP_VERSION_CODE: number = 1;
+
+interface LicenseEntry {
+  name: string;
+  license: string;
+}
 
 @Component
 export struct SettingsPage {
@@ -26,6 +34,9 @@ export struct SettingsPage {
   onOpenHosts: () => void = () => {};
   onAddComputer: () => void = () => {};
   @Link subPage: YouSubPage;
+  @State editingDeviceName: boolean = false;
+  @State deviceNameDraft: string = '';
+  @State showingLicenses: boolean = false;
 
   private isZh(): boolean {
     return this.strings.youTitle === '你';
@@ -37,6 +48,9 @@ export struct SettingsPage {
     }
     if (this.subPage === 'language') {
       return this.strings.settingsLanguage;
+    }
+    if (this.subPage === 'about') {
+      return this.strings.aboutTitle;
     }
     return this.strings.youTitle;
   }
@@ -53,9 +67,19 @@ export struct SettingsPage {
     this.toast(this.isZh() ? '鸿蒙版暂未支持' : 'Not available on HarmonyOS yet');
   }
 
-  private deviceName(): string {
+  private openExternal(url: string): void {
+    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    void ctx.openLink(url).catch(() => {});
+  }
+
+  // The factory model name, the fallback shown in the field and to paired computers.
+  private defaultDeviceName(): string {
     const name = deviceInfo.marketName;
     return name !== undefined && name.length > 0 ? name : deviceInfo.productModel;
+  }
+
+  private effectiveDeviceName(): string {
+    return this.store.chosenDeviceName ?? this.defaultDeviceName();
   }
 
   private themeLabel(pref: ThemePreference): string {
@@ -78,6 +102,50 @@ export struct SettingsPage {
     return this.strings.languageSystem;
   }
 
+  private appearanceKey(): string {
+    if (this.store.themePreference === 'light') {
+      return 'light';
+    }
+    if (this.store.themePreference === 'dark') {
+      return 'dark';
+    }
+    return 'system';
+  }
+
+  private abi(): string {
+    const list = deviceInfo.abiList;
+    if (list === undefined || list.length === 0) {
+      return 'unknown';
+    }
+    return list.split(',')[0].trim();
+  }
+
+  // Android AboutSettingsSubScreen buildDiagnosticsSummary: version & device facts, never secrets.
+  private diagnosticsSummary(): string {
+    const lines: string[] = [];
+    lines.push(`Kettu for HarmonyOS v${APP_VERSION} (${APP_VERSION_CODE})`);
+    lines.push(`Device: ${deviceInfo.manufacture} ${deviceInfo.productModel}`);
+    lines.push(`OS: ${deviceInfo.osFullName} (API ${deviceInfo.sdkApiVersion})`);
+    lines.push(`ABI: ${this.abi()}`);
+    lines.push(`Language: ${this.store.languagePreference} | Appearance: ${this.appearanceKey()}`);
+    lines.push(`Local mode: true | Relay enabled: true`);
+    lines.push(`Signed in: false`);
+    lines.push(`Paired computers: ${this.store.hosts.length}`);
+    return lines.join('\n');
+  }
+
+  private copyDiagnostics(): void {
+    try {
+      const board = pasteboard.getSystemPasteboard();
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, this.diagnosticsSummary());
+      board.setData(data).then(() => {
+        this.toast(this.strings.actionCopied);
+      }).catch(() => {});
+    } catch (e) {
+      // Clipboard unavailable; nothing to copy.
+    }
+  }
+
   // Back from a sub page first, then out of the screen. Index does the same for the system back.
   private handleBack(): void {
     if (this.subPage !== 'none') {
@@ -88,26 +156,39 @@ export struct SettingsPage {
   }
 
   build() {
-    Column() {
-      this.TopBar();
-      Scroll() {
-        Column({ space: 20 }) {
-          if (this.subPage === 'appearance') {
-            this.AppearanceContent();
-          } else if (this.subPage === 'language') {
-            this.LanguageContent();
-          } else {
-            this.YouContent();
+    Stack() {
+      Column() {
+        this.TopBar();
+        Scroll() {
+          Column({ space: 20 }) {
+            if (this.subPage === 'appearance') {
+              this.AppearanceContent();
+            } else if (this.subPage === 'language') {
+              this.LanguageContent();
+            } else if (this.subPage === 'about') {
+              this.AboutContent();
+            } else {
+              this.YouContent();
+            }
           }
+          .width('100%')
+          .padding({ left: 16, right: 16, top: 14, bottom: 36 });
         }
+        .layoutWeight(1)
         .width('100%')
-        .padding({ left: 16, right: 16, top: 14, bottom: 36 });
+        .align(Alignment.Top)
+        .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring);
       }
-      .layoutWeight(1)
       .width('100%')
-      .align(Alignment.Top)
-      .scrollBar(BarState.Off)
-      .edgeEffect(EdgeEffect.Spring);
+      .height('100%');
+
+      if (this.editingDeviceName) {
+        this.DeviceNameDialog();
+      }
+      if (this.showingLicenses) {
+        this.LicensesDialog();
+      }
     }
     .width('100%')
     .height('100%')
@@ -214,7 +295,7 @@ export struct SettingsPage {
           });
           this.RowDivider();
           this.ItemRow('info', this.strings.youAbout, APP_VERSION, () => {
-            this.toast(`Kettu for HarmonyOS ${APP_VERSION} · ${this.strings.settingsEncryptionNote}`);
+            this.subPage = 'about';
           });
       }
       .groupCard();
@@ -287,8 +368,9 @@ export struct SettingsPage {
 
   @Builder
   private DeviceRows() {
-    this.ItemRow('phone', this.strings.youName, this.deviceName(), () => {
-      this.comingSoon();
+    this.ItemRow('phone', this.strings.youName, this.effectiveDeviceName(), () => {
+      this.deviceNameDraft = this.effectiveDeviceName();
+      this.editingDeviceName = true;
     });
     this.RowDivider();
     this.ItemRow('bell', this.strings.youNotifications, this.strings.youOff, () => {
@@ -334,6 +416,266 @@ export struct SettingsPage {
     this.ItemRow('database', this.strings.youStorage, '0 B', () => {
       this.comingSoon();
     });
+  }
+
+  // ============================================================================
+  // About sub page (Android AboutSettingsSubScreen): brand hero, software update,
+  // website/GitHub/privacy/licenses links, diagnostics copy card.
+  // ============================================================================
+
+  @Builder
+  private AboutContent() {
+    // 1. Brand hero: app icon, name, version/build and OS line.
+    Column() {
+      Image($r('app.media.startIcon'))
+        .width(88)
+        .height(88)
+        .borderRadius(22)
+        .shadow({ radius: 18, color: '#26000000', offsetY: 7 });
+      Text(this.strings.aboutAppLine)
+        .fontSize(scaledFont(21, this.store.textSizeIndex))
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.palette.ink)
+        .margin({ top: 14 });
+      Text(`v${APP_VERSION} (${APP_VERSION_CODE})`)
+        .fontSize(scaledFont(14, this.store.textSizeIndex))
+        .fontFamily(MONO_FONT_FAMILY)
+        .fontColor(this.palette.ink3)
+        .margin({ top: 3 });
+      Text(`${deviceInfo.osFullName} · API ${deviceInfo.sdkApiVersion}`)
+        .fontSize(scaledFont(KettuType.facts.size, this.store.textSizeIndex))
+        .fontColor(this.palette.faint)
+        .margin({ top: 2 });
+    }
+    .width('100%')
+    .padding({ top: 10, bottom: 10 });
+
+    // 1.5 Software update card. There is no update service on HarmonyOS yet, so it
+    // always reads "up to date"; tapping rechecks, which is a no-op toast for now.
+    Column() {
+      this.GroupHeader(this.strings.aboutSoftwareUpdate);
+      Column() {
+        this.CardRow('refresh', this.strings.aboutUpToDate,
+          this.strings.aboutUpToDateHint.replace('%s', `v${APP_VERSION}`),
+          '', 'chevron', () => {
+            this.toast(this.strings.aboutUpToDate);
+          });
+      }
+      .groupCard();
+    }
+    .width('100%');
+
+    // 2. Website, GitHub, privacy and open source licenses.
+    Column() {
+      Column() {
+        this.CardRow('globe', this.strings.aboutWebsite, 'kettu.sh', '', 'external', () => {
+          this.openExternal(KETTU_WEBSITE_URL);
+        });
+        this.RowDivider();
+        this.CardRow('github', 'GitHub', 'KettuAI/Kettu', '', 'external', () => {
+          this.openExternal(KETTU_GITHUB_URL);
+        });
+        this.RowDivider();
+        this.CardRow('shield', this.strings.aboutPrivacy, '', '', 'external', () => {
+          this.openExternal(KETTU_PRIVACY_URL);
+        });
+        this.RowDivider();
+        this.CardRow('doc', this.strings.aboutLicenses, '', '', 'chevron', () => {
+          this.showingLicenses = true;
+        });
+      }
+      .groupCard();
+      this.GroupFooter('© 2026 Kettu');
+    }
+    .width('100%');
+
+    // 3. Diagnostics card with a copy-to-clipboard button.
+    Column() {
+      this.GroupHeader(this.strings.aboutDiagnostics);
+      Column() {
+        Text(this.diagnosticsSummary())
+          .fontSize(scaledFont(12, this.store.textSizeIndex))
+          .lineHeight(scaledFont(18, this.store.textSizeIndex))
+          .fontFamily(MONO_FONT_FAMILY)
+          .fontColor(this.palette.ink2)
+          .width('100%')
+          .padding(10)
+          .borderRadius(10)
+          .backgroundColor(this.palette.codeBlock)
+          .border({ width: 0.5, color: this.palette.line });
+        KettuButton({
+          text: this.strings.aboutCopyDiagnostics,
+          icon: 'copy',
+          palette: this.palette,
+          textSizeIndex: this.store.textSizeIndex,
+          onTap: () => {
+            this.copyDiagnostics();
+          },
+        })
+          .margin({ top: 12 });
+      }
+      .padding(14)
+      .groupCard();
+      this.GroupFooter(this.strings.aboutDiagnosticsNote);
+    }
+    .width('100%');
+  }
+
+  // ============================================================================
+  // Dialogs
+  // ============================================================================
+
+  // Android EditDeviceNameDialog: title, hint, rounded text field, Cancel / Save.
+  @Builder
+  private DeviceNameDialog() {
+    Stack() {
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor(this.palette.scrim)
+        .onClick(() => {
+          this.editingDeviceName = false;
+        });
+      Column({ space: 10 }) {
+        Text(this.strings.deviceNameDialogTitle)
+          .fontSize(scaledFont(18, this.store.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink)
+          .width('100%');
+        Text(this.strings.deviceNameDialogHint)
+          .fontSize(scaledFont(KettuType.facts.size, this.store.textSizeIndex))
+          .lineHeight(scaledFont(KettuType.facts.lineHeight, this.store.textSizeIndex))
+          .fontColor(this.palette.ink3)
+          .width('100%');
+        TextInput({ placeholder: this.defaultDeviceName(), text: this.deviceNameDraft })
+          .width('100%')
+          .height(44)
+          .fontSize(scaledFont(16, this.store.textSizeIndex))
+          .fontColor(this.palette.ink)
+          .placeholderColor(this.palette.faint)
+          .backgroundColor(this.palette.subtle)
+          .borderRadius(10)
+          .border({ width: 0.5, color: this.palette.line })
+          .padding({ left: 12, right: 12 })
+          .maxLength(64)
+          .margin({ top: 4 })
+          .onChange((val: string) => {
+            this.deviceNameDraft = val;
+          });
+        Row() {
+          Blank();
+          Text(this.strings.actionCancel)
+            .fontSize(scaledFont(15, this.store.textSizeIndex))
+            .fontColor(this.palette.ink2)
+            .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+            .onClick(() => {
+              this.editingDeviceName = false;
+            });
+          Text(this.strings.actionSave)
+            .fontSize(scaledFont(15, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.deviceNameDraft.trim().length > 0 ? this.palette.control : this.palette.disabled)
+            .padding({ left: 16, right: 4, top: 10, bottom: 10 })
+            .onClick(() => {
+              const cleaned = this.deviceNameDraft.trim();
+              if (cleaned.length === 0) {
+                return;
+              }
+              this.store.chosenDeviceName = cleaned === this.defaultDeviceName() ? null : cleaned;
+              this.editingDeviceName = false;
+              this.toast(this.strings.deviceNameUpdated);
+            });
+        }
+        .width('100%')
+        .margin({ top: 8 });
+      }
+      .width('86%')
+      .constraintSize({ maxWidth: 340 })
+      .padding({ left: 20, right: 20, top: 20, bottom: 12 })
+      .borderRadius(24)
+      .backgroundColor(this.palette.card)
+      .shadow({ radius: 24, color: '#33000000', offsetY: 8 })
+      .onClick(() => {
+        // Swallow taps so they never reach the scrim dismiss layer.
+      });
+    }
+    .width('100%')
+    .height('100%');
+  }
+
+  // Android licenses AlertDialog: library / license rows plus the trademark note.
+  @Builder
+  private LicensesDialog() {
+    Stack() {
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor(this.palette.scrim)
+        .onClick(() => {
+          this.showingLicenses = false;
+        });
+      Column({ space: 9 }) {
+        Text(this.strings.aboutLicenses)
+          .fontSize(scaledFont(18, this.store.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink)
+          .width('100%')
+          .margin({ bottom: 4 });
+        ForEach(this.licenseEntries(), (entry: LicenseEntry) => {
+          Row() {
+            Text(entry.name)
+              .fontSize(scaledFont(KettuType.facts.size, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink)
+              .layoutWeight(1)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
+            Text(entry.license)
+              .fontSize(scaledFont(12, this.store.textSizeIndex))
+              .fontFamily(MONO_FONT_FAMILY)
+              .fontColor(this.palette.ink3);
+          }
+          .width('100%');
+        }, (entry: LicenseEntry) => entry.name);
+        Text(this.strings.aboutTrademarkNote)
+          .fontSize(scaledFont(KettuType.tag.size, this.store.textSizeIndex))
+          .fontColor(this.palette.faint)
+          .width('100%')
+          .margin({ top: 4 });
+        Row() {
+          Blank();
+          Text(this.strings.actionDone)
+            .fontSize(scaledFont(15, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.control)
+            .padding({ left: 16, right: 4, top: 10, bottom: 10 })
+            .onClick(() => {
+              this.showingLicenses = false;
+            });
+        }
+        .width('100%')
+        .margin({ top: 6 });
+      }
+      .width('86%')
+      .constraintSize({ maxWidth: 340 })
+      .padding({ left: 20, right: 20, top: 20, bottom: 12 })
+      .borderRadius(24)
+      .backgroundColor(this.palette.card)
+      .shadow({ radius: 24, color: '#33000000', offsetY: 8 })
+      .onClick(() => {
+        // Swallow taps so they never reach the scrim dismiss layer.
+      });
+    }
+    .width('100%')
+    .height('100%');
+  }
+
+  private licenseEntries(): LicenseEntry[] {
+    return [
+      { name: 'OpenHarmony SDK', license: 'Apache-2.0' },
+      { name: 'JetBrains Mono & Source Serif 4', license: 'OFL-1.1' },
+      { name: 'Hugeicons', license: 'MIT' },
+    ];
   }
 
   @Builder
@@ -423,8 +765,7 @@ export struct SettingsPage {
         palette: this.palette,
         textSizeIndex: this.store.textSizeIndex,
         onTap: () => {
-          const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
-          void ctx.openLink(KETTU_GITHUB_URL).catch(() => {});
+          this.openExternal(KETTU_GITHUB_URL);
         },
       });
     }
@@ -524,6 +865,18 @@ export struct SettingsPage {
       .width('100%');
   }
 
+  // Android SettingsGroupSection footer: small note centered under the card.
+  @Builder
+  private GroupFooter(footer: string) {
+    Text(footer)
+      .fontSize(scaledFont(12, this.store.textSizeIndex))
+      .lineHeight(scaledFont(17, this.store.textSizeIndex))
+      .fontColor(this.palette.faint)
+      .textAlign(TextAlign.Center)
+      .padding({ left: 12, right: 12, top: 8 })
+      .width('100%');
+  }
+
   @Styles
   groupCard() {
     .width('100%')
@@ -544,26 +897,47 @@ export struct SettingsPage {
   // Android SettingsItemRow with icon, title, value and chevron.
   @Builder
   private ItemRow(icon: string, title: string, value: string, action: () => void) {
+    this.CardRow(icon, title, '', value, 'chevron', action);
+  }
+
+  // Settings row with optional subtitle under the title and a chevron or external-link arrow.
+  @Builder
+  private CardRow(icon: string, title: string, subtitle: string, value: string, tail: 'chevron' | 'external' | 'none', action: () => void) {
     Row({ space: 12 }) {
       Stack() {
         KettuIcon({ icon: icon, iconSize: 20, tint: this.palette.iconInk });
       }
       .width(24);
-      Text(title)
-        .fontSize(scaledFont(16, this.store.textSizeIndex))
-        .fontColor(this.palette.ink)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1);
+      Column({ space: 2 }) {
+        Text(title)
+          .fontSize(scaledFont(16, this.store.textSizeIndex))
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis });
+        if (subtitle.length > 0) {
+          Text(subtitle)
+            .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+            .lineHeight(scaledFont(17, this.store.textSizeIndex))
+            .fontColor(this.palette.ink3)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis });
+        }
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1);
       if (value.length > 0) {
         Text(value)
           .fontSize(scaledFont(14, this.store.textSizeIndex))
           .fontColor(this.palette.ink2)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .constraintSize({ maxWidth: '50%' });
+          .constraintSize({ maxWidth: '40%' });
       }
-      KettuIcon({ icon: 'chevron-right', iconSize: 16, tint: this.palette.faint });
+      if (tail === 'chevron') {
+        KettuIcon({ icon: 'chevron-right', iconSize: 16, tint: this.palette.faint });
+      } else if (tail === 'external') {
+        KettuIcon({ icon: 'external', iconSize: 14, tint: this.palette.faint });
+      }
     }
     .width('100%')
     .padding({ left: 14, right: 14, top: 13, bottom: 13 })
