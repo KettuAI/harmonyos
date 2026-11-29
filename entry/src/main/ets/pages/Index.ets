@@ -240,7 +240,7 @@ struct Index {
       Row({ space: 4 }) {
         Text(label)
           .fontSize(12.5)
-          .fontWeight(this.currentTab === index ? FontWeight.SemiBold : FontWeight.Normal)
+          .fontWeight(this.currentTab === index ? 600 : FontWeight.Normal)
           .fontColor(this.currentTab === index ? this.palette().ink : this.palette().ink3);
         if (badgeCount > 0) {
           Text(`${badgeCount}`)

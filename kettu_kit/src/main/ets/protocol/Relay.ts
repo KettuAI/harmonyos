@@ -504,8 +504,12 @@ export function parseDeviceToRelay(text: unknown): DeviceToRelay | null {
   }
   const token = message['token'];
   const features = message['features'];
-  if (token !== undefined && !isAccessToken(token)) {
-    return null;
+  const out: DeviceToRelay = { type: 'connect' };
+  if (token !== undefined) {
+    if (!isAccessToken(token)) {
+      return null;
+    }
+    out.token = token;
   }
   if (features !== undefined && !Array.isArray(features)) {
     return null;
@@ -519,10 +523,6 @@ export function parseDeviceToRelay(text: unknown): DeviceToRelay | null {
         kept.push(f);
       }
     }
-  }
-  const out: DeviceToRelay = { type: 'connect' };
-  if (token !== undefined) {
-    out.token = token;
   }
   if (kept.length > 0) {
     out.features = kept;

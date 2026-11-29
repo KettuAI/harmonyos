@@ -46,7 +46,7 @@ export struct WelcomeView {
           .width('100%')
           .height(50)
           .fontSize(scaledFont(16, this.textSizeIndex))
-          .fontWeight(FontWeight.SemiBold)
+          .fontWeight(600)
           .fontColor(this.palette.onFill)
           .backgroundColor(this.palette.inkFill)
           .borderRadius(14)

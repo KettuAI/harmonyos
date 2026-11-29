@@ -35,10 +35,10 @@ export struct BotsTabView {
                 Circle()
                   .width(8)
                   .height(8)
-                  .fill(bot.status === 'active' ? this.palette.online : this.palette.faint);
+                  .foregroundColor(bot.status === 'active' ? this.palette.online : this.palette.faint);
                 Text(bot.name)
                   .fontSize(scaledFont(15.5, this.store.textSizeIndex))
-                  .fontWeight(FontWeight.SemiBold)
+                  .fontWeight(600)
                   .fontColor(this.palette.ink)
                   .layoutWeight(1);
                 Text(bot.hostName)

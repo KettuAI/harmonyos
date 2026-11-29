@@ -66,11 +66,11 @@ export struct HostsView {
                 Circle()
                   .width(10)
                   .height(10)
-                  .fill(host.connection === 'offline' ? this.palette.faint : this.palette.online);
+                  .foregroundColor(host.connection === 'offline' ? this.palette.faint : this.palette.online);
                 Column({ space: 2 }) {
                   Text(host.name)
                     .fontSize(scaledFont(16, this.store.textSizeIndex))
-                    .fontWeight(FontWeight.SemiBold)
+                    .fontWeight(600)
                     .fontColor(this.palette.ink);
                   Text(`${host.platform} · Kettu ${host.version}`)
                     .fontSize(scaledFont(12.5, this.store.textSizeIndex))

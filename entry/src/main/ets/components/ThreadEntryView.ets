@@ -41,7 +41,7 @@ export struct ThreadEntryView {
             .width('100%');
           if (this.entry.streaming) {
             Row({ space: 6 }) {
-              Circle().width(6).height(6).fill(this.palette.fox);
+              Circle().width(6).height(6).foregroundColor(this.palette.fox);
               Text('Streaming…')
                 .fontSize(scaledFont(12, this.textSizeIndex))
                 .fontColor(this.palette.threadMuted);
@@ -56,7 +56,7 @@ export struct ThreadEntryView {
             Circle()
               .width(7)
               .height(7)
-              .fill(
+              .foregroundColor(
                 this.entry.tool.status === 'done'
                   ? this.palette.ok
                   : this.entry.tool.status === 'error'

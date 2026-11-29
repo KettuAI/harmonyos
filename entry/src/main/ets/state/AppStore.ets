@@ -21,6 +21,7 @@ import {
   SessionThread,
   UsagePlanLimit,
 } from '@kettu/kit';
+import { withSessionChanges, withThread } from './SessionUpdates';
 import type { AppLanguage } from '../theme/Strings';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
@@ -124,22 +125,19 @@ export class AppStore {
       requestId,
       optionId,
     });
-    const nextThreads: Record<string, SessionThread> = { ...this.threads };
-    nextThreads[sessionId] = updated;
-    this.threads = nextThreads;
+    this.threads = withThread(this.threads, sessionId, updated);
 
     this.sessions = this.sessions.map((s): SessionSummary => {
       if (s.id !== sessionId) {
         return s;
       }
       const nextCount = Math.max(0, s.pendingRequestCount - 1);
-      return {
-        ...s,
+      return withSessionChanges(s, {
         pendingRequestCount: nextCount,
         phase: nextCount === 0 ? 'running' : 'needs_you',
         needsYouReason: nextCount === 0 ? undefined : s.needsYouReason,
         updatedAt: Date.now(),
-      };
+      });
     });
   }
 
@@ -151,22 +149,19 @@ export class AppStore {
       selectedIds,
       customAnswer,
     });
-    const nextThreads: Record<string, SessionThread> = { ...this.threads };
-    nextThreads[sessionId] = updated;
-    this.threads = nextThreads;
+    this.threads = withThread(this.threads, sessionId, updated);
 
     this.sessions = this.sessions.map((s): SessionSummary => {
       if (s.id !== sessionId) {
         return s;
       }
       const nextCount = Math.max(0, s.pendingRequestCount - 1);
-      return {
-        ...s,
+      return withSessionChanges(s, {
         pendingRequestCount: nextCount,
         phase: nextCount === 0 ? 'idle' : 'needs_you',
         needsYouReason: nextCount === 0 ? undefined : s.needsYouReason,
         updatedAt: Date.now(),
-      };
+      });
     });
   }
 
@@ -191,15 +186,13 @@ export class AppStore {
         },
       });
     }
-    const nextThreads: Record<string, SessionThread> = { ...this.threads };
-    nextThreads[sessionId] = updated;
-    this.threads = nextThreads;
+    this.threads = withThread(this.threads, sessionId, updated);
 
     this.sessions = this.sessions.map((s): SessionSummary => {
       if (s.id !== sessionId) {
         return s;
       }
-      return { ...s, updatedAt: Date.now(), unread: false };
+      return withSessionChanges(s, { updatedAt: Date.now(), unread: false });
     });
   }
 
@@ -208,7 +201,7 @@ export class AppStore {
       if (s.id !== sessionId) {
         return s;
       }
-      return { ...s, effort, permissionMode };
+      return withSessionChanges(s, { effort, permissionMode });
     });
   }
 
@@ -224,7 +217,10 @@ export class AppStore {
 
   closePairingSheet(): void {
     this.pairing = {
-      ...this.pairing,
+      step: this.pairing.step,
+      verificationCode: this.pairing.verificationCode,
+      errorMessage: this.pairing.errorMessage,
+      parsedPayload: this.pairing.parsedPayload,
       active: false,
     };
   }

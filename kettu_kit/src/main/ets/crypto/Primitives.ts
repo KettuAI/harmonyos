@@ -63,42 +63,6 @@ function isAllZero(bytes: Uint8Array): boolean {
   return acc === 0;
 }
 
-class WebCryptoAesGcm implements AesGcmCipher {
-  private readonly key: CryptoKey;
-
-  constructor(key: CryptoKey) {
-    this.key = key;
-  }
-
-  async seal(nonce: Uint8Array, plaintext: Uint8Array, aad: Uint8Array): Promise<Uint8Array> {
-    const result = await globalThis.crypto.subtle.encrypt(
-      {
-        name: 'AES-GCM',
-        iv: toArrayBuffer(nonce),
-        additionalData: toArrayBuffer(aad),
-        tagLength: 128,
-      },
-      this.key,
-      toArrayBuffer(plaintext)
-    );
-    return new Uint8Array(result);
-  }
-
-  async open(nonce: Uint8Array, ciphertext: Uint8Array, aad: Uint8Array): Promise<Uint8Array> {
-    const result = await globalThis.crypto.subtle.decrypt(
-      {
-        name: 'AES-GCM',
-        iv: toArrayBuffer(nonce),
-        additionalData: toArrayBuffer(aad),
-        tagLength: 128,
-      },
-      this.key,
-      toArrayBuffer(ciphertext)
-    );
-    return new Uint8Array(result);
-  }
-}
-
 class WebCryptoPrimitives implements CryptoPrimitives {
   readonly name: string = 'webcrypto';
 
@@ -133,7 +97,35 @@ class WebCryptoPrimitives implements CryptoPrimitives {
       false,
       ['encrypt', 'decrypt']
     );
-    return new WebCryptoAesGcm(aesKey);
+    return {
+      async seal(nonce: Uint8Array, plaintext: Uint8Array, aad: Uint8Array): Promise<Uint8Array> {
+        const result = await globalThis.crypto.subtle.encrypt(
+          {
+            name: 'AES-GCM',
+            iv: toArrayBuffer(nonce),
+            additionalData: toArrayBuffer(aad),
+            tagLength: 128,
+          },
+          aesKey,
+          toArrayBuffer(plaintext)
+        );
+        return new Uint8Array(result);
+      },
+
+      async open(nonce: Uint8Array, ciphertext: Uint8Array, aad: Uint8Array): Promise<Uint8Array> {
+        const result = await globalThis.crypto.subtle.decrypt(
+          {
+            name: 'AES-GCM',
+            iv: toArrayBuffer(nonce),
+            additionalData: toArrayBuffer(aad),
+            tagLength: 128,
+          },
+          aesKey,
+          toArrayBuffer(ciphertext)
+        );
+        return new Uint8Array(result);
+      }
+    };
   }
 
   async generateX25519KeyPair(): Promise<X25519KeyPair> {

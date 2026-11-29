@@ -36,7 +36,7 @@ export struct SessionDetailPage {
         Column({ space: 2 }) {
           Text(this.store.findSession(this.sessionId)?.title ?? 'Session')
             .fontSize(scaledFont(16, this.store.textSizeIndex))
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis });

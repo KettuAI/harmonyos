@@ -1,6 +1,6 @@
 // Syntax-highlighted unified code diff card ported from Kettu for iOS.
 
-import type { DiffFile, DiffLine } from '@kettu/kit';
+import type { DiffFile, DiffLine, SyntaxToken } from '@kettu/kit';
 import { tokenizeCodeLine } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
@@ -97,12 +97,12 @@ export struct DiffBlock {
                   .fontColor(this.palette.threadMuted);
               } else {
                 Text() {
-                  ForEach(tokenizeCodeLine(line.text), (tok, tokIdx: number) => {
+                  ForEach(tokenizeCodeLine(line.text), (tok: SyntaxToken) => {
                     Span(tok.text)
                       .fontColor(this.tokenColor(tok.kind))
                       .fontSize(scaledFont(12, this.textSizeIndex))
                       .fontFamily(MONO_FONT_FAMILY);
-                  }, (_tok, tokIdx: number) => `${idx}-${tokIdx}`);
+                  }, (_tok: SyntaxToken, tokIdx: number) => `${idx}-${tokIdx}`);
                 }
               }
             }

@@ -19,7 +19,7 @@ export struct ApprovalCard {
       Row({ space: 8 }) {
         Text(this.request.title)
           .fontSize(scaledFont(14, this.textSizeIndex))
-          .fontWeight(FontWeight.SemiBold)
+          .fontWeight(600)
           .fontColor(this.request.resolvedOptionId ? this.palette.ink2 : this.palette.att)
           .layoutWeight(1);
 

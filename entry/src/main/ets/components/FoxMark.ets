@@ -33,6 +33,6 @@ export struct StatusDot {
     Circle()
       .width(this.dotSize)
       .height(this.dotSize)
-      .fill(this.colorHex);
+      .foregroundColor(this.colorHex);
   }
 }

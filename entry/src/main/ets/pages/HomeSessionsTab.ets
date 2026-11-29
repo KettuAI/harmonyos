@@ -56,7 +56,7 @@ export struct HomeSessionsTab {
 
       if (this.store.demoMode) {
         Row({ space: 8 }) {
-          Circle().width(7).height(7).fill(this.palette.fox);
+          Circle().width(7).height(7).foregroundColor(this.palette.fox);
           Text(this.strings.demoBanner)
             .fontSize(scaledFont(12, this.store.textSizeIndex))
             .fontWeight(FontWeight.Medium)
@@ -86,7 +86,7 @@ export struct HomeSessionsTab {
         Row({ space: 8 }) {
           Text(this.strings.allComputers)
             .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-            .fontWeight(this.store.selectedHostId === null ? FontWeight.SemiBold : FontWeight.Normal)
+            .fontWeight(this.store.selectedHostId === null ? 600 : FontWeight.Normal)
             .fontColor(this.store.selectedHostId === null ? this.palette.primaryInk : this.palette.ink2)
             .backgroundColor(
               this.store.selectedHostId === null ? this.palette.primaryBg : this.palette.subtle
@@ -102,11 +102,11 @@ export struct HomeSessionsTab {
               Circle()
                 .width(6)
                 .height(6)
-                .fill(host.connection === 'offline' ? this.palette.faint : this.palette.online);
+                .foregroundColor(host.connection === 'offline' ? this.palette.faint : this.palette.online);
               Text(host.name)
                 .fontSize(scaledFont(12.5, this.store.textSizeIndex))
                 .fontWeight(
-                  this.store.selectedHostId === host.id ? FontWeight.SemiBold : FontWeight.Normal
+                  this.store.selectedHostId === host.id ? 600 : FontWeight.Normal
                 )
                 .fontColor(
                   this.store.selectedHostId === host.id ? this.palette.primaryInk : this.palette.ink2
@@ -144,7 +144,7 @@ export struct HomeSessionsTab {
           Column({ space: 8 }) {
             Text(this.strings.emptyInboxTitle)
               .fontSize(scaledFont(16, this.store.textSizeIndex))
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.ink);
             Text(this.strings.emptyInboxSubtitle)
               .fontSize(scaledFont(13.5, this.store.textSizeIndex))
@@ -186,7 +186,7 @@ export struct HomeSessionsTab {
         Row({ space: 6 }) {
           Text(title)
             .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(titleColor);
           Text(`${items.length}`)
             .fontSize(scaledFont(11.5, this.store.textSizeIndex))

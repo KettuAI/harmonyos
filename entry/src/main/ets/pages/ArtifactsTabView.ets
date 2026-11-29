@@ -34,7 +34,7 @@ export struct ArtifactsTabView {
               Column({ space: 4 }) {
                 Text(art.title)
                   .fontSize(scaledFont(15, this.store.textSizeIndex))
-                  .fontWeight(FontWeight.SemiBold)
+                  .fontWeight(600)
                   .fontColor(this.palette.ink);
                 Text(`${art.hostName} · ${art.kind}`)
                   .fontSize(scaledFont(12.5, this.store.textSizeIndex))

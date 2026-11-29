@@ -14,19 +14,25 @@ export struct PairingSheet {
   @State linkInput: string = '';
 
   private async launchQrScanner(): Promise<void> {
-    try {
-      const options: scanBarcode.ScanOptions = {
-        scanTypes: [scanCore.ScanType.QR_CODE],
-        enableMultiMode: false,
-        enableAlbum: true,
-      };
-      const result = await scanBarcode.startScanForResult(getContext(this), options);
-      if (result.originalValue && result.originalValue.length > 0) {
-        this.linkInput = result.originalValue;
-        await this.store.submitPairingLink(result.originalValue);
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    if (canIUse('SystemCapability.Multimedia.Scan.ScanBarcode')) {
+      try {
+        const options: scanBarcode.ScanOptions = {
+          scanTypes: [scanCore.ScanType.QR_CODE],
+          enableMultiMode: false,
+          enableAlbum: true,
+        };
+        const result = await scanBarcode.startScanForResult(context, options);
+        if (result.originalValue && result.originalValue.length > 0) {
+          this.linkInput = result.originalValue;
+          await this.store.submitPairingLink(result.originalValue);
+        }
+      } catch {
+        // User cancelled or simulator lacks camera; manual link paste remains available.
       }
-    } catch {
-      // User cancelled or simulator lacks camera; manual link paste remains available.
     }
   }
 
@@ -55,7 +61,7 @@ export struct PairingSheet {
         Column({ space: 14 }) {
           Text(this.strings.pairVerifying)
             .fontSize(scaledFont(16, this.store.textSizeIndex))
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink);
 
           Text(this.store.pairing.verificationCode)
@@ -87,17 +93,19 @@ export struct PairingSheet {
         .alignItems(HorizontalAlign.Center)
         .padding({ top: 12, bottom: 12 });
       } else {
-        Button(this.strings.pairScanQr)
-          .width('100%')
-          .height(48)
-          .fontSize(scaledFont(15.5, this.store.textSizeIndex))
-          .fontWeight(FontWeight.SemiBold)
-          .fontColor(this.palette.primaryInk)
-          .backgroundColor(this.palette.primaryBg)
-          .borderRadius(14)
-          .onClick(() => {
-            void this.launchQrScanner();
-          });
+        if (canIUse('SystemCapability.Multimedia.Scan.ScanBarcode')) {
+          Button(this.strings.pairScanQr)
+            .width('100%')
+            .height(48)
+            .fontSize(scaledFont(15.5, this.store.textSizeIndex))
+            .fontWeight(600)
+            .fontColor(this.palette.primaryInk)
+            .backgroundColor(this.palette.primaryBg)
+            .borderRadius(14)
+            .onClick(() => {
+              void this.launchQrScanner();
+            });
+        }
 
         Text(this.strings.pairPasteLink)
           .fontSize(scaledFont(13, this.store.textSizeIndex))

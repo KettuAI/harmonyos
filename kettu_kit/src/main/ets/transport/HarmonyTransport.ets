@@ -1,5 +1,6 @@
 // HarmonyOS @kit.NetworkKit WebSocket and length-prefixed TCP transport adapters.
 
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { socket, webSocket } from '@kit.NetworkKit';
 import { connectMessage, connectSocketPath, relaySocketUrl } from '../protocol/Relay';
 import type { FrameTransport, TransportDialer } from './Transport';
@@ -23,13 +24,18 @@ class HarmonyRelayTransport implements FrameTransport {
     });
   }
 
+  /** @throws If Network Kit cannot send the frame. */
   async send(frame: Uint8Array): Promise<void> {
     const buffer = frame.buffer.slice(frame.byteOffset, frame.byteOffset + frame.byteLength);
     await this.ws.send(buffer);
   }
 
   close(code?: number, reason?: string): void {
-    void this.ws.close({ code: code ?? 1000, reason: reason ?? '' });
+    this.ws.close({ code: code ?? 1000, reason: reason ?? '' }, (err) => {
+      if (err) {
+        hilog.warn(0x0000, 'Kettu', 'WebSocket close failed (code %{public}d)', err.code);
+      }
+    });
   }
 
   onFrame(handler: (frame: Uint8Array) => void): void {
@@ -59,6 +65,7 @@ class HarmonyDirectTcpTransport implements FrameTransport {
     });
   }
 
+  /** @throws If Network Kit cannot send the frame. */
   async send(frame: Uint8Array): Promise<void> {
     // Direct TCP uses a 2-byte big-endian length prefix per Noise message.
     const framed = new Uint8Array(2 + frame.length);
@@ -69,7 +76,11 @@ class HarmonyDirectTcpTransport implements FrameTransport {
   }
 
   close(_code?: number, _reason?: string): void {
-    void this.tcp.close();
+    this.tcp.close((err) => {
+      if (err) {
+        hilog.warn(0x0000, 'Kettu', 'TCP close failed (code %{public}d)', err.code);
+      }
+    });
   }
 
   onFrame(handler: (frame: Uint8Array) => void): void {
@@ -100,6 +111,7 @@ class HarmonyDirectTcpTransport implements FrameTransport {
 }
 
 export class HarmonyTransportDialer implements TransportDialer {
+  /** @throws If the TCP connection cannot be established. */
   async dialDirect(host: string, port: number): Promise<FrameTransport> {
     const tcp = socket.constructTCPSocketInstance();
     await tcp.connect({
@@ -124,7 +136,7 @@ export class HarmonyTransportDialer implements TransportDialer {
       ws.on('message', (_err, data) => {
         if (!joined && typeof data === 'string') {
           try {
-            const parsed = JSON.parse(data) as Record<string, unknown>;
+            const parsed = JSON.parse(data) as Record<string, Object>;
             if (parsed['type'] === 'joined') {
               joined = true;
               resolve(new HarmonyRelayTransport(ws));

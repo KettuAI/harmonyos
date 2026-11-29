@@ -33,7 +33,7 @@ export struct SessionRow {
         StatusDot({ colorHex: this.phaseColor(), dotSize: 8 })
         Text(this.session.title)
           .fontSize(scaledFont(15, this.textSizeIndex))
-          .fontWeight(this.session.unread ? FontWeight.SemiBold : FontWeight.Medium)
+          .fontWeight(this.session.unread ? 600 : FontWeight.Medium)
           .fontColor(this.palette.ink)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -42,7 +42,7 @@ export struct SessionRow {
         if (this.session.pendingRequestCount > 0) {
           Text(`${this.session.pendingRequestCount}`)
             .fontSize(scaledFont(11, this.textSizeIndex))
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor('#FFFFFF')
             .backgroundColor(this.palette.attDot)
             .padding({ left: 6, right: 6, top: 2, bottom: 2 })

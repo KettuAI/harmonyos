@@ -38,7 +38,7 @@ export struct QuestionCard {
       Row({ space: 8 }) {
         Text(this.question.prompt)
           .fontSize(scaledFont(14, this.textSizeIndex))
-          .fontWeight(FontWeight.SemiBold)
+          .fontWeight(600)
           .fontColor(this.palette.ink)
           .layoutWeight(1);
 

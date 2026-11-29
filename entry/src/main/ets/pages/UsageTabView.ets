@@ -41,7 +41,7 @@ export struct UsageTabView {
         Column({ space: 12 }) {
           Text(this.strings.planLimitsHeader)
             .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink3)
             .width('100%')
             .padding({ left: 4 });
@@ -52,7 +52,7 @@ export struct UsageTabView {
                 Column({ space: 2 }) {
                   Text(limit.agentName)
                     .fontSize(scaledFont(15.5, this.store.textSizeIndex))
-                    .fontWeight(FontWeight.SemiBold)
+                    .fontWeight(600)
                     .fontColor(this.palette.ink);
                   Text(`${limit.windowLabel} · ${this.strings.resetsInPrefix}${limit.resetsIn}`)
                     .fontSize(scaledFont(12.5, this.store.textSizeIndex))

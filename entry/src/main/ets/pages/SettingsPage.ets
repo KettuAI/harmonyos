@@ -41,7 +41,7 @@ export struct SettingsPage {
           Column({ space: 12 }) {
             Text(this.strings.settingsAppearance)
               .fontSize(scaledFont(13, this.store.textSizeIndex))
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.ink3)
               .width('100%');
 
@@ -103,7 +103,7 @@ export struct SettingsPage {
           Column({ space: 12 }) {
             Text(this.strings.settingsConnection)
               .fontSize(scaledFont(13, this.store.textSizeIndex))
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.ink3)
               .width('100%');
 
@@ -147,7 +147,7 @@ export struct SettingsPage {
           Column({ space: 6 }) {
             Text(this.strings.settingsAbout)
               .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.ink);
             Text('v0.0.1 · sh.kettu.harmonyos')
               .fontSize(scaledFont(13, this.store.textSizeIndex))
@@ -177,7 +177,7 @@ export struct SettingsPage {
   private ThemeOption(pref: ThemePreference, label: string) {
     Text(label)
       .fontSize(scaledFont(13, this.store.textSizeIndex))
-      .fontWeight(this.store.themePreference === pref ? FontWeight.SemiBold : FontWeight.Normal)
+      .fontWeight(this.store.themePreference === pref ? 600 : FontWeight.Normal)
       .fontColor(this.store.themePreference === pref ? this.palette.primaryInk : this.palette.ink2)
       .backgroundColor(
         this.store.themePreference === pref ? this.palette.primaryBg : this.palette.subtle
@@ -195,7 +195,7 @@ export struct SettingsPage {
   private LangChip(lang: AppLanguage, label: string) {
     Text(label)
       .fontSize(scaledFont(13, this.store.textSizeIndex))
-      .fontWeight(this.store.language === lang ? FontWeight.SemiBold : FontWeight.Normal)
+      .fontWeight(this.store.language === lang ? 600 : FontWeight.Normal)
       .fontColor(this.store.language === lang ? this.palette.primaryInk : this.palette.ink2)
       .backgroundColor(this.store.language === lang ? this.palette.primaryBg : this.palette.subtle)
       .padding({ left: 10, right: 10, top: 6, bottom: 6 })
