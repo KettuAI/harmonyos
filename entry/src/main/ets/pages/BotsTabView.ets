@@ -11,6 +11,10 @@ export struct BotsTabView {
   @ObjectLink store: AppStore;
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
+  // Room kept clear below the last card for the floating dock.
+  @Prop bottomSpace: number = 96;
+  onDockScroll: (delta: number, atTop: boolean) => void = () => {};
+  private scroller: Scroller = new Scroller();
 
   build() {
     Column({ space: 0 }) {
@@ -27,7 +31,7 @@ export struct BotsTabView {
       .alignItems(HorizontalAlign.Start)
       .padding({ left: 16, right: 16, top: 14, bottom: 12 });
 
-      Scroll() {
+      Scroll(this.scroller) {
         Column({ space: 10 }) {
           ForEach(this.store.bots, (bot: BotSummary) => {
             Column({ space: 8 }) {
@@ -76,9 +80,13 @@ export struct BotsTabView {
             .border({ width: 1, color: this.palette.lineSubtle });
           }, (bot: BotSummary) => bot.id);
         }
-        .padding({ left: 16, right: 16, bottom: 24 });
+        .padding({ left: 16, right: 16, bottom: this.bottomSpace });
       }
       .layoutWeight(1)
+      .align(Alignment.Top)
+      .onDidScroll((_x: number, y: number) => {
+        this.onDockScroll(y, this.scroller.currentOffset().yOffset <= 1);
+      })
       .width('100%');
     }
     .width('100%')

@@ -64,6 +64,10 @@ export class AppStore {
 
   selectedHostId: string | null = null;
   searchQuery: string = '';
+  // The search field under the top bar, opened by the search button (Android opens a Search route).
+  searchActive: boolean = false;
+  // The GitHub star card on the You screen, dismissed for the rest of the run.
+  starDismissed: boolean = false;
   activeSessionId: string | null = null;
 
   pairing: PairingFlowState = {

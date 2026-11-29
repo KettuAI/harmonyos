@@ -39,11 +39,12 @@ Kettu for HarmonyOS mirrors the layered architecture and design grammar of [Kett
   - Tablet/foldable split layout (`>= 720vp` width)
 - **Core Workflows (`entry`)**
   - First-run onboarding ported 1:1 from Kettu for Android `WelcomeScreen` (snow stage, fox and agent tiles, language pill, Sign in / Continue without an account, then *Pair your computer* with QR scan and pasted link) + Pairing sheet with 6-digit verification code display. Account sign-in is not available on HarmonyOS yet, so *Sign in* shows a notice and the local path is used.
-  - Multi-computer Sessions Inbox (`Needs you` priority section, active runs, recent sessions, host filter, search)
+  - Phone shell ported from Kettu for Android `PhoneMainShell`: unified top bar (avatar → You, computer scope capsule, Overview and Search round buttons) and a floating glass dock (icon-only tab capsule plus round compose button). The dock folds into a single circle while scrolling down and unfolds at the top of the list or when tapped. API 12 has no system glass material (`hdsMaterial` needs API 23), so `GlassSurface` builds it from a backdrop blur, a translucent tint with a top sheen, a hairline rim, a shadow and a spring press-in
+  - Multi-computer Sessions home ported from `HomeScreen` (greeting and status line, Bots card, `Needs you` / Running / Recent groups with sticky headers, host filter, search)
   - Live Session Thread with streaming replies, folded tool steps, unified code diffs, inline Permission Approval cards, and Structured Question cards
   - Desktop-grade Composer tray (model, reasoning effort, permission mode, context ring, send / queue / stop)
   - Hosts list & status view (direct LAN / relay transport indicators, latency, add/unpair)
-  - Settings page (theme, language, text size, relay preferences, offline demo toggle, about)
+  - *You* settings screen ported from `YouScreen` (sign-in prompt, GitHub star card, Computers, This device, Connection with the offline demo toggle, About & Support) with Appearance (color mode, text size) and Language sub pages
 
 ### Batch 2 — Full Session Workbench & Agents (Planned)
 

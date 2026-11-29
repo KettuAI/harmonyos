@@ -100,6 +100,57 @@ export interface KettuStrings {
   settingsOfflineDemo: string;
   settingsAbout: string;
   settingsEncryptionNote: string;
+
+  // Home shell & You screen (Kettu for Android HomeScreen / YouScreen)
+  greetMorning: string;
+  greetAfternoon: string;
+  greetEvening: string;
+  greetLate: string;
+  homeNeedYou: string;
+  homeRunning: string;
+  homeReady: string;
+  homeNothing: string;
+  homeNoSessions: string;
+  homeNoComputers: string;
+  homeAllCount: string;
+  homeNoProject: string;
+  homeConnectFirst: string;
+  homeConnectFirstBody: string;
+  homeNow: string;
+  homeMinutes: string;
+  homeDays: string;
+  homeHoursAgo: string;
+  navOverview: string;
+  navSearch: string;
+  navAccount: string;
+  newSessionSoon: string;
+  youTitle: string;
+  youSignInTitle: string;
+  youSignInBody: string;
+  youSignInButton: string;
+  youLocalMode: string;
+  youStarLead: string;
+  youStarAccent: string;
+  youStarButton: string;
+  youComputers: string;
+  youAddComputer: string;
+  youThisDevice: string;
+  youName: string;
+  youNotifications: string;
+  youAppIcon: string;
+  youSecurity: string;
+  youStorage: string;
+  youConnection: string;
+  youRelay: string;
+  youNeedsAccount: string;
+  youAboutSupport: string;
+  youReport: string;
+  youHelp: string;
+  youWhatsNew: string;
+  youAbout: string;
+  youColorMode: string;
+  youOn: string;
+  youOff: string;
 }
 
 const EN_STRINGS: KettuStrings = {
@@ -192,12 +243,62 @@ const EN_STRINGS: KettuStrings = {
   settingsOfflineDemo: 'Offline demo mode',
   settingsAbout: 'About Kettu for HarmonyOS',
   settingsEncryptionNote: 'Noise_IK / IKpsk1 end-to-end encryption · AGPL-3.0 open source',
+
+  greetMorning: 'Good morning',
+  greetAfternoon: 'Good afternoon',
+  greetEvening: 'Good evening',
+  greetLate: 'Up late',
+  homeNeedYou: '%d need you',
+  homeRunning: '%d running',
+  homeReady: '%d ready',
+  homeNothing: 'Nothing needs you here',
+  homeNoSessions: 'No sessions yet',
+  homeNoComputers: 'No computers yet',
+  homeAllCount: 'All %d',
+  homeNoProject: 'No project',
+  homeConnectFirst: 'Connect your first computer',
+  homeConnectFirstBody: 'Pair a Mac, Windows or Linux computer running Kettu.',
+  homeNow: 'Now',
+  homeMinutes: '%d min',
+  homeDays: '%d d',
+  homeHoursAgo: '%d h',
+  navOverview: 'Overview',
+  navSearch: 'Search',
+  navAccount: 'Account',
+  newSessionSoon: 'New sessions from the phone are coming soon.',
+  youTitle: 'You',
+  youSignInTitle: 'Sign in to Kettu',
+  youSignInBody: 'Reach your computers from any network, and hear from them when an agent needs you.',
+  youSignInButton: 'Sign in with Kettu',
+  youLocalMode: 'Local',
+  youStarLead: 'If you like Kettu, ',
+  youStarAccent: 'give it a star.',
+  youStarButton: 'Star Kettu on GitHub',
+  youComputers: 'Computers',
+  youAddComputer: 'Add a computer…',
+  youThisDevice: 'This device',
+  youName: 'Name',
+  youNotifications: 'Notifications',
+  youAppIcon: 'App icon',
+  youSecurity: 'Security',
+  youStorage: 'Storage',
+  youConnection: 'Connection',
+  youRelay: 'Relay',
+  youNeedsAccount: 'Needs an account',
+  youAboutSupport: 'About & Support',
+  youReport: 'Report a problem',
+  youHelp: 'Help',
+  youWhatsNew: "What's new",
+  youAbout: 'About Kettu',
+  youColorMode: 'Color mode',
+  youOn: 'On',
+  youOff: 'Off',
 };
 
 const ZH_STRINGS: KettuStrings = {
   tabSessions: '会话',
   tabBots: 'Bots',
-  tabArtifacts: 'Artifacts',
+  tabArtifacts: '产物',
   tabUsage: '用量',
   navHosts: '电脑',
   navSettings: '设置',
@@ -240,7 +341,7 @@ const ZH_STRINGS: KettuStrings = {
   onbInvalidCode: '不是有效的 Kettu 配对码',
 
   searchPlaceholder: '搜索会话、项目或电脑…',
-  allComputers: '全部电脑',
+  allComputers: '所有电脑',
   sectionNeedsYou: '待你处理',
   sectionRunning: '运行中',
   sectionRecent: '最近',
@@ -284,6 +385,56 @@ const ZH_STRINGS: KettuStrings = {
   settingsOfflineDemo: '离线演示模式',
   settingsAbout: '关于 Kettu 鸿蒙版',
   settingsEncryptionNote: 'Noise_IK / IKpsk1 端到端加密 · AGPL-3.0 开源',
+
+  greetMorning: '早上好',
+  greetAfternoon: '下午好',
+  greetEvening: '晚上好',
+  greetLate: '夜深了',
+  homeNeedYou: '%d 个等你',
+  homeRunning: '%d 个运行中',
+  homeReady: '%d 个已就绪',
+  homeNothing: '这里没有需要你处理的',
+  homeNoSessions: '还没有会话',
+  homeNoComputers: '还没有电脑',
+  homeAllCount: '全部 %d',
+  homeNoProject: '无项目',
+  homeConnectFirst: '连接你的第一台电脑',
+  homeConnectFirstBody: '配对一台运行 Kettu 的 Mac、Windows 或 Linux 电脑。',
+  homeNow: '刚刚',
+  homeMinutes: '%d 分钟',
+  homeDays: '%d 天',
+  homeHoursAgo: '%d 小时',
+  navOverview: '总览',
+  navSearch: '搜索',
+  navAccount: '账号',
+  newSessionSoon: '鸿蒙版暂不支持从手机新建会话。',
+  youTitle: '你',
+  youSignInTitle: '登录 Kettu 账号',
+  youSignInBody: '在任何网络下都能连回你的电脑，并在智能体等你时收到通知。',
+  youSignInButton: '使用 Kettu 账号登录',
+  youLocalMode: '本地模式',
+  youStarLead: '如果你喜欢 Kettu，欢迎在 GitHub 上 ',
+  youStarAccent: '点一颗 Star。',
+  youStarButton: '在 GitHub 上 Star Kettu',
+  youComputers: '电脑',
+  youAddComputer: '添加电脑…',
+  youThisDevice: '这台设备',
+  youName: '名称',
+  youNotifications: '通知',
+  youAppIcon: 'App 图标',
+  youSecurity: '安全与生物锁',
+  youStorage: '存储',
+  youConnection: '连接',
+  youRelay: '中继',
+  youNeedsAccount: '需要账号',
+  youAboutSupport: '支持与关于',
+  youReport: '报告问题',
+  youHelp: '帮助',
+  youWhatsNew: '新功能',
+  youAbout: '关于 Kettu',
+  youColorMode: '颜色模式',
+  youOn: '开启',
+  youOff: '关闭',
 };
 
 export function stringsFor(lang: AppLanguage): KettuStrings {
