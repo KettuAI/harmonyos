@@ -28,7 +28,7 @@ npm test --prefix kettu_kit
 
 ### 2. HarmonyOS HAP 构建（修改 `entry/` 或系统 Kit 时）
 
-使用 **DevEco Studio 5.0+（API 12+）** 打开仓库编译，或运行命令行：
+使用 **DevEco Studio 6.1.0+（API 23+）** 打开仓库编译，或运行命令行：
 
 ```sh
 ohpm install --all

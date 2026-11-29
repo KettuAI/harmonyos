@@ -12,7 +12,7 @@
 <p>
   <a href="https://github.com/KettuAI/harmonyos/actions/workflows/kit-tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/KettuAI/harmonyos/kit-tests.yml?branch=main&label=kettu_kit%20CI&style=flat-square&labelColor=3f3f46" alt="kettu_kit CI"></a>
   <a href="https://github.com/KettuAI/harmonyos/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22"><img src="https://img.shields.io/badge/%E7%A4%BE%E5%8C%BA%E5%85%B1%E5%BB%BA-%E6%8B%9B%E5%8B%9F%E7%BB%B4%E6%8A%A4%E8%80%85-fa5615?style=flat-square&labelColor=3f3f46" alt="社区共建，招募维护者"></a>
-  <a href="#共建路线图"><img src="https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-HarmonyOS%20NEXT%20(API%2012%2B)-2563eb?style=flat-square&labelColor=3f3f46" alt="支持 HarmonyOS NEXT API 12+"></a>
+  <a href="#共建路线图"><img src="https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-HarmonyOS%20NEXT%20(API%2023%2B)-2563eb?style=flat-square&labelColor=3f3f46" alt="支持 HarmonyOS NEXT API 23+"></a>
   <a href="./docs/development.md"><img src="https://img.shields.io/badge/%E6%8A%80%E6%9C%AF%E6%A0%88-ArkTS%20%7C%20ArkUI-0f766e?style=flat-square&labelColor=3f3f46" alt="ArkTS 与 ArkUI"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-AGPL--3.0-71717a?style=flat-square&labelColor=3f3f46" alt="AGPL-3.0 开源许可证"></a>
 </p>
@@ -56,7 +56,7 @@
 
 ## 已有基座一览
 
-Kettu for HarmonyOS（`sh.kettu.harmonyos`）面向 **HarmonyOS NEXT（API 12 / HarmonyOS 5.0+）** Stage 模型，分层结构严格对齐 [Kettu for iOS](https://github.com/KettuAI/ios) 与 [Kettu for Android](https://github.com/KettuAI/android)。
+Kettu for HarmonyOS（`sh.kettu.harmonyos`）面向 **HarmonyOS NEXT（API 23 / HarmonyOS 6.1.0+）** Stage 模型，分层结构严格对齐 [Kettu for iOS](https://github.com/KettuAI/ios) 与 [Kettu for Android](https://github.com/KettuAI/android)。
 
 ### `@kettu/kit` HAR —— 已验证的协议与加密核心
 
@@ -84,7 +84,7 @@ Kettu for HarmonyOS（`sh.kettu.harmonyos`）面向 **HarmonyOS NEXT（API 12 / 
 | 阶段 | 模块内容 | 状态 |
 | :--- | :--- | :--- |
 | **第一批 —— 核心基座与 MVP** | `@kettu/kit` 协议核心 + 4 套共享向量测试 + ArkUI 主题与核心页面 | 已完成（协议 CI 全绿） |
-| **里程碑 1.5 —— DevEco 首次编译与实机联调** | 使用 DevEco Studio 5.0+ 完成首次 `.hap` 编译、修复 ArkTS 严格编译细节、接通真实 `HostClient` RPC 与电脑端实机配对 | **诚邀认领** |
+| **里程碑 1.5 —— DevEco 首次编译与实机联调** | 使用 DevEco Studio 6.1.0+ 完成首次 `.hap` 编译、修复 ArkTS 严格编译细节、接通真实 `HostClient` RPC 与电脑端实机配对 | **诚邀认领** |
 | **第二批 —— 完整移动端工作台** | 完整 **Bots** 协调工作台、**Workflows** 流程图、项目 **Files** 浏览、**Git 变更**、VT100 **终端**与新建会话向导 | **诚邀认领** |
 | **第三批 —— 鸿蒙生态深度集成** | **ArkWeb** 沙箱 Artifacts、定时 **例程（Routines）**、**用量**统计图表、**华为 Push Kit** 端到端推送、**服务卡片（FormExtensionAbility）**与系统分享 | **诚邀认领** |
 
@@ -102,9 +102,9 @@ Kettu for HarmonyOS（`sh.kettu.harmonyos`）面向 **HarmonyOS NEXT（API 12 / 
 npm test --prefix kettu_kit
 ```
 
-### 2. 编译运行鸿蒙 HAP（需 DevEco Studio 5.0+ / API 12+）
+### 2. 编译运行鸿蒙 HAP（需 DevEco Studio 6.1.0+ / API 23+）
 
-直接使用 **DevEco Studio 5.0+** 打开本仓库根目录，或使用 HarmonyOS 命令行工具构建：
+直接使用 **DevEco Studio 6.1.0+** 打开本仓库根目录，或使用 HarmonyOS 命令行工具构建：
 
 ```sh
 ohpm install --all

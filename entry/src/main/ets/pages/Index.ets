@@ -4,7 +4,7 @@
 // - Split master-detail layout on tablets & unfolded foldables (>= 720vp)
 // - Modal PairingSheet overlay and pushed Hosts / Settings / SessionDetail routes
 
-import { curves, window } from '@kit.ArkUI';
+import { ComponentContent, window } from '@kit.ArkUI';
 import type { BotSummary, HostSummary } from '@kettu/kit';
 import {
   BOTTOM_INSET_KEY,
@@ -18,7 +18,10 @@ import { AppStore, resolveLanguage } from '../state/AppStore';
 import { MONO_FONT_FAMILY, SERIF_FONT_FAMILY } from '../theme/Typography';
 import { resolvePalette, ThemePalette } from '../theme/Palette';
 import { KettuStrings, stringsFor } from '../theme/Strings';
-import { GlassSurface } from '../components/GlassSurface';
+import {
+  DividerShowType, HdsBarStyle, HdsNavigation, HdsNavigationTitleMode, HdsTabs, HdsTabsController,
+  SystemMaterialParams, TextStyleMode, hdsMaterial,
+} from '@kit.UIDesignKit';
 import { KettuIcon } from '../components/KettuIcon';
 import { ArtifactsTabView } from './ArtifactsTabView';
 import { BotsTabView } from './BotsTabView';
@@ -38,10 +41,26 @@ interface DockTab {
   label: string;
 }
 
+interface HostMenuOptions {
+  items: MenuElement[];
+}
+
+@Builder
+function HostMenu(options: HostMenuOptions) {
+  Menu() {
+    ForEach(options.items, (item: MenuElement) => {
+      MenuItem({ content: item.value })
+        .onClick(() => item.action());
+    });
+  }
+}
+
 // Floating dock geometry (Android PhoneFloatingBottomBar: capsule + round compose button).
 const DOCK_HEIGHT: number = 56;
-const DOCK_SIDE: number = 16;
-const DOCK_GAP: number = 12;
+const GLASS_MATERIAL: SystemMaterialParams = {
+  materialType: hdsMaterial.MaterialType.IMMERSIVE,
+  materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE,
+};
 
 @Entry
 @Component
@@ -55,7 +74,7 @@ struct Index {
   @State currentTab: number = 0;
   @State overlayRoute: OverlayRoute = 'none';
   @State viewportWidth: number = 390;
-  @State shellWidth: number = 390;
+  private tabsController: HdsTabsController = new HdsTabsController();
   @State settingsSubPage: YouSubPage = 'none';
   // Folds to one glass circle while scrolling down; unfolds at the top or when tapped.
   @State dockExpanded: boolean = true;
@@ -127,9 +146,7 @@ struct Index {
     if (this.dockExpanded === expanded) {
       return;
     }
-    this.getUIContext().animateTo({ curve: curves.springMotion(0.42, 0.78) }, () => {
-      this.dockExpanded = expanded;
-    });
+    this.tabsController.applyMiniBarStyle(expanded ? HdsBarStyle.COLLAPSE : HdsBarStyle.EXPAND);
   }
 
   private handleDockScroll(delta: number, atTop: boolean): void {
@@ -304,14 +321,14 @@ struct Index {
 
   @Builder
   private MainTabs() {
-    Stack({ alignContent: Alignment.Bottom }) {
+    WithTheme({ colorMode: this.isDark() ? ThemeColorMode.DARK : ThemeColorMode.LIGHT }) {
       Column() {
         this.TopBar();
         if (this.store.searchActive) {
           this.SearchField();
         }
         Stack({ alignContent: Alignment.Top }) {
-          Tabs({ barPosition: BarPosition.End, index: this.currentTab }) {
+          HdsTabs({ barPosition: BarPosition.End, index: this.currentTab, controller: this.tabsController }) {
             TabContent() {
               HomeSessionsTab({
                 store: this.store,
@@ -337,6 +354,7 @@ struct Index {
                 },
               });
             }
+            .tabBar(this.DockItem(this.dockTabs()[0]))
 
             TabContent() {
               BotsTabView({
@@ -349,6 +367,7 @@ struct Index {
                 },
               });
             }
+            .tabBar(this.DockItem(this.dockTabs()[1]))
 
             TabContent() {
               ArtifactsTabView({
@@ -361,6 +380,7 @@ struct Index {
                 },
               });
             }
+            .tabBar(this.DockItem(this.dockTabs()[2]))
 
             TabContent() {
               UsageTabView({
@@ -373,8 +393,22 @@ struct Index {
                 },
               });
             }
+            .tabBar(this.DockItem(this.dockTabs()[3]))
           }
-          .barHeight(0)
+          .barOverlap(true)
+          .barHeight(DOCK_HEIGHT)
+          .barFloatingStyle({
+            barBottomMargin: (this.isPhoneShell() ? this.bottomInset : 0) + 12,
+            gradientMask: { maskColor: this.palette().app },
+            systemMaterialEffect: GLASS_MATERIAL,
+            miniBar: {
+              miniBarBuilder: () => this.ComposeButton(),
+              miniBarWidth: { smallWidth: DOCK_HEIGHT, mediumWidth: DOCK_HEIGHT, largeWidth: DOCK_HEIGHT },
+              onBarStyleChange: (_miniStyle: HdsBarStyle, tabStyle: HdsBarStyle) => {
+                this.dockExpanded = tabStyle === HdsBarStyle.EXPAND;
+              },
+            },
+          })
           .scrollable(false)
           .animationDuration(0)
           .onChange((index: number) => {
@@ -394,21 +428,12 @@ struct Index {
         .width('100%');
       }
       .width('100%')
-      .height('100%');
-
-      this.FloatingDock();
+      .height('100%')
+      .backgroundColor(this.palette().app);
     }
-    .width('100%')
-    .height('100%')
-    .backgroundColor(this.palette().app)
-    .onAreaChange((_oldArea, newArea) => {
-      if (typeof newArea.width === 'number') {
-        this.shellWidth = newArea.width;
-      }
-    });
   }
 
-  private hostMenu(): MenuElement[] {
+  private openHostMenu(): void {
     const items: MenuElement[] = [{
       value: (this.store.selectedHostId === null ? '✓ ' : '') + this.strings().allComputers,
       action: () => {
@@ -423,7 +448,14 @@ struct Index {
         },
       });
     });
-    return items;
+    const context = this.getUIContext();
+    const menu = new ComponentContent(context, wrapBuilder(HostMenu), { items } as HostMenuOptions);
+    context.getPromptAction().openMenu(menu, { id: 'hostScope' }, {
+      onDisappear: () => menu.dispose(),
+    }).catch((error: Error) => {
+      menu.dispose();
+      console.error('Failed to open the computer menu', error.message);
+    });
   }
 
   private scopeLabel(): string {
@@ -435,92 +467,59 @@ struct Index {
   // Android PhoneUnifiedTopBar: avatar, computer scope capsule, Overview and Search round buttons.
   @Builder
   private TopBar() {
-    Row({ space: 10 }) {
-      Stack() {
-        KettuIcon({ icon: 'user', iconSize: 19, tint: this.palette().ink2 });
-      }
-      .width(40)
-      .height(40)
-      .borderRadius(20)
-      .backgroundColor(this.palette().subtle)
-      .border({ width: 0.5, color: this.palette().line })
-      .accessibilityText(this.strings().navAccount)
-      .onClick(() => {
-        this.openSettings();
+    HdsNavigation() {}
+      .height(56)
+      .width('100%')
+      .mode(NavigationMode.Stack)
+      .titleMode(HdsNavigationTitleMode.MINI)
+      .hideBackButton(false)
+      .withTheme({ enableThemeColorMode: true })
+      .titleBar({
+        avoidLayoutSafeArea: false,
+        enableComponentSafeArea: false,
+        content: {
+          backIcon: {
+            icon: $r('sys.symbol.person'),
+            label: this.strings().navAccount,
+            action: () => this.openSettings(),
+          },
+          subIcon: {
+            content: {
+              label: this.scopeLabel(),
+              type: TextStyleMode.NORMAL,
+              componentId: 'hostScope',
+              action: () => this.openHostMenu(),
+            },
+          },
+          menu: {
+            value: [{
+              content: {
+                icon: $r('sys.symbol.square_grid_2x2'),
+                label: this.strings().navOverview,
+                action: () => { this.overlayRoute = 'hosts'; },
+              },
+              badge: this.store.needsYouTotal > 0 ? { count: this.store.needsYouTotal } : undefined,
+            }, {
+              content: {
+                icon: $r('sys.symbol.magnifyingglass'),
+                label: this.strings().navSearch,
+                action: () => {
+                  if (this.store.searchActive) {
+                    this.closeSearch();
+                  } else {
+                    this.store.searchActive = true;
+                  }
+                },
+              },
+            }],
+          },
+          divider: { showType: DividerShowType.OFF },
+        },
+        style: {
+          systemMaterialEffect: GLASS_MATERIAL,
+          originalStyle: { contentStyle: { subIconStyle: { textColor: this.palette().ink } } },
+        },
       });
-
-      Stack() {
-        GlassSurface({ isDark: this.isDark(), pressScale: 0.96 }) {
-          Row({ space: 7 }) {
-            KettuIcon({ icon: 'layers', iconSize: 17, tint: this.palette().ink });
-            Text(this.scopeLabel())
-              .fontSize(15)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette().ink)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .constraintSize({ maxWidth: 140 });
-            KettuIcon({ icon: 'chevron-down', iconSize: 13, tint: this.palette().ink3 });
-          }
-          .height(40)
-          .padding({ left: 12, right: 12 });
-        }
-      }
-      .bindMenu(this.hostMenu());
-
-      Blank();
-
-      Stack() {
-        GlassSurface({ isDark: this.isDark(), fill: true }) {
-          Stack({ alignContent: Alignment.TopEnd }) {
-            Stack() {
-              KettuIcon({ icon: 'overview', iconSize: 19, tint: this.palette().ink });
-            }
-            .width(40)
-            .height(40);
-            if (this.store.needsYouTotal > 0) {
-              Text(`${this.store.needsYouTotal}`)
-                .fontSize(10)
-                .fontWeight(FontWeight.Bold)
-                .fontColor('#FFFFFF')
-                .textAlign(TextAlign.Center)
-                .constraintSize({ minWidth: 15 })
-                .height(15)
-                .padding({ left: 3, right: 3 })
-                .borderRadius(8)
-                .backgroundColor(this.palette().attDot)
-                .margin({ top: 3, right: 3 });
-            }
-          }
-        }
-      }
-      .width(40)
-      .height(40)
-      .accessibilityText(this.strings().navOverview)
-      .onClick(() => {
-        this.overlayRoute = 'hosts';
-      });
-
-      Stack() {
-        GlassSurface({ isDark: this.isDark(), fill: true }) {
-          KettuIcon({ icon: 'search', iconSize: 19, tint: this.palette().ink });
-        }
-      }
-      .width(40)
-      .height(40)
-      .accessibilityText(this.strings().navSearch)
-      .onClick(() => {
-        if (this.store.searchActive) {
-          this.closeSearch();
-        } else {
-          this.store.searchActive = true;
-        }
-      });
-    }
-    .width('100%')
-    .height(58)
-    .padding({ left: 16, right: 16 })
-    .backgroundColor(this.palette().app);
   }
 
   @Builder
@@ -557,68 +556,21 @@ struct Index {
     .backgroundColor(this.palette().app);
   }
 
-  private dockPillWidth(): number {
-    return Math.max(DOCK_HEIGHT, this.shellWidth - DOCK_SIDE * 2 - DOCK_GAP - DOCK_HEIGHT);
-  }
-
-  // Android PhoneFloatingBottomBar in glass: icon-only tab capsule plus a round compose button.
-  // Scrolling down folds the capsule into a single circle showing the current tab.
   @Builder
-  private FloatingDock() {
-    Row() {
-      Stack() {
-        GlassSurface({ isDark: this.isDark(), pressScale: this.dockExpanded ? 0.98 : 0.9, fill: true }) {
-          if (this.dockExpanded) {
-            Row() {
-              ForEach(this.dockTabs(), (tab: DockTab) => {
-                this.DockItem(tab);
-              }, (tab: DockTab) => `${tab.index}`);
-            }
-            .width('100%')
-            .height('100%')
-            .padding(5)
-            .transition(TransitionEffect.OPACITY.animation({ duration: 180 }));
-          } else {
-            Stack() {
-              KettuIcon({ icon: this.dockTabs()[this.currentTab].icon, iconSize: 24, tint: this.palette().ink });
-            }
-            .width('100%')
-            .height('100%')
-            .transition(TransitionEffect.OPACITY.animation({ duration: 180 }));
-          }
-        }
-      }
-      .width(this.dockExpanded ? this.dockPillWidth() : DOCK_HEIGHT)
-      .height(DOCK_HEIGHT)
-      .accessibilityText(this.dockTabs()[this.currentTab].label)
-      .onClick(() => {
-        if (!this.dockExpanded) {
-          this.setDockExpanded(true);
-        }
-      });
-
-      Blank();
-
-      Stack() {
-        GlassSurface({ isDark: this.isDark(), pressScale: 0.9, fill: true }) {
-          KettuIcon({ icon: 'edit', iconSize: 24, tint: this.palette().ink });
-        }
-      }
-      .width(DOCK_HEIGHT)
-      .height(DOCK_HEIGHT)
-      .accessibilityText(this.strings().newSession)
-      .onClick(() => {
-        if (this.store.hosts.length === 0 && !this.store.demoMode) {
-          this.store.openPairingSheet();
-        } else {
-          this.getUIContext().getPromptAction().showToast({ message: this.strings().newSessionSoon });
-        }
-      });
+  private ComposeButton() {
+    Stack() {
+      KettuIcon({ icon: 'edit', iconSize: 24, tint: this.palette().ink });
     }
     .width('100%')
-    .padding({ left: DOCK_SIDE, right: DOCK_SIDE })
-    .margin({ bottom: (this.isPhoneShell() ? this.bottomInset : 0) + 12 })
-    .hitTestBehavior(HitTestMode.Transparent);
+    .height('100%')
+    .accessibilityText(this.strings().newSession)
+    .onClick(() => {
+      if (this.store.hosts.length === 0 && !this.store.demoMode) {
+        this.store.openPairingSheet();
+      } else {
+        this.getUIContext().getPromptAction().showToast({ message: this.strings().newSessionSoon });
+      }
+    });
   }
 
   @Builder
@@ -641,15 +593,8 @@ struct Index {
         }
       }
     }
-    .layoutWeight(1)
+    .width('100%')
     .height('100%')
-    .borderRadius(999)
-    .backgroundColor(this.currentTab === tab.index ? (this.isDark() ? '#5C000000' : '#12000000') : Color.Transparent)
-    .animation({ duration: 220, curve: Curve.EaseOut })
-    .accessibilityText(tab.label)
-    .onClick(() => {
-      this.currentTab = tab.index;
-      this.setDockExpanded(true);
-    });
+    .accessibilityText(tab.label);
   }
 }

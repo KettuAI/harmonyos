@@ -12,7 +12,7 @@
 <p>
   <a href="https://github.com/KettuAI/harmonyos/actions/workflows/kit-tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/KettuAI/harmonyos/kit-tests.yml?branch=main&label=kettu_kit%20CI&style=flat-square&labelColor=3f3f46" alt="kettu_kit CI"></a>
   <a href="https://github.com/KettuAI/harmonyos/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22"><img src="https://img.shields.io/badge/community-maintainers%20welcome-fa5615?style=flat-square&labelColor=3f3f46" alt="Community-driven, maintainers welcome"></a>
-  <a href="#roadmap"><img src="https://img.shields.io/badge/platform-HarmonyOS%20NEXT%20(API%2012%2B)-2563eb?style=flat-square&labelColor=3f3f46" alt="HarmonyOS NEXT API 12+"></a>
+  <a href="#roadmap"><img src="https://img.shields.io/badge/platform-HarmonyOS%20NEXT%20(API%2023%2B)-2563eb?style=flat-square&labelColor=3f3f46" alt="HarmonyOS NEXT API 23+"></a>
   <a href="./docs/development.md"><img src="https://img.shields.io/badge/built%20with-ArkTS%20%7C%20ArkUI-0f766e?style=flat-square&labelColor=3f3f46" alt="Built with ArkTS and ArkUI"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-71717a?style=flat-square&labelColor=3f3f46" alt="AGPL-3.0 License"></a>
 </p>
@@ -56,7 +56,7 @@
 
 ## What's Already Built
 
-Kettu for HarmonyOS (`sh.kettu.harmonyos`) targets **HarmonyOS NEXT (API 12 / HarmonyOS 5.0+)** on the Stage model and mirrors the clean layered architecture of [Kettu for iOS](https://github.com/KettuAI/ios) and [Kettu for Android](https://github.com/KettuAI/android).
+Kettu for HarmonyOS (`sh.kettu.harmonyos`) targets **HarmonyOS NEXT (API 23 / HarmonyOS 6.1.0+)** on the Stage model and mirrors the clean layered architecture of [Kettu for iOS](https://github.com/KettuAI/ios) and [Kettu for Android](https://github.com/KettuAI/android).
 
 ### `@kettu/kit` HAR — Verified Protocol & Crypto Core
 
@@ -84,7 +84,7 @@ Use [KettuAI/ios](https://github.com/KettuAI/ios) and [KettuAI/android](https://
 | Milestone | Scope | Status |
 | :--- | :--- | :--- |
 | **Batch 1 — Foundation & MVP** | `@kettu/kit` protocol core + 4 vector suites + ArkUI theme & core screens | Done (protocol CI green) |
-| **Milestone 1.5 — DevEco Bring-Up** | First `.hap` build in DevEco Studio 5.0+, ArkTS strict fixes, live `HostClient` RPC wiring & real Mac/Linux/Windows pairing | **Help wanted** |
+| **Milestone 1.5 — DevEco Bring-Up** | First `.hap` build in DevEco Studio 6.1.0+, ArkTS strict fixes, live `HostClient` RPC wiring & real Mac/Linux/Windows pairing | **Help wanted** |
 | **Batch 2 — Full Workbench** | Full **Bots** coordinator, **Workflows** canvas, **Files** browser, **Git Changes**, VT100 **Terminal**, **New Session** wizard | **Help wanted** |
 | **Batch 3 — HarmonyOS Native** | **ArkWeb** sandboxed Artifacts, **Routines**, **Usage** charts, **Huawei Push Kit** E2EE notifications, **FormExtensionAbility** widgets, **ShareExtensionAbility** | **Help wanted** |
 
@@ -102,9 +102,9 @@ Use [KettuAI/ios](https://github.com/KettuAI/ios) and [KettuAI/android](https://
 npm test --prefix kettu_kit
 ```
 
-### 2. Build & run the HarmonyOS HAP (DevEco Studio 5.0+ / API 12+)
+### 2. Build & run the HarmonyOS HAP (DevEco Studio 6.1.0+ / API 23+)
 
-Open this folder in **DevEco Studio 5.0+** (or install HarmonyOS Command Line Tools):
+Open this folder in **DevEco Studio 6.1.0+** (or install HarmonyOS Command Line Tools):
 
 ```sh
 ohpm install --all
@@ -120,7 +120,7 @@ See [docs/development.md](./docs/development.md) for signing, simulator setup, a
 | [**KettuAI/Kettu**](https://github.com/KettuAI/Kettu)               | Desktop workbench (macOS, Windows, Linux), headless daemon, and web client                     |
 | [**KettuAI/ios**](https://github.com/KettuAI/ios)                   | Native SwiftUI app for iPhone and iPad (iOS 18+)                                               |
 | [**KettuAI/android**](https://github.com/KettuAI/android)           | Native Kotlin & Jetpack Compose app for Android (Android 8.0+)                                 |
-| [**KettuAI/harmonyos**](https://github.com/KettuAI/harmonyos)       | Community-driven native ArkTS & ArkUI app for HarmonyOS NEXT (API 12+) — _this repository_     |
+| [**KettuAI/harmonyos**](https://github.com/KettuAI/harmonyos)       | Community-driven native ArkTS & ArkUI app for HarmonyOS NEXT (API 23+) — _this repository_     |
 | [**KettuAI/relay**](https://github.com/KettuAI/relay)               | Lightweight Go self-hosted relay server (`kettu-relay`) for end-to-end encrypted remote access |
 | [**KettuAI/plugins**](https://github.com/KettuAI/plugins)           | Official sandboxed plugins published to the Kettu Marketplace (`@kettu-labs`)                  |
 | [**KettuAI/workflows**](https://github.com/KettuAI/workflows)       | Official multi-agent workflow definitions for the Kettu Marketplace                            |

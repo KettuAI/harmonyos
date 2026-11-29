@@ -26,7 +26,7 @@ body:
     id: env
     attributes:
       label: Device, HarmonyOS & DevEco Studio version / 设备与环境版本
-      placeholder: "e.g. Mate 70 Pro, HarmonyOS 5.0.0 (API 12), DevEco Studio 5.0.5"
+      placeholder: "e.g. Mate 70 Pro, HarmonyOS 6.1.0 (API 23), DevEco Studio 6.1.0"
     validations:
       required: true
   - type: textarea

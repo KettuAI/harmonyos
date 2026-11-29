@@ -5,9 +5,9 @@
 1. **For `@kettu/kit` protocol & model tests (no IDE required)**
    - Node.js 22+ (provides WebCrypto X25519, Ed25519, AES-256-GCM, SHA-256, HMAC-SHA256, and `node:test`).
 2. **For building & running the HarmonyOS HAP**
-   - [DevEco Studio 5.0+](https://developer.huawei.com/consumer/en/deveco-studio/) or HarmonyOS Command Line Tools (`ohpm`, `hvigorw`, `hdc`).
-   - HarmonyOS NEXT SDK **API 12** (`5.0.0(12)`) or newer.
-   - A HarmonyOS NEXT emulator (arm64 / x86_64) or a HarmonyOS 5.0+ device with Developer Mode enabled.
+   - [DevEco Studio 6.1.0+](https://developer.huawei.com/consumer/en/deveco-studio/) or HarmonyOS Command Line Tools (`ohpm`, `hvigorw`, `hdc`).
+   - HarmonyOS NEXT SDK **API 23** (`6.1.0(23)`) or newer.
+   - A HarmonyOS 6.1.0+ emulator (arm64 / x86_64) or a HarmonyOS 6.1.0+ device with Developer Mode enabled.
 
 ## Running `@kettu/kit` Tests
 
@@ -19,7 +19,7 @@ npm test --prefix kettu_kit
 
 ## Building in DevEco Studio
 
-1. Open `/path/to/harmonyos` in **DevEco Studio 5.0+**.
+1. Open `/path/to/harmonyos` in **DevEco Studio 6.1.0+**.
 2. Let DevEco Studio sync `oh-package.json5` workspaces (`@kettu/kit` and `entry`).
 3. Configure automatic signing under **File › Project Structure › Project › Signing Configs** for local debugging (never commit `.p12`, `.p7b`, `.cer`, or passwords).
 4. Select the `entry` run configuration and launch on the HarmonyOS emulator or a physical device.

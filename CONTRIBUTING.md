@@ -28,7 +28,7 @@ All 4 shared protocol vector suites (`noise-vectors.json`, `pair-code-vectors.js
 
 ### HarmonyOS Build (for `entry/` or HarmonyOS SDK changes)
 
-Open the project in **DevEco Studio 5.0+** (API 12+) or run:
+Open the project in **DevEco Studio 6.1.0+** (API 23+) or run:
 
 ```sh
 ohpm install --all

@@ -4,12 +4,12 @@ Guidance for coding agents working in this repository. `CLAUDE.md` imports this 
 
 ## Project
 
-Kettu for HarmonyOS is the native ArkTS & ArkUI mobile companion for [Kettu](https://github.com/KettuAI/Kettu), targeting HarmonyOS NEXT (API 12 / HarmonyOS 5.0+) using the Stage model.
+Kettu for HarmonyOS is the native ArkTS & ArkUI mobile companion for [Kettu](https://github.com/KettuAI/Kettu), targeting HarmonyOS NEXT (API 23 / HarmonyOS 6.1.0+) using the Stage model.
 
 - **Structure**: Multi-module HarmonyOS project:
   - `kettu_kit/` (`@kettu/kit` HAR): Pure ArkTS-compatible protocol, Noise_IK / IKpsk1 cryptography, relay/direct transport abstractions, push envelope decryption, pairing/discovery verification codes, syntax highlighting, and domain models with unit tests verified against Kettu's shared protocol test vectors.
   - `entry/`: Native ArkUI Stage-model application (`sh.kettu.harmonyos`), theme tokens aligned with Kettu for iOS, bilingual UI strings, and core mobile views.
-- **Build & test**: See [docs/development.md](./docs/development.md) for DevEco Studio 5.0+ setup, HarmonyOS CLI (`hvigorw`/`ohpm`), offline demo mode, and `kettu_kit` verification, and [docs/architecture.md](./docs/architecture.md) for the iOS-to-HarmonyOS module map.
+- **Build & test**: See [docs/development.md](./docs/development.md) for DevEco Studio 6.1.0+ setup, HarmonyOS CLI (`hvigorw`/`ohpm`), offline demo mode, and `kettu_kit` verification, and [docs/architecture.md](./docs/architecture.md) for the iOS-to-HarmonyOS module map.
 - **Core protocol verification**: Run `npm test --prefix kettu_kit` after any protocol, crypto, relay, pairing, push, highlighting, or state reducer changes.
 
 ## Conventions
