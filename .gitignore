@@ -10,6 +10,9 @@ entry/oh_modules/
 kettu_kit/oh_modules/
 local.properties
 
+# Local emulator screenshots and UI layout dumps
+/.shots/
+
 # Generated locally by hvigor / ohpm on each build
 **/BuildProfile.ets
 oh-package-lock.json5
