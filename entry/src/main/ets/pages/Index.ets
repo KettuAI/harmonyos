@@ -4,8 +4,17 @@
 // - Split master-detail layout on tablets & unfolded foldables (>= 720vp)
 // - Modal PairingSheet overlay and pushed Hosts / Settings / SessionDetail routes
 
-import { PENDING_PAIRING_LINK_KEY, SYSTEM_DARK_MODE_KEY } from '../entryability/EntryAbility';
-import { AppStore } from '../state/AppStore';
+import { window } from '@kit.ArkUI';
+import {
+  BOTTOM_INSET_KEY,
+  MAIN_WINDOW_KEY,
+  PENDING_PAIRING_LINK_KEY,
+  SYSTEM_DARK_MODE_KEY,
+  SYSTEM_LANGUAGE_KEY,
+  TOP_INSET_KEY,
+} from '../entryability/EntryAbility';
+import { AppStore, resolveLanguage } from '../state/AppStore';
+import { MONO_FONT_FAMILY, SERIF_FONT_FAMILY } from '../theme/Typography';
 import { resolvePalette, ThemePalette } from '../theme/Palette';
 import { KettuStrings, stringsFor } from '../theme/Strings';
 import { ArtifactsTabView } from './ArtifactsTabView';
@@ -23,9 +32,12 @@ type OverlayRoute = 'none' | 'session' | 'hosts' | 'settings';
 @Entry
 @Component
 struct Index {
-  @StorageLink(SYSTEM_DARK_MODE_KEY) systemDark: boolean = false;
+  @StorageLink(SYSTEM_DARK_MODE_KEY) @Watch('syncStatusBar') systemDark: boolean = false;
+  @StorageLink(SYSTEM_LANGUAGE_KEY) systemLanguage: string = 'zh-Hans';
+  @StorageLink(TOP_INSET_KEY) topInset: number = 0;
+  @StorageLink(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @StorageLink(PENDING_PAIRING_LINK_KEY) pendingPairingLink: string = '';
-  @State store: AppStore = new AppStore();
+  @State @Watch('syncStatusBar') store: AppStore = new AppStore();
   @State currentTab: number = 0;
   @State overlayRoute: OverlayRoute = 'none';
   @State viewportWidth: number = 390;
@@ -45,14 +57,47 @@ struct Index {
   }
 
   private strings(): KettuStrings {
-    return stringsFor(this.store.language);
+    return stringsFor(resolveLanguage(this.store.languagePreference, this.systemLanguage));
   }
 
   private isSplitLayout(): boolean {
     return this.viewportWidth >= 720;
   }
 
+  // Light status-bar glyphs over dark grounds, dark ones over light grounds.
+  syncStatusBar(): void {
+    const win = AppStorage.get<window.Window>(MAIN_WINDOW_KEY);
+    if (win === undefined) {
+      return;
+    }
+    const dark = this.isDark();
+    void win.setWindowSystemBarProperties({
+      statusBarContentColor: dark ? '#FFFFFF' : '#000000',
+      navigationBarContentColor: dark ? '#FFFFFF' : '#000000',
+    }).catch(() => {});
+  }
+
+  onBackPress(): boolean {
+    if (this.store.pairing.active) {
+      this.store.closePairingSheet();
+      return true;
+    }
+    if (this.store.showsOnboarding && this.store.onboardingStep === 'pair') {
+      this.store.onboardingStep = 'welcome';
+      return true;
+    }
+    if (this.overlayRoute !== 'none') {
+      this.overlayRoute = 'none';
+      return true;
+    }
+    return false;
+  }
+
   aboutToAppear(): void {
+    const font = this.getUIContext().getFont();
+    font.registerFont({ familyName: SERIF_FONT_FAMILY, familySrc: $rawfile('fonts/source_serif_4.ttf') });
+    font.registerFont({ familyName: MONO_FONT_FAMILY, familySrc: $rawfile('fonts/jetbrains_mono.ttf') });
+    this.syncStatusBar();
     if (this.pendingPairingLink.length > 0) {
       const link = this.pendingPairingLink;
       this.pendingPairingLink = '';
@@ -63,14 +108,14 @@ struct Index {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      if (!this.store.hasWorkspace) {
+      if (this.store.showsOnboarding) {
         WelcomeView({
+          store: this.store,
           palette: this.palette(),
           strings: this.strings(),
-          textSizeIndex: this.store.textSizeIndex,
-          onPairComputer: () => {
-            this.store.openPairingSheet();
-          },
+          isDark: this.isDark(),
+          topInset: this.topInset,
+          bottomInset: this.bottomInset,
           onTryDemo: () => {
             this.store.enableDemoMode();
           },
@@ -159,6 +204,7 @@ struct Index {
             store: this.store,
             palette: this.palette(),
             strings: this.strings(),
+            bottomInset: this.store.showsOnboarding ? this.bottomInset : 0,
           });
         }
         .width('100%')
@@ -167,6 +213,8 @@ struct Index {
     }
     .width('100%')
     .height('100%')
+    // Onboarding draws edge-to-edge itself; every other page keeps clear of the system bars.
+    .padding(this.store.showsOnboarding ? 0 : { top: this.topInset, bottom: this.bottomInset })
     .backgroundColor(this.palette().app)
     .onAreaChange((_oldArea, newArea) => {
       if (typeof newArea.width === 'number') {

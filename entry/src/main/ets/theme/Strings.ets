@@ -28,6 +28,28 @@ export interface KettuStrings {
   pairCodeHint: string;
   pairDone: string;
 
+  // Onboarding (Kettu for Android WelcomeScreen)
+  onbWelcomeTitle: string;
+  onbWelcomeSubtitle: string;
+  onbAnyNetwork: string;
+  onbEncrypted: string;
+  onbSignIn: string;
+  onbSignInUnavailable: string;
+  onbContinueLocal: string;
+  onbFooter: string;
+  onbGreeting: string;
+  languageSystem: string;
+  onbRemoteAccess: string;
+  onbPairTitle: string;
+  onbPairBody: string;
+  onbScanCode: string;
+  onbPasteLink: string;
+  onbPaste: string;
+  onbPairComputer: string;
+  onbSkip: string;
+  onbLocalNoPush: string;
+  onbInvalidCode: string;
+
   // Inbox
   searchPlaceholder: string;
   allComputers: string;
@@ -104,6 +126,26 @@ const EN_STRINGS: KettuStrings = {
   pairVerifying: 'Confirm this 6-digit code on your computer',
   pairCodeHint: 'Noise IKpsk1 handshake verified. Approve this HarmonyOS device on your computer to finish pairing.',
   pairDone: 'Done',
+  onbWelcomeTitle: 'Welcome to Kettu',
+  onbWelcomeSubtitle: 'Claude Code, Codex and the other agents on your computers, wherever you are.',
+  onbAnyNetwork: 'Any network',
+  onbEncrypted: 'End-to-end encrypted',
+  onbSignIn: 'Sign in',
+  onbSignInUnavailable: "Account sign-in isn't available on HarmonyOS yet. Continue without an account to pair directly.",
+  onbContinueLocal: 'Continue without an account',
+  onbFooter: 'Free and open source. Your code stays with you.',
+  onbGreeting: "Hi, I'm Kettu",
+  languageSystem: 'System',
+  onbRemoteAccess: 'Settings › Remote access',
+  onbPairTitle: 'Pair your computer',
+  onbPairBody: 'Open Settings › Remote access › Add device on your computer (or run kettu pair on a server), then scan the QR code or paste the link.',
+  onbScanCode: 'Scan code',
+  onbPasteLink: 'Paste a pairing link',
+  onbPaste: 'Paste',
+  onbPairComputer: 'Pair computer',
+  onbSkip: 'Skip for now',
+  onbLocalNoPush: 'Without an account there are no push notifications; you see what needs you when you open Kettu.',
+  onbInvalidCode: 'Not a valid Kettu pairing code',
 
   searchPlaceholder: 'Search sessions, projects, computers…',
   allComputers: 'All computers',
@@ -176,6 +218,26 @@ const ZH_STRINGS: KettuStrings = {
   pairVerifying: '请在电脑上核对 6 位校验码',
   pairCodeHint: '已完成 Noise IKpsk1 加密握手。请在电脑端确认放行这台鸿蒙设备。',
   pairDone: '完成',
+  onbWelcomeTitle: '欢迎使用 Kettu',
+  onbWelcomeSubtitle: '你电脑上的 Claude Code、Codex 和别的智能体，在哪都能用。',
+  onbAnyNetwork: '任何网络',
+  onbEncrypted: '端到端加密',
+  onbSignIn: '登录',
+  onbSignInUnavailable: '鸿蒙版暂不支持账号登录，请先「不登录账号继续」直接配对。',
+  onbContinueLocal: '不登录账号继续',
+  onbFooter: '免费、开源，你的代码留在你那里。',
+  onbGreeting: '你好，我是 Kettu',
+  languageSystem: '跟随系统',
+  onbRemoteAccess: '设置 › 远程访问',
+  onbPairTitle: '配对你的电脑',
+  onbPairBody: '在电脑上打开「设置 › 远程访问 › 添加设备」（或在服务器运行 kettu pair），然后扫描二维码或粘贴链接。',
+  onbScanCode: '扫码',
+  onbPasteLink: '粘贴配对链接',
+  onbPaste: '粘贴',
+  onbPairComputer: '配对电脑',
+  onbSkip: '以后再说',
+  onbLocalNoPush: '不登录账号时无法收到推送通知，打开 Kettu 后可查看待处理事项。',
+  onbInvalidCode: '不是有效的 Kettu 配对码',
 
   searchPlaceholder: '搜索会话、项目或电脑…',
   allComputers: '全部电脑',

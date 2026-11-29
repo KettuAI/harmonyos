@@ -1,8 +1,8 @@
 // Settings page covering theme, bilingual language toggle, 7 text sizes, relay URL, and offline demo mode.
 
-import type { AppStore, ThemePreference } from '../state/AppStore';
+import type { AppStore, LanguagePreference, ThemePreference } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
-import type { AppLanguage, KettuStrings } from '../theme/Strings';
+import type { KettuStrings } from '../theme/Strings';
 import { scaledFont, TEXT_SCALE_STEPS } from '../theme/Typography';
 
 @Component
@@ -60,6 +60,7 @@ export struct SettingsPage {
                 .fontColor(this.palette.ink)
                 .layoutWeight(1);
               Row({ space: 6 }) {
+                this.LangChip('system', this.strings.themeSystem);
                 this.LangChip('zh-CN', '简体中文');
                 this.LangChip('en', 'English');
               }
@@ -192,16 +193,16 @@ export struct SettingsPage {
   }
 
   @Builder
-  private LangChip(lang: AppLanguage, label: string) {
+  private LangChip(lang: LanguagePreference, label: string) {
     Text(label)
       .fontSize(scaledFont(13, this.store.textSizeIndex))
-      .fontWeight(this.store.language === lang ? 600 : FontWeight.Normal)
-      .fontColor(this.store.language === lang ? this.palette.primaryInk : this.palette.ink2)
-      .backgroundColor(this.store.language === lang ? this.palette.primaryBg : this.palette.subtle)
+      .fontWeight(this.store.languagePreference === lang ? 600 : FontWeight.Normal)
+      .fontColor(this.store.languagePreference === lang ? this.palette.primaryInk : this.palette.ink2)
+      .backgroundColor(this.store.languagePreference === lang ? this.palette.primaryBg : this.palette.subtle)
       .padding({ left: 10, right: 10, top: 6, bottom: 6 })
       .borderRadius(8)
       .onClick(() => {
-        this.store.language = lang;
+        this.store.languagePreference = lang;
       });
   }
 }

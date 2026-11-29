@@ -73,7 +73,7 @@ Pure ArkTS-compatible library with zero Node.js or browser-only globals, tested 
 
 - **Design system**: 1:1 port of Kettu's light & dark semantic palette from `KettuAI/ios`, 7 scalable text sizes, and instant English / Simplified Chinese switching
 - **Adaptive layout**: Phone 4-tab shell (`Sessions`, `Bots`, `Artifacts`, `Usage`) and tablet / foldable split-pane mode (`>= 720vp`)
-- **Core screens**: Welcome onboarding, QR (`@kit.ScanKit`) & pairing link sheet with 6-digit code confirmation, multi-computer Needs-You Inbox, live Session Thread (inline permission approvals, structured agent questions, syntax-highlighted diffs), desktop-grade Composer, Computers management, Settings, and built-in **Offline Demo Mode**
+- **Core screens**: Welcome onboarding (matching Kettu for Android), QR (`@kit.ScanKit`) & pairing link sheet with 6-digit code confirmation, multi-computer Needs-You Inbox, live Session Thread (inline permission approvals, structured agent questions, syntax-highlighted diffs), desktop-grade Composer, Computers management, Settings, and built-in **Offline Demo Mode**
 
 <a id="roadmap"></a>
 

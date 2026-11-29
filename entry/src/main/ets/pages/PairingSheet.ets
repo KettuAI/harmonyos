@@ -1,10 +1,10 @@
 // Pairing modal sheet supporting QR scan (@kit.ScanKit), pairing link paste, and 6-digit verification code.
 
-import { scanBarcode, scanCore } from '@kit.ScanKit';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { canScanQr, scanPairingQr } from '../state/PairingScanner';
 
 @Component
 export struct PairingSheet {
@@ -12,27 +12,13 @@ export struct PairingSheet {
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
   @State linkInput: string = '';
+  @Prop bottomInset: number = 0;
 
   private async launchQrScanner(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    if (canIUse('SystemCapability.Multimedia.Scan.ScanBarcode')) {
-      try {
-        const options: scanBarcode.ScanOptions = {
-          scanTypes: [scanCore.ScanType.QR_CODE],
-          enableMultiMode: false,
-          enableAlbum: true,
-        };
-        const result = await scanBarcode.startScanForResult(context, options);
-        if (result.originalValue && result.originalValue.length > 0) {
-          this.linkInput = result.originalValue;
-          await this.store.submitPairingLink(result.originalValue);
-        }
-      } catch {
-        // User cancelled or simulator lacks camera; manual link paste remains available.
-      }
+    const scanned = await scanPairingQr(this.getUIContext().getHostContext());
+    if (scanned !== null) {
+      this.linkInput = scanned;
+      await this.store.submitPairingLink(scanned);
     }
   }
 
@@ -93,7 +79,7 @@ export struct PairingSheet {
         .alignItems(HorizontalAlign.Center)
         .padding({ top: 12, bottom: 12 });
       } else {
-        if (canIUse('SystemCapability.Multimedia.Scan.ScanBarcode')) {
+        if (canScanQr()) {
           Button(this.strings.pairScanQr)
             .width('100%')
             .height(48)
@@ -147,7 +133,7 @@ export struct PairingSheet {
       }
     }
     .width('100%')
-    .padding(20)
+    .padding({ left: 20, right: 20, top: 20, bottom: 20 + this.bottomInset })
     .backgroundColor(this.palette.card)
     .borderRadius({ topLeft: 24, topRight: 24 });
   }

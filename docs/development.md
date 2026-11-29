@@ -35,7 +35,7 @@ hvigorw assembleHap --mode module -p module=entry@default -p product=default
 
 You can explore the complete mobile inbox, streaming thread, inline permission approval, structured agent question card, unified code diff viewer, and composer without pairing a computer:
 
-- On first launch, tap **Try offline demo** on the Welcome screen; or
+- On first launch, tap **Try offline demo** under the buttons on the Welcome screen; or
 - Toggle **Settings › Offline demo mode** at any time.
 
 ## Pairing with Kettu on Your Computer

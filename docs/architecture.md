@@ -32,11 +32,13 @@ Kettu for HarmonyOS mirrors the layered architecture and design grammar of [Kett
   - Multi-language syntax highlighter & streaming thread patch reducer
 - **Design System & Navigation (`entry`)**
   - Exact light & dark color palette ported from `ios/Kettu/Theme/Palette.swift`
-  - Scalable typography ramp & instant English / Simplified Chinese localization
+  - Scalable typography ramp (`KettuType`, bundled Source Serif 4 & JetBrains Mono) & instant English / Simplified Chinese / follow-system localization
+  - Hugeicons stroke icons (`KettuIcon`, drawn with `Path2D`) and agent marks generated from Kettu for Android by `tools/generate-android-assets.mjs`
+  - Edge-to-edge window: `EntryAbility` publishes the status / navigation bar insets to `AppStorage`, the onboarding draws under the status bar and other pages pad themselves
   - Adaptive phone 4-tab shell (`Sessions`, `Bots`, `Artifacts`, `Usage`) + floating New Session action, matching `ios/Kettu/Main/MainView.swift`
   - Tablet/foldable split layout (`>= 720vp` width)
 - **Core Workflows (`entry`)**
-  - First-run Welcome view + QR / link / manual Pairing sheet with 6-digit verification code display
+  - First-run onboarding ported 1:1 from Kettu for Android `WelcomeScreen` (snow stage, fox and agent tiles, language pill, Sign in / Continue without an account, then *Pair your computer* with QR scan and pasted link) + Pairing sheet with 6-digit verification code display. Account sign-in is not available on HarmonyOS yet, so *Sign in* shows a notice and the local path is used.
   - Multi-computer Sessions Inbox (`Needs you` priority section, active runs, recent sessions, host filter, search)
   - Live Session Thread with streaming replies, folded tool steps, unified code diffs, inline Permission Approval cards, and Structured Question cards
   - Desktop-grade Composer tray (model, reasoning effort, permission mode, context ring, send / queue / stop)

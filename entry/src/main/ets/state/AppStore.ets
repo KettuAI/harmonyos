@@ -25,6 +25,16 @@ import { withSessionChanges, withThread } from './SessionUpdates';
 import type { AppLanguage } from '../theme/Strings';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
+export type LanguagePreference = 'system' | AppLanguage;
+export type OnboardingStep = 'welcome' | 'pair';
+
+/** Maps a system language tag (e.g. zh-Hans, en-Latn-US) to a supported app language. */
+export function resolveLanguage(preference: LanguagePreference, systemLanguage: string): AppLanguage {
+  if (preference !== 'system') {
+    return preference;
+  }
+  return systemLanguage.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en';
+}
 
 export interface PairingFlowState {
   active: boolean;
@@ -38,7 +48,10 @@ export interface PairingFlowState {
 export class AppStore {
   demoMode: boolean = false;
   themePreference: ThemePreference = 'system';
-  language: AppLanguage = 'zh-CN';
+  languagePreference: LanguagePreference = 'system';
+  // Set once the onboarding is left (paired, demo, or "Skip for now"), as Android's finishWelcome().
+  onboardingFinished: boolean = false;
+  onboardingStep: OnboardingStep = 'welcome';
   textSizeIndex: number = 2;
   relayUrl: string = RELAY_URL;
 
@@ -63,6 +76,14 @@ export class AppStore {
 
   get hasWorkspace(): boolean {
     return this.demoMode || this.hosts.length > 0;
+  }
+
+  get showsOnboarding(): boolean {
+    return !this.onboardingFinished && !this.hasWorkspace;
+  }
+
+  finishOnboarding(): void {
+    this.onboardingFinished = true;
   }
 
   get needsYouTotal(): number {
