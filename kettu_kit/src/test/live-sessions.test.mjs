@@ -47,8 +47,11 @@ test('installed agent selection and creating a scratch session use Android field
     { id: 'package', state: 'ready', package: { installed: false } },
   ]);
   assert.deepEqual(update.agents, [{ id: 'codex', name: 'Codex' }, { id: 'cli', name: 'CLI' }]);
-  const create = client.createSession('codex', null);
-  assert.deepEqual(create.params, { agentId: 'codex', projectPath: null, options: {} });
+  const create = client.createSession('codex', null, {}, 'Build the thing', 'prepared-1');
+  assert.deepEqual(create.params, {
+    agentId: 'codex', projectPath: null, options: {},
+    prompt: [{ type: 'text', text: 'Build the thing' }], preparedId: 'prepared-1',
+  });
   const created = response(client, create, summary({ projectPath: '', title: null }));
   assert.equal(created.summary.agentName, 'Codex');
   assert.equal(created.summary.hostId, 'host-1');
@@ -56,6 +59,39 @@ test('installed agent selection and creating a scratch session use Android field
   assert.equal(created.sessions.length, 1);
   assert.equal(created.ack.method, 'sessions.create');
   assert.equal(client.createSession('codex', '/work').params.projectPath, '/work');
+});
+
+test('prepared sessions and projects list map their iOS envelopes', () => {
+  const client = new LiveSessions('host-1', 'Desktop');
+  const prepare = client.prepareSession('codex', 'E:\code\project', { mode: 'auto' });
+  assert.deepEqual(prepare.params, { agentId: 'codex', projectPath: 'E:\code\project', options: { mode: 'auto' } });
+  const prepared = response(client, prepare, {
+    id: 'prepared-1', agentId: 'codex', projectPath: 'E:\code\project', status: 'ready', updatedAt: 1,
+    prepared: { openedAt: 1, config: [
+      { id: 'mode', category: 'mode', name: 'Mode', type: 'select', value: 'auto', choices: [
+        { value: 'auto', name: 'Auto review', description: 'Ask only when unsafe' },
+      ] },
+      { id: 'fast', category: 'other', name: 'Fast mode', type: 'boolean', value: false, choices: [] },
+    ] },
+  });
+  assert.equal(prepared.preparedSessionId, 'prepared-1');
+  assert.equal(prepared.preparedConfig.length, 2);
+  assert.equal(prepared.preparedConfig[0].type, 'select');
+  assert.equal(prepared.preparedConfig[0].choices[0].description, 'Ask only when unsafe');
+  assert.equal(prepared.preparedConfig[1].type, 'boolean');
+  const discard = client.discardSession('prepared-1');
+  assert.equal(discard.method, 'sessions.discard');
+  const list = client.listProjects();
+  assert.equal(list.method, 'projects.list');
+  const projects = response(client, list, [
+    { path: 'E:\code\harmonyos', name: 'harmonyos' },
+    { path: 'E:\code\gone', name: 'gone', missing: true },
+    { path: 'C:/work/unnamed' },
+  ]);
+  assert.deepEqual(projects.projects, [
+    { path: 'E:\code\harmonyos', name: 'harmonyos' },
+    { path: 'C:/work/unnamed', name: 'unnamed' },
+  ]);
 });
 
 test('session lists support arrays, deltas, live changes and removals', () => {

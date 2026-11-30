@@ -1,0 +1,174 @@
+// Reading an agent's session config options the way New session's composer and its menus need
+// them: effort dials, switches, model-config selects, active speed tiers and the values a
+// session starts with. 1:1 port of Kettu for iOS ConfigOption/EffortLevels (Session.swift,
+// EffortLevels.swift, ComposerParts.swift).
+
+import type { ConfigChoice, SessionConfig } from './DomainModels';
+
+export interface EffortStop {
+  value: string;
+  name: string;
+  isDefault: boolean;
+}
+
+export interface EffortDial {
+  stops: EffortStop[];
+  shown: string | null;
+}
+
+export interface ActiveSpeed {
+  ultrafast: boolean;
+  label: string;
+  isSelect: boolean;
+}
+
+/** A boolean switch rather than a select. */
+export function isBooleanOption(option: SessionConfig): boolean {
+  return option.type === 'boolean' || typeof option.value === 'boolean';
+}
+
+function isDefaultChoice(choice: ConfigChoice): boolean {
+  return choice.value.toLowerCase() === 'default' || /^default\b/i.test(choice.name);
+}
+
+/** Drops the option's heading when every level repeats it, as Pi's "Thinking: low" does. */
+function withoutHeading(heading: string, levels: ConfigChoice[]): ConfigChoice[] {
+  if (heading.length === 0 || levels.length === 0) return levels;
+  const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp('^' + escaped + '\\s*:\\s*', 'i');
+  const stripped: ConfigChoice[] = [];
+  for (const level of levels) {
+    const match = pattern.exec(level.name);
+    if (match === null || match[0].length >= level.name.length) return levels;
+    stripped.push({ value: level.value, name: level.name.substring(match[0].length), description: level.description, group: level.group });
+  }
+  return stripped;
+}
+
+/**
+ * The effort stops and the value shown as chosen: the agent's Default first (with parenthetical
+ * qualifiers stripped), followed by the levels with any uniform heading prefix removed.
+ */
+export function effortDial(option: SessionConfig, selected?: string): EffortDial {
+  const value = selected ?? (typeof option.value === 'string' ? option.value : undefined);
+  const allChoices = option.choices;
+  const levels = withoutHeading(option.name, allChoices.filter((choice: ConfigChoice): boolean => !isDefaultChoice(choice)))
+    .map((choice: ConfigChoice): EffortStop => ({ value: choice.value, name: choice.name, isDefault: false }));
+  const fallback = allChoices.find(isDefaultChoice);
+
+  let stops: EffortStop[];
+  if (fallback !== undefined) {
+    // Parenthetical qualifiers like "Default (High)" name the level the agent picks.
+    const simplified = fallback.name.replace(/\s*[(（].*$/, '');
+    stops = [{ value: fallback.value, name: simplified.length > 0 ? simplified : fallback.name, isDefault: true }].concat(levels);
+  } else {
+    stops = levels;
+  }
+
+  let shown: string | null;
+  if (value !== undefined && stops.some((stop: EffortStop): boolean => stop.value === value)) {
+    shown = value;
+  } else if (fallback !== undefined) {
+    shown = fallback.value;
+  } else if (levels.length > 0) {
+    shown = levels[Math.floor((levels.length - 1) / 2)].value;
+  } else {
+    shown = null;
+  }
+  return { stops, shown };
+}
+
+/** The level label shown on compact chips: nil when the value resolves to the agent's Default. */
+export function shownEffortName(option: SessionConfig): string | null {
+  const dial = effortDial(option);
+  if (dial.shown === null) return null;
+  const stop = dial.stops.find((item: EffortStop): boolean => item.value === dial.shown);
+  return stop !== undefined && !stop.isDefault ? stop.name : null;
+}
+
+function isSpeedSelect(option: SessionConfig): boolean {
+  return !isBooleanOption(option) && option.id === 'service-tier';
+}
+
+function isFastSwitch(option: SessionConfig): boolean {
+  return isBooleanOption(option) && option.id.toLowerCase().includes('fast');
+}
+
+function isStandardSpeed(value: string): boolean {
+  const normalized = value.trim().toLowerCase();
+  return normalized.length === 0 || ['default', 'standard', 'off', 'normal'].includes(normalized);
+}
+
+function isUltrafastSpeed(value: string): boolean {
+  return /ultra[\s_-]*fast/i.test(value);
+}
+
+function activeChoice(option: SessionConfig): ConfigChoice | undefined {
+  if (typeof option.value !== 'string') return undefined;
+  return option.choices.find((choice: ConfigChoice): boolean => choice.value === option.value);
+}
+
+/** The active non-standard speed tier of one option, or null when standard/off. */
+export function optionSpeed(option: SessionConfig): ActiveSpeed | null {
+  if (isSpeedSelect(option)) {
+    if (typeof option.value !== 'string' || isStandardSpeed(option.value)) return null;
+    const choice = activeChoice(option);
+    const label = choice?.name ?? option.value;
+    return { ultrafast: isUltrafastSpeed(option.value) || (choice !== undefined && isUltrafastSpeed(choice.name)), label, isSelect: true };
+  }
+  if (isFastSwitch(option) && option.value === true) {
+    return { ultrafast: false, label: option.name, isSelect: false };
+  }
+  return null;
+}
+
+/** The active non-standard speed tier across the options, preferring a service-tier select. */
+export function activeSpeed(options: SessionConfig[]): ActiveSpeed | null {
+  const select = options.find((option: SessionConfig): boolean => isSpeedSelect(option));
+  if (select !== undefined) {
+    const speed = optionSpeed(select);
+    if (speed !== null) return speed;
+  }
+  const fast = options.find((option: SessionConfig): boolean => isFastSwitch(option));
+  return fast === undefined ? null : optionSpeed(fast);
+}
+
+/** The Ultracode switch of the agent's options. */
+export function ultracodeOption(options: SessionConfig[]): SessionConfig | undefined {
+  return options.find((option: SessionConfig): boolean =>
+    isBooleanOption(option) && (option.id === '__ultracode' || option.name.toLowerCase().includes('ultracode')));
+}
+
+export function ultracodeOn(options: SessionConfig[]): boolean {
+  return ultracodeOption(options)?.value === true;
+}
+
+/** The switches the model menu lists: every boolean the agent has for the model in use. */
+export function switchesOf(options: SessionConfig[]): SessionConfig[] {
+  return options.filter(isBooleanOption);
+}
+
+/** Model-configuration selects, such as Codex's service-tier speed picker. */
+export function modelConfigSelects(options: SessionConfig[]): SessionConfig[] {
+  return options.filter((option: SessionConfig): boolean =>
+    !isBooleanOption(option) && (option.category === 'model_config' || isSpeedSelect(option)) && option.choices.length > 0);
+}
+
+/**
+ * What sessions.create starts a session with: each shown option at the value picked or else the
+ * agent's own. An option outside the model's and the mode's categories goes only when picked.
+ */
+export function startValues(options: SessionConfig[], picks: Map<string, string | boolean>): Record<string, string | boolean> {
+  const values: Record<string, string | boolean> = {};
+  for (const option of options) {
+    const pick = picks.get(option.id);
+    const takes = pick !== undefined && (typeof pick === 'boolean' ? isBooleanOption(option) :
+      !isBooleanOption(option) && option.choices.some((choice: ConfigChoice): boolean => choice.value === pick));
+    if (option.category === 'other') {
+      if (takes) values[option.id] = pick as string | boolean;
+    } else {
+      values[option.id] = takes ? (pick as string | boolean) : option.value;
+    }
+  }
+  return values;
+}

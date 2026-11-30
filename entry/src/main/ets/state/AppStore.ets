@@ -31,7 +31,7 @@ import {
 import { accountSession } from './AccountState';
 import { util } from '@kit.ArkTS';
 import { deviceInfo } from '@kit.BasicServicesKit';
-import type { LiveAgent, LiveSessionRequest, LiveSessionUpdate } from './LiveSessions';
+import type { LiveAgent, LiveProject, LiveSessionRequest, LiveSessionUpdate } from './LiveSessions';
 import { HostSessions } from './HostSessions';
 import { LiveHost } from './LiveHost';
 import type { NativeHostCallbacks } from './LiveHost';
@@ -51,6 +51,11 @@ export function resolveLanguage(preference: LanguagePreference, systemLanguage: 
     return preference;
   }
   return systemLanguage.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en';
+}
+
+export interface PreparedSessionInfo {
+  id: string;
+  config: SessionConfig[];
 }
 
 export interface PairingFlowState {
@@ -818,10 +823,54 @@ export class AppStore {
     return (await client.call(client.wire.listAgents())).agents ?? [];
   }
 
-  async createSession(hostId: string, agentId: string, path: string | null): Promise<string> {
+  // The projects registered on a host, as New session's project menu lists them. Hosts before
+  // projects.list answer unknown_method: an empty list rather than a failure.
+  async listProjects(hostId: string): Promise<LiveProject[]> {
     const client = this.clients.get(hostId);
     if (!client) { throw new Error('Host is offline'); }
-    const response = await client.call(client.wire.createSession(agentId, path));
+    try {
+      return (await client.call(client.wire.listProjects())).projects ?? [];
+    } catch (error) {
+      if ((error as Error).message.includes('unknown_method')) { return []; }
+      throw error instanceof Error ? error : new Error('Host request failed');
+    }
+  }
+
+  // Opens the prepared session New session's menus read their options from. Hosts before
+  // sessions.prepare answer unknown_method: no config, and the session starts without one.
+  async prepareSession(hostId: string, agentId: string, path: string | null,
+    options: Record<string, string | boolean> = {}): Promise<PreparedSessionInfo | null> {
+    const client = this.clients.get(hostId);
+    if (!client) { throw new Error('Host is offline'); }
+    try {
+      const response = await client.call(client.wire.prepareSession(agentId, path, options));
+      if (response.preparedSessionId === undefined) { return null; }
+      return { id: response.preparedSessionId, config: response.preparedConfig ?? [] };
+    } catch (error) {
+      if ((error as Error).message.includes('unknown_method')) { return null; }
+      throw error instanceof Error ? error : new Error('Host request failed');
+    }
+  }
+
+  // Sets one option of the prepared session, so its menus follow what was picked.
+  async setPreparedConfig(hostId: string, sessionId: string, optionId: string, value: string | boolean): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (!client) { return; }
+    try { await client.call(client.wire.setConfig(sessionId, optionId, value)); } catch { /* A hint, not a command. */ }
+  }
+
+  // Removes the prepared session New session's page leaves unused; one already started is left.
+  async discardSession(hostId: string, sessionId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (!client) { return; }
+    try { await client.call(client.wire.discardSession(sessionId)); } catch { /* The host drops it with the connection. */ }
+  }
+
+  async createSession(hostId: string, agentId: string, path: string | null,
+    options: Record<string, string | boolean> = {}, promptText?: string, preparedId?: string): Promise<string> {
+    const client = this.clients.get(hostId);
+    if (!client) { throw new Error('Host is offline'); }
+    const response = await client.call(client.wire.createSession(agentId, path, options, promptText, preparedId));
     if (!response.summary) { throw new Error('Missing session'); }
     return hostId + '/' + response.summary.id;
   }

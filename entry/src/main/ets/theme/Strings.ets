@@ -207,6 +207,32 @@ export interface KettuStrings {
   aboutDiagnostics: string;
   aboutDiagnosticsNote: string;
   aboutCopyDiagnostics: string;
+
+  // New session composer & menus (Kettu for iOS NewSessionView / ModelMenu / ModeMenu)
+  nsDescribeTask: string;
+  nsNoComputer: string;
+  nsNoProject: string;
+  nsLocal: string;
+  nsPermissionMode: string;
+  nsModel: string;
+  nsSpeed: string;
+  nsQuality: string;
+  nsCost: string;
+  nsMoreModels: string;
+  nsSearchModels: string;
+  nsNoModelsMatch: string;
+  nsSwitchAgent: string;
+  nsAgentsOn: string;
+  nsVaries: string;
+  nsStartSession: string;
+  nsStartFailed: string;
+  nsClose: string;
+  nsGreetMorning: string;
+  nsGreetAfternoon: string;
+  nsGreetEvening: string;
+  nsGreetLate: string;
+  nsHiKettu: string;
+  nsFrom: string;
 }
 
 const EN_STRINGS: KettuStrings = {
@@ -402,6 +428,31 @@ const EN_STRINGS: KettuStrings = {
   aboutDiagnostics: 'Diagnostics',
   aboutDiagnosticsNote: 'Includes app version, device model, and connection mode only—never keys or session contents.',
   aboutCopyDiagnostics: 'Copy diagnostic info',
+
+  nsDescribeTask: 'Describe a task…',
+  nsNoComputer: 'No computer',
+  nsNoProject: 'No project',
+  nsLocal: 'Local',
+  nsPermissionMode: 'Permission mode',
+  nsModel: 'Model',
+  nsSpeed: 'Speed',
+  nsQuality: 'Quality',
+  nsCost: 'Cost',
+  nsMoreModels: 'More models',
+  nsSearchModels: 'Search models',
+  nsNoModelsMatch: 'No models match',
+  nsSwitchAgent: 'Switch agent…',
+  nsAgentsOn: 'Agents on {host}',
+  nsVaries: 'Varies',
+  nsStartSession: 'Start session',
+  nsStartFailed: 'Couldn’t start the session',
+  nsClose: 'Close',
+  nsGreetMorning: 'Good morning',
+  nsGreetAfternoon: 'Good afternoon',
+  nsGreetEvening: 'Good evening',
+  nsGreetLate: 'Up late',
+  nsHiKettu: 'Hi, I’m Kettu',
+  nsFrom: 'From {agent}',
 };
 
 const ZH_STRINGS: KettuStrings = {
@@ -597,6 +648,31 @@ const ZH_STRINGS: KettuStrings = {
   aboutDiagnostics: '诊断信息',
   aboutDiagnosticsNote: '仅包含应用版本、系统型号与连接模式摘要，不含任何密钥或聊天内容。',
   aboutCopyDiagnostics: '拷贝诊断信息',
+
+  nsDescribeTask: '描述一个任务…',
+  nsNoComputer: '无电脑',
+  nsNoProject: '无项目',
+  nsLocal: '本地',
+  nsPermissionMode: '权限模式',
+  nsModel: '模型',
+  nsSpeed: '速度',
+  nsQuality: '质量',
+  nsCost: '费用',
+  nsMoreModels: '更多模型',
+  nsSearchModels: '搜索模型',
+  nsNoModelsMatch: '没有匹配的模型',
+  nsSwitchAgent: '换智能体…',
+  nsAgentsOn: '{host} 上的智能体',
+  nsVaries: '不定',
+  nsStartSession: '开始会话',
+  nsStartFailed: '无法开始会话',
+  nsClose: '关闭',
+  nsGreetMorning: '早上好',
+  nsGreetAfternoon: '下午好',
+  nsGreetEvening: '晚上好',
+  nsGreetLate: '夜深了',
+  nsHiKettu: '你好，我是 Kettu',
+  nsFrom: '来自 {agent}',
 };
 
 export function stringsFor(lang: AppLanguage): KettuStrings {

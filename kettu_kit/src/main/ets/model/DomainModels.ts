@@ -197,6 +197,9 @@ export interface SessionConfig {
   id: string;
   category: string;
   name: string;
+  description?: string;
+  // 'select' or 'boolean'; absent from hosts before the field, where the value's type decides.
+  type?: string;
   value: string | boolean;
   choices: ConfigChoice[];
   idleOnly?: boolean;

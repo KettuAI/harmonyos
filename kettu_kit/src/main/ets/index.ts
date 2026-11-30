@@ -21,3 +21,5 @@ export * from './model/Markdown';
 export * from './model/Conversation';
 export * from './model/ComposerControls';
 export * from './model/QuestionAnswers';
+export * from './model/ConfigOptions';
+export * from './model/ModelFacts';

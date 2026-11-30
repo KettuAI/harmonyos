@@ -41,10 +41,20 @@ export interface LiveSessionUpdate {
   summary?: SessionSummary;
   thread?: SessionThread;
   agents?: LiveAgent[];
+  // A project registered on the host, from projects.list.
+  projects?: LiveProject[];
+  // The id and config of the session sessions.prepare opened, as New session's menus show them.
+  preparedSessionId?: string;
+  preparedConfig?: SessionConfig[];
   removedSessionId?: string;
   ack?: LiveSessionAck;
   error?: LiveSessionError;
   resyncSessionId?: string;
+}
+
+export interface LiveProject {
+  path: string;
+  name: string;
 }
 
 interface PendingRequest {
@@ -278,6 +288,7 @@ function configOptions(value: unknown): SessionConfig[] {
   return array(value ?? []).map((value: unknown): SessionConfig => {
     const option = object(value);
     return { id: identifier(option.id), category: text(option.category), name: text(option.name),
+      description: text(option.description) || undefined, type: text(option.type) || undefined,
       idleOnly: option.idleOnly === true, value: typeof option.value === 'boolean' ? option.value : text(option.value),
       choices: array(option.choices ?? []).map((choice: unknown): ConfigChoice => {
         const item = object(choice);
@@ -393,8 +404,32 @@ export class LiveSessions {
 
   listAgents(): LiveSessionRequest { return this.request('agents.list'); }
 
-  createSession(agentId: string, projectPath: string | null): LiveSessionRequest {
-    return this.request('sessions.create', { agentId: identifier(agentId), projectPath, options: {} });
+  createSession(agentId: string, projectPath: string | null, options: Record<string, string | boolean> = {},
+    promptText?: string, preparedId?: string): LiveSessionRequest {
+    const params: WireObject = { agentId: identifier(agentId), projectPath, options };
+    if (promptText !== undefined && promptText.trim().length > 0) {
+      params.prompt = [{ type: 'text', text: promptText }];
+    }
+    if (preparedId !== undefined && preparedId.length > 0) params.preparedId = preparedId;
+    return this.request('sessions.create', params);
+  }
+
+  // Opens this connection's prepared session, the one New session's first message will use, so
+  // the composer's menus show what the agent lists for the values picked. Hosts before
+  // sessions.prepare answer unknown_method.
+  prepareSession(agentId: string, projectPath: string | null, options: Record<string, string | boolean> = {}): LiveSessionRequest {
+    const params: WireObject = { agentId: identifier(agentId), projectPath };
+    if (Object.keys(options).length > 0) params.options = options;
+    return this.request('sessions.prepare', params);
+  }
+
+  // Removes a prepared session that no message started; one already started is left.
+  discardSession(sessionId: string): LiveSessionRequest {
+    return this.request('sessions.discard', { sessionId: identifier(sessionId) });
+  }
+
+  listProjects(): LiveSessionRequest {
+    return this.request('projects.list');
   }
 
   identify(hostName: string, deviceId: string, resumed: boolean): void {
@@ -647,6 +682,21 @@ export class LiveSessions {
         if (pending.request.method === 'sessions.list') pending.listEvents.push({ type: 'session.summary', summary: raw });
       }
       return { summary, sessions: this.sessionList() };
+    }
+    if (request.method === 'sessions.prepare') {
+      const raw = object(result);
+      const prepared = optionalObject(raw.prepared);
+      return { preparedSessionId: identifier(raw.id), preparedConfig: configOptions(prepared?.config) };
+    }
+    if (request.method === 'projects.list') {
+      const projects: LiveProject[] = [];
+      for (const value of array(result)) {
+        const project = object(value);
+        const path = text(project.path);
+        if (path.length === 0 || project.missing === true) continue;
+        projects.push({ path, name: text(project.name) || path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path });
+      }
+      return { projects };
     }
     if (request.method === 'sessions.open' || request.method === 'sessions.snapshot') {
       const raw = object(result);
