@@ -9,7 +9,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import { AccountService, AccountError, ACCOUNT_CLIENT_ID, ACCOUNT_REDIRECT_URI } from '../main/ets/state/AccountService.ts';
 import { AccountSession, accountCallback } from '../main/ets/state/AccountSession.ts';
 
-const client = { kind: 'android', name: 'Harmony phone', os: 'HarmonyOS 6.1', arch: 'arm64', version: '0.0.1' };
+const client = { kind: 'harmonyos', name: 'Harmony phone', os: 'HarmonyOS 6.1', arch: 'arm64', version: '0.0.1' };
 const reading = {
   account: { id: 'account-id', email: 'test@example.invalid', name: 'Test' },
   subscription: { status: 'active' },
@@ -66,11 +66,14 @@ function setup() {
   return fixture;
 }
 
-test('Android OAuth contract, PKCE S256, profile and plan usage are used end to end', async () => {
+test('HarmonyOS OAuth contract, PKCE S256, profile and plan usage are used end to end', async () => {
   const f = setup();
   f.session.setLanguage('zh-CN');
   const pending = await f.begin();
   const url = new URL(f.url);
+  assert.equal(ACCOUNT_CLIENT_ID, 'kettu-harmonyos');
+  assert.equal(ACCOUNT_REDIRECT_URI, 'sh.kettu.harmonyos:/signin/callback');
+  assert.equal(JSON.parse(url.searchParams.get('client_info')).kind, 'harmonyos');
   assert.equal(url.origin, 'https://www.kettu.sh');
   assert.equal(url.pathname, '/zh-CN/signin/app/');
   assert.equal(url.searchParams.get('client_id'), ACCOUNT_CLIENT_ID);
@@ -98,7 +101,8 @@ test('callbacks require the exact path, query and matching state, with no duplic
   const pending = await f.begin();
   for (const uri of [
     'https://evil.invalid/signin/callback?state=x&code=x',
-    'sh.kettu.android://evil.invalid/signin/callback?state=x&code=x',
+    'sh.kettu.harmonyos://evil.invalid/signin/callback?state=x&code=x',
+    'sh.kettu.android:/signin/callback?state=x&code=x',
     `${ACCOUNT_REDIRECT_URI}/extra?state=x&code=x`,
     f.callback('wrong'),
     f.callback(pending.state) + '&state=duplicate',

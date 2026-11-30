@@ -58,7 +58,7 @@
             ],
             "uris": [
               {
-                "scheme": "sh.kettu.android"
+                "scheme": "sh.kettu.harmonyos"
               },
               {
                 "scheme": "https",

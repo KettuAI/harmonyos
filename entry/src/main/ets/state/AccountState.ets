@@ -60,7 +60,7 @@ export function initializeAccount(filesDir: string): void {
 export async function signInAccount(context: common.Context | undefined, language: string, name?: string | null): Promise<void> {
   accountSession.setLanguage(language);
   const client: AccountClient = {
-    kind: 'android', name: name || deviceInfo.marketName || deviceInfo.productModel,
+    kind: 'harmonyos', name: name || deviceInfo.marketName || deviceInfo.productModel,
     os: `HarmonyOS ${deviceInfo.osFullName}`, arch: deviceInfo.abiList, version: '0.0.1',
   };
   await accountSession.signIn(client, async (url: string): Promise<void> => {

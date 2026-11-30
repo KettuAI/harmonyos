@@ -1,8 +1,7 @@
-// OAuth contract shared with Kettu for Android.
+// This app's public OAuth client: PKCE S256 and a private-use redirect scheme (RFC 8252).
 export const ACCOUNT_ORIGIN: string = 'https://www.kettu.sh';
-// shortcut: Android's registered mobile OAuth client, replace when a HarmonyOS registration is available.
-export const ACCOUNT_CLIENT_ID: string = 'kettu-android';
-export const ACCOUNT_REDIRECT_URI: string = 'sh.kettu.android:/signin/callback';
+export const ACCOUNT_CLIENT_ID: string = 'kettu-harmonyos';
+export const ACCOUNT_REDIRECT_URI: string = 'sh.kettu.harmonyos:/signin/callback';
 
 export interface AccountClient {
   kind: string;
@@ -120,7 +119,7 @@ export class AccountService {
 
   signInUrl(challenge: string, state: string, client: AccountClient, language: string): string {
     const normalized: AccountClient = {
-      kind: 'android',
+      kind: 'harmonyos',
       name: client.name.trim().slice(0, 100) || 'unknown',
       os: client.os.trim().slice(0, 40) || 'unknown',
       arch: client.arch.trim().slice(0, 40) || 'unknown',
