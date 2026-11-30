@@ -6,7 +6,7 @@ export interface IconPathData {
   filled: boolean;
 }
 
-export type KettuIconKey = 'back' | 'check' | 'check-circle' | 'chevron-down' | 'chevron-right' | 'close' | 'external' | 'globe' | 'language' | 'link' | 'lock' | 'scan' | 'shield-check' | 'sessions' | 'bot' | 'artifacts' | 'usage' | 'plus' | 'edit' | 'layers' | 'chevron-up' | 'overview' | 'search' | 'user' | 'folder' | 'branch' | 'chat' | 'stop' | 'filter' | 'phone' | 'bell' | 'appearance' | 'apps' | 'database' | 'relay' | 'bug' | 'help' | 'sparkles' | 'download' | 'info' | 'computer' | 'github' | 'star' | 'marketplace' | 'routines' | 'settings' | 'alert' | 'pin';
+export type KettuIconKey = 'back' | 'check' | 'check-circle' | 'chevron-down' | 'chevron-right' | 'close' | 'external' | 'globe' | 'language' | 'link' | 'lock' | 'scan' | 'shield-check' | 'sessions' | 'bot' | 'artifacts' | 'usage' | 'plus' | 'edit' | 'layers' | 'chevron-up' | 'overview' | 'search' | 'user' | 'folder' | 'branch' | 'chat' | 'stop' | 'filter' | 'phone' | 'bell' | 'appearance' | 'apps' | 'database' | 'relay' | 'bug' | 'help' | 'sparkles' | 'download' | 'info' | 'computer' | 'github' | 'star' | 'marketplace' | 'routines' | 'settings' | 'alert' | 'pin' | 'more';
 
 export const KETTU_ICON_PATHS: Map<string, IconPathData[]> = new Map<string, IconPathData[]>([
   ['back', [
@@ -247,5 +247,10 @@ export const KETTU_ICON_PATHS: Map<string, IconPathData[]> = new Map<string, Ico
   ]],
   ['shield', [
     { d: 'M18.7088 3.49534C16.8165 2.55382 14.5009 2 12 2C9.4991 2 7.1835 2.55382 5.29116 3.49534C4.36318 3.95706 3.89919 4.18792 3.4496 4.91378C3 5.63965 3 6.34248 3 7.74814V11.2371C3 16.9205 7.54236 20.0804 10.173 21.4338C10.9067 21.8113 11.2735 22 12 22C12.7265 22 13.0933 21.8113 13.8269 21.4338C16.4576 20.0804 21 16.9205 21 11.2371L21 7.74814C21 6.34249 21 5.63966 20.5504 4.91378C20.1008 4.18791 19.6368 3.95706 18.7088 3.49534Z', strokeWidth: 1.5, filled: false },
+  ]],
+  ['more', [
+    { d: 'M11.9959 12H12.0049', strokeWidth: 2.5, filled: false },
+    { d: 'M17.9998 12H18.0088', strokeWidth: 2.5, filled: false },
+    { d: 'M5.99981 12H6.00879', strokeWidth: 2.5, filled: false },
   ]],
 ]);

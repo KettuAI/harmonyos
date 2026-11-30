@@ -48,6 +48,8 @@ export interface SessionSummary {
   contextPercent: number;
   diffStat?: DiffStat;
   updatedAt: number;
+  // When the current turn started running; feeds the Overview timeline bars and elapsed time.
+  startedAt?: number;
   unread: boolean;
   pinned?: boolean;
 }

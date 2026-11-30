@@ -13,7 +13,7 @@ const ICONS = ['Back', 'Check', 'CheckCircle', 'ChevronDown', 'ChevronRight', 'C
   'Sessions', 'Bot', 'Artifacts', 'Usage', 'Plus', 'Edit', 'Layers', 'ChevronUp', 'Overview', 'Search', 'User',
   'Folder', 'Branch', 'Chat', 'Stop', 'Filter', 'Phone', 'Bell', 'Appearance', 'Apps', 'Database', 'Relay',
   'Bug', 'Help', 'Sparkles', 'Download', 'Info', 'Computer', 'Github', 'Star', 'Marketplace', 'Routines',
-  'Settings', 'Alert', 'Pin']
+  'Settings', 'Alert', 'Pin', 'More']
 const iconsSrc = readFileSync(join(theme, 'KettuIcons.kt'), 'utf8').split(String.fromCharCode(13)).join('')
 const out = []
 for (const name of ICONS) {

@@ -40,6 +40,7 @@ Kettu for HarmonyOS mirrors the layered architecture and design grammar of [Kett
 - **Core Workflows (`entry`)**
   - First-run onboarding ported 1:1 from Kettu for Android `WelcomeScreen` (snow stage, fox and agent tiles, language pill, Sign in / Continue without an account, then *Pair your computer* with QR scan and pasted link) + Pairing sheet with 6-digit verification code display. Account sign-in is not available on HarmonyOS yet, so *Sign in* shows a notice and the local path is used.
   - The phone shell uses HdsNavigation for account, computer scope, Overview and Search. HdsTabs renders the floating tab bar and compose button with the system immersive material at the device-adaptive level.
+  - Overview screen ported from Kettu for Android `OverviewScreen` / iOS Overview: cross-computer work items classified into Needs you / Ready to deliver / Running / Stopped buckets, presented in three switchable modes — Inbox (folded running/stopped groups), Flow (status filter chips, plan step marks and report previews) and Timeline (a shared two-hour clock with per-item activity bars) — behind the top-bar grid button
   - Multi-computer Sessions home ported from `HomeScreen` (greeting and status line, Bots card, `Needs you` / Running / Recent groups with sticky headers, host filter, search)
   - Live Session Thread with streaming replies, folded tool steps, unified code diffs, inline Permission Approval cards, and Structured Question cards
   - Desktop-grade Composer tray (model, reasoning effort, permission mode, context ring, send / queue / stop)

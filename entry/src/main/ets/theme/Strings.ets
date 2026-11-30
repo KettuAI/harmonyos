@@ -123,6 +123,30 @@ export interface KettuStrings {
   navOverview: string;
   navSearch: string;
   navAccount: string;
+
+  // Overview screen (Kettu for Android OverviewScreen / iOS Overview): Inbox / Flow / Timeline modes
+  ovModeInbox: string;
+  ovModeFlow: string;
+  ovModeTimeline: string;
+  ovChipAll: string;
+  ovNeedsYou: string;
+  ovReady: string;
+  ovRunning: string;
+  ovStopped: string;
+  ovAllDone: string;
+  ovStepsSuffix: string;
+  ovEarlierWindow: string;
+  ovNow: string;
+  ovHoursShort: string;
+  ovMinutesShort: string;
+  ovSecondsShort: string;
+  ovCollapsedRunning: string;
+  ovCollapsedStopped: string;
+  ovCaughtUpTitle: string;
+  ovCaughtUpBody: string;
+  ovEmptyTitle: string;
+  ovEmptyBody: string;
+  ovMore: string;
   newSessionSoon: string;
   youTitle: string;
   youSignInTitle: string;
@@ -286,6 +310,28 @@ const EN_STRINGS: KettuStrings = {
   navOverview: 'Overview',
   navSearch: 'Search',
   navAccount: 'Account',
+  ovModeInbox: 'Inbox',
+  ovModeFlow: 'Flow',
+  ovModeTimeline: 'Timeline',
+  ovChipAll: 'All',
+  ovNeedsYou: 'Needs you',
+  ovReady: 'Ready to deliver',
+  ovRunning: 'Running',
+  ovStopped: 'Stopped',
+  ovAllDone: 'All steps done',
+  ovStepsSuffix: 'steps',
+  ovEarlierWindow: 'Earlier than this window',
+  ovNow: 'Now',
+  ovHoursShort: '%d h',
+  ovMinutesShort: '%d min',
+  ovSecondsShort: '%d s',
+  ovCollapsedRunning: '%d running',
+  ovCollapsedStopped: '%d stopped',
+  ovCaughtUpTitle: 'All caught up',
+  ovCaughtUpBody: 'No pending questions or deliveries waiting for review.',
+  ovEmptyTitle: 'Nothing active across your computers',
+  ovEmptyBody: 'Sessions and workflow tasks appear here as they run or finish.',
+  ovMore: 'More',
   newSessionSoon: 'New sessions from the phone are coming soon.',
   youTitle: 'You',
   youSignInTitle: 'Sign in to Kettu',
@@ -448,6 +494,28 @@ const ZH_STRINGS: KettuStrings = {
   navOverview: '总览',
   navSearch: '搜索',
   navAccount: '账号',
+  ovModeInbox: 'Inbox',
+  ovModeFlow: 'Flow',
+  ovModeTimeline: 'Timeline',
+  ovChipAll: '全部',
+  ovNeedsYou: '等你处理',
+  ovReady: '可交付',
+  ovRunning: '正在运行',
+  ovStopped: '已停止',
+  ovAllDone: '全部完成',
+  ovStepsSuffix: '步',
+  ovEarlierWindow: '早于这段时间',
+  ovNow: '刚刚',
+  ovHoursShort: '%d 小时',
+  ovMinutesShort: '%d 分钟',
+  ovSecondsShort: '%d 秒',
+  ovCollapsedRunning: '%d 个运行中',
+  ovCollapsedStopped: '%d 个已停止',
+  ovCaughtUpTitle: '全部处理完毕',
+  ovCaughtUpBody: '目前没有待回复的问题或待审阅的交付内容。',
+  ovEmptyTitle: '你的所有电脑目前均无活跃任务',
+  ovEmptyBody: '运行中或已完成的会话和工作流任务会显示在这里。',
+  ovMore: '更多',
   newSessionSoon: '鸿蒙版暂不支持从手机新建会话。',
   youTitle: '你',
   youSignInTitle: '登录 Kettu 账号',
