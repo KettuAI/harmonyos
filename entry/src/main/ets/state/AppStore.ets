@@ -67,6 +67,13 @@ interface DeferredConfig {
   value: string | boolean;
 }
 
+// Only the composer observes edits to the selected session's draft.
+@Observed
+export class ActiveDraft implements SessionDraft {
+  text: string = '';
+  held: HeldMessage[] = [];
+}
+
 @Observed
 export class AppStore {
   themePreference: ThemePreference = 'system';
@@ -116,8 +123,7 @@ export class AppStore {
   private readonly conversationBuilder: ConversationRows = new ConversationRows();
   activeSummary: SessionSummary | undefined = undefined;
   activeHost: HostSummary | undefined = undefined;
-  draft: string = '';
-  heldMessages: HeldMessage[] = [];
+  readonly activeDraft: ActiveDraft = new ActiveDraft();
   sessionIssue: string = '';
   queuedSend: string = '';
   pageLoading: boolean = false;
@@ -275,8 +281,8 @@ export class AppStore {
   private updateDraft(id: string, draft: SessionDraft): void {
     this.drafts.set(id, draft);
     if (id === this.activeSessionId) {
-      this.draft = draft.text;
-      this.heldMessages = draft.held;
+      this.activeDraft.text = draft.text;
+      this.activeDraft.held = draft.held;
     }
   }
 
@@ -460,7 +466,7 @@ export class AppStore {
     const session = this.findSession(id);
     if (session === undefined) return false;
     const status = this.getThread(id).status;
-    if (status === 'starting' || status === 'closed' || status === 'auth_required') return false;
+    if (status === 'starting' || status === 'auth_required') return false;
     const signal = this.signal(this.hosts.find((host: HostSummary): boolean => host.id === session.hostId));
     return this.isLive(id) || signal === 'reconnecting' || signal === 'connecting';
   }
@@ -593,8 +599,8 @@ export class AppStore {
     this.conversation = [];
     this.toolTimes.update('', [], Date.now());
     this.syncSelection();
-    this.draft = '';
-    this.heldMessages = [];
+    this.activeDraft.text = '';
+    this.activeDraft.held = [];
     this.queuedSend = '';
     this.pageLoading = false;
     clearTimeout(this.heldTimer);

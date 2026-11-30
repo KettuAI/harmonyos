@@ -16,6 +16,7 @@ import { WorkLine } from '../components/WorkLine';
 
 @Component
 export struct SessionDetailPage {
+  private editor: TextAreaController = new TextAreaController();
   @ObjectLink store: AppStore;
   @Prop @Watch('resetScroll') sessionId: string;
   @Prop palette: ThemePalette;
@@ -191,16 +192,13 @@ export struct SessionDetailPage {
         }
         if (this.store.activeSummary !== undefined) {
           ComposerBar({
+            editor: this.editor,
             session: this.store.activeSummary, thread: this.store.activeThread, host: this.store.activeHost,
-            draft: this.store.draft, held: this.store.heldMessages, queuedSend: this.store.queuedSend,
+            draft: this.store.activeDraft, queuedSend: this.store.queuedSend,
             palette: this.palette, strings: this.strings, textSizeIndex: this.store.textSizeIndex,
             isDark: this.isDark,
-            online: this.store.readySession === this.sessionId &&
-              this.store.activeHost?.connection !== 'offline',
-            canSend: this.store.activeThread.status !== 'starting' && this.store.activeThread.status !== 'closed' &&
-              this.store.activeThread.status !== 'auth_required' &&
-              (this.store.activeHost?.signal === 'reconnecting' || this.store.activeHost?.signal === 'connecting' ||
-                (this.store.readySession === this.sessionId && this.store.activeHost?.connection !== 'offline')),
+            online: this.store.isLive(this.sessionId),
+            canSend: this.store.canSend(this.sessionId),
             openCard: this.card,
             onDraft: (text: string): void => this.store.setDraft(this.sessionId, text),
             onSend: (text: string, action: 'send' | 'now' | 'deny'): Promise<boolean> => this.store.sendMessage(this.sessionId, text, action),
@@ -215,7 +213,10 @@ export struct SessionDetailPage {
             },
           });
         }
-      }.width('100%').height('100%').backgroundColor(this.palette.app);
+      }.width('100%').height('100%').backgroundColor(this.palette.app)
+        .onTouch((event: TouchEvent): void => {
+          if (event.type === TouchType.Up) this.editor.stopEditing();
+        });
 
       // The floating menu cards over the page, right at their buttons, as on the new session page.
       ComposerMenuLayer({
@@ -239,7 +240,7 @@ export struct SessionDetailPage {
           void this.store.setConfig(this.sessionId, id, value);
         },
         onPickCommand: (command: SessionCommand): void => {
-          this.store.setDraft(this.sessionId, `/${command.name} ${this.store.draft}`);
+          this.store.setDraft(this.sessionId, `/${command.name} ${this.store.activeDraft.text}`);
         },
         onClose: (): void => this.closeCard(),
       });

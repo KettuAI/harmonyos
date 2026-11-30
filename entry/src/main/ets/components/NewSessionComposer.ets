@@ -54,6 +54,7 @@ struct SendFace {
 
 @Component
 export struct NewSessionComposer {
+  editor: TextAreaController = new TextAreaController();
   @Prop text: string = '';
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
@@ -95,7 +96,7 @@ export struct NewSessionComposer {
   build() {
     Column() {
       Column({ space: 0 }) {
-        TextArea({ placeholder: this.strings.nsDescribeTask, text: this.text })
+        TextArea({ placeholder: this.strings.nsDescribeTask, text: this.text, controller: this.editor })
           .fontSize(scaledFont(16, this.textSizeIndex))
           .fontColor(this.palette.ink)
           .placeholderColor(this.palette.faint)
@@ -103,6 +104,7 @@ export struct NewSessionComposer {
           .constraintSize({ minHeight: 53, maxHeight: 160 })
           .width('100%')
           .padding({ left: 14, right: 14, bottom: 2 })
+          .onTouch((event: TouchEvent): void => event.stopPropagation())
           .onChange((value: string): void => this.onText(value));
         Row({ space: 6 }) {
           this.AttachButton();

@@ -18,6 +18,7 @@ import type { ComposerCardKind, ComposerGeometry } from '../components/NewSessio
 
 @Component
 export struct NewSessionPage {
+  private editor: TextAreaController = new TextAreaController();
   @ObjectLink store: AppStore;
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
@@ -289,6 +290,7 @@ export struct NewSessionPage {
         .scrollBar(BarState.Off);
 
         NewSessionComposer({
+          editor: this.editor,
           text: this.prompt,
           palette: this.palette,
           strings: this.strings,
@@ -317,7 +319,10 @@ export struct NewSessionPage {
       }
       .width('100%')
       .height('100%')
-      .backgroundColor(this.palette.app);
+      .backgroundColor(this.palette.app)
+      .onTouch((event: TouchEvent): void => {
+        if (event.type === TouchType.Up) this.editor.stopEditing();
+      });
 
       // The floating menu cards, over the page right at their buttons.
       ComposerMenuLayer({

@@ -10,6 +10,7 @@ import type {
   ComposerControls, ConfigChoice, HostSummary, QueuedMessage, SessionConfig, SessionStatus, SessionSummary,
   SessionThread,
 } from '@kettu/kit';
+import type { ActiveDraft } from '../state/AppStore';
 import type { HeldMessage } from '../state/DraftStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
@@ -23,11 +24,11 @@ import type { ComposerCardKind, ComposerGeometry } from './NewSessionComposer';
 
 @Component
 export struct ComposerBar {
+  editor: TextAreaController = new TextAreaController();
   @Prop session: SessionSummary;
   @Prop thread: SessionThread;
   @Prop host: HostSummary | undefined = undefined;
-  @Prop draft: string = '';
-  @Prop held: HeldMessage[] = [];
+  @ObjectLink draft: ActiveDraft;
   @Prop queuedSend: string = '';
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
@@ -59,7 +60,7 @@ export struct ComposerBar {
   }
 
   private controls(): ComposerControls {
-    return composerControls(this.status(), waitingPermission(this.thread.entries), this.draft.trim().length > 0,
+    return composerControls(this.status(), waitingPermission(this.thread.entries), this.draft.text.trim().length > 0,
       this.canSend && !this.submitting, this.online, this.thread.queuedMessages, this.thread.queuePaused === true,
       this.submitting || this.queuedSend.length > 0);
   }
@@ -89,7 +90,7 @@ export struct ComposerBar {
     try {
       if (control.action === 'stop') await this.onStop();
       else if (control.action === 'sendQueued' && control.item !== undefined) await this.onQueue(control.item, 'sendNow');
-      else await this.onSend(this.draft, control.action === 'deny' ? 'deny' : 'send');
+      else await this.onSend(this.draft.text, control.action === 'deny' ? 'deny' : 'send');
     } finally {
       this.submitting = false;
     }
@@ -150,17 +151,17 @@ export struct ComposerBar {
   private SendActions() {
     Menu() {
       MenuItem({ content: sessionStrings(this.strings.language).sendNow })
-        .enabled(this.online && !this.submitting && this.draft.trim().length > 0)
-        .onClick((): void => { void this.onSend(this.draft, 'now'); });
+        .enabled(this.online && !this.submitting && this.draft.text.trim().length > 0)
+        .onClick((): void => { void this.onSend(this.draft.text, 'now'); });
       MenuItem({ content: this.strings.composerQueue })
-        .enabled(this.canSend && !this.submitting && this.draft.trim().length > 0)
-        .onClick((): void => { void this.onSend(this.draft, 'send'); });
+        .enabled(this.canSend && !this.submitting && this.draft.text.trim().length > 0)
+        .onClick((): void => { void this.onSend(this.draft.text, 'send'); });
     }
   }
 
   build() {
     Column({ space: 0 }) {
-      if (this.held.length > 0 || this.thread.queuedMessages.length > 0 || this.thread.queuePaused === true) {
+      if (this.draft.held.length > 0 || this.thread.queuedMessages.length > 0 || this.thread.queuePaused === true) {
         Scroll() {
           Column({ space: 4 }) {
             if (this.thread.queuePaused === true) {
@@ -192,7 +193,7 @@ export struct ComposerBar {
                   ]);
               }.width('100%').padding({ left: 12, right: 6 }).backgroundColor(this.palette.subtle).borderRadius(12);
             }).key((item: QueuedMessage): string => `${item.id}:${item.sendable}:${item.textOnly}`);
-            Repeat<HeldMessage>(this.held).each((item: RepeatItem<HeldMessage>) => {
+            Repeat<HeldMessage>(this.draft.held).each((item: RepeatItem<HeldMessage>) => {
               Row({ space: 8 }) {
                 KettuIcon({ icon: 'clock', iconSize: 14, tint: this.palette.attDot });
                 Text(item.item.text).fontColor(this.palette.ink2).fontSize(scaledFont(13, this.textSizeIndex))
@@ -211,7 +212,7 @@ export struct ComposerBar {
       // The tray, as New session's: the field's card, and under it the computer and the project.
       Column() {
         Column({ space: 0 }) {
-          TextArea({ placeholder: this.placeholder(), text: this.draft })
+          TextArea({ placeholder: this.placeholder(), text: this.draft.text, controller: this.editor })
             .fontSize(scaledFont(16, this.textSizeIndex))
             .fontColor(this.palette.ink)
             .placeholderColor(this.palette.faint)
@@ -219,6 +220,7 @@ export struct ComposerBar {
             .constraintSize({ minHeight: 53, maxHeight: 160 })
             .width('100%')
             .padding({ left: 14, right: 14, bottom: 2 })
+            .onTouch((event: TouchEvent): void => event.stopPropagation())
             .onChange((text: string): void => this.onDraft(text));
           Row({ space: 6 }) {
             this.AttachButton();
@@ -262,6 +264,7 @@ export struct ComposerBar {
             .onClick(() => {
               if (!this.submitting) void this.submit();
             })
+            .enabled(this.controls().enabled && !this.submitting)
             .accessibilityText(this.actionLabel())
             .bindContextMenu(this.SendActions, ResponseType.LongPress);
           }

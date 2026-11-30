@@ -4,7 +4,7 @@
 // - Split master-detail layout on tablets & unfolded foldables (>= 720vp)
 // - Modal PairingSheet overlay and pushed Hosts / Settings / SessionDetail routes
 
-import { ComponentContent, window } from '@kit.ArkUI';
+import { ComponentContent, KeyboardAvoidMode, window } from '@kit.ArkUI';
 import type { BotSummary, HostSummary } from '@kettu/kit';
 import {
   BOTTOM_INSET_KEY,
@@ -199,6 +199,7 @@ struct Index {
   }
 
   aboutToAppear(): void {
+    this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
     const font = this.getUIContext().getFont();
     font.registerFont({ familyName: SERIF_FONT_FAMILY, familySrc: $rawfile('fonts/source_serif_4.ttf') });
     font.registerFont({ familyName: MONO_FONT_FAMILY, familySrc: $rawfile('fonts/jetbrains_mono.ttf') });

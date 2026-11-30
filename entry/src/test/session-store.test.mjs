@@ -9,7 +9,7 @@ import { LiveSessions } from '../main/ets/state/LiveSessions.ts';
 import { withSessionChanges, withThread } from '../main/ets/state/SessionUpdates.ts';
 
 const source = stripTypeScriptTypes(readFileSync(new URL('../main/ets/state/AppStore.ets', import.meta.url), 'utf8')
-  .replace(/^@Observed\r?\n/m, ''))
+  .replace(/^@Observed\r?\n/gm, ''))
   .replace(/^import[\s\S]*?;\r?\n/gm, '').replace(/^export /gm, '');
 const factory = new Function(...Object.keys(kit), 'HostSessions', 'withSessionChanges', 'withThread', 'util',
   'readDraft', 'writeDraft', source + '\nreturn AppStore;');
@@ -60,13 +60,35 @@ function setup(t, status = 'ready', entries = [], saved = new Map()) {
   return fixture;
 }
 
+test('a closed session with history accepts a new prompt and keeps the previous reply', async t => {
+  const f = setup(t, 'closed', [{ id: 'previous', kind: 'agent', markdown: 'Earlier reply' }]);
+  f.store.setDraft(f.id, 'Continue');
+  assert.equal(await f.store.sendMessage(f.id, f.store.activeDraft.text), true);
+  assert.deepEqual(f.calls.map(request => request.method), ['sessions.prompt']);
+  assert.deepEqual(f.store.activeThread.entries.map(entry => entry.text), ['Earlier reply', 'Continue']);
+});
+
+test('typing updates the composer without publishing changes to the conversation page', t => {
+  const f = setup(t, 'ready', [{ id: 'reply', kind: 'agent', markdown: 'First.\n\nSecond.' }]);
+  const pageWrites = [];
+  const store = new Proxy(f.store, {
+    set(target, key, value) {
+      pageWrites.push(key);
+      return Reflect.set(target, key, value);
+    },
+  });
+  for (const text of ['h', 'he', 'hey']) store.setDraft(f.id, text);
+  assert.equal(store.activeDraft.text, 'hey');
+  assert.deepEqual(pageWrites, []);
+});
+
 test('normal send uses prompt when idle and queues while running or awaiting approval', async t => {
   for (const status of ['ready', 'running', 'awaiting_permission']) {
     const f = setup(t, status);
     f.store.setDraft(f.id, 'Hello');
     assert.equal(await f.store.sendMessage(f.id, 'Hello'), true);
     assert.equal(f.calls[0].method, status === 'ready' ? 'sessions.prompt' : 'sessions.queue');
-    assert.equal(f.store.draft, '');
+    assert.equal(f.store.activeDraft.text, '');
     if (status === 'ready') {
       assert.equal(f.store.activeThread.entries[0].text, 'Hello');
       await f.store.sendMessage(f.id, 'Follow up');
@@ -92,14 +114,14 @@ test('reconnecting stores messages and drains them through queue in order', asyn
   await f.store.sendMessage(f.id, 'First');
   await f.store.sendMessage(f.id, 'Second');
   assert.equal(f.calls.length, 0);
-  assert.deepEqual(f.store.heldMessages.map(item => item.text), ['First', 'Second']);
+  assert.deepEqual(f.store.activeDraft.held.map(item => item.text), ['First', 'Second']);
   await f.store.persistDraft(f.id);
   assert.equal(f.saved.get(f.id).held.length, 2);
   f.store.hosts = [{ ...f.store.hosts[0], signal: 'connected', connection: 'direct' }];
   await f.store.flushHeld(f.id);
   assert.deepEqual(f.calls.map(request => request.params.content[0].text), ['First', 'Second']);
   assert.deepEqual(f.calls.map(request => request.method), ['sessions.queue', 'sessions.queue']);
-  assert.equal(f.store.heldMessages.length, 0);
+  assert.equal(f.store.activeDraft.held.length, 0);
 });
 
 test('failed prompt restores editable draft but failed immediate send retains an accepted host queue item', async t => {
@@ -107,13 +129,13 @@ test('failed prompt restores editable draft but failed immediate send retains an
   f.store.setDraft(f.id, 'Keep this text');
   f.fail = () => new Error('host_restarted');
   assert.equal(await f.store.sendMessage(f.id, 'Keep this text'), false);
-  assert.equal(f.store.draft, 'Keep this text');
+  assert.equal(f.store.activeDraft.text, 'Keep this text');
   assert.equal(f.store.activeThread.entries.length, 0);
   assert.equal(f.store.sessionIssue, 'send');
   f.fail = request => request.method === 'sessions.sendNow' ? new Error('cannot steer') : null;
   f.store.setDraft(f.id, 'Queued');
   assert.equal(await f.store.sendMessage(f.id, 'Queued', 'now'), false);
-  assert.equal(f.store.draft, '');
+  assert.equal(f.store.activeDraft.text, '');
   assert.equal(f.store.activeThread.entries.length, 0);
 });
 
@@ -124,10 +146,10 @@ test('held messages survive another network loss and failed unqueue never replac
   f.store.hosts[0] = { ...f.store.hosts[0], signal: 'connected', connection: 'direct' };
   f.fail = () => new Error('offline');
   await f.store.flushHeld(f.id);
-  assert.equal(f.store.heldMessages[0].text, 'Retain');
+  assert.equal(f.store.activeDraft.held[0].text, 'Retain');
   f.store.setDraft(f.id, 'Existing draft');
   await f.store.queueAction(f.id, { id: 'queued', text: 'Old item', textOnly: true }, 'edit');
-  assert.equal(f.store.draft, 'Existing draft');
+  assert.equal(f.store.activeDraft.text, 'Existing draft');
 });
 
 test('closing or resetting a session restores failed text, while confirmed echoes survive reset without duplication', async t => {
@@ -147,7 +169,7 @@ test('closing or resetting a session restores failed text, while confirmed echoe
     };
     f.store.setDraft(f.id, 'Sent');
     assert.equal(await f.store.sendMessage(f.id, 'Sent'), false);
-    assert.equal(f.store.draft, echoed ? 'New draft' : 'Sent\n\nNew draft');
+    assert.equal(f.store.activeDraft.text, echoed ? 'New draft' : 'Sent\n\nNew draft');
   }
 });
 
@@ -167,8 +189,8 @@ test('failed held-message persistence restores text and reports failure', async 
   f.storage.fail = true;
   f.store.setDraft(f.id, 'Important');
   assert.equal(await f.store.sendMessage(f.id, 'Important'), false);
-  assert.equal(f.store.draft, 'Important');
-  assert.equal(f.store.heldMessages.length, 0);
+  assert.equal(f.store.activeDraft.text, 'Important');
+  assert.equal(f.store.activeDraft.held.length, 0);
   assert.equal(f.store.sessionIssues.get(f.id), 'draft');
   assert.equal(f.calls.length, 0);
 });
@@ -177,10 +199,10 @@ test('a failed held-message removal remains visible for retry', async t => {
   const f = setup(t);
   f.store.hosts = [{ ...f.store.hosts[0], signal: 'reconnecting', connection: 'offline' }];
   await f.store.sendMessage(f.id, 'Pending');
-  const item = f.store.heldMessages[0];
+  const item = f.store.activeDraft.held[0];
   f.storage.fail = true;
   await f.store.removeHeld(f.id, item.id);
-  assert.equal(f.store.heldMessages[0].id, item.id);
+  assert.equal(f.store.activeDraft.held[0].id, item.id);
   assert.equal(f.store.sessionIssue, 'draft');
 });
 
