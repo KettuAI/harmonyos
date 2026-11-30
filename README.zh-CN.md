@@ -67,6 +67,7 @@ Kettu for HarmonyOS（`sh.kettu.harmonyos`）面向 **HarmonyOS NEXT（API 23 / 
 - **配对与发现**：v1（局域网直连）、v2（中继）、v3（证书固定自建中继）配对码编解码 + 6 位单机/批量校验码（`pair-code-vectors.json`）
 - **中继与加密推送**：中继协议解析、Ed25519 挑战签名校验、可信域名验证（`relay-vectors.json`）以及端到端推送信封拆包（`push-vectors.json`）
 - **鸿蒙系统适配层**：`@kit.CryptoArchitectureKit` 密码原语适配与 `@kit.NetworkKit` TCP / WebSocket 传输适配
+- **常驻主机连接**支持并行认证拨号、退避重连、协议 v2 续传和请求重放、v3 心跳，以及前后台与网络切换。
 - **会话状态与高亮**：流式补丁归约器 `ThreadReducer`、「待你处理」排序 `InboxSort`、多语言代码高亮 `CodeHighlighter` 与离线演示数据 `DemoFixtures`
 
 ### `entry` HAP —— 原生 ArkUI 核心 MVP
@@ -74,6 +75,7 @@ Kettu for HarmonyOS（`sh.kettu.harmonyos`）面向 **HarmonyOS NEXT（API 23 / 
 - **视觉与多语言**：1:1 移植自 `KettuAI/ios` 的深浅色语义色彩令牌、7 档字号缩放、中英文即时切换
 - **多端自适应**：手机 4-Tab 底部导航（会话 / Bots / Artifacts / 用量）与平板/折叠屏分栏布局（`>= 720vp`）
 - **账号与聊天**：浏览器登录、保存电脑配对、实时会话列表、新建会话、发送文本和流式回复。
+- **会话体验**参照 iOS 对话流实现 Markdown、工具分组与输出图片预览、计划进度、运行状态、历史分页、审批和结构化问答。圆角输入框支持主机提供的模型与权限模式选项、停止、队列编辑与立即发送，并保存草稿和重连期间的待发送消息。
 - **核心页面**：欢迎引导页（对齐 Kettu 安卓端）、扫码（`@kit.ScanKit`）与链接粘贴配对（含 6 位校验码）、跨电脑聚合「待你处理」收件箱、流式会话详情页（内联权限审批、结构化问答卡片、语法高亮 Diff）、桌面级输入托盘 Composer、电脑管理页、设置页与内置 **离线演示模式**
 
 <a id="共建路线图"></a>

@@ -13,6 +13,11 @@ export function createDemoHosts(): HostSummary[] {
   const now = Date.now();
   return [
     {
+      id: 'host-windows', name: 'DESKTOP-CAT6HGQ', platform: 'win32', version: '0.1.37',
+      connection: 'offline', signal: 'reconnecting', latencyMs: null, addresses: [],
+      activeSessions: 1, needsYouCount: 0, pairedAt: now - 86_400_000,
+    },
+    {
       id: 'host-studio',
       name: 'Mac Studio',
       platform: 'darwin',
@@ -47,6 +52,13 @@ export function createDemoHosts(): HostSummary[] {
 export function createDemoSessions(): SessionSummary[] {
   const now = Date.now();
   return [
+    {
+      id: 'sess-ios-conversation', hostId: 'host-windows', hostName: 'DESKTOP-CAT6HGQ',
+      title: '搜索旁总览界面三标签视图', projectName: 'harmonyos', projectPath: 'E:\\code\\harmonyos',
+      branch: 'main', agentId: 'devin', agentName: 'Devin', model: 'SWE-2.1 · Devin Max',
+      effort: 'max', permissionMode: 'auto', phase: 'running', pendingRequestCount: 0, contextPercent: 42,
+      updatedAt: now, startedAt: now - 110 * 60_000, unread: false, pinned: true,
+    },
     {
       id: 'sess-harmony-kit',
       hostId: 'host-studio',
@@ -157,8 +169,57 @@ export function createDemoSessions(): SessionSummary[] {
 export function createDemoThreads(): Record<string, SessionThread> {
   const now = Date.now();
   return {
+    'sess-ios-conversation': {
+      sessionId: 'sess-ios-conversation', status: 'running', startedAt: now - 110 * 60_000,
+      queuedMessages: [],
+      plan: [
+        { title: '核对 iOS 会话组件', status: 'done' },
+        { title: '移植消息和工具调用', status: 'done' },
+        { title: '完善会话输入框', status: 'done' },
+        { title: '接入重连和消息排队', status: 'done' },
+        { title: '构建并模拟器验证', status: 'done' },
+      ],
+      config: [
+        { id: 'permissionMode', category: 'mode', name: '权限模式', value: 'auto', choices: [
+          { value: 'default', name: '默认' }, { value: 'auto', name: '自动' }, { value: 'plan', name: '计划' },
+        ] },
+        { id: 'model', category: 'model', name: '模型', value: 'swe-2.1', choices: [
+          { value: 'swe-2.1', name: 'SWE-2.1 · Devin Max' },
+        ] },
+      ],
+      commands: [{ name: 'compact', description: '压缩上下文' }],
+      entries: [
+        { id: 'demo-user', kind: 'user', createdAt: now - 110 * 60_000,
+          text: '请参考 iOS，把会话里的 Markdown、工具调用和输入框样式移植到 HarmonyOS。' },
+        { id: 'demo-answer-1', kind: 'assistant', createdAt: now - 120_000,
+          text: '会话流已经接入 `@kettu/kit`。接下来检查消息更新、工具调用的折叠状态，以及断线后的输入框。' },
+        { id: 'demo-cmd-1', kind: 'tool', createdAt: now - 115_000,
+          tool: { id: 'cmd-1', name: 'exec_command', category: 'execute', target: 'npm test --prefix kettu_kit',
+            summary: '协议测试', status: 'done', durationMs: 62000, output: 'Protocol tests passed.' } },
+        { id: 'demo-cmd-2', kind: 'tool', createdAt: now - 112_000,
+          tool: { id: 'cmd-2', name: 'exec_command', category: 'execute', target: 'hvigorw assembleHap',
+            summary: '构建 HAP', status: 'done', durationMs: 30000, output: 'BUILD SUCCESSFUL' } },
+        { id: 'demo-cmd-3', kind: 'tool', createdAt: now - 108_000,
+          tool: { id: 'cmd-3', name: 'exec_command', category: 'execute', target: 'hdc list targets',
+            summary: '检查模拟器', status: 'done', durationMs: 11000, output: '127.0.0.1:5555' } },
+        { id: 'demo-answer-2', kind: 'assistant', createdAt: now - 100_000,
+          text: '浅色和深色都沿用 iOS 的颜色。行内代码使用等宽字体，`scale` 调整后会同时更新正文和工具摘要的字号。' },
+        { id: 'demo-read', kind: 'tool', createdAt: now - 95000,
+          tool: { id: 'read-1', name: 'read_file', category: 'read', target: 'entry/src/main/ets/theme/Palette.ets',
+            summary: '读取颜色配置', status: 'done', durationMs: 21, output: 'Light and dark palettes loaded.' } },
+        { id: 'demo-answer-3', kind: 'assistant', createdAt: now - 90000,
+          text: '**已接入重连队列**\n\n消息会在连接恢复后按顺序发送。工具行可以展开查看命令、输出和修改内容。' },
+        { id: 'demo-command', kind: 'tool', createdAt: now - 60000,
+          tool: { id: 'cmd-4', name: 'exec_command', category: 'execute',
+            target: 'D="/e/Program Files/Huawei/DevEco Studio" "$D/tools/hvigor/bin/hvigorw" assembleHap',
+            summary: '构建并检查模拟器', status: 'done', durationMs: 11000, output: 'BUILD SUCCESSFUL' } },
+        { id: 'demo-thought', kind: 'thought', createdAt: now - 30000, streaming: true,
+          text: '检查流式更新后滚动位置，以及恢复连接时待发送消息的顺序。' },
+      ],
+    },
     'sess-harmony-kit': {
       sessionId: 'sess-harmony-kit',
+      status: 'awaiting_permission',
       queuedMessages: [],
       entries: [
         {
@@ -221,6 +282,7 @@ export function createDemoThreads(): Record<string, SessionThread> {
     },
     'sess-relay-pin': {
       sessionId: 'sess-relay-pin',
+      status: 'awaiting_permission',
       queuedMessages: [],
       entries: [
         {
@@ -258,7 +320,14 @@ export function createDemoThreads(): Record<string, SessionThread> {
     },
     'sess-bench': {
       sessionId: 'sess-bench',
-      queuedMessages: ['Also measure cold start time on Mate 70 Pro'],
+      status: 'running',
+      startedAt: now - 25 * 60_000,
+      plan: [
+        { title: 'Profile recycled rows', status: 'done' },
+        { title: 'Memoize syntax tokens', status: 'done' },
+        { title: 'Measure cold start', status: 'in_progress' },
+      ],
+      queuedMessages: [{ id: 'demo-queue-1', text: 'Also measure cold start time on Mate 70 Pro', textOnly: true }],
       entries: [
         {
           id: 'e-b1',

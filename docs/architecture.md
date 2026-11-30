@@ -42,10 +42,23 @@ Kettu for HarmonyOS mirrors the layered architecture and design grammar of [Kett
   - The phone shell uses HdsNavigation for account, computer scope, Overview and Search. HdsTabs renders the floating tab bar and compose button with the system immersive material at the device-adaptive level.
   - Overview screen ported from Kettu for Android `OverviewScreen` / iOS Overview: cross-computer work items classified into Needs you / Ready to deliver / Running / Stopped buckets, presented in three switchable modes — Inbox (folded running/stopped groups), Flow (status filter chips, plan step marks and report previews) and Timeline (a shared two-hour clock with per-item activity bars) — behind the top-bar grid button
   - Multi-computer Sessions home ported from `HomeScreen` (greeting and status line, Bots card, `Needs you` / Running / Recent groups with sticky headers, host filter, search)
-  - Android-compatible host RPC for the live session list, watch/open, streamed text patches, prompt and queue. The basic new-session form selects a connected computer, an installed agent and an optional project path. The offline demo also renders local approval and question cards.
-  - Desktop-grade Composer tray (model, reasoning effort, permission mode, context ring, send / queue / stop)
+  - Shared iOS/Android host RPC for the session list, watch/open/snapshot/page, streaming patches, prompt, queue, cancellation, permissions and configuration. The new-session form selects a connected computer, an installed agent and an optional project path.
+  - iOS-style conversation with Markdown, grouped tools and thoughts, inline image previews, diffs, expandable plan progress, run status, approvals and structured questions.
+  - Rounded composer with host-provided model, mode and effort choices, command insertion, context usage, stop, queue editing/removal/immediate send, and reconnect delivery status.
   - Hosts list & status view (direct LAN / relay transport indicators, latency, add/unpair)
   - *You* settings screen ported from `YouScreen` (sign-in prompt, GitHub star card, Computers, This device, Connection with the offline demo toggle, About & Support) with Appearance (color mode, text size) and Language sub pages
+
+## Session Ownership
+
+`HostConnection` owns one Noise connection, parallel direct/relay authentication, receive acknowledgements and heartbeat probes. `HostLink` retains the paired host and outstanding calls across reconnects with a 1–30 second retry delay. A successful v2 resume keeps requests the host has read pending and replays unread requests with increasing wire IDs. A fresh host session rejects uncertain sent requests so a write is never automatically executed twice. Foreground changes adjust host pace, while network changes probe the active route and avoid local addresses when only cellular service is available.
+
+`LiveHost` binds the protocol to HarmonyOS transport, compression and Asset Store. `HostSessions` associates replies with callers and publishes streaming updates once per 16 ms frame. `LiveSessions` owns raw snapshots, patch sequence checks, missing-range recovery, older-page merging, queue IDs and configuration. `OptimisticSend` reconciles local text bubbles with the matching device's host echoes while retaining their render IDs.
+
+`AppStore` coordinates session selection, actions and draft delivery. It assigns `activeThread`, `activeSummary`, `activeHost` and conversation rows directly for ArkUI V1 observation. `DraftStore` serializes local preferences writes for per-session text and held messages. Held messages drain in order after the active session reconnects in the foreground. The sender persists an in-flight marker before each call. After a restart, messages with uncertain delivery return to the draft with a prompt to check the conversation. Failed sends restore editable text and expose an error.
+
+`ConversationRows` groups adjacent tool/thought entries and caches Markdown for completed reply segments. Changed rows receive a new render revision for ArkUI V1, while untouched rows retain their keys and local input state. `SessionDetailPage` retains tool expansion and scroll position, and presents `SessionHeader`, `PlanStrip`, `WorkLine`, `ThreadEntryView`, `RunStatusLine` and `ComposerBar`. Inline code, tool summaries and controls use the shared palette in both themes.
+
+Attachment upload, persistent conversation snapshots, standby connections, route switching and regional latency selection remain follow-up work. Certificate-pinned relay transport still requires a supported native verification path. Unsupported desktop panels appear as a localized placeholder in the conversation.
 
 ### Batch 2 — Full Session Workbench & Agents (Planned)
 

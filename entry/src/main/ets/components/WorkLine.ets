@@ -1,0 +1,242 @@
+import { parseMarkdown, stepTime, ToolTimes, workKind, workParts } from '@kettu/kit';
+import type { DiffFile, ThreadEntry, WorkPart } from '@kettu/kit';
+import type { ThemePalette } from '../theme/Palette';
+import type { AppLanguage } from '../theme/Strings';
+import { sessionStrings, workCount, workVerb } from '../theme/SessionStrings';
+import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { DiffBlock } from './DiffBlock';
+import { KettuIcon } from './KettuIcon';
+import { MarkdownText } from './MarkdownText';
+
+function iconFor(entry: ThreadEntry): string {
+  const name = entry.tool?.name.toLowerCase() ?? '';
+  if (name.includes('screenshot') || name.includes('snapshot_display')) return 'camera';
+  if (name.includes('browser_')) return 'globe';
+  if (name.includes('device_')) return 'phone';
+  if (name.includes('terminal_')) return 'terminal';
+  switch (workKind(entry)) {
+    case 'execute': return 'terminal';
+    case 'read': return 'doc';
+    case 'edit':
+    case 'move': return 'edit';
+    case 'delete': return 'trash';
+    case 'search': return 'search';
+    case 'fetch': return 'globe';
+    case 'think': return 'brain';
+    default: return name.includes('mcp') ? 'plug' : 'sparkles';
+  }
+}
+
+@Component
+export struct WorkLine {
+  @Prop keyId: string = '';
+  @Prop @Watch('trackActivity') entries: ThreadEntry[] = [];
+  @Prop palette: ThemePalette;
+  @Prop language: AppLanguage = 'en';
+  @Prop textSizeIndex: number = 2;
+  @Prop expandedKeys: string[] = [];
+  times: ToolTimes = new ToolTimes();
+  onToggle: (id: string) => void = () => {};
+  @State now: number = 0;
+  private clock: number = -1;
+
+  aboutToAppear(): void { this.trackActivity(); }
+  aboutToDisappear(): void { clearInterval(this.clock); }
+
+  trackActivity(): void {
+    clearInterval(this.clock);
+    this.now = Date.now();
+    if (this.active() !== undefined) this.clock = setInterval((): void => { this.now = Date.now(); }, 1000);
+  }
+
+  private active(): ThreadEntry | undefined {
+    for (let index = this.entries.length - 1; index >= 0; index--) {
+      const entry = this.entries[index];
+      if (entry.tool?.status === 'running' || (entry.kind === 'thought' && entry.streaming === true)) return entry;
+    }
+    return undefined;
+  }
+
+  private icons(): string[] {
+    return Array.from(new Set(this.entries.map(iconFor))).slice(0, 3);
+  }
+
+  private images(): string[] {
+    const images: string[] = [];
+    for (const entry of this.entries) images.push(...(entry.tool?.images ?? []));
+    return images;
+  }
+
+  private title(entry: ThreadEntry): string {
+    if (entry.kind === 'thought' || entry.kind === 'memory') return (entry.text ?? '').split('\n')[0].replace(/^#+\s*/, '');
+    return entry.tool?.target || entry.tool?.summary || entry.tool?.name || '';
+  }
+
+  private entryTime(entry: ThreadEntry): number | undefined {
+    const started = this.times.start(entry.id);
+    return started !== undefined ? Math.max(0, this.now - started)
+      : entry.durationMs ?? entry.tool?.durationMs ?? this.times.duration(entry.id);
+  }
+
+  private duration(): string {
+    const active = this.active();
+    if (active !== undefined) {
+      const ms = this.entryTime(active);
+      return ms === undefined ? '' : stepTime(ms, this.language === 'zh-CN');
+    }
+    const timed = this.entries.filter((entry: ThreadEntry): boolean => entry.tool !== undefined);
+    const durations = (timed.length > 0 ? timed : this.entries).map((entry: ThreadEntry): number | undefined => this.entryTime(entry));
+    if (durations.length === 0 || durations.some((ms: number | undefined): boolean => ms === undefined)) return '';
+    let total = 0;
+    for (const ms of durations) total += ms ?? 0;
+    return stepTime(total, this.language === 'zh-CN');
+  }
+
+  private summary(): string {
+    const active = this.active();
+    if (active !== undefined) {
+      const target = this.title(active);
+      const verb = workVerb(workKind(active), true, this.language);
+      return target.length > 0 ? `${verb} ${target}…` : `${verb}…`;
+    }
+    const parts = workParts(this.entries);
+    if (parts.length > 0) {
+      return parts.map((part: WorkPart): string => workCount(part.kind, part.count, this.language))
+        .join(this.language === 'zh-CN' ? '，' : ', ');
+    }
+    if (this.entries.every((entry: ThreadEntry): boolean => workKind(entry) === 'think')) {
+      const time = this.duration();
+      return this.language === 'zh-CN' ? (time.length > 0 ? `思考了 ${time}` : '思考') :
+        (time.length > 0 ? `Thought for ${time}` : 'Thought');
+    }
+    return this.language === 'zh-CN' ? `运行了 ${this.entries.length} 个步骤` : `Ran ${this.entries.length} steps`;
+  }
+
+  private lastOutput(): string {
+    const output = this.active()?.tool?.output ?? '';
+    return output.split('\n').filter((line: string): boolean => line.length > 0 && !/^`{3,}$/.test(line))
+      .slice(-2).join('\n').slice(-140);
+  }
+
+  @Builder
+  private Tiles() {
+    Row({ space: -6 }) {
+      ForEach(this.icons(), (icon: string) => {
+        Stack() {
+          KettuIcon({ icon, iconSize: 13, tint: this.palette.threadText });
+        }.width(22).height(22).borderRadius(7).backgroundColor(this.palette.subtle)
+          .border({ width: 0.75, color: this.palette.app });
+      }, (icon: string): string => icon);
+    }
+  }
+
+  @Builder
+  private StepLabel(entry: ThreadEntry, compact: boolean) {
+    Row({ space: 5 }) {
+      Text(workVerb(workKind(entry), entry.tool?.status === 'running' || entry.streaming === true, this.language))
+        .fontSize(scaledFont(14.5, this.textSizeIndex)).fontWeight(FontWeight.Medium).fontColor(this.palette.threadInk)
+        .maxLines(1);
+      if (this.title(entry).length > 0) {
+        Text(this.title(entry)).fontSize(scaledFont(13, this.textSizeIndex)).fontColor(this.palette.threadText)
+          .fontFamily(entry.tool !== undefined ? MONO_FONT_FAMILY : '')
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1);
+      } else {
+        Blank();
+      }
+      if (entry.tool?.status === 'error' || entry.tool?.status === 'cancelled') {
+        Text(entry.tool?.status === 'error' ? sessionStrings(this.language).failed : sessionStrings(this.language).stopped)
+          .fontSize(scaledFont(11, this.textSizeIndex)).fontColor(this.palette.dangerStrong)
+          .padding({ left: 4, right: 4 }).height(18).borderRadius(5).backgroundColor(this.palette.dangerTint);
+      }
+      if (entry.tool?.diffs !== undefined && entry.tool.diffs.length > 0) {
+        Text(`+${entry.tool.diffs.reduce((sum: number, diff: DiffFile): number => sum + diff.added, 0)}`)
+          .fontSize(11).fontColor(this.palette.added);
+        Text(`−${entry.tool.diffs.reduce((sum: number, diff: DiffFile): number => sum + diff.removed, 0)}`)
+          .fontSize(11).fontColor(this.palette.removed);
+      }
+      if (this.entryTime(entry) !== undefined) {
+        Text(`${compact ? '· ' : ''}${stepTime(this.entryTime(entry) ?? 0, this.language === 'zh-CN')}`)
+          .fontSize(scaledFont(12.5, this.textSizeIndex)).fontColor(entry.tool?.status === 'running' ?
+            this.palette.control : this.palette.threadFaint).maxLines(1);
+      }
+    }.width('100%').constraintSize({ minHeight: 28 });
+  }
+
+  @Builder
+  private Detail(entry: ThreadEntry) {
+    Column({ space: 8 }) {
+      if (entry.tool?.rawInput && entry.tool.rawInput !== entry.tool.target) {
+        MarkdownText({ blocks: parseMarkdown(`\`\`\`\n${entry.tool.rawInput}\n\`\`\``), palette: this.palette,
+          textSizeIndex: this.textSizeIndex, language: this.language });
+      } else if (entry.tool?.target && workKind(entry) === 'execute') {
+        MarkdownText({ blocks: parseMarkdown(`\`\`\`\n${entry.tool.target}\n\`\`\``), palette: this.palette,
+          textSizeIndex: this.textSizeIndex, language: this.language });
+      }
+      if (entry.tool?.output || entry.text) {
+        MarkdownText({ blocks: parseMarkdown(entry.tool?.output || entry.text || ''), palette: this.palette,
+          textSizeIndex: this.textSizeIndex, language: this.language });
+      }
+      Repeat<DiffFile>(entry.tool?.diffs ?? (entry.tool?.diff !== undefined ? [entry.tool.diff] : []))
+        .each((item: RepeatItem<DiffFile>) => {
+          DiffBlock({ diff: item.item, palette: this.palette, textSizeIndex: this.textSizeIndex });
+        });
+      ForEach(entry.tool?.images ?? [], (source: string, index: number) => {
+        Image(source).width('100%').constraintSize({ maxHeight: 260 }).objectFit(ImageFit.Contain).borderRadius(8)
+          .alt('').accessibilityText(this.language === 'zh-CN' ? '工具输出图片' : 'Tool output image');
+      }, (_source: string, index: number): string => String(index));
+    }.alignItems(HorizontalAlign.Start).width('100%').padding(9).backgroundColor(this.palette.subtle).borderRadius(12);
+  }
+
+  build() {
+    Column({ space: 3 }) {
+      Row({ space: 8 }) {
+        KettuIcon({ icon: this.expandedKeys.includes(this.keyId) ? 'chevron-down' : 'chevron-right',
+          iconSize: 12, tint: this.palette.threadMuted });
+        this.Tiles();
+        if (this.entries.length === 1) {
+          Column() { this.StepLabel(this.entries[0], true); }.layoutWeight(1);
+        } else {
+          Text(this.summary()).fontSize(scaledFont(15, this.textSizeIndex)).fontColor(this.palette.threadInk)
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1);
+          if (this.entries.some((entry: ThreadEntry): boolean => entry.tool?.status === 'error')) {
+            Text(`${this.entries.filter((entry: ThreadEntry): boolean => entry.tool?.status === 'error').length} ${sessionStrings(this.language).failed}`)
+              .fontColor(this.palette.dangerStrong).fontSize(11).maxLines(1);
+          }
+          if (this.duration().length > 0) {
+            Text(this.duration()).fontSize(scaledFont(12.5, this.textSizeIndex)).fontColor(this.active() ?
+              this.palette.control : this.palette.threadFaint).maxLines(1);
+          }
+        }
+        if (!this.expandedKeys.includes(this.keyId)) {
+          ForEach(this.images().slice(0, 3), (source: string) => {
+            Image(source).width(38).height(26).objectFit(ImageFit.Cover).borderRadius(5);
+          }, (_source: string, index: number): string => String(index));
+          if (this.images().length > 3) Text(`+${this.images().length - 3}`).fontSize(11).fontColor(this.palette.threadFaint);
+        }
+      }.width('100%').constraintSize({ minHeight: 34 }).onClick((): void => this.onToggle(this.keyId));
+
+      if (this.expandedKeys.includes(this.keyId)) {
+        if (this.entries.length === 1) {
+          this.Detail(this.entries[0]);
+        } else {
+          Column({ space: 4 }) {
+            Repeat<ThreadEntry>(this.entries).each((item: RepeatItem<ThreadEntry>) => {
+              Column({ space: 4 }) {
+                Row({ space: 8 }) {
+                  Column().width(8.5).height(8.5).borderRadius(5)
+                    .backgroundColor(item.item.tool?.status === 'running' ? this.palette.control : this.palette.threadRail);
+                  Column() { this.StepLabel(item.item, false); }.layoutWeight(1);
+                }.width('100%').onClick((): void => this.onToggle(item.item.id));
+                if (this.expandedKeys.includes(item.item.id)) this.Detail(item.item);
+              }.width('100%');
+            }).key((entry: ThreadEntry): string => entry.id);
+          }.border({ width: { left: 1.5 }, color: this.palette.threadRail }).padding({ left: 10 }).margin({ left: 20 });
+        }
+      } else if (this.lastOutput().length > 0) {
+        Text(this.lastOutput()).fontSize(scaledFont(12, this.textSizeIndex)).fontFamily(MONO_FONT_FAMILY)
+          .fontColor(this.palette.threadMuted).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%').padding({ left: 20 });
+      }
+    }.alignItems(HorizontalAlign.Start).width('100%');
+  }
+}

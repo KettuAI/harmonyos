@@ -8,6 +8,8 @@ import { ComponentContent, window } from '@kit.ArkUI';
 import type { BotSummary, HostSummary } from '@kettu/kit';
 import {
   BOTTOM_INSET_KEY,
+  HOST_FOREGROUND_KEY,
+  HOST_NETWORK_KEY,
   MAIN_WINDOW_KEY,
   PENDING_PAIRING_LINK_KEY,
   SYSTEM_DARK_MODE_KEY,
@@ -71,6 +73,8 @@ struct Index {
   @StorageLink(SYSTEM_LANGUAGE_KEY) systemLanguage: string = 'zh-Hans';
   @StorageLink(TOP_INSET_KEY) topInset: number = 0;
   @StorageLink(BOTTOM_INSET_KEY) bottomInset: number = 0;
+  @StorageLink(HOST_FOREGROUND_KEY) @Watch('syncHostForeground') hostForeground: boolean = true;
+  @StorageLink(HOST_NETWORK_KEY) @Watch('syncHostNetwork') hostNetwork: string = '';
   @StorageLink(PENDING_PAIRING_LINK_KEY) @Watch('consumePairingLink') pendingPairingLink: string = '';
   @State @Watch('syncStatusBar') store: AppStore = new AppStore();
   @State currentTab: number = 0;
@@ -199,12 +203,22 @@ struct Index {
     font.registerFont({ familyName: SERIF_FONT_FAMILY, familySrc: $rawfile('fonts/source_serif_4.ttf') });
     font.registerFont({ familyName: MONO_FONT_FAMILY, familySrc: $rawfile('fonts/jetbrains_mono.ttf') });
     this.syncStatusBar();
+    this.syncHostForeground();
+    this.syncHostNetwork();
     this.store.restoreHosts();
     this.consumePairingLink();
   }
 
   aboutToDisappear(): void {
     this.store.closeConnections();
+  }
+
+  syncHostForeground(): void {
+    this.store.setForeground(this.hostForeground);
+  }
+
+  syncHostNetwork(): void {
+    this.store.networkChanged(this.hostNetwork.endsWith(':cellular'));
   }
 
   consumePairingLink(): void {

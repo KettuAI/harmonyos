@@ -3,6 +3,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --experimental-strip-types --import ./src/test/ts-loader.mjs --test ./src/test/protocol.test.mjs ./src/test/live-sessions.test.mjs ../entry/src/test/account.test.mjs"
+    "test": "node --experimental-strip-types --import ./src/test/ts-loader.mjs --test ./src/test/protocol.test.mjs ./src/test/live-sessions.test.mjs ./src/test/conversation.test.mjs ./src/test/host-link.test.mjs ../entry/src/test/account.test.mjs ../entry/src/test/session-store.test.mjs"
   }
 }

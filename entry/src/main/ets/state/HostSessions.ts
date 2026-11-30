@@ -4,12 +4,13 @@ import type { LiveSessionRequest, LiveSessionUpdate } from './LiveSessions';
 interface PendingCall {
   resolve(update: LiveSessionUpdate): void;
   reject(error: Error): void;
-  timer: ReturnType<typeof setTimeout>;
 }
 
 export class HostSessions {
   readonly wire: LiveSessions;
   private calls = new Map<number, PendingCall>();
+  private frame: ReturnType<typeof setTimeout> | undefined;
+  private updates = new Map<string, LiveSessionUpdate>();
 
   private readonly send: (message: string) => Promise<void>;
   private readonly publish: (update: LiveSessionUpdate) => void;
@@ -23,9 +24,8 @@ export class HostSessions {
 
   call(request: LiveSessionRequest): Promise<LiveSessionUpdate> {
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => this.fail(request.id), 30000);
-      this.calls.set(request.id, { resolve, reject, timer });
-      void this.send(JSON.stringify(request)).catch(() => this.fail(request.id));
+      this.calls.set(request.id, { resolve, reject });
+      void this.send(JSON.stringify(request)).catch((error: Error) => this.fail(request.id, error));
     });
   }
 
@@ -36,25 +36,44 @@ export class HostSessions {
     if (id !== undefined) {
       const call = this.calls.get(id);
       if (!call) return;
-      clearTimeout(call.timer);
       this.calls.delete(id);
-      if (update.error) call.reject(new Error('Host request failed'));
+      if (update.error) call.reject(new Error(update.error.reason ?? update.error.code));
       else call.resolve(update);
     }
-    this.publish(update);
+    if (update.thread !== undefined && update.ack === undefined && update.error === undefined) {
+      const id = update.thread.sessionId;
+      this.updates.delete(id);
+      this.updates.set(id, update);
+      if (this.frame === undefined) this.frame = setTimeout((): void => this.flush(), 16);
+    } else if (update.ack !== undefined || update.error !== undefined || update.sessions !== undefined) {
+      this.flush();
+      this.publish(update);
+    }
   }
 
-  private fail(id: number): void {
+  private flush(): void {
+    clearTimeout(this.frame);
+    this.frame = undefined;
+    for (const [id, update] of this.updates) {
+      const thread = this.wire.thread(id);
+      if (thread !== undefined) this.publish({ ...update, thread });
+    }
+    this.updates.clear();
+  }
+
+  private fail(id: number, error: Error): void {
     const call = this.calls.get(id);
     if (!call) return;
-    this.wire.failRequest(id, 'Transport failure');
-    clearTimeout(call.timer);
+    this.wire.failRequest(id, error.message);
     this.calls.delete(id);
-    call.reject(new Error('Host request was not confirmed'));
+    call.reject(error);
   }
 
   close(): void {
-    for (const id of this.calls.keys()) this.fail(id);
+    clearTimeout(this.frame);
+    this.frame = undefined;
+    this.updates.clear();
+    for (const id of this.calls.keys()) this.fail(id, new Error('offline'));
     this.wire.reset();
   }
 }

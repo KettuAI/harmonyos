@@ -8,6 +8,12 @@ import type { TransportCiphers } from '../crypto/Noise';
 
 export const MAX_CHANNEL_MESSAGE = 32 * 1024 * 1024;
 
+export class ChannelMessageTooLarge extends RangeError {
+  constructor() {
+    super('Channel message exceeds 32 MiB');
+  }
+}
+
 const TAGLEN = 16;
 const MAX_FRAME = MAX_NOISE_MESSAGE - TAGLEN;
 const MIN_FRAME = 256;
@@ -131,7 +137,7 @@ export class EncryptedChannel {
       }
       const body = utf8Encode(json);
       if (body.length > MAX_CHANNEL_MESSAGE) {
-        throw new RangeError('Channel message exceeds 32 MiB');
+        throw new ChannelMessageTooLarge();
       }
       return { kind: JSON_KIND, body };
     }
@@ -140,7 +146,7 @@ export class EncryptedChannel {
       throw new RangeError('Channel stream id must be a 32-bit unsigned integer');
     }
     if (STREAM_ID_LEN + message.data.length > MAX_CHANNEL_MESSAGE) {
-      throw new RangeError('Channel message exceeds 32 MiB');
+      throw new ChannelMessageTooLarge();
     }
     const body = new Uint8Array(STREAM_ID_LEN + message.data.length);
     new DataView(body.buffer).setUint32(0, stream, false);

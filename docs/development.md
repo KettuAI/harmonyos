@@ -38,6 +38,18 @@ You can explore the complete mobile inbox, streaming thread, inline permission a
 - On first launch, tap **Try offline demo** under the buttons on the Welcome screen; or
 - Toggle **avatar › You › Connection › Offline demo mode** at any time.
 
+The running demo session **搜索旁总览界面三标签视图** presents a Windows computer reconnecting, a completed five-step plan, Markdown and grouped commands. Sending text in this session holds it locally and simulates a restored connection after two seconds. The other demo sessions exercise approvals, questions, diffs and the host queue. Change the appearance and language in **You** to check both palettes and localized controls.
+
+## Session Verification
+
+`npm test --prefix kettu_kit` includes live session snapshots/patches, structured permissions, history cursors, optimistic echoes, Markdown, tool groups, composer decisions and reconnect tests over real Noise handshakes using in-memory transports.
+
+For emulator validation, install the built debug HAP and inspect the current layout before interacting when the emulator is shared. Open the conversation demo in light and dark modes, expand the plan and tool groups, change the text size, scroll away from the end and return, and send during simulated reconnection. Verify approval and multi-choice controls in the other demo sessions.
+
+For a paired computer, send an idle prompt and a running follow-up, answer permissions/questions, change an available model/mode option, stop a turn, and edit/remove/send a queued item. Load older history while new patches arrive. Interrupt the network during a request, restore it, and verify ordered delivery and the absence of duplicated prompts. Repeat with background/foreground and Wi-Fi/cellular changes. Automated in-memory tests and HAP compilation are complemented by this device and production-host check.
+
+Draft text and messages held during reconnection are stored locally per session. A restored draft with an uncertain-delivery message requires checking the conversation before sending again. Long-press the send control to send the current draft immediately or queue it while a turn runs. Local conversation history caching and attachment upload are follow-up work.
+
 ## Signing in and chatting
 
 Choose **Sign in** on the Welcome screen or in **You**. Complete the Kettu sign-in in the system browser and return to the app. The client signs in as `kettu-harmonyos` and returns to `sh.kettu.harmonyos:/signin/callback`, with a new PKCE verifier for each attempt and a matching state on callback. The app encrypts the refresh token and pending verifier with a key held in HarmonyOS Asset Store.

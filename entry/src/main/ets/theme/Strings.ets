@@ -3,6 +3,7 @@
 export type AppLanguage = 'en' | 'zh-CN';
 
 export interface KettuStrings {
+  language: AppLanguage;
   // Tabs & Navigation
   tabSessions: string;
   tabBots: string;
@@ -216,6 +217,7 @@ const EN_STRINGS: KettuStrings = {
   navHosts: 'Computers',
   navSettings: 'Settings',
   newSession: 'New session',
+  language: 'en',
   back: 'Back',
 
   welcomeTagline: 'Beauty is productivity.',
@@ -410,6 +412,7 @@ const ZH_STRINGS: KettuStrings = {
   navHosts: '电脑',
   navSettings: '设置',
   newSession: '新建会话',
+  language: 'zh-CN',
   back: '返回',
 
   welcomeTagline: '颜值也是生产力。',

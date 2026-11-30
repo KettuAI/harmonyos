@@ -1,0 +1,89 @@
+import { elapsed, workKind } from '@kettu/kit';
+import type { SessionStatus, ThreadEntry } from '@kettu/kit';
+import type { ThemePalette } from '../theme/Palette';
+import type { AppLanguage } from '../theme/Strings';
+import { sessionStrings, workVerb } from '../theme/SessionStrings';
+import { scaledFont } from '../theme/Typography';
+
+@Component
+struct ThinkingDots {
+  @Prop color: string = '#F2581B';
+  private context: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true));
+  private timer: number = -1;
+
+  private draw(): void {
+    const now = Date.now() / 160;
+    this.context.clearRect(0, 0, 14, 14);
+    this.context.fillStyle = this.color;
+    for (let index = 0; index < 9; index++) {
+      this.context.globalAlpha = 0.18 + 0.82 * Math.max(0, Math.sin(now - (index % 3 + Math.floor(index / 3)) * 0.8));
+      this.context.beginPath();
+      this.context.arc(2.5 + 4.5 * (index % 3), 2.5 + 4.5 * Math.floor(index / 3), 1.23, 0, Math.PI * 2);
+      this.context.fill();
+    }
+  }
+
+  aboutToDisappear(): void { clearInterval(this.timer); }
+
+  build() {
+    Canvas(this.context).width(14).height(14).onReady((): void => {
+      clearInterval(this.timer);
+      this.draw();
+      this.timer = setInterval((): void => this.draw(), 50);
+    }).accessibilityLevel('no');
+  }
+}
+
+@Component
+export struct RunStatusLine {
+  @Prop status: SessionStatus = 'ready';
+  @Prop entries: ThreadEntry[] = [];
+  @Prop startedAt: number = 0;
+  @Prop tokens: number = 0;
+  @Prop palette: ThemePalette;
+  @Prop language: AppLanguage = 'en';
+  @Prop textSizeIndex: number = 2;
+  @State now: number = Date.now();
+  private clock: number = -1;
+
+  aboutToAppear(): void { this.clock = setInterval((): void => { this.now = Date.now(); }, 1000); }
+  aboutToDisappear(): void { clearInterval(this.clock); }
+
+  private label(): string {
+    const copy = sessionStrings(this.language);
+    if (this.status === 'awaiting_permission') {
+      return this.entries.some((entry: ThreadEntry): boolean => entry.question !== undefined && !entry.question.submitted)
+        ? copy.ask : copy.approve;
+    }
+    for (let index = this.entries.length - 1; index >= 0; index--) {
+      const entry = this.entries[index];
+      if (entry.kind === 'plan') continue;
+      if (entry.kind === 'thought') return copy.thinking;
+      if (entry.kind === 'assistant' && entry.streaming === true) return copy.writing;
+      if (entry.kind === 'compaction' && entry.streaming === true) return copy.compacting;
+      if (entry.tool?.status === 'running') return workVerb(workKind(entry), true, this.language);
+      break;
+    }
+    return copy.thinking;
+  }
+
+  build() {
+    Row({ space: 8 }) {
+      if (this.status === 'awaiting_permission') {
+        Column().width(7).height(7).borderRadius(4).backgroundColor(this.palette.attDot).margin({ left: 3, right: 4 });
+      } else {
+        ThinkingDots({ color: this.palette.fox });
+      }
+      Text(this.label()).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        .fontSize(scaledFont(14, this.textSizeIndex)).fontColor(this.palette.threadMuted);
+      if (this.startedAt > 0 && this.status === 'running') {
+        Text(`· ${elapsed(this.now - this.startedAt, this.language === 'zh-CN')}`)
+          .fontSize(scaledFont(14, this.textSizeIndex)).fontColor(this.palette.threadMuted).maxLines(1);
+      }
+      if (this.tokens > 0) {
+        Text(`· ${this.tokens >= 1000 ? `${(this.tokens / 1000).toFixed(1)}k` : this.tokens} tokens`)
+          .fontSize(scaledFont(14, this.textSizeIndex)).fontColor(this.palette.threadMuted).maxLines(1);
+      }
+    }.width('100%').constraintSize({ minHeight: 24 }).padding({ top: 3, bottom: 3 });
+  }
+}

@@ -1,5 +1,10 @@
-// Host-scoped Android wire protocol adapter. Transport and UI identity belong to the caller.
-import type { SessionSummary, SessionThread, ThreadEntry, PlanStep } from '../../../../../kettu_kit/src/main/ets/model/DomainModels';
+import type {
+  AgentQuestion, ConfigChoice, DiffFile, DiffLine, PermissionOption, PlanStep, QuestionAnswer, QuestionChoice,
+  QuestionPrompt, QuestionResult, QueuedMessage, SessionCommand, SessionConfig, SessionStatus, SessionSummary, SessionThread,
+  ThreadEntry, ToolKind,
+} from '../../../../../kettu_kit/src/main/ets/model/DomainModels';
+import { OptimisticSend } from './OptimisticSend';
+import type { OptimisticReceipt } from './OptimisticSend';
 
 type WireObject = Record<string, unknown>;
 
@@ -52,7 +57,12 @@ interface WireThread {
   session: WireObject;
   entries: WireObject[];
   seq: number;
-  partial: boolean;
+  older?: number;
+  plan?: WireObject;
+}
+
+function optionalObject(value: unknown): WireObject | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as WireObject : undefined;
 }
 
 function object(value: unknown): WireObject {
@@ -93,55 +103,188 @@ function contentText(value: unknown): string {
   return array(value).map((item: unknown): string => {
     const part = object(item);
     if (part.type === 'text') return text(part.text);
+    if (part.type === 'command') return text(part.text);
     if (part.type === 'markdown') return text(part.markdown);
     return '';
   }).filter((part: string): boolean => part.length > 0).join('\n');
 }
 
-function mapEntry(raw: WireObject): ThreadEntry | null {
+function imageSources(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const images: string[] = [];
+  for (const item of value) {
+    const part = optionalObject(item);
+    const ref = part?.type === 'ref' ? optionalObject(part.ref) : part;
+    if (ref?.type !== 'image') continue;
+    const mime = text(ref.mimeType);
+    const data = text(ref.data);
+    if (['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(mime) && data.length > 0 &&
+      data.length <= 12000000 && /^[A-Za-z0-9+/]+={0,2}$/.test(data)) images.push(`data:${mime};base64,${data}`);
+  }
+  return images;
+}
+
+function diffs(value: unknown): DiffFile[] {
+  if (!Array.isArray(value)) return [];
+  const result: DiffFile[] = [];
+  for (const item of value) {
+    const block = object(item);
+    if (block.type !== 'diff') continue;
+    const oldLines = typeof block.oldText === 'string' ? block.oldText.split('\n') : [];
+    const newLines = text(block.newText).split('\n');
+    let prefix = 0;
+    let suffix = 0;
+    while (prefix < oldLines.length && prefix < newLines.length && oldLines[prefix] === newLines[prefix]) prefix++;
+    while (suffix < oldLines.length - prefix && suffix < newLines.length - prefix &&
+      oldLines[oldLines.length - 1 - suffix] === newLines[newLines.length - 1 - suffix]) suffix++;
+    const removed = oldLines.length - prefix - suffix;
+    const added = newLines.length - prefix - suffix;
+    const lines: DiffLine[] = [];
+    for (let index = Math.max(0, prefix - 3); index < prefix; index++) {
+      lines.push({ kind: 'context', oldLine: index + 1, newLine: index + 1, text: oldLines[index] });
+    }
+    for (let index = prefix; index < prefix + removed; index++) {
+      lines.push({ kind: 'remove', oldLine: index + 1, text: oldLines[index] });
+    }
+    for (let index = prefix; index < prefix + added; index++) {
+      lines.push({ kind: 'add', newLine: index + 1, text: newLines[index] });
+    }
+    for (let index = 0; index < Math.min(suffix, 3); index++) {
+      lines.push({ kind: 'context', oldLine: prefix + removed + 1 + index,
+        newLine: prefix + added + 1 + index, text: newLines[prefix + added + index] });
+    }
+    result.push({ path: text(block.path), added, removed, lines });
+  }
+  return result;
+}
+
+function planSteps(value: unknown): PlanStep[] {
+  return array(value ?? []).map((value: unknown): PlanStep => {
+    const item = object(value);
+    return { title: text(item.content),
+      status: item.status === 'completed' ? 'done' : item.status === 'in_progress' ? 'in_progress' : 'pending' };
+  });
+}
+
+function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
   const id = identifier(raw.id);
   const createdAt = number(raw.at);
-  if (raw.kind === 'user') return { id, kind: 'user', createdAt, text: contentText(raw.content) };
+  if (raw.kind === 'user') {
+    if (raw.approval === true) return null;
+    return { id, kind: 'user', createdAt, text: contentText(raw.content), steered: raw.steered === true,
+      images: imageSources(raw.content) };
+  }
   if (raw.kind === 'agent' || raw.kind === 'thought') {
-    return { id, kind: 'assistant', createdAt, text: text(raw.markdown), streaming: raw.streaming === true };
+    return { id, kind: raw.kind === 'agent' ? 'assistant' : 'thought', createdAt,
+      text: text(raw.markdown), streaming: raw.streaming === true, durationMs: number(raw.durationMs) || undefined,
+      images: imageSources(raw.attachments) };
   }
   if (raw.kind === 'tool') {
+    const category = (['read', 'edit', 'delete', 'move', 'search', 'execute', 'think', 'fetch'].includes(text(raw.toolKind))
+      ? raw.toolKind : 'other') as ToolKind;
+    const input = text(raw.rawInput);
+    let params: WireObject | undefined;
+    if (input.startsWith('{')) {
+      try { params = optionalObject(JSON.parse(input)); } catch { /* Tool input can be plain text. */ }
+    }
+    const output = contentText(raw.content);
+    const locations = Array.isArray(raw.locations) ? raw.locations : [];
+    const command = text(params?.command) || text(params?.cmd) || text(raw.command);
+    const target = command || text(optionalObject(locations[0])?.path) || text(params?.file_path) ||
+      text(params?.path) || text(params?.query) || text(params?.pattern) || text(params?.url) || text(raw.description) ||
+      (category === 'execute' && params === undefined ? input : '');
+    const detail = diffs(raw.content);
+    const permission = optionalObject(raw.permission);
+    const answered = optionalObject(raw.permissionResult);
+    if (permission !== undefined || answered !== undefined || typeof raw.permissionResult === 'string') {
+      const requestId = text(permission?.requestId) || id;
+      if (Array.isArray(answered?.questions)) {
+        const results = answered.questions.map((value: unknown): QuestionResult => {
+          const item = object(value);
+          return { question: text(item.question), answer: typeof item.answer === 'string' ? item.answer : undefined,
+            answered: item.answered === true };
+        });
+        return { id, kind: 'notice', createdAt, questionResults: results };
+      }
+      const questions = array(permission?.questions ?? []);
+      if (questions.length > 0) {
+        const prompts = questions.map((value: unknown): QuestionPrompt => {
+          const row = object(value);
+          return { prompt: text(row.question) || text(row.header), multiSelect: row.multiSelect === true,
+            allowsText: row.allowsText === true, secret: row.secret === true,
+            choices: array(row.options ?? []).map((choice: unknown, index: number): QuestionChoice => {
+              const option = object(choice);
+              return { id: String(index), label: text(option.label), description: text(option.description) || undefined };
+            }) };
+        });
+        const first = prompts[0];
+        const question: AgentQuestion = { requestId, sessionId, prompt: first.prompt, multiSelect: first.multiSelect,
+          choices: first.choices, selectedIds: [], submitted: raw.permissionResult != null, prompts };
+        return { id, kind: 'question', createdAt, question };
+      }
+      return { id, kind: 'permission', createdAt, permission: {
+        requestId, sessionId, title: text(raw.title), summary: text(optionalObject(permission?.plan)?.markdown) ||
+          text(raw.question) || text(raw.description),
+        command: category === 'execute' ? target || undefined : undefined,
+        filePath: text(optionalObject(locations[0])?.path) || undefined,
+        diff: detail[0], actionKind: category === 'execute' ? 'execute' : category === 'edit' ? 'edit' : 'review',
+        options: array(permission?.options ?? []).map((value: unknown): PermissionOption => {
+          const option = object(value);
+          const kind = text(option.kind);
+          return { optionId: identifier(option.id), label: text(option.name) || text(option.id), kind,
+            tone: kind.startsWith('reject') ? 'danger' : kind === 'allow_once' || option.preferred === true ? 'primary' : 'secondary',
+            takesNote: option.note === true };
+        }),
+        resolvedOptionId: raw.permissionResult != null ? text(answered?.optionId) || text(raw.permissionResult) : undefined,
+        resultLabel: text(answered?.name) || undefined,
+      } };
+    }
     return {
       id, kind: 'tool', createdAt,
       tool: {
         id, name: text(raw.title), summary: text(raw.description),
         status: raw.status === 'completed' ? 'done' :
-          raw.status === 'failed' || raw.status === 'cancelled' ? 'error' : 'running',
-        output: contentText(raw.content),
+          raw.status === 'failed' ? 'error' : raw.status === 'cancelled' ? 'cancelled' :
+            raw.status === 'pending' ? 'pending' : 'running',
+        category, target, rawInput: input, output, diffs: detail, images: imageSources(raw.content),
       },
     };
   }
   if (raw.kind === 'plan') {
-    const planSteps = array(raw.items ?? []).map((value: unknown): PlanStep => {
-      const item = object(value);
-      return {
-        title: text(item.content),
-        status: item.status === 'completed' ? 'done' : item.status === 'in_progress' ? 'in_progress' : 'pending',
-      };
-    });
-    return { id, kind: 'plan', createdAt, planSteps };
+    return { id, kind: 'plan', createdAt, planSteps: planSteps(raw.items) };
   }
-  if (raw.kind === 'notice' || raw.kind === 'compaction') {
-    const message = raw.kind === 'notice' ? [text(raw.title), text(raw.description)].filter(Boolean).join('\n') : text(raw.summary);
-    return { id, kind: 'assistant', createdAt, text: message };
+  if (raw.kind === 'notice') {
+    return { id, kind: 'notice', createdAt, text: [text(raw.title), text(raw.description)].filter(Boolean).join('\n'),
+      severity: raw.severity === 'warning' || raw.severity === 'error' ? raw.severity : 'info' };
   }
-  // shortcut: other host entry kinds stay in raw state, add domain mappings when their UI is supported.
+  if (raw.kind === 'compaction') return { id, kind: 'compaction', createdAt, text: text(raw.summary),
+    streaming: raw.status === 'in_progress' };
+  if (raw.kind === 'turn_end') return { id, kind: 'turn_end', createdAt, stopReason: text(raw.stopReason),
+    durationMs: number(raw.durationMs) };
+  if (raw.kind === 'subagent' || raw.kind === 'session_started') {
+    return { id, kind: 'subagent', createdAt, text: text(raw.title) || text(raw.sessionId) };
+  }
+  if (raw.kind === 'memory' || raw.kind === 'memory_write') {
+    return { id, kind: 'memory', createdAt, text: text(raw.summary) || text(raw.title) };
+  }
+  if (['artifact', 'workflow', 'task', 'bot', 'bot_work', 'ui', 'genui', 'browser_origin',
+    'computer_app', 'computer_setup'].includes(text(raw.kind))) {
+    return { id, kind: 'unsupported', createdAt, text: text(raw.kind) };
+  }
   return null;
 }
 
-function mapThread(raw: WireThread): SessionThread {
-  const entries: ThreadEntry[] = [];
-  for (const entry of raw.entries) {
-    const mapped = mapEntry(entry);
-    if (mapped !== null) entries.push(mapped);
-  }
-  const queuedMessages = array(raw.session.queue ?? []).map((item: unknown): string => contentText(object(item).content));
-  return { sessionId: identifier(raw.session.id), entries, queuedMessages };
+function configOptions(value: unknown): SessionConfig[] {
+  return array(value ?? []).map((value: unknown): SessionConfig => {
+    const option = object(value);
+    return { id: identifier(option.id), category: text(option.category), name: text(option.name),
+      idleOnly: option.idleOnly === true, value: typeof option.value === 'boolean' ? option.value : text(option.value),
+      choices: array(option.choices ?? []).map((choice: unknown): ConfigChoice => {
+        const item = object(choice);
+        return { value: text(item.value), name: text(item.name), group: text(item.group) || undefined,
+          description: text(item.description) || undefined };
+      }) };
+  });
 }
 
 function appendOutput(entry: WireObject, delta: string): WireObject {
@@ -158,8 +301,12 @@ function appendOutput(entry: WireObject, delta: string): WireObject {
   }
   let output = previous + delta;
   if (output.length > 65536) output = '…\n' + output.slice(-65536);
-  let ticks = '```';
-  while (output.includes(ticks)) ticks += '`';
+  let maxTicks = 2;
+  for (const line of output.split('\n')) {
+    const prefix = /^`+/.exec(line);
+    if (prefix !== null) maxTicks = Math.max(maxTicks, prefix[0].length);
+  }
+  const ticks = '`'.repeat(maxTicks + 1);
   const markdown = ticks + '\n' + output.replace(/\n$/, '') + '\n' + ticks;
   content.push({ type: 'markdown', markdown, trailingNewline: output.endsWith('\n') });
   return { ...entry, content };
@@ -172,12 +319,16 @@ function applyBatch(current: WireThread, batch: WireObject): WireThread {
   if (first !== current.seq + 1 || first > seq) throw new Error('Session patch sequence gap');
   let session = current.session;
   let entries = current.entries.slice();
+  let older = current.older;
+  let plan = current.plan;
   for (const value of array(batch.patches ?? [])) {
     const patch = object(value);
     if (patch.op === 'session.update') {
       session = { ...session, ...object(patch.changes) };
     } else if (patch.op === 'thread.reset') {
       entries = [];
+      older = undefined;
+      plan = undefined;
     } else if (patch.op === 'entry.add') {
       const entry = object(patch.entry);
       const id = identifier(entry.id);
@@ -192,7 +343,7 @@ function applyBatch(current: WireThread, batch: WireObject): WireThread {
         entries = entries.slice(0, index);
       } else if (patch.op === 'entry.appendText' || patch.op === 'entry.appendOutput' || patch.op === 'entry.update') {
         if (index < 0) {
-          if (current.partial) continue;
+          if (older !== undefined) continue;
           throw new Error('Patch references an unknown entry');
         }
         const entry = entries[index];
@@ -209,12 +360,12 @@ function applyBatch(current: WireThread, batch: WireObject): WireThread {
     }
   }
   if (session.id !== current.session.id) throw new Error('Session identity changed in a patch');
-  return { session, entries, seq, partial: current.partial };
+  return { session, entries, seq, older, plan };
 }
 
 export class LiveSessions {
   private readonly hostId: string;
-  private readonly hostName: string;
+  private hostName: string;
   private nextId: number = 1;
   private pending: Map<number, PendingRequest> = new Map();
   private summaries: Map<string, WireObject> = new Map();
@@ -222,6 +373,9 @@ export class LiveSessions {
   private buffered: Map<string, WireObject[]> = new Map();
   private agentNames: Map<string, string> = new Map();
   private latestListId: number = 0;
+  private deviceId: string = '';
+  private optimistic: Map<string, OptimisticSend> = new Map();
+  private mapped: WeakMap<WireObject, ThreadEntry | null> = new WeakMap();
 
   constructor(hostId: string, hostName: string) {
     this.hostId = hostId;
@@ -243,7 +397,14 @@ export class LiveSessions {
     return this.request('sessions.create', { agentId: identifier(agentId), projectPath, options: {} });
   }
 
-  // Send these in order, as Android's watchAndOpen does, to avoid losing the first patch.
+  identify(hostName: string, deviceId: string, resumed: boolean): void {
+    this.hostName = hostName;
+    this.deviceId = deviceId;
+    if (!resumed) this.threads.clear();
+  }
+
+  resync(): string[] { return Array.from(this.threads.keys()); }
+
   openSession(sessionId: string): LiveSessionRequest[] {
     identifier(sessionId);
     this.buffered.set(sessionId, []);
@@ -270,6 +431,58 @@ export class LiveSessions {
     return this.textRequest('sessions.queue', sessionId, message);
   }
 
+  page(sessionId: string, before: number): LiveSessionRequest {
+    return this.request('sessions.page', { sessionId, before: sequence(before) });
+  }
+
+  show(sessionIds: string[]): LiveSessionRequest { return this.request('sessions.show', { sessionIds }); }
+
+  sessionAction(method: 'cancel' | 'resumeQueue' | 'retry', sessionId: string): LiveSessionRequest {
+    return this.request(`sessions.${method}`, { sessionId });
+  }
+
+  queueAction(method: 'unqueue' | 'sendNow' | 'steer', sessionId: string, itemId: string): LiveSessionRequest {
+    return this.request(`sessions.${method}`, { sessionId, itemId });
+  }
+
+  setConfig(sessionId: string, optionId: string, value: string | boolean): LiveSessionRequest {
+    return this.request('sessions.setConfigOption', { sessionId, optionId, value });
+  }
+
+  respond(sessionId: string, requestId: string, optionId: string, note?: string): LiveSessionRequest {
+    const params: WireObject = { sessionId, requestId, optionId };
+    if (note) params.note = note;
+    return this.request('permissions.respond', params);
+  }
+
+  answer(sessionId: string, requestId: string, answers: QuestionAnswer[]): LiveSessionRequest {
+    return this.request('permissions.respond', { sessionId, requestId, answers });
+  }
+
+  hasOptimistic(sessionId: string): boolean { return this.optimistic.get(sessionId)?.waiting === true; }
+
+  beginOptimistic(sessionId: string, id: string, message: string, steered: boolean, at: number,
+    receipt?: OptimisticReceipt): SessionThread | undefined {
+    const thread = this.threads.get(sessionId);
+    if (thread === undefined) return undefined;
+    let queue = this.optimistic.get(sessionId);
+    if (queue === undefined) {
+      queue = new OptimisticSend();
+      this.optimistic.set(sessionId, queue);
+    }
+    queue.append(thread.entries, id, message, steered, at, receipt);
+    return this.mapThread(thread);
+  }
+
+  rollbackOptimistic(sessionId: string, id: string): boolean {
+    return this.optimistic.get(sessionId)?.remove(id) === true;
+  }
+
+  thread(sessionId: string): SessionThread | undefined {
+    const thread = this.threads.get(sessionId);
+    return thread === undefined ? undefined : this.mapThread(thread);
+  }
+
   private textRequest(method: string, sessionId: string, message: string): LiveSessionRequest {
     identifier(sessionId);
     if (message.trim().length === 0) throw new Error('Message text is empty');
@@ -283,6 +496,7 @@ export class LiveSessions {
     this.threads.clear();
     this.buffered.clear();
     this.agentNames.clear();
+    this.optimistic.clear();
   }
 
   failRequest(requestId: number, message: string): LiveSessionUpdate | null {
@@ -345,6 +559,7 @@ export class LiveSessions {
         if (event.type === 'session.removed') {
           const removedSessionId = identifier(event.sessionId);
           this.threads.delete(removedSessionId);
+          this.optimistic.delete(removedSessionId);
           this.buffered.delete(removedSessionId);
           return { sessions: this.sessionList(), removedSessionId };
         }
@@ -367,6 +582,7 @@ export class LiveSessions {
         const current = this.threads.get(sessionId);
         if (current === undefined) return {};
         const next = applyBatch(current, batch);
+        if (next !== current) this.reconcileBatch(sessionId, current, next, batch);
         return this.publishThread(sessionId, next);
       }
       return null;
@@ -437,22 +653,104 @@ export class LiveSessions {
       const sessionId = identifier(request.params.sessionId);
       const session = object(raw.session);
       if (session.id !== sessionId) throw new Error('Snapshot session does not match request');
-      let thread: WireThread = { session, entries: array(raw.entries ?? []).map(object), seq: sequence(raw.seq), partial: raw.older !== undefined && raw.older !== null };
-      for (const batch of this.buffered.get(sessionId) ?? []) thread = applyBatch(thread, batch);
+      let thread: WireThread = { session, entries: array(raw.entries ?? []).map(object), seq: sequence(raw.seq),
+        older: raw.older != null ? sequence(raw.older) : undefined, plan: optionalObject(raw.plan) };
+      let reset = false;
+      for (const batch of this.buffered.get(sessionId) ?? []) {
+        const next = applyBatch(thread, batch);
+        if (next !== thread && array(batch.patches ?? []).some((value: unknown): boolean => object(value).op === 'thread.reset')) reset = true;
+        thread = next;
+      }
       const current = this.threads.get(sessionId);
       if (current !== undefined && current.seq > thread.seq) {
         this.releaseBuffer(request);
         return {};
       }
+      if (reset) this.optimistic.get(sessionId)?.reset();
+      this.optimistic.get(sessionId)?.reconcile(thread.entries, this.deviceId);
       const update = this.publishThread(sessionId, thread);
       this.buffered.delete(sessionId);
       return update;
     }
+    if (request.method === 'sessions.page') {
+      const sessionId = identifier(request.params.sessionId);
+      const current = this.threads.get(sessionId);
+      if (current === undefined || current.older !== request.params.before) return {};
+      const resultPage = object(result);
+      const older = resultPage.older == null ? undefined : sequence(resultPage.older);
+      if (older !== undefined && older >= current.older) throw new Error('History cursor did not advance');
+      const seen = new Set(current.entries.map((entry: WireObject): unknown => entry.id));
+      const preceding = array(resultPage.entries ?? []).map(object).filter((entry: WireObject): boolean => {
+        const id = identifier(entry.id);
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      });
+      const entries = preceding.concat(current.entries);
+      this.optimistic.get(sessionId)?.reconcile(entries, this.deviceId);
+      return this.publishThread(sessionId, { ...current, entries, older });
+    }
     return {};
   }
 
+  private reconcileBatch(sessionId: string, previous: WireThread, next: WireThread, batch: WireObject): void {
+    const queue = this.optimistic.get(sessionId);
+    if (queue === undefined) return;
+    const added = new Set<unknown>();
+    const existing = new Set(previous.entries.map((entry: WireObject): unknown => entry.id));
+    for (const value of array(batch.patches ?? [])) {
+      const patch = object(value);
+      if (patch.op === 'thread.reset') { queue.reset(); return; }
+      if (patch.op === 'entry.add') {
+        const id = object(patch.entry).id;
+        if (!existing.has(id)) added.add(id);
+      }
+    }
+    queue.reconcile(next.entries, this.deviceId, added);
+  }
+
+  private mapThread(raw: WireThread): SessionThread {
+    const sessionId = identifier(raw.session.id);
+    const queue = this.optimistic.get(sessionId);
+    const entries: ThreadEntry[] = [];
+    let plan = raw.plan === undefined ? undefined : planSteps(raw.plan.items);
+    for (const entry of raw.entries.concat(queue?.entries() ?? [])) {
+      let mapped = this.mapped.get(entry);
+      if (mapped === undefined) {
+        mapped = mapEntry(entry, sessionId);
+        this.mapped.set(entry, mapped);
+      }
+      if (mapped === null) continue;
+      if (mapped.planSteps !== undefined) plan = mapped.planSteps;
+      const renderId = queue?.renderId(entry);
+      entries.push(renderId === undefined ? mapped : { ...mapped, renderId });
+    }
+    const queuedMessages = array(raw.session.queue ?? []).map((item: unknown): QueuedMessage => {
+      const queued = object(item);
+      const content = array(queued.content ?? []);
+      return { id: identifier(queued.id), text: contentText(content),
+        textOnly: content.length > 0 && content.every((value: unknown): boolean => object(value).type === 'text'),
+        sendable: content.length > 0 && queued.approval !== true && queued.kettu !== true &&
+          optionalObject(queued.from)?.ended == null };
+    });
+    const config = configOptions(raw.session.config);
+    const usage = optionalObject(raw.session.usage);
+    const used = number(usage?.used);
+    const size = number(usage?.size);
+    const turnStartUsed = raw.session.turnStartUsed;
+    return { sessionId, entries, queuedMessages, plan, config, older: raw.older, queuePaused: raw.session.queuePaused === true,
+      status: text(raw.session.status) as SessionStatus, startedAt: number(raw.session.turnStartedAt) || undefined,
+      tokensUsed: typeof turnStartUsed === 'number' && used >= turnStartUsed ? used - turnStartUsed : undefined,
+      contextPercent: size > 0 ? Math.min(100, Math.max(0, used * 100 / size)) : undefined,
+      error: text(optionalObject(raw.session.error)?.message) || undefined,
+      commands: array(raw.session.commands ?? []).map((value: unknown): SessionCommand => {
+        const command = object(value);
+        return { name: text(command.name), description: text(command.description) };
+      }) };
+  }
+
   private publishThread(sessionId: string, raw: WireThread): LiveSessionUpdate {
-    const thread = mapThread(raw);
+    const thread = this.mapThread(raw);
     const merged: WireObject = { ...this.summaries.get(sessionId), ...raw.session };
     const summary = this.mapSummary(merged);
     this.threads.set(sessionId, raw);
@@ -496,7 +794,8 @@ export class LiveSessions {
       phase: needsYou ? 'needs_you' : status === 'failed' || raw.attention === 'error' ? 'error' : status === 'running' || status === 'starting' ? 'running' : 'idle',
       needsYouReason: needsYou ? status : undefined, pendingRequestCount,
       contextPercent: limit > 0 ? Math.min(100, Math.max(0, number(usage.used) * 100 / limit)) : 0,
-      updatedAt: number(raw.updatedAt), unread: raw.attention === 'unread', pinned: raw.pinnedAt != null,
+      updatedAt: number(raw.updatedAt), startedAt: number(raw.turnStartedAt) || undefined,
+      unread: raw.attention === 'unread', pinned: raw.pinnedAt != null,
     };
   }
 }

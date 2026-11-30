@@ -5,8 +5,10 @@
 import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { display, window } from '@kit.ArkUI';
 import { i18n } from '@kit.LocalizationKit';
+import { connection } from '@kit.NetworkKit';
 import { registerHarmonyCrypto } from '@kettu/kit';
 import { accountSession, initializeAccount } from '../state/AccountState';
+import { initializeDrafts } from '../state/DraftStore';
 
 export const PENDING_PAIRING_LINK_KEY = 'kettu_pending_pairing_link';
 export const SYSTEM_DARK_MODE_KEY = 'kettu_system_dark_mode';
@@ -14,11 +16,17 @@ export const SYSTEM_LANGUAGE_KEY = 'kettu_system_language';
 export const TOP_INSET_KEY = 'kettu_top_inset';
 export const BOTTOM_INSET_KEY = 'kettu_bottom_inset';
 export const MAIN_WINDOW_KEY = 'kettu_main_window';
+export const HOST_FOREGROUND_KEY = 'kettu_host_foreground';
+export const HOST_NETWORK_KEY = 'kettu_host_network';
 
 export default class EntryAbility extends UIAbility {
+  private network: connection.NetConnection | undefined;
+
   onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     registerHarmonyCrypto();
     initializeAccount(this.context.filesDir);
+    initializeDrafts(this.context);
+    this.observeNetwork();
     void accountSession.completeSignIn(want.uri ?? '');
     this.syncColorMode(this.context.config);
     this.syncLanguage();
@@ -31,7 +39,41 @@ export default class EntryAbility extends UIAbility {
   }
 
   onForeground(): void {
+    this.syncNetwork();
+    AppStorage.setOrCreate<boolean>(HOST_FOREGROUND_KEY, true);
     void accountSession.check();
+  }
+
+  onBackground(): void {
+    AppStorage.setOrCreate<boolean>(HOST_FOREGROUND_KEY, false);
+  }
+
+  onDestroy(): void {
+    this.network?.unregister((): void => {});
+  }
+
+  private observeNetwork(): void {
+    const network = connection.createNetConnection();
+    this.network = network;
+    network.on('netAvailable', (): void => this.syncNetwork());
+    network.on('netLost', (): void => this.syncNetwork());
+    network.on('netCapabilitiesChange', (): void => this.syncNetwork());
+    network.register((): void => this.syncNetwork());
+  }
+
+  private syncNetwork(): void {
+    let status = '';
+    try {
+      const net = connection.getDefaultNetSync();
+      if (net.netId > 0) {
+        const bearers = connection.getNetCapabilitiesSync(net).bearerTypes;
+        const cellular = bearers.length === 1 && bearers[0] === connection.NetBearType.BEARER_CELLULAR;
+        status = `${net.netId}:${cellular ? 'cellular' : bearers.join(',')}`;
+      }
+    } catch {
+      status = '';
+    }
+    AppStorage.setOrCreate<string>(HOST_NETWORK_KEY, status);
   }
 
   onConfigurationUpdate(newConfig: Configuration): void {

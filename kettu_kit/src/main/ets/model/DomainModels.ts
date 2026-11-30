@@ -1,5 +1,7 @@
 // Core domain models mirroring Kettu for iOS (Hosts, Sessions, Threads, Approvals, Questions, Diffs, Usage, Bots).
 
+import type { HostSignal } from '../protocol/HostLink';
+
 export type HostConnectionKind = 'direct' | 'relay' | 'offline';
 export type HostPlatform = 'darwin' | 'linux' | 'win32';
 
@@ -9,6 +11,9 @@ export interface HostSummary {
   platform: HostPlatform;
   version: string;
   connection: HostConnectionKind;
+  signal?: HostSignal;
+  connectionReason?: string;
+  restoredAt?: number;
   latencyMs: number | null;
   relayRegion?: string;
   addresses: string[];
@@ -20,6 +25,7 @@ export interface HostSummary {
 }
 
 export type SessionPhase = 'needs_you' | 'running' | 'idle' | 'error';
+export type SessionStatus = 'starting' | 'auth_required' | 'ready' | 'running' | 'awaiting_permission' | 'failed' | 'closed';
 export type PermissionMode = 'default' | 'accept_edits' | 'plan' | 'auto';
 export type EffortLevel = 'low' | 'medium' | 'high' | 'max';
 
@@ -73,7 +79,9 @@ export interface DiffFile {
 export interface PermissionOption {
   optionId: string;
   label: string;
+  kind?: string;
   tone: 'primary' | 'secondary' | 'danger';
+  takesNote?: boolean;
 }
 
 export interface PermissionRequest {
@@ -87,6 +95,7 @@ export interface PermissionRequest {
   diff?: DiffFile;
   options: PermissionOption[];
   resolvedOptionId?: string;
+  resultLabel?: string;
 }
 
 export interface QuestionChoice {
@@ -95,30 +104,55 @@ export interface QuestionChoice {
   description?: string;
 }
 
-export interface AgentQuestion {
-  requestId: string;
-  sessionId: string;
+export interface QuestionPrompt {
   prompt: string;
   multiSelect: boolean;
   choices: QuestionChoice[];
+  allowsText?: boolean;
+  secret?: boolean;
+}
+
+export interface QuestionAnswer {
+  question: number;
+  choices: number[];
+  text?: string;
+}
+
+export interface QuestionResult {
+  question: string;
+  answer?: string;
+  answered: boolean;
+}
+
+export interface AgentQuestion extends QuestionPrompt {
+  requestId: string;
+  sessionId: string;
   selectedIds: string[];
   customAnswer?: string;
   submitted: boolean;
+  prompts?: QuestionPrompt[];
 }
 
-export type ToolStatus = 'running' | 'done' | 'error';
+export type ToolStatus = 'running' | 'pending' | 'done' | 'error' | 'cancelled';
+export type ToolKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'think' | 'fetch' | 'other';
 
 export interface ToolStep {
   id: string;
   name: string;
   summary: string;
   status: ToolStatus;
+  category?: ToolKind;
+  target?: string;
+  rawInput?: string;
   durationMs?: number;
   output?: string;
   diff?: DiffFile;
+  diffs?: DiffFile[];
+  images?: string[];
 }
 
-export type ThreadEntryKind = 'user' | 'assistant' | 'tool' | 'permission' | 'question' | 'plan';
+export type ThreadEntryKind = 'user' | 'assistant' | 'thought' | 'tool' | 'permission' | 'question' | 'plan' |
+  'notice' | 'compaction' | 'turn_end' | 'subagent' | 'memory' | 'unsupported';
 
 export interface PlanStep {
   title: string;
@@ -127,10 +161,17 @@ export interface PlanStep {
 
 export interface ThreadEntry {
   id: string;
+  renderId?: string;
   kind: ThreadEntryKind;
   createdAt: number;
   text?: string;
   streaming?: boolean;
+  steered?: boolean;
+  durationMs?: number;
+  severity?: 'info' | 'warning' | 'error';
+  images?: string[];
+  stopReason?: string;
+  questionResults?: QuestionResult[];
   tool?: ToolStep;
   permission?: PermissionRequest;
   question?: AgentQuestion;
@@ -138,10 +179,48 @@ export interface ThreadEntry {
   planApproved?: boolean;
 }
 
+export interface QueuedMessage {
+  id: string;
+  text: string;
+  textOnly?: boolean;
+  sendable?: boolean;
+}
+
+export interface ConfigChoice {
+  value: string;
+  name: string;
+  description?: string;
+  group?: string;
+}
+
+export interface SessionConfig {
+  id: string;
+  category: string;
+  name: string;
+  value: string | boolean;
+  choices: ConfigChoice[];
+  idleOnly?: boolean;
+}
+
+export interface SessionCommand {
+  name: string;
+  description: string;
+}
+
 export interface SessionThread {
   sessionId: string;
   entries: ThreadEntry[];
-  queuedMessages: string[];
+  queuedMessages: QueuedMessage[];
+  status?: SessionStatus;
+  startedAt?: number;
+  tokensUsed?: number;
+  contextPercent?: number;
+  queuePaused?: boolean;
+  config?: SessionConfig[];
+  commands?: SessionCommand[];
+  plan?: PlanStep[];
+  older?: number;
+  error?: string;
 }
 
 export interface UsagePlanLimit {

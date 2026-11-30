@@ -1,0 +1,158 @@
+import type { ToolKind } from '@kettu/kit';
+import type { AppLanguage } from './Strings';
+
+interface SessionStrings {
+  reply: string;
+  queueDraft: string;
+  whenConnected: string;
+  reconnecting: string;
+  connecting: string;
+  disconnected: string;
+  unreachable: string;
+  restored: string;
+  removed: string;
+  updateClient: string;
+  updateHost: string;
+  otherAccount: string;
+  plan: string;
+  thinking: string;
+  working: string;
+  writing: string;
+  compacting: string;
+  ask: string;
+  approve: string;
+  answerInstead: string;
+  starting: string;
+  sendNow: string;
+  denyAndSend: string;
+  mode: string;
+  model: string;
+  effort: string;
+  auto: string;
+  commands: string;
+  noCommands: string;
+  betweenTurns: string;
+  showMore: string;
+  showLess: string;
+  remove: string;
+  edit: string;
+  paused: string;
+  resume: string;
+  more: string;
+  session: string;
+  reload: string;
+  bottom: string;
+  history: string;
+  loading: string;
+  actionFailed: string;
+  draftFailed: string;
+  deliveryUnknown: string;
+  compacted: string;
+  unsupported: string;
+  subagent: string;
+  stopped: string;
+  failed: string;
+  steered: string;
+  turnEnd: string;
+  note: string;
+  customAnswer: string;
+  skip: string;
+  errorRetry: string;
+}
+
+const EN: SessionStrings = {
+  reply: 'Reply…', queueDraft: 'Queue a message', whenConnected: 'Sends when reconnected',
+  reconnecting: 'Reconnecting to', connecting: 'Connecting to', disconnected: 'is disconnected', unreachable: 'Can’t reach',
+  restored: 'Connection restored', removed: 'This device was removed from the computer.',
+  updateClient: 'Update Kettu on this device to connect.', updateHost: 'Update Kettu on this computer to connect.',
+  otherAccount: 'This computer is signed in to another account.',
+  plan: 'Plan', thinking: 'Thinking', working: 'Working', writing: 'Writing', compacting: 'Compacting context',
+  ask: 'Waiting for your answer', approve: 'Waiting for your approval', answerInstead: 'Tell {agent} what to do instead',
+  starting: 'Starting {agent}…', sendNow: 'Send now', denyAndSend: 'Deny and send',
+  mode: 'Permission mode', model: 'Model', effort: 'Reasoning effort', auto: 'Auto',
+  commands: 'Commands', noCommands: 'No commands', betweenTurns: 'Can change between turns',
+  showMore: 'Show more', showLess: 'Show less', remove: 'Remove', edit: 'Edit',
+  paused: 'Paused', resume: 'Resume', more: 'More', session: 'Session details', reload: 'Reload',
+  bottom: 'Go to latest message', history: 'Load older messages', loading: 'Loading…',
+  actionFailed: 'The computer couldn’t complete this action.', draftFailed: 'Couldn’t save the draft on this device.',
+  deliveryUnknown: 'A previous send could not be confirmed. Check the conversation before sending the restored draft.',
+  compacted: 'Context compacted', unsupported: 'Available in Kettu on your computer', subagent: 'Subagent',
+  stopped: 'Stopped', failed: 'Failed', steered: 'Sent into the current turn', turnEnd: 'Worked for',
+  note: 'Add a note…', customAnswer: 'Write an answer…', skip: 'Skip', errorRetry: 'Retry turn',
+};
+
+const ZH: SessionStrings = {
+  reply: '回复…', queueDraft: '排队一条消息', whenConnected: '恢复连接后发送',
+  reconnecting: '正在重连', connecting: '正在连接', disconnected: '未连接', unreachable: '无法连接',
+  restored: '已恢复连接', removed: '这台电脑已移除此设备。',
+  updateClient: '请更新此设备上的 Kettu 后连接。', updateHost: '请更新电脑上的 Kettu 后连接。',
+  otherAccount: '这台电脑登录了另一个账号。',
+  plan: '计划', thinking: '正在思考', working: '正在工作', writing: '正在写', compacting: '正在压缩上下文',
+  ask: '等待你的回答', approve: '等待你的批准', answerInstead: '告诉 {agent} 改做什么',
+  starting: '正在启动 {agent}…', sendNow: '立即发送', denyAndSend: '拒绝并发送',
+  mode: '权限模式', model: '模型', effort: '推理强度', auto: '自动',
+  commands: '命令', noCommands: '没有可用命令', betweenTurns: '在两轮之间才能改',
+  showMore: '显示更多', showLess: '收起', remove: '移除', edit: '编辑',
+  paused: '已暂停', resume: '继续', more: '更多', session: '会话信息', reload: '重新加载',
+  bottom: '回到底部', history: '加载更早的消息', loading: '正在加载…',
+  actionFailed: '电脑未能完成此操作。', draftFailed: '无法在此设备上保存草稿。',
+  deliveryUnknown: '上次发送的结果尚未确认，请核对会话后再发送已恢复的草稿。',
+  compacted: '上下文已压缩', unsupported: '可在电脑版 Kettu 上查看', subagent: '子智能体',
+  stopped: '已停止', failed: '失败', steered: '已插入当前对话', turnEnd: '用时',
+  note: '添加说明…', customAnswer: '输入回答…', skip: '跳过', errorRetry: '重试这一轮',
+};
+
+export function sessionStrings(language: AppLanguage): SessionStrings {
+  return language === 'zh-CN' ? ZH : EN;
+}
+
+export function workCount(kind: ToolKind, count: number, language: AppLanguage): string {
+  if (language === 'zh-CN') {
+    switch (kind) {
+      case 'edit': return `编辑了 ${count} 个文件`;
+      case 'read': return `读取了 ${count} 个文件`;
+      case 'search': return `搜索了 ${count} 次`;
+      case 'execute': return `运行了 ${count} 条命令`;
+      case 'fetch': return `获取了 ${count} 个页面`;
+      case 'think': return '思考';
+      default: return `用了 ${count} 个工具`;
+    }
+  }
+  const singular = count === 1;
+  switch (kind) {
+    case 'edit': return `Edited ${count} ${singular ? 'file' : 'files'}`;
+    case 'read': return `Read ${count} ${singular ? 'file' : 'files'}`;
+    case 'search': return `Searched ${count} ${singular ? 'time' : 'times'}`;
+    case 'execute': return `Ran ${count} ${singular ? 'command' : 'commands'}`;
+    case 'fetch': return `Fetched ${count} ${singular ? 'page' : 'pages'}`;
+    case 'think': return 'Thought';
+    default: return `Used ${count} ${singular ? 'tool' : 'tools'}`;
+  }
+}
+
+export function workVerb(kind: ToolKind, active: boolean, language: AppLanguage): string {
+  if (language === 'zh-CN') {
+    switch (kind) {
+      case 'edit': return active ? '正在编辑' : '编辑了';
+      case 'read': return active ? '正在读取' : '读取了';
+      case 'delete': return active ? '正在删除' : '删除了';
+      case 'move': return active ? '正在移动' : '移动了';
+      case 'search': return active ? '正在搜索' : '搜索了';
+      case 'execute': return active ? '正在运行' : '运行了';
+      case 'fetch': return active ? '正在获取' : '获取了';
+      case 'think': return active ? '正在思考' : '思考';
+      default: return active ? '正在工作' : '使用了';
+    }
+  }
+  switch (kind) {
+    case 'edit': return active ? 'Editing' : 'Edited';
+    case 'read': return active ? 'Reading' : 'Read';
+    case 'delete': return active ? 'Deleting' : 'Deleted';
+    case 'move': return active ? 'Moving' : 'Moved';
+    case 'search': return active ? 'Searching' : 'Searched';
+    case 'execute': return active ? 'Running' : 'Ran';
+    case 'fetch': return active ? 'Fetching' : 'Fetched';
+    case 'think': return active ? 'Thinking' : 'Thought';
+    default: return active ? 'Working' : 'Used';
+  }
+}

@@ -110,7 +110,7 @@ test('snapshot and ordered patches map streaming, tool output, plans and queue s
   ]);
   assert.equal(streamed.thread.entries[1].text, 'Hi there');
   assert.equal(streamed.thread.entries[1].streaming, true);
-  assert.deepEqual(streamed.thread.queuedMessages, ['Next']);
+  assert.deepEqual(streamed.thread.queuedMessages, [{ id: 'queue-1', text: 'Next', textOnly: true, sendable: true }]);
   assert.equal(streamed.summary.phase, 'running');
   const finished = patches(client, 2, [
     { op: 'entry.update', id: 'reply', changes: { streaming: false } },
@@ -123,6 +123,105 @@ test('snapshot and ordered patches map streaming, tool output, plans and queue s
   assert.equal(finished.thread.entries[2].tool.status, 'done');
   assert.deepEqual(finished.thread.queuedMessages, []);
   assert.equal(loaded.thread.entries[1].text, 'Hi');
+});
+
+test('permissions and structured answers use request IDs, zero-based choices and optional notes', () => {
+  const client = new LiveSessions('host-1', 'Desktop');
+  const update = open(client, [
+    { id: 'permission', kind: 'tool', toolKind: 'execute', title: 'Run', rawInput: '{"command":"npm test"}',
+      permission: { requestId: 'approve-1', options: [{ id: 'reject', name: 'Deny', kind: 'reject_once', note: true }] } },
+    { id: 'question', kind: 'tool', permission: { requestId: 'answer-1', questions: [
+      { question: 'Pick', multiSelect: true, allowsText: true, options: [{ label: 'One' }, { label: 'Two' }] },
+      { question: 'Other', allowsText: true, secret: true, options: [] },
+    ] } },
+  ]);
+  assert.equal(update.thread.entries[0].permission.command, 'npm test');
+  assert.equal(update.thread.entries[0].permission.options[0].takesNote, true);
+  assert.equal(update.thread.entries[1].question.prompts[1].secret, true);
+  assert.deepEqual(client.respond('session-1', 'approve-1', 'reject', 'Try again').params,
+    { sessionId: 'session-1', requestId: 'approve-1', optionId: 'reject', note: 'Try again' });
+  assert.deepEqual(client.answer('session-1', 'answer-1', [{ question: 0, choices: [0, 1], text: 'Custom' }]).params,
+    { sessionId: 'session-1', requestId: 'answer-1', answers: [{ question: 0, choices: [0, 1], text: 'Custom' }] });
+});
+
+test('history pages merge before current streaming entries and ignore stale cursors', () => {
+  const client = new LiveSessions('host-1', 'Desktop');
+  open(client, [{ id: 'tail', kind: 'agent', markdown: 'A' }], { older: 10 });
+  const page = client.page('session-1', 10);
+  const stale = client.page('session-1', 10);
+  assert.deepEqual(page.params, { sessionId: 'session-1', before: 10 });
+  patches(client, 1, [{ op: 'entry.appendText', id: 'tail', text: 'B' }]);
+  const update = response(client, page, { older: 3, entries: [
+    { id: 'head', kind: 'user', content: [{ type: 'text', text: 'Older' }] },
+    { id: 'tail', kind: 'agent', markdown: 'Stale' },
+  ] });
+  assert.deepEqual(update.thread.entries.map(entry => entry.id), ['head', 'tail']);
+  assert.equal(update.thread.entries[1].text, 'AB');
+  assert.equal(update.thread.older, 3);
+  assert.equal(response(client, stale, { older: 0, entries: [] }).thread, undefined);
+  assert.equal(response(client, client.page('session-1', 3), { older: 3, entries: [] }).error.code, 'invalid_message');
+});
+
+test('own echoed prompts replace optimistic bubbles without matching another device', () => {
+  const client = new LiveSessions('host-1', 'Desktop');
+  client.identify('Desktop', 'phone', false);
+  open(client);
+  assert.equal(client.beginOptimistic('session-1', 'local', 'Hello', false, 100).entries[0].id, 'local');
+  const desktop = { id: 'desktop', kind: 'user', device: { id: 'desktop' }, content: [{ type: 'text', text: 'Hello' }], at: 101 };
+  patches(client, 1, [{ op: 'entry.add', entry: desktop }]);
+  assert.equal(client.hasOptimistic('session-1'), true);
+  const echo = patches(client, 2, [{ op: 'entry.add', entry: { ...desktop, id: 'echo', device: { id: 'phone' } } }]);
+  assert.equal(echo.thread.entries.length, 2);
+  assert.equal(echo.thread.entries[1].renderId, 'local');
+  assert.equal(client.hasOptimistic('session-1'), false);
+  assert.equal(client.rollbackOptimistic('session-1', 'local'), false);
+});
+
+test('frame-coalesced updates publish the current optimistic state after insertion and rollback', async t => {
+  const published = [];
+  const host = new HostSessions('host-1', 'Desktop', async () => {}, update => published.push(update));
+  t.after(() => host.close());
+  open(host.wire, [{ id: 'reply', kind: 'agent', markdown: 'A' }]);
+  host.receive(JSON.stringify({ type: 'event', event: { type: 'session.patches',
+    batch: { sessionId: 'session-1', seq: 1, patches: [{ op: 'entry.appendText', id: 'reply', text: 'B' }] } } }));
+  host.wire.beginOptimistic('session-1', 'local', 'Hello', false, 100);
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.equal(published.at(-1).thread.entries.at(-1).id, 'local');
+  host.receive(JSON.stringify({ type: 'event', event: { type: 'session.patches',
+    batch: { sessionId: 'session-1', seq: 2, patches: [{ op: 'entry.appendText', id: 'reply', text: 'C' }] } } }));
+  host.wire.rollbackOptimistic('session-1', 'local');
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.deepEqual(published.at(-1).thread.entries.map(entry => entry.id), ['reply']);
+  assert.equal(published.at(-1).thread.entries[0].text, 'ABC');
+});
+
+test('answered question results preserve skipped and secret answers', () => {
+  const client = new LiveSessions('host-1', 'Desktop');
+  const update = open(client, [{ id: 'answered', kind: 'tool', permissionResult: { questions: [
+    { question: 'Normal', answered: true, answer: 'One' },
+    { question: 'Secret', answered: true },
+    { question: 'Skipped', answered: false },
+  ] } }]);
+  assert.deepEqual(update.thread.entries[0].questionResults, [
+    { question: 'Normal', answered: true, answer: 'One' },
+    { question: 'Secret', answered: true, answer: undefined },
+    { question: 'Skipped', answered: false, answer: undefined },
+  ]);
+});
+
+test('an own echo loaded from history reconciles the pending bubble', () => {
+  const client = new LiveSessions('host-1', 'Desktop');
+  client.identify('Desktop', 'phone', false);
+  open(client, [{ id: 'anchor', kind: 'agent', markdown: 'Before' }]);
+  client.beginOptimistic('session-1', 'local', 'Hello', false, 100000);
+  response(client, client.snapshotSession('session-1'), { session: summary(),
+    entries: [{ id: 'tail', kind: 'agent', markdown: 'After' }], older: 5, seq: 2 });
+  assert.equal(client.hasOptimistic('session-1'), true);
+  const update = response(client, client.page('session-1', 5), { entries: [{
+    id: 'echo', kind: 'user', device: { id: 'phone' }, content: [{ type: 'text', text: 'Hello' }], at: 100001,
+  }] });
+  assert.equal(client.hasOptimistic('session-1'), false);
+  assert.equal(update.thread.entries[0].renderId, 'local');
 });
 
 test('patch duplicates, merged ranges, truncate, reset and upsert are deterministic', () => {

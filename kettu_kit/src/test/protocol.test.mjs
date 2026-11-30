@@ -559,7 +559,7 @@ test('Inbox prioritization, thread patch reducer, and syntax highlighter', () =>
   const sessions = createDemoSessions();
   const grouped = groupInboxSessions(sessions, null, '');
   assert.equal(grouped.needsYou.length, 2);
-  assert.equal(grouped.running.length, 1);
+  assert.equal(grouped.running.length, 2);
   assert.equal(grouped.recent.length, 2);
 
   const filtered = groupInboxSessions(sessions, 'host-linux', 'scroll');

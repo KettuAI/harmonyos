@@ -1,8 +1,8 @@
-// Structured single/multi-choice agent question card inside a session thread.
-
-import type { AgentQuestion, QuestionChoice } from '@kettu/kit';
+import type { AgentQuestion, QuestionAnswer, QuestionChoice, QuestionPrompt } from '@kettu/kit';
+import { selectQuestionChoice, writeQuestionText } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
+import { sessionStrings } from '../theme/SessionStrings';
 import { scaledFont } from '../theme/Typography';
 
 @Component
@@ -11,101 +11,77 @@ export struct QuestionCard {
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
   @Prop textSizeIndex: number = 2;
-  @State localSelected: string[] = [];
-  onSubmit: (requestId: string, selectedIds: string[]) => void = () => {};
+  @Prop online: boolean = true;
+  @State answers: QuestionAnswer[] = [];
+  @State submitting: boolean = false;
+  onSubmit: (requestId: string, answers: QuestionAnswer[]) => Promise<void> = async () => {};
 
-  aboutToAppear(): void {
-    this.localSelected = this.question.selectedIds.slice();
+  private answer(index: number): QuestionAnswer {
+    return this.answers.find((answer: QuestionAnswer): boolean => answer.question === index) ??
+      { question: index, choices: [] };
   }
 
-  private toggleChoice(id: string): void {
-    if (this.question.submitted) {
-      return;
+  private save(answer: QuestionAnswer): void {
+    this.answers = this.answers.filter((item: QuestionAnswer): boolean => item.question !== answer.question).concat([answer]);
+  }
+
+  private toggle(prompt: QuestionPrompt, index: number, choice: number): void {
+    if (this.question.submitted || this.submitting || !this.online) return;
+    this.save(selectQuestionChoice(this.answer(index), choice, prompt.multiSelect));
+  }
+
+  private async send(): Promise<void> {
+    this.submitting = true;
+    try {
+      await this.onSubmit(this.question.requestId, this.answers.filter((answer: QuestionAnswer): boolean =>
+        answer.choices.length > 0 || (answer.text?.trim().length ?? 0) > 0));
+    } finally {
+      this.submitting = false;
     }
-    if (this.question.multiSelect) {
-      if (this.localSelected.includes(id)) {
-        this.localSelected = this.localSelected.filter((item) => item !== id);
-      } else {
-        this.localSelected = [...this.localSelected, id];
+  }
+
+  @Builder
+  private Prompt(prompt: QuestionPrompt, index: number) {
+    Column({ space: 6 }) {
+      Text(prompt.prompt).fontSize(scaledFont(14, this.textSizeIndex)).fontWeight(600)
+        .fontColor(this.palette.ink).width('100%');
+      ForEach(prompt.choices, (choice: QuestionChoice, choiceIndex: number) => {
+        Column({ space: 3 }) {
+          Text(choice.label).fontSize(scaledFont(13.5, this.textSizeIndex)).fontWeight(FontWeight.Medium)
+            .fontColor(this.answer(index).choices.includes(choiceIndex) ? this.palette.control : this.palette.ink);
+          if (choice.description) {
+            Text(choice.description).fontSize(scaledFont(12, this.textSizeIndex)).fontColor(this.palette.ink3);
+          }
+        }.width('100%').alignItems(HorizontalAlign.Start).padding(10).borderRadius(10)
+          .backgroundColor(this.answer(index).choices.includes(choiceIndex) ? this.palette.controlTint : this.palette.card)
+          .border({ width: 1, color: this.answer(index).choices.includes(choiceIndex) ? this.palette.control : this.palette.line })
+          .onClick((): void => this.toggle(prompt, index, choiceIndex));
+      }, (choice: QuestionChoice): string => choice.id);
+      if (prompt.allowsText || prompt.secret || prompt.choices.length === 0) {
+        TextInput({ text: this.answer(index).text ?? '', placeholder: sessionStrings(this.strings.language).customAnswer })
+          .type(prompt.secret ? InputType.Password : InputType.Normal)
+          .fontColor(this.palette.ink).backgroundColor(this.palette.card).enabled(this.online && !this.submitting)
+          .onChange((text: string): void => this.save(writeQuestionText(this.answer(index), text, prompt.multiSelect)));
       }
-    } else {
-      this.localSelected = [id];
-    }
+    }.width('100%');
   }
 
   build() {
     Column({ space: 10 }) {
-      Row({ space: 8 }) {
-        Text(this.question.prompt)
-          .fontSize(scaledFont(14, this.textSizeIndex))
-          .fontWeight(600)
-          .fontColor(this.palette.ink)
-          .layoutWeight(1);
-
-        if (this.question.submitted) {
-          Text(this.strings.questionSubmitted)
-            .fontSize(scaledFont(12, this.textSizeIndex))
-            .fontColor(this.palette.success)
-            .backgroundColor(this.palette.successTint)
-            .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-            .borderRadius(999);
-        }
+      if (this.question.submitted) {
+        Text(this.question.prompt).fontSize(scaledFont(14, this.textSizeIndex)).fontColor(this.palette.ink2);
+        Text(this.strings.questionSubmitted).fontSize(scaledFont(12, this.textSizeIndex)).fontColor(this.palette.success);
+      } else {
+        ForEach(this.question.prompts ?? [this.question], (prompt: QuestionPrompt, index: number) => {
+          this.Prompt(prompt, index);
+        }, (_prompt: QuestionPrompt, index: number): string => String(index));
+        Button(this.answers.some((answer: QuestionAnswer): boolean => answer.choices.length > 0 || !!answer.text?.trim()) ?
+          this.strings.questionSubmit : sessionStrings(this.strings.language).skip)
+          .width('100%').height(38).fontSize(scaledFont(14, this.textSizeIndex)).fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.primaryInk).backgroundColor(this.palette.primaryBg).borderRadius(10)
+          .enabled(this.online && !this.submitting).onClick((): void => { void this.send(); });
       }
-      .width('100%');
-
-      ForEach(this.question.choices, (choice: QuestionChoice) => {
-        Column({ space: 3 }) {
-          Text(choice.label)
-            .fontSize(scaledFont(13.5, this.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.localSelected.includes(choice.id) ? this.palette.control : this.palette.ink);
-          if (choice.description && choice.description.length > 0) {
-            Text(choice.description)
-              .fontSize(scaledFont(12, this.textSizeIndex))
-              .fontColor(this.palette.ink3);
-          }
-        }
-        .width('100%')
-        .alignItems(HorizontalAlign.Start)
-        .padding(11)
-        .backgroundColor(
-          this.localSelected.includes(choice.id) ? this.palette.controlTint : this.palette.card
-        )
-        .borderRadius(12)
-        .border({
-          width: 1,
-          color: this.localSelected.includes(choice.id) ? this.palette.control : this.palette.line,
-        })
-        .onClick(() => {
-          this.toggleChoice(choice.id);
-        });
-      }, (choice: QuestionChoice) => choice.id);
-
-      if (!this.question.submitted) {
-        Button(this.strings.questionSubmit)
-          .width('100%')
-          .height(38)
-          .fontSize(scaledFont(14, this.textSizeIndex))
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.primaryInk)
-          .backgroundColor(this.palette.primaryBg)
-          .borderRadius(10)
-          .enabled(this.localSelected.length > 0)
-          .opacity(this.localSelected.length > 0 ? 1 : 0.45)
-          .onClick(() => {
-            if (this.localSelected.length > 0) {
-              this.onSubmit(this.question.requestId, this.localSelected.slice());
-            }
-          });
-      }
-    }
-    .width('100%')
-    .padding(14)
-    .backgroundColor(this.question.submitted ? this.palette.card : this.palette.planPaper)
-    .borderRadius(16)
-    .border({
-      width: 1,
-      color: this.question.submitted ? this.palette.line : this.palette.attRing,
-    });
+    }.width('100%').padding(14).backgroundColor(this.question.submitted ? this.palette.card : this.palette.planPaper)
+      .borderRadius(16).border({ width: 1, color: this.question.submitted ? this.palette.line : this.palette.attRing });
   }
 }

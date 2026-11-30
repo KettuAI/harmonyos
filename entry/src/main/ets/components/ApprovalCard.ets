@@ -1,10 +1,13 @@
 // Inline permission approval card inside a session thread.
 
+import { parseMarkdown } from '@kettu/kit';
 import type { PermissionOption, PermissionRequest } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { DiffBlock } from './DiffBlock';
+import { MarkdownText } from './MarkdownText';
+import { sessionStrings } from '../theme/SessionStrings';
 
 @Component
 export struct ApprovalCard {
@@ -12,7 +15,19 @@ export struct ApprovalCard {
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
   @Prop textSizeIndex: number = 2;
-  onRespond: (requestId: string, optionId: string) => void = () => {};
+  @Prop online: boolean = true;
+  @State note: string = '';
+  @State submitting: boolean = false;
+  onRespond: (requestId: string, optionId: string, note?: string) => Promise<void> = async () => {};
+
+  private async respond(option: PermissionOption): Promise<void> {
+    this.submitting = true;
+    try {
+      await this.onRespond(this.request.requestId, option.optionId, option.takesNote ? this.note : undefined);
+    } finally {
+      this.submitting = false;
+    }
+  }
 
   build() {
     Column({ space: 10 }) {
@@ -24,7 +39,7 @@ export struct ApprovalCard {
           .layoutWeight(1);
 
         if (this.request.resolvedOptionId) {
-          Text(`${this.strings.approvalResolved}: ${this.request.resolvedOptionId}`)
+          Text(this.request.resultLabel || this.strings.approvalResolved)
             .fontSize(scaledFont(12, this.textSizeIndex))
             .fontColor(this.palette.success)
             .backgroundColor(this.palette.successTint)
@@ -46,10 +61,8 @@ export struct ApprovalCard {
       }
 
       if (this.request.summary.length > 0) {
-        Text(this.request.summary)
-          .fontSize(scaledFont(13, this.textSizeIndex))
-          .fontColor(this.palette.ink2)
-          .width('100%');
+        MarkdownText({ blocks: parseMarkdown(this.request.summary), palette: this.palette,
+          language: this.strings.language, textSizeIndex: this.textSizeIndex });
       }
 
       if (this.request.diff) {
@@ -61,6 +74,11 @@ export struct ApprovalCard {
       }
 
       if (!this.request.resolvedOptionId) {
+        if (this.request.options.some((option: PermissionOption): boolean => option.takesNote === true)) {
+          TextArea({ text: this.note, placeholder: sessionStrings(this.strings.language).note })
+            .constraintSize({ minHeight: 40, maxHeight: 95 }).fontColor(this.palette.ink).backgroundColor(this.palette.card)
+            .enabled(this.online && !this.submitting).onChange((text: string): void => { this.note = text; });
+        }
         Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
           ForEach(this.request.options, (option: PermissionOption) => {
             Button(option.label)
@@ -82,11 +100,10 @@ export struct ApprovalCard {
               )
               .borderRadius(10)
               .height(36)
+              .enabled(this.online && !this.submitting)
               .padding({ left: 14, right: 14 })
               .margin({ right: 8, bottom: 6 })
-              .onClick(() => {
-                this.onRespond(this.request.requestId, option.optionId);
-              });
+              .onClick((): void => { void this.respond(option); });
           }, (option: PermissionOption) => option.optionId);
         }
         .width('100%');

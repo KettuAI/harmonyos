@@ -10,15 +10,14 @@ export type ThreadPatch =
   | { type: 'permission.resolve'; requestId: string; optionId: string }
   | { type: 'question.submit'; requestId: string; selectedIds: string[]; customAnswer?: string }
   | { type: 'plan.approve'; entryId: string }
-  | { type: 'queue.push'; text: string }
+  | { type: 'queue.push'; text: string; id?: string }
   | { type: 'queue.clear' };
 
 export function applyThreadPatch(thread: SessionThread, patch: ThreadPatch): SessionThread {
   if (patch.type === 'entry.add') {
     return {
-      sessionId: thread.sessionId,
+      ...thread,
       entries: [...thread.entries, patch.entry],
-      queuedMessages: thread.queuedMessages,
     };
   }
   if (patch.type === 'entry.appendText') {
@@ -33,9 +32,8 @@ export function applyThreadPatch(thread: SessionThread, patch: ThreadPatch): Ses
       };
     });
     return {
-      sessionId: thread.sessionId,
+      ...thread,
       entries,
-      queuedMessages: thread.queuedMessages,
     };
   }
   if (patch.type === 'entry.appendToolOutput') {
@@ -52,9 +50,8 @@ export function applyThreadPatch(thread: SessionThread, patch: ThreadPatch): Ses
       };
     });
     return {
-      sessionId: thread.sessionId,
+      ...thread,
       entries,
-      queuedMessages: thread.queuedMessages,
     };
   }
   if (patch.type === 'entry.finishStreaming') {
@@ -75,9 +72,8 @@ export function applyThreadPatch(thread: SessionThread, patch: ThreadPatch): Ses
       };
     });
     return {
-      sessionId: thread.sessionId,
+      ...thread,
       entries,
-      queuedMessages: thread.queuedMessages,
     };
   }
   if (patch.type === 'permission.resolve') {
@@ -94,9 +90,8 @@ export function applyThreadPatch(thread: SessionThread, patch: ThreadPatch): Ses
       };
     });
     return {
-      sessionId: thread.sessionId,
+      ...thread,
       entries,
-      queuedMessages: thread.queuedMessages,
     };
   }
   if (patch.type === 'question.submit') {
@@ -115,9 +110,8 @@ export function applyThreadPatch(thread: SessionThread, patch: ThreadPatch): Ses
       };
     });
     return {
-      sessionId: thread.sessionId,
+      ...thread,
       entries,
-      queuedMessages: thread.queuedMessages,
     };
   }
   if (patch.type === 'plan.approve') {
@@ -131,21 +125,19 @@ export function applyThreadPatch(thread: SessionThread, patch: ThreadPatch): Ses
       };
     });
     return {
-      sessionId: thread.sessionId,
+      ...thread,
       entries,
-      queuedMessages: thread.queuedMessages,
     };
   }
   if (patch.type === 'queue.push') {
     return {
-      sessionId: thread.sessionId,
-      entries: thread.entries,
-      queuedMessages: [...thread.queuedMessages, patch.text],
+      ...thread,
+      queuedMessages: [...thread.queuedMessages,
+        { id: patch.id ?? `demo-queue-${Date.now()}-${thread.queuedMessages.length}`, text: patch.text, textOnly: true }],
     };
   }
   return {
-    sessionId: thread.sessionId,
-    entries: thread.entries,
+    ...thread,
     queuedMessages: [],
   };
 }

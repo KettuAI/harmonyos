@@ -1,131 +1,121 @@
-// Single entry renderer for a Kettu session thread (user bubble, streaming prose, tool step, approval, question).
-
-import type { ThreadEntry } from '@kettu/kit';
+import { stepTime } from '@kettu/kit';
+import type { ConversationRow, QuestionAnswer, QuestionResult } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
-import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { sessionStrings } from '../theme/SessionStrings';
+import { scaledFont } from '../theme/Typography';
 import { ApprovalCard } from './ApprovalCard';
-import { DiffBlock } from './DiffBlock';
+import { KettuIcon } from './KettuIcon';
+import { MarkdownText } from './MarkdownText';
 import { QuestionCard } from './QuestionCard';
 
 @Component
 export struct ThreadEntryView {
-  @Prop entry: ThreadEntry;
+  @Prop row: ConversationRow;
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
   @Prop textSizeIndex: number = 2;
-  @State toolExpanded: boolean = false;
-  onResolvePermission: (requestId: string, optionId: string) => void = () => {};
-  onSubmitQuestion: (requestId: string, selectedIds: string[]) => void = () => {};
+  @Prop online: boolean = true;
+  @State expanded: boolean = false;
+  @State canExpand: boolean = false;
+  onResolvePermission: (requestId: string, optionId: string, note?: string) => Promise<void> = async () => {};
+  onSubmitQuestion: (requestId: string, answers: QuestionAnswer[]) => Promise<void> = async () => {};
 
-  build() {
-    Column() {
-      if (this.entry.kind === 'user') {
-        Row() {
-          Blank()
-          Text(this.entry.text ?? '')
-            .fontSize(scaledFont(15, this.textSizeIndex))
-            .fontColor(this.palette.ink)
-            .padding({ left: 14, right: 14, top: 10, bottom: 10 })
-            .backgroundColor(this.palette.subtle)
-            .borderRadius(16)
-            .constraintSize({ maxWidth: '86%' });
-        }
-        .width('100%');
-      } else if (this.entry.kind === 'assistant') {
-        Column({ space: 6 }) {
-          Text(this.entry.text ?? '')
-            .fontSize(scaledFont(15, this.textSizeIndex))
-            .lineHeight(scaledFont(22, this.textSizeIndex))
-            .fontColor(this.palette.prose)
-            .width('100%');
-          if (this.entry.streaming) {
-            Row({ space: 6 }) {
-              Circle().width(6).height(6).foregroundColor(this.palette.fox);
-              Text('Streaming…')
-                .fontSize(scaledFont(12, this.textSizeIndex))
-                .fontColor(this.palette.threadMuted);
-            }
-          }
-        }
-        .width('100%')
-        .alignItems(HorizontalAlign.Start);
-      } else if (this.entry.kind === 'tool' && this.entry.tool) {
-        Column({ space: 8 }) {
-          Row({ space: 8 }) {
-            Circle()
-              .width(7)
-              .height(7)
-              .foregroundColor(
-                this.entry.tool.status === 'done'
-                  ? this.palette.ok
-                  : this.entry.tool.status === 'error'
-                    ? this.palette.dangerStrong
-                    : this.palette.fox
-              );
-            Text(this.entry.tool.name)
-              .fontSize(scaledFont(13, this.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink2);
-            Text(this.entry.tool.summary)
-              .fontSize(scaledFont(12.5, this.textSizeIndex))
-              .fontFamily(MONO_FONT_FAMILY)
-              .fontColor(this.palette.ink3)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .layoutWeight(1);
-            Text(this.toolExpanded ? '▾' : '▸')
-              .fontSize(scaledFont(12, this.textSizeIndex))
-              .fontColor(this.palette.faint);
-          }
-          .width('100%')
-          .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-          .backgroundColor(this.palette.subtle)
-          .borderRadius(10)
-          .onClick(() => {
-            this.toolExpanded = !this.toolExpanded;
-          });
+  @Builder
+  private Images() {
+    ForEach(this.row.entries[0].images ?? [], (source: string) => {
+      Image(source).constraintSize({ maxHeight: 260 }).objectFit(ImageFit.Contain).borderRadius(8);
+    }, (_source: string, index: number): string => String(index));
+  }
 
-          if (this.toolExpanded && this.entry.tool.diff) {
-            DiffBlock({
-              diff: this.entry.tool.diff,
-              palette: this.palette,
-              textSizeIndex: this.textSizeIndex,
-            });
-          } else if (this.toolExpanded && this.entry.tool.output) {
-            Text(this.entry.tool.output)
-              .fontSize(scaledFont(12, this.textSizeIndex))
-              .fontFamily(MONO_FONT_FAMILY)
-              .fontColor(this.palette.ink2)
-              .width('100%')
-              .padding(10)
-              .backgroundColor(this.palette.codeBlock)
-              .borderRadius(10);
-          }
-        }
-        .width('100%');
-      } else if (this.entry.kind === 'permission' && this.entry.permission) {
-        ApprovalCard({
-          request: this.entry.permission,
-          palette: this.palette,
-          strings: this.strings,
-          textSizeIndex: this.textSizeIndex,
-          onRespond: (requestId: string, optionId: string) => {
-            this.onResolvePermission(requestId, optionId);
-          },
-        });
-      } else if (this.entry.kind === 'question' && this.entry.question) {
-        QuestionCard({
-          question: this.entry.question,
-          palette: this.palette,
-          strings: this.strings,
-          textSizeIndex: this.textSizeIndex,
-          onSubmit: (requestId: string, selectedIds: string[]) => {
-            this.onSubmitQuestion(requestId, selectedIds);
-          },
+  @Builder
+  private UserBubble() {
+    Column({ space: 4 }) {
+      Scroll() {
+        Column({ space: 5 }) {
+          MarkdownText({ blocks: this.row.markdown, user: true, palette: this.palette, language: this.strings.language,
+            textSizeIndex: this.textSizeIndex });
+          this.Images();
+        }.alignItems(HorizontalAlign.Start).onAreaChange((_old: Area, next: Area): void => {
+          this.canExpand = Number(next.height) > scaledFont(21 * 6, this.textSizeIndex);
         });
       }
+      .constraintSize({ maxHeight: this.expanded ? 100000 : scaledFont(21 * 6, this.textSizeIndex) })
+      .enableScrollInteraction(false).scrollBar(BarState.Off).align(Alignment.TopStart);
+      if (this.canExpand) {
+        Button(this.expanded ? sessionStrings(this.strings.language).showLess : sessionStrings(this.strings.language).showMore)
+          .height(28).padding(0).fontSize(scaledFont(12, this.textSizeIndex)).fontColor(this.palette.control)
+          .backgroundColor(Color.Transparent).onClick((): void => { this.expanded = !this.expanded; });
+      }
+    }.alignItems(HorizontalAlign.Start).padding({ left: 14, right: 14, top: 9, bottom: 9 })
+      .backgroundColor(this.palette.subtle).borderRadius(20);
+    if (this.row.entries[0].steered === true) {
+      Text(sessionStrings(this.strings.language).steered).fontSize(scaledFont(12, this.textSizeIndex)).fontColor(this.palette.threadMuted);
     }
-    .width('100%');
+  }
+
+  private stopLabel(): string {
+    const entry = this.row.entries[0];
+    const copy = sessionStrings(this.strings.language);
+    const chinese = this.strings.language === 'zh-CN';
+    const duration = stepTime(entry.durationMs ?? 0, chinese);
+    if (entry.stopReason === 'end_turn' || entry.stopReason === 'completed' || entry.stopReason === '') {
+      return `${copy.turnEnd} ${duration}`;
+    }
+    let reason = copy.stopped;
+    if (entry.stopReason === 'refusal') reason = chinese ? '已拒绝' : 'Refused';
+    else if (entry.stopReason === 'max_tokens') reason = chinese ? '已在 token 上限处停止' : 'Stopped at the token limit';
+    else if (entry.stopReason === 'cancelled') reason = chinese ? '已取消' : 'Cancelled';
+    return `${reason} · ${duration}`;
+  }
+
+  build() {
+    Column({ space: 5 }) {
+      if (this.row.entries[0].kind === 'user') {
+        Column({ space: 4 }) { this.UserBubble(); }
+          .alignItems(HorizontalAlign.End).padding({ left: 59 }).width('100%');
+      } else if (this.row.entries[0].kind === 'assistant') {
+        MarkdownText({ blocks: this.row.markdown, palette: this.palette, language: this.strings.language,
+          textSizeIndex: this.textSizeIndex });
+        if (this.row.id === this.row.entries[0].id) this.Images();
+      } else if (this.row.entries[0].kind === 'permission' && this.row.entries[0].permission !== undefined) {
+        ApprovalCard({ request: this.row.entries[0].permission, palette: this.palette, strings: this.strings,
+          online: this.online, textSizeIndex: this.textSizeIndex,
+          onRespond: (requestId: string, optionId: string, note?: string): Promise<void> =>
+            this.onResolvePermission(requestId, optionId, note) });
+      } else if (this.row.entries[0].kind === 'question' && this.row.entries[0].question !== undefined) {
+        QuestionCard({ question: this.row.entries[0].question, palette: this.palette, strings: this.strings,
+          online: this.online, textSizeIndex: this.textSizeIndex,
+          onSubmit: (requestId: string, answers: QuestionAnswer[]): Promise<void> => this.onSubmitQuestion(requestId, answers) });
+      } else if (this.row.entries[0].kind === 'turn_end') {
+        Text(this.stopLabel()).fontColor(this.palette.threadFaint).fontSize(scaledFont(12, this.textSizeIndex));
+      } else if (this.row.entries[0].kind === 'compaction') {
+        Text(sessionStrings(this.strings.language).compacted).fontColor(this.palette.threadMuted)
+          .fontSize(scaledFont(12, this.textSizeIndex)).padding({ left: 10, right: 10, top: 5, bottom: 5 })
+          .borderRadius(12).backgroundColor(this.palette.subtle);
+      } else if (this.row.entries[0].kind === 'subagent') {
+        Row({ space: 6 }) {
+          KettuIcon({ icon: 'bot', iconSize: 17, tint: this.palette.ink2 });
+          Text(this.row.entries[0].text || sessionStrings(this.strings.language).subagent)
+            .fontSize(scaledFont(14, this.textSizeIndex)).fontColor(this.palette.ink2);
+        }.padding(10).borderRadius(12).backgroundColor(this.palette.subtle);
+      } else if (this.row.entries[0].questionResults !== undefined) {
+        ForEach(this.row.entries[0].questionResults, (result: QuestionResult) => {
+          Column({ space: 4 }) {
+            Text(result.question).fontColor(this.palette.ink2).fontSize(scaledFont(14, this.textSizeIndex));
+            Text(result.answered ? result.answer ?? this.strings.questionSubmitted : sessionStrings(this.strings.language).skip)
+              .fontColor(this.palette.threadMuted).fontSize(scaledFont(13, this.textSizeIndex));
+          }.width('100%').alignItems(HorizontalAlign.Start).padding(10).borderRadius(10).backgroundColor(this.palette.subtle);
+        }, (_result: QuestionResult, index: number): string => String(index));
+      } else if (this.row.entries[0].kind === 'notice' || this.row.entries[0].kind === 'unsupported') {
+        Text(this.row.entries[0].kind === 'notice' ? this.row.entries[0].text : sessionStrings(this.strings.language).unsupported)
+          .fontSize(scaledFont(13.5, this.textSizeIndex))
+          .fontColor(this.row.entries[0].severity === 'error' ? this.palette.danger :
+            this.row.entries[0].severity === 'warning' ? this.palette.warning : this.palette.ink2)
+          .padding(10).width('100%').borderRadius(10)
+          .backgroundColor(this.row.entries[0].severity === 'error' ? this.palette.dangerTint : this.palette.subtle)
+          .border({ width: this.row.entries[0].kind === 'unsupported' ? 0.5 : 0, style: BorderStyle.Dashed, color: this.palette.lineStrong });
+      }
+    }.width('100%').alignItems(HorizontalAlign.Start);
   }
 }

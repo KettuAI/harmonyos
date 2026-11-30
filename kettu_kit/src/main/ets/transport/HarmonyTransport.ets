@@ -2,7 +2,8 @@
 
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { socket, webSocket } from '@kit.NetworkKit';
-import { connectMessage, connectSocketPath, RELAY_URL, relaySocketUrl, trustedRelay } from '../protocol/Relay';
+import { HostClosedError } from '../protocol/HostConnection';
+import { connectMessage, connectSocketPath, RELAY_URL, relayRefusal, relaySocketUrl, trustedRelay } from '../protocol/Relay';
 import type { FrameTransport, TransportDialer } from './Transport';
 
 abstract class BufferedTransport implements FrameTransport {
@@ -150,6 +151,7 @@ export class HarmonyTransportDialer implements TransportDialer {
         address: { address: host, port, family: host.includes(':') ? 2 : 1 },
         timeout: 6000,
       });
+      await tcp.setExtraOptions({ keepAlive: true, TCPNoDelay: true });
       return transport;
     } catch {
       transport.close();
@@ -167,12 +169,12 @@ export class HarmonyTransportDialer implements TransportDialer {
     const transport = new HarmonyRelayTransport(ws);
     return new Promise<FrameTransport>((resolve, reject) => {
       let settled = false;
-      const fail = (message: string): void => {
+      const fail = (message: string, code?: number): void => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
         transport.close();
-        reject(new Error(message));
+        reject(code !== undefined && relayRefusal(code) === 'offline' ? new HostClosedError('offline') : new Error(message));
       };
       const timer = setTimeout((): void => fail('Relay join timed out'), 10000);
       ws.on('open', () => {
@@ -199,7 +201,7 @@ export class HarmonyTransportDialer implements TransportDialer {
         fail('Relay connection failed');
       });
       ws.on('close', (_err, res) => {
-        fail(`Relay closed before join (${res.code})`);
+        fail(`Relay closed before join (${res.code})`, res.code);
       });
       ws.connect(url).then((connected: boolean): void => {
         if (!connected) fail('Relay connection failed');

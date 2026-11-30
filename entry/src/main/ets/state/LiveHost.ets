@@ -1,7 +1,7 @@
 import { asset } from '@kit.AssetStoreKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import {
-  currentCryptoPrimitives, decodeBase64Url, HostConnection, HarmonyChannelCompression,
+  currentCryptoPrimitives, decodeBase64Url, HostConnection, HostLink, HostSignal, HarmonyChannelCompression,
   HarmonyTransportDialer, LiveHostCallbacks, LiveHostOptions, PairedHost, parsePairingLink,
   registerHarmonyCrypto, utf8Decode, utf8Encode, X25519KeyPair,
 } from '@kettu/kit';
@@ -9,6 +9,11 @@ import {
 export { LiveHostCallbacks, LiveHostOptions, PairedHost } from '@kettu/kit';
 
 const HOST_ASSET_GROUP = 'kettu.paired-host.v1';
+
+export interface NativeHostCallbacks extends LiveHostCallbacks {
+  onState: (signal: HostSignal, reason?: string) => void;
+  onConnected: (host: PairedHost, resumed: boolean, deviceId: string) => void;
+}
 
 function assetQuery(id?: string): asset.AssetMap {
   const query: asset.AssetMap = new Map();
@@ -20,12 +25,15 @@ function assetQuery(id?: string): asset.AssetMap {
 /** Native host service. Credentials are retained in the OS Asset Store after approval. */
 export class LiveHost {
   private connection: HostConnection | null = null;
+  private link: HostLink | null = null;
+  private foreground: boolean = true;
+  private cellularOnly: boolean = false;
   private generation: number = 0;
   private busy: boolean = false;
   private readonly options: LiveHostOptions;
-  private readonly callbacks: LiveHostCallbacks;
+  private readonly callbacks: NativeHostCallbacks;
 
-  constructor(options: LiveHostOptions, callbacks: LiveHostCallbacks) {
+  constructor(options: LiveHostOptions, callbacks: NativeHostCallbacks) {
     this.options = options;
     this.callbacks = callbacks;
     registerHarmonyCrypto();
@@ -86,7 +94,7 @@ export class LiveHost {
     }
   }
 
-  async connect(host: PairedHost): Promise<PairedHost> {
+  async connect(host: PairedHost): Promise<void> {
     const generation = this.begin();
     try {
       const query = assetQuery(host.id);
@@ -95,13 +103,25 @@ export class LiveHost {
       if (rows.length !== 1) throw new Error('Paired host credentials are unavailable');
       const privateKey = rows[0].get(asset.Tag.SECRET) as Uint8Array;
       const key: X25519KeyPair = await currentCryptoPrimitives().importX25519KeyPair(privateKey);
-      const result = await this.createConnection(generation).connect(host, key);
       this.checkActive(generation);
-      const attributes: asset.AssetMap = new Map();
-      attributes.set(asset.Tag.DATA_LABEL_NORMAL_2, utf8Encode(JSON.stringify(result)));
-      await asset.update(assetQuery(host.id), attributes);
-      this.checkActive(generation);
-      return result;
+      let known = JSON.stringify(host);
+      const link = new HostLink(new HarmonyTransportDialer(), this.options, {
+        onReceive: (raw: string): void => this.callbacks.onReceive(raw),
+        onState: (signal: HostSignal, reason?: string): void => this.callbacks.onState(signal, reason),
+        onConnected: (next: PairedHost, resumed: boolean, deviceId: string): void => {
+          this.callbacks.onConnected(next, resumed, deviceId);
+          const encoded = JSON.stringify(next);
+          if (known === encoded) return;
+          known = encoded;
+          const attributes: asset.AssetMap = new Map();
+          attributes.set(asset.Tag.DATA_LABEL_NORMAL_2, utf8Encode(encoded));
+          void asset.update(assetQuery(host.id), attributes).catch((): void => {});
+        },
+      }, new HarmonyChannelCompression());
+      this.link = link;
+      link.setForeground(this.foreground);
+      link.networkChanged(this.cellularOnly);
+      link.start(host, key);
     } catch (error) {
       this.fail(generation, error as Error);
       throw error as Error;
@@ -114,13 +134,29 @@ export class LiveHost {
   }
 
   async send(rawJson: string): Promise<void> {
-    if (this.connection === null) throw new Error('Host is not connected');
-    await this.connection.send(rawJson);
+    if (this.link === null) throw new Error('offline');
+    await this.link.send(rawJson);
+  }
+
+  setForeground(foreground: boolean): void {
+    this.foreground = foreground;
+    this.link?.setForeground(foreground);
+  }
+
+  networkChanged(cellularOnly: boolean): void {
+    this.cellularOnly = cellularOnly;
+    this.link?.networkChanged(cellularOnly);
+  }
+
+  retry(): void {
+    this.link?.retry();
   }
 
   disconnect(): void {
     this.generation++;
     this.busy = false;
+    this.link?.close();
+    this.link = null;
     const connection = this.connection;
     this.connection = null;
     connection?.disconnect();
