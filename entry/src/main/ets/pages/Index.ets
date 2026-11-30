@@ -302,6 +302,8 @@ struct Index {
           palette: this.palette(),
           strings: this.strings(),
           showBackButton: true,
+          isDark: this.isDark(),
+          topInset: this.topInset,
           onBack: () => {
             this.store.closeSession();
             if (this.returnToOverview) {
@@ -329,6 +331,8 @@ struct Index {
                 palette: this.palette(),
                 strings: this.strings(),
                 showBackButton: false,
+                isDark: this.isDark(),
+                topInset: this.topInset,
               });
             } else {
               Column({ space: 8 }) {

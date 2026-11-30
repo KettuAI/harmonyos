@@ -4,12 +4,13 @@
 // ComposerMenuLayer is the matching overlay the page draws over everything: the mode, model,
 // computer and project menus in cards right at their buttons, as on iOS.
 
-import type { ConfigChoice, SessionConfig } from '@kettu/kit';
+import type { ConfigChoice, SessionCommand, SessionConfig } from '@kettu/kit';
 import { activeSpeed, isBooleanOption, shownEffortName, ultracodeOn } from '@kettu/kit';
 import type { HostSummary } from '@kettu/kit';
 import type { LiveAgent, LiveProject } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
+import { sessionStrings } from '../theme/SessionStrings';
 import { scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { DashedFolder, OnlineMark, ProjectFolderMark, TrayItem } from './ComposerParts';
@@ -17,7 +18,7 @@ import { isFullAccessMode, ModeMenuCard, modeIconOf } from './ModeMenuCard';
 import { ModelMenuCard } from './ModelMenuCard';
 import type { MenuStrings } from './ModelMenuCard';
 
-export type ComposerCardKind = 'none' | 'mode' | 'model' | 'computer' | 'project';
+export type ComposerCardKind = 'none' | 'mode' | 'model' | 'computer' | 'project' | 'commands';
 
 /** Where the rows the menus anchor to are, in window coordinates, in vp. */
 export interface ComposerGeometry {
@@ -337,10 +338,12 @@ export struct ComposerMenuLayer {
   @Prop agents: LiveAgent[] = [];
   @Prop agentId: string = '';
   @Prop config: SessionConfig[] = [];
+  @Prop commands: SessionCommand[] = [];
   onPick: (id: string, value: string | boolean) => void = () => {};
   onChooseHost: (hostId: string) => void = () => {};
   onChooseProject: (path: string | null) => void = () => {};
   onChooseAgent: (agentId: string) => void = () => {};
+  onPickCommand: (command: SessionCommand) => void = () => {};
   onClose: () => void = () => {};
   @State overlayGlobalY: number = 0;
   @State overlayHeight: number = 0;
@@ -391,6 +394,8 @@ export struct ComposerMenuLayer {
           this.ModelCardLayer();
         } else if (this.card === 'computer') {
           this.ComputerCardLayer();
+        } else if (this.card === 'commands') {
+          this.CommandsCardLayer();
         } else {
           this.ProjectCardLayer();
         }
@@ -476,6 +481,76 @@ export struct ComposerMenuLayer {
     .width('100%')
     .height('100%')
     .padding({ left: 12, right: 12, bottom: this.modeBottomMargin() });
+  }
+
+  /** The session's slash commands as a card at the + button, in the mode card's spot. */
+  @Builder
+  private CommandsCardLayer() {
+    Stack({ alignContent: Alignment.BottomStart }) {
+      Column() {
+        Scroll() {
+          Column() {
+            if (this.commands.length === 0) {
+              Text(sessionStrings(this.strings.language).noCommands)
+                .fontSize(scaledFont(14, this.textSizeIndex))
+                .fontColor(this.palette.ink3)
+                .width('100%')
+                .textAlign(TextAlign.Center)
+                .padding({ top: 18, bottom: 18 });
+            }
+            ForEach(this.commands, (command: SessionCommand) => {
+              this.CommandRow(command);
+            }, (command: SessionCommand): string => command.name);
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start);
+        }
+        .scrollBar(BarState.Off)
+        .constraintSize({ maxHeight: this.menuRoom(this.modeBottomMargin()) - 12 })
+        .width('100%');
+      }
+      .width(Math.max(220, Math.min(330, this.overlayWidth - 24)))
+      .padding(6)
+      .borderRadius(20)
+      .backgroundColor(this.palette.raised)
+      .border({ width: 0.5, color: this.palette.line })
+      .shadow({ radius: 28, color: '#33000000', offsetY: 16 })
+      .clip(true)
+      .constraintSize({ maxHeight: this.menuRoom(this.modeBottomMargin()) });
+    }
+    .width('100%')
+    .height('100%')
+    .padding({ left: 12, right: 12, bottom: this.modeBottomMargin() });
+  }
+
+  @Builder
+  private CommandRow(command: SessionCommand) {
+    Column({ space: 2 }) {
+      Text(`/${command.name}`)
+        .fontSize(scaledFont(16, this.textSizeIndex))
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.palette.ink)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%');
+      if (command.description.length > 0) {
+        Text(command.description)
+          .fontSize(scaledFont(13, this.textSizeIndex))
+          .fontColor(this.palette.ink3)
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%');
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+    .constraintSize({ minHeight: 42 })
+    .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+    .borderRadius(12)
+    .onClick(() => {
+      this.onClose();
+      this.onPickCommand(command);
+    });
   }
 
   private menuStrings(): MenuStrings {

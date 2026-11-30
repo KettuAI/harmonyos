@@ -457,18 +457,31 @@ export struct ModelMenuCard {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1);
-      Toggle({ type: ToggleType.Switch, isOn: option.value === true })
-        .selectedColor(this.palette.switchOn)
-        .width(36)
-        .height(20)
-        .onChange((on: boolean): void => {
-          this.onPick(option.id, on);
-        });
+      // shortcut: the native switch swallows taps inside the card's layered hit stack without
+      // firing, so the row takes the tap and the toggle is display-only, force-rebuilt by the
+      // value branch; upgrade if ArkUI fixes nesting.
+      if (option.value === true) {
+        Toggle({ type: ToggleType.Switch, isOn: true })
+          .selectedColor(this.palette.switchOn)
+          .width(36)
+          .height(20)
+          .hitTestBehavior(HitTestMode.None);
+      } else {
+        Toggle({ type: ToggleType.Switch, isOn: false })
+          .selectedColor(this.palette.switchOn)
+          .width(36)
+          .height(20)
+          .hitTestBehavior(HitTestMode.None);
+      }
     }
     .width('100%')
     .constraintSize({ minHeight: 42 })
     .padding({ left: 12, right: 12 })
-    .borderRadius(12);
+    .borderRadius(12)
+    .onClick((): void => {
+      const now = this.options.find((item: SessionConfig): boolean => item.id === option.id);
+      this.onPick(option.id, !(now !== undefined && now.value === true));
+    });
   }
 
   @Builder

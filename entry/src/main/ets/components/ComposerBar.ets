@@ -1,7 +1,14 @@
+// The session's composer, restyled as New session's iOS one: the field's card in a tray with
+// +, the mode chip, the model chip and the send face, and under it the tray's row naming the
+// computer and the project. Unlike the new-session one it carries a session's own controls —
+// stop, queue and resume, queued and held messages — from ComposerControls.ts, and its mode and
+// model chips open the same floating cards over the page.
+
 import { composerControls, waitingPermission } from '@kettu/kit';
+import { activeSpeed, isBooleanOption, shownEffortName, ultracodeOn } from '@kettu/kit';
 import type {
-  ComposerControls, ConfigChoice, HostSummary, QueuedMessage, SessionCommand, SessionConfig,
-  SessionStatus, SessionSummary, SessionThread,
+  ComposerControls, ConfigChoice, HostSummary, QueuedMessage, SessionConfig, SessionStatus, SessionSummary,
+  SessionThread,
 } from '@kettu/kit';
 import type { HeldMessage } from '../state/DraftStore';
 import type { ThemePalette } from '../theme/Palette';
@@ -10,6 +17,9 @@ import { sessionStrings } from '../theme/SessionStrings';
 import { scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { ConnectionMark } from './ConnectionMark';
+import { OnlineMark, ProjectFolderMark } from './ComposerParts';
+import { isFullAccessMode, modeIconOf } from './ModeMenuCard';
+import type { ComposerCardKind, ComposerGeometry } from './NewSessionComposer';
 
 @Component
 export struct ComposerBar {
@@ -24,14 +34,20 @@ export struct ComposerBar {
   @Prop textSizeIndex: number = 2;
   @Prop online: boolean = false;
   @Prop canSend: boolean = false;
+  @Prop isDark: boolean = false;
+  @Prop openCard: ComposerCardKind = 'none';
   @State submitting: boolean = false;
   onDraft: (text: string) => void = () => {};
   onSend: (text: string, action: 'send' | 'now' | 'deny') => Promise<boolean> = async () => false;
   onStop: () => Promise<void> = async () => {};
-  onConfig: (id: string, value: string | boolean) => Promise<void> = async () => {};
   onQueue: (item: QueuedMessage, action: 'sendNow' | 'edit' | 'remove') => Promise<void> = async () => {};
   onRemoveHeld: (id: string) => void = () => {};
   onResume: () => Promise<void> = async () => {};
+  onCardToggle: (kind: ComposerCardKind) => void = () => {};
+  onGeometry: (geometry: ComposerGeometry) => void = () => {};
+  private controlsY: number = 0;
+  private trayItemY: number = 0;
+  private composerY: number = 0;
 
   private status(): SessionStatus {
     return this.thread.status ?? (this.session.phase === 'running' ? 'running' :
@@ -79,65 +95,55 @@ export struct ComposerBar {
     }
   }
 
-  private configLabel(category: string): string {
-    const option = this.thread.config?.find((item: SessionConfig): boolean => item.category === category);
-    if (option !== undefined) {
-      return option.choices.find((choice: ConfigChoice): boolean => choice.value === option.value)?.name ?? String(option.value);
-    }
-    if (category === 'model') return this.session.model;
-    if (this.session.permissionMode === 'auto') return sessionStrings(this.strings.language).auto;
-    return this.session.permissionMode;
+  private config(): SessionConfig[] {
+    return this.thread.config ?? [];
   }
 
-  @Builder
-  private ModeMenu() {
-    Menu() {
-      ForEach((this.thread.config ?? []).filter((item: SessionConfig): boolean => item.category === 'mode'),
-        (option: SessionConfig) => {
-          MenuItemGroup({ header: option.name }) {
-            ForEach(option.choices, (choice: ConfigChoice) => {
-              MenuItem({ content: choice.name, endIcon: choice.value === option.value ? $r('sys.symbol.checkmark') : undefined })
-                .enabled(this.online && !(option.idleOnly && this.running()))
-                .onClick((): void => { void this.onConfig(option.id, choice.value); });
-            }, (choice: ConfigChoice): string => choice.value);
-          }
-        }, (option: SessionConfig): string => option.id);
-    }
+  private modeOption(): SessionConfig | undefined {
+    return this.config().find((option: SessionConfig): boolean => option.category === 'mode' && !isBooleanOption(option));
   }
 
-  @Builder
-  private ModelMenu() {
-    Menu() {
-      ForEach((this.thread.config ?? []).filter((item: SessionConfig): boolean => item.category !== 'mode'),
-        (option: SessionConfig) => {
-          MenuItemGroup({ header: option.name }) {
-            if (typeof option.value === 'boolean') {
-              MenuItem({ content: option.name }).selected(option.value)
-                .enabled(this.online && !(option.idleOnly && this.running()))
-                .onClick((): void => { void this.onConfig(option.id, !option.value); });
-            } else {
-              ForEach(option.choices, (choice: ConfigChoice) => {
-                MenuItem({ content: choice.name, endIcon: choice.value === option.value ? $r('sys.symbol.checkmark') : undefined })
-                  .enabled(this.online && !(option.idleOnly && this.running()))
-                  .onClick((): void => { void this.onConfig(option.id, choice.value); });
-              }, (choice: ConfigChoice): string => choice.value);
-            }
-          }
-        }, (option: SessionConfig): string => option.id);
-    }
+  private modelOption(): SessionConfig | undefined {
+    return this.config().find((option: SessionConfig): boolean => option.category === 'model' && !isBooleanOption(option));
   }
 
-  @Builder
-  private Commands() {
-    Menu() {
-      if ((this.thread.commands?.length ?? 0) === 0) {
-        MenuItem({ content: sessionStrings(this.strings.language).noCommands }).enabled(false);
-      }
-      ForEach(this.thread.commands ?? [], (command: SessionCommand) => {
-        MenuItem({ content: `/${command.name}`, labelInfo: command.description })
-          .onClick((): void => this.onDraft(`/${command.name} ${this.draft}`));
-      }, (command: SessionCommand): string => command.name);
-    }
+  private modeChipValue(): string {
+    const option = this.modeOption();
+    return typeof option?.value === 'string' ? option.value : '';
+  }
+
+  private modeChipName(): string {
+    const option = this.modeOption();
+    if (option === undefined) return '';
+    const choice = option.choices.find((item: ConfigChoice): boolean => item.value === option.value);
+    return choice?.name ?? String(option.value);
+  }
+
+  private modelChipName(): string {
+    const option = this.modelOption();
+    if (option === undefined) return this.session.agentName;
+    const choice = option.choices.find((item: ConfigChoice): boolean => item.value === option.value);
+    return choice?.name ?? this.session.model;
+  }
+
+  private speedBadge(): string | null {
+    const speed = activeSpeed(this.config());
+    if (speed === null) return null;
+    return speed.ultrafast ? 'ultrafast' : 'fast';
+  }
+
+  private speedLabel(): string {
+    return activeSpeed(this.config())?.label ?? '';
+  }
+
+  private effortName(): string {
+    const effort = this.config().find((option: SessionConfig): boolean => option.category === 'thought_level' && !isBooleanOption(option));
+    if (effort === undefined) return '';
+    return shownEffortName(effort) ?? '';
+  }
+
+  private measure(): void {
+    this.onGeometry({ controlsY: this.controlsY, trayItemY: this.trayItemY, composerY: this.composerY });
   }
 
   @Builder
@@ -198,71 +204,232 @@ export struct ComposerBar {
               }.width('100%').padding({ left: 12, right: 6 }).backgroundColor(this.palette.subtle).borderRadius(12);
             }).key((item: HeldMessage): string => item.id);
           }.width('100%');
-        }.constraintSize({ maxHeight: 150 }).scrollBar(BarState.Off).margin({ bottom: 6 }).width('100%');
+        }.constraintSize({ maxHeight: 150 }).scrollBar(BarState.Off).margin({ bottom: 6 }).width('100%')
+          .padding({ left: 8, right: 8 });
       }
 
-      Column({ space: 0 }) {
-        TextArea({ placeholder: this.placeholder(), text: this.draft })
-          .fontSize(scaledFont(16, this.textSizeIndex)).fontColor(this.palette.ink)
-          .placeholderColor(this.palette.faint).backgroundColor(Color.Transparent)
-          .constraintSize({ minHeight: 53, maxHeight: 160 }).width('100%')
-          .padding({ top: 14, left: 14, right: 14, bottom: 6 })
-          .onChange((text: string): void => this.onDraft(text));
-
-        Row({ space: 7 }) {
-          Button() { KettuIcon({ icon: 'plus', iconSize: 22, tint: this.palette.ink3 }); }
-            .width(30).height(34).backgroundColor(Color.Transparent)
-            .accessibilityText(sessionStrings(this.strings.language).commands).bindMenu(this.Commands);
-          Row({ space: 4 }) {
-            KettuIcon({ icon: 'shield', iconSize: 15, tint: this.palette.ink3 });
-            Text(this.configLabel('mode')).fontColor(this.palette.ink2).fontSize(scaledFont(12, this.textSizeIndex))
-              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
-          }.constraintSize({ maxWidth: 88 }).height(34).bindMenu(this.ModeMenu)
-            .accessibilityDescription(sessionStrings(this.strings.language).mode);
-          Row({ space: 4 }) {
-            KettuIcon({ icon: 'sparkles', iconSize: 14, tint: this.palette.ink3 });
-            Text(this.configLabel('model')).fontColor(this.palette.ink2).fontSize(scaledFont(12, this.textSizeIndex))
-              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1);
-            KettuIcon({ icon: 'chevron-down', iconSize: 10, tint: this.palette.ink3 });
-          }.layoutWeight(1).height(34).bindMenu(this.ModelMenu)
-            .accessibilityDescription(sessionStrings(this.strings.language).model);
-          if (this.controls().separateStop) {
-            Button() { KettuIcon({ icon: 'stop', iconSize: 13, tint: this.palette.ink3 }); }
-              .width(28).height(32).backgroundColor(Color.Transparent).enabled(this.controls().stopEnabled)
-              .accessibilityText(this.strings.composerStop).onClick((): void => { void this.onStop(); });
+      // The tray, as New session's: the field's card, and under it the computer and the project.
+      Column() {
+        Column({ space: 0 }) {
+          TextArea({ placeholder: this.placeholder(), text: this.draft })
+            .fontSize(scaledFont(16, this.textSizeIndex))
+            .fontColor(this.palette.ink)
+            .placeholderColor(this.palette.faint)
+            .backgroundColor(Color.Transparent)
+            .constraintSize({ minHeight: 53, maxHeight: 160 })
+            .width('100%')
+            .padding({ left: 14, right: 14, bottom: 2 })
+            .onChange((text: string): void => this.onDraft(text));
+          Row({ space: 6 }) {
+            this.AttachButton();
+            this.ModeChip();
+            this.ModelChip();
+            if (this.controls().separateStop) {
+              Row() {
+                KettuIcon({ icon: 'stop', iconSize: 13, tint: this.palette.ink3 });
+              }
+              .width(30)
+              .height(34)
+              .justifyContent(FlexAlign.Center)
+              .accessibilityText(this.strings.composerStop)
+              .opacity(this.controls().stopEnabled ? 1 : 0.45)
+              .onClick((): void => {
+                if (this.controls().stopEnabled) void this.onStop();
+              });
+            }
+            Row() {
+              // Drawn inline, not as a struct with props: state read here re-renders with the
+              // draft, while method-call arguments into a child component freeze at first render.
+              Stack({ alignContent: Alignment.Center }) {
+                if (this.submitting) {
+                  LoadingProgress()
+                    .width(18)
+                    .height(18)
+                    .color(this.palette.ink3);
+                } else {
+                  KettuIcon({
+                    icon: this.controls().action === 'stop' ? 'stop' : this.controls().action === 'queue' ? 'clock' : 'send-up',
+                    iconSize: this.controls().action === 'stop' ? 15 : 17,
+                    tint: this.controls().enabled && this.controls().action !== 'stop' ? this.palette.primaryInk : this.palette.threadFaint,
+                  });
+                }
+              }
+              .width(34)
+              .height(34)
+              .borderRadius(17)
+              .backgroundColor(this.controls().enabled && this.controls().action !== 'stop' ? this.palette.primaryBg : this.palette.selected);
+            }
+            .onClick(() => {
+              if (!this.submitting) void this.submit();
+            })
+            .accessibilityText(this.actionLabel())
+            .bindContextMenu(this.SendActions, ResponseType.LongPress);
           }
-          Button() {
-            KettuIcon({ icon: this.controls().action === 'stop' ? 'stop' :
-              this.controls().action === 'queue' ? 'clock' : 'send-up', iconSize: 19,
-              tint: this.controls().enabled && this.controls().action !== 'stop' ? this.palette.onFill : this.palette.ink3 });
-          }.width(34).height(34).type(ButtonType.Circle)
-            .backgroundColor(this.controls().enabled && this.controls().action !== 'stop' ? this.palette.inkFill : this.palette.selected)
-            .enabled(this.controls().enabled && !this.submitting).accessibilityText(this.actionLabel())
-            .bindContextMenu(this.SendActions, ResponseType.LongPress)
-            .onClick((): void => { void this.submit(); });
-        }.width('100%').padding({ left: 10, right: 10, bottom: 8 });
+          .width('100%')
+          .padding({ left: 8, right: 8, bottom: 8 })
+          .onAreaChange((_old: Area, next: Area): void => {
+            this.controlsY = Number(next.globalPosition.y);
+            this.measure();
+          });
+        }
+        .width('100%')
+        .padding({ top: 7 })
+        .backgroundColor(this.palette.card)
+        .borderRadius(25)
+        .border({ width: 0.5, color: this.palette.line })
+        .shadow({ radius: 6, color: '#12000000', offsetY: 2 })
+        .clip(true);
 
-        Row({ space: 6 }) {
-          Stack({ alignContent: Alignment.BottomEnd }) {
-            KettuIcon({ icon: this.host?.platform === 'win32' ? 'windows' : 'computer', iconSize: 14, tint: this.palette.ink3 });
-            ConnectionMark({ signal: this.host?.signal ?? (this.online ? 'connected' : 'offline'), palette: this.palette, dotSize: 5 });
+        Row({ space: 14 }) {
+          Row({ space: 6 }) {
+            Stack({ alignContent: Alignment.BottomEnd }) {
+              KettuIcon({ icon: this.host?.platform === 'win32' ? 'windows' : 'computer', iconSize: 13, tint: this.palette.ink3 });
+              ConnectionMark({ signal: this.host?.signal ?? (this.online ? 'connected' : 'offline'), palette: this.palette, dotSize: 5 });
+            }
+            Text(this.session.hostName)
+              .fontSize(scaledFont(12.5, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink2)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .constraintSize({ maxWidth: 90 });
           }
-          Text(this.session.hostName).fontSize(scaledFont(11, this.textSizeIndex)).fontColor(this.palette.ink3)
-            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: '38%' });
-          KettuIcon({ icon: 'folder', iconSize: 13, tint: this.palette.ink3 });
-          Text(this.session.projectName).fontSize(scaledFont(11, this.textSizeIndex)).fontColor(this.palette.ink3)
-            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1);
+          .onAreaChange((_old: Area, next: Area): void => {
+            this.trayItemY = Number(next.globalPosition.y);
+            this.measure();
+          });
+          Row({ space: 6 }) {
+            ProjectFolderMark({ markSize: 15 });
+            Text(this.session.projectName)
+              .fontSize(scaledFont(12.5, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink2)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
+          }
+          .layoutWeight(1)
+          .clip(true);
           if (!this.online && this.canSend) {
-            Text(sessionStrings(this.strings.language).whenConnected).fontSize(scaledFont(11, this.textSizeIndex))
-              .fontColor(this.palette.ink3).maxLines(1);
+            Text(sessionStrings(this.strings.language).whenConnected)
+              .fontSize(scaledFont(12.5, this.textSizeIndex))
+              .fontColor(this.palette.ink3)
+              .maxLines(1);
           } else if ((this.thread.contextPercent ?? this.session.contextPercent) > 0) {
             Text(`${Math.round(this.thread.contextPercent ?? this.session.contextPercent)}%`)
-              .fontSize(scaledFont(11, this.textSizeIndex)).fontColor(this.palette.ink3);
+              .fontSize(scaledFont(12.5, this.textSizeIndex))
+              .fontColor(this.palette.ink3)
+              .maxLines(1);
           }
-        }.width('100%').height(31).padding({ left: 14, right: 14 })
-          .border({ width: { top: 0.5 }, color: this.palette.lineSubtle });
-      }.width('100%').backgroundColor(this.palette.composerCard).borderRadius(24)
-        .border({ width: 1, color: this.palette.line }).clip(true);
-    }.width('100%').padding({ left: 10, right: 10, top: 5, bottom: 8 }).backgroundColor(this.palette.app);
+        }
+        .width('100%')
+        .constraintSize({ minHeight: 34 })
+        .padding({ left: 18, right: 18 })
+        .alignItems(VerticalAlign.Center);
+      }
+      .width('100%')
+      .padding({ left: 8, right: 8, bottom: 2 })
+      .borderRadius(30)
+      .backgroundColor(this.palette.tray)
+      .onAreaChange((_old: Area, next: Area): void => {
+        this.composerY = Number(next.globalPosition.y);
+        this.measure();
+      });
+    }
+    .width('100%')
+    .backgroundColor(this.palette.app);
+  }
+
+  // MARK: The controls
+
+  @Builder
+  private AttachButton() {
+    Row() {
+      KettuIcon({ icon: 'plus', iconSize: 20, tint: this.palette.threadMuted });
+    }
+    .width(34)
+    .height(34)
+    .justifyContent(FlexAlign.Center)
+    .borderRadius(10)
+    .backgroundColor(this.openCard === 'commands' ? this.palette.subtle : Color.Transparent)
+    .opacity((this.thread.commands?.length ?? 0) > 0 ? 1 : 0.45)
+    .onClick(() => {
+      if ((this.thread.commands?.length ?? 0) > 0) this.onCardToggle('commands');
+    })
+    .accessibilityText(sessionStrings(this.strings.language).commands);
+  }
+
+  @Builder
+  private ModeChip() {
+    if (this.modeOption() !== undefined) {
+      Row({ space: 5 }) {
+        KettuIcon({
+          icon: modeIconOf(this.modeChipValue(), this.modeChipName()),
+          iconSize: 18,
+          tint: isFullAccessMode(this.modeChipValue(), this.modeChipName()) ? this.palette.dangerStrong : this.palette.ink,
+        });
+        Text(this.modeChipName())
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(isFullAccessMode(this.modeChipValue(), this.modeChipName()) ? this.palette.dangerStrong : this.palette.ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis });
+      }
+      .constraintSize({ minHeight: 34 })
+      .padding({ left: 8, right: 8 })
+      .borderRadius(10)
+      .backgroundColor(this.openCard === 'mode' ? this.palette.subtle : Color.Transparent)
+      .onClick(() => this.onCardToggle('mode'))
+      .accessibilityText(sessionStrings(this.strings.language).mode);
+    }
+  }
+
+  @Builder
+  private ModelChip() {
+    Row({ space: 6 }) {
+      OnlineMark({
+        agentId: this.session.agentId,
+        agentName: this.session.agentName,
+        markSize: 16,
+        online: this.online,
+        isDark: this.isDark,
+        cardColor: this.palette.card,
+      });
+      Text(this.modelChipName())
+        .fontSize(14)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.palette.ink)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .constraintSize({ maxWidth: 110 });
+      if (this.speedBadge() !== null) {
+        Row({ space: 2.5 }) {
+          KettuIcon({ icon: 'bolt', iconSize: 11, tint: this.speedBadge() === 'ultrafast' ? this.palette.warning : this.palette.control });
+          Text(this.speedLabel())
+            .fontSize(11)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.speedBadge() === 'ultrafast' ? this.palette.warning : this.palette.control);
+        }
+        .padding({ left: 5, right: 5 })
+        .height(18)
+        .borderRadius(5)
+        .backgroundColor(this.speedBadge() === 'ultrafast' ? this.palette.warningTint : this.palette.controlTint);
+      } else if (this.effortName().length > 0 && !ultracodeOn(this.config())) {
+        Text(this.effortName())
+          .fontSize(14)
+          .fontColor(this.palette.threadMuted)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({ maxWidth: 50 });
+      }
+      KettuIcon({ icon: 'chevron-down', iconSize: 14, tint: this.palette.threadFaint });
+    }
+    .constraintSize({ minHeight: 34 })
+    .padding({ left: 10, right: 10 })
+    .borderRadius(10)
+    .layoutWeight(1)
+    .clip(true)
+    .backgroundColor(this.openCard === 'model' ? this.palette.subtle : Color.Transparent)
+    .onClick(() => this.onCardToggle('model'))
+    .accessibilityText(sessionStrings(this.strings.language).model);
   }
 }
