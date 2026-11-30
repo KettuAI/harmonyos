@@ -14,13 +14,17 @@ import { KettuType, MONO_FONT_FAMILY, scaledFont, TEXT_SCALE_STEPS } from '../th
 import { KettuButton } from '../components/KettuControls';
 import { KettuIcon } from '../components/KettuIcon';
 
-export type YouSubPage = 'none' | 'appearance' | 'language' | 'about';
+export type YouSubPage = 'none' | 'appearance' | 'language' | 'about' | 'help';
 
 const KETTU_GITHUB_URL: string = 'https://github.com/KettuAI/Kettu';
+const KETTU_GITHUB_ISSUES_URL: string = 'https://github.com/KettuAI/Kettu/issues';
+const KETTU_GITHUB_RELEASES_URL: string = 'https://github.com/KettuAI/Kettu/releases';
 const KETTU_WEBSITE_URL: string = 'https://www.kettu.sh';
+const KETTU_DOCS_URL: string = 'https://www.kettu.sh/docs/';
 const KETTU_PRIVACY_URL: string = 'https://www.kettu.sh/privacy/';
-const APP_VERSION: string = '0.0.1';
-const APP_VERSION_CODE: number = 1;
+// Mirrors AppScope/app.json5 versionName/versionCode until the app reads its bundle info.
+const APP_VERSION: string = '0.1.0';
+const APP_VERSION_CODE: number = 2;
 
 interface LicenseEntry {
   name: string;
@@ -40,6 +44,8 @@ export struct SettingsPage {
   @State editingDeviceName: boolean = false;
   @State deviceNameDraft: string = '';
   @State showingLicenses: boolean = false;
+  // Mirrors the iOS "已 Star" state after the user taps the star row.
+  @State starred: boolean = false;
 
   private isZh(): boolean {
     return this.strings.youTitle === '你';
@@ -54,6 +60,9 @@ export struct SettingsPage {
     }
     if (this.subPage === 'about') {
       return this.strings.aboutTitle;
+    }
+    if (this.subPage === 'help') {
+      return this.strings.helpTitle;
     }
     return this.strings.youTitle;
   }
@@ -170,6 +179,8 @@ export struct SettingsPage {
               this.LanguageContent();
             } else if (this.subPage === 'about') {
               this.AboutContent();
+            } else if (this.subPage === 'help') {
+              this.HelpContent();
             } else {
               this.YouContent();
             }
@@ -283,7 +294,7 @@ export struct SettingsPage {
           });
           this.RowDivider();
           this.ItemRow('help', this.strings.youHelp, '', () => {
-            this.comingSoon();
+            this.subPage = 'help';
           });
           this.RowDivider();
           this.ItemRow('sparkles', this.strings.youWhatsNew, '', () => {
@@ -411,6 +422,89 @@ export struct SettingsPage {
     this.RowDivider();
     this.ItemRow('database', this.strings.youStorage, '0 B', () => {
       this.comingSoon();
+    });
+  }
+
+  // ============================================================================
+  // Help sub page (Kettu for iOS HelpView): Documentation / What's new group,
+  // Report / GitHub star group, and a note footer. Reporting and starring have
+  // no account or host CLI transport on HarmonyOS, so they open GitHub instead.
+  // ============================================================================
+
+  @Builder
+  private HelpContent() {
+    Column() {
+      Column() {
+        this.CardRow('doc', this.strings.helpDocs, '', 'kettu.sh', 'external', () => {
+          this.openExternal(KETTU_DOCS_URL);
+        });
+        this.RowDivider();
+        this.CardRow('sparkles', this.strings.youWhatsNew, '', APP_VERSION, 'chevron', () => {
+          this.openExternal(KETTU_GITHUB_RELEASES_URL);
+        });
+      }
+      .groupCard();
+    }
+    .width('100%');
+
+    Column() {
+      Column() {
+        this.CardRow('bug', this.strings.youReport, '', '', 'chevron', () => {
+          this.openExternal(KETTU_GITHUB_ISSUES_URL);
+        });
+        this.RowDivider();
+        this.StarRow();
+      }
+      .groupCard();
+      // iOS centers this note under the group; left-aligned to match the screenshot.
+      Text(this.strings.helpReportNote)
+        .fontSize(scaledFont(12, this.store.textSizeIndex))
+        .lineHeight(scaledFont(17, this.store.textSizeIndex))
+        .fontColor(this.palette.faint)
+        .padding({ left: 12, right: 12, top: 8 })
+        .width('100%');
+    }
+    .width('100%');
+  }
+
+  // The star row of the iOS Help screen: a filled fox-orange star that stays
+  // "Starred" once tapped. HarmonyOS cannot reach the desktop GitHub CLI, so
+  // the tap opens the repository where a signed-in user can star it.
+  @Builder
+  private StarRow() {
+    Row({ space: 12 }) {
+      Stack() {
+        KettuIcon({ icon: 'star-filled', iconSize: 20, tint: this.palette.fox });
+      }
+      .width(24);
+      Text(this.strings.youStarButton)
+        .fontSize(scaledFont(16, this.store.textSizeIndex))
+        .fontColor(this.palette.ink)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1);
+      if (this.starred) {
+        Text(this.strings.helpStarred)
+          .fontSize(scaledFont(14, this.store.textSizeIndex))
+          .fontColor(this.palette.ink2)
+          .maxLines(1);
+      } else {
+        KettuIcon({ icon: 'chevron-right', iconSize: 16, tint: this.palette.faint });
+      }
+    }
+    .width('100%')
+    .padding({ left: 14, right: 14, top: 13, bottom: 13 })
+    .stateStyles({
+      pressed: {
+        .backgroundColor(this.palette.hover)
+      },
+      normal: {
+        .backgroundColor(Color.Transparent)
+      },
+    })
+    .onClick(() => {
+      this.starred = true;
+      this.openExternal(KETTU_GITHUB_URL);
     });
   }
 

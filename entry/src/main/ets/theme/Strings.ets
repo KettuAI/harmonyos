@@ -202,6 +202,12 @@ export interface KettuStrings {
   aboutDiagnosticsNote: string;
   aboutCopyDiagnostics: string;
 
+  // Help sub screen (Kettu for iOS HelpView): docs, what's new, report, GitHub star
+  helpTitle: string;
+  helpDocs: string;
+  helpStarred: string;
+  helpReportNote: string;
+
   // New session composer & menus (Kettu for iOS NewSessionView / ModelMenu / ModeMenu)
   nsDescribeTask: string;
   nsNoComputer: string;
@@ -417,6 +423,12 @@ const EN_STRINGS: KettuStrings = {
   aboutDiagnosticsNote: 'Includes app version, device model, and connection mode only—never keys or session contents.',
   aboutCopyDiagnostics: 'Copy diagnostic info',
 
+  helpTitle: 'Help',
+  helpDocs: 'Documentation',
+  helpStarred: 'Starred',
+  helpReportNote:
+    'A report opens GitHub after you confirm what it includes. Starring opens KettuAI/Kettu — sign in to GitHub to leave a star.',
+
   nsDescribeTask: 'Describe a task…',
   nsNoComputer: 'No computer',
   nsNoProject: 'No project',
@@ -630,6 +642,12 @@ const ZH_STRINGS: KettuStrings = {
   aboutDiagnostics: '诊断信息',
   aboutDiagnosticsNote: '仅包含应用版本、系统型号与连接模式摘要，不含任何密钥或聊天内容。',
   aboutCopyDiagnostics: '拷贝诊断信息',
+
+  helpTitle: '帮助',
+  helpDocs: '文档',
+  helpStarred: '已 Star',
+  helpReportNote:
+    '你确认报告内容后，会打开 GitHub 提交问题。Star 会打开 KettuAI/Kettu，登录 GitHub 后即可点亮。',
 
   nsDescribeTask: '描述一个任务…',
   nsNoComputer: '无电脑',
