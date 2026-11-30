@@ -58,6 +58,9 @@ export struct HostsView {
       .backgroundColor(this.palette.app)
       .border({ width: { bottom: 1 }, color: this.palette.lineSubtle });
 
+      if (this.store.listError && !this.store.demoMode) {
+        Text(this.strings.sessionActionFailed).fontColor(this.palette.danger);
+      }
       Scroll() {
         Column({ space: 12 }) {
           ForEach(this.store.hosts, (host: HostSummary) => {
@@ -105,6 +108,10 @@ export struct HostsView {
 
               Row() {
                 Blank();
+                if (host.connection === 'offline' && !this.store.demoMode) {
+                  Button(this.strings.retry)
+                    .onClick(() => { void this.store.reconnect(host.id); });
+                }
                 Button(this.strings.unpairHost)
                   .height(30)
                   .fontSize(scaledFont(12.5, this.store.textSizeIndex))
@@ -123,7 +130,7 @@ export struct HostsView {
             .backgroundColor(this.palette.card)
             .borderRadius(16)
             .border({ width: 1, color: this.palette.lineSubtle });
-          }, (host: HostSummary) => host.id);
+          }, (host: HostSummary) => host.id + '/' + host.connection);
         }
         .width('100%')
         .padding(16);

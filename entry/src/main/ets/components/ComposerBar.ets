@@ -16,9 +16,34 @@ export struct ComposerBar {
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
   @Prop textSizeIndex: number = 2;
+  @Prop online: boolean = true;
+  @Prop loading: boolean = false;
+  @Prop demo: boolean = false;
+  @State sending: boolean = false;
+  @State sendFailed: boolean = false;
   @State draft: string = '';
-  onSend: (text: string) => void = () => {};
+  onSend: (text: string) => Promise<boolean> = async () => false;
   onUpdateControls: (effort: EffortLevel, mode: PermissionMode) => void = () => {};
+
+  private async submit(): Promise<void> {
+    if (this.sending || !this.online || this.draft.trim().length === 0) {
+      return;
+    }
+    const draft = this.draft;
+    this.sending = true;
+    this.sendFailed = false;
+    try {
+      if (await this.onSend(draft.trim())) {
+        if (this.draft === draft) {
+          this.draft = '';
+        }
+      } else {
+        this.sendFailed = true;
+      }
+    } finally {
+      this.sending = false;
+    }
+  }
 
   private cycleEffort(): void {
     const idx = EFFORT_ORDER.indexOf(this.session.effort);
@@ -48,6 +73,13 @@ export struct ComposerBar {
 
   build() {
     Column({ space: 8 }) {
+      if (this.sendFailed || !this.online) {
+        Text(this.sendFailed ? this.strings.sendFailed : this.loading ? this.strings.connecting : this.strings.connectionOffline)
+          .fontColor(this.palette.danger).fontSize(scaledFont(13, this.textSizeIndex));
+      }
+      if (!this.demo && this.session.phase === 'needs_you') {
+        Text(this.strings.pendingOnHost).fontColor(this.palette.ink2).fontSize(scaledFont(13, this.textSizeIndex));
+      }
       if (this.queuedCount > 0) {
         Row({ space: 6 }) {
           Text(`${this.strings.queuedLabel}: ${this.queuedCount}`)
@@ -80,33 +112,36 @@ export struct ComposerBar {
             .borderRadius(8)
             .maxLines(1);
 
-          // Effort cycle chip
-          Text(this.session.effort)
-            .fontSize(scaledFont(11.5, this.textSizeIndex))
-            .fontColor(this.palette.ink2)
-            .backgroundColor(this.palette.subtle)
-            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-            .borderRadius(8)
-            .onClick(() => {
-              this.cycleEffort();
-            });
+          if (this.demo) {
+            // Effort cycle chip
+            Text(this.session.effort)
+              .fontSize(scaledFont(11.5, this.textSizeIndex))
+              .fontColor(this.palette.ink2)
+              .backgroundColor(this.palette.subtle)
+              .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+              .borderRadius(8)
+              .onClick(() => {
+                this.cycleEffort();
+              });
 
-          // Permission mode chip
-          Text(this.session.permissionMode)
-            .fontSize(scaledFont(11.5, this.textSizeIndex))
-            .fontColor(
-              this.session.permissionMode === 'auto' ? this.palette.violet : this.palette.ink2
-            )
-            .backgroundColor(
-              this.session.permissionMode === 'auto'
-                ? this.palette.violetTint
-                : this.palette.subtle
-            )
-            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-            .borderRadius(8)
-            .onClick(() => {
-              this.cycleMode();
-            });
+            // Permission mode chip
+            Text(this.session.permissionMode)
+              .fontSize(scaledFont(11.5, this.textSizeIndex))
+              .fontColor(
+                this.session.permissionMode === 'auto' ? this.palette.violet : this.palette.ink2
+              )
+              .backgroundColor(
+                this.session.permissionMode === 'auto'
+                  ? this.palette.violetTint
+                  : this.palette.subtle
+              )
+              .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+              .borderRadius(8)
+              .onClick(() => {
+                this.cycleMode();
+              });
+
+          }
 
           Blank();
 
@@ -125,14 +160,10 @@ export struct ComposerBar {
             .backgroundColor(this.palette.inkFill)
             .borderRadius(999)
             .padding({ left: 14, right: 14 })
-            .enabled(this.draft.trim().length > 0)
+            .enabled(this.online && !this.sending && this.draft.trim().length > 0)
             .opacity(this.draft.trim().length > 0 ? 1 : 0.4)
             .onClick(() => {
-              const text = this.draft.trim();
-              if (text.length > 0) {
-                this.onSend(text);
-                this.draft = '';
-              }
+              void this.submit();
             });
         }
         .width('100%')

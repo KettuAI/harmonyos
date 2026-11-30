@@ -20,6 +20,7 @@ import {
   encodeHex,
   encodePairing,
   EncryptedChannel,
+  HostConnection,
   groupInboxSessions,
   groupPairCode,
   linkPairingCode,
@@ -30,6 +31,7 @@ import {
   parseDeviceToRelay,
   parseHostToRelay,
   parsePairingLink,
+  parseHostWelcome,
   parsePushRequest,
   parseRelayHosts,
   parseRelayInfo,
@@ -38,6 +40,7 @@ import {
   pushTag,
   relayHostId,
   relayList,
+  trustedRelay,
   relayRefusal,
   sealPushBytes,
   signInText,
@@ -47,6 +50,196 @@ import {
   utf8Encode,
   verifyRelaySignature,
 } from '../main/ets/index.ts';
+
+async function liveHostFixture({ pairing = true, route = 'direct', rejectHello = false, relayUrl = 'https://relay.kettu.sh' } = {}) {
+  const crypto = currentCryptoPrimitives();
+  const hostKey = await crypto.generateX25519KeyPair();
+  const deviceKey = await crypto.generateX25519KeyPair();
+  const secret = crypto.randomBytes(32);
+  const handshake = await NoiseHandshake.create({
+    role: 'responder', pattern: pairing ? 'IKpsk1' : 'IK', staticKey: hostKey,
+    ...(pairing ? { psk: secret } : {}),
+  });
+  const messages = [];
+  const received = [];
+  const disconnected = [];
+  const tokens = [];
+  let frameHandler;
+  let hostChannel;
+  let verification;
+  let tokenCalls = 0;
+  let closed = false;
+  let verifiedResolve;
+  const verified = new Promise(resolve => { verifiedResolve = resolve; });
+  let messageResolve;
+  const messageReceived = new Promise(resolve => { messageResolve = resolve; });
+  let acknowledgedResolve;
+  const acknowledged = new Promise(resolve => { acknowledgedResolve = resolve; });
+  const transport = {
+    onFrame(handler) { frameHandler = handler; },
+    onClose() {},
+    close() { closed = true; },
+    async send(frame) {
+      if (!handshake.finished) {
+        await handshake.readMessage(frame);
+        const reply = await handshake.writeMessage();
+        hostChannel = new EncryptedChannel(await handshake.split(), {
+          write(bytes) { frameHandler(bytes); },
+          message(message) {
+            messages.push(message.value);
+            if (message.value.type === 'ack') acknowledgedResolve();
+          },
+          end(error) { throw error; },
+        });
+        frameHandler(reply);
+      } else {
+        await hostChannel.receive(frame);
+        if (messages.at(-1)?.type === 'hello') {
+          const welcome = rejectHello ? { type: 'closing', reason: 'rejected' } : {
+            type: 'welcome', protocol: 4,
+            host: { name: 'Test desktop', platform: 'linux', version: '1.0.0' },
+            device: { id: 'device-1', name: 'Phone' }, role: 'owner', terminal: false,
+            features: [], addresses: [],
+          };
+          await hostChannel.send({ kind: 'json', value: welcome });
+        }
+      }
+    },
+  };
+  const dialer = {
+    async dialDirect() {
+      if (route !== 'direct') throw new Error('LAN unavailable');
+      return transport;
+    },
+    async dialRelay(url, id, token) { tokens.push({ url, id, token }); return transport; },
+  };
+  const connection = new HostConnection(dialer, {
+    appVersion: '1.0.0', osVersion: 'HarmonyOS', device: { name: 'Phone', model: 'test' },
+    async getRelayToken() { tokenCalls++; return 'account-token'; },
+  }, {
+    onReceive(json) { received.push(JSON.parse(json)); messageResolve(); },
+    onDisconnect(error) { disconnected.push(error); },
+    onVerificationCode(code) { verification = code; verifiedResolve(); },
+  });
+  const payload = {
+    version: 2, hostKey: hostKey.publicKey, secret,
+    addresses: [{ host: '127.0.0.1', port: 12345 }],
+    relay: { id: 'aaaaaaaaaaaaaaaaaaaaaaaaaa', urls: [relayUrl] },
+  };
+  return {
+    connection, payload, deviceKey, messages, received, disconnected, tokens, handshake,
+    verified, messageReceived, acknowledged,
+    verification: () => verification, tokenCalls: () => tokenCalls, closed: () => closed,
+    send: (value) => hostChannel.send({ kind: 'json', value }),
+  };
+}
+
+test('live pairing uses the handshake hash and waits for both local comparison and host welcome', { timeout: 5000 }, async (t) => {
+  const fixture = await liveHostFixture();
+  t.after(() => fixture.connection.disconnect());
+  let paired = false;
+  const result = fixture.connection.pair(fixture.payload, fixture.deviceKey).then(host => {
+    paired = true;
+    return host;
+  });
+  await fixture.verified;
+  assert.equal(paired, false);
+  assert.equal(fixture.verification(), await linkPairingCode(fixture.handshake.handshakeHash));
+  assert.equal(fixture.messages[0].type, 'hello');
+  assert.equal(fixture.messages[0].client.kind, 'harmonyos');
+  assert.deepEqual(fixture.messages[0].features, []);
+  assert.equal(fixture.tokenCalls(), 0);
+  fixture.connection.confirmPairing(true);
+  const host = await result;
+  assert.equal(host.route, 'direct');
+  assert.equal(host.name, 'Test desktop');
+  assert.equal('secret' in host, false);
+  await fixture.connection.send('{"type":"request","id":1,"method":"sessions.list"}');
+  assert.equal(fixture.messages.at(-1).method, 'sessions.list');
+  await fixture.send({ type: 'response', id: 1, result: [] });
+  await fixture.messageReceived;
+  await fixture.acknowledged;
+  assert.deepEqual(fixture.received, [{ type: 'response', id: 1, result: [] }]);
+  assert.deepEqual(fixture.messages.at(-1), { type: 'ack', received: 1 });
+  assert.equal(fixture.messages.some(message => message.type === 'pair-confirm'), false);
+  fixture.connection.disconnect();
+  await assert.rejects(fixture.connection.send('{}'), /Disconnected/);
+  assert.equal(fixture.disconnected.length, 1);
+});
+
+test('live pairing rejects host refusal and a mismatched verification code', { timeout: 5000 }, async (t) => {
+  const refused = await liveHostFixture({ rejectHello: true });
+  await assert.rejects(refused.connection.pair(refused.payload, refused.deviceKey), /rejected/);
+  assert.equal(refused.closed(), true);
+  const mismatch = await liveHostFixture();
+  t.after(() => mismatch.connection.disconnect());
+  const result = mismatch.connection.pair(mismatch.payload, mismatch.deviceKey);
+  const rejection = assert.rejects(result, /verification rejected/);
+  await mismatch.verified;
+  mismatch.connection.confirmPairing(false);
+  await rejection;
+  assert.equal(mismatch.closed(), true);
+});
+
+test('IK reconnect reports relay route and obtains account tokens only for trusted Kettu origins', async () => {
+  for (const url of ['https://relay.kettu.sh', 'https://eu.kettu.sh', 'https://custom.example',
+    'https://relay.kettu.sh.attacker.example', 'http://relay.kettu.sh']) {
+    const fixture = await liveHostFixture({ pairing: false, route: 'relay', relayUrl: url });
+    const key = encodeBase64Url(fixture.payload.hostKey);
+    const host = await fixture.connection.connect({
+      id: key, hostKey: key, name: 'Saved', platform: 'linux', version: '1', route: 'direct',
+      addresses: fixture.payload.addresses, relay: fixture.payload.relay,
+    }, fixture.deviceKey);
+    assert.equal(host.route, 'relay');
+    const trusted = url === 'https://relay.kettu.sh' || url === 'https://eu.kettu.sh';
+    assert.equal(fixture.tokenCalls(), trusted ? 1 : 0);
+    assert.equal(fixture.tokens[0].token, trusted ? 'account-token' : null);
+    assert.equal(fixture.verification(), undefined);
+    fixture.connection.disconnect();
+  }
+});
+
+test('EncryptedChannel reports asynchronous transport write failure to the sender', async () => {
+  const failure = new Error('socket write failed');
+  const ends = [];
+  const channel = new EncryptedChannel({ send: { async encrypt(data) { return data; } } }, {
+    async write() { throw failure; }, message() {}, end(error) { ends.push(error); },
+  });
+  await assert.rejects(channel.send({ kind: 'json', value: { type: 'hello' } }), /socket write failed/);
+  assert.deepEqual(ends, [failure]);
+});
+
+test('pinned relays fail closed and malformed welcomes cannot create a paired host', async () => {
+  const fixture = await liveHostFixture({ route: 'relay' });
+  fixture.payload.addresses = [];
+  fixture.payload.relay.pin = encodeBase64Url(new Uint8Array(32));
+  await assert.rejects(fixture.connection.pair(fixture.payload, fixture.deviceKey), /Certificate-pinned/);
+  assert.deepEqual(fixture.tokens, []);
+  assert.equal(fixture.tokenCalls(), 0);
+  for (const welcome of [null, {}, { type: 'welcome', protocol: 99 },
+    { type: 'welcome', protocol: 4, host: { name: '', platform: 'linux', version: '1' } }]) {
+    assert.throws(() => parseHostWelcome(welcome, {}), /Invalid host welcome/);
+  }
+});
+
+test('cancelling during dial closes the late socket and cannot complete pairing', async () => {
+  let resolveDial;
+  let closed = false;
+  const dialed = new Promise(resolve => { resolveDial = resolve; });
+  const crypto = currentCryptoPrimitives();
+  const connection = new HostConnection({ dialDirect: () => dialed }, {
+    appVersion: '1', osVersion: 'HarmonyOS', device: { name: 'Phone', model: 'test' },
+  }, { onReceive() {}, onVerificationCode() { assert.fail('Unexpected verification'); }, onDisconnect() {} });
+  const result = connection.pair({
+    version: 1, hostKey: new Uint8Array(32), secret: new Uint8Array(32),
+    addresses: [{ host: '127.0.0.1', port: 1234 }],
+  }, await crypto.generateX25519KeyPair());
+  const rejected = assert.rejects(result, /Disconnected/);
+  connection.disconnect();
+  resolveDial({ close() { closed = true; } });
+  await rejected;
+  assert.equal(closed, true);
+});
 
 const testDir = dirname(fileURLToPath(import.meta.url));
 const readVector = (name) => JSON.parse(readFileSync(resolve(testDir, 'vectors', name), 'utf8'));
@@ -386,4 +579,12 @@ test('Inbox prioritization, thread patch reducer, and syntax highlighter', () =>
   assert.equal(tokens.some((t) => t.kind === 'keyword' && t.text === 'async'), true);
   assert.equal(tokens.some((t) => t.kind === 'number' && t.text === '4831'), true);
   assert.equal(tokens.some((t) => t.kind === 'comment'), true);
+});
+
+test('account relay trust requires an unambiguous authority', () => {
+  const main = 'https://relay.kettu.sh';
+  assert.equal(trustedRelay('https://region.kettu.sh', main), true);
+  for (const host of ['other.example', 'relay%2fregion.kettu.sh', 'relay\\region.kettu.sh', 'name@region.kettu.sh']) {
+    assert.equal(trustedRelay('https://' + host, main), false);
+  }
 });

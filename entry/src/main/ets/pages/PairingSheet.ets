@@ -43,7 +43,10 @@ export struct PairingSheet {
       }
       .width('100%');
 
-      if (this.store.pairing.step === 'verifying') {
+      if (this.store.pairing.step === 'connecting') {
+        LoadingProgress().width(36).height(36);
+        Text(this.strings.connecting).fontColor(this.palette.ink2);
+      } else if (this.store.pairing.step === 'verifying') {
         Column({ space: 14 }) {
           Text(this.strings.pairVerifying)
             .fontSize(scaledFont(16, this.store.textSizeIndex))
@@ -65,15 +68,9 @@ export struct PairingSheet {
             .fontColor(this.palette.ink2)
             .textAlign(TextAlign.Center);
 
-          Button(this.strings.pairDone)
-            .width('100%')
-            .height(46)
-            .fontColor(this.palette.onFill)
-            .backgroundColor(this.palette.inkFill)
-            .borderRadius(12)
-            .onClick(() => {
-              this.store.closePairingSheet();
-            });
+          Button(this.strings.pairDone).width('100%').height(46)
+            .fontColor(this.palette.onFill).backgroundColor(this.palette.inkFill)
+            .onClick(() => this.store.confirmPairing());
         }
         .width('100%')
         .alignItems(HorizontalAlign.Center)
@@ -111,7 +108,7 @@ export struct PairingSheet {
           });
 
         if (this.store.pairing.step === 'error') {
-          Text(this.strings.pairInvalidLink)
+          Text(this.store.pairing.errorMessage === 'invalid_link' ? this.strings.pairInvalidLink : this.strings.pairFailed)
             .fontSize(scaledFont(13, this.store.textSizeIndex))
             .fontColor(this.palette.danger)
             .width('100%');

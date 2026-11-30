@@ -58,6 +58,9 @@
             ],
             "uris": [
               {
+                "scheme": "sh.kettu.android"
+              },
+              {
                 "scheme": "https",
                 "host": "kettu.sh",
                 "path": "/pair"

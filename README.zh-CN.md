@@ -73,6 +73,7 @@ Kettu for HarmonyOS（`sh.kettu.harmonyos`）面向 **HarmonyOS NEXT（API 23 / 
 
 - **视觉与多语言**：1:1 移植自 `KettuAI/ios` 的深浅色语义色彩令牌、7 档字号缩放、中英文即时切换
 - **多端自适应**：手机 4-Tab 底部导航（会话 / Bots / Artifacts / 用量）与平板/折叠屏分栏布局（`>= 720vp`）
+- **账号与聊天**：浏览器登录、保存电脑配对、实时会话列表、新建会话、发送文本和流式回复。
 - **核心页面**：欢迎引导页（对齐 Kettu 安卓端）、扫码（`@kit.ScanKit`）与链接粘贴配对（含 6 位校验码）、跨电脑聚合「待你处理」收件箱、流式会话详情页（内联权限审批、结构化问答卡片、语法高亮 Diff）、桌面级输入托盘 Composer、电脑管理页、设置页与内置 **离线演示模式**
 
 <a id="共建路线图"></a>
@@ -84,7 +85,7 @@ Kettu for HarmonyOS（`sh.kettu.harmonyos`）面向 **HarmonyOS NEXT（API 23 / 
 | 阶段 | 模块内容 | 状态 |
 | :--- | :--- | :--- |
 | **第一批 —— 核心基座与 MVP** | `@kettu/kit` 协议核心 + 4 套共享向量测试 + ArkUI 主题与核心页面 | 已完成（协议 CI 全绿） |
-| **里程碑 1.5 —— DevEco 首次编译与实机联调** | 使用 DevEco Studio 6.1.0+ 完成首次 `.hap` 编译、修复 ArkTS 严格编译细节、接通真实 `HostClient` RPC 与电脑端实机配对 | **诚邀认领** |
+| **里程碑 1.5 —— DevEco 首次编译与实机联调** | 验证签名安装包及与 macOS、Linux、Windows 电脑端的实机配对 | **诚邀认领** |
 | **第二批 —— 完整移动端工作台** | 完整 **Bots** 协调工作台、**Workflows** 流程图、项目 **Files** 浏览、**Git 变更**、VT100 **终端**与新建会话向导 | **诚邀认领** |
 | **第三批 —— 鸿蒙生态深度集成** | **ArkWeb** 沙箱 Artifacts、定时 **例程（Routines）**、**用量**统计图表、**华为 Push Kit** 端到端推送、**服务卡片（FormExtensionAbility）**与系统分享 | **诚邀认领** |
 

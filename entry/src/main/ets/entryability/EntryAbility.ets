@@ -6,6 +6,7 @@ import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want 
 import { display, window } from '@kit.ArkUI';
 import { i18n } from '@kit.LocalizationKit';
 import { registerHarmonyCrypto } from '@kettu/kit';
+import { accountSession, initializeAccount } from '../state/AccountState';
 
 export const PENDING_PAIRING_LINK_KEY = 'kettu_pending_pairing_link';
 export const SYSTEM_DARK_MODE_KEY = 'kettu_system_dark_mode';
@@ -17,13 +18,20 @@ export const MAIN_WINDOW_KEY = 'kettu_main_window';
 export default class EntryAbility extends UIAbility {
   onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     registerHarmonyCrypto();
+    initializeAccount(this.context.filesDir);
+    void accountSession.completeSignIn(want.uri ?? '');
     this.syncColorMode(this.context.config);
     this.syncLanguage();
     this.capturePairingUri(want);
   }
 
   onNewWant(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
+    void accountSession.completeSignIn(want.uri ?? '');
     this.capturePairingUri(want);
+  }
+
+  onForeground(): void {
+    void accountSession.check();
   }
 
   onConfigurationUpdate(newConfig: Configuration): void {

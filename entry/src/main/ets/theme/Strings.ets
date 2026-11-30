@@ -27,6 +27,17 @@ export interface KettuStrings {
   pairVerifying: string;
   pairCodeHint: string;
   pairDone: string;
+  connecting: string;
+  pairFailed: string;
+  chatFailed: string;
+  sendFailed: string;
+  pendingOnHost: string;
+  retry: string;
+  agent: string;
+  projectPath: string;
+  noAgents: string;
+  noOnlineHost: string;
+  demoCreate: string;
 
   // Onboarding (Kettu for Android WelcomeScreen)
   onbWelcomeTitle: string;
@@ -34,7 +45,6 @@ export interface KettuStrings {
   onbAnyNetwork: string;
   onbEncrypted: string;
   onbSignIn: string;
-  onbSignInUnavailable: string;
   onbContinueLocal: string;
   onbFooter: string;
   onbGreeting: string;
@@ -147,7 +157,7 @@ export interface KettuStrings {
   ovEmptyTitle: string;
   ovEmptyBody: string;
   ovMore: string;
-  newSessionSoon: string;
+  sessionActionFailed: string;
   youTitle: string;
   youSignInTitle: string;
   youSignInBody: string;
@@ -221,13 +231,23 @@ const EN_STRINGS: KettuStrings = {
   pairInvalidLink: 'Not a valid Kettu pairing link.',
   pairVerifying: 'Confirm this 6-digit code on your computer',
   pairCodeHint: 'Noise IKpsk1 handshake verified. Approve this HarmonyOS device on your computer to finish pairing.',
-  pairDone: 'Done',
+  pairDone: 'Codes match',
+  connecting: 'Connecting…',
+  pairFailed: 'Pairing failed. Check the computer and try a fresh pairing link.',
+  chatFailed: 'Couldn’t load the conversation from the computer.',
+  sendFailed: 'Delivery was not confirmed. Check the conversation before retrying.',
+  pendingOnHost: 'This session needs your attention on the computer.',
+  retry: 'Retry',
+  agent: 'Agent',
+  projectPath: 'Project directory (optional)',
+  noAgents: 'No agents are available on this computer.',
+  noOnlineHost: 'Connect a computer to start a session.',
+  demoCreate: 'Open a demo session to try the composer.',
   onbWelcomeTitle: 'Welcome to Kettu',
   onbWelcomeSubtitle: 'Claude Code, Codex and the other agents on your computers, wherever you are.',
   onbAnyNetwork: 'Any network',
   onbEncrypted: 'End-to-end encrypted',
   onbSignIn: 'Sign in',
-  onbSignInUnavailable: "Account sign-in isn't available on HarmonyOS yet. Continue without an account to pair directly.",
   onbContinueLocal: 'Continue without an account',
   onbFooter: 'Free and open source. Your code stays with you.',
   onbGreeting: "Hi, I'm Kettu",
@@ -332,10 +352,10 @@ const EN_STRINGS: KettuStrings = {
   ovEmptyTitle: 'Nothing active across your computers',
   ovEmptyBody: 'Sessions and workflow tasks appear here as they run or finish.',
   ovMore: 'More',
-  newSessionSoon: 'New sessions from the phone are coming soon.',
+  sessionActionFailed: 'The computer could not complete the request.',
   youTitle: 'You',
   youSignInTitle: 'Sign in to Kettu',
-  youSignInBody: 'Reach your computers from any network, and hear from them when an agent needs you.',
+  youSignInBody: 'Sign in to connect to your paired computers through Kettu’s relay.',
   youSignInButton: 'Sign in with Kettu',
   youLocalMode: 'Local',
   youStarLead: 'If you like Kettu, ',
@@ -405,13 +425,23 @@ const ZH_STRINGS: KettuStrings = {
   pairInvalidLink: '不是有效的 Kettu 配对链接。',
   pairVerifying: '请在电脑上核对 6 位校验码',
   pairCodeHint: '已完成 Noise IKpsk1 加密握手。请在电脑端确认放行这台鸿蒙设备。',
-  pairDone: '完成',
+  pairDone: '校验码一致',
+  connecting: '正在连接…',
+  pairFailed: '配对失败。请检查电脑，并使用新的配对链接重试。',
+  chatFailed: '无法从电脑加载会话。',
+  sendFailed: '未收到发送确认，请先查看会话再重试。',
+  pendingOnHost: '请在电脑上处理此会话的待办请求。',
+  retry: '重试',
+  agent: '智能体',
+  projectPath: '项目目录（可选）',
+  noAgents: '这台电脑上没有可用的智能体。',
+  noOnlineHost: '请先连接电脑再新建会话。',
+  demoCreate: '打开一条演示会话即可体验聊天。',
   onbWelcomeTitle: '欢迎使用 Kettu',
   onbWelcomeSubtitle: '你电脑上的 Claude Code、Codex 和别的智能体，在哪都能用。',
   onbAnyNetwork: '任何网络',
   onbEncrypted: '端到端加密',
   onbSignIn: '登录',
-  onbSignInUnavailable: '鸿蒙版暂不支持账号登录，请先「不登录账号继续」直接配对。',
   onbContinueLocal: '不登录账号继续',
   onbFooter: '免费、开源，你的代码留在你那里。',
   onbGreeting: '你好，我是 Kettu',
@@ -516,10 +546,10 @@ const ZH_STRINGS: KettuStrings = {
   ovEmptyTitle: '你的所有电脑目前均无活跃任务',
   ovEmptyBody: '运行中或已完成的会话和工作流任务会显示在这里。',
   ovMore: '更多',
-  newSessionSoon: '鸿蒙版暂不支持从手机新建会话。',
+  sessionActionFailed: '电脑未能完成请求。',
   youTitle: '你',
   youSignInTitle: '登录 Kettu 账号',
-  youSignInBody: '在任何网络下都能连回你的电脑，并在智能体等你时收到通知。',
+  youSignInBody: '登录后可通过 Kettu 中继连接已配对的电脑。',
   youSignInButton: '使用 Kettu 账号登录',
   youLocalMode: '本地模式',
   youStarLead: '如果你喜欢 Kettu，欢迎在 GitHub 上 ',

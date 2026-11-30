@@ -32,7 +32,7 @@ export type ChannelMessage =
   | { kind: 'bytes'; stream: number; data: Uint8Array };
 
 export interface ChannelHandlers {
-  write: (frame: Uint8Array) => void;
+  write: (frame: Uint8Array) => void | Promise<void>;
   message: (message: ChannelMessage) => void;
   end: (error: Error) => void;
 }
@@ -217,7 +217,7 @@ export class EncryptedChannel {
       if (this.error !== null) {
         throw this.error;
       }
-      this.handlers.write(sealed);
+      await this.handlers.write(sealed);
     } catch (err) {
       throw this.fail(err);
     }

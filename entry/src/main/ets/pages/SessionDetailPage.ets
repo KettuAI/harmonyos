@@ -11,7 +11,13 @@ import { ThreadEntryView } from '../components/ThreadEntryView';
 @Component
 export struct SessionDetailPage {
   @ObjectLink store: AppStore;
-  @Prop sessionId: string;
+  @Prop @Watch('resetScroll') sessionId: string;
+  private scroller: Scroller = new Scroller();
+  private followReplies: boolean = true;
+
+  resetScroll(): void {
+    this.followReplies = true;
+  }
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
   @Prop showBackButton: boolean = true;
@@ -61,14 +67,19 @@ export struct SessionDetailPage {
       .backgroundColor(this.palette.app)
       .border({ width: { bottom: 1 }, color: this.palette.lineSubtle });
 
+      if (this.store.threadError === this.sessionId) {
+        Row({ space: 10 }) {
+          Text(this.strings.chatFailed).fontColor(this.palette.danger).layoutWeight(1);
+          Button(this.strings.retry).onClick(() => { void this.store.retrySession(this.sessionId); });
+        }.padding(12);
+      }
       // Thread timeline
-      Scroll() {
+      Scroll(this.scroller) {
         Column({ space: 14 }) {
-          ForEach(
-            this.store.getThread(this.sessionId).entries,
-            (entry: ThreadEntry) => {
+          Repeat<ThreadEntry>(this.store.getThread(this.sessionId).entries)
+            .each((item: RepeatItem<ThreadEntry>) => {
               ThreadEntryView({
-                entry,
+                entry: item.item,
                 palette: this.palette,
                 strings: this.strings,
                 textSizeIndex: this.store.textSizeIndex,
@@ -79,33 +90,41 @@ export struct SessionDetailPage {
                   this.store.submitQuestion(this.sessionId, requestId, selectedIds);
                 },
               });
-            },
-            (entry: ThreadEntry) =>
-              `${entry.id}-${entry.permission?.resolvedOptionId ?? ''}-${entry.question?.submitted ?? false}`
-          );
+            }).key((entry: ThreadEntry) => entry.id);
         }
         .width('100%')
-        .padding({ left: 16, right: 16, top: 14, bottom: 20 });
+        .padding({ left: 16, right: 16, top: 14, bottom: 20 })
+        .onAreaChange((_old, _next) => {
+          if (this.followReplies) { this.scroller.scrollEdge(Edge.Bottom); }
+        });
       }
+      .align(Alignment.Top)
+      .onDidScroll((_x: number, y: number) => {
+        if (y < 0) { this.followReplies = false; }
+      })
+      .onReachEnd(() => { this.followReplies = true; })
       .layoutWeight(1)
       .width('100%')
       .backgroundColor(this.palette.app);
 
       // Composer tray
       if (this.store.findSession(this.sessionId) !== undefined) {
-        ComposerBar({
-          session: this.store.findSession(this.sessionId)!,
-          queuedCount: this.store.getThread(this.sessionId).queuedMessages.length,
-          palette: this.palette,
-          strings: this.strings,
-          textSizeIndex: this.store.textSizeIndex,
-          onSend: (text: string) => {
-            this.store.sendMessage(this.sessionId, text);
-          },
-          onUpdateControls: (effort: EffortLevel, mode: PermissionMode) => {
-            this.store.updateSessionControls(this.sessionId, effort, mode);
-          },
-        });
+        ForEach([this.sessionId], (id: string) => {
+          ComposerBar({
+            session: this.store.findSession(this.sessionId)!,
+            queuedCount: this.store.getThread(this.sessionId).queuedMessages.length,
+            palette: this.palette,
+            strings: this.strings,
+            textSizeIndex: this.store.textSizeIndex,
+            online: this.store.canSend(this.sessionId),
+            loading: !this.store.readySession && !this.store.threadError,
+            demo: this.store.demoMode,
+            onSend: (text: string): Promise<boolean> => this.store.sendMessage(id, text),
+            onUpdateControls: (effort: EffortLevel, mode: PermissionMode) => {
+              this.store.updateSessionControls(this.sessionId, effort, mode);
+            },
+          });
+        }, (id: string) => id);
       }
     }
     .width('100%')

@@ -124,6 +124,15 @@ export struct HomeSessionsTab {
         this.GreetingHeader();
       }
 
+      if (this.store.listError && !this.store.demoMode) {
+        ListItem() {
+          Row({ space: 8 }) {
+            Text(this.strings.sessionActionFailed).fontColor(this.palette.danger);
+            Button(this.strings.retry).onClick(() => { void this.store.refreshSessions(); });
+          }.padding(12);
+        }
+      }
+
       if (this.store.demoMode) {
         ListItem() {
           Row({ space: 8 }) {
@@ -154,21 +163,9 @@ export struct HomeSessionsTab {
         }
       }
 
-      this.SessionGroup(
-        this.strings.sectionNeedsYou,
-        groupInboxSessions(this.store.sessions, this.store.selectedHostId, this.store.searchQuery).needsYou,
-        'needs'
-      );
-      this.SessionGroup(
-        this.strings.sectionRunning,
-        groupInboxSessions(this.store.sessions, this.store.selectedHostId, this.store.searchQuery).running,
-        'running'
-      );
-      this.SessionGroup(
-        this.strings.sectionRecent,
-        groupInboxSessions(this.store.sessions, this.store.selectedHostId, this.store.searchQuery).recent,
-        'recent'
-      );
+      this.SessionGroup('needs');
+      this.SessionGroup('running');
+      this.SessionGroup('recent');
     }
     .width('100%')
     .height('100%')
@@ -390,11 +387,21 @@ export struct HomeSessionsTab {
     });
   }
 
+  private groupItems(kind: string): SessionSummary[] {
+    const inbox = groupInboxSessions(this.store.sessions, this.store.selectedHostId, this.store.searchQuery);
+    return kind === 'needs' ? inbox.needsYou : kind === 'running' ? inbox.running : inbox.recent;
+  }
+
+  private groupTitle(kind: string): string {
+    return kind === 'needs' ? this.strings.sectionNeedsYou :
+      kind === 'running' ? this.strings.sectionRunning : this.strings.sectionRecent;
+  }
+
   @Builder
-  private SessionGroup(title: string, items: SessionSummary[], kind: string) {
-    if (items.length > 0) {
-      ListItemGroup({ header: this.SectionHeader(title, items.length, kind) }) {
-        ForEach(items, (item: SessionSummary) => {
+  private SessionGroup(kind: string) {
+    if (this.groupItems(kind).length > 0) {
+      ListItemGroup({ header: this.SectionHeader(this.groupTitle(kind), this.groupItems(kind).length, kind) }) {
+        ForEach(this.groupItems(kind), (item: SessionSummary) => {
           ListItem() {
             this.SessionRow(item);
           }

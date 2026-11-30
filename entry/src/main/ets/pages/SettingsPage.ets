@@ -6,6 +6,8 @@ import { common } from '@kit.AbilityKit';
 import { deviceInfo, pasteboard } from '@kit.BasicServicesKit';
 import type { HostSummary } from '@kettu/kit';
 import type { AppStore, LanguagePreference, ThemePreference } from '../state/AppStore';
+import { ACCOUNT_STATE_KEY, accountMessage, accountSession, signInAccount } from '../state/AccountState';
+import { AccountViewState, initialAccountState } from '../state/AccountSession';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { KettuType, MONO_FONT_FAMILY, scaledFont, TEXT_SCALE_STEPS } from '../theme/Typography';
@@ -27,6 +29,7 @@ interface LicenseEntry {
 
 @Component
 export struct SettingsPage {
+  @StorageLink(ACCOUNT_STATE_KEY) account: AccountViewState = initialAccountState();
   @ObjectLink store: AppStore;
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
@@ -128,8 +131,8 @@ export struct SettingsPage {
     lines.push(`OS: ${deviceInfo.osFullName} (API ${deviceInfo.sdkApiVersion})`);
     lines.push(`ABI: ${this.abi()}`);
     lines.push(`Language: ${this.store.languagePreference} | Appearance: ${this.appearanceKey()}`);
-    lines.push(`Local mode: true | Relay enabled: true`);
-    lines.push(`Signed in: false`);
+    lines.push(`Local mode: ${this.account.status !== 'signedIn'} | Relay enabled: true`);
+    lines.push(`Signed in: ${this.account.status === 'signedIn'}`);
     lines.push(`Paired computers: ${this.store.hosts.length}`);
     return lines.join('\n');
   }
@@ -262,7 +265,8 @@ export struct SettingsPage {
     Column() {
       this.GroupHeader(this.strings.youConnection);
       Column() {
-          this.ItemRow('relay', this.strings.youRelay, this.strings.youNeedsAccount, () => {
+          this.ItemRow('relay', this.strings.youRelay,
+            this.account.status === 'signedIn' ? (this.isZh() ? '已登录' : 'Signed in') : this.strings.youNeedsAccount, () => {
             this.comingSoon();
           });
           this.RowDivider();
@@ -688,11 +692,14 @@ export struct SettingsPage {
           .borderRadius(12);
         Column({ space: 3 }) {
           Row({ space: 8 }) {
-            Text(this.strings.youSignInTitle)
+            Text(this.account.reading?.account.name || this.account.reading?.account.email || this.strings.youSignInTitle)
               .fontSize(scaledFont(18, this.store.textSizeIndex))
               .fontWeight(FontWeight.Medium)
+              .layoutWeight(1)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
               .fontColor(this.palette.ink);
-            Text(this.strings.youLocalMode)
+            Text(this.account.reading?.plan?.name || this.account.reading?.subscription.status || this.strings.youLocalMode)
               .fontSize(scaledFont(11.5, this.store.textSizeIndex))
               .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.info)
@@ -700,7 +707,7 @@ export struct SettingsPage {
               .padding({ left: 7, right: 7, top: 2, bottom: 2 })
               .borderRadius(6);
           }
-          Text(this.strings.youSignInBody)
+          Text(this.account.reading?.account.email || this.strings.youSignInBody)
             .fontSize(scaledFont(13.5, this.store.textSizeIndex))
             .fontColor(this.palette.ink3);
         }
@@ -709,21 +716,71 @@ export struct SettingsPage {
       }
       .width('100%');
 
+      if (this.account.reading?.usage) {
+        Text(this.accountUsage())
+          .fontSize(scaledFont(KettuType.facts.size, this.store.textSizeIndex))
+          .fontColor(this.palette.ink2)
+          .width('100%');
+      }
+      if (accountMessage(this.account, this.isZh()).length > 0) {
+        Text(accountMessage(this.account, this.isZh()))
+          .fontSize(scaledFont(KettuType.facts.size, this.store.textSizeIndex))
+          .fontColor(this.account.error.length > 0 ? this.palette.dangerStrong : this.palette.ink2)
+          .width('100%');
+      }
       KettuButton({
-        text: this.strings.youSignInButton,
+        text: this.account.status === 'signedIn' ? (this.isZh() ? '退出登录' : 'Sign out') :
+          this.account.status === 'signingIn' ? this.strings.actionCancel : this.strings.youSignInButton,
         icon: 'user',
         palette: this.palette,
         textSizeIndex: this.store.textSizeIndex,
         onTap: () => {
-          this.toast(this.strings.onbSignInUnavailable);
+          if (this.account.status === 'signedIn') {
+            void accountSession.signOut();
+          } else if (this.account.status === 'signingIn') {
+            accountSession.cancel();
+          } else {
+            void signInAccount(this.getUIContext().getHostContext(), this.isZh() ? 'zh-CN' : 'en', this.store.chosenDeviceName);
+          }
         },
       });
+      if (this.account.status === 'signedIn') {
+        KettuButton({
+          text: this.isZh() ? '刷新账号' : 'Refresh account',
+          buttonStyle: 'subtle', palette: this.palette, textSizeIndex: this.store.textSizeIndex,
+          enabledState: !this.account.busy,
+          onTap: () => {
+            accountSession.setLanguage(this.isZh() ? 'zh-CN' : 'en');
+            void accountSession.check();
+          },
+        });
+      }
+      if (this.account.error === 'storage') {
+        KettuButton({
+          text: this.isZh() ? '清除本机登录信息' : 'Clear saved sign-in',
+          buttonStyle: 'subtle', palette: this.palette, textSizeIndex: this.store.textSizeIndex,
+          onTap: () => { void accountSession.signOut(); },
+        });
+      }
     }
     .width('100%')
     .padding(14)
     .borderRadius(16)
     .backgroundColor(this.palette.card)
     .border({ width: 0.5, color: this.palette.line });
+  }
+
+  private accountUsage(): string {
+    const usage = this.account.reading?.usage;
+    const plan = this.account.reading?.plan;
+    if (!usage) {
+      return '';
+    }
+    const devices = plan ? `${usage.devices} / ${plan.maxDevices}` : `${usage.devices}`;
+    const storage = (usage.storageBytes / (1024 * 1024)).toFixed(1);
+    const limit = plan ? ` / ${(plan.storageBytes / (1024 * 1024)).toFixed(1)}` : '';
+    return this.isZh() ? `设备 ${devices} · 存储 ${storage}${limit} MiB` :
+      `Devices ${devices} · Storage ${storage}${limit} MiB`;
   }
 
   // GitHub star card with a soft fox-orange radial glow, as YouGitHubStarCard.

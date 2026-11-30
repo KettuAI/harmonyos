@@ -182,7 +182,7 @@ export function parseHttpOrigin(rawUrl: string): ParsedOrigin | null {
       hostname = authority.toLowerCase();
     }
   }
-  if (hostname.length === 0) {
+  if (!(hostname.startsWith('[') ? /^\[[a-f0-9:.]+\]$/.test(hostname) : /^[a-z0-9._-]+$/.test(hostname))) {
     return null;
   }
   if (port.length > 0) {

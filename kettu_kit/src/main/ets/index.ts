@@ -9,6 +9,7 @@ export * from './protocol/Pairing';
 export * from './protocol/Discovery';
 export * from './protocol/Push';
 export * from './protocol/Channel';
+export * from './protocol/HostConnection';
 export * from './transport/Transport';
 export * from './model/DomainModels';
 export * from './model/ThreadReducer';

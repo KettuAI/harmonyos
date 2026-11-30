@@ -7,6 +7,8 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { parsePairingLink } from '@kettu/kit';
 import type { AppStore, LanguagePreference } from '../state/AppStore';
 import { scanPairingQr } from '../state/PairingScanner';
+import { ACCOUNT_STATE_KEY, accountMessage, accountSession, signInAccount } from '../state/AccountState';
+import { AccountViewState, initialAccountState } from '../state/AccountSession';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { KettuType, MONO_FONT_FAMILY, scaledFont, SERIF_FONT_FAMILY } from '../theme/Typography';
@@ -25,6 +27,7 @@ const FOX_SIZE: number = 196;
 
 @Component
 export struct WelcomeView {
+  @StorageLink(ACCOUNT_STATE_KEY) @Watch('accountChanged') account: AccountViewState = initialAccountState();
   @ObjectLink store: AppStore;
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
@@ -36,6 +39,20 @@ export struct WelcomeView {
   @State bubbleWidth: number = 120;
   @State pairingInput: string = '';
   @State pairingError: string = '';
+
+  aboutToAppear(): void {
+    this.accountChanged();
+  }
+
+  private accountChanged(): void {
+    if (this.account.status === 'signedIn') {
+      this.store.onboardingStep = 'pair';
+    }
+  }
+
+  private isZh(): boolean {
+    return this.strings.youTitle === '你';
+  }
 
   private tiles: AgentTileSpec[] = [
     { media: $r('app.media.agent_claude_code'), mediaDark: $r('app.media.agent_claude_code_dark'), angle: -6 },
@@ -284,22 +301,46 @@ export struct WelcomeView {
       .edgeEffect(EdgeEffect.Spring);
 
       Column({ space: 8 }) {
+        if (accountMessage(this.account, this.isZh()).length > 0) {
+          Text(accountMessage(this.account, this.isZh()))
+            .fontSize(this.ts(KettuType.facts.size))
+            .fontColor(this.account.error.length > 0 ? this.palette.dangerStrong : this.palette.ink2)
+            .width('100%');
+        }
         KettuButton({
-          text: this.strings.onbSignIn,
+          text: this.account.status === 'signedIn' ? (this.isZh() ? '继续' : 'Continue') :
+            this.account.status === 'signingIn' ? this.strings.actionCancel : this.strings.onbSignIn,
           icon: 'external',
           palette: this.palette,
           textSizeIndex: this.store.textSizeIndex,
           onTap: () => {
-            this.getUIContext().getPromptAction().showToast({ message: this.strings.onbSignInUnavailable });
+            if (this.account.status === 'signedIn') {
+              this.store.onboardingStep = 'pair';
+            } else if (this.account.status === 'signingIn') {
+              accountSession.cancel();
+            } else {
+              void signInAccount(this.getUIContext().getHostContext(), this.isZh() ? 'zh-CN' : 'en', this.store.chosenDeviceName);
+            }
           },
         });
+        if (this.account.error === 'storage') {
+          KettuButton({
+            text: this.isZh() ? '清除本机登录信息' : 'Clear saved sign-in',
+            buttonStyle: 'subtle', palette: this.palette, textSizeIndex: this.store.textSizeIndex,
+            onTap: () => { void accountSession.signOut(); },
+          });
+        }
         KettuButton({
-          text: this.strings.onbContinueLocal,
+          text: this.account.status === 'signedIn' ? (this.isZh() ? '退出登录' : 'Sign out') : this.strings.onbContinueLocal,
           buttonStyle: 'subtle',
           palette: this.palette,
           textSizeIndex: this.store.textSizeIndex,
           onTap: () => {
-            this.store.onboardingStep = 'pair';
+            if (this.account.status === 'signedIn') {
+              void accountSession.signOut();
+            } else if (accountSession.cancel()) {
+              this.store.onboardingStep = 'pair';
+            }
           },
         });
         Row({ space: 6 }) {
@@ -315,7 +356,9 @@ export struct WelcomeView {
           .fontColor(this.palette.faint)
           .padding({ left: 8, right: 8, top: 4, bottom: 4 })
           .onClick(() => {
-            this.onTryDemo();
+            if (accountSession.cancel()) {
+              this.onTryDemo();
+            }
           });
       }
       .width('100%')
@@ -464,7 +507,8 @@ export struct WelcomeView {
 
           this.PasteCard();
 
-          Text(this.strings.onbLocalNoPush)
+          Text(this.account.status === 'signedIn'
+            ? (this.isZh() ? '已登录 Kettu 账号' : 'Signed in to Kettu') : this.strings.onbLocalNoPush)
             .fontSize(this.ts(KettuType.facts.size))
             .lineHeight(this.ts(KettuType.facts.lineHeight))
             .fontColor(this.palette.ink3)

@@ -3,6 +3,7 @@
 
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { setCryptoPrimitives } from './Primitives';
+import { concatBytes } from './BaseEncoding';
 import type {
   AesGcmCipher,
   CryptoPrimitives,
@@ -15,6 +16,21 @@ import type {
 // all declare the underlying API 12 crypto capabilities. Keep the workaround
 // on affected SDK calls so new calls still receive capability diagnostics.
 const GCM_TAG_LEN = 16;
+
+function privateKeyDer(raw: Uint8Array, algorithm: number): Uint8Array {
+  if (raw.length !== 32) throw new Error('A curve25519 private key must be 32 bytes');
+  return concatBytes([new Uint8Array([
+    0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06,
+    0x03, 0x2b, 0x65, algorithm, 0x04, 0x22, 0x04, 0x20,
+  ]), raw]);
+}
+
+function publicKeyDer(raw: Uint8Array, algorithm: number): Uint8Array {
+  if (raw.length !== 32) throw new Error('A curve25519 public key must be 32 bytes');
+  return concatBytes([new Uint8Array([
+    0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, algorithm, 0x03, 0x21, 0x00,
+  ]), raw]);
+}
 
 class HarmonyAesGcm implements AesGcmCipher {
   private readonly symKey: cryptoFramework.SymKey;
@@ -35,8 +51,9 @@ class HarmonyAesGcm implements AesGcmCipher {
     };
     // @SuppressWarnings syscap
     await cipher.init(cryptoFramework.CryptoMode.ENCRYPT_MODE, this.symKey, params);
+    // Even an empty update is required for the native GCM implementation to authenticate AAD.
     // @SuppressWarnings syscap
-    const part = plaintext.length > 0 ? await cipher.update({ data: plaintext }) : null;
+    const part = await cipher.update({ data: plaintext });
     // @SuppressWarnings syscap
     const finalTag = await cipher.doFinal(null);
     const body = part?.data ?? new Uint8Array(0);
@@ -65,7 +82,7 @@ class HarmonyAesGcm implements AesGcmCipher {
     // @SuppressWarnings syscap
     await cipher.init(cryptoFramework.CryptoMode.DECRYPT_MODE, this.symKey, params);
     // @SuppressWarnings syscap
-    const part = body.length > 0 ? await cipher.update({ data: body }) : null;
+    const part = await cipher.update({ data: body });
     // @SuppressWarnings syscap
     const tail = await cipher.doFinal(null);
     const a = part?.data ?? new Uint8Array(0);
@@ -145,15 +162,11 @@ export class HarmonyCryptoPrimitives implements CryptoPrimitives {
 
   /** @throws If X25519 key conversion or export fails. */
   async importX25519KeyPair(privateKey: Uint8Array): Promise<X25519KeyPair> {
-    // @SuppressWarnings syscap
-    const generator = cryptoFramework.createAsyKeyGenerator('X25519');
-    // @SuppressWarnings syscap
-    const pair = await generator.convertKey(null, { data: privateKey });
-    // @SuppressWarnings syscap
-    const pubBlob = pair.pubKey.getEncoded();
+    const basePoint = new Uint8Array(32);
+    basePoint[0] = 9;
     return {
       privateKey: privateKey.slice(),
-      publicKey: pubBlob.data.slice(pubBlob.data.length - 32),
+      publicKey: await this.x25519(privateKey, basePoint),
     };
   }
 
@@ -162,13 +175,16 @@ export class HarmonyCryptoPrimitives implements CryptoPrimitives {
     // @SuppressWarnings syscap
     const generator = cryptoFramework.createAsyKeyGenerator('X25519');
     // @SuppressWarnings syscap
-    const localPair = await generator.convertKey(null, { data: privateKey });
+    const localPair = await generator.convertKey(null, { data: privateKeyDer(privateKey, 0x6e) });
     // @SuppressWarnings syscap
-    const remotePair = await generator.convertKey({ data: publicKey }, null);
+    const remotePair = await generator.convertKey({ data: publicKeyDer(publicKey, 0x6e) }, null);
     // @SuppressWarnings syscap
     const agreement = cryptoFramework.createKeyAgreement('X25519');
     // @SuppressWarnings syscap
     const secret = await agreement.generateSecret(localPair.priKey, remotePair.pubKey);
+    if (secret.data.every((byte: number): boolean => byte === 0)) {
+      throw new Error('X25519 shared secret is all zero');
+    }
     return secret.data;
   }
 
@@ -193,7 +209,7 @@ export class HarmonyCryptoPrimitives implements CryptoPrimitives {
     // @SuppressWarnings syscap
     const generator = cryptoFramework.createAsyKeyGenerator('Ed25519');
     // @SuppressWarnings syscap
-    const pair = await generator.convertKey(null, { data: seed });
+    const pair = await generator.convertKey(null, { data: privateKeyDer(seed, 0x70) });
     // @SuppressWarnings syscap
     const pubBlob = pair.pubKey.getEncoded();
     return {
@@ -207,7 +223,7 @@ export class HarmonyCryptoPrimitives implements CryptoPrimitives {
     // @SuppressWarnings syscap
     const generator = cryptoFramework.createAsyKeyGenerator('Ed25519');
     // @SuppressWarnings syscap
-    const pair = await generator.convertKey(null, { data: seed });
+    const pair = await generator.convertKey(null, { data: privateKeyDer(seed, 0x70) });
     // @SuppressWarnings syscap
     const signer = cryptoFramework.createSign('Ed25519');
     // @SuppressWarnings syscap
@@ -221,7 +237,7 @@ export class HarmonyCryptoPrimitives implements CryptoPrimitives {
       // @SuppressWarnings syscap
       const generator = cryptoFramework.createAsyKeyGenerator('Ed25519');
       // @SuppressWarnings syscap
-      const pair = await generator.convertKey({ data: publicKey }, null);
+      const pair = await generator.convertKey({ data: publicKeyDer(publicKey, 0x70) }, null);
       // @SuppressWarnings syscap
       const verifier = cryptoFramework.createVerify('Ed25519');
       // @SuppressWarnings syscap

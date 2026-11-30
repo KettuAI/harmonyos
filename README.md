@@ -73,6 +73,7 @@ Pure ArkTS-compatible library with zero Node.js or browser-only globals, tested 
 
 - **Design system**: 1:1 port of Kettu's light & dark semantic palette from `KettuAI/ios`, 7 scalable text sizes, and instant English / Simplified Chinese switching
 - **Adaptive layout**: Phone 4-tab shell (`Sessions`, `Bots`, `Artifacts`, `Usage`) and tablet / foldable split-pane mode (`>= 720vp`)
+- **Account and chat**: Browser sign-in, saved computer pairings, live session lists, session creation, text messaging and streamed replies.
 - **Core screens**: Welcome onboarding (matching Kettu for Android), QR (`@kit.ScanKit`) & pairing link sheet with 6-digit code confirmation, multi-computer Needs-You Inbox, live Session Thread (inline permission approvals, structured agent questions, syntax-highlighted diffs), desktop-grade Composer, Computers management, Settings, and built-in **Offline Demo Mode**
 
 <a id="roadmap"></a>
@@ -84,7 +85,7 @@ Use [KettuAI/ios](https://github.com/KettuAI/ios) and [KettuAI/android](https://
 | Milestone | Scope | Status |
 | :--- | :--- | :--- |
 | **Batch 1 — Foundation & MVP** | `@kettu/kit` protocol core + 4 vector suites + ArkUI theme & core screens | Done (protocol CI green) |
-| **Milestone 1.5 — DevEco Bring-Up** | First `.hap` build in DevEco Studio 6.1.0+, ArkTS strict fixes, live `HostClient` RPC wiring & real Mac/Linux/Windows pairing | **Help wanted** |
+| **Milestone 1.5 — DevEco Bring-Up** | Test signed builds and live pairing with production macOS, Linux and Windows computers | **Help wanted** |
 | **Batch 2 — Full Workbench** | Full **Bots** coordinator, **Workflows** canvas, **Files** browser, **Git Changes**, VT100 **Terminal**, **New Session** wizard | **Help wanted** |
 | **Batch 3 — HarmonyOS Native** | **ArkWeb** sandboxed Artifacts, **Routines**, **Usage** charts, **Huawei Push Kit** E2EE notifications, **FormExtensionAbility** widgets, **ShareExtensionAbility** | **Help wanted** |
 

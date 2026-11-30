@@ -38,12 +38,18 @@ You can explore the complete mobile inbox, streaming thread, inline permission a
 - On first launch, tap **Try offline demo** under the buttons on the Welcome screen; or
 - Toggle **avatar › You › Connection › Offline demo mode** at any time.
 
+## Signing in and chatting
+
+Choose **Sign in** on the Welcome screen or in **You**. Complete the Kettu sign-in in the system browser and return to the app. The client uses the existing Android mobile OAuth registration, a new PKCE verifier for each attempt, and a matching state on callback. The app encrypts the refresh token and pending verifier with a key held in HarmonyOS Asset Store.
+
+Pair a computer to access its sessions. Open a session to read its thread, send a message or queue a follow-up during a running turn. To start a session, choose the compose button, select a connected computer and an installed agent, and optionally enter a directory on that computer.
+
 ## Pairing with Kettu on Your Computer
 
 1. Launch [Kettu](https://github.com/KettuAI/Kettu) on macOS, Windows, or Linux (or headless `kettu daemon`).
 2. Open **Settings › Remote access › Add device**.
 3. In Kettu for HarmonyOS, tap **Add computer** and scan the QR code or paste the `https://kettu.sh/pair#...` link.
-4. Confirm that the 6-digit verification code matches on both screens and approve the device on your computer.
+4. Compare the 6-digit codes on both screens, tap **Codes match** on the phone, and approve the device on your computer. The app reloads saved computers and attempts to reconnect on launch. A relay that requires certificate pinning currently needs a direct LAN route.
 
 ## Signing & Releases
 
