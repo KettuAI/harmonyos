@@ -217,16 +217,3 @@ test('host initialization failure can retry credential loading with a new link',
   assert.equal(f.store.connections.has('host'), true);
 });
 
-test('demo permission answers and stop update the active thread status', async t => {
-  const f = setup(t);
-  f.store.enableDemoMode();
-  await f.store.openSession('sess-harmony-kit');
-  await f.store.resolvePermission('sess-harmony-kit', 'req-run-tests', 'allow');
-  assert.equal(f.store.activeThread.status, 'running');
-  await f.store.sessionAction('sess-harmony-kit', 'cancel');
-  assert.equal(f.store.activeThread.status, 'ready');
-  assert.equal(f.store.activeSummary.phase, 'idle');
-  await f.store.openSession('sess-relay-pin');
-  await f.store.submitQuestion('sess-relay-pin', 'q-pin-policy', [{ question: 0, choices: [0] }]);
-  assert.equal(f.store.activeThread.status, 'ready');
-});

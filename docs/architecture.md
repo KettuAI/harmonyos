@@ -46,7 +46,7 @@ Kettu for HarmonyOS mirrors the layered architecture and design grammar of [Kett
   - iOS-style conversation with Markdown, grouped tools and thoughts, inline image previews, diffs, expandable plan progress, run status, approvals and structured questions.
   - Rounded composer with host-provided model, mode and effort choices, command insertion, context usage, stop, queue editing/removal/immediate send, and reconnect delivery status.
   - Hosts list & status view (direct LAN / relay transport indicators, latency, add/unpair)
-  - *You* settings screen ported from `YouScreen` (sign-in prompt, GitHub star card, Computers, This device, Connection with the offline demo toggle, About & Support) with Appearance (color mode, text size) and Language sub pages
+  - *You* settings screen ported from `YouScreen` (sign-in prompt, GitHub star card, Computers, This device, Connection, About & Support) with Appearance (color mode, text size) and Language sub pages
 
 ## Session Ownership
 

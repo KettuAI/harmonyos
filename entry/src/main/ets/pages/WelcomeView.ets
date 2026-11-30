@@ -34,7 +34,6 @@ export struct WelcomeView {
   @Prop isDark: boolean = false;
   @Prop topInset: number = 0;
   @Prop bottomInset: number = 0;
-  onTryDemo: () => void = () => {};
   @State stageWidth: number = 360;
   @State bubbleWidth: number = 120;
   @State pairingInput: string = '';
@@ -350,16 +349,6 @@ export struct WelcomeView {
             .fontColor(this.palette.ink3);
         }
         .margin({ top: 4 });
-        Text(this.strings.tryDemo)
-          .fontSize(this.ts(KettuType.tag.size))
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.faint)
-          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-          .onClick(() => {
-            if (accountSession.cancel()) {
-              this.onTryDemo();
-            }
-          });
       }
       .width('100%')
       .alignItems(HorizontalAlign.Center)

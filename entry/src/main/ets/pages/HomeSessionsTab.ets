@@ -97,7 +97,7 @@ export struct HomeSessionsTab {
 
   private statusLine(): string {
     const strings = this.strings;
-    if (this.store.hosts.length === 0 && !this.store.demoMode) {
+    if (this.store.hosts.length === 0) {
       return strings.homeNoComputers;
     }
     const grouped = groupInboxSessions(this.store.sessions, this.store.selectedHostId, '');
@@ -124,7 +124,7 @@ export struct HomeSessionsTab {
         this.GreetingHeader();
       }
 
-      if (this.store.listError && !this.store.demoMode) {
+      if (this.store.listError) {
         ListItem() {
           Row({ space: 8 }) {
             Text(this.strings.sessionActionFailed).fontColor(this.palette.danger);
@@ -133,23 +133,7 @@ export struct HomeSessionsTab {
         }
       }
 
-      if (this.store.demoMode) {
-        ListItem() {
-          Row({ space: 8 }) {
-            Column().width(7).height(7).borderRadius(7 / 2).backgroundColor(this.palette.fox);
-            Text(this.strings.demoBanner)
-              .fontSize(scaledFont(12, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.att);
-          }
-          .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-          .margin({ left: 16, right: 16, bottom: 4 })
-          .borderRadius(999)
-          .backgroundColor(this.palette.attTint);
-        }
-      }
-
-      if (this.store.hosts.length === 0 && !this.store.demoMode) {
+      if (this.store.hosts.length === 0) {
         ListItem() {
           this.NoComputerCard();
         }

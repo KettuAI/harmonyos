@@ -269,14 +269,6 @@ export struct SettingsPage {
             this.account.status === 'signedIn' ? (this.isZh() ? '已登录' : 'Signed in') : this.strings.youNeedsAccount, () => {
             this.comingSoon();
           });
-          this.RowDivider();
-          this.ToggleRow('sparkles', this.strings.settingsOfflineDemo, this.store.demoMode, (on: boolean) => {
-            if (on) {
-              this.store.enableDemoMode();
-            } else {
-              this.store.disableDemoMode();
-            }
-          });
       }
       .groupCard();
     }
@@ -1009,27 +1001,6 @@ export struct SettingsPage {
     .onClick(() => {
       action();
     });
-  }
-
-  @Builder
-  private ToggleRow(icon: string, title: string, isOn: boolean, onChange: (on: boolean) => void) {
-    Row({ space: 12 }) {
-      Stack() {
-        KettuIcon({ icon: icon, iconSize: 20, tint: this.palette.iconInk });
-      }
-      .width(24);
-      Text(title)
-        .fontSize(scaledFont(16, this.store.textSizeIndex))
-        .fontColor(this.palette.ink)
-        .layoutWeight(1);
-      Toggle({ type: ToggleType.Switch, isOn: isOn })
-        .selectedColor(this.palette.switchOn)
-        .onChange((on: boolean) => {
-          onChange(on);
-        });
-    }
-    .width('100%')
-    .padding({ left: 14, right: 10, top: 8, bottom: 8 });
   }
 
   @Builder

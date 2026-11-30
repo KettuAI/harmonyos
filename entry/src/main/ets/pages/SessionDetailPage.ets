@@ -101,7 +101,7 @@ export struct SessionDetailPage {
                 .backgroundColor(Color.Transparent).height(32).enabled(!this.store.pageLoading)
                 .onClick((): void => { void this.older(); });
             }
-            if (!this.store.demoMode && this.store.readySession !== this.sessionId &&
+            if (this.store.readySession !== this.sessionId &&
               this.store.activeThread.entries.length === 0 && this.store.threadError === null) {
               LoadingProgress().width(26).height(26).color(this.palette.ink3);
             }
@@ -115,7 +115,7 @@ export struct SessionDetailPage {
               } else {
                 ThreadEntryView({
                   row, palette: this.palette, strings: this.strings, textSizeIndex: this.store.textSizeIndex,
-                  online: (this.store.demoMode || this.store.readySession === this.sessionId) &&
+                  online: this.store.readySession === this.sessionId &&
                     this.store.activeHost?.connection !== 'offline',
                   onResolvePermission: (requestId: string, optionId: string, note?: string): Promise<void> =>
                     this.store.resolvePermission(this.sessionId, requestId, optionId, note),
@@ -171,12 +171,12 @@ export struct SessionDetailPage {
           session: this.store.activeSummary, thread: this.store.activeThread, host: this.store.activeHost,
           draft: this.store.draft, held: this.store.heldMessages, queuedSend: this.store.queuedSend,
           palette: this.palette, strings: this.strings, textSizeIndex: this.store.textSizeIndex,
-          online: (this.store.demoMode || this.store.readySession === this.sessionId) &&
+          online: this.store.readySession === this.sessionId &&
             this.store.activeHost?.connection !== 'offline',
           canSend: this.store.activeThread.status !== 'starting' && this.store.activeThread.status !== 'closed' &&
             this.store.activeThread.status !== 'auth_required' &&
             (this.store.activeHost?.signal === 'reconnecting' || this.store.activeHost?.signal === 'connecting' ||
-              ((this.store.demoMode || this.store.readySession === this.sessionId) && this.store.activeHost?.connection !== 'offline')),
+              (this.store.readySession === this.sessionId && this.store.activeHost?.connection !== 'offline')),
           onDraft: (text: string): void => this.store.setDraft(this.sessionId, text),
           onSend: (text: string, action: 'send' | 'now' | 'deny'): Promise<boolean> => this.store.sendMessage(this.sessionId, text, action),
           onStop: (): Promise<void> => this.store.sessionAction(this.sessionId, 'cancel'),

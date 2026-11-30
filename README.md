@@ -68,7 +68,7 @@ Pure ArkTS-compatible library with zero Node.js or browser-only globals, tested 
 - **Relay & push**: Relay protocol parsers, Ed25519 challenge signatures, trusted-origin checks (`relay-vectors.json`), and E2EE push envelope decryption (`push-vectors.json`)
 - **HarmonyOS runtime adapters**: `@kit.CryptoArchitectureKit` crypto provider and `@kit.NetworkKit` direct TCP / relay WebSocket transport
 - **Persistent host links** support parallel authenticated routes, reconnect backoff, protocol v2 resume and request replay, v3 heartbeats, and foreground/network changes.
-- **State & rendering helpers**: Streaming `ThreadReducer`, Needs-You `InboxSort`, multi-language `CodeHighlighter`, and offline `DemoFixtures`
+- **State & rendering helpers**: Needs-You `InboxSort`, multi-language `CodeHighlighter`
 
 ### `entry` HAP — Native ArkUI MVP
 
@@ -76,7 +76,7 @@ Pure ArkTS-compatible library with zero Node.js or browser-only globals, tested 
 - **Adaptive layout**: Phone 4-tab shell (`Sessions`, `Bots`, `Artifacts`, `Usage`) and tablet / foldable split-pane mode (`>= 720vp`)
 - **Account and chat**: Browser sign-in, saved computer pairings, live session lists, session creation, text messaging and streamed replies.
 - **Session experience** follows the iOS conversation flow with Markdown, grouped tool output and image previews, plan progress, live run status, history paging, approvals and structured answers. The rounded composer supports host-provided model and mode choices, stop, queue editing and immediate send, plus saved drafts and messages held during reconnection.
-- **Core screens**: Welcome onboarding (matching Kettu for Android), QR (`@kit.ScanKit`) & pairing link sheet with 6-digit code confirmation, multi-computer Needs-You Inbox, live Session Thread (inline permission approvals, structured agent questions, syntax-highlighted diffs), desktop-grade Composer, Computers management, Settings, and built-in **Offline Demo Mode**
+- **Core screens**: Welcome onboarding (matching Kettu for Android), QR (`@kit.ScanKit`) & pairing link sheet with 6-digit code confirmation, multi-computer Needs-You Inbox, live Session Thread (inline permission approvals, structured agent questions, syntax-highlighted diffs), desktop-grade Composer, Computers management, Settings
 
 <a id="roadmap"></a>
 
@@ -114,7 +114,7 @@ ohpm install --all
 hvigorw assembleHap --mode module -p module=entry@default -p product=default
 ```
 
-See [docs/development.md](./docs/development.md) for signing, simulator setup, and Offline Demo Mode, [docs/architecture.md](./docs/architecture.md) for the iOS-to-HarmonyOS mapping, and [CONTRIBUTING.md](./CONTRIBUTING.md) for contributor guidelines.
+See [docs/development.md](./docs/development.md) for signing and simulator setup, [docs/architecture.md](./docs/architecture.md) for the iOS-to-HarmonyOS mapping, and [CONTRIBUTING.md](./CONTRIBUTING.md) for contributor guidelines.
 
 ## Open-Source Ecosystem
 

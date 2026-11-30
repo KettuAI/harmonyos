@@ -1,5 +1,5 @@
 // Root ArkUI entry page matching Kettu for iOS MainView:
-// - Welcome gate before pairing / demo
+// - Welcome gate before pairing
 // - 4-tab shell (Sessions, Bots, Artifacts, Usage) on phones
 // - Split master-detail layout on tablets & unfolded foldables (>= 720vp)
 // - Modal PairingSheet overlay and pushed Hosts / Settings / SessionDetail routes
@@ -240,9 +240,6 @@ struct Index {
           isDark: this.isDark(),
           topInset: this.topInset,
           bottomInset: this.bottomInset,
-          onTryDemo: () => {
-            this.store.enableDemoMode();
-          },
         });
       } else if (this.overlayRoute === 'create') {
         NewSessionPage({
@@ -636,10 +633,8 @@ struct Index {
     .height('100%')
     .accessibilityText(this.strings().newSession)
     .onClick(() => {
-      if (this.store.hosts.length === 0 && !this.store.demoMode) {
+      if (this.store.hosts.length === 0) {
         this.store.openPairingSheet();
-      } else if (this.store.demoMode) {
-        this.getUIContext().getPromptAction().showToast({ message: this.strings().demoCreate });
       } else {
         this.overlayRoute = 'create';
       }

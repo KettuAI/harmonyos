@@ -18,7 +18,6 @@ export interface KettuStrings {
   welcomeTagline: string;
   welcomeSubtitle: string;
   pairComputer: string;
-  tryDemo: string;
   pairTitle: string;
   pairScanQr: string;
   pairPasteLink: string;
@@ -38,7 +37,6 @@ export interface KettuStrings {
   projectPath: string;
   noAgents: string;
   noOnlineHost: string;
-  demoCreate: string;
 
   // Onboarding (Kettu for Android WelcomeScreen)
   onbWelcomeTitle: string;
@@ -67,9 +65,6 @@ export interface KettuStrings {
   sectionNeedsYou: string;
   sectionRunning: string;
   sectionRecent: string;
-  emptyInboxTitle: string;
-  emptyInboxSubtitle: string;
-  demoBanner: string;
 
   // Session Thread & Composer
   approvalAllow: string;
@@ -108,7 +103,6 @@ export interface KettuStrings {
   settingsTextSize: string;
   settingsConnection: string;
   settingsRelayUrl: string;
-  settingsOfflineDemo: string;
   settingsAbout: string;
   settingsEncryptionNote: string;
 
@@ -250,7 +244,6 @@ const EN_STRINGS: KettuStrings = {
   welcomeSubtitle:
     'Reach Claude Code, Codex, OpenCode, Pi, and 44 more coding agents on your computers — end-to-end encrypted.',
   pairComputer: 'Pair a computer',
-  tryDemo: 'Try offline demo',
   pairTitle: 'Add computer',
   pairScanQr: 'Scan QR code',
   pairPasteLink: 'Or paste a pairing link from Kettu › Settings › Remote access › Add device',
@@ -270,7 +263,6 @@ const EN_STRINGS: KettuStrings = {
   projectPath: 'Project directory (optional)',
   noAgents: 'No agents are available on this computer.',
   noOnlineHost: 'Connect a computer to start a session.',
-  demoCreate: 'Open a demo session to try the composer.',
   onbWelcomeTitle: 'Welcome to Kettu',
   onbWelcomeSubtitle: 'Claude Code, Codex and the other agents on your computers, wherever you are.',
   onbAnyNetwork: 'Any network',
@@ -296,9 +288,6 @@ const EN_STRINGS: KettuStrings = {
   sectionNeedsYou: 'Needs you',
   sectionRunning: 'Running',
   sectionRecent: 'Recent',
-  emptyInboxTitle: 'No sessions yet',
-  emptyInboxSubtitle: 'Pair a computer or turn on Offline Demo Mode in Settings.',
-  demoBanner: 'Offline Demo Mode',
 
   approvalAllow: 'Allow',
   approvalDeny: 'Deny',
@@ -333,7 +322,6 @@ const EN_STRINGS: KettuStrings = {
   settingsTextSize: 'Text size',
   settingsConnection: 'Connection & Privacy',
   settingsRelayUrl: 'Relay server',
-  settingsOfflineDemo: 'Offline demo mode',
   settingsAbout: 'About Kettu for HarmonyOS',
   settingsEncryptionNote: 'Noise_IK / IKpsk1 end-to-end encryption · AGPL-3.0 open source',
 
@@ -470,7 +458,6 @@ const ZH_STRINGS: KettuStrings = {
   welcomeSubtitle:
     '随时随地连接你电脑上的 Claude Code、Codex、OpenCode、Pi 等 48 款编码 Agent，全程端到端加密。',
   pairComputer: '配对电脑',
-  tryDemo: '体验离线演示',
   pairTitle: '添加电脑',
   pairScanQr: '扫描二维码',
   pairPasteLink: '或粘贴来自电脑端 Kettu › 设置 › 远程访问 › 添加设备 的配对链接',
@@ -490,7 +477,6 @@ const ZH_STRINGS: KettuStrings = {
   projectPath: '项目目录（可选）',
   noAgents: '这台电脑上没有可用的智能体。',
   noOnlineHost: '请先连接电脑再新建会话。',
-  demoCreate: '打开一条演示会话即可体验聊天。',
   onbWelcomeTitle: '欢迎使用 Kettu',
   onbWelcomeSubtitle: '你电脑上的 Claude Code、Codex 和别的智能体，在哪都能用。',
   onbAnyNetwork: '任何网络',
@@ -516,9 +502,6 @@ const ZH_STRINGS: KettuStrings = {
   sectionNeedsYou: '待你处理',
   sectionRunning: '运行中',
   sectionRecent: '最近',
-  emptyInboxTitle: '暂无会话',
-  emptyInboxSubtitle: '配对一台电脑，或在设置中开启离线演示模式。',
-  demoBanner: '离线演示模式',
 
   approvalAllow: '允许',
   approvalDeny: '拒绝',
@@ -553,7 +536,6 @@ const ZH_STRINGS: KettuStrings = {
   settingsTextSize: '字体大小',
   settingsConnection: '连接与隐私',
   settingsRelayUrl: '中继服务器',
-  settingsOfflineDemo: '离线演示模式',
   settingsAbout: '关于 Kettu 鸿蒙版',
   settingsEncryptionNote: 'Noise_IK / IKpsk1 端到端加密 · AGPL-3.0 开源',
 

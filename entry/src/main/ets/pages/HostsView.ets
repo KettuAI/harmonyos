@@ -58,7 +58,7 @@ export struct HostsView {
       .backgroundColor(this.palette.app)
       .border({ width: { bottom: 1 }, color: this.palette.lineSubtle });
 
-      if (this.store.listError && !this.store.demoMode) {
+      if (this.store.listError) {
         Text(this.strings.sessionActionFailed).fontColor(this.palette.danger);
       }
       Scroll() {
@@ -108,7 +108,7 @@ export struct HostsView {
 
               Row() {
                 Blank();
-                if (host.connection === 'offline' && !this.store.demoMode) {
+                if (host.connection === 'offline') {
                   Button(this.strings.retry)
                     .onClick(() => { void this.store.reconnect(host.id); });
                 }

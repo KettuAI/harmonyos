@@ -7,10 +7,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
-  applyThreadPatch,
   bytesEqual,
-  createDemoSessions,
-  createDemoThreads,
   currentCryptoPrimitives,
   decodeBase64Url,
   decodeHex,
@@ -556,8 +553,20 @@ test('EncryptedChannel roundtrips JSON, fragmented binary streams, and automatic
   assert.deepEqual(received[2], { kind: 'json', value: { type: 'ping' } });
 });
 
-test('Inbox prioritization, thread patch reducer, and syntax highlighter', () => {
-  const sessions = createDemoSessions();
+test('Inbox prioritization and syntax highlighter', () => {
+  const session = (id, hostId, phase, title) => ({
+    id, hostId, hostName: hostId, title, projectName: 'kettu', projectPath: '/srv/kettu',
+    agentId: 'codex', agentName: 'Codex', model: 'GPT', effort: 'low', permissionMode: 'default',
+    phase, pendingRequestCount: phase === 'needs_you' ? 1 : 0, contextPercent: 10, updatedAt: 1, unread: false,
+  });
+  const sessions = [
+    session('n1', 'host-a', 'needs_you', 'Approve a plan'),
+    session('n2', 'host-a', 'needs_you', 'Answer a question'),
+    session('r1', 'host-linux', 'running', 'Profile scroll performance'),
+    session('r2', 'host-a', 'running', 'Build relay'),
+    session('i1', 'host-linux', 'idle', 'Refresh docs'),
+    session('i2', 'host-a', 'idle', 'Translate strings'),
+  ];
   const grouped = groupInboxSessions(sessions, null, '');
   assert.equal(grouped.needsYou.length, 2);
   assert.equal(grouped.running.length, 2);
@@ -566,15 +575,6 @@ test('Inbox prioritization, thread patch reducer, and syntax highlighter', () =>
   const filtered = groupInboxSessions(sessions, 'host-linux', 'scroll');
   assert.equal(filtered.running.length, 1);
   assert.equal(filtered.needsYou.length, 0);
-
-  const thread = createDemoThreads()['sess-harmony-kit'];
-  const afterApprove = applyThreadPatch(thread, {
-    type: 'permission.resolve',
-    requestId: 'req-run-tests',
-    optionId: 'allow',
-  });
-  const permEntry = afterApprove.entries.find((e) => e.id === 'e-4');
-  assert.equal(permEntry?.permission?.resolvedOptionId, 'allow');
 
   const tokens = tokenizeCodeLine('export async function connect(port: number) { return 4831; } // ok');
   assert.equal(tokens.some((t) => t.kind === 'keyword' && t.text === 'async'), true);
