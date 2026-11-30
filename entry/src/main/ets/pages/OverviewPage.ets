@@ -58,6 +58,19 @@ const READY_WINDOW_MS: number = 24 * 3600 * 1000;
 // Room the scrolling lists keep clear below their last row for the floating mode capsule.
 const CAPSULE_SPACE: number = 92;
 
+// Liquid glass material shared by floating bars and round chrome buttons on this screen
+// (rule: docs/architecture.md "Liquid glass material"). colorMode follows the in-app
+// theme rather than the system theme; inactiveColor keeps control usable when the blur
+// is deactivated (window unfocused or low-computing-power device).
+function glassBlurOptions(dark: boolean, fallback: string): BackgroundBlurStyleOptions {
+  return {
+    policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+    inactiveColor: fallback,
+    colorMode: dark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+    adaptiveColor: AdaptiveColor.DEFAULT,
+  };
+}
+
 @Component
 export struct OverviewPage {
   @ObjectLink store: AppStore;
@@ -252,7 +265,7 @@ export struct OverviewPage {
     .width(40)
     .height(40)
     .borderRadius(20)
-    .backgroundColor(this.palette.card)
+    .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, glassBlurOptions(this.isDark, this.palette.card))
     .border({ width: 0.5, color: this.palette.line })
     .shadow({ radius: 8, color: this.isDark ? '#33000000' : '#0F000000', offsetY: 1 })
     .accessibilityText(icon === 'back' ? this.strings.back : this.strings.ovMore)
@@ -932,7 +945,8 @@ export struct OverviewPage {
     }
     .padding(4)
     .borderRadius(999)
-    .backgroundColor(this.palette.tray)
+    .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, glassBlurOptions(this.isDark, this.palette.tray))
+    .border({ width: 0.5, color: this.palette.line })
     .shadow({ radius: 12, color: this.isDark ? '#44000000' : '#14000000', offsetY: 2 })
     .margin({ bottom: 14 });
   }

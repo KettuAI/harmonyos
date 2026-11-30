@@ -75,3 +75,16 @@ Attachment upload, persistent conversation snapshots, standby connections, route
 - Huawei **Push Kit** end-to-end encrypted notifications with lock-screen quick approvals
 - **FormExtensionAbility** home screen widgets (Waiting Requests & Plan Limits)
 - **ShareExtensionAbility** share-to-session target & biometric app lock (`@kit.UserAuthenticationKit`)
+
+## Liquid glass material
+
+Floating controls adopt HarmonyOS liquid glass: the backdrop blur material of `backgroundBlurStyle`, never an opaque solid fill. This applies to **floating bars and capsules** (bottom mode capsules, floating action clusters) and **round chrome buttons** (nav bar back / more-actions buttons and similar circular icon buttons), matching the floating shell dock and the top bar, which HdsKit (`HdsTabs` / `HdsNavigation`) already renders with the system immersive material.
+
+Rules:
+
+- Floating multi-option bars and capsules: `BlurStyle.COMPONENT_ULTRA_THICK`; small round icon buttons: `BlurStyle.COMPONENT_REGULAR`.
+- Always pass options: `policy: BlurStyleActivePolicy.ALWAYS_ACTIVE`, `colorMode` derived from the in-app theme (never `ThemeColorMode.SYSTEM` — the app has its own light/dark setting), and `inactiveColor` set to the control's former solid fill so it stays legible when the blur is deactivated.
+- Do not combine `backgroundBlurStyle` with `backgroundColor` on the same node; the material replaces the fill. A 0.5 px `palette.line` border and the existing shadow stay.
+- Selected segments inside a glass capsule keep their solid `palette.card` pill, so the active option reads against the blurred backdrop.
+- Keep blur off content surfaces themselves — rows, cards and sheets that sit inside the scrolling layout stay solid; glass is for chrome floating above content.
+- The richer `.systemMaterial()` / `uiMaterial` immersive API requires API 26; the project targets API 23, so `backgroundBlurStyle` is the shared expression until the minimum SDK moves.
