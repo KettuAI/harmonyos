@@ -6,7 +6,7 @@ import type { ChannelCompression, ChannelMessage } from './Channel';
 import { linkPairingCode } from './Pairing';
 import type { PairingPayload } from './Pairing';
 import {
-  buildHarmonyHello, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION, RESUME_VERSION, TOOL_OUTPUT_APPEND_FEATURE,
+  buildHarmonyHello, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION, RESUME_VERSION,
 } from './ProtocolTypes';
 import type { AckMessage, DeviceDescriptor, DirectAddress, HostRelay, PaceMessage, ResumeRequest } from './ProtocolTypes';
 import { parseHostRelay, RELAY_URL, trustedRelay } from './Relay';
@@ -355,7 +355,6 @@ export class HostConnection {
       this.channel = channel;
       const hello = buildHarmonyHello(this.options.appVersion, this.options.osVersion,
         this.pairing ? this.options.device : undefined, this.options.account);
-      hello.features = this.pairing ? [] : [TOOL_OUTPUT_APPEND_FEATURE];
       hello.resume = this.resume;
       await channel.send({ kind: 'json', value: hello });
       if (this.pairing) {
@@ -453,7 +452,9 @@ export class HostConnection {
   private async serve(reader: FrameReader, channel: EncryptedChannel): Promise<void> {
     try {
       while (this.ended === null) {
-        const frame = await reader.receive(this.online ? undefined : this.pairing ? 120000 : 10000);
+        // Pairing waits for the owner to compare the code at the computer, which takes as long
+        // as it takes; the code itself expires after five minutes there, so the host closes first.
+        const frame = await reader.receive(this.online ? undefined : this.pairing ? 300000 : 10000);
         this.lastRead = Date.now();
         this.pingAt = 0;
         this.scheduleHeartbeat();

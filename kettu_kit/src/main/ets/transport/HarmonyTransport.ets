@@ -2,6 +2,7 @@
 
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { socket, webSocket } from '@kit.NetworkKit';
+import type { BusinessError } from '@kit.BasicServicesKit';
 import { HostClosedError } from '../protocol/HostConnection';
 import { connectMessage, connectSocketPath, RELAY_URL, relayRefusal, relaySocketUrl, trustedRelay } from '../protocol/Relay';
 import type { FrameTransport, TransportDialer } from './Transport';
@@ -102,7 +103,10 @@ class HarmonyDirectTcpTransport extends BufferedTransport {
     this.tcp.on('close', () => {
       this.ended(1000);
     });
-    this.tcp.on('error', (): void => { this.ended(1006); });
+    this.tcp.on('error', (err: BusinessError): void => {
+      hilog.warn(0x0000, 'Kettu', 'TCP error %{public}d %{public}s', err.code ?? -1, err.message ?? '');
+      this.ended(1006);
+    });
   }
 
   /** @throws If Network Kit cannot send the frame. */

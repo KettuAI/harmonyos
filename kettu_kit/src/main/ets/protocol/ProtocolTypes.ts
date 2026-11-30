@@ -113,12 +113,11 @@ export function buildHarmonyHello(
       version: appVersion,
       platform: osVersion,
     },
-    features: [
-      IMAGE_REFS_FEATURE,
-      TOOL_DIGESTS_FEATURE,
-      TOOL_OUTPUT_APPEND_FEATURE,
-      RESPONSE_STREAM_FEATURE,
-    ],
+    // Only what this client implements: incremental tool output. Declaring response-stream
+    // without stream reassembly makes the host answer large requests as byte streams the
+    // session layer cannot decode, and image-refs/tool-digests defer content to fetches
+    // the client does not make.
+    features: [TOOL_OUTPUT_APPEND_FEATURE],
   };
   if (device !== undefined) {
     hello.device = device;
