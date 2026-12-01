@@ -1,7 +1,9 @@
 import type {
-  AgentQuestion, ArtifactSummary, AttachmentRecord, ConfigChoice, DiffFile, DiffLine, PermissionOption, PlanStep, QuestionAnswer, QuestionChoice,
-  QuestionPrompt, QuestionResult, QueuedMessage, SessionCommand, SessionConfig, SessionStatus, SessionSummary, SessionThread,
-  ThreadEntry, ToolKind,
+  AgentQuestion, ArtifactSummary, AttachmentRecord, ConfigChoice, DiffFile, DiffLine, LastRequest, OutputSpeed,
+  OutputSpeedReading, OutputSpeedSample, OutputSpeedTotals, PermissionOption, PlanStep, PromptCacheDrop,
+  PromptCacheDropReason, QuestionAnswer, QuestionChoice, QuestionPrompt, QuestionResult, QueuedMessage,
+  SessionCommand, SessionConfig, SessionCost, SessionPromptCache, SessionStatus, SessionSummary, SessionThread,
+  SessionTokenTotals, SessionUsage, ThreadEntry, ToolKind,
 } from '../../../../../kettu_kit/src/main/ets/model/DomainModels';
 import { messageContent, OptimisticSend } from './OptimisticSend';
 import type { OptimisticReceipt } from './OptimisticSend';
@@ -158,6 +160,147 @@ function identifier(value: unknown): string {
 
 function number(value: unknown, fallback: number = 0): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function optionalNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function mapPromptCache(value: unknown): SessionPromptCache | undefined {
+  const raw = optionalObject(value);
+  if (raw === undefined) return undefined;
+  const lastRequestAt = optionalNumber(raw.lastRequestAt);
+  if (lastRequestAt === undefined || lastRequestAt <= 0) return undefined;
+  const ttl = optionalNumber(raw.ttl);
+  return ttl !== undefined && ttl > 0 ? { lastRequestAt, ttl } : { lastRequestAt };
+}
+
+function mapTokenTotals(value: unknown): SessionTokenTotals | undefined {
+  const raw = optionalObject(value);
+  if (raw === undefined) return undefined;
+  const input = optionalNumber(raw.input);
+  const output = optionalNumber(raw.output);
+  if (input === undefined || output === undefined) return undefined;
+  const totals: SessionTokenTotals = { input: Math.max(0, Math.round(input)), output: Math.max(0, Math.round(output)) };
+  const cacheRead = optionalNumber(raw.cacheRead);
+  const cacheWrite = optionalNumber(raw.cacheWrite);
+  if (cacheRead !== undefined) totals.cacheRead = Math.max(0, Math.round(cacheRead));
+  if (cacheWrite !== undefined) totals.cacheWrite = Math.max(0, Math.round(cacheWrite));
+  return totals;
+}
+
+function mapSessionUsage(value: unknown): SessionUsage | undefined {
+  const raw = optionalObject(value);
+  if (raw === undefined) return undefined;
+  const used = Math.max(0, Math.round(number(raw.used)));
+  const size = Math.max(0, Math.round(number(raw.size)));
+  const pending = raw.pending === true ? true : undefined;
+  const rawCost = optionalObject(raw.cost);
+  let cost: SessionCost | undefined;
+  if (rawCost !== undefined) {
+    const amount = optionalNumber(rawCost.amount);
+    const currency = text(rawCost.currency);
+    if (amount !== undefined && currency.length > 0) cost = { amount, currency };
+  }
+  const tokens = mapTokenTotals(raw.tokens);
+  const cache = mapPromptCache(raw.cache);
+  if (size <= 0 && pending !== true && tokens === undefined && cache === undefined && cost === undefined) return undefined;
+  const result: SessionUsage = { used, size };
+  if (pending === true) result.pending = true;
+  if (cost !== undefined) result.cost = cost;
+  if (tokens !== undefined) result.tokens = tokens;
+  if (cache !== undefined) result.cache = cache;
+  return result;
+}
+
+function mapSpeedTotals(value: unknown): OutputSpeedTotals | undefined {
+  const raw = optionalObject(value);
+  if (raw === undefined) return undefined;
+  const totals: OutputSpeedTotals = {
+    tokens: Math.max(0, Math.round(number(raw.tokens))),
+    ms: Math.max(0, number(raw.ms)),
+    requests: Math.max(0, Math.round(number(raw.requests))),
+    approx: Math.max(0, Math.round(number(raw.approx))),
+  };
+  const since = optionalNumber(raw.since);
+  if (since !== undefined) totals.since = since;
+  return totals;
+}
+
+function mapOutputSpeed(value: unknown): OutputSpeed | undefined {
+  const raw = optionalObject(value);
+  if (raw === undefined) return undefined;
+  const rawLast = optionalObject(raw.last);
+  const turn = mapSpeedTotals(raw.turn);
+  const session = mapSpeedTotals(raw.session);
+  if (rawLast === undefined || turn === undefined || session === undefined) return undefined;
+  const last: OutputSpeedSample = {
+    tokens: Math.max(0, Math.round(number(rawLast.tokens))),
+    ms: Math.max(0, number(rawLast.ms)),
+    approx: rawLast.approx === true,
+  };
+  const firstTokenMs = optionalNumber(rawLast.firstTokenMs);
+  if (firstTokenMs !== undefined && firstTokenMs >= 0) last.firstTokenMs = firstTokenMs;
+  const recent: OutputSpeedReading[] = [];
+  if (Array.isArray(raw.recent)) {
+    for (const item of raw.recent) {
+      const row = optionalObject(item);
+      if (row === undefined) continue;
+      recent.push({ rate: Math.max(0, number(row.rate)), approx: row.approx === true });
+    }
+  }
+  return { last, recent, turn, session };
+}
+
+function mapLastRequest(value: unknown): LastRequest | undefined {
+  const raw = optionalObject(value);
+  if (raw === undefined) return undefined;
+  const at = optionalNumber(raw.at);
+  if (at === undefined || at <= 0) return undefined;
+  const req: LastRequest = { at };
+  const input = optionalNumber(raw.input);
+  const cacheRead = optionalNumber(raw.cacheRead);
+  const cacheWrite = optionalNumber(raw.cacheWrite);
+  const output = optionalNumber(raw.output);
+  const ms = optionalNumber(raw.ms);
+  if (input !== undefined) req.input = Math.round(input);
+  if (cacheRead !== undefined) req.cacheRead = Math.round(cacheRead);
+  if (cacheWrite !== undefined) req.cacheWrite = Math.round(cacheWrite);
+  if (output !== undefined) req.output = Math.round(output);
+  if (ms !== undefined) req.ms = ms;
+  return req;
+}
+
+function mapCacheDrop(value: unknown): PromptCacheDrop | undefined {
+  const raw = optionalObject(value);
+  if (raw === undefined) return undefined;
+  const at = optionalNumber(raw.at);
+  const baselineShare = optionalNumber(raw.baselineShare);
+  const currentShare = optionalNumber(raw.currentShare);
+  if (at === undefined || baselineShare === undefined || currentShare === undefined) return undefined;
+  const reasonText = text(raw.reason);
+  const reason: PromptCacheDropReason | undefined =
+    reasonText === 'model_changed' || reasonText === 'compacted' || reasonText === 'expired' || reasonText === 'other'
+      ? reasonText : (reasonText.length > 0 ? 'other' : undefined);
+  const drop: PromptCacheDrop = {
+    at,
+    baselineShare,
+    currentShare,
+    baselineCacheRead: Math.max(0, Math.round(number(raw.baselineCacheRead))),
+    currentCacheRead: Math.max(0, Math.round(number(raw.currentCacheRead))),
+    currentTotalInput: Math.max(0, Math.round(number(raw.currentTotalInput))),
+    missedTokens: Math.max(0, Math.round(number(raw.missedTokens))),
+  };
+  if (reason !== undefined) drop.reason = reason;
+  const extraCostUsd = optionalNumber(raw.extraCostUsd);
+  if (extraCostUsd !== undefined) drop.extraCostUsd = extraCostUsd;
+  return drop;
+}
+
+function mapMcpChanged(value: unknown): string[] | undefined {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  const names = value.map((item: unknown): string => text(item)).filter((name: string): boolean => name.length > 0);
+  return names.length > 0 ? names : undefined;
 }
 
 function sequence(value: unknown): number {
@@ -986,15 +1129,20 @@ export class LiveSessions {
       return message;
     });
     const config = configOptions(raw.session.config);
-    const usage = optionalObject(raw.session.usage);
-    const used = number(usage?.used);
-    const size = number(usage?.size);
+    const sessionUsage = mapSessionUsage(raw.session.usage);
+    const used = sessionUsage?.used ?? 0;
+    const size = sessionUsage?.size ?? 0;
     const turnStartUsed = raw.session.turnStartUsed;
     return { sessionId, entries, queuedMessages, plan, config, older: raw.older, queuePaused: raw.session.queuePaused === true,
       suggestion: queue?.waiting ? undefined : text(raw.session.suggestion).trim() || undefined,
       status: text(raw.session.status) as SessionStatus, startedAt: number(raw.session.turnStartedAt) || undefined,
       tokensUsed: typeof turnStartUsed === 'number' && used >= turnStartUsed ? used - turnStartUsed : undefined,
       contextPercent: size > 0 ? Math.min(100, Math.max(0, used * 100 / size)) : undefined,
+      usage: sessionUsage,
+      speed: mapOutputSpeed(raw.session.speed),
+      lastRequest: mapLastRequest(raw.session.lastRequest),
+      cacheDrop: mapCacheDrop(raw.session.cacheDrop),
+      mcpChanged: mapMcpChanged(raw.session.mcpChanged),
       error: text(optionalObject(raw.session.error)?.message) || undefined,
       commands: array(raw.session.commands ?? []).map((value: unknown): SessionCommand => {
         const command = object(value);
@@ -1039,6 +1187,7 @@ export class LiveSessions {
     const needsYou = pendingRequestCount > 0 || raw.attention === 'permission' || status === 'awaiting_permission' || status === 'auth_required';
     const usage = raw.usage === undefined || raw.usage === null ? {} : object(raw.usage);
     const limit = number(usage.size);
+    const cache = mapPromptCache(raw.cache ?? usage.cache);
     return {
       id, hostId: this.hostId, hostName: this.hostName,
       title: text(raw.title) || projectName || agentId, projectName, projectPath,
@@ -1047,6 +1196,7 @@ export class LiveSessions {
       phase: needsYou ? 'needs_you' : status === 'failed' || raw.attention === 'error' ? 'error' : status === 'running' || status === 'starting' ? 'running' : 'idle',
       needsYouReason: needsYou ? status : undefined, pendingRequestCount,
       contextPercent: limit > 0 ? Math.min(100, Math.max(0, number(usage.used) * 100 / limit)) : 0,
+      cache,
       updatedAt: number(raw.updatedAt), startedAt: number(raw.turnStartedAt) || undefined,
       unread: raw.attention === 'unread', pinned: raw.pinnedAt != null,
     };

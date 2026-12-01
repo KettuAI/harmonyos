@@ -163,6 +163,13 @@ export class UsageLimitsFeed {
     this.show();
   }
 
+  /** Fetches `agents.list` for a connected host so composer plan-limit gauges work before Usage opens. */
+  ensureHostAgents(hostId: string): void {
+    const saved = this.snapshots.get(hostId);
+    if (!saved || !saved.host.online || saved.listing !== null) return;
+    void this.listAgents(saved);
+  }
+
   refresh(opening: boolean = false): Promise<void> {
     if (this.refreshing) return this.refreshing;
     const hosts = Array.from(this.snapshots.values()).filter(saved => saved.host.online &&

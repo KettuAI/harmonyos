@@ -54,6 +54,7 @@ export interface SessionSummary {
   needsYouReason?: string;
   pendingRequestCount: number;
   contextPercent: number;
+  cache?: SessionPromptCache;
   diffStat?: DiffStat;
   updatedAt: number;
   // When the current turn started running; feeds the Overview timeline bars and elapsed time.
@@ -226,6 +227,82 @@ export interface SessionCommand {
   description: string;
 }
 
+export interface SessionTokenTotals {
+  input: number;
+  output: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+}
+
+export interface SessionCost {
+  amount: number;
+  currency: string;
+}
+
+export interface SessionPromptCache {
+  lastRequestAt: number;
+  ttl?: number;
+}
+
+export interface SessionUsage {
+  used: number;
+  size: number;
+  pending?: boolean;
+  cost?: SessionCost;
+  tokens?: SessionTokenTotals;
+  cache?: SessionPromptCache;
+}
+
+export interface OutputSpeedSample {
+  tokens: number;
+  ms: number;
+  approx: boolean;
+  firstTokenMs?: number;
+}
+
+export interface OutputSpeedReading {
+  rate: number;
+  approx: boolean;
+}
+
+export interface OutputSpeedTotals {
+  tokens: number;
+  ms: number;
+  requests: number;
+  approx: number;
+  since?: number;
+}
+
+export interface OutputSpeed {
+  last: OutputSpeedSample;
+  recent: OutputSpeedReading[];
+  turn: OutputSpeedTotals;
+  session: OutputSpeedTotals;
+}
+
+export interface LastRequest {
+  at: number;
+  input?: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+  output?: number;
+  ms?: number;
+}
+
+export type PromptCacheDropReason = 'model_changed' | 'compacted' | 'expired' | 'other';
+
+export interface PromptCacheDrop {
+  at: number;
+  baselineShare: number;
+  currentShare: number;
+  baselineCacheRead: number;
+  currentCacheRead: number;
+  currentTotalInput: number;
+  missedTokens: number;
+  reason?: PromptCacheDropReason;
+  extraCostUsd?: number;
+}
+
 export interface SessionThread {
   sessionId: string;
   entries: ThreadEntry[];
@@ -235,6 +312,11 @@ export interface SessionThread {
   startedAt?: number;
   tokensUsed?: number;
   contextPercent?: number;
+  usage?: SessionUsage;
+  speed?: OutputSpeed;
+  lastRequest?: LastRequest;
+  cacheDrop?: PromptCacheDrop;
+  mcpChanged?: string[];
   queuePaused?: boolean;
   config?: SessionConfig[];
   commands?: SessionCommand[];

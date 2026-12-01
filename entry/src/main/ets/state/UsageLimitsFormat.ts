@@ -55,6 +55,54 @@ export function usageLimitsShortName(limit: UsageLimitsWindow, language: string)
   return usageLimitsText(language, `${minutes}m`, `${minutes}分钟`);
 }
 
+export function usageLimitsBarName(limit: UsageLimitsWindow, language: string): string {
+  const scope = usageLimitsScope(limit);
+  const short = usageLimitsShortName(limit, language);
+  return scope !== null ? `${scope} ${short}` : short;
+}
+
+export interface UsageLimitsWindowTitle {
+  name: string;
+  model: string | null;
+}
+
+export function usageLimitsWindowTitle(limit: UsageLimitsWindow, language: string): UsageLimitsWindowTitle {
+  const scope = usageLimitsScope(limit);
+  const length = usageLimitsLength(limit.window);
+  if (limit.window === 'five_hour') return { name: usageLimitsText(language, '5-hour', '5 小时'), model: null };
+  if (limit.window === 'seven_day') return { name: usageLimitsText(language, '7-day', '7 天'), model: null };
+  if (limit.window === 'monthly') return { name: usageLimitsText(language, 'Monthly', '每月'), model: null };
+  if (limit.window === 'annual') return { name: usageLimitsText(language, 'Annual', '每年'), model: null };
+  if (scope !== null) {
+    return {
+      name: length === 18000000 ? usageLimitsText(language, '5-hour', '5 小时') : usageLimitsText(language, '7-day', '7 天'),
+      model: scope,
+    };
+  }
+  return { name: limit.label, model: null };
+}
+
+/** When a window resets: HH:mm today, weekday + HH:mm within 6 days, else month + day (iOS `UsageFormat.reset`). */
+export function usageLimitsResetTime(at: number, now: number, language: string): string {
+  const date = new Date(at);
+  const today = new Date(now);
+  const hhmm = `${date.getHours().toString().padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')}`;
+  const days = (Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) -
+    Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) / 86400000;
+  if (days === 0) return hhmm;
+  if (days >= 0 && days <= 6) {
+    if (language === 'zh-CN') {
+      const weekday = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][date.getDay()];
+      return `${weekday} ${hhmm}`;
+    }
+    const weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][date.getDay()];
+    return `${weekday} ${hhmm}`;
+  }
+  if (language === 'zh-CN') return `${date.getMonth() + 1}月${date.getDate()}日`;
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${months[date.getMonth()]} ${date.getDate()}`;
+}
+
 export function usageLimitsWindowName(limit: UsageLimitsWindow, language: string): string {
   const scope = usageLimitsScope(limit);
   const length = usageLimitsLength(limit.window);
