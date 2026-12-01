@@ -3,6 +3,7 @@ import type { AppLanguage } from './Strings';
 
 interface SessionStrings {
   reply: string;
+  swipeSuggestion: string;
   queueDraft: string;
   whenConnected: string;
   reconnecting: string;
@@ -76,6 +77,7 @@ interface SessionStrings {
 }
 
 const EN: SessionStrings = {
+  swipeSuggestion: 'Swipe left to accept',
   reply: 'Reply…', queueDraft: 'Queue a message', whenConnected: 'Sends when reconnected',
   reconnecting: 'Reconnecting to', connecting: 'Connecting to', disconnected: 'is disconnected', unreachable: 'Can’t reach',
   restored: 'Connection restored', removed: 'This device was removed from the computer.',
@@ -104,6 +106,7 @@ const EN: SessionStrings = {
 };
 
 const ZH: SessionStrings = {
+  swipeSuggestion: '向左滑动采纳建议',
   reply: '回复…', queueDraft: '排队一条消息', whenConnected: '恢复连接后发送',
   reconnecting: '正在重连', connecting: '正在连接', disconnected: '未连接', unreachable: '无法连接',
   restored: '已恢复连接', removed: '这台电脑已移除此设备。',

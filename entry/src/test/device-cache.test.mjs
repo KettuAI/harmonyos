@@ -74,14 +74,18 @@ test('threads round-trip and drop optimistic, streaming and render marks', async
   const files = memoryFiles();
   const cache = new DeviceCache('/cache', files, undefined, 1);
   t.after(() => cache.close());
-  cache.saveThread('host', 's1', () => ({ savedAt: 3, thread: thread('s1', [
+  const live = thread('s1', [
     entry('done', 'hello'),
     { ...entry('echoed', 'live'), renderId: 'optimistic:x' },
     { ...entry('streaming', 'partial'), streaming: true },
     entry('optimistic:pending', 'unsent'),
-  ]) }));
+  ]);
+  live.suggestion = 'Review changes';
+  cache.saveThread('host', 's1', () => ({ savedAt: 3, thread: live }));
   await tick();
   const cached = cache.thread('host', 's1');
+  assert.equal(cached.thread.suggestion, undefined);
+  assert.equal(live.suggestion, 'Review changes');
   assert.deepEqual(cached.thread.entries.map(e => e.id), ['done', 'echoed', 'streaming']);
   assert.equal(cached.thread.entries[1].renderId, undefined);
   assert.equal(cached.thread.entries[2].streaming, undefined);

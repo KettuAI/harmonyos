@@ -230,6 +230,7 @@ export interface SessionThread {
   sessionId: string;
   entries: ThreadEntry[];
   queuedMessages: QueuedMessage[];
+  suggestion?: string;
   status?: SessionStatus;
   startedAt?: number;
   tokensUsed?: number;

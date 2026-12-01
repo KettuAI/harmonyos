@@ -930,6 +930,7 @@ export class LiveSessions {
     const size = number(usage?.size);
     const turnStartUsed = raw.session.turnStartUsed;
     return { sessionId, entries, queuedMessages, plan, config, older: raw.older, queuePaused: raw.session.queuePaused === true,
+      suggestion: queue?.waiting ? undefined : text(raw.session.suggestion).trim() || undefined,
       status: text(raw.session.status) as SessionStatus, startedAt: number(raw.session.turnStartedAt) || undefined,
       tokensUsed: typeof turnStartUsed === 'number' && used >= turnStartUsed ? used - turnStartUsed : undefined,
       contextPercent: size > 0 ? Math.min(100, Math.max(0, used * 100 / size)) : undefined,

@@ -259,6 +259,7 @@ export class DeviceCache {
     }
     if (entries.length === 0 && source.length > 0) return undefined;
     const thread: SessionThread = { ...cached.thread, entries };
+    delete thread.suggestion;
     return { savedAt: cached.savedAt, thread };
   }
 

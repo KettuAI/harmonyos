@@ -25,6 +25,13 @@ import type { ComposerCardKind, ComposerGeometry } from './NewSessionComposer';
 import { AttachmentTray } from './AttachmentTray';
 import { attachmentsReady } from '../state/AttachmentDraft';
 
+interface SuggestionTouch {
+  sessionId: string;
+  text: string;
+  x: number;
+  y: number;
+}
+
 @Component
 export struct ComposerBar {
   editor: TextAreaController = new TextAreaController();
@@ -57,6 +64,7 @@ export struct ComposerBar {
   private trayItemY: number = 0;
   private composerY: number = 0;
   private caret: number = 0;
+  private suggestionTouch?: SuggestionTouch;
 
   private status(): SessionStatus {
     return this.thread.status ?? (this.session.phase === 'running' ? 'running' :
@@ -113,7 +121,35 @@ export struct ComposerBar {
     const copy = sessionStrings(this.strings.language);
     if (this.status() === 'starting') return copy.starting.replace('{agent}', this.session.agentName);
     if (waitingPermission(this.thread.entries)) return copy.answerInstead.replace('{agent}', this.session.agentName);
-    return copy.reply;
+    return this.offeredSuggestion() ?? copy.reply;
+  }
+
+  private offeredSuggestion(): string | undefined {
+    if (!this.thread.suggestion || !this.online || this.submitting || this.draft.text.length > 0 ||
+      this.items.length > 0 || (this.thread.status !== 'ready' && this.thread.status !== 'closed') ||
+      waitingPermission(this.thread.entries)) return undefined;
+    return this.thread.suggestion;
+  }
+
+  private touchEditor(event: TouchEvent): void {
+    event.stopPropagation();
+    const point = event.changedTouches[0];
+    if (event.type === TouchType.Cancel || event.touches.length > 1 || !point) {
+      this.suggestionTouch = undefined;
+    } else if (event.type === TouchType.Down) {
+      const text = this.offeredSuggestion();
+      this.suggestionTouch = text === undefined ? undefined :
+        { sessionId: this.session.id, text, x: point.windowX, y: point.windowY };
+    } else if (event.type === TouchType.Up) {
+      const start = this.suggestionTouch;
+      this.suggestionTouch = undefined;
+      if (!start || start.sessionId !== this.session.id || start.text !== this.offeredSuggestion()) return;
+      const left = start.x - point.windowX;
+      if (left < 100 || left < 2 * Math.abs(start.y - point.windowY)) return;
+      this.onDraft(start.text);
+      this.getUIContext().getFocusController().requestFocus('session-reply');
+      setTimeout((): void => this.editor.caretPosition(start.text.length), 0);
+    }
   }
 
   private async submit(): Promise<void> {
@@ -264,6 +300,7 @@ export struct ComposerBar {
             });
           }
           TextArea({ placeholder: this.placeholder(), text: this.draft.text, controller: this.editor })
+            .id('session-reply')
             .fontSize(scaledFont(16, this.textSizeIndex))
             .fontColor(this.palette.ink)
             .placeholderColor(this.palette.faint)
@@ -271,10 +308,16 @@ export struct ComposerBar {
             .constraintSize({ minHeight: 53, maxHeight: 160 })
             .width('100%')
             .padding({ left: 14, right: 14, bottom: 2 })
-            .onTouch((event: TouchEvent): void => event.stopPropagation())
+            .onTouch((event: TouchEvent): void => this.touchEditor(event))
             .onTextSelectionChange((_start: number, end: number): void => { this.caret = end; })
             .onPaste((text: string, event: PasteEvent): void => this.pasteAttachment(text, event))
             .onChange((text: string): void => this.onDraft(text));
+          if (this.offeredSuggestion() !== undefined) {
+            Text(sessionStrings(this.strings.language).swipeSuggestion)
+              .fontSize(scaledFont(12, this.textSizeIndex)).fontColor(this.palette.ink3)
+              .width('100%').textAlign(TextAlign.End).padding({ left: 14, right: 14, bottom: 4 })
+              .onTouch((event: TouchEvent): void => this.touchEditor(event));
+          }
           Row({ space: 6 }) {
             this.AttachButton();
             this.ModeChip();

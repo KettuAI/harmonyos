@@ -329,6 +329,19 @@ test('list refresh keeps newer events and ignores older concurrent replies', () 
   assert.deepEqual(response(client, refresh, [summary()]).sessions, []);
 });
 
+test('the composer receives the host suggestion from snapshots and patches until cleared', () => {
+  const client = new LiveSessions('host-1', 'Desktop');
+  const loaded = open(client, [], { session: summary({ suggestion: 'Run tests' }) });
+  assert.equal(loaded.thread.suggestion, 'Run tests');
+  const changed = patches(client, 1, [{ op: 'session.update', changes: { suggestion: 'Review changes' } }]);
+  assert.equal(changed.thread.suggestion, 'Review changes');
+  assert.equal(client.beginOptimistic('session-1', 'optimistic:1', 'Review changes', false, 10).suggestion, undefined);
+  client.rollbackOptimistic('session-1', 'optimistic:1');
+  assert.equal(client.thread('session-1').suggestion, 'Review changes');
+  const cleared = patches(client, 2, [{ op: 'session.update', changes: { suggestion: null } }]);
+  assert.equal(cleared.thread.suggestion, undefined);
+});
+
 test('snapshot and ordered patches map streaming, tool output, plans and queue state', () => {
   const client = new LiveSessions('host-1', 'Desktop');
   const loaded = open(client, [
