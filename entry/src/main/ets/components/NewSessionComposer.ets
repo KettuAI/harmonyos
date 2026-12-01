@@ -121,10 +121,14 @@ export struct NewSessionComposer {
           .padding({ left: 14, right: 14, bottom: 2 })
           .onTouch((event: TouchEvent): void => event.stopPropagation())
           .onChange((value: string): void => this.onText(value));
-        Row({ space: 6 }) {
+        Row({ space: 4 }) {
           this.AttachButton();
           this.ModeChip();
-          this.ModelChip();
+          Row() {
+            this.ModelChip();
+          }
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.End);
           Row() {
             SendFace({ ready: this.enabledState && !this.starting && attachmentsReady(this.items), starting: this.starting, palette: this.palette });
           }
@@ -224,7 +228,7 @@ export struct NewSessionComposer {
   @Builder
   private ModeChip() {
     if (this.modeOption() !== undefined) {
-      Row({ space: 5 }) {
+      Row({ space: 4 }) {
         KettuIcon({
           icon: modeIconOf(this.modeChipValue(), this.modeChipName()),
           iconSize: 18,
@@ -235,10 +239,11 @@ export struct NewSessionComposer {
           .fontWeight(FontWeight.Medium)
           .fontColor(isFullAccessMode(this.modeChipValue(), this.modeChipName()) ? this.palette.dangerStrong : this.palette.ink)
           .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis });
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({ maxWidth: 90 });
       }
       .constraintSize({ minHeight: 34 })
-      .padding({ left: 8, right: 8 })
+      .padding({ left: 4, right: 4 })
       .borderRadius(10)
       .backgroundColor(this.openCard === 'mode' ? this.palette.subtle : Color.Transparent)
       .onClick(() => this.onCardToggle('mode'))
@@ -261,7 +266,7 @@ export struct NewSessionComposer {
   @Builder
   private ModelChip() {
     if (this.agentId.length > 0) {
-      Row({ space: 6 }) {
+      Row({ space: 4 }) {
         OnlineMark({
           agentId: this.agentId,
           agentName: this.agents.find((agent: LiveAgent): boolean => agent.id === this.agentId)?.name ?? this.agentId,
@@ -276,7 +281,7 @@ export struct NewSessionComposer {
           .fontColor(this.palette.ink)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .constraintSize({ maxWidth: 110 });
+          .flexShrink(1);
         if (this.speedBadge() !== null) {
           Row({ space: 2.5 }) {
             KettuIcon({ icon: 'bolt', iconSize: 11, tint: this.speedBadge() === 'ultrafast' ? this.palette.warning : this.palette.control });
@@ -300,9 +305,8 @@ export struct NewSessionComposer {
         KettuIcon({ icon: 'chevron-down', iconSize: 14, tint: this.palette.threadFaint });
       }
       .constraintSize({ minHeight: 34 })
-      .padding({ left: 10, right: 10 })
+      .padding({ left: 4, right: 4 })
       .borderRadius(10)
-      .layoutWeight(1)
       .clip(true)
       .backgroundColor(this.openCard === 'model' ? this.palette.subtle : Color.Transparent)
       .onClick(() => this.onCardToggle('model'))
