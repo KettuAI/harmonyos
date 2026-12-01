@@ -363,6 +363,15 @@ struct Index {
               this.overlayRoute = 'none';
             }
           },
+          onOpenUsage: (hostId: string) => {
+            this.store.closeSession();
+            this.returnToOverview = false;
+            this.overlayRoute = 'none';
+            this.store.selectedHostId = hostId;
+            this.currentTab = 3;
+            this.tabsController.changeIndex(3);
+            this.store.updateUsageHosts();
+          },
         });
       } else if (this.isSplitLayout()) {
         Row() {
@@ -384,6 +393,12 @@ struct Index {
                 showBackButton: false,
                 isDark: this.isDark(),
                 topInset: this.topInset,
+                onOpenUsage: (hostId: string) => {
+                  this.store.selectedHostId = hostId;
+                  this.currentTab = 3;
+                  this.tabsController.changeIndex(3);
+                  this.store.updateUsageHosts();
+                },
               });
             } else {
               Column({ space: 8 }) {

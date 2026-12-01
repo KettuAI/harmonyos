@@ -287,6 +287,33 @@ export class AppStore {
     return this.hosts.map((host: HostSummary): UsageHost => ({ id: host.id, name: host.name, online: this.hostOnline(host.id) }));
   }
 
+  private ensureUsageLimitsFeed(): UsageLimitsFeed {
+    if (this.usageLimitsFeed === null) {
+      this.usageLimitsFeed = new UsageLimitsFeed(
+        (id: string, method: string, params: Object | null): Promise<Object | null> => this.requestHost(id, method, params),
+        (state: UsageLimitsFeedState): void => {
+          this.usageLimits = state.limits;
+          this.usageLimitHosts = state.hosts;
+          this.usageLimitsBusy = state.busy;
+        });
+    }
+    return this.usageLimitsFeed;
+  }
+
+  /** Ensures agent plan-limit readings are loaded for connected hosts when viewing a session. */
+  ensureSessionLimits(sessionId: string): void {
+    const session = this.findSession(sessionId);
+    const limitsFeed = this.ensureUsageLimitsFeed();
+    const all = this.allUsageHosts();
+    limitsFeed.updateHosts(all, this.usageHosts().map((host: UsageHost): string => host.id));
+    for (const host of all) {
+      if (host.online) limitsFeed.ensureHostAgents(host.id);
+    }
+    if (session && this.hostOnline(session.hostId)) {
+      limitsFeed.ensureHostAgents(session.hostId);
+    }
+  }
+
   openUsage(hostId?: string): void {
     this.usageHostId = hostId;
     if (this.usageFeed === null) {
@@ -297,17 +324,9 @@ export class AppStore {
           i18n.getTimeZone().getID()));
     }
     this.usageFeed.open(this.usageHosts(), this.allUsageHosts());
-    if (this.usageLimitsFeed === null) {
-      this.usageLimitsFeed = new UsageLimitsFeed(
-        (id: string, method: string, params: Object | null): Promise<Object | null> => this.requestHost(id, method, params),
-        (state: UsageLimitsFeedState): void => {
-          this.usageLimits = state.limits;
-          this.usageLimitHosts = state.hosts;
-          this.usageLimitsBusy = state.busy;
-        });
-    }
-    this.usageLimitsFeed.setUsed(this.usage?.used ?? {});
-    this.usageLimitsFeed.open(this.allUsageHosts(), this.usageHosts().map((host: UsageHost): string => host.id));
+    const limitsFeed = this.ensureUsageLimitsFeed();
+    limitsFeed.setUsed(this.usage?.used ?? {});
+    limitsFeed.open(this.allUsageHosts(), this.usageHosts().map((host: UsageHost): string => host.id));
   }
 
   closeUsage(): void { this.usageFeed?.close(); this.usageLimitsFeed?.close(); }
@@ -1561,6 +1580,9 @@ export class AppStore {
     this.savedHosts.set(host.id, host);
     client.wire.identify(host.name, deviceId, resumed);
     this.showHost(host, 'connected');
+    if (this.usageLimitsFeed !== null) {
+      this.usageLimitsFeed.ensureHostAgents(host.id);
+    }
     if (this.libraryVisible) {
       void this.refreshArtifacts(host.id);
       void this.readSharing(host.id);

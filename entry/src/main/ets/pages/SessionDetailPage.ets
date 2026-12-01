@@ -1,13 +1,18 @@
-import type { ConversationRow, QuestionAnswer, QueuedMessage, SessionCommand } from '@kettu/kit';
+import type { ConversationRow, QuestionAnswer, QueuedMessage, SessionCommand, SessionConfig } from '@kettu/kit';
+import { isBooleanOption } from '@kettu/kit';
 import { common } from '@kit.AbilityKit';
 import type { AttachmentSource } from '../state/AttachmentPicker';
 import { ATTACHMENT_COUNT } from '../state/AttachmentDraft';
 import type { AppStore } from '../state/AppStore';
+import { usageLimitsBarName } from '../state/UsageLimitsFormat';
+import { usageLimitsForAgent, usageLimitsHolding, usageLimitsTightest } from '../state/UsageLimitsModel';
+import type { UsageLimitsCardWindow } from '../state/UsageLimitsModel';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { scaledFont } from '../theme/Typography';
 import { ComposerBar } from '../components/ComposerBar';
+import { ContextSheet } from '../components/ContextSheet';
 import { KettuIcon } from '../components/KettuIcon';
 import { ComposerMenuLayer } from '../components/NewSessionComposer';
 import type { ComposerCardKind, ComposerGeometry } from '../components/NewSessionComposer';
@@ -33,6 +38,7 @@ export struct SessionDetailPage {
   @State searchRowId: string = '';
   @State expandedKeys: string[] = [];
   @State card: ComposerCardKind = 'none';
+  @State infoOpen: boolean = false;
   @State geometry: ComposerGeometry = { controlsY: 0, trayItemY: 0, composerY: 0 };
   private scroller: Scroller = new Scroller();
   private scrollTimer: number = -1;
@@ -43,11 +49,17 @@ export struct SessionDetailPage {
   private searchBefore: number = Number.POSITIVE_INFINITY;
   private contentHeight: number = 0;
   onBack: () => void = () => {};
+  onOpenUsage: (hostId: string) => void = () => {};
 
-  aboutToAppear(): void { this.resetScroll(); }
+  aboutToAppear(): void {
+    this.resetScroll();
+    this.store.ensureSessionLimits?.(this.sessionId);
+  }
 
   resetScroll(): void {
     this.expandedKeys = [];
+    this.infoOpen = false;
+    this.store.ensureSessionLimits?.(this.sessionId);
     this.searchChanged();
     if (this.searchEntryId.length === 0) {
       this.followReplies = true;
@@ -195,6 +207,28 @@ export struct SessionDetailPage {
     });
   }
 
+  private tightestLimit(): UsageLimitsCardWindow | null {
+    const summary = this.store.activeSummary;
+    if (!summary || !this.store.isLive(this.sessionId)) return null;
+    const reading = usageLimitsForAgent(this.store.usageLimitHosts, summary.hostId, summary.agentId);
+    if (reading.limits.length === 0) return null;
+    const modelOption = (this.store.activeThread.config ?? []).find(
+      (option: SessionConfig): boolean => option.category === 'model' && !isBooleanOption(option));
+    return usageLimitsTightest(usageLimitsHolding(reading.limits, modelOption), Date.now());
+  }
+
+  private infoMetricsKey(): string {
+    const usage = this.store.activeThread.usage;
+    const running = this.store.activeThread.status === 'running' || this.store.activeThread.status === 'awaiting_permission';
+    const mcpChanged = (this.store.activeThread.mcpChanged ?? []).join(',');
+    return `${this.sessionId}:${usage?.used ?? 0}/${usage?.size ?? 0}/${usage?.pending === true}/${running}/${mcpChanged}`;
+  }
+
+  private compactNow(): void {
+    this.infoOpen = false;
+    void this.store.sendMessage(this.sessionId, '/compact', 'send');
+  }
+
   private async older(): Promise<void> {
     if (this.store.pageLoading || !this.store.isLive(this.sessionId)) return;
     this.cancelSearch();
@@ -332,6 +366,10 @@ export struct SessionDetailPage {
             online: this.store.isLive(this.sessionId),
             canSend: this.store.canSend(this.sessionId),
             openCard: this.card,
+            limitPercent: this.tightestLimit()?.percent ?? -1,
+            limitLabel: this.tightestLimit() !== null ? usageLimitsBarName(this.tightestLimit()!.limit, this.strings.language) : '',
+            limitLevel: this.tightestLimit()?.level ?? 'ok',
+            limitReached: this.tightestLimit()?.reached === true,
             onDraft: (text: string): void => this.store.setDraft(this.sessionId, text),
             onSend: (text: string, action: 'send' | 'now' | 'deny'): Promise<boolean> => this.store.sendMessage(this.sessionId, text, action),
             onStop: (): Promise<void> => this.store.sessionAction(this.sessionId, 'cancel'),
@@ -340,6 +378,11 @@ export struct SessionDetailPage {
             onRemoveHeld: (id: string): void => { void this.store.removeHeld(this.sessionId, id); },
             onResume: (): Promise<void> => this.store.sessionAction(this.sessionId, 'resumeQueue'),
             onCardToggle: (kind: ComposerCardKind): void => this.toggleCard(kind),
+            onOpenInfo: (): void => {
+              this.getUIContext().getFocusController().clearFocus();
+              this.card = 'none';
+              this.infoOpen = true;
+            },
             onGeometry: (geometry: ComposerGeometry): void => {
               this.geometry = geometry;
             },
@@ -380,6 +423,27 @@ export struct SessionDetailPage {
       });
     }
     .width('100%')
-    .height('100%');
+    .height('100%')
+    .bindSheet($$this.infoOpen, this.SessionInfoSheet, {
+      height: SheetSize.LARGE,
+      dragBar: true,
+      showClose: false,
+      backgroundColor: this.palette.card,
+    });
+  }
+
+  @Builder
+  private SessionInfoSheet() {
+    ContextSheet({
+      store: this.store,
+      sessionId: this.sessionId,
+      metricsKey: this.infoMetricsKey(),
+      palette: this.palette,
+      strings: this.strings,
+      isDark: this.isDark,
+      onClose: (): void => { this.infoOpen = false; },
+      onCompact: (): void => this.compactNow(),
+      onOpenUsage: (hostId: string): void => this.onOpenUsage(hostId),
+    });
   }
 }

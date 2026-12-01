@@ -20,6 +20,7 @@ import { scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { ConnectionMark } from './ConnectionMark';
 import { OnlineMark, ProjectFolderMark } from './ComposerParts';
+import { ContextPie, LimitRing } from './ContextMarks';
 import { isFullAccessMode, modeIconOf } from './ModeMenuCard';
 import type { ComposerCardKind, ComposerGeometry } from './NewSessionComposer';
 import { AttachmentTray } from './AttachmentTray';
@@ -49,6 +50,10 @@ export struct ComposerBar {
   @Prop canAttach: boolean = false;
   @Prop isDark: boolean = false;
   @Prop openCard: ComposerCardKind = 'none';
+  @Prop limitPercent: number = -1;
+  @Prop limitLabel: string = '';
+  @Prop limitLevel: 'ok' | 'warn' | 'bad' = 'ok';
+  @Prop limitReached: boolean = false;
   @State submitting: boolean = false;
   onDraft: (text: string) => void = () => {};
   onSend: (text: string, action: 'send' | 'now' | 'deny') => Promise<boolean> = async () => false;
@@ -59,6 +64,7 @@ export struct ComposerBar {
   onPasteAttachment: (text: string) => boolean = () => false;
   onResume: () => Promise<void> = async () => {};
   onCardToggle: (kind: ComposerCardKind) => void = () => {};
+  onOpenInfo: () => void = () => {};
   onGeometry: (geometry: ComposerGeometry) => void = () => {};
   private controlsY: number = 0;
   private trayItemY: number = 0;
@@ -223,6 +229,30 @@ export struct ComposerBar {
     return shownEffortName(effort) ?? '';
   }
 
+  private hasContext(): boolean {
+    const usage = this.thread.usage;
+    if (usage !== undefined && (usage.size > 0 || usage.pending === true)) return true;
+    return (this.thread.contextPercent ?? this.session.contextPercent) > 0;
+  }
+
+  private contextPending(): boolean {
+    return this.thread.usage?.pending === true;
+  }
+
+  private contextShare(): number {
+    if (this.contextPending()) return 0;
+    const usage = this.thread.usage;
+    if (usage !== undefined && usage.size > 0) {
+      return Math.min(1, Math.max(0, usage.used / usage.size));
+    }
+    const percent = this.thread.contextPercent ?? this.session.contextPercent;
+    return Math.min(1, Math.max(0, percent / 100));
+  }
+
+  private hasPlanLimit(): boolean {
+    return this.online && this.limitPercent >= 0;
+  }
+
   private measure(): void {
     this.onGeometry({ controlsY: this.controlsY, trayItemY: this.trayItemY, composerY: this.composerY });
   }
@@ -383,7 +413,7 @@ export struct ComposerBar {
         .shadow({ radius: 6, color: '#12000000', offsetY: 2 })
         .clip(true);
 
-        Row({ space: 14 }) {
+        Row({ space: 10 }) {
           Row({ space: 6 }) {
             Stack({ alignContent: Alignment.BottomEnd }) {
               KettuIcon({ icon: this.host?.platform === 'win32' ? 'windows' : 'computer', iconSize: 13, tint: this.palette.ink3 });
@@ -395,8 +425,9 @@ export struct ComposerBar {
               .fontColor(this.palette.ink2)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .constraintSize({ maxWidth: 90 });
+              .constraintSize({ maxWidth: this.hasPlanLimit() ? 70 : 90 });
           }
+          .flexShrink(0)
           .onAreaChange((_old: Area, next: Area): void => {
             this.trayItemY = Number(next.globalPosition.y);
             this.measure();
@@ -408,7 +439,8 @@ export struct ComposerBar {
               .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.ink2)
               .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis });
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1);
           }
           .layoutWeight(1)
           .clip(true);
@@ -416,12 +448,64 @@ export struct ComposerBar {
             Text(sessionStrings(this.strings.language).whenConnected)
               .fontSize(scaledFont(12.5, this.textSizeIndex))
               .fontColor(this.palette.ink3)
-              .maxLines(1);
-          } else if ((this.thread.contextPercent ?? this.session.contextPercent) > 0) {
-            Text(`${Math.round(this.thread.contextPercent ?? this.session.contextPercent)}%`)
-              .fontSize(scaledFont(12.5, this.textSizeIndex))
-              .fontColor(this.palette.ink3)
-              .maxLines(1);
+              .maxLines(1)
+              .flexShrink(0);
+          } else if (this.hasPlanLimit() || this.hasContext()) {
+            Row({ space: 10 }) {
+              if (this.hasPlanLimit()) {
+                Row({ space: 5 }) {
+                  LimitRing({
+                    percent: this.limitReached ? 100 : this.limitPercent,
+                    level: this.limitLevel,
+                    ringSize: 16,
+                    strokeWidth: 2.5,
+                    palette: this.palette,
+                  });
+                  Row({ space: 3 }) {
+                    if (this.limitLabel.length > 0) {
+                      Text(this.limitLabel)
+                        .fontSize(scaledFont(12.5, this.textSizeIndex))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.faint)
+                        .maxLines(1);
+                    }
+                    Text(`${this.limitPercent}%`)
+                      .fontSize(scaledFont(12.5, this.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.ink2)
+                      .maxLines(1);
+                  }
+                }
+                .constraintSize({ minHeight: 34 })
+                .alignItems(VerticalAlign.Center)
+                .accessibilityGroup(true)
+                .accessibilityText(`${this.limitLabel} ${this.limitPercent}%`)
+                .onClick(() => this.onOpenInfo());
+              }
+              if (this.hasContext()) {
+                Row({ space: 5 }) {
+                  ContextPie({
+                    share: this.contextShare(),
+                    pieSize: 16,
+                    palette: this.palette,
+                  });
+                  Text(this.contextPending() ? '—' : `${Math.round(this.contextShare() * 100)}%`)
+                    .fontSize(scaledFont(12.5, this.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.ink2)
+                    .maxLines(1);
+                }
+                .constraintSize({ minHeight: 34 })
+                .alignItems(VerticalAlign.Center)
+                .accessibilityGroup(true)
+                .accessibilityText(this.contextPending()
+                  ? sessionStrings(this.strings.language).session
+                  : `${Math.round(this.contextShare() * 100)}%`)
+                .onClick(() => this.onOpenInfo());
+              }
+            }
+            .flexShrink(0)
+            .opacity(this.online ? 1 : 0.45);
           }
         }
         .width('100%')

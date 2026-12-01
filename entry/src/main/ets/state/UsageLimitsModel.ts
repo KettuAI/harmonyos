@@ -335,6 +335,98 @@ export function usageLimitsFullest(cards: UsageLimitsCard[], now: number): Usage
   return choices[0] ?? null;
 }
 
+export interface UsageLimitsModelOptionChoice {
+  value: string;
+  name: string;
+  description?: string;
+}
+
+export interface UsageLimitsModelOption {
+  value: string | boolean;
+  choices: UsageLimitsModelOptionChoice[];
+}
+
+export interface UsageLimitsAgentReading {
+  agent: UsageLimitsAgent | null;
+  limits: UsageLimitsWindow[];
+}
+
+export function usageLimitsModelKey(limit: UsageLimitsWindow): string | null {
+  const match = /^(?:seven_day|five_hour)_(.+)$/.exec(limit.window);
+  return match ? match[1] : null;
+}
+
+function asciiWords(texts: string[]): Set<string> {
+  const words = new Set<string>();
+  for (const part of texts.join(' ').toLowerCase().split(/[^a-z0-9]+/)) {
+    if (part.length > 0) words.add(part);
+  }
+  return words;
+}
+
+/**
+ * Windows that hold back a session on the selected model option (1:1 port of iOS `[PlanLimit].holding`).
+ * A per-model window counts only on a model that names it; a window naming none of the menu's models
+ * counts for all of them.
+ */
+export function usageLimitsHolding(limits: UsageLimitsWindow[], option: UsageLimitsModelOption | undefined): UsageLimitsWindow[] {
+  if (!option || typeof option.value !== 'string' || option.choices.length === 0) return limits;
+  const current = option.choices.find(choice => choice.value === option.value);
+  if (!current) return limits;
+  const knownTexts: string[] = [];
+  for (const choice of option.choices) {
+    knownTexts.push(choice.value, choice.name);
+  }
+  const known = asciiWords(knownTexts);
+  const own = asciiWords([current.value, current.name, current.description ?? '']);
+  return limits.filter(limit => {
+    const key = usageLimitsModelKey(limit);
+    if (!key) return true;
+    const names = key.split('_').filter(part => part.length > 0);
+    if (names.length === 0 || !names.every(name => known.has(name))) return true;
+    return names.every(name => own.has(name));
+  });
+}
+
+/** The fullest window, a reached window first (1:1 port of iOS `[PlanLimit].tightest`). */
+export function usageLimitsTightest(limits: UsageLimitsWindow[], now: number): UsageLimitsCardWindow | null {
+  const windows = usageLimitsWindows(limits, now);
+  if (windows.length === 0) return null;
+  let best = windows[0];
+  for (let i = 1; i < windows.length; i++) {
+    const candidate = windows[i];
+    if (candidate.reached !== best.reached ? candidate.reached : candidate.percent > best.percent) {
+      best = candidate;
+    }
+  }
+  return best;
+}
+
+/**
+ * Resolves the agent and its newest account-scoped plan limits across all known hosts
+ * (1:1 port of iOS `PlanReadings.limits(of:)`). Returns empty limits when the agent does not report limits.
+ */
+export function usageLimitsForAgent(hosts: UsageLimitsHost[], hostId: string, agentId: string): UsageLimitsAgentReading {
+  const host = hosts.find(item => item.id === hostId);
+  const agent = host?.agents.find(item => item.id === agentId) ?? null;
+  if (!agent) return { agent: null, limits: [] };
+  const key = usageLimitsAccountKey(agent);
+  if (key === null) return { agent, limits: agent.limits };
+  let bestLimits = agent.limits;
+  let bestReadAt = lastRead(agent.limits) ?? -Infinity;
+  for (const candidateHost of hosts) {
+    for (const candidate of candidateHost.agents) {
+      if (usageLimitsAccountKey(candidate) !== key) continue;
+      const readAt = lastRead(candidate.limits);
+      if (readAt !== null && readAt > bestReadAt) {
+        bestReadAt = readAt;
+        bestLimits = candidate.limits;
+      }
+    }
+  }
+  return { agent, limits: bestLimits };
+}
+
 export function usageLimitsBalanceOnly(card: UsageLimitsCard): boolean {
   return card.limits.length === 0 && card.balances.length > 0 && card.state !== 'failed';
 }
