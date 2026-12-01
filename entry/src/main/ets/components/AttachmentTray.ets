@@ -98,6 +98,19 @@ struct AttachmentTile {
     }.padding(16).height('100%').width('100%').backgroundColor(this.palette.card);
   }
 
+  // shortcut: the 224px upload thumbnail is all the draft keeps; upscale a sharper preview
+  // only if it ever needs one — the host record never carries the full image either.
+  @Builder
+  private ImagePreview() {
+    Column({ space: 10 }) {
+      Image(this.item.thumb).width('90%').height('80%').objectFit(ImageFit.Contain)
+        .accessibilityText(this.item.name);
+      Text(this.item.name).fontSize(scaledFont(13, this.textSizeIndex)).fontColor('#E6FFFFFF').maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: '90%' });
+    }.width('100%').height('100%').justifyContent(FlexAlign.Center).backgroundColor('#CC000000')
+      .onClick((): void => { this.previewing = false; });
+  }
+
   @Builder
   private PasteMenu() {
     Menu() {
@@ -159,6 +172,14 @@ struct AttachmentTile {
           .margin({ top: 8, right: 8 })
           .bindMenu(this.PasteMenu)
           .bindSheet($$this.previewing, this.Preview, { height: SheetSize.LARGE });
+      } else if (this.item.thumb !== undefined) {
+        Row() { this.Content(); }
+          .margin({ top: 8, right: 8 })
+          .onClick((): void => { this.previewing = true; })
+          .bindContentCover($$this.previewing, this.ImagePreview, {
+            modalTransition: ModalTransition.ALPHA,
+            onDisappear: (): void => { this.previewing = false; },
+          });
       } else {
         Row() { this.Content(); }.margin({ top: 8, right: 8 });
       }
