@@ -1,4 +1,4 @@
-import { parseMarkdown, stepTime, ToolTimes, workKind, workParts } from '@kettu/kit';
+import { parseMarkdown, sanitizeSessionMarkdown, stepTime, ToolTimes, workKind, workParts } from '@kettu/kit';
 import type { DiffFile, ThreadEntry, WorkPart } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
@@ -69,7 +69,11 @@ export struct WorkLine {
   }
 
   private title(entry: ThreadEntry): string {
-    if (entry.kind === 'thought' || entry.kind === 'memory') return (entry.text ?? '').split('\n')[0].replace(/^#+\s*/, '');
+    if (entry.kind === 'thought' || entry.kind === 'memory') {
+      const first = sanitizeSessionMarkdown(entry.text ?? '').split('\n')
+        .find((line: string): boolean => line.trim().length > 0) ?? '';
+      return first.trim().replace(/^#+\s*/, '');
+    }
     return entry.tool?.target || entry.tool?.summary || entry.tool?.name || '';
   }
 

@@ -5,6 +5,7 @@
 // yet (PRs, artifact counts, branch sub-sessions, workflow tasks) is simply not rendered.
 
 import { ComponentContent } from '@kit.ArkUI';
+import { summarizeSessionReply } from '@kettu/kit';
 import type { HostSummary, PlanStep, SessionSummary, ThreadEntry } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
@@ -128,9 +129,12 @@ export struct OverviewPage {
           foundPlan = true;
         }
         if (!foundReply && entry.kind === 'assistant' && entry.text !== undefined && entry.text.trim().length > 0) {
-          // HTML tags are stripped so a report starting with <strong> does not leak markup into the preview.
-          summary = entry.text.replace(/<[^>]*>/g, '').trim().split('\n')[0];
-          foundReply = true;
+          // Strip HTML tags and OpenAI/Codex PUA citations so previews stay clean.
+          const line = summarizeSessionReply(entry.text);
+          if (line.length > 0) {
+            summary = line;
+            foundReply = true;
+          }
         }
       }
       let planDone = 0;

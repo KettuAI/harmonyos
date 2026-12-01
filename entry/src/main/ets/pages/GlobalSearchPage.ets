@@ -1,3 +1,4 @@
+import { sanitizeSessionText } from '@kettu/kit';
 import type { ArtifactSummary, HostSummary, SessionSummary } from '@kettu/kit';
 import { AgentBubble } from '../components/AgentMark';
 import { ArtifactPreview } from '../components/ArtifactPreview';
@@ -265,7 +266,7 @@ export struct GlobalSearchPage {
           Text((hit && hit.matches > 1 ? String(hit.matches) + this.word(' 条消息 · ', ' messages · ') : '') + this.date(s.updatedAt))
             .fontSize(12).fontColor(this.palette.ink3);
         }.width('100%');
-        this.Marked(hit ? hit.snippet : [s.projectName, s.branch].filter((v: string | undefined) => !!v).join('  ·  '),
+        this.Marked(hit ? sanitizeSessionText(hit.snippet) : [s.projectName, s.branch].filter((v: string | undefined) => !!v).join('  ·  '),
           13, this.palette.ink3);
       }.layoutWeight(1).alignItems(HorizontalAlign.Start);
     }.width('100%').padding({ top: 8, bottom: 8 }).accessibilityGroup(true)

@@ -2,6 +2,40 @@ import type { AttachmentRecord } from '../../../../../kettu_kit/src/main/ets/mod
 
 type WireEntry = Record<string, unknown>;
 
+const BOT_CONTEXT_OPEN = '<kettu-bot-context>';
+const BOT_CONTEXT_CLOSE = '</kettu-bot-context>';
+
+function stripLeadingBotContext(text: string): string {
+  let current = text;
+  while (current.startsWith(BOT_CONTEXT_OPEN)) {
+    let openScan = BOT_CONTEXT_OPEN.length;
+    while (openScan < current.length && (current[openScan] === ' ' || current[openScan] === '\t')) openScan++;
+    if (openScan < current.length) {
+      const next = current[openScan];
+      if (next !== '\n' && next !== '\r' && !current.startsWith(BOT_CONTEXT_CLOSE, openScan)) break;
+    }
+    const closeAt = current.indexOf(BOT_CONTEXT_CLOSE, BOT_CONTEXT_OPEN.length);
+    if (closeAt < 0) break;
+    let scan = closeAt + BOT_CONTEXT_CLOSE.length;
+    while (scan < current.length && (current[scan] === ' ' || current[scan] === '\t')) scan++;
+    if (scan >= current.length) return '';
+    if (current[scan] === '\r' && scan + 1 < current.length && current[scan + 1] === '\n') scan += 2;
+    else if (current[scan] === '\n' || current[scan] === '\r') scan += 1;
+    else break;
+    let cursor = scan;
+    while (cursor < current.length) {
+      let lineScan = cursor;
+      while (lineScan < current.length && (current[lineScan] === ' ' || current[lineScan] === '\t')) lineScan++;
+      if (lineScan >= current.length) return '';
+      if (current[lineScan] === '\r' && lineScan + 1 < current.length && current[lineScan + 1] === '\n') cursor = lineScan + 2;
+      else if (current[lineScan] === '\n' || current[lineScan] === '\r') cursor = lineScan + 1;
+      else break;
+    }
+    current = current.slice(cursor);
+  }
+  return current;
+}
+
 export interface OptimisticReceipt {
   echoed: boolean;
 }
@@ -36,8 +70,8 @@ function echoText(entry: WireEntry, ownDeviceId: string): string | undefined {
   const parts = entry.content as WireEntry[];
   if (parts.some((part: WireEntry): boolean => part.type !== 'text' && part.type !== 'command' &&
     (part.type !== 'ref' || (part.ref as WireEntry | undefined)?.kind !== 'attachment'))) return undefined;
-  return normalized(parts.filter((part: WireEntry): boolean => part.type === 'text' || part.type === 'command')
-    .map((part: WireEntry): string => typeof part.text === 'string' ? part.text : '').join(''));
+  return normalized(stripLeadingBotContext(parts.filter((part: WireEntry): boolean => part.type === 'text' || part.type === 'command')
+    .map((part: WireEntry): string => typeof part.text === 'string' ? part.text : '').join('')));
 }
 
 export class OptimisticSend {

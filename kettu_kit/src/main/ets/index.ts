@@ -21,6 +21,7 @@ export * from './model/DomainModels';
 export * from './model/InboxSort';
 export * from './model/CodeHighlighter';
 export * from './model/Markdown';
+export * from './model/SessionSanitizer';
 export * from './model/Conversation';
 export * from './model/ComposerControls';
 export * from './model/QuestionAnswers';

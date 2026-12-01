@@ -1,6 +1,7 @@
 import type { AttachmentRecord, PlanStep, ThreadEntry, ToolKind } from './DomainModels';
 import { parseMarkdown, splitReply } from './Markdown';
 import type { MarkdownBlock } from './Markdown';
+import { stripBotContextPreamble } from './SessionSanitizer';
 
 export interface ConversationRow {
   id: string;
@@ -77,7 +78,7 @@ export class ConversationRows {
         let markdown: MarkdownBlock[] | undefined;
         if (entry.kind === 'user') {
           const prior = this.previous.get(id);
-          markdown = prior?.entries[0] === entry ? prior.markdown : parseMarkdown(entry.text ?? '');
+          markdown = prior?.entries[0] === entry ? prior.markdown : parseMarkdown(stripBotContextPreamble(entry.text ?? ''));
         }
         rows.push({ id, work: false, entries: [entry], markdown });
       }

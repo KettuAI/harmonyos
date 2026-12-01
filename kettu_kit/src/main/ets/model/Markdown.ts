@@ -1,3 +1,5 @@
+import { sanitizeSessionText } from './SessionSanitizer';
+
 export type MarkdownStyle = 'plain' | 'code' | 'strong' | 'emphasis' | 'strike' | 'link';
 
 export interface MarkdownSpan {
@@ -16,7 +18,7 @@ export interface MarkdownBlock {
   rows?: MarkdownSpan[][][];
 }
 
-export function markdownSpans(text: string): MarkdownSpan[] {
+function parseSpans(text: string): MarkdownSpan[] {
   const spans: MarkdownSpan[] = [];
   const tokens = /(`+)([^`\n]+)\1|\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)|(\*\*|__|~~|\*|_)([^\n]+?)\5|\\([\\`*_[\]~])/g;
   let cursor = 0;
@@ -35,9 +37,25 @@ export function markdownSpans(text: string): MarkdownSpan[] {
   return spans;
 }
 
-function tableCells(line: string): MarkdownSpan[][] {
-  return line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((cell: string): MarkdownSpan[] =>
-    markdownSpans(cell.trim().replace(/\\\|/g, '|')));
+export function markdownSpans(text: string): MarkdownSpan[] {
+  return parseSpans(sanitizeSessionText(text, true));
+}
+
+function sanitizeBlockLines(rawLines: string[], allowTrailingIncomplete: boolean): string[] {
+  const cleaned: string[] = [];
+  for (let index = 0; index < rawLines.length; index++) {
+    const raw = rawLines[index];
+    const next = sanitizeSessionText(raw, allowTrailingIncomplete && index === rawLines.length - 1);
+    if (raw.includes('\uE200') && raw.trim().length > 0 && next.trim().length === 0) continue;
+    cleaned.push(next);
+  }
+  return cleaned;
+}
+
+function tableCells(line: string, allowTrailingIncomplete: boolean): MarkdownSpan[][] {
+  const cleaned = sanitizeSessionText(line, allowTrailingIncomplete);
+  return cleaned.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((cell: string): MarkdownSpan[] =>
+    parseSpans(cell.trim().replace(/\\\|/g, '|')));
 }
 
 const FENCE = /^\s{0,3}(`{3,}|~{3,})\s*([^\s`~]*)/;
@@ -48,10 +66,12 @@ export function parseMarkdown(value: string): MarkdownBlock[] {
   const lines = value.replace(/\r\n?/g, '\n').split('\n');
   const blocks: MarkdownBlock[] = [];
   const paragraph: string[] = [];
-  const flush = (): void => {
+  const flush = (atEnd: boolean): void => {
     if (paragraph.length === 0) return;
-    blocks.push({ kind: 'paragraph', spans: markdownSpans(paragraph.join('\n')) });
+    const cleaned = sanitizeBlockLines(paragraph, atEnd);
     paragraph.length = 0;
+    if (cleaned.length === 0) return;
+    blocks.push({ kind: 'paragraph', spans: parseSpans(cleaned.join('\n')) });
   };
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index];
@@ -59,43 +79,52 @@ export function parseMarkdown(value: string): MarkdownBlock[] {
     const heading = /^\s{0,3}(#{1,6})\s+(.*)$/.exec(line);
     const list = LIST.exec(line);
     if (line.trim().length === 0) {
-      flush();
+      flush(false);
     } else if (fence !== null) {
-      flush();
+      flush(false);
       const body: string[] = [];
       const end = new RegExp(`^\\s{0,3}${fence[1][0]}{${fence[1].length},}\\s*$`);
       while (++index < lines.length && !end.test(lines[index])) body.push(lines[index]);
       blocks.push({ kind: 'code', spans: [], code: body.join('\n'), language: fence[2] });
     } else if (heading !== null) {
-      flush();
-      blocks.push({ kind: 'heading', level: heading[1].length, spans: markdownSpans(heading[2].replace(/\s+#+$/, '')) });
+      flush(false);
+      const rawHeading = heading[2].replace(/\s+#+$/, '');
+      const cleaned = sanitizeSessionText(rawHeading, index === lines.length - 1);
+      if (!(rawHeading.includes('\uE200') && rawHeading.trim().length > 0 && cleaned.trim().length === 0)) {
+        blocks.push({ kind: 'heading', level: heading[1].length, spans: parseSpans(cleaned) });
+      }
     } else if (/^\s{0,3}(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$/.test(line)) {
-      flush();
+      flush(false);
       blocks.push({ kind: 'rule', spans: [] });
     } else if (list !== null) {
-      flush();
+      flush(false);
       const marker = list[3] !== undefined ? (list[3] === ' ' ? '☐' : '☑') : /^\d/.test(list[2]) ? list[2] : '•';
-      blocks.push({ kind: 'list', marker, level: Math.min(5, Math.floor(list[1].length / 2)), spans: markdownSpans(list[4]) });
+      const cleaned = sanitizeSessionText(list[4], index === lines.length - 1);
+      blocks.push({ kind: 'list', marker, level: Math.min(5, Math.floor(list[1].length / 2)), spans: parseSpans(cleaned) });
     } else if (/^\s{0,3}>/.test(line)) {
-      flush();
+      flush(false);
       const quote: string[] = [line.replace(/^\s{0,3}>\s?/, '')];
       while (index + 1 < lines.length && /^\s{0,3}>/.test(lines[index + 1])) {
         quote.push(lines[++index].replace(/^\s{0,3}>\s?/, ''));
       }
-      blocks.push({ kind: 'quote', spans: markdownSpans(quote.join('\n')) });
+      const cleaned = sanitizeBlockLines(quote, index === lines.length - 1);
+      if (cleaned.length > 0) {
+        blocks.push({ kind: 'quote', spans: parseSpans(cleaned.join('\n')) });
+      }
     } else if (line.includes('|') && index + 1 < lines.length && TABLE_RULE.test(lines[index + 1])) {
-      flush();
-      const rows = [tableCells(line)];
+      flush(false);
+      const rows = [tableCells(line, false)];
       index++;
       while (index + 1 < lines.length && lines[index + 1].trim().length > 0 && lines[index + 1].includes('|')) {
-        rows.push(tableCells(lines[++index]));
+        index++;
+        rows.push(tableCells(lines[index], index === lines.length - 1));
       }
       blocks.push({ kind: 'table', spans: [], rows });
     } else {
       paragraph.push(line);
     }
   }
-  flush();
+  flush(true);
   return blocks;
 }
 
