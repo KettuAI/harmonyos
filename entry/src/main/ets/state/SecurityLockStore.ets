@@ -10,6 +10,7 @@ import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { userAuth } from '@kit.UserAuthenticationKit';
 import {
+  approvalAuthDecision,
   AuthAttemptOutcome,
   AuthMethodKind,
   BiometricCapability,
@@ -198,6 +199,26 @@ class SecurityLockStore {
       this.applyWindowPrivacy();
     }
     return outcome;
+  }
+
+  /**
+   * Verifies device owner identity via biometrics or lock-screen passcode before approving
+   * sensitive remote actions (such as same-account discovery pairing). Falls back gracefully
+   * only when UserAuthenticationKit reports all auth methods unsupported (Previewer/emulator).
+   */
+  async confirmIdentity(promptTitle: string): Promise<AuthAttemptOutcome> {
+    this.probeCapabilities();
+    const decision = approvalAuthDecision(this.capability);
+    if (decision === 'fallback_unavailable') {
+      hilog.warn(LOG_DOMAIN, LOG_TAG, 'userAuth unavailable in this environment; allowing graceful fallback');
+      return 'success';
+    }
+    if (decision === 'not_enrolled') {
+      this.lastErrorCode = USER_AUTH_NOT_ENROLLED;
+      this.publish();
+      return 'notEnrolled';
+    }
+    return this.authenticate(promptTitle, true);
   }
 
   async setEnabled(next: boolean, promptTitle: string): Promise<AuthAttemptOutcome> {

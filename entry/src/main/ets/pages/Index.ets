@@ -6,7 +6,7 @@
 
 import { ComponentContent, KeyboardAvoidMode, window } from '@kit.ArkUI';
 import { AccountViewState, initialAccountState } from '@kettu/kit';
-import type { HostSummary } from '@kettu/kit';
+import type { HostSummary, PendingPairingCard } from '@kettu/kit';
 import { ACCOUNT_STATE_KEY } from '../state/AccountState';
 import {
   BOTTOM_INSET_KEY,
@@ -32,6 +32,7 @@ import { GLASS_MATERIAL } from '../components/PageTitleBar';
 import { KettuIcon } from '../components/KettuIcon';
 import { AppLockOverlay } from '../components/AppLockOverlay';
 import { LaunchSplash } from '../components/LaunchSplash';
+import { PairingRequestSheet } from '../components/PairingRequestSheet';
 import { emptySecuritySnapshot, SECURITY_LOCK_STATE_KEY, SecurityLockSnapshot } from '../state/SecurityLockStore';
 import { ArtifactsTabView } from './ArtifactsTabView';
 import { BotChatPage } from './BotChatPage';
@@ -153,6 +154,9 @@ struct Index {
   onBackPress(): boolean {
     if (this.security.locked) {
       return false;
+    }
+    if (this.store.frontPairingRequest !== null) {
+      return true;
     }
     if (this.store.pairing.active) {
       this.store.closePairingSheet();
@@ -665,6 +669,10 @@ struct Index {
       }
     });
 
+      if (this.store.frontPairingRequest !== null && !this.security.locked) {
+        this.PairingRequestOverlay(this.store.frontPairingRequest);
+      }
+
       if (this.security.locked) {
         AppLockOverlay({
           palette: this.palette(),
@@ -688,6 +696,30 @@ struct Index {
           },
         });
       }
+    }
+    .width('100%')
+    .height('100%');
+  }
+
+  @Builder
+  private PairingRequestOverlay(request: PendingPairingCard) {
+    Stack({ alignContent: Alignment.Bottom }) {
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor(this.palette().scrim)
+        .onClick((): void => {
+          // Require an explicit Allow or Don't add decision on pairing approval requests.
+        });
+
+      PairingRequestSheet({
+        store: this.store,
+        request: request,
+        palette: this.palette(),
+        strings: this.strings(),
+        bottomInset: this.bottomInset,
+        queueCount: this.store.pendingPairingCount,
+      });
     }
     .width('100%')
     .height('100%');

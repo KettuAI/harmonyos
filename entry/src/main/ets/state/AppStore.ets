@@ -31,6 +31,8 @@ import {
   ConversationRow,
   ConversationRows,
   DeviceAccessChoice,
+  DiscoveryAnswerResult,
+  DiscoveryRequestEvent,
   dialAccountHost,
   directSubagents,
   ElicitationFormValue,
@@ -46,8 +48,12 @@ import {
   McpChangeDecision,
   ownRelayEndpoint,
   PairedHost,
+  PairingAnswerOutcome,
+  PairingHostMeta,
+  PairingRequestQueue,
   ParentSubSessionStats,
   partitionHostSessions,
+  PendingPairingCard,
   ProblemReportOutcome,
   ProjectHooksChoice,
   ProjectMcpChoice,
@@ -358,7 +364,11 @@ export class AppStore {
     errorMessage: '',
     failure: '',
   };
+  frontPairingRequest: PendingPairingCard | null = null;
+  pendingPairingCount: number = 0;
 
+  private readonly pairingQueue: PairingRequestQueue = new PairingRequestQueue();
+  private pairingExpiryTimer: number = -1;
   private savedHosts: Map<string, PairedHost> = new Map();
   private connections: Map<string, LiveHost> = new Map();
   private clients: Map<string, HostSessions> = new Map();
@@ -2137,6 +2147,7 @@ export class AppStore {
     this.foreground = foreground;
     if (foreground) this.usageFeed?.tick();
     if (foreground) {
+      this.pruneExpiredPairingRequests();
       void this.refreshDevices();
     } else {
       this.flushNewDraft();
@@ -2176,6 +2187,7 @@ export class AppStore {
     this.hostGeneration++;
     this.closeUsage();
     this.closePairingSheet();
+    this.clearAllPairingRequests();
     this.closeSession();
     this.deviceCache?.flush();
     for (const client of this.clients.values()) { client.close(); }
@@ -2249,6 +2261,9 @@ export class AppStore {
     }
     if (update.workflowSuggestion !== undefined) {
       this.upsertWorkflowSuggestion(hostId, update.workflowSuggestion);
+    }
+    if (update.discoveryEvent !== undefined) {
+      void this.handleDiscoveryEvent(hostId, update.discoveryEvent);
     }
     if (update.botChanged !== undefined) this.upsertBot(update.botChanged);
     if (update.botRemovedId !== undefined) this.removeBotLocal(hostId, update.botRemovedId);
@@ -2899,6 +2914,97 @@ export class AppStore {
     this.pairing = { active: true, kind: 'link', step: 'input', verificationCode: '', errorMessage: '', failure: '' };
   }
 
+  private pairingHostMeta(hostId: string): PairingHostMeta {
+    const saved = this.savedHosts.get(hostId);
+    const summary = this.hostById(hostId);
+    const meta: PairingHostMeta = {
+      hostId,
+      hostName: saved?.name ?? summary?.name ?? hostId,
+      platform: saved?.platform ?? summary?.platform ?? '',
+    };
+    if (saved?.relay?.id !== undefined && saved.relay.id.length > 0) {
+      meta.relayId = saved.relay.id;
+    }
+    return meta;
+  }
+
+  private publishPairingRequests(): void {
+    this.frontPairingRequest = this.pairingQueue.front();
+    this.pendingPairingCount = this.pairingQueue.size;
+    clearTimeout(this.pairingExpiryTimer);
+    this.pairingExpiryTimer = -1;
+    const nextExpiry = this.pairingQueue.nextExpiryMs();
+    if (nextExpiry !== null) {
+      const delay = Math.max(50, nextExpiry - Date.now() + 50);
+      this.pairingExpiryTimer = setTimeout((): void => {
+        this.pairingExpiryTimer = -1;
+        this.pruneExpiredPairingRequests();
+      }, delay);
+    }
+  }
+
+  async handleDiscoveryEvent(hostId: string, event: DiscoveryRequestEvent): Promise<void> {
+    await this.pairingQueue.applyEvent(this.pairingHostMeta(hostId), event, Date.now());
+    this.publishPairingRequests();
+  }
+
+  async refreshPendingDiscovery(hostId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) {
+      return;
+    }
+    const token = this.pairingQueue.beginPendingFetch(hostId);
+    try {
+      const event = await client.pendingDiscovery();
+      if (this.clients.get(hostId) !== client || !this.hostOnline(hostId)) {
+        return;
+      }
+      await this.pairingQueue.applyPendingSnapshot(this.pairingHostMeta(hostId), event, token, Date.now());
+      this.publishPairingRequests();
+    } catch {
+      // Older hosts without remote.pendingDiscovery simply leave the queue untouched.
+    }
+  }
+
+  async answerPairingRequest(cardKey: string, add: boolean, deviceName: string): Promise<PairingAnswerOutcome> {
+    const outcome = await this.pairingQueue.answer(
+      cardKey,
+      add,
+      deviceName,
+      async (hostId: string, requestId: number, approve: boolean, name: string): Promise<DiscoveryAnswerResult> => {
+        const client = this.clients.get(hostId);
+        if (client === undefined || !this.hostOnline(hostId)) {
+          throw new Error('offline');
+        }
+        return client.answerDiscovery(requestId, approve, name);
+      },
+      Date.now(),
+    );
+    this.publishPairingRequests();
+    return outcome;
+  }
+
+  pruneExpiredPairingRequests(): void {
+    if (this.pairingQueue.pruneExpired(Date.now())) {
+      this.publishPairingRequests();
+    }
+  }
+
+  private clearHostPairingRequests(hostId: string): void {
+    if (this.pairingQueue.removeHost(hostId)) {
+      this.publishPairingRequests();
+    }
+  }
+
+  private clearAllPairingRequests(): void {
+    clearTimeout(this.pairingExpiryTimer);
+    this.pairingExpiryTimer = -1;
+    if (this.pairingQueue.clear() || this.frontPairingRequest !== null || this.pendingPairingCount !== 0) {
+      this.frontPairingRequest = null;
+      this.pendingPairingCount = 0;
+    }
+  }
+
   closePairingSheet(): void {
     this.pairingGeneration++;
     const link = this.pendingPair;
@@ -3145,12 +3251,14 @@ export class AppStore {
         this.gitStatusByKey = recordDropPrefix(this.gitStatusByKey, id + '\n');
         this.sessionTerminalsByHost = recordDropKey(this.sessionTerminalsByHost, id);
         this.sessionDevicesByHost = recordDropKey(this.sessionDevicesByHost, id);
+        this.clearHostPairingRequests(id);
         const host = this.savedHosts.get(id);
         if (host) { this.showHost(host, 'unreachable'); }
         if (this.activeSessionId?.startsWith(id + '/')) this.readySession = null;
       },
       onState: (signal: HostSignal, reason?: string): void => {
         if (this.connections.get(id) !== link || signal === 'connected') return;
+        this.clearHostPairingRequests(id);
         if (this.usageFeed !== null) this.clients.get(id)?.cancelCalls('usage.');
         const host = this.savedHosts.get(id);
         if (host === undefined) return;
@@ -3239,6 +3347,7 @@ export class AppStore {
     if (!resumed || (!wasOnline && !this.listRequests.has(host.id))) void this.loadHostList(host.id, client);
     void this.refreshTasks(host.id);
     void this.refreshBots(host.id);
+    void this.refreshPendingDiscovery(host.id);
   }
 
   // The host's sessions as this device saved them while it was connected, shown until the live
@@ -3333,6 +3442,7 @@ export class AppStore {
         this.clients.get(id)?.close();
         this.clients.delete(id);
         link.disconnect();
+        this.clearHostPairingRequests(id);
         this.showHost(host, 'unreachable');
       }
     }
@@ -3411,6 +3521,7 @@ export class AppStore {
     this.clients.get(hostId)?.close();
     this.clients.delete(hostId);
     link?.disconnect();
+    this.clearHostPairingRequests(hostId);
     const retained: Record<string, SessionThread> = {};
     for (const id of Object.keys(this.threads)) {
       if (!id.startsWith(hostId + '/')) { retained[id] = this.threads[id]; }

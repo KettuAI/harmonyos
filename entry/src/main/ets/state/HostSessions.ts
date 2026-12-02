@@ -1,3 +1,4 @@
+import type { DiscoveryAnswerResult, DiscoveryRequestEvent } from '../../../../../kettu_kit/src/main/ets/index';
 import { LiveSessions } from './LiveSessions';
 import type { LiveSessionRequest, LiveSessionUpdate } from './LiveSessions';
 
@@ -41,6 +42,16 @@ export class HostSessions {
     });
   }
 
+  async pendingDiscovery(): Promise<DiscoveryRequestEvent | null> {
+    const update = await this.call(this.wire.pendingDiscovery());
+    return update.pendingDiscovery ?? null;
+  }
+
+  async answerDiscovery(requestId: number, add: boolean, name: string): Promise<DiscoveryAnswerResult> {
+    const update = await this.call(this.wire.answerDiscovery(requestId, add, name));
+    return update.answerDiscoveryResult ?? 'counted';
+  }
+
   receive(raw: unknown): void {
     const update = this.wire.receive(raw);
     if (update === null) return;
@@ -62,7 +73,7 @@ export class HostSessions {
       update.publishedMarks !== undefined || update.botChanged !== undefined || update.botRemovedId !== undefined ||
       update.botRequest !== undefined || update.botChannels !== undefined || update.viewers !== undefined ||
       update.gitStatus !== undefined || update.mutedSessions !== undefined || update.agents !== undefined ||
-      update.workflowSuggestion !== undefined) {
+      update.workflowSuggestion !== undefined || update.discoveryEvent !== undefined) {
       this.flush();
       this.publish(update);
     }
