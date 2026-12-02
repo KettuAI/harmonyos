@@ -2,15 +2,17 @@
 // computers the account knows, ranked by what this device can do with them, with the
 // quick-connect button that starts the discovery pairing.
 
-import type { AccountComputer } from '@kettu/kit';
+import type { AccountComputer, HostSignal } from '@kettu/kit';
 import { AccountViewState, initialAccountState } from '@kettu/kit';
 import { ACCOUNT_STATE_KEY } from '../state/AccountState';
 import { ACCOUNT_COMPUTERS_KEY, AccountComputersState, emptyAccountComputers } from '../state/AccountComputers';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
-import { scaledFont } from '../theme/Typography';
-import { KettuIcon } from './KettuIcon';
+import { sessionStrings } from '../theme/SessionStrings';
+import { KettuType, scaledFont } from '../theme/Typography';
+import { ConnectionMark } from './ConnectionMark';
+import { HostMarkTile, platformDisplayName } from './HostIcon';
 
 @Component
 export struct AccountComputersSection {
@@ -20,7 +22,7 @@ export struct AccountComputersSection {
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
 
-  private platformLabel(computer: AccountComputer): string {
+  private platformRaw(computer: AccountComputer): string {
     if (computer.platform !== undefined && computer.platform.length > 0) {
       return computer.platform;
     }
@@ -30,79 +32,142 @@ export struct AccountComputersSection {
     return '';
   }
 
+  private unaddedComputers(): AccountComputer[] {
+    return this.devices.computers.filter((row: AccountComputer): boolean => row.state.kind !== 'added');
+  }
+
+  private signalOf(computer: AccountComputer): HostSignal {
+    return computer.state.kind === 'connect' ? 'connected' : 'offline';
+  }
+
+  private statusLine(computer: AccountComputer): string {
+    const os = platformDisplayName(this.platformRaw(computer));
+    if (computer.state.kind === 'connect') {
+      return os.length > 0 ? `${this.strings.hostsOnline} · ${os}` : this.strings.hostsOnline;
+    }
+    if (computer.state.kind === 'remoteOff') {
+      return this.strings.acctRemoteOff;
+    }
+    return this.strings.acctOffline;
+  }
+
   build() {
     Column() {
       if (this.account.status === 'signedIn' &&
         (this.devices.status === 'loading' || this.devices.status === 'unavailable' ||
-          this.devices.computers.some((row: AccountComputer): boolean => row.state.kind !== 'added'))) {
-        Column({ space: 8 }) {
-          Text(this.strings.acctDevicesTitle)
-            .fontSize(scaledFont(13, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink3)
-            .width('100%');
-
-          if (this.devices.status === 'loading') {
-            LoadingProgress().width(28).height(28);
-          } else if (this.devices.status === 'unavailable') {
-            Text(this.strings.acctUnreachable)
-              .fontSize(scaledFont(13, this.store.textSizeIndex))
-              .fontColor(this.palette.ink2);
-            Button(this.strings.retry)
-              .onClick(() => { void this.store.refreshDevices(); });
-          }
-
-          Column() {
-            ForEach(this.devices.computers, (computer: AccountComputer) => {
-              if (computer.state.kind !== 'added') {
-                Row({ space: 12 }) {
-                  Stack() {
-                    KettuIcon({ icon: 'computer', iconSize: 20, tint: this.palette.iconInk });
-                  }
-                  .width(24);
-                  Column({ space: 2 }) {
-                    Text(computer.name)
-                      .fontSize(scaledFont(15.5, this.store.textSizeIndex))
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor(this.palette.ink)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis });
-                    Text(this.platformLabel(computer))
-                      .fontSize(scaledFont(12, this.store.textSizeIndex))
-                      .fontColor(this.palette.ink3)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis });
-                  }
-                  .alignItems(HorizontalAlign.Start)
-                  .layoutWeight(1);
-
-                  if (computer.state.kind === 'connect') {
-                    Button(this.strings.acctConnect)
-                      .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor(this.palette.primaryInk)
-                      .padding({ left: 14, right: 14, top: 7, bottom: 7 })
-                      .backgroundColor(this.palette.primaryBg)
-                      .borderRadius(999)
-                      .onClick(() => {
-                        void this.store.pairWithComputer(computer);
-                      });
-                  } else {
-                    Text(computer.state.kind === 'remoteOff' ? this.strings.acctRemoteOff : this.strings.acctOffline)
-                      .fontSize(scaledFont(12, this.store.textSizeIndex))
-                      .fontColor(this.palette.ink3)
-                      .maxLines(2)
-                      .textAlign(TextAlign.End)
-                      .constraintSize({ maxWidth: '45%' });
-                  }
-                }
-                .width('100%')
-                .padding({ left: 12, right: 12, top: 11, bottom: 11 });
-              }
-            }, (computer: AccountComputer) => computer.id);
+          this.unaddedComputers().length > 0)) {
+        Column({ space: 0 }) {
+          Row({ space: 6 }) {
+            Text(this.strings.acctDevicesTitle)
+              .fontSize(scaledFont(KettuType.section.size, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink3);
+            if (this.unaddedComputers().length > 0) {
+              Text(`${this.unaddedComputers().length}`)
+                .fontSize(scaledFont(KettuType.section.size, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Regular)
+                .fontColor(this.palette.faint);
+            }
           }
           .width('100%')
-          .borderRadius(14)
+          .padding({ left: 14, right: 14, bottom: 7 });
+
+          Column() {
+            if (this.devices.status === 'loading') {
+              Row({ space: 10 }) {
+                LoadingProgress()
+                  .width(18)
+                  .height(18)
+                  .color(this.palette.ink3);
+                Text(sessionStrings(this.strings.language).loading)
+                  .fontSize(scaledFont(14, this.store.textSizeIndex))
+                  .fontColor(this.palette.ink3);
+              }
+              .width('100%')
+              .padding({ left: 14, right: 14, top: 14, bottom: 14 });
+            } else if (this.devices.status === 'unavailable') {
+              Row({ space: 12 }) {
+                Text(this.strings.acctUnreachable)
+                  .fontSize(scaledFont(14, this.store.textSizeIndex))
+                  .fontColor(this.palette.ink3)
+                  .layoutWeight(1);
+                Text(this.strings.retry)
+                  .fontSize(scaledFont(13, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink)
+                  .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                  .backgroundColor(this.palette.subtle)
+                  .borderRadius(8)
+                  .border({ width: 0.5, color: this.palette.line })
+                  .onClick(() => {
+                    void this.store.refreshDevices();
+                  });
+              }
+              .width('100%')
+              .padding({ left: 14, right: 14, top: 13, bottom: 13 });
+            }
+
+            ForEach(this.unaddedComputers(), (computer: AccountComputer, index: number) => {
+              if (index > 0 || this.devices.status === 'loading' || this.devices.status === 'unavailable') {
+                Divider()
+                  .color(this.palette.lineSubtle)
+                  .strokeWidth(0.5)
+                  .margin({ left: 66 });
+              }
+              Row({ space: 12 }) {
+                HostMarkTile({
+                  platform: this.platformRaw(computer),
+                  palette: this.palette,
+                  tileSize: 40,
+                  tileRadius: 11,
+                  iconSize: 20,
+                  dimmed: computer.state.kind !== 'connect',
+                });
+                Column({ space: 3 }) {
+                  Text(computer.name)
+                    .fontSize(scaledFont(16, this.store.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(computer.state.kind === 'connect' ? this.palette.ink : this.palette.ink2)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis });
+                  Row({ space: 6 }) {
+                    ConnectionMark({
+                      signal: this.signalOf(computer),
+                      palette: this.palette,
+                      dotSize: 8,
+                    });
+                    Text(this.statusLine(computer))
+                      .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                      .fontColor(computer.state.kind === 'connect' ? this.palette.ink2 : this.palette.ink3)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .layoutWeight(1);
+                  }
+                  .width('100%');
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1);
+
+                if (computer.state.kind === 'connect') {
+                  Button(this.strings.acctConnect)
+                    .height(32)
+                    .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.primaryInk)
+                    .padding({ left: 14, right: 14 })
+                    .backgroundColor(this.palette.primaryBg)
+                    .borderRadius(999)
+                    .onClick(() => {
+                      void this.store.pairWithComputer(computer);
+                    });
+                }
+              }
+              .width('100%')
+              .padding({ left: 14, right: 14, top: 12, bottom: 12 });
+            }, (computer: AccountComputer) => `${computer.id}/${computer.state.kind}/${computer.name}`);
+          }
+          .width('100%')
+          .borderRadius(18)
           .backgroundColor(this.palette.card)
           .border({ width: 0.5, color: this.palette.line })
           .clip(true);

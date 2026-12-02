@@ -36,7 +36,7 @@ export struct ConnectionMark {
     Column()
       .width(this.dotSize).height(this.dotSize).borderRadius(this.dotSize / 2)
       .backgroundColor(this.signal === 'offline' ? Color.Transparent : signalColor(this.signal, this.palette))
-      .border({ width: this.signal === 'offline' ? 1 : 0, color: signalColor(this.signal, this.palette) })
+      .border({ width: this.signal === 'offline' ? Math.max(1.2, this.dotSize * 0.2) : 0, color: signalColor(this.signal, this.palette) })
       .opacity(this.pulseOpacity)
       .accessibilityLevel('no');
   }

@@ -82,6 +82,35 @@ export interface KettuStrings {
   // Hosts
   hostsTitle: string;
   addComputer: string;
+  hostsOnline: string;
+  hostsOffline: string;
+  hostsAddRow: string;
+  hostsDaemonFooter: string;
+  hostsCantConnect: string;
+  hostsReconnect: string;
+  hostsDetails: string;
+  hostsLanHost: string;
+  hostsRelayRegion: string;
+  hostsRelayLabel: string;
+  hostsRunningSuffix: string;
+  hostsNeedsYouSuffix: string;
+  hostsProjectOne: string;
+  hostsProjectMany: string;
+  hostsSessionOne: string;
+  hostsSessionMany: string;
+  hostsSavedOne: string;
+  hostsSavedMany: string;
+  hostsMemLabel: string;
+  hostsSystemLabel: string;
+  hostsVersionLabel: string;
+  hostsRouteLabel: string;
+  hostsAddressLabel: string;
+  hostsLatencyLabel: string;
+  hostsRemoveFromDevice: string;
+  hostsRemoveConfirmTitle: string;
+  hostsRemoveConfirmBody: string;
+  hostsRemoveAction: string;
+  hostsRemoveFooter: string;
   connectionDirect: string;
   connectionRelay: string;
   connectionOffline: string;
@@ -449,6 +478,35 @@ const EN_STRINGS: KettuStrings = {
 
   hostsTitle: 'Computers',
   addComputer: 'Add computer',
+  hostsOnline: 'Online',
+  hostsOffline: 'Offline',
+  hostsAddRow: 'Add a computer…',
+  hostsDaemonFooter: 'Kettu must be running on the computer, as the app or as the daemon.',
+  hostsCantConnect: 'Can’t connect',
+  hostsReconnect: 'Reconnect',
+  hostsDetails: 'Details',
+  hostsLanHost: 'LAN · %s',
+  hostsRelayRegion: 'Kettu relay · %s',
+  hostsRelayLabel: 'Kettu relay',
+  hostsRunningSuffix: ' running',
+  hostsNeedsYouSuffix: ' needs you',
+  hostsProjectOne: ' project',
+  hostsProjectMany: ' projects',
+  hostsSessionOne: ' session',
+  hostsSessionMany: ' sessions',
+  hostsSavedOne: '1 session saved on this device',
+  hostsSavedMany: '%d sessions saved on this device',
+  hostsMemLabel: 'Mem',
+  hostsSystemLabel: 'System',
+  hostsVersionLabel: 'Kettu',
+  hostsRouteLabel: 'Connection',
+  hostsAddressLabel: 'Address',
+  hostsLatencyLabel: 'Latency',
+  hostsRemoveFromDevice: 'Remove from this device',
+  hostsRemoveConfirmTitle: 'Remove %s from this device?',
+  hostsRemoveConfirmBody: 'Its saved sessions leave this device. Sessions and settings on the computer stay, and you can pair again any time.',
+  hostsRemoveAction: 'Remove',
+  hostsRemoveFooter: 'Its saved copy here goes too. Sessions and settings on the computer stay.',
   connectionDirect: 'Direct LAN',
   connectionRelay: 'Encrypted Relay',
   connectionOffline: 'Offline',
@@ -802,6 +860,35 @@ const ZH_STRINGS: KettuStrings = {
 
   hostsTitle: '电脑',
   addComputer: '添加电脑',
+  hostsOnline: '在线',
+  hostsOffline: '离线',
+  hostsAddRow: '添加电脑…',
+  hostsDaemonFooter: '电脑上需要运行着 Kettu，App 或 daemon 都可以。',
+  hostsCantConnect: '无法连接',
+  hostsReconnect: '重新连接',
+  hostsDetails: '详情',
+  hostsLanHost: '内网 · %s',
+  hostsRelayRegion: 'Kettu 中继 · %s',
+  hostsRelayLabel: 'Kettu 中继',
+  hostsRunningSuffix: ' 个运行中',
+  hostsNeedsYouSuffix: ' 个等你处理',
+  hostsProjectOne: ' 个项目',
+  hostsProjectMany: ' 个项目',
+  hostsSessionOne: ' 个会话',
+  hostsSessionMany: ' 个会话',
+  hostsSavedOne: '此设备上保存了 1 个会话',
+  hostsSavedMany: '此设备上保存了 %d 个会话',
+  hostsMemLabel: '内存',
+  hostsSystemLabel: '系统',
+  hostsVersionLabel: 'Kettu 版本',
+  hostsRouteLabel: '连接方式',
+  hostsAddressLabel: '局域网地址',
+  hostsLatencyLabel: '延迟',
+  hostsRemoveFromDevice: '从此设备移除',
+  hostsRemoveConfirmTitle: '从此设备移除 %s？',
+  hostsRemoveConfirmBody: '保存在此设备上的会话副本会被清除，电脑上的会话和设置保持不变，随时可以重新配对。',
+  hostsRemoveAction: '移除',
+  hostsRemoveFooter: '此设备上的副本也会一并移除，电脑上的会话和设置保持不变。',
   connectionDirect: '局域网直连',
   connectionRelay: '端到端加密中继',
   connectionOffline: '离线',
