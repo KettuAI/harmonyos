@@ -3,7 +3,7 @@ import type {
   BotChannelBindingPatch, BotChannelConfigPatch, BotChannelTestResult, BotChannelView, BotDispatchParams, BotDraft,
   BotHostTarget, BotList, BotPairingCode, BotRequest, BotRoutineSummary, BotSendMainResult, BotView,
   BotWorkspaceFileContent, BotWorkspaceList, BuiltReportResult, ComputerAppChoice, ConfigChoice, ControlAskAnswer,
-  DeviceAccessChoice, DiffFile, DiffLine, ElicitationFormValue, GenUiStateMap, GitPanelChanges, GitPanelStatus,
+  DeviceAccessChoice, DiffFile, DiffLine, DiscoveryAnswerResult, DiscoveryRequestEvent, ElicitationFormValue, GenUiStateMap, GitPanelChanges, GitPanelStatus,
   LastRequest, MarketPublishDecision, MarketPublishVisibility, McpChangeDecision, OutputSpeed, OutputSpeedReading,
   OutputSpeedSample, OutputSpeedTotals, PermissionOption, PlanStep, ProblemReportOutcome, ProjectHooksChoice,
   ProjectMcpChoice, PromptCacheDrop, PromptCacheDropReason, PullRequestRef, QuestionAnswer, QuestionChoice,
@@ -22,8 +22,7 @@ import {
   REMOTE_ANSWER_DISCOVERY_METHOD,
   REMOTE_DISCOVERY_EVENT,
   REMOTE_PENDING_DISCOVERY_METHOD,
-} from '@kettu/kit';
-import type { DiscoveryAnswerResult, DiscoveryRequestEvent } from '@kettu/kit';
+} from './DiscoveryProtocol';
 import {
   encodeElicitationValues, extractWorkflowSuggestionId, parseAnsweredFields, parseAskedElicitation,
   parseControlAskEntry, parseControlNoteEntry, parseDeviceAccessEntry, parseFromDevice, parseGenUiEntry,

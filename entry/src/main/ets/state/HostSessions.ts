@@ -1,4 +1,4 @@
-import type { DiscoveryAnswerResult, DiscoveryRequestEvent } from '@kettu/kit';
+import type { DiscoveryAnswerResult, DiscoveryRequestEvent } from '../../../../../kettu_kit/src/main/ets/index';
 import { LiveSessions } from './LiveSessions';
 import type { LiveSessionRequest, LiveSessionUpdate } from './LiveSessions';
 

@@ -267,7 +267,7 @@ export struct PairingRequestSheet {
             Text(this.titleText())
               .fontSize(scaledFont(16.5, this.store.textSizeIndex))
               .lineHeight(scaledFont(22, this.store.textSizeIndex))
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(FontWeight.Bold)
               .fontColor(this.palette.ink)
               .maxLines(2)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -466,7 +466,7 @@ export struct PairingRequestSheet {
           }
           Text(this.submittingAction === 'allow' ? this.strings.discAllowing : this.strings.discAllow)
             .fontSize(scaledFont(KettuType.button.size, this.store.textSizeIndex))
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.primaryInk)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis });
