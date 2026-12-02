@@ -2,13 +2,14 @@ import type {
   ArtifactSummary,
   ConversationRow,
   GitPanelStatus,
+  OpenRequest,
   QuestionAnswer,
   QueuedMessage,
   SessionCommand,
   SessionConfig,
   SessionSummary,
 } from '@kettu/kit';
-import { findInLoadedEntries, isBooleanOption, rawSessionIdOf } from '@kettu/kit';
+import { dockOpenRequests, findInLoadedEntries, isBooleanOption, rawSessionIdOf } from '@kettu/kit';
 import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import type { AttachmentSource } from '../state/AttachmentPicker';
@@ -20,6 +21,7 @@ import type { UsageLimitsCardWindow } from '../state/UsageLimitsModel';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
+import { requestStrings } from '../theme/RequestStrings';
 import { scaledFont } from '../theme/Typography';
 import { ComposerBar } from '../components/ComposerBar';
 import { ContextSheet } from '../components/ContextSheet';
@@ -28,6 +30,7 @@ import { ComposerMenuLayer } from '../components/NewSessionComposer';
 import type { ComposerCardKind, ComposerGeometry } from '../components/NewSessionComposer';
 import { PlanStrip } from '../components/PlanStrip';
 import { RemoveWorktreeSheet } from '../components/RemoveWorktreeSheet';
+import { RequestDock } from '../components/RequestDock';
 import { RunStatusLine } from '../components/RunStatusLine';
 import { SessionBarMenuLayer } from '../components/SessionBarMenus';
 import type { SessionBarMenuKind, SessionPanelKind } from '../components/SessionBarMenus';
@@ -77,6 +80,7 @@ export struct SessionDetailPage {
   @State toastMessage: string = '';
   @State seenChangesKey: string = '';
   @State seenArtifactsCount: number = -1;
+  @State suppressedDockSignature: string = '';
 
   private scroller: Scroller = new Scroller();
   private scrollTimer: number = -1;
@@ -135,6 +139,7 @@ export struct SessionDetailPage {
     this.activeSheetKind = 'none';
     this.seenChangesKey = '';
     this.seenArtifactsCount = -1;
+    this.suppressedDockSignature = '';
     clearTimeout(this.findTimer);
     this.store.ensureSessionLimits?.(this.sessionId);
     this.syncPanelWatch();
@@ -533,6 +538,46 @@ export struct SessionDetailPage {
     return (this.store.activeThread.origin ?? this.store.activeSummary?.origin) === 'subagent';
   }
 
+  private pendingDockRequests(): OpenRequest[] {
+    return dockOpenRequests(
+      this.store.activeThread.entries,
+      this.store.workflowSuggestionsFor(this.sessionId),
+    );
+  }
+
+  private dockSignature(): string {
+    return this.pendingDockRequests().map((r: OpenRequest): string => r.id).join(',');
+  }
+
+  private isReplyingInstead(): boolean {
+    const sig = this.dockSignature();
+    return sig.length > 0 && this.suppressedDockSignature === sig;
+  }
+
+  private shouldShowRequestDock(): boolean {
+    if (this.hideComposer || this.isSubAgentSession()) return false;
+    if (this.store.activeThread.status === 'auth_required' || this.store.activeThread.heldOutside) return false;
+    if (this.store.activeHost?.signal === 'offline') return false;
+    if (this.pendingDockRequests().length === 0) return false;
+    return !this.isReplyingInstead();
+  }
+
+  private resolvedAgentId(): string {
+    return this.store.activeSummary?.agentId ?? this.store.activeThread.agentId ?? '';
+  }
+
+  private resolvedAgentName(): string {
+    const id = this.resolvedAgentId();
+    if (this.store.activeSummary !== undefined && this.store.activeSummary.agentName.length > 0) {
+      return this.store.activeSummary.agentName;
+    }
+    return this.store.agentNameForHost(this.resolvedHostId(), id);
+  }
+
+  private resolvedHostName(): string {
+    return this.store.activeHost?.name ?? this.store.activeSummary?.hostName ?? this.resolvedHostId();
+  }
+
   private parentSessionSummary(): SessionSummary | undefined {
     const fromStore = this.store.parentSummaryOf?.(this.sessionId);
     if (fromStore !== undefined) return fromStore;
@@ -653,8 +698,17 @@ export struct SessionDetailPage {
   }
 
   private isStoreBackedRow(row: ConversationRow): boolean {
-    const kind = row.entries[0]?.kind;
-    return kind === 'bot_dispatch' || kind === 'bot_handoff' || kind === 'bot_change' || kind === 'subagent';
+    const entry = row.entries[0];
+    if (entry === undefined) return false;
+    const kind = entry.kind;
+    if (kind === 'question') return entry.question !== undefined;
+    if (kind === 'tool') return entry.workflowSuggestionId !== undefined;
+    return kind === 'permission' || kind === 'elicitation' || kind === 'device_access' ||
+      kind === 'surface_access' || kind === 'host_request' || kind === 'control_ask' ||
+      kind === 'project_mcp' || kind === 'project_hooks' || kind === 'mcp_change' ||
+      kind === 'settings_change' || kind === 'memory' || kind === 'problem_report' ||
+      kind === 'market_publish' || kind === 'genui' ||
+      kind === 'bot_dispatch' || kind === 'bot_handoff' || kind === 'bot_change' || kind === 'subagent';
   }
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
@@ -723,19 +777,34 @@ export struct SessionDetailPage {
                   WorkLine({
                     keyId: row.id, entries: row.entries, times: this.store.toolTimes,
                     anchorId: `transcript:${encodeURIComponent(this.sessionId)}:${encodeURIComponent(row.id)}`,
-                    expandedKeys: this.expandedKeys, palette: this.palette, language: this.strings.language,
-                    textSizeIndex: this.store.textSizeIndex, onToggle: (id: string): void => this.toggle(id),
+                    expandedKeys: this.expandedKeys,
+                    online: this.store.readySession === this.sessionId &&
+                      this.store.activeHost?.connection !== 'offline',
+                    palette: this.palette, language: this.strings.language,
+                    textSizeIndex: this.store.textSizeIndex,
+                    onToggle: (id: string): void => this.toggle(id),
+                    onUndoMemory: (entryId: string): Promise<void> => this.store.undoMemory(this.sessionId, entryId),
                   });
                 } else if (this.isStoreBackedRow(row)) {
                   StoreThreadEntryView({
                     store: this.store,
                     sessionId: this.sessionId,
                     hostId: this.resolvedHostId(),
+                    hostName: this.resolvedHostName(),
+                    agentId: this.resolvedAgentId(),
+                    agentName: this.resolvedAgentName(),
+                    folder: this.resolvedFolder(),
+                    running: this.store.activeThread.status === 'running' || this.store.activeThread.status === 'awaiting_permission',
+                    answersInDock: this.shouldShowRequestDock(),
                     row, palette: this.palette, strings: this.strings, textSizeIndex: this.store.textSizeIndex,
                     anchorId: `transcript:${encodeURIComponent(this.sessionId)}:${encodeURIComponent(row.id)}`,
                     online: this.store.readySession === this.sessionId &&
                       this.store.activeHost?.connection !== 'offline',
                     isDark: this.isDark,
+                    onResolvePermission: (requestId: string, optionId: string, note?: string): Promise<void> =>
+                      this.store.resolvePermission(this.sessionId, requestId, optionId, note),
+                    onSubmitQuestion: (requestId: string, answers: QuestionAnswer[]): Promise<void> =>
+                      this.store.submitQuestion(this.sessionId, requestId, answers),
                     onOpenSession: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
                     onOpenBot: (hostId: string, botId: string): void => this.onOpenBot(hostId, botId),
                   });
@@ -744,12 +813,6 @@ export struct SessionDetailPage {
                     row, palette: this.palette, strings: this.strings, textSizeIndex: this.store.textSizeIndex,
                     anchorId: `transcript:${encodeURIComponent(this.sessionId)}:${encodeURIComponent(row.id)}`,
                     searchTarget: this.searchRowId === row.id,
-                    online: this.store.readySession === this.sessionId &&
-                      this.store.activeHost?.connection !== 'offline',
-                    onResolvePermission: (requestId: string, optionId: string, note?: string): Promise<void> =>
-                      this.store.resolvePermission(this.sessionId, requestId, optionId, note),
-                    onSubmitQuestion: (requestId: string, answers: QuestionAnswer[]): Promise<void> =>
-                      this.store.submitQuestion(this.sessionId, requestId, answers),
                   });
                 }
               }, (row: ConversationRow): string => `${row.id}:${row.revision}`);
@@ -826,7 +889,49 @@ export struct SessionDetailPage {
         } else if (this.store.activeThread.heldOutside) {
           Text(sessionStrings(this.strings.language).terminalHeld)
             .width('100%').padding(16).fontColor(this.palette.ink3).fontSize(scaledFont(14, this.store.textSizeIndex));
+        } else if (this.shouldShowRequestDock()) {
+          Column() {
+            RequestDock({
+              store: this.store,
+              sessionId: this.sessionId,
+              hostId: this.resolvedHostId(),
+              hostName: this.resolvedHostName(),
+              agentName: this.resolvedAgentName(),
+              folder: this.resolvedFolder(),
+              requests: this.pendingDockRequests(),
+              online: this.store.isLive(this.sessionId),
+              palette: this.palette,
+              lang: this.strings.language,
+              textSizeIndex: this.store.textSizeIndex,
+              isDark: this.isDark,
+              onReplyInstead: (): void => { this.suppressedDockSignature = this.dockSignature(); },
+            });
+          }
+          .width('100%')
+          .padding({ left: 10, right: 10, top: 4, bottom: 10 });
         } else if (!this.hideComposer && this.store.activeSummary !== undefined) {
+          if (this.isReplyingInstead()) {
+            Row({ space: 6 }) {
+              Column()
+                .width(7)
+                .height(7)
+                .borderRadius(3.5)
+                .backgroundColor(this.palette.attDot);
+              Text(requestStrings(this.strings.language).waitingForYou)
+                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                .fontColor(this.palette.ink2)
+                .layoutWeight(1);
+              Text(requestStrings(this.strings.language).backToRequest)
+                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.control)
+                .onClick((): void => { this.suppressedDockSignature = ''; });
+            }
+            .width('100%')
+            .padding({ left: 14, right: 14, top: 7, bottom: 7 })
+            .backgroundColor(this.palette.attTint)
+            .border({ width: { top: 0.5 }, color: this.palette.attRing });
+          }
           ComposerBar({
             editor: this.editor,
             session: this.store.activeSummary, thread: this.store.activeThread, host: this.store.activeHost,

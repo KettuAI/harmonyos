@@ -3,6 +3,7 @@ import type { DiffFile, ThreadEntry, WorkPart } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { sessionStrings, workCount, workVerb } from '../theme/SessionStrings';
+import { requestStrings } from '../theme/RequestStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { DiffBlock } from './DiffBlock';
 import { KettuIcon } from './KettuIcon';
@@ -36,8 +37,10 @@ export struct WorkLine {
   @Prop language: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
   @Prop expandedKeys: string[] = [];
+  @Prop online: boolean = true;
   times: ToolTimes = new ToolTimes();
   onToggle: (id: string) => void = () => {};
+  onUndoMemory: (entryId: string) => Promise<void> = async () => {};
   @State now: number = 0;
   private clock: number = -1;
 
@@ -158,6 +161,16 @@ export struct WorkLine {
           .fontSize(11).fontColor(this.palette.added);
         Text(`−${entry.tool.diffs.reduce((sum: number, diff: DiffFile): number => sum + diff.removed, 0)}`)
           .fontSize(11).fontColor(this.palette.removed);
+      }
+      if (entry.kind === 'memory' && entry.memoryWrite !== undefined &&
+        entry.memoryWrite.layer === 'project' && entry.memoryWrite.status === 'written' &&
+        entry.memoryWrite.undo !== undefined && this.online) {
+        Text(requestStrings(this.language).undo)
+          .fontSize(scaledFont(12, this.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.control)
+          .padding({ left: 6, right: 2, top: 2, bottom: 2 })
+          .onClick((): void => { void this.onUndoMemory(entry.id); });
       }
       if (this.entryTime(entry) !== undefined) {
         Text(`${compact ? '· ' : ''}${stepTime(this.entryTime(entry) ?? 0, this.language === 'zh-CN')}`)

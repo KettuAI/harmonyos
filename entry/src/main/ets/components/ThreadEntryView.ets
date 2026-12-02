@@ -1,16 +1,49 @@
 import { stepTime } from '@kettu/kit';
-import type { AttachmentRecord, ConversationRow, QuestionAnswer, QuestionResult } from '@kettu/kit';
+import type {
+  AttachmentRecord,
+  ComputerAppChoice,
+  ControlAskAnswer,
+  ConversationRow,
+  DeviceAccessChoice,
+  ElicitationFormValue,
+  GenUiStateMap,
+  MarketPublishDecision,
+  MarketPublishVisibility,
+  McpChangeDecision,
+  ProblemReportOutcome,
+  ProjectHooksChoice,
+  ProjectMcpChoice,
+  QuestionAnswer,
+  QuestionResult,
+  SettingsChangeDecision,
+  SiteAccessChoice,
+  SurfaceAccessChoice,
+  WorkflowSuggestionItem,
+  WorkflowSuggestionReply,
+} from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { scaledFont } from '../theme/Typography';
+import { ControlAskCard, ControlNoteDivider, DeviceAccessCard, HostRequestCard, SurfaceAccessCard } from './AccessRequestCards';
 import { ApprovalCard } from './ApprovalCard';
 import { BotChangeCard, BotDispatchCard, BotHandoffRow } from './BotThreadCards';
-import { KettuIcon } from './KettuIcon';
+import { ElicitationCard } from './ElicitationCards';
 import { MarkdownText } from './MarkdownText';
+import { PlanApprovalCard } from './PlanApprovalCard';
+import { ProblemReportCard, PublishCard } from './PublishReportCards';
 import { QuestionCard } from './QuestionCard';
 import { ThreadSubagentCard } from './SubagentViews';
+import {
+  McpChangeCard,
+  MemoryProposalCard,
+  PluginDenialLine,
+  ProjectHooksCard,
+  ProjectMcpCard,
+  SettingsChangeCard,
+} from './SystemRequestCards';
+import { GenUiCard, WorkflowSuggestionCard } from './WorkflowGenUiCards';
 
 @Component
 export struct ThreadEntryView {
@@ -20,11 +53,8 @@ export struct ThreadEntryView {
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
   @Prop textSizeIndex: number = 2;
-  @Prop online: boolean = true;
   @State expanded: boolean = false;
   @State canExpand: boolean = false;
-  onResolvePermission: (requestId: string, optionId: string, note?: string) => Promise<void> = async () => {};
-  onSubmitQuestion: (requestId: string, answers: QuestionAnswer[]) => Promise<void> = async () => {};
 
   aboutToAppear(): void { this.revealSearchHit(); }
 
@@ -92,15 +122,20 @@ export struct ThreadEntryView {
         MarkdownText({ blocks: this.row.markdown, palette: this.palette, language: this.strings.language,
           textSizeIndex: this.textSizeIndex });
         if (this.row.id === this.row.entries[0].id) this.Images();
-      } else if (this.row.entries[0].kind === 'permission' && this.row.entries[0].permission !== undefined) {
-        ApprovalCard({ request: this.row.entries[0].permission, palette: this.palette, strings: this.strings,
-          online: this.online, textSizeIndex: this.textSizeIndex,
-          onRespond: (requestId: string, optionId: string, note?: string): Promise<void> =>
-            this.onResolvePermission(requestId, optionId, note) });
-      } else if (this.row.entries[0].kind === 'question' && this.row.entries[0].question !== undefined) {
-        QuestionCard({ question: this.row.entries[0].question, palette: this.palette, strings: this.strings,
-          online: this.online, textSizeIndex: this.textSizeIndex,
-          onSubmit: (requestId: string, answers: QuestionAnswer[]): Promise<void> => this.onSubmitQuestion(requestId, answers) });
+      } else if (this.row.entries[0].kind === 'control_note' && this.row.entries[0].controlNote !== undefined) {
+        ControlNoteDivider({
+          entry: this.row.entries[0].controlNote,
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+        });
+      } else if (this.row.entries[0].kind === 'plugin_denial' && this.row.entries[0].pluginDenial !== undefined) {
+        PluginDenialLine({
+          entry: this.row.entries[0].pluginDenial,
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+        });
       } else if (this.row.entries[0].kind === 'turn_end') {
         Text(this.stopLabel()).fontColor(this.palette.threadFaint).fontSize(scaledFont(12, this.textSizeIndex));
       } else if (this.row.entries[0].kind === 'compaction') {
@@ -133,6 +168,12 @@ export struct StoreThreadEntryView {
   @ObjectLink store: AppStore;
   @Prop sessionId: string = '';
   @Prop hostId: string = '';
+  @Prop hostName: string = '';
+  @Prop agentId: string = '';
+  @Prop agentName: string = '';
+  @Prop folder: string = '';
+  @Prop running: boolean = false;
+  @Prop answersInDock: boolean = false;
   @Prop row: ConversationRow;
   @Prop anchorId: string = '';
   @Prop palette: ThemePalette;
@@ -140,12 +181,270 @@ export struct StoreThreadEntryView {
   @Prop textSizeIndex: number = 2;
   @Prop online: boolean = true;
   @Prop isDark: boolean = false;
+  onResolvePermission: (requestId: string, optionId: string, note?: string) => Promise<void> = async () => {};
+  onSubmitQuestion: (requestId: string, answers: QuestionAnswer[]) => Promise<void> = async () => {};
   onOpenSession: (fullSessionId: string) => void = () => {};
   onOpenBot: (hostId: string, botId: string) => void = () => {};
 
+  private workflowSuggestionFor(cardId: string): WorkflowSuggestionItem | undefined {
+    const list = this.store.workflowSuggestionsFor(this.sessionId);
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].id === cardId) return list[i];
+    }
+    return undefined;
+  }
+
   build() {
     Column({ space: 5 }) {
-      if (this.row.entries[0].kind === 'bot_dispatch' && this.row.entries[0].botDispatch !== undefined) {
+      if (this.row.entries[0].kind === 'permission' && this.row.entries[0].permission !== undefined) {
+        if (this.row.entries[0].permission.plan !== undefined) {
+          PlanApprovalCard({
+            request: this.row.entries[0].permission,
+            palette: this.palette,
+            strings: this.strings,
+            online: this.online,
+            answersInDock: this.answersInDock,
+            textSizeIndex: this.textSizeIndex,
+            onRespond: (requestId: string, optionId: string, note?: string): Promise<void> =>
+              this.onResolvePermission(requestId, optionId, note),
+          });
+        } else {
+          ApprovalCard({
+            request: this.row.entries[0].permission,
+            agentId: this.agentId,
+            agentName: this.agentName,
+            folder: this.folder,
+            palette: this.palette,
+            strings: this.strings,
+            online: this.online,
+            isDark: this.isDark,
+            answersInDock: this.answersInDock,
+            textSizeIndex: this.textSizeIndex,
+            onRespond: (requestId: string, optionId: string, note?: string): Promise<void> =>
+              this.onResolvePermission(requestId, optionId, note),
+          });
+        }
+      } else if (this.row.entries[0].kind === 'elicitation' && this.row.entries[0].permission !== undefined) {
+        ElicitationCard({
+          request: this.row.entries[0].permission,
+          palette: this.palette,
+          lang: this.strings.language,
+          online: this.online,
+          isDark: this.isDark,
+          answersInDock: this.answersInDock,
+          textSizeIndex: this.textSizeIndex,
+          onSubmitForm: (requestId: string, values: Record<string, ElicitationFormValue>): Promise<void> =>
+            this.store.submitElicitationForm(this.sessionId, requestId, values),
+          onRespondOption: (requestId: string, optionId: string): Promise<void> =>
+            this.onResolvePermission(requestId, optionId),
+        });
+      } else if (this.row.entries[0].kind === 'question' && this.row.entries[0].question !== undefined) {
+        QuestionCard({
+          question: this.row.entries[0].question,
+          agentId: this.agentId,
+          agentName: this.agentName,
+          palette: this.palette,
+          strings: this.strings,
+          online: this.online,
+          isDark: this.isDark,
+          textSizeIndex: this.textSizeIndex,
+          onSubmit: (requestId: string, answers: QuestionAnswer[]): Promise<void> => this.onSubmitQuestion(requestId, answers),
+        });
+      } else if (this.row.entries[0].kind === 'device_access' && this.row.entries[0].deviceAccess !== undefined) {
+        DeviceAccessCard({
+          entry: this.row.entries[0].deviceAccess,
+          agentId: this.agentId,
+          agentName: this.agentName,
+          running: this.running,
+          online: this.online,
+          answersInDock: this.answersInDock,
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+          isDark: this.isDark,
+          onAnswer: (entryId: string, decision: DeviceAccessChoice): Promise<void> =>
+            this.store.answerDeviceAccess(this.sessionId, entryId, decision),
+          onRevoke: (deviceId: string): Promise<void> =>
+            this.store.revokeDeviceAccess(this.sessionId, deviceId),
+        });
+      } else if (this.row.entries[0].kind === 'surface_access' && this.row.entries[0].surfaceAccess !== undefined) {
+        SurfaceAccessCard({
+          entry: this.row.entries[0].surfaceAccess,
+          running: this.running,
+          online: this.online,
+          answersInDock: this.answersInDock,
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+          isDark: this.isDark,
+          onAnswer: (entryId: string, decision: SurfaceAccessChoice): Promise<void> =>
+            this.store.answerSurfaceAccess(this.sessionId, entryId, decision),
+          onRevokeTerminal: (terminalId: string): Promise<void> =>
+            this.store.revokeTerminalAccess(this.sessionId, terminalId),
+        });
+      } else if (this.row.entries[0].kind === 'host_request' && this.row.entries[0].hostRequest !== undefined) {
+        HostRequestCard({
+          entry: this.row.entries[0].hostRequest,
+          agentId: this.agentId,
+          agentName: this.agentName,
+          hostName: this.hostName,
+          online: this.online,
+          answersInDock: this.answersInDock,
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+          isDark: this.isDark,
+          onAnswerSite: (entryId: string, decision: SiteAccessChoice): Promise<void> =>
+            this.store.answerBrowserOrigin(this.sessionId, entryId, decision),
+          onAnswerApp: (entryId: string, decision: ComputerAppChoice): Promise<void> =>
+            this.store.answerComputerApp(this.sessionId, entryId, decision),
+          onDeclineSetup: (entryId: string): Promise<void> =>
+            this.store.declineComputerSetup(this.sessionId, entryId),
+        });
+      } else if (this.row.entries[0].kind === 'control_ask' && this.row.entries[0].controlAsk !== undefined) {
+        ControlAskCard({
+          entry: this.row.entries[0].controlAsk,
+          hostName: this.hostName,
+          online: this.online,
+          answersInDock: this.answersInDock,
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+          isDark: this.isDark,
+          onAnswer: (entryId: string, outcome: ControlAskAnswer): Promise<void> =>
+            this.store.answerControlAsk(this.sessionId, entryId, outcome),
+        });
+      } else if (this.row.entries[0].kind === 'project_mcp' && this.row.entries[0].projectMcp !== undefined) {
+        ProjectMcpCard({
+          entry: this.row.entries[0].projectMcp,
+          agentName: this.agentName,
+          online: this.online,
+          answersInDock: this.answersInDock,
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+          isDark: this.isDark,
+          onAnswer: (entryId: string, decision: ProjectMcpChoice): Promise<void> =>
+            this.store.answerProjectMcp(this.sessionId, entryId, decision),
+        });
+      } else if (this.row.entries[0].kind === 'project_hooks' && this.row.entries[0].projectHooks !== undefined) {
+        ProjectHooksCard({
+          entry: this.row.entries[0].projectHooks,
+          online: this.online,
+          answersInDock: this.answersInDock,
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+          isDark: this.isDark,
+          onAnswer: (entryId: string, decision: ProjectHooksChoice): Promise<void> =>
+            this.store.answerProjectHooks(this.sessionId, entryId, decision),
+        });
+      } else if (this.row.entries[0].kind === 'mcp_change' && this.row.entries[0].mcpChange !== undefined) {
+        McpChangeCard({
+          entry: this.row.entries[0].mcpChange,
+          hostName: this.hostName,
+          online: this.online,
+          answersInDock: this.answersInDock,
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+          isDark: this.isDark,
+          onAnswer: (entryId: string, decision: McpChangeDecision): Promise<void> =>
+            this.store.answerMcpChange(this.sessionId, entryId, decision),
+          onUndo: (entryId: string): Promise<void> =>
+            this.store.undoMcpChange(this.sessionId, entryId),
+        });
+      } else if (this.row.entries[0].kind === 'settings_change' && this.row.entries[0].settingsChange !== undefined) {
+        SettingsChangeCard({
+          entry: this.row.entries[0].settingsChange,
+          hostName: this.hostName,
+          online: this.online,
+          answersInDock: this.answersInDock,
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+          isDark: this.isDark,
+          onAnswer: (entryId: string, decision: SettingsChangeDecision): Promise<void> =>
+            this.store.answerSettingsChange(this.sessionId, entryId, decision),
+          onUndo: (entryId: string): Promise<void> =>
+            this.store.undoSettingsChange(this.sessionId, entryId),
+        });
+      } else if (this.row.entries[0].kind === 'memory' && this.row.entries[0].memoryWrite !== undefined) {
+        MemoryProposalCard({
+          entry: this.row.entries[0].memoryWrite,
+          online: this.online,
+          answersInDock: this.answersInDock,
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+          isDark: this.isDark,
+          onAnswer: (entryId: string, remember: boolean): Promise<void> =>
+            this.store.answerMemory(this.sessionId, entryId, remember),
+        });
+      } else if (this.row.entries[0].kind === 'problem_report' && this.row.entries[0].problemReport !== undefined) {
+        ProblemReportCard({
+          entry: this.row.entries[0].problemReport,
+          hostName: this.hostName,
+          online: this.online,
+          answersInDock: this.answersInDock,
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+          isDark: this.isDark,
+          onSendReport: (entryId: string, description: string, errorText?: string): Promise<string> =>
+            this.store.submitProblemReport(this.sessionId, entryId, description, errorText),
+          onSkipReport: (entryId: string, outcome: ProblemReportOutcome): Promise<void> =>
+            this.store.answerReportOutcome(this.sessionId, entryId, outcome),
+        });
+      } else if (this.row.entries[0].kind === 'market_publish' && this.row.entries[0].marketPublish !== undefined) {
+        PublishCard({
+          entry: this.row.entries[0].marketPublish,
+          online: this.online,
+          answersInDock: this.answersInDock,
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+          isDark: this.isDark,
+          onAnswer: (
+            entryId: string,
+            decision: MarketPublishDecision,
+            visibility?: MarketPublishVisibility,
+            notes?: string,
+            handle?: string,
+          ): Promise<void> =>
+            this.store.answerPublish(this.sessionId, entryId, decision, visibility, notes, handle),
+        });
+      } else if (this.row.entries[0].kind === 'genui' && this.row.entries[0].genUi !== undefined) {
+        GenUiCard({
+          entry: this.row.entries[0].genUi,
+          online: this.online,
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+          isDark: this.isDark,
+          onSaveState: (entryId: string, state: GenUiStateMap): Promise<void> =>
+            this.store.genUiSaveState(this.sessionId, entryId, state),
+          onSubmitAction: (entryId: string, action: string, state: GenUiStateMap, label?: string, summary?: string): Promise<void> =>
+            this.store.genUiSubmit(this.sessionId, entryId, action, state, label, summary),
+          onDismiss: (entryId: string): Promise<void> =>
+            this.store.genUiDismiss(this.sessionId, entryId),
+          onPromote: (entryId: string): Promise<string | undefined> =>
+            this.store.genUiPromote(this.sessionId, entryId),
+        });
+      } else if (this.row.entries[0].kind === 'tool' && this.row.entries[0].workflowSuggestionId !== undefined &&
+        this.workflowSuggestionFor(this.row.entries[0].workflowSuggestionId) !== undefined) {
+        WorkflowSuggestionCard({
+          card: this.workflowSuggestionFor(this.row.entries[0].workflowSuggestionId)!,
+          online: this.online,
+          answersInDock: this.answersInDock,
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+          isDark: this.isDark,
+          onAnswer: (cardId: string, reply: WorkflowSuggestionReply): Promise<void> =>
+            this.store.answerWorkflowSuggestion(this.sessionId, cardId, reply),
+        });
+      } else if (this.row.entries[0].kind === 'bot_dispatch' && this.row.entries[0].botDispatch !== undefined) {
         BotDispatchCard({
           store: this.store,
           hostId: this.hostId,
@@ -172,6 +471,7 @@ export struct StoreThreadEntryView {
           hostId: this.hostId,
           entry: this.row.entries[0].botChange,
           online: this.online,
+          answersInDock: this.answersInDock,
           palette: this.palette,
           lang: this.strings.language,
           isDark: this.isDark,

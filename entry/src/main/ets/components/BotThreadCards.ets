@@ -23,6 +23,7 @@ import { scaledFont } from '../theme/Typography';
 import { BotAvatarView } from './BotAvatarView';
 import { BotRequestStatusPill, BotSourceBadge } from './BotBadges';
 import { KettuIcon } from './KettuIcon';
+import { RequestWaitingFooter } from './RequestCardParts';
 
 @Component
 export struct BotDispatchCard {
@@ -541,6 +542,7 @@ export struct BotChangeCard {
   @Prop hostId: string;
   @Prop entry: BotChangeEntry;
   @Prop online: boolean = true;
+  @Prop answersInDock: boolean = false;
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop isDark: boolean = false;
@@ -702,31 +704,42 @@ export struct BotChangeCard {
         .backgroundColor(this.palette.subtle)
         .borderRadius(12);
 
-        Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
+        if (!this.answersInDock) {
+          Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
 
-        Row({ space: 8 }) {
-          Button(botStrings(this.lang).dontAction)
-            .layoutWeight(1)
-            .height(38)
-            .fontSize(scaledFont(14, this.store.textSizeIndex))
-            .fontColor(this.palette.ink)
-            .backgroundColor(this.palette.subtle)
-            .borderRadius(10)
-            .enabled(this.online && this.busy.length === 0)
-            .onClick((): void => { void this.submit('decline'); });
+          Row({ space: 8 }) {
+            Button(botStrings(this.lang).dontAction)
+              .layoutWeight(1)
+              .height(38)
+              .fontSize(scaledFont(14, this.store.textSizeIndex))
+              .fontColor(this.palette.ink)
+              .backgroundColor(this.palette.subtle)
+              .borderRadius(10)
+              .enabled(this.online && this.busy.length === 0)
+              .onClick((): void => { void this.submit('decline'); });
 
-          Button(this.confirmTitle())
-            .layoutWeight(1)
-            .height(38)
-            .fontSize(scaledFont(14, this.store.textSizeIndex))
-            .fontColor(this.entry.action === 'delete' ? this.palette.dangerStrong : this.palette.primaryInk)
-            .backgroundColor(this.entry.action === 'delete' ? this.palette.dangerTint : this.palette.primaryBg)
-            .borderRadius(10)
-            .enabled(this.online && this.busy.length === 0)
-            .onClick((): void => { void this.submit('confirm'); });
+            Button(this.confirmTitle())
+              .layoutWeight(1)
+              .height(38)
+              .fontSize(scaledFont(14, this.store.textSizeIndex))
+              .fontColor(this.entry.action === 'delete' ? this.palette.dangerStrong : this.palette.primaryInk)
+              .backgroundColor(this.entry.action === 'delete' ? this.palette.dangerTint : this.palette.primaryBg)
+              .borderRadius(10)
+              .enabled(this.online && this.busy.length === 0)
+              .onClick((): void => { void this.submit('confirm'); });
+          }
+          .width('100%')
+          .padding(10);
+        } else {
+          Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
+          RequestWaitingFooter({
+            expiresAt: this.entry.expiresAt,
+            closes: true,
+            palette: this.palette,
+            lang: this.lang,
+            textSizeIndex: this.store.textSizeIndex,
+          });
         }
-        .width('100%')
-        .padding(10);
       }
       .width('100%')
       .backgroundColor(this.palette.card)

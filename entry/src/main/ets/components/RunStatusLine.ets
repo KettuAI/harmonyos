@@ -3,6 +3,7 @@ import type { SessionStatus, ThreadEntry } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { sessionStrings, workVerb } from '../theme/SessionStrings';
+import { requestStrings } from '../theme/RequestStrings';
 import { scaledFont } from '../theme/Typography';
 
 @Component
@@ -51,9 +52,24 @@ export struct RunStatusLine {
 
   private label(): string {
     const copy = sessionStrings(this.language);
+    const reqCopy = requestStrings(this.language);
     if (this.status === 'awaiting_permission') {
-      return this.entries.some((entry: ThreadEntry): boolean => entry.question !== undefined && !entry.question.submitted)
-        ? copy.ask : copy.approve;
+      for (let index = this.entries.length - 1; index >= 0; index--) {
+        const entry = this.entries[index];
+        if (entry.kind === 'control_ask' && entry.controlAsk !== undefined && entry.controlAsk.outcome === undefined) {
+          if (entry.controlAsk.step === 'sign_in') return reqCopy.waitingSignIn;
+          if (entry.controlAsk.step === 'code') return reqCopy.waitingCode;
+          if (entry.controlAsk.step === 'check') return reqCopy.waitingCheck;
+          return reqCopy.waitingStep;
+        }
+        if (entry.kind === 'question' && entry.question !== undefined && !entry.question.submitted) {
+          return copy.ask;
+        }
+        if (entry.kind === 'permission' && entry.permission?.plan !== undefined && entry.permission.resolvedOptionId === undefined) {
+          return reqCopy.planReady;
+        }
+      }
+      return copy.approve;
     }
     for (let index = this.entries.length - 1; index >= 0; index--) {
       const entry = this.entries[index];

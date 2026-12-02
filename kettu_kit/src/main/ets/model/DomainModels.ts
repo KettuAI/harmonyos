@@ -2,6 +2,27 @@
 
 import type { HostSignal } from '../protocol/HostLink';
 import type { BotChangeEntry, BotDispatchEntry, BotHandoffEntry, BotSessionRef } from './BotModels';
+import type {
+  AnsweredField,
+  AskedElicitation,
+  ControlAskEntry,
+  ControlNoteEntry,
+  DeviceAccessEntry,
+  FromDevice,
+  GenUiEntry,
+  HostRequestEntry,
+  MarketPublishEntry,
+  McpChangeEntry,
+  MemoryWriteEntry,
+  PendingElicitation,
+  PendingPlan,
+  PluginDenialEntry,
+  ProblemReportEntry,
+  ProjectHooksEntry,
+  ProjectMcpEntry,
+  SettingsChangeEntry,
+  SurfaceAccessEntry,
+} from './ThreadRequestModels';
 import type { PullRequestRef, SessionTaskRef } from './WorkflowModels';
 
 export type HostConnectionKind = 'direct' | 'relay' | 'offline';
@@ -227,6 +248,8 @@ export interface PermissionOption {
   label: string;
   kind?: string;
   tone: 'primary' | 'secondary' | 'danger';
+  description?: string;
+  preferred?: boolean;
   takesNote?: boolean;
 }
 
@@ -234,14 +257,29 @@ export interface PermissionRequest {
   requestId: string;
   sessionId: string;
   actionKind: 'execute' | 'edit' | 'review';
+  toolKind?: ToolKind;
   title: string;
   command?: string;
   filePath?: string;
+  rawInput?: string;
+  description?: string;
+  questionText?: string;
   summary: string;
   diff?: DiffFile;
+  diffs?: DiffFile[];
+  toolOutput?: string;
+  toolStatus?: ToolStatus;
+  plan?: PendingPlan;
+  planVersion?: number;
+  elicitation?: PendingElicitation;
+  askedElicitation?: AskedElicitation;
   options: PermissionOption[];
   resolvedOptionId?: string;
+  resultKind?: string;
   resultLabel?: string;
+  answeredNote?: string;
+  answeredDevice?: FromDevice;
+  answeredFields?: AnsweredField[];
 }
 
 export interface QuestionChoice {
@@ -251,6 +289,7 @@ export interface QuestionChoice {
 }
 
 export interface QuestionPrompt {
+  header?: string;
   prompt: string;
   multiSelect: boolean;
   choices: QuestionChoice[];
@@ -268,15 +307,20 @@ export interface QuestionResult {
   question: string;
   answer?: string;
   answered: boolean;
+  secret?: boolean;
 }
 
 export interface AgentQuestion extends QuestionPrompt {
   requestId: string;
   sessionId: string;
+  title?: string;
   selectedIds: string[];
   customAnswer?: string;
   submitted: boolean;
   prompts?: QuestionPrompt[];
+  answeredQuestions?: QuestionResult[];
+  answeredDevice?: FromDevice;
+  resultKind?: string;
 }
 
 export type ToolStatus = 'running' | 'pending' | 'done' | 'error' | 'cancelled';
@@ -297,8 +341,11 @@ export interface ToolStep {
   images?: string[];
 }
 
-export type ThreadEntryKind = 'user' | 'assistant' | 'thought' | 'tool' | 'permission' | 'question' | 'plan' |
-  'notice' | 'compaction' | 'turn_end' | 'subagent' | 'memory' | 'bot_dispatch' | 'bot_handoff' | 'bot_change' | 'unsupported';
+export type ThreadEntryKind = 'user' | 'assistant' | 'thought' | 'tool' | 'permission' | 'question' | 'elicitation' | 'plan' |
+  'notice' | 'compaction' | 'turn_end' | 'subagent' | 'memory' | 'device_access' | 'project_mcp' | 'project_hooks' |
+  'mcp_change' | 'host_request' | 'control_ask' | 'control_note' | 'settings_change' | 'surface_access' |
+  'problem_report' | 'market_publish' | 'plugin_denial' | 'genui' |
+  'bot_dispatch' | 'bot_handoff' | 'bot_change' | 'unsupported';
 
 export interface PlanStep {
   title: string;
@@ -344,6 +391,21 @@ export interface ThreadEntry {
   planSteps?: PlanStep[];
   planApproved?: boolean;
   subagent?: SubagentEntryInfo;
+  deviceAccess?: DeviceAccessEntry;
+  projectMcp?: ProjectMcpEntry;
+  projectHooks?: ProjectHooksEntry;
+  mcpChange?: McpChangeEntry;
+  hostRequest?: HostRequestEntry;
+  memoryWrite?: MemoryWriteEntry;
+  controlAsk?: ControlAskEntry;
+  controlNote?: ControlNoteEntry;
+  settingsChange?: SettingsChangeEntry;
+  surfaceAccess?: SurfaceAccessEntry;
+  problemReport?: ProblemReportEntry;
+  marketPublish?: MarketPublishEntry;
+  pluginDenial?: PluginDenialEntry;
+  genUi?: GenUiEntry;
+  workflowSuggestionId?: string;
   botDispatch?: BotDispatchEntry;
   botHandoff?: BotHandoffEntry;
   botChange?: BotChangeEntry;

@@ -1,0 +1,1219 @@
+// Pure TypeScript wire decoders & encoders for all in-session approval and interactive
+// request cards, mirroring KettuKit (ThreadEntry.swift, ThreadRequests.swift, SessionMcp.swift,
+// WorkflowSuggestion.swift, GenUiTypes.swift, HostClient+Requests.swift).
+
+import type {
+  AnsweredField,
+  AskedElicitation,
+  ComputerSetupStep,
+  ControlAskEntry,
+  ControlAskOutcome,
+  ControlAskStep,
+  ControlNoteEntry,
+  ControlSurface,
+  DeviceAccessAnswer,
+  DeviceAccessEntry,
+  ElicitationFormField,
+  ElicitationFormValue,
+  FormChoice,
+  FromDevice,
+  GenUiEntry,
+  GenUiFooterAction,
+  GenUiInteraction,
+  GenUiKvItem,
+  GenUiMode,
+  GenUiNode,
+  GenUiOption,
+  GenUiStatus,
+  GenUiSubmission,
+  GenUiTabItem,
+  GenUiTableColumn,
+  HostRequestAnswer,
+  HostRequestEntry,
+  MarketPublishAction,
+  MarketPublishAdds,
+  MarketPublishChange,
+  MarketPublishEntry,
+  MarketPublishFile,
+  MarketPublishOutcome,
+  MarketPublishProblem,
+  MarketPublishVisibility,
+  McpChangeAction,
+  McpChangeCheck,
+  McpChangeEntry,
+  McpChangeOutcome,
+  McpChangeServer,
+  McpChangeSwitch,
+  McpChangeTarget,
+  McpChangeValue,
+  MemoryAction,
+  MemoryDraft,
+  MemoryLayer,
+  MemoryStatus,
+  MemoryWriteEntry,
+  PendingElicitation,
+  PluginDenialEntry,
+  ProblemReportEntry,
+  ProblemReportOutcome,
+  ProjectHookSpec,
+  ProjectHooksAnswer,
+  ProjectHooksEntry,
+  ProjectMcpAnswer,
+  ProjectMcpEntry,
+  ProjectMcpItem,
+  ProjectMcpItemKind,
+  ProjectMcpServer,
+  QuestionResult,
+  SettingsChangeEntry,
+  SettingsChangeItem,
+  SettingsChangeOutcome,
+  SurfaceAccessAnswer,
+  SurfaceAccessEntry,
+  SurfaceAccessKind,
+  WorkflowSuggestionAnswer,
+  WorkflowSuggestionItem,
+  WorkflowSuggestionProgress,
+  WorkflowSuggestionPurpose,
+  WorkflowSuggestionSource,
+  WorkflowSuggestionStepPreview,
+  WorkflowSuggestionTool,
+} from '../../../../../kettu_kit/src/main/ets/index';
+
+type WireObject = Record<string, unknown>;
+
+function asObject(value: unknown): WireObject | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  return value as WireObject;
+}
+
+function asString(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+function asOptionalString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
+function asNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function asInt(value: unknown): number | undefined {
+  const n = asNumber(value);
+  return n !== undefined ? Math.round(n) : undefined;
+}
+
+function asStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (let i = 0; i < value.length; i++) {
+    if (typeof value[i] === 'string') out.push(value[i] as string);
+  }
+  return out;
+}
+
+export function parseFromDevice(value: unknown): FromDevice | undefined {
+  const obj = asObject(value);
+  if (obj === undefined) return undefined;
+  const id = asString(obj.id);
+  const name = asString(obj.name);
+  if (id.length === 0 && name.length === 0) return undefined;
+  return { id, name: name.length > 0 ? name : id };
+}
+
+// MARK: MCP Elicitation
+
+function parseFormChoices(value: unknown): FormChoice[] {
+  if (!Array.isArray(value)) return [];
+  const out: FormChoice[] = [];
+  for (let i = 0; i < value.length; i++) {
+    const obj = asObject(value[i]);
+    if (obj === undefined) continue;
+    const val = asString(obj.value);
+    const label = asString(obj.label) || val;
+    if (val.length > 0 || label.length > 0) out.push({ value: val, label });
+  }
+  return out;
+}
+
+function parseFormField(value: unknown): ElicitationFormField | undefined {
+  const obj = asObject(value);
+  if (obj === undefined) return undefined;
+  const key = asString(obj.key);
+  if (key.length === 0) return undefined;
+  const title = asString(obj.title) || key;
+  const description = asOptionalString(obj.description);
+  const required = obj.required === true;
+  const type = asString(obj.type);
+  if (type === 'text') {
+    return {
+      key,
+      title,
+      description,
+      required,
+      kind: 'text',
+      format: asOptionalString(obj.format),
+      minLength: asInt(obj.minLength),
+      maxLength: asInt(obj.maxLength),
+      defaultText: typeof obj.default === 'string' ? obj.default : undefined,
+    };
+  }
+  if (type === 'number') {
+    return {
+      key,
+      title,
+      description,
+      required,
+      kind: 'number',
+      integer: obj.integer === true,
+      minimum: asNumber(obj.minimum),
+      maximum: asNumber(obj.maximum),
+      defaultNumber: asNumber(obj.default),
+    };
+  }
+  if (type === 'boolean') {
+    return {
+      key,
+      title,
+      description,
+      required,
+      kind: 'boolean',
+      defaultBoolean: typeof obj.default === 'boolean' ? obj.default : undefined,
+    };
+  }
+  if (type === 'choice') {
+    return {
+      key,
+      title,
+      description,
+      required,
+      kind: 'choice',
+      choices: parseFormChoices(obj.choices),
+      defaultChoice: typeof obj.default === 'string' ? obj.default : undefined,
+    };
+  }
+  if (type === 'choices') {
+    return {
+      key,
+      title,
+      description,
+      required,
+      kind: 'choices',
+      choices: parseFormChoices(obj.choices),
+      minItems: asInt(obj.minItems),
+      maxItems: asInt(obj.maxItems),
+      defaultChoices: Array.isArray(obj.default) ? asStringArray(obj.default) : undefined,
+    };
+  }
+  return {
+    key,
+    title,
+    description,
+    required,
+    kind: 'unsupported',
+    unsupportedType: type || 'unknown',
+  };
+}
+
+export function parsePendingElicitation(value: unknown): PendingElicitation | undefined {
+  const obj = asObject(value);
+  if (obj === undefined) return undefined;
+  const kind = asString(obj.kind);
+  const server = asString(obj.server);
+  const message = asString(obj.message);
+  if (kind === 'form') {
+    if (server.length === 0) return undefined;
+    const rawFields = Array.isArray(obj.fields) ? obj.fields : [];
+    const fields: ElicitationFormField[] = [];
+    for (let i = 0; i < rawFields.length; i++) {
+      const parsed = parseFormField(rawFields[i]);
+      if (parsed !== undefined) fields.push(parsed);
+    }
+    return { kind: 'form', server, message, fields };
+  }
+  if (kind === 'url') {
+    const url = asString(obj.url);
+    if (server.length === 0 || url.length === 0) return undefined;
+    return { kind: 'url', server, message, url };
+  }
+  return { kind: 'other', server, message };
+}
+
+export function parseAskedElicitation(value: unknown): AskedElicitation | undefined {
+  const obj = asObject(value);
+  if (obj === undefined) return undefined;
+  const server = asString(obj.server);
+  const kind = asString(obj.kind);
+  if (server.length === 0 || kind.length === 0) return undefined;
+  return { server, kind, url: asOptionalString(obj.url) };
+}
+
+export function parseAnsweredFields(value: unknown): AnsweredField[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: AnsweredField[] = [];
+  for (let i = 0; i < value.length; i++) {
+    const obj = asObject(value[i]);
+    if (obj === undefined) continue;
+    out.push({ title: asString(obj.title), value: asString(obj.value) });
+  }
+  return out;
+}
+
+export function parseAnsweredQuestions(value: unknown): QuestionResult[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: QuestionResult[] = [];
+  for (let i = 0; i < value.length; i++) {
+    const obj = asObject(value[i]);
+    if (obj === undefined) continue;
+    out.push({
+      question: asString(obj.question),
+      answer: typeof obj.answer === 'string' ? obj.answer : undefined,
+      answered: obj.answered === true,
+      secret: obj.answered === true && obj.answer === undefined ? true : undefined,
+    });
+  }
+  return out;
+}
+
+export function encodeElicitationValues(values: Record<string, ElicitationFormValue>): WireObject {
+  const out: WireObject = {};
+  const keys = Object.keys(values);
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    const v = values[k];
+    if (v.kind === 'text' && v.text !== undefined) {
+      out[k] = v.text;
+    } else if (v.kind === 'number' && v.number !== undefined && Number.isFinite(v.number)) {
+      out[k] = Math.round(v.number) === v.number && Math.abs(v.number) < 9e15 ? Math.trunc(v.number) : v.number;
+    } else if (v.kind === 'bool' && v.bool !== undefined) {
+      out[k] = v.bool;
+    } else if (v.kind === 'list' && v.list !== undefined) {
+      out[k] = v.list.slice();
+    }
+  }
+  return out;
+}
+
+// MARK: Device Access
+
+export function parseDeviceAccessEntry(raw: WireObject): DeviceAccessEntry | undefined {
+  const id = asString(raw.id);
+  const deviceId = asString(raw.deviceId);
+  const deviceName = asString(raw.deviceName);
+  if (id.length === 0 || deviceId.length === 0) return undefined;
+  const rawDecision = asString(raw.decision);
+  let decision: DeviceAccessAnswer | undefined;
+  if (rawDecision === 'session' || rawDecision === 'always' || rawDecision === 'deny' || rawDecision === 'timeout') {
+    decision = rawDecision;
+  }
+  return {
+    id,
+    deviceId,
+    deviceName: deviceName.length > 0 ? deviceName : deviceId,
+    decision,
+    expiresAt: asNumber(raw.expiresAt),
+    revoked: raw.revoked === true ? true : undefined,
+    device: parseFromDevice(raw.device),
+  };
+}
+
+// MARK: Project MCP & Project Settings
+
+export function parseProjectMcpEntry(raw: WireObject): ProjectMcpEntry | undefined {
+  const id = asString(raw.id);
+  if (id.length === 0) return undefined;
+  const servers: ProjectMcpServer[] = [];
+  if (Array.isArray(raw.servers)) {
+    for (let i = 0; i < raw.servers.length; i++) {
+      const s = asObject(raw.servers[i]);
+      if (s === undefined) continue;
+      const name = asString(s.name);
+      const target = asString(s.target);
+      if (name.length > 0 || target.length > 0) servers.push({ name, target });
+    }
+  }
+  let items: ProjectMcpItem[] | undefined;
+  if (Array.isArray(raw.items)) {
+    items = [];
+    for (let i = 0; i < raw.items.length; i++) {
+      const it = asObject(raw.items[i]);
+      if (it === undefined) continue;
+      const rawKind = asString(it.kind);
+      const kind: ProjectMcpItemKind =
+        rawKind === 'hook' || rawKind === 'plugin' || rawKind === 'command' ||
+        rawKind === 'env' || rawKind === 'provider' || rawKind === 'setting'
+          ? rawKind : 'other';
+      items.push({ kind, target: asString(it.target) });
+    }
+  }
+  const files = Array.isArray(raw.files) ? asStringArray(raw.files) : undefined;
+  const selfRun = Array.isArray(raw.selfRun) ? asStringArray(raw.selfRun) : undefined;
+  const rawDecision = asString(raw.decision);
+  let decision: ProjectMcpAnswer | undefined;
+  if (rawDecision === 'use' || rawDecision === 'all' || rawDecision === 'skip' || rawDecision === 'timeout') {
+    decision = rawDecision;
+  }
+  return {
+    id,
+    servers,
+    items,
+    files,
+    selfRun,
+    notice: raw.notice === true ? true : undefined,
+    decision,
+    device: parseFromDevice(raw.device),
+  };
+}
+
+// MARK: Project Hooks
+
+export function parseProjectHooksEntry(raw: WireObject): ProjectHooksEntry | undefined {
+  const id = asString(raw.id);
+  if (id.length === 0) return undefined;
+  const hooks: ProjectHookSpec[] = [];
+  if (Array.isArray(raw.hooks)) {
+    for (let i = 0; i < raw.hooks.length; i++) {
+      const h = asObject(raw.hooks[i]);
+      if (h === undefined) continue;
+      hooks.push({ event: asString(h.event), target: asString(h.target) });
+    }
+  }
+  const rawDecision = asString(raw.decision);
+  let decision: ProjectHooksAnswer | undefined;
+  if (rawDecision === 'use' || rawDecision === 'all' || rawDecision === 'skip' || rawDecision === 'timeout') {
+    decision = rawDecision;
+  }
+  return {
+    id,
+    hooks,
+    decision,
+    device: parseFromDevice(raw.device),
+  };
+}
+
+// MARK: MCP Library Change
+
+function parseMcpChangeServer(value: unknown): McpChangeServer | undefined {
+  const obj = asObject(value);
+  if (obj === undefined) return undefined;
+  const serverId = asString(obj.serverId);
+  const name = asString(obj.name);
+  const title = asString(obj.title) || name;
+  const type = asString(obj.type);
+  const target = asString(obj.target);
+  if (serverId.length === 0 && name.length === 0) return undefined;
+  const values: McpChangeValue[] = [];
+  if (Array.isArray(obj.values)) {
+    for (let i = 0; i < obj.values.length; i++) {
+      const v = asObject(obj.values[i]);
+      if (v === undefined) continue;
+      const st = asString(v.state);
+      const state: 'reference' | 'unset' | 'fixed' =
+        st === 'reference' || st === 'unset' || st === 'fixed' ? st : 'fixed';
+      values.push({ name: asString(v.name), state, reference: asOptionalString(v.reference) });
+    }
+  }
+  const agents = Array.isArray(obj.agents) ? asStringArray(obj.agents) : undefined;
+  return {
+    serverId,
+    name,
+    title,
+    type,
+    transport: asOptionalString(obj.transport),
+    target,
+    oauth: typeof obj.oauth === 'boolean' ? obj.oauth : undefined,
+    values,
+    agents,
+  };
+}
+
+function parseMcpChangeSwitch(value: unknown): McpChangeSwitch | undefined {
+  const obj = asObject(value);
+  if (obj === undefined) return undefined;
+  const rawTarget = asObject(obj.target);
+  if (rawTarget === undefined) return undefined;
+  const tKind = asString(rawTarget.kind);
+  let target: McpChangeTarget | undefined;
+  if (tKind === 'server') target = { kind: 'server' };
+  else if (tKind === 'agent') target = { kind: 'agent', agentId: asString(rawTarget.agentId) };
+  else if (tKind === 'project') target = { kind: 'project', path: asString(rawTarget.path) };
+  else if (tKind === 'tool') target = { kind: 'tool', tool: asString(rawTarget.tool) };
+  if (target === undefined) return undefined;
+  return {
+    serverId: asString(obj.serverId),
+    title: asString(obj.title),
+    target,
+    from: obj.from === true,
+    to: obj.to === true,
+  };
+}
+
+function parseMcpChangeCheck(value: unknown): McpChangeCheck | undefined {
+  const obj = asObject(value);
+  if (obj === undefined) return undefined;
+  const st = asString(obj.state);
+  if (st === 'connected') return { state: 'connected', tools: asInt(obj.tools) ?? 0 };
+  if (st === 'needs-sign-in') return { state: 'needs-sign-in' };
+  if (st === 'project-only') return { state: 'project-only' };
+  if (st === 'error') return { state: 'error', reason: asString(obj.reason) };
+  return undefined;
+}
+
+export function parseMcpChangeEntry(raw: WireObject): McpChangeEntry | undefined {
+  const id = asString(raw.id);
+  const rawAction = asString(raw.action);
+  if (id.length === 0 || (rawAction !== 'add' && rawAction !== 'switch')) return undefined;
+  const action: McpChangeAction = rawAction;
+  const items: McpChangeSwitch[] = [];
+  if (Array.isArray(raw.items)) {
+    for (let i = 0; i < raw.items.length; i++) {
+      const parsed = parseMcpChangeSwitch(raw.items[i]);
+      if (parsed !== undefined) items.push(parsed);
+    }
+  }
+  const undoable = Array.isArray(raw.restore) && raw.restore.length > 0;
+  const expiresAt = asNumber(raw.expiresAt) ?? 0;
+  let outcome: McpChangeOutcome | undefined;
+  const rawOutcome = asObject(raw.outcome);
+  if (rawOutcome !== undefined) {
+    const kind = asString(rawOutcome.kind);
+    if (kind === 'done') {
+      outcome = {
+        kind: 'done',
+        check: parseMcpChangeCheck(rawOutcome.check),
+        undone: rawOutcome.undone === true,
+        stale: rawOutcome.stale === true,
+      };
+    } else if (kind === 'declined' || kind === 'expired' || kind === 'ended') {
+      outcome = { kind };
+    } else if (kind === 'failed') {
+      outcome = { kind: 'failed', message: asString(rawOutcome.message) };
+    } else {
+      return undefined;
+    }
+  }
+  return {
+    id,
+    action,
+    server: parseMcpChangeServer(raw.server),
+    items,
+    undoable,
+    expiresAt,
+    outcome,
+    device: parseFromDevice(raw.device),
+  };
+}
+
+// MARK: Host Request (browser_origin, computer_app, computer_setup)
+
+function parseSetupSteps(value: unknown): ComputerSetupStep[] {
+  if (!Array.isArray(value)) return [];
+  const out: ComputerSetupStep[] = [];
+  for (let i = 0; i < value.length; i++) {
+    const s = asString(value[i]);
+    if (s === 'enable' || s === 'accessibility' || s === 'screen-recording') out.push(s);
+  }
+  return out;
+}
+
+export function parseHostRequestEntry(kind: string, raw: WireObject): HostRequestEntry | undefined {
+  const id = asString(raw.id);
+  if (id.length === 0) return undefined;
+  let subjectKind: 'site' | 'app' | 'computer_setup';
+  let origin: string | undefined;
+  let appName: string | undefined;
+  if (kind === 'browser_origin') {
+    origin = asString(raw.origin);
+    if (origin.length === 0) return undefined;
+    subjectKind = 'site';
+  } else if (kind === 'computer_app') {
+    appName = asString(raw.appName);
+    if (appName.length === 0) return undefined;
+    subjectKind = 'app';
+  } else if (kind === 'computer_setup') {
+    subjectKind = 'computer_setup';
+  } else {
+    return undefined;
+  }
+  const rawAnswer = kind === 'computer_setup' ? asString(raw.outcome) : asString(raw.decision);
+  let answer: HostRequestAnswer | undefined;
+  if (rawAnswer.length > 0) {
+    if (rawAnswer === 'session' || rawAnswer === 'project' || rawAnswer === 'always' ||
+      rawAnswer === 'deny' || rawAnswer === 'timeout' || rawAnswer === 'ready' || rawAnswer === 'declined') {
+      answer = rawAnswer;
+    } else {
+      return undefined;
+    }
+  }
+  return {
+    id,
+    subjectKind,
+    origin,
+    appName,
+    answer,
+    device: parseFromDevice(raw.device),
+    expiresAt: asNumber(raw.expiresAt),
+    steps: parseSetupSteps(raw.steps),
+    done: parseSetupSteps(raw.done),
+  };
+}
+
+// MARK: Memory Write & Global Proposal
+
+export function parseMemoryWriteEntry(raw: WireObject): MemoryWriteEntry | undefined {
+  const id = asString(raw.id);
+  if (id.length === 0) return undefined;
+  const rawLayer = asString(raw.layer);
+  const rawAction = asString(raw.action);
+  const rawStatus = asString(raw.status);
+  const layer: MemoryLayer = rawLayer === 'global' ? 'global' : 'project';
+  const action: MemoryAction =
+    rawAction === 'update' || rawAction === 'forget' ? rawAction : 'remember';
+  const status: MemoryStatus =
+    rawStatus === 'undone' || rawStatus === 'proposed' || rawStatus === 'accepted' || rawStatus === 'declined'
+      ? rawStatus : 'written';
+  const rawDraft = asObject(raw.draft);
+  let draft: MemoryDraft | undefined;
+  if (rawDraft !== undefined) {
+    draft = {
+      title: asString(rawDraft.title),
+      description: asString(rawDraft.description),
+      body: asString(rawDraft.body),
+    };
+  }
+  const title = asString(raw.title) || asString(raw.summary) || (draft?.title ?? '');
+  return {
+    id,
+    layer,
+    action,
+    memoryId: asOptionalString(raw.memoryId),
+    title,
+    status,
+    undo: asOptionalString(raw.undo),
+    draft,
+    device: parseFromDevice(raw.device),
+  };
+}
+
+// MARK: Control Ask & Control Note
+
+function parseControlSurface(value: unknown): ControlSurface | undefined {
+  const s = asString(value);
+  if (s === 'browser' || s === 'device' || s === 'terminal' || s === 'computer') return s;
+  return undefined;
+}
+
+export function parseControlAskEntry(raw: WireObject): ControlAskEntry | undefined {
+  const id = asString(raw.id);
+  const surface = parseControlSurface(raw.surface);
+  if (id.length === 0 || surface === undefined) return undefined;
+  const rawStep = asString(raw.step);
+  const step: ControlAskStep =
+    rawStep === 'sign_in' || rawStep === 'code' || rawStep === 'check' ? rawStep : 'other';
+  const rawOutcome = asString(raw.outcome);
+  let outcome: ControlAskOutcome | undefined;
+  if (rawOutcome === 'done' || rawOutcome === 'skipped' || rawOutcome === 'ended') outcome = rawOutcome;
+  return {
+    id,
+    surface,
+    step,
+    target: asOptionalString(raw.target),
+    reason: asString(raw.reason),
+    outcome,
+    device: parseFromDevice(raw.device),
+  };
+}
+
+export function parseControlNoteEntry(raw: WireObject): ControlNoteEntry | undefined {
+  const id = asString(raw.id);
+  const surface = parseControlSurface(raw.surface);
+  if (id.length === 0 || surface === undefined) return undefined;
+  const event = asString(raw.event);
+  if (event === 'handed_back') {
+    return { id, surface, event: 'handed_back', durationMs: asNumber(raw.durationMs) ?? 0 };
+  }
+  if (event === 'paused') {
+    return { id, surface, event: 'paused', app: asString(raw.app) };
+  }
+  return undefined;
+}
+
+// MARK: Settings Change
+
+export function parseSettingsChangeEntry(raw: WireObject): SettingsChangeEntry | undefined {
+  const id = asString(raw.id);
+  if (id.length === 0 || !Array.isArray(raw.items)) return undefined;
+  const items: SettingsChangeItem[] = [];
+  for (let i = 0; i < raw.items.length; i++) {
+    const it = asObject(raw.items[i]);
+    if (it === undefined) continue;
+    const fromObj = asObject(it.from);
+    const toObj = asObject(it.to);
+    items.push({
+      id: asString(it.id),
+      place: asString(it.place),
+      name: asString(it.name),
+      from: { text: asString(fromObj?.text) },
+      to: { text: asString(toObj?.text) },
+      warning: asOptionalString(it.warning),
+      section: asString(it.section),
+      item: asOptionalString(it.item),
+      row: asString(it.row),
+    });
+  }
+  let outcome: SettingsChangeOutcome | undefined;
+  const rawOutcome = asObject(raw.outcome);
+  if (rawOutcome !== undefined) {
+    const kind = asString(rawOutcome.kind);
+    if (kind === 'changed') {
+      outcome = { kind: 'changed', undone: rawOutcome.undone === true, stale: rawOutcome.stale === true };
+    } else if (kind === 'declined' || kind === 'expired' || kind === 'ended') {
+      outcome = { kind };
+    } else if (kind === 'failed') {
+      outcome = { kind: 'failed', message: asString(rawOutcome.message) };
+    } else {
+      return undefined;
+    }
+  }
+  return {
+    id,
+    items,
+    asked: raw.asked === true,
+    expiresAt: asNumber(raw.expiresAt),
+    outcome,
+    device: parseFromDevice(raw.device),
+  };
+}
+
+// MARK: Surface Access
+
+export function parseSurfaceAccessEntry(raw: WireObject): SurfaceAccessEntry | undefined {
+  const id = asString(raw.id);
+  const rawSurface = asString(raw.surface);
+  if (id.length === 0 || (rawSurface !== 'terminal' && rawSurface !== 'browser')) return undefined;
+  const surface: SurfaceAccessKind = rawSurface;
+  const rawDecision = asString(raw.decision);
+  let decision: SurfaceAccessAnswer | undefined;
+  if (rawDecision === 'allow' || rawDecision === 'deny' || rawDecision === 'timeout') decision = rawDecision;
+  return {
+    id,
+    surface,
+    targetId: asString(raw.targetId),
+    targetName: asString(raw.targetName),
+    readOnly: raw.readOnly === true ? true : undefined,
+    rename: asOptionalString(raw.rename),
+    decision,
+    expiresAt: asNumber(raw.expiresAt),
+    revoked: raw.revoked === true ? true : undefined,
+    device: parseFromDevice(raw.device),
+  };
+}
+
+// MARK: Problem Report
+
+export function parseProblemReportEntry(raw: WireObject): ProblemReportEntry | undefined {
+  const id = asString(raw.id);
+  if (id.length === 0) return undefined;
+  let outcome: ProblemReportOutcome | undefined;
+  const rawOutcome = asObject(raw.outcome);
+  if (rawOutcome !== undefined) {
+    const kind = asString(rawOutcome.kind);
+    if (kind === 'sent') outcome = { kind: 'sent', reportId: asString(rawOutcome.reportId) };
+    else if (kind === 'saved') outcome = { kind: 'saved' };
+    else if (kind === 'skipped') outcome = { kind: 'skipped' };
+    else return undefined;
+  }
+  return {
+    id,
+    title: asString(raw.title),
+    details: asString(raw.details),
+    error: asOptionalString(raw.error),
+    outcome,
+    device: parseFromDevice(raw.device),
+  };
+}
+
+// MARK: Market Publish
+
+export function parseMarketPublishEntry(raw: WireObject): MarketPublishEntry | undefined {
+  const id = asString(raw.id);
+  const rawAction = asString(raw.action);
+  const itemObj = asObject(raw.item);
+  if (id.length === 0 || (rawAction !== 'publish' && rawAction !== 'unlist') || itemObj === undefined) {
+    return undefined;
+  }
+  const action: MarketPublishAction = rawAction;
+  const rawVis = asString(raw.visibility);
+  const visibility: MarketPublishVisibility =
+    rawVis === 'private' || rawVis === 'unlisted' ? rawVis : 'public';
+
+  const adds: MarketPublishAdds[] = [];
+  if (Array.isArray(raw.adds)) {
+    for (let i = 0; i < raw.adds.length; i++) {
+      const a = asObject(raw.adds[i]);
+      if (a === undefined) continue;
+      adds.push({ label: asString(a.label), items: asStringArray(a.items) });
+    }
+  }
+  const files: MarketPublishFile[] = [];
+  if (Array.isArray(raw.files)) {
+    for (let i = 0; i < raw.files.length; i++) {
+      const f = asObject(raw.files[i]);
+      if (f === undefined) continue;
+      files.push({ path: asString(f.path), size: asInt(f.size) ?? 0 });
+    }
+  }
+  let changes: MarketPublishChange[] | undefined;
+  if (Array.isArray(raw.changes)) {
+    changes = [];
+    for (let i = 0; i < raw.changes.length; i++) {
+      const ch = asObject(raw.changes[i]);
+      if (ch === undefined) continue;
+      changes.push({
+        status: asString(ch.status),
+        path: asString(ch.path),
+        added: asInt(ch.added),
+        removed: asInt(ch.removed),
+      });
+    }
+  }
+  let outcome: MarketPublishOutcome | undefined;
+  const rawOutcome = asObject(raw.outcome);
+  if (rawOutcome !== undefined) {
+    const kind = asString(rawOutcome.kind);
+    if (kind === 'publishing' || kind === 'unlisting' || kind === 'unlisted' ||
+      kind === 'later' || kind === 'expired' || kind === 'ended' || kind === 'interrupted') {
+      outcome = { kind };
+    } else if (kind === 'published') {
+      const handle = asString(rawOutcome.handle);
+      const version = asString(rawOutcome.version);
+      outcome = {
+        kind: rawOutcome.held === true ? 'held' : 'published',
+        handle,
+        version,
+      };
+    } else if (kind === 'failed') {
+      const problems: MarketPublishProblem[] = [];
+      if (Array.isArray(rawOutcome.problems)) {
+        for (let i = 0; i < rawOutcome.problems.length; i++) {
+          const p = asObject(rawOutcome.problems[i]);
+          if (p !== undefined) {
+            problems.push({ path: asOptionalString(p.path), message: asString(p.message) });
+          }
+        }
+      }
+      outcome = { kind: 'failed', message: asString(rawOutcome.message), problems };
+    } else {
+      return undefined;
+    }
+  }
+  const publisherObj = asObject(raw.publisher);
+  return {
+    id,
+    action,
+    item: {
+      name: asString(itemObj.name),
+      slug: asString(itemObj.slug),
+      kind: asString(itemObj.kind),
+      harness: asOptionalString(itemObj.harness),
+      description: asString(itemObj.description),
+    },
+    listingId: asOptionalString(raw.listingId),
+    version: asOptionalString(raw.version),
+    previous: asOptionalString(raw.previous),
+    installs: asInt(raw.installs) ?? 0,
+    visibility,
+    notes: typeof raw.notes === 'string' ? raw.notes : undefined,
+    adds,
+    runs: asStringArray(raw.runs),
+    manifest: asOptionalString(raw.manifest),
+    folder: asString(raw.folder),
+    files,
+    bytes: asInt(raw.bytes) ?? 0,
+    changes,
+    suggestedPublisher: asOptionalString(publisherObj?.suggested),
+    outcome,
+    device: parseFromDevice(raw.device),
+  };
+}
+
+// MARK: Plugin Denial
+
+export function parsePluginDenialEntry(raw: WireObject): PluginDenialEntry | undefined {
+  const id = asString(raw.id);
+  const plugin = asString(raw.plugin);
+  const request = asString(raw.request);
+  if (id.length === 0 || (plugin.length === 0 && request.length === 0)) return undefined;
+  return { id, plugin, request, reason: asString(raw.reason) };
+}
+
+// MARK: Workflow Suggestions
+
+const WORKFLOW_CARD_ID_RE = /\bwfs-[a-z2-7]{12}\b/;
+
+export function extractWorkflowSuggestionId(raw: WireObject, outputText: string): string | undefined {
+  const structured = asObject(raw.structured);
+  const suggestion = asObject(structured?.suggestion);
+  const direct = asString(suggestion?.id);
+  if (direct.length > 0) return direct;
+  if (outputText.includes('wfs-')) {
+    const match = WORKFLOW_CARD_ID_RE.exec(outputText);
+    if (match !== null) return match[0];
+  }
+  return undefined;
+}
+
+export function parseWorkflowSuggestion(value: unknown): WorkflowSuggestionItem | undefined {
+  const obj = asObject(value);
+  if (obj === undefined) return undefined;
+  const id = asString(obj.id);
+  const sessionId = asString(obj.sessionId);
+  if (id.length === 0 || sessionId.length === 0) return undefined;
+
+  const rawPurpose = asString(obj.purpose);
+  const purpose: WorkflowSuggestionPurpose =
+    rawPurpose === 'start' || rawPurpose === 'save' ? rawPurpose : 'unknown';
+
+  const rawSource = asObject(obj.source);
+  const sourceKind = asString(rawSource?.kind);
+  const source: WorkflowSuggestionSource =
+    sourceKind === 'library'
+      ? { kind: 'library', workflowId: asString(rawSource?.workflowId) }
+      : sourceKind === 'marketplace'
+        ? {
+            kind: 'marketplace',
+            listingId: asString(rawSource?.listingId),
+            version: asString(rawSource?.version),
+            handle: asString(rawSource?.handle),
+            slug: asString(rawSource?.slug),
+            official: rawSource?.official === true,
+            installs: asInt(rawSource?.installs),
+          }
+        : sourceKind === 'draft'
+          ? { kind: 'draft', draftId: asString(rawSource?.draftId) }
+          : { kind: 'unknown' };
+
+  const wfObj = asObject(obj.workflow);
+  const workflowName = asString(wfObj?.name) || asString(obj.title) || id;
+  const workflowDescription = asOptionalString(wfObj?.description);
+  const steps: WorkflowSuggestionStepPreview[] = [];
+  if (Array.isArray(wfObj?.steps)) {
+    for (let i = 0; i < wfObj.steps.length; i++) {
+      const st = asObject(wfObj.steps[i]);
+      if (st === undefined) continue;
+      steps.push({
+        id: asString(st.id) || String(i),
+        title: asString(st.title) || asString(st.name) || asString(st.id),
+        role: asOptionalString(st.role),
+      });
+    }
+  }
+
+  const tools: WorkflowSuggestionTool[] = [];
+  if (Array.isArray(obj.tools)) {
+    for (let i = 0; i < obj.tools.length; i++) {
+      const t = asObject(obj.tools[i]);
+      if (t === undefined) continue;
+      tools.push({
+        kind: asString(t.kind),
+        ref: asString(t.ref),
+        title: asString(t.title) || asString(t.ref),
+        description: asOptionalString(t.description),
+        setup: asString(t.setup) || 'none',
+      });
+    }
+  }
+
+  const factsObj = asObject(obj.facts);
+  const rawAnswer = asObject(obj.answer);
+  const ansKind = asString(rawAnswer?.kind);
+  const parseProgress = (rawItems: unknown): WorkflowSuggestionProgress[] => {
+    if (!Array.isArray(rawItems)) return [];
+    const list: WorkflowSuggestionProgress[] = [];
+    for (let i = 0; i < rawItems.length; i++) {
+      const p = asObject(rawItems[i]);
+      if (p === undefined) continue;
+      const item = asObject(p.item);
+      const ik = asString(item?.kind);
+      let itemKind: WorkflowSuggestionProgress['itemKind'] = 'unknown';
+      let title = '';
+      let detail: string | undefined;
+      if (ik === 'connected') {
+        itemKind = 'connected';
+        title = asString(item?.title) || asString(item?.ref);
+      } else if (ik === 'add') {
+        itemKind = 'add';
+        title = asString(item?.name);
+        detail = asOptionalString(item?.version);
+      } else if (ik === 'install') {
+        itemKind = 'install';
+        title = asString(item?.title) || asString(item?.ref);
+        detail = asOptionalString(item?.tool);
+      } else if (ik === 'start') {
+        itemKind = 'start';
+        title = asString(item?.step);
+      }
+      const st = asString(p.state);
+      const state: WorkflowSuggestionProgress['state'] =
+        st === 'waiting' || st === 'running' || st === 'done' || st === 'failed' ? st : 'unknown';
+      list.push({ itemKind, title, detail, state, error: asOptionalString(p.error) });
+    }
+    return list;
+  };
+
+  let answer: WorkflowSuggestionAnswer = { kind: 'unknown' };
+  if (ansKind === 'waiting' || ansKind === 'declined' || ansKind === 'not_saved') {
+    answer = { kind: ansKind };
+  } else if (ansKind === 'starting' || ansKind === 'failed') {
+    answer = { kind: ansKind, items: parseProgress(rawAnswer?.items) };
+  } else if (ansKind === 'started') {
+    answer = { kind: 'started', taskId: asString(rawAnswer?.taskId), items: parseProgress(rawAnswer?.items) };
+  } else if (ansKind === 'saved') {
+    answer = { kind: 'saved', workflowId: asString(rawAnswer?.workflowId) };
+  }
+
+  return {
+    id,
+    sessionId,
+    purpose,
+    source,
+    workflowName,
+    workflowDescription,
+    steps,
+    hash: asString(obj.hash),
+    approves: obj.approves === true,
+    task: asString(obj.task),
+    title: asOptionalString(obj.title),
+    pace: asString(obj.pace) || 'balanced',
+    paceReason: asOptionalString(obj.paceReason),
+    agentId: asString(obj.agentId),
+    tools,
+    facts: {
+      pastMs: asNumber(factsObj?.pastMs),
+      runs: asInt(factsObj?.runs) ?? 0,
+      worktree: typeof factsObj?.worktree === 'boolean' ? factsObj.worktree : undefined,
+    },
+    answer,
+    device: parseFromDevice(obj.device),
+    createdAt: asNumber(obj.createdAt) ?? 0,
+  };
+}
+
+// MARK: GenUI
+
+function parseGenUiOptions(value: unknown): GenUiOption[] {
+  if (!Array.isArray(value)) return [];
+  const out: GenUiOption[] = [];
+  for (let i = 0; i < value.length; i++) {
+    const o = asObject(value[i]);
+    if (o !== undefined) {
+      const val = asString(o.value);
+      out.push({ value: val, label: asString(o.label) || val, description: asOptionalString(o.description) });
+    } else if (typeof value[i] === 'string') {
+      const s = value[i] as string;
+      out.push({ value: s, label: s });
+    }
+  }
+  return out;
+}
+
+function parseGenUiNode(value: unknown, depth: number = 0): GenUiNode | undefined {
+  if (depth > 16) return undefined;
+  const obj = asObject(value);
+  if (obj === undefined) return undefined;
+  const type = asString(obj.type);
+  if (type.length === 0) return undefined;
+
+  let children: GenUiNode[] | undefined;
+  if (Array.isArray(obj.children)) {
+    children = [];
+    for (let i = 0; i < obj.children.length; i++) {
+      const c = parseGenUiNode(obj.children[i], depth + 1);
+      if (c !== undefined) children.push(c);
+    }
+  }
+
+  let tableColumns: GenUiTableColumn[] | undefined;
+  let tableRows: Record<string, string>[] | undefined;
+  if (Array.isArray(obj.columns)) {
+    tableColumns = [];
+    for (let i = 0; i < obj.columns.length; i++) {
+      const col = asObject(obj.columns[i]);
+      if (col !== undefined) {
+        const key = asString(col.key) || String(i);
+        tableColumns.push({ key, label: asString(col.label) || key });
+      } else if (typeof obj.columns[i] === 'string') {
+        const s = obj.columns[i] as string;
+        tableColumns.push({ key: s, label: s });
+      }
+    }
+  }
+  if (Array.isArray(obj.rows)) {
+    tableRows = [];
+    for (let i = 0; i < obj.rows.length; i++) {
+      const row = asObject(obj.rows[i]);
+      if (row !== undefined) {
+        const rec: Record<string, string> = {};
+        const keys = Object.keys(row);
+        for (let k = 0; k < keys.length; k++) {
+          const val = row[keys[k]];
+          rec[keys[k]] = val === null || val === undefined ? '' : String(val);
+        }
+        tableRows.push(rec);
+      } else if (Array.isArray(obj.rows[i]) && tableColumns !== undefined) {
+        const arr = obj.rows[i] as unknown[];
+        const rec: Record<string, string> = {};
+        for (let c = 0; c < tableColumns.length; c++) {
+          const val = arr[c];
+          rec[tableColumns[c].key] = val === null || val === undefined ? '' : String(val);
+        }
+        tableRows.push(rec);
+      }
+    }
+  }
+
+  let kvItems: GenUiKvItem[] | undefined;
+  if (Array.isArray(obj.items)) {
+    kvItems = [];
+    for (let i = 0; i < obj.items.length; i++) {
+      const it = asObject(obj.items[i]);
+      if (it === undefined) continue;
+      kvItems.push({
+        label: asString(it.label) || asString(it.key),
+        value: asString(it.value),
+        mono: it.mono === true ? true : undefined,
+      });
+    }
+  }
+
+  let tabs: GenUiTabItem[] | undefined;
+  if (Array.isArray(obj.tabs)) {
+    tabs = [];
+    for (let i = 0; i < obj.tabs.length; i++) {
+      const t = asObject(obj.tabs[i]);
+      if (t === undefined) continue;
+      const tabChildren: GenUiNode[] = [];
+      const rawTabChildren = Array.isArray(t.children) ? t.children : Array.isArray(t.body) ? t.body : [];
+      for (let j = 0; j < rawTabChildren.length; j++) {
+        const parsed = parseGenUiNode(rawTabChildren[j], depth + 1);
+        if (parsed !== undefined) tabChildren.push(parsed);
+      }
+      tabs.push({
+        id: asString(t.id) || String(i),
+        label: asString(t.label) || asString(t.title) || String(i + 1),
+        children: tabChildren,
+      });
+    }
+  }
+
+  return {
+    type,
+    id: asOptionalString(obj.id),
+    bind: asOptionalString(obj.bind) ?? asOptionalString(obj.stateKey) ?? asOptionalString(obj.name),
+    label: asOptionalString(obj.label),
+    text: asOptionalString(obj.text) ?? asOptionalString(obj.content) ?? asOptionalString(obj.markdown),
+    title: asOptionalString(obj.title),
+    subtitle: asOptionalString(obj.subtitle),
+    description: asOptionalString(obj.description),
+    placeholder: asOptionalString(obj.placeholder),
+    tone: asOptionalString(obj.tone) ?? asOptionalString(obj.severity),
+    action: asOptionalString(obj.action) ?? asOptionalString(obj.onClick),
+    variant: asOptionalString(obj.variant),
+    value: typeof obj.value === 'string' || typeof obj.value === 'number' ? String(obj.value) : undefined,
+    code: asOptionalString(obj.code),
+    language: asOptionalString(obj.language),
+    min: asNumber(obj.min),
+    max: asNumber(obj.max),
+    step: asNumber(obj.step),
+    gap: asNumber(obj.gap),
+    columns: typeof obj.columns === 'number' ? obj.columns : undefined,
+    rows: typeof obj.rows === 'number' ? obj.rows : undefined,
+    options: Array.isArray(obj.options) ? parseGenUiOptions(obj.options) : undefined,
+    tableColumns,
+    tableRows,
+    kvItems,
+    tabs,
+    children,
+    disabled: obj.disabled === true ? true : undefined,
+    required: obj.required === true ? true : undefined,
+    progress: asNumber(obj.value) ?? asNumber(obj.progress),
+  };
+}
+
+export function parseGenUiEntry(raw: WireObject): GenUiEntry | undefined {
+  const id = asString(raw.id);
+  const title = asString(raw.title);
+  if (id.length === 0) return undefined;
+  const rawMode = asString(raw.mode);
+  const mode: GenUiMode = rawMode === 'html' ? 'html' : 'spec';
+  const rawInteraction = asString(raw.interaction);
+  const interaction: GenUiInteraction = rawInteraction === 'blocking' ? 'blocking' : 'passive';
+  const rawStatus = asString(raw.status);
+  const status: GenUiStatus =
+    rawStatus === 'waiting' || rawStatus === 'submitted' || rawStatus === 'dismissed' ||
+    rawStatus === 'expired' || rawStatus === 'active'
+      ? rawStatus : (interaction === 'blocking' ? 'waiting' : 'active');
+
+  const specObj = asObject(raw.spec);
+  let specBody: GenUiNode[] | undefined;
+  if (Array.isArray(specObj?.body)) {
+    specBody = [];
+    for (let i = 0; i < specObj.body.length; i++) {
+      const node = parseGenUiNode(specObj.body[i]);
+      if (node !== undefined) specBody.push(node);
+    }
+  }
+  const footerObj = asObject(specObj?.footer);
+  let specFooterActions: GenUiFooterAction[] | undefined;
+  if (Array.isArray(footerObj?.actions)) {
+    specFooterActions = [];
+    for (let i = 0; i < footerObj.actions.length; i++) {
+      const a = asObject(footerObj.actions[i]);
+      if (a === undefined) continue;
+      const action = asString(a.action) || asString(a.id) || 'submit';
+      const label = asString(a.label) || action;
+      specFooterActions.push({
+        id: asOptionalString(a.id),
+        action,
+        label,
+        variant: asOptionalString(a.variant),
+        summary: asOptionalString(a.summary),
+      });
+    }
+  }
+
+  let submission: GenUiSubmission | undefined;
+  const subObj = asObject(raw.submission);
+  if (subObj !== undefined) {
+    submission = {
+      action: asString(subObj.action),
+      label: asOptionalString(subObj.label),
+      summary: asOptionalString(subObj.summary),
+      submittedAt: asNumber(subObj.submittedAt),
+    };
+  }
+
+  const stateObj = asObject(raw.state) ?? {};
+  const initialStateObj = asObject(raw.initialState) ?? stateObj;
+
+  return {
+    id,
+    title: title.length > 0 ? title : 'Interactive card',
+    mode,
+    interaction,
+    status,
+    specSubtitle: asOptionalString(specObj?.subtitle),
+    specBody,
+    specFooterHint: asOptionalString(footerObj?.hint),
+    specFooterActions,
+    html: asOptionalString(raw.html),
+    fallbackMarkdown: asOptionalString(raw.fallbackMarkdown),
+    stateJson: JSON.stringify(stateObj),
+    initialStateJson: JSON.stringify(initialStateObj),
+    submission,
+    artifactId: asOptionalString(raw.artifactId),
+    device: parseFromDevice(raw.device),
+    expiresAt: asNumber(raw.expiresAt),
+    height: asInt(raw.height),
+  };
+}

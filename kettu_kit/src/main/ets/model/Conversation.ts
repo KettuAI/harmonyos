@@ -22,7 +22,10 @@ export function workKind(entry: ThreadEntry): ToolKind {
 }
 
 function groupable(entry: ThreadEntry): boolean {
-  return entry.kind === 'tool' || entry.kind === 'thought' || entry.kind === 'memory';
+  if (entry.kind === 'tool') return entry.workflowSuggestionId === undefined;
+  if (entry.kind === 'thought') return true;
+  if (entry.kind === 'memory') return entry.memoryWrite?.layer !== 'global';
+  return false;
 }
 
 interface ReplyPart {

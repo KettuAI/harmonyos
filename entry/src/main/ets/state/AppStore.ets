@@ -26,25 +26,40 @@ import {
   buildHarmonyHello,
   buildHomeGroups,
   buildPreferMessage,
+  ComputerAppChoice,
+  ControlAskAnswer,
   ConversationRow,
   ConversationRows,
+  DeviceAccessChoice,
   dialAccountHost,
   directSubagents,
+  ElicitationFormValue,
+  GenUiStateMap,
   GitPanelStatus,
   HarmonyTransportDialer,
   HostSummary,
   HostRelay,
   HostSignal,
   KnownHostRef,
+  MarketPublishDecision,
+  MarketPublishVisibility,
+  McpChangeDecision,
   ownRelayEndpoint,
   PairedHost,
   ParentSubSessionStats,
   partitionHostSessions,
+  ProblemReportOutcome,
+  ProjectHooksChoice,
+  ProjectMcpChoice,
   decodeBase64Url,
   encodeBase64Url,
   rawSessionIdOf,
+  ReportContext,
+  SettingsChangeDecision,
+  SiteAccessChoice,
   sortBotsHomeOrder,
   SubSessionIndex,
+  SurfaceAccessChoice,
   utf8Encode,
   HostConnectionKind,
   parsePairingLink,
@@ -64,6 +79,8 @@ import {
   TaskSummary,
   TaskViewSummary,
   ToolTimes,
+  WorkflowSuggestionItem,
+  WorkflowSuggestionReply,
   WorktreeInspection,
 } from '@kettu/kit';
 import { accountSession } from './AccountState';
@@ -253,6 +270,7 @@ export class AppStore {
   artifactsRevision: number = 0;
   sessionTerminalsByHost: Record<string, HostTerminalInfo[]> = {};
   sessionDevicesByHost: Record<string, HostMobileDevice[]> = {};
+  workflowSuggestionsBySession: Record<string, WorkflowSuggestionItem[]> = {};
   private gitPanelWatches: Map<string, number> = new Map();
 
   private async readSharing(hostId: string): Promise<void> {
@@ -1390,14 +1408,291 @@ export class AppStore {
     }
   }
 
+  private async callSessionRequest(sessionId: string, target: LiveSessionTarget, request: LiveSessionRequest): Promise<boolean> {
+    this.clearIssue(sessionId);
+    try {
+      await target.client.call(request);
+      return true;
+    } catch (error) {
+      const code = (error as HostCallError)?.code;
+      if (code === 'not_found') return true;
+      this.issue(sessionId, 'action');
+      return false;
+    }
+  }
+
   async resolvePermission(sessionId: string, requestId: string, optionId: string, note?: string): Promise<void> {
     const target = this.target(sessionId);
-    if (target !== undefined) await this.call(sessionId, target, target.client.wire.respond(target.id, requestId, optionId, note));
+    if (target !== undefined) await this.callSessionRequest(sessionId, target, target.client.wire.respond(target.id, requestId, optionId, note));
   }
 
   async submitQuestion(sessionId: string, requestId: string, answers: QuestionAnswer[]): Promise<void> {
     const target = this.target(sessionId);
-    if (target !== undefined) await this.call(sessionId, target, target.client.wire.answer(target.id, requestId, answers));
+    if (target !== undefined) await this.callSessionRequest(sessionId, target, target.client.wire.answer(target.id, requestId, answers));
+  }
+
+  async submitElicitationForm(sessionId: string, requestId: string, values: Record<string, ElicitationFormValue>): Promise<void> {
+    const target = this.target(sessionId);
+    if (target !== undefined) {
+      await this.callSessionRequest(sessionId, target, target.client.wire.respondWithValues(target.id, requestId, values));
+    }
+  }
+
+  async answerDeviceAccess(sessionId: string, entryId: string, decision: DeviceAccessChoice): Promise<void> {
+    const target = this.target(sessionId);
+    if (target !== undefined) {
+      await this.callSessionRequest(sessionId, target, target.client.wire.answerDeviceAccess(target.id, entryId, decision));
+    }
+  }
+
+  async revokeDeviceAccess(sessionId: string, deviceId: string): Promise<void> {
+    const target = this.target(sessionId);
+    if (target !== undefined) {
+      await this.callSessionRequest(sessionId, target, target.client.wire.revokeDeviceAccess(target.id, deviceId));
+    }
+  }
+
+  async answerProjectMcp(sessionId: string, entryId: string, decision: ProjectMcpChoice): Promise<void> {
+    const target = this.target(sessionId);
+    if (target !== undefined) {
+      await this.callSessionRequest(sessionId, target, target.client.wire.answerProjectMcp(target.id, entryId, decision));
+    }
+  }
+
+  async answerProjectHooks(sessionId: string, entryId: string, decision: ProjectHooksChoice): Promise<void> {
+    const target = this.target(sessionId);
+    if (target !== undefined) {
+      await this.callSessionRequest(sessionId, target, target.client.wire.answerProjectHooks(target.id, entryId, decision));
+    }
+  }
+
+  async answerMcpChange(sessionId: string, entryId: string, decision: McpChangeDecision): Promise<void> {
+    const target = this.target(sessionId);
+    if (target !== undefined) {
+      await this.callSessionRequest(sessionId, target, target.client.wire.answerMcpChange(target.id, entryId, decision));
+    }
+  }
+
+  async undoMcpChange(sessionId: string, entryId: string): Promise<void> {
+    const target = this.target(sessionId);
+    if (target !== undefined) {
+      await this.callSessionRequest(sessionId, target, target.client.wire.undoMcpChange(target.id, entryId));
+    }
+  }
+
+  async answerMemory(sessionId: string, entryId: string, remember: boolean): Promise<void> {
+    const target = this.target(sessionId);
+    if (target !== undefined) {
+      await this.callSessionRequest(sessionId, target, target.client.wire.answerMemory(target.id, entryId, remember));
+    }
+  }
+
+  async undoMemory(sessionId: string, entryId: string): Promise<void> {
+    const target = this.target(sessionId);
+    if (target !== undefined) {
+      await this.callSessionRequest(sessionId, target, target.client.wire.undoMemory(target.id, entryId));
+    }
+  }
+
+  async answerControlAsk(sessionId: string, entryId: string, outcome: ControlAskAnswer): Promise<void> {
+    const target = this.target(sessionId);
+    if (target !== undefined) {
+      await this.callSessionRequest(sessionId, target, target.client.wire.answerControlAsk(target.id, entryId, outcome));
+    }
+  }
+
+  async answerComputerApp(sessionId: string, entryId: string, decision: ComputerAppChoice): Promise<void> {
+    const target = this.target(sessionId);
+    if (target !== undefined) {
+      await this.callSessionRequest(sessionId, target, target.client.wire.answerComputerApp(target.id, entryId, decision));
+    }
+  }
+
+  async declineComputerSetup(sessionId: string, entryId: string): Promise<void> {
+    const target = this.target(sessionId);
+    if (target !== undefined) {
+      await this.callSessionRequest(sessionId, target, target.client.wire.declineComputerSetup(target.id, entryId));
+    }
+  }
+
+  async answerBrowserOrigin(sessionId: string, entryId: string, decision: SiteAccessChoice): Promise<void> {
+    const target = this.target(sessionId);
+    if (target !== undefined) {
+      await this.callSessionRequest(sessionId, target, target.client.wire.answerBrowserOrigin(target.id, entryId, decision));
+    }
+  }
+
+  async answerSettingsChange(sessionId: string, entryId: string, decision: SettingsChangeDecision): Promise<void> {
+    const target = this.target(sessionId);
+    if (target !== undefined) {
+      await this.callSessionRequest(sessionId, target, target.client.wire.answerSettingsChange(target.id, entryId, decision));
+    }
+  }
+
+  async undoSettingsChange(sessionId: string, entryId: string): Promise<void> {
+    const target = this.target(sessionId);
+    if (target !== undefined) {
+      await this.callSessionRequest(sessionId, target, target.client.wire.undoSettingsChange(target.id, entryId));
+    }
+  }
+
+  async answerSurfaceAccess(sessionId: string, entryId: string, decision: SurfaceAccessChoice): Promise<void> {
+    const target = this.target(sessionId);
+    if (target !== undefined) {
+      await this.callSessionRequest(sessionId, target, target.client.wire.answerSurfaceAccess(target.id, entryId, decision));
+    }
+  }
+
+  async revokeTerminalAccess(sessionId: string, terminalId: string): Promise<void> {
+    const target = this.target(sessionId);
+    if (target !== undefined) {
+      await this.callSessionRequest(sessionId, target, target.client.wire.revokeTerminalAccess(target.id, terminalId));
+    }
+  }
+
+  async submitProblemReport(sessionId: string, entryId: string, description: string, errorText?: string): Promise<string> {
+    const target = this.target(sessionId);
+    if (target === undefined) throw new Error('Host is offline');
+    const summary = this.findSession(sessionId);
+    let cloud = true;
+    try {
+      const settingsRes = await target.client.call(target.client.wire.getHostSettings());
+      if (settingsRes.cloudEnabled === false) cloud = false;
+    } catch { /* Older hosts default to cloud enabled. */ }
+    const ctx: ReportContext = {
+      sessionId: target.id,
+      agentId: summary?.agentId ?? this.getThread(sessionId).agentId,
+      error: errorText,
+    };
+    const built = await target.client.call(target.client.wire.buildReport(description, 'day', ['session'], ctx));
+    const ref = built.builtReport?.ref ?? '';
+    if (ref.length === 0) throw new Error('Could not build report');
+    if (cloud) {
+      const submitted = await target.client.call(target.client.wire.submitReport(ref));
+      const reportId = submitted.submittedReport?.id ?? '';
+      await this.answerReportOutcome(sessionId, entryId, { kind: 'sent', reportId });
+      return reportId;
+    }
+    await this.answerReportOutcome(sessionId, entryId, { kind: 'saved' });
+    return '';
+  }
+
+  async answerReportOutcome(sessionId: string, entryId: string, outcome: ProblemReportOutcome): Promise<void> {
+    const target = this.target(sessionId);
+    if (target !== undefined) {
+      await this.callSessionRequest(sessionId, target, target.client.wire.answerReport(target.id, entryId, outcome));
+    }
+  }
+
+  async answerPublish(
+    sessionId: string,
+    entryId: string,
+    decision: MarketPublishDecision,
+    visibility?: MarketPublishVisibility,
+    notes?: string,
+    handle?: string,
+  ): Promise<void> {
+    const target = this.target(sessionId);
+    if (target === undefined) throw new Error('Host is offline');
+    try {
+      await target.client.call(target.client.wire.answerPublish(target.id, entryId, decision, visibility, notes, handle));
+    } catch (error) {
+      const code = (error as HostCallError)?.code;
+      if (code === 'not_found') return;
+      throw error as Error;
+    }
+  }
+
+  workflowSuggestionsFor(fullSessionId: string): WorkflowSuggestionItem[] {
+    return this.workflowSuggestionsBySession[fullSessionId] ?? [];
+  }
+
+  private upsertWorkflowSuggestion(hostId: string, card: WorkflowSuggestionItem): void {
+    const key = hostId + '/' + card.sessionId;
+    const current = this.workflowSuggestionsBySession[key] ?? [];
+    const next = current.filter((item: WorkflowSuggestionItem): boolean => item.id !== card.id).concat([card]);
+    this.workflowSuggestionsBySession = recordSet(this.workflowSuggestionsBySession, key, next);
+  }
+
+  async refreshWorkflowSuggestions(sessionId: string): Promise<void> {
+    const target = this.target(sessionId);
+    if (target === undefined) return;
+    try {
+      const res = await target.client.call(target.client.wire.listWorkflowSuggestions(target.id));
+      if (res.workflowSuggestions !== undefined) {
+        this.workflowSuggestionsBySession = recordSet(this.workflowSuggestionsBySession, sessionId, res.workflowSuggestions);
+      }
+    } catch { /* Older hosts throw unknown_method. */ }
+  }
+
+  async answerWorkflowSuggestion(sessionId: string, cardId: string, reply: WorkflowSuggestionReply): Promise<void> {
+    const target = this.target(sessionId);
+    if (target === undefined) return;
+    const options: Record<string, string | boolean> = {};
+    if (reply === 'start') {
+      const config = this.getThread(sessionId).config ?? [];
+      for (let i = 0; i < config.length; i++) {
+        if (config[i].category !== 'mode') options[config[i].id] = config[i].value;
+      }
+    }
+    const agentId = this.findSession(sessionId)?.agentId ?? this.getThread(sessionId).agentId;
+    try {
+      const res = await target.client.call(target.client.wire.answerWorkflowSuggestion(cardId, reply, agentId, options));
+      if (res.workflowSuggestion !== undefined) {
+        const slash = sessionId.indexOf('/');
+        const hostId = slash > 0 ? sessionId.substring(0, slash) : (this.findSession(sessionId)?.hostId ?? '');
+        if (hostId.length > 0) this.upsertWorkflowSuggestion(hostId, res.workflowSuggestion);
+      }
+    } catch (error) {
+      const code = (error as HostCallError)?.code;
+      if (code === 'not_found') return;
+      this.issue(sessionId, 'action');
+    }
+  }
+
+  async loadWorkflowSuggestionFile(sessionId: string, cardId: string): Promise<string> {
+    const target = this.target(sessionId);
+    if (target === undefined) return '';
+    const res = await target.client.call(target.client.wire.workflowSuggestionFile(cardId));
+    return res.workflowSuggestionFileText ?? '';
+  }
+
+  async genUiSaveState(sessionId: string, entryId: string, state: GenUiStateMap): Promise<void> {
+    const target = this.target(sessionId);
+    if (target === undefined) return;
+    try {
+      await target.client.call(target.client.wire.genUiSaveState(target.id, entryId, state));
+    } catch { /* Best-effort local persistence. */ }
+  }
+
+  async genUiSubmit(
+    sessionId: string,
+    entryId: string,
+    action: string,
+    state: GenUiStateMap,
+    label?: string,
+    summary?: string,
+    payload?: GenUiStateMap,
+  ): Promise<void> {
+    const target = this.target(sessionId);
+    if (target !== undefined) {
+      await this.callSessionRequest(
+        sessionId, target, target.client.wire.genUiSubmit(target.id, entryId, action, state, label, summary, payload));
+    }
+  }
+
+  async genUiDismiss(sessionId: string, entryId: string): Promise<void> {
+    const target = this.target(sessionId);
+    if (target !== undefined) {
+      await this.callSessionRequest(sessionId, target, target.client.wire.genUiDismiss(target.id, entryId));
+    }
+  }
+
+  async genUiPromote(sessionId: string, entryId: string): Promise<string | undefined> {
+    const target = this.target(sessionId);
+    if (target === undefined) return undefined;
+    const res = await target.client.call(target.client.wire.genUiPromote(target.id, entryId));
+    return res.genUiPromotedArtifactId;
   }
 
   private loadDraft(id: string): SessionDraft {
@@ -1952,6 +2247,9 @@ export class AppStore {
     if (update.agents !== undefined) {
       this.hostAgentsByHost = recordSet(this.hostAgentsByHost, hostId, update.agents);
     }
+    if (update.workflowSuggestion !== undefined) {
+      this.upsertWorkflowSuggestion(hostId, update.workflowSuggestion);
+    }
     if (update.botChanged !== undefined) this.upsertBot(update.botChanged);
     if (update.botRemovedId !== undefined) this.removeBotLocal(hostId, update.botRemovedId);
     if (update.botRequest !== undefined) this.upsertBotRequest(update.botRequest);
@@ -2077,7 +2375,10 @@ export class AppStore {
       await Promise.all(requests.map((request) => client.call(request)));
       if (generation === this.openGeneration && this.activeSessionId === id) {
         this.readySession = id;
-        if (!snapshotOnly) void client.call(client.wire.show([target.id])).catch((): void => {});
+        if (!snapshotOnly) {
+          void client.call(client.wire.show([target.id])).catch((): void => {});
+          void this.refreshWorkflowSuggestions(id);
+        }
         this.scheduleHeld(id);
       }
     } catch {
@@ -3101,6 +3402,7 @@ export class AppStore {
     this.gitStatusByKey = recordDropPrefix(this.gitStatusByKey, hostId + '\n');
     this.sessionTerminalsByHost = recordDropKey(this.sessionTerminalsByHost, hostId);
     this.sessionDevicesByHost = recordDropKey(this.sessionDevicesByHost, hostId);
+    this.workflowSuggestionsBySession = recordDropPrefix(this.workflowSuggestionsBySession, hostId + '/');
     this.listRequests.delete(hostId);
     this.failedListHosts = this.failedListHosts.filter(id => id !== hostId);
     this.savedHosts.delete(hostId);

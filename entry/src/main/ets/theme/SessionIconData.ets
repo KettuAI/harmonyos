@@ -245,4 +245,56 @@ export const SESSION_ICON_PATHS: Map<string, IconPathData[]> = new Map<string, I
     { d: 'M12 8V12.5', strokeWidth: 1.5, filled: false },
     { d: 'M12 15.9883V15.9983', strokeWidth: 1.8, filled: false },
   ]],
+  ['check-double', [
+    { d: 'M2.5 13.8333L6 17.5L7.02402 16.4272M16.5 6.5L10.437 12.8517', strokeWidth: 1.5, filled: false },
+    { d: 'M7.5 13.8333L11 17.5L21.5 6.5', strokeWidth: 1.5, filled: false },
+  ]],
+  ['undo', [
+    { d: 'M4 9H14.5C17.8137 9 20.5 11.6863 20.5 15C20.5 18.3137 17.8137 21 14.5 21H11', strokeWidth: 1.5, filled: false },
+    { d: 'M7.5 5.5L4 9L7.5 12.5', strokeWidth: 1.5, filled: false },
+  ]],
+  ['minus-circle', [
+    { d: 'M22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22C17.5228 22 22 17.5228 22 12Z', strokeWidth: 1.5, filled: false },
+    { d: 'M8 12H16', strokeWidth: 1.5, filled: false },
+  ]],
+  ['eye-off', [
+    { d: 'M22 8C22 8 18 14 12 14C6 14 2 8 2 8', strokeWidth: 1.5, filled: false },
+    { d: 'M15 13.5L16.5 16', strokeWidth: 1.5, filled: false },
+    { d: 'M20 11L22 13', strokeWidth: 1.5, filled: false },
+    { d: 'M2 13L4 11', strokeWidth: 1.5, filled: false },
+    { d: 'M9 13.5L7.5 16', strokeWidth: 1.5, filled: false },
+  ]],
+  ['arrow-right', [
+    { d: 'M20 12H4', strokeWidth: 1.6, filled: false },
+    { d: 'M15 7L20 12L15 17', strokeWidth: 1.6, filled: false },
+  ]],
+  ['arrow-left', [
+    { d: 'M4 12H20', strokeWidth: 1.6, filled: false },
+    { d: 'M9 7L4 12L9 17', strokeWidth: 1.6, filled: false },
+  ]],
+  ['keyboard', [
+    { d: 'M3 8C3 6.34315 4.34315 5 6 5H18C19.6569 5 21 6.34315 21 8V16C21 17.6569 19.6569 19 18 19H6C4.34315 19 3 17.6569 3 16V8Z', strokeWidth: 1.5, filled: false },
+    { d: 'M7 9.5H7.01M10.5 9.5H10.51M13.5 9.5H13.51M17 9.5H17.01M7 12.5H7.01M17 12.5H17.01', strokeWidth: 1.8, filled: false },
+    { d: 'M8.5 15.5H15.5', strokeWidth: 1.5, filled: false },
+  ]],
+  ['chat-question', [
+    { d: 'M12 21C16.9706 21 21 16.9706 21 12C21 7.02944 16.9706 3 12 3C7.02944 3 3 7.02944 3 12C3 13.4876 3.36093 14.891 4 16.1272L3 21L7.8728 20C9.10904 20.6391 10.5124 21 12 21Z', strokeWidth: 1.5, filled: false },
+    { d: 'M10 9.5C10 8.39543 10.8954 7.5 12 7.5C13.1046 7.5 14 8.39543 14 9.5C14 10.3284 13.3 10.9 12.6 11.35C12.2 11.6 12 11.9 12 12.5', strokeWidth: 1.5, filled: false },
+    { d: 'M12 15.5H12.01', strokeWidth: 2, filled: false },
+  ]],
+  ['plan', [
+    { d: 'M8 6H20M8 12H20M8 18H16', strokeWidth: 1.5, filled: false },
+    { d: 'M4 6H4.01M4 12H4.01M4 18H4.01', strokeWidth: 2, filled: false },
+  ]],
+  ['skip', [
+    { d: 'M5 5L14 12L5 19V5Z', strokeWidth: 1.5, filled: false },
+    { d: 'M18 5V19', strokeWidth: 1.6, filled: false },
+  ]],
+  ['sliders', [
+    { d: 'M4 6H20M4 12H20M4 18H20', strokeWidth: 1.5, filled: false },
+    { d: 'M8 4V8M15 10V14M10 16V20', strokeWidth: 1.8, filled: false },
+  ]],
+  ['shield', [
+    { d: 'M12 2.5L4.5 5.5V11.5C4.5 16.5 7.8 20.3 12 21.5C16.2 20.3 19.5 16.5 19.5 11.5V5.5L12 2.5Z', strokeWidth: 1.5, filled: false },
+  ]],
 ]);

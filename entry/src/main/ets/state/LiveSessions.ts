@@ -2,15 +2,25 @@ import type {
   AgentQuestion, ArtifactSummary, AttachmentRecord, BackgroundTask, BackgroundTaskStatus, BotChangeDecision, BotChanges,
   BotChannelBindingPatch, BotChannelConfigPatch, BotChannelTestResult, BotChannelView, BotDispatchParams, BotDraft,
   BotHostTarget, BotList, BotPairingCode, BotRequest, BotRoutineSummary, BotSendMainResult, BotView,
-  BotWorkspaceFileContent, BotWorkspaceList, ConfigChoice, DiffFile, DiffLine, GitPanelChanges, GitPanelStatus,
-  LastRequest, OutputSpeed, OutputSpeedReading, OutputSpeedSample, OutputSpeedTotals, PermissionOption, PlanStep,
-  PromptCacheDrop, PromptCacheDropReason, PullRequestRef, QuestionAnswer, QuestionChoice, QuestionPrompt,
-  QuestionResult, QueuedMessage, SessionCommand, SessionConfig, SessionCost, SessionOrigin, SessionPromptCache,
-  SessionPullRequest, SessionStatus, SessionSummary, SessionTaskRef, SessionThread, SessionTokenTotals, SessionUsage,
-  SessionViewer, SessionWorktree, SideChatAgent, SideChatEntry, SideChatEntryStatus, SideChatSaw, SideChatSawCopy,
-  SideChatStep, SideChatView, SubagentEntryInfo, TaskSummary, TaskViewSummary, ThreadEntry, ToolKind, WorktreeFailure,
-  WorktreeInspection,
+  BotWorkspaceFileContent, BotWorkspaceList, BuiltReportResult, ComputerAppChoice, ConfigChoice, ControlAskAnswer,
+  DeviceAccessChoice, DiffFile, DiffLine, ElicitationFormValue, GenUiStateMap, GitPanelChanges, GitPanelStatus,
+  LastRequest, MarketPublishDecision, MarketPublishVisibility, McpChangeDecision, OutputSpeed, OutputSpeedReading,
+  OutputSpeedSample, OutputSpeedTotals, PermissionOption, PlanStep, ProblemReportOutcome, ProjectHooksChoice,
+  ProjectMcpChoice, PromptCacheDrop, PromptCacheDropReason, PullRequestRef, QuestionAnswer, QuestionChoice,
+  QuestionPrompt, QuestionResult, QueuedMessage, ReportContext, SessionCommand, SessionConfig, SessionCost,
+  SessionOrigin, SessionPromptCache, SessionPullRequest, SessionStatus, SessionSummary, SessionTaskRef, SessionThread,
+  SessionTokenTotals, SessionUsage, SessionViewer, SessionWorktree, SettingsChangeDecision, SideChatAgent,
+  SideChatEntry, SideChatEntryStatus, SideChatSaw, SideChatSawCopy, SideChatStep, SideChatView, SiteAccessChoice,
+  SubagentEntryInfo, SubmittedReportResult, SurfaceAccessChoice, TaskSummary, TaskViewSummary, ThreadEntry, ToolKind,
+  ToolStatus, WorkflowSuggestionItem, WorkflowSuggestionReply, WorktreeFailure, WorktreeInspection,
 } from '../../../../../kettu_kit/src/main/ets/index';
+import {
+  encodeElicitationValues, extractWorkflowSuggestionId, parseAnsweredFields, parseAskedElicitation,
+  parseControlAskEntry, parseControlNoteEntry, parseDeviceAccessEntry, parseFromDevice, parseGenUiEntry,
+  parseHostRequestEntry, parseMarketPublishEntry, parseMcpChangeEntry, parseMemoryWriteEntry, parsePendingElicitation,
+  parsePluginDenialEntry, parseProblemReportEntry, parseProjectHooksEntry, parseProjectMcpEntry,
+  parseSettingsChangeEntry, parseSurfaceAccessEntry, parseWorkflowSuggestion,
+} from './RequestProtocol';
 import {
   parsePullRequestRef, parseSessionTaskRef, parseTaskList, parseTaskSummary, parseTaskView,
 } from './WorkflowProtocol';
@@ -308,6 +318,13 @@ export interface LiveSessionUpdate {
   fileContent?: HostFileContent;
   terminals?: HostTerminalInfo[];
   mobileDevices?: HostMobileDevice[];
+  workflowSuggestions?: WorkflowSuggestionItem[];
+  workflowSuggestion?: WorkflowSuggestionItem;
+  workflowSuggestionFileText?: string;
+  cloudEnabled?: boolean;
+  builtReport?: BuiltReportResult;
+  submittedReport?: SubmittedReportResult;
+  genUiPromotedArtifactId?: string;
   sessionFind?: SessionFindResult;
   sideAgents?: SideChatAgent[];
   worktreeInspection?: WorktreeInspection;
@@ -1102,58 +1119,139 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
       text(params?.path) || text(params?.query) || text(params?.pattern) || text(params?.url) || text(raw.description) ||
       (category === 'execute' && params === undefined ? input : '');
     const detail = diffs(raw.content);
+    const toolStatus: ToolStatus = raw.status === 'completed' ? 'done' :
+      raw.status === 'failed' ? 'error' : raw.status === 'cancelled' ? 'cancelled' :
+        raw.status === 'pending' ? 'pending' : 'running';
     const permission = optionalObject(raw.permission);
     const answered = optionalObject(raw.permissionResult);
+    const askedElicitation = parseAskedElicitation(raw.elicitation);
     if (permission !== undefined || answered !== undefined || typeof raw.permissionResult === 'string') {
       const requestId = text(permission?.requestId) || id;
+      const answeredDevice = parseFromDevice(answered?.device);
+      const answeredNote = text(answered?.note) || undefined;
+      const answeredFields = parseAnsweredFields(answered?.fields);
+      const resultKind = typeof raw.permissionResult === 'string'
+        ? raw.permissionResult
+        : text(answered?.kind) || undefined;
+      const resolvedOptionId = raw.permissionResult != null
+        ? text(answered?.optionId) || text(raw.permissionResult) || (resultKind ?? 'answered')
+        : undefined;
       if (Array.isArray(answered?.questions)) {
         const results = answered.questions.map((value: unknown): QuestionResult => {
           const item = object(value);
           return { question: text(item.question), answer: typeof item.answer === 'string' ? item.answer : undefined,
             answered: item.answered === true };
         });
-        return { id, kind: 'notice', createdAt, questionResults: results };
+        const answeredQuestion: AgentQuestion = {
+          requestId,
+          sessionId,
+          title: text(raw.title) || undefined,
+          prompt: results[0]?.question ?? text(raw.question) ?? text(raw.title),
+          multiSelect: false,
+          choices: [],
+          selectedIds: [],
+          submitted: true,
+          answeredQuestions: results,
+          answeredDevice,
+          resultKind,
+        };
+        return { id, kind: 'question', createdAt, questionResults: results, question: answeredQuestion };
       }
       const questions = array(permission?.questions ?? []);
       if (questions.length > 0) {
         const prompts = questions.map((value: unknown): QuestionPrompt => {
           const row = object(value);
-          return { prompt: text(row.question) || text(row.header), multiSelect: row.multiSelect === true,
-            allowsText: row.allowsText === true, secret: row.secret === true,
+          return {
+            header: text(row.header) || undefined,
+            prompt: text(row.question) || text(row.header),
+            multiSelect: row.multiSelect === true,
+            allowsText: row.allowsText === true,
+            secret: row.secret === true,
             choices: array(row.options ?? []).map((choice: unknown, index: number): QuestionChoice => {
               const option = object(choice);
               return { id: String(index), label: text(option.label), description: text(option.description) || undefined };
-            }) };
+            }),
+          };
         });
         const first = prompts[0];
-        const question: AgentQuestion = { requestId, sessionId, prompt: first.prompt, multiSelect: first.multiSelect,
-          choices: first.choices, selectedIds: [], submitted: raw.permissionResult != null, prompts };
+        const question: AgentQuestion = {
+          requestId,
+          sessionId,
+          title: text(raw.title) || undefined,
+          header: first.header,
+          prompt: first.prompt,
+          multiSelect: first.multiSelect,
+          choices: first.choices,
+          allowsText: first.allowsText,
+          secret: first.secret,
+          selectedIds: [],
+          submitted: raw.permissionResult != null,
+          prompts,
+          answeredDevice,
+          resultKind,
+        };
         return { id, kind: 'question', createdAt, question };
       }
-      return { id, kind: 'permission', createdAt, permission: {
-        requestId, sessionId, title: text(raw.title), summary: text(optionalObject(permission?.plan)?.markdown) ||
-          text(raw.question) || text(raw.description),
-        command: category === 'execute' ? target || undefined : undefined,
-        filePath: text(optionalObject(locations[0])?.path) || undefined,
-        diff: detail[0], actionKind: category === 'execute' ? 'execute' : category === 'edit' ? 'edit' : 'review',
-        options: array(permission?.options ?? []).map((value: unknown): PermissionOption => {
-          const option = object(value);
-          const kind = text(option.kind);
-          return { optionId: identifier(option.id), label: text(option.name) || text(option.id), kind,
-            tone: kind.startsWith('reject') ? 'danger' : kind === 'allow_once' || option.preferred === true ? 'primary' : 'secondary',
-            takesNote: option.note === true };
-        }),
-        resolvedOptionId: raw.permissionResult != null ? text(answered?.optionId) || text(raw.permissionResult) : undefined,
-        resultLabel: text(answered?.name) || undefined,
-      } };
+      const pendingPlanObj = optionalObject(permission?.plan);
+      const pendingPlan = pendingPlanObj !== undefined
+        ? { markdown: text(pendingPlanObj.markdown), previous: typeof pendingPlanObj.previous === 'string' ? pendingPlanObj.previous : undefined }
+        : undefined;
+      const planVersion = optionalNumber(raw.planVersion);
+      const elicitation = parsePendingElicitation(permission?.elicitation);
+      const isElicitation = elicitation !== undefined && elicitation.kind !== 'other' || askedElicitation !== undefined;
+      return {
+        id,
+        kind: isElicitation ? 'elicitation' : 'permission',
+        createdAt,
+        permission: {
+          requestId,
+          sessionId,
+          toolKind: category,
+          title: text(raw.title),
+          summary: pendingPlan?.markdown || text(raw.question) || text(raw.description),
+          command: category === 'execute' ? target || undefined : undefined,
+          filePath: text(optionalObject(locations[0])?.path) || undefined,
+          rawInput: input || undefined,
+          description: text(raw.description) || undefined,
+          questionText: text(raw.question) || undefined,
+          diff: detail[0],
+          diffs: detail.length > 0 ? detail : undefined,
+          toolOutput: output || undefined,
+          toolStatus,
+          plan: pendingPlan,
+          planVersion: planVersion !== undefined ? Math.round(planVersion) : undefined,
+          elicitation,
+          askedElicitation,
+          actionKind: category === 'execute' ? 'execute' : category === 'edit' ? 'edit' : 'review',
+          options: array(permission?.options ?? []).map((value: unknown): PermissionOption => {
+            const option = object(value);
+            const kind = text(option.kind);
+            return {
+              optionId: identifier(option.id),
+              label: text(option.name) || text(option.id),
+              kind,
+              description: text(option.description) || undefined,
+              preferred: option.preferred === true ? true : undefined,
+              tone: kind.startsWith('reject') ? 'danger' : kind === 'allow_once' || option.preferred === true ? 'primary' : 'secondary',
+              takesNote: option.note === true,
+            };
+          }),
+          resolvedOptionId,
+          resultKind,
+          resultLabel: text(answered?.name) || undefined,
+          answeredNote,
+          answeredDevice,
+          answeredFields,
+        },
+      };
     }
+    const workflowSuggestionId = extractWorkflowSuggestionId(raw, output);
     return {
       id, kind: 'tool', createdAt,
+      workflowSuggestionId,
       tool: {
         id, name: text(raw.title), summary: text(raw.description),
-        status: raw.status === 'completed' ? 'done' :
-          raw.status === 'failed' ? 'error' : raw.status === 'cancelled' ? 'cancelled' :
-            raw.status === 'pending' ? 'pending' : 'running',
+        status: toolStatus,
         category, target, rawInput: input, output, diffs: detail, images: imageSources(raw.content),
       },
     };
@@ -1180,7 +1278,60 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
     return { id, kind: 'subagent', createdAt, text: title || childSessionId, subagent };
   }
   if (raw.kind === 'memory' || raw.kind === 'memory_write') {
-    return { id, kind: 'memory', createdAt, text: text(raw.summary) || text(raw.title) };
+    const memoryWrite = parseMemoryWriteEntry(raw);
+    return { id, kind: 'memory', createdAt, text: text(raw.summary) || text(raw.title) || (memoryWrite?.title ?? ''), memoryWrite };
+  }
+  if (raw.kind === 'device_access') {
+    const deviceAccess = parseDeviceAccessEntry(raw);
+    if (deviceAccess !== undefined) return { id, kind: 'device_access', createdAt, deviceAccess };
+  }
+  if (raw.kind === 'project_mcp') {
+    const projectMcp = parseProjectMcpEntry(raw);
+    if (projectMcp !== undefined) return { id, kind: 'project_mcp', createdAt, projectMcp };
+  }
+  if (raw.kind === 'project_hooks') {
+    const projectHooks = parseProjectHooksEntry(raw);
+    if (projectHooks !== undefined) return { id, kind: 'project_hooks', createdAt, projectHooks };
+  }
+  if (raw.kind === 'mcp_change') {
+    const mcpChange = parseMcpChangeEntry(raw);
+    if (mcpChange !== undefined) return { id, kind: 'mcp_change', createdAt, mcpChange };
+  }
+  if (raw.kind === 'browser_origin' || raw.kind === 'computer_app' || raw.kind === 'computer_setup') {
+    const hostRequest = parseHostRequestEntry(text(raw.kind), raw);
+    if (hostRequest !== undefined) return { id, kind: 'host_request', createdAt, hostRequest };
+  }
+  if (raw.kind === 'control_ask') {
+    const controlAsk = parseControlAskEntry(raw);
+    if (controlAsk !== undefined) return { id, kind: 'control_ask', createdAt, controlAsk };
+  }
+  if (raw.kind === 'control_note') {
+    const controlNote = parseControlNoteEntry(raw);
+    if (controlNote !== undefined) return { id, kind: 'control_note', createdAt, controlNote };
+  }
+  if (raw.kind === 'settings_change') {
+    const settingsChange = parseSettingsChangeEntry(raw);
+    if (settingsChange !== undefined) return { id, kind: 'settings_change', createdAt, settingsChange };
+  }
+  if (raw.kind === 'surface_access') {
+    const surfaceAccess = parseSurfaceAccessEntry(raw);
+    if (surfaceAccess !== undefined) return { id, kind: 'surface_access', createdAt, surfaceAccess };
+  }
+  if (raw.kind === 'problem_report') {
+    const problemReport = parseProblemReportEntry(raw);
+    if (problemReport !== undefined) return { id, kind: 'problem_report', createdAt, problemReport };
+  }
+  if (raw.kind === 'market_publish') {
+    const marketPublish = parseMarketPublishEntry(raw);
+    if (marketPublish !== undefined) return { id, kind: 'market_publish', createdAt, marketPublish };
+  }
+  if (raw.kind === 'plugin_denial') {
+    const pluginDenial = parsePluginDenialEntry(raw);
+    if (pluginDenial !== undefined) return { id, kind: 'plugin_denial', createdAt, pluginDenial };
+  }
+  if (raw.kind === 'genui') {
+    const genUi = parseGenUiEntry(raw);
+    if (genUi !== undefined) return { id, kind: 'genui', createdAt, genUi };
   }
   if (raw.kind === 'bot_dispatch') {
     const botDispatch = parseBotDispatchEntry(raw);
@@ -1195,7 +1346,9 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
     if (botChange !== undefined) return { id, kind: 'bot_change', createdAt, botChange };
   }
   if (['artifact', 'workflow', 'task', 'bot', 'bot_work', 'ui', 'genui', 'browser_origin',
-    'computer_app', 'computer_setup'].includes(text(raw.kind))) {
+    'computer_app', 'computer_setup', 'device_access', 'project_mcp', 'project_hooks',
+    'mcp_change', 'control_ask', 'control_note', 'settings_change', 'surface_access',
+    'problem_report', 'market_publish', 'plugin_denial'].includes(text(raw.kind))) {
     return { id, kind: 'unsupported', createdAt, text: text(raw.kind) };
   }
   return null;
@@ -1703,6 +1856,173 @@ export class LiveSessions {
     return this.request('permissions.respond', { sessionId, requestId, answers });
   }
 
+  respondWithValues(sessionId: string, requestId: string, values: Record<string, ElicitationFormValue>): LiveSessionRequest {
+    return this.request('permissions.respond', { sessionId, requestId, values: encodeElicitationValues(values) });
+  }
+
+  answerDeviceAccess(sessionId: string, entryId: string, decision: DeviceAccessChoice): LiveSessionRequest {
+    return this.request('devices.answerAccess', { sessionId: identifier(sessionId), entryId: identifier(entryId), decision });
+  }
+
+  revokeDeviceAccess(sessionId: string, deviceId: string): LiveSessionRequest {
+    return this.request('devices.revokeAccess', { sessionId: identifier(sessionId), deviceId: identifier(deviceId) });
+  }
+
+  answerProjectMcp(sessionId: string, entryId: string, decision: ProjectMcpChoice): LiveSessionRequest {
+    return this.request('sessions.answerProjectMcp', { sessionId: identifier(sessionId), entryId: identifier(entryId), decision });
+  }
+
+  answerProjectHooks(sessionId: string, entryId: string, decision: ProjectHooksChoice): LiveSessionRequest {
+    return this.request('sessions.answerProjectHooks', { sessionId: identifier(sessionId), entryId: identifier(entryId), decision });
+  }
+
+  answerMcpChange(sessionId: string, entryId: string, decision: McpChangeDecision): LiveSessionRequest {
+    return this.request('market.answerMcpChange', { sessionId: identifier(sessionId), entryId: identifier(entryId), decision });
+  }
+
+  undoMcpChange(sessionId: string, entryId: string): LiveSessionRequest {
+    return this.request('market.undoMcpChange', { sessionId: identifier(sessionId), entryId: identifier(entryId) });
+  }
+
+  answerMemory(sessionId: string, entryId: string, remember: boolean): LiveSessionRequest {
+    return this.request('sessions.answerMemory', {
+      sessionId: identifier(sessionId),
+      entryId: identifier(entryId),
+      decision: remember ? 'remember' : 'skip',
+    });
+  }
+
+  undoMemory(sessionId: string, entryId: string): LiveSessionRequest {
+    return this.request('sessions.undoMemory', { sessionId: identifier(sessionId), entryId: identifier(entryId) });
+  }
+
+  answerControlAsk(sessionId: string, entryId: string, outcome: ControlAskAnswer): LiveSessionRequest {
+    return this.request('control.answerAsk', { sessionId: identifier(sessionId), entryId: identifier(entryId), outcome });
+  }
+
+  answerComputerApp(sessionId: string, entryId: string, decision: ComputerAppChoice): LiveSessionRequest {
+    return this.request('computer.answerApp', { sessionId: identifier(sessionId), entryId: identifier(entryId), decision });
+  }
+
+  declineComputerSetup(sessionId: string, entryId: string): LiveSessionRequest {
+    return this.request('computer.declineSetup', { sessionId: identifier(sessionId), entryId: identifier(entryId) });
+  }
+
+  answerBrowserOrigin(sessionId: string, entryId: string, decision: SiteAccessChoice): LiveSessionRequest {
+    return this.request('browser.answerOrigin', { sessionId: identifier(sessionId), entryId: identifier(entryId), decision });
+  }
+
+  answerSettingsChange(sessionId: string, entryId: string, decision: SettingsChangeDecision): LiveSessionRequest {
+    return this.request('settings.answerChange', { sessionId: identifier(sessionId), entryId: identifier(entryId), decision });
+  }
+
+  undoSettingsChange(sessionId: string, entryId: string): LiveSessionRequest {
+    return this.request('settings.undoChange', { sessionId: identifier(sessionId), entryId: identifier(entryId) });
+  }
+
+  answerSurfaceAccess(sessionId: string, entryId: string, decision: SurfaceAccessChoice): LiveSessionRequest {
+    return this.request('surfaces.answerAccess', { sessionId: identifier(sessionId), entryId: identifier(entryId), decision });
+  }
+
+  revokeTerminalAccess(sessionId: string, terminalId: string): LiveSessionRequest {
+    return this.request('terminals.revokeAccess', { sessionId: identifier(sessionId), terminalId: identifier(terminalId) });
+  }
+
+  getHostSettings(): LiveSessionRequest {
+    return this.request('settings.get', null);
+  }
+
+  buildReport(description: string, range: string, extras: string[], context?: ReportContext): LiveSessionRequest {
+    const ctx: WireObject | null = context === undefined ? null : {
+      sessionId: context.sessionId ?? null,
+      agentId: context.agentId ?? null,
+      error: context.error ?? null,
+    };
+    return this.request('host.report', {
+      request: { description, range: { kind: range }, extras, context: ctx },
+    });
+  }
+
+  submitReport(ref: string): LiveSessionRequest {
+    return this.request('host.submitReport', { ref: identifier(ref) });
+  }
+
+  answerReport(sessionId: string, entryId: string, outcome: ProblemReportOutcome): LiveSessionRequest {
+    const payload: WireObject = outcome.kind === 'sent'
+      ? { kind: 'sent', reportId: outcome.reportId ?? '' }
+      : { kind: outcome.kind };
+    return this.request('sessions.answerReport', {
+      sessionId: identifier(sessionId),
+      entryId: identifier(entryId),
+      outcome: payload,
+    });
+  }
+
+  answerPublish(
+    sessionId: string,
+    entryId: string,
+    decision: MarketPublishDecision,
+    visibility?: MarketPublishVisibility,
+    notes?: string,
+    handle?: string,
+  ): LiveSessionRequest {
+    const params: WireObject = { sessionId: identifier(sessionId), entryId: identifier(entryId), decision };
+    if (decision === 'confirm') {
+      if (visibility !== undefined) params.visibility = visibility;
+      if (notes !== undefined) params.notes = notes;
+      if (handle !== undefined && handle.length > 0) params.handle = handle;
+    }
+    return this.request('market.answerPublish', params);
+  }
+
+  listWorkflowSuggestions(sessionId: string): LiveSessionRequest {
+    return this.request('workflows.suggestions', { sessionId: identifier(sessionId) });
+  }
+
+  workflowSuggestionFile(id: string): LiveSessionRequest {
+    return this.request('workflows.suggestionFile', { id: identifier(id) });
+  }
+
+  answerWorkflowSuggestion(
+    id: string,
+    reply: WorkflowSuggestionReply,
+    agentId?: string,
+    options?: Record<string, string | boolean>,
+  ): LiveSessionRequest {
+    const params: WireObject = { id: identifier(id), answer: reply };
+    if (agentId !== undefined && agentId.length > 0) params.agentId = agentId;
+    if (options !== undefined && Object.keys(options).length > 0) params.options = options;
+    return this.request('workflows.answerSuggestion', params);
+  }
+
+  genUiSaveState(sessionId: string, entryId: string, state: GenUiStateMap): LiveSessionRequest {
+    return this.request('genui.saveState', { sessionId: identifier(sessionId), entryId: identifier(entryId), state });
+  }
+
+  genUiSubmit(
+    sessionId: string,
+    entryId: string,
+    action: string,
+    state: GenUiStateMap,
+    label?: string,
+    summary?: string,
+    payload?: GenUiStateMap,
+  ): LiveSessionRequest {
+    const params: WireObject = { sessionId: identifier(sessionId), entryId: identifier(entryId), action, state };
+    if (label !== undefined && label.length > 0) params.label = label;
+    if (summary !== undefined && summary.length > 0) params.summary = summary;
+    if (payload !== undefined && Object.keys(payload).length > 0) params.payload = payload;
+    return this.request('genui.submit', params);
+  }
+
+  genUiDismiss(sessionId: string, entryId: string): LiveSessionRequest {
+    return this.request('genui.dismiss', { sessionId: identifier(sessionId), entryId: identifier(entryId) });
+  }
+
+  genUiPromote(sessionId: string, entryId: string): LiveSessionRequest {
+    return this.request('genui.promote', { sessionId: identifier(sessionId), entryId: identifier(entryId) });
+  }
+
   hasOptimistic(sessionId: string): boolean { return this.optimistic.get(sessionId)?.waiting === true; }
 
   beginOptimistic(sessionId: string, id: string, message: string, steered: boolean, at: number,
@@ -1827,6 +2147,10 @@ export class LiveSessions {
         return { botChannels: channels };
       }
       if (event.type === 'bot.hostOnline') return {};
+      if (event.type === 'workflows.suggestion') {
+        const card = parseWorkflowSuggestion(event.suggestion);
+        return card !== undefined ? { workflowSuggestion: card } : {};
+      }
       if (event.type === 'task.changed') {
         const taskView = parseTaskView(event.task, this.hostId, this.hostName);
         const taskChanged = taskView?.summary ?? parseTaskSummary(event.task, this.hostId, this.hostName);
@@ -1934,6 +2258,46 @@ export class LiveSessions {
     }
     if (request.method === 'agents.options') {
       return { agentStartOptions: parseAgentStartOptions(result) };
+    }
+    if (request.method === 'workflows.suggestions') {
+      const list: WorkflowSuggestionItem[] = [];
+      for (const item of Array.isArray(result) ? result : []) {
+        const parsed = parseWorkflowSuggestion(item);
+        if (parsed !== undefined) list.push(parsed);
+      }
+      return { workflowSuggestions: list };
+    }
+    if (request.method === 'workflows.answerSuggestion') {
+      const card = parseWorkflowSuggestion(result);
+      return card !== undefined ? { workflowSuggestion: card } : {};
+    }
+    if (request.method === 'workflows.suggestionFile') {
+      const raw = optionalObject(result);
+      return { workflowSuggestionFileText: text(raw?.text) };
+    }
+    if (request.method === 'settings.get') {
+      const raw = optionalObject(result);
+      const cloud = optionalObject(raw?.cloud);
+      return { cloudEnabled: cloud?.enabled !== false };
+    }
+    if (request.method === 'host.report') {
+      const raw = optionalObject(result);
+      if (raw?.ok !== true || !text(raw?.ref)) {
+        throw new Error(text(raw?.reason) || 'Failed to build problem report');
+      }
+      const files = Array.isArray(raw.files) ? raw.files.length : 0;
+      return { builtReport: { ref: text(raw.ref), size: Math.max(0, Math.round(number(raw.size, 0))), fileCount: files } };
+    }
+    if (request.method === 'host.submitReport') {
+      const raw = optionalObject(result);
+      if (raw?.ok !== true || !text(raw?.id)) {
+        throw new Error(text(raw?.reason) || 'Failed to submit problem report');
+      }
+      return { submittedReport: { id: text(raw.id), version: text(raw.version), system: text(raw.system) } };
+    }
+    if (request.method === 'genui.promote') {
+      const raw = optionalObject(result);
+      return { genUiPromotedArtifactId: text(raw?.artifactId) || undefined };
     }
     if (request.method === 'tasks.list') {
       const tasks = parseTaskList(result, this.hostId, this.hostName);
