@@ -1,6 +1,16 @@
-import type { ConversationRow, QuestionAnswer, QueuedMessage, SessionCommand, SessionConfig } from '@kettu/kit';
-import { isBooleanOption } from '@kettu/kit';
+import type {
+  ArtifactSummary,
+  ConversationRow,
+  GitPanelStatus,
+  QuestionAnswer,
+  QueuedMessage,
+  SessionCommand,
+  SessionConfig,
+  SessionSummary,
+} from '@kettu/kit';
+import { findInLoadedEntries, isBooleanOption, rawSessionIdOf } from '@kettu/kit';
 import { common } from '@kit.AbilityKit';
+import { pasteboard } from '@kit.BasicServicesKit';
 import type { AttachmentSource } from '../state/AttachmentPicker';
 import { ATTACHMENT_COUNT } from '../state/AttachmentDraft';
 import type { AppStore } from '../state/AppStore';
@@ -17,11 +27,18 @@ import { KettuIcon } from '../components/KettuIcon';
 import { ComposerMenuLayer } from '../components/NewSessionComposer';
 import type { ComposerCardKind, ComposerGeometry } from '../components/NewSessionComposer';
 import { PlanStrip } from '../components/PlanStrip';
+import { RemoveWorktreeSheet } from '../components/RemoveWorktreeSheet';
 import { RunStatusLine } from '../components/RunStatusLine';
+import { SessionBarMenuLayer } from '../components/SessionBarMenus';
+import type { SessionBarMenuKind, SessionPanelKind } from '../components/SessionBarMenus';
 import { SessionHeader } from '../components/SessionHeader';
-import { SubagentBar, SubSessionsSheet } from '../components/SubagentViews';
+import { NewSubSessionSheet, PullRequestPreviewSheet, SessionPanelSheet } from '../components/SessionPanelSheets';
+import { SideChatSheet } from '../components/SideChatSheet';
+import { SubagentBar } from '../components/SubagentViews';
 import { ThreadEntryView } from '../components/ThreadEntryView';
 import { WorkLine } from '../components/WorkLine';
+
+type ActiveSheetKind = 'none' | 'info' | 'sideChat' | 'removeWorktree' | 'panel' | 'newSubSession' | 'pr';
 
 @Component
 export struct SessionDetailPage {
@@ -41,17 +58,39 @@ export struct SessionDetailPage {
   @State searchRowId: string = '';
   @State expandedKeys: string[] = [];
   @State card: ComposerCardKind = 'none';
-  @State infoOpen: boolean = false;
-  @State subSessionsOpen: boolean = false;
   @State geometry: ComposerGeometry = { controlsY: 0, trayItemY: 0, composerY: 0 };
+
+  // Session bar dropdown menus, inline rename, find bar, and interactive sheets.
+  @State barMenu: SessionBarMenuKind = 'none';
+  @State headerBarHeight: number = 55;
+  @State renaming: boolean = false;
+  @State renameDraft: string = '';
+  @State finding: boolean = false;
+  @State findQuery: string = '';
+  @State findMatches: string[] = [];
+  @State findIndex: number = 0;
+  @State findTargetEntryId: string = '';
+  @State sheetOpen: boolean = false;
+  @State activeSheetKind: ActiveSheetKind = 'none';
+  @State activePanel: SessionPanelKind = 'files';
+  @State activePrUrl: string = '';
+  @State toastMessage: string = '';
+  @State seenChangesKey: string = '';
+  @State seenArtifactsCount: number = -1;
+
   private scroller: Scroller = new Scroller();
   private scrollTimer: number = -1;
   private searchTimer: number = -1;
+  private findTimer: number = -1;
+  private toastTimer: number = -1;
   private scrollGeneration: number = 0;
   private searchDeadline: number = 0;
   private searchPages: number = 0;
   private searchBefore: number = Number.POSITIVE_INFINITY;
   private contentHeight: number = 0;
+  private watchedGitHost: string = '';
+  private watchedGitFolder: string = '';
+
   onBack: () => void = () => {};
   onOpenUsage: (hostId: string) => void = () => {};
   onOpenSession: (fullSessionId: string) => void = () => {};
@@ -64,6 +103,20 @@ export struct SessionDetailPage {
     return slash > 0 ? this.sessionId.substring(0, slash) : '';
   }
 
+  private resolvedFolder(): string {
+    const summary = this.store.activeSummary;
+    const wt = summary?.worktree;
+    if (wt !== undefined && wt.path.length > 0 && wt.state !== 'removed' && wt.state !== 'gone') {
+      return wt.path;
+    }
+    if (summary !== undefined && summary.projectPath.length > 0) return summary.projectPath;
+    return this.store.activeThread?.projectPath ?? '';
+  }
+
+  private resolvedJumpEntryId(): string {
+    return this.findTargetEntryId.length > 0 ? this.findTargetEntryId : this.searchEntryId;
+  }
+
   aboutToAppear(): void {
     this.resetScroll();
     this.store.ensureSessionLimits?.(this.sessionId);
@@ -71,9 +124,20 @@ export struct SessionDetailPage {
 
   resetScroll(): void {
     this.expandedKeys = [];
-    this.infoOpen = false;
-    this.subSessionsOpen = false;
+    this.barMenu = 'none';
+    this.renaming = false;
+    this.finding = false;
+    this.findQuery = '';
+    this.findMatches = [];
+    this.findIndex = 0;
+    this.findTargetEntryId = '';
+    this.sheetOpen = false;
+    this.activeSheetKind = 'none';
+    this.seenChangesKey = '';
+    this.seenArtifactsCount = -1;
+    clearTimeout(this.findTimer);
     this.store.ensureSessionLimits?.(this.sessionId);
+    this.syncPanelWatch();
     this.searchChanged();
     if (this.searchEntryId.length === 0) {
       this.followReplies = true;
@@ -81,7 +145,50 @@ export struct SessionDetailPage {
     }
   }
 
-  aboutToDisappear(): void { this.cancelSearch(); }
+  aboutToDisappear(): void {
+    this.cancelSearch();
+    clearTimeout(this.findTimer);
+    clearTimeout(this.toastTimer);
+    this.releasePanelWatch();
+  }
+
+  private syncPanelWatch(): void {
+    const nextHost = this.resolvedHostId();
+    const nextFolder = this.resolvedFolder();
+    if (this.watchedGitHost !== nextHost || this.watchedGitFolder !== nextFolder) {
+      this.releasePanelWatch();
+      if (nextHost.length > 0 && nextFolder.length > 0) {
+        this.watchedGitHost = nextHost;
+        this.watchedGitFolder = nextFolder;
+        const gitPromise = this.store.watchPanelGit?.(nextHost, nextFolder);
+        if (gitPromise !== undefined) {
+          void gitPromise.then((): void => {
+            if (this.seenChangesKey.length === 0) {
+              this.seenChangesKey = this.currentChangesSignature();
+            }
+          });
+        }
+      }
+    }
+    if (nextHost.length > 0) {
+      const artPromise = this.store.refreshArtifacts?.(nextHost);
+      if (artPromise !== undefined) {
+        void artPromise.then((): void => {
+          if (this.seenArtifactsCount < 0) {
+            this.seenArtifactsCount = this.projectArtifactsCount();
+          }
+        });
+      }
+    }
+  }
+
+  private releasePanelWatch(): void {
+    if (this.watchedGitHost.length > 0 && this.watchedGitFolder.length > 0) {
+      this.store.unwatchPanelGit?.(this.watchedGitHost, this.watchedGitFolder);
+    }
+    this.watchedGitHost = '';
+    this.watchedGitFolder = '';
+  }
 
   private cancelSearch(): void {
     clearTimeout(this.searchTimer);
@@ -93,7 +200,7 @@ export struct SessionDetailPage {
 
   searchChanged(): void {
     this.cancelSearch();
-    if (this.searchEntryId.length === 0) return;
+    if (this.resolvedJumpEntryId().length === 0) return;
     this.followReplies = false;
     this.searching = true;
     this.searchPages = 0;
@@ -109,7 +216,8 @@ export struct SessionDetailPage {
 
   private seekSearchEntry(generation: number): void {
     if (generation !== this.scrollGeneration) return;
-    if (Date.now() >= this.searchDeadline || this.store.activeSessionId !== this.sessionId) {
+    const targetId = this.resolvedJumpEntryId();
+    if (targetId.length === 0 || Date.now() >= this.searchDeadline || this.store.activeSessionId !== this.sessionId) {
       this.cancelSearch();
       return;
     }
@@ -123,12 +231,12 @@ export struct SessionDetailPage {
       return;
     }
     const row = this.store.conversation.find((item: ConversationRow): boolean =>
-      item.entries.some((entry): boolean => entry.id === this.searchEntryId));
+      item.entries.some((entry): boolean => entry.id === targetId));
     if (this.store.activeThread.sessionId === this.sessionId && row !== undefined) {
       if (this.searchRowId !== row.id) {
         this.searchRowId = row.id;
         if (row.work) {
-          this.expandedKeys = Array.from(new Set(this.expandedKeys.concat([row.id, this.searchEntryId])));
+          this.expandedKeys = Array.from(new Set(this.expandedKeys.concat([row.id, targetId])));
         }
         // Expansion and newly prepended rows must be laid out before measuring.
         this.scheduleSearch();
@@ -138,7 +246,7 @@ export struct SessionDetailPage {
       const components = context.getComponentUtils();
       const anchor = `transcript:${encodeURIComponent(this.sessionId)}:${encodeURIComponent(row.id)}`;
       const target = components.getRectangleById(row.work && row.entries.length > 1 ?
-        `${anchor}:${encodeURIComponent(this.searchEntryId)}` : anchor);
+        `${anchor}:${encodeURIComponent(targetId)}` : anchor);
       const viewport = components.getRectangleById(`transcript:${encodeURIComponent(this.sessionId)}`);
       if (target.size.height > 0 && viewport.size.height > 0) {
         const offset = this.scroller.currentOffset().yOffset + context.px2vp(target.windowOffset.y - viewport.windowOffset.y);
@@ -154,7 +262,7 @@ export struct SessionDetailPage {
       const before = this.store.activeThread.older;
       // A finite page budget also bounds hosts that keep returning empty pages.
       if (before === undefined || before >= this.searchBefore || this.searchPages >= 20 ||
-        this.store.activeThread.entries.some((entry): boolean => entry.id === this.searchEntryId)) {
+        this.store.activeThread.entries.some((entry): boolean => entry.id === targetId)) {
         this.cancelSearch();
         return;
       }
@@ -193,6 +301,7 @@ export struct SessionDetailPage {
   }
 
   private toggleCard(kind: ComposerCardKind): void {
+    this.barMenu = 'none';
     if (this.card !== kind && kind === 'model') {
       // The room above the card cuts it short: the keyboard goes away while the menu is open.
       this.getUIContext().getFocusController().clearFocus();
@@ -200,6 +309,288 @@ export struct SessionDetailPage {
     animateTo({ duration: this.store.reduceMotion ? 0 : 150, curve: Curve.EaseOut }, () => {
       this.card = this.card === kind ? 'none' : kind;
     });
+  }
+
+  private toggleBarMenu(kind: SessionBarMenuKind): void {
+    if (this.barMenu === kind) {
+      this.barMenu = 'none';
+      return;
+    }
+    this.getUIContext().getFocusController().clearFocus();
+    this.card = 'none';
+    this.syncPanelWatch();
+    const hId = this.resolvedHostId();
+    if (kind === 'panel' && hId.length > 0) {
+      void this.store.refreshSurfaces(hId);
+    }
+    if (kind === 'session' && hId.length > 0) {
+      if ((this.store.hostAgentsByHost[hId] ?? []).length === 0) {
+        void this.store.refreshHostAgents(hId);
+      }
+      if (this.store.activeHost?.pushSupported === true && !this.store.canMuteHost(hId)) {
+        void this.store.refreshHostNotifications(hId);
+      }
+    }
+    animateTo({ duration: this.store.reduceMotion ? 0 : 140, curve: Curve.EaseOut }, () => {
+      this.barMenu = kind;
+    });
+  }
+
+  private closeBarMenu(): void {
+    animateTo({ duration: this.store.reduceMotion ? 0 : 140, curve: Curve.EaseOut }, () => {
+      this.barMenu = 'none';
+    });
+  }
+
+  private openSheet(kind: ActiveSheetKind): void {
+    this.getUIContext().getFocusController().clearFocus();
+    this.barMenu = 'none';
+    this.card = 'none';
+    this.activeSheetKind = kind;
+    this.sheetOpen = true;
+  }
+
+  private openPanel(panel: SessionPanelKind): void {
+    const hId = this.resolvedHostId();
+    if (hId.length > 0) {
+      AppStorage.setOrCreate(`kettu.lastPanel.${hId}`, panel);
+    }
+    if (panel === 'changes') {
+      this.seenChangesKey = this.currentChangesSignature();
+    } else if (panel === 'artifacts') {
+      this.seenArtifactsCount = this.projectArtifactsCount();
+    }
+    this.activePanel = panel;
+    this.openSheet('panel');
+  }
+
+  private openLastPanel(): void {
+    const hId = this.resolvedHostId();
+    if (hId.length === 0) return;
+    const saved = AppStorage.get<string>(`kettu.lastPanel.${hId}`);
+    if (saved === 'files' || saved === 'changes' || saved === 'artifacts' ||
+      saved === 'surfaces' || saved === 'board' || saved === 'subSessions' || saved === 'requests') {
+      if (saved === 'surfaces' && !this.showSurfacesRow()) return;
+      if (saved === 'subSessions' && this.isSubAgentSession()) return;
+      this.openPanel(saved);
+    }
+  }
+
+  private startRename(): void {
+    this.renameDraft = this.store.activeSummary?.rawTitle ?? this.store.activeSummary?.title ?? '';
+    this.renaming = true;
+  }
+
+  private finishRename(): void {
+    if (!this.renaming) return;
+    this.renaming = false;
+    const trimmed = this.renameDraft.trim();
+    const current = this.store.activeSummary?.rawTitle ?? this.store.activeSummary?.title ?? '';
+    if (trimmed !== current) {
+      void this.store.renameSession(this.sessionId, trimmed);
+    }
+  }
+
+  private startFinding(): void {
+    this.finding = true;
+    this.findQuery = '';
+    this.findMatches = [];
+    this.findIndex = 0;
+    this.findTargetEntryId = '';
+  }
+
+  private closeFinding(): void {
+    clearTimeout(this.findTimer);
+    this.finding = false;
+    this.findQuery = '';
+    this.findMatches = [];
+    this.findIndex = 0;
+    this.findTargetEntryId = '';
+    this.cancelSearch();
+  }
+
+  private onFindQueryChange(value: string): void {
+    this.findQuery = value;
+    clearTimeout(this.findTimer);
+    const trimmed = value.trim();
+    if (trimmed.length < 2) {
+      this.findMatches = [];
+      this.findIndex = 0;
+      this.findTargetEntryId = '';
+      return;
+    }
+    const targetSession = this.sessionId;
+    this.findTimer = setTimeout((): void => {
+      void this.runSessionFind(targetSession, trimmed);
+    }, 250);
+  }
+
+  private async runSessionFind(targetSession: string, query: string): Promise<void> {
+    let matches: string[] = [];
+    const remote = await this.store.findInSession(targetSession, query);
+    if (targetSession !== this.sessionId || this.findQuery.trim() !== query) return;
+    if (remote !== null) {
+      const seen = new Set<string>();
+      for (let i = 0; i < remote.matches.length; i++) {
+        const eid = remote.matches[i].entryId;
+        if (!seen.has(eid)) {
+          seen.add(eid);
+          matches.push(eid);
+        }
+      }
+    } else {
+      matches = findInLoadedEntries(this.store.activeThread.entries, query);
+    }
+    this.findMatches = matches;
+    this.findIndex = 0;
+    this.jumpToCurrentFindMatch();
+  }
+
+  private stepFind(delta: number): void {
+    if (this.findMatches.length === 0) return;
+    this.findIndex = Math.max(0, Math.min(this.findMatches.length - 1, this.findIndex + delta));
+    this.jumpToCurrentFindMatch();
+  }
+
+  private jumpToCurrentFindMatch(): void {
+    if (this.findMatches.length === 0) {
+      this.findTargetEntryId = '';
+      return;
+    }
+    const idx = this.findMatches.length - 1 - Math.min(this.findIndex, this.findMatches.length - 1);
+    const entryId = this.findMatches[idx];
+    if (entryId !== undefined && entryId.length > 0) {
+      this.findTargetEntryId = entryId;
+      this.searchChanged();
+    }
+  }
+
+  private showToast(message: string): void {
+    clearTimeout(this.toastTimer);
+    this.toastMessage = message;
+    this.toastTimer = setTimeout((): void => { this.toastMessage = ''; }, 2400);
+  }
+
+  private copyToClipboard(text: string, toast: string): void {
+    try {
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
+      void pasteboard.getSystemPasteboard().setData(data);
+      this.showToast(toast);
+    } catch { /* ignore */ }
+  }
+
+  private confirmDeleteSession(): void {
+    const copy = sessionStrings(this.strings.language);
+    const title = this.store.activeSummary?.title ?? copy.session;
+    const hostName = this.store.activeHost?.name ?? this.store.activeSummary?.hostName ?? '';
+    this.getUIContext().showAlertDialog({
+      title: copy.deleteConfirmTitle,
+      message: copy.deleteConfirmBody.replace('{title}', title).replace('{host}', hostName),
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      primaryButton: {
+        value: copy.cancelButton,
+        fontColor: this.palette.ink2,
+        action: (): void => {},
+      },
+      secondaryButton: {
+        value: copy.deleteButton,
+        fontColor: this.palette.dangerStrong,
+        action: (): void => {
+          void this.store.deleteSession(this.sessionId).then((ok: boolean): void => {
+            if (ok) this.onBack();
+          });
+        },
+      },
+    });
+  }
+
+  private async handleFork(): Promise<void> {
+    const forked = await this.store.forkSession(this.sessionId);
+    if (forked !== null && forked.length > 0) {
+      this.onOpenSession(forked);
+    }
+  }
+
+  private async handleDetachBotSession(): Promise<void> {
+    const hId = this.resolvedHostId();
+    const rawId = rawSessionIdOf(this.sessionId);
+    if (hId.length === 0 || rawId.length === 0) return;
+    const ok = await this.store.detachBotSession(hId, rawId);
+    if (ok) {
+      this.showToast(sessionStrings(this.strings.language).movedToRegularSessions);
+    }
+  }
+
+  private quoteIntoComposer(answer: string): void {
+    const quoted = answer.split('\n').map((line: string): string => `> ${line}`).join('\n');
+    const existing = this.store.activeDraft.text;
+    const combined = existing.trim().length > 0 ? `${quoted}\n\n${existing}` : `${quoted}\n\n`;
+    this.store.setDraft(this.sessionId, combined);
+  }
+
+  private isSubAgentSession(): boolean {
+    return (this.store.activeThread.origin ?? this.store.activeSummary?.origin) === 'subagent';
+  }
+
+  private parentSessionSummary(): SessionSummary | undefined {
+    const fromStore = this.store.parentSummaryOf?.(this.sessionId);
+    if (fromStore !== undefined) return fromStore;
+    const rawParent = this.store.activeSummary?.parentId ?? this.store.activeThread.parentId;
+    if (rawParent === undefined || rawParent.length === 0) return undefined;
+    const hId = this.resolvedHostId();
+    if (hId.length === 0) return undefined;
+    return this.store.findSession(`${hId}/${rawParent}`);
+  }
+
+  private currentGitStatus(): GitPanelStatus | undefined {
+    return this.store.gitStatusFor(this.resolvedHostId(), this.resolvedFolder());
+  }
+
+  private currentChangesSignature(): string {
+    const st = this.currentGitStatus();
+    if (st === undefined || !st.hasRepo) return '';
+    return `${st.changeCount}:${st.changes.insertions}:${st.changes.deletions}`;
+  }
+
+  private sessionArtifactsCount(): number {
+    const hId = this.resolvedHostId();
+    const rawId = rawSessionIdOf(this.sessionId);
+    let count = 0;
+    for (let i = 0; i < this.store.artifacts.length; i++) {
+      const a: ArtifactSummary = this.store.artifacts[i];
+      if (a.hostId === hId && a.sessionId === rawId) count++;
+    }
+    return count;
+  }
+
+  private projectArtifactsCount(): number {
+    const hId = this.resolvedHostId();
+    const proj = this.store.activeSummary?.projectPath || this.store.activeThread.projectPath || '';
+    if (proj.length === 0) return this.sessionArtifactsCount();
+    let count = 0;
+    for (let i = 0; i < this.store.artifacts.length; i++) {
+      const a: ArtifactSummary = this.store.artifacts[i];
+      if (a.hostId === hId && a.project === proj) count++;
+    }
+    return count;
+  }
+
+  private panelHasNew(): boolean {
+    const sig = this.currentChangesSignature();
+    if (sig.length > 0 && this.seenChangesKey.length > 0 && this.seenChangesKey !== sig) {
+      return true;
+    }
+    const artCount = this.projectArtifactsCount();
+    if (this.seenArtifactsCount >= 0 && artCount !== this.seenArtifactsCount) {
+      return true;
+    }
+    return false;
+  }
+
+  private showSurfacesRow(): boolean {
+    const hId = this.resolvedHostId();
+    return this.store.activeHost?.terminalAllowed === true || this.store.hasDevicesForSession(hId, this.sessionId);
   }
 
   private canAttach(): boolean {
@@ -239,7 +630,7 @@ export struct SessionDetailPage {
   }
 
   private compactNow(): void {
-    this.infoOpen = false;
+    this.sheetOpen = false;
     void this.store.sendMessage(this.sessionId, '/compact', 'send');
   }
 
@@ -261,44 +652,41 @@ export struct SessionDetailPage {
     }, 16);
   }
 
-  private isSubagentSession(): boolean {
-    return this.store.activeSummary?.origin === 'subagent' || this.store.activeThread.origin === 'subagent';
-  }
-
-  private parentSessionTitle(): string {
-    return this.store.parentSummaryOf(this.sessionId)?.title ?? '';
-  }
-
-  private childSubSessionsCount(): number {
-    return this.isSubagentSession() ? 0 : this.store.subSessionsOf(this.sessionId).length;
-  }
-
-  private childSubSessionsNeedsYou(): boolean {
-    return !this.isSubagentSession() && this.store.subSessionIndex().hasWaiting(this.sessionId);
-  }
-
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
       Column() {
         if (!this.hideHeader) {
           SessionHeader({
-            session: this.store.activeSummary, host: this.store.activeHost, palette: this.palette, strings: this.strings,
-            textSizeIndex: this.store.textSizeIndex, showBack: this.showBackButton,
-            canStop: this.store.activeThread.status === 'running' || this.store.activeThread.status === 'awaiting_permission',
-            failed: this.store.activeThread.status === 'failed',
-            isSubagent: this.isSubagentSession(),
-            parentTitle: this.parentSessionTitle(),
-            subSessionCount: this.childSubSessionsCount(),
-            subSessionNeedsYou: this.childSubSessionsNeedsYou(),
+            session: this.store.activeSummary,
+            host: this.store.activeHost,
+            palette: this.palette,
+            strings: this.strings,
+            textSizeIndex: this.store.textSizeIndex,
+            isDark: this.isDark,
+            showBack: this.showBackButton,
+            displayTitle: this.store.activeSummary?.title ?? this.store.activeThread.title ?? '',
+            isSubAgent: this.isSubAgentSession(),
+            parentTitle: this.parentSessionSummary()?.title ?? '',
+            openOn: this.store.viewersForSession(this.sessionId).length + 1,
+            panelHasNew: this.panelHasNew(),
+            renaming: this.renaming,
+            renameDraft: this.renameDraft,
+            finding: this.finding,
+            findQuery: this.findQuery,
+            findIndex: this.findIndex,
+            findTotal: this.findMatches.length,
             onBack: (): void => this.onBack(),
             onRetry: (): void => { void this.store.retrySession(this.sessionId); },
-            onStop: (): void => { void this.store.sessionAction(this.sessionId, 'cancel'); },
-            onRetryTurn: (): void => { void this.store.sessionAction(this.sessionId, 'retry'); },
-            onOpenSubSessions: (): void => {
-              this.getUIContext().getFocusController().clearFocus();
-              this.card = 'none';
-              this.subSessionsOpen = true;
-            },
+            onToggleSessionMenu: (): void => this.toggleBarMenu('session'),
+            onTogglePanelMenu: (): void => this.toggleBarMenu('panel'),
+            onOpenLastPanel: (): void => this.openLastPanel(),
+            onToggleViewersMenu: (): void => this.toggleBarMenu('viewers'),
+            onRenameChange: (val: string): void => { this.renameDraft = val; },
+            onFinishRename: (): void => this.finishRename(),
+            onFindQueryChange: (val: string): void => this.onFindQueryChange(val),
+            onFindStep: (delta: number): void => this.stepFind(delta),
+            onCloseFind: (): void => this.closeFinding(),
+            onBarHeightChange: (h: number): void => { this.headerBarHeight = h; },
           });
         }
         PlanStrip({
@@ -398,10 +786,10 @@ export struct SessionDetailPage {
             .fontColor(this.palette.danger).fontSize(scaledFont(13, this.store.textSizeIndex))
             .padding({ left: 16, right: 16, top: 6, bottom: 2 }).width('100%');
         }
-        if (!this.hideComposer && this.isSubagentSession()) {
+        if (!this.hideComposer && this.isSubAgentSession()) {
           SubagentBar({
             session: this.store.activeSummary,
-            parentTitle: this.parentSessionTitle(),
+            parentTitle: this.parentSessionSummary()?.title ?? '',
             thread: this.store.activeThread,
             online: this.store.isLive(this.sessionId),
             palette: this.palette,
@@ -409,11 +797,7 @@ export struct SessionDetailPage {
             textSizeIndex: this.store.textSizeIndex,
             isDark: this.isDark,
             onStop: (): void => { void this.store.sessionAction(this.sessionId, 'cancel'); },
-            onOpenInfo: (): void => {
-              this.getUIContext().getFocusController().clearFocus();
-              this.card = 'none';
-              this.infoOpen = true;
-            },
+            onOpenInfo: (): void => this.openSheet('info'),
           });
         } else if (this.store.activeSummary && this.store.activeThread.status === 'auth_required') {
           Column({ space: 8 }) {
@@ -458,11 +842,7 @@ export struct SessionDetailPage {
             onRemoveHeld: (id: string): void => { void this.store.removeHeld(this.sessionId, id); },
             onResume: (): Promise<void> => this.store.sessionAction(this.sessionId, 'resumeQueue'),
             onCardToggle: (kind: ComposerCardKind): void => this.toggleCard(kind),
-            onOpenInfo: (): void => {
-              this.getUIContext().getFocusController().clearFocus();
-              this.card = 'none';
-              this.infoOpen = true;
-            },
+            onOpenInfo: (): void => this.openSheet('info'),
             onGeometry: (geometry: ComposerGeometry): void => {
               this.geometry = geometry;
             },
@@ -471,13 +851,81 @@ export struct SessionDetailPage {
       }.width('100%').height('100%').backgroundColor(this.palette.app)
         .onTouch((event: TouchEvent): void => {
           if (event.type === TouchType.Up) this.editor.stopEditing();
-        })
-        .bindSheet($$this.subSessionsOpen, this.SubSessionsModal, {
-          height: SheetSize.MEDIUM,
-          dragBar: true,
-          showClose: false,
-          backgroundColor: this.palette.card,
         });
+
+      // Floating liquid-glass dropdown menus from the top session bar (`...`, title, eye badge).
+      if (!this.hideHeader) {
+        SessionBarMenuLayer({
+          menu: this.barMenu,
+          topOffset: this.headerBarHeight + 2,
+          bottomClearance: this.hideComposer ? 24 : 136,
+          sessionId: this.sessionId,
+          summary: this.store.activeSummary,
+          thread: this.store.activeThread,
+          host: this.store.activeHost,
+          hostSessions: this.store.allHostSessions(this.resolvedHostId()),
+          parentSession: this.parentSessionSummary(),
+          agentDisplayName: this.store.agentNameForHost(
+            this.resolvedHostId(), this.store.activeThread.agentId || this.store.activeSummary?.agentId || ''),
+          viewers: this.store.viewersForSession(this.sessionId),
+          gitStatus: this.currentGitStatus(),
+          sessionArtifactsCount: this.sessionArtifactsCount(),
+          projectArtifactsCount: this.projectArtifactsCount(),
+          surfaceNames: this.store.surfaceNamesForSession(this.resolvedHostId(), this.sessionId),
+          showSurfaces: this.showSurfacesRow(),
+          canFork: this.store.canForkSession(
+            this.resolvedHostId(), this.store.activeSummary?.agentId ?? this.store.activeThread.agentId ?? ''),
+          canMute: this.store.canMuteHost(this.resolvedHostId()),
+          isMuted: this.store.isSessionMuted(this.sessionId),
+          hasBot: this.store.activeSummary?.bot?.botId !== undefined &&
+            this.store.botById(this.resolvedHostId(), this.store.activeSummary.bot.botId) !== undefined,
+          palette: this.palette,
+          strings: this.strings,
+          textSizeIndex: this.store.textSizeIndex,
+          isDark: this.isDark,
+          onClose: (): void => this.closeBarMenu(),
+          onOpenPanel: (panel: SessionPanelKind): void => this.openPanel(panel),
+          onOpenFind: (): void => this.startFinding(),
+          onOpenSideChat: (): void => this.openSheet('sideChat'),
+          onOpenInfo: (): void => this.openSheet('info'),
+          onStartRename: (): void => this.startRename(),
+          onTogglePin: (): void => {
+            const nextPinned = this.store.activeSummary?.pinned !== true;
+            void this.store.pinSession(this.sessionId, nextPinned);
+          },
+          onFork: (): void => { void this.handleFork(); },
+          onNewSubSession: (): void => this.openSheet('newSubSession'),
+          onToggleUnread: (): void => {
+            const nextUnread = this.store.activeSummary?.unread !== true;
+            void this.store.markSessionUnread(this.sessionId, nextUnread);
+          },
+          onToggleMute: (): void => {
+            const nextMuted = !this.store.isSessionMuted(this.sessionId);
+            void this.store.setSessionMuted(this.sessionId, nextMuted);
+          },
+          onOpenPullRequest: (url: string): void => {
+            this.activePrUrl = url;
+            this.openSheet('pr');
+          },
+          onStop: (): void => { void this.store.sessionAction(this.sessionId, 'cancel'); },
+          onRetry: (): void => { void this.store.sessionAction(this.sessionId, 'retry'); },
+          onCopyResumeCommand: (cmd: string): void => {
+            this.copyToClipboard(cmd, sessionStrings(this.strings.language).copiedResumeCommand);
+          },
+          onCopySessionId: (rawId: string): void => {
+            this.copyToClipboard(rawId, sessionStrings(this.strings.language).copiedSessionId);
+          },
+          onRemoveWorktree: (): void => this.openSheet('removeWorktree'),
+          onArchive: (): void => {
+            void this.store.archiveSession(this.sessionId);
+            this.onBack();
+          },
+          onDelete: (): void => this.confirmDeleteSession(),
+          onOpenBotChat: (botId: string): void => this.onOpenBot(this.resolvedHostId(), botId),
+          onDetachBotSession: (): void => { void this.handleDetachBotSession(); },
+          onOpenParentSession: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
+        });
+      }
 
       // The floating menu cards over the page, right at their buttons, as on the new session page.
       ComposerMenuLayer({
@@ -507,42 +955,111 @@ export struct SessionDetailPage {
         },
         onClose: (): void => this.closeCard(),
       });
+
+      // Floating confirmation toast pill at top
+      if (this.toastMessage.length > 0) {
+        Column() {
+          Row({ space: 8 }) {
+            KettuIcon({ icon: 'check-circle', iconSize: 16, tint: this.palette.ok });
+            Text(this.toastMessage)
+              .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.toastInk)
+              .maxLines(2);
+          }
+          .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+          .borderRadius(20)
+          .backgroundColor(this.palette.toast)
+          .shadow({ radius: 16, color: '#33000000', offsetY: 6 })
+          .margin({ top: this.headerBarHeight + 10, left: 20, right: 20 });
+          Blank();
+        }
+        .width('100%')
+        .height('100%')
+        .hitTestBehavior(HitTestMode.None);
+      }
     }
     .width('100%')
     .height('100%')
-    .bindSheet($$this.infoOpen, this.SessionInfoSheet, {
+    .bindSheet($$this.sheetOpen, this.ActiveSheet, {
       height: SheetSize.LARGE,
       dragBar: true,
       showClose: false,
       backgroundColor: this.palette.card,
+      onDisappear: (): void => {
+        this.sheetOpen = false;
+        this.activeSheetKind = 'none';
+      },
     });
   }
 
   @Builder
-  private SubSessionsModal() {
-    SubSessionsSheet({
-      store: this.store,
-      sessionId: this.sessionId,
-      palette: this.palette,
-      strings: this.strings,
-      isDark: this.isDark,
-      onSelectSession: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
-      onClose: (): void => { this.subSessionsOpen = false; },
-    });
-  }
-
-  @Builder
-  private SessionInfoSheet() {
-    ContextSheet({
-      store: this.store,
-      sessionId: this.sessionId,
-      metricsKey: this.infoMetricsKey(),
-      palette: this.palette,
-      strings: this.strings,
-      isDark: this.isDark,
-      onClose: (): void => { this.infoOpen = false; },
-      onCompact: (): void => this.compactNow(),
-      onOpenUsage: (hostId: string): void => this.onOpenUsage(hostId),
-    });
+  private ActiveSheet() {
+    if (this.activeSheetKind === 'info') {
+      ContextSheet({
+        store: this.store,
+        sessionId: this.sessionId,
+        metricsKey: this.infoMetricsKey(),
+        palette: this.palette,
+        strings: this.strings,
+        isDark: this.isDark,
+        onClose: (): void => { this.sheetOpen = false; },
+        onCompact: (): void => this.compactNow(),
+        onOpenUsage: (hostId: string): void => this.onOpenUsage(hostId),
+      });
+    } else if (this.activeSheetKind === 'sideChat') {
+      SideChatSheet({
+        store: this.store,
+        sessionId: this.sessionId,
+        palette: this.palette,
+        strings: this.strings,
+        isDark: this.isDark,
+        onClose: (): void => { this.sheetOpen = false; },
+        onQuoteToComposer: (answer: string): void => this.quoteIntoComposer(answer),
+      });
+    } else if (this.activeSheetKind === 'removeWorktree') {
+      RemoveWorktreeSheet({
+        store: this.store,
+        sessionId: this.sessionId,
+        summary: this.store.activeSummary,
+        palette: this.palette,
+        strings: this.strings,
+        onClose: (): void => { this.sheetOpen = false; },
+        onRemoved: (message: string): void => this.showToast(message),
+      });
+    } else if (this.activeSheetKind === 'panel') {
+      SessionPanelSheet({
+        store: this.store,
+        panel: this.activePanel,
+        sessionId: this.sessionId,
+        palette: this.palette,
+        strings: this.strings,
+        isDark: this.isDark,
+        onClose: (): void => { this.sheetOpen = false; },
+        onOpenSession: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
+        onNewSubSession: (): void => this.openSheet('newSubSession'),
+      });
+    } else if (this.activeSheetKind === 'newSubSession') {
+      NewSubSessionSheet({
+        store: this.store,
+        parentSessionId: this.sessionId,
+        palette: this.palette,
+        strings: this.strings,
+        isDark: this.isDark,
+        onClose: (): void => { this.sheetOpen = false; },
+        onCreated: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
+      });
+    } else if (this.activeSheetKind === 'pr') {
+      PullRequestPreviewSheet({
+        store: this.store,
+        hostId: this.resolvedHostId(),
+        prUrl: this.activePrUrl,
+        palette: this.palette,
+        strings: this.strings,
+        isDark: this.isDark,
+        onClose: (): void => { this.sheetOpen = false; },
+        onCopied: (): void => this.showToast(sessionStrings(this.strings.language).sideChatCopied),
+      });
+    }
   }
 }

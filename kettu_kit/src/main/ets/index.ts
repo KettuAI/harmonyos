@@ -33,3 +33,4 @@ export * from './model/QuestionAnswers';
 export * from './model/ConfigOptions';
 export * from './model/ModelFacts';
 export * from './model/ArtifactPaper';
+export * from './model/SessionMenuModel';

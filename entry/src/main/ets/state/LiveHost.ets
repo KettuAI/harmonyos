@@ -170,6 +170,14 @@ export class LiveHost {
     return this.link?.carriesBytes === true;
   }
 
+  get terminalAllowed(): boolean {
+    return this.link?.terminalAllowed === true;
+  }
+
+  get pushSupported(): boolean {
+    return this.link?.pushSupported === true;
+  }
+
   async send(rawJson: string, upload?: Uint8Array): Promise<void> {
     if (this.link === null) throw new Error('offline');
     await this.link.send(rawJson, upload);

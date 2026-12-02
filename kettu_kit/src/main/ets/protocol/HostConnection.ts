@@ -7,7 +7,8 @@ import type { ChannelCompression, ChannelMessage } from './Channel';
 import { linkPairingCode } from './Pairing';
 import type { PairingPayload } from './Pairing';
 import {
-  buildHarmonyHello, BYTES_FEATURE, MAX_UPLOAD_BYTES, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION, RESUME_VERSION, STANDBY_FEATURE,
+  buildHarmonyHello, BYTES_FEATURE, MAX_UPLOAD_BYTES, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION, PUSH_FEATURE,
+  RESUME_VERSION, STANDBY_FEATURE,
 } from './ProtocolTypes';
 import type { AckMessage, DeviceDescriptor, DirectAddress, HostRelay, PaceMessage, ResumeRequest } from './ProtocolTypes';
 import { isOwnRelay, parseHostRelay, RELAY_STAGGER_MS, RELAY_URL, relayOriginsForHost, trustedRelay } from './Relay';
@@ -282,6 +283,8 @@ export class HostConnection {
   private resume: ResumeRequest | undefined;
   private resumeToken: string | undefined;
   private bytesSupported: boolean = false;
+  private terminalPermitted: boolean = false;
+  private pushPermitted: boolean = false;
   private nextStream: number = 1;
   private uploads: Map<number, HostUpload> = new Map();
   private uploading: number = 0;
@@ -338,6 +341,14 @@ export class HostConnection {
 
   get carriesBytes(): boolean {
     return this.online && this.bytesSupported;
+  }
+
+  get terminalAllowed(): boolean {
+    return this.online && this.terminalPermitted;
+  }
+
+  get pushSupported(): boolean {
+    return this.online && this.pushPermitted;
   }
 
   get nextUploadStream(): number {
@@ -1122,6 +1133,8 @@ export class HostConnection {
       this.welcome = parseHostWelcome(value, endpoint);
       this.protocol = value.protocol as number;
       this.bytesSupported = Array.isArray(value.features) && value.features.includes(BYTES_FEATURE);
+      this.terminalPermitted = value.terminal === true;
+      this.pushPermitted = Array.isArray(value.features) && value.features.includes(PUSH_FEATURE);
       this.standbySupported = this.protocol >= 3 && Array.isArray(value.features) && value.features.includes(STANDBY_FEATURE);
       this.resumeToken = undefined;
       this.received = 0;

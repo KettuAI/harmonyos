@@ -100,6 +100,109 @@ interface SessionStrings {
   customAnswer: string;
   skip: string;
   errorRetry: string;
+  // Session bar & dropdown menus (1:1 parity with iOS Localizable.xcstrings)
+  sidePanel: string;
+  panelFiles: string;
+  panelChanges: string;
+  panelArtifacts: string;
+  panelSurfaces: string;
+  panelBoard: string;
+  panelSubSessions: string;
+  panelRequests: string;
+  noChanges: string;
+  sideChat: string;
+  findInSession: string;
+  sessionInfo: string;
+  renameAction: string;
+  titlePlaceholder: string;
+  pinAction: string;
+  unpinAction: string;
+  forkAction: string;
+  newSubSession: string;
+  markAsRead: string;
+  markAsUnread: string;
+  muteAction: string;
+  unmuteAction: string;
+  pullRequests: string;
+  openPullRequest: string;
+  stopAction: string;
+  retryAction: string;
+  copyResumeCommand: string;
+  copySessionId: string;
+  removeWorktreeAction: string;
+  archiveAction: string;
+  deleteAction: string;
+  openBotChat: string;
+  moveToRegularSession: string;
+  movedToRegularSessions: string;
+  backToParent: string;
+  copiedSessionId: string;
+  copiedResumeCommand: string;
+  tokensSuffix: string;
+  deleteConfirmTitle: string;
+  deleteConfirmBody: string;
+  deleteButton: string;
+  cancelButton: string;
+  openOnDevices: string;
+  thisDevice: string;
+  kettuOnComputer: string;
+  webClient: string;
+  aDevice: string;
+  worktreeLabel: string;
+  worktreeNoChanges: string;
+  worktreeFilesChanged: string;
+  earlierMatch: string;
+  laterMatch: string;
+  closeLabel: string;
+  runningCount: string;
+  needsYouCount: string;
+  doneCount: string;
+  // Remove worktree sheet
+  removeWorktreeTitle: string;
+  removeWorktreeNote: string;
+  removeWorktreeAndBranch: string;
+  removeWorktreeKeepBranch: string;
+  removeWorktreeOnly: string;
+  keepButton: string;
+  checkingWorktree: string;
+  checkAgain: string;
+  worktreeConflict: string;
+  worktreeReadError: string;
+  worktreeOtherOne: string;
+  worktreeOtherMany: string;
+  worktreeStopOne: string;
+  worktreeStopMany: string;
+  worktreeUncommittedOne: string;
+  worktreeUncommittedMany: string;
+  worktreeAndMore: string;
+  worktreeUnpushedOne: string;
+  worktreeUnpushedMany: string;
+  worktreeAlreadyMerged: string;
+  worktreeNotMerged: string;
+  worktreeRemovedBoth: string;
+  worktreeRemovedKept: string;
+  worktreeRemovedOnly: string;
+  // Side chat sheet
+  sideChatSub: string;
+  sideChatOtherSub: string;
+  sideChatClear: string;
+  sideChatUndo: string;
+  sideChatAskPlaceholder: string;
+  sideChatFollowUpPlaceholder: string;
+  sideChatAnswering: string;
+  sideChatAnswerFailed: string;
+  sideChatQuoteInComposer: string;
+  sideChatCopy: string;
+  sideChatCopied: string;
+  sideChatIntroTitle: string;
+  sideChatBullet1: string;
+  sideChatBullet2: string;
+  sideChatBullet3: string;
+  sideChatUnsupportedTitle: string;
+  sideChatUnsupportedBody: string;
+  sideChatNoOtherAgent: string;
+  sideChatAnswerWith: string;
+  sideChatAskWith: string;
 }
 
 const EN: SessionStrings = {
@@ -144,6 +247,69 @@ const EN: SessionStrings = {
   newSessionFallback: 'New session',
   stopped: 'Stopped', failed: 'Failed', steered: 'Sent into the current turn', turnEnd: 'Worked for',
   note: 'Add a note…', customAnswer: 'Write an answer…', skip: 'Skip', errorRetry: 'Retry turn',
+  sidePanel: 'Side panel',
+  panelFiles: 'Files', panelChanges: 'Changes', panelArtifacts: 'Artifacts',
+  panelSurfaces: 'Terminals and devices', panelBoard: 'Board', panelSubSessions: 'Sub-sessions',
+  panelRequests: 'Requests', noChanges: 'No changes',
+  sideChat: 'Side chat', findInSession: 'Find in session', sessionInfo: 'Session info',
+  renameAction: 'Rename…', titlePlaceholder: 'Title',
+  pinAction: 'Pin', unpinAction: 'Unpin', forkAction: 'Fork', newSubSession: 'New sub-session',
+  markAsRead: 'Mark as read', markAsUnread: 'Mark as unread',
+  muteAction: 'Mute', unmuteAction: 'Unmute',
+  pullRequests: 'Pull requests', openPullRequest: 'Open pull request #{n}',
+  stopAction: 'Stop', retryAction: 'Retry',
+  copyResumeCommand: 'Copy resume command', copySessionId: 'Copy session ID',
+  removeWorktreeAction: 'Remove worktree…', archiveAction: 'Archive', deleteAction: 'Delete…',
+  openBotChat: 'Open Bot chat', moveToRegularSession: 'Move to regular session',
+  movedToRegularSessions: 'Moved to regular sessions',
+  backToParent: 'Back to {title}',
+  copiedSessionId: 'Copied the session ID', copiedResumeCommand: 'Copied the resume command',
+  tokensSuffix: '{count} tokens',
+  deleteConfirmTitle: 'Delete this session?',
+  deleteConfirmBody: '“{title}” and its conversation are deleted on {host}.',
+  deleteButton: 'Delete', cancelButton: 'Cancel',
+  openOnDevices: 'Open on {count} devices', thisDevice: 'This device',
+  kettuOnComputer: 'Kettu on the computer itself', webClient: 'Web client', aDevice: 'A device',
+  worktreeLabel: 'Worktree', worktreeNoChanges: 'Worktree · no changes',
+  worktreeFilesChanged: 'Worktree · {count} files changed',
+  earlierMatch: 'Earlier match', laterMatch: 'Later match', closeLabel: 'Close',
+  runningCount: '{count} running', needsYouCount: '{count} needs you', doneCount: '{count} done',
+  removeWorktreeTitle: 'Remove the worktree?',
+  removeWorktreeNote: 'The conversation stays. While the branch is kept, the next message makes the worktree again.',
+  removeWorktreeAndBranch: 'Remove worktree and branch',
+  removeWorktreeKeepBranch: 'Remove worktree, keep branch',
+  removeWorktreeOnly: 'Remove worktree',
+  keepButton: 'Keep', checkingWorktree: 'Checking the worktree…', checkAgain: 'Check again',
+  worktreeConflict: 'The worktree changed since you looked. Check again.',
+  worktreeReadError: 'Couldn’t check the worktree: {error}',
+  worktreeOtherOne: 'Another session still works in it.',
+  worktreeOtherMany: '{count} other sessions still work in it.',
+  worktreeStopOne: 'Stop it and remove the worktree anyway',
+  worktreeStopMany: 'Stop them and remove the worktree anyway',
+  worktreeUncommittedOne: '1 uncommitted file will be lost.',
+  worktreeUncommittedMany: '{count} uncommitted files will be lost.',
+  worktreeAndMore: 'and {count} more',
+  worktreeUnpushedOne: '1 commit isn’t pushed. It stays on the branch, which is kept.',
+  worktreeUnpushedMany: '{count} commits aren’t pushed. They stay on the branch, which is kept.',
+  worktreeAlreadyMerged: 'Its changes are already in {base}.',
+  worktreeNotMerged: 'Its changes aren’t in {base} yet, so the branch is kept.',
+  worktreeRemovedBoth: 'Removed the worktree and the branch {branch}',
+  worktreeRemovedKept: 'Removed the worktree. Kept the branch {branch}, since Git couldn’t confirm it was merged.',
+  worktreeRemovedOnly: 'Removed the worktree of {title}',
+  sideChatSub: 'Not in the conversation · no tools',
+  sideChatOtherSub: 'Answered by another agent · temporary session',
+  sideChatClear: 'Clear', sideChatUndo: 'Undo',
+  sideChatAskPlaceholder: 'Ask a question…', sideChatFollowUpPlaceholder: 'Ask a follow-up…',
+  sideChatAnswering: 'Answering…', sideChatAnswerFailed: 'The answer failed.',
+  sideChatQuoteInComposer: 'Quote in composer', sideChatCopy: 'Copy', sideChatCopied: 'Copied',
+  sideChatIntroTitle: 'Ask {agent}',
+  sideChatBullet1: 'Sees this session’s whole conversation so far, the running turn included',
+  sideChatBullet2: 'Does not interrupt it, and nothing enters the conversation',
+  sideChatBullet3: 'No tools; to read files or run commands, ask in the main conversation',
+  sideChatUnsupportedTitle: '{agent} cannot side chat yet',
+  sideChatUnsupportedBody: 'It has no side question or fork of its own. Another agent on {host} can answer from a copy of the conversation.',
+  sideChatNoOtherAgent: 'No other agent on this computer can answer.',
+  sideChatAnswerWith: 'Answer with', sideChatAskWith: 'Ask with {agent}',
 };
 
 const ZH: SessionStrings = {
@@ -187,6 +353,69 @@ const ZH: SessionStrings = {
   newSessionFallback: '新会话',
   stopped: '已停止', failed: '失败', steered: '已插入当前对话', turnEnd: '用时',
   note: '添加说明…', customAnswer: '输入回答…', skip: '跳过', errorRetry: '重试这一轮',
+  sidePanel: '侧边面板',
+  panelFiles: '文件', panelChanges: '更改', panelArtifacts: '产物',
+  panelSurfaces: '终端和设备', panelBoard: '看板', panelSubSessions: '子会话',
+  panelRequests: '请求', noChanges: '没有改动',
+  sideChat: '侧聊', findInSession: '在会话中查找', sessionInfo: '会话信息',
+  renameAction: '重命名…', titlePlaceholder: '标题',
+  pinAction: '置顶', unpinAction: '取消置顶', forkAction: '复制为新会话', newSubSession: '新建子会话',
+  markAsRead: '标为已读', markAsUnread: '标为未读',
+  muteAction: '静音', unmuteAction: '取消静音',
+  pullRequests: '拉取请求', openPullRequest: '打开 Pull Request #{n}',
+  stopAction: '停止', retryAction: '重试',
+  copyResumeCommand: '复制恢复命令', copySessionId: '复制会话 ID',
+  removeWorktreeAction: '删除工作树…', archiveAction: '归档', deleteAction: '删除…',
+  openBotChat: '打开 Bot 对话', moveToRegularSession: '转为普通会话',
+  movedToRegularSessions: '已转为普通会话',
+  backToParent: '回到{title}',
+  copiedSessionId: '已复制会话 ID', copiedResumeCommand: '已复制恢复命令',
+  tokensSuffix: '{count} token',
+  deleteConfirmTitle: '删除这个会话？',
+  deleteConfirmBody: '“{title}”及其对话将从 {host} 上删除。',
+  deleteButton: '删除', cancelButton: '取消',
+  openOnDevices: '在 {count} 台设备上打开', thisDevice: '这台设备',
+  kettuOnComputer: '电脑上的 Kettu', webClient: '网页客户端', aDevice: '一台设备',
+  worktreeLabel: '工作树', worktreeNoChanges: '工作树 · 没有改动',
+  worktreeFilesChanged: '工作树 · {count} 个文件有改动',
+  earlierMatch: '上一个结果', laterMatch: '下一个结果', closeLabel: '关闭',
+  runningCount: '{count} 个运行中', needsYouCount: '{count} 个等你处理', doneCount: '{count} 个已完成',
+  removeWorktreeTitle: '删除这个工作树？',
+  removeWorktreeNote: '对话会保留。只要分支还在，下一条消息会重新建出工作树。',
+  removeWorktreeAndBranch: '删除工作树和分支',
+  removeWorktreeKeepBranch: '删除工作树，保留分支',
+  removeWorktreeOnly: '删除工作树',
+  keepButton: '保留', checkingWorktree: '正在检查工作树…', checkAgain: '重新检查',
+  worktreeConflict: '工作树自刚才查看后已变化，请重新检查。',
+  worktreeReadError: '无法检查工作树：{error}',
+  worktreeOtherOne: '还有另一个会话正在其中工作。',
+  worktreeOtherMany: '还有 {count} 个其他会话正在其中工作。',
+  worktreeStopOne: '停止它并继续删除工作树',
+  worktreeStopMany: '停止它们并继续删除工作树',
+  worktreeUncommittedOne: '1 个未提交的文件将会丢失。',
+  worktreeUncommittedMany: '{count} 个未提交的文件将会丢失。',
+  worktreeAndMore: '以及另外 {count} 个',
+  worktreeUnpushedOne: '有 1 个提交尚未推送，它会留在被保留的分支上。',
+  worktreeUnpushedMany: '有 {count} 个提交尚未推送，它们会留在被保留的分支上。',
+  worktreeAlreadyMerged: '它的改动已经在 {base} 中了。',
+  worktreeNotMerged: '它的改动尚未合入 {base}，因此会保留分支。',
+  worktreeRemovedBoth: '已删除工作树及分支 {branch}',
+  worktreeRemovedKept: '已删除工作树。由于 Git 无法确认已合并，保留了分支 {branch}。',
+  worktreeRemovedOnly: '已删除 {title} 的工作树',
+  sideChatSub: '不进入对话 · 不用工具',
+  sideChatOtherSub: '由其他智能体回答 · 临时会话',
+  sideChatClear: '清除', sideChatUndo: '撤销',
+  sideChatAskPlaceholder: '提一个问题…', sideChatFollowUpPlaceholder: '继续追问…',
+  sideChatAnswering: '正在回答…', sideChatAnswerFailed: '回答失败。',
+  sideChatQuoteInComposer: '引用到输入框', sideChatCopy: '复制', sideChatCopied: '已复制',
+  sideChatIntroTitle: '问问 {agent}',
+  sideChatBullet1: '能看到此会话至今的全部对话，包括正在进行的这一轮',
+  sideChatBullet2: '不会打断当前对话，也不会写入会话记录',
+  sideChatBullet3: '不使用工具；如需读取文件或运行命令，请在主对话中提问',
+  sideChatUnsupportedTitle: '{agent} 暂不支持侧聊',
+  sideChatUnsupportedBody: '它暂不支持原生侧聊或分支。{host} 上的其他智能体可以根据对话副本回答。',
+  sideChatNoOtherAgent: '这台电脑上没有其他可以回答的智能体。',
+  sideChatAnswerWith: '使用此智能体回答', sideChatAskWith: '使用 {agent} 提问',
 };
 
 export function sessionStrings(language: AppLanguage): SessionStrings {

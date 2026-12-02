@@ -1,12 +1,15 @@
 import type {
-  AgentQuestion, ArtifactSummary, AttachmentRecord, BotChangeDecision, BotChanges, BotChannelBindingPatch,
-  BotChannelConfigPatch, BotChannelTestResult, BotChannelView, BotDispatchParams, BotDraft, BotHostTarget,
-  BotList, BotPairingCode, BotRequest, BotRoutineSummary, BotSendMainResult, BotView, BotWorkspaceFileContent,
-  BotWorkspaceList, ConfigChoice, DiffFile, DiffLine, LastRequest, OutputSpeed, OutputSpeedReading,
-  OutputSpeedSample, OutputSpeedTotals, PermissionOption, PlanStep, PromptCacheDrop, PromptCacheDropReason,
-  QuestionAnswer, QuestionChoice, QuestionPrompt, QuestionResult, QueuedMessage, SessionCommand, SessionConfig,
-  SessionCost, SessionOrigin, SessionPromptCache, SessionStatus, SessionSummary, SessionThread,
-  SessionTokenTotals, SessionUsage, SubagentEntryInfo, TaskSummary, TaskViewSummary, ThreadEntry, ToolKind,
+  AgentQuestion, ArtifactSummary, AttachmentRecord, BackgroundTask, BackgroundTaskStatus, BotChangeDecision, BotChanges,
+  BotChannelBindingPatch, BotChannelConfigPatch, BotChannelTestResult, BotChannelView, BotDispatchParams, BotDraft,
+  BotHostTarget, BotList, BotPairingCode, BotRequest, BotRoutineSummary, BotSendMainResult, BotView,
+  BotWorkspaceFileContent, BotWorkspaceList, ConfigChoice, DiffFile, DiffLine, GitPanelChanges, GitPanelStatus,
+  LastRequest, OutputSpeed, OutputSpeedReading, OutputSpeedSample, OutputSpeedTotals, PermissionOption, PlanStep,
+  PromptCacheDrop, PromptCacheDropReason, PullRequestRef, QuestionAnswer, QuestionChoice, QuestionPrompt,
+  QuestionResult, QueuedMessage, SessionCommand, SessionConfig, SessionCost, SessionOrigin, SessionPromptCache,
+  SessionPullRequest, SessionStatus, SessionSummary, SessionTaskRef, SessionThread, SessionTokenTotals, SessionUsage,
+  SessionViewer, SessionWorktree, SideChatAgent, SideChatEntry, SideChatEntryStatus, SideChatSaw, SideChatSawCopy,
+  SideChatStep, SideChatView, SubagentEntryInfo, TaskSummary, TaskViewSummary, ThreadEntry, ToolKind, WorktreeFailure,
+  WorktreeInspection,
 } from '../../../../../kettu_kit/src/main/ets/index';
 import {
   parsePullRequestRef, parseSessionTaskRef, parseTaskList, parseTaskSummary, parseTaskView,
@@ -31,12 +34,154 @@ export interface LiveSessionRequest {
   type: 'request';
   id: number;
   method: string;
-  params: WireObject;
+  params: WireObject | null;
 }
 
 export interface LiveAgent {
   id: string;
   name: string;
+  forkSession?: boolean;
+}
+
+export interface SessionFindMatch {
+  pos: number;
+  entryId: string;
+  role: string;
+}
+
+export interface SessionFindResult {
+  matches: SessionFindMatch[];
+  capped: boolean;
+  indexing: boolean;
+}
+
+export interface GitChangedFile {
+  path: string;
+  oldPath?: string;
+  status: string;
+  insertions?: number;
+  deletions?: number;
+}
+
+export interface GitFileDiffResult {
+  path: string;
+  oldText?: string;
+  newText?: string;
+  binary: boolean;
+  tooLarge: boolean;
+}
+
+export interface GitPullRequestDetail {
+  url: string;
+  owner: string;
+  repo: string;
+  number: number;
+  title: string;
+  state: string;
+  head: string;
+  base: string;
+  checksState: string;
+  checksPassed: number;
+  checksFailed: number;
+  checksPending: number;
+  additions?: number;
+  deletions?: number;
+  changedFiles?: number;
+  authorLogin?: string;
+}
+
+export interface HostFileList {
+  paths: string[];
+  truncated: boolean;
+}
+
+export interface HostFileContent {
+  kind: string;
+  path: string;
+  size?: number;
+  text?: string;
+  limit?: number;
+  mediaName?: string;
+  mediaMime?: string;
+}
+
+export interface HostTerminalInfo {
+  id: string;
+  projectPath: string;
+  shell: string;
+  title: string;
+  busy: boolean;
+  exitCode?: number;
+  sessionId?: string;
+  givenName?: string;
+}
+
+export interface HostMobileDevice {
+  id: string;
+  name: string;
+  platform: string;
+  state: string;
+  kind: string;
+  sessionId?: string;
+}
+
+export interface ModelRequestActionItem {
+  kind: string;
+  label: string;
+  count: number;
+}
+
+export interface ModelRequestSummaryItem {
+  id: string;
+  turnId: string;
+  sentAt?: number;
+  endedAt?: number;
+  model?: string;
+  stop?: string;
+  status: string;
+  error?: string;
+  input?: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+  output?: number;
+  reasoning?: number;
+  records: number;
+  raw: string;
+  actions: ModelRequestActionItem[];
+}
+
+export interface ModelRequestTurnGroup {
+  id: string;
+  index?: number;
+  prompt: string;
+  startedAt?: number;
+  requests: ModelRequestSummaryItem[];
+}
+
+export interface ModelRequestsPageData {
+  source: string;
+  turns: ModelRequestTurnGroup[];
+  before?: string;
+}
+
+export interface ModelRequestsOverviewData {
+  source: string;
+  requests?: number;
+  costUsd?: number;
+  input?: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+  output?: number;
+}
+
+export interface TaskOutputResult {
+  output: string;
+  truncated: boolean;
+}
+
+export interface SessionViewersEvent {
+  sessionId: string;
+  viewers: SessionViewer[];
 }
 
 export interface SearchHit {
@@ -154,6 +299,23 @@ export interface LiveSessionUpdate {
   ack?: LiveSessionAck;
   error?: LiveSessionError;
   resyncSessionId?: string;
+  viewers?: SessionViewersEvent;
+  gitStatus?: GitPanelStatus;
+  gitChanges?: GitChangedFile[];
+  gitFileDiff?: GitFileDiffResult;
+  pullRequestDetail?: GitPullRequestDetail;
+  fileList?: HostFileList;
+  fileContent?: HostFileContent;
+  terminals?: HostTerminalInfo[];
+  mobileDevices?: HostMobileDevice[];
+  sessionFind?: SessionFindResult;
+  sideAgents?: SideChatAgent[];
+  worktreeInspection?: WorktreeInspection;
+  taskOutput?: TaskOutputResult;
+  modelRequestsOverview?: ModelRequestsOverviewData | null;
+  modelRequestsPage?: ModelRequestsPageData | null;
+  modelRequestRawText?: string;
+  mutedSessions?: string[];
 }
 
 export interface HostFolderListing {
@@ -350,6 +512,459 @@ function mapMcpChanged(value: unknown): string[] | undefined {
   if (!Array.isArray(value) || value.length === 0) return undefined;
   const names = value.map((item: unknown): string => text(item)).filter((name: string): boolean => name.length > 0);
   return names.length > 0 ? names : undefined;
+}
+
+function mapSessionPullRequests(value: unknown): SessionPullRequest[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const result: SessionPullRequest[] = [];
+  for (const item of value) {
+    const raw = optionalObject(item);
+    if (raw === undefined) continue;
+    const url = text(raw.url);
+    const owner = text(raw.owner);
+    const repo = text(raw.repo);
+    const num = optionalNumber(raw.number);
+    if (url.length === 0 || num === undefined) continue;
+    const entry: SessionPullRequest = {
+      url,
+      owner,
+      repo,
+      number: Math.round(num),
+      failing: raw.failing === true,
+    };
+    const state = text(raw.state);
+    if (state.length > 0) entry.state = state;
+    result.push(entry);
+  }
+  return result.length > 0 ? result : undefined;
+}
+
+function mapSessionWorktree(value: unknown): SessionWorktree | undefined {
+  const raw = optionalObject(value);
+  if (raw === undefined) return undefined;
+  const path = text(raw.path);
+  const branch = text(raw.branch);
+  const state = text(raw.state);
+  if (path.length === 0 && branch.length === 0 && state.length === 0) return undefined;
+  const wt: SessionWorktree = {
+    path,
+    branch,
+    base: text(raw.base),
+    baseOid: text(raw.baseOid),
+    state,
+  };
+  const rawFail = optionalObject(raw.failure);
+  if (rawFail !== undefined) {
+    const failure: WorktreeFailure = {
+      stage: text(rawFail.stage),
+      message: text(rawFail.message),
+    };
+    const code = optionalNumber(rawFail.exitCode);
+    if (code !== undefined) failure.exitCode = Math.round(code);
+    wt.failure = failure;
+  }
+  return wt;
+}
+
+function mapBackgroundTasks(value: unknown): BackgroundTask[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const tasks: BackgroundTask[] = [];
+  for (const item of value) {
+    const raw = optionalObject(item);
+    if (raw === undefined) continue;
+    const id = text(raw.id);
+    if (id.length === 0) continue;
+    const rawStatus = text(raw.status);
+    const status: BackgroundTaskStatus =
+      rawStatus === 'running' || rawStatus === 'completed' || rawStatus === 'failed' || rawStatus === 'stopped'
+        ? rawStatus : 'other';
+    const task: BackgroundTask = {
+      id,
+      kind: text(raw.kind) || 'other',
+      title: text(raw.title),
+      status,
+      startedAt: number(raw.startedAt),
+    };
+    const cmd = text(raw.command);
+    if (cmd.length > 0) task.command = cmd;
+    const endedAt = optionalNumber(raw.endedAt);
+    if (endedAt !== undefined) task.endedAt = endedAt;
+    const summary = text(raw.summary);
+    if (summary.length > 0) task.summary = summary;
+    tasks.push(task);
+  }
+  return tasks;
+}
+
+function mapSideChatView(value: unknown): SideChatView | undefined {
+  const raw = optionalObject(value);
+  if (raw === undefined) return undefined;
+  const route = text(raw.route);
+  if (route.length === 0) return undefined;
+  const entries: SideChatEntry[] = [];
+  if (Array.isArray(raw.entries)) {
+    for (const item of raw.entries) {
+      const row = optionalObject(item);
+      if (row === undefined) continue;
+      const id = text(row.id);
+      if (id.length === 0) continue;
+      const st = text(row.status);
+      const status: SideChatEntryStatus =
+        st === 'answering' || st === 'answered' || st === 'failed' || st === 'stopped' ? st : 'other';
+      const steps: SideChatStep[] = [];
+      if (Array.isArray(row.steps)) {
+        for (const stepItem of row.steps) {
+          const s = optionalObject(stepItem);
+          if (s !== undefined) steps.push({ kind: text(s.kind), title: text(s.title) });
+        }
+      }
+      const entry: SideChatEntry = {
+        id,
+        question: text(row.question),
+        agentId: text(row.agentId),
+        route: text(row.route) || route,
+        status,
+        answer: text(row.answer),
+        steps,
+        askedAt: number(row.askedAt),
+      };
+      const quote = text(row.quote);
+      if (quote.length > 0) entry.quote = quote;
+      const error = text(row.error);
+      if (error.length > 0) entry.error = error;
+      const answeredAt = optionalNumber(row.answeredAt);
+      if (answeredAt !== undefined) entry.answeredAt = answeredAt;
+      const rawSaw = optionalObject(row.saw);
+      if (rawSaw !== undefined) {
+        const saw: SideChatSaw = {
+          source: text(rawSaw.source),
+          compacted: Math.max(0, Math.round(number(rawSaw.compacted))),
+        };
+        const rawCopy = optionalObject(rawSaw.copy);
+        if (rawCopy !== undefined) {
+          const copy: SideChatSawCopy = {
+            turns: Math.max(0, Math.round(number(rawCopy.turns))),
+            total: Math.max(0, Math.round(number(rawCopy.total))),
+            first: rawCopy.first === true,
+            bytes: Math.max(0, Math.round(number(rawCopy.bytes))),
+          };
+          saw.copy = copy;
+        }
+        const fellBack = text(rawSaw.fellBackFrom);
+        if (fellBack.length > 0) saw.fellBackFrom = fellBack;
+        entry.saw = saw;
+      }
+      entries.push(entry);
+    }
+  }
+  const view: SideChatView = { route, entries };
+  const answerAgent = text(raw.answerAgent);
+  if (answerAgent.length > 0) view.answerAgent = answerAgent;
+  return view;
+}
+
+function mapSessionViewers(value: unknown): SessionViewer[] {
+  if (!Array.isArray(value)) return [];
+  const viewers: SessionViewer[] = [];
+  for (const item of value) {
+    const raw = optionalObject(item);
+    if (raw === undefined) continue;
+    const kind = text(raw.kind);
+    if (kind.length === 0) continue;
+    const viewer: SessionViewer = { kind };
+    const id = text(raw.id);
+    if (id.length > 0) viewer.id = id;
+    const name = text(raw.name);
+    if (name.length > 0) viewer.name = name;
+    viewers.push(viewer);
+  }
+  return viewers;
+}
+
+function mapGitPanelStatus(value: unknown): GitPanelStatus | undefined {
+  const raw = optionalObject(value);
+  if (raw === undefined) return undefined;
+  const projectPath = text(raw.projectPath);
+  if (projectPath.length === 0) return undefined;
+  const hasRepo = optionalObject(raw.repo) !== undefined;
+  const rawChanges = optionalObject(raw.changes);
+  const head = optionalObject(raw.head);
+  const changes: GitPanelChanges = hasRepo && rawChanges !== undefined ? {
+    staged: Math.max(0, Math.round(number(rawChanges.staged))),
+    unstaged: Math.max(0, Math.round(number(rawChanges.unstaged))),
+    untracked: Math.max(0, Math.round(number(rawChanges.untracked))),
+    conflicted: Math.max(0, Math.round(number(rawChanges.conflicted))),
+    insertions: Math.max(0, Math.round(number(rawChanges.insertions))),
+    deletions: Math.max(0, Math.round(number(rawChanges.deletions))),
+  } : { staged: 0, unstaged: 0, untracked: 0, conflicted: 0, insertions: 0, deletions: 0 };
+  const changeCount = hasRepo ? (changes.staged + changes.unstaged + changes.untracked + changes.conflicted) : 0;
+  const status: GitPanelStatus = {
+    projectPath,
+    hasRepo,
+    changeCount,
+    changes,
+  };
+  const branch = text(head?.branch);
+  if (branch.length > 0) status.branch = branch;
+  return status;
+}
+
+function mapWorktreeInspection(value: unknown): WorktreeInspection {
+  const raw = object(value);
+  const others: string[] = [];
+  if (Array.isArray(raw.others)) {
+    for (const item of raw.others) {
+      const id = text(item);
+      if (id.length > 0) others.push(id);
+    }
+  }
+  const res: WorktreeInspection = {
+    exists: raw.exists === true,
+    branchExists: raw.branchExists === true,
+    uncommitted: Math.max(0, Math.round(number(raw.uncommitted))),
+    unpushed: Math.max(0, Math.round(number(raw.unpushed))),
+    merged: raw.merged === true,
+    others,
+  };
+  if (typeof raw.head === 'string') res.head = raw.head;
+  return res;
+}
+
+function mapGitChangedFiles(value: unknown): GitChangedFile[] {
+  if (!Array.isArray(value)) return [];
+  const files: GitChangedFile[] = [];
+  for (const item of value) {
+    const raw = optionalObject(item);
+    if (raw === undefined) continue;
+    const path = text(raw.path);
+    if (path.length === 0) continue;
+    const file: GitChangedFile = { path, status: text(raw.status) || 'modified' };
+    const oldPath = text(raw.oldPath);
+    if (oldPath.length > 0) file.oldPath = oldPath;
+    const ins = optionalNumber(raw.insertions);
+    if (ins !== undefined) file.insertions = Math.max(0, Math.round(ins));
+    const del = optionalNumber(raw.deletions);
+    if (del !== undefined) file.deletions = Math.max(0, Math.round(del));
+    files.push(file);
+  }
+  return files;
+}
+
+function mapGitFileDiff(value: unknown): GitFileDiffResult {
+  const raw = object(value);
+  const res: GitFileDiffResult = {
+    path: text(raw.path),
+    binary: raw.binary === true,
+    tooLarge: raw.tooLarge === true,
+  };
+  if (typeof raw.oldText === 'string') res.oldText = raw.oldText;
+  if (typeof raw.newText === 'string') res.newText = raw.newText;
+  return res;
+}
+
+function mapPullRequestDetail(value: unknown): GitPullRequestDetail {
+  const raw = object(value);
+  const checks = optionalObject(raw.checks);
+  const author = optionalObject(raw.author);
+  const detail: GitPullRequestDetail = {
+    url: text(raw.url),
+    owner: text(raw.owner),
+    repo: text(raw.repo),
+    number: Math.round(number(raw.number)),
+    title: text(raw.title),
+    state: text(raw.state) || 'open',
+    head: text(raw.head),
+    base: text(raw.base),
+    checksState: text(checks?.state) || 'none',
+    checksPassed: Math.max(0, Math.round(number(checks?.passed))),
+    checksFailed: Math.max(0, Math.round(number(checks?.failed))),
+    checksPending: Math.max(0, Math.round(number(checks?.pending))),
+  };
+  const additions = optionalNumber(raw.additions);
+  if (additions !== undefined) detail.additions = Math.max(0, Math.round(additions));
+  const deletions = optionalNumber(raw.deletions);
+  if (deletions !== undefined) detail.deletions = Math.max(0, Math.round(deletions));
+  const changedFiles = optionalNumber(raw.changedFiles);
+  if (changedFiles !== undefined) detail.changedFiles = Math.max(0, Math.round(changedFiles));
+  const login = text(author?.login);
+  if (login.length > 0) detail.authorLogin = login;
+  return detail;
+}
+
+function mapFileList(value: unknown): HostFileList {
+  const raw = object(value);
+  const paths: string[] = [];
+  if (Array.isArray(raw.paths)) {
+    for (const item of raw.paths) {
+      const p = text(item);
+      if (p.length > 0) paths.push(p);
+    }
+  }
+  return { paths, truncated: raw.truncated === true };
+}
+
+function mapFileContent(value: unknown): HostFileContent {
+  const raw = object(value);
+  const res: HostFileContent = {
+    kind: text(raw.kind) || 'unsupported',
+    path: text(raw.path),
+  };
+  const size = optionalNumber(raw.size);
+  if (size !== undefined) res.size = Math.max(0, Math.round(size));
+  if (typeof raw.text === 'string') res.text = raw.text;
+  const limit = optionalNumber(raw.limit);
+  if (limit !== undefined) res.limit = Math.max(0, Math.round(limit));
+  const media = optionalObject(raw.media);
+  if (media !== undefined) {
+    const name = text(media.name);
+    const mime = text(media.mimeType);
+    if (name.length > 0) res.mediaName = name;
+    if (mime.length > 0) res.mediaMime = mime;
+  }
+  return res;
+}
+
+function mapTerminals(value: unknown): HostTerminalInfo[] {
+  if (!Array.isArray(value)) return [];
+  const list: HostTerminalInfo[] = [];
+  for (const item of value) {
+    const raw = optionalObject(item);
+    if (raw === undefined) continue;
+    const id = text(raw.id);
+    if (id.length === 0) continue;
+    const info: HostTerminalInfo = {
+      id,
+      projectPath: text(raw.projectPath),
+      shell: text(raw.shell),
+      title: text(raw.title),
+      busy: raw.busy === true,
+    };
+    const exitCode = optionalNumber(raw.exitCode);
+    if (exitCode !== undefined) info.exitCode = Math.round(exitCode);
+    const sessionId = text(raw.sessionId);
+    if (sessionId.length > 0) info.sessionId = sessionId;
+    const givenName = text(raw.name);
+    if (givenName.length > 0) info.givenName = givenName;
+    list.push(info);
+  }
+  return list;
+}
+
+function mapMobileDevices(value: unknown): HostMobileDevice[] {
+  if (!Array.isArray(value)) return [];
+  const list: HostMobileDevice[] = [];
+  for (const item of value) {
+    const raw = optionalObject(item);
+    if (raw === undefined) continue;
+    const id = text(raw.id);
+    if (id.length === 0) continue;
+    const device: HostMobileDevice = {
+      id,
+      name: text(raw.name) || id,
+      platform: text(raw.platform) || 'other',
+      state: text(raw.state) || 'shutdown',
+      kind: text(raw.kind) || 'simulator',
+    };
+    const held = optionalObject(raw.held);
+    const sessionId = text(raw.sessionId) || text(held?.sessionId);
+    if (sessionId.length > 0) device.sessionId = sessionId;
+    list.push(device);
+  }
+  return list;
+}
+
+function mapModelRequestsOverview(value: unknown): ModelRequestsOverviewData | null {
+  if (value === null || value === undefined) return null;
+  const raw = optionalObject(value);
+  if (raw === undefined) return null;
+  const tokens = optionalObject(raw.tokens);
+  const overview: ModelRequestsOverviewData = { source: text(raw.source) };
+  const requests = optionalNumber(raw.requests);
+  if (requests !== undefined) overview.requests = Math.max(0, Math.round(requests));
+  const costUsd = optionalNumber(raw.costUsd);
+  if (costUsd !== undefined) overview.costUsd = costUsd;
+  const input = optionalNumber(tokens?.input);
+  if (input !== undefined) overview.input = Math.max(0, Math.round(input));
+  const cacheRead = optionalNumber(tokens?.cacheRead);
+  if (cacheRead !== undefined) overview.cacheRead = Math.max(0, Math.round(cacheRead));
+  const cacheWrite = optionalNumber(tokens?.cacheWrite);
+  if (cacheWrite !== undefined) overview.cacheWrite = Math.max(0, Math.round(cacheWrite));
+  const output = optionalNumber(tokens?.output);
+  if (output !== undefined) overview.output = Math.max(0, Math.round(output));
+  return overview;
+}
+
+function mapModelRequestsPage(value: unknown): ModelRequestsPageData | null {
+  if (value === null || value === undefined) return null;
+  const raw = optionalObject(value);
+  if (raw === undefined) return null;
+  const turns: ModelRequestTurnGroup[] = [];
+  if (Array.isArray(raw.turns)) {
+    for (const turnVal of raw.turns) {
+      const turn = optionalObject(turnVal);
+      if (turn === undefined) continue;
+      const requests: ModelRequestSummaryItem[] = [];
+      if (Array.isArray(turn.requests)) {
+        for (const reqVal of turn.requests) {
+          const req = optionalObject(reqVal);
+          if (req === undefined) continue;
+          const tokens = optionalObject(req.tokens);
+          const actions: ModelRequestActionItem[] = [];
+          if (Array.isArray(req.actions)) {
+            for (const actVal of req.actions) {
+              const act = optionalObject(actVal);
+              if (act !== undefined) {
+                actions.push({ kind: text(act.kind), label: text(act.label), count: Math.max(1, Math.round(number(act.count, 1))) });
+              }
+            }
+          }
+          const item: ModelRequestSummaryItem = {
+            id: text(req.id),
+            turnId: text(req.turnId),
+            status: text(req.status) || 'done',
+            records: Math.max(0, Math.round(number(req.records))),
+            raw: text(req.raw),
+            actions,
+          };
+          const sentAt = optionalNumber(req.sentAt);
+          if (sentAt !== undefined) item.sentAt = sentAt;
+          const endedAt = optionalNumber(req.endedAt);
+          if (endedAt !== undefined) item.endedAt = endedAt;
+          const model = text(req.model);
+          if (model.length > 0) item.model = model;
+          const stop = text(req.stop);
+          if (stop.length > 0) item.stop = stop;
+          const err = text(req.error);
+          if (err.length > 0) item.error = err;
+          const input = optionalNumber(tokens?.input);
+          if (input !== undefined) item.input = Math.max(0, Math.round(input));
+          const cacheRead = optionalNumber(tokens?.cacheRead);
+          if (cacheRead !== undefined) item.cacheRead = Math.max(0, Math.round(cacheRead));
+          const cacheWrite = optionalNumber(tokens?.cacheWrite);
+          if (cacheWrite !== undefined) item.cacheWrite = Math.max(0, Math.round(cacheWrite));
+          const output = optionalNumber(tokens?.output);
+          if (output !== undefined) item.output = Math.max(0, Math.round(output));
+          const reasoning = optionalNumber(tokens?.reasoning);
+          if (reasoning !== undefined) item.reasoning = Math.max(0, Math.round(reasoning));
+          requests.push(item);
+        }
+      }
+      const group: ModelRequestTurnGroup = {
+        id: text(turn.id),
+        prompt: text(turn.prompt),
+        requests,
+      };
+      const idx = optionalNumber(turn.index);
+      if (idx !== undefined) group.index = Math.round(idx);
+      const startedAt = optionalNumber(turn.startedAt);
+      if (startedAt !== undefined) group.startedAt = startedAt;
+      turns.push(group);
+    }
+  }
+  const page: ModelRequestsPageData = { source: text(raw.source), turns };
+  const before = text(raw.before);
+  if (before.length > 0) page.before = before;
+  return page;
 }
 
 function sequence(value: unknown): number {
@@ -696,7 +1311,12 @@ export class LiveSessions {
   }
 
   request(method: string, params: Object | null = {}): LiveSessionRequest {
-    const request: LiveSessionRequest = { type: 'request', id: this.nextId++, method, params: (params ?? {}) as WireObject };
+    const request: LiveSessionRequest = {
+      type: 'request',
+      id: this.nextId++,
+      method,
+      params: params === null ? null : params as WireObject,
+    };
     this.pending.set(request.id, { request, listEvents: [], removed: false });
     return request;
   }
@@ -826,12 +1446,159 @@ export class LiveSessions {
   }
 
   createSession(agentId: string, projectPath: string | null, options: Record<string, string | boolean> = {},
-    promptText?: string, preparedId?: string, attachments: AttachmentRecord[] = []): LiveSessionRequest {
+    promptText?: string, preparedId?: string, attachments: AttachmentRecord[] = [], parentId?: string): LiveSessionRequest {
     const params: WireObject = { agentId: identifier(agentId), projectPath, options };
     const content = messageContent(promptText ?? '', attachments);
     if (content.length > 0) params.prompt = content;
     if (preparedId !== undefined && preparedId.length > 0) params.preparedId = preparedId;
+    if (parentId !== undefined && parentId.length > 0) params.parentId = parentId;
     return this.request('sessions.create', params);
+  }
+
+  renameSession(sessionId: string, title: string | null): LiveSessionRequest {
+    return this.request('sessions.rename', { sessionId: identifier(sessionId), title });
+  }
+
+  pinSession(sessionId: string, pinned: boolean): LiveSessionRequest {
+    return this.request('sessions.pin', { sessionId: identifier(sessionId), pinned });
+  }
+
+  archiveSession(sessionId: string, subSessions: boolean = true): LiveSessionRequest {
+    const params: WireObject = { sessionId: identifier(sessionId) };
+    if (!subSessions) params.subSessions = false;
+    return this.request('sessions.archive', params);
+  }
+
+  deleteSession(sessionId: string): LiveSessionRequest {
+    return this.request('sessions.delete', { sessionId: identifier(sessionId) });
+  }
+
+  markSessionUnread(sessionId: string, unread: boolean): LiveSessionRequest {
+    return this.request('sessions.markUnread', { sessionId: identifier(sessionId), unread });
+  }
+
+  forkSession(sessionId: string, entryId?: string): LiveSessionRequest {
+    const params: WireObject = { sessionId: identifier(sessionId) };
+    if (entryId !== undefined && entryId.length > 0) params.entryId = entryId;
+    return this.request('sessions.fork', params);
+  }
+
+  findInSession(sessionId: string, query: string): LiveSessionRequest {
+    return this.request('sessions.find', { sessionId: identifier(sessionId), query });
+  }
+
+  sideAsk(sessionId: string, question: string, quote?: string, agentId?: string): LiveSessionRequest {
+    const params: WireObject = { sessionId: identifier(sessionId), question };
+    if (quote !== undefined && quote.length > 0) params.quote = quote;
+    if (agentId !== undefined && agentId.length > 0) params.agentId = agentId;
+    return this.request('sessions.sideAsk', params);
+  }
+
+  sideStop(sessionId: string): LiveSessionRequest {
+    return this.request('sessions.sideStop', { sessionId: identifier(sessionId) });
+  }
+
+  sideClear(sessionId: string, undo: boolean = false): LiveSessionRequest {
+    const params: WireObject = { sessionId: identifier(sessionId) };
+    if (undo) params.undo = true;
+    return this.request('sessions.sideClear', params);
+  }
+
+  sideAgents(sessionId: string): LiveSessionRequest {
+    return this.request('sessions.sideAgents', { sessionId: identifier(sessionId) });
+  }
+
+  inspectWorktree(sessionId: string): LiveSessionRequest {
+    return this.request('worktrees.inspect', { sessionId: identifier(sessionId) });
+  }
+
+  removeWorktree(sessionId: string, deleteBranch: boolean, inspected: WorktreeInspection): LiveSessionRequest {
+    return this.request('worktrees.remove', {
+      sessionId: identifier(sessionId),
+      branch: deleteBranch ? 'delete' : 'keep',
+      expected: {
+        exists: inspected.exists,
+        branchExists: inspected.branchExists,
+        head: inspected.head ?? null,
+        uncommitted: inspected.uncommitted,
+        unpushed: inspected.unpushed,
+        merged: inspected.merged,
+      },
+    });
+  }
+
+  gitStatus(projectPath: string, watcher?: string): LiveSessionRequest {
+    const params: WireObject = { projectPath };
+    if (watcher !== undefined && watcher.length > 0) params.watcher = watcher;
+    return this.request('git.status', params);
+  }
+
+  gitUnwatch(projectPath: string, watcher?: string): LiveSessionRequest {
+    const params: WireObject = { projectPath };
+    if (watcher !== undefined && watcher.length > 0) params.watcher = watcher;
+    return this.request('git.unwatch', params);
+  }
+
+  gitChanges(projectPath: string): LiveSessionRequest {
+    return this.request('git.changes', { projectPath });
+  }
+
+  fileDiff(projectPath: string, path: string, oldPath: string | null = null, ref: string | null = null): LiveSessionRequest {
+    return this.request('git.fileDiff', { projectPath, path, oldPath, ref });
+  }
+
+  pullRequest(url: string): LiveSessionRequest {
+    return this.request('git.pullRequest', { url });
+  }
+
+  listFiles(projectPath: string): LiveSessionRequest {
+    return this.request('files.list', { projectPath });
+  }
+
+  readFile(projectPath: string, path: string): LiveSessionRequest {
+    return this.request('files.read', { projectPath, path });
+  }
+
+  listTerminals(projectPath?: string): LiveSessionRequest {
+    const params: WireObject = {};
+    if (projectPath !== undefined && projectPath.length > 0) params.projectPath = projectPath;
+    return this.request('terminals.list', params);
+  }
+
+  listMobileDevices(): LiveSessionRequest {
+    return this.request('devices.list', {});
+  }
+
+  taskOutput(sessionId: string, taskId: string): LiveSessionRequest {
+    return this.request('sessions.taskOutput', { sessionId: identifier(sessionId), taskId: identifier(taskId) });
+  }
+
+  stopTask(sessionId: string, taskId: string): LiveSessionRequest {
+    return this.request('sessions.stopTask', { sessionId: identifier(sessionId), taskId: identifier(taskId) });
+  }
+
+  modelRequestsOverview(sessionId: string): LiveSessionRequest {
+    return this.request('sessions.modelRequestsOverview', { sessionId: identifier(sessionId) });
+  }
+
+  modelRequests(sessionId: string, before?: string): LiveSessionRequest {
+    const params: WireObject = { sessionId: identifier(sessionId) };
+    if (before !== undefined && before.length > 0) params.before = before;
+    return this.request('sessions.modelRequests', params);
+  }
+
+  modelRequestRaw(sessionId: string, raw: string, full: boolean = false): LiveSessionRequest {
+    const params: WireObject = { sessionId: identifier(sessionId), raw };
+    if (full) params.full = true;
+    return this.request('sessions.modelRequestRaw', params);
+  }
+
+  getNotifications(): LiveSessionRequest {
+    return this.request('notifications.get', null);
+  }
+
+  setMutedSessions(muted: string[]): LiveSessionRequest {
+    return this.request('notifications.set', { choices: { muted } });
   }
 
   // Opens this connection's prepared session, the one New session's first message will use, so
@@ -983,14 +1750,14 @@ export class LiveSessions {
     this.pending.delete(requestId);
     const request = pending.request;
     this.releaseBuffer(request);
-    return { error: { requestId, method: request.method, sessionId: text(request.params.sessionId) || undefined, code: 'transport', message } };
+    return { error: { requestId, method: request.method, sessionId: text(request.params?.sessionId) || undefined, code: 'transport', message } };
   }
 
   private releaseBuffer(request: LiveSessionRequest): void {
     if (request.method !== 'sessions.open' && request.method !== 'sessions.snapshot') return;
-    const sessionId = text(request.params.sessionId);
+    const sessionId = text(request.params?.sessionId);
     for (const pending of this.pending.values()) {
-      if (pending.request.params.sessionId === sessionId &&
+      if (pending.request.params?.sessionId === sessionId &&
         (pending.request.method === 'sessions.open' || pending.request.method === 'sessions.snapshot')) return;
     }
     this.buffered.delete(sessionId);
@@ -1008,7 +1775,7 @@ export class LiveSessions {
         const pending = this.pending.get(id);
         if (pending === undefined) return null;
         request = pending.request;
-        sessionId = text(request.params.sessionId) || undefined;
+        sessionId = text(request.params?.sessionId) || undefined;
         this.pending.delete(id);
         if (raw.type === 'error') {
           this.releaseBuffer(request);
@@ -1031,6 +1798,14 @@ export class LiveSessions {
       const event = raw.type === 'event' ? object(raw.event) : raw;
       if (event.type === 'sharing.changed') return { publishedMarks: publishedMarks(event.status) };
       if (event.type === 'artifacts.changed') return { artifactsChanged: true };
+      if (event.type === 'session.viewers') {
+        const sid = text(event.sessionId);
+        return sid.length > 0 ? { viewers: { sessionId: sid, viewers: mapSessionViewers(event.viewers) } } : {};
+      }
+      if (event.type === 'git.changed') {
+        const status = mapGitPanelStatus(event.status);
+        return status !== undefined ? { gitStatus: status } : {};
+      }
       if (event.type === 'bot.changed') {
         const bot = parseBotView(event.bot, this.hostId);
         return bot !== undefined ? { botChanged: bot } : {};
@@ -1068,7 +1843,7 @@ export class LiveSessions {
         this.applyListEvent(this.summaries, event);
         for (const pending of this.pending.values()) {
           if (pending.request.method === 'sessions.list') pending.listEvents.push(event);
-          if (event.type === 'session.removed' && pending.request.params.sessionId === event.sessionId) pending.removed = true;
+          if (event.type === 'session.removed' && pending.request.params?.sessionId === event.sessionId) pending.removed = true;
         }
         if (event.type === 'session.removed') {
           const removedSessionId = identifier(event.sessionId);
@@ -1192,13 +1967,13 @@ export class LiveSessions {
       return bot !== undefined ? { botChanged: bot } : {};
     }
     if (request.method === 'bots.delete') {
-      return { botRemovedId: text(request.params.botId) };
+      return { botRemovedId: text(request.params?.botId) };
     }
     if (request.method === 'bots.listTargets') {
       return { botTargets: parseBotHostTargets(result) };
     }
     if (request.method === 'bots.workspaceList') {
-      return { botWorkspaceList: parseBotWorkspaceList(result, text(request.params.botId)) };
+      return { botWorkspaceList: parseBotWorkspaceList(result, text(request.params?.botId)) };
     }
     if (request.method === 'bots.workspaceRead') {
       return { botWorkspaceFile: parseBotWorkspaceFileContent(result) };
@@ -1270,7 +2045,7 @@ export class LiveSessions {
     }
     if (request.method === 'artifacts.read') {
       const row = object(result);
-      if (row.version !== request.params.version || typeof row.html !== 'string') throw new Error('Invalid artifact version');
+      if (row.version !== request.params?.version || typeof row.html !== 'string') throw new Error('Invalid artifact version');
       const files = array(row.files ?? []).map((value: unknown): ArtifactFile => {
         const file = object(value);
         return { path: identifier(file.path), type: identifier(file.type).split(';')[0] };
@@ -1328,23 +2103,111 @@ export class LiveSessions {
         const name = text(agent.name) || id;
         names.set(id, name);
         const pkg = agent.package === undefined || agent.package === null ? {} : object(agent.package);
+        const capabilities = optionalObject(agent.capabilities);
         const missing = ['not-installed', 'node-missing', 'node-outdated'].includes(text(agent.state));
         if (!missing && agent.registered !== false && agent.disabled !== true && agent.hidden !== true &&
-          (pkg.installed !== false || (agent.cli !== undefined && agent.cli !== null))) agents.push({ id, name });
+          (pkg.installed !== false || (agent.cli !== undefined && agent.cli !== null))) {
+          const entry: LiveAgent = { id, name };
+          if (typeof capabilities?.forkSession === 'boolean') entry.forkSession = capabilities.forkSession;
+          agents.push(entry);
+        }
       }
       this.agentNames = names;
       const lists = this.partitionedLists();
       return { agents, sessions: lists.topLevel, subSessions: lists.subSessions, botSessions: lists.botSessions, taskSessions: lists.taskSessions };
     }
-    if (request.method === 'sessions.create') {
+    if (request.method === 'sessions.create' || request.method === 'sessions.fork' || request.method === 'worktrees.remove') {
       const raw = object(result);
       const summary = this.mapSummary(raw);
       this.summaries.set(summary.id, raw);
-      for (const pending of this.pending.values()) {
-        if (pending.request.method === 'sessions.list') pending.listEvents.push({ type: 'session.summary', summary: raw });
+      const current = this.threads.get(summary.id);
+      if (current !== undefined) {
+        this.threads.set(summary.id, { ...current, session: { ...current.session, ...raw } });
+      }
+      for (const pendingItem of this.pending.values()) {
+        if (pendingItem.request.method === 'sessions.list') pendingItem.listEvents.push({ type: 'session.summary', summary: raw });
       }
       const lists = this.partitionedLists();
-      return { summary, sessions: lists.topLevel, subSessions: lists.subSessions };
+      return { summary, sessions: lists.topLevel, subSessions: lists.subSessions, botSessions: lists.botSessions, taskSessions: lists.taskSessions };
+    }
+    if (request.method === 'sessions.find') {
+      const raw = object(result);
+      const matches: SessionFindMatch[] = [];
+      for (const item of array(raw.matches ?? [])) {
+        const m = optionalObject(item);
+        if (m === undefined) continue;
+        const entryId = text(m.entryId);
+        if (entryId.length === 0) continue;
+        matches.push({ pos: Math.max(0, Math.round(number(m.pos))), entryId, role: text(m.role) || 'agent' });
+      }
+      return { sessionFind: { matches, capped: raw.capped === true, indexing: raw.indexing !== undefined && raw.indexing !== null } };
+    }
+    if (request.method === 'sessions.sideAgents') {
+      const raw = object(result);
+      const sideAgents: SideChatAgent[] = [];
+      for (const item of array(raw.agents ?? [])) {
+        const a = optionalObject(item);
+        if (a === undefined) continue;
+        const agentId = text(a.agentId);
+        if (agentId.length === 0) continue;
+        sideAgents.push({ agentId, name: text(a.name) || agentId });
+      }
+      return { sideAgents };
+    }
+    if (request.method === 'worktrees.inspect') {
+      return { worktreeInspection: mapWorktreeInspection(result) };
+    }
+    if (request.method === 'git.status') {
+      const gitStatus = mapGitPanelStatus(result);
+      return gitStatus !== undefined ? { gitStatus } : {};
+    }
+    if (request.method === 'git.changes') {
+      return { gitChanges: mapGitChangedFiles(result) };
+    }
+    if (request.method === 'git.fileDiff') {
+      return { gitFileDiff: mapGitFileDiff(result) };
+    }
+    if (request.method === 'git.pullRequest') {
+      return { pullRequestDetail: mapPullRequestDetail(result) };
+    }
+    if (request.method === 'files.list') {
+      return { fileList: mapFileList(result) };
+    }
+    if (request.method === 'files.read') {
+      return { fileContent: mapFileContent(result) };
+    }
+    if (request.method === 'terminals.list') {
+      return { terminals: mapTerminals(result) };
+    }
+    if (request.method === 'devices.list') {
+      return { mobileDevices: mapMobileDevices(result) };
+    }
+    if (request.method === 'sessions.taskOutput') {
+      const raw = optionalObject(result);
+      return { taskOutput: { output: text(raw?.output), truncated: raw?.truncated === true } };
+    }
+    if (request.method === 'sessions.modelRequestsOverview') {
+      return { modelRequestsOverview: mapModelRequestsOverview(result) };
+    }
+    if (request.method === 'sessions.modelRequests') {
+      return { modelRequestsPage: mapModelRequestsPage(result) };
+    }
+    if (request.method === 'sessions.modelRequestRaw') {
+      const raw = optionalObject(result);
+      const records = raw?.records ?? result;
+      return { modelRequestRawText: JSON.stringify(records, null, 2) };
+    }
+    if (request.method === 'notifications.get' || request.method === 'notifications.set') {
+      const raw = optionalObject(result);
+      const choices = optionalObject(raw?.choices);
+      const muted: string[] = [];
+      if (Array.isArray(choices?.muted)) {
+        for (const item of choices.muted) {
+          const sid = text(item);
+          if (sid.length > 0) muted.push(sid);
+        }
+      }
+      return { mutedSessions: muted };
     }
     if (request.method === 'sessions.prepare') {
       const raw = object(result);
@@ -1374,7 +2237,7 @@ export class LiveSessions {
     }
     if (request.method === 'sessions.open' || request.method === 'sessions.snapshot') {
       const raw = object(result);
-      const sessionId = identifier(request.params.sessionId);
+      const sessionId = identifier(request.params?.sessionId);
       const session = object(raw.session);
       if (session.id !== sessionId) throw new Error('Snapshot session does not match request');
       let thread: WireThread = { session, entries: array(raw.entries ?? []).map(object), seq: sequence(raw.seq),
@@ -1397,9 +2260,9 @@ export class LiveSessions {
       return update;
     }
     if (request.method === 'sessions.page') {
-      const sessionId = identifier(request.params.sessionId);
+      const sessionId = identifier(request.params?.sessionId);
       const current = this.threads.get(sessionId);
-      if (current === undefined || current.older !== request.params.before) return {};
+      if (current === undefined || current.older !== request.params?.before) return {};
       const resultPage = object(result);
       const older = resultPage.older == null ? undefined : sequence(resultPage.older);
       if (older !== undefined && older >= current.older) throw new Error('History cursor did not advance');
@@ -1471,12 +2334,18 @@ export class LiveSessions {
       rawOrigin === 'user' || rawOrigin === 'subagent' || rawOrigin === 'routine' ||
       rawOrigin === 'task' || rawOrigin === 'bot_main' || rawOrigin === 'bot_work'
         ? rawOrigin : (rawOrigin.length > 0 ? 'unknown' : undefined);
+    const threadTitle = text(raw.session.title) || undefined;
+    const threadAgentId = text(raw.session.agentId) || undefined;
+    const threadProjectPath = text(raw.session.projectPath) || undefined;
     const parentId = text(raw.session.parentId) || undefined;
     const rawSubagent = optionalObject(raw.session.subagent);
     const subagentCanCancel = rawSubagent !== undefined && typeof rawSubagent.canCancel === 'boolean'
       ? rawSubagent.canCancel : undefined;
     const subagentDescription = text(rawSubagent?.description).trim() || undefined;
     return { sessionId, entries, queuedMessages, plan, config, older: raw.older, queuePaused: raw.session.queuePaused === true,
+      title: threadTitle, agentId: threadAgentId, projectPath: threadProjectPath,
+      sideChat: mapSideChatView(raw.session.sideChat),
+      background: mapBackgroundTasks(raw.session.background),
       suggestion: queue?.waiting ? undefined : text(raw.session.suggestion).trim() || undefined,
       status: text(raw.session.status) as SessionStatus,
       heldOutside: raw.session.heldOutside === true,
@@ -1613,31 +2482,38 @@ export class LiveSessions {
     const description = text(raw.description).trim() || text(rawSubagent?.description).trim() || undefined;
     const subagentCanCancel = rawSubagent !== undefined && typeof rawSubagent.canCancel === 'boolean'
       ? rawSubagent.canCancel : undefined;
-    const rawTitle = text(raw.title).trim();
+    const trimmedTitle = text(raw.title).trim();
+    const rawTitle = typeof raw.title === 'string' && trimmedTitle.length > 0 ? raw.title : undefined;
     const title = origin === 'subagent'
-      ? (rawTitle || description || '')
-      : (rawTitle || projectName || agentId);
+      ? (trimmedTitle || description || '')
+      : (trimmedTitle || projectName || agentId);
     const bot = parseBotSessionRef(raw.bot);
     const createdAt = optionalNumber(raw.createdAt);
     const archivedAt = optionalNumber(raw.archivedAt);
     const pinnedAt = optionalNumber(raw.pinnedAt);
     const scratch = raw.scratch === true ? true : undefined;
+    const rawAttention = text(raw.attention);
+    const attention = rawAttention === 'none' || rawAttention === 'permission' || rawAttention === 'unread' || rawAttention === 'error'
+      ? rawAttention : undefined;
+    const acpSessionId = text(raw.acpSessionId) || undefined;
     const task = parseSessionTaskRef(raw.task);
     const pr = parsePullRequestRef(raw.pr);
+    const prs = mapSessionPullRequests(raw.prs);
+    const worktree = mapSessionWorktree(raw.worktree);
     const lastTurnReason = text(optionalObject(raw.lastTurn)?.reason) || undefined;
     return {
       id, hostId: this.hostId, hostName: this.hostName,
-      title, projectName, projectPath, scratch,
+      title, rawTitle, projectName, projectPath, scratch,
       branch: text(raw.branch) || undefined, agentId, agentName: this.agentNames.get(agentId) ?? agentId,
       model: text(raw.model), effort: 'medium', permissionMode: 'default',
-      status: validStatus,
+      status: validStatus, attention,
       phase: needsYou ? 'needs_you' : status === 'failed' || raw.attention === 'error' ? 'error' : status === 'running' || status === 'starting' ? 'running' : 'idle',
       needsYouReason: needsYou ? status : undefined, pendingRequestCount,
       contextPercent: limit > 0 ? Math.min(100, Math.max(0, number(usage.used) * 100 / limit)) : 0,
       cache,
       createdAt, updatedAt: number(raw.updatedAt), startedAt: number(raw.turnStartedAt) || undefined,
       unread: raw.attention === 'unread', pinned: raw.pinnedAt != null, pinnedAt,
-      parentId, origin, description, subagentCanCancel, task, pr, lastTurnReason, bot, archivedAt,
+      parentId, acpSessionId, prs, worktree, origin, description, subagentCanCancel, task, pr, lastTurnReason, bot, archivedAt,
     };
   }
 }

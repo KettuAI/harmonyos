@@ -25,6 +25,8 @@ export interface HostSummary {
   needsYouCount: number;
   cpuPercent?: number;
   memoryPercent?: number;
+  terminalAllowed?: boolean;
+  pushSupported?: boolean;
   pairedAt: number;
 }
 
@@ -39,6 +41,125 @@ export interface DiffStat {
   files: number;
 }
 
+export interface SessionPullRequest {
+  url: string;
+  owner: string;
+  repo: string;
+  number: number;
+  state?: string;
+  failing: boolean;
+}
+
+export interface WorktreeFailure {
+  stage: string;
+  exitCode?: number;
+  message: string;
+}
+
+export interface SessionWorktree {
+  path: string;
+  branch: string;
+  base: string;
+  baseOid: string;
+  state: string;
+  failure?: WorktreeFailure;
+}
+
+export interface SessionViewer {
+  kind: string;
+  id?: string;
+  name?: string;
+}
+
+export type BackgroundTaskStatus = 'running' | 'completed' | 'failed' | 'stopped' | 'other';
+
+export interface BackgroundTask {
+  id: string;
+  kind: string;
+  title: string;
+  command?: string;
+  status: BackgroundTaskStatus;
+  startedAt: number;
+  endedAt?: number;
+  summary?: string;
+}
+
+export interface SideChatStep {
+  kind: string;
+  title: string;
+}
+
+export interface SideChatSawCopy {
+  turns: number;
+  total: number;
+  first: boolean;
+  bytes: number;
+}
+
+export interface SideChatSaw {
+  source: string;
+  compacted: number;
+  copy?: SideChatSawCopy;
+  fellBackFrom?: string;
+}
+
+export type SideChatEntryStatus = 'answering' | 'answered' | 'failed' | 'stopped' | 'other';
+
+export interface SideChatEntry {
+  id: string;
+  question: string;
+  quote?: string;
+  agentId: string;
+  route: string;
+  status: SideChatEntryStatus;
+  answer: string;
+  steps: SideChatStep[];
+  saw?: SideChatSaw;
+  error?: string;
+  askedAt: number;
+  answeredAt?: number;
+}
+
+export interface SideChatView {
+  route: string;
+  answerAgent?: string;
+  entries: SideChatEntry[];
+}
+
+export interface SideChatAgent {
+  agentId: string;
+  name: string;
+}
+
+export type WorktreeRemoveChoice = 'branch' | 'worktree' | 'atStake';
+
+export interface WorktreeInspection {
+  exists: boolean;
+  branchExists: boolean;
+  head?: string;
+  uncommitted: number;
+  unpushed: number;
+  merged: boolean;
+  others: string[];
+}
+
+export interface GitPanelChanges {
+  staged: number;
+  unstaged: number;
+  untracked: number;
+  conflicted: number;
+  insertions: number;
+  deletions: number;
+}
+
+export interface GitPanelStatus {
+  projectPath: string;
+  hasRepo: boolean;
+  branch?: string;
+  changeCount: number;
+  changes: GitPanelChanges;
+}
+
 export type SessionOrigin = 'user' | 'subagent' | 'routine' | 'task' | 'bot_main' | 'bot_work' | 'unknown';
 
 export interface SessionSummary {
@@ -46,6 +167,7 @@ export interface SessionSummary {
   hostId: string;
   hostName: string;
   title: string;
+  rawTitle?: string;
   projectName: string;
   projectPath: string;
   scratch?: boolean;
@@ -55,8 +177,9 @@ export interface SessionSummary {
   model: string;
   effort: EffortLevel;
   permissionMode: PermissionMode;
-  status?: SessionStatus;
   phase: SessionPhase;
+  status?: SessionStatus;
+  attention?: string;
   needsYouReason?: string;
   pendingRequestCount: number;
   contextPercent: number;
@@ -70,6 +193,9 @@ export interface SessionSummary {
   pinned?: boolean;
   pinnedAt?: number;
   parentId?: string;
+  acpSessionId?: string;
+  prs?: SessionPullRequest[];
+  worktree?: SessionWorktree;
   origin?: SessionOrigin;
   description?: string;
   subagentCanCancel?: boolean;
@@ -333,6 +459,9 @@ export interface PromptCacheDrop {
 
 export interface SessionThread {
   sessionId: string;
+  title?: string;
+  agentId?: string;
+  projectPath?: string;
   entries: ThreadEntry[];
   queuedMessages: QueuedMessage[];
   suggestion?: string;
@@ -350,6 +479,8 @@ export interface SessionThread {
   lastRequest?: LastRequest;
   cacheDrop?: PromptCacheDrop;
   mcpChanged?: string[];
+  sideChat?: SideChatView;
+  background?: BackgroundTask[];
   queuePaused?: boolean;
   config?: SessionConfig[];
   commands?: SessionCommand[];

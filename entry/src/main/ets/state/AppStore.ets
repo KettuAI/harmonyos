@@ -30,6 +30,7 @@ import {
   ConversationRows,
   dialAccountHost,
   directSubagents,
+  GitPanelStatus,
   HarmonyTransportDialer,
   HostSummary,
   HostRelay,
@@ -41,6 +42,7 @@ import {
   partitionHostSessions,
   decodeBase64Url,
   encodeBase64Url,
+  rawSessionIdOf,
   sortBotsHomeOrder,
   SubSessionIndex,
   utf8Encode,
@@ -57,9 +59,12 @@ import {
   RELAY_URL,
   SessionSummary,
   SessionThread,
+  SessionViewer,
+  SideChatAgent,
   TaskSummary,
   TaskViewSummary,
   ToolTimes,
+  WorktreeInspection,
 } from '@kettu/kit';
 import { accountSession } from './AccountState';
 import { deviceKey } from './DeviceKey';
@@ -72,7 +77,13 @@ import { AttachmentDraft, restoredTile } from './AttachmentDraft';
 import type { DraftTile, UploadData } from './AttachmentDraft';
 import { pickAttachments, prepareAttachment, attachmentName, releaseCameraCapture } from './AttachmentPicker';
 import type { AttachmentSource } from './AttachmentPicker';
-import type { AgentStartOptions, ArtifactContent, PublishedArtifactMark, AttachmentRecord, ConversationSearch, HostFolderListing, LiveAgent, LiveProject, LiveSessionRequest, LiveSessionUpdate, SearchRoutine } from './LiveSessions';
+import type {
+  AgentStartOptions, ArtifactContent, PublishedArtifactMark, AttachmentRecord, ConversationSearch,
+  GitChangedFile, GitFileDiffResult, GitPullRequestDetail, HostFileContent, HostFileList,
+  HostFolderListing, HostMobileDevice, HostTerminalInfo, LiveAgent, LiveProject, LiveSessionRequest,
+  LiveSessionUpdate, ModelRequestsOverviewData, ModelRequestsPageData, SearchRoutine,
+  SessionFindResult, TaskOutputResult,
+} from './LiveSessions';
 import {
   allDiscoveredBotTargets,
   collectWaitingBotWork,
@@ -163,6 +174,29 @@ export class ActiveDraft implements SessionDraft {
   held: HeldMessage[] = [];
 }
 
+function recordSet<T>(source: Record<string, T>, key: string, value: T): Record<string, T> {
+  const next: Record<string, T> = {};
+  for (const k of Object.keys(source)) next[k] = source[k];
+  next[key] = value;
+  return next;
+}
+
+function recordDropKey<T>(source: Record<string, T>, key: string): Record<string, T> {
+  const next: Record<string, T> = {};
+  for (const k of Object.keys(source)) {
+    if (k !== key) next[k] = source[k];
+  }
+  return next;
+}
+
+function recordDropPrefix<T>(source: Record<string, T>, prefix: string): Record<string, T> {
+  const next: Record<string, T> = {};
+  for (const k of Object.keys(source)) {
+    if (!k.startsWith(prefix)) next[k] = source[k];
+  }
+  return next;
+}
+
 @Observed
 export class AppStore {
   themePreference: ThemePreference = 'system';
@@ -213,6 +247,13 @@ export class AppStore {
   private artifactRequests: Map<string, number> = new Map();
   private libraryVisible: boolean = false;
   publishedArtifacts: Map<string, PublishedArtifactMark[]> = new Map();
+  sessionViewers: Record<string, SessionViewer[]> = {};
+  mutedSessionsByHost: Record<string, string[]> = {};
+  gitStatusByKey: Record<string, GitPanelStatus> = {};
+  artifactsRevision: number = 0;
+  sessionTerminalsByHost: Record<string, HostTerminalInfo[]> = {};
+  sessionDevicesByHost: Record<string, HostMobileDevice[]> = {};
+  private gitPanelWatches: Map<string, number> = new Map();
 
   private async readSharing(hostId: string): Promise<void> {
     const client = this.clients.get(hostId);
@@ -243,6 +284,7 @@ export class AppStore {
       const live = await client.call(request);
       if (!current() || live.artifacts === undefined) return;
       this.artifacts = this.artifacts.filter(a => a.hostId !== hostId).concat(live.artifacts);
+      this.artifactsRevision++;
       this.saveListsToCache(hostId);
       const deleted = await client.call(client.wire.listArtifacts(true));
       if (!current() || deleted.artifacts === undefined) return;
@@ -1847,6 +1889,12 @@ export class AppStore {
     this.artifactLoading = [];
     this.artifactFailures = [];
     this.publishedArtifacts = new Map();
+    this.sessionViewers = {};
+    this.mutedSessionsByHost = {};
+    this.gitStatusByKey = {};
+    this.sessionTerminalsByHost = {};
+    this.sessionDevicesByHost = {};
+    this.gitPanelWatches.clear();
     for (const link of this.connections.values()) { link.disconnect(); }
     this.connections.clear();
     this.preferSent.clear();
@@ -1886,7 +1934,24 @@ export class AppStore {
       marks.set(hostId, update.publishedMarks);
       this.publishedArtifacts = marks;
     }
-    if (update.artifactsChanged && this.libraryVisible) void this.refreshArtifacts(hostId);
+    if (update.artifactsChanged) {
+      this.artifactsRevision++;
+      if (this.libraryVisible || this.activeSessionId?.startsWith(hostId + '/')) {
+        void this.refreshArtifacts(hostId);
+      }
+    }
+    if (update.viewers !== undefined) {
+      this.sessionViewers = recordSet(this.sessionViewers, hostId + '/' + update.viewers.sessionId, update.viewers.viewers);
+    }
+    if (update.gitStatus !== undefined) {
+      this.gitStatusByKey = recordSet(this.gitStatusByKey, hostId + '\n' + update.gitStatus.projectPath, update.gitStatus);
+    }
+    if (update.mutedSessions !== undefined) {
+      this.mutedSessionsByHost = recordSet(this.mutedSessionsByHost, hostId, update.mutedSessions);
+    }
+    if (update.agents !== undefined) {
+      this.hostAgentsByHost = recordSet(this.hostAgentsByHost, hostId, update.agents);
+    }
     if (update.botChanged !== undefined) this.upsertBot(update.botChanged);
     if (update.botRemovedId !== undefined) this.removeBotLocal(hostId, update.botRemovedId);
     if (update.botRequest !== undefined) this.upsertBotRequest(update.botRequest);
@@ -2032,7 +2097,375 @@ export class AppStore {
   async availableAgents(hostId: string): Promise<LiveAgent[]> {
     const client = this.clients.get(hostId);
     if (!client) { throw new Error('Host is offline'); }
-    return (await client.call(client.wire.listAgents())).agents ?? [];
+    const agents = (await client.call(client.wire.listAgents())).agents ?? [];
+    this.hostAgentsByHost = recordSet(this.hostAgentsByHost, hostId, agents);
+    return agents;
+  }
+
+  async refreshHostAgents(hostId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (!client || !this.hostOnline(hostId)) return;
+    try {
+      const agents = (await client.call(client.wire.listAgents())).agents;
+      if (this.clients.get(hostId) === client && agents !== undefined) {
+        this.hostAgentsByHost = recordSet(this.hostAgentsByHost, hostId, agents);
+      }
+    } catch { /* ignore */ }
+  }
+
+  async refreshHostNotifications(hostId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (!client || !this.hostOnline(hostId)) return;
+    try {
+      const res = await client.call(client.wire.getNotifications());
+      if (this.clients.get(hostId) === client && res.mutedSessions !== undefined) {
+        this.mutedSessionsByHost = recordSet(this.mutedSessionsByHost, hostId, res.mutedSessions);
+      }
+    } catch { /* Push notifications are optional on older hosts. */ }
+  }
+
+  allHostSessions(hostId: string): SessionSummary[] {
+    const out: SessionSummary[] = [];
+    const seen = new Set<string>();
+    const append = (list: SessionSummary[]): void => {
+      for (let i = 0; i < list.length; i++) {
+        const s = list[i];
+        if (s.hostId === hostId && !seen.has(s.id)) {
+          seen.add(s.id);
+          out.push(s);
+        }
+      }
+    };
+    append(this.sessions);
+    append(this.subSessions);
+    append(this.botSessions);
+    append(this.taskSessions);
+    return out;
+  }
+
+  viewersForSession(fullSessionId: string): SessionViewer[] {
+    return this.sessionViewers[fullSessionId] ?? [];
+  }
+
+  gitStatusFor(hostId: string, folder: string): GitPanelStatus | undefined {
+    if (hostId.length === 0 || folder.length === 0) return undefined;
+    return this.gitStatusByKey[hostId + '\n' + folder];
+  }
+
+  canMuteHost(hostId: string): boolean {
+    return this.mutedSessionsByHost[hostId] !== undefined;
+  }
+
+  isSessionMuted(fullSessionId: string): boolean {
+    const slash = fullSessionId.indexOf('/');
+    if (slash <= 0) return false;
+    const hostId = fullSessionId.substring(0, slash);
+    const rawId = fullSessionId.substring(slash + 1);
+    const list = this.mutedSessionsByHost[hostId];
+    return list !== undefined && list.includes(rawId);
+  }
+
+  canForkSession(hostId: string, agentId: string): boolean {
+    const agents = this.hostAgentsByHost[hostId];
+    if (agents === undefined || agents.length === 0) return true;
+    const match = agents.find((a: LiveAgent): boolean => a.id === agentId);
+    return match?.forkSession !== false;
+  }
+
+  async renameSession(fullSessionId: string, title: string): Promise<boolean> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) return false;
+    const trimmed = title.trim();
+    return this.call(fullSessionId, target, target.client.wire.renameSession(target.id, trimmed.length > 0 ? trimmed : null));
+  }
+
+  async pinSession(fullSessionId: string, pinned: boolean): Promise<boolean> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) return false;
+    return this.call(fullSessionId, target, target.client.wire.pinSession(target.id, pinned));
+  }
+
+  async markSessionUnread(fullSessionId: string, unread: boolean): Promise<boolean> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) return false;
+    return this.call(fullSessionId, target, target.client.wire.markSessionUnread(target.id, unread));
+  }
+
+  async forkSession(fullSessionId: string): Promise<string | null> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) return null;
+    this.clearIssue(fullSessionId);
+    try {
+      const update = await target.client.call(target.client.wire.forkSession(target.id));
+      if (!update.summary) return null;
+      const slash = fullSessionId.indexOf('/');
+      const hostId = slash > 0 ? fullSessionId.substring(0, slash) : update.summary.hostId;
+      return hostId + '/' + update.summary.id;
+    } catch {
+      this.issue(fullSessionId, 'action');
+      return null;
+    }
+  }
+
+  async archiveSession(fullSessionId: string): Promise<boolean> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) return false;
+    return this.call(fullSessionId, target, target.client.wire.archiveSession(target.id));
+  }
+
+  async deleteSession(fullSessionId: string): Promise<boolean> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) return false;
+    return this.call(fullSessionId, target, target.client.wire.deleteSession(target.id));
+  }
+
+  async setSessionMuted(fullSessionId: string, muted: boolean): Promise<boolean> {
+    const target = this.target(fullSessionId);
+    const slash = fullSessionId.indexOf('/');
+    if (target === undefined || slash <= 0) return false;
+    const hostId = fullSessionId.substring(0, slash);
+    const rawId = fullSessionId.substring(slash + 1);
+    const current = this.mutedSessionsByHost[hostId] ?? [];
+    const next = muted
+      ? (current.includes(rawId) ? current.slice() : current.concat([rawId]))
+      : current.filter((id: string): boolean => id !== rawId);
+    try {
+      const res = await target.client.call(target.client.wire.setMutedSessions(next));
+      this.mutedSessionsByHost = recordSet(this.mutedSessionsByHost, hostId, res.mutedSessions ?? next);
+      return true;
+    } catch {
+      this.issue(fullSessionId, 'action');
+      return false;
+    }
+  }
+
+  async createSubSession(parentFullId: string, agentId: string,
+    options: Record<string, string | boolean> = {}, promptText?: string): Promise<string> {
+    const slash = parentFullId.indexOf('/');
+    if (slash <= 0) throw new Error('Invalid parent session');
+    const hostId = parentFullId.substring(0, slash);
+    const rawParentId = parentFullId.substring(slash + 1);
+    const client = this.clients.get(hostId);
+    if (!client) throw new Error('Host is offline');
+    const parent = this.findSession(parentFullId);
+    const projectPath = parent?.projectPath && parent.projectPath.length > 0 ? parent.projectPath : null;
+    const response = await client.call(
+      client.wire.createSession(agentId, projectPath, options, promptText, undefined, [], rawParentId));
+    if (!response.summary) throw new Error('Missing session');
+    return hostId + '/' + response.summary.id;
+  }
+
+  async findInSession(fullSessionId: string, query: string): Promise<SessionFindResult | null> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) return null;
+    try {
+      const update = await target.client.call(target.client.wire.findInSession(target.id, query));
+      return update.sessionFind ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  async sideAsk(fullSessionId: string, question: string, quote?: string, agentId?: string): Promise<boolean> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) return false;
+    return this.call(fullSessionId, target, target.client.wire.sideAsk(target.id, question, quote, agentId));
+  }
+
+  async sideStop(fullSessionId: string): Promise<boolean> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) return false;
+    return this.call(fullSessionId, target, target.client.wire.sideStop(target.id));
+  }
+
+  async sideClear(fullSessionId: string, undo: boolean = false): Promise<boolean> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) return false;
+    return this.call(fullSessionId, target, target.client.wire.sideClear(target.id, undo));
+  }
+
+  async sideAgents(fullSessionId: string): Promise<SideChatAgent[]> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) return [];
+    try {
+      const update = await target.client.call(target.client.wire.sideAgents(target.id));
+      return update.sideAgents ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  async inspectWorktree(fullSessionId: string): Promise<WorktreeInspection> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) throw new Error('Host is offline');
+    const update = await target.client.call(target.client.wire.inspectWorktree(target.id));
+    if (!update.worktreeInspection) throw new Error('Missing worktree inspection');
+    return update.worktreeInspection;
+  }
+
+  async removeWorktree(fullSessionId: string, deleteBranch: boolean, inspected: WorktreeInspection): Promise<SessionSummary | null> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) throw new Error('Host is offline');
+    const update = await target.client.call(target.client.wire.removeWorktree(target.id, deleteBranch, inspected));
+    return update.summary ?? null;
+  }
+
+  async watchPanelGit(hostId: string, folder: string): Promise<GitPanelStatus | undefined> {
+    if (hostId.length === 0 || folder.length === 0) return undefined;
+    const key = hostId + '\n' + folder;
+    this.gitPanelWatches.set(key, (this.gitPanelWatches.get(key) ?? 0) + 1);
+    const client = this.clients.get(hostId);
+    if (!client || !this.hostOnline(hostId)) return this.gitStatusByKey[key];
+    try {
+      const update = await client.call(client.wire.gitStatus(folder, 'panel'));
+      if (update.gitStatus !== undefined) {
+        this.gitStatusByKey = recordSet(this.gitStatusByKey, key, update.gitStatus);
+        return update.gitStatus;
+      }
+    } catch { /* Folder may not be a git repository or host is older. */ }
+    return this.gitStatusByKey[key];
+  }
+
+  unwatchPanelGit(hostId: string, folder: string): void {
+    if (hostId.length === 0 || folder.length === 0) return;
+    const key = hostId + '\n' + folder;
+    const count = (this.gitPanelWatches.get(key) ?? 0) - 1;
+    if (count > 0) {
+      this.gitPanelWatches.set(key, count);
+      return;
+    }
+    this.gitPanelWatches.delete(key);
+    const client = this.clients.get(hostId);
+    if (client && this.hostOnline(hostId)) {
+      void client.call(client.wire.gitUnwatch(folder, 'panel')).catch((): void => {});
+    }
+  }
+
+  async gitChanges(hostId: string, folder: string): Promise<GitChangedFile[]> {
+    const client = this.clients.get(hostId);
+    if (!client || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    return (await client.call(client.wire.gitChanges(folder))).gitChanges ?? [];
+  }
+
+  async gitFileDiff(hostId: string, folder: string, path: string, oldPath: string | null = null): Promise<GitFileDiffResult> {
+    const client = this.clients.get(hostId);
+    if (!client || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const diff = (await client.call(client.wire.fileDiff(folder, path, oldPath))).gitFileDiff;
+    if (!diff) throw new Error('Missing diff');
+    return diff;
+  }
+
+  async fetchPullRequest(hostId: string, url: string): Promise<GitPullRequestDetail> {
+    const client = this.clients.get(hostId);
+    if (!client || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const pr = (await client.call(client.wire.pullRequest(url))).pullRequestDetail;
+    if (!pr) throw new Error('Missing pull request');
+    return pr;
+  }
+
+  async listProjectFiles(hostId: string, folder: string): Promise<HostFileList> {
+    const client = this.clients.get(hostId);
+    if (!client || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const files = (await client.call(client.wire.listFiles(folder))).fileList;
+    return files ?? { paths: [], truncated: false };
+  }
+
+  async readProjectFile(hostId: string, folder: string, path: string): Promise<HostFileContent> {
+    const client = this.clients.get(hostId);
+    if (!client || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const content = (await client.call(client.wire.readFile(folder, path))).fileContent;
+    if (!content) throw new Error('Missing file content');
+    return content;
+  }
+
+  async refreshSurfaces(hostId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (!client || !this.hostOnline(hostId)) return;
+    await Promise.all([
+      (async (): Promise<void> => {
+        try {
+          const res = await client.call(client.wire.listTerminals());
+          if (this.clients.get(hostId) === client && res.terminals !== undefined) {
+            this.sessionTerminalsByHost = recordSet(this.sessionTerminalsByHost, hostId, res.terminals);
+          }
+        } catch { /* Terminals may be disabled. */ }
+      })(),
+      (async (): Promise<void> => {
+        try {
+          const res = await client.call(client.wire.listMobileDevices());
+          if (this.clients.get(hostId) === client && res.mobileDevices !== undefined) {
+            this.sessionDevicesByHost = recordSet(this.sessionDevicesByHost, hostId, res.mobileDevices);
+          }
+        } catch { /* Mobile devices may be unavailable. */ }
+      })(),
+    ]);
+  }
+
+  surfaceNamesForSession(hostId: string, fullSessionId: string): string[] {
+    const rawId = rawSessionIdOf(fullSessionId);
+    const terms = (this.sessionTerminalsByHost[hostId] ?? []).filter(
+      (t: HostTerminalInfo): boolean => t.sessionId === rawId);
+    const ordered = terms.filter((t: HostTerminalInfo): boolean => t.busy)
+      .concat(terms.filter((t: HostTerminalInfo): boolean => !t.busy));
+    const names: string[] = [];
+    if (ordered.length > 0) {
+      const first = ordered[0];
+      names.push(first.givenName || first.title || first.shell);
+    }
+    const devs = (this.sessionDevicesByHost[hostId] ?? []).filter(
+      (d: HostMobileDevice): boolean => d.sessionId === rawId);
+    if (devs.length > 0) {
+      names.push(devs[0].name);
+    }
+    return names;
+  }
+
+  hasDevicesForSession(hostId: string, fullSessionId: string): boolean {
+    const rawId = rawSessionIdOf(fullSessionId);
+    return (this.sessionDevicesByHost[hostId] ?? []).some(
+      (d: HostMobileDevice): boolean => d.sessionId === rawId);
+  }
+
+  async readTaskOutput(fullSessionId: string, taskId: string): Promise<TaskOutputResult> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) throw new Error('Host is offline');
+    const res = await target.client.call(target.client.wire.taskOutput(target.id, taskId));
+    return res.taskOutput ?? { output: '', truncated: false };
+  }
+
+  async stopBackgroundTask(fullSessionId: string, taskId: string): Promise<boolean> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) return false;
+    return this.call(fullSessionId, target, target.client.wire.stopTask(target.id, taskId));
+  }
+
+  async fetchModelRequestsOverview(fullSessionId: string): Promise<ModelRequestsOverviewData | null> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) return null;
+    try {
+      const res = await target.client.call(target.client.wire.modelRequestsOverview(target.id));
+      return res.modelRequestsOverview ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  async fetchModelRequests(fullSessionId: string, before?: string): Promise<ModelRequestsPageData | null> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) return null;
+    try {
+      const res = await target.client.call(target.client.wire.modelRequests(target.id, before));
+      return res.modelRequestsPage ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  async fetchModelRequestRaw(fullSessionId: string, raw: string, full: boolean = false): Promise<string> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) throw new Error('Host is offline');
+    const res = await target.client.call(target.client.wire.modelRequestRaw(target.id, raw, full));
+    return res.modelRequestRawText ?? '';
   }
 
   // The projects registered on a host, as New session's project menu lists them. Hosts before
@@ -2326,12 +2759,15 @@ export class AppStore {
   }
   private hostSummary(host: PairedHost, connection: HostConnectionKind, signal: HostSignal, reason?: string): HostSummary {
     const previous = this.hosts.find((row: HostSummary): boolean => row.id === host.id);
+    const link = this.connections.get(host.id);
     const summary: HostSummary = {
       id: host.id, name: host.name, version: host.version,
       platform: host.platform === 'darwin' ? 'darwin' : host.platform === 'win32' ? 'win32' : 'linux',
       connection, signal, connectionReason: reason, latencyMs: null, addresses: host.addresses.map((address) => address.host),
       activeSessions: 0, needsYouCount: 0, pairedAt: previous?.pairedAt ?? Date.now(),
       restoredAt: signal === 'connected' && previous?.signal === 'reconnecting' ? Date.now() : previous?.restoredAt,
+      terminalAllowed: link?.terminalAllowed === true,
+      pushSupported: link?.pushSupported === true,
     };
     if (connection === 'relay' && host.lastRelay !== undefined) {
       summary.relayOrigin = host.lastRelay;
@@ -2403,6 +2839,11 @@ export class AppStore {
         this.preferSent.delete(id);
         this.clients.get(id)?.close();
         this.clients.delete(id);
+        this.sessionViewers = recordDropPrefix(this.sessionViewers, id + '/');
+        this.mutedSessionsByHost = recordDropKey(this.mutedSessionsByHost, id);
+        this.gitStatusByKey = recordDropPrefix(this.gitStatusByKey, id + '\n');
+        this.sessionTerminalsByHost = recordDropKey(this.sessionTerminalsByHost, id);
+        this.sessionDevicesByHost = recordDropKey(this.sessionDevicesByHost, id);
         const host = this.savedHosts.get(id);
         if (host) { this.showHost(host, 'unreachable'); }
         if (this.activeSessionId?.startsWith(id + '/')) this.readySession = null;
@@ -2469,9 +2910,13 @@ export class AppStore {
     if (this.usageLimitsFeed !== null) {
       this.usageLimitsFeed.ensureHostAgents(host.id);
     }
-    if (this.libraryVisible) {
+    if (this.libraryVisible || this.activeSessionId?.startsWith(host.id + '/')) {
       void this.refreshArtifacts(host.id);
-      void this.readSharing(host.id);
+      if (this.libraryVisible) void this.readSharing(host.id);
+    }
+    void this.refreshHostAgents(host.id);
+    if (this.connections.get(host.id)?.pushSupported === true) {
+      void this.refreshHostNotifications(host.id);
     }
     this.preferSent.delete(host.id);
     void this.syncRelayPrefer(host.id);
@@ -2651,6 +3096,11 @@ export class AppStore {
     this.artifactFailures = this.artifactFailures.filter(id => id !== hostId);
     this.artifacts = this.artifacts.filter(a => a.hostId !== hostId);
     this.deletedArtifacts = this.deletedArtifacts.filter(a => a.hostId !== hostId);
+    this.sessionViewers = recordDropPrefix(this.sessionViewers, hostId + '/');
+    this.mutedSessionsByHost = recordDropKey(this.mutedSessionsByHost, hostId);
+    this.gitStatusByKey = recordDropPrefix(this.gitStatusByKey, hostId + '\n');
+    this.sessionTerminalsByHost = recordDropKey(this.sessionTerminalsByHost, hostId);
+    this.sessionDevicesByHost = recordDropKey(this.sessionDevicesByHost, hostId);
     this.listRequests.delete(hostId);
     this.failedListHosts = this.failedListHosts.filter(id => id !== hostId);
     this.savedHosts.delete(hostId);

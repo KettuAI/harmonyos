@@ -60,7 +60,8 @@ export class HostSessions {
     } else if (update.ack !== undefined || update.error !== undefined || update.sessions !== undefined ||
       update.subSessions !== undefined || update.botSessions !== undefined || update.artifactsChanged ||
       update.publishedMarks !== undefined || update.botChanged !== undefined || update.botRemovedId !== undefined ||
-      update.botRequest !== undefined || update.botChannels !== undefined) {
+      update.botRequest !== undefined || update.botChannels !== undefined || update.viewers !== undefined ||
+      update.gitStatus !== undefined || update.mutedSessions !== undefined || update.agents !== undefined) {
       this.flush();
       this.publish(update);
     }
