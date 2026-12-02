@@ -15,6 +15,16 @@ import type {
   ToolStatus, WorkflowSuggestionItem, WorkflowSuggestionReply, WorktreeFailure, WorktreeInspection,
 } from '../../../../../kettu_kit/src/main/ets/index';
 import {
+  MAX_DISCOVERY_DEVICE_NAME_LENGTH,
+  parseAnswerDiscoveryResult,
+  parseDiscoveryRequestEvent,
+  parsePendingDiscoveryResult,
+  REMOTE_ANSWER_DISCOVERY_METHOD,
+  REMOTE_DISCOVERY_EVENT,
+  REMOTE_PENDING_DISCOVERY_METHOD,
+} from '@kettu/kit';
+import type { DiscoveryAnswerResult, DiscoveryRequestEvent } from '@kettu/kit';
+import {
   encodeElicitationValues, extractWorkflowSuggestionId, parseAnsweredFields, parseAskedElicitation,
   parseControlAskEntry, parseControlNoteEntry, parseDeviceAccessEntry, parseFromDevice, parseGenUiEntry,
   parseHostRequestEntry, parseMarketPublishEntry, parseMcpChangeEntry, parseMemoryWriteEntry, parsePendingElicitation,
@@ -333,6 +343,9 @@ export interface LiveSessionUpdate {
   modelRequestsPage?: ModelRequestsPageData | null;
   modelRequestRawText?: string;
   mutedSessions?: string[];
+  discoveryEvent?: DiscoveryRequestEvent;
+  pendingDiscovery?: DiscoveryRequestEvent | null;
+  answerDiscoveryResult?: DiscoveryAnswerResult;
 }
 
 export interface HostFolderListing {
@@ -1582,6 +1595,18 @@ export class LiveSessions {
   hostInfo(): LiveSessionRequest { return this.request('host.info'); }
   sharingStatus(): LiveSessionRequest { return this.request('sharing.status'); }
 
+  pendingDiscovery(): LiveSessionRequest {
+    return this.request(REMOTE_PENDING_DISCOVERY_METHOD, null);
+  }
+
+  answerDiscovery(requestId: number, add: boolean, name: string): LiveSessionRequest {
+    if (!Number.isSafeInteger(requestId) || requestId <= 0) {
+      throw new Error('Invalid discovery request id');
+    }
+    const cleanName = name.trim().slice(0, MAX_DISCOVERY_DEVICE_NAME_LENGTH);
+    return this.request(REMOTE_ANSWER_DISCOVERY_METHOD, { requestId, add, name: cleanName });
+  }
+
   listArtifacts(deleted: boolean = false): LiveSessionRequest {
     return this.request('artifacts.list', deleted ? { deleted: true } : {});
   }
@@ -2117,6 +2142,10 @@ export class LiveSessions {
       }
       const event = raw.type === 'event' ? object(raw.event) : raw;
       if (event.type === 'sharing.changed') return { publishedMarks: publishedMarks(event.status) };
+      if (event.type === REMOTE_DISCOVERY_EVENT) {
+        const discoveryEvent = parseDiscoveryRequestEvent(event.event);
+        return discoveryEvent !== null ? { discoveryEvent } : {};
+      }
       if (event.type === 'artifacts.changed') return { artifactsChanged: true };
       if (event.type === 'session.viewers') {
         const sid = text(event.sessionId);
@@ -2298,6 +2327,12 @@ export class LiveSessions {
     if (request.method === 'genui.promote') {
       const raw = optionalObject(result);
       return { genUiPromotedArtifactId: text(raw?.artifactId) || undefined };
+    }
+    if (request.method === REMOTE_PENDING_DISCOVERY_METHOD) {
+      return { pendingDiscovery: parsePendingDiscoveryResult(result) };
+    }
+    if (request.method === REMOTE_ANSWER_DISCOVERY_METHOD) {
+      return { answerDiscoveryResult: parseAnswerDiscoveryResult(result) };
     }
     if (request.method === 'tasks.list') {
       const tasks = parseTaskList(result, this.hostId, this.hostName);

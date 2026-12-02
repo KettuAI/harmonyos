@@ -11,6 +11,8 @@ export type AuthAttemptOutcome =
   'success' | 'canceled' | 'failed' | 'timeout' | 'lockedOut' | 'notEnrolled' | 'unsupported' | 'busy' | 'pinExpired' |
   'error';
 
+export type ApprovalAuthDecision = 'authenticate' | 'fallback_unavailable' | 'not_enrolled';
+
 export const LOCK_TIMEOUT_IMMEDIATE: number = 0;
 export const LOCK_TIMEOUT_1_MIN: number = 60_000;
 export const LOCK_TIMEOUT_5_MIN: number = 300_000;
@@ -113,6 +115,26 @@ export function hasBiometricAvailable(cap: BiometricCapability): boolean {
 
 export function hasAnyEnrolledAuth(cap: BiometricCapability): boolean {
   return hasBiometricAvailable(cap) || cap.pin === 'available';
+}
+
+export function isAuthUnavailable(cap: BiometricCapability): boolean {
+  return cap.face === 'unsupported' && cap.fingerprint === 'unsupported' && cap.pin === 'unsupported';
+}
+
+/**
+ * Decides how sensitive approval actions gate on HarmonyOS UserAuthenticationKit:
+ * - Any enrolled biometric or lock-screen passcode: strictly authenticate.
+ * - No auth types supported at all (Previewer / unsupported emulator): graceful fallback.
+ * - Supported device with no enrolled credential: require setup before approving.
+ */
+export function approvalAuthDecision(cap: BiometricCapability): ApprovalAuthDecision {
+  if (hasAnyEnrolledAuth(cap)) {
+    return 'authenticate';
+  }
+  if (isAuthUnavailable(cap)) {
+    return 'fallback_unavailable';
+  }
+  return 'not_enrolled';
 }
 
 export function selectAuthMethods(cap: BiometricCapability, allowPinFallback: boolean): AuthMethodKind[] {

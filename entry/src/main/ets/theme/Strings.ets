@@ -415,6 +415,27 @@ export interface KettuStrings {
   secErrBusy: string;
   secErrPinExpired: string;
   secErrGeneric: string;
+
+  // Remote same-account discovery approval sheet
+  discTitleSingle: string;
+  discTitleGroup: string;
+  discCodeHintWaiting: string;
+  discCodeHintSyncing: string;
+  discCodeHintReady: string;
+  discTargetComputer: string;
+  discTargetComputers: string;
+  discDeviceNameLabel: string;
+  discDeviceNamePlaceholder: string;
+  discKnownDevice: string;
+  discDontAdd: string;
+  discAllow: string;
+  discAllowing: string;
+  discDeclining: string;
+  discAuthPrompt: string;
+  discSendFailed: string;
+  discExpiresInMinSec: string;
+  discExpiresInSec: string;
+  discExpired: string;
 }
 
 const EN_STRINGS: KettuStrings = {
@@ -810,6 +831,26 @@ const EN_STRINGS: KettuStrings = {
   secErrBusy: 'System authentication is busy. Try again in a moment.',
   secErrPinExpired: 'Your device lock screen passcode has expired. Update it in System Settings.',
   secErrGeneric: 'Verification could not be completed. Try again.',
+
+  discTitleSingle: '{device} wants to connect to {host}',
+  discTitleGroup: '{device} wants to connect to {count} computers',
+  discCodeHintWaiting: 'Waiting for the other device to confirm this code…',
+  discCodeHintSyncing: 'Syncing verification code across computers…',
+  discCodeHintReady: 'Check that this 6-digit code matches the new device.',
+  discTargetComputer: 'Computer',
+  discTargetComputers: 'Computers',
+  discDeviceNameLabel: 'Device name',
+  discDeviceNamePlaceholder: 'Name shown on your computer',
+  discKnownDevice: 'Known device',
+  discDontAdd: "Don't add",
+  discAllow: 'Allow',
+  discAllowing: 'Allowing…',
+  discDeclining: 'Declining…',
+  discAuthPrompt: 'Verify to allow this device',
+  discSendFailed: 'Could not reach the computer. Try again.',
+  discExpiresInMinSec: '{min}m {sec}s left',
+  discExpiresInSec: '{sec}s left',
+  discExpired: 'Expired',
 };
 
 const ZH_STRINGS: KettuStrings = {
@@ -1205,6 +1246,26 @@ const ZH_STRINGS: KettuStrings = {
   secErrBusy: '系统验证服务繁忙，请稍后再试。',
   secErrPinExpired: '设备锁屏密码已过期，请前往系统设置更新。',
   secErrGeneric: '无法完成身份验证，请重试。',
+
+  discTitleSingle: '{device} 想连接 {host}',
+  discTitleGroup: '{device} 想连接 {count} 台电脑',
+  discCodeHintWaiting: '等待对方设备确认此校验码…',
+  discCodeHintSyncing: '正在同步多台电脑的校验码…',
+  discCodeHintReady: '请核对这 6 位校验码与新设备屏幕一致。',
+  discTargetComputer: '目标电脑',
+  discTargetComputers: '目标电脑',
+  discDeviceNameLabel: '设备名称',
+  discDeviceNamePlaceholder: '电脑上显示的设备名称',
+  discKnownDevice: '已知设备',
+  discDontAdd: '不添加',
+  discAllow: '允许',
+  discAllowing: '正在允许…',
+  discDeclining: '正在拒绝…',
+  discAuthPrompt: '验证身份以允许此设备连接',
+  discSendFailed: '未能联系到电脑，请重试。',
+  discExpiresInMinSec: '剩余 {min} 分 {sec} 秒',
+  discExpiresInSec: '剩余 {sec} 秒',
+  discExpired: '已过期',
 };
 
 export function stringsFor(lang: AppLanguage): KettuStrings {
