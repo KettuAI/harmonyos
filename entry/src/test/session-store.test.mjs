@@ -548,3 +548,44 @@ test('SessionStrings defines localized input-unavailable guidance for EN and ZH'
     assert.ok(s.signInOnHost.includes('{host}') && s.signInOnHost.includes('{agent}'));
   }
 });
+
+test('AppStore keeps sub-agents out of main sessions, resolves parent/sub lookups, blocks sending, and sanitizes stale cache', async t => {
+  const f = setup(t);
+  const req = f.wire.listSessions();
+  const listUpdate = f.wire.receive({
+    type: 'response',
+    id: req.id,
+    result: [
+      { id: 'main', agentId: 'codex', projectPath: '/repo', title: 'Main task', status: 'ready', origin: 'user', updatedAt: 10 },
+      { id: 'sa1', agentId: 'codex', projectPath: '/repo', title: null, description: 'Read files', status: 'awaiting_permission', permissionCount: 1, origin: 'subagent', parentId: 'main', updatedAt: 20 },
+    ],
+  });
+  f.store.receiveUpdate('host', listUpdate);
+
+  assert.deepEqual(f.store.sessions.map(s => s.id), ['host/main']);
+  assert.deepEqual(f.store.subSessions.map(s => s.id), ['host/sa1']);
+  assert.equal(f.store.subSessions[0].parentId, 'host/main');
+  assert.equal(f.store.findSession('host/sa1')?.description, 'Read files');
+  assert.equal(f.store.parentSummaryOf('host/sa1')?.id, 'host/main');
+  assert.deepEqual(f.store.subSessionsOf('host/main').map(s => s.id), ['host/sa1']);
+  // Parent needs-you badge counts waiting sub-agents.
+  assert.equal(f.store.needsYouTotal, 1);
+  // Sub-agents are read-only and cannot accept user prompts.
+  assert.equal(f.store.canSend('host/sa1'), false);
+
+  // Stale cached lists containing sub-agents from older versions are sanitized on restore.
+  f.store.sessions = [];
+  f.store.subSessions = [];
+  f.store.deviceCache = {
+    lists: () => ({
+      savedAt: 1,
+      sessions: [
+        { id: 'host/cached-main', hostId: 'host', hostName: 'Desktop', title: 'Cached', projectName: 'p', projectPath: '/p', agentId: 'codex', agentName: 'Codex', model: '', effort: 'medium', permissionMode: 'default', phase: 'idle', pendingRequestCount: 0, contextPercent: 0, updatedAt: 1, unread: false, origin: 'user' },
+        { id: 'host/cached-sa', hostId: 'host', hostName: 'Desktop', title: 'p', projectName: 'p', projectPath: '/p', agentId: 'codex', agentName: 'Codex', model: '', effort: 'medium', permissionMode: 'default', phase: 'idle', pendingRequestCount: 0, contextPercent: 0, updatedAt: 2, unread: false, origin: 'subagent', parentId: 'host/cached-main' },
+      ],
+    }),
+  };
+  f.store.restoreCachedLists('host');
+  assert.deepEqual(f.store.sessions.map(s => s.id), ['host/cached-main']);
+  assert.deepEqual(f.store.subSessions.map(s => s.id), ['host/cached-sa']);
+});

@@ -20,6 +20,7 @@ export * from './protocol/HostLink';
 export * from './transport/Transport';
 export * from './model/DomainModels';
 export * from './model/BotModels';
+export * from './model/SessionSubagents';
 export * from './model/InboxSort';
 export * from './model/CodeHighlighter';
 export * from './model/Markdown';

@@ -28,6 +28,7 @@ import {
   ConversationRow,
   ConversationRows,
   dialAccountHost,
+  directSubagents,
   HarmonyTransportDialer,
   HostSummary,
   HostRelay,
@@ -35,9 +36,12 @@ import {
   KnownHostRef,
   ownRelayEndpoint,
   PairedHost,
+  ParentSubSessionStats,
+  partitionHostSessions,
   decodeBase64Url,
   encodeBase64Url,
   sortBotsHomeOrder,
+  SubSessionIndex,
   utf8Encode,
   HostConnectionKind,
   parsePairingLink,
@@ -135,6 +139,19 @@ interface DeferredConfig {
   value: string | boolean;
 }
 
+class SubIndexCache {
+  private ref: SessionSummary[] | null = null;
+  private index: SubSessionIndex = new SubSessionIndex();
+
+  get(subSessions: SessionSummary[]): SubSessionIndex {
+    if (this.ref !== subSessions) {
+      this.index = new SubSessionIndex(subSessions);
+      this.ref = subSessions;
+    }
+    return this.index;
+  }
+}
+
 // Only the composer observes edits to the selected session's draft.
 @Observed
 export class ActiveDraft implements SessionDraft {
@@ -158,6 +175,8 @@ export class AppStore {
 
   hosts: HostSummary[] = [];
   sessions: SessionSummary[] = [];
+  subSessions: SessionSummary[] = [];
+  private readonly subIndexCache: SubIndexCache = new SubIndexCache();
   threads: Record<string, SessionThread> = {};
   usage: UsageState | null = null;
   usageLimits: UsageLimitsCards = { cards: [], unreported: [] };
@@ -500,11 +519,20 @@ export class AppStore {
     writeAppearancePref(APPEARANCE_KEY_REDUCE_MOTION, on);
   }
 
+  subSessionIndex(): SubSessionIndex {
+    return this.subIndexCache.get(this.subSessions);
+  }
+
+  subSessionStats(fullParentId: string): ParentSubSessionStats | undefined {
+    return this.subSessionIndex().stats(fullParentId);
+  }
+
   get needsYouTotal(): number {
+    const subIndex = this.subSessionIndex();
     let count = 0;
     for (let i = 0; i < this.sessions.length; i++) {
       const s = this.sessions[i];
-      if (s.phase === 'needs_you' || s.pendingRequestCount > 0) {
+      if (s.phase === 'needs_you' || s.pendingRequestCount > 0 || subIndex.hasWaiting(s.id)) {
         count += 1;
       }
     }
@@ -1016,12 +1044,50 @@ export class AppStore {
         return this.sessions[i];
       }
     }
+    for (let i = 0; i < this.subSessions.length; i++) {
+      if (this.subSessions[i].id === sessionId) {
+        return this.subSessions[i];
+      }
+    }
     for (let i = 0; i < this.botSessions.length; i++) {
       if (this.botSessions[i].id === sessionId) {
         return this.botSessions[i];
       }
     }
     return undefined;
+  }
+
+  subSessionsOf(fullParentId: string): SessionSummary[] {
+    return this.subSessionIndex().children(fullParentId);
+  }
+
+  directSubagentsOf(fullParentId: string): SessionSummary[] {
+    return directSubagents(fullParentId, this.subSessions);
+  }
+
+  parentSummaryOf(fullSessionId: string): SessionSummary | undefined {
+    const summary = this.findSession(fullSessionId);
+    const parentId = summary?.parentId;
+    if (parentId !== undefined && parentId.length > 0) {
+      return this.findSession(parentId);
+    }
+    const threadParent = this.getThread(fullSessionId).parentId;
+    if (threadParent !== undefined && threadParent.length > 0) {
+      const slash = fullSessionId.indexOf('/');
+      const qualified = threadParent.includes('/') || slash <= 0
+        ? threadParent : fullSessionId.substring(0, slash) + '/' + threadParent;
+      return this.findSession(qualified);
+    }
+    return undefined;
+  }
+
+  private qualifySession(hostId: string, s: SessionSummary): SessionSummary {
+    const prefix = hostId + '/';
+    const id = s.id.startsWith(prefix) ? s.id : prefix + s.id;
+    const parentId = s.parentId !== undefined && s.parentId.length > 0
+      ? (s.parentId.startsWith(prefix) ? s.parentId : prefix + s.parentId)
+      : undefined;
+    return withSessionChanges(s, { id, parentId });
   }
 
   getThread(sessionId: string): SessionThread {
@@ -1471,6 +1537,7 @@ export class AppStore {
     const session = this.findSession(id);
     if (session === undefined) return false;
     const thread = this.getThread(id);
+    if (session.origin === 'subagent' || thread.origin === 'subagent') return false;
     if (thread.heldOutside || thread.status === 'starting' || thread.status === 'auth_required') return false;
     const signal = this.signal(this.hosts.find((host: HostSummary): boolean => host.id === session.hostId));
     return this.isLive(id) || signal === 'reconnecting' || signal === 'connecting';
@@ -1623,6 +1690,7 @@ export class AppStore {
     this.deviceCache?.saveLists(hostId, () => ({
       savedAt: Date.now(),
       sessions: this.sessions.filter((s: SessionSummary): boolean => s.hostId === hostId),
+      subSessions: this.subSessions.filter((s: SessionSummary): boolean => s.hostId === hostId),
       artifacts: this.artifacts.filter(a => a.hostId === hostId),
       bots: this.bots.filter((b: BotView): boolean => b.hostId === hostId),
       botRequests: this.botRequests.filter((r: BotRequest): boolean => r.hostId === hostId),
@@ -1653,19 +1721,27 @@ export class AppStore {
         .concat(update.botChannels);
       this.saveListsToCache(hostId);
     }
+    let selectionDirty = false;
+    let listsDirty = false;
     if (update.botSessions !== undefined) {
       this.botSessions = this.botSessions.filter((s: SessionSummary): boolean => s.hostId !== hostId)
-        .concat(update.botSessions.map((s: SessionSummary): SessionSummary =>
-          withSessionChanges(s, { id: hostId + '/' + s.id })));
-      this.syncSelection();
+        .concat(update.botSessions.map((s: SessionSummary): SessionSummary => this.qualifySession(hostId, s)));
+      selectionDirty = true;
+    }
+    if (update.subSessions !== undefined) {
+      this.subSessions = this.subSessions.filter((s: SessionSummary): boolean => s.hostId !== hostId)
+        .concat(update.subSessions.map((s: SessionSummary): SessionSummary => this.qualifySession(hostId, s)));
+      selectionDirty = true;
+      listsDirty = true;
     }
     if (update.sessions) {
       this.sessions = this.sessions.filter((s: SessionSummary) => s.hostId !== hostId)
-        .concat(update.sessions.map((s: SessionSummary) =>
-          withSessionChanges(s, { id: hostId + '/' + s.id })));
-      this.syncSelection();
-      this.saveListsToCache(hostId);
+        .concat(update.sessions.map((s: SessionSummary) => this.qualifySession(hostId, s)));
+      selectionDirty = true;
+      listsDirty = true;
     }
+    if (selectionDirty) this.syncSelection();
+    if (listsDirty) this.saveListsToCache(hostId);
     const thread = update.thread;
     if (thread) {
       const id = hostId + '/' + thread.sessionId;
@@ -2239,7 +2315,13 @@ export class AppStore {
     const cached = this.deviceCache?.lists(hostId);
     if (cached === undefined) return;
     if (!this.sessions.some((s: SessionSummary): boolean => s.hostId === hostId)) {
-      this.sessions = this.sessions.concat(cached.sessions);
+      const combined = cached.sessions.concat(cached.subSessions ?? [])
+        .map((s: SessionSummary): SessionSummary => this.qualifySession(hostId, s));
+      const partitioned = partitionHostSessions(combined);
+      this.sessions = this.sessions.concat(partitioned.topLevel);
+      if (!this.subSessions.some((s: SessionSummary): boolean => s.hostId === hostId)) {
+        this.subSessions = this.subSessions.concat(partitioned.subSessions);
+      }
     }
     if (cached.artifacts) this.artifacts = this.artifacts.filter(a => a.hostId !== hostId).concat(cached.artifacts);
     if (cached.bots && !this.bots.some((b: BotView): boolean => b.hostId === hostId)) {
@@ -2393,6 +2475,7 @@ export class AppStore {
     if (this.activeSessionId?.startsWith(hostId + '/')) { this.closeSession(); }
     this.hosts = this.hosts.filter((h) => h.id !== hostId);
     this.sessions = this.sessions.filter((s) => s.hostId !== hostId);
+    this.subSessions = this.subSessions.filter((s: SessionSummary): boolean => s.hostId !== hostId);
     this.bots = this.bots.filter((b: BotView): boolean => b.hostId !== hostId);
     this.botRequests = this.botRequests.filter((r: BotRequest): boolean => r.hostId !== hostId);
     this.botChannels = this.botChannels.filter((c: BotChannelView): boolean => c.hostId !== hostId);

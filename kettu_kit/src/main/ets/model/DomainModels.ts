@@ -47,24 +47,30 @@ export interface SessionSummary {
   title: string;
   projectName: string;
   projectPath: string;
+  scratch?: boolean;
   branch?: string;
   agentId: string;
   agentName: string;
   model: string;
   effort: EffortLevel;
   permissionMode: PermissionMode;
+  status?: SessionStatus;
   phase: SessionPhase;
   needsYouReason?: string;
   pendingRequestCount: number;
   contextPercent: number;
   cache?: SessionPromptCache;
   diffStat?: DiffStat;
+  createdAt?: number;
   updatedAt: number;
   // When the current turn started running; feeds the Overview timeline bars and elapsed time.
   startedAt?: number;
   unread: boolean;
   pinned?: boolean;
+  parentId?: string;
   origin?: SessionOrigin;
+  description?: string;
+  subagentCanCancel?: boolean;
   bot?: BotSessionRef;
   archivedAt?: number;
 }
@@ -180,6 +186,13 @@ export interface AttachmentRecord {
   blob?: string | null;
 }
 
+export interface SubagentEntryInfo {
+  sessionId: string;
+  /** True for `session_started` (started via session tools); false for harness sub-agents. */
+  startedSession: boolean;
+  title?: string;
+}
+
 export interface ThreadEntry {
   id: string;
   renderId?: string;
@@ -199,6 +212,7 @@ export interface ThreadEntry {
   question?: AgentQuestion;
   planSteps?: PlanStep[];
   planApproved?: boolean;
+  subagent?: SubagentEntryInfo;
   botDispatch?: BotDispatchEntry;
   botHandoff?: BotHandoffEntry;
   botChange?: BotChangeEntry;
@@ -319,6 +333,10 @@ export interface SessionThread {
   suggestion?: string;
   status?: SessionStatus;
   heldOutside?: boolean;
+  origin?: SessionOrigin;
+  parentId?: string;
+  subagentCanCancel?: boolean;
+  subagentDescription?: string;
   startedAt?: number;
   tokensUsed?: number;
   contextPercent?: number;

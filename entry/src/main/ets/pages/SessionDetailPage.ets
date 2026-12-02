@@ -19,6 +19,7 @@ import type { ComposerCardKind, ComposerGeometry } from '../components/NewSessio
 import { PlanStrip } from '../components/PlanStrip';
 import { RunStatusLine } from '../components/RunStatusLine';
 import { SessionHeader } from '../components/SessionHeader';
+import { SubagentBar, SubSessionsSheet } from '../components/SubagentViews';
 import { ThreadEntryView } from '../components/ThreadEntryView';
 import { WorkLine } from '../components/WorkLine';
 
@@ -41,6 +42,7 @@ export struct SessionDetailPage {
   @State expandedKeys: string[] = [];
   @State card: ComposerCardKind = 'none';
   @State infoOpen: boolean = false;
+  @State subSessionsOpen: boolean = false;
   @State geometry: ComposerGeometry = { controlsY: 0, trayItemY: 0, composerY: 0 };
   private scroller: Scroller = new Scroller();
   private scrollTimer: number = -1;
@@ -70,6 +72,7 @@ export struct SessionDetailPage {
   resetScroll(): void {
     this.expandedKeys = [];
     this.infoOpen = false;
+    this.subSessionsOpen = false;
     this.store.ensureSessionLimits?.(this.sessionId);
     this.searchChanged();
     if (this.searchEntryId.length === 0) {
@@ -258,6 +261,22 @@ export struct SessionDetailPage {
     }, 16);
   }
 
+  private isSubagentSession(): boolean {
+    return this.store.activeSummary?.origin === 'subagent' || this.store.activeThread.origin === 'subagent';
+  }
+
+  private parentSessionTitle(): string {
+    return this.store.parentSummaryOf(this.sessionId)?.title ?? '';
+  }
+
+  private childSubSessionsCount(): number {
+    return this.isSubagentSession() ? 0 : this.store.subSessionsOf(this.sessionId).length;
+  }
+
+  private childSubSessionsNeedsYou(): boolean {
+    return !this.isSubagentSession() && this.store.subSessionIndex().hasWaiting(this.sessionId);
+  }
+
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
       Column() {
@@ -267,10 +286,19 @@ export struct SessionDetailPage {
             textSizeIndex: this.store.textSizeIndex, showBack: this.showBackButton,
             canStop: this.store.activeThread.status === 'running' || this.store.activeThread.status === 'awaiting_permission',
             failed: this.store.activeThread.status === 'failed',
+            isSubagent: this.isSubagentSession(),
+            parentTitle: this.parentSessionTitle(),
+            subSessionCount: this.childSubSessionsCount(),
+            subSessionNeedsYou: this.childSubSessionsNeedsYou(),
             onBack: (): void => this.onBack(),
             onRetry: (): void => { void this.store.retrySession(this.sessionId); },
             onStop: (): void => { void this.store.sessionAction(this.sessionId, 'cancel'); },
             onRetryTurn: (): void => { void this.store.sessionAction(this.sessionId, 'retry'); },
+            onOpenSubSessions: (): void => {
+              this.getUIContext().getFocusController().clearFocus();
+              this.card = 'none';
+              this.subSessionsOpen = true;
+            },
           });
         }
         PlanStrip({
@@ -370,7 +398,24 @@ export struct SessionDetailPage {
             .fontColor(this.palette.danger).fontSize(scaledFont(13, this.store.textSizeIndex))
             .padding({ left: 16, right: 16, top: 6, bottom: 2 }).width('100%');
         }
-        if (this.store.activeSummary && this.store.activeThread.status === 'auth_required') {
+        if (!this.hideComposer && this.isSubagentSession()) {
+          SubagentBar({
+            session: this.store.activeSummary,
+            parentTitle: this.parentSessionTitle(),
+            thread: this.store.activeThread,
+            online: this.store.isLive(this.sessionId),
+            palette: this.palette,
+            strings: this.strings,
+            textSizeIndex: this.store.textSizeIndex,
+            isDark: this.isDark,
+            onStop: (): void => { void this.store.sessionAction(this.sessionId, 'cancel'); },
+            onOpenInfo: (): void => {
+              this.getUIContext().getFocusController().clearFocus();
+              this.card = 'none';
+              this.infoOpen = true;
+            },
+          });
+        } else if (this.store.activeSummary && this.store.activeThread.status === 'auth_required') {
           Column({ space: 8 }) {
             Text(sessionStrings(this.strings.language).signInTitle.replace('{agent}', this.store.activeSummary.agentName))
               .fontSize(scaledFont(16, this.store.textSizeIndex)).fontWeight(FontWeight.Medium).fontColor(this.palette.ink);
@@ -426,6 +471,12 @@ export struct SessionDetailPage {
       }.width('100%').height('100%').backgroundColor(this.palette.app)
         .onTouch((event: TouchEvent): void => {
           if (event.type === TouchType.Up) this.editor.stopEditing();
+        })
+        .bindSheet($$this.subSessionsOpen, this.SubSessionsModal, {
+          height: SheetSize.MEDIUM,
+          dragBar: true,
+          showClose: false,
+          backgroundColor: this.palette.card,
         });
 
       // The floating menu cards over the page, right at their buttons, as on the new session page.
@@ -464,6 +515,19 @@ export struct SessionDetailPage {
       dragBar: true,
       showClose: false,
       backgroundColor: this.palette.card,
+    });
+  }
+
+  @Builder
+  private SubSessionsModal() {
+    SubSessionsSheet({
+      store: this.store,
+      sessionId: this.sessionId,
+      palette: this.palette,
+      strings: this.strings,
+      isDark: this.isDark,
+      onSelectSession: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
+      onClose: (): void => { this.subSessionsOpen = false; },
     });
   }
 

@@ -100,6 +100,8 @@ struct Index {
   // Session detail reached from the Overview or a Bot returns there instead of the home shell.
   @State returnToOverview: boolean = false;
   @State returnToBot: boolean = false;
+  // Parent session history when drilling into sub-agents or child sub-sessions from a conversation.
+  @State sessionStack: string[] = [];
   @State activeBotHostId: string = '';
   @State activeBotId: string = '';
   @State botCreateTrigger: number = 0;
@@ -168,22 +170,30 @@ struct Index {
       this.overlayRoute = 'search';
       return true;
     }
+    if ((this.overlayRoute === 'session' || (this.isSplitLayout() && this.overlayRoute === 'none')) &&
+      this.popChildSession()) {
+      return true;
+    }
     if (this.overlayRoute === 'session' && this.returnToOverview) {
       this.returnToOverview = false;
+      this.sessionStack = [];
       this.store.closeSession();
       this.overlayRoute = 'overview';
       return true;
     }
     if (this.overlayRoute === 'session' && this.returnToBot) {
       this.returnToBot = false;
+      this.sessionStack = [];
       this.store.closeSession();
       this.overlayRoute = 'bot';
       return true;
     }
     if (this.overlayRoute !== 'none') {
       if (this.overlayRoute === 'session') {
+        this.sessionStack = [];
         this.store.closeSession();
       } else if (this.overlayRoute === 'bot') {
+        this.sessionStack = [];
         this.store.closeSession();
         this.activeBotHostId = '';
         this.activeBotId = '';
@@ -218,6 +228,7 @@ struct Index {
     this.searchEntryId = '';
     this.returnToOverview = false;
     this.returnToBot = false;
+    this.sessionStack = [];
     this.activeBotHostId = hostId;
     this.activeBotId = botId;
     const bot = this.store.botById(hostId, botId);
@@ -233,6 +244,7 @@ struct Index {
 
   private openSessionFromBot(fullSessionId: string): void {
     this.searchEntryId = '';
+    this.sessionStack = [];
     void this.store.openSession(fullSessionId);
     if (this.isSplitLayout()) {
       this.returnToBot = true;
@@ -248,10 +260,33 @@ struct Index {
     this.activeBotHostId = '';
     this.activeBotId = '';
     this.returnToBot = false;
+    this.sessionStack = [];
     void this.store.openSession(sessionId);
     if (!this.isSplitLayout()) {
       this.overlayRoute = 'session';
     }
+  }
+
+  private pushChildSession(fullSessionId: string): void {
+    if (fullSessionId.length === 0) return;
+    this.searchEntryId = '';
+    const current = this.store.activeSessionId;
+    if (current !== null && current.length > 0 && current !== fullSessionId) {
+      this.sessionStack = this.sessionStack.concat([current]);
+    }
+    void this.store.openSession(fullSessionId);
+    if (!this.isSplitLayout()) {
+      this.overlayRoute = 'session';
+    }
+  }
+
+  private popChildSession(): boolean {
+    if (this.sessionStack.length === 0) return false;
+    const parentId = this.sessionStack[this.sessionStack.length - 1];
+    this.sessionStack = this.sessionStack.slice(0, this.sessionStack.length - 1);
+    this.searchEntryId = '';
+    void this.store.openSession(parentId);
+    return true;
   }
 
   private hasConnectedHost(): boolean {
@@ -351,6 +386,7 @@ struct Index {
             this.activeBotHostId = '';
             this.activeBotId = '';
             this.returnToBot = false;
+            this.sessionStack = [];
             void this.store.openSession(id);
             this.overlayRoute = this.isSplitLayout() ? 'none' : 'session';
           },
@@ -374,6 +410,7 @@ struct Index {
             this.activeBotHostId = '';
             this.activeBotId = '';
             this.returnToBot = false;
+            this.sessionStack = [];
             this.store.openSession(id);
             this.overlayRoute = this.isSplitLayout() ? 'none' : 'session';
           },
@@ -402,6 +439,7 @@ struct Index {
             this.activeBotHostId = '';
             this.activeBotId = '';
             this.returnToBot = false;
+            this.sessionStack = [];
             void this.store.openSession(sessionId);
             if (this.isSplitLayout()) {
               this.overlayRoute = 'none';
@@ -473,6 +511,7 @@ struct Index {
           isDark: this.isDark(),
           topInset: this.topInset,
           onBack: () => {
+            if (this.popChildSession()) return;
             this.store.closeSession();
             if (this.returnToOverview) {
               this.returnToOverview = false;
@@ -485,12 +524,13 @@ struct Index {
             }
           },
           onOpenSession: (fullSessionId: string) => {
-            this.openStandaloneSession(fullSessionId);
+            this.pushChildSession(fullSessionId);
           },
           onOpenBot: (hostId: string, botId: string) => {
             this.openBot(hostId, botId);
           },
           onOpenUsage: (hostId: string) => {
+            this.sessionStack = [];
             this.store.closeSession();
             this.returnToOverview = false;
             this.returnToBot = false;
@@ -541,10 +581,11 @@ struct Index {
                 searchEntryId: this.searchEntryId,
                 palette: this.palette(),
                 strings: this.strings(),
-                showBackButton: this.returnToBot,
+                showBackButton: this.sessionStack.length > 0 || this.returnToBot,
                 isDark: this.isDark(),
                 topInset: this.topInset,
                 onBack: () => {
+                  if (this.popChildSession()) return;
                   if (this.returnToBot && this.activeBotId.length > 0) {
                     this.returnToBot = false;
                     const bot = this.store.botById(this.activeBotHostId, this.activeBotId);
@@ -556,7 +597,7 @@ struct Index {
                   }
                 },
                 onOpenSession: (fullSessionId: string) => {
-                  this.openStandaloneSession(fullSessionId);
+                  this.pushChildSession(fullSessionId);
                 },
                 onOpenBot: (hostId: string, botId: string) => {
                   this.openBot(hostId, botId);

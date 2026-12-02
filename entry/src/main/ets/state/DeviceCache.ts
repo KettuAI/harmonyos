@@ -18,6 +18,7 @@ export interface CacheFileOps {
 export interface CachedLists {
   savedAt: number;
   sessions: SessionSummary[];
+  subSessions?: SessionSummary[];
   artifacts?: ArtifactSummary[];
   bots?: BotView[];
   botRequests?: BotRequest[];

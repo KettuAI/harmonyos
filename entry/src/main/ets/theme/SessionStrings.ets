@@ -71,6 +71,27 @@ interface SessionStrings {
   compacted: string;
   unsupported: string;
   subagent: string;
+  subagentOf: string;
+  subSessionOf: string;
+  itsSession: string;
+  subagentRunning: string;
+  subagentDone: string;
+  subagentNeedsApproval: string;
+  subagentReadOnly: string;
+  subagentToolCalls: string;
+  subagentToolCallOne: string;
+  subagentSteps: string;
+  subagentStepOne: string;
+  startedPrefix: string;
+  startedSessionFallback: string;
+  subSessionsTitle: string;
+  subSessionsEmpty: string;
+  subSessionsEmptyDetail: string;
+  subSessionsCount: string;
+  subSessionsNeedsYou: string;
+  subSessionsRunning: string;
+  subSessionsDone: string;
+  newSessionFallback: string;
   stopped: string;
   failed: string;
   steered: string;
@@ -110,7 +131,17 @@ const EN: SessionStrings = {
   bottom: 'Go to latest message', history: 'Load older messages', loading: 'Loading…',
   actionFailed: 'The computer couldn’t complete this action.', draftFailed: 'Couldn’t save the draft on this device.',
   deliveryUnknown: 'A previous send could not be confirmed. Check the conversation before sending the restored draft.',
-  compacted: 'Context compacted', unsupported: 'Available in Kettu on your computer', subagent: 'Subagent',
+  compacted: 'Context compacted', unsupported: 'Available in Kettu on your computer', subagent: 'Sub-agent',
+  subagentOf: 'Sub-agent of {parent}', subSessionOf: 'Sub-session of {parent}', itsSession: 'its session',
+  subagentRunning: 'Running', subagentDone: 'Done', subagentNeedsApproval: 'Needs approval',
+  subagentReadOnly: 'Read-only', subagentToolCalls: '{count} tool calls', subagentToolCallOne: '1 tool call',
+  subagentSteps: '{count} steps', subagentStepOne: '1 step',
+  startedPrefix: 'Started', startedSessionFallback: 'Started a session',
+  subSessionsTitle: 'Sub-sessions', subSessionsEmpty: 'No sub-sessions',
+  subSessionsEmptyDetail: 'Sessions its agent starts and its sub-agents show here.',
+  subSessionsCount: 'Sub-sessions ({count})', subSessionsNeedsYou: '{count} needs you',
+  subSessionsRunning: '{count} running', subSessionsDone: '{count} done',
+  newSessionFallback: 'New session',
   stopped: 'Stopped', failed: 'Failed', steered: 'Sent into the current turn', turnEnd: 'Worked for',
   note: 'Add a note…', customAnswer: 'Write an answer…', skip: 'Skip', errorRetry: 'Retry turn',
 };
@@ -144,6 +175,16 @@ const ZH: SessionStrings = {
   actionFailed: '电脑未能完成此操作。', draftFailed: '无法在此设备上保存草稿。',
   deliveryUnknown: '上次发送的结果尚未确认，请核对会话后再发送已恢复的草稿。',
   compacted: '上下文已压缩', unsupported: '可在电脑版 Kettu 上查看', subagent: '子智能体',
+  subagentOf: '{parent} 的子智能体', subSessionOf: '{parent} 的子会话', itsSession: '主对话',
+  subagentRunning: '运行中', subagentDone: '已完成', subagentNeedsApproval: '等待批准',
+  subagentReadOnly: '只读', subagentToolCalls: '{count} 次工具调用', subagentToolCallOne: '1 次工具调用',
+  subagentSteps: '{count} 步', subagentStepOne: '1 步',
+  startedPrefix: '已启动', startedSessionFallback: '启动了会话',
+  subSessionsTitle: '子会话', subSessionsEmpty: '暂无子会话',
+  subSessionsEmptyDetail: '该会话启动的子会话与子智能体会显示在这里。',
+  subSessionsCount: '子会话 ({count})', subSessionsNeedsYou: '{count} 个待处理',
+  subSessionsRunning: '{count} 个运行中', subSessionsDone: '{count} 个已完成',
+  newSessionFallback: '新会话',
   stopped: '已停止', failed: '失败', steered: '已插入当前对话', turnEnd: '用时',
   note: '添加说明…', customAnswer: '输入回答…', skip: '跳过', errorRetry: '重试这一轮',
 };

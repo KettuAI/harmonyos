@@ -10,6 +10,7 @@ import { BotChangeCard, BotDispatchCard, BotHandoffRow } from './BotThreadCards'
 import { KettuIcon } from './KettuIcon';
 import { MarkdownText } from './MarkdownText';
 import { QuestionCard } from './QuestionCard';
+import { ThreadSubagentCard } from './SubagentViews';
 
 @Component
 export struct ThreadEntryView {
@@ -144,11 +145,16 @@ export struct ThreadEntryView {
           isDark: this.isDark,
         });
       } else if (this.row.entries[0].kind === 'subagent') {
-        Row({ space: 6 }) {
-          KettuIcon({ icon: 'bot', iconSize: 17, tint: this.palette.ink2 });
-          Text(this.row.entries[0].text || sessionStrings(this.strings.language).subagent)
-            .fontSize(scaledFont(14, this.textSizeIndex)).fontColor(this.palette.ink2);
-        }.padding(10).borderRadius(12).backgroundColor(this.palette.subtle);
+        ThreadSubagentCard({
+          store: this.store,
+          hostId: this.hostId,
+          entry: this.row.entries[0],
+          palette: this.palette,
+          strings: this.strings,
+          textSizeIndex: this.textSizeIndex,
+          isDark: this.isDark,
+          onOpenSession: (fid: string): void => this.onOpenSession(fid),
+        });
       } else if (this.row.entries[0].questionResults !== undefined) {
         ForEach(this.row.entries[0].questionResults, (result: QuestionResult) => {
           Column({ space: 4 }) {

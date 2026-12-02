@@ -88,7 +88,7 @@ export struct HomeSessionsTab {
     if (this.store.hosts.length === 0) {
       return strings.homeNoComputers;
     }
-    const grouped = groupInboxSessions(this.store.sessions, this.store.selectedHostId, '');
+    const grouped = groupInboxSessions(this.store.sessions, this.store.selectedHostId, '', this.store.subSessionIndex());
     if (grouped.needsYou.length + grouped.running.length + grouped.recent.length === 0) {
       return strings.homeNoSessions;
     }
@@ -298,8 +298,18 @@ export struct HomeSessionsTab {
   }
 
   private groupItems(kind: string): SessionSummary[] {
-    const inbox = groupInboxSessions(this.store.sessions, this.store.selectedHostId, '');
+    const inbox = groupInboxSessions(this.store.sessions, this.store.selectedHostId, '', this.store.subSessionIndex());
     return kind === 'needs' ? inbox.needsYou : kind === 'running' ? inbox.running : inbox.recent;
+  }
+
+  private activeSubagentCount(sessionId: string): number {
+    const stats = this.store.subSessionStats(sessionId);
+    return stats !== undefined ? stats.running + stats.waiting : 0;
+  }
+
+  private subSessionStateKey(sessionId: string): string {
+    const stats = this.store.subSessionStats(sessionId);
+    return stats !== undefined ? `${stats.total}:${stats.running}:${stats.waiting}` : '0';
   }
 
   private groupTitle(kind: string): string {
@@ -315,7 +325,7 @@ export struct HomeSessionsTab {
           ListItem() {
             this.SessionRow(item);
           }
-        }, (item: SessionSummary) => `${item.id}-${item.updatedAt}-${item.phase}-${item.unread}`);
+        }, (item: SessionSummary) => `${item.id}-${item.updatedAt}-${item.phase}-${item.unread}-${this.subSessionStateKey(item.id)}`);
       }
     }
   }
@@ -341,7 +351,16 @@ export struct HomeSessionsTab {
           bubbleSize: 34,
         });
       }
-      if (session.phase === 'running') {
+      if (session.phase === 'needs_you' || session.pendingRequestCount > 0 ||
+        (this.store.subSessionStats(session.id)?.waiting ?? 0) > 0) {
+        Column()
+          .width(10)
+          .height(10)
+          .borderRadius(10 / 2)
+          .backgroundColor(this.palette.attDot)
+          .border({ width: 2, color: this.palette.app })
+          .offset({ x: 2, y: 2 });
+      } else if (session.phase === 'running' || (this.store.subSessionStats(session.id)?.running ?? 0) > 0) {
         // Android TypingDotsCapsule, compact.
         Row({ space: 2 }) {
           Column().width(3).height(3).borderRadius(3 / 2).backgroundColor(this.palette.ink2);
@@ -353,14 +372,6 @@ export struct HomeSessionsTab {
         .backgroundColor(this.palette.card)
         .border({ width: 0.5, color: this.palette.line })
         .offset({ x: 5, y: 3 });
-      } else if (session.phase === 'needs_you' || session.pendingRequestCount > 0) {
-        Column()
-          .width(10)
-          .height(10)
-          .borderRadius(10 / 2)
-          .backgroundColor(this.palette.attDot)
-          .border({ width: 2, color: this.palette.app })
-          .offset({ x: 2, y: 2 });
       }
     }
   }
@@ -380,6 +391,18 @@ export struct HomeSessionsTab {
             .wordBreak(WordBreak.BREAK_ALL)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1);
+          if (this.activeSubagentCount(session.id) > 0) {
+            Row({ space: 3 }) {
+              KettuIcon({ icon: 'bot', iconSize: 12, tint: this.palette.ink3 });
+              Text(`${this.activeSubagentCount(session.id)}`)
+                .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink2);
+            }
+            .padding({ left: 5, right: 6, top: 2, bottom: 2 })
+            .borderRadius(999)
+            .backgroundColor(this.palette.subtle);
+          }
           if (session.pinned === true) {
             KettuIcon({ icon: 'pin', iconSize: 12, tint: this.palette.faint });
           }

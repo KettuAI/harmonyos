@@ -6,7 +6,7 @@ import type {
   OutputSpeedSample, OutputSpeedTotals, PermissionOption, PlanStep, PromptCacheDrop, PromptCacheDropReason,
   QuestionAnswer, QuestionChoice, QuestionPrompt, QuestionResult, QueuedMessage, SessionCommand, SessionConfig,
   SessionCost, SessionOrigin, SessionPromptCache, SessionStatus, SessionSummary, SessionThread,
-  SessionTokenTotals, SessionUsage, ThreadEntry, ToolKind,
+  SessionTokenTotals, SessionUsage, SubagentEntryInfo, ThreadEntry, ToolKind,
 } from '../../../../../kettu_kit/src/main/ets/index';
 import {
   encodeBotChanges, encodeBotChannelBindingPatch, encodeBotChannelConfigPatch, encodeBotDispatchParams,
@@ -107,6 +107,7 @@ export interface LiveSessionUpdate {
   artifactBytes?: string;
   artifactsChanged?: boolean;
   sessions?: SessionSummary[];
+  subSessions?: SessionSummary[];
   botSessions?: SessionSummary[];
   summary?: SessionSummary;
   thread?: SessionThread;
@@ -546,7 +547,14 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
   if (raw.kind === 'turn_end') return { id, kind: 'turn_end', createdAt, stopReason: text(raw.stopReason),
     durationMs: number(raw.durationMs) };
   if (raw.kind === 'subagent' || raw.kind === 'session_started') {
-    return { id, kind: 'subagent', createdAt, text: text(raw.title) || text(raw.sessionId) };
+    const childSessionId = text(raw.sessionId);
+    const title = text(raw.title) || undefined;
+    const subagent: SubagentEntryInfo | undefined = childSessionId.length > 0 ? {
+      sessionId: childSessionId,
+      startedSession: raw.kind === 'session_started',
+      title,
+    } : undefined;
+    return { id, kind: 'subagent', createdAt, text: title || childSessionId, subagent };
   }
   if (raw.kind === 'memory' || raw.kind === 'memory_write') {
     return { id, kind: 'memory', createdAt, text: text(raw.summary) || text(raw.title) };
@@ -1044,14 +1052,21 @@ export class LiveSessions {
           this.threads.delete(removedSessionId);
           this.optimistic.delete(removedSessionId);
           this.buffered.delete(removedSessionId);
-          return { sessions: this.sessionList(), botSessions: this.botSessionList(), removedSessionId };
+          const lists = this.partitionedLists();
+          return { sessions: lists.topLevel, subSessions: lists.subSessions, botSessions: lists.botSessions, removedSessionId };
         }
         const summary = object(event.summary);
         const current = this.threads.get(identifier(summary.id));
         if (current !== undefined) {
           this.threads.set(identifier(summary.id), { ...current, session: { ...current.session, ...summary } });
         }
-        return { sessions: this.sessionList(), botSessions: this.botSessionList(), summary: this.mapSummary(object(event.summary)) };
+        const lists = this.partitionedLists();
+        return {
+          sessions: lists.topLevel,
+          subSessions: lists.subSessions,
+          botSessions: lists.botSessions,
+          summary: this.mapSummary(object(event.summary)),
+        };
       }
       if (event.type === 'session.patches') {
         const batch = object(event.batch);
@@ -1240,7 +1255,8 @@ export class LiveSessions {
       for (const event of pending.listEvents) this.applyListEvent(summaries, event);
       this.summaries = summaries;
       this.latestListId = request.id;
-      return { sessions: this.sessionList(), botSessions: this.botSessionList() };
+      const lists = this.partitionedLists();
+      return { sessions: lists.topLevel, subSessions: lists.subSessions, botSessions: lists.botSessions };
     }
     if (request.method === 'agents.list') {
       const agents: LiveAgent[] = [];
@@ -1256,7 +1272,8 @@ export class LiveSessions {
           (pkg.installed !== false || (agent.cli !== undefined && agent.cli !== null))) agents.push({ id, name });
       }
       this.agentNames = names;
-      return { agents, sessions: this.sessionList(), botSessions: this.botSessionList() };
+      const lists = this.partitionedLists();
+      return { agents, sessions: lists.topLevel, subSessions: lists.subSessions, botSessions: lists.botSessions };
     }
     if (request.method === 'sessions.create') {
       const raw = object(result);
@@ -1265,7 +1282,8 @@ export class LiveSessions {
       for (const pending of this.pending.values()) {
         if (pending.request.method === 'sessions.list') pending.listEvents.push({ type: 'session.summary', summary: raw });
       }
-      return { summary, sessions: this.sessionList() };
+      const lists = this.partitionedLists();
+      return { summary, sessions: lists.topLevel, subSessions: lists.subSessions };
     }
     if (request.method === 'sessions.prepare') {
       const raw = object(result);
@@ -1387,10 +1405,22 @@ export class LiveSessions {
     const used = sessionUsage?.used ?? 0;
     const size = sessionUsage?.size ?? 0;
     const turnStartUsed = raw.session.turnStartUsed;
+    const rawOrigin = text(raw.session.origin);
+    const origin: SessionOrigin | undefined =
+      rawOrigin === 'user' || rawOrigin === 'subagent' || rawOrigin === 'routine' ||
+      rawOrigin === 'task' || rawOrigin === 'bot_main' || rawOrigin === 'bot_work'
+        ? rawOrigin : (rawOrigin.length > 0 ? 'unknown' : undefined);
+    const parentId = text(raw.session.parentId) || undefined;
+    const rawSubagent = optionalObject(raw.session.subagent);
+    const subagentCanCancel = rawSubagent !== undefined && typeof rawSubagent.canCancel === 'boolean'
+      ? rawSubagent.canCancel : undefined;
+    const subagentDescription = text(rawSubagent?.description).trim() || undefined;
     return { sessionId, entries, queuedMessages, plan, config, older: raw.older, queuePaused: raw.session.queuePaused === true,
       suggestion: queue?.waiting ? undefined : text(raw.session.suggestion).trim() || undefined,
-      status: text(raw.session.status) as SessionStatus, startedAt: number(raw.session.turnStartedAt) || undefined,
+      status: text(raw.session.status) as SessionStatus,
       heldOutside: raw.session.heldOutside === true,
+      origin, parentId, subagentCanCancel, subagentDescription,
+      startedAt: number(raw.session.turnStartedAt) || undefined,
       tokensUsed: typeof turnStartUsed === 'number' && used >= turnStartUsed ? used - turnStartUsed : undefined,
       contextPercent: size > 0 ? Math.min(100, Math.max(0, used * 100 / size)) : undefined,
       usage: sessionUsage,
@@ -1411,7 +1441,8 @@ export class LiveSessions {
     const summary = this.mapSummary(merged);
     this.threads.set(sessionId, raw);
     this.summaries.set(sessionId, merged);
-    return { thread, summary, sessions: this.sessionList(), botSessions: this.botSessionList() };
+    const lists = this.partitionedLists();
+    return { thread, summary, sessions: lists.topLevel, subSessions: lists.subSessions, botSessions: lists.botSessions };
   }
 
   private applyListEvent(summaries: Map<string, WireObject>, event: WireObject): void {
@@ -1423,25 +1454,55 @@ export class LiveSessions {
     }
   }
 
-  private sessionList(): SessionSummary[] {
-    const sessions: SessionSummary[] = [];
-    for (const summary of this.summaries.values()) {
-      if (summary.archivedAt != null || summary.prepared != null || summary.origin === 'bot_main' || summary.origin === 'bot_work') continue;
-      sessions.push(this.mapSummary(summary));
+  private isArchived(id: string, byId: Map<string, SessionSummary>): boolean {
+    const start = byId.get(id);
+    if (start === undefined) return false;
+    if (start.archivedAt !== undefined) return true;
+    const visited = new Set<string>([id]);
+    let current = start;
+    while (current.parentId !== undefined && current.parentId.length > 0) {
+      const parentId = current.parentId;
+      if (visited.has(parentId)) break;
+      visited.add(parentId);
+      const parent = byId.get(parentId);
+      if (parent === undefined) break;
+      if (parent.archivedAt !== undefined) return true;
+      current = parent;
     }
-    return sessions;
+    return false;
   }
 
-  private botSessionList(): SessionSummary[] {
-    const sessions: SessionSummary[] = [];
+  private partitionedLists(): { topLevel: SessionSummary[]; subSessions: SessionSummary[]; botSessions: SessionSummary[] } {
+    const all: SessionSummary[] = [];
+    const byId = new Map<string, SessionSummary>();
     for (const summary of this.summaries.values()) {
       if (summary.prepared != null) continue;
-      if (summary.origin === 'bot_main' || summary.origin === 'bot_work') {
-        if (summary.origin === 'bot_main' && summary.archivedAt != null) continue;
-        sessions.push(this.mapSummary(summary));
-      }
+      const mapped = this.mapSummary(summary);
+      all.push(mapped);
+      byId.set(mapped.id, mapped);
     }
-    return sessions;
+    const topLevel: SessionSummary[] = [];
+    const subSessions: SessionSummary[] = [];
+    const botSessions: SessionSummary[] = [];
+    for (const s of all) {
+      if (s.origin === 'bot_main' || s.origin === 'bot_work') {
+        if (s.origin === 'bot_main' && s.archivedAt !== undefined) continue;
+        botSessions.push(s);
+        continue;
+      }
+      if (this.isArchived(s.id, byId)) continue;
+      if (s.origin === 'subagent') {
+        subSessions.push(s);
+        continue;
+      }
+      if (s.origin !== undefined && s.origin !== 'user') continue;
+      if (s.parentId !== undefined && s.parentId.length > 0 && s.parentId !== s.id && byId.has(s.parentId)) {
+        subSessions.push(s);
+        continue;
+      }
+      topLevel.push(s);
+    }
+    return { topLevel, subSessions, botSessions };
   }
 
   private mapSummary(raw: WireObject): SessionSummary {
@@ -1451,6 +1512,10 @@ export class LiveSessions {
     const projectName = projectPath.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || '';
     const pendingRequestCount = number(raw.permissionCount);
     const status = text(raw.status);
+    const validStatus: SessionStatus | undefined =
+      status === 'starting' || status === 'auth_required' || status === 'ready' ||
+      status === 'running' || status === 'awaiting_permission' || status === 'failed' || status === 'closed'
+        ? status : undefined;
     const needsYou = pendingRequestCount > 0 || raw.attention === 'permission' || status === 'awaiting_permission' || status === 'auth_required';
     const usage = raw.usage === undefined || raw.usage === null ? {} : object(raw.usage);
     const limit = number(usage.size);
@@ -1460,20 +1525,32 @@ export class LiveSessions {
       rawOrigin === 'user' || rawOrigin === 'subagent' || rawOrigin === 'routine' ||
       rawOrigin === 'task' || rawOrigin === 'bot_main' || rawOrigin === 'bot_work'
         ? rawOrigin : (rawOrigin.length > 0 ? 'unknown' : undefined);
+    const parentId = text(raw.parentId) || undefined;
+    const rawSubagent = optionalObject(raw.subagent);
+    const description = text(raw.description).trim() || text(rawSubagent?.description).trim() || undefined;
+    const subagentCanCancel = rawSubagent !== undefined && typeof rawSubagent.canCancel === 'boolean'
+      ? rawSubagent.canCancel : undefined;
+    const rawTitle = text(raw.title).trim();
+    const title = origin === 'subagent'
+      ? (rawTitle || description || '')
+      : (rawTitle || projectName || agentId);
     const bot = parseBotSessionRef(raw.bot);
+    const createdAt = optionalNumber(raw.createdAt);
     const archivedAt = optionalNumber(raw.archivedAt);
+    const scratch = raw.scratch === true ? true : undefined;
     return {
       id, hostId: this.hostId, hostName: this.hostName,
-      title: text(raw.title) || projectName || agentId, projectName, projectPath,
+      title, projectName, projectPath, scratch,
       branch: text(raw.branch) || undefined, agentId, agentName: this.agentNames.get(agentId) ?? agentId,
       model: text(raw.model), effort: 'medium', permissionMode: 'default',
+      status: validStatus,
       phase: needsYou ? 'needs_you' : status === 'failed' || raw.attention === 'error' ? 'error' : status === 'running' || status === 'starting' ? 'running' : 'idle',
       needsYouReason: needsYou ? status : undefined, pendingRequestCount,
       contextPercent: limit > 0 ? Math.min(100, Math.max(0, number(usage.used) * 100 / limit)) : 0,
       cache,
-      updatedAt: number(raw.updatedAt), startedAt: number(raw.turnStartedAt) || undefined,
+      createdAt, updatedAt: number(raw.updatedAt), startedAt: number(raw.turnStartedAt) || undefined,
       unread: raw.attention === 'unread', pinned: raw.pinnedAt != null,
-      origin, bot, archivedAt,
+      parentId, origin, description, subagentCanCancel, bot, archivedAt,
     };
   }
 }
