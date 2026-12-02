@@ -59,7 +59,7 @@ Pair a computer to access its sessions. Open a session to read its thread, send 
 ## CI & Releases
 
 - **CI** (`.github/workflows/ci.yml`) runs on pull requests: the `kettu_kit` test suite on Node.js, plus an unsigned `entry` HAP compiled with the HarmonyOS command line tools.
-- **Release** (`.github/workflows/release.yml`) runs on `v*` tags after checking the tag against `versionName` in `AppScope/app.json5`. It builds the unsigned release HAP and publishes `Kettu-unsigned.hap` with SHA-256 checksums as a draft GitHub release.
+- **Release** (`.github/workflows/release.yml`) runs on `v*` tags after checking the tag against `versionName` in `AppScope/app.json5`. It builds the unsigned release HAP and publishes `Kettu-unsigned.hap` with SHA-256 checksums as an official (non-draft) GitHub release whose notes list the merged pull requests of the release.
 
 ## Signing & Releases
 
