@@ -14,9 +14,6 @@ import { ThreadSubagentCard } from './SubagentViews';
 
 @Component
 export struct ThreadEntryView {
-  @ObjectLink store: AppStore;
-  @Prop sessionId: string = '';
-  @Prop hostId: string = '';
   @Prop row: ConversationRow;
   @Prop anchorId: string = '';
   @Prop @Watch('revealSearchHit') searchTarget: boolean = false;
@@ -24,13 +21,10 @@ export struct ThreadEntryView {
   @Prop strings: KettuStrings;
   @Prop textSizeIndex: number = 2;
   @Prop online: boolean = true;
-  @Prop isDark: boolean = false;
   @State expanded: boolean = false;
   @State canExpand: boolean = false;
   onResolvePermission: (requestId: string, optionId: string, note?: string) => Promise<void> = async () => {};
   onSubmitQuestion: (requestId: string, answers: QuestionAnswer[]) => Promise<void> = async () => {};
-  onOpenSession: (fullSessionId: string) => void = () => {};
-  onOpenBot: (hostId: string, botId: string) => void = () => {};
 
   aboutToAppear(): void { this.revealSearchHit(); }
 
@@ -113,7 +107,45 @@ export struct ThreadEntryView {
         Text(sessionStrings(this.strings.language).compacted).fontColor(this.palette.threadMuted)
           .fontSize(scaledFont(12, this.textSizeIndex)).padding({ left: 10, right: 10, top: 5, bottom: 5 })
           .borderRadius(12).backgroundColor(this.palette.subtle);
-      } else if (this.row.entries[0].kind === 'bot_dispatch' && this.row.entries[0].botDispatch !== undefined) {
+      } else if (this.row.entries[0].questionResults !== undefined) {
+        ForEach(this.row.entries[0].questionResults, (result: QuestionResult) => {
+          Column({ space: 4 }) {
+            Text(result.question).fontColor(this.palette.ink2).fontSize(scaledFont(14, this.textSizeIndex));
+            Text(result.answered ? result.answer ?? this.strings.questionSubmitted : sessionStrings(this.strings.language).skip)
+              .fontColor(this.palette.threadMuted).fontSize(scaledFont(13, this.textSizeIndex));
+          }.width('100%').alignItems(HorizontalAlign.Start).padding(10).borderRadius(10).backgroundColor(this.palette.subtle);
+        }, (_result: QuestionResult, index: number): string => String(index));
+      } else if (this.row.entries[0].kind === 'notice' || this.row.entries[0].kind === 'unsupported') {
+        Text(this.row.entries[0].kind === 'notice' ? this.row.entries[0].text : sessionStrings(this.strings.language).unsupported)
+          .fontSize(scaledFont(13.5, this.textSizeIndex))
+          .fontColor(this.row.entries[0].severity === 'error' ? this.palette.danger :
+            this.row.entries[0].severity === 'warning' ? this.palette.warning : this.palette.ink2)
+          .padding(10).width('100%').borderRadius(10)
+          .backgroundColor(this.row.entries[0].severity === 'error' ? this.palette.dangerTint : this.palette.subtle)
+          .border({ width: this.row.entries[0].kind === 'unsupported' ? 0.5 : 0, style: BorderStyle.Dashed, color: this.palette.lineStrong });
+      }
+    }.id(this.anchorId).width('100%').alignItems(HorizontalAlign.Start);
+  }
+}
+
+@Component
+export struct StoreThreadEntryView {
+  @ObjectLink store: AppStore;
+  @Prop sessionId: string = '';
+  @Prop hostId: string = '';
+  @Prop row: ConversationRow;
+  @Prop anchorId: string = '';
+  @Prop palette: ThemePalette;
+  @Prop strings: KettuStrings;
+  @Prop textSizeIndex: number = 2;
+  @Prop online: boolean = true;
+  @Prop isDark: boolean = false;
+  onOpenSession: (fullSessionId: string) => void = () => {};
+  onOpenBot: (hostId: string, botId: string) => void = () => {};
+
+  build() {
+    Column({ space: 5 }) {
+      if (this.row.entries[0].kind === 'bot_dispatch' && this.row.entries[0].botDispatch !== undefined) {
         BotDispatchCard({
           store: this.store,
           hostId: this.hostId,
@@ -155,22 +187,6 @@ export struct ThreadEntryView {
           isDark: this.isDark,
           onOpenSession: (fid: string): void => this.onOpenSession(fid),
         });
-      } else if (this.row.entries[0].questionResults !== undefined) {
-        ForEach(this.row.entries[0].questionResults, (result: QuestionResult) => {
-          Column({ space: 4 }) {
-            Text(result.question).fontColor(this.palette.ink2).fontSize(scaledFont(14, this.textSizeIndex));
-            Text(result.answered ? result.answer ?? this.strings.questionSubmitted : sessionStrings(this.strings.language).skip)
-              .fontColor(this.palette.threadMuted).fontSize(scaledFont(13, this.textSizeIndex));
-          }.width('100%').alignItems(HorizontalAlign.Start).padding(10).borderRadius(10).backgroundColor(this.palette.subtle);
-        }, (_result: QuestionResult, index: number): string => String(index));
-      } else if (this.row.entries[0].kind === 'notice' || this.row.entries[0].kind === 'unsupported') {
-        Text(this.row.entries[0].kind === 'notice' ? this.row.entries[0].text : sessionStrings(this.strings.language).unsupported)
-          .fontSize(scaledFont(13.5, this.textSizeIndex))
-          .fontColor(this.row.entries[0].severity === 'error' ? this.palette.danger :
-            this.row.entries[0].severity === 'warning' ? this.palette.warning : this.palette.ink2)
-          .padding(10).width('100%').borderRadius(10)
-          .backgroundColor(this.row.entries[0].severity === 'error' ? this.palette.dangerTint : this.palette.subtle)
-          .border({ width: this.row.entries[0].kind === 'unsupported' ? 0.5 : 0, style: BorderStyle.Dashed, color: this.palette.lineStrong });
       }
     }.id(this.anchorId).width('100%').alignItems(HorizontalAlign.Start);
   }

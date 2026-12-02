@@ -35,7 +35,7 @@ import { SessionHeader } from '../components/SessionHeader';
 import { NewSubSessionSheet, PullRequestPreviewSheet, SessionPanelSheet } from '../components/SessionPanelSheets';
 import { SideChatSheet } from '../components/SideChatSheet';
 import { SubagentBar } from '../components/SubagentViews';
-import { ThreadEntryView } from '../components/ThreadEntryView';
+import { StoreThreadEntryView, ThreadEntryView } from '../components/ThreadEntryView';
 import { WorkLine } from '../components/WorkLine';
 
 type ActiveSheetKind = 'none' | 'info' | 'sideChat' | 'removeWorktree' | 'panel' | 'newSubSession' | 'pr';
@@ -652,6 +652,10 @@ export struct SessionDetailPage {
     }, 16);
   }
 
+  private isStoreBackedRow(row: ConversationRow): boolean {
+    const kind = row.entries[0]?.kind;
+    return kind === 'bot_dispatch' || kind === 'bot_handoff' || kind === 'bot_change' || kind === 'subagent';
+  }
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
       Column() {
@@ -722,23 +726,30 @@ export struct SessionDetailPage {
                     expandedKeys: this.expandedKeys, palette: this.palette, language: this.strings.language,
                     textSizeIndex: this.store.textSizeIndex, onToggle: (id: string): void => this.toggle(id),
                   });
-                } else {
-                  ThreadEntryView({
+                } else if (this.isStoreBackedRow(row)) {
+                  StoreThreadEntryView({
                     store: this.store,
                     sessionId: this.sessionId,
                     hostId: this.resolvedHostId(),
                     row, palette: this.palette, strings: this.strings, textSizeIndex: this.store.textSizeIndex,
                     anchorId: `transcript:${encodeURIComponent(this.sessionId)}:${encodeURIComponent(row.id)}`,
-                    searchTarget: this.searchRowId === row.id,
                     online: this.store.readySession === this.sessionId &&
                       this.store.activeHost?.connection !== 'offline',
                     isDark: this.isDark,
+                    onOpenSession: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
+                    onOpenBot: (hostId: string, botId: string): void => this.onOpenBot(hostId, botId),
+                  });
+                } else {
+                  ThreadEntryView({
+                    row, palette: this.palette, strings: this.strings, textSizeIndex: this.store.textSizeIndex,
+                    anchorId: `transcript:${encodeURIComponent(this.sessionId)}:${encodeURIComponent(row.id)}`,
+                    searchTarget: this.searchRowId === row.id,
+                    online: this.store.readySession === this.sessionId &&
+                      this.store.activeHost?.connection !== 'offline',
                     onResolvePermission: (requestId: string, optionId: string, note?: string): Promise<void> =>
                       this.store.resolvePermission(this.sessionId, requestId, optionId, note),
                     onSubmitQuestion: (requestId: string, answers: QuestionAnswer[]): Promise<void> =>
                       this.store.submitQuestion(this.sessionId, requestId, answers),
-                    onOpenSession: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
-                    onOpenBot: (hostId: string, botId: string): void => this.onOpenBot(hostId, botId),
                   });
                 }
               }, (row: ConversationRow): string => `${row.id}:${row.revision}`);

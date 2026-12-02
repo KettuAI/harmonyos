@@ -1,18 +1,31 @@
 import { common } from '@kit.AbilityKit';
-import { tokenizeCodeLine } from '@kettu/kit';
-import type { MarkdownBlock, MarkdownSpan, SyntaxToken } from '@kettu/kit';
+import { pasteboard } from '@kit.BasicServicesKit';
+import { basenameOfPath, splitFileLineSuffix, tokenizeCodeLine } from '@kettu/kit';
+import type { MarkdownBlock, MarkdownSpan, SyntaxToken, TableAlign } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import type { AppLanguage } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
+import { KettuIcon } from './KettuIcon';
+
+const CODE_COLLAPSE_THRESHOLD = 20;
+const CODE_PREVIEW_LINES = 7;
 
 @Component
 struct MarkdownCode {
   @Prop code: string = '';
+  @Prop codeLanguage: string = '';
+  @Prop title: string = '';
   @Prop palette: ThemePalette;
   @Prop language: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
   @State expanded: boolean = false;
+  @State copied: boolean = false;
+  private copyTimer: number = -1;
+
+  aboutToDisappear(): void {
+    clearTimeout(this.copyTimer);
+  }
 
   private tokenColor(kind: string): string {
     switch (kind) {
@@ -25,43 +38,145 @@ struct MarkdownCode {
     }
   }
 
-  private lines(): string[] {
-    const lines = this.code.split('\n');
-    return this.expanded || lines.length <= 20 ? lines : lines.slice(0, 9);
+  private allLines(): string[] {
+    const trimmed = this.code.endsWith('\n') ? this.code.slice(0, this.code.length - 1) : this.code;
+    return trimmed.length === 0 ? [''] : trimmed.split('\n');
+  }
+
+  private visibleLines(): string[] {
+    const lines = this.allLines();
+    return this.expanded || lines.length <= CODE_COLLAPSE_THRESHOLD ? lines : lines.slice(0, CODE_PREVIEW_LINES);
+  }
+
+  private headerLabel(): string {
+    return this.title.length > 0 ? this.title : this.codeLanguage;
+  }
+
+  private isCompact(): boolean {
+    return this.headerLabel().length === 0 && this.allLines().length <= 3;
+  }
+
+  private copyCode(): void {
+    try {
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, this.code);
+      void pasteboard.getSystemPasteboard().setData(data);
+      this.copied = true;
+      clearTimeout(this.copyTimer);
+      this.copyTimer = setTimeout((): void => {
+        this.copied = false;
+      }, 1800);
+    } catch {
+      // Ignore pasteboard unavailability in preview/test environments.
+    }
+  }
+
+  @Builder
+  private CopyButton() {
+    Button() {
+      KettuIcon({
+        icon: this.copied ? 'check' : 'copy',
+        iconSize: 13,
+        tint: this.copied ? this.palette.ok : this.palette.threadMuted,
+      });
+    }
+    .width(30)
+    .height(28)
+    .backgroundColor(Color.Transparent)
+    .accessibilityText(this.copied
+      ? (this.language === 'zh-CN' ? '已复制' : 'Copied')
+      : (this.language === 'zh-CN' ? '复制代码' : 'Copy code'))
+    .onClick((): void => this.copyCode());
   }
 
   build() {
     Column({ space: 0 }) {
-      Scroll() {
-        Column({ space: 3 }) {
-          ForEach(this.lines(), (line: string, index: number) => {
-            Text() {
-              ForEach(tokenizeCodeLine(line.length > 0 ? line : ' '), (token: SyntaxToken) => {
-                Span(token.text).fontColor(this.tokenColor(token.kind));
-              }, (_token: SyntaxToken, tokenIndex: number): string => String(tokenIndex));
-            }
-            .fontSize(scaledFont(12.5, this.textSizeIndex))
-            .fontFamily(MONO_FONT_FAMILY)
-            .maxLines(1);
-          }, (line: string, index: number): string => `${index}:${line}`);
+      if (!this.isCompact()) {
+        Row({ space: 8 }) {
+          Text(this.headerLabel())
+            .fontSize(scaledFont(12, this.textSizeIndex))
+            .fontColor(this.palette.threadMuted)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1);
+          this.CopyButton();
         }
-        .alignItems(HorizontalAlign.Start)
-        .padding({ left: 12, right: 12, top: 10, bottom: 10 });
+        .width('100%')
+        .padding({ left: 12, right: 4, top: 2 })
+        .alignItems(VerticalAlign.Center);
       }
-      .scrollable(ScrollDirection.Horizontal)
-      .scrollBar(BarState.Off)
-      .align(Alignment.Start)
+
+      Stack({ alignContent: Alignment.TopEnd }) {
+        Scroll() {
+          Column({ space: 3 }) {
+            ForEach(this.visibleLines(), (line: string, index: number) => {
+              Text() {
+                ForEach(tokenizeCodeLine(line.length > 0 ? line : ' '), (token: SyntaxToken) => {
+                  Span(token.text).fontColor(this.tokenColor(token.kind));
+                }, (token: SyntaxToken, tokenIndex: number): string => `${tokenIndex}:${token.kind}:${token.text}`);
+              }
+              .fontSize(scaledFont(12.5, this.textSizeIndex))
+              .fontFamily(MONO_FONT_FAMILY)
+              .maxLines(1);
+            }, (line: string, index: number): string => `${index}:${line}`);
+          }
+          .alignItems(HorizontalAlign.Start)
+          .padding({
+            left: 12,
+            right: this.isCompact() ? 38 : 12,
+            top: this.isCompact() ? 10 : 4,
+            bottom: 10,
+          });
+        }
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
+        .align(Alignment.Start)
+        .width('100%');
+
+        if (this.isCompact()) {
+          Column() {
+            this.CopyButton();
+          }
+          .padding({ top: 4, right: 4 });
+        }
+      }
       .width('100%');
-      if (this.code.split('\n').length > 20) {
-        Button(this.expanded ? sessionStrings(this.language).showLess :
-          this.language === 'zh-CN' ? `显示其余 ${this.code.split('\n').length - 9} 行` : `Show ${this.code.split('\n').length - 9} more lines`)
-          .fontSize(scaledFont(12.5, this.textSizeIndex))
-          .height(32).fontColor(this.palette.control).backgroundColor(this.palette.codeBlock)
+
+      if (this.allLines().length > CODE_COLLAPSE_THRESHOLD) {
+        Row() {
+          Button() {
+            Row({ space: 4 }) {
+              Text(this.expanded
+                ? sessionStrings(this.language).showLess
+                : (this.language === 'zh-CN'
+                  ? `显示其余 ${this.allLines().length - CODE_PREVIEW_LINES} 行`
+                  : `Show ${this.allLines().length - CODE_PREVIEW_LINES} more lines`))
+                .fontSize(scaledFont(12, this.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink2);
+              KettuIcon({
+                icon: this.expanded ? 'chevron-up' : 'chevron-down',
+                iconSize: 11,
+                tint: this.palette.ink2,
+              });
+            }
+            .padding({ left: 10, right: 10, top: 5, bottom: 5 });
+          }
+          .backgroundColor(this.palette.card)
+          .borderRadius(999)
+          .border({ width: 0.5, color: this.palette.lineSubtle })
           .onClick((): void => { this.expanded = !this.expanded; });
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.Center)
+        .padding({ top: 2, bottom: 8 });
       }
     }
     .alignItems(HorizontalAlign.Start)
-    .width('100%').borderRadius(12).clip(true).backgroundColor(this.palette.codeBlock);
+    .width('100%')
+    .borderRadius(12)
+    .clip(true)
+    .backgroundColor(this.palette.codeBlock)
+    .border({ width: 0.5, color: this.palette.lineSubtle });
   }
 }
 
@@ -73,86 +188,321 @@ export struct MarkdownText {
   @Prop textSizeIndex: number = 2;
   @Prop user: boolean = false;
 
-  private openLink(url: string): void {
+  private openExternalUrl(url: string): void {
+    if (!/^https?:\/\//i.test(url) && !/^mailto:/i.test(url)) return;
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
     if (context !== undefined) void context.openLink(url).catch((): void => {});
   }
 
+  private handleLinkTap(span: MarkdownSpan): void {
+    if (span.linkKind === 'file' || span.linkKind === 'image') {
+      const target = span.displayPath ?? span.url ?? span.text;
+      if (target.length === 0) return;
+      try {
+        const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, target);
+        void pasteboard.getSystemPasteboard().setData(data);
+        const name = basenameOfPath(target);
+        this.getUIContext().getPromptAction().showToast({
+          message: this.language === 'zh-CN' ? `已复制路径：${name}` : `Copied path: ${name}`,
+        });
+      } catch {
+        // Ignore clipboard errors in non-interactive hosts.
+      }
+      return;
+    }
+    this.openExternalUrl(span.url ?? '');
+  }
+
+  private copyTable(rows: MarkdownSpan[][][]): void {
+    if (rows.length === 0) return;
+    const formatCell = (cell: MarkdownSpan[]): string =>
+      cell.map((span: MarkdownSpan): string => span.text).join('').replace(/\|/g, '\\|').replace(/\n/g, ' ');
+    const lines: string[] = [];
+    const header = rows[0];
+    lines.push('| ' + header.map(formatCell).join(' | ') + ' |');
+    lines.push('| ' + header.map((): string => '---').join(' | ') + ' |');
+    for (let r = 1; r < rows.length; r++) {
+      lines.push('| ' + rows[r].map(formatCell).join(' | ') + ' |');
+    }
+    try {
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, lines.join('\n'));
+      void pasteboard.getSystemPasteboard().setData(data);
+      this.getUIContext().getPromptAction().showToast({
+        message: this.language === 'zh-CN' ? '已复制表格' : 'Table copied',
+      });
+    } catch {
+      // Ignore clipboard errors in non-interactive hosts.
+    }
+  }
+
+  // Matches iOS MarkdownText.gap(_:after:em:leading:) vertical rhythm.
+  private blockGap(index: number): number {
+    if (index <= 0) return 0;
+    const block = this.blocks[index];
+    const prev = this.blocks[index - 1];
+    if (this.user) {
+      return block.kind === 'heading' ? 10 : 6;
+    }
+    const em = scaledFont(16, this.textSizeIndex);
+    if (block.kind === 'heading') return Math.round(em * 1.1);
+    if (prev.kind === 'heading') return Math.round(em * 0.4);
+    if (prev.kind === 'list') return Math.round(block.kind === 'list' ? em * 0.4 : em * 1.0);
+    if (prev.kind === 'paragraph' && block.kind === 'list') return Math.round(em * 0.4);
+    return Math.round(em * 0.75);
+  }
+
+  private blockRenderKey(block: MarkdownBlock, index: number): string {
+    const prevKind = index > 0 ? this.blocks[index - 1].kind : 'none';
+    const base = block.renderKey ?? `${index}:${block.kind}`;
+    return `${prevKind}|${base}`;
+  }
+
+  private spanRenderKey(span: MarkdownSpan, index: number): string {
+    const flags = `${span.bold ? 'b' : ''}${span.italic ? 'i' : ''}${span.strike ? 's' : ''}${span.code ? 'c' : ''}`;
+    return `${index}:${span.style}:${span.linkKind ?? ''}:${flags}:${span.url ?? ''}:${span.text}`;
+  }
+
+  private cellAlign(alignments: TableAlign[] | undefined, colIndex: number): HorizontalAlign {
+    const align = alignments !== undefined && colIndex < alignments.length ? alignments[colIndex] : 'left';
+    if (align === 'right') return HorizontalAlign.End;
+    if (align === 'center') return HorizontalAlign.Center;
+    return HorizontalAlign.Start;
+  }
+
+  private estimateCellWidth(cell: MarkdownSpan[], colIndex: number): number {
+    let units = 0;
+    for (let i = 0; i < cell.length; i++) {
+      const text = cell[i].text;
+      if (cell[i].style === 'link') units += 2.2;
+      for (let j = 0; j < text.length; j++) {
+        units += text.charCodeAt(j) > 0x2E7F ? 1.85 : 1.0;
+      }
+    }
+    const charPx = scaledFont(7.6, this.textSizeIndex);
+    const pad = (colIndex === 0 ? 0 : 14) + 12;
+    return Math.max(76, Math.min(240, Math.ceil(units * charPx) + pad));
+  }
+
+  private tableColumnWidth(rows: MarkdownSpan[][][], colIndex: number): number {
+    let width = 76;
+    for (let r = 0; r < rows.length; r++) {
+      const row = rows[r];
+      if (colIndex < row.length) {
+        const w = this.estimateCellWidth(row[colIndex], colIndex);
+        if (w > width) width = w;
+      }
+    }
+    return width;
+  }
+
+  private listBlockIndent(block: MarkdownBlock): number {
+    if (block.kind === 'list' || block.listDepth === undefined || block.listDepth <= 0) return 0;
+    return (block.listDepth - 1) * 18 + 18;
+  }
+
   @Builder
-  private Inline(spans: MarkdownSpan[], font: number, bold: boolean) {
+  private Inline(spans: MarkdownSpan[], font: number, bold: boolean, muted: boolean = false, struck: boolean = false) {
     Text() {
-      Repeat<MarkdownSpan>(spans).each((item: RepeatItem<MarkdownSpan>) => {
-        if (item.item.style === 'code') {
-          Span(`\u2009${item.item.text}\u2009`)
+      ForEach(spans, (span: MarkdownSpan) => {
+        if (span.style === 'code') {
+          Span(`\u202F${span.text}\u202F`)
             .fontFamily(MONO_FONT_FAMILY)
-            .fontSize(scaledFont(this.user ? 13.5 : 14.5, this.textSizeIndex))
+            .fontSize(scaledFont(this.user ? 13.5 : Math.round(font * 0.9 * 2) / 2, this.textSizeIndex))
+            .fontWeight(bold || span.bold === true ? 600 : FontWeight.Normal)
             .textBackgroundStyle({ color: this.palette.codeInlineBg, radius: 4 })
             .fontColor(this.palette.codeInline);
-        } else if (item.item.style === 'link') {
-          Span(item.item.text)
-            .decoration({ type: TextDecorationType.Underline })
-            .fontColor(this.palette.control)
-            .onClick((): void => this.openLink(item.item.url ?? ''));
+        } else if (span.style === 'link') {
+          if (span.linkKind === 'image') {
+            SymbolSpan($r('sys.symbol.picture'))
+              .fontSize(scaledFont(Math.max(12, font - 1), this.textSizeIndex))
+              .fontColor([this.palette.threadInk]);
+          } else if (span.linkKind === 'file') {
+            SymbolSpan($r('sys.symbol.doc_text'))
+              .fontSize(scaledFont(Math.max(12, font - 1), this.textSizeIndex))
+              .fontColor([this.palette.threadInk]);
+          } else if (span.linkKind === 'mailto') {
+            SymbolSpan($r('sys.symbol.envelope'))
+              .fontSize(scaledFont(Math.max(12, font - 1), this.textSizeIndex))
+              .fontColor([this.palette.ink3]);
+          } else {
+            SymbolSpan($r('sys.symbol.worldclock'))
+              .fontSize(scaledFont(Math.max(12, font - 1), this.textSizeIndex))
+              .fontColor([this.palette.ink3]);
+          }
+          Span('\u202F');
+          if (span.linkKind === 'file' || span.linkKind === 'image') {
+            Span(splitFileLineSuffix(span.text).name)
+              .fontFamily(span.code === true ? MONO_FONT_FAMILY : '')
+              .fontWeight(bold || span.bold === true ? 600 : FontWeight.Normal)
+              .fontStyle(span.italic === true ? FontStyle.Italic : FontStyle.Normal)
+              .decoration({ type: TextDecorationType.Underline, color: this.palette.lineStrong })
+              .fontColor(muted ? this.palette.ink3 : this.palette.ink)
+              .onClick((): void => this.handleLinkTap(span));
+            if (splitFileLineSuffix(span.text).line.length > 0) {
+              Span(splitFileLineSuffix(span.text).line)
+                .decoration({ type: TextDecorationType.Underline, color: this.palette.lineStrong })
+                .fontColor(this.palette.ink3)
+                .onClick((): void => this.handleLinkTap(span));
+            }
+          } else {
+            Span(span.text)
+              .fontFamily(span.code === true ? MONO_FONT_FAMILY : '')
+              .fontWeight(bold || span.bold === true ? 600 : FontWeight.Normal)
+              .fontStyle(span.italic === true ? FontStyle.Italic : FontStyle.Normal)
+              .decoration({ type: TextDecorationType.Underline, color: this.palette.lineStrong })
+              .fontColor(muted ? this.palette.ink3 : this.palette.ink)
+              .onClick((): void => this.handleLinkTap(span));
+          }
         } else {
-          Span(item.item.text)
-            .fontWeight(bold || item.item.style === 'strong' ? FontWeight.Medium : FontWeight.Normal)
-            .fontStyle(item.item.style === 'emphasis' ? FontStyle.Italic : FontStyle.Normal)
-            .decoration({ type: item.item.style === 'strike' ? TextDecorationType.LineThrough : TextDecorationType.None })
-            .fontColor(bold || item.item.style === 'strong' || this.user ? this.palette.ink : this.palette.prose);
+          Span(span.text)
+            .fontWeight(bold || span.style === 'strong' || span.bold === true ? 600 : FontWeight.Normal)
+            .fontStyle(span.style === 'emphasis' || span.italic === true ? FontStyle.Italic : FontStyle.Normal)
+            .decoration({
+              type: struck || span.style === 'strike' || span.strike === true
+                ? TextDecorationType.LineThrough : TextDecorationType.None,
+            })
+            .fontColor(muted ? this.palette.ink3 :
+              (bold || span.style === 'strong' || span.bold === true || this.user ? this.palette.ink : this.palette.prose));
         }
-      });
+      }, (span: MarkdownSpan, spanIndex: number): string => this.spanRenderKey(span, spanIndex));
     }
     .fontSize(scaledFont(font, this.textSizeIndex))
-    .lineHeight(scaledFont(this.user ? 21 : font * 1.65, this.textSizeIndex))
+    .lineHeight(scaledFont(this.user ? 21 : Math.round(font * 1.65), this.textSizeIndex))
     .copyOption(CopyOptions.LocalDevice);
+  }
+
+  @Builder
+  private TaskCheckbox(done: boolean, continued: boolean) {
+    Stack({ alignContent: Alignment.Center }) {
+      if (done) {
+        KettuIcon({ icon: 'check', iconSize: 11, tint: '#FFFFFF' });
+      }
+    }
+    .width(16)
+    .height(16)
+    .margin({ top: 5 })
+    .borderRadius(4.5)
+    .backgroundColor(done ? this.palette.control : this.palette.card)
+    .border(done ? { width: 0 } : { width: 1.5, color: this.palette.ink3 })
+    .opacity(continued ? 0 : 1);
   }
 
   @Builder
   private Block(block: MarkdownBlock) {
     if (block.kind === 'code') {
-      MarkdownCode({ code: block.code, palette: this.palette, language: this.language, textSizeIndex: this.textSizeIndex });
-    } else if (block.kind === 'table' && block.rows !== undefined) {
-      Scroll() {
-        Column() {
-          ForEach(block.rows, (row: MarkdownSpan[][], rowIndex: number) => {
-            Row() {
-              ForEach(row, (cell: MarkdownSpan[], index: number) => {
-                Column() {
-                  this.Inline(cell, 13, rowIndex === 0);
-                }
-                .width(134).alignItems(HorizontalAlign.Start).padding(8)
-                .border({ width: { bottom: 0.5, right: 0.5 }, color: this.palette.line });
-              }, (_cell: MarkdownSpan[], index: number): string => String(index));
-            }
-            .backgroundColor(rowIndex === 0 ? this.palette.subtle : this.palette.card);
-          }, (_row: MarkdownSpan[][], index: number): string => String(index));
-        }
-      }.scrollable(ScrollDirection.Horizontal).align(Alignment.Start).width('100%');
-    } else if (block.kind === 'list' || block.kind === 'quote') {
-      Row({ space: block.kind === 'list' ? 8 : 12 }) {
-        if (block.kind === 'list') {
-          Text(block.marker).fontColor(this.palette.ink2).fontSize(scaledFont(15, this.textSizeIndex));
-        }
-        Column() {
-          this.Inline(block.spans, 16, false);
-        }.layoutWeight(1).alignItems(HorizontalAlign.Start);
+      Column() {
+        MarkdownCode({
+          code: block.code ?? '',
+          codeLanguage: block.language ?? '',
+          title: block.title ?? '',
+          palette: this.palette,
+          language: this.language,
+          textSizeIndex: this.textSizeIndex,
+        });
       }
-      .alignItems(VerticalAlign.Top).width('100%')
-      .padding({ left: block.kind === 'list' ? (block.level ?? 0) * 18 : 12 })
-      .border({ width: { left: block.kind === 'quote' ? 2 : 0 }, color: this.palette.threadRail });
+      .width('100%')
+      .padding({ left: this.listBlockIndent(block) });
+    } else if (block.kind === 'table' && block.rows !== undefined) {
+      Column({ space: 2 }) {
+        Scroll() {
+          Column() {
+            ForEach(block.rows, (row: MarkdownSpan[][], rowIndex: number) => {
+              Row() {
+                ForEach(row, (cell: MarkdownSpan[], colIndex: number) => {
+                  Column() {
+                    this.Inline(cell, 13.5, rowIndex === 0, rowIndex === 0);
+                  }
+                  .width(this.tableColumnWidth(block.rows ?? [], colIndex))
+                  .alignItems(this.cellAlign(block.alignments, colIndex))
+                  .padding({
+                    left: colIndex === 0 ? 0 : 14,
+                    right: 10,
+                    top: 7,
+                    bottom: 7,
+                  });
+                }, (cell: MarkdownSpan[], colIndex: number): string =>
+                  `${colIndex}:${cell.map((s: MarkdownSpan): string => s.text).join('')}`);
+              }
+              .border({
+                width: { bottom: rowIndex === 0 ? 1 : (rowIndex < (block.rows?.length ?? 0) - 1 ? 0.5 : 0) },
+                color: rowIndex === 0 ? this.palette.line : this.palette.lineSubtle,
+              });
+            }, (row: MarkdownSpan[][], rowIndex: number): string =>
+              `${rowIndex}:${row.map((c: MarkdownSpan[]): string => c.map((s: MarkdownSpan): string => s.text).join('')).join('|')}`);
+          }
+          .alignItems(HorizontalAlign.Start);
+        }
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
+        .align(Alignment.Start)
+        .width('100%');
+
+        Row() {
+          Blank();
+          Button() {
+            KettuIcon({ icon: 'copy', iconSize: 12, tint: this.palette.threadFaint });
+          }
+          .width(28)
+          .height(24)
+          .backgroundColor(Color.Transparent)
+          .accessibilityText(this.language === 'zh-CN' ? '复制表格' : 'Copy table')
+          .onClick((): void => this.copyTable(block.rows ?? []));
+        }
+        .width('100%');
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.End);
+    } else if (block.kind === 'list') {
+      Row({ space: 8 }) {
+        if (block.task !== undefined) {
+          this.TaskCheckbox(block.task, block.continued === true);
+        } else {
+          Text(block.marker ?? '•')
+            .fontColor(this.palette.ink3)
+            .fontSize(scaledFont(16, this.textSizeIndex))
+            .lineHeight(scaledFont(this.user ? 21 : Math.round(16 * 1.65), this.textSizeIndex))
+            .opacity(block.continued === true ? 0 : 1);
+        }
+        Column() {
+          this.Inline(block.spans, 16, false, block.task === true, block.task === true);
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start);
+      }
+      .alignItems(VerticalAlign.Top)
+      .width('100%')
+      .padding({ left: (block.level ?? 0) * 18 });
+    } else if (block.kind === 'quote') {
+      Column() {
+        this.Inline(block.spans, 16, false, true);
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start)
+      .padding({ left: 12 })
+      .border({ width: { left: 2 }, color: this.palette.lineStrong });
     } else if (block.kind === 'rule') {
       Divider().color(this.palette.line).width('100%');
     } else {
-      this.Inline(block.spans, block.kind === 'heading' && (block.level ?? 0) <= 2 ? 17 : 16, block.kind === 'heading');
+      this.Inline(
+        block.spans,
+        block.kind === 'heading' && (block.level ?? 0) <= 2 ? 17 : 16,
+        block.kind === 'heading',
+      );
     }
   }
 
   build() {
-    Column({ space: 8 }) {
-      Repeat<MarkdownBlock>(this.blocks).each((item: RepeatItem<MarkdownBlock>) => {
-        this.Block(item.item);
-      });
+    Column({ space: 0 }) {
+      ForEach(this.blocks, (block: MarkdownBlock, index: number) => {
+        Column() {
+          this.Block(block);
+        }
+        .width(this.user ? undefined : '100%')
+        .alignItems(HorizontalAlign.Start)
+        .margin({ top: this.blockGap(index) });
+      }, (block: MarkdownBlock, index: number): string => this.blockRenderKey(block, index));
     }
-    .alignItems(HorizontalAlign.Start);
+    .alignItems(HorizontalAlign.Start)
+    .width(this.user ? undefined : '100%');
   }
 }

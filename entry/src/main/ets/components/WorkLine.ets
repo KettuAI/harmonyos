@@ -181,10 +181,10 @@ export struct WorkLine {
         MarkdownText({ blocks: parseMarkdown(entry.tool?.output || entry.text || ''), palette: this.palette,
           textSizeIndex: this.textSizeIndex, language: this.language });
       }
-      Repeat<DiffFile>(entry.tool?.diffs ?? (entry.tool?.diff !== undefined ? [entry.tool.diff] : []))
-        .each((item: RepeatItem<DiffFile>) => {
-          DiffBlock({ diff: item.item, palette: this.palette, textSizeIndex: this.textSizeIndex });
-        });
+      ForEach(entry.tool?.diffs ?? (entry.tool?.diff !== undefined ? [entry.tool.diff] : []),
+        (diff: DiffFile) => {
+          DiffBlock({ diff, palette: this.palette, textSizeIndex: this.textSizeIndex });
+        }, (diff: DiffFile, idx: number): string => `${idx}:${diff.path}:${diff.added}:${diff.removed}`);
       ForEach(entry.tool?.images ?? [], (source: string, index: number) => {
         Image(source).width('100%').constraintSize({ maxHeight: 260 }).objectFit(ImageFit.Contain).borderRadius(8)
           .alt('').accessibilityText(this.language === 'zh-CN' ? '工具输出图片' : 'Tool output image');

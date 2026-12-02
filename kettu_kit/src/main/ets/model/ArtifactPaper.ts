@@ -7,6 +7,9 @@ function escape(value: string): string {
 
 function spans(parts: MarkdownSpan[]): string {
   return parts.map(part => {
+    if (part.image === true && part.url !== undefined) {
+      return '<img alt="' + escape(part.text) + '" src="' + escape(part.url) + '">';
+    }
     const tag = part.style === 'strong' ? 'strong' : part.style === 'emphasis' ? 'em' :
       part.style === 'strike' ? 's' : part.style === 'code' ? 'code' : 'span';
     return '<' + tag + '>' + escape(part.text).replace(/!\[([^\]]*)\]\(([^\s)]+)\)/g, '<img alt="$1" src="$2">') + '</' + tag + '>';

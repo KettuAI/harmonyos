@@ -25,6 +25,7 @@ export * from './model/WorkflowModels';
 export * from './model/HomeTree';
 export * from './model/InboxSort';
 export * from './model/CodeHighlighter';
+export * from './model/MarkdownLinks';
 export * from './model/Markdown';
 export * from './model/SessionSanitizer';
 export * from './model/Conversation';
