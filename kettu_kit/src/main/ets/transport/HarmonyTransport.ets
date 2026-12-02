@@ -6,16 +6,17 @@ import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { connection, socket, webSocket } from '@kit.NetworkKit';
 import type { BusinessError } from '@kit.BasicServicesKit';
 import { systemDateTime } from '@kit.BasicServicesKit';
-import { HostClosedError } from '../protocol/HostConnection';
+import { HostClosedError } from '../protocol/RelayDial';
 import { connectMessage, connectSocketPath, isRelayDrainMessage, MAX_RELAY_MESSAGE, RELAY_URL, relayRefusal, relaySocketUrl, trustedRelay } from '../protocol/Relay';
 import { certificateMatchesPin, isWebSocketUpgrade, literalAddress, parsePinnedHttpHead, pinnedTarget, PinnedTarget } from '../protocol/RelayPin';
 import { concatBytes, utf8Decode, utf8Encode } from '../crypto/BaseEncoding';
 import { currentCryptoPrimitives } from '../crypto/Primitives';
-import type { FrameTransport, TransportDialer } from './Transport';
+import type { CancelSignal, DirectDialOptions, FrameTransport, RelayDialOptions, TransportDialer } from './Transport';
 
 async function socketAddress(host: string, port: number): Promise<socket.NetAddress> {
   if (literalAddress(host)) {
-    return { address: host, port, family: host.includes(':') ? 2 : 1 };
+    const address = host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
+    return { address, port, family: address.includes(':') ? 2 : 1 };
   }
   const addresses = await connection.getAddressesByName(host);
   if (addresses.length === 0) throw new Error('No address for host');
@@ -85,20 +86,38 @@ class PinnedSocket {
   private readers: ((chunk: Uint8Array) => void)[] = [];
   private closed: boolean = false;
   private failure: Error | null = null;
+  private writeChain: Promise<void> = Promise.resolve();
 
   /** The caller owns the socket even while DNS, bind or a read is pending. */
-  async withDeadline<T>(timeoutMs: number, operation: () => Promise<T>): Promise<T> {
-    let timer = -1;
-    const timeout = new Promise<T>((_resolve, reject): void => {
+  async withDeadline<T>(timeoutMs: number, operation: () => Promise<T>, signal?: CancelSignal): Promise<T> {
+    if (signal?.aborted) {
+      this.close();
+      throw new Error('pinned relay cancelled');
+    }
+    let timer: number = -1;
+    let rejectCancel: ((error: Error) => void) | null = null;
+    const abort = new Promise<T>((_resolve, reject): void => {
+      rejectCancel = reject;
       timer = setTimeout((): void => {
         reject(new Error('pinned relay timed out'));
         this.close();
       }, timeoutMs);
     });
+    const unsub: (() => void) | null = signal !== undefined
+      ? signal.onCancel((): void => {
+          this.close();
+          if (rejectCancel !== null) {
+            rejectCancel(new Error('pinned relay cancelled'));
+          }
+        })
+      : null;
     try {
-      return await Promise.race([operation(), timeout]);
+      return await Promise.race([operation(), abort]);
     } finally {
       clearTimeout(timer);
+      if (unsub !== null) {
+        unsub();
+      }
     }
   }
 
@@ -131,9 +150,11 @@ class PinnedSocket {
         timeout: timeoutMs,
       };
       await tls.connect(connectOptions);
+      if (this.closed) throw new Error('pinned TLS closed');
       // The TLS layer answered no certificate or the wrong one: nothing was sent yet, so
       // closing here leaks nothing but a TCP connection.
       const raw = await tls.getRemoteCertificate();
+      if (this.closed) throw new Error('pinned TLS closed');
       if (!await certificateMatchesPin(raw.data, pin)) {
         throw new Error('pinned relay certificate mismatch');
       }
@@ -187,12 +208,16 @@ class PinnedSocket {
     });
   }
 
-  async write(bytes: Uint8Array): Promise<void> {
-    if (this.closed) {
-      throw this.failure ?? new Error('pinned TLS closed');
-    }
-    const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-    await this.tls.send(buffer);
+  write(bytes: Uint8Array): Promise<void> {
+    const next = this.writeChain.then(async (): Promise<void> => {
+      if (this.closed) {
+        throw this.failure ?? new Error('pinned TLS closed');
+      }
+      const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      await this.tls.send(buffer);
+    });
+    this.writeChain = next.catch((): void => {});
+    return next;
   }
 
   close(): void {
@@ -352,6 +377,7 @@ class PinnedRelayTransport extends BufferedTransport {
   private readonly target: PinnedTarget;
   private drainHandler: ((origin: string) => void) | null = null;
   private origin: string = '';
+  private upgraded: boolean = false;
 
   private constructor(stream: PinnedSocket, target: PinnedTarget) {
     super();
@@ -364,27 +390,34 @@ class PinnedRelayTransport extends BufferedTransport {
     hostId: string,
     pin: string,
     token: string | null,
-    onDrain?: (origin: string) => void
+    onDrain?: (origin: string) => void,
+    options?: RelayDialOptions
   ): Promise<FrameTransport> {
     const target = pinnedTarget(relayOrigin);
     if (target === null) {
       throw new Error('pinned relay origin unreadable');
     }
+    const timeoutMs = options?.timeoutMs ?? 10000;
+    const signal = options?.signal;
+    if (signal?.aborted) {
+      throw new Error('pinned relay cancelled');
+    }
     const stream = new PinnedSocket();
     try {
-      return await stream.withDeadline(10000, async (): Promise<FrameTransport> => {
-        await stream.connect(target, pin, 10000);
+      return await stream.withDeadline(timeoutMs, async (): Promise<FrameTransport> => {
+        await stream.connect(target, pin, timeoutMs);
         const transport = new PinnedRelayTransport(stream, target);
         transport.origin = relayOrigin;
         transport.drainHandler = onDrain !== undefined ? onDrain : null;
         await transport.handshake(connectSocketPath(hostId));
+        transport.upgraded = true;
         await transport.awaitJoin(token);
         void transport.pump().catch((): void => {
           transport.ended(1006);
           stream.close();
         });
         return transport;
-      });
+      }, signal);
     } catch (error) {
       stream.close();
       throw error instanceof Error ? error : new Error('pinned relay join failed');
@@ -409,7 +442,10 @@ class PinnedRelayTransport extends BufferedTransport {
       const head = parsePinnedHttpHead(buffer);
       if (head !== null) {
         if (head.status !== 101) {
-          throw new HostClosedError(head.status === 401 || head.status === 403 ? 'forbidden' : 'unreachable');
+          if (head.status === 401 || head.status === 403) throw new HostClosedError('forbidden');
+          if (head.status === 404) throw new HostClosedError('offline');
+          if (head.status === 429) throw new HostClosedError('too_many');
+          throw new Error(`pinned relay upgrade failed (${head.status})`);
         }
         if (head.bodyStart > 16 * 1024 || !isWebSocketUpgrade(buffer.subarray(0, head.bodyStart), accept)) {
           throw new Error('invalid relay WebSocket upgrade');
@@ -461,7 +497,10 @@ class PinnedRelayTransport extends BufferedTransport {
       const parsed = readFrame(this.leftover);
       if (parsed === null) {
         const more = await this.stream.read();
-        if (more.length === 0) throw new Error('pinned relay closed');
+        if (more.length === 0) {
+          if (this.upgraded) throw new HostClosedError('offline');
+          throw new Error('pinned relay closed');
+        }
         this.leftover = concatBytes([this.leftover, more]);
         continue;
       }
@@ -520,29 +559,59 @@ class HarmonyRelayTransport extends BufferedTransport {
     relayOrigin: string,
     hostId: string,
     token: string | null,
-    onDrain?: (origin: string) => void
+    onDrain?: (origin: string) => void,
+    options?: RelayDialOptions
   ): Promise<FrameTransport> {
+    const signal = options?.signal;
+    if (signal?.aborted) {
+      return Promise.reject(new Error('Relay dial cancelled'));
+    }
+    const timeoutMs = options?.timeoutMs ?? 10000;
     const ws = this.ws;
     const url = relaySocketUrl(relayOrigin, connectSocketPath(hostId));
     this.origin = relayOrigin;
     this.drainHandler = onDrain !== undefined ? onDrain : null;
     return new Promise<FrameTransport>((resolve, reject) => {
       let settled = false;
-      const fail = (message: string, code?: number): void => {
+      let opened = false;
+      let errorTimer: number = -1;
+      let unsubCancel: (() => void) | null = null;
+      const cleanup = (): void => {
+        clearTimeout(timer);
+        if (errorTimer !== -1) {
+          clearTimeout(errorTimer);
+          errorTimer = -1;
+        }
+        if (unsubCancel !== null) {
+          unsubCancel();
+          unsubCancel = null;
+        }
+      };
+      const fail = (message: string, code?: number, answered: boolean = false): void => {
         if (settled) return;
         settled = true;
-        clearTimeout(timer);
+        cleanup();
         this.close();
-        // A relay that closed without joining answered, but said nothing of the host.
+        // A relay that closed after opening without a refusal code answered, but said nothing of the host.
         const refusal = code !== undefined ? relayRefusal(code) : null;
-        reject(refusal !== null ? new HostClosedError(refusal) : new Error(message));
+        if (refusal !== null) {
+          reject(new HostClosedError(refusal));
+        } else if (answered) {
+          reject(new HostClosedError('offline'));
+        } else {
+          reject(new Error(message));
+        }
       };
-      const timer = setTimeout((): void => fail('Relay join timed out'), 10000);
+      const timer = setTimeout((): void => fail('Relay join timed out'), timeoutMs);
+      if (signal !== undefined) {
+        unsubCancel = signal.onCancel((): void => fail('Relay dial cancelled'));
+      }
       ws.on('open', () => {
+        opened = true;
         const safeToken = trustedRelay(relayOrigin, RELAY_URL) ? token : null;
         ws.send(JSON.stringify(connectMessage(safeToken))).then((sent: boolean): void => {
-          if (!sent) fail('Relay connect message failed');
-        }).catch((): void => fail('Relay connect message failed'));
+          if (!sent) fail('Relay connect message failed', undefined, true);
+        }).catch((): void => fail('Relay connect message failed', undefined, true));
       });
       // A second Network Kit listener for the same event can replace the first on device.
       ws.on('message', (_err, data) => {
@@ -560,7 +629,7 @@ class HarmonyRelayTransport extends BufferedTransport {
             const parsed = JSON.parse(data) as Record<string, Object>;
             if (parsed['type'] === 'joined') {
               settled = true;
-              clearTimeout(timer);
+              cleanup();
               resolve(this);
             }
           } catch {
@@ -569,12 +638,31 @@ class HarmonyRelayTransport extends BufferedTransport {
         }
       });
       ws.on('error', () => {
-        this.ended(1006);
-        fail('Relay connection failed');
+        if (settled) {
+          this.ended(1006);
+          return;
+        }
+        if (!opened) {
+          this.ended(1006);
+          fail('Relay connection failed');
+          return;
+        }
+        // Defer briefly after open so a paired close event carrying 4403/4404/4429 is not lost.
+        if (errorTimer === -1) {
+          errorTimer = setTimeout((): void => {
+            errorTimer = -1;
+            this.ended(1006);
+            fail('Relay connection failed', undefined, true);
+          }, 50);
+        }
       });
       ws.on('close', (_err, res) => {
+        if (errorTimer !== -1) {
+          clearTimeout(errorTimer);
+          errorTimer = -1;
+        }
         this.ended(res.code);
-        fail(`Relay closed before join (${res.code})`, res.code);
+        fail(`Relay closed before join (${res.code})`, res.code, opened);
       });
       ws.connect(url).then((connected: boolean): void => {
         if (!connected) fail('Relay connection failed');
@@ -658,19 +746,40 @@ export class HarmonyTransportDialer implements TransportDialer {
   pinOf: ((origin: string) => string | null) | null = null;
 
   /** @throws If the TCP connection cannot be established. */
-  async dialDirect(host: string, port: number): Promise<FrameTransport> {
+  async dialDirect(host: string, port: number, options?: DirectDialOptions): Promise<FrameTransport> {
+    const signal = options?.signal;
+    if (signal?.aborted) {
+      throw new Error('Direct connection cancelled');
+    }
     const tcp = socket.constructTCPSocketInstance();
     const transport = new HarmonyDirectTcpTransport(tcp);
+    let unsub: (() => void) | null = signal !== undefined
+      ? signal.onCancel((): void => transport.close()) : null;
     try {
+      const address = await socketAddress(host, port);
+      if (signal?.aborted) {
+        throw new Error('Direct connection cancelled');
+      }
       await tcp.connect({
-        address: await socketAddress(host, port),
-        timeout: 6000,
+        address,
+        timeout: options?.timeoutMs ?? 6000,
       });
+      if (signal?.aborted) {
+        throw new Error('Direct connection cancelled');
+      }
       await tcp.setExtraOptions({ keepAlive: true, TCPNoDelay: true });
+      if (unsub !== null) {
+        unsub();
+        unsub = null;
+      }
       return transport;
     } catch {
+      if (unsub !== null) {
+        unsub();
+        unsub = null;
+      }
       transport.close();
-      throw new Error('Direct connection failed');
+      throw new Error(signal?.aborted ? 'Direct connection cancelled' : 'Direct connection failed');
     }
   }
 
@@ -679,13 +788,14 @@ export class HarmonyTransportDialer implements TransportDialer {
     hostId: string,
     token: string | null,
     onDrain?: (origin: string) => void,
-    expectedPin?: string
+    expectedPin?: string,
+    options?: RelayDialOptions
   ): Promise<FrameTransport> {
     const pin = expectedPin ?? this.pinOf?.(relayOrigin) ?? null;
     if (pin !== null) {
       // A pinned node takes the relay token only; the access token never leaves trusted domains.
-      return PinnedRelayTransport.join(relayOrigin, hostId, pin, expectedPin === undefined ? token : null, onDrain);
+      return PinnedRelayTransport.join(relayOrigin, hostId, pin, expectedPin === undefined ? token : null, onDrain, options);
     }
-    return new HarmonyRelayTransport().join(relayOrigin, hostId, token, onDrain);
+    return new HarmonyRelayTransport().join(relayOrigin, hostId, token, onDrain, options);
   }
 }

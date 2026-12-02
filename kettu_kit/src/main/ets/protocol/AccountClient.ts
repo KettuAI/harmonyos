@@ -734,9 +734,13 @@ export class AccountSession {
       try {
         const result = await exchanging;
         if (generation === this.generation) {
-          this.relay = result;
+          if (result !== null) {
+            this.relay = result;
+          } else if (this.relay !== null && this.relay.expiresAt - 30000 <= this.now()) {
+            this.relay = null;
+          }
         }
-        return generation === this.generation ? result : null;
+        return generation === this.generation ? this.relay : null;
       } finally {
         if (this.exchanging === exchanging) {
           this.exchanging = null;

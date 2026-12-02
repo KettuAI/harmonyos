@@ -22,14 +22,19 @@ const turn = () => new Promise(resolve => setImmediate(resolve));
 
 function setup() {
   const f = {
-    now: 1_000_000, wall: 1_700_000_000_000, requests: [], pings: [], snapshots: [], files: new Map(), prefs: new Map(), lists: new Map(),
+    now: 1_000_000, wall: 1_700_000_000_000, requests: [], pings: [], httpRequests: [], snapshots: [], files: new Map(), prefs: new Map(), lists: new Map(),
     account: { state: { status: 'signedOut' }, scoped: true, sessionGeneration: 1,
       get hasRelayToken() { return this.state.status === 'signedIn' && this.scoped; },
+      async relayToken(refused = '') {
+        f.relayTokenCalls.push(refused);
+        return this.state.status === 'signedIn' && this.scoped
+          ? { token: 'fixture-relay-token', expiresAt: Number.MAX_SAFE_INTEGER } : null;
+      },
       async mainRelayCredential(refused, useRelayToken) {
         f.credentials.push([refused, useRelayToken]);
         return 'fixture-main-credential';
       } },
-    credentials: [],
+    credentials: [], relayTokenCalls: [],
     timers: [], etag: '"current"', failWrite: false, identities: [], identifyHost: kit.relayHostId,
   };
   f.signed = (serial, regions) => {
@@ -51,12 +56,17 @@ function setup() {
     f.now += 3;
     return { responseCode: 200 };
   };
-  const http = { RequestMethod: { GET: 'GET' }, HttpDataType: { STRING: 'STRING' }, createHttp: () => ({
-    request: async (url, options) => {
-      f.requests.push({ url, options });
-      return f.respond(url, options);
-    }, destroy() {},
-  }) };
+  const http = { RequestMethod: { GET: 'GET' }, HttpDataType: { STRING: 'STRING' }, createHttp: () => {
+    const tracker = { calls: 0, destroyed: false };
+    f.httpRequests.push(tracker);
+    return {
+      request: async (url, options) => {
+        tracker.calls += 1;
+        f.requests.push({ url, options });
+        return f.respond(url, options);
+      }, destroy() { tracker.destroyed = true; },
+    };
+  } };
   const fileIo = {
     OpenMode: { CREATE: 1, TRUNC: 2, READ_WRITE: 4 },
     accessSync: path => f.files.has(path), readTextSync: path => f.files.get(path),
@@ -921,4 +931,70 @@ test('preference matching distinguishes automatic, main, legacy official and own
   f.store.setPreference({ kind: 'own', origin: relay.own.url });
   assert.equal(f.store.matchesPreference(relay.own.url, relay), true);
   assert.equal(f.store.matchesPreference(relay.own.url, { id: 'other', urls: [main] }), false);
+});
+
+test('tick proactively exchanges relay tokens and ping uses a fresh HttpRequest per GET', async () => {
+  const f = setup();
+  await f.start();
+  assert.ok(f.relayTokenCalls.length >= 1);
+  assert.ok(f.httpRequests.length >= 2);
+  assert.ok(f.httpRequests.every(req => req.calls <= 1 && req.destroyed));
+});
+
+test('token uses cached verified region list when /v1 fails and resolveTargets honors cold-start pinned lastRelay', async () => {
+  const f = setup();
+  const pinned = region('cn-pin', { origin: 'https://203.0.113.55:34945', pin: 'fixture-pin' });
+  f.answer = f.signed(1, [pinned, region('primary', { origin: main })]);
+  f.files.set('/cache/relay-regions.json', kit.serializeRegionCache({
+    version: 1, signed: f.answer, serial: 1, etag: f.etag,
+  }));
+  f.respond = async url => url === main + '/v1' ? { responseCode: 503 } : { responseCode: 200 };
+  await f.initialize();
+  f.account.state.status = 'signedIn';
+  f.account.scoped = false;
+  f.account.mainRelayCredential = async (refused, useRelayToken) => {
+    f.credentials.push([refused, useRelayToken]);
+    if (useRelayToken) f.account.scoped = true;
+    return 'scoped-from-cache';
+  };
+  assert.equal(await f.store.token(), 'scoped-from-cache');
+  assert.deepEqual(f.credentials, [['', true]]);
+  const targets = f.store.resolveTargets({ id: 'cold-host', urls: [main] }, {
+    includeOfficial: true, lastRelay: pinned.origin,
+  });
+  assert.equal(targets[0].origin, pinned.origin);
+  assert.equal(targets[0].pin, pinned.pin);
+  assert.equal(targets[0].sendsToken, true);
+  assert.equal(targets.some(target => target.origin === main), true);
+  const excluded = f.store.resolveTargets({ id: 'cold-host', urls: [main] }, {
+    includeOfficial: true, lastRelay: pinned.origin, excluding: pinned.origin,
+  });
+  assert.deepEqual(excluded.map(target => target.origin), [main]);
+
+  // Manual selection of a bare-IP pinned node is also honored on cold start before host legs arrive.
+  f.store.setPreference({ kind: 'official', id: 'cn-pin' });
+  const manualCold = f.store.resolveTargets({ id: 'fresh-host', urls: [main] }, { includeOfficial: true });
+  assert.equal(manualCold[0].origin, pinned.origin);
+  assert.equal(manualCold[0].pin, pinned.pin);
+  assert.equal(manualCold[0].sendsToken, true);
+});
+
+test('dialed unreachable triggers a region list refresh and accountChanged immediately ticks on sign-in', async () => {
+  const f = setup();
+  await f.initialize();
+  assert.equal(f.listRequests().length, 0);
+  f.account.state.status = 'signedIn';
+  f.store.accountChanged();
+  await turn();
+  await turn();
+  assert.ok(f.listRequests().length >= 1);
+  const before = f.listRequests().length;
+  f.store.dialed(region('hk').origin, 'joined');
+  f.store.dialed(region('hk').origin, 'answered');
+  f.now += kit.REGION_TIMING.retryGap;
+  assert.equal(f.listRequests().length, before);
+  f.store.dialed(region('hk').origin, 'unreachable');
+  await turn();
+  await turn();
+  assert.equal(f.listRequests().length, before + 1);
 });

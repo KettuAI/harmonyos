@@ -371,7 +371,7 @@ test('standby joining tries the next permitted relay after the first dial or hel
   for (const helloFails of [false, true]) {
     const origins = [RELAY_URL, 'https://hk.relay.kettu.sh'];
     const f = await fixture(t, { direct: true, available: origins,
-      denied: helloFails ? [] : [RELAY_URL], handshakeDelay: { [RELAY_URL]: 100 },
+      denied: helloFails ? [] : [RELAY_URL], handshakeDelay: { [RELAY_URL]: 100, [origins[1]]: 100 },
       beforeHello: async (round, hello) => {
         if (helloFails && round.path === RELAY_URL && hello.standby === 'join') throw new Error('Join refused');
       },
@@ -658,4 +658,208 @@ test('relay comparison has one four-second deadline and cancellation closes late
   held.resolve();
   await until(() => f.rounds.length === 3 && f.rounds.slice(1).every(round => round.closed));
   assert.equal(f.rounds.slice(1).every(round => round.hello === undefined), true);
+});
+
+test('cold start prepares relay token BEFORE resolving targets so regional and pinned nodes are dialed first', async t => {
+  const crypto = currentCryptoPrimitives();
+  const hostKey = await crypto.generateX25519KeyPair();
+  const key = await crypto.generateX25519KeyPair();
+  const id = encodeBase64Url(hostKey.publicKey);
+  const pinnedOrigin = 'https://203.0.113.88:34945';
+  const pin = encodeBase64Url(new Uint8Array(32));
+  let hasToken = false;
+  const order = [];
+  const attempts = [];
+  const dialed = [];
+  const hostRelay = { id: 'aaaaaaaaaaaaaaaaaaaaaaaaaa', urls: [RELAY_URL] };
+
+  const link = new HostLink({
+    async dialDirect() { throw new Error('No LAN'); },
+    async dialRelay(origin, _hostId, token, _onDrain, expectedPin) {
+      dialed.push({ origin, token, expectedPin });
+      if (token === 'scoped-token-1') {
+        throw new HostClosedError('forbidden');
+      }
+      const handshake = await NoiseHandshake.create({ role: 'responder', pattern: 'IK', staticKey: hostKey });
+      let frameHandler;
+      let channel;
+      return {
+        onFrame(handler) { frameHandler = handler; },
+        onClose() {},
+        close() {},
+        async send(frame) {
+          if (!handshake.finished) {
+            await handshake.readMessage(frame);
+            const reply = await handshake.writeMessage();
+            channel = new EncryptedChannel(await handshake.split(), {
+              write(bytes) { frameHandler(bytes); },
+              message(msg) {
+                if (msg.kind === 'json' && msg.value.type === 'hello') {
+                  void channel.send({
+                    kind: 'json',
+                    value: {
+                      type: 'welcome', protocol: 4, features: ['standby'], resume: 'tok',
+                      host: { name: 'Desktop', platform: 'linux', version: '1' }, device: { id: 'phone' },
+                      addresses: [], relay: hostRelay,
+                    },
+                  });
+                }
+              },
+              end() {},
+            });
+            frameHandler(reply);
+          } else {
+            await channel.receive(frame);
+          }
+        },
+      };
+    },
+  }, {
+    appVersion: '1', osVersion: 'HarmonyOS', device: { name: 'Phone', model: 'Test' },
+    isOfficialRelayAllowed: () => true,
+    getRelayPin: origin => origin === pinnedOrigin ? pin : null,
+    prepareRelayToken: async refused => {
+      order.push(`token:${refused ?? ''}`);
+      hasToken = true;
+      return refused === 'scoped-token-1' ? 'scoped-token-2' : 'scoped-token-1';
+    },
+    resolveRelayTargets: (_relay, opts) => {
+      order.push(`resolve:${hasToken}:${opts.lastRelay ?? ''}`);
+      return hasToken
+        ? [{ origin: pinnedOrigin, pin, sendsToken: true }, { origin: RELAY_URL, pin: null, sendsToken: true }]
+        : [{ origin: RELAY_URL, pin: null, sendsToken: true }];
+    },
+    onRelayAttempted: (origin, outcome) => attempts.push([origin, outcome]),
+  }, {
+    onState() {},
+    onReceive() {},
+    onConnected(host) { connected = host; },
+  });
+  let connected = null;
+  t.after(() => link.close());
+  link.start({ id, hostKey: id, name: 'Desktop', platform: 'linux', version: '1', route: 'relay',
+    addresses: [], relay: hostRelay, lastRelay: pinnedOrigin }, key);
+  await until(() => connected !== null);
+  // Token MUST be fetched before resolveRelayTargets runs so pinned node is tried first on attempt 1!
+  assert.equal(order[0], 'token:');
+  assert.equal(order[1], `resolve:true:${pinnedOrigin}`);
+  assert.equal(connected.lastRelay, pinnedOrigin);
+  // First 4403 refreshed the token once and re-dialed with scoped-token-2, never passing expectedPin for official pin.
+  assert.equal(dialed[0].origin, pinnedOrigin);
+  assert.equal(dialed[0].token, 'scoped-token-1');
+  assert.equal(dialed[0].expectedPin, undefined);
+  assert.equal(dialed.some(d => d.origin === pinnedOrigin && d.token === 'scoped-token-2'), true);
+  assert.equal(attempts.some(([origin, outcome]) => origin === pinnedOrigin && outcome === 'joined'), true);
+});
+
+test('connecting over relay automatically schedules comparison after 3 seconds and migrates to faster LAN', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = await fixture(t, { handshakeDelay: { [RELAY_URL]: 120 } });
+  assert.equal(f.current.path, RELAY_URL);
+  f.direct = true;
+  // No manual networkChanged or relayRegionsChanged call: HostLink.connected() schedules compareSoon(3000).
+  t.mock.timers.tick(2999);
+  await delay(5);
+  assert.equal(f.current.path, RELAY_URL);
+  t.mock.timers.tick(1);
+  await until(() => f.connected.length === 2);
+  assert.equal(f.current.path, 'direct');
+});
+
+test('link pairing with hanging LAN address starts relay after 250ms head start and cancels LAN socket', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 100000 });
+  const crypto = currentCryptoPrimitives();
+  const hostKey = await crypto.generateX25519KeyPair();
+  const deviceKey = await crypto.generateX25519KeyPair();
+  const secret = crypto.randomBytes(32);
+  const handshake = await NoiseHandshake.create({ role: 'responder', pattern: 'IKpsk1', staticKey: hostKey, psk: secret });
+  let lanAborted = false;
+  let relayDialed = false;
+  let frameHandler;
+  let hostChannel;
+  const connection = new HostConnection({
+    dialDirect(_host, _port, opts) {
+      return new Promise(() => {
+        opts?.signal?.onCancel(() => { lanAborted = true; });
+      });
+    },
+    async dialRelay() {
+      relayDialed = true;
+      return {
+        onFrame(h) { frameHandler = h; },
+        onClose() {},
+        close() {},
+        async send(frame) {
+          if (!handshake.finished) {
+            await handshake.readMessage(frame);
+            const reply = await handshake.writeMessage();
+            hostChannel = new EncryptedChannel(await handshake.split(), {
+              write(bytes) { frameHandler(bytes); },
+              message(msg) {
+                if (msg.kind === 'json' && msg.value.type === 'hello') {
+                  void hostChannel.send({
+                    kind: 'json',
+                    value: {
+                      type: 'welcome', protocol: 4, features: [],
+                      host: { name: 'Desktop', platform: 'linux', version: '1' },
+                      device: { id: 'phone' }, addresses: [],
+                    },
+                  });
+                }
+              },
+              end() {},
+            });
+            frameHandler(reply);
+          } else {
+            await hostChannel.receive(frame);
+          }
+        },
+      };
+    },
+  }, {
+    appVersion: '1', osVersion: 'HarmonyOS', device: { name: 'Phone', model: 'Test' },
+    getRelayToken: async () => 'pair-token',
+  }, {
+    onReceive() {},
+    onDisconnect() {},
+    onVerificationCode() { connection.confirmPairing(true); },
+  });
+  t.after(() => connection.disconnect());
+  const pairing = connection.pair({
+    version: 2, hostKey: hostKey.publicKey, secret,
+    addresses: [{ host: '192.168.1.99', port: 47821 }],
+    relay: { id: 'aaaaaaaaaaaaaaaaaaaaaaaaaa', urls: [RELAY_URL] },
+  }, deviceKey);
+  t.mock.timers.tick(249);
+  await delay(5);
+  assert.equal(relayDialed, false);
+  t.mock.timers.tick(1);
+  const host = await pairing;
+  assert.equal(relayDialed, true);
+  assert.equal(host.route, 'relay');
+  assert.equal(lanAborted, true);
+});
+
+test('manual relay switch to a slower node is not cancelled by faster non-preferred fallbacks at 2s', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'], now: 100000 });
+  const sh = 'https://sh.relay.kettu.sh';
+  const bj = 'https://bj.relay.kettu.sh';
+  const f = await fixture(t);
+  assert.equal(f.current.path, RELAY_URL);
+  f.available.push(sh, bj);
+  const shHeld = gate();
+  f.beforeRelayDial = async origin => {
+    if (origin === sh) await shHeld.promise;
+  };
+  f.preferred = sh;
+  f.link.relayChanged();
+  t.mock.timers.tick(0);
+  await until(() => f.dials.some(item => item.origin === sh));
+  // Advance past the 2-second stagger; Beijing must NOT be dialed to cancel the user's explicit choice.
+  t.mock.timers.tick(2500);
+  await delay(5);
+  assert.equal(f.dials.some(item => item.origin === bj), false);
+  shHeld.resolve();
+  await until(() => f.connected.length === 2);
+  assert.equal(f.current.path, sh);
 });

@@ -13,11 +13,13 @@ import { EncryptedChannel } from './Channel';
 import type { ChannelMessage } from './Channel';
 import { DISCOVER_PROLOGUE, pairCode, pairCommit } from './Discovery';
 import type { AccountHost } from './AccountDevices';
-import { HostClosedError, parseHostWelcome } from './HostConnection';
-import { RELAY_URL, trustedRelay } from './Relay';
+import { HostClosedError, dialRelays } from './RelayDial';
+import type { RelayAttempt, RelayEndpoint } from './RelayDial';
+import { parseHostWelcome } from './HostConnection';
+import { RELAY_STAGGER_MS, RELAY_URL, trustedRelay } from './Relay';
 import type { PairedHost } from './HostConnection';
 import type { HelloMessage } from './ProtocolTypes';
-import type { FrameTransport, TransportDialer } from '../transport/Transport';
+import type { CancelSignal, FrameTransport, TransportDialer } from '../transport/Transport';
 
 /** Why pairing with a computer of the account ended without it. */
 export type AccountPairingFailure =
@@ -417,6 +419,12 @@ export interface DialAccountHostOptions {
   /** Asks the account for a relay token; `refused` forces a fresh one for the retry. */
   getRelayToken: (refused: string) => Promise<string | null>;
   getMainRelayToken?: (refused: string) => Promise<string | null>;
+  /** Official SPKI pins from a verified region list, never from untrusted host metadata. */
+  getRelayPin?: (origin: string) => string | null;
+  /** Reports each relay attempt outcome to the region service. */
+  onRelayAttempted?: (origin: string, attempt: RelayAttempt) => void;
+  /** Optional cancellation signal for abandoning an in-flight discovery dial. */
+  signal?: CancelSignal;
 }
 
 /**
@@ -430,17 +438,50 @@ export async function dialAccountHost(
   options: DialAccountHostOptions
 ): Promise<{ transport: FrameTransport; origin: string }> {
   const timeout = options.timeout ?? 15000;
-  const stagger = options.stagger ?? 2000;
-  const origins = host.relays.filter((origin: string): boolean => trustedRelay(origin, RELAY_URL));
-  if (origins.length === 0) throw new AccountPairingUnreached('unreachable');
-  const getToken = origins.every((origin: string): boolean => origin === RELAY_URL)
+  const stagger = options.stagger ?? RELAY_STAGGER_MS;
+  const endpoints: RelayEndpoint[] = [];
+  for (let i = 0; i < host.relays.length; i++) {
+    const origin = host.relays[i];
+    if (trustedRelay(origin, RELAY_URL)) {
+      endpoints.push({ origin, pin: null, sendsToken: true });
+    } else {
+      const pin = options.getRelayPin?.(origin) ?? null;
+      if (pin !== null) {
+        endpoints.push({ origin, pin, sendsToken: true });
+      }
+    }
+  }
+  if (endpoints.length === 0) throw new AccountPairingUnreached('unreachable');
+  const getToken = endpoints.every((ep: RelayEndpoint): boolean => ep.origin === RELAY_URL)
     ? options.getMainRelayToken ?? options.getRelayToken : options.getRelayToken;
   const token = await getToken('');
   if (token === null) {
     throw new AccountPairingUnreached('signed_out');
   }
-  const attempt = (usedToken: string): Promise<{ transport: FrameTransport; origin: string }> =>
-    raceRelays(origins, host.relayId, usedToken, dialer, timeout, stagger);
+  const attempt = async (usedToken: string): Promise<{ transport: FrameTransport; origin: string }> => {
+    const result = await dialRelays({
+      endpoints,
+      timeoutMs: timeout,
+      staggerMs: stagger,
+      signal: options.signal,
+      open: (endpoint: RelayEndpoint, signal: CancelSignal): Promise<FrameTransport> =>
+        dialer.dialRelay(endpoint.origin, host.relayId, usedToken, undefined, undefined, {
+          timeoutMs: timeout,
+          signal,
+        }),
+      attempted: options.onRelayAttempted,
+    });
+    if (result.kind === 'joined') {
+      return { transport: result.transport, origin: result.relay };
+    }
+    if (result.kind === 'forbidden') {
+      throw new AccountPairingUnreached('wrong_account');
+    }
+    if (result.kind === 'offline') {
+      throw new AccountPairingUnreached('host_offline');
+    }
+    throw new AccountPairingUnreached('unreachable');
+  };
   try {
     return await attempt(token);
   } catch (error) {
@@ -457,87 +498,4 @@ export async function dialAccountHost(
     throw new AccountPairingUnreached('wrong_account');
   }
   return attempt(fresh);
-}
-
-async function raceRelays(
-  origins: string[],
-  hostId: string,
-  token: string,
-  dialer: TransportDialer,
-  timeout: number,
-  stagger: number
-): Promise<{ transport: FrameTransport; origin: string }> {
-  if (origins.length === 0) {
-    throw new AccountPairingUnreached('unreachable');
-  }
-  return new Promise<{ transport: FrameTransport; origin: string }>((resolve, reject): void => {
-    let settled = false;
-    let remaining = 0;
-    let offline = false;
-    let forbidden = false;
-    const timers: ReturnType<typeof setTimeout>[] = [];
-    const finish = (error: AccountPairingUnreached): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      for (const timer of timers) {
-        clearTimeout(timer);
-      }
-      reject(error);
-    };
-    let started = 0;
-    const win = (transport: FrameTransport, origin: string): void => {
-      if (settled) {
-        transport.close();
-        return;
-      }
-      settled = true;
-      for (const timer of timers) {
-        clearTimeout(timer);
-      }
-      resolve({ transport, origin });
-    };
-    const verdict = (): AccountPairingUnreached => {
-      if (forbidden) {
-        return new AccountPairingUnreached('wrong_account');
-      }
-      return new AccountPairingUnreached(offline ? 'host_offline' : 'unreachable');
-    };
-    const exhausted = (): void => {
-      // Every started relay answered, and no start is still scheduled.
-      if (!settled && remaining === 0 && started === origins.length) {
-        finish(verdict());
-      }
-    };
-    timers.push(setTimeout((): void => finish(verdict()), timeout));
-    const start = (index: number): void => {
-      if (settled || index < started || index >= origins.length) {
-        return;
-      }
-      started = Math.max(started, index + 1);
-      if (started < origins.length) {
-        timers.push(setTimeout((): void => start(index + 1), stagger));
-      }
-      remaining++;
-      const origin = origins[index];
-      dialer.dialRelay(origin, hostId, token).then((transport: FrameTransport): void => {
-        remaining--;
-        win(transport, origin);
-      }).catch((error: Error): void => {
-        remaining--;
-        if (error instanceof HostClosedError) {
-          if (error.reason === 'forbidden') {
-            forbidden = true;
-          } else if (error.reason === 'offline') {
-            offline = true;
-          }
-        }
-        // One that failed makes way for the next at once.
-        start(started);
-        exhausted();
-      });
-    };
-    start(0);
-  });
 }

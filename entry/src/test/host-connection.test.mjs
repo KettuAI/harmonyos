@@ -241,9 +241,15 @@ function storeFixture() {
   const regions = {
     relayOn: true, onStateChange: null,
     async mainCredential() { return 'fixture-main-credential'; },
-    resolveEndpoints: () => [kit.RELAY_URL], officialPinOf: () => null,
+    async token(refused = '') { return this.mainCredential(refused); },
+    resolveEndpoints: () => [kit.RELAY_URL],
+    resolveTargets: () => [{ origin: kit.RELAY_URL, pin: null, sendsToken: true }],
+    officialPinOf: () => null,
+    regionName: origin => origin === 'https://hk.relay.kettu.sh' ? 'Hong Kong' : null,
     signedList: () => ({ key: 'fixture', payload: 'fixture', signature: 'fixture' }),
     preferredRegions: () => ['main'],
+    accountChanged() { notices.push(['accountChanged']); },
+    dialed(origin, attempt) { notices.push(['dialed', origin, attempt]); },
     async registerOwnRelays(relays) { notices.push(['own', relays]); },
     async adoptHostOwn(id, raw) { notices.push(['hostOwn', id, raw]); },
     failed() { notices.push(['failed']); },
@@ -278,6 +284,7 @@ function storeFixture() {
   }
   const deps = { ...kit, HostCallError, AccountPairing: Pairing, LiveHost, accountSession: account, relayRegions: regions,
     HarmonyTransportDialer: class {},
+    i18n: { System: { getSystemLanguage: () => 'en' } },
     dialAccountHost: async (_target, _dialer, options) => { f.dialOptions = options; return null; },
     deviceKey: () => f.key(), deviceInfo: { marketName: 'Test', osFullName: 'HarmonyOS' },
     refreshAccountComputers: async known => { notices.push(['discovery', known]); } };
@@ -499,4 +506,39 @@ test('computer UI uses connection states, reasons and account recovery controls'
   assert.match(read('pages/PairingSheet.ets'), /pairing\.matched === true/);
   assert.match(read('components/AccountComputersSection.ets'), /devices\.status === 'unavailable'/);
   assert.match(read('components/AccountComputersSection.ets'), /Button\(this\.strings\.acctConnect\)/);
+});
+
+test('accountChanged wakes relayRegions, empty relay.prefer is suppressed, and relay.own notifies after adoption', async () => {
+  const f = storeFixture();
+  f.store.accountChanged();
+  assert.equal(f.notices.some(notice => notice[0] === 'accountChanged'), true);
+  const link = f.store.newLink('host');
+  f.store.connections.set('host', link);
+  assert.equal(link.options.isOfficialRelayAllowed(), true);
+  link.options.onRelayAttempted('https://hk.relay.kettu.sh', 'unreachable');
+  assert.deepEqual(f.notices.at(-1), ['dialed', 'https://hk.relay.kettu.sh', 'unreachable']);
+
+  // Empty preferredRegions must not send relay.prefer or poison preferSent cache.
+  f.regions.preferredRegions = () => [];
+  const host = { id: 'host', hostKey: 'host', name: 'Desktop', platform: 'linux', version: '1', route: 'relay',
+    addresses: [], relay: { id: 'aaaaaaaaaaaaaaaaaaaaaaaaaa', urls: [kit.RELAY_URL] }, lastRelay: 'https://hk.relay.kettu.sh' };
+  f.store.savedHosts.set('host', host);
+  f.store.clients.set('host', { wire: { identify() {}, listSessions: () => ({ id: 1 }) }, async call() {} });
+  f.store.connected(host, true, 'phone');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(link.controls.length, 0);
+  assert.equal(f.store.hosts[0].relayRegion, 'Hong Kong');
+
+  f.regions.preferredRegions = () => ['hk-1'];
+  await f.store.syncRelayPrefer('host');
+  assert.equal(link.controls.length, 1);
+  assert.deepEqual(link.controls[0].regions, ['hk-1']);
+
+  const ownGate = gate();
+  f.regions.adoptHostOwn = async () => ownGate.promise;
+  link.callbacks.onReceive(JSON.stringify({ type: 'relay.own', own: { url: 'https://own.example', rtt: 4 } }));
+  assert.equal(link.regionChanges, undefined);
+  ownGate.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(link.regionChanges, 1);
 });

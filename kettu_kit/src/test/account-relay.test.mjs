@@ -15,10 +15,12 @@ import {
   AccountService,
   AccountSession,
   buildPreferMessage,
+  CancelController,
   collectAccountHosts,
   currentCryptoPrimitives,
   decodeBase64Url,
   dialAccountHost,
+  dialRelays,
   DISCOVER_PROLOGUE,
   encodeBase64Url,
   EncryptedChannel,
@@ -39,6 +41,7 @@ import {
   rankedEndpoints,
   rankRegions,
   RELAY_REGIONS_FEATURE,
+  RelayDialCancelledError,
   relayPreferenceRaw,
   serializeRegionCache,
   verifySignedRegionList,
@@ -1057,4 +1060,156 @@ test('the relay drain callback reaches the connection options', async () => {
   assert.equal(typeof captured, 'function');
   captured(MAIN);
   assert.deepEqual(drained, [MAIN]);
+});
+
+// --- iOS-replicated dialRelays, cold-start ranking, and renewal resilience ---
+
+test('dialRelays fails over immediately, staggers silent endpoints, cancels losers, and ranks verdicts', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const endpoints = [
+    { origin: 'https://a.relay.kettu.sh', pin: null, sendsToken: true },
+    { origin: 'https://b.relay.kettu.sh', pin: null, sendsToken: true },
+    { origin: 'https://c.relay.kettu.sh', pin: null, sendsToken: true },
+  ];
+  const started = [];
+  const aborted = [];
+  const attempts = [];
+  let releaseB;
+  let closedB = false;
+  const winner = fakeTransport();
+
+  const resultPromise = dialRelays({
+    endpoints,
+    timeoutMs: 10000,
+    staggerMs: 2000,
+    open: (ep, signal) => {
+      started.push(ep.origin);
+      signal.onCancel(() => aborted.push(ep.origin));
+      if (ep.origin === endpoints[0].origin) return Promise.reject(new Error('DNS failed'));
+      if (ep.origin === endpoints[1].origin) {
+        return new Promise(resolve => { releaseB = resolve; });
+      }
+      return Promise.resolve(winner);
+    },
+    attempted: (origin, outcome) => attempts.push([origin, outcome]),
+  });
+
+  // Endpoint 0 fails fast -> endpoint 1 starts immediately without waiting 2000ms.
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  assert.deepEqual(started, [endpoints[0].origin, endpoints[1].origin]);
+  assert.deepEqual(attempts, [[endpoints[0].origin, 'unreachable']]);
+
+  // Endpoint 1 hangs -> endpoint 2 starts at 2000ms and wins, aborting endpoint 1.
+  t.mock.timers.tick(1999);
+  await Promise.resolve();
+  assert.equal(started.length, 2);
+  t.mock.timers.tick(1);
+  const result = await resultPromise;
+  assert.equal(result.kind, 'joined');
+  assert.equal(result.relay, endpoints[2].origin);
+  assert.equal(result.transport, winner);
+  assert.equal(aborted.includes(endpoints[1].origin), true);
+  assert.deepEqual(attempts, [[endpoints[0].origin, 'unreachable'], [endpoints[2].origin, 'joined']]);
+
+  // Late transport from cancelled endpoint 1 is closed immediately.
+  releaseB({ ...fakeTransport(), close() { closedB = true; } });
+  await Promise.resolve();
+  assert.equal(closedB, true);
+});
+
+test('dialRelays verdict prefers forbidden > refusal > offline > unreachable and isolates own-relay 4403', async () => {
+  const own = { origin: 'https://own.example', pin: null, sendsToken: false };
+  const off1 = { origin: 'https://a.relay.kettu.sh', pin: null, sendsToken: true };
+  const off2 = { origin: 'https://b.relay.kettu.sh', pin: null, sendsToken: true };
+
+  // Own-relay 4403 maps to unauthorized, never forbidden (must not trigger Kettu account errors).
+  const ownOnly = await dialRelays({
+    endpoints: [own, off1],
+    timeoutMs: 1000,
+    open: ep => Promise.reject(new HostClosedError(ep === own ? 'forbidden' : 'offline')),
+  });
+  assert.deepEqual(ownOnly, { kind: 'refused', reason: 'unauthorized' });
+
+  // Official forbidden beats offline and too_many.
+  const forbidden = await dialRelays({
+    endpoints: [off1, off2],
+    timeoutMs: 1000,
+    open: ep => Promise.reject(new HostClosedError(ep === off1 ? 'too_many' : 'forbidden')),
+  });
+  assert.deepEqual(forbidden, { kind: 'forbidden' });
+
+  // All answering offline yields offline even when another relay is unreachable.
+  const offline = await dialRelays({
+    endpoints: [off1, off2],
+    timeoutMs: 1000,
+    open: ep => Promise.reject(ep === off1 ? new Error('unreachable') : new HostClosedError('offline')),
+  });
+  assert.deepEqual(offline, { kind: 'offline' });
+
+  // Parent CancelSignal aborts in-flight dial with RelayDialCancelledError.
+  const controller = new CancelController();
+  let cancelled = false;
+  const pending = dialRelays({
+    endpoints: [off1],
+    timeoutMs: 5000,
+    signal: controller.signal,
+    open: (_ep, signal) => new Promise(() => { signal.onCancel(() => { cancelled = true; }); }),
+  });
+  controller.abort();
+  await assert.rejects(pending, error => error instanceof RelayDialCancelledError);
+  assert.equal(cancelled, true);
+});
+
+test('rankedEndpoints prioritizes lastRelay, includes verified cold-start pinned lastRelayRegion, and honors excluding', () => {
+  const pinned = { id: 'cn-1', name: 'Shanghai', names: {}, origin: 'https://203.0.113.50:34945', pin: 'AAAA', state: 'active' };
+  const withLastDomain = rankedEndpoints(rankedInput({
+    hostRegions: null,
+    hostUrls: [MAIN, 'https://hk.relay.kettu.sh'],
+    lastRelay: 'https://hk.relay.kettu.sh',
+  }));
+  assert.deepEqual(withLastDomain, ['https://hk.relay.kettu.sh', MAIN]);
+
+  const coldStartPinned = rankedEndpoints(rankedInput({
+    hostRegions: null,
+    hostUrls: [MAIN],
+    lastRelay: pinned.origin,
+    lastRelayRegion: pinned,
+    hasRelayToken: true,
+  }));
+  assert.deepEqual(coldStartPinned, [pinned.origin, MAIN]);
+
+  // Without a scoped relay token, cold-start pinned lastRelayRegion is never dialed.
+  const noTokenPinned = rankedEndpoints(rankedInput({
+    hostRegions: null,
+    hostUrls: [MAIN],
+    lastRelay: pinned.origin,
+    lastRelayRegion: pinned,
+    hasRelayToken: false,
+  }));
+  assert.deepEqual(noTokenPinned, [MAIN]);
+
+  const excluded = rankedEndpoints(rankedInput({
+    hostRegions: null,
+    hostUrls: [MAIN, 'https://hk.relay.kettu.sh'],
+    excluding: MAIN,
+  }));
+  assert.deepEqual(excluded, ['https://hk.relay.kettu.sh']);
+});
+
+test('AccountSession.relayToken keeps a still-valid held token on transient renewal failure', async () => {
+  const f = sessionFixture();
+  await f.login();
+  const initial = await f.session.relayToken();
+  assert.ok(initial !== null);
+  // Enter the 10-minute renewal window while more than 30s remain.
+  f.now = initial.expiresAt - 5 * 60 * 1000;
+  f.respond = async path => path === '/api/v1/relay/token' ? { status: 503, body: '{}' } : { status: 200, body: '{}' };
+  const kept = await f.session.relayToken();
+  assert.equal(kept?.token, initial.token);
+  assert.equal(f.session.hasRelayToken, true);
+  // Within 30s of expiry a failed renewal clears the expiring token.
+  f.now = initial.expiresAt - 20 * 1000;
+  const expired = await f.session.relayToken();
+  assert.equal(expired, null);
+  assert.equal(f.session.hasRelayToken, false);
 });

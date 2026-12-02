@@ -12,6 +12,7 @@ import type { HostRelay, OwnRelayEndpoint } from './ProtocolTypes';
 
 export const RELAY_PROTOCOL = 1;
 export const RELAY_URL = 'https://relay.kettu.sh';
+export const RELAY_STAGGER_MS = 2000;
 export const SIGN_IN_CONTEXT = 'kettu-relay/1';
 export const MAX_RELAY_MESSAGE = 64 * 1024;
 export const MAX_REGIONS = 8;
@@ -19,7 +20,9 @@ export const MAX_PROFILE_NAME = 64;
 export const MAX_LISTED_HOSTS = 64;
 export const HOSTS_FEATURE = 'hosts';
 export const REGIONS_FEATURE = 'regions';
+export const RELAY_TOKENS_FEATURE = 'relay-tokens';
 export const DRAIN_FEATURE = 'drain';
+export const REPORTS_FEATURE = 'reports';
 export const ACCESS_KEY_FEATURE = 'access-key';
 
 const RELAY_HOST_ID_RE = /^[a-z2-7]{26}$/;
@@ -87,6 +90,19 @@ export interface DeviceToRelay {
   type: 'connect';
   token?: string;
   features?: string[];
+}
+
+export function isRelayRefusal(value: string): value is RelayRefusal {
+  return (
+    value === 'malformed' ||
+    value === 'unauthorized' ||
+    value === 'forbidden' ||
+    value === 'offline' ||
+    value === 'timeout' ||
+    value === 'replaced' ||
+    value === 'too_big' ||
+    value === 'too_many'
+  );
 }
 
 export function relayRefusal(code: number): RelayRefusal | null {
@@ -252,6 +268,50 @@ export function trustedRelay(origin: string, main: string): boolean {
   }
   const parent = labels.slice(1).join('.');
   return relay.hostname.endsWith(`.${parent}`);
+}
+
+/** Whether a relay is solely owner-hosted (no trusted Kettu relay URL under `main`). */
+export function isOwnRelay(relay: HostRelay, main: string): boolean {
+  if (relay.urls.length === 0) {
+    return relay.own !== undefined;
+  }
+  return !relay.urls.some((origin: string): boolean => trustedRelay(origin, main));
+}
+
+/** Whether a relay origin is owner-hosted rather than a trusted Kettu domain under `main`. */
+export function isOwnRelayOrigin(origin: string, main: string): boolean {
+  return !trustedRelay(origin, main);
+}
+
+/** The region label of a domain relay other than the main one (e.g. `hk` for `hk.relay.kettu.sh`). */
+export function relayRegionLabel(origin: string, main: string): string | null {
+  const relay = parseHttpOrigin(origin);
+  const ours = parseHttpOrigin(main);
+  if (relay === null || ours === null || relay.hostname === ours.hostname) {
+    return null;
+  }
+  const first = relay.hostname.split('.')[0];
+  return first !== undefined && first.length > 0 ? first : null;
+}
+
+/** Trusted Kettu relays to ask for a host: last joined first, then host URLs, then main. */
+export function relayOriginsForHost(relay: HostRelay, main: string, lastRelay?: string): string[] {
+  const list: string[] = [];
+  const all = relay.urls.concat([main]);
+  for (let i = 0; i < all.length; i++) {
+    const url = all[i];
+    if (!list.includes(url) && trustedRelay(url, main)) {
+      list.push(url);
+    }
+  }
+  if (lastRelay !== undefined) {
+    const index = list.indexOf(lastRelay);
+    if (index > 0) {
+      list.splice(index, 1);
+      list.unshift(lastRelay);
+    }
+  }
+  return list;
 }
 
 export function relayList(main: string, regions: ReadonlyArray<RelayRegion>): RelayRegion[] {

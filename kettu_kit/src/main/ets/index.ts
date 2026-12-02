@@ -5,6 +5,7 @@ export * from './crypto/Primitives';
 export * from './crypto/Noise';
 export * from './protocol/ProtocolTypes';
 export * from './protocol/Relay';
+export * from './protocol/RelayDial';
 export * from './protocol/Pairing';
 export * from './protocol/Discovery';
 export * from './protocol/AccountClient';

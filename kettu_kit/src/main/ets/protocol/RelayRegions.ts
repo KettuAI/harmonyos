@@ -528,6 +528,16 @@ export interface RankedEndpointsInput {
   own?: OwnRelayEndpoint | null;
   ownDeviceRtt?: number | null;
   ownHostRtt?: number | null;
+  /** The relay origin the host last connected through; prioritized when RTTs are unknown. */
+  lastRelay?: string;
+  /** Verified active region matching `lastRelay` from the current signed list, used on cold start
+   * before `relay.regions` arrives so bare-IP pinned regions stripped from welcome URLs work too. */
+  lastRelayRegion?: ListedRegion | null;
+  /** Additional verified active regions from the current signed list (e.g. manual preference or
+   * fastest measured regions) tried on cold start before `relay.regions` arrives. */
+  coldStartRegions?: ListedRegion[];
+  /** An origin to exclude from results (e.g. the relay currently connected during path comparison). */
+  excluding?: string;
 }
 
 /**
@@ -550,8 +560,25 @@ export function rankedEndpoints(input: RankedEndpointsInput): string[] {
     const ranked = rankRegions(input.hostRegions.filter((leg) => leg.region.state === 'active'),
       (region) => input.deviceRtt(region.origin));
     for (const region of ranked) {
-      if (!official.includes(region.origin)) {
+      if (region.origin !== input.excluding && !official.includes(region.origin)) {
         official.push(region.origin);
+      }
+    }
+  } else if (input.includeOfficial && input.hostRegions === null && input.hasRelayToken) {
+    if (
+      input.lastRelayRegion !== undefined &&
+      input.lastRelayRegion !== null &&
+      input.lastRelayRegion.state === 'active' &&
+      input.lastRelayRegion.origin !== input.excluding
+    ) {
+      official.push(input.lastRelayRegion.origin);
+    }
+    if (input.coldStartRegions !== undefined) {
+      for (let i = 0; i < input.coldStartRegions.length; i++) {
+        const region = input.coldStartRegions[i];
+        if (region.state === 'active' && region.origin !== input.excluding && !official.includes(region.origin)) {
+          official.push(region.origin);
+        }
       }
     }
   }
@@ -564,12 +591,19 @@ export function rankedEndpoints(input: RankedEndpointsInput): string[] {
   if (!named.includes(input.main) && trustedRelay(input.main, input.main)) {
     named.push(input.main);
   }
+  if (input.lastRelay !== undefined) {
+    const lastIndex = named.indexOf(input.lastRelay);
+    if (lastIndex > 0) {
+      named.splice(lastIndex, 1);
+      named.unshift(input.lastRelay);
+    }
+  }
   for (const origin of input.includeOfficial ? allowed(named) : []) {
-    if (!official.includes(origin)) {
+    if (origin !== input.excluding && !official.includes(origin)) {
       official.push(origin);
     }
   }
-  if (input.own && !official.includes(input.own.url)) {
+  if (input.own && input.own.url !== input.excluding && !official.includes(input.own.url)) {
     official.push(input.own.url);
   }
   if (official.length === 0) {

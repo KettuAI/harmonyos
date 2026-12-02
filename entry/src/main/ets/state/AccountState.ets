@@ -27,7 +27,9 @@ class HarmonyAccountTransport implements AccountTransport {
       connectTimeout: 15000,
       readTimeout: 15000,
     };
-    if (method === 'POST') {
+    // HarmonyOS @kit.NetworkKit rejects extraData: "" with error 401 ("parameter error");
+    // omit extraData on empty-body POSTs such as /api/v1/relay/token.
+    if (method === 'POST' && body.length > 0) {
       options.extraData = body;
     }
     try {

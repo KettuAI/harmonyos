@@ -44,7 +44,10 @@ import {
   QueuedMessage,
   QuestionAnswer,
   RELAY_REGIONS_FEATURE,
+  RelayAttempt,
+  RelayEndpoint,
   relayPreferenceRaw,
+  ResolveRelayOptions,
   SessionConfig,
   RELAY_URL,
   SessionSummary,
@@ -445,6 +448,34 @@ export class AppStore {
   setLanguagePreference(pref: LanguagePreference): void {
     this.languagePreference = pref;
     writeAppearancePref(APPEARANCE_KEY_LANGUAGE, pref);
+    this.refreshHostRelayLabels();
+  }
+
+  private relayLanguage(): string {
+    const language = this.languagePreference === 'system'
+      ? i18n.System.getSystemLanguage() : this.languagePreference;
+    return language.toLowerCase().startsWith('zh') ? 'zh-cn' : 'en';
+  }
+
+  private refreshHostRelayLabels(): void {
+    const language = this.relayLanguage();
+    let labelsChanged = false;
+    const updatedHosts = this.hosts.map((row: HostSummary): HostSummary => {
+      if (row.connection !== 'relay' || row.relayOrigin === undefined) return row;
+      const nextRegion = relayRegions.regionName(row.relayOrigin, language) ?? undefined;
+      if (nextRegion === row.relayRegion) return row;
+      labelsChanged = true;
+      return {
+        id: row.id, name: row.name, version: row.version, platform: row.platform,
+        connection: row.connection, signal: row.signal, connectionReason: row.connectionReason,
+        relayRegion: nextRegion, relayOrigin: row.relayOrigin, latencyMs: row.latencyMs,
+        addresses: row.addresses, activeSessions: row.activeSessions, needsYouCount: row.needsYouCount,
+        pairedAt: row.pairedAt, restoredAt: row.restoredAt,
+      };
+    });
+    if (labelsChanged) {
+      this.hosts = updatedHosts;
+    }
   }
 
   // Picking a step pins it, as dragging the slider does on iOS.
@@ -1560,6 +1591,7 @@ export class AppStore {
     this.signedInAccount = account;
     this.closePairingSheet();
     this.preferSent.clear();
+    relayRegions.accountChanged();
     for (const link of this.connections.values()) link.accountChanged();
     void this.refreshDevices();
   }
@@ -1908,6 +1940,9 @@ export class AppStore {
             (await accountSession.relayToken(refused))?.token ?? null,
           getMainRelayToken: (refused: string): Promise<string | null> =>
             relayRegions.mainCredential(refused),
+          getRelayPin: (origin: string): string | null => relayRegions.officialPinOf(origin),
+          onRelayAttempted: (origin: string, attempt: RelayAttempt): void =>
+            relayRegions.dialed(origin, attempt),
         });
       }, (step: AccountPairingStep): void => {
         if (this.pendingAccountPair !== pairing) {
@@ -1998,13 +2033,17 @@ export class AppStore {
   private async syncRelayPrefer(id: string): Promise<void> {
     const link = this.connections.get(id);
     const signed = relayRegions.signedList();
-    if (link === undefined || signed === null) {
+    if (link === undefined || signed === null || !relayRegions.relayOn) {
       return;
     }
     if (accountSession.state.status !== 'signedIn') {
       return;
     }
     const regions = relayRegions.preferredRegions();
+    // Never send an empty preference list before RTT measurements finish (mirrors iOS preferMessage).
+    if (regions.length === 0) {
+      return;
+    }
     const tag = JSON.stringify([regions, signed.payload]);
     if (this.preferSent.get(id) === tag) {
       return;
@@ -2033,6 +2072,10 @@ export class AppStore {
     };
     if (connection === 'relay' && host.lastRelay !== undefined) {
       summary.relayOrigin = host.lastRelay;
+      const region = relayRegions.regionName(host.lastRelay, this.relayLanguage());
+      if (region !== null) {
+        summary.relayRegion = region;
+      }
     }
     return summary;
   }
@@ -2062,7 +2105,13 @@ export class AppStore {
         this.usageLimitsFeed?.receive(id, value);
         if (value['type'] === 'relay.own') {
           const relayHostId = this.savedHosts.get(id)?.relay?.id;
-          if (relayHostId !== undefined) void relayRegions.adoptHostOwn(relayHostId, value);
+          if (relayHostId !== undefined) {
+            void relayRegions.adoptHostOwn(relayHostId, value).then((): void => {
+              if (this.connections.get(id) === link) {
+                link.relayRegionsChanged();
+              }
+            });
+          }
           return;
         }
         if (value['type'] === 'relay.regions') {
@@ -2125,6 +2174,13 @@ export class AppStore {
       getMainRelayToken: (refused?: string): Promise<string | null> =>
         relayRegions.mainCredential(refused ?? ''),
       getRelayPin: (origin: string): string | null => relayRegions.officialPinOf(origin),
+      isOfficialRelayAllowed: (): boolean => relayRegions.relayOn && accountSession.state.status === 'signedIn',
+      prepareRelayToken: (refused?: string): Promise<string | null> =>
+        relayRegions.token(refused ?? ''),
+      resolveRelayTargets: (relay: HostRelay, opts: ResolveRelayOptions): RelayEndpoint[] =>
+        relayRegions.resolveTargets(relay, opts),
+      onRelayAttempted: (origin: string, attempt: RelayAttempt): void =>
+        relayRegions.dialed(origin, attempt),
       resolveRelayEndpoints: (relay) => {
         const own = ownRelayEndpoint(relay, RELAY_URL);
         return accountSession.state.status === 'signedIn'
@@ -2217,6 +2273,8 @@ export class AppStore {
         for (const id of Array.from(this.connections.keys())) {
           void this.syncRelayPrefer(id);
         }
+        // Refresh cached region names on connected relay host rows once the signed list loads.
+        this.refreshHostRelayLabels();
       };
     }
     try {

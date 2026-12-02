@@ -91,9 +91,12 @@ function platformSetup() {
       HttpDataType: { STRING: 'STRING' },
       createHttp: () => ({
         request: async (url, options) => {
+          if (options.extraData === '') {
+            throw Object.assign(new Error('parameter error'), { code: 401 });
+          }
           const request = {
             path: new URL(url).pathname, method: options.method, headers: options.header,
-            fields: Object.fromEntries(new URLSearchParams(options.extraData)), options,
+            fields: Object.fromEntries(new URLSearchParams(options.extraData ?? '')), options,
           };
           f.requests.push(request);
           const response = f.respond ? await f.respond(request) : {
@@ -1012,4 +1015,24 @@ test('secure vault encrypts large records, rejects tampering and preserves recor
   assert.equal(vault.read(), record);
   vault.write('{}');
   assert.equal(vault.read(), '{}');
+});
+
+test('HarmonyAccountTransport omits extraData on empty-body POST requests like relay token exchange', async () => {
+  const f = platformSetup();
+  const pending = await f.begin();
+  const expiresAt = Date.now() + 60 * 60 * 1000;
+  f.respond = async (request) => {
+    if (request.path === '/api/v1/relay/token') {
+      return { status: 200, body: JSON.stringify({ token: 'relay-scoped-1', expiresAt }) };
+    }
+    return { status: 200, body: JSON.stringify(request.path === '/api/v1/me' ? reading : tokenBody) };
+  };
+  assert.equal(await f.session.completeSignIn(f.callback(pending.state)), true);
+  const relay = await f.session.relayToken();
+  assert.deepEqual(relay, { token: 'relay-scoped-1', expiresAt });
+  assert.equal(f.session.hasRelayToken, true);
+  const tokenReq = f.requests.find((request) => request.path === '/api/v1/relay/token');
+  assert.ok(tokenReq);
+  assert.equal(tokenReq.method, 'POST');
+  assert.equal('extraData' in tokenReq.options, false);
 });

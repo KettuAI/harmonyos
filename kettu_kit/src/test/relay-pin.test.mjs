@@ -142,3 +142,90 @@ test('fragmented relay text and a binary frame in the same TLS read preserve the
   assert.equal(binaryFrame.opcode, 2);
   assert.deepEqual([...binaryFrame.payload], [42]);
 });
+
+test('socketAddress strips brackets from IPv6 literals', async () => {
+  const resolveAddr = new Function('literalAddress', 'connection', transportSource + '\nreturn socketAddress;')(
+    literalAddress,
+    { getAddressesByName: async () => { throw new Error('should not DNS lookup literal'); } },
+  );
+  assert.deepEqual(await resolveAddr('[::1]', 7443), { address: '::1', port: 7443, family: 2 });
+  assert.deepEqual(await resolveAddr('[2001:db8::7]', 34945), { address: '2001:db8::7', port: 34945, family: 2 });
+  assert.deepEqual(await resolveAddr('47.77.214.74', 34945), { address: '47.77.214.74', port: 34945, family: 1 });
+});
+
+test('HarmonyRelayTransport preserves 4403 close code after error event and honors CancelSignal', async () => {
+  const { CancelController, HostClosedError, connectSocketPath, connectMessage, relayRefusal, relaySocketUrl, RELAY_URL, trustedRelay } =
+    await import('../main/ets/index.ts');
+  const makeDialer = ws => {
+    const create = new Function('webSocket', 'HostClosedError', 'connectSocketPath', 'connectMessage',
+      'relayRefusal', 'relaySocketUrl', 'RELAY_URL', 'trustedRelay', 'hilog',
+      transportSource + '\nreturn new HarmonyTransportDialer();');
+    return create({ createWebSocket: () => ws }, HostClosedError, connectSocketPath, connectMessage,
+      relayRefusal, relaySocketUrl, RELAY_URL, trustedRelay, { warn() {}, info() {} });
+  };
+
+  // Error right before close(4403) after open must reject with HostClosedError('forbidden'), not generic error.
+  const listeners = new Map();
+  let closedCount = 0;
+  const ws = {
+    on(event, fn) { listeners.set(event, fn); },
+    async connect() { return true; },
+    async send() { return true; },
+    close(_opts, cb) { closedCount++; cb?.(null); },
+  };
+  const dialer = makeDialer(ws);
+  const joining = dialer.dialRelay(RELAY_URL, 'aaaaaaaaaaaaaaaaaaaaaaaaaa', 'tok');
+  listeners.get('open')();
+  listeners.get('error')(new Error('peer closed'));
+  listeners.get('close')(null, { code: 4403 });
+  await assert.rejects(joining, error => error instanceof HostClosedError && error.reason === 'forbidden');
+
+  // Winning transport unsubscribes from CancelSignal so aborting race losers never closes the winner.
+  const winListeners = new Map();
+  let winClosed = 0;
+  const winWs = {
+    on(event, fn) { winListeners.set(event, fn); },
+    async connect() { return true; },
+    async send() { return true; },
+    close(_opts, cb) { winClosed++; cb?.(null); },
+  };
+  const controller = new CancelController();
+  const winJoin = makeDialer(winWs).dialRelay(RELAY_URL, 'aaaaaaaaaaaaaaaaaaaaaaaaaa', 'tok', undefined, undefined, {
+    signal: controller.signal,
+  });
+  winListeners.get('open')();
+  winListeners.get('message')(null, '{"type":"joined"}');
+  await winJoin;
+  controller.abort();
+  assert.equal(winClosed, 0);
+  assert.ok(closedCount >= 1);
+});
+
+test('PinnedSocket serializes concurrent writes in submission order', async () => {
+  const order = [];
+  let releaseFirst;
+  const tls = {
+    send(buf) {
+      const value = new Uint8Array(buf)[0];
+      order.push(`start-${value}`);
+      if (value === 1) {
+        return new Promise(resolve => {
+          releaseFirst = () => { order.push('end-1'); resolve(); };
+        });
+      }
+      order.push(`end-${value}`);
+      return Promise.resolve();
+    },
+    close() {},
+  };
+  const sock = new Function('socket', transportSource + '\nreturn new PinnedSocket();')({
+    constructTLSSocketInstance: () => tls,
+  });
+  const first = sock.write(Uint8Array.of(1));
+  const second = sock.write(Uint8Array.of(2));
+  await Promise.resolve();
+  assert.deepEqual(order, ['start-1']);
+  releaseFirst();
+  await Promise.all([first, second]);
+  assert.deepEqual(order, ['start-1', 'end-1', 'start-2', 'end-2']);
+});

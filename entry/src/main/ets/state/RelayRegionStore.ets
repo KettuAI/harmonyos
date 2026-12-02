@@ -9,12 +9,13 @@ import { http } from '@kit.NetworkKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { systemDateTime } from '@kit.BasicServicesKit';
 import {
-  decodeBase64Url, fastestRegions, HostLegRegion, HostRelay, ListedRegion, measureRoundTrips, parseRelayPreference,
-  ownRelayEndpoint, OwnRelayEndpoint, parseHttpOrigin, parseRelayInfo, parseRelayOwnMessage, RelayOwnEndpoint,
-  parseRegionCache, parseRelayRegionsMessage, parseSignedRegionList, rankedEndpoints, trustedRelay,
-  RegionList, RegionListCache, REGION_TIMING, regionListRegionById, regionListRegionByOrigin, REGIONS_PATH, PING_PATH,
-  RelayPreference, relayPreferenceRaw, RelayRegionsMessage, relayHostId, RELAY_URL, serializeRegionCache,
-  SignedRegionList, verifySignedRegionList,
+  decodeBase64Url, fastestRegions, HostLegRegion, HostRelay, isOwnRelay, ListedRegion, localizedRegionName,
+  measureRoundTrips, parseRelayPreference, ownRelayEndpoint, OwnRelayEndpoint, parseHttpOrigin, parseRelayInfo,
+  parseRelayOwnMessage, RelayAttempt, RelayEndpoint, RelayOwnEndpoint, parseRegionCache, parseRelayRegionsMessage,
+  parseSignedRegionList, rankedEndpoints, REGIONS_FEATURE, RELAY_TOKENS_FEATURE, relayRegionLabel, ResolveRelayOptions,
+  trustedRelay, RegionList, RegionListCache, REGION_TIMING, regionListRegionById, regionListRegionByOrigin,
+  REGIONS_PATH, PING_PATH, RelayPreference, relayPreferenceRaw, RelayRegionsMessage, relayHostId, RELAY_URL,
+  serializeRegionCache, SignedRegionList, verifySignedRegionList,
 } from '@kettu/kit';
 import { pinnedPing } from '@kettu/kit';
 import { accountSession } from './AccountState';
@@ -254,6 +255,14 @@ class RelayRegionStore {
     }
   }
 
+  /** Syncs official relay activity when the user signs in, switches account, or signs out. */
+  accountChanged(): void {
+    this.publish();
+    if (this.officialActive() && this.foreground) {
+      void this.tick();
+    }
+  }
+
   setRelayOn(on: boolean): void {
     if (this.relayOn === on) {
       return;
@@ -306,6 +315,25 @@ class RelayRegionStore {
     }
   }
 
+  /** A relay dial try ended: an unreachable official relay refreshes the region list (iOS dialed). */
+  dialed(_origin: string, attempt: RelayAttempt): void {
+    if (attempt === 'unreachable') {
+      this.failed();
+    }
+  }
+
+  /** Display name of a known region by its origin, or null for the main relay / owner relay. */
+  regionName(origin: string, language: string = ''): string | null {
+    if (origin === RELAY_URL) {
+      return null;
+    }
+    const region = this.known.get(origin) ?? (this.list !== null ? regionListRegionByOrigin(this.list, origin) : null);
+    if (region !== null && region !== undefined) {
+      return language.length > 0 ? localizedRegionName(region.name, region.names, language) : region.name;
+    }
+    return trustedRelay(origin, RELAY_URL) ? relayRegionLabel(origin, RELAY_URL) : null;
+  }
+
   private officialActive(): boolean {
     return this.relayOn && accountSession.state.status === 'signedIn';
   }
@@ -321,6 +349,28 @@ class RelayRegionStore {
     return this.relayTokensFeature;
   }
 
+  /** Proactively ensures a scoped relay token is held while active, publishing on state transition. */
+  private async ensureRelayToken(refused: string = ''): Promise<string | null> {
+    const generation = accountSession.sessionGeneration;
+    if (!this.officialActive()) {
+      return null;
+    }
+    const useScoped = this.relayTokensFeature === true ||
+      (this.relayTokensFeature === null && this.list !== null);
+    if (!useScoped) {
+      return null;
+    }
+    const had = accountSession.hasRelayToken;
+    const token = await accountSession.relayToken(refused);
+    if (generation !== accountSession.sessionGeneration || !this.officialActive()) {
+      return null;
+    }
+    if (had !== accountSession.hasRelayToken) {
+      this.publish();
+    }
+    return token !== null ? token.token : null;
+  }
+
   /** A credential for the fixed main relay, using its current advertised capabilities. */
   async mainCredential(refused: string = ''): Promise<string | null> {
     const generation = accountSession.sessionGeneration;
@@ -331,29 +381,95 @@ class RelayRegionStore {
     if (generation !== accountSession.sessionGeneration || !this.officialActive()) {
       return null;
     }
+    const had = accountSession.hasRelayToken;
     const credential = await accountSession.mainRelayCredential(refused, this.supportsRelayTokens === true);
     if (generation !== accountSession.sessionGeneration || !this.officialActive()) {
       return null;
+    }
+    if (had !== accountSession.hasRelayToken) {
+      this.publish();
+    }
+    return credential;
+  }
+
+  /**
+   * Unified credential for official relays (mirrors iOS RelayRegionService.token(refused:)):
+   * reads `/v1` features, obtains a scoped relay token when supported (or when a verified region
+   * list is already cached while `/v1` is unreachable), and falls back to the access token for
+   * legacy/main-only relays. Called BEFORE resolving targets so regional & pinned nodes are ready.
+   */
+  async token(refused: string = ''): Promise<string | null> {
+    await this.loading;
+    const generation = accountSession.sessionGeneration;
+    if (!this.officialActive()) {
+      return null;
+    }
+    await this.refreshRelayFeatures();
+    if (generation !== accountSession.sessionGeneration || !this.officialActive()) {
+      return null;
+    }
+    const had = accountSession.hasRelayToken;
+    const useScoped = this.relayTokensFeature === true ||
+      (this.relayTokensFeature === null && this.list !== null);
+    const credential = await accountSession.mainRelayCredential(refused, useScoped);
+    if (generation !== accountSession.sessionGeneration || !this.officialActive()) {
+      return null;
+    }
+    if (had !== accountSession.hasRelayToken) {
+      this.publish();
     }
     return credential;
   }
 
   /** The endpoints to dial, using the account's current scoped-token availability. */
-  resolveEndpoints(relay: HostRelay): string[] {
+  resolveEndpoints(
+    relay: HostRelay,
+    lastRelay?: string,
+    excluding?: string,
+    includeOfficialOverride?: boolean
+  ): string[] {
     const own = ownRelayEndpoint(relay, RELAY_URL);
     const hostOwn = this.hostOwn.get(relay.id);
+    const legs = this.hostLegs(relay.id);
+    const ownOnly = isOwnRelay(relay, RELAY_URL);
+    const includeOfficial = (includeOfficialOverride ?? true) && this.relayOn && !ownOnly;
+    let lastRelayRegion: ListedRegion | null = null;
+    const coldStartRegions: ListedRegion[] = [];
+    if (legs === null && this.list !== null && this.list.serial >= this.serial) {
+      if (lastRelay !== undefined) {
+        const matched = regionListRegionByOrigin(this.list, lastRelay);
+        if (matched !== null && matched.state === 'active') {
+          lastRelayRegion = matched;
+        }
+      }
+      // On cold start before `relay.regions` arrives, also include the user's manual official
+      // choice and this device's fastest measured active regions (which are typically bare-IP
+      // pinned nodes stripped from `welcome.relay.urls`) so we reach them without depending on
+      // the main relay first.
+      const preferred = this.preferredRegions();
+      for (let i = 0; i < preferred.length; i++) {
+        const region = regionListRegionById(this.list, preferred[i]);
+        if (region !== null && region.state === 'active') {
+          coldStartRegions.push(region);
+        }
+      }
+    }
     return rankedEndpoints({
-      hostRegions: this.hostLegs(relay.id),
+      hostRegions: legs,
       deviceRtt: (origin: string): number | null => this.times.get(origin)?.rtt ?? null,
       hostUrls: relay.urls,
       main: RELAY_URL,
       hasRelayToken: accountSession.hasRelayToken,
       relayTokensFeature: this.relayTokensFeature,
       isDrained: (origin: string): boolean => (this.drainedUntil.get(origin) ?? 0) > this.now(),
-      includeOfficial: this.relayOn && (own === null || relay.urls.some((url: string): boolean => trustedRelay(url, RELAY_URL))),
+      includeOfficial,
       own,
       ownDeviceRtt: own === null ? null : this.ownTimes.get(own.url)?.rtt ?? null,
       ownHostRtt: own !== null && hostOwn?.url === own.url ? hostOwn.rtt : null,
+      lastRelay,
+      lastRelayRegion,
+      coldStartRegions: coldStartRegions.length > 0 ? coldStartRegions : undefined,
+      excluding,
       preference: this.preference,
       officialOrigin: (id: string): string | null => {
         if (id === 'main') {
@@ -363,6 +479,18 @@ class RelayRegionStore {
         return listed?.origin ??
           Array.from(this.known.values()).find((region: ListedRegion): boolean => region.id === id)?.origin ?? null;
       },
+    });
+  }
+
+  /** Ranked RelayEndpoint targets (origin, verified pin, sendsToken), mirroring iOS rankedEndpoints. */
+  resolveTargets(relay: HostRelay, options?: ResolveRelayOptions): RelayEndpoint[] {
+    const own = ownRelayEndpoint(relay, RELAY_URL);
+    const origins = this.resolveEndpoints(relay, options?.lastRelay, options?.excluding, options?.includeOfficial);
+    return origins.map((origin: string): RelayEndpoint => {
+      if (own !== null && origin === own.url) {
+        return { origin, pin: own.pin ?? null, sendsToken: false };
+      }
+      return { origin, pin: this.officialPinOf(origin), sendsToken: true };
     });
   }
 
@@ -437,6 +565,9 @@ class RelayRegionStore {
     this.legsByHost.set(relayHostId, legs);
     this.hostSerials.set(relayHostId, forwarded?.serial ?? list?.serial ?? -1);
     this.publish();
+    if (!accountSession.hasRelayToken) {
+      await this.ensureRelayToken();
+    }
     await this.measureOrigins(legs.map((leg: HostLegRegion): string => leg.region.origin));
   }
 
@@ -555,19 +686,24 @@ class RelayRegionStore {
     return current;
   }
 
-  /** Periodic maintenance: reread the list when stale and measure what needs measuring. */
+  /** Periodic maintenance: read features, hold relay token, refresh list when stale, and measure RTTs. */
   async tick(): Promise<void> {
     if (!this.foreground) {
       return;
     }
     await this.loading;
-    const now = this.now();
-    const due = (this.lastListSuccess === null || now - this.lastListSuccess >= REGION_TIMING.check) &&
-      (this.lastListAttempt === null || now - this.lastListAttempt >= REGION_TIMING.retryGap);
-    if (due) {
-      await this.refreshList();
+    if (this.officialActive()) {
+      await this.refreshRelayFeatures();
+      // Hold a scoped relay token while foregrounded so regional/pinned nodes and relay.prefer work immediately.
+      await this.ensureRelayToken();
+      const now = this.now();
+      const due = (this.lastListSuccess === null || now - this.lastListSuccess >= REGION_TIMING.check) &&
+        (this.lastListAttempt === null || now - this.lastListAttempt >= REGION_TIMING.retryGap);
+      if (due) {
+        await this.refreshList();
+      }
+      await this.measureStale();
     }
-    await this.measureStale();
     await this.measureOwn();
   }
 
@@ -673,8 +809,8 @@ class RelayRegionStore {
         const info = parseRelayInfo(JSON.parse(response.result as string));
         if (info !== null) {
           const previous = this.relayTokensFeature;
-          this.relayTokensFeature = info.features.includes('relay-tokens');
-          this.regionsFeature = info.features.includes('regions');
+          this.relayTokensFeature = info.features.includes(RELAY_TOKENS_FEATURE);
+          this.regionsFeature = info.features.includes(REGIONS_FEATURE);
           if (previous !== this.relayTokensFeature) {
             this.publish();
           }
@@ -810,7 +946,7 @@ class RelayRegionStore {
     }
   }
 
-  /** Two consecutive GETs of /v1/ping on one connection; the second one is timed. */
+  /** Two consecutive GETs of /v1/ping (separate HttpRequest instances per HarmonyOS HTTP contract). */
   private async ping(origin: string, pin: string | null): Promise<number | null> {
     if (pin !== null) {
       // A certificate-pinned node answers no trusted CA: its ping runs over the pinned socket.
@@ -820,20 +956,28 @@ class RelayRegionStore {
         return null;
       }
     }
-    const request = http.createHttp();
+    const options: http.HttpRequestOptions = {
+      method: http.RequestMethod.GET,
+      header: { 'Connection': 'keep-alive' },
+      usingCache: false,
+      connectTimeout: REGION_TIMING.pingTimeout,
+      readTimeout: REGION_TIMING.pingTimeout,
+    };
+    const warmRequest = http.createHttp();
     try {
-      const options: http.HttpRequestOptions = {
-        method: http.RequestMethod.GET,
-        usingCache: false,
-        connectTimeout: REGION_TIMING.pingTimeout,
-        readTimeout: REGION_TIMING.pingTimeout,
-      };
-      const warm = await request.request(origin + PING_PATH, options);
+      const warm = await warmRequest.request(origin + PING_PATH, options);
       if (warm.responseCode < 200 || warm.responseCode >= 300) {
         return null;
       }
+    } catch {
+      return null;
+    } finally {
+      warmRequest.destroy();
+    }
+    const timedRequest = http.createHttp();
+    try {
       const started = this.now();
-      const timed = await request.request(origin + PING_PATH, options);
+      const timed = await timedRequest.request(origin + PING_PATH, options);
       if (timed.responseCode < 200 || timed.responseCode >= 300) {
         return null;
       }
@@ -841,7 +985,7 @@ class RelayRegionStore {
     } catch {
       return null;
     } finally {
-      request.destroy();
+      timedRequest.destroy();
     }
   }
 
