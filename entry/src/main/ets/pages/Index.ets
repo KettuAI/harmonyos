@@ -109,6 +109,7 @@ struct Index {
   @State viewportWidth: number = 390;
   private tabsController: HdsTabsController = new HdsTabsController();
   @State settingsSubPage: YouSubPage = 'none';
+  @State hostsRemoteAccessHostId: string = '';
   // Folds to one glass circle while scrolling down; unfolds at the top or when tapped.
   @State dockExpanded: boolean = true;
 
@@ -155,7 +156,8 @@ struct Index {
     if (this.security.locked) {
       return false;
     }
-    if (this.store.frontPairingRequest !== null) {
+    if (this.store.frontPairingRequest !== null && !this.store.pairingRequestDismissed) {
+      this.store.dismissPairingRequestSheet();
       return true;
     }
     if (this.store.pairing.active) {
@@ -164,6 +166,10 @@ struct Index {
     }
     if (this.store.showsOnboarding && this.store.onboardingStep === 'pair') {
       this.store.onboardingStep = 'welcome';
+      return true;
+    }
+    if (this.overlayRoute === 'hosts' && this.hostsRemoteAccessHostId.length > 0) {
+      this.hostsRemoteAccessHostId = '';
       return true;
     }
     if (this.overlayRoute === 'settings' && this.settingsSubPage !== 'none') {
@@ -425,7 +431,9 @@ struct Index {
           store: this.store,
           palette: this.palette(),
           strings: this.strings(),
+          remoteAccessHostId: $hostsRemoteAccessHostId,
           onBack: () => {
+            this.hostsRemoteAccessHostId = '';
             this.overlayRoute = 'none';
           },
         });
@@ -464,6 +472,7 @@ struct Index {
             this.overlayRoute = 'none';
           },
           onOpenHosts: () => {
+            this.hostsRemoteAccessHostId = '';
             this.overlayRoute = 'hosts';
           },
           onAddComputer: () => {
@@ -669,7 +678,7 @@ struct Index {
       }
     });
 
-      if (this.store.frontPairingRequest !== null && !this.security.locked) {
+      if (this.store.frontPairingRequest !== null && !this.store.pairingRequestDismissed && !this.security.locked) {
         this.PairingRequestOverlay(this.store.frontPairingRequest);
       }
 
@@ -709,7 +718,8 @@ struct Index {
         .height('100%')
         .backgroundColor(this.palette().scrim)
         .onClick((): void => {
-          // Require an explicit Allow or Don't add decision on pairing approval requests.
+          // Dismissing collapses the modal to the Computers top banner while retaining the request.
+          this.store.dismissPairingRequestSheet();
         });
 
       PairingRequestSheet({
@@ -719,6 +729,9 @@ struct Index {
         strings: this.strings(),
         bottomInset: this.bottomInset,
         queueCount: this.store.pendingPairingCount,
+        onDismiss: () => {
+          this.store.dismissPairingRequestSheet();
+        },
       });
     }
     .width('100%')

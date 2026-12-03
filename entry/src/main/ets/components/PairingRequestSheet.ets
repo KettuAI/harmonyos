@@ -16,6 +16,7 @@ import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { KettuType, MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { HostIcon, HostMarkTile } from './HostIcon';
+import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 
 type SubmittingAction = 'none' | 'allow' | 'decline';
@@ -57,6 +58,7 @@ export struct PairingRequestSheet {
   @Prop strings: KettuStrings;
   @Prop bottomInset: number = 0;
   @Prop queueCount: number = 1;
+  onDismiss: () => void = () => {};
   @State deviceName: string = '';
   @State now: number = Date.now();
   @State submittingAction: SubmittingAction = 'none';
@@ -157,6 +159,13 @@ export struct PairingRequestSheet {
       return `${names} (${this.request.targets.length}/${this.request.expectedHosts.length})`;
     }
     return names;
+  }
+
+  private oneWayNoticeText(): string {
+    const target = this.isMultiHost() ? this.targetHostNames() : this.primaryHostName();
+    return this.strings.discOneWayNotice
+      .replace(/\{device\}/g, this.request.device.name)
+      .replace(/\{host\}/g, target);
   }
 
   private codeHintText(): string {
@@ -353,35 +362,75 @@ export struct PairingRequestSheet {
       .width('100%')
       .alignItems(HorizontalAlign.Center);
 
-      // Target computer row
-      Row({ space: 10 }) {
-        Text(this.isMultiHost() ? this.strings.discTargetComputers : this.strings.discTargetComputer)
-          .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-          .fontColor(this.palette.ink3);
+      // Requesting device -> target computer detail card
+      Column({ space: 0 }) {
+        Row({ space: 10 }) {
+          Text(this.strings.discRequestingDevice)
+            .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+            .fontColor(this.palette.ink3);
 
-        Row({ space: 6 }) {
-          HostIcon({
-            platform: this.primaryHostPlatform(),
-            iconSize: 15,
-            tint: this.palette.ink2,
-          });
-          Text(this.targetHostNames())
+          Text(this.request.device.name)
             .fontSize(scaledFont(14, this.store.textSizeIndex))
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.ink)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .flexShrink(1);
+            .layoutWeight(1)
+            .textAlign(TextAlign.End);
         }
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.End)
-        .alignItems(VerticalAlign.Center);
+        .width('100%')
+        .padding({ left: 14, right: 14, top: 11, bottom: 11 });
+
+        Divider()
+          .color(this.palette.lineSubtle)
+          .strokeWidth(0.5)
+          .margin({ left: 14 });
+
+        Row({ space: 10 }) {
+          Text(this.isMultiHost() ? this.strings.discTargetComputers : this.strings.discTargetComputer)
+            .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+            .fontColor(this.palette.ink3);
+
+          Row({ space: 6 }) {
+            HostIcon({
+              platform: this.primaryHostPlatform(),
+              iconSize: 15,
+              tint: this.palette.ink2,
+            });
+            Text(this.targetHostNames())
+              .fontSize(scaledFont(14, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .flexShrink(1);
+          }
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.End)
+          .alignItems(VerticalAlign.Center);
+        }
+        .width('100%')
+        .padding({ left: 14, right: 14, top: 11, bottom: 11 });
       }
       .width('100%')
-      .padding({ left: 14, right: 14, top: 12, bottom: 12 })
       .backgroundColor(this.palette.subtle)
       .borderRadius(12)
       .border({ width: 0.5, color: this.palette.lineSubtle });
+
+      // D4 one-way authorization notice
+      Row({ space: 8 }) {
+        KettuIcon({ icon: 'info', iconSize: 15, tint: this.palette.control });
+        Text(this.oneWayNoticeText())
+          .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+          .lineHeight(scaledFont(17.5, this.store.textSizeIndex))
+          .fontColor(this.palette.ink2)
+          .layoutWeight(1);
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Top)
+      .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+      .backgroundColor(this.palette.controlTint)
+      .borderRadius(12);
 
       // Editable device name input (pre-filled with device.name, max 64 chars)
       Column({ space: 6 }) {
@@ -427,60 +476,82 @@ export struct PairingRequestSheet {
           .border({ width: 0.5, color: this.palette.dangerBorder });
       }
 
-      // Bottom action row: Don't add (secondary) + Allow (Kettu primary blue tint)
-      Row({ space: 10 }) {
-        Row({ space: 8 }) {
-          if (this.submittingAction === 'decline') {
-            TurnDots({
-              color: this.palette.ink2,
-              dotGridSize: 14,
-              reduceMotion: this.store.reduceMotion,
-            });
+      // Bottom action controls: Decline + Allow primary row, plus Later (dismiss/collapse to banner)
+      Column({ space: 8 }) {
+        Row({ space: 10 }) {
+          Row({ space: 8 }) {
+            if (this.submittingAction === 'decline') {
+              TurnDots({
+                color: this.palette.danger,
+                dotGridSize: 14,
+                reduceMotion: this.store.reduceMotion,
+              });
+            }
+            Text(this.submittingAction === 'decline' ? this.strings.discDeclining : this.strings.discDontAdd)
+              .fontSize(scaledFont(KettuType.button.size, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.dangerStrong)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
           }
-          Text(this.submittingAction === 'decline' ? this.strings.discDeclining : this.strings.discDontAdd)
-            .fontSize(scaledFont(KettuType.button.size, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis });
+          .layoutWeight(1)
+          .height(46)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(VerticalAlign.Center)
+          .backgroundColor(this.palette.dangerTint)
+          .borderRadius(12)
+          .border({ width: 0.5, color: this.palette.dangerBorder })
+          .opacity(this.isBusy() ? 0.55 : 1)
+          .enabled(!this.isBusy())
+          .onClick((): void => {
+            void this.handleDecline();
+          });
+
+          Row({ space: 8 }) {
+            if (this.submittingAction === 'allow') {
+              TurnDots({
+                color: this.palette.primaryInk,
+                dotGridSize: 14,
+                reduceMotion: this.store.reduceMotion,
+              });
+            }
+            Text(this.submittingAction === 'allow' ? this.strings.discAllowing : this.strings.discAllow)
+              .fontSize(scaledFont(KettuType.button.size, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.primaryInk)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
+          }
+          .layoutWeight(1)
+          .height(46)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(VerticalAlign.Center)
+          .backgroundColor(this.palette.primaryBg)
+          .borderRadius(12)
+          .opacity(this.canAllow() || this.submittingAction === 'allow' ? 1 : 0.45)
+          .enabled(this.canAllow())
+          .onClick((): void => {
+            void this.handleAllow();
+          });
         }
-        .layoutWeight(1)
-        .height(46)
+        .width('100%');
+
+        Row() {
+          Text(this.strings.discLater)
+            .fontSize(scaledFont(14, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink2);
+        }
+        .width('100%')
+        .height(40)
         .justifyContent(FlexAlign.Center)
         .alignItems(VerticalAlign.Center)
+        .borderRadius(10)
         .backgroundColor(this.palette.subtle)
-        .borderRadius(12)
-        .opacity(this.isBusy() ? 0.55 : 1)
+        .opacity(this.isBusy() ? 0.45 : 1)
         .enabled(!this.isBusy())
         .onClick((): void => {
-          void this.handleDecline();
-        });
-
-        Row({ space: 8 }) {
-          if (this.submittingAction === 'allow') {
-            TurnDots({
-              color: this.palette.primaryInk,
-              dotGridSize: 14,
-              reduceMotion: this.store.reduceMotion,
-            });
-          }
-          Text(this.submittingAction === 'allow' ? this.strings.discAllowing : this.strings.discAllow)
-            .fontSize(scaledFont(KettuType.button.size, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.primaryInk)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis });
-        }
-        .layoutWeight(1)
-        .height(46)
-        .justifyContent(FlexAlign.Center)
-        .alignItems(VerticalAlign.Center)
-        .backgroundColor(this.palette.primaryBg)
-        .borderRadius(12)
-        .opacity(this.canAllow() || this.submittingAction === 'allow' ? 1 : 0.45)
-        .enabled(this.canAllow())
-        .onClick((): void => {
-          void this.handleAllow();
+          this.onDismiss();
         });
       }
       .width('100%')

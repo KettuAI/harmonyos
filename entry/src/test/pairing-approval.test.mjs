@@ -265,12 +265,29 @@ test('AppStore wires pendingDiscovery on connect, live events, PairGroup batchin
   const afterPendingCount = rpcCalls.filter((c) => c.method === 'remote.pendingDiscovery').length;
   assert.ok(afterPendingCount > beforePendingCount, 'connected() must fetch remote.pendingDiscovery');
 
-  // Disconnect cleanup clears host requests immediately.
+  // Dismissing the approval sheet retains the request for the top banner without sending decline.
   await store.handleDiscoveryEvent('host-a', confirmEvent(9, { deviceConfirmed: true }));
   assert.equal(store.pendingPairingCount, 1);
+  assert.equal(store.pairingRequestDismissed, false);
+  const answerCountBeforeDismiss = rpcCalls.filter((c) => c.method === 'remote.answerDiscovery').length;
+  store.dismissPairingRequestSheet();
+  assert.equal(store.pairingRequestDismissed, true);
+  assert.equal(store.pendingPairingCount, 1);
+  assert.notEqual(store.frontPairingRequest, null);
+  assert.equal(rpcCalls.filter((c) => c.method === 'remote.answerDiscovery').length, answerCountBeforeDismiss);
+
+  // Reopening from the banner restores visibility.
+  store.reopenPairingRequestSheet();
+  assert.equal(store.pairingRequestDismissed, false);
+  assert.notEqual(store.frontPairingRequest, null);
+
+  // Disconnect cleanup clears both the request and dismissed state immediately.
+  store.dismissPairingRequestSheet();
+  assert.equal(store.pairingRequestDismissed, true);
   store.clearHostPairingRequests('host-a');
   assert.equal(store.frontPairingRequest, null);
   assert.equal(store.pendingPairingCount, 0);
+  assert.equal(store.pairingRequestDismissed, false);
 });
 
 test('SecurityLockModel approvalAuthDecision strictly gates enrolled and real devices with emulator fallback', () => {
@@ -292,7 +309,8 @@ test('SecurityLockModel approvalAuthDecision strictly gates enrolled and real de
 test('HarmonyOS ArkUI sheets, Index, SecurityLockStore, and Strings uphold design and security invariants', () => {
   const indexSrc = readMain('ets/pages/Index.ets');
   assert.match(indexSrc, /import \{ PairingRequestSheet \} from '\.\.\/components\/PairingRequestSheet'/);
-  assert.match(indexSrc, /if \(this\.store\.frontPairingRequest !== null && !this\.security\.locked\)/);
+  assert.match(indexSrc, /if \(this\.store\.frontPairingRequest !== null && !this\.store\.pairingRequestDismissed && !this\.security\.locked\)/);
+  assert.match(indexSrc, /this\.store\.dismissPairingRequestSheet\(\)/);
   assert.match(indexSrc, /PairingRequestSheet\(/);
   assert.ok(
     indexSrc.indexOf('this.PairingRequestOverlay(this.store.frontPairingRequest)') <
@@ -306,6 +324,12 @@ test('HarmonyOS ArkUI sheets, Index, SecurityLockStore, and Strings uphold desig
   assert.match(sheetSrc, /securityLock\.confirmIdentity\(/, 'Must gate Allow on HarmonyOS biometric/PIN auth');
   assert.match(sheetSrc, /formatDiscoveryCode\(/, 'Must format 6-digit code as XXX XXX');
   assert.match(sheetSrc, /MAX_DISCOVERY_DEVICE_NAME_LENGTH/, 'Must enforce 64-char device name cap');
+  assert.match(sheetSrc, /discOneWayNotice/, 'Must display D4 one-way authorization notice');
+  assert.match(sheetSrc, /discLater/, 'Must expose Later dismiss action');
+  assert.match(sheetSrc, /this\.onDismiss\(\)/, 'Later action must trigger onDismiss callback');
+
+  const hostsSrc = readMain('ets/pages/HostsView.ets');
+  assert.match(hostsSrc, /reopenPairingRequestSheet\(\)/, 'Computers top banner must reopen dismissed approval sheet');
 
   const dotsSrc = readMain('ets/components/TurnDots.ets');
   assert.match(dotsSrc, /for \(let index = 0; index < 9; index\+\+\)/, 'TurnDots must draw a 3x3 dot matrix');
@@ -322,7 +346,11 @@ test('HarmonyOS ArkUI sheets, Index, SecurityLockStore, and Strings uphold desig
     'discCodeHintWaiting',
     'discDontAdd',
     'discAllow',
+    'discLater',
+    'discOneWayNotice',
     'discAuthPrompt',
+    'hostsPendingApprovalTitle',
+    'hostsPendingReview',
   ]) {
     const matches = stringsSrc.match(new RegExp(`\\b${key}:`, 'g')) ?? [];
     assert.equal(matches.length, 3, `Expected interface + EN + ZH entries for ${key}`);

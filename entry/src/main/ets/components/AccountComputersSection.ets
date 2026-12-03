@@ -13,6 +13,8 @@ import { sessionStrings } from '../theme/SessionStrings';
 import { KettuType, scaledFont } from '../theme/Typography';
 import { ConnectionMark } from './ConnectionMark';
 import { HostMarkTile, platformDisplayName } from './HostIcon';
+import { KettuIcon } from './KettuIcon';
+import { TurnDots } from './TurnDots';
 
 @Component
 export struct AccountComputersSection {
@@ -43,7 +45,7 @@ export struct AccountComputersSection {
   private statusLine(computer: AccountComputer): string {
     const os = platformDisplayName(this.platformRaw(computer));
     if (computer.state.kind === 'connect') {
-      return os.length > 0 ? `${this.strings.hostsOnline} · ${os}` : this.strings.hostsOnline;
+      return os.length > 0 ? `${this.strings.acctOnlineRegionHint} · ${os}` : this.strings.acctOnlineRegionHint;
     }
     if (computer.state.kind === 'remoteOff') {
       return this.strings.acctRemoteOff;
@@ -68,17 +70,44 @@ export struct AccountComputersSection {
                 .fontWeight(FontWeight.Regular)
                 .fontColor(this.palette.faint);
             }
+            Blank();
+            Row({ space: 5 }) {
+              if (this.devices.status === 'loading') {
+                TurnDots({
+                  color: this.palette.control,
+                  dotGridSize: 13,
+                  reduceMotion: this.store.reduceMotion,
+                });
+              } else {
+                KettuIcon({ icon: 'refresh', iconSize: 13, tint: this.palette.control });
+              }
+              Text(this.strings.acctRefresh)
+                .fontSize(scaledFont(KettuType.facts.size, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.devices.status === 'loading' ? this.palette.disabled : this.palette.control);
+            }
+            .padding({ left: 8, right: 4, top: 2, bottom: 2 })
+            .enabled(this.devices.status !== 'loading')
+            .accessibilityGroup(true)
+            .accessibilityText(this.strings.acctRefresh)
+            .onClick(() => {
+              if (this.devices.status !== 'loading') {
+                void this.store.refreshDevices();
+              }
+            });
           }
           .width('100%')
-          .padding({ left: 14, right: 14, bottom: 7 });
+          .alignItems(VerticalAlign.Center)
+          .padding({ left: 14, right: 10, bottom: 7 });
 
           Column() {
             if (this.devices.status === 'loading') {
               Row({ space: 10 }) {
-                LoadingProgress()
-                  .width(18)
-                  .height(18)
-                  .color(this.palette.ink3);
+                TurnDots({
+                  color: this.palette.ink3,
+                  dotGridSize: 16,
+                  reduceMotion: this.store.reduceMotion,
+                });
                 Text(sessionStrings(this.strings.language).loading)
                   .fontSize(scaledFont(14, this.store.textSizeIndex))
                   .fontColor(this.palette.ink3);

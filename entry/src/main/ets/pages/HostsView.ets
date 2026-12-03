@@ -2,8 +2,22 @@
 // Online and Offline grouped hairline cards, OS system tiles, live connection route & session
 // activity, optional load bars, subtle per-host actions & detail sheet, and Add a computer.
 
-import type { HostSignal, HostSummary, SessionSummary } from '@kettu/kit';
-import { localizedRegionName, RELAY_URL } from '@kettu/kit';
+import type {
+  HostRelayCapabilities,
+  HostRelayRoutePreference,
+  HostSignal,
+  HostSummary,
+  PendingPairingCard,
+  SessionSummary,
+} from '@kettu/kit';
+import {
+  effectiveHostRelayPreference,
+  formatHostRouteDisplay,
+  isDualRelayHost,
+  RELAY_URL,
+  safeOfficialRegionName,
+  sanitizeOfficialRegionLabel,
+} from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import {
   emptyRelaySnapshot,
@@ -20,6 +34,7 @@ import { ConnectionMark } from '../components/ConnectionMark';
 import { HostMarkTile, platformDisplayName } from '../components/HostIcon';
 import { KettuIcon } from '../components/KettuIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
+import { RemoteAccessPage } from './RemoteAccessPage';
 
 interface HostRowStats {
   running: number;
@@ -56,24 +71,42 @@ function formatRelayName(
   host: HostSummary,
   regions: RelayRegionSnapshot,
   strings: KettuStrings,
+  caps?: HostRelayCapabilities,
 ): string {
-  const rows: RelayRegionRow[] = regions.rows.concat(regions.ownRows);
-  if (host.relayOrigin !== undefined && host.relayOrigin.length > 0) {
-    for (let i = 0; i < rows.length; i++) {
-      const row = rows[i];
-      if (row.origin === host.relayOrigin) {
-        if (row.origin === RELAY_URL && row.state !== 'own') {
-          return strings.hostsRelayLabel;
-        }
-        const name = localizedRegionName(row.name, row.names, strings.language === 'zh-CN' ? 'zh-cn' : 'en');
-        return strings.hostsRelayRegion.replace('%s', name);
+  const origin = host.relayOrigin ?? '';
+  const isOwn = origin.length > 0 && (
+    (caps !== undefined && caps.ownOrigin !== null && caps.ownOrigin === origin) ||
+    regions.ownRows.some((row: RelayRegionRow): boolean => row.origin === origin)
+  );
+  if (isOwn) {
+    return strings.hostsRouteOwnBadge;
+  }
+  if (origin.length > 0) {
+    if (origin === RELAY_URL) {
+      return strings.hostsRouteOfficialRegionBadge.replace('%s', strings.connMainRelay);
+    }
+    for (let i = 0; i < regions.rows.length; i++) {
+      const row = regions.rows[i];
+      if (row.state !== 'own' && row.origin === origin) {
+        const cleanName = safeOfficialRegionName(
+          row.name,
+          row.names,
+          strings.language,
+          row.origin,
+          strings.connMainRelay,
+          strings.hostsRouteOfficialBadge,
+        );
+        return cleanName === strings.hostsRouteOfficialBadge
+          ? strings.hostsRouteOfficialBadge
+          : strings.hostsRouteOfficialRegionBadge.replace('%s', cleanName);
       }
     }
   }
-  if (host.relayRegion !== undefined && host.relayRegion.length > 0) {
-    return strings.hostsRelayRegion.replace('%s', host.relayRegion);
+  const safeRegion = sanitizeOfficialRegionLabel(host.relayRegion, '');
+  if (safeRegion.length > 0) {
+    return strings.hostsRouteOfficialRegionBadge.replace('%s', safeRegion);
   }
-  return strings.hostsRelayLabel;
+  return strings.hostsRouteOfficialBadge;
 }
 
 function computeHostStats(store: AppStore, hostId: string): HostRowStats {
@@ -240,6 +273,8 @@ struct ComputerRowItem {
   @Prop projectCount: number = 0;
   @Prop totalSessionCount: number = 0;
   @Prop connectionText: string = '';
+  @Prop routeBadgeText: string = '';
+  @Prop isDualRelay: boolean = false;
   @Prop textSizeIndex: number = 2;
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
@@ -355,19 +390,29 @@ struct ComputerRowItem {
             .margin({ top: 1 });
         }
 
-        // Row 3: Connection status dot + route / failure reason
-        Row({ space: 7 }) {
+        // Row 3: Connection status dot + route badge + dual-relay hint
+        Row({ space: 6 }) {
           ConnectionMark({
             signal: this.signal(),
             palette: this.palette,
             dotSize: 8,
           });
-          Text(this.connectionText)
-            .fontSize(scaledFont(13.5, this.textSizeIndex))
+          Text(this.routeBadgeText.length > 0 ? this.routeBadgeText : this.connectionText)
+            .fontSize(scaledFont(13, this.textSizeIndex))
+            .fontWeight(this.isConnected() ? FontWeight.Medium : FontWeight.Regular)
             .fontColor(this.isAway() ? this.palette.ink3 : this.palette.ink2)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1);
+            .flexShrink(1);
+          if (this.isConnected() && this.isDualRelay) {
+            Text(this.strings.hostsDualRelaySubtitle)
+              .fontSize(scaledFont(11, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.primaryInk)
+              .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+              .backgroundColor(this.palette.primaryBg)
+              .borderRadius(999);
+          }
         }
         .width('100%')
         .alignItems(VerticalAlign.Center)
@@ -495,6 +540,7 @@ export struct HostsView {
   @Prop palette: ThemePalette;
   @Prop isDark: boolean = false;
   @Prop strings: KettuStrings;
+  @Link remoteAccessHostId: string;
   onBack: () => void = () => {};
 
   @State detailOpen: boolean = false;
@@ -536,7 +582,62 @@ export struct HostsView {
 
   private hostKey(host: HostSummary): string {
     const stats = computeHostStats(this.store, host.id);
-    return `${host.id}/${host.name}/${host.connection}/${host.signal ?? ''}/${host.connectionReason ?? ''}/${host.latencyMs ?? ''}/${host.relayOrigin ?? ''}/${host.relayRegion ?? ''}/${host.cpuPercent ?? ''}/${host.memoryPercent ?? ''}/${stats.running}/${stats.needsYou}/${stats.projects}/${stats.totalSessions}`;
+    const caps = this.store.hostRelayCapabilities(host.id);
+    return `${host.id}/${host.name}/${host.connection}/${host.signal ?? ''}/${host.connectionReason ?? ''}/${host.latencyMs ?? ''}/${host.relayOrigin ?? ''}/${host.relayRegion ?? ''}/${host.relayPreference ?? 'auto'}/${caps.hasOfficial}/${caps.hasOwn}/${host.cpuPercent ?? ''}/${host.memoryPercent ?? ''}/${stats.running}/${stats.needsYou}/${stats.projects}/${stats.totalSessions}/${this.strings.language}`;
+  }
+
+  private routeBadgeForHost(host: HostSummary): string {
+    const copy = sessionStrings(this.strings.language);
+    const caps = this.store.hostRelayCapabilities(host.id);
+    const display = formatHostRouteDisplay(host, this.regions.rows, this.regions.ownRows, caps, {
+      language: this.strings.language,
+      direct: this.strings.hostsRouteDirectBadge,
+      officialBadge: this.strings.hostsRouteOfficialBadge,
+      officialRegionBadge: this.strings.hostsRouteOfficialRegionBadge,
+      ownBadge: this.strings.hostsRouteOwnBadge,
+      mainRelay: this.strings.connMainRelay,
+      connecting: copy.connecting,
+      reconnecting: copy.reconnecting,
+      offline: this.strings.connectionOffline,
+      unreachable: this.strings.connStatusUnreachable,
+      removed: copy.removed,
+      updateClient: copy.updateClient,
+      updateHost: copy.updateHost,
+      otherAccount: copy.otherAccount,
+      lanHost: this.strings.hostsLanHost,
+    });
+    return display.badge;
+  }
+
+  private channelsLabel(hostId: string): string {
+    const caps = this.store.hostRelayCapabilities(hostId);
+    if (caps.hasOfficial && caps.hasOwn) {
+      return caps.ownPinned ? this.strings.hostChannelsDualPinned : this.strings.hostChannelsDual;
+    }
+    if (caps.hasOfficial) {
+      return this.strings.hostChannelsOfficial;
+    }
+    if (caps.hasOwn) {
+      return caps.ownPinned ? this.strings.hostChannelsOwnPinned : this.strings.hostChannelsOwn;
+    }
+    return this.strings.hostChannelsDirectOnly;
+  }
+
+  private routePreferenceDesc(pref: HostRelayRoutePreference): string {
+    if (pref === 'own') {
+      return this.strings.hostRoutePrefOwnDesc;
+    }
+    if (pref === 'official') {
+      return this.strings.hostRoutePrefOfficialDesc;
+    }
+    return this.strings.hostRoutePrefAutoDesc;
+  }
+
+  private pendingBannerSubtitle(card: PendingPairingCard): string {
+    const hostName = card.targets.length > 0 ? card.targets[0].hostName : '';
+    return this.strings.hostsPendingApprovalBody
+      .replace('{device}', card.device.name)
+      .replace('{host}', hostName);
   }
 
   private detailRouteLabel(host: HostSummary): string {
@@ -544,6 +645,28 @@ export struct HostsView {
       return this.strings.connectionDirect;
     }
     return this.connectionLabel(host);
+  }
+
+  @Builder
+  private RouteSegmentButton(hostId: string, pref: HostRelayRoutePreference, label: string, selected: boolean) {
+    Row() {
+      Text(label)
+        .fontSize(scaledFont(13, this.store.textSizeIndex))
+        .fontWeight(selected ? FontWeight.Medium : FontWeight.Regular)
+        .fontColor(selected ? this.palette.ink : this.palette.ink2)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis });
+    }
+    .layoutWeight(1)
+    .height(34)
+    .justifyContent(FlexAlign.Center)
+    .alignItems(VerticalAlign.Center)
+    .borderRadius(9)
+    .backgroundColor(selected ? this.palette.card : Color.Transparent)
+    .shadow(selected ? { radius: 4, color: '#1A000000', offsetY: 1 } : { radius: 0, color: Color.Transparent })
+    .onClick(() => {
+      this.store.setHostRelayPreference(hostId, pref);
+    });
   }
 
   @Styles
@@ -650,29 +773,68 @@ export struct HostsView {
           }
           .groupCard();
 
+          // Per-host 3-way relay route preference segmented control on dual-relay hosts (Auto / Prefer own / Official only)
+          if (isDualRelayHost(this.store.hostRelayCapabilities(this.inspectedHost()!.id))) {
+            Column({ space: 8 }) {
+              Text(this.strings.hostRoutePrefHeader)
+                .fontSize(scaledFont(KettuType.section.size, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink3)
+                .padding({ left: 6, right: 6 })
+                .width('100%');
+
+              Column({ space: 10 }) {
+                Row({ space: 3 }) {
+                  this.RouteSegmentButton(
+                    this.inspectedHost()!.id,
+                    'auto',
+                    this.strings.hostRoutePrefAuto,
+                    effectiveHostRelayPreference(this.inspectedHost()!.relayPreference) === 'auto',
+                  );
+                  this.RouteSegmentButton(
+                    this.inspectedHost()!.id,
+                    'own',
+                    this.strings.hostRoutePrefOwn,
+                    effectiveHostRelayPreference(this.inspectedHost()!.relayPreference) === 'own',
+                  );
+                  this.RouteSegmentButton(
+                    this.inspectedHost()!.id,
+                    'official',
+                    this.strings.hostRoutePrefOfficial,
+                    effectiveHostRelayPreference(this.inspectedHost()!.relayPreference) === 'official',
+                  );
+                }
+                .width('100%')
+                .padding(3)
+                .backgroundColor(this.palette.subtle)
+                .borderRadius(12);
+
+                Text(this.routePreferenceDesc(effectiveHostRelayPreference(this.inspectedHost()!.relayPreference)))
+                  .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                  .lineHeight(scaledFont(18, this.store.textSizeIndex))
+                  .fontColor(this.palette.ink3)
+                  .width('100%');
+              }
+              .width('100%')
+              .padding({ left: 12, right: 12, top: 12, bottom: 12 })
+              .groupCard();
+            }
+            .width('100%');
+          }
+
           // System & connection details card
           Column() {
             DetailInfoRowItem({
-              label: this.strings.hostsSystemLabel,
-              value: platformDisplayName(this.inspectedHost()!.platform) || this.inspectedHost()!.platform,
+              label: this.strings.hostsRouteLabel,
+              value: this.detailRouteLabel(this.inspectedHost()!),
               mono: false,
               textSizeIndex: this.store.textSizeIndex,
               palette: this.palette,
             });
-            if (this.inspectedHost()!.version.length > 0) {
-              Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
-              DetailInfoRowItem({
-                label: this.strings.hostsVersionLabel,
-                value: this.inspectedHost()!.version,
-                mono: true,
-                textSizeIndex: this.store.textSizeIndex,
-                palette: this.palette,
-              });
-            }
             Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
             DetailInfoRowItem({
-              label: this.strings.hostsRouteLabel,
-              value: this.detailRouteLabel(this.inspectedHost()!),
+              label: this.strings.hostChannelsLabel,
+              value: this.channelsLabel(this.inspectedHost()!.id),
               mono: false,
               textSizeIndex: this.store.textSizeIndex,
               palette: this.palette,
@@ -697,8 +859,107 @@ export struct HostsView {
                 palette: this.palette,
               });
             }
+            Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
+            DetailInfoRowItem({
+              label: this.strings.hostDeviceNameLabel,
+              value: this.store.effectiveDeviceName(),
+              mono: false,
+              textSizeIndex: this.store.textSizeIndex,
+              palette: this.palette,
+            });
+            Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
+            DetailInfoRowItem({
+              label: this.strings.hostsSystemLabel,
+              value: platformDisplayName(this.inspectedHost()!.platform) || this.inspectedHost()!.platform,
+              mono: false,
+              textSizeIndex: this.store.textSizeIndex,
+              palette: this.palette,
+            });
+            if (this.inspectedHost()!.version.length > 0) {
+              Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
+              DetailInfoRowItem({
+                label: this.strings.hostsVersionLabel,
+                value: this.inspectedHost()!.version,
+                mono: true,
+                textSizeIndex: this.store.textSizeIndex,
+                palette: this.palette,
+              });
+            }
           }
           .groupCard();
+
+          // Remote access management & update pairing info actions
+          Column() {
+            if (this.inspectedHost()!.connection !== 'offline') {
+              Row({ space: 12 }) {
+                Stack() {
+                  KettuIcon({ icon: 'sliders', iconSize: 19, tint: this.palette.control });
+                }
+                .width(24);
+                Column({ space: 2 }) {
+                  Text(this.strings.hostRemoteAccessRow)
+                    .fontSize(scaledFont(15.5, this.store.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.ink);
+                  Text(this.strings.hostRemoteAccessSub)
+                    .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink3)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis });
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1);
+                KettuIcon({ icon: 'chevron-right', iconSize: 16, tint: this.palette.faint });
+              }
+              .width('100%')
+              .padding({ left: 14, right: 14, top: 13, bottom: 13 })
+              .stateStyles({
+                pressed: { .backgroundColor(this.palette.hover) },
+                normal: { .backgroundColor(Color.Transparent) },
+              })
+              .onClick(() => {
+                const target = this.inspectedHost();
+                if (target !== undefined) {
+                  this.detailOpen = false;
+                  this.remoteAccessHostId = target.id;
+                }
+              });
+
+              Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 50 });
+            }
+
+            Row({ space: 12 }) {
+              Stack() {
+                KettuIcon({ icon: 'link', iconSize: 19, tint: this.palette.iconInk });
+              }
+              .width(24);
+              Text(this.strings.hostUpdatePairing)
+                .fontSize(scaledFont(15.5, this.store.textSizeIndex))
+                .fontColor(this.palette.ink)
+                .layoutWeight(1);
+              KettuIcon({ icon: 'chevron-right', iconSize: 16, tint: this.palette.faint });
+            }
+            .width('100%')
+            .padding({ left: 14, right: 14, top: 13, bottom: 13 })
+            .stateStyles({
+              pressed: { .backgroundColor(this.palette.hover) },
+              normal: { .backgroundColor(Color.Transparent) },
+            })
+            .onClick(() => {
+              this.detailOpen = false;
+              this.store.openPairingSheet();
+            });
+          }
+          .groupCard();
+
+          // D4 one-way pairing disclosure note (never offers reverse-pair shortcut)
+          Text(this.strings.hostOneWayNote.replace(/\{host\}/g, this.inspectedHost()!.name))
+            .fontSize(scaledFont(12, this.store.textSizeIndex))
+            .lineHeight(scaledFont(17, this.store.textSizeIndex))
+            .fontColor(this.palette.faint)
+            .textAlign(TextAlign.Center)
+            .padding({ left: 12, right: 12 })
+            .width('100%');
 
           // Reconnect action when offline
           if (this.inspectedHost()!.connection === 'offline') {
@@ -865,12 +1126,24 @@ export struct HostsView {
       return this.strings.connectionDirect;
     }
     if (host.connection === 'relay') {
-      return formatRelayName(host, this.regions, this.strings);
+      return formatRelayName(host, this.regions, this.strings, this.store?.hostRelayCapabilities(host.id));
     }
     return this.strings.connectionOffline;
   }
 
   build() {
+    if (this.remoteAccessHostId.length > 0) {
+      RemoteAccessPage({
+        store: this.store,
+        hostId: this.remoteAccessHostId,
+        palette: this.palette,
+        isDark: this.isDark,
+        strings: this.strings,
+        onBack: () => {
+          this.remoteAccessHostId = '';
+        },
+      });
+    } else {
     Stack() {
       Column({ space: 0 }) {
         PageTitleBar({
@@ -893,6 +1166,52 @@ export struct HostsView {
 
         Scroll() {
           Column({ space: 20 }) {
+            // Top pending pairing approval banner (reopens PairingRequestSheet when tapped)
+            if (this.store.frontPairingRequest !== null) {
+              Row({ space: 12 }) {
+                Stack({ alignContent: Alignment.Center }) {
+                  KettuIcon({ icon: 'shield', iconSize: 18, tint: this.palette.att });
+                }
+                .width(34)
+                .height(34)
+                .borderRadius(10)
+                .backgroundColor(this.palette.card);
+
+                Column({ space: 2 }) {
+                  Text(this.strings.hostsPendingApprovalTitle.replace('{count}', String(Math.max(1, this.store.pendingPairingCount))))
+                    .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor(this.palette.ink)
+                    .maxLines(1);
+                  Text(this.pendingBannerSubtitle(this.store.frontPairingRequest))
+                    .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink2)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis });
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1);
+
+                Text(this.strings.hostsPendingReview)
+                  .fontSize(scaledFont(13, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.att)
+                  .padding({ left: 11, right: 11, top: 6, bottom: 6 })
+                  .backgroundColor(this.palette.card)
+                  .borderRadius(999)
+                  .border({ width: 0.5, color: this.palette.attRing });
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+              .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+              .backgroundColor(this.palette.attTint)
+              .borderRadius(16)
+              .border({ width: 0.75, color: this.palette.attRing })
+              .onClick(() => {
+                this.store.reopenPairingRequestSheet();
+              });
+            }
+
             // Host storage warning banner, if any
             if (this.store.hostStorageError) {
               Row({ space: 10 }) {
@@ -934,6 +1253,8 @@ export struct HostsView {
                       projectCount: computeHostStats(this.store, host.id).projects,
                       totalSessionCount: computeHostStats(this.store, host.id).totalSessions,
                       connectionText: this.connectionLabel(host),
+                      routeBadgeText: this.routeBadgeForHost(host),
+                      isDualRelay: isDualRelayHost(this.store.hostRelayCapabilities(host.id)),
                       textSizeIndex: this.store.textSizeIndex,
                       palette: this.palette,
                       strings: this.strings,
@@ -978,6 +1299,8 @@ export struct HostsView {
                       projectCount: computeHostStats(this.store, host.id).projects,
                       totalSessionCount: computeHostStats(this.store, host.id).totalSessions,
                       connectionText: this.connectionLabel(host),
+                      routeBadgeText: this.routeBadgeForHost(host),
+                      isDualRelay: isDualRelayHost(this.store.hostRelayCapabilities(host.id)),
                       textSizeIndex: this.store.textSizeIndex,
                       palette: this.palette,
                       strings: this.strings,
@@ -1065,7 +1388,7 @@ export struct HostsView {
         .width(0)
         .height(0)
         .bindSheet($$this.detailOpen, this.HostDetailSheet, {
-          height: SheetSize.MEDIUM,
+          height: SheetSize.LARGE,
           dragBar: true,
           backgroundColor: this.palette.desk,
           onDisappear: () => {
@@ -1080,5 +1403,6 @@ export struct HostsView {
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.desk);
+    }
   }
 }
