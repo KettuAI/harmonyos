@@ -12,11 +12,12 @@ import { currentCryptoPrimitives } from '../crypto/Primitives';
 import { EncryptedChannel } from './Channel';
 import type { ChannelMessage } from './Channel';
 import { DISCOVER_PROLOGUE, pairCode, pairCommit } from './Discovery';
-import type { AccountHost } from './AccountDevices';
+import type { AccountHost, AccountHostRelay } from './AccountDevices';
 import { HostClosedError, dialRelays } from './RelayDial';
 import type { RelayAttempt, RelayEndpoint } from './RelayDial';
 import { parseHostWelcome } from './HostConnection';
 import { RELAY_STAGGER_MS, RELAY_URL, trustedRelay } from './Relay';
+import { isValidPin, pinnedTarget } from './RelayPin';
 import type { PairedHost } from './HostConnection';
 import type { HelloMessage } from './ProtocolTypes';
 import type { CancelSignal, FrameTransport, TransportDialer } from '../transport/Transport';
@@ -249,10 +250,14 @@ export class AccountPairing {
           continue;
         }
         if (value?.['type'] !== 'welcome') continue;
+        const officialUrls = this.host.relays.filter((url: string): boolean => trustedRelay(url, RELAY_URL));
+        if (officialUrls.length === 0) {
+          officialUrls.push(RELAY_URL);
+        }
         const endpoint: PairedHost = {
           id: this.host.publicKey, hostKey: this.host.publicKey, name: this.host.name,
           platform: this.host.platform, version: '', route: 'relay', addresses: [],
-          relay: { id: this.host.relayId, urls: this.host.relays.slice() }, lastRelay: opened.origin,
+          relay: { id: this.host.relayId, urls: officialUrls }, lastRelay: opened.origin,
         };
         return this.added(parseHostWelcome(message.value, endpoint));
       }
@@ -440,15 +445,24 @@ export async function dialAccountHost(
   const timeout = options.timeout ?? 15000;
   const stagger = options.stagger ?? RELAY_STAGGER_MS;
   const endpoints: RelayEndpoint[] = [];
-  for (let i = 0; i < host.relays.length; i++) {
-    const origin = host.relays[i];
+  const sourceNodes: AccountHostRelay[] = host.relayEndpoints !== undefined && host.relayEndpoints.length > 0
+    ? host.relayEndpoints
+    : host.relays.map((url: string): AccountHostRelay => ({ url }));
+  for (let i = 0; i < sourceNodes.length; i++) {
+    const node = sourceNodes[i];
+    const origin = node.url;
+    if (endpoints.some((ep: RelayEndpoint): boolean => ep.origin === origin)) {
+      continue;
+    }
     if (trustedRelay(origin, RELAY_URL)) {
       endpoints.push({ origin, pin: null, sendsToken: true });
-    } else {
-      const pin = options.getRelayPin?.(origin) ?? null;
-      if (pin !== null) {
-        endpoints.push({ origin, pin, sendsToken: true });
+    } else if (options.getRelayPin !== undefined) {
+      const verifiedPin = options.getRelayPin(origin);
+      if (verifiedPin !== null && (node.pin === undefined || node.pin === verifiedPin)) {
+        endpoints.push({ origin, pin: verifiedPin, sendsToken: true });
       }
+    } else if (node.pin !== undefined && isValidPin(node.pin) && pinnedTarget(origin) !== null) {
+      endpoints.push({ origin, pin: node.pin, sendsToken: true });
     }
   }
   if (endpoints.length === 0) throw new AccountPairingUnreached('unreachable');
@@ -468,6 +482,7 @@ export async function dialAccountHost(
         dialer.dialRelay(endpoint.origin, host.relayId, usedToken, undefined, undefined, {
           timeoutMs: timeout,
           signal,
+          officialPin: endpoint.pin ?? undefined,
         }),
       attempted: options.onRelayAttempted,
     });

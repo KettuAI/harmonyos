@@ -863,3 +863,64 @@ test('manual relay switch to a slower node is not cancelled by faster non-prefer
   await until(() => f.connected.length === 2);
   assert.equal(f.current.path, sh);
 });
+
+test('unrelated global relay preference does not freeze host optimization or churn healthy standby', async t => {
+  // 1) Host A on slow relay must still migrate to faster hk when global preference names Computer B's own relay.
+  const hk = 'https://hk.relay.kettu.sh';
+  const f = await fixture(t, { handshakeDelay: { [RELAY_URL]: 120 } });
+  assert.equal(f.current.path, RELAY_URL);
+  f.available.push(hk);
+  f.preferred = 'https://computer-b-own.example';
+  f.link.relayChanged();
+  await until(() => f.connected.length === 2);
+  assert.equal(f.current.path, hk);
+
+  // 2) Host on direct LAN with healthy standby must NOT rotate/close standby for unrelated or matching preferences.
+  const f2 = await fixture(t, { direct: true, handshakeDelay: { [RELAY_URL]: 100 } });
+  await until(() => f2.link.standby?.isStandby);
+  const initialStandby = f2.standby;
+  const dialsBefore = f2.dials.length;
+  f2.preferred = 'https://computer-b-own.example';
+  f2.link.relayChanged();
+  await delay(30);
+  assert.equal(f2.standby, initialStandby);
+  assert.equal(initialStandby.closed, false);
+  assert.equal(f2.dials.length, dialsBefore);
+
+  // Same origin as current standby also does not rotate standby.
+  f2.preferred = RELAY_URL;
+  f2.link.relayChanged();
+  await delay(30);
+  assert.equal(f2.standby, initialStandby);
+  assert.equal(initialStandby.closed, false);
+
+  // Only when the per-host preference is non-null AND differs from standby origin does standby rotate.
+  f2.available.push(hk);
+  f2.preferred = hk;
+  f2.link.relayChanged();
+  await until(() => f2.link.standby?.isStandby && f2.standby !== initialStandby);
+  assert.equal(initialStandby.closed, true);
+  assert.equal(f2.standby.path, hk);
+});
+
+test('per-host relayPreference (own / official / auto) steers dual-relay routing cleanly', async t => {
+  const ownUrl = 'https://own.example';
+  const hk = 'https://hk.relay.kettu.sh';
+  const f = await fixture(t, { handshakeDelay: { [ownUrl]: 80, [RELAY_URL]: 5 } });
+  // Attach own relay to host via relay.own channel message.
+  await f.publish({ type: 'relay.own', own: { url: ownUrl } });
+  await until(() => f.connected.length === 2);
+  f.available.push(ownUrl, hk);
+
+  // Switching per-host preference to 'own' moves to slower own relay even while official is faster.
+  f.link.setRelayPreference('own');
+  await until(() => f.connected.length === 3);
+  assert.equal(f.current.path, ownUrl);
+
+  // Switching per-host preference to 'official' moves off own relay to official even if own is fast.
+  f.handshakeDelay[ownUrl] = 0;
+  f.handshakeDelay[RELAY_URL] = 40;
+  f.link.setRelayPreference('official');
+  await until(() => f.connected.length === 4);
+  assert.notEqual(f.current.path, ownUrl);
+});

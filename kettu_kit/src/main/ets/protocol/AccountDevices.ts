@@ -4,10 +4,19 @@
 import { decodeBase64Url } from '../crypto/BaseEncoding';
 import type { ListedClient } from './AccountClient';
 import { isComputerClient } from './AccountClient';
-import { parseRelayHosts } from './Relay';
+import type { PairedHost } from './HostConnection';
+import type { HostRelay } from './ProtocolTypes';
+import { isRelayHostId, parseRelayHosts, RELAY_URL, trustedRelay } from './Relay';
+import { ownRelayEndpoint } from './RelayRegions';
 
 /** How long a computer that last used the account counts as on, in milliseconds. */
 export const ACCOUNT_ACTIVE_WINDOW_MS = 5 * 60 * 1000;
+
+/** One verified relay node returned from account discovery, preserving optional SPKI pin. */
+export interface AccountHostRelay {
+  url: string;
+  pin?: string;
+}
 
 /** A computer of the account this device may pair with, with the relays that listed it. */
 export interface AccountHost {
@@ -19,6 +28,8 @@ export interface AccountHost {
   platform: string;
   /** The relays that listed it, in the order to try them. */
   relays: string[];
+  /** Verified relay endpoints (preserving optional SPKI pins for bare-IP nodes) in dial order. */
+  relayEndpoints?: AccountHostRelay[];
 }
 
 /** What this device needs of a paired host to merge: its key, its name, its account tag. */
@@ -76,13 +87,15 @@ function rankOf(state: AccountComputerState): number {
  * `unavailable` when no relay answered at all.
  */
 export async function collectAccountHosts(
-  relays: string[],
+  relays: ReadonlyArray<string | AccountHostRelay>,
   token: string,
   pairedKeys: string[],
   fetch: HostsFetch
 ): Promise<AccountHostsResult> {
   const answers: ({ hosts: AccountHost[] | null; refused: boolean; index: number })[] =
-    await Promise.all(relays.map(async (origin: string, index: number) => {
+    await Promise.all(relays.map(async (entry: string | AccountHostRelay, index: number) => {
+      const origin = typeof entry === 'string' ? entry : entry.url;
+      const pin = typeof entry === 'string' ? undefined : entry.pin;
       const response = await fetch(origin, token).catch((): null => null);
       if (response === null) {
         return { hosts: null, refused: false, index };
@@ -100,10 +113,17 @@ export async function collectAccountHosts(
       if (rows === null) {
         return { hosts: null, refused: false, index };
       }
-      const origin2 = origin;
-      const hosts: AccountHost[] = rows.map((row) => ({
-        relayId: row.id, publicKey: row.key, name: row.name, platform: row.platform, relays: [origin2],
-      }));
+      const hosts: AccountHost[] = rows.map((row): AccountHost => {
+        const endpoint: AccountHostRelay = pin !== undefined ? { url: origin, pin } : { url: origin };
+        return {
+          relayId: row.id,
+          publicKey: row.key,
+          name: row.name,
+          platform: row.platform,
+          relays: [origin],
+          relayEndpoints: [endpoint],
+        };
+      });
       return { hosts, refused: false, index };
     }));
   if (!answers.some((answer) => answer.hosts !== null)) {
@@ -125,6 +145,13 @@ export async function collectAccountHosts(
       if (existing !== undefined) {
         if (!existing.relays.includes(host.relays[0])) {
           existing.relays.push(host.relays[0]);
+          const nextEndpoint = host.relayEndpoints !== undefined && host.relayEndpoints.length > 0
+            ? host.relayEndpoints[0]
+            : { url: host.relays[0] };
+          if (existing.relayEndpoints === undefined) {
+            existing.relayEndpoints = [{ url: existing.relays[0] }];
+          }
+          existing.relayEndpoints.push(nextEndpoint);
         }
         continue;
       }
@@ -133,6 +160,80 @@ export async function collectAccountHosts(
     }
   }
   return { kind: 'listed', hosts: order.map((id) => byId.get(id) as AccountHost) };
+}
+
+export interface HealedHostResult {
+  host: PairedHost;
+  changed: boolean;
+}
+
+/**
+ * Computes updated official relay metadata for an already-paired offline host matched by
+ * same-account discovery (`publicKey === saved.hostKey`), preserving any owner-hosted relay.
+ */
+export function healPairedHostRelay(saved: PairedHost, discovered: AccountHost): HealedHostResult | null {
+  if (decodeBase64Url(discovered.publicKey) === null || discovered.publicKey !== saved.hostKey) {
+    return null;
+  }
+  if (!isRelayHostId(discovered.relayId) || discovered.relays.length === 0) {
+    return null;
+  }
+  const officialUrls: string[] = [];
+  for (let i = 0; i < discovered.relays.length; i++) {
+    const url = discovered.relays[i];
+    if (trustedRelay(url, RELAY_URL) && !officialUrls.includes(url)) {
+      officialUrls.push(url);
+    }
+  }
+  if (saved.relay !== undefined) {
+    for (let i = 0; i < saved.relay.urls.length; i++) {
+      const url = saved.relay.urls[i];
+      if (trustedRelay(url, RELAY_URL) && !officialUrls.includes(url)) {
+        officialUrls.push(url);
+      }
+    }
+  }
+  if (officialUrls.length === 0) {
+    officialUrls.push(RELAY_URL);
+  }
+  const existingOwn = saved.relay !== undefined ? ownRelayEndpoint(saved.relay, RELAY_URL) : null;
+  const nextRelay: HostRelay = { id: discovered.relayId, urls: officialUrls };
+  if (existingOwn !== null) {
+    nextRelay.own = existingOwn.pin !== undefined
+      ? { url: existingOwn.url, pin: existingOwn.pin }
+      : { url: existingOwn.url };
+  }
+  const nextLastRelay = discovered.relays[0];
+  const prevRelay = saved.relay;
+  const sameUrls = prevRelay !== undefined &&
+    prevRelay.urls.length === nextRelay.urls.length &&
+    prevRelay.urls.every((u: string, i: number): boolean => u === nextRelay.urls[i]);
+  const sameOwn = (prevRelay?.own?.url ?? null) === (nextRelay.own?.url ?? null) &&
+    (prevRelay?.own?.pin ?? null) === (nextRelay.own?.pin ?? null);
+  const changed = prevRelay === undefined ||
+    prevRelay.id !== nextRelay.id ||
+    prevRelay.pin !== undefined ||
+    !sameUrls ||
+    !sameOwn ||
+    saved.lastRelay !== nextLastRelay;
+  const updated: PairedHost = {
+    id: saved.id,
+    hostKey: saved.hostKey,
+    name: saved.name,
+    platform: saved.platform,
+    version: saved.version,
+    route: saved.route,
+    addresses: saved.addresses,
+    relay: nextRelay,
+    lastRelay: nextLastRelay,
+  };
+  if (saved.account !== undefined) {
+    updated.account = saved.account;
+  }
+  if (saved.relayPreference !== undefined) {
+    updated.relayPreference = saved.relayPreference;
+  }
+  return { host: updated, changed };
 }
 
 /**

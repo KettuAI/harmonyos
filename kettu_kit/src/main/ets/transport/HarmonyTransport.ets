@@ -8,7 +8,7 @@ import type { BusinessError } from '@kit.BasicServicesKit';
 import { systemDateTime } from '@kit.BasicServicesKit';
 import { HostClosedError } from '../protocol/RelayDial';
 import { connectMessage, connectSocketPath, isRelayDrainMessage, MAX_RELAY_MESSAGE, RELAY_URL, relayRefusal, relaySocketUrl, trustedRelay } from '../protocol/Relay';
-import { certificateMatchesPin, isWebSocketUpgrade, literalAddress, parsePinnedHttpHead, pinnedTarget, PinnedTarget } from '../protocol/RelayPin';
+import { buildPinnedGetRequest, certificateMatchesPin, decodeChunkedBody, isValidPin, isWebSocketUpgrade, literalAddress, parsePinnedHttpHead, parsePinnedHttpResponseHead, pinnedTarget, PinnedTarget } from '../protocol/RelayPin';
 import { concatBytes, utf8Decode, utf8Encode } from '../crypto/BaseEncoding';
 import { currentCryptoPrimitives } from '../crypto/Primitives';
 import type { CancelSignal, DirectDialOptions, FrameTransport, RelayDialOptions, TransportDialer } from './Transport';
@@ -260,6 +260,104 @@ async function pinnedExchange(stream: PinnedSocket, target: PinnedTarget, path: 
       throw new Error('pinned relay closed mid-response');
     }
     buffer = concatBytes([buffer, more]);
+  }
+}
+
+export interface PinnedHttpResponse {
+  status: number;
+  body: string;
+  headers: Record<string, string>;
+}
+
+/**
+ * One-shot `GET` of `path` over a certificate-pinned HTTPS TLS stream (used for regional
+ * bare-IP discovery `/v1/hosts` and `/v1/regions` mirror fallback). Verifies SPKI pin before
+ * sending any request bytes and never follows redirects.
+ */
+export async function pinnedHttpGet(
+  origin: string,
+  path: string,
+  pin: string,
+  headers?: Record<string, string>,
+  timeoutMs: number = 10000
+): Promise<PinnedHttpResponse | null> {
+  const target = pinnedTarget(origin);
+  if (target === null || !isValidPin(pin)) {
+    return null;
+  }
+  let requestBytes: Uint8Array;
+  try {
+    requestBytes = buildPinnedGetRequest(target, path, headers);
+  } catch {
+    return null;
+  }
+  const stream = new PinnedSocket();
+  try {
+    return await stream.withDeadline(timeoutMs, async (): Promise<PinnedHttpResponse | null> => {
+      await stream.connect(target, pin, timeoutMs);
+      await stream.write(requestBytes);
+      let buffer = new Uint8Array(0);
+      for (;;) {
+        const head = parsePinnedHttpResponseHead(buffer);
+        if (head !== null) {
+          if (head.bodyStart > 16 * 1024) {
+            throw new Error('pinned relay header too large');
+          }
+          if (head.chunked) {
+            for (;;) {
+              const bodyBytes = decodeChunkedBody(buffer.subarray(head.bodyStart), 64 * 1024);
+              if (bodyBytes !== null) {
+                return { status: head.status, body: utf8Decode(bodyBytes), headers: head.headers };
+              }
+              if (buffer.length - head.bodyStart > 128 * 1024) {
+                throw new Error('pinned relay chunked body too large');
+              }
+              const more = await stream.read();
+              if (more.length === 0) {
+                throw new Error('pinned relay closed mid-chunked-response');
+              }
+              buffer = concatBytes([buffer, more]);
+            }
+          }
+          if (head.contentLength !== null) {
+            if (head.contentLength > 64 * 1024) {
+              throw new Error('pinned relay answer too large');
+            }
+            while (buffer.length < head.bodyStart + head.contentLength) {
+              const more = await stream.read();
+              if (more.length === 0) {
+                throw new Error('pinned relay closed mid-response');
+              }
+              buffer = concatBytes([buffer, more]);
+            }
+            const bodyBytes = buffer.subarray(head.bodyStart, head.bodyStart + head.contentLength);
+            return { status: head.status, body: utf8Decode(bodyBytes), headers: head.headers };
+          }
+          for (;;) {
+            if (buffer.length - head.bodyStart > 64 * 1024) {
+              throw new Error('pinned relay answer too large');
+            }
+            const more = await stream.read();
+            if (more.length === 0) {
+              return { status: head.status, body: utf8Decode(buffer.subarray(head.bodyStart)), headers: head.headers };
+            }
+            buffer = concatBytes([buffer, more]);
+          }
+        }
+        if (buffer.length > 16 * 1024) {
+          throw new Error('pinned relay answer unreadable');
+        }
+        const more = await stream.read();
+        if (more.length === 0) {
+          throw new Error('pinned relay closed before headers');
+        }
+        buffer = concatBytes([buffer, more]);
+      }
+    });
+  } catch {
+    return null;
+  } finally {
+    stream.close();
   }
 }
 
@@ -791,7 +889,7 @@ export class HarmonyTransportDialer implements TransportDialer {
     expectedPin?: string,
     options?: RelayDialOptions
   ): Promise<FrameTransport> {
-    const pin = expectedPin ?? this.pinOf?.(relayOrigin) ?? null;
+    const pin = expectedPin ?? this.pinOf?.(relayOrigin) ?? options?.officialPin ?? null;
     if (pin !== null) {
       // A pinned node takes the relay token only; the access token never leaves trusted domains.
       return PinnedRelayTransport.join(relayOrigin, hostId, pin, expectedPin === undefined ? token : null, onDrain, options);

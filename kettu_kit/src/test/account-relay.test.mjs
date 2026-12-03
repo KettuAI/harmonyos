@@ -25,7 +25,9 @@ import {
   encodeBase64Url,
   EncryptedChannel,
   fastestRegions,
+  healPairedHostRelay,
   HostClosedError,
+  isOwnRelay,
   isRelayDrainMessage,
   localizedRegionName,
   measureRoundTrips,
@@ -1212,4 +1214,159 @@ test('AccountSession.relayToken keeps a still-valid held token on transient rene
   const expired = await f.session.relayToken();
   assert.equal(expired, null);
   assert.equal(f.session.hasRelayToken, false);
+});
+
+test('rankedEndpoints guards hostname prefix matching against IP literals and untrusted domains and supports per-host routePreference', () => {
+  const ipNode = { id: 'cn-1', name: 'Shanghai', names: {}, origin: 'https://203.0.113.50:34945', pin: 'AAAA', state: 'active' };
+  const hk = { id: 'hk-1', name: 'Hong Kong', names: {}, origin: 'https://hk.relay.kettu.sh', pin: null, state: 'active' };
+  const own = { url: 'https://own.example:7443', pin: encodeBase64Url(new Uint8Array(32)) };
+
+  // Region ID '203' must NOT match IPv4 first octet of 203.0.113.50!
+  const ipGuard = rankedEndpoints(rankedInput({
+    hostRegions: [{ region: ipNode, hostRtt: 80 }, { region: hk, hostRtt: 10 }],
+    deviceRtt: origin => origin === hk.origin ? 10 : 80,
+    preference: { kind: 'official', id: '203' },
+    officialOrigin: () => null,
+  }));
+  assert.equal(ipGuard[0], hk.origin);
+
+  // Region ID 'relay' must NOT match main relay hostname prefix.
+  const mainPrefixGuard = rankedEndpoints(rankedInput({
+    hostRegions: [{ region: hk, hostRtt: 5 }],
+    deviceRtt: origin => origin === hk.origin ? 5 : 100,
+    preference: { kind: 'official', id: 'relay' },
+    officialOrigin: () => null,
+  }));
+  assert.equal(mainPrefixGuard[0], hk.origin);
+
+  // Per-host routePreference: 'own' hoists own even if official is faster or globally preferred.
+  const preferOwn = rankedEndpoints(rankedInput({
+    hostRegions: [{ region: hk, hostRtt: 5 }],
+    deviceRtt: () => 5,
+    own,
+    ownDeviceRtt: 80,
+    ownHostRtt: 80,
+    preference: { kind: 'official', id: 'hk-1' },
+    routePreference: 'own',
+  }));
+  assert.equal(preferOwn[0], own.url);
+
+  // Per-host routePreference: 'official' puts official ahead of faster own and ignores global own preference.
+  const preferOfficial = rankedEndpoints(rankedInput({
+    hostRegions: [{ region: hk, hostRtt: 40 }],
+    deviceRtt: () => 40,
+    own,
+    ownDeviceRtt: 1,
+    ownHostRtt: 1,
+    preference: { kind: 'own', origin: own.url },
+    routePreference: 'official',
+  }));
+  assert.equal(preferOfficial[0], hk.origin);
+  assert.equal(preferOfficial.at(-1), own.url);
+});
+
+test('collectAccountHosts and dialAccountHost preserve verified SPKI pins for bare-IP regional nodes', async () => {
+  const host = listedHost();
+  const cnOrigin = 'https://47.77.214.74:34945';
+  const cnPin = encodeBase64Url(new Uint8Array(32).fill(5));
+  const body = JSON.stringify({ hosts: [{ id: host.relayId, key: host.publicKey, name: host.name, platform: host.platform }] });
+  const collected = await collectAccountHosts(
+    [{ url: cnOrigin, pin: cnPin }, { url: MAIN }],
+    'scoped-token',
+    [],
+    async origin => ({ status: 200, body: origin === cnOrigin ? body : body }),
+  );
+  assert.equal(collected.kind, 'listed');
+  assert.equal(collected.hosts.length, 1);
+  assert.deepEqual(collected.hosts[0].relays, [cnOrigin, MAIN]);
+  assert.deepEqual(collected.hosts[0].relayEndpoints, [{ url: cnOrigin, pin: cnPin }, { url: MAIN }]);
+
+  const dialed = [];
+  const good = fakeTransport();
+  const res = await dialAccountHost(collected.hosts[0], {
+    async dialDirect() { throw new Error('no direct'); },
+    async dialRelay(origin, relayId, token, _onDrain, expectedPin, opts) {
+      dialed.push({ origin, relayId, token, expectedPin, officialPin: opts?.officialPin });
+      return good;
+    },
+  }, {
+    getRelayToken: async () => 'scoped-token',
+    getMainRelayToken: async () => 'main-only-token',
+    getRelayPin: origin => origin === cnOrigin ? cnPin : null,
+  });
+  assert.equal(res.origin, cnOrigin);
+  assert.deepEqual(dialed, [{
+    origin: cnOrigin, relayId: host.relayId, token: 'scoped-token', expectedPin: undefined, officialPin: cnPin,
+  }]);
+
+  // Mismatched pin against current verified region list is rejected.
+  const staleHost = { ...collected.hosts[0], relays: [cnOrigin], relayEndpoints: [{ url: cnOrigin, pin: cnPin }] };
+  await assert.rejects(dialAccountHost(staleHost, { async dialRelay() { return good; } }, {
+    getRelayToken: async () => 'scoped-token',
+    getRelayPin: () => encodeBase64Url(new Uint8Array(32).fill(9)),
+  }), err => err instanceof AccountPairingUnreached && err.failure === 'unreachable');
+});
+
+test('AccountPairing via bare-IP regional node preserves official relay classification', async () => {
+  const f = await discoveryHostFixture();
+  const cnOrigin = 'https://47.77.214.74:34945';
+  f.accountHost.relays = [cnOrigin];
+  const steps = [];
+  const pairing = new AccountPairing(
+    f.accountHost, f.deviceKey,
+    () => ({ type: 'hello', protocol: { min: 1, max: 4 }, client: { kind: 'harmonyos', version: '1', platform: 'test' } }),
+    async () => ({ transport: f.deviceTransport, origin: cnOrigin }),
+    step => steps.push(step),
+  );
+  const running = pairing.run();
+  await until(() => steps.some(step => step.kind === 'compare'));
+  await pairing.confirm(true);
+  await running;
+  const added = steps.find(step => step.kind === 'added');
+  assert.ok(added !== undefined);
+  assert.equal(added.host.lastRelay, cnOrigin);
+  assert.deepEqual(added.host.relay.urls, [MAIN]);
+  assert.equal(isOwnRelay(added.host.relay, MAIN), false);
+});
+
+test('healPairedHostRelay updates offline host official relay metadata and preserves own relay', () => {
+  const pubKey = encodeBase64Url(randomBytes(32));
+  const otherKey = encodeBase64Url(randomBytes(32));
+  const ownPin = encodeBase64Url(new Uint8Array(32).fill(3));
+  const cnOrigin = 'https://47.77.214.74:34945';
+  const discovered = {
+    relayId: 'bbbbbbbbbbbbbbbbbbbbbbbbbb',
+    publicKey: pubKey,
+    name: 'Desktop',
+    platform: 'linux',
+    relays: [cnOrigin, MAIN],
+  };
+
+  // Mismatched publicKey never heals.
+  assert.equal(healPairedHostRelay({
+    id: otherKey, hostKey: otherKey, name: 'Other', platform: 'linux', version: '1', route: 'direct', addresses: [],
+  }, discovered), null);
+
+  // LAN-only paired host gains official relay metadata and fast lastRelay.
+  const fromLan = healPairedHostRelay({
+    id: pubKey, hostKey: pubKey, name: 'Desktop', platform: 'linux', version: '1', route: 'direct', addresses: [],
+  }, discovered);
+  assert.equal(fromLan.changed, true);
+  assert.equal(fromLan.host.relay.id, 'bbbbbbbbbbbbbbbbbbbbbbbbbb');
+  assert.deepEqual(fromLan.host.relay.urls, [MAIN]);
+  assert.equal(fromLan.host.lastRelay, cnOrigin);
+
+  // Legacy own-only host keeps its own relay + pin while adding official relay.
+  const fromLegacyOwn = healPairedHostRelay({
+    id: pubKey, hostKey: pubKey, name: 'Desktop', platform: 'linux', version: '1', route: 'relay', addresses: [],
+    relay: { id: 'aaaaaaaaaaaaaaaaaaaaaaaaaa', urls: ['https://own.example:7443'], pin: ownPin },
+    relayPreference: 'own',
+  }, { ...discovered, relays: [cnOrigin] });
+  assert.equal(fromLegacyOwn.changed, true);
+  assert.equal(fromLegacyOwn.host.relay.id, 'bbbbbbbbbbbbbbbbbbbbbbbbbb');
+  assert.deepEqual(fromLegacyOwn.host.relay.urls, [MAIN]);
+  assert.deepEqual(fromLegacyOwn.host.relay.own, { url: 'https://own.example:7443', pin: ownPin });
+  assert.equal(fromLegacyOwn.host.relay.pin, undefined);
+  assert.equal(fromLegacyOwn.host.lastRelay, cnOrigin);
+  assert.equal(fromLegacyOwn.host.relayPreference, 'own');
 });

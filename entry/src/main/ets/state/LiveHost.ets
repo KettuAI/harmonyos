@@ -2,8 +2,8 @@ import { asset } from '@kit.AssetStoreKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import {
   currentCryptoPrimitives, decodeBase64Url, HostConnection, HostLink, HostSignal, HarmonyChannelCompression,
-  HarmonyTransportDialer, HostRelay, LiveHostCallbacks, LiveHostOptions, PairedHost, parsePairingLink,
-  registerHarmonyCrypto, utf8Decode, utf8Encode, X25519KeyPair,
+  HarmonyTransportDialer, HostRelay, HostRelayRoutePreference, LiveHostCallbacks, LiveHostOptions, PairedHost,
+  parseHostRelayRoutePreference, parsePairingLink, registerHarmonyCrypto, utf8Decode, utf8Encode, X25519KeyPair,
 } from '@kettu/kit';
 import { relayRegions } from './RelayRegionStore';
 
@@ -65,6 +65,12 @@ export class LiveHost {
         host.id !== host.hostKey || !Array.isArray(host.addresses)) {
         throw new Error('Stored host metadata is invalid');
       }
+      const routePref = parseHostRelayRoutePreference(host.relayPreference);
+      if (routePref === 'auto') {
+        host.relayPreference = undefined;
+      } else {
+        host.relayPreference = routePref;
+      }
       hosts.push(host);
     }
     return hosts;
@@ -88,6 +94,13 @@ export class LiveHost {
     attributes.set(asset.Tag.SYNC_TYPE, asset.SyncType.NEVER);
     attributes.set(asset.Tag.CONFLICT_RESOLUTION, asset.ConflictResolution.OVERWRITE);
     await asset.add(attributes);
+  }
+
+  /** Updates stored metadata for an already-paired host without touching its private key. */
+  static async updatePairedHost(host: PairedHost): Promise<void> {
+    const attributes: asset.AssetMap = new Map();
+    attributes.set(asset.Tag.DATA_LABEL_NORMAL_2, utf8Encode(JSON.stringify(host)));
+    await asset.update(assetQuery(host.id), attributes);
   }
 
   async pair(link: string): Promise<PairedHost> {
@@ -135,7 +148,10 @@ export class LiveHost {
         resolveRelayEndpoints: this.options.resolveRelayEndpoints,
         onRelayDrain: this.options.onRelayDrain,
         features: this.options.features,
-        hasRelayPreference: (): boolean => relayRegions.preferring.kind !== 'auto',
+        hasRelayPreference: (): boolean =>
+          relayRegions.preferredRelayOriginForHost(host.id, host.relay, host.relayPreference) !== null,
+        getPreferredRelayOrigin: (relay: HostRelay, hostId: string, routePref?: HostRelayRoutePreference): string | null =>
+          relayRegions.preferredRelayOriginForHost(hostId, relay, routePref),
         matchesRelayPreference: (origin: string, relay: HostRelay): boolean => relayRegions.matchesPreference(origin, relay),
       };
       const link = new HostLink(regionPinningDialer(), options, {
@@ -213,6 +229,14 @@ export class LiveHost {
 
   relayDrained(origin: string): void {
     this.link?.relayDrained(origin);
+  }
+
+  setRelayPreference(preference: HostRelayRoutePreference): void {
+    this.link?.setRelayPreference(preference);
+  }
+
+  updateHostRelay(relay: HostRelay, lastRelay?: string): void {
+    this.link?.updateHostRelay(relay, lastRelay);
   }
 
   retry(): void {

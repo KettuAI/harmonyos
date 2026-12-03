@@ -39,8 +39,10 @@ import {
   GenUiStateMap,
   GitPanelStatus,
   HarmonyTransportDialer,
+  healPairedHostRelay,
   HostSummary,
   HostRelay,
+  HostRelayRoutePreference,
   HostSignal,
   KnownHostRef,
   MarketPublishDecision,
@@ -732,9 +734,10 @@ export class AppStore {
       return {
         id: row.id, name: row.name, version: row.version, platform: row.platform,
         connection: row.connection, signal: row.signal, connectionReason: row.connectionReason,
-        relayRegion: nextRegion, relayOrigin: row.relayOrigin, latencyMs: row.latencyMs,
-        addresses: row.addresses, activeSessions: row.activeSessions, needsYouCount: row.needsYouCount,
-        pairedAt: row.pairedAt, restoredAt: row.restoredAt,
+        relayRegion: nextRegion, relayOrigin: row.relayOrigin, relayPreference: row.relayPreference,
+        latencyMs: row.latencyMs, addresses: row.addresses, activeSessions: row.activeSessions,
+        needsYouCount: row.needsYouCount, terminalAllowed: row.terminalAllowed,
+        pushSupported: row.pushSupported, pairedAt: row.pairedAt, restoredAt: row.restoredAt,
       };
     });
     if (labelsChanged) {
@@ -3129,7 +3132,109 @@ export class AppStore {
       known.push(ref);
     }
     void relayRegions.registerOwnRelays(relays);
-    await refreshAccountComputers(known);
+    const listed = await refreshAccountComputers(known);
+    if (Array.isArray(listed) && listed.length > 0) {
+      this.healOfflineHostsFromDiscovery(listed);
+    }
+  }
+
+  /**
+   * Same-account offline relay auto-heal: when discovery returns a host whose public key
+   * matches an already-paired host that is currently offline/disconnected, updates its
+   * stored official relay metadata and triggers an automatic reconnect.
+   */
+  private healOfflineHostsFromDiscovery(listed: AccountHost[]): void {
+    const terminalReasons: string[] = [
+      'other_account', 'removed', 'rejected', 'update_client', 'update_host', 'invalid',
+    ];
+    let healedAnyRelay = false;
+    for (let i = 0; i < listed.length; i++) {
+      const discovered = listed[i];
+      let matched: PairedHost | undefined = undefined;
+      for (const candidate of this.savedHosts.values()) {
+        if (candidate.hostKey === discovered.publicKey) {
+          matched = candidate;
+          break;
+        }
+      }
+      if (matched === undefined || this.hostOnline(matched.id)) {
+        continue;
+      }
+      const summary = this.hosts.find((row: HostSummary): boolean => row.id === matched?.id);
+      if (summary?.connectionReason !== undefined && terminalReasons.includes(summary.connectionReason)) {
+        continue;
+      }
+      const healed = healPairedHostRelay(matched, discovered);
+      if (healed === null) {
+        continue;
+      }
+      if (healed.changed) {
+        this.savedHosts.set(matched.id, healed.host);
+        healedAnyRelay = true;
+        void LiveHost.updatePairedHost(healed.host).catch((): void => {});
+      }
+      const link = this.connections.get(matched.id);
+      if (link !== undefined) {
+        if (healed.changed && healed.host.relay !== undefined) {
+          link.updateHostRelay(healed.host.relay, healed.host.lastRelay);
+        } else if (summary === undefined || summary.signal === 'offline' || summary.signal === 'unreachable') {
+          link.retry();
+        }
+      } else {
+        void this.reconnect(matched.id);
+      }
+    }
+    if (healedAnyRelay) {
+      const relays: HostRelay[] = [];
+      for (const host of this.savedHosts.values()) {
+        if (host.relay !== undefined) relays.push(host.relay);
+      }
+      void relayRegions.registerOwnRelays(relays);
+    }
+  }
+
+  /** Sets a host's per-host relay route preference (`auto` | `own` | `official`), persisting and rerouting. */
+  setHostRelayPreference(hostId: string, preference: HostRelayRoutePreference): void {
+    const host = this.savedHosts.get(hostId);
+    if (host === undefined) {
+      return;
+    }
+    const stored: HostRelayRoutePreference | undefined = preference === 'auto' ? undefined : preference;
+    if (host.relayPreference === stored) {
+      return;
+    }
+    const updated: PairedHost = {
+      id: host.id,
+      hostKey: host.hostKey,
+      name: host.name,
+      platform: host.platform,
+      version: host.version,
+      route: host.route,
+      addresses: host.addresses,
+    };
+    if (host.relay !== undefined) {
+      updated.relay = host.relay;
+    }
+    if (host.account !== undefined) {
+      updated.account = host.account;
+    }
+    if (host.lastRelay !== undefined) {
+      updated.lastRelay = host.lastRelay;
+    }
+    if (stored !== undefined) {
+      updated.relayPreference = stored;
+    }
+    this.savedHosts.set(hostId, updated);
+    relayRegions.setHostRoutePreference(hostId, preference);
+    void LiveHost.updatePairedHost(updated).catch((): void => {});
+    const current = this.hosts.find((row: HostSummary): boolean => row.id === hostId);
+    if (current !== undefined) {
+      this.showHost(updated, this.signal(current), current.connectionReason);
+    }
+    const link = this.connections.get(hostId);
+    if (link !== undefined) {
+      link.setRelayPreference(preference);
+    }
   }
 
   /** `relay.prefer` for one connected host, resent only when its content changes. */
@@ -3175,6 +3280,7 @@ export class AppStore {
       restoredAt: signal === 'connected' && previous?.signal === 'reconnecting' ? Date.now() : previous?.restoredAt,
       terminalAllowed: link?.terminalAllowed === true,
       pushSupported: link?.pushSupported === true,
+      relayPreference: host.relayPreference ?? 'auto',
     };
     if (connection === 'relay' && host.lastRelay !== undefined) {
       summary.relayOrigin = host.lastRelay;
@@ -3415,6 +3521,9 @@ export class AppStore {
       for (const host of hosts) {
         if (this.connections.has(host.id)) { continue; }
         this.savedHosts.set(host.id, host);
+        if (host.relayPreference !== undefined) {
+          relayRegions.setHostRoutePreference(host.id, host.relayPreference);
+        }
         this.showHost(host, 'connecting');
         this.restoreCachedLists(host.id);
         void this.reconnect(host.id);
@@ -3516,6 +3625,7 @@ export class AppStore {
     this.listRequests.delete(hostId);
     this.failedListHosts = this.failedListHosts.filter(id => id !== hostId);
     this.savedHosts.delete(hostId);
+    relayRegions.setHostRoutePreference(hostId, 'auto');
     const link = this.connections.get(hostId);
     this.connections.delete(hostId);
     this.clients.get(hostId)?.close();

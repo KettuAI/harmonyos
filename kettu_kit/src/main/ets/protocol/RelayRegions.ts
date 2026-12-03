@@ -4,7 +4,7 @@
 import { concatBytes, decodeBase64Url, utf8Decode, utf8Encode } from '../crypto/BaseEncoding';
 import { verifyRelaySignature } from './Relay';
 import { parseHttpOrigin, trustedRelay } from './Relay';
-import type { HostRelay, OwnRelayEndpoint } from './ProtocolTypes';
+import type { HostRelay, HostRelayRoutePreference, OwnRelayEndpoint } from './ProtocolTypes';
 
 export const REGIONS_PATH = '/v1/regions';
 export const PING_PATH = '/v1/ping';
@@ -14,6 +14,8 @@ export const REGIONS_CONTEXT = 'kettu-regions/1\n';
 export const MAX_LISTED_REGIONS = 16;
 /** A device tells its host this many of its fastest regions. */
 export const PREFERRED_REGIONS = 2;
+/** Fastest active official regions raced on cold start or QR/link pairing. */
+export const COLD_START_REGIONS = 3;
 export const MEASURE_CONCURRENCY = 4;
 
 /** The keys a list may be signed with, the current and the next: raw Ed25519, base64url. */
@@ -385,10 +387,11 @@ export function rankRegions(
   return whole.map((entry) => entry.region);
 }
 
-/** This device's fastest active regions by its own round trip, fastest first, at most two. */
+/** This device's fastest active regions by its own round trip, fastest first. */
 export function fastestRegions(
   list: RegionList,
-  deviceRtt: (region: ListedRegion) => number | null
+  deviceRtt: (region: ListedRegion) => number | null,
+  limit: number = PREFERRED_REGIONS
 ): string[] {
   const measured: ({ id: string; rtt: number; order: number })[] = [];
   for (let i = 0; i < list.regions.length; i++) {
@@ -402,7 +405,7 @@ export function fastestRegions(
     }
   }
   measured.sort((a, b) => a.rtt !== b.rtt ? a.rtt - b.rtt : a.order - b.order);
-  return measured.slice(0, PREFERRED_REGIONS).map((entry) => entry.id);
+  return measured.slice(0, limit).map((entry) => entry.id);
 }
 
 /** A `relay.regions` message of a host: its signed list and its legs to its regions, at most 8. */
@@ -538,6 +541,8 @@ export interface RankedEndpointsInput {
   coldStartRegions?: ListedRegion[];
   /** An origin to exclude from results (e.g. the relay currently connected during path comparison). */
   excluding?: string;
+  /** Per-host route preference (`auto` | `own` | `official`), defaulting to `auto`. */
+  routePreference?: HostRelayRoutePreference;
 }
 
 /**
@@ -556,6 +561,7 @@ export function rankedEndpoints(input: RankedEndpointsInput): string[] {
     return origins.filter((origin) => origin === input.main);
   };
   const official: string[] = [];
+  const unmeasuredColdStart: string[] = [];
   if (input.includeOfficial && input.hostRegions !== null && input.hasRelayToken) {
     const ranked = rankRegions(input.hostRegions.filter((leg) => leg.region.state === 'active'),
       (region) => input.deviceRtt(region.origin));
@@ -576,8 +582,15 @@ export function rankedEndpoints(input: RankedEndpointsInput): string[] {
     if (input.coldStartRegions !== undefined) {
       for (let i = 0; i < input.coldStartRegions.length; i++) {
         const region = input.coldStartRegions[i];
-        if (region.state === 'active' && region.origin !== input.excluding && !official.includes(region.origin)) {
-          official.push(region.origin);
+        if (region.state !== 'active' || region.origin === input.excluding) {
+          continue;
+        }
+        if (input.deviceRtt(region.origin) !== null) {
+          if (!official.includes(region.origin)) {
+            official.push(region.origin);
+          }
+        } else if (!unmeasuredColdStart.includes(region.origin)) {
+          unmeasuredColdStart.push(region.origin);
         }
       }
     }
@@ -600,6 +613,12 @@ export function rankedEndpoints(input: RankedEndpointsInput): string[] {
   }
   for (const origin of input.includeOfficial ? allowed(named) : []) {
     if (origin !== input.excluding && !official.includes(origin)) {
+      official.push(origin);
+    }
+  }
+  for (let i = 0; i < unmeasuredColdStart.length; i++) {
+    const origin = unmeasuredColdStart[i];
+    if (!official.includes(origin)) {
       official.push(origin);
     }
   }
@@ -649,10 +668,30 @@ export function rankedEndpoints(input: RankedEndpointsInput): string[] {
     }
     return a.order - b.order;
   }).map((entry) => entry.origin);
+  const routePref: HostRelayRoutePreference = input.routePreference ?? 'auto';
+  if (routePref === 'own') {
+    if (input.own !== undefined && input.own !== null) {
+      const ownIndex = ordered.indexOf(input.own.url);
+      if (ownIndex >= 0) {
+        ordered.unshift(ordered.splice(ownIndex, 1)[0]);
+        return ordered;
+      }
+    }
+  } else if (routePref === 'official') {
+    if (input.own !== undefined && input.own !== null) {
+      const ownIndex = ordered.indexOf(input.own.url);
+      if (ownIndex >= 0 && ownIndex < ordered.length - 1) {
+        ordered.push(ordered.splice(ownIndex, 1)[0]);
+      }
+    }
+  }
   if (input.preference.kind === 'auto') {
     return ordered;
   }
   if (input.preference.kind === 'own') {
+    if (routePref === 'official') {
+      return ordered;
+    }
     const index = ordered.indexOf(input.preference.origin);
     if (index >= 0 && input.own?.url === input.preference.origin) {
       ordered.unshift(ordered.splice(index, 1)[0]);
@@ -667,6 +706,7 @@ export function rankedEndpoints(input: RankedEndpointsInput): string[] {
     ordered.unshift(chosen);
     return ordered;
   }
+  const mainHostname = parseHttpOrigin(input.main)?.hostname;
   const regionIndex = ordered.findIndex((origin) => {
     if (origin === input.own?.url) {
       return false;
@@ -681,7 +721,9 @@ export function rankedEndpoints(input: RankedEndpointsInput): string[] {
         }
       }
     }
-    return parseHttpOrigin(origin)?.hostname.split('.')[0] === targetId;
+    const parsed = parseHttpOrigin(origin);
+    return parsed !== null && trustedRelay(origin, input.main) && !isIpHost(parsed.hostname) &&
+      parsed.hostname !== mainHostname && parsed.hostname.split('.')[0] === targetId;
   });
   if (regionIndex >= 0) {
     const chosen = ordered.splice(regionIndex, 1)[0];

@@ -59,6 +59,15 @@ export interface OwnRelayEndpoint {
   pin?: string;
 }
 
+export type HostRelayRoutePreference = 'auto' | 'own' | 'official';
+
+export function parseHostRelayRoutePreference(value: unknown): HostRelayRoutePreference {
+  if (value === 'own' || value === 'official') {
+    return value;
+  }
+  return 'auto';
+}
+
 export interface HostRelay {
   id: string;
   urls: string[];
