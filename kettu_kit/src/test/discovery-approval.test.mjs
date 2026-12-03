@@ -493,3 +493,52 @@ test('PairingRequestQueue guards pendingDiscovery against newer live events and 
   );
   assert.equal(queue.front().targets[0].requestId, 200);
 });
+
+test('PairingRequestQueue supports dismiss/reopen retention without declining until resolved or expired', async () => {
+  const queue = new PairingRequestQueue();
+  const now = 1_700_000_100_000;
+  const hostA = { hostId: 'host-a', hostName: 'Mac Studio', platform: 'darwin', relayId: 'relay-a' };
+  const hostB = { hostId: 'host-b', hostName: 'Dev Box', platform: 'linux', relayId: 'relay-b' };
+
+  await queue.applyEvent(
+    hostA,
+    makeConfirmEvent({ requestId: 10, request: { startedAt: now - 5_000, expiresAt: now + 60_000, deviceConfirmed: true } }),
+    now,
+  );
+  const firstKey = queue.front().key;
+  assert.equal(queue.isFrontDismissed(), false);
+  assert.equal(queue.frontVisible().key, firstKey);
+
+  // Dismissing hides the modal sheet while retaining the request for banner reopen.
+  assert.equal(queue.dismiss(), true);
+  assert.equal(queue.size, 1);
+  assert.equal(queue.front().key, firstKey);
+  assert.equal(queue.isDismissed(firstKey), true);
+  assert.equal(queue.isFrontDismissed(), true);
+  assert.equal(queue.frontVisible(), null);
+
+  // Reopening restores sheet visibility.
+  assert.equal(queue.reopen(), true);
+  assert.equal(queue.isFrontDismissed(), false);
+  assert.equal(queue.frontVisible().key, firstKey);
+
+  // Dismissing again, then arriving an earlier/new front request auto-shows the new request.
+  assert.equal(queue.dismiss(firstKey), true);
+  await queue.applyEvent(
+    hostB,
+    makeConfirmEvent({ requestId: 11, request: { startedAt: now - 10_000, expiresAt: now + 60_000, deviceConfirmed: true } }),
+    now,
+  );
+  assert.equal(queue.front().targets[0].hostId, 'host-b');
+  assert.equal(queue.isFrontDismissed(), false);
+  assert.equal(queue.frontVisible().targets[0].hostId, 'host-b');
+
+  // Closing host-b reveals dismissed host-a again (still dismissed until reopened), then expiry clears dismissed state.
+  await queue.applyEvent(hostB, makeClosedEvent(11, 'cancelled'), now);
+  assert.equal(queue.front().key, firstKey);
+  assert.equal(queue.isFrontDismissed(), true);
+  assert.equal(queue.pruneExpired(now + 60_000), true);
+  assert.equal(queue.size, 0);
+  assert.equal(queue.isDismissed(firstKey), false);
+  assert.equal(queue.isFrontDismissed(), false);
+});

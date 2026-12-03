@@ -6,6 +6,7 @@ import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { canScanQr, scanPairingQr } from '../state/PairingScanner';
+import { TurnDots } from '../components/TurnDots';
 
 @Component
 export struct PairingSheet {
@@ -76,7 +77,11 @@ export struct PairingSheet {
       .width('100%');
 
       if (this.store.pairing.step === 'connecting') {
-        LoadingProgress().width(36).height(36);
+        TurnDots({
+          color: this.palette.control,
+          dotGridSize: 22,
+          reduceMotion: this.store.reduceMotion,
+        });
         Text(this.strings.connecting).fontColor(this.palette.ink2);
       } else if (this.store.pairing.step === 'verifying') {
         Column({ space: 14 }) {
@@ -101,7 +106,11 @@ export struct PairingSheet {
             .textAlign(TextAlign.Center);
 
           if (this.store.pairing.matched === true) {
-            LoadingProgress().width(28).height(28);
+            TurnDots({
+              color: this.palette.control,
+              dotGridSize: 18,
+              reduceMotion: this.store.reduceMotion,
+            });
           } else {
             Button(this.strings.pairDone).width('100%').height(46)
               .fontColor(this.palette.onFill).backgroundColor(this.palette.inkFill)

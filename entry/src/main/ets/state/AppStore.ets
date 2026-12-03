@@ -30,6 +30,7 @@ import {
   ControlAskAnswer,
   ConversationRow,
   ConversationRows,
+  deriveHostRelayCapabilities,
   DeviceAccessChoice,
   DiscoveryAnswerResult,
   DiscoveryRequestEvent,
@@ -40,6 +41,7 @@ import {
   GitPanelStatus,
   HarmonyTransportDialer,
   healPairedHostRelay,
+  HostRelayCapabilities,
   HostSummary,
   HostRelay,
   HostRelayRoutePreference,
@@ -54,6 +56,8 @@ import {
   PairingHostMeta,
   PairingRequestQueue,
   ParentSubSessionStats,
+  parseHostRemoteSettings,
+  parseRemoteStatus,
   partitionHostSessions,
   PendingPairingCard,
   ProblemReportOutcome,
@@ -62,7 +66,10 @@ import {
   decodeBase64Url,
   encodeBase64Url,
   rawSessionIdOf,
+  RemoteAccessSettingsData,
+  RemoteAccessStatusData,
   ReportContext,
+  sanitizeOfficialRegionLabel,
   SettingsChangeDecision,
   SiteAccessChoice,
   sortBotsHomeOrder,
@@ -368,9 +375,14 @@ export class AppStore {
   };
   frontPairingRequest: PendingPairingCard | null = null;
   pendingPairingCount: number = 0;
+  pairingRequestDismissed: boolean = false;
+  remoteAccessStatusByHost: Record<string, RemoteAccessStatusData> = {};
+  remoteAccessSettingsByHost: Record<string, RemoteAccessSettingsData> = {};
+  remoteAccessRevision: number = 0;
 
   private readonly pairingQueue: PairingRequestQueue = new PairingRequestQueue();
   private pairingExpiryTimer: number = -1;
+  private hostDeviceIds: Map<string, string> = new Map();
   private savedHosts: Map<string, PairedHost> = new Map();
   private connections: Map<string, LiveHost> = new Map();
   private clients: Map<string, HostSessions> = new Map();
@@ -728,14 +740,19 @@ export class AppStore {
     let labelsChanged = false;
     const updatedHosts = this.hosts.map((row: HostSummary): HostSummary => {
       if (row.connection !== 'relay' || row.relayOrigin === undefined) return row;
-      const nextRegion = relayRegions.regionName(row.relayOrigin, language) ?? undefined;
-      if (nextRegion === row.relayRegion) return row;
+      const rawRegion = relayRegions.regionName(row.relayOrigin, language);
+      const cleanRegion = rawRegion !== null ? sanitizeOfficialRegionLabel(rawRegion, '') : '';
+      const nextRegion = cleanRegion.length > 0 ? cleanRegion : undefined;
+      const nextLatency = typeof relayRegions.rttForOrigin === 'function'
+        ? relayRegions.rttForOrigin(row.relayOrigin)
+        : row.latencyMs;
+      if (nextRegion === row.relayRegion && nextLatency === row.latencyMs) return row;
       labelsChanged = true;
       return {
         id: row.id, name: row.name, version: row.version, platform: row.platform,
         connection: row.connection, signal: row.signal, connectionReason: row.connectionReason,
         relayRegion: nextRegion, relayOrigin: row.relayOrigin, relayPreference: row.relayPreference,
-        latencyMs: row.latencyMs, addresses: row.addresses, activeSessions: row.activeSessions,
+        latencyMs: nextLatency, addresses: row.addresses, activeSessions: row.activeSessions,
         needsYouCount: row.needsYouCount, terminalAllowed: row.terminalAllowed,
         pushSupported: row.pushSupported, pairedAt: row.pairedAt, restoredAt: row.restoredAt,
       };
@@ -2204,6 +2221,10 @@ export class AppStore {
     this.gitStatusByKey = {};
     this.sessionTerminalsByHost = {};
     this.sessionDevicesByHost = {};
+    this.remoteAccessStatusByHost = {};
+    this.remoteAccessSettingsByHost = {};
+    this.remoteAccessRevision++;
+    this.hostDeviceIds.clear();
     this.gitPanelWatches.clear();
     for (const link of this.connections.values()) { link.disconnect(); }
     this.connections.clear();
@@ -2267,6 +2288,12 @@ export class AppStore {
     }
     if (update.discoveryEvent !== undefined) {
       void this.handleDiscoveryEvent(hostId, update.discoveryEvent);
+    }
+    if (update.remoteChanged !== undefined) {
+      this.applyRemoteStatusRaw(hostId, update.remoteChanged);
+    }
+    if (update.settingsChanged !== undefined) {
+      this.applyRemoteSettingsRaw(hostId, update.settingsChanged);
     }
     if (update.botChanged !== undefined) this.upsertBot(update.botChanged);
     if (update.botRemovedId !== undefined) this.removeBotLocal(hostId, update.botRemovedId);
@@ -2934,6 +2961,7 @@ export class AppStore {
   private publishPairingRequests(): void {
     this.frontPairingRequest = this.pairingQueue.front();
     this.pendingPairingCount = this.pairingQueue.size;
+    this.pairingRequestDismissed = this.pairingQueue.isFrontDismissed();
     clearTimeout(this.pairingExpiryTimer);
     this.pairingExpiryTimer = -1;
     const nextExpiry = this.pairingQueue.nextExpiryMs();
@@ -2943,6 +2971,20 @@ export class AppStore {
         this.pairingExpiryTimer = -1;
         this.pruneExpiredPairingRequests();
       }, delay);
+    }
+  }
+
+  /** Collapses the front approval sheet while keeping the pending request for banner reopen. */
+  dismissPairingRequestSheet(): void {
+    if (this.pairingQueue.dismiss()) {
+      this.publishPairingRequests();
+    }
+  }
+
+  /** Reopens the collapsed approval sheet from the Computers top pending banner. */
+  reopenPairingRequestSheet(): void {
+    if (this.pairingQueue.reopen()) {
+      this.publishPairingRequests();
     }
   }
 
@@ -3002,9 +3044,11 @@ export class AppStore {
   private clearAllPairingRequests(): void {
     clearTimeout(this.pairingExpiryTimer);
     this.pairingExpiryTimer = -1;
-    if (this.pairingQueue.clear() || this.frontPairingRequest !== null || this.pendingPairingCount !== 0) {
+    if (this.pairingQueue.clear() || this.frontPairingRequest !== null || this.pendingPairingCount !== 0 ||
+        this.pairingRequestDismissed) {
       this.frontPairingRequest = null;
       this.pendingPairingCount = 0;
+      this.pairingRequestDismissed = false;
     }
   }
 
@@ -3193,6 +3237,119 @@ export class AppStore {
     }
   }
 
+  /** Returns the device name presented to paired computers. */
+  effectiveDeviceName(): string {
+    const chosen = this.chosenDeviceName?.trim() ?? '';
+    if (chosen.length > 0) {
+      return chosen;
+    }
+    return deviceInfo.marketName || deviceInfo.productModel || 'HarmonyOS';
+  }
+
+  /** Returns this device's paired ID on `hostId`, if connected. */
+  deviceIdForHost(hostId: string): string {
+    return this.hostDeviceIds.get(hostId) ?? '';
+  }
+
+  /** Returns whether `hostId` supports official relay, own relay, or both. */
+  hostRelayCapabilities(hostId: string): HostRelayCapabilities {
+    const relay = this.savedHosts.get(hostId)?.relay;
+    const live = typeof relayRegions.hostRelayStatus === 'function'
+      ? relayRegions.hostRelayStatus(hostId)
+      : null;
+    return deriveHostRelayCapabilities(relay, live);
+  }
+
+  remoteStatusForHost(hostId: string): RemoteAccessStatusData | undefined {
+    return this.remoteAccessStatusByHost[hostId];
+  }
+
+  remoteSettingsForHost(hostId: string): RemoteAccessSettingsData | undefined {
+    return this.remoteAccessSettingsByHost[hostId];
+  }
+
+  private applyRemoteStatusRaw(hostId: string, raw: unknown): void {
+    const lang = this.relayLanguage();
+    const isZh = lang.startsWith('zh');
+    const parsed = parseRemoteStatus(
+      raw,
+      this.deviceIdForHost(hostId),
+      lang,
+      isZh ? '主中继' : 'Main relay',
+      isZh ? '官方中继' : 'Official relay',
+    );
+    if (parsed !== null) {
+      this.remoteAccessStatusByHost = recordSet(this.remoteAccessStatusByHost, hostId, parsed);
+      this.remoteAccessRevision++;
+    }
+  }
+
+  private applyRemoteSettingsRaw(hostId: string, raw: unknown): void {
+    const parsed = parseHostRemoteSettings(raw);
+    if (parsed !== null) {
+      this.remoteAccessSettingsByHost = recordSet(this.remoteAccessSettingsByHost, hostId, parsed);
+      this.remoteAccessRevision++;
+    }
+  }
+
+  async loadHostRemoteAccess(hostId: string): Promise<void> {
+    if (!this.hostOnline(hostId)) {
+      throw new Error('offline');
+    }
+    const results = await Promise.allSettled([
+      this.requestHost(hostId, 'remote.status', {}),
+      this.requestHost(hostId, 'settings.get', {}),
+    ]);
+    let loadedAny = false;
+    if (results[0].status === 'fulfilled' && results[0].value !== null) {
+      this.applyRemoteStatusRaw(hostId, results[0].value);
+      loadedAny = true;
+    }
+    if (results[1].status === 'fulfilled' && results[1].value !== null) {
+      this.applyRemoteSettingsRaw(hostId, results[1].value);
+      loadedAny = true;
+    }
+    if (!loadedAny) {
+      const reason = results[0].status === 'rejected' ? results[0].reason :
+        results[1].status === 'rejected' ? results[1].reason : new Error('Failed to load remote access');
+      throw reason instanceof Error ? reason : new Error(String(reason));
+    }
+  }
+
+  async updateHostRemoteSettings(hostId: string, remotePatch: Record<string, Object>): Promise<void> {
+    await this.requestHost(hostId, 'settings.update', { patch: { remote: remotePatch } });
+    await this.loadHostRemoteAccess(hostId).catch((): void => {});
+  }
+
+  async retryHostRemoteRelay(hostId: string): Promise<void> {
+    await this.requestHost(hostId, 'remote.retryRelay', {});
+    await this.loadHostRemoteAccess(hostId).catch((): void => {});
+  }
+
+  async retryHostRemoteDirect(hostId: string): Promise<void> {
+    await this.requestHost(hostId, 'remote.retryDirect', {});
+    await this.loadHostRemoteAccess(hostId).catch((): void => {});
+  }
+
+  async measureHostRemoteRelays(hostId: string): Promise<void> {
+    await this.requestHost(hostId, 'remote.measureRelays', {});
+    await this.loadHostRemoteAccess(hostId).catch((): void => {});
+  }
+
+  async removeHostPairedDevice(hostId: string, deviceId: string): Promise<boolean> {
+    await this.requestHost(hostId, 'remote.removeDevice', { id: deviceId });
+    const removedSelf = deviceId.length > 0 && deviceId === this.deviceIdForHost(hostId);
+    if (!removedSelf) {
+      await this.loadHostRemoteAccess(hostId).catch((): void => {});
+    }
+    return removedSelf;
+  }
+
+  async renameHostPairedDevice(hostId: string, deviceId: string, name: string): Promise<void> {
+    await this.requestHost(hostId, 'remote.renameDevice', { id: deviceId, name });
+    await this.loadHostRemoteAccess(hostId).catch((): void => {});
+  }
+
   /** Sets a host's per-host relay route preference (`auto` | `own` | `official`), persisting and rerouting. */
   setHostRelayPreference(hostId: string, preference: HostRelayRoutePreference): void {
     const host = this.savedHosts.get(hostId);
@@ -3285,8 +3442,12 @@ export class AppStore {
     if (connection === 'relay' && host.lastRelay !== undefined) {
       summary.relayOrigin = host.lastRelay;
       const region = relayRegions.regionName(host.lastRelay, this.relayLanguage());
-      if (region !== null) {
-        summary.relayRegion = region;
+      const cleanRegion = region !== null ? sanitizeOfficialRegionLabel(region, '') : '';
+      if (cleanRegion.length > 0) {
+        summary.relayRegion = cleanRegion;
+      }
+      if (typeof relayRegions.rttForOrigin === 'function') {
+        summary.latencyMs = relayRegions.rttForOrigin(host.lastRelay);
       }
     }
     return summary;
@@ -3357,6 +3518,7 @@ export class AppStore {
         this.gitStatusByKey = recordDropPrefix(this.gitStatusByKey, id + '\n');
         this.sessionTerminalsByHost = recordDropKey(this.sessionTerminalsByHost, id);
         this.sessionDevicesByHost = recordDropKey(this.sessionDevicesByHost, id);
+        this.hostDeviceIds.delete(id);
         this.clearHostPairingRequests(id);
         const host = this.savedHosts.get(id);
         if (host) { this.showHost(host, 'unreachable'); }
@@ -3420,6 +3582,9 @@ export class AppStore {
     if (client === undefined) return;
     const wasOnline = this.hostOnline(host.id);
     this.savedHosts.set(host.id, host);
+    if (deviceId.length > 0) {
+      this.hostDeviceIds.set(host.id, deviceId);
+    }
     client.wire.identify(host.name, deviceId, resumed);
     this.showHost(host, 'connected');
     if (this.usageLimitsFeed !== null) {
@@ -3621,6 +3786,10 @@ export class AppStore {
     this.gitStatusByKey = recordDropPrefix(this.gitStatusByKey, hostId + '\n');
     this.sessionTerminalsByHost = recordDropKey(this.sessionTerminalsByHost, hostId);
     this.sessionDevicesByHost = recordDropKey(this.sessionDevicesByHost, hostId);
+    this.remoteAccessStatusByHost = recordDropKey(this.remoteAccessStatusByHost, hostId);
+    this.remoteAccessSettingsByHost = recordDropKey(this.remoteAccessSettingsByHost, hostId);
+    this.remoteAccessRevision++;
+    this.hostDeviceIds.delete(hostId);
     this.workflowSuggestionsBySession = recordDropPrefix(this.workflowSuggestionsBySession, hostId + '/');
     this.listRequests.delete(hostId);
     this.failedListHosts = this.failedListHosts.filter(id => id !== hostId);

@@ -39,3 +39,4 @@ export * from './model/ModelFacts';
 export * from './model/ArtifactPaper';
 export * from './model/SessionMenuModel';
 export * from './model/PairingRequestQueue';
+export * from './model/ConnectionUiModel';

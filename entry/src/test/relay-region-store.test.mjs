@@ -507,22 +507,73 @@ test('rotating a pin during measurement schedules the replacement and discards t
 });
 
 const page = readFileSync(new URL('../main/ets/pages/ConnectionSettings.ets', import.meta.url), 'utf8');
-const methods = ['regionName', 'inUseOrigins', 'reachLabel', 'summaryOf', 'rowPreference', 'rowKey', 'hostKey', 'sortedOwnRows', 'nodeState', 'nodeStateLabel']
-  .map(name => {
-    const method = page.match(new RegExp(`  (?:private |static )${name}\\([\\s\\S]*?\\n  }`));
-    assert.ok(method, `ConnectionSettings.${name} exists`);
-    return method[0];
-  });
-const pageFactory = new Function('RELAY_URL', 'localizedRegionName', 'relayRegions', stripTypeScriptTypes(
-  `class PageLogic {\n${methods.join('\n')}\n}`) + '\nreturn PageLogic;');
-const PageLogic = pageFactory(main, kit.localizedRegionName, setup().store);
+const methods = [
+  'regionName',
+  'effectiveOfficialPreference',
+  'officialRegionRows',
+  'selectedOfficialSummary',
+  'inUseOrigins',
+  'reachLabel',
+  'summaryOf',
+  'rowPreference',
+  'rowKey',
+  'hostKey',
+  'nodeState',
+  'nodeStateLabel',
+].map(name => {
+  const method = page.match(new RegExp(`  (?:private |static )${name}\\([\\s\\S]*?\\n  }`));
+  assert.ok(method, `ConnectionSettings.${name} exists`);
+  return method[0];
+});
+const pageFactory = new Function(
+  'RELAY_URL',
+  'safeOfficialRegionName',
+  'sanitizeOfficialRegionLabel',
+  'resolveGlobalOfficialPreference',
+  'officialRegionsForPicker',
+  'officialPreferenceSummary',
+  'relayRegions',
+  stripTypeScriptTypes(`class PageLogic {\n${methods.join('\n')}\n}`) + '\nreturn PageLogic;',
+);
+const PageLogic = pageFactory(
+  main,
+  kit.safeOfficialRegionName,
+  kit.sanitizeOfficialRegionLabel,
+  kit.resolveGlobalOfficialPreference,
+  kit.officialRegionsForPicker,
+  kit.officialPreferenceSummary,
+  setup().store,
+);
 const strings = {
-  language: 'en', connStandby: 'Standing by', connInUse: 'In use', connStatusUnreachable: "Can't reach",
-  connMainRelay: 'Main relay', connLan: 'LAN', connReconnecting: 'Reconnecting', connectionOffline: 'Offline',
-  youRelay: 'Relay', youNeedsAccount: 'Needs account', youOff: 'Off', connStatusConnected: 'Connected', connStatusStandby: 'Not in use',
+  language: 'en',
+  connStandby: 'Standing by',
+  connInUse: 'In use',
+  connStatusUnreachable: "Can't reach",
+  connMainRelay: 'Main relay',
+  connAutomatic: 'Automatic',
+  connLan: 'LAN',
+  connReconnecting: 'Reconnecting',
+  connectionOffline: 'Offline',
+  connPausedLanOnly: 'LAN only (official off)',
+  hostsRouteOfficialBadge: 'Official relay',
+  hostsRouteOfficialRegionBadge: 'Official · %s',
+  hostsRouteOwnBadge: 'Own relay',
+  youRelay: 'Relay',
+  youNeedsAccount: 'Needs account',
+  youOff: 'Off',
+  connStatusConnected: 'Connected',
+  connStatusStandby: 'Not in use',
 };
 function pageLogic(regionStore = setup().store) {
-  const Logic = pageFactory(main, kit.localizedRegionName, regionStore);
+  const Logic = pageFactory(
+    main,
+    kit.safeOfficialRegionName,
+    kit.sanitizeOfficialRegionLabel,
+    kit.resolveGlobalOfficialPreference,
+    kit.officialRegionsForPicker,
+    kit.officialPreferenceSummary,
+    regionStore,
+  );
   const view = new Logic();
   view.strings = { ...strings };
   view.store = { hosts: [] };
@@ -568,19 +619,39 @@ test('host row identity changes for reconnect state, origin and localized region
   assert.match(page, /\(host: HostSummary\) => this\.hostKey\(host\)/);
 });
 
-test('main alias, own row selection and signed-out own summary match the visible routes', () => {
+test('pure-official region picker excludes own relays, never leaks hostnames/IPs, and keeps isolation note when off', () => {
   const view = pageLogic();
   const primary = region('primary', { origin: main });
+  const hk = { ...region('hk', { name: 'Hong Kong', names: { 'zh-CN': '香港' } }), state: 'active', rtt: 18, measured: true };
+  const own = { ...region('own', { origin: 'https://relay.corp.internal:7443', name: 'relay.corp.internal' }), state: 'own', rtt: 5, measured: true };
   assert.equal(view.rowPreference(primary), 'official:main');
   assert.equal(view.regionName(primary), 'Main relay');
-  const own = { ...region('own'), state: 'own' };
-  assert.equal(view.rowPreference(own), `own:${own.origin}`);
+  assert.equal(view.regionName({ ...region('ip', { origin: 'https://47.77.214.74:34945', name: '47.77.214.74:34945' }), state: 'active' }), 'Official relay');
+
+  // Picker rows NEVER contain own relays, and legacy own preference displays as Automatic.
+  view.regions.rows = [hk, own];
   view.regions.ownRows = [own];
+  view.regions.preference = `own:${own.origin}`;
+  assert.equal(view.effectiveOfficialPreference(), 'auto');
+  assert.equal(view.selectedOfficialSummary(), 'Automatic');
+  assert.deepEqual(view.officialRegionRows().map(r => r.id), ['hk']);
+
+  // Signed-out own summary remains connected/standby while official-off shows Off on the official row.
   assert.equal(PageLogic.summaryOf({ status: 'signedOut' }, view.regions,
     [{ connection: 'relay', relayOrigin: own.origin }], strings), 'Connected');
   assert.equal(PageLogic.summaryOf({ status: 'signedOut' }, view.regions, [], strings), 'Not in use');
   assert.equal(PageLogic.summaryOf({ status: 'signedOut' }, { ...view.regions, ownRows: [] },
     [{ id: 'host', connection: 'offline', signal: 'unreachable' }], strings), 'Needs account');
+  view.regions.relayOn = false;
+  assert.equal(view.selectedOfficialSummary(), 'Off');
+
+  // UI invariants: pure-official modal, inline isolation note when OFF, TurnDots instead of LoadingProgress.
+  assert.doesNotMatch(page, /LoadingProgress/, 'ConnectionSettings must use TurnDots instead of LoadingProgress');
+  assert.match(page, /TurnDots\(/);
+  assert.match(page, /connOfficialOffIsolationNote/);
+  assert.match(page, /OfficialRegionPickerSheet/);
+  assert.match(page, /ForEach\(this\.officialRegionRows\(\)/);
+  assert.doesNotMatch(page, /sortedOwnRows/, 'Global official picker must never mix own relays');
 });
 
 test('host association uses the protocol id once and reads the latest registration after lookup', async () => {
@@ -622,40 +693,33 @@ test('a failed host id lookup retries on a later read without publishing a false
   assert.equal(f.store.hostRelayStatus('invalid-host-id'), null);
 });
 
-test('own reachability follows host failure and recovery independently of ping success', async () => {
+test('own reachability follows host failure and recovery via summaryOf and reachLabel while picker excludes own rows', async () => {
   const f = setup();
   const { host, relay } = await relayHost(3, { own: { url: 'https://own.example' } });
   await f.store.registerOwnRelays([relay]);
   const view = pageLogic(f.store);
   view.regions = f.snapshot();
   const row = view.regions.ownRows[0];
-  const pingFailed = { ...row, measured: true, rtt: null };
-  assert.equal(view.nodeStateLabel(pingFailed), 'Standing by');
+  // Pure-official picker excludes own rows completely.
+  assert.equal(view.officialRegionRows().some(r => r.origin === row.origin), false);
   view.store.hosts = [{ ...host, signal: 'unreachable' }];
-  const pendingKey = view.rowKey(row);
   await f.identify([host]);
   view.regions = f.snapshot();
-  assert.equal(view.nodeStateLabel(row), "Can't reach");
-  assert.equal(view.nodeStateLabel(pingFailed), "Can't reach");
-  assert.notEqual(view.rowKey(row), pendingKey);
   assert.equal(view.constructor.summaryOf({ status: 'signedOut' }, view.regions, view.store.hosts, strings), "Can't reach");
-  const failedKey = view.rowKey(row);
   for (const signal of ['offline', 'connecting', 'reconnecting']) {
     view.store.hosts = [{ ...host, signal }];
-    assert.equal(view.nodeStateLabel(row), `Standing by · ${row.rtt} ms`);
-    assert.notEqual(view.rowKey(row), failedKey);
+    assert.equal(view.constructor.summaryOf({ status: 'signedOut' }, view.regions, view.store.hosts, strings), 'Not in use');
   }
   view.store.hosts = [{ ...host, connection: 'direct', signal: 'connected' }];
-  assert.equal(view.nodeStateLabel(pingFailed), 'Standing by');
+  assert.equal(view.reachLabel(view.store.hosts[0]), 'LAN');
   view.store.hosts = [{ ...host, connection: 'relay', signal: 'connected', relayOrigin: row.origin }];
-  assert.equal(view.nodeStateLabel(pingFailed), 'In use');
-  assert.equal(view.nodeStateLabel(row), `In use · ${row.rtt} ms`);
+  assert.equal(view.reachLabel(view.store.hosts[0]), 'Own relay');
+  assert.equal(view.constructor.summaryOf({ status: 'signedOut' }, view.regions, view.store.hosts, strings), 'Connected');
   view.store.hosts = [{ ...host, signal: 'unreachable', relayOrigin: row.origin }];
-  assert.equal(view.nodeStateLabel(row), "Can't reach");
-  assert.match(page, /backgroundColor\(this\.nodeState\(row\) === 'inUse'[\s\S]*?this\.nodeState\(row\) === 'unreachable'/);
+  assert.equal(view.constructor.summaryOf({ status: 'signedOut' }, view.regions, view.store.hosts, strings), "Can't reach");
 });
 
-test('own rows aggregate shared hosts, prioritize in-use and sort by state then origin', async () => {
+test('global official picker excludes all own rows while summaryOf aggregates shared own hosts accurately', async () => {
   const f = setup();
   const shared = { url: 'https://z-shared.example' };
   const entries = await Promise.all([
@@ -668,20 +732,18 @@ test('own rows aggregate shared hosts, prioritize in-use and sort by state then 
   await f.identify(entries.map(entry => entry.host));
   const view = pageLogic(f.store);
   view.regions = f.snapshot();
-  const sharedRow = view.regions.ownRows.find(row => row.origin === shared.url);
   view.store.hosts = entries.map(entry => ({ ...entry.host, signal: 'unreachable' }));
   view.store.hosts[1] = { ...entries[1].host, connection: 'relay', signal: 'connected', relayOrigin: shared.url };
   view.store.hosts[3] = { ...entries[3].host, connection: 'direct', signal: 'connected' };
-  const original = view.regions.ownRows.slice();
-  assert.equal(view.nodeState(sharedRow), 'inUse');
-  assert.deepEqual(view.sortedOwnRows(original).map(row => row.origin),
-    [shared.url, 'https://a-failed.example', 'https://b-failed.example', 'https://a-idle.example']);
-  assert.deepEqual(original, view.regions.ownRows);
+  // Zero own relays ever enter officialRegionRows.
+  assert.equal(view.officialRegionRows().some(row => row.state === 'own'), false);
   assert.equal(view.constructor.summaryOf({ status: 'signedOut' }, view.regions, view.store.hosts, strings), 'Connected');
   view.store.hosts[1] = { ...entries[1].host, connection: 'direct', signal: 'connected' };
-  assert.equal(view.nodeState(sharedRow), 'unreachable');
-  view.store.hosts[0] = { ...entries[0].host, signal: 'offline' };
-  assert.equal(view.nodeState(sharedRow), 'standby');
+  assert.equal(view.constructor.summaryOf({ status: 'signedOut' }, view.regions, view.store.hosts, strings), "Can't reach");
+  for (let i = 0; i < view.store.hosts.length; i++) {
+    view.store.hosts[i] = { ...entries[i].host, signal: 'offline' };
+  }
+  assert.equal(view.constructor.summaryOf({ status: 'signedOut' }, view.regions, view.store.hosts, strings), 'Not in use');
 });
 
 test('summary associates failures with each host and respects official relay availability', async () => {
@@ -698,8 +760,6 @@ test('summary associates failures with each host and respects official relay ava
   assert.equal(summary('signedOut', true, unrelatedFailure), 'Not in use');
   assert.equal(summary('signedIn', false, unrelatedFailure), 'Not in use');
   assert.equal(summary('signedIn', true, unrelatedFailure), "Can't reach");
-  view.store.hosts = unrelatedFailure;
-  assert.equal(view.nodeState(view.regions.ownRows[0]), 'standby');
   const ownFailure = [{ ...own.host, signal: 'unreachable' }, official.host];
   for (const status of ['signedOut', 'signedIn']) {
     for (const relayOn of [false, true]) {
@@ -709,7 +769,7 @@ test('summary associates failures with each host and respects official relay ava
   assert.equal(summary('signedIn', true, [{ ...own.host, connection: 'direct', signal: 'connected' }]), 'Not in use');
 });
 
-test('pushed own endpoints and removal update the failing host association', async () => {
+test('pushed own endpoints and removal update hostRelayStatus, ownRows, and summaryOf', async () => {
   const f = setup();
   const { host, relay } = await relayHost(11, { own: { url: 'https://registered.example' } });
   await f.store.registerOwnRelays([relay]);
@@ -720,14 +780,16 @@ test('pushed own endpoints and removal update the failing host association', asy
   await f.store.adoptHostOwn(relay.id, { type: 'relay.own', own });
   view.regions = f.snapshot();
   assert.deepEqual(view.regions.ownRows.map(row => row.origin), [own.url]);
-  assert.equal(view.nodeState(view.regions.ownRows[0]), 'unreachable');
+  assert.equal(f.store.hostRelayStatus(host.id).ownOrigin, own.url);
+  assert.equal(view.constructor.summaryOf({ status: 'signedOut' }, view.regions, view.store.hosts, strings), "Can't reach");
   await f.store.adoptHostOwn(relay.id, { type: 'relay.own', own: { url: 'https://replacement.example', rtt: 2 } });
   view.regions = f.snapshot();
   assert.deepEqual(view.regions.ownRows.map(row => row.origin), ['https://replacement.example']);
-  assert.equal(view.nodeState(view.regions.ownRows[0]), 'unreachable');
+  assert.equal(f.store.hostRelayStatus(host.id).ownOrigin, 'https://replacement.example');
   await f.store.adoptHostOwn(relay.id, { type: 'relay.own', own: null });
   view.regions = f.snapshot();
   assert.deepEqual(view.regions.ownRows, []);
+  assert.equal(f.store.hostRelayStatus(host.id).ownOrigin, null);
   assert.equal(view.constructor.summaryOf({ status: 'signedOut' }, view.regions, view.store.hosts, strings), 'Needs account');
   assert.equal(relay.own.url, 'https://registered.example');
 });

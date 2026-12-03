@@ -345,6 +345,8 @@ export interface LiveSessionUpdate {
   discoveryEvent?: DiscoveryRequestEvent;
   pendingDiscovery?: DiscoveryRequestEvent | null;
   answerDiscoveryResult?: DiscoveryAnswerResult;
+  remoteChanged?: unknown;
+  settingsChanged?: unknown;
 }
 
 export interface HostFolderListing {
@@ -2144,6 +2146,12 @@ export class LiveSessions {
       if (event.type === REMOTE_DISCOVERY_EVENT) {
         const discoveryEvent = parseDiscoveryRequestEvent(event.event);
         return discoveryEvent !== null ? { discoveryEvent } : {};
+      }
+      if (event.type === 'remote.changed') {
+        return { remoteChanged: event.status ?? event };
+      }
+      if (event.type === 'settings.changed') {
+        return { settingsChanged: event.settings ?? event };
       }
       if (event.type === 'artifacts.changed') return { artifactsChanged: true };
       if (event.type === 'session.viewers') {

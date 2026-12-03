@@ -111,6 +111,34 @@ export interface KettuStrings {
   hostsRemoveConfirmBody: string;
   hostsRemoveAction: string;
   hostsRemoveFooter: string;
+  hostsPendingApprovalTitle: string;
+  hostsPendingApprovalBody: string;
+  hostsPendingReview: string;
+  hostsRouteDirectBadge: string;
+  hostsRouteOfficialBadge: string;
+  hostsRouteOfficialRegionBadge: string;
+  hostsRouteOwnBadge: string;
+  hostsDualRelaySubtitle: string;
+  hostRoutePrefHeader: string;
+  hostRoutePrefAuto: string;
+  hostRoutePrefOwn: string;
+  hostRoutePrefOfficial: string;
+  hostRoutePrefAutoDesc: string;
+  hostRoutePrefOwnDesc: string;
+  hostRoutePrefOfficialDesc: string;
+  hostDetailsSection: string;
+  hostChannelsLabel: string;
+  hostChannelsDualPinned: string;
+  hostChannelsDual: string;
+  hostChannelsOfficial: string;
+  hostChannelsOwnPinned: string;
+  hostChannelsOwn: string;
+  hostChannelsDirectOnly: string;
+  hostDeviceNameLabel: string;
+  hostRemoteAccessRow: string;
+  hostRemoteAccessSub: string;
+  hostUpdatePairing: string;
+  hostOneWayNote: string;
   connectionDirect: string;
   connectionRelay: string;
   connectionOffline: string;
@@ -277,6 +305,8 @@ export interface KettuStrings {
 
   // Account device list & quick-connect (Kettu for iOS "On your account")
   acctDevicesTitle: string;
+  acctRefresh: string;
+  acctOnlineRegionHint: string;
   acctConnect: string;
   acctAdded: string;
   acctRemoteOff: string;
@@ -331,6 +361,62 @@ export interface KettuStrings {
   connStatusStandby: string;
   connStatusUnreachable: string;
   connReconnecting: string;
+  connOfficialOffIsolationNote: string;
+  connOfficialRegionRow: string;
+  connChoose: string;
+  connRecommended: string;
+  connPickerTitle: string;
+  connPickerAutoNote: string;
+  connPickerFooter: string;
+  connPerHostRouteNote: string;
+  connPausedLanOnly: string;
+
+  // Remote access management subpage for a connected computer
+  raTitle: string;
+  raStatusSection: string;
+  raEnabledTitle: string;
+  raAlwaysOn: string;
+  raStatusRunning: string;
+  raStatusStopped: string;
+  raHostNameLabel: string;
+  raHostNameEditTitle: string;
+  raRelaysSection: string;
+  raOfficialRelayTitle: string;
+  raOfficialAutoNote: string;
+  raProbeSpeed: string;
+  raProbing: string;
+  raRegionsExpand: string;
+  raRegionsCollapse: string;
+  raNoRegions: string;
+  raRegionOnline: string;
+  raRegionStandby: string;
+  raOwnRelayTitle: string;
+  raOwnNotConfigured: string;
+  raOwnCertPinned: string;
+  raOwnKeyLabel: string;
+  raRetryRelay: string;
+  raDirectSection: string;
+  raDirectLabel: string;
+  raDirectActive: string;
+  raDirectInactive: string;
+  raDevicesSection: string;
+  raNoDevices: string;
+  raDeviceThis: string;
+  raDeviceOnline: string;
+  raDeviceOffline: string;
+  raDeviceRevoke: string;
+  raRevokeConfirmTitle: string;
+  raRevokeConfirmBody: string;
+  raRevokeSelfBody: string;
+  raOfflineWarnTitle: string;
+  raOfflineWarnOfficialBody: string;
+  raOfflineWarnOwnBody: string;
+  raNoRelayWarnTitle: string;
+  raNoRelayWarnBody: string;
+  raWarnContinue: string;
+  raHostReadOnlyNote: string;
+  raLoadFailed: string;
+  raActionFailed: string;
 
   // New session composer & menus (Kettu for iOS NewSessionView / ModelMenu / ModeMenu)
   nsDescribeTask: string;
@@ -424,6 +510,9 @@ export interface KettuStrings {
   discCodeHintReady: string;
   discTargetComputer: string;
   discTargetComputers: string;
+  discRequestingDevice: string;
+  discOneWayNotice: string;
+  discLater: string;
   discDeviceNameLabel: string;
   discDeviceNamePlaceholder: string;
   discKnownDevice: string;
@@ -541,6 +630,34 @@ const EN_STRINGS: KettuStrings = {
   hostsRemoveConfirmBody: 'Its saved sessions leave this device. Sessions and settings on the computer stay, and you can pair again any time.',
   hostsRemoveAction: 'Remove',
   hostsRemoveFooter: 'Its saved copy here goes too. Sessions and settings on the computer stay.',
+  hostsPendingApprovalTitle: '{count} pending connection',
+  hostsPendingApprovalBody: '{device} wants to connect to {host}',
+  hostsPendingReview: 'Review',
+  hostsRouteDirectBadge: 'Direct',
+  hostsRouteOfficialBadge: 'Official relay',
+  hostsRouteOfficialRegionBadge: 'Official · %s',
+  hostsRouteOwnBadge: 'Own relay',
+  hostsDualRelaySubtitle: 'Dual relay',
+  hostRoutePrefHeader: 'Relay route preference',
+  hostRoutePrefAuto: 'Auto',
+  hostRoutePrefOwn: 'Prefer own',
+  hostRoutePrefOfficial: 'Official only',
+  hostRoutePrefAutoDesc: 'Measures official and own relays and picks the faster path automatically.',
+  hostRoutePrefOwnDesc: 'Uses this computer’s own relay first, falling back to official relay when unreachable.',
+  hostRoutePrefOfficialDesc: 'Routes through the official Kettu relay only and skips this computer’s own relay.',
+  hostDetailsSection: 'Connection details',
+  hostChannelsLabel: 'Available channels',
+  hostChannelsDualPinned: 'Official + Own relay (cert pinned)',
+  hostChannelsDual: 'Official + Own relay',
+  hostChannelsOfficial: 'Official relay',
+  hostChannelsOwnPinned: 'Own relay (cert pinned)',
+  hostChannelsOwn: 'Own relay',
+  hostChannelsDirectOnly: 'Local network only',
+  hostDeviceNameLabel: 'This device name',
+  hostRemoteAccessRow: 'Remote access & devices',
+  hostRemoteAccessSub: 'Relays, paired devices, and host settings',
+  hostUpdatePairing: 'Update pairing info',
+  hostOneWayNote: 'One-way pairing: this device reaches {host} only; {host} never accesses this device in reverse.',
   connectionDirect: 'Direct LAN',
   connectionRelay: 'Encrypted Relay',
   connectionOffline: 'Offline',
@@ -695,7 +812,9 @@ const EN_STRINGS: KettuStrings = {
   helpReportNote:
     'A report opens GitHub after you confirm what it includes. Starring opens KettuAI/Kettu — sign in to GitHub to leave a star.',
 
-  acctDevicesTitle: 'On your account',
+  acctDevicesTitle: 'Other computers on your account',
+  acctRefresh: 'Refresh',
+  acctOnlineRegionHint: 'Online · Region discovered',
   acctConnect: 'Connect',
   acctAdded: 'Added',
   acctRemoteOff: 'Remote access is off on this computer',
@@ -749,6 +868,67 @@ const EN_STRINGS: KettuStrings = {
   connStatusStandby: 'Not in use',
   connStatusUnreachable: "Can't reach the relay",
   connReconnecting: 'Connecting…',
+  connOfficialOffIsolationNote:
+    'Official relay is off. Computers on your own relay or local network stay connected and unaffected.',
+  connOfficialRegionRow: 'Official relay region',
+  connChoose: 'Choose',
+  connRecommended: 'Recommended',
+  connPickerTitle: 'Official relay region',
+  connPickerAutoNote: 'Picks the fastest official Kettu region automatically',
+  connPickerFooter:
+    'Applies to official Kettu relays only. Per-computer own relay preferences live in each computer’s details.',
+  connPerHostRouteNote:
+    'Per-computer own relay preferences are managed in Computers › Computer Details.',
+  connPausedLanOnly: 'LAN only (official off)',
+
+  raTitle: 'Remote access',
+  raStatusSection: 'Host status',
+  raEnabledTitle: 'Allow remote access',
+  raAlwaysOn: 'Always on (daemon)',
+  raStatusRunning: 'Running',
+  raStatusStopped: 'Off',
+  raHostNameLabel: 'Computer name',
+  raHostNameEditTitle: 'Rename computer',
+  raRelaysSection: 'Relays',
+  raOfficialRelayTitle: 'Official Kettu relay',
+  raOfficialAutoNote: 'Automatic · connects to the closest official regions',
+  raProbeSpeed: 'Probe',
+  raProbing: 'Probing…',
+  raRegionsExpand: 'Show region status (%d)',
+  raRegionsCollapse: 'Hide region status',
+  raNoRegions: 'No official region readings yet',
+  raRegionOnline: 'Connected',
+  raRegionStandby: 'Standby',
+  raOwnRelayTitle: 'Own relay',
+  raOwnNotConfigured: 'Not configured on this computer',
+  raOwnCertPinned: 'Cert pinned',
+  raOwnKeyLabel: 'Access key',
+  raRetryRelay: 'Retry',
+  raDirectSection: 'Local network',
+  raDirectLabel: 'Direct access',
+  raDirectActive: 'Available on LAN',
+  raDirectInactive: 'Not listening',
+  raDevicesSection: 'Paired devices',
+  raNoDevices: 'No paired devices reported',
+  raDeviceThis: 'This device',
+  raDeviceOnline: 'Online',
+  raDeviceOffline: 'Offline',
+  raDeviceRevoke: 'Revoke',
+  raRevokeConfirmTitle: 'Remove %s?',
+  raRevokeConfirmBody: 'This device will lose remote access to this computer until paired again.',
+  raRevokeSelfBody: 'You are removing this device itself. You will be disconnected from this computer until paired again.',
+  raOfflineWarnTitle: 'Offline devices may lose connection',
+  raOfflineWarnOfficialBody:
+    '{count} paired device(s) are currently offline ({names}). Turning off the official relay means they will not receive this update and may fail to reconnect next time.',
+  raOfflineWarnOwnBody:
+    '{count} paired device(s) are currently offline ({names}). Turning off your own relay means they will not receive this update and may fail to reconnect next time.',
+  raNoRelayWarnTitle: 'Disable all remote relays?',
+  raNoRelayWarnBody:
+    'Turning this off leaves no active relay for {count} paired device(s). They will only reach this computer over your local network or VPN.',
+  raWarnContinue: 'Turn off anyway',
+  raHostReadOnlyNote: 'This computer requires changing relay switches directly on the host.',
+  raLoadFailed: 'Could not load remote access status from this computer.',
+  raActionFailed: 'Could not update this setting on the computer.',
 
   nsDescribeTask: 'Describe a task…',
   nsNoComputer: 'No computer',
@@ -839,6 +1019,9 @@ const EN_STRINGS: KettuStrings = {
   discCodeHintReady: 'Check that this 6-digit code matches the new device.',
   discTargetComputer: 'Computer',
   discTargetComputers: 'Computers',
+  discRequestingDevice: 'Requesting device',
+  discOneWayNotice: 'One-way access: approving only lets {device} control {host}; it never opens {device} in reverse.',
+  discLater: 'Later',
   discDeviceNameLabel: 'Device name',
   discDeviceNamePlaceholder: 'Name shown on your computer',
   discKnownDevice: 'Known device',
@@ -956,6 +1139,34 @@ const ZH_STRINGS: KettuStrings = {
   hostsRemoveConfirmBody: '保存在此设备上的会话副本会被清除，电脑上的会话和设置保持不变，随时可以重新配对。',
   hostsRemoveAction: '移除',
   hostsRemoveFooter: '此设备上的副本也会一并移除，电脑上的会话和设置保持不变。',
+  hostsPendingApprovalTitle: '{count} 条待审批连接',
+  hostsPendingApprovalBody: '{device} 请求连接到 {host}',
+  hostsPendingReview: '去审核',
+  hostsRouteDirectBadge: '直连',
+  hostsRouteOfficialBadge: '官方中继',
+  hostsRouteOfficialRegionBadge: '官方 · %s',
+  hostsRouteOwnBadge: '自建中继',
+  hostsDualRelaySubtitle: '双中继可用',
+  hostRoutePrefHeader: '中继路由偏好',
+  hostRoutePrefAuto: '自动择优',
+  hostRoutePrefOwn: '优先自建',
+  hostRoutePrefOfficial: '仅官方',
+  hostRoutePrefAutoDesc: '同时评估官方中继与自建中继，自动选择延迟更低的路径。',
+  hostRoutePrefOwnDesc: '优先通过这台电脑的自建中继连接，仅在不可达时回退官方中继。',
+  hostRoutePrefOfficialDesc: '仅通过官方 Kettu 中继连接，不使用这台电脑的自建中继。',
+  hostDetailsSection: '连接详情',
+  hostChannelsLabel: '可用通道',
+  hostChannelsDualPinned: '官方 + 自建中继（证书锁定）',
+  hostChannelsDual: '官方 + 自建中继',
+  hostChannelsOfficial: '仅官方中继',
+  hostChannelsOwnPinned: '仅自建中继（证书锁定）',
+  hostChannelsOwn: '仅自建中继',
+  hostChannelsDirectOnly: '仅局域网直连',
+  hostDeviceNameLabel: '本机设备名',
+  hostRemoteAccessRow: '远程访问与设备',
+  hostRemoteAccessSub: '管理中继状态、已配对设备与主机开关',
+  hostUpdatePairing: '更新配对信息',
+  hostOneWayNote: '单向配对：仅此设备可访问 {host}，{host} 不会反向访问此设备。',
   connectionDirect: '局域网直连',
   connectionRelay: '端到端加密中继',
   connectionOffline: '离线',
@@ -1110,7 +1321,9 @@ const ZH_STRINGS: KettuStrings = {
   helpReportNote:
     '你确认报告内容后，会打开 GitHub 提交问题。Star 会打开 KettuAI/Kettu，登录 GitHub 后即可点亮。',
 
-  acctDevicesTitle: '账号下的设备',
+  acctDevicesTitle: '同账号下的其他电脑',
+  acctRefresh: '刷新',
+  acctOnlineRegionHint: '在线 · 区域节点已发现',
   acctConnect: '连接',
   acctAdded: '已添加',
   acctRemoteOff: '这台电脑未开启远程访问',
@@ -1164,6 +1377,64 @@ const ZH_STRINGS: KettuStrings = {
   connStatusStandby: '未使用',
   connStatusUnreachable: '无法连接中继',
   connReconnecting: '连接中…',
+  connOfficialOffIsolationNote: '官方中继已关闭，使用自建中继或局域网直连的电脑仍保持连接且不受影响。',
+  connOfficialRegionRow: '官方节点偏好',
+  connChoose: '选择',
+  connRecommended: '推荐',
+  connPickerTitle: '官方中继节点',
+  connPickerAutoNote: '自动选择延迟最低的官方 Kettu 区域节点',
+  connPickerFooter: '仅影响官方 Kettu 中继；每台电脑的自建中继偏好请在对应电脑详情中单独设置。',
+  connPerHostRouteNote: '各电脑的自建中继路由偏好可在「电脑 › 电脑详情」中单独设置。',
+  connPausedLanOnly: '仅局域网（官方已关）',
+
+  raTitle: '远程访问',
+  raStatusSection: '主机状态',
+  raEnabledTitle: '允许远程访问',
+  raAlwaysOn: '常驻开启（守护进程）',
+  raStatusRunning: '运行中',
+  raStatusStopped: '已关闭',
+  raHostNameLabel: '电脑名称',
+  raHostNameEditTitle: '修改电脑名称',
+  raRelaysSection: '中继通道',
+  raOfficialRelayTitle: '官方 Kettu 中继',
+  raOfficialAutoNote: '自动连接最近的官方区域节点（只读）',
+  raProbeSpeed: '测速',
+  raProbing: '测速中…',
+  raRegionsExpand: '展开区域状态（%d）',
+  raRegionsCollapse: '收起区域状态',
+  raNoRegions: '暂无官方区域节点状态',
+  raRegionOnline: '已连接',
+  raRegionStandby: '待机',
+  raOwnRelayTitle: '自建中继',
+  raOwnNotConfigured: '此电脑尚未配置自建中继',
+  raOwnCertPinned: '证书锁定',
+  raOwnKeyLabel: '访问密钥',
+  raRetryRelay: '重试',
+  raDirectSection: '局域网直连',
+  raDirectLabel: '直连通道',
+  raDirectActive: '局域网可达',
+  raDirectInactive: '未开启',
+  raDevicesSection: '已配对设备',
+  raNoDevices: '暂无已配对设备',
+  raDeviceThis: '本机',
+  raDeviceOnline: '在线',
+  raDeviceOffline: '离线',
+  raDeviceRevoke: '移除',
+  raRevokeConfirmTitle: '移除 %s？',
+  raRevokeConfirmBody: '移除后该设备将失去远程访问此电脑的权限，需重新配对。',
+  raRevokeSelfBody: '你正在移除当前这台鸿蒙设备本身，确认后将立即断开与此电脑的连接。',
+  raOfflineWarnTitle: '离线设备可能失联',
+  raOfflineWarnOfficialBody:
+    '当前有 {count} 台已配对设备处于离线状态（{names}）。关闭官方中继后，它们无法收到路由更新，下次连接可能失败。',
+  raOfflineWarnOwnBody:
+    '当前有 {count} 台已配对设备处于离线状态（{names}）。关闭自建中继后，它们无法收到路由更新，下次连接可能失败。',
+  raNoRelayWarnTitle: '关闭全部远程中继？',
+  raNoRelayWarnBody:
+    '关闭后此电脑将没有可用的中继通道，{count} 台已配对设备仅能通过局域网或 VPN 访问。',
+  raWarnContinue: '仍然关闭',
+  raHostReadOnlyNote: '出于安全策略，该电脑需要在电脑端直接切换此中继开关。',
+  raLoadFailed: '无法从这台电脑加载远程访问状态。',
+  raActionFailed: '未能更新电脑上的此项设置。',
 
   nsDescribeTask: '描述一个任务…',
   nsNoComputer: '无电脑',
@@ -1254,6 +1525,9 @@ const ZH_STRINGS: KettuStrings = {
   discCodeHintReady: '请核对这 6 位校验码与新设备屏幕一致。',
   discTargetComputer: '目标电脑',
   discTargetComputers: '目标电脑',
+  discRequestingDevice: '发起设备',
+  discOneWayNotice: '单向授权：允许后仅授权 {device} 控制 {host}，不会反向开放 {device}。',
+  discLater: '暂不处理',
   discDeviceNameLabel: '设备名称',
   discDeviceNamePlaceholder: '电脑上显示的设备名称',
   discKnownDevice: '已知设备',

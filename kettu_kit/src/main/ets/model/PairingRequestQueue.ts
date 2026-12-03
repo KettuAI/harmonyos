@@ -170,6 +170,7 @@ function matchKeyForTarget(target: PairingRequestTarget, expectedHosts: Readonly
 
 export class PairingRequestQueue {
   private cards: Map<string, InternalCard> = new Map();
+  private dismissedKeys: Set<string> = new Set();
   private hostRevisions: Map<string, number> = new Map();
   private revisionCounter: number = 0;
 
@@ -181,6 +182,53 @@ export class PairingRequestQueue {
   front(): PendingPairingCard | null {
     const ordered = this.orderedCards();
     return ordered.length > 0 ? snapshotCard(ordered[0]) : null;
+  }
+
+  /** Returns the front pending card when it has not been dismissed/collapsed to the banner. */
+  frontVisible(): PendingPairingCard | null {
+    const current = this.front();
+    if (current === null || this.dismissedKeys.has(current.key)) {
+      return null;
+    }
+    return current;
+  }
+
+  /** Returns true when a card is queued and has been dismissed/collapsed to the banner. */
+  isDismissed(cardKey: string): boolean {
+    return this.cards.has(cardKey) && this.dismissedKeys.has(cardKey);
+  }
+
+  /** Returns true when the current front card is dismissed/collapsed to the top banner. */
+  isFrontDismissed(): boolean {
+    const current = this.front();
+    return current !== null && this.dismissedKeys.has(current.key);
+  }
+
+  /**
+   * Hides the modal approval sheet for `cardKey` (defaulting to the front card) while
+   * keeping the pending request intact so the Computers top banner can reopen it until
+   * resolved, disconnected, or expired. Never sends a decline to the host.
+   */
+  dismiss(cardKey?: string): boolean {
+    const targetKey = cardKey ?? this.front()?.key;
+    if (targetKey === undefined || !this.cards.has(targetKey)) {
+      return false;
+    }
+    if (this.dismissedKeys.has(targetKey)) {
+      return false;
+    }
+    this.dismissedKeys.add(targetKey);
+    return true;
+  }
+
+  /** Reopens the modal approval sheet for `cardKey` (or clears dismissed state on the front card). */
+  reopen(cardKey?: string): boolean {
+    if (cardKey !== undefined) {
+      return this.dismissedKeys.delete(cardKey);
+    }
+    const hadAny = this.dismissedKeys.size > 0;
+    this.dismissedKeys.clear();
+    return hadAny;
   }
 
   /** Returns snapshots of all pending cards in display order. */
@@ -259,6 +307,7 @@ export class PairingRequestQueue {
         changed = true;
         if (kept.length === 0) {
           this.cards.delete(card.key);
+          this.dismissedKeys.delete(card.key);
         } else {
           card.targets = kept;
           card.version += 1;
@@ -271,8 +320,9 @@ export class PairingRequestQueue {
 
   /** Clears all pending requests (e.g. when closing all host connections). */
   clear(): boolean {
-    const hadCards = this.cards.size > 0;
+    const hadCards = this.cards.size > 0 || this.dismissedKeys.size > 0;
     this.cards.clear();
+    this.dismissedKeys.clear();
     const hosts = Array.from(this.hostRevisions.keys());
     for (let i = 0; i < hosts.length; i++) {
       this.bumpHostRevision(hosts[i]);
@@ -553,6 +603,7 @@ export class PairingRequestQueue {
         changed = true;
         if (next.length === 0) {
           this.cards.delete(card.key);
+          this.dismissedKeys.delete(card.key);
         } else {
           card.targets = next;
           card.version += 1;
@@ -584,6 +635,7 @@ export class PairingRequestQueue {
         changed = true;
         if (next.length === 0) {
           this.cards.delete(key);
+          this.dismissedKeys.delete(key);
         } else {
           card.targets = next;
           card.version += 1;

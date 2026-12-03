@@ -654,4 +654,124 @@ test('same-account offline relay auto-heal updates offline host relay metadata, 
   assert.equal(f.store.savedHosts.get(offlineKey).relayPreference, 'own');
   assert.equal(f.store.hosts.find(h => h.id === offlineKey).relayPreference, 'own');
   assert.deepEqual(offlineLink.routePrefs, ['own']);
+  f.store.setHostRelayPreference(offlineKey, 'official');
+  assert.equal(f.store.hosts.find(h => h.id === offlineKey).relayPreference, 'official');
+  assert.deepEqual(offlineLink.routePrefs, ['own', 'official']);
+  f.store.setHostRelayPreference(offlineKey, 'auto');
+  assert.equal(f.store.savedHosts.get(offlineKey).relayPreference, undefined);
+  assert.equal(f.store.hosts.find(h => h.id === offlineKey).relayPreference, 'auto');
+  assert.deepEqual(offlineLink.routePrefs, ['own', 'official', 'auto']);
+});
+
+test('Phase 2 connection & remote-access ArkUI pages uphold D2-D4, TurnDots, and zero-leak contracts', () => {
+  const hostsView = read('pages/HostsView.ets');
+  assert.doesNotMatch(hostsView, /LoadingProgress/);
+  assert.match(hostsView, /RouteSegmentButton\(/, 'Dual-relay host detail must expose 3-way route segmented control');
+  assert.match(hostsView, /setHostRelayPreference\(hostId, pref\)/);
+  assert.match(hostsView, /RemoteAccessPage\(/, 'HostsView must navigate to RemoteAccessPage');
+  assert.match(hostsView, /hostOneWayNote/, 'Host detail must state D4 one-way pairing');
+  assert.match(hostsView, /reopenPairingRequestSheet\(\)/, 'HostsView top banner must reopen collapsed approval requests');
+  assert.doesNotMatch(hostsView, /reversePair|pairBack/i, 'D4 strictly forbids reverse-pair shortcuts');
+
+  const remotePage = read('pages/RemoteAccessPage.ets');
+  assert.doesNotMatch(remotePage, /LoadingProgress/, 'RemoteAccessPage must use TurnDots, never LoadingProgress');
+  assert.match(remotePage, /TurnDots\(/);
+  assert.match(remotePage, /evaluateRelayDisableWarning\(/, 'RemoteAccessPage must run D3 offline-device disable checks');
+  assert.match(remotePage, /RelayDisableWarningDialog\(/);
+  assert.match(remotePage, /RevokeConfirmDialog\(/);
+  assert.match(remotePage, /measureHostRemoteRelays\(/);
+
+  const acctSection = read('components/AccountComputersSection.ets');
+  assert.doesNotMatch(acctSection, /LoadingProgress/);
+  assert.match(acctSection, /TurnDots\(/);
+  assert.match(acctSection, /acctRefresh/);
+
+  const pairingSheet = read('pages/PairingSheet.ets');
+  assert.doesNotMatch(pairingSheet, /LoadingProgress/);
+  assert.match(pairingSheet, /TurnDots\(/);
+  assert.doesNotMatch(pairingSheet, /reversePair|pairBack/i);
+});
+
+test('AppStore loads remote access status/settings, receives remote.changed push events, and revokes devices', async () => {
+  const f = storeFixture();
+  const hostId = 'host-ra';
+  const host = {
+    id: hostId,
+    hostKey: hostId,
+    name: 'Mac Studio',
+    platform: 'darwin',
+    version: '0.1.47',
+    route: 'relay',
+    addresses: ['192.168.1.20'],
+    relay: { id: 'aaaaaaaaaaaaaaaaaaaaaaaaaa', urls: [kit.RELAY_URL], own: { url: 'https://own.corp:7443', pin: 'pin-1' } },
+  };
+  f.store.savedHosts.set(hostId, host);
+  f.store.showHost(host, 'connected');
+  f.store.hostDeviceIds.set(hostId, 'dev-harmony');
+
+  const calls = [];
+  f.store.clients.set(hostId, {
+    wire: {
+      request(method, params) { return { id: calls.length + 1, method, params }; },
+    },
+    async call(req) {
+      calls.push({ method: req.method, params: req.params });
+      if (req.method === 'remote.status') {
+        return {
+          result: {
+            state: 'running',
+            hostName: 'Mac Studio',
+            online: ['dev-harmony'],
+            devices: [
+              { id: 'dev-harmony', name: 'Mate 70', platform: 'HarmonyOS', kind: 'harmonyos' },
+              { id: 'dev-ipad', name: 'Work iPad', platform: 'iOS', kind: 'ios' },
+            ],
+            relay: {
+              state: 'connected',
+              regions: [{ id: 'jp', name: 'Tokyo', url: 'https://jp.relay.kettu.sh', state: 'connected', rtt: 18 }],
+              own: { url: 'https://own.corp:7443', state: 'connected', enabled: true, pinned: true, rtt: 9 },
+            },
+          },
+        };
+      }
+      if (req.method === 'settings.get') {
+        return {
+          result: { remote: { enabled: true, name: 'Mac Studio', relay: true, ownRelayEnabled: true, ownRelay: { url: 'https://own.corp:7443' } } },
+        };
+      }
+      return { result: { ok: true } };
+    },
+  });
+
+  await f.store.loadHostRemoteAccess(hostId);
+  const status = f.store.remoteStatusForHost(hostId);
+  const settings = f.store.remoteSettingsForHost(hostId);
+  assert.ok(status);
+  assert.ok(settings);
+  assert.equal(status.devices.length, 2);
+  assert.equal(status.officialRegions[0].label, 'Tokyo');
+  assert.equal(settings.officialRelay, true);
+  assert.equal(settings.ownRelayEnabled, true);
+
+  // Dual-relay capabilities reflect saved host metadata cleanly.
+  const caps = f.store.hostRelayCapabilities(hostId);
+  assert.equal(kit.isDualRelayHost(caps), true);
+  assert.equal(caps.ownPinned, true);
+
+  // Live push update refreshes cached remote status immediately.
+  f.store.receiveUpdate(hostId, {
+    remoteChanged: {
+      state: 'running',
+      hostName: 'Studio Renamed',
+      online: ['dev-harmony', 'dev-ipad'],
+      devices: status.devices,
+      relay: { state: 'connected', regions: [] },
+    },
+  });
+  assert.equal(f.store.remoteStatusForHost(hostId).hostName, 'Studio Renamed');
+  assert.equal(f.store.remoteStatusForHost(hostId).devices.every(d => d.online), true);
+
+  // Revoking another device returns removedSelf=false; revoking current device returns removedSelf=true.
+  assert.equal(await f.store.removeHostPairedDevice(hostId, 'dev-ipad'), false);
+  assert.equal(await f.store.removeHostPairedDevice(hostId, 'dev-harmony'), true);
 });

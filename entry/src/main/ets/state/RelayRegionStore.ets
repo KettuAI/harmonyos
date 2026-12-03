@@ -112,7 +112,7 @@ export function relayRowsForDisplay(rows: RelayRegionRow[], used: string[]): Rel
     const known = rows.find((row: RelayRegionRow): boolean => row.origin === origin);
     shown.push(known ?? {
       id: origin === RELAY_URL ? 'main' : parseHttpOrigin(origin)?.hostname.split('.')[0] ?? origin,
-      origin, name: origin, names: {}, state: 'known', pinned: false, rtt: null, measured: false,
+      origin, name: origin === RELAY_URL ? 'Main relay' : '', names: {}, state: 'known', pinned: false, rtt: null, measured: false,
     });
   }
   return shown.sort((a: RelayRegionRow, b: RelayRegionRow): number => {
@@ -433,6 +433,19 @@ class RelayRegionStore {
     if (attempt === 'unreachable') {
       this.failed();
     }
+  }
+
+  /** Measured round trip to an official or own relay origin in milliseconds, if known. */
+  rttForOrigin(origin: string): number | null {
+    const official = this.times.get(origin);
+    if (official !== undefined && official.rtt !== null) {
+      return official.rtt;
+    }
+    const own = this.ownTimes.get(origin);
+    if (own !== undefined && own.rtt !== null) {
+      return own.rtt;
+    }
+    return null;
   }
 
   /** Display name of a known region by its origin, or null for the main relay / owner relay. */
@@ -1303,7 +1316,7 @@ class RelayRegionStore {
       }
     }
     if (!rows.some((row: RelayRegionRow): boolean => row.origin === RELAY_URL)) {
-      rows.unshift(this.rowOf('main', RELAY_URL, 'relay.kettu.sh', {}, 'fallback', false));
+      rows.unshift(this.rowOf('main', RELAY_URL, 'Main relay', {}, 'fallback', false));
     }
     for (const region of this.known.values()) {
       if (!rows.some((row: RelayRegionRow): boolean => row.origin === region.origin)) {
