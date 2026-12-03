@@ -15,6 +15,7 @@ import {
   decodeHex,
   decodePairing,
   decodeSealedEnvelope,
+  DUAL_RELAY_PAIRING_VERSION,
   encodeBase64Url,
   encodeHex,
   encodePairing,
@@ -516,6 +517,246 @@ test('Pairing v1/v2/v3 roundtrip, link parsing, and 6-digit link verification co
   const code = await linkPairingCode(hash);
   assert.match(code, /^\d{6}$/);
   assert.equal(await linkPairingCode(hash), code);
+});
+
+test('Pairing v4 dual-relay exact byte layout, roundtrip, and validation rules', () => {
+  const crypto = currentCryptoPrimitives();
+  const hostKey = crypto.randomBytes(32);
+  const secret = crypto.randomBytes(32);
+  const pinBytes = crypto.randomBytes(32);
+  const pin = encodeBase64Url(pinBytes);
+  const relayId = 'eh7ddx5bksrgcytl7bkai36se4';
+
+  // v4 with official URLs + pinned own URL + LAN address.
+  const payload = {
+    version: DUAL_RELAY_PAIRING_VERSION,
+    hostKey,
+    secret,
+    addresses: [{ host: '192.168.1.24', port: 4831 }],
+    relay: {
+      id: relayId,
+      urls: ['https://relay.kettu.sh', 'https://hk.relay.kettu.sh'],
+      own: { url: 'https://203.0.113.9:7443', pin },
+    },
+  };
+  const encoded = encodePairing(payload);
+  const raw = decodeBase64Url(encoded);
+  assert.notEqual(raw, null);
+  assert.equal(raw[0], 4);
+  assert.equal(bytesEqual(raw.subarray(1, 33), hostKey), true);
+  assert.equal(bytesEqual(raw.subarray(33, 65), secret), true);
+  assert.equal(raw[81], 2); // urlCount = 2
+
+  const decoded = decodePairing(encoded);
+  assert.notEqual(decoded, null);
+  assert.equal(decoded.version, 4);
+  assert.equal(bytesEqual(decoded.hostKey, hostKey), true);
+  assert.equal(bytesEqual(decoded.secret, secret), true);
+  assert.equal(decoded.relay?.id, relayId);
+  assert.deepEqual(decoded.relay?.urls, ['https://relay.kettu.sh', 'https://hk.relay.kettu.sh']);
+  assert.deepEqual(decoded.relay?.own, { url: 'https://203.0.113.9:7443', pin });
+  assert.equal(decoded.relay?.pin, undefined);
+  assert.deepEqual(decoded.addresses, payload.addresses);
+  assert.deepEqual(parsePairingLink(pairingLink(payload))?.relay, decoded.relay);
+
+  // v4 with urlCount = 0 and unpinned http own URL (hasOwnPin = 0).
+  const unpinnedOwn = {
+    version: 4,
+    hostKey,
+    secret,
+    addresses: [],
+    relay: { id: relayId, urls: [], own: { url: 'http://own.local:8080' } },
+  };
+  const decUnpinned = decodePairing(encodePairing(unpinnedOwn));
+  assert.notEqual(decUnpinned, null);
+  assert.equal(decUnpinned.version, 4);
+  assert.deepEqual(decUnpinned.relay?.urls, []);
+  assert.deepEqual(decUnpinned.relay?.own, { url: 'http://own.local:8080' });
+
+  // Reject invalid v4 encodings: bad hasOwnPin flag, pin on http ownUrl, truncated pin, empty ownUrlLen.
+  const badFlag = raw.slice();
+  const urlSectionEnd = 82 + (1 + 'https://relay.kettu.sh'.length) + (1 + 'https://hk.relay.kettu.sh'.length);
+  const hasPinOffset = urlSectionEnd + 1 + 'https://203.0.113.9:7443'.length;
+  badFlag[hasPinOffset] = 2;
+  assert.equal(decodePairing(encodeBase64Url(badFlag)), null);
+
+  const truncatedPin = raw.slice(0, hasPinOffset + 1 + 16);
+  assert.equal(decodePairing(encodeBase64Url(truncatedPin)), null);
+
+  const httpOwnWithPin = decodeBase64Url(encodePairing({
+    version: 4, hostKey, secret, addresses: [],
+    relay: { id: relayId, urls: [], own: { url: 'http://own.local:8080' } },
+  }));
+  const httpWithPinBytes = new Uint8Array(httpOwnWithPin.length + 32);
+  httpWithPinBytes.set(httpOwnWithPin, 0);
+  httpWithPinBytes[httpOwnWithPin.length - 1] = 1; // flip hasOwnPin to 1 for http://
+  httpWithPinBytes.set(pinBytes, httpOwnWithPin.length);
+  assert.equal(decodePairing(encodeBase64Url(httpWithPinBytes)), null);
+
+  assert.throws(() => encodePairing({
+    version: 4, hostKey, secret, addresses: [],
+    relay: { id: relayId, urls: [], own: { url: 'http://own.local:8080', pin } },
+  }), RangeError);
+  assert.throws(() => encodePairing({
+    version: 4, hostKey, secret, addresses: [],
+    relay: { id: relayId, urls: ['https://relay.kettu.sh'], pin, own: { url: 'https://own.example' } },
+  }), RangeError);
+});
+
+test('v4 pairing dials own relay without token while signed out, and races fast official regions when signed in', async (t) => {
+  const crypto = currentCryptoPrimitives();
+  const ownPin = encodeBase64Url(crypto.randomBytes(32));
+  const cnPin = encodeBase64Url(crypto.randomBytes(32));
+  const ownUrl = 'https://own.example:7443';
+  const cnOrigin = 'https://203.0.113.42:34945';
+
+  // 1) Signed out / local mode: only relay.own is dialed, with token: null and expectedPin: ownPin.
+  const signedOut = await liveHostFixture({ route: 'relay' });
+  t.after(() => signedOut.connection.disconnect());
+  const signedOutDials = [];
+  let signedOutTokenCalls = 0;
+  const hostKey1 = await crypto.generateX25519KeyPair();
+  const secret1 = crypto.randomBytes(32);
+  const hs1 = await NoiseHandshake.create({ role: 'responder', pattern: 'IKpsk1', staticKey: hostKey1, psk: secret1 });
+  let fh1;
+  let ch1;
+  const connOut = new HostConnection({
+    async dialDirect() { throw new Error('no lan'); },
+    async dialRelay(url, id, token, _onDrain, expectedPin) {
+      signedOutDials.push({ url, id, token, expectedPin });
+      return {
+        onFrame(h) { fh1 = h; },
+        onClose() {},
+        close() {},
+        async send(frame) {
+          if (!hs1.finished) {
+            await hs1.readMessage(frame);
+            const reply = await hs1.writeMessage();
+            ch1 = new EncryptedChannel(await hs1.split(), {
+              write(b) { fh1(b); },
+              message(m) {
+                if (m.kind === 'json' && m.value.type === 'hello') {
+                  void ch1.send({
+                    kind: 'json',
+                    value: {
+                      type: 'welcome', protocol: 4, features: [], addresses: [],
+                      host: { name: 'OwnDesktop', platform: 'linux', version: '1.0.0' },
+                      device: { id: 'dev-1', name: 'Phone' }, role: 'owner', terminal: false,
+                    },
+                  });
+                }
+              },
+              end() {},
+            });
+            fh1(reply);
+          } else {
+            await ch1.receive(frame);
+          }
+        },
+      };
+    },
+  }, {
+    appVersion: '1', osVersion: 'HarmonyOS', device: { name: 'Phone', model: 'Test' },
+    isOfficialRelayAllowed: () => false,
+    prepareRelayToken: async () => { signedOutTokenCalls++; return 'should-not-be-called'; },
+    resolveRelayTargets: (relay, opts) => opts.includeOfficial
+      ? [{ origin: 'https://relay.kettu.sh', pin: null, sendsToken: true }, { origin: ownUrl, pin: ownPin, sendsToken: false }]
+      : [{ origin: ownUrl, pin: ownPin, sendsToken: false }],
+  }, {
+    onReceive() {},
+    onDisconnect() {},
+    onVerificationCode() { connOut.confirmPairing(true); },
+  });
+  t.after(() => connOut.disconnect());
+  const v4Payload = parsePairingLink(pairingLink({
+    version: 4,
+    hostKey: hostKey1.publicKey,
+    secret: secret1,
+    addresses: [],
+    relay: { id: 'aaaaaaaaaaaaaaaaaaaaaaaaaa', urls: ['https://relay.kettu.sh'], own: { url: ownUrl, pin: ownPin } },
+  }));
+  const pairedOut = await connOut.pair(v4Payload, signedOut.deviceKey);
+  assert.equal(pairedOut.route, 'relay');
+  assert.equal(pairedOut.lastRelay, ownUrl);
+  assert.equal(signedOutTokenCalls, 0);
+  assert.deepEqual(signedOutDials, [{
+    url: ownUrl, id: 'aaaaaaaaaaaaaaaaaaaaaaaaaa', token: null, expectedPin: ownPin,
+  }]);
+
+  // 2) Signed in with cached verified regions: races fastest official regions (including pinned IP) + relay.urls + own.
+  const signedInDials = [];
+  const hostKey2 = await crypto.generateX25519KeyPair();
+  const secret2 = crypto.randomBytes(32);
+  const hs2 = await NoiseHandshake.create({ role: 'responder', pattern: 'IKpsk1', staticKey: hostKey2, psk: secret2 });
+  let fh2;
+  let ch2;
+  const connIn = new HostConnection({
+    async dialDirect() { throw new Error('no lan'); },
+    async dialRelay(url, id, token, _onDrain, expectedPin, opts) {
+      signedInDials.push({ url, token, expectedPin, officialPin: opts?.officialPin });
+      if (url !== cnOrigin) {
+        throw new Error('slow');
+      }
+      return {
+        onFrame(h) { fh2 = h; },
+        onClose() {},
+        close() {},
+        async send(frame) {
+          if (!hs2.finished) {
+            await hs2.readMessage(frame);
+            const reply = await hs2.writeMessage();
+            ch2 = new EncryptedChannel(await hs2.split(), {
+              write(b) { fh2(b); },
+              message(m) {
+                if (m.kind === 'json' && m.value.type === 'hello') {
+                  void ch2.send({
+                    kind: 'json',
+                    value: {
+                      type: 'welcome', protocol: 4, features: [], addresses: [],
+                      host: { name: 'DualDesktop', platform: 'linux', version: '1.0.0' },
+                      device: { id: 'dev-2', name: 'Phone' }, role: 'owner', terminal: false,
+                    },
+                  });
+                }
+              },
+              end() {},
+            });
+            fh2(reply);
+          } else {
+            await ch2.receive(frame);
+          }
+        },
+      };
+    },
+  }, {
+    appVersion: '1', osVersion: 'HarmonyOS', device: { name: 'Phone', model: 'Test' },
+    isOfficialRelayAllowed: () => true,
+    getRelayPin: origin => origin === cnOrigin ? cnPin : null,
+    prepareRelayToken: async () => 'scoped-relay-token',
+    resolveRelayTargets: () => [
+      { origin: cnOrigin, pin: cnPin, sendsToken: true },
+      { origin: 'https://relay.kettu.sh', pin: null, sendsToken: true },
+      { origin: ownUrl, pin: ownPin, sendsToken: false },
+    ],
+  }, {
+    onReceive() {},
+    onDisconnect() {},
+    onVerificationCode() { connIn.confirmPairing(true); },
+  });
+  t.after(() => connIn.disconnect());
+  const v4SignedIn = parsePairingLink(pairingLink({
+    version: 4,
+    hostKey: hostKey2.publicKey,
+    secret: secret2,
+    addresses: [],
+    relay: { id: 'aaaaaaaaaaaaaaaaaaaaaaaaaa', urls: ['https://relay.kettu.sh'], own: { url: ownUrl, pin: ownPin } },
+  }));
+  const pairedIn = await connIn.pair(v4SignedIn, signedOut.deviceKey);
+  assert.equal(pairedIn.route, 'relay');
+  assert.equal(pairedIn.lastRelay, cnOrigin);
+  assert.deepEqual(signedInDials, [{
+    url: cnOrigin, token: 'scoped-relay-token', expectedPin: undefined, officialPin: cnPin,
+  }]);
 });
 
 test('EncryptedChannel roundtrips JSON, fragmented binary streams, and automatic rekey', async () => {

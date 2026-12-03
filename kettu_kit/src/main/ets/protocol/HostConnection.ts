@@ -10,7 +10,10 @@ import {
   buildHarmonyHello, BYTES_FEATURE, MAX_UPLOAD_BYTES, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION, PUSH_FEATURE,
   RESUME_VERSION, STANDBY_FEATURE,
 } from './ProtocolTypes';
-import type { AckMessage, DeviceDescriptor, DirectAddress, HostRelay, PaceMessage, ResumeRequest } from './ProtocolTypes';
+import type {
+  AckMessage, DeviceDescriptor, DirectAddress, HostRelay, HostRelayRoutePreference, PaceMessage, ResumeRequest,
+} from './ProtocolTypes';
+import { parseHostRelayRoutePreference } from './ProtocolTypes';
 import { isOwnRelay, parseHostRelay, RELAY_STAGGER_MS, RELAY_URL, relayOriginsForHost, trustedRelay } from './Relay';
 import { dialRelays, HostClosedError, RelayDialCancelledError } from './RelayDial';
 import type { RelayAttempt, RelayEndpoint } from './RelayDial';
@@ -24,6 +27,8 @@ export interface ResolveRelayOptions {
   includeOfficial: boolean;
   excluding?: string;
   lastRelay?: string;
+  hostId?: string;
+  routePreference?: HostRelayRoutePreference;
 }
 
 export interface PrepareRelayOptions {
@@ -33,6 +38,8 @@ export interface PrepareRelayOptions {
   /** Only dial targets matching the active manual preference (prevents faster unrequested relays
    * from staggering in at 2s and cancelling an explicit switch to a slower node). */
   preferredOnly?: boolean;
+  /** Host-scoped preferred origin to target when `preferredOnly` is set. */
+  preferredOrigin?: string;
 }
 
 export interface PairedHost {
@@ -48,6 +55,8 @@ export interface PairedHost {
   account?: string;
   /** The relay origin the last connection went through, when it did. */
   lastRelay?: string;
+  /** Per-host relay route preference (`auto` | `own` | `official`), defaulting to `auto`. */
+  relayPreference?: HostRelayRoutePreference;
 }
 
 export interface LiveHostOptions {
@@ -67,6 +76,8 @@ export interface LiveHostOptions {
   /** Whether a manual relay preference is active, and which endpoint matches it. */
   hasRelayPreference?: () => boolean;
   matchesRelayPreference?: (origin: string, relay: HostRelay) => boolean;
+  /** Host-scoped preferred relay origin, or null when global preference does not apply to this host. */
+  getPreferredRelayOrigin?: (relay: HostRelay, hostId: string, routePreference?: HostRelayRoutePreference) => string | null;
   /** Official pins from a verified region list, never from host metadata or pairing codes. */
   getRelayPin?: (origin: string) => string | null;
   /** Unified relay token lookup (iOS RelayRegionService.token): checks features and obtains
@@ -250,6 +261,10 @@ export function parseHostWelcome(raw: unknown, endpoint: PairedHost): PairedHost
   if (endpoint.lastRelay !== undefined) {
     out.lastRelay = endpoint.lastRelay;
   }
+  const routePreference = parseHostRelayRoutePreference(endpoint.relayPreference);
+  if (routePreference !== 'auto') {
+    out.relayPreference = routePreference;
+  }
   return out;
 }
 
@@ -329,7 +344,12 @@ export class HostConnection {
       id: hostKey, hostKey, name: '', platform: '', version: '', route: 'direct',
       addresses: payload.addresses, relay: payload.relay,
     };
-    return this.open(endpoint, key, payload.secret);
+    const baseRelayCount = (payload.relay?.urls.length ?? 0) + (payload.relay?.own === undefined ? 0 : 1);
+    const relayCount = payload.relay !== undefined && this.options.resolveRelayTargets !== undefined
+      ? Math.min(8, Math.max(baseRelayCount + 3, 4))
+      : baseRelayCount;
+    const attemptTimeoutMs = 10000 + Math.max(0, relayCount - 1) * RELAY_STAGGER_MS;
+    return this.open(endpoint, key, payload.secret, false, attemptTimeoutMs);
   }
 
   connect(host: PairedHost, key: X25519KeyPair, options?: ConnectionOptions): Promise<PairedHost> {
@@ -540,15 +560,19 @@ export class HostConnection {
       if (relay !== undefined) {
         const official = (url: string): boolean => trustedRelay(url, RELAY_URL) ||
           (this.options.getRelayPin?.(url) ?? null) !== null;
+        const officialAllowed = this.options.isOfficialRelayAllowed !== undefined
+          ? this.options.isOfficialRelayAllowed() : true;
         const own = ownRelayEndpoint(relay, RELAY_URL);
         let urls: string[] = [];
         if (relay.pin !== undefined && relay.own === undefined) {
           urls = relay.urls.slice(0, 1);
         } else if (this.options.resolveRelayEndpoints !== undefined) {
           urls = this.options.resolveRelayEndpoints(relay).filter((url: string) =>
-            official(url) || url === own?.url);
+            (officialAllowed && official(url)) || url === own?.url);
         } else {
-          urls = relay.urls.slice();
+          urls = officialAllowed
+            ? relay.urls.slice()
+            : relay.urls.filter((url: string): boolean => !official(url));
           if (endpoint.lastRelay !== undefined) {
             const lastIdx = urls.indexOf(endpoint.lastRelay);
             if (lastIdx > 0) {
@@ -558,6 +582,16 @@ export class HostConnection {
           }
         }
         if (own !== null && !urls.includes(own.url)) urls.push(own.url);
+        if (own !== null) {
+          const ownIdx = urls.indexOf(own.url);
+          if (endpoint.relayPreference === 'own' && ownIdx > 0) {
+            urls.splice(ownIdx, 1);
+            urls.unshift(own.url);
+          } else if (endpoint.relayPreference === 'official' && ownIdx >= 0 && ownIdx < urls.length - 1) {
+            urls.splice(ownIdx, 1);
+            urls.push(own.url);
+          }
+        }
         for (let index = 0; index < urls.length; index++) {
           const url = urls[index];
           const pin = url === own?.url ? own.pin : url === relay.urls[0] ? relay.pin : undefined;
@@ -679,6 +713,8 @@ export class HostConnection {
             includeOfficial,
             excluding: options.excluding,
             lastRelay: endpoint.lastRelay,
+            hostId: endpoint.id,
+            routePreference: endpoint.relayPreference,
           });
           for (let i = 0; i < raw.length; i++) {
             const item = raw[i];
@@ -698,6 +734,9 @@ export class HostConnection {
           }
         } else {
           const officialUrls = includeOfficial ? relayOriginsForHost(relay, RELAY_URL, endpoint.lastRelay) : [];
+          if (endpoint.relayPreference === 'own' && own !== null && !excluded(own.url)) {
+            out.push({ origin: own.url, pin: own.pin ?? null, sendsToken: false });
+          }
           for (let i = 0; i < officialUrls.length; i++) {
             const origin = officialUrls[i];
             if (!excluded(origin) && !out.some((e: RelayEndpoint): boolean => e.origin === origin)) {
@@ -711,11 +750,22 @@ export class HostConnection {
         return out;
       };
 
-      let targets = buildTargets(allowOfficial);
-      if (options.preferredOnly === true && this.options.matchesRelayPreference !== undefined) {
-        const matchPref = this.options.matchesRelayPreference;
-        targets = targets.filter((ep: RelayEndpoint): boolean => matchPref(ep.origin, relay));
-      }
+      const filterPreferred = (list: RelayEndpoint[]): RelayEndpoint[] => {
+        if (options.preferredOnly !== true) {
+          return list;
+        }
+        if (options.preferredOrigin !== undefined) {
+          const wanted = options.preferredOrigin;
+          return list.filter((ep: RelayEndpoint): boolean => ep.origin === wanted);
+        }
+        if (this.options.matchesRelayPreference !== undefined) {
+          const matchPref = this.options.matchesRelayPreference;
+          return list.filter((ep: RelayEndpoint): boolean => matchPref(ep.origin, relay));
+        }
+        return list;
+      };
+
+      let targets = filterPreferred(buildTargets(allowOfficial));
       if (targets.length === 0) {
         return null;
       }
@@ -733,7 +783,11 @@ export class HostConnection {
               target.sendsToken ? currentToken : null,
               (origin: string): void => this.options.onRelayDrain?.(origin),
               target.sendsToken ? undefined : (target.pin ?? undefined),
-              { timeoutMs: options.timeoutMs, signal: attemptSignal },
+              {
+                timeoutMs: options.timeoutMs,
+                signal: attemptSignal,
+                officialPin: target.sendsToken ? (target.pin ?? undefined) : undefined,
+              },
             ),
           attempted: (origin: string, attempt: RelayAttempt): void => {
             if (isOfficialOrigin(origin) && (own === null || origin !== own.url)) {
@@ -751,11 +805,7 @@ export class HostConnection {
         if (signal.aborted) throw new RelayDialCancelledError();
         if (fresh !== null && fresh !== token) {
           token = fresh;
-          targets = buildTargets(true);
-          if (options.preferredOnly === true && this.options.matchesRelayPreference !== undefined) {
-            const matchPref = this.options.matchesRelayPreference;
-            targets = targets.filter((ep: RelayEndpoint): boolean => matchPref(ep.origin, relay));
-          }
+          targets = filterPreferred(buildTargets(true));
           if (targets.length > 0) {
             result = await runDial(targets, fresh);
           }
@@ -784,10 +834,15 @@ export class HostConnection {
     // Legacy compatibility path (used when tests provide resolveRelayEndpoints / getRelayToken only).
     let relayRoutes = this.routes(endpoint, false).filter((route: HostRoute): boolean =>
       route.kind === 'relay' && !excluded(route.origin ?? ''));
-    if (options.preferredOnly === true && this.options.matchesRelayPreference !== undefined) {
-      const matchPref = this.options.matchesRelayPreference;
-      relayRoutes = relayRoutes.filter((route: HostRoute): boolean =>
-        route.origin !== undefined && matchPref(route.origin, relay));
+    if (options.preferredOnly === true) {
+      if (options.preferredOrigin !== undefined) {
+        const wanted = options.preferredOrigin;
+        relayRoutes = relayRoutes.filter((route: HostRoute): boolean => route.origin === wanted);
+      } else if (this.options.matchesRelayPreference !== undefined) {
+        const matchPref = this.options.matchesRelayPreference;
+        relayRoutes = relayRoutes.filter((route: HostRoute): boolean =>
+          route.origin !== undefined && matchPref(route.origin, relay));
+      }
     }
     if (relayRoutes.length === 0) {
       return null;
@@ -884,6 +939,9 @@ export class HostConnection {
       };
       if (selected.kind === 'relay' && selected.origin !== undefined) {
         reached.lastRelay = selected.origin;
+      }
+      if (endpoint.relayPreference !== undefined && endpoint.relayPreference !== 'auto') {
+        reached.relayPreference = endpoint.relayPreference;
       }
       this.endpoint = reached;
       const channel = new EncryptedChannel(await handshake.split(), {

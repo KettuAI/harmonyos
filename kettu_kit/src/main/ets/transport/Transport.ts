@@ -75,6 +75,8 @@ export interface DirectDialOptions {
 export interface RelayDialOptions {
   timeoutMs?: number;
   signal?: CancelSignal;
+  /** Official SPKI pin from a verified signed region list (allows scoped relay token). */
+  officialPin?: string;
 }
 
 export interface FrameTransport {

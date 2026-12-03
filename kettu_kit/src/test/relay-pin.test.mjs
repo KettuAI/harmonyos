@@ -7,9 +7,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import {
-  certificateMatchesPin, certificatePin, isValidPin, isWebSocketUpgrade, literalAddress, parsePinnedHttpHead, pinnedTarget, subjectPublicKeyInfo,
+  buildPinnedGetRequest, certificateMatchesPin, certificatePin, decodeChunkedBody, isValidPin, isWebSocketUpgrade,
+  literalAddress, parsePinnedHttpHead, parsePinnedHttpResponseHead, pinnedTarget, subjectPublicKeyInfo,
 } from '../main/ets/protocol/RelayPin.ts';
-import { utf8Encode } from '../main/ets/crypto/BaseEncoding.ts';
+import { utf8Decode, utf8Encode } from '../main/ets/crypto/BaseEncoding.ts';
 
 const transportSource = stripTypeScriptTypes(
   readFileSync(new URL('../main/ets/transport/HarmonyTransport.ets', import.meta.url), 'utf8')
@@ -228,4 +229,79 @@ test('PinnedSocket serializes concurrent writes in submission order', async () =
   releaseFirst();
   await Promise.all([first, second]);
   assert.deepEqual(order, ['start-1', 'end-1', 'start-2', 'end-2']);
+});
+
+test('parsePinnedHttpResponseHead, decodeChunkedBody, and buildPinnedGetRequest handle framing and reject injection', () => {
+  const head = parsePinnedHttpResponseHead(utf8Encode(
+    'HTTP/1.1 200 OK\r\nETag: "v1"\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n',
+  ));
+  assert.notEqual(head, null);
+  assert.equal(head.status, 200);
+  assert.equal(head.chunked, true);
+  assert.equal(head.contentLength, null);
+  assert.equal(head.headers.etag, '"v1"');
+
+  const body = decodeChunkedBody(utf8Encode('5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n'), 1024);
+  assert.equal(utf8Decode(body), 'hello world');
+  assert.equal(decodeChunkedBody(utf8Encode('5\r\nhel'), 1024), null);
+  assert.throws(() => decodeChunkedBody(utf8Encode('5\r\nhello\r\n0\r\n\r\n'), 4), /too large/);
+
+  const target = pinnedTarget('https://47.77.214.74:34945');
+  const req = utf8Decode(buildPinnedGetRequest(target, '/v1/hosts', {
+    Authorization: 'Bearer tok',
+    Accept: 'application/json',
+  }));
+  assert.match(req, /^GET \/v1\/hosts HTTP\/1\.1\r\nHost: 47\.77\.214\.74:34945\r\nConnection: close\r\n/);
+  assert.match(req, /Authorization: Bearer tok\r\n/);
+  assert.throws(() => buildPinnedGetRequest(target, '/v1/hosts\r\nInjected: 1'), /invalid/);
+  assert.throws(() => buildPinnedGetRequest(target, '/v1/hosts', { 'Bad\r\nName': 'x' }), /invalid/);
+  assert.throws(() => buildPinnedGetRequest(target, '/v1/hosts', { Accept: 'a\r\nb' }), /invalid/);
+});
+
+test('pinnedHttpGet verifies SPKI pin before writing headers and decodes chunked and content-length responses', async () => {
+  const calls = [];
+  const makeGet = responseText => {
+    const listeners = new Map();
+    let bound = false;
+    const tls = {
+      async bind() { bound = true; },
+      on(event, fn) { if (bound) listeners.set(event, fn); },
+      async connect() { calls.push('connect'); },
+      async getRemoteCertificate() { calls.push('certificate'); return { data: certDer() }; },
+      async send(bytes) {
+        calls.push('send:' + Buffer.from(bytes).toString().split('\r\n')[0]);
+        listeners.get('message')({ message: utf8Encode(responseText).buffer });
+      },
+      close() { calls.push('close'); },
+    };
+    const create = new Function(
+      'socket', 'hilog', 'pinnedTarget', 'isValidPin', 'buildPinnedGetRequest',
+      'certificateMatchesPin', 'parsePinnedHttpResponseHead', 'decodeChunkedBody',
+      'concatBytes', 'utf8Decode', 'literalAddress', 'connection',
+      transportSource + '\nreturn pinnedHttpGet;',
+    );
+    return create(
+      { constructTLSSocketInstance: () => tls, Protocol: {} },
+      { info() {}, warn() {} },
+      pinnedTarget, isValidPin, buildPinnedGetRequest,
+      certificateMatchesPin, parsePinnedHttpResponseHead, decodeChunkedBody,
+      parts => Uint8Array.from(Buffer.concat(parts)), utf8Decode, literalAddress,
+      { getAddressesByName: async () => { throw new Error('no dns'); } },
+    );
+  };
+
+  const getFixed = makeGet('HTTP/1.1 200 OK\r\nContent-Length: 12\r\nETag: "r9"\r\n\r\n{"hosts":[]}');
+  const res = await getFixed('https://47.77.214.74:34945', '/v1/hosts', REFERENCE_PIN, { Authorization: 'Bearer scoped' }, 500);
+  assert.deepEqual(res, { status: 200, body: '{"hosts":[]}', headers: { 'content-length': '12', etag: '"r9"' } });
+  assert.deepEqual(calls.splice(0), ['connect', 'certificate', 'send:GET /v1/hosts HTTP/1.1', 'close']);
+
+  const getChunked = makeGet('HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nc\r\n{"hosts":[]}\r\n0\r\n\r\n');
+  const chunkedRes = await getChunked('https://47.77.214.74:34945', '/v1/regions', REFERENCE_PIN, { Accept: 'application/json' }, 500);
+  assert.equal(chunkedRes.status, 200);
+  assert.equal(chunkedRes.body, '{"hosts":[]}');
+
+  calls.length = 0;
+  const wrongPin = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+  assert.equal(await getFixed('https://47.77.214.74:34945', '/v1/hosts', wrongPin, { Authorization: 'Bearer secret' }, 500), null);
+  assert.deepEqual(calls, ['connect', 'certificate', 'close']);
 });

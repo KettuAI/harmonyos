@@ -1,6 +1,7 @@
 // Core domain models mirroring Kettu for iOS (Hosts, Sessions, Threads, Approvals, Questions, Diffs, Usage, Bots).
 
 import type { HostSignal } from '../protocol/HostLink';
+import type { HostRelayRoutePreference } from '../protocol/ProtocolTypes';
 import type { BotChangeEntry, BotDispatchEntry, BotHandoffEntry, BotSessionRef } from './BotModels';
 import type {
   AnsweredField,
@@ -41,6 +42,8 @@ export interface HostSummary {
   relayRegion?: string;
   /** The relay origin the current connection goes through, for the connection settings screen. */
   relayOrigin?: string;
+  /** Per-host relay route preference (`auto` | `own` | `official`), defaulting to `auto`. */
+  relayPreference?: HostRelayRoutePreference;
   addresses: string[];
   activeSessions: number;
   needsYouCount: number;

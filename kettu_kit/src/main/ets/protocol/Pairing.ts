@@ -1,4 +1,4 @@
-// Pairing codes (v1 direct, v2 relay, v3 pinned relay), link parsing, and 6-digit link verification codes.
+// Pairing codes (v1 direct, v2 relay, v3 pinned relay, v4 dual relay), link parsing, and 6-digit link verification codes.
 
 import {
   concatBytes,
@@ -8,12 +8,13 @@ import {
   utf8Encode,
 } from '../crypto/BaseEncoding';
 import { currentCryptoPrimitives } from '../crypto/Primitives';
-import type { DirectAddress } from './ProtocolTypes';
+import type { DirectAddress, OwnRelayEndpoint } from './ProtocolTypes';
 import { relayIdBytes, relayOrigin } from './Relay';
 
 export const DIRECT_PAIRING_VERSION = 1;
 export const PAIRING_VERSION = 2;
 export const PINNED_PAIRING_VERSION = 3;
+export const DUAL_RELAY_PAIRING_VERSION = 4;
 export const PAIRING_URL = 'https://kettu.sh/pair';
 export const BROWSER_PAIRING_PATH = '/pair';
 export const PAIRING_SECRET_BYTES = 32;
@@ -34,6 +35,7 @@ export interface PairingRelay {
   id: string;
   urls: string[];
   pin?: string;
+  own?: OwnRelayEndpoint;
 }
 
 export interface PairingPayload {
@@ -61,13 +63,6 @@ function encodeRelaySection(relay: PairingRelay): Uint8Array {
   if (id === null) {
     throw new RangeError(`"${relay.id}" is not a valid relay id`);
   }
-  const pin = relay.pin !== undefined ? decodeBase64Url(relay.pin) : null;
-  if (relay.pin !== undefined && (pin === null || pin.length !== PIN_BYTES)) {
-    throw new RangeError('A certificate pin must be 32 bytes');
-  }
-  if (pin !== null && (relay.urls.length === 0 || !relay.urls[0].startsWith('https:'))) {
-    throw new RangeError('Only an https relay may be certificate-pinned');
-  }
   const encodedUrls: Uint8Array[] = [];
   const limit = Math.min(relay.urls.length, MAX_PAIRING_RELAYS);
   let urlBytesTotal = 0;
@@ -77,11 +72,67 @@ function encodeRelaySection(relay: PairingRelay): Uint8Array {
       throw new RangeError(`"${url}" is not a valid relay origin`);
     }
     const bytes = utf8Encode(url);
-    if (bytes.length > MAX_RELAY_BYTES) {
+    if (bytes.length === 0 || bytes.length > MAX_RELAY_BYTES) {
       throw new RangeError(`"${url}" exceeds maximum relay URL length`);
     }
     encodedUrls.push(bytes);
     urlBytesTotal += 1 + bytes.length;
+  }
+
+  if (relay.own !== undefined) {
+    if (relay.pin !== undefined) {
+      throw new RangeError('Dual-relay pairing codes carry pins on relay.own');
+    }
+    const ownUrl = relay.own.url;
+    if (relayOrigin(ownUrl) !== ownUrl) {
+      throw new RangeError(`"${ownUrl}" is not a valid own relay origin`);
+    }
+    const ownUrlBytes = utf8Encode(ownUrl);
+    if (ownUrlBytes.length === 0 || ownUrlBytes.length > MAX_RELAY_BYTES) {
+      throw new RangeError(`"${ownUrl}" exceeds maximum relay URL length`);
+    }
+    const ownPin = relay.own.pin !== undefined ? decodeBase64Url(relay.own.pin) : null;
+    if (relay.own.pin !== undefined && (ownPin === null || ownPin.length !== PIN_BYTES)) {
+      throw new RangeError('A certificate pin must be 32 bytes');
+    }
+    if (ownPin !== null && !ownUrl.startsWith('https:')) {
+      throw new RangeError('Only an https relay may be certificate-pinned');
+    }
+    const total =
+      RELAY_ID_BYTES +
+      1 +
+      urlBytesTotal +
+      1 +
+      ownUrlBytes.length +
+      1 +
+      (ownPin !== null ? ownPin.length : 0);
+    const out = new Uint8Array(total);
+    out.set(id, 0);
+    out[RELAY_ID_BYTES] = encodedUrls.length;
+    let offset = RELAY_ID_BYTES + 1;
+    for (let i = 0; i < encodedUrls.length; i++) {
+      const u = encodedUrls[i];
+      out[offset] = u.length;
+      out.set(u, offset + 1);
+      offset += 1 + u.length;
+    }
+    out[offset] = ownUrlBytes.length;
+    out.set(ownUrlBytes, offset + 1);
+    offset += 1 + ownUrlBytes.length;
+    out[offset] = ownPin !== null ? 1 : 0;
+    offset += 1;
+    if (ownPin !== null) {
+      out.set(ownPin, offset);
+    }
+    return out;
+  }
+
+  const pin = relay.pin !== undefined ? decodeBase64Url(relay.pin) : null;
+  if (relay.pin !== undefined && (pin === null || pin.length !== PIN_BYTES)) {
+    throw new RangeError('A certificate pin must be 32 bytes');
+  }
+  if (pin !== null && (relay.urls.length === 0 || !relay.urls[0].startsWith('https:'))) {
+    throw new RangeError('Only an https relay may be certificate-pinned');
   }
   const out = new Uint8Array(RELAY_ID_BYTES + 1 + urlBytesTotal + (pin !== null ? pin.length : 0));
   out.set(id, 0);
@@ -125,9 +176,11 @@ export function encodePairing(payload: PairingPayload): string {
   bytes[0] =
     relaySection === null
       ? DIRECT_PAIRING_VERSION
-      : payload.relay !== undefined && payload.relay.pin !== undefined
-        ? PINNED_PAIRING_VERSION
-        : PAIRING_VERSION;
+      : payload.relay !== undefined && payload.relay.own !== undefined
+        ? DUAL_RELAY_PAIRING_VERSION
+        : payload.relay !== undefined && payload.relay.pin !== undefined
+          ? PINNED_PAIRING_VERSION
+          : PAIRING_VERSION;
   bytes.set(payload.hostKey, 1);
   bytes.set(payload.secret, 1 + KEY_BYTES);
 
@@ -158,7 +211,8 @@ export function decodePairing(text: string): PairingPayload | null {
   if (
     version !== DIRECT_PAIRING_VERSION &&
     version !== PAIRING_VERSION &&
-    version !== PINNED_PAIRING_VERSION
+    version !== PINNED_PAIRING_VERSION &&
+    version !== DUAL_RELAY_PAIRING_VERSION
   ) {
     return null;
   }
@@ -199,6 +253,36 @@ export function decodePairing(text: string): PairingPayload | null {
       }
       relay.pin = encodeBase64Url(bytes.subarray(offset, offset + PIN_BYTES));
       offset += PIN_BYTES;
+    } else if (version === DUAL_RELAY_PAIRING_VERSION) {
+      if (offset >= bytes.length) {
+        return null;
+      }
+      const ownLen = bytes[offset];
+      if (ownLen === 0 || offset + 1 + ownLen > bytes.length) {
+        return null;
+      }
+      const ownUrl = asciiDecode(bytes.subarray(offset + 1, offset + 1 + ownLen));
+      offset += 1 + ownLen;
+      if (relayOrigin(ownUrl) !== ownUrl) {
+        return null;
+      }
+      if (offset >= bytes.length) {
+        return null;
+      }
+      const hasOwnPin = bytes[offset];
+      offset += 1;
+      if (hasOwnPin !== 0 && hasOwnPin !== 1) {
+        return null;
+      }
+      const own: OwnRelayEndpoint = { url: ownUrl };
+      if (hasOwnPin === 1) {
+        if (offset + PIN_BYTES > bytes.length || !ownUrl.startsWith('https:')) {
+          return null;
+        }
+        own.pin = encodeBase64Url(bytes.subarray(offset, offset + PIN_BYTES));
+        offset += PIN_BYTES;
+      }
+      relay.own = own;
     }
   }
 
