@@ -68,6 +68,7 @@ import {
   rawSessionIdOf,
   RemoteAccessSettingsData,
   RemoteAccessStatusData,
+  RemoteSettingsPatch,
   ReportContext,
   sanitizeOfficialRegionLabel,
   SettingsChangeDecision,
@@ -184,6 +185,23 @@ interface LiveSessionTarget {
 
 interface DeferredConfig {
   value: string | boolean;
+}
+
+interface RemoteSettingsPatchContainer {
+  remote: RemoteSettingsPatch;
+}
+
+interface RemoteSettingsUpdateParams {
+  patch: RemoteSettingsPatchContainer;
+}
+
+interface RemoteDeviceIdParams {
+  id: string;
+}
+
+interface RemoteRenameDeviceParams {
+  id: string;
+  name: string;
 }
 
 class SubIndexCache {
@@ -3268,7 +3286,7 @@ export class AppStore {
     return this.remoteAccessSettingsByHost[hostId];
   }
 
-  private applyRemoteStatusRaw(hostId: string, raw: unknown): void {
+  private applyRemoteStatusRaw(hostId: string, raw: Object | null | undefined): void {
     const lang = this.relayLanguage();
     const isZh = lang.startsWith('zh');
     const parsed = parseRemoteStatus(
@@ -3284,7 +3302,7 @@ export class AppStore {
     }
   }
 
-  private applyRemoteSettingsRaw(hostId: string, raw: unknown): void {
+  private applyRemoteSettingsRaw(hostId: string, raw: Object | null | undefined): void {
     const parsed = parseHostRemoteSettings(raw);
     if (parsed !== null) {
       this.remoteAccessSettingsByHost = recordSet(this.remoteAccessSettingsByHost, hostId, parsed);
@@ -3296,48 +3314,56 @@ export class AppStore {
     if (!this.hostOnline(hostId)) {
       throw new Error('offline');
     }
-    const results = await Promise.allSettled([
-      this.requestHost(hostId, 'remote.status', {}),
-      this.requestHost(hostId, 'settings.get', {}),
-    ]);
     let loadedAny = false;
-    if (results[0].status === 'fulfilled' && results[0].value !== null) {
-      this.applyRemoteStatusRaw(hostId, results[0].value);
-      loadedAny = true;
-    }
-    if (results[1].status === 'fulfilled' && results[1].value !== null) {
-      this.applyRemoteSettingsRaw(hostId, results[1].value);
-      loadedAny = true;
-    }
+    let firstError: Error | null = null;
+    const captureError = (err: Object): void => {
+      if (firstError === null) {
+        firstError = err instanceof Error ? err : new Error(String(err));
+      }
+    };
+    const statusTask = this.requestHost(hostId, 'remote.status', null).then((val: Object | null): void => {
+      if (val !== null) {
+        this.applyRemoteStatusRaw(hostId, val);
+        loadedAny = true;
+      }
+    }).catch(captureError);
+    const settingsTask = this.requestHost(hostId, 'settings.get', null).then((val: Object | null): void => {
+      if (val !== null) {
+        this.applyRemoteSettingsRaw(hostId, val);
+        loadedAny = true;
+      }
+    }).catch(captureError);
+    await Promise.all([statusTask, settingsTask]);
     if (!loadedAny) {
-      const reason = results[0].status === 'rejected' ? results[0].reason :
-        results[1].status === 'rejected' ? results[1].reason : new Error('Failed to load remote access');
-      throw reason instanceof Error ? reason : new Error(String(reason));
+      throw firstError ?? new Error('Failed to load remote access');
     }
   }
 
-  async updateHostRemoteSettings(hostId: string, remotePatch: Record<string, Object>): Promise<void> {
-    await this.requestHost(hostId, 'settings.update', { patch: { remote: remotePatch } });
+  async updateHostRemoteSettings(hostId: string, remotePatch: RemoteSettingsPatch): Promise<void> {
+    const remoteContainer: RemoteSettingsPatchContainer = { remote: remotePatch };
+    const payload: RemoteSettingsUpdateParams = { patch: remoteContainer };
+    await this.requestHost(hostId, 'settings.update', payload);
     await this.loadHostRemoteAccess(hostId).catch((): void => {});
   }
 
   async retryHostRemoteRelay(hostId: string): Promise<void> {
-    await this.requestHost(hostId, 'remote.retryRelay', {});
+    await this.requestHost(hostId, 'remote.retryRelay', null);
     await this.loadHostRemoteAccess(hostId).catch((): void => {});
   }
 
   async retryHostRemoteDirect(hostId: string): Promise<void> {
-    await this.requestHost(hostId, 'remote.retryDirect', {});
+    await this.requestHost(hostId, 'remote.retryDirect', null);
     await this.loadHostRemoteAccess(hostId).catch((): void => {});
   }
 
   async measureHostRemoteRelays(hostId: string): Promise<void> {
-    await this.requestHost(hostId, 'remote.measureRelays', {});
+    await this.requestHost(hostId, 'remote.measureRelays', null);
     await this.loadHostRemoteAccess(hostId).catch((): void => {});
   }
 
   async removeHostPairedDevice(hostId: string, deviceId: string): Promise<boolean> {
-    await this.requestHost(hostId, 'remote.removeDevice', { id: deviceId });
+    const payload: RemoteDeviceIdParams = { id: deviceId };
+    await this.requestHost(hostId, 'remote.removeDevice', payload);
     const removedSelf = deviceId.length > 0 && deviceId === this.deviceIdForHost(hostId);
     if (!removedSelf) {
       await this.loadHostRemoteAccess(hostId).catch((): void => {});
@@ -3346,7 +3372,8 @@ export class AppStore {
   }
 
   async renameHostPairedDevice(hostId: string, deviceId: string, name: string): Promise<void> {
-    await this.requestHost(hostId, 'remote.renameDevice', { id: deviceId, name });
+    const payload: RemoteRenameDeviceParams = { id: deviceId, name };
+    await this.requestHost(hostId, 'remote.renameDevice', payload);
     await this.loadHostRemoteAccess(hostId).catch((): void => {});
   }
 

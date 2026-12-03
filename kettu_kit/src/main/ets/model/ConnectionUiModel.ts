@@ -6,8 +6,17 @@
 
 import { parseHttpOrigin, RELAY_URL, trustedRelay } from '../protocol/Relay';
 import { localizedRegionName, parseRelayPreference } from '../protocol/RelayRegions';
-import type { HostRelay, HostRelayRoutePreference, HostSignal } from '../protocol/ProtocolTypes';
+import type { HostSignal } from '../protocol/HostLink';
+import type { HostRelay, HostRelayRoutePreference } from '../protocol/ProtocolTypes';
 import type { HostSummary } from './DomainModels';
+
+/** Typed remote settings patch payload sent via settings.update. */
+export interface RemoteSettingsPatch {
+  enabled?: boolean;
+  name?: string;
+  relay?: boolean;
+  ownRelayEnabled?: boolean;
+}
 
 const IPV4_LITERAL_RE = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}(:\d+)?$/;
 const IPV6_LITERAL_RE = /^\[[0-9a-fA-F:]+\](:\d+)?$/;
@@ -498,7 +507,7 @@ function ownRelayDisplayLabel(rawUrl: string): string {
  * Official relay regions are immediately sanitized so raw URLs, hostnames, or IPs never leak.
  */
 export function parseRemoteStatus(
-  raw: unknown,
+  raw: Object | null | undefined,
   currentDeviceId: string,
   language: string,
   fallbackMain: string,
@@ -650,7 +659,7 @@ export function parseRemoteStatus(
 }
 
 /** Parses `settings.get` / `settings.changed` remote settings block. */
-export function parseHostRemoteSettings(raw: unknown): RemoteAccessSettingsData | null {
+export function parseHostRemoteSettings(raw: Object | null | undefined): RemoteAccessSettingsData | null {
   const root = asObject(raw);
   if (root === null) {
     return null;

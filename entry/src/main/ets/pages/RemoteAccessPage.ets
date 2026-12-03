@@ -14,6 +14,7 @@ import {
   RemoteAccessStatusData,
   RemoteOfficialRegionItem,
   RemotePairedDevice,
+  RemoteSettingsPatch,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import { HostCallError } from '../state/HostSessions';
@@ -38,7 +39,7 @@ function friendlyDeviceOs(platform: string, kind: string): string {
   return platform.trim() || kind.trim();
 }
 
-function isPolicyReadOnlyError(error: unknown): boolean {
+function isPolicyReadOnlyError(error: Object): boolean {
   if (error instanceof HostCallError) {
     const code = error.code.toLowerCase();
     const msg = error.message.toLowerCase();
@@ -142,14 +143,14 @@ export struct RemoteAccessPage {
     }
   }
 
-  private async applyRemotePatch(patch: Record<string, Object>): Promise<void> {
+  private async applyRemotePatch(patch: RemoteSettingsPatch): Promise<void> {
     this.savingToggle = true;
     this.errorNotice = '';
     this.infoNotice = '';
     try {
       await this.store.updateHostRemoteSettings(this.hostId, patch);
     } catch (error) {
-      if (isPolicyReadOnlyError(error)) {
+      if (isPolicyReadOnlyError(error as Object)) {
         this.infoNotice = this.strings.raHostReadOnlyNote;
       } else {
         this.errorNotice = error instanceof Error && error.message.length > 0
@@ -165,7 +166,7 @@ export struct RemoteAccessPage {
   private handleRelayToggle(target: RelayDisableTarget, nextOn: boolean): void {
     if (this.savingToggle) return;
     if (nextOn) {
-      const patch: Record<string, Object> = target === 'official'
+      const patch: RemoteSettingsPatch = target === 'official'
         ? { relay: true }
         : { ownRelayEnabled: true };
       void this.applyRemotePatch(patch);
@@ -181,7 +182,7 @@ export struct RemoteAccessPage {
       this.pendingDisableWarning = warning;
       return;
     }
-    const patch: Record<string, Object> = target === 'official'
+    const patch: RemoteSettingsPatch = target === 'official'
       ? { relay: false }
       : { ownRelayEnabled: false };
     void this.applyRemotePatch(patch);
@@ -193,7 +194,7 @@ export struct RemoteAccessPage {
     if (warning === null || warning.target === undefined) {
       return;
     }
-    const patch: Record<string, Object> = warning.target === 'official'
+    const patch: RemoteSettingsPatch = warning.target === 'official'
       ? { relay: false }
       : { ownRelayEnabled: false };
     void this.applyRemotePatch(patch);
@@ -231,7 +232,8 @@ export struct RemoteAccessPage {
     this.savingHostName = true;
     this.errorNotice = '';
     try {
-      await this.store.updateHostRemoteSettings(this.hostId, { name: trimmed });
+      const namePatch: RemoteSettingsPatch = { name: trimmed };
+      await this.store.updateHostRemoteSettings(this.hostId, namePatch);
       this.editingHostName = false;
     } catch (error) {
       this.errorNotice = error instanceof Error && error.message.length > 0
@@ -437,7 +439,8 @@ export struct RemoteAccessPage {
                       .enabled(!this.savingToggle)
                       .onChange((on: boolean) => {
                         if (on !== this.isRemoteEnabled()) {
-                          void this.applyRemotePatch({ enabled: on });
+                          const enabledPatch: RemoteSettingsPatch = { enabled: on };
+                          void this.applyRemotePatch(enabledPatch);
                         }
                       });
                   }
