@@ -170,7 +170,15 @@ export struct PairingSheet {
           });
 
         if (this.store.pairing.step === 'error') {
-          Text(this.store.pairing.errorMessage === 'invalid_link' ? this.strings.pairInvalidLink : this.strings.pairFailed)
+          Text(
+            this.store.pairing.errorMessage === 'invalid_link'
+              ? this.strings.pairInvalidLink
+              : this.store.pairing.errorMessage === 'code_not_found'
+                ? this.strings.pairCodeNotFound
+                : this.store.pairing.errorMessage === 'rate_limited'
+                  ? this.strings.pairRateLimited
+                  : this.strings.pairFailed
+          )
             .fontSize(scaledFont(13, this.store.textSizeIndex))
             .fontColor(this.palette.danger)
             .width('100%');
