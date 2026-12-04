@@ -23,6 +23,7 @@ export * from './model/ThreadRequestModels';
 export * from './model/PlanDiff';
 export * from './model/OpenRequests';
 export * from './model/BotModels';
+export * from './model/BotFigures';
 export * from './model/SessionSubagents';
 export * from './model/WorkflowModels';
 export * from './model/HomeTree';

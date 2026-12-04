@@ -175,6 +175,7 @@ export struct HomeSessionsTab {
                   palette: this.palette,
                   strings: this.strings,
                   isDark: this.isDark,
+                  ownerTab: 0,
                   onOpen: () => {
                     this.onOpenBot(bot.hostId, bot.id);
                   },

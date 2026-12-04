@@ -1551,6 +1551,7 @@ export struct BotWorkbenchSheet {
           customImageUrl: this.store.botAvatars[`${this.hostId}/${this.liveBot().id}`] ?? '',
           palette: this.palette,
           isDark: this.isDark,
+          reduceMotion: this.store.reduceMotion,
         });
 
         Column({ space: 1.5 }) {

@@ -903,3 +903,22 @@ export function botPlural(count: number, singular: string, plural: string, lang:
   }
   return count === 1 ? `1 ${singular}` : `${count} ${plural}`;
 }
+
+export function botPresetShortLabel(preset: string, lang: AppLanguage): string {
+  const zh = lang === 'zh-CN';
+  switch (preset) {
+    case 'whale': return zh ? '鲸鱼' : 'Whale';
+    case 'fox': return zh ? '狐狸' : 'Fox';
+    case 'elephant': return zh ? '大象' : 'Elephant';
+    case 'penguin': return zh ? '企鹅' : 'Penguin';
+    case 'rabbit': return zh ? '兔子' : 'Rabbit';
+    case 'bear': return zh ? '小熊' : 'Bear';
+    case 'owl': return zh ? '猫头鹰' : 'Owl';
+    case 'lion': return zh ? '狮子' : 'Lion';
+    case 'turtle': return zh ? '乌龟' : 'Turtle';
+    case 'snail': return zh ? '蜗牛' : 'Snail';
+    case 'bat': return zh ? '蝙蝠' : 'Bat';
+    case 'lamb': return zh ? '小羊' : 'Lamb';
+    default: return zh ? '狐狸' : 'Fox';
+  }
+}

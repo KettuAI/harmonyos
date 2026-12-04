@@ -5,10 +5,35 @@
 import type { SessionSummary } from './DomainModels';
 
 export type BotAvatarPreset =
-  'architect' | 'owl' | 'sentinel' | 'scribe' | 'courier' | 'compass' | 'anvil' | 'spark' | string;
+  'whale' | 'fox' | 'elephant' | 'penguin' | 'rabbit' | 'bear' |
+  'owl' | 'lion' | 'turtle' | 'snail' | 'bat' | 'lamb';
 
-export const BOT_AVATAR_PRESETS: string[] = [
-  'architect', 'owl', 'sentinel', 'scribe', 'courier', 'compass', 'anvil', 'spark',
+/** The twelve flat origami animals a preset avatar draws, in desktop picker order. */
+export const BOT_AVATAR_PRESETS: BotAvatarPreset[] = [
+  'whale',
+  'fox',
+  'elephant',
+  'penguin',
+  'rabbit',
+  'bear',
+  'owl',
+  'lion',
+  'turtle',
+  'snail',
+  'bat',
+  'lamb',
+];
+
+/** The eight animals that have a 1:1 legacy preset id for pre-v0.1.47 hosts. */
+export const LEGACY_COMPATIBLE_BOT_AVATAR_PRESETS: BotAvatarPreset[] = [
+  'whale',
+  'fox',
+  'elephant',
+  'penguin',
+  'rabbit',
+  'bear',
+  'owl',
+  'lion',
 ];
 
 export type BotAvatarPalette = 'fox' | 'slate' | 'sage' | 'indigo' | 'amber' | 'rose' | 'cyan' | 'plum';
@@ -22,30 +47,123 @@ export function isBotAvatarPalette(value: string): value is BotAvatarPalette {
     value === 'amber' || value === 'rose' || value === 'cyan' || value === 'plum';
 }
 
-export function botAvatarAnimalName(preset: string): string {
-  switch (preset) {
+export function isBotAvatarPreset(value: string): value is BotAvatarPreset {
+  return value === 'whale' || value === 'fox' || value === 'elephant' || value === 'penguin' ||
+    value === 'rabbit' || value === 'bear' || value === 'owl' || value === 'lion' ||
+    value === 'turtle' || value === 'snail' || value === 'bat' || value === 'lamb';
+}
+
+export function isLegacyOnlyBotAvatarPreset(value: string): boolean {
+  return value === 'architect' || value === 'sentinel' || value === 'scribe' ||
+    value === 'courier' || value === 'compass' || value === 'anvil' || value === 'spark';
+}
+
+/** A preset id, or an old host id read as its closest animal; null when it is neither. */
+export function botAvatarPreset(value: string | undefined): BotAvatarPreset | null {
+  if (value === undefined) return null;
+  if (isBotAvatarPreset(value)) return value;
+  switch (value) {
     case 'architect': return 'fox';
-    case 'owl': return 'owl';
     case 'sentinel': return 'penguin';
     case 'scribe': return 'bear';
     case 'courier': return 'rabbit';
-    case 'compass': return 'shiba';
-    case 'anvil': return 'cat';
-    case 'spark': return 'koala';
-    default: return 'fox';
+    case 'compass': return 'lion';
+    case 'anvil': return 'elephant';
+    case 'spark': return 'whale';
+    default: return null;
   }
 }
 
+/** Resolves any new or legacy preset id to one of the twelve origami animals, defaulting to fox. */
+export function resolveBotAvatarPreset(value: string | undefined): BotAvatarPreset {
+  return botAvatarPreset(value) ?? 'fox';
+}
+
+export function botAvatarAnimalName(preset: string): BotAvatarPreset {
+  return resolveBotAvatarPreset(preset);
+}
+
+/** Maps a canonical animal preset (or legacy id) to the legacy preset id accepted by pre-v0.1.47 hosts. */
+export function toLegacyBotAvatarPreset(preset: string | undefined): string {
+  switch (resolveBotAvatarPreset(preset)) {
+    case 'fox': return 'architect';
+    case 'owl': return 'owl';
+    case 'penguin': return 'sentinel';
+    case 'bear': return 'scribe';
+    case 'rabbit': return 'courier';
+    case 'lion': return 'compass';
+    case 'elephant': return 'anvil';
+    case 'whale': return 'spark';
+    default: return 'architect';
+  }
+}
+
+/** Returns true when any bot in the list already uses a non-ambiguous canonical origami preset id. */
+export function hostBotsShowOrigamiSupport(hostBots: BotView[]): boolean {
+  for (let i = 0; i < hostBots.length; i++) {
+    const av = hostBots[i].avatar;
+    if (av.kind !== 'preset' || av.preset === undefined) continue;
+    if (av.preset !== 'owl' && isBotAvatarPreset(av.preset)) return true;
+  }
+  return false;
+}
+
+/** Returns true when a host supports the twelve new origami preset ids (Kettu desktop v0.1.47+). */
+export function hostSupportsOrigamiBotAvatars(
+  hostVersion: string | undefined,
+  hostBots: BotView[] = [],
+): boolean {
+  let sawLegacyOnly = false;
+  for (let i = 0; i < hostBots.length; i++) {
+    const av = hostBots[i].avatar;
+    if (av.kind !== 'preset' || av.preset === undefined) continue;
+    if (av.preset !== 'owl' && isBotAvatarPreset(av.preset)) return true;
+    if (isLegacyOnlyBotAvatarPreset(av.preset)) sawLegacyOnly = true;
+  }
+  const trimmed = (hostVersion ?? '').trim().replace(/^[vV]/, '');
+  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(trimmed);
+  if (match === null) return false;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  const patch = Number(match[3]);
+  if (major === 0 && minor === 0 && patch === 0) return !sawLegacyOnly;
+  if (major > 0) return true;
+  if (minor > 1) return true;
+  return minor === 1 && patch >= 47;
+}
+
+/** Detects host rejection of new origami avatar preset ids on older hosts. */
+export function isInvalidBotAvatarError(message: string): boolean {
+  const lower = message.toLowerCase();
+  return lower.includes('avatar is invalid') || lower.includes('invalid bot avatar');
+}
+
+/** Converts a BotAvatar to a wire avatar compatible with the target host. */
+export function wireBotAvatarForHost(avatar: BotAvatar, supportsOrigamiPresets: boolean): BotAvatar {
+  if (avatar.kind !== 'preset') return avatar;
+  const canonical = resolveBotAvatarPreset(avatar.preset);
+  const preset = supportsOrigamiPresets ? canonical : toLegacyBotAvatarPreset(canonical);
+  return {
+    kind: 'preset',
+    preset,
+    palette: avatar.palette ?? defaultBotPalette(canonical),
+  };
+}
+
 export function defaultBotPalette(preset: string): BotAvatarPalette {
-  switch (preset) {
-    case 'architect': return 'fox';
+  switch (resolveBotAvatarPreset(preset)) {
+    case 'fox': return 'fox';
     case 'owl': return 'indigo';
-    case 'sentinel': return 'amber';
-    case 'scribe': return 'sage';
-    case 'courier': return 'rose';
-    case 'compass': return 'cyan';
-    case 'anvil': return 'slate';
-    case 'spark': return 'plum';
+    case 'penguin': return 'amber';
+    case 'bear': return 'sage';
+    case 'rabbit': return 'rose';
+    case 'lion': return 'cyan';
+    case 'elephant': return 'slate';
+    case 'whale': return 'plum';
+    case 'turtle': return 'sage';
+    case 'snail': return 'amber';
+    case 'bat': return 'indigo';
+    case 'lamb': return 'rose';
     default: return 'fox';
   }
 }
@@ -60,7 +178,7 @@ export type BotAvatarKind = 'preset' | 'monogram' | 'image';
 
 export interface BotAvatar {
   kind: BotAvatarKind;
-  preset?: BotAvatarPreset;
+  preset?: string;
   palette?: BotAvatarPalette;
   text?: string;
   file?: string;
@@ -68,7 +186,7 @@ export interface BotAvatar {
 }
 
 export function defaultBotAvatar(): BotAvatar {
-  return { kind: 'preset', preset: 'architect', palette: 'fox' };
+  return { kind: 'preset', preset: 'fox', palette: 'fox' };
 }
 
 export type BotStatus = 'needs_you' | 'running' | 'paused' | 'idle';

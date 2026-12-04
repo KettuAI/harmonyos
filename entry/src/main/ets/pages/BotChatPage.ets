@@ -279,11 +279,13 @@ export struct BotChatPage {
         BotAvatarView({
           avatar: bot.avatar,
           avatarSize: 32,
+          status: bot.needsYouCount > 0 ? 'needs_you' : bot.status,
           fallbackName: bot.name,
           ground: this.palette.app,
           customImageUrl: this.store.botAvatars[`${this.hostId}/${bot.id}`] ?? '',
           palette: this.palette,
           isDark: this.isDark,
+          reduceMotion: this.store.reduceMotion,
         });
         Column({ space: 1 }) {
           Text(bot.name)
@@ -362,11 +364,13 @@ export struct BotChatPage {
           BotAvatarView({
             avatar: bot.avatar,
             avatarSize: 64,
+            status: bot.needsYouCount > 0 ? 'needs_you' : bot.status,
             fallbackName: bot.name,
             ground: this.palette.app,
             customImageUrl: this.store.botAvatars[`${this.hostId}/${bot.id}`] ?? '',
             palette: this.palette,
             isDark: this.isDark,
+            reduceMotion: this.store.reduceMotion,
           });
 
           Text(bot.name)

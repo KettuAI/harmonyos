@@ -29,6 +29,7 @@ import {
   TextStyleMode,
 } from '@kit.UIDesignKit';
 import { GLASS_MATERIAL } from '../components/PageTitleBar';
+import { BOT_AVATAR_ACTIVE_TAB_KEY } from '../components/BotAvatarView';
 import { KettuIcon } from '../components/KettuIcon';
 import { AppLockOverlay } from '../components/AppLockOverlay';
 import { LaunchSplash } from '../components/LaunchSplash';
@@ -88,11 +89,11 @@ struct Index {
   @StorageLink(SECURITY_LOCK_STATE_KEY) @Watch('onSecurityChange') security: SecurityLockSnapshot = emptySecuritySnapshot();
   @State @Watch('syncStatusBar') store: AppStore = new AppStore();
   // Animated launch splash covering the live app beneath until it flies out.
-  @State splashActive: boolean = true;
+  @State @Watch('syncActiveMainTab') splashActive: boolean = true;
   // Defer heavy MainTabs hydration by one beat so LaunchSplash presents frame 0 immediately
   // without stalling behind a 700-row initial list build.
   @State shellReady: boolean = false;
-  @State currentTab: number = 0;
+  @State @Watch('syncActiveMainTab') currentTab: number = 0;
   @State usageRefresh: number = 0;
   @State usageBusy: boolean = false;
   @State overlayRoute: OverlayRoute = 'none';
@@ -326,6 +327,7 @@ struct Index {
     this.store.loadAppearance();
     this.syncStatusBar();
     this.syncHostForeground();
+    this.syncActiveMainTab();
     this.syncHostNetwork();
     this.syncHostAccount();
     this.store.restoreHosts();
@@ -343,6 +345,11 @@ struct Index {
     this.store.setForeground(this.hostForeground);
   }
 
+  syncActiveMainTab(): void {
+    const active = (!this.splashActive && !this.security.locked) ? this.currentTab : -1;
+    AppStorage.setOrCreate<number>(BOT_AVATAR_ACTIVE_TAB_KEY, active);
+  }
+
   syncHostNetwork(): void {
     this.store.networkChanged(this.hostNetwork.endsWith(':cellular'));
   }
@@ -352,6 +359,7 @@ struct Index {
   }
 
   onSecurityChange(): void {
+    this.syncActiveMainTab();
     if (!this.security.locked) {
       this.consumePairingLink();
     }

@@ -26,6 +26,7 @@ export struct BotCompactRow {
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
   @Prop isDark: boolean = false;
+  @Prop ownerTab: number = -1;
   onOpen: () => void = () => {};
   onEdit: () => void = () => {};
   onEditProjects: () => void = () => {};
@@ -96,6 +97,8 @@ export struct BotCompactRow {
         customImageUrl: this.avatarUrl(),
         palette: this.palette,
         isDark: this.isDark,
+        reduceMotion: this.store.reduceMotion,
+        ownerTab: this.ownerTab,
       });
 
       Column({ space: 2.5 }) {

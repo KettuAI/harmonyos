@@ -1,9 +1,13 @@
 // Create / Edit Bot sheet — 1:1 port of Kettu for iOS BotEditorSheet.swift.
 
 import {
+  BOT_AVATAR_PALETTES,
   BOT_AVATAR_PRESETS,
+  botAvatarPaperColor,
   defaultBotPalette,
+  LEGACY_COMPATIBLE_BOT_AVATAR_PRESETS,
   PERMISSION_SCOPE_LEVELS,
+  resolveBotAvatarPreset,
   sanitizeBotHandleInput,
   slugifyBotHandle,
   standardBotLimits,
@@ -11,6 +15,7 @@ import {
 import type {
   BotAvatar,
   BotAvatarPalette,
+  BotAvatarPreset,
   BotChanges,
   BotDraft,
   BotLimits,
@@ -24,9 +29,9 @@ import type { AppStore } from '../state/AppStore';
 import type { AgentStartOptions, LiveAgent } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
-import { botPermissionSegment, botStrings } from '../theme/BotStrings';
+import { botPermissionSegment, botPresetShortLabel, botStrings } from '../theme/BotStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
-import { botAvatarGradient, botAvatarMedia, BotAvatarView } from './BotAvatarView';
+import { BotAvatarView, BotFigureCanvas } from './BotAvatarView';
 import { botStarterTemplates } from './BotBadges';
 import type { BotStarterTemplate } from './BotBadges';
 import { BotProjectsSheet } from './BotProjectsSheet';
@@ -44,7 +49,7 @@ export struct BotEditorSheet {
   @Prop isDark: boolean = false;
   @State selectedHostId: string = '';
   @State selectedTemplateId: string = 'blank';
-  @State preset: string = 'architect';
+  @State preset: BotAvatarPreset = 'fox';
   @State avatarPalette: BotAvatarPalette = 'fox';
   @State nameText: string = '';
   @State handleText: string = '';
@@ -69,10 +74,10 @@ export struct BotEditorSheet {
       const bot = this.editingBot;
       this.selectedTemplateId = '';
       if (bot.avatar.kind === 'preset') {
-        this.preset = bot.avatar.preset ?? 'architect';
-        this.avatarPalette = bot.avatar.palette ?? 'fox';
+        this.preset = resolveBotAvatarPreset(bot.avatar.preset);
+        this.avatarPalette = bot.avatar.palette ?? defaultBotPalette(this.preset);
       } else {
-        this.preset = 'architect';
+        this.preset = 'fox';
         this.avatarPalette = 'fox';
       }
       this.nameText = bot.name;
@@ -100,6 +105,7 @@ export struct BotEditorSheet {
       this.agentId = this.defaultAgentId(this.initialHostId);
       this.applyBlank();
     }
+    this.ensurePresetCompatibleWithHost(this.targetHostId());
     void this.store.refreshAgentOptions(this.targetHostId());
   }
 
@@ -158,8 +164,8 @@ export struct BotEditorSheet {
 
   private applyTemplate(tpl: BotStarterTemplate): void {
     this.selectedTemplateId = tpl.id;
-    this.preset = tpl.avatar.preset ?? 'architect';
-    this.avatarPalette = tpl.avatar.palette ?? 'fox';
+    this.preset = resolveBotAvatarPreset(tpl.avatar.preset);
+    this.avatarPalette = tpl.avatar.palette ?? defaultBotPalette(this.preset);
     this.nameText = tpl.name;
     this.handleText = tpl.handle;
     this.handleEditedManually = false;
@@ -177,7 +183,7 @@ export struct BotEditorSheet {
 
   private applyBlank(): void {
     this.selectedTemplateId = 'blank';
-    this.preset = 'architect';
+    this.preset = 'fox';
     this.avatarPalette = 'fox';
     this.nameText = '';
     this.handleText = '';
@@ -240,6 +246,28 @@ export struct BotEditorSheet {
     }
   }
 
+  private availablePresets(): BotAvatarPreset[] {
+    return this.store.hostSupportsOrigamiAvatars(this.targetHostId())
+      ? BOT_AVATAR_PRESETS
+      : LEGACY_COMPATIBLE_BOT_AVATAR_PRESETS;
+  }
+
+  private presetRows(): BotAvatarPreset[][] {
+    const list = this.availablePresets();
+    const rows: BotAvatarPreset[][] = [];
+    for (let i = 0; i < list.length; i += 4) {
+      rows.push(list.slice(i, i + 4));
+    }
+    return rows;
+  }
+
+  private ensurePresetCompatibleWithHost(hostId: string): void {
+    if (!this.store.hostSupportsOrigamiAvatars(hostId) &&
+        LEGACY_COMPATIBLE_BOT_AVATAR_PRESETS.indexOf(this.preset) < 0) {
+      this.preset = 'fox';
+    }
+  }
+
   @Builder
   private HostPickerMenu() {
     Menu() {
@@ -247,6 +275,7 @@ export struct BotEditorSheet {
         MenuItem({ content: (h.id === this.targetHostId() ? '✓ ' : '') + h.name })
           .onClick((): void => {
             this.selectedHostId = h.id;
+            this.ensurePresetCompatibleWithHost(h.id);
             this.agentId = this.defaultAgentId(h.id);
             this.model = '';
             this.targets = [];
@@ -340,6 +369,8 @@ export struct BotEditorSheet {
                     fallbackName: tpl.name,
                     palette: this.palette,
                     isDark: this.isDark,
+                    quiet: true,
+                    reduceMotion: this.store.reduceMotion,
                   });
                   Text(tpl.name)
                     .fontSize(scaledFont(12.5, this.store.textSizeIndex))
@@ -387,7 +418,7 @@ export struct BotEditorSheet {
             .padding({ left: 16, right: 16 });
           }
 
-          // Avatar 4x2 grid (two explicit rows so it never clips or introduces inner scrollbars)
+          // Avatar origami grid (4x3 on v0.1.47+ hosts, 4x2 on legacy hosts) + 8 palette swatches
           Text(botStrings(this.lang).avatar)
             .fontSize(scaledFont(12.5, this.store.textSizeIndex))
             .fontWeight(FontWeight.Medium)
@@ -395,39 +426,79 @@ export struct BotEditorSheet {
             .padding({ left: 20, right: 20, top: 10, bottom: 6 })
             .width('100%');
 
-          Column({ space: 8 }) {
-            ForEach([BOT_AVATAR_PRESETS.slice(0, 4), BOT_AVATAR_PRESETS.slice(4, 8)], (rowItems: string[], rowIdx: number) => {
+          Column({ space: 10 }) {
+            ForEach(this.presetRows(), (rowItems: BotAvatarPreset[], rowIdx: number) => {
               Row({ space: 8 }) {
-                ForEach(rowItems, (item: string) => {
-                  Stack({ alignContent: Alignment.Center }) {
-                    Image(botAvatarMedia(item))
-                      .width('100%')
-                      .height('100%')
-                      .objectFit(ImageFit.Cover);
+                ForEach(rowItems, (item: BotAvatarPreset) => {
+                  Column({ space: 4 }) {
+                    Stack({ alignContent: Alignment.Center }) {
+                      BotFigureCanvas({
+                        preset: item,
+                        paletteKey: this.avatarPalette,
+                        avatarSize: 0,
+                        status: '',
+                        isDark: this.isDark,
+                        ground: this.palette.card,
+                        attDotColor: this.palette.attDot,
+                        successColor: this.palette.success,
+                        foxColor: this.palette.fox,
+                        mutedInkColor: this.palette.ink3,
+                        showMarks: false,
+                        quiet: true,
+                        reduceMotion: this.store.reduceMotion,
+                      });
+                    }
+                    .width('100%')
+                    .aspectRatio(1)
+                    .borderRadius(13)
+                    .clip(true)
+                    .border({
+                      width: this.preset === item ? 2.2 : 0.5,
+                      color: this.preset === item ? this.palette.control : this.palette.line,
+                    });
+
+                    Text(botPresetShortLabel(item, this.lang))
+                      .fontSize(scaledFont(11, this.store.textSizeIndex))
+                      .fontWeight(this.preset === item ? FontWeight.Medium : FontWeight.Normal)
+                      .fontColor(this.preset === item ? this.palette.ink : this.palette.ink3)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis });
                   }
                   .layoutWeight(1)
-                  .aspectRatio(1)
-                  .borderRadius(13)
-                  .clip(true)
-                  .linearGradient({
-                    angle: 135,
-                    colors: [
-                      [botAvatarGradient(defaultBotPalette(item), this.isDark).top, 0],
-                      [botAvatarGradient(defaultBotPalette(item), this.isDark).bottom, 1],
-                    ],
-                  })
-                  .border({
-                    width: this.preset === item ? 2.2 : 0.5,
-                    color: this.preset === item ? this.palette.control : this.palette.line,
-                  })
+                  .alignItems(HorizontalAlign.Center)
                   .onClick((): void => {
                     this.preset = item;
-                    this.avatarPalette = defaultBotPalette(item);
                   });
-                }, (item: string): string => item);
+                }, (item: BotAvatarPreset): string => item);
               }
               .width('100%');
-            }, (_r: string[], rowIdx: number): string => `${rowIdx}`);
+            }, (r: BotAvatarPreset[], rowIdx: number): string => `${rowIdx}:${r.join(',')}`);
+
+            Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
+
+            Row() {
+              ForEach(BOT_AVATAR_PALETTES, (pal: BotAvatarPalette) => {
+                Stack({ alignContent: Alignment.Center }) {
+                  Column()
+                    .width(22)
+                    .height(22)
+                    .borderRadius(11)
+                    .backgroundColor(botAvatarPaperColor(pal));
+                }
+                .width(30)
+                .height(30)
+                .borderRadius(15)
+                .border({
+                  width: this.avatarPalette === pal ? 2 : 0,
+                  color: this.avatarPalette === pal ? this.palette.control : Color.Transparent,
+                })
+                .onClick((): void => {
+                  this.avatarPalette = pal;
+                });
+              }, (pal: BotAvatarPalette): string => pal);
+            }
+            .width('100%')
+            .justifyContent(FlexAlign.SpaceBetween);
           }
           .padding(11)
           .backgroundColor(this.palette.card)

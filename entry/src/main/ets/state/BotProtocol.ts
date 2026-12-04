@@ -59,7 +59,7 @@ function isBotAvatarPalette(value: string): value is BotAvatarPalette {
 }
 
 function defaultBotAvatar(): BotAvatar {
-  return { kind: 'preset', preset: 'architect', palette: 'fox' };
+  return { kind: 'preset', preset: 'fox', palette: 'fox' };
 }
 
 function standardBotChannelConfig(): BotChannelConfig {
@@ -161,7 +161,7 @@ export function parseBotAvatar(value: unknown): BotAvatar {
     }
     return { kind: 'image', file: str(raw.file, ''), crop };
   }
-  return { kind: 'preset', preset: str(raw.preset, 'architect'), palette };
+  return { kind: 'preset', preset: str(raw.preset, 'fox'), palette };
 }
 
 export function parsePermissionScope(value: unknown): PermissionScope {

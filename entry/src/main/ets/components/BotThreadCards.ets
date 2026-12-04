@@ -485,6 +485,8 @@ export struct BotHandoffRow {
           customImageUrl: this.store.botAvatars[`${this.hostId}/${this.entry.botId}`] ?? '',
           palette: this.palette,
           isDark: this.isDark,
+          quiet: true,
+          reduceMotion: this.store.reduceMotion,
         });
       } else {
         Stack({ alignContent: Alignment.Center }) {
@@ -628,6 +630,8 @@ export struct BotChangeCard {
             fallbackName: this.entry.bot.name,
             palette: this.palette,
             isDark: this.isDark,
+            quiet: true,
+            reduceMotion: this.store.reduceMotion,
           });
           Column({ space: 2 }) {
             Text(this.cardTitle())

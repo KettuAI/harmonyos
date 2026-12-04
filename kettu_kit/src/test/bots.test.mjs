@@ -2,7 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   authorizedBotTargets,
+  BOT_AVATAR_PALETTES,
+  BOT_AVATAR_PRESETS,
   botActiveChannels,
+  botAvatarAnimalName,
+  botAvatarPreset,
   botChannelBadgeLabel,
   botChannelDescription,
   botChannelTitle,
@@ -13,14 +17,32 @@ import {
   botSortTimestamp,
   derivedBotTaskTitle,
   formatBotHowToAsk,
+  hostBotsShowOrigamiSupport,
+  hostSupportsOrigamiBotAvatars,
   isBotSessionDetachEligible,
+  isInvalidBotAvatarError,
+  LEGACY_COMPATIBLE_BOT_AVATAR_PRESETS,
   normalizeBotProjectPath,
+  resolveBotAvatarPreset,
   sanitizeBotHandleInput,
   slugifyBotHandle,
   sortBotsHomeOrder,
   standardBotLimits,
   standardPermissionScope,
+  toLegacyBotAvatarPreset,
+  wireBotAvatarForHost,
 } from '../main/ets/model/BotModels.ts';
+import {
+  botFigureBeatRangeMs,
+  botFigureColors,
+  botFigureFrameBox,
+  botFigureOneShotDurationMs,
+  botFigureSpec,
+  botStatusToFigureState,
+  botTurnDotChaseOpacity,
+  evaluateBotFigureFrame,
+  mixSrgbHex,
+} from '../main/ets/model/BotFigures.ts';
 
 const makeBot = (overrides = {}) => ({
   hostId: 'h1',
@@ -215,4 +237,160 @@ test('derivedBotTaskTitle, permission cap info, detach eligibility, handle slugg
     ).projectsText,
     'One, Two, Three +1',
   );
+});
+
+test('origami Bot avatar presets map legacy ids, detect host support, and wire legacy fallbacks', () => {
+  assert.deepEqual(BOT_AVATAR_PRESETS, [
+    'whale', 'fox', 'elephant', 'penguin', 'rabbit', 'bear',
+    'owl', 'lion', 'turtle', 'snail', 'bat', 'lamb',
+  ]);
+  assert.equal(LEGACY_COMPATIBLE_BOT_AVATAR_PRESETS.length, 8);
+
+  // Legacy -> new mapping from KettuAI/Kettu#3913
+  const legacyPairs = [
+    ['architect', 'fox'],
+    ['sentinel', 'penguin'],
+    ['scribe', 'bear'],
+    ['courier', 'rabbit'],
+    ['compass', 'lion'],
+    ['anvil', 'elephant'],
+    ['spark', 'whale'],
+    ['owl', 'owl'],
+  ];
+  for (const [legacy, animal] of legacyPairs) {
+    assert.equal(botAvatarPreset(legacy), animal);
+    assert.equal(botAvatarAnimalName(legacy), animal);
+    assert.equal(botAvatarPreset(animal), animal);
+    assert.equal(toLegacyBotAvatarPreset(animal), legacy);
+    assert.equal(toLegacyBotAvatarPreset(legacy), legacy);
+  }
+  assert.equal(botAvatarPreset('unknown'), null);
+  assert.equal(resolveBotAvatarPreset('unknown'), 'fox');
+  assert.equal(toLegacyBotAvatarPreset('turtle'), 'architect');
+
+  // Host capability detection
+  assert.equal(hostSupportsOrigamiBotAvatars('0.1.46', []), false);
+  assert.equal(hostSupportsOrigamiBotAvatars('v0.1.46', []), false);
+  assert.equal(hostSupportsOrigamiBotAvatars('0.1.47', []), true);
+  assert.equal(hostSupportsOrigamiBotAvatars('v0.1.48', []), true);
+  assert.equal(hostSupportsOrigamiBotAvatars('0.2.0', []), true);
+  assert.equal(hostSupportsOrigamiBotAvatars('0.0.0', []), true);
+  assert.equal(hostSupportsOrigamiBotAvatars('', []), false);
+  // Observed bots override version heuristics (independent of bot ordering)
+  const legacyBot = makeBot({ id: 'b-legacy', avatar: { kind: 'preset', preset: 'architect', palette: 'fox' } });
+  const origamiBot = makeBot({ id: 'b-turtle', avatar: { kind: 'preset', preset: 'turtle', palette: 'sage' } });
+  const whaleBot = makeBot({ id: 'b-whale', avatar: { kind: 'preset', preset: 'whale', palette: 'cyan' } });
+  const owlBot = makeBot({ id: 'b-owl', avatar: { kind: 'preset', preset: 'owl', palette: 'indigo' } });
+  assert.equal(hostBotsShowOrigamiSupport([legacyBot, owlBot]), false);
+  assert.equal(hostBotsShowOrigamiSupport([legacyBot, origamiBot]), true);
+  assert.equal(hostBotsShowOrigamiSupport([origamiBot, legacyBot]), true);
+  assert.equal(hostSupportsOrigamiBotAvatars('0.0.0', [legacyBot]), false);
+  assert.equal(hostSupportsOrigamiBotAvatars('0.1.46', [whaleBot]), true);
+  assert.equal(hostSupportsOrigamiBotAvatars('0.1.47', [legacyBot, origamiBot]), true);
+  assert.equal(hostSupportsOrigamiBotAvatars('0.1.47', [origamiBot, legacyBot]), true);
+  assert.equal(hostSupportsOrigamiBotAvatars('0.0.0', [legacyBot, origamiBot]), true);
+  assert.equal(hostSupportsOrigamiBotAvatars('0.0.0', [origamiBot, legacyBot]), true);
+  assert.equal(hostSupportsOrigamiBotAvatars('0.1.46', [legacyBot, whaleBot]), true);
+  assert.equal(hostSupportsOrigamiBotAvatars('0.1.47', [legacyBot]), true);
+
+  // Wire avatar conversion for legacy vs origami hosts
+  assert.deepEqual(
+    wireBotAvatarForHost({ kind: 'preset', preset: 'penguin', palette: 'amber' }, false),
+    { kind: 'preset', preset: 'sentinel', palette: 'amber' },
+  );
+  assert.deepEqual(
+    wireBotAvatarForHost({ kind: 'preset', preset: 'sentinel', palette: 'amber' }, true),
+    { kind: 'preset', preset: 'penguin', palette: 'amber' },
+  );
+  assert.deepEqual(
+    wireBotAvatarForHost({ kind: 'preset', preset: 'turtle', palette: 'sage' }, true),
+    { kind: 'preset', preset: 'turtle', palette: 'sage' },
+  );
+  assert.equal(isInvalidBotAvatarError('Invalid params: avatar is invalid'), true);
+  assert.equal(isInvalidBotAvatarError('Invalid Bot avatar.'), true);
+  assert.equal(isInvalidBotAvatarError('Network timeout'), false);
+});
+
+test('all twelve origami figures have valid geometry, sRGB palette mixing, and state motion frames', () => {
+  // Exact color-mix check for fox paper (#FA5615)
+  assert.equal(mixSrgbHex('#FA5615', 66, '#FFFFFF'), '#FC8F65');
+  for (const pal of BOT_AVATAR_PALETTES) {
+    const light = botFigureColors(pal, false);
+    const dark = botFigureColors(pal, true);
+    assert.match(light.bg, /^#[0-9A-F]{6}$/i);
+    assert.match(dark.bg, /^#[0-9A-F]{6}$/i);
+    assert.equal(light.paper, dark.paper);
+    assert.match(light.l, /^#[0-9A-F]{6}$/i);
+    assert.match(light.dd, /^#[0-9A-F]{6}$/i);
+  }
+
+  const states = ['idle', 'working', 'needs', 'paused', 'done'];
+  for (const preset of BOT_AVATAR_PRESETS) {
+    const spec = botFigureSpec(preset);
+    assert.ok(spec.nodes.length > 0, `${preset} has nodes`);
+    const largeBox = botFigureFrameBox(spec, false);
+    const smallBox = botFigureFrameBox(spec, true);
+    assert.ok(smallBox.fit >= largeBox.fit);
+
+    const checkNodes = (nodes) => {
+      for (const node of nodes) {
+        if (node.k === 'poly') {
+          assert.ok(node.points.length >= 6 && node.points.length % 2 === 0);
+          for (const v of node.points) assert.ok(Number.isFinite(v));
+        } else if (node.k === 'line') {
+          assert.ok(node.cmds.length >= 2);
+        } else if (node.k === 'eyes') {
+          assert.equal(node.at.length, 2);
+          assert.ok(node.r > 0);
+        } else if (node.k === 'part') {
+          assert.ok(node.kids.length > 0);
+          checkNodes(node.kids);
+        }
+      }
+    };
+    checkNodes(spec.nodes);
+
+    for (const st of states) {
+      const f = evaluateBotFigureFrame(preset, st, st, 600, 350, 'infinite');
+      assert.ok(Number.isFinite(f.glowOpacity));
+      assert.ok(Number.isFinite(f.eyeScaleX) && Number.isFinite(f.eyeScaleY));
+      assert.ok(botFigureOneShotDurationMs(preset, st) >= 550);
+    }
+  }
+
+  // Spot-check key state behaviors
+  assert.equal(botStatusToFigureState('running'), 'working');
+  assert.equal(botStatusToFigureState('needs_you'), 'needs');
+  assert.equal(botStatusToFigureState('paused'), 'paused');
+  assert.equal(botStatusToFigureState('idle'), 'idle');
+  assert.deepEqual(botFigureBeatRangeMs('idle'), [12000, 18000]);
+  assert.deepEqual(botFigureBeatRangeMs('needs'), [4000, 6000]);
+  assert.equal(botFigureBeatRangeMs('working'), null);
+
+  // Whale spout is hidden in idle/paused and visible in working/needs/done
+  assert.equal(evaluateBotFigureFrame('whale', 'idle', 'idle', 600, 0, 'still').parts.get('spout')?.opacity, 0);
+  assert.equal(evaluateBotFigureFrame('whale', 'working', 'working', 600, 200, 'infinite').parts.get('spout')?.opacity, 1);
+  assert.equal(evaluateBotFigureFrame('whale', 'done', 'done', 600, 200, 'once').parts.get('spout')?.opacity, 1);
+
+  // Working squints eyes & glows; needs widens eyes; paused closes eyes; done shows happy arcs
+  const workFox = evaluateBotFigureFrame('fox', 'working', 'working', 600, 500, 'infinite');
+  assert.ok(workFox.glowOpacity >= 0.16 && workFox.glowOpacity <= 0.36);
+  assert.equal(workFox.eyeScaleY, 0.7);
+
+  const needsFox = evaluateBotFigureFrame('fox', 'needs', 'needs', 600, 200, 'infinite');
+  assert.equal(needsFox.eyeScaleX, 1.3);
+  assert.equal(needsFox.parts.get('head')?.pose.rotDeg, -8);
+
+  const pausedFox = evaluateBotFigureFrame('fox', 'paused', 'paused', 800, 200, 'still');
+  assert.equal(pausedFox.dotOpacity, 0);
+  assert.equal(pausedFox.closedOpacity, 1);
+  assert.equal(pausedFox.parts.get('earL')?.pose.scaleY, 0.45);
+
+  const doneFox = evaluateBotFigureFrame('fox', 'done', 'done', 600, 200, 'once');
+  assert.equal(doneFox.dotOpacity, 0);
+  assert.equal(doneFox.happyOpacity, 1);
+
+  // Working 3x3 corner mark center dot stays at 0.22 while ring chases
+  assert.equal(botTurnDotChaseOpacity(4, 300, false), 0.22);
+  assert.equal(botTurnDotChaseOpacity(0, 0, false), 1);
 });
