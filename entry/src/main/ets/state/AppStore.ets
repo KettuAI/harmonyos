@@ -173,6 +173,8 @@ export interface PairingFlowState {
   step: 'input' | 'connecting' | 'verifying' | 'paired' | 'error';
   verificationCode: string;
   matched?: boolean;
+  /** Target host platform (`darwin`, `win32`, `linux`) when pairing via account discovery. */
+  targetPlatform?: string;
   errorMessage: string;
   /** The account pairing failure, for a kind 'account' error. */
   failure: string;
@@ -3088,9 +3090,12 @@ export class AppStore {
       return;
     }
     this.closePairingSheet();
-    this.pairing = { active: true, kind: 'account', step: 'connecting', verificationCode: '', errorMessage: '', failure: '' };
     const generation = this.pairingGeneration;
     const target: AccountHost = computer.state.host;
+    this.pairing = {
+      active: true, kind: 'account', step: 'connecting', verificationCode: '',
+      targetPlatform: target.platform, errorMessage: '', failure: '',
+    };
     let pairing: AccountPairing;
     try {
       const key = await deviceKey();
@@ -3116,11 +3121,14 @@ export class AppStore {
         if (this.pendingAccountPair !== pairing) {
           return;
         }
-        this.accountPairingStep(pairing, step, key.privateKey, generation);
+        this.accountPairingStep(pairing, step, key.privateKey, generation, target.platform);
       });
     } catch {
       if (generation !== this.pairingGeneration) return;
-      this.pairing = { active: true, kind: 'account', step: 'error', verificationCode: '', errorMessage: '', failure: 'unreachable' };
+      this.pairing = {
+        active: true, kind: 'account', step: 'error', verificationCode: '',
+        targetPlatform: target.platform, errorMessage: '', failure: 'unreachable',
+      };
       return;
     }
     this.pendingAccountPair = pairing;
@@ -3128,15 +3136,18 @@ export class AppStore {
   }
 
   private accountPairingStep(pairing: AccountPairing, step: AccountPairingStep,
-    privateKey: Uint8Array, generation: number): void {
+    privateKey: Uint8Array, generation: number, targetPlatform: string): void {
     switch (step.kind) {
       case 'connecting':
-        this.pairing = { active: true, kind: 'account', step: 'connecting', verificationCode: '', errorMessage: '', failure: '' };
+        this.pairing = {
+          active: true, kind: 'account', step: 'connecting', verificationCode: '',
+          targetPlatform, errorMessage: '', failure: '',
+        };
         break;
       case 'compare':
         this.pairing = {
-          active: true, kind: 'account', step: 'verifying', verificationCode: step.code, errorMessage: '',
-          failure: '', matched: step.matched,
+          active: true, kind: 'account', step: 'verifying', verificationCode: step.code,
+          targetPlatform, errorMessage: '', failure: '', matched: step.matched,
         };
         break;
       case 'failed':
@@ -3144,7 +3155,8 @@ export class AppStore {
           this.pendingAccountPair = null;
         }
         this.pairing = {
-          active: true, kind: 'account', step: 'error', verificationCode: '', errorMessage: '', failure: step.failure,
+          active: true, kind: 'account', step: 'error', verificationCode: '',
+          targetPlatform, errorMessage: '', failure: step.failure,
         };
         break;
       case 'added':

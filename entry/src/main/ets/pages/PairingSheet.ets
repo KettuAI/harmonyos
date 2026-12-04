@@ -105,6 +105,16 @@ export struct PairingSheet {
             .fontColor(this.palette.ink2)
             .textAlign(TextAlign.Center);
 
+          if (
+            this.store.pairing.kind === 'account' &&
+            (this.store.pairing.targetPlatform ?? '').toLowerCase().includes('linux')
+          ) {
+            Text(this.strings.pairDiscoveryDaemonHint)
+              .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+              .fontColor(this.palette.ink3)
+              .textAlign(TextAlign.Center);
+          }
+
           if (this.store.pairing.matched === true) {
             TurnDots({
               color: this.palette.control,

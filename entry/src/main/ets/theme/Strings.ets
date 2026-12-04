@@ -313,6 +313,7 @@ export interface KettuStrings {
   acctOffline: string;
   acctUnreachable: string;
   pairDiscoveryHint: string;
+  pairDiscoveryDaemonHint: string;
   pfSignedOut: string;
   pfWrongAccount: string;
   pfHostOffline: string;
@@ -820,7 +821,8 @@ const EN_STRINGS: KettuStrings = {
   acctRemoteOff: 'Remote access is off on this computer',
   acctOffline: 'Offline',
   acctUnreachable: "The account's computers cannot be reached right now",
-  pairDiscoveryHint: 'Noise IK discovery handshake verified. The owner approves this HarmonyOS device on the computer to finish.',
+  pairDiscoveryHint: 'Check that the computer, or a paired Kettu desktop or phone, shows this code, then approve this HarmonyOS device there.',
+  pairDiscoveryDaemonHint: 'Headless server? Approve on a paired Kettu desktop or phone, or run kettu requests and kettu requests add in its terminal.',
   pfSignedOut: 'Sign in again to connect to computers on your account.',
   pfWrongAccount: 'This computer is signed in to a different account.',
   pfHostOffline: 'This computer is not online. Start Kettu on it and try again.',
@@ -1329,7 +1331,8 @@ const ZH_STRINGS: KettuStrings = {
   acctRemoteOff: '这台电脑未开启远程访问',
   acctOffline: '离线',
   acctUnreachable: '暂时无法获取账号下的设备',
-  pairDiscoveryHint: '已完成 Noise IK 发现握手。请电脑主人在电脑上确认放行这台鸿蒙设备。',
+  pairDiscoveryHint: '请确认该电脑或已配对的 Kettu 桌面端、手机上显示相同验证码，并在那里批准这台鸿蒙设备。',
+  pairDiscoveryDaemonHint: '如果是无桌面服务器，请在已连接它的 Kettu 桌面端或手机上批准；若尚未配对其他设备，请在服务器终端运行 kettu requests 和 kettu requests add。',
   pfSignedOut: '请重新登录后再连接账号下的电脑。',
   pfWrongAccount: '这台电脑登录的是另一个账号。',
   pfHostOffline: '这台电脑不在线。请在电脑上启动 Kettu 后重试。',
