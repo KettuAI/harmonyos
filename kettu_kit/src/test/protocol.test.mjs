@@ -23,8 +23,10 @@ import {
   HostConnection,
   groupInboxSessions,
   groupPairCode,
+  isShortPairingCode,
   linkPairingCode,
   NoiseHandshake,
+  normalizeShortPairingCode,
   openPush,
   pairCode,
   pairingLink,
@@ -38,6 +40,7 @@ import {
   parseRelayToHost,
   pushRequestText,
   pushTag,
+  redeemShortPairingCode,
   relayHostId,
   relayList,
   relaySocketUrl,
@@ -517,6 +520,60 @@ test('Pairing v1/v2/v3 roundtrip, link parsing, and 6-digit link verification co
   const code = await linkPairingCode(hash);
   assert.match(code, /^\d{6}$/);
   assert.equal(await linkPairingCode(hash), code);
+});
+
+test('Short pairing code normalization and redemption', async () => {
+  assert.equal(normalizeShortPairingCode('K7M9-P4X2'), 'K7M9-P4X2');
+  assert.equal(normalizeShortPairingCode('k7m9p4x2'), 'K7M9-P4X2');
+  assert.equal(normalizeShortPairingCode('  k7m9  p4x2 '), 'K7M9-P4X2');
+  assert.equal(normalizeShortPairingCode('K7M9—P4X2'), 'K7M9-P4X2');
+  assert.equal(isShortPairingCode('K7M9-P4X2'), true);
+
+  assert.equal(normalizeShortPairingCode('07M9-P4X2'), null);
+  assert.equal(normalizeShortPairingCode('O7M9-P4X2'), null);
+  assert.equal(normalizeShortPairingCode('17M9-P4X2'), null);
+  assert.equal(normalizeShortPairingCode('I7M9-P4X2'), null);
+  assert.equal(normalizeShortPairingCode('L7M9-P4X2'), null);
+  assert.equal(normalizeShortPairingCode('K7M9-P4X'), null);
+  assert.equal(isShortPairingCode('https://kettu.sh/pair#abc'), false);
+
+  const expectedLink = pairingLink({
+    version: 1,
+    hostKey: new Uint8Array(32).fill(5),
+    secret: new Uint8Array(32).fill(6),
+    addresses: [{ host: '192.168.1.9', port: 4567 }],
+  });
+
+  const ok = await redeemShortPairingCode('k7m9 p4x2', {
+    async request(path, method, _headers, body) {
+      assert.equal(path, '/api/v1/pairing-codes/redeem');
+      assert.equal(method, 'POST');
+      assert.deepEqual(JSON.parse(body), { code: 'K7M9-P4X2' });
+      return { status: 200, body: JSON.stringify({ link: expectedLink, expiresAt: 999000 }) };
+    },
+  });
+  assert.deepEqual(ok, { ok: true, link: expectedLink, expiresAt: 999000, reason: '' });
+
+  const notFound = await redeemShortPairingCode('K7M9-P4X2', {
+    async request() {
+      return { status: 404, body: '{}' };
+    },
+  });
+  assert.deepEqual(notFound, { ok: false, link: '', expiresAt: 0, reason: 'not_found' });
+
+  const limited = await redeemShortPairingCode('K7M9-P4X2', {
+    async request() {
+      return { status: 429, body: '{}' };
+    },
+  });
+  assert.deepEqual(limited, { ok: false, link: '', expiresAt: 0, reason: 'rate_limited' });
+
+  const invalid = await redeemShortPairingCode('BAD', {
+    async request() {
+      throw new Error('Must not call network for invalid short code');
+    },
+  });
+  assert.deepEqual(invalid, { ok: false, link: '', expiresAt: 0, reason: 'invalid' });
 });
 
 test('Pairing v4 dual-relay exact byte layout, roundtrip, and validation rules', () => {

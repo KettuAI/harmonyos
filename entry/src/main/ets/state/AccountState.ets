@@ -53,8 +53,9 @@ class HarmonyAccountCrypto implements AccountCrypto {
 
 // AppStorage contains the public view state only. Credentials stay inside AccountSession and Asset Store.
 const accountVault: SecureAccountVault = new SecureAccountVault();
+export const accountTransport: AccountTransport = new HarmonyAccountTransport();
 export const accountSession: AccountSession = new AccountSession(
-  new AccountService(new HarmonyAccountTransport()), accountVault, new HarmonyAccountCrypto(),
+  new AccountService(accountTransport), accountVault, new HarmonyAccountCrypto(),
   (state: AccountViewState): void => {
     AppStorage.setOrCreate<AccountViewState>(ACCOUNT_STATE_KEY, state);
   },

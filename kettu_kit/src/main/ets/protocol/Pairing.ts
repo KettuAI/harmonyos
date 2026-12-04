@@ -8,6 +8,7 @@ import {
   utf8Encode,
 } from '../crypto/BaseEncoding';
 import { currentCryptoPrimitives } from '../crypto/Primitives';
+import type { AccountTransport } from './AccountClient';
 import type { DirectAddress, OwnRelayEndpoint } from './ProtocolTypes';
 import { relayIdBytes, relayOrigin } from './Relay';
 
@@ -16,6 +17,8 @@ export const PAIRING_VERSION = 2;
 export const PINNED_PAIRING_VERSION = 3;
 export const DUAL_RELAY_PAIRING_VERSION = 4;
 export const PAIRING_URL = 'https://kettu.sh/pair';
+export const SHORT_PAIRING_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+export const SHORT_PAIRING_LENGTH = 8;
 export const BROWSER_PAIRING_PATH = '/pair';
 export const PAIRING_SECRET_BYTES = 32;
 export const MAX_PAIRING_ADDRESSES = 16;
@@ -354,4 +357,100 @@ export async function linkPairingCode(handshakeHash: Uint8Array): Promise<string
   );
   const value = new DataView(digest.buffer, digest.byteOffset, 4).getUint32(0, false);
   return String(value % 1_000_000).padStart(6, '0');
+}
+
+interface ShortPairingRedeemRequest {
+  code: string;
+}
+
+interface ShortPairingRedeemPayload {
+  link?: string;
+  expiresAt?: number;
+}
+
+export interface ShortPairingRedeemResult {
+  ok: boolean;
+  link: string;
+  expiresAt: number;
+  reason: string;
+}
+
+/**
+ * Normalizes a user-entered 8-character short pairing code into `XXXX-XXXX` format, ignoring
+ * case, whitespace, and hyphens, or returns null when invalid.
+ */
+export function normalizeShortPairingCode(raw: string): string | null {
+  const upper = raw.trim().toUpperCase();
+  let cleaned = '';
+  for (let i = 0; i < upper.length; i++) {
+    const ch = upper.charAt(i);
+    const code = upper.charCodeAt(i);
+    if (
+      ch === ' ' ||
+      ch === '\t' ||
+      ch === '\r' ||
+      ch === '\n' ||
+      ch === '-' ||
+      (code >= 0x2010 && code <= 0x2015)
+    ) {
+      continue;
+    }
+    if (SHORT_PAIRING_ALPHABET.indexOf(ch) < 0) {
+      return null;
+    }
+    cleaned += ch;
+  }
+  if (cleaned.length !== SHORT_PAIRING_LENGTH) {
+    return null;
+  }
+  return `${cleaned.slice(0, 4)}-${cleaned.slice(4)}`;
+}
+
+/** Whether `raw` is a valid 8-character short pairing code. */
+export function isShortPairingCode(raw: string): boolean {
+  return normalizeShortPairingCode(raw) !== null;
+}
+
+/** Exchanges an 8-character short pairing code for its underlying `https://kettu.sh/pair#...` link. */
+export async function redeemShortPairingCode(
+  rawCode: string,
+  transport: AccountTransport
+): Promise<ShortPairingRedeemResult> {
+  const normalized = normalizeShortPairingCode(rawCode);
+  if (normalized === null) {
+    return { ok: false, link: '', expiresAt: 0, reason: 'invalid' };
+  }
+  const reqBody: ShortPairingRedeemRequest = { code: normalized };
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  try {
+    const response = await transport.request(
+      '/api/v1/pairing-codes/redeem',
+      'POST',
+      headers,
+      JSON.stringify(reqBody)
+    );
+    if (response.status === 400) {
+      return { ok: false, link: '', expiresAt: 0, reason: 'invalid' };
+    }
+    if (response.status === 404) {
+      return { ok: false, link: '', expiresAt: 0, reason: 'not_found' };
+    }
+    if (response.status === 429) {
+      return { ok: false, link: '', expiresAt: 0, reason: 'rate_limited' };
+    }
+    if (response.status < 200 || response.status >= 300) {
+      return { ok: false, link: '', expiresAt: 0, reason: 'unreachable' };
+    }
+    const parsed = JSON.parse(response.body) as ShortPairingRedeemPayload;
+    if (
+      typeof parsed.link !== 'string' ||
+      parsePairingLink(parsed.link) === null
+    ) {
+      return { ok: false, link: '', expiresAt: 0, reason: 'unreachable' };
+    }
+    const expiresAt = typeof parsed.expiresAt === 'number' ? parsed.expiresAt : 0;
+    return { ok: true, link: parsed.link, expiresAt, reason: '' };
+  } catch {
+    return { ok: false, link: '', expiresAt: 0, reason: 'unreachable' };
+  }
 }

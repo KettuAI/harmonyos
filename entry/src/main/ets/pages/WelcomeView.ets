@@ -4,7 +4,7 @@
 // step 2 – "Pair your computer" (local mode, 3 / 3) with QR scan and pasted pairing link.
 
 import { pasteboard } from '@kit.BasicServicesKit';
-import { parsePairingLink } from '@kettu/kit';
+import { isShortPairingCode, parsePairingLink } from '@kettu/kit';
 import type { AppStore, LanguagePreference } from '../state/AppStore';
 import { scanPairingQr } from '../state/PairingScanner';
 import { ACCOUNT_STATE_KEY, accountMessage, accountSession, confirmAccountSignOut, openAccountDevices,
@@ -102,7 +102,7 @@ export struct WelcomeView {
 
   private submitPairing(raw: string): void {
     const trimmed = raw.trim();
-    if (parsePairingLink(trimmed) === null) {
+    if (parsePairingLink(trimmed) === null && !isShortPairingCode(trimmed)) {
       this.pairingError = this.strings.onbInvalidCode;
       return;
     }
@@ -586,7 +586,7 @@ export struct WelcomeView {
       }
       .width('100%');
 
-      TextArea({ placeholder: 'https://kettu.sh/pair#...', text: this.pairingInput })
+      TextArea({ placeholder: 'K7M9-P4X2 / https://kettu.sh/pair#...', text: this.pairingInput })
         .fontFamily(MONO_FONT_FAMILY)
         .fontSize(this.ts(KettuType.code.size))
         .fontColor(this.palette.ink)

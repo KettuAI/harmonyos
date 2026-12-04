@@ -78,7 +78,9 @@ import {
   SurfaceAccessChoice,
   utf8Encode,
   HostConnectionKind,
+  normalizeShortPairingCode,
   parsePairingLink,
+  redeemShortPairingCode,
   QueuedMessage,
   QuestionAnswer,
   RELAY_REGIONS_FEATURE,
@@ -99,7 +101,7 @@ import {
   WorkflowSuggestionReply,
   WorktreeInspection,
 } from '@kettu/kit';
-import { accountSession } from './AccountState';
+import { accountSession, accountTransport } from './AccountState';
 import { deviceKey } from './DeviceKey';
 import { refreshAccountComputers } from './AccountComputers';
 import { relayRegions } from './RelayRegionStore';
@@ -3763,17 +3765,43 @@ export class AppStore {
 
   async submitPairingLink(rawLink: string): Promise<boolean> {
     this.closePairingSheet();
-    const parsed = parsePairingLink(rawLink.trim());
+    const generation = this.pairingGeneration;
+    const trimmed = rawLink.trim();
+    let resolvedLink = trimmed;
+    let parsed = parsePairingLink(trimmed);
     if (!parsed) {
-      this.pairing = { active: true, kind: 'link', step: 'error', verificationCode: '', errorMessage: 'invalid_link', failure: '' };
-      return false;
+      const shortCode = normalizeShortPairingCode(trimmed);
+      if (shortCode === null) {
+        this.pairing = { active: true, kind: 'link', step: 'error', verificationCode: '', errorMessage: 'invalid_link', failure: '' };
+        return false;
+      }
+      this.pairing = { active: true, kind: 'link', step: 'connecting', verificationCode: '', errorMessage: '', failure: '' };
+      const redeemed = await redeemShortPairingCode(shortCode, accountTransport);
+      if (generation !== this.pairingGeneration) { return false; }
+      if (!redeemed.ok) {
+        const errKey = redeemed.reason === 'not_found'
+          ? 'code_not_found'
+          : redeemed.reason === 'rate_limited'
+            ? 'rate_limited'
+            : redeemed.reason === 'invalid'
+              ? 'invalid_link'
+              : 'connection';
+        this.pairing = { active: true, kind: 'link', step: 'error', verificationCode: '', errorMessage: errKey, failure: '' };
+        return false;
+      }
+      resolvedLink = redeemed.link;
+      parsed = parsePairingLink(resolvedLink);
+      if (!parsed) {
+        this.pairing = { active: true, kind: 'link', step: 'error', verificationCode: '', errorMessage: 'connection', failure: '' };
+        return false;
+      }
     }
     const id = encodeBase64Url(parsed.hostKey);
     const link = this.newLink(id);
     this.pendingPair = link;
     this.pairing = { active: true, kind: 'link', step: 'connecting', verificationCode: '', errorMessage: '', failure: '' };
     try {
-      const host = await link.pair(rawLink.trim());
+      const host = await link.pair(resolvedLink);
       if (this.pendingPair !== link) { return false; }
       this.pendingPair = null;
       const existing = this.connections.get(host.id);

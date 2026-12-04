@@ -24,6 +24,8 @@ export interface KettuStrings {
   pairLinkPlaceholder: string;
   pairConnect: string;
   pairInvalidLink: string;
+  pairCodeNotFound: string;
+  pairRateLimited: string;
   pairVerifying: string;
   pairCodeHint: string;
   pairDone: string;
@@ -545,10 +547,12 @@ const EN_STRINGS: KettuStrings = {
   pairComputer: 'Pair a computer',
   pairTitle: 'Add computer',
   pairScanQr: 'Scan QR code',
-  pairPasteLink: 'Or paste a pairing link from Kettu › Settings › Remote access › Add device',
-  pairLinkPlaceholder: 'https://kettu.sh/pair#...',
+  pairPasteLink: 'Or enter an 8-character code or paste a pairing link from Add device or `kettu pair`',
+  pairLinkPlaceholder: 'K7M9-P4X2 / https://kettu.sh/pair#...',
   pairConnect: 'Connect & verify',
-  pairInvalidLink: 'Not a valid Kettu pairing link.',
+  pairInvalidLink: 'Enter a valid 8-character code (such as K7M9-P4X2) or Kettu pairing link.',
+  pairCodeNotFound: 'This pairing code is invalid, expired, or already used. Run `kettu pair` or open Add device for a new code.',
+  pairRateLimited: 'Too many pairing code attempts. Wait a moment and try again.',
   pairVerifying: 'Confirm this 6-digit code on your computer',
   pairCodeHint: 'Noise IKpsk1 handshake verified. Approve this HarmonyOS device on your computer to finish pairing.',
   pairDone: 'Codes match',
@@ -575,7 +579,7 @@ const EN_STRINGS: KettuStrings = {
   onbPairTitle: 'Pair your computer',
   onbPairBody: 'Open Settings › Remote access › Add device on your computer (or run kettu pair on a server), then scan the QR code or paste the link.',
   onbScanCode: 'Scan code',
-  onbPasteLink: 'Paste a pairing link',
+  onbPasteLink: 'Enter pairing code or link',
   onbPaste: 'Paste',
   onbPairComputer: 'Pair computer',
   onbSkip: 'Skip for now',
@@ -1055,10 +1059,12 @@ const ZH_STRINGS: KettuStrings = {
   pairComputer: '配对电脑',
   pairTitle: '添加电脑',
   pairScanQr: '扫描二维码',
-  pairPasteLink: '或粘贴来自电脑端 Kettu › 设置 › 远程访问 › 添加设备 的配对链接',
-  pairLinkPlaceholder: 'https://kettu.sh/pair#...',
+  pairPasteLink: '或输入“添加设备” / `kettu pair` 显示的 8 位配对码或粘贴配对链接',
+  pairLinkPlaceholder: 'K7M9-P4X2 / https://kettu.sh/pair#...',
   pairConnect: '连接并校验',
-  pairInvalidLink: '不是有效的 Kettu 配对链接。',
+  pairInvalidLink: '请输入有效的 8 位配对码（如 K7M9-P4X2）或 Kettu 配对链接。',
+  pairCodeNotFound: '这个配对码无效、已过期或已被使用。请重新运行 `kettu pair` 或打开“添加设备”获取新码。',
+  pairRateLimited: '配对码尝试次数过多，请稍后再试。',
   pairVerifying: '请在电脑上核对 6 位校验码',
   pairCodeHint: '已完成 Noise IKpsk1 加密握手。请在电脑端确认放行这台鸿蒙设备。',
   pairDone: '校验码一致',
@@ -1085,7 +1091,7 @@ const ZH_STRINGS: KettuStrings = {
   onbPairTitle: '配对你的电脑',
   onbPairBody: '在电脑上打开「设置 › 远程访问 › 添加设备」（或在服务器运行 kettu pair），然后扫描二维码或粘贴链接。',
   onbScanCode: '扫码',
-  onbPasteLink: '粘贴配对链接',
+  onbPasteLink: '输入配对码或粘贴链接',
   onbPaste: '粘贴',
   onbPairComputer: '配对电脑',
   onbSkip: '以后再说',
