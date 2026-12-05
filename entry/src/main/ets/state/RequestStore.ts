@@ -4,7 +4,7 @@
 import {
   buildHomeGroups,
   rawSessionIdOf,
-} from '@kettu/kit';
+} from '../../../../../kettu_kit/src/main/ets/index';
 import type {
   BotRequest,
   BotView,
@@ -12,7 +12,7 @@ import type {
   OpenRequest,
   SessionSummary,
   TaskSummary,
-} from '@kettu/kit';
+} from '../../../../../kettu_kit/src/main/ets/index';
 import { collectWaitingBotWork } from './BotHelpers';
 import type { WaitingBotWorkItem } from './BotHelpers';
 
