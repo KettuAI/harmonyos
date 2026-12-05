@@ -22,6 +22,7 @@ import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { botV2Strings, relativeTimeText } from '../theme/BotV2Strings';
+import { hostAdminStrings } from '../theme/HostAdminStrings';
 import { scaledFont } from '../theme/Typography';
 import { BotDetailEmptyStage, copyPlainText } from './BotV2Parts';
 import { KettuIcon } from './KettuIcon';
@@ -36,6 +37,7 @@ export struct BotMemoryView {
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop isDark: boolean = false;
+  onOpenHostMemory: (hostId: string) => void = () => {};
 
   @State entries: MemoryEntry[] = [];
   @State loading: boolean = false;
@@ -559,13 +561,27 @@ export struct BotMemoryView {
           }
         }
 
-        // Precedence footer
+        // Precedence footer + direct link to HostMemoryPage
         ListItem() {
-          Text(botV2Strings(this.lang).memoryPriorityFooter.replace('{name}', this.bot.name))
-            .fontSize(scaledFont(12, this.store.textSizeIndex))
-            .fontColor(this.palette.ink3)
-            .padding({ left: 6, right: 6, top: 10, bottom: 28 })
-            .width('100%');
+          Column({ space: 10 }) {
+            Text(botV2Strings(this.lang).memoryPriorityFooter.replace('{name}', this.bot.name))
+              .fontSize(scaledFont(12, this.store.textSizeIndex))
+              .fontColor(this.palette.ink3)
+              .width('100%');
+            Row({ space: 6 }) {
+              KettuIcon({ icon: 'brain', iconSize: 15, tint: this.palette.control });
+              Text(hostAdminStrings(this.lang).memoryViewAllOnHost)
+                .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.control);
+              KettuIcon({ icon: 'chevron-right', iconSize: 13, tint: this.palette.control });
+            }
+            .padding({ top: 4, bottom: 4 })
+            .onClick((): void => this.onOpenHostMemory(this.hostId));
+          }
+          .alignItems(HorizontalAlign.Start)
+          .padding({ left: 6, right: 6, top: 10, bottom: 28 })
+          .width('100%');
         }
       }
       .width('100%')

@@ -1,29 +1,37 @@
 import type {
-  AgentCapabilities, AgentQuestion, ArtifactCommentThread, ArtifactSummary, AttachmentRecord, BackgroundTask, BackgroundTaskStatus,
+  AgentCapabilities, AgentQuestion, ArtifactCommentThread, ArtifactSummary, AttachmentRecord, AutoCompactSettings,
+  BackgroundTask, BackgroundTaskStatus,
   BotAvatarCrop, BotChangeDecision, BotChanges, BotChannelBindingPatch, BotChannelConfigPatch, BotChannelTestResult,
   BotChannelView, BotChatStart, BotCheckFolderResult, BotCopiedSessionResult, BotDeliveryAction, BotDispatchParams,
   BotDraft, BotExportResult, BotGrantLevel, BotHostProjectMode, BotHostTarget, BotList, BotMemoryProposal,
   BotNewChatResult, BotPairingCode, BotRequest, BotRoutineSummary, BotSendMainResult, BotSpaceList,
   BotSshAccessDecision, BotSshGrantLevel, BotTargetAccessDecision, BotView, BotWebhookInput, BotWebhookSecretResult,
-  BotWorkspaceEntry, BotWorkspaceFileContent, BotWorkspaceList, BranchList, BuiltReportResult, ComputerAppChoice, ConfigChoice,
-  ContentRefItem, ControlAskAnswer, DelegatedDaemon, DeviceAccessChoice, DiffFile, DiffLine, DiscoveryAnswerResult,
+  BotWorkspaceEntry, BotWorkspaceFileContent, BotWorkspaceList, BranchList, BuiltReportResult, ClaudeSettings,
+  CloudflareConnectionResult, ComputerAppChoice, ComputerUseStatus, ConfigChoice,
+  ContentRefItem, ControlAskAnswer, DelegatedDaemon, DeviceAccessChoice, DeviceActivityEntry, DeviceReport,
+  DiagnosticsStopRecordingResult, DiffFile, DiffLine, DiscoveryAnswerResult,
   DiscoveryRequestEvent, ElicitationFormValue, GenUiStateMap, GitHubStarState,
-  GitPanelChanges, GitPanelStatus, ImportableSession, ImportableSessions, LastRequest, LastTurnInfo, LastTurnLimit,
+  GitPanelChanges, GitPanelStatus, HarnessUninstallPlan, HostDetails, HostDiagnosticsStatus, HostEnvironmentInfo,
+  HostLoad, HostNotificationsPatch, HostNotificationsState, HostPairingLinkState, HostRemoteOverview,
+  HostSettings, HostSettingsPatch, HostUpdateStatus, IdleReleaseState, ImageBlobRef, ImportableSession,
+  ImportableSessions, InstalledKettuPlugin, LastRequest, LastTurnInfo, LastTurnLimit, LightAgentChoice,
   MarketPublishDecision, MarketPublishVisibility, McpChangeDecision, MemoryDraft, MemoryEntry, MemoryImportResult,
   MemoryImportScan, MemoryImportSource, MemoryOverview, MemoryScope, NewWorktree, NoProject,
-  OutlineEntry, OutputSpeed, OutputSpeedReading, OutputSpeedSample, OutputSpeedTotals, PermissionOption,
+  OutlineEntry, OutputSpeed, OutputSpeedReading, OutputSpeedSample, OutputSpeedTotals, OwnRelayCheck,
+  PendingPairingRequest, PermissionOption,
   PlanProgress, PlanStep, ProblemReportOutcome, Project, ProjectHooksChoice, ProjectIcon, ProjectMcpChoice,
   ProjectRepository, ProjectWorktreeSettings, PromptCacheDrop, PromptCacheDropReason, PullRequestRef,
-  QuestionAnswer, QuestionChoice, QuestionPrompt, QuestionResult, QueuedMessage, ReportContext, Routine,
+  QuestionAnswer, QuestionChoice, QuestionPrompt, QuestionResult, QueuedMessage, RelayRegionSample, ReportContext,
+  ReportExtra, ReportRange, RichAgentStatus, Routine,
   RoutineChangeDecision, RoutineDraft, RoutineRun, RoutineRunPage, RoutineUpdatePatch, RunningWork,
   SessionBrowserTab, SessionCommand, SessionConfig, SessionCost, SessionOrigin, SessionOutputs, SessionPromptCache, SessionPullRequest,
   SessionRewound, SessionSort, SessionSortGroup, SessionStatus, SessionSummary, SessionTaskRef, SessionThread,
-  SessionTokenTotals, SessionUsage, SessionViewer, SessionWorktree, SettingsChangeDecision, SideChatAgent,
+  SessionTokenTotals, SessionUsage, SessionViewer, SessionWorktree, SettingsChangeDecision, SharingStatus, SideChatAgent,
   SideChatEntry, SideChatEntryStatus, SideChatSaw, SideChatSawCopy, SideChatStep, SideChatView, SiteAccessChoice,
-  SshVaultSnapshot, StepPick, SubagentEntryInfo, SubmittedReportResult, SurfaceAccessChoice, TakeoverEntry, TaskStartInput, TaskSummary,
-  TaskViewSummary, ThreadEntry, ToolKind, ToolStatus, WorkflowEntry, WorkflowFile, WorkflowRefresh, WorkflowSettings,
-  WorkflowSuggestionItem, WorkflowSuggestionReply, WorktreeFailure,
-  WorktreeInspection,
+  SshVaultSnapshot, StepPick, SubagentEntryInfo, SubmittedReport, SubmittedReportResult, SurfaceAccessChoice, TakeoverEntry,
+  TaskStartInput, TaskSummary, TaskViewSummary, ThreadEntry, ToolContentDigest, ToolInputDigest, ToolKind, ToolStatus,
+  UpdateConfirmationAction, WorkflowEntry, WorkflowFile, WorkflowRefresh, WorkflowSettings, WorkflowSuggestionItem, WorkflowSuggestionReply,
+  WorktreeFailure, WorktreeInspection,
 } from '../../../../../kettu_kit/src/main/ets/index';
 import {
   DEFAULT_WORKTREE_BRANCH_TEMPLATE, encodeProjectIcon, parseProjectIcon, parseSessionBrowserTabs,
@@ -70,6 +78,18 @@ import {
   encodeMemoryDraft, encodeMemoryImportSources, encodeMemoryScope, parseMemoryEntries, parseMemoryEntry,
   parseMemoryImportResult, parseMemoryImportScan, parseMemoryOverview,
 } from './MemoryProtocol';
+import {
+  encodeHostSettingsPatch, encodeNotificationsPatch, encodeReportExtra, encodeReportRange,
+  parseCloudflareConnectResult, parseComputerUseStatus, parseDeviceActivityList, parseDeviceReport,
+  parseDiagnosticsStopResult, parseHostDetails, parseHostDiagnosticsStatus, parseHostLoad,
+  parseHostNotificationsState, parseHostRemoteOverview, parseHostSettings, parseHostUpdateStatus,
+  parseIdleReleaseState, parseInstalledPlugins, parseOwnRelayCheck, parseRelayRegionSamples,
+  parseSharingStatus, parseSubmittedReport,
+} from './HostAdminProtocol';
+import {
+  parseAutoCompactSettings, parseClaudeSettings, parseHarnessUninstallPlan, parseHostEnvironment,
+  parseLightAgents, parseRichAgentList, parseRichAgentStatus,
+} from './HostAgentsProtocol';
 import { messageContent, OptimisticSend } from './OptimisticSend';
 import type { OptimisticReceipt } from './OptimisticSend';
 
@@ -509,12 +529,47 @@ export interface LiveSessionUpdate {
   answerDiscoveryResult?: DiscoveryAnswerResult;
   remoteChanged?: Object | null;
   settingsChanged?: Object | null;
+  // HM-6 wire protocol upgrades & Host Admin Suite
+  sessionBlob?: { hash: string; mimeType: string; dataUrl: string };
+  hydratedEntry?: ThreadEntry;
+  hostDetails?: HostDetails;
+  hostSettings?: HostSettings;
+  diagnosticsStatus?: HostDiagnosticsStatus;
+  diagnosticsStopResult?: DiagnosticsStopRecordingResult;
+  deviceReport?: DeviceReport;
+  submittedHostReport?: SubmittedReport;
+  computerUseStatus?: ComputerUseStatus;
+  updateStatus?: HostUpdateStatus;
+  hostLoad?: HostLoad;
+  sharingStatus?: SharingStatus;
+  cloudflareConnection?: CloudflareConnectionResult;
+  sharedOpenUrl?: string;
+  shareVisitors?: number | null;
+  installedPlugins?: InstalledKettuPlugin[];
+  pluginsChanged?: boolean;
+  remoteOverview?: HostRemoteOverview;
+  deviceActivity?: DeviceActivityEntry[];
+  pairingLink?: HostPairingLinkState | null;
+  pairingEvent?: PendingPairingRequest;
+  ownRelayCheck?: OwnRelayCheck;
+  relayRegionSamples?: RelayRegionSample[];
+  notificationsState?: HostNotificationsState;
+  idleRelease?: IdleReleaseState;
+  richAgents?: RichAgentStatus[];
+  richAgentChanged?: RichAgentStatus;
+  hostEnvironment?: HostEnvironmentInfo;
+  harnessUninstallPlan?: HarnessUninstallPlan;
+  lightAgents?: LightAgentChoice[];
+  claudeSettings?: ClaudeSettings;
+  autoCompactSettings?: AutoCompactSettings;
+  memoryChanged?: boolean;
 }
 
 export interface HostFolderListing {
   folder: string;
   children: string[];
   readable: boolean;
+  repoChildren?: string[];
 }
 
 export type LiveProject = Project;
@@ -1223,6 +1278,71 @@ function attachmentRecords(value: unknown): AttachmentRecord[] {
   return attachments;
 }
 
+function normalizeBase64(raw: string): string {
+  const cleaned = raw.trim().replace(/-/g, '+').replace(/_/g, '/');
+  const rem = cleaned.length % 4;
+  if (rem === 0) return cleaned;
+  return cleaned + '='.repeat(4 - rem);
+}
+
+function imageBlobRefs(value: unknown): ImageBlobRef[] {
+  if (!Array.isArray(value)) return [];
+  const refs: ImageBlobRef[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    const part = optionalObject(item);
+    const ref = part?.type === 'ref' ? optionalObject(part.ref) : part;
+    if (ref === undefined) continue;
+    if (ref.kind === 'attachment') {
+      const att = optionalObject(ref.attachment);
+      const blob = text(att?.blob);
+      const mimeType = text(att?.mimeType) || 'image/png';
+      if (blob.length > 0 && mimeType.startsWith('image/') && !seen.has(blob)) {
+        seen.add(blob);
+        refs.push({ hash: blob, mimeType });
+      }
+      continue;
+    }
+    if ((ref.kind ?? ref.type) !== 'image') continue;
+    const blob = text(ref.blob) || text(ref.hash);
+    const mimeType = text(ref.mimeType) || 'image/png';
+    if (blob.length > 0 && !seen.has(blob)) {
+      seen.add(blob);
+      refs.push({ hash: blob, mimeType });
+    }
+  }
+  return refs;
+}
+
+function parseToolInputDigest(value: unknown): ToolInputDigest | undefined {
+  const raw = optionalObject(value);
+  if (raw === undefined) return undefined;
+  const size = optionalNumber(raw.size);
+  const lines = optionalNumber(raw.lines);
+  if (size === undefined) return undefined;
+  return { size: Math.max(0, Math.round(size)), lines: Math.max(0, Math.round(lines ?? 0)) };
+}
+
+function parseToolContentDigests(value: unknown): ToolContentDigest[] {
+  if (!Array.isArray(value)) return [];
+  const out: ToolContentDigest[] = [];
+  for (const item of value) {
+    const block = optionalObject(item);
+    if (block === undefined || block.type !== 'digest') continue;
+    const rawOf = text(block.of);
+    const ofKind: 'markdown' | 'diff' | 'other' = rawOf === 'markdown' ? 'markdown' : rawOf === 'diff' ? 'diff' : 'other';
+    out.push({
+      of: ofKind,
+      size: Math.max(0, Math.round(number(block.size, 0))),
+      lines: optionalNumber(block.lines) !== undefined ? Math.max(0, Math.round(number(block.lines, 0))) : undefined,
+      path: text(block.path) || undefined,
+      added: optionalNumber(block.added) !== undefined ? Math.max(0, Math.round(number(block.added, 0))) : undefined,
+      removed: optionalNumber(block.removed) !== undefined ? Math.max(0, Math.round(number(block.removed, 0))) : undefined,
+    });
+  }
+  return out;
+}
+
 function imageSources(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   const images: string[] = [];
@@ -1472,19 +1592,25 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
     const fromObj = optionalObject(raw.from);
     const fromSessionId = text(fromObj?.sessionId) || (raw.from != null ? 'external' : undefined);
     const fromSessionTitle = text(fromObj?.title) || undefined;
+    const blobs = imageBlobRefs(raw.content);
     return {
       id, kind: 'user', createdAt, text: contentText(raw.content), steered: raw.steered === true,
       fromSessionId,
       fromSessionTitle,
       kettu: raw.kettu === true ? true : undefined,
-      images: imageSources(raw.content), attachments: attachmentRecords(raw.content),
+      images: imageSources(raw.content),
+      imageBlobs: blobs.length > 0 ? blobs : undefined,
+      attachments: attachmentRecords(raw.content),
       refs: refs.length > 0 ? refs : undefined,
     };
   }
   if (raw.kind === 'agent' || raw.kind === 'thought') {
+    const blobs = imageBlobRefs(raw.attachments);
     return { id, kind: raw.kind === 'agent' ? 'assistant' : 'thought', createdAt,
       text: text(raw.markdown), streaming: raw.streaming === true, durationMs: number(raw.durationMs) || undefined,
-      images: imageSources(raw.attachments), attachments: attachmentRecords(raw.attachments) };
+      images: imageSources(raw.attachments),
+      imageBlobs: blobs.length > 0 ? blobs : undefined,
+      attachments: attachmentRecords(raw.attachments) };
   }
   if (raw.kind === 'tool') {
     const category = (['read', 'edit', 'delete', 'move', 'search', 'execute', 'think', 'fetch'].includes(text(raw.toolKind))
@@ -1633,6 +1759,8 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
       const locPath = text(optionalObject(locVal)?.path);
       if (locPath.length > 0) locationPaths.push(locPath);
     }
+    const rawInputDigest = parseToolInputDigest(raw.rawInputDigest);
+    const contentDigests = parseToolContentDigests(raw.content);
     const digestedDiffPaths: string[] = [];
     if (Array.isArray(raw.digestedDiffPaths)) {
       for (const p of raw.digestedDiffPaths) {
@@ -1640,6 +1768,13 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
         if (s.length > 0) digestedDiffPaths.push(s);
       }
     }
+    for (const d of contentDigests) {
+      if (d.of === 'diff' && d.path !== undefined && d.path.length > 0 && !digestedDiffPaths.includes(d.path)) {
+        digestedDiffPaths.push(d.path);
+      }
+    }
+    const digested = (input.length === 0 && rawInputDigest !== undefined) || contentDigests.length > 0;
+    const toolBlobs = imageBlobRefs(raw.content);
     return {
       id, kind: 'tool', createdAt,
       workflowSuggestionId,
@@ -1649,7 +1784,11 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
         category, target, rawInput: input, output, diffs: detail,
         locations: locationPaths.length > 0 ? locationPaths : undefined,
         digestedDiffPaths: digestedDiffPaths.length > 0 ? digestedDiffPaths : undefined,
+        rawInputDigest,
+        contentDigests: contentDigests.length > 0 ? contentDigests : undefined,
+        digested: digested ? true : undefined,
         images: imageSources(raw.content),
+        imageBlobs: toolBlobs.length > 0 ? toolBlobs : undefined,
       },
     };
   }
@@ -1908,6 +2047,7 @@ export class LiveSessions {
   private buffered: Map<string, WireObject[]> = new Map();
   private agentNames: Map<string, string> = new Map();
   private latestListId: number = 0;
+  private sessionListRev: number | undefined;
   private deviceId: string = '';
   private optimistic: Map<string, OptimisticSend> = new Map();
   private mapped: WeakMap<WireObject, ThreadEntry | null> = new WeakMap();
@@ -1915,6 +2055,10 @@ export class LiveSessions {
   constructor(hostId: string, hostName: string) {
     this.hostId = hostId;
     this.hostName = hostName;
+  }
+
+  get listRevision(): number | undefined {
+    return this.sessionListRev;
   }
 
   request(method: string, params: Object | null = {}): LiveSessionRequest {
@@ -1929,7 +2073,24 @@ export class LiveSessions {
   }
 
   // Summary/removal events are sent by the host connection without a separate subscribe RPC.
-  listSessions(): LiveSessionRequest { return this.request('sessions.list'); }
+  listSessions(since?: number): LiveSessionRequest {
+    if (since !== undefined && Number.isSafeInteger(since) && since >= 0) {
+      return this.request('sessions.list', { since });
+    }
+    return this.request('sessions.list');
+  }
+
+  getSessionBlob(sessionId: string, hash: string): LiveSessionRequest {
+    return this.request('sessions.blob', { sessionId: identifier(sessionId), hash: identifier(hash) });
+  }
+
+  getSessionEntry(sessionId: string, entryId: string): LiveSessionRequest {
+    return this.request('sessions.entry', { sessionId: identifier(sessionId), entryId: identifier(entryId) });
+  }
+
+  idleRelease(): LiveSessionRequest {
+    return this.request('sessions.idleRelease');
+  }
 
   searchConversations(query: string): LiveSessionRequest {
     if (typeof query !== 'string' || query.length === 0 || query.length > 200) throw new Error('Invalid search query');
@@ -2984,6 +3145,333 @@ export class LiveSessions {
     return this.request('settings.get', null);
   }
 
+  updateHostSettings(patch: HostSettingsPatch): LiveSessionRequest {
+    return this.request('settings.update', { patch: encodeHostSettingsPatch(patch) });
+  }
+
+  setShellPath(shellPath: string): LiveSessionRequest {
+    return this.request('settings.setShellPath', { shellPath });
+  }
+
+  addCustomAgent(name: string, command: string, args: string[] = [], env: Record<string, string> = {}, color?: string): LiveSessionRequest {
+    const params: WireObject = { name, command, args, env };
+    if (color !== undefined && color.length > 0) params.color = color;
+    return this.request('settings.addAgent', params);
+  }
+
+  removeCustomAgent(agentId: string): LiveSessionRequest {
+    return this.request('settings.removeAgent', { agentId: identifier(agentId) });
+  }
+
+  renameAgent(agentId: string, name: string | null): LiveSessionRequest {
+    return this.request('settings.renameAgent', { agentId: identifier(agentId), name });
+  }
+
+  setAgentBinary(agentId: string, binary: string | null): LiveSessionRequest {
+    return this.request('settings.setAgentBinary', { agentId: identifier(agentId), binary });
+  }
+
+  setAgentColor(agentId: string, color: string | null): LiveSessionRequest {
+    return this.request('settings.setAgentColor', { agentId: identifier(agentId), color });
+  }
+
+  setAgentEnabled(agentId: string, enabled: boolean): LiveSessionRequest {
+    return this.request('settings.setAgentEnabled', { agentId: identifier(agentId), enabled });
+  }
+
+  setAgentDefaultMode(agentId: string, mode: string | null): LiveSessionRequest {
+    return this.request('settings.setAgentMode', { agentId: identifier(agentId), mode });
+  }
+
+  setAgentDefaultModel(agentId: string, model: string | null): LiveSessionRequest {
+    return this.request('settings.setAgentModel', { agentId: identifier(agentId), model });
+  }
+
+  removeAllSessions(): LiveSessionRequest {
+    return this.request('sessions.removeAll', {});
+  }
+
+  // Diagnostics & Debug Mode (iOS PR #90)
+  diagnosticsStatus(): LiveSessionRequest {
+    return this.request('diagnostics.status', null);
+  }
+
+  diagnosticsStartRecording(sessionId?: string): LiveSessionRequest {
+    const params: WireObject = {};
+    if (sessionId !== undefined && sessionId.length > 0) params.sessionId = sessionId;
+    return this.request('diagnostics.startRecording', params);
+  }
+
+  diagnosticsStopRecording(): LiveSessionRequest {
+    return this.request('diagnostics.stopRecording', null);
+  }
+
+  diagnosticsClearVerbose(): LiveSessionRequest {
+    return this.request('diagnostics.clearVerbose', null);
+  }
+
+  diagnosticsRestartNormally(): LiveSessionRequest {
+    return this.request('diagnostics.restartNormally', null);
+  }
+
+  // Computer Use Read-Only State & Emergency Controls (iOS PR #89)
+  computerStatus(): LiveSessionRequest {
+    return this.request('computer.status', null);
+  }
+
+  computerHandBack(sessionId?: string): LiveSessionRequest {
+    const params: WireObject = {};
+    if (sessionId !== undefined && sessionId.length > 0) params.sessionId = sessionId;
+    return this.request('computer.handBack', params);
+  }
+
+  computerStop(sessionId?: string): LiveSessionRequest {
+    const params: WireObject = {};
+    if (sessionId !== undefined && sessionId.length > 0) params.sessionId = sessionId;
+    return this.request('computer.stop', params);
+  }
+
+  // Host Updates / Fleet Update (iOS PR #46)
+  updatesStatus(): LiveSessionRequest { return this.request('updates.status', null); }
+  updatesCheck(): LiveSessionRequest { return this.request('updates.check', null); }
+  updatesDownload(): LiveSessionRequest { return this.request('updates.download', null); }
+  updatesConfirm(requestId: string, action: UpdateConfirmationAction): LiveSessionRequest {
+    return this.request('updates.confirm', { requestId: identifier(requestId), action });
+  }
+  updatesRestart(): LiveSessionRequest { return this.request('updates.restart', null); }
+  updatesCancel(): LiveSessionRequest { return this.request('updates.cancel', null); }
+  updatesDismiss(): LiveSessionRequest { return this.request('updates.dismiss', null); }
+
+  // Host Load & Power (iOS PR #1)
+  watchHostLoad(): LiveSessionRequest {
+    return this.request('host.load.watch', null);
+  }
+
+  unwatchHostLoad(): LiveSessionRequest {
+    return this.request('host.load.unwatch', null);
+  }
+
+  // Sharing & Cloudflare
+  setAutoPublish(enabled: boolean): LiveSessionRequest {
+    return this.request('sharing.setAuto', { enabled });
+  }
+
+  refreshSharing(): LiveSessionRequest {
+    return this.request('sharing.refresh', null);
+  }
+
+  connectCloudflare(token: string, accountId?: string): LiveSessionRequest {
+    return this.request('sharing.connect', { token, accountId: accountId ?? null });
+  }
+
+  removeCloudflare(): LiveSessionRequest {
+    return this.request('sharing.remove', null);
+  }
+
+  openSharedLink(id: string): LiveSessionRequest {
+    return this.request('sharing.openLink', { id: identifier(id) });
+  }
+
+  shareVisitors(id: string): LiveSessionRequest {
+    return this.request('sharing.visitors', { id: identifier(id) });
+  }
+
+  unpublishShared(id: string): LiveSessionRequest {
+    return this.request('sharing.unpublish', { id: identifier(id) });
+  }
+
+  // Installed Plugins
+  listPlugins(): LiveSessionRequest { return this.request('plugins.list', null); }
+
+  setPluginEnabled(id: string, enabled: boolean): LiveSessionRequest {
+    return this.request('plugins.setEnabled', { id: identifier(id), enabled });
+  }
+
+  setPluginSetting(id: string, key: string, value: boolean | string | null): LiveSessionRequest {
+    return this.request('plugins.setSetting', { id: identifier(id), key, value });
+  }
+
+  setPluginSecret(id: string, key: string, value: string | null): LiveSessionRequest {
+    return this.request('plugins.setSecret', { id: identifier(id), key, value });
+  }
+
+  checkPluginUpdates(): LiveSessionRequest { return this.request('plugins.checkUpdates', null); }
+
+  applyPluginUpdate(id: string): LiveSessionRequest {
+    return this.request('plugins.applyUpdate', { id: identifier(id) });
+  }
+
+  declinePluginUpdate(id: string): LiveSessionRequest {
+    return this.request('plugins.declineUpdate', { id: identifier(id) });
+  }
+
+  rollBackPlugin(id: string): LiveSessionRequest {
+    return this.request('plugins.rollBack', { id: identifier(id) });
+  }
+
+  uninstallPlugin(id: string): LiveSessionRequest {
+    return this.request('plugins.uninstall', { id: identifier(id) });
+  }
+
+  // Remote Access, Pairing, Activity & Own Relay
+  remoteStatus(): LiveSessionRequest { return this.request('remote.status', null); }
+
+  remoteRenameHost(name: string): LiveSessionRequest {
+    return this.request('remote.renameHost', { name });
+  }
+
+  remotePair(): LiveSessionRequest { return this.request('remote.pair', null); }
+  remoteClosePairing(): LiveSessionRequest { return this.request('remote.closePairing', null); }
+
+  remoteAnswerPairing(requestId: string, approve: boolean): LiveSessionRequest {
+    return this.request('remote.answerPairing', { id: identifier(requestId), approve });
+  }
+
+  remoteActivity(days: number = 30): LiveSessionRequest {
+    return this.request('remote.activity', { days });
+  }
+
+  remoteReset(): LiveSessionRequest { return this.request('remote.reset', null); }
+  remoteRetryDirect(): LiveSessionRequest { return this.request('remote.retryDirect', null); }
+  remoteRetryRelay(): LiveSessionRequest { return this.request('remote.retryRelay', null); }
+  remoteMeasureRelays(): LiveSessionRequest { return this.request('remote.measureRelays', null); }
+
+  remoteRenameDevice(deviceId: string, name: string): LiveSessionRequest {
+    return this.request('remote.renameDevice', { deviceId: identifier(deviceId), name });
+  }
+
+  remoteRemoveDevice(deviceId: string): LiveSessionRequest {
+    return this.request('remote.removeDevice', { deviceId: identifier(deviceId) });
+  }
+
+  remoteCheckOwnRelay(url: string, accessKey?: string, pin?: string, insecure?: boolean): LiveSessionRequest {
+    const params: WireObject = { url };
+    if (accessKey !== undefined && accessKey.length > 0) params.accessKey = accessKey;
+    if (pin !== undefined && pin.length > 0) params.pin = pin;
+    if (insecure === true) params.insecure = true;
+    return this.request('remote.checkOwnRelay', params);
+  }
+
+  remoteUseOwnRelay(url: string | null, accessKey?: string | null, pin?: string | null, insecure?: boolean): LiveSessionRequest {
+    const params: WireObject = { url };
+    if (accessKey !== undefined) params.accessKey = accessKey;
+    if (pin !== undefined) params.pin = pin;
+    if (insecure !== undefined) params.insecure = insecure;
+    return this.request('remote.useOwnRelay', params);
+  }
+
+  // Full Notifications Choices
+  setNotifications(patch: HostNotificationsPatch): LiveSessionRequest {
+    return this.request('notifications.set', encodeNotificationsPatch(patch));
+  }
+
+  // Agents, Harnesses & Providers
+  agentEnvironment(): LiveSessionRequest { return this.request('agents.environment', null); }
+  reloadEnvironment(): LiveSessionRequest { return this.request('agents.reloadEnvironment', null); }
+  checkAgents(): LiveSessionRequest { return this.request('agents.check', null); }
+  checkAgentUpdates(): LiveSessionRequest { return this.request('agents.checkUpdates', null); }
+
+  installAgentMethod(agentId: string, methodId?: string): LiveSessionRequest {
+    const params: WireObject = { agentId: identifier(agentId) };
+    if (methodId !== undefined && methodId.length > 0) params.methodId = methodId;
+    return this.request('agents.install', params);
+  }
+
+  reinstallAgent(agentId: string): LiveSessionRequest {
+    return this.request('agents.reinstall', { agentId: identifier(agentId) });
+  }
+
+  uninstallAgentPlan(agentId: string): LiveSessionRequest {
+    return this.request('agents.uninstallPlan', { agentId: identifier(agentId) });
+  }
+
+  uninstallAgent(agentId: string): LiveSessionRequest {
+    return this.request('agents.uninstall', { agentId: identifier(agentId) });
+  }
+
+  updateAgent(agentId: string): LiveSessionRequest {
+    return this.request('agents.update', { agentId: identifier(agentId) });
+  }
+
+  updateAgentCli(agentId: string): LiveSessionRequest {
+    return this.request('agents.updateCli', { agentId: identifier(agentId) });
+  }
+
+  retryAgent(agentId: string): LiveSessionRequest {
+    return this.request('agents.retry', { agentId: identifier(agentId) });
+  }
+
+  cancelAgentTask(agentId: string): LiveSessionRequest {
+    return this.request('agents.cancelTask', { agentId: identifier(agentId) });
+  }
+
+  skipAgentUpdate(agentId: string, version: string): LiveSessionRequest {
+    return this.request('agents.skipUpdate', { agentId: identifier(agentId), version });
+  }
+
+  unskipAgentUpdate(agentId: string): LiveSessionRequest {
+    return this.request('agents.unskipUpdate', { agentId: identifier(agentId) });
+  }
+
+  logoutAgent(agentId: string): LiveSessionRequest {
+    return this.request('agents.logout', { agentId: identifier(agentId) });
+  }
+
+  refreshAgentAccount(agentId: string): LiveSessionRequest {
+    return this.request('agents.refreshAccount', { agentId: identifier(agentId) });
+  }
+
+  setAgentApiKey(agentId: string, key: string, providerId?: string): LiveSessionRequest {
+    const params: WireObject = { agentId: identifier(agentId), key };
+    if (providerId !== undefined && providerId.length > 0) params.providerId = providerId;
+    return this.request('agents.setApiKey', params);
+  }
+
+  clearAgentApiKey(agentId: string, providerId?: string): LiveSessionRequest {
+    const params: WireObject = { agentId: identifier(agentId) };
+    if (providerId !== undefined && providerId.length > 0) params.providerId = providerId;
+    return this.request('agents.clearApiKey', params);
+  }
+
+  agentProviderAction(agentId: string, providerId: string, action: string, payload?: Record<string, string>): LiveSessionRequest {
+    const params: WireObject = { agentId: identifier(agentId), providerId: identifier(providerId), action };
+    if (payload !== undefined) params.payload = payload;
+    return this.request('agents.providerAction', params);
+  }
+
+  claudeSettings(): LiveSessionRequest { return this.request('agents.claudeSettings', null); }
+
+  setClaudeSetting(key: string, value: boolean | number | string | null): LiveSessionRequest {
+    return this.request('agents.setClaudeSetting', { key, value });
+  }
+
+  autoCompactSettings(): LiveSessionRequest { return this.request('agents.autoCompact', null); }
+
+  setAutoCompact(enabled: boolean, agentId?: string, thresholdPercent?: number | null): LiveSessionRequest {
+    const params: WireObject = { enabled };
+    if (agentId !== undefined && agentId.length > 0) params.agentId = agentId;
+    if (thresholdPercent !== undefined) params.thresholdPercent = thresholdPercent;
+    return this.request('agents.setAutoCompact', params);
+  }
+
+  lightAgents(): LiveSessionRequest { return this.request('agents.lightAgents', null); }
+
+  buildHostReport(description: string, range: ReportRange, extra: ReportExtra, context?: ReportContext): LiveSessionRequest {
+    const ctx: WireObject | null = context === undefined ? null : {
+      sessionId: context.sessionId ?? null,
+      agentId: context.agentId ?? null,
+      error: context.error ?? null,
+    };
+    return this.request('host.report', {
+      request: {
+        description,
+        range: encodeReportRange(range),
+        extras: encodeReportExtra(extra),
+        context: ctx,
+      },
+    });
+  }
+
   buildReport(description: string, range: string, extras: string[], context?: ReportContext): LiveSessionRequest {
     const ctx: WireObject | null = context === undefined ? null : {
       sessionId: context.sessionId ?? null,
@@ -3120,6 +3608,7 @@ export class LiveSessions {
     this.buffered.clear();
     this.agentNames.clear();
     this.optimistic.clear();
+    this.sessionListRev = undefined;
   }
 
   failRequest(requestId: number, message: string): LiveSessionUpdate | null {
@@ -3174,19 +3663,74 @@ export class LiveSessions {
         return update;
       }
       const event = raw.type === 'event' ? object(raw.event) : raw;
-      if (event.type === 'sharing.changed') return { publishedMarks: publishedMarks(event.status) };
+      if (event.type === 'sharing.changed') {
+        return {
+          publishedMarks: publishedMarks(event.status),
+          sharingStatus: parseSharingStatus(event.status),
+        };
+      }
+      if (event.type === 'diagnostics.changed') {
+        return { diagnosticsStatus: parseHostDiagnosticsStatus(event.status ?? event) };
+      }
+      if (event.type === 'updates.changed') {
+        return { updateStatus: parseHostUpdateStatus(event.status ?? event) };
+      }
+      if (event.type === 'host.load') {
+        const snapshot = parseHostLoad(event.load ?? event);
+        return snapshot !== undefined ? { hostLoad: snapshot } : {};
+      }
+      if (event.type === 'plugins.changed') {
+        const list = event.plugins !== undefined ? parseInstalledPlugins(event.plugins) : undefined;
+        return list !== undefined ? { installedPlugins: list, pluginsChanged: true } : { pluginsChanged: true };
+      }
+      if (event.type === 'agent.status') {
+        const rich = parseRichAgentStatus(event.agent ?? event.status ?? event);
+        return rich !== undefined ? { richAgentChanged: rich } : {};
+      }
+      if (event.type === 'environment.changed') {
+        return { hostEnvironment: parseHostEnvironment(event.environment ?? event) };
+      }
+      if (event.type === 'memory.changed') {
+        return { memoryChanged: true };
+      }
+      if (event.type === 'remote.pairing') {
+        const reqObj = optionalObject(event.request ?? event);
+        const rid = text(reqObj?.id);
+        if (rid.length > 0) {
+          return {
+            pairingEvent: {
+              id: rid,
+              deviceName: text(reqObj?.deviceName) || text(reqObj?.name) || rid,
+              deviceModel: text(reqObj?.deviceModel) || text(reqObj?.model),
+              osVersion: text(reqObj?.osVersion),
+              appVersion: text(reqObj?.appVersion),
+              requestedAt: number(reqObj?.requestedAt, Date.now()),
+              code: text(reqObj?.code) || undefined,
+            },
+          };
+        }
+        return {};
+      }
       if (event.type === REMOTE_DISCOVERY_EVENT) {
         const discoveryEvent = parseDiscoveryRequestEvent(event.event);
         return discoveryEvent !== null ? { discoveryEvent } : {};
       }
       if (event.type === 'remote.changed') {
-        return { remoteChanged: (event.status ?? event) as Object | null };
+        const rawRemote = event.status ?? event;
+        return {
+          remoteChanged: rawRemote as Object | null,
+          remoteOverview: parseHostRemoteOverview(rawRemote),
+        };
       }
       if (event.type === 'settings.changed') {
-        const settingsObj = optionalObject(event.settings ?? event);
+        const rawSettings = event.settings ?? event;
+        const settingsObj = optionalObject(rawSettings);
         const cloud = optionalObject(settingsObj?.cloud);
         const general = optionalObject(settingsObj?.general);
-        const update: LiveSessionUpdate = { settingsChanged: (event.settings ?? event) as Object | null };
+        const update: LiveSessionUpdate = {
+          settingsChanged: rawSettings as Object | null,
+          hostSettings: parseHostSettings(rawSettings),
+        };
         if (cloud !== undefined && typeof cloud.enabled === 'boolean') update.cloudEnabled = cloud.enabled;
         if (general !== undefined && typeof general.promptSuggestions === 'boolean') {
           update.promptSuggestions = general.promptSuggestions;
@@ -3284,6 +3828,12 @@ export class LiveSessions {
         return dropped ? { taskRemovedId: taskId, taskSessions: this.partitionedLists().taskSessions } : { taskRemovedId: taskId };
       }
       if (event.type === 'session.summary' || event.type === 'session.removed') {
+        const evRev = optionalNumber(event.rev);
+        if (evRev !== undefined && Number.isSafeInteger(evRev) && evRev >= 0) {
+          if (this.sessionListRev === undefined || evRev > this.sessionListRev) {
+            this.sessionListRev = evRev;
+          }
+        }
         this.applyListEvent(this.summaries, event);
         for (const pending of this.pending.values()) {
           if (pending.request.method === 'sessions.list') pending.listEvents.push(event);
@@ -3434,13 +3984,153 @@ export class LiveSessions {
       const raw = optionalObject(result);
       const cloud = optionalObject(raw?.cloud);
       const general = optionalObject(raw?.general);
-      const update: LiveSessionUpdate = { cloudEnabled: cloud?.enabled !== false };
+      const update: LiveSessionUpdate = {
+        cloudEnabled: cloud?.enabled !== false,
+        hostSettings: parseHostSettings(result),
+      };
       if (general !== undefined && typeof general.promptSuggestions === 'boolean') {
         update.promptSuggestions = general.promptSuggestions;
       } else if (request.method === 'settings.get') {
         update.promptSuggestions = general?.promptSuggestions !== false;
       }
       return update;
+    }
+    if (request.method === 'sessions.blob') {
+      const raw = object(result);
+      const mimeType = text(raw.mimeType) || 'image/png';
+      const rawBytes = text(raw.bytes);
+      if (rawBytes.length === 0) throw new Error('Invalid session blob');
+      const b64 = normalizeBase64(rawBytes);
+      const hash = text(request.params?.hash);
+      return { sessionBlob: { hash, mimeType, dataUrl: `data:${mimeType};base64,${b64}` } };
+    }
+    if (request.method === 'sessions.entry') {
+      const sessionId = identifier(request.params?.sessionId);
+      const entryId = identifier(request.params?.entryId);
+      const rawEntry = object(result);
+      const hydrated = mapEntry(rawEntry, sessionId);
+      const current = this.threads.get(sessionId);
+      if (current !== undefined) {
+        let replaced = false;
+        const nextEntries = current.entries.map((item: WireObject): WireObject => {
+          if (text(item.id) === entryId) {
+            replaced = true;
+            this.mapped.delete(item);
+            return rawEntry;
+          }
+          return item;
+        });
+        if (replaced) {
+          const pub = this.publishThread(sessionId, { ...current, entries: nextEntries });
+          if (hydrated !== null) pub.hydratedEntry = hydrated;
+          return pub;
+        }
+      }
+      return hydrated !== null ? { hydratedEntry: hydrated } : {};
+    }
+    if (request.method === 'sessions.idleRelease') {
+      return { idleRelease: parseIdleReleaseState(result) };
+    }
+    if (request.method === 'diagnostics.status' || request.method === 'diagnostics.startRecording' ||
+      request.method === 'diagnostics.clearVerbose') {
+      return { diagnosticsStatus: parseHostDiagnosticsStatus(result) };
+    }
+    if (request.method === 'diagnostics.stopRecording') {
+      const stopped = parseDiagnosticsStopResult(result);
+      return { diagnosticsStopResult: stopped, diagnosticsStatus: stopped.status };
+    }
+    if (request.method === 'computer.status' || request.method === 'computer.handBack' ||
+      request.method === 'computer.stop') {
+      return result !== null && result !== undefined && typeof result === 'object'
+        ? { computerUseStatus: parseComputerUseStatus(result) }
+        : {};
+    }
+    if (request.method === 'updates.status' || request.method === 'updates.check' ||
+      request.method === 'updates.download' || request.method === 'updates.confirm' ||
+      request.method === 'updates.restart' || request.method === 'updates.cancel' ||
+      request.method === 'updates.dismiss') {
+      return result !== null && result !== undefined && typeof result === 'object'
+        ? { updateStatus: parseHostUpdateStatus(result) }
+        : {};
+    }
+    if (request.method === 'host.load.watch') {
+      const snapshot = parseHostLoad(result);
+      return snapshot !== undefined ? { hostLoad: snapshot } : {};
+    }
+    if (request.method === 'sharing.setAuto' || request.method === 'sharing.refresh' ||
+      request.method === 'sharing.remove' || request.method === 'sharing.unpublish') {
+      const statusObj = optionalObject(result)?.status ?? result;
+      return {
+        publishedMarks: publishedMarks(statusObj),
+        sharingStatus: parseSharingStatus(statusObj),
+      };
+    }
+    if (request.method === 'sharing.connect') {
+      const conn = parseCloudflareConnectResult(result);
+      const update: LiveSessionUpdate = { cloudflareConnection: conn };
+      if (conn.connected !== undefined) {
+        update.sharingStatus = conn.connected;
+      }
+      return update;
+    }
+    if (request.method === 'sharing.openLink') {
+      const raw = optionalObject(result);
+      const url = text(raw?.url);
+      if (url.length === 0) throw new Error(text(raw?.message) || text(raw?.failed) || 'Failed to open shared link');
+      return { sharedOpenUrl: url };
+    }
+    if (request.method === 'sharing.visitors') {
+      return { shareVisitors: optionalNumber(result) ?? null };
+    }
+    if (request.method === 'plugins.list' || request.method === 'plugins.setEnabled' ||
+      request.method === 'plugins.setSetting' || request.method === 'plugins.setSecret' ||
+      request.method === 'plugins.checkUpdates' || request.method === 'plugins.applyUpdate' ||
+      request.method === 'plugins.declineUpdate' || request.method === 'plugins.rollBack' ||
+      request.method === 'plugins.uninstall') {
+      const hasList = Array.isArray(result) || Array.isArray(optionalObject(result)?.plugins);
+      return hasList ? { installedPlugins: parseInstalledPlugins(result) } : { pluginsChanged: true };
+    }
+    if (request.method === 'remote.status' || request.method === 'remote.useOwnRelay' ||
+      request.method === 'remote.retryDirect' || request.method === 'remote.retryRelay' ||
+      request.method === 'remote.renameDevice' || request.method === 'remote.removeDevice' ||
+      request.method === 'remote.reset') {
+      return result !== null && result !== undefined && typeof result === 'object'
+        ? { remoteOverview: parseHostRemoteOverview(result) }
+        : {};
+    }
+    if (request.method === 'remote.activity') {
+      return { deviceActivity: parseDeviceActivityList(result) };
+    }
+    if (request.method === 'remote.pair') {
+      const raw = optionalObject(result);
+      const url = text(raw?.url);
+      return {
+        pairingLink: url.length > 0 ? { url, expiresAt: number(raw?.expiresAt, 0), code: text(raw?.code) || undefined } : null,
+      };
+    }
+    if (request.method === 'remote.closePairing') {
+      return { pairingLink: null };
+    }
+    if (request.method === 'remote.checkOwnRelay') {
+      return { ownRelayCheck: parseOwnRelayCheck(result) };
+    }
+    if (request.method === 'remote.measureRelays') {
+      return { relayRegionSamples: parseRelayRegionSamples(result) };
+    }
+    if (request.method === 'agents.environment' || request.method === 'agents.reloadEnvironment') {
+      return { hostEnvironment: parseHostEnvironment(result) };
+    }
+    if (request.method === 'agents.uninstallPlan') {
+      return { harnessUninstallPlan: parseHarnessUninstallPlan(result) };
+    }
+    if (request.method === 'agents.lightAgents') {
+      return { lightAgents: parseLightAgents(result) };
+    }
+    if (request.method === 'agents.claudeSettings' || request.method === 'agents.setClaudeSetting') {
+      return { claudeSettings: parseClaudeSettings(result) };
+    }
+    if (request.method === 'agents.autoCompact' || request.method === 'agents.setAutoCompact') {
+      return { autoCompactSettings: parseAutoCompactSettings(result) };
     }
     if (request.method === 'star.state' || request.method === 'star.add') {
       const starState = parseStarState(result);
@@ -3502,14 +4192,20 @@ export class LiveSessions {
         throw new Error(text(raw?.reason) || 'Failed to build problem report');
       }
       const files = Array.isArray(raw.files) ? raw.files.length : 0;
-      return { builtReport: { ref: text(raw.ref), size: Math.max(0, Math.round(number(raw.size, 0))), fileCount: files } };
+      return {
+        builtReport: { ref: text(raw.ref), size: Math.max(0, Math.round(number(raw.size, 0))), fileCount: files },
+        deviceReport: parseDeviceReport(raw),
+      };
     }
     if (request.method === 'host.submitReport') {
       const raw = optionalObject(result);
       if (raw?.ok !== true || !text(raw?.id)) {
         throw new Error(text(raw?.reason) || 'Failed to submit problem report');
       }
-      return { submittedReport: { id: text(raw.id), version: text(raw.version), system: text(raw.system) } };
+      return {
+        submittedReport: { id: text(raw.id), version: text(raw.version), system: text(raw.system) },
+        submittedHostReport: parseSubmittedReport(raw),
+      };
     }
     if (request.method === 'genui.promote') {
       const raw = optionalObject(result);
@@ -3735,8 +4431,20 @@ export class LiveSessions {
     if (request.method === 'memory.import') {
       return { memoryImportResult: parseMemoryImportResult(result) };
     }
-    if (request.method === 'host.info') return { publishes: object(result).sharing === true };
-    if (request.method === 'sharing.status') return { publishedMarks: publishedMarks(result) };
+    if (request.method === 'host.info') {
+      const details = parseHostDetails(result);
+      return {
+        publishes: object(result).sharing === true,
+        hostDetails: details,
+        cloudEnabled: details?.cloudEnabled,
+      };
+    }
+    if (request.method === 'sharing.status') {
+      return {
+        publishedMarks: publishedMarks(result),
+        sharingStatus: parseSharingStatus(result),
+      };
+    }
     if (request.method === 'artifacts.list') {
       const artifacts: ArtifactSummary[] = [];
       for (const value of array(result)) {
@@ -3785,7 +4493,8 @@ export class LiveSessions {
       } else {
         const delta = object(result);
         if (typeof delta.full !== 'boolean') throw new Error('Invalid session list result');
-        sequence(delta.revision);
+        const rev = sequence(delta.revision);
+        this.sessionListRev = rev;
         summaries = delta.full ? new Map() : new Map(this.summaries);
         if (delta.full) {
           for (const [existingId, existing] of this.summaries.entries()) {
@@ -3871,6 +4580,7 @@ export class LiveSessions {
       return {
         agents,
         allAgents,
+        richAgents: parseRichAgentList(result),
         sessions: lists.topLevel,
         subSessions: lists.subSessions,
         archivedSessions: lists.archivedSessions,
@@ -4022,16 +4732,11 @@ export class LiveSessions {
       return { modelRequestRawText: JSON.stringify(records, null, 2) };
     }
     if (request.method === 'notifications.get' || request.method === 'notifications.set') {
-      const raw = optionalObject(result);
-      const choices = optionalObject(raw?.choices);
-      const muted: string[] = [];
-      if (Array.isArray(choices?.muted)) {
-        for (const item of choices.muted) {
-          const sid = text(item);
-          if (sid.length > 0) muted.push(sid);
-        }
-      }
-      return { mutedSessions: muted };
+      const notificationsState = parseHostNotificationsState(result);
+      return {
+        mutedSessions: notificationsState.choices.muted,
+        notificationsState,
+      };
     }
     if (request.method === 'sessions.prepare') {
       const raw = object(result);
@@ -4041,12 +4746,22 @@ export class LiveSessions {
     if (request.method === 'paths.complete') {
       const raw = object(result);
       const entries = array(raw.entries).map(object);
-      return { folderListing: {
+      const children: string[] = [];
+      const repoChildren: string[] = [];
+      for (const entry of entries) {
+        if (entry.kind !== 'folder') continue;
+        const name = identifier(entry.name);
+        if (name.startsWith('.')) continue;
+        children.push(name);
+        if (entry.repo === true) repoChildren.push(name);
+      }
+      const listing: HostFolderListing = {
         folder: identifier(raw.folder),
-        children: entries.filter(entry => entry.kind === 'folder').map(entry => identifier(entry.name))
-          .filter(name => !name.startsWith('.')),
+        children,
         readable: optionalObject(raw.exact)?.kind === 'folder' || entries.length > 0,
-      } };
+      };
+      if (repoChildren.length > 0) listing.repoChildren = repoChildren;
+      return { folderListing: listing };
     }
     if (request.method === 'paths.drives') return { driveRoots: array(result).map(identifier) };
     if (request.method === 'projects.list') {

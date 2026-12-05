@@ -1,4 +1,6 @@
-// The host returns normalized absolute paths. Only Windows has a level above a drive root.
+// Backwards-compatible re-exports of folder path helpers now living in @kettu/kit.
+export * from '../../../../../kettu_kit/src/main/ets/index';
+
 export function folderQuery(path: string, windows: boolean): string {
   const separator = windows ? '\\' : '/';
   return path.endsWith(separator) ? path : path + separator;

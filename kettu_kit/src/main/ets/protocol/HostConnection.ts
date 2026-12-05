@@ -7,8 +7,8 @@ import type { ChannelCompression, ChannelMessage } from './Channel';
 import { linkPairingCode } from './Pairing';
 import type { PairingPayload } from './Pairing';
 import {
-  ACCOUNT_ATTACH_FEATURE, buildHarmonyHello, BYTES_FEATURE, MAX_UPLOAD_BYTES, MIN_PROTOCOL_VERSION,
-  PROTOCOL_VERSION, PUSH_FEATURE, RESUME_VERSION, STANDBY_FEATURE,
+  ACCOUNT_ATTACH_FEATURE, buildHarmonyHello, BYTES_FEATURE, LOAD_FEATURE, MAX_UPLOAD_BYTES, MIN_PROTOCOL_VERSION,
+  PROTOCOL_VERSION, PUSH_FEATURE, RESUME_VERSION, SESSION_LIST_DELTA_FEATURE, STANDBY_FEATURE,
 } from './ProtocolTypes';
 import type {
   AckMessage, DeviceDescriptor, DirectAddress, HostRelay, HostRelayRoutePreference, PaceMessage, ResumeRequest,
@@ -301,11 +301,13 @@ export class HostConnection {
   private terminalPermitted: boolean = false;
   private pushPermitted: boolean = false;
   private accountAttachPermitted: boolean = false;
+  private loadPermitted: boolean = false;
+  private sessionListDeltaPermitted: boolean = false;
+  private hostFeatures: string[] = [];
   private nextStream: number = 1;
   private uploads: Map<number, HostUpload> = new Map();
   private uploading: number = 0;
-  private downloads = new HostDownloads((raw: string): void => this.callbacks.onReceive(raw),
-    (stream: number): void => { void this.control({ type: 'stream.cancel', stream }); });
+  private downloads: HostDownloads;
   private prepared: AuthenticatedRoute | null = null;
   private endpoint: PairedHost | null = null;
   private held: boolean = false;
@@ -337,6 +339,11 @@ export class HostConnection {
     this.options = options;
     this.callbacks = callbacks;
     this.compression = compression;
+    this.downloads = new HostDownloads(
+      (raw: string): void => this.callbacks.onReceive(raw),
+      (stream: number): void => { void this.control({ type: 'stream.cancel', stream }); },
+      compression,
+    );
   }
 
   pair(payload: PairingPayload, key: X25519KeyPair): Promise<PairedHost> {
@@ -376,6 +383,18 @@ export class HostConnection {
     return this.online && this.accountAttachPermitted;
   }
 
+  get loadSupported(): boolean {
+    return this.online && this.loadPermitted;
+  }
+
+  get sessionListDeltaSupported(): boolean {
+    return this.online && this.sessionListDeltaPermitted;
+  }
+
+  get welcomeFeatures(): string[] {
+    return this.online ? this.hostFeatures.slice() : [];
+  }
+
   get nextUploadStream(): number {
     // Resuming keeps the host's last opened stream ID.
     return this.nextStream;
@@ -401,7 +420,9 @@ export class HostConnection {
     this.held = false;
     const message = this.heldMessage;
     this.heldMessage = null;
-    if (message !== null && this.endpoint !== null && this.ended === null) this.receive(message, this.endpoint);
+    if (message !== null && this.endpoint !== null && this.ended === null) {
+      void this.receive(message, this.endpoint);
+    }
     this.resumeRead?.();
     this.resumeRead = null;
     this.pingAt = 0;
@@ -963,17 +984,18 @@ export class HostConnection {
           if (this.ended !== null) return Promise.reject(this.ended);
           return reader.transport.send(frame);
         },
-        message: (message: ChannelMessage): void => this.receive(message, reached),
+        message: (message: ChannelMessage): void | Promise<void> => this.receive(message, reached),
         end: (error: Error): void => this.disconnect(error),
       }, { compression: this.compression });
       this.channel = channel;
       const account = this.options.getAccount === undefined ? this.options.account : this.options.getAccount();
       const hello = buildHarmonyHello(this.options.appVersion, this.options.osVersion,
-        this.pairing ? this.options.device : undefined, account);
-      hello.resume = this.resume;
-      hello.standby = standby;
-      if (this.options.features !== undefined) {
-        hello.features = (hello.features ?? []).concat(this.options.features);
+        this.pairing ? this.options.device : undefined, account, this.options.features);
+      if (this.resume !== undefined) {
+        hello.resume = this.resume;
+        if (standby !== undefined) {
+          hello.standby = standby;
+        }
       }
       const code = this.pairing ? await linkPairingCode(handshake.handshakeHash) : null;
       if (this.ended !== null) throw this.ended;
@@ -1160,7 +1182,7 @@ export class HostConnection {
     }
   }
 
-  private receive(message: ChannelMessage, endpoint: PairedHost): void {
+  private receive(message: ChannelMessage, endpoint: PairedHost): void | Promise<void> {
     if (this.held) { this.heldMessage = message; return; }
     if (message.kind === 'bytes') {
       if (!this.online || this.aside || this.promoting) return;
@@ -1204,11 +1226,21 @@ export class HostConnection {
       this.promoting = false;
       this.welcome = parseHostWelcome(value, endpoint);
       this.protocol = value.protocol as number;
-      this.bytesSupported = Array.isArray(value.features) && value.features.includes(BYTES_FEATURE);
+      const featureList: string[] = [];
+      if (Array.isArray(value.features)) {
+        for (let i = 0; i < value.features.length; i++) {
+          const item = value.features[i];
+          if (typeof item === 'string') featureList.push(item);
+        }
+      }
+      this.hostFeatures = featureList;
+      this.bytesSupported = featureList.includes(BYTES_FEATURE);
       this.terminalPermitted = value.terminal === true;
-      this.pushPermitted = Array.isArray(value.features) && value.features.includes(PUSH_FEATURE);
-      this.accountAttachPermitted = Array.isArray(value.features) && value.features.includes(ACCOUNT_ATTACH_FEATURE);
-      this.standbySupported = this.protocol >= 3 && Array.isArray(value.features) && value.features.includes(STANDBY_FEATURE);
+      this.pushPermitted = featureList.includes(PUSH_FEATURE);
+      this.accountAttachPermitted = featureList.includes(ACCOUNT_ATTACH_FEATURE);
+      this.loadPermitted = featureList.includes(LOAD_FEATURE);
+      this.sessionListDeltaPermitted = featureList.includes(SESSION_LIST_DELTA_FEATURE);
+      this.standbySupported = this.protocol >= 3 && featureList.includes(STANDBY_FEATURE);
       this.resumeToken = undefined;
       this.received = 0;
       const deviceId = objectValue(value.device)?.id;
@@ -1229,11 +1261,34 @@ export class HostConnection {
     if (!this.online) return;
     const result = objectValue(value.result);
     const bytes = objectValue(result?.bytes);
-    if (value.type === 'response' && typeof value.id === 'number' && result && bytes && '$stream' in bytes) {
+    if (value.type === 'response.stream' && typeof value.id === 'number') {
+      const stream = typeof value.stream === 'number' ? value.stream : -1;
+      const size = typeof value.size === 'number' ? value.size : -1;
+      const encoding = value.encoding;
+      if (encoding !== undefined && encoding !== null && encoding !== 'deflate') {
+        if (Number.isSafeInteger(stream) && stream > 0 && stream % 2 === 0) {
+          void this.control({ type: 'stream.cancel', stream });
+        }
+        this.callbacks.onReceive(JSON.stringify({
+          type: 'error',
+          id: value.id,
+          error: { code: 'stream', message: 'Unsupported response stream encoding' },
+        }));
+      } else {
+        this.downloads.beginResponse(value.id, stream, size, encoding === 'deflate');
+      }
+    } else if (value.type === 'response' && typeof value.id === 'number' && result && bytes && '$stream' in bytes) {
       this.downloads.begin(value.id, bytes.$stream as number, bytes.size as number, result);
     } else if ((value.type === 'stream.end' || value.type === 'stream.cancel') &&
       typeof value.stream === 'number' && value.stream % 2 === 0) {
-      this.downloads.end(value.stream, value.type === 'stream.end');
+      const errObj = objectValue(value.error);
+      const errPayload = errObj !== null && typeof errObj.code === 'string' && typeof errObj.message === 'string'
+        ? { code: errObj.code, message: errObj.message }
+        : undefined;
+      const done = this.downloads.end(value.stream, value.type === 'stream.end', errPayload);
+      return done.then((): void => {
+        this.countReceived();
+      });
     } else if (value.type === 'stream.cancel') {
       const stream = value.stream;
       const pending = typeof stream === 'number' ? this.uploads.get(stream) : undefined;

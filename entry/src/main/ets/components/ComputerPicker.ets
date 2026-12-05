@@ -228,6 +228,7 @@ export struct ComputerPickerSheet {
   @Prop textSizeIndex: number = 2;
   onDismiss: () => void = () => {};
   onPickHost: (hostId: string | null) => void = () => {};
+  onOpenHost: (hostId: string) => void = () => {};
   onAddComputer: () => void = () => {};
   onManageComputers: () => void = () => {};
 
@@ -401,6 +402,17 @@ export struct ComputerPickerSheet {
                 if (this.store.selectedHostId === host.id) {
                   KettuIcon({ icon: 'check', iconSize: 16, tint: this.palette.control });
                 }
+                Stack({ alignContent: Alignment.Center }) {
+                  KettuIcon({ icon: 'settings', iconSize: 15, tint: this.palette.ink3 });
+                }
+                .width(30)
+                .height(30)
+                .borderRadius(15)
+                .backgroundColor(this.palette.card)
+                .onClick((): void => {
+                  this.onDismiss();
+                  this.onOpenHost(host.id);
+                });
               }
               .width('100%')
               .padding({ left: 12, right: 14, top: 10, bottom: 10 })

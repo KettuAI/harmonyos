@@ -76,7 +76,12 @@ export class HostSessions {
       update.sshVaultSnapshot !== undefined || update.viewers !== undefined ||
       update.gitStatus !== undefined || update.mutedSessions !== undefined || update.agents !== undefined ||
       update.workflowSuggestion !== undefined || update.discoveryEvent !== undefined ||
-      update.remoteChanged !== undefined || update.settingsChanged !== undefined) {
+      update.remoteChanged !== undefined || update.settingsChanged !== undefined ||
+      update.diagnosticsStatus !== undefined || update.updateStatus !== undefined ||
+      update.hostLoad !== undefined || update.pluginsChanged === true ||
+      update.installedPlugins !== undefined || update.richAgentChanged !== undefined ||
+      update.hostEnvironment !== undefined || update.memoryChanged === true ||
+      update.pairingEvent !== undefined || update.sharingStatus !== undefined) {
       this.flush();
       this.publish(update);
     }

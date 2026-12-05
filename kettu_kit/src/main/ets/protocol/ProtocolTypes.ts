@@ -112,12 +112,63 @@ export interface PaceMessage {
   ms: number;
 }
 
+export const MAX_DEVICE_NAME = 64;
+
+function isJsWhitespaceCodePoint(cp: number): boolean {
+  return (cp >= 0x09 && cp <= 0x0d) || cp === 0x20 || cp === 0xa0 || cp === 0x1680 ||
+    (cp >= 0x2000 && cp <= 0x200a) || cp === 0x2028 || cp === 0x2029 || cp === 0x202f ||
+    cp === 0x205f || cp === 0x3000 || cp === 0xfeff;
+}
+
+function trimJsSpace(chars: string[]): string[] {
+  let start = 0;
+  let end = chars.length;
+  while (start < end && isJsWhitespaceCodePoint(chars[start].codePointAt(0) ?? 0)) {
+    start++;
+  }
+  while (end > start && isJsWhitespaceCodePoint(chars[end - 1].codePointAt(0) ?? 0)) {
+    end--;
+  }
+  return chars.slice(start, end);
+}
+
+/** Normalizes a user-typed device or host name matching iOS RemoteProtocol.normalizedDeviceName. */
+export function normalizedDeviceName(text: string): string | null {
+  if (text.length > 1024) return null;
+  const kept: string[] = [];
+  for (const ch of text) {
+    const cp = ch.codePointAt(0) ?? 0;
+    if (cp >= 0x20 && cp !== 0x7f) {
+      kept.push(ch);
+    }
+  }
+  const trimmed = trimJsSpace(kept);
+  const cut = trimJsSpace(trimmed.slice(0, MAX_DEVICE_NAME));
+  if (cut.length === 0) return null;
+  return cut.join('');
+}
+
 export function buildHarmonyHello(
   appVersion: string,
   osVersion: string,
   device?: DeviceDescriptor,
-  account?: string
+  account?: string,
+  extraFeatures?: string[],
 ): HelloMessage {
+  const features: string[] = [
+    IMAGE_REFS_FEATURE,
+    TOOL_DIGESTS_FEATURE,
+    TOOL_OUTPUT_APPEND_FEATURE,
+    RESPONSE_STREAM_FEATURE,
+  ];
+  if (extraFeatures !== undefined) {
+    for (let i = 0; i < extraFeatures.length; i++) {
+      const feature = extraFeatures[i];
+      if (feature.length > 0 && !features.includes(feature)) {
+        features.push(feature);
+      }
+    }
+  }
   const hello: HelloMessage = {
     type: 'hello',
     protocol: { min: MIN_PROTOCOL_VERSION, max: PROTOCOL_VERSION },
@@ -126,11 +177,7 @@ export function buildHarmonyHello(
       version: appVersion,
       platform: osVersion,
     },
-    // Only what this client implements: incremental tool output. Declaring response-stream
-    // without stream reassembly makes the host answer large requests as byte streams the
-    // session layer cannot decode, and image-refs/tool-digests defer content to fetches
-    // the client does not make.
-    features: [TOOL_OUTPUT_APPEND_FEATURE],
+    features,
   };
   if (device !== undefined) {
     hello.device = device;

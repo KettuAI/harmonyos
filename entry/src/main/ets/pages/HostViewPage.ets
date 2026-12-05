@@ -1,0 +1,724 @@
+// Full Computer / Host hub page (1:1 port of Kettu/Hosts/HostView.swift):
+// - OS mark + connection status + host rename sheet
+// - Live Diagnostics banners (recording timer + debug mode)
+// - Figure strip (Running / Needs you / All)
+// - Live Load & Power summary card (taps to HostLoadPage)
+// - Agents quick toggle list
+// - Projects list with ProjectIconMark, ProjectIconPickerSheet, and HostFolderBrowser
+// - Manage hub linking all 13 host administration destinations
+// - Relay preference selector, connection details, and Remove computer confirmation
+
+import {
+  normalizedDeviceName,
+  updateTargetVersion,
+} from '@kettu/kit';
+import type {
+  HostRelayRoutePreference,
+  HostSummary,
+  LiveLoadState,
+  Project,
+  RecordedSpan,
+  RichAgentStatus,
+} from '@kettu/kit';
+import type { AppStore } from '../state/AppStore';
+import type { LiveProject } from '../state/LiveSessions';
+import type { ThemePalette } from '../theme/Palette';
+import type { KettuStrings } from '../theme/Strings';
+import { hostAdminStrings } from '../theme/HostAdminStrings';
+import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { HostDiagnosticsBanners } from '../components/HostDiagnosticsSection';
+import { HostFolderBrowser } from '../components/HostFolderBrowser';
+import { HostMarkTile, platformDisplayName } from '../components/HostIcon';
+import { HostLoadLine } from '../components/HostLoadParts';
+import { KettuIcon } from '../components/KettuIcon';
+import { PageTitleBar } from '../components/PageTitleBar';
+import { ProjectIconMark } from '../components/ProjectIconMark';
+import { ProjectIconPickerSheet } from '../components/ProjectIconPickerSheet';
+import { showAppToast } from '../components/ToastOverlay';
+import { TurnDots } from '../components/TurnDots';
+
+export type HostManageDestination =
+  | 'general'
+  | 'agents'
+  | 'harnesses'
+  | 'memory'
+  | 'computerUse'
+  | 'diagnostics'
+  | 'report'
+  | 'sharing'
+  | 'remote'
+  | 'ownRelay'
+  | 'updates'
+  | 'plugins'
+  | 'notifications'
+  | 'archived'
+  | 'load';
+
+@Component
+export struct HostViewPage {
+  @ObjectLink store: AppStore;
+  @Prop hostId: string = '';
+  @Prop palette: ThemePalette;
+  @Prop isDark: boolean = false;
+  @Prop strings: KettuStrings;
+  onBack: () => void = () => {};
+  onNavigate: (dest: HostManageDestination, recordedSpan?: RecordedSpan) => void = () => {};
+  onOpenAgent: (agentId: string) => void = () => {};
+
+  @State showRenameSheet: boolean = false;
+  @State renameDraft: string = '';
+  @State renameSaving: boolean = false;
+  @State showFolderBrowser: boolean = false;
+  @State iconPickerProject: Project | null = null;
+  @State confirmRemoveHost: boolean = false;
+
+  aboutToAppear(): void {
+    void this.store.loadHostAdminCore(this.hostId);
+    if (this.store.isHostLoadSupported(this.hostId)) {
+      this.store.startWatchingHostLoad(this.hostId);
+    }
+  }
+
+  aboutToDisappear(): void {
+    if (this.store.isHostLoadSupported(this.hostId)) {
+      this.store.stopWatchingHostLoad(this.hostId);
+    }
+  }
+
+  private host(): HostSummary | undefined {
+    const _rev = this.store.hostAdminRevision;
+    void _rev;
+    return this.store.hostById(this.hostId);
+  }
+
+  private online(): boolean {
+    const h = this.host();
+    return h !== undefined && this.store.signal(h) === 'connected';
+  }
+
+  private loadState(): LiveLoadState | undefined {
+    const _rev = this.store.hostLoadRevision;
+    void _rev;
+    return this.store.hostLoadByHost[this.hostId];
+  }
+
+  private projects(): Project[] {
+    return this.store.hostProjectsByHost[this.hostId] ?? [];
+  }
+
+  private richAgents(): RichAgentStatus[] {
+    const _rev = this.store.hostAdminRevision;
+    void _rev;
+    return this.store.hostRichAgentsByHost[this.hostId] ?? [];
+  }
+
+  private counts(): number[] {
+    let running = 0;
+    let needsYou = 0;
+    let total = 0;
+    for (let i = 0; i < this.store.sessions.length; i++) {
+      const s = this.store.sessions[i];
+      if (s.hostId !== this.hostId) continue;
+      total++;
+      if (s.status === 'running') running++;
+      if (s.needsYou) needsYou++;
+    }
+    return [running, needsYou, total];
+  }
+
+  private updateBadgeText(): string {
+    const _rev = this.store.hostUpdatesRevision;
+    void _rev;
+    const tracker = this.store.hostUpdateTrackersByHost[this.hostId];
+    if (tracker === undefined) return '';
+    if (tracker.completedUpdate !== undefined) return hostAdminStrings(this.strings.language).updateCompleted;
+    const st = tracker.status;
+    if (st === undefined) return '';
+    const ver = updateTargetVersion(st);
+    if (st.stateKind === 'ready' || st.stateKind === 'available') {
+      return ver !== undefined ? `v${ver}` : hostAdminStrings(this.strings.language).updateAvailableLabel;
+    }
+    if (st.stateKind === 'downloading') {
+      return `${Math.round(st.downloadingPercent ?? 0)}%`;
+    }
+    return '';
+  }
+
+  private statusText(h: HostSummary): string {
+    const s = hostAdminStrings(this.strings.language);
+    const sig = this.store.signal(h);
+    if (sig === 'connected') {
+      return h.connection === 'direct' ? s.hostDirectRoute
+        : (h.relayRegion !== undefined && h.relayRegion.length > 0 ? `${s.hostRelayRoute} · ${h.relayRegion}` : s.hostRelayRoute);
+    }
+    if (sig === 'reconnecting') return s.reconnecting;
+    if (sig === 'unreachable') return s.unreachable;
+    return s.offline;
+  }
+
+  private async submitRename(): Promise<void> {
+    const clean = normalizedDeviceName(this.renameDraft);
+    if (clean === null || this.renameSaving) return;
+    this.renameSaving = true;
+    try {
+      await this.store.renameHost(this.hostId, clean);
+      this.showRenameSheet = false;
+      showAppToast(clean, '', undefined, 'check-circle');
+    } catch {
+      // Ignore error.
+    } finally {
+      this.renameSaving = false;
+    }
+  }
+
+  @Builder
+  private StatBox(label: string, value: number, tint: string) {
+    Column({ space: 2 }) {
+      Text(`${value}`)
+        .fontSize(scaledFont(20, this.store.textSizeIndex))
+        .fontWeight(600)
+        .fontColor(value > 0 ? tint : this.palette.ink);
+      Text(label)
+        .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+        .fontColor(this.palette.ink3);
+    }
+    .padding({ top: 10, bottom: 10 })
+    .borderRadius(12)
+    .backgroundColor(this.palette.card)
+    .border({ width: 0.5, color: this.palette.line })
+    .layoutWeight(1);
+  }
+
+  @Builder
+  private ManageRow(icon: string, label: string, dest: HostManageDestination, badge: string = '', tint: string = '') {
+    Row({ space: 12 }) {
+      KettuIcon({ icon, iconSize: 18, tint: tint.length > 0 ? tint : this.palette.ink2 });
+      Text(label)
+        .fontSize(scaledFont(15, this.store.textSizeIndex))
+        .fontColor(this.palette.ink)
+        .layoutWeight(1);
+      if (badge.length > 0) {
+        Text(badge)
+          .fontSize(scaledFont(12, this.store.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.control)
+          .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+          .borderRadius(10)
+          .backgroundColor(this.palette.controlTint);
+      }
+      KettuIcon({ icon: 'chevron-right', iconSize: 14, tint: this.palette.ink3 });
+    }
+    .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+    .width('100%')
+    .onClick((): void => this.onNavigate(dest));
+  }
+
+  @Builder
+  private RelayChoicePill(pref: HostRelayRoutePreference, label: string, active: boolean) {
+    Button(label)
+      .height(30)
+      .padding({ left: 12, right: 12 })
+      .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+      .fontWeight(active ? 600 : FontWeight.Normal)
+      .fontColor(active ? this.palette.primaryInk : this.palette.ink2)
+      .backgroundColor(active ? this.palette.control : this.palette.subtle)
+      .borderRadius(15)
+      .onClick((): void => this.store.setHostRelayPreference(this.hostId, pref));
+  }
+
+  @Builder
+  private RenameSheet() {
+    Column({ space: 14 }) {
+      Row() {
+        Text(hostAdminStrings(this.strings.language).renameHostTitle)
+          .fontSize(scaledFont(17, this.store.textSizeIndex))
+          .fontWeight(600)
+          .fontColor(this.palette.ink);
+        Blank();
+        Button(hostAdminStrings(this.strings.language).cancel)
+          .height(32).padding({ left: 12, right: 12 }).fontSize(scaledFont(13, this.store.textSizeIndex))
+          .fontColor(this.palette.ink2).backgroundColor(this.palette.subtle).borderRadius(16)
+          .onClick((): void => { this.showRenameSheet = false; });
+      }
+      .width('100%');
+
+      TextInput({ text: this.renameDraft, placeholder: hostAdminStrings(this.strings.language).renameHostPlaceholder })
+        .height(44)
+        .borderRadius(12)
+        .backgroundColor(this.palette.card)
+        .border({ width: 0.75, color: this.palette.line })
+        .fontSize(scaledFont(15, this.store.textSizeIndex))
+        .fontColor(this.palette.ink)
+        .onChange((val: string): void => { this.renameDraft = val; });
+
+      Text(hostAdminStrings(this.strings.language).renameHostFootnote)
+        .fontSize(scaledFont(12, this.store.textSizeIndex))
+        .fontColor(this.palette.ink3)
+        .width('100%');
+
+      Button(this.renameSaving ? hostAdminStrings(this.strings.language).loading : hostAdminStrings(this.strings.language).save)
+        .width('100%')
+        .height(44)
+        .borderRadius(14)
+        .fontSize(scaledFont(15, this.store.textSizeIndex))
+        .fontWeight(600)
+        .fontColor(this.palette.primaryInk)
+        .backgroundColor(normalizedDeviceName(this.renameDraft) !== null ? this.palette.control : this.palette.disabled)
+        .enabled(normalizedDeviceName(this.renameDraft) !== null && !this.renameSaving)
+        .onClick((): void => { void this.submitRename(); });
+    }
+    .padding(16)
+    .backgroundColor(this.palette.desk)
+    .width('100%');
+  }
+
+  @Builder
+  private FolderBrowserModal() {
+    HostFolderBrowser({
+      store: this.store,
+      hostId: this.hostId,
+      hostName: this.host()?.name ?? '',
+      windows: this.host()?.platform === 'win32',
+      palette: this.palette,
+      strings: this.strings,
+      textStep: this.store.textSizeIndex,
+      onClose: (): void => { this.showFolderBrowser = false; },
+      onAdded: (_hostId: string, _project: LiveProject): void => {
+        this.showFolderBrowser = false;
+      },
+    });
+  }
+
+  @Builder
+  private IconPickerModal() {
+    if (this.iconPickerProject !== null) {
+      ProjectIconPickerSheet({
+        store: this.store,
+        hostId: this.hostId,
+        projectPath: this.iconPickerProject.path,
+        projectName: this.iconPickerProject.name,
+        initialIcon: this.iconPickerProject.icon,
+        isRepo: this.iconPickerProject.repository !== undefined,
+        palette: this.palette,
+        lang: this.strings.language,
+        textSizeIndex: this.store.textSizeIndex,
+        onDismiss: (): void => { this.iconPickerProject = null; },
+        onSaved: (): void => { this.iconPickerProject = null; },
+      });
+    }
+  }
+
+  build() {
+    Column() {
+      PageTitleBar({
+        title: this.host()?.name ?? hostAdminStrings(this.strings.language).hostOverviewTitle,
+        backLabel: hostAdminStrings(this.strings.language).back,
+        palette: this.palette,
+        isDark: this.isDark,
+        textStep: this.store.textSizeIndex,
+        onBack: (): void => this.onBack(),
+      });
+
+      Scroll() {
+        Column({ space: 16 }) {
+          if (this.host() !== undefined) {
+            // Diagnostics active banners (recording / debug mode)
+            HostDiagnosticsBanners({
+              store: this.store,
+              hostId: this.hostId,
+              palette: this.palette,
+              language: this.strings.language,
+              textSizeIndex: this.store.textSizeIndex,
+              onStopAndReport: (span?: RecordedSpan): void => this.onNavigate('report', span),
+              onOpenDiagnostics: (): void => this.onNavigate('diagnostics'),
+            });
+
+            // Host identity header card
+            Row({ space: 12 }) {
+              HostMarkTile({
+                platform: this.host()!.platform,
+                palette: this.palette,
+                tileSize: 44,
+              });
+              Column({ space: 3 }) {
+                Row({ space: 6 }) {
+                  Text(this.host()!.name)
+                    .fontSize(scaledFont(17, this.store.textSizeIndex))
+                    .fontWeight(600)
+                    .fontColor(this.palette.ink)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis });
+                }
+                Row({ space: 6 }) {
+                  Column()
+                    .width(7).height(7).borderRadius(4)
+                    .backgroundColor(this.online() ? this.palette.online : this.palette.ink3);
+                  Text(`${this.statusText(this.host()!)} · ${platformDisplayName(this.host()!.platform)} · v${this.host()!.version}`)
+                    .fontSize(scaledFont(12, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink3)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis });
+                }
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1);
+
+              if (this.online()) {
+                Button(hostAdminStrings(this.strings.language).renameHost)
+                  .height(30)
+                  .padding({ left: 10, right: 10 })
+                  .fontSize(scaledFont(12, this.store.textSizeIndex))
+                  .fontColor(this.palette.control)
+                  .backgroundColor(this.palette.controlTint)
+                  .borderRadius(15)
+                  .onClick((): void => {
+                    this.renameDraft = this.host()?.name ?? '';
+                    this.showRenameSheet = true;
+                  });
+              }
+            }
+            .padding(14)
+            .borderRadius(16)
+            .backgroundColor(this.palette.card)
+            .border({ width: 0.5, color: this.palette.line })
+            .width('100%');
+
+            // Figure strip: Running / Needs you / All
+            Row({ space: 10 }) {
+              this.StatBox(hostAdminStrings(this.strings.language).hostStatRunning, this.counts()[0], this.palette.fox);
+              this.StatBox(hostAdminStrings(this.strings.language).hostStatNeedsYou, this.counts()[1], this.palette.warning);
+              this.StatBox(hostAdminStrings(this.strings.language).hostStatAll, this.counts()[2], this.palette.control);
+            }
+            .width('100%');
+
+            // Live Load summary row
+            if (this.online() && this.store.isHostLoadSupported(this.hostId)) {
+              Row({ space: 10 }) {
+                Column({ space: 4 }) {
+                  Text(hostAdminStrings(this.strings.language).hostSectionLoad)
+                    .fontSize(scaledFont(14, this.store.textSizeIndex))
+                    .fontWeight(600)
+                    .fontColor(this.palette.ink);
+                  if (this.loadState() !== undefined) {
+                    HostLoadLine({
+                      load: this.loadState()!.load,
+                      palette: this.palette,
+                      language: this.strings.language,
+                      textSizeIndex: this.store.textSizeIndex,
+                    });
+                  } else {
+                    Row({ space: 6 }) {
+                      TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 13 });
+                      Text(hostAdminStrings(this.strings.language).loadWaiting)
+                        .fontSize(scaledFont(12, this.store.textSizeIndex))
+                        .fontColor(this.palette.ink3);
+                    }
+                  }
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1);
+                KettuIcon({ icon: 'chevron-right', iconSize: 14, tint: this.palette.ink3 });
+              }
+              .padding(14)
+              .borderRadius(14)
+              .backgroundColor(this.palette.card)
+              .border({ width: 0.5, color: this.palette.line })
+              .width('100%')
+              .onClick((): void => this.onNavigate('load'));
+            }
+
+            // Agents quick list
+            Column({ space: 8 }) {
+              Row() {
+                Text(hostAdminStrings(this.strings.language).hostSectionAgents)
+                  .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                  .fontWeight(600)
+                  .fontColor(this.palette.ink3)
+                  .padding({ left: 4 });
+                Blank();
+                Text(hostAdminStrings(this.strings.language).hostManageAgents)
+                  .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                  .fontColor(this.palette.control)
+                  .onClick((): void => this.onNavigate('agents'));
+              }
+              .width('100%');
+
+              Column() {
+                if (this.richAgents().length === 0) {
+                  Text(hostAdminStrings(this.strings.language).hostNoAgents)
+                    .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink3)
+                    .padding(14);
+                } else {
+                  ForEach(this.richAgents().slice(0, 6), (agent: RichAgentStatus, idx: number) => {
+                    Column() {
+                      if (idx > 0) {
+                        Divider().color(this.palette.lineSubtle).margin({ left: 14 });
+                      }
+                      Row({ space: 10 }) {
+                        Column()
+                          .width(9).height(9).borderRadius(5)
+                          .backgroundColor(agent.color ?? (agent.available ? this.palette.success : this.palette.ink3));
+                        Column({ space: 2 }) {
+                          Text(agent.name)
+                            .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+                            .fontColor(this.palette.ink)
+                            .maxLines(1);
+                          Text(agent.available
+                            ? (agent.account?.email ?? hostAdminStrings(this.strings.language).agentInstalledBadge)
+                            : hostAdminStrings(this.strings.language).agentMissingBadge)
+                            .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+                            .fontColor(this.palette.ink3)
+                            .maxLines(1);
+                        }
+                        .alignItems(HorizontalAlign.Start)
+                        .layoutWeight(1)
+                        .onClick((): void => this.onOpenAgent(agent.id));
+
+                        if (this.online()) {
+                          Toggle({ type: ToggleType.Switch, isOn: agent.enabled })
+                            .selectedColor(this.palette.switchOn)
+                            .onChange((isOn: boolean): void => {
+                              if (isOn !== agent.enabled) {
+                                void this.store.setHostAgentEnabled(this.hostId, agent.id, isOn);
+                              }
+                            });
+                        }
+                      }
+                      .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+                      .width('100%');
+                    }
+                  }, (agent: RichAgentStatus): string => `${agent.id}:${agent.enabled}:${agent.available}`);
+                }
+              }
+              .borderRadius(14)
+              .backgroundColor(this.palette.card)
+              .border({ width: 0.5, color: this.palette.line })
+              .width('100%');
+            }
+            .width('100%');
+
+            // Projects section with custom ProjectIconMark & picker + Folder browser
+            Column({ space: 8 }) {
+              Row() {
+                Text(hostAdminStrings(this.strings.language).hostSectionProjects)
+                  .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                  .fontWeight(600)
+                  .fontColor(this.palette.ink3)
+                  .padding({ left: 4 });
+                Blank();
+                if (this.online()) {
+                  Text(`+ ${hostAdminStrings(this.strings.language).hostAddProject}`)
+                    .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.control)
+                    .onClick((): void => { this.showFolderBrowser = true; });
+                }
+              }
+              .width('100%');
+
+              Column() {
+                if (this.projects().length === 0) {
+                  Text(hostAdminStrings(this.strings.language).hostNoProjects)
+                    .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink3)
+                    .padding(14);
+                } else {
+                  ForEach(this.projects(), (project: Project, idx: number) => {
+                    Column() {
+                      if (idx > 0) {
+                        Divider().color(this.palette.lineSubtle).margin({ left: 14 });
+                      }
+                      Row({ space: 10 }) {
+                        Stack() {
+                          ProjectIconMark({
+                            icon: project.icon,
+                            markSize: 20,
+                            repo: project.repository !== undefined,
+                            palette: this.palette,
+                          });
+                        }
+                        .width(34).height(34).borderRadius(9)
+                        .backgroundColor(this.palette.subtle)
+                        .onClick((): void => {
+                          if (this.online()) this.iconPickerProject = project;
+                        });
+
+                        Column({ space: 2 }) {
+                          Text(project.name)
+                            .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+                            .fontWeight(FontWeight.Medium)
+                            .fontColor(this.palette.ink)
+                            .maxLines(1);
+                          Text(project.path)
+                            .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+                            .fontFamily(MONO_FONT_FAMILY)
+                            .fontColor(this.palette.ink3)
+                            .maxLines(1)
+                            .textOverflow({ overflow: TextOverflow.Ellipsis });
+                        }
+                        .alignItems(HorizontalAlign.Start)
+                        .layoutWeight(1);
+
+                        if (this.online()) {
+                          KettuIcon({ icon: 'appearance', iconSize: 15, tint: this.palette.ink3 });
+                        }
+                      }
+                      .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+                      .width('100%')
+                      .onClick((): void => {
+                        if (this.online()) this.iconPickerProject = project;
+                      });
+                    }
+                  }, (project: Project): string => `${project.path}:${project.name}:${project.icon?.kind ?? ''}:${project.icon?.value ?? ''}`);
+                }
+              }
+              .borderRadius(14)
+              .backgroundColor(this.palette.card)
+              .border({ width: 0.5, color: this.palette.line })
+              .width('100%');
+            }
+            .width('100%');
+
+            // Manage hub section
+            Column({ space: 8 }) {
+              Text(hostAdminStrings(this.strings.language).hostSectionManage)
+                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                .fontWeight(600)
+                .fontColor(this.palette.ink3)
+                .padding({ left: 4 });
+
+              Column() {
+                this.ManageRow('sliders', hostAdminStrings(this.strings.language).hostManageGeneral, 'general');
+                Divider().color(this.palette.lineSubtle).margin({ left: 44 });
+                this.ManageRow('sparkles', hostAdminStrings(this.strings.language).hostManageAgents, 'agents');
+                Divider().color(this.palette.lineSubtle).margin({ left: 44 });
+                this.ManageRow('wrench', hostAdminStrings(this.strings.language).hostManageHarnesses, 'harnesses');
+                Divider().color(this.palette.lineSubtle).margin({ left: 44 });
+                this.ManageRow('brain', hostAdminStrings(this.strings.language).hostManageMemory, 'memory');
+                Divider().color(this.palette.lineSubtle).margin({ left: 44 });
+                this.ManageRow('computer', hostAdminStrings(this.strings.language).hostManageComputerUse, 'computerUse');
+                Divider().color(this.palette.lineSubtle).margin({ left: 44 });
+                this.ManageRow('bug', hostAdminStrings(this.strings.language).hostManageDiagnostics, 'diagnostics');
+                Divider().color(this.palette.lineSubtle).margin({ left: 44 });
+                this.ManageRow('globe', hostAdminStrings(this.strings.language).hostManageSharing, 'sharing');
+                Divider().color(this.palette.lineSubtle).margin({ left: 44 });
+                this.ManageRow('shield', hostAdminStrings(this.strings.language).hostManageRemote, 'remote');
+                Divider().color(this.palette.lineSubtle).margin({ left: 44 });
+                this.ManageRow('relay', hostAdminStrings(this.strings.language).hostManageOwnRelay, 'ownRelay');
+                Divider().color(this.palette.lineSubtle).margin({ left: 44 });
+                this.ManageRow('download', hostAdminStrings(this.strings.language).hostManageUpdates, 'updates', this.updateBadgeText());
+                Divider().color(this.palette.lineSubtle).margin({ left: 44 });
+                this.ManageRow('apps', hostAdminStrings(this.strings.language).hostManagePlugins, 'plugins');
+                Divider().color(this.palette.lineSubtle).margin({ left: 44 });
+                this.ManageRow('bell', hostAdminStrings(this.strings.language).hostManageNotifications, 'notifications');
+                Divider().color(this.palette.lineSubtle).margin({ left: 44 });
+                this.ManageRow('archive', hostAdminStrings(this.strings.language).hostManageArchived, 'archived');
+              }
+              .borderRadius(14)
+              .backgroundColor(this.palette.card)
+              .border({ width: 0.5, color: this.palette.line })
+              .width('100%');
+            }
+            .width('100%');
+
+            // Relay route preference & Remove computer
+            Column({ space: 10 }) {
+              Text(hostAdminStrings(this.strings.language).hostSectionConnection)
+                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                .fontWeight(600)
+                .fontColor(this.palette.ink3)
+                .padding({ left: 4 });
+
+              Column({ space: 10 }) {
+                Row() {
+                  Text(hostAdminStrings(this.strings.language).hostRelayPreference)
+                    .fontSize(scaledFont(14, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink);
+                }
+                .width('100%');
+                Row({ space: 8 }) {
+                  this.RelayChoicePill('auto', hostAdminStrings(this.strings.language).hostRelayAuto,
+                    (this.host()?.relayPreference ?? 'auto') === 'auto');
+                  this.RelayChoicePill('own', hostAdminStrings(this.strings.language).hostRelayOwn,
+                    this.host()?.relayPreference === 'own');
+                  this.RelayChoicePill('official', hostAdminStrings(this.strings.language).hostRelayOfficial,
+                    this.host()?.relayPreference === 'official');
+                }
+                .width('100%');
+              }
+              .padding(14)
+              .borderRadius(14)
+              .backgroundColor(this.palette.card)
+              .border({ width: 0.5, color: this.palette.line })
+              .width('100%');
+
+              if (this.confirmRemoveHost) {
+                Column({ space: 8 }) {
+                  Text(hostAdminStrings(this.strings.language).hostRemoveConfirm)
+                    .fontSize(scaledFont(13, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink2);
+                  Row({ space: 10 }) {
+                    Button(hostAdminStrings(this.strings.language).cancel)
+                      .height(36).borderRadius(10).layoutWeight(1)
+                      .fontColor(this.palette.ink).backgroundColor(this.palette.subtle)
+                      .onClick((): void => { this.confirmRemoveHost = false; });
+                    Button(hostAdminStrings(this.strings.language).remove)
+                      .height(36).borderRadius(10).layoutWeight(1)
+                      .fontColor(this.palette.primaryInk).backgroundColor(this.palette.dangerStrong)
+                      .onClick((): void => {
+                        this.store.removeHost(this.hostId);
+                        this.onBack();
+                      });
+                  }
+                }
+                .padding(14)
+                .borderRadius(14)
+                .backgroundColor(this.palette.dangerTint)
+                .border({ width: 0.5, color: this.palette.dangerBorder })
+                .width('100%');
+              } else {
+                Button(hostAdminStrings(this.strings.language).hostRemoveComputer)
+                  .width('100%')
+                  .height(44)
+                  .borderRadius(14)
+                  .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.dangerStrong)
+                  .backgroundColor(this.palette.card)
+                  .border({ width: 0.5, color: this.palette.dangerBorder })
+                  .onClick((): void => { this.confirmRemoveHost = true; });
+              }
+            }
+            .width('100%');
+          }
+        }
+        .padding({ left: 16, right: 16, top: 12, bottom: 32 })
+        .width('100%');
+      }
+      .layoutWeight(1)
+      .scrollBar(BarState.Off);
+
+      // Separate zero-size sheet anchors so ArkUI binds each modal independently.
+      Column().width(0).height(0).bindSheet($$this.showRenameSheet, this.RenameSheet, {
+        height: SheetSize.FIT_CONTENT,
+        dragBar: true,
+        backgroundColor: this.palette.desk,
+      });
+      Column().width(0).height(0).bindSheet($$this.showFolderBrowser, this.FolderBrowserModal, {
+        height: SheetSize.LARGE,
+        dragBar: true,
+        backgroundColor: this.palette.desk,
+      });
+      Column().width(0).height(0).bindSheet(this.iconPickerProject !== null, this.IconPickerModal, {
+        height: SheetSize.LARGE,
+        dragBar: true,
+        backgroundColor: this.palette.desk,
+        onDisappear: (): void => { this.iconPickerProject = null; },
+      });
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.palette.desk);
+  }
+}

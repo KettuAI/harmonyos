@@ -40,7 +40,7 @@ export type ChannelMessage =
 
 export interface ChannelHandlers {
   write: (frame: Uint8Array) => void | Promise<void>;
-  message: (message: ChannelMessage) => void;
+  message: (message: ChannelMessage) => void | Promise<void>;
   end: (error: Error) => void;
 }
 
@@ -271,7 +271,8 @@ export class EncryptedChannel {
     this.partial = null;
     const joined = concatBytes(partial.parts);
     const decoded = await this.decodeMessage(kind, joined);
-    this.handlers.message(decoded);
+    const handled = this.handlers.message(decoded);
+    if (handled instanceof Promise) await handled;
   }
 
   private async decodeMessage(kind: number, body: Uint8Array): Promise<ChannelMessage> {

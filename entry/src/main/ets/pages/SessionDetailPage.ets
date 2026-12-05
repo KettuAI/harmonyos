@@ -1051,9 +1051,16 @@ export struct SessionDetailPage {
                       this.store.activeHost?.connection !== 'offline',
                     palette: this.palette, language: this.strings.language,
                     textSizeIndex: this.store.textSizeIndex,
+                    sessionId: this.sessionId,
+                    blobUrls: this.store.sessionBlobsByKey,
+                    blobsRevision: this.store.sessionBlobsRevision,
                     onToggle: (id: string): void => this.toggle(id),
                     onUndoMemory: (entryId: string): Promise<void> => this.store.undoMemory(this.sessionId, entryId),
                     onOpenBotMemory: (): void => this.onOpenBotMemory(),
+                    onEnsureBlob: (hash: string): void => this.store.ensureSessionBlob(this.sessionId, hash),
+                    onHydrateEntry: (entryId: string): void => {
+                      void this.store.hydrateToolEntry(this.sessionId, entryId);
+                    },
                   });
                 } else if (this.isStoreBackedRow(row)) {
                   StoreThreadEntryView({
@@ -1087,6 +1094,10 @@ export struct SessionDetailPage {
                   ThreadEntryView({
                     row, palette: this.palette, strings: this.strings, textSizeIndex: this.store.textSizeIndex,
                     isDark: this.isDark,
+                    sessionId: this.sessionId,
+                    blobUrls: this.store.sessionBlobsByKey,
+                    blobsRevision: this.store.sessionBlobsRevision,
+                    onEnsureBlob: (hash: string): void => this.store.ensureSessionBlob(this.sessionId, hash),
                     canEdit: row.entries[0]?.kind === 'user' && this.editableEntryIdSet().has(row.entries[0].id),
                     takeoverAgentName: row.entries[0]?.takeover !== undefined
                       ? this.store.agentNameForHost(this.resolvedHostId(), row.entries[0].takeover.agentId)

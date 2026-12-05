@@ -8,6 +8,7 @@ import type {
   DeviceAccessChoice,
   ElicitationFormValue,
   GenUiStateMap,
+  ImageBlobRef,
   MarketPublishDecision,
   MarketPublishVisibility,
   McpChangeDecision,
@@ -60,6 +61,7 @@ import {
 } from './SystemRequestCards';
 import { TakeoverLine } from './TakeoverLine';
 import { showAppToast } from './ToastOverlay';
+import { TurnDots } from './TurnDots';
 import { GenUiCard, WorkflowSuggestionCard } from './WorkflowGenUiCards';
 
 @Component
@@ -73,11 +75,48 @@ export struct ThreadEntryView {
   @Prop isDark: boolean = false;
   @Prop canEdit: boolean = false;
   @Prop takeoverAgentName: string = '';
+  @Prop sessionId: string = '';
+  @Prop blobUrls: Record<string, string> = {};
+  @Prop blobsRevision: number = 0;
   onEditFromHere: (entryId: string) => void = () => {};
+  onEnsureBlob: (hash: string) => void = () => {};
   @State expanded: boolean = false;
   @State canExpand: boolean = false;
 
-  aboutToAppear(): void { this.revealSearchHit(); }
+  aboutToAppear(): void {
+    this.revealSearchHit();
+    this.requestBlobs();
+  }
+
+  private requestBlobs(): void {
+    const blobs = this.row?.entries?.[0]?.imageBlobs ?? [];
+    for (let i = 0; i < blobs.length; i++) {
+      if (this.blobUrls[`${this.sessionId}:${blobs[i].hash}`] === undefined) {
+        this.onEnsureBlob(blobs[i].hash);
+      }
+    }
+  }
+
+  private resolvedImages(): string[] {
+    const out: string[] = (this.row.entries[0]?.images ?? []).slice();
+    const blobs = this.row.entries[0]?.imageBlobs ?? [];
+    for (let i = 0; i < blobs.length; i++) {
+      const url = this.blobUrls[`${this.sessionId}:${blobs[i].hash}`];
+      if (url !== undefined && url.length > 0) out.push(url);
+    }
+    return out;
+  }
+
+  private pendingBlobs(): ImageBlobRef[] {
+    const blobs = this.row.entries[0]?.imageBlobs ?? [];
+    const out: ImageBlobRef[] = [];
+    for (let i = 0; i < blobs.length; i++) {
+      if (this.blobUrls[`${this.sessionId}:${blobs[i].hash}`] === undefined) {
+        out.push(blobs[i]);
+      }
+    }
+    return out;
+  }
 
   revealSearchHit(): void {
     if (this.searchTarget) this.expanded = true;
@@ -114,9 +153,17 @@ export struct ThreadEntryView {
 
   @Builder
   private Images() {
-    ForEach(this.row.entries[0].images ?? [], (source: string) => {
+    ForEach(this.resolvedImages(), (source: string) => {
       Image(source).constraintSize({ maxHeight: 260 }).objectFit(ImageFit.Contain).borderRadius(8);
-    }, (_source: string, index: number): string => String(index));
+    }, (_source: string, index: number): string => `${this.blobsRevision}:${index}`);
+    ForEach(this.pendingBlobs(), (ref: ImageBlobRef) => {
+      Row({ space: 6 }) {
+        TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 14 });
+        Text(this.strings.language === 'zh-CN' ? '正在加载图片…' : 'Loading image…')
+          .fontSize(scaledFont(12, this.textSizeIndex)).fontColor(this.palette.threadMuted);
+      }.padding({ left: 8, right: 8, top: 6, bottom: 6 }).borderRadius(8).backgroundColor(this.palette.card)
+        .onAppear((): void => { this.onEnsureBlob(ref.hash); });
+    }, (ref: ImageBlobRef): string => ref.hash);
     ForEach(this.row.entries[0].attachments ?? [], (attachment: AttachmentRecord) => {
       Text(attachment.name).fontSize(scaledFont(12.5, this.textSizeIndex)).fontColor(this.palette.threadMuted);
     }, (attachment: AttachmentRecord, index: number): string => `${index}:${attachment.id}:${attachment.name}`);

@@ -153,6 +153,7 @@ export struct SettingsPage {
   @Prop strings: KettuStrings;
   onBack: () => void = () => {};
   onOpenHosts: () => void = () => {};
+  onOpenHost: (hostId: string) => void = () => {};
   onAddComputer: () => void = () => {};
   onOpenBots?: () => void;
   onOpenWorkflows?: () => void;
@@ -532,7 +533,7 @@ export struct SettingsPage {
       .width('100%')
       .padding({ left: 14, right: 14, top: 13, bottom: 13 })
       .onClick(() => {
-        this.onOpenHosts();
+        this.onOpenHost(host.id);
       });
       this.RowDivider();
     }, (host: HostSummary) => host.id);

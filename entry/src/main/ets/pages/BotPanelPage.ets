@@ -34,6 +34,7 @@ export struct BotPanelPage {
   onOpenChat: (hostId: string, botId: string, chatId: string) => void = () => {};
   onOpenWorkRecord: (hostId: string, botId: string) => void = () => {};
   onOpenSettings: (hostId: string, botId: string, tab: BotSettingsTab) => void = () => {};
+  onOpenHostMemory: (hostId: string) => void = () => {};
 
   @State memoryAddTrigger: number = 0;
   @State spaceUploadTrigger: number = 0;
@@ -184,6 +185,7 @@ export struct BotPanelPage {
             palette: this.palette,
             lang: this.lang(),
             isDark: this.isDark,
+            onOpenHostMemory: (hId: string): void => this.onOpenHostMemory(hId),
           });
         }
         .layoutWeight(1)

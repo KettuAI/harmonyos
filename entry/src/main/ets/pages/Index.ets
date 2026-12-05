@@ -20,6 +20,7 @@ import type {
   ExternalSessionContext,
   HostSummary,
   PendingPairingCard,
+  RecordedSpan,
   Routine,
   RoutineExample,
 } from '@kettu/kit';
@@ -68,6 +69,22 @@ import { BotsTabView } from './BotsTabView';
 import { BotWebhookDetailPage } from './BotWebhookDetailPage';
 import { BotWorkRecordPage } from './BotWorkRecordPage';
 import { HomeSessionsTab } from './HomeSessionsTab';
+import { ComputerUsePage } from './ComputerUsePage';
+import { HostAgentDetailPage } from './HostAgentDetailPage';
+import { HostAgentsPage } from './HostAgentsPage';
+import { HostDiagnosticsPage } from './HostDiagnosticsPage';
+import { HostGeneralSettingsPage } from './HostGeneralSettingsPage';
+import { HostHarnessesPage } from './HostHarnessesPage';
+import { HostLoadPage } from './HostLoadPage';
+import { HostMemoryPage } from './HostMemoryPage';
+import { HostNotificationsSettingsPage } from './HostNotificationsSettingsPage';
+import { HostOwnRelayPage } from './HostOwnRelayPage';
+import { HostPluginsSettingsPage } from './HostPluginsSettingsPage';
+import { HostRemoteActivityPage } from './HostRemoteActivityPage';
+import { HostReportPage } from './HostReportPage';
+import { HostSharingSettingsPage } from './HostSharingSettingsPage';
+import { HostUpdatesPage } from './HostUpdatesPage';
+import { HostManageDestination, HostViewPage } from './HostViewPage';
 import { HostsView } from './HostsView';
 import { NewBotPage } from './NewBotPage';
 import { NewRoutinePage } from './NewRoutinePage';
@@ -114,6 +131,22 @@ type NavRouteKind =
   | 'archived'
   | 'worktreeSettings'
   | 'hosts'
+  | 'host_view'
+  | 'host_load'
+  | 'host_diagnostics'
+  | 'host_report'
+  | 'host_computer_use'
+  | 'host_updates'
+  | 'host_memory'
+  | 'host_agents'
+  | 'host_agent_detail'
+  | 'host_harnesses'
+  | 'host_general'
+  | 'host_sharing'
+  | 'host_own_relay'
+  | 'host_plugins'
+  | 'host_remote_activity'
+  | 'host_notifications'
   | 'settings'
   | 'create'
   | 'overview'
@@ -147,6 +180,9 @@ interface NavRoute {
   reviewRoundId?: string;
   workflowId?: string;
   overviewRowId?: string;
+  agentId?: string;
+  recordedFrom?: number;
+  recordedTo?: number;
 }
 
 interface DockTab {
@@ -441,6 +477,45 @@ struct Index {
 
   private openOverviewDetail(rowId: string, hostId: string): void {
     this.pushRoute({ id: this.nextRouteId(), kind: 'overview_detail', overviewRowId: rowId, hostId });
+  }
+
+  private openHostView(hostId: string): void {
+    this.pushRoute({ id: this.nextRouteId(), kind: 'host_view', hostId });
+  }
+
+  private openHostManage(hostId: string, dest: HostManageDestination, span?: RecordedSpan): void {
+    if (dest === 'archived') {
+      this.openArchived(hostId, null);
+      return;
+    }
+    if (dest === 'report') {
+      this.pushRoute({
+        id: this.nextRouteId(),
+        kind: 'host_report',
+        hostId,
+        recordedFrom: span?.from ?? 0,
+        recordedTo: span?.to ?? 0,
+      });
+      return;
+    }
+    let kind: NavRouteKind = 'host_general';
+    if (dest === 'load') kind = 'host_load';
+    else if (dest === 'diagnostics') kind = 'host_diagnostics';
+    else if (dest === 'computerUse') kind = 'host_computer_use';
+    else if (dest === 'updates') kind = 'host_updates';
+    else if (dest === 'memory') kind = 'host_memory';
+    else if (dest === 'agents') kind = 'host_agents';
+    else if (dest === 'harnesses') kind = 'host_harnesses';
+    else if (dest === 'sharing') kind = 'host_sharing';
+    else if (dest === 'ownRelay') kind = 'host_own_relay';
+    else if (dest === 'plugins') kind = 'host_plugins';
+    else if (dest === 'remote') kind = 'host_remote_activity';
+    else if (dest === 'notifications') kind = 'host_notifications';
+    this.pushRoute({ id: this.nextRouteId(), kind, hostId });
+  }
+
+  private openHostAgentDetail(hostId: string, agentId: string): void {
+    this.pushRoute({ id: this.nextRouteId(), kind: 'host_agent_detail', hostId, agentId });
   }
 
   private openBot(hostId: string, botId: string): void {
@@ -891,6 +966,161 @@ struct Index {
           this.hostsRemoteAccessHostId = '';
           this.popRoute();
         },
+        onOpenHost: (hId: string): void => this.openHostView(hId),
+      });
+    } else if (route.kind === 'host_view') {
+      HostViewPage({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        palette: this.palette(),
+        isDark: this.isDark(),
+        strings: this.strings(),
+        onBack: (): void => { this.popRoute(); },
+        onNavigate: (dest: HostManageDestination, span?: RecordedSpan): void =>
+          this.openHostManage(route.hostId ?? '', dest, span),
+        onOpenAgent: (agentId: string): void => this.openHostAgentDetail(route.hostId ?? '', agentId),
+      });
+    } else if (route.kind === 'host_load') {
+      HostLoadPage({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        palette: this.palette(),
+        isDark: this.isDark(),
+        strings: this.strings(),
+        onBack: (): void => { this.popRoute(); },
+      });
+    } else if (route.kind === 'host_diagnostics') {
+      HostDiagnosticsPage({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        palette: this.palette(),
+        isDark: this.isDark(),
+        strings: this.strings(),
+        onBack: (): void => { this.popRoute(); },
+        onOpenReport: (span?: RecordedSpan): void => this.openHostManage(route.hostId ?? '', 'report', span),
+      });
+    } else if (route.kind === 'host_report') {
+      HostReportPage({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        recordedFrom: route.recordedFrom ?? 0,
+        recordedTo: route.recordedTo ?? 0,
+        palette: this.palette(),
+        isDark: this.isDark(),
+        strings: this.strings(),
+        onBack: (): void => { this.popRoute(); },
+      });
+    } else if (route.kind === 'host_computer_use') {
+      ComputerUsePage({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        palette: this.palette(),
+        isDark: this.isDark(),
+        strings: this.strings(),
+        onBack: (): void => { this.popRoute(); },
+      });
+    } else if (route.kind === 'host_updates') {
+      HostUpdatesPage({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        palette: this.palette(),
+        isDark: this.isDark(),
+        strings: this.strings(),
+        onBack: (): void => { this.popRoute(); },
+      });
+    } else if (route.kind === 'host_memory') {
+      HostMemoryPage({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        palette: this.palette(),
+        isDark: this.isDark(),
+        strings: this.strings(),
+        onBack: (): void => { this.popRoute(); },
+      });
+    } else if (route.kind === 'host_agents') {
+      HostAgentsPage({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        palette: this.palette(),
+        isDark: this.isDark(),
+        strings: this.strings(),
+        onBack: (): void => { this.popRoute(); },
+        onOpenAgent: (agentId: string): void => this.openHostAgentDetail(route.hostId ?? '', agentId),
+        onOpenHarnesses: (): void => this.openHostManage(route.hostId ?? '', 'harnesses'),
+      });
+    } else if (route.kind === 'host_agent_detail') {
+      HostAgentDetailPage({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        agentId: route.agentId ?? '',
+        palette: this.palette(),
+        isDark: this.isDark(),
+        strings: this.strings(),
+        onBack: (): void => { this.popRoute(); },
+      });
+    } else if (route.kind === 'host_harnesses') {
+      HostHarnessesPage({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        palette: this.palette(),
+        isDark: this.isDark(),
+        strings: this.strings(),
+        onBack: (): void => { this.popRoute(); },
+      });
+    } else if (route.kind === 'host_general') {
+      HostGeneralSettingsPage({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        palette: this.palette(),
+        isDark: this.isDark(),
+        strings: this.strings(),
+        onBack: (): void => { this.popRoute(); },
+      });
+    } else if (route.kind === 'host_sharing') {
+      HostSharingSettingsPage({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        palette: this.palette(),
+        isDark: this.isDark(),
+        strings: this.strings(),
+        onBack: (): void => { this.popRoute(); },
+      });
+    } else if (route.kind === 'host_own_relay') {
+      HostOwnRelayPage({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        palette: this.palette(),
+        isDark: this.isDark(),
+        strings: this.strings(),
+        onBack: (): void => { this.popRoute(); },
+      });
+    } else if (route.kind === 'host_plugins') {
+      HostPluginsSettingsPage({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        palette: this.palette(),
+        isDark: this.isDark(),
+        strings: this.strings(),
+        onBack: (): void => { this.popRoute(); },
+      });
+    } else if (route.kind === 'host_remote_activity') {
+      HostRemoteActivityPage({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        palette: this.palette(),
+        isDark: this.isDark(),
+        strings: this.strings(),
+        onBack: (): void => { this.popRoute(); },
+        onOpenOwnRelay: (): void => this.openHostManage(route.hostId ?? '', 'ownRelay'),
+      });
+    } else if (route.kind === 'host_notifications') {
+      HostNotificationsSettingsPage({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        palette: this.palette(),
+        isDark: this.isDark(),
+        strings: this.strings(),
+        onBack: (): void => { this.popRoute(); },
       });
     } else if (route.kind === 'overview') {
       OverviewPage({
@@ -1068,6 +1298,7 @@ struct Index {
         subPage: $settingsSubPage,
         onBack: (): void => { this.popRoute(); },
         onOpenHosts: (): void => this.openHosts(),
+        onOpenHost: (hId: string): void => this.openHostView(hId),
         onAddComputer: (): void => { this.store.openPairingSheet(); },
         onOpenBots: (): void => this.openBotsList(),
         onOpenWorkflows: (): void => this.openWorkflowLibrary(),
@@ -1125,6 +1356,7 @@ struct Index {
         onOpenChat: (hId: string, bId: string, cId: string): void => this.openBotChat(hId, bId, cId),
         onOpenWorkRecord: (hId: string, bId: string): void => this.openBotWorkRecord(hId, bId),
         onOpenSettings: (hId: string, bId: string, tab: BotSettingsTab): void => this.openBotSettings(hId, bId, tab),
+        onOpenHostMemory: (hId: string): void => this.openHostManage(hId, 'memory'),
       });
     } else if (route.kind === 'bot_work_record' && route.botId !== undefined && route.botId.length > 0) {
       BotWorkRecordPage({
@@ -1330,6 +1562,7 @@ struct Index {
             textSizeIndex: this.store.textSizeIndex,
             onDismiss: (): void => { this.computerPickerOpen = false; },
             onPickHost: (id: string | null): void => this.handlePickComputer(id),
+            onOpenHost: (hId: string): void => this.openHostView(hId),
             onAddComputer: (): void => this.store.openPairingSheet(),
             onManageComputers: (): void => this.openHosts(),
           });

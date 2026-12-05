@@ -63,6 +63,7 @@ export interface HostSummary {
   memoryPercent?: number;
   terminalAllowed?: boolean;
   pushSupported?: boolean;
+  loadSupported?: boolean;
   cloudEnabled?: boolean;
   pairedAt: number;
 }
@@ -478,6 +479,25 @@ export interface AgentQuestion extends QuestionPrompt {
 export type ToolStatus = 'running' | 'pending' | 'done' | 'error' | 'cancelled';
 export type ToolKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'think' | 'fetch' | 'other';
 
+export interface ImageBlobRef {
+  hash: string;
+  mimeType: string;
+}
+
+export interface ToolInputDigest {
+  size: number;
+  lines: number;
+}
+
+export interface ToolContentDigest {
+  of: 'markdown' | 'diff' | 'other';
+  size: number;
+  lines?: number;
+  path?: string;
+  added?: number;
+  removed?: number;
+}
+
 export interface ToolStep {
   id: string;
   name: string;
@@ -486,11 +506,15 @@ export interface ToolStep {
   category?: ToolKind;
   target?: string;
   rawInput?: string;
+  rawInputDigest?: ToolInputDigest;
+  contentDigests?: ToolContentDigest[];
+  digested?: boolean;
   durationMs?: number;
   output?: string;
   diff?: DiffFile;
   diffs?: DiffFile[];
   images?: string[];
+  imageBlobs?: ImageBlobRef[];
   locations?: string[];
   digestedDiffPaths?: string[];
 }
@@ -587,6 +611,7 @@ export interface ThreadEntry {
   turnUsed?: number;
   severity?: 'info' | 'warning' | 'error';
   images?: string[];
+  imageBlobs?: ImageBlobRef[];
   attachments?: AttachmentRecord[];
   refs?: ContentRefItem[];
   stopReason?: string;

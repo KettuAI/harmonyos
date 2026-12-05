@@ -198,6 +198,18 @@ export class LiveHost {
     return this.link?.accountAttachSupported === true;
   }
 
+  get loadSupported(): boolean {
+    return this.link?.loadSupported === true;
+  }
+
+  get sessionListDeltaSupported(): boolean {
+    return this.link?.sessionListDeltaSupported === true;
+  }
+
+  get welcomeFeatures(): string[] {
+    return this.link !== null ? this.link.welcomeFeatures : [];
+  }
+
   async send(rawJson: string, upload?: Uint8Array): Promise<void> {
     if (this.link === null) throw new Error('offline');
     await this.link.send(rawJson, upload);

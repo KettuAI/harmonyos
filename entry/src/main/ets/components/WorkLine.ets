@@ -1,5 +1,5 @@
 import { parseMarkdown, sanitizeSessionMarkdown, stepTime, ToolTimes, workKind, workParts } from '@kettu/kit';
-import type { DiffFile, MarkdownBlock, ThreadEntry, WorkPart } from '@kettu/kit';
+import type { DiffFile, ImageBlobRef, MarkdownBlock, ThreadEntry, WorkPart } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { sessionStrings, workCount, workVerb } from '../theme/SessionStrings';
@@ -8,6 +8,7 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { DiffBlock } from './DiffBlock';
 import { KettuIcon } from './KettuIcon';
 import { MarkdownText } from './MarkdownText';
+import { TurnDots } from './TurnDots';
 
 function iconFor(entry: ThreadEntry): string {
   const name = entry.tool?.name.toLowerCase() ?? '';
@@ -38,10 +39,15 @@ export struct WorkLine {
   @Prop textSizeIndex: number = 2;
   @Prop expandedKeys: string[] = [];
   @Prop online: boolean = true;
+  @Prop sessionId: string = '';
+  @Prop blobUrls: Record<string, string> = {};
+  @Prop blobsRevision: number = 0;
   times: ToolTimes = new ToolTimes();
   onToggle: (id: string) => void = () => {};
   onUndoMemory: (entryId: string) => Promise<void> = async () => {};
   onOpenBotMemory: () => void = () => {};
+  onEnsureBlob: (hash: string) => void = () => {};
+  onHydrateEntry: (entryId: string) => void = () => {};
   @State now: number = 0;
   private clock: number = -1;
   private parsedCache: Map<string, MarkdownBlock[]> = new Map<string, MarkdownBlock[]>();
@@ -78,8 +84,49 @@ export struct WorkLine {
 
   private images(): string[] {
     const images: string[] = [];
-    for (const entry of this.entries) images.push(...(entry.tool?.images ?? []));
+    for (const entry of this.entries) {
+      images.push(...(entry.tool?.images ?? []));
+      const blobs = entry.tool?.imageBlobs ?? [];
+      for (let i = 0; i < blobs.length; i++) {
+        const url = this.blobUrls[`${this.sessionId}:${blobs[i].hash}`];
+        if (url !== undefined && url.length > 0) images.push(url);
+      }
+    }
     return images;
+  }
+
+  private resolvedToolImages(entry: ThreadEntry): string[] {
+    const out: string[] = (entry.tool?.images ?? []).slice();
+    const blobs = entry.tool?.imageBlobs ?? [];
+    for (let i = 0; i < blobs.length; i++) {
+      const url = this.blobUrls[`${this.sessionId}:${blobs[i].hash}`];
+      if (url !== undefined && url.length > 0) out.push(url);
+    }
+    return out;
+  }
+
+  private pendingToolBlobs(entry: ThreadEntry): ImageBlobRef[] {
+    const blobs = entry.tool?.imageBlobs ?? [];
+    const out: ImageBlobRef[] = [];
+    for (let i = 0; i < blobs.length; i++) {
+      if (this.blobUrls[`${this.sessionId}:${blobs[i].hash}`] === undefined) {
+        out.push(blobs[i]);
+      }
+    }
+    return out;
+  }
+
+  private requestEntryAssets(entry: ThreadEntry): void {
+    if (!this.online) return;
+    if (entry.tool?.digested === true) {
+      this.onHydrateEntry(entry.id);
+    }
+    const blobs = entry.tool?.imageBlobs ?? [];
+    for (let i = 0; i < blobs.length; i++) {
+      if (this.blobUrls[`${this.sessionId}:${blobs[i].hash}`] === undefined) {
+        this.onEnsureBlob(blobs[i].hash);
+      }
+    }
   }
 
   private title(entry: ThreadEntry): string {
@@ -225,10 +272,30 @@ export struct WorkLine {
         (diff: DiffFile) => {
           DiffBlock({ diff, palette: this.palette, textSizeIndex: this.textSizeIndex });
         }, (diff: DiffFile, idx: number): string => `${idx}:${diff.path}:${diff.added}:${diff.removed}`);
-      ForEach(entry.tool?.images ?? [], (source: string, index: number) => {
+      if (entry.tool?.digested === true) {
+        Row({ space: 8 }) {
+          if (this.online) {
+            TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 16 });
+            Text(this.language === 'zh-CN' ? '正在加载完整内容…' : 'Loading full output…')
+              .fontSize(scaledFont(12.5, this.textSizeIndex)).fontColor(this.palette.threadMuted);
+          } else {
+            Text(this.language === 'zh-CN' ? '联网后可查看完整内容' : 'Connect to load full output')
+              .fontSize(scaledFont(12.5, this.textSizeIndex)).fontColor(this.palette.threadMuted);
+          }
+        }.padding({ top: 4, bottom: 4 });
+      }
+      ForEach(this.resolvedToolImages(entry), (source: string, index: number) => {
         Image(source).width('100%').constraintSize({ maxHeight: 260 }).objectFit(ImageFit.Contain).borderRadius(8)
           .alt('').accessibilityText(this.language === 'zh-CN' ? '工具输出图片' : 'Tool output image');
-      }, (_source: string, index: number): string => String(index));
+      }, (_source: string, index: number): string => `${this.blobsRevision}:${index}`);
+      ForEach(this.pendingToolBlobs(entry), (ref: ImageBlobRef) => {
+        Row({ space: 8 }) {
+          TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 14 });
+          Text(this.language === 'zh-CN' ? '正在加载图片…' : 'Loading image…')
+            .fontSize(scaledFont(12, this.textSizeIndex)).fontColor(this.palette.threadMuted);
+        }.padding(8).borderRadius(8).backgroundColor(this.palette.card)
+          .onAppear((): void => { if (this.online) this.onEnsureBlob(ref.hash); });
+      }, (ref: ImageBlobRef): string => ref.hash);
     }.alignItems(HorizontalAlign.Start).width('100%').padding(9).backgroundColor(this.palette.subtle).borderRadius(12);
   }
 
@@ -263,7 +330,11 @@ export struct WorkLine {
           this.entries[0].memoryWrite?.layer === 'bot') {
           this.onOpenBotMemory();
         } else {
+          const opening = !this.expandedKeys.includes(this.keyId);
           this.onToggle(this.keyId);
+          if (opening && this.entries.length === 1) {
+            this.requestEntryAssets(this.entries[0]);
+          }
         }
       });
 
@@ -282,7 +353,11 @@ export struct WorkLine {
                   if (item.item.kind === 'memory' && item.item.memoryWrite?.layer === 'bot') {
                     this.onOpenBotMemory();
                   } else {
+                    const opening = !this.expandedKeys.includes(item.item.id);
                     this.onToggle(item.item.id);
+                    if (opening) {
+                      this.requestEntryAssets(item.item);
+                    }
                   }
                 });
                 if (this.expandedKeys.includes(item.item.id)) this.Detail(item.item);

@@ -302,7 +302,7 @@ test('uploads use the welcome bytes feature and leave the hello download feature
   for (const features of [undefined, [], 'bytes', ['bytes']]) {
     const f = await fixture(t, () => ({ features }));
     assert.equal(f.link.carriesBytes, Array.isArray(features) && features.includes('bytes'));
-    assert.deepEqual(f.rounds[0].hello.features, ['tool-output-append']);
+    assert.deepEqual(f.rounds[0].hello.features, ['image-refs', 'tool-digests', 'tool-output-append', 'response-stream']);
     if (!f.link.carriesBytes) {
       await assert.rejects(f.link.send(attachment(10), new Uint8Array(1)), /does not support byte uploads/);
       assert.equal(f.rounds[0].messages.some(message => message.type === 'stream.open'), false);

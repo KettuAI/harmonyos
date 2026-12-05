@@ -99,6 +99,18 @@ export class HostLink {
     return this.welcomed && this.connection?.accountAttachSupported === true;
   }
 
+  get loadSupported(): boolean {
+    return this.welcomed && this.connection?.loadSupported === true;
+  }
+
+  get sessionListDeltaSupported(): boolean {
+    return this.welcomed && this.connection?.sessionListDeltaSupported === true;
+  }
+
+  get welcomeFeatures(): string[] {
+    return this.welcomed && this.connection !== null ? this.connection.welcomeFeatures : [];
+  }
+
   /** A fire-and-forget channel message with no request lifecycle (e.g. `relay.prefer`).
    * Nothing is retransmitted across reconnects; the caller decides when to resend. */
   async sendControl(raw: string): Promise<void> {
@@ -790,6 +802,11 @@ export class HostLink {
       host.relay.own = update.own === null ? undefined : { url: update.own.url, pin: update.own.pin ?? undefined };
       // AppStore adopts hostOwn RTTs and notifies relayRegionsChanged() once timed; also schedule 3s compare on relay.
       compareDelay = host.route === 'relay' ? 3000 : null;
+    } else if (message.type === 'host.renamed') {
+      const nextName = message.name;
+      if (typeof nextName !== 'string' || nextName.length === 0 || nextName.length > 256) return;
+      host.name = nextName;
+      compareDelay = null;
     } else {
       return;
     }
