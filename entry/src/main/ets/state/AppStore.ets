@@ -147,15 +147,15 @@ import type { HeldMessage, SessionDraft } from './DraftStore';
 import type { OptimisticReceipt } from './OptimisticSend';
 import type { DeviceCache } from './DeviceCache';
 import {
-  APPEARANCE_KEY_LANGUAGE, APPEARANCE_KEY_REDUCE_MOTION, APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM,
-  APPEARANCE_KEY_TEXT_SIZE_INDEX, APPEARANCE_KEY_THEME, loadAppearancePrefs, loadHomeFolds,
-  writeAppearancePref, writeHomeFolds,
+  APPEARANCE_KEY_LANGUAGE, APPEARANCE_KEY_PLAN_LIMIT_MODE, APPEARANCE_KEY_REDUCE_MOTION,
+  APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM, APPEARANCE_KEY_TEXT_SIZE_INDEX, APPEARANCE_KEY_THEME,
+  loadAppearancePrefs, loadHomeFolds, writeAppearancePref, writeHomeFolds,
 } from './AppearancePrefs';
 import { TEXT_SCALE_STEPS, setTextSizePinned } from '../theme/Typography';
 import { UsageFeed } from './UsageFeed';
 import { UsageLimitsFeed } from './UsageLimitsFeed';
 import type { UsageLimitsFeedState, UsageLimitsSpendCode } from './UsageLimitsFeed';
-import type { UsageLimitsCards, UsageLimitsHost } from './UsageLimitsModel';
+import type { PlanLimitDisplayMode, UsageLimitsCards, UsageLimitsHost } from './UsageLimitsModel';
 import { UsageCalendar } from './UsageCalendar';
 import type { UsageHost, UsageRange, UsageScope, UsageState } from './UsageTypes';
 import { i18n } from '@kit.LocalizationKit';
@@ -274,6 +274,7 @@ export class AppStore {
   textSizeIndex: number = 2;
   textSizeFollowsSystem: boolean = true;
   reduceMotion: boolean = false;
+  planLimitDisplayMode: PlanLimitDisplayMode = 'used';
   relayUrl: string = RELAY_URL;
 
   hosts: HostSummary[] = [];
@@ -430,6 +431,8 @@ export class AppStore {
   private usageFeed: UsageFeed | null = null;
   private usageLimitsFeed: UsageLimitsFeed | null = null;
   private usageHostId: string | undefined;
+  private usageAllHosts: boolean = false;
+  private hostEventListeners: Map<string, Set<(event: Record<string, Object>) => void>> = new Map();
   private pendingPair: LiveHost | null = null;
   private pendingAccountPair: AccountPairing | null = null;
   private pairingGeneration: number = 0;
@@ -472,6 +475,7 @@ export class AppStore {
   deviceCache: DeviceCache | null = null;
 
   private usageHosts(): UsageHost[] {
+    if (this.usageAllHosts) return this.allUsageHosts();
     const selected = this.usageHostId ?? this.selectedHostId;
     return this.allUsageHosts().filter((host: UsageHost): boolean => selected === null || host.id === selected);
   }
@@ -507,8 +511,19 @@ export class AppStore {
     }
   }
 
-  openUsage(hostId?: string): void {
-    this.usageHostId = hostId;
+  /** Ensures agent plan-limit readings across all paired computers are hydrated (e.g. for Settings). */
+  ensureLimitsLoaded(): void {
+    const limitsFeed = this.ensureUsageLimitsFeed();
+    const all = this.allUsageHosts();
+    limitsFeed.updateHosts(all, all.map((host: UsageHost): string => host.id));
+    for (const host of all) {
+      if (host.online) limitsFeed.ensureHostAgents(host.id);
+    }
+  }
+
+  openUsage(hostId?: string, allHosts: boolean = false): void {
+    this.usageAllHosts = allHosts;
+    this.usageHostId = allHosts ? undefined : hostId;
     if (this.usageFeed === null) {
       this.usageFeed = new UsageFeed(
         (id: string, method: string, params: Object | null): Promise<Object | null> => this.requestHost(id, method, params),
@@ -522,7 +537,17 @@ export class AppStore {
     limitsFeed.open(this.allUsageHosts(), this.usageHosts().map((host: UsageHost): string => host.id));
   }
 
-  closeUsage(): void { this.usageFeed?.close(); this.usageLimitsFeed?.close(); }
+  setUsageScopeHost(hostId: string | null): void {
+    this.usageAllHosts = hostId === null;
+    this.usageHostId = hostId ?? undefined;
+    this.updateUsageHosts();
+  }
+
+  closeUsage(): void {
+    this.usageAllHosts = false;
+    this.usageFeed?.close();
+    this.usageLimitsFeed?.close();
+  }
   updateUsageHosts(): void {
     this.usageFeed?.updateHosts(this.usageHosts(), this.allUsageHosts());
     this.usageLimitsFeed?.updateHosts(this.allUsageHosts(), this.usageHosts().map((host: UsageHost): string => host.id));
@@ -540,6 +565,36 @@ export class AppStore {
   async spendUsageReset(hostId: string, agentId: string, creditId: string, requestId: string): Promise<UsageLimitsSpendCode> {
     if (this.usageLimitsFeed === null) throw new Error('Usage is closed');
     return this.usageLimitsFeed.spendReset(hostId, agentId, creditId, requestId);
+  }
+
+  subscribeHostEvent(hostId: string, listener: (event: Record<string, Object>) => void): () => void {
+    let set = this.hostEventListeners.get(hostId);
+    if (set === undefined) {
+      set = new Set<(event: Record<string, Object>) => void>();
+      this.hostEventListeners.set(hostId, set);
+    }
+    set.add(listener);
+    return (): void => {
+      const current = this.hostEventListeners.get(hostId);
+      if (current !== undefined) {
+        current.delete(listener);
+        if (current.size === 0) {
+          this.hostEventListeners.delete(hostId);
+        }
+      }
+    };
+  }
+
+  private dispatchHostEvent(hostId: string, event: Record<string, Object>): void {
+    const set = this.hostEventListeners.get(hostId);
+    if (set === undefined) return;
+    set.forEach((fn: (ev: Record<string, Object>) => void): void => {
+      try {
+        fn(event);
+      } catch {
+        // Listener failures must not break host message processing.
+      }
+    });
   }
 
   async requestHost(hostId: string, method: string, params: Object | null = null): Promise<Object | null> {
@@ -593,6 +648,9 @@ export class AppStore {
       Math.max(0, Math.min(steps - 1, Math.round(prefs.textSizeIndex)));
     this.textSizeFollowsSystem = prefs.textSizeFollowsSystem;
     this.reduceMotion = prefs.reduceMotion;
+    if (prefs.planLimitDisplayMode === 'used' || prefs.planLimitDisplayMode === 'left') {
+      this.planLimitDisplayMode = prefs.planLimitDisplayMode;
+    }
     setTextSizePinned(!prefs.textSizeFollowsSystem);
     const savedFolds = loadHomeFolds();
     this.homeFolds = savedFolds;
@@ -823,6 +881,11 @@ export class AppStore {
   setReduceMotion(on: boolean): void {
     this.reduceMotion = on;
     writeAppearancePref(APPEARANCE_KEY_REDUCE_MOTION, on);
+  }
+
+  setPlanLimitDisplayMode(mode: PlanLimitDisplayMode): void {
+    this.planLimitDisplayMode = mode;
+    writeAppearancePref(APPEARANCE_KEY_PLAN_LIMIT_MODE, mode);
   }
 
   subSessionIndex(): SubSessionIndex {
@@ -3983,6 +4046,7 @@ export class AppStore {
         const value = JSON.parse(raw) as Record<string, Object>;
         if (this.usageFeed?.receive(id, value)) return;
         this.usageLimitsFeed?.receive(id, value);
+        this.dispatchHostEvent(id, value);
         if (value['type'] === 'relay.own') {
           const relayHostId = this.savedHosts.get(id)?.relay?.id;
           if (relayHostId !== undefined) {

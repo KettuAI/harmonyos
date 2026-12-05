@@ -13,6 +13,7 @@ export const APPEARANCE_KEY_TEXT_SIZE_INDEX: string = 'textSizeIndex';
 export const APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM: string = 'textSizeFollowsSystem';
 export const APPEARANCE_KEY_REDUCE_MOTION: string = 'reduceMotion';
 export const APPEARANCE_KEY_HOME_FOLDS: string = 'homeFolds';
+export const APPEARANCE_KEY_PLAN_LIMIT_MODE: string = 'planLimitDisplayMode';
 
 export interface AppearancePreferences {
   theme: string;
@@ -20,6 +21,7 @@ export interface AppearancePreferences {
   textSizeIndex: number;
   textSizeFollowsSystem: boolean;
   reduceMotion: boolean;
+  planLimitDisplayMode: string;
 }
 
 const DEFAULT_PREFS: AppearancePreferences = {
@@ -28,6 +30,7 @@ const DEFAULT_PREFS: AppearancePreferences = {
   textSizeIndex: 2,
   textSizeFollowsSystem: true,
   reduceMotion: false,
+  planLimitDisplayMode: 'used',
 };
 
 let storage: preferences.Preferences | undefined;
@@ -50,6 +53,7 @@ export function loadAppearancePrefs(): AppearancePreferences {
     textSizeIndex: readNumber(APPEARANCE_KEY_TEXT_SIZE_INDEX, DEFAULT_PREFS.textSizeIndex),
     textSizeFollowsSystem: readBoolean(APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM, DEFAULT_PREFS.textSizeFollowsSystem),
     reduceMotion: readBoolean(APPEARANCE_KEY_REDUCE_MOTION, DEFAULT_PREFS.reduceMotion),
+    planLimitDisplayMode: readString(APPEARANCE_KEY_PLAN_LIMIT_MODE, DEFAULT_PREFS.planLimitDisplayMode),
   };
 }
 

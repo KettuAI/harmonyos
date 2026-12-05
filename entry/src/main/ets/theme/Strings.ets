@@ -275,6 +275,9 @@ export interface KettuStrings {
   youStarAccent: string;
   youStarButton: string;
   youComputers: string;
+  youOnYourComputers: string;
+  youMarketplace: string;
+  youRoutinesOn: string;
   youAddComputer: string;
   youThisDevice: string;
   youName: string;
@@ -818,6 +821,9 @@ const EN_STRINGS: KettuStrings = {
   youStarAccent: 'give it a star.',
   youStarButton: 'Star Kettu on GitHub',
   youComputers: 'Computers',
+  youOnYourComputers: 'On your computers',
+  youMarketplace: 'Marketplace',
+  youRoutinesOn: '%d on',
   youAddComputer: 'Add a computer…',
   youThisDevice: 'This device',
   youName: 'Name',
@@ -1359,6 +1365,9 @@ const ZH_STRINGS: KettuStrings = {
   youStarAccent: '点一颗 Star。',
   youStarButton: '在 GitHub 上 Star Kettu',
   youComputers: '电脑',
+  youOnYourComputers: '你的电脑上',
+  youMarketplace: '市场',
+  youRoutinesOn: '%d 个开着',
   youAddComputer: '添加电脑…',
   youThisDevice: '这台设备',
   youName: '名称',

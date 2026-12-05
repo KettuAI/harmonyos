@@ -44,3 +44,6 @@ export * from './model/ArtifactPaper';
 export * from './model/SessionMenuModel';
 export * from './model/PairingRequestQueue';
 export * from './model/ConnectionUiModel';
+export * from './model/MarketModels';
+export * from './protocol/MarketProtocol';
+export * from './model/MarketStore';

@@ -1,8 +1,8 @@
 import type { HostSummary } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { UsageHostState, UsagePage, UsageState } from '../state/UsageTypes';
-import type { UsageLimitsCard, UsageLimitsFullest } from '../state/UsageLimitsModel';
-import { refreshUsageLimits, usageLimitsFullest, usageLimitsLength, usageLimitsTitle } from '../state/UsageLimitsModel';
+import type { PlanLimitDisplayMode, UsageLimitsCard, UsageLimitsFullest } from '../state/UsageLimitsModel';
+import { refreshUsageLimits, usageLimitsFullest, usageLimitsLength, usageLimitsShownPercent, usageLimitsTitle } from '../state/UsageLimitsModel';
 import { usageLimitsFullestLine } from '../state/UsageLimitsFormat';
 import { UsageLimitsRings } from '../components/UsageLimitsRings';
 import { AgentBubble } from '../components/AgentMark';
@@ -27,8 +27,10 @@ export struct UsageTabView {
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
   @Prop bottomSpace: number = 96;
+  @Prop allHosts: boolean = false;
   @Prop @Watch('refresh') refreshRequest: number = 0;
   @State selection: UsageFilterSelection = loadUsageFilterSelection();
+  @State private localHostId: string = '';
   onDockScroll: (delta: number, atTop: boolean) => void = () => {};
   onBusy: (busy: boolean) => void = () => {};
   private scroller: Scroller = new Scroller();
@@ -43,7 +45,8 @@ export struct UsageTabView {
 
   aboutToAppear(): void {
     this.mounted = true;
-    this.store.openUsage();
+    this.localHostId = '';
+    this.store.openUsage(undefined, this.allHosts);
   }
 
   aboutToDisappear(): void {
@@ -70,8 +73,13 @@ export struct UsageTabView {
   }
 
   private selectHost(id: string): void {
-    this.store.selectedHostId = id || null;
-    this.store.updateUsageHosts();
+    if (this.allHosts) {
+      this.localHostId = id;
+      this.store.setUsageScopeHost(id || null);
+    } else {
+      this.store.selectedHostId = id || null;
+      this.store.updateUsageHosts();
+    }
   }
 
   private change(range: UsageRange, scope: UsageScope, metric: UsageMetric, agentId: string): void {
@@ -230,7 +238,8 @@ export struct UsageTabView {
     UsageFilters({
       palette: this.palette, language: this.strings.language, textSizeIndex: this.store.textSizeIndex,
       isDark: this.palette.app === '#141416', range: this.selection.range, scope: this.selection.scope,
-      metric: this.selection.metric, agentId: this.selection.agentId, hostId: this.store.selectedHostId ?? '',
+      metric: this.selection.metric, agentId: this.selection.agentId,
+      hostId: this.allHosts ? this.localHostId : (this.store.selectedHostId ?? ''),
       hosts: this.hostOptions(this.store.usage!), agents: this.agentOptions(this.store.usage!.page),
       allHostsValue: this.allHostsValue(this.store.usage!), allAgentsValue: this.allAgentsValue(this.store.usage!.page),
       fromComputer: this.store.usage!.status?.fromComputer === true, firstUsage: this.store.usage!.page?.summary.first ?? null,
@@ -258,6 +267,8 @@ export struct UsageTabView {
     UsageLimitsSection({ cards: this.store.usageLimits.cards, unreported: this.store.usageLimits.unreported,
       palette: this.palette, language: this.strings.language, textSizeIndex: this.store.textSizeIndex,
       isDark: this.palette.app === '#141416', now: Date.now(),
+      displayMode: this.store.planLimitDisplayMode,
+      onChangeDisplayMode: (mode: PlanLimitDisplayMode) => { this.store.setPlanLimitDisplayMode(mode); },
       onOpenCard: (card: UsageLimitsCard) => {
         this.accountKey = card.key; this.accountRefreshFailed = false; this.accountOpen = true;
       },
@@ -272,6 +283,8 @@ export struct UsageTabView {
     UsageLimitsAccountPage({ card: this.card(this.accountKey), title: this.cardTitle(this.accountKey), palette: this.palette,
       language: this.strings.language, textSizeIndex: this.store.textSizeIndex, isDark: this.palette.app === '#141416',
       today: this.cardToday(), refreshing: this.accountBusy, refreshFailed: this.accountRefreshFailed,
+      displayMode: this.store.planLimitDisplayMode,
+      onChangeDisplayMode: (mode: PlanLimitDisplayMode) => { this.store.setPlanLimitDisplayMode(mode); },
       onBack: () => { this.accountOpen = false; }, onRefresh: () => { void this.refreshAccount(); },
       onOpenUsage: (host: string, agent: string) => {
         this.selectHost(host); this.change(this.selection.range, this.selection.scope, this.selection.metric, agent);
@@ -351,7 +364,8 @@ export struct UsageTabView {
         .width('100%').padding({ left: 4, right: 4, top: 8 });
       if (usageLimitsFullest(this.store.usageLimits.cards, Date.now())) {
         UsagePlanHeadline({ fullest: usageLimitsFullest(this.store.usageLimits.cards, Date.now())!, palette: this.palette,
-          language: this.strings.language, textSizeIndex: this.store.textSizeIndex });
+          language: this.strings.language, textSizeIndex: this.store.textSizeIndex,
+          displayMode: this.store.planLimitDisplayMode });
       }
       this.Notices();
       this.Limits();
@@ -400,24 +414,42 @@ struct UsagePlanHeadline {
   @Prop palette: ThemePalette;
   @Prop language: string;
   @Prop textSizeIndex: number;
+  @Prop displayMode: PlanLimitDisplayMode = 'used';
+
+  private verb(): string {
+    if (this.displayMode === 'left') {
+      return this.language === 'zh-CN' ? ' 剩余' : ' has';
+    }
+    return this.language === 'zh-CN' ? ' 已用' : ' is at';
+  }
 
   private period(): string {
     const window = this.fullest.window;
     const weekly = usageLimitsLength(window.limit.window) === 604800000;
-    const percent = (window.reached ? 100 : window.percent) + '%';
-    return this.language === 'zh-CN' ? (weekly ? '本周限额的 ' : '限额的 ') + percent :
-      percent + (weekly ? ' of its week' : ' of its limit');
+    const percent = usageLimitsShownPercent(window, this.displayMode) + '%';
+    if (this.language === 'zh-CN') {
+      return (weekly ? '本周限额的 ' : '限额的 ') + percent;
+    }
+    if (this.displayMode === 'left') {
+      return percent + (weekly ? ' left of its week' : ' left of its limit');
+    }
+    return percent + (weekly ? ' of its week' : ' of its limit');
   }
 
   build() {
     Row({ space: 5 }) {
       AgentBubble({ agentId: this.fullest.card.agentId, agentName: this.fullest.title, isDark: this.palette.app === '#141416',
         bubbleColor: '#00000000', bubbleSize: 20 });
-      Text(this.fullest.title + (this.language === 'zh-CN' ? ' 已用' : ' is at')).fontSize(scaledFont(15, this.textSizeIndex))
+      Text(this.fullest.title + this.verb()).fontSize(scaledFont(15, this.textSizeIndex))
         .fontColor(this.palette.ink2).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1);
-      UsageLimitsRings({ windows: [this.fullest.window], palette: this.palette, ringSize: 15 });
+      UsageLimitsRings({
+        windows: [this.fullest.window],
+        palette: this.palette,
+        ringSize: 15,
+        showRemaining: this.displayMode === 'left',
+      });
       Text(this.period()).fontSize(scaledFont(15, this.textSizeIndex)).fontColor(this.palette.ink).fontWeight(500);
     }.width('100%').padding({ left: 4, top: 6 }).accessibilityGroup(true)
-      .accessibilityText(usageLimitsFullestLine(this.fullest, this.language))
+      .accessibilityText(usageLimitsFullestLine(this.fullest, this.language, this.displayMode))
   }
 }

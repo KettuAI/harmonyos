@@ -53,7 +53,7 @@ import { SessionDetailPage } from './SessionDetailPage';
 import { SettingsPage, YouSubPage } from './SettingsPage';
 import { UsageTabView } from './UsageTabView';
 import { GlobalSearchPage } from './GlobalSearchPage';
-import { SearchMarketplace } from './SearchMarketplace';
+import { MarketplacePage } from './MarketplacePage';
 import { WelcomeView } from './WelcomeView';
 
 type OverlayRoute =
@@ -62,8 +62,10 @@ type OverlayRoute =
   | 'session'
   | 'bot'
   | 'bots'
+  | 'routines'
   | 'routine'
   | 'newRoutine'
+  | 'usage'
   | 'hosts'
   | 'settings'
   | 'create'
@@ -115,15 +117,22 @@ struct Index {
   @State @Watch('syncActiveMainTab') currentTab: number = 0;
   @State usageRefresh: number = 0;
   @State usageBusy: boolean = false;
+  @State pushedUsageRefresh: number = 0;
+  @State pushedUsageBusy: boolean = false;
   @State overlayRoute: OverlayRoute = 'none';
   @State searchEntryId: string = '';
   @State marketHost: string = '';
+  @State marketReturnRoute: 'settings' | 'search' = 'search';
+  @State marketSubDepth: number = 0;
+  @State marketBackSignal: number = 0;
   // Session detail reached from the Overview, a Project page, a Bot, or a Routine returns there instead of the home shell.
   @State returnToOverview: boolean = false;
   @State returnToBot: boolean = false;
   @State returnToBotsList: boolean = false;
   @State returnToProject: boolean = false;
   @State returnToRoutine: boolean = false;
+  @State returnToSettings: boolean = false;
+  @State returnToRoutinesOverlay: boolean = false;
   // Active project page target (used as full-screen route on phone, sidebar drill-in on split layout).
   @State activeProjectHostId: string = '';
   @State activeProjectPath: string = '';
@@ -212,7 +221,11 @@ struct Index {
       return true;
     }
     if (this.overlayRoute === 'market') {
-      this.overlayRoute = 'search';
+      if (this.marketSubDepth > 0) {
+        this.marketBackSignal++;
+      } else {
+        this.overlayRoute = this.marketReturnRoute;
+      }
       return true;
     }
     if ((this.overlayRoute === 'session' || (this.isSplitLayout() && this.overlayRoute === 'none')) &&
@@ -250,6 +263,14 @@ struct Index {
       this.overlayRoute = 'routine';
       return true;
     }
+    if (this.overlayRoute === 'session' && this.returnToRoutinesOverlay) {
+      this.returnToRoutinesOverlay = false;
+      this.activeRoutineRun = undefined;
+      this.sessionStack = [];
+      this.store.closeSession();
+      this.overlayRoute = 'routines';
+      return true;
+    }
     if (this.overlayRoute === 'create' && this.returnToProject) {
       this.returnToProject = false;
       this.clearCreateTarget();
@@ -267,6 +288,21 @@ struct Index {
       this.activeBotHostId = '';
       this.activeBotId = '';
       this.overlayRoute = 'bots';
+      return true;
+    }
+    if ((this.overlayRoute === 'routine' || this.overlayRoute === 'newRoutine') && this.returnToRoutinesOverlay) {
+      this.returnToRoutinesOverlay = false;
+      this.activeRoutineHostId = '';
+      this.activeRoutineId = '';
+      this.newRoutineExampleId = '';
+      this.overlayRoute = 'routines';
+      return true;
+    }
+    if ((this.overlayRoute === 'bots' || this.overlayRoute === 'routines' ||
+      this.overlayRoute === 'usage' || this.overlayRoute === 'hosts') && this.returnToSettings) {
+      this.returnToSettings = false;
+      this.hostsRemoteAccessHostId = '';
+      this.overlayRoute = 'settings';
       return true;
     }
     if (this.isSplitLayout() && this.overlayRoute === 'none' && this.activeProjectHostId.length > 0) {
@@ -312,6 +348,8 @@ struct Index {
 
   private openSettings(): void {
     this.settingsSubPage = 'none';
+    this.returnToSettings = false;
+    this.returnToRoutinesOverlay = false;
     this.overlayRoute = 'settings';
   }
 
@@ -462,10 +500,10 @@ struct Index {
     return this.store.hosts.some((h: HostSummary) => this.store.isHostConnected(h.id));
   }
 
-  private routinesEmptyForScope(): boolean {
+  private routinesEmptyForScope(allHosts: boolean = false): boolean {
     const _rev = this.store.routinesRevision;
     void _rev;
-    const only = this.store.selectedHostId;
+    const only = allHosts ? null : this.store.selectedHostId;
     const hosts = only !== null
       ? this.store.hosts.filter((h: HostSummary): boolean => h.id === only)
       : this.store.hosts;
@@ -592,13 +630,29 @@ struct Index {
             if (this.store.hosts.length > 0) this.overlayRoute = 'create';
             else { this.overlayRoute = 'none'; this.store.openPairingSheet(); }
           },
-          onMarket: (hostId: string) => { this.marketHost = hostId; this.overlayRoute = 'market'; },
+          onMarket: (hostId: string) => {
+            this.marketHost = hostId;
+            this.marketReturnRoute = 'search';
+            this.marketSubDepth = 0;
+            this.overlayRoute = 'market';
+          },
           onSettings: (sub: YouSubPage) => { this.settingsSubPage = sub; this.overlayRoute = 'settings'; },
           onRoutine: (hostId: string, routineId: string) => { this.openRoutine(hostId, routineId); },
         });
       } else if (this.overlayRoute === 'market') {
-        SearchMarketplace({ store: this.store, palette: this.palette(), strings: this.strings(),
-          hostId: this.marketHost, onBack: () => { this.overlayRoute = 'search'; } });
+        MarketplacePage({
+          store: this.store,
+          palette: this.palette(),
+          strings: this.strings(),
+          isDark: this.isDark(),
+          initialHostId: this.marketHost,
+          subDepth: $marketSubDepth,
+          backSignal: this.marketBackSignal,
+          onBack: () => {
+            this.marketSubDepth = 0;
+            this.overlayRoute = this.marketReturnRoute;
+          },
+        });
       } else if (this.overlayRoute === 'create') {
         NewSessionPage({
           hosts: this.store.hosts, store: this.store, palette: this.palette(), strings: this.strings(),
@@ -651,7 +705,12 @@ struct Index {
           remoteAccessHostId: $hostsRemoteAccessHostId,
           onBack: () => {
             this.hostsRemoteAccessHostId = '';
-            this.overlayRoute = 'none';
+            if (this.returnToSettings) {
+              this.returnToSettings = false;
+              this.overlayRoute = 'settings';
+            } else {
+              this.overlayRoute = 'none';
+            }
           },
         });
       } else if (this.overlayRoute === 'overview') {
@@ -689,11 +748,29 @@ struct Index {
             this.overlayRoute = 'none';
           },
           onOpenHosts: () => {
+            this.returnToSettings = true;
             this.hostsRemoteAccessHostId = '';
             this.overlayRoute = 'hosts';
           },
           onOpenBots: () => {
+            this.returnToSettings = true;
+            this.returnToBotsList = false;
             this.overlayRoute = 'bots';
+          },
+          onOpenMarketplace: (hostId: string) => {
+            this.marketHost = hostId;
+            this.marketReturnRoute = 'settings';
+            this.marketSubDepth = 0;
+            this.overlayRoute = 'market';
+          },
+          onOpenRoutines: () => {
+            this.returnToSettings = true;
+            this.returnToRoutinesOverlay = false;
+            this.overlayRoute = 'routines';
+          },
+          onOpenUsage: () => {
+            this.returnToSettings = true;
+            this.overlayRoute = 'usage';
           },
           onAddComputer: () => {
             this.store.openPairingSheet();
@@ -720,7 +797,12 @@ struct Index {
               }],
             } : undefined,
             onBack: () => {
-              this.overlayRoute = 'none';
+              if (this.returnToSettings) {
+                this.returnToSettings = false;
+                this.overlayRoute = 'settings';
+              } else {
+                this.overlayRoute = 'none';
+              }
             },
           });
           BotsTabView({
@@ -729,6 +811,7 @@ struct Index {
             strings: this.strings(),
             isDark: this.isDark(),
             bottomSpace: 28,
+            allHosts: this.returnToSettings,
             createTrigger: this.botCreateTrigger,
             onOpenBot: (hostId: string, botId: string) => {
               this.returnToBotsList = true;
@@ -736,6 +819,108 @@ struct Index {
             },
             onOpenSession: (fullSessionId: string) => {
               this.openStandaloneSession(fullSessionId);
+            },
+          })
+            .layoutWeight(1)
+            .width('100%');
+        }
+        .width('100%')
+        .height('100%')
+        .backgroundColor(this.palette().app);
+      } else if (this.overlayRoute === 'routines') {
+        Column() {
+          PageTitleBar({
+            title: this.strings().tabRoutines,
+            backLabel: this.strings().back,
+            palette: this.palette(),
+            isDark: this.isDark(),
+            textStep: this.store.textSizeIndex,
+            menu: (!this.routinesEmptyForScope(true) && this.hasConnectedHost()) ? {
+              value: [{
+                content: {
+                  icon: $r('sys.symbol.plus'),
+                  label: routineStrings(this.strings().language).newRoutine,
+                  isEnabled: true,
+                  action: () => {
+                    this.returnToRoutinesOverlay = true;
+                    this.openNewRoutine('');
+                  },
+                },
+              }],
+            } : undefined,
+            onBack: () => {
+              if (this.returnToSettings) {
+                this.returnToSettings = false;
+                this.overlayRoute = 'settings';
+              } else {
+                this.overlayRoute = 'none';
+              }
+            },
+          });
+          RoutinesTabView({
+            store: this.store,
+            palette: this.palette(),
+            strings: this.strings(),
+            isDark: this.isDark(),
+            bottomSpace: 28,
+            allHosts: true,
+            onOpenRoutine: (hostId: string, routineId: string) => {
+              this.returnToRoutinesOverlay = true;
+              this.openRoutine(hostId, routineId);
+            },
+            onNewRoutine: (exampleId: string) => {
+              this.returnToRoutinesOverlay = true;
+              this.openNewRoutine(exampleId);
+            },
+            onOpenRun: (ref: RoutineRunRef) => {
+              this.returnToRoutinesOverlay = true;
+              this.openRoutineRun(ref, false);
+            },
+          })
+            .layoutWeight(1)
+            .width('100%');
+        }
+        .width('100%')
+        .height('100%')
+        .backgroundColor(this.palette().app);
+      } else if (this.overlayRoute === 'usage') {
+        Column() {
+          PageTitleBar({
+            title: this.strings().tabUsage,
+            backLabel: this.strings().back,
+            palette: this.palette(),
+            isDark: this.isDark(),
+            textStep: this.store.textSizeIndex,
+            menu: {
+              value: [{
+                content: {
+                  icon: $r('sys.symbol.arrow_clockwise'),
+                  label: this.strings().language === 'zh-CN' ? '刷新用量' : 'Refresh usage',
+                  isEnabled: !this.pushedUsageRefreshing(),
+                  action: () => {
+                    if (!this.pushedUsageRefreshing()) this.pushedUsageRefresh++;
+                  },
+                },
+              }],
+            },
+            onBack: () => {
+              if (this.returnToSettings) {
+                this.returnToSettings = false;
+                this.overlayRoute = 'settings';
+              } else {
+                this.overlayRoute = 'none';
+              }
+            },
+          });
+          UsageTabView({
+            store: this.store,
+            palette: this.palette(),
+            strings: this.strings(),
+            bottomSpace: 28,
+            allHosts: true,
+            refreshRequest: this.pushedUsageRefresh,
+            onBusy: (busy: boolean) => {
+              this.pushedUsageBusy = busy;
             },
           })
             .layoutWeight(1)
@@ -755,7 +940,12 @@ struct Index {
           onBack: () => {
             this.activeRoutineHostId = '';
             this.activeRoutineId = '';
-            this.overlayRoute = 'none';
+            if (this.returnToRoutinesOverlay) {
+              this.returnToRoutinesOverlay = false;
+              this.overlayRoute = 'routines';
+            } else {
+              this.overlayRoute = 'none';
+            }
           },
           onOpenRun: (ref: RoutineRunRef) => {
             this.openRoutineRun(ref, true);
@@ -768,10 +958,15 @@ struct Index {
           strings: this.strings(),
           isDark: this.isDark(),
           exampleId: this.newRoutineExampleId,
-          initialHostId: this.store.selectedHostId ?? '',
+          initialHostId: this.returnToRoutinesOverlay ? '' : (this.store.selectedHostId ?? ''),
           onBack: () => {
             this.newRoutineExampleId = '';
-            this.overlayRoute = 'none';
+            if (this.returnToRoutinesOverlay) {
+              this.returnToRoutinesOverlay = false;
+              this.overlayRoute = 'routines';
+            } else {
+              this.overlayRoute = 'none';
+            }
           },
           onCreated: (hostId: string, routineId: string) => {
             this.openRoutine(hostId, routineId);
@@ -843,6 +1038,9 @@ struct Index {
             } else if (this.returnToRoutine && this.activeRoutineId.length > 0) {
               this.returnToRoutine = false;
               this.overlayRoute = 'routine';
+            } else if (this.returnToRoutinesOverlay) {
+              this.returnToRoutinesOverlay = false;
+              this.overlayRoute = 'routines';
             } else {
               this.overlayRoute = 'none';
             }
@@ -1119,6 +1317,7 @@ struct Index {
                   this.store.openPairingSheet();
                 },
                 onOpenBots: () => {
+                  this.returnToSettings = false;
                   this.returnToBotsList = false;
                   this.overlayRoute = 'bots';
                   this.setDockExpanded(true);
@@ -1272,6 +1471,10 @@ struct Index {
 
   private usageRefreshing(): boolean {
     return this.usageBusy || this.store.usageLimitsBusy || this.store.usage?.syncing === true;
+  }
+
+  private pushedUsageRefreshing(): boolean {
+    return this.pushedUsageBusy || this.store.usageLimitsBusy || this.store.usage?.syncing === true;
   }
 
   private usageGlass(): BackgroundBlurStyleOptions {

@@ -44,6 +44,7 @@ export struct RoutinesTabView {
   @Prop strings: KettuStrings;
   @Prop isDark: boolean = false;
   @Prop bottomSpace: number = 96;
+  @Prop allHosts: boolean = false;
 
   @State refreshing: boolean = false;
   @State nowTick: number = Date.now();
@@ -74,6 +75,7 @@ export struct RoutinesTabView {
   }
 
   private targetHosts(): HostSummary[] {
+    if (this.allHosts) return this.store.hosts;
     const only = this.store.selectedHostId;
     if (only !== null) {
       const found = this.store.hostById(only);
@@ -211,6 +213,7 @@ export struct RoutinesTabView {
       }
       .width('100%')
       .height('100%')
+      .align(Alignment.Top)
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Spring)
       .onDidScroll((): void => {

@@ -5,16 +5,31 @@
 import { common } from '@kit.AbilityKit';
 import { display, PathShape } from '@kit.ArkUI';
 import { deviceInfo, pasteboard } from '@kit.BasicServicesKit';
-import type { HostSummary } from '@kettu/kit';
-import { parseMarkdown } from '@kettu/kit';
+import type { HostSignal, HostSummary } from '@kettu/kit';
+import {
+  AccountViewState,
+  initialAccountState,
+  parseMarkdown,
+  RELAY_URL,
+  safeOfficialRegionName,
+  sanitizeOfficialRegionLabel,
+} from '@kettu/kit';
 import type { AppStore, LanguagePreference, ThemePreference } from '../state/AppStore';
 import { ACCOUNT_STATE_KEY, accountMessage, accountSession, confirmAccountSignOut, openAccountDevices,
   refreshAccount, signInAccount } from '../state/AccountState';
-import { AccountViewState, initialAccountState } from '@kettu/kit';
 import { artifactCacheRoot, deviceCache, folderSize, linkIconCacheRoot, removeFolder } from '../state/DeviceCacheStore';
 import { formatBytes } from '../state/DeviceCache';
-import { relayRegions, RELAY_REGION_STATE_KEY, RelayRegionSnapshot, emptyRelaySnapshot } from '../state/RelayRegionStore';
+import {
+  emptyRelaySnapshot,
+  RELAY_REGION_STATE_KEY,
+  relayRegions,
+  RelayRegionRow,
+  RelayRegionSnapshot,
+} from '../state/RelayRegionStore';
 import { SECURITY_LOCK_STATE_KEY, SecurityLockSnapshot, emptySecuritySnapshot } from '../state/SecurityLockStore';
+import { usageLimitsFullest } from '../state/UsageLimitsModel';
+import type { UsageLimitsFullest } from '../state/UsageLimitsModel';
+import { usageLimitsYouLine } from '../state/UsageLimitsFormat';
 import { ConnectionSettings } from './ConnectionSettings';
 import { SecuritySettings } from './SecuritySettings';
 import { SYSTEM_FONT_SCALE_KEY } from '../entryability/EntryAbility';
@@ -23,9 +38,12 @@ import { PageTitleBar } from '../components/PageTitleBar';
 import type { KettuStrings } from '../theme/Strings';
 import { textSizeStepName } from '../theme/Strings';
 import { KettuType, MONO_FONT_FAMILY, scaledFont, systemScaleStepIndex, TEXT_SCALE_STEPS } from '../theme/Typography';
+import { ConnectionMark } from '../components/ConnectionMark';
+import { HostIcon } from '../components/HostIcon';
 import { KettuButton } from '../components/KettuControls';
 import { KettuIcon } from '../components/KettuIcon';
 import { MarkdownText } from '../components/MarkdownText';
+import { UsageLimitsRings } from '../components/UsageLimitsRings';
 
 export type YouSubPage = 'none' | 'appearance' | 'language' | 'about' | 'storage' | 'help' | 'connection' | 'security';
 
@@ -78,6 +96,9 @@ export struct SettingsPage {
   onBack: () => void = () => {};
   onOpenHosts: () => void = () => {};
   onOpenBots: () => void = () => {};
+  onOpenMarketplace: (hostId: string) => void = () => {};
+  onOpenRoutines: () => void = () => {};
+  onOpenUsage: () => void = () => {};
   onAddComputer: () => void = () => {};
   @Link subPage: YouSubPage;
   @State editingDeviceName: boolean = false;
@@ -94,12 +115,29 @@ export struct SettingsPage {
   @State refreshingConnection: boolean = false;
   // Measured vp width of a color mode preview, for the System one's diagonal clip path.
   @State previewWidth: number = 0;
+  @State nowTick: number = Date.now();
+  private usageTickTimer: number = -1;
 
   aboutToAppear(): void {
     void refreshAccount(this.isZh() ? 'zh-CN' : 'en');
+    void this.store.refreshRoutines();
+    setTimeout((): void => {
+      this.store.ensureLimitsLoaded();
+    }, 0);
     this.measureStorage();
     this.sliderPos = this.store.textSizeFollowsSystem ?
       systemScaleStepIndex(this.systemFontScale) : this.store.textSizeIndex;
+    this.nowTick = Date.now();
+    this.usageTickTimer = setInterval((): void => {
+      this.nowTick = Date.now();
+    }, 60_000);
+  }
+
+  aboutToDisappear(): void {
+    if (this.usageTickTimer >= 0) {
+      clearInterval(this.usageTickTimer);
+      this.usageTickTimer = -1;
+    }
   }
 
   private isZh(): boolean {
@@ -320,7 +358,17 @@ export struct SettingsPage {
     Column() {
       this.GroupHeader(this.strings.youComputers);
       Column() {
-          this.ComputersRows();
+        this.ComputersRows();
+      }
+      .groupCard();
+    }
+    .width('100%');
+
+    // On your computers (1:1 port of Kettu for iOS YouView "On your computers" section)
+    Column() {
+      this.GroupHeader(this.strings.youOnYourComputers);
+      Column() {
+        this.OnYourComputersRows();
       }
       .groupCard();
     }
@@ -370,71 +418,284 @@ export struct SettingsPage {
     .width('100%');
   }
 
+  private marketHost(): HostSummary | undefined {
+    const selectedId = this.store.selectedHostId;
+    if (selectedId !== null) {
+      const selected = this.store.hostById(selectedId);
+      if (selected !== undefined) return selected;
+    }
+    const connected = this.store.hosts.find((h: HostSummary): boolean => this.store.isHostConnected(h.id));
+    return connected ?? this.store.hosts[0];
+  }
+
+  private hostSignal(host: HostSummary): HostSignal {
+    return host.signal ?? (host.connection === 'offline' ? 'offline' : 'connected');
+  }
+
+  private hostRegionName(row: RelayRegionRow): string {
+    return safeOfficialRegionName(
+      row.name,
+      row.names,
+      this.strings.language,
+      row.origin,
+      this.strings.connMainRelay,
+      this.strings.hostsRouteOfficialBadge,
+    );
+  }
+
+  private hostReachLabel(host: HostSummary): string {
+    const sig = this.hostSignal(host);
+    if (host.connection === 'direct') {
+      return this.strings.connLan;
+    }
+    if (host.connection === 'relay') {
+      const origin = host.relayOrigin ?? '';
+      if (origin.length > 0 && this.relaySnapshot.ownRows.some((row: RelayRegionRow): boolean => row.origin === origin)) {
+        return this.strings.hostsRouteOwnBadge;
+      }
+      if (origin.length > 0) {
+        if (origin === RELAY_URL) {
+          return this.strings.hostsRouteOfficialRegionBadge.replace('%s', this.strings.connMainRelay);
+        }
+        for (const row of this.relaySnapshot.rows) {
+          if (row.state !== 'own' && row.origin === origin) {
+            return this.strings.hostsRouteOfficialRegionBadge.replace('%s', this.hostRegionName(row));
+          }
+        }
+      }
+      const cleanRegion = sanitizeOfficialRegionLabel(host.relayRegion, '');
+      if (cleanRegion.length > 0) {
+        return this.strings.hostsRouteOfficialRegionBadge.replace('%s', cleanRegion);
+      }
+      return this.strings.hostsRouteOfficialBadge;
+    }
+    if (sig === 'connecting' || sig === 'reconnecting') {
+      return this.strings.connReconnecting;
+    }
+    if (sig === 'unreachable') {
+      return this.strings.hostsCantConnect;
+    }
+    return this.strings.connectionOffline;
+  }
+
+  /** Total active routines across connected hosts once loaded, or -1 if none loaded yet. */
+  private routinesOnCount(): number {
+    const _rev = this.store.routinesRevision;
+    void _rev;
+    let found = false;
+    let total = 0;
+    for (let i = 0; i < this.store.hosts.length; i++) {
+      const host = this.store.hosts[i];
+      if (!this.store.isHostConnected(host.id)) continue;
+      const list = this.store.routinesForHost(host.id);
+      if (list === undefined) continue;
+      found = true;
+      for (let j = 0; j < list.length; j++) {
+        if (list[j].state === 'on') total++;
+      }
+    }
+    return found ? total : -1;
+  }
+
+  private youUsageFullest(): UsageLimitsFullest | null {
+    return usageLimitsFullest(this.store.usageLimits.cards, this.nowTick);
+  }
+
   @Builder
   private ComputersRows() {
     ForEach(this.store.hosts, (host: HostSummary) => {
-      Row({ space: 12 }) {
+      Row({ space: 10 }) {
         Stack() {
-          KettuIcon({
-            icon: 'computer',
-            iconSize: 20,
-            tint: host.connection === 'offline' ? this.palette.ink3 : this.palette.ink,
+          HostIcon({
+            platform: host.platform ?? '',
+            iconSize: 19,
+            tint: host.connection === 'offline' ? this.palette.ink3 : this.palette.iconInk,
           });
         }
         .width(24);
         Text(host.name)
           .fontSize(scaledFont(16, this.store.textSizeIndex))
+          .minFontSize(scaledFont(13.5, this.store.textSizeIndex))
+          .maxFontSize(scaledFont(16, this.store.textSizeIndex))
           .fontColor(this.palette.ink)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1);
-        Column()
-          .width(7)
-          .height(7)
-          .borderRadius(7 / 2)
-          .backgroundColor(host.connection === 'offline' ? this.palette.faint : this.palette.online);
-        Text(host.connection === 'offline' ? this.strings.connectionOffline
-          : host.connection === 'relay' ? this.strings.youRelay : this.strings.connectionDirect)
-          .fontSize(scaledFont(KettuType.facts.size, this.store.textSizeIndex))
-          .fontColor(this.palette.ink2)
-          .maxLines(1);
+        Row({ space: 5 }) {
+          ConnectionMark({
+            signal: this.hostSignal(host),
+            palette: this.palette,
+            dotSize: 7.5,
+          });
+          Text(this.hostReachLabel(host))
+            .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+            .fontColor(this.palette.ink2)
+            .maxLines(1);
+        }
+        .alignItems(VerticalAlign.Center)
+        .flexShrink(0);
         KettuIcon({ icon: 'chevron-right', iconSize: 16, tint: this.palette.faint });
       }
       .width('100%')
       .padding({ left: 14, right: 14, top: 13, bottom: 13 })
+      .stateStyles({
+        pressed: { .backgroundColor(this.palette.hover) },
+        normal: { .backgroundColor(Color.Transparent) },
+      })
       .onClick(() => {
         this.onOpenHosts();
       });
       this.RowDivider();
-    }, (host: HostSummary) => host.id);
-
-    if (this.store.hosts.length > 0) {
-      this.ItemRow('computer', this.strings.allComputers, `${this.store.hosts.length}`, () => {
-        this.onOpenHosts();
-      });
-      this.RowDivider();
-      this.ItemRow('bot', this.strings.tabBots, `${this.store.bots.length}`, () => {
-        this.onOpenBots();
-      });
-      this.RowDivider();
-    }
+    }, (host: HostSummary) => `${host.id}:${host.name}:${host.platform ?? ''}:${host.connection}:${host.signal ?? ''}:${host.relayOrigin ?? ''}:${host.relayRegion ?? ''}:${this.relaySnapshot.relayOn}:${this.strings.language}`);
 
     Row({ space: 12 }) {
       Stack() {
-        KettuIcon({ icon: 'plus', iconSize: 20, tint: this.palette.control });
+        KettuIcon({ icon: 'plus', iconSize: 20, tint: this.palette.iconInk });
       }
       .width(24);
       Text(this.strings.youAddComputer)
         .fontSize(scaledFont(16, this.store.textSizeIndex))
-        .fontColor(this.palette.control)
+        .fontColor(this.palette.ink)
         .layoutWeight(1);
       KettuIcon({ icon: 'chevron-right', iconSize: 16, tint: this.palette.faint });
     }
     .width('100%')
     .padding({ left: 14, right: 14, top: 13, bottom: 13 })
+    .stateStyles({
+      pressed: { .backgroundColor(this.palette.hover) },
+      normal: { .backgroundColor(Color.Transparent) },
+    })
     .onClick(() => {
       this.onAddComputer();
     });
+  }
+
+  @Builder
+  private OnYourComputersRows() {
+    // Bots row with blue CountBadge matching iOS YouView.swift
+    Row({ space: 12 }) {
+      Stack() {
+        KettuIcon({ icon: 'bot', iconSize: 20, tint: this.palette.iconInk });
+      }
+      .width(24);
+      Text(this.strings.tabBots)
+        .fontSize(scaledFont(16, this.store.textSizeIndex))
+        .fontColor(this.palette.ink)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1);
+      if (this.store.bots.length > 0) {
+        Text(`${this.store.bots.length}`)
+          .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+          .fontWeight(600)
+          .fontColor(Color.White)
+          .padding({ left: 6, right: 6 })
+          .constraintSize({ minWidth: 20, minHeight: 20 })
+          .textAlign(TextAlign.Center)
+          .backgroundColor(this.palette.control)
+          .borderRadius(10);
+      }
+      KettuIcon({ icon: 'chevron-right', iconSize: 16, tint: this.palette.faint });
+    }
+    .width('100%')
+    .padding({ left: 14, right: 14, top: 13, bottom: 13 })
+    .stateStyles({
+      pressed: { .backgroundColor(this.palette.hover) },
+      normal: { .backgroundColor(Color.Transparent) },
+    })
+    .onClick(() => {
+      this.onOpenBots();
+    });
+
+    if (this.marketHost() !== undefined) {
+      this.RowDivider();
+      // Marketplace row
+      this.ItemRow('marketplace', this.strings.youMarketplace, '', () => {
+        const host = this.marketHost();
+        if (host !== undefined) {
+          this.onOpenMarketplace(host.id);
+        }
+      });
+
+      this.RowDivider();
+      // Routines row with active count ("0 个开着" / "0 on") rendered inline for ArkUI V1 reactivity
+      Row({ space: 12 }) {
+        Stack() {
+          KettuIcon({ icon: 'routines', iconSize: 20, tint: this.palette.iconInk });
+        }
+        .width(24);
+        Text(this.strings.tabRoutines)
+          .fontSize(scaledFont(16, this.store.textSizeIndex))
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1);
+        if (this.routinesOnCount() >= 0) {
+          Text(this.strings.youRoutinesOn.replace('%d', `${this.routinesOnCount()}`))
+            .fontSize(scaledFont(14, this.store.textSizeIndex))
+            .fontColor(this.palette.ink2)
+            .maxLines(1)
+            .flexShrink(0);
+        }
+        KettuIcon({ icon: 'chevron-right', iconSize: 16, tint: this.palette.faint });
+      }
+      .width('100%')
+      .padding({ left: 14, right: 14, top: 13, bottom: 13 })
+      .stateStyles({
+        pressed: { .backgroundColor(this.palette.hover) },
+        normal: { .backgroundColor(Color.Transparent) },
+      })
+      .onClick(() => {
+        this.onOpenRoutines();
+      });
+
+      this.RowDivider();
+      // Usage row with fullest plan-limit ring and summary text
+      Row({ space: 10 }) {
+        Stack() {
+          KettuIcon({ icon: 'usage', iconSize: 20, tint: this.palette.iconInk });
+        }
+        .width(24);
+        Text(this.strings.tabUsage)
+          .fontSize(scaledFont(16, this.store.textSizeIndex))
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+          .flexShrink(0);
+        if (this.youUsageFullest() !== null) {
+          Row({ space: 5 }) {
+            UsageLimitsRings({
+              windows: [this.youUsageFullest()!.window],
+              palette: this.palette,
+              ringSize: 15,
+              showRemaining: this.store.planLimitDisplayMode === 'left',
+            });
+            Text(usageLimitsYouLine(this.youUsageFullest(), this.strings.language, this.store.planLimitDisplayMode))
+              .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+              .minFontSize(scaledFont(11.5, this.store.textSizeIndex))
+              .maxFontSize(scaledFont(13.5, this.store.textSizeIndex))
+              .fontColor(this.palette.ink2)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .flexShrink(1);
+          }
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.End)
+          .alignItems(VerticalAlign.Center);
+        } else {
+          Blank().layoutWeight(1);
+        }
+        KettuIcon({ icon: 'chevron-right', iconSize: 16, tint: this.palette.faint });
+      }
+      .width('100%')
+      .padding({ left: 14, right: 14, top: 13, bottom: 13 })
+      .stateStyles({
+        pressed: { .backgroundColor(this.palette.hover) },
+        normal: { .backgroundColor(Color.Transparent) },
+      })
+      .onClick(() => {
+        this.onOpenUsage();
+      });
+    }
   }
 
   @Builder
