@@ -4,6 +4,7 @@
 // `Sharing.swift`, `PluginTypes.swift`, `HostNotifications.swift`).
 // Pure ArkTS-strict TypeScript (no any/unknown, no object spread).
 
+import type { PluginSetting } from './BotModelsV2';
 import type { ComputerUseAllowedApp } from './ComputerUseState';
 
 export type HostKind = 'desktop' | 'daemon' | 'other';
@@ -824,30 +825,12 @@ export interface PluginServer {
   runs: string;
 }
 
-export interface PluginSettingOption {
-  value: string;
-  title: string;
-  titles?: Record<string, string>;
-}
-
 export type PluginSettingValueKind = 'bool' | 'text';
 
 export interface PluginSettingValue {
   kind: PluginSettingValueKind;
   boolValue?: boolean;
   textValue?: string;
-}
-
-export interface PluginSetting {
-  key: string;
-  type: string;
-  title: string;
-  titles?: Record<string, string>;
-  description?: string;
-  descriptions?: Record<string, string>;
-  defaultValue?: PluginSettingValue;
-  options?: PluginSettingOption[];
-  required?: boolean;
 }
 
 export interface PluginScriptDecl {

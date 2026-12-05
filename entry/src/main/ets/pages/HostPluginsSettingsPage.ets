@@ -107,7 +107,7 @@ export struct HostPluginsSettingsPage {
           }.alignItems(HorizontalAlign.Start).layoutWeight(1);
           Toggle({
             type: ToggleType.Switch,
-            isOn: plugin.values[setting.key]?.boolValue ?? setting.defaultValue?.boolValue ?? false,
+            isOn: plugin.values[setting.key]?.boolValue ?? setting.defaultBool ?? false,
           })
             .selectedColor(this.palette.switchOn)
             .onChange((isOn: boolean): void => {
@@ -124,9 +124,9 @@ export struct HostPluginsSettingsPage {
                 Button(pickPluginText(opt.titles, opt.title, this.strings.language))
                   .height(28).padding({ left: 10, right: 10 }).borderRadius(14)
                   .fontSize(scaledFont(12, this.store.textSizeIndex))
-                  .fontColor((plugin.values[setting.key]?.textValue ?? setting.defaultValue?.textValue) === opt.value
+                  .fontColor((plugin.values[setting.key]?.textValue ?? setting.defaultText) === opt.value
                     ? this.palette.primaryInk : this.palette.ink2)
-                  .backgroundColor((plugin.values[setting.key]?.textValue ?? setting.defaultValue?.textValue) === opt.value
+                  .backgroundColor((plugin.values[setting.key]?.textValue ?? setting.defaultText) === opt.value
                     ? this.palette.control : this.palette.subtle)
                   .onClick((): void => {
                     void this.store.setHostPluginSetting(this.hostId, plugin.id, setting.key, opt.value);
@@ -177,7 +177,7 @@ export struct HostPluginsSettingsPage {
           Row({ space: 8 }) {
             TextInput({
               text: this.textDrafts[this.draftKey(plugin.id, setting.key)] ??
-                plugin.values[setting.key]?.textValue ?? setting.defaultValue?.textValue ?? '',
+                plugin.values[setting.key]?.textValue ?? setting.defaultText ?? '',
             })
               .height(36).borderRadius(10).backgroundColor(this.palette.subtle)
               .fontSize(scaledFont(13, this.store.textSizeIndex)).fontColor(this.palette.ink).layoutWeight(1)

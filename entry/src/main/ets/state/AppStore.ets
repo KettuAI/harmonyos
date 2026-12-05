@@ -4547,6 +4547,10 @@ export class AppStore {
     return this.signal(host) === 'connected' && this.readySession === id;
   }
 
+  hostSignal(host?: HostSummary): HostSignal {
+    return this.signal(host);
+  }
+
   private signal(host?: HostSummary): HostSignal {
     return host?.signal ?? (host !== undefined && host.connection !== 'offline' ? 'connected' : 'offline');
   }
@@ -6673,8 +6677,8 @@ export class AppStore {
     if (hash.length === 0) return;
     const key = `${fullSessionId}:${hash}`;
     if (this.sessionBlobsByKey[key] !== undefined || this.sessionBlobInFlight.has(key)) return;
-    const target = this.liveSessionTarget(fullSessionId);
-    if (target === null) return;
+    const target = this.target(fullSessionId);
+    if (target === undefined) return;
     this.sessionBlobInFlight.add(key);
     void target.client.call(target.client.wire.getSessionBlob(target.id, hash))
       .then((res: LiveSessionUpdate): void => {
@@ -6693,8 +6697,8 @@ export class AppStore {
     if (entryId.length === 0) return false;
     const key = `${fullSessionId}:${entryId}`;
     if (this.hydratingEntries.has(key)) return false;
-    const target = this.liveSessionTarget(fullSessionId);
-    if (target === null) return false;
+    const target = this.target(fullSessionId);
+    if (target === undefined) return false;
     this.hydratingEntries.add(key);
     try {
       await target.client.call(target.client.wire.getSessionEntry(target.id, entryId));
@@ -6878,7 +6882,11 @@ export class AppStore {
     sessionId?: string,
   ): Promise<DeviceReport> {
     const client = this.requireHostClient(hostId);
-    const ctx = sessionId !== undefined && sessionId.length > 0 ? { sessionId: rawSessionIdOf(sessionId) } : undefined;
+    let ctx: ReportContext | undefined = undefined;
+    if (sessionId !== undefined && sessionId.length > 0) {
+      const reportCtx: ReportContext = { sessionId: rawSessionIdOf(sessionId) };
+      ctx = reportCtx;
+    }
     const res = await client.call(client.wire.buildHostReport(description, range, extra, ctx));
     if (res.deviceReport === undefined) throw new Error('Failed to build report');
     return res.deviceReport;

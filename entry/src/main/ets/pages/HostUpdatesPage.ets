@@ -118,7 +118,7 @@ export struct HostUpdatesPage {
 
                 if (trackerIsRestarting(this.tracker()) || this.checking || this.status()?.stateKind === 'checking' ||
                   this.status()?.stateKind === 'downloading') {
-                  TurnDots({ phase: 'work', color: this.palette.control, dotGridSize: 18 });
+                  TurnDots({ phase: 'chase', color: this.palette.control, dotGridSize: 18 });
                 }
               }
               .width('100%');

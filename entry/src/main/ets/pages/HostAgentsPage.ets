@@ -151,7 +151,7 @@ export struct HostAgentsPage {
                     .onClick((): void => this.onOpenAgent(agent.id));
 
                     if (agent.task?.status === 'running') {
-                      TurnDots({ phase: 'work', color: this.palette.control, dotGridSize: 15 });
+                      TurnDots({ phase: 'chase', color: this.palette.control, dotGridSize: 15 });
                     } else {
                       Toggle({ type: ToggleType.Switch, isOn: agent.enabled })
                         .selectedColor(this.palette.switchOn)

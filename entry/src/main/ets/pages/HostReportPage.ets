@@ -383,7 +383,7 @@ export struct HostReportPage {
 
             if (this.building || this.sending) {
               Row() {
-                TurnDots({ phase: 'work', color: this.palette.control, dotGridSize: 18 });
+                TurnDots({ phase: 'chase', color: this.palette.control, dotGridSize: 18 });
               }
               .justifyContent(FlexAlign.Center)
               .width('100%');

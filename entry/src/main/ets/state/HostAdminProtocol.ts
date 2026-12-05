@@ -835,17 +835,22 @@ function parsePluginSettings(raw: unknown): PluginSetting[] {
         });
       }
     }
-    out.push({
+    const setting: PluginSetting = {
       key,
       type: str(item.type) || 'string',
       title: str(item.title) || key,
       titles: item.titles !== undefined ? strMap(item.titles) : undefined,
       description: optStr(item.description),
       descriptions: item.descriptions !== undefined ? strMap(item.descriptions) : undefined,
-      defaultValue: parsePluginSettingValue(item.default),
       options: options.length > 0 ? options : undefined,
       required: optBool(item.required),
-    });
+    };
+    if (typeof item.default === 'string') {
+      setting.defaultText = item.default;
+    } else if (typeof item.default === 'boolean') {
+      setting.defaultBool = item.default;
+    }
+    out.push(setting);
   }
   return out;
 }

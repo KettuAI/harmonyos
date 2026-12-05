@@ -93,7 +93,7 @@ export struct HostViewPage {
 
   private online(): boolean {
     const h = this.host();
-    return h !== undefined && this.store.signal(h) === 'connected';
+    return h !== undefined && this.store.hostSignal(h) === 'connected';
   }
 
   private loadState(): LiveLoadState | undefined {
@@ -118,10 +118,10 @@ export struct HostViewPage {
     let total = 0;
     for (let i = 0; i < this.store.sessions.length; i++) {
       const s = this.store.sessions[i];
-      if (s.hostId !== this.hostId) continue;
+      if (s.hostId !== this.hostId || s.archivedAt !== undefined) continue;
       total++;
-      if (s.status === 'running') running++;
-      if (s.needsYou) needsYou++;
+      if (s.phase === 'running') running++;
+      else if (s.phase === 'needs_you') needsYou++;
     }
     return [running, needsYou, total];
   }
@@ -146,7 +146,7 @@ export struct HostViewPage {
 
   private statusText(h: HostSummary): string {
     const s = hostAdminStrings(this.strings.language);
-    const sig = this.store.signal(h);
+    const sig = this.store.hostSignal(h);
     if (sig === 'connected') {
       return h.connection === 'direct' ? s.hostDirectRoute
         : (h.relayRegion !== undefined && h.relayRegion.length > 0 ? `${s.hostRelayRoute} · ${h.relayRegion}` : s.hostRelayRoute);
@@ -298,7 +298,7 @@ export struct HostViewPage {
         projectPath: this.iconPickerProject.path,
         projectName: this.iconPickerProject.name,
         initialIcon: this.iconPickerProject.icon,
-        isRepo: this.iconPickerProject.repository !== undefined,
+        isRepo: this.iconPickerProject.isRepository,
         palette: this.palette,
         lang: this.strings.language,
         textSizeIndex: this.store.textSizeIndex,
@@ -534,7 +534,7 @@ export struct HostViewPage {
                           ProjectIconMark({
                             icon: project.icon,
                             markSize: 20,
-                            repo: project.repository !== undefined,
+                            repo: project.isRepository,
                             palette: this.palette,
                           });
                         }

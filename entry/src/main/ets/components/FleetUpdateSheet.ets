@@ -60,7 +60,7 @@ export struct FleetUpdateBanner {
     if (this.visible()) {
       Row({ space: 10 }) {
         if (this.summary().overallPhase === 'running' || this.summary().overallPhase === 'checking') {
-          TurnDots({ phase: 'work', color: this.palette.control, dotGridSize: 16 });
+          TurnDots({ phase: 'chase', color: this.palette.control, dotGridSize: 16 });
         } else {
           KettuIcon({
             icon: this.summary().overallPhase === 'done' ? 'check-circle'
@@ -179,7 +179,7 @@ export struct FleetUpdateSheet {
         .layoutWeight(1);
 
         if (item.phase === 'downloading' || item.phase === 'restarting' || item.phase === 'checking') {
-          TurnDots({ phase: 'work', color: this.palette.control, dotGridSize: 16 });
+          TurnDots({ phase: 'chase', color: this.palette.control, dotGridSize: 16 });
         } else if (item.phase === 'ready') {
           Button(hostAdminStrings(this.language).updateRestartNow)
             .height(28).padding({ left: 10, right: 10 })

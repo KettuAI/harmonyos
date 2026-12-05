@@ -144,7 +144,7 @@ export struct HostHarnessesPage {
                 }.alignItems(HorizontalAlign.Start).layoutWeight(1);
 
                 if (agent.task?.status === 'running') {
-                  TurnDots({ phase: 'work', color: this.palette.control, dotGridSize: 16 });
+                  TurnDots({ phase: 'chase', color: this.palette.control, dotGridSize: 16 });
                 }
               }.width('100%');
 

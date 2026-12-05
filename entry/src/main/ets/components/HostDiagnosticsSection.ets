@@ -70,7 +70,7 @@ export struct HostDiagnosticsBanners {
     Column({ space: 8 }) {
       if (this.diag()?.recording !== undefined) {
         Row({ space: 10 }) {
-          TurnDots({ phase: 'work', color: this.palette.fox, dotGridSize: 16 });
+          TurnDots({ phase: 'chase', color: this.palette.fox, dotGridSize: 16 });
           Column({ space: 2 }) {
             Text(hostAdminStrings(this.language).recordingBannerTitle)
               .fontSize(scaledFont(13.5, this.textSizeIndex))

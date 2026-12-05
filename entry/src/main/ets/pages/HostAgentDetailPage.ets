@@ -419,7 +419,7 @@ export struct HostAgentDetailPage {
               if (this.agent()!.task !== undefined) {
                 Row({ space: 8 }) {
                   if (this.agent()!.task!.status === 'running') {
-                    TurnDots({ phase: 'work', color: this.palette.control, dotGridSize: 16 });
+                    TurnDots({ phase: 'chase', color: this.palette.control, dotGridSize: 16 });
                   }
                   Text(hostAdminStrings(this.strings.language).agentViewTaskLog)
                     .fontSize(scaledFont(14, this.store.textSizeIndex)).fontColor(this.palette.control).layoutWeight(1);
