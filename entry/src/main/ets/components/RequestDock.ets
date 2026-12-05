@@ -34,6 +34,8 @@ import type {
   ProblemReportEntry,
   ProjectHooksEntry,
   ProjectMcpEntry,
+  RoutineChangeDecision,
+  RoutineChangeEntry,
   SettingsChangeEntry,
   SurfaceAccessEntry,
   WorkflowSuggestionItem,
@@ -45,8 +47,10 @@ import type { AppLanguage } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
 import { botV2Strings } from '../theme/BotV2Strings';
 import { requestStrings } from '../theme/RequestStrings';
+import { routineChangeActionHeading } from '../theme/RoutineStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
+import { RoutineChangeDock } from './RoutineChangeCards';
 import { TurnDots } from './TurnDots';
 import { RequestCountdown } from './RequestCardParts';
 
@@ -178,6 +182,7 @@ export struct RequestDock {
       case 'publish': return 'marketplace';
       case 'report': return 'bug';
       case 'suggestion': return 'flowchart';
+      case 'routine_change': return req.entry?.routineChange?.action === 'delete' ? 'trash' : 'routines';
       default: return 'sparkles';
     }
   }
@@ -308,6 +313,12 @@ export struct RequestDock {
       case 'suggestion': {
         const card: WorkflowSuggestionItem | undefined = req.suggestion;
         return card?.title ?? card?.workflowName ?? '';
+      }
+      case 'routine_change': {
+        const e: RoutineChangeEntry | undefined = req.entry?.routineChange;
+        if (e === undefined) return '';
+        const verb = routineChangeActionHeading(e.action, this.lang);
+        return e.routine.name.length > 0 ? `${verb} · ${e.routine.name}` : verb;
       }
       default: return '';
     }
@@ -533,6 +544,13 @@ export struct RequestDock {
                 : (actionId === 'save' ? 'save' : (actionId === 'not_save' ? 'not_save' : 'decline')),
             );
           }
+          break;
+        case 'routine_change':
+          await this.store.answerRoutineChange(
+            this.sessionId,
+            req.entryId,
+            actionId === 'confirm' ? 'confirm' : 'decline',
+          );
           break;
         default: break;
       }
@@ -910,6 +928,19 @@ export struct RequestDock {
               .onClick((): void => { void this.submitReport(this.current()!, false); });
           }
           .width('100%');
+        } else if (this.current()!.kind === 'routine_change' && this.current()!.entry?.routineChange !== undefined) {
+          RoutineChangeDock({
+            store: this.store,
+            sessionId: this.sessionId,
+            hostId: this.hostId,
+            entry: this.current()!.entry!.routineChange!,
+            palette: this.palette,
+            lang: this.lang,
+            busy: this.busy,
+            onDecision: (decision: RoutineChangeDecision): void => {
+              void this.runAction(this.current()!, decision);
+            },
+          });
         } else {
           // Standard DockActions (primary bar + secondary row + extra options)
           if (this.current()!.kind === 'suggestion' && this.current()!.suggestion?.answer.kind === 'starting') {

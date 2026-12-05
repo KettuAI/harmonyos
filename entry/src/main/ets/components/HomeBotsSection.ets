@@ -9,7 +9,7 @@ import {
   isBotPrivate,
   orderHomeBots,
 } from '@kettu/kit';
-import type { BotChannelView, BotView } from '@kettu/kit';
+import type { BotChannelView, BotView, Routine } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import { botV2Strings } from '../theme/BotV2Strings';
@@ -56,9 +56,11 @@ export struct HomeBotsSection {
     const now = Date.now();
     return this.scopedBots().filter((b: BotView): boolean => {
       if (!this.store.isHostConnected(b.hostId)) return false;
+      const hasRoutine = this.store.routines.some((r: Routine): boolean =>
+        r.hostId === b.hostId && r.botId === b.id && r.enabled);
       const isDefaultCh = this.store.botChannels.some((c: BotChannelView): boolean =>
         c.hostId === b.hostId && c.config.defaultBotId === b.id);
-      return isBotIdleEligible(b, now, false, isDefaultCh);
+      return isBotIdleEligible(b, now, hasRoutine, isDefaultCh);
     });
   }
 

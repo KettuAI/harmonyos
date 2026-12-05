@@ -34,7 +34,8 @@ import type {
   SettingsChangeEntry,
   SurfaceAccessEntry,
 } from './ThreadRequestModels';
-import type { PullRequestRef, SessionTaskRef } from './WorkflowModels';
+import type { PullRequestRef, SessionTaskRef, TaskDeliveryEntry } from './WorkflowModels';
+import type { RoutineChangeEntry, RoutineRef } from './RoutineModels';
 import type { ProjectIcon } from './ProjectIcon';
 
 export type HostConnectionKind = 'direct' | 'relay' | 'offline';
@@ -324,6 +325,7 @@ export interface GitPanelStatus {
   projectPath: string;
   hasRepo: boolean;
   branch?: string;
+  headOid?: string;
   changeCount: number;
   changes: GitPanelChanges;
 }
@@ -368,6 +370,7 @@ export interface SessionSummary {
   description?: string;
   subagentCanCancel?: boolean;
   task?: SessionTaskRef;
+  routine?: RoutineRef;
   pr?: PullRequestRef;
   lastTurnReason?: string;
   lastTurn?: LastTurnInfo;
@@ -542,7 +545,7 @@ export type ThreadEntryKind = 'user' | 'assistant' | 'thought' | 'tool' | 'permi
   'mcp_change' | 'host_request' | 'control_ask' | 'control_note' | 'settings_change' | 'surface_access' |
   'problem_report' | 'market_publish' | 'plugin_denial' | 'genui' | 'takeover' | 'diff' | 'changes' |
   'bot_dispatch' | 'bot_handoff' | 'bot_change' | 'bot_receipt' | 'bot_delivery' | 'bot_notice' | 'bot_event' |
-  'bot_target_access' | 'bot_ssh_access' | 'bot_channel_reply' | 'bot_work_request' | 'unsupported';
+  'bot_target_access' | 'bot_ssh_access' | 'bot_channel_reply' | 'bot_work_request' | 'routine_change' | 'task_delivery' | 'unsupported';
 
 export interface PlanStep {
   title: string;
@@ -620,6 +623,8 @@ export interface ThreadEntry {
   botSshAccess?: BotSshAccessEntry;
   botChannelReply?: BotChannelReplyEntry;
   botWorkRequest?: BotWorkRequestEntry;
+  routineChange?: RoutineChangeEntry;
+  taskDelivery?: TaskDeliveryEntry;
   takeover?: TakeoverEntry;
   diffFiles?: DiffFile[];
   fileChanges?: FileChange[];

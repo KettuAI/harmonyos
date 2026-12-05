@@ -75,6 +75,14 @@ export struct NeedSourceMark {
           offColor: this.palette.subtle,
           reduceMotion: this.store.reduceMotion,
         });
+      } else if (this.item.kind === 'routine_run') {
+        Stack({ alignContent: Alignment.Center }) {
+          KettuIcon({ icon: 'routines', iconSize: Math.round(this.markSize * 0.56), tint: this.palette.fox });
+        }
+        .width(this.markSize)
+        .height(this.markSize)
+        .borderRadius(this.markSize / 2)
+        .backgroundColor(this.palette.attTint);
       } else {
         AgentBubble({
           agentId: this.item.session?.agentId ?? (this.item.agentIds[0] ?? ''),

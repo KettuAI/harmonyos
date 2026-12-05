@@ -5,8 +5,22 @@
 // yet (PRs, artifact counts, branch sub-sessions, workflow tasks) is simply not rendered.
 
 import { ComponentContent } from '@kit.ArkUI';
-import { summarizeSessionReply } from '@kettu/kit';
-import type { HostSummary, PlanStep, SessionSummary, ThreadEntry } from '@kettu/kit';
+import {
+  buildHomeGroups,
+  buildOverviewFacts,
+  buildOverviewRows,
+  summarizeSessionReply,
+  workflowLocaleName,
+} from '@kettu/kit';
+import type {
+  HomeNode,
+  HostSummary,
+  OverviewRowModel,
+  OverviewStep,
+  PlanStep,
+  SessionSummary,
+  ThreadEntry,
+} from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import { PageTitleBar } from '../components/PageTitleBar';
@@ -22,11 +36,17 @@ type OvFilter = 'all' | 'needs' | 'ready' | 'running' | 'stopped';
 
 interface OvItem {
   session: SessionSummary;
+  rowId: string;
+  isTask: boolean;
+  taskId: string;
   bucket: OvFilter;
   plan: PlanStep[];
   planDone: number;
   chipSteps: PlanStep[];
   summary: string;
+  prCount: number;
+  artifactCount: number;
+  subSessionCount: number;
 }
 
 interface HostMenuOptions {
@@ -82,11 +102,41 @@ export struct OverviewPage {
   @Prop isDark: boolean = false;
   onBack: () => void = () => {};
   onOpenSession: (sessionId: string) => void = () => {};
+  onOpenTask?: (hostId: string, taskId: string) => void;
+  onOpenDetail?: (rowId: string, hostId: string) => void;
 
   @State mode: OvMode = 'inbox';
   @State filter: OvFilter = 'all';
   @State runningExpanded: boolean = false;
   @State stoppedExpanded: boolean = false;
+
+  aboutToAppear(): void {
+    const scope = this.store.selectedHostId;
+    for (let i = 0; i < this.store.sessions.length; i++) {
+      const s = this.store.sessions[i];
+      if (scope !== null && s.hostId !== scope) continue;
+      void this.store.refreshSessionOutputs(s.hostId, s.id, s.updatedAt);
+    }
+    for (let i = 0; i < this.store.tasks.length; i++) {
+      const t = this.store.tasks[i];
+      if (scope !== null && t.hostId !== scope) continue;
+      if (this.store.taskViewFor(t.hostId, t.id) === undefined) {
+        void this.store.loadTaskView(t.hostId, t.id);
+      }
+    }
+  }
+
+  private openItem(item: OvItem): void {
+    if (this.onOpenDetail !== undefined && item.rowId.length > 0) {
+      this.onOpenDetail(item.rowId, item.session.hostId);
+      return;
+    }
+    if (item.isTask && this.onOpenTask !== undefined) {
+      this.onOpenTask(item.session.hostId, item.taskId);
+      return;
+    }
+    this.onOpenSession(item.session.id);
+  }
 
   private textStep(): number {
     return this.store.textSizeIndex;
@@ -112,50 +162,114 @@ export struct OverviewPage {
 
   private collectItems(): OvItem[] {
     const hostId = this.store.selectedHostId;
+    const combinedSessions = this.store.sessions.concat(this.store.subSessions);
+    const groups = buildHomeGroups(combinedSessions, this.store.tasks, this.store.taskSessions, hostId);
+    const allNodes: HomeNode[] = groups.needsYou.concat(groups.working).concat(groups.recent);
+    const overviewRows = buildOverviewRows(allNodes);
     const items: OvItem[] = [];
-    for (let i = 0; i < this.store.sessions.length; i++) {
-      const session = this.store.sessions[i];
-      if (hostId !== null && session.hostId !== hostId) {
-        continue;
-      }
-      const entries = this.store.getThread(session.id).entries;
-      let plan: PlanStep[] = [];
-      let summary = session.needsYouReason ?? '';
-      let foundPlan = false;
-      let foundReply = summary.length > 0;
-      for (let j = entries.length - 1; j >= 0 && (!foundPlan || !foundReply); j--) {
-        const entry: ThreadEntry = entries[j];
-        if (!foundPlan && entry.planSteps !== undefined && entry.planSteps.length > 0) {
-          plan = entry.planSteps;
-          foundPlan = true;
-        }
-        if (!foundReply && entry.kind === 'assistant' && entry.text !== undefined && entry.text.trim().length > 0) {
-          // Strip HTML tags and OpenAI/Codex PUA citations so previews stay clean.
-          const line = summarizeSessionReply(entry.text);
-          if (line.length > 0) {
-            summary = line;
-            foundReply = true;
+    const zh = this.strings.language === 'zh-CN';
+
+    for (let i = 0; i < overviewRows.length; i++) {
+      const row: OverviewRowModel = overviewRows[i];
+      const isTask = row.node.kind === 'task' && row.node.task !== undefined;
+      const bucket: OvFilter = row.state === 'you' ? 'needs' : row.state;
+
+      if (isTask && row.node.task !== undefined) {
+        const t = row.node.task;
+        const facts = buildOverviewFacts({
+          row,
+          hostCount: this.store.hosts.length,
+          zh,
+          taskView: this.store.taskViewFor(row.hostId, t.id),
+        });
+        const plan: PlanStep[] = (facts.steps ?? []).map((st: OverviewStep): PlanStep => ({
+          title: st.name,
+          status: st.look === 'done' ? 'done' : (st.look === 'running' || st.look === 'you' ? 'in_progress' : 'pending'),
+        }));
+        const planDone = plan.filter((p: PlanStep): boolean => p.status === 'done').length;
+        const active = plan.filter((p: PlanStep): boolean => p.status !== 'done');
+        const done = plan.filter((p: PlanStep): boolean => p.status === 'done');
+        const syntheticSession: SessionSummary = {
+          id: `task:${t.hostId}/${t.id}`,
+          hostId: t.hostId,
+          hostName: row.hostName,
+          projectPath: t.projectPath,
+          projectName: t.projectName,
+          title: facts.title.length > 0 ? facts.title : workflowLocaleName(this.store.taskViewFor(row.hostId, t.id), t, this.strings.localeCode),
+          agentId: 'workflow',
+          agentName: workflowLocaleName(this.store.taskViewFor(row.hostId, t.id), t, this.strings.localeCode),
+          phase: bucket === 'needs' ? 'needs_you' : (bucket === 'running' ? 'running' : (bucket === 'stopped' ? 'error' : 'idle')),
+          status: t.status,
+          attention: bucket === 'needs' ? 'permission' : 'none',
+          unread: t.unread,
+          pendingRequestCount: bucket === 'needs' ? 1 : 0,
+          updatedAt: t.updatedAt,
+          startedAt: t.createdAt,
+          createdAt: t.createdAt,
+          pinned: t.pinned,
+        };
+        items.push({
+          session: syntheticSession,
+          rowId: row.id,
+          isTask: true,
+          taskId: t.id,
+          bucket,
+          plan,
+          planDone,
+          chipSteps: active.concat(done).slice(0, 2),
+          summary: facts.now,
+          prCount: facts.prCount,
+          artifactCount: facts.artifactCount,
+          subSessionCount: facts.subSessions.length,
+        });
+      } else if (row.node.kind === 'session' && row.node.session !== undefined) {
+        const session = row.node.session;
+        const entries = this.store.getThread(session.id).entries;
+        let fallbackPlan: PlanStep[] = [];
+        let fallbackReply = session.needsYouReason ?? '';
+        let foundPlan = false;
+        let foundReply = fallbackReply.length > 0;
+        for (let j = entries.length - 1; j >= 0 && (!foundPlan || !foundReply); j--) {
+          const entry: ThreadEntry = entries[j];
+          if (!foundPlan && entry.planSteps !== undefined && entry.planSteps.length > 0) {
+            fallbackPlan = entry.planSteps;
+            foundPlan = true;
+          }
+          if (!foundReply && entry.kind === 'assistant' && entry.text !== undefined && entry.text.trim().length > 0) {
+            const line = summarizeSessionReply(entry.text);
+            if (line.length > 0) {
+              fallbackReply = line;
+              foundReply = true;
+            }
           }
         }
+        const facts = buildOverviewFacts({
+          row,
+          hostCount: this.store.hosts.length,
+          zh,
+          sessionOutputs: this.store.sessionOutputsFor(session.hostId, session.id),
+          fallbackReply,
+          fallbackPlan,
+        });
+        const plan: PlanStep[] = facts.read?.plan ?? fallbackPlan;
+        const planDone = plan.filter((p: PlanStep): boolean => p.status === 'done').length;
+        const active = plan.filter((p: PlanStep): boolean => p.status !== 'done');
+        const done = plan.filter((p: PlanStep): boolean => p.status === 'done');
+        items.push({
+          session,
+          rowId: row.id,
+          isTask: false,
+          taskId: '',
+          bucket: this.classify(session, plan, planDone),
+          plan,
+          planDone,
+          chipSteps: active.concat(done).slice(0, 2),
+          summary: facts.now.length > 0 ? facts.now : fallbackReply,
+          prCount: facts.prCount,
+          artifactCount: facts.artifactCount,
+          subSessionCount: facts.subSessions.length,
+        });
       }
-      let planDone = 0;
-      for (let k = 0; k < plan.length; k++) {
-        if (plan[k].status === 'done') {
-          planDone += 1;
-        }
-      }
-      // Running rows surface the live step first: in-progress, then pending, padded with the last done ones.
-      const active = plan.filter((s: PlanStep) => s.status !== 'done');
-      const done = plan.filter((s: PlanStep) => s.status === 'done');
-      const chipSteps = active.concat(done).slice(0, 2);
-      items.push({
-        session,
-        bucket: this.classify(session, plan, planDone),
-        plan,
-        planDone,
-        chipSteps,
-        summary,
-      });
     }
     items.sort((a: OvItem, b: OvItem) => b.session.updatedAt - a.session.updatedAt);
     return items;
@@ -260,9 +374,17 @@ export struct OverviewPage {
   }
 
   @Builder
-  private LeadingMark(session: SessionSummary) {
+  private LeadingMark(session: SessionSummary, isTask: boolean = false) {
     Stack({ alignContent: Alignment.BottomEnd }) {
-      if (session.phase === 'error') {
+      if (isTask) {
+        Stack() {
+          KettuIcon({ icon: 'flowchart', iconSize: 16, tint: this.palette.fox });
+        }
+        .width(36)
+        .height(36)
+        .borderRadius(18)
+        .backgroundColor(this.palette.attTint);
+      } else if (session.phase === 'error') {
         Stack() {
           KettuIcon({ icon: 'alert', iconSize: 15, tint: this.palette.dangerStrong });
         }
@@ -309,7 +431,7 @@ export struct OverviewPage {
   @Builder
   private WorkRow(item: OvItem, chevron: boolean) {
     Row() {
-      this.LeadingMark(item.session);
+      this.LeadingMark(item.session, item.isTask);
       Column({ space: 5 }) {
         Row({ space: 8 }) {
           Text(item.session.title)
@@ -357,6 +479,48 @@ export struct OverviewPage {
           this.PlanStepsRow(item);
         }
 
+        if (item.prCount > 0 || item.artifactCount > 0 || item.subSessionCount > 0) {
+          Row({ space: 6 }) {
+            if (item.prCount > 0) {
+              Row({ space: 4 }) {
+                KettuIcon({ icon: 'pr', iconSize: 12, tint: this.palette.ok });
+                Text(`${item.prCount}`)
+                  .fontSize(scaledFont(11.5, this.textStep()))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ok);
+              }
+              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+              .borderRadius(7)
+              .backgroundColor(this.palette.successTint);
+            }
+            if (item.artifactCount > 0) {
+              Row({ space: 4 }) {
+                KettuIcon({ icon: 'doc', iconSize: 12, tint: this.palette.control });
+                Text(`${item.artifactCount}`)
+                  .fontSize(scaledFont(11.5, this.textStep()))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.control);
+              }
+              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+              .borderRadius(7)
+              .backgroundColor(this.palette.controlTint);
+            }
+            if (item.subSessionCount > 0) {
+              Row({ space: 4 }) {
+                KettuIcon({ icon: 'subsession', iconSize: 12, tint: this.palette.ink2 });
+                Text(`${item.subSessionCount}`)
+                  .fontSize(scaledFont(11.5, this.textStep()))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink2);
+              }
+              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+              .borderRadius(7)
+              .backgroundColor(this.palette.subtle);
+            }
+          }
+          .alignItems(VerticalAlign.Center);
+        }
+
         if (item.summary.length > 0) {
           Text(item.summary)
             .fontSize(scaledFont(14.5, this.textStep()))
@@ -378,7 +542,7 @@ export struct OverviewPage {
       },
     })
     .onClick(() => {
-      this.onOpenSession(item.session.id);
+      this.openItem(item);
     });
   }
 
@@ -770,7 +934,7 @@ export struct OverviewPage {
       },
     })
     .onClick(() => {
-      this.onOpenSession(item.session.id);
+      this.openItem(item);
     });
   }
 

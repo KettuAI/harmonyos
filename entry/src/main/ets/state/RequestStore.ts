@@ -4,19 +4,22 @@
 import {
   buildHomeGroups,
   rawSessionIdOf,
+  routineRowStatus,
 } from '../../../../../kettu_kit/src/main/ets/index';
 import type {
   BotRequest,
   BotView,
   HostSummary,
   OpenRequest,
+  Routine,
+  RoutineRun,
   SessionSummary,
   TaskSummary,
 } from '../../../../../kettu_kit/src/main/ets/index';
 import { collectWaitingBotWork } from './BotHelpers';
 import type { WaitingBotWorkItem } from './BotHelpers';
 
-export type NeedItemKind = 'session' | 'task' | 'bot_work';
+export type NeedItemKind = 'session' | 'task' | 'bot_work' | 'routine_run';
 
 export interface NeedItem {
   id: string;
@@ -32,6 +35,8 @@ export interface NeedItem {
   session?: SessionSummary;
   parentTitle?: string;
   task?: TaskSummary;
+  routine?: Routine;
+  routineRun?: RoutineRun;
   botId?: string;
   botHomeHostId?: string;
   botName?: string;
@@ -60,6 +65,7 @@ export interface BuildNeedItemsInput {
   bots: BotView[];
   botRequests: BotRequest[];
   botSessions: SessionSummary[];
+  routines?: Routine[];
   pendingAsks: Record<string, PendingSessionAskState>;
   hostIds?: string[];
 }
@@ -245,6 +251,42 @@ export function buildGlobalNeedItems(input: BuildNeedItemsInput): NeedItem[] {
       matchedBot?.hostId ?? bs.hostId,
       bs.bot?.botName ?? matchedBot?.name,
     );
+  }
+
+  // 3. Waiting routine runs (matching iOS RoutineNeeds.swift).
+  const routines = input.routines ?? [];
+  for (let i = 0; i < routines.length; i++) {
+    const routine = routines[i];
+    if (!allowHost(routine.hostId)) continue;
+    const status = routineRowStatus(routine);
+    if (status.kind !== 'waiting') continue;
+    const run = routine.activeRun;
+    if (run === undefined || run.sessionId === undefined || run.sessionId.length === 0) continue;
+    const fullSid = run.sessionId.startsWith(`${routine.hostId}/`) ? run.sessionId : `${routine.hostId}/${run.sessionId}`;
+    if (seenSessionIds.has(fullSid)) continue;
+    const askState = input.pendingAsks[fullSid];
+    if (askState !== undefined && askState.answeredHere) continue;
+    seenSessionIds.add(fullSid);
+    const host = hostMap.get(routine.hostId);
+    const folder = routine.projectPath ?? '';
+    const projectName = folder.length > 0 ? (folder.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '') : '';
+    const askedAt = askState?.askedAt ?? status.since ?? run.startedAt ?? routine.updatedAt;
+    items.push({
+      id: fullSid,
+      kind: 'routine_run',
+      hostId: routine.hostId,
+      hostName: host?.name ?? routine.hostId,
+      hostPlatform: host?.platform ?? 'linux',
+      hostOnline: input.hostOnline(routine.hostId),
+      askedAt,
+      title: routine.name.length > 0 ? routine.name : routine.id,
+      sessionId: fullSid,
+      routine,
+      routineRun: run,
+      folder,
+      projectName,
+      agentIds: routine.agentId.length > 0 ? [routine.agentId] : [],
+    });
   }
 
   return items.sort((a: NeedItem, b: NeedItem): number => {

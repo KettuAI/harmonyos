@@ -6,6 +6,7 @@ import type { AppStore } from '../state/AppStore';
 import type { NeedItem, PendingSessionAskState } from '../state/RequestStore';
 import type { ThemePalette } from '../theme/Palette';
 import { projectStrings } from '../theme/ProjectStrings';
+import { routineCopy } from '../theme/RoutineStrings';
 import { stringsFor } from '../theme/Strings';
 import type { AppLanguage } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
@@ -109,6 +110,9 @@ export struct RequestSheet {
     }
     if (item.kind === 'task') {
       return ps.openTask;
+    }
+    if (item.kind === 'routine_run') {
+      return routineCopy(this.lang).openRun;
     }
     return ps.openSession;
   }
