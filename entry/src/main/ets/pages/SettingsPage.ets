@@ -154,6 +154,8 @@ export struct SettingsPage {
   onBack: () => void = () => {};
   onOpenHosts: () => void = () => {};
   onAddComputer: () => void = () => {};
+  onOpenBots?: () => void;
+  onOpenWorkflows?: () => void;
   @Link subPage: YouSubPage;
   @State editingDeviceName: boolean = false;
   @State deviceNameDraft: string = '';
@@ -423,6 +425,35 @@ export struct SettingsPage {
       .groupCard();
     }
     .width('100%');
+
+    // Workspace tools: Bots & Workflows
+    if (this.onOpenBots !== undefined || this.onOpenWorkflows !== undefined) {
+      Column() {
+        Column() {
+          if (this.onOpenBots !== undefined) {
+            this.ItemRow(
+              'bot',
+              this.strings.tabBots,
+              this.store.bots.length > 0 ? `${this.store.bots.length}` : '',
+              (): void => { if (this.onOpenBots !== undefined) this.onOpenBots(); },
+            );
+            if (this.onOpenWorkflows !== undefined) {
+              this.RowDivider();
+            }
+          }
+          if (this.onOpenWorkflows !== undefined) {
+            this.ItemRow(
+              'flowchart',
+              this.strings.youWorkflows,
+              this.store.workflows.length > 0 ? `${this.store.workflows.length}` : '',
+              (): void => { if (this.onOpenWorkflows !== undefined) this.onOpenWorkflows(); },
+            );
+          }
+        }
+        .groupCard();
+      }
+      .width('100%');
+    }
 
     // This device
     Column() {

@@ -32,6 +32,7 @@ export struct TabTopBar {
   onOpenOverview: () => void = () => {};
   onOpenSearch: () => void = () => {};
   onNewBot: () => void = () => {};
+  onNewRoutine: () => void = () => {};
   onRefreshUsage: () => void = () => {};
 
   private glassBorder(): string {
@@ -147,14 +148,14 @@ export struct TabTopBar {
 
         Blank();
 
-        // Tab-specific trailing glass action buttons
+        // Tab-specific trailing glass action buttons (0: Sessions, 1: Artifacts, 2: Routines, 3: Usage)
         if (this.currentTab === 0) {
           this.RoundGlassButton('overview', this.overviewCount, (): void => this.onOpenOverview());
           this.RoundGlassButton('search', 0, (): void => this.onOpenSearch());
         } else if (this.currentTab === 1) {
-          this.RoundGlassButton('overview', this.overviewCount, (): void => this.onOpenOverview());
-          this.RoundGlassButton('plus', 0, (): void => this.onNewBot());
+          this.RoundGlassButton('search', 0, (): void => this.onOpenSearch());
         } else if (this.currentTab === 2) {
+          this.RoundGlassButton('plus', 0, (): void => this.onNewRoutine());
           this.RoundGlassButton('search', 0, (): void => this.onOpenSearch());
         } else {
           this.RoundGlassButton('refresh', 0, (): void => this.onRefreshUsage(), this.usageBusy);

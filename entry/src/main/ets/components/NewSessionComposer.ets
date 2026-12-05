@@ -76,10 +76,17 @@ export struct NewSessionComposer {
   @Prop config: SessionConfig[] = [];
   @Prop starting: boolean = false;
   @Prop openCard: ComposerCardKind = 'none';
+  @Prop worktreeLabel: string = '';
+  @Prop worktreeActive: boolean = false;
+  @Prop canPickWorktree: boolean = false;
+  @Prop workflowName: string = '';
+  @Prop hasWorkflows: boolean = false;
   onText: (text: string) => void = () => {};
   onRemoveAttachment: (key: string) => void = () => {};
   onSend: () => void = () => {};
   onCardToggle: (kind: ComposerCardKind) => void = () => {};
+  onTapWorktree: () => void = () => {};
+  onTapWorkflow: () => void = () => {};
   onGeometry: (geometry: ComposerGeometry) => void = () => {};
   private controlsY: number = 0;
   private trayItemY: number = 0;
@@ -122,9 +129,41 @@ export struct NewSessionComposer {
           .onChange((value: string): void => this.onText(value));
         Row({ space: 4 }) {
           this.AttachButton();
-          this.ModeChip();
+          if (this.workflowName.length > 0) {
+            Row({ space: 5 }) {
+              KettuIcon({ icon: 'flowchart', iconSize: 13, tint: this.palette.fox });
+              Text(this.workflowName)
+                .fontSize(scaledFont(13, this.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.fox)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .constraintSize({ maxWidth: 130 });
+              KettuIcon({ icon: 'chevron-down', iconSize: 11, tint: this.palette.fox });
+            }
+            .height(30)
+            .padding({ left: 9, right: 8 })
+            .borderRadius(15)
+            .backgroundColor(this.palette.attTint)
+            .alignItems(VerticalAlign.Center)
+            .onClick((): void => this.onTapWorkflow());
+          } else {
+            this.ModeChip();
+            if (this.hasWorkflows) {
+              Stack({ alignContent: Alignment.Center }) {
+                KettuIcon({ icon: 'flowchart', iconSize: 15, tint: this.palette.threadMuted });
+              }
+              .width(30)
+              .height(30)
+              .borderRadius(15)
+              .backgroundColor(this.palette.subtle)
+              .onClick((): void => this.onTapWorkflow());
+            }
+          }
           Row() {
-            this.ModelChip();
+            if (this.workflowName.length === 0) {
+              this.ModelChip();
+            }
           }
           .layoutWeight(1)
           .justifyContent(FlexAlign.End);
@@ -192,14 +231,31 @@ export struct NewSessionComposer {
         .onClick((): void => {
           if (this.host !== undefined) this.onCardToggle('project');
         });
-        Row({ space: 6 }) {
-          KettuIcon({ icon: 'branch', iconSize: 13, tint: this.palette.ink3 });
-          Text(this.strings.nsLocal)
+        Row({ space: 5 }) {
+          KettuIcon({
+            icon: 'branch',
+            iconSize: 13,
+            tint: this.worktreeActive ? this.palette.control : this.palette.ink3,
+          });
+          Text(this.worktreeLabel.length > 0 ? this.worktreeLabel : this.strings.nsLocal)
             .fontSize(scaledFont(12.5, this.textSizeIndex))
             .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink2)
-            .maxLines(1);
+            .fontColor(this.worktreeActive ? this.palette.control : this.palette.ink2)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .constraintSize({ maxWidth: 108 });
+          if (this.canPickWorktree) {
+            KettuIcon({
+              icon: 'chevron-down',
+              iconSize: 11,
+              tint: this.worktreeActive ? this.palette.control : this.palette.faint,
+            });
+          }
         }
+        .opacity(this.canPickWorktree ? 1 : 0.65)
+        .onClick((): void => {
+          if (this.canPickWorktree) this.onTapWorktree();
+        });
       }
       .width('100%')
       .constraintSize({ minHeight: 34 })

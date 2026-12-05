@@ -476,6 +476,7 @@ export struct HomeTaskNodeCard {
   @Prop isDark: boolean = false;
   @Prop nowMs: number = 0;
   onSelectSession: (sessionId: string) => void = () => {};
+  onOpenTask?: (hostId: string, taskId: string) => void;
   @State parentRowHeight: number = 64;
 
   private task(): TaskSummary {
@@ -752,7 +753,11 @@ export struct HomeTaskNodeCard {
         },
       })
       .onClick(() => {
-        this.toggleFold();
+        if (this.onOpenTask !== undefined) {
+          this.onOpenTask(this.node.hostId, this.task().id);
+        } else {
+          this.toggleFold();
+        }
       });
 
       // Expanded workflow conversation group children
@@ -789,6 +794,7 @@ export struct HomeSessionNodeCard {
   @Prop isDark: boolean = false;
   @Prop nowMs: number = 0;
   onSelectSession: (sessionId: string) => void = () => {};
+  onOpenTask?: (hostId: string, taskId: string) => void;
   @State parentRowHeight: number = 64;
 
   private session(): SessionSummary {

@@ -48,6 +48,7 @@ import { flattenPluginSources } from '../components/MentionList';
 import type { PluginMentionGroupResult } from '../components/MentionList';
 import { OutlineScrubber } from '../components/OutlineScrubber';
 import { TurnDots } from '../components/TurnDots';
+import { RoutineRunBanner } from './RoutinePage';
 import { ComposerMenuLayer } from '../components/NewSessionComposer';
 import type { ComposerCardKind, ComposerGeometry } from '../components/NewSessionComposer';
 import { PlanStrip, planStripVisible } from '../components/PlanStrip';
@@ -142,6 +143,9 @@ export struct SessionDetailPage {
   onOpenBotMemory: () => void = () => {};
   onOpenBotTasks: (hostId: string, botId: string) => void = () => {};
   onOpenNewBot: (hostId: string, prefill: NewBotPrefill) => void = () => {};
+  onOpenRoutine?: (hostId: string, routineId: string) => void;
+  onOpenTask?: (hostId: string, taskId: string) => void;
+  onOpenTaskDocument?: (hostId: string, artifactId: string, version: number, title: string) => void;
   onModeFooterAction: () => void = () => {};
 
   private isBotWorkSession(): boolean {
@@ -949,7 +953,8 @@ export struct SessionDetailPage {
       kind === 'bot_dispatch' || kind === 'bot_handoff' || kind === 'bot_change' ||
       kind === 'bot_receipt' || kind === 'bot_delivery' || kind === 'bot_notice' ||
       kind === 'bot_target_access' || kind === 'bot_ssh_access' || kind === 'bot_channel_reply' ||
-      kind === 'bot_work_request' || kind === 'subagent';
+      kind === 'bot_work_request' || kind === 'subagent' ||
+      kind === 'routine_change' || kind === 'task_delivery';
   }
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
@@ -994,6 +999,27 @@ export struct SessionDetailPage {
             onCloseFind: (): void => this.closeFinding(),
             onBarHeightChange: (h: number): void => { this.headerBarHeight = h; },
           });
+        }
+        if (this.store.activeSummary?.routine !== undefined) {
+          Column() {
+            RoutineRunBanner({
+              routineRef: this.store.activeSummary.routine,
+              routineName: this.store.routineFor(this.resolvedHostId(), this.store.activeSummary.routine.routineId)?.name ?? '',
+              palette: this.palette,
+              lang: this.strings.language,
+              isDark: this.isDark,
+              onOpenRoutine: this.onOpenRoutine !== undefined
+                ? (): void => {
+                  const ref = this.store.activeSummary?.routine;
+                  if (ref !== undefined && this.onOpenRoutine !== undefined) {
+                    this.onOpenRoutine(this.resolvedHostId(), ref.routineId);
+                  }
+                }
+                : undefined,
+            });
+          }
+          .width('100%')
+          .padding({ left: 12, right: 12, top: 6, bottom: 4 });
         }
         if (this.store.threadError === this.sessionId) {
           Row({ space: 8 }) {
@@ -1053,6 +1079,9 @@ export struct SessionDetailPage {
                     onOpenBot: (hostId: string, botId: string): void => this.onOpenBot(hostId, botId),
                     onOpenBotTasks: (hostId: string, botId: string): void => this.onOpenBotTasks(hostId, botId),
                     onOpenNewBot: (hostId: string, prefill: NewBotPrefill): void => this.onOpenNewBot(hostId, prefill),
+                    onOpenRoutine: this.onOpenRoutine,
+                    onOpenTask: this.onOpenTask,
+                    onOpenTaskDocument: this.onOpenTaskDocument,
                   });
                 } else {
                   ThreadEntryView({

@@ -313,4 +313,26 @@ export const SESSION_ICON_PATHS: Map<string, IconPathData[]> = new Map<string, I
   ['queue', [
     { d: 'M4 7H20M4 12H16M4 17H12', strokeWidth: 1.6, filled: false },
   ]],
+  ['minus', [
+    { d: 'M5 12H19', strokeWidth: 1.6, filled: false },
+  ]],
+  ['calendar', [
+    { d: 'M18 4H6C4.34315 4 3 5.34315 3 7V18C3 19.6569 4.34315 21 6 21H18C19.6569 21 21 19.6569 21 18V7C21 5.34315 19.6569 4 18 4Z', strokeWidth: 1.5, filled: false },
+    { d: 'M8 2V5M16 2V5M3 9H21', strokeWidth: 1.5, filled: false },
+  ]],
+  ['fit', [
+    { d: 'M4 9V6C4 4.89543 4.89543 4 6 4H9M15 4H18C19.1046 4 20 4.89543 20 6V9M20 15V18C20 19.1046 19.1046 20 18 20H15M9 20H6C4.89543 20 4 19.1046 4 18V15', strokeWidth: 1.5, filled: false },
+  ]],
+  ['history', [
+    { d: 'M3 12C3 16.9706 7.02944 21 12 21C16.9706 21 21 16.9706 21 12C21 7.02944 16.9706 3 12 3C8.5 3 5.5 5 4 8', strokeWidth: 1.5, filled: false },
+    { d: 'M3 4V8H7', strokeWidth: 1.5, filled: false },
+    { d: 'M12 7V12L15 14', strokeWidth: 1.5, filled: false },
+  ]],
+  ['reply', [
+    { d: 'M9 10L4 15L9 20', strokeWidth: 1.5, filled: false },
+    { d: 'M20 4V11C20 13.2091 18.2091 15 16 15H4', strokeWidth: 1.5, filled: false },
+  ]],
+  ['hand', [
+    { d: 'M18 11V6C18 5.17 17.33 4.5 16.5 4.5C15.67 4.5 15 5.17 15 6V10M15 10V4.5C15 3.67 14.33 3 13.5 3C12.67 3 12 3.67 12 4.5V10M12 10V5.5C12 4.67 11.33 4 10.5 4C9.67 4 9 4.67 9 5.5V13.5L6.8 11.5C6.1 10.9 5 11 4.5 11.8C4.1 12.4 4.2 13.2 4.7 13.8L9 19C10.2 20.3 11.8 21 13.6 21C16.6 21 18 18.6 18 15.5V11Z', strokeWidth: 1.5, filled: false },
+  ]],
 ]);

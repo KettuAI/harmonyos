@@ -117,15 +117,28 @@ import {
   rawSessionIdOf,
   RemoteAccessSettingsData,
   RemoteAccessStatusData,
+  ArtifactCommentThread,
+  BranchList,
+  isRunActive,
+  NewWorktree,
   RemoteSettingsPatch,
   ReportContext,
+  Routine,
+  RoutineChangeDecision,
+  RoutineDraft,
+  RoutineRun,
+  RoutineRunPage,
+  RoutineUpdatePatch,
+  routineRowStatus,
   RunningWork,
   sanitizeOfficialRegionLabel,
+  SessionOutputs,
   SessionSort,
   SessionSortGroup,
   SettingsChangeDecision,
   SiteAccessChoice,
   sortBotsHomeOrder,
+  StepPick,
   SubSessionIndex,
   SurfaceAccessChoice,
   utf8Encode,
@@ -149,10 +162,15 @@ import {
   SessionThread,
   SessionViewer,
   SideChatAgent,
+  TaskStartInput,
   TaskSummary,
   TaskViewSummary,
   ToolTimes,
   TurnRunState,
+  WorkflowEntry,
+  WorkflowFile,
+  WorkflowRefresh,
+  WorkflowSettings,
   WorkflowSuggestionItem,
   WorkflowSuggestionReply,
   WorktreeInspection,
@@ -169,9 +187,9 @@ import type { DraftTile, UploadData } from './AttachmentDraft';
 import { pickAttachments, prepareAttachment, attachmentName, releaseCameraCapture } from './AttachmentPicker';
 import type { AttachmentSource } from './AttachmentPicker';
 import type {
-  AccountAttachResult, AgentStartOptions, ArtifactContent, PublishedArtifactMark, AttachmentRecord,
+  AccountAttachResult, AgentStartOptions, ArtifactContent, ArtifactFile, PublishedArtifactMark, AttachmentRecord,
   ConversationSearch, FileSearchResult, GitChangedFile, GitFileDiffResult, GitPullRequestDetail, HostFileContent,
-  HostFileList, HostFolderListing, HostMobileDevice, HostTerminalInfo, LiveAgent, LiveProject, LiveSessionRequest,
+  HostFileList, HostFolderListing, HostMobileDevice, HostTerminalInfo, LiveAgent, LiveAgentStatus, LiveProject, LiveSessionRequest,
   LiveSessionUpdate, ModelRequestsOverviewData, ModelRequestsPageData, PluginMentionSearchResult, PluginRefSource,
   ProjectUpdatePatch, RewoundContentResult, SearchRoutine, SessionFindResult, TaskOutputResult, TaskUpdatePatch,
 } from './LiveSessions';
@@ -390,7 +408,18 @@ export class AppStore {
   botPendingAsks: Record<string, PendingBotAsk> = {};
   agentOptionsByHost: Record<string, AgentStartOptions[]> = {};
   hostAgentsByHost: Record<string, LiveAgent[]> = {};
+  allAgentsByHost: Record<string, LiveAgentStatus[]> = {};
   hostProjectsByHost: Record<string, LiveProject[]> = {};
+  routines: Routine[] = [];
+  routinesLoadedByHost: Record<string, boolean> = {};
+  routinesErrorByHost: Record<string, string> = {};
+  routineRunsByKey: Record<string, RoutineRun[]> = {};
+  workflows: WorkflowEntry[] = [];
+  workflowsLoadedByHost: Record<string, boolean> = {};
+  workflowsErrorByHost: Record<string, string> = {};
+  sessionOutputsByKey: Record<string, SessionOutputs> = {};
+  private sessionOutputsStamp: Map<string, number> = new Map();
+  private sessionOutputsInFlight: Set<string> = new Set();
   private botAvatarPending: Set<string> = new Set();
   private botAskPending: Set<string> = new Set();
   private legacyBotAvatarHosts: Map<string, string> = new Map();
@@ -808,6 +837,7 @@ export class AppStore {
       bots: this.bots,
       botRequests: this.botRequests,
       botSessions: this.botSessions,
+      routines: this.routines,
       pendingAsks: this.pendingAsksBySession,
       hostIds,
     });
@@ -828,6 +858,38 @@ export class AppStore {
     for (let i = 0; i < this.subSessions.length; i++) addCandidate(this.subSessions[i]);
     for (let i = 0; i < this.taskSessions.length; i++) addCandidate(this.taskSessions[i]);
     for (let i = 0; i < this.botSessions.length; i++) addCandidate(this.botSessions[i]);
+    // Also include waiting routine runs (RoutineNeeds.sources) so RequestBar/RequestSheet/RoutinesView load their asks.
+    for (let i = 0; i < this.routines.length; i++) {
+      const r = this.routines[i];
+      const st = routineRowStatus(r);
+      const run = r.activeRun;
+      if (st.kind !== 'waiting' || run === undefined || run.sessionId === undefined || run.sessionId.length === 0) continue;
+      const fullId = run.sessionId.startsWith(`${r.hostId}/`) ? run.sessionId : `${r.hostId}/${run.sessionId}`;
+      if (seen.has(fullId)) continue;
+      if (targetSessionIds !== undefined && !targetSessionIds.includes(fullId)) continue;
+      seen.add(fullId);
+      const host = this.hostById(r.hostId);
+      const synthetic: SessionSummary = {
+        id: fullId,
+        hostId: r.hostId,
+        hostName: host?.name ?? r.hostId,
+        title: r.name,
+        projectName: r.projectPath !== undefined ? (r.projectPath.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '') : '',
+        projectPath: r.projectPath ?? '',
+        agentId: r.agentId,
+        agentName: this.agentDisplayName(r.hostId, r.agentId),
+        model: '',
+        effort: 'medium',
+        permissionMode: 'default',
+        phase: 'needs_you',
+        attention: 'permission',
+        pendingRequestCount: 1,
+        contextPercent: 0,
+        updatedAt: st.since ?? run.startedAt ?? r.updatedAt,
+        unread: false,
+      };
+      candidates.push(synthetic);
+    }
 
     // Prune stale entries for sessions no longer waiting.
     const nextMap: Record<string, PendingSessionAskState> = {};
@@ -1384,6 +1446,545 @@ export class AppStore {
       this.taskViews = next;
     }
     this.saveListsToCache(hostId);
+  }
+
+  // MARK: Display helpers for Routines, Tasks, Workflows & Overview
+
+  agentDisplayName(hostId: string, agentId: string): string {
+    const live = this.hostAgentsByHost[hostId] ?? [];
+    for (let i = 0; i < live.length; i++) {
+      if (live[i].id === agentId && live[i].name.length > 0) return live[i].name;
+    }
+    const all = this.allAgentsByHost[hostId] ?? [];
+    for (let i = 0; i < all.length; i++) {
+      if (all[i].id === agentId && all[i].name.length > 0) return all[i].name;
+    }
+    if (agentId === 'claude-code') return 'Claude Code';
+    if (agentId === 'codex') return 'Codex';
+    if (agentId === 'opencode') return 'OpenCode';
+    if (agentId === 'pi') return 'Pi';
+    return agentId;
+  }
+
+  harnessDisplayName(hostId: string, agentId: string): string {
+    const all = this.allAgentsByHost[hostId] ?? [];
+    for (let i = 0; i < all.length; i++) {
+      if (all[i].id === agentId && all[i].harnessName !== undefined && all[i].harnessName!.length > 0) {
+        return all[i].harnessName!;
+      }
+    }
+    const harness = agentId.split(':')[0];
+    if (harness === 'claude-code') return 'Claude Code';
+    if (harness === 'codex') return 'Codex';
+    if (harness === 'opencode') return 'OpenCode';
+    if (harness === 'pi') return 'Pi';
+    return this.agentDisplayName(hostId, agentId);
+  }
+
+  projectNameFor(hostId: string, projectPath: string): string {
+    const projs = this.hostProjectsByHost[hostId] ?? [];
+    for (let i = 0; i < projs.length; i++) {
+      if (projs[i].path === projectPath && projs[i].name.length > 0) return projs[i].name;
+    }
+    const trimmed = projectPath.replace(/[\\/]+$/, '');
+    const parts = trimmed.split(/[\\/]/);
+    return parts.length > 0 && parts[parts.length - 1].length > 0 ? parts[parts.length - 1] : projectPath;
+  }
+
+  // MARK: Routines CRUD, runs & routine_change approval (mirroring iOS RoutinesStore & HostClient+Routines)
+
+  routineFor(hostId: string, routineId: string): Routine | undefined {
+    for (let i = 0; i < this.routines.length; i++) {
+      if (this.routines[i].hostId === hostId && this.routines[i].id === routineId) return this.routines[i];
+    }
+    return undefined;
+  }
+
+  routineRunsFor(hostId: string, routineId: string): RoutineRun[] {
+    return this.routineRunsByKey[`${hostId}/${routineId}`] ?? [];
+  }
+
+  private cloneRoutineWithRuns(routine: Routine, activeRun: RoutineRun | undefined, lastRun: RoutineRun | undefined): Routine {
+    const next: Routine = {
+      id: routine.id,
+      hostId: routine.hostId,
+      name: routine.name,
+      prompt: routine.prompt,
+      agentId: routine.agentId,
+      projectPath: routine.projectPath,
+      botId: routine.botId,
+      options: routine.options,
+      trigger: routine.trigger,
+      scope: routine.scope,
+      timeLimitMinutes: routine.timeLimitMinutes,
+      enabled: routine.enabled,
+      createdAt: routine.createdAt,
+      updatedAt: routine.updatedAt,
+      checkedThrough: routine.checkedThrough,
+      state: routine.state,
+      nextRunAt: routine.nextRunAt,
+      pause: routine.pause,
+      activeRun,
+      lastRun,
+      unseen: routine.unseen,
+      sessions: routine.sessions,
+    };
+    return next;
+  }
+
+  private upsertRoutineLocal(routine: Routine): void {
+    const idx = this.routines.findIndex((r: Routine): boolean => r.hostId === routine.hostId && r.id === routine.id);
+    if (idx >= 0) {
+      const next = this.routines.slice();
+      next[idx] = routine;
+      this.routines = next;
+    } else {
+      this.routines = this.routines.concat([routine]);
+    }
+  }
+
+  private removeRoutineLocal(hostId: string, routineId: string): void {
+    this.routines = this.routines.filter((r: Routine): boolean => !(r.hostId === hostId && r.id === routineId));
+    this.routineRunsByKey = recordDropKey(this.routineRunsByKey, `${hostId}/${routineId}`);
+  }
+
+  private recordRoutineRunLocal(hostId: string, run: RoutineRun): void {
+    const routine = this.routineFor(hostId, run.routineId);
+    if (routine !== undefined) {
+      if (isRunActive(run.status)) {
+        this.upsertRoutineLocal(this.cloneRoutineWithRuns(routine, run, routine.lastRun));
+      } else if (routine.activeRun === undefined || routine.activeRun.id === run.id) {
+        this.upsertRoutineLocal(this.cloneRoutineWithRuns(routine, undefined, run));
+      }
+    }
+    const key = `${hostId}/${run.routineId}`;
+    const existing = this.routineRunsByKey[key];
+    if (existing !== undefined) {
+      const idx = existing.findIndex((r: RoutineRun): boolean => r.id === run.id);
+      const nextRuns = existing.slice();
+      if (idx >= 0) nextRuns[idx] = run;
+      else nextRuns.unshift(run);
+      this.routineRunsByKey = recordSet(this.routineRunsByKey, key, nextRuns);
+    }
+  }
+
+  async refreshRoutines(hostId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return;
+    try {
+      const res = await client.call(client.wire.listRoutines());
+      if (this.clients.get(hostId) !== client) return;
+      if (res.fullRoutines !== undefined) {
+        this.routines = this.routines.filter((r: Routine): boolean => r.hostId !== hostId).concat(res.fullRoutines);
+        this.routinesLoadedByHost = recordSet(this.routinesLoadedByHost, hostId, true);
+        this.routinesErrorByHost = recordDropKey(this.routinesErrorByHost, hostId);
+        this.refreshPendingAsks();
+      }
+    } catch (error) {
+      if (this.isMethodUnavailable(error)) {
+        this.routinesLoadedByHost = recordSet(this.routinesLoadedByHost, hostId, true);
+        return;
+      }
+      const msg = error instanceof Error ? error.message : 'Failed to load routines';
+      this.routinesErrorByHost = recordSet(this.routinesErrorByHost, hostId, msg);
+    }
+  }
+
+  async createRoutine(hostId: string, draft: RoutineDraft): Promise<Routine> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.createRoutine(draft));
+    if (res.routineChanged === undefined) throw new Error('Missing routine');
+    this.upsertRoutineLocal(res.routineChanged);
+    return res.routineChanged;
+  }
+
+  async updateRoutine(hostId: string, routineId: string, patch: RoutineUpdatePatch): Promise<Routine> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.updateRoutine(routineId, patch));
+    if (res.routineChanged === undefined) throw new Error('Missing routine');
+    this.upsertRoutineLocal(res.routineChanged);
+    return res.routineChanged;
+  }
+
+  async duplicateRoutine(hostId: string, routine: Routine, copySuffix: string): Promise<Routine> {
+    const draft: RoutineDraft = {
+      name: `${routine.name} ${copySuffix}`.trim(),
+      prompt: routine.prompt,
+      agentId: routine.agentId,
+      projectPath: routine.projectPath ?? null,
+      options: routine.options.slice(),
+      schedule: routine.trigger.schedule,
+      scope: { level: routine.scope.level, web: routine.scope.web },
+      timeLimitMinutes: routine.timeLimitMinutes,
+    };
+    const created = await this.createRoutine(hostId, draft);
+    return await this.updateRoutine(hostId, created.id, { enabled: false });
+  }
+
+  async deleteRoutine(hostId: string, routineId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    await client.call(client.wire.deleteRoutine(routineId));
+    this.removeRoutineLocal(hostId, routineId);
+  }
+
+  async runRoutineNow(hostId: string, routineId: string): Promise<RoutineRun> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.runRoutineNow(routineId));
+    if (res.routineRunEvent === undefined) throw new Error('Missing routine run');
+    this.recordRoutineRunLocal(hostId, res.routineRunEvent);
+    return res.routineRunEvent;
+  }
+
+  async loadRoutineRuns(hostId: string, routineId: string, before?: number): Promise<RoutineRunPage> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return { runs: [] };
+    const res = await client.call(client.wire.listRoutineRuns(routineId, before));
+    const page: RoutineRunPage = res.routineRunPage ?? { runs: [] };
+    const key = `${hostId}/${routineId}`;
+    if (before === undefined) {
+      this.routineRunsByKey = recordSet(this.routineRunsByKey, key, page.runs);
+    } else {
+      const prev = this.routineRunsByKey[key] ?? [];
+      const seen = new Set<string>(prev.map((r: RoutineRun): string => r.id));
+      const merged = prev.slice();
+      for (let i = 0; i < page.runs.length; i++) {
+        if (!seen.has(page.runs[i].id)) merged.push(page.runs[i]);
+      }
+      this.routineRunsByKey = recordSet(this.routineRunsByKey, key, merged);
+    }
+    return page;
+  }
+
+  async markRoutineSeen(hostId: string, routineId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return;
+    try {
+      await client.call(client.wire.markRoutineSeen(routineId));
+    } catch { /* ignore */ }
+  }
+
+  async cancelRoutineRun(hostId: string, runId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    try {
+      await client.call(client.wire.cancelRoutineRun(runId));
+    } catch (error) {
+      if (error instanceof HostCallError && error.code === 'not_found') return;
+      throw error instanceof Error ? error : new Error('Failed to cancel run');
+    }
+  }
+
+  async answerRoutineChange(fullSessionId: string, entryId: string, decision: RoutineChangeDecision): Promise<void> {
+    const hostId = fullSessionId.split('/')[0];
+    const rawId = rawSessionIdOf(fullSessionId);
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    await client.call(client.wire.answerRoutineChange(rawId, entryId, decision));
+  }
+
+  // MARK: Full Workflow Task actions (mirroring iOS TaskPageModel & HostClient+Tasks)
+
+  async startTask(hostId: string, input: TaskStartInput): Promise<TaskViewSummary> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.startTask(input));
+    if (res.taskView === undefined) throw new Error('Missing started task');
+    this.upsertTask(res.taskView.summary);
+    this.upsertTaskView(hostId, res.taskView);
+    return res.taskView;
+  }
+
+  async reviewTaskRound(hostId: string, taskId: string, roundId: string, approve: boolean, note?: string): Promise<TaskViewSummary> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.reviewTaskRound(taskId, roundId, approve, note));
+    if (res.taskView !== undefined) {
+      this.upsertTask(res.taskView.summary);
+      this.upsertTaskView(hostId, res.taskView);
+      return res.taskView;
+    }
+    throw new Error('Missing task view');
+  }
+
+  async answerTaskStep(hostId: string, taskId: string, roundId: string, outcome: string, note?: string): Promise<TaskViewSummary> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.answerTaskStep(taskId, roundId, outcome, note));
+    if (res.taskView !== undefined) {
+      this.upsertTask(res.taskView.summary);
+      this.upsertTaskView(hostId, res.taskView);
+      return res.taskView;
+    }
+    throw new Error('Missing task view');
+  }
+
+  async retryTaskStep(hostId: string, taskId: string, stepId: string, note?: string): Promise<TaskViewSummary> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.retryTaskStep(taskId, stepId, note));
+    if (res.taskView !== undefined) {
+      this.upsertTask(res.taskView.summary);
+      this.upsertTaskView(hostId, res.taskView);
+      return res.taskView;
+    }
+    throw new Error('Missing task view');
+  }
+
+  async cancelTask(hostId: string, taskId: string): Promise<TaskViewSummary> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.cancelTask(taskId));
+    if (res.taskView !== undefined) {
+      this.upsertTask(res.taskView.summary);
+      this.upsertTaskView(hostId, res.taskView);
+      return res.taskView;
+    }
+    throw new Error('Missing task view');
+  }
+
+  async addTaskNote(hostId: string, taskId: string, text: string): Promise<TaskViewSummary> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.addTaskNote(taskId, text));
+    if (res.taskView !== undefined) {
+      this.upsertTask(res.taskView.summary);
+      this.upsertTaskView(hostId, res.taskView);
+      return res.taskView;
+    }
+    throw new Error('Missing task view');
+  }
+
+  async pinTaskStep(hostId: string, taskId: string, stepId: string, pick: StepPick | null): Promise<TaskViewSummary> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.pinTaskStep(taskId, stepId, pick));
+    if (res.taskView !== undefined) {
+      this.upsertTask(res.taskView.summary);
+      this.upsertTaskView(hostId, res.taskView);
+      return res.taskView;
+    }
+    throw new Error('Missing task view');
+  }
+
+  async saveTaskWorkflow(hostId: string, taskId: string): Promise<WorkflowEntry> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.saveTaskWorkflow(taskId));
+    if (res.workflowEntry === undefined) throw new Error('Missing workflow');
+    this.upsertWorkflowLocal(res.workflowEntry);
+    return res.workflowEntry;
+  }
+
+  async publishTaskWorkflow(hostId: string, taskId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    await client.call(client.wire.publishTaskWorkflow(taskId));
+  }
+
+  // MARK: Workflow Library RPCs (mirroring iOS WorkflowLibrary & HostClient+Tasks)
+
+  workflowsForHost(hostId: string): WorkflowEntry[] {
+    return this.workflows.filter((w: WorkflowEntry): boolean => w.hostId === hostId);
+  }
+
+  workflowFor(hostId: string, workflowId: string): WorkflowEntry | undefined {
+    for (let i = 0; i < this.workflows.length; i++) {
+      if (this.workflows[i].hostId === hostId && this.workflows[i].id === workflowId) return this.workflows[i];
+    }
+    return undefined;
+  }
+
+  private upsertWorkflowLocal(entry: WorkflowEntry): void {
+    const idx = this.workflows.findIndex((w: WorkflowEntry): boolean => w.hostId === entry.hostId && w.id === entry.id);
+    if (idx >= 0) {
+      const next = this.workflows.slice();
+      next[idx] = entry;
+      this.workflows = next;
+    } else {
+      this.workflows = this.workflows.concat([entry]);
+    }
+  }
+
+  private removeWorkflowLocal(hostId: string, workflowId: string): void {
+    this.workflows = this.workflows.filter((w: WorkflowEntry): boolean => !(w.hostId === hostId && w.id === workflowId));
+  }
+
+  async refreshWorkflows(hostId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return;
+    try {
+      const res = await client.call(client.wire.listWorkflows());
+      if (this.clients.get(hostId) !== client) return;
+      if (res.workflows !== undefined) {
+        this.workflows = this.workflows.filter((w: WorkflowEntry): boolean => w.hostId !== hostId).concat(res.workflows);
+        this.workflowsLoadedByHost = recordSet(this.workflowsLoadedByHost, hostId, true);
+        this.workflowsErrorByHost = recordDropKey(this.workflowsErrorByHost, hostId);
+      }
+    } catch (error) {
+      if (this.isMethodUnavailable(error)) {
+        this.workflowsLoadedByHost = recordSet(this.workflowsLoadedByHost, hostId, true);
+        return;
+      }
+      const msg = error instanceof Error ? error.message : 'Failed to load workflows';
+      this.workflowsErrorByHost = recordSet(this.workflowsErrorByHost, hostId, msg);
+    }
+  }
+
+  async readWorkflowFile(hostId: string, workflowId: string): Promise<WorkflowFile> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.readWorkflow(workflowId));
+    if (res.workflowFile === undefined) throw new Error('Workflow file not found');
+    this.upsertWorkflowLocal(res.workflowFile.entry);
+    return res.workflowFile;
+  }
+
+  async addWorkflowUrl(hostId: string, url: string): Promise<WorkflowEntry> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.addWorkflowUrl(url));
+    if (res.workflowEntry === undefined) throw new Error('Missing workflow');
+    this.upsertWorkflowLocal(res.workflowEntry);
+    return res.workflowEntry;
+  }
+
+  async addWorkflowFile(hostId: string, fileName: string, text: string): Promise<WorkflowEntry> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.addWorkflowFile(fileName, text));
+    if (res.workflowEntry === undefined) throw new Error('Missing workflow');
+    this.upsertWorkflowLocal(res.workflowEntry);
+    return res.workflowEntry;
+  }
+
+  async refreshWorkflowEntry(hostId: string, workflowId: string): Promise<WorkflowRefresh> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.refreshWorkflow(workflowId));
+    if (res.workflowRefresh === undefined) throw new Error('Missing workflow refresh result');
+    this.upsertWorkflowLocal(res.workflowRefresh.entry);
+    return res.workflowRefresh;
+  }
+
+  async approveWorkflow(hostId: string, workflowId: string, hash: string): Promise<WorkflowEntry> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.approveWorkflow(workflowId, hash));
+    if (res.workflowEntry === undefined) throw new Error('Missing approved workflow');
+    this.upsertWorkflowLocal(res.workflowEntry);
+    return res.workflowEntry;
+  }
+
+  async removeWorkflow(hostId: string, workflowId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    await client.call(client.wire.removeWorkflow(workflowId));
+    this.removeWorkflowLocal(hostId, workflowId);
+  }
+
+  async pinWorkflowStep(hostId: string, workflowId: string, stepId: string, pick: StepPick | null): Promise<WorkflowEntry> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.pinWorkflowStep(workflowId, stepId, pick));
+    if (res.workflowEntry === undefined) throw new Error('Missing workflow');
+    this.upsertWorkflowLocal(res.workflowEntry);
+    return res.workflowEntry;
+  }
+
+  async fetchWorkflowSettings(hostId: string): Promise<WorkflowSettings | undefined> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return undefined;
+    try {
+      const res = await client.call(client.wire.getWorkflowSettings());
+      return res.workflowSettings;
+    } catch {
+      return undefined;
+    }
+  }
+
+  // MARK: Worktree branches, AgentGuide, SessionOutputs & Artifact Document reading
+
+  async fetchGitBranches(hostId: string, projectPath: string): Promise<BranchList> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.gitBranches(projectPath));
+    return res.branchList ?? { branches: [], remoteBranches: [], remotes: [] };
+  }
+
+  async redetectHostAgents(hostId: string): Promise<string[]> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.detectedPrograms());
+    await this.refreshHostAgents(hostId);
+    return res.detectedPrograms ?? [];
+  }
+
+  async installHostAgent(hostId: string, agentId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    await client.call(client.wire.installAgent(agentId));
+    void this.refreshHostAgents(hostId);
+  }
+
+  sessionOutputsFor(hostId: string, fullOrRawSessionId: string): SessionOutputs | undefined {
+    const rawId = rawSessionIdOf(fullOrRawSessionId);
+    return this.sessionOutputsByKey[`${hostId}/${rawId}`];
+  }
+
+  async refreshSessionOutputs(hostId: string, fullOrRawSessionId: string, updatedAt: number): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return;
+    const rawId = rawSessionIdOf(fullOrRawSessionId);
+    const key = `${hostId}/${rawId}`;
+    if (this.sessionOutputsStamp.get(key) === updatedAt && this.sessionOutputsByKey[key] !== undefined) return;
+    if (this.sessionOutputsInFlight.has(key)) return;
+    this.sessionOutputsInFlight.add(key);
+    try {
+      const res = await client.call(client.wire.sessionOutputs(rawId));
+      if (res.sessionOutputs !== undefined) {
+        this.sessionOutputsStamp.set(key, updatedAt);
+        this.sessionOutputsByKey = recordSet(this.sessionOutputsByKey, key, res.sessionOutputs);
+      }
+    } catch {
+      // Older hosts without sessions.outputs gracefully fall back to summary/thread data.
+    } finally {
+      this.sessionOutputsInFlight.delete(key);
+    }
+  }
+
+  async readArtifactDocumentMarkdown(hostId: string, artifactId: string, version: number): Promise<string | null> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const meta = await client.call(client.wire.readArtifact(artifactId, version));
+    const files: ArtifactFile[] = meta.artifactContent?.files ?? [];
+    const docEntry = files.find((f: ArtifactFile): boolean => f.path === 'document.md' || f.path.endsWith('.md'));
+    if (docEntry === undefined) return null;
+    const fileRes = await client.call(client.wire.artifactFile(artifactId, version, docEntry.path));
+    const b64 = fileRes.artifactBytes ?? '';
+    if (b64.length === 0) return '';
+    try {
+      const helper = new util.Base64Helper();
+      const bytes = helper.decodeSync(b64);
+      const decoder = util.TextDecoder.create('utf-8');
+      return decoder.decodeToString(bytes);
+    } catch {
+      return '';
+    }
+  }
+
+  async fetchArtifactComments(hostId: string, artifactId: string): Promise<ArtifactCommentThread[]> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return [];
+    try {
+      const res = await client.call(client.wire.artifactComments(artifactId));
+      return res.artifactComments ?? [];
+    } catch {
+      return [];
+    }
   }
 
   setThemePreference(pref: ThemePreference): void {
@@ -4179,6 +4780,38 @@ export class AppStore {
     if (update.taskView !== undefined) this.upsertTaskView(hostId, update.taskView);
     if (update.taskChanged !== undefined) this.upsertTask(update.taskChanged);
     if (update.taskRemovedId !== undefined) this.removeTaskLocal(hostId, update.taskRemovedId);
+    if (update.fullRoutines !== undefined) {
+      this.routines = this.routines.filter((r: Routine): boolean => r.hostId !== hostId).concat(update.fullRoutines);
+      this.routinesLoadedByHost = recordSet(this.routinesLoadedByHost, hostId, true);
+      this.routinesErrorByHost = recordDropKey(this.routinesErrorByHost, hostId);
+      listsDirty = true;
+    }
+    if (update.routineChanged !== undefined) {
+      this.upsertRoutineLocal(update.routineChanged);
+      listsDirty = true;
+    }
+    if (update.routineRemovedId !== undefined) {
+      this.removeRoutineLocal(hostId, update.routineRemovedId);
+      listsDirty = true;
+    }
+    if (update.routineRunEvent !== undefined) {
+      this.recordRoutineRunLocal(hostId, update.routineRunEvent);
+      listsDirty = true;
+    }
+    if (update.workflows !== undefined) {
+      this.workflows = this.workflows.filter((w: WorkflowEntry): boolean => w.hostId !== hostId).concat(update.workflows);
+      this.workflowsLoadedByHost = recordSet(this.workflowsLoadedByHost, hostId, true);
+      this.workflowsErrorByHost = recordDropKey(this.workflowsErrorByHost, hostId);
+    }
+    if (update.workflowEntry !== undefined) {
+      this.upsertWorkflowLocal(update.workflowEntry);
+    }
+    if (update.workflowsChanged === true) {
+      void this.refreshWorkflows(hostId);
+    }
+    if (update.allAgents !== undefined) {
+      this.allAgentsByHost = recordSet(this.allAgentsByHost, hostId, update.allAgents);
+    }
     if (update.archivedSessions !== undefined) {
       this.archivedSessions = this.archivedSessions.filter((s: SessionSummary): boolean => s.hostId !== hostId)
         .concat(update.archivedSessions.map((s: SessionSummary): SessionSummary => this.qualifySession(hostId, s)));
@@ -4308,8 +4941,12 @@ export class AppStore {
   async availableAgents(hostId: string): Promise<LiveAgent[]> {
     const client = this.clients.get(hostId);
     if (!client) { throw new Error('Host is offline'); }
-    const agents = (await client.call(client.wire.listAgents())).agents ?? [];
+    const res = await client.call(client.wire.listAgents());
+    const agents = res.agents ?? [];
     this.hostAgentsByHost = recordSet(this.hostAgentsByHost, hostId, agents);
+    if (res.allAgents !== undefined) {
+      this.allAgentsByHost = recordSet(this.allAgentsByHost, hostId, res.allAgents);
+    }
     return agents;
   }
 
@@ -4317,9 +4954,12 @@ export class AppStore {
     const client = this.clients.get(hostId);
     if (!client || !this.hostOnline(hostId)) return;
     try {
-      const agents = (await client.call(client.wire.listAgents())).agents;
-      if (this.clients.get(hostId) === client && agents !== undefined) {
-        this.hostAgentsByHost = recordSet(this.hostAgentsByHost, hostId, agents);
+      const res = await client.call(client.wire.listAgents());
+      if (this.clients.get(hostId) === client && res.agents !== undefined) {
+        this.hostAgentsByHost = recordSet(this.hostAgentsByHost, hostId, res.agents);
+      }
+      if (this.clients.get(hostId) === client && res.allAgents !== undefined) {
+        this.allAgentsByHost = recordSet(this.allAgentsByHost, hostId, res.allAgents);
       }
     } catch { /* ignore */ }
   }
@@ -4747,7 +5387,8 @@ export class AppStore {
   }
 
   async createSession(hostId: string, agentId: string, path: string | null,
-    options: Record<string, string | boolean> = {}, promptText?: string, preparedId?: string): Promise<string> {
+    options: Record<string, string | boolean> = {}, promptText?: string, preparedId?: string,
+    worktree?: NewWorktree): Promise<string> {
     const client = this.clients.get(hostId);
     if (!client) { throw new Error('Host is offline'); }
     const box = this.attachmentBox(NEW_SESSION_DRAFT, hostId);
@@ -4755,7 +5396,8 @@ export class AppStore {
     const attachments = box.records();
     const taken = box.take();
     try {
-      const response = await client.call(client.wire.createSession(agentId, path, options, promptText, preparedId, attachments));
+      const response = await client.call(client.wire.createSession(agentId, path, options, promptText, preparedId,
+        attachments, undefined, worktree));
       if (!response.summary) throw new Error('Missing session');
       const current = this.loadDraft(NEW_SESSION_DRAFT);
       if (current.text.trim() === (promptText ?? '')) this.setDraft(NEW_SESSION_DRAFT, '');
@@ -5518,6 +6160,8 @@ export class AppStore {
     }
     if (!resumed || (!wasOnline && !this.listRequests.has(host.id))) void this.loadHostList(host.id, client);
     void this.refreshTasks(host.id);
+    void this.refreshRoutines(host.id);
+    void this.refreshWorkflows(host.id);
     void this.refreshBots(host.id);
     void this.refreshSshServers(host.id);
     const botScreens = this.botScreensByHost.get(host.id);
@@ -5750,6 +6394,15 @@ export class AppStore {
     this.remoteAccessRevision++;
     this.hostDeviceIds.delete(hostId);
     this.workflowSuggestionsBySession = recordDropPrefix(this.workflowSuggestionsBySession, hostId + '/');
+    this.routines = this.routines.filter((r: Routine): boolean => r.hostId !== hostId);
+    this.routinesLoadedByHost = recordDropKey(this.routinesLoadedByHost, hostId);
+    this.routinesErrorByHost = recordDropKey(this.routinesErrorByHost, hostId);
+    this.routineRunsByKey = recordDropPrefix(this.routineRunsByKey, hostId + '/');
+    this.workflows = this.workflows.filter((w: WorkflowEntry): boolean => w.hostId !== hostId);
+    this.workflowsLoadedByHost = recordDropKey(this.workflowsLoadedByHost, hostId);
+    this.workflowsErrorByHost = recordDropKey(this.workflowsErrorByHost, hostId);
+    this.allAgentsByHost = recordDropKey(this.allAgentsByHost, hostId);
+    this.sessionOutputsByKey = recordDropPrefix(this.sessionOutputsByKey, hostId + '/');
     this.listRequests.delete(hostId);
     this.clearLegacyBotAvatarHost(hostId);
     this.failedListHosts = this.failedListHosts.filter(id => id !== hostId);

@@ -30,6 +30,8 @@ import { scaledFont } from '../theme/Typography';
 import type { NewBotPrefill } from '../theme/BotV2Strings';
 import { ControlAskCard, ControlNoteDivider, DeviceAccessCard, HostRequestCard, SurfaceAccessCard } from './AccessRequestCards';
 import { ApprovalCard } from './ApprovalCard';
+import { RoutineChangeCard } from './RoutineChangeCards';
+import { TaskDeliveryBlock } from './TaskDeliverables';
 import { BotChangeCard, BotDispatchCard, BotHandoffRow } from './BotThreadCards';
 import {
   BotChannelReplyCard,
@@ -259,6 +261,9 @@ export struct StoreThreadEntryView {
   onOpenBot: (hostId: string, botId: string) => void = () => {};
   onOpenBotTasks: (hostId: string, botId: string) => void = () => {};
   onOpenNewBot: (hostId: string, prefill: NewBotPrefill) => void = () => {};
+  onOpenRoutine?: (hostId: string, routineId: string) => void;
+  onOpenTask?: (hostId: string, taskId: string) => void;
+  onOpenTaskDocument?: (hostId: string, artifactId: string, version: number, title: string) => void;
 
   private workflowSuggestionFor(cardId: string): WorkflowSuggestionItem | undefined {
     const list = this.store.workflowSuggestionsFor(this.sessionId);
@@ -621,6 +626,28 @@ export struct StoreThreadEntryView {
           palette: this.palette,
           lang: this.strings.language,
           onOpenSession: (fid: string): void => this.onOpenSession(fid),
+        });
+      } else if (this.row.entries[0].kind === 'routine_change' && this.row.entries[0].routineChange !== undefined) {
+        RoutineChangeCard({
+          store: this.store,
+          sessionId: this.sessionId,
+          hostId: this.hostId,
+          entry: this.row.entries[0].routineChange,
+          palette: this.palette,
+          lang: this.strings.language,
+          onOpenRoutine: this.onOpenRoutine,
+        });
+      } else if (this.row.entries[0].kind === 'task_delivery' && this.row.entries[0].taskDelivery !== undefined) {
+        TaskDeliveryBlock({
+          entry: this.row.entries[0].taskDelivery,
+          hostId: this.hostId,
+          palette: this.palette,
+          lang: this.strings.language,
+          onOpenTask: this.onOpenTask,
+          onOpenDocument: this.onOpenTaskDocument,
+          onSaveWorkflow: (hId: string, tId: string): void => {
+            void this.store.saveTaskWorkflow(hId, tId);
+          },
         });
       } else if (this.row.entries[0].kind === 'subagent') {
         ThreadSubagentCard({

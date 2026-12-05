@@ -8,7 +8,9 @@ export interface KettuStrings {
   tabSessions: string;
   tabBots: string;
   tabArtifacts: string;
+  tabRoutines: string;
   tabUsage: string;
+  youWorkflows: string;
   navHosts: string;
   navSettings: string;
   newSession: string;
@@ -557,7 +559,9 @@ const EN_STRINGS: KettuStrings = {
   tabSessions: 'Sessions',
   tabBots: 'Bots',
   tabArtifacts: 'Artifacts',
+  tabRoutines: 'Routines',
   tabUsage: 'Usage',
+  youWorkflows: 'Workflows',
   navHosts: 'Computers',
   navSettings: 'Settings',
   newSession: 'New session',
@@ -1091,7 +1095,9 @@ const ZH_STRINGS: KettuStrings = {
   tabSessions: '会话',
   tabBots: 'Bots',
   tabArtifacts: '产物',
+  tabRoutines: '例行',
   tabUsage: '用量',
+  youWorkflows: '工作流',
   navHosts: '电脑',
   navSettings: '设置',
   newSession: '新建会话',

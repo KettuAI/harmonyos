@@ -13,6 +13,7 @@ import type { AppLanguage } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
 import { projectStrings } from '../theme/ProjectStrings';
 import { requestStrings } from '../theme/RequestStrings';
+import { routineChangeActionHeading, routineCopy } from '../theme/RoutineStrings';
 
 /** Concise one-line headline describing an OpenRequest (for RequestBar & project waiting rows). */
 export function openRequestHeadline(
@@ -157,6 +158,12 @@ export function openRequestHeadline(
     case 'genui': {
       return req.entry?.genUi?.title ?? (lang === 'zh-CN' ? '等待你的操作' : 'Needs your input');
     }
+    case 'routine_change': {
+      const e = req.entry?.routineChange;
+      if (e === undefined) return '';
+      const verb = routineChangeActionHeading(e.action, lang);
+      return e.routine.name.length > 0 ? `${verb} · ${e.routine.name}` : verb;
+    }
     default: return '';
   }
 }
@@ -187,6 +194,13 @@ export function needItemSummary(
       return lang === 'zh-CN' ? '等待审查或继续' : 'Waiting for review';
     }
     return ps.waitingForYou;
+  }
+  if (item.kind === 'routine_run') {
+    if (askState !== undefined && askState.requests.length > 0) {
+      const first = openRequestHeadline(askState.requests[0], item.folder, item.hostName, lang);
+      if (first.length > 0) return first;
+    }
+    return routineCopy(lang).needWaitingSubtitle;
   }
   if (askState !== undefined && askState.requests.length > 0) {
     const first = openRequestHeadline(askState.requests[0], item.folder, item.hostName, lang);

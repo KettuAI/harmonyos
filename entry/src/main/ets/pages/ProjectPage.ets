@@ -65,6 +65,7 @@ export struct ProjectPage {
   onOpenWorktreeSettings: (hostId: string, projectPath: string, projectName: string) => void = () => {};
   onOpenArchived: (hostId: string, projectPath: string | null) => void = () => {};
   onOpenBot: (hostId: string, botId: string) => void = () => {};
+  onOpenTask?: (hostId: string, taskId: string) => void;
 
   /** Active path mutated IN-PLACE by the Plan D quick switcher without pushing onto the nav stack. */
   @State activePath: string | null = null;
@@ -891,6 +892,7 @@ export struct ProjectPage {
                         isDark: this.isDark,
                         nowMs: this.nowMs,
                         onSelectSession: (sid: string): void => this.onSelectSession(sid),
+                        onOpenTask: this.onOpenTask,
                       });
                     } else {
                       HomeSessionNodeCard({

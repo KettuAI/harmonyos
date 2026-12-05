@@ -26,6 +26,7 @@ export type OpenRequestKind =
   | 'bot_channel_reply'
   | 'bot_work_request'
   | 'bot_delivery'
+  | 'routine_change'
   | 'project_hooks'
   | 'memory'
   | 'control'
@@ -338,6 +339,18 @@ export function openRequestFromEntry(entry: ThreadEntry): OpenRequest | undefine
       calm: false,
       answeredInline: true,
       closesOnExpire: false,
+      entry,
+    };
+  }
+  if (entry.kind === 'routine_change' && entry.routineChange !== undefined && entry.routineChange.outcome === undefined) {
+    return {
+      id: entry.id,
+      kind: 'routine_change',
+      entryId: entry.id,
+      calm: false,
+      answeredInline: false,
+      expiresAt: entry.routineChange.expiresAt > 0 ? entry.routineChange.expiresAt : undefined,
+      closesOnExpire: true,
       entry,
     };
   }

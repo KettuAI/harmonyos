@@ -57,6 +57,7 @@ export struct GlobalSearchPage {
   onMarket: (host: string) => void = () => {};
   onSettings: (page: YouSubPage) => void = () => {};
   onSession: (id: string, entryId: string) => void = () => {};
+  onOpenRoutine?: (hostId: string, routineId: string) => void;
 
   @State private query: string = '';
   @State private editing: boolean = false;
@@ -351,7 +352,12 @@ export struct GlobalSearchPage {
       SearchHeading({ label: this.label('routines') + '  ' + this.groups.routines.length, tint: this.palette.ink3 });
       ForEach(this.groups.routines.slice(0, this.limit), (r: SearchRoutine) => {
         this.Action('routines', r.name, () => {
-          this.remember(); this.editor.stopEditing(); this.artifact = null; this.routine = r; this.detail = true;
+          this.remember(); this.editor.stopEditing();
+          if (this.onOpenRoutine !== undefined) {
+            this.onOpenRoutine(r.hostId, r.id);
+          } else {
+            this.artifact = null; this.routine = r; this.detail = true;
+          }
         });
       }, (r: SearchRoutine) => JSON.stringify([r.hostId, r.id, r.name, r.enabled, this.query]));
       this.More('routines');

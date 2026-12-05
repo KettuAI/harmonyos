@@ -1,8 +1,10 @@
 // Root ArkUI entry page matching Kettu for iOS MainView:
 // - Welcome gate before pairing
-// - 4-tab shell (Sessions, Bots, Artifacts, Usage) with unified TabTopBar + ComputerScopeCapsule
+// - 4-tab shell (Sessions, Artifacts, Routines, Usage) with unified TabTopBar + ComputerScopeCapsule
 // - Multi-level NavRoute[] stack (ProjectPage, NoProjectPage, SessionDetailPage, BotChatPage,
-//   ArchivedSessionsPage, WorktreeSettingsPage, NewSessionPage, Overview, GlobalSearch, Hosts, Settings)
+//   BotsTabView, RoutinePage, NewRoutinePage, TaskScreen, TaskDocumentScreen, WorkflowLibraryPage,
+//   WorkflowDetailPage, OverviewPage, OverviewDetailPage, ArchivedSessionsPage, WorktreeSettingsPage,
+//   NewSessionPage, GlobalSearch, Hosts, Settings)
 // - Global floating RequestBar + RequestSheet pager, RowDustOverlay, ToastOverlay, and LinkConfirmationOverlay
 
 import { KeyboardAvoidMode, window } from '@kit.ArkUI';
@@ -18,6 +20,8 @@ import type {
   ExternalSessionContext,
   HostSummary,
   PendingPairingCard,
+  Routine,
+  RoutineExample,
 } from '@kettu/kit';
 import { ACCOUNT_STATE_KEY } from '../state/AccountState';
 import {
@@ -48,7 +52,7 @@ import { RequestSheet } from '../components/RequestSheet';
 import { RowDustOverlay } from '../components/RowDustOverlay';
 import { TabTopBar } from '../components/TabTopBar';
 import { ToastOverlay } from '../components/ToastOverlay';
-import { LinkConfirmationOverlay } from '../components/LinkConfirmationSheet';
+import { askLinkConfirmation, LinkConfirmationOverlay } from '../components/LinkConfirmationSheet';
 import { AppLockOverlay } from '../components/AppLockOverlay';
 import { LaunchSplash } from '../components/LaunchSplash';
 import { PairingRequestSheet } from '../components/PairingRequestSheet';
@@ -66,22 +70,31 @@ import { BotWorkRecordPage } from './BotWorkRecordPage';
 import { HomeSessionsTab } from './HomeSessionsTab';
 import { HostsView } from './HostsView';
 import { NewBotPage } from './NewBotPage';
+import { NewRoutinePage } from './NewRoutinePage';
 import { NewSessionPage } from './NewSessionPage';
+import { OverviewDetailPage } from './OverviewDetailPage';
 import { OverviewPage } from './OverviewPage';
 import { PairingSheet } from './PairingSheet';
 import { ProjectPage } from './ProjectPage';
+import { RoutinePage } from './RoutinePage';
+import { RoutinesTabView } from './RoutinesTabView';
 import { SessionDetailPage } from './SessionDetailPage';
 import { SettingsPage, YouSubPage } from './SettingsPage';
+import { TaskDocumentScreen } from './TaskDocumentScreen';
+import { TaskScreen } from './TaskScreen';
 import { UsageTabView } from './UsageTabView';
 import { GlobalSearchPage } from './GlobalSearchPage';
 import { SearchMarketplace } from './SearchMarketplace';
 import { WelcomeView } from './WelcomeView';
+import { WorkflowDetailPage } from './WorkflowDetailPage';
+import { WorkflowLibraryPage } from './WorkflowLibraryPage';
 import { WorktreeSettingsPage } from './WorktreeSettingsPage';
 
 type NavRouteKind =
   | 'project'
   | 'noProject'
   | 'session'
+  | 'bots_list'
   | 'bot'
   | 'bot_hub'
   | 'bot_chat'
@@ -91,6 +104,13 @@ type NavRouteKind =
   | 'bot_channel_entry'
   | 'bot_webhook'
   | 'new_bot'
+  | 'routine_detail'
+  | 'new_routine'
+  | 'task_detail'
+  | 'task_document'
+  | 'workflow_library'
+  | 'workflow_detail'
+  | 'overview_detail'
   | 'archived'
   | 'worktreeSettings'
   | 'hosts'
@@ -117,6 +137,16 @@ interface NavRoute {
   webhookId?: string;
   newBotPrefill?: NewBotPrefill;
   noProject?: boolean;
+  routineId?: string;
+  routineTemplate?: RoutineExample;
+  duplicateRoutine?: Routine;
+  taskId?: string;
+  artifactId?: string;
+  docVersion?: number;
+  docTitle?: string;
+  reviewRoundId?: string;
+  workflowId?: string;
+  overviewRowId?: string;
 }
 
 interface DockTab {
@@ -341,7 +371,7 @@ struct Index {
     });
   }
 
-  private openNewSession(hostId?: string, projectPath?: string | null): void {
+  private openNewSession(hostId?: string, projectPath?: string | null, workflowId?: string): void {
     if (this.store.hosts.length === 0) {
       this.store.openPairingSheet();
       return;
@@ -352,7 +382,65 @@ struct Index {
       hostId,
       projectPath: projectPath ?? undefined,
       noProject: projectPath === null,
+      workflowId,
     });
+  }
+
+  private openBotsList(): void {
+    this.pushRoute({ id: this.nextRouteId(), kind: 'bots_list' });
+  }
+
+  private openRoutine(hostId: string, routineId: string): void {
+    this.pushRoute({ id: this.nextRouteId(), kind: 'routine_detail', hostId, routineId });
+  }
+
+  private openNewRoutine(template?: RoutineExample, duplicateFrom?: Routine): void {
+    if (!this.hasConnectedHost()) {
+      this.store.openPairingSheet();
+      return;
+    }
+    this.pushRoute({
+      id: this.nextRouteId(),
+      kind: 'new_routine',
+      routineTemplate: template,
+      duplicateRoutine: duplicateFrom,
+    });
+  }
+
+  private openTask(hostId: string, taskId: string): void {
+    this.pushRoute({ id: this.nextRouteId(), kind: 'task_detail', hostId, taskId });
+  }
+
+  private openTaskDocument(
+    hostId: string,
+    taskId: string,
+    artifactId: string,
+    version: number,
+    title: string,
+    reviewRoundId: string = '',
+  ): void {
+    this.pushRoute({
+      id: this.nextRouteId(),
+      kind: 'task_document',
+      hostId,
+      taskId,
+      artifactId,
+      docVersion: version,
+      docTitle: title,
+      reviewRoundId,
+    });
+  }
+
+  private openWorkflowLibrary(hostId: string = ''): void {
+    this.pushRoute({ id: this.nextRouteId(), kind: 'workflow_library', hostId });
+  }
+
+  private openWorkflowDetail(hostId: string, workflowId: string): void {
+    this.pushRoute({ id: this.nextRouteId(), kind: 'workflow_detail', hostId, workflowId });
+  }
+
+  private openOverviewDetail(rowId: string, hostId: string): void {
+    this.pushRoute({ id: this.nextRouteId(), kind: 'overview_detail', overviewRowId: rowId, hostId });
   }
 
   private openBot(hostId: string, botId: string): void {
@@ -469,8 +557,8 @@ struct Index {
   }
 
   private currentExternalTab(): ExternalNavTab {
-    if (this.currentTab === 1) return 'bots';
-    if (this.currentTab === 2) return 'artifacts';
+    if (this.currentTab === 1) return 'artifacts';
+    if (this.currentTab === 2) return 'routines';
     if (this.currentTab === 3) return 'usage';
     return 'sessions';
   }
@@ -553,28 +641,11 @@ struct Index {
       return;
     }
     if (item.kind === 'task' && item.task !== undefined) {
-      const tab = this.currentExternalTab();
-      const stacks: Record<string, ExternalNavRoute[]> = {};
-      stacks[tab] = this.currentExternalStack();
-      const projectPath = item.folder.length > 0 ? item.folder : undefined;
-      const projectKnown = projectPath !== undefined && this.store.projectFor(item.hostId, projectPath) !== undefined;
-      const action = planExternalTask(tab, stacks, item.hostId, item.task.id, projectPath, projectKnown);
-      if (action.kind === 'replace') {
-        const routes: NavRoute[] = [];
-        for (let i = 0; i < action.stack.length; i++) {
-          const step = action.stack[i];
-          if (step.kind === 'project') {
-            routes.push({ id: this.nextRouteId(), kind: 'project', hostId: step.hostId, projectPath: step.path ?? null });
-          } else if (step.kind === 'no_project') {
-            routes.push({ id: this.nextRouteId(), kind: 'noProject', hostId: step.hostId, projectPath: null });
-          }
-        }
-        if (routes.length > 0) {
-          this.replaceRoutes(routes);
-          return;
-        }
-      }
-      this.openProject(item.hostId, item.folder.length > 0 ? item.folder : null);
+      this.openTask(item.hostId, item.task.id);
+      return;
+    }
+    if (item.kind === 'routine_run' && item.sessionId !== undefined) {
+      this.openSessionWithExternalPlan(item.sessionId);
       return;
     }
     if (item.sessionId !== undefined) {
@@ -585,8 +656,8 @@ struct Index {
   private openProjectPanel(hostId: string, projectPath: string, panel: 'files' | 'changes' | 'artifacts'): void {
     if (panel === 'artifacts') {
       this.clearRoutes();
-      this.currentTab = 2;
-      this.tabsController.changeIndex(2);
+      this.currentTab = 1;
+      this.tabsController.changeIndex(1);
       return;
     }
     // Open the latest session in that project so its Files / Changes panel is right at hand, or open the project page.
@@ -614,8 +685,8 @@ struct Index {
   private dockTabs(): DockTab[] {
     return [
       { index: 0, icon: 'sessions', label: this.strings().tabSessions },
-      { index: 1, icon: 'bot', label: this.strings().tabBots },
-      { index: 2, icon: 'artifacts', label: this.strings().tabArtifacts },
+      { index: 1, icon: 'artifacts', label: this.strings().tabArtifacts },
+      { index: 2, icon: 'routines', label: this.strings().tabRoutines },
       { index: 3, icon: 'usage', label: this.strings().tabUsage },
     ];
   }
@@ -733,6 +804,7 @@ struct Index {
         },
         onOpenArchived: (hId: string, pPath: string | null): void => this.openArchived(hId, pPath),
         onOpenBot: (hId: string, bId: string): void => this.openBot(hId, bId),
+        onOpenTask: (hId: string, tId: string): void => this.openTask(hId, tId),
       });
     } else if (route.kind === 'archived') {
       ArchivedSessionsPage({
@@ -771,6 +843,7 @@ struct Index {
           this.pushRoute({ id: this.nextRouteId(), kind: 'market', hostId });
         },
         onSettings: (sub: YouSubPage): void => this.openSettings(sub),
+        onOpenRoutine: (hId: string, rId: string): void => this.openRoutine(hId, rId),
       });
     } else if (route.kind === 'market') {
       SearchMarketplace({
@@ -788,9 +861,11 @@ struct Index {
         strings: this.strings(),
         isDark: this.isDark(),
         topInset: this.topInset,
+        bottomInset: this.bottomInset,
         initialHostId: route.hostId ?? '',
         initialProjectPath: route.projectPath ?? '',
         initialNoProject: route.noProject === true,
+        initialWorkflowId: route.workflowId ?? '',
         onBack: (): void => { this.popRoute(); },
         onCreated: (id: string): void => {
           // Replace the create route with the newly created session on the stack.
@@ -798,6 +873,12 @@ struct Index {
           this.navStack = trimmed;
           this.openSessionInStack(id);
         },
+        onCreatedTask: (hId: string, tId: string): void => {
+          const trimmed = this.navStack.slice(0, Math.max(0, this.navStack.length - 1));
+          this.navStack = trimmed;
+          this.openTask(hId, tId);
+        },
+        onOpenWorkflowLibrary: (hId: string): void => this.openWorkflowLibrary(hId),
       });
     } else if (route.kind === 'hosts') {
       HostsView({
@@ -819,6 +900,164 @@ struct Index {
         isDark: this.isDark(),
         onBack: (): void => { this.popRoute(); },
         onOpenSession: (sessionId: string): void => this.openSessionInStack(sessionId),
+        onOpenTask: (hId: string, tId: string): void => this.openTask(hId, tId),
+        onOpenDetail: (rowId: string, hId: string): void => this.openOverviewDetail(rowId, hId),
+      });
+    } else if (route.kind === 'overview_detail') {
+      OverviewDetailPage({
+        store: this.store,
+        rowId: route.overviewRowId ?? '',
+        hostId: route.hostId ?? '',
+        topInset: 0,
+        bottomInset: this.bottomInset,
+        palette: this.palette(),
+        lang: this.strings().language,
+        isDark: this.isDark(),
+        onBack: (): void => { this.popRoute(); },
+        onOpenSession: (sessionId: string): void => this.openSessionInStack(sessionId),
+        onOpenTask: (hId: string, tId: string): void => this.openTask(hId, tId),
+        onOpenDocument: (hId: string, artId: string, title: string): void =>
+          this.openTaskDocument(hId, '', artId, 1, title, ''),
+        onOpenLink: (url: string): void => { askLinkConfirmation(url); },
+      });
+    } else if (route.kind === 'bots_list') {
+      Column() {
+        Row({ space: 10 }) {
+          Stack({ alignContent: Alignment.Center }) {
+            KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette().ink });
+          }
+          .width(36)
+          .height(36)
+          .borderRadius(18)
+          .backgroundColor(this.palette().subtle)
+          .onClick((): void => { this.popRoute(); });
+
+          Text(this.strings().tabBots)
+            .fontSize(17)
+            .fontWeight(600)
+            .fontColor(this.palette().ink)
+            .layoutWeight(1);
+
+          Stack({ alignContent: Alignment.Center }) {
+            KettuIcon({ icon: 'plus', iconSize: 18, tint: this.palette().ink2 });
+          }
+          .width(36)
+          .height(36)
+          .borderRadius(18)
+          .backgroundColor(this.palette().subtle)
+          .onClick((): void => this.openNewBotPage());
+        }
+        .width('100%')
+        .padding({ left: 16, right: 16, top: 8, bottom: 10 })
+        .backgroundColor(this.palette().app)
+        .border({ width: { bottom: 0.5 }, color: this.palette().lineSubtle })
+        .alignItems(VerticalAlign.Center);
+
+        BotsTabView({
+          store: this.store,
+          palette: this.palette(),
+          strings: this.strings(),
+          isDark: this.isDark(),
+          bottomSpace: this.bottomInset + 24,
+          createTrigger: this.botCreateTrigger,
+          onOpenBot: (hostId: string, botId: string): void => this.openBot(hostId, botId),
+          onOpenBotSettings: (hostId: string, botId: string, tab: BotSettingsTab): void =>
+            this.openBotSettings(hostId, botId, tab),
+          onNewBot: (hostId: string, prefill?: NewBotPrefill): void => this.openNewBotPage(hostId, prefill),
+          onOpenSession: (fullSessionId: string): void => this.openSessionInStack(fullSessionId),
+          onDockScroll: (): void => {},
+        })
+        .layoutWeight(1);
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.palette().app);
+    } else if (route.kind === 'routine_detail') {
+      RoutinePage({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        routineId: route.routineId ?? '',
+        topInset: 0,
+        bottomInset: this.bottomInset,
+        palette: this.palette(),
+        lang: this.strings().language,
+        isDark: this.isDark(),
+        onBack: (): void => { this.popRoute(); },
+        onOpenSession: (sid: string): void => this.openSessionInStack(sid),
+        onDuplicate: (rt: Routine): void => this.openNewRoutine(undefined, rt),
+      });
+    } else if (route.kind === 'new_routine') {
+      NewRoutinePage({
+        store: this.store,
+        template: route.routineTemplate,
+        duplicateFrom: route.duplicateRoutine,
+        topInset: 0,
+        bottomInset: this.bottomInset,
+        palette: this.palette(),
+        lang: this.strings().language,
+        onClose: (): void => { this.popRoute(); },
+        onCreated: (rt: Routine): void => {
+          const trimmed = this.navStack.slice(0, Math.max(0, this.navStack.length - 1));
+          this.navStack = trimmed;
+          this.openRoutine(rt.hostId, rt.id);
+        },
+      });
+    } else if (route.kind === 'task_detail') {
+      TaskScreen({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        taskId: route.taskId ?? '',
+        topInset: 0,
+        bottomInset: this.bottomInset,
+        palette: this.palette(),
+        lang: this.strings().language,
+        isDark: this.isDark(),
+        onBack: (): void => { this.popRoute(); },
+        onOpenSession: (sid: string): void => this.openSessionInStack(sid),
+        onOpenDocument: (hId: string, tId: string, artId: string, ver: number, title: string, revId: string): void =>
+          this.openTaskDocument(hId, tId, artId, ver, title, revId),
+        onOpenLink: (url: string): void => { askLinkConfirmation(url); },
+      });
+    } else if (route.kind === 'task_document') {
+      TaskDocumentScreen({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        taskId: route.taskId ?? '',
+        artifactId: route.artifactId ?? '',
+        version: route.docVersion ?? 1,
+        docTitle: route.docTitle ?? '',
+        reviewRoundId: route.reviewRoundId ?? '',
+        topInset: 0,
+        bottomInset: this.bottomInset,
+        textSizeIndex: this.store.textSizeIndex,
+        palette: this.palette(),
+        lang: this.strings().language,
+        isDark: this.isDark(),
+        onBack: (): void => { this.popRoute(); },
+      });
+    } else if (route.kind === 'workflow_library') {
+      WorkflowLibraryPage({
+        store: this.store,
+        initialHostId: route.hostId ?? '',
+        topInset: 0,
+        bottomInset: this.bottomInset,
+        palette: this.palette(),
+        lang: this.strings().language,
+        onBack: (): void => { this.popRoute(); },
+        onOpenWorkflow: (hId: string, wfId: string): void => this.openWorkflowDetail(hId, wfId),
+      });
+    } else if (route.kind === 'workflow_detail') {
+      WorkflowDetailPage({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        workflowId: route.workflowId ?? '',
+        topInset: 0,
+        bottomInset: this.bottomInset,
+        palette: this.palette(),
+        lang: this.strings().language,
+        isDark: this.isDark(),
+        onBack: (): void => { this.popRoute(); },
+        onStartTask: (hId: string, wfId: string): void => this.openNewSession(hId, undefined, wfId),
       });
     } else if (route.kind === 'settings') {
       SettingsPage({
@@ -830,6 +1069,8 @@ struct Index {
         onBack: (): void => { this.popRoute(); },
         onOpenHosts: (): void => this.openHosts(),
         onAddComputer: (): void => { this.store.openPairingSheet(); },
+        onOpenBots: (): void => this.openBotsList(),
+        onOpenWorkflows: (): void => this.openWorkflowLibrary(),
       });
     } else if ((route.kind === 'bot' || route.kind === 'bot_hub') && route.botId !== undefined && route.botId.length > 0) {
       BotPage({
@@ -978,6 +1219,10 @@ struct Index {
           this.openBotChat(hId, bId, cId, quote ?? ''),
         onOpenBotTasks: (hId: string, bId: string): void => this.openBotPanel(hId, bId, 'tasks'),
         onOpenNewBot: (hId: string, prefill: NewBotPrefill): void => this.openNewBotPage(hId, prefill),
+        onOpenRoutine: (hId: string, rId: string): void => this.openRoutine(hId, rId),
+        onOpenTask: (hId: string, tId: string): void => this.openTask(hId, tId),
+        onOpenTaskDocument: (hId: string, artId: string, ver: number, title: string): void =>
+          this.openTaskDocument(hId, '', artId, ver, title, ''),
         onOpenUsage: (hId: string): void => this.switchToUsageForHost(hId),
       });
     }
@@ -1048,6 +1293,10 @@ struct Index {
                     this.openBotChat(hId, bId, cId, quote ?? ''),
                   onOpenBotTasks: (hId: string, bId: string): void => this.openBotPanel(hId, bId, 'tasks'),
                   onOpenNewBot: (hId: string, prefill: NewBotPrefill): void => this.openNewBotPage(hId, prefill),
+                  onOpenRoutine: (hId: string, rId: string): void => this.openRoutine(hId, rId),
+                  onOpenTask: (hId: string, tId: string): void => this.openTask(hId, tId),
+                  onOpenTaskDocument: (hId: string, artId: string, ver: number, title: string): void =>
+                    this.openTaskDocument(hId, '', artId, ver, title, ''),
                   onOpenUsage: (hId: string): void => this.switchToUsageForHost(hId),
                 });
               } else {
@@ -1227,11 +1476,7 @@ struct Index {
                   this.openProjectPanel(hostId, projectPath, panel),
                 onOpenArchived: (hostId: string | null): void => this.openArchived(hostId, null),
                 onAddComputer: (): void => this.store.openPairingSheet(),
-                onOpenBots: (): void => {
-                  this.currentTab = 1;
-                  this.tabsController.changeIndex(1);
-                  this.setDockExpanded(true);
-                },
+                onOpenBots: (): void => this.openBotsList(),
                 onOpenBot: (hostId: string, botId: string): void => this.openBot(hostId, botId),
                 onOpenBotAction: (hostId: string, botId: string, action: 'new_chat' | 'tasks' | 'settings'): void => {
                   void this.handleHomeBotAction(hostId, botId, action);
@@ -1244,29 +1489,6 @@ struct Index {
               });
             }
             .tabBar(this.DockItem(this.dockTabs()[0]))
-
-            TabContent() {
-              Column() {
-                BotsTabView({
-                  store: this.store,
-                  palette: this.palette(),
-                  strings: this.strings(),
-                  isDark: this.isDark(),
-                  bottomSpace: this.dockSpace() + this.store.requestBarHeight,
-                  createTrigger: this.botCreateTrigger,
-                  onOpenBot: (hostId: string, botId: string): void => this.openBot(hostId, botId),
-                  onOpenBotSettings: (hostId: string, botId: string, tab: BotSettingsTab): void =>
-                    this.openBotSettings(hostId, botId, tab),
-                  onNewBot: (hostId: string, prefill?: NewBotPrefill): void => this.openNewBotPage(hostId, prefill),
-                  onOpenSession: (fullSessionId: string): void => this.openSessionInStack(fullSessionId),
-                  onDockScroll: (delta: number, atTop: boolean): void => this.handleDockScroll(delta, atTop),
-                });
-              }
-              .width('100%')
-              .height('100%')
-              .padding({ top: TAB_TOP_BAR_HEIGHT });
-            }
-            .tabBar(this.DockItem(this.dockTabs()[1]))
 
             TabContent() {
               Column() {
@@ -1285,6 +1507,21 @@ struct Index {
             }
             .onWillShow(() => this.store.showArtifactLibrary(true))
             .onWillHide(() => this.store.showArtifactLibrary(false))
+            .tabBar(this.DockItem(this.dockTabs()[1]))
+
+            TabContent() {
+              RoutinesTabView({
+                store: this.store,
+                palette: this.palette(),
+                lang: this.strings().language,
+                topSpace: TAB_TOP_BAR_HEIGHT + 10,
+                bottomSpace: this.dockSpace() + this.store.requestBarHeight,
+                onDockScroll: (delta: number, atTop: boolean): void => this.handleDockScroll(delta, atTop),
+                onOpenRoutine: (rt: Routine): void => this.openRoutine(rt.hostId, rt.id),
+                onOpenSession: (sid: string): void => this.openSessionInStack(sid),
+                onNewRoutine: (tpl?: RoutineExample): void => this.openNewRoutine(tpl),
+              });
+            }
             .tabBar(this.DockItem(this.dockTabs()[2]))
 
             TabContent() {
@@ -1372,6 +1609,7 @@ struct Index {
           onOpenOverview: (): void => this.pushRoute({ id: this.nextRouteId(), kind: 'overview' }),
           onOpenSearch: (): void => this.pushRoute({ id: this.nextRouteId(), kind: 'search' }),
           onNewBot: (): void => this.openNewBotPage(),
+          onNewRoutine: (): void => this.openNewRoutine(),
           onRefreshUsage: (): void => {
             if (!this.usageRefreshing()) this.usageRefresh++;
           },

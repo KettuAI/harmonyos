@@ -4,8 +4,14 @@
 // menus open right at their buttons in the iOS cards. What the agent offers comes from the
 // host's prepared session, which the first message starts.
 
-import type { HostSummary, SessionConfig } from '@kettu/kit';
-import { showingConfigOptions, startValues } from '@kettu/kit';
+import type { HostSummary, SessionConfig, StepPick, TaskStartInput, WorkflowEntry, WorkflowPace, WorkflowStep } from '@kettu/kit';
+import {
+  showingConfigOptions,
+  startValues,
+  workflowAwaitsApproval,
+  workflowEntryShownName,
+  workflowStepDisplayName,
+} from '@kettu/kit';
 import { common } from '@kit.AbilityKit';
 import type { AttachmentSource } from '../state/AttachmentPicker';
 import { ATTACHMENT_COUNT, attachmentsReady } from '../state/AttachmentDraft';
@@ -14,13 +20,19 @@ import type { AppStore } from '../state/AppStore';
 import type { AgentStartOptions, LiveAgent, LiveProject } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
+import { workflowCopy } from '../theme/WorkflowStrings';
 import { SERIF_FONT_FAMILY } from '../theme/Typography';
 import { LengthMetrics } from '@kit.ArkUI';
+import { AgentGuide } from '../components/AgentGuide';
 import { HostFolderBrowser } from '../components/HostFolderBrowser';
 import { KettuIcon } from '../components/KettuIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
+import { StepPickSheet } from '../components/StepPickSheet';
 import { showAppToast } from '../components/ToastOverlay';
 import { TurnDots } from '../components/TurnDots';
+import { TaskStepsCard, WorkflowSheet } from '../components/WorkflowSheet';
+import { resolveNewWorktree, WorktreeSheet } from '../components/WorktreeSheet';
+import type { WorktreeDraftChoice } from '../components/WorktreeSheet';
 import { ComposerMenuLayer, NewSessionComposer } from '../components/NewSessionComposer';
 import type { ComposerCardKind, ComposerGeometry } from '../components/NewSessionComposer';
 
@@ -33,12 +45,23 @@ export struct NewSessionPage {
   @Prop strings: KettuStrings;
   @Prop isDark: boolean = false;
   @Prop topInset: number = 0;
+  @Prop bottomInset: number = 0;
   @Prop initialHostId: string = '';
   @Prop initialProjectPath: string = '';
   @Prop initialNoProject: boolean = false;
+  @Prop initialWorkflowId: string = '';
   onBack: () => void = () => {};
   onCreated: (id: string) => void = () => {};
+  onCreatedTask?: (hostId: string, taskId: string) => void;
+  onOpenWorkflowLibrary?: (hostId: string) => void;
   @State browsingFolders: boolean = false;
+  @State showWorktreeSheet: boolean = false;
+  @State worktreeChoice: WorktreeDraftChoice = { mode: 'local', base: '', branch: '' };
+  @State showWorkflowSheet: boolean = false;
+  @State selectedWorkflowId: string = '';
+  @State taskPace: WorkflowPace = 'balanced';
+  @State taskPins: Record<string, StepPick> = {};
+  @State pickingStep: WorkflowStep | undefined = undefined;
   @State prompt: string = '';
   @State hostId: string = '';
   @State agents: LiveAgent[] = [];
@@ -67,6 +90,9 @@ export struct NewSessionPage {
     } else if (this.initialProjectPath.length > 0) {
       this.noProject = false;
       this.projectPath = this.initialProjectPath;
+    }
+    if (this.initialWorkflowId.length > 0) {
+      this.selectedWorkflowId = this.initialWorkflowId;
     }
     const owner = this.store.newSessionDraftHost();
     const selected = (this.initialHostId.length > 0 ? this.initialHostId : undefined)
@@ -152,9 +178,15 @@ export struct NewSessionPage {
     }
     this.preparedId = '';
     this.picks = {};
+    this.worktreeChoice = { mode: 'local', base: '', branch: '' };
+    if (previousHost.length > 0 && previousHost !== id) {
+      this.selectedWorkflowId = '';
+      this.taskPins = {};
+    }
     this.failed = false;
     this.loading = this.hostOnline;
     if (!this.hostOnline) return;
+    void this.store.refreshWorkflows(id);
     try {
       const agents = await this.store.availableAgents(id);
       let projects: LiveProject[] = [];
@@ -248,7 +280,47 @@ export struct NewSessionPage {
   private async chooseProject(path: string | null): Promise<void> {
     this.projectPath = path;
     this.noProject = path === null;
+    this.worktreeChoice = { mode: 'local', base: '', branch: '' };
     void this.prepare();
+  }
+
+  private canPickWorktree(): boolean {
+    if (this.host() === undefined || this.noProject) return false;
+    const proj = this.project();
+    if (proj === undefined) return false;
+    return proj.isRepository === true || (proj.repositories !== undefined && proj.repositories.length > 0);
+  }
+
+  private worktreeChipText(): string {
+    if (this.worktreeChoice.mode !== 'worktree') {
+      return this.strings.nsLocal;
+    }
+    if (this.worktreeChoice.branch.trim().length > 0) {
+      return this.worktreeChoice.branch.trim();
+    }
+    return workflowCopy(this.strings.language).worktreeChipNew;
+  }
+
+  private selectedWorkflow(): WorkflowEntry | undefined {
+    if (this.selectedWorkflowId.length === 0 || this.hostId.length === 0) return undefined;
+    return this.store.workflowFor(this.hostId, this.selectedWorkflowId);
+  }
+
+  private hasUsableWorkflows(): boolean {
+    if (this.hostId.length === 0) return false;
+    return this.store.workflowsForHost(this.hostId).some((wf: WorkflowEntry): boolean =>
+      wf.problems.length === 0 && !workflowAwaitsApproval(wf) && wf.workflow !== undefined,
+    );
+  }
+
+  private setStepPin(stepId: string, pick: StepPick | null): void {
+    const next: Record<string, StepPick> = {};
+    const keys = Object.keys(this.taskPins);
+    for (let i = 0; i < keys.length; i++) {
+      if (keys[i] !== stepId) next[keys[i]] = this.taskPins[keys[i]];
+    }
+    if (pick !== null) next[stepId] = pick;
+    this.taskPins = next;
   }
 
   private async start(): Promise<void> {
@@ -262,9 +334,38 @@ export struct NewSessionPage {
     const options = startValues(this.config, new Map<string, string | boolean>(Object.entries(this.picks)));
     const preparedId = this.preparedId;
     const projectPath = this.noProject ? null : (this.project()?.path ?? null);
+    const worktree = this.canPickWorktree() ? resolveNewWorktree(this.worktreeChoice) : undefined;
+    const wf = this.selectedWorkflow();
     try {
+      if (wf !== undefined && text.length > 0) {
+        const mergedPins: Record<string, StepPick> = {};
+        const wfKeys = Object.keys(wf.pins);
+        for (let i = 0; i < wfKeys.length; i++) mergedPins[wfKeys[i]] = wf.pins[wfKeys[i]];
+        const ovKeys = Object.keys(this.taskPins);
+        for (let i = 0; i < ovKeys.length; i++) mergedPins[ovKeys[i]] = this.taskPins[ovKeys[i]];
+        const input: TaskStartInput = {
+          projectPath: projectPath ?? '',
+          workflowId: wf.id,
+          text,
+          pace: this.taskPace,
+          agentId: this.agentId,
+          options,
+          pins: Object.keys(mergedPins).length > 0 ? mergedPins : undefined,
+          worktree,
+        };
+        const started = await this.store.startTask(host.id, input);
+        this.store.setDraft(NEW_SESSION_DRAFT, '');
+        if (this.visible) {
+          if (this.onCreatedTask !== undefined) {
+            this.onCreatedTask(host.id, started.summary.id);
+          } else {
+            this.onBack();
+          }
+        }
+        return;
+      }
       const id = await this.store.createSession(host.id, this.agentId, projectPath, options,
-        text.length > 0 ? text : undefined, preparedId.length > 0 ? preparedId : undefined);
+        text.length > 0 ? text : undefined, preparedId.length > 0 ? preparedId : undefined, worktree);
       // The prepared session became the session: it is not discarded.
       this.preparedId = '';
       if (this.visible) {
@@ -330,41 +431,62 @@ export struct NewSessionPage {
           onBack: () => this.onBack(),
         });
 
-        // The fox and the desktop's greeting of the moment.
+        // The fox & greeting, OR TaskStepsCard when a workflow is selected, OR AgentGuide when host has 0 agents.
         Scroll() {
           Column({ space: 16 }) {
-            Image($r('app.media.onboarding_fox'))
-              .width(40)
-              .height(40)
-              .objectFit(ImageFit.Contain);
-            Text(this.greeting())
-              .fontSize(28)
-              .fontFamily(SERIF_FONT_FAMILY)
-              .fontWeight(FontWeight.Regular)
-              .fontColor(this.palette.ink)
-              .textAlign(TextAlign.Center)
-              .lineSpacing(LengthMetrics.vp(2))
-              .padding({ left: 28, right: 28 });
+            if (this.selectedWorkflow() !== undefined) {
+              TaskStepsCard({
+                store: this.store,
+                hostId: this.hostId,
+                workflow: this.selectedWorkflow()!,
+                pace: this.taskPace,
+                pins: this.taskPins,
+                palette: this.palette,
+                lang: this.strings.language,
+                onChangePace: (p: WorkflowPace): void => { this.taskPace = p; },
+                onTapStep: (step: WorkflowStep): void => { this.pickingStep = step; },
+                onClearWorkflow: (): void => {
+                  this.selectedWorkflowId = '';
+                  this.taskPins = {};
+                },
+              });
+            } else if (this.host() !== undefined && this.agents.length === 0 && !this.loading) {
+              AgentGuide({
+                store: this.store,
+                hostId: this.hostId,
+                palette: this.palette,
+                lang: this.strings.language,
+              });
+            } else {
+              Image($r('app.media.onboarding_fox'))
+                .width(40)
+                .height(40)
+                .objectFit(ImageFit.Contain);
+              Text(this.greeting())
+                .fontSize(28)
+                .fontFamily(SERIF_FONT_FAMILY)
+                .fontWeight(FontWeight.Regular)
+                .fontColor(this.palette.ink)
+                .textAlign(TextAlign.Center)
+                .lineSpacing(LengthMetrics.vp(2))
+                .padding({ left: 28, right: 28 });
+              if (this.host() === undefined) {
+                Text(this.strings.noOnlineHost)
+                  .fontSize(14)
+                  .fontColor(this.palette.ink3)
+                  .textAlign(TextAlign.Center);
+              }
+            }
             if (this.failed) {
               Text(this.strings.nsStartFailed)
                 .fontSize(14)
                 .fontColor(this.palette.danger)
                 .textAlign(TextAlign.Center);
-            } else if (this.host() !== undefined && this.agents.length === 0 && !this.loading) {
-              Text(this.strings.noAgents)
-                .fontSize(14)
-                .fontColor(this.palette.ink3)
-                .textAlign(TextAlign.Center);
-            } else if (this.host() === undefined) {
-              Text(this.strings.noOnlineHost)
-                .fontSize(14)
-                .fontColor(this.palette.ink3)
-                .textAlign(TextAlign.Center);
             }
           }
           .width('100%')
           .alignItems(HorizontalAlign.Center)
-          .padding({ top: 40, bottom: 24 });
+          .padding({ left: 16, right: 16, top: this.selectedWorkflow() !== undefined ? 16 : 40, bottom: 24 });
         }
         .layoutWeight(1)
         .width('100%')
@@ -421,6 +543,13 @@ export struct NewSessionPage {
           config: this.config,
           starting: this.starting,
           openCard: this.card,
+          worktreeLabel: this.worktreeChipText(),
+          worktreeActive: this.worktreeChoice.mode === 'worktree',
+          canPickWorktree: this.canPickWorktree(),
+          workflowName: this.selectedWorkflow() !== undefined
+            ? workflowEntryShownName(this.selectedWorkflow()!, this.strings.language)
+            : '',
+          hasWorkflows: this.hasUsableWorkflows(),
           onText: (text: string): void => {
             this.prompt = text;
             this.store.setDraft(NEW_SESSION_DRAFT, text);
@@ -429,6 +558,16 @@ export struct NewSessionPage {
             void this.start();
           },
           onCardToggle: (kind: ComposerCardKind): void => this.toggleCard(kind),
+          onTapWorktree: (): void => {
+            this.getUIContext().getFocusController().clearFocus();
+            this.closeCard();
+            this.showWorktreeSheet = true;
+          },
+          onTapWorkflow: (): void => {
+            this.getUIContext().getFocusController().clearFocus();
+            this.closeCard();
+            this.showWorkflowSheet = true;
+          },
           onGeometry: (geometry: ComposerGeometry): void => {
             this.geometry = geometry;
           },
@@ -477,6 +616,78 @@ export struct NewSessionPage {
         },
         onClose: (): void => this.closeCard(),
       });
+
+      if (this.showWorktreeSheet && this.project() !== undefined) {
+        WorktreeSheet({
+          store: this.store,
+          hostId: this.hostId,
+          projectPath: this.project()!.path,
+          initialChoice: this.worktreeChoice,
+          bottomInset: this.bottomInset,
+          palette: this.palette,
+          lang: this.strings.language,
+          onClose: (): void => { this.showWorktreeSheet = false; },
+          onConfirm: (choice: WorktreeDraftChoice): void => {
+            this.worktreeChoice = choice;
+            this.showWorktreeSheet = false;
+          },
+        });
+      }
+
+      if (this.showWorkflowSheet) {
+        WorkflowSheet({
+          store: this.store,
+          hostId: this.hostId,
+          selectedWorkflowId: this.selectedWorkflowId,
+          bottomInset: this.bottomInset,
+          palette: this.palette,
+          lang: this.strings.language,
+          onClose: (): void => { this.showWorkflowSheet = false; },
+          onPickChat: (): void => {
+            this.selectedWorkflowId = '';
+            this.taskPins = {};
+          },
+          onPickWorkflow: (wf: WorkflowEntry): void => {
+            this.selectedWorkflowId = wf.id;
+            this.taskPins = {};
+          },
+          onOpenLibrary: this.onOpenWorkflowLibrary !== undefined
+            ? (): void => {
+              if (this.onOpenWorkflowLibrary !== undefined) this.onOpenWorkflowLibrary(this.hostId);
+            }
+            : undefined,
+        });
+      }
+
+      if (this.pickingStep !== undefined) {
+        StepPickSheet({
+          store: this.store,
+          hostId: this.hostId,
+          stepTitle: this.selectedWorkflow()?.workflow !== undefined
+            ? workflowStepDisplayName(this.selectedWorkflow()!.workflow!, this.pickingStep.id, this.strings.language)
+            : this.pickingStep.name,
+          currentPick: this.taskPins[this.pickingStep.id] ?? this.selectedWorkflow()?.pins[this.pickingStep.id],
+          avoidAgentId: this.pickingStep.reviewOf.length > 0
+            ? (this.taskPins[this.pickingStep.reviewOf[0]]?.agentId ??
+              this.selectedWorkflow()?.pins[this.pickingStep.reviewOf[0]]?.agentId ?? '')
+            : '',
+          allowPinEveryTask: this.selectedWorkflow() !== undefined,
+          bottomInset: this.bottomInset,
+          palette: this.palette,
+          lang: this.strings.language,
+          onClose: (): void => { this.pickingStep = undefined; },
+          onConfirm: (pick: StepPick | null, pinForEveryTask: boolean): void => {
+            const target = this.pickingStep;
+            const wf = this.selectedWorkflow();
+            this.pickingStep = undefined;
+            if (target === undefined) return;
+            this.setStepPin(target.id, pick);
+            if (pinForEveryTask && wf !== undefined) {
+              void this.store.pinWorkflowStep(this.hostId, wf.id, target.id, pick);
+            }
+          },
+        });
+      }
     }
     .width('100%')
     .height('100%')

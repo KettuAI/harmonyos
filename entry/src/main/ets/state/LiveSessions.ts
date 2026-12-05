@@ -1,26 +1,28 @@
 import type {
-  AgentCapabilities, AgentQuestion, ArtifactSummary, AttachmentRecord, BackgroundTask, BackgroundTaskStatus,
+  AgentCapabilities, AgentQuestion, ArtifactCommentThread, ArtifactSummary, AttachmentRecord, BackgroundTask, BackgroundTaskStatus,
   BotAvatarCrop, BotChangeDecision, BotChanges, BotChannelBindingPatch, BotChannelConfigPatch, BotChannelTestResult,
   BotChannelView, BotChatStart, BotCheckFolderResult, BotCopiedSessionResult, BotDeliveryAction, BotDispatchParams,
   BotDraft, BotExportResult, BotGrantLevel, BotHostProjectMode, BotHostTarget, BotList, BotMemoryProposal,
   BotNewChatResult, BotPairingCode, BotRequest, BotRoutineSummary, BotSendMainResult, BotSpaceList,
   BotSshAccessDecision, BotSshGrantLevel, BotTargetAccessDecision, BotView, BotWebhookInput, BotWebhookSecretResult,
-  BotWorkspaceEntry, BotWorkspaceFileContent, BotWorkspaceList, BuiltReportResult, ComputerAppChoice, ConfigChoice,
+  BotWorkspaceEntry, BotWorkspaceFileContent, BotWorkspaceList, BranchList, BuiltReportResult, ComputerAppChoice, ConfigChoice,
   ContentRefItem, ControlAskAnswer, DelegatedDaemon, DeviceAccessChoice, DiffFile, DiffLine, DiscoveryAnswerResult,
   DiscoveryRequestEvent, ElicitationFormValue, GenUiStateMap, GitHubStarState,
   GitPanelChanges, GitPanelStatus, ImportableSession, ImportableSessions, LastRequest, LastTurnInfo, LastTurnLimit,
   MarketPublishDecision, MarketPublishVisibility, McpChangeDecision, MemoryDraft, MemoryEntry, MemoryImportResult,
-  MemoryImportScan, MemoryImportSource, MemoryOverview, MemoryScope, NoProject,
+  MemoryImportScan, MemoryImportSource, MemoryOverview, MemoryScope, NewWorktree, NoProject,
   OutlineEntry, OutputSpeed, OutputSpeedReading, OutputSpeedSample, OutputSpeedTotals, PermissionOption,
   PlanProgress, PlanStep, ProblemReportOutcome, Project, ProjectHooksChoice, ProjectIcon, ProjectMcpChoice,
   ProjectRepository, ProjectWorktreeSettings, PromptCacheDrop, PromptCacheDropReason, PullRequestRef,
-  QuestionAnswer, QuestionChoice, QuestionPrompt, QuestionResult, QueuedMessage, ReportContext, RunningWork,
-  SessionBrowserTab, SessionCommand, SessionConfig, SessionCost, SessionOrigin, SessionPromptCache, SessionPullRequest,
+  QuestionAnswer, QuestionChoice, QuestionPrompt, QuestionResult, QueuedMessage, ReportContext, Routine,
+  RoutineChangeDecision, RoutineDraft, RoutineRun, RoutineRunPage, RoutineUpdatePatch, RunningWork,
+  SessionBrowserTab, SessionCommand, SessionConfig, SessionCost, SessionOrigin, SessionOutputs, SessionPromptCache, SessionPullRequest,
   SessionRewound, SessionSort, SessionSortGroup, SessionStatus, SessionSummary, SessionTaskRef, SessionThread,
   SessionTokenTotals, SessionUsage, SessionViewer, SessionWorktree, SettingsChangeDecision, SideChatAgent,
   SideChatEntry, SideChatEntryStatus, SideChatSaw, SideChatSawCopy, SideChatStep, SideChatView, SiteAccessChoice,
-  SshVaultSnapshot, SubagentEntryInfo, SubmittedReportResult, SurfaceAccessChoice, TakeoverEntry, TaskSummary,
-  TaskViewSummary, ThreadEntry, ToolKind, ToolStatus, WorkflowSuggestionItem, WorkflowSuggestionReply, WorktreeFailure,
+  SshVaultSnapshot, StepPick, SubagentEntryInfo, SubmittedReportResult, SurfaceAccessChoice, TakeoverEntry, TaskStartInput, TaskSummary,
+  TaskViewSummary, ThreadEntry, ToolKind, ToolStatus, WorkflowEntry, WorkflowFile, WorkflowRefresh, WorkflowSettings,
+  WorkflowSuggestionItem, WorkflowSuggestionReply, WorktreeFailure,
   WorktreeInspection,
 } from '../../../../../kettu_kit/src/main/ets/index';
 import {
@@ -43,8 +45,15 @@ import {
   parseSettingsChangeEntry, parseSurfaceAccessEntry, parseWorkflowSuggestion,
 } from './RequestProtocol';
 import {
-  parsePullRequestRef, parseSessionTaskRef, parseTaskList, parseTaskSummary, parseTaskView,
+  encodeStepPick, encodeTaskStart, parseArtifactCommentThreads, parseBranchList, parsePullRequestRef,
+  parseSessionOutputs, parseSessionTaskRef, parseTaskDeliveryEntry, parseTaskList, parseTaskSummary,
+  parseTaskView, parseWorkflowEntry, parseWorkflowFile, parseWorkflowList, parseWorkflowRefresh,
+  parseWorkflowSettings,
 } from './WorkflowProtocol';
+import {
+  encodeRoutineDraft, encodeRoutineUpdateChanges, parseRoutine, parseRoutineChangeEntry, parseRoutineList,
+  parseRoutineRef, parseRoutineRun, parseRoutineRunPage,
+} from './RoutineProtocol';
 import {
   encodeBotAvatarCrop, encodeBotChanges, encodeBotChannelBindingPatch, encodeBotChannelConfigPatch,
   encodeBotChatStart, encodeBotDispatchParams, encodeBotDraft, encodeBotWebhookInput, parseAgentStartOptions,
@@ -81,6 +90,24 @@ export interface LiveAgent {
   name: string;
   forkSession?: boolean;
   capabilities?: AgentCapabilities;
+  accountEmail?: string;
+}
+
+export interface LiveAgentStatus {
+  id: string;
+  name: string;
+  harnessId?: string;
+  harnessName?: string;
+  state: string;
+  registered: boolean;
+  uninstalled: boolean;
+  cliInstalled: boolean;
+  packageInstalled?: boolean;
+  packageIsSdk?: boolean;
+  hasInstallMethods: boolean;
+  taskState?: string;
+  taskError?: string;
+  accountEmail?: string;
 }
 
 export interface AccountAttachResult {
@@ -370,10 +397,26 @@ export interface LiveSessionUpdate {
   summary?: SessionSummary;
   thread?: SessionThread;
   agents?: LiveAgent[];
+  allAgents?: LiveAgentStatus[];
+  detectedPrograms?: string[];
   agentStartOptions?: AgentStartOptions[];
   conversationSearch?: ConversationSearch;
   routines?: SearchRoutine[];
+  fullRoutines?: Routine[];
+  routineChanged?: Routine;
+  routineRemovedId?: string;
+  routineRunEvent?: RoutineRun;
+  routineRunPage?: RoutineRunPage;
   botRoutines?: BotRoutineSummary[];
+  workflows?: WorkflowEntry[];
+  workflowEntry?: WorkflowEntry;
+  workflowFile?: WorkflowFile;
+  workflowRefresh?: WorkflowRefresh;
+  workflowSettings?: WorkflowSettings;
+  workflowsChanged?: boolean;
+  branchList?: BranchList;
+  sessionOutputs?: SessionOutputs;
+  artifactComments?: ArtifactCommentThread[];
   botList?: BotList;
   botChanged?: BotView;
   botRemovedId?: string;
@@ -872,6 +915,8 @@ function mapGitPanelStatus(value: unknown): GitPanelStatus | undefined {
   };
   const branch = text(head?.branch);
   if (branch.length > 0) status.branch = branch;
+  const headOid = text(head?.oid);
+  if (headOid.length > 0) status.headOid = headOid;
   return status;
 }
 
@@ -1746,6 +1791,14 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
     const botWorkRequest = parseBotWorkRequestEntry(raw);
     if (botWorkRequest !== undefined) return { id, kind: 'bot_work_request', createdAt, botWorkRequest };
   }
+  if (raw.kind === 'routine_change') {
+    const routineChange = parseRoutineChangeEntry(raw);
+    if (routineChange !== undefined) return { id, kind: 'routine_change', createdAt, routineChange };
+  }
+  if (raw.kind === 'task_delivery') {
+    const taskDelivery = parseTaskDeliveryEntry(raw);
+    if (taskDelivery !== undefined) return { id, kind: 'task_delivery', createdAt, taskDelivery };
+  }
   if (['artifact', 'workflow', 'task', 'bot', 'bot_work', 'ui', 'genui', 'browser_origin',
     'computer_app', 'computer_setup', 'device_access', 'project_mcp', 'project_hooks',
     'mcp_change', 'control_ask', 'control_note', 'settings_change', 'surface_access',
@@ -1885,17 +1938,92 @@ export class LiveSessions {
 
   listRoutines(): LiveSessionRequest { return this.request('routines.list'); }
 
+  createRoutine(draft: RoutineDraft): LiveSessionRequest {
+    return this.request('routines.create', encodeRoutineDraft(draft));
+  }
+
+  updateRoutine(routineId: string, patch: RoutineUpdatePatch): LiveSessionRequest {
+    return this.request('routines.update', { routineId: identifier(routineId), changes: encodeRoutineUpdateChanges(patch) });
+  }
+
   updateRoutineEnabled(routineId: string, enabled: boolean): LiveSessionRequest {
     return this.request('routines.update', { routineId: identifier(routineId), changes: { enabled } });
   }
 
+  deleteRoutine(routineId: string): LiveSessionRequest {
+    return this.request('routines.delete', { routineId: identifier(routineId) });
+  }
+
+  runRoutineNow(routineId: string): LiveSessionRequest {
+    return this.request('routines.runNow', { routineId: identifier(routineId) });
+  }
+
+  listRoutineRuns(routineId: string, before?: number): LiveSessionRequest {
+    const params: WireObject = { routineId: identifier(routineId) };
+    if (before !== undefined && Number.isFinite(before)) params.before = before;
+    return this.request('routines.runs', params);
+  }
+
+  markRoutineSeen(routineId: string): LiveSessionRequest {
+    return this.request('routines.markSeen', { routineId: identifier(routineId) });
+  }
+
+  cancelRoutineRun(runId: string): LiveSessionRequest {
+    return this.request('routines.cancelRun', { runId: identifier(runId) });
+  }
+
+  answerRoutineChange(sessionId: string, entryId: string, decision: RoutineChangeDecision): LiveSessionRequest {
+    return this.request('routines.answerChange', {
+      sessionId: identifier(sessionId),
+      entryId: identifier(entryId),
+      decision,
+    });
+  }
+
   listAgents(): LiveSessionRequest { return this.request('agents.list'); }
   listAgentOptions(): LiveSessionRequest { return this.request('agents.options'); }
+  detectedPrograms(): LiveSessionRequest { return this.request('agents.detectedPrograms'); }
+  installAgent(agentId: string, method?: string): LiveSessionRequest {
+    const params: WireObject = { agentId: identifier(agentId) };
+    if (method !== undefined && method.length > 0) params.method = method;
+    return this.request('agents.install', params);
+  }
 
-  // MARK: Bots RPCs (mirroring KettuKit HostClient+Bots.swift)
+  // MARK: Tasks & Workflow Library RPCs (mirroring KettuKit HostClient+Tasks.swift)
   listTasks(): LiveSessionRequest { return this.request('tasks.list'); }
   getTask(taskId: string): LiveSessionRequest { return this.request('tasks.get', { taskId: identifier(taskId) }); }
   listTaskSessions(taskId: string): LiveSessionRequest { return this.request('tasks.sessions', { taskId: identifier(taskId) }); }
+  startTask(input: TaskStartInput): LiveSessionRequest {
+    return this.request('tasks.start', encodeTaskStart(input));
+  }
+  reviewTaskRound(taskId: string, roundId: string, approve: boolean, note?: string): LiveSessionRequest {
+    const params: WireObject = { taskId: identifier(taskId), roundId: identifier(roundId), approve };
+    if (note !== undefined && note.trim().length > 0) params.note = note.trim();
+    return this.request('tasks.review', params);
+  }
+  answerTaskStep(taskId: string, roundId: string, outcome: string, note?: string): LiveSessionRequest {
+    const params: WireObject = { taskId: identifier(taskId), roundId: identifier(roundId), outcome };
+    if (note !== undefined && note.trim().length > 0) params.note = note.trim();
+    return this.request('tasks.answer', params);
+  }
+  retryTaskStep(taskId: string, stepId: string, note?: string): LiveSessionRequest {
+    const params: WireObject = { taskId: identifier(taskId), stepId: identifier(stepId) };
+    if (note !== undefined && note.trim().length > 0) params.note = note.trim();
+    return this.request('tasks.retry', params);
+  }
+  cancelTask(taskId: string): LiveSessionRequest {
+    return this.request('tasks.cancel', { taskId: identifier(taskId) });
+  }
+  addTaskNote(taskId: string, noteText: string): LiveSessionRequest {
+    return this.request('tasks.note', { taskId: identifier(taskId), text: noteText });
+  }
+  pinTaskStep(taskId: string, stepId: string, pick: StepPick | null): LiveSessionRequest {
+    return this.request('tasks.pin', {
+      taskId: identifier(taskId),
+      stepId: identifier(stepId),
+      pick: encodeStepPick(pick),
+    });
+  }
   updateTask(taskId: string, patch: TaskUpdatePatch): LiveSessionRequest {
     const params: WireObject = { taskId: identifier(taskId) };
     if (patch.title !== undefined) params.title = patch.title;
@@ -1906,6 +2034,46 @@ export class LiveSessions {
   }
   deleteTask(taskId: string): LiveSessionRequest {
     return this.request('tasks.delete', { taskId: identifier(taskId) });
+  }
+  saveTaskWorkflow(taskId: string): LiveSessionRequest {
+    return this.request('tasks.saveWorkflow', { taskId: identifier(taskId) });
+  }
+  publishTaskWorkflow(taskId: string): LiveSessionRequest {
+    return this.request('tasks.publishWorkflow', { taskId: identifier(taskId) });
+  }
+
+  listWorkflows(): LiveSessionRequest { return this.request('workflows.list'); }
+  readWorkflow(workflowId: string): LiveSessionRequest {
+    return this.request('workflows.read', { workflowId: identifier(workflowId) });
+  }
+  addWorkflowUrl(url: string): LiveSessionRequest {
+    return this.request('workflows.add', { kind: 'url', url });
+  }
+  addWorkflowFile(fileName: string, content: string): LiveSessionRequest {
+    return this.request('workflows.add', { kind: 'file', name: fileName, text: content });
+  }
+  refreshWorkflow(workflowId: string): LiveSessionRequest {
+    return this.request('workflows.update', { workflowId: identifier(workflowId) });
+  }
+  approveWorkflow(workflowId: string, hash: string): LiveSessionRequest {
+    return this.request('workflows.approve', { workflowId: identifier(workflowId), hash });
+  }
+  removeWorkflow(workflowId: string): LiveSessionRequest {
+    return this.request('workflows.remove', { workflowId: identifier(workflowId) });
+  }
+  pinWorkflowStep(workflowId: string, stepId: string, pick: StepPick | null): LiveSessionRequest {
+    return this.request('workflows.pin', {
+      workflowId: identifier(workflowId),
+      stepId: identifier(stepId),
+      pick: encodeStepPick(pick),
+    });
+  }
+  getWorkflowSettings(): LiveSessionRequest { return this.request('workflows.settings'); }
+  setWorkflowSettings(suggest?: boolean, autoPick?: Record<string, boolean | null>): LiveSessionRequest {
+    const params: WireObject = {};
+    if (suggest !== undefined) params.suggest = suggest;
+    if (autoPick !== undefined) params.autoPick = autoPick;
+    return this.request('workflows.setSettings', params);
   }
   listBots(): LiveSessionRequest { return this.request('bots.list'); }
   getBot(botId: string): LiveSessionRequest { return this.request('bots.get', { botId: identifier(botId) }); }
@@ -2275,18 +2443,32 @@ export class LiveSessions {
     return this.request('artifacts.file', { id, version, path });
   }
 
+  artifactComments(id: string): LiveSessionRequest {
+    return this.request('artifacts.comments', { id });
+  }
+
   changeArtifact(id: string, method: 'rename' | 'delete' | 'undelete', title?: string): LiveSessionRequest {
     return this.request('artifacts.' + method, title === undefined ? { id } : { id, title });
   }
 
   createSession(agentId: string, projectPath: string | null, options: Record<string, string | boolean> = {},
-    promptText?: string, preparedId?: string, attachments: AttachmentRecord[] = [], parentId?: string): LiveSessionRequest {
+    promptText?: string, preparedId?: string, attachments: AttachmentRecord[] = [], parentId?: string,
+    worktree?: NewWorktree): LiveSessionRequest {
     const params: WireObject = { agentId: identifier(agentId), projectPath, options };
     const content = messageContent(promptText ?? '', attachments);
     if (content.length > 0) params.prompt = content;
     if (preparedId !== undefined && preparedId.length > 0) params.preparedId = preparedId;
     if (parentId !== undefined && parentId.length > 0) params.parentId = parentId;
+    if (worktree !== undefined) {
+      const wt: WireObject = { base: worktree.base };
+      if (worktree.branch !== undefined && worktree.branch.length > 0) wt.branch = worktree.branch;
+      params.worktree = wt;
+    }
     return this.request('sessions.create', params);
+  }
+
+  sessionOutputs(sessionId: string): LiveSessionRequest {
+    return this.request('sessions.outputs', { sessionId: identifier(sessionId) });
   }
 
   renameSession(sessionId: string, title: string | null): LiveSessionRequest {
@@ -2377,6 +2559,10 @@ export class LiveSessions {
     const params: WireObject = { projectPath };
     if (watcher !== undefined && watcher.length > 0) params.watcher = watcher;
     return this.request('git.status', params);
+  }
+
+  gitBranches(projectPath: string): LiveSessionRequest {
+    return this.request('git.branches', { projectPath });
   }
 
   gitUnwatch(projectPath: string, watcher?: string): LiveSessionRequest {
@@ -3070,6 +3256,21 @@ export class LiveSessions {
         const card = parseWorkflowSuggestion(event.suggestion);
         return card !== undefined ? { workflowSuggestion: card } : {};
       }
+      if (event.type === 'workflows.changed') {
+        return { workflowsChanged: true };
+      }
+      if (event.type === 'routine.changed') {
+        const routineChanged = parseRoutine(event.routine, this.hostId);
+        return routineChanged !== undefined ? { routineChanged } : {};
+      }
+      if (event.type === 'routine.removed') {
+        const routineRemovedId = text(event.routineId);
+        return routineRemovedId.length > 0 ? { routineRemovedId } : {};
+      }
+      if (event.type === 'routine.run') {
+        const routineRunEvent = parseRoutineRun(event.run);
+        return routineRunEvent !== undefined ? { routineRunEvent } : {};
+      }
       if (event.type === 'task.changed') {
         const taskView = parseTaskView(event.task, this.hostId, this.hostName);
         const taskChanged = taskView?.summary ?? parseTaskSummary(event.task, this.hostId, this.hostName);
@@ -3175,7 +3376,40 @@ export class LiveSessions {
         return { id: identifier(routine.id), hostId: this.hostId, name: routine.name,
           prompt: routine.prompt, enabled: routine.enabled };
       });
-      return { routines, botRoutines: parseBotRoutines(result, this.hostId) };
+      return {
+        routines,
+        fullRoutines: parseRoutineList(result, this.hostId).routines,
+        botRoutines: parseBotRoutines(result, this.hostId),
+      };
+    }
+    if (request.method === 'routines.create' || request.method === 'routines.update') {
+      const routineChanged = parseRoutine(result, this.hostId);
+      return routineChanged !== undefined ? { routineChanged } : {};
+    }
+    if (request.method === 'routines.delete') {
+      const routineRemovedId = text(request.params?.routineId);
+      return routineRemovedId.length > 0 ? { routineRemovedId } : {};
+    }
+    if (request.method === 'routines.runNow') {
+      const routineRunEvent = parseRoutineRun(result);
+      return routineRunEvent !== undefined ? { routineRunEvent } : {};
+    }
+    if (request.method === 'routines.runs') {
+      return { routineRunPage: parseRoutineRunPage(result) };
+    }
+    if (request.method === 'routines.markSeen' || request.method === 'routines.cancelRun' ||
+      request.method === 'routines.answerChange') {
+      return {};
+    }
+    if (request.method === 'agents.detectedPrograms') {
+      const detectedPrograms: string[] = [];
+      for (const item of array(result ?? [])) {
+        if (typeof item === 'string' && item.length > 0) detectedPrograms.push(item);
+      }
+      return { detectedPrograms };
+    }
+    if (request.method === 'agents.install') {
+      return {};
     }
     if (request.method === 'agents.options') {
       return { agentStartOptions: parseAgentStartOptions(result) };
@@ -3293,11 +3527,45 @@ export class LiveSessions {
       const dropped = this.dropTaskStepSessions((taskId: string): boolean => !liveIds.has(taskId));
       return dropped ? { tasks, taskSessions: this.partitionedLists().taskSessions } : { tasks };
     }
-    if (request.method === 'tasks.get' || request.method === 'tasks.update') {
+    if (request.method === 'tasks.get' || request.method === 'tasks.update' ||
+      request.method === 'tasks.start' || request.method === 'tasks.review' ||
+      request.method === 'tasks.answer' || request.method === 'tasks.retry' ||
+      request.method === 'tasks.cancel' || request.method === 'tasks.note' ||
+      request.method === 'tasks.pin') {
       const taskView = parseTaskView(result, this.hostId, this.hostName);
       if (taskView !== undefined) return { taskView, taskChanged: taskView.summary };
       const taskChanged = parseTaskSummary(result, this.hostId, this.hostName);
       return taskChanged !== undefined ? { taskChanged } : {};
+    }
+    if (request.method === 'tasks.saveWorkflow') {
+      const workflowEntry = parseWorkflowEntry(result, this.hostId);
+      return workflowEntry !== undefined ? { workflowEntry } : {};
+    }
+    if (request.method === 'tasks.publishWorkflow') {
+      return {};
+    }
+    if (request.method === 'workflows.list') {
+      return { workflows: parseWorkflowList(result, this.hostId) };
+    }
+    if (request.method === 'workflows.read') {
+      const workflowFile = parseWorkflowFile(result, this.hostId);
+      return workflowFile !== undefined ? { workflowFile } : {};
+    }
+    if (request.method === 'workflows.add' || request.method === 'workflows.approve' ||
+      request.method === 'workflows.pin') {
+      const workflowEntry = parseWorkflowEntry(result, this.hostId);
+      return workflowEntry !== undefined ? { workflowEntry } : {};
+    }
+    if (request.method === 'workflows.update') {
+      const workflowRefresh = parseWorkflowRefresh(result, this.hostId);
+      return workflowRefresh !== undefined ? { workflowRefresh, workflowEntry: workflowRefresh.entry } : {};
+    }
+    if (request.method === 'workflows.remove') {
+      return { workflowsChanged: true };
+    }
+    if (request.method === 'workflows.settings' || request.method === 'workflows.setSettings') {
+      const workflowSettings = parseWorkflowSettings(result);
+      return workflowSettings !== undefined ? { workflowSettings } : {};
     }
     if (request.method === 'tasks.delete') {
       const taskId = text(request.params?.taskId);
@@ -3498,6 +3766,9 @@ export class LiveSessions {
       if (typeof bytes !== 'string') throw new Error('Invalid artifact file');
       return { artifactBytes: bytes };
     }
+    if (request.method === 'artifacts.comments') {
+      return { artifactComments: parseArtifactCommentThreads(result) };
+    }
     if (request.method === 'attachments.add') return { attachment: attachmentRecord(result) };
     if (request.method === 'attachments.held') return { heldAttachments: array(result).map(identifier) };
     if (request.method === 'sessions.list') {
@@ -3543,6 +3814,7 @@ export class LiveSessions {
     }
     if (request.method === 'agents.list') {
       const agents: LiveAgent[] = [];
+      const allAgents: LiveAgentStatus[] = [];
       const names: Map<string, string> = new Map();
       for (const value of array(result)) {
         const agent = object(value);
@@ -3550,11 +3822,34 @@ export class LiveSessions {
         const name = text(agent.name) || id;
         names.set(id, name);
         const pkg = agent.package === undefined || agent.package === null ? {} : object(agent.package);
+        const cli = optionalObject(agent.cli);
+        const accountObj = optionalObject(agent.account);
+        const taskObj = optionalObject(agent.task);
         const capabilities = optionalObject(agent.capabilities);
-        const missing = ['not-installed', 'node-missing', 'node-outdated'].includes(text(agent.state));
+        const stateStr = text(agent.state);
+        const accountEmail = text(accountObj?.email) || undefined;
+        const statusEntry: LiveAgentStatus = {
+          id,
+          name,
+          harnessId: text(agent.harnessId) || undefined,
+          harnessName: text(agent.harnessName) || undefined,
+          state: stateStr,
+          registered: agent.registered !== false,
+          uninstalled: agent.uninstalled === true,
+          cliInstalled: cli !== undefined && cli.installed !== undefined && cli.installed !== null,
+          packageInstalled: typeof pkg.installed === 'boolean' ? pkg.installed : undefined,
+          packageIsSdk: typeof pkg.isSdk === 'boolean' ? pkg.isSdk : undefined,
+          hasInstallMethods: Array.isArray(agent.installMethods) && agent.installMethods.length > 0,
+          taskState: text(taskObj?.state) || undefined,
+          taskError: text(taskObj?.error) || undefined,
+          accountEmail,
+        };
+        allAgents.push(statusEntry);
+        const missing = ['not-installed', 'node-missing', 'node-outdated'].includes(stateStr);
         if (!missing && agent.registered !== false && agent.disabled !== true && agent.hidden !== true &&
           (pkg.installed !== false || (agent.cli !== undefined && agent.cli !== null))) {
           const entry: LiveAgent = { id, name };
+          if (accountEmail !== undefined) entry.accountEmail = accountEmail;
           if (capabilities !== undefined) {
             if (typeof capabilities.forkSession === 'boolean') entry.forkSession = capabilities.forkSession;
             entry.capabilities = {
@@ -3575,6 +3870,7 @@ export class LiveSessions {
       const lists = this.partitionedLists();
       return {
         agents,
+        allAgents,
         sessions: lists.topLevel,
         subSessions: lists.subSessions,
         archivedSessions: lists.archivedSessions,
@@ -3682,6 +3978,12 @@ export class LiveSessions {
     if (request.method === 'git.status') {
       const gitStatus = mapGitPanelStatus(result);
       return gitStatus !== undefined ? { gitStatus } : {};
+    }
+    if (request.method === 'git.branches') {
+      return { branchList: parseBranchList(result) };
+    }
+    if (request.method === 'sessions.outputs') {
+      return { sessionOutputs: parseSessionOutputs(result) };
     }
     if (request.method === 'git.changes') {
       return { gitChanges: mapGitChangedFiles(result) };
@@ -4064,6 +4366,7 @@ export class LiveSessions {
       ? rawAttention : undefined;
     const acpSessionId = text(raw.acpSessionId) || undefined;
     const task = parseSessionTaskRef(raw.task);
+    const routine = parseRoutineRef(raw.routine);
     const pr = parsePullRequestRef(raw.pr);
     const prs = mapSessionPullRequests(raw.prs);
     const worktree = mapSessionWorktree(raw.worktree);
@@ -4082,7 +4385,7 @@ export class LiveSessions {
       cache,
       createdAt, updatedAt: number(raw.updatedAt), startedAt: number(raw.turnStartedAt) || undefined,
       unread: raw.attention === 'unread', pinned: raw.pinnedAt != null, pinnedAt,
-      parentId, acpSessionId, prs, worktree, origin, description, subagentCanCancel, task, pr, lastTurnReason, lastTurn, plan, bot, archivedAt,
+      parentId, acpSessionId, prs, worktree, origin, description, subagentCanCancel, task, routine, pr, lastTurnReason, lastTurn, plan, bot, archivedAt,
     };
   }
 }

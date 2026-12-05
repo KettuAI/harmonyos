@@ -3,7 +3,7 @@
 
 import type { SessionOrigin } from './DomainModels';
 
-export type ExternalNavTab = 'sessions' | 'bots' | 'artifacts' | 'usage';
+export type ExternalNavTab = 'sessions' | 'artifacts' | 'routines' | 'usage';
 
 export type ExternalNavRouteKind =
   | 'project'
