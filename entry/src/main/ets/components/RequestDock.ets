@@ -18,6 +18,9 @@ import {
 } from '@kettu/kit';
 import type {
   BotChangeEntry,
+  BotHostProjectMode,
+  BotSshAccessDecision,
+  BotTargetAccessDecision,
   ControlAskEntry,
   DeviceAccessEntry,
   HostRequestEntry,
@@ -151,6 +154,11 @@ export struct RequestDock {
       case 'project_mcp': return req.entry?.projectMcp !== undefined && projectMcpIsWhole(req.entry.projectMcp) ? 'folder' : 'mcp';
       case 'mcp_change': return 'mcp';
       case 'bot_change': return 'bot';
+      case 'bot_target_access': return 'folder';
+      case 'bot_ssh_access': return 'terminal';
+      case 'bot_channel_reply': return 'bot';
+      case 'bot_work_request': return 'bot';
+      case 'bot_delivery': return 'git-branch';
       case 'project_hooks': return 'terminal';
       case 'memory': return 'brain';
       case 'control': {
@@ -231,6 +239,33 @@ export struct RequestDock {
         const verb = e.action === 'create' ? bs.createBotCard
           : (e.action === 'update' ? bs.updateBotCard : (e.action === 'delete' ? bs.deleteBotCard : bs.updateBotRoleCard));
         return `${verb} · ${e.bot.name}`;
+      }
+      case 'bot_target_access': {
+        const e = req.entry?.botTargetAccess;
+        if (e === undefined) return '';
+        const target = e.requestedProjectName ?? e.hostName;
+        return this.lang === 'zh-CN' ? `放行 ${e.botName} 访问 ${target}` : `Allow ${e.botName} access to ${target}`;
+      }
+      case 'bot_ssh_access': {
+        const e = req.entry?.botSshAccess;
+        if (e === undefined) return '';
+        return this.lang === 'zh-CN' ? `放行 ${e.botName} 连接 ${e.alias}` : `Allow ${e.botName} SSH to ${e.alias}`;
+      }
+      case 'bot_channel_reply': {
+        const e = req.entry?.botChannelReply;
+        if (e === undefined) return '';
+        const dest = e.chatTitle ?? e.channelTitle;
+        return this.lang === 'zh-CN' ? `审核发往 ${dest} 的回复` : `Review reply to ${dest}`;
+      }
+      case 'bot_work_request': {
+        const e = req.entry?.botWorkRequest;
+        if (e === undefined) return '';
+        return e.toolTitle.length > 0 ? e.toolTitle : e.workSessionTitle;
+      }
+      case 'bot_delivery': {
+        const e = req.entry?.botDelivery;
+        if (e === undefined) return '';
+        return e.title.length > 0 ? e.title : (this.lang === 'zh-CN' ? '代码改动待交付' : 'Changes ready to deliver');
       }
       case 'project_hooks': {
         const e: ProjectHooksEntry | undefined = req.entry?.projectHooks;
@@ -347,6 +382,18 @@ export struct RequestDock {
           : (e?.action === 'update' ? bs.updateAction : (e?.action === 'delete' ? bs.deleteAction : bs.saveRoleAction));
         return [main('confirm', act, e?.action === 'delete'), decline('decline', bs.dontAction)];
       }
+      case 'bot_target_access':
+        return [
+          main('allow_once', s.allowOnce),
+          decline('decline', s.deny),
+          more('allow_permanent', s.alwaysAllow),
+        ];
+      case 'bot_ssh_access':
+        return [
+          main('allow_once', s.allowOnce),
+          decline('decline', s.deny),
+          more('allow_permanent', s.alwaysAllow),
+        ];
       case 'project_hooks': return [main('use', s.runHooks), decline('skip', s.dontRunHooks), more('all', s.alwaysRunHooks)];
       case 'memory': {
         const e = req.entry?.memoryWrite;
@@ -430,6 +477,29 @@ export struct RequestDock {
           await this.store.answerBotChange(
             this.sessionId, req.entryId, actionId === 'confirm' ? 'confirm' : 'decline', req.entry?.botChange?.bot.keepSessions);
           break;
+        case 'bot_target_access': {
+          const e = req.entry?.botTargetAccess;
+          const decision: BotTargetAccessDecision = actionId === 'allow_permanent' ? 'allow_permanent'
+            : (actionId === 'allow_once' ? 'allow_once' : 'decline');
+          const paths: string[] | undefined = e?.requestedProjectPath !== undefined ? [e.requestedProjectPath] : undefined;
+          const projectMode: BotHostProjectMode | undefined = paths !== undefined ? 'selected_projects' : undefined;
+          await this.store.answerBotTargetAccess(
+            this.sessionId,
+            req.entryId,
+            decision,
+            projectMode,
+            paths,
+            e?.level,
+          );
+          break;
+        }
+        case 'bot_ssh_access': {
+          const e = req.entry?.botSshAccess;
+          const decision: BotSshAccessDecision = actionId === 'allow_permanent' ? 'allow_permanent'
+            : (actionId === 'allow_once' ? 'allow_once' : 'decline');
+          await this.store.answerBotSshAccess(this.sessionId, req.entryId, decision, e?.level);
+          break;
+        }
         case 'project_hooks':
           await this.store.answerProjectHooks(
             this.sessionId, req.entryId, actionId === 'all' ? 'all' : (actionId === 'skip' ? 'skip' : 'use'));

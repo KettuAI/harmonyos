@@ -2,6 +2,7 @@
 // Mirrors KettuKit/BotTypes.swift and KettuKit/HostClient+Bots.swift.
 
 import type {
+  BotAuthorizedFolder,
   BotAuthorizedHost,
   BotAuthorizedProject,
   BotAvatar,
@@ -18,15 +19,56 @@ import type {
   BotChannelCapabilities,
   BotChannelConfig,
   BotChannelConfigPatch,
+  BotChannelConnectionSpec,
   BotChannelConnectionState,
+  BotChannelConnectionView,
+  BotChannelGroupAsk,
+  BotChannelGroupState,
+  BotChannelGroupView,
+  BotChannelIdentity,
+  BotChannelMode,
+  BotChannelOwner,
+  BotChannelOwnerIdentity,
+  BotChannelProject,
+  BotChannelReplyAsk,
+  BotChannelReplyEntry,
+  BotChannelReplySentBy,
+  BotChannelReplyState,
+  BotChannelReplyWait,
   BotChannelsConfig,
   BotChannelTestResult,
   BotChannelView,
+  BotChat,
+  BotChatChannel,
+  BotChatKind,
+  BotChatStart,
+  BotCheckFolderResult,
+  BotCollab,
+  BotCreatedBy,
+  BotCreatedByKind,
+  BotDelivery,
+  BotDeliveryCheck,
+  BotDeliveryChoice,
+  BotDeliveryEntry,
+  BotDeliveryStep,
+  BotDeliveryStepKind,
+  BotDeliveryStepState,
   BotDispatchEntry,
   BotDispatchParams,
   BotDraft,
+  BotEventEntry,
+  BotEventKind,
+  BotExportResult,
+  BotFolderAccess,
+  BotGrant,
+  BotGrantAsk,
+  BotGrantLevel,
+  BotGrantSshAsk,
+  BotHandoffDispatchRef,
   BotHandoffEntry,
   BotHandoffStatus,
+  BotHandoffView,
+  BotHandoffViewStatus,
   BotHostAgent,
   BotHostLoad,
   BotHostProject,
@@ -34,23 +76,60 @@ import type {
   BotHostTarget,
   BotLimits,
   BotList,
+  BotMemoryProposal,
+  BotNewChatResult,
+  BotNoticeEntry,
+  BotNotify,
   BotPairingCode,
+  BotPausedCall,
+  BotPausedCallSource,
+  BotProposerInfo,
+  BotReceiptEntry,
+  BotReceiptJob,
   BotRequest,
   BotRequestSource,
   BotRequestStatus,
   BotRoutineSummary,
   BotSendMainResult,
   BotSessionRef,
+  BotSpaceList,
+  BotSshAccessCurrent,
+  BotSshAccessEntry,
+  BotSshAccessOutcome,
+  BotSshGrantLevel,
   BotStatus,
+  BotTargetAccessEntry,
+  BotTargetAccessOutcome,
+  BotTargetAccessProjectItem,
   BotTargetRef,
   BotView,
+  BotWebhook,
+  BotWebhookAnswerStatus,
+  BotWebhookCallbackState,
+  BotWebhookCause,
+  BotWebhookDelivery,
+  BotWebhookDeliveryOutcome,
+  BotWebhookInput,
+  BotWebhookSecretResult,
+  BotWorkPermissionResult,
+  BotWorkRequestEntry,
+  BotWorkRequestLocation,
   BotWorkspaceEntry,
   BotWorkspaceFileContent,
   BotWorkspaceList,
   ConfigChoice,
+  FromDevice,
+  ManagedSshServer,
+  ManagedSshServerTier,
+  PermissionOption,
+  PermissionRequest,
   PermissionScope,
   PermissionScopeLevel,
+  PluginSetting,
+  PluginSettingOption,
   SessionConfig,
+  SshVaultSnapshot,
+  ToolKind,
 } from '../../../../../kettu_kit/src/main/ets/index';
 
 function isBotAvatarPalette(value: string): value is BotAvatarPalette {
@@ -210,13 +289,755 @@ export function parseBotPairingCode(value: unknown): BotPairingCode | undefined 
   return { code, expiresAt: num(raw.expiresAt, 0) };
 }
 
+function parseGrantLevel(value: unknown, fallback: BotGrantLevel = 'read'): BotGrantLevel {
+  const s = str(value);
+  if (s === 'read' || s === 'write' || s === 'commands' || s === 'full') return s;
+  return fallback;
+}
+
+function optGrantLevel(value: unknown): BotGrantLevel | undefined {
+  const s = optStr(value);
+  if (s === undefined) return undefined;
+  return parseGrantLevel(s, 'read');
+}
+
+function parseSshGrantLevel(value: unknown, fallback: BotSshGrantLevel = 'read'): BotSshGrantLevel {
+  const s = str(value);
+  if (s === 'read' || s === 'exec') return s;
+  return fallback;
+}
+
+function parseFolderAccess(value: unknown, fallback: BotFolderAccess = 'read'): BotFolderAccess {
+  return str(value) === 'write' ? 'write' : fallback;
+}
+
+function parseToolKind(value: unknown): ToolKind {
+  const s = str(value);
+  if (s === 'read' || s === 'edit' || s === 'delete' || s === 'move' || s === 'search' ||
+    s === 'execute' || s === 'think' || s === 'fetch' || s === 'other') {
+    return s;
+  }
+  return 'other';
+}
+
+function parseDevice(value: unknown): FromDevice | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  const id = str(raw.id);
+  const name = str(raw.name);
+  if (id.length === 0 && name.length === 0) return undefined;
+  return { id, name };
+}
+
+export function parsePluginSetting(value: unknown): PluginSetting | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  const key = str(raw.key);
+  if (key.length === 0) return undefined;
+  const titlesRaw = asObj(raw.titles);
+  const descriptionsRaw = asObj(raw.descriptions);
+  let options: PluginSettingOption[] | undefined;
+  if (Array.isArray(raw.options)) {
+    options = [];
+    for (const item of raw.options) {
+      const opt = asObj(item);
+      if (opt === undefined) continue;
+      const optVal = str(opt.value);
+      const optTitle = str(opt.title, optVal);
+      const optTitles = asObj(opt.titles);
+      options.push({
+        value: optVal,
+        title: optTitle,
+        titles: optTitles !== undefined ? strMap(optTitles) : undefined,
+      });
+    }
+  }
+  const setting: PluginSetting = {
+    key,
+    type: str(raw.type, 'string'),
+    title: str(raw.title, key),
+    titles: titlesRaw !== undefined ? strMap(titlesRaw) : undefined,
+    description: optStr(raw.description),
+    descriptions: descriptionsRaw !== undefined ? strMap(descriptionsRaw) : undefined,
+    options,
+    required: optBool(raw.required),
+  };
+  if (typeof raw.default === 'string') {
+    setting.defaultText = raw.default;
+  } else if (typeof raw.default === 'boolean') {
+    setting.defaultBool = raw.default;
+  }
+  return setting;
+}
+
+function parseBotAuthorizedFolders(value: unknown): BotAuthorizedFolder[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: BotAuthorizedFolder[] = [];
+  for (const item of value) {
+    const raw = asObj(item);
+    if (raw === undefined) continue;
+    const path = str(raw.path);
+    if (path.length === 0) continue;
+    out.push({
+      path,
+      name: optStr(raw.name),
+      access: parseFolderAccess(raw.access, 'read'),
+    });
+  }
+  return out;
+}
+
+export function parseBotGrant(value: unknown): BotGrant | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  const kind = str(raw.kind);
+  if (kind === 'project') {
+    return {
+      kind: 'project',
+      hostId: raw.hostId === null ? null : optStr(raw.hostId) ?? null,
+      hostName: optStr(raw.hostName),
+      path: str(raw.path),
+      name: optStr(raw.name),
+      level: parseGrantLevel(raw.level, 'read'),
+    };
+  }
+  if (kind === 'folder') {
+    return {
+      kind: 'folder',
+      hostId: raw.hostId === null ? null : optStr(raw.hostId) ?? null,
+      hostName: optStr(raw.hostName),
+      path: str(raw.path),
+      name: optStr(raw.name),
+      level: parseGrantLevel(raw.level, 'read'),
+    };
+  }
+  if (kind === 'computer') {
+    return {
+      kind: 'computer',
+      hostId: raw.hostId === null ? null : optStr(raw.hostId) ?? null,
+      hostName: optStr(raw.hostName),
+      level: parseGrantLevel(raw.level, 'read'),
+    };
+  }
+  if (kind === 'ssh') {
+    return {
+      kind: 'ssh',
+      serverId: str(raw.serverId),
+      name: optStr(raw.name),
+      level: parseSshGrantLevel(raw.level, 'read'),
+    };
+  }
+  return undefined;
+}
+
+export function parseBotGrants(value: unknown): BotGrant[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: BotGrant[] = [];
+  for (const item of value) {
+    const parsed = parseBotGrant(item);
+    if (parsed !== undefined) out.push(parsed);
+  }
+  return out;
+}
+
+export function parseManagedSshServer(value: unknown): ManagedSshServer | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  const id = str(raw.id);
+  if (id.length === 0) return undefined;
+  const tier: ManagedSshServerTier = str(raw.tier) === 'production' ? 'production' : 'standard';
+  return {
+    id,
+    alias: str(raw.alias),
+    host: str(raw.host),
+    port: Math.round(num(raw.port, 22)),
+    username: str(raw.username),
+    groups: strArray(raw.groups),
+    tier,
+    note: str(raw.note),
+    deletedAt: optNum(raw.deletedAt),
+  };
+}
+
+export function parseSshVaultSnapshot(value: unknown): SshVaultSnapshot {
+  const raw = asObj(value);
+  if (raw === undefined) return { enabled: false, servers: [] };
+  const servers: ManagedSshServer[] = [];
+  for (const item of asArr(raw.servers)) {
+    const parsed = parseManagedSshServer(item);
+    if (parsed !== undefined) servers.push(parsed);
+  }
+  return {
+    enabled: bool(raw.enabled, false),
+    servers,
+  };
+}
+
+export function parseBotCheckFolderResult(value: unknown): BotCheckFolderResult {
+  const raw = asObj(value);
+  if (raw !== undefined && raw.ok === true) {
+    return {
+      ok: true,
+      path: str(raw.path),
+      name: str(raw.name),
+    };
+  }
+  return {
+    ok: false,
+    code: str(raw?.code, 'check_failed'),
+    reason: str(raw?.reason),
+  };
+}
+
+function parseBotChannelProject(value: unknown): BotChannelProject | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  const path = str(raw.path);
+  if (path.length === 0) return undefined;
+  return {
+    hostId: raw.hostId === null ? null : optStr(raw.hostId) ?? null,
+    path,
+    name: str(raw.name),
+  };
+}
+
+function parseBotChatStart(value: unknown): BotChatStart | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  const start: BotChatStart = {};
+  const agentId = optStr(raw.agentId);
+  const model = optStr(raw.model);
+  const effort = optStr(raw.effort);
+  const mode = optStr(raw.mode);
+  if (agentId !== undefined) start.agentId = agentId;
+  if (model !== undefined) start.model = model;
+  if (effort !== undefined) start.effort = effort;
+  if (mode !== undefined) start.mode = mode;
+  return start;
+}
+
+function parseBotChatChannel(value: unknown): BotChatChannel | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  const channelKey = str(raw.channelKey);
+  const chatId = str(raw.chatId);
+  if (channelKey.length === 0 && chatId.length === 0) return undefined;
+  return {
+    channelKey,
+    connectionId: optStr(raw.connectionId),
+    chatId,
+    topicId: optStr(raw.topicId),
+    chatTitle: optStr(raw.chatTitle),
+    direct: optBool(raw.direct),
+  };
+}
+
+export function parseBotChat(value: unknown): BotChat | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  const id = str(raw.id);
+  if (id.length === 0) return undefined;
+  const rawKind = str(raw.kind, 'user');
+  const kind: BotChatKind = rawKind === 'main' || rawKind === 'channel' ? rawKind : 'user';
+  return {
+    id,
+    kind,
+    sessionId: optStr(raw.sessionId),
+    title: str(raw.title),
+    archived: bool(raw.archived, false),
+    createdAt: num(raw.createdAt, 0),
+    updatedAt: num(raw.updatedAt, 0),
+    level: optGrantLevel(raw.level),
+    channel: parseBotChatChannel(raw.channel),
+  };
+}
+
+function parseBotChats(value: unknown): BotChat[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: BotChat[] = [];
+  for (const item of value) {
+    const parsed = parseBotChat(item);
+    if (parsed !== undefined) out.push(parsed);
+  }
+  return out;
+}
+
+export function parseBotNewChatResult(value: unknown, hostId: string): BotNewChatResult | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  const chatId = str(raw.chatId);
+  const bot = parseBotView(raw.bot, hostId);
+  if (chatId.length === 0 || bot === undefined) return undefined;
+  return { chatId, bot };
+}
+
+function parseBotNotify(value: unknown): BotNotify | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  return {
+    waiting: bool(raw.waiting, true),
+    done: bool(raw.done, true),
+    failed: bool(raw.failed, true),
+  };
+}
+
+function parseBotCollab(value: unknown): BotCollab | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  return {
+    acceptHandoffs: bool(raw.acceptHandoffs, true),
+    isPrivate: bool(raw.private, false),
+    exceptions: strArray(raw.exceptions),
+  };
+}
+
+function parseBotCreatedBy(value: unknown): BotCreatedBy | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  const rawKind = str(raw.kind, 'user');
+  const kind: BotCreatedByKind = rawKind === 'bot' || rawKind === 'session' ? rawKind : 'user';
+  return {
+    kind,
+    at: num(raw.at, 0),
+    botId: optStr(raw.botId),
+    botName: optStr(raw.botName),
+    sessionId: optStr(raw.sessionId),
+    sessionTitle: optStr(raw.sessionTitle),
+    request: optStr(raw.request),
+  };
+}
+
+function parseBotProposerInfo(value: unknown): BotProposerInfo | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  let widerGrantIndices: number[] | undefined;
+  if (Array.isArray(raw.widerGrantIndices)) {
+    widerGrantIndices = [];
+    for (const item of raw.widerGrantIndices) {
+      if (typeof item === 'number' && Number.isFinite(item)) widerGrantIndices.push(Math.round(item));
+    }
+  }
+  return {
+    botId: optStr(raw.botId),
+    botName: optStr(raw.botName),
+    avatar: raw.avatar !== undefined && raw.avatar !== null ? parseBotAvatar(raw.avatar) : undefined,
+    widerGrantIndices,
+    createdBy: parseBotCreatedBy(raw.createdBy),
+  };
+}
+
+function parseBotHandoffView(value: unknown): BotHandoffView | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  const id = str(raw.id);
+  if (id.length === 0) return undefined;
+  const rawStatus = str(raw.status, 'running');
+  const status: BotHandoffViewStatus =
+    rawStatus === 'completed' || rawStatus === 'failed' ? rawStatus : 'running';
+  return {
+    id,
+    fromBotId: optStr(raw.fromBotId),
+    toBotId: str(raw.toBotId),
+    fromSessionId: str(raw.fromSessionId),
+    title: str(raw.title),
+    chain: strArray(raw.chain),
+    status,
+    createdAt: num(raw.createdAt, 0),
+    endedAt: optNum(raw.endedAt),
+    summary: optStr(raw.summary),
+    error: optStr(raw.error),
+  };
+}
+
+function parseBotGrantAsk(value: unknown): BotGrantAsk | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  const sessionId = str(raw.sessionId);
+  const entryId = str(raw.entryId);
+  if (sessionId.length === 0 || entryId.length === 0) return undefined;
+  let ssh: BotGrantSshAsk | undefined;
+  const rawSsh = asObj(raw.ssh);
+  if (rawSsh !== undefined) {
+    ssh = {
+      alias: str(rawSsh.alias),
+      level: parseSshGrantLevel(rawSsh.level, 'read'),
+    };
+  }
+  return {
+    id: `${sessionId}:${entryId}`,
+    sessionId,
+    entryId,
+    projectName: optStr(raw.projectName),
+    hostName: str(raw.hostName),
+    level: parseGrantLevel(raw.level, 'read'),
+    expiresAt: num(raw.expiresAt, 0),
+    ssh,
+  };
+}
+
+function parseBotChannelReplyWait(value: unknown): BotChannelReplyWait | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  const id = str(raw.id);
+  if (id.length === 0) return undefined;
+  return {
+    id,
+    chatId: str(raw.chatId),
+    sessionId: str(raw.sessionId),
+    entryId: str(raw.entryId),
+    channelKey: str(raw.channelKey),
+    chatTitle: str(raw.chatTitle),
+    createdAt: num(raw.createdAt, 0),
+  };
+}
+
+function parseBotPausedCall(value: unknown): BotPausedCall | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  const id = str(raw.id);
+  if (id.length === 0) return undefined;
+  const source: BotPausedCallSource = str(raw.source) === 'webhook' ? 'webhook' : 'channel';
+  return {
+    id,
+    at: num(raw.at, 0),
+    source,
+    channelKey: optStr(raw.channelKey),
+    title: str(raw.title),
+    chatTitle: optStr(raw.chatTitle),
+    text: str(raw.text),
+  };
+}
+
+function parseBotDeliveryStep(value: unknown): BotDeliveryStep | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  const rawKind = str(raw.kind, 'push');
+  const kind: BotDeliveryStepKind =
+    rawKind === 'push' || rawKind === 'pr' || rawKind === 'ci' || rawKind === 'merge' || rawKind === 'cleanup'
+      ? rawKind : 'push';
+  const rawState = str(raw.state, 'todo');
+  const state: BotDeliveryStepState =
+    rawState === 'todo' || rawState === 'running' || rawState === 'done' || rawState === 'failed'
+      ? rawState : 'todo';
+  return {
+    kind,
+    state,
+    pr: optNum(raw.pr) !== undefined ? Math.round(num(raw.pr, 0)) : undefined,
+    passed: optNum(raw.passed) !== undefined ? Math.round(num(raw.passed, 0)) : undefined,
+    total: optNum(raw.total) !== undefined ? Math.round(num(raw.total, 0)) : undefined,
+    into: optStr(raw.into),
+  };
+}
+
+function parseBotDeliveryCheck(value: unknown): BotDeliveryCheck | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  const name = str(raw.name);
+  if (name.length === 0) return undefined;
+  return {
+    name,
+    ok: bool(raw.ok, false),
+    count: optNum(raw.count) !== undefined ? Math.round(num(raw.count, 0)) : undefined,
+  };
+}
+
+export function parseBotDelivery(value: unknown): BotDelivery | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  const checks: BotDeliveryCheck[] = [];
+  for (const c of asArr(raw.checks)) {
+    const parsed = parseBotDeliveryCheck(c);
+    if (parsed !== undefined) checks.push(parsed);
+  }
+  const steps: BotDeliveryStep[] = [];
+  for (const s of asArr(raw.steps)) {
+    const parsed = parseBotDeliveryStep(s);
+    if (parsed !== undefined) steps.push(parsed);
+  }
+  const rawChoice = optStr(raw.choice);
+  const choice: BotDeliveryChoice | undefined =
+    rawChoice === 'discard' || rawChoice === 'push_pr' || rawChoice === 'merge' ? rawChoice : undefined;
+  return {
+    summary: str(raw.summary),
+    checks,
+    checksMs: optNum(raw.checksMs),
+    rule: optStr(raw.rule),
+    steps,
+    base: optStr(raw.base),
+    branch: optStr(raw.branch),
+    prUrl: optStr(raw.prUrl),
+    added: optNum(raw.added) !== undefined ? Math.round(num(raw.added, 0)) : undefined,
+    removed: optNum(raw.removed) !== undefined ? Math.round(num(raw.removed, 0)) : undefined,
+    files: optNum(raw.files) !== undefined ? Math.round(num(raw.files, 0)) : undefined,
+    held: optBool(raw.held),
+    choice,
+    cleanedAt: optNum(raw.cleanedAt),
+    empty: optBool(raw.empty),
+    stoppedAt: optNum(raw.stoppedAt),
+    reportedAt: num(raw.reportedAt, 0),
+  };
+}
+
+function parseBotChannelConnectionSpec(value: unknown): BotChannelConnectionSpec | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  const fields: PluginSetting[] = [];
+  for (const f of asArr(raw.fields)) {
+    const parsed = parsePluginSetting(f);
+    if (parsed !== undefined) fields.push(parsed);
+  }
+  const ownerIdentity: BotChannelOwnerIdentity = str(raw.ownerIdentity) === 'platform' ? 'platform' : 'connection';
+  const nounRaw = asObj(raw.noun);
+  const helpRaw = asObj(raw.help);
+  return {
+    noun: nounRaw !== undefined ? strMap(nounRaw) : undefined,
+    help: helpRaw !== undefined ? strMap(helpRaw) : undefined,
+    fields,
+    ownerIdentity,
+  };
+}
+
+function parseBotChannelOwner(value: unknown): BotChannelOwner | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  const id = str(raw.id);
+  if (id.length === 0) return undefined;
+  return {
+    id,
+    label: str(raw.label, id),
+    pairedAt: num(raw.pairedAt, 0),
+  };
+}
+
+function parseBotChannelGroupView(value: unknown): BotChannelGroupView | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  const chatId = str(raw.chatId);
+  if (chatId.length === 0) return undefined;
+  const rawState = str(raw.state, 'asking');
+  const state: BotChannelGroupState =
+    rawState === 'joined' || rawState === 'declined' ? rawState : 'asking';
+  let ask: BotChannelGroupAsk | undefined;
+  const rawAsk = asObj(raw.ask);
+  if (rawAsk !== undefined) {
+    ask = {
+      senderLabel: str(rawAsk.senderLabel),
+      text: str(rawAsk.text),
+      at: num(rawAsk.at, 0),
+    };
+  }
+  return {
+    chatId,
+    title: str(raw.title),
+    state,
+    at: num(raw.at, 0),
+    lastAt: optNum(raw.lastAt),
+    ask,
+  };
+}
+
+function parseBotChannelConnectionView(value: unknown): BotChannelConnectionView | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  const id = str(raw.id);
+  const botId = str(raw.botId);
+  if (id.length === 0 || botId.length === 0) return undefined;
+  let identity: BotChannelIdentity | undefined;
+  const rawIdentity = asObj(raw.identity);
+  if (rawIdentity !== undefined) {
+    identity = { id: str(rawIdentity.id), label: str(rawIdentity.label) };
+  }
+  const owners: BotChannelOwner[] = [];
+  for (const o of asArr(raw.owners)) {
+    const parsed = parseBotChannelOwner(o);
+    if (parsed !== undefined) owners.push(parsed);
+  }
+  let groups: BotChannelGroupView[] | undefined;
+  if (Array.isArray(raw.groups)) {
+    groups = [];
+    for (const g of raw.groups) {
+      const parsed = parseBotChannelGroupView(g);
+      if (parsed !== undefined) groups.push(parsed);
+    }
+  }
+  return {
+    id,
+    botId,
+    identity,
+    fields: strMap(raw.fields),
+    set: strArray(raw.set),
+    active: bool(raw.active, false),
+    state: parseChannelState(raw.state),
+    detail: optStr(raw.detail),
+    conflict: bool(raw.conflict, false),
+    connectedAt: optNum(raw.connectedAt),
+    owners,
+    pairingCode: parseBotPairingCode(raw.pairingCode),
+    groups,
+  };
+}
+
+function parseBotWebhook(value: unknown): BotWebhook | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  const id = str(raw.id);
+  if (id.length === 0) return undefined;
+  const rawLevel = parseGrantLevel(raw.maxLevel, 'read');
+  const maxLevel: BotGrantLevel = rawLevel === 'full' ? 'commands' : rawLevel;
+  const createdAt = num(raw.createdAt, 0);
+  return {
+    id,
+    name: str(raw.name),
+    instruction: str(raw.instruction),
+    maxLevel,
+    callbackUrl: optStr(raw.callbackUrl),
+    enabled: bool(raw.enabled, true),
+    project: parseBotChannelProject(raw.project),
+    createdAt,
+    secretAt: num(raw.secretAt, createdAt),
+  };
+}
+
+function parseBotWebhookDelivery(value: unknown): BotWebhookDelivery | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  const id = str(raw.id);
+  if (id.length === 0) return undefined;
+  const rawStatus = str(raw.status, 'rejected');
+  const status: BotWebhookAnswerStatus =
+    rawStatus === 'accepted' || rawStatus === 'invalid_signature' || rawStatus === 'rate_limited'
+      ? rawStatus : 'rejected';
+  const rawCause = optStr(raw.cause);
+  let cause: BotWebhookCause | undefined;
+  if (rawCause !== undefined) {
+    cause = rawCause === 'no_secret' || rawCause === 'off' || rawCause === 'paused' ||
+      rawCause === 'private' || rawCause === 'grant_gone' || rawCause === 'start_failed' ||
+      rawCause === 'queue_full' ? rawCause : 'other';
+  }
+  const rawOutcome = optStr(raw.outcome);
+  const outcome: BotWebhookDeliveryOutcome | undefined =
+    rawOutcome === 'opened' || rawOutcome === 'joined' || rawOutcome === 'repeat' ? rawOutcome : undefined;
+  const rawCallback = optStr(raw.callback);
+  const callback: BotWebhookCallbackState | undefined =
+    rawCallback === 'sent' || rawCallback === 'failed' ? rawCallback : undefined;
+  return {
+    id,
+    webhookId: str(raw.webhookId),
+    at: num(raw.at, 0),
+    status,
+    cause,
+    reason: optStr(raw.reason),
+    outcome,
+    requestId: optStr(raw.requestId),
+    callback,
+  };
+}
+
+export function parseBotWebhookSecretResult(value: unknown, hostId: string): BotWebhookSecretResult | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  const bot = parseBotView(raw.bot, hostId);
+  const url = str(raw.url);
+  const secret = str(raw.secret);
+  if (bot === undefined || url.length === 0 || secret.length === 0) return undefined;
+  return {
+    bot,
+    webhookId: optStr(raw.webhookId),
+    url,
+    secret,
+  };
+}
+
+export function parseBotWorkspaceEntry(value: unknown): BotWorkspaceEntry | undefined {
+  const obj = asObj(value);
+  if (obj === undefined) return undefined;
+  const name = str(obj.name);
+  const path = str(obj.path);
+  if (name.length === 0 || path.length === 0) return undefined;
+  return {
+    name,
+    path,
+    kind: str(obj.kind) === 'folder' ? 'folder' : 'file',
+    size: Math.max(0, Math.round(num(obj.size, 0))),
+    itemCount: optNum(obj.itemCount) !== undefined ? Math.round(num(obj.itemCount, 0)) : undefined,
+    updatedAt: num(obj.updatedAt, 0),
+  };
+}
+
+export function parseBotSpaceList(value: unknown, fallbackBotId: string = ''): BotSpaceList {
+  const raw = asObj(value);
+  if (raw === undefined) {
+    return { botId: fallbackBotId, displayPath: '', totalBytes: 0, notes: [], inbox: [], temp: [] };
+  }
+  const mapEntries = (items: unknown): BotWorkspaceEntry[] => {
+    const out: BotWorkspaceEntry[] = [];
+    for (const item of asArr(items)) {
+      const parsed = parseBotWorkspaceEntry(item);
+      if (parsed !== undefined) out.push(parsed);
+    }
+    return out;
+  };
+  return {
+    botId: str(raw.botId, fallbackBotId),
+    displayPath: str(raw.displayPath),
+    totalBytes: Math.max(0, Math.round(num(raw.totalBytes, 0))),
+    notes: mapEntries(raw.notes),
+    inbox: mapEntries(raw.inbox),
+    temp: mapEntries(raw.temp),
+  };
+}
+
+export function parseBotMemoryProposal(value: unknown): BotMemoryProposal | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  const sessionId = str(raw.sessionId);
+  const entryId = str(raw.entryId);
+  if (sessionId.length === 0 || entryId.length === 0) return undefined;
+  return {
+    id: `${sessionId}:${entryId}`,
+    sessionId,
+    entryId,
+    title: str(raw.title),
+    description: str(raw.description),
+    createdAt: num(raw.createdAt, 0),
+  };
+}
+
+export function parseBotMemoryProposals(value: unknown): BotMemoryProposal[] {
+  const out: BotMemoryProposal[] = [];
+  for (const item of asArr(value)) {
+    const parsed = parseBotMemoryProposal(item);
+    if (parsed !== undefined) out.push(parsed);
+  }
+  return out;
+}
+
+export function parseBotExportResult(value: unknown): BotExportResult | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  const fileName = str(raw.fileName);
+  const bytesBase64 = str(raw.bytes);
+  if (fileName.length === 0 || bytesBase64.length === 0) return undefined;
+  return { fileName, bytesBase64 };
+}
+
 function parseBotChannelBinding(value: unknown): BotChannelBinding | undefined {
   const raw = asObj(value);
   if (raw === undefined) return undefined;
   const binding: BotChannelBinding = { enabled: bool(raw.enabled, false) };
   const replyMode = optStr(raw.replyMode);
   if (replyMode !== undefined) binding.replyMode = replyMode;
+  const replyLength = optStr(raw.replyLength);
+  if (replyLength !== undefined) binding.replyLength = replyLength;
   if (Array.isArray(raw.scope)) binding.scope = strArray(raw.scope);
+  const rawMaxLevel = optGrantLevel(raw.maxLevel);
+  if (rawMaxLevel !== undefined) {
+    binding.maxLevel = rawMaxLevel === 'full' ? 'commands' : rawMaxLevel;
+  }
+  const start = parseBotChatStart(raw.start);
+  if (start !== undefined) binding.start = start;
+  const project = parseBotChannelProject(raw.project);
+  if (project !== undefined) binding.project = project;
   return binding;
 }
 
@@ -240,11 +1061,13 @@ function parseBotChannelCapabilities(value: unknown): BotChannelCapabilities {
   const group = optBool(raw.group);
   const pairing = optBool(raw.pairing);
   const scopes = optBool(raw.scopes);
+  const sharedApp = optBool(raw.sharedApp);
   if (direct !== undefined) caps.direct = direct;
   if (group !== undefined) caps.group = group;
   if (pairing !== undefined) caps.pairing = pairing;
   if (Array.isArray(raw.replyModes)) caps.replyModes = strArray(raw.replyModes);
   if (scopes !== undefined) caps.scopes = scopes;
+  if (sharedApp !== undefined) caps.sharedApp = sharedApp;
   return caps;
 }
 
@@ -254,6 +1077,17 @@ export function parseBotChannelView(value: unknown, hostId: string): BotChannelV
   const channelKey = str(raw.channelKey);
   if (channelKey.length === 0) return undefined;
   const descRaw = asObj(raw.description);
+  const rawMode = optStr(raw.mode);
+  const mode: BotChannelMode | undefined =
+    rawMode === 'connections' || rawMode === 'shared' || rawMode === 'legacy' ? rawMode : undefined;
+  let connections: BotChannelConnectionView[] | undefined;
+  if (Array.isArray(raw.connections)) {
+    connections = [];
+    for (const item of raw.connections) {
+      const parsed = parseBotChannelConnectionView(item);
+      if (parsed !== undefined) connections.push(parsed);
+    }
+  }
   const view: BotChannelView = {
     hostId,
     channelKey,
@@ -273,6 +1107,9 @@ export function parseBotChannelView(value: unknown, hostId: string): BotChannelV
     detail: optStr(raw.detail),
     connectedAt: optNum(raw.connectedAt),
     pairingCode: parseBotPairingCode(raw.pairingCode),
+    mode,
+    connection: parseBotChannelConnectionSpec(raw.connection),
+    connections,
   };
   return view;
 }
@@ -314,6 +1151,7 @@ function parseBotAuthorizedHosts(value: unknown): BotAuthorizedHost[] | undefine
       hostName: optStr(raw.hostName),
       projectMode,
       projects,
+      extraFolders: parseBotAuthorizedFolders(raw.extraFolders),
     });
   }
   return out;
@@ -336,6 +1174,54 @@ export function parseBotView(value: unknown, hostId: string): BotView | undefine
       if (binding !== undefined) channels[key] = binding;
     }
   }
+  let webhooks: BotWebhook[] | undefined;
+  if (Array.isArray(raw.webhooks)) {
+    webhooks = [];
+    for (const item of raw.webhooks) {
+      const parsed = parseBotWebhook(item);
+      if (parsed !== undefined) webhooks.push(parsed);
+    }
+  }
+  let webhookDeliveries: BotWebhookDelivery[] | undefined;
+  if (Array.isArray(raw.webhookDeliveries)) {
+    webhookDeliveries = [];
+    for (const item of raw.webhookDeliveries) {
+      const parsed = parseBotWebhookDelivery(item);
+      if (parsed !== undefined) webhookDeliveries.push(parsed);
+    }
+  }
+  let channelReplies: BotChannelReplyWait[] | undefined;
+  if (Array.isArray(raw.channelReplies)) {
+    channelReplies = [];
+    for (const item of raw.channelReplies) {
+      const parsed = parseBotChannelReplyWait(item);
+      if (parsed !== undefined) channelReplies.push(parsed);
+    }
+  }
+  let handoffs: BotHandoffView[] | undefined;
+  if (Array.isArray(raw.handoffs)) {
+    handoffs = [];
+    for (const item of raw.handoffs) {
+      const parsed = parseBotHandoffView(item);
+      if (parsed !== undefined) handoffs.push(parsed);
+    }
+  }
+  let grantAsks: BotGrantAsk[] | undefined;
+  if (Array.isArray(raw.grantAsks)) {
+    grantAsks = [];
+    for (const item of raw.grantAsks) {
+      const parsed = parseBotGrantAsk(item);
+      if (parsed !== undefined) grantAsks.push(parsed);
+    }
+  }
+  let pausedCalls: BotPausedCall[] | undefined;
+  if (Array.isArray(raw.pausedCalls)) {
+    pausedCalls = [];
+    for (const item of raw.pausedCalls) {
+      const parsed = parseBotPausedCall(item);
+      if (parsed !== undefined) pausedCalls.push(parsed);
+    }
+  }
   return {
     id,
     hostId,
@@ -346,15 +1232,28 @@ export function parseBotView(value: unknown, hostId: string): BotView | undefine
     agentId: str(raw.agentId, 'claude-code'),
     model: optStr(raw.model),
     effort: optStr(raw.effort),
+    grants: parseBotGrants(raw.grants),
     authorizedHosts: parseBotAuthorizedHosts(raw.authorizedHosts),
     unassignedTargetPolicy: optStr(raw.unassignedTargetPolicy),
     targetMode: optStr(raw.targetMode),
     targets: parseBotTargetRefs(raw.targets),
     scope: parsePermissionScope(raw.scope),
+    ownerPermissionMode: optStr(raw.ownerPermissionMode),
     limits: parseBotLimits(raw.limits),
     channels,
+    webhooks,
     paused,
     mainSessionId: optStr(raw.mainSessionId),
+    defaultChatId: optStr(raw.defaultChatId),
+    chats: parseBotChats(raw.chats),
+    chatLevel: optGrantLevel(raw.chatLevel),
+    notify: parseBotNotify(raw.notify),
+    collab: parseBotCollab(raw.collab),
+    roleChangedAt: optNum(raw.roleChangedAt),
+    createdBy: parseBotCreatedBy(raw.createdBy),
+    lastWorkAt: optNum(raw.lastWorkAt),
+    lastFinishedAt: optNum(raw.lastFinishedAt),
+    idleDismissedAt: optNum(raw.idleDismissedAt),
     createdAt: num(raw.createdAt, 0),
     updatedAt: num(raw.updatedAt, 0),
     roleMarkdown: str(raw.roleMarkdown),
@@ -365,6 +1264,13 @@ export function parseBotView(value: unknown, hostId: string): BotView | undefine
     todayCount: Math.round(num(raw.todayCount, 0)),
     memoryCount: Math.round(num(raw.memoryCount, 0)),
     lastActivityAt: optNum(raw.lastActivityAt),
+    unread: bool(raw.unread, false),
+    webhookBaseUrl: optStr(raw.webhookBaseUrl),
+    webhookDeliveries,
+    channelReplies,
+    handoffs,
+    grantAsks,
+    pausedCalls,
   };
 }
 
@@ -383,8 +1289,12 @@ function parseBotRequestSource(value: unknown): BotRequestSource {
     threadId: optStr(raw.threadId),
     messageId: optStr(raw.messageId),
     senderLabel: optStr(raw.senderLabel),
+    webhookId: optStr(raw.webhookId),
+    webhookKey: optStr(raw.webhookKey),
+    handoffId: optStr(raw.handoffId),
     routineId: optStr(raw.routineId),
     runId: optStr(raw.runId),
+    asked: optStr(raw.asked),
     externalUrl: optStr(raw.externalUrl),
     repliedAt: optNum(raw.repliedAt),
   };
@@ -396,6 +1306,7 @@ export function parseBotRequest(value: unknown, hostId: string): BotRequest | un
   const id = str(raw.id);
   const botId = str(raw.botId);
   if (id.length === 0 || botId.length === 0) return undefined;
+  const rawFolderAccess = optStr(raw.folderAccess);
   return {
     id,
     hostId,
@@ -408,9 +1319,19 @@ export function parseBotRequest(value: unknown, hostId: string): BotRequest | un
     targetPlatform: str(raw.targetPlatform, 'darwin'),
     projectPath: str(raw.projectPath),
     projectName: str(raw.projectName),
+    extraFolder: optBool(raw.extraFolder),
+    folderAccess: rawFolderAccess !== undefined ? parseFolderAccess(rawFolderAccess) : undefined,
+    workspace: optBool(raw.workspace),
+    parentRequestId: optStr(raw.parentRequestId),
+    handedOff: optBool(raw.handedOff),
+    handoffChain: Array.isArray(raw.handoffChain) ? strArray(raw.handoffChain) : undefined,
+    handoffOrigin: optStr(raw.handoffOrigin),
     agentId: str(raw.agentId, 'claude-code'),
     model: optStr(raw.model),
+    effort: optStr(raw.effort),
     scope: parsePermissionScope(raw.scope),
+    permissionMode: optStr(raw.permissionMode),
+    level: optGrantLevel(raw.level),
     worktree: bool(raw.worktree, false),
     branch: optStr(raw.branch),
     sessionId: optStr(raw.sessionId),
@@ -423,6 +1344,26 @@ export function parseBotRequest(value: unknown, hostId: string): BotRequest | un
     startedAt: optNum(raw.startedAt),
     endedAt: optNum(raw.endedAt),
     archivedAt: optNum(raw.archivedAt),
+    workedMs: optNum(raw.workedMs),
+    waitingSince: optNum(raw.waitingSince),
+    waitingUserSince: optNum(raw.waitingUserSince),
+    askedAt: optNum(raw.askedAt),
+    releasedAt: optNum(raw.releasedAt),
+    cutAt: optNum(raw.cutAt),
+    reconnectedAt: optNum(raw.reconnectedAt),
+    interruptions: optNum(raw.interruptions) !== undefined ? Math.round(num(raw.interruptions, 0)) : undefined,
+    taskId: optStr(raw.taskId),
+    attempt: optNum(raw.attempt) !== undefined ? Math.round(num(raw.attempt, 1)) : undefined,
+    supersededBy: optStr(raw.supersededBy),
+    waitsFor: optStr(raw.waitsFor),
+    waitsForWriter: optBool(raw.waitsForWriter),
+    queuedSince: optNum(raw.queuedSince),
+    queueAt: optNum(raw.queueAt),
+    inPlace: optBool(raw.inPlace),
+    waitingTitle: optStr(raw.waitingTitle),
+    escalatedEntryId: optStr(raw.escalatedEntryId),
+    escalatedSessionId: optStr(raw.escalatedSessionId),
+    delivery: parseBotDelivery(raw.delivery),
   };
 }
 
@@ -493,6 +1434,7 @@ export function parseBotHostTargets(value: unknown): BotHostTarget[] {
       online: bool(obj.online, false),
       isSelf,
       projects,
+      extraFolders: parseBotAuthorizedFolders(obj.extraFolders),
       agents,
       load,
     });
@@ -560,6 +1502,7 @@ export function parseBotChannelTestResult(value: unknown): BotChannelTestResult 
     ok: bool(raw.ok, false),
     label: optStr(raw.label),
     error: optStr(raw.error),
+    conflict: optBool(raw.conflict),
   };
 }
 
@@ -609,6 +1552,22 @@ export function parseBotDispatchEntry(raw: WireObj): BotDispatchEntry | undefine
   };
 }
 
+function parseBotHandoffDispatchRef(value: unknown): BotHandoffDispatchRef | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  const requestId = str(raw.requestId);
+  if (requestId.length === 0) return undefined;
+  return {
+    requestId,
+    title: str(raw.title),
+    status: str(raw.status, 'queued') as BotRequestStatus,
+    sessionId: optStr(raw.sessionId),
+    targetHostId: raw.targetHostId === null ? null : optStr(raw.targetHostId),
+    projectPath: str(raw.projectPath),
+    projectName: str(raw.projectName),
+  };
+}
+
 export function parseBotHandoffEntry(raw: WireObj): BotHandoffEntry | undefined {
   const id = str(raw.id);
   const botId = str(raw.botId);
@@ -616,6 +1575,14 @@ export function parseBotHandoffEntry(raw: WireObj): BotHandoffEntry | undefined 
   const rawStatus = str(raw.status, 'sent');
   const status: BotHandoffStatus =
     rawStatus === 'completed' || rawStatus === 'failed' ? rawStatus : 'sent';
+  let dispatches: BotHandoffDispatchRef[] | undefined;
+  if (Array.isArray(raw.dispatches)) {
+    dispatches = [];
+    for (const d of raw.dispatches) {
+      const parsed = parseBotHandoffDispatchRef(d);
+      if (parsed !== undefined) dispatches.push(parsed);
+    }
+  }
   return {
     id,
     botId,
@@ -625,6 +1592,10 @@ export function parseBotHandoffEntry(raw: WireObj): BotHandoffEntry | undefined 
     prompt: str(raw.prompt),
     status,
     summary: optStr(raw.summary),
+    dispatches,
+    fromBot: optBool(raw.fromBot),
+    title: optStr(raw.title),
+    endedAt: optNum(raw.endedAt),
     after: optStr(raw.after),
   };
 }
@@ -651,6 +1622,8 @@ function parseBotChangeCardFields(value: unknown): BotChangeCardFields {
     agentId: str(raw.agentId, 'claude-code'),
     model: optStr(raw.model),
     effort: optStr(raw.effort),
+    grants: parseBotGrants(raw.grants),
+    authorizedHosts: parseBotAuthorizedHosts(raw.authorizedHosts),
     targets: parseBotTargetRefs(raw.targets),
     scope: parsePermissionScope(raw.scope),
     limits: parseBotLimits(raw.limits),
@@ -689,9 +1662,331 @@ export function parseBotChangeEntry(raw: WireObj): BotChangeEntry | undefined {
     bot: parseBotChangeCardFields(raw.bot),
     before: beforeObj !== undefined ? parseBotChangeCardFields(beforeObj) : undefined,
     sessions: optNum(raw.sessions) !== undefined ? Math.round(num(raw.sessions, 0)) : undefined,
+    proposer: parseBotProposerInfo(raw.proposer),
     expiresAt: num(raw.expiresAt, 0),
     outcome,
     deviceName: optStr(device?.name),
+    after: optStr(raw.after),
+  };
+}
+
+// MARK: - 8 New Bots v2 Thread Entry Decoders
+
+function parseBotReceiptJob(value: unknown): BotReceiptJob | undefined {
+  const raw = asObj(value);
+  if (raw === undefined) return undefined;
+  const requestId = str(raw.requestId);
+  if (requestId.length === 0) return undefined;
+  return {
+    requestId,
+    title: str(raw.title),
+    agentId: str(raw.agentId, 'claude-code'),
+    targetHostId: raw.targetHostId === null ? null : optStr(raw.targetHostId),
+    targetHostName: str(raw.targetHostName),
+    projectPath: str(raw.projectPath),
+    projectName: str(raw.projectName),
+    workspace: optBool(raw.workspace),
+    branch: optStr(raw.branch),
+    level: optGrantLevel(raw.level),
+    sessionId: optStr(raw.sessionId),
+    status: str(raw.status, 'queued') as BotRequestStatus,
+    waitsFor: optStr(raw.waitsFor),
+  };
+}
+
+export function parseBotReceiptEntry(raw: WireObj): BotReceiptEntry | undefined {
+  const id = str(raw.id);
+  if (id.length === 0) return undefined;
+  const jobs: BotReceiptJob[] = [];
+  for (const j of asArr(raw.jobs)) {
+    const parsed = parseBotReceiptJob(j);
+    if (parsed !== undefined) jobs.push(parsed);
+  }
+  return {
+    id,
+    botId: str(raw.botId),
+    jobs,
+    after: optStr(raw.after),
+  };
+}
+
+export function parseBotDeliveryEntry(raw: WireObj): BotDeliveryEntry | undefined {
+  const id = str(raw.id);
+  const delivery = parseBotDelivery(raw.delivery);
+  if (id.length === 0 || delivery === undefined) return undefined;
+  return {
+    id,
+    botId: str(raw.botId),
+    requestId: str(raw.requestId),
+    title: str(raw.title),
+    projectName: str(raw.projectName),
+    projectPath: str(raw.projectPath),
+    targetHostId: raw.targetHostId === null ? null : optStr(raw.targetHostId),
+    branch: optStr(raw.branch),
+    sessionId: optStr(raw.sessionId),
+    delivery,
+    after: optStr(raw.after),
+  };
+}
+
+export function parseBotNoticeEntry(raw: WireObj): BotNoticeEntry | undefined {
+  const id = str(raw.id);
+  const job = parseBotReceiptJob(raw.job);
+  if (id.length === 0 || job === undefined) return undefined;
+  return {
+    id,
+    botId: str(raw.botId),
+    requestId: str(raw.requestId),
+    sourceKind: str(raw.sourceKind, 'channel'),
+    sourceLabel: str(raw.sourceLabel),
+    channelKey: optStr(raw.channelKey),
+    senderLabel: optStr(raw.senderLabel),
+    asked: str(raw.asked),
+    externalUrl: optStr(raw.externalUrl),
+    job,
+    after: optStr(raw.after),
+  };
+}
+
+export function parseBotEventEntry(raw: WireObj): BotEventEntry | undefined {
+  const id = str(raw.id);
+  if (id.length === 0) return undefined;
+  const event: BotEventKind = str(raw.event) === 'resumed' ? 'resumed' : 'paused';
+  return {
+    id,
+    botId: str(raw.botId),
+    botName: str(raw.botName),
+    event,
+    at: num(raw.at, 0),
+    after: optStr(raw.after),
+  };
+}
+
+export function parseBotTargetAccessEntry(raw: WireObj): BotTargetAccessEntry | undefined {
+  const id = str(raw.id);
+  if (id.length === 0) return undefined;
+  const availableProjects: BotTargetAccessProjectItem[] = [];
+  for (const item of asArr(raw.availableProjects)) {
+    const obj = asObj(item);
+    if (obj === undefined) continue;
+    const path = str(obj.path);
+    if (path.length === 0) continue;
+    availableProjects.push({ path, name: str(obj.name) });
+  }
+  let outcome: BotTargetAccessOutcome | undefined;
+  const rawOutcome = asObj(raw.outcome);
+  if (rawOutcome !== undefined) {
+    const decision = str(rawOutcome.decision);
+    if (decision === 'allow_once' || decision === 'allow_permanent') {
+      const rawMode = str(rawOutcome.projectMode, 'selected_projects');
+      const projectMode: BotHostProjectMode = rawMode === 'all_projects' ? 'all_projects' : 'selected_projects';
+      outcome = {
+        kind: 'allowed',
+        permanent: decision === 'allow_permanent',
+        projectMode,
+        projectPaths: strArray(rawOutcome.projectPaths),
+        level: optGrantLevel(rawOutcome.level),
+      };
+    } else if (decision === 'decline') {
+      outcome = { kind: 'declined' };
+    } else if (decision === 'expired') {
+      outcome = { kind: 'expired' };
+    } else if (decision === 'ended') {
+      outcome = { kind: 'ended' };
+    }
+  }
+  return {
+    id,
+    botId: str(raw.botId),
+    botName: str(raw.botName),
+    botHandle: str(raw.botHandle),
+    hostId: raw.hostId === null ? null : optStr(raw.hostId),
+    hostName: str(raw.hostName),
+    platform: str(raw.platform, 'darwin'),
+    online: bool(raw.online, true),
+    alreadyAuthorizedHost: bool(raw.alreadyAuthorizedHost, false),
+    requestedProjectPath: optStr(raw.requestedProjectPath),
+    requestedProjectName: optStr(raw.requestedProjectName),
+    requestedFolder: optBool(raw.requestedFolder),
+    availableProjects,
+    existingProjects: strArray(raw.existingProjects),
+    reason: str(raw.reason),
+    level: optGrantLevel(raw.level),
+    expiresAt: num(raw.expiresAt, 0),
+    outcome,
+    device: parseDevice(raw.device),
+    after: optStr(raw.after),
+  };
+}
+
+export function parseBotSshAccessEntry(raw: WireObj): BotSshAccessEntry | undefined {
+  const id = str(raw.id);
+  if (id.length === 0) return undefined;
+  const current: BotSshAccessCurrent = str(raw.current) === 'read' ? 'read' : 'none';
+  let outcome: BotSshAccessOutcome | undefined;
+  const rawOutcome = asObj(raw.outcome);
+  if (rawOutcome !== undefined) {
+    const decision = str(rawOutcome.decision);
+    if (decision === 'allow_once' || decision === 'allow_permanent') {
+      outcome = {
+        kind: 'allowed',
+        permanent: decision === 'allow_permanent',
+        level: parseSshGrantLevel(rawOutcome.level, 'read'),
+      };
+    } else if (decision === 'decline') {
+      outcome = { kind: 'declined' };
+    } else if (decision === 'expired') {
+      outcome = { kind: 'expired' };
+    } else if (decision === 'ended') {
+      outcome = { kind: 'ended' };
+    }
+  }
+  return {
+    id,
+    botId: str(raw.botId),
+    botName: str(raw.botName),
+    serverId: str(raw.serverId),
+    alias: str(raw.alias),
+    endpoint: str(raw.endpoint),
+    production: bool(raw.production, false),
+    current,
+    level: parseSshGrantLevel(raw.level, 'read'),
+    reason: str(raw.reason),
+    expiresAt: num(raw.expiresAt, 0),
+    outcome,
+    device: parseDevice(raw.device),
+    after: optStr(raw.after),
+  };
+}
+
+export function parseBotChannelReplyEntry(raw: WireObj): BotChannelReplyEntry | undefined {
+  const id = str(raw.id);
+  if (id.length === 0) return undefined;
+  let ask: BotChannelReplyAsk | undefined;
+  const rawAsk = asObj(raw.ask);
+  if (rawAsk !== undefined) {
+    ask = {
+      senderLabel: optStr(rawAsk.senderLabel),
+      text: str(rawAsk.text),
+    };
+  }
+  const rawState = str(raw.state, 'waiting');
+  const state: BotChannelReplyState =
+    rawState === 'sent' || rawState === 'kept' || rawState === 'failed' ? rawState : 'waiting';
+  const rawBy = optStr(raw.by);
+  const by: BotChannelReplySentBy | undefined = rawBy === 'auto' || rawBy === 'owner' ? rawBy : undefined;
+  return {
+    id,
+    botId: str(raw.botId),
+    replyId: str(raw.replyId),
+    channelKey: str(raw.channelKey),
+    channelTitle: str(raw.channelTitle),
+    chatTitle: optStr(raw.chatTitle),
+    sendAs: optStr(raw.sendAs),
+    ask,
+    body: str(raw.body),
+    state,
+    report: optBool(raw.report),
+    by,
+    tookMs: optNum(raw.tookMs),
+    at: optNum(raw.at),
+    edited: optBool(raw.edited),
+    error: optStr(raw.error),
+    after: optStr(raw.after),
+  };
+}
+
+export function parseBotWorkRequestEntry(raw: WireObj): BotWorkRequestEntry | undefined {
+  const id = str(raw.id);
+  if (id.length === 0) return undefined;
+  const workSessionId = str(raw.workSessionId);
+  const toolKind = parseToolKind(raw.toolKind);
+  const toolTitle = str(raw.toolTitle);
+  const locations: BotWorkRequestLocation[] = [];
+  for (const item of asArr(raw.locations)) {
+    const loc = asObj(item);
+    if (loc === undefined) continue;
+    const path = str(loc.path);
+    if (path.length === 0) continue;
+    locations.push({
+      path,
+      line: optNum(loc.line) !== undefined ? Math.round(num(loc.line, 0)) : undefined,
+    });
+  }
+  let permissionResult: BotWorkPermissionResult | undefined;
+  if (typeof raw.permissionResult === 'string') {
+    const rk = raw.permissionResult === 'withdrawn' ? 'withdrawn' : 'cancelled';
+    permissionResult = { kind: rk };
+  } else {
+    const pr = asObj(raw.permissionResult);
+    if (pr !== undefined) {
+      const k = str(pr.kind);
+      const kind: 'answered' | 'cancelled' | 'withdrawn' =
+        k === 'answered' || k === 'withdrawn' ? k : 'cancelled';
+      permissionResult = {
+        kind,
+        optionId: optStr(pr.optionId),
+        permissionKind: optStr(pr.permissionKind),
+        name: optStr(pr.name),
+        note: optStr(pr.note),
+        device: parseDevice(pr.device),
+      };
+    }
+  }
+  let permission: PermissionRequest | undefined;
+  const rawPerm = asObj(raw.permission);
+  if (rawPerm !== undefined) {
+    const requestId = str(rawPerm.requestId) || id;
+    const options: PermissionOption[] = [];
+    for (const item of asArr(rawPerm.options)) {
+      const opt = asObj(item);
+      if (opt === undefined) continue;
+      const optionId = str(opt.id) || str(opt.optionId);
+      if (optionId.length === 0) continue;
+      const kind = str(opt.kind);
+      options.push({
+        optionId,
+        label: str(opt.name) || str(opt.label) || optionId,
+        kind: kind.length > 0 ? kind : undefined,
+        description: optStr(opt.description),
+        preferred: opt.preferred === true ? true : undefined,
+        tone: kind.startsWith('reject') ? 'danger' : (kind === 'allow_once' || opt.preferred === true ? 'primary' : 'secondary'),
+        takesNote: opt.note === true || opt.takesNote === true,
+      });
+    }
+    permission = {
+      requestId,
+      sessionId: workSessionId,
+      actionKind: toolKind === 'execute' ? 'execute' : (toolKind === 'edit' ? 'edit' : 'review'),
+      toolKind,
+      title: toolTitle,
+      filePath: locations.length > 0 ? locations[0].path : undefined,
+      rawInput: optStr(raw.rawInput),
+      summary: str(raw.reason) || toolTitle,
+      options,
+      resolvedOptionId: permissionResult !== undefined
+        ? (permissionResult.optionId ?? permissionResult.kind)
+        : undefined,
+      resultKind: permissionResult?.kind,
+      resultLabel: permissionResult?.name,
+      answeredNote: permissionResult?.note,
+      answeredDevice: permissionResult?.device,
+    };
+  }
+  return {
+    id,
+    workSessionId,
+    workSessionTitle: str(raw.workSessionTitle),
+    workAgentId: str(raw.workAgentId, 'claude-code'),
+    workHostId: raw.workHostId === null ? null : optStr(raw.workHostId),
+    workHostName: optStr(raw.workHostName),
+    toolTitle,
+    toolKind,
+    locations,
+    rawInput: optStr(raw.rawInput),
+    permission,
+    permissionResult,
+    reason: optStr(raw.reason),
     after: optStr(raw.after),
   };
 }
@@ -812,6 +2107,10 @@ export function parseAgentStartOptions(value: unknown): AgentStartOptions[] {
 
 // MARK: - Encoders matching HostClient+Bots.swift
 
+export function encodeBotAvatarCrop(crop: BotAvatarCrop): WireObj {
+  return { x: crop.x, y: crop.y, scale: crop.scale };
+}
+
 function encodeAvatar(avatar: BotAvatar): WireObj {
   if (avatar.kind === 'monogram') {
     return {
@@ -823,7 +2122,7 @@ function encodeAvatar(avatar: BotAvatar): WireObj {
   if (avatar.kind === 'image') {
     const obj: WireObj = { kind: 'image', file: avatar.file ?? '' };
     if (avatar.crop !== undefined) {
-      obj.crop = { x: avatar.crop.x, y: avatar.crop.y, scale: avatar.crop.scale };
+      obj.crop = encodeBotAvatarCrop(avatar.crop);
     }
     return obj;
   }
@@ -831,6 +2130,76 @@ function encodeAvatar(avatar: BotAvatar): WireObj {
     kind: 'preset',
     preset: avatar.preset ?? 'architect',
     palette: avatar.palette ?? 'fox',
+  };
+}
+
+export function encodeBotGrant(grant: BotGrant): WireObj {
+  if (grant.kind === 'project') {
+    const obj: WireObj = { kind: 'project', hostId: grant.hostId, path: grant.path, level: grant.level };
+    if (grant.hostName !== undefined) obj.hostName = grant.hostName;
+    if (grant.name !== undefined) obj.name = grant.name;
+    return obj;
+  }
+  if (grant.kind === 'folder') {
+    const obj: WireObj = { kind: 'folder', hostId: grant.hostId, path: grant.path, level: grant.level };
+    if (grant.hostName !== undefined) obj.hostName = grant.hostName;
+    if (grant.name !== undefined) obj.name = grant.name;
+    return obj;
+  }
+  if (grant.kind === 'computer') {
+    const obj: WireObj = { kind: 'computer', hostId: grant.hostId, level: grant.level };
+    if (grant.hostName !== undefined) obj.hostName = grant.hostName;
+    return obj;
+  }
+  const obj: WireObj = { kind: 'ssh', serverId: grant.serverId, level: grant.level };
+  if (grant.name !== undefined) obj.name = grant.name;
+  return obj;
+}
+
+export function encodeBotGrants(grants: BotGrant[]): WireObj[] {
+  return grants.map(encodeBotGrant);
+}
+
+export function encodeBotChatStart(start: BotChatStart): WireObj {
+  const obj: WireObj = {};
+  if (start.agentId !== undefined) obj.agentId = start.agentId;
+  if (start.model !== undefined) obj.model = start.model;
+  if (start.effort !== undefined) obj.effort = start.effort;
+  if (start.mode !== undefined) obj.mode = start.mode;
+  return obj;
+}
+
+export function encodeBotChannelProject(project: BotChannelProject): WireObj {
+  return {
+    hostId: project.hostId,
+    path: project.path,
+    name: project.name,
+  };
+}
+
+export function encodeBotCreatedBy(createdBy: BotCreatedBy): WireObj {
+  const obj: WireObj = { kind: createdBy.kind, at: createdBy.at };
+  if (createdBy.botId !== undefined) obj.botId = createdBy.botId;
+  if (createdBy.botName !== undefined) obj.botName = createdBy.botName;
+  if (createdBy.sessionId !== undefined) obj.sessionId = createdBy.sessionId;
+  if (createdBy.sessionTitle !== undefined) obj.sessionTitle = createdBy.sessionTitle;
+  if (createdBy.request !== undefined) obj.request = createdBy.request;
+  return obj;
+}
+
+export function encodeBotNotify(notify: BotNotify): WireObj {
+  return {
+    waiting: notify.waiting,
+    done: notify.done,
+    failed: notify.failed,
+  };
+}
+
+export function encodeBotCollab(collab: BotCollab): WireObj {
+  return {
+    acceptHandoffs: collab.acceptHandoffs,
+    private: collab.isPrivate,
+    exceptions: collab.exceptions,
   };
 }
 
@@ -846,6 +2215,13 @@ function encodeAuthorizedHosts(hosts: BotAuthorizedHost[]): WireObj[] {
       }),
     };
     if (h.hostName !== undefined) obj.hostName = h.hostName;
+    if (h.extraFolders !== undefined) {
+      obj.extraFolders = h.extraFolders.map((f: BotAuthorizedFolder): WireObj => {
+        const fo: WireObj = { path: f.path, access: f.access };
+        if (f.name !== undefined) fo.name = f.name;
+        return fo;
+      });
+    }
     return obj;
   });
 }
@@ -869,11 +2245,13 @@ export function encodeBotDraft(draft: BotDraft): WireObj {
   if (draft.avatar !== undefined) obj.avatar = encodeAvatar(draft.avatar);
   if (draft.model !== undefined) obj.model = draft.model;
   if (draft.effort !== undefined) obj.effort = draft.effort;
+  if (draft.grants !== undefined) obj.grants = encodeBotGrants(draft.grants);
   if (draft.authorizedHosts !== undefined) obj.authorizedHosts = encodeAuthorizedHosts(draft.authorizedHosts);
   if (draft.unassignedTargetPolicy !== undefined) obj.unassignedTargetPolicy = draft.unassignedTargetPolicy;
   if (draft.targetMode !== undefined) obj.targetMode = draft.targetMode;
   if (draft.targets !== undefined) obj.targets = encodeTargets(draft.targets);
   if (draft.scope !== undefined) obj.scope = { level: draft.scope.level, web: draft.scope.web };
+  if (draft.ownerPermissionMode !== undefined) obj.ownerPermissionMode = draft.ownerPermissionMode;
   if (draft.limits !== undefined) {
     obj.limits = {
       maxConcurrent: draft.limits.maxConcurrent,
@@ -884,6 +2262,8 @@ export function encodeBotDraft(draft: BotDraft): WireObj {
   }
   if (draft.channels !== undefined) obj.channels = draft.channels;
   if (draft.roleMarkdown !== undefined) obj.roleMarkdown = draft.roleMarkdown;
+  if (draft.createdBy !== undefined) obj.createdBy = encodeBotCreatedBy(draft.createdBy);
+  if (draft.chatLevel !== undefined) obj.chatLevel = draft.chatLevel;
   return obj;
 }
 
@@ -904,11 +2284,13 @@ export function encodeBotChanges(changes: BotChanges): WireObj {
   } else if (changes.effort !== undefined) {
     obj.effort = changes.effort;
   }
+  if (changes.grants !== undefined) obj.grants = encodeBotGrants(changes.grants);
   if (changes.authorizedHosts !== undefined) obj.authorizedHosts = encodeAuthorizedHosts(changes.authorizedHosts);
   if (changes.unassignedTargetPolicy !== undefined) obj.unassignedTargetPolicy = changes.unassignedTargetPolicy;
   if (changes.targetMode !== undefined) obj.targetMode = changes.targetMode;
   if (changes.targets !== undefined) obj.targets = encodeTargets(changes.targets);
   if (changes.scope !== undefined) obj.scope = { level: changes.scope.level, web: changes.scope.web };
+  if (changes.ownerPermissionMode !== undefined) obj.ownerPermissionMode = changes.ownerPermissionMode;
   if (changes.limits !== undefined) {
     obj.limits = {
       maxConcurrent: changes.limits.maxConcurrent,
@@ -920,6 +2302,9 @@ export function encodeBotChanges(changes: BotChanges): WireObj {
   if (changes.channels !== undefined) obj.channels = changes.channels;
   if (changes.roleMarkdown !== undefined) obj.roleMarkdown = changes.roleMarkdown;
   if (changes.paused !== undefined) obj.paused = changes.paused;
+  if (changes.chatLevel !== undefined) obj.chatLevel = changes.chatLevel;
+  if (changes.notify !== undefined) obj.notify = encodeBotNotify(changes.notify);
+  if (changes.collab !== undefined) obj.collab = encodeBotCollab(changes.collab);
   return obj;
 }
 
@@ -961,6 +2346,41 @@ export function encodeBotChannelBindingPatch(patch: BotChannelBindingPatch): Wir
   const obj: WireObj = {};
   if (patch.enabled !== undefined) obj.enabled = patch.enabled;
   if (patch.replyMode !== undefined) obj.replyMode = patch.replyMode;
+  if (patch.replyLength !== undefined) obj.replyLength = patch.replyLength;
   if (patch.scope !== undefined) obj.scope = patch.scope;
+  if (patch.maxLevel !== undefined) {
+    obj.maxLevel = patch.maxLevel === 'full' ? 'commands' : patch.maxLevel;
+  }
+  if (patch.hasStart === true) {
+    obj.start = patch.start !== undefined && patch.start !== null ? encodeBotChatStart(patch.start) : null;
+  } else if (patch.start !== undefined && patch.start !== null) {
+    obj.start = encodeBotChatStart(patch.start);
+  }
+  if (patch.hasProject === true) {
+    obj.project = patch.project !== undefined && patch.project !== null ? encodeBotChannelProject(patch.project) : null;
+  } else if (patch.project !== undefined && patch.project !== null) {
+    obj.project = encodeBotChannelProject(patch.project);
+  }
+  return obj;
+}
+
+export function encodeBotWebhookInput(input: BotWebhookInput): WireObj {
+  const obj: WireObj = {};
+  if (input.name !== undefined) obj.name = input.name;
+  if (input.instruction !== undefined) obj.instruction = input.instruction;
+  if (input.maxLevel !== undefined) {
+    obj.maxLevel = input.maxLevel === 'full' ? 'commands' : input.maxLevel;
+  }
+  if (input.hasCallbackUrl === true) {
+    obj.callbackUrl = input.callbackUrl ?? null;
+  } else if (input.callbackUrl !== undefined) {
+    obj.callbackUrl = input.callbackUrl;
+  }
+  if (input.enabled !== undefined) obj.enabled = input.enabled;
+  if (input.hasProject === true) {
+    obj.project = input.project !== undefined && input.project !== null ? encodeBotChannelProject(input.project) : null;
+  } else if (input.project !== undefined && input.project !== null) {
+    obj.project = encodeBotChannelProject(input.project);
+  }
   return obj;
 }

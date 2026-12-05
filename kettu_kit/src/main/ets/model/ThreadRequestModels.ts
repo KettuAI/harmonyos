@@ -358,7 +358,7 @@ export interface HostRequestEntry {
 
 // MARK: Memory Write & Global Memory Proposal
 
-export type MemoryLayer = 'global' | 'project';
+export type MemoryLayer = 'global' | 'project' | 'bot';
 export type MemoryAction = 'remember' | 'update' | 'forget';
 export type MemoryStatus = 'written' | 'undone' | 'proposed' | 'accepted' | 'declined';
 

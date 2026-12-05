@@ -1,6 +1,7 @@
 // Reactive root application store coordinating hosts, sessions, threads, pairing, and preferences.
 
 import {
+  activeSshServers,
   AccountComputer,
   AccountHost,
   AccountPairing,
@@ -8,26 +9,58 @@ import {
   AccountPairingStep,
   AgentCapabilities,
   ArtifactSummary,
+  BotAvatarCrop,
   BotChangeDecision,
   BotChanges,
   BotChannelBindingPatch,
   BotChannelConfigPatch,
   BotChannelTestResult,
   BotChannelView,
+  BotChatStart,
+  BotCheckFolderDenied,
+  BotCheckFolderResult,
+  BotCopiedSessionResult,
+  BotDeliveryAction,
   BotDispatchParams,
   BotDraft,
+  BotExportResult,
+  BotGrantLevel,
+  BotHostProjectMode,
   BotHostTarget,
+  BotMemoryProposal,
+  BotNewChatResult,
   BotPairingCode,
   BotRequest,
   BotRoutineSummary,
+  BotScreens,
   BotSendMainResult,
+  BotShowTransport,
+  BotSpaceList,
+  BotSshAccessDecision,
+  BotSshGrantLevel,
+  BotTargetAccessDecision,
   BotView,
+  BotWebhookInput,
+  BotWebhookSecretResult,
+  BotWorkspaceEntry,
   BotWorkspaceFileContent,
   BotWorkspaceList,
+  emptyBotSpaceList,
+  emptySshVaultSnapshot,
   hostBotsShowOrigamiSupport,
   hostSupportsOrigamiBotAvatars,
   isInvalidBotAvatarError,
+  ManagedSshServer,
+  MemoryDraft,
+  MemoryEntry,
+  MemoryImportResult,
+  MemoryImportScan,
+  MemoryImportSource,
+  MemoryOverview,
+  MemoryScope,
+  SshVaultSnapshot,
   wireBotAvatarForHost,
+  withBotUnread,
   buildHarmonyHello,
   buildHomeGroups,
   buildPreferMessage,
@@ -351,6 +384,8 @@ export class AppStore {
   botChannels: BotChannelView[] = [];
   botSessions: SessionSummary[] = [];
   botTargetsByHost: Record<string, BotHostTarget[]> = {};
+  sshServersByHost: Record<string, ManagedSshServer[]> = {};
+  botMemoryProposalsByKey: Record<string, BotMemoryProposal[]> = {};
   botAvatars: Record<string, string> = {};
   botPendingAsks: Record<string, PendingBotAsk> = {};
   agentOptionsByHost: Record<string, AgentStartOptions[]> = {};
@@ -359,6 +394,7 @@ export class AppStore {
   private botAvatarPending: Set<string> = new Set();
   private botAskPending: Set<string> = new Set();
   private legacyBotAvatarHosts: Map<string, string> = new Map();
+  private botScreensByHost: Map<string, BotScreens> = new Map();
   artifacts: ArtifactSummary[] = [];
   deletedArtifacts: ArtifactSummary[] = [];
   artifactLoading: string[] = [];
@@ -1963,19 +1999,92 @@ export class AppStore {
     return client;
   }
 
+  private botScreensFor(hostId: string): BotScreens {
+    const existing = this.botScreensByHost.get(hostId);
+    if (existing !== undefined) return existing;
+    const transport: BotShowTransport = {
+      showBot: async (botId: string | null, chatSessionId?: string): Promise<void> => {
+        const client = this.clients.get(hostId);
+        if (!client || !this.hostOnline(hostId)) throw new Error('Host is offline');
+        try {
+          await client.call(client.wire.showBot(botId, chatSessionId));
+        } catch (error) {
+          if (this.isMethodUnavailable(error as Error)) return;
+          throw error instanceof Error ? error : new Error(String(error));
+        }
+      },
+    };
+    const screens = new BotScreens(transport);
+    if (this.hostOnline(hostId)) {
+      screens.reconnected();
+    }
+    this.botScreensByHost.set(hostId, screens);
+    return screens;
+  }
+
+  botAppear(hostId: string, screenId: string, botId: string, chatSessionId?: string): void {
+    if (this.hostOnline(hostId)) {
+      this.clearBotUnreadOptimistically(hostId, botId);
+    }
+    this.botScreensFor(hostId).appear(screenId, botId, chatSessionId);
+  }
+
+  botDisappear(hostId: string, screenId: string): void {
+    this.botScreensByHost.get(hostId)?.disappear(screenId);
+  }
+
+  isBotShowing(hostId: string, botId: string): boolean {
+    return this.botScreensByHost.get(hostId)?.isShowing(botId) === true;
+  }
+
+  async flushBotScreens(hostId: string): Promise<void> {
+    const screens = this.botScreensByHost.get(hostId);
+    if (screens !== undefined) {
+      await screens.flush();
+    }
+  }
+
+  private normalizeVisibleBot(bot: BotView): BotView {
+    if (this.hostOnline(bot.hostId) && this.isBotShowing(bot.hostId, bot.id) && bot.unread === true) {
+      return withBotUnread(bot, false);
+    }
+    return bot;
+  }
+
+  private clearBotUnreadOptimistically(hostId: string, botId: string): void {
+    const idx = this.bots.findIndex((b: BotView): boolean => b.hostId === hostId && b.id === botId);
+    if (idx < 0 || this.bots[idx].unread !== true) return;
+    const next = this.bots.slice();
+    next[idx] = withBotUnread(next[idx], false);
+    this.bots = next;
+    this.saveListsToCache(hostId);
+  }
+
+  private clearUnreadForVisibleBots(hostId: string): void {
+    if (!this.hostOnline(hostId)) return;
+    const screens = this.botScreensByHost.get(hostId);
+    if (screens === undefined) return;
+    const shown = screens.shownBotIds();
+    shown.forEach((botId: string): void => {
+      this.clearBotUnreadOptimistically(hostId, botId);
+    });
+  }
+
   private upsertBot(bot: BotView): void {
     if (hostBotsShowOrigamiSupport([bot])) {
       this.clearLegacyBotAvatarHost(bot.hostId);
     }
-    const filtered = this.bots.filter((b: BotView): boolean => !(b.hostId === bot.hostId && b.id === bot.id));
-    this.bots = sortBotsHomeOrder(filtered.concat([bot]));
-    this.saveListsToCache(bot.hostId);
+    const normalized = this.normalizeVisibleBot(bot);
+    const filtered = this.bots.filter((b: BotView): boolean => !(b.hostId === normalized.hostId && b.id === normalized.id));
+    this.bots = sortBotsHomeOrder(filtered.concat([normalized]));
+    this.saveListsToCache(normalized.hostId);
   }
 
   private removeBotLocal(hostId: string, botId: string): void {
     this.bots = this.bots.filter((b: BotView): boolean => !(b.hostId === hostId && b.id === botId));
     this.botRequests = this.botRequests.filter((r: BotRequest): boolean => !(r.hostId === hostId && r.botId === botId));
     const avatarKey = `${hostId}/${botId}`;
+    this.botMemoryProposalsByKey = recordDropKey(this.botMemoryProposalsByKey, avatarKey);
     if (this.botAvatars[avatarKey] !== undefined) {
       const nextAvatars: Record<string, string> = {};
       for (const k of Object.keys(this.botAvatars)) {
@@ -1990,6 +2099,15 @@ export class AppStore {
     const filtered = this.botRequests.filter((r: BotRequest): boolean => !(r.hostId === req.hostId && r.id === req.id));
     this.botRequests = filtered.concat([req]).sort((a: BotRequest, b: BotRequest): number => b.updatedAt - a.updatedAt);
     this.saveListsToCache(req.hostId);
+  }
+
+  private upsertBotRequests(hostId: string, updated: BotRequest[]): void {
+    if (updated.length === 0) return;
+    const ids = new Set<string>();
+    for (let i = 0; i < updated.length; i++) ids.add(updated[i].id);
+    const filtered = this.botRequests.filter((r: BotRequest): boolean => !(r.hostId === hostId && ids.has(r.id)));
+    this.botRequests = filtered.concat(updated).sort((a: BotRequest, b: BotRequest): number => b.updatedAt - a.updatedAt);
+    this.saveListsToCache(hostId);
   }
 
   private upsertBotChannel(channel: BotChannelView): void {
@@ -2018,7 +2136,8 @@ export class AppStore {
             if (hostBotsShowOrigamiSupport(list.bots)) {
               this.clearLegacyBotAvatarHost(id);
             }
-            this.bots = sortBotsHomeOrder(this.bots.filter((b: BotView): boolean => b.hostId !== id).concat(list.bots));
+            const normalizedBots = list.bots.map((b: BotView): BotView => this.normalizeVisibleBot(b));
+            this.bots = sortBotsHomeOrder(this.bots.filter((b: BotView): boolean => b.hostId !== id).concat(normalizedBots));
             this.botRequests = this.botRequests.filter((r: BotRequest): boolean => r.hostId !== id)
               .concat(list.requests)
               .sort((a: BotRequest, b: BotRequest): number => b.updatedAt - a.updatedAt);
@@ -2143,14 +2262,18 @@ export class AppStore {
       agentId: draft.agentId,
       model: draft.model,
       effort: draft.effort,
+      grants: draft.grants,
       authorizedHosts: draft.authorizedHosts,
       unassignedTargetPolicy: draft.unassignedTargetPolicy,
       targetMode: draft.targetMode,
       targets: draft.targets,
       scope: draft.scope,
+      ownerPermissionMode: draft.ownerPermissionMode,
       limits: draft.limits,
       channels: draft.channels,
       roleMarkdown: draft.roleMarkdown,
+      createdBy: draft.createdBy,
+      chatLevel: draft.chatLevel,
     };
   }
 
@@ -2166,15 +2289,20 @@ export class AppStore {
       effort: changes.effort,
       clearModel: changes.clearModel,
       clearEffort: changes.clearEffort,
+      grants: changes.grants,
       authorizedHosts: changes.authorizedHosts,
       unassignedTargetPolicy: changes.unassignedTargetPolicy,
       targetMode: changes.targetMode,
       targets: changes.targets,
       scope: changes.scope,
+      ownerPermissionMode: changes.ownerPermissionMode,
       limits: changes.limits,
       channels: changes.channels,
       roleMarkdown: changes.roleMarkdown,
       paused: changes.paused,
+      chatLevel: changes.chatLevel,
+      notify: changes.notify,
+      collab: changes.collab,
     };
   }
 
@@ -2290,10 +2418,462 @@ export class AppStore {
     entryId: string,
     decision: BotChangeDecision,
     keepSessions?: boolean,
+    createdBotId?: string,
   ): Promise<void> {
     const target = this.target(fullSessionId);
     if (target === undefined) throw new Error('Host is offline');
-    await target.client.call(target.client.wire.answerBotChange(target.id, entryId, decision, keepSessions));
+    await target.client.call(
+      target.client.wire.answerBotChange(target.id, entryId, decision, keepSessions, createdBotId),
+    );
+  }
+
+  async answerBotTargetAccess(
+    fullSessionId: string,
+    entryId: string,
+    decision: BotTargetAccessDecision,
+    projectMode?: BotHostProjectMode,
+    projectPaths?: string[],
+    level?: BotGrantLevel,
+  ): Promise<void> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) throw new Error('Host is offline');
+    await target.client.call(
+      target.client.wire.answerBotTargetAccess(target.id, entryId, decision, projectMode, projectPaths, level),
+    );
+  }
+
+  async answerBotSshAccess(
+    fullSessionId: string,
+    entryId: string,
+    decision: BotSshAccessDecision,
+    level?: BotSshGrantLevel,
+  ): Promise<void> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) throw new Error('Host is offline');
+    await target.client.call(
+      target.client.wire.answerBotSshAccess(target.id, entryId, decision, level),
+    );
+  }
+
+  // MARK: Bots v2 Lifecycle, Multi-chat, Tasks, Delivery, Space, Channels, Webhooks, SSH & Memory
+
+  async getBot(hostId: string, botId: string): Promise<BotView | null> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.getBot(botId));
+    if (res.botChanged === undefined) return null;
+    this.upsertBot(res.botChanged);
+    return this.normalizeVisibleBot(res.botChanged);
+  }
+
+  async exportBot(hostId: string, botId: string): Promise<BotExportResult> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.exportBot(botId));
+    if (res.botExport === undefined) throw new Error('Missing bot export archive');
+    return res.botExport;
+  }
+
+  async moveBotHome(hostId: string, botId: string, targetHostId: string): Promise<void> {
+    const client = this.requireBotClient(hostId);
+    await client.call(client.wire.moveBotHome(botId, targetHostId));
+    this.removeBotLocal(hostId, botId);
+  }
+
+  async dismissIdleBots(hostId: string, botIds: string[]): Promise<number> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.dismissIdleBots(botIds));
+    void this.refreshBots(hostId);
+    return res.botDismissedIdleCount ?? 0;
+  }
+
+  async uploadBotAvatar(
+    hostId: string,
+    botId: string,
+    mimeType: string,
+    dataBase64: string,
+    crop?: BotAvatarCrop,
+  ): Promise<BotView> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.uploadBotAvatar(botId, mimeType, dataBase64, crop));
+    if (res.botChanged === undefined) throw new Error('Missing bot in host response');
+    const avatarKey = `${hostId}/${botId}`;
+    this.botAvatars = recordDropKey(this.botAvatars, avatarKey);
+    this.upsertBot(res.botChanged);
+    return res.botChanged;
+  }
+
+  async checkBotFolder(hostId: string, targetHostId: string | null, path: string): Promise<BotCheckFolderResult> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.checkBotFolder(targetHostId, path));
+    if (res.botCheckFolder !== undefined) return res.botCheckFolder;
+    const denied: BotCheckFolderDenied = {
+      ok: false,
+      code: 'check_failed',
+      reason: 'Missing folder check result',
+    };
+    return denied;
+  }
+
+  sshServersForHost(hostId: string): ManagedSshServer[] {
+    return this.sshServersByHost[hostId] ?? [];
+  }
+
+  async getSshVault(hostId: string): Promise<SshVaultSnapshot> {
+    const client = this.requireBotClient(hostId);
+    try {
+      const res = await client.call(client.wire.getSshVault());
+      const snapshot = res.sshVaultSnapshot ?? emptySshVaultSnapshot();
+      this.sshServersByHost = recordSet(this.sshServersByHost, hostId, activeSshServers(snapshot));
+      return snapshot;
+    } catch (error) {
+      if (this.isMethodUnavailable(error as Error)) return emptySshVaultSnapshot();
+      throw error instanceof Error ? error : new Error('Failed to load SSH vault');
+    }
+  }
+
+  async refreshSshServers(hostId: string): Promise<ManagedSshServer[]> {
+    const client = this.clients.get(hostId);
+    if (!client || !this.hostOnline(hostId)) return this.sshServersForHost(hostId);
+    try {
+      const snapshot = await this.getSshVault(hostId);
+      return activeSshServers(snapshot);
+    } catch {
+      return this.sshServersForHost(hostId);
+    }
+  }
+
+  async newBotChat(hostId: string, botId: string): Promise<BotNewChatResult> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.newBotChat(botId));
+    if (res.botNewChat === undefined) throw new Error('Missing newChat response');
+    this.upsertBot(res.botNewChat.bot);
+    return res.botNewChat;
+  }
+
+  async sendBotChat(
+    hostId: string,
+    botId: string,
+    chatId: string,
+    textValue: string,
+    attachments: AttachmentRecord[] = [],
+    start?: BotChatStart,
+    refs: ContentRefItem[] = [],
+  ): Promise<BotSendMainResult> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.sendBotChat(botId, chatId, textValue, attachments, start, refs));
+    if (res.botSendMain === undefined) throw new Error('Missing sendChat response');
+    this.upsertBot(res.botSendMain.bot);
+    return res.botSendMain;
+  }
+
+  async archiveBotChat(hostId: string, botId: string, chatId: string): Promise<BotView> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.archiveBotChat(botId, chatId));
+    if (res.botChanged === undefined) throw new Error('Missing bot in host response');
+    this.upsertBot(res.botChanged);
+    return res.botChanged;
+  }
+
+  async restoreBotChat(hostId: string, botId: string, chatId: string): Promise<BotView> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.restoreBotChat(botId, chatId));
+    if (res.botChanged === undefined) throw new Error('Missing bot in host response');
+    this.upsertBot(res.botChanged);
+    return res.botChanged;
+  }
+
+  async deleteBotChat(hostId: string, botId: string, chatId: string): Promise<BotView> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.deleteBotChat(botId, chatId));
+    if (res.botChanged === undefined) throw new Error('Missing bot in host response');
+    this.upsertBot(res.botChanged);
+    return res.botChanged;
+  }
+
+  async renameBotChat(hostId: string, botId: string, chatId: string, title: string): Promise<BotView> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.renameBotChat(botId, chatId, title));
+    if (res.botChanged === undefined) throw new Error('Missing bot in host response');
+    this.upsertBot(res.botChanged);
+    return res.botChanged;
+  }
+
+  async setBotDefaultChat(hostId: string, botId: string, chatId: string): Promise<BotView> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.setBotDefaultChat(botId, chatId));
+    if (res.botChanged === undefined) throw new Error('Missing bot in host response');
+    this.upsertBot(res.botChanged);
+    return res.botChanged;
+  }
+
+  async setBotChatLevel(hostId: string, botId: string, chatId: string, level: BotGrantLevel): Promise<BotView> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.setBotChatLevel(botId, chatId, level));
+    if (res.botChanged === undefined) throw new Error('Missing bot in host response');
+    this.upsertBot(res.botChanged);
+    return res.botChanged;
+  }
+
+  async botDeliveryAction(hostId: string, requestId: string, action: BotDeliveryAction): Promise<BotRequest> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.botDeliveryAction(requestId, action));
+    if (res.botRequest === undefined) throw new Error('Missing request in deliveryAction response');
+    this.upsertBotRequest(res.botRequest);
+    return res.botRequest;
+  }
+
+  async moveBotRequest(hostId: string, requestId: string, targetHostId: string | null): Promise<BotRequest> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.moveBotRequest(requestId, targetHostId));
+    if (res.botRequest === undefined) throw new Error('Missing request in moveRequest response');
+    this.upsertBotRequest(res.botRequest);
+    return res.botRequest;
+  }
+
+  async moveBotRequestToFront(hostId: string, requestId: string): Promise<BotRequest> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.moveBotRequestToFront(requestId));
+    if (res.botRequest === undefined) throw new Error('Missing request in moveToFront response');
+    this.upsertBotRequest(res.botRequest);
+    return res.botRequest;
+  }
+
+  async archiveBotRequests(hostId: string, requestIds: string[]): Promise<BotRequest[]> {
+    if (requestIds.length === 0) return [];
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.archiveBotRequests(requestIds));
+    const updated = res.botRequests ?? [];
+    this.upsertBotRequests(hostId, updated);
+    return updated;
+  }
+
+  async unarchiveBotRequests(hostId: string, requestIds: string[]): Promise<BotRequest[]> {
+    if (requestIds.length === 0) return [];
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.unarchiveBotRequests(requestIds));
+    const updated = res.botRequests ?? [];
+    this.upsertBotRequests(hostId, updated);
+    return updated;
+  }
+
+  async copyBotWorkAsMySession(hostId: string, sessionId: string): Promise<BotCopiedSessionResult> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.copyBotWorkAsMySession(sessionId));
+    if (res.botCopiedSession === undefined) throw new Error('Missing copied session response');
+    return res.botCopiedSession;
+  }
+
+  async botSpaceList(hostId: string, botId: string): Promise<BotSpaceList> {
+    const client = this.requireBotClient(hostId);
+    try {
+      const res = await client.call(client.wire.botSpaceList(botId));
+      return res.botSpaceList ?? emptyBotSpaceList(botId);
+    } catch (error) {
+      if (this.isMethodUnavailable(error as Error)) {
+        const legacy = await this.botWorkspaceList(hostId, botId);
+        return {
+          botId: legacy.botId,
+          displayPath: legacy.displayPath,
+          totalBytes: legacy.totalBytes,
+          notes: legacy.entries,
+          inbox: [],
+          temp: [],
+        };
+      }
+      throw error instanceof Error ? error : new Error('Bot space request failed');
+    }
+  }
+
+  async botSpaceAdd(hostId: string, botId: string, name: string, bytes: Uint8Array): Promise<BotWorkspaceEntry> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.botSpaceAdd(botId, name), bytes);
+    if (res.botSpaceEntry === undefined) throw new Error('Missing space entry in response');
+    return res.botSpaceEntry;
+  }
+
+  botMemoryProposalsFor(hostId: string, botId: string): BotMemoryProposal[] {
+    return this.botMemoryProposalsByKey[`${hostId}/${botId}`] ?? [];
+  }
+
+  async botMemoryProposals(hostId: string, botId: string): Promise<BotMemoryProposal[]> {
+    const client = this.requireBotClient(hostId);
+    try {
+      const res = await client.call(client.wire.botMemoryProposals(botId));
+      const proposals = res.botMemoryProposals?.proposals ?? [];
+      this.botMemoryProposalsByKey = recordSet(this.botMemoryProposalsByKey, `${hostId}/${botId}`, proposals);
+      return proposals;
+    } catch (error) {
+      if (this.isMethodUnavailable(error as Error)) return [];
+      throw error instanceof Error ? error : new Error('Memory proposals request failed');
+    }
+  }
+
+  async answerBotMemoryProposal(
+    hostId: string,
+    botId: string,
+    sessionId: string,
+    entryId: string,
+    remember: boolean,
+  ): Promise<void> {
+    const client = this.requireBotClient(hostId);
+    await client.call(client.wire.answerBotMemoryProposal(botId, sessionId, entryId, remember));
+    const key = `${hostId}/${botId}`;
+    const current = this.botMemoryProposalsByKey[key];
+    if (current !== undefined) {
+      const filtered = current.filter((p: BotMemoryProposal): boolean =>
+        !(p.sessionId === sessionId && p.entryId === entryId));
+      this.botMemoryProposalsByKey = recordSet(this.botMemoryProposalsByKey, key, filtered);
+    }
+  }
+
+  async memoryOverview(hostId: string): Promise<MemoryOverview> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.memoryOverview());
+    if (res.memoryOverview !== undefined) return res.memoryOverview;
+    const empty: MemoryOverview = { enabled: false, global: [], projects: [], importable: 0 };
+    return empty;
+  }
+
+  async listMemory(hostId: string, scope: MemoryScope): Promise<MemoryEntry[]> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.listMemory(scope));
+    return res.memoryEntries ?? [];
+  }
+
+  async saveMemory(hostId: string, scope: MemoryScope, id: string | null, draft: MemoryDraft): Promise<MemoryEntry> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.saveMemory(scope, id, draft));
+    if (res.memoryEntry === undefined) throw new Error('Missing memory entry in response');
+    return res.memoryEntry;
+  }
+
+  async removeMemory(hostId: string, scope: MemoryScope, id: string): Promise<void> {
+    const client = this.requireBotClient(hostId);
+    await client.call(client.wire.removeMemory(scope, id));
+  }
+
+  async moveMemoryToGlobal(hostId: string, project: string, id: string): Promise<MemoryEntry> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.moveMemoryToGlobal(project, id));
+    if (res.memoryEntry === undefined) throw new Error('Missing memory entry in response');
+    return res.memoryEntry;
+  }
+
+  async setMemoryEnabled(hostId: string, enabled: boolean): Promise<void> {
+    const client = this.requireBotClient(hostId);
+    await client.call(client.wire.setMemoryEnabled(enabled));
+  }
+
+  async memoryImportScan(hostId: string): Promise<MemoryImportScan> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.memoryImportScan());
+    if (res.memoryImportScan !== undefined) return res.memoryImportScan;
+    const empty: MemoryImportScan = { sources: [] };
+    return empty;
+  }
+
+  async importMemory(
+    hostId: string,
+    sources: MemoryImportSource[],
+    globalKeys: string[],
+  ): Promise<MemoryImportResult> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.importMemory(sources, globalKeys));
+    if (res.memoryImportResult !== undefined) return res.memoryImportResult;
+    const empty: MemoryImportResult = { imported: 0, skipped: 0, global: 0 };
+    return empty;
+  }
+
+  async connectBotChannel(
+    hostId: string,
+    botId: string,
+    channelKey: string,
+    credentials: Record<string, string>,
+  ): Promise<BotView> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.connectBotChannel(botId, channelKey, credentials));
+    if (res.botChanged === undefined) throw new Error('Missing bot in response');
+    this.upsertBot(res.botChanged);
+    return res.botChanged;
+  }
+
+  async disconnectBotChannel(hostId: string, botId: string, channelKey: string): Promise<BotView> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.disconnectBotChannel(botId, channelKey));
+    if (res.botChanged === undefined) throw new Error('Missing bot in response');
+    this.upsertBot(res.botChanged);
+    return res.botChanged;
+  }
+
+  async unbindBotChannelOwner(hostId: string, botId: string, channelKey: string, ownerId: string): Promise<void> {
+    const client = this.requireBotClient(hostId);
+    await client.call(client.wire.unbindBotChannelOwner(botId, channelKey, ownerId));
+  }
+
+  async answerBotChannelGroup(
+    hostId: string,
+    botId: string,
+    channelKey: string,
+    chatId: string,
+    join: boolean,
+  ): Promise<void> {
+    const client = this.requireBotClient(hostId);
+    await client.call(client.wire.answerBotChannelGroup(botId, channelKey, chatId, join));
+  }
+
+  async removeBotChannelGroup(hostId: string, botId: string, channelKey: string, chatId: string): Promise<void> {
+    const client = this.requireBotClient(hostId);
+    await client.call(client.wire.removeBotChannelGroup(botId, channelKey, chatId));
+  }
+
+  async answerBotChannelReply(
+    hostId: string,
+    botId: string,
+    replyId: string,
+    sendToChannel: boolean,
+    replyText?: string,
+  ): Promise<BotView> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.answerBotChannelReply(botId, replyId, sendToChannel, replyText));
+    if (res.botChanged === undefined) throw new Error('Missing bot in response');
+    this.upsertBot(res.botChanged);
+    return res.botChanged;
+  }
+
+  async createBotWebhook(hostId: string, botId: string, webhook: BotWebhookInput): Promise<BotWebhookSecretResult> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.createBotWebhook(botId, webhook));
+    if (res.botWebhookSecret === undefined) throw new Error('Missing webhook secret response');
+    this.upsertBot(res.botWebhookSecret.bot);
+    return res.botWebhookSecret;
+  }
+
+  async updateBotWebhook(
+    hostId: string,
+    botId: string,
+    webhookId: string,
+    changes: BotWebhookInput,
+  ): Promise<BotView> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.updateBotWebhook(botId, webhookId, changes));
+    if (res.botChanged === undefined) throw new Error('Missing bot in response');
+    this.upsertBot(res.botChanged);
+    return res.botChanged;
+  }
+
+  async rotateBotWebhook(hostId: string, botId: string, webhookId: string): Promise<BotWebhookSecretResult> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.rotateBotWebhook(botId, webhookId));
+    if (res.botWebhookSecret === undefined) throw new Error('Missing webhook secret response');
+    this.upsertBot(res.botWebhookSecret.bot);
+    return res.botWebhookSecret;
+  }
+
+  async removeBotWebhook(hostId: string, botId: string, webhookId: string): Promise<BotView> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.removeBotWebhook(botId, webhookId));
+    if (res.botChanged === undefined) throw new Error('Missing bot in response');
+    this.upsertBot(res.botChanged);
+    return res.botChanged;
   }
 
   async botWorkspaceList(hostId: string, botId: string, path?: string): Promise<BotWorkspaceList> {
@@ -2354,19 +2934,19 @@ export class AppStore {
     return res.botChanged;
   }
 
-  async testBotChannel(hostId: string, channelKey: string): Promise<BotChannelTestResult> {
+  async testBotChannel(hostId: string, channelKey: string, botId?: string): Promise<BotChannelTestResult> {
     const client = this.requireBotClient(hostId);
-    const res = await client.call(client.wire.testBotChannel(channelKey));
+    const res = await client.call(client.wire.testBotChannel(channelKey, botId));
     return res.botChannelTest ?? { ok: false, error: 'Missing test result' };
   }
 
-  async startBotChannelPairing(hostId: string, channelKey: string): Promise<BotPairingCode> {
+  async startBotChannelPairing(hostId: string, channelKey: string, botId?: string): Promise<BotPairingCode> {
     const client = this.requireBotClient(hostId);
-    const res = await client.call(client.wire.startBotChannelPairing(channelKey));
+    const res = await client.call(client.wire.startBotChannelPairing(channelKey, botId));
     if (res.botPairingCode === undefined) throw new Error('Missing pairing code');
     const existing = this.botChannels.find((c: BotChannelView): boolean =>
       c.hostId === hostId && c.channelKey === channelKey);
-    if (existing !== undefined) {
+    if (existing !== undefined && botId === undefined) {
       const updated: BotChannelView = {
         hostId: existing.hostId,
         channelKey: existing.channelKey,
@@ -2386,6 +2966,9 @@ export class AppStore {
         detail: existing.detail,
         connectedAt: existing.connectedAt,
         pairingCode: res.botPairingCode,
+        mode: existing.mode,
+        connection: existing.connection,
+        connections: existing.connections,
       };
       this.upsertBotChannel(updated);
     }
@@ -3557,6 +4140,17 @@ export class AppStore {
     if (update.botChanged !== undefined) this.upsertBot(update.botChanged);
     if (update.botRemovedId !== undefined) this.removeBotLocal(hostId, update.botRemovedId);
     if (update.botRequest !== undefined) this.upsertBotRequest(update.botRequest);
+    if (update.botRequests !== undefined) this.upsertBotRequests(hostId, update.botRequests);
+    if (update.botMemoryProposals !== undefined) {
+      const key = `${hostId}/${update.botMemoryProposals.botId}`;
+      this.botMemoryProposalsByKey = recordSet(this.botMemoryProposalsByKey, key, update.botMemoryProposals.proposals);
+    }
+    if (update.botTargetsChanged === true) {
+      void this.refreshBotTargets(hostId);
+    }
+    if (update.sshVaultSnapshot !== undefined) {
+      this.sshServersByHost = recordSet(this.sshServersByHost, hostId, activeSshServers(update.sshVaultSnapshot));
+    }
     if (update.botChannels !== undefined) {
       this.botChannels = this.botChannels.filter((c: BotChannelView): boolean => c.hostId !== hostId)
         .concat(update.botChannels);
@@ -4819,6 +5413,7 @@ export class AppStore {
         this.sessionTerminalsByHost = recordDropKey(this.sessionTerminalsByHost, id);
         this.sessionDevicesByHost = recordDropKey(this.sessionDevicesByHost, id);
         this.hostDeviceIds.delete(id);
+        this.botScreensByHost.get(id)?.disconnected();
         this.clearHostPairingRequests(id);
         const host = this.savedHosts.get(id);
         if (host) { this.showHost(host, 'unreachable'); }
@@ -4826,6 +5421,7 @@ export class AppStore {
       },
       onState: (signal: HostSignal, reason?: string): void => {
         if (this.connections.get(id) !== link || signal === 'connected') return;
+        this.botScreensByHost.get(id)?.disconnected();
         this.clearHostPairingRequests(id);
         if (this.usageFeed !== null) this.clients.get(id)?.cancelCalls('usage.');
         const host = this.savedHosts.get(id);
@@ -4923,6 +5519,13 @@ export class AppStore {
     if (!resumed || (!wasOnline && !this.listRequests.has(host.id))) void this.loadHostList(host.id, client);
     void this.refreshTasks(host.id);
     void this.refreshBots(host.id);
+    void this.refreshSshServers(host.id);
+    const botScreens = this.botScreensByHost.get(host.id);
+    if (botScreens !== undefined) {
+      if (resumed) botScreens.resumed();
+      else botScreens.reconnected();
+      this.clearUnreadForVisibleBots(host.id);
+    }
     void this.refreshPendingDiscovery(host.id);
     void this.refreshHostSettings(host.id);
     void this.refreshStarState(host.id);
@@ -5187,6 +5790,10 @@ export class AppStore {
     this.botRequests = this.botRequests.filter((r: BotRequest): boolean => r.hostId !== hostId);
     this.botChannels = this.botChannels.filter((c: BotChannelView): boolean => c.hostId !== hostId);
     this.botSessions = this.botSessions.filter((s: SessionSummary): boolean => s.hostId !== hostId);
+    this.botTargetsByHost = recordDropKey(this.botTargetsByHost, hostId);
+    this.sshServersByHost = recordDropKey(this.sshServersByHost, hostId);
+    this.botMemoryProposalsByKey = recordDropPrefix(this.botMemoryProposalsByKey, hostId + '/');
+    this.botScreensByHost.delete(hostId);
     this.syncSelection();
     if (this.selectedHostId === hostId) {
       this.selectedHostId = null;

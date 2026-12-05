@@ -173,7 +173,8 @@ export struct WorkLine {
           .fontSize(11).fontColor(this.palette.removed);
       }
       if (entry.kind === 'memory' && entry.memoryWrite !== undefined &&
-        entry.memoryWrite.layer === 'project' && entry.memoryWrite.status === 'written' &&
+        (entry.memoryWrite.layer === 'project' || entry.memoryWrite.layer === 'bot') &&
+        entry.memoryWrite.status === 'written' &&
         entry.memoryWrite.undo !== undefined && this.online) {
         Text(requestStrings(this.language).undo)
           .fontSize(scaledFont(12, this.textSizeIndex))

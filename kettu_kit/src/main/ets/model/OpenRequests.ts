@@ -2,6 +2,7 @@
 // detection, and countdown formatting — ported from Kettu for iOS OpenRequest.swift & RequestChoices.swift.
 
 import type { PermissionOption, PermissionRequest, ThreadEntry, ToolKind } from './DomainModels';
+import { botDeliveryAwaitsAction, botWorkRequestWaits } from './BotModelsV2';
 import {
   canDrawElicitationForm,
   isWorkflowSuggestionWaiting,
@@ -20,6 +21,11 @@ export type OpenRequestKind =
   | 'project_mcp'
   | 'mcp_change'
   | 'bot_change'
+  | 'bot_target_access'
+  | 'bot_ssh_access'
+  | 'bot_channel_reply'
+  | 'bot_work_request'
+  | 'bot_delivery'
   | 'project_hooks'
   | 'memory'
   | 'control'
@@ -121,6 +127,12 @@ export function preferredPlanOptionId(options: PermissionOption[]): string {
 
 export function isGlobalMemoryEntry(entry: ThreadEntry): boolean {
   return entry.kind === 'memory' && entry.memoryWrite?.layer === 'global';
+}
+
+export function isProposedMemoryEntry(entry: ThreadEntry): boolean {
+  return entry.kind === 'memory' && entry.memoryWrite !== undefined &&
+    (entry.memoryWrite.layer === 'global' || entry.memoryWrite.layer === 'bot') &&
+    entry.memoryWrite.status === 'proposed';
 }
 
 export function openRequestFromEntry(entry: ThreadEntry): OpenRequest | undefined {
@@ -267,6 +279,68 @@ export function openRequestFromEntry(entry: ThreadEntry): OpenRequest | undefine
       entry,
     };
   }
+  if (entry.kind === 'bot_target_access' && entry.botTargetAccess !== undefined &&
+    entry.botTargetAccess.outcome === undefined) {
+    return {
+      id: entry.id,
+      kind: 'bot_target_access',
+      entryId: entry.id,
+      calm: false,
+      answeredInline: false,
+      expiresAt: entry.botTargetAccess.expiresAt > 0 ? entry.botTargetAccess.expiresAt : undefined,
+      closesOnExpire: true,
+      entry,
+    };
+  }
+  if (entry.kind === 'bot_ssh_access' && entry.botSshAccess !== undefined &&
+    entry.botSshAccess.outcome === undefined) {
+    return {
+      id: entry.id,
+      kind: 'bot_ssh_access',
+      entryId: entry.id,
+      calm: false,
+      answeredInline: false,
+      expiresAt: entry.botSshAccess.expiresAt > 0 ? entry.botSshAccess.expiresAt : undefined,
+      closesOnExpire: true,
+      entry,
+    };
+  }
+  if (entry.kind === 'bot_channel_reply' && entry.botChannelReply !== undefined &&
+    entry.botChannelReply.state === 'waiting') {
+    return {
+      id: entry.id,
+      kind: 'bot_channel_reply',
+      entryId: entry.id,
+      calm: false,
+      answeredInline: true,
+      closesOnExpire: false,
+      entry,
+    };
+  }
+  if (entry.kind === 'bot_work_request' && entry.botWorkRequest !== undefined &&
+    botWorkRequestWaits(entry.botWorkRequest)) {
+    return {
+      id: entry.id,
+      kind: 'bot_work_request',
+      entryId: entry.id,
+      calm: false,
+      answeredInline: true,
+      closesOnExpire: false,
+      entry,
+    };
+  }
+  if (entry.kind === 'bot_delivery' && entry.botDelivery !== undefined &&
+    botDeliveryAwaitsAction(entry.botDelivery.delivery)) {
+    return {
+      id: entry.id,
+      kind: 'bot_delivery',
+      entryId: entry.id,
+      calm: false,
+      answeredInline: true,
+      closesOnExpire: false,
+      entry,
+    };
+  }
   if (entry.kind === 'project_hooks' && entry.projectHooks !== undefined && entry.projectHooks.decision === undefined) {
     return {
       id: entry.id,
@@ -279,7 +353,8 @@ export function openRequestFromEntry(entry: ThreadEntry): OpenRequest | undefine
     };
   }
   if (entry.kind === 'memory' && entry.memoryWrite !== undefined &&
-    entry.memoryWrite.layer === 'global' && entry.memoryWrite.status === 'proposed') {
+    (entry.memoryWrite.layer === 'global' || entry.memoryWrite.layer === 'bot') &&
+    entry.memoryWrite.status === 'proposed') {
     return {
       id: entry.id,
       kind: 'memory',

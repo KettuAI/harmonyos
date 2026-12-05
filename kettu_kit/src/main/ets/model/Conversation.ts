@@ -28,7 +28,10 @@ export function workKind(entry: ThreadEntry): ToolKind {
 function groupable(entry: ThreadEntry): boolean {
   if (entry.kind === 'tool') return entry.workflowSuggestionId === undefined;
   if (entry.kind === 'thought') return true;
-  if (entry.kind === 'memory') return entry.memoryWrite?.layer !== 'global';
+  if (entry.kind === 'memory') {
+    const status = entry.memoryWrite?.status;
+    return status === 'written' || status === 'undone';
+  }
   return false;
 }
 

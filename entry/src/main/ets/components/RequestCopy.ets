@@ -86,6 +86,33 @@ export function openRequestHeadline(
         : (e.action === 'update' ? bs.updateBotCard : (e.action === 'delete' ? bs.deleteBotCard : bs.updateBotRoleCard));
       return `${verb} · ${e.bot.name}`;
     }
+    case 'bot_target_access': {
+      const e = req.entry?.botTargetAccess;
+      if (e === undefined) return '';
+      const target = e.requestedProjectName ?? e.hostName;
+      return lang === 'zh-CN' ? `放行 ${e.botName} 访问 ${target}` : `Allow ${e.botName} access to ${target}`;
+    }
+    case 'bot_ssh_access': {
+      const e = req.entry?.botSshAccess;
+      if (e === undefined) return '';
+      return lang === 'zh-CN' ? `放行 ${e.botName} 连接 ${e.alias}` : `Allow ${e.botName} SSH to ${e.alias}`;
+    }
+    case 'bot_channel_reply': {
+      const e = req.entry?.botChannelReply;
+      if (e === undefined) return '';
+      const dest = e.chatTitle ?? e.channelTitle;
+      return lang === 'zh-CN' ? `审核发往 ${dest} 的回复` : `Review reply to ${dest}`;
+    }
+    case 'bot_work_request': {
+      const e = req.entry?.botWorkRequest;
+      if (e === undefined) return '';
+      return e.toolTitle.length > 0 ? e.toolTitle : e.workSessionTitle;
+    }
+    case 'bot_delivery': {
+      const e = req.entry?.botDelivery;
+      if (e === undefined) return '';
+      return e.title.length > 0 ? e.title : (lang === 'zh-CN' ? '代码改动待交付' : 'Changes ready to deliver');
+    }
     case 'project_hooks': {
       const e = req.entry?.projectHooks;
       return s.projectHooksTitle.replace('{n}', String(e?.hooks.length ?? 0));

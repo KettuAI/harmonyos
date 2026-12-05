@@ -919,10 +919,12 @@ export struct MemoryProposalCard {
             textSizeIndex: this.textSizeIndex,
             isDark: this.isDark,
           });
-          Text(requestStrings(this.lang).memoryGlobalNote)
-            .fontSize(scaledFont(12.5, this.textSizeIndex))
-            .fontColor(this.palette.ink3)
-            .width('100%');
+          if (this.entry.layer === 'global') {
+            Text(requestStrings(this.lang).memoryGlobalNote)
+              .fontSize(scaledFont(12.5, this.textSizeIndex))
+              .fontColor(this.palette.ink3)
+              .width('100%');
+          }
 
           if (this.entry.draft !== undefined &&
             (this.entry.draft.description.length > 0 || this.entry.draft.body.length > 0)) {

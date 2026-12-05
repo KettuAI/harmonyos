@@ -566,7 +566,7 @@ export function parseMemoryWriteEntry(raw: WireObject): MemoryWriteEntry | undef
   const rawLayer = asString(raw.layer);
   const rawAction = asString(raw.action);
   const rawStatus = asString(raw.status);
-  const layer: MemoryLayer = rawLayer === 'global' ? 'global' : 'project';
+  const layer: MemoryLayer = rawLayer === 'bot' ? 'bot' : (rawLayer === 'global' ? 'global' : 'project');
   const action: MemoryAction =
     rawAction === 'update' || rawAction === 'forget' ? rawAction : 'remember';
   const status: MemoryStatus =

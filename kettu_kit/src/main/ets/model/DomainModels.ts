@@ -4,6 +4,16 @@ import type { HostSignal } from '../protocol/HostLink';
 import type { HostRelayRoutePreference } from '../protocol/ProtocolTypes';
 import type { BotChangeEntry, BotDispatchEntry, BotHandoffEntry, BotSessionRef } from './BotModels';
 import type {
+  BotChannelReplyEntry,
+  BotDeliveryEntry,
+  BotEventEntry,
+  BotNoticeEntry,
+  BotReceiptEntry,
+  BotSshAccessEntry,
+  BotTargetAccessEntry,
+  BotWorkRequestEntry,
+} from './BotModelsV2';
+import type {
   AnsweredField,
   AskedElicitation,
   ControlAskEntry,
@@ -531,7 +541,8 @@ export type ThreadEntryKind = 'user' | 'assistant' | 'thought' | 'tool' | 'permi
   'notice' | 'compaction' | 'turn_end' | 'subagent' | 'memory' | 'device_access' | 'project_mcp' | 'project_hooks' |
   'mcp_change' | 'host_request' | 'control_ask' | 'control_note' | 'settings_change' | 'surface_access' |
   'problem_report' | 'market_publish' | 'plugin_denial' | 'genui' | 'takeover' | 'diff' | 'changes' |
-  'bot_dispatch' | 'bot_handoff' | 'bot_change' | 'unsupported';
+  'bot_dispatch' | 'bot_handoff' | 'bot_change' | 'bot_receipt' | 'bot_delivery' | 'bot_notice' | 'bot_event' |
+  'bot_target_access' | 'bot_ssh_access' | 'bot_channel_reply' | 'bot_work_request' | 'unsupported';
 
 export interface PlanStep {
   title: string;
@@ -601,6 +612,14 @@ export interface ThreadEntry {
   botDispatch?: BotDispatchEntry;
   botHandoff?: BotHandoffEntry;
   botChange?: BotChangeEntry;
+  botReceipt?: BotReceiptEntry;
+  botDelivery?: BotDeliveryEntry;
+  botNotice?: BotNoticeEntry;
+  botEvent?: BotEventEntry;
+  botTargetAccess?: BotTargetAccessEntry;
+  botSshAccess?: BotSshAccessEntry;
+  botChannelReply?: BotChannelReplyEntry;
+  botWorkRequest?: BotWorkRequestEntry;
   takeover?: TakeoverEntry;
   diffFiles?: DiffFile[];
   fileChanges?: FileChange[];
