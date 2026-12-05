@@ -125,6 +125,8 @@ export struct SearchMarketplace {
   @State private detailPublished: MarketplacePublishedItem | null = null;
 
   private readonly searchController: SearchController = new SearchController();
+  private readonly spaceItems: MarketplaceSpace[] = MARKETPLACE_SPACES.slice();
+  private readonly categoryItems: MarketplaceCategory[] = MARKETPLACE_CATEGORIES.slice();
   private hostGeneration: number = 0;
   private discoverGeneration: number = 0;
   private searchGeneration: number = 0;
@@ -733,7 +735,7 @@ export struct SearchMarketplace {
   @Builder
   private SpaceSegmentedControl() {
     Row({ space: 3 }) {
-      ForEach(MARKETPLACE_SPACES, (sp: MarketplaceSpace) => {
+      ForEach(this.spaceItems, (sp: MarketplaceSpace) => {
         Row({ space: 5 }) {
           Text(marketplaceSpaceLabel(sp, this.ms()))
             .fontSize(scaledFont(13.5, this.store.textSizeIndex))
@@ -818,7 +820,7 @@ export struct SearchMarketplace {
   private CategoryPills(active: MarketplaceCategory, forInstalled: boolean) {
     Scroll() {
       Row({ space: 7 }) {
-        ForEach(MARKETPLACE_CATEGORIES, (cat: MarketplaceCategory) => {
+        ForEach(this.categoryItems, (cat: MarketplaceCategory) => {
           Row({ space: 4 }) {
             Text(marketplaceCategoryLabel(cat, this.ms()))
               .fontSize(scaledFont(13, this.store.textSizeIndex))
