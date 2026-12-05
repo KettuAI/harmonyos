@@ -11,6 +11,7 @@ import {
   managedSshServerEndpoint,
 } from '@kettu/kit';
 import type {
+  BotCheckFolderDenied,
   BotGrant,
   BotGrantComputer,
   BotGrantFolder,
@@ -171,7 +172,8 @@ export struct BotAddResourceSheet {
         }
         this.extraFolderPath = '';
       } else {
-        this.folderError = res.reason;
+        const denied: BotCheckFolderDenied = res as BotCheckFolderDenied;
+        this.folderError = denied.reason;
       }
     } catch (error) {
       this.folderError = (error as Error).message;

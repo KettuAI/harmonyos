@@ -211,7 +211,7 @@ export struct BotWorkRecordPage {
               BotDetailEmptyStage({
                 icon: 'doc',
                 title: botV2Strings(this.lang()).noMatchingWork,
-                body: botV2Strings(this.lang()).noMatchingWorkBody,
+                description: botV2Strings(this.lang()).noMatchingWorkBody,
                 palette: this.palette,
                 textSizeIndex: this.store.textSizeIndex,
               });
@@ -280,7 +280,7 @@ export struct BotWorkRecordPage {
           }
 
           ListItem() {
-            Blank().height(24);
+            Column().height(24);
           }
         }
         .layoutWeight(1)

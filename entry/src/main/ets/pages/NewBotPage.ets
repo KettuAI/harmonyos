@@ -119,7 +119,7 @@ export struct NewBotPage {
   }
 
   private onlineHosts(): HostSummary[] {
-    return this.store.hosts.filter((h: HostSummary): boolean => h.signal === 'online');
+    return this.store.hosts.filter((h: HostSummary): boolean => this.store.isHostConnected(h.id));
   }
 
   private hostAgents(): LiveAgent[] {
@@ -401,7 +401,7 @@ export struct NewBotPage {
               .width('100%')
               .alignItems(VerticalAlign.Center);
 
-              TextInput({ text: this.description, placeholder: botStrings(this.lang()).aboutPlaceholder })
+              TextInput({ text: this.description, placeholder: botStrings(this.lang()).oneLineRolePlaceholder })
                 .fontSize(scaledFont(14, this.store.textSizeIndex))
                 .fontColor(this.palette.ink)
                 .backgroundColor(this.palette.subtle)
@@ -657,7 +657,7 @@ export struct NewBotPage {
             .onClick((): void => { void this.submitCreate(); });
           }
 
-          ListItem() { Blank().height(28); }
+          ListItem() { Column().height(28); }
         }
         .layoutWeight(1)
         .width('100%')

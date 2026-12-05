@@ -1248,7 +1248,7 @@ export struct BotWorkReadOnlyBar {
   onOpenSession: (fullSessionId: string) => void = () => {};
 
   private botRef(): BotSessionRef | undefined {
-    return this.summary?.bot ?? this.thread.bot;
+    return this.summary?.bot;
   }
 
   private sessionHostId(): string {

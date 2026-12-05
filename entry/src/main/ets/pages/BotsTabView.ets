@@ -583,10 +583,7 @@ export struct BotsTabView {
                       ownerTab: 1,
                       onOpen: (): void => this.onOpenBot(bot.hostId, bot.id),
                       onEdit: (): void => this.openEditBot(bot),
-                      onEditProjects: (): void => {
-                        this.projectsBot = bot;
-                        this.projectsOpen = true;
-                      },
+                      onEditProjects: (): void => this.onOpenBotSettings(bot.hostId, bot.id, 'resources'),
                     });
                   }
                 }

@@ -196,7 +196,7 @@ export struct BotChatPage {
       }
       if (this.draftQuote.length > 0 && this.appliedDraftQuote !== this.draftQuote) {
         this.appliedDraftQuote = this.draftQuote;
-        const current = this.store.draftFor(fullId).text;
+        const current: string = this.store.activeSessionId === fullId ? this.store.activeDraft.text : '';
         if (!current.includes(this.draftQuote)) {
           this.store.setDraft(fullId, current.length > 0 ? `${current}\n${this.draftQuote}` : this.draftQuote);
         }
@@ -286,7 +286,7 @@ export struct BotChatPage {
   private chatDisplayTitle(bot: BotView): string {
     const chat = this.liveChat();
     if (chat !== undefined) {
-      return botChatDisplayTitle(bot, chat, this.liveSessionSummary(), this.lang());
+      return botChatDisplayTitle(chat, this.liveSessionSummary()?.title, this.lang());
     }
     return bot.name;
   }
@@ -374,7 +374,7 @@ export struct BotChatPage {
       const msg = (wasDefault && nextDefault !== undefined && nextDefault.id !== chat.id)
         ? s.archivedDefaultToast
             .replace('{title}', title)
-            .replace('{next}', botChatDisplayTitle(updated, nextDefault, undefined, this.lang()))
+            .replace('{next}', botChatDisplayTitle(nextDefault, undefined, this.lang()))
         : s.archivedToast.replace('{title}', title);
       this.store.showToast(msg, s.undo, (): void => {
         void this.store.restoreBotChat(this.hostId, bot.id, chat.id).catch(() => {});
@@ -436,7 +436,7 @@ export struct BotChatPage {
       const msg = (wasDefault && nextDefault !== undefined && nextDefault.id !== chat.id)
         ? s.deletedDefaultToast
             .replace('{title}', title)
-            .replace('{next}', botChatDisplayTitle(updated, nextDefault, undefined, this.lang()))
+            .replace('{next}', botChatDisplayTitle(nextDefault, undefined, this.lang()))
         : s.deletedToast.replace('{title}', title);
       this.store.showToast(msg, '', undefined, 'trash');
       this.onBack();
@@ -1163,8 +1163,7 @@ export struct BotChatPage {
 
       if (this.pausedCallsOpen && this.liveBot() !== undefined) {
         BotPausedCallsSheet({
-          botName: this.liveBot()!.name,
-          calls: this.liveBot()!.pausedCalls ?? [],
+          bot: this.liveBot()!,
           palette: this.palette,
           lang: this.lang(),
           textSizeIndex: this.store.textSizeIndex,

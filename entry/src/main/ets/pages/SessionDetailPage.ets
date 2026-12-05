@@ -1275,7 +1275,7 @@ export struct SessionDetailPage {
             palette: this.palette,
             lang: this.strings.language,
             isDark: this.isDark,
-            onStop: (): void => { void this.store.stop(this.sessionId); },
+            onStop: (): void => { void this.store.sessionAction(this.sessionId, 'cancel'); },
             onTellBot: (hId: string, bId: string, cId: string, quote: string): void =>
               this.onOpenBotChat(hId, bId, cId, quote),
             onOpenSession: (fid: string): void => this.onOpenSession(fid),

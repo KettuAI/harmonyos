@@ -400,8 +400,8 @@ export struct BotSpaceView {
             BotDetailEmptyStage({
               icon: 'folder',
               title: botV2Strings(this.lang).botSpaceEmpty,
-              body: botV2Strings(this.lang).botSpaceEmptyBody.replace('{name}', this.bot.name),
-              actionTitle: this.hostOnline() ? botV2Strings(this.lang).addFile : '',
+              description: botV2Strings(this.lang).botSpaceEmptyBody.replace('{name}', this.bot.name),
+              actionLabel: this.hostOnline() ? botV2Strings(this.lang).addFile : '',
               onAction: (): void => { void this.uploadFile(); },
               palette: this.palette,
               textSizeIndex: this.store.textSizeIndex,
@@ -438,7 +438,7 @@ export struct BotSpaceView {
         }
 
         ListItem() {
-          Blank().height(28);
+          Column().height(28);
         }
       }
       .width('100%')

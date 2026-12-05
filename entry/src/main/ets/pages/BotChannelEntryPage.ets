@@ -338,7 +338,7 @@ export struct BotChannelEntryPage {
                       text: this.fieldValues[field.key] ?? '',
                       placeholder: this.connection()?.set.includes(field.key) === true
                         ? '••••••••'
-                        : (field.placeholder ?? ''),
+                        : (field.defaultText ?? ''),
                     })
                       .type(pluginSettingIsSecret(field) ? InputType.Password : InputType.Normal)
                       .fontSize(scaledFont(14, this.store.textSizeIndex))
@@ -816,7 +816,7 @@ export struct BotChannelEntryPage {
           }
 
           ListItem() {
-            Blank().height(28);
+            Column().height(28);
           }
         }
         .layoutWeight(1)

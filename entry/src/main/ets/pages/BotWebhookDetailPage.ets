@@ -677,7 +677,7 @@ export struct BotWebhookDetailPage {
                       Column({ space: 1 }) {
                         Text(del.status === 'accepted'
                           ? (del.outcome ?? 'accepted')
-                          : (del.cause !== undefined ? webhookCauseText(del.cause, this.lang()) : del.status))
+                          : webhookCauseText(del.cause, del.reason, this.lang()))
                           .fontSize(scaledFont(13, this.store.textSizeIndex))
                           .fontColor(this.palette.ink);
                         if (del.reason !== undefined && del.reason.length > 0) {
@@ -720,7 +720,7 @@ export struct BotWebhookDetailPage {
           }
 
           ListItem() {
-            Blank().height(28);
+            Column().height(28);
           }
         }
         .layoutWeight(1)

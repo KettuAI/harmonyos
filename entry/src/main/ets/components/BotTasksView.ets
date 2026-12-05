@@ -270,11 +270,13 @@ export struct BotTaskDetailSheet {
             if (this.liveReq().delivery !== undefined) {
               BotDeliveryDetailBlock({
                 delivery: this.liveReq().delivery!,
-                online: this.online,
+                branch: this.liveReq().branch ?? '',
                 busy: this.busy,
+                disabledState: !this.online,
                 palette: this.palette,
                 lang: this.lang,
                 textSizeIndex: this.store.textSizeIndex,
+                reduceMotion: this.store.reduceMotion,
                 onAction: (action: BotDeliveryAction): void => { void this.runDeliveryAction(action); },
               });
             }
@@ -736,7 +738,12 @@ struct BotDoneIssuesSheet {
 
   private chatSections(): BotDoneChatSection[] {
     return groupDoneBotRequestsByChat(this.sevenDayItems(), (req: BotRequest): BotResolvedChatInfo => {
-      return resolveDoneChatOrigin(this.bot, req, this.lang);
+      return resolveDoneChatOrigin(
+        req,
+        this.bot,
+        (sid: string): string | undefined => this.store.findSession(`${this.hostId}/${sid}`)?.title,
+        this.lang,
+      );
     });
   }
 
@@ -953,7 +960,7 @@ export struct BotTasksView {
     if (chat === undefined) return all;
     return all.filter((r: BotRequest): boolean => {
       if (chat.sessionId !== undefined && r.source.sessionId === chat.sessionId) return true;
-      if (chat.channel !== undefined && r.source.channelChatId === chat.channel.chatId) return true;
+      if (chat.channel !== undefined && r.source.chatId === chat.channel.chatId) return true;
       return false;
     });
   }
@@ -1110,7 +1117,7 @@ export struct BotTasksView {
             .onClick((): void => { this.selectedChatFilterId = ''; });
 
           ForEach(this.filterChats(), (chat: BotChat) => {
-            Text(botChatDisplayTitle(this.bot, chat, undefined, this.lang))
+            Text(botChatDisplayTitle(chat, undefined, this.lang))
               .fontSize(scaledFont(12, this.store.textSizeIndex))
               .fontWeight(this.selectedChatFilterId === chat.id ? FontWeight.Medium : FontWeight.Normal)
               .fontColor(this.selectedChatFilterId === chat.id ? this.palette.primaryInk : this.palette.ink2)
@@ -1328,10 +1335,7 @@ export struct BotTasksView {
               .fontSize(scaledFont(13.5, this.store.textSizeIndex))
               .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.ink);
-            Text(notDoneDockSummaryText(
-              botNotDoneBuckets(this.sections().notDone) as BotNotDoneBucket[],
-              this.lang,
-            ))
+            Text(notDoneDockSummaryText(this.sections().notDone, this.lang))
               .fontSize(scaledFont(11.5, this.store.textSizeIndex))
               .fontColor(this.palette.ink3)
               .maxLines(1)
@@ -1548,7 +1552,7 @@ export struct BotTasksView {
               title: this.allBotRequests().length === 0
                 ? botV2Strings(this.lang).noTasksYet
                 : botV2Strings(this.lang).noActiveWork,
-              body: this.sections().notDone.length > 0
+              description: this.sections().notDone.length > 0
                 ? botV2Strings(this.lang).notDoneBelow
                 : botV2Strings(this.lang).noTasksYetBody.replace('{name}', this.bot.name),
               palette: this.palette,
@@ -1611,7 +1615,7 @@ export struct BotTasksView {
         }
 
         ListItem() {
-          Blank().height(this.sections().notDone.length > 0 ? 112 : 28);
+          Column().height(this.sections().notDone.length > 0 ? 112 : 28);
         }
       }
       .width('100%')

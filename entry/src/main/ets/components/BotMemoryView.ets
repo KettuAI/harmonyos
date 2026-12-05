@@ -493,8 +493,8 @@ export struct BotMemoryView {
             BotDetailEmptyStage({
               icon: 'brain',
               title: botV2Strings(this.lang).noMemoryYet,
-              body: botV2Strings(this.lang).noMemoryYetBody.replace('{name}', this.bot.name),
-              actionTitle: this.hostOnline() ? botV2Strings(this.lang).addMemory : '',
+              description: botV2Strings(this.lang).noMemoryYetBody.replace('{name}', this.bot.name),
+              actionLabel: this.hostOnline() ? botV2Strings(this.lang).addMemory : '',
               onAction: (): void => this.openAddEditor(),
               palette: this.palette,
               textSizeIndex: this.store.textSizeIndex,

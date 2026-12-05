@@ -36,8 +36,8 @@ export struct BotDeleteSheet {
     try {
       const res = await this.store.exportBot(this.hostId, this.bot.id);
       const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
-      const saved = await saveBotExportZip(ctx, res.fileName, res.bytesBase64);
-      if (saved) {
+      const saved = await saveBotExportZip(ctx, res);
+      if (saved.length > 0) {
         this.store.showToast(botV2Strings(this.lang).exportedZipToast.replace('{file}', res.fileName), '', undefined, 'download');
       }
     } catch (error) {

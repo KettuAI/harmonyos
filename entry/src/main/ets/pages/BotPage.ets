@@ -4,6 +4,7 @@
 
 import {
   allBotChats,
+  botChannelTitle,
   botMemoryScope,
   botSpaceTotalFileCount,
   botTotalWaitingCount,
@@ -12,6 +13,7 @@ import {
   isBotRequestWorking,
 } from '@kettu/kit';
 import type {
+  BotChannelView,
   BotChat,
   BotMemoryProposal,
   BotRequest,
@@ -161,17 +163,23 @@ export struct BotPage {
     return this.store.findSession(`${this.hostId}/${chat.sessionId}`);
   }
 
+  private channelTitleFor(channelKey: string): string {
+    const ch = this.store.botChannels.find((c: BotChannelView): boolean =>
+      c.hostId === this.hostId && c.channelKey === channelKey);
+    return ch !== undefined ? botChannelTitle(ch, this.lang()) : channelKey;
+  }
+
   private chatMatchesQuery(bot: BotView, chat: BotChat): boolean {
     const q = this.searchQuery.trim().toLowerCase();
     if (q.length === 0) return true;
     const session = this.sessionForChat(chat);
-    const title = botChatDisplayTitle(bot, chat, session, this.lang()).toLowerCase();
+    const title = botChatDisplayTitle(chat, session?.title, this.lang()).toLowerCase();
     if (title.includes(q)) return true;
     if (chat.channel !== undefined) {
-      if (chat.channel.channelTitle.toLowerCase().includes(q)) return true;
+      if (this.channelTitleFor(chat.channel.channelKey).toLowerCase().includes(q)) return true;
       if ((chat.channel.chatTitle ?? '').toLowerCase().includes(q)) return true;
     }
-    if ((session?.preview ?? '').toLowerCase().includes(q)) return true;
+    if ((session?.description ?? '').toLowerCase().includes(q)) return true;
     return false;
   }
 
@@ -220,7 +228,7 @@ export struct BotPage {
       if (sess.phase === 'running') {
         return s.workingEllipsis;
       }
-      const preview = (sess.preview ?? '').trim();
+      const preview: string = (sess.description ?? '').trim();
       if (preview.length > 0) return preview;
     }
     if (isBotDefaultChat(bot, chat)) {
@@ -229,8 +237,8 @@ export struct BotPage {
         : s.defaultChatSubtitle;
     }
     if (chat.kind === 'channel' && chat.channel !== undefined) {
-      const tag = chat.channel.direct ? 'DM' : (this.lang() === 'zh-CN' ? '群聊' : 'Group');
-      return `${chat.channel.channelTitle} · ${tag}`;
+      const tag = chat.channel.direct === true ? 'DM' : (this.lang() === 'zh-CN' ? '群聊' : 'Group');
+      return `${this.channelTitleFor(chat.channel.channelKey)} · ${tag}`;
     }
     if (chat.sessionId === undefined || chat.sessionId.length === 0) {
       return s.noMessagesYet;
@@ -281,7 +289,7 @@ export struct BotPage {
   private async archiveChat(bot: BotView, chat: BotChat): Promise<void> {
     if (!this.hostOnline() || this.busyAction) return;
     const wasDefault = isBotDefaultChat(bot, chat);
-    const title = botChatDisplayTitle(bot, chat, this.sessionForChat(chat), this.lang());
+    const title = botChatDisplayTitle(chat, this.sessionForChat(chat)?.title, this.lang());
     this.busyAction = true;
     try {
       const updated = await this.store.archiveBotChat(this.hostId, this.botId, chat.id);
@@ -290,7 +298,7 @@ export struct BotPage {
       const msg = (wasDefault && nextDefault !== undefined && nextDefault.id !== chat.id)
         ? s.archivedDefaultToast
             .replace('{title}', title)
-            .replace('{next}', botChatDisplayTitle(updated, nextDefault, this.sessionForChat(nextDefault), this.lang()))
+            .replace('{next}', botChatDisplayTitle(nextDefault, this.sessionForChat(nextDefault)?.title, this.lang()))
         : s.archivedToast.replace('{title}', title);
       this.store.showToast(msg, s.undo, (): void => {
         void this.store.restoreBotChat(this.hostId, this.botId, chat.id).catch(() => {});
@@ -317,7 +325,7 @@ export struct BotPage {
   private async setAsDefault(bot: BotView, chat: BotChat): Promise<void> {
     if (!this.hostOnline() || this.busyAction) return;
     this.busyAction = true;
-    const title = botChatDisplayTitle(bot, chat, this.sessionForChat(chat), this.lang());
+    const title = botChatDisplayTitle(chat, this.sessionForChat(chat)?.title, this.lang());
     try {
       await this.store.setBotDefaultChat(this.hostId, this.botId, chat.id);
       this.store.showToast(botV2Strings(this.lang()).nowDefaultChatToast.replace('{title}', title), '', undefined, 'star-filled');
@@ -330,7 +338,7 @@ export struct BotPage {
 
   private confirmDeleteChat(bot: BotView, chat: BotChat): void {
     const s = botV2Strings(this.lang());
-    const title = botChatDisplayTitle(bot, chat, this.sessionForChat(chat), this.lang());
+    const title = botChatDisplayTitle(chat, this.sessionForChat(chat)?.title, this.lang());
     this.getUIContext().showAlertDialog({
       title: s.deleteChatTitle.replace('{title}', title),
       message: s.deleteChatBody.replace('{name}', bot.name),
@@ -349,7 +357,7 @@ export struct BotPage {
   private async performDeleteChat(bot: BotView, chat: BotChat): Promise<void> {
     if (!this.hostOnline() || this.busyAction) return;
     const wasDefault = isBotDefaultChat(bot, chat);
-    const title = botChatDisplayTitle(bot, chat, this.sessionForChat(chat), this.lang());
+    const title = botChatDisplayTitle(chat, this.sessionForChat(chat)?.title, this.lang());
     this.busyAction = true;
     try {
       const updated = await this.store.deleteBotChat(this.hostId, this.botId, chat.id);
@@ -358,7 +366,7 @@ export struct BotPage {
       const msg = (wasDefault && nextDefault !== undefined && nextDefault.id !== chat.id)
         ? s.deletedDefaultToast
             .replace('{title}', title)
-            .replace('{next}', botChatDisplayTitle(updated, nextDefault, this.sessionForChat(nextDefault), this.lang()))
+            .replace('{next}', botChatDisplayTitle(nextDefault, this.sessionForChat(nextDefault)?.title, this.lang()))
         : s.deletedToast.replace('{title}', title);
       this.store.showToast(msg, '', undefined, 'trash');
     } catch (error) {
@@ -421,7 +429,7 @@ export struct BotPage {
         MenuItem({ content: botV2Strings(this.lang()).rename })
           .enabled(this.hostOnline())
           .onClick((): void => {
-            this.renameDraft = botChatDisplayTitle(bot, chat, this.sessionForChat(chat), this.lang());
+            this.renameDraft = botChatDisplayTitle(chat, this.sessionForChat(chat)?.title, this.lang());
             this.renamingChat = chat;
           });
         if (!isBotDefaultChat(bot, chat) && (chat.kind === 'user' || chat.kind === 'main')) {
@@ -671,7 +679,7 @@ export struct BotPage {
           if (chat.kind === 'channel' && chat.channel !== undefined) {
             BotSourceBadge({
               kind: 'channel',
-              label: chat.channel.channelTitle,
+              label: this.channelTitleFor(chat.channel.channelKey),
               compact: true,
               palette: this.palette,
               lang: this.lang(),
@@ -679,7 +687,7 @@ export struct BotPage {
               textSizeIndex: this.store.textSizeIndex,
             });
           }
-          Text(botChatDisplayTitle(bot, chat, this.sessionForChat(chat), this.lang()))
+          Text(botChatDisplayTitle(chat, this.sessionForChat(chat)?.title, this.lang()))
             .fontSize(scaledFont(15, this.store.textSizeIndex))
             .fontWeight(this.chatIsUnread(chat) ? FontWeight.Bold : FontWeight.Medium)
             .fontColor(chat.archived ? this.palette.ink3 : this.palette.ink)
@@ -1131,7 +1139,7 @@ export struct BotPage {
 
             // Bottom spacing for floating bottom bar
             ListItem() {
-              Blank().height(86);
+              Column().height(86);
             }
           }
           .layoutWeight(1)
@@ -1203,8 +1211,7 @@ export struct BotPage {
 
       if (this.pausedCallsOpen && this.liveBot() !== undefined) {
         BotPausedCallsSheet({
-          botName: this.liveBot()!.name,
-          calls: this.liveBot()!.pausedCalls ?? [],
+          bot: this.liveBot()!,
           palette: this.palette,
           lang: this.lang(),
           textSizeIndex: this.store.textSizeIndex,

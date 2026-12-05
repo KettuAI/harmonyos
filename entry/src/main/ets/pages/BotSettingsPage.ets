@@ -305,7 +305,7 @@ export struct BotSettingsPage {
   }
 
   private otherOnlineHosts(): HostSummary[] {
-    return this.store.hosts.filter((h: HostSummary): boolean => h.id !== this.hostId && h.signal === 'online');
+    return this.store.hosts.filter((h: HostSummary): boolean => h.id !== this.hostId && this.store.isHostConnected(h.id));
   }
 
   private peerBots(): BotView[] {
@@ -322,8 +322,8 @@ export struct BotSettingsPage {
     try {
       const res = await this.store.exportBot(this.hostId, this.botId);
       const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
-      const ok = await saveBotExportZip(ctx, res.fileName, res.bytesBase64);
-      if (ok) {
+      const saved = await saveBotExportZip(ctx, res);
+      if (saved.length > 0) {
         this.store.showToast(botV2Strings(this.lang()).exportedZipToast.replace('{file}', res.fileName), '', undefined, 'download');
       }
     } catch (error) {
@@ -584,7 +584,7 @@ export struct BotSettingsPage {
           .width('100%')
           .alignItems(VerticalAlign.Center);
 
-          TextInput({ text: this.descDraft, placeholder: botStrings(this.lang()).aboutPlaceholder })
+          TextInput({ text: this.descDraft, placeholder: botStrings(this.lang()).oneLineRolePlaceholder })
             .fontSize(scaledFont(14, this.store.textSizeIndex))
             .fontColor(this.palette.ink)
             .backgroundColor(this.palette.subtle)
@@ -743,7 +743,7 @@ export struct BotSettingsPage {
         .border({ width: 0.5, color: this.palette.line });
       }
 
-      ListItem() { Blank().height(28); }
+      ListItem() { Column().height(28); }
     }
     .layoutWeight(1)
     .width('100%')
@@ -863,7 +863,7 @@ export struct BotSettingsPage {
         }, (g: BotGrant): string => `${botGrantId(g)}-${g.level}`);
       }
 
-      ListItem() { Blank().height(28); }
+      ListItem() { Column().height(28); }
     }
     .layoutWeight(1)
     .width('100%')
@@ -1052,7 +1052,7 @@ export struct BotSettingsPage {
         }
       }
 
-      ListItem() { Blank().height(28); }
+      ListItem() { Column().height(28); }
     }
     .layoutWeight(1)
     .width('100%')
@@ -1192,7 +1192,7 @@ export struct BotSettingsPage {
         }, (wh: BotWebhook): string => `wh-${wh.id}-${wh.enabled}-${wh.name}`);
       }
 
-      ListItem() { Blank().height(28); }
+      ListItem() { Column().height(28); }
     }
     .layoutWeight(1)
     .width('100%')
@@ -1330,7 +1330,7 @@ export struct BotSettingsPage {
           .onClick((): void => { this.deleteSheetOpen = true; });
       }
 
-      ListItem() { Blank().height(28); }
+      ListItem() { Column().height(28); }
     }
     .layoutWeight(1)
     .width('100%')
