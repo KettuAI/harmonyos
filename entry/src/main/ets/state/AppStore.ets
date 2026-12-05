@@ -74,6 +74,13 @@ import {
   RemoteAccessStatusData,
   RemoteSettingsPatch,
   ReportContext,
+  Routine,
+  RoutineChangeDecision,
+  RoutineChanges,
+  RoutineDraft,
+  RoutineRun,
+  RunPage,
+  isRunStatusActive,
   sanitizeOfficialRegionLabel,
   SettingsChangeDecision,
   SiteAccessChoice,
@@ -297,6 +304,12 @@ export class AppStore {
   hostAgentsByHost: Record<string, LiveAgent[]> = {};
   hostProjectsByHost: Record<string, LiveProject[]> = {};
   lastUsedAgentByHost: Record<string, string> = {};
+  routinesByHost: Record<string, Routine[]> = {};
+  routineErrorsByHost: Record<string, string> = {};
+  routinesRevision: number = 0;
+  routineRunsRevision: number = 0;
+  lastRoutineRunRoutineId: string = '';
+  routineActionError: string = '';
   private botAvatarPending: Set<string> = new Set();
   private botAskPending: Set<string> = new Set();
   private legacyBotAvatarHosts: Map<string, string> = new Map();
@@ -1354,11 +1367,313 @@ export class AppStore {
     const client = this.clients.get(hostId);
     if (!client || !this.hostOnline(hostId)) return false;
     try {
-      await client.call(client.wire.updateRoutineEnabled(routineId, enabled));
+      const res = await client.call(client.wire.updateRoutineEnabled(routineId, enabled));
+      if (res.routineChanged !== undefined) this.upsertRoutine(res.routineChanged);
       return true;
     } catch {
       return false;
     }
+  }
+
+  // MARK: Routines state & RPCs (mirroring Kettu for iOS RoutinesStore & HostClient+Routines.swift)
+
+  routinesForHost(hostId: string): Routine[] | undefined {
+    return this.routinesByHost[hostId];
+  }
+
+  routineById(hostId: string, routineId: string): Routine | undefined {
+    const list = this.routinesByHost[hostId];
+    if (list === undefined) return undefined;
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].id === routineId) return list[i];
+    }
+    return undefined;
+  }
+
+  private setHostRoutines(hostId: string, routines: Routine[]): void {
+    const next: Record<string, Routine[]> = {};
+    for (const k of Object.keys(this.routinesByHost)) next[k] = this.routinesByHost[k];
+    next[hostId] = routines;
+    this.routinesByHost = next;
+    if (this.routineErrorsByHost[hostId] !== undefined) {
+      const nextErr: Record<string, string> = {};
+      for (const k of Object.keys(this.routineErrorsByHost)) {
+        if (k !== hostId) nextErr[k] = this.routineErrorsByHost[k];
+      }
+      this.routineErrorsByHost = nextErr;
+    }
+    this.routinesRevision++;
+  }
+
+  private setHostRoutineError(hostId: string, message: string): void {
+    const nextErr: Record<string, string> = {};
+    for (const k of Object.keys(this.routineErrorsByHost)) nextErr[k] = this.routineErrorsByHost[k];
+    nextErr[hostId] = message;
+    this.routineErrorsByHost = nextErr;
+    this.routinesRevision++;
+  }
+
+  private upsertRoutine(routine: Routine): void {
+    const existing = this.routinesByHost[routine.hostId] ?? [];
+    const next = existing.slice();
+    const idx = next.findIndex((r: Routine): boolean => r.id === routine.id);
+    if (idx >= 0) next[idx] = routine;
+    else next.push(routine);
+    this.setHostRoutines(routine.hostId, next);
+  }
+
+  private removeRoutineLocal(hostId: string, routineId: string): void {
+    const existing = this.routinesByHost[hostId];
+    if (existing === undefined) return;
+    const next = existing.filter((r: Routine): boolean => r.id !== routineId);
+    if (next.length !== existing.length) {
+      this.setHostRoutines(hostId, next);
+    }
+  }
+
+  private recordRoutineRun(hostId: string, run: RoutineRun): void {
+    const routine = this.routineById(hostId, run.routineId);
+    if (routine !== undefined) {
+      const updated: Routine = {
+        id: routine.id,
+        hostId: routine.hostId,
+        name: routine.name,
+        prompt: routine.prompt,
+        agentId: routine.agentId,
+        projectPath: routine.projectPath,
+        botId: routine.botId,
+        options: routine.options,
+        trigger: routine.trigger,
+        scope: routine.scope,
+        timeLimitMinutes: routine.timeLimitMinutes,
+        enabled: routine.enabled,
+        createdAt: routine.createdAt,
+        updatedAt: routine.updatedAt,
+        checkedThrough: routine.checkedThrough,
+        state: routine.state,
+        nextRunAt: routine.nextRunAt,
+        pause: routine.pause,
+        activeRun: routine.activeRun,
+        lastRun: routine.lastRun,
+        unseen: routine.unseen,
+        sessions: routine.sessions,
+      };
+      if (isRunStatusActive(run.status)) {
+        updated.activeRun = run;
+      } else if (routine.activeRun?.id === run.id || routine.activeRun === undefined) {
+        updated.activeRun = undefined;
+        updated.lastRun = run;
+      }
+      this.upsertRoutine(updated);
+    }
+    this.lastRoutineRunRoutineId = `${hostId}/${run.routineId}`;
+    this.routineRunsRevision++;
+  }
+
+  async refreshRoutines(hostId?: string): Promise<void> {
+    const targetIds: string[] = hostId !== undefined
+      ? [hostId]
+      : this.hosts.filter((h: HostSummary): boolean => this.signal(h) === 'connected').map((h: HostSummary): string => h.id);
+    await Promise.all(targetIds.map(async (id: string): Promise<void> => {
+      const client = this.clients.get(id);
+      if (!client || !this.hostOnline(id)) return;
+      try {
+        const res = await client.call(client.wire.listRoutines());
+        if (this.clients.get(id) !== client) return;
+        if (res.routineList !== undefined) {
+          this.setHostRoutines(id, res.routineList.routines);
+        }
+      } catch (error) {
+        const err = error as Error;
+        if (!this.isMethodUnavailable(err)) {
+          this.setHostRoutineError(id, err.message);
+        }
+      }
+    }));
+  }
+
+  async createRoutine(hostId: string, draft: RoutineDraft): Promise<Routine> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.createRoutine(draft));
+    if (res.routineChanged === undefined) throw new Error('Missing routine in host response');
+    this.upsertRoutine(res.routineChanged);
+    return res.routineChanged;
+  }
+
+  async updateRoutine(hostId: string, routineId: string, changes: RoutineChanges): Promise<Routine> {
+    const client = this.requireBotClient(hostId);
+    try {
+      const res = await client.call(client.wire.updateRoutine(routineId, changes));
+      if (res.routineChanged === undefined) throw new Error('Missing routine in host response');
+      this.upsertRoutine(res.routineChanged);
+      return res.routineChanged;
+    } catch (error) {
+      this.routineActionError = (error as Error).message;
+      throw error instanceof Error ? error : new Error(String(error));
+    }
+  }
+
+  async deleteRoutine(hostId: string, routineId: string): Promise<void> {
+    const client = this.requireBotClient(hostId);
+    try {
+      await client.call(client.wire.deleteRoutine(routineId));
+      this.removeRoutineLocal(hostId, routineId);
+    } catch (error) {
+      this.routineActionError = (error as Error).message;
+      throw error instanceof Error ? error : new Error(String(error));
+    }
+  }
+
+  async runRoutineNow(hostId: string, routine: Routine): Promise<RoutineRun> {
+    const client = this.requireBotClient(hostId);
+    try {
+      const res = await client.call(client.wire.runRoutineNow(routine.id));
+      if (res.routineRun === undefined) throw new Error('Missing run in host response');
+      this.recordRoutineRun(hostId, res.routineRun);
+      return res.routineRun;
+    } catch (error) {
+      this.routineActionError = (error as Error).message;
+      throw error instanceof Error ? error : new Error(String(error));
+    }
+  }
+
+  async listRoutineRuns(hostId: string, routineId: string, before?: number): Promise<RunPage> {
+    const client = this.clients.get(hostId);
+    if (!client || !this.hostOnline(hostId)) return { runs: [] };
+    try {
+      const res = await client.call(client.wire.listRoutineRuns(routineId, before));
+      return res.routineRunsPage ?? { runs: [] };
+    } catch {
+      return { runs: [] };
+    }
+  }
+
+  async markRoutineSeen(hostId: string, routineId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (!client || !this.hostOnline(hostId)) return;
+    try {
+      await client.call(client.wire.markRoutineSeen(routineId));
+      const existing = this.routineById(hostId, routineId);
+      if (existing !== undefined && (existing.unseen.ended > 0 || existing.unseen.failed > 0)) {
+        this.upsertRoutine({
+          id: existing.id,
+          hostId: existing.hostId,
+          name: existing.name,
+          prompt: existing.prompt,
+          agentId: existing.agentId,
+          projectPath: existing.projectPath,
+          botId: existing.botId,
+          options: existing.options,
+          trigger: existing.trigger,
+          scope: existing.scope,
+          timeLimitMinutes: existing.timeLimitMinutes,
+          enabled: existing.enabled,
+          createdAt: existing.createdAt,
+          updatedAt: existing.updatedAt,
+          checkedThrough: existing.checkedThrough,
+          state: existing.state,
+          nextRunAt: existing.nextRunAt,
+          pause: existing.pause,
+          activeRun: existing.activeRun,
+          lastRun: existing.lastRun,
+          unseen: { failed: 0, ended: 0 },
+          sessions: existing.sessions,
+        });
+      }
+    } catch { /* ignore */ }
+  }
+
+  async cancelRoutineRun(hostId: string, runId: string): Promise<void> {
+    const client = this.requireBotClient(hostId);
+    try {
+      await client.call(client.wire.cancelRoutineRun(runId));
+    } catch (error) {
+      const code = (error as HostCallError)?.code;
+      if (code === 'not_found') return;
+      this.routineActionError = (error as Error).message;
+      throw error instanceof Error ? error : new Error(String(error));
+    }
+  }
+
+  async duplicateRoutine(hostId: string, routine: Routine, copyName: string): Promise<Routine> {
+    const draft: RoutineDraft = {
+      name: copyName,
+      prompt: routine.prompt,
+      agentId: routine.agentId,
+      projectPath: routine.projectPath,
+      options: routine.options.slice(),
+      schedule: routine.trigger.schedule,
+      scope: { level: routine.scope.level, web: routine.scope.web },
+      timeLimitMinutes: routine.timeLimitMinutes,
+    };
+    const created = await this.createRoutine(hostId, draft);
+    return this.updateRoutine(hostId, created.id, { enabled: false });
+  }
+
+  async answerRoutineChange(fullSessionId: string, entryId: string, decision: RoutineChangeDecision): Promise<void> {
+    const slash = fullSessionId.indexOf('/');
+    if (slash <= 0) return;
+    const hostId = fullSessionId.slice(0, slash);
+    const rawSid = fullSessionId.slice(slash + 1);
+    const client = this.requireBotClient(hostId);
+    await client.call(client.wire.answerRoutineChange(rawSid, entryId, decision));
+  }
+
+  refreshPendingRoutineAsks(routines: Routine[]): void {
+    for (let i = 0; i < routines.length; i++) {
+      const r = routines[i];
+      const run = r.activeRun;
+      if (run === undefined || run.status !== 'waiting' || run.sessionId === undefined || run.sessionId.length === 0) {
+        continue;
+      }
+      const rawSid = run.sessionId;
+      const hostId = r.hostId;
+      const fullId = `${hostId}/${rawSid}`;
+      const cached = this.threads[fullId];
+      if (cached !== undefined) {
+        const ask = extractPendingAsk(hostId, rawSid, cached);
+        if (ask !== null) this.setPendingBotAsk(fullId, ask);
+      }
+      if (this.botAskPending.has(fullId)) continue;
+      const client = this.clients.get(hostId);
+      if (!client || !this.hostOnline(hostId)) continue;
+      this.botAskPending.add(fullId);
+      void client.call(client.wire.snapshotSession(rawSid)).then((res: LiveSessionUpdate): void => {
+        if (res.thread !== undefined) {
+          const ask = extractPendingAsk(hostId, rawSid, res.thread);
+          if (ask !== null) this.setPendingBotAsk(fullId, ask);
+          else this.clearPendingBotAsk(fullId);
+        }
+      }).catch((): void => {}).finally((): void => {
+        this.botAskPending.delete(fullId);
+      });
+    }
+  }
+
+  projectNameFor(hostId: string, projectPath: string): string {
+    const projects = this.hostProjectsByHost[hostId] ?? [];
+    for (let i = 0; i < projects.length; i++) {
+      if (projects[i].path === projectPath) return projects[i].name;
+    }
+    const clean = projectPath.replace(/[\\/]+$/, '');
+    const slash = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\'));
+    return slash >= 0 ? clean.slice(slash + 1) : projectPath;
+  }
+
+  agentNameFor(hostId: string, agentId: string): string {
+    const agents = this.hostAgentsByHost[hostId] ?? [];
+    for (let i = 0; i < agents.length; i++) {
+      if (agents[i].id === agentId && agents[i].name.length > 0) return agents[i].name;
+    }
+    if (agentId.startsWith('claude')) return 'Claude Code';
+    if (agentId.startsWith('codex')) return 'Codex';
+    return agentId;
+  }
+
+  harnessNameFor(agentId: string): string {
+    if (agentId.startsWith('claude')) return 'Claude Code';
+    if (agentId.startsWith('codex')) return 'Codex';
+    return agentId;
   }
 
   refreshPendingBotAsks(items: WaitingBotWorkItem[]): void {
@@ -2433,6 +2748,9 @@ export class AppStore {
     if (update.botChanged !== undefined) this.upsertBot(update.botChanged);
     if (update.botRemovedId !== undefined) this.removeBotLocal(hostId, update.botRemovedId);
     if (update.botRequest !== undefined) this.upsertBotRequest(update.botRequest);
+    if (update.routineChanged !== undefined) this.upsertRoutine(update.routineChanged);
+    if (update.routineRemovedId !== undefined) this.removeRoutineLocal(hostId, update.routineRemovedId);
+    if (update.routineRun !== undefined) this.recordRoutineRun(hostId, update.routineRun);
     if (update.botChannels !== undefined) {
       this.botChannels = this.botChannels.filter((c: BotChannelView): boolean => c.hostId !== hostId)
         .concat(update.botChannels);
@@ -3812,6 +4130,7 @@ export class AppStore {
     if (!resumed || (!wasOnline && !this.listRequests.has(host.id))) void this.loadHostList(host.id, client);
     void this.refreshTasks(host.id);
     void this.refreshBots(host.id);
+    void this.refreshRoutines(host.id);
     void this.refreshPendingDiscovery(host.id);
   }
 

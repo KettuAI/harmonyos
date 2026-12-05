@@ -3,6 +3,7 @@
 import type { HostSignal } from '../protocol/HostLink';
 import type { HostRelayRoutePreference } from '../protocol/ProtocolTypes';
 import type { BotChangeEntry, BotDispatchEntry, BotHandoffEntry, BotSessionRef } from './BotModels';
+import type { RoutineChangeEntry, RoutineRef } from './RoutineModels';
 import type {
   AnsweredField,
   AskedElicitation,
@@ -227,6 +228,7 @@ export interface SessionSummary {
   pr?: PullRequestRef;
   lastTurnReason?: string;
   bot?: BotSessionRef;
+  routine?: RoutineRef;
   archivedAt?: number;
 }
 
@@ -348,7 +350,7 @@ export type ThreadEntryKind = 'user' | 'assistant' | 'thought' | 'tool' | 'permi
   'notice' | 'compaction' | 'turn_end' | 'subagent' | 'memory' | 'device_access' | 'project_mcp' | 'project_hooks' |
   'mcp_change' | 'host_request' | 'control_ask' | 'control_note' | 'settings_change' | 'surface_access' |
   'problem_report' | 'market_publish' | 'plugin_denial' | 'genui' |
-  'bot_dispatch' | 'bot_handoff' | 'bot_change' | 'unsupported';
+  'bot_dispatch' | 'bot_handoff' | 'bot_change' | 'routine_change' | 'unsupported';
 
 export interface PlanStep {
   title: string;
@@ -412,6 +414,7 @@ export interface ThreadEntry {
   botDispatch?: BotDispatchEntry;
   botHandoff?: BotHandoffEntry;
   botChange?: BotChangeEntry;
+  routineChange?: RoutineChangeEntry;
 }
 
 export interface QueuedMessage {

@@ -29,6 +29,7 @@ import { scaledFont } from '../theme/Typography';
 import { ControlAskCard, ControlNoteDivider, DeviceAccessCard, HostRequestCard, SurfaceAccessCard } from './AccessRequestCards';
 import { ApprovalCard } from './ApprovalCard';
 import { BotChangeCard, BotDispatchCard, BotHandoffRow } from './BotThreadCards';
+import { RoutineChangeEntryView } from './RoutineChangeViews';
 import { ElicitationCard } from './ElicitationCards';
 import { MarkdownText } from './MarkdownText';
 import { PlanApprovalCard } from './PlanApprovalCard';
@@ -185,6 +186,7 @@ export struct StoreThreadEntryView {
   onSubmitQuestion: (requestId: string, answers: QuestionAnswer[]) => Promise<void> = async () => {};
   onOpenSession: (fullSessionId: string) => void = () => {};
   onOpenBot: (hostId: string, botId: string) => void = () => {};
+  onOpenRoutine: (hostId: string, routineId: string) => void = () => {};
 
   private workflowSuggestionFor(cardId: string): WorkflowSuggestionItem | undefined {
     const list = this.store.workflowSuggestionsFor(this.sessionId);
@@ -475,6 +477,19 @@ export struct StoreThreadEntryView {
           palette: this.palette,
           lang: this.strings.language,
           isDark: this.isDark,
+        });
+      } else if (this.row.entries[0].kind === 'routine_change' && this.row.entries[0].routineChange !== undefined) {
+        RoutineChangeEntryView({
+          store: this.store,
+          sessionId: this.sessionId,
+          hostId: this.hostId,
+          hostName: this.hostName,
+          agentName: this.agentName,
+          entry: this.row.entries[0].routineChange,
+          palette: this.palette,
+          lang: this.strings.language,
+          answersInDock: this.answersInDock,
+          onOpenRoutine: (hId: string, rId: string): void => this.onOpenRoutine(hId, rId),
         });
       } else if (this.row.entries[0].kind === 'subagent') {
         ThreadSubagentCard({
