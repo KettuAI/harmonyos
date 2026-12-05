@@ -17,7 +17,7 @@ import {
   siteIconRetryDelayMs,
   siteIconServiceUrlForSite,
 } from '@kettu/kit';
-import { deviceCache } from './DeviceCacheStore';
+import { linkIconCacheRoot } from './DeviceCacheStore';
 
 interface FailedFetch {
   at: number;
@@ -148,8 +148,8 @@ export class SiteIconStore {
     this.memory.delete(host);
     this.memory.set(host, dataUrl);
     if (this.memory.size > SITE_ICON_MAX_MEMORY) {
-      const oldest = this.memory.keys().next().value;
-      if (oldest !== undefined) this.memory.delete(oldest);
+      const keys = Array.from(this.memory.keys());
+      if (keys.length > 0) this.memory.delete(keys[0]);
     }
   }
 
@@ -219,7 +219,7 @@ export class SiteIconStore {
   }
 
   private diskPath(host: string): string | null {
-    const root = deviceCache.linkIconCacheRoot();
+    const root = linkIconCacheRoot();
     if (root.length === 0) return null;
     const sep = root.endsWith('/') ? '' : '/';
     return `${root}${sep}${safeFileName(host)}`;
@@ -257,7 +257,7 @@ export class SiteIconStore {
   }
 
   private writeDisk(host: string, bytes: Uint8Array): void {
-    const root = deviceCache.linkIconCacheRoot();
+    const root = linkIconCacheRoot();
     const path = this.diskPath(host);
     if (root.length === 0 || path === null) return;
     try {

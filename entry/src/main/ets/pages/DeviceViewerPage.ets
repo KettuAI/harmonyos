@@ -109,7 +109,7 @@ export struct DeviceViewerPage {
     return this.device.operator !== undefined && this.device.operator.user;
   }
 
-  private aspectRatio(): number {
+  private deviceAspectRatio(): number {
     if (this.screen !== null && this.screen.height > 0) {
       return this.screen.width / this.screen.height;
     }
@@ -328,7 +328,7 @@ export struct DeviceViewerPage {
       }
 
       // Live screen stage
-      Stack({ alignContent: Alignment.BottomCenter }) {
+      Stack({ alignContent: Alignment.Bottom }) {
         Column() {
           if (this.device.state === 'shutdown') {
             Column({ space: 10 }) {
@@ -355,7 +355,7 @@ export struct DeviceViewerPage {
                 }
               }
             }
-            .aspectRatio(this.aspectRatio())
+            .aspectRatio(this.deviceAspectRatio())
             .constraintSize({ maxHeight: '94%', maxWidth: '92%' })
             .borderRadius(26)
             .clip(true)

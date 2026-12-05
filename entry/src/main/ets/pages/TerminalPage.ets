@@ -403,7 +403,7 @@ export struct TerminalPage {
       }
 
       // Main VT100 screen + EdgeLight + OperatorBar / Lock overlay
-      Stack({ alignContent: Alignment.BottomCenter }) {
+      Stack({ alignContent: Alignment.Bottom }) {
         Canvas(this.ctx)
           .width('100%')
           .height('100%')

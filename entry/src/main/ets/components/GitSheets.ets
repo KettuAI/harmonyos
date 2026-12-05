@@ -860,7 +860,7 @@ export struct FullPullRequestSheet {
             Button(this.copy().openOnGitHub)
               .height(38).layoutWeight(1).fontSize(13.5).fontWeight(600).fontColor(this.palette.onFill)
               .backgroundColor(this.palette.control).borderRadius(12)
-              .onClick((): void => askLinkConfirmation(this.pr.url));
+              .onClick((): void => { askLinkConfirmation(this.pr.url); });
           }.width('100%').margin({ top: 6 });
         }
         .padding(16).alignItems(HorizontalAlign.Start);

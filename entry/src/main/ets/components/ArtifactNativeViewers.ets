@@ -584,7 +584,7 @@ export struct ArtifactCanvasViewer {
         Text(this.copy().emptyCanvasHint).fontSize(13).fontColor(this.palette.ink3);
       }.width('100%').height('100%').justifyContent(FlexAlign.Center).backgroundColor(this.palette.desk);
     } else {
-      Stack({ alignContent: Alignment.BottomCenter }) {
+      Stack({ alignContent: Alignment.Bottom }) {
         if (this.focusedMode) {
           Column() {
             if (this.sheetPages()[this.selectedPageIndex]?.blank) {

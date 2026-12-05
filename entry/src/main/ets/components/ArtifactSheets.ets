@@ -557,7 +557,7 @@ export struct ArtifactShareSheet {
                     .onClick((): void => this.copyShareLink(this.publishedEntry()!));
                   Button(this.copy().openInBrowser)
                     .height(38).layoutWeight(1).fontColor(this.palette.ink).backgroundColor(this.palette.subtle).borderRadius(12)
-                    .onClick((): void => askLinkConfirmation(this.publishedEntry()!.url));
+                    .onClick((): void => { askLinkConfirmation(this.publishedEntry()!.url); });
                 }.width('100%');
 
                 if (this.publishedEntry()!.code !== undefined) {

@@ -24,7 +24,7 @@ import type {
   ArtifactSummary,
 } from '@kettu/kit';
 import type { AppStore, HostEventUnsubscribe } from '../state/AppStore';
-import { deviceCache } from '../state/DeviceCacheStore';
+import { linkIconCacheRoot } from '../state/DeviceCacheStore';
 import {
   parseArtifactConsentAsk,
   parseArtifactConsentSettledEvent,
@@ -63,6 +63,18 @@ interface RuntimeMessageHeader {
   id?: string;
   kind?: string;
   cap?: string;
+}
+
+interface RuntimeErrorDetail {
+  code: string;
+  message: string;
+}
+
+interface RuntimeErrorPayload {
+  v: number;
+  id: string;
+  ok: boolean;
+  error: RuntimeErrorDetail;
 }
 
 @Component
@@ -261,13 +273,14 @@ export struct ArtifactViewerPage {
 
   private async handlePageRuntimeMessage(rawJson: string): Promise<void> {
     let header: RuntimeMessageHeader = {};
-    let parsedObj: Object = {};
+    let parsedObj: Object | null = null;
     try {
       parsedObj = JSON.parse(rawJson) as Object;
       header = parsedObj as RuntimeMessageHeader;
     } catch {
       return;
     }
+    if (parsedObj === null) return;
     const id = header.id ?? '';
     const v = header.v ?? 1;
     // Security downgrade (`readBeyond`): once a page touches `files` or `sample`, strip CDN allowlist.
@@ -287,12 +300,13 @@ export struct ArtifactViewerPage {
     } catch (err) {
       if (this.hostPort !== null) {
         const msg = err instanceof Error ? err.message : String(err);
-        this.hostPort.postMessageEvent(JSON.stringify({
+        const errPayload: RuntimeErrorPayload = {
           v,
           id,
           ok: false,
           error: { code: 'failed', message: msg },
-        }));
+        };
+        this.hostPort.postMessageEvent(JSON.stringify(errPayload));
       }
     }
   }
@@ -360,7 +374,7 @@ export struct ArtifactViewerPage {
     if (this.exporting) return;
     this.exporting = true;
     try {
-      const root = deviceCache.linkIconCacheRoot();
+      const root = linkIconCacheRoot();
       const exportDir = root.replace(/\/link-icons\/?$/, '') + '/exports';
       try {
         if (!fileIo.accessSync(exportDir)) fileIo.mkdirSync(exportDir);

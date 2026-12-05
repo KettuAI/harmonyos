@@ -108,7 +108,7 @@ export struct FilesPage {
     this.searchingText = true;
     try {
       const res = await this.store.searchProjectFiles(this.hostId, this.projectPath, q);
-      this.searchMatches = res.matches;
+      this.searchMatches = res !== null ? res.matches : [];
     } catch {
       this.searchMatches = [];
     } finally {

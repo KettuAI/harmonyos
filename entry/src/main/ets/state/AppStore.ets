@@ -442,6 +442,17 @@ import {
   loadStoredStringPref, writeAppearancePref, writeHomeFolds,
 } from './AppearancePrefs';
 import { resolveRunningSendMode } from '@kettu/kit';
+import type { RunningSendMode } from '@kettu/kit';
+import { resolvePlanLimitDisplayMode } from './UsageLimitsModel';
+import type { PlanLimitDisplayMode } from './UsageLimitsModel';
+import { TEXT_SCALE_STEPS, setTextSizePinned } from '../theme/Typography';
+import { UsageFeed } from './UsageFeed';
+import { UsageLimitsFeed } from './UsageLimitsFeed';
+import type { UsageLimitsFeedState, UsageLimitsSpendCode } from './UsageLimitsFeed';
+import type { UsageLimitsCards, UsageLimitsHost } from './UsageLimitsModel';
+import { UsageCalendar } from './UsageCalendar';
+import type { UsageHost, UsageRange, UsageScope, UsageState } from './UsageTypes';
+import { i18n } from '@kit.LocalizationKit';
 
 export type HostEventListener = (hostId: string, event: HostWireEvent) => void;
 export type HostEventUnsubscribe = () => void;
@@ -455,17 +466,6 @@ interface SessionQueueTextParams {
   sessionId: string;
   content: QueueTextPart[];
 }
-import type { RunningSendMode } from '@kettu/kit';
-import { resolvePlanLimitDisplayMode } from './UsageLimitsModel';
-import type { PlanLimitDisplayMode } from './UsageLimitsModel';
-import { TEXT_SCALE_STEPS, setTextSizePinned } from '../theme/Typography';
-import { UsageFeed } from './UsageFeed';
-import { UsageLimitsFeed } from './UsageLimitsFeed';
-import type { UsageLimitsFeedState, UsageLimitsSpendCode } from './UsageLimitsFeed';
-import type { UsageLimitsCards, UsageLimitsHost } from './UsageLimitsModel';
-import { UsageCalendar } from './UsageCalendar';
-import type { UsageHost, UsageRange, UsageScope, UsageState } from './UsageTypes';
-import { i18n } from '@kit.LocalizationKit';
 
 export const NEW_SESSION_DRAFT = 'new-session';
 
@@ -6911,6 +6911,26 @@ export class AppStore {
     return this.sessionBlobsByKey[`${fullSessionId}:${hash}`];
   }
 
+  async fetchSessionBlobUrl(fullSessionId: string, hash: string): Promise<string> {
+    if (hash.length === 0) return '';
+    const key = `${fullSessionId}:${hash}`;
+    const existing = this.sessionBlobsByKey[key];
+    if (existing !== undefined && existing.length > 0) return existing;
+    const target = this.target(fullSessionId);
+    if (target === undefined) return '';
+    try {
+      const res = await target.client.call(target.client.wire.getSessionBlob(target.id, hash));
+      if (res.sessionBlob !== undefined && res.sessionBlob.dataUrl.length > 0) {
+        this.sessionBlobsByKey = recordSet(this.sessionBlobsByKey, key, res.sessionBlob.dataUrl);
+        this.sessionBlobsRevision++;
+        return res.sessionBlob.dataUrl;
+      }
+    } catch {
+      // Ignore fetch failure.
+    }
+    return '';
+  }
+
   ensureSessionBlob(fullSessionId: string, hash: string): void {
     if (hash.length === 0) return;
     const key = `${fullSessionId}:${hash}`;
@@ -8157,8 +8177,9 @@ export class AppStore {
     await this.requestHost(hostId, 'terminals.kill', buildTerminalsIdParams(terminalId));
   }
 
-  async terminalRename(hostId: string, terminalId: string, name: string): Promise<void> {
-    await this.requestHost(hostId, 'terminals.rename', buildTerminalsRenameParams(terminalId, name));
+  async terminalRename(hostId: string, terminalId: string, name: string): Promise<TerminalInfoFull | null> {
+    const raw = await this.requestHost(hostId, 'terminals.rename', buildTerminalsRenameParams(terminalId, name));
+    return parseTerminalInfoFull(raw);
   }
 
   async terminalRestart(hostId: string, terminalId: string): Promise<TerminalInfoFull | null> {
@@ -8282,7 +8303,7 @@ export class AppStore {
       await this.requestHost(hostId, 'settings.update', buildMcpEditPutParams(servers));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (!msg.includes('marketplace.mcpEdit')) throw err;
+      if (!msg.includes('marketplace.mcpEdit')) throw (err instanceof Error ? err : new Error(msg));
       const existing = await this.fetchMcpLibraryServers(hostId);
       const merged: McpLibraryServer[] = existing.slice();
       for (let i = 0; i < servers.length; i++) {
@@ -8300,7 +8321,7 @@ export class AppStore {
       await this.requestHost(hostId, 'settings.update', buildMcpEditRemoveParams([serverId]));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (!msg.includes('marketplace.mcpEdit')) throw err;
+      if (!msg.includes('marketplace.mcpEdit')) throw (err instanceof Error ? err : new Error(msg));
       const existing = await this.fetchMcpLibraryServers(hostId);
       const filtered = existing.filter((m: McpLibraryServer): boolean => m.id !== serverId);
       await this.requestHost(hostId, 'settings.update', buildLegacyMcpFullPatchParams(filtered));

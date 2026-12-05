@@ -13,7 +13,7 @@ import {
 } from '@kettu/kit';
 import type { MarkdownBlock, MarkdownSpan, MediaItem } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
-import { deviceCache } from '../state/DeviceCacheStore';
+import { linkIconCacheRoot } from '../state/DeviceCacheStore';
 import {
   decodeFlexibleBase64,
   mediaBytesToDataUrl,
@@ -48,7 +48,7 @@ function formatAudioClock(ms: number): string {
 }
 
 function writeTempMediaFile(key: string, ext: string, bytes: Uint8Array): string | null {
-  const root = deviceCache.linkIconCacheRoot();
+  const root = linkIconCacheRoot();
   if (root.length === 0) return null;
   const baseDir = root.replace(/\/link-icons\/?$/, '') + '/media-tmp';
   try {
@@ -482,10 +482,10 @@ export struct MediaViewerSheet {
         return;
       }
       if (item.sourceKind === 'blob' && item.sessionId && item.blobHash) {
-        const cached = this.store.sessionBlobUrl(item.sessionId, item.blobHash);
-        const url = cached.length > 0
+        const cached = this.store.sessionBlobUrl(item.sessionId, item.blobHash) ?? '';
+        const url: string = cached.length > 0
           ? cached
-          : await this.store.ensureSessionBlob(item.sessionId, item.blobHash, item.mimeType ?? 'image/png');
+          : await this.store.fetchSessionBlobUrl(item.sessionId, item.blobHash);
         if (!this.alive) return;
         if (url.length > 0) {
           this.setSlotState(item.sourceKey, { status: 'ready', dataUrl: url, width: item.width, height: item.height, size: item.size });
