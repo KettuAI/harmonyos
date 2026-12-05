@@ -51,7 +51,20 @@ export interface HostSummary {
   memoryPercent?: number;
   terminalAllowed?: boolean;
   pushSupported?: boolean;
+  cloudEnabled?: boolean;
   pairedAt: number;
+}
+
+export interface AgentCapabilities {
+  reports?: boolean;
+  rewind?: boolean;
+  rewindFiles?: boolean;
+  steering?: boolean;
+}
+
+export interface GitHubStarState {
+  gh?: boolean;
+  starred?: boolean;
 }
 
 export type SessionPhase = 'needs_you' | 'running' | 'idle' | 'error';
@@ -342,12 +355,58 @@ export interface ToolStep {
   diff?: DiffFile;
   diffs?: DiffFile[];
   images?: string[];
+  locations?: string[];
+  digestedDiffPaths?: string[];
+}
+
+export interface TakeoverEntry {
+  id: string;
+  agentId: string;
+  turns: number;
+  omitted?: number;
+  carried?: string;
+  summarize?: boolean;
+}
+
+export interface FileChangeEdit {
+  oldText?: string;
+  newText: string;
+}
+
+export interface FileChange {
+  path: string;
+  edits: FileChangeEdit[];
+  added: number;
+  removed: number;
+  digested: string[];
+}
+
+export interface SessionRewound {
+  turns: number;
+  entryId?: string;
+}
+
+export interface OutlineEntry {
+  id: string;
+  text: string;
+  at?: number;
+  title?: string;
+}
+
+export interface ContentRefItem {
+  kind: 'terminal' | 'device' | 'page' | 'plugin';
+  id: string;
+  name: string;
+  token: string;
+  pluginId?: string;
+  source?: string;
+  word?: string;
 }
 
 export type ThreadEntryKind = 'user' | 'assistant' | 'thought' | 'tool' | 'permission' | 'question' | 'elicitation' | 'plan' |
   'notice' | 'compaction' | 'turn_end' | 'subagent' | 'memory' | 'device_access' | 'project_mcp' | 'project_hooks' |
   'mcp_change' | 'host_request' | 'control_ask' | 'control_note' | 'settings_change' | 'surface_access' |
-  'problem_report' | 'market_publish' | 'plugin_denial' | 'genui' |
+  'problem_report' | 'market_publish' | 'plugin_denial' | 'genui' | 'takeover' | 'diff' | 'changes' |
   'bot_dispatch' | 'bot_handoff' | 'bot_change' | 'unsupported';
 
 export interface PlanStep {
@@ -382,7 +441,12 @@ export interface ThreadEntry {
   text?: string;
   streaming?: boolean;
   steered?: boolean;
+  fromSessionId?: string;
+  fromSessionTitle?: string;
+  approval?: boolean;
+  kettu?: boolean;
   durationMs?: number;
+  turnUsed?: number;
   severity?: 'info' | 'warning' | 'error';
   images?: string[];
   attachments?: AttachmentRecord[];
@@ -412,6 +476,9 @@ export interface ThreadEntry {
   botDispatch?: BotDispatchEntry;
   botHandoff?: BotHandoffEntry;
   botChange?: BotChangeEntry;
+  takeover?: TakeoverEntry;
+  diffFiles?: DiffFile[];
+  fileChanges?: FileChange[];
 }
 
 export interface QueuedMessage {
@@ -420,6 +487,14 @@ export interface QueuedMessage {
   attachments?: AttachmentRecord[];
   textOnly?: boolean;
   sendable?: boolean;
+  fromSessionId?: string;
+  fromSessionTitle?: string;
+  fromEnded?: boolean;
+  kettu?: boolean;
+  approval?: boolean;
+  deviceName?: string;
+  commentsCount?: number;
+  commentsText?: string;
 }
 
 export interface ConfigChoice {
@@ -427,6 +502,7 @@ export interface ConfigChoice {
   name: string;
   description?: string;
   group?: string;
+  modelId?: string;
 }
 
 export interface SessionConfig {
@@ -531,6 +607,9 @@ export interface SessionThread {
   queuedMessages: QueuedMessage[];
   suggestion?: string;
   status?: SessionStatus;
+  waitingBackground?: boolean;
+  noRewind?: boolean;
+  rewound?: SessionRewound;
   heldOutside?: boolean;
   origin?: SessionOrigin;
   parentId?: string;

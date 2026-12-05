@@ -13,6 +13,7 @@ export const RESPONSE_STREAM_FEATURE = 'response-stream';
 export const STANDBY_FEATURE = 'standby';
 export const PUSH_FEATURE = 'push';
 export const LOAD_FEATURE = 'load';
+export const ACCOUNT_ATTACH_FEATURE = 'account-attach';
 // Upload support is announced by the host's welcome.
 export const BYTES_FEATURE = 'bytes';
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;

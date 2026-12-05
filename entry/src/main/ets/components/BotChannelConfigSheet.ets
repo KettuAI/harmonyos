@@ -25,6 +25,7 @@ import {
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { botChannelDotColor, BotPluginIconTile } from './BotBadges';
 import { KettuIcon } from './KettuIcon';
+import { TurnDots } from './TurnDots';
 
 @Component
 export struct BotChannelConfigSheet {
@@ -672,7 +673,7 @@ export struct BotChannelConfigSheet {
           Row({ space: 8 }) {
             Row({ space: 6 }) {
               if (this.testing) {
-                LoadingProgress().width(14).height(14).color(this.palette.ink);
+                TurnDots({ phase: 'fetch', color: this.palette.ink, dotGridSize: 14 });
               } else {
                 KettuIcon({ icon: 'bolt', iconSize: 15, tint: this.palette.ink });
               }
@@ -695,7 +696,7 @@ export struct BotChannelConfigSheet {
             if (this.liveChannel().capabilities.pairing === true) {
               Row({ space: 6 }) {
                 if (this.pairingBusy) {
-                  LoadingProgress().width(14).height(14).color(this.palette.ink2);
+                  TurnDots({ phase: 'chase', color: this.palette.ink2, dotGridSize: 14 });
                 } else {
                   KettuIcon({ icon: 'key', iconSize: 15, tint: this.palette.ink2 });
                 }

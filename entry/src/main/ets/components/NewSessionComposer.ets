@@ -16,6 +16,7 @@ import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
+import { TurnDots } from './TurnDots';
 import { DashedFolder, OnlineMark, ProjectFolderMark, TrayItem } from './ComposerParts';
 import { isFullAccessMode, ModeMenuCard, modeIconOf } from './ModeMenuCard';
 import { ModelMenuCard } from './ModelMenuCard';
@@ -42,10 +43,7 @@ struct SendFace {
   build() {
     Stack({ alignContent: Alignment.Center }) {
       if (this.starting) {
-        LoadingProgress()
-          .width(18)
-          .height(18)
-          .color(this.palette.ink3);
+        TurnDots({ phase: 'chase', color: this.palette.ink3, dotGridSize: 16 });
       } else {
         KettuIcon({ icon: 'send-up', iconSize: 17, tint: this.ready ? this.palette.primaryInk : this.palette.threadFaint });
       }

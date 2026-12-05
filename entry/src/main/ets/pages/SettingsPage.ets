@@ -2,7 +2,7 @@
 // Computers, This device, Connection and About & Support groups, plus the Appearance, Language and
 // About sub pages. Rows that lead to features the HarmonyOS app does not have yet show a toast.
 
-import { common } from '@kit.AbilityKit';
+import { bundleManager, common } from '@kit.AbilityKit';
 import { display, PathShape } from '@kit.ArkUI';
 import { deviceInfo, pasteboard } from '@kit.BasicServicesKit';
 import type { HostSummary } from '@kettu/kit';
@@ -26,8 +26,62 @@ import { KettuType, MONO_FONT_FAMILY, scaledFont, systemScaleStepIndex, TEXT_SCA
 import { KettuButton } from '../components/KettuControls';
 import { KettuIcon } from '../components/KettuIcon';
 import { MarkdownText } from '../components/MarkdownText';
+import { TurnDots } from '../components/TurnDots';
+import { showAppToast } from '../components/ToastOverlay';
+import type { PlanLimitDisplayMode } from '../state/UsageLimitsModel';
 
-export type YouSubPage = 'none' | 'appearance' | 'language' | 'about' | 'storage' | 'help' | 'connection' | 'security';
+export type YouSubPage =
+  'none' | 'appearance' | 'language' | 'about' | 'storage' | 'help' | 'connection' | 'security' | 'input' | 'whatsNew';
+
+interface ReleaseNoteEntry {
+  version: string;
+  date: string;
+  itemsEn: string[];
+  itemsZh: string[];
+}
+
+const HARMONY_RELEASES: ReleaseNoteEntry[] = [
+  {
+    version: '0.1.7',
+    date: '2026-12',
+    itemsEn: [
+      'Inline next-message suggestion with quick accept pill and host toggle.',
+      'Floating Liquid Glass plan capsule, waiting-elsewhere back badge, and deferred turn ChangesCard.',
+      'Edit from here, Put back, agent takeover handover, and desktop-aligned message queue.',
+      'Device-local input settings, Used / Left plan-limit display, and 3×3 TurnDots everywhere.',
+    ],
+    itemsZh: [
+      '空输入框支持下一条消息建议快捷采纳胶囊，并可在电脑详情中开关。',
+      '顶部悬浮液态玻璃计划胶囊、返回键等待角标与每轮改动摘要卡片。',
+      '支持从任意消息重编回退、放回原处、智能体接手与桌面同款排队栈。',
+      '新增本机输入设置、套餐额度已用/剩余切换，并全面升级为 3×3 九点阵动效。',
+    ],
+  },
+  {
+    version: '0.1.6',
+    date: '2026-12',
+    itemsEn: [
+      'Kettu Bots multi-chat hub, channel pairing, and workspace browser.',
+      'Dual-relay route preference and same-account host discovery approval.',
+    ],
+    itemsZh: [
+      '支持 Kettu Bots 多对话总览、外部消息渠道配对与工作区文件查看。',
+      '支持官方/自建双中继偏好设置与同账号设备连接审批。',
+    ],
+  },
+  {
+    version: '0.1.5',
+    date: '2026-11',
+    itemsEn: [
+      'Session side chat, worktree inspection and removal, and model request inspector.',
+      'Usage dashboard with plan-limit rings and per-agent breakdowns.',
+    ],
+    itemsZh: [
+      '新增会话侧聊、工作树检查与清理、模型请求详情查看。',
+      '新增用量看板、套餐额度环与各智能体统计。',
+    ],
+  },
+];
 
 const KETTU_GITHUB_URL: string = 'https://github.com/KettuAI/Kettu';
 const KETTU_GITHUB_ISSUES_URL: string = 'https://github.com/KettuAI/Kettu/issues';
@@ -35,9 +89,31 @@ const KETTU_GITHUB_RELEASES_URL: string = 'https://github.com/KettuAI/Kettu/rele
 const KETTU_WEBSITE_URL: string = 'https://www.kettu.sh';
 const KETTU_DOCS_URL: string = 'https://www.kettu.sh/docs/';
 const KETTU_PRIVACY_URL: string = 'https://www.kettu.sh/privacy/';
-// Mirrors AppScope/app.json5 versionName/versionCode until the app reads its bundle info.
-const APP_VERSION: string = '0.1.1';
-const APP_VERSION_CODE: number = 3;
+const FALLBACK_APP_VERSION: string = '0.1.7';
+const FALLBACK_APP_VERSION_CODE: number = 9;
+
+interface AppBundleVersion {
+  versionName: string;
+  versionCode: number;
+}
+
+function readBundleVersion(): AppBundleVersion {
+  try {
+    const info = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT);
+    const name = info.versionName;
+    const code = info.versionCode;
+    return {
+      versionName: name !== undefined && name.length > 0 ? name : FALLBACK_APP_VERSION,
+      versionCode: typeof code === 'number' && code > 0 ? code : FALLBACK_APP_VERSION_CODE,
+    };
+  } catch {
+    return { versionName: FALLBACK_APP_VERSION, versionCode: FALLBACK_APP_VERSION_CODE };
+  }
+}
+
+const LIVE_BUNDLE_VERSION: AppBundleVersion = readBundleVersion();
+const APP_VERSION: string = LIVE_BUNDLE_VERSION.versionName;
+const APP_VERSION_CODE: number = LIVE_BUNDLE_VERSION.versionCode;
 
 interface LicenseEntry {
   name: string;
@@ -127,7 +203,26 @@ export struct SettingsPage {
     if (this.subPage === 'security') {
       return this.strings.youSecurity;
     }
+    if (this.subPage === 'input') {
+      return this.strings.youInput;
+    }
+    if (this.subPage === 'whatsNew') {
+      return this.strings.youWhatsNew;
+    }
     return this.strings.youTitle;
+  }
+
+  private async handleStarTap(): Promise<void> {
+    if (this.store.starBusy) return;
+    const hostStarred = await this.store.starViaHost();
+    if (hostStarred) {
+      this.starred = true;
+      showAppToast(this.strings.starThanks, 'star-filled');
+      return;
+    }
+    this.starred = true;
+    this.store.markStarOpened();
+    this.openExternal(KETTU_GITHUB_URL);
   }
 
   private toast(message: string): void {
@@ -276,6 +371,10 @@ export struct SettingsPage {
                 this.HelpContent();
               } else if (this.subPage === 'security') {
                 this.SecurityContent();
+              } else if (this.subPage === 'input') {
+                this.InputContent();
+              } else if (this.subPage === 'whatsNew') {
+                this.WhatsNewContent();
               } else {
                 this.YouContent();
               }
@@ -309,7 +408,7 @@ export struct SettingsPage {
   private YouContent() {
     Column({ space: 12 }) {
       this.SignInCard();
-      if (!this.store.starDismissed) {
+      if (!this.store.starDismissed && !this.store.isStarred()) {
         this.StarCard();
       }
     }
@@ -356,8 +455,8 @@ export struct SettingsPage {
             this.subPage = 'help';
           });
           this.RowDivider();
-          this.ItemRow('sparkles', this.strings.youWhatsNew, '', () => {
-            this.comingSoon();
+          this.ItemRow('sparkles', this.strings.youWhatsNew, APP_VERSION, () => {
+            this.subPage = 'whatsNew';
           });
           this.RowDivider();
           this.ItemRow('info', this.strings.youAbout, APP_VERSION, () => {
@@ -446,6 +545,11 @@ export struct SettingsPage {
     this.ItemRow('appearance', this.strings.settingsAppearance, this.themeLabel(this.store.themePreference), () => {
       this.subPage = 'appearance';
     });
+    this.RowDivider();
+    this.ItemRow('keyboard', this.strings.youInput,
+      this.store.runningSendMode === 'steer' ? this.strings.inputModeSteer : this.strings.inputModeQueue, () => {
+        this.subPage = 'input';
+      });
     this.RowDivider();
     this.AppIconRow();
     this.RowDivider();
@@ -700,7 +804,7 @@ export struct SettingsPage {
         });
         this.RowDivider();
         this.CardRow('sparkles', this.strings.youWhatsNew, '', APP_VERSION, 'chevron', () => {
-          this.openExternal(KETTU_GITHUB_RELEASES_URL);
+          this.subPage = 'whatsNew';
         });
       }
       .groupCard();
@@ -737,13 +841,24 @@ export struct SettingsPage {
         KettuIcon({ icon: 'star-filled', iconSize: 20, tint: this.palette.fox });
       }
       .width(24);
-      Text(this.strings.youStarButton)
-        .fontSize(scaledFont(16, this.store.textSizeIndex))
-        .fontColor(this.palette.ink)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1);
-      if (this.starred) {
+      Column({ space: 1 }) {
+        Text(this.strings.youStarButton)
+          .fontSize(scaledFont(16, this.store.textSizeIndex))
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis });
+        if (this.store.starHostViaAccount().length > 0 && !this.store.isStarred()) {
+          Text(this.strings.starViaAccount.replace('{account}', this.store.starHostViaAccount()))
+            .fontSize(scaledFont(12, this.store.textSizeIndex))
+            .fontColor(this.palette.ink3)
+            .maxLines(1);
+        }
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1);
+      if (this.store.starBusy) {
+        TurnDots({ color: this.palette.fox, dotGridSize: 16, phase: 'fetch', reduceMotion: this.store.reduceMotion });
+      } else if (this.starred || this.store.isStarred()) {
         Text(this.strings.helpStarred)
           .fontSize(scaledFont(14, this.store.textSizeIndex))
           .fontColor(this.palette.ink2)
@@ -763,8 +878,7 @@ export struct SettingsPage {
       },
     })
     .onClick(() => {
-      this.starred = true;
-      this.openExternal(KETTU_GITHUB_URL);
+      void this.handleStarTap();
     });
   }
 
@@ -1157,7 +1271,7 @@ export struct SettingsPage {
         .borderRadius(13)
         .backgroundColor(this.palette.subtle)
         .onClick(() => {
-          this.store.starDismissed = true;
+          this.store.dismissStarPrompt();
         });
       }
       .width('100%');
@@ -1171,13 +1285,21 @@ export struct SettingsPage {
       .lineHeight(scaledFont(KettuType.body.lineHeight, this.store.textSizeIndex))
       .fontColor(this.palette.ink);
 
+      if (this.store.starHostViaAccount().length > 0) {
+        Text(this.strings.starViaAccount.replace('{account}', this.store.starHostViaAccount()))
+          .fontSize(scaledFont(12, this.store.textSizeIndex))
+          .fontColor(this.palette.ink3)
+          .width('100%');
+      }
+
       KettuButton({
-        text: this.strings.youStarButton,
+        text: this.store.starBusy ? this.strings.starStarring : this.strings.youStarButton,
         icon: 'star',
         palette: this.palette,
         textSizeIndex: this.store.textSizeIndex,
+        enabledState: !this.store.starBusy,
         onTap: () => {
-          this.openExternal(KETTU_GITHUB_URL);
+          void this.handleStarTap();
         },
       });
     }
@@ -1229,11 +1351,195 @@ export struct SettingsPage {
 
     Column() {
       Column() {
+        this.PlanLimitDisplayRow();
+        this.RowDivider();
         this.ReduceMotionRow();
         this.RowDivider();
         this.AppIconRow();
         this.RowDivider();
         this.LanguageRow();
+      }
+      .groupCard();
+    }
+    .width('100%');
+  }
+
+  @Builder
+  private PlanLimitDisplayRow() {
+    Row({ space: 12 }) {
+      Stack() {
+        KettuIcon({ icon: 'usage', iconSize: 20, tint: this.palette.iconInk });
+      }
+      .width(24);
+      Text(this.strings.youPlanLimitDisplay)
+        .fontSize(scaledFont(16, this.store.textSizeIndex))
+        .fontColor(this.palette.ink)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1);
+      Row({ space: 2 }) {
+        this.PlanLimitModeChip('used', this.strings.planLimitUsed);
+        this.PlanLimitModeChip('left', this.strings.planLimitLeft);
+      }
+      .padding(2)
+      .borderRadius(9)
+      .backgroundColor(this.palette.subtle);
+    }
+    .width('100%')
+    .padding({ left: 14, right: 14, top: 11, bottom: 11 });
+  }
+
+  @Builder
+  private PlanLimitModeChip(mode: PlanLimitDisplayMode, label: string) {
+    Text(label)
+      .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+      .fontWeight(this.store.planLimitDisplayMode === mode ? FontWeight.Medium : FontWeight.Regular)
+      .fontColor(this.store.planLimitDisplayMode === mode ? this.palette.ink : this.palette.ink3)
+      .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+      .borderRadius(7)
+      .backgroundColor(this.store.planLimitDisplayMode === mode ? this.palette.card : Color.Transparent)
+      .onClick(() => {
+        this.store.setPlanLimitDisplayMode(mode);
+      });
+  }
+
+  // ============================================================================
+  // Input preferences sub page (Kettu for iOS InputSettingsView)
+  // ============================================================================
+
+  @Builder
+  private InputContent() {
+    Column() {
+      Column() {
+        Row({ space: 12 }) {
+          Column({ space: 2 }) {
+            Text(this.strings.inputReturnToSend)
+              .fontSize(scaledFont(16, this.store.textSizeIndex))
+              .fontColor(this.palette.ink);
+            Text(this.strings.inputReturnToSendNote)
+              .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+              .lineHeight(scaledFont(17, this.store.textSizeIndex))
+              .fontColor(this.palette.ink3);
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1);
+          Toggle({ type: ToggleType.Switch, isOn: this.store.returnToSend })
+            .selectedColor(this.palette.switchOn)
+            .onChange((on: boolean) => {
+              this.store.setReturnToSend(on);
+            });
+        }
+        .width('100%')
+        .padding({ left: 14, right: 14, top: 13, bottom: 13 });
+      }
+      .groupCard();
+    }
+    .width('100%');
+
+    Column() {
+      this.GroupHeader(this.strings.inputWhileRunningHeader);
+      Column() {
+        this.InputModeRow(
+          this.strings.inputModeQueue,
+          this.strings.inputModeQueueSub,
+          this.store.runningSendMode === 'queue',
+          () => { this.store.setRunningSendMode('queue'); },
+        );
+        this.RowDivider(14);
+        this.InputModeRow(
+          this.strings.inputModeSteer,
+          this.strings.inputModeSteerSub,
+          this.store.runningSendMode === 'steer',
+          () => { this.store.setRunningSendMode('steer'); },
+        );
+      }
+      .groupCard();
+      this.GroupFooter(this.strings.inputDeviceLocalFooter);
+    }
+    .width('100%');
+  }
+
+  @Builder
+  private InputModeRow(title: string, subtitle: string, selected: boolean, action: () => void) {
+    Row({ space: 12 }) {
+      Column({ space: 2 }) {
+        Text(title)
+          .fontSize(scaledFont(16, this.store.textSizeIndex))
+          .fontColor(this.palette.ink);
+        Text(subtitle)
+          .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+          .lineHeight(scaledFont(17, this.store.textSizeIndex))
+          .fontColor(this.palette.ink3);
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1);
+      if (selected) {
+        KettuIcon({ icon: 'check', iconSize: 18, tint: this.palette.control });
+      }
+    }
+    .width('100%')
+    .padding({ left: 14, right: 14, top: 13, bottom: 13 })
+    .onClick(() => { action(); });
+  }
+
+  // ============================================================================
+  // What's New sub page (Kettu for iOS WhatsNewView)
+  // ============================================================================
+
+  @Builder
+  private WhatsNewContent() {
+    ForEach(HARMONY_RELEASES, (release: ReleaseNoteEntry) => {
+      Column({ space: 10 }) {
+        Row({ space: 8 }) {
+          Text(`v${release.version}`)
+            .fontSize(scaledFont(16.5, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontFamily(MONO_FONT_FAMILY)
+            .fontColor(this.palette.ink);
+          if (release.version === APP_VERSION) {
+            Text(this.strings.whatsNewThisVersion)
+              .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.control)
+              .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+              .borderRadius(6)
+              .backgroundColor(this.palette.controlTint);
+          }
+          Blank();
+          Text(release.date)
+            .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+            .fontColor(this.palette.ink3);
+        }
+        .width('100%');
+
+        Column({ space: 6 }) {
+          ForEach(this.isZh() ? release.itemsZh : release.itemsEn, (bullet: string) => {
+            Row({ space: 8 }) {
+              Text('•')
+                .fontSize(scaledFont(14, this.store.textSizeIndex))
+                .fontColor(this.palette.ink3);
+              Text(bullet)
+                .fontSize(scaledFont(14, this.store.textSizeIndex))
+                .lineHeight(scaledFont(20, this.store.textSizeIndex))
+                .fontColor(this.palette.ink2)
+                .layoutWeight(1);
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Top);
+          }, (bullet: string) => `${release.version}:${bullet}`);
+        }
+        .width('100%');
+      }
+      .width('100%')
+      .padding(14)
+      .groupCard();
+    }, (release: ReleaseNoteEntry) => release.version);
+
+    Column() {
+      Column() {
+        this.CardRow('github', this.strings.whatsNewEveryRelease, '', 'GitHub', 'external', () => {
+          this.openExternal(KETTU_GITHUB_RELEASES_URL);
+        });
       }
       .groupCard();
     }

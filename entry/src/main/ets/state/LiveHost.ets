@@ -194,6 +194,10 @@ export class LiveHost {
     return this.link?.pushSupported === true;
   }
 
+  get accountAttachSupported(): boolean {
+    return this.link?.accountAttachSupported === true;
+  }
+
   async send(rawJson: string, upload?: Uint8Array): Promise<void> {
     if (this.link === null) throw new Error('offline');
     await this.link.send(rawJson, upload);

@@ -10,9 +10,12 @@ import type {
   BackgroundTask,
   DiffFile,
   DiffLine,
+  SessionBrowserTab,
   SessionSummary,
 } from '@kettu/kit';
 import {
+  browserTabDisplayName,
+  browserTabSubtitle,
   directSubagentsOf,
   isSessionRunning,
   pullRequestIcon,
@@ -37,6 +40,7 @@ import type {
   ModelRequestTurnGroup,
 } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
+import { TurnDots } from './TurnDots';
 import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
@@ -176,7 +180,10 @@ export struct SessionPanelSheet {
       } else if (this.panel === 'artifacts') {
         await this.store.refreshArtifacts(hId);
       } else if (this.panel === 'surfaces') {
-        await this.store.refreshSurfaces(hId);
+        await Promise.all([
+          this.store.refreshSurfaces(hId),
+          this.store.refreshBrowserTabs(this.sessionId),
+        ]);
       } else if (this.panel === 'requests') {
         const pair = await Promise.all([
           this.store.fetchModelRequestsOverview(this.sessionId),
@@ -364,7 +371,7 @@ export struct SessionPanelSheet {
 
       if (this.loading) {
         Column() {
-          LoadingProgress().width(28).height(28).color(this.palette.ink3);
+          TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 22 });
         }
         .width('100%')
         .layoutWeight(1)
@@ -412,7 +419,7 @@ export struct SessionPanelSheet {
   @Builder
   private FilesBody() {
     if (this.fileBusy) {
-      Column() { LoadingProgress().width(26).height(26).color(this.palette.ink3); }
+      Column() { TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 20 }); }
         .width('100%').layoutWeight(1).justifyContent(FlexAlign.Center);
     } else if (this.selectedFile !== undefined) {
       Scroll() {
@@ -504,7 +511,7 @@ export struct SessionPanelSheet {
   @Builder
   private ChangesBody() {
     if (this.diffBusy) {
-      Column() { LoadingProgress().width(26).height(26).color(this.palette.ink3); }
+      Column() { TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 20 }); }
         .width('100%').layoutWeight(1).justifyContent(FlexAlign.Center);
     } else if (this.selectedDiff !== undefined) {
       Scroll() {
@@ -657,20 +664,73 @@ export struct SessionPanelSheet {
     }
   }
 
-  // MARK: Surfaces (Terminals & Devices)
+  private sessionBrowserTabs(): SessionBrowserTab[] {
+    return this.store.browserTabsForSession(this.sessionId);
+  }
+
+  // MARK: Surfaces (Browser tabs, Terminals & Devices)
 
   @Builder
   private SurfacesBody() {
     Scroll() {
       Column({ space: 14 }) {
-        if (this.sessionTerminals().length === 0 && this.sessionDevices().length === 0) {
-          Text(this.zh() ? '当前没有运行中的终端或设备' : 'No active terminals or devices')
+        if (this.sessionBrowserTabs().length === 0 && this.sessionTerminals().length === 0 && this.sessionDevices().length === 0) {
+          Text(this.zh() ? '当前没有打开的浏览器标签、终端或设备' : 'No open browser tabs, terminals, or devices')
             .fontSize(scaledFont(14.5, this.store.textSizeIndex))
             .fontColor(this.palette.ink3)
             .width('100%')
             .textAlign(TextAlign.Center)
             .padding({ top: 48 });
         } else {
+          if (this.sessionBrowserTabs().length > 0) {
+            Text(sessionStrings(this.strings.language).browserTabsSection)
+              .fontSize(scaledFont(13, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink3);
+            ForEach(this.sessionBrowserTabs(), (tab: SessionBrowserTab) => {
+              Row({ space: 10 }) {
+                KettuIcon({ icon: 'browser', iconSize: 18, tint: tab.active ? this.palette.control : this.palette.ink2 });
+                Column({ space: 2 }) {
+                  Row({ space: 6 }) {
+                    Text(browserTabDisplayName(tab))
+                      .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.ink)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .layoutWeight(1);
+                    if (tab.active) {
+                      Text(sessionStrings(this.strings.language).browserTabActive)
+                        .fontSize(scaledFont(11, this.store.textSizeIndex))
+                        .fontColor(this.palette.control)
+                        .padding({ left: 6, right: 6, top: 1, bottom: 1 })
+                        .borderRadius(5)
+                        .backgroundColor(this.palette.controlTint);
+                    }
+                  }
+                  .width('100%');
+                  if (browserTabSubtitle(tab).length > 0 || tab.by === 'agent') {
+                    Text(tab.by === 'agent'
+                      ? (browserTabSubtitle(tab).length > 0
+                        ? `${browserTabSubtitle(tab)} · ${sessionStrings(this.strings.language).browserTabAgent}`
+                        : sessionStrings(this.strings.language).browserTabAgent)
+                      : browserTabSubtitle(tab))
+                      .fontSize(scaledFont(12, this.store.textSizeIndex))
+                      .fontColor(this.palette.ink3)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis });
+                  }
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1);
+              }
+              .width('100%')
+              .padding(12)
+              .borderRadius(12)
+              .backgroundColor(this.palette.subtle);
+            }, (tab: SessionBrowserTab): string => `${tab.id}:${tab.active}:${tab.title ?? ''}`);
+          }
+
           if (this.sessionTerminals().length > 0) {
             Text(this.zh() ? '终端' : 'Terminals')
               .fontSize(scaledFont(13, this.store.textSizeIndex))
@@ -746,7 +806,7 @@ export struct SessionPanelSheet {
       Scroll() {
         Column() {
           if (this.taskOutputBusy) {
-            LoadingProgress().width(24).height(24).color(this.palette.ink3);
+            TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 20 });
           } else {
             Text(this.taskOutputText || (this.zh() ? '没有输出' : 'No output'))
               .fontSize(scaledFont(12.5, this.store.textSizeIndex))
@@ -1046,7 +1106,7 @@ export struct SessionPanelSheet {
 
                   if (this.rawExpandedId === req.id) {
                     if (this.rawBusy) {
-                      LoadingProgress().width(18).height(18).color(this.palette.ink3);
+                      TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 16 });
                     } else if (this.rawJsonText.length > 0) {
                       Text(this.rawJsonText.slice(0, 4000))
                         .fontSize(scaledFont(11.5, this.store.textSizeIndex))
@@ -1221,7 +1281,7 @@ export struct NewSubSessionSheet {
 
       Button() {
         Row({ space: 8 }) {
-          if (this.busy) LoadingProgress().width(16).height(16).color(this.palette.onFill);
+          if (this.busy) { TurnDots({ phase: 'chase', color: this.palette.onFill, dotGridSize: 15 }); }
           Text(sessionStrings(this.strings.language).newSubSession)
             .fontSize(scaledFont(15.5, this.store.textSizeIndex))
             .fontWeight(FontWeight.Medium)
@@ -1309,7 +1369,7 @@ export struct PullRequestPreviewSheet {
       .padding({ top: 18 });
 
       if (this.loading) {
-        Column() { LoadingProgress().width(26).height(26).color(this.palette.ink3); }
+        Column() { TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 20 }); }
           .width('100%').height(140).justifyContent(FlexAlign.Center);
       } else if (this.detail !== undefined) {
         Column({ space: 10 }) {

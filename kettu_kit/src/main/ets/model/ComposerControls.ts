@@ -1,6 +1,9 @@
 import type { QueuedMessage, SessionStatus, ThreadEntry } from './DomainModels';
+import { effectiveRunningSendMode } from './ComposerPreferences';
+import type { RunningSendMode } from './ComposerPreferences';
+import { isQueuedMessageSendable } from './ComposerQueueState';
 
-export type ComposerAction = 'deny' | 'queue' | 'sendQueued' | 'stop' | 'send';
+export type ComposerAction = 'deny' | 'queue' | 'steer' | 'sendQueued' | 'stop' | 'send';
 
 export interface ComposerControls {
   action: ComposerAction;
@@ -15,20 +18,41 @@ export function waitingPermission(entries: ThreadEntry[]): boolean {
     entry.permission.resolvedOptionId === undefined && entry.permission.options.some((option): boolean => option.tone === 'danger'));
 }
 
-export function composerControls(status: SessionStatus, waiting: boolean, hasDraft: boolean, canSend: boolean,
-  online: boolean, queue: QueuedMessage[], paused: boolean, sending: boolean): ComposerControls {
-  const running = status === 'running' || status === 'awaiting_permission';
+export function composerControls(
+  status: SessionStatus,
+  waiting: boolean,
+  hasDraft: boolean,
+  canSend: boolean,
+  online: boolean,
+  queue: QueuedMessage[],
+  paused: boolean,
+  sending: boolean,
+  runningSendMode: RunningSendMode = 'queue',
+  supportsSteering: boolean = false,
+  waitingBackground: boolean = false,
+): ComposerControls {
+  const activelyRunning = (status === 'running' && !waitingBackground) || status === 'awaiting_permission';
   const draftReady = hasDraft && canSend;
   if (waiting && draftReady && online) {
-    return { action: 'deny', enabled: true, separateStop: running, stopEnabled: running };
+    return { action: 'deny', enabled: true, separateStop: activelyRunning, stopEnabled: activelyRunning };
   }
-  if (running && draftReady) {
-    return { action: 'queue', enabled: true, separateStop: true, stopEnabled: online };
+  if (activelyRunning && draftReady) {
+    const mode = effectiveRunningSendMode(runningSendMode, supportsSteering);
+    return {
+      action: mode === 'steer' && online ? 'steer' : 'queue',
+      enabled: true,
+      separateStop: true,
+      stopEnabled: online,
+    };
   }
-  if (status === 'running' && !waiting && !hasDraft && !paused && online) {
-    const head = queue.find((item: QueuedMessage): boolean => item.sendable !== false && item.text.length > 0);
-    if (head !== undefined) return { action: 'sendQueued', enabled: !sending, separateStop: true, stopEnabled: true, item: head };
+  if (status === 'running' && !waitingBackground && !waiting && !hasDraft && !paused && online) {
+    const head = queue.find((item: QueuedMessage): boolean => isQueuedMessageSendable(item));
+    if (head !== undefined) {
+      return { action: 'sendQueued', enabled: !sending, separateStop: true, stopEnabled: true, item: head };
+    }
   }
-  if (running) return { action: 'stop', enabled: online, separateStop: false, stopEnabled: online };
+  if (activelyRunning) {
+    return { action: 'stop', enabled: online, separateStop: false, stopEnabled: online };
+  }
   return { action: 'send', enabled: draftReady, separateStop: false, stopEnabled: false };
 }

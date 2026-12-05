@@ -90,6 +90,7 @@ export struct LimitRing {
   @Prop @Watch('redraw') level: 'ok' | 'warn' | 'bad' = 'ok';
   @Prop @Watch('redraw') ringSize: number = 16;
   @Prop @Watch('redraw') strokeWidth: number = 0;
+  @Prop @Watch('redraw') showRemaining: boolean = false;
   @Prop @Watch('redraw') palette: ThemePalette;
   private settings: RenderingContextSettings = new RenderingContextSettings(true);
   private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings, LengthMetricsUnit.PX);
@@ -107,7 +108,9 @@ export struct LimitRing {
 
     const center = sizePx / 2;
     const radius = Math.max(1, (sizePx - linePx) / 2);
-    const share = Math.min(1, Math.max(0, (Number.isFinite(this.percent) ? this.percent : 0) / 100));
+    const clamped = Math.min(100, Math.max(0, Number.isFinite(this.percent) ? this.percent : 0));
+    const shown = this.showRemaining ? Math.max(0, 100 - clamped) : clamped;
+    const share = shown / 100;
 
     ctx.lineWidth = linePx;
     ctx.strokeStyle = this.palette.ringTrack;

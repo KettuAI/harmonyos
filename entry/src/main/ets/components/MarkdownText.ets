@@ -7,6 +7,7 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import type { AppLanguage } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { KettuIcon } from './KettuIcon';
+import { askLinkConfirmation } from './LinkConfirmationSheet';
 
 const CODE_COLLAPSE_THRESHOLD = 20;
 const CODE_PREVIEW_LINES = 7;
@@ -189,7 +190,11 @@ export struct MarkdownText {
   @Prop user: boolean = false;
 
   private openExternalUrl(url: string): void {
-    if (!/^https?:\/\//i.test(url) && !/^mailto:/i.test(url)) return;
+    if (/^https?:\/\//i.test(url)) {
+      askLinkConfirmation(url);
+      return;
+    }
+    if (!/^mailto:/i.test(url)) return;
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
     if (context !== undefined) void context.openLink(url).catch((): void => {});
   }

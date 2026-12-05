@@ -6,6 +6,7 @@ import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
+import { TurnDots } from './TurnDots';
 import { ProjectFolderMark } from './ComposerParts';
 
 @Component
@@ -149,7 +150,7 @@ export struct HostFolderBrowser {
       Text(this.strings.nsFolderNote.replace('{host}', this.hostName))
         .fontSize(scaledFont(14, this.textStep)).fontColor(this.palette.ink2).width('100%');
       if (this.reading) {
-        LoadingProgress().width(24).height(24);
+        TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 20 });
       } else if (this.failure) {
         Text(this.failure).fontColor(this.palette.danger);
         if (!this.readable) {

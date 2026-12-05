@@ -1,19 +1,22 @@
 import type {
-  AgentQuestion, ArtifactSummary, AttachmentRecord, BackgroundTask, BackgroundTaskStatus, BotChangeDecision, BotChanges,
-  BotChannelBindingPatch, BotChannelConfigPatch, BotChannelTestResult, BotChannelView, BotDispatchParams, BotDraft,
-  BotHostTarget, BotList, BotPairingCode, BotRequest, BotRoutineSummary, BotSendMainResult, BotView,
-  BotWorkspaceFileContent, BotWorkspaceList, BuiltReportResult, ComputerAppChoice, ConfigChoice, ControlAskAnswer,
-  DeviceAccessChoice, DiffFile, DiffLine, DiscoveryAnswerResult, DiscoveryRequestEvent, ElicitationFormValue, GenUiStateMap, GitPanelChanges, GitPanelStatus,
-  LastRequest, MarketPublishDecision, MarketPublishVisibility, McpChangeDecision, OutputSpeed, OutputSpeedReading,
-  OutputSpeedSample, OutputSpeedTotals, PermissionOption, PlanStep, ProblemReportOutcome, ProjectHooksChoice,
-  ProjectMcpChoice, PromptCacheDrop, PromptCacheDropReason, PullRequestRef, QuestionAnswer, QuestionChoice,
-  QuestionPrompt, QuestionResult, QueuedMessage, ReportContext, SessionCommand, SessionConfig, SessionCost,
-  SessionOrigin, SessionPromptCache, SessionPullRequest, SessionStatus, SessionSummary, SessionTaskRef, SessionThread,
-  SessionTokenTotals, SessionUsage, SessionViewer, SessionWorktree, SettingsChangeDecision, SideChatAgent,
-  SideChatEntry, SideChatEntryStatus, SideChatSaw, SideChatSawCopy, SideChatStep, SideChatView, SiteAccessChoice,
-  SubagentEntryInfo, SubmittedReportResult, SurfaceAccessChoice, TaskSummary, TaskViewSummary, ThreadEntry, ToolKind,
-  ToolStatus, WorkflowSuggestionItem, WorkflowSuggestionReply, WorktreeFailure, WorktreeInspection,
+  AgentCapabilities, AgentQuestion, ArtifactSummary, AttachmentRecord, BackgroundTask, BackgroundTaskStatus,
+  BotChangeDecision, BotChanges, BotChannelBindingPatch, BotChannelConfigPatch, BotChannelTestResult, BotChannelView,
+  BotDispatchParams, BotDraft, BotHostTarget, BotList, BotPairingCode, BotRequest, BotRoutineSummary, BotSendMainResult,
+  BotView, BotWorkspaceFileContent, BotWorkspaceList, BuiltReportResult, ComputerAppChoice, ConfigChoice,
+  ContentRefItem, ControlAskAnswer, DelegatedDaemon, DeviceAccessChoice, DiffFile, DiffLine, DiscoveryAnswerResult,
+  DiscoveryRequestEvent, ElicitationFormValue, FileChange, FileChangeEdit, GenUiStateMap, GitHubStarState,
+  GitPanelChanges, GitPanelStatus, LastRequest, MarketPublishDecision, MarketPublishVisibility, McpChangeDecision,
+  OutlineEntry, OutputSpeed, OutputSpeedReading, OutputSpeedSample, OutputSpeedTotals, PermissionOption, PlanStep,
+  ProblemReportOutcome, ProjectHooksChoice, ProjectMcpChoice, PromptCacheDrop, PromptCacheDropReason, PullRequestRef,
+  QuestionAnswer, QuestionChoice, QuestionPrompt, QuestionResult, QueuedMessage, ReportContext, SessionBrowserTab,
+  SessionCommand, SessionConfig, SessionCost, SessionOrigin, SessionPromptCache, SessionPullRequest, SessionRewound,
+  SessionStatus, SessionSummary, SessionTaskRef, SessionThread, SessionTokenTotals, SessionUsage, SessionViewer,
+  SessionWorktree, SettingsChangeDecision, SideChatAgent, SideChatEntry, SideChatEntryStatus, SideChatSaw,
+  SideChatSawCopy, SideChatStep, SideChatView, SiteAccessChoice, SubagentEntryInfo, SubmittedReportResult,
+  SurfaceAccessChoice, TakeoverEntry, TaskSummary, TaskViewSummary, ThreadEntry, ToolKind, ToolStatus,
+  WorkflowSuggestionItem, WorkflowSuggestionReply, WorktreeFailure, WorktreeInspection,
 } from '../../../../../kettu_kit/src/main/ets/index';
+import { parseSessionBrowserTabs } from '../../../../../kettu_kit/src/main/ets/index';
 import {
   MAX_DISCOVERY_DEVICE_NAME_LENGTH,
   parseAnswerDiscoveryResult,
@@ -60,6 +63,66 @@ export interface LiveAgent {
   id: string;
   name: string;
   forkSession?: boolean;
+  capabilities?: AgentCapabilities;
+}
+
+export interface AccountAttachResult {
+  status: 'attached' | 'already_signed_in' | 'other_account' | 'unsupported';
+  accountId?: string;
+  clientId?: string;
+}
+
+export interface FileSearchMatch {
+  path: string;
+  line: number;
+  text: string;
+}
+
+export interface FileSearchResult {
+  matches: FileSearchMatch[];
+  truncated: boolean;
+}
+
+export interface PluginMentionDecl {
+  name: string;
+  title: string;
+  placeholder?: string;
+}
+
+export interface PluginRefSource {
+  pluginId: string;
+  name: string;
+  title: string;
+  icon?: string;
+  mentions: PluginMentionDecl[];
+}
+
+export interface PluginMentionItem {
+  id: string;
+  title: string;
+  subtitle?: string;
+  end?: string;
+  icon?: string;
+  word?: string;
+}
+
+export interface PluginMentionSearchResult {
+  ok: boolean;
+  items: PluginMentionItem[];
+  truncated: boolean;
+  errorCode?: string;
+  errorDetail?: string;
+}
+
+export interface BrowserTabsEvent {
+  sessionId: string;
+  tabs: SessionBrowserTab[];
+}
+
+export interface RewoundContentResult {
+  text: string;
+  attachments: AttachmentRecord[];
+  refs: ContentRefItem[];
 }
 
 export interface SessionFindMatch {
@@ -331,6 +394,16 @@ export interface LiveSessionUpdate {
   workflowSuggestion?: WorkflowSuggestionItem;
   workflowSuggestionFileText?: string;
   cloudEnabled?: boolean;
+  promptSuggestions?: boolean;
+  starState?: GitHubStarState;
+  accountAttachResult?: AccountAttachResult;
+  browserTabsEvent?: BrowserTabsEvent;
+  browserTabs?: SessionBrowserTab[];
+  rewoundContent?: RewoundContentResult;
+  outlineEntries?: OutlineEntry[];
+  fileSearch?: FileSearchResult;
+  pluginRefs?: PluginRefSource[];
+  pluginMentions?: PluginMentionSearchResult;
   builtReport?: BuiltReportResult;
   submittedReport?: SubmittedReportResult;
   genUiPromotedArtifactId?: string;
@@ -1105,13 +1178,208 @@ function planSteps(value: unknown): PlanStep[] {
   });
 }
 
+function parseContentRefs(value: unknown): ContentRefItem[] {
+  if (!Array.isArray(value)) return [];
+  const refs: ContentRefItem[] = [];
+  for (const item of value) {
+    const part = optionalObject(item);
+    const ref = part?.type === 'ref' ? optionalObject(part.ref) : part;
+    if (ref === undefined) continue;
+    const kind = text(ref.kind);
+    if (kind === 'page' && text(ref.tabId).length > 0) {
+      refs.push({ kind: 'page', tabId: text(ref.tabId), name: text(ref.name) });
+    } else if (kind === 'terminal' && text(ref.terminalId).length > 0) {
+      refs.push({ kind: 'terminal', terminalId: text(ref.terminalId), name: text(ref.name) });
+    } else if (kind === 'device' && text(ref.deviceId).length > 0) {
+      refs.push({ kind: 'device', deviceId: text(ref.deviceId), name: text(ref.name) });
+    } else if (kind === 'plugin' && text(ref.pluginId).length > 0 && text(ref.source).length > 0 && text(ref.item).length > 0) {
+      refs.push({
+        kind: 'plugin',
+        pluginId: text(ref.pluginId),
+        source: text(ref.source),
+        item: text(ref.item),
+        word: text(ref.word) || text(ref.item),
+        name: text(ref.name),
+      });
+    } else if (kind === 'link' && text(ref.uri).length > 0) {
+      refs.push({ kind: 'link', uri: text(ref.uri), name: text(ref.name) });
+    }
+  }
+  return refs;
+}
+
+function parseRewoundContent(value: unknown): RewoundContentResult {
+  return {
+    text: contentText(value),
+    attachments: attachmentRecords(value),
+    refs: parseContentRefs(value),
+  };
+}
+
+function parseRawToolDiffFiles(value: unknown): FileChange[] {
+  if (!Array.isArray(value)) return [];
+  const result: FileChange[] = [];
+  for (const item of value) {
+    const block = optionalObject(item);
+    if (block === undefined || block.type !== 'diff') continue;
+    const filePath = text(block.path);
+    if (filePath.length === 0) continue;
+    const edit: FileChangeEdit = {
+      oldText: typeof block.oldText === 'string' ? block.oldText : undefined,
+      newText: text(block.newText),
+    };
+    result.push({ path: filePath, edits: [edit] });
+  }
+  return result;
+}
+
+function parseDiffEntryFiles(value: unknown): FileChange[] {
+  if (!Array.isArray(value)) return [];
+  const result: FileChange[] = [];
+  for (const item of value) {
+    const row = optionalObject(item);
+    if (row === undefined) continue;
+    const filePath = text(row.path);
+    if (filePath.length === 0) continue;
+    const edits: FileChangeEdit[] = [];
+    if (Array.isArray(row.edits)) {
+      for (const eVal of row.edits) {
+        const eObj = optionalObject(eVal);
+        if (eObj === undefined) continue;
+        edits.push({
+          oldText: typeof eObj.oldText === 'string' ? eObj.oldText : undefined,
+          newText: text(eObj.newText),
+        });
+      }
+    } else if (typeof row.newText === 'string' || typeof row.oldText === 'string') {
+      edits.push({
+        oldText: typeof row.oldText === 'string' ? row.oldText : undefined,
+        newText: text(row.newText),
+      });
+    }
+    if (edits.length > 0) result.push({ path: filePath, edits });
+  }
+  return result;
+}
+
+function parseStarState(value: unknown): GitHubStarState | undefined {
+  const raw = optionalObject(value);
+  if (raw === undefined) return undefined;
+  const gh = optionalObject(raw.gh);
+  const account = text(gh?.account) || undefined;
+  return {
+    ghInstalled: gh?.installed === true,
+    ghAccount: account,
+    starred: raw.starred === true,
+    dismissed: raw.dismissed === true,
+    opened: raw.opened === true,
+    checkedAt: optionalNumber(raw.checkedAt),
+  };
+}
+
+function parseSessionRewound(value: unknown): SessionRewound | undefined {
+  const raw = optionalObject(value);
+  if (raw === undefined) return undefined;
+  const turns = Math.max(0, Math.round(number(raw.turns, 0)));
+  const entryId = text(raw.entryId);
+  if (turns <= 0 && entryId.length === 0) return undefined;
+  return { turns, entryId };
+}
+
+function parseAccountAttachResult(value: unknown): AccountAttachResult {
+  const raw = optionalObject(value);
+  const status = text(raw?.status);
+  if (status !== 'attached' && status !== 'already_signed_in' && status !== 'other_account' && status !== 'unsupported') {
+    throw new Error('Invalid account.attach result');
+  }
+  const result: AccountAttachResult = { status };
+  const accountId = text(raw?.accountId);
+  if (accountId.length > 0) result.accountId = accountId;
+  const clientId = text(raw?.clientId);
+  if (clientId.length > 0) result.clientId = clientId;
+  return result;
+}
+
+function parsePluginRefs(value: unknown): PluginRefSource[] {
+  const raw = optionalObject(value);
+  const list = Array.isArray(raw?.plugins) ? raw.plugins : Array.isArray(value) ? value : [];
+  const sources: PluginRefSource[] = [];
+  for (const item of list) {
+    const row = optionalObject(item);
+    if (row === undefined) continue;
+    const pluginId = text(row.pluginId);
+    if (pluginId.length === 0) continue;
+    const mentions: PluginMentionDecl[] = [];
+    if (Array.isArray(row.mentions)) {
+      for (const mVal of row.mentions) {
+        const mObj = optionalObject(mVal);
+        if (mObj === undefined) continue;
+        const mName = text(mObj.name);
+        if (mName.length === 0) continue;
+        mentions.push({
+          name: mName,
+          title: text(mObj.title) || mName,
+          placeholder: text(mObj.placeholder) || undefined,
+        });
+      }
+    }
+    sources.push({
+      pluginId,
+      name: text(row.name) || pluginId,
+      title: text(row.title) || text(row.name) || pluginId,
+      icon: text(row.icon) || undefined,
+      mentions,
+    });
+  }
+  return sources;
+}
+
+function parsePluginMentionSearch(value: unknown): PluginMentionSearchResult {
+  const raw = optionalObject(value);
+  if (raw === undefined || raw.ok !== true) {
+    const err = optionalObject(raw?.error);
+    return {
+      ok: false,
+      items: [],
+      truncated: false,
+      errorCode: text(err?.code) || 'failed',
+      errorDetail: text(err?.detail) || undefined,
+    };
+  }
+  const items: PluginMentionItem[] = [];
+  if (Array.isArray(raw.items)) {
+    for (const iVal of raw.items) {
+      const iObj = optionalObject(iVal);
+      if (iObj === undefined) continue;
+      const id = text(iObj.id);
+      const title = text(iObj.title);
+      if (id.length === 0 || title.length === 0) continue;
+      items.push({
+        id,
+        title,
+        subtitle: text(iObj.subtitle) || undefined,
+        end: text(iObj.end) || undefined,
+        icon: text(iObj.icon) || undefined,
+        word: text(iObj.word) || undefined,
+      });
+    }
+  }
+  return { ok: true, items, truncated: raw.truncated === true };
+}
+
 function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
   const id = identifier(raw.id);
   const createdAt = number(raw.at);
   if (raw.kind === 'user') {
     if (raw.approval === true) return null;
-    return { id, kind: 'user', createdAt, text: contentText(raw.content), steered: raw.steered === true,
-      images: imageSources(raw.content), attachments: attachmentRecords(raw.content) };
+    const refs = parseContentRefs(raw.content);
+    return {
+      id, kind: 'user', createdAt, text: contentText(raw.content), steered: raw.steered === true,
+      from: raw.from != null ? true : undefined,
+      kettu: raw.kettu === true ? true : undefined,
+      images: imageSources(raw.content), attachments: attachmentRecords(raw.content),
+      refs: refs.length > 0 ? refs : undefined,
+    };
   }
   if (raw.kind === 'agent' || raw.kind === 'thought') {
     return { id, kind: raw.kind === 'agent' ? 'assistant' : 'thought', createdAt,
@@ -1260,15 +1528,48 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
       };
     }
     const workflowSuggestionId = extractWorkflowSuggestionId(raw, output);
+    const locationPaths: string[] = [];
+    for (const locVal of locations) {
+      const locPath = text(optionalObject(locVal)?.path);
+      if (locPath.length > 0) locationPaths.push(locPath);
+    }
+    const digestedDiffPaths: string[] = [];
+    if (Array.isArray(raw.digestedDiffPaths)) {
+      for (const p of raw.digestedDiffPaths) {
+        const s = text(p);
+        if (s.length > 0) digestedDiffPaths.push(s);
+      }
+    }
+    const rawDiffFiles = parseRawToolDiffFiles(raw.content);
     return {
       id, kind: 'tool', createdAt,
       workflowSuggestionId,
       tool: {
         id, name: text(raw.title), summary: text(raw.description),
         status: toolStatus,
-        category, target, rawInput: input, output, diffs: detail, images: imageSources(raw.content),
+        category, target, rawInput: input, output, diffs: detail,
+        diffFiles: rawDiffFiles.length > 0 ? rawDiffFiles : undefined,
+        locations: locationPaths.length > 0 ? locationPaths : undefined,
+        digestedDiffPaths: digestedDiffPaths.length > 0 ? digestedDiffPaths : undefined,
+        images: imageSources(raw.content),
       },
     };
+  }
+  if (raw.kind === 'diff') {
+    const diffFiles = parseDiffEntryFiles(raw.files);
+    if (diffFiles.length === 0) return null;
+    return { id, kind: 'diff', createdAt, diffFiles };
+  }
+  if (raw.kind === 'takeover') {
+    const agentId = text(raw.agentId);
+    const takeover: TakeoverEntry = {
+      agentId,
+      turns: Math.max(0, Math.round(number(raw.turns, 0))),
+      omitted: Math.max(0, Math.round(number(raw.omitted, 0))),
+      carried: text(raw.carried),
+      summarize: raw.summarize === true,
+    };
+    return { id, kind: 'takeover', createdAt, takeover };
   }
   if (raw.kind === 'plan') {
     return { id, kind: 'plan', createdAt, planSteps: planSteps(raw.items) };
@@ -1280,7 +1581,7 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
   if (raw.kind === 'compaction') return { id, kind: 'compaction', createdAt, text: text(raw.summary),
     streaming: raw.status === 'in_progress' };
   if (raw.kind === 'turn_end') return { id, kind: 'turn_end', createdAt, stopReason: text(raw.stopReason),
-    durationMs: number(raw.durationMs) };
+    durationMs: number(raw.durationMs), turnUsed: optionalNumber(raw.used) };
   if (raw.kind === 'subagent' || raw.kind === 'session_started') {
     const childSessionId = text(raw.sessionId);
     const title = text(raw.title) || undefined;
@@ -1377,7 +1678,7 @@ function configOptions(value: unknown): SessionConfig[] {
       choices: array(option.choices ?? []).map((choice: unknown): ConfigChoice => {
         const item = object(choice);
         return { value: text(item.value), name: text(item.name), group: text(item.group) || undefined,
-          description: text(item.description) || undefined };
+          description: text(item.description) || undefined, modelId: text(item.modelId) || undefined };
       }) };
   });
 }
@@ -1832,12 +2133,114 @@ export class LiveSessions {
     return this.request('sessions.unwatch', { sessionId });
   }
 
-  sendText(sessionId: string, message: string, attachments: AttachmentRecord[] = []): LiveSessionRequest {
-    return this.textRequest('sessions.prompt', sessionId, message, attachments);
+  sendText(
+    sessionId: string,
+    message: string,
+    attachments: AttachmentRecord[] = [],
+    refs: ContentRefItem[] = [],
+  ): LiveSessionRequest {
+    return this.textRequest('sessions.prompt', sessionId, message, attachments, refs);
   }
 
-  queueText(sessionId: string, message: string, attachments: AttachmentRecord[] = []): LiveSessionRequest {
-    return this.textRequest('sessions.queue', sessionId, message, attachments);
+  queueText(
+    sessionId: string,
+    message: string,
+    attachments: AttachmentRecord[] = [],
+    refs: ContentRefItem[] = [],
+  ): LiveSessionRequest {
+    return this.textRequest('sessions.queue', sessionId, message, attachments, refs);
+  }
+
+  rewindSession(
+    sessionId: string,
+    entryId: string,
+    draftText: string,
+    attachments: AttachmentRecord[] = [],
+    refs: ContentRefItem[] = [],
+  ): LiveSessionRequest {
+    return this.request('sessions.rewind', {
+      sessionId: identifier(sessionId),
+      entryId: identifier(entryId),
+      draft: messageContent(draftText, attachments, refs),
+    });
+  }
+
+  putBackSession(sessionId: string): LiveSessionRequest {
+    return this.request('sessions.putBack', { sessionId: identifier(sessionId) });
+  }
+
+  switchSessionAgent(
+    sessionId: string,
+    agentId: string,
+    message: string,
+    options: Record<string, string | boolean> = {},
+    summarize: boolean = false,
+    attachments: AttachmentRecord[] = [],
+    refs: ContentRefItem[] = [],
+  ): LiveSessionRequest {
+    const content = messageContent(message, attachments, refs);
+    if (content.length === 0) throw new Error('Message text is empty');
+    const params: WireObject = { sessionId: identifier(sessionId), agentId: identifier(agentId), content };
+    if (Object.keys(options).length > 0) params.options = options;
+    if (summarize) params.summarize = true;
+    return this.request('sessions.switchAgent', params);
+  }
+
+  sessionOutline(sessionId: string): LiveSessionRequest {
+    return this.request('sessions.outline', { sessionId: identifier(sessionId) });
+  }
+
+  searchFiles(projectPath: string, query: string): LiveSessionRequest {
+    return this.request('files.search', { projectPath, query });
+  }
+
+  addProjectAttachment(projectPath: string, path: string): LiveSessionRequest {
+    return this.request('attachments.add', { source: { projectPath, path }, thumb: null });
+  }
+
+  listPluginRefs(): LiveSessionRequest {
+    return this.request('plugins.refs', null);
+  }
+
+  searchPluginMentions(pluginId: string, source: string, query: string): LiveSessionRequest {
+    return this.request('plugins.mentionSearch', { pluginId: identifier(pluginId), source: identifier(source), query });
+  }
+
+  browserTabs(sessionId: string): LiveSessionRequest {
+    return this.request('browser.tabs', { sessionId: identifier(sessionId) });
+  }
+
+  starState(): LiveSessionRequest {
+    return this.request('star.state', null);
+  }
+
+  starAdd(): LiveSessionRequest {
+    return this.request('star.add', null);
+  }
+
+  starDismiss(): LiveSessionRequest {
+    return this.request('star.dismiss', null);
+  }
+
+  starOpened(): LiveSessionRequest {
+    return this.request('star.opened', null);
+  }
+
+  accountAttach(delegated: DelegatedDaemon): LiveSessionRequest {
+    return this.request('account.attach', {
+      account: {
+        id: delegated.account.id,
+        email: delegated.account.email,
+        name: delegated.account.name ?? null,
+        avatarUrl: delegated.account.avatarUrl ?? null,
+      },
+      subscription: delegated.subscription,
+      refreshToken: delegated.refreshToken,
+    });
+  }
+
+  updatePromptSuggestions(enabled: boolean): LiveSessionRequest {
+    return this.request('settings.update', { patch: { general: { promptSuggestions: enabled } } });
   }
 
   addAttachment(name: string, mimeType: string, thumb: string | null): LiveSessionRequest {
@@ -2073,9 +2476,15 @@ export class LiveSessions {
     return thread === undefined ? undefined : this.mapThread(thread);
   }
 
-  private textRequest(method: string, sessionId: string, message: string, attachments: AttachmentRecord[]): LiveSessionRequest {
+  private textRequest(
+    method: string,
+    sessionId: string,
+    message: string,
+    attachments: AttachmentRecord[],
+    refs: ContentRefItem[] = [],
+  ): LiveSessionRequest {
     identifier(sessionId);
-    const content = messageContent(message, attachments);
+    const content = messageContent(message, attachments, refs);
     if (content.length === 0) throw new Error('Message text is empty');
     return this.request(method, { sessionId, content });
   }
@@ -2151,7 +2560,23 @@ export class LiveSessions {
         return { remoteChanged: (event.status ?? event) as Object | null };
       }
       if (event.type === 'settings.changed') {
-        return { settingsChanged: (event.settings ?? event) as Object | null };
+        const settingsObj = optionalObject(event.settings ?? event);
+        const cloud = optionalObject(settingsObj?.cloud);
+        const general = optionalObject(settingsObj?.general);
+        const update: LiveSessionUpdate = { settingsChanged: (event.settings ?? event) as Object | null };
+        if (cloud !== undefined && typeof cloud.enabled === 'boolean') update.cloudEnabled = cloud.enabled;
+        if (general !== undefined && typeof general.promptSuggestions === 'boolean') {
+          update.promptSuggestions = general.promptSuggestions;
+        }
+        return update;
+      }
+      if (event.type === 'star.changed') {
+        const starState = parseStarState(event.state);
+        return starState !== undefined ? { starState } : {};
+      }
+      if (event.type === 'browser.tabs') {
+        const sid = text(event.sessionId);
+        return sid.length > 0 ? { browserTabsEvent: { sessionId: sid, tabs: parseSessionBrowserTabs(event.tabs) } } : {};
       }
       if (event.type === 'artifacts.changed') return { artifactsChanged: true };
       if (event.type === 'session.viewers') {
@@ -2311,10 +2736,70 @@ export class LiveSessions {
       const raw = optionalObject(result);
       return { workflowSuggestionFileText: text(raw?.text) };
     }
-    if (request.method === 'settings.get') {
+    if (request.method === 'settings.get' || request.method === 'settings.update') {
       const raw = optionalObject(result);
       const cloud = optionalObject(raw?.cloud);
-      return { cloudEnabled: cloud?.enabled !== false };
+      const general = optionalObject(raw?.general);
+      const update: LiveSessionUpdate = { cloudEnabled: cloud?.enabled !== false };
+      if (general !== undefined && typeof general.promptSuggestions === 'boolean') {
+        update.promptSuggestions = general.promptSuggestions;
+      } else if (request.method === 'settings.get') {
+        update.promptSuggestions = general?.promptSuggestions !== false;
+      }
+      return update;
+    }
+    if (request.method === 'star.state' || request.method === 'star.add') {
+      const starState = parseStarState(result);
+      return starState !== undefined ? { starState } : {};
+    }
+    if (request.method === 'account.attach') {
+      return { accountAttachResult: parseAccountAttachResult(result) };
+    }
+    if (request.method === 'sessions.rewind') {
+      const raw = optionalObject(result);
+      return { rewoundContent: parseRewoundContent(raw?.content) };
+    }
+    if (request.method === 'sessions.putBack') {
+      const raw = optionalObject(result);
+      return { rewoundContent: parseRewoundContent(raw?.draft) };
+    }
+    if (request.method === 'sessions.outline') {
+      const raw = optionalObject(result);
+      const list: OutlineEntry[] = [];
+      for (const item of Array.isArray(raw?.entries) ? raw.entries : []) {
+        const row = optionalObject(item);
+        if (row === undefined) continue;
+        const entryId = text(row.entryId);
+        if (entryId.length === 0) continue;
+        list.push({
+          pos: Math.max(0, Math.round(number(row.pos, 0))),
+          entryId,
+          text: text(row.text),
+          title: text(row.title) || undefined,
+        });
+      }
+      return { outlineEntries: list };
+    }
+    if (request.method === 'files.search') {
+      const raw = optionalObject(result);
+      const matches: FileSearchMatch[] = [];
+      for (const item of Array.isArray(raw?.matches) ? raw.matches : []) {
+        const row = optionalObject(item);
+        if (row === undefined) continue;
+        const p = text(row.path);
+        if (p.length === 0) continue;
+        matches.push({ path: p, line: Math.max(1, Math.round(number(row.line, 1))), text: text(row.text) });
+      }
+      return { fileSearch: { matches, truncated: raw?.truncated === true } };
+    }
+    if (request.method === 'plugins.refs') {
+      return { pluginRefs: parsePluginRefs(result) };
+    }
+    if (request.method === 'plugins.mentionSearch') {
+      return { pluginMentions: parsePluginMentionSearch(result) };
+    }
+    if (request.method === 'browser.tabs') {
+      return { browserTabs: parseSessionBrowserTabs(result) };
     }
     if (request.method === 'host.report') {
       const raw = optionalObject(result);
@@ -2514,7 +2999,16 @@ export class LiveSessions {
         if (!missing && agent.registered !== false && agent.disabled !== true && agent.hidden !== true &&
           (pkg.installed !== false || (agent.cli !== undefined && agent.cli !== null))) {
           const entry: LiveAgent = { id, name };
-          if (typeof capabilities?.forkSession === 'boolean') entry.forkSession = capabilities.forkSession;
+          if (capabilities !== undefined) {
+            if (typeof capabilities.forkSession === 'boolean') entry.forkSession = capabilities.forkSession;
+            entry.capabilities = {
+              rewind: capabilities.rewind === true ? true : undefined,
+              rewindFiles: capabilities.rewindFiles === true ? true : undefined,
+              steering: capabilities.steering === true ? true : undefined,
+              forkSession: capabilities.forkSession === true ? true : undefined,
+              reports: capabilities.reports === true ? true : undefined,
+            };
+          }
           agents.push(entry);
         }
       }
@@ -2722,11 +3216,16 @@ export class LiveSessions {
       const queued = object(item);
       const content = array(queued.content ?? []);
       const attachments = attachmentRecords(content);
+      const refs = parseContentRefs(content);
       const message: QueuedMessage = { id: identifier(queued.id),
         text: [contentText(content), ...attachments.map((attachment: AttachmentRecord): string => attachment.name)].filter(Boolean).join('\n'),
         textOnly: content.length > 0 && content.every((value: unknown): boolean => object(value).type === 'text'),
         sendable: content.length > 0 && queued.approval !== true && queued.kettu !== true &&
           optionalObject(queued.from)?.ended == null };
+      if (queued.from != null) message.from = true;
+      if (queued.kettu === true) message.kettu = true;
+      if (queued.approval === true) message.approval = true;
+      if (refs.length > 0) message.refs = refs;
       if (attachments.length > 0) message.attachments = attachments;
       return message;
     });
@@ -2754,6 +3253,9 @@ export class LiveSessions {
       background: mapBackgroundTasks(raw.session.background),
       suggestion: queue?.waiting ? undefined : text(raw.session.suggestion).trim() || undefined,
       status: text(raw.session.status) as SessionStatus,
+      waitingBackground: raw.session.waitingBackground === true ? true : undefined,
+      noRewind: raw.session.noRewind === true ? true : undefined,
+      rewound: parseSessionRewound(raw.session.rewound),
       heldOutside: raw.session.heldOutside === true,
       origin, parentId, subagentCanCancel, subagentDescription,
       startedAt: number(raw.session.turnStartedAt) || undefined,

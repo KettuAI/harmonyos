@@ -31,6 +31,9 @@ import {
 import { GLASS_MATERIAL } from '../components/PageTitleBar';
 import { BOT_AVATAR_ACTIVE_TAB_KEY } from '../components/BotAvatarView';
 import { KettuIcon } from '../components/KettuIcon';
+import { TurnDots } from '../components/TurnDots';
+import { ToastOverlay } from '../components/ToastOverlay';
+import { LinkConfirmationOverlay } from '../components/LinkConfirmationSheet';
 import { AppLockOverlay } from '../components/AppLockOverlay';
 import { LaunchSplash } from '../components/LaunchSplash';
 import { PairingRequestSheet } from '../components/PairingRequestSheet';
@@ -673,6 +676,18 @@ struct Index {
         .width('100%')
         .height('100%');
       }
+
+      ToastOverlay({
+        palette: this.palette(),
+        textSizeIndex: this.store.textSizeIndex,
+        bottomOffset: this.overlayRoute === 'session' || this.overlayRoute === 'bot' ? 116 : 90,
+      });
+
+      LinkConfirmationOverlay({
+        palette: this.palette(),
+        language: this.strings().language,
+        textSizeIndex: this.store.textSizeIndex,
+      });
     }
     .width('100%')
     .height('100%')
@@ -952,7 +967,7 @@ struct Index {
       Blank();
       Button({ type: ButtonType.Circle }) {
         if (this.usageRefreshing()) {
-          LoadingProgress().width(18).height(18).color(this.palette().ink3);
+          TurnDots({ phase: 'fetch', color: this.palette().ink3, dotGridSize: 16, reduceMotion: this.store.reduceMotion });
         } else {
           KettuIcon({ icon: 'refresh', iconSize: 20, tint: this.palette().ink });
         }

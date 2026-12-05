@@ -1,15 +1,26 @@
 import type {
   ArtifactSummary,
+  ContentRefItem,
   ConversationRow,
+  EditFromFacts,
   GitPanelStatus,
   OpenRequest,
+  OutlineEntry,
   QuestionAnswer,
   QueuedMessage,
   SessionCommand,
   SessionConfig,
   SessionSummary,
 } from '@kettu/kit';
-import { dockOpenRequests, findInLoadedEntries, isBooleanOption, rawSessionIdOf } from '@kettu/kit';
+import {
+  computeEditFromFacts,
+  dockOpenRequests,
+  editableEntryIds,
+  findInLoadedEntries,
+  isBooleanOption,
+  needsRewindConfirmation,
+  rawSessionIdOf,
+} from '@kettu/kit';
 import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import type { AttachmentSource } from '../state/AttachmentPicker';
@@ -17,7 +28,7 @@ import { ATTACHMENT_COUNT } from '../state/AttachmentDraft';
 import type { AppStore } from '../state/AppStore';
 import { usageLimitsBarName } from '../state/UsageLimitsFormat';
 import { usageLimitsForAgent, usageLimitsHolding, usageLimitsTightest } from '../state/UsageLimitsModel';
-import type { UsageLimitsCardWindow } from '../state/UsageLimitsModel';
+import type { UsageLimitsCardWindow, UsageLimitsWindow } from '../state/UsageLimitsModel';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
@@ -25,10 +36,16 @@ import { requestStrings } from '../theme/RequestStrings';
 import { scaledFont } from '../theme/Typography';
 import { ComposerBar } from '../components/ComposerBar';
 import { ContextSheet } from '../components/ContextSheet';
+import { EditFromHereSheet } from '../components/EditFromHereSheet';
 import { KettuIcon } from '../components/KettuIcon';
+import { agentAccountLabel, LimitReachedNotice, reachedPlanLimitForSession } from '../components/LimitReachedNotice';
+import { flattenPluginSources } from '../components/MentionList';
+import type { PluginMentionGroupResult } from '../components/MentionList';
+import { OutlineScrubber } from '../components/OutlineScrubber';
+import { TurnDots } from '../components/TurnDots';
 import { ComposerMenuLayer } from '../components/NewSessionComposer';
 import type { ComposerCardKind, ComposerGeometry } from '../components/NewSessionComposer';
-import { PlanStrip } from '../components/PlanStrip';
+import { PlanStrip, planStripVisible } from '../components/PlanStrip';
 import { RemoveWorktreeSheet } from '../components/RemoveWorktreeSheet';
 import { RequestDock } from '../components/RequestDock';
 import { RunStatusLine } from '../components/RunStatusLine';
@@ -41,7 +58,7 @@ import { SubagentBar } from '../components/SubagentViews';
 import { StoreThreadEntryView, ThreadEntryView } from '../components/ThreadEntryView';
 import { WorkLine } from '../components/WorkLine';
 
-type ActiveSheetKind = 'none' | 'info' | 'sideChat' | 'removeWorktree' | 'panel' | 'newSubSession' | 'pr';
+type ActiveSheetKind = 'none' | 'info' | 'sideChat' | 'removeWorktree' | 'panel' | 'newSubSession' | 'pr' | 'editFromHere';
 
 @Component
 export struct SessionDetailPage {
@@ -81,12 +98,26 @@ export struct SessionDetailPage {
   @State seenChangesKey: string = '';
   @State seenArtifactsCount: number = -1;
   @State suppressedDockSignature: string = '';
+  @State hasNewBelow: boolean = false;
+  @State outlineEntries: OutlineEntry[] = [];
+  @State editFromTargetId: string = '';
+  @State editFromFacts: EditFromFacts | null = null;
+  @State editFromBusy: boolean = false;
+  @State editFromError: string = '';
+  @State switchingToAgentId: string = '';
+  @State switchSummarize: boolean = false;
+  @State mentionFiles: string[] = [];
+  @State pluginMentionGroups: PluginMentionGroupResult[] = [];
+  @State mentionSearching: boolean = false;
 
   private scroller: Scroller = new Scroller();
   private scrollTimer: number = -1;
   private searchTimer: number = -1;
   private findTimer: number = -1;
   private toastTimer: number = -1;
+  private mentionSearchTimer: number = -1;
+  private mentionSearchGen: number = 0;
+  private mentionFilesFolder: string = '';
   private scrollGeneration: number = 0;
   private searchDeadline: number = 0;
   private searchPages: number = 0;
@@ -140,9 +171,23 @@ export struct SessionDetailPage {
     this.seenChangesKey = '';
     this.seenArtifactsCount = -1;
     this.suppressedDockSignature = '';
+    this.hasNewBelow = false;
+    this.outlineEntries = [];
+    this.editFromTargetId = '';
+    this.editFromFacts = null;
+    this.editFromBusy = false;
+    this.editFromError = '';
+    this.switchingToAgentId = '';
+    this.switchSummarize = false;
+    this.mentionFiles = [];
+    this.pluginMentionGroups = [];
+    this.mentionSearching = false;
+    this.mentionFilesFolder = '';
     clearTimeout(this.findTimer);
+    clearTimeout(this.mentionSearchTimer);
     this.store.ensureSessionLimits?.(this.sessionId);
     this.syncPanelWatch();
+    void this.refreshOutline();
     this.searchChanged();
     if (this.searchEntryId.length === 0) {
       this.followReplies = true;
@@ -154,6 +199,7 @@ export struct SessionDetailPage {
     this.cancelSearch();
     clearTimeout(this.findTimer);
     clearTimeout(this.toastTimer);
+    clearTimeout(this.mentionSearchTimer);
     this.releasePanelWatch();
   }
 
@@ -292,9 +338,180 @@ export struct SessionDetailPage {
     if (this.searching) return;
     if (state !== ScrollState.Idle) {
       this.cancelSearch();
-      this.followReplies = this.scroller.isAtEnd();
+      const atEnd = this.scroller.isAtEnd();
+      this.followReplies = atEnd;
+      if (atEnd) this.hasNewBelow = false;
     } else if (y < 0) {
       this.followReplies = false;
+    }
+  }
+
+  private isThreadRunning(): boolean {
+    const status = this.store.activeThread.status;
+    return status === 'running' || status === 'awaiting_permission';
+  }
+
+  private reachedPlanLimit(): UsageLimitsWindow | null {
+    if (this.isThreadRunning() || !this.store.isLive(this.sessionId)) return null;
+    return reachedPlanLimitForSession(this.store.usageLimitHosts, this.store.activeSummary, this.store.activeThread);
+  }
+
+  private activeAccountLabel(): string {
+    const summary = this.store.activeSummary;
+    if (summary === undefined) return '';
+    const reading = usageLimitsForAgent(this.store.usageLimitHosts, summary.hostId, summary.agentId);
+    return agentAccountLabel(reading);
+  }
+
+  private supportsSteeringNow(): boolean {
+    const caps = this.store.agentCapabilitiesFor(this.resolvedHostId(), this.resolvedAgentId());
+    return caps?.steering === true;
+  }
+
+  private editableEntryIdSet(): Set<string> {
+    const caps = this.store.agentCapabilitiesFor(this.resolvedHostId(), this.resolvedAgentId());
+    return editableEntryIds(this.store.activeThread, caps, this.store.isLive(this.sessionId));
+  }
+
+  private startEditFromHere(entryId: string): void {
+    const caps = this.store.agentCapabilitiesFor(this.resolvedHostId(), this.resolvedAgentId());
+    const facts = computeEditFromFacts(this.store.activeThread, entryId, caps);
+    this.editFromTargetId = entryId;
+    this.editFromFacts = facts;
+    this.editFromError = '';
+    if (!needsRewindConfirmation(facts)) {
+      void this.confirmEditFromHere();
+      return;
+    }
+    this.openSheet('editFromHere');
+  }
+
+  private async confirmEditFromHere(): Promise<void> {
+    if (this.editFromBusy || this.editFromTargetId.length === 0) return;
+    this.editFromBusy = true;
+    this.editFromError = '';
+    try {
+      const res = await this.store.rewindSession(
+        this.sessionId,
+        this.editFromTargetId,
+        this.store.activeDraft.text,
+      );
+      if (res !== null) {
+        this.sheetOpen = false;
+        this.activeSheetKind = 'none';
+        this.editFromTargetId = '';
+        this.editFromFacts = null;
+        this.getUIContext().getFocusController().requestFocus('session-reply');
+      }
+    } catch (error) {
+      this.editFromError = error instanceof Error ? error.message : String(error);
+    } finally {
+      this.editFromBusy = false;
+    }
+  }
+
+  private async handlePutBack(): Promise<void> {
+    try {
+      await this.store.putBackRewound(this.sessionId);
+    } catch {
+      this.showToast(sessionStrings(this.strings.language).actionFailed);
+    }
+  }
+
+  private async handleSwitchAgentSend(text: string, refs: ContentRefItem[]): Promise<boolean> {
+    const targetAgent = this.switchingToAgentId;
+    if (targetAgent.length === 0) return false;
+    const ok = await this.store.switchSessionAgent(
+      this.sessionId,
+      targetAgent,
+      text,
+      {},
+      this.switchSummarize,
+      refs,
+    );
+    if (ok) {
+      this.switchingToAgentId = '';
+      this.switchSummarize = false;
+    }
+    return ok;
+  }
+
+  private async refreshOutline(): Promise<void> {
+    const targetSession = this.sessionId;
+    const promise = this.store.fetchSessionOutline?.(targetSession);
+    if (promise === undefined) return;
+    const entries = await promise;
+    if (this.sessionId === targetSession) {
+      this.outlineEntries = entries;
+    }
+  }
+
+  private jumpToOutlineEntry(entryId: string): void {
+    this.findTargetEntryId = entryId;
+    this.searchChanged();
+  }
+
+  private handleMentionQueryChange(query: string | null): void {
+    clearTimeout(this.mentionSearchTimer);
+    this.mentionSearchGen++;
+    const gen = this.mentionSearchGen;
+    if (query === null) {
+      this.mentionSearching = false;
+      this.pluginMentionGroups = [];
+      return;
+    }
+    const hId = this.resolvedHostId();
+    const folder = this.resolvedFolder();
+    if (hId.length === 0) return;
+
+    void this.store.refreshBrowserTabs(this.sessionId);
+    void this.store.refreshSurfaces(hId);
+
+    if (folder.length > 0 && this.mentionFilesFolder !== folder) {
+      this.mentionFilesFolder = folder;
+      void this.store.listProjectFiles(hId, folder).then((res): void => {
+        if (this.mentionFilesFolder === folder) {
+          this.mentionFiles = res.paths;
+        }
+      }).catch((): void => {});
+    }
+
+    this.mentionSearching = true;
+    this.mentionSearchTimer = setTimeout((): void => {
+      void this.runMentionSearch(gen, hId, query);
+    }, 180);
+  }
+
+  private async runMentionSearch(gen: number, hostId: string, query: string): Promise<void> {
+    try {
+      const refs = this.store.pluginRefsByHost[hostId] ?? await this.store.refreshPluginRefs(hostId);
+      if (gen !== this.mentionSearchGen) return;
+      const withMentions = flattenPluginSources(refs);
+      const groups: PluginMentionGroupResult[] = [];
+      for (let i = 0; i < withMentions.length; i++) {
+        const plugin = withMentions[i];
+        for (let m = 0; m < plugin.mentions.length; m++) {
+          const decl = plugin.mentions[m];
+          const res = await this.store.searchPluginMentions(hostId, plugin.pluginId, decl.name, query);
+          if (gen !== this.mentionSearchGen) return;
+          if (res !== null && res.ok && res.items.length > 0) {
+            groups.push({
+              pluginId: plugin.pluginId,
+              pluginTitle: plugin.title,
+              sourceName: decl.name,
+              sourceTitle: decl.title,
+              items: res.items,
+            });
+          }
+        }
+      }
+      if (gen === this.mentionSearchGen) {
+        this.pluginMentionGroups = groups;
+      }
+    } finally {
+      if (gen === this.mentionSearchGen) {
+        this.mentionSearching = false;
+      }
     }
   }
 
@@ -635,7 +852,9 @@ export struct SessionDetailPage {
 
   private showSurfacesRow(): boolean {
     const hId = this.resolvedHostId();
-    return this.store.activeHost?.terminalAllowed === true || this.store.hasDevicesForSession(hId, this.sessionId);
+    return this.store.activeHost?.terminalAllowed === true ||
+      this.store.hasDevicesForSession(hId, this.sessionId) ||
+      this.store.browserTabsForSession(this.sessionId).length > 0;
   }
 
   private canAttach(): boolean {
@@ -726,6 +945,7 @@ export struct SessionDetailPage {
             isSubAgent: this.isSubAgentSession(),
             parentTitle: this.parentSessionSummary()?.title ?? '',
             openOn: this.store.viewersForSession(this.sessionId).length + 1,
+            waitingElsewhere: this.store.waitingElsewhereCount(this.sessionId),
             panelHasNew: this.panelHasNew(),
             renaming: this.renaming,
             renameDraft: this.renameDraft,
@@ -747,11 +967,6 @@ export struct SessionDetailPage {
             onBarHeightChange: (h: number): void => { this.headerBarHeight = h; },
           });
         }
-        PlanStrip({
-          steps: this.store.activeThread.plan ?? [], palette: this.palette, textSizeIndex: this.store.textSizeIndex,
-          running: this.store.activeThread.status === 'running' || this.store.activeThread.status === 'awaiting_permission',
-          label: sessionStrings(this.strings.language).plan,
-        });
         if (this.store.threadError === this.sessionId) {
           Row({ space: 8 }) {
             Text(this.strings.chatFailed).fontColor(this.palette.danger).layoutWeight(1);
@@ -770,7 +985,7 @@ export struct SessionDetailPage {
               }
               if (this.store.readySession !== this.sessionId &&
                 this.store.activeThread.entries.length === 0 && this.store.threadError === null) {
-                LoadingProgress().width(26).height(26).color(this.palette.ink3);
+                TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 20, reduceMotion: this.store.reduceMotion });
               }
               ForEach(this.store.conversation, (row: ConversationRow) => {
                 if (row.work) {
@@ -811,6 +1026,12 @@ export struct SessionDetailPage {
                 } else {
                   ThreadEntryView({
                     row, palette: this.palette, strings: this.strings, textSizeIndex: this.store.textSizeIndex,
+                    isDark: this.isDark,
+                    canEdit: row.entries[0]?.kind === 'user' && this.editableEntryIdSet().has(row.entries[0].id),
+                    takeoverAgentName: row.entries[0]?.takeover !== undefined
+                      ? this.store.agentNameForHost(this.resolvedHostId(), row.entries[0].takeover.agentId)
+                      : '',
+                    onEditFromHere: (entryId: string): void => this.startEditFromHere(entryId),
                     anchorId: `transcript:${encodeURIComponent(this.sessionId)}:${encodeURIComponent(row.id)}`,
                     searchTarget: this.searchRowId === row.id,
                   });
@@ -827,11 +1048,34 @@ export struct SessionDetailPage {
                 Text(this.store.activeThread.error).fontColor(this.palette.danger).fontSize(scaledFont(14, this.store.textSizeIndex))
                   .width('100%');
               }
+              if (this.reachedPlanLimit() !== null) {
+                LimitReachedNotice({
+                  limit: this.reachedPlanLimit()!,
+                  agentName: this.resolvedAgentName(),
+                  accountLabel: this.activeAccountLabel(),
+                  palette: this.palette,
+                  language: this.strings.language,
+                  textSizeIndex: this.store.textSizeIndex,
+                  onSwitchAgent: (): void => this.toggleBarMenu('session'),
+                  onViewUsage: (): void => this.onOpenUsage(this.resolvedHostId()),
+                });
+              }
             }.width('100%').alignItems(HorizontalAlign.Start)
-              .padding({ left: 16, right: 16, top: 16, bottom: 18 })
+              .padding({
+                left: 16,
+                right: 16,
+                top: planStripVisible(this.store.activeThread.plan ?? [], this.isThreadRunning()) ? 52 : 16,
+                bottom: 18,
+              })
               .onAreaChange((_old: Area, next: Area): void => {
-                this.contentHeight = Number(next.height);
-                if (this.followReplies) this.toBottom();
+                const nextHeight = Number(next.height);
+                const grew = nextHeight > this.contentHeight + 4;
+                this.contentHeight = nextHeight;
+                if (this.followReplies) {
+                  this.toBottom();
+                } else if (grew) {
+                  this.hasNewBelow = true;
+                }
               });
           }.id(`transcript:${encodeURIComponent(this.sessionId)}`).width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Off)
             .onTouch((event: TouchEvent): void => {
@@ -841,15 +1085,65 @@ export struct SessionDetailPage {
           Column().width('100%').height(18)
             .linearGradient({ angle: 180, colors: [[this.palette.app, 0], ['#00' + this.palette.app.substring(1), 1]] })
             .hitTestBehavior(HitTestMode.None);
+
+          // Floating centered Liquid Glass PlanStrip capsule overlaid at top of transcript
+          PlanStrip({
+            steps: this.store.activeThread.plan ?? [],
+            palette: this.palette,
+            isDark: this.isDark,
+            textSizeIndex: this.store.textSizeIndex,
+            running: this.isThreadRunning(),
+            label: sessionStrings(this.strings.language).plan,
+          });
+
+          // Trailing-edge outline scrubber for long threads (`sessions.outline`)
+          if (this.outlineEntries.length >= 4) {
+            Column() {
+              OutlineScrubber({
+                entries: this.outlineEntries,
+                palette: this.palette,
+                language: this.strings.language,
+                textSizeIndex: this.store.textSizeIndex,
+                isDark: this.isDark,
+                onJump: (entryId: string): void => this.jumpToOutlineEntry(entryId),
+              });
+            }
+            .width('100%')
+            .height('100%')
+            .alignItems(HorizontalAlign.End)
+            .justifyContent(FlexAlign.Center)
+            .hitTestBehavior(HitTestMode.Transparent);
+          }
+
           if (!this.followReplies) {
             Column() {
               Blank();
-              Button() {
-                KettuIcon({ icon: 'chevron-down', iconSize: 20, tint: this.palette.ink });
-              }.width(36).height(36).type(ButtonType.Circle).backgroundColor(this.palette.subtle)
-                .border({ width: 0.5, color: this.palette.line }).margin({ bottom: 7 })
+              Stack({ alignContent: Alignment.TopEnd }) {
+                Button() {
+                  KettuIcon({ icon: 'chevron-down', iconSize: 20, tint: this.palette.ink });
+                }
+                .width(36)
+                .height(36)
+                .type(ButtonType.Circle)
+                .backgroundColor(this.palette.subtle)
+                .border({ width: 0.5, color: this.palette.line })
                 .accessibilityText(sessionStrings(this.strings.language).bottom)
-                .onClick((): void => { this.cancelSearch(); this.followReplies = true; this.toBottom(); });
+                .onClick((): void => {
+                  this.cancelSearch();
+                  this.followReplies = true;
+                  this.hasNewBelow = false;
+                  this.toBottom();
+                });
+                if (this.hasNewBelow) {
+                  Circle()
+                    .width(9)
+                    .height(9)
+                    .fill(this.palette.attDot)
+                    .border({ width: 1.5, color: this.palette.app })
+                    .offset({ x: 1, y: -1 });
+                }
+              }
+              .margin({ bottom: 7 });
             }.height('100%').hitTestBehavior(HitTestMode.Transparent);
           }
         }.width('100%').layoutWeight(1);
@@ -950,8 +1244,42 @@ export struct SessionDetailPage {
             limitLabel: this.tightestLimit() !== null ? usageLimitsBarName(this.tightestLimit()!.limit, this.strings.language) : '',
             limitLevel: this.tightestLimit()?.level ?? 'ok',
             limitReached: this.tightestLimit()?.reached === true,
+            planLimitDisplayMode: this.store.planLimitDisplayMode,
+            returnToSend: this.store.returnToSend,
+            runningSendMode: this.store.runningSendMode,
+            supportsSteering: this.supportsSteeringNow(),
+            promptSuggestionsEnabled: this.store.hostPromptSuggestionsEnabled(this.resolvedHostId()),
+            switchingToAgentId: this.switchingToAgentId,
+            switchingToAgentName: this.switchingToAgentId.length > 0
+              ? this.store.agentNameForHost(this.resolvedHostId(), this.switchingToAgentId)
+              : '',
+            switchSummarize: this.switchSummarize,
+            mentionFiles: this.mentionFiles,
+            browserTabs: this.store.browserTabsForSession(this.sessionId),
+            sessionTerminals: this.store.sessionTerminalsByHost[this.resolvedHostId()] ?? [],
+            sessionDevices: this.store.sessionDevicesByHost[this.resolvedHostId()] ?? [],
+            pluginMentionGroups: this.pluginMentionGroups,
+            mentionSearching: this.mentionSearching,
             onDraft: (text: string): void => this.store.setDraft(this.sessionId, text),
-            onSend: (text: string, action: 'send' | 'now' | 'deny'): Promise<boolean> => this.store.sendMessage(this.sessionId, text, action),
+            onSend: (text: string, action: 'send' | 'now' | 'deny', refs: ContentRefItem[]): Promise<boolean> =>
+              this.store.sendMessage(this.sessionId, text, action, refs),
+            onSwitchAgentSend: (text: string, refs: ContentRefItem[]): Promise<boolean> =>
+              this.handleSwitchAgentSend(text, refs),
+            onCancelSwitchAgent: (): void => {
+              this.switchingToAgentId = '';
+              this.switchSummarize = false;
+            },
+            onToggleSwitchSummarize: (): void => {
+              this.switchSummarize = !this.switchSummarize;
+            },
+            onPutBack: (): Promise<void> => this.handlePutBack(),
+            onAttachProjectFile: async (path: string): Promise<void> => {
+              const folder = this.resolvedFolder();
+              if (folder.length > 0) {
+                await this.store.attachProjectFile(this.sessionId, folder, path);
+              }
+            },
+            onMentionQueryChange: (query: string | null): void => this.handleMentionQueryChange(query),
             onStop: (): Promise<void> => this.store.sessionAction(this.sessionId, 'cancel'),
             onQueue: (item: QueuedMessage, action: 'sendNow' | 'edit' | 'remove'): Promise<void> =>
               this.store.queueAction(this.sessionId, item, action),
@@ -983,6 +1311,7 @@ export struct SessionDetailPage {
           parentSession: this.parentSessionSummary(),
           agentDisplayName: this.store.agentNameForHost(
             this.resolvedHostId(), this.store.activeThread.agentId || this.store.activeSummary?.agentId || ''),
+          hostAgents: this.store.hostAgentsByHost[this.resolvedHostId()] ?? [],
           viewers: this.store.viewersForSession(this.sessionId),
           gitStatus: this.currentGitStatus(),
           sessionArtifactsCount: this.sessionArtifactsCount(),
@@ -1040,6 +1369,11 @@ export struct SessionDetailPage {
           onOpenBotChat: (botId: string): void => this.onOpenBot(this.resolvedHostId(), botId),
           onDetachBotSession: (): void => { void this.handleDetachBotSession(); },
           onOpenParentSession: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
+          onSwitchAgent: (agentId: string): void => {
+            this.switchingToAgentId = agentId;
+            this.switchSummarize = false;
+            this.getUIContext().getFocusController().requestFocus('session-reply');
+          },
         });
       }
 
@@ -1164,6 +1498,23 @@ export struct SessionDetailPage {
         isDark: this.isDark,
         onClose: (): void => { this.sheetOpen = false; },
         onCreated: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
+      });
+    } else if (this.activeSheetKind === 'editFromHere' && this.editFromFacts !== null) {
+      EditFromHereSheet({
+        facts: this.editFromFacts,
+        agentId: this.resolvedAgentId(),
+        modelName: this.store.activeSummary?.model ?? '',
+        cache: this.store.activeThread.usage?.cache ?? this.store.activeSummary?.cache,
+        busy: this.editFromBusy,
+        errorText: this.editFromError,
+        palette: this.palette,
+        language: this.strings.language,
+        textSizeIndex: this.store.textSizeIndex,
+        onConfirm: (): void => { void this.confirmEditFromHere(); },
+        onCancel: (): void => {
+          this.sheetOpen = false;
+          this.activeSheetKind = 'none';
+        },
       });
     } else if (this.activeSheetKind === 'pr') {
       PullRequestPreviewSheet({

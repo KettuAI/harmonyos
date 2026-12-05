@@ -297,4 +297,20 @@ export const SESSION_ICON_PATHS: Map<string, IconPathData[]> = new Map<string, I
   ['shield', [
     { d: 'M12 2.5L4.5 5.5V11.5C4.5 16.5 7.8 20.3 12 21.5C16.2 20.3 19.5 16.5 19.5 11.5V5.5L12 2.5Z', strokeWidth: 1.5, filled: false },
   ]],
+  ['arrow-right-to-line', [
+    { d: 'M20 6V18', strokeWidth: 1.75, filled: false },
+    { d: 'M15.5 12H4', strokeWidth: 1.75, filled: false },
+    { d: 'M11.5 7.5C11.5 7.5 16 10.8 16 12C16 13.2 11.5 16.5 11.5 16.5', strokeWidth: 1.75, filled: false },
+  ]],
+  ['file-edit', [
+    { d: 'M14 3H7C5.89543 3 5 3.89543 5 5V19C5 20.1046 5.89543 21 7 21H17C18.1046 21 19 20.1046 19 19V11', strokeWidth: 1.5, filled: false },
+    { d: 'M13.5 14.5L10 15.5L11 12L18 5C18.5523 4.44772 19.4477 4.44772 20 5C20.5523 5.55228 20.5523 6.44772 20 7L13.5 14.5Z', strokeWidth: 1.5, filled: false },
+  ]],
+  ['swap', [
+    { d: 'M7 7H19M19 7L15.5 3.5M19 7L15.5 10.5', strokeWidth: 1.5, filled: false },
+    { d: 'M17 17H5M5 17L8.5 13.5M5 17L8.5 20.5', strokeWidth: 1.5, filled: false },
+  ]],
+  ['queue', [
+    { d: 'M4 7H20M4 12H16M4 17H12', strokeWidth: 1.6, filled: false },
+  ]],
 ]);

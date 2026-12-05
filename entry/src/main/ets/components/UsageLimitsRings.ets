@@ -12,6 +12,7 @@ export struct UsageLimitsRings {
   @Prop @Watch('redraw') windows: UsageLimitsCardWindow[] = [];
   @Prop @Watch('redraw') palette: ThemePalette;
   @Prop @Watch('redraw') ringSize: number = 50;
+  @Prop @Watch('redraw') showRemaining: boolean = false;
   @Prop @Watch('redraw') agentId: string = '';
   @Prop agentName: string = '';
   @Prop isDark: boolean = false;
@@ -66,7 +67,8 @@ export struct UsageLimitsRings {
       ctx.arc(center, center, radius, 0, Math.PI * 2, false);
       ctx.stroke();
 
-      const value = window.reached ? 100 : Math.min(100, Math.max(0, window.percent));
+      const used = window.reached ? 100 : Math.min(100, Math.max(0, window.percent));
+      const value = this.showRemaining ? Math.max(0, 100 - used) : used;
       const share = value / 100;
       if (share > 0) {
         ctx.lineWidth = linePx;

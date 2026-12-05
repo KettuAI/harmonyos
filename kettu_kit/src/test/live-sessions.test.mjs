@@ -698,3 +698,69 @@ test('host calls settle on their own reply and release pending sends on disconne
   await assert.rejects(pending);
   client.receive(JSON.stringify({ type: 'response', id: sent[0].id, result: null }));
 });
+
+test('decodes takeover, diff, rewound, waitingBackground, browser.tabs, star, outline, mentions, and account.attach', () => {
+  const client = new LiveSessions('host-1', 'Desktop');
+  const openRes = open(client, [
+    { id: 'u1', kind: 'user', at: 10, content: [{ type: 'text', text: 'First prompt' }] },
+    { id: 'd1', kind: 'diff', at: 20, files: [{ path: 'src/a.ts', edits: [{ oldText: 'old', newText: 'new' }] }] },
+    { id: 'tk1', kind: 'takeover', at: 30, agentId: 'claude', turns: 4, omitted: 1, carried: 'summary', summarize: true },
+    { id: 'te1', kind: 'turn_end', at: 40, stopReason: 'end_turn', durationMs: 1200, used: 3500 },
+  ], { session: summary({ waitingBackground: true, noRewind: false, rewound: { turns: 2, entryId: 'u1' } }) });
+  assert.equal(openRes.thread.waitingBackground, true);
+  assert.equal(openRes.thread.rewound.turns, 2);
+  assert.equal(openRes.thread.entries[1].kind, 'diff');
+  assert.equal(openRes.thread.entries[1].diffFiles[0].path, 'src/a.ts');
+  assert.equal(openRes.thread.entries[2].kind, 'takeover');
+  assert.equal(openRes.thread.entries[2].takeover.agentId, 'claude');
+  assert.equal(openRes.thread.entries[2].takeover.turns, 4);
+  assert.equal(openRes.thread.entries[3].turnUsed, 3500);
+
+  const tabsEvt = event(client, {
+    type: 'browser.tabs',
+    sessionId: 'session-1',
+    tabs: [{ id: 'tab-abc12345', title: 'PR #10', url: 'https://github.com/KettuAI/harmonyos/pull/10', active: true, by: 'user', allowed: true }],
+  });
+  assert.equal(tabsEvt.browserTabsEvent.tabs.length, 1);
+  assert.equal(tabsEvt.browserTabsEvent.tabs[0].id, 'tab-abc12345');
+
+  const starReq = client.starState();
+  const starRes = response(client, starReq, { gh: { installed: true, account: 'octocat' }, starred: false, dismissed: false, opened: false });
+  assert.equal(starRes.starState.ghInstalled, true);
+  assert.equal(starRes.starState.ghAccount, 'octocat');
+
+  const settingsReq = client.updatePromptSuggestions(false);
+  assert.deepEqual(settingsReq.params, { patch: { general: { promptSuggestions: false } } });
+  const settingsRes = response(client, settingsReq, { cloud: { enabled: false }, general: { promptSuggestions: false } });
+  assert.equal(settingsRes.cloudEnabled, false);
+  assert.equal(settingsRes.promptSuggestions, false);
+
+  const rewindReq = client.rewindSession('session-1', 'u1', 'draft');
+  const rewindRes = response(client, rewindReq, { content: [{ type: 'text', text: 'First prompt' }] });
+  assert.equal(rewindRes.rewoundContent.text, 'First prompt');
+
+  const putBackReq = client.putBackSession('session-1');
+  const putBackRes = response(client, putBackReq, { draft: [{ type: 'text', text: 'draft' }] });
+  assert.equal(putBackRes.rewoundContent.text, 'draft');
+
+  const outlineReq = client.sessionOutline('session-1');
+  const outlineRes = response(client, outlineReq, { entries: [{ pos: 0, entryId: 'u1', text: 'First prompt' }] });
+  assert.equal(outlineRes.outlineEntries.length, 1);
+  assert.equal(outlineRes.outlineEntries[0].entryId, 'u1');
+
+  const attachReq = client.accountAttach({
+    familyId: 'fam-1',
+    refreshToken: 'rt-1',
+    account: { id: 'acc-1', email: 'a@example.com', name: 'A' },
+    subscription: 'active',
+  });
+  const attachRes = response(client, attachReq, { status: 'attached', accountId: 'acc-1', clientId: 'cli-1' });
+  assert.equal(attachRes.accountAttachResult.status, 'attached');
+
+  const switchReq = client.switchSessionAgent('session-1', 'claude', 'Continue', { model: 'sonnet' }, true, [], [
+    { kind: 'page', tabId: 'tab-abc12345', name: 'PR #10' },
+  ]);
+  assert.equal(switchReq.method, 'sessions.switchAgent');
+  assert.equal(switchReq.params.summarize, true);
+  assert.equal(switchReq.params.content[1].ref.kind, 'page');
+});

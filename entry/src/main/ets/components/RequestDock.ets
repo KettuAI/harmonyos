@@ -43,6 +43,7 @@ import { botStrings } from '../theme/BotStrings';
 import { requestStrings } from '../theme/RequestStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
+import { TurnDots } from './TurnDots';
 import { RequestCountdown } from './RequestCardParts';
 
 interface DockActionSpec {
@@ -819,7 +820,7 @@ export struct RequestDock {
           // Standard DockActions (primary bar + secondary row + extra options)
           if (this.current()!.kind === 'suggestion' && this.current()!.suggestion?.answer.kind === 'starting') {
             Row({ space: 8 }) {
-              LoadingProgress().width(16).height(16).color(this.palette.control);
+              TurnDots({ phase: 'chase', color: this.palette.control, dotGridSize: 16 });
               Text(requestStrings(this.lang).workflowStarting)
                 .fontSize(scaledFont(13.5, this.textSizeIndex))
                 .fontColor(this.palette.ink2);

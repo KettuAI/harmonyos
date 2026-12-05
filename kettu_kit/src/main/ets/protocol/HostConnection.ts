@@ -7,8 +7,8 @@ import type { ChannelCompression, ChannelMessage } from './Channel';
 import { linkPairingCode } from './Pairing';
 import type { PairingPayload } from './Pairing';
 import {
-  buildHarmonyHello, BYTES_FEATURE, MAX_UPLOAD_BYTES, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION, PUSH_FEATURE,
-  RESUME_VERSION, STANDBY_FEATURE,
+  ACCOUNT_ATTACH_FEATURE, buildHarmonyHello, BYTES_FEATURE, MAX_UPLOAD_BYTES, MIN_PROTOCOL_VERSION,
+  PROTOCOL_VERSION, PUSH_FEATURE, RESUME_VERSION, STANDBY_FEATURE,
 } from './ProtocolTypes';
 import type {
   AckMessage, DeviceDescriptor, DirectAddress, HostRelay, HostRelayRoutePreference, PaceMessage, ResumeRequest,
@@ -300,6 +300,7 @@ export class HostConnection {
   private bytesSupported: boolean = false;
   private terminalPermitted: boolean = false;
   private pushPermitted: boolean = false;
+  private accountAttachPermitted: boolean = false;
   private nextStream: number = 1;
   private uploads: Map<number, HostUpload> = new Map();
   private uploading: number = 0;
@@ -369,6 +370,10 @@ export class HostConnection {
 
   get pushSupported(): boolean {
     return this.online && this.pushPermitted;
+  }
+
+  get accountAttachSupported(): boolean {
+    return this.online && this.accountAttachPermitted;
   }
 
   get nextUploadStream(): number {
@@ -1193,6 +1198,7 @@ export class HostConnection {
       this.bytesSupported = Array.isArray(value.features) && value.features.includes(BYTES_FEATURE);
       this.terminalPermitted = value.terminal === true;
       this.pushPermitted = Array.isArray(value.features) && value.features.includes(PUSH_FEATURE);
+      this.accountAttachPermitted = Array.isArray(value.features) && value.features.includes(ACCOUNT_ATTACH_FEATURE);
       this.standbySupported = this.protocol >= 3 && Array.isArray(value.features) && value.features.includes(STANDBY_FEATURE);
       this.resumeToken = undefined;
       this.received = 0;

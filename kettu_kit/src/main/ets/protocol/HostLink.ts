@@ -95,6 +95,10 @@ export class HostLink {
     return this.welcomed && this.connection?.pushSupported === true;
   }
 
+  get accountAttachSupported(): boolean {
+    return this.welcomed && this.connection?.accountAttachSupported === true;
+  }
+
   /** A fire-and-forget channel message with no request lifecycle (e.g. `relay.prefer`).
    * Nothing is retransmitted across reconnects; the caller decides when to resend. */
   async sendControl(raw: string): Promise<void> {

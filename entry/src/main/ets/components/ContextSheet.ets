@@ -25,7 +25,7 @@ import type {
   ModelRequestsOverview, SessionMcpAction, SessionMcpServer,
 } from '../state/SessionInfoModel';
 import { usageLimitsResetTime, usageLimitsWindowTitle } from '../state/UsageLimitsFormat';
-import { usageLimitsForAgent, usageLimitsWindows } from '../state/UsageLimitsModel';
+import { formattedPlanPercent, usageLimitsForAgent, usageLimitsWindows } from '../state/UsageLimitsModel';
 import type { UsageLimitsAgent, UsageLimitsCardWindow } from '../state/UsageLimitsModel';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
@@ -33,6 +33,7 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { agentMarkMedia } from './AgentMark';
 import { ContextBar, ContextPie, LimitRing, StripesView, contextPieTint } from './ContextMarks';
 import { KettuIcon } from './KettuIcon';
+import { TurnDots } from './TurnDots';
 import { UsageFormat, usageText } from './UsageFormat';
 
 interface ContextRpcParams {
@@ -769,7 +770,7 @@ export struct ContextSheet {
                   .alignItems(VerticalAlign.Center);
                 } else if (this.readingBreakdown) {
                   Row({ space: 8 }) {
-                    LoadingProgress().width(14).height(14).color(this.palette.ink3);
+                    TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 14 });
                     Text(this.t('Reading what fills the context…', '正在读取上下文明细…'))
                       .fontSize(this.font(12.5))
                       .fontColor(this.palette.ink3);
@@ -1370,6 +1371,7 @@ export struct ContextSheet {
                     percent: this.maxLimitWindow(this.agentReading().windows)?.percent ?? 0,
                     level: this.maxLimitWindow(this.agentReading().windows)?.level ?? 'ok',
                     ringSize: 15,
+                    showRemaining: this.store.planLimitDisplayMode === 'left',
                     palette: this.palette,
                   });
                   Text(this.t('Plan limits', '套餐限额'))
@@ -1401,6 +1403,7 @@ export struct ContextSheet {
                         percent: window.reached ? 100 : window.percent,
                         level: window.level,
                         ringSize: 20,
+                        showRemaining: this.store.planLimitDisplayMode === 'left',
                         palette: this.palette,
                       });
                       Column({ space: 1 }) {
@@ -1419,7 +1422,7 @@ export struct ContextSheet {
                       }
                       .alignItems(HorizontalAlign.Start)
                       .layoutWeight(1);
-                      Text(`${window.percent}%`)
+                      Text(formattedPlanPercent(window.percent, this.store.planLimitDisplayMode, window.reached))
                         .fontSize(this.font(14.5))
                         .fontFamily(MONO_FONT_FAMILY)
                         .fontColor(window.level === 'bad' ? this.palette.limitBad : this.palette.ink);

@@ -1,5 +1,5 @@
 import { parseMarkdown, sanitizeSessionMarkdown, stepTime, ToolTimes, workKind, workParts } from '@kettu/kit';
-import type { DiffFile, ThreadEntry, WorkPart } from '@kettu/kit';
+import type { DiffFile, MarkdownBlock, ThreadEntry, WorkPart } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { sessionStrings, workCount, workVerb } from '../theme/SessionStrings';
@@ -43,6 +43,16 @@ export struct WorkLine {
   onUndoMemory: (entryId: string) => Promise<void> = async () => {};
   @State now: number = 0;
   private clock: number = -1;
+  private parsedCache: Map<string, MarkdownBlock[]> = new Map<string, MarkdownBlock[]>();
+
+  private cachedBlocks(cacheKey: string, source: string): MarkdownBlock[] {
+    const existing = this.parsedCache.get(cacheKey);
+    if (existing !== undefined) return existing;
+    const blocks = parseMarkdown(source);
+    if (this.parsedCache.size > 48) this.parsedCache.clear();
+    this.parsedCache.set(cacheKey, blocks);
+    return blocks;
+  }
 
   aboutToAppear(): void { this.trackActivity(); }
   aboutToDisappear(): void { clearInterval(this.clock); }
@@ -184,15 +194,28 @@ export struct WorkLine {
   private Detail(entry: ThreadEntry) {
     Column({ space: 8 }) {
       if (entry.tool?.rawInput && entry.tool.rawInput !== entry.tool.target) {
-        MarkdownText({ blocks: parseMarkdown(`\`\`\`\n${entry.tool.rawInput}\n\`\`\``), palette: this.palette,
-          textSizeIndex: this.textSizeIndex, language: this.language });
+        MarkdownText({
+          blocks: this.cachedBlocks(`in:${entry.id}:${entry.tool.rawInput.length}`, `\`\`\`\n${entry.tool.rawInput}\n\`\`\``),
+          palette: this.palette,
+          textSizeIndex: this.textSizeIndex,
+          language: this.language,
+        });
       } else if (entry.tool?.target && workKind(entry) === 'execute') {
-        MarkdownText({ blocks: parseMarkdown(`\`\`\`\n${entry.tool.target}\n\`\`\``), palette: this.palette,
-          textSizeIndex: this.textSizeIndex, language: this.language });
+        MarkdownText({
+          blocks: this.cachedBlocks(`cmd:${entry.id}:${entry.tool.target.length}`, `\`\`\`\n${entry.tool.target}\n\`\`\``),
+          palette: this.palette,
+          textSizeIndex: this.textSizeIndex,
+          language: this.language,
+        });
       }
       if (entry.tool?.output || entry.text) {
-        MarkdownText({ blocks: parseMarkdown(entry.tool?.output || entry.text || ''), palette: this.palette,
-          textSizeIndex: this.textSizeIndex, language: this.language });
+        const body = entry.tool?.output || entry.text || '';
+        MarkdownText({
+          blocks: this.cachedBlocks(`out:${entry.id}:${body.length}`, body),
+          palette: this.palette,
+          textSizeIndex: this.textSizeIndex,
+          language: this.language,
+        });
       }
       ForEach(entry.tool?.diffs ?? (entry.tool?.diff !== undefined ? [entry.tool.diff] : []),
         (diff: DiffFile) => {

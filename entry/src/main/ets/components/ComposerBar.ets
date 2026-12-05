@@ -1,30 +1,81 @@
-// The session's composer, restyled as New session's iOS one: the field's card in a tray with
-// +, the mode chip, the model chip and the send face, and under it the tray's row naming the
-// computer and the project. Unlike the new-session one it carries a session's own controls —
-// stop, queue and resume, queued and held messages — from ComposerControls.ts, and its mode and
-// model chips open the same floating cards over the page.
+// Session composer bar with 1:1 parity to Kettu for iOS:
+// - Plan B1 inline next-message suggestion (`→|` bordered pill, long-press menu, swipe-right & Tab accept)
+// - Desktop-aligned periscope message queue (`ComposerQueue`)
+// - Rewound header with inline `Put back` undo action
+// - Agent handover tab (`SwitchTab`) & Limit-reached switch tab
+// - Inline `@` mentions (`MentionList` for files, browser tabs, terminals/devices, plugins)
+// - Inline `/` slash command autocomplete popup
+// - Inline GitHub PR / Issue link chips & attached `ContentRef` chips
+// - Prompt cache tray indicator & dismissible expired-cache notice
+// - Device-local input preferences (Return-to-send & RunningSendMode Queue vs Send now / steer)
+// - Used / Left plan-limit display mode & keyboard-aware tray folding
 
-import { composerControls, waitingPermission } from '@kettu/kit';
-import { activeSpeed, isBooleanOption, shownEffortName, ultracodeOn } from '@kettu/kit';
+import {
+  acceptedSuggestionText,
+  activeSpeed,
+  canDisplaySuggestion,
+  composerControls,
+  extractComposerLinkChips,
+  filterSlashCommands,
+  isBooleanOption,
+  mentionQueryAt,
+  previewSuggestionText,
+  PromptSuggestionState,
+  replaceMentionQuery,
+  resolveHardwareReturnKey,
+  shownEffortName,
+  ultracodeOn,
+  waitingPermission,
+} from '@kettu/kit';
 import type {
-  ComposerControls, ConfigChoice, HostSummary, QueuedMessage, SessionConfig, SessionStatus, SessionSummary,
+  ComposerControls,
+  ComposerLinkChip,
+  ConfigChoice,
+  ContentRefItem,
+  HostSummary,
+  MentionQuery,
+  QueuedMessage,
+  RunningSendMode,
+  SessionBrowserTab,
+  SessionCommand,
+  SessionConfig,
+  SessionStatus,
+  SessionSummary,
   SessionThread,
 } from '@kettu/kit';
 import type { ActiveDraft } from '../state/AppStore';
+import { attachmentsReady } from '../state/AttachmentDraft';
 import type { DraftTile } from '../state/AttachmentDraft';
-import type { HeldMessage } from '../state/DraftStore';
+import type { HostMobileDevice, HostTerminalInfo } from '../state/LiveSessions';
+import {
+  cachePhase,
+  cacheRemainingMs,
+  formatCacheCountdown,
+  resolvePromptCacheSnapshot,
+} from '../state/PromptCacheModel';
+import type { CacheExpiryPhase, PromptCacheSnapshot } from '../state/PromptCacheModel';
+import { formattedPlanPercent } from '../state/UsageLimitsModel';
+import type { PlanLimitDisplayMode } from '../state/UsageLimitsModel';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
-import { scaledFont } from '../theme/Typography';
-import { KettuIcon } from './KettuIcon';
-import { ConnectionMark } from './ConnectionMark';
+import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { AgentBubble } from './AgentMark';
+import { AttachmentTray } from './AttachmentTray';
 import { OnlineMark, ProjectFolderMark } from './ComposerParts';
+import { ComposerQueue } from './ComposerQueue';
+import { ConnectionMark } from './ConnectionMark';
 import { ContextPie, LimitRing } from './ContextMarks';
+import { KettuIcon } from './KettuIcon';
+import { MentionList } from './MentionList';
+import type { MentionPickPayload, PluginMentionGroupResult } from './MentionList';
 import { isFullAccessMode, modeIconOf } from './ModeMenuCard';
 import type { ComposerCardKind, ComposerGeometry } from './NewSessionComposer';
-import { AttachmentTray } from './AttachmentTray';
-import { attachmentsReady } from '../state/AttachmentDraft';
+import { TurnDots } from './TurnDots';
+import { UsageFormat } from './UsageFormat';
+
+const KEYCODE_TAB = 2049;
+const KEYCODE_ENTER = 2054;
 
 interface SuggestionTouch {
   sessionId: string;
@@ -54,23 +105,78 @@ export struct ComposerBar {
   @Prop limitLabel: string = '';
   @Prop limitLevel: 'ok' | 'warn' | 'bad' = 'ok';
   @Prop limitReached: boolean = false;
+  @Prop planLimitDisplayMode: PlanLimitDisplayMode = 'used';
+  @Prop returnToSend: boolean = false;
+  @Prop runningSendMode: RunningSendMode = 'queue';
+  @Prop supportsSteering: boolean = false;
+  @Prop promptSuggestionsEnabled: boolean = true;
+  @Prop switchingToAgentId: string = '';
+  @Prop switchingToAgentName: string = '';
+  @Prop switchSummarize: boolean = false;
+  @Prop mentionFiles: string[] = [];
+  @Prop browserTabs: SessionBrowserTab[] = [];
+  @Prop sessionTerminals: HostTerminalInfo[] = [];
+  @Prop sessionDevices: HostMobileDevice[] = [];
+  @Prop pluginMentionGroups: PluginMentionGroupResult[] = [];
+  @Prop mentionSearching: boolean = false;
   @State submitting: boolean = false;
+  @State editorFocused: boolean = false;
+  @State pendingRefs: ContentRefItem[] = [];
+  @State suggestionRevision: number = 0;
+  @State cacheNow: number = Date.now();
+  @State dismissedCacheExpiry: number = -1;
+  @State activeMentionQuery: MentionQuery | null = null;
+  @State rewindingPutBack: boolean = false;
+
   onDraft: (text: string) => void = () => {};
-  onSend: (text: string, action: 'send' | 'now' | 'deny') => Promise<boolean> = async () => false;
+  onSend: (text: string, action: 'send' | 'now' | 'deny', refs: ContentRefItem[]) => Promise<boolean> = async () => false;
+  onSwitchAgentSend: (text: string, refs: ContentRefItem[]) => Promise<boolean> = async () => false;
+  onCancelSwitchAgent: () => void = () => {};
+  onToggleSwitchSummarize: () => void = () => {};
+  onPutBack: () => Promise<void> = async () => {};
   onStop: () => Promise<void> = async () => {};
   onQueue: (item: QueuedMessage, action: 'sendNow' | 'edit' | 'remove') => Promise<void> = async () => {};
   onRemoveHeld: (id: string) => void = () => {};
   onRemoveAttachment: (key: string) => void = () => {};
+  onAttachProjectFile: (path: string) => Promise<void> = async () => {};
+  onMentionQueryChange: (query: string | null) => void = () => {};
   onPasteAttachment: (text: string) => boolean = () => false;
   onResume: () => Promise<void> = async () => {};
   onCardToggle: (kind: ComposerCardKind) => void = () => {};
   onOpenInfo: () => void = () => {};
   onGeometry: (geometry: ComposerGeometry) => void = () => {};
+
+  private suggestionState: PromptSuggestionState = new PromptSuggestionState();
   private controlsY: number = 0;
   private trayItemY: number = 0;
   private composerY: number = 0;
   private caret: number = 0;
   private suggestionTouch?: SuggestionTouch;
+  private cacheTimer: number = -1;
+  private lastSessionId: string = '';
+
+  aboutToAppear(): void {
+    this.lastSessionId = this.session.id;
+    this.cacheNow = Date.now();
+    this.cacheTimer = setInterval((): void => {
+      this.cacheNow = Date.now();
+    }, 15000);
+  }
+
+  aboutToDisappear(): void {
+    clearInterval(this.cacheTimer);
+    this.cacheTimer = -1;
+  }
+
+  private syncSessionReset(): void {
+    if (this.lastSessionId !== this.session.id) {
+      this.lastSessionId = this.session.id;
+      this.suggestionState.reset();
+      this.pendingRefs = [];
+      this.activeMentionQuery = null;
+      this.dismissedCacheExpiry = -1;
+    }
+  }
 
   private status(): SessionStatus {
     return this.thread.status ?? (this.session.phase === 'running' ? 'running' :
@@ -81,15 +187,219 @@ export struct ComposerBar {
     return this.status() === 'running' || this.status() === 'awaiting_permission';
   }
 
-  private controls(): ComposerControls {
-    return composerControls(this.status(), waitingPermission(this.thread.entries), this.hasContent(),
-      this.canSend && attachmentsReady(this.items) && !this.submitting, this.online, this.thread.queuedMessages, this.thread.queuePaused === true,
-      this.submitting || this.queuedSend.length > 0);
+  private hasContent(): boolean {
+    return this.draft.text.trim().length > 0 || this.items.length > 0 || this.pendingRefs.length > 0;
   }
 
-  private hasContent(): boolean {
-    return this.draft.text.trim().length > 0 || this.items.length > 0;
+  private controls(): ComposerControls {
+    return composerControls(
+      this.status(),
+      waitingPermission(this.thread.entries),
+      this.hasContent(),
+      this.canSend && attachmentsReady(this.items) && !this.submitting,
+      this.online,
+      this.thread.queuedMessages,
+      this.thread.queuePaused === true,
+      this.submitting || this.queuedSend.length > 0,
+      this.runningSendMode,
+      this.supportsSteering,
+      this.thread.waitingBackground === true,
+    );
   }
+
+  // MARK: Plan B1 Inline Next-Message Suggestion
+
+  private rawSuggestion(): string | undefined {
+    this.syncSessionReset();
+    const _rev = this.suggestionRevision;
+    void _rev;
+    if (!this.promptSuggestionsEnabled) return undefined;
+    const raw = this.thread.suggestion;
+    const visible = canDisplaySuggestion(
+      raw,
+      this.draft.text,
+      this.items.length > 0 || this.pendingRefs.length > 0,
+      this.status(),
+      this.online,
+      this.thread.origin ?? this.session.origin,
+      this.thread.heldOutside === true,
+      this.thread.rewound !== undefined,
+      this.switchingToAgentId.length > 0,
+      waitingPermission(this.thread.entries),
+      this.submitting,
+      this.suggestionState.isHidden(raw),
+    );
+    return visible ? raw : undefined;
+  }
+
+  private suggestionPreview(): string {
+    const raw = this.rawSuggestion();
+    return raw !== undefined ? previewSuggestionText(raw) : '';
+  }
+
+  private acceptSuggestion(focusEditor: boolean): void {
+    const raw = this.rawSuggestion();
+    if (raw === undefined) return;
+    const accepted = acceptedSuggestionText(raw);
+    if (accepted.length === 0) return;
+    this.onDraft(accepted);
+    this.caret = accepted.length;
+    if (focusEditor) {
+      this.getUIContext().getFocusController().requestFocus('session-reply');
+    }
+    setTimeout((): void => this.editor.caretPosition(accepted.length), 0);
+  }
+
+  private async sendSuggestionNow(): Promise<void> {
+    const raw = this.rawSuggestion();
+    if (raw === undefined || this.submitting) return;
+    const accepted = acceptedSuggestionText(raw);
+    if (accepted.length === 0) return;
+    this.suggestionState.beginSend(raw);
+    this.suggestionRevision++;
+    this.submitting = true;
+    try {
+      const ok = await this.onSend(accepted, 'send', []);
+      this.suggestionState.finishSend(raw, ok);
+      this.suggestionRevision++;
+    } catch {
+      this.suggestionState.finishSend(raw, false);
+      this.suggestionRevision++;
+    } finally {
+      this.submitting = false;
+    }
+  }
+
+  private dismissSuggestion(): void {
+    const raw = this.rawSuggestion();
+    if (raw === undefined) return;
+    this.suggestionState.dismiss(raw);
+    this.suggestionRevision++;
+  }
+
+  private touchEditor(event: TouchEvent): void {
+    event.stopPropagation();
+    const point = event.changedTouches[0];
+    if (event.type === TouchType.Cancel || event.touches.length > 1 || !point) {
+      this.suggestionTouch = undefined;
+    } else if (event.type === TouchType.Down) {
+      const raw = this.rawSuggestion();
+      this.suggestionTouch = raw === undefined ? undefined :
+        { sessionId: this.session.id, text: raw, x: point.windowX, y: point.windowY };
+    } else if (event.type === TouchType.Up) {
+      const start = this.suggestionTouch;
+      this.suggestionTouch = undefined;
+      if (!start || start.sessionId !== this.session.id || start.text !== this.rawSuggestion()) return;
+      // Plan B1: swipe RIGHT on empty composer accepts the suggestion into draft.
+      const right = point.windowX - start.x;
+      if (right < 60 || right < 2 * Math.abs(start.y - point.windowY)) return;
+      this.acceptSuggestion(true);
+    }
+  }
+
+  private handleKeyEvent(event: KeyEvent): void {
+    if (event.type !== KeyType.Down) return;
+    if (event.keyCode === KEYCODE_TAB && this.rawSuggestion() !== undefined) {
+      this.acceptSuggestion(true);
+      return;
+    }
+    if (event.keyCode === KEYCODE_ENTER) {
+      let shiftHeld = false;
+      try {
+        if (event.getModifierKeyState !== undefined) {
+          shiftHeld = event.getModifierKeyState(['Shift']);
+        }
+      } catch {
+        shiftHeld = false;
+      }
+      const action = resolveHardwareReturnKey(this.returnToSend, shiftHeld, this.hasContent(), this.canSend);
+      if (action === 'submit' && !this.submitting) {
+        void this.submit();
+      }
+    }
+  }
+
+  // MARK: Mentions, Slash Commands & Link Chips
+
+  private updateDraft(nextText: string): void {
+    this.onDraft(nextText);
+    const mq = mentionQueryAt(nextText, Math.min(this.caret, nextText.length));
+    const prevQuery = this.activeMentionQuery?.query ?? null;
+    const nextQuery = mq !== null ? mq.query : null;
+    this.activeMentionQuery = mq;
+    if (prevQuery !== nextQuery) {
+      this.onMentionQueryChange(nextQuery);
+    }
+  }
+
+  private handleMentionPick(payload: MentionPickPayload): void {
+    const mq = this.activeMentionQuery;
+    if (mq !== null) {
+      const result = replaceMentionQuery(this.draft.text, mq, payload.replacement);
+      this.onDraft(result.text);
+      this.caret = result.caret;
+      setTimeout((): void => this.editor.caretPosition(result.caret), 0);
+    }
+    this.activeMentionQuery = null;
+    this.onMentionQueryChange(null);
+    if (payload.projectFilePath !== undefined && payload.projectFilePath.length > 0) {
+      void this.onAttachProjectFile(payload.projectFilePath);
+    }
+    if (payload.ref !== undefined) {
+      const ref = payload.ref;
+      const key = this.refKey(ref);
+      if (!this.pendingRefs.some((existing: ContentRefItem): boolean => this.refKey(existing) === key)) {
+        this.pendingRefs = this.pendingRefs.concat(ref);
+      }
+    }
+  }
+
+  private refKey(ref: ContentRefItem): string {
+    return `${ref.kind}:${ref.tabId ?? ''}:${ref.terminalId ?? ''}:${ref.deviceId ?? ''}:${ref.pluginId ?? ''}:${ref.item ?? ''}:${ref.uri ?? ''}`;
+  }
+
+  private removePendingRef(key: string): void {
+    this.pendingRefs = this.pendingRefs.filter((r: ContentRefItem): boolean => this.refKey(r) !== key);
+  }
+
+  private matchingSlashCommands(): SessionCommand[] {
+    if (this.activeMentionQuery !== null) return [];
+    const commands = this.thread.commands ?? [];
+    if (commands.length === 0) return [];
+    return filterSlashCommands(commands, this.draft.text).slice(0, 6);
+  }
+
+  private composerLinkChips(): ComposerLinkChip[] {
+    return extractComposerLinkChips(this.draft.text);
+  }
+
+  // MARK: Prompt Cache
+
+  private cacheSnapshot(): PromptCacheSnapshot {
+    return resolvePromptCacheSnapshot(this.thread, this.session, null);
+  }
+
+  private currentCachePhase(): CacheExpiryPhase | null {
+    const expiry = this.cacheSnapshot().expiry;
+    return expiry !== null ? cachePhase(expiry, this.cacheNow) : null;
+  }
+
+  private cacheCountdownText(): string {
+    const expiry = this.cacheSnapshot().expiry;
+    if (expiry === null) return '';
+    return formatCacheCountdown(cacheRemainingMs(expiry, this.cacheNow));
+  }
+
+  private shouldShowExpiredCachePop(): boolean {
+    if (this.draft.text.trim().length === 0) return false;
+    const snap = this.cacheSnapshot();
+    const expiry = snap.expiry;
+    if (expiry === null || expiry.expiresAt === null) return false;
+    if (cachePhase(expiry, this.cacheNow) !== 'expired') return false;
+    return this.dismissedCacheExpiry !== expiry.expiresAt;
+  }
+
+  // MARK: Paste & Submission
 
   private pasteAttachment(text: string, event: PasteEvent): void {
     if (event.preventDefault !== undefined && text.length > 10000 && this.canAttach && this.onPasteAttachment(text)) {
@@ -107,16 +417,12 @@ export struct ComposerBar {
     setTimeout((): void => this.editor.caretPosition(nextCaret), 0);
   }
 
-  private heldText(item: HeldMessage): string {
-    return [item.text, ...(item.attachments ?? []).map((record): string => record.name)]
-      .filter((text: string): boolean => text.length > 0).join('\n');
-  }
-
   private actionLabel(): string {
     const copy = sessionStrings(this.strings.language);
     switch (this.controls().action) {
       case 'stop': return this.strings.composerStop;
       case 'queue': return this.strings.composerQueue;
+      case 'steer': return this.supportsSteering ? copy.queueSteerAction : copy.sendNow;
       case 'deny': return copy.denyAndSend;
       case 'sendQueued': return copy.sendNow;
       default: return this.strings.composerSend;
@@ -125,47 +431,40 @@ export struct ComposerBar {
 
   private placeholder(): string {
     const copy = sessionStrings(this.strings.language);
+    if (this.rawSuggestion() !== undefined) return '';
     if (this.status() === 'starting') return copy.starting.replace('{agent}', this.session.agentName);
     if (waitingPermission(this.thread.entries)) return copy.answerInstead.replace('{agent}', this.session.agentName);
-    return this.offeredSuggestion() ?? copy.reply;
-  }
-
-  private offeredSuggestion(): string | undefined {
-    if (!this.thread.suggestion || !this.online || this.submitting || this.draft.text.length > 0 ||
-      this.items.length > 0 || (this.thread.status !== 'ready' && this.thread.status !== 'closed') ||
-      waitingPermission(this.thread.entries)) return undefined;
-    return this.thread.suggestion;
-  }
-
-  private touchEditor(event: TouchEvent): void {
-    event.stopPropagation();
-    const point = event.changedTouches[0];
-    if (event.type === TouchType.Cancel || event.touches.length > 1 || !point) {
-      this.suggestionTouch = undefined;
-    } else if (event.type === TouchType.Down) {
-      const text = this.offeredSuggestion();
-      this.suggestionTouch = text === undefined ? undefined :
-        { sessionId: this.session.id, text, x: point.windowX, y: point.windowY };
-    } else if (event.type === TouchType.Up) {
-      const start = this.suggestionTouch;
-      this.suggestionTouch = undefined;
-      if (!start || start.sessionId !== this.session.id || start.text !== this.offeredSuggestion()) return;
-      const left = start.x - point.windowX;
-      if (left < 100 || left < 2 * Math.abs(start.y - point.windowY)) return;
-      this.onDraft(start.text);
-      this.getUIContext().getFocusController().requestFocus('session-reply');
-      setTimeout((): void => this.editor.caretPosition(start.text.length), 0);
-    }
+    return copy.reply;
   }
 
   private async submit(): Promise<void> {
+    if (this.switchingToAgentId.length > 0) {
+      if (this.submitting || !this.hasContent() || !this.online) return;
+      const refsToSend = this.pendingRefs.slice();
+      this.submitting = true;
+      try {
+        const ok = await this.onSwitchAgentSend(this.draft.text, refsToSend);
+        if (ok) this.pendingRefs = [];
+      } finally {
+        this.submitting = false;
+      }
+      return;
+    }
     const control = this.controls();
     if (this.submitting || !control.enabled) return;
+    const refsToSend = this.pendingRefs.slice();
     this.submitting = true;
     try {
-      if (control.action === 'stop') await this.onStop();
-      else if (control.action === 'sendQueued' && control.item !== undefined) await this.onQueue(control.item, 'sendNow');
-      else await this.onSend(this.draft.text, control.action === 'deny' ? 'deny' : 'send');
+      if (control.action === 'stop') {
+        await this.onStop();
+      } else if (control.action === 'sendQueued' && control.item !== undefined) {
+        await this.onQueue(control.item, 'sendNow');
+      } else {
+        const sendMode: 'send' | 'now' | 'deny' =
+          control.action === 'deny' ? 'deny' : control.action === 'steer' ? 'now' : 'send';
+        const ok = await this.onSend(this.draft.text, sendMode, refsToSend);
+        if (ok) this.pendingRefs = [];
+      }
     } finally {
       this.submitting = false;
     }
@@ -174,13 +473,27 @@ export struct ComposerBar {
   private async sendDraft(action: 'send' | 'now'): Promise<void> {
     if (!this.canSend || this.submitting || !this.hasContent() || !attachmentsReady(this.items) ||
       (action === 'now' && !this.online)) return;
+    const refsToSend = this.pendingRefs.slice();
     this.submitting = true;
     try {
-      await this.onSend(this.draft.text, action);
+      const ok = await this.onSend(this.draft.text, action, refsToSend);
+      if (ok) this.pendingRefs = [];
     } finally {
       this.submitting = false;
     }
   }
+
+  private async handlePutBack(): Promise<void> {
+    if (this.rewindingPutBack || !this.online) return;
+    this.rewindingPutBack = true;
+    try {
+      await this.onPutBack();
+    } finally {
+      this.rewindingPutBack = false;
+    }
+  }
+
+  // MARK: Config Chips & Metrics
 
   private config(): SessionConfig[] {
     return this.thread.config ?? [];
@@ -253,14 +566,23 @@ export struct ComposerBar {
     return this.online && this.limitPercent >= 0;
   }
 
+  private shownLimitText(): string {
+    const usedPct = this.limitReached ? 100 : this.limitPercent;
+    return formattedPlanPercent(usedPct, this.planLimitDisplayMode);
+  }
+
   private measure(): void {
     this.onGeometry({ controlsY: this.controlsY, trayItemY: this.trayItemY, composerY: this.composerY });
   }
 
+  // MARK: Menus
+
   @Builder
   private SendActions() {
     Menu() {
-      MenuItem({ content: sessionStrings(this.strings.language).sendNow })
+      MenuItem({ content: this.supportsSteering
+        ? sessionStrings(this.strings.language).queueSteerAction
+        : sessionStrings(this.strings.language).sendNow })
         .enabled(this.online && this.canSend && !this.submitting && this.hasContent() && attachmentsReady(this.items))
         .onClick((): void => { void this.sendDraft('now'); });
       MenuItem({ content: this.strings.composerQueue })
@@ -269,85 +591,398 @@ export struct ComposerBar {
     }
   }
 
+  @Builder
+  private SuggestionMenu() {
+    Menu() {
+      MenuItem({ content: sessionStrings(this.strings.language).suggestionEditThis })
+        .onClick((): void => { this.acceptSuggestion(true); });
+      MenuItem({ content: sessionStrings(this.strings.language).suggestionSendNow })
+        .enabled(this.online && this.canSend && !this.submitting)
+        .onClick((): void => { void this.sendSuggestionNow(); });
+      MenuItem({ content: sessionStrings(this.strings.language).suggestionDismiss })
+        .onClick((): void => { this.dismissSuggestion(); });
+    }
+  }
+
+  // MARK: Floating Popups & Attached Tabs Above Composer
+
+  @Builder
+  private SlashPopup() {
+    Column({ space: 2 }) {
+      ForEach(this.matchingSlashCommands(), (cmd: SessionCommand) => {
+        Row({ space: 8 }) {
+          Text(`/${cmd.name}`)
+            .fontSize(scaledFont(13.5, this.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontFamily(MONO_FONT_FAMILY)
+            .fontColor(this.palette.ink);
+          if (cmd.description.length > 0) {
+            Text(cmd.description)
+              .fontSize(scaledFont(12.5, this.textSizeIndex))
+              .fontColor(this.palette.ink3)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1);
+          }
+        }
+        .width('100%')
+        .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+        .borderRadius(10)
+        .onClick((): void => {
+          const filled = `/${cmd.name} `;
+          this.onDraft(filled);
+          this.caret = filled.length;
+          setTimeout((): void => this.editor.caretPosition(filled.length), 0);
+        });
+      }, (cmd: SessionCommand): string => cmd.name);
+    }
+    .width('100%')
+    .padding(4)
+    .borderRadius(16)
+    .backgroundColor(this.palette.card)
+    .border({ width: 0.5, color: this.palette.line })
+    .shadow({ radius: 14, color: '#20000000', offsetY: -3 });
+  }
+
+  @Builder
+  private CacheExpiredPop() {
+    Row({ space: 10 }) {
+      KettuIcon({ icon: 'timer', iconSize: 15, tint: this.palette.warning });
+      Column({ space: 1 }) {
+        Text(sessionStrings(this.strings.language).cacheColdTitle)
+          .fontSize(scaledFont(12.5, this.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink);
+        Text(sessionStrings(this.strings.language).cacheColdBody.replace(
+          '{tokens}',
+          UsageFormat.count(this.cacheSnapshot().cachedContextTokens, this.strings.language),
+        ))
+          .fontSize(scaledFont(11.5, this.textSizeIndex))
+          .fontColor(this.palette.ink3)
+          .maxLines(2);
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1);
+      Stack() {
+        KettuIcon({ icon: 'close', iconSize: 13, tint: this.palette.ink3 });
+      }
+      .width(24)
+      .height(24)
+      .onClick((): void => {
+        const exp = this.cacheSnapshot().expiry?.expiresAt;
+        if (exp !== undefined && exp !== null) this.dismissedCacheExpiry = exp;
+      });
+    }
+    .width('100%')
+    .padding({ left: 12, right: 10, top: 8, bottom: 8 })
+    .borderRadius(14)
+    .backgroundColor(this.palette.warningTint)
+    .border({ width: 0.5, color: this.palette.line });
+  }
+
+  @Builder
+  private SwitchAgentTab() {
+    Row({ space: 8 }) {
+      AgentBubble({
+        agentId: this.switchingToAgentId,
+        agentName: this.switchingToAgentName || this.switchingToAgentId,
+        isDark: this.isDark,
+        bubbleColor: this.palette.card,
+        ink: this.palette.ink,
+        bubbleSize: 20,
+      });
+      Text(sessionStrings(this.strings.language).switchAgentTabTitle.replace(
+        '{agent}',
+        this.switchingToAgentName || this.switchingToAgentId,
+      ))
+        .fontSize(scaledFont(12.5, this.textSizeIndex))
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.palette.ink)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1);
+
+      Row({ space: 4 }) {
+        KettuIcon({
+          icon: this.switchSummarize ? 'check-circle' : 'compact',
+          iconSize: 13,
+          tint: this.switchSummarize ? this.palette.control : this.palette.ink3,
+        });
+        Text(sessionStrings(this.strings.language).switchAgentSummarize)
+          .fontSize(scaledFont(11.5, this.textSizeIndex))
+          .fontColor(this.switchSummarize ? this.palette.control : this.palette.ink3);
+      }
+      .padding({ left: 7, right: 7, top: 4, bottom: 4 })
+      .borderRadius(8)
+      .backgroundColor(this.switchSummarize ? this.palette.controlTint : this.palette.card)
+      .onClick((): void => this.onToggleSwitchSummarize());
+
+      Stack() {
+        KettuIcon({ icon: 'close', iconSize: 13, tint: this.palette.ink3 });
+      }
+      .width(24)
+      .height(24)
+      .onClick((): void => this.onCancelSwitchAgent());
+    }
+    .width('100%')
+    .padding({ left: 12, right: 8, top: 7, bottom: 7 })
+    .borderRadius({ topLeft: 16, topRight: 16 })
+    .backgroundColor(this.palette.subtle)
+    .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.line });
+  }
+
+  @Builder
+  private LimitSwitchTab() {
+    Row({ space: 8 }) {
+      KettuIcon({ icon: 'alert', iconSize: 14, tint: this.palette.att });
+      Text(sessionStrings(this.strings.language).limitTabPrompt)
+        .fontSize(scaledFont(12.5, this.textSizeIndex))
+        .fontColor(this.palette.ink2)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1);
+      Text(sessionStrings(this.strings.language).limitTabSwitch)
+        .fontSize(scaledFont(12.5, this.textSizeIndex))
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.palette.control)
+        .padding({ left: 6, right: 4, top: 3, bottom: 3 })
+        .onClick((): void => this.onCardToggle('model'));
+    }
+    .width('100%')
+    .padding({ left: 12, right: 10, top: 7, bottom: 7 })
+    .borderRadius({ topLeft: 16, topRight: 16 })
+    .backgroundColor(this.palette.attTint)
+    .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.attRing });
+  }
+
   build() {
     Column({ space: 0 }) {
-      if (this.draft.held.length > 0 || this.thread.queuedMessages.length > 0 || this.thread.queuePaused === true) {
-        Scroll() {
-          Column({ space: 4 }) {
-            if (this.thread.queuePaused === true) {
-              Row() {
-                Text(sessionStrings(this.strings.language).paused).fontColor(this.palette.ink3).layoutWeight(1);
-                Button(sessionStrings(this.strings.language).resume).height(30).fontSize(12)
-                  .fontColor(this.palette.control).backgroundColor(Color.Transparent).enabled(this.online)
-                  .onClick((): void => { void this.onResume(); });
-              }.width('100%');
-            }
-            Repeat<QueuedMessage>(this.thread.queuedMessages).each((item: RepeatItem<QueuedMessage>) => {
-              Row({ space: 8 }) {
-                KettuIcon({ icon: 'clock', iconSize: 14, tint: this.palette.ink3 });
-                Text(item.item.text).fontColor(this.palette.ink2).fontSize(scaledFont(13, this.textSizeIndex))
-                  .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1);
-                Button() { KettuIcon({ icon: 'send-up', iconSize: 16, tint: this.palette.control }); }
-                  .width(30).height(30).backgroundColor(Color.Transparent)
-                  .accessibilityText(sessionStrings(this.strings.language).sendNow)
-                  .enabled(this.online && this.queuedSend.length === 0 && item.item.sendable !== false)
-                  .onClick((): void => { void this.onQueue(item.item, 'sendNow'); });
-                Button() { KettuIcon({ icon: 'more', iconSize: 16, tint: this.palette.ink3 }); }
-                  .width(30).height(30).backgroundColor(Color.Transparent).enabled(this.online)
-                  .accessibilityText(sessionStrings(this.strings.language).more)
-                  .bindMenu([
-                    { value: sessionStrings(this.strings.language).edit, enabled: item.item.textOnly === true,
-                      action: (): void => { void this.onQueue(item.item, 'edit'); } },
-                    { value: sessionStrings(this.strings.language).remove,
-                      action: (): void => { void this.onQueue(item.item, 'remove'); } },
-                  ]);
-              }.width('100%').padding({ left: 12, right: 6 }).backgroundColor(this.palette.subtle).borderRadius(12);
-            }).key((item: QueuedMessage): string => `${item.id}:${item.sendable}:${item.textOnly}`);
-            Repeat<HeldMessage>(this.draft.held).each((item: RepeatItem<HeldMessage>) => {
-              Row({ space: 8 }) {
-                KettuIcon({ icon: 'clock', iconSize: 14, tint: this.palette.attDot });
-                Text(this.heldText(item.item)).fontColor(this.palette.ink2).fontSize(scaledFont(13, this.textSizeIndex))
-                  .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1);
-                Button() { KettuIcon({ icon: 'close', iconSize: 16, tint: this.palette.ink3 }); }
-                  .width(30).height(30).backgroundColor(Color.Transparent)
-                  .accessibilityText(sessionStrings(this.strings.language).remove)
-                  .onClick((): void => this.onRemoveHeld(item.item.id));
-              }.width('100%').padding({ left: 12, right: 6 }).backgroundColor(this.palette.subtle).borderRadius(12);
-            }).key((item: HeldMessage): string => item.id);
-          }.width('100%');
-        }.constraintSize({ maxHeight: 150 }).scrollBar(BarState.Off).margin({ bottom: 6 }).width('100%')
-          .padding({ left: 8, right: 8 });
+      // Inline `@` mention popup
+      if (this.activeMentionQuery !== null) {
+        Column() {
+          MentionList({
+            query: this.activeMentionQuery.query,
+            files: this.mentionFiles,
+            browserTabs: this.browserTabs,
+            terminals: this.sessionTerminals,
+            devices: this.sessionDevices,
+            pluginGroups: this.pluginMentionGroups,
+            searching: this.mentionSearching,
+            palette: this.palette,
+            language: this.strings.language,
+            textSizeIndex: this.textSizeIndex,
+            onPick: (payload: MentionPickPayload): void => this.handleMentionPick(payload),
+          });
+        }
+        .width('100%')
+        .padding({ left: 10, right: 10, bottom: 6 });
+      } else if (this.matchingSlashCommands().length > 0) {
+        Column() {
+          this.SlashPopup();
+        }
+        .width('100%')
+        .padding({ left: 10, right: 10, bottom: 6 });
       }
 
-      // The tray, as New session's: the field's card, and under it the computer and the project.
+      // Dismissible expired-cache notice while typing
+      if (this.shouldShowExpiredCachePop()) {
+        Column() {
+          this.CacheExpiredPop();
+        }
+        .width('100%')
+        .padding({ left: 10, right: 10, bottom: 6 });
+      }
+
+      // Desktop-aligned periscope message queue stack
+      ComposerQueue({
+        queuedMessages: this.thread.queuedMessages,
+        heldMessages: this.draft.held,
+        queuePaused: this.thread.queuePaused === true,
+        queuedSend: this.queuedSend,
+        online: this.online,
+        supportsSteering: this.supportsSteering,
+        palette: this.palette,
+        language: this.strings.language,
+        textSizeIndex: this.textSizeIndex,
+        onQueue: this.onQueue,
+        onRemoveHeld: this.onRemoveHeld,
+        onResume: this.onResume,
+      });
+
+      // Attached tabs above composer card (agent handover or reached limit)
+      if (this.switchingToAgentId.length > 0) {
+        Column() {
+          this.SwitchAgentTab();
+        }
+        .width('100%')
+        .padding({ left: 16, right: 16 });
+      } else if (this.limitReached && !this.running() && this.online) {
+        Column() {
+          this.LimitSwitchTab();
+        }
+        .width('100%')
+        .padding({ left: 16, right: 16 });
+      }
+
+      // Composer tray + card
       Column() {
         Column({ space: 0 }) {
+          // Rewound undo header (`Rewound N turns` + `Put back`)
+          if (this.thread.rewound !== undefined) {
+            Row({ space: 8 }) {
+              KettuIcon({ icon: 'undo', iconSize: 13, tint: this.palette.att });
+              Text(this.thread.rewound.turns === 1
+                ? sessionStrings(this.strings.language).rewoundBannerOne
+                : sessionStrings(this.strings.language).rewoundBannerMany.replace('{count}', String(this.thread.rewound.turns)))
+                .fontSize(scaledFont(12.5, this.textSizeIndex))
+                .fontColor(this.palette.ink2)
+                .layoutWeight(1);
+              if (this.rewindingPutBack) {
+                TurnDots({ phase: 'edit', color: this.palette.control, dotGridSize: 14 });
+              } else {
+                Text(sessionStrings(this.strings.language).putBackAction)
+                  .fontSize(scaledFont(12.5, this.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.control)
+                  .padding({ left: 8, right: 4, top: 3, bottom: 3 })
+                  .onClick((): void => { void this.handlePutBack(); });
+              }
+            }
+            .width('100%')
+            .padding({ left: 14, right: 12, top: 6, bottom: 7 })
+            .backgroundColor(this.palette.attTint);
+            Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
+          }
+
           if (this.items.length > 0) {
             AttachmentTray({
-              items: this.items, palette: this.palette, strings: this.strings, textSizeIndex: this.textSizeIndex,
+              items: this.items,
+              palette: this.palette,
+              strings: this.strings,
+              textSizeIndex: this.textSizeIndex,
               onRemoveAttachment: (key: string): void => this.onRemoveAttachment(key),
               onPasteAsText: (key: string): void => this.pasteAsText(key),
             });
           }
-          TextArea({ placeholder: this.placeholder(), text: this.draft.text, controller: this.editor })
-            .id('session-reply')
-            .fontSize(scaledFont(16, this.textSizeIndex))
-            .fontColor(this.palette.ink)
-            .placeholderColor(this.palette.faint)
-            .backgroundColor(Color.Transparent)
-            .constraintSize({ minHeight: 53, maxHeight: 160 })
-            .width('100%')
-            .padding({ left: 14, right: 14, bottom: 2 })
-            .onTouch((event: TouchEvent): void => this.touchEditor(event))
-            .onTextSelectionChange((_start: number, end: number): void => { this.caret = end; })
-            .onPaste((text: string, event: PasteEvent): void => this.pasteAttachment(text, event))
-            .onChange((text: string): void => this.onDraft(text));
-          if (this.offeredSuggestion() !== undefined) {
-            Text(sessionStrings(this.strings.language).swipeSuggestion)
-              .fontSize(scaledFont(12, this.textSizeIndex)).fontColor(this.palette.ink3)
-              .width('100%').textAlign(TextAlign.End).padding({ left: 14, right: 14, bottom: 4 })
-              .onTouch((event: TouchEvent): void => this.touchEditor(event));
+
+          // Pending ContentRef chips (@page:, @terminal, @device, @plugin) & inline GitHub PR/Issue chips
+          if (this.pendingRefs.length > 0 || this.composerLinkChips().length > 0) {
+            Scroll() {
+              Row({ space: 6 }) {
+                ForEach(this.pendingRefs, (ref: ContentRefItem) => {
+                  Row({ space: 5 }) {
+                    KettuIcon({
+                      icon: ref.kind === 'page' ? 'browser' : ref.kind === 'terminal' ? 'terminal' :
+                        ref.kind === 'device' ? 'phone' : 'plug',
+                      iconSize: 12,
+                      tint: this.palette.control,
+                    });
+                    Text(ref.name)
+                      .fontSize(scaledFont(11.5, this.textSizeIndex))
+                      .fontColor(this.palette.ink)
+                      .maxLines(1)
+                      .constraintSize({ maxWidth: 140 })
+                      .textOverflow({ overflow: TextOverflow.Ellipsis });
+                    KettuIcon({ icon: 'close', iconSize: 10, tint: this.palette.ink3 })
+                      .onClick((): void => this.removePendingRef(this.refKey(ref)));
+                  }
+                  .padding({ left: 8, right: 7, top: 4, bottom: 4 })
+                  .borderRadius(9)
+                  .backgroundColor(this.palette.controlTint);
+                }, (ref: ContentRefItem): string => this.refKey(ref));
+
+                ForEach(this.composerLinkChips(), (chip: ComposerLinkChip) => {
+                  Row({ space: 4 }) {
+                    KettuIcon({
+                      icon: chip.kind === 'github_pr' ? 'pr' : 'github',
+                      iconSize: 12,
+                      tint: this.palette.ink2,
+                    });
+                    Text(chip.label)
+                      .fontSize(scaledFont(11.5, this.textSizeIndex))
+                      .fontFamily(MONO_FONT_FAMILY)
+                      .fontColor(this.palette.ink2)
+                      .maxLines(1);
+                  }
+                  .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+                  .borderRadius(9)
+                  .backgroundColor(this.palette.subtle)
+                  .border({ width: 0.5, color: this.palette.line });
+                }, (chip: ComposerLinkChip): string => chip.id);
+              }
+              .padding({ left: 12, right: 12, top: 4, bottom: 4 });
+            }
+            .scrollable(ScrollDirection.Horizontal)
+            .scrollBar(BarState.Off)
+            .width('100%');
           }
+
+          // TextArea + Plan B1 inline suggestion overlay (`→|` bordered pill, zero "Tab" text)
+          Stack({ alignContent: Alignment.TopStart }) {
+            TextArea({ placeholder: this.placeholder(), text: this.draft.text, controller: this.editor })
+              .id('session-reply')
+              .fontSize(scaledFont(16, this.textSizeIndex))
+              .fontColor(this.palette.ink)
+              .placeholderColor(this.palette.faint)
+              .backgroundColor(Color.Transparent)
+              .enterKeyType(this.returnToSend ? EnterKeyType.Send : EnterKeyType.NewLine)
+              .constraintSize({ minHeight: 53, maxHeight: 160 })
+              .width('100%')
+              .padding({ left: 14, right: 14, bottom: 2 })
+              .onFocus((): void => { this.editorFocused = true; })
+              .onBlur((): void => { this.editorFocused = false; })
+              .onTouch((event: TouchEvent): void => this.touchEditor(event))
+              .onKeyEvent((event: KeyEvent): void => this.handleKeyEvent(event))
+              .onSubmit((): void => {
+                if (this.returnToSend && !this.submitting) {
+                  void this.submit();
+                }
+              })
+              .onTextSelectionChange((_start: number, end: number): void => {
+                this.caret = end;
+                const mq = mentionQueryAt(this.draft.text, Math.min(end, this.draft.text.length));
+                const prevQuery = this.activeMentionQuery?.query ?? null;
+                const nextQuery = mq !== null ? mq.query : null;
+                this.activeMentionQuery = mq;
+                if (prevQuery !== nextQuery) this.onMentionQueryChange(nextQuery);
+              })
+              .onPaste((text: string, event: PasteEvent): void => this.pasteAttachment(text, event))
+              .onChange((text: string): void => this.updateDraft(text));
+
+            if (this.rawSuggestion() !== undefined) {
+              Row({ space: 8 }) {
+                Text(this.suggestionPreview())
+                  .fontSize(scaledFont(16, this.textSizeIndex))
+                  .lineHeight(scaledFont(22, this.textSizeIndex))
+                  .fontColor(this.palette.faint)
+                  .maxLines(3)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .layoutWeight(1)
+                  .hitTestBehavior(HitTestMode.None);
+
+                // Plan B1 trailing 28×22vp bordered pill containing `→|` (`arrow-right-to-line`), no "Tab" text!
+                Stack({ alignContent: Alignment.Center }) {
+                  KettuIcon({ icon: 'arrow-right-to-line', iconSize: 13, tint: this.palette.ink3 });
+                }
+                .width(28)
+                .height(22)
+                .borderRadius(7.5)
+                .backgroundColor(this.palette.card)
+                .border({ width: 0.75, color: this.palette.lineStrong })
+                .responseRegion({ x: -8, y: -8, width: 44, height: 38 })
+                .accessibilityText(sessionStrings(this.strings.language).suggestionEditThis)
+                .onClick((): void => { this.acceptSuggestion(true); })
+                .bindContextMenu(this.SuggestionMenu, ResponseType.LongPress);
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Bottom)
+              .padding({ left: 16, right: 14, top: 9, bottom: 8 })
+              .hitTestBehavior(HitTestMode.Transparent);
+            }
+          }
+          .width('100%');
+
+          // Bottom controls row inside composer card
           Row({ space: 4 }) {
             this.AttachButton();
             this.ModeChip();
@@ -370,31 +1005,33 @@ export struct ComposerBar {
               });
             }
             Row() {
-              // Drawn inline, not as a struct with props: state read here re-renders with the
-              // draft, while method-call arguments into a child component freeze at first render.
               Stack({ alignContent: Alignment.Center }) {
                 if (this.submitting) {
-                  LoadingProgress()
-                    .width(18)
-                    .height(18)
-                    .color(this.palette.ink3);
+                  TurnDots({ phase: 'chase', color: this.palette.ink3, dotGridSize: 16 });
                 } else {
                   KettuIcon({
-                    icon: this.controls().action === 'stop' ? 'stop' : this.controls().action === 'queue' ? 'clock' : 'send-up',
+                    icon: this.controls().action === 'stop' ? 'stop' :
+                      this.controls().action === 'queue' ? 'clock' : 'send-up',
                     iconSize: this.controls().action === 'stop' ? 15 : 17,
-                    tint: this.controls().enabled && this.controls().action !== 'stop' ? this.palette.primaryInk : this.palette.threadFaint,
+                    tint: (this.controls().enabled || (this.switchingToAgentId.length > 0 && this.hasContent() && this.online)) &&
+                      this.controls().action !== 'stop'
+                      ? this.palette.primaryInk : this.palette.threadFaint,
                   });
                 }
               }
               .width(34)
               .height(34)
               .borderRadius(17)
-              .backgroundColor(this.controls().enabled && this.controls().action !== 'stop' ? this.palette.primaryBg : this.palette.selected);
+              .backgroundColor(
+                (this.controls().enabled || (this.switchingToAgentId.length > 0 && this.hasContent() && this.online)) &&
+                this.controls().action !== 'stop'
+                  ? this.palette.primaryBg : this.palette.selected,
+              );
             }
-            .onClick(() => {
+            .onClick((): void => {
               if (!this.submitting) void this.submit();
             })
-            .enabled(this.controls().enabled && !this.submitting)
+            .enabled((this.controls().enabled || (this.switchingToAgentId.length > 0 && this.hasContent() && this.online)) && !this.submitting)
             .accessibilityText(this.actionLabel())
             .bindContextMenu(this.SendActions, ResponseType.LongPress);
           }
@@ -406,103 +1043,133 @@ export struct ComposerBar {
           });
         }
         .width('100%')
-        .padding({ top: 7 })
+        .padding({ top: this.thread.rewound !== undefined ? 0 : 7 })
         .backgroundColor(this.palette.card)
         .borderRadius(25)
         .border({ width: 0.5, color: this.palette.line })
         .shadow({ radius: 6, color: '#12000000', offsetY: 2 })
         .clip(true);
 
-        Row({ space: 10 }) {
-          Row({ space: 6 }) {
-            Stack({ alignContent: Alignment.BottomEnd }) {
-              KettuIcon({ icon: this.host?.platform === 'win32' ? 'windows' : 'computer', iconSize: 13, tint: this.palette.ink3 });
-              ConnectionMark({ signal: this.host?.signal ?? (this.online ? 'connected' : 'offline'), palette: this.palette, dotSize: 5 });
-            }
-            Text(this.session.hostName)
-              .fontSize(scaledFont(12.5, this.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink2)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .constraintSize({ maxWidth: this.hasPlanLimit() ? 70 : 90 });
-          }
-          .flexShrink(0)
-          .onAreaChange((_old: Area, next: Area): void => {
-            this.trayItemY = Number(next.globalPosition.y);
-            this.measure();
-          });
-          Row({ space: 6 }) {
-            ProjectFolderMark({ markSize: 15 });
-            Text(this.session.projectName)
-              .fontSize(scaledFont(12.5, this.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink2)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .layoutWeight(1);
-          }
-          .layoutWeight(1)
-          .clip(true);
-          if (!this.online && this.canSend) {
-            Text(sessionStrings(this.strings.language).whenConnected)
-              .fontSize(scaledFont(12.5, this.textSizeIndex))
-              .fontColor(this.palette.ink3)
-              .maxLines(1)
-              .flexShrink(0);
-          } else if (this.hasPlanLimit() || this.hasContext()) {
-            Row({ space: 10 }) {
-              if (this.hasPlanLimit()) {
-                Row({ space: 5 }) {
-                  LimitRing({
-                    percent: this.limitReached ? 100 : this.limitPercent,
-                    level: this.limitLevel,
-                    ringSize: 16,
-                    strokeWidth: 2.5,
-                    palette: this.palette,
-                  });
-                  Text(`${this.limitPercent}%`)
-                    .fontSize(scaledFont(12.5, this.textSizeIndex))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.ink2)
-                    .maxLines(1);
-                }
-                .constraintSize({ minHeight: 34 })
-                .alignItems(VerticalAlign.Center)
-                .accessibilityGroup(true)
-                .accessibilityText(this.limitLabel.length > 0 ? `${this.limitLabel} ${this.limitPercent}%` : `${this.limitPercent}%`)
-                .onClick(() => this.onOpenInfo());
+        // Keyboard-aware tray folding: fold host/project tray row while editor is focused
+        if (!this.editorFocused) {
+          Row({ space: 8 }) {
+            Row({ space: 6 }) {
+              Stack({ alignContent: Alignment.BottomEnd }) {
+                KettuIcon({ icon: this.host?.platform === 'win32' ? 'windows' : 'computer', iconSize: 13, tint: this.palette.ink3 });
+                ConnectionMark({ signal: this.host?.signal ?? (this.online ? 'connected' : 'offline'), palette: this.palette, dotSize: 5 });
               }
-              if (this.hasContext()) {
-                Row({ space: 5 }) {
-                  ContextPie({
-                    share: this.contextShare(),
-                    pieSize: 16,
-                    palette: this.palette,
-                  });
-                  Text(this.contextPending() ? '—' : `${Math.round(this.contextShare() * 100)}%`)
-                    .fontSize(scaledFont(12.5, this.textSizeIndex))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.ink2)
-                    .maxLines(1);
-                }
-                .constraintSize({ minHeight: 34 })
-                .alignItems(VerticalAlign.Center)
-                .accessibilityGroup(true)
-                .accessibilityText(this.contextPending()
-                  ? sessionStrings(this.strings.language).session
-                  : `${Math.round(this.contextShare() * 100)}%`)
-                .onClick(() => this.onOpenInfo());
-              }
+              Text(this.session.hostName)
+                .fontSize(scaledFont(12.5, this.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink2)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .constraintSize({ maxWidth: this.hasPlanLimit() ? 64 : 86 });
             }
             .flexShrink(0)
-            .opacity(this.online ? 1 : 0.45);
+            .onAreaChange((_old: Area, next: Area): void => {
+              this.trayItemY = Number(next.globalPosition.y);
+              this.measure();
+            });
+            Row({ space: 6 }) {
+              ProjectFolderMark({ markSize: 15 });
+              Text(this.session.projectName)
+                .fontSize(scaledFont(12.5, this.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink2)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .layoutWeight(1);
+            }
+            .layoutWeight(1)
+            .clip(true);
+
+            if (!this.online && this.canSend) {
+              Text(sessionStrings(this.strings.language).whenConnected)
+                .fontSize(scaledFont(12.5, this.textSizeIndex))
+                .fontColor(this.palette.ink3)
+                .maxLines(1)
+                .flexShrink(0);
+            } else if (this.hasPlanLimit() || this.hasContext() || this.currentCachePhase() !== null) {
+              Row({ space: 8 }) {
+                // Prompt cache tray indicator (warm/ending countdown or cold dot)
+                if (this.currentCachePhase() !== null) {
+                  Row({ space: 3 }) {
+                    KettuIcon({
+                      icon: 'timer',
+                      iconSize: 13,
+                      tint: this.currentCachePhase() === 'warm'
+                        ? this.palette.ok
+                        : this.currentCachePhase() === 'ending'
+                          ? this.palette.att
+                          : this.palette.warning,
+                    });
+                    if (this.currentCachePhase() !== 'expired') {
+                      Text(this.cacheCountdownText())
+                        .fontSize(scaledFont(11.5, this.textSizeIndex))
+                        .fontFamily(MONO_FONT_FAMILY)
+                        .fontColor(this.palette.ink3)
+                        .maxLines(1);
+                    }
+                  }
+                  .constraintSize({ minHeight: 34 })
+                  .alignItems(VerticalAlign.Center)
+                  .onClick((): void => this.onOpenInfo());
+                }
+
+                if (this.hasPlanLimit()) {
+                  Row({ space: 5 }) {
+                    LimitRing({
+                      percent: this.limitReached ? 100 : this.limitPercent,
+                      level: this.limitLevel,
+                      showRemaining: this.planLimitDisplayMode === 'left',
+                      ringSize: 16,
+                      strokeWidth: 2.5,
+                      palette: this.palette,
+                    });
+                    Text(this.shownLimitText())
+                      .fontSize(scaledFont(12.5, this.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.ink2)
+                      .maxLines(1);
+                  }
+                  .constraintSize({ minHeight: 34 })
+                  .alignItems(VerticalAlign.Center)
+                  .accessibilityGroup(true)
+                  .accessibilityText(this.limitLabel.length > 0 ? `${this.limitLabel} ${this.shownLimitText()}` : this.shownLimitText())
+                  .onClick((): void => this.onOpenInfo());
+                }
+                if (this.hasContext()) {
+                  Row({ space: 5 }) {
+                    ContextPie({
+                      share: this.contextShare(),
+                      pieSize: 16,
+                      palette: this.palette,
+                    });
+                    Text(this.contextPending() ? '—' : `${Math.round(this.contextShare() * 100)}%`)
+                      .fontSize(scaledFont(12.5, this.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.ink2)
+                      .maxLines(1);
+                  }
+                  .constraintSize({ minHeight: 34 })
+                  .alignItems(VerticalAlign.Center)
+                  .accessibilityGroup(true)
+                  .accessibilityText(this.contextPending()
+                    ? sessionStrings(this.strings.language).session
+                    : `${Math.round(this.contextShare() * 100)}%`)
+                  .onClick((): void => this.onOpenInfo());
+                }
+              }
+              .flexShrink(0)
+              .opacity(this.online ? 1 : 0.45);
+            }
           }
+          .width('100%')
+          .constraintSize({ minHeight: 34 })
+          .padding({ left: 18, right: 18 })
+          .alignItems(VerticalAlign.Center);
         }
-        .width('100%')
-        .constraintSize({ minHeight: 34 })
-        .padding({ left: 18, right: 18 })
-        .alignItems(VerticalAlign.Center);
       }
       .width('100%')
       .padding({ left: 8, right: 8, bottom: 2 })
@@ -529,7 +1196,7 @@ export struct ComposerBar {
     .justifyContent(FlexAlign.Center)
     .borderRadius(10)
     .backgroundColor(this.openCard === 'commands' ? this.palette.subtle : Color.Transparent)
-    .onClick(() => this.onCardToggle('commands'))
+    .onClick((): void => this.onCardToggle('commands'))
     .accessibilityText(sessionStrings(this.strings.language).addAttachment);
   }
 
@@ -554,7 +1221,7 @@ export struct ComposerBar {
       .padding({ left: 4, right: 4 })
       .borderRadius(10)
       .backgroundColor(this.openCard === 'mode' ? this.palette.subtle : Color.Transparent)
-      .onClick(() => this.onCardToggle('mode'))
+      .onClick((): void => this.onCardToggle('mode'))
       .accessibilityText(sessionStrings(this.strings.language).mode);
     }
   }
@@ -604,7 +1271,7 @@ export struct ComposerBar {
     .borderRadius(10)
     .clip(true)
     .backgroundColor(this.openCard === 'model' ? this.palette.subtle : Color.Transparent)
-    .onClick(() => this.onCardToggle('model'))
+    .onClick((): void => this.onCardToggle('model'))
     .accessibilityText(sessionStrings(this.strings.language).model);
   }
 }

@@ -528,6 +528,29 @@ export interface KettuStrings {
   discExpiresInMinSec: string;
   discExpiresInSec: string;
   discExpired: string;
+  // Input preferences (device-local), What's New, Plan limits display, Star, Host settings
+  youInput: string;
+  inputReturnToSend: string;
+  inputReturnToSendNote: string;
+  inputWhileRunningHeader: string;
+  inputModeQueue: string;
+  inputModeQueueSub: string;
+  inputModeSteer: string;
+  inputModeSteerSub: string;
+  inputDeviceLocalFooter: string;
+  youPlanLimitDisplay: string;
+  planLimitUsed: string;
+  planLimitLeft: string;
+  whatsNewThisVersion: string;
+  whatsNewEveryRelease: string;
+  starViaAccount: string;
+  starStarring: string;
+  starThanks: string;
+  starQuietPrompt: string;
+  hostPromptSuggestions: string;
+  hostPromptSuggestionsSub: string;
+  hostCloudOffBadge: string;
+  hostCloudOffNote: string;
 }
 
 const EN_STRINGS: KettuStrings = {
@@ -1040,6 +1063,28 @@ const EN_STRINGS: KettuStrings = {
   discExpiresInMinSec: '{min}m {sec}s left',
   discExpiresInSec: '{sec}s left',
   discExpired: 'Expired',
+  youInput: 'Input',
+  inputReturnToSend: 'Return sends',
+  inputReturnToSendNote: 'Shift + Return inserts a new line on hardware keyboards.',
+  inputWhileRunningHeader: 'While a turn is running',
+  inputModeQueue: 'Queue',
+  inputModeQueueSub: 'Holds your message until the current turn finishes.',
+  inputModeSteer: 'Send now',
+  inputModeSteerSub: 'Guides the running turn when the agent supports steering, or stops and sends.',
+  inputDeviceLocalFooter: 'Saved on this device only. Long-press the Send button in a session to flip between Queue and Send now for one message.',
+  youPlanLimitDisplay: 'Plan limits',
+  planLimitUsed: 'Used',
+  planLimitLeft: 'Left',
+  whatsNewThisVersion: 'this version',
+  whatsNewEveryRelease: 'Every release on GitHub',
+  starViaAccount: 'via @{account}',
+  starStarring: 'Starring…',
+  starThanks: 'Starred — thank you!',
+  starQuietPrompt: 'Enjoying Kettu? Star it on GitHub',
+  hostPromptSuggestions: 'Prompt suggestions',
+  hostPromptSuggestionsSub: 'Suggest a likely follow-up in the empty composer after a turn.',
+  hostCloudOffBadge: 'Cloud off',
+  hostCloudOffNote: 'Kettu Cloud is turned off on this computer. Reports save locally and cloud sharing is disabled.',
 };
 
 const ZH_STRINGS: KettuStrings = {
@@ -1549,6 +1594,28 @@ const ZH_STRINGS: KettuStrings = {
   discExpiresInMinSec: '剩余 {min} 分 {sec} 秒',
   discExpiresInSec: '剩余 {sec} 秒',
   discExpired: '已过期',
+  youInput: '输入',
+  inputReturnToSend: '按回车发送',
+  inputReturnToSendNote: '连接外接键盘时，按 Shift + 回车换行。',
+  inputWhileRunningHeader: '正在回复时发送',
+  inputModeQueue: '加入队列',
+  inputModeQueueSub: '先排队，等当前这轮回复完成后再发。',
+  inputModeSteer: '立即发送',
+  inputModeSteerSub: '智能体支持引导时直接并入本轮，否则停止当前轮次并发送。',
+  inputDeviceLocalFooter: '仅保存在这台设备上。在会话中长按发送按钮，可临时切换本次的发送方式。',
+  youPlanLimitDisplay: '套餐额度显示',
+  planLimitUsed: '已用',
+  planLimitLeft: '剩余',
+  whatsNewThisVersion: '当前版本',
+  whatsNewEveryRelease: '在 GitHub 查看全部版本',
+  starViaAccount: '通过 @{account}',
+  starStarring: '正在点 Star…',
+  starThanks: '已点 Star，感谢支持！',
+  starQuietPrompt: '喜欢 Kettu？在 GitHub 点一颗 Star',
+  hostPromptSuggestions: '下一条消息建议',
+  hostPromptSuggestionsSub: '每轮结束后，在空输入框里给出可能要发的下一条消息。',
+  hostCloudOffBadge: '云服务已关闭',
+  hostCloudOffNote: '这台电脑关闭了 Kettu 云服务：问题报告仅保存在本地，不启用云端分享。',
 };
 
 export function stringsFor(lang: AppLanguage): KettuStrings {

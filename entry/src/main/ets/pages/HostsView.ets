@@ -926,6 +926,63 @@ export struct HostsView {
               });
 
               Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 50 });
+
+              Row({ space: 12 }) {
+                Stack() {
+                  KettuIcon({ icon: 'sparkles', iconSize: 19, tint: this.palette.iconInk });
+                }
+                .width(24);
+                Column({ space: 2 }) {
+                  Text(this.strings.hostPromptSuggestions)
+                    .fontSize(scaledFont(15.5, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink);
+                  Text(this.strings.hostPromptSuggestionsSub)
+                    .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                    .lineHeight(scaledFont(17, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink3);
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1);
+                Toggle({
+                  type: ToggleType.Switch,
+                  isOn: this.store.hostPromptSuggestionsEnabled(this.inspectedHost()!.id),
+                })
+                  .selectedColor(this.palette.switchOn)
+                  .onChange((on: boolean) => {
+                    const target = this.inspectedHost();
+                    if (target !== undefined) {
+                      void this.store.setHostPromptSuggestions(target.id, on);
+                    }
+                  });
+              }
+              .width('100%')
+              .padding({ left: 14, right: 14, top: 12, bottom: 12 });
+
+              if (!this.store.isHostCloudEnabled(this.inspectedHost()!.id)) {
+                Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 50 });
+                Row({ space: 12 }) {
+                  Stack() {
+                    KettuIcon({ icon: 'shield', iconSize: 19, tint: this.palette.ink3 });
+                  }
+                  .width(24);
+                  Column({ space: 2 }) {
+                    Text(this.strings.hostCloudOffBadge)
+                      .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.ink2);
+                    Text(this.strings.hostCloudOffNote)
+                      .fontSize(scaledFont(12, this.store.textSizeIndex))
+                      .lineHeight(scaledFont(16.5, this.store.textSizeIndex))
+                      .fontColor(this.palette.ink3);
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1);
+                }
+                .width('100%')
+                .padding({ left: 14, right: 14, top: 11, bottom: 11 });
+              }
+
+              Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 50 });
             }
 
             Row({ space: 12 }) {

@@ -23,6 +23,7 @@ import { scaledFont } from '../theme/Typography';
 import { BotAvatarView } from './BotAvatarView';
 import { BotRequestStatusPill, BotSourceBadge } from './BotBadges';
 import { KettuIcon } from './KettuIcon';
+import { TurnDots } from './TurnDots';
 import { RequestWaitingFooter } from './RequestCardParts';
 
 @Component
@@ -381,7 +382,7 @@ export struct BotDispatchCard {
           if (this.canDetach()) {
             Row({ space: 5 }) {
               if (this.busyAction === 'detach') {
-                LoadingProgress().width(13).height(13).color(this.palette.ink2);
+                TurnDots({ phase: 'chase', color: this.palette.ink2, dotGridSize: 13 });
               } else {
                 KettuIcon({ icon: 'unlink', iconSize: 13, tint: this.palette.ink2 });
               }
@@ -405,7 +406,7 @@ export struct BotDispatchCard {
           if (this.canRetry()) {
             Row({ space: 5 }) {
               if (this.busyAction === 'retry') {
-                LoadingProgress().width(13).height(13).color(this.palette.primaryInk);
+                TurnDots({ phase: 'chase', color: this.palette.primaryInk, dotGridSize: 13 });
               } else {
                 KettuIcon({
                   icon: this.status() === 'waiting_host' ? 'play' : 'refresh',

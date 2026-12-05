@@ -203,6 +203,68 @@ interface SessionStrings {
   sideChatNoOtherAgent: string;
   sideChatAnswerWith: string;
   sideChatAskWith: string;
+  // Plan B1 suggestion, Rewind / Edit from here, Put back, Takeover, Switch agent, ChangesCard, Mentions, Cache, Outline, Queue
+  suggestionEditThis: string;
+  suggestionSendNow: string;
+  suggestionDismiss: string;
+  editFromHereAction: string;
+  editFromHereTitle: string;
+  editFromHereTurnsOne: string;
+  editFromHereTurnsMany: string;
+  editFromHereStopsTurn: string;
+  editFromHereStopsTasksOne: string;
+  editFromHereStopsTasksMany: string;
+  editFromHereFilesRevertOne: string;
+  editFromHereFilesRevertMany: string;
+  editFromHereFilesStayOne: string;
+  editFromHereFilesStayMany: string;
+  editFromHereCommandsStay: string;
+  editFromHereCacheWarm: string;
+  editFromHereCacheExpired: string;
+  editFromHereConfirm: string;
+  rewoundBannerOne: string;
+  rewoundBannerMany: string;
+  putBackAction: string;
+  takeoverLineOne: string;
+  takeoverLineMany: string;
+  takeoverShowCarried: string;
+  takeoverShowLess: string;
+  takeoverSummarized: string;
+  takeoverOmitted: string;
+  switchAgentAction: string;
+  switchAgentTabTitle: string;
+  switchAgentSummarize: string;
+  changesOneFile: string;
+  changesManyFiles: string;
+  changesShowMore: string;
+  changesShowLess: string;
+  queueCountHeader: string;
+  queueCollapse: string;
+  queuePausedBadge: string;
+  queueResume: string;
+  queueSendNowAction: string;
+  queueSteerAction: string;
+  queueEditAction: string;
+  queueRemoveAction: string;
+  mentionFilesHeader: string;
+  mentionBrowserTabsHeader: string;
+  mentionInSessionHeader: string;
+  mentionUsedHeader: string;
+  mentionEmpty: string;
+  mentionSearching: string;
+  cacheColdTitle: string;
+  cacheColdBody: string;
+  cacheWarmLabel: string;
+  cacheExpiredLabel: string;
+  outlineTitle: string;
+  outlineTurnNumber: string;
+  browserTabsSection: string;
+  browserTabActive: string;
+  browserTabAgent: string;
+  limitTabPrompt: string;
+  limitTabSwitch: string;
+  saveLocallyOnly: string;
+  reportSaveLocalNote: string;
 }
 
 const EN: SessionStrings = {
@@ -310,6 +372,67 @@ const EN: SessionStrings = {
   sideChatUnsupportedBody: 'It has no side question or fork of its own. Another agent on {host} can answer from a copy of the conversation.',
   sideChatNoOtherAgent: 'No other agent on this computer can answer.',
   sideChatAnswerWith: 'Answer with', sideChatAskWith: 'Ask with {agent}',
+  suggestionEditThis: 'Edit this',
+  suggestionSendNow: 'Send now',
+  suggestionDismiss: 'Dismiss suggestion',
+  editFromHereAction: 'Edit from here',
+  editFromHereTitle: 'Edit from here?',
+  editFromHereTurnsOne: '1 turn will be set aside until you send or put it back.',
+  editFromHereTurnsMany: '{count} turns will be set aside until you send or put them back.',
+  editFromHereStopsTurn: 'Stops the running turn.',
+  editFromHereStopsTasksOne: 'Stops 1 background task.',
+  editFromHereStopsTasksMany: 'Stops {count} background tasks.',
+  editFromHereFilesRevertOne: '1 changed file on disk will be reverted.',
+  editFromHereFilesRevertMany: '{count} changed files on disk will be reverted.',
+  editFromHereFilesStayOne: '1 changed file on disk stays as it is.',
+  editFromHereFilesStayMany: '{count} changed files on disk stay as they are.',
+  editFromHereCommandsStay: 'Shell commands already run cannot be undone.',
+  editFromHereCacheWarm: 'Prompt cache stays warm up to this point.',
+  editFromHereCacheExpired: 'Prompt cache has expired; next send re-reads ~{tokens} tokens.',
+  editFromHereConfirm: 'Edit',
+  rewoundBannerOne: 'Rewound 1 turn',
+  rewoundBannerMany: 'Rewound {count} turns',
+  putBackAction: 'Put back',
+  takeoverLineOne: '{agent} took over · with 1 earlier turn',
+  takeoverLineMany: '{agent} took over · with {count} earlier turns',
+  takeoverShowCarried: 'Show all it was given',
+  takeoverShowLess: 'Show less',
+  takeoverSummarized: 'Summarized earlier context',
+  takeoverOmitted: '{count} older turns omitted',
+  switchAgentAction: 'Switch agent…',
+  switchAgentTabTitle: 'Hand over to {agent}',
+  switchAgentSummarize: 'Summarize first',
+  changesOneFile: '1 file changed',
+  changesManyFiles: '{count} files changed',
+  changesShowMore: 'Show {count} more files',
+  changesShowLess: 'Show less',
+  queueCountHeader: '{count} queued',
+  queueCollapse: 'Collapse',
+  queuePausedBadge: 'Paused',
+  queueResume: 'Resume',
+  queueSendNowAction: 'Send now',
+  queueSteerAction: 'Steer now',
+  queueEditAction: 'Edit',
+  queueRemoveAction: 'Remove',
+  mentionFilesHeader: 'Files',
+  mentionBrowserTabsHeader: 'Browser tabs',
+  mentionInSessionHeader: 'In this session',
+  mentionUsedHeader: 'Recently used',
+  mentionEmpty: 'No matches',
+  mentionSearching: 'Searching…',
+  cacheColdTitle: 'Prompt cache expired',
+  cacheColdBody: 'The cached prefix timed out. Your next turn will re-read ~{tokens} tokens.',
+  cacheWarmLabel: 'Cache {time}',
+  cacheExpiredLabel: 'Cache cold',
+  outlineTitle: 'Conversation outline',
+  outlineTurnNumber: 'Turn {n}',
+  browserTabsSection: 'Browser tabs',
+  browserTabActive: 'Active',
+  browserTabAgent: 'Opened by agent',
+  limitTabPrompt: 'Carry on with another model or agent',
+  limitTabSwitch: 'Switch…',
+  saveLocallyOnly: 'Save on {host}',
+  reportSaveLocalNote: 'Kettu Cloud is turned off on {host}. This report will be saved locally without uploading.',
 };
 
 const ZH: SessionStrings = {
@@ -416,6 +539,67 @@ const ZH: SessionStrings = {
   sideChatUnsupportedBody: '它暂不支持原生侧聊或分支。{host} 上的其他智能体可以根据对话副本回答。',
   sideChatNoOtherAgent: '这台电脑上没有其他可以回答的智能体。',
   sideChatAnswerWith: '使用此智能体回答', sideChatAskWith: '使用 {agent} 提问',
+  suggestionEditThis: '编辑这条建议',
+  suggestionSendNow: '立即发送',
+  suggestionDismiss: '隐藏建议',
+  editFromHereAction: '从这里重编',
+  editFromHereTitle: '从这里重新编辑？',
+  editFromHereTurnsOne: '将暂存这 1 轮对话，发送新消息前随时可放回。',
+  editFromHereTurnsMany: '将暂存这 {count} 轮对话，发送新消息前随时可放回。',
+  editFromHereStopsTurn: '会停止当前正在进行的回复。',
+  editFromHereStopsTasksOne: '会停止 1 个后台任务。',
+  editFromHereStopsTasksMany: '会停止 {count} 个后台任务。',
+  editFromHereFilesRevertOne: '磁盘上 1 个改动过的文件将被还原。',
+  editFromHereFilesRevertMany: '磁盘上 {count} 个改动过的文件将被还原。',
+  editFromHereFilesStayOne: '磁盘上 1 个改动过的文件会保持现状。',
+  editFromHereFilesStayMany: '磁盘上 {count} 个改动过的文件会保持现状。',
+  editFromHereCommandsStay: '已经执行过的终端命令不会撤销。',
+  editFromHereCacheWarm: '到这一步为止的提示词缓存仍然有效。',
+  editFromHereCacheExpired: '提示词缓存已过期，下次发送会重新读取约 {tokens} tokens。',
+  editFromHereConfirm: '重编',
+  rewoundBannerOne: '已回退 1 轮',
+  rewoundBannerMany: '已回退 {count} 轮',
+  putBackAction: '放回原处',
+  takeoverLineOne: '{agent} 接手继续 · 附带 1 轮前文',
+  takeoverLineMany: '{agent} 接手继续 · 附带 {count} 轮前文',
+  takeoverShowCarried: '查看交接的全部上下文',
+  takeoverShowLess: '收起',
+  takeoverSummarized: '已总结早期上下文',
+  takeoverOmitted: '省略了更早的 {count} 轮',
+  switchAgentAction: '换智能体接手…',
+  switchAgentTabTitle: '交接给 {agent}',
+  switchAgentSummarize: '先总结前文',
+  changesOneFile: '改动了 1 个文件',
+  changesManyFiles: '改动了 {count} 个文件',
+  changesShowMore: '展开另外 {count} 个文件',
+  changesShowLess: '收起',
+  queueCountHeader: '{count} 条排队中',
+  queueCollapse: '收起',
+  queuePausedBadge: '已暂停',
+  queueResume: '继续发送',
+  queueSendNowAction: '立即发送',
+  queueSteerAction: '立即引导',
+  queueEditAction: '编辑',
+  queueRemoveAction: '移出队列',
+  mentionFilesHeader: '项目文件',
+  mentionBrowserTabsHeader: '浏览器标签页',
+  mentionInSessionHeader: '当前会话',
+  mentionUsedHeader: '最近引用',
+  mentionEmpty: '没有匹配项',
+  mentionSearching: '搜索中…',
+  cacheColdTitle: '提示词缓存已过期',
+  cacheColdBody: '缓存前缀已失效，下一轮发送将重新读取约 {tokens} tokens。',
+  cacheWarmLabel: '缓存 {time}',
+  cacheExpiredLabel: '缓存已冷',
+  outlineTitle: '对话大纲',
+  outlineTurnNumber: '第 {n} 轮',
+  browserTabsSection: '浏览器标签页',
+  browserTabActive: '当前页',
+  browserTabAgent: '由智能体打开',
+  limitTabPrompt: '切换其他模型或智能体继续',
+  limitTabSwitch: '切换…',
+  saveLocallyOnly: '仅保存到 {host}',
+  reportSaveLocalNote: '{host} 已关闭 Kettu 云服务，此报告只会保存在本机，不会上传。',
 };
 
 export function sessionStrings(language: AppLanguage): SessionStrings {

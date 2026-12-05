@@ -49,8 +49,13 @@ function list(value: Object | null | undefined): Array<Object | null | undefined
 function windows(value: Object | null | undefined): UsageLimitsWindow[] {
   return list(value).map((value: Object | null | undefined): UsageLimitsWindow => {
     const row = object(value);
+    const models: string[] | undefined = Array.isArray(row.models)
+      ? (row.models as Array<Object | null | undefined>)
+        .filter((item: Object | null | undefined): boolean => typeof item === 'string' && (item as string).length > 0)
+        .map((item: Object | null | undefined): string => item as string)
+      : undefined;
     return { window: text(row.window), label: text(row.label), usedPercent: optionalNumber(row.usedPercent),
-      resetsAt: optionalNumber(row.resetsAt), state: text(row.state), observedAt: numeric(row.observedAt) };
+      resetsAt: optionalNumber(row.resetsAt), state: text(row.state), observedAt: numeric(row.observedAt), models };
   });
 }
 function balances(value: Object | null | undefined): UsageLimitsBalance[] {

@@ -1,3 +1,4 @@
+import { pasteboard } from '@kit.BasicServicesKit';
 import { stepTime } from '@kettu/kit';
 import type {
   AttachmentRecord,
@@ -29,6 +30,7 @@ import { scaledFont } from '../theme/Typography';
 import { ControlAskCard, ControlNoteDivider, DeviceAccessCard, HostRequestCard, SurfaceAccessCard } from './AccessRequestCards';
 import { ApprovalCard } from './ApprovalCard';
 import { BotChangeCard, BotDispatchCard, BotHandoffRow } from './BotThreadCards';
+import { ChangesCard } from './ChangesCard';
 import { ElicitationCard } from './ElicitationCards';
 import { MarkdownText } from './MarkdownText';
 import { PlanApprovalCard } from './PlanApprovalCard';
@@ -43,6 +45,8 @@ import {
   ProjectMcpCard,
   SettingsChangeCard,
 } from './SystemRequestCards';
+import { TakeoverLine } from './TakeoverLine';
+import { showAppToast } from './ToastOverlay';
 import { GenUiCard, WorkflowSuggestionCard } from './WorkflowGenUiCards';
 
 @Component
@@ -53,6 +57,10 @@ export struct ThreadEntryView {
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
   @Prop textSizeIndex: number = 2;
+  @Prop isDark: boolean = false;
+  @Prop canEdit: boolean = false;
+  @Prop takeoverAgentName: string = '';
+  onEditFromHere: (entryId: string) => void = () => {};
   @State expanded: boolean = false;
   @State canExpand: boolean = false;
 
@@ -60,6 +68,35 @@ export struct ThreadEntryView {
 
   revealSearchHit(): void {
     if (this.searchTarget) this.expanded = true;
+  }
+
+  private copyUserText(): void {
+    const raw = this.row.entries[0]?.text ?? '';
+    if (raw.length === 0) return;
+    try {
+      const board = pasteboard.getSystemPasteboard();
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, raw);
+      void board.setData(data).then((): void => {
+        showAppToast(this.strings.actionCopied, 'copy');
+      }).catch((): void => {});
+    } catch {
+      // Clipboard unavailable.
+    }
+  }
+
+  @Builder
+  private UserBubbleMenu() {
+    Menu() {
+      MenuItem({ content: sessionStrings(this.strings.language).sideChatCopy })
+        .onClick((): void => { this.copyUserText(); });
+      if (this.canEdit && this.row.entries[0] !== undefined) {
+        MenuItem({ content: sessionStrings(this.strings.language).editFromHereAction })
+          .onClick((): void => {
+            const targetId = this.row.entries[0]?.id ?? '';
+            if (targetId.length > 0) this.onEditFromHere(targetId);
+          });
+      }
+    }
   }
 
   @Builder
@@ -92,7 +129,8 @@ export struct ThreadEntryView {
           .backgroundColor(Color.Transparent).onClick((): void => { this.expanded = !this.expanded; });
       }
     }.alignItems(HorizontalAlign.Start).padding({ left: 14, right: 14, top: 9, bottom: 9 })
-      .backgroundColor(this.palette.subtle).borderRadius(20);
+      .backgroundColor(this.palette.subtle).borderRadius(20)
+      .bindContextMenu(this.UserBubbleMenu, ResponseType.LongPress);
     if (this.row.entries[0].steered === true) {
       Text(sessionStrings(this.strings.language).steered).fontSize(scaledFont(12, this.textSizeIndex)).fontColor(this.palette.threadMuted);
     }
@@ -102,7 +140,7 @@ export struct ThreadEntryView {
     const entry = this.row.entries[0];
     const copy = sessionStrings(this.strings.language);
     const chinese = this.strings.language === 'zh-CN';
-    const duration = stepTime(entry.durationMs ?? 0, chinese);
+    const duration = stepTime(this.row.turnDurationMs ?? entry.durationMs ?? 0, chinese);
     if (entry.stopReason === 'end_turn' || entry.stopReason === 'completed' || entry.stopReason === '') {
       return `${copy.turnEnd} ${duration}`;
     }
@@ -135,6 +173,22 @@ export struct ThreadEntryView {
           palette: this.palette,
           lang: this.strings.language,
           textSizeIndex: this.textSizeIndex,
+        });
+      } else if (this.row.kind === 'changes' && this.row.changes !== undefined && this.row.changes.length > 0) {
+        ChangesCard({
+          changes: this.row.changes,
+          palette: this.palette,
+          language: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+        });
+      } else if (this.row.entries[0].kind === 'takeover' && this.row.entries[0].takeover !== undefined) {
+        TakeoverLine({
+          entry: this.row.entries[0].takeover,
+          agentName: this.takeoverAgentName,
+          palette: this.palette,
+          language: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+          isDark: this.isDark,
         });
       } else if (this.row.entries[0].kind === 'turn_end') {
         Text(this.stopLabel()).fontColor(this.palette.threadFaint).fontSize(scaledFont(12, this.textSizeIndex));
@@ -386,6 +440,7 @@ export struct StoreThreadEntryView {
           entry: this.row.entries[0].problemReport,
           hostName: this.hostName,
           online: this.online,
+          cloudEnabled: this.store.isHostCloudEnabled(this.hostId),
           answersInDock: this.answersInDock,
           palette: this.palette,
           lang: this.strings.language,

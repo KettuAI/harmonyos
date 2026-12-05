@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  activeSpeed, effortDial, groupModels, isBooleanOption, modelConfigSelects, modelRating, modelVendorMark,
-  shownEffortName, splitModelName, startValues, switchesOf, ultracodeOn,
+  activeSpeed, effortDial, effortOptionForModel, groupModels, isBooleanOption, modelConfigSelects, modelRating,
+  modelVendorMark, showingConfigOptions, shownEffortName, splitModelName, startConfigOptions, startValues,
+  switchesOf, ultracodeOn,
 } from '../main/ets/index.ts';
 
 const option = (changes = {}) => ({
@@ -118,4 +119,58 @@ test('models group under their headings in the order the agent lists them', () =
     { value: 'd', name: 'D' },
   ]);
   assert.deepEqual(groups.map((group) => [group.name, group.items.length]), [['New', 2], ['Older', 1], ['', 1]]);
+});
+
+test('AgentOptions.noLevels hides thought_level on unsupported models and restores it when switching back', () => {
+  const modelOpt = option({
+    id: 'model', category: 'model', value: 'opus',
+    choices: [
+      { value: 'opus', name: 'Opus' },
+      { value: 'haiku', name: 'Haiku' },
+      { value: 'sonnet', name: 'Sonnet' },
+    ],
+  });
+  const defaultLevel = option({
+    id: 'effort', category: 'thought_level', value: 'high',
+    choices: [{ value: 'low', name: 'Low' }, { value: 'high', name: 'High' }],
+  });
+  const sonnetLevel = option({
+    id: 'effort', category: 'thought_level', value: 'medium',
+    choices: [{ value: 'low', name: 'Low' }, { value: 'medium', name: 'Medium' }],
+  });
+
+  // Switching to a model in noLevels hides thought_level instead of keeping default model's effort.
+  const hidden = showingConfigOptions(
+    [modelOpt, defaultLevel],
+    new Map([['model', 'haiku']]),
+    { sonnet: sonnetLevel },
+    ['haiku'],
+  );
+  assert.deepEqual(hidden.map((o) => o.id), ['model']);
+  assert.equal(effortOptionForModel([modelOpt, defaultLevel], { sonnet: sonnetLevel }, ['haiku'], 'haiku'), undefined);
+
+  // Switching from a default model without thought_level to a supported model inserts its level right after model.
+  const noDefaultConfig = [{ ...modelOpt, value: 'haiku' }];
+  const restored = showingConfigOptions(
+    noDefaultConfig,
+    new Map([['model', 'sonnet'], ['effort', 'low']]),
+    { sonnet: sonnetLevel },
+    ['haiku'],
+  );
+  assert.deepEqual(restored.map((o) => [o.id, o.value]), [['model', 'sonnet'], ['effort', 'low']]);
+
+  // startConfigOptions applies remembered values, startMode, explicit picks, and noLevels exclusions.
+  const modeOpt = option({
+    id: 'mode', category: 'mode', value: 'default',
+    choices: [{ value: 'default', name: 'Default' }, { value: 'auto', name: 'Auto' }],
+  });
+  const started = startConfigOptions(
+    [modeOpt, modelOpt, defaultLevel],
+    new Map([['model', 'haiku']]),
+    { sonnet: sonnetLevel },
+    ['haiku'],
+    { effort: 'low', model: 'opus' },
+    'auto',
+  );
+  assert.deepEqual(started.map((o) => [o.id, o.value]), [['mode', 'auto'], ['model', 'haiku']]);
 });

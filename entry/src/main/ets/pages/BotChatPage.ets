@@ -33,6 +33,7 @@ import { BotQuickDispatchSheet } from '../components/BotQuickDispatchSheet';
 import { BotWorkbenchSheet } from '../components/BotWorkbenchSheet';
 import type { BotWorkbenchTab } from '../components/BotWorkbenchSheet';
 import { KettuIcon } from '../components/KettuIcon';
+import { TurnDots } from '../components/TurnDots';
 import { SessionDetailPage } from './SessionDetailPage';
 
 @Component
@@ -250,7 +251,14 @@ export struct BotChatPage {
               .onClick((): void => {
                 const b = this.liveBot();
                 if (b !== undefined) {
-                  void this.store.updateBot(this.hostId, b.id, { agentId: agent.id, model: choice.value }).catch(() => {});
+                  const agentOpt = (this.store.agentOptionsByHost[this.hostId] ?? [])
+                    .find((o: AgentStartOptions): boolean => o.agentId === agent.id);
+                  const hidesEffort = agentOpt?.noLevels?.includes(choice.value) === true;
+                  void this.store.updateBot(this.hostId, b.id, {
+                    agentId: agent.id,
+                    model: choice.value,
+                    clearEffort: hidesEffort ? true : undefined,
+                  }).catch(() => {});
                 }
               });
           },
@@ -558,7 +566,7 @@ export struct BotChatPage {
             // Send button
             Stack({ alignContent: Alignment.Center }) {
               if (this.sendingFirst) {
-                LoadingProgress().width(18).height(18).color(this.palette.onFill);
+                TurnDots({ phase: 'chase', color: this.palette.onFill, dotGridSize: 16, reduceMotion: this.store.reduceMotion });
               } else {
                 KettuIcon({
                   icon: 'send-up',

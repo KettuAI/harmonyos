@@ -5,6 +5,7 @@ import type { KettuStrings } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
 import { ArtifactPreview } from '../components/ArtifactPreview';
 import { KettuIcon } from '../components/KettuIcon';
+import { TurnDots } from '../components/TurnDots';
 import { agentMarkMedia } from '../components/AgentMark';
 
 const KINDS: string[] = ['all', 'document', 'slides', 'page', 'canvas'];
@@ -75,6 +76,7 @@ export struct ArtifactsTabView {
     return groups;
   }
   private sharedIcon(a: ArtifactSummary): string {
+    if (!this.store.isHostCloudEnabled(a.hostId)) return '';
     const mark = this.online(a) ? this.store.publishedArtifacts.get(a.hostId)?.find(m => m.id === a.id) : undefined;
     return mark ? mark.access === 'code' ? 'lock' : 'globe' : '';
   }
@@ -246,7 +248,9 @@ export struct ArtifactsTabView {
         }, (group: Group) => group.key + JSON.stringify(group.items.map(a => [this.artifactKey(a), a.title, a.version, a.writing, this.online(a), this.dark, this.agent(a), this.time(a), this.sharedIcon(a)])));
         if (!this.groupedItems().length) {
           if (this.store.artifactLoading.some(id => this.inScope(id)) && !this.scope().length) {
-            LoadingProgress().width(26).height(26).alignSelf(ItemAlign.Center).margin(36);
+            Column() {
+              TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 20, reduceMotion: this.store.reduceMotion });
+            }.alignSelf(ItemAlign.Center).margin(36);
           } else {
             Text(this.store.hosts.length === 0 ? this.strings.noOnlineHost : this.scope().length ?
               this.word('没有匹配的产物', 'No matching artifacts') : this.word('暂无产物', 'No artifacts yet'))

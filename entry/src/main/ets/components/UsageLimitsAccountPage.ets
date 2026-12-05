@@ -1,5 +1,5 @@
-import { usageLimitsScope, usageLimitsSpendable, usageLimitsWindows } from '../state/UsageLimitsModel';
-import type { UsageLimitsBalance, UsageLimitsCard, UsageLimitsCardWindow, UsageLimitsPlace } from '../state/UsageLimitsModel';
+import { formattedPlanPercent, shownPlanPercent, usageLimitsScope, usageLimitsSpendable, usageLimitsWindows } from '../state/UsageLimitsModel';
+import type { PlanLimitDisplayMode, UsageLimitsBalance, UsageLimitsCard, UsageLimitsCardWindow, UsageLimitsPlace } from '../state/UsageLimitsModel';
 import { usageLimitsBalanceTotals, usageLimitsDate, usageLimitsDuration, usageLimitsMoney,
   usageLimitsResetError, usageLimitsText, usageLimitsWindowName } from '../state/UsageLimitsFormat';
 import type { ThemePalette } from '../theme/Palette';
@@ -17,6 +17,7 @@ export struct UsageLimitsAccountPage {
   @Prop language: string = 'en';
   @Prop isDark: boolean = false;
   @Prop textSizeIndex: number = 2;
+  @Prop displayMode: PlanLimitDisplayMode = 'used';
   @Prop today: number | null = null;
   @Prop refreshing: boolean = false;
   @Prop refreshFailed: boolean = false;
@@ -94,17 +95,18 @@ export struct UsageLimitsAccountPage {
             if (this.windows.length > 0) {
               Row({ space: 18 }) {
                 UsageLimitsRings({ windows: this.windows, palette: this.palette, ringSize: 128,
+                  showRemaining: this.displayMode === 'left',
                   agentId: this.card.agentId, agentName: this.card.name, isDark: this.isDark })
                   .opacity(this.card.state === 'failed' ? 0.45 : 1);
                 Column({ space: 9 }) {
                   ForEach(this.windows, (window: UsageLimitsCardWindow) => {
                     Row({ space: 8 }) {
-                      Text(`${window.reached ? 100 : window.percent}%`).fontSize(scaledFont(17, this.textSizeIndex))
+                      Text(formattedPlanPercent(window.percent, this.displayMode, window.reached)).fontSize(scaledFont(17, this.textSizeIndex))
                         .fontWeight(FontWeight.Medium).fontColor(this.palette.ink).width(48);
                       Text(usageLimitsWindowName(window.limit, this.language)).fontSize(scaledFont(14, this.textSizeIndex))
                         .fontColor(this.palette.ink2).layoutWeight(1);
                     }.width('100%').accessibilityGroup(true);
-                  }, (window: UsageLimitsCardWindow): string => `${window.limit.window}:${window.percent}:${window.reached}`);
+                  }, (window: UsageLimitsCardWindow): string => `${window.limit.window}:${window.percent}:${window.reached}:${this.displayMode}`);
                 }.layoutWeight(1);
               }.width('100%').padding({ top: 4, bottom: 4 });
               Row({ space: 8 }) {
@@ -120,10 +122,10 @@ export struct UsageLimitsAccountPage {
                     Row() {
                       Text(usageLimitsWindowName(window.limit, this.language)).fontSize(scaledFont(15.5, this.textSizeIndex))
                         .fontColor(this.palette.ink).layoutWeight(1);
-                      Text(`${window.reached ? 100 : window.percent}%`).fontSize(scaledFont(17, this.textSizeIndex))
+                      Text(formattedPlanPercent(window.percent, this.displayMode, window.reached)).fontSize(scaledFont(17, this.textSizeIndex))
                         .fontWeight(FontWeight.Medium).fontColor(window.reached ? this.palette.dangerStrong : this.palette.ink);
                     }.width('100%');
-                    Progress({ value: window.reached ? 100 : Math.max(0, Math.min(100, window.percent)), total: 100,
+                    Progress({ value: shownPlanPercent(window.percent, this.displayMode, window.reached), total: 100,
                       type: ProgressType.Linear }).width('100%').height(6).color(usageLimitsColor(window, this.palette))
                       .backgroundColor(this.palette.ringTrack);
                     Text(this.windowNote(window)).fontSize(scaledFont(12, this.textSizeIndex)).fontColor(this.palette.ink3);
@@ -132,7 +134,7 @@ export struct UsageLimitsAccountPage {
                   .padding({ left: usageLimitsScope(window.limit) !== null && this.windows.some(item => usageLimitsScope(item.limit) === null) ? 34 : 14,
                     right: 14, top: 12, bottom: 12 })
                   .border({ width: { top: index > 0 ? 0.5 : 0 }, color: this.palette.line }).accessibilityGroup(true);
-                }, (window: UsageLimitsCardWindow): string => `${window.limit.window}:${window.percent}:${window.reached}:${this.now}`);
+                }, (window: UsageLimitsCardWindow): string => `${window.limit.window}:${window.percent}:${window.reached}:${this.displayMode}:${this.now}`);
               }.width('100%').backgroundColor(this.palette.card).borderRadius(16).clip(true);
             } else {
               Text(this.card.state === 'failed' ? usageLimitsText(this.language, "Couldn't read the plan usage.", '无法读取计划用量。') :

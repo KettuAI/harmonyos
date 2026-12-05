@@ -5,19 +5,22 @@
 // host's prepared session, which the first message starts.
 
 import type { HostSummary, SessionConfig } from '@kettu/kit';
-import { startValues } from '@kettu/kit';
+import { showingConfigOptions, startValues } from '@kettu/kit';
 import { common } from '@kit.AbilityKit';
 import type { AttachmentSource } from '../state/AttachmentPicker';
 import { ATTACHMENT_COUNT, attachmentsReady } from '../state/AttachmentDraft';
 import { NEW_SESSION_DRAFT } from '../state/AppStore';
 import type { AppStore } from '../state/AppStore';
-import type { LiveAgent, LiveProject } from '../state/LiveSessions';
+import type { AgentStartOptions, LiveAgent, LiveProject } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { SERIF_FONT_FAMILY } from '../theme/Typography';
 import { LengthMetrics } from '@kit.ArkUI';
 import { HostFolderBrowser } from '../components/HostFolderBrowser';
+import { KettuIcon } from '../components/KettuIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
+import { showAppToast } from '../components/ToastOverlay';
+import { TurnDots } from '../components/TurnDots';
 import { ComposerMenuLayer, NewSessionComposer } from '../components/NewSessionComposer';
 import type { ComposerCardKind, ComposerGeometry } from '../components/NewSessionComposer';
 
@@ -186,21 +189,33 @@ export struct NewSessionPage {
       }
       if (prepared === null) return;
       this.preparedId = prepared.id;
-      this.config = prepared.config;
+      this.config = this.resolvedConfig(prepared.config);
     } catch {
       // The menus stay empty until the next try; starting still works without a prepared session.
     }
   }
 
+  private knownAgentOptions(): AgentStartOptions | undefined {
+    const list = this.store.agentOptionsByHost[this.hostId] ?? [];
+    return list.find((o: AgentStartOptions): boolean => o.agentId === this.agentId);
+  }
+
+  private resolvedConfig(base: SessionConfig[]): SessionConfig[] {
+    const known = this.knownAgentOptions();
+    const source = base.length > 0 ? base : (known?.config ?? []);
+    const picksMap = new Map<string, string | boolean>();
+    const keys = Object.keys(this.picks);
+    for (let i = 0; i < keys.length; i++) {
+      picksMap.set(keys[i], this.picks[keys[i]]);
+    }
+    return showingConfigOptions(source, picksMap, known?.levels ?? {}, known?.noLevels ?? []);
+  }
+
   private pick(id: string, value: string | boolean): void {
     this.picks[id] = value;
     const option = this.config.find((item: SessionConfig) => item.id === id);
-    // The value shows at once, before the host answers.
-    this.config = this.config.map((item: SessionConfig): SessionConfig => {
-      if (item.id !== id) return item;
-      return { id: item.id, category: item.category, name: item.name, description: item.description,
-        type: item.type, value, choices: item.choices, idleOnly: item.idleOnly };
-    });
+    // Apply pick + per-model levels/noLevels immediately before the host responds.
+    this.config = this.resolvedConfig(this.config);
     if (this.preparedId.length > 0) {
       void this.store.setPreparedConfig(this.hostId, this.preparedId, id, value);
     }
@@ -252,6 +267,22 @@ export struct NewSessionPage {
   }
 
   /** The desktop's greeting for the moment, as NewSessionHero's first line. */
+  private async handleStarLineTap(): Promise<void> {
+    if (this.store.starBusy) return;
+    const hostStarred = await this.store.starViaHost();
+    if (hostStarred) {
+      showAppToast(this.strings.starThanks, 'star-filled');
+      return;
+    }
+    this.store.markStarOpened();
+    try {
+      const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      void ctx.openLink('https://github.com/KettuAI/Kettu').catch(() => {});
+    } catch {
+      // Ignore browser open failure.
+    }
+  }
+
   private greeting(): string {
     const hour = new Date().getHours();
     if (hour >= 5 && hour < 12) return this.strings.nsGreetMorning;
@@ -328,6 +359,35 @@ export struct NewSessionPage {
         .width('100%')
         .align(Alignment.Top)
         .scrollBar(BarState.Off);
+
+        if (this.store.shouldShowStarPrompt() && this.prompt.trim().length === 0) {
+          Row({ space: 8 }) {
+            if (this.store.starBusy) {
+              TurnDots({ color: this.palette.fox, dotGridSize: 14, phase: 'fetch', reduceMotion: this.store.reduceMotion });
+            } else {
+              KettuIcon({ icon: 'star-filled', iconSize: 14, tint: this.palette.fox });
+            }
+            Text(this.store.starBusy ? this.strings.starStarring : this.strings.starQuietPrompt)
+              .fontSize(13)
+              .fontColor(this.palette.ink2)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+              .onClick(() => {
+                void this.handleStarLineTap();
+              });
+            Stack() {
+              KettuIcon({ icon: 'close', iconSize: 12, tint: this.palette.ink3 });
+            }
+            .width(24)
+            .height(24)
+            .onClick(() => {
+              this.store.dismissStarPrompt();
+            });
+          }
+          .width('100%')
+          .padding({ left: 16, right: 12, top: 6, bottom: 6 });
+        }
 
         NewSessionComposer({
           editor: this.editor,

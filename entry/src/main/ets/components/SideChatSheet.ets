@@ -11,6 +11,7 @@ import { sessionStrings } from '../theme/SessionStrings';
 import { scaledFont } from '../theme/Typography';
 import { agentMarkMedia } from './AgentMark';
 import { KettuIcon } from './KettuIcon';
+import { TurnDots } from './TurnDots';
 import { MarkdownText } from './MarkdownText';
 
 @Component
@@ -395,7 +396,7 @@ export struct SideChatSheet {
 
       if (entry.status === 'answering') {
         Row({ space: 8 }) {
-          LoadingProgress().width(16).height(16).color(this.palette.ink3);
+          TurnDots({ phase: 'think', color: this.palette.ink3, dotGridSize: 16 });
           Text(sessionStrings(this.strings.language).sideChatAnswering)
             .fontSize(scaledFont(13, this.store.textSizeIndex))
             .fontColor(this.palette.ink3);

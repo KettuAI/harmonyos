@@ -1,6 +1,7 @@
 import type { HostSummary } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import { DARK_PALETTE, ThemePalette } from '../theme/Palette';
+import { TurnDots } from '../components/TurnDots';
 import type { KettuStrings } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
 import { PageTitleBar } from '../components/PageTitleBar';
@@ -164,8 +165,7 @@ export struct SearchMarketplace {
           if (this.loading) {
             ListItem() {
               Row() {
-                LoadingProgress().width(28).height(28)
-                  .accessibilityText(this.word('正在加载市场', 'Loading marketplace'));
+                TurnDots({ phase: 'search', color: this.palette.ink3, dotGridSize: 22, reduceMotion: this.store.reduceMotion });
               }.width('100%').justifyContent(FlexAlign.Center).padding(20);
             }
           } else if (this.failed) {

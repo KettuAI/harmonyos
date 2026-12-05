@@ -11,6 +11,7 @@ import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
+import { TurnDots } from './TurnDots';
 
 @Component
 export struct RemoveWorktreeSheet {
@@ -215,7 +216,7 @@ export struct RemoveWorktreeSheet {
             }
           } else {
             Row({ space: 8 }) {
-              LoadingProgress().width(18).height(18).color(this.palette.ink3);
+              TurnDots({ phase: 'search', color: this.palette.ink3, dotGridSize: 16 });
               Text(sessionStrings(this.strings.language).checkingWorktree)
                 .fontSize(scaledFont(14.5, this.store.textSizeIndex))
                 .fontColor(this.palette.ink3);
@@ -249,7 +250,7 @@ export struct RemoveWorktreeSheet {
         } else if (this.inspected !== undefined) {
           Button() {
             Row({ space: 8 }) {
-              if (this.busy) LoadingProgress().width(16).height(16).color(this.palette.onFill);
+              if (this.busy) { TurnDots({ phase: 'chase', color: this.palette.onFill, dotGridSize: 15 }); }
               Text(this.removeButtonLabel())
                 .fontSize(scaledFont(15.5, this.store.textSizeIndex))
                 .fontWeight(FontWeight.Medium)

@@ -126,6 +126,17 @@ export class AttachmentDraft {
     this.changed();
   }
 
+  addRecord(record: AttachmentRecord): void {
+    if (this.room === 0 || this.items.some((tile: DraftTile): boolean => tile.key === record.id)) return;
+    this.items = this.items.concat(restoredTile(record, false));
+    this.changed();
+  }
+
+  replaceRecords(records: AttachmentRecord[]): void {
+    this.items = records.slice(0, ATTACHMENT_COUNT).map((record: AttachmentRecord): DraftTile => restoredTile(record, false));
+    this.changed();
+  }
+
   private update(key: string, change: Partial<DraftTile>): void {
     this.items = this.items.map(tile => tile.key === key ? { ...tile, ...change } : tile);
     this.changed();

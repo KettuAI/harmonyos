@@ -38,6 +38,7 @@ import { BotProjectsSheet } from './BotProjectsSheet';
 import { BotQuickDispatchSheet } from './BotQuickDispatchSheet';
 import { KettuButton } from './KettuControls';
 import { KettuIcon } from './KettuIcon';
+import { TurnDots } from './TurnDots';
 
 export type BotWorkbenchTab = 'work' | 'files' | 'channels' | 'details';
 
@@ -1013,7 +1014,7 @@ export struct BotWorkbenchSheet {
 
           if (this.workspaceLoading && this.workspaceList === undefined) {
             Column() {
-              LoadingProgress().width(24).height(24).color(this.palette.ink3);
+              TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 20 });
             }
             .width('100%')
             .padding({ top: 28, bottom: 28 })
@@ -1295,7 +1296,7 @@ export struct BotWorkbenchSheet {
 
         if (!this.routinesLoaded && this.hostConnected()) {
           Column() {
-            LoadingProgress().width(20).height(20).color(this.palette.ink3);
+            TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 18 });
           }
           .width('100%')
           .padding({ top: 18, bottom: 18 })
@@ -1753,7 +1754,7 @@ struct BotWorkspaceFilePreviewSheet {
 
       if (this.loading) {
         Column() {
-          LoadingProgress().width(28).height(28).color(this.palette.ink3);
+          TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 22 });
         }.layoutWeight(1).width('100%').justifyContent(FlexAlign.Center);
       } else if (this.errorMessage.length > 0) {
         Column({ space: 6 }) {

@@ -5,35 +5,8 @@ import type { AppLanguage } from '../theme/Strings';
 import { sessionStrings, workVerb } from '../theme/SessionStrings';
 import { requestStrings } from '../theme/RequestStrings';
 import { scaledFont } from '../theme/Typography';
-
-@Component
-struct ThinkingDots {
-  @Prop color: string = '#F2581B';
-  private context: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true));
-  private timer: number = -1;
-
-  private draw(): void {
-    const now = Date.now() / 160;
-    this.context.clearRect(0, 0, 14, 14);
-    this.context.fillStyle = this.color;
-    for (let index = 0; index < 9; index++) {
-      this.context.globalAlpha = 0.18 + 0.82 * Math.max(0, Math.sin(now - (index % 3 + Math.floor(index / 3)) * 0.8));
-      this.context.beginPath();
-      this.context.arc(2.5 + 4.5 * (index % 3), 2.5 + 4.5 * Math.floor(index / 3), 1.23, 0, Math.PI * 2);
-      this.context.fill();
-    }
-  }
-
-  aboutToDisappear(): void { clearInterval(this.timer); }
-
-  build() {
-    Canvas(this.context).width(14).height(14).onReady((): void => {
-      clearInterval(this.timer);
-      this.draw();
-      this.timer = setInterval((): void => this.draw(), 50);
-    }).accessibilityLevel('no');
-  }
-}
+import { dotMatrixPhaseForTool, TurnDots } from './TurnDots';
+import type { DotMatrixPhase } from './TurnDots';
 
 @Component
 export struct RunStatusLine {
@@ -44,11 +17,25 @@ export struct RunStatusLine {
   @Prop palette: ThemePalette;
   @Prop language: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
+  @Prop reduceMotion: boolean = false;
   @State now: number = Date.now();
   private clock: number = -1;
 
   aboutToAppear(): void { this.clock = setInterval((): void => { this.now = Date.now(); }, 1000); }
   aboutToDisappear(): void { clearInterval(this.clock); }
+
+  private phase(): DotMatrixPhase {
+    for (let index = this.entries.length - 1; index >= 0; index--) {
+      const entry = this.entries[index];
+      if (entry.kind === 'plan') continue;
+      if (entry.kind === 'thought') return 'think';
+      if (entry.kind === 'assistant' && entry.streaming === true) return 'write';
+      if (entry.kind === 'compaction' && entry.streaming === true) return 'compact';
+      if (entry.tool?.status === 'running') return dotMatrixPhaseForTool(workKind(entry));
+      break;
+    }
+    return 'think';
+  }
 
   private label(): string {
     const copy = sessionStrings(this.language);
@@ -88,7 +75,12 @@ export struct RunStatusLine {
       if (this.status === 'awaiting_permission') {
         Column().width(7).height(7).borderRadius(4).backgroundColor(this.palette.attDot).margin({ left: 3, right: 4 });
       } else {
-        ThinkingDots({ color: this.palette.fox });
+        TurnDots({
+          phase: this.phase(),
+          color: this.palette.fox,
+          dotGridSize: 15,
+          reduceMotion: this.reduceMotion,
+        });
       }
       Text(this.label()).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         .fontSize(scaledFont(14, this.textSizeIndex)).fontColor(this.palette.threadMuted);

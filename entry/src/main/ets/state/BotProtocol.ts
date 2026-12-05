@@ -91,6 +91,9 @@ export interface AgentStartOptions {
   agentId: string;
   config: SessionConfig[];
   levels?: Record<string, SessionConfig>;
+  noLevels?: string[];
+  remembered?: Record<string, string | boolean>;
+  startMode?: string;
 }
 
 function asObj(value: unknown): WireObj | undefined {
@@ -750,6 +753,7 @@ function parseSingleConfigOption(value: unknown): SessionConfig | undefined {
       name: str(item.name),
       group: optStr(item.group),
       description: optStr(item.description),
+      modelId: optStr(item.modelId),
     });
   }
   return {
@@ -785,7 +789,23 @@ export function parseAgentStartOptions(value: unknown): AgentStartOptions[] {
         if (parsed !== undefined) levels[key] = parsed;
       }
     }
-    out.push({ agentId, config, levels });
+    const rawNoLevels = asArr(obj.noLevels)
+      .filter((entry: unknown): boolean => typeof entry === 'string' && entry.length > 0)
+      .map((entry: unknown): string => entry as string);
+    const noLevels: string[] | undefined = rawNoLevels.length > 0 ? rawNoLevels : undefined;
+    let remembered: Record<string, string | boolean> | undefined;
+    const rawRemembered = asObj(obj.remembered);
+    if (rawRemembered !== undefined) {
+      remembered = {};
+      for (const key of Object.keys(rawRemembered)) {
+        const val = rawRemembered[key];
+        if (typeof val === 'string' || typeof val === 'boolean') {
+          remembered[key] = val;
+        }
+      }
+    }
+    const startMode = optStr(obj.startMode);
+    out.push({ agentId, config, levels, noLevels, remembered, startMode });
   }
   return out;
 }

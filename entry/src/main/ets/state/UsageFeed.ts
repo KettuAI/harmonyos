@@ -363,6 +363,30 @@ export class UsageFeed {
     this.show();
   }
 
+  async reimportAgent(hostId: string, agentId: string): Promise<void> {
+    if (!this.online(hostId)) throw new Error('offline');
+    await this.call(hostId, 'usage.reimport', { agentId });
+    await this.readStatus(hostId);
+    if (this.active && this.online(hostId)) {
+      void this.read(hostId);
+      void this.readToday(hostId);
+    }
+    this.show();
+  }
+
+  async clearRecord(hostId: string): Promise<void> {
+    if (!this.online(hostId)) throw new Error('offline');
+    await this.call(hostId, 'usage.clearRecord', null);
+    this.saved.delete(hostId);
+    this.totals.delete(hostId);
+    await this.readStatus(hostId);
+    if (this.active && this.online(hostId)) {
+      void this.read(hostId);
+      void this.readToday(hostId);
+    }
+    this.show();
+  }
+
   private show(): void {
     if (!this.active) return;
     const query = this.query();

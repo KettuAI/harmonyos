@@ -6,6 +6,7 @@ import {
   AccountPairing,
   AccountPairingFailure,
   AccountPairingStep,
+  AgentCapabilities,
   ArtifactSummary,
   BotChangeDecision,
   BotChanges,
@@ -31,9 +32,11 @@ import {
   buildHomeGroups,
   buildPreferMessage,
   ComputerAppChoice,
+  ContentRefItem,
   ControlAskAnswer,
   ConversationRow,
   ConversationRows,
+  DaemonClientInfo,
   deriveHostRelayCapabilities,
   DeviceAccessChoice,
   DiscoveryAnswerResult,
@@ -42,6 +45,7 @@ import {
   directSubagents,
   ElicitationFormValue,
   GenUiStateMap,
+  GitHubStarState,
   GitPanelStatus,
   HarmonyTransportDialer,
   healPairedHostRelay,
@@ -54,6 +58,7 @@ import {
   MarketPublishDecision,
   MarketPublishVisibility,
   McpChangeDecision,
+  OutlineEntry,
   ownRelayEndpoint,
   PairedHost,
   PairingAnswerOutcome,
@@ -94,6 +99,8 @@ import {
   ResolveRelayOptions,
   SessionConfig,
   RELAY_URL,
+  resolveTurnRunState,
+  SessionBrowserTab,
   SessionSummary,
   SessionThread,
   SessionViewer,
@@ -101,6 +108,7 @@ import {
   TaskSummary,
   TaskViewSummary,
   ToolTimes,
+  TurnRunState,
   WorkflowSuggestionItem,
   WorkflowSuggestionReply,
   WorktreeInspection,
@@ -117,11 +125,11 @@ import type { DraftTile, UploadData } from './AttachmentDraft';
 import { pickAttachments, prepareAttachment, attachmentName, releaseCameraCapture } from './AttachmentPicker';
 import type { AttachmentSource } from './AttachmentPicker';
 import type {
-  AgentStartOptions, ArtifactContent, PublishedArtifactMark, AttachmentRecord, ConversationSearch,
-  GitChangedFile, GitFileDiffResult, GitPullRequestDetail, HostFileContent, HostFileList,
-  HostFolderListing, HostMobileDevice, HostTerminalInfo, LiveAgent, LiveProject, LiveSessionRequest,
-  LiveSessionUpdate, ModelRequestsOverviewData, ModelRequestsPageData, SearchRoutine,
-  SessionFindResult, TaskOutputResult,
+  AccountAttachResult, AgentStartOptions, ArtifactContent, PublishedArtifactMark, AttachmentRecord,
+  ConversationSearch, FileSearchResult, GitChangedFile, GitFileDiffResult, GitPullRequestDetail, HostFileContent,
+  HostFileList, HostFolderListing, HostMobileDevice, HostTerminalInfo, LiveAgent, LiveProject, LiveSessionRequest,
+  LiveSessionUpdate, ModelRequestsOverviewData, ModelRequestsPageData, PluginMentionSearchResult, PluginRefSource,
+  RewoundContentResult, SearchRoutine, SessionFindResult, TaskOutputResult,
 } from './LiveSessions';
 import {
   allDiscoveredBotTargets,
@@ -140,10 +148,15 @@ import type { HeldMessage, SessionDraft } from './DraftStore';
 import type { OptimisticReceipt } from './OptimisticSend';
 import type { DeviceCache } from './DeviceCache';
 import {
-  APPEARANCE_KEY_LANGUAGE, APPEARANCE_KEY_REDUCE_MOTION, APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM,
-  APPEARANCE_KEY_TEXT_SIZE_INDEX, APPEARANCE_KEY_THEME, loadAppearancePrefs, loadHomeFolds,
-  writeAppearancePref, writeHomeFolds,
+  APPEARANCE_KEY_LANGUAGE, APPEARANCE_KEY_PLAN_LIMIT_DISPLAY, APPEARANCE_KEY_REDUCE_MOTION,
+  APPEARANCE_KEY_RETURN_TO_SEND, APPEARANCE_KEY_RUNNING_SEND_MODE, APPEARANCE_KEY_STAR_RECORD,
+  APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM, APPEARANCE_KEY_TEXT_SIZE_INDEX, APPEARANCE_KEY_THEME,
+  loadAppearancePrefs, loadHomeFolds, loadStoredStringPref, writeAppearancePref, writeHomeFolds,
 } from './AppearancePrefs';
+import { resolveRunningSendMode } from '@kettu/kit';
+import type { RunningSendMode } from '@kettu/kit';
+import { resolvePlanLimitDisplayMode } from './UsageLimitsModel';
+import type { PlanLimitDisplayMode } from './UsageLimitsModel';
 import { TEXT_SCALE_STEPS, setTextSizePinned } from '../theme/Typography';
 import { UsageFeed } from './UsageFeed';
 import { UsageLimitsFeed } from './UsageLimitsFeed';
@@ -212,6 +225,13 @@ interface RemoteRenameDeviceParams {
   name: string;
 }
 
+interface SavedStarRecord {
+  sessions: number;
+  dismissed: boolean;
+  opened: boolean;
+  starred: boolean;
+}
+
 class SubIndexCache {
   private ref: SessionSummary[] | null = null;
   private index: SubSessionIndex = new SubSessionIndex();
@@ -267,6 +287,9 @@ export class AppStore {
   textSizeIndex: number = 2;
   textSizeFollowsSystem: boolean = true;
   reduceMotion: boolean = false;
+  planLimitDisplayMode: PlanLimitDisplayMode = 'used';
+  returnToSend: boolean = false;
+  runningSendMode: RunningSendMode = 'queue';
   relayUrl: string = RELAY_URL;
 
   hosts: HostSummary[] = [];
@@ -388,6 +411,17 @@ export class AppStore {
   selectedHostId: string | null = null;
   // The GitHub star card on the You screen, dismissed for the rest of the run.
   starDismissed: boolean = false;
+  starStateByHost: Record<string, GitHubStarState> = {};
+  starBusy: boolean = false;
+  starBurst: number = 0;
+  starSessionsCount: number = 0;
+  starDismissedPersistent: boolean = false;
+  starOpenedPersistent: boolean = false;
+  starStarredPersistent: boolean = false;
+  cloudEnabledByHost: Record<string, boolean> = {};
+  promptSuggestionsByHost: Record<string, boolean> = {};
+  browserTabsBySession: Record<string, SessionBrowserTab[]> = {};
+  pluginRefsByHost: Record<string, PluginRefSource[]> = {};
   activeSessionId: string | null = null;
   // User-chosen device name shown to paired computers; null falls back to the device model.
   chosenDeviceName: string | null = null;
@@ -454,6 +488,10 @@ export class AppStore {
   private configOverrides: Map<string, Map<string, DeferredConfig>> = new Map();
   private loadingPage: Set<string> = new Set();
   private sessionIssues: Map<string, string> = new Map();
+  private activeRunState: TurnRunState = 'idle';
+  private browserTabsUnsupportedHosts: Set<string> = new Set();
+  private accountAttachAttempted: Set<string> = new Set();
+  private accountAttachInFlight: Set<string> = new Set();
   // Disk copy of host lists and recent threads, as Kettu for iOS DeviceCache. Null in tests.
   deviceCache: DeviceCache | null = null;
 
@@ -527,6 +565,20 @@ export class AppStore {
     if (this.usageLimitsFeed === null) throw new Error('Usage is closed');
     return this.usageLimitsFeed.spendReset(hostId, agentId, creditId, requestId);
   }
+  async reimportUsage(hostId: string, agentId: string): Promise<void> {
+    if (this.usageFeed !== null) {
+      await this.usageFeed.reimportAgent(hostId, agentId);
+    } else {
+      await this.requestHost(hostId, 'usage.reimport', { agentId });
+    }
+  }
+  async clearUsageRecord(hostId: string): Promise<void> {
+    if (this.usageFeed !== null) {
+      await this.usageFeed.clearRecord(hostId);
+    } else {
+      await this.requestHost(hostId, 'usage.clearRecord', null);
+    }
+  }
 
   async requestHost(hostId: string, method: string, params: Object | null = null): Promise<Object | null> {
     const client = this.clients.get(hostId);
@@ -579,6 +631,10 @@ export class AppStore {
       Math.max(0, Math.min(steps - 1, Math.round(prefs.textSizeIndex)));
     this.textSizeFollowsSystem = prefs.textSizeFollowsSystem;
     this.reduceMotion = prefs.reduceMotion;
+    this.planLimitDisplayMode = resolvePlanLimitDisplayMode(prefs.planLimitDisplayMode);
+    this.returnToSend = prefs.returnToSend;
+    this.runningSendMode = resolveRunningSendMode(prefs.runningSendMode);
+    this.loadStarRecord();
     setTextSizePinned(!prefs.textSizeFollowsSystem);
     const savedFolds = loadHomeFolds();
     this.homeFolds = savedFolds;
@@ -781,7 +837,7 @@ export class AppStore {
         relayRegion: nextRegion, relayOrigin: row.relayOrigin, relayPreference: row.relayPreference,
         latencyMs: nextLatency, addresses: row.addresses, activeSessions: row.activeSessions,
         needsYouCount: row.needsYouCount, terminalAllowed: row.terminalAllowed,
-        pushSupported: row.pushSupported, pairedAt: row.pairedAt, restoredAt: row.restoredAt,
+        pushSupported: row.pushSupported, cloudEnabled: row.cloudEnabled, pairedAt: row.pairedAt, restoredAt: row.restoredAt,
       };
     });
     if (labelsChanged) {
@@ -809,6 +865,478 @@ export class AppStore {
   setReduceMotion(on: boolean): void {
     this.reduceMotion = on;
     writeAppearancePref(APPEARANCE_KEY_REDUCE_MOTION, on);
+  }
+
+  setPlanLimitDisplayMode(mode: PlanLimitDisplayMode): void {
+    this.planLimitDisplayMode = mode;
+    writeAppearancePref(APPEARANCE_KEY_PLAN_LIMIT_DISPLAY, mode);
+  }
+
+  setReturnToSend(on: boolean): void {
+    this.returnToSend = on;
+    writeAppearancePref(APPEARANCE_KEY_RETURN_TO_SEND, on);
+  }
+
+  setRunningSendMode(mode: RunningSendMode): void {
+    this.runningSendMode = mode;
+    writeAppearancePref(APPEARANCE_KEY_RUNNING_SEND_MODE, mode);
+  }
+
+  /** Counts unarchived sessions awaiting permission across ALL paired hosts excluding `currentSessionId`. */
+  waitingElsewhereCount(currentSessionId: string): number {
+    let total = 0;
+    const all = this.sessions.concat(this.subSessions);
+    for (let i = 0; i < all.length; i++) {
+      const s = all[i];
+      if (s.id === currentSessionId || s.archivedAt !== undefined) continue;
+      if (s.phase === 'needs_you' || s.attention === 'permission' || s.pendingRequestCount > 0) {
+        total++;
+      }
+    }
+    return total;
+  }
+
+  private loadStarRecord(): void {
+    const raw = loadStoredStringPref(APPEARANCE_KEY_STAR_RECORD, '');
+    if (raw.length === 0) return;
+    try {
+      const parsed = JSON.parse(raw) as SavedStarRecord;
+      if (parsed !== null && typeof parsed === 'object') {
+        this.starSessionsCount = typeof parsed.sessions === 'number' && Number.isFinite(parsed.sessions) ? parsed.sessions : 0;
+        this.starDismissedPersistent = parsed.dismissed === true;
+        this.starOpenedPersistent = parsed.opened === true;
+        this.starStarredPersistent = parsed.starred === true;
+        if (this.starDismissedPersistent) this.starDismissed = true;
+      }
+    } catch {
+      // Ignore malformed stored star record.
+    }
+  }
+
+  private saveStarRecord(): void {
+    const record: SavedStarRecord = {
+      sessions: this.starSessionsCount,
+      dismissed: this.starDismissedPersistent,
+      opened: this.starOpenedPersistent,
+      starred: this.starStarredPersistent,
+    };
+    writeAppearancePref(APPEARANCE_KEY_STAR_RECORD, JSON.stringify(record));
+  }
+
+  countSessionOpen(): void {
+    this.starSessionsCount++;
+    this.saveStarRecord();
+  }
+
+  isStarred(): boolean {
+    if (this.starStarredPersistent) return true;
+    const keys = Object.keys(this.starStateByHost);
+    for (let i = 0; i < keys.length; i++) {
+      if (this.starStateByHost[keys[i]]?.starred === true) return true;
+    }
+    return false;
+  }
+
+  starHostId(): string | null {
+    for (let i = 0; i < this.hosts.length; i++) {
+      const h = this.hosts[i];
+      if (!this.hostOnline(h.id)) continue;
+      const st = this.starStateByHost[h.id];
+      if (st !== undefined && st.ghInstalled && st.ghAccount !== undefined && st.ghAccount.length > 0) {
+        return h.id;
+      }
+    }
+    return null;
+  }
+
+  starHostViaAccount(): string {
+    const id = this.starHostId();
+    if (id === null) return '';
+    return this.starStateByHost[id]?.ghAccount ?? '';
+  }
+
+  shouldShowStarPrompt(): boolean {
+    if (this.isStarred() || this.starDismissed || this.starDismissedPersistent || this.starOpenedPersistent) {
+      return false;
+    }
+    const keys = Object.keys(this.starStateByHost);
+    for (let i = 0; i < keys.length; i++) {
+      const st = this.starStateByHost[keys[i]];
+      if (st !== undefined && (st.starred || st.dismissed || st.opened)) return false;
+    }
+    return this.starSessionsCount >= 3 || this.sessions.length >= 3;
+  }
+
+  async refreshStarState(hostId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return;
+    try {
+      const update = await client.call(client.wire.starState());
+      if (update.starState !== undefined) {
+        this.applyStarState(hostId, update.starState);
+      }
+    } catch {
+      // Older hosts do not implement star.state.
+    }
+  }
+
+  private applyStarState(hostId: string, state: GitHubStarState): void {
+    this.starStateByHost = recordSet(this.starStateByHost, hostId, state);
+    if (state.starred && !this.starStarredPersistent) {
+      this.starStarredPersistent = true;
+      this.saveStarRecord();
+    }
+    if (state.dismissed && !this.starDismissedPersistent) {
+      this.starDismissedPersistent = true;
+      this.starDismissed = true;
+      this.saveStarRecord();
+    }
+    if (state.opened && !this.starOpenedPersistent) {
+      this.starOpenedPersistent = true;
+      this.saveStarRecord();
+    }
+  }
+
+  /** Stars Kettu via a connected host's GitHub CLI when available; returns true if starred inline. */
+  async starViaHost(): Promise<boolean> {
+    const hostId = this.starHostId();
+    if (hostId === null || this.starBusy) return false;
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return false;
+    this.starBusy = true;
+    try {
+      const update = await client.call(client.wire.starAdd());
+      if (update.starState !== undefined) {
+        this.applyStarState(hostId, update.starState);
+        if (update.starState.starred) {
+          this.starBurst++;
+          return true;
+        }
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      this.starBusy = false;
+    }
+  }
+
+  markStarOpened(): void {
+    this.starOpenedPersistent = true;
+    this.saveStarRecord();
+    for (let i = 0; i < this.hosts.length; i++) {
+      const h = this.hosts[i];
+      const client = this.clients.get(h.id);
+      if (client !== undefined && this.hostOnline(h.id)) {
+        void client.call(client.wire.starOpened()).catch((): void => {});
+      }
+    }
+  }
+
+  dismissStarPrompt(): void {
+    this.starDismissed = true;
+    this.starDismissedPersistent = true;
+    this.saveStarRecord();
+    for (let i = 0; i < this.hosts.length; i++) {
+      const h = this.hosts[i];
+      const client = this.clients.get(h.id);
+      if (client !== undefined && this.hostOnline(h.id)) {
+        void client.call(client.wire.starDismiss()).catch((): void => {});
+      }
+    }
+  }
+
+  isHostCloudEnabled(hostId: string): boolean {
+    if (hostId.length === 0) return true;
+    const known = this.cloudEnabledByHost[hostId];
+    if (known !== undefined) return known;
+    const host = this.hostById(hostId);
+    return host?.cloudEnabled !== false;
+  }
+
+  hostPromptSuggestionsEnabled(hostId: string): boolean {
+    if (hostId.length === 0) return true;
+    const known = this.promptSuggestionsByHost[hostId];
+    return known !== false;
+  }
+
+  private setHostCloudEnabled(hostId: string, enabled: boolean): void {
+    if (this.cloudEnabledByHost[hostId] === enabled) return;
+    this.cloudEnabledByHost = recordSet(this.cloudEnabledByHost, hostId, enabled);
+    this.hosts = this.hosts.map((row: HostSummary): HostSummary => {
+      if (row.id !== hostId || row.cloudEnabled === enabled) return row;
+      return {
+        id: row.id, name: row.name, version: row.version, platform: row.platform,
+        connection: row.connection, signal: row.signal, connectionReason: row.connectionReason,
+        relayRegion: row.relayRegion, relayOrigin: row.relayOrigin, relayPreference: row.relayPreference,
+        latencyMs: row.latencyMs, addresses: row.addresses, activeSessions: row.activeSessions,
+        needsYouCount: row.needsYouCount, terminalAllowed: row.terminalAllowed,
+        pushSupported: row.pushSupported, cloudEnabled: enabled,
+        pairedAt: row.pairedAt, restoredAt: row.restoredAt,
+      };
+    });
+    this.syncSelection();
+  }
+
+  async refreshHostSettings(hostId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return;
+    try {
+      const update = await client.call(client.wire.getHostSettings());
+      if (update.cloudEnabled !== undefined) this.setHostCloudEnabled(hostId, update.cloudEnabled);
+      if (update.promptSuggestions !== undefined) {
+        this.promptSuggestionsByHost = recordSet(this.promptSuggestionsByHost, hostId, update.promptSuggestions);
+      }
+      if (update.result !== undefined && update.result !== null) {
+        this.applyRemoteSettingsRaw(hostId, update.result as Object);
+      }
+    } catch {
+      // Older hosts may not answer settings.get; keep defaults.
+    }
+  }
+
+  async setHostPromptSuggestions(hostId: string, enabled: boolean): Promise<boolean> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return false;
+    const previous = this.hostPromptSuggestionsEnabled(hostId);
+    this.promptSuggestionsByHost = recordSet(this.promptSuggestionsByHost, hostId, enabled);
+    try {
+      const update = await client.call(client.wire.updatePromptSuggestions(enabled));
+      if (update.promptSuggestions !== undefined) {
+        this.promptSuggestionsByHost = recordSet(this.promptSuggestionsByHost, hostId, update.promptSuggestions);
+      }
+      if (update.cloudEnabled !== undefined) {
+        this.setHostCloudEnabled(hostId, update.cloudEnabled);
+      }
+      return true;
+    } catch {
+      this.promptSuggestionsByHost = recordSet(this.promptSuggestionsByHost, hostId, previous);
+      return false;
+    }
+  }
+
+  /** Attaches the signed-in Kettu account to an unsigned daemon that supports `account-attach`. */
+  async attachDaemonAccountIfNeeded(hostId: string): Promise<void> {
+    if (accountSession.state.status !== 'signedIn') return;
+    const accountId = accountSession.state.reading?.account.id ?? '';
+    if (accountId.length === 0) return;
+    const attemptKey = `${hostId}:${accountId}`;
+    if (this.accountAttachAttempted.has(attemptKey) || this.accountAttachInFlight.has(hostId)) return;
+    const link = this.connections.get(hostId);
+    const client = this.clients.get(hostId);
+    const saved = this.savedHosts.get(hostId);
+    if (link === undefined || client === undefined || !this.hostOnline(hostId) || !link.accountAttachSupported) {
+      return;
+    }
+    if (saved?.relayPreference === 'own') return;
+    this.accountAttachInFlight.add(hostId);
+    try {
+      const remoteVal = await this.requestHost(hostId, 'remote.status', null).catch((): Object | null => null);
+      if (remoteVal !== null) {
+        const status = parseRemoteStatus(remoteVal);
+        if (status !== null) {
+          this.remoteAccessStatusByHost = recordSet(this.remoteAccessStatusByHost, hostId, status);
+          this.remoteAccessRevision++;
+          if (status.accountSignedIn) {
+            this.accountAttachAttempted.add(attemptKey);
+            return;
+          }
+        }
+      }
+      const clientInfo: DaemonClientInfo = {
+        name: saved?.name || hostId,
+        os: saved?.platform || 'linux',
+        arch: 'unknown',
+        version: saved?.version || '0.0.0',
+        deviceId: hostId,
+      };
+      const delegated = await accountSession.delegateDaemon(clientInfo, 'new');
+      if (delegated === null) return;
+      try {
+        const update = await client.call(client.wire.accountAttach(delegated));
+        const attachRes: AccountAttachResult | undefined = update.accountAttachResult;
+        this.accountAttachAttempted.add(attemptKey);
+        if (attachRes === undefined || attachRes.status !== 'attached') {
+          await accountSession.revokeDaemon(delegated.refreshToken);
+        } else {
+          void this.refreshDevices();
+        }
+      } catch {
+        await accountSession.revokeDaemon(delegated.refreshToken);
+      }
+    } finally {
+      this.accountAttachInFlight.delete(hostId);
+    }
+  }
+
+  agentCapabilitiesFor(hostId: string, agentId: string): AgentCapabilities | undefined {
+    const list = this.hostAgentsByHost[hostId] ?? [];
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].id === agentId) return list[i].capabilities;
+    }
+    return undefined;
+  }
+
+  async rewindSession(
+    sessionId: string,
+    entryId: string,
+    draftText: string,
+    refs: ContentRefItem[] = [],
+  ): Promise<RewoundContentResult | null> {
+    if (!this.isLive(sessionId)) return null;
+    const target = this.target(sessionId);
+    if (target === undefined) return null;
+    const box = this.attachmentDrafts.get(sessionId);
+    const draftAttachments = box?.records() ?? [];
+    const update = await target.client.call(
+      target.client.wire.rewindSession(target.id, entryId, draftText, draftAttachments, refs),
+    );
+    const rewound = update.rewoundContent ?? { text: '', attachments: [], refs: [] };
+    this.setDraft(sessionId, rewound.text);
+    const summary = this.findSession(sessionId);
+    if (summary !== undefined) {
+      const activeBox = this.attachmentBox(sessionId, summary.hostId);
+      activeBox.replaceRecords(rewound.attachments);
+    }
+    return rewound;
+  }
+
+  async putBackRewound(sessionId: string): Promise<RewoundContentResult | null> {
+    if (!this.isLive(sessionId)) return null;
+    const target = this.target(sessionId);
+    if (target === undefined) return null;
+    const update = await target.client.call(target.client.wire.putBackSession(target.id));
+    const restored = update.rewoundContent ?? { text: '', attachments: [], refs: [] };
+    this.setDraft(sessionId, restored.text);
+    const summary = this.findSession(sessionId);
+    if (summary !== undefined) {
+      const activeBox = this.attachmentBox(sessionId, summary.hostId);
+      activeBox.replaceRecords(restored.attachments);
+    }
+    return restored;
+  }
+
+  async switchSessionAgent(
+    sessionId: string,
+    agentId: string,
+    text: string,
+    options: Record<string, string | boolean> = {},
+    summarize: boolean = false,
+    refs: ContentRefItem[] = [],
+  ): Promise<boolean> {
+    const trimmed = text.trim();
+    const box = this.attachmentDrafts.get(sessionId);
+    const attachments = box?.records() ?? [];
+    if ((trimmed.length === 0 && attachments.length === 0 && refs.length === 0) || !this.isLive(sessionId)) {
+      return false;
+    }
+    const target = this.target(sessionId);
+    if (target === undefined) return false;
+    const taken = this.loadDraft(sessionId).text;
+    const tiles = box?.take() ?? [];
+    if (taken.trim() === trimmed) this.setDraft(sessionId, '');
+    try {
+      await target.client.call(
+        target.client.wire.switchSessionAgent(target.id, agentId, trimmed, options, summarize, attachments, refs),
+      );
+      return true;
+    } catch {
+      box?.putBack(tiles);
+      this.putBack(sessionId, taken.trim() === trimmed ? taken : trimmed);
+      this.issue(sessionId, 'send');
+      return false;
+    }
+  }
+
+  async fetchSessionOutline(sessionId: string): Promise<OutlineEntry[]> {
+    const target = this.target(sessionId);
+    if (target === undefined || !this.isLive(sessionId)) return [];
+    try {
+      const update = await target.client.call(target.client.wire.sessionOutline(target.id));
+      return update.outlineEntries ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  async searchProjectFiles(hostId: string, projectPath: string, query: string): Promise<FileSearchResult | null> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId) || projectPath.length === 0) return null;
+    try {
+      const update = await client.call(client.wire.searchFiles(projectPath, query));
+      return update.fileSearch ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  async attachProjectFile(sessionId: string, projectPath: string, path: string): Promise<boolean> {
+    const summary = this.findSession(sessionId);
+    if (summary === undefined) return false;
+    const client = this.clients.get(summary.hostId);
+    if (client === undefined || !this.hostOnline(summary.hostId)) return false;
+    try {
+      const update = await client.call(client.wire.addProjectAttachment(projectPath, path));
+      if (update.attachment === undefined) return false;
+      const box = this.attachmentBox(sessionId, summary.hostId);
+      box.addRecord(update.attachment);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async refreshPluginRefs(hostId: string): Promise<PluginRefSource[]> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return this.pluginRefsByHost[hostId] ?? [];
+    try {
+      const update = await client.call(client.wire.listPluginRefs());
+      const refs = update.pluginRefs ?? [];
+      this.pluginRefsByHost = recordSet(this.pluginRefsByHost, hostId, refs);
+      return refs;
+    } catch {
+      return this.pluginRefsByHost[hostId] ?? [];
+    }
+  }
+
+  async searchPluginMentions(
+    hostId: string,
+    pluginId: string,
+    source: string,
+    query: string,
+  ): Promise<PluginMentionSearchResult | null> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return null;
+    try {
+      const update = await client.call(client.wire.searchPluginMentions(pluginId, source, query));
+      return update.pluginMentions ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  browserTabsForSession(sessionId: string): SessionBrowserTab[] {
+    return this.browserTabsBySession[sessionId] ?? [];
+  }
+
+  async refreshBrowserTabs(sessionId: string): Promise<SessionBrowserTab[]> {
+    const target = this.target(sessionId);
+    if (target === undefined) return [];
+    const hostId = sessionId.split('/')[0];
+    if (this.browserTabsUnsupportedHosts.has(hostId) || !this.hostOnline(hostId)) {
+      return this.browserTabsBySession[sessionId] ?? [];
+    }
+    try {
+      const update = await target.client.call(target.client.wire.browserTabs(target.id));
+      const tabs = update.browserTabs ?? [];
+      this.browserTabsBySession = recordSet(this.browserTabsBySession, sessionId, tabs);
+      return tabs;
+    } catch (error) {
+      if (error instanceof HostCallError && error.code === 'unknown_method') {
+        this.browserTabsUnsupportedHosts.add(hostId);
+      }
+      return this.browserTabsBySession[sessionId] ?? [];
+    }
   }
 
   subSessionIndex(): SubSessionIndex {
@@ -1499,9 +2027,13 @@ export class AppStore {
 
   private syncActiveThread(id: string): void {
     const thread = this.getThread(id);
-    if (this.activeThread.entries !== thread.entries || this.activeThread.sessionId !== id) {
+    const runState = resolveTurnRunState(thread.status, thread.waitingBackground);
+    if (this.activeThread.entries !== thread.entries ||
+      this.activeThread.sessionId !== id ||
+      this.activeRunState !== runState) {
+      this.activeRunState = runState;
       this.toolTimes.update(id, thread.entries, Date.now());
-      this.conversation = this.conversationBuilder.build(thread.entries);
+      this.conversation = this.conversationBuilder.build(thread.entries, runState);
     }
     const overrides = this.configOverrides.get(id);
     if (overrides === undefined) {
@@ -2120,11 +2652,16 @@ export class AppStore {
     }
   }
 
-  async sendMessage(sessionId: string, text: string, action: 'send' | 'now' | 'deny' = 'send'): Promise<boolean> {
+  async sendMessage(
+    sessionId: string,
+    text: string,
+    action: 'send' | 'now' | 'deny' = 'send',
+    refs: ContentRefItem[] = [],
+  ): Promise<boolean> {
     const trimmed = text.trim();
     const box = this.attachmentDrafts.get(sessionId);
     const attachments = box?.records() ?? [];
-    if ((trimmed.length === 0 && attachments.length === 0) || box?.ready === false || !this.canSend(sessionId)) {
+    if ((trimmed.length === 0 && attachments.length === 0 && refs.length === 0) || box?.ready === false || !this.canSend(sessionId)) {
       return false;
     }
     const target = this.target(sessionId);
@@ -2161,11 +2698,11 @@ export class AppStore {
         if (option.takesNote && attachments.length === 0) return true;
       }
       if (running || action !== 'send') {
-        const update = await client.call(wire.queueText(target.id, trimmed, attachments));
+        const update = await client.call(wire.queueText(target.id, trimmed, attachments, refs));
         accepted = true;
         if (action !== 'send' && update.ack?.itemId) await this.sendNow(sessionId, target, update.ack.itemId);
       } else {
-        await client.call(wire.sendText(target.id, trimmed, attachments));
+        await client.call(wire.sendText(target.id, trimmed, attachments, refs));
       }
       return true;
     } catch (error) {
@@ -2328,6 +2865,13 @@ export class AppStore {
     this.preferSent.clear();
     relayRegions.accountChanged();
     for (const link of this.connections.values()) link.accountChanged();
+    if (account !== undefined && account.length > 0) {
+      for (let i = 0; i < this.hosts.length; i++) {
+        if (this.hostOnline(this.hosts[i].id)) {
+          void this.attachDaemonAccountIfNeeded(this.hosts[i].id);
+        }
+      }
+    }
     void this.refreshDevices();
   }
 
@@ -2351,6 +2895,14 @@ export class AppStore {
     this.sessionDevicesByHost = {};
     this.remoteAccessStatusByHost = {};
     this.remoteAccessSettingsByHost = {};
+    this.cloudEnabledByHost = {};
+    this.promptSuggestionsByHost = {};
+    this.starStateByHost = {};
+    this.browserTabsBySession = {};
+    this.pluginRefsByHost = {};
+    this.browserTabsUnsupportedHosts.clear();
+    this.accountAttachAttempted.clear();
+    this.accountAttachInFlight.clear();
     this.remoteAccessRevision++;
     this.hostDeviceIds.clear();
     this.gitPanelWatches.clear();
@@ -2424,6 +2976,19 @@ export class AppStore {
     if (update.settingsChanged !== undefined) {
       this.applyRemoteSettingsRaw(hostId, update.settingsChanged);
     }
+    if (update.cloudEnabled !== undefined) {
+      this.setHostCloudEnabled(hostId, update.cloudEnabled);
+    }
+    if (update.promptSuggestions !== undefined) {
+      this.promptSuggestionsByHost = recordSet(this.promptSuggestionsByHost, hostId, update.promptSuggestions);
+    }
+    if (update.starState !== undefined) {
+      this.applyStarState(hostId, update.starState);
+    }
+    if (update.browserTabsEvent !== undefined) {
+      const qualifiedId = hostId + '/' + update.browserTabsEvent.sessionId;
+      this.browserTabsBySession = recordSet(this.browserTabsBySession, qualifiedId, update.browserTabsEvent.tabs);
+    }
     if (update.botChanged !== undefined) this.upsertBot(update.botChanged);
     if (update.botRemovedId !== undefined) this.removeBotLocal(hostId, update.botRemovedId);
     if (update.botRequest !== undefined) this.upsertBotRequest(update.botRequest);
@@ -2489,7 +3054,8 @@ export class AppStore {
     this.threadError = null;
     this.sessionIssue = '';
     this.activeThread = { sessionId: '', entries: [], queuedMessages: [] };
-    this.conversation = this.conversationBuilder.build([]);
+    this.activeRunState = 'idle';
+    this.conversation = this.conversationBuilder.build([], 'idle');
     this.toolTimes.update('', [], Date.now());
     this.syncSelection();
     this.activeDraft.text = '';
@@ -2520,6 +3086,7 @@ export class AppStore {
     this.queuedSend = this.queueSends.get(id) ?? '';
     this.pageLoading = this.loadingPage.has(id);
     if (this.activeSummary) this.restoreAttachments(id, this.activeSummary.hostId);
+    this.countSessionOpen();
     this.scheduleHeld(id);
     if (this.signal(this.activeHost) === 'connected') await this.loadSession(id);
   }
@@ -2552,6 +3119,7 @@ export class AppStore {
         if (!snapshotOnly) {
           void client.call(client.wire.show([target.id])).catch((): void => {});
           void this.refreshWorkflowSuggestions(id);
+          void this.refreshBrowserTabs(id);
         }
         this.scheduleHeld(id);
       }
@@ -3585,6 +4153,7 @@ export class AppStore {
       restoredAt: signal === 'connected' && previous?.signal === 'reconnecting' ? Date.now() : previous?.restoredAt,
       terminalAllowed: link?.terminalAllowed === true,
       pushSupported: link?.pushSupported === true,
+      cloudEnabled: this.cloudEnabledByHost[host.id] ?? previous?.cloudEnabled ?? true,
       relayPreference: host.relayPreference ?? 'auto',
     };
     if (connection === 'relay' && host.lastRelay !== undefined) {
@@ -3772,6 +4341,9 @@ export class AppStore {
     void this.refreshTasks(host.id);
     void this.refreshBots(host.id);
     void this.refreshPendingDiscovery(host.id);
+    void this.refreshHostSettings(host.id);
+    void this.refreshStarState(host.id);
+    void this.attachDaemonAccountIfNeeded(host.id);
   }
 
   // The host's sessions as this device saved them while it was connected, shown until the live
@@ -3967,6 +4539,12 @@ export class AppStore {
     this.sessionDevicesByHost = recordDropKey(this.sessionDevicesByHost, hostId);
     this.remoteAccessStatusByHost = recordDropKey(this.remoteAccessStatusByHost, hostId);
     this.remoteAccessSettingsByHost = recordDropKey(this.remoteAccessSettingsByHost, hostId);
+    this.cloudEnabledByHost = recordDropKey(this.cloudEnabledByHost, hostId);
+    this.promptSuggestionsByHost = recordDropKey(this.promptSuggestionsByHost, hostId);
+    this.starStateByHost = recordDropKey(this.starStateByHost, hostId);
+    this.browserTabsBySession = recordDropPrefix(this.browserTabsBySession, hostId + '/');
+    this.pluginRefsByHost = recordDropKey(this.pluginRefsByHost, hostId);
+    this.browserTabsUnsupportedHosts.delete(hostId);
     this.remoteAccessRevision++;
     this.hostDeviceIds.delete(hostId);
     this.workflowSuggestionsBySession = recordDropPrefix(this.workflowSuggestionsBySession, hostId + '/');

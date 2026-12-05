@@ -13,6 +13,10 @@ export const APPEARANCE_KEY_TEXT_SIZE_INDEX: string = 'textSizeIndex';
 export const APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM: string = 'textSizeFollowsSystem';
 export const APPEARANCE_KEY_REDUCE_MOTION: string = 'reduceMotion';
 export const APPEARANCE_KEY_HOME_FOLDS: string = 'homeFolds';
+export const APPEARANCE_KEY_PLAN_LIMIT_DISPLAY: string = 'planLimitDisplayMode';
+export const APPEARANCE_KEY_RETURN_TO_SEND: string = 'returnToSend';
+export const APPEARANCE_KEY_RUNNING_SEND_MODE: string = 'runningSendMode';
+export const APPEARANCE_KEY_STAR_RECORD: string = 'githubStar';
 
 export interface AppearancePreferences {
   theme: string;
@@ -20,6 +24,9 @@ export interface AppearancePreferences {
   textSizeIndex: number;
   textSizeFollowsSystem: boolean;
   reduceMotion: boolean;
+  planLimitDisplayMode: string;
+  returnToSend: boolean;
+  runningSendMode: string;
 }
 
 const DEFAULT_PREFS: AppearancePreferences = {
@@ -28,6 +35,9 @@ const DEFAULT_PREFS: AppearancePreferences = {
   textSizeIndex: 2,
   textSizeFollowsSystem: true,
   reduceMotion: false,
+  planLimitDisplayMode: 'used',
+  returnToSend: false,
+  runningSendMode: 'queue',
 };
 
 let storage: preferences.Preferences | undefined;
@@ -50,7 +60,14 @@ export function loadAppearancePrefs(): AppearancePreferences {
     textSizeIndex: readNumber(APPEARANCE_KEY_TEXT_SIZE_INDEX, DEFAULT_PREFS.textSizeIndex),
     textSizeFollowsSystem: readBoolean(APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM, DEFAULT_PREFS.textSizeFollowsSystem),
     reduceMotion: readBoolean(APPEARANCE_KEY_REDUCE_MOTION, DEFAULT_PREFS.reduceMotion),
+    planLimitDisplayMode: readString(APPEARANCE_KEY_PLAN_LIMIT_DISPLAY, DEFAULT_PREFS.planLimitDisplayMode),
+    returnToSend: readBoolean(APPEARANCE_KEY_RETURN_TO_SEND, DEFAULT_PREFS.returnToSend),
+    runningSendMode: readString(APPEARANCE_KEY_RUNNING_SEND_MODE, DEFAULT_PREFS.runningSendMode),
   };
+}
+
+export function loadStoredStringPref(key: string, fallback: string = ''): string {
+  return readString(key, fallback);
 }
 
 export function writeAppearancePref(key: string, value: string | number | boolean): void {
