@@ -42,7 +42,10 @@ export function openRequestHeadline(
       return steps > 0 ? `${s.planReady} · ${s.planSteps.replace('{n}', String(steps))}` : s.planReady;
     }
     case 'questions': {
-      const firstQ = req.entry?.question?.questions[0]?.question ?? '';
+      const q = req.entry?.question;
+      const firstQ = q !== undefined
+        ? (q.prompts !== undefined && q.prompts.length > 0 ? q.prompts[0].prompt : q.prompt)
+        : '';
       return firstQ.length > 0 ? firstQ : (lang === 'zh-CN' ? '有个问题需要你回答' : 'Has a question for you');
     }
     case 'mcp_ask': {
@@ -140,21 +143,20 @@ export function needItemSummary(
 ): string {
   const ps = projectStrings(lang);
   if (item.kind === 'task' && item.task !== undefined) {
-    if (taskView?.need?.kind === 'review') {
+    const primaryNeed = taskView !== undefined && taskView.needs.length > 0 ? taskView.needs[0] : undefined;
+    if (primaryNeed?.kind === 'review') {
       return lang === 'zh-CN' ? '等待审查通过' : 'Ready for your review';
     }
-    if (taskView?.need?.kind === 'person') {
-      return taskView.need.prompt && taskView.need.prompt.length > 0
-        ? taskView.need.prompt : (lang === 'zh-CN' ? '需要你的输入' : 'Needs your input');
+    if (primaryNeed?.kind === 'person' || primaryNeed?.kind === 'asking') {
+      return lang === 'zh-CN' ? '需要你的输入' : 'Needs your input';
     }
-    if (taskView?.need?.kind === 'stuck' || item.task.state === 'stuck') {
-      return taskView?.need?.detail && taskView.need.detail.length > 0
-        ? taskView.need.detail : (lang === 'zh-CN' ? '任务卡住，需要处理' : 'Task stuck — needs attention');
+    if (primaryNeed?.kind === 'stuck' || primaryNeed?.kind === 'blocked' || item.task.error) {
+      return lang === 'zh-CN' ? '任务卡住，需要处理' : 'Task stuck — needs attention';
     }
-    if (taskView?.need?.kind === 'endMerge') {
+    if (primaryNeed?.kind === 'end_merge') {
       return lang === 'zh-CN' ? '分支合并冲突待解决' : 'Merge conflict to resolve';
     }
-    if (item.task.state === 'waiting') {
+    if (item.task.needsYou) {
       return lang === 'zh-CN' ? '等待审查或继续' : 'Waiting for review';
     }
     return ps.waitingForYou;

@@ -147,7 +147,7 @@ export struct ProjectTile {
   }
 
   private ringBg(): string {
-    return this.groundColor.length > 0 ? this.groundColor : this.palette.canvas;
+    return this.groundColor.length > 0 ? this.groundColor : this.palette.app;
   }
 
   build() {

@@ -327,17 +327,17 @@ export struct HomeSessionsTab {
   @Builder
   private EmptyWorkspace() {
     Column({ space: 12 }) {
-      Text(this.strings.homeEmptyTitle)
-        .fontSize(scaledFont(KettuType.cardTitle.size, this.store.textSizeIndex))
+      Text(projectStrings(this.lang()).noComputersTitle)
+        .fontSize(scaledFont(KettuType.body.size, this.store.textSizeIndex))
         .fontWeight(FontWeight.Medium)
         .fontColor(this.palette.ink);
-      Text(this.strings.homeEmptyBody)
-        .fontSize(scaledFont(KettuType.sub.size, this.store.textSizeIndex))
+      Text(projectStrings(this.lang()).noComputersBody)
+        .fontSize(scaledFont(KettuType.facts.size, this.store.textSizeIndex))
         .fontColor(this.palette.ink3)
         .textAlign(TextAlign.Center)
         .width('86%');
       KettuButton({
-        label: this.strings.homeAddComputer,
+        text: this.strings.addComputer,
         palette: this.palette,
         textSizeIndex: this.store.textSizeIndex,
         onTap: (): void => this.onAddComputer(),

@@ -982,10 +982,7 @@ export class AppStore {
 
   defaultStartAgentForHost(hostId: string): LiveAgent | undefined {
     const list = this.hostAgentsByHost[hostId] ?? [];
-    for (let i = 0; i < list.length; i++) {
-      if (list[i].available) return list[i];
-    }
-    return list[0];
+    return list.length > 0 ? list[0] : undefined;
   }
 
   async refreshHostProjects(hostId: string): Promise<void> {

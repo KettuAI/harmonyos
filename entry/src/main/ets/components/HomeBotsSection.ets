@@ -135,7 +135,7 @@ export struct HomeBotsSection {
             reduceMotion: this.store.reduceMotion,
           })
             .position({ x: 38, y: 40 });
-        } else if (bot.activeWorkCount > 0 && !bot.paused && this.botWaitingCount(bot) === 0) {
+        } else if (bot.activeCount > 0 && !bot.paused && this.botWaitingCount(bot) === 0) {
           Stack({ alignContent: Alignment.Center }) {
             KettuIcon({ icon: 'check', iconSize: 9, tint: '#FFFFFF' });
           }
@@ -192,7 +192,7 @@ export struct HomeBotsSection {
     .onClick((): void => {
       if (!this.editing) this.onOpenBot(bot.hostId, bot.id);
     })
-    .bindContextMenu(this.BotContextMenu.bind(this, bot), ResponseType.LongPress);
+    .bindContextMenu((): void => { this.BotContextMenu(bot); }, ResponseType.LongPress);
   }
 
   @Builder
@@ -255,7 +255,7 @@ export struct HomeBotsSection {
         Row({ space: 10 }) {
           ForEach(this.scopedBots(), (bot: BotView, idx: number) => {
             this.BotTile(bot, idx, this.scopedBots().length);
-          }, (bot: BotView): string => `${homeBotOrderId(bot.hostId, bot.id)}:${bot.status}:${bot.paused ? 1 : 0}:${bot.needsYouCount}:${bot.activeWorkCount}:${this.editing ? 1 : 0}`);
+          }, (bot: BotView): string => `${homeBotOrderId(bot.hostId, bot.id)}:${bot.status}:${bot.paused ? 1 : 0}:${bot.needsYouCount}:${bot.activeCount}:${this.editing ? 1 : 0}`);
 
           if (!this.editing && this.store.hosts.length > 0) {
             this.NewBotTile();

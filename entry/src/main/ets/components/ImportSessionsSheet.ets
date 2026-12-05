@@ -5,6 +5,7 @@
 import type { ImportableSession } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { LiveAgent } from '../state/LiveSessions';
+import { resolveCacheExpiry } from '../state/PromptCacheModel';
 import type { ThemePalette } from '../theme/Palette';
 import { projectStrings } from '../theme/ProjectStrings';
 import type { AppLanguage } from '../theme/Strings';
@@ -62,7 +63,12 @@ export struct ImportSessionsSheet {
 
   private supportedAgents(): LiveAgent[] {
     const all = this.store.hostAgentsByHost[this.hostId] ?? [];
-    return all.filter((a: LiveAgent): boolean => a.available && a.capabilities?.listSessions === true);
+    return all.filter((a: LiveAgent): boolean => a.capabilities?.listSessions === true);
+  }
+
+  private cacheExpiresAtMs(item: ImportableSession): number | undefined {
+    const expiry = resolveCacheExpiry(this.selectedAgentId, item.cache, null, null);
+    return expiry !== null && expiry.expiresAt !== null ? expiry.expiresAt : undefined;
   }
 
   private selectableItems(): ImportableSession[] {
@@ -254,10 +260,10 @@ export struct ImportSessionsSheet {
                 .height(38)
                 .padding({ left: 10, right: 10 })
                 .borderRadius(11)
-                .backgroundColor(this.selectedAgentId === agent.id ? this.palette.accentSoft : this.palette.subtle)
+                .backgroundColor(this.selectedAgentId === agent.id ? this.palette.controlTint : this.palette.subtle)
                 .border({
                   width: this.selectedAgentId === agent.id ? 1.2 : 0.5,
-                  color: this.selectedAgentId === agent.id ? this.palette.accent : this.palette.line,
+                  color: this.selectedAgentId === agent.id ? this.palette.control : this.palette.line,
                 })
                 .onClick((): void => { void this.pickAgent(agent.id); });
               }
@@ -376,8 +382,8 @@ export struct ImportSessionsSheet {
                             .fontSize(scaledFont(11.5, this.textSizeIndex))
                             .fontColor(this.palette.warning);
                         }
-                        if (formatCacheRemaining(item.cache?.expiresAt, this.lang).length > 0) {
-                          Text(formatCacheRemaining(item.cache?.expiresAt, this.lang))
+                        if (formatCacheRemaining(this.cacheExpiresAtMs(item), this.lang).length > 0) {
+                          Text(formatCacheRemaining(this.cacheExpiresAtMs(item), this.lang))
                             .fontSize(scaledFont(11.5, this.textSizeIndex))
                             .fontColor(this.palette.ok);
                         }

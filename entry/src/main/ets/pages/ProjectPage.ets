@@ -914,7 +914,7 @@ export struct ProjectPage {
                         Text(this.pendingAskPreview(node))
                           .fontSize(scaledFont(12, this.store.textSizeIndex))
                           .fontWeight(FontWeight.Medium)
-                          .fontColor(this.palette.attInk)
+                          .fontColor(this.palette.att)
                           .maxLines(1)
                           .textOverflow({ overflow: TextOverflow.Ellipsis })
                           .layoutWeight(1);
@@ -929,7 +929,7 @@ export struct ProjectPage {
                   }
                   .width('100%')
                   .id(`proj-node-${node.id}`)
-                  .bindContextMenu(this.NodeContextMenu.bind(this, node), ResponseType.LongPress);
+                  .bindContextMenu((): void => { this.NodeContextMenu(node); }, ResponseType.LongPress);
                 }
                 .swipeAction({
                   end: { builder: (): void => this.NodeSwipeEnd(node) },

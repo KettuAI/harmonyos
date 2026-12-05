@@ -3,7 +3,6 @@
 // Captures real row pixels via componentSnapshot, runs DustSimulation particle physics on Canvas,
 // triggers soft haptics, respects Reduce Motion, and coordinates optimistic hold / commit / rollback.
 
-import { LengthMetricsUnit } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
 import { vibrator } from '@kit.SensorServiceKit';
 import { DustSimulation, parseHexColorToRGBA } from '@kettu/kit';
@@ -272,7 +271,7 @@ export const rowDustCoordinator: RowDustCoordinator = new RowDustCoordinator();
 export struct RowDustOverlay {
   @State active: boolean = false;
   private settings: RenderingContextSettings = new RenderingContextSettings(true);
-  private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings, LengthMetricsUnit.VP);
+  private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
   private canvasReady: boolean = false;
   private widthVp: number = 0;
   private heightVp: number = 0;

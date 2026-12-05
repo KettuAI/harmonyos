@@ -14,6 +14,7 @@ import type {
   ProjectIcon,
   ProjectIconCatalogEntry,
   ProjectIconColor,
+  ProjectIconInvalidResult,
   ProjectIconName,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
@@ -103,7 +104,7 @@ export struct ProjectIconPickerSheet {
   private applyCustomEmoji(): void {
     const ps = projectStrings(this.lang);
     const extracted = extractSingleProjectEmoji(this.emojiInput);
-    if (extracted === null) {
+    if (extracted === undefined) {
       this.emojiError = ps.enterSingleEmoji;
       return;
     }
@@ -122,8 +123,9 @@ export struct ProjectIconPickerSheet {
     }
     if (nextIcon !== null) {
       const check = validateProjectIcon(nextIcon);
-      if (!check.valid) {
-        this.saveError = check.error;
+      if (check.valid === false) {
+        const invalid = check as ProjectIconInvalidResult;
+        this.saveError = invalid.error;
         return;
       }
     }
@@ -176,7 +178,7 @@ export struct ProjectIconPickerSheet {
         .accessibilityText(localizedProjectIconColorName(null, this.lang))
         .onClick((): void => this.selectColor(undefined));
 
-        ForEach(PROJECT_ICON_COLORS, (color: ProjectIconColor) => {
+        ForEach(Array.from(PROJECT_ICON_COLORS), (color: ProjectIconColor) => {
           Stack({ alignContent: Alignment.Center }) {
             Circle()
               .width(24)
@@ -265,13 +267,13 @@ export struct ProjectIconPickerSheet {
               .borderRadius(11)
               .backgroundColor(
                 this.draft !== undefined && this.draft.kind === 'icon' && this.draft.value === entry.name
-                  ? this.palette.accentSoft
+                  ? this.palette.controlTint
                   : this.palette.subtle,
               )
               .border({
                 width: this.draft !== undefined && this.draft.kind === 'icon' && this.draft.value === entry.name ? 1.5 : 0.5,
                 color: this.draft !== undefined && this.draft.kind === 'icon' && this.draft.value === entry.name
-                  ? this.palette.accent : this.palette.line,
+                  ? this.palette.control : this.palette.line,
               })
               .accessibilityText(localizedProjectIconName(entry.name, this.lang))
               .onClick((): void => this.selectBuiltIn(entry.name));
@@ -326,7 +328,7 @@ export struct ProjectIconPickerSheet {
       }
 
       Grid() {
-        ForEach(CURATED_PROJECT_EMOJIS, (emoji: string) => {
+        ForEach(Array.from(CURATED_PROJECT_EMOJIS), (emoji: string) => {
           GridItem() {
             Stack({ alignContent: Alignment.Center }) {
               Text(emoji)
@@ -337,13 +339,13 @@ export struct ProjectIconPickerSheet {
             .borderRadius(11)
             .backgroundColor(
               this.draft !== undefined && projectIconsEqual(this.draft, { kind: 'emoji', value: emoji })
-                ? this.palette.accentSoft
+                ? this.palette.controlTint
                 : this.palette.subtle,
             )
             .border({
               width: this.draft !== undefined && projectIconsEqual(this.draft, { kind: 'emoji', value: emoji }) ? 1.5 : 0.5,
               color: this.draft !== undefined && projectIconsEqual(this.draft, { kind: 'emoji', value: emoji })
-                ? this.palette.accent : this.palette.line,
+                ? this.palette.control : this.palette.line,
             })
             .onClick((): void => this.selectPresetEmoji(emoji));
           }

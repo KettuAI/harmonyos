@@ -103,6 +103,8 @@ export interface ProjectStrings {
   offlineCantReorder: string;
   updateToReorder: string;
   noProjectsOnHost: string;
+  noComputersTitle: string;
+  noComputersBody: string;
   offlineProjectsWait: string;
   connectingHostLine: string;
   hostIsOffline: string;
@@ -326,6 +328,8 @@ const EN_PROJECT_STRINGS: ProjectStrings = {
   offlineCantReorder: 'offline, can’t reorder',
   updateToReorder: 'update Kettu there to reorder',
   noProjectsOnHost: 'No projects on {host} yet.',
+  noComputersTitle: 'No computers paired yet',
+  noComputersBody: 'Pair a computer running Kettu to see your projects, sessions, and bots here.',
   offlineProjectsWait: '{host} is offline. Its projects show here once it is back.',
   connectingHostLine: 'Connecting to {host}…',
   hostIsOffline: '{host} is offline',
@@ -545,6 +549,8 @@ const ZH_PROJECT_STRINGS: ProjectStrings = {
   offlineCantReorder: '离线，无法排序',
   updateToReorder: '更新此电脑上的 Kettu 后可排序',
   noProjectsOnHost: '{host} 上还没有项目。',
+  noComputersTitle: '还没有已配对的电脑',
+  noComputersBody: '配对一台运行 Kettu 的电脑后，这里会显示你的项目、会话和 Bot。',
   offlineProjectsWait: '{host} 当前离线，重新连上后会显示其项目。',
   connectingHostLine: '正在连接 {host}…',
   hostIsOffline: '{host} 已离线',

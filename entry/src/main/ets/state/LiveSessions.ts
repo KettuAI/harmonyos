@@ -21,7 +21,7 @@ import type {
 } from '../../../../../kettu_kit/src/main/ets/index';
 import {
   DEFAULT_WORKTREE_BRANCH_TEMPLATE, encodeProjectIcon, parseProjectIcon, parseSessionBrowserTabs,
-} from '../../../../../kettu_kit/src/main/ets/index';
+} from '@kettu/kit';
 import {
   MAX_DISCOVERY_DEVICE_NAME_LENGTH,
   parseAnswerDiscoveryResult,

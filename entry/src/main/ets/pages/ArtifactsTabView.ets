@@ -177,7 +177,7 @@ export struct ArtifactsTabView {
     .backgroundColor(this.palette.card).borderRadius(16).border({ width: 0.6, color: this.palette.line })
     .opacity(this.online(a) ? 1 : 0.55).enabled(this.online(a))
     .accessibilityGroup(true).accessibilityText(a.title + ', ' + this.label(a.kind) + ', v' + a.version)
-    .onClick(() => this.open(a)).bindContextMenu(this.Actions.bind(this, a), ResponseType.LongPress);
+    .onClick(() => this.open(a)).bindContextMenu((): void => { this.Actions(a); }, ResponseType.LongPress);
   }
 
   @Builder
@@ -240,10 +240,10 @@ export struct ArtifactsTabView {
           if (this.grouped) {
             Row({ space: 6 }) {
               ProjectIconMark({
-                icon: this.store.projectIconFor(group.items[0].hostId, group.items[0].projectPath ?? ''),
+                icon: this.store.projectIconFor(group.items[0].hostId, group.items[0].project),
                 markSize: 15,
-                fallbackKind: (group.items[0].projectPath ?? '').length > 0 ? 'folder' : 'dashed',
-                repo: this.store.projectIsRepo(group.items[0].hostId, group.items[0].projectPath ?? ''),
+                fallbackKind: group.items[0].project.length > 0 ? 'folder' : 'dashed',
+                repo: this.store.projectIsRepo(group.items[0].hostId, group.items[0].project),
                 defaultIconTint: this.palette.ink2,
                 palette: this.palette,
               });

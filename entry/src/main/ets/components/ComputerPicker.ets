@@ -330,7 +330,7 @@ export struct ComputerPickerSheet {
                     Text(projectStrings(this.lang).needsYouCount.replace('{n}', String(this.needsCountFor(null))))
                       .fontSize(scaledFont(12, this.textSizeIndex))
                       .fontWeight(FontWeight.Medium)
-                      .fontColor(this.palette.attInk);
+                      .fontColor(this.palette.att);
                   }
                 }
               }
@@ -389,7 +389,7 @@ export struct ComputerPickerSheet {
                       Text(projectStrings(this.lang).needsYouCount.replace('{n}', String(this.needsCountFor(host.id))))
                         .fontSize(scaledFont(12, this.textSizeIndex))
                         .fontWeight(FontWeight.Medium)
-                        .fontColor(this.palette.attInk);
+                        .fontColor(this.palette.att);
                     }
                   }
                   .width('100%')

@@ -211,7 +211,7 @@ export struct RequestBar {
 
               Text(this.singleSummary(this.items()[0]))
                 .fontSize(scaledFont(12.5, this.textSizeIndex))
-                .fontColor(this.palette.attInk)
+                .fontColor(this.palette.att)
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
                 .width('100%');
@@ -219,7 +219,7 @@ export struct RequestBar {
             .alignItems(HorizontalAlign.Start)
             .layoutWeight(1);
 
-            KettuIcon({ icon: 'chevron-up', iconSize: 15, tint: this.palette.attInk });
+            KettuIcon({ icon: 'chevron-up', iconSize: 15, tint: this.palette.att });
           }
           .width('100%')
           .padding({ left: 12, right: 14, top: 10, bottom: 10 })
@@ -262,7 +262,7 @@ export struct RequestBar {
               Text(projectStrings(this.lang).needYouCount.replace('{n}', String(this.items().length)))
                 .fontSize(scaledFont(13.5, this.textSizeIndex))
                 .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.attInk)
+                .fontColor(this.palette.att)
                 .maxLines(1);
               Text(this.joinedNames(this.items()))
                 .fontSize(scaledFont(12, this.textSizeIndex))
@@ -273,7 +273,7 @@ export struct RequestBar {
             .alignItems(HorizontalAlign.Start)
             .layoutWeight(1);
 
-            KettuIcon({ icon: 'chevron-up', iconSize: 15, tint: this.palette.attInk });
+            KettuIcon({ icon: 'chevron-up', iconSize: 15, tint: this.palette.att });
           }
           .width('100%')
           .padding({ left: 12, right: 14, top: 10, bottom: 10 })

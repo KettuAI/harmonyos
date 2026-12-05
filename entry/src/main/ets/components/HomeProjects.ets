@@ -150,7 +150,7 @@ export struct HomeProjectRow {
 
   private secondLineColor(): string {
     const mode = this.secondLineMode();
-    if (mode === 'waiting') return this.palette.attInk;
+    if (mode === 'waiting') return this.palette.att;
     if (mode === 'stopped') return this.palette.dangerStrong;
     if (mode === 'unread') return this.palette.ink;
     return this.palette.ink3;

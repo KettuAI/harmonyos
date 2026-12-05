@@ -6,7 +6,7 @@ import type { AppStore } from '../state/AppStore';
 import type { NeedItem, PendingSessionAskState } from '../state/RequestStore';
 import type { ThemePalette } from '../theme/Palette';
 import { projectStrings } from '../theme/ProjectStrings';
-import { getStrings } from '../theme/Strings';
+import { stringsFor } from '../theme/Strings';
 import type { AppLanguage } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
 import { ElicitationCard } from './ElicitationCards';
@@ -143,7 +143,7 @@ export struct RequestSheet {
     } else if (item.kind === 'task' && item.task !== undefined) {
       Column({ space: 10 }) {
         Row({ space: 8 }) {
-          KettuIcon({ icon: 'flowchart', iconSize: 16, tint: this.palette.attInk });
+          KettuIcon({ icon: 'flowchart', iconSize: 16, tint: this.palette.att });
           Text(needItemSummary(item, undefined, this.taskViewFor(item), this.lang))
             .fontSize(scaledFont(14, this.textSizeIndex))
             .fontWeight(FontWeight.Medium)
@@ -180,7 +180,7 @@ export struct RequestSheet {
           agentId: item.session?.agentId ?? '',
           agentName: item.session?.agentName ?? '',
           palette: this.palette,
-          strings: getStrings(this.lang),
+          strings: stringsFor(this.lang),
           textSizeIndex: this.textSizeIndex,
           online: item.hostOnline,
           isDark: this.isDark,

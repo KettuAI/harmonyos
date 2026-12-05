@@ -546,7 +546,7 @@ export struct ArchivedSessionsPage {
                 .height(30)
                 .padding({ left: 10, right: 9 })
                 .borderRadius(999)
-                .backgroundColor(this.projectFilter.kind !== 'all' ? this.palette.accentSoft : this.palette.subtle)
+                .backgroundColor(this.projectFilter.kind !== 'all' ? this.palette.controlTint : this.palette.subtle)
                 .bindMenu(this.ProjectFilterMenu);
               }
 
@@ -570,7 +570,7 @@ export struct ArchivedSessionsPage {
                 .height(30)
                 .padding({ left: 10, right: 9 })
                 .borderRadius(999)
-                .backgroundColor(this.agentFilter !== undefined ? this.palette.accentSoft : this.palette.subtle)
+                .backgroundColor(this.agentFilter !== undefined ? this.palette.controlTint : this.palette.subtle)
                 .bindMenu(this.AgentFilterMenu);
               }
 
@@ -759,7 +759,7 @@ export struct ArchivedSessionsPage {
                       this.onOpenSession(session.id);
                     }
                   })
-                  .bindContextMenu(this.RowContextMenu.bind(this, session), ResponseType.LongPress);
+                  .bindContextMenu((): void => { this.RowContextMenu(session); }, ResponseType.LongPress);
                 }
                 .swipeAction({
                   end: !this.selecting ? { builder: (): void => this.RowSwipeEnd(session) } : undefined,
