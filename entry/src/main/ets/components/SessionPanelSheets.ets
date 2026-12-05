@@ -10,8 +10,10 @@ import type {
   BackgroundTask,
   DiffFile,
   DiffLine,
+  MobileDeviceInfo,
   SessionBrowserTab,
   SessionSummary,
+  TerminalInfoFull,
 } from '@kettu/kit';
 import {
   browserTabDisplayName,
@@ -46,11 +48,17 @@ import { sessionStrings } from '../theme/SessionStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { agentMarkMedia } from './AgentMark';
 import { ArtifactPreview } from './ArtifactPreview';
+import { ChangesPage } from './ChangesPage';
 import { DiffBlock } from './DiffBlock';
+import { FilesPage } from './FilesPage';
 import { KettuIcon } from './KettuIcon';
 import { prStateColor } from './SessionBarMenus';
 import type { SessionPanelKind } from './SessionBarMenus';
+import { SiteIconBadge } from './SiteIconBadge';
 import { UsageFormat } from './UsageFormat';
+import { ArtifactViewerPage } from '../pages/ArtifactViewerPage';
+import { DeviceViewerPage } from '../pages/DeviceViewerPage';
+import { TerminalPage } from '../pages/TerminalPage';
 
 function buildUnifiedDiff(result: GitFileDiffResult): DiffFile {
   const oldLines = result.oldText !== undefined ? result.oldText.split('\n') : [];
@@ -108,6 +116,13 @@ export struct SessionPanelSheet {
 
   // Artifacts state
   @State private detailArtifact: ArtifactSummary | undefined = undefined;
+  // Interactive Surfaces state (Terminals & Mobile Devices)
+  @State private activeTerminalId: string = '';
+  @State private activeTerminalInfo: TerminalInfoFull | null = null;
+  @State private activeDevice: MobileDeviceInfo | null = null;
+  @State private surfaceBusy: boolean = false;
+  @State private fullTerminals: TerminalInfoFull[] = [];
+  @State private fullDevices: MobileDeviceInfo[] = [];
 
   // Board task output state
   @State private taskOutputTitle: string = '';
@@ -124,6 +139,7 @@ export struct SessionPanelSheet {
   onClose: () => void = () => {};
   onOpenSession: (fullSessionId: string) => void = () => {};
   onNewSubSession: () => void = () => {};
+  onHandoffToComposer?: (prompt: string) => void;
 
   aboutToAppear(): void {
     void this.loadPanel();
@@ -180,10 +196,14 @@ export struct SessionPanelSheet {
       } else if (this.panel === 'artifacts') {
         await this.store.refreshArtifacts(hId);
       } else if (this.panel === 'surfaces') {
-        await Promise.all([
+        const res = await Promise.all([
           this.store.refreshSurfaces(hId),
           this.store.refreshBrowserTabs(this.sessionId),
+          this.store.listTerminalsFull(hId, dir.length > 0 ? dir : undefined).catch((): TerminalInfoFull[] => []),
+          this.store.listMobileDevicesFull(hId).catch((): MobileDeviceInfo[] => []),
         ]);
+        this.fullTerminals = res[2];
+        this.fullDevices = res[3];
       } else if (this.panel === 'requests') {
         const pair = await Promise.all([
           this.store.fetchModelRequestsOverview(this.sessionId),
@@ -288,9 +308,31 @@ export struct SessionPanelSheet {
     return this.store.allHostSessions(this.hostId());
   }
 
+  private async createAndOpenTerminal(folderRel: string = ''): Promise<void> {
+    if (this.surfaceBusy) return;
+    const hId = this.hostId();
+    const dir = this.folder();
+    if (hId.length === 0 || dir.length === 0) return;
+    this.surfaceBusy = true;
+    try {
+      const rawSid = rawSessionIdOf(this.sessionId);
+      const created = await this.store.terminalCreate(hId, dir, 80, 24, rawSid, folderRel.length > 0 ? folderRel : undefined);
+      if (created !== null) {
+        this.activeTerminalInfo = created;
+        this.activeTerminalId = created.id;
+        this.fullTerminals = this.fullTerminals.concat([created]);
+      }
+    } catch (err) {
+      this.store.showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.surfaceBusy = false;
+    }
+  }
+
   private hasSubView(): boolean {
     return this.selectedFile !== undefined || this.selectedDiff !== undefined ||
-      this.detailArtifact !== undefined || this.taskOutputTitle.length > 0;
+      this.detailArtifact !== undefined || this.taskOutputTitle.length > 0 ||
+      this.activeTerminalId.length > 0 || this.activeDevice !== null;
   }
 
   private closeSubView(): void {
@@ -299,6 +341,9 @@ export struct SessionPanelSheet {
     this.detailArtifact = undefined;
     this.taskOutputTitle = '';
     this.taskOutputText = '';
+    this.activeTerminalId = '';
+    this.activeTerminalInfo = null;
+    this.activeDevice = null;
   }
 
   build() {
@@ -394,9 +439,36 @@ export struct SessionPanelSheet {
         .padding(24)
         .justifyContent(FlexAlign.Center);
       } else if (this.panel === 'files') {
-        this.FilesBody();
+        FilesPage({
+          store: this.store,
+          hostId: this.hostId(),
+          projectPath: this.folder(),
+          palette: this.palette,
+          language: this.strings.language,
+          onMentionPath: (rel: string): void => {
+            if (this.onHandoffToComposer !== undefined) {
+              this.onHandoffToComposer(`@${rel} `);
+              this.onClose();
+            }
+          },
+          onOpenInTerminal: (folderRel: string): void => {
+            void this.createAndOpenTerminal(folderRel);
+          },
+        }).layoutWeight(1).width('100%');
       } else if (this.panel === 'changes') {
-        this.ChangesBody();
+        ChangesPage({
+          store: this.store,
+          hostId: this.hostId(),
+          projectPath: this.folder(),
+          palette: this.palette,
+          language: this.strings.language,
+          onHandoffToComposer: (prompt: string): void => {
+            if (this.onHandoffToComposer !== undefined) {
+              this.onHandoffToComposer(prompt);
+              this.onClose();
+            }
+          },
+        }).layoutWeight(1).width('100%');
       } else if (this.panel === 'artifacts') {
         this.ArtifactsBody();
       } else if (this.panel === 'surfaces') {
@@ -599,14 +671,13 @@ export struct SessionPanelSheet {
   private ArtifactsBody() {
     if (this.detailArtifact !== undefined) {
       Column() {
-        ArtifactPreview({
+        ArtifactViewerPage({
           store: this.store,
           art: this.detailArtifact,
-          dark: this.isDark,
-          zh: this.zh(),
           palette: this.palette,
-          detail: true,
-          offline: !this.store.isHostConnected(this.hostId()),
+          language: this.strings.language,
+          isDark: this.isDark,
+          onClose: (): void => { this.detailArtifact = undefined; },
         });
       }
       .width('100%')
@@ -672,130 +743,198 @@ export struct SessionPanelSheet {
 
   @Builder
   private SurfacesBody() {
-    Scroll() {
-      Column({ space: 14 }) {
-        if (this.sessionBrowserTabs().length === 0 && this.sessionTerminals().length === 0 && this.sessionDevices().length === 0) {
-          Text(this.zh() ? '当前没有打开的浏览器标签、终端或设备' : 'No open browser tabs, terminals, or devices')
-            .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-            .fontColor(this.palette.ink3)
-            .width('100%')
-            .textAlign(TextAlign.Center)
-            .padding({ top: 48 });
-        } else {
-          if (this.sessionBrowserTabs().length > 0) {
-            Text(sessionStrings(this.strings.language).browserTabsSection)
-              .fontSize(scaledFont(13, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink3);
-            ForEach(this.sessionBrowserTabs(), (tab: SessionBrowserTab) => {
-              Row({ space: 10 }) {
-                KettuIcon({ icon: 'browser', iconSize: 18, tint: tab.active ? this.palette.control : this.palette.ink2 });
-                Column({ space: 2 }) {
-                  Row({ space: 6 }) {
-                    Text(browserTabDisplayName(tab))
+    if (this.activeTerminalId.length > 0) {
+      TerminalPage({
+        store: this.store,
+        hostId: this.hostId(),
+        terminalId: this.activeTerminalId,
+        initialInfo: this.activeTerminalInfo,
+        palette: this.palette,
+        language: this.strings.language,
+        isDark: this.isDark,
+        onClose: (): void => {
+          this.activeTerminalId = '';
+          this.activeTerminalInfo = null;
+          void this.loadPanel();
+        },
+      }).layoutWeight(1).width('100%');
+    } else if (this.activeDevice !== null) {
+      DeviceViewerPage({
+        store: this.store,
+        hostId: this.hostId(),
+        sessionId: rawSessionIdOf(this.sessionId),
+        initialDevice: this.activeDevice,
+        palette: this.palette,
+        language: this.strings.language,
+        isDark: this.isDark,
+        onClose: (): void => {
+          this.activeDevice = null;
+          void this.loadPanel();
+        },
+      }).layoutWeight(1).width('100%');
+    } else {
+      Scroll() {
+        Column({ space: 14 }) {
+          if (this.folder().length > 0) {
+            Button(this.zh() ? '+ 新建终端' : '+ New terminal')
+              .height(38).width('100%').fontSize(14).fontWeight(600)
+              .fontColor(this.palette.onFill).backgroundColor(this.palette.control).borderRadius(12)
+              .enabled(!this.surfaceBusy)
+              .onClick((): void => { void this.createAndOpenTerminal(); });
+          }
+          if (this.sessionBrowserTabs().length === 0 && this.sessionTerminals().length === 0 &&
+            this.fullTerminals.length === 0 && this.sessionDevices().length === 0 && this.fullDevices.length === 0) {
+            Text(this.zh() ? '当前没有打开的浏览器标签、终端或设备' : 'No open browser tabs, terminals, or devices')
+              .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+              .fontColor(this.palette.ink3)
+              .width('100%')
+              .textAlign(TextAlign.Center)
+              .padding({ top: 36 });
+          } else {
+            if (this.sessionBrowserTabs().length > 0) {
+              Text(sessionStrings(this.strings.language).browserTabsSection)
+                .fontSize(scaledFont(13, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink3);
+              ForEach(this.sessionBrowserTabs(), (tab: SessionBrowserTab) => {
+                Row({ space: 10 }) {
+                  SiteIconBadge({ url: tab.url ?? '', iconSize: 18, tint: tab.active ? this.palette.control : this.palette.ink2 });
+                  Column({ space: 2 }) {
+                    Row({ space: 6 }) {
+                      Text(browserTabDisplayName(tab))
+                        .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.ink)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .layoutWeight(1);
+                      if (tab.active) {
+                        Text(sessionStrings(this.strings.language).browserTabActive)
+                          .fontSize(scaledFont(11, this.store.textSizeIndex))
+                          .fontColor(this.palette.control)
+                          .padding({ left: 6, right: 6, top: 1, bottom: 1 })
+                          .borderRadius(5)
+                          .backgroundColor(this.palette.controlTint);
+                      }
+                    }
+                    .width('100%');
+                    if ((browserTabSubtitle(tab) ?? '').length > 0 || tab.by === 'agent') {
+                      Text(tab.by === 'agent'
+                        ? ((browserTabSubtitle(tab) ?? '').length > 0
+                          ? `${browserTabSubtitle(tab) ?? ''} · ${sessionStrings(this.strings.language).browserTabAgent}`
+                          : sessionStrings(this.strings.language).browserTabAgent)
+                        : (browserTabSubtitle(tab) ?? ''))
+                        .fontSize(scaledFont(12, this.store.textSizeIndex))
+                        .fontColor(this.palette.ink3)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis });
+                    }
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1);
+                }
+                .width('100%')
+                .padding(12)
+                .borderRadius(12)
+                .backgroundColor(this.palette.subtle);
+              }, (tab: SessionBrowserTab): string => `${tab.id}:${tab.active}:${tab.title ?? ''}`);
+            }
+
+            if (this.fullTerminals.length > 0 || this.sessionTerminals().length > 0) {
+              Text(this.zh() ? '终端' : 'Terminals')
+                .fontSize(scaledFont(13, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink3);
+              ForEach(this.fullTerminals.length > 0 ? this.fullTerminals : this.sessionTerminals().map((t: HostTerminalInfo): TerminalInfoFull => ({
+                id: t.id,
+                projectPath: t.projectPath,
+                shell: t.shell,
+                title: t.title,
+                busy: t.busy,
+                exitCode: t.exitCode,
+                createdAt: 0,
+                sessionId: t.sessionId,
+                givenName: t.givenName,
+              })), (term: TerminalInfoFull) => {
+                Row({ space: 10 }) {
+                  KettuIcon({ icon: 'terminal', iconSize: 18, tint: term.busy ? this.palette.fox : this.palette.ink2 });
+                  Column({ space: 2 }) {
+                    Text(term.givenName || term.title || term.shell)
                       .fontSize(scaledFont(14.5, this.store.textSizeIndex))
                       .fontWeight(FontWeight.Medium)
                       .fontColor(this.palette.ink)
                       .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .layoutWeight(1);
-                    if (tab.active) {
-                      Text(sessionStrings(this.strings.language).browserTabActive)
-                        .fontSize(scaledFont(11, this.store.textSizeIndex))
-                        .fontColor(this.palette.control)
-                        .padding({ left: 6, right: 6, top: 1, bottom: 1 })
-                        .borderRadius(5)
-                        .backgroundColor(this.palette.controlTint);
-                    }
-                  }
-                  .width('100%');
-                  if ((browserTabSubtitle(tab) ?? '').length > 0 || tab.by === 'agent') {
-                    Text(tab.by === 'agent'
-                      ? ((browserTabSubtitle(tab) ?? '').length > 0
-                        ? `${browserTabSubtitle(tab) ?? ''} · ${sessionStrings(this.strings.language).browserTabAgent}`
-                        : sessionStrings(this.strings.language).browserTabAgent)
-                      : (browserTabSubtitle(tab) ?? ''))
-                      .fontSize(scaledFont(12, this.store.textSizeIndex))
-                      .fontColor(this.palette.ink3)
-                      .maxLines(1)
                       .textOverflow({ overflow: TextOverflow.Ellipsis });
+                    Text(term.exitCode !== undefined
+                      ? (this.zh() ? `已退出 (${term.exitCode})` : `Exited (${term.exitCode})`)
+                      : (term.busy ? (this.zh() ? '运行中' : 'Running') : (this.zh() ? '空闲' : 'Idle')))
+                      .fontSize(scaledFont(12, this.store.textSizeIndex))
+                      .fontColor(this.palette.ink3);
                   }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1);
+                  KettuIcon({ icon: 'chevron-right', iconSize: 14, tint: this.palette.faint });
                 }
-                .alignItems(HorizontalAlign.Start)
-                .layoutWeight(1);
-              }
-              .width('100%')
-              .padding(12)
-              .borderRadius(12)
-              .backgroundColor(this.palette.subtle);
-            }, (tab: SessionBrowserTab): string => `${tab.id}:${tab.active}:${tab.title ?? ''}`);
-          }
+                .width('100%')
+                .padding(12)
+                .borderRadius(12)
+                .backgroundColor(this.palette.subtle)
+                .onClick((): void => {
+                  this.activeTerminalInfo = term;
+                  this.activeTerminalId = term.id;
+                });
+              }, (term: TerminalInfoFull): string => term.id);
+            }
 
-          if (this.sessionTerminals().length > 0) {
-            Text(this.zh() ? '终端' : 'Terminals')
-              .fontSize(scaledFont(13, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink3);
-            ForEach(this.sessionTerminals(), (term: HostTerminalInfo) => {
-              Row({ space: 10 }) {
-                KettuIcon({ icon: 'terminal', iconSize: 18, tint: term.busy ? this.palette.fox : this.palette.ink2 });
-                Column({ space: 2 }) {
-                  Text(term.givenName || term.title || term.shell)
-                    .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.ink)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis });
-                  Text(term.exitCode !== undefined
-                    ? (this.zh() ? `已退出 (${term.exitCode})` : `Exited (${term.exitCode})`)
-                    : (term.busy ? (this.zh() ? '运行中' : 'Running') : (this.zh() ? '空闲' : 'Idle')))
-                    .fontSize(scaledFont(12, this.store.textSizeIndex))
-                    .fontColor(this.palette.ink3);
+            if (this.fullDevices.length > 0 || this.sessionDevices().length > 0) {
+              Text(this.zh() ? '设备' : 'Devices')
+                .fontSize(scaledFont(13, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink3);
+              ForEach(this.fullDevices.length > 0 ? this.fullDevices : this.sessionDevices().map((d: HostMobileDevice): MobileDeviceInfo => ({
+                id: d.id,
+                platform: d.platform === 'android' ? 'android' : 'ios',
+                kind: d.kind === 'emulator' || d.kind === 'physical' ? d.kind : 'simulator',
+                name: d.name,
+                state: d.state === 'booted' || d.state === 'booting' || d.state === 'shutdown' || d.state === 'connected' ? d.state : 'unavailable',
+                sessionId: d.sessionId,
+                problems: [],
+                input: true,
+                bootedByHost: false,
+              })), (dev: MobileDeviceInfo) => {
+                Row({ space: 10 }) {
+                  KettuIcon({ icon: 'phone', iconSize: 18, tint: this.palette.control });
+                  Column({ space: 2 }) {
+                    Text(dev.name)
+                      .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.ink);
+                    Text(`${dev.platform.toUpperCase()} · ${dev.state}`)
+                      .fontSize(scaledFont(12, this.store.textSizeIndex))
+                      .fontColor(this.palette.ink3);
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1);
+                  KettuIcon({ icon: 'chevron-right', iconSize: 14, tint: this.palette.faint });
                 }
-                .alignItems(HorizontalAlign.Start)
-                .layoutWeight(1);
-              }
-              .width('100%')
-              .padding(12)
-              .borderRadius(12)
-              .backgroundColor(this.palette.subtle);
-            }, (term: HostTerminalInfo): string => term.id);
-          }
-
-          if (this.sessionDevices().length > 0) {
-            Text(this.zh() ? '设备' : 'Devices')
-              .fontSize(scaledFont(13, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink3);
-            ForEach(this.sessionDevices(), (dev: HostMobileDevice) => {
-              Row({ space: 10 }) {
-                KettuIcon({ icon: 'phone', iconSize: 18, tint: this.palette.ink2 });
-                Column({ space: 2 }) {
-                  Text(dev.name)
-                    .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.ink);
-                  Text(`${dev.platform} · ${dev.state}`)
-                    .fontSize(scaledFont(12, this.store.textSizeIndex))
-                    .fontColor(this.palette.ink3);
-                }
-                .alignItems(HorizontalAlign.Start)
-                .layoutWeight(1);
-              }
-              .width('100%')
-              .padding(12)
-              .borderRadius(12)
-              .backgroundColor(this.palette.subtle);
-            }, (dev: HostMobileDevice): string => dev.id);
+                .width('100%')
+                .padding(12)
+                .borderRadius(12)
+                .backgroundColor(this.palette.subtle)
+                .onClick((): void => {
+                  this.activeDevice = dev;
+                });
+              }, (dev: MobileDeviceInfo): string => dev.id);
+            }
           }
         }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+        .padding(16);
       }
-      .width('100%')
-      .alignItems(HorizontalAlign.Start)
-      .padding(16);
+      .layoutWeight(1)
+      .width('100%');
     }
-    .layoutWeight(1)
-    .width('100%');
   }
 
   // MARK: Board (Sub-agents + Background tasks)

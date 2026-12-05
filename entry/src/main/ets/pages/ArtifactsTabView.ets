@@ -4,6 +4,8 @@ import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
 import { ArtifactPreview } from '../components/ArtifactPreview';
+import { ArtifactViewerPage } from './ArtifactViewerPage';
+import { RecentlyDeletedArtifactsPage } from './RecentlyDeletedArtifactsPage';
 import { KettuIcon } from '../components/KettuIcon';
 import { ProjectIconMark } from '../components/ProjectIconMark';
 import { TurnDots } from '../components/TurnDots';
@@ -38,6 +40,8 @@ export struct ArtifactsTabView {
   @StorageLink('artifacts.opened') openTimes: string = '{}';
   @State private opened: Record<string, number> = {};
   @State private deleted: boolean = false;
+  @State private recentlyDeletedOpen: boolean = false;
+  @State private titleQuery: string = '';
   @State private viewing: boolean = false;
   @State private selected: ArtifactSummary | undefined = undefined;
   @State private renaming: boolean = false;
@@ -62,7 +66,9 @@ export struct ArtifactsTabView {
   }
   private recent(a: ArtifactSummary): number { return Math.max(a.updatedAt, this.opened[this.artifactKey(a)] ?? 0); }
   private groupedItems(): Group[] {
-    const items = this.scope().filter(a => (this.kind === 'all' || this.kind === a.kind) &&
+    const q = this.titleQuery.trim().toLowerCase();
+    const items = this.scope().filter((a: ArtifactSummary): boolean => (this.kind === 'all' || this.kind === a.kind) &&
+      (q.length === 0 || a.title.toLowerCase().includes(q)) &&
       (!this.agents.length || this.agents.includes(this.agent(a))) &&
       (!this.projects.length || this.projects.includes(this.project(a))));
     items.sort((a, b) => this.sortOrder === 'name' ? a.title.localeCompare(b.title) :
@@ -206,14 +212,28 @@ export struct ArtifactsTabView {
 
   @Builder
   private Detail() {
-    Column() {
-      if (this.selected) {
-        Text(this.selected.title).fontSize(20).fontWeight(FontWeight.Bold).fontColor(this.palette.ink)
-          .padding({ left: 20, right: 32, top: 14, bottom: 14 }).maxLines(2);
-        ArtifactPreview({ store: this.store, art: this.selected, palette: this.palette, dark: this.dark,
-          zh: this.strings.language === 'zh-CN', detail: true }).layoutWeight(1);
-      }
-    }.width('100%').height('100%').backgroundColor(this.palette.app);
+    if (this.selected !== undefined) {
+      ArtifactViewerPage({
+        store: this.store,
+        art: this.selected,
+        inTrash: this.deleted,
+        palette: this.palette,
+        language: this.strings.language,
+        isDark: this.dark,
+        onClose: (): void => { this.viewing = false; },
+      });
+    }
+  }
+
+  @Builder
+  private RecentlyDeletedSheet() {
+    RecentlyDeletedArtifactsPage({
+      store: this.store,
+      palette: this.palette,
+      language: this.strings.language,
+      isDark: this.dark,
+      onBack: (): void => { this.recentlyDeletedOpen = false; },
+    });
   }
 
   @Builder
@@ -236,6 +256,11 @@ export struct ArtifactsTabView {
           .fontSize(scaledFont(26, this.store.textSizeIndex)).fontWeight(FontWeight.Bold).fontColor(this.palette.ink)
           .margin({ left: 4, top: 12, bottom: 16 });
         this.Tools();
+        TextInput({ text: this.titleQuery, placeholder: this.word('按标题筛选', 'Filter by title') })
+          .fontSize(13.5).fontColor(this.palette.ink).backgroundColor(this.palette.subtle)
+          .borderRadius(12).padding({ left: 12, right: 12, top: 8, bottom: 8 })
+          .margin({ bottom: 12 })
+          .onChange((val: string): void => { this.titleQuery = val; });
         ForEach(this.groupedItems(), (group: Group) => {
           if (this.grouped) {
             Row({ space: 6 }) {
@@ -278,13 +303,14 @@ export struct ArtifactsTabView {
           Text(this.deleted ? this.strings.back : this.word('最近删除', 'Recently deleted') + '  ·  ' +
             this.store.deletedArtifacts.filter(a => this.inScope(a.hostId)).length + '  ›')
             .fontSize(15).fontColor(this.palette.ink2).padding(12).margin({ top: 12 }).onClick(() => {
-              this.deleted = !this.deleted; this.kind = 'all'; this.agents = []; this.projects = []; this.scroller.scrollTo({ xOffset: 0, yOffset: 0 });
+              this.recentlyDeletedOpen = true;
             });
         }
       }.alignItems(HorizontalAlign.Start).width('100%').padding({ left: 16, right: 16, bottom: this.bottomSpace });
     }.width('100%').height('100%').align(Alignment.Top).backgroundColor(this.palette.app)
     .onDidScroll((_x: number, y: number) => this.onDockScroll(y, this.scroller.currentOffset().yOffset <= 1))
-    .bindSheet($$this.viewing, this.Detail, { height: SheetSize.LARGE, showClose: true })
+    .bindSheet($$this.viewing, this.Detail, { height: SheetSize.LARGE, showClose: false })
+    .bindSheet($$this.recentlyDeletedOpen, this.RecentlyDeletedSheet, { height: SheetSize.LARGE, showClose: false })
     .bindContentCover($$this.renaming, this.Rename, { onDisappear: () => { this.renaming = false; } });
   }
 

@@ -1081,7 +1081,13 @@ export function buildInstalledSummary(sources: MarketplaceInstalledRawSources): 
     if (ch === null) continue;
     const sid = asTrimmedString(ch['serverId']) || asTrimmedString(ch['id']);
     if (sid.length > 0) {
-      toolChangesByServer.set(sid, (toolChangesByServer.get(sid) ?? 0) + 1);
+      const hasLists = Array.isArray(ch['added']) || Array.isArray(ch['changed']) || Array.isArray(ch['removed']);
+      const delta = hasLists
+        ? (asArray(ch['added']).length + asArray(ch['changed']).length)
+        : 1;
+      if (delta > 0) {
+        toolChangesByServer.set(sid, (toolChangesByServer.get(sid) ?? 0) + delta);
+      }
     }
   }
 

@@ -90,6 +90,11 @@ import {
   parseAutoCompactSettings, parseClaudeSettings, parseHarnessUninstallPlan, parseHostEnvironment,
   parseLightAgents, parseRichAgentList, parseRichAgentStatus,
 } from './HostAgentsProtocol';
+import {
+  buildMediaReadParams, parseArtifactThreadEntry, parseCarriedContentRefs, parseFromSessionEnded,
+  parseGitThreadEntry, parseMediaFileMeta, parseMediaReadResult,
+} from './MediaProtocol';
+import type { MediaReadResult } from './MediaProtocol';
 import { messageContent, OptimisticSend } from './OptimisticSend';
 import type { OptimisticReceipt } from './OptimisticSend';
 
@@ -246,9 +251,15 @@ export interface HostFileContent {
   path: string;
   size?: number;
   text?: string;
+  version?: string;
+  editable?: boolean;
   limit?: number;
   mediaName?: string;
   mediaMime?: string;
+  mediaKind?: string;
+  mediaSize?: number;
+  mediaWidth?: number;
+  mediaHeight?: number;
 }
 
 export interface HostTerminalInfo {
@@ -370,10 +381,20 @@ export interface LiveSessionError {
 export interface ArtifactFile {
   path: string;
   type: string;
+  size?: number;
 }
 export interface ArtifactContent {
+  title?: string;
+  version?: number;
   html: string;
   files: ArtifactFile[];
+  typeName?: string;
+  typeFormat?: number;
+}
+
+export interface HostWireEvent {
+  type: string;
+  raw: Object;
 }
 
 export interface PublishedArtifactMark {
@@ -532,6 +553,9 @@ export interface LiveSessionUpdate {
   // HM-6 wire protocol upgrades & Host Admin Suite
   sessionBlob?: { hash: string; mimeType: string; dataUrl: string };
   hydratedEntry?: ThreadEntry;
+  // HM-7 media & generic live host events
+  mediaReadResult?: MediaReadResult;
+  hostEvent?: HostWireEvent;
   hostDetails?: HostDetails;
   hostSettings?: HostSettings;
   diagnosticsStatus?: HostDiagnosticsStatus;
@@ -1078,14 +1102,19 @@ function mapFileContent(value: unknown): HostFileContent {
   const size = optionalNumber(raw.size);
   if (size !== undefined) res.size = Math.max(0, Math.round(size));
   if (typeof raw.text === 'string') res.text = raw.text;
+  const ver = text(raw.version);
+  if (ver.length > 0) res.version = ver;
+  if (typeof raw.editable === 'boolean') res.editable = raw.editable;
   const limit = optionalNumber(raw.limit);
   if (limit !== undefined) res.limit = Math.max(0, Math.round(limit));
-  const media = optionalObject(raw.media);
-  if (media !== undefined) {
-    const name = text(media.name);
-    const mime = text(media.mimeType);
-    if (name.length > 0) res.mediaName = name;
-    if (mime.length > 0) res.mediaMime = mime;
+  const mediaMeta = parseMediaFileMeta(raw.media);
+  if (mediaMeta !== undefined) {
+    if (mediaMeta.name.length > 0) res.mediaName = mediaMeta.name;
+    if (mediaMeta.mimeType.length > 0) res.mediaMime = mediaMeta.mimeType;
+    res.mediaKind = mediaMeta.kind;
+    res.mediaSize = mediaMeta.size;
+    if (mediaMeta.width !== undefined) res.mediaWidth = mediaMeta.width;
+    if (mediaMeta.height !== undefined) res.mediaHeight = mediaMeta.height;
   }
   return res;
 }
@@ -1586,31 +1615,44 @@ function parsePluginMentionSearch(value: unknown): PluginMentionSearchResult {
 function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
   const id = identifier(raw.id);
   const createdAt = number(raw.at);
-  if (raw.kind === 'user') {
+  if (raw.kind === 'user' || raw.kind === 'session_message') {
     if (raw.approval === true) return null;
     const refs = parseContentRefs(raw.content);
+    const carriedRefs = parseCarriedContentRefs(raw.content, sessionId, id);
     const fromObj = optionalObject(raw.from);
-    const fromSessionId = text(fromObj?.sessionId) || (raw.from != null ? 'external' : undefined);
+    const senderId = text(raw.senderId);
+    const fromSessionId = text(fromObj?.sessionId) || senderId || (raw.from != null ? 'external' : undefined);
     const fromSessionTitle = text(fromObj?.title) || undefined;
+    const fromSessionReport = fromObj?.report === true ? true : undefined;
+    const fromSessionEnded = parseFromSessionEnded(fromObj);
     const blobs = imageBlobRefs(raw.content);
     return {
-      id, kind: 'user', createdAt, text: contentText(raw.content), steered: raw.steered === true,
+      id,
+      kind: raw.kind === 'session_message' ? 'session_message' : 'user',
+      createdAt,
+      text: contentText(raw.content),
+      steered: raw.steered === true,
       fromSessionId,
       fromSessionTitle,
+      fromSessionReport,
+      fromSessionEnded,
       kettu: raw.kettu === true ? true : undefined,
       images: imageSources(raw.content),
       imageBlobs: blobs.length > 0 ? blobs : undefined,
       attachments: attachmentRecords(raw.content),
       refs: refs.length > 0 ? refs : undefined,
+      carriedRefs: carriedRefs.length > 0 ? carriedRefs : undefined,
     };
   }
   if (raw.kind === 'agent' || raw.kind === 'thought') {
     const blobs = imageBlobRefs(raw.attachments);
+    const carriedRefs = parseCarriedContentRefs(raw.attachments, sessionId, id);
     return { id, kind: raw.kind === 'agent' ? 'assistant' : 'thought', createdAt,
       text: text(raw.markdown), streaming: raw.streaming === true, durationMs: number(raw.durationMs) || undefined,
       images: imageSources(raw.attachments),
       imageBlobs: blobs.length > 0 ? blobs : undefined,
-      attachments: attachmentRecords(raw.attachments) };
+      attachments: attachmentRecords(raw.attachments),
+      carriedRefs: carriedRefs.length > 0 ? carriedRefs : undefined };
   }
   if (raw.kind === 'tool') {
     const category = (['read', 'edit', 'delete', 'move', 'search', 'execute', 'think', 'fetch'].includes(text(raw.toolKind))
@@ -1775,6 +1817,7 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
     }
     const digested = (input.length === 0 && rawInputDigest !== undefined) || contentDigests.length > 0;
     const toolBlobs = imageBlobRefs(raw.content);
+    const toolCarried = parseCarriedContentRefs(raw.content, sessionId, id);
     return {
       id, kind: 'tool', createdAt,
       workflowSuggestionId,
@@ -1789,6 +1832,7 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
         digested: digested ? true : undefined,
         images: imageSources(raw.content),
         imageBlobs: toolBlobs.length > 0 ? toolBlobs : undefined,
+        carriedRefs: toolCarried.length > 0 ? toolCarried : undefined,
       },
     };
   }
@@ -1938,7 +1982,26 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
     const taskDelivery = parseTaskDeliveryEntry(raw);
     if (taskDelivery !== undefined) return { id, kind: 'task_delivery', createdAt, taskDelivery };
   }
-  if (['artifact', 'workflow', 'task', 'bot', 'bot_work', 'ui', 'genui', 'browser_origin',
+  if (raw.kind === 'artifact') {
+    const artifactEntry = parseArtifactThreadEntry(raw);
+    if (artifactEntry !== undefined) {
+      return { id, kind: 'artifact', createdAt, text: artifactEntry.title, artifactEntry };
+    }
+  }
+  if (raw.kind === 'git') {
+    const gitEntry = parseGitThreadEntry(raw);
+    if (gitEntry !== undefined) {
+      return { id, kind: 'git', createdAt, gitEntry };
+    }
+    return null;
+  }
+  if (raw.kind === 'ref') {
+    const carriedRefs = parseCarriedContentRefs([raw], sessionId, id);
+    if (carriedRefs.length > 0) {
+      return { id, kind: 'ref', createdAt, carriedRefs };
+    }
+  }
+  if (['workflow', 'task', 'bot', 'bot_work', 'ui', 'genui', 'browser_origin',
     'computer_app', 'computer_setup', 'device_access', 'project_mcp', 'project_hooks',
     'mcp_change', 'control_ask', 'control_note', 'settings_change', 'surface_access',
     'problem_report', 'market_publish', 'plugin_denial'].includes(text(raw.kind))) {
@@ -2596,8 +2659,22 @@ export class LiveSessions {
     return this.request('artifacts.list', deleted ? { deleted: true } : {});
   }
 
-  readArtifact(id: string, version: number): LiveSessionRequest {
-    return this.request('artifacts.read', { id, version });
+  readArtifact(id: string, version?: number): LiveSessionRequest {
+    const params: WireObject = { id };
+    if (version !== undefined && Number.isSafeInteger(version) && version >= 1) {
+      params.version = version;
+    }
+    return this.request('artifacts.read', params);
+  }
+
+  mediaRead(
+    projectPath: string,
+    path: string,
+    sessionId?: string,
+    offset?: number,
+    length?: number,
+  ): LiveSessionRequest {
+    return this.request('media.read', buildMediaReadParams(projectPath, path, sessionId, offset, length) as unknown as WireObject);
   }
 
   artifactFile(id: string, version: number, path: string): LiveSessionRequest {
@@ -3884,6 +3961,23 @@ export class LiveSessions {
         if (next !== current) this.reconcileBatch(sessionId, current, next, batch);
         return this.publishThread(sessionId, next);
       }
+      const eventType = text(event.type);
+      if (eventType === 'git.pr' ||
+        eventType === 'terminal' ||
+        eventType === 'terminals.restarted' ||
+        eventType.startsWith('terminal.') ||
+        eventType.startsWith('device.') ||
+        eventType.startsWith('devices.') ||
+        eventType.startsWith('market.') ||
+        eventType === 'artifacts.version' ||
+        eventType === 'artifacts.activity' ||
+        eventType === 'artifacts.comments' ||
+        eventType === 'artifacts.runtime' ||
+        eventType === 'artifacts.consentAsked' ||
+        eventType === 'artifacts.consentSettled' ||
+        eventType === 'artifacts.consentsChanged') {
+        return { hostEvent: { type: eventType, raw: event as Object } };
+      }
       return null;
     } catch (cause) {
       if (request !== undefined) this.releaseBuffer(request);
@@ -4445,6 +4539,9 @@ export class LiveSessions {
         sharingStatus: parseSharingStatus(result),
       };
     }
+    if (request.method === 'media.read') {
+      return { mediaReadResult: parseMediaReadResult(result) };
+    }
     if (request.method === 'artifacts.list') {
       const artifacts: ArtifactSummary[] = [];
       for (const value of array(result)) {
@@ -4452,22 +4549,71 @@ export class LiveSessions {
         if (!row || !text(row.id) || typeof row.title !== 'string' || typeof row.project !== 'string' ||
           typeof row.version !== 'number' || !Number.isSafeInteger(row.version) || row.version < 1 ||
           typeof row.updatedAt !== 'number' || !Number.isFinite(row.updatedAt)) continue;
-        artifacts.push({ id: text(row.id), title: row.title, hostId: this.hostId, hostName: this.hostName,
-          sessionId: text(row.sessionId), project: row.scratch === true ? '' : row.project,
-          version: row.version, updatedAt: row.updatedAt, writing: Array.isArray(row.editing) && row.editing.length > 0,
+        const editing: string[] = [];
+        if (Array.isArray(row.editing)) {
+          for (const e of row.editing) {
+            const s = text(e);
+            if (s.length > 0) editing.push(s);
+          }
+        }
+        const deletedAt = optionalNumber(row.deletedAt);
+        const pages = optionalNumber(row.pages);
+        const size = optionalNumber(row.size);
+        const typeName = text(row.type) || undefined;
+        const summary: ArtifactSummary = {
+          id: text(row.id),
+          title: row.title,
+          hostId: this.hostId,
+          hostName: this.hostName,
+          sessionId: text(row.sessionId),
+          project: row.scratch === true ? '' : row.project,
+          scratch: row.scratch === true ? true : undefined,
+          version: row.version,
+          updatedAt: row.updatedAt,
+          writing: editing.length > 0,
+          editing: editing.length > 0 ? editing : undefined,
+          deletedAt,
+          pages: pages !== undefined ? Math.max(0, Math.round(pages)) : undefined,
+          size: size !== undefined ? Math.max(0, Math.round(size)) : undefined,
+          canvas: row.canvas === true ? true : undefined,
+          typeName,
           kind: row.type === 'document' || row.type === 'slides' ? row.type :
-            row.canvas === true || number(row.pages) >= 2 ? 'canvas' : 'page' });
+            row.canvas === true || number(row.pages) >= 2 ? 'canvas' : 'page',
+        };
+        artifacts.push(summary);
       }
       return { artifacts };
     }
     if (request.method === 'artifacts.read') {
       const row = object(result);
-      if (row.version !== request.params?.version || typeof row.html !== 'string') throw new Error('Invalid artifact version');
+      const requestedVersion = optionalNumber(request.params?.version);
+      const actualVersion = optionalNumber(row.version);
+      if (typeof row.html !== 'string' ||
+        (requestedVersion !== undefined && actualVersion !== undefined && actualVersion !== requestedVersion)) {
+        throw new Error('Invalid artifact version');
+      }
       const files = array(row.files ?? []).map((value: unknown): ArtifactFile => {
         const file = object(value);
-        return { path: identifier(file.path), type: identifier(file.type).split(';')[0] };
+        const f: ArtifactFile = { path: identifier(file.path), type: identifier(file.type).split(';')[0] };
+        const sz = optionalNumber(file.size);
+        if (sz !== undefined) f.size = Math.max(0, Math.round(sz));
+        return f;
       });
-      return { artifactContent: { html: row.html, files } };
+      const typeObj = optionalObject(row.type);
+      const content: ArtifactContent = {
+        html: row.html,
+        files,
+      };
+      const titleStr = text(row.title);
+      if (titleStr.length > 0) content.title = titleStr;
+      if (actualVersion !== undefined) content.version = Math.round(actualVersion);
+      if (typeObj !== undefined) {
+        const tName = text(typeObj.name);
+        if (tName.length > 0) content.typeName = tName;
+        const tFormat = optionalNumber(typeObj.format);
+        if (tFormat !== undefined) content.typeFormat = Math.round(tFormat);
+      }
+      return { artifactContent: content };
     }
     if (request.method === 'artifacts.file') {
       const bytes = object(result).bytes;
@@ -5088,6 +5234,7 @@ export class LiveSessions {
     const lastTurn = mapLastTurn(raw.lastTurn);
     const lastTurnReason = lastTurn?.reason;
     const plan = mapPlanProgress(raw.plan);
+    const mcpChanged = mapMcpChanged(raw.mcpChanged);
     return {
       id, hostId: this.hostId, hostName: this.hostName,
       title, rawTitle, projectName, projectPath, scratch,
@@ -5100,7 +5247,7 @@ export class LiveSessions {
       cache,
       createdAt, updatedAt: number(raw.updatedAt), startedAt: number(raw.turnStartedAt) || undefined,
       unread: raw.attention === 'unread', pinned: raw.pinnedAt != null, pinnedAt,
-      parentId, acpSessionId, prs, worktree, origin, description, subagentCanCancel, task, routine, pr, lastTurnReason, lastTurn, plan, bot, archivedAt,
+      parentId, acpSessionId, prs, worktree, origin, description, subagentCanCancel, task, routine, pr, lastTurnReason, lastTurn, plan, bot, archivedAt, mcpChanged,
     };
   }
 }

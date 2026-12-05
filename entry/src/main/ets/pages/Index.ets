@@ -16,6 +16,8 @@ import {
 } from '@kettu/kit';
 import type {
   ExternalNavRoute,
+  MarketplaceCategory,
+  MarketplaceSpace,
   ExternalNavTab,
   ExternalSessionContext,
   HostSummary,
@@ -84,7 +86,10 @@ import { HostRemoteActivityPage } from './HostRemoteActivityPage';
 import { HostReportPage } from './HostReportPage';
 import { HostSharingSettingsPage } from './HostSharingSettingsPage';
 import { HostUpdatesPage } from './HostUpdatesPage';
+import { HostArtifactsPermissionsPage } from './HostArtifactsPermissionsPage';
+import { HostDevicesSettingsPage } from './HostDevicesSettingsPage';
 import { HostManageDestination, HostViewPage } from './HostViewPage';
+import { McpServerPage } from './McpServerPage';
 import { HostsView } from './HostsView';
 import { NewBotPage } from './NewBotPage';
 import { NewRoutinePage } from './NewRoutinePage';
@@ -147,6 +152,9 @@ type NavRouteKind =
   | 'host_plugins'
   | 'host_remote_activity'
   | 'host_notifications'
+  | 'host_artifacts_permissions'
+  | 'host_devices'
+  | 'mcp_server'
   | 'settings'
   | 'create'
   | 'overview'
@@ -183,6 +191,9 @@ interface NavRoute {
   agentId?: string;
   recordedFrom?: number;
   recordedTo?: number;
+  mcpServerId?: string;
+  marketSpace?: MarketplaceSpace;
+  marketCategory?: MarketplaceCategory;
 }
 
 interface DockTab {
@@ -511,7 +522,23 @@ struct Index {
     else if (dest === 'plugins') kind = 'host_plugins';
     else if (dest === 'remote') kind = 'host_remote_activity';
     else if (dest === 'notifications') kind = 'host_notifications';
+    else if (dest === 'artifactsPermissions') kind = 'host_artifacts_permissions';
+    else if (dest === 'mobileDevices') kind = 'host_devices';
     this.pushRoute({ id: this.nextRouteId(), kind, hostId });
+  }
+
+  private openMcpServer(hostId: string, serverId: string): void {
+    this.pushRoute({ id: this.nextRouteId(), kind: 'mcp_server', hostId, mcpServerId: serverId });
+  }
+
+  private openMcpManage(hostId: string): void {
+    this.pushRoute({
+      id: this.nextRouteId(),
+      kind: 'market',
+      hostId,
+      marketSpace: 'installed',
+      marketCategory: 'mcp',
+    });
   }
 
   private openHostAgentDetail(hostId: string, agentId: string): void {
@@ -926,6 +953,18 @@ struct Index {
         palette: this.palette(),
         strings: this.strings(),
         hostId: route.hostId ?? '',
+        initialSpace: route.marketSpace ?? 'discover',
+        initialCategory: route.marketCategory ?? 'all',
+        onBack: (): void => { this.popRoute(); },
+        onOpenMcpServer: (hId: string, srvId: string): void => this.openMcpServer(hId, srvId),
+      });
+    } else if (route.kind === 'mcp_server') {
+      McpServerPage({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        serverId: route.mcpServerId ?? '',
+        palette: this.palette(),
+        strings: this.strings(),
         onBack: (): void => { this.popRoute(); },
       });
     } else if (route.kind === 'create') {
@@ -1120,6 +1159,22 @@ struct Index {
         palette: this.palette(),
         isDark: this.isDark(),
         strings: this.strings(),
+        onBack: (): void => { this.popRoute(); },
+      });
+    } else if (route.kind === 'host_artifacts_permissions') {
+      HostArtifactsPermissionsPage({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        palette: this.palette(),
+        language: this.strings().language,
+        onBack: (): void => { this.popRoute(); },
+      });
+    } else if (route.kind === 'host_devices') {
+      HostDevicesSettingsPage({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        palette: this.palette(),
+        language: this.strings().language,
         onBack: (): void => { this.popRoute(); },
       });
     } else if (route.kind === 'overview') {
@@ -1456,6 +1511,8 @@ struct Index {
         onOpenTaskDocument: (hId: string, artId: string, ver: number, title: string): void =>
           this.openTaskDocument(hId, '', artId, ver, title, ''),
         onOpenUsage: (hId: string): void => this.switchToUsageForHost(hId),
+        onOpenMcpServer: (hId: string, srvId: string): void => this.openMcpServer(hId, srvId),
+        onManageMcp: (hId: string): void => this.openMcpManage(hId),
       });
     }
   }
@@ -1530,6 +1587,8 @@ struct Index {
                   onOpenTaskDocument: (hId: string, artId: string, ver: number, title: string): void =>
                     this.openTaskDocument(hId, '', artId, ver, title, ''),
                   onOpenUsage: (hId: string): void => this.switchToUsageForHost(hId),
+                  onOpenMcpServer: (hId: string, srvId: string): void => this.openMcpServer(hId, srvId),
+                  onManageMcp: (hId: string): void => this.openMcpManage(hId),
                 });
               } else {
                 Column({ space: 8 }) {

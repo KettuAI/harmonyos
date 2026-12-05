@@ -1,5 +1,14 @@
-import { parseMarkdown, sanitizeSessionMarkdown, stepTime, ToolTimes, workKind, workParts } from '@kettu/kit';
-import type { DiffFile, ImageBlobRef, MarkdownBlock, ThreadEntry, WorkPart } from '@kettu/kit';
+import {
+  canonicalMediaFileKey,
+  mediaCarriedSourceKey,
+  parseMarkdown,
+  sanitizeSessionMarkdown,
+  stepTime,
+  ToolTimes,
+  workKind,
+  workParts,
+} from '@kettu/kit';
+import type { DiffFile, ImageBlobRef, MarkdownBlock, MediaItem, ThreadEntry, WorkPart } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { sessionStrings, workCount, workVerb } from '../theme/SessionStrings';
@@ -48,6 +57,7 @@ export struct WorkLine {
   onOpenBotMemory: () => void = () => {};
   onEnsureBlob: (hash: string) => void = () => {};
   onHydrateEntry: (entryId: string) => void = () => {};
+  onOpenMedia?: (item: MediaItem) => void;
   @State now: number = 0;
   private clock: number = -1;
   private parsedCache: Map<string, MarkdownBlock[]> = new Map<string, MarkdownBlock[]>();
@@ -277,16 +287,37 @@ export struct WorkLine {
           if (this.online) {
             TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 16 });
             Text(this.language === 'zh-CN' ? '正在加载完整内容…' : 'Loading full output…')
-              .fontSize(scaledFont(12.5, this.textSizeIndex)).fontColor(this.palette.threadMuted);
+              .fontSize(scaledFont(12.5, this.textSizeIndex)).fontColor(this.palette.threadMuted)
+              .layoutWeight(1);
+            Text(this.language === 'zh-CN' ? '重试' : 'Retry')
+              .fontSize(scaledFont(12, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.control)
+              .onClick((): void => { this.onHydrateEntry(entry.id); });
           } else {
             Text(this.language === 'zh-CN' ? '联网后可查看完整内容' : 'Connect to load full output')
               .fontSize(scaledFont(12.5, this.textSizeIndex)).fontColor(this.palette.threadMuted);
           }
-        }.padding({ top: 4, bottom: 4 });
+        }.width('100%').padding({ top: 4, bottom: 4 });
       }
       ForEach(this.resolvedToolImages(entry), (source: string, index: number) => {
         Image(source).width('100%').constraintSize({ maxHeight: 260 }).objectFit(ImageFit.Contain).borderRadius(8)
-          .alt('').accessibilityText(this.language === 'zh-CN' ? '工具输出图片' : 'Tool output image');
+          .alt('').accessibilityText(this.language === 'zh-CN' ? '工具输出图片' : 'Tool output image')
+          .onClick((): void => {
+            if (this.onOpenMedia !== undefined) {
+              const key = `${this.sessionId}/${entry.id}#tool-${index}`;
+              this.onOpenMedia({
+                sourceKey: mediaCarriedSourceKey(key),
+                canonicalKey: canonicalMediaFileKey(key),
+                sourceKind: 'carried',
+                mediaKind: 'image',
+                name: `${entry.tool?.name ?? 'tool'}-${index + 1}.png`,
+                sessionId: this.sessionId,
+                dataUrl: source,
+                carriedKey: key,
+              });
+            }
+          });
       }, (_source: string, index: number): string => `${this.blobsRevision}:${index}`);
       ForEach(this.pendingToolBlobs(entry), (ref: ImageBlobRef) => {
         Row({ space: 8 }) {

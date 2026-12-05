@@ -5,6 +5,7 @@ import type {
   ConversationRow,
   EditFromFacts,
   GitPanelStatus,
+  MediaItem,
   OpenRequest,
   OutlineEntry,
   QuestionAnswer,
@@ -12,13 +13,21 @@ import type {
   SessionCommand,
   SessionConfig,
   SessionSummary,
+  ThreadEntry,
 } from '@kettu/kit';
 import {
+  buildMediaViewerList,
+  canonicalMediaFileKey,
+  classifyLocalFileLink,
   computeEditFromFacts,
   dockOpenRequests,
   editableEntryIds,
+  extractMediaReferencesFromMarkdown,
   findInLoadedEntries,
   isBooleanOption,
+  mediaBlobSourceKey,
+  mediaCarriedSourceKey,
+  mediaFileSourceKey,
   needsRewindConfirmation,
   rawSessionIdOf,
 } from '@kettu/kit';
@@ -63,8 +72,22 @@ import { SideChatSheet } from '../components/SideChatSheet';
 import { SubagentBar } from '../components/SubagentViews';
 import { StoreThreadEntryView, ThreadEntryView } from '../components/ThreadEntryView';
 import { WorkLine } from '../components/WorkLine';
+import { AudioClipView, LocalFilePreviewSheet, MediaViewerSheet } from '../components/MediaViewerSheet';
+import { ArtifactViewerPage } from './ArtifactViewerPage';
 
-type ActiveSheetKind = 'none' | 'info' | 'sideChat' | 'removeWorktree' | 'panel' | 'newSubSession' | 'pr' | 'editFromHere';
+type ActiveSheetKind =
+  | 'none'
+  | 'info'
+  | 'sideChat'
+  | 'removeWorktree'
+  | 'panel'
+  | 'newSubSession'
+  | 'pr'
+  | 'editFromHere'
+  | 'media'
+  | 'audio'
+  | 'localFile'
+  | 'artifact';
 
 @Component
 export struct SessionDetailPage {
@@ -103,6 +126,13 @@ export struct SessionDetailPage {
   @State activeSheetKind: ActiveSheetKind = 'none';
   @State activePanel: SessionPanelKind = 'files';
   @State activePrUrl: string = '';
+  @State mediaViewerItems: MediaItem[] = [];
+  @State mediaViewerInitialKey: string = '';
+  @State audioPreviewPath: string = '';
+  @State audioPreviewName: string = '';
+  @State localPreviewPath: string = '';
+  @State localPreviewLine: number = 0;
+  @State viewingArtifact: ArtifactSummary | null = null;
   @State toastMessage: string = '';
   @State seenChangesKey: string = '';
   @State seenArtifactsCount: number = -1;
@@ -146,6 +176,8 @@ export struct SessionDetailPage {
   onOpenRoutine?: (hostId: string, routineId: string) => void;
   onOpenTask?: (hostId: string, taskId: string) => void;
   onOpenTaskDocument?: (hostId: string, artifactId: string, version: number, title: string) => void;
+  onOpenMcpServer?: (hostId: string, serverId: string) => void;
+  onManageMcp?: (hostId: string) => void;
   onModeFooterAction: () => void = () => {};
 
   private isBotWorkSession(): boolean {
@@ -939,6 +971,136 @@ export struct SessionDetailPage {
     }, 16);
   }
 
+  private collectThreadMediaItems(): MediaItem[] {
+    const out: MediaItem[] = [];
+    const entries: ThreadEntry[] = this.store.activeThread.entries;
+    const projectPath = this.resolvedFolder();
+    const blobs = this.store.sessionBlobsByKey;
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      const imgs = e.images ?? [];
+      for (let j = 0; j < imgs.length; j++) {
+        const key = `${this.sessionId}/${e.id}#${j}`;
+        out.push({
+          sourceKey: mediaCarriedSourceKey(key),
+          canonicalKey: canonicalMediaFileKey(key),
+          sourceKind: 'carried',
+          mediaKind: 'image',
+          name: `image-${j + 1}.png`,
+          sessionId: this.sessionId,
+          dataUrl: imgs[j],
+          carriedKey: key,
+        });
+      }
+      const imgBlobs = e.imageBlobs ?? [];
+      for (let j = 0; j < imgBlobs.length; j++) {
+        const b = imgBlobs[j];
+        out.push({
+          sourceKey: mediaBlobSourceKey(this.sessionId, b.hash),
+          canonicalKey: canonicalMediaFileKey(`${this.sessionId}:${b.hash}`),
+          sourceKind: 'blob',
+          mediaKind: 'image',
+          name: `image-${j + 1}.png`,
+          sessionId: this.sessionId,
+          blobHash: b.hash,
+          mimeType: b.mimeType,
+          dataUrl: blobs[`${this.sessionId}:${b.hash}`],
+        });
+      }
+      if (e.tool !== undefined) {
+        const tImgs = e.tool.images ?? [];
+        for (let j = 0; j < tImgs.length; j++) {
+          const key = `${this.sessionId}/${e.id}#tool-${j}`;
+          out.push({
+            sourceKey: mediaCarriedSourceKey(key),
+            canonicalKey: canonicalMediaFileKey(key),
+            sourceKind: 'carried',
+            mediaKind: 'image',
+            name: `${e.tool.name}-${j + 1}.png`,
+            sessionId: this.sessionId,
+            dataUrl: tImgs[j],
+            carriedKey: key,
+          });
+        }
+      }
+      if ((e.kind === 'assistant' || e.kind === 'user') && e.text && e.text.length > 0) {
+        const refs = extractMediaReferencesFromMarkdown(e.text, projectPath);
+        for (let j = 0; j < refs.length; j++) {
+          const ref = refs[j];
+          if (ref.mediaKind === 'audio') continue;
+          const baseSlash = Math.max(ref.path.lastIndexOf('/'), ref.path.lastIndexOf('\\'));
+          const baseName = baseSlash >= 0 ? ref.path.slice(baseSlash + 1) : ref.path;
+          out.push({
+            sourceKey: mediaFileSourceKey(projectPath, ref.path, this.sessionId),
+            canonicalKey: canonicalMediaFileKey(ref.path, projectPath),
+            sourceKind: 'file',
+            mediaKind: ref.mediaKind,
+            name: baseName,
+            projectPath,
+            path: ref.path,
+            sessionId: this.sessionId,
+          });
+        }
+      }
+    }
+    return out;
+  }
+
+  private openMediaItem(tapped: MediaItem): void {
+    const all = this.collectThreadMediaItems();
+    const list = buildMediaViewerList(all, tapped, new Set<string>());
+    this.mediaViewerItems = list;
+    this.mediaViewerInitialKey = tapped.sourceKey;
+    this.openSheet('media');
+  }
+
+  private openLocalFileLink(rawPath: string): void {
+    const projectPath = this.resolvedFolder();
+    const action = classifyLocalFileLink(rawPath, projectPath);
+    if (action === null) return;
+    const baseSlash = Math.max(action.path.lastIndexOf('/'), action.path.lastIndexOf('\\'));
+    const baseName = baseSlash >= 0 ? action.path.slice(baseSlash + 1) : action.path;
+    if (action.kind === 'media') {
+      const mKind = action.mediaKind === 'video' ? 'video' : 'image';
+      this.openMediaItem({
+        sourceKey: mediaFileSourceKey(projectPath, action.path, this.sessionId),
+        canonicalKey: canonicalMediaFileKey(action.path, projectPath),
+        sourceKind: 'file',
+        mediaKind: mKind,
+        name: baseName,
+        projectPath,
+        path: action.path,
+        sessionId: this.sessionId,
+      });
+      return;
+    }
+    if (action.kind === 'audio') {
+      this.audioPreviewPath = action.path;
+      this.audioPreviewName = baseName;
+      this.openSheet('audio');
+      return;
+    }
+    if (action.kind === 'projectFile') {
+      this.localPreviewPath = action.path;
+      this.localPreviewLine = action.line ?? 0;
+      this.openSheet('localFile');
+      return;
+    }
+    this.showToast(this.strings.language === 'zh-CN' ? '无法在项目中预览此路径' : 'Cannot preview this file path');
+  }
+
+  private openArtifactViewer(art: ArtifactSummary): void {
+    this.viewingArtifact = art;
+    this.openSheet('artifact');
+  }
+
+  private handoffPromptToComposer(prompt: string): void {
+    const existing = this.store.activeDraft.text;
+    const combined = existing.trim().length > 0 ? `${existing}\n\n${prompt}` : prompt;
+    this.store.setDraft(this.sessionId, combined);
+    this.sheetOpen = false;
+  }
+
   private isStoreBackedRow(row: ConversationRow): boolean {
     const entry = row.entries[0];
     if (entry === undefined) return false;
@@ -954,7 +1116,8 @@ export struct SessionDetailPage {
       kind === 'bot_receipt' || kind === 'bot_delivery' || kind === 'bot_notice' ||
       kind === 'bot_target_access' || kind === 'bot_ssh_access' || kind === 'bot_channel_reply' ||
       kind === 'bot_work_request' || kind === 'subagent' ||
-      kind === 'routine_change' || kind === 'task_delivery';
+      kind === 'routine_change' || kind === 'task_delivery' ||
+      kind === 'artifact' || kind === 'ref';
   }
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
@@ -1061,6 +1224,7 @@ export struct SessionDetailPage {
                     onHydrateEntry: (entryId: string): void => {
                       void this.store.hydrateToolEntry(this.sessionId, entryId);
                     },
+                    onOpenMedia: (item: MediaItem): void => this.openMediaItem(item),
                   });
                 } else if (this.isStoreBackedRow(row)) {
                   StoreThreadEntryView({
@@ -1089,12 +1253,16 @@ export struct SessionDetailPage {
                     onOpenRoutine: this.onOpenRoutine,
                     onOpenTask: this.onOpenTask,
                     onOpenTaskDocument: this.onOpenTaskDocument,
+                    onOpenArtifact: (art: ArtifactSummary): void => this.openArtifactViewer(art),
+                    onOpenMedia: (item: MediaItem): void => this.openMediaItem(item),
+                    onOpenMcpServer: this.onOpenMcpServer,
                   });
                 } else {
                   ThreadEntryView({
                     row, palette: this.palette, strings: this.strings, textSizeIndex: this.store.textSizeIndex,
                     isDark: this.isDark,
                     sessionId: this.sessionId,
+                    hostId: this.resolvedHostId(),
                     blobUrls: this.store.sessionBlobsByKey,
                     blobsRevision: this.store.sessionBlobsRevision,
                     onEnsureBlob: (hash: string): void => this.store.ensureSessionBlob(this.sessionId, hash),
@@ -1103,6 +1271,13 @@ export struct SessionDetailPage {
                       ? this.store.agentNameForHost(this.resolvedHostId(), row.entries[0].takeover.agentId)
                       : '',
                     onEditFromHere: (entryId: string): void => this.startEditFromHere(entryId),
+                    onOpenSession: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
+                    onOpenLocalLink: (rawPath: string): void => this.openLocalFileLink(rawPath),
+                    onOpenMedia: (item: MediaItem): void => this.openMediaItem(item),
+                    onOpenPullRequestUrl: (url: string): void => {
+                      this.activePrUrl = url;
+                      this.openSheet('pr');
+                    },
                     anchorId: `transcript:${encodeURIComponent(this.sessionId)}:${encodeURIComponent(row.id)}`,
                     searchTarget: this.searchRowId === row.id,
                   });
@@ -1583,6 +1758,12 @@ export struct SessionDetailPage {
         onClose: (): void => { this.sheetOpen = false; },
         onCompact: (): void => this.compactNow(),
         onOpenUsage: (hostId: string): void => this.onOpenUsage(hostId),
+        onManageMcp: (hostId: string): void => {
+          if (this.onManageMcp !== undefined) this.onManageMcp(hostId);
+        },
+        onOpenMcpServer: (hostId: string, serverId: string): void => {
+          if (this.onOpenMcpServer !== undefined) this.onOpenMcpServer(hostId, serverId);
+        },
       });
     } else if (this.activeSheetKind === 'sideChat') {
       SideChatSheet({
@@ -1615,6 +1796,7 @@ export struct SessionDetailPage {
         onClose: (): void => { this.sheetOpen = false; },
         onOpenSession: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
         onNewSubSession: (): void => this.openSheet('newSubSession'),
+        onHandoffToComposer: (prompt: string): void => this.handoffPromptToComposer(prompt),
       });
     } else if (this.activeSheetKind === 'newSubSession') {
       NewSubSessionSheet({
@@ -1653,6 +1835,56 @@ export struct SessionDetailPage {
         isDark: this.isDark,
         onClose: (): void => { this.sheetOpen = false; },
         onCopied: (): void => this.showToast(sessionStrings(this.strings.language).sideChatCopied),
+      });
+    } else if (this.activeSheetKind === 'media') {
+      MediaViewerSheet({
+        store: this.store,
+        hostId: this.resolvedHostId(),
+        items: this.mediaViewerItems,
+        initialSourceKey: this.mediaViewerInitialKey,
+        zh: this.strings.language === 'zh-CN',
+        palette: this.palette,
+        onClose: (): void => { this.sheetOpen = false; },
+        onShowInFiles: (_path: string): void => {
+          this.activePanel = 'files';
+          this.activeSheetKind = 'panel';
+        },
+      });
+    } else if (this.activeSheetKind === 'audio') {
+      Column({ space: 14 }) {
+        AudioClipView({
+          store: this.store,
+          hostId: this.resolvedHostId(),
+          projectPath: this.resolvedFolder(),
+          filePath: this.audioPreviewPath,
+          sessionId: this.sessionId,
+          displayName: this.audioPreviewName,
+          palette: this.palette,
+          zh: this.strings.language === 'zh-CN',
+        });
+      }
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 20, bottom: 28 })
+      .backgroundColor(this.palette.card);
+    } else if (this.activeSheetKind === 'localFile') {
+      LocalFilePreviewSheet({
+        store: this.store,
+        hostId: this.resolvedHostId(),
+        projectPath: this.resolvedFolder(),
+        relativePath: this.localPreviewPath,
+        focusLine: this.localPreviewLine,
+        zh: this.strings.language === 'zh-CN',
+        palette: this.palette,
+        onClose: (): void => { this.sheetOpen = false; },
+      });
+    } else if (this.activeSheetKind === 'artifact' && this.viewingArtifact !== null) {
+      ArtifactViewerPage({
+        store: this.store,
+        art: this.viewingArtifact,
+        palette: this.palette,
+        language: this.strings.language,
+        isDark: this.isDark,
+        onClose: (): void => { this.sheetOpen = false; },
       });
     }
   }

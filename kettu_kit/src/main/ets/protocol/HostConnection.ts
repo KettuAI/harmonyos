@@ -2,7 +2,7 @@ import { decodeBase64Url, encodeBase64Url } from '../crypto/BaseEncoding';
 import { NoiseHandshake } from '../crypto/Noise';
 import type { X25519KeyPair } from '../crypto/Primitives';
 import { EncryptedChannel, MAX_CHANNEL_BYTES } from './Channel';
-import { HostDownloads } from './HostDownloads';
+import { findStreamPlaceholders, HostDownloads } from './HostDownloads';
 import type { ChannelCompression, ChannelMessage } from './Channel';
 import { linkPairingCode } from './Pairing';
 import type { PairingPayload } from './Pairing';
@@ -1259,8 +1259,15 @@ export class HostConnection {
       return;
     }
     if (!this.online) return;
-    const result = objectValue(value.result);
-    const bytes = objectValue(result?.bytes);
+    if (value.type === 'terminal' && typeof value.allowed === 'boolean') {
+      this.terminalPermitted = value.allowed;
+      this.callbacks.onReceive(JSON.stringify(value));
+      this.countReceived();
+      return;
+    }
+    const placeholders = value.type === 'response' && typeof value.id === 'number' && value.result !== undefined
+      ? findStreamPlaceholders(value.result)
+      : [];
     if (value.type === 'response.stream' && typeof value.id === 'number') {
       const stream = typeof value.stream === 'number' ? value.stream : -1;
       const size = typeof value.size === 'number' ? value.size : -1;
@@ -1277,8 +1284,8 @@ export class HostConnection {
       } else {
         this.downloads.beginResponse(value.id, stream, size, encoding === 'deflate');
       }
-    } else if (value.type === 'response' && typeof value.id === 'number' && result && bytes && '$stream' in bytes) {
-      this.downloads.begin(value.id, bytes.$stream as number, bytes.size as number, result);
+    } else if (value.type === 'response' && typeof value.id === 'number' && placeholders.length > 0) {
+      this.downloads.beginPlaceholders(value.id, value.result, placeholders);
     } else if ((value.type === 'stream.end' || value.type === 'stream.cancel') &&
       typeof value.stream === 'number' && value.stream % 2 === 0) {
       const errObj = objectValue(value.error);

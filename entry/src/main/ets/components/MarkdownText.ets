@@ -3,11 +3,12 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { basenameOfPath, splitFileLineSuffix, tokenizeCodeLine } from '@kettu/kit';
 import type { MarkdownBlock, MarkdownSpan, SyntaxToken, TableAlign } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
-import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { MONO_FONT_FAMILY, SERIF_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import type { AppLanguage } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { KettuIcon } from './KettuIcon';
 import { askLinkConfirmation } from './LinkConfirmationSheet';
+import { RichBlockWebView } from './RichBlockWebView';
 
 const CODE_COLLAPSE_THRESHOLD = 20;
 const CODE_PREVIEW_LINES = 7;
@@ -188,6 +189,9 @@ export struct MarkdownText {
   @Prop language: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
   @Prop user: boolean = false;
+  @Prop isDark: boolean = false;
+  @Prop streaming: boolean = false;
+  onOpenLocalLink?: (rawTarget: string) => void;
 
   private openExternalUrl(url: string): void {
     if (/^https?:\/\//i.test(url)) {
@@ -203,6 +207,10 @@ export struct MarkdownText {
     if (span.linkKind === 'file' || span.linkKind === 'image') {
       const target = span.displayPath ?? span.url ?? span.text;
       if (target.length === 0) return;
+      if (this.onOpenLocalLink !== undefined) {
+        this.onOpenLocalLink(target);
+        return;
+      }
       try {
         const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, target);
         void pasteboard.getSystemPasteboard().setData(data);
@@ -309,7 +317,14 @@ export struct MarkdownText {
   private Inline(spans: MarkdownSpan[], font: number, bold: boolean, muted: boolean = false, struck: boolean = false) {
     Text() {
       ForEach(spans, (span: MarkdownSpan) => {
-        if (span.style === 'code') {
+        if (span.style === 'code' && span.inlineMath === true) {
+          Span(`\u202F${span.text}\u202F`)
+            .fontFamily(SERIF_FONT_FAMILY)
+            .fontStyle(FontStyle.Italic)
+            .fontSize(scaledFont(font, this.textSizeIndex))
+            .textBackgroundStyle({ color: this.palette.subtle, radius: 4 })
+            .fontColor(this.palette.ink);
+        } else if (span.style === 'code') {
           Span(`\u202F${span.text}\u202F`)
             .fontFamily(MONO_FONT_FAMILY)
             .fontSize(scaledFont(this.user ? 13.5 : Math.round(font * 0.9 * 2) / 2, this.textSizeIndex))
@@ -393,8 +408,28 @@ export struct MarkdownText {
   }
 
   @Builder
-  private Block(block: MarkdownBlock) {
-    if (block.kind === 'code') {
+  private Block(block: MarkdownBlock, blockIndex: number) {
+    if (block.kind === 'code' &&
+      ((block.language ?? '').toLowerCase() === 'math' ||
+        (block.language ?? '').toLowerCase() === 'mermaid' ||
+        (block.language ?? '').toLowerCase() === 'svg')) {
+      Column() {
+        RichBlockWebView({
+          kind: (block.language ?? '').toLowerCase() === 'math'
+            ? 'math'
+            : ((block.language ?? '').toLowerCase() === 'mermaid' ? 'mermaid' : 'svg'),
+          source: block.code ?? '',
+          isDark: this.isDark,
+          fontSize: scaledFont(15, this.textSizeIndex),
+          equationNumber: block.equationNumber ?? 0,
+          streaming: this.streaming && blockIndex === this.blocks.length - 1,
+          zh: this.language === 'zh-CN',
+          palette: this.palette,
+        });
+      }
+      .width('100%')
+      .padding({ left: this.listBlockIndent(block) });
+    } else if (block.kind === 'code') {
       Column() {
         MarkdownCode({
           code: block.code ?? '',
@@ -500,7 +535,7 @@ export struct MarkdownText {
     Column({ space: 0 }) {
       ForEach(this.blocks, (block: MarkdownBlock, index: number) => {
         Column() {
-          this.Block(block);
+          this.Block(block, index);
         }
         .width(this.user ? undefined : '100%')
         .alignItems(HorizontalAlign.Start)

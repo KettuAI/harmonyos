@@ -1,0 +1,500 @@
+// Complete 1:1 Files browser + write actions (`files.create`, `files.rename`, `files.copy`, `files.delete`):
+// - Collapsible folder tree, Changes / All files filter, Show hidden, Collapse all, `?` content search
+// - New file / New folder dialog (`files.create`), Rename / Move dialog (`files.rename`),
+//   Duplicate & Cut/Copy/Paste (`files.copy` / `files.rename`), and Two-Stage Trash -> Permanent Delete (`files.delete`)
+// - Mention in conversation, Copy path / Copy relative path, Open in terminal, and rich LocalFilePreviewSheet.
+
+import { pasteboard } from '@kit.BasicServicesKit';
+import {
+  buildFileTreeRows,
+  foldersAbove,
+  isValidProjectRelativePath,
+  mediaKindOfPath,
+  outermostPaths,
+  parentFolderOf,
+} from '@kettu/kit';
+import type { FileTreeRow, GitChangedFileItem } from '@kettu/kit';
+import type { AppStore } from '../state/AppStore';
+import { HostCallError } from '../state/HostSessions';
+import type { FileSearchMatch } from '../state/LiveSessions';
+import type { ThemePalette } from '../theme/Palette';
+import type { AppLanguage } from '../theme/Strings';
+import { gitFilesCopy } from '../theme/GitFilesStrings';
+import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { KettuIcon } from './KettuIcon';
+import { LocalFilePreviewSheet } from './MediaViewerSheet';
+import { TurnDots } from './TurnDots';
+
+@Component
+export struct FilesPage {
+  @ObjectLink store: AppStore;
+  @Prop hostId: string = '';
+  @Prop projectPath: string = '';
+  @Prop palette: ThemePalette;
+  @Prop language: AppLanguage = 'en';
+  @State private loading: boolean = true;
+  @State private busy: boolean = false;
+  @State private errorText: string = '';
+  @State private paths: string[] = [];
+  @State private changesMap: Map<string, string> = new Map();
+  @State private expandedList: string[] = [];
+  @State private showHidden: boolean = false;
+  @State private changesOnly: boolean = false;
+  @State private query: string = '';
+  @State private searchMatches: FileSearchMatch[] = [];
+  @State private searchingText: boolean = false;
+  @State private previewPath: string = '';
+  @State private previewLine: number = 0;
+  @State private previewOpen: boolean = false;
+  // Write dialog state
+  @State private promptMode: 'none' | 'createFile' | 'createFolder' | 'rename' = 'none';
+  @State private promptOpen: boolean = false;
+  @State private promptTarget: string = '';
+  @State private promptInput: string = '';
+  // Clipboard for Cut / Copy / Paste
+  @State private clipMode: 'none' | 'copy' | 'cut' = 'none';
+  @State private clipPaths: string[] = [];
+  // Two-stage delete confirmation
+  @State private deleteTargets: string[] = [];
+  @State private deletePermanent: boolean = false;
+  @State private deleteConfirmOpen: boolean = false;
+  onMentionPath?: (relPath: string) => void;
+  onOpenInTerminal?: (folderRel: string) => void;
+  onOpenMediaPath?: (relPath: string) => void;
+
+  aboutToAppear(): void {
+    void this.reload();
+  }
+
+  private copy() {
+    return gitFilesCopy(this.language);
+  }
+
+  private zh(): boolean {
+    return this.language === 'zh-CN';
+  }
+
+  async reload(): Promise<void> {
+    if (this.hostId.length === 0 || this.projectPath.length === 0) {
+      this.loading = false;
+      return;
+    }
+    this.loading = true;
+    this.errorText = '';
+    try {
+      const results = await Promise.all([
+        this.store.listProjectFiles(this.hostId, this.projectPath),
+        this.store.gitChangesDetailed(this.hostId, this.projectPath).catch((): GitChangedFileItem[] => []),
+      ]);
+      this.paths = results[0].paths;
+      const map = new Map<string, string>();
+      for (let i = 0; i < results[1].length; i++) {
+        map.set(results[1][i].path, results[1][i].status);
+      }
+      this.changesMap = map;
+    } catch (err) {
+      this.errorText = err instanceof Error ? err.message : String(err);
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  private async runContentSearch(rawQuery: string): Promise<void> {
+    const q = rawQuery.slice(1).trim();
+    if (q.length < 2) {
+      this.searchMatches = [];
+      return;
+    }
+    this.searchingText = true;
+    try {
+      const res = await this.store.searchProjectFiles(this.hostId, this.projectPath, q);
+      this.searchMatches = res.matches;
+    } catch {
+      this.searchMatches = [];
+    } finally {
+      this.searchingText = false;
+    }
+  }
+
+  private toggleFolder(path: string): void {
+    if (this.expandedList.includes(path)) {
+      this.expandedList = this.expandedList.filter((p: string): boolean => p !== path);
+    } else {
+      this.expandedList = this.expandedList.concat([path]);
+    }
+  }
+
+  private expandAncestors(relPath: string): void {
+    const dirs = foldersAbove(relPath);
+    const next = this.expandedList.slice();
+    for (let i = 0; i < dirs.length; i++) {
+      if (!next.includes(dirs[i])) next.push(dirs[i]);
+    }
+    this.expandedList = next;
+  }
+
+  private openCreatePrompt(kind: 'createFile' | 'createFolder', baseFolder: string): void {
+    this.promptMode = kind;
+    this.promptTarget = baseFolder;
+    this.promptInput = baseFolder.length > 0 ? `${baseFolder}/` : '';
+    this.promptOpen = true;
+  }
+
+  private openRenamePrompt(path: string): void {
+    this.promptMode = 'rename';
+    this.promptTarget = path;
+    this.promptInput = path;
+    this.promptOpen = true;
+  }
+
+  private async submitPrompt(): Promise<void> {
+    const nextPath = this.promptInput.trim();
+    if (!isValidProjectRelativePath(nextPath) || this.busy) {
+      this.store.showToast(this.copy().invalidName);
+      return;
+    }
+    this.busy = true;
+    try {
+      if (this.promptMode === 'createFile' || this.promptMode === 'createFolder') {
+        await this.store.filesCreate(this.hostId, this.projectPath, nextPath, this.promptMode === 'createFolder' ? 'folder' : 'file');
+        this.expandAncestors(nextPath);
+        this.store.showToast(this.zh() ? '已创建' : 'Created');
+      } else if (this.promptMode === 'rename' && nextPath !== this.promptTarget) {
+        await this.store.filesRename(this.hostId, this.projectPath, this.promptTarget, nextPath);
+        this.expandAncestors(nextPath);
+        this.store.showToast(this.zh() ? '已重命名' : 'Renamed');
+      }
+      this.promptOpen = false;
+      await this.reload();
+    } catch (err) {
+      if (err instanceof HostCallError && err.code === 'conflict') {
+        this.store.showToast(this.copy().alreadyExists);
+      } else {
+        this.store.showToast(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async duplicateItem(path: string): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      await this.store.filesCopy(this.hostId, this.projectPath, [path], parentFolderOf(path));
+      this.store.showToast(this.zh() ? '已创建副本' : 'Duplicated');
+      await this.reload();
+    } catch (err) {
+      this.store.showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async pasteInto(targetFolder: string): Promise<void> {
+    if (this.clipMode === 'none' || this.clipPaths.length === 0 || this.busy) return;
+    const sources = outermostPaths(this.clipPaths);
+    this.busy = true;
+    try {
+      if (this.clipMode === 'copy') {
+        await this.store.filesCopy(this.hostId, this.projectPath, sources, targetFolder);
+      } else {
+        for (let i = 0; i < sources.length; i++) {
+          const src = sources[i];
+          const leaf = src.split('/').pop() ?? src;
+          const dest = targetFolder.length > 0 ? `${targetFolder}/${leaf}` : leaf;
+          if (dest !== src) {
+            await this.store.filesRename(this.hostId, this.projectPath, src, dest);
+          }
+        }
+        this.clipMode = 'none';
+        this.clipPaths = [];
+      }
+      if (targetFolder.length > 0) this.expandAncestors(targetFolder + '/_');
+      this.store.showToast(this.zh() ? '已粘贴' : 'Pasted');
+      await this.reload();
+    } catch (err) {
+      this.store.showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private askDelete(paths: string[]): void {
+    this.deleteTargets = outermostPaths(paths);
+    this.deletePermanent = false;
+    this.deleteConfirmOpen = true;
+  }
+
+  private async confirmDelete(): Promise<void> {
+    if (this.deleteTargets.length === 0 || this.busy) return;
+    const targets = this.deleteTargets.slice();
+    const permanent = this.deletePermanent;
+    this.busy = true;
+    try {
+      await this.store.filesDelete(this.hostId, this.projectPath, targets, permanent);
+      this.deleteConfirmOpen = false;
+      this.deleteTargets = [];
+      this.store.showToast(this.zh() ? '已删除' : 'Deleted');
+      await this.reload();
+    } catch (err) {
+      if (!permanent && err instanceof HostCallError && err.code === 'unavailable') {
+        // Stage 2 fallback: host has no trash -> re-confirm permanent delete!
+        this.deletePermanent = true;
+      } else {
+        this.deleteConfirmOpen = false;
+        this.store.showToast(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private copyString(value: string): void {
+    const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, value);
+    void pasteboard.getSystemPasteboard().setData(data);
+    this.store.showToast(this.zh() ? '已复制' : 'Copied');
+  }
+
+  private rowMenu(row: FileTreeRow): MenuElement[] {
+    const items: MenuElement[] = [];
+    if (row.folder) {
+      items.push({ value: this.copy().newFile, action: (): void => this.openCreatePrompt('createFile', row.path) });
+      items.push({ value: this.copy().newFolder, action: (): void => this.openCreatePrompt('createFolder', row.path) });
+      if (this.clipMode !== 'none' && this.clipPaths.length > 0) {
+        items.push({ value: this.copy().paste, action: (): void => { void this.pasteInto(row.path); } });
+      }
+    }
+    items.push({ value: this.copy().rename, action: (): void => this.openRenamePrompt(row.path) });
+    items.push({ value: this.copy().duplicate, action: (): void => { void this.duplicateItem(row.path); } });
+    items.push({ value: this.copy().copy, action: (): void => { this.clipMode = 'copy'; this.clipPaths = [row.path]; } });
+    items.push({ value: this.copy().cut, action: (): void => { this.clipMode = 'cut'; this.clipPaths = [row.path]; } });
+    items.push({ value: this.copy().copyRelativePath, action: (): void => this.copyString(row.path) });
+    items.push({
+      value: this.copy().copyPath,
+      action: (): void => this.copyString(`${this.projectPath.replace(/[\\/]+$/, '')}/${row.path}`),
+    });
+    if (this.onMentionPath !== undefined) {
+      items.push({ value: this.copy().mentionInChat, action: (): void => { this.onMentionPath?.(row.path); } });
+    }
+    if (this.onOpenInTerminal !== undefined) {
+      items.push({
+        value: this.copy().openInTerminal,
+        action: (): void => { this.onOpenInTerminal?.(row.folder ? row.path : parentFolderOf(row.path)); },
+      });
+    }
+    items.push({ value: this.copy().deleteAction, action: (): void => this.askDelete([row.path]) });
+    return items;
+  }
+
+  private visibleRows(): FileTreeRow[] {
+    return buildFileTreeRows(
+      this.paths,
+      new Set<string>(this.expandedList),
+      this.showHidden,
+      this.changesMap,
+      this.changesOnly,
+      this.query.startsWith('?') ? '' : this.query,
+    );
+  }
+
+  @Builder
+  private FilePreviewBuilder() {
+    LocalFilePreviewSheet({
+      store: this.store,
+      hostId: this.hostId,
+      projectPath: this.projectPath,
+      relativePath: this.previewPath,
+      focusLine: this.previewLine,
+      zh: this.zh(),
+      palette: this.palette,
+      onClose: (): void => { this.previewOpen = false; },
+    });
+  }
+
+  @Builder
+  private PromptDialogSheet() {
+    Column({ space: 14 }) {
+      Text(this.promptMode === 'createFile'
+        ? this.copy().newFile
+        : this.promptMode === 'createFolder'
+          ? this.copy().newFolder
+          : this.copy().rename)
+        .fontSize(17).fontWeight(600).fontColor(this.palette.ink).width('100%');
+      TextInput({
+        text: this.promptInput,
+        placeholder: this.promptMode === 'createFolder' ? this.copy().newFolderPlaceholder : this.copy().newFilePlaceholder,
+      })
+        .fontSize(14).fontFamily(MONO_FONT_FAMILY).fontColor(this.palette.ink)
+        .backgroundColor(this.palette.subtle).borderRadius(12).padding(12)
+        .onChange((val: string): void => { this.promptInput = val; });
+      Row({ space: 10 }) {
+        Button(this.copy().cancel)
+          .height(40).layoutWeight(1).fontColor(this.palette.ink).backgroundColor(this.palette.subtle).borderRadius(12)
+          .onClick((): void => { this.promptOpen = false; });
+        Button(this.promptMode === 'rename' ? this.copy().save : this.copy().create)
+          .height(40).layoutWeight(1).fontWeight(600).fontColor(this.palette.onFill).backgroundColor(this.palette.control).borderRadius(12)
+          .enabled(!this.busy && isValidProjectRelativePath(this.promptInput))
+          .onClick((): void => { void this.submitPrompt(); });
+      }.width('100%');
+    }
+    .padding(20).width('100%').backgroundColor(this.palette.card);
+  }
+
+  @Builder
+  private DeleteConfirmSheet() {
+    Column({ space: 14 }) {
+      Text(this.deletePermanent
+        ? (this.deleteTargets.length === 1
+          ? (this.zh() ? `永久删除“${this.deleteTargets[0]}”？` : `Delete “${this.deleteTargets[0]}” for good?`)
+          : (this.zh() ? `永久删除这 ${this.deleteTargets.length} 项？` : `Delete ${this.deleteTargets.length} items for good?`))
+        : (this.deleteTargets.length === 1
+          ? (this.zh() ? `删除“${this.deleteTargets[0]}”？` : `Delete “${this.deleteTargets[0]}”?`)
+          : (this.zh() ? `删除这 ${this.deleteTargets.length} 项？` : `Delete ${this.deleteTargets.length} items?`)))
+        .fontSize(17).fontWeight(600).fontColor(this.palette.ink).width('100%');
+      Text(this.deletePermanent ? this.copy().deleteForGoodHint : this.copy().trashHint)
+        .fontSize(13.5).fontColor(this.palette.ink2).width('100%');
+      Row({ space: 10 }) {
+        Button(this.copy().cancel)
+          .height(40).layoutWeight(1).fontColor(this.palette.ink).backgroundColor(this.palette.subtle).borderRadius(12)
+          .onClick((): void => { this.deleteConfirmOpen = false; });
+        Button(this.deletePermanent ? this.copy().deleteForGood : this.copy().moveToTrash)
+          .height(40).layoutWeight(1).fontWeight(600).fontColor('#FFFFFF').backgroundColor(this.palette.dangerStrong).borderRadius(12)
+          .enabled(!this.busy)
+          .onClick((): void => { void this.confirmDelete(); });
+      }.width('100%');
+    }
+    .padding(20).width('100%').backgroundColor(this.palette.card);
+  }
+
+  build() {
+    Column({ space: 0 }) {
+      // Search & actions bar
+      Column({ space: 8 }) {
+        Row({ space: 8 }) {
+          TextInput({ text: this.query, placeholder: this.copy().searchFilesPlaceholder })
+            .fontSize(13.5).fontColor(this.palette.ink).backgroundColor(this.palette.subtle)
+            .borderRadius(10).padding({ left: 10, right: 10, top: 8, bottom: 8 }).layoutWeight(1)
+            .onChange((v: string): void => {
+              this.query = v;
+              if (v.startsWith('?')) void this.runContentSearch(v);
+              else this.searchMatches = [];
+            });
+
+          Row() { KettuIcon({ icon: 'plus', iconSize: 16, tint: this.palette.control }); }
+            .width(34).height(34).borderRadius(10).backgroundColor(this.palette.controlTint)
+            .justifyContent(FlexAlign.Center)
+            .bindMenu([
+              { value: this.copy().newFile, action: (): void => this.openCreatePrompt('createFile', '') },
+              { value: this.copy().newFolder, action: (): void => this.openCreatePrompt('createFolder', '') },
+              { value: this.showHidden ? `✓ ${this.copy().showHidden}` : this.copy().showHidden, action: (): void => { this.showHidden = !this.showHidden; } },
+              { value: this.copy().collapseAll, action: (): void => { this.expandedList = []; } },
+            ]);
+        }.width('100%');
+
+        Row({ space: 8 }) {
+          Text(this.copy().allFiles)
+            .fontSize(12).fontWeight(FontWeight.Medium)
+            .fontColor(!this.changesOnly ? this.palette.onFill : this.palette.ink2)
+            .padding({ left: 10, right: 10, top: 5, bottom: 5 }).borderRadius(999)
+            .backgroundColor(!this.changesOnly ? this.palette.inkFill : this.palette.subtle)
+            .onClick((): void => { this.changesOnly = false; });
+          Text(`${this.copy().changesFilter} (${this.changesMap.size})`)
+            .fontSize(12).fontWeight(FontWeight.Medium)
+            .fontColor(this.changesOnly ? this.palette.onFill : this.palette.ink2)
+            .padding({ left: 10, right: 10, top: 5, bottom: 5 }).borderRadius(999)
+            .backgroundColor(this.changesOnly ? this.palette.inkFill : this.palette.subtle)
+            .onClick((): void => { this.changesOnly = true; });
+          if (this.clipMode !== 'none' && this.clipPaths.length > 0) {
+            Text(this.copy().paste)
+              .fontSize(12).fontWeight(600).fontColor(this.palette.control)
+              .padding({ left: 10, right: 10, top: 5, bottom: 5 }).borderRadius(999)
+              .backgroundColor(this.palette.controlTint)
+              .onClick((): void => { void this.pasteInto(''); });
+          }
+        }.width('100%');
+      }
+      .width('100%').padding({ left: 14, right: 14, top: 10, bottom: 10 });
+
+      Divider().color(this.palette.lineSubtle);
+
+      if (this.loading) {
+        Column() { TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 20 }); }
+          .layoutWeight(1).width('100%').justifyContent(FlexAlign.Center);
+      } else if (this.errorText.length > 0) {
+        Column({ space: 8 }) {
+          Text(this.errorText).fontSize(13.5).fontColor(this.palette.danger);
+          Button(this.zh() ? '重试' : 'Retry').height(34).onClick((): void => { void this.reload(); });
+        }.layoutWeight(1).width('100%').justifyContent(FlexAlign.Center).padding(20);
+      } else if (this.query.startsWith('?')) {
+        if (this.searchingText) {
+          Column() { TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 18 }); }
+            .layoutWeight(1).width('100%').justifyContent(FlexAlign.Center);
+        } else {
+          List({ space: 4 }) {
+            ForEach(this.searchMatches, (m: FileSearchMatch, idx: number) => {
+              ListItem() {
+                Column({ space: 2 }) {
+                  Text(`${m.path}:${m.line}`).fontSize(12).fontFamily(MONO_FONT_FAMILY).fontColor(this.palette.control)
+                    .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
+                  Text(m.text.trim()).fontSize(12.5).fontFamily(MONO_FONT_FAMILY).fontColor(this.palette.ink)
+                    .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
+                }
+                .width('100%').alignItems(HorizontalAlign.Start).padding(10).borderRadius(10).backgroundColor(this.palette.subtle)
+                .onClick((): void => {
+                  this.previewPath = m.path;
+                  this.previewLine = m.line;
+                  this.previewOpen = true;
+                });
+              }
+            }, (m: FileSearchMatch, idx: number): string => `${idx}:${m.path}:${m.line}`);
+          }.layoutWeight(1).width('100%').padding(12);
+        }
+      } else {
+        List({ space: 2 }) {
+          ForEach(this.visibleRows(), (row: FileTreeRow) => {
+            ListItem() {
+              Row({ space: 8 }) {
+                KettuIcon({
+                  icon: row.folder ? 'folder' : 'file',
+                  iconSize: 15,
+                  tint: row.folder ? this.palette.folder : this.palette.ink3,
+                });
+                Text(row.name)
+                  .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                  .fontColor(this.palette.ink)
+                  .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .layoutWeight(1);
+                if (row.changed) {
+                  Column().width(6).height(6).borderRadius(3).backgroundColor(this.palette.warning);
+                }
+                Text('•••')
+                  .fontSize(13).fontColor(this.palette.faint).padding({ left: 6, right: 4 })
+                  .bindMenu(this.rowMenu(row));
+              }
+              .width('100%')
+              .padding({ left: 12 + row.depth * 16, right: 10, top: 8, bottom: 8 })
+              .borderRadius(8)
+              .alignItems(VerticalAlign.Center)
+              .onClick((): void => {
+                if (row.folder) {
+                  this.toggleFolder(row.path);
+                } else if (mediaKindOfPath(row.path) !== null && this.onOpenMediaPath !== undefined) {
+                  this.onOpenMediaPath(row.path);
+                } else {
+                  this.previewPath = row.path;
+                  this.previewLine = 0;
+                  this.previewOpen = true;
+                }
+              });
+            }
+          }, (row: FileTreeRow): string => `${row.folder ? 'd' : 'f'}:${row.path}:${row.expanded ? '1' : '0'}:${row.changed ? 'c' : ''}`);
+        }.layoutWeight(1).width('100%').padding({ left: 6, right: 6, top: 4, bottom: 16 });
+      }
+    }
+    .width('100%').height('100%')
+    .bindSheet($$this.previewOpen, this.FilePreviewBuilder, { height: SheetSize.LARGE, showClose: false })
+    .bindSheet($$this.promptOpen, this.PromptDialogSheet, { height: SheetSize.MEDIUM, showClose: false })
+    .bindSheet($$this.deleteConfirmOpen, this.DeleteConfirmSheet, { height: SheetSize.MEDIUM, showClose: false });
+  }
+}

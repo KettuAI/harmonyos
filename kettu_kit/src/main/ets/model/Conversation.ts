@@ -40,7 +40,7 @@ function isNormalTurnEnd(stopReason: string | undefined): boolean {
 }
 
 function startsTurn(entry: ThreadEntry): boolean {
-  return entry.kind === 'user' && entry.steered !== true && entry.approval !== true;
+  return (entry.kind === 'user' || entry.kind === 'session_message') && entry.steered !== true && entry.approval !== true;
 }
 
 interface ReplyPart {
@@ -153,16 +153,36 @@ export class ConversationRows {
         }
         continue;
       }
+      if (entry.kind === 'git') {
+        const ev = entry.gitEntry?.event ?? '';
+        if (ev !== 'branch' && ev !== 'commit' && ev !== 'push' && ev !== 'pull_request') continue;
+      }
       const id = entry.renderId ?? entry.id;
       if (entry.kind === 'assistant' && entry.text) {
         const cached = this.replies.get(id);
-        const reply: ParsedReply = cached?.text === entry.text ? cached : {
-          text: entry.text,
-          parts: splitReply(entry.text).map((text: string, index: number): ReplyPart => {
-            const part = cached?.parts[index];
-            return part?.text === text ? part : { text, markdown: parseMarkdown(text) };
-          }),
-        };
+        let reply: ParsedReply;
+        if (cached?.text === entry.text && entry.streaming !== true) {
+          reply = cached;
+        } else {
+          const chunks = splitReply(entry.text);
+          const parts: ReplyPart[] = [];
+          let formulaCount = 0;
+          for (let index = 0; index < chunks.length; index++) {
+            const chunk = chunks[index];
+            const isLastStreaming = entry.streaming === true && index === chunks.length - 1;
+            const prevPart = cached?.parts[index];
+            const markdown = (!isLastStreaming && prevPart?.text === chunk)
+              ? prevPart.markdown
+              : parseMarkdown(chunk, { streaming: isLastStreaming, formulasBefore: formulaCount });
+            for (let b = 0; b < markdown.length; b++) {
+              if (markdown[b].equationNumber !== undefined) {
+                formulaCount = Math.max(formulaCount, markdown[b].equationNumber ?? 0);
+              }
+            }
+            parts.push({ text: chunk, markdown });
+          }
+          reply = { text: entry.text, parts };
+        }
         replies.set(id, reply);
         for (let index = 0; index < reply.parts.length; index++) {
           const rowId = index === 0 ? id : `${id}#${index + 1}`;
@@ -174,7 +194,7 @@ export class ConversationRows {
       } else {
         if (entry.kind === 'compaction' && rows[rows.length - 1]?.entries[0].kind === 'compaction') rows.pop();
         let markdown: MarkdownBlock[] | undefined;
-        if (entry.kind === 'user') {
+        if (entry.kind === 'user' || entry.kind === 'session_message') {
           const prior = this.previous.get(id);
           markdown = prior?.entries[0] === entry ? prior.markdown : parseMarkdown(stripBotContextPreamble(entry.text ?? ''));
         }

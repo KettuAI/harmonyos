@@ -165,8 +165,48 @@ import {
   rawSessionIdOf,
   RemoteAccessSettingsData,
   RemoteAccessStatusData,
+  ArtifactCommentAnchor,
   ArtifactCommentThread,
+  ArtifactCommentThreadFull,
+  ArtifactConsent,
+  ArtifactExportFormat,
+  ArtifactExportResult,
+  ArtifactVersionSummary,
   BranchList,
+  GitChangedFileItem,
+  GitCommitDetails,
+  GitOperationResult,
+  GitPullRequestDraft,
+  GitPullRequestFull,
+  GitRepoStatus,
+  GitToolsInfo,
+  McpCallRecord,
+  McpCheck,
+  McpConnectStart,
+  McpDiscoveryResult,
+  McpDiscoveryRowFull,
+  McpImportChoice,
+  McpInstanceInfo,
+  McpLibraryServer,
+  McpMarketConnection,
+  McpServerInsight,
+  McpServerLog,
+  McpStatusResult,
+  McpTerminalBackup,
+  McpTerminalDrift,
+  McpTerminalOffPlan,
+  McpTerminalPlan,
+  McpTerminalRow,
+  McpToolChangesFull,
+  McpToolDiff,
+  MediaAvailability,
+  MobileDeviceAppearance,
+  MobileDeviceChrome,
+  MobileDeviceEnvironment,
+  MobileDeviceInfo,
+  MobileDeviceInput,
+  MobileDeviceScreen,
+  TerminalInfoFull,
   isRunActive,
   NewWorktree,
   RemoteSettingsPatch,
@@ -237,10 +277,139 @@ import type { AttachmentSource } from './AttachmentPicker';
 import type {
   AccountAttachResult, AgentStartOptions, ArtifactContent, ArtifactFile, PublishedArtifactMark, AttachmentRecord,
   ConversationSearch, FileSearchResult, GitChangedFile, GitFileDiffResult, GitPullRequestDetail, HostFileContent,
-  HostFileList, HostFolderListing, HostMobileDevice, HostTerminalInfo, LiveAgent, LiveAgentStatus, LiveProject, LiveSessionRequest,
+  HostFileList, HostFolderListing, HostMobileDevice, HostTerminalInfo, HostWireEvent, LiveAgent, LiveAgentStatus, LiveProject, LiveSessionRequest,
   LiveSessionUpdate, ModelRequestsOverviewData, ModelRequestsPageData, PluginMentionSearchResult, PluginRefSource,
   ProjectUpdatePatch, RewoundContentResult, SearchRoutine, SessionFindResult, TaskOutputResult, TaskUpdatePatch,
 } from './LiveSessions';
+import {
+  MediaAvailabilityCache,
+  MediaReadParams,
+  MediaReadResult,
+  parseMediaReadResult,
+  readMediaWithFallback,
+} from './MediaProtocol';
+import {
+  buildFilesCopyParams,
+  buildFilesCreateParams,
+  buildFilesDeleteParams,
+  buildFilesRenameParams,
+  buildGitCommitChangesParams,
+  buildGitCommitDetailsParams,
+  buildGitCommitMessageParams,
+  buildGitCreatePullRequestParams,
+  buildGitDiscardChangesParams,
+  buildGitProjectPathParams,
+  buildGitPublishBranchParams,
+  buildGitPublishRepoParams,
+  buildGitPullRequestDraftParams,
+  buildGitPushParams,
+  buildGitSwitchBranchParams,
+  parseFilesCopyResult,
+  parseGitChangedFiles,
+  parseGitCommitDetails,
+  parseGitCommitMessage,
+  parseGitOperationResult,
+  parseGitPullRequestDraft,
+  parseGitPullRequestFull,
+  parseGitRepoStatus,
+  parseGitToolsInfo,
+} from './GitFilesProtocol';
+import {
+  buildArtifactCloseFrameParams,
+  buildArtifactCommentParams,
+  buildArtifactConsentAnswerParams,
+  buildArtifactExportParams,
+  buildArtifactFrameRuntimeParams,
+  buildArtifactIdParams,
+  buildArtifactMarkSentParams,
+  buildArtifactOpenFrameParams,
+  buildArtifactPrintPdfParams,
+  buildArtifactReplyParams,
+  buildArtifactResolveParams,
+  buildArtifactRestoreVersionParams,
+  buildSharingNewCodeParams,
+  buildSharingPublishParams,
+  buildSharingSetAccessParams,
+  buildSharingUpdateParams,
+  parseArtifactCommentThreadFull,
+  parseArtifactCommentThreadsFull,
+  parseArtifactConsents,
+  parseArtifactExportResult,
+  parseArtifactOpenFrameResult,
+  parseArtifactPrintPdfResult,
+  parseArtifactRestoredVersion,
+  parseArtifactVersions,
+} from './ArtifactsProtocol';
+import {
+  buildRunCommandParams,
+  buildTerminalsAckParams,
+  buildTerminalsAttachParams,
+  buildTerminalsCreateParams,
+  buildTerminalsIdParams,
+  buildTerminalsInputParams,
+  buildTerminalsListParams,
+  buildTerminalsRenameParams,
+  buildTerminalsResizeParams,
+  parseTerminalAttachReplay,
+  parseTerminalInfoFull,
+  parseTerminalInfoList,
+  parseTerminalWireEvent,
+} from './TerminalProtocol';
+import {
+  buildDeviceAckParams,
+  buildDeviceCloseParams,
+  buildDeviceForgetParams,
+  buildDeviceInputParams,
+  buildDeviceSessionParams,
+  buildDeviceSetAppearanceParams,
+  parseMobileDeviceAllowed,
+  parseMobileDeviceAppearance,
+  parseMobileDeviceChrome,
+  parseMobileDeviceEnvironment,
+  parseMobileDeviceInfo,
+  parseMobileDeviceList,
+  parseMobileDeviceScreen,
+  parseMobileDeviceScreenshot,
+} from './MobileDeviceProtocol';
+import {
+  buildAcceptMcpToolsParams,
+  buildLegacyMcpFullPatchParams,
+  buildMarketplaceSetKeysParams,
+  buildMcpAddParams,
+  buildMcpCallsParams,
+  buildMcpEditPutParams,
+  buildMcpEditRemoveParams,
+  buildMcpImportChoicesParams,
+  buildMcpLoginIdParams,
+  buildMcpNoticeParams,
+  buildMcpPreviewParams,
+  buildMcpServerIdParams,
+  buildMcpStopInstanceParams,
+  buildMcpTargetParams,
+  buildMcpTerminalOnParams,
+  buildMcpTerminalResolveParams,
+  buildMcpTerminalRestoreParams,
+  parseMcpCallsResponse,
+  parseMcpCheck,
+  parseMcpChecksMap,
+  parseMcpConnectionsMap,
+  parseMcpConnectStart,
+  parseMcpDiscoveryResult,
+  parseMcpInsights,
+  parseMcpInstances,
+  parseMcpKeysMap,
+  parseMcpLibraryServersFromSettings,
+  parseMcpLogs,
+  parseMcpPreviewRows,
+  parseMcpStatus,
+  parseMcpTerminalBackups,
+  parseMcpTerminalDrifts,
+  parseMcpTerminalOffPlan,
+  parseMcpTerminalPlan,
+  parseMcpTerminalRows,
+  parseMcpToolChangesList,
+  parseMcpToolDiffs,
+} from './McpProtocol';
 import {
   buildGlobalNeedItems,
   isSessionPending,
@@ -273,6 +442,19 @@ import {
   loadStoredStringPref, writeAppearancePref, writeHomeFolds,
 } from './AppearancePrefs';
 import { resolveRunningSendMode } from '@kettu/kit';
+
+export type HostEventListener = (hostId: string, event: HostWireEvent) => void;
+export type HostEventUnsubscribe = () => void;
+
+interface QueueTextPart {
+  type: 'text';
+  text: string;
+}
+
+interface SessionQueueTextParams {
+  sessionId: string;
+  content: QueueTextPart[];
+}
 import type { RunningSendMode } from '@kettu/kit';
 import { resolvePlanLimitDisplayMode } from './UsageLimitsModel';
 import type { PlanLimitDisplayMode } from './UsageLimitsModel';
@@ -487,6 +669,15 @@ export class AppStore {
   sessionDevicesByHost: Record<string, HostMobileDevice[]> = {};
   workflowSuggestionsBySession: Record<string, WorkflowSuggestionItem[]> = {};
   private gitPanelWatches: Map<string, number> = new Map();
+  private hostEventListeners: Set<HostEventListener> = new Set();
+  private mediaAvailability: MediaAvailabilityCache | null = null;
+
+  onHostEvent(listener: HostEventListener): HostEventUnsubscribe {
+    this.hostEventListeners.add(listener);
+    return (): void => {
+      this.hostEventListeners.delete(listener);
+    };
+  }
 
   private async readSharing(hostId: string): Promise<void> {
     const client = this.clients.get(hostId);
@@ -4965,6 +5156,47 @@ export class AppStore {
     if (update.memoryChanged === true) {
       this.hostMemoryRevision++;
     }
+    if (update.hostEvent !== undefined) {
+      const ev = update.hostEvent;
+      if (ev.type === 'terminal') {
+        const parsedTerm = parseTerminalWireEvent(ev.type, ev.raw);
+        if (parsedTerm !== null && parsedTerm.kind === 'terminal.allowed' && parsedTerm.allowed !== undefined) {
+          const allowedVal = parsedTerm.allowed;
+          this.hosts = this.hosts.map((h: HostSummary): HostSummary => {
+            if (h.id !== hostId) return h;
+            return {
+              id: h.id,
+              name: h.name,
+              version: h.version,
+              platform: h.platform,
+              connection: h.connection,
+              signal: h.signal,
+              connectionReason: h.connectionReason,
+              latencyMs: h.latencyMs,
+              addresses: h.addresses,
+              activeSessions: h.activeSessions,
+              needsYouCount: h.needsYouCount,
+              pairedAt: h.pairedAt,
+              restoredAt: h.restoredAt,
+              terminalAllowed: allowedVal,
+              pushSupported: h.pushSupported,
+              loadSupported: h.loadSupported,
+              cloudEnabled: h.cloudEnabled,
+              relayPreference: h.relayPreference,
+              relayOrigin: h.relayOrigin,
+              relayRegion: h.relayRegion,
+            };
+          });
+        }
+      }
+      this.hostEventListeners.forEach((listener: HostEventListener): void => {
+        try {
+          listener(hostId, ev);
+        } catch {
+          // Keep dispatching to remaining listeners.
+        }
+      });
+    }
     if (update.pairingEvent !== undefined) {
       const curOverview = this.hostRemoteOverviewByHost[hostId];
       if (curOverview !== undefined) {
@@ -5380,10 +5612,16 @@ export class AppStore {
     return (await client.call(client.wire.gitChanges(folder))).gitChanges ?? [];
   }
 
-  async gitFileDiff(hostId: string, folder: string, path: string, oldPath: string | null = null): Promise<GitFileDiffResult> {
+  async gitFileDiff(
+    hostId: string,
+    folder: string,
+    path: string,
+    oldPath: string | null = null,
+    ref: string | null = null,
+  ): Promise<GitFileDiffResult> {
     const client = this.clients.get(hostId);
     if (!client || !this.hostOnline(hostId)) throw new Error('Host is offline');
-    const diff = (await client.call(client.wire.fileDiff(folder, path, oldPath))).gitFileDiff;
+    const diff = (await client.call(client.wire.fileDiff(folder, path, oldPath, ref))).gitFileDiff;
     if (!diff) throw new Error('Missing diff');
     return diff;
   }
@@ -7543,5 +7781,676 @@ export class AppStore {
     const client = this.requireHostClient(hostId);
     const res = await client.call(client.wire.setAutoCompact(enabled, agentId, thresholdPercent));
     return res.autoCompactSettings;
+  }
+
+  // ============================================================================
+  // HM-7 Pillar 1: Media Read & Availability Probing (`media.read`)
+  // ============================================================================
+
+  async readMediaFile(
+    hostId: string,
+    projectPath: string,
+    path: string,
+    sessionId?: string,
+    offset?: number,
+    length?: number,
+  ): Promise<MediaReadResult> {
+    const rawSid = sessionId !== undefined ? rawSessionIdOf(sessionId) : undefined;
+    return readMediaWithFallback(
+      async (params: MediaReadParams): Promise<MediaReadResult> => {
+        const raw = await this.requestHost(hostId, 'media.read', params as Object);
+        return parseMediaReadResult(raw);
+      },
+      projectPath,
+      path,
+      rawSid,
+      offset,
+      length,
+    );
+  }
+
+  async probeMediaAvailability(
+    hostId: string,
+    projectPath: string,
+    path: string,
+    sessionId: string | undefined,
+    canonicalKey: string,
+  ): Promise<MediaAvailability> {
+    if (this.mediaAvailability === null) this.mediaAvailability = new MediaAvailabilityCache();
+    const cached = this.mediaAvailability.get(hostId, canonicalKey);
+    if (cached !== undefined) return cached;
+    try {
+      const res = await this.readMediaFile(hostId, projectPath, path, sessionId, 0, 0);
+      const state: MediaAvailability = res.kind === 'granted'
+        ? 'available'
+        : (res.kind === 'not_found' || res.kind === 'forbidden' ? 'gone' : 'available');
+      this.mediaAvailability.set(hostId, canonicalKey, state);
+      return state;
+    } catch {
+      return 'available';
+    }
+  }
+
+  // ============================================================================
+  // HM-7 Pillar 2: Git & Files Write Actions (`git.*` & `files.*`)
+  // ============================================================================
+
+  async gitFullStatus(hostId: string, projectPath: string): Promise<GitRepoStatus> {
+    const raw = await this.requestHost(hostId, 'git.status', buildGitProjectPathParams(projectPath));
+    const parsed = parseGitRepoStatus(raw);
+    if (parsed === null) throw new Error('Invalid git status');
+    return parsed;
+  }
+
+  async gitTools(hostId: string): Promise<GitToolsInfo> {
+    const raw = await this.requestHost(hostId, 'git.tools', null);
+    return parseGitToolsInfo(raw);
+  }
+
+  async gitChangesDetailed(hostId: string, projectPath: string): Promise<GitChangedFileItem[]> {
+    const raw = await this.requestHost(hostId, 'git.changes', buildGitProjectPathParams(projectPath));
+    return parseGitChangedFiles(raw);
+  }
+
+  async listGitBranches(hostId: string, projectPath: string): Promise<BranchList> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.gitBranches(projectPath));
+    return res.branchList ?? { branches: [], remoteBranches: [], remotes: [] };
+  }
+
+  async gitCurrentPullRequest(hostId: string, projectPath: string): Promise<GitPullRequestFull | null> {
+    const raw = await this.requestHost(hostId, 'git.currentPullRequest', buildGitProjectPathParams(projectPath));
+    return parseGitPullRequestFull(raw);
+  }
+
+  async gitCommitDetails(hostId: string, projectPath: string, oid: string): Promise<GitCommitDetails | null> {
+    const raw = await this.requestHost(hostId, 'git.commit', buildGitCommitDetailsParams(projectPath, oid));
+    return parseGitCommitDetails(raw);
+  }
+
+  async gitDraftCommitMessage(hostId: string, projectPath: string, paths: string[]): Promise<string | null> {
+    const raw = await this.requestHost(hostId, 'git.commitMessage', buildGitCommitMessageParams(projectPath, paths));
+    return parseGitCommitMessage(raw);
+  }
+
+  async gitCommitChanges(hostId: string, projectPath: string, message: string, paths: string[]): Promise<GitOperationResult> {
+    const raw = await this.requestHost(hostId, 'git.commitChanges', buildGitCommitChangesParams(projectPath, message, paths));
+    const parsed = parseGitOperationResult(raw);
+    if (parsed === null) throw new Error('Invalid git commit response');
+    return parsed;
+  }
+
+  async gitDiscardChanges(hostId: string, projectPath: string, paths: string[]): Promise<GitOperationResult> {
+    const raw = await this.requestHost(hostId, 'git.discardChanges', buildGitDiscardChangesParams(projectPath, paths));
+    const parsed = parseGitOperationResult(raw);
+    if (parsed === null) throw new Error('Invalid git discard response');
+    return parsed;
+  }
+
+  async gitFetch(hostId: string, projectPath: string): Promise<GitOperationResult> {
+    const raw = await this.requestHost(hostId, 'git.fetch', buildGitProjectPathParams(projectPath));
+    const parsed = parseGitOperationResult(raw);
+    if (parsed === null) throw new Error('Invalid git fetch response');
+    return parsed;
+  }
+
+  async gitPull(hostId: string, projectPath: string): Promise<GitOperationResult> {
+    const raw = await this.requestHost(hostId, 'git.pull', buildGitProjectPathParams(projectPath));
+    const parsed = parseGitOperationResult(raw);
+    if (parsed === null) throw new Error('Invalid git pull response');
+    return parsed;
+  }
+
+  async gitPush(hostId: string, projectPath: string, remote: string, branch: string, tags?: string[]): Promise<GitOperationResult> {
+    const raw = await this.requestHost(hostId, 'git.push', buildGitPushParams(projectPath, remote, branch, tags));
+    const parsed = parseGitOperationResult(raw);
+    if (parsed === null) throw new Error('Invalid git push response');
+    return parsed;
+  }
+
+  async gitSwitchBranch(hostId: string, projectPath: string, branch: string, create: boolean): Promise<GitOperationResult> {
+    const raw = await this.requestHost(hostId, 'git.switchBranch', buildGitSwitchBranchParams(projectPath, branch, create));
+    const parsed = parseGitOperationResult(raw);
+    if (parsed === null) throw new Error('Invalid git switch branch response');
+    return parsed;
+  }
+
+  async gitPublishBranch(hostId: string, projectPath: string, remote: string, tags?: string[]): Promise<GitOperationResult> {
+    const raw = await this.requestHost(hostId, 'git.publishBranch', buildGitPublishBranchParams(projectPath, remote, tags));
+    const parsed = parseGitOperationResult(raw);
+    if (parsed === null) throw new Error('Invalid git publish branch response');
+    return parsed;
+  }
+
+  async gitPublishRepo(hostId: string, projectPath: string, name: string, visibility: 'private' | 'public'): Promise<GitOperationResult> {
+    const raw = await this.requestHost(hostId, 'git.publish', buildGitPublishRepoParams(projectPath, name, visibility));
+    const parsed = parseGitOperationResult(raw);
+    if (parsed === null) throw new Error('Invalid git publish response');
+    return parsed;
+  }
+
+  async gitPullRequestDraft(hostId: string, projectPath: string, base: string): Promise<GitPullRequestDraft | null> {
+    const raw = await this.requestHost(hostId, 'git.pullRequestDraft', buildGitPullRequestDraftParams(projectPath, base));
+    return parseGitPullRequestDraft(raw);
+  }
+
+  async gitCreatePullRequest(
+    hostId: string,
+    projectPath: string,
+    title: string,
+    body: string,
+    base: string,
+    draft: boolean,
+  ): Promise<GitPullRequestFull> {
+    const raw = await this.requestHost(
+      hostId,
+      'git.createPullRequest',
+      buildGitCreatePullRequestParams(projectPath, title, body, base, draft),
+    );
+    const parsed = parseGitPullRequestFull(raw);
+    if (parsed === null) throw new Error('Invalid pull request response');
+    return parsed;
+  }
+
+  async filesCreate(hostId: string, projectPath: string, path: string, kind: 'file' | 'folder'): Promise<void> {
+    await this.requestHost(hostId, 'files.create', buildFilesCreateParams(projectPath, path, kind));
+  }
+
+  async filesRename(hostId: string, projectPath: string, from: string, to: string): Promise<void> {
+    await this.requestHost(hostId, 'files.rename', buildFilesRenameParams(projectPath, from, to));
+  }
+
+  async filesCopy(hostId: string, projectPath: string, paths: string[], folder: string): Promise<string[]> {
+    const raw = await this.requestHost(hostId, 'files.copy', buildFilesCopyParams(projectPath, paths, folder));
+    return parseFilesCopyResult(raw);
+  }
+
+  async filesDelete(hostId: string, projectPath: string, paths: string[], permanently: boolean = false): Promise<void> {
+    await this.requestHost(hostId, 'files.delete', buildFilesDeleteParams(projectPath, paths, permanently));
+  }
+
+  // ============================================================================
+  // HM-7 Pillar 3: Artifacts Collaboration, Versions, Export, Runtime & Sharing
+  // ============================================================================
+
+  async watchArtifact(hostId: string, artifactId: string): Promise<void> {
+    await this.requestHost(hostId, 'artifacts.watch', buildArtifactIdParams(artifactId));
+  }
+
+  async unwatchArtifact(hostId: string, artifactId: string): Promise<void> {
+    await this.requestHost(hostId, 'artifacts.unwatch', buildArtifactIdParams(artifactId));
+  }
+
+  async listArtifactVersions(hostId: string, artifactId: string): Promise<ArtifactVersionSummary[]> {
+    const raw = await this.requestHost(hostId, 'artifacts.versions', buildArtifactIdParams(artifactId));
+    return parseArtifactVersions(raw);
+  }
+
+  async restoreArtifactVersion(hostId: string, artifactId: string, version: number, baseVersion: number): Promise<number> {
+    const raw = await this.requestHost(
+      hostId,
+      'artifacts.restoreVersion',
+      buildArtifactRestoreVersionParams(artifactId, version, baseVersion),
+    );
+    const restored = parseArtifactRestoredVersion(raw, baseVersion + 1);
+    void this.refreshArtifacts(hostId);
+    return restored;
+  }
+
+  async readArtifactCommentsFull(hostId: string, artifactId: string): Promise<ArtifactCommentThreadFull[]> {
+    const raw = await this.requestHost(hostId, 'artifacts.comments', buildArtifactIdParams(artifactId));
+    return parseArtifactCommentThreadsFull(raw);
+  }
+
+  async createArtifactComment(
+    hostId: string,
+    artifactId: string,
+    anchor: ArtifactCommentAnchor,
+    body: string,
+  ): Promise<ArtifactCommentThreadFull | null> {
+    const raw = await this.requestHost(hostId, 'artifacts.comment', buildArtifactCommentParams(artifactId, anchor, body));
+    return parseArtifactCommentThreadFull(raw);
+  }
+
+  async replyArtifactComment(hostId: string, artifactId: string, threadId: string, body: string): Promise<void> {
+    await this.requestHost(hostId, 'artifacts.reply', buildArtifactReplyParams(artifactId, threadId, body));
+  }
+
+  async resolveArtifactComment(hostId: string, artifactId: string, threadId: string, resolved: boolean): Promise<void> {
+    await this.requestHost(hostId, 'artifacts.resolve', buildArtifactResolveParams(artifactId, threadId, resolved));
+  }
+
+  async sendArtifactCommentsToSession(
+    hostId: string,
+    artifactId: string,
+    sessionId: string,
+    threadIds: string[],
+    prompt: string,
+  ): Promise<void> {
+    const rawSid = rawSessionIdOf(sessionId);
+    const queueParams: SessionQueueTextParams = {
+      sessionId: rawSid,
+      content: [{ type: 'text', text: prompt }],
+    };
+    await this.requestHost(hostId, 'sessions.queue', queueParams);
+    await this.requestHost(hostId, 'artifacts.markSent', buildArtifactMarkSentParams(artifactId, threadIds, rawSid));
+  }
+
+  async printArtifactPdf(hostId: string, artifactId: string, version: number): Promise<string | null> {
+    const raw = await this.requestHost(hostId, 'artifacts.printPdf', buildArtifactPrintPdfParams(artifactId, version));
+    return parseArtifactPrintPdfResult(raw);
+  }
+
+  async exportArtifact(
+    hostId: string,
+    artifactId: string,
+    version: number,
+    format: ArtifactExportFormat,
+  ): Promise<ArtifactExportResult | null> {
+    const raw = await this.requestHost(hostId, 'artifacts.export', buildArtifactExportParams(artifactId, version, format));
+    return parseArtifactExportResult(raw);
+  }
+
+  async openArtifactFrame(hostId: string, artifactId: string): Promise<string | null> {
+    const raw = await this.requestHost(hostId, 'artifacts.openFrame', buildArtifactOpenFrameParams(artifactId));
+    return parseArtifactOpenFrameResult(raw);
+  }
+
+  async closeArtifactFrame(hostId: string, path: string): Promise<void> {
+    await this.requestHost(hostId, 'artifacts.closeFrame', buildArtifactCloseFrameParams(path));
+  }
+
+  async callArtifactFrameRuntime(hostId: string, path: string, message: Object, stream?: string): Promise<Object | null> {
+    return this.requestHost(hostId, 'artifacts.frameRuntime', buildArtifactFrameRuntimeParams(path, message, stream));
+  }
+
+  async answerArtifactConsent(hostId: string, requestId: string, allow: boolean): Promise<void> {
+    await this.requestHost(hostId, 'artifacts.consent', buildArtifactConsentAnswerParams(requestId, allow));
+  }
+
+  async listArtifactConsents(hostId: string): Promise<ArtifactConsent[]> {
+    const raw = await this.requestHost(hostId, 'artifacts.consents', null);
+    return parseArtifactConsents(raw);
+  }
+
+  async revokeArtifactConsent(hostId: string, artifactId: string): Promise<void> {
+    await this.requestHost(hostId, 'artifacts.revokeConsent', buildArtifactIdParams(artifactId));
+  }
+
+  async fetchSharingStatus(hostId: string): Promise<SharingStatus | null> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.sharingStatus());
+    return res.sharingStatus ?? null;
+  }
+
+  async sharingPublishArtifact(
+    hostId: string,
+    artifactId: string,
+    version: number,
+    target: 'kettu' | 'cloudflare',
+    access: 'private' | 'code' | 'public',
+  ): Promise<void> {
+    await this.requestHost(hostId, 'sharing.publish', buildSharingPublishParams(artifactId, version, target, access));
+  }
+
+  async sharingUpdateVersion(hostId: string, artifactId: string, version: number): Promise<void> {
+    await this.requestHost(hostId, 'sharing.update', buildSharingUpdateParams(artifactId, version));
+  }
+
+  async sharingSetAccess(hostId: string, artifactId: string, access: 'private' | 'code' | 'public'): Promise<void> {
+    await this.requestHost(hostId, 'sharing.setAccess', buildSharingSetAccessParams(artifactId, access));
+  }
+
+  async sharingNewCode(hostId: string, artifactId: string): Promise<void> {
+    await this.requestHost(hostId, 'sharing.newCode', buildSharingNewCodeParams(artifactId));
+  }
+
+  async unpublishArtifact(hostId: string, artifactId: string): Promise<void> {
+    await this.unpublishHostArtifact(hostId, artifactId);
+  }
+
+  // ============================================================================
+  // HM-7 Pillar 4: Interactive VT100 Terminal (`terminals.*`) & Mobile Devices (`devices.*`)
+  // ============================================================================
+
+  async listTerminalsFull(hostId: string, projectPath?: string): Promise<TerminalInfoFull[]> {
+    const raw = await this.requestHost(hostId, 'terminals.list', buildTerminalsListParams(projectPath));
+    return parseTerminalInfoList(raw);
+  }
+
+  async terminalCreate(
+    hostId: string,
+    projectPath: string,
+    cols: number,
+    rows: number,
+    sessionId?: string,
+    folder?: string,
+    commandText?: string,
+    commandRun: boolean = false,
+  ): Promise<TerminalInfoFull | null> {
+    const raw = await this.requestHost(
+      hostId,
+      'terminals.create',
+      buildTerminalsCreateParams(projectPath, cols, rows, sessionId, folder, commandText, commandRun),
+    );
+    return parseTerminalInfoFull(raw);
+  }
+
+  async terminalAttach(hostId: string, terminalId: string): Promise<string> {
+    const raw = await this.requestHost(hostId, 'terminals.attach', buildTerminalsAttachParams(terminalId));
+    return parseTerminalAttachReplay(raw);
+  }
+
+  async terminalInput(hostId: string, terminalId: string, data: string): Promise<void> {
+    await this.requestHost(hostId, 'terminals.input', buildTerminalsInputParams(terminalId, data));
+  }
+
+  async terminalResize(hostId: string, terminalId: string, cols: number, rows: number): Promise<void> {
+    await this.requestHost(hostId, 'terminals.resize', buildTerminalsResizeParams(terminalId, cols, rows));
+  }
+
+  async terminalAck(hostId: string, terminalId: string, chars: number): Promise<void> {
+    await this.requestHost(hostId, 'terminals.ack', buildTerminalsAckParams(terminalId, chars));
+  }
+
+  async terminalKill(hostId: string, terminalId: string): Promise<void> {
+    await this.requestHost(hostId, 'terminals.kill', buildTerminalsIdParams(terminalId));
+  }
+
+  async terminalRename(hostId: string, terminalId: string, name: string): Promise<void> {
+    await this.requestHost(hostId, 'terminals.rename', buildTerminalsRenameParams(terminalId, name));
+  }
+
+  async terminalRestart(hostId: string, terminalId: string): Promise<TerminalInfoFull | null> {
+    const raw = await this.requestHost(hostId, 'terminals.restart', buildTerminalsIdParams(terminalId));
+    return parseTerminalInfoFull(raw);
+  }
+
+  async terminalTakeOver(hostId: string, terminalId: string): Promise<void> {
+    await this.requestHost(hostId, 'terminals.takeOver', buildTerminalsIdParams(terminalId));
+  }
+
+  async terminalHandBack(hostId: string, terminalId: string): Promise<void> {
+    await this.requestHost(hostId, 'terminals.handBack', buildTerminalsIdParams(terminalId));
+  }
+
+  async runSessionCommand(hostId: string, sessionId: string, command: string, notify: boolean): Promise<void> {
+    await this.requestHost(hostId, 'sessions.runCommand', buildRunCommandParams(rawSessionIdOf(sessionId), command, notify));
+  }
+
+  async listMobileDevicesFull(hostId: string): Promise<MobileDeviceInfo[]> {
+    const raw = await this.requestHost(hostId, 'devices.list', null);
+    return parseMobileDeviceList(raw);
+  }
+
+  async fetchDevicesEnvironment(hostId: string): Promise<MobileDeviceEnvironment> {
+    const raw = await this.requestHost(hostId, 'devices.environment', null);
+    return parseMobileDeviceEnvironment(raw);
+  }
+
+  async listAllowedDevices(hostId: string): Promise<string[]> {
+    const raw = await this.requestHost(hostId, 'devices.allowed', null);
+    return parseMobileDeviceAllowed(raw);
+  }
+
+  async forgetAllowedDevice(hostId: string, deviceId: string): Promise<void> {
+    await this.requestHost(hostId, 'devices.forget', buildDeviceForgetParams(deviceId));
+  }
+
+  async deviceOpen(hostId: string, deviceId: string, sessionId: string): Promise<MobileDeviceInfo | null> {
+    const raw = await this.requestHost(hostId, 'devices.open', buildDeviceSessionParams(deviceId, rawSessionIdOf(sessionId)));
+    return parseMobileDeviceInfo(raw);
+  }
+
+  async deviceClose(hostId: string, deviceId: string, sessionId: string, shutdown: boolean): Promise<void> {
+    await this.requestHost(hostId, 'devices.close', buildDeviceCloseParams(deviceId, rawSessionIdOf(sessionId), shutdown));
+  }
+
+  async deviceWatch(hostId: string, deviceId: string, sessionId: string): Promise<MobileDeviceScreen | null> {
+    const raw = await this.requestHost(hostId, 'devices.watch', buildDeviceSessionParams(deviceId, rawSessionIdOf(sessionId)));
+    return parseMobileDeviceScreen(raw);
+  }
+
+  async deviceUnwatch(hostId: string, deviceId: string, sessionId: string): Promise<void> {
+    await this.requestHost(hostId, 'devices.unwatch', buildDeviceSessionParams(deviceId, rawSessionIdOf(sessionId)));
+  }
+
+  async deviceFrame(hostId: string, deviceId: string, sessionId: string): Promise<MobileDeviceChrome | null> {
+    const raw = await this.requestHost(hostId, 'devices.frame', buildDeviceSessionParams(deviceId, rawSessionIdOf(sessionId)));
+    return parseMobileDeviceChrome(raw);
+  }
+
+  async deviceAck(hostId: string, deviceId: string, sessionId: string, seq: number): Promise<void> {
+    await this.requestHost(hostId, 'devices.ack', buildDeviceAckParams(deviceId, rawSessionIdOf(sessionId), seq));
+  }
+
+  async deviceSendInput(hostId: string, deviceId: string, sessionId: string, input: MobileDeviceInput): Promise<void> {
+    await this.requestHost(hostId, 'devices.input', buildDeviceInputParams(deviceId, rawSessionIdOf(sessionId), input));
+  }
+
+  async deviceScreenshot(hostId: string, deviceId: string, sessionId: string): Promise<string | null> {
+    const raw = await this.requestHost(hostId, 'devices.screenshot', buildDeviceSessionParams(deviceId, rawSessionIdOf(sessionId)));
+    return parseMobileDeviceScreenshot(raw);
+  }
+
+  async deviceHandBack(hostId: string, deviceId: string, sessionId: string): Promise<void> {
+    await this.requestHost(hostId, 'devices.handBack', buildDeviceSessionParams(deviceId, rawSessionIdOf(sessionId)));
+  }
+
+  async deviceStopAgent(hostId: string, deviceId: string, sessionId: string): Promise<void> {
+    await this.requestHost(hostId, 'devices.stopAgent', buildDeviceSessionParams(deviceId, rawSessionIdOf(sessionId)));
+  }
+
+  async deviceAppearance(hostId: string, deviceId: string, sessionId: string): Promise<MobileDeviceAppearance | null> {
+    const raw = await this.requestHost(hostId, 'devices.appearance', buildDeviceSessionParams(deviceId, rawSessionIdOf(sessionId)));
+    return parseMobileDeviceAppearance(raw);
+  }
+
+  async deviceSetAppearance(
+    hostId: string,
+    deviceId: string,
+    sessionId: string,
+    appearance: MobileDeviceAppearance,
+  ): Promise<void> {
+    await this.requestHost(
+      hostId,
+      'devices.setAppearance',
+      buildDeviceSetAppearanceParams(deviceId, rawSessionIdOf(sessionId), appearance),
+    );
+  }
+
+  // ============================================================================
+  // HM-7 Pillar 5: Full MCP Library, Inspector, Tool-Diff Review, Terminal Sync & OAuth
+  // ============================================================================
+
+  async fetchMcpStatus(hostId: string): Promise<McpStatusResult> {
+    const raw = await this.requestHost(hostId, 'mcp.status', null);
+    return parseMcpStatus(raw);
+  }
+
+  async retryMcpServer(hostId: string, serverId: string): Promise<void> {
+    await this.requestHost(hostId, 'mcp.retry', buildMcpServerIdParams(serverId));
+  }
+
+  async fetchMcpLibraryServers(hostId: string): Promise<McpLibraryServer[]> {
+    const raw = await this.requestHost(hostId, 'settings.get', null);
+    return parseMcpLibraryServersFromSettings(raw);
+  }
+
+  async putMcpLibraryServers(hostId: string, servers: McpLibraryServer[]): Promise<void> {
+    try {
+      await this.requestHost(hostId, 'settings.update', buildMcpEditPutParams(servers));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('marketplace.mcpEdit')) throw err;
+      const existing = await this.fetchMcpLibraryServers(hostId);
+      const merged: McpLibraryServer[] = existing.slice();
+      for (let i = 0; i < servers.length; i++) {
+        const s = servers[i];
+        const idx = merged.findIndex((m: McpLibraryServer): boolean => m.id === s.id);
+        if (idx >= 0) merged[idx] = s;
+        else merged.push(s);
+      }
+      await this.requestHost(hostId, 'settings.update', buildLegacyMcpFullPatchParams(merged));
+    }
+  }
+
+  async removeMcpLibraryServer(hostId: string, serverId: string): Promise<void> {
+    try {
+      await this.requestHost(hostId, 'settings.update', buildMcpEditRemoveParams([serverId]));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('marketplace.mcpEdit')) throw err;
+      const existing = await this.fetchMcpLibraryServers(hostId);
+      const filtered = existing.filter((m: McpLibraryServer): boolean => m.id !== serverId);
+      await this.requestHost(hostId, 'settings.update', buildLegacyMcpFullPatchParams(filtered));
+    }
+  }
+
+  async discoverMcp(hostId: string): Promise<McpDiscoveryResult> {
+    const raw = await this.requestHost(hostId, 'market.discoverMcp', null);
+    return parseMcpDiscoveryResult(raw);
+  }
+
+  async dismissMcpNotice(hostId: string, notice: string): Promise<void> {
+    await this.requestHost(hostId, 'market.dismissMcpNotice', buildMcpNoticeParams(notice));
+  }
+
+  async importMcp(hostId: string, choices: McpImportChoice[]): Promise<void> {
+    await this.requestHost(hostId, 'market.importMcp', buildMcpImportChoicesParams(choices));
+  }
+
+  async previewMcp(hostId: string, text: string): Promise<McpDiscoveryRowFull[]> {
+    const raw = await this.requestHost(hostId, 'market.previewMcp', buildMcpPreviewParams(text));
+    return parseMcpPreviewRows(raw);
+  }
+
+  async addMcp(hostId: string, text: string, choices: McpImportChoice[]): Promise<void> {
+    await this.requestHost(hostId, 'market.addMcp', buildMcpAddParams(text, choices));
+  }
+
+  async checkMcp(hostId: string, serverId: string): Promise<McpCheck | null> {
+    const raw = await this.requestHost(hostId, 'market.checkMcp', buildMcpServerIdParams(serverId));
+    return parseMcpCheck(raw);
+  }
+
+  async fetchMcpChecks(hostId: string): Promise<Record<string, McpCheck>> {
+    const raw = await this.requestHost(hostId, 'market.mcpChecks', null);
+    return parseMcpChecksMap(raw);
+  }
+
+  async fetchMcpInsights(hostId: string, serverId?: string): Promise<McpServerInsight[]> {
+    const params = serverId !== undefined && serverId.length > 0 ? buildMcpServerIdParams(serverId) : null;
+    const raw = await this.requestHost(hostId, 'market.mcpInsight', params);
+    return parseMcpInsights(raw);
+  }
+
+  async fetchMcpInstances(hostId: string, serverId?: string): Promise<McpInstanceInfo[]> {
+    const params = serverId !== undefined && serverId.length > 0 ? buildMcpServerIdParams(serverId) : null;
+    const raw = await this.requestHost(hostId, 'market.mcpInstances', params);
+    return parseMcpInstances(raw);
+  }
+
+  async fetchMcpCalls(
+    hostId: string,
+    serverId: string,
+    failed: boolean,
+    sinceMs: number,
+    query?: string,
+  ): Promise<McpCallRecord[]> {
+    const raw = await this.requestHost(hostId, 'market.mcpCalls', buildMcpCallsParams(serverId, failed, sinceMs, query));
+    return parseMcpCallsResponse(raw);
+  }
+
+  async fetchMcpLogs(hostId: string, serverId?: string): Promise<McpServerLog[]> {
+    const params = serverId !== undefined && serverId.length > 0 ? buildMcpServerIdParams(serverId) : null;
+    const raw = await this.requestHost(hostId, 'market.mcpLogs', params);
+    return parseMcpLogs(raw);
+  }
+
+  async stopMcpInstance(hostId: string, instanceId: string): Promise<void> {
+    await this.requestHost(hostId, 'market.mcpStop', buildMcpStopInstanceParams(instanceId));
+  }
+
+  async fetchMcpToolChanges(hostId: string): Promise<McpToolChangesFull[]> {
+    const raw = await this.requestHost(hostId, 'market.mcpToolChanges', null);
+    return parseMcpToolChangesList(raw);
+  }
+
+  async fetchMcpToolDiff(hostId: string, serverId: string): Promise<McpToolDiff[]> {
+    const raw = await this.requestHost(hostId, 'market.mcpToolDiff', buildMcpServerIdParams(serverId));
+    return parseMcpToolDiffs(raw);
+  }
+
+  async acceptMcpTools(hostId: string, serverId: string, names: string[]): Promise<void> {
+    await this.requestHost(hostId, 'market.acceptMcpTools', buildAcceptMcpToolsParams(serverId, names));
+  }
+
+  async fetchMcpTerminalRows(hostId: string): Promise<McpTerminalRow[]> {
+    const raw = await this.requestHost(hostId, 'market.mcpTerminal', null);
+    return parseMcpTerminalRows(raw);
+  }
+
+  async fetchMcpTerminalPlan(hostId: string, target: string): Promise<McpTerminalPlan | null> {
+    const raw = await this.requestHost(hostId, 'market.mcpTerminalPlan', buildMcpTargetParams(target));
+    return parseMcpTerminalPlan(raw);
+  }
+
+  async mcpTerminalOn(hostId: string, target: string, planId: string): Promise<void> {
+    await this.requestHost(hostId, 'market.mcpTerminalOn', buildMcpTerminalOnParams(target, planId));
+  }
+
+  async fetchMcpTerminalOffPlan(hostId: string, target: string): Promise<McpTerminalOffPlan | null> {
+    const raw = await this.requestHost(hostId, 'market.mcpTerminalOffPlan', buildMcpTargetParams(target));
+    return parseMcpTerminalOffPlan(raw);
+  }
+
+  async mcpTerminalOff(hostId: string, target: string): Promise<void> {
+    await this.requestHost(hostId, 'market.mcpTerminalOff', buildMcpTargetParams(target));
+  }
+
+  async fetchMcpTerminalDrift(hostId: string, target: string): Promise<McpTerminalDrift[]> {
+    const raw = await this.requestHost(hostId, 'market.mcpTerminalDrift', buildMcpTargetParams(target));
+    return parseMcpTerminalDrifts(raw);
+  }
+
+  async resolveMcpTerminalDrift(hostId: string, target: string, choices: Record<string, 'file' | 'kettu'>): Promise<void> {
+    await this.requestHost(hostId, 'market.mcpTerminalResolve', buildMcpTerminalResolveParams(target, choices));
+  }
+
+  async fetchMcpTerminalBackups(hostId: string, target: string): Promise<McpTerminalBackup[]> {
+    const raw = await this.requestHost(hostId, 'market.mcpTerminalBackups', buildMcpTargetParams(target));
+    return parseMcpTerminalBackups(raw);
+  }
+
+  async restoreMcpTerminalBackup(hostId: string, target: string, backupId: string): Promise<void> {
+    await this.requestHost(hostId, 'market.mcpTerminalRestore', buildMcpTerminalRestoreParams(target, backupId));
+  }
+
+  async fetchMcpKeys(hostId: string): Promise<Record<string, string[]>> {
+    const raw = await this.requestHost(hostId, 'market.keys', null);
+    return parseMcpKeysMap(raw);
+  }
+
+  async setMcpKeys(hostId: string, serverId: string, values: Record<string, string | null>): Promise<void> {
+    await this.requestHost(hostId, 'marketplace.setKeys', buildMarketplaceSetKeysParams(serverId, values));
+  }
+
+  async fetchMcpConnections(hostId: string): Promise<Record<string, McpMarketConnection>> {
+    const raw = await this.requestHost(hostId, 'market.connections', null);
+    return parseMcpConnectionsMap(raw);
+  }
+
+  async connectMcp(hostId: string, serverId: string): Promise<McpConnectStart | null> {
+    const raw = await this.requestHost(hostId, 'market.connect', buildMcpServerIdParams(serverId));
+    return parseMcpConnectStart(raw);
+  }
+
+  async cancelConnectMcp(hostId: string, loginId: string): Promise<void> {
+    await this.requestHost(hostId, 'market.cancelConnect', buildMcpLoginIdParams(loginId));
+  }
+
+  async disconnectMcp(hostId: string, serverId: string): Promise<void> {
+    await this.requestHost(hostId, 'market.disconnect', buildMcpServerIdParams(serverId));
   }
 }

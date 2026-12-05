@@ -5,6 +5,11 @@ import {
   parseCodeFence,
   prepareSpacedMarkdownLinks,
 } from './MarkdownLinks';
+import {
+  INLINE_MATH_SENTINEL,
+  prepareMathMarkup,
+} from './MediaReferences';
+import type { MediaReference } from './MediaReferences';
 import { sanitizeSessionText } from './SessionSanitizer';
 
 export type MarkdownStyle = 'plain' | 'code' | 'strong' | 'emphasis' | 'strike' | 'link';
@@ -22,6 +27,7 @@ export interface MarkdownSpan {
   strike?: boolean;
   code?: boolean;
   image?: boolean;
+  inlineMath?: boolean;
 }
 
 export interface MarkdownBlock {
@@ -37,7 +43,15 @@ export interface MarkdownBlock {
   listDepth?: number;
   rows?: MarkdownSpan[][][];
   alignments?: TableAlign[];
+  equationNumber?: number;
+  mediaOnly?: boolean;
+  mediaRefs?: MediaReference[];
   renderKey?: string;
+}
+
+export interface ParseMarkdownOptions {
+  streaming?: boolean;
+  formulasBefore?: number;
 }
 
 const FENCE_RE = /^(\s*)(`{3,}|~{3,})\s*(.*)$/;
@@ -480,9 +494,13 @@ function parseSpansInternal(text: string, refs: Map<string, string>, allowLinks:
           !isAllSpaces(codeText)) {
           codeText = codeText.slice(1, codeText.length - 1);
         }
+        const isInlineMath = codeText.startsWith(INLINE_MATH_SENTINEL) && codeText.length > INLINE_MATH_SENTINEL.length;
+        const codeSpan: MarkdownSpan = isInlineMath
+          ? { text: codeText.slice(INLINE_MATH_SENTINEL.length), style: 'code', inlineMath: true }
+          : { text: codeText, style: 'code' };
         tokens.push({
           kind: 'atomic',
-          spans: [{ text: codeText, style: 'code' }],
+          spans: [codeSpan],
           bold: false,
           italic: false,
           strike: false,
@@ -948,8 +966,9 @@ interface ActiveListContext {
   task?: boolean;
 }
 
-export function parseMarkdown(value: string): MarkdownBlock[] {
-  const normalized = prepareSpacedMarkdownLinks(value.replace(/\r\n?/g, '\n'));
+export function parseMarkdown(value: string, options?: ParseMarkdownOptions): MarkdownBlock[] {
+  const withMath = prepareMathMarkup(value.replace(/\r\n?/g, '\n'), options?.streaming === true);
+  const normalized = prepareSpacedMarkdownLinks(withMath);
   const extracted = extractLinkDefinitions(normalized.split('\n'));
   const lines = extracted.lines;
   const refs = extracted.refs;
@@ -957,13 +976,27 @@ export function parseMarkdown(value: string): MarkdownBlock[] {
   const blocks: MarkdownBlock[] = [];
   const paragraph: string[] = [];
   let activeList: ActiveListContext | undefined;
+  let formulaCounter = options?.formulasBefore ?? 0;
 
   const flush = (atEnd: boolean): void => {
     if (paragraph.length === 0) return;
     const cleaned = sanitizeBlockLines(paragraph, atEnd);
     paragraph.length = 0;
     if (cleaned.length === 0) return;
-    blocks.push({ kind: 'paragraph', spans: parseSpans(cleaned.join('\n'), refs) });
+    const spans = parseSpans(cleaned.join('\n'), refs);
+    let hasLocalImage = false;
+    let onlyLocalImages = spans.length > 0;
+    for (let s = 0; s < spans.length; s++) {
+      const sp = spans[s];
+      if (sp.image === true && sp.linkKind === 'image') {
+        hasLocalImage = true;
+      } else if (sp.text.trim().length > 0) {
+        onlyLocalImages = false;
+      }
+    }
+    const paraBlock: MarkdownBlock = { kind: 'paragraph', spans };
+    if (hasLocalImage && onlyLocalImages) paraBlock.mediaOnly = true;
+    blocks.push(paraBlock);
   };
 
   for (let index = 0; index < lines.length; index++) {
@@ -993,12 +1026,17 @@ export function parseMarkdown(value: string): MarkdownBlock[] {
         if (end.test(nextLine) && leadingSpaces(nextLine) <= fenceIndent + 3) break;
         body.push(fenceIndent > 0 ? stripLeadingIndent(nextLine, fenceIndent) : nextLine);
       }
+      const langLower = (fenceInfo.language ?? '').toLowerCase();
       const codeBlock: MarkdownBlock = {
         kind: 'code',
         spans: [],
         code: body.join('\n'),
         language: fenceInfo.language ?? '',
       };
+      if (langLower === 'math') {
+        formulaCounter++;
+        codeBlock.equationNumber = formulaCounter;
+      }
       if (fenceInfo.title !== undefined) codeBlock.title = fenceInfo.title;
       if (fenceInList && activeList !== undefined) codeBlock.listDepth = activeList.level + 1;
       blocks.push(codeBlock);

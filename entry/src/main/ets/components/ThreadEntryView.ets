@@ -1,6 +1,11 @@
 import { pasteboard } from '@kit.BasicServicesKit';
-import { stepTime } from '@kettu/kit';
+import {
+  canonicalMediaFileKey,
+  mediaCarriedSourceKey,
+  stepTime,
+} from '@kettu/kit';
 import type {
+  ArtifactSummary,
   AttachmentRecord,
   ComputerAppChoice,
   ControlAskAnswer,
@@ -12,6 +17,7 @@ import type {
   MarketPublishDecision,
   MarketPublishVisibility,
   McpChangeDecision,
+  MediaItem,
   ProblemReportOutcome,
   ProjectHooksChoice,
   ProjectMcpChoice,
@@ -60,6 +66,12 @@ import {
   SettingsChangeCard,
 } from './SystemRequestCards';
 import { TakeoverLine } from './TakeoverLine';
+import {
+  ThreadArtifactCard,
+  ThreadCarriedRefsView,
+  ThreadGitLine,
+  ThreadSessionMessageCard,
+} from './ThreadRichCards';
 import { showAppToast } from './ToastOverlay';
 import { TurnDots } from './TurnDots';
 import { GenUiCard, WorkflowSuggestionCard } from './WorkflowGenUiCards';
@@ -76,10 +88,17 @@ export struct ThreadEntryView {
   @Prop canEdit: boolean = false;
   @Prop takeoverAgentName: string = '';
   @Prop sessionId: string = '';
+  @Prop hostId: string = '';
+  @Prop isSubagentSession: boolean = false;
+  @Prop parentAgentName: string = '';
   @Prop blobUrls: Record<string, string> = {};
   @Prop blobsRevision: number = 0;
   onEditFromHere: (entryId: string) => void = () => {};
   onEnsureBlob: (hash: string) => void = () => {};
+  onOpenLocalLink?: (rawTarget: string) => void;
+  onOpenMedia?: (item: MediaItem) => void;
+  onOpenSession?: (fullSessionId: string) => void;
+  onOpenPullRequestUrl?: (url: string) => void;
   @State expanded: boolean = false;
   @State canExpand: boolean = false;
 
@@ -153,8 +172,26 @@ export struct ThreadEntryView {
 
   @Builder
   private Images() {
-    ForEach(this.resolvedImages(), (source: string) => {
-      Image(source).constraintSize({ maxHeight: 260 }).objectFit(ImageFit.Contain).borderRadius(8);
+    ForEach(this.resolvedImages(), (source: string, index: number) => {
+      Image(source)
+        .constraintSize({ maxHeight: 260 })
+        .objectFit(ImageFit.Contain)
+        .borderRadius(8)
+        .onClick((): void => {
+          if (this.onOpenMedia !== undefined) {
+            const key = `${this.sessionId}/${this.row.entries[0]?.id ?? 'img'}#${index}`;
+            this.onOpenMedia({
+              sourceKey: mediaCarriedSourceKey(key),
+              canonicalKey: canonicalMediaFileKey(key),
+              sourceKind: 'carried',
+              mediaKind: 'image',
+              name: `image-${index + 1}.png`,
+              sessionId: this.sessionId,
+              dataUrl: source,
+              carriedKey: key,
+            });
+          }
+        });
     }, (_source: string, index: number): string => `${this.blobsRevision}:${index}`);
     ForEach(this.pendingBlobs(), (ref: ImageBlobRef) => {
       Row({ space: 6 }) {
@@ -174,8 +211,15 @@ export struct ThreadEntryView {
     Column({ space: 4 }) {
       Scroll() {
         Column({ space: 5 }) {
-          MarkdownText({ blocks: this.row.markdown, user: true, palette: this.palette, language: this.strings.language,
-            textSizeIndex: this.textSizeIndex });
+          MarkdownText({
+            blocks: this.row.markdown,
+            user: true,
+            palette: this.palette,
+            language: this.strings.language,
+            textSizeIndex: this.textSizeIndex,
+            isDark: this.isDark,
+            onOpenLocalLink: this.onOpenLocalLink,
+          });
           this.Images();
         }.alignItems(HorizontalAlign.Start).onAreaChange((_old: Area, next: Area): void => {
           this.canExpand = Number(next.height) > scaledFont(21 * 6, this.textSizeIndex);
@@ -213,13 +257,45 @@ export struct ThreadEntryView {
 
   build() {
     Column({ space: 5 }) {
-      if (this.row.entries[0].kind === 'user') {
+      if (this.row.entries[0].kind === 'session_message' ||
+        (this.row.entries[0].kind === 'user' &&
+          (this.row.entries[0].fromSessionId !== undefined || this.row.entries[0].fromSessionEnded !== undefined ||
+            this.row.entries[0].kettu === true || this.isSubagentSession))) {
+        ThreadSessionMessageCard({
+          entry: this.row.entries[0],
+          markdown: this.row.markdown ?? [],
+          isSubagentSession: this.isSubagentSession,
+          parentAgentName: this.parentAgentName,
+          hostId: this.hostId,
+          palette: this.palette,
+          language: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+          isDark: this.isDark,
+          onOpenSession: this.onOpenSession,
+          onOpenLocalLink: this.onOpenLocalLink,
+        });
+      } else if (this.row.entries[0].kind === 'user') {
         Column({ space: 4 }) { this.UserBubble(); }
           .alignItems(HorizontalAlign.End).padding({ left: 59 }).width('100%');
       } else if (this.row.entries[0].kind === 'assistant') {
-        MarkdownText({ blocks: this.row.markdown, palette: this.palette, language: this.strings.language,
-          textSizeIndex: this.textSizeIndex });
+        MarkdownText({
+          blocks: this.row.markdown,
+          palette: this.palette,
+          language: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+          isDark: this.isDark,
+          streaming: this.row.entries[0].streaming === true,
+          onOpenLocalLink: this.onOpenLocalLink,
+        });
         if (this.row.id === this.row.entries[0].id) this.Images();
+      } else if (this.row.entries[0].kind === 'git' && this.row.entries[0].gitEntry !== undefined) {
+        ThreadGitLine({
+          entry: this.row.entries[0].gitEntry,
+          palette: this.palette,
+          language: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+          onOpenPullRequestUrl: this.onOpenPullRequestUrl,
+        });
       } else if (this.row.entries[0].kind === 'control_note' && this.row.entries[0].controlNote !== undefined) {
         ControlNoteDivider({
           entry: this.row.entries[0].controlNote,
@@ -311,6 +387,9 @@ export struct StoreThreadEntryView {
   onOpenRoutine?: (hostId: string, routineId: string) => void;
   onOpenTask?: (hostId: string, taskId: string) => void;
   onOpenTaskDocument?: (hostId: string, artifactId: string, version: number, title: string) => void;
+  onOpenArtifact?: (artifact: ArtifactSummary) => void;
+  onOpenMedia?: (item: MediaItem) => void;
+  onOpenMcpServer?: (hostId: string, serverId: string) => void;
 
   private workflowSuggestionFor(cardId: string): WorkflowSuggestionItem | undefined {
     const list = this.store.workflowSuggestionsFor(this.sessionId);
@@ -479,6 +558,11 @@ export struct StoreThreadEntryView {
             this.store.answerMcpChange(this.sessionId, entryId, decision),
           onUndo: (entryId: string): Promise<void> =>
             this.store.undoMcpChange(this.sessionId, entryId),
+          onOpenMcpServer: this.onOpenMcpServer !== undefined
+            ? (serverId: string): void => {
+                if (this.onOpenMcpServer !== undefined) this.onOpenMcpServer(this.hostId, serverId);
+              }
+            : undefined,
         });
       } else if (this.row.entries[0].kind === 'settings_change' && this.row.entries[0].settingsChange !== undefined) {
         SettingsChangeCard({
@@ -694,6 +778,34 @@ export struct StoreThreadEntryView {
           onOpenDocument: this.onOpenTaskDocument,
           onSaveWorkflow: (hId: string, tId: string): void => {
             void this.store.saveTaskWorkflow(hId, tId);
+          },
+        });
+      } else if (this.row.entries[0].kind === 'artifact' && this.row.entries[0].artifactEntry !== undefined) {
+        ThreadArtifactCard({
+          store: this.store,
+          hostId: this.hostId,
+          entry: this.row.entries[0].artifactEntry,
+          palette: this.palette,
+          language: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+          isDark: this.isDark,
+          onOpenArtifact: (art: ArtifactSummary): void => {
+            if (this.onOpenArtifact !== undefined) this.onOpenArtifact(art);
+          },
+        });
+      } else if (this.row.entries[0].kind === 'ref' && this.row.entries[0].carriedRefs !== undefined &&
+        this.row.entries[0].carriedRefs.length > 0) {
+        ThreadCarriedRefsView({
+          store: this.store,
+          hostId: this.hostId,
+          sessionId: this.sessionId,
+          projectPath: this.folder,
+          refs: this.row.entries[0].carriedRefs,
+          palette: this.palette,
+          language: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+          onOpenMedia: (item: MediaItem): void => {
+            if (this.onOpenMedia !== undefined) this.onOpenMedia(item);
           },
         });
       } else if (this.row.entries[0].kind === 'subagent') {

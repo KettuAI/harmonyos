@@ -1,0 +1,263 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  siteIconCandidates,
+  siteIconCandidatesForHost,
+  siteIconServiceUrlForSite,
+  siteIconRetryDelayMs,
+  wrapLocalFileLink,
+  unwrapLocalFileLink,
+  splitLocalFileLineSuffix,
+  classifyLocalFileLink,
+  resolveRelativeMediaPath,
+  parseKettuDeepLink,
+  prepareMathMarkup,
+  extractMediaReferencesFromMarkdown,
+  mediaReadCandidates,
+  canonicalMediaFileKey,
+  computeBlockSnapshotMetrics,
+  computeBlockViewportSize,
+  mermaidThemeVariables,
+  svgNeedsLightPaperInDarkMode,
+  buildMediaViewerList,
+  mediaProbeOrder,
+  visibleMediaViewerItems,
+  mediaFileSourceKey,
+  parseMarkdown,
+} from '../main/ets/index.ts';
+
+import {
+  HostDownloads,
+  findStreamPlaceholders,
+} from '../main/ets/protocol/HostDownloads.ts';
+
+import {
+  buildMediaReadParams,
+  parseMediaReadResult,
+  readMediaWithFallback,
+  MediaRangeReader,
+  MediaAvailabilityCache,
+  parseArtifactThreadEntry,
+  parseGitThreadEntry,
+  isDrawableGitEvent,
+  parseFromSessionEnded,
+  parseCarriedContentRefs,
+} from '../../../entry/src/main/ets/state/MediaProtocol.ts';
+
+test('SiteIcon validates public domains, handles multi-part suffixes, and blocks private/IP/.arpa hosts', () => {
+  assert.deepEqual(siteIconCandidates('https://docs.github.com/en/actions'), ['docs.github.com', 'github.com']);
+  assert.deepEqual(siteIconCandidates('https://news.bbc.co.uk/world'), ['news.bbc.co.uk', 'bbc.co.uk']);
+  assert.deepEqual(siteIconCandidates('https://sub.example.com.cn/path'), ['sub.example.com.cn', 'example.com.cn']);
+  assert.deepEqual(siteIconCandidates('https://localhost:3000/test'), []);
+  assert.deepEqual(siteIconCandidates('https://127.0.0.1/test'), []);
+  assert.deepEqual(siteIconCandidates('https://192.168.1.5/admin'), []);
+  assert.deepEqual(siteIconCandidates('https://1.0.0.127.in-addr.arpa/'), []);
+  assert.deepEqual(siteIconCandidates('https://intranet.local/'), []);
+  assert.deepEqual(siteIconCandidates('ftp://example.com/file'), []);
+  assert.deepEqual(siteIconCandidatesForHost('api.kettu.sh'), ['api.kettu.sh', 'kettu.sh']);
+
+  const url = siteIconServiceUrlForSite('github.com');
+  assert.ok(url.includes('domain=github.com'));
+  assert.ok(url.includes('sz=64'));
+
+  assert.equal(siteIconRetryDelayMs(1), 30_000);
+  assert.equal(siteIconRetryDelayMs(2), 60_000);
+  assert.equal(siteIconRetryDelayMs(10), 600_000);
+});
+
+test('LocalFileLink wraps/unwraps kettu-file URIs, parses line suffixes, and classifies paths safely', () => {
+  const wrapped = wrapLocalFileLink('src/app.ts:42');
+  assert.ok(wrapped.startsWith('kettu-file:'));
+  assert.equal(unwrapLocalFileLink(wrapped), 'src/app.ts:42');
+  assert.equal(unwrapLocalFileLink('https://example.com'), null);
+
+  assert.deepEqual(splitLocalFileLineSuffix('src/main.ts:128'), { path: 'src/main.ts', line: 128 });
+  assert.deepEqual(splitLocalFileLineSuffix('src/main.ts:128:9'), { path: 'src/main.ts', line: 128 });
+  assert.deepEqual(splitLocalFileLineSuffix('src/main.ts#L55-L70'), { path: 'src/main.ts', line: 55 });
+
+  assert.deepEqual(classifyLocalFileLink('docs/shot.png', '/repo'), {
+    kind: 'media',
+    path: 'docs/shot.png',
+    mediaKind: 'image',
+  });
+  assert.deepEqual(classifyLocalFileLink('clip.mp4', '/repo'), {
+    kind: 'media',
+    path: 'clip.mp4',
+    mediaKind: 'video',
+  });
+  assert.deepEqual(classifyLocalFileLink('voice.mp3', '/repo'), {
+    kind: 'audio',
+    path: 'voice.mp3',
+    mediaKind: 'audio',
+  });
+  assert.deepEqual(classifyLocalFileLink('/repo/src/index.ts:12', '/repo'), {
+    kind: 'projectFile',
+    path: 'src/index.ts',
+    line: 12,
+  });
+  assert.equal(classifyLocalFileLink('../secret.txt', '/repo')?.kind, 'unreadable');
+  assert.equal(classifyLocalFileLink('/etc/passwd', '/repo')?.kind, 'unreadable');
+  assert.equal(classifyLocalFileLink('src/*.ts', '/repo')?.kind, 'unreadable');
+  assert.equal(classifyLocalFileLink('https://kettu.sh', '/repo'), null);
+
+  assert.equal(resolveRelativeMediaPath('../img/a.png', 'docs/guide.md', '/repo'), 'img/a.png');
+  assert.equal(resolveRelativeMediaPath('../../outside.png', 'docs/guide.md', '/repo'), null);
+
+  const deep = parseKettuDeepLink('kettu://session?host=host-1&id=sess-9');
+  assert.equal(deep?.kind, 'session');
+  assert.equal(deep?.hostId, 'host-1');
+  assert.equal(deep?.sessionId, 'sess-9');
+});
+
+test('MediaReferences math preprocessing, markdown extraction, PR #83 viewport sizing & PR #85 gallery rules', () => {
+  const md = [
+    'Inline math $$E = mc^2$$ and code `$$ignored$$`.',
+    '',
+    '$$',
+    '\\int_0^1 x^2 dx = \\frac{1}{3}',
+    '$$',
+    '',
+    '```js',
+    'const x = "$$still_ignored$$";',
+    '```',
+  ].join('\n');
+
+  const prepared = prepareMathMarkup(md, false);
+  assert.ok(prepared.includes('```math\n\\int_0^1 x^2 dx = \\frac{1}{3}\n```'));
+  assert.ok(prepared.includes('`$$ignored$$`'));
+  assert.ok(prepared.includes('const x = "$$still_ignored$$";'));
+
+  const blocks = parseMarkdown(md);
+  assert.ok(blocks.some((b) => b.kind === 'code' && b.language === 'math'));
+
+  // Markdown media extraction upgrades text mention to explicit image
+  const refs = extractMediaReferencesFromMarkdown('Look at `a.png`\n![preview](a.png)\n```md\n![skip](b.png)\n```', '/repo');
+  assert.equal(refs.length, 1);
+  assert.equal(refs[0].path, 'a.png');
+  assert.equal(refs[0].origin, 'image');
+
+  const candidates = mediaReadCandidates('file:///repo/my%20pic.png');
+  assert.ok(candidates.includes('file:///repo/my%20pic.png'));
+  assert.ok(candidates.includes('/repo/my pic.png'));
+
+  // PR #83 4096px wide diagram viewport & snapshot clamping
+  const vpGrow = computeBlockViewportSize(800, 800, 2400, 500);
+  assert.equal(vpGrow.width, 2400);
+  assert.equal(vpGrow.height, 800);
+  const vpCap = computeBlockViewportSize(800, 800, 9999, 9999);
+  assert.equal(vpCap.width, 4096);
+  assert.equal(vpCap.height, 4096);
+  const vpShrink = computeBlockViewportSize(2400, 800, 800, 500);
+  assert.equal(vpShrink.width, 800);
+
+  const metrics = computeBlockSnapshotMetrics(2000, 1000, 2, false);
+  assert.equal(metrics.clampedWidth, 2000);
+  assert.ok(metrics.pixelScale >= 1);
+
+  assert.equal(mermaidThemeVariables(true).background, '#141416');
+  assert.equal(mermaidThemeVariables(false).background, '#FFFFFF');
+  assert.equal(svgNeedsLightPaperInDarkMode('<svg><path stroke="#000" d="M0 0"/></svg>'), true);
+  assert.equal(svgNeedsLightPaperInDarkMode('<svg><rect width="100%" height="100%" fill="#111"/></svg>'), false);
+
+  // PR #85 stable slot keying, nearest-first probe order, and visibility preservation
+  assert.deepEqual(mediaProbeOrder(5, 2), [3, 1, 4, 0]);
+  const items = [0, 1, 2].map((i) => ({
+    sourceKey: mediaFileSourceKey('/repo', `img${i}.png`, 's1'),
+    canonicalKey: canonicalMediaFileKey(`img${i}.png`, '/repo'),
+    sourceKind: 'file',
+    mediaKind: 'image',
+    name: `img${i}.png`,
+    projectPath: '/repo',
+    path: `img${i}.png`,
+    sessionId: 's1',
+  }));
+  const built = buildMediaViewerList(items, items[1], new Set([items[2].canonicalKey]));
+  assert.equal(built.length, 2);
+  assert.equal(built[1].sourceKey, items[1].sourceKey);
+
+  const vis = visibleMediaViewerItems(items, new Set([items[0].sourceKey, items[1].sourceKey]), items[0].sourceKey, items[1].sourceKey);
+  assert.equal(vis.length, 3); // both initial and current are strictly preserved!
+});
+
+test('HostDownloads supports nested multi-stream $stream payloads (artifacts.export)', async () => {
+  const result = {
+    title: 'Deck',
+    files: [
+      { path: 'deck.pptx', bytes: { $stream: 2, size: 4 } },
+      { path: 'notes.txt', bytes: { $stream: 4, size: 3 } },
+    ],
+  };
+  const placeholders = findStreamPlaceholders(result);
+  assert.equal(placeholders.length, 2);
+
+  const delivered = [];
+  const downloads = new HostDownloads((raw) => delivered.push(JSON.parse(raw)), () => {});
+  downloads.beginPlaceholders(99, result, placeholders);
+  assert.equal(delivered.length, 0);
+
+  downloads.append(2, new Uint8Array([65, 66, 67, 68]));
+  await downloads.end(2, true);
+  assert.equal(delivered.length, 0); // still waiting on stream 4
+
+  downloads.append(4, new Uint8Array([88, 89, 90]));
+  await downloads.end(4, true);
+  assert.equal(delivered.length, 1);
+  assert.equal(delivered[0].id, 99);
+  assert.equal(delivered[0].result.files[0].bytes, 'QUJDRA');
+  assert.equal(delivered[0].result.files[1].bytes, 'WFla');
+});
+
+test('MediaProtocol media.read fallback, range reader, cache & rich thread entry decoders', async () => {
+  const calls = [];
+  const invoker = async (params) => {
+    calls.push(params.path);
+    if (params.path.startsWith('file://')) {
+      return parseMediaReadResult({ kind: 'not_found' });
+    }
+    return parseMediaReadResult({
+      kind: 'granted',
+      bytes: 'AQID',
+      offset: params.offset ?? 0,
+      length: 3,
+      media: { name: 'a.png', kind: 'image', mimeType: 'image/png', size: 3, width: 100, height: 80 },
+    });
+  };
+  const res = await readMediaWithFallback(invoker, '/repo', 'file:///repo/img/a.png', 's1');
+  assert.equal(res.kind, 'granted');
+  assert.equal(res.resolvedPath, '/repo/img/a.png');
+  assert.deepEqual(calls, ['file:///repo/img/a.png', '/repo/img/a.png']);
+
+  const reader = new MediaRangeReader(invoker, '/repo', 'file:///repo/img/a.png', 's1');
+  const first = await reader.readRange(0, 1024);
+  assert.equal(first.kind, 'granted');
+  const second = await reader.readRange(1024, 1024);
+  assert.equal(second.kind, 'granted');
+  assert.equal(calls[calls.length - 1], '/repo/img/a.png'); // cached winning candidate
+
+  const cache = new MediaAvailabilityCache();
+  cache.set('h1', 'k1', 'gone', 1000);
+  assert.equal(cache.get('h1', 'k1', 5000), 'gone');
+  assert.equal(cache.get('h1', 'k1', 70_000), undefined); // 60s TTL expired
+
+  const art = parseArtifactThreadEntry({ artifactId: 'a1', title: 'Report', version: 3, note: 'Added charts' });
+  assert.equal(art?.artifactId, 'a1');
+  assert.equal(art?.version, 3);
+
+  const git = parseGitThreadEntry({ event: 'commit', summary: 'Fix bug', hash: 'abc1234', branch: 'dev' });
+  assert.equal(git?.event, 'commit');
+  assert.equal(isDrawableGitEvent('commit'), true);
+  assert.equal(isDrawableGitEvent('noop_internal'), false);
+
+  const ended = parseFromSessionEnded({ ended: { agent: 'claude', stopReason: 'end_turn' } });
+  assert.equal(ended?.agent, 'claude');
+  assert.equal(ended?.stopReason, 'end_turn');
+
+  const refs = parseCarriedContentRefs([
+    { type: 'ref', ref: { kind: 'audio', mimeType: 'audio/mp3', data: 'AA==', name: 'note.mp3' } },
+    { type: 'ref', ref: { kind: 'link', uri: 'https://kettu.sh', name: 'Kettu' } },
+  ], 's1', 'e1');
+  assert.equal(refs.length, 2);
+  assert.equal(refs[0].kind, 'audio');
+  assert.equal(refs[1].kind, 'link');
+});

@@ -51,6 +51,8 @@ export type HostManageDestination =
   | 'updates'
   | 'plugins'
   | 'notifications'
+  | 'artifactsPermissions'
+  | 'mobileDevices'
   | 'archived'
   | 'load';
 
@@ -612,6 +614,18 @@ export struct HostViewPage {
                 this.ManageRow('apps', hostAdminStrings(this.strings.language).hostManagePlugins, 'plugins');
                 Divider().color(this.palette.lineSubtle).margin({ left: 44 });
                 this.ManageRow('bell', hostAdminStrings(this.strings.language).hostManageNotifications, 'notifications');
+                Divider().color(this.palette.lineSubtle).margin({ left: 44 });
+                this.ManageRow(
+                  'lock',
+                  this.strings.language === 'zh-CN' ? '产物页面权限' : 'Page permissions',
+                  'artifactsPermissions',
+                );
+                Divider().color(this.palette.lineSubtle).margin({ left: 44 });
+                this.ManageRow(
+                  'phone',
+                  this.strings.language === 'zh-CN' ? '移动设备' : 'Mobile devices',
+                  'mobileDevices',
+                );
                 Divider().color(this.palette.lineSubtle).margin({ left: 44 });
                 this.ManageRow('archive', hostAdminStrings(this.strings.language).hostManageArchived, 'archived');
               }

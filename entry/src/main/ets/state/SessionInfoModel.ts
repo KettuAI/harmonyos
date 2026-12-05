@@ -245,8 +245,13 @@ export function parseSessionMcpServers(raw: Object | null | undefined): SessionM
     };
     const rawChanges = asRecord(row.changes);
     const project = row.project === true;
-    const holds = rawChanges?.holds === true;
-    const heldChangeCount = project && holds ? Math.max(0, Math.round(asNumber(rawChanges?.count) ?? 0)) : 0;
+    const addedCount = Array.isArray(rawChanges?.added) ? (rawChanges.added as Array<Object>).length : 0;
+    const changedCount = Array.isArray(rawChanges?.changed) ? (rawChanges.changed as Array<Object>).length : 0;
+    const wireCount = addedCount + changedCount;
+    const explicitCount = asNumber(rawChanges?.count);
+    const totalCount = wireCount > 0 ? wireCount : Math.max(0, Math.round(explicitCount ?? 0));
+    const holds = rawChanges?.guard === 'hold' || rawChanges?.holds === true;
+    const heldChangeCount = project && holds ? totalCount : 0;
     const tools = asNumber(row.tools);
     const tokens = asNumber(row.tokens);
     const title = asString(row.title) || name;

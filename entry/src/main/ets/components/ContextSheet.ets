@@ -8,7 +8,9 @@ import type {
   ConfigChoice, OutputSpeed, OutputSpeedReading, OutputSpeedTotals, PromptCacheDrop, SessionConfig,
   SessionTokenTotals, SessionUsage,
 } from '@kettu/kit';
-import type { AppStore } from '../state/AppStore';
+import type { AppStore, HostEventUnsubscribe } from '../state/AppStore';
+import type { HostWireEvent } from '../state/LiveSessions';
+import { parseMarketWireEvent } from '../state/McpProtocol';
 import {
   cacheInfoWholeMinutes, cacheLifetime, cacheNextTickDelayMs, cachePhase, cacheRemainingMs, cacheRemainingShare,
   formatCacheClockTime, formatCacheCountdown, resolvePromptCacheSnapshot,
@@ -33,6 +35,9 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { agentMarkMedia } from './AgentMark';
 import { ContextBar, ContextPie, LimitRing, StripesView, contextPieTint } from './ContextMarks';
 import { KettuIcon } from './KettuIcon';
+import { McpConnectSheet } from './McpImportSheet';
+import { McpToolReviewSheet } from './McpToolReviewSheet';
+import { SiteIconBadge } from './SiteIconBadge';
 import { TurnDots } from './TurnDots';
 import { UsageFormat, usageText } from './UsageFormat';
 
@@ -84,20 +89,37 @@ export struct ContextSheet {
   @State private mcpApplying: boolean = false;
   @State private mcpFailure: string = '';
   @State private selectedList: ContextList | null = null;
+  @State private reviewServerId: string = '';
+  @State private reviewServerName: string = '';
+  @State private reviewSheetOpen: boolean = false;
+  @State private connectServerId: string = '';
+  @State private connectServerName: string = '';
+  @State private connectSheetOpen: boolean = false;
   @State private nowMs: number = Date.now();
   private cacheTimer: number = -1;
   private alive: boolean = false;
   private breakdownGen: number = 0;
   private extrasGen: number = 0;
   private mcpGen: number = 0;
+  private unsubEvents: HostEventUnsubscribe | null = null;
   onClose: () => void = () => {};
   onCompact: () => void = () => {};
   onOpenUsage: (hostId: string) => void = () => {};
+  onManageMcp: (hostId: string) => void = () => {};
+  onOpenMcpServer: (hostId: string, serverId: string) => void = () => {};
 
   aboutToAppear(): void {
     this.alive = true;
     this.nowMs = Date.now();
     this.scheduleCacheTick();
+    this.unsubEvents = this.store.onHostEvent((hId: string, ev: HostWireEvent): void => {
+      if (!this.alive || hId !== this.hostId()) return;
+      const parsed = parseMarketWireEvent(ev.type, ev.raw);
+      if (parsed !== null &&
+        (parsed.kind === 'market.mcpToolsChanged' || parsed.kind === 'market.connectionChanged')) {
+        void this.loadMcpServers();
+      }
+    });
     void this.loadBreakdown();
     void this.loadExtras();
     void this.loadMcpServers();
@@ -107,6 +129,10 @@ export struct ContextSheet {
     this.alive = false;
     clearTimeout(this.cacheTimer);
     this.cacheTimer = -1;
+    if (this.unsubEvents !== null) {
+      this.unsubEvents();
+      this.unsubEvents = null;
+    }
   }
 
   onMetricsChanged(): void {
@@ -876,10 +902,26 @@ export struct ContextSheet {
                   }
                   .fontSize(this.font(14.5));
                   Blank();
+                  if (this.hostId().length > 0) {
+                    Text(this.t('Manage', '管理'))
+                      .fontSize(this.font(13))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.control)
+                      .onClick((): void => {
+                        const hId = this.hostId();
+                        this.onClose();
+                        if (hId.length > 0) this.onManageMcp(hId);
+                      });
+                  }
                 }
                 .width('100%')
                 .alignItems(VerticalAlign.Center)
-                .padding({ top: 14, bottom: 8 });
+                .padding({ top: 14, bottom: 8 })
+                .bindSheet($$this.connectSheetOpen, this.McpConnectSheetBuilder, {
+                  height: SheetSize.MEDIUM,
+                  showClose: true,
+                  backgroundColor: this.palette.app,
+                });
 
                 ForEach(this.mcpServers, (server: SessionMcpServer, index: number) => {
                   if (index > 0) {
@@ -887,19 +929,27 @@ export struct ContextSheet {
                   }
                   Row({ space: 10 }) {
                     Row({ space: 10 }) {
-                      Stack({ alignContent: Alignment.Center }) {
-                        if (server.name.toLowerCase().includes('github')) {
-                          KettuIcon({ icon: 'github', iconSize: 16, tint: this.palette.ink });
-                        } else {
-                          KettuIcon({ icon: 'mcp', iconSize: 14, tint: mcpServerHue(server.serverId) });
+                      if (server.site !== undefined && server.site.length > 0) {
+                        SiteIconBadge({
+                          url: server.site,
+                          iconSize: 24,
+                          tint: this.palette.ink3,
+                        });
+                      } else {
+                        Stack({ alignContent: Alignment.Center }) {
+                          if (server.name.toLowerCase().includes('github')) {
+                            KettuIcon({ icon: 'github', iconSize: 16, tint: this.palette.ink });
+                          } else {
+                            KettuIcon({ icon: 'mcp', iconSize: 14, tint: mcpServerHue(server.serverId) });
+                          }
                         }
+                        .width(26)
+                        .height(26)
+                        .borderRadius(7)
+                        .backgroundColor(server.name.toLowerCase().includes('github')
+                          ? this.palette.subtle
+                          : `#24${mcpServerHue(server.serverId).substring(1)}`);
                       }
-                      .width(26)
-                      .height(26)
-                      .borderRadius(7)
-                      .backgroundColor(server.name.toLowerCase().includes('github')
-                        ? this.palette.subtle
-                        : `#24${mcpServerHue(server.serverId).substring(1)}`);
 
                       Column({ space: 2 }) {
                         Row({ space: 6 }) {
@@ -978,6 +1028,34 @@ export struct ContextSheet {
                         .borderRadius(8)
                         .enabled(this.connected())
                         .onClick(() => { void this.actMcp(server, 'on'); });
+                    } else if (server.heldChangeCount > 0) {
+                      Button(this.t('Review', '审查'))
+                        .height(28)
+                        .fontSize(this.font(12.5))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.primaryInk)
+                        .backgroundColor(this.palette.primaryBg)
+                        .borderRadius(8)
+                        .enabled(this.connected())
+                        .onClick((): void => {
+                          this.reviewServerId = server.serverId;
+                          this.reviewServerName = server.title || server.name;
+                          this.reviewSheetOpen = true;
+                        });
+                    } else if (server.state.kind === 'needs-sign-in') {
+                      Button(this.t('Sign in', '登录'))
+                        .height(28)
+                        .fontSize(this.font(12.5))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.primaryInk)
+                        .backgroundColor(this.palette.primaryBg)
+                        .borderRadius(8)
+                        .enabled(this.connected())
+                        .onClick((): void => {
+                          this.connectServerId = server.serverId;
+                          this.connectServerName = server.title || server.name;
+                          this.connectSheetOpen = true;
+                        });
                     } else {
                       Button() {
                         KettuIcon({ icon: 'more', iconSize: 16, tint: this.palette.ink3 });
@@ -988,6 +1066,15 @@ export struct ContextSheet {
                       .enabled(this.connected())
                       .accessibilityText(this.t(`More for ${server.name}`, `${server.name} 更多操作`))
                       .bindMenu([
+                        {
+                          value: this.t('Open server page', '打开服务器详情'),
+                          enabled: !server.project,
+                          action: (): void => {
+                            const hId = this.hostId();
+                            this.onClose();
+                            if (hId.length > 0) this.onOpenMcpServer(hId, server.serverId);
+                          },
+                        },
                         {
                           value: this.t('Reconnect', '重新连接'),
                           enabled: server.routed,
@@ -1487,7 +1574,50 @@ export struct ContextSheet {
       }
       .width('100%')
       .height('100%')
-      .backgroundColor(this.palette.card);
+      .backgroundColor(this.palette.card)
+      .bindSheet($$this.reviewSheetOpen, this.McpReviewSheetBuilder, {
+        height: SheetSize.LARGE,
+        showClose: true,
+        backgroundColor: this.palette.app,
+      });
     }
+  }
+
+  @Builder
+  private McpReviewSheetBuilder() {
+    McpToolReviewSheet({
+      store: this.store,
+      hostId: this.hostId(),
+      serverId: this.reviewServerId,
+      serverName: this.reviewServerName,
+      palette: this.palette,
+      lang: this.strings.language,
+      textSizeIndex: this.store.textSizeIndex,
+      onAccepted: (): void => {
+        void this.loadMcpServers();
+      },
+      onClose: (): void => {
+        this.reviewSheetOpen = false;
+      },
+    });
+  }
+
+  @Builder
+  private McpConnectSheetBuilder() {
+    McpConnectSheet({
+      store: this.store,
+      hostId: this.hostId(),
+      serverId: this.connectServerId,
+      serverName: this.connectServerName,
+      palette: this.palette,
+      lang: this.strings.language,
+      textSizeIndex: this.store.textSizeIndex,
+      onConnected: (): void => {
+        void this.loadMcpServers();
+      },
+      onClose: (): void => {
+        this.connectSheetOpen = false;
+      },
+    });
   }
 }

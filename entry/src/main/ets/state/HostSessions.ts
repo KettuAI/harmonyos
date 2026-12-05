@@ -81,7 +81,8 @@ export class HostSessions {
       update.hostLoad !== undefined || update.pluginsChanged === true ||
       update.installedPlugins !== undefined || update.richAgentChanged !== undefined ||
       update.hostEnvironment !== undefined || update.memoryChanged === true ||
-      update.pairingEvent !== undefined || update.sharingStatus !== undefined) {
+      update.pairingEvent !== undefined || update.sharingStatus !== undefined ||
+      update.hostEvent !== undefined) {
       this.flush();
       this.publish(update);
     }

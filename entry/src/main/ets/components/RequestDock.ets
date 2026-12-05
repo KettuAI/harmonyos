@@ -50,6 +50,7 @@ import { requestStrings } from '../theme/RequestStrings';
 import { routineChangeActionHeading } from '../theme/RoutineStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
+import { McpChangeDock, ProjectSettingsDock } from './McpChangeCards';
 import { RoutineChangeDock } from './RoutineChangeCards';
 import { TurnDots } from './TurnDots';
 import { RequestCountdown } from './RequestCardParts';
@@ -942,6 +943,22 @@ export struct RequestDock {
             },
           });
         } else {
+          if (this.current()!.kind === 'mcp_change' && this.current()!.entry?.mcpChange !== undefined) {
+            McpChangeDock({
+              entry: this.current()!.entry!.mcpChange!,
+              palette: this.palette,
+              lang: this.lang,
+              textSizeIndex: this.textSizeIndex,
+            });
+          } else if (this.current()!.kind === 'project_mcp' && this.current()!.entry?.projectMcp !== undefined) {
+            ProjectSettingsDock({
+              entry: this.current()!.entry!.projectMcp!,
+              palette: this.palette,
+              lang: this.lang,
+              textSizeIndex: this.textSizeIndex,
+            });
+          }
+
           // Standard DockActions (primary bar + secondary row + extra options)
           if (this.current()!.kind === 'suggestion' && this.current()!.suggestion?.answer.kind === 'starting') {
             Row({ space: 8 }) {

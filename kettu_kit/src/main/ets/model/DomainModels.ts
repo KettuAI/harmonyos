@@ -378,6 +378,7 @@ export interface SessionSummary {
   plan?: PlanProgress;
   bot?: BotSessionRef;
   archivedAt?: number;
+  mcpChanged?: string[];
 }
 
 export type DiffLineKind = 'context' | 'add' | 'remove' | 'hunk';
@@ -515,6 +516,7 @@ export interface ToolStep {
   diffs?: DiffFile[];
   images?: string[];
   imageBlobs?: ImageBlobRef[];
+  carriedRefs?: CarriedContentRef[];
   locations?: string[];
   digestedDiffPaths?: string[];
 }
@@ -564,10 +566,68 @@ export interface ContentRefItem {
   word?: string;
 }
 
+export type CarriedContentRefKind =
+  | 'image'
+  | 'audio'
+  | 'video'
+  | 'link'
+  | 'terminal'
+  | 'device'
+  | 'page'
+  | 'plugin'
+  | 'unsupported';
+
+export interface CarriedContentRef {
+  kind: CarriedContentRefKind;
+  key: string;
+  mimeType?: string;
+  data?: string;
+  blob?: string;
+  size?: number;
+  name?: string;
+  uri?: string;
+  id?: string;
+  label?: string;
+  pluginId?: string;
+  source?: string;
+  word?: string;
+}
+
+export type ArtifactEntryAction = 'create' | 'update' | 'restore' | 'delete';
+
+export interface ArtifactThreadEntry {
+  artifactId: string;
+  title: string;
+  action: ArtifactEntryAction;
+  version?: number;
+  writes: number;
+}
+
+export interface GitEntryCommit {
+  oid: string;
+  subject: string;
+}
+
+export interface GitThreadEntry {
+  event: string;
+  commits?: GitEntryCommit[];
+  more?: number;
+  upstream?: string;
+  count?: number;
+  branch?: string;
+  url?: string;
+}
+
+export interface FromSessionEnd {
+  agent: string;
+  stopReason?: string;
+}
+
 export type ThreadEntryKind = 'user' | 'assistant' | 'thought' | 'tool' | 'permission' | 'question' | 'elicitation' | 'plan' |
   'notice' | 'compaction' | 'turn_end' | 'subagent' | 'memory' | 'device_access' | 'project_mcp' | 'project_hooks' |
   'mcp_change' | 'host_request' | 'control_ask' | 'control_note' | 'settings_change' | 'surface_access' |
   'problem_report' | 'market_publish' | 'plugin_denial' | 'genui' | 'takeover' | 'diff' | 'changes' |
+  'artifact' | 'git' | 'session_message' | 'ref' |
   'bot_dispatch' | 'bot_handoff' | 'bot_change' | 'bot_receipt' | 'bot_delivery' | 'bot_notice' | 'bot_event' |
   'bot_target_access' | 'bot_ssh_access' | 'bot_channel_reply' | 'bot_work_request' | 'routine_change' | 'task_delivery' | 'unsupported';
 
@@ -605,6 +665,8 @@ export interface ThreadEntry {
   steered?: boolean;
   fromSessionId?: string;
   fromSessionTitle?: string;
+  fromSessionReport?: boolean;
+  fromSessionEnded?: FromSessionEnd;
   approval?: boolean;
   kettu?: boolean;
   durationMs?: number;
@@ -614,6 +676,9 @@ export interface ThreadEntry {
   imageBlobs?: ImageBlobRef[];
   attachments?: AttachmentRecord[];
   refs?: ContentRefItem[];
+  carriedRefs?: CarriedContentRef[];
+  artifactEntry?: ArtifactThreadEntry;
+  gitEntry?: GitThreadEntry;
   stopReason?: string;
   questionResults?: QuestionResult[];
   tool?: ToolStep;
@@ -836,7 +901,14 @@ export interface ArtifactSummary {
   kind: 'page' | 'document' | 'slides' | 'canvas';
   version: number;
   project: string;
+  scratch?: boolean;
   sessionId: string;
+  pages?: number;
+  size?: number;
   writing: boolean;
+  editing?: string[];
+  deletedAt?: number;
+  canvas?: boolean;
+  typeName?: string;
   updatedAt: number;
 }
