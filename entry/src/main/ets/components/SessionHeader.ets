@@ -2,7 +2,7 @@
 // liquid-glass back and panel buttons, centered title with chevron badge and inline rename input,
 // branch / pull request / viewer count subtitle, and liquid-glass find-in-session bar.
 
-import type { HostSignal, HostSummary, PullRequestRef, SessionSummary } from '@kettu/kit';
+import type { HostSignal, HostSummary, ProjectIcon, PullRequestRef, SessionSummary } from '@kettu/kit';
 import { pullRequestIcon, subagentDisplayTitle } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
@@ -10,6 +10,7 @@ import { sessionStrings } from '../theme/SessionStrings';
 import { scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { ConnectionMark, signalColor } from './ConnectionMark';
+import { ProjectIconMark } from './ProjectIconMark';
 import { prStateColor } from './SessionBarMenus';
 
 function headerGlassOptions(isDark: boolean, fallback: string): BackgroundBlurStyleOptions {
@@ -35,6 +36,8 @@ export struct SessionHeader {
   @Prop parentTitle: string = '';
   @Prop openOn: number = 1;
   @Prop waitingElsewhere: number = 0;
+  @Prop projectIcon: ProjectIcon | undefined = undefined;
+  @Prop projectRepo: boolean = false;
   @Prop panelHasNew: boolean = false;
   @Prop renaming: boolean = false;
   @Prop renameDraft: string = '';
@@ -317,11 +320,22 @@ export struct SessionHeader {
               Row({ space: 5 }) {
                 if (this.fallbackProject().length > 0 || this.fallbackHost().length > 0) {
                   Row({ space: 4 }) {
-                    KettuIcon({
-                      icon: this.fallbackProject().length > 0 ? 'folder' : 'computer',
-                      iconSize: 12,
-                      tint: this.palette.ink3,
-                    });
+                    if (this.fallbackProject().length > 0) {
+                      ProjectIconMark({
+                        icon: this.projectIcon,
+                        markSize: 12,
+                        fallbackKind: 'line',
+                        repo: this.projectRepo,
+                        defaultIconTint: this.palette.ink3,
+                        palette: this.palette,
+                      });
+                    } else {
+                      KettuIcon({
+                        icon: 'computer',
+                        iconSize: 12,
+                        tint: this.palette.ink3,
+                      });
+                    }
                     Text(this.fallbackProject().length > 0 && this.fallbackHost().length > 0
                       ? `${this.fallbackProject()} · ${this.fallbackHost()}`
                       : (this.fallbackProject().length > 0 ? this.fallbackProject() : this.fallbackHost()))

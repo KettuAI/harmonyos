@@ -5,6 +5,7 @@
 import { LengthMetricsUnit } from '@kit.ArkUI';
 import { IconPathData, KETTU_ICON_PATHS } from '../theme/KettuIconData';
 import { SESSION_ICON_PATHS } from '../theme/SessionIconData';
+import { PROJECT_ICON_PATHS } from '../theme/ProjectIconData';
 
 @Component
 export struct KettuIcon {
@@ -27,7 +28,9 @@ export struct KettuIcon {
     ctx.scale(scale, scale);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    const paths: IconPathData[] = KETTU_ICON_PATHS.get(this.icon) ?? SESSION_ICON_PATHS.get(this.icon) ?? [];
+    const paths: IconPathData[] = KETTU_ICON_PATHS.get(this.icon) ??
+      SESSION_ICON_PATHS.get(this.icon) ??
+      PROJECT_ICON_PATHS.get(this.icon) ?? [];
     for (let i = 0; i < paths.length; i++) {
       const p = new Path2D(paths[i].d);
       if (paths[i].filled) {

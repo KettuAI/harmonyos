@@ -17,7 +17,8 @@ import { sessionStrings } from '../theme/SessionStrings';
 import { scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
-import { DashedFolder, OnlineMark, ProjectFolderMark, TrayItem } from './ComposerParts';
+import { DashedFolder, OnlineMark, TrayItem } from './ComposerParts';
+import { ProjectIconMark } from './ProjectIconMark';
 import { isFullAccessMode, ModeMenuCard, modeIconOf } from './ModeMenuCard';
 import { ModelMenuCard } from './ModelMenuCard';
 import type { MenuStrings } from './ModelMenuCard';
@@ -169,7 +170,15 @@ export struct NewSessionComposer {
           this.measure();
         });
         Row({ space: 6 }) {
-          ProjectFolderMark({ markSize: 15 });
+          ProjectIconMark({
+            icon: this.noProject || this.project === undefined ? undefined : this.project.icon,
+            markSize: 15,
+            fallbackKind: this.noProject || this.project === undefined ? 'dashed' : 'folder',
+            repo: this.project !== undefined && (this.project.isRepository === true ||
+              (this.project.repositories !== undefined && this.project.repositories.length > 0)),
+            defaultIconTint: this.palette.ink3,
+            palette: this.palette,
+          });
           Text(this.noProject || this.project === undefined ? this.strings.nsNoProject : this.project.name)
             .fontSize(scaledFont(12.5, this.textSizeIndex))
             .fontWeight(FontWeight.Medium)
@@ -737,8 +746,17 @@ export struct ComposerMenuLayer {
         DashedFolder({ markSize: 18, tint: this.palette.iconInk })
           .width(20);
       } else {
-        KettuIcon({ icon: 'folder', iconSize: 18, tint: this.palette.control })
-          .width(20);
+        Stack({ alignContent: Alignment.Center }) {
+          ProjectIconMark({
+            icon: project.icon,
+            markSize: 18,
+            fallbackKind: 'folder',
+            repo: project.isRepository === true || (project.repositories !== undefined && project.repositories.length > 0),
+            defaultIconTint: this.palette.control,
+            palette: this.palette,
+          });
+        }
+        .width(20);
       }
       Text(project === null ? this.strings.nsNoProject : project.name)
         .fontSize(scaledFont(16, this.textSizeIndex))

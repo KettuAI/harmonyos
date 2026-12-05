@@ -24,6 +24,7 @@ import type { KettuStrings } from '../theme/Strings';
 import { KettuType, scaledFont } from '../theme/Typography';
 import { AgentBubble } from './AgentMark';
 import { KettuIcon } from './KettuIcon';
+import { ProjectIconMark } from './ProjectIconMark';
 import { TaskMark } from './TaskRing';
 
 // Tree layout metrics (vp) aligned with iOS TreeMetrics and HarmonyOS row padding.
@@ -636,7 +637,16 @@ export struct HomeTaskNodeCard {
             Row({ space: 8 }) {
               Row({ space: 10 }) {
                 Row({ space: 4 }) {
-                  KettuIcon({ icon: 'folder', iconSize: 13, tint: this.palette.ink3 });
+                  ProjectIconMark({
+                    icon: this.task().projectPath !== undefined
+                      ? this.store.projectIconFor(this.task().hostId, this.task().projectPath!) : undefined,
+                    markSize: 13,
+                    fallbackKind: this.task().projectName.length > 0 ? 'line' : 'dashed',
+                    repo: this.task().projectPath !== undefined
+                      ? this.store.projectIsRepo(this.task().hostId, this.task().projectPath!) : false,
+                    defaultIconTint: this.palette.ink3,
+                    palette: this.palette,
+                  });
                   Text(this.task().projectName.length > 0 ? this.task().projectName : this.strings.homeNoProject)
                     .fontSize(scaledFont(KettuType.facts.size + 0.5, this.store.textSizeIndex))
                     .fontColor(this.palette.ink3)
@@ -917,10 +927,14 @@ export struct HomeSessionNodeCard {
               Row({ space: 8 }) {
                 Row({ space: 10 }) {
                   Row({ space: 4 }) {
-                    KettuIcon({
-                      icon: this.session().projectName.length > 0 && this.session().scratch !== true ? 'folder' : 'chat',
-                      iconSize: 13,
-                      tint: this.palette.ink3,
+                    ProjectIconMark({
+                      icon: this.session().scratch === true ? undefined
+                        : this.store.projectIconFor(this.session().hostId, this.session().projectPath),
+                      markSize: 13,
+                      fallbackKind: this.session().projectName.length > 0 && this.session().scratch !== true ? 'line' : 'dashed',
+                      repo: this.store.projectIsRepo(this.session().hostId, this.session().projectPath),
+                      defaultIconTint: this.palette.ink3,
+                      palette: this.palette,
                     });
                     Text(this.session().projectName.length > 0 && this.session().scratch !== true
                       ? this.session().projectName

@@ -5,6 +5,7 @@ import type { KettuStrings } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
 import { ArtifactPreview } from '../components/ArtifactPreview';
 import { KettuIcon } from '../components/KettuIcon';
+import { ProjectIconMark } from '../components/ProjectIconMark';
 import { TurnDots } from '../components/TurnDots';
 import { agentMarkMedia } from '../components/AgentMark';
 
@@ -237,8 +238,20 @@ export struct ArtifactsTabView {
         this.Tools();
         ForEach(this.groupedItems(), (group: Group) => {
           if (this.grouped) {
-            Text(this.projectName(group.items[0]) + ' · ' + group.items[0].hostName)
-              .fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.ink2).margin({ top: 8, bottom: 8 });
+            Row({ space: 6 }) {
+              ProjectIconMark({
+                icon: this.store.projectIconFor(group.items[0].hostId, group.items[0].projectPath ?? ''),
+                markSize: 15,
+                fallbackKind: (group.items[0].projectPath ?? '').length > 0 ? 'folder' : 'dashed',
+                repo: this.store.projectIsRepo(group.items[0].hostId, group.items[0].projectPath ?? ''),
+                defaultIconTint: this.palette.ink2,
+                palette: this.palette,
+              });
+              Text(this.projectName(group.items[0]) + ' · ' + group.items[0].hostName)
+                .fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.ink2);
+            }
+            .alignItems(VerticalAlign.Center)
+            .margin({ top: 8, bottom: 8 });
           }
           GridRow({ columns: 2, gutter: { x: 10, y: 10 } }) {
             ForEach(group.items, (a: ArtifactSummary) => {

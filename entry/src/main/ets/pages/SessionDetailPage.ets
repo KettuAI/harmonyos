@@ -32,8 +32,10 @@ import type { UsageLimitsCardWindow, UsageLimitsWindow } from '../state/UsageLim
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
+import { projectStrings } from '../theme/ProjectStrings';
 import { requestStrings } from '../theme/RequestStrings';
 import { scaledFont } from '../theme/Typography';
+import { ArchivedBar } from '../components/ArchivedBar';
 import { ComposerBar } from '../components/ComposerBar';
 import { ContextSheet } from '../components/ContextSheet';
 import { EditFromHereSheet } from '../components/EditFromHereSheet';
@@ -938,6 +940,12 @@ export struct SessionDetailPage {
           SessionHeader({
             session: this.store.activeSummary,
             host: this.store.activeHost,
+            projectIcon: this.store.activeSummary !== undefined
+              ? this.store.projectIconFor(this.store.activeSummary.hostId, this.store.activeSummary.projectPath)
+              : undefined,
+            projectRepo: this.store.activeSummary !== undefined
+              ? this.store.projectIsRepo(this.store.activeSummary.hostId, this.store.activeSummary.projectPath)
+              : false,
             palette: this.palette,
             strings: this.strings,
             textSizeIndex: this.store.textSizeIndex,
@@ -1179,6 +1187,37 @@ export struct SessionDetailPage {
               .replace('{agent}', this.store.activeSummary.agentName))
               .fontSize(scaledFont(14, this.store.textSizeIndex)).fontColor(this.palette.ink);
           }.width('100%').alignItems(HorizontalAlign.Start).padding(16).backgroundColor(this.palette.card);
+        } else if (this.store.activeSummary !== undefined && this.store.activeSummary.archivedAt !== undefined) {
+          ArchivedBar({
+            online: this.store.isHostConnected(this.store.activeSummary.hostId),
+            busy: false,
+            palette: this.palette,
+            lang: this.strings.language,
+            textSizeIndex: this.store.textSizeIndex,
+            isDark: this.isDark,
+            reduceMotion: this.store.reduceMotion,
+            onRestore: (): void => {
+              const sid = this.sessionId;
+              const title = this.store.activeSummary?.title ?? projectStrings(this.strings.language).untitledSession;
+              void this.store.unarchiveSession(sid).then((ok: boolean): void => {
+                if (ok) {
+                  const ps = projectStrings(this.strings.language);
+                  this.store.showToast(
+                    ps.restoredOneToast.replace('{title}', title),
+                    ps.undo,
+                    (): void => { void this.store.archiveSession(sid); },
+                    'undo',
+                  );
+                }
+              });
+            },
+            onDelete: (): void => {
+              const sid = this.sessionId;
+              void this.store.deleteSession(sid).then((ok: boolean): void => {
+                if (ok) this.onBack();
+              });
+            },
+          });
         } else if (this.store.activeSummary && this.store.activeHost?.signal === 'offline') {
           Text(sessionStrings(this.strings.language).away.replace('{host}', this.store.activeSummary.hostName))
             .width('100%').padding(16).fontColor(this.palette.ink3).fontSize(scaledFont(14, this.store.textSizeIndex));
@@ -1231,6 +1270,12 @@ export struct SessionDetailPage {
           ComposerBar({
             editor: this.editor,
             session: this.store.activeSummary, thread: this.store.activeThread, host: this.store.activeHost,
+            projectIcon: this.store.activeSummary !== undefined
+              ? this.store.projectIconFor(this.store.activeSummary.hostId, this.store.activeSummary.projectPath)
+              : undefined,
+            projectRepo: this.store.activeSummary !== undefined
+              ? this.store.projectIsRepo(this.store.activeSummary.hostId, this.store.activeSummary.projectPath)
+              : false,
             items: this.store.activeTiles,
             canAttach: this.canAttach(),
             onRemoveAttachment: (key: string): void => this.store.removeAttachment(this.sessionId, key),

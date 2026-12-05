@@ -5,18 +5,23 @@ import type {
   BotView, BotWorkspaceFileContent, BotWorkspaceList, BuiltReportResult, ComputerAppChoice, ConfigChoice,
   ContentRefItem, ControlAskAnswer, DelegatedDaemon, DeviceAccessChoice, DiffFile, DiffLine, DiscoveryAnswerResult,
   DiscoveryRequestEvent, ElicitationFormValue, GenUiStateMap, GitHubStarState,
-  GitPanelChanges, GitPanelStatus, LastRequest, MarketPublishDecision, MarketPublishVisibility, McpChangeDecision,
-  OutlineEntry, OutputSpeed, OutputSpeedReading, OutputSpeedSample, OutputSpeedTotals, PermissionOption, PlanStep,
-  ProblemReportOutcome, ProjectHooksChoice, ProjectMcpChoice, PromptCacheDrop, PromptCacheDropReason, PullRequestRef,
-  QuestionAnswer, QuestionChoice, QuestionPrompt, QuestionResult, QueuedMessage, ReportContext, SessionBrowserTab,
-  SessionCommand, SessionConfig, SessionCost, SessionOrigin, SessionPromptCache, SessionPullRequest, SessionRewound,
-  SessionStatus, SessionSummary, SessionTaskRef, SessionThread, SessionTokenTotals, SessionUsage, SessionViewer,
-  SessionWorktree, SettingsChangeDecision, SideChatAgent, SideChatEntry, SideChatEntryStatus, SideChatSaw,
-  SideChatSawCopy, SideChatStep, SideChatView, SiteAccessChoice, SubagentEntryInfo, SubmittedReportResult,
-  SurfaceAccessChoice, TakeoverEntry, TaskSummary, TaskViewSummary, ThreadEntry, ToolKind, ToolStatus,
-  WorkflowSuggestionItem, WorkflowSuggestionReply, WorktreeFailure, WorktreeInspection,
+  GitPanelChanges, GitPanelStatus, ImportableSession, ImportableSessions, LastRequest, LastTurnInfo, LastTurnLimit,
+  MarketPublishDecision, MarketPublishVisibility, McpChangeDecision, NoProject,
+  OutlineEntry, OutputSpeed, OutputSpeedReading, OutputSpeedSample, OutputSpeedTotals, PermissionOption,
+  PlanProgress, PlanStep, ProblemReportOutcome, Project, ProjectHooksChoice, ProjectIcon, ProjectMcpChoice,
+  ProjectRepository, ProjectWorktreeSettings, PromptCacheDrop, PromptCacheDropReason, PullRequestRef,
+  QuestionAnswer, QuestionChoice, QuestionPrompt, QuestionResult, QueuedMessage, ReportContext, RunningWork,
+  SessionBrowserTab, SessionCommand, SessionConfig, SessionCost, SessionOrigin, SessionPromptCache, SessionPullRequest,
+  SessionRewound, SessionSort, SessionSortGroup, SessionStatus, SessionSummary, SessionTaskRef, SessionThread,
+  SessionTokenTotals, SessionUsage, SessionViewer, SessionWorktree, SettingsChangeDecision, SideChatAgent,
+  SideChatEntry, SideChatEntryStatus, SideChatSaw, SideChatSawCopy, SideChatStep, SideChatView, SiteAccessChoice,
+  SubagentEntryInfo, SubmittedReportResult, SurfaceAccessChoice, TakeoverEntry, TaskSummary, TaskViewSummary,
+  ThreadEntry, ToolKind, ToolStatus, WorkflowSuggestionItem, WorkflowSuggestionReply, WorktreeFailure,
+  WorktreeInspection,
 } from '../../../../../kettu_kit/src/main/ets/index';
-import { parseSessionBrowserTabs } from '../../../../../kettu_kit/src/main/ets/index';
+import {
+  DEFAULT_WORKTREE_BRANCH_TEMPLATE, encodeProjectIcon, parseProjectIcon, parseSessionBrowserTabs,
+} from '../../../../../kettu_kit/src/main/ets/index';
 import {
   MAX_DISCOVERY_DEVICE_NAME_LENGTH,
   parseAnswerDiscoveryResult,
@@ -338,6 +343,7 @@ export interface LiveSessionUpdate {
   artifactsChanged?: boolean;
   sessions?: SessionSummary[];
   subSessions?: SessionSummary[];
+  archivedSessions?: SessionSummary[];
   botSessions?: SessionSummary[];
   taskSessions?: SessionSummary[];
   tasks?: TaskSummary[];
@@ -368,10 +374,16 @@ export interface LiveSessionUpdate {
   botChannelTest?: BotChannelTestResult;
   botPairingCode?: BotPairingCode;
   botAvatarDataUrl?: string | null;
-  // A project registered on the host, from projects.list.
+  // A project registered on the host, from projects.list / projects.changed.
   folderListing?: HostFolderListing;
   driveRoots?: string[];
   projects?: LiveProject[];
+  updatedProject?: LiveProject;
+  noProject?: NoProject;
+  worktreeSettings?: ProjectWorktreeSettings;
+  importableSessions?: ImportableSessions;
+  sessionRequests?: SessionRequestsResult;
+  runningWork?: RunningWork[];
   // The id and config of the session sessions.prepare opened, as New session's menus show them.
   preparedSessionId?: string;
   preparedConfig?: SessionConfig[];
@@ -428,9 +440,25 @@ export interface HostFolderListing {
   readable: boolean;
 }
 
-export interface LiveProject {
-  path: string;
-  name: string;
+export type LiveProject = Project;
+
+export interface ProjectUpdatePatch {
+  name?: string | null;
+  folders?: string[];
+  icon?: ProjectIcon | null;
+}
+
+export interface TaskUpdatePatch {
+  title?: string;
+  pinned?: boolean;
+  archived?: boolean;
+  unread?: boolean;
+}
+
+export interface SessionRequestsResult {
+  entries: ThreadEntry[];
+  askedAt: Record<string, number>;
+  suggestions: WorkflowSuggestionItem[];
 }
 
 interface PendingRequest {
@@ -1802,6 +1830,17 @@ export class LiveSessions {
   listTasks(): LiveSessionRequest { return this.request('tasks.list'); }
   getTask(taskId: string): LiveSessionRequest { return this.request('tasks.get', { taskId: identifier(taskId) }); }
   listTaskSessions(taskId: string): LiveSessionRequest { return this.request('tasks.sessions', { taskId: identifier(taskId) }); }
+  updateTask(taskId: string, patch: TaskUpdatePatch): LiveSessionRequest {
+    const params: WireObject = { taskId: identifier(taskId) };
+    if (patch.title !== undefined) params.title = patch.title;
+    if (patch.pinned !== undefined) params.pinned = patch.pinned;
+    if (patch.archived !== undefined) params.archived = patch.archived;
+    if (patch.unread !== undefined) params.unread = patch.unread;
+    return this.request('tasks.update', params);
+  }
+  deleteTask(taskId: string): LiveSessionRequest {
+    return this.request('tasks.delete', { taskId: identifier(taskId) });
+  }
   listBots(): LiveSessionRequest { return this.request('bots.list'); }
   createBot(draft: BotDraft): LiveSessionRequest { return this.request('bots.create', encodeBotDraft(draft)); }
   updateBot(botId: string, changes: BotChanges): LiveSessionRequest {
@@ -1941,8 +1980,20 @@ export class LiveSessions {
     return this.request('sessions.archive', params);
   }
 
+  unarchiveSession(sessionId: string): LiveSessionRequest {
+    return this.request('sessions.unarchive', { sessionId: identifier(sessionId) });
+  }
+
   deleteSession(sessionId: string): LiveSessionRequest {
     return this.request('sessions.delete', { sessionId: identifier(sessionId) });
+  }
+
+  sessionRequests(sessionId: string): LiveSessionRequest {
+    return this.request('sessions.requests', { sessionId: identifier(sessionId) });
+  }
+
+  runningWork(sessionIds: string[]): LiveSessionRequest {
+    return this.request('sessions.runningWork', { sessionIds: sessionIds.map(identifier) });
   }
 
   markSessionUnread(sessionId: string, unread: boolean): LiveSessionRequest {
@@ -2097,6 +2148,77 @@ export class LiveSessions {
 
   listProjects(): LiveSessionRequest {
     return this.request('projects.list');
+  }
+
+  updateProject(path: string, patch: ProjectUpdatePatch): LiveSessionRequest {
+    const params: WireObject = { path };
+    if (patch.name !== undefined) {
+      params.name = patch.name;
+    }
+    if (patch.folders !== undefined) {
+      params.folders = patch.folders;
+    }
+    if (patch.icon !== undefined) {
+      params.icon = patch.icon === null ? null : encodeProjectIcon(patch.icon);
+    }
+    return this.request('projects.update', params);
+  }
+
+  removeProject(path: string): LiveSessionRequest {
+    return this.request('projects.remove', { path });
+  }
+
+  moveProject(path: string, before: string | null): LiveSessionRequest {
+    return this.request('projects.move', { path, before });
+  }
+
+  noProject(): LiveSessionRequest {
+    return this.request('projects.noProject');
+  }
+
+  setSessionSort(sort: SessionSort, group: SessionSortGroup, order?: string[]): LiveSessionRequest {
+    const params: WireObject = { sort };
+    if (group.kind === 'project') {
+      params.path = group.projectPath ?? '';
+    } else if (group.kind === 'no_project') {
+      params.path = null;
+    } else {
+      params.pinned = true;
+    }
+    if (order !== undefined) params.order = order;
+    return this.request('projects.setSessionSort', params);
+  }
+
+  worktreeSettings(path: string): LiveSessionRequest {
+    return this.request('projects.worktreeSettings', { path });
+  }
+
+  setWorktreeSettings(path: string, settings: ProjectWorktreeSettings): LiveSessionRequest {
+    return this.request('projects.setWorktreeSettings', {
+      path,
+      settings: {
+        branchTemplate: settings.branchTemplate,
+        copy: settings.copy,
+        setup: settings.setup,
+        waitForSetup: settings.waitForSetup,
+      },
+    });
+  }
+
+  importableSessions(agentId: string, projectPath: string, cursor?: string): LiveSessionRequest {
+    const params: WireObject = { agentId: identifier(agentId), projectPath };
+    if (cursor !== undefined && cursor.length > 0) params.cursor = cursor;
+    return this.request('agents.listSessions', params);
+  }
+
+  importSession(agentId: string, projectPath: string, acpSessionId: string, fork: boolean = false): LiveSessionRequest {
+    const params: WireObject = {
+      agentId: identifier(agentId),
+      projectPath,
+      acpSessionId: identifier(acpSessionId),
+    };
+    if (fork) params.fork = true;
+    return this.request('sessions.import', params);
   }
 
   identify(hostName: string, deviceId: string, resumed: boolean): void {
@@ -2570,6 +2692,16 @@ export class LiveSessions {
         const sid = text(event.sessionId);
         return sid.length > 0 ? { browserTabsEvent: { sessionId: sid, tabs: parseSessionBrowserTabs(event.tabs) } } : {};
       }
+      if (event.type === 'projects.changed') {
+        const projects: LiveProject[] = [];
+        for (const value of array(event.projects ?? [])) {
+          const parsed = mapProject(value);
+          if (parsed !== undefined) projects.push(parsed);
+        }
+        const noProject = event.noProject !== undefined && event.noProject !== null
+          ? mapNoProject(event.noProject) : undefined;
+        return noProject !== undefined ? { projects, noProject } : { projects };
+      }
       if (event.type === 'artifacts.changed') return { artifactsChanged: true };
       if (event.type === 'session.viewers') {
         const sid = text(event.sessionId);
@@ -2631,6 +2763,7 @@ export class LiveSessions {
           return {
             sessions: lists.topLevel,
             subSessions: lists.subSessions,
+            archivedSessions: lists.archivedSessions,
             botSessions: lists.botSessions,
             taskSessions: lists.taskSessions,
             removedSessionId,
@@ -2645,6 +2778,7 @@ export class LiveSessions {
         return {
           sessions: lists.topLevel,
           subSessions: lists.subSessions,
+          archivedSessions: lists.archivedSessions,
           botSessions: lists.botSessions,
           taskSessions: lists.taskSessions,
           summary: this.mapSummary(object(event.summary)),
@@ -2825,11 +2959,17 @@ export class LiveSessions {
       const dropped = this.dropTaskStepSessions((taskId: string): boolean => !liveIds.has(taskId));
       return dropped ? { tasks, taskSessions: this.partitionedLists().taskSessions } : { tasks };
     }
-    if (request.method === 'tasks.get') {
+    if (request.method === 'tasks.get' || request.method === 'tasks.update') {
       const taskView = parseTaskView(result, this.hostId, this.hostName);
       if (taskView !== undefined) return { taskView, taskChanged: taskView.summary };
       const taskChanged = parseTaskSummary(result, this.hostId, this.hostName);
       return taskChanged !== undefined ? { taskChanged } : {};
+    }
+    if (request.method === 'tasks.delete') {
+      const taskId = text(request.params?.taskId);
+      if (taskId.length === 0) return {};
+      const dropped = this.dropTaskStepSessions((id: string): boolean => id === taskId);
+      return dropped ? { taskRemovedId: taskId, taskSessions: this.partitionedLists().taskSessions } : { taskRemovedId: taskId };
     }
     if (request.method === 'tasks.sessions') {
       for (const value of array(result ?? [])) {
@@ -2839,7 +2979,12 @@ export class LiveSessions {
         this.summaries.set(identifier(raw.id), raw);
       }
       const lists = this.partitionedLists();
-      return { sessions: lists.topLevel, subSessions: lists.subSessions, taskSessions: lists.taskSessions };
+      return {
+        sessions: lists.topLevel,
+        subSessions: lists.subSessions,
+        archivedSessions: lists.archivedSessions,
+        taskSessions: lists.taskSessions,
+      };
     }
     if (request.method === 'bots.list') {
       return { botList: parseBotList(result, this.hostId) };
@@ -2976,7 +3121,13 @@ export class LiveSessions {
       this.summaries = summaries;
       this.latestListId = request.id;
       const lists = this.partitionedLists();
-      return { sessions: lists.topLevel, subSessions: lists.subSessions, botSessions: lists.botSessions, taskSessions: lists.taskSessions };
+      return {
+        sessions: lists.topLevel,
+        subSessions: lists.subSessions,
+        archivedSessions: lists.archivedSessions,
+        botSessions: lists.botSessions,
+        taskSessions: lists.taskSessions,
+      };
     }
     if (request.method === 'agents.list') {
       const agents: LiveAgent[] = [];
@@ -2995,11 +3146,14 @@ export class LiveSessions {
           if (capabilities !== undefined) {
             if (typeof capabilities.forkSession === 'boolean') entry.forkSession = capabilities.forkSession;
             entry.capabilities = {
+              listSessions: capabilities.listSessions === true ? true : undefined,
               rewind: capabilities.rewind === true ? true : undefined,
               rewindFiles: capabilities.rewindFiles === true ? true : undefined,
               steering: capabilities.steering === true ? true : undefined,
               forkSession: capabilities.forkSession === true ? true : undefined,
+              forkAtMessage: capabilities.forkAtMessage === true ? true : undefined,
               reports: capabilities.reports === true ? true : undefined,
+              mcpHttp: capabilities.mcpHttp === true ? true : undefined,
             };
           }
           agents.push(entry);
@@ -3007,9 +3161,17 @@ export class LiveSessions {
       }
       this.agentNames = names;
       const lists = this.partitionedLists();
-      return { agents, sessions: lists.topLevel, subSessions: lists.subSessions, botSessions: lists.botSessions, taskSessions: lists.taskSessions };
+      return {
+        agents,
+        sessions: lists.topLevel,
+        subSessions: lists.subSessions,
+        archivedSessions: lists.archivedSessions,
+        botSessions: lists.botSessions,
+        taskSessions: lists.taskSessions,
+      };
     }
-    if (request.method === 'sessions.create' || request.method === 'sessions.fork' || request.method === 'worktrees.remove') {
+    if (request.method === 'sessions.create' || request.method === 'sessions.fork' ||
+        request.method === 'sessions.import' || request.method === 'worktrees.remove') {
       const raw = object(result);
       const summary = this.mapSummary(raw);
       this.summaries.set(summary.id, raw);
@@ -3021,7 +3183,62 @@ export class LiveSessions {
         if (pendingItem.request.method === 'sessions.list') pendingItem.listEvents.push({ type: 'session.summary', summary: raw });
       }
       const lists = this.partitionedLists();
-      return { summary, sessions: lists.topLevel, subSessions: lists.subSessions, botSessions: lists.botSessions, taskSessions: lists.taskSessions };
+      return {
+        summary,
+        sessions: lists.topLevel,
+        subSessions: lists.subSessions,
+        archivedSessions: lists.archivedSessions,
+        botSessions: lists.botSessions,
+        taskSessions: lists.taskSessions,
+      };
+    }
+    if (request.method === 'sessions.requests') {
+      const raw = optionalObject(result);
+      const sessionId = identifier(request.params?.sessionId);
+      const entries: ThreadEntry[] = [];
+      for (const item of array(raw?.entries ?? [])) {
+        const entryObj = optionalObject(item);
+        if (entryObj === undefined) continue;
+        const mapped = mapEntry(entryObj, sessionId);
+        if (mapped !== null) entries.push(mapped);
+      }
+      const askedAt: Record<string, number> = {};
+      const rawAskedAt = optionalObject(raw?.askedAt);
+      if (rawAskedAt !== undefined) {
+        for (const k of Object.keys(rawAskedAt)) {
+          const v = optionalNumber(rawAskedAt[k]);
+          if (v !== undefined) askedAt[k] = v;
+        }
+      }
+      const suggestions: WorkflowSuggestionItem[] = [];
+      for (const item of array(raw?.suggestions ?? [])) {
+        const parsed = parseWorkflowSuggestion(item);
+        if (parsed !== undefined) suggestions.push(parsed);
+      }
+      return { sessionRequests: { entries, askedAt, suggestions } };
+    }
+    if (request.method === 'sessions.runningWork') {
+      const raw = optionalObject(result);
+      const list: RunningWork[] = [];
+      for (const item of array(raw?.sessions ?? [])) {
+        const row = optionalObject(item);
+        if (row === undefined) continue;
+        const sid = text(row.sessionId);
+        if (sid.length === 0) continue;
+        list.push({
+          sessionId: sid,
+          agentId: text(row.agentId),
+          title: text(row.title) || undefined,
+          turn: row.turn === true,
+          waiting: Math.max(0, Math.round(number(row.waiting, 0))),
+          commands: array(row.commands ?? []).map((v: unknown): string => text(v)).filter((v: string): boolean => v.length > 0),
+          tasks: array(row.tasks ?? []).map((v: unknown): string => text(v)).filter((v: string): boolean => v.length > 0),
+          subagents: array(row.subagents ?? []).map((v: unknown): string => text(v)).filter((v: string): boolean => v.length > 0),
+          scheduled: Math.max(0, Math.round(number(row.scheduled, 0))),
+          unnamed: row.unnamed === true,
+        });
+      }
+      return { runningWork: list };
     }
     if (request.method === 'sessions.find') {
       const raw = object(result);
@@ -3118,15 +3335,27 @@ export class LiveSessions {
       } };
     }
     if (request.method === 'paths.drives') return { driveRoots: array(result).map(identifier) };
-    if (request.method === 'projects.list' || request.method === 'projects.add') {
+    if (request.method === 'projects.list') {
       const projects: LiveProject[] = [];
-      for (const value of request.method === 'projects.add' ? [result] : array(result)) {
-        const project = object(value);
-        const path = text(project.path);
-        if (path.length === 0 || project.missing === true) continue;
-        projects.push({ path, name: text(project.name) || path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path });
+      for (const value of array(result)) {
+        const parsed = mapProject(value);
+        if (parsed !== undefined) projects.push(parsed);
       }
       return { projects };
+    }
+    if (request.method === 'projects.add' || request.method === 'projects.update') {
+      const parsed = mapProject(result);
+      return parsed !== undefined ? { updatedProject: parsed } : {};
+    }
+    if (request.method === 'projects.noProject') {
+      const noProject = mapNoProject(result);
+      return noProject !== undefined ? { noProject } : {};
+    }
+    if (request.method === 'projects.worktreeSettings') {
+      return { worktreeSettings: mapWorktreeSettings(result) };
+    }
+    if (request.method === 'agents.listSessions') {
+      return { importableSessions: mapImportableSessions(result) };
     }
     if (request.method === 'sessions.open' || request.method === 'sessions.snapshot') {
       const raw = object(result);
@@ -3279,7 +3508,15 @@ export class LiveSessions {
     this.threads.set(sessionId, raw);
     this.summaries.set(sessionId, merged);
     const lists = this.partitionedLists();
-    return { thread, summary, sessions: lists.topLevel, subSessions: lists.subSessions, botSessions: lists.botSessions, taskSessions: lists.taskSessions };
+    return {
+      thread,
+      summary,
+      sessions: lists.topLevel,
+      subSessions: lists.subSessions,
+      archivedSessions: lists.archivedSessions,
+      botSessions: lists.botSessions,
+      taskSessions: lists.taskSessions,
+    };
   }
 
   private applyListEvent(summaries: Map<string, WireObject>, event: WireObject): void {
@@ -3324,6 +3561,7 @@ export class LiveSessions {
   private partitionedLists(): {
     topLevel: SessionSummary[];
     subSessions: SessionSummary[];
+    archivedSessions: SessionSummary[];
     botSessions: SessionSummary[];
     taskSessions: SessionSummary[];
   } {
@@ -3337,9 +3575,13 @@ export class LiveSessions {
     }
     const topLevel: SessionSummary[] = [];
     const subSessions: SessionSummary[] = [];
+    const archivedSessions: SessionSummary[] = [];
     const botSessions: SessionSummary[] = [];
     const taskSessions: SessionSummary[] = [];
     for (const s of all) {
+      if (s.archivedAt !== undefined && s.origin !== 'subagent' && s.origin !== 'bot_main') {
+        archivedSessions.push(s);
+      }
       if (s.origin === 'bot_main' || s.origin === 'bot_work') {
         if (s.origin === 'bot_main' && s.archivedAt !== undefined) continue;
         botSessions.push(s);
@@ -3361,7 +3603,13 @@ export class LiveSessions {
       }
       topLevel.push(s);
     }
-    return { topLevel, subSessions, botSessions, taskSessions };
+    archivedSessions.sort((a: SessionSummary, b: SessionSummary): number => {
+      const ta = a.archivedAt ?? a.updatedAt;
+      const tb = b.archivedAt ?? b.updatedAt;
+      if (ta !== tb) return tb - ta;
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    });
+    return { topLevel, subSessions, archivedSessions, botSessions, taskSessions };
   }
 
   private mapSummary(raw: WireObject): SessionSummary {
@@ -3407,7 +3655,9 @@ export class LiveSessions {
     const pr = parsePullRequestRef(raw.pr);
     const prs = mapSessionPullRequests(raw.prs);
     const worktree = mapSessionWorktree(raw.worktree);
-    const lastTurnReason = text(optionalObject(raw.lastTurn)?.reason) || undefined;
+    const lastTurn = mapLastTurn(raw.lastTurn);
+    const lastTurnReason = lastTurn?.reason;
+    const plan = mapPlanProgress(raw.plan);
     return {
       id, hostId: this.hostId, hostName: this.hostName,
       title, rawTitle, projectName, projectPath, scratch,
@@ -3420,7 +3670,189 @@ export class LiveSessions {
       cache,
       createdAt, updatedAt: number(raw.updatedAt), startedAt: number(raw.turnStartedAt) || undefined,
       unread: raw.attention === 'unread', pinned: raw.pinnedAt != null, pinnedAt,
-      parentId, acpSessionId, prs, worktree, origin, description, subagentCanCancel, task, pr, lastTurnReason, bot, archivedAt,
+      parentId, acpSessionId, prs, worktree, origin, description, subagentCanCancel, task, pr, lastTurnReason, lastTurn, plan, bot, archivedAt,
     };
   }
+}
+
+function parseSessionSort(raw: unknown): SessionSort | undefined {
+  if (raw === 'activity' || raw === 'created' || raw === 'name' || raw === 'custom' || raw === 'pin') {
+    return raw;
+  }
+  return undefined;
+}
+
+function mapProject(value: unknown): Project | undefined {
+  const project = optionalObject(value);
+  if (project === undefined) return undefined;
+  const path = text(project.path);
+  if (path.length === 0) return undefined;
+  const fallbackName = path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
+  const name = text(project.name) || fallbackName;
+  const customName = typeof project.customName === 'boolean' ? project.customName : undefined;
+  const icon = project.icon !== undefined && project.icon !== null
+    ? parseProjectIcon(project.icon as Object) : undefined;
+  const folders = Array.isArray(project.folders)
+    ? project.folders.filter((f: unknown): f is string => typeof f === 'string' && f.length > 0)
+    : undefined;
+  const missing = project.missing === true;
+  const lastOpenedAt = optionalNumber(project.lastOpenedAt) ?? 0;
+  const pinnedAt = optionalNumber(project.pinnedAt);
+  const archivedAt = optionalNumber(project.archivedAt);
+  const order = optionalNumber(project.order);
+  const movable = project.movable === true || Object.prototype.hasOwnProperty.call(project, 'order') || order !== undefined;
+  const sessionSort = parseSessionSort(project.sessionSort);
+  const sessionOrder = Array.isArray(project.sessionOrder)
+    ? project.sessionOrder.filter((s: unknown): s is string => typeof s === 'string' && s.length > 0)
+    : undefined;
+  let repositories: ProjectRepository[] | undefined = undefined;
+  let isRepository = project.isRepository === true;
+  if (Array.isArray(project.repositories)) {
+    repositories = [];
+    for (const item of project.repositories) {
+      const repoObj = optionalObject(item);
+      if (repoObj === undefined) continue;
+      const repoPath = text(repoObj.path);
+      if (repoPath.length === 0) continue;
+      const git = repoObj.git === true;
+      if (git) isRepository = true;
+      repositories.push({
+        path: repoPath,
+        name: text(repoObj.name) || repoPath.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || repoPath,
+        source: text(repoObj.source) || 'root',
+        git,
+        missing: typeof repoObj.missing === 'boolean' ? repoObj.missing : undefined,
+      });
+    }
+  }
+  const out: Project = {
+    path,
+    name,
+    missing,
+    lastOpenedAt,
+    movable,
+    isRepository,
+  };
+  if (customName !== undefined) out.customName = customName;
+  if (icon !== undefined) out.icon = icon;
+  if (folders !== undefined) out.folders = folders;
+  if (pinnedAt !== undefined) out.pinnedAt = pinnedAt;
+  if (archivedAt !== undefined) out.archivedAt = archivedAt;
+  if (order !== undefined) out.order = order;
+  if (sessionSort !== undefined) out.sessionSort = sessionSort;
+  if (sessionOrder !== undefined) out.sessionOrder = sessionOrder;
+  if (repositories !== undefined) out.repositories = repositories;
+  return out;
+}
+
+function mapNoProject(value: unknown): NoProject | undefined {
+  const obj = optionalObject(value);
+  if (obj === undefined) return undefined;
+  const out: NoProject = {};
+  const pinnedAt = optionalNumber(obj.pinnedAt);
+  if (pinnedAt !== undefined) out.pinnedAt = pinnedAt;
+  const sessionSort = parseSessionSort(obj.sessionSort);
+  if (sessionSort !== undefined) out.sessionSort = sessionSort;
+  if (Array.isArray(obj.sessionOrder)) {
+    out.sessionOrder = obj.sessionOrder.filter((s: unknown): s is string => typeof s === 'string' && s.length > 0);
+  }
+  const pinnedSessionSort = parseSessionSort(obj.pinnedSessionSort);
+  if (pinnedSessionSort !== undefined) out.pinnedSessionSort = pinnedSessionSort;
+  if (Array.isArray(obj.pinnedSessionOrder)) {
+    out.pinnedSessionOrder = obj.pinnedSessionOrder.filter((s: unknown): s is string => typeof s === 'string' && s.length > 0);
+  }
+  if (Array.isArray(obj.pinnedProjectOrder)) {
+    out.pinnedProjectOrder = obj.pinnedProjectOrder.filter((s: unknown): s is string => typeof s === 'string' && s.length > 0);
+  }
+  return out;
+}
+
+function mapWorktreeSettings(value: unknown): ProjectWorktreeSettings {
+  const obj = optionalObject(value);
+  const branchTemplate = text(obj?.branchTemplate).trim() || DEFAULT_WORKTREE_BRANCH_TEMPLATE;
+  const copy = Array.isArray(obj?.copy)
+    ? obj.copy.filter((s: unknown): s is string => typeof s === 'string' && s.length > 0)
+    : [];
+  const rawSetup = text(obj?.setup).trim();
+  const setup = rawSetup.length > 0 ? rawSetup : null;
+  const waitForSetup = obj?.waitForSetup !== false;
+  return { branchTemplate, copy, setup, waitForSetup };
+}
+
+function mapImportableSessions(value: unknown): ImportableSessions {
+  const obj = optionalObject(value);
+  const sessions: ImportableSession[] = [];
+  for (const item of array(obj?.sessions ?? [])) {
+    const row = optionalObject(item);
+    if (row === undefined) continue;
+    const acpSessionId = text(row.acpSessionId);
+    if (acpSessionId.length === 0) continue;
+    const updatedAt = text(row.updatedAt) || undefined;
+    const parsedTime = updatedAt !== undefined ? Date.parse(updatedAt) : NaN;
+    const updatedTime = Number.isFinite(parsedTime) ? parsedTime : undefined;
+    sessions.push({
+      acpSessionId,
+      title: text(row.title) || undefined,
+      updatedAt,
+      updatedTime,
+      imported: row.imported === true,
+      cache: mapPromptCache(row.cache),
+      held: typeof row.held === 'boolean' ? row.held : undefined,
+    });
+  }
+  const nextCursor = text(obj?.nextCursor) || undefined;
+  return { sessions, nextCursor };
+}
+
+function mapPlanProgress(value: unknown): PlanProgress | undefined {
+  const obj = optionalObject(value);
+  if (obj === undefined) return undefined;
+  const done = optionalNumber(obj.done);
+  const total = optionalNumber(obj.total);
+  if (done === undefined || total === undefined || total <= 0) return undefined;
+  const curObj = optionalObject(obj.current);
+  const lastObj = optionalObject(obj.lastCompleted);
+  const out: PlanProgress = {
+    done: Math.max(0, Math.round(done)),
+    total: Math.max(0, Math.round(total)),
+  };
+  if (curObj !== undefined) {
+    out.current = { index: Math.max(0, Math.round(number(curObj.index, 0))), text: text(curObj.text) };
+  }
+  if (lastObj !== undefined) {
+    out.lastCompleted = { index: Math.max(0, Math.round(number(lastObj.index, 0))), text: text(lastObj.text) };
+  }
+  return out;
+}
+
+function mapLastTurn(value: unknown): LastTurnInfo | undefined {
+  const obj = optionalObject(value);
+  if (obj === undefined) return undefined;
+  const reason = text(obj.reason);
+  if (reason.length === 0) return undefined;
+  const out: LastTurnInfo = {
+    reason,
+    endedAt: optionalNumber(obj.endedAt) ?? 0,
+  };
+  const workedMs = optionalNumber(obj.workedMs);
+  if (workedMs !== undefined) out.workedMs = workedMs;
+  const changedFiles = optionalNumber(obj.changedFiles);
+  if (changedFiles !== undefined) out.changedFiles = Math.round(changedFiles);
+  const summary = text(obj.summary);
+  if (summary.length > 0) out.summary = summary;
+  const exitCode = optionalNumber(obj.exitCode);
+  if (exitCode !== undefined) out.exitCode = Math.round(exitCode);
+  const err = text(obj.error);
+  if (err.length > 0) out.error = err;
+  const limObj = optionalObject(obj.limit);
+  if (limObj !== undefined) {
+    const lim: LastTurnLimit = {
+      window: text(limObj.window),
+      label: text(limObj.label),
+      account: text(limObj.account),
+      resetsAt: optionalNumber(limObj.resetsAt),
+    };
+    out.limit = lim;
+  }
+  return out;
 }

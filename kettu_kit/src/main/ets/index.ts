@@ -48,3 +48,8 @@ export * from './model/ArtifactPaper';
 export * from './model/SessionMenuModel';
 export * from './model/PairingRequestQueue';
 export * from './model/ConnectionUiModel';
+export * from './model/ProjectIcon';
+export * from './model/ProjectSessionOrder';
+export * from './model/ArchivedSessionsModel';
+export * from './model/DustSimulation';
+export * from './model/ExternalNavigationPlan';

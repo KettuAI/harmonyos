@@ -81,7 +81,9 @@ export struct RequestDock {
   @State pubHandle: string = '';
   @State pubNotes: string = '';
   private lastRequestId: string = '';
+  @Prop hideReplyInstead: boolean = false;
   onReplyInstead: () => void = () => {};
+  onAnswered: () => void = () => {};
 
   aboutToAppear(): void {
     this.syncActiveRequestState();
@@ -463,6 +465,7 @@ export struct RequestDock {
           break;
         default: break;
       }
+      this.onAnswered();
     } catch (err) {
       this.dockError = (err as Error).message;
     } finally {
@@ -476,7 +479,10 @@ export struct RequestDock {
     const optionId = this.planOptionId.length > 0 ? this.planOptionId : preferredPlanOptionId(perm.options);
     if (optionId.length === 0) return;
     this.busy = true;
-    try { await this.store.resolvePermission(this.sessionId, perm.requestId, optionId); } finally { this.busy = false; }
+    try {
+      await this.store.resolvePermission(this.sessionId, perm.requestId, optionId);
+      this.onAnswered();
+    } finally { this.busy = false; }
   }
 
   private async submitPlanFeedback(req: OpenRequest): Promise<void> {
@@ -489,6 +495,7 @@ export struct RequestDock {
       await this.store.resolvePermission(this.sessionId, perm.requestId, fb.optionId, trimmed);
       this.planKeepMode = false;
       this.planFeedback = '';
+      this.onAnswered();
     } finally {
       this.busy = false;
     }
@@ -509,6 +516,7 @@ export struct RequestDock {
       const notes = isNewMarketVersion(pub) ? this.pubNotes : undefined;
       const handle = needsHandle ? this.pubHandle.trim().replace(/^@/, '') : undefined;
       await this.store.answerPublish(this.sessionId, pub.id, decision, vis, notes, handle);
+      this.onAnswered();
     } catch (err) {
       this.dockError = (err as Error).message;
     } finally {
@@ -527,6 +535,7 @@ export struct RequestDock {
       } else {
         await this.store.answerReportOutcome(this.sessionId, rep.id, { kind: 'skipped' });
       }
+      this.onAnswered();
     } catch (err) {
       this.dockError = (err as Error).message;
     } finally {
@@ -595,7 +604,7 @@ export struct RequestDock {
               lang: this.lang,
               textSizeIndex: this.textSizeIndex,
             });
-          } else {
+          } else if (!this.hideReplyInstead) {
             Row({ space: 4 }) {
               KettuIcon({ icon: 'keyboard', iconSize: 14, tint: this.palette.ink2 });
               Text(requestStrings(this.lang).replyInstead)
@@ -900,7 +909,7 @@ export struct RequestDock {
         }
 
         // Secondary Reply instead pill when pager or countdown took the top-right slot
-        if (this.requests.length > 1 || (this.current()!.expiresAt ?? 0) > 0) {
+        if (!this.hideReplyInstead && (this.requests.length > 1 || (this.current()!.expiresAt ?? 0) > 0)) {
           Row({ space: 5 }) {
             KettuIcon({ icon: 'keyboard', iconSize: 13, tint: this.palette.ink3 });
             Text(requestStrings(this.lang).replyInstead)

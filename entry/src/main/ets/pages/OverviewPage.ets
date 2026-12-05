@@ -14,6 +14,7 @@ import type { KettuStrings } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
 import { AgentBubble } from '../components/AgentMark';
 import { KettuIcon } from '../components/KettuIcon';
+import { ProjectIconMark } from '../components/ProjectIconMark';
 import { formatRelativeClock } from './HomeSessionsTab';
 
 type OvMode = 'inbox' | 'flow' | 'timeline';
@@ -331,11 +332,24 @@ export struct OverviewPage {
         }
         .width('100%');
 
-        Text(`${item.session.projectName.length > 0 ? item.session.projectName : this.strings.homeNoProject} · ${item.session.agentName}`)
-          .fontSize(scaledFont(13.5, this.textStep()))
-          .fontColor(this.palette.ink3)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis });
+        Row({ space: 5 }) {
+          ProjectIconMark({
+            icon: item.session.scratch === true ? undefined : this.store.projectIconFor(item.session.hostId, item.session.projectPath),
+            markSize: 12,
+            fallbackKind: item.session.scratch === true || item.session.projectName.length === 0 ? 'dashed' : 'line',
+            repo: this.store.projectIsRepo(item.session.hostId, item.session.projectPath),
+            defaultIconTint: this.palette.ink3,
+            palette: this.palette,
+          });
+          Text(`${item.session.projectName.length > 0 ? item.session.projectName : this.strings.homeNoProject} · ${item.session.agentName}`)
+            .fontSize(scaledFont(13.5, this.textStep()))
+            .fontColor(this.palette.ink3)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1);
+        }
+        .alignItems(VerticalAlign.Center)
+        .width('100%');
 
         if (item.bucket === 'running') {
           this.StepChips(item);

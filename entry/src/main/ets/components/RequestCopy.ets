@@ -1,0 +1,179 @@
+// Localized 1-line summaries and icons for pending OpenRequests and NeedItems,
+// used by RequestBar, RequestSheet, and waiting project rows.
+
+import {
+  extractPlanSteps,
+  mcpChangeTurnsOn,
+  permissionSubject,
+  projectMcpIsWhole,
+} from '@kettu/kit';
+import type { OpenRequest, TaskViewSummary, WorkflowSuggestionItem } from '@kettu/kit';
+import type { NeedItem, PendingSessionAskState } from '../state/RequestStore';
+import type { AppLanguage } from '../theme/Strings';
+import { botStrings } from '../theme/BotStrings';
+import { projectStrings } from '../theme/ProjectStrings';
+import { requestStrings } from '../theme/RequestStrings';
+
+/** Concise one-line headline describing an OpenRequest (for RequestBar & project waiting rows). */
+export function openRequestHeadline(
+  req: OpenRequest,
+  folder: string,
+  hostName: string,
+  lang: AppLanguage,
+): string {
+  const s = requestStrings(lang);
+  const bs = botStrings(lang);
+  switch (req.kind) {
+    case 'permission': {
+      const perm = req.entry?.permission;
+      if (perm === undefined) return '';
+      const subj = permissionSubject(perm, folder);
+      if (perm.toolKind === 'execute') return lang === 'zh-CN' ? `运行 ${subj}` : `Run ${subj}`;
+      if (perm.toolKind === 'edit') return lang === 'zh-CN' ? `编辑 ${subj}` : `Edit ${subj}`;
+      if (perm.toolKind === 'delete') return lang === 'zh-CN' ? `删除 ${subj}` : `Delete ${subj}`;
+      if (perm.toolKind === 'move') return lang === 'zh-CN' ? `移动 ${subj}` : `Move ${subj}`;
+      if (perm.toolKind === 'read') return lang === 'zh-CN' ? `读取 ${subj}` : `Read ${subj}`;
+      if (perm.toolKind === 'fetch') return lang === 'zh-CN' ? `访问 ${subj}` : `Fetch ${subj}`;
+      return subj.length > 0 ? subj : perm.title;
+    }
+    case 'plan': {
+      const md = req.entry?.permission?.plan?.markdown ?? '';
+      const steps = extractPlanSteps(md).length;
+      return steps > 0 ? `${s.planReady} · ${s.planSteps.replace('{n}', String(steps))}` : s.planReady;
+    }
+    case 'questions': {
+      const firstQ = req.entry?.question?.questions[0]?.question ?? '';
+      return firstQ.length > 0 ? firstQ : (lang === 'zh-CN' ? '有个问题需要你回答' : 'Has a question for you');
+    }
+    case 'mcp_ask': {
+      const srv = req.entry?.permission?.elicitation?.server ?? req.entry?.permission?.title ?? 'MCP';
+      return s.asksForInput.replace('{server}', srv);
+    }
+    case 'settings': {
+      const e = req.entry?.settingsChange;
+      return s.settingsChangeTitle.replace('{n}', String(e?.items.length ?? 0)).replace('{host}', hostName);
+    }
+    case 'surface': {
+      const e = req.entry?.surfaceAccess;
+      if (e === undefined) return '';
+      return (e.surface === 'terminal' ? s.useTerminalTitle : s.useTabTitle).replace('{name}', e.targetName);
+    }
+    case 'device': {
+      const e = req.entry?.deviceAccess;
+      return lang === 'zh-CN' ? `使用 ${e?.deviceName ?? ''}` : `Use ${e?.deviceName ?? ''}`;
+    }
+    case 'project_mcp': {
+      const e = req.entry?.projectMcp;
+      if (e === undefined) return '';
+      return projectMcpIsWhole(e) ? s.projectSettingsTitle : s.projectMcpTitle.replace('{n}', String(e.servers.length));
+    }
+    case 'mcp_change': {
+      const e = req.entry?.mcpChange;
+      if (e === undefined) return '';
+      if (e.action === 'add' && e.server !== undefined) {
+        return s.mcpAddTitle.replace('{name}', e.server.title).replace('{host}', hostName);
+      }
+      const what = e.items.length === 1 ? e.items[0].title : String(e.items.length);
+      return (mcpChangeTurnsOn(e) ? s.mcpSwitchOnTitle : s.mcpSwitchOffTitle).replace('{what}', what);
+    }
+    case 'bot_change': {
+      const e = req.entry?.botChange;
+      if (e === undefined) return '';
+      const verb = e.action === 'create' ? bs.createBotCard
+        : (e.action === 'update' ? bs.updateBotCard : (e.action === 'delete' ? bs.deleteBotCard : bs.updateBotRoleCard));
+      return `${verb} · ${e.bot.name}`;
+    }
+    case 'project_hooks': {
+      const e = req.entry?.projectHooks;
+      return s.projectHooksTitle.replace('{n}', String(e?.hooks.length ?? 0));
+    }
+    case 'memory': {
+      const e = req.entry?.memoryWrite;
+      if (e === undefined) return '';
+      const title = e.draft?.title || e.title;
+      if (e.action === 'update') return s.memoryUpdateTitle.replace('{title}', title);
+      if (e.action === 'forget') return s.memoryForgetTitle.replace('{title}', title);
+      return s.memoryRememberTitle.replace('{title}', title);
+    }
+    case 'control': {
+      const e = req.entry?.controlAsk;
+      if (e === undefined) return '';
+      const base = e.step === 'sign_in' ? s.controlSignIn
+        : (e.step === 'code' ? s.controlCode : (e.step === 'check' ? s.controlCheck : s.controlOther));
+      return e.target !== undefined && e.target.length > 0 ? `${base} · ${e.target}` : base;
+    }
+    case 'host_request': {
+      const e = req.entry?.hostRequest;
+      if (e === undefined) return '';
+      if (e.subjectKind === 'site') return s.openSiteTitle.replace('{origin}', e.origin ?? '');
+      if (e.subjectKind === 'app') return s.useAppTitle.replace('{app}', e.appName ?? '').replace('{host}', hostName);
+      return s.computerSetupTitle.replace('{host}', hostName);
+    }
+    case 'publish': {
+      const e = req.entry?.marketPublish;
+      if (e === undefined) return '';
+      return e.action === 'unlist'
+        ? s.unlistTitle.replace('{name}', e.item.name)
+        : s.publishNewTitle.replace('{name}', e.item.name);
+    }
+    case 'report': {
+      const e = req.entry?.problemReport;
+      return s.reportTitle.replace('{title}', e?.title ?? '');
+    }
+    case 'suggestion': {
+      const card: WorkflowSuggestionItem | undefined = req.suggestion;
+      return card?.title ?? card?.workflowName ?? (lang === 'zh-CN' ? '工作流建议' : 'Workflow suggestion');
+    }
+    case 'genui': {
+      return req.entry?.genUi?.title ?? (lang === 'zh-CN' ? '等待你的操作' : 'Needs your input');
+    }
+    default: return '';
+  }
+}
+
+/** One-line summary shown in RequestBar or a waiting session row. */
+export function needItemSummary(
+  item: NeedItem,
+  askState: PendingSessionAskState | undefined,
+  taskView: TaskViewSummary | undefined,
+  lang: AppLanguage,
+): string {
+  const ps = projectStrings(lang);
+  if (item.kind === 'task' && item.task !== undefined) {
+    if (taskView?.need?.kind === 'review') {
+      return lang === 'zh-CN' ? '等待审查通过' : 'Ready for your review';
+    }
+    if (taskView?.need?.kind === 'person') {
+      return taskView.need.prompt && taskView.need.prompt.length > 0
+        ? taskView.need.prompt : (lang === 'zh-CN' ? '需要你的输入' : 'Needs your input');
+    }
+    if (taskView?.need?.kind === 'stuck' || item.task.state === 'stuck') {
+      return taskView?.need?.detail && taskView.need.detail.length > 0
+        ? taskView.need.detail : (lang === 'zh-CN' ? '任务卡住，需要处理' : 'Task stuck — needs attention');
+    }
+    if (taskView?.need?.kind === 'endMerge') {
+      return lang === 'zh-CN' ? '分支合并冲突待解决' : 'Merge conflict to resolve';
+    }
+    if (item.task.state === 'waiting') {
+      return lang === 'zh-CN' ? '等待审查或继续' : 'Waiting for review';
+    }
+    return ps.waitingForYou;
+  }
+  if (askState !== undefined && askState.requests.length > 0) {
+    const first = openRequestHeadline(askState.requests[0], item.folder, item.hostName, lang);
+    if (first.length > 0) return first;
+  }
+  if (!item.hostOnline) {
+    return ps.requestOfflineHost.replace('{host}', item.hostName);
+  }
+  if (askState !== undefined && askState.loading) {
+    return ps.readingRequest;
+  }
+  if (item.session?.needsYouReason === 'plan_approval') {
+    return requestStrings(lang).planReady;
+  }
+  if (item.session?.needsYouReason === 'awaiting_question') {
+    return lang === 'zh-CN' ? '有个问题需要你回答' : 'Has a question for you';
+  }
+  return ps.waitingForYou;
+}

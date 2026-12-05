@@ -64,7 +64,9 @@ import { sessionStrings } from '../theme/SessionStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { AgentBubble } from './AgentMark';
 import { AttachmentTray } from './AttachmentTray';
-import { OnlineMark, ProjectFolderMark } from './ComposerParts';
+import type { ProjectIcon } from '@kettu/kit';
+import { OnlineMark } from './ComposerParts';
+import { ProjectIconMark } from './ProjectIconMark';
 import { ComposerQueue } from './ComposerQueue';
 import { ConnectionMark } from './ConnectionMark';
 import { ContextPie, LimitRing } from './ContextMarks';
@@ -121,6 +123,8 @@ export struct ComposerBar {
   @Prop sessionDevices: HostMobileDevice[] = [];
   @Prop pluginMentionGroups: PluginMentionGroupResult[] = [];
   @Prop mentionSearching: boolean = false;
+  @Prop projectIcon: ProjectIcon | undefined = undefined;
+  @Prop projectRepo: boolean = false;
   @State submitting: boolean = false;
   @State editorFocused: boolean = false;
   @State pendingRefs: ContentRefItem[] = [];
@@ -1085,7 +1089,14 @@ export struct ComposerBar {
               this.measure();
             });
             Row({ space: 6 }) {
-              ProjectFolderMark({ markSize: 15 });
+              ProjectIconMark({
+                icon: this.session.scratch === true ? undefined : this.projectIcon,
+                markSize: 15,
+                fallbackKind: this.session.scratch === true ? 'dashed' : 'folder',
+                repo: this.projectRepo,
+                defaultIconTint: this.palette.ink3,
+                palette: this.palette,
+              });
               Text(this.session.projectName)
                 .fontSize(scaledFont(12.5, this.textSizeIndex))
                 .fontWeight(FontWeight.Medium)

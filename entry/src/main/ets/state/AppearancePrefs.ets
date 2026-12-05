@@ -17,6 +17,8 @@ export const APPEARANCE_KEY_PLAN_LIMIT_DISPLAY: string = 'planLimitDisplayMode';
 export const APPEARANCE_KEY_RETURN_TO_SEND: string = 'returnToSend';
 export const APPEARANCE_KEY_RUNNING_SEND_MODE: string = 'runningSendMode';
 export const APPEARANCE_KEY_STAR_RECORD: string = 'githubStar';
+export const APPEARANCE_KEY_HOST_FILTER: string = 'hostFilter';
+export const APPEARANCE_KEY_HOME_BOT_ORDER: string = 'homeBotOrder';
 
 export interface AppearancePreferences {
   theme: string;

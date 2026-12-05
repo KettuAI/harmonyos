@@ -25,6 +25,7 @@ import type {
   SurfaceAccessEntry,
 } from './ThreadRequestModels';
 import type { PullRequestRef, SessionTaskRef } from './WorkflowModels';
+import type { ProjectIcon } from './ProjectIcon';
 
 export type HostConnectionKind = 'direct' | 'relay' | 'offline';
 export type HostPlatform = 'darwin' | 'linux' | 'win32';
@@ -57,10 +58,124 @@ export interface HostSummary {
 
 export interface AgentCapabilities {
   reports?: boolean;
+  listSessions?: boolean;
   rewind?: boolean;
   rewindFiles?: boolean;
   steering?: boolean;
   forkSession?: boolean;
+  forkAtMessage?: boolean;
+  mcpHttp?: boolean;
+}
+
+export interface PlanProgressStep {
+  index: number;
+  text: string;
+}
+
+export interface PlanProgress {
+  done: number;
+  total: number;
+  current?: PlanProgressStep;
+  lastCompleted?: PlanProgressStep;
+}
+
+export interface LastTurnLimit {
+  window: string;
+  label: string;
+  account: string;
+  resetsAt?: number;
+}
+
+export interface LastTurnInfo {
+  reason: string;
+  endedAt: number;
+  workedMs?: number;
+  changedFiles?: number;
+  summary?: string;
+  exitCode?: number;
+  error?: string;
+  limit?: LastTurnLimit;
+}
+
+export type SessionSort = 'activity' | 'created' | 'name' | 'custom' | 'pin';
+
+export type SessionSortGroupKind = 'project' | 'no_project' | 'pinned';
+
+export interface SessionSortGroup {
+  kind: SessionSortGroupKind;
+  projectPath?: string;
+}
+
+export interface ProjectRepository {
+  path: string;
+  name: string;
+  source: string;
+  git: boolean;
+  missing?: boolean;
+}
+
+export interface Project {
+  path: string;
+  name: string;
+  customName?: boolean;
+  icon?: ProjectIcon;
+  folders?: string[];
+  missing: boolean;
+  lastOpenedAt: number;
+  pinnedAt?: number;
+  archivedAt?: number;
+  order?: number;
+  movable: boolean;
+  sessionSort?: SessionSort;
+  sessionOrder?: string[];
+  repositories?: ProjectRepository[];
+  isRepository: boolean;
+}
+
+export interface NoProject {
+  pinnedAt?: number;
+  sessionSort?: SessionSort;
+  sessionOrder?: string[];
+  pinnedSessionSort?: SessionSort;
+  pinnedSessionOrder?: string[];
+  pinnedProjectOrder?: string[];
+}
+
+export const DEFAULT_WORKTREE_BRANCH_TEMPLATE: string = 'kettu/{slug}';
+
+export interface ProjectWorktreeSettings {
+  branchTemplate: string;
+  copy: string[];
+  setup: string | null;
+  waitForSetup: boolean;
+}
+
+export interface ImportableSession {
+  acpSessionId: string;
+  title?: string;
+  updatedAt?: string;
+  updatedTime?: number;
+  imported: boolean;
+  cache?: SessionPromptCache;
+  held?: boolean;
+}
+
+export interface ImportableSessions {
+  sessions: ImportableSession[];
+  nextCursor?: string;
+}
+
+export interface RunningWork {
+  sessionId: string;
+  agentId: string;
+  title?: string;
+  turn: boolean;
+  waiting: number;
+  commands: string[];
+  tasks: string[];
+  subagents: string[];
+  scheduled: number;
+  unnamed: boolean;
 }
 
 export interface GitHubStarState {
@@ -245,6 +360,8 @@ export interface SessionSummary {
   task?: SessionTaskRef;
   pr?: PullRequestRef;
   lastTurnReason?: string;
+  lastTurn?: LastTurnInfo;
+  plan?: PlanProgress;
   bot?: BotSessionRef;
   archivedAt?: number;
 }

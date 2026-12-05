@@ -8,10 +8,11 @@ import { scaledFont } from '../theme/Typography';
 import { agentMarkMedia } from './AgentMark';
 import { KettuIcon } from './KettuIcon';
 
-/** A project's folder in the system's two blues, as the tray and the sidebar draw it. */
+/** A project's folder in the system's two blues, with a white git-branch mark for repos. */
 @Component
 export struct ProjectFolderMark {
   @Prop markSize: number = 15;
+  @Prop repo: boolean = false;
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
@@ -29,6 +30,10 @@ export struct ProjectFolderMark {
         .borderRadius(this.markSize * 0.16)
         .backgroundColor('#45B6FF')
         .offset({ y: this.markSize * 0.2 });
+      if (this.repo) {
+        KettuIcon({ icon: 'branch', iconSize: this.markSize * 0.5, tint: '#FFFFFF' })
+          .offset({ y: this.markSize * 0.14 });
+      }
     }
     .width(this.markSize)
     .height(this.markSize)

@@ -39,6 +39,15 @@ export interface ThemePalette {
   lineSubtle: string;
   lineStrong: string;
   folder: string;
+  projectIconRed: string;
+  projectIconOrange: string;
+  projectIconYellow: string;
+  projectIconGreen: string;
+  projectIconBlue: string;
+  projectIconPurple: string;
+  projectIconPink: string;
+  projectIconSlate: string;
+  searchMark: string;
 
   // Ink fill
   inkFill: string;
@@ -127,6 +136,15 @@ export const LIGHT_PALETTE: ThemePalette = {
   lineSubtle: '#0F000000',
   lineStrong: '#29000000',
   folder: '#47A5F5',
+  projectIconRed: '#CF4237',
+  projectIconOrange: '#D45E16',
+  projectIconYellow: '#B07908',
+  projectIconGreen: '#2A854E',
+  projectIconBlue: '#246FD1',
+  projectIconPurple: '#7A56C4',
+  projectIconPink: '#C44474',
+  projectIconSlate: '#626D7C',
+  searchMark: '#73FACC15',
 
   inkFill: '#1B1C1F',
   onFill: '#FFFFFF',
@@ -209,6 +227,15 @@ export const DARK_PALETTE: ThemePalette = {
   lineSubtle: '#14FFFFFF',
   lineStrong: '#2EFFFFFF',
   folder: '#4AA3F0',
+  projectIconRed: '#F07B72',
+  projectIconOrange: '#F5904C',
+  projectIconYellow: '#E6B84C',
+  projectIconGreen: '#5CC185',
+  projectIconBlue: '#68A6F8',
+  projectIconPurple: '#A98BE8',
+  projectIconPink: '#EB7CA4',
+  projectIconSlate: '#9AA4B2',
+  searchMark: '#4DFACC15',
 
   inkFill: '#ECECEE',
   onFill: '#141416',

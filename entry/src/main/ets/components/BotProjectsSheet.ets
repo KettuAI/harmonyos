@@ -24,6 +24,7 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BotMiniTag } from './BotBadges';
 import { KettuButton } from './KettuControls';
 import { KettuIcon } from './KettuIcon';
+import { ProjectIconMark } from './ProjectIconMark';
 
 interface ComputerSection {
   id: string;
@@ -412,6 +413,14 @@ export struct BotProjectsSheet {
 
                         Column({ space: 2 }) {
                           Row({ space: 6 }) {
+                            ProjectIconMark({
+                              icon: this.store.projectIconFor(section.hostId ?? this.bot.hostId, project.path),
+                              markSize: 14,
+                              fallbackKind: 'folder',
+                              repo: this.store.projectIsRepo(section.hostId ?? this.bot.hostId, project.path),
+                              defaultIconTint: this.palette.folder,
+                              palette: this.palette,
+                            });
                             Text(project.name)
                               .fontSize(scaledFont(14.5, this.store.textSizeIndex))
                               .fontWeight(FontWeight.Medium)

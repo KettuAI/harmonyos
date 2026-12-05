@@ -33,6 +33,9 @@ export struct NewSessionPage {
   @Prop strings: KettuStrings;
   @Prop isDark: boolean = false;
   @Prop topInset: number = 0;
+  @Prop initialHostId: string = '';
+  @Prop initialProjectPath: string = '';
+  @Prop initialNoProject: boolean = false;
   onBack: () => void = () => {};
   onCreated: (id: string) => void = () => {};
   @State browsingFolders: boolean = false;
@@ -58,8 +61,16 @@ export struct NewSessionPage {
   aboutToAppear(): void {
     this.visible = true;
     this.prompt = this.store.newSessionText();
+    if (this.initialNoProject) {
+      this.noProject = true;
+      this.projectPath = null;
+    } else if (this.initialProjectPath.length > 0) {
+      this.noProject = false;
+      this.projectPath = this.initialProjectPath;
+    }
     const owner = this.store.newSessionDraftHost();
-    const selected = this.store.selectedHostId ?? owner ?? this.onlineHosts()[0]?.id;
+    const selected = (this.initialHostId.length > 0 ? this.initialHostId : undefined)
+      ?? this.store.selectedHostId ?? owner ?? this.onlineHosts()[0]?.id;
     if (selected !== undefined) void this.chooseHost(selected);
   }
 
@@ -155,7 +166,7 @@ export struct NewSessionPage {
       if (!this.visible || generation !== this.generation || this.hostId !== id) return;
       this.agents = agents;
       this.agentId = agents[0]?.id ?? '';
-      this.projects = projects;
+      this.projects = projects.filter((p: LiveProject): boolean => !p.missing && p.archivedAt === undefined);
       this.loading = false;
       void this.prepare();
     } catch {

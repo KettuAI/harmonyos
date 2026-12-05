@@ -3,6 +3,7 @@ import type { ArtifactSummary, HostSummary, SessionSummary } from '@kettu/kit';
 import { AgentBubble } from '../components/AgentMark';
 import { ArtifactPreview } from '../components/ArtifactPreview';
 import { KettuIcon } from '../components/KettuIcon';
+import { ProjectIconMark } from '../components/ProjectIconMark';
 import type { AppStore } from '../state/AppStore';
 import { ConversationLookup } from '../state/ConversationLookup';
 import type { ConversationSearch, SearchHit, SearchRoutine } from '../state/LiveSessions';
@@ -358,7 +359,21 @@ export struct GlobalSearchPage {
     if (this.shown('projects') && this.projects.length) {
       SearchHeading({ label: this.label('projects') + '  ' + this.projects.length, tint: this.palette.ink3 });
       ForEach(this.projects.slice(0, this.limit), (p: Project) => {
-        this.Action('folder', p.name, () => { this.remember(); this.project = p; this.scope = 'sessions'; this.change(''); });
+        Row({ space: 10 }) {
+          ProjectIconMark({
+            icon: this.store.projectIconFor(p.host, p.path),
+            markSize: 18,
+            fallbackKind: 'folder',
+            repo: this.store.projectIsRepo(p.host, p.path),
+            defaultIconTint: this.palette.ink2,
+            palette: this.palette,
+          });
+          this.Marked(p.name, 15, this.palette.ink);
+        }
+        .width('100%')
+        .padding({ top: 10, bottom: 10 })
+        .alignItems(VerticalAlign.Center)
+        .onClick(() => { this.remember(); this.project = p; this.scope = 'sessions'; this.change(''); });
       }, (p: Project) => p.key + this.query);
       this.More('projects');
     }
