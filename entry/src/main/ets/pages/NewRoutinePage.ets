@@ -126,7 +126,7 @@ export struct NewRoutinePage {
 
         Text(routineCopy(this.lang).newRoutineTitle)
           .fontSize(16.5)
-          .fontWeight(FontWeight.SemiBold)
+          .fontWeight(600)
           .fontColor(this.palette.ink);
 
         Column().layoutWeight(1);
@@ -137,7 +137,7 @@ export struct NewRoutinePage {
           }
           Text(this.saving ? routineCopy(this.lang).creating : routineCopy(this.lang).create)
             .fontSize(15)
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.canSubmit() ? this.palette.control : this.palette.disabled);
         }
         .onClick((): void => { void this.submit(); });
@@ -164,7 +164,7 @@ export struct NewRoutinePage {
           Column({ space: 8 }) {
             Text(routineCopy(this.lang).sectionBasics)
               .fontSize(12.5)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.ink3)
               .padding({ left: 4 });
 
@@ -202,7 +202,7 @@ export struct NewRoutinePage {
           Column({ space: 8 }) {
             Text(routineCopy(this.lang).sectionSchedule)
               .fontSize(12.5)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.ink3)
               .padding({ left: 4 });
 
@@ -220,7 +220,7 @@ export struct NewRoutinePage {
           Column({ space: 8 }) {
             Text(routineCopy(this.lang).sectionWhere)
               .fontSize(12.5)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.ink3)
               .padding({ left: 4 });
 
@@ -248,7 +248,7 @@ export struct NewRoutinePage {
           Column({ space: 8 }) {
             Text(routineCopy(this.lang).sectionPermissions)
               .fontSize(12.5)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.ink3)
               .padding({ left: 4 });
 
@@ -266,7 +266,7 @@ export struct NewRoutinePage {
           Column({ space: 8 }) {
             Text(routineCopy(this.lang).sectionLimits)
               .fontSize(12.5)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.ink3)
               .padding({ left: 4 });
 

@@ -152,7 +152,7 @@ export struct RoutinesTabView {
               Column({ space: 2 }) {
                 Text(routineCopy(this.lang).problemBannerTitle)
                   .fontSize(13)
-                  .fontWeight(FontWeight.SemiBold)
+                  .fontWeight(600)
                   .fontColor(this.palette.danger);
                 Text(this.activeProblemText())
                   .fontSize(12)
@@ -181,7 +181,7 @@ export struct RoutinesTabView {
               Column({ space: 8 }) {
                 Text(routineCopy(this.lang).sectionOn)
                   .fontSize(12.5)
-                  .fontWeight(FontWeight.SemiBold)
+                  .fontWeight(600)
                   .fontColor(this.palette.ink3)
                   .padding({ left: 4 });
 
@@ -215,7 +215,7 @@ export struct RoutinesTabView {
               Column({ space: 8 }) {
                 Text(routineCopy(this.lang).sectionOff)
                   .fontSize(12.5)
-                  .fontWeight(FontWeight.SemiBold)
+                  .fontWeight(600)
                   .fontColor(this.palette.ink3)
                   .padding({ left: 4 });
 

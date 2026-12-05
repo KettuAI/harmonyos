@@ -331,7 +331,7 @@ export struct RoutineChangeBody {
                 }
                 Text(row.after)
                   .fontSize(13)
-                  .fontWeight(row.danger === true ? FontWeight.SemiBold : FontWeight.Medium)
+                  .fontWeight(row.danger === true ? 600 : 500)
                   .fontColor(row.danger === true ? this.palette.danger : this.palette.ink)
                   .maxLines(2)
                   .textOverflow({ overflow: TextOverflow.Ellipsis });
@@ -443,7 +443,7 @@ export struct RoutineChangeCard {
           });
           Text(routineChangeActionHeading(this.entry.action, this.lang))
             .fontSize(14)
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink)
             .layoutWeight(1);
           if (isFullAccessRoutine(this.entry.routine) && this.entry.action !== 'delete') {
@@ -494,7 +494,7 @@ export struct RoutineChangeCard {
               }
               Text(routineChangeConfirmLabel(this.entry.action, this.lang))
                 .fontSize(13)
-                .fontWeight(FontWeight.SemiBold)
+                .fontWeight(600)
                 .fontColor(this.palette.primaryInk);
             }
           }
@@ -574,7 +574,7 @@ export struct RoutineChangeDock {
             }
             Text(routineChangeConfirmLabel(this.entry.action, this.lang))
               .fontSize(13.5)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.primaryInk);
           }
         }

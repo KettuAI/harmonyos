@@ -344,7 +344,7 @@ export struct NewSessionPage {
         const ovKeys = Object.keys(this.taskPins);
         for (let i = 0; i < ovKeys.length; i++) mergedPins[ovKeys[i]] = this.taskPins[ovKeys[i]];
         const input: TaskStartInput = {
-          projectPath,
+          projectPath: projectPath ?? '',
           workflowId: wf.id,
           text,
           pace: this.taskPace,

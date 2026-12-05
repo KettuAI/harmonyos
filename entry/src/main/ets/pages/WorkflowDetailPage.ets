@@ -208,7 +208,7 @@ export struct WorkflowDetailPage {
             ? workflowEntryShownName(this.entry()!, this.lang)
             : this.workflowId)
             .fontSize(17)
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -332,7 +332,7 @@ export struct WorkflowDetailPage {
 
             Text(workflowApprovalLabel(e.approval, this.lang))
               .fontSize(11.5)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(workflowAwaitsApproval(e) ? this.palette.warning : this.palette.ok)
               .padding({ left: 8, right: 8, top: 3, bottom: 3 })
               .borderRadius(8)
@@ -383,7 +383,7 @@ export struct WorkflowDetailPage {
                 ? workflowCopy(this.lang).approvalChangedBannerTitle
                 : workflowCopy(this.lang).approvalNewBannerTitle)
                 .fontSize(14)
-                .fontWeight(FontWeight.SemiBold)
+                .fontWeight(600)
                 .fontColor(this.palette.warning)
                 .layoutWeight(1);
             }
@@ -406,7 +406,7 @@ export struct WorkflowDetailPage {
                       ? workflowCopy(this.lang).workflowViewChanges
                       : workflowCopy(this.lang).workflowViewFile)
                       .fontSize(13)
-                      .fontWeight(FontWeight.SemiBold)
+                      .fontWeight(600)
                       .fontColor(this.palette.control);
                     if (this.hasApprovedDiff()) {
                       Text(`+${this.diffStats().added} -${this.diffStats().removed}`)
@@ -458,7 +458,7 @@ export struct WorkflowDetailPage {
           Column({ space: 6 }) {
             Text(workflowCopy(this.lang).workflowProblemsSection)
               .fontSize(12.5)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.danger)
               .padding({ left: 4 });
 
@@ -489,7 +489,7 @@ export struct WorkflowDetailPage {
           Column({ space: 8 }) {
             Text(workflowCopy(this.lang).workflowStepsSection)
               .fontSize(12.5)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.ink3)
               .padding({ left: 4 });
 
@@ -503,7 +503,7 @@ export struct WorkflowDetailPage {
                       Stack({ alignContent: Alignment.Center }) {
                         Text(String(idx + 1))
                           .fontSize(11.5)
-                          .fontWeight(FontWeight.SemiBold)
+                          .fontWeight(600)
                           .fontColor(this.palette.ink3);
                       }
                       .width(22)
@@ -556,7 +556,7 @@ export struct WorkflowDetailPage {
           Column({ space: 8 }) {
             Text(workflowCopy(this.lang).workflowToolsSection)
               .fontSize(12.5)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.ink3)
               .padding({ left: 4 });
 
@@ -632,7 +632,7 @@ export struct WorkflowDetailPage {
                 }
                 Text(this.approving ? workflowCopy(this.lang).workflowApproving : workflowCopy(this.lang).workflowApprove)
                   .fontSize(14)
-                  .fontWeight(FontWeight.SemiBold)
+                  .fontWeight(600)
                   .fontColor(this.palette.primaryInk);
               }
             }
@@ -648,7 +648,7 @@ export struct WorkflowDetailPage {
                 KettuIcon({ icon: 'play', iconSize: 14, tint: this.palette.primaryInk });
                 Text(workflowCopy(this.lang).workflowRunNow)
                   .fontSize(14)
-                  .fontWeight(FontWeight.SemiBold)
+                  .fontWeight(600)
                   .fontColor(this.palette.primaryInk);
               }
             }
@@ -689,7 +689,7 @@ export struct WorkflowDetailPage {
         Row({ space: 8 }) {
           Text(this.wfFile?.entry.file ?? this.workflowId)
             .fontSize(15)
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -708,7 +708,7 @@ export struct WorkflowDetailPage {
             Row({ space: 3 }) {
               Text(workflowCopy(this.lang).workflowTabChanges)
                 .fontSize(12.5)
-                .fontWeight(this.yamlTab === 'changes' ? FontWeight.SemiBold : FontWeight.Medium)
+                .fontWeight(this.yamlTab === 'changes' ? 600 : 500)
                 .fontColor(this.yamlTab === 'changes' ? this.palette.ink : this.palette.ink3)
                 .padding({ left: 12, right: 12, top: 6, bottom: 6 })
                 .borderRadius(8)
@@ -717,7 +717,7 @@ export struct WorkflowDetailPage {
 
               Text(workflowCopy(this.lang).workflowTabFullFile)
                 .fontSize(12.5)
-                .fontWeight(this.yamlTab === 'full' ? FontWeight.SemiBold : FontWeight.Medium)
+                .fontWeight(this.yamlTab === 'full' ? 600 : 500)
                 .fontColor(this.yamlTab === 'full' ? this.palette.ink : this.palette.ink3)
                 .padding({ left: 12, right: 12, top: 6, bottom: 6 })
                 .borderRadius(8)
@@ -732,11 +732,11 @@ export struct WorkflowDetailPage {
 
             Text(`+${this.diffStats().added}`)
               .fontSize(12)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.added);
             Text(`-${this.diffStats().removed}`)
               .fontSize(12)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.removed);
           }
           .width('100%')
@@ -812,7 +812,7 @@ export struct WorkflowDetailPage {
               }
               Text(this.approving ? workflowCopy(this.lang).workflowApproving : workflowCopy(this.lang).workflowApprove)
                 .fontSize(14)
-                .fontWeight(FontWeight.SemiBold)
+                .fontWeight(600)
                 .fontColor(this.palette.primaryInk);
             }
           }
@@ -845,7 +845,7 @@ export struct WorkflowDetailPage {
       Column({ space: 12 }) {
         Text(workflowCopy(this.lang).workflowDelete)
           .fontSize(16)
-          .fontWeight(FontWeight.SemiBold)
+          .fontWeight(600)
           .fontColor(this.palette.ink);
         Text(workflowCopy(this.lang).workflowDeleteConfirm)
           .fontSize(13.5)
@@ -862,7 +862,7 @@ export struct WorkflowDetailPage {
           .onClick((): void => { this.confirmRemove = false; });
 
           Button({ type: ButtonType.Normal }) {
-            Text(workflowCopy(this.lang).workflowDelete).fontSize(14).fontWeight(FontWeight.SemiBold).fontColor('#FFFFFF');
+            Text(workflowCopy(this.lang).workflowDelete).fontSize(14).fontWeight(600).fontColor('#FFFFFF');
           }
           .height(38)
           .layoutWeight(1)

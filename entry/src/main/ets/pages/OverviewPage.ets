@@ -164,7 +164,7 @@ export struct OverviewPage {
     const hostId = this.store.selectedHostId;
     const combinedSessions = this.store.sessions.concat(this.store.subSessions);
     const groups = buildHomeGroups(combinedSessions, this.store.tasks, this.store.taskSessions, hostId);
-    const allNodes: HomeNode[] = groups.needsYou.concat(groups.working).concat(groups.recent);
+    const allNodes: HomeNode[] = groups.needsYou.concat(groups.running).concat(groups.recent);
     const overviewRows = buildOverviewRows(allNodes);
     const items: OvItem[] = [];
     const zh = this.strings.language === 'zh-CN';
@@ -199,14 +199,16 @@ export struct OverviewPage {
           agentId: 'workflow',
           agentName: workflowLocaleName(this.store.taskViewFor(row.hostId, t.id), t, this.strings.localeCode),
           phase: bucket === 'needs' ? 'needs_you' : (bucket === 'running' ? 'running' : (bucket === 'stopped' ? 'error' : 'idle')),
-          status: t.status,
+          status: bucket === 'needs'
+            ? 'awaiting_permission'
+            : (bucket === 'running' ? 'running' : (bucket === 'stopped' ? 'failed' : 'ready')),
           attention: bucket === 'needs' ? 'permission' : 'none',
           unread: t.unread,
           pendingRequestCount: bucket === 'needs' ? 1 : 0,
           updatedAt: t.updatedAt,
           startedAt: t.createdAt,
           createdAt: t.createdAt,
-          pinned: t.pinned,
+          pinned: t.pinnedAt !== undefined,
         };
         items.push({
           session: syntheticSession,

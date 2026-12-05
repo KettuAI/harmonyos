@@ -143,7 +143,7 @@ export struct TaskDock {
         KettuIcon({ icon: this.iconFor(item), iconSize: 16, tint: this.tintFor(item) });
         Text(this.stepTitleOf(item.stepId))
           .fontSize(14)
-          .fontWeight(FontWeight.SemiBold)
+          .fontWeight(600)
           .fontColor(this.palette.ink)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -198,7 +198,7 @@ export struct TaskDock {
               .layoutWeight(1);
             Text(workflowCopy(this.lang).reviewOpenDocument)
               .fontSize(12)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.control);
           }
           .width('100%')
@@ -252,7 +252,7 @@ export struct TaskDock {
               }
               Text(workflowCopy(this.lang).reviewApprove)
                 .fontSize(13.5)
-                .fontWeight(FontWeight.SemiBold)
+                .fontWeight(600)
                 .fontColor(this.palette.primaryInk);
             }
           }
@@ -295,7 +295,7 @@ export struct TaskDock {
                 Button({ type: ButtonType.Normal }) {
                   Text(oc.name)
                     .fontSize(13.5)
-                    .fontWeight(idx === 0 ? FontWeight.SemiBold : FontWeight.Medium)
+                    .fontWeight(idx === 0 ? 600 : 500)
                     .fontColor(idx === 0 ? this.palette.primaryInk : this.palette.ink);
                 }
                 .height(36)
@@ -318,7 +318,7 @@ export struct TaskDock {
           Button({ type: ButtonType.Normal }) {
             Text(workflowCopy(this.lang).personRespond)
               .fontSize(13.5)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.primaryInk);
           }
           .height(38)
@@ -341,7 +341,7 @@ export struct TaskDock {
             KettuIcon({ icon: 'arrow-right', iconSize: 14, tint: this.palette.primaryInk });
             Text(workflowCopy(this.lang).askingOpenSession)
               .fontSize(13.5)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.primaryInk);
           }
         }
@@ -377,7 +377,7 @@ export struct TaskDock {
             KettuIcon({ icon: 'refresh', iconSize: 14, tint: this.palette.primaryInk });
             Text(workflowCopy(this.lang).blockedRetry)
               .fontSize(13.5)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.primaryInk);
           }
         }
@@ -414,7 +414,7 @@ export struct TaskDock {
           Button({ type: ButtonType.Normal }) {
             Text(workflowCopy(this.lang).stuckRetry)
               .fontSize(13.5)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.primaryInk);
           }
           .height(38)
@@ -436,7 +436,7 @@ export struct TaskDock {
         Button({ type: ButtonType.Normal }) {
           Text(workflowCopy(this.lang).endMergeOpen)
             .fontSize(13.5)
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.primaryInk);
         }
         .height(38)

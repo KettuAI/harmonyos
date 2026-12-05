@@ -132,12 +132,12 @@ export struct WorktreeSheet {
           Column().layoutWeight(1);
           Text(workflowCopy(this.lang).worktreeTitle)
             .fontSize(16)
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink);
           Column().layoutWeight(1);
           Text(workflowCopy(this.lang).done)
             .fontSize(14.5)
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.canDone() ? this.palette.control : this.palette.disabled)
             .onClick((): void => this.commit());
         }
@@ -147,7 +147,7 @@ export struct WorktreeSheet {
         Row({ space: 4 }) {
           Text(workflowCopy(this.lang).worktreeLocal)
             .fontSize(13.5)
-            .fontWeight(this.mode === 'local' ? FontWeight.SemiBold : FontWeight.Medium)
+            .fontWeight(this.mode === 'local' ? 600 : 500)
             .fontColor(this.mode === 'local' ? this.palette.ink : this.palette.ink3)
             .textAlign(TextAlign.Center)
             .padding({ top: 8, bottom: 8 })
@@ -158,7 +158,7 @@ export struct WorktreeSheet {
 
           Text(workflowCopy(this.lang).worktreeNew)
             .fontSize(13.5)
-            .fontWeight(this.mode === 'worktree' ? FontWeight.SemiBold : FontWeight.Medium)
+            .fontWeight(this.mode === 'worktree' ? 600 : 500)
             .fontColor(this.mode === 'worktree' ? this.palette.ink : this.palette.ink3)
             .textAlign(TextAlign.Center)
             .padding({ top: 8, bottom: 8 })
@@ -193,7 +193,7 @@ export struct WorktreeSheet {
               Column({ space: 6 }) {
                 Text(workflowCopy(this.lang).worktreeBranchName)
                   .fontSize(12.5)
-                  .fontWeight(FontWeight.SemiBold)
+                  .fontWeight(600)
                   .fontColor(this.palette.ink3)
                   .padding({ left: 4 });
 
@@ -226,7 +226,7 @@ export struct WorktreeSheet {
                 Row() {
                   Text(workflowCopy(this.lang).worktreeBasedOn)
                     .fontSize(12.5)
-                    .fontWeight(FontWeight.SemiBold)
+                    .fontWeight(600)
                     .fontColor(this.palette.ink3)
                     .padding({ left: 4 });
                   Column().layoutWeight(1);
@@ -260,7 +260,7 @@ export struct WorktreeSheet {
                             Text(br.name)
                               .fontSize(13.5)
                               .fontFamily('monospace')
-                              .fontWeight(this.baseRef === br.name ? FontWeight.SemiBold : FontWeight.Normal)
+                              .fontWeight(this.baseRef === br.name ? 600 : 400)
                               .fontColor(this.baseRef === br.name ? this.palette.control : this.palette.ink)
                               .maxLines(1)
                               .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -294,7 +294,7 @@ export struct WorktreeSheet {
                             Text(rb.name)
                               .fontSize(13.5)
                               .fontFamily('monospace')
-                              .fontWeight(this.baseRef === rb.name ? FontWeight.SemiBold : FontWeight.Normal)
+                              .fontWeight(this.baseRef === rb.name ? 600 : 400)
                               .fontColor(this.baseRef === rb.name ? this.palette.control : this.palette.ink2)
                               .maxLines(1)
                               .textOverflow({ overflow: TextOverflow.Ellipsis })

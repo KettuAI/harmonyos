@@ -120,7 +120,7 @@ export struct StepPickSheet {
           Column({ space: 1 }) {
             Text(workflowCopy(this.lang).pickStepTitle)
               .fontSize(15.5)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.ink);
             if (this.stepTitle.length > 0) {
               Text(this.stepTitle)
@@ -133,7 +133,7 @@ export struct StepPickSheet {
           Column().layoutWeight(1);
           Text(workflowCopy(this.lang).done)
             .fontSize(14.5)
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.control)
             .onClick((): void => this.commit());
         }
@@ -148,7 +148,7 @@ export struct StepPickSheet {
               Column({ space: 2 }) {
                 Text(workflowCopy(this.lang).pickAuto)
                   .fontSize(14.5)
-                  .fontWeight(FontWeight.SemiBold)
+                  .fontWeight(600)
                   .fontColor(this.palette.ink);
                 Text(workflowCopy(this.lang).pickAutoDetail)
                   .fontSize(12)
@@ -183,7 +183,7 @@ export struct StepPickSheet {
                   Row({ space: 8 }) {
                     Text(ag.name)
                       .fontSize(14.5)
-                      .fontWeight(FontWeight.SemiBold)
+                      .fontWeight(600)
                       .fontColor(this.palette.ink)
                       .layoutWeight(1);
 
@@ -209,11 +209,10 @@ export struct StepPickSheet {
                       ForEach(
                         this.modelChoicesFor(ag.id),
                         (mc: ConfigChoice) => {
-                          Text(mc.label)
+                          Text(mc.name)
                             .fontSize(12.5)
                             .fontWeight(this.selectedAgentId === ag.id && this.selectedModel === mc.value
-                              ? FontWeight.SemiBold
-                              : FontWeight.Medium)
+                              ? 600 : 500)
                             .fontColor(this.selectedAgentId === ag.id && this.selectedModel === mc.value
                               ? this.palette.primaryInk
                               : this.palette.ink2)
@@ -242,7 +241,7 @@ export struct StepPickSheet {
                       Flex({ wrap: FlexWrap.Wrap }) {
                         Text(workflowCopy(this.lang).pickDefault)
                           .fontSize(12)
-                          .fontWeight(this.selectedEffort.length === 0 ? FontWeight.SemiBold : FontWeight.Medium)
+                          .fontWeight(this.selectedEffort.length === 0 ? 600 : 500)
                           .fontColor(this.selectedEffort.length === 0 ? this.palette.control : this.palette.ink2)
                           .padding({ left: 9, right: 9, top: 5, bottom: 5 })
                           .margin({ right: 6, bottom: 6 })
@@ -253,9 +252,9 @@ export struct StepPickSheet {
                         ForEach(
                           this.effortChoicesFor(ag.id, this.selectedModel),
                           (ec: ConfigChoice) => {
-                            Text(ec.label)
+                            Text(ec.name)
                               .fontSize(12)
-                              .fontWeight(this.selectedEffort === ec.value ? FontWeight.SemiBold : FontWeight.Medium)
+                              .fontWeight(this.selectedEffort === ec.value ? 600 : 500)
                               .fontColor(this.selectedEffort === ec.value ? this.palette.control : this.palette.ink2)
                               .padding({ left: 9, right: 9, top: 5, bottom: 5 })
                               .margin({ right: 6, bottom: 6 })

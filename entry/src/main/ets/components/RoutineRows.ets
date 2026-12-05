@@ -98,7 +98,7 @@ export struct RoutineRow {
           Row({ space: 6 }) {
             Text(this.routine.name.length > 0 ? this.routine.name : this.routine.id)
               .fontSize(15)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.routine.enabled ? this.palette.ink : this.palette.ink3)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -150,7 +150,7 @@ export struct RoutineRow {
               KettuIcon({ icon: 'arrow-right', iconSize: 13, tint: this.palette.primaryInk });
               Text(routineCopy(this.lang).openRun)
                 .fontSize(12.5)
-                .fontWeight(FontWeight.SemiBold)
+                .fontWeight(600)
                 .fontColor(this.palette.primaryInk);
             }
           }
@@ -235,7 +235,7 @@ export struct RoutinesEmptyState {
 
         Text(this.hasOnlineHost ? routineCopy(this.lang).emptyHeadline : routineCopy(this.lang).noComputerTitle)
           .fontSize(17)
-          .fontWeight(FontWeight.SemiBold)
+          .fontWeight(600)
           .fontColor(this.palette.ink)
           .textAlign(TextAlign.Center);
 
@@ -252,7 +252,7 @@ export struct RoutinesEmptyState {
               KettuIcon({ icon: 'plus', iconSize: 15, tint: this.palette.primaryInk });
               Text(routineCopy(this.lang).emptyAction)
                 .fontSize(14)
-                .fontWeight(FontWeight.SemiBold)
+                .fontWeight(600)
                 .fontColor(this.palette.primaryInk);
             }
           }
@@ -274,7 +274,7 @@ export struct RoutinesEmptyState {
         Column({ space: 8 }) {
           Text(routineCopy(this.lang).emptyTemplateHeading)
             .fontSize(12.5)
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink3)
             .padding({ left: 4 });
 
@@ -285,7 +285,7 @@ export struct RoutinesEmptyState {
                 Column({ space: 3 }) {
                   Text(tpl.name)
                     .fontSize(14.5)
-                    .fontWeight(FontWeight.SemiBold)
+                    .fontWeight(600)
                     .fontColor(this.palette.ink);
                   Text(tpl.prompt)
                     .fontSize(12.5)

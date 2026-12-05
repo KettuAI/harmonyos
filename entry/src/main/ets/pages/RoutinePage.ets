@@ -70,7 +70,7 @@ export struct RoutineRunBanner {
         Column({ space: 1 }) {
           Text(this.routineName.length > 0 ? this.routineName : this.routineRef.routineId)
             .fontSize(13.5)
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis });
@@ -278,7 +278,7 @@ export struct RoutinePage {
 
           Text(this.routine()?.name ?? routineCopy(this.lang).routinesTitle)
             .fontSize(17)
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -388,7 +388,7 @@ export struct RoutinePage {
             Column({ space: 2 }) {
               Text(routineRowStatusLabel(rt, this.lang))
                 .fontSize(14.5)
-                .fontWeight(FontWeight.SemiBold)
+                .fontWeight(600)
                 .fontColor(routineRowStatus(rt).kind === 'waiting' ? this.palette.fox : this.palette.ink);
               Text(formatRoutineSchedule(rt.trigger.schedule, this.lang))
                 .fontSize(12.5)
@@ -419,7 +419,7 @@ export struct RoutinePage {
                 }
                 Text(this.runningNow ? routineCopy(this.lang).starting : routineCopy(this.lang).runNow)
                   .fontSize(13.5)
-                  .fontWeight(FontWeight.SemiBold)
+                  .fontWeight(600)
                   .fontColor(this.palette.primaryInk);
               }
             }
@@ -476,13 +476,13 @@ export struct RoutinePage {
           Row() {
             Text(routineCopy(this.lang).sectionBasics)
               .fontSize(12.5)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.ink3);
             Column().layoutWeight(1);
             if (this.nameDirty || this.promptDirty) {
               Text(routineCopy(this.lang).save)
                 .fontSize(13)
-                .fontWeight(FontWeight.SemiBold)
+                .fontWeight(600)
                 .fontColor(this.palette.control)
                 .onClick((): void => { void this.saveNameAndPrompt(); });
             }
@@ -532,7 +532,7 @@ export struct RoutinePage {
         Column({ space: 8 }) {
           Text(routineCopy(this.lang).sectionSchedule)
             .fontSize(12.5)
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink3)
             .padding({ left: 4 });
 
@@ -563,7 +563,7 @@ export struct RoutinePage {
         Column({ space: 8 }) {
           Text(routineCopy(this.lang).sectionWhere)
             .fontSize(12.5)
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink3)
             .padding({ left: 4 });
 
@@ -594,7 +594,7 @@ export struct RoutinePage {
         Column({ space: 8 }) {
           Text(routineCopy(this.lang).sectionPermissions)
             .fontSize(12.5)
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink3)
             .padding({ left: 4 });
 
@@ -615,7 +615,7 @@ export struct RoutinePage {
         Column({ space: 8 }) {
           Text(routineCopy(this.lang).sectionLimits)
             .fontSize(12.5)
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink3)
             .padding({ left: 4 });
 
@@ -637,7 +637,7 @@ export struct RoutinePage {
           Row() {
             Text(routineCopy(this.lang).sectionRuns)
               .fontSize(12.5)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.ink3);
             Column().layoutWeight(1);
             if (this.loadingRuns) {
@@ -670,7 +670,7 @@ export struct RoutinePage {
                         Row({ space: 6 }) {
                           Text(routineRunStatusLabel(run.status, this.lang))
                             .fontSize(13.5)
-                            .fontWeight(FontWeight.SemiBold)
+                            .fontWeight(600)
                             .fontColor(this.runStatusColor(run.status));
                           Text(run.trigger === 'manual'
                             ? routineCopy(this.lang).runTriggerManual
@@ -794,12 +794,12 @@ export struct RoutinePage {
           Column().layoutWeight(1);
           Text(routineCopy(this.lang).schedEditTitle)
             .fontSize(16)
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink);
           Column().layoutWeight(1);
           Text(routineCopy(this.lang).save)
             .fontSize(14.5)
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(scheduleProblem(this.draftSchedule, Date.now()) === undefined ? this.palette.control : this.palette.disabled)
             .onClick((): void => {
               if (scheduleProblem(this.draftSchedule, Date.now()) !== undefined) return;
@@ -843,7 +843,7 @@ export struct RoutinePage {
       Column({ space: 12 }) {
         Text(routineCopy(this.lang).deleteConfirmTitle)
           .fontSize(16)
-          .fontWeight(FontWeight.SemiBold)
+          .fontWeight(600)
           .fontColor(this.palette.ink);
         Text(routineCopy(this.lang).deleteConfirmBody)
           .fontSize(13.5)
@@ -864,7 +864,7 @@ export struct RoutinePage {
           Button({ type: ButtonType.Normal }) {
             Text(this.deleting ? routineCopy(this.lang).deleting : routineCopy(this.lang).delete)
               .fontSize(14)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor('#FFFFFF');
           }
           .height(38)

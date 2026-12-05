@@ -436,7 +436,7 @@ export struct TaskFlowchart {
         this.StepStateIcon(node.id);
         Text(this.stepTitleOf(node.id))
           .fontSize(13.5)
-          .fontWeight(FontWeight.SemiBold)
+          .fontWeight(600)
           .fontColor(this.palette.ink)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -445,7 +445,7 @@ export struct TaskFlowchart {
         if (this.roundCountOf(node.id) > 1) {
           Text(`×${this.roundCountOf(node.id)}`)
             .fontSize(10.5)
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink3)
             .padding({ left: 5, right: 5, top: 1, bottom: 1 })
             .borderRadius(6)

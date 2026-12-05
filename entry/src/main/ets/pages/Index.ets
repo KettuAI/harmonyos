@@ -918,7 +918,7 @@ struct Index {
         onOpenTask: (hId: string, tId: string): void => this.openTask(hId, tId),
         onOpenDocument: (hId: string, artId: string, title: string): void =>
           this.openTaskDocument(hId, '', artId, 1, title, ''),
-        onOpenLink: (url: string): void => askLinkConfirmation(url),
+        onOpenLink: (url: string): void => { askLinkConfirmation(url); },
       });
     } else if (route.kind === 'bots_list') {
       Column() {
@@ -934,7 +934,7 @@ struct Index {
 
           Text(this.strings().tabBots)
             .fontSize(17)
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette().ink)
             .layoutWeight(1);
 
@@ -1016,7 +1016,7 @@ struct Index {
         onOpenSession: (sid: string): void => this.openSessionInStack(sid),
         onOpenDocument: (hId: string, tId: string, artId: string, ver: number, title: string, revId: string): void =>
           this.openTaskDocument(hId, tId, artId, ver, title, revId),
-        onOpenLink: (url: string): void => askLinkConfirmation(url),
+        onOpenLink: (url: string): void => { askLinkConfirmation(url); },
       });
     } else if (route.kind === 'task_document') {
       TaskDocumentScreen({

@@ -1960,11 +1960,10 @@ export class AppStore {
     const client = this.clients.get(hostId);
     if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
     const meta = await client.call(client.wire.readArtifact(artifactId, version));
-    const files = meta.artifactContent?.files ?? [];
-    const docEntry = files.find((f: string): boolean => f === 'document.md' || f.endsWith('.md')) ?? 'document.md';
-    const isDoc = files.includes('document.md') || files.some((f: string): boolean => f.endsWith('.md'));
-    if (!isDoc) return null;
-    const fileRes = await client.call(client.wire.artifactFile(artifactId, version, docEntry));
+    const files: ArtifactFile[] = meta.artifactContent?.files ?? [];
+    const docEntry = files.find((f: ArtifactFile): boolean => f.path === 'document.md' || f.path.endsWith('.md'));
+    if (docEntry === undefined) return null;
+    const fileRes = await client.call(client.wire.artifactFile(artifactId, version, docEntry.path));
     const b64 = fileRes.artifactBytes ?? '';
     if (b64.length === 0) return '';
     try {

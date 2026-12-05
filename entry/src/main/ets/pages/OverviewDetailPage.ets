@@ -61,7 +61,7 @@ export struct OverviewDetailPage {
     const combined = this.store.sessions.concat(this.store.subSessions);
     const groups = buildHomeGroups(combined, this.store.tasks, this.store.taskSessions, null);
     const allNodes: HomeNode[] = groups.needsYou
-      .concat(groups.working)
+      .concat(groups.running)
       .concat(groups.recent);
     const rows = buildOverviewRows(allNodes);
     return rows.find((r: OverviewRowModel): boolean => r.id === this.rowId);
@@ -129,7 +129,7 @@ export struct OverviewDetailPage {
 
           Text(workflowCopy(this.lang).overviewTitle)
             .fontSize(17)
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink)
             .layoutWeight(1);
         }
@@ -182,7 +182,7 @@ export struct OverviewDetailPage {
             }
             Text(this.stateBadgeLabel(row.state))
               .fontSize(12)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.stateTint(row.state));
           }
           .padding({ left: 9, right: 9, top: 4, bottom: 4 })
@@ -221,7 +221,7 @@ export struct OverviewDetailPage {
           Column({ space: 8 }) {
             Text(workflowCopy(this.lang).overviewToTake)
               .fontSize(12.5)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.ink3)
               .padding({ left: 4 });
 
@@ -287,7 +287,7 @@ export struct OverviewDetailPage {
               ? workflowCopy(this.lang).overviewSteps
               : workflowCopy(this.lang).overviewPlan)
               .fontSize(12.5)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.ink3)
               .padding({ left: 4 });
 
@@ -306,7 +306,7 @@ export struct OverviewDetailPage {
                       Column({ space: 1 }) {
                         Text(st.name.length > 0 ? st.name : `${workflowCopy(this.lang).overviewSteps} ${idx + 1}`)
                           .fontSize(13.5)
-                          .fontWeight(st.look === 'running' || st.look === 'you' ? FontWeight.SemiBold : FontWeight.Normal)
+                          .fontWeight(st.look === 'running' || st.look === 'you' ? 600 : 400)
                           .fontColor(this.palette.ink)
                           .maxLines(2)
                           .textOverflow({ overflow: TextOverflow.Ellipsis });
@@ -343,7 +343,7 @@ export struct OverviewDetailPage {
           Column({ space: 8 }) {
             Text(workflowCopy(this.lang).overviewSubsessions)
               .fontSize(12.5)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.ink3)
               .padding({ left: 4 });
 
@@ -432,7 +432,7 @@ export struct OverviewDetailPage {
                 ? workflowCopy(this.lang).overviewOpenTask
                 : workflowCopy(this.lang).overviewOpenSession)
                 .fontSize(14.5)
-                .fontWeight(FontWeight.SemiBold)
+                .fontWeight(600)
                 .fontColor(this.palette.primaryInk);
             }
           }

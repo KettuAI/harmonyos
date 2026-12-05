@@ -600,22 +600,26 @@ export function routineRowStatusLabel(routine: Routine, lang: AppLanguage, nowMs
     return lang === 'zh-CN' ? '排队中…' : 'Queued…';
   }
   if (st.kind === 'paused') {
-    if (st.resetsAt !== undefined && st.resetsAt > nowMs) {
+    const resetsAt = routine.pause?.resetsAt;
+    if (resetsAt !== undefined && resetsAt > nowMs) {
       return lang === 'zh-CN'
-        ? `额度暂停 · ${formatRoutineDateTime(st.resetsAt, lang, nowMs)} 恢复`
-        : `Paused · resets ${formatRoutineDateTime(st.resetsAt, lang, nowMs)}`;
+        ? `额度暂停 · ${formatRoutineDateTime(resetsAt, lang, nowMs)} 恢复`
+        : `Paused · resets ${formatRoutineDateTime(resetsAt, lang, nowMs)}`;
     }
     return lang === 'zh-CN' ? '因额度暂停' : 'Paused on usage limit';
   }
-  if (st.kind === 'off') {
+  if (!routine.enabled) {
     return lang === 'zh-CN' ? '已关闭' : 'Off';
   }
   if (st.kind === 'failed') {
-    return lang === 'zh-CN'
-      ? `上次失败 · ${formatRoutineAgo(st.at, lang, nowMs)}`
-      : `Last run failed · ${formatRoutineAgo(st.at, lang, nowMs)}`;
+    if (st.at !== undefined) {
+      return lang === 'zh-CN'
+        ? `上次失败 · ${formatRoutineAgo(st.at, lang, nowMs)}`
+        : `Last run failed · ${formatRoutineAgo(st.at, lang, nowMs)}`;
+    }
+    return lang === 'zh-CN' ? '上次失败' : 'Last run failed';
   }
-  if (st.kind === 'next') {
+  if (st.kind === 'next' && st.at !== undefined) {
     return lang === 'zh-CN'
       ? `下次 ${formatRoutineDateTime(st.at, lang, nowMs)}`
       : `Next ${formatRoutineDateTime(st.at, lang, nowMs)}`;

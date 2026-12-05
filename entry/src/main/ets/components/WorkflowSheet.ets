@@ -55,7 +55,7 @@ export struct WorkflowSheet {
         Row() {
           Text(workflowCopy(this.lang).workflowPickerTitle)
             .fontSize(16)
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink)
             .layoutWeight(1);
           if (this.onOpenLibrary !== undefined) {
@@ -86,7 +86,7 @@ export struct WorkflowSheet {
               Column({ space: 2 }) {
                 Text(workflowCopy(this.lang).workflowPickerChat)
                   .fontSize(14.5)
-                  .fontWeight(FontWeight.SemiBold)
+                  .fontWeight(600)
                   .fontColor(this.palette.ink);
                 Text(workflowCopy(this.lang).workflowPickerChatDetail)
                   .fontSize(12)
@@ -128,7 +128,7 @@ export struct WorkflowSheet {
                   Column({ space: 2 }) {
                     Text(workflowEntryShownName(wf, this.lang))
                       .fontSize(14.5)
-                      .fontWeight(FontWeight.SemiBold)
+                      .fontWeight(600)
                       .fontColor(this.palette.ink)
                       .maxLines(1)
                       .textOverflow({ overflow: TextOverflow.Ellipsis });
@@ -223,7 +223,7 @@ export struct TaskStepsCard {
         Column({ space: 2 }) {
           Text(workflowEntryShownName(this.workflow, this.lang))
             .fontSize(15)
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis });
@@ -261,7 +261,7 @@ export struct TaskStepsCard {
           (p: WorkflowPace) => {
             Text(paceLabel(p, this.lang))
               .fontSize(12.5)
-              .fontWeight(this.pace === p ? FontWeight.SemiBold : FontWeight.Medium)
+              .fontWeight(this.pace === p ? 600 : 500)
               .fontColor(this.pace === p ? this.palette.ink : this.palette.ink3)
               .textAlign(TextAlign.Center)
               .padding({ top: 6, bottom: 6 })
@@ -284,7 +284,7 @@ export struct TaskStepsCard {
       Column({ space: 6 }) {
         Text(workflowCopy(this.lang).taskStepsHeading)
           .fontSize(12)
-          .fontWeight(FontWeight.SemiBold)
+          .fontWeight(600)
           .fontColor(this.palette.ink3);
 
         Column({ space: 0 }) {
@@ -296,7 +296,7 @@ export struct TaskStepsCard {
                 Row({ space: 8 }) {
                   Text(String(idx + 1))
                     .fontSize(11.5)
-                    .fontWeight(FontWeight.SemiBold)
+                    .fontWeight(600)
                     .fontColor(this.palette.ink3)
                     .width(18)
                     .textAlign(TextAlign.Center);

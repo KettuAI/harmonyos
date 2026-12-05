@@ -72,7 +72,7 @@ export struct AgentGuide {
         Column({ space: 2 }) {
           Text(workflowCopy(this.lang).agentGuideTitle)
             .fontSize(15)
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink);
           Text(workflowCopy(this.lang).agentGuideDetail)
             .fontSize(12.5)
@@ -129,7 +129,7 @@ export struct AgentGuide {
                         ? workflowCopy(this.lang).agentGuideInstalling
                         : workflowCopy(this.lang).agentGuideInstall)
                         .fontSize(12.5)
-                        .fontWeight(FontWeight.SemiBold)
+                        .fontWeight(600)
                         .fontColor(this.palette.primaryInk);
                     }
                   }

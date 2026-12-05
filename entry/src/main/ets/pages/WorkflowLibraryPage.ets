@@ -146,7 +146,7 @@ export struct WorkflowLibraryPage {
 
           Text(workflowCopy(this.lang).workflowsTitle)
             .fontSize(17)
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink)
             .layoutWeight(1);
 
@@ -179,7 +179,7 @@ export struct WorkflowLibraryPage {
                 (h: HostSummary) => {
                   Text(h.name)
                     .fontSize(12.5)
-                    .fontWeight(h.id === this.hostId ? FontWeight.SemiBold : FontWeight.Medium)
+                    .fontWeight(h.id === this.hostId ? 600 : 500)
                     .fontColor(h.id === this.hostId ? this.palette.primaryInk : this.palette.ink2)
                     .padding({ left: 11, right: 11, top: 6, bottom: 6 })
                     .borderRadius(14)
@@ -238,7 +238,7 @@ export struct WorkflowLibraryPage {
 
                   Text(workflowCopy(this.lang).workflowsEmptyTitle)
                     .fontSize(16)
-                    .fontWeight(FontWeight.SemiBold)
+                    .fontWeight(600)
                     .fontColor(this.palette.ink);
 
                   Text(workflowCopy(this.lang).workflowsEmptyDetail)
@@ -258,7 +258,7 @@ export struct WorkflowLibraryPage {
                     Column({ space: 8 }) {
                       Text(workflowGroupLabel(grp.group, this.lang))
                         .fontSize(12.5)
-                        .fontWeight(FontWeight.SemiBold)
+                        .fontWeight(600)
                         .fontColor(this.palette.ink3)
                         .padding({ left: 4 });
 
@@ -324,7 +324,7 @@ export struct WorkflowLibraryPage {
         Row({ space: 6 }) {
           Text(workflowEntryShownName(wf, this.lang))
             .fontSize(15)
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -333,7 +333,7 @@ export struct WorkflowLibraryPage {
           if (workflowAwaitsApproval(wf)) {
             Text(workflowApprovalLabel(wf.approval, this.lang))
               .fontSize(11)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.warning)
               .padding({ left: 6, right: 6, top: 2, bottom: 2 })
               .borderRadius(7)
@@ -406,7 +406,7 @@ export struct WorkflowLibraryPage {
           Column().layoutWeight(1);
           Text(workflowCopy(this.lang).workflowsAddTitle)
             .fontSize(16)
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink);
           Column().layoutWeight(1);
           Row({ space: 5 }) {
@@ -415,7 +415,7 @@ export struct WorkflowLibraryPage {
             }
             Text(workflowCopy(this.lang).workflowsAddSubmit)
               .fontSize(14.5)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.canSubmitAdd() ? this.palette.control : this.palette.disabled);
           }
           .onClick((): void => { void this.submitAdd(); });
@@ -426,7 +426,7 @@ export struct WorkflowLibraryPage {
         Row({ space: 4 }) {
           Text(workflowCopy(this.lang).workflowsAddUrlTab)
             .fontSize(13)
-            .fontWeight(this.addMode === 'url' ? FontWeight.SemiBold : FontWeight.Medium)
+            .fontWeight(this.addMode === 'url' ? 600 : 500)
             .fontColor(this.addMode === 'url' ? this.palette.ink : this.palette.ink3)
             .textAlign(TextAlign.Center)
             .padding({ top: 7, bottom: 7 })
@@ -437,7 +437,7 @@ export struct WorkflowLibraryPage {
 
           Text(workflowCopy(this.lang).workflowsAddYamlTab)
             .fontSize(13)
-            .fontWeight(this.addMode === 'yaml' ? FontWeight.SemiBold : FontWeight.Medium)
+            .fontWeight(this.addMode === 'yaml' ? 600 : 500)
             .fontColor(this.addMode === 'yaml' ? this.palette.ink : this.palette.ink3)
             .textAlign(TextAlign.Center)
             .padding({ top: 7, bottom: 7 })

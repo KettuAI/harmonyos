@@ -116,7 +116,7 @@ export struct TaskTimeline {
             Row({ space: 8 }) {
               Text(workflowCopy(this.lang).requirementTitle)
                 .fontSize(12)
-                .fontWeight(FontWeight.SemiBold)
+                .fontWeight(600)
                 .fontColor(this.palette.ink3)
                 .layoutWeight(1);
 
@@ -183,7 +183,7 @@ export struct TaskTimeline {
 
                 Text(this.stepTitleOf(round.stepId))
                   .fontSize(14.5)
-                  .fontWeight(FontWeight.SemiBold)
+                  .fontWeight(600)
                   .fontColor(this.palette.ink)
                   .maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -313,7 +313,7 @@ export struct TaskTimeline {
           Column({ space: 8 }) {
             Text(workflowCopy(this.lang).deliverablesTitle)
               .fontSize(12.5)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.ink3)
               .padding({ left: 4 });
 

@@ -38,28 +38,28 @@ export struct TaskDeliverablesList {
 
   private titleOf(item: TaskDeliverable): string {
     if (item.kind === 'pull_request') {
-      const parsed = parseGitHubPrUrl(item.url);
-      if (parsed !== undefined) return `${parsed.repo} #${parsed.number}`;
-      return item.url;
+      const url = item.url ?? '';
+      const parsed = url.length > 0 ? parseGitHubPrUrl(url) : null;
+      if (parsed !== null) return `${parsed.repo} #${parsed.number}`;
+      return url.length > 0 ? url : (item.title ?? '');
     }
-    if (item.kind === 'document') return item.title;
-    return item.title;
+    return item.title ?? item.path ?? item.url ?? '';
   }
 
   private subtitleOf(item: TaskDeliverable): string {
     const c = workflowCopy(this.lang);
     if (item.kind === 'pull_request') return c.deliverablePullRequest;
-    if (item.kind === 'document') return `${c.deliverableDocument} · v${item.version}`;
-    if (item.kind === 'file') return item.detail ?? item.path;
-    return item.detail ?? item.url;
+    if (item.kind === 'document') return `${c.deliverableDocument} · v${item.version ?? 1}`;
+    if (item.kind === 'file') return item.detail ?? item.path ?? '';
+    return item.detail ?? item.url ?? '';
   }
 
   private handleTap(item: TaskDeliverable): void {
-    if (item.kind === 'document' && this.onOpenDocument !== undefined) {
-      this.onOpenDocument(item.artifactId, item.version, item.title);
-    } else if ((item.kind === 'pull_request' || item.kind === 'link') && this.onOpenLink !== undefined) {
+    if (item.kind === 'document' && this.onOpenDocument !== undefined && item.artifactId !== undefined) {
+      this.onOpenDocument(item.artifactId, item.version ?? 1, item.title ?? '');
+    } else if ((item.kind === 'pull_request' || item.kind === 'link') && this.onOpenLink !== undefined && item.url !== undefined) {
       this.onOpenLink(item.url);
-    } else if (item.kind === 'file' && this.onOpenFile !== undefined) {
+    } else if (item.kind === 'file' && this.onOpenFile !== undefined && item.path !== undefined) {
       this.onOpenFile(item.path);
     }
   }
@@ -160,7 +160,7 @@ export struct TaskDeliveryBlock {
         Column({ space: 1 }) {
           Text(this.entry.title.length > 0 ? this.entry.title : this.statusTitle())
             .fontSize(14)
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink)
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis });
@@ -195,7 +195,7 @@ export struct TaskDeliveryBlock {
               KettuIcon({ icon: 'flowchart', iconSize: 13, tint: this.palette.control });
               Text(workflowCopy(this.lang).deliveryOpenTask)
                 .fontSize(12.5)
-                .fontWeight(FontWeight.SemiBold)
+                .fontWeight(600)
                 .fontColor(this.palette.control);
             }
           }

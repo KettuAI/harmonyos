@@ -43,7 +43,7 @@ const SCOPE_LEVELS: PermissionScopeLevel[] = ['read', 'edit', 'commands'];
 
 export function optionValue(options: RoutineOption[], id: string): string {
   for (let i = 0; i < options.length; i++) {
-    if (options[i].id === id) return options[i].value;
+    if (options[i].id === id) return String(options[i].value);
   }
   return '';
 }
@@ -127,7 +127,7 @@ export struct RoutineWhereRows {
   private choiceLabel(cfg: SessionConfig, rawVal: string): string {
     if (rawVal.length === 0) return routineCopy(this.lang).fieldDefault;
     const found = cfg.choices.find((ch: ConfigChoice): boolean => ch.value === rawVal);
-    return found !== undefined ? found.label : rawVal;
+    return found !== undefined ? found.name : rawVal;
   }
 
   private emit(nextHost: string, nextProj: string | null, nextAgent: string, nextOpts: RoutineOption[]): void {
@@ -178,7 +178,7 @@ export struct RoutineWhereRows {
                 Row({ space: 10 }) {
                   Text(host.name)
                     .fontSize(13.5)
-                    .fontWeight(host.id === this.hostId ? FontWeight.SemiBold : FontWeight.Normal)
+                    .fontWeight(host.id === this.hostId ? 600 : 400)
                     .fontColor(host.id === this.hostId ? this.palette.control : this.palette.ink)
                     .layoutWeight(1);
                   if (host.id === this.hostId) {
@@ -210,7 +210,7 @@ export struct RoutineWhereRows {
           icon: this.selectedProject()?.icon,
           markSize: 16,
           fallbackKind: this.projectPath === null ? 'dashed' : 'folder',
-          repo: this.selectedProject()?.isGitRepo === true,
+          repo: this.selectedProject()?.isRepository === true,
           palette: this.palette,
         });
         Text(routineCopy(this.lang).fieldProject)
@@ -243,7 +243,7 @@ export struct RoutineWhereRows {
             });
             Text(routineCopy(this.lang).fieldNoProject)
               .fontSize(13.5)
-              .fontWeight(this.projectPath === null ? FontWeight.SemiBold : FontWeight.Normal)
+              .fontWeight(this.projectPath === null ? 600 : 400)
               .fontColor(this.projectPath === null ? this.palette.control : this.palette.ink)
               .layoutWeight(1);
             if (this.projectPath === null) {
@@ -265,12 +265,12 @@ export struct RoutineWhereRows {
                   icon: proj.icon,
                   markSize: 15,
                   fallbackKind: 'folder',
-                  repo: proj.isGitRepo === true,
+                  repo: proj.isRepository === true,
                   palette: this.palette,
                 });
                 Text(proj.name)
                   .fontSize(13.5)
-                  .fontWeight(this.projectPath === proj.path ? FontWeight.SemiBold : FontWeight.Normal)
+                  .fontWeight(this.projectPath === proj.path ? 600 : 400)
                   .fontColor(this.projectPath === proj.path ? this.palette.control : this.palette.ink)
                   .maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -324,7 +324,7 @@ export struct RoutineWhereRows {
               Row({ space: 10 }) {
                 Text(ag.name)
                   .fontSize(13.5)
-                  .fontWeight(ag.id === this.agentId ? FontWeight.SemiBold : FontWeight.Normal)
+                  .fontWeight(ag.id === this.agentId ? 600 : 400)
                   .fontColor(ag.id === this.agentId ? this.palette.control : this.palette.ink)
                   .layoutWeight(1);
                 if (ag.id === this.agentId) {
@@ -415,7 +415,7 @@ export struct RoutineWhereRows {
       Row({ space: 10 }) {
         Text(routineCopy(this.lang).fieldDefault)
           .fontSize(13.5)
-          .fontWeight(optionValue(this.options, cfg.id).length === 0 ? FontWeight.SemiBold : FontWeight.Normal)
+          .fontWeight(optionValue(this.options, cfg.id).length === 0 ? 600 : 400)
           .fontColor(optionValue(this.options, cfg.id).length === 0 ? this.palette.control : this.palette.ink)
           .layoutWeight(1);
         if (optionValue(this.options, cfg.id).length === 0) {
@@ -434,9 +434,9 @@ export struct RoutineWhereRows {
         cfg.choices,
         (ch: ConfigChoice) => {
           Row({ space: 10 }) {
-            Text(ch.label)
+            Text(ch.name)
               .fontSize(13.5)
-              .fontWeight(optionValue(this.options, cfg.id) === ch.value ? FontWeight.SemiBold : FontWeight.Normal)
+              .fontWeight(optionValue(this.options, cfg.id) === ch.value ? 600 : 400)
               .fontColor(optionValue(this.options, cfg.id) === ch.value ? this.palette.control : this.palette.ink)
               .layoutWeight(1);
             if (optionValue(this.options, cfg.id) === ch.value) {
@@ -573,7 +573,7 @@ export struct RoutineTimeLimitRow {
         (preset: number) => {
           Text(formatTimeLimitMinutes(preset, this.lang))
             .fontSize(12.5)
-            .fontWeight(this.minutes === preset ? FontWeight.SemiBold : FontWeight.Medium)
+            .fontWeight(this.minutes === preset ? 600 : 500)
             .fontColor(this.minutes === preset ? this.palette.primaryInk : this.palette.ink2)
             .textAlign(TextAlign.Center)
             .padding({ top: 8, bottom: 8, left: 4, right: 4 })

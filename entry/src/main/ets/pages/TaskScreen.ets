@@ -137,16 +137,21 @@ export struct TaskScreen {
     const delivs: TaskDeliverable[] = view.deliverables ?? [];
     for (let i = 0; i < delivs.length; i++) {
       const d = delivs[i];
-      if (d.kind === 'document' && !seen.has(d.artifactId)) {
+      if (d.kind === 'document' && d.artifactId !== undefined && d.artifactId.length > 0 && !seen.has(d.artifactId)) {
         seen.set(d.artifactId, {
           artifactId: d.artifactId,
-          version: d.version,
-          title: d.title,
+          version: d.version ?? 1,
+          title: d.title ?? '',
           stepName: '',
         });
       }
     }
     return Array.from(seen.values());
+  }
+
+  private pickFor(stepId: string): StepPick | undefined {
+    const pins = this.taskView()?.pins;
+    return pins !== undefined ? pins[stepId] : undefined;
   }
 
   private avoidAgentFor(step: WorkflowStep): string {
@@ -219,7 +224,7 @@ export struct TaskScreen {
               }
               Text(this.taskTitle())
                 .fontSize(15.5)
-                .fontWeight(FontWeight.SemiBold)
+                .fontWeight(600)
                 .fontColor(this.palette.ink)
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -284,7 +289,7 @@ export struct TaskScreen {
                 });
                 Text(workflowCopy(this.lang).viewFlowchart)
                   .fontSize(13)
-                  .fontWeight(this.activeTab === 'flowchart' ? FontWeight.SemiBold : FontWeight.Medium)
+                  .fontWeight(this.activeTab === 'flowchart' ? 600 : 500)
                   .fontColor(this.activeTab === 'flowchart' ? this.palette.ink : this.palette.ink3);
               }
               .padding({ left: 14, right: 14, top: 6, bottom: 6 })
@@ -300,7 +305,7 @@ export struct TaskScreen {
                 });
                 Text(workflowCopy(this.lang).viewTimeline)
                   .fontSize(13)
-                  .fontWeight(this.activeTab === 'timeline' ? FontWeight.SemiBold : FontWeight.Medium)
+                  .fontWeight(this.activeTab === 'timeline' ? 600 : 500)
                   .fontColor(this.activeTab === 'timeline' ? this.palette.ink : this.palette.ink3);
               }
               .padding({ left: 14, right: 14, top: 6, bottom: 6 })
@@ -415,7 +420,7 @@ export struct TaskScreen {
           stepTitle: this.taskView()?.fullWorkflow !== undefined
             ? workflowStepDisplayName(this.taskView()!.fullWorkflow!, this.pickingStep.id, this.lang)
             : this.pickingStep.name,
-          currentPick: this.taskView()?.pins !== undefined ? this.taskView()!.pins[this.pickingStep.id] : undefined,
+          currentPick: this.pickFor(this.pickingStep.id),
           avoidAgentId: this.avoidAgentFor(this.pickingStep),
           allowPinEveryTask: (this.summary()?.workflowId?.length ?? 0) > 0,
           bottomInset: this.bottomInset,
@@ -575,7 +580,7 @@ export struct TaskScreen {
         Row() {
           Text(workflowCopy(this.lang).panelDocuments)
             .fontSize(16)
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink)
             .layoutWeight(1);
           Text(workflowCopy(this.lang).close)
@@ -669,7 +674,7 @@ export struct TaskScreen {
       Column({ space: 12 }) {
         Text(workflowCopy(this.lang).renameTask)
           .fontSize(16)
-          .fontWeight(FontWeight.SemiBold)
+          .fontWeight(600)
           .fontColor(this.palette.ink);
         TextInput({ text: this.renameDraft })
           .fontSize(14.5)
@@ -689,7 +694,7 @@ export struct TaskScreen {
           .onClick((): void => { this.showRenameModal = false; });
 
           Button({ type: ButtonType.Normal }) {
-            Text(workflowCopy(this.lang).save).fontSize(14).fontWeight(FontWeight.SemiBold).fontColor('#FFFFFF');
+            Text(workflowCopy(this.lang).save).fontSize(14).fontWeight(600).fontColor('#FFFFFF');
           }
           .height(38)
           .layoutWeight(1)
@@ -729,7 +734,7 @@ export struct TaskScreen {
       Column({ space: 12 }) {
         Text(this.confirmAction === 'cancel' ? workflowCopy(this.lang).cancelTask : workflowCopy(this.lang).deleteTask)
           .fontSize(16)
-          .fontWeight(FontWeight.SemiBold)
+          .fontWeight(600)
           .fontColor(this.palette.ink);
         Text(this.confirmAction === 'cancel'
           ? workflowCopy(this.lang).cancelTaskConfirm
@@ -750,7 +755,7 @@ export struct TaskScreen {
           Button({ type: ButtonType.Normal }) {
             Text(this.confirmAction === 'cancel' ? workflowCopy(this.lang).cancelTask : workflowCopy(this.lang).deleteTask)
               .fontSize(14)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor('#FFFFFF');
           }
           .height(38)

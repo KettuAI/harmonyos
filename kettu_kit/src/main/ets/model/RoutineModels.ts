@@ -4,15 +4,9 @@
 
 import type { FromDevice } from './ThreadRequestModels';
 import type { SessionTokenTotals } from './DomainModels';
+import type { PermissionScope, PermissionScopeLevel } from './BotModels';
 
 export type RunTrigger = 'schedule' | 'catch-up' | 'manual' | string;
-
-export type PermissionScopeLevel = 'read' | 'edit' | 'commands';
-
-export interface PermissionScope {
-  level: PermissionScopeLevel;
-  web: boolean;
-}
 
 export const STANDARD_PERMISSION_SCOPE: PermissionScope = {
   level: 'read',

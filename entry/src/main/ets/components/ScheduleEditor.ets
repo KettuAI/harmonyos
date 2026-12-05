@@ -238,7 +238,7 @@ export struct ScheduleEditor {
           (tab: ModeTabItem) => {
             Text(tab.label)
               .fontSize(12.5)
-              .fontWeight(this.mode === tab.mode ? FontWeight.SemiBold : FontWeight.Medium)
+              .fontWeight(this.mode === tab.mode ? 600 : 500)
               .fontColor(this.mode === tab.mode ? this.palette.ink : this.palette.ink3)
               .textAlign(TextAlign.Center)
               .padding({ top: 7, bottom: 7, left: 4, right: 4 })
@@ -307,7 +307,7 @@ export struct ScheduleEditor {
                     Stack({ alignContent: Alignment.Center }) {
                       Text(weekdaySingleLabel(day, this.lang))
                         .fontSize(13)
-                        .fontWeight(FontWeight.SemiBold)
+                        .fontWeight(600)
                         .fontColor(this.weekDays.includes(day) ? this.palette.primaryInk : this.palette.ink2);
                     }
                     .height(36)
@@ -336,7 +336,7 @@ export struct ScheduleEditor {
             Column().layoutWeight(1);
             Text(`${pad2(this.clockHour)}:${pad2(this.clockMinute)}`)
               .fontSize(15)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.control);
           }
           .width('100%')
@@ -366,7 +366,7 @@ export struct ScheduleEditor {
 
               Text(String(this.everyValue))
                 .fontSize(16)
-                .fontWeight(FontWeight.SemiBold)
+                .fontWeight(600)
                 .fontColor(this.palette.ink)
                 .width(40)
                 .textAlign(TextAlign.Center);
@@ -393,7 +393,7 @@ export struct ScheduleEditor {
               (u: string) => {
                 Text(this.unitLabel(u as IntervalUnit))
                   .fontSize(13)
-                  .fontWeight(this.everyUnit === u ? FontWeight.SemiBold : FontWeight.Medium)
+                  .fontWeight(this.everyUnit === u ? 600 : 500)
                   .fontColor(this.everyUnit === u ? this.palette.primaryInk : this.palette.ink2)
                   .textAlign(TextAlign.Center)
                   .padding({ top: 7, bottom: 7 })

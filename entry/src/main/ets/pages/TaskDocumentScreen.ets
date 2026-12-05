@@ -123,7 +123,7 @@ export struct TaskDocumentScreen {
           Column({ space: 1 }) {
             Text(this.docTitle.length > 0 ? this.docTitle : this.artifactId)
               .fontSize(15.5)
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.ink)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis });
@@ -244,16 +244,16 @@ export struct TaskDocumentScreen {
       Row({ space: 8 }) {
         Text(`v${this.version - 1} → v${this.version}`)
           .fontSize(13)
-          .fontWeight(FontWeight.SemiBold)
+          .fontWeight(600)
           .fontColor(this.palette.ink)
           .layoutWeight(1);
         Text(`+${this.diffStats().added}`)
           .fontSize(12)
-          .fontWeight(FontWeight.SemiBold)
+          .fontWeight(600)
           .fontColor(this.palette.added);
         Text(`-${this.diffStats().removed}`)
           .fontSize(12)
-          .fontWeight(FontWeight.SemiBold)
+          .fontWeight(600)
           .fontColor(this.palette.removed);
       }
       .width('100%');
@@ -314,7 +314,7 @@ export struct TaskDocumentScreen {
     Column({ space: 10 }) {
       Text(workflowCopy(this.lang).documentCommentsTitle)
         .fontSize(13)
-        .fontWeight(FontWeight.SemiBold)
+        .fontWeight(600)
         .fontColor(this.palette.ink3);
 
       ForEach(
@@ -347,7 +347,7 @@ export struct TaskDocumentScreen {
                   Row({ space: 6 }) {
                     Text(cm.byAgent ? 'Agent' : (this.lang === 'zh-CN' ? '你' : 'You'))
                       .fontSize(12)
-                      .fontWeight(FontWeight.SemiBold)
+                      .fontWeight(600)
                       .fontColor(this.palette.ink);
                     if (cm.createdAt > 0) {
                       Text(formatRelativeTimestamp(cm.createdAt, this.lang))
@@ -425,7 +425,7 @@ export struct TaskDocumentScreen {
                 }
                 Text(workflowCopy(this.lang).reviewApprove)
                   .fontSize(13.5)
-                  .fontWeight(FontWeight.SemiBold)
+                  .fontWeight(600)
                   .fontColor(this.palette.primaryInk);
               }
             }
