@@ -187,7 +187,7 @@ import type { DraftTile, UploadData } from './AttachmentDraft';
 import { pickAttachments, prepareAttachment, attachmentName, releaseCameraCapture } from './AttachmentPicker';
 import type { AttachmentSource } from './AttachmentPicker';
 import type {
-  AccountAttachResult, AgentStartOptions, ArtifactContent, PublishedArtifactMark, AttachmentRecord,
+  AccountAttachResult, AgentStartOptions, ArtifactContent, ArtifactFile, PublishedArtifactMark, AttachmentRecord,
   ConversationSearch, FileSearchResult, GitChangedFile, GitFileDiffResult, GitPullRequestDetail, HostFileContent,
   HostFileList, HostFolderListing, HostMobileDevice, HostTerminalInfo, LiveAgent, LiveAgentStatus, LiveProject, LiveSessionRequest,
   LiveSessionUpdate, ModelRequestsOverviewData, ModelRequestsPageData, PluginMentionSearchResult, PluginRefSource,

@@ -198,6 +198,9 @@ export struct OverviewPage {
           title: facts.title.length > 0 ? facts.title : workflowLocaleName(this.store.taskViewFor(row.hostId, t.id), t, this.strings.localeCode),
           agentId: 'workflow',
           agentName: workflowLocaleName(this.store.taskViewFor(row.hostId, t.id), t, this.strings.localeCode),
+          model: '',
+          effort: 'medium',
+          permissionMode: 'default',
           phase: bucket === 'needs' ? 'needs_you' : (bucket === 'running' ? 'running' : (bucket === 'stopped' ? 'error' : 'idle')),
           status: bucket === 'needs'
             ? 'awaiting_permission'
@@ -205,6 +208,7 @@ export struct OverviewPage {
           attention: bucket === 'needs' ? 'permission' : 'none',
           unread: t.unread,
           pendingRequestCount: bucket === 'needs' ? 1 : 0,
+          contextPercent: 0,
           updatedAt: t.updatedAt,
           startedAt: t.createdAt,
           createdAt: t.createdAt,
