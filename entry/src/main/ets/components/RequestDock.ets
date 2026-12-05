@@ -31,6 +31,7 @@ import type {
   ProblemReportEntry,
   ProjectHooksEntry,
   ProjectMcpEntry,
+  RoutineChangeEntry,
   SettingsChangeEntry,
   SurfaceAccessEntry,
   WorkflowSuggestionItem,
@@ -40,9 +41,11 @@ import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
+import { routineStrings } from '../theme/RoutineStrings';
 import { requestStrings } from '../theme/RequestStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
+import { RoutineChangeDockBody } from './RoutineChangeViews';
 import { RequestCountdown } from './RequestCardParts';
 
 interface DockActionSpec {
@@ -148,6 +151,7 @@ export struct RequestDock {
       case 'project_mcp': return req.entry?.projectMcp !== undefined && projectMcpIsWhole(req.entry.projectMcp) ? 'folder' : 'mcp';
       case 'mcp_change': return 'mcp';
       case 'bot_change': return 'bot';
+      case 'routine_change': return 'routines';
       case 'project_hooks': return 'terminal';
       case 'memory': return 'brain';
       case 'control': {
@@ -228,6 +232,14 @@ export struct RequestDock {
         const verb = e.action === 'create' ? bs.createBotCard
           : (e.action === 'update' ? bs.updateBotCard : (e.action === 'delete' ? bs.deleteBotCard : bs.updateBotRoleCard));
         return `${verb} · ${e.bot.name}`;
+      }
+      case 'routine_change': {
+        const e: RoutineChangeEntry | undefined = req.entry?.routineChange;
+        if (e === undefined) return '';
+        const rs = routineStrings(this.lang);
+        const verb = e.action === 'create' ? rs.changeCreateTitle
+          : (e.action === 'update' ? rs.changeUpdateTitle : (e.action === 'delete' ? rs.changeDeleteTitle : rs.changeRunTitle));
+        return e.routine.name.length > 0 ? `${verb} · ${e.routine.name}` : verb;
       }
       case 'project_hooks': {
         const e: ProjectHooksEntry | undefined = req.entry?.projectHooks;
@@ -344,6 +356,13 @@ export struct RequestDock {
           : (e?.action === 'update' ? bs.updateAction : (e?.action === 'delete' ? bs.deleteAction : bs.saveRoleAction));
         return [main('confirm', act, e?.action === 'delete'), decline('decline', bs.dontAction)];
       }
+      case 'routine_change': {
+        const e = req.entry?.routineChange;
+        const rs = routineStrings(this.lang);
+        const act = e?.action === 'create' ? rs.createAction
+          : (e?.action === 'update' ? rs.changeAction : (e?.action === 'delete' ? rs.deleteAction : rs.runAction));
+        return [main('confirm', act, e?.action === 'delete'), decline('decline', rs.dontAction)];
+      }
       case 'project_hooks': return [main('use', s.runHooks), decline('skip', s.dontRunHooks), more('all', s.alwaysRunHooks)];
       case 'memory': {
         const e = req.entry?.memoryWrite;
@@ -426,6 +445,10 @@ export struct RequestDock {
         case 'bot_change':
           await this.store.answerBotChange(
             this.sessionId, req.entryId, actionId === 'confirm' ? 'confirm' : 'decline', req.entry?.botChange?.bot.keepSessions);
+          break;
+        case 'routine_change':
+          await this.store.answerRoutineChange(
+            this.sessionId, req.entryId, actionId === 'confirm' ? 'confirm' : 'decline');
           break;
         case 'project_hooks':
           await this.store.answerProjectHooks(
@@ -816,6 +839,15 @@ export struct RequestDock {
           }
           .width('100%');
         } else {
+          if (this.current()!.kind === 'routine_change' && this.current()!.entry?.routineChange !== undefined) {
+            RoutineChangeDockBody({
+              store: this.store,
+              hostId: this.sessionId.split('/')[0] ?? '',
+              entry: this.current()!.entry!.routineChange!,
+              palette: this.palette,
+              lang: this.lang,
+            });
+          }
           // Standard DockActions (primary bar + secondary row + extra options)
           if (this.current()!.kind === 'suggestion' && this.current()!.suggestion?.answer.kind === 'starting') {
             Row({ space: 8 }) {

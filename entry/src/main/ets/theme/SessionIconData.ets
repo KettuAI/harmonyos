@@ -297,4 +297,34 @@ export const SESSION_ICON_PATHS: Map<string, IconPathData[]> = new Map<string, I
   ['shield', [
     { d: 'M12 2.5L4.5 5.5V11.5C4.5 16.5 7.8 20.3 12 21.5C16.2 20.3 19.5 16.5 19.5 11.5V5.5L12 2.5Z', strokeWidth: 1.5, filled: false },
   ]],
+  ['calendar', [
+    { d: 'M18 2V4M6 2V4', strokeWidth: 1.5, filled: false },
+    { d: 'M2.5 12.2432C2.5 7.88594 2.5 5.70728 3.75212 4.35364C5.00424 3 7.01949 3 11.05 3H12.95C16.9805 3 18.9958 3 20.2479 4.35364C21.5 5.70728 21.5 7.88594 21.5 12.2432V12.7568C21.5 17.1141 21.5 19.2927 20.2479 20.6464C18.9958 22 16.9805 22 12.95 22H11.05C7.01949 22 5.00424 22 3.75212 20.6464C2.5 19.2927 2.5 17.1141 2.5 12.7568V12.2432Z', strokeWidth: 1.5, filled: false },
+    { d: 'M3 8H21', strokeWidth: 1.5, filled: false },
+  ]],
+  ['repeat', [
+    { d: 'M16.3884 3L17.3907 3.97574C17.8393 4.41225 18.0636 4.63051 17.9815 4.81525C17.8995 5 17.5829 5 16.9498 5H8.5C5.46243 5 3 7.46243 3 10.5C3 11.3941 3.21337 12.2383 3.59198 12.9846', strokeWidth: 1.5, filled: false },
+    { d: 'M7.61156 21L6.60934 20.0243C6.16073 19.5877 5.93642 19.3695 6.01846 19.1847C6.1005 19 6.41706 19 7.05018 19H15.5C18.5376 19 21 16.5376 21 13.5C21 12.6059 20.7866 11.7617 20.408 11.0154', strokeWidth: 1.5, filled: false },
+  ]],
+  ['flask', [
+    { d: 'M9 3H15', strokeWidth: 1.5, filled: false },
+    { d: 'M10 3V8.2C10 8.8 9.8 9.4 9.4 9.9L4.7 16.2C3.7 17.6 4.7 19.5 6.4 19.5H17.6C19.3 19.5 20.3 17.6 19.3 16.2L14.6 9.9C14.2 9.4 14 8.8 14 8.2V3', strokeWidth: 1.5, filled: false },
+    { d: 'M6.8 15H17.2', strokeWidth: 1.5, filled: false },
+  ]],
+  ['package', [
+    { d: 'M12 2.5L4 6.8V17.2L12 21.5L20 17.2V6.8L12 2.5Z', strokeWidth: 1.5, filled: false },
+    { d: 'M4 6.8L12 11.2L20 6.8', strokeWidth: 1.5, filled: false },
+    { d: 'M12 11.2V21.5', strokeWidth: 1.5, filled: false },
+  ]],
+  ['book', [
+    { d: 'M6.5 3H17.5C18.6046 3 19.5 3.89543 19.5 5V19C19.5 20.1046 18.6046 21 17.5 21H6.5C5.39543 21 4.5 20.1046 4.5 19V5C4.5 3.89543 5.39543 3 6.5 3Z', strokeWidth: 1.5, filled: false },
+    { d: 'M8 8H16', strokeWidth: 1.5, filled: false },
+    { d: 'M8 12H14', strokeWidth: 1.5, filled: false },
+    { d: 'M4.5 17H19.5', strokeWidth: 1.5, filled: false },
+  ]],
+  ['cpu', [
+    { d: 'M7 7C7 5.89543 7.89543 5 9 5H15C16.1046 5 17 5.89543 17 7V17C17 18.1046 16.1046 19 15 19H9C7.89543 19 7 18.1046 7 17V7Z', strokeWidth: 1.5, filled: false },
+    { d: 'M9.5 2.5V5M14.5 2.5V5M9.5 19V21.5M14.5 19V21.5M2.5 9.5H5M2.5 14.5H5M19 9.5H21.5M19 14.5H21.5', strokeWidth: 1.5, filled: false },
+    { d: 'M10 10H14V14H10V10Z', strokeWidth: 1.5, filled: false },
+  ]],
 ]);

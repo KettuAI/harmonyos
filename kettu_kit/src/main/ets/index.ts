@@ -24,6 +24,8 @@ export * from './model/PlanDiff';
 export * from './model/OpenRequests';
 export * from './model/BotModels';
 export * from './model/BotFigures';
+export * from './model/RoutineSchedule';
+export * from './model/RoutineModels';
 export * from './model/SessionSubagents';
 export * from './model/WorkflowModels';
 export * from './model/HomeTree';

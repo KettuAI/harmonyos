@@ -1,12 +1,13 @@
 // Root ArkUI entry page matching Kettu for iOS MainView:
 // - Welcome gate before pairing
-// - 4-tab shell (Sessions, Bots, Artifacts, Usage) on phones
+// - 4-tab shell (Sessions, Artifacts, Routines, Usage) on phones, matching iOS TabsMain
+// - Bots pushed from Home's Bots row or You settings
 // - Split master-detail layout on tablets & unfolded foldables (>= 720vp)
-// - Modal PairingSheet overlay and pushed Hosts / Settings / SessionDetail routes
+// - Modal PairingSheet overlay and pushed Hosts / Settings / SessionDetail / RoutineDetail routes
 
 import { ComponentContent, KeyboardAvoidMode, window } from '@kit.ArkUI';
 import { AccountViewState, initialAccountState } from '@kettu/kit';
-import type { HostSummary, PendingPairingCard } from '@kettu/kit';
+import type { HostSummary, PendingPairingCard, RoutineRunRef } from '@kettu/kit';
 import { ACCOUNT_STATE_KEY } from '../state/AccountState';
 import {
   BOTTOM_INSET_KEY,
@@ -24,11 +25,12 @@ import { MONO_FONT_FAMILY, SERIF_FONT_FAMILY } from '../theme/Typography';
 import { resolvePalette, ThemePalette } from '../theme/Palette';
 import { KettuStrings, stringsFor } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
+import { routineStrings } from '../theme/RoutineStrings';
 import {
   DividerShowType, HdsBarStyle, HdsNavigation, HdsNavigationTitleMode, HdsTabs, HdsTabsController,
   TextStyleMode,
 } from '@kit.UIDesignKit';
-import { GLASS_MATERIAL } from '../components/PageTitleBar';
+import { GLASS_MATERIAL, PageTitleBar } from '../components/PageTitleBar';
 import { BOT_AVATAR_ACTIVE_TAB_KEY } from '../components/BotAvatarView';
 import { KettuIcon } from '../components/KettuIcon';
 import { AppLockOverlay } from '../components/AppLockOverlay';
@@ -40,9 +42,12 @@ import { BotChatPage } from './BotChatPage';
 import { BotsTabView } from './BotsTabView';
 import { HomeSessionsTab } from './HomeSessionsTab';
 import { HostsView } from './HostsView';
+import { NewRoutinePage } from './NewRoutinePage';
 import { NewSessionPage } from './NewSessionPage';
 import { OverviewPage } from './OverviewPage';
 import { PairingSheet } from './PairingSheet';
+import { RoutineDetailPage } from './RoutineDetailPage';
+import { RoutinesTabView } from './RoutinesTabView';
 import { SessionDetailPage } from './SessionDetailPage';
 import { SettingsPage, YouSubPage } from './SettingsPage';
 import { UsageTabView } from './UsageTabView';
@@ -50,7 +55,19 @@ import { GlobalSearchPage } from './GlobalSearchPage';
 import { SearchMarketplace } from './SearchMarketplace';
 import { WelcomeView } from './WelcomeView';
 
-type OverlayRoute = 'none' | 'session' | 'bot' | 'hosts' | 'settings' | 'create' | 'overview' | 'search' | 'market';
+type OverlayRoute =
+  | 'none'
+  | 'session'
+  | 'bot'
+  | 'bots'
+  | 'routine'
+  | 'newRoutine'
+  | 'hosts'
+  | 'settings'
+  | 'create'
+  | 'overview'
+  | 'search'
+  | 'market';
 
 interface DockTab {
   index: number;
@@ -99,14 +116,20 @@ struct Index {
   @State overlayRoute: OverlayRoute = 'none';
   @State searchEntryId: string = '';
   @State marketHost: string = '';
-  // Session detail reached from the Overview or a Bot returns there instead of the home shell.
+  // Session detail reached from the Overview, a Bot, or a Routine returns there instead of the home shell.
   @State returnToOverview: boolean = false;
   @State returnToBot: boolean = false;
+  @State returnToBotsList: boolean = false;
+  @State returnToRoutine: boolean = false;
   // Parent session history when drilling into sub-agents or child sub-sessions from a conversation.
   @State sessionStack: string[] = [];
   @State activeBotHostId: string = '';
   @State activeBotId: string = '';
   @State botCreateTrigger: number = 0;
+  @State activeRoutineHostId: string = '';
+  @State activeRoutineId: string = '';
+  @State newRoutineExampleId: string = '';
+  @State activeRoutineRun: RoutineRunRef | undefined = undefined;
   @State viewportWidth: number = 390;
   private tabsController: HdsTabsController = new HdsTabsController();
   @State settingsSubPage: YouSubPage = 'none';
@@ -194,20 +217,44 @@ struct Index {
     }
     if (this.overlayRoute === 'session' && this.returnToBot) {
       this.returnToBot = false;
+      this.activeRoutineRun = undefined;
       this.sessionStack = [];
       this.store.closeSession();
       this.overlayRoute = 'bot';
       return true;
     }
+    if (this.overlayRoute === 'session' && this.returnToRoutine && this.activeRoutineId.length > 0) {
+      this.returnToRoutine = false;
+      this.activeRoutineRun = undefined;
+      this.sessionStack = [];
+      this.store.closeSession();
+      this.overlayRoute = 'routine';
+      return true;
+    }
+    if (this.overlayRoute === 'bot' && this.returnToBotsList) {
+      this.returnToBotsList = false;
+      this.sessionStack = [];
+      this.store.closeSession();
+      this.activeBotHostId = '';
+      this.activeBotId = '';
+      this.overlayRoute = 'bots';
+      return true;
+    }
     if (this.overlayRoute !== 'none') {
       if (this.overlayRoute === 'session') {
         this.sessionStack = [];
+        this.activeRoutineRun = undefined;
         this.store.closeSession();
       } else if (this.overlayRoute === 'bot') {
         this.sessionStack = [];
         this.store.closeSession();
         this.activeBotHostId = '';
         this.activeBotId = '';
+      } else if (this.overlayRoute === 'routine') {
+        this.activeRoutineHostId = '';
+        this.activeRoutineId = '';
+      } else if (this.overlayRoute === 'newRoutine') {
+        this.newRoutineExampleId = '';
       }
       this.overlayRoute = 'none';
       return true;
@@ -271,8 +318,37 @@ struct Index {
     this.activeBotHostId = '';
     this.activeBotId = '';
     this.returnToBot = false;
+    this.returnToRoutine = false;
+    this.activeRoutineRun = undefined;
     this.sessionStack = [];
     void this.store.openSession(sessionId);
+    if (!this.isSplitLayout()) {
+      this.overlayRoute = 'session';
+    }
+  }
+
+  private openRoutine(hostId: string, routineId: string): void {
+    this.activeRoutineHostId = hostId;
+    this.activeRoutineId = routineId;
+    this.newRoutineExampleId = '';
+    this.overlayRoute = 'routine';
+  }
+
+  private openNewRoutine(exampleId: string): void {
+    this.newRoutineExampleId = exampleId;
+    this.overlayRoute = 'newRoutine';
+  }
+
+  private openRoutineRun(ref: RoutineRunRef, fromDetail: boolean): void {
+    this.searchEntryId = '';
+    this.activeBotHostId = '';
+    this.activeBotId = '';
+    this.returnToBot = false;
+    this.returnToOverview = false;
+    this.returnToRoutine = fromDetail;
+    this.activeRoutineRun = ref;
+    this.sessionStack = [];
+    void this.store.openSession(`${ref.hostId}/${ref.sessionId}`);
     if (!this.isSplitLayout()) {
       this.overlayRoute = 'session';
     }
@@ -304,11 +380,31 @@ struct Index {
     return this.store.hosts.some((h: HostSummary) => this.store.isHostConnected(h.id));
   }
 
+  private routinesEmptyForScope(): boolean {
+    const _rev = this.store.routinesRevision;
+    void _rev;
+    const only = this.store.selectedHostId;
+    const hosts = only !== null
+      ? this.store.hosts.filter((h: HostSummary): boolean => h.id === only)
+      : this.store.hosts;
+    const connected = hosts.filter((h: HostSummary): boolean => this.store.isHostConnected(h.id));
+    if (connected.length === 0) return false;
+    for (let i = 0; i < connected.length; i++) {
+      const list = this.store.routinesForHost(connected[i].id);
+      if (list === undefined || list.length > 0) return false;
+    }
+    for (let i = 0; i < hosts.length; i++) {
+      const list = this.store.routinesForHost(hosts[i].id);
+      if (list !== undefined && list.length > 0) return false;
+    }
+    return true;
+  }
+
   private dockTabs(): DockTab[] {
     return [
       { index: 0, icon: 'sessions', label: this.strings().tabSessions },
-      { index: 1, icon: 'bot', label: this.strings().tabBots },
-      { index: 2, icon: 'artifacts', label: this.strings().tabArtifacts },
+      { index: 1, icon: 'artifacts', label: this.strings().tabArtifacts },
+      { index: 2, icon: 'routines', label: this.strings().tabRoutines },
       { index: 3, icon: 'usage', label: this.strings().tabUsage },
     ];
   }
@@ -414,6 +510,7 @@ struct Index {
           },
           onMarket: (hostId: string) => { this.marketHost = hostId; this.overlayRoute = 'market'; },
           onSettings: (sub: YouSubPage) => { this.settingsSubPage = sub; this.overlayRoute = 'settings'; },
+          onRoutine: (hostId: string, routineId: string) => { this.openRoutine(hostId, routineId); },
         });
       } else if (this.overlayRoute === 'market') {
         SearchMarketplace({ store: this.store, palette: this.palette(), strings: this.strings(),
@@ -483,8 +580,89 @@ struct Index {
             this.hostsRemoteAccessHostId = '';
             this.overlayRoute = 'hosts';
           },
+          onOpenBots: () => {
+            this.overlayRoute = 'bots';
+          },
           onAddComputer: () => {
             this.store.openPairingSheet();
+          },
+        });
+      } else if (this.overlayRoute === 'bots') {
+        Column() {
+          PageTitleBar({
+            title: this.strings().tabBots,
+            backLabel: this.strings().back,
+            palette: this.palette(),
+            isDark: this.isDark(),
+            textStep: this.store.textSizeIndex,
+            menu: this.hasConnectedHost() ? {
+              value: [{
+                content: {
+                  icon: $r('sys.symbol.plus'),
+                  label: botStrings(this.strings().language).newBot,
+                  isEnabled: this.hasConnectedHost(),
+                  action: () => {
+                    if (this.hasConnectedHost()) this.botCreateTrigger++;
+                  },
+                },
+              }],
+            } : undefined,
+            onBack: () => {
+              this.overlayRoute = 'none';
+            },
+          });
+          BotsTabView({
+            store: this.store,
+            palette: this.palette(),
+            strings: this.strings(),
+            isDark: this.isDark(),
+            bottomSpace: 28,
+            createTrigger: this.botCreateTrigger,
+            onOpenBot: (hostId: string, botId: string) => {
+              this.returnToBotsList = true;
+              this.openBot(hostId, botId);
+            },
+            onOpenSession: (fullSessionId: string) => {
+              this.openStandaloneSession(fullSessionId);
+            },
+          })
+            .layoutWeight(1)
+            .width('100%');
+        }
+        .width('100%')
+        .height('100%')
+        .backgroundColor(this.palette().app);
+      } else if (this.overlayRoute === 'routine' && this.activeRoutineId.length > 0) {
+        RoutineDetailPage({
+          store: this.store,
+          hostId: this.activeRoutineHostId,
+          routineId: this.activeRoutineId,
+          palette: this.palette(),
+          strings: this.strings(),
+          isDark: this.isDark(),
+          onBack: () => {
+            this.activeRoutineHostId = '';
+            this.activeRoutineId = '';
+            this.overlayRoute = 'none';
+          },
+          onOpenRun: (ref: RoutineRunRef) => {
+            this.openRoutineRun(ref, true);
+          },
+        });
+      } else if (this.overlayRoute === 'newRoutine') {
+        NewRoutinePage({
+          store: this.store,
+          palette: this.palette(),
+          strings: this.strings(),
+          isDark: this.isDark(),
+          exampleId: this.newRoutineExampleId,
+          initialHostId: this.store.selectedHostId ?? '',
+          onBack: () => {
+            this.newRoutineExampleId = '';
+            this.overlayRoute = 'none';
+          },
+          onCreated: (hostId: string, routineId: string) => {
+            this.openRoutine(hostId, routineId);
           },
         });
       } else if (!this.isSplitLayout() && this.overlayRoute === 'bot' && this.activeBotId.length > 0) {
@@ -501,7 +679,12 @@ struct Index {
             this.store.closeSession();
             this.activeBotHostId = '';
             this.activeBotId = '';
-            this.overlayRoute = 'none';
+            if (this.returnToBotsList) {
+              this.returnToBotsList = false;
+              this.overlayRoute = 'bots';
+            } else {
+              this.overlayRoute = 'none';
+            }
           },
           onOpenSession: (fullSessionId: string) => {
             this.openSessionFromBot(fullSessionId);
@@ -531,15 +714,20 @@ struct Index {
           showBackButton: true,
           isDark: this.isDark(),
           topInset: this.topInset,
+          routineRunBanner: this.activeRoutineRun,
           onBack: () => {
             if (this.popChildSession()) return;
             this.store.closeSession();
+            this.activeRoutineRun = undefined;
             if (this.returnToOverview) {
               this.returnToOverview = false;
               this.overlayRoute = 'overview';
             } else if (this.returnToBot) {
               this.returnToBot = false;
               this.overlayRoute = 'bot';
+            } else if (this.returnToRoutine && this.activeRoutineId.length > 0) {
+              this.returnToRoutine = false;
+              this.overlayRoute = 'routine';
             } else {
               this.overlayRoute = 'none';
             }
@@ -549,6 +737,15 @@ struct Index {
           },
           onOpenBot: (hostId: string, botId: string) => {
             this.openBot(hostId, botId);
+          },
+          onOpenRoutine: (hostId: string, routineId: string) => {
+            this.sessionStack = [];
+            this.activeRoutineRun = undefined;
+            this.returnToOverview = false;
+            this.returnToBot = false;
+            this.returnToRoutine = false;
+            this.store.closeSession();
+            this.openRoutine(hostId, routineId);
           },
           onOpenUsage: (hostId: string) => {
             this.sessionStack = [];
@@ -605,6 +802,7 @@ struct Index {
                 showBackButton: this.sessionStack.length > 0 || this.returnToBot,
                 isDark: this.isDark(),
                 topInset: this.topInset,
+                routineRunBanner: this.activeRoutineRun,
                 onBack: () => {
                   if (this.popChildSession()) return;
                   if (this.returnToBot && this.activeBotId.length > 0) {
@@ -622,6 +820,9 @@ struct Index {
                 },
                 onOpenBot: (hostId: string, botId: string) => {
                   this.openBot(hostId, botId);
+                },
+                onOpenRoutine: (hostId: string, routineId: string) => {
+                  this.openRoutine(hostId, routineId);
                 },
                 onOpenUsage: (hostId: string) => {
                   this.store.selectedHostId = hostId;
@@ -751,9 +952,9 @@ struct Index {
     WithTheme({ colorMode: this.isDark() ? ThemeColorMode.DARK : ThemeColorMode.LIGHT }) {
       Column() {
         if (this.currentTab === 1) {
-          this.BotsTopBar();
-        } else if (this.currentTab === 2) {
           this.ArtifactsTopBar();
+        } else if (this.currentTab === 2) {
+          this.RoutinesTopBar();
         } else if (this.currentTab === 3) {
           this.UsageTopBar();
         } else {
@@ -775,11 +976,12 @@ struct Index {
                   this.store.openPairingSheet();
                 },
                 onOpenBots: () => {
-                  this.currentTab = 1;
-                  this.tabsController.changeIndex(1);
+                  this.returnToBotsList = false;
+                  this.overlayRoute = 'bots';
                   this.setDockExpanded(true);
                 },
                 onOpenBot: (hostId: string, botId: string) => {
+                  this.returnToBotsList = false;
                   this.openBot(hostId, botId);
                 },
                 onDockScroll: (delta: number, atTop: boolean) => {
@@ -788,27 +990,6 @@ struct Index {
               });
             }
             .tabBar(this.DockItem(this.dockTabs()[0]))
-
-            TabContent() {
-              BotsTabView({
-                store: this.store,
-                palette: this.palette(),
-                strings: this.strings(),
-                isDark: this.isDark(),
-                bottomSpace: this.dockSpace(),
-                createTrigger: this.botCreateTrigger,
-                onOpenBot: (hostId: string, botId: string) => {
-                  this.openBot(hostId, botId);
-                },
-                onOpenSession: (fullSessionId: string) => {
-                  this.openStandaloneSession(fullSessionId);
-                },
-                onDockScroll: (delta: number, atTop: boolean) => {
-                  this.handleDockScroll(delta, atTop);
-                },
-              });
-            }
-            .tabBar(this.DockItem(this.dockTabs()[1]))
 
             TabContent() {
               ArtifactsTabView({
@@ -824,6 +1005,30 @@ struct Index {
             }
             .onWillShow(() => this.store.showArtifactLibrary(true))
             .onWillHide(() => this.store.showArtifactLibrary(false))
+            .tabBar(this.DockItem(this.dockTabs()[1]))
+
+            TabContent() {
+              RoutinesTabView({
+                store: this.store,
+                palette: this.palette(),
+                strings: this.strings(),
+                isDark: this.isDark(),
+                bottomSpace: this.dockSpace(),
+                onOpenRoutine: (hostId: string, routineId: string) => {
+                  this.openRoutine(hostId, routineId);
+                },
+                onNewRoutine: (exampleId: string) => {
+                  this.openNewRoutine(exampleId);
+                },
+                onOpenRun: (ref: RoutineRunRef) => {
+                  this.openRoutineRun(ref, false);
+                },
+                onDockScroll: (delta: number, atTop: boolean) => {
+                  this.handleDockScroll(delta, atTop);
+                },
+              });
+            }
+            .onWillShow(() => { void this.store.refreshRoutines(); })
             .tabBar(this.DockItem(this.dockTabs()[2]))
 
             TabContent() {
@@ -976,59 +1181,38 @@ struct Index {
   }
 
   @Builder
-  private BotsTopBar() {
-    HdsNavigation() {}
-      .height(56)
-      .width('100%')
-      .mode(NavigationMode.Stack)
-      .titleMode(HdsNavigationTitleMode.MINI)
-      .hideBackButton(false)
-      .withTheme({ enableThemeColorMode: true })
-      .titleBar({
-        avoidLayoutSafeArea: false,
-        enableComponentSafeArea: false,
-        content: {
-          backIcon: {
-            icon: $r('sys.symbol.person'),
-            label: this.strings().navAccount,
-            action: () => this.openSettings(),
-          },
-          subIcon: {
-            content: {
-              label: this.scopeLabel(),
-              type: TextStyleMode.NORMAL,
-              componentId: 'hostScope',
-              action: () => this.openHostMenu(),
-            },
-          },
-          menu: {
-            value: [{
-              content: {
-                icon: $r('sys.symbol.square_grid_2x2'),
-                label: this.strings().navOverview,
-                action: () => { this.overlayRoute = 'overview'; },
-              },
-              badge: this.store.needsYouTotal > 0 ? { count: this.store.needsYouTotal } : undefined,
-            }, {
-              content: {
-                icon: $r('sys.symbol.plus'),
-                label: botStrings(this.strings().language).newBot,
-                isEnabled: this.hasConnectedHost(),
-                action: () => {
-                  if (this.hasConnectedHost()) {
-                    this.botCreateTrigger++;
-                  }
-                },
-              },
-            }],
-          },
-          divider: { showType: DividerShowType.OFF },
-        },
-        style: {
-          systemMaterialEffect: GLASS_MATERIAL,
-          originalStyle: { contentStyle: { subIconStyle: { textColor: this.palette().ink } } },
-        },
-      });
+  private RoutinesTopBar() {
+    Row({ space: 10 }) {
+      Stack() {
+        if (this.accountInitial()) {
+          Text(this.accountInitial())
+            .fontColor(Color.White).fontWeight(FontWeight.Medium).fontSize(16);
+        } else {
+          KettuIcon({ icon: 'user', iconSize: 18, tint: '#FFFFFF' });
+        }
+      }.width(36).height(36).borderRadius(18).backgroundColor(this.accountInitial() ? this.palette().fox : '#39424C')
+      .accessibilityText(this.strings().navAccount).onClick(() => this.openSettings());
+      Row({ space: 7 }) {
+        KettuIcon({ icon: 'layers', iconSize: 16, tint: this.palette().ink });
+        Text(this.scopeLabel()).fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette().ink)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: 145 });
+        KettuIcon({ icon: 'chevron-down', iconSize: 12, tint: this.palette().ink3 });
+      }.height(38).padding({ left: 12, right: 12 }).borderRadius(20)
+      .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, this.artifactGlass())
+      .border({ width: 0.5, color: this.palette().line }).id('hostScope').onClick(() => this.openHostMenu());
+      Blank().layoutWeight(1);
+      if (!this.routinesEmptyForScope() && this.hasConnectedHost()) {
+        Stack() {
+          KettuIcon({ icon: 'plus', iconSize: 20, tint: this.palette().ink });
+        }.width(42).height(42).borderRadius(21).clip(true)
+        .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, this.artifactGlass())
+        .border({ width: 0.5, color: this.palette().line })
+        .accessibilityText(routineStrings(this.strings().language).newRoutine)
+        .onClick(() => {
+          this.openNewRoutine('');
+        });
+      }
+    }.width('100%').height(56).padding({ left: 16, right: 16 });
   }
 
   @Builder
@@ -1142,8 +1326,7 @@ struct Index {
           iconSize: 23,
           tint: this.currentTab === tab.index ? this.palette().ink : this.palette().ink3,
         });
-        if ((tab.index === 0 && this.store.needsYouTotal > 0) ||
-          (tab.index === 1 && this.store.botNeedsYouTotal > 0)) {
+        if (tab.index === 0 && this.store.needsYouTotal > 0) {
           Column()
             .width(8)
             .height(8)

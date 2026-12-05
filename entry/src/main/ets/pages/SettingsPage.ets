@@ -77,6 +77,7 @@ export struct SettingsPage {
   @Prop strings: KettuStrings;
   onBack: () => void = () => {};
   onOpenHosts: () => void = () => {};
+  onOpenBots: () => void = () => {};
   onAddComputer: () => void = () => {};
   @Link subPage: YouSubPage;
   @State editingDeviceName: boolean = false;
@@ -410,6 +411,10 @@ export struct SettingsPage {
     if (this.store.hosts.length > 0) {
       this.ItemRow('computer', this.strings.allComputers, `${this.store.hosts.length}`, () => {
         this.onOpenHosts();
+      });
+      this.RowDivider();
+      this.ItemRow('bot', this.strings.tabBots, `${this.store.bots.length}`, () => {
+        this.onOpenBots();
       });
       this.RowDivider();
     }

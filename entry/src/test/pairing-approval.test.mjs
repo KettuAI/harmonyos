@@ -12,7 +12,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import * as kit from '../../../kettu_kit/src/main/ets/index.ts';
-import { HostSessions } from '../main/ets/state/HostSessions.ts';
+import { HostCallError, HostSessions } from '../main/ets/state/HostSessions.ts';
 import { LiveSessions } from '../main/ets/state/LiveSessions.ts';
 import { approvalAuthDecision, isAuthUnavailable } from '../main/ets/state/SecurityLockModel.ts';
 
@@ -113,6 +113,7 @@ test('AppStore wires pendingDiscovery on connect, live events, PairGroup batchin
 
   const Store = new Function(
     ...Object.keys(kit),
+    'HostCallError',
     'HostSessions',
     'accountSession',
     'relayRegions',
@@ -122,6 +123,7 @@ test('AppStore wires pendingDiscovery on connect, live events, PairGroup batchin
     source + '\nreturn AppStore;',
   )(
     ...Object.values(kit),
+    HostCallError,
     HostSessions,
     { state: { status: 'signedIn', reading: { account: { id: 'acct-1' } } }, relayToken: async () => null },
     {
