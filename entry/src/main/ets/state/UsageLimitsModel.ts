@@ -117,6 +117,13 @@ export interface UsageLimitsCards {
   unreported: UsageLimitsAgent[];
 }
 
+export type PlanLimitDisplayMode = 'used' | 'left';
+
+export function usageLimitsShownPercent(window: UsageLimitsCardWindow, mode: PlanLimitDisplayMode = 'used'): number {
+  const used = window.reached ? 100 : Math.min(100, Math.max(0, window.percent));
+  return mode === 'left' ? Math.max(0, 100 - used) : used;
+}
+
 export interface UsageLimitsCardWindow {
   limit: UsageLimitsWindow;
   percent: number;

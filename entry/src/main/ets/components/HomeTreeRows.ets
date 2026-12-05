@@ -474,6 +474,7 @@ export struct HomeTaskNodeCard {
   @Prop strings: KettuStrings;
   @Prop isDark: boolean = false;
   @Prop nowMs: number = 0;
+  @Prop inProject: boolean = false;
   onSelectSession: (sessionId: string) => void = () => {};
   @State parentRowHeight: number = 64;
 
@@ -635,16 +636,18 @@ export struct HomeTaskNodeCard {
             // Subtitle facts line: project + workflow/step/PR + optional host
             Row({ space: 8 }) {
               Row({ space: 10 }) {
-                Row({ space: 4 }) {
-                  KettuIcon({ icon: 'folder', iconSize: 13, tint: this.palette.ink3 });
-                  Text(this.task().projectName.length > 0 ? this.task().projectName : this.strings.homeNoProject)
-                    .fontSize(scaledFont(KettuType.facts.size + 0.5, this.store.textSizeIndex))
-                    .fontColor(this.palette.ink3)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .flexShrink(1);
+                if (!this.inProject) {
+                  Row({ space: 4 }) {
+                    KettuIcon({ icon: 'folder', iconSize: 13, tint: this.palette.ink3 });
+                    Text(this.task().projectName.length > 0 ? this.task().projectName : this.strings.homeNoProject)
+                      .fontSize(scaledFont(KettuType.facts.size + 0.5, this.store.textSizeIndex))
+                      .fontColor(this.palette.ink3)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .flexShrink(1);
+                  }
+                  .flexShrink(1);
                 }
-                .flexShrink(1);
 
                 if (this.task().status === 'running') {
                   Row({ space: 4 }) {
@@ -686,7 +689,7 @@ export struct HomeTaskNodeCard {
               .layoutWeight(1)
               .alignItems(VerticalAlign.Center);
 
-              if (this.store.hosts.length > 1 && this.store.selectedHostId === null) {
+              if (!this.inProject && this.store.hosts.length > 1 && this.store.selectedHostId === null) {
                 Text(this.node.hostName)
                   .fontSize(scaledFont(KettuType.facts.size, this.store.textSizeIndex))
                   .fontColor(this.palette.ink3)
@@ -778,6 +781,7 @@ export struct HomeSessionNodeCard {
   @Prop strings: KettuStrings;
   @Prop isDark: boolean = false;
   @Prop nowMs: number = 0;
+  @Prop inProject: boolean = false;
   onSelectSession: (sessionId: string) => void = () => {};
   @State parentRowHeight: number = 64;
 
@@ -916,22 +920,24 @@ export struct HomeSessionNodeCard {
             } else {
               Row({ space: 8 }) {
                 Row({ space: 10 }) {
-                  Row({ space: 4 }) {
-                    KettuIcon({
-                      icon: this.session().projectName.length > 0 && this.session().scratch !== true ? 'folder' : 'chat',
-                      iconSize: 13,
-                      tint: this.palette.ink3,
-                    });
-                    Text(this.session().projectName.length > 0 && this.session().scratch !== true
-                      ? this.session().projectName
-                      : this.strings.homeNoProject)
-                      .fontSize(scaledFont(KettuType.facts.size + 0.5, this.store.textSizeIndex))
-                      .fontColor(this.palette.ink3)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .flexShrink(1);
+                  if (!this.inProject) {
+                    Row({ space: 4 }) {
+                      KettuIcon({
+                        icon: this.session().projectName.length > 0 && this.session().scratch !== true ? 'folder' : 'chat',
+                        iconSize: 13,
+                        tint: this.palette.ink3,
+                      });
+                      Text(this.session().projectName.length > 0 && this.session().scratch !== true
+                        ? this.session().projectName
+                        : this.strings.homeNoProject)
+                        .fontSize(scaledFont(KettuType.facts.size + 0.5, this.store.textSizeIndex))
+                        .fontColor(this.palette.ink3)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .flexShrink(1);
+                    }
+                    .flexShrink(1);
                   }
-                  .flexShrink(1);
 
                   if (this.hasChildren() && !this.isOpen()) {
                     Row({ space: 3 }) {
@@ -976,7 +982,7 @@ export struct HomeSessionNodeCard {
                 .layoutWeight(1)
                 .alignItems(VerticalAlign.Center);
 
-                if (this.store.hosts.length > 1 && this.store.selectedHostId === null) {
+                if (!this.inProject && this.store.hosts.length > 1 && this.store.selectedHostId === null) {
                   Text(this.node.hostName)
                     .fontSize(scaledFont(KettuType.facts.size, this.store.textSizeIndex))
                     .fontColor(this.palette.ink3)

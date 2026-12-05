@@ -5,6 +5,7 @@ import type {
   OpenRequest,
   QuestionAnswer,
   QueuedMessage,
+  RoutineRunRef,
   SessionCommand,
   SessionConfig,
   SessionSummary,
@@ -17,6 +18,8 @@ import { ATTACHMENT_COUNT } from '../state/AttachmentDraft';
 import type { AppStore } from '../state/AppStore';
 import { usageLimitsBarName } from '../state/UsageLimitsFormat';
 import { usageLimitsForAgent, usageLimitsHolding, usageLimitsTightest } from '../state/UsageLimitsModel';
+import { routineLevelName, routineWhen } from '../state/RoutineFormat';
+import { rFmt, routineStrings } from '../theme/RoutineStrings';
 import type { UsageLimitsCardWindow } from '../state/UsageLimitsModel';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
@@ -56,6 +59,7 @@ export struct SessionDetailPage {
   @Prop hideComposer: boolean = false;
   @Prop isDark: boolean = false;
   @Prop topInset: number = 0;
+  @Prop routineRunBanner: RoutineRunRef | undefined = undefined;
   @State followReplies: boolean = true;
   @State searching: boolean = false;
   @State searchRowId: string = '';
@@ -99,6 +103,7 @@ export struct SessionDetailPage {
   onOpenUsage: (hostId: string) => void = () => {};
   onOpenSession: (fullSessionId: string) => void = () => {};
   onOpenBot: (hostId: string, botId: string) => void = () => {};
+  onOpenRoutine: (hostId: string, routineId: string) => void = () => {};
 
   private resolvedHostId(): string {
     const summaryHost = this.store.activeSummary?.hostId;
@@ -697,6 +702,21 @@ export struct SessionDetailPage {
     }, 16);
   }
 
+  private routineRunBannerText(ref: RoutineRunRef): string {
+    const lang = this.strings.language;
+    const s = routineStrings(lang);
+    const level = routineLevelName(ref.level, lang);
+    const levelDisplay = lang === 'zh-CN' ? level : level.toLowerCase();
+    if (ref.runTime !== undefined) {
+      return rFmt(s.runBannerWithTime, {
+        name: ref.routineName,
+        when: routineWhen(ref.runTime, lang, Date.now(), true),
+        level: levelDisplay,
+      });
+    }
+    return rFmt(s.runBannerNoTime, { name: ref.routineName, level: levelDisplay });
+  }
+
   private isStoreBackedRow(row: ConversationRow): boolean {
     const entry = row.entries[0];
     if (entry === undefined) return false;
@@ -708,7 +728,8 @@ export struct SessionDetailPage {
       kind === 'project_mcp' || kind === 'project_hooks' || kind === 'mcp_change' ||
       kind === 'settings_change' || kind === 'memory' || kind === 'problem_report' ||
       kind === 'market_publish' || kind === 'genui' ||
-      kind === 'bot_dispatch' || kind === 'bot_handoff' || kind === 'bot_change' || kind === 'subagent';
+      kind === 'bot_dispatch' || kind === 'bot_handoff' || kind === 'bot_change' ||
+      kind === 'routine_change' || kind === 'subagent';
   }
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
@@ -746,6 +767,36 @@ export struct SessionDetailPage {
             onCloseFind: (): void => this.closeFinding(),
             onBarHeightChange: (h: number): void => { this.headerBarHeight = h; },
           });
+        }
+        if (this.routineRunBanner !== undefined) {
+          Row() {
+            Row({ space: 7 }) {
+              KettuIcon({ icon: 'repeat', iconSize: 14, tint: this.palette.ink3 });
+              Text(this.routineRunBannerText(this.routineRunBanner))
+                .fontSize(scaledFont(13, this.store.textSizeIndex))
+                .fontColor(this.palette.ink2)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis });
+            }
+            .height(34)
+            .padding({ left: 12, right: 12 })
+            .borderRadius(17)
+            .clip(true)
+            .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
+              policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+              inactiveColor: this.palette.tray,
+              colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+            })
+            .border({ width: 0.5, color: this.palette.line })
+            .onClick((): void => {
+              if (this.routineRunBanner !== undefined) {
+                this.onOpenRoutine(this.routineRunBanner.hostId, this.routineRunBanner.routineId);
+              }
+            });
+          }
+          .width('100%')
+          .justifyContent(FlexAlign.Center)
+          .padding({ left: 16, right: 16, top: 6, bottom: 6 });
         }
         PlanStrip({
           steps: this.store.activeThread.plan ?? [], palette: this.palette, textSizeIndex: this.store.textSizeIndex,
@@ -807,6 +858,7 @@ export struct SessionDetailPage {
                       this.store.submitQuestion(this.sessionId, requestId, answers),
                     onOpenSession: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
                     onOpenBot: (hostId: string, botId: string): void => this.onOpenBot(hostId, botId),
+                    onOpenRoutine: (hostId: string, routineId: string): void => this.onOpenRoutine(hostId, routineId),
                   });
                 } else {
                   ThreadEntryView({

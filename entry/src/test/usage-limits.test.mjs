@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   refreshUsageLimits, UsageLimitsResetRequest, usageLimitsBalanceOnly, usageLimitsCards,
-  usageLimitsFullest, usageLimitsWide, usageLimitsWindows,
+  usageLimitsFullest, usageLimitsShownPercent, usageLimitsWide, usageLimitsWindows,
 } from '../main/ets/state/UsageLimitsModel.ts';
-import { usageLimitsFullestLine } from '../main/ets/state/UsageLimitsFormat.ts';
+import { usageLimitsFullestLine, usageLimitsYouLine } from '../main/ets/state/UsageLimitsFormat.ts';
 
 const now = Date.UTC(2026, 11, 1);
 const day = 86_400_000;
@@ -87,4 +87,23 @@ test('retry after a lost spend response keeps the credit and UUID and prevents d
   assert.equal(await request.spend(target, async (...args) => { calls.push(args); return 'reset'; }), 'reset');
   assert.equal(await request.spend(target, () => assert.fail('second successful send')), 'pending');
   assert.deepEqual(calls, [0, 1].map(() => ['Work', 'codex~work', 'credit', 'dfa62fd3-2e3c-4e55-bace-bf83dcedb7ab']));
+});
+
+test('plan limit display mode formats Used vs Left and Settings YouUsage summary line', () => {
+  const google = {
+    id: 'gemini',
+    name: 'Gemini',
+    account: { kind: 'account', label: 'Google AI Ultra', email: 'u@example.test' },
+    limits: [limit('weekly', 74, now)],
+  };
+  const { cards } = usageLimitsCards([host('Desktop', [google])]);
+  const fullest = usageLimitsFullest(cards, now);
+  assert.ok(fullest);
+  assert.equal(usageLimitsShownPercent(fullest.window, 'used'), 74);
+  assert.equal(usageLimitsShownPercent(fullest.window, 'left'), 26);
+  assert.equal(usageLimitsYouLine(fullest, 'zh-CN', 'used'), 'Google AI Ultra 本周已用 74%');
+  assert.equal(usageLimitsYouLine(fullest, 'zh-CN', 'left'), 'Google AI Ultra 本周剩余 26%');
+  assert.equal(usageLimitsYouLine(fullest, 'en', 'used'), "74% of Google AI Ultra's week");
+  assert.equal(usageLimitsYouLine(fullest, 'en', 'left'), "26% left of Google AI Ultra's week");
+  assert.equal(usageLimitsFullestLine(fullest, 'en', 'left'), 'Google AI Ultra has 26% left of its week');
 });

@@ -20,6 +20,7 @@ export type OpenRequestKind =
   | 'project_mcp'
   | 'mcp_change'
   | 'bot_change'
+  | 'routine_change'
   | 'project_hooks'
   | 'memory'
   | 'control'
@@ -263,6 +264,18 @@ export function openRequestFromEntry(entry: ThreadEntry): OpenRequest | undefine
       calm: false,
       answeredInline: false,
       expiresAt: entry.botChange.expiresAt > 0 ? entry.botChange.expiresAt : undefined,
+      closesOnExpire: true,
+      entry,
+    };
+  }
+  if (entry.kind === 'routine_change' && entry.routineChange !== undefined && entry.routineChange.outcome === undefined) {
+    return {
+      id: entry.id,
+      kind: 'routine_change',
+      entryId: entry.id,
+      calm: false,
+      answeredInline: false,
+      expiresAt: entry.routineChange.expiresAt > 0 ? entry.routineChange.expiresAt : undefined,
       closesOnExpire: true,
       entry,
     };

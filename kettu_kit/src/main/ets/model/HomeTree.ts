@@ -37,6 +37,7 @@ export interface HomeNode {
   task?: TaskSummary;
   children: HomeChild[];
   subagents: SessionSummary[];
+  createdAt: number;
   updatedAt: number;
   pinnedAt?: number;
   projectPath: string;
@@ -208,7 +209,7 @@ function makeStepChild(
   };
 }
 
-function buildHostTree(
+export function buildHostHomeTree(
   hostId: string,
   hostSessions: SessionSummary[],
   hostTasks: TaskSummary[]
@@ -343,6 +344,7 @@ function buildHostTree(
       session: summary,
       children,
       subagents,
+      createdAt: summary.createdAt ?? summary.updatedAt,
       updatedAt: summary.updatedAt,
       pinnedAt,
       projectPath: summary.projectPath,
@@ -416,6 +418,7 @@ function buildHostTree(
       task,
       children,
       subagents: [],
+      createdAt: task.createdAt,
       updatedAt: Math.max(task.updatedAt, originUpdatedAt),
       pinnedAt: task.pinnedAt,
       projectPath: task.projectPath,
@@ -471,7 +474,7 @@ export function buildHomeGroups(
   const recent: HomeNode[] = [];
 
   hostIds.forEach((hostId: string): void => {
-    const nodes = buildHostTree(
+    const nodes = buildHostHomeTree(
       hostId,
       sessionsByHost.get(hostId) ?? [],
       tasksByHost.get(hostId) ?? []

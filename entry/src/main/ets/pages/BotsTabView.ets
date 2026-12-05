@@ -29,6 +29,7 @@ export struct BotsTabView {
   @Prop strings: KettuStrings;
   @Prop isDark: boolean = false;
   @Prop bottomSpace: number = 96;
+  @Prop allHosts: boolean = false;
   @Prop @Watch('onCreateTrigger') createTrigger: number = 0;
 
   @State refreshing: boolean = false;
@@ -58,6 +59,7 @@ export struct BotsTabView {
   }
 
   private targetHosts(): HostSummary[] {
+    if (this.allHosts) return this.store.hosts;
     const id = this.store.selectedHostId;
     if (id !== null) {
       const matched = this.store.hostById(id);
@@ -253,7 +255,7 @@ export struct BotsTabView {
             palette: this.palette,
             isDark: this.isDark,
             reduceMotion: this.store.reduceMotion,
-            ownerTab: 1,
+            ownerTab: -1,
           });
         }
         .opacity(0.92);
@@ -266,7 +268,7 @@ export struct BotsTabView {
             palette: this.palette,
             isDark: this.isDark,
             reduceMotion: this.store.reduceMotion,
-            ownerTab: 1,
+            ownerTab: -1,
           });
         }
         .padding(3)
@@ -283,7 +285,7 @@ export struct BotsTabView {
             palette: this.palette,
             isDark: this.isDark,
             reduceMotion: this.store.reduceMotion,
-            ownerTab: 1,
+            ownerTab: -1,
           });
         }
         .opacity(0.92);
@@ -413,22 +415,25 @@ export struct BotsTabView {
       .padding({ left: 20, right: 20, top: 20, bottom: 8 });
 
       if (this.installedChannels().length === 0) {
-        Column({ space: 5 }) {
-          Text(botStrings(this.strings.language).noChannelPlugins)
-            .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink);
-          Text(botStrings(this.strings.language).noChannelPluginsBody)
-            .fontSize(scaledFont(13, this.store.textSizeIndex))
-            .fontColor(this.palette.ink3);
+        Column() {
+          Column({ space: 5 }) {
+            Text(botStrings(this.strings.language).noChannelPlugins)
+              .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink);
+            Text(botStrings(this.strings.language).noChannelPluginsBody)
+              .fontSize(scaledFont(13, this.store.textSizeIndex))
+              .fontColor(this.palette.ink3);
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+          .padding(14)
+          .backgroundColor(this.palette.card)
+          .borderRadius(18)
+          .border({ width: 0.5, color: this.palette.line });
         }
         .width('100%')
-        .alignItems(HorizontalAlign.Start)
-        .padding(14)
-        .backgroundColor(this.palette.card)
-        .borderRadius(18)
-        .border({ width: 0.5, color: this.palette.line })
-        .margin({ left: 16, right: 16 });
+        .padding({ left: 16, right: 16 });
       } else {
         Column() {
           BotChannelsGroupCard({
@@ -509,8 +514,10 @@ export struct BotsTabView {
             this.EmptyOnboarding();
           }
         } else {
-          ListItem() {
-            this.HelloHeader();
+          if (!this.allHosts) {
+            ListItem() {
+              this.HelloHeader();
+            }
           }
 
           if (this.waitingItems().length > 0) {
@@ -562,7 +569,7 @@ export struct BotsTabView {
                     palette: this.palette,
                     strings: this.strings,
                     isDark: this.isDark,
-                    ownerTab: 1,
+                    ownerTab: -1,
                     onOpen: (): void => this.onOpenBot(bot.hostId, bot.id),
                     onEdit: (): void => this.openEditBot(bot),
                     onEditProjects: (): void => {
@@ -604,7 +611,7 @@ export struct BotsTabView {
                       palette: this.palette,
                       strings: this.strings,
                       isDark: this.isDark,
-                      ownerTab: 1,
+                      ownerTab: -1,
                       onOpen: (): void => this.onOpenBot(bot.hostId, bot.id),
                       onEdit: (): void => this.openEditBot(bot),
                       onEditProjects: (): void => {
@@ -650,7 +657,7 @@ export struct BotsTabView {
                     palette: this.palette,
                     strings: this.strings,
                     isDark: this.isDark,
-                    ownerTab: 1,
+                    ownerTab: -1,
                     onOpen: (): void => this.onOpenBot(bot.hostId, bot.id),
                     onEdit: (): void => this.openEditBot(bot),
                     onEditProjects: (): void => {

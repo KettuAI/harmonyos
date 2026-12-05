@@ -3,11 +3,12 @@ import type {
   BotChannelBindingPatch, BotChannelConfigPatch, BotChannelTestResult, BotChannelView, BotDispatchParams, BotDraft,
   BotHostTarget, BotList, BotPairingCode, BotRequest, BotRoutineSummary, BotSendMainResult, BotView,
   BotWorkspaceFileContent, BotWorkspaceList, BuiltReportResult, ComputerAppChoice, ConfigChoice, ControlAskAnswer,
-  DeviceAccessChoice, DiffFile, DiffLine, DiscoveryAnswerResult, DiscoveryRequestEvent, ElicitationFormValue, GenUiStateMap, GitPanelChanges, GitPanelStatus,
+  DeviceAccessChoice, DiffFile, DiffLine, DiscoveryAnswerResult, DiscoveryRequestEvent, ElicitationFormValue, GenUiStateMap, GitPanelChanges, GitPanelStatus, HostProject,
   LastRequest, MarketPublishDecision, MarketPublishVisibility, McpChangeDecision, OutputSpeed, OutputSpeedReading,
   OutputSpeedSample, OutputSpeedTotals, PermissionOption, PlanStep, ProblemReportOutcome, ProjectHooksChoice,
-  ProjectMcpChoice, PromptCacheDrop, PromptCacheDropReason, PullRequestRef, QuestionAnswer, QuestionChoice,
-  QuestionPrompt, QuestionResult, QueuedMessage, ReportContext, SessionCommand, SessionConfig, SessionCost,
+  ProjectIcon, ProjectIconColor, ProjectMcpChoice, ProjectSessionSort, PromptCacheDrop, PromptCacheDropReason, PullRequestRef, QuestionAnswer, QuestionChoice,
+  QuestionPrompt, QuestionResult, QueuedMessage, ReportContext, Routine, RoutineChangeDecision, RoutineChanges,
+  RoutineDraft, RoutineList, RoutineRun, RunPage, SessionCommand, SessionConfig, SessionCost,
   SessionOrigin, SessionPromptCache, SessionPullRequest, SessionStatus, SessionSummary, SessionTaskRef, SessionThread,
   SessionTokenTotals, SessionUsage, SessionViewer, SessionWorktree, SettingsChangeDecision, SideChatAgent,
   SideChatEntry, SideChatEntryStatus, SideChatSaw, SideChatSawCopy, SideChatStep, SideChatView, SiteAccessChoice,
@@ -41,6 +42,10 @@ import {
   parseBotWorkspaceFileContent, parseBotWorkspaceList,
 } from './BotProtocol';
 import type { AgentStartOptions } from './BotProtocol';
+import {
+  encodeRoutineChanges, encodeRoutineDraft, parseRoutine, parseRoutineChangeEntry, parseRoutineList,
+  parseRoutineRef, parseRoutineRun, parseRunPage,
+} from './RoutineProtocol';
 import { messageContent, OptimisticSend } from './OptimisticSend';
 import type { OptimisticReceipt } from './OptimisticSend';
 
@@ -287,6 +292,11 @@ export interface LiveSessionUpdate {
   agentStartOptions?: AgentStartOptions[];
   conversationSearch?: ConversationSearch;
   routines?: SearchRoutine[];
+  routineList?: RoutineList;
+  routineChanged?: Routine;
+  routineRemovedId?: string;
+  routineRun?: RoutineRun;
+  routineRunsPage?: RunPage;
   botRoutines?: BotRoutineSummary[];
   botList?: BotList;
   botChanged?: BotView;
@@ -309,6 +319,7 @@ export interface LiveSessionUpdate {
   folderListing?: HostFolderListing;
   driveRoots?: string[];
   projects?: LiveProject[];
+  projectsChanged?: boolean;
   // The id and config of the session sessions.prepare opened, as New session's menus show them.
   preparedSessionId?: string;
   preparedConfig?: SessionConfig[];
@@ -355,10 +366,7 @@ export interface HostFolderListing {
   readable: boolean;
 }
 
-export interface LiveProject {
-  path: string;
-  name: string;
-}
+export type LiveProject = HostProject;
 
 interface PendingRequest {
   request: LiveSessionRequest;
@@ -372,6 +380,31 @@ interface WireThread {
   seq: number;
   older?: number;
   plan?: WireObject;
+}
+
+function parseWireProjectIcon(raw: unknown): ProjectIcon | undefined {
+  const obj = optionalObject(raw);
+  if (obj === undefined) return undefined;
+  const value = text(obj.value).trim();
+  if (value.length === 0) return undefined;
+  if (obj.kind === 'icon') {
+    const icon: ProjectIcon = { kind: 'icon', value };
+    const color = text(obj.color);
+    if (color === 'red' || color === 'orange' || color === 'yellow' || color === 'green' ||
+      color === 'blue' || color === 'purple' || color === 'pink' || color === 'slate') {
+      icon.color = color as ProjectIconColor;
+    }
+    return icon;
+  }
+  if (obj.kind === 'emoji') return { kind: 'emoji', value };
+  return undefined;
+}
+
+function parseWireSessionSort(raw: unknown): ProjectSessionSort | undefined {
+  if (raw === 'activity' || raw === 'created' || raw === 'name' || raw === 'custom' || raw === 'pin') {
+    return raw;
+  }
+  return undefined;
 }
 
 function optionalObject(value: unknown): WireObject | undefined {
@@ -1359,6 +1392,10 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
     const botChange = parseBotChangeEntry(raw);
     if (botChange !== undefined) return { id, kind: 'bot_change', createdAt, botChange };
   }
+  if (raw.kind === 'routine_change') {
+    const routineChange = parseRoutineChangeEntry(raw);
+    if (routineChange !== undefined) return { id, kind: 'routine_change', createdAt, routineChange };
+  }
   if (['artifact', 'workflow', 'task', 'bot', 'bot_work', 'ui', 'genui', 'browser_origin',
     'computer_app', 'computer_setup', 'device_access', 'project_mcp', 'project_hooks',
     'mcp_change', 'control_ask', 'control_note', 'settings_change', 'surface_access',
@@ -1498,8 +1535,46 @@ export class LiveSessions {
 
   listRoutines(): LiveSessionRequest { return this.request('routines.list'); }
 
+  createRoutine(draft: RoutineDraft): LiveSessionRequest {
+    return this.request('routines.create', encodeRoutineDraft(draft));
+  }
+
+  updateRoutine(routineId: string, changes: RoutineChanges): LiveSessionRequest {
+    return this.request('routines.update', { routineId: identifier(routineId), changes: encodeRoutineChanges(changes) });
+  }
+
   updateRoutineEnabled(routineId: string, enabled: boolean): LiveSessionRequest {
     return this.request('routines.update', { routineId: identifier(routineId), changes: { enabled } });
+  }
+
+  deleteRoutine(routineId: string): LiveSessionRequest {
+    return this.request('routines.delete', { routineId: identifier(routineId) });
+  }
+
+  runRoutineNow(routineId: string): LiveSessionRequest {
+    return this.request('routines.runNow', { routineId: identifier(routineId) });
+  }
+
+  listRoutineRuns(routineId: string, before?: number): LiveSessionRequest {
+    const params: WireObject = { routineId: identifier(routineId) };
+    if (before !== undefined && Number.isFinite(before)) params.before = before;
+    return this.request('routines.runs', params);
+  }
+
+  markRoutineSeen(routineId: string): LiveSessionRequest {
+    return this.request('routines.markSeen', { routineId: identifier(routineId) });
+  }
+
+  cancelRoutineRun(runId: string): LiveSessionRequest {
+    return this.request('routines.cancelRun', { runId: identifier(runId) });
+  }
+
+  answerRoutineChange(sessionId: string, entryId: string, decision: RoutineChangeDecision): LiveSessionRequest {
+    return this.request('routines.answerChange', {
+      sessionId: identifier(sessionId),
+      entryId: identifier(entryId),
+      decision,
+    });
   }
 
   listAgents(): LiveSessionRequest { return this.request('agents.list'); }
@@ -1801,6 +1876,12 @@ export class LiveSessions {
   listDrives(): LiveSessionRequest { return this.request('paths.drives'); }
 
   addProject(path: string): LiveSessionRequest { return this.request('projects.add', { path }); }
+
+  removeProject(path: string): LiveSessionRequest { return this.request('projects.remove', { path }); }
+
+  moveProject(path: string, before: string | null): LiveSessionRequest {
+    return this.request('projects.move', { path, before });
+  }
 
   listProjects(): LiveSessionRequest {
     return this.request('projects.list');
@@ -2154,6 +2235,7 @@ export class LiveSessions {
         return { settingsChanged: (event.settings ?? event) as Object | null };
       }
       if (event.type === 'artifacts.changed') return { artifactsChanged: true };
+      if (event.type === 'projects.changed') return { projectsChanged: true };
       if (event.type === 'session.viewers') {
         const sid = text(event.sessionId);
         return sid.length > 0 ? { viewers: { sessionId: sid, viewers: mapSessionViewers(event.viewers) } } : {};
@@ -2183,6 +2265,18 @@ export class LiveSessions {
         return { botChannels: channels };
       }
       if (event.type === 'bot.hostOnline') return {};
+      if (event.type === 'routine.changed') {
+        const routine = parseRoutine(event.routine, this.hostId);
+        return routine !== undefined ? { routineChanged: routine } : {};
+      }
+      if (event.type === 'routine.removed') {
+        const routineId = text(event.routineId);
+        return routineId.length > 0 ? { routineRemovedId: routineId } : {};
+      }
+      if (event.type === 'routine.run') {
+        const run = parseRoutineRun(event.run);
+        return run !== undefined ? { routineRun: run } : {};
+      }
       if (event.type === 'workflows.suggestion') {
         const card = parseWorkflowSuggestion(event.suggestion);
         return card !== undefined ? { workflowSuggestion: card } : {};
@@ -2290,7 +2384,25 @@ export class LiveSessions {
         return { id: identifier(routine.id), hostId: this.hostId, name: routine.name,
           prompt: routine.prompt, enabled: routine.enabled };
       });
-      return { routines, botRoutines: parseBotRoutines(result, this.hostId) };
+      return { routines, botRoutines: parseBotRoutines(result, this.hostId), routineList: parseRoutineList(result, this.hostId) };
+    }
+    if (request.method === 'routines.create' || request.method === 'routines.update') {
+      const routine = parseRoutine(result, this.hostId);
+      return routine !== undefined ? { routineChanged: routine } : {};
+    }
+    if (request.method === 'routines.delete') {
+      return { routineRemovedId: text(request.params?.routineId) };
+    }
+    if (request.method === 'routines.runNow') {
+      const run = parseRoutineRun(result);
+      return run !== undefined ? { routineRun: run } : {};
+    }
+    if (request.method === 'routines.runs') {
+      return { routineRunsPage: parseRunPage(result) };
+    }
+    if (request.method === 'routines.markSeen' || request.method === 'routines.cancelRun' ||
+        request.method === 'routines.answerChange') {
+      return {};
     }
     if (request.method === 'agents.options') {
       return { agentStartOptions: parseAgentStartOptions(result) };
@@ -2637,7 +2749,47 @@ export class LiveSessions {
         const project = object(value);
         const path = text(project.path);
         if (path.length === 0 || project.missing === true) continue;
-        projects.push({ path, name: text(project.name) || path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path });
+        const item: LiveProject = {
+          path,
+          name: text(project.name) || path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path,
+        };
+        if (typeof project.customName === 'boolean') item.customName = project.customName;
+        const icon = parseWireProjectIcon(project.icon);
+        if (icon !== undefined) item.icon = icon;
+        if (typeof project.lastOpenedAt === 'number' && Number.isFinite(project.lastOpenedAt)) {
+          item.lastOpenedAt = project.lastOpenedAt;
+        }
+        if (typeof project.pinnedAt === 'number' && Number.isFinite(project.pinnedAt)) {
+          item.pinnedAt = project.pinnedAt;
+        }
+        if (typeof project.archivedAt === 'number' && Number.isFinite(project.archivedAt)) {
+          item.archivedAt = project.archivedAt;
+        }
+        if (typeof project.order === 'number' && Number.isFinite(project.order)) {
+          item.order = project.order;
+        }
+        if ('order' in project) item.movable = true;
+        const sort = parseWireSessionSort(project.sessionSort);
+        if (sort !== undefined) item.sessionSort = sort;
+        if (Array.isArray(project.sessionOrder)) {
+          const orderIds: string[] = [];
+          for (const entry of project.sessionOrder) {
+            if (typeof entry === 'string' && entry.length > 0) orderIds.push(entry);
+          }
+          item.sessionOrder = orderIds;
+        }
+        if (Array.isArray(project.repositories)) {
+          let isRepo = false;
+          for (const repo of project.repositories) {
+            const repoObj = optionalObject(repo);
+            if (repoObj?.git === true) {
+              isRepo = true;
+              break;
+            }
+          }
+          item.isRepository = isRepo;
+        }
+        projects.push(item);
       }
       return { projects };
     }
@@ -2894,6 +3046,7 @@ export class LiveSessions {
       ? (trimmedTitle || description || '')
       : (trimmedTitle || projectName || agentId);
     const bot = parseBotSessionRef(raw.bot);
+    const routine = parseRoutineRef(raw.routine);
     const createdAt = optionalNumber(raw.createdAt);
     const archivedAt = optionalNumber(raw.archivedAt);
     const pinnedAt = optionalNumber(raw.pinnedAt);
@@ -2919,7 +3072,7 @@ export class LiveSessions {
       cache,
       createdAt, updatedAt: number(raw.updatedAt), startedAt: number(raw.turnStartedAt) || undefined,
       unread: raw.attention === 'unread', pinned: raw.pinnedAt != null, pinnedAt,
-      parentId, acpSessionId, prs, worktree, origin, description, subagentCanCancel, task, pr, lastTurnReason, bot, archivedAt,
+      parentId, acpSessionId, prs, worktree, origin, description, subagentCanCancel, task, pr, lastTurnReason, bot, routine, archivedAt,
     };
   }
 }

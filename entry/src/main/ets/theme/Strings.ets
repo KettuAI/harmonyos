@@ -8,6 +8,7 @@ export interface KettuStrings {
   tabSessions: string;
   tabBots: string;
   tabArtifacts: string;
+  tabRoutines: string;
   tabUsage: string;
   navHosts: string;
   navSettings: string;
@@ -189,6 +190,34 @@ export interface KettuStrings {
   homeNoComputers: string;
   homeAllCount: string;
   homeNoProject: string;
+  homeProjects: string;
+  homeProjectsEmptyHost: string;
+  homeProjectsOfflineHost: string;
+  homeWaitingOne: string;
+  homeWaitingMany: string;
+  homeRunningMany: string;
+  homeFailedLine: string;
+  homeOfflineHost: string;
+  homeConnectingHost: string;
+  homeNewBot: string;
+  homeMarkAllRead: string;
+  homeRemoveProject: string;
+  homeRemoveProjectConfirm: string;
+  projSearchSessions: string;
+  projSearchSessionOne: string;
+  projSessionsCount: string;
+  projSessionOne: string;
+  projGroupPinned: string;
+  projGroupToday: string;
+  projGroupYesterday: string;
+  projGroupThisWeek: string;
+  projGroupSessions: string;
+  projNewSessionIn: string;
+  projEmptyNoProject: string;
+  projEmptyInProject: string;
+  projSearchEmpty: string;
+  projSwitchProject: string;
+  projRefresh: string;
   homeConnectFirst: string;
   homeConnectFirstBody: string;
   homeNow: string;
@@ -246,6 +275,9 @@ export interface KettuStrings {
   youStarAccent: string;
   youStarButton: string;
   youComputers: string;
+  youOnYourComputers: string;
+  youMarketplace: string;
+  youRoutinesOn: string;
   youAddComputer: string;
   youThisDevice: string;
   youName: string;
@@ -534,6 +566,7 @@ const EN_STRINGS: KettuStrings = {
   tabSessions: 'Sessions',
   tabBots: 'Bots',
   tabArtifacts: 'Artifacts',
+  tabRoutines: 'Routines',
   tabUsage: 'Usage',
   navHosts: 'Computers',
   navSettings: 'Settings',
@@ -705,6 +738,34 @@ const EN_STRINGS: KettuStrings = {
   homeNoComputers: 'No computers yet',
   homeAllCount: 'All %d',
   homeNoProject: 'No project',
+  homeProjects: 'Projects',
+  homeProjectsEmptyHost: 'No projects on %s yet.',
+  homeProjectsOfflineHost: '%s is offline. Its projects show here once it is back.',
+  homeWaitingOne: 'Waiting · %s',
+  homeWaitingMany: '%d waiting · %s',
+  homeRunningMany: '%d running · %s',
+  homeFailedLine: 'Failed · %s',
+  homeOfflineHost: '%s is offline',
+  homeConnectingHost: 'Connecting to %s…',
+  homeNewBot: 'New Bot',
+  homeMarkAllRead: 'Mark all as read',
+  homeRemoveProject: 'Remove project',
+  homeRemoveProjectConfirm: 'Remove %s from Kettu? Its sessions will leave the list; files on disk stay untouched.',
+  projSearchSessions: 'Search %d sessions',
+  projSearchSessionOne: 'Search 1 session',
+  projSessionsCount: '%d sessions',
+  projSessionOne: '1 session',
+  projGroupPinned: 'Pinned',
+  projGroupToday: 'Today',
+  projGroupYesterday: 'Yesterday',
+  projGroupThisWeek: 'Earlier this week',
+  projGroupSessions: 'Sessions',
+  projNewSessionIn: 'New session in %s',
+  projEmptyNoProject: 'No sessions outside a project on %s.',
+  projEmptyInProject: 'Sessions started in %s show here.',
+  projSearchEmpty: 'No matching sessions',
+  projSwitchProject: 'Switch project',
+  projRefresh: 'Refresh',
   homeConnectFirst: 'Connect your first computer',
   homeConnectFirstBody: 'Pair a Mac, Windows or Linux computer running Kettu.',
   homeNow: 'Now',
@@ -760,6 +821,9 @@ const EN_STRINGS: KettuStrings = {
   youStarAccent: 'give it a star.',
   youStarButton: 'Star Kettu on GitHub',
   youComputers: 'Computers',
+  youOnYourComputers: 'On your computers',
+  youMarketplace: 'Marketplace',
+  youRoutinesOn: '%d on',
   youAddComputer: 'Add a computer…',
   youThisDevice: 'This device',
   youName: 'Name',
@@ -1046,6 +1110,7 @@ const ZH_STRINGS: KettuStrings = {
   tabSessions: '会话',
   tabBots: 'Bots',
   tabArtifacts: '产物',
+  tabRoutines: '定时任务',
   tabUsage: '用量',
   navHosts: '电脑',
   navSettings: '设置',
@@ -1217,6 +1282,34 @@ const ZH_STRINGS: KettuStrings = {
   homeNoComputers: '还没有电脑',
   homeAllCount: '全部 %d',
   homeNoProject: '无项目',
+  homeProjects: '项目',
+  homeProjectsEmptyHost: '%s 上还没有项目。',
+  homeProjectsOfflineHost: '%s 已离线，恢复连接后将显示其项目。',
+  homeWaitingOne: '等待处理 · %s',
+  homeWaitingMany: '%d 个等待 · %s',
+  homeRunningMany: '%d 个运行中 · %s',
+  homeFailedLine: '失败 · %s',
+  homeOfflineHost: '%s 已离线',
+  homeConnectingHost: '正在连接 %s…',
+  homeNewBot: '新建 Bot',
+  homeMarkAllRead: '全部标为已读',
+  homeRemoveProject: '移除项目',
+  homeRemoveProjectConfirm: '要从 Kettu 移除 %s 吗？其会话会从列表中移除，磁盘文件不受影响。',
+  projSearchSessions: '搜索 %d 个会话',
+  projSearchSessionOne: '搜索 1 个会话',
+  projSessionsCount: '%d 个会话',
+  projSessionOne: '1 个会话',
+  projGroupPinned: '置顶',
+  projGroupToday: '今天',
+  projGroupYesterday: '昨天',
+  projGroupThisWeek: '本周更早',
+  projGroupSessions: '会话',
+  projNewSessionIn: '在 %s 里新建会话',
+  projEmptyNoProject: '%s 上还没有无项目会话。',
+  projEmptyInProject: '在 %s 中创建的会话会显示在这里。',
+  projSearchEmpty: '没有匹配的会话',
+  projSwitchProject: '切换项目',
+  projRefresh: '刷新',
   homeConnectFirst: '连接你的第一台电脑',
   homeConnectFirstBody: '配对一台运行 Kettu 的 Mac、Windows 或 Linux 电脑。',
   homeNow: '刚刚',
@@ -1272,6 +1365,9 @@ const ZH_STRINGS: KettuStrings = {
   youStarAccent: '点一颗 Star。',
   youStarButton: '在 GitHub 上 Star Kettu',
   youComputers: '电脑',
+  youOnYourComputers: '你的电脑上',
+  youMarketplace: '市场',
+  youRoutinesOn: '%d 个开着',
   youAddComputer: '添加电脑…',
   youThisDevice: '这台设备',
   youName: '名称',

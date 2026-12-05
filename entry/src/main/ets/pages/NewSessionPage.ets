@@ -5,7 +5,7 @@
 // host's prepared session, which the first message starts.
 
 import type { HostSummary, SessionConfig } from '@kettu/kit';
-import { startValues } from '@kettu/kit';
+import { projectPathBasename, startValues } from '@kettu/kit';
 import { common } from '@kit.AbilityKit';
 import type { AttachmentSource } from '../state/AttachmentPicker';
 import { ATTACHMENT_COUNT, attachmentsReady } from '../state/AttachmentDraft';
@@ -30,6 +30,9 @@ export struct NewSessionPage {
   @Prop strings: KettuStrings;
   @Prop isDark: boolean = false;
   @Prop topInset: number = 0;
+  @Prop initialHostId: string = '';
+  @Prop initialProjectPath: string = '';
+  @Prop initialNoProject: boolean = false;
   onBack: () => void = () => {};
   onCreated: (id: string) => void = () => {};
   @State browsingFolders: boolean = false;
@@ -55,8 +58,16 @@ export struct NewSessionPage {
   aboutToAppear(): void {
     this.visible = true;
     this.prompt = this.store.newSessionText();
+    if (this.initialNoProject) {
+      this.noProject = true;
+      this.projectPath = null;
+    } else if (this.initialProjectPath.length > 0) {
+      this.noProject = false;
+      this.projectPath = this.initialProjectPath;
+    }
     const owner = this.store.newSessionDraftHost();
-    const selected = this.store.selectedHostId ?? owner ?? this.onlineHosts()[0]?.id;
+    const preferredHost = this.initialHostId.length > 0 ? this.initialHostId : undefined;
+    const selected = preferredHost ?? this.store.selectedHostId ?? owner ?? this.onlineHosts()[0]?.id;
     if (selected !== undefined) void this.chooseHost(selected);
   }
 
@@ -127,6 +138,10 @@ export struct NewSessionPage {
     this.browsingFolders = false;
     const previousHost = this.hostId;
     this.hostId = id;
+    if (previousHost.length > 0 && previousHost !== id) {
+      this.projectPath = null;
+      this.noProject = false;
+    }
     this.hostOnline = this.host() !== undefined;
     this.store.restoreAttachments(NEW_SESSION_DRAFT, id);
     this.agents = [];
@@ -151,8 +166,22 @@ export struct NewSessionPage {
       }
       if (!this.visible || generation !== this.generation || this.hostId !== id) return;
       this.agents = agents;
-      this.agentId = agents[0]?.id ?? '';
-      this.projects = projects;
+      const preferredAgent = this.store.lastUsedAgentByHost[id];
+      const matchedAgent = preferredAgent !== undefined
+        ? agents.find((a: LiveAgent): boolean => a.id === preferredAgent)
+        : undefined;
+      this.agentId = matchedAgent?.id ?? agents[0]?.id ?? '';
+      if (!this.noProject && this.projectPath !== null && this.projectPath.length > 0 &&
+        !projects.some((item: LiveProject): boolean => item.path === this.projectPath)) {
+        const fallbackProject: LiveProject = {
+          path: this.projectPath,
+          name: projectPathBasename(this.projectPath),
+        };
+        const merged: LiveProject[] = [fallbackProject];
+        this.projects = merged.concat(projects);
+      } else {
+        this.projects = projects;
+      }
       this.loading = false;
       void this.prepare();
     } catch {
