@@ -27,6 +27,7 @@ export * from './model/BotFigures';
 export * from './model/SessionSubagents';
 export * from './model/WorkflowModels';
 export * from './model/HomeTree';
+export * from './model/HomeProjects';
 export * from './model/InboxSort';
 export * from './model/CodeHighlighter';
 export * from './model/MarkdownLinks';

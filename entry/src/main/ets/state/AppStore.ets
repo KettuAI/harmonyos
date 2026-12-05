@@ -296,6 +296,7 @@ export class AppStore {
   agentOptionsByHost: Record<string, AgentStartOptions[]> = {};
   hostAgentsByHost: Record<string, LiveAgent[]> = {};
   hostProjectsByHost: Record<string, LiveProject[]> = {};
+  lastUsedAgentByHost: Record<string, string> = {};
   private botAvatarPending: Set<string> = new Set();
   private botAskPending: Set<string> = new Set();
   private legacyBotAvatarHosts: Map<string, string> = new Map();
@@ -986,6 +987,7 @@ export class AppStore {
             for (const k of Object.keys(this.hostProjectsByHost)) next[k] = this.hostProjectsByHost[k];
             next[hostId] = res.projects;
             this.hostProjectsByHost = next;
+            this.saveListsToCache(hostId);
           }
         } catch { /* ignore */ }
       })(),
@@ -2377,6 +2379,7 @@ export class AppStore {
       bots: this.bots.filter((b: BotView): boolean => b.hostId === hostId),
       botRequests: this.botRequests.filter((r: BotRequest): boolean => r.hostId === hostId),
       botChannels: this.botChannels.filter((c: BotChannelView): boolean => c.hostId === hostId),
+      projects: this.hostProjectsByHost[hostId] ?? [],
     }));
   }
 
@@ -2399,6 +2402,9 @@ export class AppStore {
       if (this.libraryVisible || this.activeSessionId?.startsWith(hostId + '/')) {
         void this.refreshArtifacts(hostId);
       }
+    }
+    if (update.projectsChanged) {
+      void this.refreshProjects(hostId);
     }
     if (update.viewers !== undefined) {
       this.sessionViewers = recordSet(this.sessionViewers, hostId + '/' + update.viewers.sessionId, update.viewers.viewers);
@@ -2949,11 +2955,45 @@ export class AppStore {
     const client = this.clients.get(hostId);
     if (!client) { throw new Error('Host is offline'); }
     try {
-      return (await client.call(client.wire.listProjects())).projects ?? [];
+      const projects = (await client.call(client.wire.listProjects())).projects ?? [];
+      if (this.clients.get(hostId) === client) {
+        this.hostProjectsByHost = recordSet(this.hostProjectsByHost, hostId, projects);
+        this.saveListsToCache(hostId);
+      }
+      return projects;
     } catch (error) {
       if ((error as Error).message.includes('unknown_method')) { return []; }
       throw error instanceof Error ? error : new Error('Host request failed');
     }
+  }
+
+  async refreshProjects(hostId: string): Promise<void> {
+    if (!this.hostOnline(hostId)) return;
+    try {
+      await this.listProjects(hostId);
+    } catch { /* ignore */ }
+  }
+
+  async removeProject(hostId: string, path: string): Promise<boolean> {
+    const client = this.clients.get(hostId);
+    if (!client) return false;
+    try {
+      await client.call(client.wire.removeProject(path));
+      const existing = this.hostProjectsByHost[hostId] ?? [];
+      this.hostProjectsByHost = recordSet(
+        this.hostProjectsByHost,
+        hostId,
+        existing.filter((p: LiveProject): boolean => p.path !== path)
+      );
+      this.saveListsToCache(hostId);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async markProjectRead(sessionIds: string[]): Promise<void> {
+    await Promise.all(sessionIds.map((id: string): Promise<boolean> => this.markSessionUnread(id, false)));
   }
 
   async listFolder(hostId: string, path: string): Promise<HostFolderListing> {
@@ -3021,6 +3061,7 @@ export class AppStore {
     try {
       const response = await client.call(client.wire.createSession(agentId, path, options, promptText, preparedId, attachments));
       if (!response.summary) throw new Error('Missing session');
+      this.lastUsedAgentByHost = recordSet(this.lastUsedAgentByHost, hostId, agentId);
       const current = this.loadDraft(NEW_SESSION_DRAFT);
       if (current.text.trim() === (promptText ?? '')) this.setDraft(NEW_SESSION_DRAFT, '');
       await this.persistDraft(NEW_SESSION_DRAFT);
@@ -3804,6 +3845,9 @@ export class AppStore {
     }
     if (cached.botChannels && !this.botChannels.some((c: BotChannelView): boolean => c.hostId === hostId)) {
       this.botChannels = this.botChannels.concat(cached.botChannels);
+    }
+    if (cached.projects && (this.hostProjectsByHost[hostId] === undefined || this.hostProjectsByHost[hostId].length === 0)) {
+      this.hostProjectsByHost = recordSet(this.hostProjectsByHost, hostId, cached.projects);
     }
     this.syncSelection();
   }

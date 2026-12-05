@@ -632,7 +632,7 @@ test('errors, acknowledgements, transport failures and unrelated messages remain
   assert.equal(client.failRequest(failedRequest.id, 'Disconnected').error.code, 'transport');
   assert.equal(response(client, failedRequest, []), null);
   assert.equal(client.receive({ type: 'pong' }), null);
-  assert.equal(event(client, { type: 'projects.changed', projects: [] }), null);
+  assert.equal(event(client, { type: 'unknown.event', items: [] }), null);
   assert.equal(client.receive('{').error.code, 'invalid_message');
   const malformed = response(client, client.listSessions(), [{ id: 'bad' }]);
   assert.equal(malformed.error.code, 'invalid_message');

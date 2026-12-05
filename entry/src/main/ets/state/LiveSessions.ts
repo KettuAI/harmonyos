@@ -3,10 +3,10 @@ import type {
   BotChannelBindingPatch, BotChannelConfigPatch, BotChannelTestResult, BotChannelView, BotDispatchParams, BotDraft,
   BotHostTarget, BotList, BotPairingCode, BotRequest, BotRoutineSummary, BotSendMainResult, BotView,
   BotWorkspaceFileContent, BotWorkspaceList, BuiltReportResult, ComputerAppChoice, ConfigChoice, ControlAskAnswer,
-  DeviceAccessChoice, DiffFile, DiffLine, DiscoveryAnswerResult, DiscoveryRequestEvent, ElicitationFormValue, GenUiStateMap, GitPanelChanges, GitPanelStatus,
+  DeviceAccessChoice, DiffFile, DiffLine, DiscoveryAnswerResult, DiscoveryRequestEvent, ElicitationFormValue, GenUiStateMap, GitPanelChanges, GitPanelStatus, HostProject,
   LastRequest, MarketPublishDecision, MarketPublishVisibility, McpChangeDecision, OutputSpeed, OutputSpeedReading,
   OutputSpeedSample, OutputSpeedTotals, PermissionOption, PlanStep, ProblemReportOutcome, ProjectHooksChoice,
-  ProjectMcpChoice, PromptCacheDrop, PromptCacheDropReason, PullRequestRef, QuestionAnswer, QuestionChoice,
+  ProjectIcon, ProjectIconColor, ProjectMcpChoice, ProjectSessionSort, PromptCacheDrop, PromptCacheDropReason, PullRequestRef, QuestionAnswer, QuestionChoice,
   QuestionPrompt, QuestionResult, QueuedMessage, ReportContext, SessionCommand, SessionConfig, SessionCost,
   SessionOrigin, SessionPromptCache, SessionPullRequest, SessionStatus, SessionSummary, SessionTaskRef, SessionThread,
   SessionTokenTotals, SessionUsage, SessionViewer, SessionWorktree, SettingsChangeDecision, SideChatAgent,
@@ -309,6 +309,7 @@ export interface LiveSessionUpdate {
   folderListing?: HostFolderListing;
   driveRoots?: string[];
   projects?: LiveProject[];
+  projectsChanged?: boolean;
   // The id and config of the session sessions.prepare opened, as New session's menus show them.
   preparedSessionId?: string;
   preparedConfig?: SessionConfig[];
@@ -355,10 +356,7 @@ export interface HostFolderListing {
   readable: boolean;
 }
 
-export interface LiveProject {
-  path: string;
-  name: string;
-}
+export type LiveProject = HostProject;
 
 interface PendingRequest {
   request: LiveSessionRequest;
@@ -372,6 +370,31 @@ interface WireThread {
   seq: number;
   older?: number;
   plan?: WireObject;
+}
+
+function parseWireProjectIcon(raw: unknown): ProjectIcon | undefined {
+  const obj = optionalObject(raw);
+  if (obj === undefined) return undefined;
+  const value = text(obj.value).trim();
+  if (value.length === 0) return undefined;
+  if (obj.kind === 'icon') {
+    const icon: ProjectIcon = { kind: 'icon', value };
+    const color = text(obj.color);
+    if (color === 'red' || color === 'orange' || color === 'yellow' || color === 'green' ||
+      color === 'blue' || color === 'purple' || color === 'pink' || color === 'slate') {
+      icon.color = color as ProjectIconColor;
+    }
+    return icon;
+  }
+  if (obj.kind === 'emoji') return { kind: 'emoji', value };
+  return undefined;
+}
+
+function parseWireSessionSort(raw: unknown): ProjectSessionSort | undefined {
+  if (raw === 'activity' || raw === 'created' || raw === 'name' || raw === 'custom' || raw === 'pin') {
+    return raw;
+  }
+  return undefined;
 }
 
 function optionalObject(value: unknown): WireObject | undefined {
@@ -1802,6 +1825,12 @@ export class LiveSessions {
 
   addProject(path: string): LiveSessionRequest { return this.request('projects.add', { path }); }
 
+  removeProject(path: string): LiveSessionRequest { return this.request('projects.remove', { path }); }
+
+  moveProject(path: string, before: string | null): LiveSessionRequest {
+    return this.request('projects.move', { path, before });
+  }
+
   listProjects(): LiveSessionRequest {
     return this.request('projects.list');
   }
@@ -2154,6 +2183,7 @@ export class LiveSessions {
         return { settingsChanged: (event.settings ?? event) as Object | null };
       }
       if (event.type === 'artifacts.changed') return { artifactsChanged: true };
+      if (event.type === 'projects.changed') return { projectsChanged: true };
       if (event.type === 'session.viewers') {
         const sid = text(event.sessionId);
         return sid.length > 0 ? { viewers: { sessionId: sid, viewers: mapSessionViewers(event.viewers) } } : {};
@@ -2637,7 +2667,47 @@ export class LiveSessions {
         const project = object(value);
         const path = text(project.path);
         if (path.length === 0 || project.missing === true) continue;
-        projects.push({ path, name: text(project.name) || path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path });
+        const item: LiveProject = {
+          path,
+          name: text(project.name) || path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path,
+        };
+        if (typeof project.customName === 'boolean') item.customName = project.customName;
+        const icon = parseWireProjectIcon(project.icon);
+        if (icon !== undefined) item.icon = icon;
+        if (typeof project.lastOpenedAt === 'number' && Number.isFinite(project.lastOpenedAt)) {
+          item.lastOpenedAt = project.lastOpenedAt;
+        }
+        if (typeof project.pinnedAt === 'number' && Number.isFinite(project.pinnedAt)) {
+          item.pinnedAt = project.pinnedAt;
+        }
+        if (typeof project.archivedAt === 'number' && Number.isFinite(project.archivedAt)) {
+          item.archivedAt = project.archivedAt;
+        }
+        if (typeof project.order === 'number' && Number.isFinite(project.order)) {
+          item.order = project.order;
+        }
+        if ('order' in project) item.movable = true;
+        const sort = parseWireSessionSort(project.sessionSort);
+        if (sort !== undefined) item.sessionSort = sort;
+        if (Array.isArray(project.sessionOrder)) {
+          const orderIds: string[] = [];
+          for (const entry of project.sessionOrder) {
+            if (typeof entry === 'string' && entry.length > 0) orderIds.push(entry);
+          }
+          item.sessionOrder = orderIds;
+        }
+        if (Array.isArray(project.repositories)) {
+          let isRepo = false;
+          for (const repo of project.repositories) {
+            const repoObj = optionalObject(repo);
+            if (repoObj?.git === true) {
+              isRepo = true;
+              break;
+            }
+          }
+          item.isRepository = isRepo;
+        }
+        projects.push(item);
       }
       return { projects };
     }

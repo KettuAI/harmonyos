@@ -43,6 +43,7 @@ import { HostsView } from './HostsView';
 import { NewSessionPage } from './NewSessionPage';
 import { OverviewPage } from './OverviewPage';
 import { PairingSheet } from './PairingSheet';
+import { ProjectSessionsPage } from './ProjectSessionsPage';
 import { SessionDetailPage } from './SessionDetailPage';
 import { SettingsPage, YouSubPage } from './SettingsPage';
 import { UsageTabView } from './UsageTabView';
@@ -50,7 +51,7 @@ import { GlobalSearchPage } from './GlobalSearchPage';
 import { SearchMarketplace } from './SearchMarketplace';
 import { WelcomeView } from './WelcomeView';
 
-type OverlayRoute = 'none' | 'session' | 'bot' | 'hosts' | 'settings' | 'create' | 'overview' | 'search' | 'market';
+type OverlayRoute = 'none' | 'project' | 'session' | 'bot' | 'hosts' | 'settings' | 'create' | 'overview' | 'search' | 'market';
 
 interface DockTab {
   index: number;
@@ -99,9 +100,18 @@ struct Index {
   @State overlayRoute: OverlayRoute = 'none';
   @State searchEntryId: string = '';
   @State marketHost: string = '';
-  // Session detail reached from the Overview or a Bot returns there instead of the home shell.
+  // Session detail reached from the Overview, a Project page, or a Bot returns there instead of the home shell.
   @State returnToOverview: boolean = false;
   @State returnToBot: boolean = false;
+  @State returnToProject: boolean = false;
+  // Active project page target (used as full-screen route on phone, sidebar drill-in on split layout).
+  @State activeProjectHostId: string = '';
+  @State activeProjectPath: string = '';
+  @State activeProjectIsNone: boolean = false;
+  // Optional preselected host/project target when opening NewSessionPage from a project page.
+  @State createHostId: string = '';
+  @State createProjectPath: string = '';
+  @State createNoProject: boolean = false;
   // Parent session history when drilling into sub-agents or child sub-sessions from a conversation.
   @State sessionStack: string[] = [];
   @State activeBotHostId: string = '';
@@ -199,6 +209,27 @@ struct Index {
       this.overlayRoute = 'bot';
       return true;
     }
+    if (this.overlayRoute === 'session' && this.returnToProject) {
+      this.returnToProject = false;
+      this.sessionStack = [];
+      this.store.closeSession();
+      this.overlayRoute = 'project';
+      return true;
+    }
+    if (this.overlayRoute === 'create' && this.returnToProject) {
+      this.returnToProject = false;
+      this.clearCreateTarget();
+      this.overlayRoute = this.isSplitLayout() ? 'none' : 'project';
+      return true;
+    }
+    if (this.overlayRoute === 'project') {
+      this.closeProject();
+      return true;
+    }
+    if (this.isSplitLayout() && this.overlayRoute === 'none' && this.activeProjectHostId.length > 0) {
+      this.closeProject();
+      return true;
+    }
     if (this.overlayRoute !== 'none') {
       if (this.overlayRoute === 'session') {
         this.sessionStack = [];
@@ -266,11 +297,60 @@ struct Index {
     }
   }
 
+  private clearCreateTarget(): void {
+    this.createHostId = '';
+    this.createProjectPath = '';
+    this.createNoProject = false;
+  }
+
+  private openProject(hostId: string, projectPath: string | null): void {
+    this.activeProjectHostId = hostId;
+    this.activeProjectPath = projectPath ?? '';
+    this.activeProjectIsNone = projectPath === null;
+    this.returnToProject = false;
+    if (!this.isSplitLayout()) {
+      this.overlayRoute = 'project';
+    }
+  }
+
+  private closeProject(): void {
+    this.activeProjectHostId = '';
+    this.activeProjectPath = '';
+    this.activeProjectIsNone = false;
+    this.returnToProject = false;
+    if (this.overlayRoute === 'project') {
+      this.overlayRoute = 'none';
+    }
+  }
+
+  private openSessionFromProject(sessionId: string): void {
+    this.searchEntryId = '';
+    this.activeBotHostId = '';
+    this.activeBotId = '';
+    this.returnToBot = false;
+    this.returnToOverview = false;
+    this.sessionStack = [];
+    void this.store.openSession(sessionId);
+    if (!this.isSplitLayout()) {
+      this.returnToProject = true;
+      this.overlayRoute = 'session';
+    }
+  }
+
+  private openNewSessionForProject(hostId: string, projectPath: string | null, fromProjectPage: boolean): void {
+    this.createHostId = hostId;
+    this.createProjectPath = projectPath ?? '';
+    this.createNoProject = projectPath === null;
+    this.returnToProject = fromProjectPage;
+    this.overlayRoute = 'create';
+  }
+
   private openStandaloneSession(sessionId: string): void {
     this.searchEntryId = '';
     this.activeBotHostId = '';
     this.activeBotId = '';
     this.returnToBot = false;
+    this.returnToProject = false;
     this.sessionStack = [];
     void this.store.openSession(sessionId);
     if (!this.isSplitLayout()) {
@@ -409,6 +489,8 @@ struct Index {
             this.overlayRoute = this.isSplitLayout() ? 'none' : 'session';
           },
           onCreate: () => {
+            this.clearCreateTarget();
+            this.returnToProject = false;
             if (this.store.hosts.length > 0) this.overlayRoute = 'create';
             else { this.overlayRoute = 'none'; this.store.openPairingSheet(); }
           },
@@ -422,15 +504,43 @@ struct Index {
         NewSessionPage({
           hosts: this.store.hosts, store: this.store, palette: this.palette(), strings: this.strings(),
           isDark: this.isDark(), topInset: this.topInset,
-          onBack: () => { this.overlayRoute = 'none'; },
+          initialHostId: this.createHostId,
+          initialProjectPath: this.createProjectPath,
+          initialNoProject: this.createNoProject,
+          onBack: () => {
+            const backToProject = this.returnToProject;
+            this.returnToProject = false;
+            this.clearCreateTarget();
+            this.overlayRoute = (backToProject && !this.isSplitLayout()) ? 'project' : 'none';
+          },
           onCreated: (id: string) => {
             this.searchEntryId = '';
             this.activeBotHostId = '';
             this.activeBotId = '';
             this.returnToBot = false;
             this.sessionStack = [];
+            this.clearCreateTarget();
             this.store.openSession(id);
             this.overlayRoute = this.isSplitLayout() ? 'none' : 'session';
+          },
+        });
+      } else if (!this.isSplitLayout() && this.overlayRoute === 'project' && this.activeProjectHostId.length > 0) {
+        ProjectSessionsPage({
+          store: this.store,
+          hostId: this.activeProjectHostId,
+          initialProjectPath: this.activeProjectPath,
+          initialNoProject: this.activeProjectIsNone,
+          palette: this.palette(),
+          strings: this.strings(),
+          isDark: this.isDark(),
+          onBack: () => {
+            this.closeProject();
+          },
+          onSelectSession: (sessionId: string) => {
+            this.openSessionFromProject(sessionId);
+          },
+          onNewSession: (hostId: string, projectPath: string | null) => {
+            this.openNewSessionForProject(hostId, projectPath, true);
           },
         });
       } else if (this.overlayRoute === 'hosts') {
@@ -540,6 +650,9 @@ struct Index {
             } else if (this.returnToBot) {
               this.returnToBot = false;
               this.overlayRoute = 'bot';
+            } else if (this.returnToProject) {
+              this.returnToProject = false;
+              this.overlayRoute = 'project';
             } else {
               this.overlayRoute = 'none';
             }
@@ -565,7 +678,28 @@ struct Index {
       } else if (this.isSplitLayout()) {
         Row() {
           Column() {
-            this.MainTabs();
+            if (this.activeProjectHostId.length > 0) {
+              ProjectSessionsPage({
+                store: this.store,
+                hostId: this.activeProjectHostId,
+                initialProjectPath: this.activeProjectPath,
+                initialNoProject: this.activeProjectIsNone,
+                palette: this.palette(),
+                strings: this.strings(),
+                isDark: this.isDark(),
+                onBack: () => {
+                  this.closeProject();
+                },
+                onSelectSession: (sessionId: string) => {
+                  this.openSessionFromProject(sessionId);
+                },
+                onNewSession: (hostId: string, projectPath: string | null) => {
+                  this.openNewSessionForProject(hostId, projectPath, true);
+                },
+              });
+            } else {
+              this.MainTabs();
+            }
           }
           .width(360)
           .height('100%')
@@ -767,9 +901,16 @@ struct Index {
                 palette: this.palette(),
                 strings: this.strings(),
                 isDark: this.isDark(),
+                accountName: this.account.reading?.account.name ?? '',
                 bottomSpace: this.dockSpace(),
                 onSelectSession: (sessionId: string) => {
                   this.openStandaloneSession(sessionId);
+                },
+                onOpenProject: (hostId: string, projectPath: string | null) => {
+                  this.openProject(hostId, projectPath);
+                },
+                onNewSessionInProject: (hostId: string, projectPath: string | null) => {
+                  this.openNewSessionForProject(hostId, projectPath, false);
                 },
                 onAddComputer: () => {
                   this.store.openPairingSheet();
@@ -778,6 +919,14 @@ struct Index {
                   this.currentTab = 1;
                   this.tabsController.changeIndex(1);
                   this.setDockExpanded(true);
+                },
+                onCreateBot: () => {
+                  if (this.hasConnectedHost()) {
+                    this.currentTab = 1;
+                    this.tabsController.changeIndex(1);
+                    this.setDockExpanded(true);
+                    this.botCreateTrigger++;
+                  }
                 },
                 onOpenBot: (hostId: string, botId: string) => {
                   this.openBot(hostId, botId);
@@ -1062,58 +1211,104 @@ struct Index {
     }.width('100%').height(56).padding({ left: 16, right: 16 });
   }
 
-  // Android PhoneUnifiedTopBar: avatar, computer scope capsule, Overview and Search round buttons.
+  // iOS TabTopBar: account avatar circle, liquid-glass computer scope capsule, Overview & Search circles.
   @Builder
   private TopBar() {
-    HdsNavigation() {}
-      .height(56)
-      .width('100%')
-      .mode(NavigationMode.Stack)
-      .titleMode(HdsNavigationTitleMode.MINI)
-      .hideBackButton(false)
-      .withTheme({ enableThemeColorMode: true })
-      .titleBar({
-        avoidLayoutSafeArea: false,
-        enableComponentSafeArea: false,
-        content: {
-          backIcon: {
-            icon: $r('sys.symbol.person'),
-            label: this.strings().navAccount,
-            action: () => this.openSettings(),
-          },
-          subIcon: {
-            content: {
-              label: this.scopeLabel(),
-              type: TextStyleMode.NORMAL,
-              componentId: 'hostScope',
-              action: () => this.openHostMenu(),
-            },
-          },
-          menu: {
-            value: [{
-              content: {
-                icon: $r('sys.symbol.square_grid_2x2'),
-                label: this.strings().navOverview,
-                action: () => { this.overlayRoute = 'overview'; },
-              },
-              badge: this.store.needsYouTotal > 0 ? { count: this.store.needsYouTotal } : undefined,
-            }, {
-              content: {
-                icon: $r('sys.symbol.magnifyingglass'),
-                label: this.strings().navSearch,
-                action: () => {
-                  this.overlayRoute = 'search';
-                },
-              },
-            }],
-          },
-          divider: { showType: DividerShowType.OFF },
-        },
-        style: {
-          systemMaterialEffect: GLASS_MATERIAL,
-          originalStyle: { contentStyle: { subIconStyle: { textColor: this.palette().ink } } },
-        },
+    Row({ space: 9 }) {
+      Button({ type: ButtonType.Circle }) {
+        if (this.accountInitial()) {
+          Text(this.accountInitial()).fontSize(16).fontWeight(600).fontColor(Color.White);
+        } else {
+          KettuIcon({ icon: 'user', iconSize: 18, tint: '#FFFFFF' });
+        }
+      }
+      .width(36)
+      .height(36)
+      .backgroundColor(this.accountInitial() ? this.palette().fox : '#39424C')
+      .accessibilityText(this.strings().navAccount)
+      .onClick(() => this.openSettings());
+
+      Row({ space: 6 }) {
+        KettuIcon({ icon: 'layers', iconSize: 17, tint: this.palette().ink });
+        Text(this.scopeLabel())
+          .fontSize(15)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette().ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({ maxWidth: 145 });
+        KettuIcon({ icon: 'chevron-down', iconSize: 12, tint: this.palette().ink3 });
+      }
+      .id('hostScope')
+      .height(38)
+      .padding({ left: 12, right: 12 })
+      .borderRadius(19)
+      .clip(true)
+      .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, this.usageGlass())
+      .border({ width: 0.5, color: this.palette().line })
+      .onClick(() => this.openHostMenu());
+
+      Blank();
+
+      Stack({ alignContent: Alignment.TopEnd }) {
+        Stack({ alignContent: Alignment.Center }) {
+          Column()
+            .width('100%')
+            .height('100%')
+            .borderRadius(21)
+            .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, this.usageGlass());
+          if (this.isDark()) {
+            Column().width('100%').height('100%').borderRadius(21).backgroundColor('#14FFFFFF');
+          }
+          KettuIcon({ icon: 'overview', iconSize: 20, tint: this.palette().ink });
+        }
+        .width(42)
+        .height(42)
+        .borderRadius(21)
+        .clip(true)
+        .border({ width: 0.5, color: this.palette().line })
+        .accessibilityText(this.strings().navOverview)
+        .onClick(() => {
+          this.overlayRoute = 'overview';
+        });
+
+        if (this.store.needsYouTotal > 0) {
+          Column()
+            .width(9)
+            .height(9)
+            .borderRadius(4.5)
+            .backgroundColor(this.palette().attDot)
+            .border({ width: 1.5, color: this.palette().app })
+            .offset({ x: -1, y: 1 });
+        }
+      }
+      .width(42)
+      .height(42);
+
+      Stack({ alignContent: Alignment.Center }) {
+        Column()
+          .width('100%')
+          .height('100%')
+          .borderRadius(21)
+          .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, this.usageGlass());
+        if (this.isDark()) {
+          Column().width('100%').height('100%').borderRadius(21).backgroundColor('#14FFFFFF');
+        }
+        KettuIcon({ icon: 'search', iconSize: 20, tint: this.palette().ink });
+      }
+      .width(42)
+      .height(42)
+      .borderRadius(21)
+      .clip(true)
+      .border({ width: 0.5, color: this.palette().line })
+      .accessibilityText(this.strings().navSearch)
+      .onClick(() => {
+        this.overlayRoute = 'search';
       });
+    }
+    .width('100%')
+    .height(52)
+    .padding({ left: 16, right: 16 });
   }
 
   @Builder
@@ -1128,6 +1323,8 @@ struct Index {
       if (this.store.hosts.length === 0) {
         this.store.openPairingSheet();
       } else {
+        this.clearCreateTarget();
+        this.returnToProject = false;
         this.overlayRoute = 'create';
       }
     });
