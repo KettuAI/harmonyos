@@ -105,9 +105,9 @@ export struct OutlineScrubber {
                   .borderRadius(8)
                   .onClick((): void => {
                     this.listOpen = false;
-                    this.onJump(entry.entryId);
+                    this.onJump(entry.id);
                   });
-                }, (entry: OutlineEntry): string => entry.entryId);
+                }, (entry: OutlineEntry): string => entry.id);
               }
               .width('100%')
               .padding(4);
@@ -128,14 +128,14 @@ export struct OutlineScrubber {
         Column({ space: 5 }) {
           ForEach(this.visibleTicks(), (tick: OutlineEntry, idx: number) => {
             Row()
-              .width(this.activeIndex >= 0 && this.entries[this.activeIndex]?.entryId === tick.entryId ? 10 : 6)
+              .width(this.activeIndex >= 0 && this.entries[this.activeIndex]?.id === tick.id ? 10 : 6)
               .height(2.5)
               .borderRadius(1.5)
-              .backgroundColor(this.activeIndex >= 0 && this.entries[this.activeIndex]?.entryId === tick.entryId
+              .backgroundColor(this.activeIndex >= 0 && this.entries[this.activeIndex]?.id === tick.id
                 ? this.palette.control
                 : this.palette.faint)
               .opacity(this.activeIndex >= 0 ? 0.95 : 0.6);
-          }, (tick: OutlineEntry, idx: number): string => `${idx}:${tick.entryId}`);
+          }, (tick: OutlineEntry, idx: number): string => `${idx}:${tick.id}`);
         }
         .alignItems(HorizontalAlign.End)
         .justifyContent(FlexAlign.Center)
@@ -165,7 +165,7 @@ export struct OutlineScrubber {
               const chosen = this.activeIndex;
               this.activeIndex = -1;
               if (chosen >= 0 && chosen < this.entries.length) {
-                this.onJump(this.entries[chosen].entryId);
+                this.onJump(this.entries[chosen].id);
               }
             })
             .onActionCancel((): void => {

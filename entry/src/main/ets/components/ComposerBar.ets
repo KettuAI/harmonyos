@@ -34,6 +34,7 @@ import type {
   ContentRefItem,
   HostSummary,
   MentionQuery,
+  PromptSuggestionVisibilityInput,
   QueuedMessage,
   RunningSendMode,
   SessionBrowserTab,
@@ -42,6 +43,7 @@ import type {
   SessionStatus,
   SessionSummary,
   SessionThread,
+  SuggestionHoldToken,
 } from '@kettu/kit';
 import type { ActiveDraft } from '../state/AppStore';
 import { attachmentsReady } from '../state/AttachmentDraft';
@@ -215,33 +217,36 @@ export struct ComposerBar {
     void _rev;
     if (!this.promptSuggestionsEnabled) return undefined;
     const raw = this.thread.suggestion;
-    const visible = canDisplaySuggestion(
-      raw,
-      this.draft.text,
-      this.items.length > 0 || this.pendingRefs.length > 0,
-      this.status(),
-      this.online,
-      this.thread.origin ?? this.session.origin,
-      this.thread.heldOutside === true,
-      this.thread.rewound !== undefined,
-      this.switchingToAgentId.length > 0,
-      waitingPermission(this.thread.entries),
-      this.submitting,
-      this.suggestionState.isHidden(raw),
-    );
-    return visible ? raw : undefined;
+    this.suggestionState.observe(raw, this.running());
+    const visibleText = this.suggestionState.visible(raw);
+    if (visibleText === null) return undefined;
+    const visInput: PromptSuggestionVisibilityInput = {
+      isConnected: this.online,
+      status: this.status(),
+      isActivelyRunning: this.running(),
+      origin: this.thread.origin ?? this.session.origin ?? 'user',
+      hasWaitingPermission: waitingPermission(this.thread.entries),
+      hasLimitReached: this.limitReached,
+      isSwitchingAgent: this.switchingToAgentId.length > 0,
+      isRewound: this.thread.rewound !== undefined,
+      hasDraftText: this.draft.text.length > 0,
+      hasAttachments: this.items.length > 0 || this.pendingRefs.length > 0,
+      isPickerOpen: this.openCard !== 'none',
+    };
+    if (this.thread.heldOutside === true || this.submitting) return undefined;
+    return canDisplaySuggestion(visInput) ? visibleText : undefined;
   }
 
   private suggestionPreview(): string {
     const raw = this.rawSuggestion();
-    return raw !== undefined ? previewSuggestionText(raw) : '';
+    return raw !== undefined ? (previewSuggestionText(raw) ?? '') : '';
   }
 
   private acceptSuggestion(focusEditor: boolean): void {
     const raw = this.rawSuggestion();
     if (raw === undefined) return;
     const accepted = acceptedSuggestionText(raw);
-    if (accepted.length === 0) return;
+    if (accepted === null || accepted.length === 0) return;
     this.onDraft(accepted);
     this.caret = accepted.length;
     if (focusEditor) {
@@ -254,16 +259,16 @@ export struct ComposerBar {
     const raw = this.rawSuggestion();
     if (raw === undefined || this.submitting) return;
     const accepted = acceptedSuggestionText(raw);
-    if (accepted.length === 0) return;
-    this.suggestionState.beginSend(raw);
+    if (accepted === null || accepted.length === 0) return;
+    const holdToken: SuggestionHoldToken = this.suggestionState.beginSend(raw);
     this.suggestionRevision++;
     this.submitting = true;
     try {
       const ok = await this.onSend(accepted, 'send', []);
-      this.suggestionState.finishSend(raw, ok);
+      this.suggestionState.endSend(holdToken, !ok);
       this.suggestionRevision++;
     } catch {
-      this.suggestionState.finishSend(raw, false);
+      this.suggestionState.endSend(holdToken, true);
       this.suggestionRevision++;
     } finally {
       this.submitting = false;
@@ -312,7 +317,15 @@ export struct ComposerBar {
       } catch {
         shiftHeld = false;
       }
-      const action = resolveHardwareReturnKey(this.returnToSend, shiftHeld, this.hasContent(), this.canSend);
+      const action = resolveHardwareReturnKey(
+        this.returnToSend,
+        this.hasContent() && this.canSend,
+        false,
+        shiftHeld,
+        false,
+        false,
+        false,
+      );
       if (action === 'submit' && !this.submitting) {
         void this.submit();
       }
@@ -355,7 +368,7 @@ export struct ComposerBar {
   }
 
   private refKey(ref: ContentRefItem): string {
-    return `${ref.kind}:${ref.tabId ?? ''}:${ref.terminalId ?? ''}:${ref.deviceId ?? ''}:${ref.pluginId ?? ''}:${ref.item ?? ''}:${ref.uri ?? ''}`;
+    return `${ref.kind}:${ref.id}:${ref.pluginId ?? ''}:${ref.source ?? ''}`;
   }
 
   private removePendingRef(key: string): void {
@@ -366,7 +379,7 @@ export struct ComposerBar {
     if (this.activeMentionQuery !== null) return [];
     const commands = this.thread.commands ?? [];
     if (commands.length === 0) return [];
-    return filterSlashCommands(commands, this.draft.text).slice(0, 6);
+    return filterSlashCommands(this.draft.text, commands).slice(0, 6);
   }
 
   private composerLinkChips(): ComposerLinkChip[] {
@@ -894,7 +907,7 @@ export struct ComposerBar {
                 ForEach(this.composerLinkChips(), (chip: ComposerLinkChip) => {
                   Row({ space: 4 }) {
                     KettuIcon({
-                      icon: chip.kind === 'github_pr' ? 'pr' : 'github',
+                      icon: chip.kind === 'pr' ? 'pr' : 'github',
                       iconSize: 12,
                       tint: this.palette.ink2,
                     });
@@ -908,7 +921,7 @@ export struct ComposerBar {
                   .borderRadius(9)
                   .backgroundColor(this.palette.subtle)
                   .border({ width: 0.5, color: this.palette.line });
-                }, (chip: ComposerLinkChip): string => chip.id);
+                }, (chip: ComposerLinkChip): string => chip.url);
               }
               .padding({ left: 12, right: 12, top: 4, bottom: 4 });
             }
@@ -925,7 +938,7 @@ export struct ComposerBar {
               .fontColor(this.palette.ink)
               .placeholderColor(this.palette.faint)
               .backgroundColor(Color.Transparent)
-              .enterKeyType(this.returnToSend ? EnterKeyType.Send : EnterKeyType.NewLine)
+              .enterKeyType(this.returnToSend ? EnterKeyType.Send : EnterKeyType.NEW_LINE)
               .constraintSize({ minHeight: 53, maxHeight: 160 })
               .width('100%')
               .padding({ left: 14, right: 14, bottom: 2 })

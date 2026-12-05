@@ -53,7 +53,7 @@ export struct TakeoverLine {
       .width('100%')
       .alignItems(VerticalAlign.Center);
 
-      if (this.entry.carried.trim().length > 0) {
+      if ((this.entry.carried ?? '').trim().length > 0) {
         Column({ space: 6 }) {
           Row({ space: 6 }) {
             KettuIcon({
@@ -70,8 +70,8 @@ export struct TakeoverLine {
               Text('· ' + sessionStrings(this.language).takeoverSummarized)
                 .fontSize(scaledFont(11.5, this.textSizeIndex))
                 .fontColor(this.palette.threadFaint);
-            } else if (this.entry.omitted > 0) {
-              Text('· ' + sessionStrings(this.language).takeoverOmitted.replace('{count}', String(this.entry.omitted)))
+            } else if ((this.entry.omitted ?? 0) > 0) {
+              Text('· ' + sessionStrings(this.language).takeoverOmitted.replace('{count}', String(this.entry.omitted ?? 0)))
                 .fontSize(scaledFont(11.5, this.textSizeIndex))
                 .fontColor(this.palette.threadFaint);
             }
@@ -83,7 +83,7 @@ export struct TakeoverLine {
 
           if (this.open) {
             Scroll() {
-              Text(this.entry.carried)
+              Text(this.entry.carried ?? '')
                 .fontSize(scaledFont(12, this.textSizeIndex))
                 .lineHeight(scaledFont(17, this.textSizeIndex))
                 .fontFamily(MONO_FONT_FAMILY)

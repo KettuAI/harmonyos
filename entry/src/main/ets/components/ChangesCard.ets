@@ -2,12 +2,17 @@
 // ported 1:1 from Kettu for iOS ChangesCard.swift.
 
 import { computeCompactLineDiff } from '@kettu/kit';
-import type { CompactDiffLine, FileChange } from '@kettu/kit';
+import type { CompactDiffHunk, CompactDiffResult, DiffLine, FileChange } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
+
+interface CompactLineView {
+  kind: string;
+  text: string;
+}
 
 interface FileDiffRow {
   path: string;
@@ -15,7 +20,7 @@ interface FileDiffRow {
   folder: string;
   added: number;
   removed: number;
-  lines: CompactDiffLine[];
+  lines: CompactLineView[];
 }
 
 function splitPathParts(path: string): string[] {
@@ -30,17 +35,21 @@ function buildFileRows(changes: FileChange[]): FileDiffRow[] {
     const file = changes[i];
     let added = 0;
     let removed = 0;
-    const allLines: CompactDiffLine[] = [];
+    const allLines: CompactLineView[] = [];
     for (let e = 0; e < file.edits.length; e++) {
       const edit = file.edits[e];
-      const computed = computeCompactLineDiff(edit.oldText, edit.newText, 2);
-      added += computed.added;
-      removed += computed.removed;
-      if (e > 0 && allLines.length > 0 && computed.lines.length > 0) {
-        allLines.push({ kind: 'gap', text: '···' });
-      }
-      for (let l = 0; l < computed.lines.length; l++) {
-        allLines.push(computed.lines[l]);
+      const computed: CompactDiffResult = computeCompactLineDiff(edit.oldText, edit.newText, 2);
+      added += computed.insertions;
+      removed += computed.deletions;
+      for (let h = 0; h < computed.hunks.length; h++) {
+        const hunk: CompactDiffHunk = computed.hunks[h];
+        if (allLines.length > 0 && hunk.lines.length > 0) {
+          allLines.push({ kind: 'gap', text: '···' });
+        }
+        for (let l = 0; l < hunk.lines.length; l++) {
+          const line: DiffLine = hunk.lines[l];
+          allLines.push({ kind: line.kind, text: line.text });
+        }
       }
     }
     const parts = splitPathParts(file.path);
@@ -48,8 +57,8 @@ function buildFileRows(changes: FileChange[]): FileDiffRow[] {
       path: file.path,
       fileName: parts[0],
       folder: parts[1],
-      added,
-      removed,
+      added: added > 0 ? added : file.added,
+      removed: removed > 0 ? removed : file.removed,
       lines: allLines.slice(0, 120),
     });
   }
@@ -121,10 +130,10 @@ export struct ChangesCard {
   }
 
   @Builder
-  private CompactDiffView(lines: CompactDiffLine[]) {
+  private CompactDiffView(lines: CompactLineView[]) {
     Scroll() {
       Column({ space: 0 }) {
-        ForEach(lines, (line: CompactDiffLine, idx: number) => {
+        ForEach(lines, (line: CompactLineView, idx: number) => {
           Row({ space: 6 }) {
             Row()
               .width(2.5)
@@ -145,7 +154,7 @@ export struct ChangesCard {
           .padding({ right: 10, top: 1, bottom: 1 })
           .backgroundColor(this.lineBgColor(line.kind))
           .constraintSize({ minWidth: '100%' });
-        }, (line: CompactDiffLine, idx: number): string => `${idx}:${line.kind}:${line.text.length}`);
+        }, (line: CompactLineView, idx: number): string => `${idx}:${line.kind}:${line.text.length}`);
       }
       .alignItems(HorizontalAlign.Start);
     }

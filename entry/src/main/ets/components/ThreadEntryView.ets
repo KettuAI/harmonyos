@@ -174,9 +174,9 @@ export struct ThreadEntryView {
           lang: this.strings.language,
           textSizeIndex: this.textSizeIndex,
         });
-      } else if (this.row.kind === 'changes' && this.row.changes !== undefined && this.row.changes.length > 0) {
+      } else if (this.row.entries[0].kind === 'changes' && this.row.fileChanges !== undefined && this.row.fileChanges.length > 0) {
         ChangesCard({
-          changes: this.row.changes,
+          changes: this.row.fileChanges,
           palette: this.palette,
           language: this.strings.language,
           textSizeIndex: this.textSizeIndex,

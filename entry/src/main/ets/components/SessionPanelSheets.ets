@@ -709,12 +709,12 @@ export struct SessionPanelSheet {
                     }
                   }
                   .width('100%');
-                  if (browserTabSubtitle(tab).length > 0 || tab.by === 'agent') {
+                  if ((browserTabSubtitle(tab) ?? '').length > 0 || tab.by === 'agent') {
                     Text(tab.by === 'agent'
-                      ? (browserTabSubtitle(tab).length > 0
-                        ? `${browserTabSubtitle(tab)} · ${sessionStrings(this.strings.language).browserTabAgent}`
+                      ? ((browserTabSubtitle(tab) ?? '').length > 0
+                        ? `${browserTabSubtitle(tab) ?? ''} · ${sessionStrings(this.strings.language).browserTabAgent}`
                         : sessionStrings(this.strings.language).browserTabAgent)
-                      : browserTabSubtitle(tab))
+                      : (browserTabSubtitle(tab) ?? ''))
                       .fontSize(scaledFont(12, this.store.textSizeIndex))
                       .fontColor(this.palette.ink3)
                       .maxLines(1)

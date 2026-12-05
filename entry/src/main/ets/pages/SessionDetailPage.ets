@@ -359,8 +359,7 @@ export struct SessionDetailPage {
   private activeAccountLabel(): string {
     const summary = this.store.activeSummary;
     if (summary === undefined) return '';
-    const reading = usageLimitsForAgent(this.store.usageLimitHosts, summary.hostId, summary.agentId);
-    return agentAccountLabel(reading);
+    return agentAccountLabel(this.store.usageLimitHosts, summary.hostId, summary.agentId);
   }
 
   private supportsSteeringNow(): boolean {
@@ -369,13 +368,16 @@ export struct SessionDetailPage {
   }
 
   private editableEntryIdSet(): Set<string> {
+    if (!this.store.isLive(this.sessionId)) return new Set<string>();
     const caps = this.store.agentCapabilitiesFor(this.resolvedHostId(), this.resolvedAgentId());
-    return editableEntryIds(this.store.activeThread, caps, this.store.isLive(this.sessionId));
+    const archived = this.store.activeSummary?.archivedAt !== undefined;
+    return editableEntryIds(this.store.activeThread.entries, this.store.activeThread, caps, archived);
   }
 
   private startEditFromHere(entryId: string): void {
     const caps = this.store.agentCapabilitiesFor(this.resolvedHostId(), this.resolvedAgentId());
-    const facts = computeEditFromFacts(this.store.activeThread, entryId, caps);
+    const facts = computeEditFromFacts(this.store.activeThread.entries, this.store.activeThread, caps, entryId);
+    if (facts === null) return;
     this.editFromTargetId = entryId;
     this.editFromFacts = facts;
     this.editFromError = '';

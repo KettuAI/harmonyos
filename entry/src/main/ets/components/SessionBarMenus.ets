@@ -788,7 +788,7 @@ export struct SessionBarMenuLayer {
               GlassMenuRow({
                 icon: 'swap',
                 label: sessionStrings(this.strings.language).switchAgentAction,
-                chevron: true,
+                showChevron: true,
                 isDark: this.isDark,
                 palette: this.palette,
                 textSizeIndex: this.textSizeIndex,

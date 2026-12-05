@@ -102,8 +102,12 @@ export function extractComposerLinkChips(draft: string): ComposerLinkChip[] {
   return chips;
 }
 
+export interface NamedSlashCommand {
+  name: string;
+}
+
 /** Filters slash commands for a leading `/word` query (no whitespace yet), prefix matches first. */
-export function filterSlashCommands<T extends { name: string }>(draft: string, commands: T[]): T[] {
+export function filterSlashCommands<T extends NamedSlashCommand>(draft: string, commands: T[]): T[] {
   if (!draft.startsWith('/') || /\s/.test(draft)) return [];
   const query = draft.substring(1).toLowerCase();
   const prefix: T[] = [];

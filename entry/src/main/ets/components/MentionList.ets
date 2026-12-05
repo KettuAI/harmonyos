@@ -4,6 +4,7 @@
 import {
   browserTabDisplayName,
   browserTabMatches,
+  browserTabMention,
   browserTabMentionToken,
   browserTabSubtitle,
 } from '@kettu/kit';
@@ -136,8 +137,8 @@ export struct MentionList {
                       .fontColor(this.palette.ink)
                       .maxLines(1)
                       .textOverflow({ overflow: TextOverflow.Ellipsis });
-                    if (browserTabSubtitle(tab).length > 0) {
-                      Text(browserTabSubtitle(tab))
+                    if ((browserTabSubtitle(tab) ?? '').length > 0) {
+                      Text(browserTabSubtitle(tab) ?? '')
                         .fontSize(scaledFont(11.5, this.textSizeIndex))
                         .fontColor(this.palette.ink3)
                         .maxLines(1)
@@ -156,8 +157,13 @@ export struct MentionList {
                 .borderRadius(10)
                 .onClick((): void => {
                   this.onPick({
-                    replacement: `${browserTabMentionToken(tab)} `,
-                    ref: { kind: 'page', tabId: tab.id, name: browserTabDisplayName(tab) },
+                    replacement: browserTabMention(tab),
+                    ref: {
+                      kind: 'page',
+                      id: tab.id,
+                      name: browserTabDisplayName(tab),
+                      token: browserTabMentionToken(tab),
+                    },
                   });
                 });
               }, (tab: SessionBrowserTab): string => tab.id);
@@ -180,9 +186,10 @@ export struct MentionList {
                 .borderRadius(10)
                 .onClick((): void => {
                   const name = term.givenName || term.title || term.shell;
+                  const word = this.sanitizeWord(name);
                   this.onPick({
-                    replacement: `@${this.sanitizeWord(name)} `,
-                    ref: { kind: 'terminal', terminalId: term.id, name },
+                    replacement: word,
+                    ref: { kind: 'terminal', id: term.id, name, token: `@${word}` },
                   });
                 });
               }, (term: HostTerminalInfo): string => term.id);
@@ -207,9 +214,10 @@ export struct MentionList {
                 .padding({ left: 10, right: 10, top: 7, bottom: 7 })
                 .borderRadius(10)
                 .onClick((): void => {
+                  const word = this.sanitizeWord(dev.name);
                   this.onPick({
-                    replacement: `@${this.sanitizeWord(dev.name)} `,
-                    ref: { kind: 'device', deviceId: dev.id, name: dev.name },
+                    replacement: word,
+                    ref: { kind: 'device', id: dev.id, name: dev.name, token: `@${word}` },
                   });
                 });
               }, (dev: HostMobileDevice): string => dev.id);
@@ -244,7 +252,7 @@ export struct MentionList {
                 .borderRadius(10)
                 .onClick((): void => {
                   this.onPick({
-                    replacement: `@${filePath} `,
+                    replacement: filePath,
                     projectFilePath: filePath,
                   });
                 });
@@ -285,14 +293,15 @@ export struct MentionList {
                   .onClick((): void => {
                     const word = this.sanitizeWord(item.word || item.id || item.title);
                     this.onPick({
-                      replacement: `@${word} `,
+                      replacement: word,
                       ref: {
                         kind: 'plugin',
+                        id: item.id,
+                        name: item.title,
+                        token: `@${word}`,
                         pluginId: group.pluginId,
                         source: group.sourceName,
-                        item: item.id,
                         word,
-                        name: item.title,
                       },
                     });
                   });

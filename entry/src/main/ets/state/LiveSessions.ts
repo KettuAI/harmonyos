@@ -4,7 +4,7 @@ import type {
   BotDispatchParams, BotDraft, BotHostTarget, BotList, BotPairingCode, BotRequest, BotRoutineSummary, BotSendMainResult,
   BotView, BotWorkspaceFileContent, BotWorkspaceList, BuiltReportResult, ComputerAppChoice, ConfigChoice,
   ContentRefItem, ControlAskAnswer, DelegatedDaemon, DeviceAccessChoice, DiffFile, DiffLine, DiscoveryAnswerResult,
-  DiscoveryRequestEvent, ElicitationFormValue, FileChange, FileChangeEdit, GenUiStateMap, GitHubStarState,
+  DiscoveryRequestEvent, ElicitationFormValue, GenUiStateMap, GitHubStarState,
   GitPanelChanges, GitPanelStatus, LastRequest, MarketPublishDecision, MarketPublishVisibility, McpChangeDecision,
   OutlineEntry, OutputSpeed, OutputSpeedReading, OutputSpeedSample, OutputSpeedTotals, PermissionOption, PlanStep,
   ProblemReportOutcome, ProjectHooksChoice, ProjectMcpChoice, PromptCacheDrop, PromptCacheDropReason, PullRequestRef,
@@ -1136,36 +1136,41 @@ function imageSources(value: unknown): string[] {
   return images;
 }
 
+function buildDiffFile(path: string, oldText: string | undefined, newText: string): DiffFile {
+  const oldLines = oldText !== undefined ? oldText.split('\n') : [];
+  const newLines = newText.split('\n');
+  let prefix = 0;
+  let suffix = 0;
+  while (prefix < oldLines.length && prefix < newLines.length && oldLines[prefix] === newLines[prefix]) prefix++;
+  while (suffix < oldLines.length - prefix && suffix < newLines.length - prefix &&
+    oldLines[oldLines.length - 1 - suffix] === newLines[newLines.length - 1 - suffix]) suffix++;
+  const removed = oldLines.length - prefix - suffix;
+  const added = newLines.length - prefix - suffix;
+  const lines: DiffLine[] = [];
+  for (let index = Math.max(0, prefix - 3); index < prefix; index++) {
+    lines.push({ kind: 'context', oldLine: index + 1, newLine: index + 1, text: oldLines[index] });
+  }
+  for (let index = prefix; index < prefix + removed; index++) {
+    lines.push({ kind: 'remove', oldLine: index + 1, text: oldLines[index] });
+  }
+  for (let index = prefix; index < prefix + added; index++) {
+    lines.push({ kind: 'add', newLine: index + 1, text: newLines[index] });
+  }
+  for (let index = 0; index < Math.min(suffix, 3); index++) {
+    lines.push({ kind: 'context', oldLine: prefix + removed + 1 + index,
+      newLine: prefix + added + 1 + index, text: newLines[prefix + added + index] });
+  }
+  return { path, added, removed, lines };
+}
+
 function diffs(value: unknown): DiffFile[] {
   if (!Array.isArray(value)) return [];
   const result: DiffFile[] = [];
   for (const item of value) {
     const block = object(item);
     if (block.type !== 'diff') continue;
-    const oldLines = typeof block.oldText === 'string' ? block.oldText.split('\n') : [];
-    const newLines = text(block.newText).split('\n');
-    let prefix = 0;
-    let suffix = 0;
-    while (prefix < oldLines.length && prefix < newLines.length && oldLines[prefix] === newLines[prefix]) prefix++;
-    while (suffix < oldLines.length - prefix && suffix < newLines.length - prefix &&
-      oldLines[oldLines.length - 1 - suffix] === newLines[newLines.length - 1 - suffix]) suffix++;
-    const removed = oldLines.length - prefix - suffix;
-    const added = newLines.length - prefix - suffix;
-    const lines: DiffLine[] = [];
-    for (let index = Math.max(0, prefix - 3); index < prefix; index++) {
-      lines.push({ kind: 'context', oldLine: index + 1, newLine: index + 1, text: oldLines[index] });
-    }
-    for (let index = prefix; index < prefix + removed; index++) {
-      lines.push({ kind: 'remove', oldLine: index + 1, text: oldLines[index] });
-    }
-    for (let index = prefix; index < prefix + added; index++) {
-      lines.push({ kind: 'add', newLine: index + 1, text: newLines[index] });
-    }
-    for (let index = 0; index < Math.min(suffix, 3); index++) {
-      lines.push({ kind: 'context', oldLine: prefix + removed + 1 + index,
-        newLine: prefix + added + 1 + index, text: newLines[prefix + added + index] });
-    }
-    result.push({ path: text(block.path), added, removed, lines });
+    const oldText = typeof block.oldText === 'string' ? block.oldText : undefined;
+    result.push(buildDiffFile(text(block.path), oldText, text(block.newText)));
   }
   return result;
 }
@@ -1187,22 +1192,29 @@ function parseContentRefs(value: unknown): ContentRefItem[] {
     if (ref === undefined) continue;
     const kind = text(ref.kind);
     if (kind === 'page' && text(ref.tabId).length > 0) {
-      refs.push({ kind: 'page', tabId: text(ref.tabId), name: text(ref.name) });
+      const tabId = text(ref.tabId);
+      const name = text(ref.name) || tabId;
+      refs.push({ kind: 'page', id: tabId, name, token: `@page:${tabId}` });
     } else if (kind === 'terminal' && text(ref.terminalId).length > 0) {
-      refs.push({ kind: 'terminal', terminalId: text(ref.terminalId), name: text(ref.name) });
+      const terminalId = text(ref.terminalId);
+      const name = text(ref.name) || terminalId;
+      refs.push({ kind: 'terminal', id: terminalId, name, token: `@${name}` });
     } else if (kind === 'device' && text(ref.deviceId).length > 0) {
-      refs.push({ kind: 'device', deviceId: text(ref.deviceId), name: text(ref.name) });
+      const deviceId = text(ref.deviceId);
+      const name = text(ref.name) || deviceId;
+      refs.push({ kind: 'device', id: deviceId, name, token: `@${name}` });
     } else if (kind === 'plugin' && text(ref.pluginId).length > 0 && text(ref.source).length > 0 && text(ref.item).length > 0) {
+      const itemId = text(ref.item);
+      const word = text(ref.word) || itemId;
       refs.push({
         kind: 'plugin',
+        id: itemId,
+        name: text(ref.name) || word,
+        token: `@${word}`,
         pluginId: text(ref.pluginId),
         source: text(ref.source),
-        item: text(ref.item),
-        word: text(ref.word) || text(ref.item),
-        name: text(ref.name),
+        word,
       });
-    } else if (kind === 'link' && text(ref.uri).length > 0) {
-      refs.push({ kind: 'link', uri: text(ref.uri), name: text(ref.name) });
     }
   }
   return refs;
@@ -1216,48 +1228,25 @@ function parseRewoundContent(value: unknown): RewoundContentResult {
   };
 }
 
-function parseRawToolDiffFiles(value: unknown): FileChange[] {
+function parseDiffEntryFiles(value: unknown): DiffFile[] {
   if (!Array.isArray(value)) return [];
-  const result: FileChange[] = [];
-  for (const item of value) {
-    const block = optionalObject(item);
-    if (block === undefined || block.type !== 'diff') continue;
-    const filePath = text(block.path);
-    if (filePath.length === 0) continue;
-    const edit: FileChangeEdit = {
-      oldText: typeof block.oldText === 'string' ? block.oldText : undefined,
-      newText: text(block.newText),
-    };
-    result.push({ path: filePath, edits: [edit] });
-  }
-  return result;
-}
-
-function parseDiffEntryFiles(value: unknown): FileChange[] {
-  if (!Array.isArray(value)) return [];
-  const result: FileChange[] = [];
+  const result: DiffFile[] = [];
   for (const item of value) {
     const row = optionalObject(item);
     if (row === undefined) continue;
     const filePath = text(row.path);
     if (filePath.length === 0) continue;
-    const edits: FileChangeEdit[] = [];
     if (Array.isArray(row.edits)) {
       for (const eVal of row.edits) {
         const eObj = optionalObject(eVal);
         if (eObj === undefined) continue;
-        edits.push({
-          oldText: typeof eObj.oldText === 'string' ? eObj.oldText : undefined,
-          newText: text(eObj.newText),
-        });
+        const oldText = typeof eObj.oldText === 'string' ? eObj.oldText : undefined;
+        result.push(buildDiffFile(filePath, oldText, text(eObj.newText)));
       }
     } else if (typeof row.newText === 'string' || typeof row.oldText === 'string') {
-      edits.push({
-        oldText: typeof row.oldText === 'string' ? row.oldText : undefined,
-        newText: text(row.newText),
-      });
+      const oldText = typeof row.oldText === 'string' ? row.oldText : undefined;
+      result.push(buildDiffFile(filePath, oldText, text(row.newText)));
     }
-    if (edits.length > 0) result.push({ path: filePath, edits });
   }
   return result;
 }
@@ -1373,9 +1362,13 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
   if (raw.kind === 'user') {
     if (raw.approval === true) return null;
     const refs = parseContentRefs(raw.content);
+    const fromObj = optionalObject(raw.from);
+    const fromSessionId = text(fromObj?.sessionId) || (raw.from != null ? 'external' : undefined);
+    const fromSessionTitle = text(fromObj?.title) || undefined;
     return {
       id, kind: 'user', createdAt, text: contentText(raw.content), steered: raw.steered === true,
-      from: raw.from != null ? true : undefined,
+      fromSessionId,
+      fromSessionTitle,
       kettu: raw.kettu === true ? true : undefined,
       images: imageSources(raw.content), attachments: attachmentRecords(raw.content),
       refs: refs.length > 0 ? refs : undefined,
@@ -1540,7 +1533,6 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
         if (s.length > 0) digestedDiffPaths.push(s);
       }
     }
-    const rawDiffFiles = parseRawToolDiffFiles(raw.content);
     return {
       id, kind: 'tool', createdAt,
       workflowSuggestionId,
@@ -1548,7 +1540,6 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
         id, name: text(raw.title), summary: text(raw.description),
         status: toolStatus,
         category, target, rawInput: input, output, diffs: detail,
-        diffFiles: rawDiffFiles.length > 0 ? rawDiffFiles : undefined,
         locations: locationPaths.length > 0 ? locationPaths : undefined,
         digestedDiffPaths: digestedDiffPaths.length > 0 ? digestedDiffPaths : undefined,
         images: imageSources(raw.content),
@@ -1563,6 +1554,7 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
   if (raw.kind === 'takeover') {
     const agentId = text(raw.agentId);
     const takeover: TakeoverEntry = {
+      id,
       agentId,
       turns: Math.max(0, Math.round(number(raw.turns, 0))),
       omitted: Math.max(0, Math.round(number(raw.omitted, 0))),
@@ -2769,12 +2761,13 @@ export class LiveSessions {
       for (const item of Array.isArray(raw?.entries) ? raw.entries : []) {
         const row = optionalObject(item);
         if (row === undefined) continue;
-        const entryId = text(row.entryId);
+        const entryId = text(row.entryId) || text(row.id);
         if (entryId.length === 0) continue;
         list.push({
+          id: entryId,
           pos: Math.max(0, Math.round(number(row.pos, 0))),
-          entryId,
           text: text(row.text),
+          at: optionalNumber(row.at),
           title: text(row.title) || undefined,
         });
       }
@@ -3222,7 +3215,13 @@ export class LiveSessions {
         textOnly: content.length > 0 && content.every((value: unknown): boolean => object(value).type === 'text'),
         sendable: content.length > 0 && queued.approval !== true && queued.kettu !== true &&
           optionalObject(queued.from)?.ended == null };
-      if (queued.from != null) message.from = true;
+      if (queued.from != null) {
+        const fromObj = optionalObject(queued.from);
+        message.fromSessionId = text(fromObj?.sessionId) || 'external';
+        const fromTitle = text(fromObj?.title);
+        if (fromTitle.length > 0) message.fromSessionTitle = fromTitle;
+        if (fromObj?.ended != null) message.fromEnded = true;
+      }
       if (queued.kettu === true) message.kettu = true;
       if (queued.approval === true) message.approval = true;
       if (refs.length > 0) message.refs = refs;

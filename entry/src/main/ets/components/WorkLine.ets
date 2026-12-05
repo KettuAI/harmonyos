@@ -209,9 +209,11 @@ export struct WorkLine {
         });
       }
       if (entry.tool?.output || entry.text) {
-        const body = entry.tool?.output || entry.text || '';
         MarkdownText({
-          blocks: this.cachedBlocks(`out:${entry.id}:${body.length}`, body),
+          blocks: this.cachedBlocks(
+            `out:${entry.id}:${(entry.tool?.output || entry.text || '').length}`,
+            entry.tool?.output || entry.text || '',
+          ),
           palette: this.palette,
           textSizeIndex: this.textSizeIndex,
           language: this.language,

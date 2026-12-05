@@ -35,8 +35,8 @@ export struct EditFromHereSheet {
 
   private filesText(): string {
     const copy = sessionStrings(this.language);
-    const n = this.facts.files;
-    if (this.facts.revertsFiles) {
+    const n: number = this.facts.files;
+    if (this.facts.filesBack) {
       return n === 1
         ? copy.editFromHereFilesRevertOne
         : copy.editFromHereFilesRevertMany.replace('{count}', String(n));
@@ -48,7 +48,7 @@ export struct EditFromHereSheet {
 
   private tasksText(): string {
     const copy = sessionStrings(this.language);
-    const n = this.facts.backgroundTasks;
+    const n: number = this.facts.tasks;
     return n === 1
       ? copy.editFromHereStopsTasksOne
       : copy.editFromHereStopsTasksMany.replace('{count}', String(n));
@@ -56,13 +56,14 @@ export struct EditFromHereSheet {
 
   private cacheImpactLine(): string {
     const copy = sessionStrings(this.language);
-    if (this.cache === undefined || this.facts.keptTokens <= 0) return '';
+    const kept = this.facts.keptTokens;
+    if (this.cache === undefined || kept === null || kept <= 0) return '';
     const expiry = resolveCacheExpiry(this.agentId, this.cache, this.modelName.length > 0 ? this.modelName : null, null);
     if (expiry === null) return '';
     const phase = cachePhase(expiry, Date.now());
     if (phase === null) return '';
     if (phase === 'warm' || phase === 'ending') return copy.editFromHereCacheWarm;
-    return copy.editFromHereCacheExpired.replace('{tokens}', UsageFormat.count(this.facts.keptTokens, this.language));
+    return copy.editFromHereCacheExpired.replace('{tokens}', UsageFormat.count(kept, this.language));
   }
 
   @Builder
@@ -97,17 +98,17 @@ export struct EditFromHereSheet {
         if (this.facts.running) {
           this.FactRow('stop', sessionStrings(this.language).editFromHereStopsTurn, this.palette.att);
         }
-        if (this.facts.backgroundTasks > 0) {
+        if (this.facts.tasks > 0) {
           this.FactRow('activity', this.tasksText(), this.palette.att);
         }
         if (this.facts.files > 0) {
           this.FactRow(
             'file-edit',
             this.filesText(),
-            this.facts.revertsFiles ? this.palette.att : this.palette.ink3,
+            this.facts.filesBack ? this.palette.att : this.palette.ink3,
           );
         }
-        if (this.facts.commands > 0) {
+        if (this.facts.commands) {
           this.FactRow('terminal', sessionStrings(this.language).editFromHereCommandsStay, this.palette.ink3);
         }
         if (this.cacheImpactLine().length > 0) {

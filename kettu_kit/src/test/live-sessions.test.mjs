@@ -746,7 +746,7 @@ test('decodes takeover, diff, rewound, waitingBackground, browser.tabs, star, ou
   const outlineReq = client.sessionOutline('session-1');
   const outlineRes = response(client, outlineReq, { entries: [{ pos: 0, entryId: 'u1', text: 'First prompt' }] });
   assert.equal(outlineRes.outlineEntries.length, 1);
-  assert.equal(outlineRes.outlineEntries[0].entryId, 'u1');
+  assert.equal(outlineRes.outlineEntries[0].id, 'u1');
 
   const attachReq = client.accountAttach({
     familyId: 'fam-1',
@@ -758,7 +758,7 @@ test('decodes takeover, diff, rewound, waitingBackground, browser.tabs, star, ou
   assert.equal(attachRes.accountAttachResult.status, 'attached');
 
   const switchReq = client.switchSessionAgent('session-1', 'claude', 'Continue', { model: 'sonnet' }, true, [], [
-    { kind: 'page', tabId: 'tab-abc12345', name: 'PR #10' },
+    { kind: 'page', id: 'tab-abc12345', name: 'PR #10', token: '@page:tab-abc1' },
   ]);
   assert.equal(switchReq.method, 'sessions.switchAgent');
   assert.equal(switchReq.params.summarize, true);

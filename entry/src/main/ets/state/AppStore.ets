@@ -180,6 +180,10 @@ export function resolveLanguage(preference: LanguagePreference, systemLanguage: 
   return systemLanguage.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en';
 }
 
+interface UsageReimportParams {
+  agentId: string;
+}
+
 export interface PreparedSessionInfo {
   id: string;
   config: SessionConfig[];
@@ -569,7 +573,8 @@ export class AppStore {
     if (this.usageFeed !== null) {
       await this.usageFeed.reimportAgent(hostId, agentId);
     } else {
-      await this.requestHost(hostId, 'usage.reimport', { agentId });
+      const params: UsageReimportParams = { agentId };
+      await this.requestHost(hostId, 'usage.reimport', params);
     }
   }
   async clearUsageRecord(hostId: string): Promise<void> {
@@ -1133,14 +1138,10 @@ export class AppStore {
     try {
       const remoteVal = await this.requestHost(hostId, 'remote.status', null).catch((): Object | null => null);
       if (remoteVal !== null) {
-        const status = parseRemoteStatus(remoteVal);
-        if (status !== null) {
-          this.remoteAccessStatusByHost = recordSet(this.remoteAccessStatusByHost, hostId, status);
-          this.remoteAccessRevision++;
-          if (status.accountSignedIn) {
-            this.accountAttachAttempted.add(attemptKey);
-            return;
-          }
+        this.applyRemoteStatusRaw(hostId, remoteVal);
+        if (this.remoteAccessStatusByHost[hostId]?.accountSignedIn) {
+          this.accountAttachAttempted.add(attemptKey);
+          return;
         }
       }
       const clientInfo: DaemonClientInfo = {

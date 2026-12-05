@@ -55,30 +55,27 @@ function normalized(text: string): string {
 }
 
 function encodeContentRef(ref: ContentRefItem): WireEntry | null {
-  if (ref.kind === 'page' && ref.tabId !== undefined && ref.tabId.length > 0) {
-    return { type: 'ref', ref: { kind: 'page', tabId: ref.tabId, name: ref.name } };
+  if (ref.kind === 'page' && ref.id.length > 0) {
+    return { type: 'ref', ref: { kind: 'page', tabId: ref.id, name: ref.name } };
   }
-  if (ref.kind === 'terminal' && ref.terminalId !== undefined && ref.terminalId.length > 0) {
-    return { type: 'ref', ref: { kind: 'terminal', terminalId: ref.terminalId, name: ref.name } };
+  if (ref.kind === 'terminal' && ref.id.length > 0) {
+    return { type: 'ref', ref: { kind: 'terminal', terminalId: ref.id, name: ref.name } };
   }
-  if (ref.kind === 'device' && ref.deviceId !== undefined && ref.deviceId.length > 0) {
-    return { type: 'ref', ref: { kind: 'device', deviceId: ref.deviceId, name: ref.name } };
+  if (ref.kind === 'device' && ref.id.length > 0) {
+    return { type: 'ref', ref: { kind: 'device', deviceId: ref.id, name: ref.name } };
   }
-  if (ref.kind === 'plugin' && ref.pluginId !== undefined && ref.source !== undefined && ref.item !== undefined) {
+  if (ref.kind === 'plugin' && ref.pluginId !== undefined && ref.source !== undefined && ref.id.length > 0) {
     return {
       type: 'ref',
       ref: {
         kind: 'plugin',
         pluginId: ref.pluginId,
         source: ref.source,
-        item: ref.item,
-        word: ref.word ?? ref.item,
+        item: ref.id,
+        word: ref.word ?? ref.id,
         name: ref.name,
       },
     };
-  }
-  if (ref.kind === 'link' && ref.uri !== undefined && ref.uri.length > 0) {
-    return { type: 'ref', ref: { kind: 'link', uri: ref.uri, name: ref.name } };
   }
   return null;
 }

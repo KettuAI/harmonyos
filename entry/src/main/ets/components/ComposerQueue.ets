@@ -2,7 +2,7 @@
 // ported 1:1 from Kettu for iOS ComposerQueue.swift.
 
 import { isQueuedMessageSendable, queueCardPlacement, queuedPromptSnippet } from '@kettu/kit';
-import type { QueuedMessage } from '@kettu/kit';
+import type { QueuedMessage, QueuedPromptSnippet } from '@kettu/kit';
 import type { HeldMessage } from '../state/DraftStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
@@ -41,9 +41,21 @@ export struct ComposerQueue {
     return parts.join(' · ');
   }
 
+  private snippetText(item: QueuedMessage): string {
+    const snippet: QueuedPromptSnippet = queuedPromptSnippet(item);
+    if (snippet.kind === 'text') return snippet.text;
+    if (snippet.kind === 'attachments') {
+      return this.language === 'zh-CN' ? `${snippet.count} 个附件` : `${snippet.count} attachment${snippet.count === 1 ? '' : 's'}`;
+    }
+    if (snippet.kind === 'comments') {
+      return this.language === 'zh-CN' ? `${snippet.count} 条评论` : `${snippet.count} comment${snippet.count === 1 ? '' : 's'}`;
+    }
+    return '';
+  }
+
   private topSnippet(): string {
     if (this.queuedMessages.length > 0) {
-      return queuedPromptSnippet(this.queuedMessages[0]);
+      return this.snippetText(this.queuedMessages[0]);
     }
     if (this.heldMessages.length > 0) {
       return this.heldText(this.heldMessages[0]);
@@ -55,7 +67,7 @@ export struct ComposerQueue {
   private QueuedRow(item: QueuedMessage) {
     Row({ space: 8 }) {
       KettuIcon({ icon: 'clock', iconSize: 14, tint: this.palette.ink3 });
-      Text(queuedPromptSnippet(item))
+      Text(this.snippetText(item))
         .fontColor(this.palette.ink2)
         .fontSize(scaledFont(13, this.textSizeIndex))
         .maxLines(2)
@@ -143,7 +155,7 @@ export struct ComposerQueue {
           .borderRadius({ topLeft: 8, topRight: 8 })
           .backgroundColor(this.palette.subtle)
           .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.line })
-          .opacity(queueCardPlacement(2, this.totalCount()).opacity);
+          .opacity(queueCardPlacement(2, this.totalCount(), false, 0, 4).cardOpacity);
       }
       if (this.totalCount() >= 2) {
         Row()
@@ -152,7 +164,7 @@ export struct ComposerQueue {
           .borderRadius({ topLeft: 10, topRight: 10 })
           .backgroundColor(this.palette.subtle)
           .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.line })
-          .opacity(queueCardPlacement(1, this.totalCount()).opacity);
+          .opacity(queueCardPlacement(1, this.totalCount(), false, 0, 4).cardOpacity);
       }
 
       // Front summary card

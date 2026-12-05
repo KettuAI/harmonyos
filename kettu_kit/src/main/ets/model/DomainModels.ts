@@ -60,11 +60,17 @@ export interface AgentCapabilities {
   rewind?: boolean;
   rewindFiles?: boolean;
   steering?: boolean;
+  forkSession?: boolean;
 }
 
 export interface GitHubStarState {
   gh?: boolean;
+  ghInstalled?: boolean;
+  ghAccount?: string;
   starred?: boolean;
+  dismissed?: boolean;
+  opened?: boolean;
+  checkedAt?: number;
 }
 
 export type SessionPhase = 'needs_you' | 'running' | 'idle' | 'error';
@@ -388,6 +394,7 @@ export interface SessionRewound {
 
 export interface OutlineEntry {
   id: string;
+  pos?: number;
   text: string;
   at?: number;
   title?: string;
@@ -450,6 +457,7 @@ export interface ThreadEntry {
   severity?: 'info' | 'warning' | 'error';
   images?: string[];
   attachments?: AttachmentRecord[];
+  refs?: ContentRefItem[];
   stopReason?: string;
   questionResults?: QuestionResult[];
   tool?: ToolStep;
@@ -485,6 +493,7 @@ export interface QueuedMessage {
   id: string;
   text: string;
   attachments?: AttachmentRecord[];
+  refs?: ContentRefItem[];
   textOnly?: boolean;
   sendable?: boolean;
   fromSessionId?: string;
