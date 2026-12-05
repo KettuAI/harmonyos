@@ -36,6 +36,7 @@ import type { NeedItem } from '../state/RequestStore';
 import { MONO_FONT_FAMILY, SERIF_FONT_FAMILY } from '../theme/Typography';
 import { resolvePalette, ThemePalette } from '../theme/Palette';
 import { KettuStrings, stringsFor } from '../theme/Strings';
+import type { BotPanelTab, BotSettingsTab, NewBotPrefill } from '../theme/BotV2Strings';
 import { projectStrings } from '../theme/ProjectStrings';
 import { HdsBarStyle, HdsTabs, HdsTabsController } from '@kit.UIDesignKit';
 import { GLASS_MATERIAL } from '../components/PageTitleBar';
@@ -54,10 +55,17 @@ import { PairingRequestSheet } from '../components/PairingRequestSheet';
 import { emptySecuritySnapshot, SECURITY_LOCK_STATE_KEY, SecurityLockSnapshot } from '../state/SecurityLockStore';
 import { ArchivedSessionsPage } from './ArchivedSessionsPage';
 import { ArtifactsTabView } from './ArtifactsTabView';
+import { BotChannelEntryPage } from './BotChannelEntryPage';
 import { BotChatPage } from './BotChatPage';
+import { BotPage } from './BotPage';
+import { BotPanelPage } from './BotPanelPage';
+import { BotSettingsPage } from './BotSettingsPage';
 import { BotsTabView } from './BotsTabView';
+import { BotWebhookDetailPage } from './BotWebhookDetailPage';
+import { BotWorkRecordPage } from './BotWorkRecordPage';
 import { HomeSessionsTab } from './HomeSessionsTab';
 import { HostsView } from './HostsView';
+import { NewBotPage } from './NewBotPage';
 import { NewSessionPage } from './NewSessionPage';
 import { OverviewPage } from './OverviewPage';
 import { PairingSheet } from './PairingSheet';
@@ -75,6 +83,14 @@ type NavRouteKind =
   | 'noProject'
   | 'session'
   | 'bot'
+  | 'bot_hub'
+  | 'bot_chat'
+  | 'bot_panel'
+  | 'bot_work_record'
+  | 'bot_settings'
+  | 'bot_channel_entry'
+  | 'bot_webhook'
+  | 'new_bot'
   | 'archived'
   | 'worktreeSettings'
   | 'hosts'
@@ -93,6 +109,13 @@ interface NavRoute {
   sessionId?: string;
   entryId?: string;
   botId?: string;
+  chatId?: string;
+  draftQuote?: string;
+  panelTab?: BotPanelTab;
+  settingsTab?: BotSettingsTab;
+  channelKey?: string;
+  webhookId?: string;
+  newBotPrefill?: NewBotPrefill;
   noProject?: boolean;
 }
 
@@ -197,22 +220,19 @@ struct Index {
     if (popped.kind === 'session') {
       if (revealed !== undefined && revealed.kind === 'session' && revealed.sessionId !== undefined) {
         void this.store.openSession(revealed.sessionId);
-      } else if (revealed !== undefined && revealed.kind === 'bot' && revealed.hostId !== undefined && revealed.botId !== undefined) {
+      } else if (revealed !== undefined && revealed.kind === 'bot_chat' &&
+        revealed.hostId !== undefined && revealed.botId !== undefined) {
         this.activeBotHostId = revealed.hostId;
         this.activeBotId = revealed.botId;
-        const bot = this.store.botById(revealed.hostId, revealed.botId);
-        if (bot !== undefined && bot.mainSessionId !== undefined && bot.mainSessionId.length > 0) {
-          void this.store.openSession(`${revealed.hostId}/${bot.mainSessionId}`);
-        } else {
-          this.store.closeSession();
-        }
       } else {
         this.store.closeSession();
       }
-    } else if (popped.kind === 'bot') {
+    } else if (popped.kind === 'bot' || popped.kind === 'bot_hub') {
       this.store.closeSession();
       this.activeBotHostId = '';
       this.activeBotId = '';
+    } else if (popped.kind === 'bot_chat') {
+      this.store.closeSession();
     } else if (popped.kind === 'settings') {
       this.settingsSubPage = 'none';
     } else if (popped.kind === 'hosts') {
@@ -338,15 +358,106 @@ struct Index {
   private openBot(hostId: string, botId: string): void {
     this.activeBotHostId = hostId;
     this.activeBotId = botId;
-    const bot = this.store.botById(hostId, botId);
-    if (bot !== undefined && bot.mainSessionId !== undefined && bot.mainSessionId.length > 0) {
-      void this.store.openSession(`${hostId}/${bot.mainSessionId}`);
-    } else {
-      this.store.closeSession();
-    }
     if (!this.isSplitLayout()) {
-      this.pushRoute({ id: this.nextRouteId(), kind: 'bot', hostId, botId });
+      this.pushRoute({ id: this.nextRouteId(), kind: 'bot_hub', hostId, botId });
     }
+  }
+
+  private openBotChat(hostId: string, botId: string, chatId: string = 'main', draftQuote: string = ''): void {
+    this.activeBotHostId = hostId;
+    this.activeBotId = botId;
+    this.pushRoute({
+      id: this.nextRouteId(),
+      kind: 'bot_chat',
+      hostId,
+      botId,
+      chatId,
+      draftQuote,
+    });
+  }
+
+  private openBotPanel(hostId: string, botId: string, panelTab: BotPanelTab): void {
+    this.pushRoute({
+      id: this.nextRouteId(),
+      kind: 'bot_panel',
+      hostId,
+      botId,
+      panelTab,
+    });
+  }
+
+  private openBotWorkRecord(hostId: string, botId: string): void {
+    this.pushRoute({
+      id: this.nextRouteId(),
+      kind: 'bot_work_record',
+      hostId,
+      botId,
+    });
+  }
+
+  private openBotSettings(hostId: string, botId: string, settingsTab: BotSettingsTab = 'role'): void {
+    this.pushRoute({
+      id: this.nextRouteId(),
+      kind: 'bot_settings',
+      hostId,
+      botId,
+      settingsTab,
+    });
+  }
+
+  private openBotChannelEntry(hostId: string, botId: string, channelKey: string): void {
+    this.pushRoute({
+      id: this.nextRouteId(),
+      kind: 'bot_channel_entry',
+      hostId,
+      botId,
+      channelKey,
+    });
+  }
+
+  private openBotWebhook(hostId: string, botId: string, webhookId: string): void {
+    this.pushRoute({
+      id: this.nextRouteId(),
+      kind: 'bot_webhook',
+      hostId,
+      botId,
+      webhookId,
+    });
+  }
+
+  private openNewBotPage(hostId: string = '', prefill?: NewBotPrefill): void {
+    if (!this.hasConnectedHost()) {
+      this.store.openPairingSheet();
+      return;
+    }
+    const targetHostId = hostId.length > 0
+      ? hostId
+      : (this.store.selectedHostId ?? this.store.hosts.find((h: HostSummary): boolean => this.store.isHostConnected(h.id))?.id ?? '');
+    this.pushRoute({
+      id: this.nextRouteId(),
+      kind: 'new_bot',
+      hostId: targetHostId,
+      newBotPrefill: prefill,
+    });
+  }
+
+  private async handleHomeBotAction(hostId: string, botId: string, action: 'new_chat' | 'tasks' | 'settings'): Promise<void> {
+    if (action === 'tasks') {
+      this.openBotPanel(hostId, botId, 'tasks');
+      return;
+    }
+    if (action === 'settings') {
+      this.openBotSettings(hostId, botId, 'role');
+      return;
+    }
+    if (this.store.isHostConnected(hostId)) {
+      try {
+        const res = await this.store.newBotChat(hostId, botId);
+        this.openBotChat(hostId, botId, res.chatId);
+        return;
+      } catch { /* fall through to hub */ }
+    }
+    this.openBot(hostId, botId);
   }
 
   private openSessionInStack(fullSessionId: string, entryId: string = ''): void {
@@ -374,7 +485,7 @@ struct Index {
         out.push({ kind: 'no_project', hostId: r.hostId });
       } else if (r.kind === 'session') {
         out.push({ kind: 'session', hostId: r.hostId, sessionId: r.sessionId });
-      } else if (r.kind === 'bot') {
+      } else if (r.kind === 'bot' || r.kind === 'bot_hub' || r.kind === 'bot_chat') {
         out.push({ kind: 'bot', hostId: r.hostId, botId: r.botId });
       } else {
         out.push({ kind: 'other' });
@@ -392,7 +503,7 @@ struct Index {
       } else if (r.kind === 'no_project') {
         routes.push({ id: this.nextRouteId(), kind: 'noProject', hostId: r.hostId, projectPath: null });
       } else if (r.kind === 'bot' && r.hostId !== undefined && r.botId !== undefined) {
-        routes.push({ id: this.nextRouteId(), kind: 'bot', hostId: r.hostId, botId: r.botId });
+        routes.push({ id: this.nextRouteId(), kind: 'bot_hub', hostId: r.hostId, botId: r.botId });
       } else if (r.kind === 'session' || r.kind === 'routine_run') {
         routes.push({ id: this.nextRouteId(), kind: 'session', hostId: r.hostId, sessionId: r.sessionId ?? fallbackSessionId, entryId });
       }
@@ -520,7 +631,7 @@ struct Index {
 
   private toastBottomOffset(): number {
     const top = this.topRoute();
-    if (top?.kind === 'session' || top?.kind === 'bot') return 116;
+    if (top?.kind === 'session' || top?.kind === 'bot' || top?.kind === 'bot_chat' || top?.kind === 'bot_hub') return 116;
     if (top === undefined) return 90 + this.store.requestBarHeight;
     return 90;
   }
@@ -720,8 +831,8 @@ struct Index {
         onOpenHosts: (): void => this.openHosts(),
         onAddComputer: (): void => { this.store.openPairingSheet(); },
       });
-    } else if (route.kind === 'bot' && route.botId !== undefined && route.botId.length > 0) {
-      BotChatPage({
+    } else if ((route.kind === 'bot' || route.kind === 'bot_hub') && route.botId !== undefined && route.botId.length > 0) {
+      BotPage({
         store: this.store,
         hostId: route.hostId ?? '',
         botId: route.botId,
@@ -729,11 +840,126 @@ struct Index {
         strings: this.strings(),
         showBackButton: true,
         isDark: this.isDark(),
-        topInset: this.topInset,
+        topInset: 0,
+        onBack: (): void => { this.popRoute(); },
+        onOpenChat: (hId: string, bId: string, cId: string, quote?: string): void =>
+          this.openBotChat(hId, bId, cId, quote ?? ''),
+        onOpenPanel: (hId: string, bId: string, tab: BotPanelTab): void => this.openBotPanel(hId, bId, tab),
+        onOpenSettings: (hId: string, bId: string, tab: BotSettingsTab): void => this.openBotSettings(hId, bId, tab),
+      });
+    } else if (route.kind === 'bot_chat' && route.botId !== undefined && route.botId.length > 0) {
+      BotChatPage({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        botId: route.botId,
+        chatId: route.chatId ?? 'main',
+        draftQuote: route.draftQuote ?? '',
+        palette: this.palette(),
+        strings: this.strings(),
+        showBackButton: true,
+        isDark: this.isDark(),
+        topInset: 0,
         onBack: (): void => { this.popRoute(); },
         onOpenSession: (fullSessionId: string): void => this.openSessionInStack(fullSessionId),
         onOpenBot: (hId: string, bId: string): void => this.openBot(hId, bId),
+        onOpenBotChat: (hId: string, bId: string, cId: string, quote?: string): void =>
+          this.openBotChat(hId, bId, cId, quote ?? ''),
+        onOpenPanel: (hId: string, bId: string, tab: BotPanelTab): void => this.openBotPanel(hId, bId, tab),
+        onOpenSettings: (hId: string, bId: string, tab: BotSettingsTab): void => this.openBotSettings(hId, bId, tab),
+        onOpenNewBot: (hId: string, prefill: NewBotPrefill): void => this.openNewBotPage(hId, prefill),
         onOpenUsage: (hId: string): void => this.switchToUsageForHost(hId),
+      });
+    } else if (route.kind === 'bot_panel' && route.botId !== undefined && route.botId.length > 0) {
+      BotPanelPage({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        botId: route.botId,
+        tab: route.panelTab ?? 'tasks',
+        palette: this.palette(),
+        strings: this.strings(),
+        isDark: this.isDark(),
+        topInset: 0,
+        onBack: (): void => { this.popRoute(); },
+        onOpenSession: (fid: string): void => this.openSessionInStack(fid),
+        onOpenChat: (hId: string, bId: string, cId: string): void => this.openBotChat(hId, bId, cId),
+        onOpenWorkRecord: (hId: string, bId: string): void => this.openBotWorkRecord(hId, bId),
+        onOpenSettings: (hId: string, bId: string, tab: BotSettingsTab): void => this.openBotSettings(hId, bId, tab),
+      });
+    } else if (route.kind === 'bot_work_record' && route.botId !== undefined && route.botId.length > 0) {
+      BotWorkRecordPage({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        botId: route.botId,
+        palette: this.palette(),
+        strings: this.strings(),
+        isDark: this.isDark(),
+        topInset: 0,
+        onBack: (): void => { this.popRoute(); },
+        onOpenSession: (fid: string): void => this.openSessionInStack(fid),
+      });
+    } else if (route.kind === 'bot_settings' && route.botId !== undefined && route.botId.length > 0) {
+      BotSettingsPage({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        botId: route.botId,
+        initialTab: route.settingsTab ?? 'role',
+        palette: this.palette(),
+        strings: this.strings(),
+        isDark: this.isDark(),
+        topInset: 0,
+        onBack: (): void => { this.popRoute(); },
+        onDeleted: (): void => {
+          // Pop back past the deleted Bot's routes
+          const bid = route.botId;
+          this.navStack = this.navStack.filter((r: NavRoute): boolean => r.botId !== bid);
+          if (this.activeBotId === bid) {
+            this.activeBotId = '';
+            this.activeBotHostId = '';
+          }
+          this.store.closeSession();
+        },
+        onOpenChannel: (hId: string, bId: string, cKey: string): void => this.openBotChannelEntry(hId, bId, cKey),
+        onOpenWebhook: (hId: string, bId: string, wId: string): void => this.openBotWebhook(hId, bId, wId),
+      });
+    } else if (route.kind === 'bot_channel_entry' && route.botId !== undefined && route.channelKey !== undefined) {
+      BotChannelEntryPage({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        botId: route.botId,
+        channelKey: route.channelKey,
+        palette: this.palette(),
+        strings: this.strings(),
+        isDark: this.isDark(),
+        topInset: 0,
+        onBack: (): void => { this.popRoute(); },
+      });
+    } else if (route.kind === 'bot_webhook' && route.botId !== undefined && route.webhookId !== undefined) {
+      BotWebhookDetailPage({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        botId: route.botId,
+        webhookId: route.webhookId,
+        palette: this.palette(),
+        strings: this.strings(),
+        isDark: this.isDark(),
+        topInset: 0,
+        onBack: (): void => { this.popRoute(); },
+      });
+    } else if (route.kind === 'new_bot') {
+      NewBotPage({
+        store: this.store,
+        initialHostId: route.hostId ?? '',
+        prefill: route.newBotPrefill ?? null,
+        palette: this.palette(),
+        strings: this.strings(),
+        isDark: this.isDark(),
+        topInset: 0,
+        onBack: (): void => { this.popRoute(); },
+        onCreated: (hId: string, bId: string): void => {
+          const trimmed = this.navStack.slice(0, Math.max(0, this.navStack.length - 1));
+          this.navStack = trimmed;
+          this.openBot(hId, bId);
+        },
       });
     } else if (route.kind === 'session' && this.store.activeSessionId !== null) {
       SessionDetailPage({
@@ -748,6 +974,10 @@ struct Index {
         onBack: (): void => { this.popRoute(); },
         onOpenSession: (fullSessionId: string): void => this.openSessionInStack(fullSessionId),
         onOpenBot: (hId: string, bId: string): void => this.openBot(hId, bId),
+        onOpenBotChat: (hId: string, bId: string, cId: string, quote?: string): void =>
+          this.openBotChat(hId, bId, cId, quote ?? ''),
+        onOpenBotTasks: (hId: string, bId: string): void => this.openBotPanel(hId, bId, 'tasks'),
+        onOpenNewBot: (hId: string, prefill: NewBotPrefill): void => this.openNewBotPage(hId, prefill),
         onOpenUsage: (hId: string): void => this.switchToUsageForHost(hId),
       });
     }
@@ -774,7 +1004,7 @@ struct Index {
         } else if (this.topRoute() !== undefined && !this.isSplitLayout()) {
           this.ActiveNavRoute(this.topRoute()!);
         } else if (this.isSplitLayout() && this.topRoute() !== undefined &&
-          this.topRoute()!.kind !== 'session' && this.topRoute()!.kind !== 'bot') {
+          this.topRoute()!.kind !== 'session' && this.topRoute()!.kind !== 'bot' && this.topRoute()!.kind !== 'bot_hub') {
           this.ActiveNavRoute(this.topRoute()!);
         } else if (this.isSplitLayout()) {
           Row() {
@@ -787,7 +1017,7 @@ struct Index {
 
             Column() {
               if (this.activeBotId.length > 0 && this.topRoute()?.kind !== 'session') {
-                BotChatPage({
+                BotPage({
                   store: this.store,
                   hostId: this.activeBotHostId,
                   botId: this.activeBotId,
@@ -795,10 +1025,11 @@ struct Index {
                   strings: this.strings(),
                   showBackButton: false,
                   isDark: this.isDark(),
-                  topInset: this.topInset,
-                  onOpenSession: (fullSessionId: string): void => this.openSessionInStack(fullSessionId),
-                  onOpenBot: (hId: string, bId: string): void => this.openBot(hId, bId),
-                  onOpenUsage: (hId: string): void => this.switchToUsageForHost(hId),
+                  topInset: 0,
+                  onOpenChat: (hId: string, bId: string, cId: string, quote?: string): void =>
+                    this.openBotChat(hId, bId, cId, quote ?? ''),
+                  onOpenPanel: (hId: string, bId: string, tab: BotPanelTab): void => this.openBotPanel(hId, bId, tab),
+                  onOpenSettings: (hId: string, bId: string, tab: BotSettingsTab): void => this.openBotSettings(hId, bId, tab),
                 });
               } else if (this.store.activeSessionId !== null) {
                 SessionDetailPage({
@@ -813,6 +1044,10 @@ struct Index {
                   onBack: (): void => { this.popRoute(); },
                   onOpenSession: (fullSessionId: string): void => this.openSessionInStack(fullSessionId),
                   onOpenBot: (hId: string, bId: string): void => this.openBot(hId, bId),
+                  onOpenBotChat: (hId: string, bId: string, cId: string, quote?: string): void =>
+                    this.openBotChat(hId, bId, cId, quote ?? ''),
+                  onOpenBotTasks: (hId: string, bId: string): void => this.openBotPanel(hId, bId, 'tasks'),
+                  onOpenNewBot: (hId: string, prefill: NewBotPrefill): void => this.openNewBotPage(hId, prefill),
                   onOpenUsage: (hId: string): void => this.switchToUsageForHost(hId),
                 });
               } else {
@@ -998,18 +1233,10 @@ struct Index {
                   this.setDockExpanded(true);
                 },
                 onOpenBot: (hostId: string, botId: string): void => this.openBot(hostId, botId),
-                onOpenBotAction: (hostId: string, botId: string, _action: 'new_chat' | 'tasks' | 'settings'): void => {
-                  this.openBot(hostId, botId);
+                onOpenBotAction: (hostId: string, botId: string, action: 'new_chat' | 'tasks' | 'settings'): void => {
+                  void this.handleHomeBotAction(hostId, botId, action);
                 },
-                onCreateBot: (): void => {
-                  if (this.hasConnectedHost()) {
-                    this.currentTab = 1;
-                    this.tabsController.changeIndex(1);
-                    this.botCreateTrigger++;
-                  } else {
-                    this.store.openPairingSheet();
-                  }
-                },
+                onCreateBot: (): void => this.openNewBotPage(),
                 onDockScroll: (delta: number, atTop: boolean): void => this.handleDockScroll(delta, atTop),
                 onScrollStateChange: (scrolled: boolean): void => {
                   if (this.currentTab === 0) this.tabScrolled = scrolled;
@@ -1028,6 +1255,9 @@ struct Index {
                   bottomSpace: this.dockSpace() + this.store.requestBarHeight,
                   createTrigger: this.botCreateTrigger,
                   onOpenBot: (hostId: string, botId: string): void => this.openBot(hostId, botId),
+                  onOpenBotSettings: (hostId: string, botId: string, tab: BotSettingsTab): void =>
+                    this.openBotSettings(hostId, botId, tab),
+                  onNewBot: (hostId: string, prefill?: NewBotPrefill): void => this.openNewBotPage(hostId, prefill),
                   onOpenSession: (fullSessionId: string): void => this.openSessionInStack(fullSessionId),
                   onDockScroll: (delta: number, atTop: boolean): void => this.handleDockScroll(delta, atTop),
                 });
@@ -1141,10 +1371,7 @@ struct Index {
           onManageComputers: (): void => this.openHosts(),
           onOpenOverview: (): void => this.pushRoute({ id: this.nextRouteId(), kind: 'overview' }),
           onOpenSearch: (): void => this.pushRoute({ id: this.nextRouteId(), kind: 'search' }),
-          onNewBot: (): void => {
-            if (this.hasConnectedHost()) this.botCreateTrigger++;
-            else this.store.openPairingSheet();
-          },
+          onNewBot: (): void => this.openNewBotPage(),
           onRefreshUsage: (): void => {
             if (!this.usageRefreshing()) this.usageRefresh++;
           },

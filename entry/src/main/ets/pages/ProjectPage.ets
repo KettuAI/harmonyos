@@ -36,6 +36,7 @@ import { HostIcon } from '../components/HostIcon';
 import { ImportSessionsSheet } from '../components/ImportSessionsSheet';
 import { KettuIcon } from '../components/KettuIcon';
 import { ProjectIconMark } from '../components/ProjectIconMark';
+import { ProjectBotsAtWorkSheet } from '../components/ProjectBotsAtWorkSheet';
 import { ProjectIconPickerSheet } from '../components/ProjectIconPickerSheet';
 import { openRequestHeadline } from '../components/RequestCopy';
 import { rowDustCoordinator } from '../components/RowDustOverlay';
@@ -1078,7 +1079,17 @@ export struct ProjectPage {
       }
 
       if (this.showBotsWorkingSheet) {
-        this.BotsWorkingSheet();
+        ProjectBotsAtWorkSheet({
+          store: this.store,
+          projectName: this.displayTitle(),
+          workSessions: this.activeBotWorkSessions(),
+          palette: this.palette,
+          lang: this.lang(),
+          isDark: this.isDark,
+          onDismiss: (): void => { this.showBotsWorkingSheet = false; },
+          onOpenSession: (fid: string): void => this.onSelectSession(fid),
+          onOpenBot: (hId: string, bId: string): void => this.onOpenBot(hId, bId),
+        });
       }
 
       if (this.showRemoveConfirm) {

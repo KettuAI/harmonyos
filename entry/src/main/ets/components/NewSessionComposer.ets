@@ -5,7 +5,7 @@
 // computer and project menus in cards right at their buttons, as on iOS.
 
 import { camera } from '@kit.CameraKit';
-import type { ConfigChoice, SessionCommand, SessionConfig } from '@kettu/kit';
+import type { BotGrantLevel, ConfigChoice, SessionCommand, SessionConfig } from '@kettu/kit';
 import { activeSpeed, isBooleanOption, shownEffortName, ultracodeOn } from '@kettu/kit';
 import type { HostSummary } from '@kettu/kit';
 import type { LiveAgent, LiveProject } from '../state/LiveSessions';
@@ -372,6 +372,10 @@ export struct ComposerMenuLayer {
   @Prop config: SessionConfig[] = [];
   @Prop commands: SessionCommand[] = [];
   @Prop canAttach: boolean = false;
+  @Prop botChatCeiling: BotGrantLevel | '' = '';
+  @Prop modeFooterNote: string = '';
+  @Prop modeFooterActionTitle: string = '';
+  onModeFooterAction: () => void = () => {};
   onPick: (id: string, value: string | boolean) => void = () => {};
   onChooseHost: (hostId: string) => void = () => {};
   @Prop canBrowse: boolean = false;
@@ -461,6 +465,14 @@ export struct ComposerMenuLayer {
             textSizeIndex: this.textSizeIndex,
             cardMaxHeight: this.menuRoom(this.modeBottomMargin()) - 12,
             heading: this.strings.nsPermissionMode,
+            botAgentId: this.agentId,
+            botChatCeiling: this.botChatCeiling,
+            footerNote: this.modeFooterNote,
+            footerActionTitle: this.modeFooterActionTitle,
+            onFooterAction: (): void => {
+              this.onClose();
+              this.onModeFooterAction();
+            },
             onPick: (value: string): void => {
               const option = this.modeOption();
               if (option !== undefined) this.onPick(option.id, value);

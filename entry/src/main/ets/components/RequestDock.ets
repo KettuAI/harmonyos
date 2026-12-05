@@ -43,6 +43,7 @@ import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
+import { botV2Strings } from '../theme/BotV2Strings';
 import { requestStrings } from '../theme/RequestStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
@@ -158,7 +159,7 @@ export struct RequestDock {
       case 'bot_ssh_access': return 'terminal';
       case 'bot_channel_reply': return 'bot';
       case 'bot_work_request': return 'bot';
-      case 'bot_delivery': return 'git-branch';
+      case 'bot_delivery': return 'branch';
       case 'project_hooks': return 'terminal';
       case 'memory': return 'brain';
       case 'control': {
@@ -689,6 +690,20 @@ export struct RequestDock {
         }
         .width('100%')
         .alignItems(VerticalAlign.Center);
+
+        if (this.current()!.kind === 'memory' && this.current()!.entry?.memoryWrite?.layer === 'global') {
+          Row({ space: 5 }) {
+            KettuIcon({ icon: 'globe', iconSize: 12, tint: this.palette.ink2 });
+            Text(botV2Strings(this.lang).globalMemoryAlwaysAsks)
+              .fontSize(scaledFont(11.5, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink2);
+          }
+          .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+          .backgroundColor(this.palette.subtle)
+          .borderRadius(999)
+          .alignSelf(ItemAlign.Start);
+        }
 
         if (this.dockError.length > 0) {
           Text(this.dockError)

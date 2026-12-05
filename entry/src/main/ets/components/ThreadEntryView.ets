@@ -27,9 +27,20 @@ import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { scaledFont } from '../theme/Typography';
+import type { NewBotPrefill } from '../theme/BotV2Strings';
 import { ControlAskCard, ControlNoteDivider, DeviceAccessCard, HostRequestCard, SurfaceAccessCard } from './AccessRequestCards';
 import { ApprovalCard } from './ApprovalCard';
 import { BotChangeCard, BotDispatchCard, BotHandoffRow } from './BotThreadCards';
+import {
+  BotChannelReplyCard,
+  BotDeliveryCard,
+  BotEventLine,
+  BotNoticeCard,
+  BotReceiptCard,
+  BotSshAccessCard,
+  BotTargetAccessCard,
+  BotWorkRequestCard,
+} from './BotThreadCardsV2';
 import { ChangesCard } from './ChangesCard';
 import { ElicitationCard } from './ElicitationCards';
 import { MarkdownText } from './MarkdownText';
@@ -167,6 +178,13 @@ export struct ThreadEntryView {
           lang: this.strings.language,
           textSizeIndex: this.textSizeIndex,
         });
+      } else if (this.row.entries[0].kind === 'bot_event' && this.row.entries[0].botEvent !== undefined) {
+        BotEventLine({
+          entry: this.row.entries[0].botEvent,
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+        });
       } else if (this.row.entries[0].kind === 'plugin_denial' && this.row.entries[0].pluginDenial !== undefined) {
         PluginDenialLine({
           entry: this.row.entries[0].pluginDenial,
@@ -239,6 +257,8 @@ export struct StoreThreadEntryView {
   onSubmitQuestion: (requestId: string, answers: QuestionAnswer[]) => Promise<void> = async () => {};
   onOpenSession: (fullSessionId: string) => void = () => {};
   onOpenBot: (hostId: string, botId: string) => void = () => {};
+  onOpenBotTasks: (hostId: string, botId: string) => void = () => {};
+  onOpenNewBot: (hostId: string, prefill: NewBotPrefill) => void = () => {};
 
   private workflowSuggestionFor(cardId: string): WorkflowSuggestionItem | undefined {
     const list = this.store.workflowSuggestionsFor(this.sessionId);
@@ -530,6 +550,77 @@ export struct StoreThreadEntryView {
           palette: this.palette,
           lang: this.strings.language,
           isDark: this.isDark,
+          onEditFirstBot: (hId: string, prefill: NewBotPrefill): void => this.onOpenNewBot(hId, prefill),
+        });
+      } else if (this.row.entries[0].kind === 'bot_receipt' && this.row.entries[0].botReceipt !== undefined) {
+        BotReceiptCard({
+          store: this.store,
+          hostId: this.hostId,
+          entry: this.row.entries[0].botReceipt,
+          palette: this.palette,
+          lang: this.strings.language,
+          isDark: this.isDark,
+          onOpenSession: (fid: string): void => this.onOpenSession(fid),
+          onOpenBotTasks: (hId: string, bId: string): void => this.onOpenBotTasks(hId, bId),
+        });
+      } else if (this.row.entries[0].kind === 'bot_delivery' && this.row.entries[0].botDelivery !== undefined) {
+        BotDeliveryCard({
+          store: this.store,
+          hostId: this.hostId,
+          entry: this.row.entries[0].botDelivery,
+          online: this.online,
+          palette: this.palette,
+          lang: this.strings.language,
+          isDark: this.isDark,
+          onOpenSession: (fid: string): void => this.onOpenSession(fid),
+        });
+      } else if (this.row.entries[0].kind === 'bot_notice' && this.row.entries[0].botNotice !== undefined) {
+        BotNoticeCard({
+          store: this.store,
+          hostId: this.hostId,
+          entry: this.row.entries[0].botNotice,
+          palette: this.palette,
+          lang: this.strings.language,
+          isDark: this.isDark,
+          onOpenSession: (fid: string): void => this.onOpenSession(fid),
+        });
+      } else if (this.row.entries[0].kind === 'bot_target_access' && this.row.entries[0].botTargetAccess !== undefined) {
+        BotTargetAccessCard({
+          store: this.store,
+          fullSessionId: this.sessionId,
+          entry: this.row.entries[0].botTargetAccess,
+          online: this.online,
+          answersInDock: this.answersInDock,
+          palette: this.palette,
+          lang: this.strings.language,
+        });
+      } else if (this.row.entries[0].kind === 'bot_ssh_access' && this.row.entries[0].botSshAccess !== undefined) {
+        BotSshAccessCard({
+          store: this.store,
+          fullSessionId: this.sessionId,
+          entry: this.row.entries[0].botSshAccess,
+          online: this.online,
+          answersInDock: this.answersInDock,
+          palette: this.palette,
+          lang: this.strings.language,
+        });
+      } else if (this.row.entries[0].kind === 'bot_channel_reply' && this.row.entries[0].botChannelReply !== undefined) {
+        BotChannelReplyCard({
+          store: this.store,
+          hostId: this.hostId,
+          entry: this.row.entries[0].botChannelReply,
+          online: this.online,
+          palette: this.palette,
+          lang: this.strings.language,
+        });
+      } else if (this.row.entries[0].kind === 'bot_work_request' && this.row.entries[0].botWorkRequest !== undefined) {
+        BotWorkRequestCard({
+          store: this.store,
+          hostId: this.hostId,
+          entry: this.row.entries[0].botWorkRequest,
+          palette: this.palette,
+          lang: this.strings.language,
+          onOpenSession: (fid: string): void => this.onOpenSession(fid),
         });
       } else if (this.row.entries[0].kind === 'subagent') {
         ThreadSubagentCard({

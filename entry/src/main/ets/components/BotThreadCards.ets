@@ -2,6 +2,7 @@
 // 1:1 port of Kettu for iOS BotThreadCards.swift.
 
 import {
+  botGrantDisplayName,
   isBotRequestWorking,
   isBotSessionDetachEligible,
   isExternalBotSource,
@@ -10,6 +11,7 @@ import type {
   BotChangeDecision,
   BotChangeEntry,
   BotDispatchEntry,
+  BotGrant,
   BotHandoffEntry,
   BotRequest,
   BotRequestSourceKind,
@@ -19,9 +21,12 @@ import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
+import { botV2Strings } from '../theme/BotV2Strings';
+import type { NewBotPrefill } from '../theme/BotV2Strings';
 import { scaledFont } from '../theme/Typography';
 import { BotAvatarView } from './BotAvatarView';
 import { BotRequestStatusPill, BotSourceBadge } from './BotBadges';
+import { BotGrantLevelPill, BotSshLevelPill } from './BotV2Parts';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 import { RequestWaitingFooter } from './RequestCardParts';
@@ -550,6 +555,39 @@ export struct BotChangeCard {
   @Prop lang: AppLanguage = 'en';
   @Prop isDark: boolean = false;
   @State busy: string = '';
+  onEditFirstBot: (hostId: string, prefill: NewBotPrefill) => void = () => {};
+
+  private isWiderGrant(index: number): boolean {
+    const indices = this.entry.proposer?.widerGrantIndices;
+    return indices !== undefined && indices.includes(index);
+  }
+
+  private grantLabel(g: BotGrant): string {
+    if (g.kind === 'ssh') return botGrantDisplayName(g);
+    const hostName = g.hostId !== null ? (this.store.hostById(g.hostId)?.name ?? g.hostName ?? g.hostId)
+      : (this.store.hostById(this.hostId)?.name ?? this.hostId);
+    if (g.kind === 'computer') return hostName;
+    const leaf = botGrantDisplayName(g);
+    return leaf.length > 0 ? `${leaf} · ${hostName}` : hostName;
+  }
+
+  private buildPrefill(): NewBotPrefill {
+    const b = this.entry.bot;
+    return {
+      name: b.name,
+      handle: b.handle,
+      description: b.description,
+      avatar: b.avatar,
+      agentId: b.agentId,
+      model: b.model,
+      effort: b.effort,
+      grants: b.grants !== undefined ? b.grants.slice() : [],
+      roleMarkdown: b.roleMarkdown ?? '',
+      limits: b.limits,
+      sourceSessionId: this.fullSessionId,
+      sourceEntryId: this.entry.id,
+    };
+  }
 
   private cardTitle(): string {
     const s = botStrings(this.lang);
@@ -652,6 +690,31 @@ export struct BotChangeCard {
         .padding({ left: 14, right: 14, top: 13, bottom: 10 });
 
         Column({ space: 6 }) {
+          if (this.entry.proposer?.botName !== undefined && this.entry.proposer.botName.length > 0) {
+            Row({ space: 6 }) {
+              if (this.entry.proposer.avatar !== undefined) {
+                BotAvatarView({
+                  avatar: this.entry.proposer.avatar,
+                  avatarSize: 18,
+                  fallbackName: this.entry.proposer.botName,
+                  palette: this.palette,
+                  isDark: this.isDark,
+                  quiet: true,
+                  reduceMotion: this.store.reduceMotion,
+                });
+              } else {
+                KettuIcon({ icon: 'bot', iconSize: 13, tint: this.palette.ink3 });
+              }
+              Text(botV2Strings(this.lang).proposedBy.replace('{name}', this.entry.proposer.botName))
+                .fontSize(scaledFont(12, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink2)
+                .layoutWeight(1);
+            }
+            .width('100%')
+            .padding({ bottom: 4 });
+          }
+
           Row({ space: 10 }) {
             Text(botStrings(this.lang).agentLabel)
               .fontSize(scaledFont(12.5, this.store.textSizeIndex))
@@ -688,6 +751,57 @@ export struct BotChangeCard {
               .fontColor(this.palette.ink2)
               .layoutWeight(1);
           }
+          if (this.entry.bot.grants !== undefined && this.entry.bot.grants.length > 0) {
+            Column({ space: 5 }) {
+              Text(botV2Strings(this.lang).resources)
+                .fontSize(scaledFont(12, this.store.textSizeIndex))
+                .fontColor(this.palette.ink3);
+              ForEach(this.entry.bot.grants, (g: BotGrant, idx: number) => {
+                Row({ space: 6 }) {
+                  KettuIcon({
+                    icon: g.kind === 'ssh' ? 'terminal' : (g.kind === 'computer' ? 'computer' : 'folder'),
+                    iconSize: 12,
+                    tint: this.isWiderGrant(idx) ? this.palette.warning : this.palette.ink3,
+                  });
+                  Text(this.grantLabel(g))
+                    .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .layoutWeight(1);
+                  if (this.isWiderGrant(idx)) {
+                    Text(botV2Strings(this.lang).widerThanProposer)
+                      .fontSize(scaledFont(10.5, this.store.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.warning)
+                      .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                      .backgroundColor(this.palette.warningTint)
+                      .borderRadius(999);
+                  }
+                  if (g.kind === 'ssh') {
+                    BotSshLevelPill({
+                      level: g.level,
+                      palette: this.palette,
+                      lang: this.lang,
+                      textSizeIndex: this.store.textSizeIndex,
+                    });
+                  } else {
+                    BotGrantLevelPill({
+                      level: g.level,
+                      palette: this.palette,
+                      lang: this.lang,
+                      textSizeIndex: this.store.textSizeIndex,
+                    });
+                  }
+                }
+                .width('100%')
+                .alignItems(VerticalAlign.Center);
+              }, (_g: BotGrant, idx: number): string => `bg-${idx}`);
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Start)
+            .padding({ top: 4 });
+          }
           if (this.entry.action === 'delete' && (this.entry.sessions ?? 0) > 0) {
             Row({ space: 10 }) {
               Text(botStrings(this.lang).sessionsLabel)
@@ -712,31 +826,61 @@ export struct BotChangeCard {
         if (!this.answersInDock) {
           Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
 
-          Row({ space: 8 }) {
-            Button(botStrings(this.lang).dontAction)
-              .layoutWeight(1)
-              .height(38)
-              .fontSize(scaledFont(14, this.store.textSizeIndex))
-              .fontColor(this.palette.ink)
-              .backgroundColor(this.palette.subtle)
-              .borderRadius(10)
-              .enabled(this.online && this.busy.length === 0)
-              .onClick((): void => { void this.submit('decline'); });
+          Column({ space: 6 }) {
+            Row({ space: 8 }) {
+              Button(botStrings(this.lang).dontAction)
+                .layoutWeight(1)
+                .height(38)
+                .fontSize(scaledFont(14, this.store.textSizeIndex))
+                .fontColor(this.palette.ink)
+                .backgroundColor(this.palette.subtle)
+                .borderRadius(10)
+                .enabled(this.online && this.busy.length === 0)
+                .onClick((): void => { void this.submit('decline'); });
 
-            Button(this.confirmTitle())
-              .layoutWeight(1)
-              .height(38)
-              .fontSize(scaledFont(14, this.store.textSizeIndex))
-              .fontColor(this.entry.action === 'delete' ? this.palette.dangerStrong : this.palette.primaryInk)
-              .backgroundColor(this.entry.action === 'delete' ? this.palette.dangerTint : this.palette.primaryBg)
-              .borderRadius(10)
-              .enabled(this.online && this.busy.length === 0)
-              .onClick((): void => { void this.submit('confirm'); });
+              Button(this.confirmTitle())
+                .layoutWeight(1)
+                .height(38)
+                .fontSize(scaledFont(14, this.store.textSizeIndex))
+                .fontColor(this.entry.action === 'delete' ? this.palette.dangerStrong : this.palette.primaryInk)
+                .backgroundColor(this.entry.action === 'delete' ? this.palette.dangerTint : this.palette.primaryBg)
+                .borderRadius(10)
+                .enabled(this.online && this.busy.length === 0)
+                .onClick((): void => { void this.submit('confirm'); });
+            }
+            .width('100%');
+
+            if (this.entry.action === 'create') {
+              Button(botV2Strings(this.lang).editFirst)
+                .width('100%')
+                .height(34)
+                .fontSize(scaledFont(13, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.control)
+                .backgroundColor(Color.Transparent)
+                .enabled(this.online && this.busy.length === 0)
+                .onClick((): void => {
+                  this.onEditFirstBot(this.hostId, this.buildPrefill());
+                });
+            }
           }
           .width('100%')
           .padding(10);
         } else {
           Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
+          if (this.entry.action === 'create') {
+            Row() {
+              Text(botV2Strings(this.lang).editFirst)
+                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.control)
+                .padding({ left: 12, right: 12, top: 8, bottom: 4 })
+                .onClick((): void => {
+                  if (this.online) this.onEditFirstBot(this.hostId, this.buildPrefill());
+                });
+            }
+            .width('100%');
+          }
           RequestWaitingFooter({
             expiresAt: this.entry.expiresAt,
             closes: true,

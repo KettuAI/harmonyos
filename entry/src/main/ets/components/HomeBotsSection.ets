@@ -2,15 +2,23 @@
 // 54vp origami BotAvatarView tiles in locally saved drag order, corner overlays (AskDot, RunningCornerBadge,
 // unread green check, waiting-host OS icon), long-press context menu, Edit-order controls, and + New Bot tile.
 
-import { homeBotOrderId, orderHomeBots } from '@kettu/kit';
-import type { BotView } from '@kettu/kit';
+import {
+  botTotalWaitingCount,
+  homeBotOrderId,
+  isBotIdleEligible,
+  isBotPrivate,
+  orderHomeBots,
+} from '@kettu/kit';
+import type { BotChannelView, BotView } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
+import { botV2Strings } from '../theme/BotV2Strings';
 import { projectStrings } from '../theme/ProjectStrings';
 import type { AppLanguage } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
 import { BotAvatarView } from './BotAvatarView';
 import { HostIcon } from './HostIcon';
+import { IdleBotsCleanupSheet } from './IdleBotsCleanupSheet';
 import { KettuIcon } from './KettuIcon';
 import { AskDot, RunningCornerBadge } from './ProjectIconMark';
 
@@ -22,6 +30,7 @@ export struct HomeBotsSection {
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
   @Prop isDark: boolean = false;
+  @State idleSheetOpen: boolean = false;
   onOpenBot: (hostId: string, botId: string) => void = () => {};
   onOpenBotAction: (hostId: string, botId: string, action: 'new_chat' | 'tasks' | 'settings') => void = () => {};
   onCreateBot: () => void = () => {};
@@ -40,7 +49,30 @@ export struct HomeBotsSection {
   }
 
   private botWaitingCount(bot: BotView): number {
-    return Math.max(bot.needsYouCount, this.store.waitingBotWorkCount(bot.id));
+    return Math.max(botTotalWaitingCount(bot), this.store.waitingBotWorkCount(bot.id));
+  }
+
+  private idleEligibleBots(): BotView[] {
+    const now = Date.now();
+    return this.scopedBots().filter((b: BotView): boolean => {
+      if (!this.store.isHostConnected(b.hostId)) return false;
+      const isDefaultCh = this.store.botChannels.some((c: BotChannelView): boolean =>
+        c.hostId === b.hostId && c.config.defaultBotId === b.id);
+      return isBotIdleEligible(b, now, false, isDefaultCh);
+    });
+  }
+
+  @Builder
+  private IdleCleanupSheetBuilder() {
+    IdleBotsCleanupSheet({
+      store: this.store,
+      idleBots: this.idleEligibleBots(),
+      palette: this.palette,
+      lang: this.lang,
+      isDark: this.isDark,
+      onDismiss: (): void => { this.idleSheetOpen = false; },
+      onOpenBot: (hId: string, bId: string): void => this.onOpenBot(hId, bId),
+    });
   }
 
   private botWaitingHostPlatform(bot: BotView): string {
@@ -102,7 +134,7 @@ export struct HomeBotsSection {
         })
           .opacity(this.botIsOfflineOrPaused(bot) ? 0.5 : 1);
 
-        // Top-trailing AskDot when waiting
+        // Top-trailing AskDot when waiting, or unread dot when unread
         if (this.botWaitingCount(bot) > 0) {
           AskDot({
             dotSize: 12,
@@ -111,6 +143,27 @@ export struct HomeBotsSection {
             reduceMotion: this.store.reduceMotion,
           })
             .position({ x: 44, y: -2 });
+        } else if (bot.unread === true) {
+          Column()
+            .width(10)
+            .height(10)
+            .borderRadius(5)
+            .backgroundColor(this.palette.control)
+            .border({ width: 1.5, color: this.palette.app })
+            .position({ x: 45, y: -1 });
+        }
+
+        // Top-leading private lock micro-badge when Bot is private
+        if (isBotPrivate(bot)) {
+          Stack({ alignContent: Alignment.Center }) {
+            KettuIcon({ icon: 'lock', iconSize: 9, tint: this.palette.ink2 });
+          }
+          .width(16)
+          .height(16)
+          .borderRadius(8)
+          .backgroundColor(this.palette.raised)
+          .border({ width: 1.2, color: this.palette.app })
+          .position({ x: -2, y: -2 });
         }
 
         // Bottom-trailing corner overlay: waiting-host OS badge, running TurnDots, or ready green check
@@ -266,7 +319,40 @@ export struct HomeBotsSection {
       .scrollable(ScrollDirection.Horizontal)
       .scrollBar(BarState.Off)
       .width('100%');
+
+      // 30-day idle Bots cleanup banner
+      if (!this.editing && this.idleEligibleBots().length > 0) {
+        Row({ space: 8 }) {
+          KettuIcon({ icon: 'clock', iconSize: 14, tint: this.palette.ink2 });
+          Text(this.idleEligibleBots().length === 1
+            ? botV2Strings(this.lang).idleBannerOne.replace('{name}', this.idleEligibleBots()[0].name)
+            : botV2Strings(this.lang).idleBannerMany.replace('{n}', String(this.idleEligibleBots().length)))
+            .fontSize(scaledFont(12.5, this.textSizeIndex))
+            .fontColor(this.palette.ink2)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1);
+          Text(botV2Strings(this.lang).reviewAction)
+            .fontSize(scaledFont(12.5, this.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.control);
+        }
+        .width('100%')
+        .padding({ left: 13, right: 13, top: 9, bottom: 9 })
+        .margin({ left: 16, right: 16 })
+        .backgroundColor(this.palette.card)
+        .borderRadius(12)
+        .border({ width: 0.5, color: this.palette.line })
+        .alignItems(VerticalAlign.Center)
+        .onClick((): void => { this.idleSheetOpen = true; });
+      }
     }
-    .width('100%');
+    .width('100%')
+    .bindSheet($$this.idleSheetOpen, this.IdleCleanupSheetBuilder, {
+      height: SheetSize.MEDIUM,
+      dragBar: true,
+      showClose: false,
+      backgroundColor: this.palette.card,
+    });
   }
 }

@@ -1,5 +1,6 @@
 import type {
   ArtifactSummary,
+  BotGrantLevel,
   ContentRefItem,
   ConversationRow,
   EditFromFacts,
@@ -35,7 +36,9 @@ import { sessionStrings } from '../theme/SessionStrings';
 import { projectStrings } from '../theme/ProjectStrings';
 import { requestStrings } from '../theme/RequestStrings';
 import { scaledFont } from '../theme/Typography';
+import type { NewBotPrefill } from '../theme/BotV2Strings';
 import { ArchivedBar } from '../components/ArchivedBar';
+import { BotWorkReadOnlyBar } from '../components/BotThreadCardsV2';
 import { ComposerBar } from '../components/ComposerBar';
 import { ContextSheet } from '../components/ContextSheet';
 import { EditFromHereSheet } from '../components/EditFromHereSheet';
@@ -75,6 +78,9 @@ export struct SessionDetailPage {
   @Prop hideComposer: boolean = false;
   @Prop isDark: boolean = false;
   @Prop topInset: number = 0;
+  @Prop botChatCeiling: BotGrantLevel | '' = '';
+  @Prop modeFooterNote: string = '';
+  @Prop modeFooterActionTitle: string = '';
   @State followReplies: boolean = true;
   @State searching: boolean = false;
   @State searchRowId: string = '';
@@ -132,6 +138,15 @@ export struct SessionDetailPage {
   onOpenUsage: (hostId: string) => void = () => {};
   onOpenSession: (fullSessionId: string) => void = () => {};
   onOpenBot: (hostId: string, botId: string) => void = () => {};
+  onOpenBotChat: (hostId: string, botId: string, chatId: string, draftQuote?: string) => void = () => {};
+  onOpenBotMemory: () => void = () => {};
+  onOpenBotTasks: (hostId: string, botId: string) => void = () => {};
+  onOpenNewBot: (hostId: string, prefill: NewBotPrefill) => void = () => {};
+  onModeFooterAction: () => void = () => {};
+
+  private isBotWorkSession(): boolean {
+    return this.store.activeSummary?.origin === 'bot_work' || this.store.activeThread.origin === 'bot_work';
+  }
 
   private resolvedHostId(): string {
     const summaryHost = this.store.activeSummary?.hostId;
@@ -931,7 +946,10 @@ export struct SessionDetailPage {
       kind === 'project_mcp' || kind === 'project_hooks' || kind === 'mcp_change' ||
       kind === 'settings_change' || kind === 'memory' || kind === 'problem_report' ||
       kind === 'market_publish' || kind === 'genui' ||
-      kind === 'bot_dispatch' || kind === 'bot_handoff' || kind === 'bot_change' || kind === 'subagent';
+      kind === 'bot_dispatch' || kind === 'bot_handoff' || kind === 'bot_change' ||
+      kind === 'bot_receipt' || kind === 'bot_delivery' || kind === 'bot_notice' ||
+      kind === 'bot_target_access' || kind === 'bot_ssh_access' || kind === 'bot_channel_reply' ||
+      kind === 'bot_work_request' || kind === 'subagent';
   }
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
@@ -1009,6 +1027,7 @@ export struct SessionDetailPage {
                     textSizeIndex: this.store.textSizeIndex,
                     onToggle: (id: string): void => this.toggle(id),
                     onUndoMemory: (entryId: string): Promise<void> => this.store.undoMemory(this.sessionId, entryId),
+                    onOpenBotMemory: (): void => this.onOpenBotMemory(),
                   });
                 } else if (this.isStoreBackedRow(row)) {
                   StoreThreadEntryView({
@@ -1032,6 +1051,8 @@ export struct SessionDetailPage {
                       this.store.submitQuestion(this.sessionId, requestId, answers),
                     onOpenSession: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
                     onOpenBot: (hostId: string, botId: string): void => this.onOpenBot(hostId, botId),
+                    onOpenBotTasks: (hostId: string, botId: string): void => this.onOpenBotTasks(hostId, botId),
+                    onOpenNewBot: (hostId: string, prefill: NewBotPrefill): void => this.onOpenNewBot(hostId, prefill),
                   });
                 } else {
                   ThreadEntryView({
@@ -1244,6 +1265,21 @@ export struct SessionDetailPage {
           }
           .width('100%')
           .padding({ left: 10, right: 10, top: 4, bottom: 10 });
+        } else if (this.isBotWorkSession()) {
+          BotWorkReadOnlyBar({
+            store: this.store,
+            sessionId: this.sessionId,
+            summary: this.store.activeSummary,
+            thread: this.store.activeThread,
+            online: this.store.isLive(this.sessionId),
+            palette: this.palette,
+            lang: this.strings.language,
+            isDark: this.isDark,
+            onStop: (): void => { void this.store.stop(this.sessionId); },
+            onTellBot: (hId: string, bId: string, cId: string, quote: string): void =>
+              this.onOpenBotChat(hId, bId, cId, quote),
+            onOpenSession: (fid: string): void => this.onOpenSession(fid),
+          });
         } else if (!this.hideComposer && this.store.activeSummary !== undefined) {
           if (this.isReplyingInstead()) {
             Row({ space: 6 }) {
@@ -1427,6 +1463,10 @@ export struct SessionDetailPage {
       // The floating menu cards over the page, right at their buttons, as on the new session page.
       ComposerMenuLayer({
         canAttach: this.canAttach(),
+        botChatCeiling: this.botChatCeiling,
+        modeFooterNote: this.modeFooterNote,
+        modeFooterActionTitle: this.modeFooterActionTitle,
+        onModeFooterAction: (): void => this.onModeFooterAction(),
         onPickAttachment: (source: AttachmentSource): void => { void this.pickAttachment(source); },
         card: this.card,
         geometry: this.geometry,

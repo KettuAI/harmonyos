@@ -35,6 +35,7 @@ import type {
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { requestStrings } from '../theme/RequestStrings';
+import { botV2Strings } from '../theme/BotV2Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import {
@@ -920,8 +921,19 @@ export struct MemoryProposalCard {
             isDark: this.isDark,
           });
           if (this.entry.layer === 'global') {
-            Text(requestStrings(this.lang).memoryGlobalNote)
-              .fontSize(scaledFont(12.5, this.textSizeIndex))
+            Row({ space: 5 }) {
+              KettuIcon({ icon: 'globe', iconSize: 12, tint: this.palette.ink2 });
+              Text(botV2Strings(this.lang).globalMemoryAlwaysAsks)
+                .fontSize(scaledFont(11.5, this.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink2);
+            }
+            .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+            .backgroundColor(this.palette.subtle)
+            .borderRadius(999);
+          } else if (this.entry.layer === 'bot') {
+            Text(botV2Strings(this.lang).botMemoryProposedNote)
+              .fontSize(scaledFont(12, this.textSizeIndex))
               .fontColor(this.palette.ink3)
               .width('100%');
           }

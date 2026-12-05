@@ -41,6 +41,7 @@ export struct WorkLine {
   times: ToolTimes = new ToolTimes();
   onToggle: (id: string) => void = () => {};
   onUndoMemory: (entryId: string) => Promise<void> = async () => {};
+  onOpenBotMemory: () => void = () => {};
   @State now: number = 0;
   private clock: number = -1;
   private parsedCache: Map<string, MarkdownBlock[]> = new Map<string, MarkdownBlock[]>();
@@ -257,7 +258,14 @@ export struct WorkLine {
           }, (_source: string, index: number): string => String(index));
           if (this.images().length > 3) Text(`+${this.images().length - 3}`).fontSize(11).fontColor(this.palette.threadFaint);
         }
-      }.width('100%').constraintSize({ minHeight: 34 }).onClick((): void => this.onToggle(this.keyId));
+      }.width('100%').constraintSize({ minHeight: 34 }).onClick((): void => {
+        if (this.entries.length === 1 && this.entries[0].kind === 'memory' &&
+          this.entries[0].memoryWrite?.layer === 'bot') {
+          this.onOpenBotMemory();
+        } else {
+          this.onToggle(this.keyId);
+        }
+      });
 
       if (this.expandedKeys.includes(this.keyId)) {
         if (this.entries.length === 1) {
@@ -270,7 +278,13 @@ export struct WorkLine {
                   Column().width(8.5).height(8.5).borderRadius(5)
                     .backgroundColor(item.item.tool?.status === 'running' ? this.palette.control : this.palette.threadRail);
                   Column() { this.StepLabel(item.item, false); }.layoutWeight(1);
-                }.width('100%').onClick((): void => this.onToggle(item.item.id));
+                }.width('100%').onClick((): void => {
+                  if (item.item.kind === 'memory' && item.item.memoryWrite?.layer === 'bot') {
+                    this.onOpenBotMemory();
+                  } else {
+                    this.onToggle(item.item.id);
+                  }
+                });
                 if (this.expandedKeys.includes(item.item.id)) this.Detail(item.item);
               }.id(`${this.anchorId}:${encodeURIComponent(item.item.id)}`).width('100%');
             }).key((entry: ThreadEntry): string => entry.id);
