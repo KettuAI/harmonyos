@@ -56,6 +56,39 @@ window.kettuMath = async function (tex, display, color, fontSize) {
   return { ok: true, ...size(element), baseline }
 }
 
+// 渲染行内公式并按基线微调单侧垂直内边距，使图像使用 ImageSpanAlignment.CENTER 时与正文基线对齐。
+window.kettuInlineMath = async function (tex, color, fontSize) {
+  const outcome = await window.kettuMath(tex, false, color, fontSize)
+  if (!outcome || !outcome.ok) return outcome
+  const element = document.getElementById('stage')
+  const safeH = Math.max(1, Math.ceil(outcome.height || 1))
+  const baseline = typeof outcome.baseline === 'number' ? outcome.baseline : safeH * 0.78
+  const fs = Number(fontSize) || 15
+  const delta = 2 * baseline - safeH - 0.56 * fs
+  const maxPad = Math.max(4, Math.round(safeH * 0.6))
+  let extraTop = 0
+  let extraBottom = 0
+  if (delta > 0.5) {
+    extraBottom = Math.min(Math.ceil(delta), maxPad)
+  } else if (delta < -0.5) {
+    extraTop = Math.min(Math.ceil(-delta), maxPad)
+  }
+  if (extraTop > 0 || extraBottom > 0) {
+    const computed = window.getComputedStyle(element)
+    const baseTop = parseFloat(computed.paddingTop) || 0
+    const baseBottom = parseFloat(computed.paddingBottom) || 0
+    element.style.paddingTop = (baseTop + extraTop) + 'px'
+    element.style.paddingBottom = (baseBottom + extraBottom) + 'px'
+  }
+  const finalSize = size(element)
+  return {
+    ok: true,
+    width: finalSize.width,
+    height: finalSize.height,
+    baseline: baseline + extraTop,
+  }
+}
+
 let mermaidLoaded = null
 
 function loadMermaid() {

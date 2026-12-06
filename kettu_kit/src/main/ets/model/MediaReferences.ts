@@ -359,131 +359,490 @@ export function visibleMediaViewerItems(
   );
 }
 
-// MARK: - MathMarkup preprocessing (1:1 port of iOS MathMarkup.prepare)
+// MARK: - 数学公式预处理（1:1 对齐桌面端 maths.ts + remark-math，支持单 $、$$、\(...\)、\[...\]）
 
-function countBackticksBefore(line: string, index: number): number {
-  let count = 0;
-  for (let i = 0; i < index; i++) {
-    if (line[i] === '`') count++;
+interface MathFenceMarker {
+  marker: string;
+  count: number;
+}
+
+interface BracketBlockMatch {
+  bodyLines: string[];
+  endIndex: number;
+}
+
+export interface MathErrorSourceSplit {
+  fine: string;
+  wrong: string;
+}
+
+export interface InlineMathPadding {
+  top: number;
+  bottom: number;
+  totalHeight: number;
+}
+
+function mathIndentWidth(line: string): number {
+  let width = 0;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === ' ') width += 1;
+    else if (ch === '\t') width += 4 - (width % 4);
+    else break;
   }
-  return count;
+  return width;
+}
+
+function isMathSpaceChar(ch: string): boolean {
+  return ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\u00A0' || ch === '\u3000';
+}
+
+function isAsciiDigitChar(ch: string): boolean {
+  const code = ch.charCodeAt(0);
+  return code >= 48 && code <= 57;
+}
+
+function isEscapedAt(text: string, index: number): boolean {
+  let backslashes = 0;
+  let pos = index - 1;
+  while (pos >= 0 && text[pos] === '\\') {
+    backslashes++;
+    pos--;
+  }
+  return backslashes % 2 === 1;
+}
+
+function skipQuotePrefix(line: string): { end: number; depth: number } {
+  let i = 0;
+  let depth = 0;
+  while (i < line.length) {
+    const save = i;
+    while (i < line.length && (line[i] === ' ' || line[i] === '\t')) i++;
+    if (i < line.length && line[i] === '>') {
+      depth++;
+      i++;
+      continue;
+    }
+    i = save;
+    break;
+  }
+  while (i < line.length && (line[i] === ' ' || line[i] === '\t')) i++;
+  return { end: i, depth };
+}
+
+function stripQuoteDepth(line: string, count: number): string {
+  if (count <= 0) return line;
+  let i = 0;
+  let remaining = count;
+  while (remaining > 0 && i < line.length) {
+    const save = i;
+    while (i < line.length && (line[i] === ' ' || line[i] === '\t')) i++;
+    if (i < line.length && line[i] === '>') {
+      i++;
+      if (i < line.length && line[i] === ' ') i++;
+      remaining--;
+    } else {
+      i = save;
+      break;
+    }
+  }
+  return line.slice(i);
+}
+
+function openingMathFence(line: string): MathFenceMarker | null {
+  const q = skipQuotePrefix(line);
+  if (q.depth === 0 && mathIndentWidth(line) >= 4) return null;
+  if (q.end >= line.length) return null;
+  const marker = line[q.end];
+  if (marker !== '`' && marker !== '~') return null;
+  let i = q.end;
+  while (i < line.length && line[i] === marker) i++;
+  const count = i - q.end;
+  if (count < 3) return null;
+  if (marker === '`' && line.slice(i).includes('`')) return null;
+  return { marker, count };
+}
+
+function closesMathFence(line: string, open: MathFenceMarker): boolean {
+  const q = skipQuotePrefix(line);
+  if (q.end >= line.length || line[q.end] !== open.marker) return false;
+  let i = q.end;
+  while (i < line.length && line[i] === open.marker) i++;
+  const count = i - q.end;
+  return count >= open.count && line.slice(i).trim().length === 0;
+}
+
+function isMathListItemLine(line: string): boolean {
+  const q = skipQuotePrefix(line);
+  const rest = line.slice(q.end);
+  return /^(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/.test(rest);
+}
+
+function findMatchingInlineBackticks(line: string, from: number, length: number): number {
+  let j = from;
+  while (j < line.length) {
+    if (line[j] === '`') {
+      let run = 0;
+      while (j + run < line.length && line[j + run] === '`') run++;
+      if (run === length) return j + run;
+      j += run;
+    } else {
+      j++;
+    }
+  }
+  return -1;
+}
+
+function findClosingBackslashMath(line: string, from: number, closer: string): number {
+  let j = from;
+  while (j < line.length) {
+    const c = line[j];
+    if (c === '`') return -1;
+    if (c === '\\' && j + 1 < line.length) {
+      const next = line[j + 1];
+      if (next === closer) return j;
+      if (next === '`') return -1;
+      j += 2;
+      continue;
+    }
+    j++;
+  }
+  return -1;
+}
+
+function findClosingDoubleDollar(line: string, from: number): number {
+  let j = from;
+  while (j + 1 < line.length) {
+    const c = line[j];
+    if (c === '`') return -1;
+    if (c === '\\') {
+      if (j + 1 < line.length && line[j + 1] === '`') return -1;
+      j += 2;
+      continue;
+    }
+    if (c === '$' && line[j + 1] === '$') return j;
+    j++;
+  }
+  return -1;
+}
+
+function findClosingSingleDollar(line: string, openIndex: number): number {
+  if (openIndex + 1 >= line.length) return -1;
+  const first = line[openIndex + 1];
+  if (isMathSpaceChar(first) || first === '$' || first === '`') return -1;
+  let j = openIndex + 1;
+  while (j < line.length) {
+    const c = line[j];
+    if (c === '`') return -1;
+    if (c === '\\' && j + 1 < line.length) {
+      if (line[j + 1] === '`') return -1;
+      j += 2;
+      continue;
+    }
+    if (c === '$') {
+      if (isMathSpaceChar(line[j - 1])) return -1;
+      if (j + 1 < line.length) {
+        const after = line[j + 1];
+        if (after === '$' || isAsciiDigitChar(after)) return -1;
+      }
+      return j;
+    }
+    j++;
+  }
+  return -1;
+}
+
+function wrapInlineMathSentinel(tex: string): string {
+  let maxTicks = 0;
+  let curTicks = 0;
+  for (let i = 0; i < tex.length; i++) {
+    if (tex[i] === '`') {
+      curTicks++;
+      if (curTicks > maxTicks) maxTicks = curTicks;
+    } else {
+      curTicks = 0;
+    }
+  }
+  const ticks = '`'.repeat(maxTicks + 1);
+  const payload = INLINE_MATH_SENTINEL + tex;
+  if (tex.endsWith('`') || tex.endsWith(' ')) {
+    return `${ticks} ${payload} ${ticks}`;
+  }
+  return `${ticks}${payload}${ticks}`;
+}
+
+function findUnescapedBracketClose(segment: string): number {
+  let j = 0;
+  while (j < segment.length) {
+    const c = segment[j];
+    if (c === '`') return -1;
+    if (c === '\\' && j + 1 < segment.length) {
+      if (segment[j + 1] === ']') return j;
+      if (segment[j + 1] === '`') return -1;
+      j += 2;
+      continue;
+    }
+    j++;
+  }
+  return -1;
+}
+
+function matchBracketMathBlock(
+  lines: string[],
+  startIndex: number,
+  contentStart: number,
+  quoteDepth: number,
+): BracketBlockMatch | null {
+  const bodyLines: string[] = [];
+  for (let j = startIndex; j < lines.length; j++) {
+    const segment = j === startIndex ? lines[j].slice(contentStart) : stripQuoteDepth(lines[j], quoteDepth);
+    const closePos = findUnescapedBracketClose(segment);
+    if (closePos >= 0) {
+      if (segment.slice(closePos + 2).trim().length > 0) {
+        return null;
+      }
+      const before = segment.slice(0, closePos);
+      if (j === startIndex) {
+        const trimmedBefore = before.trim();
+        if (trimmedBefore.length > 0) bodyLines.push(trimmedBefore);
+      } else if (before.trim().length > 0) {
+        bodyLines.push(before);
+      }
+      return { bodyLines, endIndex: j };
+    }
+    if (j > startIndex || segment.trim().length > 0) {
+      bodyLines.push(segment);
+    }
+  }
+  return null;
 }
 
 function rewriteInlineMathLine(line: string): string {
-  if (!line.includes('$$')) return line;
+  if (!line.includes('$') && !line.includes('\\(') && !line.includes('\\[')) return line;
   let out = '';
   let i = 0;
   while (i < line.length) {
-    const open = line.indexOf('$$', i);
-    if (open < 0) {
-      out += line.slice(i);
-      break;
-    }
-    // Never rewrite inside backtick code spans
-    if (countBackticksBefore(line, open) % 2 === 1) {
-      out += line.slice(i, open + 2);
-      i = open + 2;
+    const ch = line[i];
+
+    // 1. CommonMark 行内代码保护：完整保留反引号包裹区域。
+    if (ch === '`') {
+      let tickEnd = i;
+      while (tickEnd < line.length && line[tickEnd] === '`') tickEnd++;
+      const tickLen = tickEnd - i;
+      const closeEnd = findMatchingInlineBackticks(line, tickEnd, tickLen);
+      if (closeEnd >= 0) {
+        out += line.slice(i, closeEnd);
+        i = closeEnd;
+      } else {
+        out += line.slice(i, tickEnd);
+        i = tickEnd;
+      }
       continue;
     }
-    const close = line.indexOf('$$', open + 2);
-    if (close < 0) {
-      out += line.slice(i);
-      break;
-    }
-    const tex = line.slice(open + 2, close).trim();
-    if (tex.length === 0) {
-      out += line.slice(i, close + 2);
-      i = close + 2;
+
+    // 2. 反斜杠：优先处理 `\(...\)`、`\[...\]`，以及 `\\`、`\$` 转义保护。
+    if (ch === '\\' && i + 1 < line.length) {
+      const next = line[i + 1];
+      if (next === '(' || next === '[') {
+        const closer = next === '(' ? ')' : ']';
+        const close = findClosingBackslashMath(line, i + 2, closer);
+        if (close >= 0) {
+          const trimmed = line.slice(i + 2, close).trim();
+          if (trimmed.length > 0) {
+            out += wrapInlineMathSentinel(trimmed);
+            i = close + 2;
+            continue;
+          }
+        }
+        out += ch;
+        i++;
+        continue;
+      }
+      if (next === '\\' || next === '$') {
+        out += line.slice(i, i + 2);
+        i += 2;
+        continue;
+      }
+      out += ch;
+      i++;
       continue;
     }
-    out += line.slice(i, open);
-    const wrapped = INLINE_MATH_SENTINEL + tex;
-    const ticks = wrapped.includes('`') ? '``' : '`';
-    const pad = wrapped.startsWith('`') || wrapped.endsWith('`') ? ' ' : '';
-    out += `${ticks}${pad}${wrapped}${pad}${ticks}`;
-    i = close + 2;
+
+    // 3. 行内双美元 `$$...$$`
+    if (ch === '$' && i + 1 < line.length && line[i + 1] === '$') {
+      const close = findClosingDoubleDollar(line, i + 2);
+      if (close >= 0) {
+        const trimmed = line.slice(i + 2, close).trim();
+        if (trimmed.length > 0) {
+          out += wrapInlineMathSentinel(trimmed);
+        } else {
+          out += line.slice(i, close + 2);
+        }
+        i = close + 2;
+      } else {
+        out += '$$';
+        i += 2;
+      }
+      continue;
+    }
+
+    // 4. 行内单美元 `$...$`（Pandoc 货币安全规则）
+    if (ch === '$') {
+      const close = findClosingSingleDollar(line, i);
+      if (close >= 0) {
+        const raw = line.slice(i + 1, close);
+        out += wrapInlineMathSentinel(raw);
+        i = close + 1;
+        continue;
+      }
+      out += ch;
+      i++;
+      continue;
+    }
+
+    out += ch;
+    i++;
   }
   return out;
 }
 
+/** 判断单行是否开启了未在同行闭合的多行 `\[` 块级公式（供长文本分段器保护）。 */
+export function opensMultilineBracketMath(line: string): boolean {
+  const q = skipQuotePrefix(line);
+  const rest = line.slice(q.end);
+  if (!rest.startsWith('\\[')) return false;
+  return findUnescapedBracketClose(rest.slice(2)) < 0;
+}
+
+/** 判断单行是否以独立的 `\]` 闭合多行块级公式（供长文本分段器保护）。 */
+export function closesMultilineBracketMath(line: string): boolean {
+  const closePos = findUnescapedBracketClose(line);
+  if (closePos < 0) return false;
+  return line.slice(closePos + 2).trim().length === 0;
+}
+
 /**
- * Prepares Markdown math delimiters matching iOS `MathMarkup.prepare`:
- * - Single `$` is NEVER math.
- * - Display `$$` blocks and single-line `$$...$$` paragraphs become ```math code blocks.
- * - Inline `$$...$$` outside code spans becomes sentinel-prefixed inline code spans.
- * - Unclosed trailing `$$` while streaming stays plain text.
+ * 预处理 Markdown 数学公式语法，与桌面端 `maths.ts` + `remark-math` 保持 1:1 对齐：
+ * - 块级公式：多行/单行 `$$`、多行/单行 `\[...\]` 转为 ```math 代码块（保留列表缩进）；
+ * - 行内公式：`$$...$$`、Pandoc 货币安全单 `$...$`、`\(...\)`、`\[...\]` 转为哨兵前缀行内代码；
+ * - 保护围栏代码块、4 空格缩进代码块、反引号行内代码与转义序列；流式未闭合块保持原文。
  */
 export function prepareMathMarkup(markdown: string, streaming: boolean = false): string {
-  if (!markdown.includes('$$')) return markdown;
+  if (!markdown.includes('$') && !markdown.includes('\\(') && !markdown.includes('\\[')) return markdown;
   const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
   const out: string[] = [];
-  let inFence = false;
-  let fenceChar = '';
-  let fenceLen = 0;
+  let fence: MathFenceMarker | null = null;
+  let inList = false;
+  let blankBefore = true;
 
   let i = 0;
   while (i < lines.length) {
     const line = lines[i];
-    const fenceMatch = FENCE_LINE_RE.exec(line);
-    if (fenceMatch !== null) {
-      const marker = fenceMatch[1];
-      if (!inFence) {
-        inFence = true;
-        fenceChar = marker[0];
-        fenceLen = marker.length;
-        out.push(line);
-        i++;
-        continue;
-      } else if (marker[0] === fenceChar && marker.length >= fenceLen && line.trim() === marker) {
-        inFence = false;
-        out.push(line);
-        i++;
-        continue;
-      }
+    if (fence !== null) {
+      out.push(line);
+      if (closesMathFence(line, fence)) fence = null;
+      i++;
+      continue;
     }
-    if (inFence) {
+    const openFence = openingMathFence(line);
+    if (openFence !== null) {
+      fence = openFence;
+      out.push(line);
+      blankBefore = false;
+      i++;
+      continue;
+    }
+
+    const blank = line.trim().length === 0;
+    if (!blank) {
+      if (isMathListItemLine(line)) inList = true;
+      else if (mathIndentWidth(line) === 0 && blankBefore) inList = false;
+    }
+
+    const q = skipQuotePrefix(line);
+    const indentedCode = blankBefore && !inList && q.depth === 0 && mathIndentWidth(line) >= 4;
+    blankBefore = blank;
+
+    if (indentedCode) {
       out.push(line);
       i++;
       continue;
     }
 
-    const trimmed = line.trim();
-    // Multi-line display math starting with `$$` alone on a line
-    if (trimmed === '$$') {
+    const rest = line.slice(q.end);
+    const trimmedRest = rest.trim();
+    const listIndentPrefix = q.depth === 0 && inList && !isMathListItemLine(line) ? line.slice(0, q.end) : '';
+
+    // 1. 多行块级 `$$`
+    if (trimmedRest === '$$') {
       let closeIdx = -1;
       for (let j = i + 1; j < lines.length; j++) {
-        if (lines[j].trim() === '$$') {
+        const cq = skipQuotePrefix(lines[j]);
+        if (cq.depth === q.depth && lines[j].slice(cq.end).trim() === '$$') {
           closeIdx = j;
           break;
         }
       }
       if (closeIdx < 0) {
-        // Unclosed display math stays plain text (especially while streaming)
         out.push(line);
         i++;
         continue;
       }
-      const body = lines.slice(i + 1, closeIdx).join('\n').trim();
+      const bodyLines: string[] = [];
+      for (let k = i + 1; k < closeIdx; k++) {
+        bodyLines.push(stripQuoteDepth(lines[k], q.depth));
+      }
+      const body = bodyLines.join('\n').trim();
       if (body.length === 0) {
         for (let k = i; k <= closeIdx; k++) out.push(lines[k]);
       } else {
-        out.push('```math');
-        out.push(body);
-        out.push('```');
+        out.push(`${listIndentPrefix}\`\`\`math`);
+        for (let k = 0; k < bodyLines.length; k++) {
+          out.push(listIndentPrefix.length > 0 ? `${listIndentPrefix}${bodyLines[k]}` : bodyLines[k]);
+        }
+        out.push(`${listIndentPrefix}\`\`\``);
       }
       i = closeIdx + 1;
+      blankBefore = false;
       continue;
     }
 
-    // Single-line display math `$$ ... $$` on its own line with no inner `$$`
-    if (trimmed.startsWith('$$') && trimmed.endsWith('$$') && trimmed.length > 4) {
-      const inner = trimmed.slice(2, trimmed.length - 2);
-      if (!inner.includes('$$') && inner.trim().length > 0 && !streaming) {
-        out.push('```math');
-        out.push(inner.trim());
-        out.push('```');
+    // 2. 独占一行的单行块级 `$$ ... $$`
+    if (trimmedRest.startsWith('$$') && trimmedRest.endsWith('$$') && trimmedRest.length > 4 &&
+      !isEscapedAt(trimmedRest, trimmedRest.length - 2)) {
+      const inner = trimmedRest.slice(2, trimmedRest.length - 2);
+      if (findClosingDoubleDollar(inner, 0) < 0 && inner.trim().length > 0 && !streaming) {
+        out.push(`${listIndentPrefix}\`\`\`math`);
+        out.push(`${listIndentPrefix}${inner.trim()}`);
+        out.push(`${listIndentPrefix}\`\`\``);
         i++;
+        blankBefore = false;
         continue;
+      }
+    }
+
+    // 3. 块级 `\[ ... \]`（单行或多行，对齐桌面端 `fenceBracketMath`）
+    if (rest.startsWith('\\[')) {
+      const matched = matchBracketMathBlock(lines, i, q.end + 2, q.depth);
+      if (matched !== null) {
+        const isSingleLine = matched.endIndex === i;
+        const hasBody = matched.bodyLines.some((item: string): boolean => item.trim().length > 0);
+        if (hasBody && !(streaming && isSingleLine && i === lines.length - 1)) {
+          out.push(`${listIndentPrefix}\`\`\`math`);
+          for (let k = 0; k < matched.bodyLines.length; k++) {
+            out.push(listIndentPrefix.length > 0 ? `${listIndentPrefix}${matched.bodyLines[k]}` : matched.bodyLines[k]);
+          }
+          out.push(`${listIndentPrefix}\`\`\``);
+          i = matched.endIndex + 1;
+          blankBefore = false;
+          continue;
+        }
+        if (!hasBody) {
+          for (let k = i; k <= matched.endIndex; k++) out.push(lines[k]);
+          i = matched.endIndex + 1;
+          blankBefore = false;
+          continue;
+        }
       }
     }
 
@@ -491,6 +850,39 @@ export function prepareMathMarkup(markdown: string, streaming: boolean = false):
     i++;
   }
   return out.join('\n');
+}
+
+/** 拆分 KaTeX 语法错误源码为正常前缀与红色高亮错误片段（对齐 iOS/Android）。 */
+export function splitMathErrorSource(tex: string, errorStart: number): MathErrorSourceSplit {
+  if (tex.length === 0) return { fine: '', wrong: '' };
+  const idx = errorStart >= 0 && errorStart < tex.length ? errorStart : 0;
+  return { fine: tex.slice(0, idx), wrong: tex.slice(idx) };
+}
+
+/**
+ * 计算行内公式图片使用 `ImageSpanAlignment.CENTER` 居中对齐文字基线所需的单侧垂直内边距：
+ * 目标使基线恰好落在总高度垂直中线偏下 `0.28 * fontSize` 处，避免额外依赖平台偏移属性。
+ */
+export function computeInlineMathCenteredPadding(
+  height: number,
+  baseline: number,
+  fontSize: number,
+): InlineMathPadding {
+  const safeH = Math.max(1, Math.ceil(height));
+  if (fontSize <= 0 || !Number.isFinite(baseline) || baseline < 0) {
+    return { top: 0, bottom: 0, totalHeight: safeH };
+  }
+  const delta = 2 * baseline - safeH - 0.56 * fontSize;
+  const maxPad = Math.max(4, Math.round(safeH * 0.6));
+  if (delta > 0.5) {
+    const bottom = Math.min(Math.ceil(delta), maxPad);
+    return { top: 0, bottom, totalHeight: safeH + bottom };
+  }
+  if (delta < -0.5) {
+    const top = Math.min(Math.ceil(-delta), maxPad);
+    return { top, bottom: 0, totalHeight: safeH + top };
+  }
+  return { top: 0, bottom: 0, totalHeight: safeH };
 }
 
 // MARK: - Block render policy, PR #83 4096px viewport sizing, LRU cache & SVG dark backdrop

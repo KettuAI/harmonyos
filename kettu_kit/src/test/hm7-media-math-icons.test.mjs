@@ -25,6 +25,9 @@ import {
   visibleMediaViewerItems,
   mediaFileSourceKey,
   parseMarkdown,
+  splitReply,
+  splitMathErrorSource,
+  computeInlineMathCenteredPadding,
 } from '../main/ets/index.ts';
 
 import {
@@ -260,4 +263,123 @@ test('MediaProtocol media.read fallback, range reader, cache & rich thread entry
   assert.equal(refs.length, 2);
   assert.equal(refs[0].kind, 'audio');
   assert.equal(refs[1].kind, 'link');
+});
+
+test('Math syntax parity aligns with desktop (single $, \\(...\\), \\[...\\], tables, bold & inlineMath flag)', () => {
+  // 还原用户截图中的粗体列表项、中文段落与 Markdown 表格里的 \(...\) 公式
+  const screenshotMd = [
+    '- **二阶行列式因子 \\(D_2\\)** 取整个矩阵的行列式，因为二阶子式只有这一个。',
+    '',
+    '结果统一写成**首一多项式**，也就是把最高次项的系数化为 \\(1\\)。公因式只有非零常数时，\\(D_1\\) 就写成 \\(1\\)。',
+    '',
+    '| 矩阵 | \\(D_1\\) | \\(D_2\\) |',
+    '| --- | --- | --- |',
+    '| \\(\\lambda I-M\\) | \\(1\\) | \\((\\lambda - 2)^2\\) |',
+    '| \\(\\lambda I-D\\) | \\(\\lambda - 2\\) | \\((\\lambda - 2)^2\\) |',
+    '',
+    '这就看出了一阶因子的作用：这两个矩阵的行列式相同，\\(D_1\\) 却能把它们区分开。',
+  ].join('\n');
+
+  const blocks = parseMarkdown(screenshotMd);
+  const inlineFormulas = [];
+  for (const b of blocks) {
+    for (const s of b.spans) {
+      if (s.style === 'code' && s.inlineMath === true) inlineFormulas.push(s.text);
+    }
+    if (b.kind === 'table' && b.rows) {
+      for (const row of b.rows) {
+        for (const cell of row) {
+          for (const s of cell) {
+            if (s.style === 'code' && s.inlineMath === true) inlineFormulas.push(s.text);
+          }
+        }
+      }
+    }
+  }
+  assert.deepEqual(inlineFormulas, [
+    'D_2',
+    '1',
+    'D_1',
+    '1',
+    'D_1',
+    'D_2',
+    '\\lambda I-M',
+    '1',
+    '(\\lambda - 2)^2',
+    '\\lambda I-D',
+    '\\lambda - 2',
+    '(\\lambda - 2)^2',
+    'D_1',
+  ]);
+  // 验证粗体中的公式仍保留 bold 与 inlineMath 标记
+  const listMath = blocks[0].spans.find((s) => s.inlineMath === true);
+  assert.equal(listMath?.text, 'D_2');
+  assert.equal(listMath?.bold, true);
+
+  // Pandoc 货币安全规则单 $：数学公式正常解析，价格与代码段保持原文
+  const singleDollarMd = [
+    '欧拉公式 $e^{i\\pi}+1=0$，设 $x_0$ 为根。',
+    '价格 $5 to $10、$10-$20、$5/$10、转义 \\$x\\$、变量 $5. Use `$HOME` 保持普通文本。',
+    '公式内含转义美元 $\\text{\\$5}+x$ 以及反斜杠后接公式 \\\\$a+b$。',
+  ].join('\n');
+  const singleBlocks = parseMarkdown(singleDollarMd);
+  const singleMath = singleBlocks.flatMap((b) =>
+    b.spans.filter((s) => s.inlineMath === true).map((s) => s.text),
+  );
+  assert.deepEqual(singleMath, ['e^{i\\pi}+1=0', 'x_0', '\\text{\\$5}+x', 'a+b']);
+  const joinedText = singleBlocks.flatMap((b) => b.spans.map((s) => s.text)).join('');
+  assert.ok(joinedText.includes('$5 to $10'));
+  assert.ok(joinedText.includes('$10-$20'));
+  assert.ok(joinedText.includes('$5/$10'));
+
+  // 块级与行内 \[...\]，以及代码块 / 缩进代码 / 转义保护
+  const bracketMd = [
+    '行内 \\[a+b\\] 与 \\[c+d\\] 留在段落中。',
+    '',
+    '\\[ \\det(\\lambda I - M) = (\\lambda - 2)^2 \\]',
+    '',
+    '\\[',
+    'A = \\begin{pmatrix} 2 & 1 \\\\ 0 & 2 \\end{pmatrix}',
+    '\\]',
+    '',
+    '转义 \\\\(not math\\) 与 \\\\[not block\\\\] 以及代码 `\\(skip\\)` 不应解析。',
+    '',
+    '```tex',
+    '\\[',
+    'in code fence',
+    '\\]',
+    '```',
+  ].join('\n');
+  const bracketBlocks = parseMarkdown(bracketMd);
+  const bracketInline = bracketBlocks.flatMap((b) =>
+    b.spans.filter((s) => s.inlineMath === true).map((s) => s.text),
+  );
+  const bracketDisplay = bracketBlocks
+    .filter((b) => b.kind === 'code' && b.language === 'math')
+    .map((b) => (b.code ?? '').trim());
+  assert.deepEqual(bracketInline, ['a+b', 'c+d']);
+  assert.deepEqual(bracketDisplay, [
+    '\\det(\\lambda I - M) = (\\lambda - 2)^2',
+    'A = \\begin{pmatrix} 2 & 1 \\\\ 0 & 2 \\end{pmatrix}',
+  ]);
+
+  // 流式未闭合多行 \[ 保持原文，且 splitReply 不会在含空行的多行 \[...\] 中间切分
+  const unclosed = '推导：\n\\[\nx = 1';
+  assert.equal(prepareMathMarkup(unclosed, true), unclosed);
+
+  const longPrefix = `${'正文段。'.repeat(300)}\n\n`;
+  const longWithBracket = `${longPrefix}\\[\na = 1\n\nb = 2\n\\]\n\n${'结尾段。'.repeat(300)}`;
+  const chunks = splitReply(longWithBracket);
+  assert.ok(chunks.length >= 2);
+  const bracketChunk = chunks.find((c) => c.includes('a = 1'));
+  assert.ok(bracketChunk !== undefined && bracketChunk.includes('b = 2') && bracketChunk.includes('\\]'));
+
+  // 错误拆分与行内基线居中内边距计算
+  assert.deepEqual(splitMathErrorSource('\\frac{1}\\bad', 8), { fine: '\\frac{1}', wrong: '\\bad' });
+  const supPad = computeInlineMathCenteredPadding(20, 18, 15);
+  assert.equal(supPad.top, 0);
+  assert.ok(supPad.bottom > 0);
+  const subPad = computeInlineMathCenteredPadding(20, 8, 15);
+  assert.ok(subPad.top > 0);
+  assert.equal(subPad.bottom, 0);
 });

@@ -6,7 +6,9 @@ import {
   prepareSpacedMarkdownLinks,
 } from './MarkdownLinks';
 import {
+  closesMultilineBracketMath,
   INLINE_MATH_SENTINEL,
+  opensMultilineBracketMath,
   prepareMathMarkup,
 } from './MediaReferences';
 import type { MediaReference } from './MediaReferences';
@@ -445,6 +447,7 @@ function canMergeSpans(a: MarkdownSpan, b: MarkdownSpan): boolean {
     a.strike === b.strike &&
     a.code === b.code &&
     a.image === b.image &&
+    a.inlineMath === b.inlineMath &&
     a.style !== 'code';
 }
 
@@ -756,6 +759,8 @@ function parseSpansInternal(text: string, refs: Map<string, string>, allowLinks:
         const linkKind: MarkdownLinkKind | undefined = s.style === 'link' ? (s.linkKind ?? 'web') : undefined;
         const built = makeSpan(s.text, bold, italic, strike, isCode, s.url, linkKind, s.displayPath);
         if (s.image === true) built.image = true;
+        // 保留行内公式标记，防止在原子 token 扁平化时退化为普通行内代码。
+        if (s.inlineMath === true) built.inlineMath = true;
         pushMergedSpan(spans, built);
       }
     }
@@ -930,6 +935,7 @@ function hashSpans(hash: number, spans: MarkdownSpan[]): number {
     if (s.italic === true) h = hashAppend(h, 'I');
     if (s.strike === true) h = hashAppend(h, 'S');
     if (s.code === true) h = hashAppend(h, 'C');
+    if (s.inlineMath === true) h = hashAppend(h, 'M');
   }
   return h;
 }
@@ -1237,6 +1243,7 @@ export function splitReply(text: string): string[] {
   let fenceChar = '';
   let fenceLength = 0;
   let math = false;
+  let bracketMath = false;
 
   for (let from = 0; from <= text.length;) {
     const newline = text.indexOf('\n', from);
@@ -1256,9 +1263,19 @@ export function splitReply(text: string): string[] {
     }
 
     const trimmed = line.trim();
-    if (trimmed === '$$' && fenceLength === 0) math = !math;
+    if (fenceLength === 0) {
+      if (!bracketMath && trimmed === '$$') {
+        math = !math;
+      } else if (!math) {
+        if (bracketMath) {
+          if (closesMultilineBracketMath(line)) bracketMath = false;
+        } else if (opensMultilineBracketMath(line)) {
+          bracketMath = true;
+        }
+      }
+    }
 
-    if (from - 1 - start >= 1024 && trimmed.length === 0 && fenceLength === 0 && !math) {
+    if (from - 1 - start >= 1024 && trimmed.length === 0 && fenceLength === 0 && !math && !bracketMath) {
       const nextStart = nextNonBlankLineStart(text, end + 1);
       let safeCut = true;
       if (nextStart >= 0) {

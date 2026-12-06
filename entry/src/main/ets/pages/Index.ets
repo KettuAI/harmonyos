@@ -53,6 +53,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { RequestBar } from '../components/RequestBar';
 import { RequestSheet } from '../components/RequestSheet';
 import { RowDustOverlay } from '../components/RowDustOverlay';
+import { InlineMathHost } from '../components/InlineMathHost';
 import { TabTopBar } from '../components/TabTopBar';
 import { ToastOverlay } from '../components/ToastOverlay';
 import { askLinkConfirmation, LinkConfirmationOverlay } from '../components/LinkConfirmationSheet';
@@ -1707,6 +1708,9 @@ struct Index {
 
       // Full-screen Dust-Dissolve particle canvas overlay (HitTestMode.None)
       RowDustOverlay();
+
+      // 按需挂载的离屏行内 KaTeX 公式渲染宿主（首次出现行内公式时才加载 WebView）
+      InlineMathHost();
 
       if (this.store.frontPairingRequest !== null && !this.store.pairingRequestDismissed && !this.security.locked) {
         this.PairingRequestOverlay(this.store.frontPairingRequest);
