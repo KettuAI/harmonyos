@@ -2,6 +2,7 @@
 // detection, and countdown formatting — ported from Kettu for iOS OpenRequest.swift & RequestChoices.swift.
 
 import type { PermissionOption, PermissionRequest, ThreadEntry, ToolKind } from './DomainModels';
+import { botDeliveryAwaitsAction, botWorkRequestWaits } from './BotModelsV2';
 import {
   canDrawElicitationForm,
   isWorkflowSuggestionWaiting,
@@ -20,6 +21,15 @@ export type OpenRequestKind =
   | 'project_mcp'
   | 'mcp_change'
   | 'bot_change'
+  | 'bot_target_access'
+  | 'bot_ssh_access'
+  | 'bot_channel_reply'
+  | 'bot_work_request'
+  | 'bot_delivery'
+  | 'routine_change'
+  | 'ssh_access'
+  | 'ssh_exec'
+  | 'ssh_rollout'
   | 'project_hooks'
   | 'memory'
   | 'control'
@@ -121,6 +131,12 @@ export function preferredPlanOptionId(options: PermissionOption[]): string {
 
 export function isGlobalMemoryEntry(entry: ThreadEntry): boolean {
   return entry.kind === 'memory' && entry.memoryWrite?.layer === 'global';
+}
+
+export function isProposedMemoryEntry(entry: ThreadEntry): boolean {
+  return entry.kind === 'memory' && entry.memoryWrite !== undefined &&
+    (entry.memoryWrite.layer === 'global' || entry.memoryWrite.layer === 'bot') &&
+    entry.memoryWrite.status === 'proposed';
 }
 
 export function openRequestFromEntry(entry: ThreadEntry): OpenRequest | undefined {
@@ -267,6 +283,116 @@ export function openRequestFromEntry(entry: ThreadEntry): OpenRequest | undefine
       entry,
     };
   }
+  if (entry.kind === 'bot_target_access' && entry.botTargetAccess !== undefined &&
+    entry.botTargetAccess.outcome === undefined) {
+    return {
+      id: entry.id,
+      kind: 'bot_target_access',
+      entryId: entry.id,
+      calm: false,
+      answeredInline: false,
+      expiresAt: entry.botTargetAccess.expiresAt > 0 ? entry.botTargetAccess.expiresAt : undefined,
+      closesOnExpire: true,
+      entry,
+    };
+  }
+  if (entry.kind === 'bot_ssh_access' && entry.botSshAccess !== undefined &&
+    entry.botSshAccess.outcome === undefined) {
+    return {
+      id: entry.id,
+      kind: 'bot_ssh_access',
+      entryId: entry.id,
+      calm: false,
+      answeredInline: false,
+      expiresAt: entry.botSshAccess.expiresAt > 0 ? entry.botSshAccess.expiresAt : undefined,
+      closesOnExpire: true,
+      entry,
+    };
+  }
+  if (entry.kind === 'bot_channel_reply' && entry.botChannelReply !== undefined &&
+    entry.botChannelReply.state === 'waiting') {
+    return {
+      id: entry.id,
+      kind: 'bot_channel_reply',
+      entryId: entry.id,
+      calm: false,
+      answeredInline: true,
+      closesOnExpire: false,
+      entry,
+    };
+  }
+  if (entry.kind === 'bot_work_request' && entry.botWorkRequest !== undefined &&
+    botWorkRequestWaits(entry.botWorkRequest)) {
+    return {
+      id: entry.id,
+      kind: 'bot_work_request',
+      entryId: entry.id,
+      calm: false,
+      answeredInline: true,
+      closesOnExpire: false,
+      entry,
+    };
+  }
+  if (entry.kind === 'bot_delivery' && entry.botDelivery !== undefined &&
+    botDeliveryAwaitsAction(entry.botDelivery.delivery)) {
+    return {
+      id: entry.id,
+      kind: 'bot_delivery',
+      entryId: entry.id,
+      calm: false,
+      answeredInline: true,
+      closesOnExpire: false,
+      entry,
+    };
+  }
+  if (entry.kind === 'routine_change' && entry.routineChange !== undefined && entry.routineChange.outcome === undefined) {
+    return {
+      id: entry.id,
+      kind: 'routine_change',
+      entryId: entry.id,
+      calm: false,
+      answeredInline: false,
+      expiresAt: entry.routineChange.expiresAt > 0 ? entry.routineChange.expiresAt : undefined,
+      closesOnExpire: true,
+      entry,
+    };
+  }
+  if (entry.kind === 'ssh_access' && entry.sshAccess !== undefined && entry.sshAccess.outcome === null) {
+    return {
+      id: entry.id,
+      kind: 'ssh_access',
+      entryId: entry.id,
+      calm: false,
+      answeredInline: false,
+      expiresAt: entry.sshAccess.expiresAt > 0 ? entry.sshAccess.expiresAt : undefined,
+      closesOnExpire: true,
+      entry,
+    };
+  }
+  if (entry.kind === 'ssh_exec' && entry.sshExec !== undefined && entry.sshExec.phase === 'pending_exec') {
+    return {
+      id: entry.id,
+      kind: 'ssh_exec',
+      entryId: entry.id,
+      calm: false,
+      answeredInline: false,
+      expiresAt: entry.sshExec.expiresAt !== null && entry.sshExec.expiresAt > 0 ? entry.sshExec.expiresAt : undefined,
+      closesOnExpire: true,
+      entry,
+    };
+  }
+  if (entry.kind === 'ssh_exec' && entry.sshExec !== undefined && entry.sshExec.phase === 'pending_rollout') {
+    return {
+      id: `${entry.id}:rollout`,
+      kind: 'ssh_rollout',
+      entryId: entry.id,
+      calm: false,
+      answeredInline: false,
+      expiresAt: entry.sshExec.expiresAt !== null && entry.sshExec.expiresAt > 0 ? entry.sshExec.expiresAt : undefined,
+      closesOnExpire: true,
+      entry,
+    };
+  }
   if (entry.kind === 'project_hooks' && entry.projectHooks !== undefined && entry.projectHooks.decision === undefined) {
     return {
       id: entry.id,
@@ -279,7 +405,8 @@ export function openRequestFromEntry(entry: ThreadEntry): OpenRequest | undefine
     };
   }
   if (entry.kind === 'memory' && entry.memoryWrite !== undefined &&
-    entry.memoryWrite.layer === 'global' && entry.memoryWrite.status === 'proposed') {
+    (entry.memoryWrite.layer === 'global' || entry.memoryWrite.layer === 'bot') &&
+    entry.memoryWrite.status === 'proposed') {
     return {
       id: entry.id,
       kind: 'memory',
@@ -407,4 +534,18 @@ export function formatCountdown(expiresAt: number, now: number): string {
   const mins = Math.floor(remainingSec / 60);
   const secs = remainingSec % 60;
   return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+}
+
+/** 判断会话条目中是否存在已授予且未撤销的托管 SSH 访问租约（用于按需拉取活跃租约列表）。 */
+export function threadHasGrantedSshLease(entries: ThreadEntry[]): boolean {
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    if (entry.kind === 'ssh_access' && entry.sshAccess !== undefined) {
+      const outcome = entry.sshAccess.outcome;
+      if (outcome !== null && outcome.kind === 'granted' && outcome.revoked !== true) {
+        return true;
+      }
+    }
+  }
+  return false;
 }

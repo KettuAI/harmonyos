@@ -1,86 +1,257 @@
 // Reactive root application store coordinating hosts, sessions, threads, pairing, and preferences.
 
 import {
+  activeSshServers,
   AccountComputer,
   AccountHost,
   AccountPairing,
   AccountPairingFailure,
   AccountPairingStep,
+  AgentCapabilities,
   ArtifactSummary,
+  AutoCompactSettings,
+  appendLiveLoad,
+  BotAvatarCrop,
   BotChangeDecision,
   BotChanges,
   BotChannelBindingPatch,
   BotChannelConfigPatch,
   BotChannelTestResult,
   BotChannelView,
+  BotChatStart,
+  BotCheckFolderDenied,
+  BotCheckFolderResult,
+  BotCopiedSessionResult,
+  BotDeliveryAction,
   BotDispatchParams,
   BotDraft,
+  BotExportResult,
+  BotGrantLevel,
+  BotHostProjectMode,
   BotHostTarget,
+  BotMemoryProposal,
+  BotNewChatResult,
   BotPairingCode,
   BotRequest,
   BotRoutineSummary,
+  BotScreens,
   BotSendMainResult,
+  BotShowTransport,
+  BotSpaceList,
+  BotSshAccessDecision,
+  BotSshGrantLevel,
+  BotTargetAccessDecision,
   BotView,
+  BotWebhookInput,
+  BotWebhookSecretResult,
+  BotWorkspaceEntry,
   BotWorkspaceFileContent,
   BotWorkspaceList,
+  emptyBotSpaceList,
+  emptySshVaultSnapshot,
   hostBotsShowOrigamiSupport,
   hostSupportsOrigamiBotAvatars,
   isInvalidBotAvatarError,
+  ManagedSshServer,
+  MemoryDraft,
+  MemoryEntry,
+  MemoryImportResult,
+  MemoryImportScan,
+  MemoryImportSource,
+  MemoryOverview,
+  MemoryScope,
+  SshAccessDecision,
+  SshAccessLease,
+  SshExecDecision,
+  SshLeaseDurationMinutes,
+  SshRolloutDecision,
+  SshVaultSnapshot,
+  sshLeaseIsActive,
+  threadHasGrantedSshLease,
   wireBotAvatarForHost,
+  withBotUnread,
   buildHarmonyHello,
   buildHomeGroups,
   buildPreferMessage,
   ComputerAppChoice,
+  ComputerUseStatus,
+  ContentRefItem,
   ControlAskAnswer,
   ConversationRow,
   ConversationRows,
+  ClaudeSettings,
+  CloudflareConnectionResult,
+  DaemonClientInfo,
   deriveHostRelayCapabilities,
   DeviceAccessChoice,
+  DeviceActivityEntry,
+  DeviceReport,
+  DiagnosticsStopRecordingResult,
   DiscoveryAnswerResult,
   DiscoveryRequestEvent,
   dialAccountHost,
   directSubagents,
   ElicitationFormValue,
+  emptyHostUpdateTracker,
+  fleetAutoConfirmAction,
+  FleetHostInput,
+  FleetUpdateStrategy,
+  FleetUpdateSummary,
   GenUiStateMap,
+  GitHubStarState,
   GitPanelStatus,
+  HarnessUninstallPlan,
   HarmonyTransportDialer,
   healPairedHostRelay,
+  HOST_LOAD_RENEW_MS,
+  HOME_DISPLAY_STORAGE_KEYS,
+  homeHostFoldKey,
+  homeProjectFoldKey,
+  HomeProjectLayout,
+  HomeProjectSort,
+  HomeProjectStyle,
+  HostDetails,
+  HostDiagnosticsStatus,
+  HostEnvironmentInfo,
+  HostLoad,
+  HostNotificationsPatch,
+  HostNotificationsState,
+  HostPairingLinkState,
   HostRelayCapabilities,
+  HostRemoteOverview,
+  HostSettings,
+  HostSettingsPatch,
   HostSummary,
   HostRelay,
   HostRelayRoutePreference,
   HostSignal,
+  HostUpdateStatus,
+  HostUpdateTrackerState,
+  IdleReleaseState,
+  ImportableSessions,
+  InstalledKettuPlugin,
   KnownHostRef,
+  LightAgentChoice,
+  LiveLoadState,
   MarketPublishDecision,
   MarketPublishVisibility,
   McpChangeDecision,
+  moveHomeBotOrder,
+  moveSequence,
+  NoProject,
+  OpenRequest,
+  orderedBySequence,
+  OutlineEntry,
+  OwnRelayCheck,
   ownRelayEndpoint,
   PairedHost,
   PairingAnswerOutcome,
   PairingHostMeta,
   PairingRequestQueue,
   ParentSubSessionStats,
+  parseHomeProjectLayout,
+  parseHomeProjectSort,
+  parseHomeProjectStyle,
   parseHostRemoteSettings,
   parseRemoteStatus,
   partitionHostSessions,
   PendingPairingCard,
+  PendingPairingRequest,
   ProblemReportOutcome,
+  Project,
   ProjectHooksChoice,
+  ProjectIcon,
   ProjectMcpChoice,
+  ProjectWorktreeSettings,
+  RelayRegionSample,
+  removeFromSequence,
+  removePrefixFromSequence,
+  ReportExtra,
+  ReportRange,
+  RichAgentStatus,
+  seedSequence,
+  SharingStatus,
+  SubmittedReport,
+  summarizeFleetUpdates,
+  trackerApplyStatus,
+  trackerBeginAction,
+  trackerConnectionChanged,
+  trackerDismissCompleted,
+  trackerFailAction,
+  trackerFinishAction,
+  trackerReconcileAfterReconnect,
+  UpdateConfirmationAction,
   decodeBase64Url,
   encodeBase64Url,
   rawSessionIdOf,
   RemoteAccessSettingsData,
   RemoteAccessStatusData,
+  ArtifactCommentAnchor,
+  ArtifactCommentThread,
+  ArtifactCommentThreadFull,
+  ArtifactConsent,
+  ArtifactExportFormat,
+  ArtifactExportResult,
+  ArtifactVersionSummary,
+  BranchList,
+  GitChangedFileItem,
+  GitCommitDetails,
+  GitOperationResult,
+  GitPullRequestDraft,
+  GitPullRequestFull,
+  GitRepoStatus,
+  GitToolsInfo,
+  McpCallRecord,
+  McpCheck,
+  McpConnectStart,
+  McpDiscoveryResult,
+  McpDiscoveryRowFull,
+  McpImportChoice,
+  McpInstanceInfo,
+  McpLibraryServer,
+  McpMarketConnection,
+  McpServerInsight,
+  McpServerLog,
+  McpStatusResult,
+  McpTerminalBackup,
+  McpTerminalDrift,
+  McpTerminalOffPlan,
+  McpTerminalPlan,
+  McpTerminalRow,
+  McpToolChangesFull,
+  McpToolDiff,
+  MediaAvailability,
+  MobileDeviceAppearance,
+  MobileDeviceChrome,
+  MobileDeviceEnvironment,
+  MobileDeviceInfo,
+  MobileDeviceInput,
+  MobileDeviceScreen,
+  TerminalInfoFull,
+  isRunActive,
+  NewWorktree,
   RemoteSettingsPatch,
   ReportContext,
+  Routine,
+  RoutineChangeDecision,
+  RoutineDraft,
+  RoutineRun,
+  RoutineRunPage,
+  RoutineUpdatePatch,
+  routineRowStatus,
+  RunningWork,
   sanitizeOfficialRegionLabel,
+  SessionOutputs,
+  SessionSort,
+  SessionSortGroup,
   SettingsChangeDecision,
   SiteAccessChoice,
   sortBotsHomeOrder,
+  StepPick,
   SubSessionIndex,
   SurfaceAccessChoice,
   utf8Encode,
+  waitingOpenRequests,
   HostConnectionKind,
   normalizeShortPairingCode,
   parsePairingLink,
@@ -94,18 +265,27 @@ import {
   ResolveRelayOptions,
   SessionConfig,
   RELAY_URL,
+  resolveTurnRunState,
+  SessionBrowserTab,
   SessionSummary,
   SessionThread,
   SessionViewer,
   SideChatAgent,
+  TaskStartInput,
   TaskSummary,
   TaskViewSummary,
   ToolTimes,
+  TurnRunState,
+  WorkflowEntry,
+  WorkflowFile,
+  WorkflowRefresh,
+  WorkflowSettings,
   WorkflowSuggestionItem,
   WorkflowSuggestionReply,
   WorktreeInspection,
 } from '@kettu/kit';
 import { accountSession, accountTransport } from './AccountState';
+import { getAppVersionName } from './AppVersion';
 import { deviceKey } from './DeviceKey';
 import { refreshAccountComputers } from './AccountComputers';
 import { relayRegions } from './RelayRegionStore';
@@ -117,12 +297,149 @@ import type { DraftTile, UploadData } from './AttachmentDraft';
 import { pickAttachments, prepareAttachment, attachmentName, releaseCameraCapture } from './AttachmentPicker';
 import type { AttachmentSource } from './AttachmentPicker';
 import type {
-  AgentStartOptions, ArtifactContent, PublishedArtifactMark, AttachmentRecord, ConversationSearch,
-  GitChangedFile, GitFileDiffResult, GitPullRequestDetail, HostFileContent, HostFileList,
-  HostFolderListing, HostMobileDevice, HostTerminalInfo, LiveAgent, LiveProject, LiveSessionRequest,
-  LiveSessionUpdate, ModelRequestsOverviewData, ModelRequestsPageData, SearchRoutine,
-  SessionFindResult, TaskOutputResult,
+  AccountAttachResult, AgentStartOptions, ArtifactContent, ArtifactFile, PublishedArtifactMark, AttachmentRecord,
+  ConversationSearch, FileSearchResult, GitChangedFile, GitFileDiffResult, GitPullRequestDetail, HostFileContent,
+  HostFileList, HostFolderListing, HostMobileDevice, HostTerminalInfo, HostWireEvent, LiveAgent, LiveAgentStatus, LiveProject, LiveSessionRequest,
+  LiveSessionUpdate, ModelRequestsOverviewData, ModelRequestsPageData, PluginMentionSearchResult, PluginRefSource,
+  ProjectUpdatePatch, RewoundContentResult, SearchRoutine, SessionFindResult, TaskOutputResult, TaskUpdatePatch,
 } from './LiveSessions';
+import {
+  MediaAvailabilityCache,
+  MediaReadParams,
+  MediaReadResult,
+  parseMediaReadResult,
+  readMediaWithFallback,
+} from './MediaProtocol';
+import {
+  buildFilesCopyParams,
+  buildFilesCreateParams,
+  buildFilesDeleteParams,
+  buildFilesRenameParams,
+  buildGitCommitChangesParams,
+  buildGitCommitDetailsParams,
+  buildGitCommitMessageParams,
+  buildGitCreatePullRequestParams,
+  buildGitDiscardChangesParams,
+  buildGitProjectPathParams,
+  buildGitPublishBranchParams,
+  buildGitPublishRepoParams,
+  buildGitPullRequestDraftParams,
+  buildGitPushParams,
+  buildGitSwitchBranchParams,
+  parseFilesCopyResult,
+  parseGitChangedFiles,
+  parseGitCommitDetails,
+  parseGitCommitMessage,
+  parseGitOperationResult,
+  parseGitPullRequestDraft,
+  parseGitPullRequestFull,
+  parseGitRepoStatus,
+  parseGitToolsInfo,
+} from './GitFilesProtocol';
+import {
+  buildArtifactCloseFrameParams,
+  buildArtifactCommentParams,
+  buildArtifactConsentAnswerParams,
+  buildArtifactExportParams,
+  buildArtifactFrameRuntimeParams,
+  buildArtifactIdParams,
+  buildArtifactMarkSentParams,
+  buildArtifactOpenFrameParams,
+  buildArtifactPrintPdfParams,
+  buildArtifactReplyParams,
+  buildArtifactResolveParams,
+  buildArtifactRestoreVersionParams,
+  buildSharingNewCodeParams,
+  buildSharingPublishParams,
+  buildSharingSetAccessParams,
+  buildSharingUpdateParams,
+  parseArtifactCommentThreadFull,
+  parseArtifactCommentThreadsFull,
+  parseArtifactConsents,
+  parseArtifactExportResult,
+  parseArtifactOpenFrameResult,
+  parseArtifactPrintPdfResult,
+  parseArtifactRestoredVersion,
+  parseArtifactVersions,
+} from './ArtifactsProtocol';
+import {
+  buildRunCommandParams,
+  buildTerminalsAckParams,
+  buildTerminalsAttachParams,
+  buildTerminalsCreateParams,
+  buildTerminalsIdParams,
+  buildTerminalsInputParams,
+  buildTerminalsListParams,
+  buildTerminalsRenameParams,
+  buildTerminalsResizeParams,
+  parseTerminalAttachReplay,
+  parseTerminalInfoFull,
+  parseTerminalInfoList,
+  parseTerminalWireEvent,
+} from './TerminalProtocol';
+import {
+  buildDeviceAckParams,
+  buildDeviceCloseParams,
+  buildDeviceForgetParams,
+  buildDeviceInputParams,
+  buildDeviceSessionParams,
+  buildDeviceSetAppearanceParams,
+  parseMobileDeviceAllowed,
+  parseMobileDeviceAppearance,
+  parseMobileDeviceChrome,
+  parseMobileDeviceEnvironment,
+  parseMobileDeviceInfo,
+  parseMobileDeviceList,
+  parseMobileDeviceScreen,
+  parseMobileDeviceScreenshot,
+} from './MobileDeviceProtocol';
+import {
+  buildAcceptMcpToolsParams,
+  buildLegacyMcpFullPatchParams,
+  buildMarketplaceSetKeysParams,
+  buildMcpAddParams,
+  buildMcpCallsParams,
+  buildMcpEditPutParams,
+  buildMcpEditRemoveParams,
+  buildMcpImportChoicesParams,
+  buildMcpLoginIdParams,
+  buildMcpNoticeParams,
+  buildMcpPreviewParams,
+  buildMcpServerIdParams,
+  buildMcpStopInstanceParams,
+  buildMcpTargetParams,
+  buildMcpTerminalOnParams,
+  buildMcpTerminalResolveParams,
+  buildMcpTerminalRestoreParams,
+  parseMcpCallsResponse,
+  parseMcpCheck,
+  parseMcpChecksMap,
+  parseMcpConnectionsMap,
+  parseMcpConnectStart,
+  parseMcpDiscoveryResult,
+  parseMcpInsights,
+  parseMcpInstances,
+  parseMcpKeysMap,
+  parseMcpLibraryServersFromSettings,
+  parseMcpLogs,
+  parseMcpPreviewRows,
+  parseMcpStatus,
+  parseMcpTerminalBackups,
+  parseMcpTerminalDrifts,
+  parseMcpTerminalOffPlan,
+  parseMcpTerminalPlan,
+  parseMcpTerminalRows,
+  parseMcpToolChangesList,
+  parseMcpToolDiffs,
+} from './McpProtocol';
+import {
+  buildGlobalNeedItems,
+  isSessionPending,
+  pendingAskReadKey,
+} from './RequestStore';
+import type { NeedItem, PendingSessionAskState } from './RequestStore';
+import { showAppToast } from '../components/ToastOverlay';
+import { askLinkConfirmation } from '../components/LinkConfirmationSheet';
 import {
   allDiscoveredBotTargets,
   collectWaitingBotWork,
@@ -140,10 +457,17 @@ import type { HeldMessage, SessionDraft } from './DraftStore';
 import type { OptimisticReceipt } from './OptimisticSend';
 import type { DeviceCache } from './DeviceCache';
 import {
-  APPEARANCE_KEY_LANGUAGE, APPEARANCE_KEY_REDUCE_MOTION, APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM,
+  APPEARANCE_KEY_HOME_BOT_ORDER, APPEARANCE_KEY_HOST_FILTER, APPEARANCE_KEY_LANGUAGE,
+  APPEARANCE_KEY_PLAN_LIMIT_DISPLAY, APPEARANCE_KEY_REDUCE_MOTION, APPEARANCE_KEY_RETURN_TO_SEND,
+  APPEARANCE_KEY_RUNNING_SEND_MODE, APPEARANCE_KEY_STAR_RECORD, APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM,
   APPEARANCE_KEY_TEXT_SIZE_INDEX, APPEARANCE_KEY_THEME, loadAppearancePrefs, loadHomeFolds,
-  writeAppearancePref, writeHomeFolds,
+  loadStoredBooleanPref, loadStoredStringListPref, loadStoredStringPref, writeAppearancePref,
+  writeHomeFolds, writeStoredStringListPref,
 } from './AppearancePrefs';
+import { resolveRunningSendMode } from '@kettu/kit';
+import type { RunningSendMode } from '@kettu/kit';
+import { resolvePlanLimitDisplayMode } from './UsageLimitsModel';
+import type { PlanLimitDisplayMode } from './UsageLimitsModel';
 import { TEXT_SCALE_STEPS, setTextSizePinned } from '../theme/Typography';
 import { UsageFeed } from './UsageFeed';
 import { UsageLimitsFeed } from './UsageLimitsFeed';
@@ -152,6 +476,19 @@ import type { UsageLimitsCards, UsageLimitsHost } from './UsageLimitsModel';
 import { UsageCalendar } from './UsageCalendar';
 import type { UsageHost, UsageRange, UsageScope, UsageState } from './UsageTypes';
 import { i18n } from '@kit.LocalizationKit';
+
+export type HostEventListener = (hostId: string, event: HostWireEvent) => void;
+export type HostEventUnsubscribe = () => void;
+
+interface QueueTextPart {
+  type: 'text';
+  text: string;
+}
+
+interface SessionQueueTextParams {
+  sessionId: string;
+  content: QueueTextPart[];
+}
 
 export const NEW_SESSION_DRAFT = 'new-session';
 
@@ -165,6 +502,10 @@ export function resolveLanguage(preference: LanguagePreference, systemLanguage: 
     return preference;
   }
   return systemLanguage.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en';
+}
+
+interface UsageReimportParams {
+  agentId: string;
 }
 
 export interface PreparedSessionInfo {
@@ -210,6 +551,13 @@ interface RemoteDeviceIdParams {
 interface RemoteRenameDeviceParams {
   id: string;
   name: string;
+}
+
+interface SavedStarRecord {
+  sessions: number;
+  dismissed: boolean;
+  opened: boolean;
+  starred: boolean;
 }
 
 class SubIndexCache {
@@ -267,11 +615,15 @@ export class AppStore {
   textSizeIndex: number = 2;
   textSizeFollowsSystem: boolean = true;
   reduceMotion: boolean = false;
+  planLimitDisplayMode: PlanLimitDisplayMode = 'used';
+  returnToSend: boolean = false;
+  runningSendMode: RunningSendMode = 'queue';
   relayUrl: string = RELAY_URL;
 
   hosts: HostSummary[] = [];
   sessions: SessionSummary[] = [];
   subSessions: SessionSummary[] = [];
+  archivedSessions: SessionSummary[] = [];
   private readonly subIndexCache: SubIndexCache = new SubIndexCache();
   tasks: TaskSummary[] = [];
   taskSessions: SessionSummary[] = [];
@@ -281,6 +633,30 @@ export class AppStore {
   private taskViewLoadedAt: Map<string, number> = new Map();
   private taskViewInFlight: Set<string> = new Set();
   private taskSessionsInFlight: Set<string> = new Set();
+  noProjectByHost: Record<string, NoProject> = {};
+  projectsLoadedHosts: Record<string, boolean> = {};
+  hostOfflineSince: Record<string, number> = {};
+  homeBotOrder: string = '';
+  /** 本机保存的主机自定义展示顺序（联动首页、顶栏电脑选择器与电脑管理页）。 */
+  hostOrder: string[] = [];
+  /** 首页项目展示模式：两层项目列表（默认 `drilldown`）或桌面同款展开树（`tree`）。 */
+  homeProjectStyle: HomeProjectStyle = 'drilldown';
+  /** 首页多机项目展示布局：按电脑分组（默认）或平铺列表。 */
+  homeProjectLayout: HomeProjectLayout = 'computer';
+  /** 首页项目排序方式：自定义拖拽（默认）、最近活跃或按名称。 */
+  homeProjectSort: HomeProjectSort = 'custom';
+  /** 首页是否展示暂无会话的空项目（默认开启）。 */
+  homeShowEmptyProjects: boolean = true;
+  /** 平铺模式下本机保存的跨主机项目自定义拖拽顺序（key 为 `hostId/projectPath` 或 `hostId/:none`）。 */
+  homeFlatProjectOrder: string[] = [];
+  pendingAsksBySession: Record<string, PendingSessionAskState> = {};
+  private pendingAskInFlight: Set<string> = new Set();
+  requestSheetOpen: boolean = false;
+  requestBarHeight: number = 0;
+  dustHiddenSessionIds: string[] = [];
+  dustHiddenTaskIds: string[] = [];
+  private dustHeldSessionIds: Set<string> = new Set();
+  private dustHeldTaskIds: Set<string> = new Set();
   threads: Record<string, SessionThread> = {};
   usage: UsageState | null = null;
   usageLimits: UsageLimitsCards = { cards: [], unreported: [] };
@@ -291,14 +667,32 @@ export class AppStore {
   botChannels: BotChannelView[] = [];
   botSessions: SessionSummary[] = [];
   botTargetsByHost: Record<string, BotHostTarget[]> = {};
+  sshServersByHost: Record<string, ManagedSshServer[]> = {};
+  /** 按主机 ID 维护的普通会话活跃 SSH 访问租约列表（由 `ssh.leases` 推送与 `ssh.listLeases` 同步）。 */
+  sshLeasesByHost: Record<string, SshAccessLease[]> = {};
+  private sshLeasesLoadedHosts: Set<string> = new Set();
+  private sshLeasesInFlight: Set<string> = new Set();
+  botMemoryProposalsByKey: Record<string, BotMemoryProposal[]> = {};
   botAvatars: Record<string, string> = {};
   botPendingAsks: Record<string, PendingBotAsk> = {};
   agentOptionsByHost: Record<string, AgentStartOptions[]> = {};
   hostAgentsByHost: Record<string, LiveAgent[]> = {};
+  allAgentsByHost: Record<string, LiveAgentStatus[]> = {};
   hostProjectsByHost: Record<string, LiveProject[]> = {};
+  routines: Routine[] = [];
+  routinesLoadedByHost: Record<string, boolean> = {};
+  routinesErrorByHost: Record<string, string> = {};
+  routineRunsByKey: Record<string, RoutineRun[]> = {};
+  workflows: WorkflowEntry[] = [];
+  workflowsLoadedByHost: Record<string, boolean> = {};
+  workflowsErrorByHost: Record<string, string> = {};
+  sessionOutputsByKey: Record<string, SessionOutputs> = {};
+  private sessionOutputsStamp: Map<string, number> = new Map();
+  private sessionOutputsInFlight: Set<string> = new Set();
   private botAvatarPending: Set<string> = new Set();
   private botAskPending: Set<string> = new Set();
   private legacyBotAvatarHosts: Map<string, string> = new Map();
+  private botScreensByHost: Map<string, BotScreens> = new Map();
   artifacts: ArtifactSummary[] = [];
   deletedArtifacts: ArtifactSummary[] = [];
   artifactLoading: string[] = [];
@@ -314,6 +708,15 @@ export class AppStore {
   sessionDevicesByHost: Record<string, HostMobileDevice[]> = {};
   workflowSuggestionsBySession: Record<string, WorkflowSuggestionItem[]> = {};
   private gitPanelWatches: Map<string, number> = new Map();
+  private hostEventListeners: Set<HostEventListener> = new Set();
+  private mediaAvailability: MediaAvailabilityCache | null = null;
+
+  onHostEvent(listener: HostEventListener): HostEventUnsubscribe {
+    this.hostEventListeners.add(listener);
+    return (): void => {
+      this.hostEventListeners.delete(listener);
+    };
+  }
 
   private async readSharing(hostId: string): Promise<void> {
     const client = this.clients.get(hostId);
@@ -370,13 +773,41 @@ export class AppStore {
     return update.artifactContent;
   }
 
+  private artifactFileCache: Map<string, Uint8Array> = new Map();
+  private artifactFileInFlight: Map<string, Promise<Uint8Array>> = new Map();
+
   async readArtifactFile(art: ArtifactSummary, path: string): Promise<Uint8Array> {
-    const client = this.artifactClient(art);
-    const update = await client.call(client.wire.artifactFile(art.id, art.version, path));
-    const bytes = update.artifactBytes === undefined ? null :
-      decodeBase64Url(update.artifactBytes.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''));
-    if (!bytes) throw new Error('Invalid file bytes');
-    return bytes;
+    const cleanPath = path.replace(/^\/+/, '');
+    const cacheKey = `${art.hostId}\u0000${art.id}\u0000${art.version}\u0000${cleanPath}`;
+    const cached = this.artifactFileCache.get(cacheKey);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const existing = this.artifactFileInFlight.get(cacheKey);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const pending: Promise<Uint8Array> = (async (): Promise<Uint8Array> => {
+      const client = this.artifactClient(art);
+      const update = await client.call(client.wire.artifactFile(art.id, art.version, cleanPath));
+      const bytes = update.artifactBytes === undefined ? null :
+        decodeBase64Url(update.artifactBytes.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''));
+      if (!bytes) throw new Error('Invalid file bytes');
+      this.artifactFileCache.set(cacheKey, bytes);
+      if (this.artifactFileCache.size > 128) {
+        const oldest = this.artifactFileCache.keys().next();
+        if (!oldest.done) this.artifactFileCache.delete(oldest.value);
+      }
+      return bytes;
+    })();
+    this.artifactFileInFlight.set(cacheKey, pending);
+    try {
+      return await pending;
+    } finally {
+      if (this.artifactFileInFlight.get(cacheKey) === pending) {
+        this.artifactFileInFlight.delete(cacheKey);
+      }
+    }
   }
 
   async changeArtifact(art: ArtifactSummary, method: 'rename' | 'delete' | 'undelete', title?: string): Promise<void> {
@@ -388,6 +819,17 @@ export class AppStore {
   selectedHostId: string | null = null;
   // The GitHub star card on the You screen, dismissed for the rest of the run.
   starDismissed: boolean = false;
+  starStateByHost: Record<string, GitHubStarState> = {};
+  starBusy: boolean = false;
+  starBurst: number = 0;
+  starSessionsCount: number = 0;
+  starDismissedPersistent: boolean = false;
+  starOpenedPersistent: boolean = false;
+  starStarredPersistent: boolean = false;
+  cloudEnabledByHost: Record<string, boolean> = {};
+  promptSuggestionsByHost: Record<string, boolean> = {};
+  browserTabsBySession: Record<string, SessionBrowserTab[]> = {};
+  pluginRefsByHost: Record<string, PluginRefSource[]> = {};
   activeSessionId: string | null = null;
   // User-chosen device name shown to paired computers; null falls back to the device model.
   chosenDeviceName: string | null = null;
@@ -406,6 +848,38 @@ export class AppStore {
   remoteAccessStatusByHost: Record<string, RemoteAccessStatusData> = {};
   remoteAccessSettingsByHost: Record<string, RemoteAccessSettingsData> = {};
   remoteAccessRevision: number = 0;
+
+  // HM-6 Host Admin Suite, Live Load, Fleet Updates & Wire Protocol caches
+  hostDetailsByHost: Record<string, HostDetails> = {};
+  hostSettingsByHost: Record<string, HostSettings> = {};
+  hostDiagnosticsByHost: Record<string, HostDiagnosticsStatus> = {};
+  hostComputerUseByHost: Record<string, ComputerUseStatus> = {};
+  hostUpdateTrackersByHost: Record<string, HostUpdateTrackerState> = {};
+  hostUpdateSupportedByHost: Record<string, boolean> = {};
+  hostUpdateErrorByHost: Record<string, string> = {};
+  fleetStrategy: FleetUpdateStrategy = 'whenIdle';
+  fleetCheckingAll: boolean = false;
+  fleetInBatchHosts: Record<string, boolean> = {};
+  fleetSkippedHosts: Record<string, boolean> = {};
+  hostLoadByHost: Record<string, LiveLoadState> = {};
+  hostSharingByHost: Record<string, SharingStatus> = {};
+  hostPluginsByHost: Record<string, InstalledKettuPlugin[]> = {};
+  hostRemoteOverviewByHost: Record<string, HostRemoteOverview> = {};
+  hostNotificationsByHost: Record<string, HostNotificationsState> = {};
+  hostRichAgentsByHost: Record<string, RichAgentStatus[]> = {};
+  hostEnvironmentByHost: Record<string, HostEnvironmentInfo> = {};
+  hostAdminRevision: number = 0;
+  hostLoadRevision: number = 0;
+  hostUpdatesRevision: number = 0;
+  hostMemoryRevision: number = 0;
+  sessionBlobsByKey: Record<string, string> = {};
+  sessionBlobsRevision: number = 0;
+
+  private sessionBlobInFlight: Set<string> = new Set();
+  private hydratingEntries: Set<string> = new Set();
+  private hostLoadWatchCounts: Map<string, number> = new Map();
+  private hostLoadRenewTimers: Map<string, number> = new Map();
+  private fleetAutoConfirmedRequestIds: Set<string> = new Set();
 
   private readonly pairingQueue: PairingRequestQueue = new PairingRequestQueue();
   private pairingExpiryTimer: number = -1;
@@ -454,6 +928,10 @@ export class AppStore {
   private configOverrides: Map<string, Map<string, DeferredConfig>> = new Map();
   private loadingPage: Set<string> = new Set();
   private sessionIssues: Map<string, string> = new Map();
+  private activeRunState: TurnRunState = 'idle';
+  private browserTabsUnsupportedHosts: Set<string> = new Set();
+  private accountAttachAttempted: Set<string> = new Set();
+  private accountAttachInFlight: Set<string> = new Set();
   // Disk copy of host lists and recent threads, as Kettu for iOS DeviceCache. Null in tests.
   deviceCache: DeviceCache | null = null;
 
@@ -527,6 +1005,21 @@ export class AppStore {
     if (this.usageLimitsFeed === null) throw new Error('Usage is closed');
     return this.usageLimitsFeed.spendReset(hostId, agentId, creditId, requestId);
   }
+  async reimportUsage(hostId: string, agentId: string): Promise<void> {
+    if (this.usageFeed !== null) {
+      await this.usageFeed.reimportAgent(hostId, agentId);
+    } else {
+      const params: UsageReimportParams = { agentId };
+      await this.requestHost(hostId, 'usage.reimport', params);
+    }
+  }
+  async clearUsageRecord(hostId: string): Promise<void> {
+    if (this.usageFeed !== null) {
+      await this.usageFeed.clearRecord(hostId);
+    } else {
+      await this.requestHost(hostId, 'usage.clearRecord', null);
+    }
+  }
 
   async requestHost(hostId: string, method: string, params: Object | null = null): Promise<Object | null> {
     const client = this.clients.get(hostId);
@@ -579,10 +1072,643 @@ export class AppStore {
       Math.max(0, Math.min(steps - 1, Math.round(prefs.textSizeIndex)));
     this.textSizeFollowsSystem = prefs.textSizeFollowsSystem;
     this.reduceMotion = prefs.reduceMotion;
+    this.planLimitDisplayMode = resolvePlanLimitDisplayMode(prefs.planLimitDisplayMode);
+    this.returnToSend = prefs.returnToSend;
+    this.runningSendMode = resolveRunningSendMode(prefs.runningSendMode);
+    this.loadStarRecord();
     setTextSizePinned(!prefs.textSizeFollowsSystem);
     const savedFolds = loadHomeFolds();
     this.homeFolds = savedFolds;
     this.homeFoldOrder = Object.keys(savedFolds);
+    const savedHostFilter = loadStoredStringPref(APPEARANCE_KEY_HOST_FILTER, '').trim();
+    this.selectedHostId = savedHostFilter.length > 0 ? savedHostFilter : null;
+    this.homeBotOrder = loadStoredStringPref(APPEARANCE_KEY_HOME_BOT_ORDER, '');
+    this.hostOrder = loadStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.hostOrder);
+    this.homeProjectStyle = parseHomeProjectStyle(
+      loadStoredStringPref(HOME_DISPLAY_STORAGE_KEYS.projectStyle, 'drilldown'),
+    );
+    this.homeProjectLayout = parseHomeProjectLayout(
+      loadStoredStringPref(HOME_DISPLAY_STORAGE_KEYS.projectLayout, 'computer'),
+    );
+    this.homeProjectSort = parseHomeProjectSort(
+      loadStoredStringPref(HOME_DISPLAY_STORAGE_KEYS.projectSort, 'custom'),
+    );
+    this.homeShowEmptyProjects = loadStoredBooleanPref(HOME_DISPLAY_STORAGE_KEYS.showEmptyProjects, true);
+    this.homeFlatProjectOrder = loadStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.flatProjectOrder);
+    if (this.hosts.length > 1) {
+      this.hosts = this.applyHostOrder(this.hosts);
+    }
+  }
+
+  /** 按本机自定义主机顺序稳定排布主机列表。 */
+  private applyHostOrder(list: HostSummary[]): HostSummary[] {
+    return orderedBySequence(list, this.hostOrder, (h: HostSummary): string => h.id);
+  }
+
+  /** 切换首页项目展示模式（两层项目列表 / 桌面同款展开树）并持久化。 */
+  setHomeProjectStyle(style: HomeProjectStyle): void {
+    if (this.homeProjectStyle === style) return;
+    this.homeProjectStyle = style;
+    writeAppearancePref(HOME_DISPLAY_STORAGE_KEYS.projectStyle, style);
+  }
+
+  /** 切换首页项目布局（按电脑分组 / 平铺列表）并持久化。 */
+  setHomeProjectLayout(layout: HomeProjectLayout): void {
+    if (this.homeProjectLayout === layout) return;
+    this.homeProjectLayout = layout;
+    writeAppearancePref(HOME_DISPLAY_STORAGE_KEYS.projectLayout, layout);
+  }
+
+  /** 切换首页项目排序策略（自定义 / 最近活跃 / 名称）并持久化。 */
+  setHomeProjectSort(sort: HomeProjectSort): void {
+    if (this.homeProjectSort === sort) return;
+    this.homeProjectSort = sort;
+    writeAppearancePref(HOME_DISPLAY_STORAGE_KEYS.projectSort, sort);
+  }
+
+  /** 切换首页是否显示空项目并持久化。 */
+  setHomeShowEmptyProjects(show: boolean): void {
+    if (this.homeShowEmptyProjects === show) return;
+    this.homeShowEmptyProjects = show;
+    writeAppearancePref(HOME_DISPLAY_STORAGE_KEYS.showEmptyProjects, show);
+  }
+
+  /** 在首页编辑电脑顺序时重排当前可见主机，保留隐藏/其他账号主机槽位，并同步全 App 主机列表顺序。 */
+  moveHosts(fromIndex: number, toIndex: number): void {
+    const shownIds: string[] = [];
+    for (let i = 0; i < this.hosts.length; i++) {
+      shownIds.push(this.hosts[i].id);
+    }
+    const nextOrder = moveSequence(fromIndex, toIndex, shownIds, this.hostOrder);
+    this.hostOrder = nextOrder;
+    writeStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.hostOrder, nextOrder);
+    this.hosts = this.applyHostOrder(this.hosts);
+  }
+
+  /** 在首页平铺模式编辑顺序时跨主机重排项目并持久化到本机。 */
+  moveFlatProjects(shownIds: string[], fromIndex: number, toIndex: number): void {
+    const nextOrder = moveSequence(fromIndex, toIndex, shownIds, this.homeFlatProjectOrder);
+    this.homeFlatProjectOrder = nextOrder;
+    writeStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.flatProjectOrder, nextOrder);
+  }
+
+  /** 将当前可见的平铺顺序写入本机自定义序列，避免从最近活跃或名称排序切入拖拽时列表跳变。 */
+  seedFlatProjectOrder(shownIds: string[]): void {
+    const nextOrder = seedSequence(shownIds, this.homeFlatProjectOrder);
+    this.homeFlatProjectOrder = nextOrder;
+    writeStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.flatProjectOrder, nextOrder);
+  }
+
+  /** Shows a global dark-pill toast lifted above the bottom bar and floating RequestBar. */
+  showToast(message: string, actionLabel: string = '', onAction?: () => void, icon: string = '', seconds: number = 4): void {
+    showAppToast(message, actionLabel, onAction, icon, seconds);
+  }
+
+  /** Prompts the user with the global external-link confirmation sheet before opening an http(s) URL. */
+  requestOpenExternalLink(url: string): boolean {
+    return askLinkConfirmation(url);
+  }
+
+  /** Selects a computer scope (`null` = All computers), persists it, and returns true if the host needs a Kettu update. */
+  pickComputer(hostId: string | null): boolean {
+    this.selectedHostId = hostId;
+    writeAppearancePref(APPEARANCE_KEY_HOST_FILTER, hostId ?? '');
+    this.updateUsageHosts();
+    if (hostId === null) return false;
+    const host = this.hostById(hostId);
+    return host?.connectionReason === 'update_host';
+  }
+
+  /** Saves locally reordered Bot tiles on Home. */
+  moveHomeBot(botKey: string, delta: number, visibleKeys: string[]): void {
+    const from = visibleKeys.indexOf(botKey);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= visibleKeys.length) return;
+    const nextOrder = moveHomeBotOrder(botKey, visibleKeys[to], visibleKeys, this.homeBotOrder);
+    if (nextOrder === undefined) return;
+    this.homeBotOrder = nextOrder;
+    writeAppearancePref(APPEARANCE_KEY_HOME_BOT_ORDER, nextOrder);
+  }
+
+  /** 通过拖拽起止索引直接重排首页 Bot 横排顺序（跨电脑自由拖拽）。 */
+  moveHomeBotByIndex(fromIndex: number, toIndex: number, visibleKeys: string[]): void {
+    if (fromIndex < 0 || fromIndex >= visibleKeys.length) return;
+    const clampedTo = Math.max(0, Math.min(toIndex, visibleKeys.length - 1));
+    if (fromIndex === clampedTo) return;
+    const nextOrder = moveHomeBotOrder(visibleKeys[fromIndex], visibleKeys[clampedTo], visibleKeys, this.homeBotOrder);
+    if (nextOrder === undefined) return;
+    this.homeBotOrder = nextOrder;
+    writeAppearancePref(APPEARANCE_KEY_HOME_BOT_ORDER, nextOrder);
+  }
+
+  setRequestBarHeight(height: number): void {
+    const clamped = Math.max(0, Math.round(height));
+    if (this.requestBarHeight !== clamped) {
+      this.requestBarHeight = clamped;
+    }
+  }
+
+  /** Updates local Dust-Dissolve hide lists so rows vanish smoothly after particle sweep before/during RPC commit. */
+  private syncDustHiddenLists(): void {
+    this.dustHiddenSessionIds = Array.from(this.dustHeldSessionIds);
+    this.dustHiddenTaskIds = Array.from(this.dustHeldTaskIds);
+  }
+
+  holdDeleteSession(fullSessionId: string): void {
+    this.dustHeldSessionIds.add(fullSessionId);
+    this.syncDustHiddenLists();
+  }
+
+  commitDeleteSession(fullSessionId: string): void {
+    this.dustHeldSessionIds.delete(fullSessionId);
+    this.sessions = this.sessions.filter((s: SessionSummary): boolean => s.id !== fullSessionId);
+    this.subSessions = this.subSessions.filter((s: SessionSummary): boolean => s.id !== fullSessionId);
+    this.archivedSessions = this.archivedSessions.filter((s: SessionSummary): boolean => s.id !== fullSessionId);
+    this.syncDustHiddenLists();
+  }
+
+  rollbackDeleteSession(fullSessionId: string): void {
+    this.dustHeldSessionIds.delete(fullSessionId);
+    this.syncDustHiddenLists();
+  }
+
+  holdDeleteTask(hostId: string, taskId: string): void {
+    this.dustHeldTaskIds.add(`${hostId}/task/${taskId}`);
+    this.syncDustHiddenLists();
+  }
+
+  commitDeleteTask(hostId: string, taskId: string): void {
+    this.dustHeldTaskIds.delete(`${hostId}/task/${taskId}`);
+    this.removeTaskLocal(hostId, taskId);
+    this.syncDustHiddenLists();
+  }
+
+  rollbackDeleteTask(hostId: string, taskId: string): void {
+    this.dustHeldTaskIds.delete(`${hostId}/task/${taskId}`);
+    this.syncDustHiddenLists();
+  }
+
+  /** App-wide RequestStore: every pending request across all (or specified) paired hosts. */
+  globalNeedItems(hostIds?: string[]): NeedItem[] {
+    return buildGlobalNeedItems({
+      hosts: this.hosts,
+      hostOnline: (id: string): boolean => this.hostOnline(id),
+      sessions: this.sessions,
+      subSessions: this.subSessions,
+      tasks: this.tasks,
+      taskSessions: this.taskSessions,
+      bots: this.bots,
+      botRequests: this.botRequests,
+      botSessions: this.botSessions,
+      routines: this.routines,
+      pendingAsks: this.pendingAsksBySession,
+      hostIds,
+    });
+  }
+
+  /** Fetches exact pending requests for waiting sessions via `sessions.requests` (with `sessions.snapshot` fallback). */
+  refreshPendingAsks(targetSessionIds?: string[]): void {
+    const candidates: SessionSummary[] = [];
+    const seen = new Set<string>();
+    const addCandidate = (s: SessionSummary): void => {
+      if (seen.has(s.id)) return;
+      if (targetSessionIds !== undefined && !targetSessionIds.includes(s.id)) return;
+      if (!isSessionPending(s)) return;
+      seen.add(s.id);
+      candidates.push(s);
+    };
+    for (let i = 0; i < this.sessions.length; i++) addCandidate(this.sessions[i]);
+    for (let i = 0; i < this.subSessions.length; i++) addCandidate(this.subSessions[i]);
+    for (let i = 0; i < this.taskSessions.length; i++) addCandidate(this.taskSessions[i]);
+    for (let i = 0; i < this.botSessions.length; i++) addCandidate(this.botSessions[i]);
+    // Also include waiting routine runs (RoutineNeeds.sources) so RequestBar/RequestSheet/RoutinesView load their asks.
+    for (let i = 0; i < this.routines.length; i++) {
+      const r = this.routines[i];
+      const st = routineRowStatus(r);
+      const run = r.activeRun;
+      if (st.kind !== 'waiting' || run === undefined || run.sessionId === undefined || run.sessionId.length === 0) continue;
+      const fullId = run.sessionId.startsWith(`${r.hostId}/`) ? run.sessionId : `${r.hostId}/${run.sessionId}`;
+      if (seen.has(fullId)) continue;
+      if (targetSessionIds !== undefined && !targetSessionIds.includes(fullId)) continue;
+      seen.add(fullId);
+      const host = this.hostById(r.hostId);
+      const synthetic: SessionSummary = {
+        id: fullId,
+        hostId: r.hostId,
+        hostName: host?.name ?? r.hostId,
+        title: r.name,
+        projectName: r.projectPath !== undefined ? (r.projectPath.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '') : '',
+        projectPath: r.projectPath ?? '',
+        agentId: r.agentId,
+        agentName: this.agentDisplayName(r.hostId, r.agentId),
+        model: '',
+        effort: 'medium',
+        permissionMode: 'default',
+        phase: 'needs_you',
+        attention: 'permission',
+        pendingRequestCount: 1,
+        contextPercent: 0,
+        updatedAt: st.since ?? run.startedAt ?? r.updatedAt,
+        unread: false,
+      };
+      candidates.push(synthetic);
+    }
+
+    // Prune stale entries for sessions no longer waiting.
+    const nextMap: Record<string, PendingSessionAskState> = {};
+    let pruned = false;
+    const existingKeys = Object.keys(this.pendingAsksBySession);
+    for (let i = 0; i < existingKeys.length; i++) {
+      const k = existingKeys[i];
+      const existing = this.pendingAsksBySession[k];
+      if (seen.has(k)) {
+        nextMap[k] = existing;
+      } else {
+        pruned = true;
+      }
+    }
+    if (pruned && targetSessionIds === undefined) {
+      this.pendingAsksBySession = nextMap;
+    }
+
+    let launched = 0;
+    for (let i = 0; i < candidates.length && launched < 4; i++) {
+      const s = candidates[i];
+      if (!this.hostOnline(s.hostId)) continue;
+      const readKey = pendingAskReadKey(s);
+      const current = this.pendingAsksBySession[s.id];
+      if (current !== undefined && current.readKey === readKey && !current.loading && current.failure === undefined) {
+        continue;
+      }
+      // If we already hold a fresh thread in memory for this session, derive immediately first.
+      const memThread = this.threads[s.id];
+      if (memThread !== undefined && (s.id === this.activeSessionId && this.readySession === s.id)) {
+        const memReqs = waitingOpenRequests(memThread.entries, this.workflowSuggestionsFor(s.id));
+        this.setPendingAskState(s.id, {
+          requests: memReqs,
+          askedAt: s.updatedAt,
+          answeredHere: false,
+          loading: false,
+          readKey,
+        });
+        continue;
+      }
+      if (memThread !== undefined && (current === undefined || current.requests.length === 0)) {
+        const memReqs = waitingOpenRequests(memThread.entries, this.workflowSuggestionsFor(s.id));
+        if (memReqs.length > 0) {
+          this.setPendingAskState(s.id, {
+            requests: memReqs,
+            askedAt: s.updatedAt,
+            answeredHere: false,
+            loading: false,
+            readKey,
+          });
+        }
+      }
+      if (this.pendingAskInFlight.has(s.id)) continue;
+      launched++;
+      void this.loadPendingAskForSession(s, readKey);
+    }
+  }
+
+  private setPendingAskState(fullSessionId: string, state: PendingSessionAskState): void {
+    this.pendingAsksBySession = recordSet(this.pendingAsksBySession, fullSessionId, state);
+  }
+
+  private async loadPendingAskForSession(session: SessionSummary, readKey: string): Promise<void> {
+    const fullId = session.id;
+    const client = this.clients.get(session.hostId);
+    if (client === undefined || !this.hostOnline(session.hostId)) return;
+    const rawId = rawSessionIdOf(fullId);
+    this.pendingAskInFlight.add(fullId);
+    const prev = this.pendingAsksBySession[fullId];
+    this.setPendingAskState(fullId, {
+      requests: prev?.requests ?? [],
+      askedAt: prev?.askedAt ?? session.updatedAt,
+      answeredHere: false,
+      loading: true,
+      readKey,
+    });
+    try {
+      const res = await client.call(client.wire.sessionRequests(rawId));
+      const payload = res.sessionRequests;
+      if (payload !== undefined) {
+        const reqs = waitingOpenRequests(payload.entries, payload.suggestions);
+        if (payload.suggestions.length > 0) {
+          this.workflowSuggestionsBySession = recordSet(this.workflowSuggestionsBySession, fullId, payload.suggestions);
+        }
+        let latestAskedAt: number = session.updatedAt;
+        const askedKeys = Object.keys(payload.askedAt);
+        for (let k = 0; k < askedKeys.length; k++) {
+          const ts = payload.askedAt[askedKeys[k]];
+          if (ts > latestAskedAt || k === 0) {
+            latestAskedAt = ts;
+          }
+        }
+        this.setPendingAskState(fullId, {
+          requests: reqs,
+          askedAt: latestAskedAt,
+          answeredHere: false,
+          loading: false,
+          readKey,
+        });
+        return;
+      }
+    } catch (error) {
+      if (!this.isMethodUnavailable(error as Error)) {
+        // Fall through to snapshot fallback if host failed or is older.
+      }
+    }
+    try {
+      const snap = await client.call(client.wire.snapshotSession(rawId));
+      const thread = snap.thread;
+      if (thread !== undefined) {
+        const reqs = waitingOpenRequests(thread.entries, this.workflowSuggestionsFor(fullId));
+        this.setPendingAskState(fullId, {
+          requests: reqs,
+          askedAt: session.updatedAt,
+          answeredHere: false,
+          loading: false,
+          readKey,
+        });
+      }
+    } catch (err) {
+      const latest = this.pendingAsksBySession[fullId];
+      this.setPendingAskState(fullId, {
+        requests: latest?.requests ?? [],
+        askedAt: latest?.askedAt ?? session.updatedAt,
+        answeredHere: false,
+        loading: false,
+        failure: (err as Error).message,
+        readKey,
+      });
+    } finally {
+      this.pendingAskInFlight.delete(fullId);
+    }
+  }
+
+  /** Optimistically marks a session's pending request as answered so RequestBar/RequestSheet advances cleanly. */
+  markRequestAnsweredOptimistically(fullSessionId: string): void {
+    const prev = this.pendingAsksBySession[fullSessionId];
+    const nextReqs: OpenRequest[] = prev !== undefined && prev.requests.length > 1 ? prev.requests.slice(1) : [];
+    this.setPendingAskState(fullSessionId, {
+      requests: nextReqs,
+      askedAt: prev?.askedAt,
+      answeredHere: nextReqs.length === 0,
+      loading: false,
+      readKey: prev?.readKey ?? '',
+    });
+  }
+
+  /** Reverts an optimistic RequestSheet answer if the RPC fails. */
+  restoreRequestAnswerFailure(fullSessionId: string, failureMessage: string): void {
+    const prev = this.pendingAsksBySession[fullSessionId];
+    this.setPendingAskState(fullSessionId, {
+      requests: prev?.requests ?? [],
+      askedAt: prev?.askedAt,
+      answeredHere: false,
+      loading: false,
+      failure: failureMessage,
+      readKey: '',
+    });
+    const session = this.findSession(fullSessionId);
+    if (session !== undefined) {
+      this.refreshPendingAsks([fullSessionId]);
+    }
+  }
+
+  // MARK: Project & Session Order RPCs (HM-2)
+
+  projectsForHost(hostId: string): Project[] {
+    return this.hostProjectsByHost[hostId] ?? [];
+  }
+
+  projectFor(hostId: string, projectPath: string): Project | undefined {
+    const list = this.hostProjectsByHost[hostId] ?? [];
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].path === projectPath) return list[i];
+    }
+    return undefined;
+  }
+
+  projectIconFor(hostId: string, projectPath: string): ProjectIcon | undefined {
+    return this.projectFor(hostId, projectPath)?.icon;
+  }
+
+  projectIsRepo(hostId: string, projectPath: string): boolean {
+    const p = this.projectFor(hostId, projectPath);
+    if (p === undefined) return false;
+    return p.isRepository === true || (p.repositories !== undefined && p.repositories.length > 0);
+  }
+
+  defaultStartAgentForHost(hostId: string): LiveAgent | undefined {
+    const list = this.hostAgentsByHost[hostId] ?? [];
+    return list.length > 0 ? list[0] : undefined;
+  }
+
+  async refreshHostProjects(hostId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return;
+    await Promise.all([
+      (async (): Promise<void> => {
+        try {
+          const res = await client.call(client.wire.listProjects());
+          if (this.clients.get(hostId) === client && res.projects !== undefined) {
+            this.hostProjectsByHost = recordSet(this.hostProjectsByHost, hostId, res.projects);
+            this.projectsLoadedHosts = recordSet(this.projectsLoadedHosts, hostId, true);
+            this.saveListsToCache(hostId);
+          }
+        } catch (err) {
+          if (this.isMethodUnavailable(err as Error)) {
+            this.projectsLoadedHosts = recordSet(this.projectsLoadedHosts, hostId, true);
+          }
+        }
+      })(),
+      (async (): Promise<void> => {
+        try {
+          const res = await client.call(client.wire.noProject());
+          if (this.clients.get(hostId) === client && res.noProject !== undefined) {
+            this.noProjectByHost = recordSet(this.noProjectByHost, hostId, res.noProject);
+            this.saveListsToCache(hostId);
+          }
+        } catch {
+          // Older hosts before projects.noProject omit scratch sort settings.
+        }
+      })(),
+    ]);
+  }
+
+  async updateProjectIcon(hostId: string, projectPath: string, icon: ProjectIcon | null): Promise<Project> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('offline');
+    const patch: ProjectUpdatePatch = { icon };
+    const res = await client.call(client.wire.updateProject(projectPath, patch));
+    const updated = res.updatedProject;
+    if (updated === undefined) throw new Error('Missing project in host response');
+    this.upsertHostProject(hostId, updated);
+    return updated;
+  }
+
+  private upsertHostProject(hostId: string, updated: Project): void {
+    const list = this.hostProjectsByHost[hostId] ?? [];
+    const nextList = list.some((p: Project): boolean => p.path === updated.path)
+      ? list.map((p: Project): Project => p.path === updated.path ? updated : p)
+      : list.concat([updated]);
+    this.hostProjectsByHost = recordSet(this.hostProjectsByHost, hostId, nextList);
+    this.saveListsToCache(hostId);
+  }
+
+  async moveProject(hostId: string, projectPath: string, beforePath: string | null): Promise<boolean> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return false;
+    const prev = (this.hostProjectsByHost[hostId] ?? []).slice();
+    const movingIdx = prev.findIndex((p: Project): boolean => p.path === projectPath);
+    if (movingIdx < 0) return false;
+    const reordered = prev.slice();
+    const moving = reordered.splice(movingIdx, 1)[0];
+    if (beforePath === null) {
+      reordered.push(moving);
+    } else {
+      const targetIdx = reordered.findIndex((p: Project): boolean => p.path === beforePath);
+      if (targetIdx >= 0) reordered.splice(targetIdx, 0, moving);
+      else reordered.push(moving);
+    }
+    this.hostProjectsByHost = recordSet(this.hostProjectsByHost, hostId, reordered);
+    try {
+      const res = await client.call(client.wire.moveProject(projectPath, beforePath));
+      if (res.projects !== undefined) {
+        this.hostProjectsByHost = recordSet(this.hostProjectsByHost, hostId, res.projects);
+      }
+      this.saveListsToCache(hostId);
+      return true;
+    } catch {
+      this.hostProjectsByHost = recordSet(this.hostProjectsByHost, hostId, prev);
+      return false;
+    }
+  }
+
+  async removeProject(hostId: string, projectPath: string): Promise<boolean> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return false;
+    try {
+      await client.call(client.wire.removeProject(projectPath));
+      const nextList = (this.hostProjectsByHost[hostId] ?? []).filter((p: Project): boolean => p.path !== projectPath);
+      this.hostProjectsByHost = recordSet(this.hostProjectsByHost, hostId, nextList);
+      this.saveListsToCache(hostId);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async setProjectSessionSort(
+    hostId: string,
+    sort: SessionSort,
+    group: SessionSortGroup,
+    order?: string[],
+  ): Promise<boolean> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return false;
+    try {
+      const res = await client.call(client.wire.setSessionSort(sort, group, order));
+      if (res.projects !== undefined) {
+        this.hostProjectsByHost = recordSet(this.hostProjectsByHost, hostId, res.projects);
+      }
+      if (res.noProject !== undefined) {
+        this.noProjectByHost = recordSet(this.noProjectByHost, hostId, res.noProject);
+      }
+      this.saveListsToCache(hostId);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async fetchWorktreeSettings(hostId: string, projectPath: string): Promise<ProjectWorktreeSettings> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('offline');
+    const res = await client.call(client.wire.worktreeSettings(projectPath));
+    if (res.worktreeSettings === undefined) throw new Error('Missing worktree settings');
+    return res.worktreeSettings;
+  }
+
+  async saveWorktreeSettings(
+    hostId: string,
+    projectPath: string,
+    settings: ProjectWorktreeSettings,
+  ): Promise<ProjectWorktreeSettings> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('offline');
+    const res = await client.call(client.wire.setWorktreeSettings(projectPath, settings));
+    return res.worktreeSettings ?? settings;
+  }
+
+  async fetchImportableSessions(
+    hostId: string,
+    agentId: string,
+    projectPath: string,
+    cursor?: string,
+  ): Promise<ImportableSessions> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('offline');
+    const res = await client.call(client.wire.importableSessions(agentId, projectPath, cursor));
+    return res.importableSessions ?? { sessions: [] };
+  }
+
+  async importSession(
+    hostId: string,
+    agentId: string,
+    projectPath: string,
+    acpSessionId: string,
+    fork: boolean = false,
+  ): Promise<string | null> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('offline');
+    const res = await client.call(client.wire.importSession(agentId, projectPath, acpSessionId, fork));
+    if (res.summary === undefined) return null;
+    return `${hostId}/${res.summary.id}`;
+  }
+
+  async unarchiveSession(fullSessionId: string): Promise<boolean> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) return false;
+    return this.call(fullSessionId, target, target.client.wire.unarchiveSession(target.id));
+  }
+
+  async fetchRunningWork(hostId: string, fullSessionIds: string[]): Promise<RunningWork[]> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId) || fullSessionIds.length === 0) return [];
+    const rawIds = fullSessionIds.map((id: string): string => rawSessionIdOf(id));
+    try {
+      const res = await client.call(client.wire.runningWork(rawIds));
+      return res.runningWork ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  async updateTask(hostId: string, taskId: string, patch: TaskUpdatePatch): Promise<boolean> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return false;
+    try {
+      const res = await client.call(client.wire.updateTask(taskId, patch));
+      if (res.taskChanged !== undefined) this.upsertTask(res.taskChanged);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async deleteTask(hostId: string, taskId: string): Promise<boolean> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return false;
+    try {
+      await client.call(client.wire.deleteTask(taskId));
+      this.removeTaskLocal(hostId, taskId);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   isHomeNodeOpen(nodeId: string, defaultOpen: boolean): boolean {
@@ -590,8 +1716,8 @@ export class AppStore {
     return choice !== undefined ? choice : defaultOpen;
   }
 
-  toggleHomeNodeFold(nodeId: string, defaultOpen: boolean): void {
-    const nextOpen = !this.isHomeNodeOpen(nodeId, defaultOpen);
+  /** 直接写入指定节点或主机分组键的折叠状态并持久化。 */
+  setHomeNodeFold(nodeId: string, open: boolean): void {
     const updatedOrder = this.homeFoldOrder.filter((k: string): boolean => k !== nodeId).concat(nodeId);
     const trimmedOrder = updatedOrder.length > 400
       ? updatedOrder.slice(updatedOrder.length - 400)
@@ -600,7 +1726,7 @@ export class AppStore {
     for (let i = 0; i < trimmedOrder.length; i++) {
       const k = trimmedOrder[i];
       if (k === nodeId) {
-        next[k] = nextOpen;
+        next[k] = open;
       } else if (this.homeFolds[k] !== undefined) {
         next[k] = this.homeFolds[k];
       }
@@ -608,6 +1734,65 @@ export class AppStore {
     this.homeFoldOrder = trimmedOrder;
     this.homeFolds = next;
     writeHomeFolds(this.homeFoldOrder, next);
+  }
+
+  /** 批量写入一组折叠键的展开/折叠态并按 LRU 400 上限持久化。 */
+  private setHomeFoldsBatch(keys: string[], open: boolean): void {
+    if (keys.length === 0) return;
+    const targetKeys = new Set<string>();
+    const targetList: string[] = [];
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      if (!targetKeys.has(key)) {
+        targetKeys.add(key);
+        targetList.push(key);
+      }
+    }
+    const updatedOrder = this.homeFoldOrder
+      .filter((k: string): boolean => !targetKeys.has(k))
+      .concat(targetList);
+    const trimmedOrder = updatedOrder.length > 400
+      ? updatedOrder.slice(updatedOrder.length - 400)
+      : updatedOrder;
+    const next: Record<string, boolean> = {};
+    for (let i = 0; i < trimmedOrder.length; i++) {
+      const k = trimmedOrder[i];
+      if (targetKeys.has(k)) {
+        next[k] = open;
+      } else if (this.homeFolds[k] !== undefined) {
+        next[k] = this.homeFolds[k];
+      }
+    }
+    this.homeFoldOrder = trimmedOrder;
+    this.homeFolds = next;
+    writeHomeFolds(this.homeFoldOrder, next);
+  }
+
+  /** 批量设置多台电脑分组的展开/折叠态（用于全部折叠 / 全部展开）。 */
+  setHomeHostFolds(hostIds: string[], open: boolean): void {
+    const keys: string[] = [];
+    for (let i = 0; i < hostIds.length; i++) {
+      keys.push(homeHostFoldKey(hostIds[i]));
+    }
+    this.setHomeFoldsBatch(keys, open);
+  }
+
+  /** 批量设置多个首页展开树项目的展开/折叠态（用于一键折叠/展开全部项目）。 */
+  setHomeProjectFolds(foldKeys: string[], open: boolean): void {
+    this.setHomeFoldsBatch(foldKeys, open);
+  }
+
+  /** 在展开树模式下外部打开普通项目会话时，确保该项目在本机折叠表中处于展开态。 */
+  ensureHomeProjectExpanded(hostId: string, projectPath: string | null): void {
+    if (this.homeProjectStyle !== 'tree') return;
+    const key = homeProjectFoldKey(hostId, projectPath);
+    if (this.homeFolds[key] === true) return;
+    this.setHomeNodeFold(key, true);
+  }
+
+  toggleHomeNodeFold(nodeId: string, defaultOpen: boolean): void {
+    const nextOpen = !this.isHomeNodeOpen(nodeId, defaultOpen);
+    this.setHomeNodeFold(nodeId, nextOpen);
     if (nextOpen) {
       const marker = '/task/';
       const idx = nodeId.indexOf(marker);
@@ -745,6 +1930,545 @@ export class AppStore {
     this.saveListsToCache(hostId);
   }
 
+  // MARK: Display helpers for Routines, Tasks, Workflows & Overview
+
+  agentDisplayName(hostId: string, agentId: string): string {
+    const live = this.hostAgentsByHost[hostId] ?? [];
+    for (let i = 0; i < live.length; i++) {
+      if (live[i].id === agentId && live[i].name.length > 0) return live[i].name;
+    }
+    const all = this.allAgentsByHost[hostId] ?? [];
+    for (let i = 0; i < all.length; i++) {
+      if (all[i].id === agentId && all[i].name.length > 0) return all[i].name;
+    }
+    if (agentId === 'claude-code') return 'Claude Code';
+    if (agentId === 'codex') return 'Codex';
+    if (agentId === 'opencode') return 'OpenCode';
+    if (agentId === 'pi') return 'Pi';
+    return agentId;
+  }
+
+  harnessDisplayName(hostId: string, agentId: string): string {
+    const all = this.allAgentsByHost[hostId] ?? [];
+    for (let i = 0; i < all.length; i++) {
+      if (all[i].id === agentId && all[i].harnessName !== undefined && all[i].harnessName!.length > 0) {
+        return all[i].harnessName!;
+      }
+    }
+    const harness = agentId.split(':')[0];
+    if (harness === 'claude-code') return 'Claude Code';
+    if (harness === 'codex') return 'Codex';
+    if (harness === 'opencode') return 'OpenCode';
+    if (harness === 'pi') return 'Pi';
+    return this.agentDisplayName(hostId, agentId);
+  }
+
+  projectNameFor(hostId: string, projectPath: string): string {
+    const projs = this.hostProjectsByHost[hostId] ?? [];
+    for (let i = 0; i < projs.length; i++) {
+      if (projs[i].path === projectPath && projs[i].name.length > 0) return projs[i].name;
+    }
+    const trimmed = projectPath.replace(/[\\/]+$/, '');
+    const parts = trimmed.split(/[\\/]/);
+    return parts.length > 0 && parts[parts.length - 1].length > 0 ? parts[parts.length - 1] : projectPath;
+  }
+
+  // MARK: Routines CRUD, runs & routine_change approval (mirroring iOS RoutinesStore & HostClient+Routines)
+
+  routineFor(hostId: string, routineId: string): Routine | undefined {
+    for (let i = 0; i < this.routines.length; i++) {
+      if (this.routines[i].hostId === hostId && this.routines[i].id === routineId) return this.routines[i];
+    }
+    return undefined;
+  }
+
+  routineRunsFor(hostId: string, routineId: string): RoutineRun[] {
+    return this.routineRunsByKey[`${hostId}/${routineId}`] ?? [];
+  }
+
+  private cloneRoutineWithRuns(routine: Routine, activeRun: RoutineRun | undefined, lastRun: RoutineRun | undefined): Routine {
+    const next: Routine = {
+      id: routine.id,
+      hostId: routine.hostId,
+      name: routine.name,
+      prompt: routine.prompt,
+      agentId: routine.agentId,
+      projectPath: routine.projectPath,
+      botId: routine.botId,
+      options: routine.options,
+      trigger: routine.trigger,
+      scope: routine.scope,
+      timeLimitMinutes: routine.timeLimitMinutes,
+      enabled: routine.enabled,
+      createdAt: routine.createdAt,
+      updatedAt: routine.updatedAt,
+      checkedThrough: routine.checkedThrough,
+      state: routine.state,
+      nextRunAt: routine.nextRunAt,
+      pause: routine.pause,
+      activeRun,
+      lastRun,
+      unseen: routine.unseen,
+      sessions: routine.sessions,
+    };
+    return next;
+  }
+
+  private upsertRoutineLocal(routine: Routine): void {
+    const idx = this.routines.findIndex((r: Routine): boolean => r.hostId === routine.hostId && r.id === routine.id);
+    if (idx >= 0) {
+      const next = this.routines.slice();
+      next[idx] = routine;
+      this.routines = next;
+    } else {
+      this.routines = this.routines.concat([routine]);
+    }
+  }
+
+  private removeRoutineLocal(hostId: string, routineId: string): void {
+    this.routines = this.routines.filter((r: Routine): boolean => !(r.hostId === hostId && r.id === routineId));
+    this.routineRunsByKey = recordDropKey(this.routineRunsByKey, `${hostId}/${routineId}`);
+  }
+
+  private recordRoutineRunLocal(hostId: string, run: RoutineRun): void {
+    const routine = this.routineFor(hostId, run.routineId);
+    if (routine !== undefined) {
+      if (isRunActive(run.status)) {
+        this.upsertRoutineLocal(this.cloneRoutineWithRuns(routine, run, routine.lastRun));
+      } else if (routine.activeRun === undefined || routine.activeRun.id === run.id) {
+        this.upsertRoutineLocal(this.cloneRoutineWithRuns(routine, undefined, run));
+      }
+    }
+    const key = `${hostId}/${run.routineId}`;
+    const existing = this.routineRunsByKey[key];
+    if (existing !== undefined) {
+      const idx = existing.findIndex((r: RoutineRun): boolean => r.id === run.id);
+      const nextRuns = existing.slice();
+      if (idx >= 0) nextRuns[idx] = run;
+      else nextRuns.unshift(run);
+      this.routineRunsByKey = recordSet(this.routineRunsByKey, key, nextRuns);
+    }
+  }
+
+  async refreshRoutines(hostId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return;
+    try {
+      const res = await client.call(client.wire.listRoutines());
+      if (this.clients.get(hostId) !== client) return;
+      if (res.fullRoutines !== undefined) {
+        this.routines = this.routines.filter((r: Routine): boolean => r.hostId !== hostId).concat(res.fullRoutines);
+        this.routinesLoadedByHost = recordSet(this.routinesLoadedByHost, hostId, true);
+        this.routinesErrorByHost = recordDropKey(this.routinesErrorByHost, hostId);
+        this.refreshPendingAsks();
+      }
+    } catch (error) {
+      if (this.isMethodUnavailable(error)) {
+        this.routinesLoadedByHost = recordSet(this.routinesLoadedByHost, hostId, true);
+        return;
+      }
+      const msg = error instanceof Error ? error.message : 'Failed to load routines';
+      this.routinesErrorByHost = recordSet(this.routinesErrorByHost, hostId, msg);
+    }
+  }
+
+  async createRoutine(hostId: string, draft: RoutineDraft): Promise<Routine> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.createRoutine(draft));
+    if (res.routineChanged === undefined) throw new Error('Missing routine');
+    this.upsertRoutineLocal(res.routineChanged);
+    return res.routineChanged;
+  }
+
+  async updateRoutine(hostId: string, routineId: string, patch: RoutineUpdatePatch): Promise<Routine> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.updateRoutine(routineId, patch));
+    if (res.routineChanged === undefined) throw new Error('Missing routine');
+    this.upsertRoutineLocal(res.routineChanged);
+    return res.routineChanged;
+  }
+
+  async duplicateRoutine(hostId: string, routine: Routine, copySuffix: string): Promise<Routine> {
+    const draft: RoutineDraft = {
+      name: `${routine.name} ${copySuffix}`.trim(),
+      prompt: routine.prompt,
+      agentId: routine.agentId,
+      projectPath: routine.projectPath ?? null,
+      options: routine.options.slice(),
+      schedule: routine.trigger.schedule,
+      scope: { level: routine.scope.level, web: routine.scope.web },
+      timeLimitMinutes: routine.timeLimitMinutes,
+    };
+    const created = await this.createRoutine(hostId, draft);
+    return await this.updateRoutine(hostId, created.id, { enabled: false });
+  }
+
+  async deleteRoutine(hostId: string, routineId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    await client.call(client.wire.deleteRoutine(routineId));
+    this.removeRoutineLocal(hostId, routineId);
+  }
+
+  async runRoutineNow(hostId: string, routineId: string): Promise<RoutineRun> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.runRoutineNow(routineId));
+    if (res.routineRunEvent === undefined) throw new Error('Missing routine run');
+    this.recordRoutineRunLocal(hostId, res.routineRunEvent);
+    return res.routineRunEvent;
+  }
+
+  async loadRoutineRuns(hostId: string, routineId: string, before?: number): Promise<RoutineRunPage> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return { runs: [] };
+    const res = await client.call(client.wire.listRoutineRuns(routineId, before));
+    const page: RoutineRunPage = res.routineRunPage ?? { runs: [] };
+    const key = `${hostId}/${routineId}`;
+    if (before === undefined) {
+      this.routineRunsByKey = recordSet(this.routineRunsByKey, key, page.runs);
+    } else {
+      const prev = this.routineRunsByKey[key] ?? [];
+      const seen = new Set<string>(prev.map((r: RoutineRun): string => r.id));
+      const merged = prev.slice();
+      for (let i = 0; i < page.runs.length; i++) {
+        if (!seen.has(page.runs[i].id)) merged.push(page.runs[i]);
+      }
+      this.routineRunsByKey = recordSet(this.routineRunsByKey, key, merged);
+    }
+    return page;
+  }
+
+  async markRoutineSeen(hostId: string, routineId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return;
+    try {
+      await client.call(client.wire.markRoutineSeen(routineId));
+    } catch { /* ignore */ }
+  }
+
+  async cancelRoutineRun(hostId: string, runId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    try {
+      await client.call(client.wire.cancelRoutineRun(runId));
+    } catch (error) {
+      if (error instanceof HostCallError && error.code === 'not_found') return;
+      throw error instanceof Error ? error : new Error('Failed to cancel run');
+    }
+  }
+
+  async answerRoutineChange(fullSessionId: string, entryId: string, decision: RoutineChangeDecision): Promise<void> {
+    const hostId = fullSessionId.split('/')[0];
+    const rawId = rawSessionIdOf(fullSessionId);
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    await client.call(client.wire.answerRoutineChange(rawId, entryId, decision));
+  }
+
+  // MARK: Full Workflow Task actions (mirroring iOS TaskPageModel & HostClient+Tasks)
+
+  async startTask(hostId: string, input: TaskStartInput): Promise<TaskViewSummary> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.startTask(input));
+    if (res.taskView === undefined) throw new Error('Missing started task');
+    this.upsertTask(res.taskView.summary);
+    this.upsertTaskView(hostId, res.taskView);
+    return res.taskView;
+  }
+
+  async reviewTaskRound(hostId: string, taskId: string, roundId: string, approve: boolean, note?: string): Promise<TaskViewSummary> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.reviewTaskRound(taskId, roundId, approve, note));
+    if (res.taskView !== undefined) {
+      this.upsertTask(res.taskView.summary);
+      this.upsertTaskView(hostId, res.taskView);
+      return res.taskView;
+    }
+    throw new Error('Missing task view');
+  }
+
+  async answerTaskStep(hostId: string, taskId: string, roundId: string, outcome: string, note?: string): Promise<TaskViewSummary> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.answerTaskStep(taskId, roundId, outcome, note));
+    if (res.taskView !== undefined) {
+      this.upsertTask(res.taskView.summary);
+      this.upsertTaskView(hostId, res.taskView);
+      return res.taskView;
+    }
+    throw new Error('Missing task view');
+  }
+
+  async retryTaskStep(hostId: string, taskId: string, stepId: string, note?: string): Promise<TaskViewSummary> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.retryTaskStep(taskId, stepId, note));
+    if (res.taskView !== undefined) {
+      this.upsertTask(res.taskView.summary);
+      this.upsertTaskView(hostId, res.taskView);
+      return res.taskView;
+    }
+    throw new Error('Missing task view');
+  }
+
+  async cancelTask(hostId: string, taskId: string): Promise<TaskViewSummary> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.cancelTask(taskId));
+    if (res.taskView !== undefined) {
+      this.upsertTask(res.taskView.summary);
+      this.upsertTaskView(hostId, res.taskView);
+      return res.taskView;
+    }
+    throw new Error('Missing task view');
+  }
+
+  async addTaskNote(hostId: string, taskId: string, text: string): Promise<TaskViewSummary> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.addTaskNote(taskId, text));
+    if (res.taskView !== undefined) {
+      this.upsertTask(res.taskView.summary);
+      this.upsertTaskView(hostId, res.taskView);
+      return res.taskView;
+    }
+    throw new Error('Missing task view');
+  }
+
+  async pinTaskStep(hostId: string, taskId: string, stepId: string, pick: StepPick | null): Promise<TaskViewSummary> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.pinTaskStep(taskId, stepId, pick));
+    if (res.taskView !== undefined) {
+      this.upsertTask(res.taskView.summary);
+      this.upsertTaskView(hostId, res.taskView);
+      return res.taskView;
+    }
+    throw new Error('Missing task view');
+  }
+
+  async saveTaskWorkflow(hostId: string, taskId: string): Promise<WorkflowEntry> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.saveTaskWorkflow(taskId));
+    if (res.workflowEntry === undefined) throw new Error('Missing workflow');
+    this.upsertWorkflowLocal(res.workflowEntry);
+    return res.workflowEntry;
+  }
+
+  async publishTaskWorkflow(hostId: string, taskId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    await client.call(client.wire.publishTaskWorkflow(taskId));
+  }
+
+  // MARK: Workflow Library RPCs (mirroring iOS WorkflowLibrary & HostClient+Tasks)
+
+  workflowsForHost(hostId: string): WorkflowEntry[] {
+    return this.workflows.filter((w: WorkflowEntry): boolean => w.hostId === hostId);
+  }
+
+  workflowFor(hostId: string, workflowId: string): WorkflowEntry | undefined {
+    for (let i = 0; i < this.workflows.length; i++) {
+      if (this.workflows[i].hostId === hostId && this.workflows[i].id === workflowId) return this.workflows[i];
+    }
+    return undefined;
+  }
+
+  private upsertWorkflowLocal(entry: WorkflowEntry): void {
+    const idx = this.workflows.findIndex((w: WorkflowEntry): boolean => w.hostId === entry.hostId && w.id === entry.id);
+    if (idx >= 0) {
+      const next = this.workflows.slice();
+      next[idx] = entry;
+      this.workflows = next;
+    } else {
+      this.workflows = this.workflows.concat([entry]);
+    }
+  }
+
+  private removeWorkflowLocal(hostId: string, workflowId: string): void {
+    this.workflows = this.workflows.filter((w: WorkflowEntry): boolean => !(w.hostId === hostId && w.id === workflowId));
+  }
+
+  async refreshWorkflows(hostId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return;
+    try {
+      const res = await client.call(client.wire.listWorkflows());
+      if (this.clients.get(hostId) !== client) return;
+      if (res.workflows !== undefined) {
+        this.workflows = this.workflows.filter((w: WorkflowEntry): boolean => w.hostId !== hostId).concat(res.workflows);
+        this.workflowsLoadedByHost = recordSet(this.workflowsLoadedByHost, hostId, true);
+        this.workflowsErrorByHost = recordDropKey(this.workflowsErrorByHost, hostId);
+      }
+    } catch (error) {
+      if (this.isMethodUnavailable(error)) {
+        this.workflowsLoadedByHost = recordSet(this.workflowsLoadedByHost, hostId, true);
+        return;
+      }
+      const msg = error instanceof Error ? error.message : 'Failed to load workflows';
+      this.workflowsErrorByHost = recordSet(this.workflowsErrorByHost, hostId, msg);
+    }
+  }
+
+  async readWorkflowFile(hostId: string, workflowId: string): Promise<WorkflowFile> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.readWorkflow(workflowId));
+    if (res.workflowFile === undefined) throw new Error('Workflow file not found');
+    this.upsertWorkflowLocal(res.workflowFile.entry);
+    return res.workflowFile;
+  }
+
+  async addWorkflowUrl(hostId: string, url: string): Promise<WorkflowEntry> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.addWorkflowUrl(url));
+    if (res.workflowEntry === undefined) throw new Error('Missing workflow');
+    this.upsertWorkflowLocal(res.workflowEntry);
+    return res.workflowEntry;
+  }
+
+  async addWorkflowFile(hostId: string, fileName: string, text: string): Promise<WorkflowEntry> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.addWorkflowFile(fileName, text));
+    if (res.workflowEntry === undefined) throw new Error('Missing workflow');
+    this.upsertWorkflowLocal(res.workflowEntry);
+    return res.workflowEntry;
+  }
+
+  async refreshWorkflowEntry(hostId: string, workflowId: string): Promise<WorkflowRefresh> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.refreshWorkflow(workflowId));
+    if (res.workflowRefresh === undefined) throw new Error('Missing workflow refresh result');
+    this.upsertWorkflowLocal(res.workflowRefresh.entry);
+    return res.workflowRefresh;
+  }
+
+  async approveWorkflow(hostId: string, workflowId: string, hash: string): Promise<WorkflowEntry> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.approveWorkflow(workflowId, hash));
+    if (res.workflowEntry === undefined) throw new Error('Missing approved workflow');
+    this.upsertWorkflowLocal(res.workflowEntry);
+    return res.workflowEntry;
+  }
+
+  async removeWorkflow(hostId: string, workflowId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    await client.call(client.wire.removeWorkflow(workflowId));
+    this.removeWorkflowLocal(hostId, workflowId);
+  }
+
+  async pinWorkflowStep(hostId: string, workflowId: string, stepId: string, pick: StepPick | null): Promise<WorkflowEntry> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.pinWorkflowStep(workflowId, stepId, pick));
+    if (res.workflowEntry === undefined) throw new Error('Missing workflow');
+    this.upsertWorkflowLocal(res.workflowEntry);
+    return res.workflowEntry;
+  }
+
+  async fetchWorkflowSettings(hostId: string): Promise<WorkflowSettings | undefined> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return undefined;
+    try {
+      const res = await client.call(client.wire.getWorkflowSettings());
+      return res.workflowSettings;
+    } catch {
+      return undefined;
+    }
+  }
+
+  // MARK: Worktree branches, AgentGuide, SessionOutputs & Artifact Document reading
+
+  async fetchGitBranches(hostId: string, projectPath: string): Promise<BranchList> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.gitBranches(projectPath));
+    return res.branchList ?? { branches: [], remoteBranches: [], remotes: [] };
+  }
+
+  async redetectHostAgents(hostId: string): Promise<string[]> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.detectedPrograms());
+    await this.refreshHostAgents(hostId);
+    return res.detectedPrograms ?? [];
+  }
+
+  async installHostAgent(hostId: string, agentId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    await client.call(client.wire.installAgent(agentId));
+    void this.refreshHostAgents(hostId);
+  }
+
+  sessionOutputsFor(hostId: string, fullOrRawSessionId: string): SessionOutputs | undefined {
+    const rawId = rawSessionIdOf(fullOrRawSessionId);
+    return this.sessionOutputsByKey[`${hostId}/${rawId}`];
+  }
+
+  async refreshSessionOutputs(hostId: string, fullOrRawSessionId: string, updatedAt: number): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return;
+    const rawId = rawSessionIdOf(fullOrRawSessionId);
+    const key = `${hostId}/${rawId}`;
+    if (this.sessionOutputsStamp.get(key) === updatedAt && this.sessionOutputsByKey[key] !== undefined) return;
+    if (this.sessionOutputsInFlight.has(key)) return;
+    this.sessionOutputsInFlight.add(key);
+    try {
+      const res = await client.call(client.wire.sessionOutputs(rawId));
+      if (res.sessionOutputs !== undefined) {
+        this.sessionOutputsStamp.set(key, updatedAt);
+        this.sessionOutputsByKey = recordSet(this.sessionOutputsByKey, key, res.sessionOutputs);
+      }
+    } catch {
+      // Older hosts without sessions.outputs gracefully fall back to summary/thread data.
+    } finally {
+      this.sessionOutputsInFlight.delete(key);
+    }
+  }
+
+  async readArtifactDocumentMarkdown(hostId: string, artifactId: string, version: number): Promise<string | null> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const meta = await client.call(client.wire.readArtifact(artifactId, version));
+    const files: ArtifactFile[] = meta.artifactContent?.files ?? [];
+    const docEntry = files.find((f: ArtifactFile): boolean => f.path === 'document.md' || f.path.endsWith('.md'));
+    if (docEntry === undefined) return null;
+    const fileRes = await client.call(client.wire.artifactFile(artifactId, version, docEntry.path));
+    const b64 = fileRes.artifactBytes ?? '';
+    if (b64.length === 0) return '';
+    try {
+      const helper = new util.Base64Helper();
+      const bytes = helper.decodeSync(b64);
+      const decoder = util.TextDecoder.create('utf-8');
+      return decoder.decodeToString(bytes);
+    } catch {
+      return '';
+    }
+  }
+
+  async fetchArtifactComments(hostId: string, artifactId: string): Promise<ArtifactCommentThread[]> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return [];
+    try {
+      const res = await client.call(client.wire.artifactComments(artifactId));
+      return res.artifactComments ?? [];
+    } catch {
+      return [];
+    }
+  }
+
   setThemePreference(pref: ThemePreference): void {
     this.themePreference = pref;
     writeAppearancePref(APPEARANCE_KEY_THEME, pref);
@@ -781,7 +2505,7 @@ export class AppStore {
         relayRegion: nextRegion, relayOrigin: row.relayOrigin, relayPreference: row.relayPreference,
         latencyMs: nextLatency, addresses: row.addresses, activeSessions: row.activeSessions,
         needsYouCount: row.needsYouCount, terminalAllowed: row.terminalAllowed,
-        pushSupported: row.pushSupported, pairedAt: row.pairedAt, restoredAt: row.restoredAt,
+        pushSupported: row.pushSupported, cloudEnabled: row.cloudEnabled, pairedAt: row.pairedAt, restoredAt: row.restoredAt,
       };
     });
     if (labelsChanged) {
@@ -809,6 +2533,474 @@ export class AppStore {
   setReduceMotion(on: boolean): void {
     this.reduceMotion = on;
     writeAppearancePref(APPEARANCE_KEY_REDUCE_MOTION, on);
+  }
+
+  setPlanLimitDisplayMode(mode: PlanLimitDisplayMode): void {
+    this.planLimitDisplayMode = mode;
+    writeAppearancePref(APPEARANCE_KEY_PLAN_LIMIT_DISPLAY, mode);
+  }
+
+  setReturnToSend(on: boolean): void {
+    this.returnToSend = on;
+    writeAppearancePref(APPEARANCE_KEY_RETURN_TO_SEND, on);
+  }
+
+  setRunningSendMode(mode: RunningSendMode): void {
+    this.runningSendMode = mode;
+    writeAppearancePref(APPEARANCE_KEY_RUNNING_SEND_MODE, mode);
+  }
+
+  /** Counts unarchived sessions awaiting permission across ALL paired hosts excluding `currentSessionId`. */
+  waitingElsewhereCount(currentSessionId: string): number {
+    let total = 0;
+    const all = this.sessions.concat(this.subSessions);
+    for (let i = 0; i < all.length; i++) {
+      const s = all[i];
+      if (s.id === currentSessionId || s.archivedAt !== undefined) continue;
+      if (s.phase === 'needs_you' || s.attention === 'permission' || s.pendingRequestCount > 0) {
+        total++;
+      }
+    }
+    return total;
+  }
+
+  private loadStarRecord(): void {
+    const raw = loadStoredStringPref(APPEARANCE_KEY_STAR_RECORD, '');
+    if (raw.length === 0) return;
+    try {
+      const parsed = JSON.parse(raw) as SavedStarRecord;
+      if (parsed !== null && typeof parsed === 'object') {
+        this.starSessionsCount = typeof parsed.sessions === 'number' && Number.isFinite(parsed.sessions) ? parsed.sessions : 0;
+        this.starDismissedPersistent = parsed.dismissed === true;
+        this.starOpenedPersistent = parsed.opened === true;
+        this.starStarredPersistent = parsed.starred === true;
+        if (this.starDismissedPersistent) this.starDismissed = true;
+      }
+    } catch {
+      // Ignore malformed stored star record.
+    }
+  }
+
+  private saveStarRecord(): void {
+    const record: SavedStarRecord = {
+      sessions: this.starSessionsCount,
+      dismissed: this.starDismissedPersistent,
+      opened: this.starOpenedPersistent,
+      starred: this.starStarredPersistent,
+    };
+    writeAppearancePref(APPEARANCE_KEY_STAR_RECORD, JSON.stringify(record));
+  }
+
+  countSessionOpen(): void {
+    this.starSessionsCount++;
+    this.saveStarRecord();
+  }
+
+  isStarred(): boolean {
+    if (this.starStarredPersistent) return true;
+    const keys = Object.keys(this.starStateByHost);
+    for (let i = 0; i < keys.length; i++) {
+      if (this.starStateByHost[keys[i]]?.starred === true) return true;
+    }
+    return false;
+  }
+
+  starHostId(): string | null {
+    for (let i = 0; i < this.hosts.length; i++) {
+      const h = this.hosts[i];
+      if (!this.hostOnline(h.id)) continue;
+      const st = this.starStateByHost[h.id];
+      if (st !== undefined && st.ghInstalled && st.ghAccount !== undefined && st.ghAccount.length > 0) {
+        return h.id;
+      }
+    }
+    return null;
+  }
+
+  starHostViaAccount(): string {
+    const id = this.starHostId();
+    if (id === null) return '';
+    return this.starStateByHost[id]?.ghAccount ?? '';
+  }
+
+  shouldShowStarPrompt(): boolean {
+    if (this.isStarred() || this.starDismissed || this.starDismissedPersistent || this.starOpenedPersistent) {
+      return false;
+    }
+    const keys = Object.keys(this.starStateByHost);
+    for (let i = 0; i < keys.length; i++) {
+      const st = this.starStateByHost[keys[i]];
+      if (st !== undefined && (st.starred || st.dismissed || st.opened)) return false;
+    }
+    return this.starSessionsCount >= 3 || this.sessions.length >= 3;
+  }
+
+  async refreshStarState(hostId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return;
+    try {
+      const update = await client.call(client.wire.starState());
+      if (update.starState !== undefined) {
+        this.applyStarState(hostId, update.starState);
+      }
+    } catch {
+      // Older hosts do not implement star.state.
+    }
+  }
+
+  private applyStarState(hostId: string, state: GitHubStarState): void {
+    this.starStateByHost = recordSet(this.starStateByHost, hostId, state);
+    if (state.starred && !this.starStarredPersistent) {
+      this.starStarredPersistent = true;
+      this.saveStarRecord();
+    }
+    if (state.dismissed && !this.starDismissedPersistent) {
+      this.starDismissedPersistent = true;
+      this.starDismissed = true;
+      this.saveStarRecord();
+    }
+    if (state.opened && !this.starOpenedPersistent) {
+      this.starOpenedPersistent = true;
+      this.saveStarRecord();
+    }
+  }
+
+  /** Stars Kettu via a connected host's GitHub CLI when available; returns true if starred inline. */
+  async starViaHost(): Promise<boolean> {
+    const hostId = this.starHostId();
+    if (hostId === null || this.starBusy) return false;
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return false;
+    this.starBusy = true;
+    try {
+      const update = await client.call(client.wire.starAdd());
+      if (update.starState !== undefined) {
+        this.applyStarState(hostId, update.starState);
+        if (update.starState.starred) {
+          this.starBurst++;
+          return true;
+        }
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      this.starBusy = false;
+    }
+  }
+
+  markStarOpened(): void {
+    this.starOpenedPersistent = true;
+    this.saveStarRecord();
+    for (let i = 0; i < this.hosts.length; i++) {
+      const h = this.hosts[i];
+      const client = this.clients.get(h.id);
+      if (client !== undefined && this.hostOnline(h.id)) {
+        void client.call(client.wire.starOpened()).catch((): void => {});
+      }
+    }
+  }
+
+  dismissStarPrompt(): void {
+    this.starDismissed = true;
+    this.starDismissedPersistent = true;
+    this.saveStarRecord();
+    for (let i = 0; i < this.hosts.length; i++) {
+      const h = this.hosts[i];
+      const client = this.clients.get(h.id);
+      if (client !== undefined && this.hostOnline(h.id)) {
+        void client.call(client.wire.starDismiss()).catch((): void => {});
+      }
+    }
+  }
+
+  isHostCloudEnabled(hostId: string): boolean {
+    if (hostId.length === 0) return true;
+    const known = this.cloudEnabledByHost[hostId];
+    if (known !== undefined) return known;
+    const host = this.hostById(hostId);
+    return host?.cloudEnabled !== false;
+  }
+
+  hostPromptSuggestionsEnabled(hostId: string): boolean {
+    if (hostId.length === 0) return true;
+    const known = this.promptSuggestionsByHost[hostId];
+    return known !== false;
+  }
+
+  private setHostCloudEnabled(hostId: string, enabled: boolean): void {
+    if (this.cloudEnabledByHost[hostId] === enabled) return;
+    this.cloudEnabledByHost = recordSet(this.cloudEnabledByHost, hostId, enabled);
+    this.hosts = this.hosts.map((row: HostSummary): HostSummary => {
+      if (row.id !== hostId || row.cloudEnabled === enabled) return row;
+      return {
+        id: row.id, name: row.name, version: row.version, platform: row.platform,
+        connection: row.connection, signal: row.signal, connectionReason: row.connectionReason,
+        relayRegion: row.relayRegion, relayOrigin: row.relayOrigin, relayPreference: row.relayPreference,
+        latencyMs: row.latencyMs, addresses: row.addresses, activeSessions: row.activeSessions,
+        needsYouCount: row.needsYouCount, terminalAllowed: row.terminalAllowed,
+        pushSupported: row.pushSupported, cloudEnabled: enabled,
+        pairedAt: row.pairedAt, restoredAt: row.restoredAt,
+      };
+    });
+    this.syncSelection();
+  }
+
+  async refreshHostSettings(hostId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return;
+    try {
+      const update = await client.call(client.wire.getHostSettings());
+      if (update.cloudEnabled !== undefined) this.setHostCloudEnabled(hostId, update.cloudEnabled);
+      if (update.promptSuggestions !== undefined) {
+        this.promptSuggestionsByHost = recordSet(this.promptSuggestionsByHost, hostId, update.promptSuggestions);
+      }
+      if (update.result !== undefined && update.result !== null) {
+        this.applyRemoteSettingsRaw(hostId, update.result as Object);
+      }
+    } catch {
+      // Older hosts may not answer settings.get; keep defaults.
+    }
+  }
+
+  async setHostPromptSuggestions(hostId: string, enabled: boolean): Promise<boolean> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return false;
+    const previous = this.hostPromptSuggestionsEnabled(hostId);
+    this.promptSuggestionsByHost = recordSet(this.promptSuggestionsByHost, hostId, enabled);
+    try {
+      const update = await client.call(client.wire.updatePromptSuggestions(enabled));
+      if (update.promptSuggestions !== undefined) {
+        this.promptSuggestionsByHost = recordSet(this.promptSuggestionsByHost, hostId, update.promptSuggestions);
+      }
+      if (update.cloudEnabled !== undefined) {
+        this.setHostCloudEnabled(hostId, update.cloudEnabled);
+      }
+      return true;
+    } catch {
+      this.promptSuggestionsByHost = recordSet(this.promptSuggestionsByHost, hostId, previous);
+      return false;
+    }
+  }
+
+  /** Attaches the signed-in Kettu account to an unsigned daemon that supports `account-attach`. */
+  async attachDaemonAccountIfNeeded(hostId: string): Promise<void> {
+    if (accountSession.state.status !== 'signedIn') return;
+    const accountId = accountSession.state.reading?.account.id ?? '';
+    if (accountId.length === 0) return;
+    const attemptKey = `${hostId}:${accountId}`;
+    if (this.accountAttachAttempted.has(attemptKey) || this.accountAttachInFlight.has(hostId)) return;
+    const link = this.connections.get(hostId);
+    const client = this.clients.get(hostId);
+    const saved = this.savedHosts.get(hostId);
+    if (link === undefined || client === undefined || !this.hostOnline(hostId) || !link.accountAttachSupported) {
+      return;
+    }
+    if (saved?.relayPreference === 'own') return;
+    this.accountAttachInFlight.add(hostId);
+    try {
+      const remoteVal = await this.requestHost(hostId, 'remote.status', null).catch((): Object | null => null);
+      if (remoteVal !== null) {
+        this.applyRemoteStatusRaw(hostId, remoteVal);
+        if (this.remoteAccessStatusByHost[hostId]?.accountSignedIn) {
+          this.accountAttachAttempted.add(attemptKey);
+          return;
+        }
+      }
+      const clientInfo: DaemonClientInfo = {
+        name: saved?.name || hostId,
+        os: saved?.platform || 'linux',
+        arch: 'unknown',
+        version: saved?.version || '0.0.0',
+        deviceId: hostId,
+      };
+      const delegated = await accountSession.delegateDaemon(clientInfo, 'new');
+      if (delegated === null) return;
+      try {
+        const update = await client.call(client.wire.accountAttach(delegated));
+        const attachRes: AccountAttachResult | undefined = update.accountAttachResult;
+        this.accountAttachAttempted.add(attemptKey);
+        if (attachRes === undefined || attachRes.status !== 'attached') {
+          await accountSession.revokeDaemon(delegated.refreshToken);
+        } else {
+          void this.refreshDevices();
+        }
+      } catch {
+        await accountSession.revokeDaemon(delegated.refreshToken);
+      }
+    } finally {
+      this.accountAttachInFlight.delete(hostId);
+    }
+  }
+
+  agentCapabilitiesFor(hostId: string, agentId: string): AgentCapabilities | undefined {
+    const list = this.hostAgentsByHost[hostId] ?? [];
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].id === agentId) return list[i].capabilities;
+    }
+    return undefined;
+  }
+
+  async rewindSession(
+    sessionId: string,
+    entryId: string,
+    draftText: string,
+    refs: ContentRefItem[] = [],
+  ): Promise<RewoundContentResult | null> {
+    if (!this.isLive(sessionId)) return null;
+    const target = this.target(sessionId);
+    if (target === undefined) return null;
+    const box = this.attachmentDrafts.get(sessionId);
+    const draftAttachments = box?.records() ?? [];
+    const update = await target.client.call(
+      target.client.wire.rewindSession(target.id, entryId, draftText, draftAttachments, refs),
+    );
+    const rewound = update.rewoundContent ?? { text: '', attachments: [], refs: [] };
+    this.setDraft(sessionId, rewound.text);
+    const summary = this.findSession(sessionId);
+    if (summary !== undefined) {
+      const activeBox = this.attachmentBox(sessionId, summary.hostId);
+      activeBox.replaceRecords(rewound.attachments);
+    }
+    return rewound;
+  }
+
+  async putBackRewound(sessionId: string): Promise<RewoundContentResult | null> {
+    if (!this.isLive(sessionId)) return null;
+    const target = this.target(sessionId);
+    if (target === undefined) return null;
+    const update = await target.client.call(target.client.wire.putBackSession(target.id));
+    const restored = update.rewoundContent ?? { text: '', attachments: [], refs: [] };
+    this.setDraft(sessionId, restored.text);
+    const summary = this.findSession(sessionId);
+    if (summary !== undefined) {
+      const activeBox = this.attachmentBox(sessionId, summary.hostId);
+      activeBox.replaceRecords(restored.attachments);
+    }
+    return restored;
+  }
+
+  async switchSessionAgent(
+    sessionId: string,
+    agentId: string,
+    text: string,
+    options: Record<string, string | boolean> = {},
+    summarize: boolean = false,
+    refs: ContentRefItem[] = [],
+  ): Promise<boolean> {
+    const trimmed = text.trim();
+    const box = this.attachmentDrafts.get(sessionId);
+    const attachments = box?.records() ?? [];
+    if ((trimmed.length === 0 && attachments.length === 0 && refs.length === 0) || !this.isLive(sessionId)) {
+      return false;
+    }
+    const target = this.target(sessionId);
+    if (target === undefined) return false;
+    const taken = this.loadDraft(sessionId).text;
+    const tiles = box?.take() ?? [];
+    if (taken.trim() === trimmed) this.setDraft(sessionId, '');
+    try {
+      await target.client.call(
+        target.client.wire.switchSessionAgent(target.id, agentId, trimmed, options, summarize, attachments, refs),
+      );
+      return true;
+    } catch {
+      box?.putBack(tiles);
+      this.putBack(sessionId, taken.trim() === trimmed ? taken : trimmed);
+      this.issue(sessionId, 'send');
+      return false;
+    }
+  }
+
+  async fetchSessionOutline(sessionId: string): Promise<OutlineEntry[]> {
+    const target = this.target(sessionId);
+    if (target === undefined || !this.isLive(sessionId)) return [];
+    try {
+      const update = await target.client.call(target.client.wire.sessionOutline(target.id));
+      return update.outlineEntries ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  async searchProjectFiles(hostId: string, projectPath: string, query: string): Promise<FileSearchResult | null> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId) || projectPath.length === 0) return null;
+    try {
+      const update = await client.call(client.wire.searchFiles(projectPath, query));
+      return update.fileSearch ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  async attachProjectFile(sessionId: string, projectPath: string, path: string): Promise<boolean> {
+    const summary = this.findSession(sessionId);
+    if (summary === undefined) return false;
+    const client = this.clients.get(summary.hostId);
+    if (client === undefined || !this.hostOnline(summary.hostId)) return false;
+    try {
+      const update = await client.call(client.wire.addProjectAttachment(projectPath, path));
+      if (update.attachment === undefined) return false;
+      const box = this.attachmentBox(sessionId, summary.hostId);
+      box.addRecord(update.attachment);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async refreshPluginRefs(hostId: string): Promise<PluginRefSource[]> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return this.pluginRefsByHost[hostId] ?? [];
+    try {
+      const update = await client.call(client.wire.listPluginRefs());
+      const refs = update.pluginRefs ?? [];
+      this.pluginRefsByHost = recordSet(this.pluginRefsByHost, hostId, refs);
+      return refs;
+    } catch {
+      return this.pluginRefsByHost[hostId] ?? [];
+    }
+  }
+
+  async searchPluginMentions(
+    hostId: string,
+    pluginId: string,
+    source: string,
+    query: string,
+  ): Promise<PluginMentionSearchResult | null> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return null;
+    try {
+      const update = await client.call(client.wire.searchPluginMentions(pluginId, source, query));
+      return update.pluginMentions ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  browserTabsForSession(sessionId: string): SessionBrowserTab[] {
+    return this.browserTabsBySession[sessionId] ?? [];
+  }
+
+  async refreshBrowserTabs(sessionId: string): Promise<SessionBrowserTab[]> {
+    const target = this.target(sessionId);
+    if (target === undefined) return [];
+    const hostId = sessionId.split('/')[0];
+    if (this.browserTabsUnsupportedHosts.has(hostId) || !this.hostOnline(hostId)) {
+      return this.browserTabsBySession[sessionId] ?? [];
+    }
+    try {
+      const update = await target.client.call(target.client.wire.browserTabs(target.id));
+      const tabs = update.browserTabs ?? [];
+      this.browserTabsBySession = recordSet(this.browserTabsBySession, sessionId, tabs);
+      return tabs;
+    } catch (error) {
+      if (error instanceof HostCallError && error.code === 'unknown_method') {
+        this.browserTabsUnsupportedHosts.add(hostId);
+      }
+      return this.browserTabsBySession[sessionId] ?? [];
+    }
   }
 
   subSessionIndex(): SubSessionIndex {
@@ -890,19 +3082,92 @@ export class AppStore {
     return client;
   }
 
+  private botScreensFor(hostId: string): BotScreens {
+    const existing = this.botScreensByHost.get(hostId);
+    if (existing !== undefined) return existing;
+    const transport: BotShowTransport = {
+      showBot: async (botId: string | null, chatSessionId?: string): Promise<void> => {
+        const client = this.clients.get(hostId);
+        if (!client || !this.hostOnline(hostId)) throw new Error('Host is offline');
+        try {
+          await client.call(client.wire.showBot(botId, chatSessionId));
+        } catch (error) {
+          if (this.isMethodUnavailable(error as Error)) return;
+          throw error instanceof Error ? error : new Error(String(error));
+        }
+      },
+    };
+    const screens = new BotScreens(transport);
+    if (this.hostOnline(hostId)) {
+      screens.reconnected();
+    }
+    this.botScreensByHost.set(hostId, screens);
+    return screens;
+  }
+
+  botAppear(hostId: string, screenId: string, botId: string, chatSessionId?: string): void {
+    if (this.hostOnline(hostId)) {
+      this.clearBotUnreadOptimistically(hostId, botId);
+    }
+    this.botScreensFor(hostId).appear(screenId, botId, chatSessionId);
+  }
+
+  botDisappear(hostId: string, screenId: string): void {
+    this.botScreensByHost.get(hostId)?.disappear(screenId);
+  }
+
+  isBotShowing(hostId: string, botId: string): boolean {
+    return this.botScreensByHost.get(hostId)?.isShowing(botId) === true;
+  }
+
+  async flushBotScreens(hostId: string): Promise<void> {
+    const screens = this.botScreensByHost.get(hostId);
+    if (screens !== undefined) {
+      await screens.flush();
+    }
+  }
+
+  private normalizeVisibleBot(bot: BotView): BotView {
+    if (this.hostOnline(bot.hostId) && this.isBotShowing(bot.hostId, bot.id) && bot.unread === true) {
+      return withBotUnread(bot, false);
+    }
+    return bot;
+  }
+
+  private clearBotUnreadOptimistically(hostId: string, botId: string): void {
+    const idx = this.bots.findIndex((b: BotView): boolean => b.hostId === hostId && b.id === botId);
+    if (idx < 0 || this.bots[idx].unread !== true) return;
+    const next = this.bots.slice();
+    next[idx] = withBotUnread(next[idx], false);
+    this.bots = next;
+    this.saveListsToCache(hostId);
+  }
+
+  private clearUnreadForVisibleBots(hostId: string): void {
+    if (!this.hostOnline(hostId)) return;
+    const screens = this.botScreensByHost.get(hostId);
+    if (screens === undefined) return;
+    const shown = screens.shownBotIds();
+    shown.forEach((botId: string): void => {
+      this.clearBotUnreadOptimistically(hostId, botId);
+    });
+  }
+
   private upsertBot(bot: BotView): void {
     if (hostBotsShowOrigamiSupport([bot])) {
       this.clearLegacyBotAvatarHost(bot.hostId);
     }
-    const filtered = this.bots.filter((b: BotView): boolean => !(b.hostId === bot.hostId && b.id === bot.id));
-    this.bots = sortBotsHomeOrder(filtered.concat([bot]));
-    this.saveListsToCache(bot.hostId);
+    const normalized = this.normalizeVisibleBot(bot);
+    const filtered = this.bots.filter((b: BotView): boolean => !(b.hostId === normalized.hostId && b.id === normalized.id));
+    this.bots = sortBotsHomeOrder(filtered.concat([normalized]));
+    this.saveListsToCache(normalized.hostId);
   }
 
   private removeBotLocal(hostId: string, botId: string): void {
     this.bots = this.bots.filter((b: BotView): boolean => !(b.hostId === hostId && b.id === botId));
     this.botRequests = this.botRequests.filter((r: BotRequest): boolean => !(r.hostId === hostId && r.botId === botId));
     const avatarKey = `${hostId}/${botId}`;
+    this.botMemoryProposalsByKey = recordDropKey(this.botMemoryProposalsByKey, avatarKey);
     if (this.botAvatars[avatarKey] !== undefined) {
       const nextAvatars: Record<string, string> = {};
       for (const k of Object.keys(this.botAvatars)) {
@@ -917,6 +3182,15 @@ export class AppStore {
     const filtered = this.botRequests.filter((r: BotRequest): boolean => !(r.hostId === req.hostId && r.id === req.id));
     this.botRequests = filtered.concat([req]).sort((a: BotRequest, b: BotRequest): number => b.updatedAt - a.updatedAt);
     this.saveListsToCache(req.hostId);
+  }
+
+  private upsertBotRequests(hostId: string, updated: BotRequest[]): void {
+    if (updated.length === 0) return;
+    const ids = new Set<string>();
+    for (let i = 0; i < updated.length; i++) ids.add(updated[i].id);
+    const filtered = this.botRequests.filter((r: BotRequest): boolean => !(r.hostId === hostId && ids.has(r.id)));
+    this.botRequests = filtered.concat(updated).sort((a: BotRequest, b: BotRequest): number => b.updatedAt - a.updatedAt);
+    this.saveListsToCache(hostId);
   }
 
   private upsertBotChannel(channel: BotChannelView): void {
@@ -945,7 +3219,8 @@ export class AppStore {
             if (hostBotsShowOrigamiSupport(list.bots)) {
               this.clearLegacyBotAvatarHost(id);
             }
-            this.bots = sortBotsHomeOrder(this.bots.filter((b: BotView): boolean => b.hostId !== id).concat(list.bots));
+            const normalizedBots = list.bots.map((b: BotView): BotView => this.normalizeVisibleBot(b));
+            this.bots = sortBotsHomeOrder(this.bots.filter((b: BotView): boolean => b.hostId !== id).concat(normalizedBots));
             this.botRequests = this.botRequests.filter((r: BotRequest): boolean => r.hostId !== id)
               .concat(list.requests)
               .sort((a: BotRequest, b: BotRequest): number => b.updatedAt - a.updatedAt);
@@ -1070,14 +3345,18 @@ export class AppStore {
       agentId: draft.agentId,
       model: draft.model,
       effort: draft.effort,
+      grants: draft.grants,
       authorizedHosts: draft.authorizedHosts,
       unassignedTargetPolicy: draft.unassignedTargetPolicy,
       targetMode: draft.targetMode,
       targets: draft.targets,
       scope: draft.scope,
+      ownerPermissionMode: draft.ownerPermissionMode,
       limits: draft.limits,
       channels: draft.channels,
       roleMarkdown: draft.roleMarkdown,
+      createdBy: draft.createdBy,
+      chatLevel: draft.chatLevel,
     };
   }
 
@@ -1093,15 +3372,20 @@ export class AppStore {
       effort: changes.effort,
       clearModel: changes.clearModel,
       clearEffort: changes.clearEffort,
+      grants: changes.grants,
       authorizedHosts: changes.authorizedHosts,
       unassignedTargetPolicy: changes.unassignedTargetPolicy,
       targetMode: changes.targetMode,
       targets: changes.targets,
       scope: changes.scope,
+      ownerPermissionMode: changes.ownerPermissionMode,
       limits: changes.limits,
       channels: changes.channels,
       roleMarkdown: changes.roleMarkdown,
       paused: changes.paused,
+      chatLevel: changes.chatLevel,
+      notify: changes.notify,
+      collab: changes.collab,
     };
   }
 
@@ -1217,10 +3501,569 @@ export class AppStore {
     entryId: string,
     decision: BotChangeDecision,
     keepSessions?: boolean,
+    createdBotId?: string,
   ): Promise<void> {
     const target = this.target(fullSessionId);
     if (target === undefined) throw new Error('Host is offline');
-    await target.client.call(target.client.wire.answerBotChange(target.id, entryId, decision, keepSessions));
+    await target.client.call(
+      target.client.wire.answerBotChange(target.id, entryId, decision, keepSessions, createdBotId),
+    );
+  }
+
+  async answerBotTargetAccess(
+    fullSessionId: string,
+    entryId: string,
+    decision: BotTargetAccessDecision,
+    projectMode?: BotHostProjectMode,
+    projectPaths?: string[],
+    level?: BotGrantLevel,
+  ): Promise<void> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) throw new Error('Host is offline');
+    await target.client.call(
+      target.client.wire.answerBotTargetAccess(target.id, entryId, decision, projectMode, projectPaths, level),
+    );
+  }
+
+  async answerBotSshAccess(
+    fullSessionId: string,
+    entryId: string,
+    decision: BotSshAccessDecision,
+    level?: BotSshGrantLevel,
+  ): Promise<void> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) throw new Error('Host is offline');
+    await target.client.call(
+      target.client.wire.answerBotSshAccess(target.id, entryId, decision, level),
+    );
+  }
+
+  /** 审批普通会话的托管 SSH 访问申请（卡片 1）。 */
+  async answerSshAccess(
+    fullSessionId: string,
+    entryId: string,
+    decision: SshAccessDecision,
+    durationMinutes?: SshLeaseDurationMinutes,
+  ): Promise<void> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) throw new Error('Host is offline');
+    await target.client.call(
+      target.client.wire.answerSshAccess(target.id, entryId, decision, durationMinutes),
+    );
+  }
+
+  /** 审批普通会话的托管 SSH 命令执行请求（卡片 2）。 */
+  async answerSshExec(
+    fullSessionId: string,
+    entryId: string,
+    decision: SshExecDecision,
+    canary?: boolean,
+    canaryAlias?: string,
+  ): Promise<void> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) throw new Error('Host is offline');
+    await target.client.call(
+      target.client.wire.answerSshExec(target.id, entryId, decision, canary, canaryAlias),
+    );
+  }
+
+  /** 审批普通会话的托管 SSH 试跑后全量发布确认（卡片 3）。 */
+  async answerSshRollout(
+    fullSessionId: string,
+    entryId: string,
+    decision: SshRolloutDecision,
+  ): Promise<void> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) throw new Error('Host is offline');
+    await target.client.call(
+      target.client.wire.answerSshRollout(target.id, entryId, decision),
+    );
+  }
+
+  /** 返回指定主机当前缓存的活跃 SSH 租约列表。 */
+  sshLeasesForHost(hostId: string): SshAccessLease[] {
+    return this.sshLeasesByHost[hostId] ?? [];
+  }
+
+  /** 判断指定主机上的某个 SSH 租约是否仍处于活跃状态。 */
+  isSshLeaseActive(hostId: string, leaseId: string | undefined): boolean {
+    if (hostId.length === 0 || leaseId === undefined || leaseId.length === 0) return false;
+    return sshLeaseIsActive(this.sshLeasesByHost[hostId] ?? [], leaseId);
+  }
+
+  /** 按需拉取指定主机的活跃 SSH 租约列表（仅在尚未拉取且主机在线时触发一次）。 */
+  ensureSshLeasesLoaded(hostId: string): void {
+    if (hostId.length === 0) return;
+    if (this.sshLeasesLoadedHosts.has(hostId) || this.sshLeasesInFlight.has(hostId)) return;
+    if (!this.hostOnline(hostId)) return;
+    void this.refreshSshLeases(hostId);
+  }
+
+  /** 主动向主机查询活跃 SSH 租约列表；未传 `sessionId` 时刷新该主机全量租约缓存。 */
+  async refreshSshLeases(hostId: string, sessionId?: string): Promise<SshAccessLease[]> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) {
+      return this.sshLeasesForHost(hostId);
+    }
+    const trackAll = sessionId === undefined || sessionId.length === 0;
+    if (trackAll) {
+      if (this.sshLeasesInFlight.has(hostId)) return this.sshLeasesForHost(hostId);
+      this.sshLeasesInFlight.add(hostId);
+    }
+    try {
+      const res = await client.call(client.wire.listSshLeases(sessionId));
+      const leases = res.sshLeases ?? [];
+      if (trackAll && this.clients.get(hostId) === client) {
+        this.sshLeasesByHost = recordSet(this.sshLeasesByHost, hostId, leases);
+        this.sshLeasesLoadedHosts.add(hostId);
+      }
+      return leases;
+    } catch (error) {
+      if (trackAll && this.isMethodUnavailable(error as Error)) {
+        this.sshLeasesLoadedHosts.add(hostId);
+      }
+      return this.sshLeasesForHost(hostId);
+    } finally {
+      if (trackAll) this.sshLeasesInFlight.delete(hostId);
+    }
+  }
+
+  /** 撤销单条或全部活跃 SSH 租约，并立即同步本地缓存状态。 */
+  async revokeSshLease(hostId: string, leaseId?: string, all?: boolean): Promise<number> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) {
+      throw new Error('Host is offline');
+    }
+    const res = await client.call(client.wire.revokeSshLease(leaseId, all));
+    if (all === true) {
+      this.sshLeasesByHost = recordSet(this.sshLeasesByHost, hostId, []);
+    } else if (leaseId !== undefined && leaseId.length > 0) {
+      const current = this.sshLeasesByHost[hostId] ?? [];
+      const next = current.filter((item: SshAccessLease): boolean => item.id !== leaseId);
+      this.sshLeasesByHost = recordSet(this.sshLeasesByHost, hostId, next);
+    }
+    return res.sshRevokedCount ?? 0;
+  }
+
+  // MARK: Bots v2 Lifecycle, Multi-chat, Tasks, Delivery, Space, Channels, Webhooks, SSH & Memory
+
+  async getBot(hostId: string, botId: string): Promise<BotView | null> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.getBot(botId));
+    if (res.botChanged === undefined) return null;
+    this.upsertBot(res.botChanged);
+    return this.normalizeVisibleBot(res.botChanged);
+  }
+
+  async exportBot(hostId: string, botId: string): Promise<BotExportResult> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.exportBot(botId));
+    if (res.botExport === undefined) throw new Error('Missing bot export archive');
+    return res.botExport;
+  }
+
+  async moveBotHome(hostId: string, botId: string, targetHostId: string): Promise<void> {
+    const client = this.requireBotClient(hostId);
+    await client.call(client.wire.moveBotHome(botId, targetHostId));
+    this.removeBotLocal(hostId, botId);
+  }
+
+  async dismissIdleBots(hostId: string, botIds: string[]): Promise<number> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.dismissIdleBots(botIds));
+    void this.refreshBots(hostId);
+    return res.botDismissedIdleCount ?? 0;
+  }
+
+  async uploadBotAvatar(
+    hostId: string,
+    botId: string,
+    mimeType: string,
+    dataBase64: string,
+    crop?: BotAvatarCrop,
+  ): Promise<BotView> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.uploadBotAvatar(botId, mimeType, dataBase64, crop));
+    if (res.botChanged === undefined) throw new Error('Missing bot in host response');
+    const avatarKey = `${hostId}/${botId}`;
+    this.botAvatars = recordDropKey(this.botAvatars, avatarKey);
+    this.upsertBot(res.botChanged);
+    return res.botChanged;
+  }
+
+  async checkBotFolder(hostId: string, targetHostId: string | null, path: string): Promise<BotCheckFolderResult> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.checkBotFolder(targetHostId, path));
+    if (res.botCheckFolder !== undefined) return res.botCheckFolder;
+    const denied: BotCheckFolderDenied = {
+      ok: false,
+      code: 'check_failed',
+      reason: 'Missing folder check result',
+    };
+    return denied;
+  }
+
+  sshServersForHost(hostId: string): ManagedSshServer[] {
+    return this.sshServersByHost[hostId] ?? [];
+  }
+
+  async getSshVault(hostId: string): Promise<SshVaultSnapshot> {
+    const client = this.requireBotClient(hostId);
+    try {
+      const res = await client.call(client.wire.getSshVault());
+      const snapshot = res.sshVaultSnapshot ?? emptySshVaultSnapshot();
+      this.sshServersByHost = recordSet(this.sshServersByHost, hostId, activeSshServers(snapshot));
+      return snapshot;
+    } catch (error) {
+      if (this.isMethodUnavailable(error as Error)) return emptySshVaultSnapshot();
+      throw error instanceof Error ? error : new Error('Failed to load SSH vault');
+    }
+  }
+
+  async refreshSshServers(hostId: string): Promise<ManagedSshServer[]> {
+    const client = this.clients.get(hostId);
+    if (!client || !this.hostOnline(hostId)) return this.sshServersForHost(hostId);
+    try {
+      const snapshot = await this.getSshVault(hostId);
+      return activeSshServers(snapshot);
+    } catch {
+      return this.sshServersForHost(hostId);
+    }
+  }
+
+  async newBotChat(hostId: string, botId: string): Promise<BotNewChatResult> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.newBotChat(botId));
+    if (res.botNewChat === undefined) throw new Error('Missing newChat response');
+    this.upsertBot(res.botNewChat.bot);
+    return res.botNewChat;
+  }
+
+  async sendBotChat(
+    hostId: string,
+    botId: string,
+    chatId: string,
+    textValue: string,
+    attachments: AttachmentRecord[] = [],
+    start?: BotChatStart,
+    refs: ContentRefItem[] = [],
+  ): Promise<BotSendMainResult> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.sendBotChat(botId, chatId, textValue, attachments, start, refs));
+    if (res.botSendMain === undefined) throw new Error('Missing sendChat response');
+    this.upsertBot(res.botSendMain.bot);
+    return res.botSendMain;
+  }
+
+  async archiveBotChat(hostId: string, botId: string, chatId: string): Promise<BotView> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.archiveBotChat(botId, chatId));
+    if (res.botChanged === undefined) throw new Error('Missing bot in host response');
+    this.upsertBot(res.botChanged);
+    return res.botChanged;
+  }
+
+  async restoreBotChat(hostId: string, botId: string, chatId: string): Promise<BotView> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.restoreBotChat(botId, chatId));
+    if (res.botChanged === undefined) throw new Error('Missing bot in host response');
+    this.upsertBot(res.botChanged);
+    return res.botChanged;
+  }
+
+  async deleteBotChat(hostId: string, botId: string, chatId: string): Promise<BotView> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.deleteBotChat(botId, chatId));
+    if (res.botChanged === undefined) throw new Error('Missing bot in host response');
+    this.upsertBot(res.botChanged);
+    return res.botChanged;
+  }
+
+  async renameBotChat(hostId: string, botId: string, chatId: string, title: string): Promise<BotView> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.renameBotChat(botId, chatId, title));
+    if (res.botChanged === undefined) throw new Error('Missing bot in host response');
+    this.upsertBot(res.botChanged);
+    return res.botChanged;
+  }
+
+  async setBotDefaultChat(hostId: string, botId: string, chatId: string): Promise<BotView> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.setBotDefaultChat(botId, chatId));
+    if (res.botChanged === undefined) throw new Error('Missing bot in host response');
+    this.upsertBot(res.botChanged);
+    return res.botChanged;
+  }
+
+  async setBotChatLevel(hostId: string, botId: string, chatId: string, level: BotGrantLevel): Promise<BotView> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.setBotChatLevel(botId, chatId, level));
+    if (res.botChanged === undefined) throw new Error('Missing bot in host response');
+    this.upsertBot(res.botChanged);
+    return res.botChanged;
+  }
+
+  async botDeliveryAction(hostId: string, requestId: string, action: BotDeliveryAction): Promise<BotRequest> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.botDeliveryAction(requestId, action));
+    if (res.botRequest === undefined) throw new Error('Missing request in deliveryAction response');
+    this.upsertBotRequest(res.botRequest);
+    return res.botRequest;
+  }
+
+  async moveBotRequest(hostId: string, requestId: string, targetHostId: string | null): Promise<BotRequest> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.moveBotRequest(requestId, targetHostId));
+    if (res.botRequest === undefined) throw new Error('Missing request in moveRequest response');
+    this.upsertBotRequest(res.botRequest);
+    return res.botRequest;
+  }
+
+  async moveBotRequestToFront(hostId: string, requestId: string): Promise<BotRequest> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.moveBotRequestToFront(requestId));
+    if (res.botRequest === undefined) throw new Error('Missing request in moveToFront response');
+    this.upsertBotRequest(res.botRequest);
+    return res.botRequest;
+  }
+
+  async archiveBotRequests(hostId: string, requestIds: string[]): Promise<BotRequest[]> {
+    if (requestIds.length === 0) return [];
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.archiveBotRequests(requestIds));
+    const updated = res.botRequests ?? [];
+    this.upsertBotRequests(hostId, updated);
+    return updated;
+  }
+
+  async unarchiveBotRequests(hostId: string, requestIds: string[]): Promise<BotRequest[]> {
+    if (requestIds.length === 0) return [];
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.unarchiveBotRequests(requestIds));
+    const updated = res.botRequests ?? [];
+    this.upsertBotRequests(hostId, updated);
+    return updated;
+  }
+
+  async copyBotWorkAsMySession(hostId: string, sessionId: string): Promise<BotCopiedSessionResult> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.copyBotWorkAsMySession(sessionId));
+    if (res.botCopiedSession === undefined) throw new Error('Missing copied session response');
+    return res.botCopiedSession;
+  }
+
+  async botSpaceList(hostId: string, botId: string): Promise<BotSpaceList> {
+    const client = this.requireBotClient(hostId);
+    try {
+      const res = await client.call(client.wire.botSpaceList(botId));
+      return res.botSpaceList ?? emptyBotSpaceList(botId);
+    } catch (error) {
+      if (this.isMethodUnavailable(error as Error)) {
+        const legacy = await this.botWorkspaceList(hostId, botId);
+        return {
+          botId: legacy.botId,
+          displayPath: legacy.displayPath,
+          totalBytes: legacy.totalBytes,
+          notes: legacy.entries,
+          inbox: [],
+          temp: [],
+        };
+      }
+      throw error instanceof Error ? error : new Error('Bot space request failed');
+    }
+  }
+
+  async botSpaceAdd(hostId: string, botId: string, name: string, bytes: Uint8Array): Promise<BotWorkspaceEntry> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.botSpaceAdd(botId, name), bytes);
+    if (res.botSpaceEntry === undefined) throw new Error('Missing space entry in response');
+    return res.botSpaceEntry;
+  }
+
+  botMemoryProposalsFor(hostId: string, botId: string): BotMemoryProposal[] {
+    return this.botMemoryProposalsByKey[`${hostId}/${botId}`] ?? [];
+  }
+
+  async botMemoryProposals(hostId: string, botId: string): Promise<BotMemoryProposal[]> {
+    const client = this.requireBotClient(hostId);
+    try {
+      const res = await client.call(client.wire.botMemoryProposals(botId));
+      const proposals = res.botMemoryProposals?.proposals ?? [];
+      this.botMemoryProposalsByKey = recordSet(this.botMemoryProposalsByKey, `${hostId}/${botId}`, proposals);
+      return proposals;
+    } catch (error) {
+      if (this.isMethodUnavailable(error as Error)) return [];
+      throw error instanceof Error ? error : new Error('Memory proposals request failed');
+    }
+  }
+
+  async answerBotMemoryProposal(
+    hostId: string,
+    botId: string,
+    sessionId: string,
+    entryId: string,
+    remember: boolean,
+  ): Promise<void> {
+    const client = this.requireBotClient(hostId);
+    await client.call(client.wire.answerBotMemoryProposal(botId, sessionId, entryId, remember));
+    const key = `${hostId}/${botId}`;
+    const current = this.botMemoryProposalsByKey[key];
+    if (current !== undefined) {
+      const filtered = current.filter((p: BotMemoryProposal): boolean =>
+        !(p.sessionId === sessionId && p.entryId === entryId));
+      this.botMemoryProposalsByKey = recordSet(this.botMemoryProposalsByKey, key, filtered);
+    }
+  }
+
+  async memoryOverview(hostId: string): Promise<MemoryOverview> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.memoryOverview());
+    if (res.memoryOverview !== undefined) return res.memoryOverview;
+    const empty: MemoryOverview = { enabled: false, global: [], projects: [], importable: 0 };
+    return empty;
+  }
+
+  async listMemory(hostId: string, scope: MemoryScope): Promise<MemoryEntry[]> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.listMemory(scope));
+    return res.memoryEntries ?? [];
+  }
+
+  async saveMemory(hostId: string, scope: MemoryScope, id: string | null, draft: MemoryDraft): Promise<MemoryEntry> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.saveMemory(scope, id, draft));
+    if (res.memoryEntry === undefined) throw new Error('Missing memory entry in response');
+    return res.memoryEntry;
+  }
+
+  async removeMemory(hostId: string, scope: MemoryScope, id: string): Promise<void> {
+    const client = this.requireBotClient(hostId);
+    await client.call(client.wire.removeMemory(scope, id));
+  }
+
+  async moveMemoryToGlobal(hostId: string, project: string, id: string): Promise<MemoryEntry> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.moveMemoryToGlobal(project, id));
+    if (res.memoryEntry === undefined) throw new Error('Missing memory entry in response');
+    return res.memoryEntry;
+  }
+
+  async setMemoryEnabled(hostId: string, enabled: boolean): Promise<void> {
+    const client = this.requireBotClient(hostId);
+    await client.call(client.wire.setMemoryEnabled(enabled));
+  }
+
+  async memoryImportScan(hostId: string): Promise<MemoryImportScan> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.memoryImportScan());
+    if (res.memoryImportScan !== undefined) return res.memoryImportScan;
+    const empty: MemoryImportScan = { sources: [] };
+    return empty;
+  }
+
+  async importMemory(
+    hostId: string,
+    sources: MemoryImportSource[],
+    globalKeys: string[],
+  ): Promise<MemoryImportResult> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.importMemory(sources, globalKeys));
+    if (res.memoryImportResult !== undefined) return res.memoryImportResult;
+    const empty: MemoryImportResult = { imported: 0, skipped: 0, global: 0 };
+    return empty;
+  }
+
+  async connectBotChannel(
+    hostId: string,
+    botId: string,
+    channelKey: string,
+    credentials: Record<string, string>,
+  ): Promise<BotView> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.connectBotChannel(botId, channelKey, credentials));
+    if (res.botChanged === undefined) throw new Error('Missing bot in response');
+    this.upsertBot(res.botChanged);
+    return res.botChanged;
+  }
+
+  async disconnectBotChannel(hostId: string, botId: string, channelKey: string): Promise<BotView> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.disconnectBotChannel(botId, channelKey));
+    if (res.botChanged === undefined) throw new Error('Missing bot in response');
+    this.upsertBot(res.botChanged);
+    return res.botChanged;
+  }
+
+  async unbindBotChannelOwner(hostId: string, botId: string, channelKey: string, ownerId: string): Promise<void> {
+    const client = this.requireBotClient(hostId);
+    await client.call(client.wire.unbindBotChannelOwner(botId, channelKey, ownerId));
+  }
+
+  async answerBotChannelGroup(
+    hostId: string,
+    botId: string,
+    channelKey: string,
+    chatId: string,
+    join: boolean,
+  ): Promise<void> {
+    const client = this.requireBotClient(hostId);
+    await client.call(client.wire.answerBotChannelGroup(botId, channelKey, chatId, join));
+  }
+
+  async removeBotChannelGroup(hostId: string, botId: string, channelKey: string, chatId: string): Promise<void> {
+    const client = this.requireBotClient(hostId);
+    await client.call(client.wire.removeBotChannelGroup(botId, channelKey, chatId));
+  }
+
+  async answerBotChannelReply(
+    hostId: string,
+    botId: string,
+    replyId: string,
+    sendToChannel: boolean,
+    replyText?: string,
+  ): Promise<BotView> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.answerBotChannelReply(botId, replyId, sendToChannel, replyText));
+    if (res.botChanged === undefined) throw new Error('Missing bot in response');
+    this.upsertBot(res.botChanged);
+    return res.botChanged;
+  }
+
+  async createBotWebhook(hostId: string, botId: string, webhook: BotWebhookInput): Promise<BotWebhookSecretResult> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.createBotWebhook(botId, webhook));
+    if (res.botWebhookSecret === undefined) throw new Error('Missing webhook secret response');
+    this.upsertBot(res.botWebhookSecret.bot);
+    return res.botWebhookSecret;
+  }
+
+  async updateBotWebhook(
+    hostId: string,
+    botId: string,
+    webhookId: string,
+    changes: BotWebhookInput,
+  ): Promise<BotView> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.updateBotWebhook(botId, webhookId, changes));
+    if (res.botChanged === undefined) throw new Error('Missing bot in response');
+    this.upsertBot(res.botChanged);
+    return res.botChanged;
+  }
+
+  async rotateBotWebhook(hostId: string, botId: string, webhookId: string): Promise<BotWebhookSecretResult> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.rotateBotWebhook(botId, webhookId));
+    if (res.botWebhookSecret === undefined) throw new Error('Missing webhook secret response');
+    this.upsertBot(res.botWebhookSecret.bot);
+    return res.botWebhookSecret;
+  }
+
+  async removeBotWebhook(hostId: string, botId: string, webhookId: string): Promise<BotView> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.removeBotWebhook(botId, webhookId));
+    if (res.botChanged === undefined) throw new Error('Missing bot in response');
+    this.upsertBot(res.botChanged);
+    return res.botChanged;
   }
 
   async botWorkspaceList(hostId: string, botId: string, path?: string): Promise<BotWorkspaceList> {
@@ -1281,19 +4124,19 @@ export class AppStore {
     return res.botChanged;
   }
 
-  async testBotChannel(hostId: string, channelKey: string): Promise<BotChannelTestResult> {
+  async testBotChannel(hostId: string, channelKey: string, botId?: string): Promise<BotChannelTestResult> {
     const client = this.requireBotClient(hostId);
-    const res = await client.call(client.wire.testBotChannel(channelKey));
+    const res = await client.call(client.wire.testBotChannel(channelKey, botId));
     return res.botChannelTest ?? { ok: false, error: 'Missing test result' };
   }
 
-  async startBotChannelPairing(hostId: string, channelKey: string): Promise<BotPairingCode> {
+  async startBotChannelPairing(hostId: string, channelKey: string, botId?: string): Promise<BotPairingCode> {
     const client = this.requireBotClient(hostId);
-    const res = await client.call(client.wire.startBotChannelPairing(channelKey));
+    const res = await client.call(client.wire.startBotChannelPairing(channelKey, botId));
     if (res.botPairingCode === undefined) throw new Error('Missing pairing code');
     const existing = this.botChannels.find((c: BotChannelView): boolean =>
       c.hostId === hostId && c.channelKey === channelKey);
-    if (existing !== undefined) {
+    if (existing !== undefined && botId === undefined) {
       const updated: BotChannelView = {
         hostId: existing.hostId,
         channelKey: existing.channelKey,
@@ -1313,6 +4156,9 @@ export class AppStore {
         detail: existing.detail,
         connectedAt: existing.connectedAt,
         pairingCode: res.botPairingCode,
+        mode: existing.mode,
+        connection: existing.connection,
+        connections: existing.connections,
       };
       this.upsertBotChannel(updated);
     }
@@ -1444,6 +4290,11 @@ export class AppStore {
         return this.taskSessions[i];
       }
     }
+    for (let i = 0; i < this.archivedSessions.length; i++) {
+      if (this.archivedSessions[i].id === sessionId) {
+        return this.archivedSessions[i];
+      }
+    }
     return undefined;
   }
 
@@ -1499,9 +4350,17 @@ export class AppStore {
 
   private syncActiveThread(id: string): void {
     const thread = this.getThread(id);
-    if (this.activeThread.entries !== thread.entries || this.activeThread.sessionId !== id) {
+    const runState = resolveTurnRunState(thread.status, thread.waitingBackground);
+    if (this.activeThread.entries !== thread.entries ||
+      this.activeThread.sessionId !== id ||
+      this.activeRunState !== runState) {
+      this.activeRunState = runState;
       this.toolTimes.update(id, thread.entries, Date.now());
-      this.conversation = this.conversationBuilder.build(thread.entries);
+      this.conversation = this.conversationBuilder.build(thread.entries, runState);
+      if (threadHasGrantedSshLease(thread.entries)) {
+        const slash = id.indexOf('/');
+        if (slash > 0) this.ensureSshLeasesLoaded(id.substring(0, slash));
+      }
     }
     const overrides = this.configOverrides.get(id);
     if (overrides === undefined) {
@@ -2120,11 +4979,16 @@ export class AppStore {
     }
   }
 
-  async sendMessage(sessionId: string, text: string, action: 'send' | 'now' | 'deny' = 'send'): Promise<boolean> {
+  async sendMessage(
+    sessionId: string,
+    text: string,
+    action: 'send' | 'now' | 'deny' = 'send',
+    refs: ContentRefItem[] = [],
+  ): Promise<boolean> {
     const trimmed = text.trim();
     const box = this.attachmentDrafts.get(sessionId);
     const attachments = box?.records() ?? [];
-    if ((trimmed.length === 0 && attachments.length === 0) || box?.ready === false || !this.canSend(sessionId)) {
+    if ((trimmed.length === 0 && attachments.length === 0 && refs.length === 0) || box?.ready === false || !this.canSend(sessionId)) {
       return false;
     }
     const target = this.target(sessionId);
@@ -2161,11 +5025,11 @@ export class AppStore {
         if (option.takesNote && attachments.length === 0) return true;
       }
       if (running || action !== 'send') {
-        const update = await client.call(wire.queueText(target.id, trimmed, attachments));
+        const update = await client.call(wire.queueText(target.id, trimmed, attachments, refs));
         accepted = true;
         if (action !== 'send' && update.ack?.itemId) await this.sendNow(sessionId, target, update.ack.itemId);
       } else {
-        await client.call(wire.sendText(target.id, trimmed, attachments));
+        await client.call(wire.sendText(target.id, trimmed, attachments, refs));
       }
       return true;
     } catch (error) {
@@ -2194,6 +5058,10 @@ export class AppStore {
   isLive(id: string): boolean {
     const host = this.hosts.find((host: HostSummary): boolean => host.id === this.findSession(id)?.hostId);
     return this.signal(host) === 'connected' && this.readySession === id;
+  }
+
+  hostSignal(host?: HostSummary): HostSignal {
+    return this.signal(host);
   }
 
   private signal(host?: HostSummary): HostSignal {
@@ -2328,6 +5196,13 @@ export class AppStore {
     this.preferSent.clear();
     relayRegions.accountChanged();
     for (const link of this.connections.values()) link.accountChanged();
+    if (account !== undefined && account.length > 0) {
+      for (let i = 0; i < this.hosts.length; i++) {
+        if (this.hostOnline(this.hosts[i].id)) {
+          void this.attachDaemonAccountIfNeeded(this.hosts[i].id);
+        }
+      }
+    }
     void this.refreshDevices();
   }
 
@@ -2351,6 +5226,14 @@ export class AppStore {
     this.sessionDevicesByHost = {};
     this.remoteAccessStatusByHost = {};
     this.remoteAccessSettingsByHost = {};
+    this.cloudEnabledByHost = {};
+    this.promptSuggestionsByHost = {};
+    this.starStateByHost = {};
+    this.browserTabsBySession = {};
+    this.pluginRefsByHost = {};
+    this.browserTabsUnsupportedHosts.clear();
+    this.accountAttachAttempted.clear();
+    this.accountAttachInFlight.clear();
     this.remoteAccessRevision++;
     this.hostDeviceIds.clear();
     this.gitPanelWatches.clear();
@@ -2371,6 +5254,9 @@ export class AppStore {
       savedAt: Date.now(),
       sessions: this.sessions.filter((s: SessionSummary): boolean => s.hostId === hostId),
       subSessions: this.subSessions.filter((s: SessionSummary): boolean => s.hostId === hostId),
+      archivedSessions: this.archivedSessions.filter((s: SessionSummary): boolean => s.hostId === hostId),
+      projects: this.hostProjectsByHost[hostId] ?? [],
+      noProject: this.noProjectByHost[hostId],
       tasks: this.tasks.filter((t: TaskSummary): boolean => t.hostId === hostId),
       taskSessions: this.taskSessions.filter((s: SessionSummary): boolean => s.hostId === hostId),
       artifacts: this.artifacts.filter(a => a.hostId === hostId),
@@ -2412,6 +5298,18 @@ export class AppStore {
     if (update.agents !== undefined) {
       this.hostAgentsByHost = recordSet(this.hostAgentsByHost, hostId, update.agents);
     }
+    if (update.projects !== undefined) {
+      this.hostProjectsByHost = recordSet(this.hostProjectsByHost, hostId, update.projects);
+      this.projectsLoadedHosts = recordSet(this.projectsLoadedHosts, hostId, true);
+      this.saveListsToCache(hostId);
+    }
+    if (update.updatedProject !== undefined) {
+      this.upsertHostProject(hostId, update.updatedProject);
+    }
+    if (update.noProject !== undefined) {
+      this.noProjectByHost = recordSet(this.noProjectByHost, hostId, update.noProject);
+      this.saveListsToCache(hostId);
+    }
     if (update.workflowSuggestion !== undefined) {
       this.upsertWorkflowSuggestion(hostId, update.workflowSuggestion);
     }
@@ -2424,9 +5322,37 @@ export class AppStore {
     if (update.settingsChanged !== undefined) {
       this.applyRemoteSettingsRaw(hostId, update.settingsChanged);
     }
+    if (update.cloudEnabled !== undefined) {
+      this.setHostCloudEnabled(hostId, update.cloudEnabled);
+    }
+    if (update.promptSuggestions !== undefined) {
+      this.promptSuggestionsByHost = recordSet(this.promptSuggestionsByHost, hostId, update.promptSuggestions);
+    }
+    if (update.starState !== undefined) {
+      this.applyStarState(hostId, update.starState);
+    }
+    if (update.browserTabsEvent !== undefined) {
+      const qualifiedId = hostId + '/' + update.browserTabsEvent.sessionId;
+      this.browserTabsBySession = recordSet(this.browserTabsBySession, qualifiedId, update.browserTabsEvent.tabs);
+    }
     if (update.botChanged !== undefined) this.upsertBot(update.botChanged);
     if (update.botRemovedId !== undefined) this.removeBotLocal(hostId, update.botRemovedId);
     if (update.botRequest !== undefined) this.upsertBotRequest(update.botRequest);
+    if (update.botRequests !== undefined) this.upsertBotRequests(hostId, update.botRequests);
+    if (update.botMemoryProposals !== undefined) {
+      const key = `${hostId}/${update.botMemoryProposals.botId}`;
+      this.botMemoryProposalsByKey = recordSet(this.botMemoryProposalsByKey, key, update.botMemoryProposals.proposals);
+    }
+    if (update.botTargetsChanged === true) {
+      void this.refreshBotTargets(hostId);
+    }
+    if (update.sshVaultSnapshot !== undefined) {
+      this.sshServersByHost = recordSet(this.sshServersByHost, hostId, activeSshServers(update.sshVaultSnapshot));
+    }
+    if (update.sshLeases !== undefined) {
+      this.sshLeasesByHost = recordSet(this.sshLeasesByHost, hostId, update.sshLeases);
+      this.sshLeasesLoadedHosts.add(hostId);
+    }
     if (update.botChannels !== undefined) {
       this.botChannels = this.botChannels.filter((c: BotChannelView): boolean => c.hostId !== hostId)
         .concat(update.botChannels);
@@ -2455,6 +5381,183 @@ export class AppStore {
     if (update.taskView !== undefined) this.upsertTaskView(hostId, update.taskView);
     if (update.taskChanged !== undefined) this.upsertTask(update.taskChanged);
     if (update.taskRemovedId !== undefined) this.removeTaskLocal(hostId, update.taskRemovedId);
+    if (update.fullRoutines !== undefined) {
+      this.routines = this.routines.filter((r: Routine): boolean => r.hostId !== hostId).concat(update.fullRoutines);
+      this.routinesLoadedByHost = recordSet(this.routinesLoadedByHost, hostId, true);
+      this.routinesErrorByHost = recordDropKey(this.routinesErrorByHost, hostId);
+      listsDirty = true;
+    }
+    if (update.routineChanged !== undefined) {
+      this.upsertRoutineLocal(update.routineChanged);
+      listsDirty = true;
+    }
+    if (update.routineRemovedId !== undefined) {
+      this.removeRoutineLocal(hostId, update.routineRemovedId);
+      listsDirty = true;
+    }
+    if (update.routineRunEvent !== undefined) {
+      this.recordRoutineRunLocal(hostId, update.routineRunEvent);
+      listsDirty = true;
+    }
+    if (update.workflows !== undefined) {
+      this.workflows = this.workflows.filter((w: WorkflowEntry): boolean => w.hostId !== hostId).concat(update.workflows);
+      this.workflowsLoadedByHost = recordSet(this.workflowsLoadedByHost, hostId, true);
+      this.workflowsErrorByHost = recordDropKey(this.workflowsErrorByHost, hostId);
+    }
+    if (update.workflowEntry !== undefined) {
+      this.upsertWorkflowLocal(update.workflowEntry);
+    }
+    if (update.workflowsChanged === true) {
+      void this.refreshWorkflows(hostId);
+    }
+    if (update.allAgents !== undefined) {
+      this.allAgentsByHost = recordSet(this.allAgentsByHost, hostId, update.allAgents);
+    }
+    if (update.richAgents !== undefined) {
+      this.hostRichAgentsByHost = recordSet(this.hostRichAgentsByHost, hostId, update.richAgents);
+      this.hostAdminRevision++;
+    }
+    if (update.richAgentChanged !== undefined) {
+      const current = this.hostRichAgentsByHost[hostId] ?? [];
+      let replaced = false;
+      const next: RichAgentStatus[] = [];
+      for (let i = 0; i < current.length; i++) {
+        if (current[i].id === update.richAgentChanged.id) {
+          next.push(update.richAgentChanged);
+          replaced = true;
+        } else {
+          next.push(current[i]);
+        }
+      }
+      if (!replaced) next.push(update.richAgentChanged);
+      this.hostRichAgentsByHost = recordSet(this.hostRichAgentsByHost, hostId, next);
+      this.hostAdminRevision++;
+    }
+    if (update.hostDetails !== undefined) {
+      this.hostDetailsByHost = recordSet(this.hostDetailsByHost, hostId, update.hostDetails);
+      this.hostAdminRevision++;
+    }
+    if (update.hostSettings !== undefined) {
+      this.hostSettingsByHost = recordSet(this.hostSettingsByHost, hostId, update.hostSettings);
+      this.hostAdminRevision++;
+    }
+    if (update.diagnosticsStatus !== undefined) {
+      this.hostDiagnosticsByHost = recordSet(this.hostDiagnosticsByHost, hostId, update.diagnosticsStatus);
+      this.hostAdminRevision++;
+    }
+    if (update.computerUseStatus !== undefined) {
+      this.hostComputerUseByHost = recordSet(this.hostComputerUseByHost, hostId, update.computerUseStatus);
+      this.hostAdminRevision++;
+    }
+    if (update.updateStatus !== undefined) {
+      this.applyHostUpdateStatus(hostId, update.updateStatus);
+    }
+    if (update.hostLoad !== undefined) {
+      const nextLoad = appendLiveLoad(this.hostLoadByHost[hostId], update.hostLoad, Date.now());
+      this.hostLoadByHost = recordSet(this.hostLoadByHost, hostId, nextLoad);
+      this.hostLoadRevision++;
+    }
+    if (update.sharingStatus !== undefined) {
+      this.hostSharingByHost = recordSet(this.hostSharingByHost, hostId, update.sharingStatus);
+      this.hostAdminRevision++;
+    }
+    if (update.installedPlugins !== undefined) {
+      this.hostPluginsByHost = recordSet(this.hostPluginsByHost, hostId, update.installedPlugins);
+      this.hostAdminRevision++;
+    } else if (update.pluginsChanged === true) {
+      void this.refreshHostPlugins(hostId);
+    }
+    if (update.remoteOverview !== undefined) {
+      this.hostRemoteOverviewByHost = recordSet(this.hostRemoteOverviewByHost, hostId, update.remoteOverview);
+      this.hostAdminRevision++;
+    }
+    if (update.notificationsState !== undefined) {
+      this.hostNotificationsByHost = recordSet(this.hostNotificationsByHost, hostId, update.notificationsState);
+      this.hostAdminRevision++;
+    }
+    if (update.hostEnvironment !== undefined) {
+      this.hostEnvironmentByHost = recordSet(this.hostEnvironmentByHost, hostId, update.hostEnvironment);
+      this.hostAdminRevision++;
+    }
+    if (update.memoryChanged === true) {
+      this.hostMemoryRevision++;
+    }
+    if (update.hostEvent !== undefined) {
+      const ev = update.hostEvent;
+      if (ev.type === 'terminal') {
+        const parsedTerm = parseTerminalWireEvent(ev.type, ev.raw);
+        if (parsedTerm !== null && parsedTerm.kind === 'terminal.allowed' && parsedTerm.allowed !== undefined) {
+          const allowedVal = parsedTerm.allowed;
+          this.hosts = this.hosts.map((h: HostSummary): HostSummary => {
+            if (h.id !== hostId) return h;
+            return {
+              id: h.id,
+              name: h.name,
+              version: h.version,
+              platform: h.platform,
+              connection: h.connection,
+              signal: h.signal,
+              connectionReason: h.connectionReason,
+              latencyMs: h.latencyMs,
+              addresses: h.addresses,
+              activeSessions: h.activeSessions,
+              needsYouCount: h.needsYouCount,
+              pairedAt: h.pairedAt,
+              restoredAt: h.restoredAt,
+              terminalAllowed: allowedVal,
+              pushSupported: h.pushSupported,
+              loadSupported: h.loadSupported,
+              cloudEnabled: h.cloudEnabled,
+              relayPreference: h.relayPreference,
+              relayOrigin: h.relayOrigin,
+              relayRegion: h.relayRegion,
+            };
+          });
+        }
+      }
+      this.hostEventListeners.forEach((listener: HostEventListener): void => {
+        try {
+          listener(hostId, ev);
+        } catch {
+          // Keep dispatching to remaining listeners.
+        }
+      });
+    }
+    if (update.pairingEvent !== undefined) {
+      const curOverview = this.hostRemoteOverviewByHost[hostId];
+      if (curOverview !== undefined) {
+        const filtered = curOverview.pendingRequests.filter(
+          (r: PendingPairingRequest): boolean => r.id !== update.pairingEvent!.id,
+        );
+        filtered.push(update.pairingEvent);
+        const nextOverview: HostRemoteOverview = {
+          enabled: curOverview.enabled,
+          relay: curOverview.relay,
+          direct: curOverview.direct,
+          lan: curOverview.lan,
+          relayState: curOverview.relayState,
+          relayUrl: curOverview.relayUrl,
+          relayError: curOverview.relayError,
+          ownRelay: curOverview.ownRelay,
+          ownRelayPin: curOverview.ownRelayPin,
+          ownRelayAccessKeySet: curOverview.ownRelayAccessKeySet,
+          ownRelayInsecure: curOverview.ownRelayInsecure,
+          directAddresses: curOverview.directAddresses,
+          directPort: curOverview.directPort,
+          devices: curOverview.devices,
+          pairing: curOverview.pairing,
+          pendingRequests: filtered,
+        };
+        this.hostRemoteOverviewByHost = recordSet(this.hostRemoteOverviewByHost, hostId, nextOverview);
+        this.hostAdminRevision++;
+      }
+    }
+    if (update.archivedSessions !== undefined) {
+      this.archivedSessions = this.archivedSessions.filter((s: SessionSummary): boolean => s.hostId !== hostId)
+        .concat(update.archivedSessions.map((s: SessionSummary): SessionSummary => this.qualifySession(hostId, s)));
+      selectionDirty = true;
+      listsDirty = true;
+    }
     if (update.sessions) {
       this.sessions = this.sessions.filter((s: SessionSummary) => s.hostId !== hostId)
         .concat(update.sessions.map((s: SessionSummary) => this.qualifySession(hostId, s)));
@@ -2462,7 +5565,10 @@ export class AppStore {
       listsDirty = true;
     }
     if (selectionDirty) this.syncSelection();
-    if (listsDirty) this.saveListsToCache(hostId);
+    if (listsDirty) {
+      this.saveListsToCache(hostId);
+      this.refreshPendingAsks();
+    }
     const thread = update.thread;
     if (thread) {
       const id = hostId + '/' + thread.sessionId;
@@ -2489,7 +5595,8 @@ export class AppStore {
     this.threadError = null;
     this.sessionIssue = '';
     this.activeThread = { sessionId: '', entries: [], queuedMessages: [] };
-    this.conversation = this.conversationBuilder.build([]);
+    this.activeRunState = 'idle';
+    this.conversation = this.conversationBuilder.build([], 'idle');
     this.toolTimes.update('', [], Date.now());
     this.syncSelection();
     this.activeDraft.text = '';
@@ -2520,6 +5627,7 @@ export class AppStore {
     this.queuedSend = this.queueSends.get(id) ?? '';
     this.pageLoading = this.loadingPage.has(id);
     if (this.activeSummary) this.restoreAttachments(id, this.activeSummary.hostId);
+    this.countSessionOpen();
     this.scheduleHeld(id);
     if (this.signal(this.activeHost) === 'connected') await this.loadSession(id);
   }
@@ -2552,6 +5660,11 @@ export class AppStore {
         if (!snapshotOnly) {
           void client.call(client.wire.show([target.id])).catch((): void => {});
           void this.refreshWorkflowSuggestions(id);
+          void this.refreshBrowserTabs(id);
+        }
+        if (threadHasGrantedSshLease(this.activeThread.entries)) {
+          const slash = id.indexOf('/');
+          if (slash > 0) this.ensureSshLeasesLoaded(id.substring(0, slash));
         }
         this.scheduleHeld(id);
       }
@@ -2572,8 +5685,12 @@ export class AppStore {
   async availableAgents(hostId: string): Promise<LiveAgent[]> {
     const client = this.clients.get(hostId);
     if (!client) { throw new Error('Host is offline'); }
-    const agents = (await client.call(client.wire.listAgents())).agents ?? [];
+    const res = await client.call(client.wire.listAgents());
+    const agents = res.agents ?? [];
     this.hostAgentsByHost = recordSet(this.hostAgentsByHost, hostId, agents);
+    if (res.allAgents !== undefined) {
+      this.allAgentsByHost = recordSet(this.allAgentsByHost, hostId, res.allAgents);
+    }
     return agents;
   }
 
@@ -2581,9 +5698,12 @@ export class AppStore {
     const client = this.clients.get(hostId);
     if (!client || !this.hostOnline(hostId)) return;
     try {
-      const agents = (await client.call(client.wire.listAgents())).agents;
-      if (this.clients.get(hostId) === client && agents !== undefined) {
-        this.hostAgentsByHost = recordSet(this.hostAgentsByHost, hostId, agents);
+      const res = await client.call(client.wire.listAgents());
+      if (this.clients.get(hostId) === client && res.agents !== undefined) {
+        this.hostAgentsByHost = recordSet(this.hostAgentsByHost, hostId, res.agents);
+      }
+      if (this.clients.get(hostId) === client && res.allAgents !== undefined) {
+        this.allAgentsByHost = recordSet(this.allAgentsByHost, hostId, res.allAgents);
       }
     } catch { /* ignore */ }
   }
@@ -2822,10 +5942,16 @@ export class AppStore {
     return (await client.call(client.wire.gitChanges(folder))).gitChanges ?? [];
   }
 
-  async gitFileDiff(hostId: string, folder: string, path: string, oldPath: string | null = null): Promise<GitFileDiffResult> {
+  async gitFileDiff(
+    hostId: string,
+    folder: string,
+    path: string,
+    oldPath: string | null = null,
+    ref: string | null = null,
+  ): Promise<GitFileDiffResult> {
     const client = this.clients.get(hostId);
     if (!client || !this.hostOnline(hostId)) throw new Error('Host is offline');
-    const diff = (await client.call(client.wire.fileDiff(folder, path, oldPath))).gitFileDiff;
+    const diff = (await client.call(client.wire.fileDiff(folder, path, oldPath, ref))).gitFileDiff;
     if (!diff) throw new Error('Missing diff');
     return diff;
   }
@@ -2975,7 +6101,7 @@ export class AppStore {
   async addProject(hostId: string, path: string): Promise<LiveProject> {
     const client = this.clients.get(hostId);
     if (!client) throw new Error('Host is offline');
-    const project = (await client.call(client.wire.addProject(path))).projects?.[0];
+    const project = (await client.call(client.wire.addProject(path))).updatedProject;
     if (!project) throw new Error('Missing project in host response');
     return project;
   }
@@ -3011,7 +6137,8 @@ export class AppStore {
   }
 
   async createSession(hostId: string, agentId: string, path: string | null,
-    options: Record<string, string | boolean> = {}, promptText?: string, preparedId?: string): Promise<string> {
+    options: Record<string, string | boolean> = {}, promptText?: string, preparedId?: string,
+    worktree?: NewWorktree): Promise<string> {
     const client = this.clients.get(hostId);
     if (!client) { throw new Error('Host is offline'); }
     const box = this.attachmentBox(NEW_SESSION_DRAFT, hostId);
@@ -3019,7 +6146,8 @@ export class AppStore {
     const attachments = box.records();
     const taken = box.take();
     try {
-      const response = await client.call(client.wire.createSession(agentId, path, options, promptText, preparedId, attachments));
+      const response = await client.call(client.wire.createSession(agentId, path, options, promptText, preparedId,
+        attachments, undefined, worktree));
       if (!response.summary) throw new Error('Missing session');
       const current = this.loadDraft(NEW_SESSION_DRAFT);
       if (current.text.trim() === (promptText ?? '')) this.setDraft(NEW_SESSION_DRAFT, '');
@@ -3048,8 +6176,11 @@ export class AppStore {
   }
 
   private async loadHostList(id: string, client: HostSessions): Promise<void> {
+    const link = this.connections.get(id);
+    const deltaSupported = link?.sessionListDeltaSupported === true;
     for (let attempt = 0; attempt < 2; attempt++) {
-      const request = client.wire.listSessions();
+      const since = attempt === 0 && deltaSupported ? client.wire.listRevision : undefined;
+      const request = client.wire.listSessions(since);
       this.listRequests.set(id, request.id);
       try {
         await client.call(request);
@@ -3211,7 +6342,7 @@ export class AppStore {
       if (generation !== this.pairingGeneration) return;
       const model = deviceInfo.marketName || deviceInfo.productModel || 'HarmonyOS';
       pairing = new AccountPairing(target, key, () => buildHarmonyHello(
-        '0.1.1', deviceInfo.osFullName || 'HarmonyOS',
+        getAppVersionName(), deviceInfo.osFullName || 'HarmonyOS',
         { name: this.chosenDeviceName || model, model },
         accountSession.state.reading?.account.id,
       ), async () => {
@@ -3585,6 +6716,8 @@ export class AppStore {
       restoredAt: signal === 'connected' && previous?.signal === 'reconnecting' ? Date.now() : previous?.restoredAt,
       terminalAllowed: link?.terminalAllowed === true,
       pushSupported: link?.pushSupported === true,
+      loadSupported: link?.loadSupported === true,
+      cloudEnabled: this.cloudEnabledByHost[host.id] ?? previous?.cloudEnabled ?? true,
       relayPreference: host.relayPreference ?? 'auto',
     };
     if (connection === 'relay' && host.lastRelay !== undefined) {
@@ -3602,11 +6735,21 @@ export class AppStore {
   }
 
   private showHost(host: PairedHost, signal: HostSignal, reason?: string): void {
+    const previous = this.hosts.find((row: HostSummary): boolean => row.id === host.id);
+    if (signal === 'connected') {
+      if (this.hostOfflineSince[host.id] !== undefined) {
+        this.hostOfflineSince = recordDropKey(this.hostOfflineSince, host.id);
+      }
+    } else if (previous?.signal === 'connected' || (this.hostOfflineSince[host.id] === undefined && (signal === 'offline' || signal === 'unreachable' || signal === 'reconnecting'))) {
+      this.hostOfflineSince = recordSet(this.hostOfflineSince, host.id, Date.now());
+    }
     const next = this.hostSummary(host, signal === 'connected' ? host.route : 'offline', signal, reason);
     if (this.hosts.some((row: HostSummary): boolean => row.id === host.id)) {
-      this.hosts = this.hosts.map((row: HostSummary): HostSummary => row.id === host.id ? next : row);
+      this.hosts = this.applyHostOrder(
+        this.hosts.map((row: HostSummary): HostSummary => row.id === host.id ? next : row),
+      );
     } else {
-      this.hosts = this.hosts.concat([next]);
+      this.hosts = this.applyHostOrder(this.hosts.concat([next]));
     }
     if (signal !== 'connected' && this.artifactLoading.includes(host.id)) {
       this.artifactRequests.delete(host.id);
@@ -3668,13 +6811,17 @@ export class AppStore {
         this.sessionTerminalsByHost = recordDropKey(this.sessionTerminalsByHost, id);
         this.sessionDevicesByHost = recordDropKey(this.sessionDevicesByHost, id);
         this.hostDeviceIds.delete(id);
+        this.botScreensByHost.get(id)?.disconnected();
         this.clearHostPairingRequests(id);
+        this.markHostUpdateDisconnected(id);
+        this.stopHostLoadTimerOnly(id);
         const host = this.savedHosts.get(id);
         if (host) { this.showHost(host, 'unreachable'); }
         if (this.activeSessionId?.startsWith(id + '/')) this.readySession = null;
       },
       onState: (signal: HostSignal, reason?: string): void => {
         if (this.connections.get(id) !== link || signal === 'connected') return;
+        this.botScreensByHost.get(id)?.disconnected();
         this.clearHostPairingRequests(id);
         if (this.usageFeed !== null) this.clients.get(id)?.cancelCalls('usage.');
         const host = this.savedHosts.get(id);
@@ -3693,7 +6840,7 @@ export class AppStore {
       },
     };
     const link: LiveHost = new LiveHost({
-      appVersion: '0.1.1', osVersion: deviceInfo.osFullName || 'HarmonyOS',
+      appVersion: getAppVersionName(), osVersion: deviceInfo.osFullName || 'HarmonyOS',
       device: { name: this.chosenDeviceName || model, model },
       account: accountSession.state.reading?.account.id,
       getAccount: (): string | undefined => accountSession.state.status === 'signedIn'
@@ -3748,6 +6895,7 @@ export class AppStore {
       if (this.libraryVisible) void this.readSharing(host.id);
     }
     void this.refreshHostAgents(host.id);
+    void this.refreshHostProjects(host.id);
     if (this.connections.get(host.id)?.pushSupported === true) {
       void this.refreshHostNotifications(host.id);
     }
@@ -3770,8 +6918,24 @@ export class AppStore {
     }
     if (!resumed || (!wasOnline && !this.listRequests.has(host.id))) void this.loadHostList(host.id, client);
     void this.refreshTasks(host.id);
+    void this.refreshRoutines(host.id);
+    void this.refreshWorkflows(host.id);
     void this.refreshBots(host.id);
+    void this.refreshSshServers(host.id);
+    const botScreens = this.botScreensByHost.get(host.id);
+    if (botScreens !== undefined) {
+      if (resumed) botScreens.resumed();
+      else botScreens.reconnected();
+      this.clearUnreadForVisibleBots(host.id);
+    }
     void this.refreshPendingDiscovery(host.id);
+    void this.refreshHostSettings(host.id);
+    void this.refreshStarState(host.id);
+    void this.attachDaemonAccountIfNeeded(host.id);
+    void this.reconcileHostUpdateOnConnect(host.id, host.version);
+    if ((this.hostLoadWatchCounts.get(host.id) ?? 0) > 0 && this.connections.get(host.id)?.loadSupported === true) {
+      void this.renewHostLoadLease(host.id);
+    }
   }
 
   // The host's sessions as this device saved them while it was connected, shown until the live
@@ -3787,6 +6951,17 @@ export class AppStore {
       if (!this.subSessions.some((s: SessionSummary): boolean => s.hostId === hostId)) {
         this.subSessions = this.subSessions.concat(partitioned.subSessions);
       }
+    }
+    if (cached.archivedSessions && !this.archivedSessions.some((s: SessionSummary): boolean => s.hostId === hostId)) {
+      this.archivedSessions = this.archivedSessions.concat(
+        cached.archivedSessions.map((s: SessionSummary): SessionSummary => this.qualifySession(hostId, s)),
+      );
+    }
+    if (cached.projects && this.hostProjectsByHost[hostId] === undefined) {
+      this.hostProjectsByHost = recordSet(this.hostProjectsByHost, hostId, cached.projects);
+    }
+    if (cached.noProject && this.noProjectByHost[hostId] === undefined) {
+      this.noProjectByHost = recordSet(this.noProjectByHost, hostId, cached.noProject);
     }
     if (cached.tasks && !this.tasks.some((t: TaskSummary): boolean => t.hostId === hostId)) {
       this.tasks = this.tasks.concat(cached.tasks);
@@ -3846,6 +7021,11 @@ export class AppStore {
         this.restoreCachedLists(host.id);
         void this.reconnect(host.id);
       }
+      // Clear persisted host filter if that computer is no longer paired.
+      if (this.selectedHostId !== null && !this.savedHosts.has(this.selectedHostId)) {
+        this.selectedHostId = null;
+        writeAppearancePref(APPEARANCE_KEY_HOST_FILTER, '');
+      }
     } catch { if (generation === this.hostGeneration) this.hostStorageError = true; }
   }
 
@@ -3859,6 +7039,8 @@ export class AppStore {
     }
     const link = this.newLink(id);
     this.connections.set(id, link);
+    this.sshLeasesLoadedHosts.delete(id);
+    this.sshLeasesInFlight.delete(id);
     this.clients.set(id, new HostSessions(id, host.name, (raw: string, upload?: Uint8Array): Promise<void> => link.send(raw, upload),
       (update: LiveSessionUpdate): void => this.receiveUpdate(id, update)));
     try {
@@ -3967,9 +7149,24 @@ export class AppStore {
     this.sessionDevicesByHost = recordDropKey(this.sessionDevicesByHost, hostId);
     this.remoteAccessStatusByHost = recordDropKey(this.remoteAccessStatusByHost, hostId);
     this.remoteAccessSettingsByHost = recordDropKey(this.remoteAccessSettingsByHost, hostId);
+    this.cloudEnabledByHost = recordDropKey(this.cloudEnabledByHost, hostId);
+    this.promptSuggestionsByHost = recordDropKey(this.promptSuggestionsByHost, hostId);
+    this.starStateByHost = recordDropKey(this.starStateByHost, hostId);
+    this.browserTabsBySession = recordDropPrefix(this.browserTabsBySession, hostId + '/');
+    this.pluginRefsByHost = recordDropKey(this.pluginRefsByHost, hostId);
+    this.browserTabsUnsupportedHosts.delete(hostId);
     this.remoteAccessRevision++;
     this.hostDeviceIds.delete(hostId);
     this.workflowSuggestionsBySession = recordDropPrefix(this.workflowSuggestionsBySession, hostId + '/');
+    this.routines = this.routines.filter((r: Routine): boolean => r.hostId !== hostId);
+    this.routinesLoadedByHost = recordDropKey(this.routinesLoadedByHost, hostId);
+    this.routinesErrorByHost = recordDropKey(this.routinesErrorByHost, hostId);
+    this.routineRunsByKey = recordDropPrefix(this.routineRunsByKey, hostId + '/');
+    this.workflows = this.workflows.filter((w: WorkflowEntry): boolean => w.hostId !== hostId);
+    this.workflowsLoadedByHost = recordDropKey(this.workflowsLoadedByHost, hostId);
+    this.workflowsErrorByHost = recordDropKey(this.workflowsErrorByHost, hostId);
+    this.allAgentsByHost = recordDropKey(this.allAgentsByHost, hostId);
+    this.sessionOutputsByKey = recordDropPrefix(this.sessionOutputsByKey, hostId + '/');
     this.listRequests.delete(hostId);
     this.clearLegacyBotAvatarHost(hostId);
     this.failedListHosts = this.failedListHosts.filter(id => id !== hostId);
@@ -3988,8 +7185,44 @@ export class AppStore {
     this.threads = retained;
     if (this.activeSessionId?.startsWith(hostId + '/')) { this.closeSession(); }
     this.hosts = this.hosts.filter((h) => h.id !== hostId);
+    const nextHostOrder = removeFromSequence(hostId, this.hostOrder);
+    if (nextHostOrder.length !== this.hostOrder.length) {
+      this.hostOrder = nextHostOrder;
+      writeStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.hostOrder, nextHostOrder);
+    }
+    const nextFlatOrder = removePrefixFromSequence(`${hostId}/`, this.homeFlatProjectOrder);
+    if (nextFlatOrder.length !== this.homeFlatProjectOrder.length) {
+      this.homeFlatProjectOrder = nextFlatOrder;
+      writeStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.flatProjectOrder, nextFlatOrder);
+    }
+    const foldKey = homeHostFoldKey(hostId);
+    const projectFoldPrefix = `project:${hostId}/`;
+    let foldChanged = false;
+    let nextFolds = this.homeFolds;
+    if (nextFolds[foldKey] !== undefined) {
+      nextFolds = recordDropKey(nextFolds, foldKey);
+      foldChanged = true;
+    }
+    const beforeProjKeys = Object.keys(nextFolds).length;
+    nextFolds = recordDropPrefix(nextFolds, projectFoldPrefix);
+    if (Object.keys(nextFolds).length !== beforeProjKeys) {
+      foldChanged = true;
+    }
+    if (foldChanged) {
+      this.homeFoldOrder = this.homeFoldOrder.filter(
+        (k: string): boolean => k !== foldKey && !k.startsWith(projectFoldPrefix),
+      );
+      this.homeFolds = nextFolds;
+      writeHomeFolds(this.homeFoldOrder, this.homeFolds);
+    }
     this.sessions = this.sessions.filter((s) => s.hostId !== hostId);
     this.subSessions = this.subSessions.filter((s: SessionSummary): boolean => s.hostId !== hostId);
+    this.archivedSessions = this.archivedSessions.filter((s: SessionSummary): boolean => s.hostId !== hostId);
+    this.hostProjectsByHost = recordDropKey(this.hostProjectsByHost, hostId);
+    this.noProjectByHost = recordDropKey(this.noProjectByHost, hostId);
+    this.projectsLoadedHosts = recordDropKey(this.projectsLoadedHosts, hostId);
+    this.hostOfflineSince = recordDropKey(this.hostOfflineSince, hostId);
+    this.pendingAsksBySession = recordDropPrefix(this.pendingAsksBySession, hostId + '/');
     this.tasks = this.tasks.filter((t: TaskSummary): boolean => t.hostId !== hostId);
     this.taskSessions = this.taskSessions.filter((s: SessionSummary): boolean => s.hostId !== hostId);
     const retainedViews: Record<string, TaskViewSummary> = {};
@@ -4004,10 +7237,1608 @@ export class AppStore {
     this.botRequests = this.botRequests.filter((r: BotRequest): boolean => r.hostId !== hostId);
     this.botChannels = this.botChannels.filter((c: BotChannelView): boolean => c.hostId !== hostId);
     this.botSessions = this.botSessions.filter((s: SessionSummary): boolean => s.hostId !== hostId);
+    this.botTargetsByHost = recordDropKey(this.botTargetsByHost, hostId);
+    this.sshServersByHost = recordDropKey(this.sshServersByHost, hostId);
+    this.sshLeasesByHost = recordDropKey(this.sshLeasesByHost, hostId);
+    this.sshLeasesLoadedHosts.delete(hostId);
+    this.sshLeasesInFlight.delete(hostId);
+    this.botMemoryProposalsByKey = recordDropPrefix(this.botMemoryProposalsByKey, hostId + '/');
+    this.botScreensByHost.delete(hostId);
+    this.hostDetailsByHost = recordDropKey(this.hostDetailsByHost, hostId);
+    this.hostSettingsByHost = recordDropKey(this.hostSettingsByHost, hostId);
+    this.hostDiagnosticsByHost = recordDropKey(this.hostDiagnosticsByHost, hostId);
+    this.hostComputerUseByHost = recordDropKey(this.hostComputerUseByHost, hostId);
+    this.hostUpdateTrackersByHost = recordDropKey(this.hostUpdateTrackersByHost, hostId);
+    this.hostUpdateSupportedByHost = recordDropKey(this.hostUpdateSupportedByHost, hostId);
+    this.hostUpdateErrorByHost = recordDropKey(this.hostUpdateErrorByHost, hostId);
+    this.fleetInBatchHosts = recordDropKey(this.fleetInBatchHosts, hostId);
+    this.fleetSkippedHosts = recordDropKey(this.fleetSkippedHosts, hostId);
+    this.hostLoadByHost = recordDropKey(this.hostLoadByHost, hostId);
+    this.hostSharingByHost = recordDropKey(this.hostSharingByHost, hostId);
+    this.hostPluginsByHost = recordDropKey(this.hostPluginsByHost, hostId);
+    this.hostRemoteOverviewByHost = recordDropKey(this.hostRemoteOverviewByHost, hostId);
+    this.hostNotificationsByHost = recordDropKey(this.hostNotificationsByHost, hostId);
+    this.hostRichAgentsByHost = recordDropKey(this.hostRichAgentsByHost, hostId);
+    this.hostEnvironmentByHost = recordDropKey(this.hostEnvironmentByHost, hostId);
+    this.stopHostLoadTimerOnly(hostId);
+    this.hostLoadWatchCounts.delete(hostId);
     this.syncSelection();
     if (this.selectedHostId === hostId) {
       this.selectedHostId = null;
+      writeAppearancePref(APPEARANCE_KEY_HOST_FILTER, '');
     }
     void this.refreshDevices();
+  }
+
+  // =========================================================================
+  // HM-6 Wire Protocol (image-refs / tool-digests) & Host Admin Suite Methods
+  // =========================================================================
+
+  sessionBlobUrl(fullSessionId: string, hash: string): string | undefined {
+    return this.sessionBlobsByKey[`${fullSessionId}:${hash}`];
+  }
+
+  async fetchSessionBlobUrl(fullSessionId: string, hash: string): Promise<string> {
+    if (hash.length === 0) return '';
+    const key = `${fullSessionId}:${hash}`;
+    const existing = this.sessionBlobsByKey[key];
+    if (existing !== undefined && existing.length > 0) return existing;
+    const target = this.target(fullSessionId);
+    if (target === undefined) return '';
+    try {
+      const res = await target.client.call(target.client.wire.getSessionBlob(target.id, hash));
+      if (res.sessionBlob !== undefined && res.sessionBlob.dataUrl.length > 0) {
+        this.sessionBlobsByKey = recordSet(this.sessionBlobsByKey, key, res.sessionBlob.dataUrl);
+        this.sessionBlobsRevision++;
+        return res.sessionBlob.dataUrl;
+      }
+    } catch {
+      // Ignore fetch failure.
+    }
+    return '';
+  }
+
+  ensureSessionBlob(fullSessionId: string, hash: string): void {
+    if (hash.length === 0) return;
+    const key = `${fullSessionId}:${hash}`;
+    if (this.sessionBlobsByKey[key] !== undefined || this.sessionBlobInFlight.has(key)) return;
+    const target = this.target(fullSessionId);
+    if (target === undefined) return;
+    this.sessionBlobInFlight.add(key);
+    void target.client.call(target.client.wire.getSessionBlob(target.id, hash))
+      .then((res: LiveSessionUpdate): void => {
+        if (res.sessionBlob !== undefined && res.sessionBlob.dataUrl.length > 0) {
+          this.sessionBlobsByKey = recordSet(this.sessionBlobsByKey, key, res.sessionBlob.dataUrl);
+          this.sessionBlobsRevision++;
+        }
+      })
+      .catch((): void => {})
+      .finally((): void => {
+        this.sessionBlobInFlight.delete(key);
+      });
+  }
+
+  async hydrateToolEntry(fullSessionId: string, entryId: string): Promise<boolean> {
+    if (entryId.length === 0) return false;
+    const key = `${fullSessionId}:${entryId}`;
+    if (this.hydratingEntries.has(key)) return false;
+    const target = this.target(fullSessionId);
+    if (target === undefined) return false;
+    this.hydratingEntries.add(key);
+    try {
+      await target.client.call(target.client.wire.getSessionEntry(target.id, entryId));
+      return true;
+    } catch {
+      return false;
+    } finally {
+      this.hydratingEntries.delete(key);
+    }
+  }
+
+  private requireHostClient(hostId: string): HostSessions {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) {
+      throw new Error('offline');
+    }
+    return client;
+  }
+
+  isHostLoadSupported(hostId: string): boolean {
+    return this.connections.get(hostId)?.loadSupported === true;
+  }
+
+  hostDetails(hostId: string): HostDetails | undefined {
+    return this.hostDetailsByHost[hostId];
+  }
+
+  hostSettings(hostId: string): HostSettings | undefined {
+    return this.hostSettingsByHost[hostId];
+  }
+
+  hostDiagnostics(hostId: string): HostDiagnosticsStatus | undefined {
+    return this.hostDiagnosticsByHost[hostId];
+  }
+
+  hostComputerUse(hostId: string): ComputerUseStatus | undefined {
+    return this.hostComputerUseByHost[hostId];
+  }
+
+  hostLoadState(hostId: string): LiveLoadState | undefined {
+    return this.hostLoadByHost[hostId];
+  }
+
+  hostRichAgents(hostId: string): RichAgentStatus[] {
+    return this.hostRichAgentsByHost[hostId] ?? [];
+  }
+
+  hostPlugins(hostId: string): InstalledKettuPlugin[] {
+    return this.hostPluginsByHost[hostId] ?? [];
+  }
+
+  async loadHostAdminCore(hostId: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return;
+    await Promise.all([
+      client.call(client.wire.hostInfo()).catch((): void => {}),
+      client.call(client.wire.getHostSettings()).catch((): void => {}),
+      client.call(client.wire.diagnosticsStatus()).catch((): void => {}),
+      client.call(client.wire.updatesStatus()).then((): void => {
+        this.hostUpdateSupportedByHost = recordSet(this.hostUpdateSupportedByHost, hostId, true);
+      }).catch((err: Error): void => {
+        if (err instanceof HostCallError && err.code === 'unknown_method') {
+          this.hostUpdateSupportedByHost = recordSet(this.hostUpdateSupportedByHost, hostId, false);
+        }
+      }),
+      this.refreshHostAgents(hostId).catch((): void => {}),
+      this.refreshHostProjects(hostId).catch((): void => {}),
+    ]);
+  }
+
+  async renameHost(hostId: string, name: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.remoteRenameHost(name));
+    const saved = this.savedHosts.get(hostId);
+    if (saved !== undefined) {
+      const updated: PairedHost = {
+        id: saved.id,
+        hostKey: saved.hostKey,
+        name,
+        platform: saved.platform,
+        version: saved.version,
+        route: saved.route,
+        addresses: saved.addresses,
+        relay: saved.relay,
+        account: saved.account,
+        lastRelay: saved.lastRelay,
+        relayPreference: saved.relayPreference,
+      };
+      this.savedHosts.set(hostId, updated);
+      void LiveHost.updatePairedHost(updated).catch((): void => {});
+      const summary = this.hostById(hostId);
+      if (summary !== undefined) this.showHost(updated, this.signal(summary), summary.connectionReason);
+    }
+    const details = this.hostDetailsByHost[hostId];
+    if (details !== undefined) {
+      const nextDetails: HostDetails = {
+        name,
+        system: details.system,
+        arch: details.arch,
+        version: details.version,
+        kind: details.kind,
+        deviceId: details.deviceId,
+        cloudEnabled: details.cloudEnabled,
+        computerUse: details.computerUse,
+        account: details.account,
+        sharing: details.sharing,
+      };
+      this.hostDetailsByHost = recordSet(this.hostDetailsByHost, hostId, nextDetails);
+      this.hostAdminRevision++;
+    }
+  }
+
+  async updateHostSettingsPatch(hostId: string, patch: HostSettingsPatch): Promise<HostSettings | undefined> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.updateHostSettings(patch));
+    return res.hostSettings;
+  }
+
+  async setHostShellPath(hostId: string, shellPath: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.setShellPath(shellPath));
+    await client.call(client.wire.getHostSettings()).catch((): void => {});
+  }
+
+  async removeAllHostSessions(hostId: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.removeAllSessions());
+    await this.loadHostList(hostId, client);
+  }
+
+  async fetchIdleRelease(hostId: string): Promise<IdleReleaseState | undefined> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.idleRelease());
+    return res.idleRelease;
+  }
+
+  // Diagnostics & Reports (iOS PR #90)
+  async refreshHostDiagnostics(hostId: string): Promise<HostDiagnosticsStatus | undefined> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.diagnosticsStatus());
+    return res.diagnosticsStatus;
+  }
+
+  async startDiagnosticsRecording(hostId: string, sessionId?: string): Promise<HostDiagnosticsStatus | undefined> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.diagnosticsStartRecording(sessionId));
+    return res.diagnosticsStatus;
+  }
+
+  async stopDiagnosticsRecording(hostId: string): Promise<DiagnosticsStopRecordingResult | undefined> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.diagnosticsStopRecording());
+    return res.diagnosticsStopResult;
+  }
+
+  async clearDiagnosticsVerbose(hostId: string): Promise<HostDiagnosticsStatus | undefined> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.diagnosticsClearVerbose());
+    return res.diagnosticsStatus;
+  }
+
+  async setDiagnosticsVerbose(hostId: string, verbose: boolean): Promise<void> {
+    if (verbose) {
+      await this.updateHostSettingsPatch(hostId, { diagnostics: { verbose: true } });
+    } else {
+      await this.clearDiagnosticsVerbose(hostId);
+    }
+    await this.refreshHostDiagnostics(hostId).catch((): void => {});
+  }
+
+  async restartHostNormally(hostId: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.diagnosticsRestartNormally());
+  }
+
+  async buildHostProblemReport(
+    hostId: string,
+    description: string,
+    range: ReportRange,
+    extra: ReportExtra,
+    sessionId?: string,
+  ): Promise<DeviceReport> {
+    const client = this.requireHostClient(hostId);
+    let ctx: ReportContext | undefined = undefined;
+    if (sessionId !== undefined && sessionId.length > 0) {
+      const reportCtx: ReportContext = { sessionId: rawSessionIdOf(sessionId) };
+      ctx = reportCtx;
+    }
+    const res = await client.call(client.wire.buildHostReport(description, range, extra, ctx));
+    if (res.deviceReport === undefined) throw new Error('Failed to build report');
+    return res.deviceReport;
+  }
+
+  async submitHostProblemReport(hostId: string, ref: string): Promise<SubmittedReport> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.submitReport(ref));
+    if (res.submittedHostReport !== undefined) return res.submittedHostReport;
+    if (res.submittedReport !== undefined) return { id: res.submittedReport.id };
+    throw new Error('Failed to submit report');
+  }
+
+  // Computer Use (iOS PR #89)
+  async refreshHostComputerUse(hostId: string): Promise<ComputerUseStatus | undefined> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.computerStatus());
+    return res.computerUseStatus;
+  }
+
+  async computerHandBack(hostId: string, sessionId?: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.computerHandBack(sessionId));
+    await this.refreshHostComputerUse(hostId).catch((): void => {});
+  }
+
+  async computerStop(hostId: string, sessionId?: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.computerStop(sessionId));
+    await this.refreshHostComputerUse(hostId).catch((): void => {});
+  }
+
+  // Host Live Load Lease Watcher (iOS PR #1)
+  startWatchingHostLoad(hostId: string): void {
+    const count = (this.hostLoadWatchCounts.get(hostId) ?? 0) + 1;
+    this.hostLoadWatchCounts.set(hostId, count);
+    if (count === 1) {
+      void this.renewHostLoadLease(hostId);
+    }
+  }
+
+  stopWatchingHostLoad(hostId: string): void {
+    const prev = this.hostLoadWatchCounts.get(hostId) ?? 0;
+    if (prev <= 1) {
+      this.hostLoadWatchCounts.delete(hostId);
+      this.stopHostLoadTimerOnly(hostId);
+      const client = this.clients.get(hostId);
+      if (client !== undefined && this.hostOnline(hostId) && this.isHostLoadSupported(hostId)) {
+        void client.call(client.wire.unwatchHostLoad()).catch((): void => {});
+      }
+    } else {
+      this.hostLoadWatchCounts.set(hostId, prev - 1);
+    }
+  }
+
+  private stopHostLoadTimerOnly(hostId: string): void {
+    const timer = this.hostLoadRenewTimers.get(hostId);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      this.hostLoadRenewTimers.delete(hostId);
+    }
+  }
+
+  private async renewHostLoadLease(hostId: string): Promise<void> {
+    this.stopHostLoadTimerOnly(hostId);
+    if ((this.hostLoadWatchCounts.get(hostId) ?? 0) <= 0) return;
+    if (!this.hostOnline(hostId) || !this.isHostLoadSupported(hostId)) return;
+    const client = this.clients.get(hostId);
+    if (client === undefined) return;
+    try {
+      await client.call(client.wire.watchHostLoad());
+    } catch {
+      // Older or offline host: ignore.
+    }
+    if ((this.hostLoadWatchCounts.get(hostId) ?? 0) > 0 && this.hostOnline(hostId)) {
+      const timer = setTimeout((): void => {
+        void this.renewHostLoadLease(hostId);
+      }, HOST_LOAD_RENEW_MS);
+      this.hostLoadRenewTimers.set(hostId, timer);
+    }
+  }
+
+  // Fleet & Host Updates (iOS PR #46)
+  private applyHostUpdateStatus(hostId: string, status: HostUpdateStatus): void {
+    const prev = this.hostUpdateTrackersByHost[hostId] ?? emptyHostUpdateTracker();
+    const next = trackerApplyStatus(prev, status, Date.now());
+    this.hostUpdateTrackersByHost = recordSet(this.hostUpdateTrackersByHost, hostId, next);
+    this.hostUpdateSupportedByHost = recordSet(this.hostUpdateSupportedByHost, hostId, true);
+    if (this.hostUpdateErrorByHost[hostId] !== undefined) {
+      this.hostUpdateErrorByHost = recordDropKey(this.hostUpdateErrorByHost, hostId);
+    }
+    this.hostUpdatesRevision++;
+
+    // Fleet batch auto-confirmation (never auto-confirms when unsavedFiles > 0)
+    const inBatch = this.fleetInBatchHosts[hostId] === true;
+    const conf = status.confirmation;
+    if (inBatch && conf !== undefined && !this.fleetAutoConfirmedRequestIds.has(conf.requestId)) {
+      const action = fleetAutoConfirmAction(conf, this.fleetStrategy, true);
+      if (action !== undefined) {
+        this.fleetAutoConfirmedRequestIds.add(conf.requestId);
+        void this.confirmHostUpdate(hostId, conf.requestId, action).catch((): void => {});
+      }
+    }
+  }
+
+  private markHostUpdateDisconnected(hostId: string): void {
+    const prev = this.hostUpdateTrackersByHost[hostId];
+    if (prev === undefined) return;
+    const next = trackerConnectionChanged(prev, false, Date.now());
+    this.hostUpdateTrackersByHost = recordSet(this.hostUpdateTrackersByHost, hostId, next);
+    this.hostUpdatesRevision++;
+  }
+
+  private async reconcileHostUpdateOnConnect(hostId: string, version: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return;
+    try {
+      const res = await client.call(client.wire.updatesStatus());
+      const prev = this.hostUpdateTrackersByHost[hostId] ?? emptyHostUpdateTracker();
+      const next = trackerReconcileAfterReconnect(prev, version, res.updateStatus, Date.now());
+      this.hostUpdateTrackersByHost = recordSet(this.hostUpdateTrackersByHost, hostId, next);
+      this.hostUpdateSupportedByHost = recordSet(this.hostUpdateSupportedByHost, hostId, true);
+      this.hostUpdatesRevision++;
+    } catch (err) {
+      const prev = this.hostUpdateTrackersByHost[hostId];
+      if (prev !== undefined) {
+        const next = trackerReconcileAfterReconnect(prev, version, undefined, Date.now());
+        this.hostUpdateTrackersByHost = recordSet(this.hostUpdateTrackersByHost, hostId, next);
+        this.hostUpdatesRevision++;
+      }
+      if (err instanceof HostCallError && err.code === 'unknown_method') {
+        this.hostUpdateSupportedByHost = recordSet(this.hostUpdateSupportedByHost, hostId, false);
+        this.hostUpdatesRevision++;
+      }
+    }
+  }
+
+  fleetUpdateSummary(): FleetUpdateSummary {
+    const inputs: FleetHostInput[] = [];
+    for (let i = 0; i < this.hosts.length; i++) {
+      const h = this.hosts[i];
+      let runningSessions = 0;
+      for (let j = 0; j < this.sessions.length; j++) {
+        if (this.sessions[j].hostId === h.id && this.sessions[j].status === 'running') {
+          runningSessions++;
+        }
+      }
+      inputs.push({
+        id: h.id,
+        name: h.name,
+        currentVersion: h.version,
+        isConnected: this.hostOnline(h.id),
+        supportsUpdates: this.hostUpdateSupportedByHost[h.id],
+        tracker: this.hostUpdateTrackersByHost[h.id] ?? emptyHostUpdateTracker(),
+        runningSessions,
+        localError: this.hostUpdateErrorByHost[h.id],
+        inBatch: this.fleetInBatchHosts[h.id] === true,
+        batchSkipped: this.fleetSkippedHosts[h.id] === true,
+      });
+    }
+    return summarizeFleetUpdates(inputs, this.fleetCheckingAll, Date.now());
+  }
+
+  setFleetUpdateStrategy(strategy: FleetUpdateStrategy): void {
+    this.fleetStrategy = strategy;
+    this.hostUpdatesRevision++;
+  }
+
+  setFleetHostSkipped(hostId: string, skipped: boolean): void {
+    if (skipped) {
+      this.fleetSkippedHosts = recordSet(this.fleetSkippedHosts, hostId, true);
+    } else {
+      this.fleetSkippedHosts = recordDropKey(this.fleetSkippedHosts, hostId);
+    }
+    this.hostUpdatesRevision++;
+  }
+
+  async checkHostUpdate(hostId: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    this.hostUpdateErrorByHost = recordDropKey(this.hostUpdateErrorByHost, hostId);
+    try {
+      const res = await client.call(client.wire.updatesCheck());
+      if (res.updateStatus !== undefined) this.applyHostUpdateStatus(hostId, res.updateStatus);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Check failed';
+      this.hostUpdateErrorByHost = recordSet(this.hostUpdateErrorByHost, hostId, msg);
+      this.hostUpdatesRevision++;
+      throw err instanceof Error ? err : new Error(msg);
+    }
+  }
+
+  async downloadHostUpdate(hostId: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    const prev = this.hostUpdateTrackersByHost[hostId] ?? emptyHostUpdateTracker();
+    this.hostUpdateTrackersByHost = recordSet(this.hostUpdateTrackersByHost, hostId, trackerBeginAction(prev, { kind: 'downloading' }));
+    this.hostUpdatesRevision++;
+    try {
+      const res = await client.call(client.wire.updatesDownload());
+      const cur = this.hostUpdateTrackersByHost[hostId] ?? emptyHostUpdateTracker();
+      this.hostUpdateTrackersByHost = recordSet(this.hostUpdateTrackersByHost, hostId, trackerFinishAction(cur, res.updateStatus, false, Date.now()));
+      this.hostUpdatesRevision++;
+    } catch (err) {
+      const cur = this.hostUpdateTrackersByHost[hostId] ?? emptyHostUpdateTracker();
+      this.hostUpdateTrackersByHost = recordSet(this.hostUpdateTrackersByHost, hostId, trackerFailAction(cur));
+      this.hostUpdateErrorByHost = recordSet(this.hostUpdateErrorByHost, hostId, err instanceof Error ? err.message : 'Download failed');
+      this.hostUpdatesRevision++;
+    }
+  }
+
+  async restartHostUpdate(hostId: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    const prev = this.hostUpdateTrackersByHost[hostId] ?? emptyHostUpdateTracker();
+    this.hostUpdateTrackersByHost = recordSet(this.hostUpdateTrackersByHost, hostId, trackerBeginAction(prev, { kind: 'restarting' }));
+    this.hostUpdatesRevision++;
+    try {
+      const res = await client.call(client.wire.updatesRestart());
+      const cur = this.hostUpdateTrackersByHost[hostId] ?? emptyHostUpdateTracker();
+      this.hostUpdateTrackersByHost = recordSet(this.hostUpdateTrackersByHost, hostId, trackerFinishAction(cur, res.updateStatus, true, Date.now()));
+      this.hostUpdatesRevision++;
+    } catch (err) {
+      const cur = this.hostUpdateTrackersByHost[hostId] ?? emptyHostUpdateTracker();
+      this.hostUpdateTrackersByHost = recordSet(this.hostUpdateTrackersByHost, hostId, trackerFailAction(cur));
+      this.hostUpdateErrorByHost = recordSet(this.hostUpdateErrorByHost, hostId, err instanceof Error ? err.message : 'Restart failed');
+      this.hostUpdatesRevision++;
+    }
+  }
+
+  async confirmHostUpdate(hostId: string, requestId: string, action: UpdateConfirmationAction): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    const prev = this.hostUpdateTrackersByHost[hostId] ?? emptyHostUpdateTracker();
+    this.hostUpdateTrackersByHost = recordSet(this.hostUpdateTrackersByHost, hostId, trackerBeginAction(prev, { kind: 'confirming', confirmAction: action }));
+    this.hostUpdatesRevision++;
+    try {
+      const res = await client.call(client.wire.updatesConfirm(requestId, action));
+      const cur = this.hostUpdateTrackersByHost[hostId] ?? emptyHostUpdateTracker();
+      this.hostUpdateTrackersByHost = recordSet(this.hostUpdateTrackersByHost, hostId, trackerFinishAction(cur, res.updateStatus, action === 'now', Date.now()));
+      this.hostUpdatesRevision++;
+    } catch (err) {
+      const cur = this.hostUpdateTrackersByHost[hostId] ?? emptyHostUpdateTracker();
+      this.hostUpdateTrackersByHost = recordSet(this.hostUpdateTrackersByHost, hostId, trackerFailAction(cur));
+      this.hostUpdatesRevision++;
+    }
+  }
+
+  async cancelHostUpdate(hostId: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.updatesCancel());
+    if (res.updateStatus !== undefined) this.applyHostUpdateStatus(hostId, res.updateStatus);
+  }
+
+  async dismissHostUpdate(hostId: string): Promise<void> {
+    const cur = this.hostUpdateTrackersByHost[hostId];
+    if (cur !== undefined && cur.completedUpdate !== undefined) {
+      this.hostUpdateTrackersByHost = recordSet(this.hostUpdateTrackersByHost, hostId, trackerDismissCompleted(cur));
+      this.hostUpdatesRevision++;
+    }
+    const client = this.clients.get(hostId);
+    if (client !== undefined && this.hostOnline(hostId)) {
+      await client.call(client.wire.updatesDismiss()).catch((): void => {});
+    }
+  }
+
+  async fleetCheckAll(): Promise<void> {
+    if (this.fleetCheckingAll) return;
+    this.fleetCheckingAll = true;
+    this.hostUpdatesRevision++;
+    try {
+      const tasks: Promise<void>[] = [];
+      for (let i = 0; i < this.hosts.length; i++) {
+        const h = this.hosts[i];
+        if (!this.hostOnline(h.id) || this.hostUpdateSupportedByHost[h.id] === false) continue;
+        tasks.push(this.checkHostUpdate(h.id).catch((): void => {}));
+      }
+      await Promise.all(tasks);
+    } finally {
+      this.fleetCheckingAll = false;
+      this.hostUpdatesRevision++;
+    }
+  }
+
+  async fleetUpdateAll(): Promise<void> {
+    const summary = this.fleetUpdateSummary();
+    const tasks: Promise<void>[] = [];
+    for (let i = 0; i < summary.primaryHosts.length; i++) {
+      const item = summary.primaryHosts[i];
+      if (!item.canTrigger) continue;
+      this.fleetInBatchHosts = recordSet(this.fleetInBatchHosts, item.id, true);
+      if (item.phase === 'ready' && this.fleetStrategy !== 'downloadOnly') {
+        tasks.push(this.restartHostUpdate(item.id));
+      } else if (item.phase === 'available' || item.phase === 'failed') {
+        tasks.push(this.downloadHostUpdate(item.id));
+      }
+    }
+    this.hostUpdatesRevision++;
+    await Promise.all(tasks);
+  }
+
+  // Sharing & Cloudflare
+  async refreshHostSharing(hostId: string): Promise<SharingStatus | undefined> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.refreshSharing());
+    return res.sharingStatus;
+  }
+
+  async loadHostSharingStatus(hostId: string): Promise<SharingStatus | undefined> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.sharingStatus());
+    return res.sharingStatus;
+  }
+
+  async setHostAutoPublish(hostId: string, enabled: boolean): Promise<SharingStatus | undefined> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.setAutoPublish(enabled));
+    return res.sharingStatus;
+  }
+
+  async connectHostCloudflare(hostId: string, token: string, accountId?: string): Promise<CloudflareConnectionResult> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.connectCloudflare(token, accountId));
+    return res.cloudflareConnection ?? { failedReason: 'failed' };
+  }
+
+  async removeHostCloudflare(hostId: string): Promise<SharingStatus | undefined> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.removeCloudflare());
+    return res.sharingStatus;
+  }
+
+  async openHostSharedLink(hostId: string, artifactId: string): Promise<string> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.openSharedLink(artifactId));
+    if (res.sharedOpenUrl === undefined) throw new Error('No shared link returned');
+    return res.sharedOpenUrl;
+  }
+
+  async unpublishHostArtifact(hostId: string, artifactId: string): Promise<SharingStatus | undefined> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.unpublishShared(artifactId));
+    return res.sharingStatus;
+  }
+
+  // Installed Plugins
+  async refreshHostPlugins(hostId: string): Promise<InstalledKettuPlugin[]> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.listPlugins());
+    return res.installedPlugins ?? this.hostPlugins(hostId);
+  }
+
+  async setHostPluginEnabled(hostId: string, pluginId: string, enabled: boolean): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.setPluginEnabled(pluginId, enabled));
+    await this.refreshHostPlugins(hostId).catch((): void => {});
+  }
+
+  async setHostPluginSetting(hostId: string, pluginId: string, key: string, value: boolean | string | null): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.setPluginSetting(pluginId, key, value));
+    await this.refreshHostPlugins(hostId).catch((): void => {});
+  }
+
+  async setHostPluginSecret(hostId: string, pluginId: string, key: string, value: string | null): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.setPluginSecret(pluginId, key, value));
+    await this.refreshHostPlugins(hostId).catch((): void => {});
+  }
+
+  async checkHostPluginUpdates(hostId: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.checkPluginUpdates());
+    await this.refreshHostPlugins(hostId).catch((): void => {});
+  }
+
+  async applyHostPluginUpdate(hostId: string, pluginId: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.applyPluginUpdate(pluginId));
+    await this.refreshHostPlugins(hostId).catch((): void => {});
+  }
+
+  async declineHostPluginUpdate(hostId: string, pluginId: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.declinePluginUpdate(pluginId));
+    await this.refreshHostPlugins(hostId).catch((): void => {});
+  }
+
+  async rollBackHostPlugin(hostId: string, pluginId: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.rollBackPlugin(pluginId));
+    await this.refreshHostPlugins(hostId).catch((): void => {});
+  }
+
+  async uninstallHostPlugin(hostId: string, pluginId: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.uninstallPlugin(pluginId));
+    await this.refreshHostPlugins(hostId).catch((): void => {});
+  }
+
+  // Remote Activity, Pairing & Own Relay
+  async refreshHostRemoteOverview(hostId: string): Promise<HostRemoteOverview | undefined> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.remoteStatus());
+    return res.remoteOverview;
+  }
+
+  async fetchHostDeviceActivity(hostId: string, days: number = 30): Promise<DeviceActivityEntry[]> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.remoteActivity(days));
+    return res.deviceActivity ?? [];
+  }
+
+  async startHostPairingLink(hostId: string): Promise<HostPairingLinkState | null> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.remotePair());
+    return res.pairingLink ?? null;
+  }
+
+  async closeHostPairingLink(hostId: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.remoteClosePairing());
+    await this.refreshHostRemoteOverview(hostId).catch((): void => {});
+  }
+
+  async answerHostPairing(hostId: string, requestId: string, approve: boolean): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.remoteAnswerPairing(requestId, approve));
+    await this.refreshHostRemoteOverview(hostId).catch((): void => {});
+  }
+
+  async resetHostRemote(hostId: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.remoteReset());
+    await this.refreshHostRemoteOverview(hostId).catch((): void => {});
+  }
+
+  async checkHostOwnRelay(hostId: string, url: string, accessKey?: string, pin?: string, insecure?: boolean): Promise<OwnRelayCheck> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.remoteCheckOwnRelay(url, accessKey, pin, insecure));
+    return res.ownRelayCheck ?? { ok: false, error: 'Check failed' };
+  }
+
+  async useHostOwnRelay(hostId: string, url: string | null, accessKey?: string | null, pin?: string | null, insecure?: boolean): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.remoteUseOwnRelay(url, accessKey, pin, insecure));
+    await this.refreshHostRemoteOverview(hostId).catch((): void => {});
+    await client.call(client.wire.getHostSettings()).catch((): void => {});
+  }
+
+  async measureHostRelays(hostId: string): Promise<RelayRegionSample[]> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.remoteMeasureRelays());
+    return res.relayRegionSamples ?? [];
+  }
+
+  // Per-host Notification Choices
+  async refreshHostNotificationState(hostId: string): Promise<HostNotificationsState | undefined> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.getNotifications());
+    return res.notificationsState;
+  }
+
+  async updateHostNotifications(hostId: string, patch: HostNotificationsPatch): Promise<HostNotificationsState | undefined> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.setNotifications(patch));
+    return res.notificationsState;
+  }
+
+  // Agents, Harnesses, Providers & Environment
+  async refreshHostEnvironment(hostId: string): Promise<HostEnvironmentInfo | undefined> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.agentEnvironment());
+    return res.hostEnvironment;
+  }
+
+  async reloadHostEnvironment(hostId: string): Promise<HostEnvironmentInfo | undefined> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.reloadEnvironment());
+    return res.hostEnvironment;
+  }
+
+  async checkHostAgents(hostId: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.checkAgents());
+    await this.refreshHostAgents(hostId).catch((): void => {});
+  }
+
+  async checkHostAgentUpdates(hostId: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.checkAgentUpdates());
+    await this.refreshHostAgents(hostId).catch((): void => {});
+  }
+
+  async setHostAgentEnabled(hostId: string, agentId: string, enabled: boolean): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.setAgentEnabled(agentId, enabled));
+    await this.refreshHostAgents(hostId).catch((): void => {});
+  }
+
+  async renameHostAgent(hostId: string, agentId: string, name: string | null): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.renameAgent(agentId, name));
+    await this.refreshHostAgents(hostId).catch((): void => {});
+  }
+
+  async setHostAgentBinary(hostId: string, agentId: string, binary: string | null): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.setAgentBinary(agentId, binary));
+    await this.refreshHostAgents(hostId).catch((): void => {});
+  }
+
+  async setHostAgentColor(hostId: string, agentId: string, color: string | null): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.setAgentColor(agentId, color));
+    await this.refreshHostAgents(hostId).catch((): void => {});
+  }
+
+  async setHostAgentDefaultMode(hostId: string, agentId: string, mode: string | null): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.setAgentDefaultMode(agentId, mode));
+    await client.call(client.wire.getHostSettings()).catch((): void => {});
+  }
+
+  async setHostAgentDefaultModel(hostId: string, agentId: string, model: string | null): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.setAgentDefaultModel(agentId, model));
+    await client.call(client.wire.getHostSettings()).catch((): void => {});
+  }
+
+  async addHostCustomAgent(hostId: string, name: string, command: string, args: string[], color?: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.addCustomAgent(name, command, args, {}, color));
+    await this.refreshHostAgents(hostId).catch((): void => {});
+  }
+
+  async removeHostCustomAgent(hostId: string, agentId: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.removeCustomAgent(agentId));
+    await this.refreshHostAgents(hostId).catch((): void => {});
+  }
+
+  async installHostAgentMethod(hostId: string, agentId: string, methodId?: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.installAgentMethod(agentId, methodId));
+    await this.refreshHostAgents(hostId).catch((): void => {});
+  }
+
+  async reinstallHostAgent(hostId: string, agentId: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.reinstallAgent(agentId));
+    await this.refreshHostAgents(hostId).catch((): void => {});
+  }
+
+  async fetchAgentUninstallPlan(hostId: string, agentId: string): Promise<HarnessUninstallPlan | undefined> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.uninstallAgentPlan(agentId));
+    return res.harnessUninstallPlan;
+  }
+
+  async uninstallHostAgent(hostId: string, agentId: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.uninstallAgent(agentId));
+    await this.refreshHostAgents(hostId).catch((): void => {});
+  }
+
+  async updateHostAgent(hostId: string, agentId: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.updateAgent(agentId));
+    await this.refreshHostAgents(hostId).catch((): void => {});
+  }
+
+  async updateHostAgentCli(hostId: string, agentId: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.updateAgentCli(agentId));
+    await this.refreshHostAgents(hostId).catch((): void => {});
+  }
+
+  async retryHostAgent(hostId: string, agentId: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.retryAgent(agentId));
+    await this.refreshHostAgents(hostId).catch((): void => {});
+  }
+
+  async cancelHostAgentTask(hostId: string, agentId: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.cancelAgentTask(agentId));
+    await this.refreshHostAgents(hostId).catch((): void => {});
+  }
+
+  async skipHostAgentUpdate(hostId: string, agentId: string, version: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.skipAgentUpdate(agentId, version));
+    await this.refreshHostAgents(hostId).catch((): void => {});
+  }
+
+  async unskipHostAgentUpdate(hostId: string, agentId: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.unskipAgentUpdate(agentId));
+    await this.refreshHostAgents(hostId).catch((): void => {});
+  }
+
+  async logoutHostAgent(hostId: string, agentId: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.logoutAgent(agentId));
+    await this.refreshHostAgents(hostId).catch((): void => {});
+  }
+
+  async refreshHostAgentAccount(hostId: string, agentId: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.refreshAgentAccount(agentId));
+    await this.refreshHostAgents(hostId).catch((): void => {});
+  }
+
+  async setHostAgentApiKey(hostId: string, agentId: string, key: string, providerId?: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.setAgentApiKey(agentId, key, providerId));
+    await this.refreshHostAgents(hostId).catch((): void => {});
+  }
+
+  async clearHostAgentApiKey(hostId: string, agentId: string, providerId?: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.clearAgentApiKey(agentId, providerId));
+    await this.refreshHostAgents(hostId).catch((): void => {});
+  }
+
+  async runHostAgentProviderAction(hostId: string, agentId: string, providerId: string, action: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.agentProviderAction(agentId, providerId, action));
+    await this.refreshHostAgents(hostId).catch((): void => {});
+  }
+
+  async fetchHostLightAgents(hostId: string): Promise<LightAgentChoice[]> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.lightAgents());
+    return res.lightAgents ?? [];
+  }
+
+  async fetchHostClaudeSettings(hostId: string): Promise<ClaudeSettings | undefined> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.claudeSettings());
+    return res.claudeSettings;
+  }
+
+  async setHostClaudeSetting(hostId: string, key: string, value: boolean | number | string | null): Promise<ClaudeSettings | undefined> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.setClaudeSetting(key, value));
+    return res.claudeSettings;
+  }
+
+  async fetchHostAutoCompact(hostId: string): Promise<AutoCompactSettings | undefined> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.autoCompactSettings());
+    return res.autoCompactSettings;
+  }
+
+  async setHostAutoCompact(hostId: string, enabled: boolean, agentId?: string, thresholdPercent?: number | null): Promise<AutoCompactSettings | undefined> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.setAutoCompact(enabled, agentId, thresholdPercent));
+    return res.autoCompactSettings;
+  }
+
+  // ============================================================================
+  // HM-7 Pillar 1: Media Read & Availability Probing (`media.read`)
+  // ============================================================================
+
+  async readMediaFile(
+    hostId: string,
+    projectPath: string,
+    path: string,
+    sessionId?: string,
+    offset?: number,
+    length?: number,
+  ): Promise<MediaReadResult> {
+    const rawSid = sessionId !== undefined ? rawSessionIdOf(sessionId) : undefined;
+    return readMediaWithFallback(
+      async (params: MediaReadParams): Promise<MediaReadResult> => {
+        const raw = await this.requestHost(hostId, 'media.read', params as Object);
+        return parseMediaReadResult(raw);
+      },
+      projectPath,
+      path,
+      rawSid,
+      offset,
+      length,
+    );
+  }
+
+  async probeMediaAvailability(
+    hostId: string,
+    projectPath: string,
+    path: string,
+    sessionId: string | undefined,
+    canonicalKey: string,
+  ): Promise<MediaAvailability> {
+    if (this.mediaAvailability === null) this.mediaAvailability = new MediaAvailabilityCache();
+    const cached = this.mediaAvailability.get(hostId, canonicalKey);
+    if (cached !== undefined) return cached;
+    try {
+      const res = await this.readMediaFile(hostId, projectPath, path, sessionId, 0, 0);
+      const state: MediaAvailability = res.kind === 'granted'
+        ? 'available'
+        : (res.kind === 'not_found' || res.kind === 'forbidden' ? 'gone' : 'available');
+      this.mediaAvailability.set(hostId, canonicalKey, state);
+      return state;
+    } catch {
+      return 'available';
+    }
+  }
+
+  // ============================================================================
+  // HM-7 Pillar 2: Git & Files Write Actions (`git.*` & `files.*`)
+  // ============================================================================
+
+  async gitFullStatus(hostId: string, projectPath: string): Promise<GitRepoStatus> {
+    const raw = await this.requestHost(hostId, 'git.status', buildGitProjectPathParams(projectPath));
+    const parsed = parseGitRepoStatus(raw);
+    if (parsed === null) throw new Error('Invalid git status');
+    return parsed;
+  }
+
+  async gitTools(hostId: string): Promise<GitToolsInfo> {
+    const raw = await this.requestHost(hostId, 'git.tools', null);
+    return parseGitToolsInfo(raw);
+  }
+
+  async gitChangesDetailed(hostId: string, projectPath: string): Promise<GitChangedFileItem[]> {
+    const raw = await this.requestHost(hostId, 'git.changes', buildGitProjectPathParams(projectPath));
+    return parseGitChangedFiles(raw);
+  }
+
+  async listGitBranches(hostId: string, projectPath: string): Promise<BranchList> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.gitBranches(projectPath));
+    return res.branchList ?? { branches: [], remoteBranches: [], remotes: [] };
+  }
+
+  async gitCurrentPullRequest(hostId: string, projectPath: string): Promise<GitPullRequestFull | null> {
+    const raw = await this.requestHost(hostId, 'git.currentPullRequest', buildGitProjectPathParams(projectPath));
+    return parseGitPullRequestFull(raw);
+  }
+
+  async gitCommitDetails(hostId: string, projectPath: string, oid: string): Promise<GitCommitDetails | null> {
+    const raw = await this.requestHost(hostId, 'git.commit', buildGitCommitDetailsParams(projectPath, oid));
+    return parseGitCommitDetails(raw);
+  }
+
+  async gitDraftCommitMessage(hostId: string, projectPath: string, paths: string[]): Promise<string | null> {
+    const raw = await this.requestHost(hostId, 'git.commitMessage', buildGitCommitMessageParams(projectPath, paths));
+    return parseGitCommitMessage(raw);
+  }
+
+  async gitCommitChanges(hostId: string, projectPath: string, message: string, paths: string[]): Promise<GitOperationResult> {
+    const raw = await this.requestHost(hostId, 'git.commitChanges', buildGitCommitChangesParams(projectPath, message, paths));
+    const parsed = parseGitOperationResult(raw);
+    if (parsed === null) throw new Error('Invalid git commit response');
+    return parsed;
+  }
+
+  async gitDiscardChanges(hostId: string, projectPath: string, paths: string[]): Promise<GitOperationResult> {
+    const raw = await this.requestHost(hostId, 'git.discardChanges', buildGitDiscardChangesParams(projectPath, paths));
+    const parsed = parseGitOperationResult(raw);
+    if (parsed === null) throw new Error('Invalid git discard response');
+    return parsed;
+  }
+
+  async gitFetch(hostId: string, projectPath: string): Promise<GitOperationResult> {
+    const raw = await this.requestHost(hostId, 'git.fetch', buildGitProjectPathParams(projectPath));
+    const parsed = parseGitOperationResult(raw);
+    if (parsed === null) throw new Error('Invalid git fetch response');
+    return parsed;
+  }
+
+  async gitPull(hostId: string, projectPath: string): Promise<GitOperationResult> {
+    const raw = await this.requestHost(hostId, 'git.pull', buildGitProjectPathParams(projectPath));
+    const parsed = parseGitOperationResult(raw);
+    if (parsed === null) throw new Error('Invalid git pull response');
+    return parsed;
+  }
+
+  async gitPush(hostId: string, projectPath: string, remote: string, branch: string, tags?: string[]): Promise<GitOperationResult> {
+    const raw = await this.requestHost(hostId, 'git.push', buildGitPushParams(projectPath, remote, branch, tags));
+    const parsed = parseGitOperationResult(raw);
+    if (parsed === null) throw new Error('Invalid git push response');
+    return parsed;
+  }
+
+  async gitSwitchBranch(hostId: string, projectPath: string, branch: string, create: boolean): Promise<GitOperationResult> {
+    const raw = await this.requestHost(hostId, 'git.switchBranch', buildGitSwitchBranchParams(projectPath, branch, create));
+    const parsed = parseGitOperationResult(raw);
+    if (parsed === null) throw new Error('Invalid git switch branch response');
+    return parsed;
+  }
+
+  async gitPublishBranch(hostId: string, projectPath: string, remote: string, tags?: string[]): Promise<GitOperationResult> {
+    const raw = await this.requestHost(hostId, 'git.publishBranch', buildGitPublishBranchParams(projectPath, remote, tags));
+    const parsed = parseGitOperationResult(raw);
+    if (parsed === null) throw new Error('Invalid git publish branch response');
+    return parsed;
+  }
+
+  async gitPublishRepo(hostId: string, projectPath: string, name: string, visibility: 'private' | 'public'): Promise<GitOperationResult> {
+    const raw = await this.requestHost(hostId, 'git.publish', buildGitPublishRepoParams(projectPath, name, visibility));
+    const parsed = parseGitOperationResult(raw);
+    if (parsed === null) throw new Error('Invalid git publish response');
+    return parsed;
+  }
+
+  async gitPullRequestDraft(hostId: string, projectPath: string, base: string): Promise<GitPullRequestDraft | null> {
+    const raw = await this.requestHost(hostId, 'git.pullRequestDraft', buildGitPullRequestDraftParams(projectPath, base));
+    return parseGitPullRequestDraft(raw);
+  }
+
+  async gitCreatePullRequest(
+    hostId: string,
+    projectPath: string,
+    title: string,
+    body: string,
+    base: string,
+    draft: boolean,
+  ): Promise<GitPullRequestFull> {
+    const raw = await this.requestHost(
+      hostId,
+      'git.createPullRequest',
+      buildGitCreatePullRequestParams(projectPath, title, body, base, draft),
+    );
+    const parsed = parseGitPullRequestFull(raw);
+    if (parsed === null) throw new Error('Invalid pull request response');
+    return parsed;
+  }
+
+  async filesCreate(hostId: string, projectPath: string, path: string, kind: 'file' | 'folder'): Promise<void> {
+    await this.requestHost(hostId, 'files.create', buildFilesCreateParams(projectPath, path, kind));
+  }
+
+  async filesRename(hostId: string, projectPath: string, from: string, to: string): Promise<void> {
+    await this.requestHost(hostId, 'files.rename', buildFilesRenameParams(projectPath, from, to));
+  }
+
+  async filesCopy(hostId: string, projectPath: string, paths: string[], folder: string): Promise<string[]> {
+    const raw = await this.requestHost(hostId, 'files.copy', buildFilesCopyParams(projectPath, paths, folder));
+    return parseFilesCopyResult(raw);
+  }
+
+  async filesDelete(hostId: string, projectPath: string, paths: string[], permanently: boolean = false): Promise<void> {
+    await this.requestHost(hostId, 'files.delete', buildFilesDeleteParams(projectPath, paths, permanently));
+  }
+
+  // ============================================================================
+  // HM-7 Pillar 3: Artifacts Collaboration, Versions, Export, Runtime & Sharing
+  // ============================================================================
+
+  async watchArtifact(hostId: string, artifactId: string): Promise<void> {
+    await this.requestHost(hostId, 'artifacts.watch', buildArtifactIdParams(artifactId));
+  }
+
+  async unwatchArtifact(hostId: string, artifactId: string): Promise<void> {
+    await this.requestHost(hostId, 'artifacts.unwatch', buildArtifactIdParams(artifactId));
+  }
+
+  async listArtifactVersions(hostId: string, artifactId: string): Promise<ArtifactVersionSummary[]> {
+    const raw = await this.requestHost(hostId, 'artifacts.versions', buildArtifactIdParams(artifactId));
+    return parseArtifactVersions(raw);
+  }
+
+  async restoreArtifactVersion(hostId: string, artifactId: string, version: number, baseVersion: number): Promise<number> {
+    const raw = await this.requestHost(
+      hostId,
+      'artifacts.restoreVersion',
+      buildArtifactRestoreVersionParams(artifactId, version, baseVersion),
+    );
+    const restored = parseArtifactRestoredVersion(raw, baseVersion + 1);
+    void this.refreshArtifacts(hostId);
+    return restored;
+  }
+
+  async readArtifactCommentsFull(hostId: string, artifactId: string): Promise<ArtifactCommentThreadFull[]> {
+    const raw = await this.requestHost(hostId, 'artifacts.comments', buildArtifactIdParams(artifactId));
+    return parseArtifactCommentThreadsFull(raw);
+  }
+
+  async createArtifactComment(
+    hostId: string,
+    artifactId: string,
+    anchor: ArtifactCommentAnchor,
+    body: string,
+  ): Promise<ArtifactCommentThreadFull | null> {
+    const raw = await this.requestHost(hostId, 'artifacts.comment', buildArtifactCommentParams(artifactId, anchor, body));
+    return parseArtifactCommentThreadFull(raw);
+  }
+
+  async replyArtifactComment(hostId: string, artifactId: string, threadId: string, body: string): Promise<void> {
+    await this.requestHost(hostId, 'artifacts.reply', buildArtifactReplyParams(artifactId, threadId, body));
+  }
+
+  async resolveArtifactComment(hostId: string, artifactId: string, threadId: string, resolved: boolean): Promise<void> {
+    await this.requestHost(hostId, 'artifacts.resolve', buildArtifactResolveParams(artifactId, threadId, resolved));
+  }
+
+  async sendArtifactCommentsToSession(
+    hostId: string,
+    artifactId: string,
+    sessionId: string,
+    threadIds: string[],
+    prompt: string,
+  ): Promise<void> {
+    const rawSid = rawSessionIdOf(sessionId);
+    const queueParams: SessionQueueTextParams = {
+      sessionId: rawSid,
+      content: [{ type: 'text', text: prompt }],
+    };
+    await this.requestHost(hostId, 'sessions.queue', queueParams);
+    await this.requestHost(hostId, 'artifacts.markSent', buildArtifactMarkSentParams(artifactId, threadIds, rawSid));
+  }
+
+  async printArtifactPdf(hostId: string, artifactId: string, version: number): Promise<string | null> {
+    const raw = await this.requestHost(hostId, 'artifacts.printPdf', buildArtifactPrintPdfParams(artifactId, version));
+    return parseArtifactPrintPdfResult(raw);
+  }
+
+  async exportArtifact(
+    hostId: string,
+    artifactId: string,
+    version: number,
+    format: ArtifactExportFormat,
+  ): Promise<ArtifactExportResult | null> {
+    const raw = await this.requestHost(hostId, 'artifacts.export', buildArtifactExportParams(artifactId, version, format));
+    return parseArtifactExportResult(raw);
+  }
+
+  async openArtifactFrame(hostId: string, artifactId: string): Promise<string | null> {
+    const raw = await this.requestHost(hostId, 'artifacts.openFrame', buildArtifactOpenFrameParams(artifactId));
+    return parseArtifactOpenFrameResult(raw);
+  }
+
+  async closeArtifactFrame(hostId: string, path: string): Promise<void> {
+    await this.requestHost(hostId, 'artifacts.closeFrame', buildArtifactCloseFrameParams(path));
+  }
+
+  async callArtifactFrameRuntime(hostId: string, path: string, message: Object, stream?: string): Promise<Object | null> {
+    return this.requestHost(hostId, 'artifacts.frameRuntime', buildArtifactFrameRuntimeParams(path, message, stream));
+  }
+
+  async answerArtifactConsent(hostId: string, requestId: string, allow: boolean): Promise<void> {
+    await this.requestHost(hostId, 'artifacts.consent', buildArtifactConsentAnswerParams(requestId, allow));
+  }
+
+  async listArtifactConsents(hostId: string): Promise<ArtifactConsent[]> {
+    const raw = await this.requestHost(hostId, 'artifacts.consents', null);
+    return parseArtifactConsents(raw);
+  }
+
+  async revokeArtifactConsent(hostId: string, artifactId: string): Promise<void> {
+    await this.requestHost(hostId, 'artifacts.revokeConsent', buildArtifactIdParams(artifactId));
+  }
+
+  async fetchSharingStatus(hostId: string): Promise<SharingStatus | null> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.sharingStatus());
+    return res.sharingStatus ?? null;
+  }
+
+  async sharingPublishArtifact(
+    hostId: string,
+    artifactId: string,
+    version: number,
+    target: 'kettu' | 'cloudflare',
+    access: 'private' | 'code' | 'public',
+  ): Promise<void> {
+    await this.requestHost(hostId, 'sharing.publish', buildSharingPublishParams(artifactId, version, target, access));
+  }
+
+  async sharingUpdateVersion(hostId: string, artifactId: string, version: number): Promise<void> {
+    await this.requestHost(hostId, 'sharing.update', buildSharingUpdateParams(artifactId, version));
+  }
+
+  async sharingSetAccess(hostId: string, artifactId: string, access: 'private' | 'code' | 'public'): Promise<void> {
+    await this.requestHost(hostId, 'sharing.setAccess', buildSharingSetAccessParams(artifactId, access));
+  }
+
+  async sharingNewCode(hostId: string, artifactId: string): Promise<void> {
+    await this.requestHost(hostId, 'sharing.newCode', buildSharingNewCodeParams(artifactId));
+  }
+
+  async unpublishArtifact(hostId: string, artifactId: string): Promise<void> {
+    await this.unpublishHostArtifact(hostId, artifactId);
+  }
+
+  // ============================================================================
+  // HM-7 Pillar 4: Interactive VT100 Terminal (`terminals.*`) & Mobile Devices (`devices.*`)
+  // ============================================================================
+
+  async listTerminalsFull(hostId: string, projectPath?: string): Promise<TerminalInfoFull[]> {
+    const raw = await this.requestHost(hostId, 'terminals.list', buildTerminalsListParams(projectPath));
+    return parseTerminalInfoList(raw);
+  }
+
+  async terminalCreate(
+    hostId: string,
+    projectPath: string,
+    cols: number,
+    rows: number,
+    sessionId?: string,
+    folder?: string,
+    commandText?: string,
+    commandRun: boolean = false,
+  ): Promise<TerminalInfoFull | null> {
+    const raw = await this.requestHost(
+      hostId,
+      'terminals.create',
+      buildTerminalsCreateParams(projectPath, cols, rows, sessionId, folder, commandText, commandRun),
+    );
+    return parseTerminalInfoFull(raw);
+  }
+
+  async terminalAttach(hostId: string, terminalId: string): Promise<string> {
+    const raw = await this.requestHost(hostId, 'terminals.attach', buildTerminalsAttachParams(terminalId));
+    return parseTerminalAttachReplay(raw);
+  }
+
+  async terminalInput(hostId: string, terminalId: string, data: string): Promise<void> {
+    await this.requestHost(hostId, 'terminals.input', buildTerminalsInputParams(terminalId, data));
+  }
+
+  async terminalResize(hostId: string, terminalId: string, cols: number, rows: number): Promise<void> {
+    await this.requestHost(hostId, 'terminals.resize', buildTerminalsResizeParams(terminalId, cols, rows));
+  }
+
+  async terminalAck(hostId: string, terminalId: string, chars: number): Promise<void> {
+    await this.requestHost(hostId, 'terminals.ack', buildTerminalsAckParams(terminalId, chars));
+  }
+
+  async terminalKill(hostId: string, terminalId: string): Promise<void> {
+    await this.requestHost(hostId, 'terminals.kill', buildTerminalsIdParams(terminalId));
+  }
+
+  async terminalRename(hostId: string, terminalId: string, name: string): Promise<TerminalInfoFull | null> {
+    const raw = await this.requestHost(hostId, 'terminals.rename', buildTerminalsRenameParams(terminalId, name));
+    return parseTerminalInfoFull(raw);
+  }
+
+  async terminalRestart(hostId: string, terminalId: string): Promise<TerminalInfoFull | null> {
+    const raw = await this.requestHost(hostId, 'terminals.restart', buildTerminalsIdParams(terminalId));
+    return parseTerminalInfoFull(raw);
+  }
+
+  async terminalTakeOver(hostId: string, terminalId: string): Promise<void> {
+    await this.requestHost(hostId, 'terminals.takeOver', buildTerminalsIdParams(terminalId));
+  }
+
+  async terminalHandBack(hostId: string, terminalId: string): Promise<void> {
+    await this.requestHost(hostId, 'terminals.handBack', buildTerminalsIdParams(terminalId));
+  }
+
+  async runSessionCommand(hostId: string, sessionId: string, command: string, notify: boolean): Promise<void> {
+    await this.requestHost(hostId, 'sessions.runCommand', buildRunCommandParams(rawSessionIdOf(sessionId), command, notify));
+  }
+
+  async listMobileDevicesFull(hostId: string): Promise<MobileDeviceInfo[]> {
+    const raw = await this.requestHost(hostId, 'devices.list', null);
+    return parseMobileDeviceList(raw);
+  }
+
+  async fetchDevicesEnvironment(hostId: string): Promise<MobileDeviceEnvironment> {
+    const raw = await this.requestHost(hostId, 'devices.environment', null);
+    return parseMobileDeviceEnvironment(raw);
+  }
+
+  async listAllowedDevices(hostId: string): Promise<string[]> {
+    const raw = await this.requestHost(hostId, 'devices.allowed', null);
+    return parseMobileDeviceAllowed(raw);
+  }
+
+  async forgetAllowedDevice(hostId: string, deviceId: string): Promise<void> {
+    await this.requestHost(hostId, 'devices.forget', buildDeviceForgetParams(deviceId));
+  }
+
+  async deviceOpen(hostId: string, deviceId: string, sessionId: string): Promise<MobileDeviceInfo | null> {
+    const raw = await this.requestHost(hostId, 'devices.open', buildDeviceSessionParams(deviceId, rawSessionIdOf(sessionId)));
+    return parseMobileDeviceInfo(raw);
+  }
+
+  async deviceClose(hostId: string, deviceId: string, sessionId: string, shutdown: boolean): Promise<void> {
+    await this.requestHost(hostId, 'devices.close', buildDeviceCloseParams(deviceId, rawSessionIdOf(sessionId), shutdown));
+  }
+
+  async deviceWatch(hostId: string, deviceId: string, sessionId: string): Promise<MobileDeviceScreen | null> {
+    const raw = await this.requestHost(hostId, 'devices.watch', buildDeviceSessionParams(deviceId, rawSessionIdOf(sessionId)));
+    return parseMobileDeviceScreen(raw);
+  }
+
+  async deviceUnwatch(hostId: string, deviceId: string, sessionId: string): Promise<void> {
+    await this.requestHost(hostId, 'devices.unwatch', buildDeviceSessionParams(deviceId, rawSessionIdOf(sessionId)));
+  }
+
+  async deviceFrame(hostId: string, deviceId: string, sessionId: string): Promise<MobileDeviceChrome | null> {
+    const raw = await this.requestHost(hostId, 'devices.frame', buildDeviceSessionParams(deviceId, rawSessionIdOf(sessionId)));
+    return parseMobileDeviceChrome(raw);
+  }
+
+  async deviceAck(hostId: string, deviceId: string, sessionId: string, seq: number): Promise<void> {
+    await this.requestHost(hostId, 'devices.ack', buildDeviceAckParams(deviceId, rawSessionIdOf(sessionId), seq));
+  }
+
+  async deviceSendInput(hostId: string, deviceId: string, sessionId: string, input: MobileDeviceInput): Promise<void> {
+    await this.requestHost(hostId, 'devices.input', buildDeviceInputParams(deviceId, rawSessionIdOf(sessionId), input));
+  }
+
+  async deviceScreenshot(hostId: string, deviceId: string, sessionId: string): Promise<string | null> {
+    const raw = await this.requestHost(hostId, 'devices.screenshot', buildDeviceSessionParams(deviceId, rawSessionIdOf(sessionId)));
+    return parseMobileDeviceScreenshot(raw);
+  }
+
+  async deviceHandBack(hostId: string, deviceId: string, sessionId: string): Promise<void> {
+    await this.requestHost(hostId, 'devices.handBack', buildDeviceSessionParams(deviceId, rawSessionIdOf(sessionId)));
+  }
+
+  async deviceStopAgent(hostId: string, deviceId: string, sessionId: string): Promise<void> {
+    await this.requestHost(hostId, 'devices.stopAgent', buildDeviceSessionParams(deviceId, rawSessionIdOf(sessionId)));
+  }
+
+  async deviceAppearance(hostId: string, deviceId: string, sessionId: string): Promise<MobileDeviceAppearance | null> {
+    const raw = await this.requestHost(hostId, 'devices.appearance', buildDeviceSessionParams(deviceId, rawSessionIdOf(sessionId)));
+    return parseMobileDeviceAppearance(raw);
+  }
+
+  async deviceSetAppearance(
+    hostId: string,
+    deviceId: string,
+    sessionId: string,
+    appearance: MobileDeviceAppearance,
+  ): Promise<void> {
+    await this.requestHost(
+      hostId,
+      'devices.setAppearance',
+      buildDeviceSetAppearanceParams(deviceId, rawSessionIdOf(sessionId), appearance),
+    );
+  }
+
+  // ============================================================================
+  // HM-7 Pillar 5: Full MCP Library, Inspector, Tool-Diff Review, Terminal Sync & OAuth
+  // ============================================================================
+
+  async fetchMcpStatus(hostId: string): Promise<McpStatusResult> {
+    const raw = await this.requestHost(hostId, 'mcp.status', null);
+    return parseMcpStatus(raw);
+  }
+
+  async retryMcpServer(hostId: string, serverId: string): Promise<void> {
+    await this.requestHost(hostId, 'mcp.retry', buildMcpServerIdParams(serverId));
+  }
+
+  async fetchMcpLibraryServers(hostId: string): Promise<McpLibraryServer[]> {
+    const raw = await this.requestHost(hostId, 'settings.get', null);
+    return parseMcpLibraryServersFromSettings(raw);
+  }
+
+  async putMcpLibraryServers(hostId: string, servers: McpLibraryServer[]): Promise<void> {
+    try {
+      await this.requestHost(hostId, 'settings.update', buildMcpEditPutParams(servers));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('marketplace.mcpEdit')) throw (err instanceof Error ? err : new Error(msg));
+      const existing = await this.fetchMcpLibraryServers(hostId);
+      const merged: McpLibraryServer[] = existing.slice();
+      for (let i = 0; i < servers.length; i++) {
+        const s = servers[i];
+        const idx = merged.findIndex((m: McpLibraryServer): boolean => m.id === s.id);
+        if (idx >= 0) merged[idx] = s;
+        else merged.push(s);
+      }
+      await this.requestHost(hostId, 'settings.update', buildLegacyMcpFullPatchParams(merged));
+    }
+  }
+
+  async removeMcpLibraryServer(hostId: string, serverId: string): Promise<void> {
+    try {
+      await this.requestHost(hostId, 'settings.update', buildMcpEditRemoveParams([serverId]));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('marketplace.mcpEdit')) throw (err instanceof Error ? err : new Error(msg));
+      const existing = await this.fetchMcpLibraryServers(hostId);
+      const filtered = existing.filter((m: McpLibraryServer): boolean => m.id !== serverId);
+      await this.requestHost(hostId, 'settings.update', buildLegacyMcpFullPatchParams(filtered));
+    }
+  }
+
+  async discoverMcp(hostId: string): Promise<McpDiscoveryResult> {
+    const raw = await this.requestHost(hostId, 'market.discoverMcp', null);
+    return parseMcpDiscoveryResult(raw);
+  }
+
+  async dismissMcpNotice(hostId: string, notice: string): Promise<void> {
+    await this.requestHost(hostId, 'market.dismissMcpNotice', buildMcpNoticeParams(notice));
+  }
+
+  async importMcp(hostId: string, choices: McpImportChoice[]): Promise<void> {
+    await this.requestHost(hostId, 'market.importMcp', buildMcpImportChoicesParams(choices));
+  }
+
+  async previewMcp(hostId: string, text: string): Promise<McpDiscoveryRowFull[]> {
+    const raw = await this.requestHost(hostId, 'market.previewMcp', buildMcpPreviewParams(text));
+    return parseMcpPreviewRows(raw);
+  }
+
+  async addMcp(hostId: string, text: string, choices: McpImportChoice[]): Promise<void> {
+    await this.requestHost(hostId, 'market.addMcp', buildMcpAddParams(text, choices));
+  }
+
+  async checkMcp(hostId: string, serverId: string): Promise<McpCheck | null> {
+    const raw = await this.requestHost(hostId, 'market.checkMcp', buildMcpServerIdParams(serverId));
+    return parseMcpCheck(raw);
+  }
+
+  async fetchMcpChecks(hostId: string): Promise<Record<string, McpCheck>> {
+    const raw = await this.requestHost(hostId, 'market.mcpChecks', null);
+    return parseMcpChecksMap(raw);
+  }
+
+  async fetchMcpInsights(hostId: string, serverId?: string): Promise<McpServerInsight[]> {
+    const params = serverId !== undefined && serverId.length > 0 ? buildMcpServerIdParams(serverId) : null;
+    const raw = await this.requestHost(hostId, 'market.mcpInsight', params);
+    return parseMcpInsights(raw);
+  }
+
+  async fetchMcpInstances(hostId: string, serverId?: string): Promise<McpInstanceInfo[]> {
+    const params = serverId !== undefined && serverId.length > 0 ? buildMcpServerIdParams(serverId) : null;
+    const raw = await this.requestHost(hostId, 'market.mcpInstances', params);
+    return parseMcpInstances(raw);
+  }
+
+  async fetchMcpCalls(
+    hostId: string,
+    serverId: string,
+    failed: boolean,
+    sinceMs: number,
+    query?: string,
+  ): Promise<McpCallRecord[]> {
+    const raw = await this.requestHost(hostId, 'market.mcpCalls', buildMcpCallsParams(serverId, failed, sinceMs, query));
+    return parseMcpCallsResponse(raw);
+  }
+
+  async fetchMcpLogs(hostId: string, serverId?: string): Promise<McpServerLog[]> {
+    const params = serverId !== undefined && serverId.length > 0 ? buildMcpServerIdParams(serverId) : null;
+    const raw = await this.requestHost(hostId, 'market.mcpLogs', params);
+    return parseMcpLogs(raw);
+  }
+
+  async stopMcpInstance(hostId: string, instanceId: string): Promise<void> {
+    await this.requestHost(hostId, 'market.mcpStop', buildMcpStopInstanceParams(instanceId));
+  }
+
+  async fetchMcpToolChanges(hostId: string): Promise<McpToolChangesFull[]> {
+    const raw = await this.requestHost(hostId, 'market.mcpToolChanges', null);
+    return parseMcpToolChangesList(raw);
+  }
+
+  async fetchMcpToolDiff(hostId: string, serverId: string): Promise<McpToolDiff[]> {
+    const raw = await this.requestHost(hostId, 'market.mcpToolDiff', buildMcpServerIdParams(serverId));
+    return parseMcpToolDiffs(raw);
+  }
+
+  async acceptMcpTools(hostId: string, serverId: string, names: string[]): Promise<void> {
+    await this.requestHost(hostId, 'market.acceptMcpTools', buildAcceptMcpToolsParams(serverId, names));
+  }
+
+  async fetchMcpTerminalRows(hostId: string): Promise<McpTerminalRow[]> {
+    const raw = await this.requestHost(hostId, 'market.mcpTerminal', null);
+    return parseMcpTerminalRows(raw);
+  }
+
+  async fetchMcpTerminalPlan(hostId: string, target: string): Promise<McpTerminalPlan | null> {
+    const raw = await this.requestHost(hostId, 'market.mcpTerminalPlan', buildMcpTargetParams(target));
+    return parseMcpTerminalPlan(raw);
+  }
+
+  async mcpTerminalOn(hostId: string, target: string, planId: string): Promise<void> {
+    await this.requestHost(hostId, 'market.mcpTerminalOn', buildMcpTerminalOnParams(target, planId));
+  }
+
+  async fetchMcpTerminalOffPlan(hostId: string, target: string): Promise<McpTerminalOffPlan | null> {
+    const raw = await this.requestHost(hostId, 'market.mcpTerminalOffPlan', buildMcpTargetParams(target));
+    return parseMcpTerminalOffPlan(raw);
+  }
+
+  async mcpTerminalOff(hostId: string, target: string): Promise<void> {
+    await this.requestHost(hostId, 'market.mcpTerminalOff', buildMcpTargetParams(target));
+  }
+
+  async fetchMcpTerminalDrift(hostId: string, target: string): Promise<McpTerminalDrift[]> {
+    const raw = await this.requestHost(hostId, 'market.mcpTerminalDrift', buildMcpTargetParams(target));
+    return parseMcpTerminalDrifts(raw);
+  }
+
+  async resolveMcpTerminalDrift(hostId: string, target: string, choices: Record<string, 'file' | 'kettu'>): Promise<void> {
+    await this.requestHost(hostId, 'market.mcpTerminalResolve', buildMcpTerminalResolveParams(target, choices));
+  }
+
+  async fetchMcpTerminalBackups(hostId: string, target: string): Promise<McpTerminalBackup[]> {
+    const raw = await this.requestHost(hostId, 'market.mcpTerminalBackups', buildMcpTargetParams(target));
+    return parseMcpTerminalBackups(raw);
+  }
+
+  async restoreMcpTerminalBackup(hostId: string, target: string, backupId: string): Promise<void> {
+    await this.requestHost(hostId, 'market.mcpTerminalRestore', buildMcpTerminalRestoreParams(target, backupId));
+  }
+
+  async fetchMcpKeys(hostId: string): Promise<Record<string, string[]>> {
+    const raw = await this.requestHost(hostId, 'market.keys', null);
+    return parseMcpKeysMap(raw);
+  }
+
+  async setMcpKeys(hostId: string, serverId: string, values: Record<string, string | null>): Promise<void> {
+    await this.requestHost(hostId, 'marketplace.setKeys', buildMarketplaceSetKeysParams(serverId, values));
+  }
+
+  async fetchMcpConnections(hostId: string): Promise<Record<string, McpMarketConnection>> {
+    const raw = await this.requestHost(hostId, 'market.connections', null);
+    return parseMcpConnectionsMap(raw);
+  }
+
+  async connectMcp(hostId: string, serverId: string): Promise<McpConnectStart | null> {
+    const raw = await this.requestHost(hostId, 'market.connect', buildMcpServerIdParams(serverId));
+    return parseMcpConnectStart(raw);
+  }
+
+  async cancelConnectMcp(hostId: string, loginId: string): Promise<void> {
+    await this.requestHost(hostId, 'market.cancelConnect', buildMcpLoginIdParams(loginId));
+  }
+
+  async disconnectMcp(hostId: string, serverId: string): Promise<void> {
+    await this.requestHost(hostId, 'market.disconnect', buildMcpServerIdParams(serverId));
   }
 }

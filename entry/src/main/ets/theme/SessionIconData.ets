@@ -297,4 +297,42 @@ export const SESSION_ICON_PATHS: Map<string, IconPathData[]> = new Map<string, I
   ['shield', [
     { d: 'M12 2.5L4.5 5.5V11.5C4.5 16.5 7.8 20.3 12 21.5C16.2 20.3 19.5 16.5 19.5 11.5V5.5L12 2.5Z', strokeWidth: 1.5, filled: false },
   ]],
+  ['arrow-right-to-line', [
+    { d: 'M20 6V18', strokeWidth: 1.75, filled: false },
+    { d: 'M15.5 12H4', strokeWidth: 1.75, filled: false },
+    { d: 'M11.5 7.5C11.5 7.5 16 10.8 16 12C16 13.2 11.5 16.5 11.5 16.5', strokeWidth: 1.75, filled: false },
+  ]],
+  ['file-edit', [
+    { d: 'M14 3H7C5.89543 3 5 3.89543 5 5V19C5 20.1046 5.89543 21 7 21H17C18.1046 21 19 20.1046 19 19V11', strokeWidth: 1.5, filled: false },
+    { d: 'M13.5 14.5L10 15.5L11 12L18 5C18.5523 4.44772 19.4477 4.44772 20 5C20.5523 5.55228 20.5523 6.44772 20 7L13.5 14.5Z', strokeWidth: 1.5, filled: false },
+  ]],
+  ['swap', [
+    { d: 'M7 7H19M19 7L15.5 3.5M19 7L15.5 10.5', strokeWidth: 1.5, filled: false },
+    { d: 'M17 17H5M5 17L8.5 13.5M5 17L8.5 20.5', strokeWidth: 1.5, filled: false },
+  ]],
+  ['queue', [
+    { d: 'M4 7H20M4 12H16M4 17H12', strokeWidth: 1.6, filled: false },
+  ]],
+  ['minus', [
+    { d: 'M5 12H19', strokeWidth: 1.6, filled: false },
+  ]],
+  ['calendar', [
+    { d: 'M18 4H6C4.34315 4 3 5.34315 3 7V18C3 19.6569 4.34315 21 6 21H18C19.6569 21 21 19.6569 21 18V7C21 5.34315 19.6569 4 18 4Z', strokeWidth: 1.5, filled: false },
+    { d: 'M8 2V5M16 2V5M3 9H21', strokeWidth: 1.5, filled: false },
+  ]],
+  ['fit', [
+    { d: 'M4 9V6C4 4.89543 4.89543 4 6 4H9M15 4H18C19.1046 4 20 4.89543 20 6V9M20 15V18C20 19.1046 19.1046 20 18 20H15M9 20H6C4.89543 20 4 19.1046 4 18V15', strokeWidth: 1.5, filled: false },
+  ]],
+  ['history', [
+    { d: 'M3 12C3 16.9706 7.02944 21 12 21C16.9706 21 21 16.9706 21 12C21 7.02944 16.9706 3 12 3C8.5 3 5.5 5 4 8', strokeWidth: 1.5, filled: false },
+    { d: 'M3 4V8H7', strokeWidth: 1.5, filled: false },
+    { d: 'M12 7V12L15 14', strokeWidth: 1.5, filled: false },
+  ]],
+  ['reply', [
+    { d: 'M9 10L4 15L9 20', strokeWidth: 1.5, filled: false },
+    { d: 'M20 4V11C20 13.2091 18.2091 15 16 15H4', strokeWidth: 1.5, filled: false },
+  ]],
+  ['hand', [
+    { d: 'M18 11V6C18 5.17 17.33 4.5 16.5 4.5C15.67 4.5 15 5.17 15 6V10M15 10V4.5C15 3.67 14.33 3 13.5 3C12.67 3 12 3.67 12 4.5V10M12 10V5.5C12 4.67 11.33 4 10.5 4C9.67 4 9 4.67 9 5.5V13.5L6.8 11.5C6.1 10.9 5 11 4.5 11.8C4.1 12.4 4.2 13.2 4.7 13.8L9 19C10.2 20.3 11.8 21 13.6 21C16.6 21 18 18.6 18 15.5V11Z', strokeWidth: 1.5, filled: false },
+  ]],
 ]);

@@ -5,6 +5,16 @@ import {
   parseCodeFence,
   prepareSpacedMarkdownLinks,
 } from './MarkdownLinks';
+import {
+  closesMultilineBracketMath,
+  INLINE_MATH_SENTINEL,
+  opensMultilineBracketMath,
+  parseGitHubAlertMarker,
+  prepareInlineSvgMarkup,
+  prepareMathMarkup,
+  updateInlineSvgDepth,
+} from './MediaReferences';
+import type { MarkdownAlertKind, MediaReference } from './MediaReferences';
 import { sanitizeSessionText } from './SessionSanitizer';
 
 export type MarkdownStyle = 'plain' | 'code' | 'strong' | 'emphasis' | 'strike' | 'link';
@@ -22,6 +32,7 @@ export interface MarkdownSpan {
   strike?: boolean;
   code?: boolean;
   image?: boolean;
+  inlineMath?: boolean;
 }
 
 export interface MarkdownBlock {
@@ -37,7 +48,17 @@ export interface MarkdownBlock {
   listDepth?: number;
   rows?: MarkdownSpan[][][];
   alignments?: TableAlign[];
+  equationNumber?: number;
+  alertKind?: MarkdownAlertKind;
+  unclosed?: boolean;
+  mediaOnly?: boolean;
+  mediaRefs?: MediaReference[];
   renderKey?: string;
+}
+
+export interface ParseMarkdownOptions {
+  streaming?: boolean;
+  formulasBefore?: number;
 }
 
 const FENCE_RE = /^(\s*)(`{3,}|~{3,})\s*(.*)$/;
@@ -431,6 +452,7 @@ function canMergeSpans(a: MarkdownSpan, b: MarkdownSpan): boolean {
     a.strike === b.strike &&
     a.code === b.code &&
     a.image === b.image &&
+    a.inlineMath === b.inlineMath &&
     a.style !== 'code';
 }
 
@@ -480,9 +502,13 @@ function parseSpansInternal(text: string, refs: Map<string, string>, allowLinks:
           !isAllSpaces(codeText)) {
           codeText = codeText.slice(1, codeText.length - 1);
         }
+        const isInlineMath = codeText.startsWith(INLINE_MATH_SENTINEL) && codeText.length > INLINE_MATH_SENTINEL.length;
+        const codeSpan: MarkdownSpan = isInlineMath
+          ? { text: codeText.slice(INLINE_MATH_SENTINEL.length), style: 'code', inlineMath: true }
+          : { text: codeText, style: 'code' };
         tokens.push({
           kind: 'atomic',
-          spans: [{ text: codeText, style: 'code' }],
+          spans: [codeSpan],
           bold: false,
           italic: false,
           strike: false,
@@ -738,6 +764,8 @@ function parseSpansInternal(text: string, refs: Map<string, string>, allowLinks:
         const linkKind: MarkdownLinkKind | undefined = s.style === 'link' ? (s.linkKind ?? 'web') : undefined;
         const built = makeSpan(s.text, bold, italic, strike, isCode, s.url, linkKind, s.displayPath);
         if (s.image === true) built.image = true;
+        // 保留行内公式标记，防止在原子 token 扁平化时退化为普通行内代码。
+        if (s.inlineMath === true) built.inlineMath = true;
         pushMergedSpan(spans, built);
       }
     }
@@ -912,6 +940,7 @@ function hashSpans(hash: number, spans: MarkdownSpan[]): number {
     if (s.italic === true) h = hashAppend(h, 'I');
     if (s.strike === true) h = hashAppend(h, 'S');
     if (s.code === true) h = hashAppend(h, 'C');
+    if (s.inlineMath === true) h = hashAppend(h, 'M');
   }
   return h;
 }
@@ -924,6 +953,8 @@ function computeBlockKey(block: MarkdownBlock, index: number): string {
   if (block.task !== undefined) h = hashAppend(h, block.task ? 'T' : 'F');
   if (block.continued === true) h = hashAppend(h, 'cont');
   if (block.listDepth !== undefined) h = hashAppend(h, `d${block.listDepth}`);
+  if (block.alertKind !== undefined) h = hashAppend(h, `a:${block.alertKind}`);
+  if (block.unclosed === true) h = hashAppend(h, 'u1');
   if (block.language !== undefined) h = hashAppend(h, block.language);
   if (block.title !== undefined) h = hashAppend(h, block.title);
   if (block.code !== undefined) h = hashAppend(h, block.code);
@@ -948,8 +979,11 @@ interface ActiveListContext {
   task?: boolean;
 }
 
-export function parseMarkdown(value: string): MarkdownBlock[] {
-  const normalized = prepareSpacedMarkdownLinks(value.replace(/\r\n?/g, '\n'));
+export function parseMarkdown(value: string, options?: ParseMarkdownOptions): MarkdownBlock[] {
+  const streaming = options?.streaming === true;
+  const withSvg = prepareInlineSvgMarkup(value.replace(/\r\n?/g, '\n'), streaming);
+  const withMath = prepareMathMarkup(withSvg, streaming);
+  const normalized = prepareSpacedMarkdownLinks(withMath);
   const extracted = extractLinkDefinitions(normalized.split('\n'));
   const lines = extracted.lines;
   const refs = extracted.refs;
@@ -957,13 +991,27 @@ export function parseMarkdown(value: string): MarkdownBlock[] {
   const blocks: MarkdownBlock[] = [];
   const paragraph: string[] = [];
   let activeList: ActiveListContext | undefined;
+  let formulaCounter = options?.formulasBefore ?? 0;
 
   const flush = (atEnd: boolean): void => {
     if (paragraph.length === 0) return;
     const cleaned = sanitizeBlockLines(paragraph, atEnd);
     paragraph.length = 0;
     if (cleaned.length === 0) return;
-    blocks.push({ kind: 'paragraph', spans: parseSpans(cleaned.join('\n'), refs) });
+    const spans = parseSpans(cleaned.join('\n'), refs);
+    let hasLocalImage = false;
+    let onlyLocalImages = spans.length > 0;
+    for (let s = 0; s < spans.length; s++) {
+      const sp = spans[s];
+      if (sp.image === true && sp.linkKind === 'image') {
+        hasLocalImage = true;
+      } else if (sp.text.trim().length > 0) {
+        onlyLocalImages = false;
+      }
+    }
+    const paraBlock: MarkdownBlock = { kind: 'paragraph', spans };
+    if (hasLocalImage && onlyLocalImages) paraBlock.mediaOnly = true;
+    blocks.push(paraBlock);
   };
 
   for (let index = 0; index < lines.length; index++) {
@@ -988,17 +1036,27 @@ export function parseMarkdown(value: string): MarkdownBlock[] {
       const fenceInfo = parseCodeFence(fence[3]);
       const body: string[] = [];
       const end = new RegExp(`^\\s*${fenceMarker[0]}{${fenceMarker.length},}\\s*$`);
+      let fenceClosed = false;
       while (++index < lines.length) {
         const nextLine = lines[index];
-        if (end.test(nextLine) && leadingSpaces(nextLine) <= fenceIndent + 3) break;
+        if (end.test(nextLine) && leadingSpaces(nextLine) <= fenceIndent + 3) {
+          fenceClosed = true;
+          break;
+        }
         body.push(fenceIndent > 0 ? stripLeadingIndent(nextLine, fenceIndent) : nextLine);
       }
+      const langLower = (fenceInfo.language ?? '').toLowerCase();
       const codeBlock: MarkdownBlock = {
         kind: 'code',
         spans: [],
         code: body.join('\n'),
         language: fenceInfo.language ?? '',
       };
+      if (!fenceClosed) codeBlock.unclosed = true;
+      if (langLower === 'math') {
+        formulaCounter++;
+        codeBlock.equationNumber = formulaCounter;
+      }
       if (fenceInfo.title !== undefined) codeBlock.title = fenceInfo.title;
       if (fenceInList && activeList !== undefined) codeBlock.listDepth = activeList.level + 1;
       blocks.push(codeBlock);
@@ -1099,9 +1157,23 @@ export function parseMarkdown(value: string): MarkdownBlock[] {
       while (index + 1 < lines.length && /^\s{0,3}>/.test(lines[index + 1])) {
         quote.push(lines[++index].replace(/^\s{0,3}>\s?/, ''));
       }
-      const cleaned = sanitizeBlockLines(quote, index === lines.length - 1);
-      if (cleaned.length > 0) {
-        blocks.push({ kind: 'quote', spans: parseSpans(cleaned.join('\n'), refs) });
+      const alertKind = quote.length > 0 ? parseGitHubAlertMarker(quote[0]) : undefined;
+      if (alertKind !== undefined) {
+        let bodyStart = 1;
+        while (bodyStart < quote.length && quote[bodyStart].trim().length === 0) {
+          bodyStart++;
+        }
+        const alertLines = sanitizeBlockLines(quote.slice(bodyStart), index === lines.length - 1);
+        blocks.push({
+          kind: 'quote',
+          alertKind,
+          spans: alertLines.length > 0 ? parseSpans(alertLines.join('\n'), refs) : [],
+        });
+      } else {
+        const cleaned = sanitizeBlockLines(quote, index === lines.length - 1);
+        if (cleaned.length > 0) {
+          blocks.push({ kind: 'quote', spans: parseSpans(cleaned.join('\n'), refs) });
+        }
       }
       continue;
     }
@@ -1199,6 +1271,8 @@ export function splitReply(text: string): string[] {
   let fenceChar = '';
   let fenceLength = 0;
   let math = false;
+  let bracketMath = false;
+  let svgDepth = 0;
 
   for (let from = 0; from <= text.length;) {
     const newline = text.indexOf('\n', from);
@@ -1208,19 +1282,31 @@ export function splitReply(text: string): string[] {
     const open = FENCE_RE.exec(line);
     if (open !== null && open[1].length <= 3) {
       const marker = open[2];
-      if (fenceLength === 0) {
+      if (fenceLength === 0 && svgDepth === 0) {
         fenceChar = marker[0];
         fenceLength = marker.length;
-      } else if (marker[0] === fenceChar && marker.length >= fenceLength && open[3].trim().length === 0) {
+      } else if (fenceLength > 0 && marker[0] === fenceChar && marker.length >= fenceLength && open[3].trim().length === 0) {
         fenceChar = '';
         fenceLength = 0;
       }
     }
 
     const trimmed = line.trim();
-    if (trimmed === '$$' && fenceLength === 0) math = !math;
+    if (fenceLength === 0) {
+      if (svgDepth === 0 && !bracketMath && trimmed === '$$') {
+        math = !math;
+      } else if (!math) {
+        if (svgDepth === 0 && bracketMath) {
+          if (closesMultilineBracketMath(line)) bracketMath = false;
+        } else if (svgDepth === 0 && opensMultilineBracketMath(line)) {
+          bracketMath = true;
+        } else if (!bracketMath) {
+          svgDepth = updateInlineSvgDepth(line, svgDepth);
+        }
+      }
+    }
 
-    if (from - 1 - start >= 1024 && trimmed.length === 0 && fenceLength === 0 && !math) {
+    if (from - 1 - start >= 1024 && trimmed.length === 0 && fenceLength === 0 && !math && !bracketMath && svgDepth === 0) {
       const nextStart = nextNonBlankLineStart(text, end + 1);
       let safeCut = true;
       if (nextStart >= 0) {

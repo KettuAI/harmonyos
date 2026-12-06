@@ -5,6 +5,7 @@
 // This app's public OAuth client: PKCE S256 and a private-use redirect scheme (RFC 8252).
 export const ACCOUNT_ORIGIN: string = 'https://www.kettu.sh';
 export const ACCOUNT_CLIENT_ID: string = 'kettu-harmonyos';
+export const ACCOUNT_DAEMON_CLIENT_ID: string = 'kettu-daemon';
 export const ACCOUNT_REDIRECT_URI: string = 'sh.kettu.harmonyos:/signin/callback';
 export const RELAY_TOKEN_RENEW_MS = 10 * 60 * 1000;
 
@@ -21,6 +22,36 @@ export interface AccountProfile {
   id: string;
   email: string;
   name?: string | null;
+  avatarUrl?: string | null;
+}
+
+export interface DaemonClientInfo {
+  name: string;
+  os: string;
+  arch: string;
+  version: string;
+  deviceId?: string;
+}
+
+export type DaemonDelegationMode = 'new' | 'reissue';
+
+export interface DelegatedDaemon {
+  familyId: string;
+  refreshToken: string;
+  account: AccountProfile;
+  subscription: string;
+}
+
+interface DelegatedDaemonPayload {
+  client_info: DaemonClientInfo;
+  mode: DaemonDelegationMode;
+}
+
+interface DelegatedDaemonResponse {
+  familyId?: string;
+  refresh_token?: string;
+  account?: AccountProfile;
+  subscription?: AccountSubscription;
 }
 
 export interface AccountPlan {
@@ -244,6 +275,50 @@ export class AccountService {
       token: refreshToken, token_type_hint: 'refresh_token', client_id: ACCOUNT_CLIENT_ID,
     };
     await this.form('/api/oauth/revoke', fields);
+  }
+
+  /** Revokes a delegated daemon refresh token that failed to attach, freeing the device slot. */
+  async revokeDaemon(refreshToken: string): Promise<void> {
+    const fields: Record<string, string> = {
+      token: refreshToken, token_type_hint: 'refresh_token', client_id: ACCOUNT_DAEMON_CLIENT_ID,
+    };
+    await this.form('/api/oauth/revoke', fields);
+  }
+
+  /** Issues an independent daemon credential on behalf of the currently signed-in account. */
+  async delegateDaemon(
+    accessToken: string,
+    clientInfo: DaemonClientInfo,
+    mode: DaemonDelegationMode = 'new',
+  ): Promise<DelegatedDaemon> {
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    };
+    const payload: DelegatedDaemonPayload = { client_info: clientInfo, mode };
+    const result = JSON.parse(
+      await this.send('/api/v1/me/clients/daemon', 'POST', headers, JSON.stringify(payload)),
+    ) as DelegatedDaemonResponse;
+    if (result === null || typeof result !== 'object' ||
+      !nonempty(result.familyId ?? '') || !nonempty(result.refresh_token ?? '') ||
+      result.account === undefined || result.account === null ||
+      !nonempty(result.account.id) || !nonempty(result.account.email) ||
+      result.subscription === undefined || result.subscription === null ||
+      !nonempty(result.subscription.status)) {
+      throw new AccountError('service');
+    }
+    const profile: AccountProfile = {
+      id: result.account.id,
+      email: result.account.email,
+      name: result.account.name ?? null,
+      avatarUrl: result.account.avatarUrl ?? null,
+    };
+    return {
+      familyId: result.familyId ?? '',
+      refreshToken: result.refresh_token ?? '',
+      account: profile,
+      subscription: result.subscription.status,
+    };
   }
 
   async me(accessToken: string, language: string): Promise<AccountReading> {
@@ -658,6 +733,21 @@ export class AccountSession {
       return true;
     });
     return done !== null;
+  }
+
+  /** Issues a delegated credential for an unsigned host daemon under this signed-in account. */
+  async delegateDaemon(clientInfo: DaemonClientInfo, mode: DaemonDelegationMode = 'new'): Promise<DelegatedDaemon | null> {
+    return this.authorized(async (token: string): Promise<DelegatedDaemon> =>
+      this.service.delegateDaemon(token, clientInfo, mode));
+  }
+
+  /** Revokes a delegated daemon refresh token if attaching it to the host failed. */
+  async revokeDaemon(refreshToken: string): Promise<void> {
+    try {
+      await this.service.revokeDaemon(refreshToken);
+    } catch {
+      // Best-effort cleanup; the client can still be revoked from the account's devices list.
+    }
   }
 
   get hasRelayToken(): boolean {

@@ -177,7 +177,7 @@ test('live pairing uses the handshake hash and waits for both local comparison a
   assert.equal(fixture.messages[0].type, 'hello');
   assert.equal(fixture.messages[0].client.kind, 'harmonyos');
   // The hello carries exactly the features the client implements, pairing or reconnecting.
-  assert.deepEqual(fixture.messages[0].features, ['tool-output-append']);
+  assert.deepEqual(fixture.messages[0].features, ['image-refs', 'tool-digests', 'tool-output-append', 'response-stream']);
   assert.equal(fixture.tokenCalls(), 0);
   fixture.connection.confirmPairing(true);
   const host = await result;

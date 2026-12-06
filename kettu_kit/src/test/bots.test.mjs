@@ -198,9 +198,23 @@ test('derivedBotTaskTitle, permission cap info, detach eligibility, handle slugg
   const clipped = derivedBotTaskTitle('', 'A'.repeat(90), 60);
   assert.ok(clipped.length <= 60 && clipped.endsWith('...'));
 
-  const readCap = botPermissionCapInfo(makeBot({ scope: { level: 'read', web: false } }));
+  // 默认限额四项均为 null（无限制），高派发量也不阻断派发
+  assert.deepEqual(standardBotLimits(), {
+    maxConcurrent: null,
+    maxDaily: null,
+    timeLimitMinutes: null,
+    maxUnattendedRounds: null,
+  });
+
+  const readCap = botPermissionCapInfo(makeBot({ scope: { level: 'read', web: false }, todayCount: 999 }));
   assert.equal(readCap.canEditFiles, false);
   assert.equal(readCap.canRunCommands, false);
+  assert.equal(readCap.maxConcurrent, null);
+  assert.equal(readCap.maxDaily, null);
+  assert.equal(readCap.timeLimitMinutes, null);
+  assert.equal(readCap.remainingDailyDispatches, null);
+  assert.equal(readCap.isDailyLimitReached, false);
+  assert.equal(readCap.dispatchBlocker, null);
   assert.equal(readCap.canDispatch, true);
 
   const pausedCap = botPermissionCapInfo(makeBot({ paused: true }));
@@ -209,8 +223,15 @@ test('derivedBotTaskTitle, permission cap info, detach eligibility, handle slugg
 
   const limitCap = botPermissionCapInfo(makeBot({ todayCount: 20, limits: { ...standardBotLimits(), maxDaily: 20 } }));
   assert.equal(limitCap.isDailyLimitReached, true);
+  assert.equal(limitCap.remainingDailyDispatches, 0);
   assert.equal(limitCap.canDispatch, false);
   assert.equal(limitCap.dispatchBlocker?.kind, 'daily_limit_reached');
+  assert.equal(limitCap.dispatchBlocker?.limit, 20);
+
+  const underCap = botPermissionCapInfo(makeBot({ todayCount: 5, limits: { ...standardBotLimits(), maxDaily: 20 } }));
+  assert.equal(underCap.isDailyLimitReached, false);
+  assert.equal(underCap.remainingDailyDispatches, 15);
+  assert.equal(underCap.canDispatch, true);
 
   assert.equal(isBotSessionDetachEligible('s1', null, 'h1', { origin: 'bot_work' }), true);
   assert.equal(isBotSessionDetachEligible('s1', 'remote-2', 'h1', { origin: 'bot_work' }), false);

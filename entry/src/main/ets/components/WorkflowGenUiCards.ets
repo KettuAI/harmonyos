@@ -24,6 +24,7 @@ import type { AppLanguage } from '../theme/Strings';
 import { requestStrings } from '../theme/RequestStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
+import { TurnDots } from './TurnDots';
 import { MarkdownText } from './MarkdownText';
 import {
   RequestAgentHeading,
@@ -156,7 +157,7 @@ export struct WorkflowSuggestionCard {
               ForEach(this.progressItems(), (p: WorkflowSuggestionProgress, idx: number) => {
                 Row({ space: 6 }) {
                   if (p.state === 'running') {
-                    LoadingProgress().width(13).height(13).color(this.palette.control);
+                    TurnDots({ phase: 'chase', color: this.palette.control, dotGridSize: 13 });
                   } else {
                     KettuIcon({
                       icon: p.state === 'done' ? 'check-circle' : (p.state === 'failed' ? 'x-circle' : 'circle'),
@@ -194,7 +195,7 @@ export struct WorkflowSuggestionCard {
           Divider().color(this.palette.line).strokeWidth(0.5);
           if (this.card.answer.kind === 'starting') {
             Row({ space: 8 }) {
-              LoadingProgress().width(14).height(14).color(this.palette.control);
+              TurnDots({ phase: 'chase', color: this.palette.control, dotGridSize: 14 });
               Text(requestStrings(this.lang).workflowStarting)
                 .fontSize(scaledFont(13, this.textSizeIndex))
                 .fontColor(this.palette.ink2);

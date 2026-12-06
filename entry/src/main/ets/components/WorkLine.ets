@@ -1,5 +1,16 @@
-import { parseMarkdown, sanitizeSessionMarkdown, stepTime, ToolTimes, workKind, workParts } from '@kettu/kit';
-import type { DiffFile, ThreadEntry, WorkPart } from '@kettu/kit';
+import {
+  canonicalMediaFileKey,
+  mediaCarriedSourceKey,
+  parseMarkdown,
+  parseSshBuiltInTool,
+  sanitizeSessionMarkdown,
+  sshBuiltInToolTitle,
+  stepTime,
+  ToolTimes,
+  workKind,
+  workParts,
+} from '@kettu/kit';
+import type { DiffFile, ImageBlobRef, MarkdownBlock, MediaItem, ThreadEntry, WorkPart } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { sessionStrings, workCount, workVerb } from '../theme/SessionStrings';
@@ -8,8 +19,17 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { DiffBlock } from './DiffBlock';
 import { KettuIcon } from './KettuIcon';
 import { MarkdownText } from './MarkdownText';
+import { TurnDots } from './TurnDots';
 
 function iconFor(entry: ThreadEntry): string {
+  if (entry.tool !== undefined) {
+    const sshTool = parseSshBuiltInTool(entry.tool.name, entry.tool.rawInput);
+    if (sshTool !== null) {
+      if (sshTool.tool === 'ssh_exec') return 'terminal';
+      if (sshTool.tool === 'ssh_read_file') return 'file';
+      return 'server';
+    }
+  }
   const name = entry.tool?.name.toLowerCase() ?? '';
   if (name.includes('screenshot') || name.includes('snapshot_display')) return 'camera';
   if (name.includes('browser_')) return 'globe';
@@ -38,11 +58,28 @@ export struct WorkLine {
   @Prop textSizeIndex: number = 2;
   @Prop expandedKeys: string[] = [];
   @Prop online: boolean = true;
+  @Prop sessionId: string = '';
+  @Prop blobUrls: Record<string, string> = {};
+  @Prop blobsRevision: number = 0;
   times: ToolTimes = new ToolTimes();
   onToggle: (id: string) => void = () => {};
   onUndoMemory: (entryId: string) => Promise<void> = async () => {};
+  onOpenBotMemory: () => void = () => {};
+  onEnsureBlob: (hash: string) => void = () => {};
+  onHydrateEntry: (entryId: string) => void = () => {};
+  onOpenMedia?: (item: MediaItem) => void;
   @State now: number = 0;
   private clock: number = -1;
+  private parsedCache: Map<string, MarkdownBlock[]> = new Map<string, MarkdownBlock[]>();
+
+  private cachedBlocks(cacheKey: string, source: string): MarkdownBlock[] {
+    const existing = this.parsedCache.get(cacheKey);
+    if (existing !== undefined) return existing;
+    const blocks = parseMarkdown(source);
+    if (this.parsedCache.size > 48) this.parsedCache.clear();
+    this.parsedCache.set(cacheKey, blocks);
+    return blocks;
+  }
 
   aboutToAppear(): void { this.trackActivity(); }
   aboutToDisappear(): void { clearInterval(this.clock); }
@@ -67,8 +104,49 @@ export struct WorkLine {
 
   private images(): string[] {
     const images: string[] = [];
-    for (const entry of this.entries) images.push(...(entry.tool?.images ?? []));
+    for (const entry of this.entries) {
+      images.push(...(entry.tool?.images ?? []));
+      const blobs = entry.tool?.imageBlobs ?? [];
+      for (let i = 0; i < blobs.length; i++) {
+        const url = this.blobUrls[`${this.sessionId}:${blobs[i].hash}`];
+        if (url !== undefined && url.length > 0) images.push(url);
+      }
+    }
     return images;
+  }
+
+  private resolvedToolImages(entry: ThreadEntry): string[] {
+    const out: string[] = (entry.tool?.images ?? []).slice();
+    const blobs = entry.tool?.imageBlobs ?? [];
+    for (let i = 0; i < blobs.length; i++) {
+      const url = this.blobUrls[`${this.sessionId}:${blobs[i].hash}`];
+      if (url !== undefined && url.length > 0) out.push(url);
+    }
+    return out;
+  }
+
+  private pendingToolBlobs(entry: ThreadEntry): ImageBlobRef[] {
+    const blobs = entry.tool?.imageBlobs ?? [];
+    const out: ImageBlobRef[] = [];
+    for (let i = 0; i < blobs.length; i++) {
+      if (this.blobUrls[`${this.sessionId}:${blobs[i].hash}`] === undefined) {
+        out.push(blobs[i]);
+      }
+    }
+    return out;
+  }
+
+  private requestEntryAssets(entry: ThreadEntry): void {
+    if (!this.online) return;
+    if (entry.tool?.digested === true) {
+      this.onHydrateEntry(entry.id);
+    }
+    const blobs = entry.tool?.imageBlobs ?? [];
+    for (let i = 0; i < blobs.length; i++) {
+      if (this.blobUrls[`${this.sessionId}:${blobs[i].hash}`] === undefined) {
+        this.onEnsureBlob(blobs[i].hash);
+      }
+    }
   }
 
   private title(entry: ThreadEntry): string {
@@ -77,7 +155,21 @@ export struct WorkLine {
         .find((line: string): boolean => line.trim().length > 0) ?? '';
       return first.trim().replace(/^#+\s*/, '');
     }
+    if (entry.tool !== undefined) {
+      const sshTool = parseSshBuiltInTool(entry.tool.name, entry.tool.rawInput);
+      if (sshTool !== null) return sshTool.summary;
+    }
     return entry.tool?.target || entry.tool?.summary || entry.tool?.name || '';
+  }
+
+  private stepVerb(entry: ThreadEntry): string {
+    if (entry.tool !== undefined) {
+      const sshTool = parseSshBuiltInTool(entry.tool.name, entry.tool.rawInput);
+      if (sshTool !== null) {
+        return sshBuiltInToolTitle(sshTool.tool, this.language === 'zh-CN');
+      }
+    }
+    return workVerb(workKind(entry), entry.tool?.status === 'running' || entry.streaming === true, this.language);
   }
 
   private entryTime(entry: ThreadEntry): number | undefined {
@@ -104,7 +196,7 @@ export struct WorkLine {
     const active = this.active();
     if (active !== undefined) {
       const target = this.title(active);
-      const verb = workVerb(workKind(active), true, this.language);
+      const verb = this.stepVerb(active);
       return target.length > 0 ? `${verb} ${target}…` : `${verb}…`;
     }
     const parts = workParts(this.entries);
@@ -141,7 +233,7 @@ export struct WorkLine {
   @Builder
   private StepLabel(entry: ThreadEntry, compact: boolean) {
     Row({ space: 5 }) {
-      Text(workVerb(workKind(entry), entry.tool?.status === 'running' || entry.streaming === true, this.language))
+      Text(this.stepVerb(entry))
         .fontSize(scaledFont(14.5, this.textSizeIndex)).fontWeight(FontWeight.Medium).fontColor(this.palette.threadInk)
         .maxLines(1);
       if (this.title(entry).length > 0) {
@@ -163,7 +255,8 @@ export struct WorkLine {
           .fontSize(11).fontColor(this.palette.removed);
       }
       if (entry.kind === 'memory' && entry.memoryWrite !== undefined &&
-        entry.memoryWrite.layer === 'project' && entry.memoryWrite.status === 'written' &&
+        (entry.memoryWrite.layer === 'project' || entry.memoryWrite.layer === 'bot') &&
+        entry.memoryWrite.status === 'written' &&
         entry.memoryWrite.undo !== undefined && this.online) {
         Text(requestStrings(this.language).undo)
           .fontSize(scaledFont(12, this.textSizeIndex))
@@ -184,24 +277,80 @@ export struct WorkLine {
   private Detail(entry: ThreadEntry) {
     Column({ space: 8 }) {
       if (entry.tool?.rawInput && entry.tool.rawInput !== entry.tool.target) {
-        MarkdownText({ blocks: parseMarkdown(`\`\`\`\n${entry.tool.rawInput}\n\`\`\``), palette: this.palette,
-          textSizeIndex: this.textSizeIndex, language: this.language });
+        MarkdownText({
+          blocks: this.cachedBlocks(`in:${entry.id}:${entry.tool.rawInput.length}`, `\`\`\`\n${entry.tool.rawInput}\n\`\`\``),
+          palette: this.palette,
+          textSizeIndex: this.textSizeIndex,
+          language: this.language,
+        });
       } else if (entry.tool?.target && workKind(entry) === 'execute') {
-        MarkdownText({ blocks: parseMarkdown(`\`\`\`\n${entry.tool.target}\n\`\`\``), palette: this.palette,
-          textSizeIndex: this.textSizeIndex, language: this.language });
+        MarkdownText({
+          blocks: this.cachedBlocks(`cmd:${entry.id}:${entry.tool.target.length}`, `\`\`\`\n${entry.tool.target}\n\`\`\``),
+          palette: this.palette,
+          textSizeIndex: this.textSizeIndex,
+          language: this.language,
+        });
       }
       if (entry.tool?.output || entry.text) {
-        MarkdownText({ blocks: parseMarkdown(entry.tool?.output || entry.text || ''), palette: this.palette,
-          textSizeIndex: this.textSizeIndex, language: this.language });
+        MarkdownText({
+          blocks: this.cachedBlocks(
+            `out:${entry.id}:${(entry.tool?.output || entry.text || '').length}`,
+            entry.tool?.output || entry.text || '',
+          ),
+          palette: this.palette,
+          textSizeIndex: this.textSizeIndex,
+          language: this.language,
+        });
       }
       ForEach(entry.tool?.diffs ?? (entry.tool?.diff !== undefined ? [entry.tool.diff] : []),
         (diff: DiffFile) => {
           DiffBlock({ diff, palette: this.palette, textSizeIndex: this.textSizeIndex });
         }, (diff: DiffFile, idx: number): string => `${idx}:${diff.path}:${diff.added}:${diff.removed}`);
-      ForEach(entry.tool?.images ?? [], (source: string, index: number) => {
+      if (entry.tool?.digested === true) {
+        Row({ space: 8 }) {
+          if (this.online) {
+            TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 16 });
+            Text(this.language === 'zh-CN' ? '正在加载完整内容…' : 'Loading full output…')
+              .fontSize(scaledFont(12.5, this.textSizeIndex)).fontColor(this.palette.threadMuted)
+              .layoutWeight(1);
+            Text(this.language === 'zh-CN' ? '重试' : 'Retry')
+              .fontSize(scaledFont(12, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.control)
+              .onClick((): void => { this.onHydrateEntry(entry.id); });
+          } else {
+            Text(this.language === 'zh-CN' ? '联网后可查看完整内容' : 'Connect to load full output')
+              .fontSize(scaledFont(12.5, this.textSizeIndex)).fontColor(this.palette.threadMuted);
+          }
+        }.width('100%').padding({ top: 4, bottom: 4 });
+      }
+      ForEach(this.resolvedToolImages(entry), (source: string, index: number) => {
         Image(source).width('100%').constraintSize({ maxHeight: 260 }).objectFit(ImageFit.Contain).borderRadius(8)
-          .alt('').accessibilityText(this.language === 'zh-CN' ? '工具输出图片' : 'Tool output image');
-      }, (_source: string, index: number): string => String(index));
+          .alt('').accessibilityText(this.language === 'zh-CN' ? '工具输出图片' : 'Tool output image')
+          .onClick((): void => {
+            if (this.onOpenMedia !== undefined) {
+              const key = `${this.sessionId}/${entry.id}#tool-${index}`;
+              this.onOpenMedia({
+                sourceKey: mediaCarriedSourceKey(key),
+                canonicalKey: canonicalMediaFileKey(key),
+                sourceKind: 'carried',
+                mediaKind: 'image',
+                name: `${entry.tool?.name ?? 'tool'}-${index + 1}.png`,
+                sessionId: this.sessionId,
+                dataUrl: source,
+                carriedKey: key,
+              });
+            }
+          });
+      }, (_source: string, index: number): string => `${this.blobsRevision}:${index}`);
+      ForEach(this.pendingToolBlobs(entry), (ref: ImageBlobRef) => {
+        Row({ space: 8 }) {
+          TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 14 });
+          Text(this.language === 'zh-CN' ? '正在加载图片…' : 'Loading image…')
+            .fontSize(scaledFont(12, this.textSizeIndex)).fontColor(this.palette.threadMuted);
+        }.padding(8).borderRadius(8).backgroundColor(this.palette.card)
+          .onAppear((): void => { if (this.online) this.onEnsureBlob(ref.hash); });
+      }, (ref: ImageBlobRef): string => ref.hash);
     }.alignItems(HorizontalAlign.Start).width('100%').padding(9).backgroundColor(this.palette.subtle).borderRadius(12);
   }
 
@@ -231,7 +380,18 @@ export struct WorkLine {
           }, (_source: string, index: number): string => String(index));
           if (this.images().length > 3) Text(`+${this.images().length - 3}`).fontSize(11).fontColor(this.palette.threadFaint);
         }
-      }.width('100%').constraintSize({ minHeight: 34 }).onClick((): void => this.onToggle(this.keyId));
+      }.width('100%').constraintSize({ minHeight: 34 }).onClick((): void => {
+        if (this.entries.length === 1 && this.entries[0].kind === 'memory' &&
+          this.entries[0].memoryWrite?.layer === 'bot') {
+          this.onOpenBotMemory();
+        } else {
+          const opening = !this.expandedKeys.includes(this.keyId);
+          this.onToggle(this.keyId);
+          if (opening && this.entries.length === 1) {
+            this.requestEntryAssets(this.entries[0]);
+          }
+        }
+      });
 
       if (this.expandedKeys.includes(this.keyId)) {
         if (this.entries.length === 1) {
@@ -244,7 +404,17 @@ export struct WorkLine {
                   Column().width(8.5).height(8.5).borderRadius(5)
                     .backgroundColor(item.item.tool?.status === 'running' ? this.palette.control : this.palette.threadRail);
                   Column() { this.StepLabel(item.item, false); }.layoutWeight(1);
-                }.width('100%').onClick((): void => this.onToggle(item.item.id));
+                }.width('100%').onClick((): void => {
+                  if (item.item.kind === 'memory' && item.item.memoryWrite?.layer === 'bot') {
+                    this.onOpenBotMemory();
+                  } else {
+                    const opening = !this.expandedKeys.includes(item.item.id);
+                    this.onToggle(item.item.id);
+                    if (opening) {
+                      this.requestEntryAssets(item.item);
+                    }
+                  }
+                });
                 if (this.expandedKeys.includes(item.item.id)) this.Detail(item.item);
               }.id(`${this.anchorId}:${encodeURIComponent(item.item.id)}`).width('100%');
             }).key((entry: ThreadEntry): string => entry.id);

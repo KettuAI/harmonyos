@@ -1,11 +1,18 @@
 import { webview } from '@kit.ArkWeb';
 import { image } from '@kit.ImageKit';
 import { util } from '@kit.ArkTS';
-import { utf8Decode } from '@kettu/kit';
+import {
+  canvasPaper,
+  documentPaper,
+  isTextArtifactMime,
+  normalizeArtifactMimeType,
+  slidesPaper,
+  toExactArrayBuffer,
+  utf8Decode,
+} from '@kettu/kit';
 import type { ArtifactSummary } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { ArtifactContent, ArtifactFile } from '../state/LiveSessions';
-import { canvasPaper, documentPaper, slidesPaper } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 
 const POLICY = "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-inline'; worker-src 'none'; " +
@@ -107,21 +114,34 @@ export struct ArtifactPreview {
     response.setResponseHeader([{ headerKey: 'Content-Security-Policy', headerValue: POLICY },
       { headerKey: 'Access-Control-Allow-Origin', headerValue: '*' },
       { headerKey: 'Cache-Control', headerValue: 'no-store' }, { headerKey: 'X-Content-Type-Options', headerValue: 'nosniff' }]);
-    response.setResponseEncoding('utf-8');
     const main = url === this.home;
+    if (!main && url === `${this.root}favicon.ico`) {
+      response.setResponseCode(204);
+      response.setReasonMessage('No Content');
+      response.setResponseMimeType('text/plain');
+      response.setResponseEncoding('utf-8');
+      response.setResponseData('');
+      return response;
+    }
     const file = this.fileFor(url);
+    const mime = main ? 'text/html' : normalizeArtifactMimeType(file?.type, file?.path);
     response.setResponseCode(main || file ? 200 : 404);
     response.setReasonMessage(main || file ? 'OK' : 'Not found');
-    response.setResponseMimeType(main ? 'text/html' : file?.type ?? 'text/plain');
+    response.setResponseMimeType(main || file ? mime : 'text/plain');
+    if (main || !file || isTextArtifactMime(mime)) {
+      response.setResponseEncoding('utf-8');
+    }
     if (main || !file) {
       response.setResponseData(main ? this.html ?? '' : '');
     } else {
       response.setResponseIsReady(false);
       void this.store.readArtifactFile(this.art, file.path).then((data: Uint8Array): void => {
-        response.setResponseData(data.buffer as ArrayBuffer);
+        response.setResponseData(toExactArrayBuffer(data));
       }).catch((): void => {
         response.setResponseCode(404);
         response.setReasonMessage('Unavailable');
+        response.setResponseMimeType('text/plain');
+        response.setResponseEncoding('utf-8');
         response.setResponseData('');
       }).finally((): void => response.setResponseIsReady(true));
     }

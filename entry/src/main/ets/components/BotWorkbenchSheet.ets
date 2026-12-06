@@ -38,6 +38,7 @@ import { BotProjectsSheet } from './BotProjectsSheet';
 import { BotQuickDispatchSheet } from './BotQuickDispatchSheet';
 import { KettuButton } from './KettuControls';
 import { KettuIcon } from './KettuIcon';
+import { TurnDots } from './TurnDots';
 
 export type BotWorkbenchTab = 'work' | 'files' | 'channels' | 'details';
 
@@ -1013,7 +1014,7 @@ export struct BotWorkbenchSheet {
 
           if (this.workspaceLoading && this.workspaceList === undefined) {
             Column() {
-              LoadingProgress().width(24).height(24).color(this.palette.ink3);
+              TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 20 });
             }
             .width('100%')
             .padding({ top: 28, bottom: 28 })
@@ -1295,7 +1296,7 @@ export struct BotWorkbenchSheet {
 
         if (!this.routinesLoaded && this.hostConnected()) {
           Column() {
-            LoadingProgress().width(20).height(20).color(this.palette.ink3);
+            TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 18 });
           }
           .width('100%')
           .padding({ top: 18, bottom: 18 })
@@ -1408,15 +1409,23 @@ export struct BotWorkbenchSheet {
             Text(botStrings(this.strings.language).todaysDispatches)
               .fontSize(scaledFont(14.5, this.store.textSizeIndex)).fontColor(this.palette.ink);
             Blank();
-            Text(`${this.liveBot().todayCount} / ${this.liveBot().limits.maxDaily}`)
+            // 未设每日上限时仅展示今天计数，去掉 / max
+            Text(this.liveBot().limits.maxDaily !== null
+              ? `${this.liveBot().todayCount} / ${this.liveBot().limits.maxDaily}`
+              : `${this.liveBot().todayCount}`)
               .fontSize(scaledFont(13.5, this.store.textSizeIndex)).fontColor(this.palette.ink3);
           }.width('100%').constraintSize({ minHeight: 46 }).padding({ left: 14, right: 14 });
           Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
           Row() {
-            Text(botStrings(this.strings.language).concurrentCeiling)
+            // 未设并发上限时仅展示在做的计数
+            Text(this.liveBot().limits.maxConcurrent !== null
+              ? botStrings(this.strings.language).concurrentCeiling
+              : botStrings(this.strings.language).runningNow)
               .fontSize(scaledFont(14.5, this.store.textSizeIndex)).fontColor(this.palette.ink);
             Blank();
-            Text(`${this.liveBot().activeCount} / ${this.liveBot().limits.maxConcurrent}`)
+            Text(this.liveBot().limits.maxConcurrent !== null
+              ? `${this.liveBot().activeCount} / ${this.liveBot().limits.maxConcurrent}`
+              : `${this.liveBot().activeCount}`)
               .fontSize(scaledFont(13.5, this.store.textSizeIndex)).fontColor(this.palette.ink3);
           }.width('100%').constraintSize({ minHeight: 46 }).padding({ left: 14, right: 14 });
           Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
@@ -1753,7 +1762,7 @@ struct BotWorkspaceFilePreviewSheet {
 
       if (this.loading) {
         Column() {
-          LoadingProgress().width(28).height(28).color(this.palette.ink3);
+          TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 22 });
         }.layoutWeight(1).width('100%').justifyContent(FlexAlign.Center);
       } else if (this.errorMessage.length > 0) {
         Column({ space: 6 }) {

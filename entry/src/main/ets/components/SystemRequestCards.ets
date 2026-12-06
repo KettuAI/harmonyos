@@ -35,8 +35,11 @@ import type {
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { requestStrings } from '../theme/RequestStrings';
+import { botV2Strings } from '../theme/BotV2Strings';
+import { mcpStrings } from '../theme/McpStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
+import { mcpTargetWords } from './McpChangeCards';
 import {
   RequestAgentHeading,
   RequestDoneLine,
@@ -381,6 +384,7 @@ export struct McpChangeCard {
   @State expandedSettled: boolean = false;
   onAnswer: (entryId: string, decision: McpChangeDecision) => Promise<void> = async () => {};
   onUndo: (entryId: string) => Promise<void> = async () => {};
+  onOpenMcpServer?: (serverId: string) => void;
 
   private async submit(decision: McpChangeDecision): Promise<void> {
     if (!this.online || this.busy) return;
@@ -406,10 +410,7 @@ export struct McpChangeCard {
   }
 
   private switchScope(item: McpChangeSwitch): string {
-    if (item.target.kind === 'agent') return item.target.agentId ?? 'agent';
-    if (item.target.kind === 'project') return item.target.path ?? 'project';
-    if (item.target.kind === 'tool') return item.target.tool ?? 'tool';
-    return '';
+    return mcpTargetWords(item.target, this.lang);
   }
 
   private checkBadge(): string {
@@ -438,6 +439,7 @@ export struct McpChangeCard {
     }
     if (out.kind === 'failed') return `${s.failed}: ${out.message ?? ''}`;
     if (out.kind === 'expired') return s.timedOut;
+    if (out.kind === 'ended') return mcpStrings(this.lang).endedLine;
     return s.mcpDeclinedLine;
   }
 
@@ -450,13 +452,27 @@ export struct McpChangeCard {
             ? 'ok' : (this.entry.outcome.kind === 'failed' ? 'danger' : 'muted'),
           text: this.settledText(),
           deviceName: this.entry.device?.name ?? '',
-          trailingLabel: canUndoMcpChange(this.entry) && this.online ? requestStrings(this.lang).undo : '',
+          trailingLabel: canUndoMcpChange(this.entry) && this.online
+            ? requestStrings(this.lang).undo
+            : (this.entry.action === 'add' &&
+              this.entry.outcome.kind === 'done' &&
+              this.entry.outcome.undone !== true &&
+              this.entry.server !== undefined &&
+              this.onOpenMcpServer !== undefined
+              ? mcpStrings(this.lang).openAction
+              : ''),
           trailingDisabled: this.busy,
           expandable: this.entry.items.length > 1,
           expanded: this.expandedSettled,
           palette: this.palette,
           textSizeIndex: this.textSizeIndex,
-          onTrailingClick: (): void => { void this.undo(); },
+          onTrailingClick: (): void => {
+            if (canUndoMcpChange(this.entry) && this.online) {
+              void this.undo();
+            } else if (this.entry.server !== undefined && this.onOpenMcpServer !== undefined) {
+              this.onOpenMcpServer(this.entry.server.serverId);
+            }
+          },
           onToggleExpand: (): void => { this.expandedSettled = !this.expandedSettled; },
         });
 
@@ -475,10 +491,10 @@ export struct McpChangeCard {
                     .fontColor(this.palette.ink3)
                     .maxLines(1);
                 }
-                Text(sw.to ? 'ON' : 'OFF')
+                Text((this.entry.outcome?.undone === true ? sw.from : sw.to) ? 'ON' : 'OFF')
                   .fontSize(scaledFont(11.5, this.textSizeIndex))
                   .fontWeight(FontWeight.Medium)
-                  .fontColor(sw.to ? this.palette.ok : this.palette.ink3);
+                  .fontColor((this.entry.outcome?.undone === true ? sw.from : sw.to) ? this.palette.ok : this.palette.ink3);
               }
               .width('100%');
             }, (_sw: McpChangeSwitch, idx: number): string => `mcps-${idx}`);
@@ -919,10 +935,23 @@ export struct MemoryProposalCard {
             textSizeIndex: this.textSizeIndex,
             isDark: this.isDark,
           });
-          Text(requestStrings(this.lang).memoryGlobalNote)
-            .fontSize(scaledFont(12.5, this.textSizeIndex))
-            .fontColor(this.palette.ink3)
-            .width('100%');
+          if (this.entry.layer === 'global') {
+            Row({ space: 5 }) {
+              KettuIcon({ icon: 'globe', iconSize: 12, tint: this.palette.ink2 });
+              Text(botV2Strings(this.lang).globalMemoryAlwaysAsks)
+                .fontSize(scaledFont(11.5, this.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink2);
+            }
+            .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+            .backgroundColor(this.palette.subtle)
+            .borderRadius(999);
+          } else if (this.entry.layer === 'bot') {
+            Text(botV2Strings(this.lang).botMemoryProposedNote)
+              .fontSize(scaledFont(12, this.textSizeIndex))
+              .fontColor(this.palette.ink3)
+              .width('100%');
+          }
 
           if (this.entry.draft !== undefined &&
             (this.entry.draft.description.length > 0 || this.entry.draft.body.length > 0)) {

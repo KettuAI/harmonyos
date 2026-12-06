@@ -37,11 +37,13 @@ export interface HomeNode {
   task?: TaskSummary;
   children: HomeChild[];
   subagents: SessionSummary[];
+  createdAt: number;
   updatedAt: number;
   pinnedAt?: number;
   projectPath: string;
   scratch: boolean;
   needsYou: boolean;
+  ownWaits: boolean;
   running: boolean;
   requests: number;
   failed: boolean;
@@ -343,11 +345,13 @@ function buildHostTree(
       session: summary,
       children,
       subagents,
+      createdAt: summary.createdAt ?? summary.updatedAt,
       updatedAt: summary.updatedAt,
       pinnedAt,
       projectPath: summary.projectPath,
       scratch: summary.scratch === true || summary.projectName.length === 0,
       needsYou,
+      ownWaits,
       running,
       requests,
       failed: summary.phase === 'error',
@@ -416,11 +420,13 @@ function buildHostTree(
       task,
       children,
       subagents: [],
+      createdAt: task.createdAt,
       updatedAt: Math.max(task.updatedAt, originUpdatedAt),
       pinnedAt: task.pinnedAt,
       projectPath: task.projectPath,
       scratch: false,
       needsYou,
+      ownWaits,
       running,
       requests,
       failed: task.status === 'running' && task.error,
@@ -494,4 +500,67 @@ export function buildHomeGroups(
   }
 
   return { needsYou, running, recent, totalNeedsYou };
+}
+
+/** Display title for a HomeNode (session title or workflow task title). */
+export function homeNodeTitle(node: HomeNode): string {
+  if (node.session !== undefined) return node.session.title;
+  if (node.task !== undefined) return node.task.title;
+  return '';
+}
+
+/** Raw parent id without host prefix, matching desktop `sessionOrder` entries. */
+export function homeNodeParentId(node: HomeNode): string {
+  if (node.kind === 'task' && node.task !== undefined) {
+    return node.task.id;
+  }
+  const prefix = node.hostId + '/';
+  return node.id.startsWith(prefix) ? node.id.substring(prefix.length) : node.id;
+}
+
+/** The waiting session directly responsible for a node's prompt (self, subagent, or child). */
+export function homeNodeAskingSession(node: HomeNode): SessionSummary | undefined {
+  if (node.session !== undefined && (node.session.phase === 'needs_you' || node.session.pendingRequestCount > 0)) {
+    return node.session;
+  }
+  for (let i = 0; i < node.subagents.length; i++) {
+    const a = node.subagents[i];
+    if (a.phase === 'needs_you' || a.pendingRequestCount > 0) return a;
+  }
+  for (let i = 0; i < node.children.length; i++) {
+    const child = node.children[i];
+    if (!child.waits) continue;
+    if (child.session !== undefined && (child.session.phase === 'needs_you' || child.session.pendingRequestCount > 0)) {
+      return child.session;
+    }
+    for (let j = 0; j < child.subagents.length; j++) {
+      const sa = child.subagents[j];
+      if (sa.phase === 'needs_you' || sa.pendingRequestCount > 0) return sa;
+    }
+  }
+  return undefined;
+}
+
+/** The title of what waits for the user under a node: the parent itself, else the asking child. */
+export function homeNodeWaitingTitle(node: HomeNode): string {
+  if (node.ownWaits) return homeNodeTitle(node);
+  const asking = homeNodeAskingSession(node);
+  return asking !== undefined && asking.title.length > 0 ? asking.title : homeNodeTitle(node);
+}
+
+/** The session whose turn is running under a node: its own, else its first running child's. */
+export function homeNodeRunningSession(node: HomeNode): SessionSummary | undefined {
+  if (node.session !== undefined && node.session.phase === 'running') return node.session;
+  for (let i = 0; i < node.children.length; i++) {
+    const child = node.children[i];
+    if (child.running && child.session !== undefined) return child.session;
+  }
+  return node.session;
+}
+
+/** True when a parent session or task has completed work the user has not seen yet. */
+export function homeNodeUnseen(node: HomeNode): boolean {
+  if (node.session !== undefined && node.session.unread) return true;
+  if (node.task !== undefined && node.task.unread) return true;
+  return false;
 }

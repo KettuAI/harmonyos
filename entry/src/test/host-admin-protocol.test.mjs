@@ -1,0 +1,280 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { LiveSessions } from '../main/ets/state/LiveSessions.ts';
+
+test('LiveSessions parses image-refs, decodes sessions.blob base64url, and hydrates tool-digests via sessions.entry', () => {
+  const wire = new LiveSessions('h1', 'Mac');
+  const [, openReq] = wire.openSession('s1');
+  const opened = wire.receive({
+    type: 'response',
+    id: openReq.id,
+    result: {
+      session: { id: 's1', agentId: 'claude', status: 'ready', projectPath: '/repo' },
+      seq: 3,
+      entries: [
+        {
+          id: 'u1',
+          kind: 'user',
+          at: 1000,
+          content: [
+            { type: 'text', text: 'Look at this' },
+            { type: 'ref', ref: { kind: 'image', mimeType: 'image/png', blob: 'sha256-img1' } },
+          ],
+        },
+        {
+          id: 't1',
+          kind: 'tool',
+          at: 2000,
+          title: 'Edit file',
+          toolKind: 'edit',
+          status: 'completed',
+          rawInputDigest: { size: 4200, lines: 80 },
+          content: [
+            { type: 'digest', of: 'diff', size: 12000, path: 'src/app.ts', added: 42, removed: 7 },
+            { type: 'ref', ref: { kind: 'image', mimeType: 'image/webp', blob: 'sha256-img2' } },
+          ],
+        },
+      ],
+    },
+  });
+
+  assert.equal(opened.thread.entries.length, 2);
+  assert.deepEqual(opened.thread.entries[0].imageBlobs, [{ hash: 'sha256-img1', mimeType: 'image/png' }]);
+  const tool = opened.thread.entries[1].tool;
+  assert.equal(tool.digested, true);
+  assert.deepEqual(tool.rawInputDigest, { size: 4200, lines: 80 });
+  assert.equal(tool.contentDigests.length, 1);
+  assert.deepEqual(tool.digestedDiffPaths, ['src/app.ts']);
+  assert.deepEqual(tool.imageBlobs, [{ hash: 'sha256-img2', mimeType: 'image/webp' }]);
+
+  // Fetch lazy blob (base64url without padding)
+  const blobReq = wire.getSessionBlob('s1', 'sha256-img1');
+  assert.equal(blobReq.method, 'sessions.blob');
+  const blobUpdate = wire.receive({
+    type: 'response',
+    id: blobReq.id,
+    result: { mimeType: 'image/png', bytes: 'SGVsbG8-_A' },
+  });
+  assert.equal(blobUpdate.sessionBlob.hash, 'sha256-img1');
+  assert.equal(blobUpdate.sessionBlob.dataUrl, 'data:image/png;base64,SGVsbG8+/A==');
+
+  // Hydrate digested tool entry via sessions.entry
+  const entryReq = wire.getSessionEntry('s1', 't1');
+  assert.equal(entryReq.method, 'sessions.entry');
+  const hydratedUpdate = wire.receive({
+    type: 'response',
+    id: entryReq.id,
+    result: {
+      id: 't1',
+      kind: 'tool',
+      at: 2000,
+      title: 'Edit file',
+      toolKind: 'edit',
+      status: 'completed',
+      rawInput: '{"path":"src/app.ts"}',
+      content: [{ type: 'diff', path: 'src/app.ts', oldText: 'old\n', newText: 'new\n' }],
+    },
+  });
+  const hydratedTool = hydratedUpdate.thread.entries[1].tool;
+  assert.equal(hydratedTool.digested, undefined);
+  assert.equal(hydratedTool.diffs.length, 1);
+  assert.equal(hydratedTool.rawInput, '{"path":"src/app.ts"}');
+});
+
+test('LiveSessions tracks session-list-delta revisions across listSessions(since) and events', () => {
+  const wire = new LiveSessions('h1', 'Mac');
+  assert.equal(wire.listRevision, undefined);
+  const fullReq = wire.listSessions();
+  assert.deepEqual(fullReq.params, {});
+  const fullRes = wire.receive({
+    type: 'response',
+    id: fullReq.id,
+    result: {
+      revision: 12,
+      full: true,
+      changed: [{ id: 's1', agentId: 'claude', status: 'ready', updatedAt: 100 }],
+      removed: [],
+    },
+  });
+  assert.equal(wire.listRevision, 12);
+  assert.equal(fullRes.sessions.length, 1);
+
+  // Event advances revision
+  wire.receive({
+    type: 'event',
+    event: {
+      type: 'session.summary',
+      rev: 13,
+      summary: { id: 's2', agentId: 'codex', status: 'running', updatedAt: 200 },
+    },
+  });
+  assert.equal(wire.listRevision, 13);
+
+  // Incremental delta request carries since: 13
+  const deltaReq = wire.listSessions(wire.listRevision);
+  assert.deepEqual(deltaReq.params, { since: 13 });
+  const deltaRes = wire.receive({
+    type: 'response',
+    id: deltaReq.id,
+    result: {
+      revision: 15,
+      full: false,
+      changed: [],
+      removed: ['s1'],
+    },
+  });
+  assert.equal(wire.listRevision, 15);
+  assert.deepEqual(deltaRes.sessions.map(s => s.id), ['s2']);
+
+  wire.reset();
+  assert.equal(wire.listRevision, undefined);
+});
+
+test('LiveSessions decodes diagnostics, report, computer, updates, host.load, sharing, plugins, remote, notifications, agents, and repo folders', () => {
+  const wire = new LiveSessions('h1', 'Mac');
+
+  // Diagnostics + recording + debug mode
+  const diagReq = wire.diagnosticsStatus();
+  const diagRes = wire.receive({
+    type: 'response',
+    id: diagReq.id,
+    result: {
+      recording: { startedAt: 1000, sessionId: 's1' },
+      verboseUntil: 999999,
+      logsPath: '/Users/me/Library/Logs/Kettu',
+      debugMode: { cdpKind: 'electron', cdpPort: 9222, inspectors: [9229] },
+    },
+  });
+  assert.equal(diagRes.diagnosticsStatus.recording.startedAt, 1000);
+  assert.equal(diagRes.diagnosticsStatus.debugMode.cdpPort, 9222);
+
+  // Stop recording returns span + updated status
+  const stopReq = wire.diagnosticsStopRecording();
+  const stopRes = wire.receive({
+    type: 'response',
+    id: stopReq.id,
+    result: { span: { from: 1000, to: 5000 }, status: { logsPath: '/tmp/logs' } },
+  });
+  assert.deepEqual(stopRes.diagnosticsStopResult.span, { from: 1000, to: 5000 });
+
+  // Report with recorded span
+  const repReq = wire.buildHostReport('Crash repro', { kind: 'span', from: 1000, to: 5000 }, {
+    titles: true, messages: false, verbose: true, dumps: true,
+  });
+  assert.deepEqual(repReq.params.request.range, { kind: 'span', from: 1000, to: 5000 });
+  assert.deepEqual(repReq.params.request.extras, ['titles', 'verbose', 'dumps']);
+  const repRes = wire.receive({
+    type: 'response',
+    id: repReq.id,
+    result: { ok: true, ref: 'rep-1', size: 2048, files: [{ path: 'main.log', size: 1024 }], zip: 'UEsDBBQ=' },
+  });
+  assert.equal(repRes.deviceReport.ref, 'rep-1');
+  assert.equal(repRes.deviceReport.files[0].name, 'main.log');
+
+  // Computer Use
+  const cuaReq = wire.computerStatus();
+  const cuaRes = wire.receive({
+    type: 'response',
+    id: cuaReq.id,
+    result: {
+      driver: true,
+      accessibility: 'granted',
+      screenRecording: 'denied',
+      sessionType: 'wayland',
+      desktop: 'GNOME',
+    },
+  });
+  assert.equal(cuaRes.computerUseStatus.driver, true);
+  assert.equal(cuaRes.computerUseStatus.accessibility, 'granted');
+  assert.equal(cuaRes.computerUseStatus.screenRecording, 'denied');
+
+  // Updates + event
+  const updEvent = wire.receive({
+    type: 'event',
+    event: {
+      type: 'updates.changed',
+      status: {
+        current: '0.1.50',
+        mode: 'install',
+        state: { kind: 'ready', version: '0.1.51', notes: { en: ['Fix bug'] } },
+      },
+    },
+  });
+  assert.equal(updEvent.updateStatus.stateKind, 'ready');
+  assert.equal(updEvent.updateStatus.readyVersion, '0.1.51');
+  assert.equal(updEvent.updateStatus.current, '0.1.50');
+
+  // Host load event
+  const loadEvent = wire.receive({
+    type: 'event',
+    event: {
+      type: 'host.load',
+      load: {
+        at: 5000,
+        cpu: { percent: 42, cores: 10 },
+        memory: { used: 8e9, total: 16e9, state: 'plenty' },
+        power: { systemWatts: 14.5 },
+      },
+    },
+  });
+  assert.equal(loadEvent.hostLoad.cpu.percent, 42);
+  assert.equal(loadEvent.hostLoad.power.systemWatts, 14.5);
+
+  // paths.complete preserves repoChildren
+  const folderReq = wire.listFolder('/Users/me/Dev/');
+  const folderRes = wire.receive({
+    type: 'response',
+    id: folderReq.id,
+    result: {
+      folder: '/Users/me/Dev',
+      entries: [
+        { kind: 'folder', name: 'Kettu', repo: true },
+        { kind: 'folder', name: 'Notes', repo: false },
+      ],
+    },
+  });
+  assert.deepEqual(folderRes.folderListing.children, ['Kettu', 'Notes']);
+  assert.deepEqual(folderRes.folderListing.repoChildren, ['Kettu']);
+
+  // Notifications full choices
+  const notifReq = wire.getNotifications();
+  const notifRes = wire.receive({
+    type: 'response',
+    id: notifReq.id,
+    result: {
+      signedIn: true,
+      target: { apns: true },
+      choices: { permission: true, turnEnded: false, errors: true, routines: true, onlyAway: true, details: false, muted: ['s9'], tasks: true },
+    },
+  });
+  assert.equal(notifRes.notificationsState.signedIn, true);
+  assert.equal(notifRes.notificationsState.choices.turnEnded, false);
+  assert.equal(notifRes.notificationsState.choices.tasks, true);
+  assert.deepEqual(notifRes.mutedSessions, ['s9']);
+
+  // Plugins list
+  const plugReq = wire.listPlugins();
+  const plugRes = wire.receive({
+    type: 'response',
+    id: plugReq.id,
+    result: [{
+      id: 'p1',
+      source: { kind: 'kettu', id: 'l1' },
+      enabled: true,
+      contents: { name: 'Linear', title: 'Linear', permissions: ['network:api.linear.app', 'sessions.content'] },
+      secretsSet: ['apiKey'],
+    }],
+  });
+  assert.equal(plugRes.installedPlugins.length, 1);
+  assert.equal(plugRes.installedPlugins[0].contents.title, 'Linear');
+  assert.deepEqual(plugRes.installedPlugins[0].secretsSet, ['apiKey']);
+
+  // Idle release
+  const idleReq = wire.idleRelease();
+  const idleRes = wire.receive({
+    type: 'response',
+    id: idleReq.id,
+    result: { enabled: true, minutes: 30, liveCount: 4, releasedCount: 2, rules: [] },
+  });
+  assert.equal(idleRes.idleRelease.liveCount, 4);
+});

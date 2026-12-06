@@ -6,6 +6,7 @@ import {
   botChannelTitle,
   botTargetDisplayName,
   isBotRequestWorking,
+  standardBotLimits,
 } from '@kettu/kit';
 import type {
   BotAvatar,
@@ -92,7 +93,7 @@ export function botStarterTemplates(lang: AppLanguage): BotStarterTemplate[] {
       description: zh ? '派发功能开发、缺陷修复与发布任务' : 'Dispatches features, bug fixes & release tasks',
       avatar: { kind: 'preset', preset: 'fox', palette: 'fox' },
       scope: { level: 'commands', web: true },
-      limits: { maxConcurrent: 4, maxDaily: 50, timeLimitMinutes: 60, maxUnattendedRounds: 10 },
+      limits: standardBotLimits(),
       roleMarkdown: '# Dev Manager\n- Break incoming requests into focused project sessions and report concise progress.\n- Keep drafts, checklists, and summaries inside your Bot workspace.\n- Pause for user approval before destructive changes or releases.',
     },
     {
@@ -102,7 +103,7 @@ export function botStarterTemplates(lang: AppLanguage): BotStarterTemplate[] {
       description: zh ? '只读审查代码变更，关注安全、并发与边界问题' : 'Reviews diffs for security, races & edge cases',
       avatar: { kind: 'preset', preset: 'owl', palette: 'indigo' },
       scope: { level: 'read', web: false },
-      limits: { maxConcurrent: 3, maxDaily: 50, timeLimitMinutes: 60, maxUnattendedRounds: 10 },
+      limits: standardBotLimits(),
       roleMarkdown: '# PR Reviewer\n- Inspect pull requests strictly in read-only mode.\n- Prioritize correctness, concurrency hazards, security risks, and missing tests.\n- Return crisp, actionable review notes with exact file paths.',
     },
     {
@@ -112,7 +113,7 @@ export function botStarterTemplates(lang: AppLanguage): BotStarterTemplate[] {
       description: zh ? '监控失败构建并准备最小修复方案' : 'Monitors failed builds & prepares minimal fixes',
       avatar: { kind: 'preset', preset: 'penguin', palette: 'amber' },
       scope: { level: 'edit', web: true },
-      limits: { maxConcurrent: 2, maxDaily: 40, timeLimitMinutes: 30, maxUnattendedRounds: 8 },
+      limits: standardBotLimits(),
       roleMarkdown: '# CI On-Call\n- Triage failing builds and flaky tests across managed repositories.\n- Isolate root causes and propose minimal, verified fixes without unrelated refactors.',
     },
   ];

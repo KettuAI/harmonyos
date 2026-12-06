@@ -455,7 +455,7 @@ export struct BotQuickDispatchSheet {
                   ? botStrings(this.lang).botIsPausedBody
                   : botStrings(this.lang).dailyLimitReachedBody
                     .replace('{used}', `${this.capInfo().todayCount}`)
-                    .replace('{limit}', `${this.capInfo().maxDaily}`))
+                    .replace('{limit}', `${this.capInfo().dispatchBlocker!.limit ?? this.capInfo().maxDaily ?? 0}`))
                   .fontSize(scaledFont(12, this.store.textSizeIndex))
                   .fontColor(this.palette.ink2);
               }
@@ -797,33 +797,40 @@ export struct BotQuickDispatchSheet {
                   textSizeIndex: this.store.textSizeIndex,
                 });
               }.margin({ right: 6, bottom: 6 });
-              Row() {
-                BotMiniTag({
-                  text: this.lang === 'zh-CN'
-                    ? `最多 ${this.capInfo().maxConcurrent} 并发`
-                    : `Max ${this.capInfo().maxConcurrent} concurrent`,
-                  palette: this.palette,
-                  textSizeIndex: this.store.textSizeIndex,
-                });
-              }.margin({ right: 6, bottom: 6 });
-              Row() {
-                BotMiniTag({
-                  text: this.lang === 'zh-CN'
-                    ? `今日 ${this.capInfo().todayCount}/${this.capInfo().maxDaily}`
-                    : `${this.capInfo().todayCount}/${this.capInfo().maxDaily} today`,
-                  palette: this.palette,
-                  textSizeIndex: this.store.textSizeIndex,
-                });
-              }.margin({ right: 6, bottom: 6 });
-              Row() {
-                BotMiniTag({
-                  text: this.lang === 'zh-CN'
-                    ? `限时 ${this.capInfo().timeLimitMinutes} 分钟`
-                    : `${this.capInfo().timeLimitMinutes}m limit`,
-                  palette: this.palette,
-                  textSizeIndex: this.store.textSizeIndex,
-                });
-              }.margin({ bottom: 6 });
+              // 仅在用户主动设置了对应可选防跑飞限额时才展示限额标签
+              if (this.capInfo().maxConcurrent !== null) {
+                Row() {
+                  BotMiniTag({
+                    text: this.lang === 'zh-CN'
+                      ? `最多 ${this.capInfo().maxConcurrent} 并发`
+                      : `Max ${this.capInfo().maxConcurrent} concurrent`,
+                    palette: this.palette,
+                    textSizeIndex: this.store.textSizeIndex,
+                  });
+                }.margin({ right: 6, bottom: 6 });
+              }
+              if (this.capInfo().maxDaily !== null) {
+                Row() {
+                  BotMiniTag({
+                    text: this.lang === 'zh-CN'
+                      ? `今日 ${this.capInfo().todayCount}/${this.capInfo().maxDaily}`
+                      : `${this.capInfo().todayCount}/${this.capInfo().maxDaily} today`,
+                    palette: this.palette,
+                    textSizeIndex: this.store.textSizeIndex,
+                  });
+                }.margin({ right: 6, bottom: 6 });
+              }
+              if (this.capInfo().timeLimitMinutes !== null) {
+                Row() {
+                  BotMiniTag({
+                    text: this.lang === 'zh-CN'
+                      ? `限时 ${this.capInfo().timeLimitMinutes} 分钟`
+                      : `${this.capInfo().timeLimitMinutes}m limit`,
+                    palette: this.palette,
+                    textSizeIndex: this.store.textSizeIndex,
+                  });
+                }.margin({ bottom: 6 });
+              }
             }
             .width('100%');
 

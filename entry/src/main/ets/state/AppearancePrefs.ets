@@ -13,6 +13,14 @@ export const APPEARANCE_KEY_TEXT_SIZE_INDEX: string = 'textSizeIndex';
 export const APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM: string = 'textSizeFollowsSystem';
 export const APPEARANCE_KEY_REDUCE_MOTION: string = 'reduceMotion';
 export const APPEARANCE_KEY_HOME_FOLDS: string = 'homeFolds';
+export const APPEARANCE_KEY_PLAN_LIMIT_DISPLAY: string = 'planLimitDisplayMode';
+export const APPEARANCE_KEY_RETURN_TO_SEND: string = 'returnToSend';
+export const APPEARANCE_KEY_RUNNING_SEND_MODE: string = 'runningSendMode';
+export const APPEARANCE_KEY_STAR_RECORD: string = 'githubStar';
+export const APPEARANCE_KEY_HOST_FILTER: string = 'hostFilter';
+export const APPEARANCE_KEY_HOME_BOT_ORDER: string = 'homeBotOrder';
+/** 首页项目展示模式持久化键（`drilldown` 两层项目列表 / `tree` 桌面同款展开树）。 */
+export const APPEARANCE_KEY_HOME_PROJECT_STYLE: string = 'homeProjectStyle';
 
 export interface AppearancePreferences {
   theme: string;
@@ -20,6 +28,9 @@ export interface AppearancePreferences {
   textSizeIndex: number;
   textSizeFollowsSystem: boolean;
   reduceMotion: boolean;
+  planLimitDisplayMode: string;
+  returnToSend: boolean;
+  runningSendMode: string;
 }
 
 const DEFAULT_PREFS: AppearancePreferences = {
@@ -28,6 +39,9 @@ const DEFAULT_PREFS: AppearancePreferences = {
   textSizeIndex: 2,
   textSizeFollowsSystem: true,
   reduceMotion: false,
+  planLimitDisplayMode: 'used',
+  returnToSend: false,
+  runningSendMode: 'queue',
 };
 
 let storage: preferences.Preferences | undefined;
@@ -50,7 +64,44 @@ export function loadAppearancePrefs(): AppearancePreferences {
     textSizeIndex: readNumber(APPEARANCE_KEY_TEXT_SIZE_INDEX, DEFAULT_PREFS.textSizeIndex),
     textSizeFollowsSystem: readBoolean(APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM, DEFAULT_PREFS.textSizeFollowsSystem),
     reduceMotion: readBoolean(APPEARANCE_KEY_REDUCE_MOTION, DEFAULT_PREFS.reduceMotion),
+    planLimitDisplayMode: readString(APPEARANCE_KEY_PLAN_LIMIT_DISPLAY, DEFAULT_PREFS.planLimitDisplayMode),
+    returnToSend: readBoolean(APPEARANCE_KEY_RETURN_TO_SEND, DEFAULT_PREFS.returnToSend),
+    runningSendMode: readString(APPEARANCE_KEY_RUNNING_SEND_MODE, DEFAULT_PREFS.runningSendMode),
   };
+}
+
+export function loadStoredStringPref(key: string, fallback: string = ''): string {
+  return readString(key, fallback);
+}
+
+/** 读取已持久化的布尔偏好值。 */
+export function loadStoredBooleanPref(key: string, fallback: boolean): boolean {
+  return readBoolean(key, fallback);
+}
+
+/** 读取以 JSON 字符串数组形式持久化的顺序列表，解析异常时安全回退为空数组。 */
+export function loadStoredStringListPref(key: string): string[] {
+  const raw = readString(key, '');
+  if (raw.length === 0) return [];
+  try {
+    const parsed = JSON.parse(raw) as Object[];
+    if (!Array.isArray(parsed)) return [];
+    const out: string[] = [];
+    for (let i = 0; i < parsed.length; i++) {
+      const item = parsed[i];
+      if (typeof item === 'string' && item.length > 0) {
+        out.push(item);
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/** 将字符串顺序列表序列化为 JSON 并持久化。 */
+export function writeStoredStringListPref(key: string, values: string[]): void {
+  writeAppearancePref(key, JSON.stringify(values));
 }
 
 export function writeAppearancePref(key: string, value: string | number | boolean): void {

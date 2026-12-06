@@ -1,5 +1,24 @@
 // Plan-card arithmetic and reset confirmation state, ported from Kettu for iOS.
 
+export type PlanLimitDisplayMode = 'used' | 'left';
+
+export function resolvePlanLimitDisplayMode(raw: string | undefined | null): PlanLimitDisplayMode {
+  return raw === 'left' ? 'left' : 'used';
+}
+
+export function shownPlanPercent(usedPercent: number, mode: PlanLimitDisplayMode, reached: boolean = false): number {
+  const used = reached ? 100 : Math.min(100, Math.max(0, Math.round(usedPercent)));
+  return mode === 'left' ? Math.max(0, 100 - used) : used;
+}
+
+export function shownPlanShare(usedPercent: number, mode: PlanLimitDisplayMode, reached: boolean = false): number {
+  return shownPlanPercent(usedPercent, mode, reached) / 100;
+}
+
+export function formattedPlanPercent(usedPercent: number, mode: PlanLimitDisplayMode, reached: boolean = false): string {
+  return `${shownPlanPercent(usedPercent, mode, reached)}%`;
+}
+
 export interface UsageLimitsWindow {
   window: string;
   label: string;
@@ -7,6 +26,7 @@ export interface UsageLimitsWindow {
   resetsAt?: number | null;
   state: string;
   observedAt: number;
+  models?: string[];
 }
 
 export interface UsageLimitsBalance {
@@ -339,6 +359,7 @@ export interface UsageLimitsModelOptionChoice {
   value: string;
   name: string;
   description?: string;
+  modelId?: string;
 }
 
 export interface UsageLimitsModelOption {
@@ -351,41 +372,280 @@ export interface UsageLimitsAgentReading {
   limits: UsageLimitsWindow[];
 }
 
+type PlanModelFamily = 'gemini' | 'claude' | 'gpt';
+
+interface AnalyzedPlanLimit {
+  limit: UsageLimitsWindow;
+  isGrouped: boolean;
+  isScoped: boolean;
+  exactModel: boolean;
+  exactScope: boolean;
+  familyPool: boolean;
+  sameFamily: boolean;
+  disjointFamily: boolean;
+}
+
+const WHOLE_PLAN_LENGTHS: Set<string> = new Set([
+  'five_hour', 'rolling', 'seven_day', 'weekly', 'daily', '1_day', 'monthly', 'annual',
+]);
+
+const EFFORT_WORDS: Set<string> = new Set([
+  'low', 'medium', 'high', 'xhigh', 'minimal', 'max', 'thinking',
+]);
+
+const ORCHESTRATOR_CODENAMES: string[] = ['neon', 'carbon', 'argon', 'hydrogen'];
+
+function pureFamilyForBranch(word: string): PlanModelFamily | null {
+  switch (word) {
+    case 'gemini': return 'gemini';
+    case 'claude': return 'claude';
+    case 'gpt':
+    case 'chatgpt':
+    case 'openai': return 'gpt';
+    default: return null;
+  }
+}
+
+function isWholePlanLength(id: string): boolean {
+  return WHOLE_PLAN_LENGTHS.has(id) || /^\d+_(?:minute|hour|day)$/.test(id);
+}
+
+/**
+ * The model, model group, or pool scope parsed from `window` and `label` in 1:1 parity with
+ * iOS `PlanLimit.matchingScope` and desktop `windowParts(limit).scope`; null for whole-plan windows.
+ */
+export function usageLimitsMatchingScope(limit: UsageLimitsWindow): string | null {
+  const separator = ' · ';
+  let id = limit.window;
+  let currentLabel = limit.label;
+  const colon = id.indexOf(':');
+  if (colon >= 0) {
+    id = id.substring(colon + 1);
+    const split = currentLabel.indexOf(separator);
+    if (split >= 0) {
+      currentLabel = currentLabel.substring(split + separator.length);
+    }
+  }
+  const dot = currentLabel.indexOf(separator);
+  const named = dot >= 0 ? currentLabel.substring(dot + separator.length) : null;
+
+  if (isWholePlanLength(id)) return null;
+
+  const led = /^(?:five_hour|seven_day)_/.exec(id);
+  if (led !== null) {
+    if (named !== null) return named;
+    const labelMatch = /^(?:Weekly|5-hour) (.+)$/.exec(currentLabel);
+    if (labelMatch !== null) return labelMatch[1];
+    const suffix = id.substring(led[0].length);
+    return suffix
+      .split('_')
+      .filter((word: string): boolean => word.length > 0)
+      .map((word: string): string => word.charAt(0).toUpperCase() + word.substring(1))
+      .join(' ');
+  }
+
+  if (named !== null) {
+    const ending = /_(five_hour|seven_day|monthly|annual|\d+_(?:minute|hour|day))$/.exec(id);
+    if (ending !== null && isWholePlanLength(ending[1])) {
+      return named;
+    }
+  }
+  return null;
+}
+
 export function usageLimitsModelKey(limit: UsageLimitsWindow): string | null {
   const match = /^(?:seven_day|five_hour)_(.+)$/.exec(limit.window);
   return match ? match[1] : null;
 }
 
-function asciiWords(texts: string[]): Set<string> {
-  const words = new Set<string>();
-  for (const part of texts.join(' ').toLowerCase().split(/[^a-z0-9]+/)) {
-    if (part.length > 0) words.add(part);
+function normalizeVersion(text: string): string {
+  return text.replace(/(\d+)\.0(?=$|[^0-9])/g, '$1');
+}
+
+function wordList(texts: (string | null | undefined)[]): string[] {
+  const out: string[] = [];
+  for (const raw of texts) {
+    if (raw === null || raw === undefined || raw.length === 0) continue;
+    const parts = normalizeVersion(raw).toLowerCase().split(/[^a-z0-9]+/);
+    for (const part of parts) {
+      if (part.length > 0) out.push(part);
+    }
   }
-  return words;
+  return out;
+}
+
+function wordSet(texts: (string | null | undefined)[]): Set<string> {
+  return new Set<string>(wordList(texts));
+}
+
+function stripEffortTokens(tokens: string[]): string[] {
+  let end = tokens.length;
+  while (end > 0 && EFFORT_WORDS.has(tokens[end - 1])) {
+    end--;
+  }
+  if (end === 0 || end === tokens.length) return tokens;
+  const core = tokens.slice(0, end);
+  return core.some((word: string): boolean => !/^\d+$/.test(word)) ? core : tokens;
+}
+
+function stripEffortValue(value: string): string {
+  return value
+    .replace(/(?:\s*\(\s*(?:low|medium|high|xhigh|minimal|max|thinking)\s*\)|[-_\s]+(?:low|medium|high|xhigh|minimal|max|thinking))+$/i, '')
+    .trim();
+}
+
+function matchesModelName(own: Set<string>, name: string): boolean {
+  const tokens = wordList([name]);
+  if (tokens.length === 0) return false;
+  if (tokens.every((token: string): boolean => own.has(token))) return true;
+  const core = stripEffortTokens(tokens);
+  return core.length < tokens.length && core.every((token: string): boolean => own.has(token));
+}
+
+function modelFamilies(tokens: Set<string>): Set<PlanModelFamily> {
+  const families = new Set<PlanModelFamily>();
+  if (tokens.has('gemini') ||
+    (tokens.has('orchestrator') && ORCHESTRATOR_CODENAMES.some((code: string): boolean => tokens.has(code)))) {
+    families.add('gemini');
+  }
+  if (tokens.has('claude') || tokens.has('opus') || tokens.has('sonnet') ||
+    tokens.has('haiku') || tokens.has('fable')) {
+    families.add('claude');
+  }
+  let hasGpt = tokens.has('gpt') || tokens.has('chatgpt') || tokens.has('openai') ||
+    tokens.has('codex') || tokens.has('o1') || tokens.has('o3') || tokens.has('o4');
+  if (!hasGpt) {
+    tokens.forEach((word: string): void => {
+      if (/^gpt\d/.test(word)) hasGpt = true;
+    });
+  }
+  if (hasGpt) {
+    families.add('gpt');
+  }
+  return families;
+}
+
+function hasFamilyOverlap(a: Set<PlanModelFamily>, b: Set<PlanModelFamily>): boolean {
+  if (a.size === 0 || b.size === 0) return false;
+  let overlap = false;
+  a.forEach((item: PlanModelFamily): void => {
+    if (b.has(item)) overlap = true;
+  });
+  return overlap;
+}
+
+function scopeBranches(scope: string): string[][] {
+  const stripped = scope.replace(/\s+models?$/i, '');
+  const parts = stripped.split(/\s*(?:,|\/|&|\band\b|\bor\b)\s*/i);
+  const branches: string[][] = [];
+  for (const part of parts) {
+    const cleaned = part.replace(/\s+models?$/i, '');
+    const tokens = wordList([cleaned]);
+    if (tokens.length > 0) branches.push(tokens);
+  }
+  return branches;
+}
+
+function familyPoolFamilies(branches: string[][]): Set<PlanModelFamily> {
+  const families = new Set<PlanModelFamily>();
+  for (const branch of branches) {
+    if (branch.length !== 1) continue;
+    const family = pureFamilyForBranch(branch[0]);
+    if (family !== null) families.add(family);
+  }
+  return families;
+}
+
+function matchesScopeBranches(own: Set<string>, branches: string[][]): boolean {
+  return branches.some((branch: string[]): boolean =>
+    branch.length > 0 && branch.every((token: string): boolean => own.has(token)));
 }
 
 /**
  * Windows that hold back a session on the selected model option (1:1 port of iOS `[PlanLimit].holding`).
- * A per-model window counts only on a model that names it; a window naming none of the menu's models
- * counts for all of them.
+ * Model-pool windows match by explicit model list, scope branch, or model family, and never
+ * fall back across disjoint model families.
  */
 export function usageLimitsHolding(limits: UsageLimitsWindow[], option: UsageLimitsModelOption | undefined): UsageLimitsWindow[] {
-  if (!option || typeof option.value !== 'string' || option.choices.length === 0) return limits;
-  const current = option.choices.find(choice => choice.value === option.value);
-  if (!current) return limits;
-  const knownTexts: string[] = [];
-  for (const choice of option.choices) {
-    knownTexts.push(choice.value, choice.name);
+  if (!option || typeof option.value !== 'string') return limits;
+  const rawValue = option.value.trim();
+  if (rawValue.length === 0) return limits;
+
+  const choices = option.choices ?? [];
+  const baseValue = stripEffortValue(rawValue).toLowerCase();
+  const current = choices.find((choice: UsageLimitsModelOptionChoice): boolean => choice.value === rawValue)
+    ?? choices.find((choice: UsageLimitsModelOptionChoice): boolean => choice.modelId === rawValue)
+    ?? choices.find((choice: UsageLimitsModelOptionChoice): boolean =>
+      choice.value.toLowerCase() === baseValue || choice.modelId?.toLowerCase() === baseValue);
+
+  const knownTexts: (string | null | undefined)[] = [rawValue];
+  for (const choice of choices) {
+    knownTexts.push(choice.value, choice.name, choice.modelId);
   }
-  const known = asciiWords(knownTexts);
-  const own = asciiWords([current.value, current.name, current.description ?? '']);
-  return limits.filter(limit => {
-    const key = usageLimitsModelKey(limit);
-    if (!key) return true;
-    const names = key.split('_').filter(part => part.length > 0);
-    if (names.length === 0 || !names.every(name => known.has(name))) return true;
-    return names.every(name => own.has(name));
+  const known = wordSet(knownTexts);
+
+  const ownIdentity = current !== undefined
+    ? wordSet([rawValue, current.value, current.name, current.modelId])
+    : wordSet([rawValue]);
+  const own = modelFamilies(ownIdentity).size === 0 && current?.description !== undefined && current.description.length > 0
+    ? wordSet([rawValue, current.value, current.name, current.modelId, current.description])
+    : ownIdentity;
+  const ownFamilies = modelFamilies(own);
+
+  const analyzed: AnalyzedPlanLimit[] = limits.map((limit: UsageLimitsWindow): AnalyzedPlanLimit => {
+    const listed: string[] = (limit.models ?? [])
+      .map((item: string): string => item.trim())
+      .filter((item: string): boolean => item.length > 0);
+    const scope = usageLimitsMatchingScope(limit);
+    const branches = scope !== null ? scopeBranches(scope) : [];
+    const familyTokens: (string | null | undefined)[] = [];
+    for (const item of listed) familyTokens.push(item);
+    familyTokens.push(scope);
+    const families = modelFamilies(wordSet(familyTokens));
+    const poolFamilies = familyPoolFamilies(branches);
+    const scopeKnown = branches.length > 0 && branches.some((branch: string[]): boolean =>
+      branch.every((token: string): boolean => known.has(token)));
+    const isGrouped = listed.length > 0;
+    const isScoped = isGrouped || (scope !== null && (families.size > 0 || scopeKnown));
+    const exactModel = isGrouped && listed.some((name: string): boolean => matchesModelName(own, name));
+    const exactScope = branches.length > 0 && matchesScopeBranches(own, branches);
+    const familyPool = hasFamilyOverlap(ownFamilies, poolFamilies);
+    const sameFamily = hasFamilyOverlap(ownFamilies, families);
+    const disjointFamily = ownFamilies.size > 0 && families.size > 0 && !sameFamily;
+    return {
+      limit, isGrouped, isScoped, exactModel, exactScope, familyPool, sameFamily, disjointFamily,
+    };
   });
+
+  const hasExactGroupedModel = analyzed.some((entry: AnalyzedPlanLimit): boolean => entry.isGrouped && entry.exactModel);
+  const hasExactGroupedScope = !hasExactGroupedModel &&
+    analyzed.some((entry: AnalyzedPlanLimit): boolean => entry.isGrouped && entry.exactScope);
+  const hasFamilyGrouped = !hasExactGroupedModel && !hasExactGroupedScope &&
+    analyzed.some((entry: AnalyzedPlanLimit): boolean => entry.isGrouped && (entry.familyPool || entry.sameFamily));
+
+  const out: UsageLimitsWindow[] = [];
+  for (const entry of analyzed) {
+    if (!entry.isScoped) {
+      out.push(entry.limit);
+      continue;
+    }
+    if (entry.isGrouped) {
+      if (hasExactGroupedModel) {
+        if (entry.exactModel) out.push(entry.limit);
+      } else if (hasExactGroupedScope) {
+        if (entry.exactScope) out.push(entry.limit);
+      } else if (hasFamilyGrouped) {
+        if (entry.familyPool || entry.sameFamily) out.push(entry.limit);
+      } else if (!entry.disjointFamily && ownFamilies.size === 0) {
+        out.push(entry.limit);
+      }
+      continue;
+    }
+    if (entry.exactScope || entry.familyPool) {
+      out.push(entry.limit);
+    }
+  }
+  return out;
 }
 
 /** The fullest window, a reached window first (1:1 port of iOS `[PlanLimit].tightest`). */

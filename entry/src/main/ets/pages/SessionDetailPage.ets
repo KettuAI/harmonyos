@@ -1,15 +1,36 @@
 import type {
   ArtifactSummary,
+  BotGrantLevel,
+  ContentRefItem,
   ConversationRow,
+  EditFromFacts,
   GitPanelStatus,
+  MediaItem,
   OpenRequest,
+  OutlineEntry,
   QuestionAnswer,
   QueuedMessage,
   SessionCommand,
   SessionConfig,
   SessionSummary,
+  ThreadEntry,
 } from '@kettu/kit';
-import { dockOpenRequests, findInLoadedEntries, isBooleanOption, rawSessionIdOf } from '@kettu/kit';
+import {
+  buildMediaViewerList,
+  canonicalMediaFileKey,
+  classifyLocalFileLink,
+  computeEditFromFacts,
+  dockOpenRequests,
+  editableEntryIds,
+  extractMediaReferencesFromMarkdown,
+  findInLoadedEntries,
+  isBooleanOption,
+  mediaBlobSourceKey,
+  mediaCarriedSourceKey,
+  mediaFileSourceKey,
+  needsRewindConfirmation,
+  rawSessionIdOf,
+} from '@kettu/kit';
 import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import type { AttachmentSource } from '../state/AttachmentPicker';
@@ -17,18 +38,29 @@ import { ATTACHMENT_COUNT } from '../state/AttachmentDraft';
 import type { AppStore } from '../state/AppStore';
 import { usageLimitsBarName } from '../state/UsageLimitsFormat';
 import { usageLimitsForAgent, usageLimitsHolding, usageLimitsTightest } from '../state/UsageLimitsModel';
-import type { UsageLimitsCardWindow } from '../state/UsageLimitsModel';
+import type { UsageLimitsCardWindow, UsageLimitsWindow } from '../state/UsageLimitsModel';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
+import { projectStrings } from '../theme/ProjectStrings';
 import { requestStrings } from '../theme/RequestStrings';
 import { scaledFont } from '../theme/Typography';
+import type { NewBotPrefill } from '../theme/BotV2Strings';
+import { ArchivedBar } from '../components/ArchivedBar';
+import { BotWorkReadOnlyBar } from '../components/BotThreadCardsV2';
 import { ComposerBar } from '../components/ComposerBar';
 import { ContextSheet } from '../components/ContextSheet';
+import { EditFromHereSheet } from '../components/EditFromHereSheet';
 import { KettuIcon } from '../components/KettuIcon';
+import { agentAccountLabel, LimitReachedNotice, reachedPlanLimitForSession } from '../components/LimitReachedNotice';
+import { flattenPluginSources } from '../components/MentionList';
+import type { PluginMentionGroupResult } from '../components/MentionList';
+import { OutlineScrubber } from '../components/OutlineScrubber';
+import { TurnDots } from '../components/TurnDots';
+import { RoutineRunBanner } from './RoutinePage';
 import { ComposerMenuLayer } from '../components/NewSessionComposer';
 import type { ComposerCardKind, ComposerGeometry } from '../components/NewSessionComposer';
-import { PlanStrip } from '../components/PlanStrip';
+import { PlanStrip, planStripVisible } from '../components/PlanStrip';
 import { RemoveWorktreeSheet } from '../components/RemoveWorktreeSheet';
 import { RequestDock } from '../components/RequestDock';
 import { RunStatusLine } from '../components/RunStatusLine';
@@ -40,8 +72,22 @@ import { SideChatSheet } from '../components/SideChatSheet';
 import { SubagentBar } from '../components/SubagentViews';
 import { StoreThreadEntryView, ThreadEntryView } from '../components/ThreadEntryView';
 import { WorkLine } from '../components/WorkLine';
+import { AudioClipView, LocalFilePreviewSheet, MediaViewerSheet } from '../components/MediaViewerSheet';
+import { ArtifactViewerPage } from './ArtifactViewerPage';
 
-type ActiveSheetKind = 'none' | 'info' | 'sideChat' | 'removeWorktree' | 'panel' | 'newSubSession' | 'pr';
+type ActiveSheetKind =
+  | 'none'
+  | 'info'
+  | 'sideChat'
+  | 'removeWorktree'
+  | 'panel'
+  | 'newSubSession'
+  | 'pr'
+  | 'editFromHere'
+  | 'media'
+  | 'audio'
+  | 'localFile'
+  | 'artifact';
 
 @Component
 export struct SessionDetailPage {
@@ -56,6 +102,9 @@ export struct SessionDetailPage {
   @Prop hideComposer: boolean = false;
   @Prop isDark: boolean = false;
   @Prop topInset: number = 0;
+  @Prop botChatCeiling: BotGrantLevel | '' = '';
+  @Prop modeFooterNote: string = '';
+  @Prop modeFooterActionTitle: string = '';
   @State followReplies: boolean = true;
   @State searching: boolean = false;
   @State searchRowId: string = '';
@@ -77,16 +126,37 @@ export struct SessionDetailPage {
   @State activeSheetKind: ActiveSheetKind = 'none';
   @State activePanel: SessionPanelKind = 'files';
   @State activePrUrl: string = '';
+  @State mediaViewerItems: MediaItem[] = [];
+  @State mediaViewerInitialKey: string = '';
+  @State audioPreviewPath: string = '';
+  @State audioPreviewName: string = '';
+  @State localPreviewPath: string = '';
+  @State localPreviewLine: number = 0;
+  @State viewingArtifact: ArtifactSummary | null = null;
   @State toastMessage: string = '';
   @State seenChangesKey: string = '';
   @State seenArtifactsCount: number = -1;
   @State suppressedDockSignature: string = '';
+  @State hasNewBelow: boolean = false;
+  @State outlineEntries: OutlineEntry[] = [];
+  @State editFromTargetId: string = '';
+  @State editFromFacts: EditFromFacts | null = null;
+  @State editFromBusy: boolean = false;
+  @State editFromError: string = '';
+  @State switchingToAgentId: string = '';
+  @State switchSummarize: boolean = false;
+  @State mentionFiles: string[] = [];
+  @State pluginMentionGroups: PluginMentionGroupResult[] = [];
+  @State mentionSearching: boolean = false;
 
   private scroller: Scroller = new Scroller();
   private scrollTimer: number = -1;
   private searchTimer: number = -1;
   private findTimer: number = -1;
   private toastTimer: number = -1;
+  private mentionSearchTimer: number = -1;
+  private mentionSearchGen: number = 0;
+  private mentionFilesFolder: string = '';
   private scrollGeneration: number = 0;
   private searchDeadline: number = 0;
   private searchPages: number = 0;
@@ -99,6 +169,20 @@ export struct SessionDetailPage {
   onOpenUsage: (hostId: string) => void = () => {};
   onOpenSession: (fullSessionId: string) => void = () => {};
   onOpenBot: (hostId: string, botId: string) => void = () => {};
+  onOpenBotChat: (hostId: string, botId: string, chatId: string, draftQuote?: string) => void = () => {};
+  onOpenBotMemory: () => void = () => {};
+  onOpenBotTasks: (hostId: string, botId: string) => void = () => {};
+  onOpenNewBot: (hostId: string, prefill: NewBotPrefill) => void = () => {};
+  onOpenRoutine?: (hostId: string, routineId: string) => void;
+  onOpenTask?: (hostId: string, taskId: string) => void;
+  onOpenTaskDocument?: (hostId: string, artifactId: string, version: number, title: string) => void;
+  onOpenMcpServer?: (hostId: string, serverId: string) => void;
+  onManageMcp?: (hostId: string) => void;
+  onModeFooterAction: () => void = () => {};
+
+  private isBotWorkSession(): boolean {
+    return this.store.activeSummary?.origin === 'bot_work' || this.store.activeThread.origin === 'bot_work';
+  }
 
   private resolvedHostId(): string {
     const summaryHost = this.store.activeSummary?.hostId;
@@ -140,9 +224,23 @@ export struct SessionDetailPage {
     this.seenChangesKey = '';
     this.seenArtifactsCount = -1;
     this.suppressedDockSignature = '';
+    this.hasNewBelow = false;
+    this.outlineEntries = [];
+    this.editFromTargetId = '';
+    this.editFromFacts = null;
+    this.editFromBusy = false;
+    this.editFromError = '';
+    this.switchingToAgentId = '';
+    this.switchSummarize = false;
+    this.mentionFiles = [];
+    this.pluginMentionGroups = [];
+    this.mentionSearching = false;
+    this.mentionFilesFolder = '';
     clearTimeout(this.findTimer);
+    clearTimeout(this.mentionSearchTimer);
     this.store.ensureSessionLimits?.(this.sessionId);
     this.syncPanelWatch();
+    void this.refreshOutline();
     this.searchChanged();
     if (this.searchEntryId.length === 0) {
       this.followReplies = true;
@@ -154,6 +252,7 @@ export struct SessionDetailPage {
     this.cancelSearch();
     clearTimeout(this.findTimer);
     clearTimeout(this.toastTimer);
+    clearTimeout(this.mentionSearchTimer);
     this.releasePanelWatch();
   }
 
@@ -292,9 +391,182 @@ export struct SessionDetailPage {
     if (this.searching) return;
     if (state !== ScrollState.Idle) {
       this.cancelSearch();
-      this.followReplies = this.scroller.isAtEnd();
+      const atEnd = this.scroller.isAtEnd();
+      this.followReplies = atEnd;
+      if (atEnd) this.hasNewBelow = false;
     } else if (y < 0) {
       this.followReplies = false;
+    }
+  }
+
+  private isThreadRunning(): boolean {
+    const status = this.store.activeThread.status;
+    return status === 'running' || status === 'awaiting_permission';
+  }
+
+  private reachedPlanLimit(): UsageLimitsWindow | null {
+    if (this.isThreadRunning() || !this.store.isLive(this.sessionId)) return null;
+    return reachedPlanLimitForSession(this.store.usageLimitHosts, this.store.activeSummary, this.store.activeThread);
+  }
+
+  private activeAccountLabel(): string {
+    const summary = this.store.activeSummary;
+    if (summary === undefined) return '';
+    return agentAccountLabel(this.store.usageLimitHosts, summary.hostId, summary.agentId);
+  }
+
+  private supportsSteeringNow(): boolean {
+    const caps = this.store.agentCapabilitiesFor(this.resolvedHostId(), this.resolvedAgentId());
+    return caps?.steering === true;
+  }
+
+  private editableEntryIdSet(): Set<string> {
+    if (!this.store.isLive(this.sessionId)) return new Set<string>();
+    const caps = this.store.agentCapabilitiesFor(this.resolvedHostId(), this.resolvedAgentId());
+    const archived = this.store.activeSummary?.archivedAt !== undefined;
+    return editableEntryIds(this.store.activeThread.entries, this.store.activeThread, caps, archived);
+  }
+
+  private startEditFromHere(entryId: string): void {
+    const caps = this.store.agentCapabilitiesFor(this.resolvedHostId(), this.resolvedAgentId());
+    const facts = computeEditFromFacts(this.store.activeThread.entries, this.store.activeThread, caps, entryId);
+    if (facts === null) return;
+    this.editFromTargetId = entryId;
+    this.editFromFacts = facts;
+    this.editFromError = '';
+    if (!needsRewindConfirmation(facts)) {
+      void this.confirmEditFromHere();
+      return;
+    }
+    this.openSheet('editFromHere');
+  }
+
+  private async confirmEditFromHere(): Promise<void> {
+    if (this.editFromBusy || this.editFromTargetId.length === 0) return;
+    this.editFromBusy = true;
+    this.editFromError = '';
+    try {
+      const res = await this.store.rewindSession(
+        this.sessionId,
+        this.editFromTargetId,
+        this.store.activeDraft.text,
+      );
+      if (res !== null) {
+        this.sheetOpen = false;
+        this.activeSheetKind = 'none';
+        this.editFromTargetId = '';
+        this.editFromFacts = null;
+        this.getUIContext().getFocusController().requestFocus('session-reply');
+      }
+    } catch (error) {
+      this.editFromError = error instanceof Error ? error.message : String(error);
+    } finally {
+      this.editFromBusy = false;
+    }
+  }
+
+  private async handlePutBack(): Promise<void> {
+    try {
+      await this.store.putBackRewound(this.sessionId);
+    } catch {
+      this.showToast(sessionStrings(this.strings.language).actionFailed);
+    }
+  }
+
+  private async handleSwitchAgentSend(text: string, refs: ContentRefItem[]): Promise<boolean> {
+    const targetAgent = this.switchingToAgentId;
+    if (targetAgent.length === 0) return false;
+    const ok = await this.store.switchSessionAgent(
+      this.sessionId,
+      targetAgent,
+      text,
+      {},
+      this.switchSummarize,
+      refs,
+    );
+    if (ok) {
+      this.switchingToAgentId = '';
+      this.switchSummarize = false;
+    }
+    return ok;
+  }
+
+  private async refreshOutline(): Promise<void> {
+    const targetSession = this.sessionId;
+    const promise = this.store.fetchSessionOutline?.(targetSession);
+    if (promise === undefined) return;
+    const entries = await promise;
+    if (this.sessionId === targetSession) {
+      this.outlineEntries = entries;
+    }
+  }
+
+  private jumpToOutlineEntry(entryId: string): void {
+    this.findTargetEntryId = entryId;
+    this.searchChanged();
+  }
+
+  private handleMentionQueryChange(query: string | null): void {
+    clearTimeout(this.mentionSearchTimer);
+    this.mentionSearchGen++;
+    const gen = this.mentionSearchGen;
+    if (query === null) {
+      this.mentionSearching = false;
+      this.pluginMentionGroups = [];
+      return;
+    }
+    const hId = this.resolvedHostId();
+    const folder = this.resolvedFolder();
+    if (hId.length === 0) return;
+
+    void this.store.refreshBrowserTabs(this.sessionId);
+    void this.store.refreshSurfaces(hId);
+
+    if (folder.length > 0 && this.mentionFilesFolder !== folder) {
+      this.mentionFilesFolder = folder;
+      void this.store.listProjectFiles(hId, folder).then((res): void => {
+        if (this.mentionFilesFolder === folder) {
+          this.mentionFiles = res.paths;
+        }
+      }).catch((): void => {});
+    }
+
+    this.mentionSearching = true;
+    this.mentionSearchTimer = setTimeout((): void => {
+      void this.runMentionSearch(gen, hId, query);
+    }, 180);
+  }
+
+  private async runMentionSearch(gen: number, hostId: string, query: string): Promise<void> {
+    try {
+      const refs = this.store.pluginRefsByHost[hostId] ?? await this.store.refreshPluginRefs(hostId);
+      if (gen !== this.mentionSearchGen) return;
+      const withMentions = flattenPluginSources(refs);
+      const groups: PluginMentionGroupResult[] = [];
+      for (let i = 0; i < withMentions.length; i++) {
+        const plugin = withMentions[i];
+        for (let m = 0; m < plugin.mentions.length; m++) {
+          const decl = plugin.mentions[m];
+          const res = await this.store.searchPluginMentions(hostId, plugin.pluginId, decl.name, query);
+          if (gen !== this.mentionSearchGen) return;
+          if (res !== null && res.ok && res.items.length > 0) {
+            groups.push({
+              pluginId: plugin.pluginId,
+              pluginTitle: plugin.title,
+              sourceName: decl.name,
+              sourceTitle: decl.title,
+              items: res.items,
+            });
+          }
+        }
+      }
+      if (gen === this.mentionSearchGen) {
+        this.pluginMentionGroups = groups;
+      }
+    } finally {
+      if (gen === this.mentionSearchGen) {
+        this.mentionSearching = false;
+      }
     }
   }
 
@@ -635,7 +907,9 @@ export struct SessionDetailPage {
 
   private showSurfacesRow(): boolean {
     const hId = this.resolvedHostId();
-    return this.store.activeHost?.terminalAllowed === true || this.store.hasDevicesForSession(hId, this.sessionId);
+    return this.store.activeHost?.terminalAllowed === true ||
+      this.store.hasDevicesForSession(hId, this.sessionId) ||
+      this.store.browserTabsForSession(this.sessionId).length > 0;
   }
 
   private canAttach(): boolean {
@@ -697,6 +971,136 @@ export struct SessionDetailPage {
     }, 16);
   }
 
+  private collectThreadMediaItems(): MediaItem[] {
+    const out: MediaItem[] = [];
+    const entries: ThreadEntry[] = this.store.activeThread.entries;
+    const projectPath = this.resolvedFolder();
+    const blobs = this.store.sessionBlobsByKey;
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      const imgs = e.images ?? [];
+      for (let j = 0; j < imgs.length; j++) {
+        const key = `${this.sessionId}/${e.id}#${j}`;
+        out.push({
+          sourceKey: mediaCarriedSourceKey(key),
+          canonicalKey: canonicalMediaFileKey(key),
+          sourceKind: 'carried',
+          mediaKind: 'image',
+          name: `image-${j + 1}.png`,
+          sessionId: this.sessionId,
+          dataUrl: imgs[j],
+          carriedKey: key,
+        });
+      }
+      const imgBlobs = e.imageBlobs ?? [];
+      for (let j = 0; j < imgBlobs.length; j++) {
+        const b = imgBlobs[j];
+        out.push({
+          sourceKey: mediaBlobSourceKey(this.sessionId, b.hash),
+          canonicalKey: canonicalMediaFileKey(`${this.sessionId}:${b.hash}`),
+          sourceKind: 'blob',
+          mediaKind: 'image',
+          name: `image-${j + 1}.png`,
+          sessionId: this.sessionId,
+          blobHash: b.hash,
+          mimeType: b.mimeType,
+          dataUrl: blobs[`${this.sessionId}:${b.hash}`],
+        });
+      }
+      if (e.tool !== undefined) {
+        const tImgs = e.tool.images ?? [];
+        for (let j = 0; j < tImgs.length; j++) {
+          const key = `${this.sessionId}/${e.id}#tool-${j}`;
+          out.push({
+            sourceKey: mediaCarriedSourceKey(key),
+            canonicalKey: canonicalMediaFileKey(key),
+            sourceKind: 'carried',
+            mediaKind: 'image',
+            name: `${e.tool.name}-${j + 1}.png`,
+            sessionId: this.sessionId,
+            dataUrl: tImgs[j],
+            carriedKey: key,
+          });
+        }
+      }
+      if ((e.kind === 'assistant' || e.kind === 'user') && e.text && e.text.length > 0) {
+        const refs = extractMediaReferencesFromMarkdown(e.text, projectPath);
+        for (let j = 0; j < refs.length; j++) {
+          const ref = refs[j];
+          if (ref.mediaKind === 'audio') continue;
+          const baseSlash = Math.max(ref.path.lastIndexOf('/'), ref.path.lastIndexOf('\\'));
+          const baseName = baseSlash >= 0 ? ref.path.slice(baseSlash + 1) : ref.path;
+          out.push({
+            sourceKey: mediaFileSourceKey(projectPath, ref.path, this.sessionId),
+            canonicalKey: canonicalMediaFileKey(ref.path, projectPath),
+            sourceKind: 'file',
+            mediaKind: ref.mediaKind,
+            name: baseName,
+            projectPath,
+            path: ref.path,
+            sessionId: this.sessionId,
+          });
+        }
+      }
+    }
+    return out;
+  }
+
+  private openMediaItem(tapped: MediaItem): void {
+    const all = this.collectThreadMediaItems();
+    const list = buildMediaViewerList(all, tapped, new Set<string>());
+    this.mediaViewerItems = list;
+    this.mediaViewerInitialKey = tapped.sourceKey;
+    this.openSheet('media');
+  }
+
+  private openLocalFileLink(rawPath: string): void {
+    const projectPath = this.resolvedFolder();
+    const action = classifyLocalFileLink(rawPath, projectPath);
+    if (action === null) return;
+    const baseSlash = Math.max(action.path.lastIndexOf('/'), action.path.lastIndexOf('\\'));
+    const baseName = baseSlash >= 0 ? action.path.slice(baseSlash + 1) : action.path;
+    if (action.kind === 'media') {
+      const mKind = action.mediaKind === 'video' ? 'video' : 'image';
+      this.openMediaItem({
+        sourceKey: mediaFileSourceKey(projectPath, action.path, this.sessionId),
+        canonicalKey: canonicalMediaFileKey(action.path, projectPath),
+        sourceKind: 'file',
+        mediaKind: mKind,
+        name: baseName,
+        projectPath,
+        path: action.path,
+        sessionId: this.sessionId,
+      });
+      return;
+    }
+    if (action.kind === 'audio') {
+      this.audioPreviewPath = action.path;
+      this.audioPreviewName = baseName;
+      this.openSheet('audio');
+      return;
+    }
+    if (action.kind === 'projectFile') {
+      this.localPreviewPath = action.path;
+      this.localPreviewLine = action.line ?? 0;
+      this.openSheet('localFile');
+      return;
+    }
+    this.showToast(this.strings.language === 'zh-CN' ? '无法在项目中预览此路径' : 'Cannot preview this file path');
+  }
+
+  private openArtifactViewer(art: ArtifactSummary): void {
+    this.viewingArtifact = art;
+    this.openSheet('artifact');
+  }
+
+  private handoffPromptToComposer(prompt: string): void {
+    const existing = this.store.activeDraft.text;
+    const combined = existing.trim().length > 0 ? `${existing}\n\n${prompt}` : prompt;
+    this.store.setDraft(this.sessionId, combined);
+    this.sheetOpen = false;
+  }
+
   private isStoreBackedRow(row: ConversationRow): boolean {
     const entry = row.entries[0];
     if (entry === undefined) return false;
@@ -708,7 +1112,13 @@ export struct SessionDetailPage {
       kind === 'project_mcp' || kind === 'project_hooks' || kind === 'mcp_change' ||
       kind === 'settings_change' || kind === 'memory' || kind === 'problem_report' ||
       kind === 'market_publish' || kind === 'genui' ||
-      kind === 'bot_dispatch' || kind === 'bot_handoff' || kind === 'bot_change' || kind === 'subagent';
+      kind === 'bot_dispatch' || kind === 'bot_handoff' || kind === 'bot_change' ||
+      kind === 'bot_receipt' || kind === 'bot_delivery' || kind === 'bot_notice' ||
+      kind === 'bot_target_access' || kind === 'bot_ssh_access' || kind === 'bot_channel_reply' ||
+      kind === 'bot_work_request' || kind === 'subagent' ||
+      kind === 'routine_change' || kind === 'task_delivery' ||
+      kind === 'ssh_access' || kind === 'ssh_exec' || kind === 'ssh_alert' ||
+      kind === 'artifact' || kind === 'ref';
   }
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
@@ -717,6 +1127,12 @@ export struct SessionDetailPage {
           SessionHeader({
             session: this.store.activeSummary,
             host: this.store.activeHost,
+            projectIcon: this.store.activeSummary !== undefined
+              ? this.store.projectIconFor(this.store.activeSummary.hostId, this.store.activeSummary.projectPath)
+              : undefined,
+            projectRepo: this.store.activeSummary !== undefined
+              ? this.store.projectIsRepo(this.store.activeSummary.hostId, this.store.activeSummary.projectPath)
+              : false,
             palette: this.palette,
             strings: this.strings,
             textSizeIndex: this.store.textSizeIndex,
@@ -726,6 +1142,7 @@ export struct SessionDetailPage {
             isSubAgent: this.isSubAgentSession(),
             parentTitle: this.parentSessionSummary()?.title ?? '',
             openOn: this.store.viewersForSession(this.sessionId).length + 1,
+            waitingElsewhere: this.store.waitingElsewhereCount(this.sessionId),
             panelHasNew: this.panelHasNew(),
             renaming: this.renaming,
             renameDraft: this.renameDraft,
@@ -747,11 +1164,27 @@ export struct SessionDetailPage {
             onBarHeightChange: (h: number): void => { this.headerBarHeight = h; },
           });
         }
-        PlanStrip({
-          steps: this.store.activeThread.plan ?? [], palette: this.palette, textSizeIndex: this.store.textSizeIndex,
-          running: this.store.activeThread.status === 'running' || this.store.activeThread.status === 'awaiting_permission',
-          label: sessionStrings(this.strings.language).plan,
-        });
+        if (this.store.activeSummary?.routine !== undefined) {
+          Column() {
+            RoutineRunBanner({
+              routineRef: this.store.activeSummary.routine,
+              routineName: this.store.routineFor(this.resolvedHostId(), this.store.activeSummary.routine.routineId)?.name ?? '',
+              palette: this.palette,
+              lang: this.strings.language,
+              isDark: this.isDark,
+              onOpenRoutine: this.onOpenRoutine !== undefined
+                ? (): void => {
+                  const ref = this.store.activeSummary?.routine;
+                  if (ref !== undefined && this.onOpenRoutine !== undefined) {
+                    this.onOpenRoutine(this.resolvedHostId(), ref.routineId);
+                  }
+                }
+                : undefined,
+            });
+          }
+          .width('100%')
+          .padding({ left: 12, right: 12, top: 6, bottom: 4 });
+        }
         if (this.store.threadError === this.sessionId) {
           Row({ space: 8 }) {
             Text(this.strings.chatFailed).fontColor(this.palette.danger).layoutWeight(1);
@@ -770,7 +1203,7 @@ export struct SessionDetailPage {
               }
               if (this.store.readySession !== this.sessionId &&
                 this.store.activeThread.entries.length === 0 && this.store.threadError === null) {
-                LoadingProgress().width(26).height(26).color(this.palette.ink3);
+                TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 20, reduceMotion: this.store.reduceMotion });
               }
               ForEach(this.store.conversation, (row: ConversationRow) => {
                 if (row.work) {
@@ -782,8 +1215,17 @@ export struct SessionDetailPage {
                       this.store.activeHost?.connection !== 'offline',
                     palette: this.palette, language: this.strings.language,
                     textSizeIndex: this.store.textSizeIndex,
+                    sessionId: this.sessionId,
+                    blobUrls: this.store.sessionBlobsByKey,
+                    blobsRevision: this.store.sessionBlobsRevision,
                     onToggle: (id: string): void => this.toggle(id),
                     onUndoMemory: (entryId: string): Promise<void> => this.store.undoMemory(this.sessionId, entryId),
+                    onOpenBotMemory: (): void => this.onOpenBotMemory(),
+                    onEnsureBlob: (hash: string): void => this.store.ensureSessionBlob(this.sessionId, hash),
+                    onHydrateEntry: (entryId: string): void => {
+                      void this.store.hydrateToolEntry(this.sessionId, entryId);
+                    },
+                    onOpenMedia: (item: MediaItem): void => this.openMediaItem(item),
                   });
                 } else if (this.isStoreBackedRow(row)) {
                   StoreThreadEntryView({
@@ -807,10 +1249,36 @@ export struct SessionDetailPage {
                       this.store.submitQuestion(this.sessionId, requestId, answers),
                     onOpenSession: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
                     onOpenBot: (hostId: string, botId: string): void => this.onOpenBot(hostId, botId),
+                    onOpenBotTasks: (hostId: string, botId: string): void => this.onOpenBotTasks(hostId, botId),
+                    onOpenNewBot: (hostId: string, prefill: NewBotPrefill): void => this.onOpenNewBot(hostId, prefill),
+                    onOpenRoutine: this.onOpenRoutine,
+                    onOpenTask: this.onOpenTask,
+                    onOpenTaskDocument: this.onOpenTaskDocument,
+                    onOpenArtifact: (art: ArtifactSummary): void => this.openArtifactViewer(art),
+                    onOpenMedia: (item: MediaItem): void => this.openMediaItem(item),
+                    onOpenMcpServer: this.onOpenMcpServer,
                   });
                 } else {
                   ThreadEntryView({
                     row, palette: this.palette, strings: this.strings, textSizeIndex: this.store.textSizeIndex,
+                    isDark: this.isDark,
+                    sessionId: this.sessionId,
+                    hostId: this.resolvedHostId(),
+                    blobUrls: this.store.sessionBlobsByKey,
+                    blobsRevision: this.store.sessionBlobsRevision,
+                    onEnsureBlob: (hash: string): void => this.store.ensureSessionBlob(this.sessionId, hash),
+                    canEdit: row.entries[0]?.kind === 'user' && this.editableEntryIdSet().has(row.entries[0].id),
+                    takeoverAgentName: row.entries[0]?.takeover !== undefined
+                      ? this.store.agentNameForHost(this.resolvedHostId(), row.entries[0].takeover.agentId)
+                      : '',
+                    onEditFromHere: (entryId: string): void => this.startEditFromHere(entryId),
+                    onOpenSession: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
+                    onOpenLocalLink: (rawPath: string): void => this.openLocalFileLink(rawPath),
+                    onOpenMedia: (item: MediaItem): void => this.openMediaItem(item),
+                    onOpenPullRequestUrl: (url: string): void => {
+                      this.activePrUrl = url;
+                      this.openSheet('pr');
+                    },
                     anchorId: `transcript:${encodeURIComponent(this.sessionId)}:${encodeURIComponent(row.id)}`,
                     searchTarget: this.searchRowId === row.id,
                   });
@@ -827,11 +1295,34 @@ export struct SessionDetailPage {
                 Text(this.store.activeThread.error).fontColor(this.palette.danger).fontSize(scaledFont(14, this.store.textSizeIndex))
                   .width('100%');
               }
+              if (this.reachedPlanLimit() !== null) {
+                LimitReachedNotice({
+                  limit: this.reachedPlanLimit()!,
+                  agentName: this.resolvedAgentName(),
+                  accountLabel: this.activeAccountLabel(),
+                  palette: this.palette,
+                  language: this.strings.language,
+                  textSizeIndex: this.store.textSizeIndex,
+                  onSwitchAgent: (): void => this.toggleBarMenu('session'),
+                  onViewUsage: (): void => this.onOpenUsage(this.resolvedHostId()),
+                });
+              }
             }.width('100%').alignItems(HorizontalAlign.Start)
-              .padding({ left: 16, right: 16, top: 16, bottom: 18 })
+              .padding({
+                left: 16,
+                right: 16,
+                top: planStripVisible(this.store.activeThread.plan ?? [], this.isThreadRunning()) ? 52 : 16,
+                bottom: 18,
+              })
               .onAreaChange((_old: Area, next: Area): void => {
-                this.contentHeight = Number(next.height);
-                if (this.followReplies) this.toBottom();
+                const nextHeight = Number(next.height);
+                const grew = nextHeight > this.contentHeight + 4;
+                this.contentHeight = nextHeight;
+                if (this.followReplies) {
+                  this.toBottom();
+                } else if (grew) {
+                  this.hasNewBelow = true;
+                }
               });
           }.id(`transcript:${encodeURIComponent(this.sessionId)}`).width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Off)
             .onTouch((event: TouchEvent): void => {
@@ -841,15 +1332,65 @@ export struct SessionDetailPage {
           Column().width('100%').height(18)
             .linearGradient({ angle: 180, colors: [[this.palette.app, 0], ['#00' + this.palette.app.substring(1), 1]] })
             .hitTestBehavior(HitTestMode.None);
+
+          // Floating centered Liquid Glass PlanStrip capsule overlaid at top of transcript
+          PlanStrip({
+            steps: this.store.activeThread.plan ?? [],
+            palette: this.palette,
+            isDark: this.isDark,
+            textSizeIndex: this.store.textSizeIndex,
+            running: this.isThreadRunning(),
+            label: sessionStrings(this.strings.language).plan,
+          });
+
+          // Trailing-edge outline scrubber for long threads (`sessions.outline`)
+          if (this.outlineEntries.length >= 4) {
+            Column() {
+              OutlineScrubber({
+                entries: this.outlineEntries,
+                palette: this.palette,
+                language: this.strings.language,
+                textSizeIndex: this.store.textSizeIndex,
+                isDark: this.isDark,
+                onJump: (entryId: string): void => this.jumpToOutlineEntry(entryId),
+              });
+            }
+            .width('100%')
+            .height('100%')
+            .alignItems(HorizontalAlign.End)
+            .justifyContent(FlexAlign.Center)
+            .hitTestBehavior(HitTestMode.Transparent);
+          }
+
           if (!this.followReplies) {
             Column() {
               Blank();
-              Button() {
-                KettuIcon({ icon: 'chevron-down', iconSize: 20, tint: this.palette.ink });
-              }.width(36).height(36).type(ButtonType.Circle).backgroundColor(this.palette.subtle)
-                .border({ width: 0.5, color: this.palette.line }).margin({ bottom: 7 })
+              Stack({ alignContent: Alignment.TopEnd }) {
+                Button() {
+                  KettuIcon({ icon: 'chevron-down', iconSize: 20, tint: this.palette.ink });
+                }
+                .width(36)
+                .height(36)
+                .type(ButtonType.Circle)
+                .backgroundColor(this.palette.subtle)
+                .border({ width: 0.5, color: this.palette.line })
                 .accessibilityText(sessionStrings(this.strings.language).bottom)
-                .onClick((): void => { this.cancelSearch(); this.followReplies = true; this.toBottom(); });
+                .onClick((): void => {
+                  this.cancelSearch();
+                  this.followReplies = true;
+                  this.hasNewBelow = false;
+                  this.toBottom();
+                });
+                if (this.hasNewBelow) {
+                  Circle()
+                    .width(9)
+                    .height(9)
+                    .fill(this.palette.attDot)
+                    .border({ width: 1.5, color: this.palette.app })
+                    .offset({ x: 1, y: -1 });
+                }
+              }
+              .margin({ bottom: 7 });
             }.height('100%').hitTestBehavior(HitTestMode.Transparent);
           }
         }.width('100%').layoutWeight(1);
@@ -883,6 +1424,37 @@ export struct SessionDetailPage {
               .replace('{agent}', this.store.activeSummary.agentName))
               .fontSize(scaledFont(14, this.store.textSizeIndex)).fontColor(this.palette.ink);
           }.width('100%').alignItems(HorizontalAlign.Start).padding(16).backgroundColor(this.palette.card);
+        } else if (this.store.activeSummary !== undefined && this.store.activeSummary.archivedAt !== undefined) {
+          ArchivedBar({
+            online: this.store.isHostConnected(this.store.activeSummary.hostId),
+            busy: false,
+            palette: this.palette,
+            lang: this.strings.language,
+            textSizeIndex: this.store.textSizeIndex,
+            isDark: this.isDark,
+            reduceMotion: this.store.reduceMotion,
+            onRestore: (): void => {
+              const sid = this.sessionId;
+              const title = this.store.activeSummary?.title ?? projectStrings(this.strings.language).untitledSession;
+              void this.store.unarchiveSession(sid).then((ok: boolean): void => {
+                if (ok) {
+                  const ps = projectStrings(this.strings.language);
+                  this.store.showToast(
+                    ps.restoredOneToast.replace('{title}', title),
+                    ps.undo,
+                    (): void => { void this.store.archiveSession(sid); },
+                    'undo',
+                  );
+                }
+              });
+            },
+            onDelete: (): void => {
+              const sid = this.sessionId;
+              void this.store.deleteSession(sid).then((ok: boolean): void => {
+                if (ok) this.onBack();
+              });
+            },
+          });
         } else if (this.store.activeSummary && this.store.activeHost?.signal === 'offline') {
           Text(sessionStrings(this.strings.language).away.replace('{host}', this.store.activeSummary.hostName))
             .width('100%').padding(16).fontColor(this.palette.ink3).fontSize(scaledFont(14, this.store.textSizeIndex));
@@ -909,6 +1481,21 @@ export struct SessionDetailPage {
           }
           .width('100%')
           .padding({ left: 10, right: 10, top: 4, bottom: 10 });
+        } else if (this.isBotWorkSession()) {
+          BotWorkReadOnlyBar({
+            store: this.store,
+            sessionId: this.sessionId,
+            summary: this.store.activeSummary,
+            thread: this.store.activeThread,
+            online: this.store.isLive(this.sessionId),
+            palette: this.palette,
+            lang: this.strings.language,
+            isDark: this.isDark,
+            onStop: (): void => { void this.store.sessionAction(this.sessionId, 'cancel'); },
+            onTellBot: (hId: string, bId: string, cId: string, quote: string): void =>
+              this.onOpenBotChat(hId, bId, cId, quote),
+            onOpenSession: (fid: string): void => this.onOpenSession(fid),
+          });
         } else if (!this.hideComposer && this.store.activeSummary !== undefined) {
           if (this.isReplyingInstead()) {
             Row({ space: 6 }) {
@@ -935,6 +1522,12 @@ export struct SessionDetailPage {
           ComposerBar({
             editor: this.editor,
             session: this.store.activeSummary, thread: this.store.activeThread, host: this.store.activeHost,
+            projectIcon: this.store.activeSummary !== undefined
+              ? this.store.projectIconFor(this.store.activeSummary.hostId, this.store.activeSummary.projectPath)
+              : undefined,
+            projectRepo: this.store.activeSummary !== undefined
+              ? this.store.projectIsRepo(this.store.activeSummary.hostId, this.store.activeSummary.projectPath)
+              : false,
             items: this.store.activeTiles,
             canAttach: this.canAttach(),
             onRemoveAttachment: (key: string): void => this.store.removeAttachment(this.sessionId, key),
@@ -950,8 +1543,42 @@ export struct SessionDetailPage {
             limitLabel: this.tightestLimit() !== null ? usageLimitsBarName(this.tightestLimit()!.limit, this.strings.language) : '',
             limitLevel: this.tightestLimit()?.level ?? 'ok',
             limitReached: this.tightestLimit()?.reached === true,
+            planLimitDisplayMode: this.store.planLimitDisplayMode,
+            returnToSend: this.store.returnToSend,
+            runningSendMode: this.store.runningSendMode,
+            supportsSteering: this.supportsSteeringNow(),
+            promptSuggestionsEnabled: this.store.hostPromptSuggestionsEnabled(this.resolvedHostId()),
+            switchingToAgentId: this.switchingToAgentId,
+            switchingToAgentName: this.switchingToAgentId.length > 0
+              ? this.store.agentNameForHost(this.resolvedHostId(), this.switchingToAgentId)
+              : '',
+            switchSummarize: this.switchSummarize,
+            mentionFiles: this.mentionFiles,
+            browserTabs: this.store.browserTabsForSession(this.sessionId),
+            sessionTerminals: this.store.sessionTerminalsByHost[this.resolvedHostId()] ?? [],
+            sessionDevices: this.store.sessionDevicesByHost[this.resolvedHostId()] ?? [],
+            pluginMentionGroups: this.pluginMentionGroups,
+            mentionSearching: this.mentionSearching,
             onDraft: (text: string): void => this.store.setDraft(this.sessionId, text),
-            onSend: (text: string, action: 'send' | 'now' | 'deny'): Promise<boolean> => this.store.sendMessage(this.sessionId, text, action),
+            onSend: (text: string, action: 'send' | 'now' | 'deny', refs: ContentRefItem[]): Promise<boolean> =>
+              this.store.sendMessage(this.sessionId, text, action, refs),
+            onSwitchAgentSend: (text: string, refs: ContentRefItem[]): Promise<boolean> =>
+              this.handleSwitchAgentSend(text, refs),
+            onCancelSwitchAgent: (): void => {
+              this.switchingToAgentId = '';
+              this.switchSummarize = false;
+            },
+            onToggleSwitchSummarize: (): void => {
+              this.switchSummarize = !this.switchSummarize;
+            },
+            onPutBack: (): Promise<void> => this.handlePutBack(),
+            onAttachProjectFile: async (path: string): Promise<void> => {
+              const folder = this.resolvedFolder();
+              if (folder.length > 0) {
+                await this.store.attachProjectFile(this.sessionId, folder, path);
+              }
+            },
+            onMentionQueryChange: (query: string | null): void => this.handleMentionQueryChange(query),
             onStop: (): Promise<void> => this.store.sessionAction(this.sessionId, 'cancel'),
             onQueue: (item: QueuedMessage, action: 'sendNow' | 'edit' | 'remove'): Promise<void> =>
               this.store.queueAction(this.sessionId, item, action),
@@ -983,6 +1610,7 @@ export struct SessionDetailPage {
           parentSession: this.parentSessionSummary(),
           agentDisplayName: this.store.agentNameForHost(
             this.resolvedHostId(), this.store.activeThread.agentId || this.store.activeSummary?.agentId || ''),
+          hostAgents: this.store.hostAgentsByHost[this.resolvedHostId()] ?? [],
           viewers: this.store.viewersForSession(this.sessionId),
           gitStatus: this.currentGitStatus(),
           sessionArtifactsCount: this.sessionArtifactsCount(),
@@ -1040,12 +1668,21 @@ export struct SessionDetailPage {
           onOpenBotChat: (botId: string): void => this.onOpenBot(this.resolvedHostId(), botId),
           onDetachBotSession: (): void => { void this.handleDetachBotSession(); },
           onOpenParentSession: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
+          onSwitchAgent: (agentId: string): void => {
+            this.switchingToAgentId = agentId;
+            this.switchSummarize = false;
+            this.getUIContext().getFocusController().requestFocus('session-reply');
+          },
         });
       }
 
       // The floating menu cards over the page, right at their buttons, as on the new session page.
       ComposerMenuLayer({
         canAttach: this.canAttach(),
+        botChatCeiling: this.botChatCeiling,
+        modeFooterNote: this.modeFooterNote,
+        modeFooterActionTitle: this.modeFooterActionTitle,
+        onModeFooterAction: (): void => this.onModeFooterAction(),
         onPickAttachment: (source: AttachmentSource): void => { void this.pickAttachment(source); },
         card: this.card,
         geometry: this.geometry,
@@ -1122,6 +1759,12 @@ export struct SessionDetailPage {
         onClose: (): void => { this.sheetOpen = false; },
         onCompact: (): void => this.compactNow(),
         onOpenUsage: (hostId: string): void => this.onOpenUsage(hostId),
+        onManageMcp: (hostId: string): void => {
+          if (this.onManageMcp !== undefined) this.onManageMcp(hostId);
+        },
+        onOpenMcpServer: (hostId: string, serverId: string): void => {
+          if (this.onOpenMcpServer !== undefined) this.onOpenMcpServer(hostId, serverId);
+        },
       });
     } else if (this.activeSheetKind === 'sideChat') {
       SideChatSheet({
@@ -1154,6 +1797,7 @@ export struct SessionDetailPage {
         onClose: (): void => { this.sheetOpen = false; },
         onOpenSession: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
         onNewSubSession: (): void => this.openSheet('newSubSession'),
+        onHandoffToComposer: (prompt: string): void => this.handoffPromptToComposer(prompt),
       });
     } else if (this.activeSheetKind === 'newSubSession') {
       NewSubSessionSheet({
@@ -1165,6 +1809,23 @@ export struct SessionDetailPage {
         onClose: (): void => { this.sheetOpen = false; },
         onCreated: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
       });
+    } else if (this.activeSheetKind === 'editFromHere' && this.editFromFacts !== null) {
+      EditFromHereSheet({
+        facts: this.editFromFacts,
+        agentId: this.resolvedAgentId(),
+        modelName: this.store.activeSummary?.model ?? '',
+        cache: this.store.activeThread.usage?.cache ?? this.store.activeSummary?.cache,
+        busy: this.editFromBusy,
+        errorText: this.editFromError,
+        palette: this.palette,
+        language: this.strings.language,
+        textSizeIndex: this.store.textSizeIndex,
+        onConfirm: (): void => { void this.confirmEditFromHere(); },
+        onCancel: (): void => {
+          this.sheetOpen = false;
+          this.activeSheetKind = 'none';
+        },
+      });
     } else if (this.activeSheetKind === 'pr') {
       PullRequestPreviewSheet({
         store: this.store,
@@ -1175,6 +1836,56 @@ export struct SessionDetailPage {
         isDark: this.isDark,
         onClose: (): void => { this.sheetOpen = false; },
         onCopied: (): void => this.showToast(sessionStrings(this.strings.language).sideChatCopied),
+      });
+    } else if (this.activeSheetKind === 'media') {
+      MediaViewerSheet({
+        store: this.store,
+        hostId: this.resolvedHostId(),
+        items: this.mediaViewerItems,
+        initialSourceKey: this.mediaViewerInitialKey,
+        zh: this.strings.language === 'zh-CN',
+        palette: this.palette,
+        onClose: (): void => { this.sheetOpen = false; },
+        onShowInFiles: (_path: string): void => {
+          this.activePanel = 'files';
+          this.activeSheetKind = 'panel';
+        },
+      });
+    } else if (this.activeSheetKind === 'audio') {
+      Column({ space: 14 }) {
+        AudioClipView({
+          store: this.store,
+          hostId: this.resolvedHostId(),
+          projectPath: this.resolvedFolder(),
+          filePath: this.audioPreviewPath,
+          sessionId: this.sessionId,
+          displayName: this.audioPreviewName,
+          palette: this.palette,
+          zh: this.strings.language === 'zh-CN',
+        });
+      }
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 20, bottom: 28 })
+      .backgroundColor(this.palette.card);
+    } else if (this.activeSheetKind === 'localFile') {
+      LocalFilePreviewSheet({
+        store: this.store,
+        hostId: this.resolvedHostId(),
+        projectPath: this.resolvedFolder(),
+        relativePath: this.localPreviewPath,
+        focusLine: this.localPreviewLine,
+        zh: this.strings.language === 'zh-CN',
+        palette: this.palette,
+        onClose: (): void => { this.sheetOpen = false; },
+      });
+    } else if (this.activeSheetKind === 'artifact' && this.viewingArtifact !== null) {
+      ArtifactViewerPage({
+        store: this.store,
+        art: this.viewingArtifact,
+        palette: this.palette,
+        language: this.strings.language,
+        isDark: this.isDark,
+        onClose: (): void => { this.sheetOpen = false; },
       });
     }
   }

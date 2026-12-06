@@ -9,16 +9,21 @@ import { folderQuery, parentFolder } from '../main/ets/state/HostFolderPath.ts';
 import { HostSessions } from '../main/ets/state/HostSessions.ts';
 import { LiveSessions } from '../main/ets/state/LiveSessions.ts';
 import { withSessionChanges, withThread } from '../main/ets/state/SessionUpdates.ts';
+import { buildGlobalNeedItems, isSessionPending, pendingAskReadKey } from '../main/ets/state/RequestStore.ts';
 
 const source = stripTypeScriptTypes(readFileSync(new URL('../main/ets/state/AppStore.ets', import.meta.url), 'utf8')
   .replace(/^@Observed\r?\n/gm, ''))
   .replace(/^import[\s\S]*?;\r?\n/gm, '').replace(/^export /gm, '');
-const factory = new Function(...Object.keys(kit), 'HostSessions', 'AttachmentDraft', 'restoredTile', 'withSessionChanges', 'withThread', 'util',
-  'readDraft', 'writeDraft', source + '\nreturn AppStore;');
+const factory = new Function(...Object.keys(kit), 'HostSessions', 'AttachmentDraft', 'restoredTile', 'withSessionChanges', 'withThread',
+  'buildGlobalNeedItems', 'isSessionPending', 'pendingAskReadKey', 'showAppToast', 'askLinkConfirmation', 'writeAppearancePref',
+  'APPEARANCE_KEY_HOST_FILTER', 'APPEARANCE_KEY_HOME_BOT_ORDER',
+  'util', 'readDraft', 'writeDraft', source + '\nreturn AppStore;');
 
 function setup(t, status = 'ready', entries = [], saved = new Map()) {
   const storage = { fail: false };
   const Store = factory(...Object.values(kit), HostSessions, AttachmentDraft, restoredTile, withSessionChanges, withThread,
+    buildGlobalNeedItems, isSessionPending, pendingAskReadKey, () => {}, () => true, () => {},
+    'hostFilter', 'homeBotOrder',
     { generateRandomUUID: randomUUID }, id => saved.get(id) ?? { text: '', held: [] },
     async (id, draft) => {
       if (storage.fail) throw new Error('Disk unavailable');
@@ -86,8 +91,9 @@ test('browse and add use the selected computer and its returned project path', a
   const drives = await f.store.listDrives('second');
   const listing = await f.store.listFolder('second', folderQuery(drives[1], true));
   assert.deepEqual(listing, { folder: 'E:\\', readable: true, children: ['通信系统实验'] });
-  assert.deepEqual(await f.store.addProject('second', listing.folder + listing.children[0]),
-    { path: projectPath, name: '实验' });
+  const added = await f.store.addProject('second', listing.folder + listing.children[0]);
+  assert.equal(added.path, projectPath);
+  assert.equal(added.name, '实验');
   await assert.rejects(f.store.addProject('offline', projectPath), /offline/);
 });
 

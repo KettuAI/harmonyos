@@ -31,7 +31,9 @@ import { sessionStrings } from '../theme/SessionStrings';
 import { KettuType, MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { AccountComputersSection } from '../components/AccountComputersSection';
 import { ConnectionMark } from '../components/ConnectionMark';
+import { FleetUpdateBanner, FleetUpdateSheet } from '../components/FleetUpdateSheet';
 import { HostMarkTile, platformDisplayName } from '../components/HostIcon';
+import { HostLoadLine } from '../components/HostLoadParts';
 import { KettuIcon } from '../components/KettuIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { RemoteAccessPage } from './RemoteAccessPage';
@@ -542,14 +544,34 @@ export struct HostsView {
   @Prop strings: KettuStrings;
   @Link remoteAccessHostId: string;
   onBack: () => void = () => {};
+  onOpenHost?: (hostId: string) => void;
 
   @State detailOpen: boolean = false;
   @State detailHostId: string = '';
+  @State fleetSheetOpen: boolean = false;
   @State confirmRemoveId: string = '';
   @State confirmRemoveName: string = '';
+  private watchedLoadHosts: string[] = [];
 
   aboutToAppear(): void {
     void this.store.refreshDevices();
+    const online = this.onlineHosts();
+    const watched: string[] = [];
+    for (let i = 0; i < online.length; i++) {
+      const h = online[i];
+      if (this.store.isHostLoadSupported(h.id)) {
+        this.store.startWatchingHostLoad(h.id);
+        watched.push(h.id);
+      }
+    }
+    this.watchedLoadHosts = watched;
+  }
+
+  aboutToDisappear(): void {
+    for (let i = 0; i < this.watchedLoadHosts.length; i++) {
+      this.store.stopWatchingHostLoad(this.watchedLoadHosts[i]);
+    }
+    this.watchedLoadHosts = [];
   }
 
   private onlineHosts(): HostSummary[] {
@@ -570,8 +592,23 @@ export struct HostsView {
   }
 
   private openDetail(host: HostSummary): void {
+    if (this.onOpenHost !== undefined) {
+      this.onOpenHost(host.id);
+      return;
+    }
     this.detailHostId = host.id;
     this.detailOpen = true;
+  }
+
+  @Builder
+  private FleetUpdateSheetModal() {
+    FleetUpdateSheet({
+      store: this.store,
+      palette: this.palette,
+      language: this.strings.language,
+      textSizeIndex: this.store.textSizeIndex,
+      onClose: (): void => { this.fleetSheetOpen = false; },
+    });
   }
 
   private askRemove(host: HostSummary): void {
@@ -926,6 +963,63 @@ export struct HostsView {
               });
 
               Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 50 });
+
+              Row({ space: 12 }) {
+                Stack() {
+                  KettuIcon({ icon: 'sparkles', iconSize: 19, tint: this.palette.iconInk });
+                }
+                .width(24);
+                Column({ space: 2 }) {
+                  Text(this.strings.hostPromptSuggestions)
+                    .fontSize(scaledFont(15.5, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink);
+                  Text(this.strings.hostPromptSuggestionsSub)
+                    .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                    .lineHeight(scaledFont(17, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink3);
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1);
+                Toggle({
+                  type: ToggleType.Switch,
+                  isOn: this.store.hostPromptSuggestionsEnabled(this.inspectedHost()!.id),
+                })
+                  .selectedColor(this.palette.switchOn)
+                  .onChange((on: boolean) => {
+                    const target = this.inspectedHost();
+                    if (target !== undefined) {
+                      void this.store.setHostPromptSuggestions(target.id, on);
+                    }
+                  });
+              }
+              .width('100%')
+              .padding({ left: 14, right: 14, top: 12, bottom: 12 });
+
+              if (!this.store.isHostCloudEnabled(this.inspectedHost()!.id)) {
+                Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 50 });
+                Row({ space: 12 }) {
+                  Stack() {
+                    KettuIcon({ icon: 'shield', iconSize: 19, tint: this.palette.ink3 });
+                  }
+                  .width(24);
+                  Column({ space: 2 }) {
+                    Text(this.strings.hostCloudOffBadge)
+                      .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.ink2);
+                    Text(this.strings.hostCloudOffNote)
+                      .fontSize(scaledFont(12, this.store.textSizeIndex))
+                      .lineHeight(scaledFont(16.5, this.store.textSizeIndex))
+                      .fontColor(this.palette.ink3);
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1);
+                }
+                .width('100%')
+                .padding({ left: 14, right: 14, top: 11, bottom: 11 });
+              }
+
+              Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 50 });
             }
 
             Row({ space: 12 }) {
@@ -1229,6 +1323,15 @@ export struct HostsView {
               .border({ width: 0.5, color: this.palette.dangerBorder });
             }
 
+            // Multi-host Fleet Update banner (iOS PR #46)
+            FleetUpdateBanner({
+              store: this.store,
+              palette: this.palette,
+              language: this.strings.language,
+              textSizeIndex: this.store.textSizeIndex,
+              onOpenSheet: (): void => { this.fleetSheetOpen = true; },
+            });
+
             // Online section (connected, connecting, reconnecting)
             if (this.onlineHosts().length > 0) {
               Column({ space: 0 }) {
@@ -1268,7 +1371,19 @@ export struct HostsView {
                         this.askRemove(host);
                       },
                     });
-                  }, (host: HostSummary) => this.hostKey(host));
+                    if (this.store.hostLoadRevision >= 0 && this.store.hostLoadByHost[host.id] !== undefined) {
+                      Row() {
+                        HostLoadLine({
+                          load: this.store.hostLoadByHost[host.id].load,
+                          palette: this.palette,
+                          language: this.strings.language,
+                          textSizeIndex: this.store.textSizeIndex,
+                        });
+                      }
+                      .padding({ left: 66, right: 14, bottom: 10 })
+                      .width('100%');
+                    }
+                  }, (host: HostSummary) => `${this.hostKey(host)}:${this.store.hostLoadRevision}`);
                 }
                 .groupCard();
               }
@@ -1394,6 +1509,16 @@ export struct HostsView {
           onDisappear: () => {
             this.detailOpen = false;
           },
+        });
+
+      Column()
+        .width(0)
+        .height(0)
+        .bindSheet($$this.fleetSheetOpen, this.FleetUpdateSheetModal, {
+          height: SheetSize.LARGE,
+          dragBar: true,
+          backgroundColor: this.palette.desk,
+          onDisappear: (): void => { this.fleetSheetOpen = false; },
         });
 
       if (this.confirmRemoveId.length > 0) {

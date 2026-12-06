@@ -4,6 +4,7 @@ import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
+import { TurnDots } from './TurnDots';
 
 function tileKey(item: DraftTile): string {
   return `${item.key}/${!!item.thumb}/${!!item.record}/${!!item.confirming}/${item.error ?? ''}`;
@@ -151,7 +152,7 @@ struct AttachmentTile {
           .padding(4).borderRadius(14).backgroundColor(this.palette.card);
       } else if (this.item.record === undefined) {
         Stack() {
-          LoadingProgress().width(22).height(22).color(Color.White);
+          TurnDots({ phase: 'fetch', color: '#FFFFFF', dotGridSize: 18 });
         }.width('100%').height('100%').backgroundColor('#40000000');
       }
     }

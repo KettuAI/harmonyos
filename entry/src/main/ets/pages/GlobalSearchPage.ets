@@ -3,6 +3,7 @@ import type { ArtifactSummary, HostSummary, SessionSummary } from '@kettu/kit';
 import { AgentBubble } from '../components/AgentMark';
 import { ArtifactPreview } from '../components/ArtifactPreview';
 import { KettuIcon } from '../components/KettuIcon';
+import { ProjectIconMark } from '../components/ProjectIconMark';
 import type { AppStore } from '../state/AppStore';
 import { ConversationLookup } from '../state/ConversationLookup';
 import type { ConversationSearch, SearchHit, SearchRoutine } from '../state/LiveSessions';
@@ -56,6 +57,7 @@ export struct GlobalSearchPage {
   onMarket: (host: string) => void = () => {};
   onSettings: (page: YouSubPage) => void = () => {};
   onSession: (id: string, entryId: string) => void = () => {};
+  onOpenRoutine?: (hostId: string, routineId: string) => void;
 
   @State private query: string = '';
   @State private editing: boolean = false;
@@ -147,7 +149,7 @@ export struct GlobalSearchPage {
     for (const s of this.store.sessions) {
       if (this.store.selectedHostId !== null && s.hostId !== this.store.selectedHostId) continue;
       this.byId.set(s.id, s);
-      if (s.projectPath) {
+      if (s.projectPath && s.scratch !== true) {
         const key = s.hostId + '\n' + s.projectPath;
         if (!unique.has(key)) unique.set(key, { key, name: s.projectName, path: s.projectPath, host: s.hostId });
       }
@@ -267,7 +269,10 @@ export struct GlobalSearchPage {
           Text((hit && hit.matches > 1 ? String(hit.matches) + this.word(' 条消息 · ', ' messages · ') : '') + this.date(s.updatedAt))
             .fontSize(12).fontColor(this.palette.ink3);
         }.width('100%');
-        this.Marked(hit ? sanitizeSessionText(hit.snippet) : [s.projectName, s.branch].filter((v: string | undefined) => !!v).join('  ·  '),
+        this.Marked(hit ? sanitizeSessionText(hit.snippet) : [
+          s.scratch === true || s.projectName.length === 0 ? this.strings.homeNoProject : s.projectName,
+          s.branch,
+        ].filter((v: string | undefined) => !!v).join('  ·  '),
           13, this.palette.ink3);
       }.layoutWeight(1).alignItems(HorizontalAlign.Start);
     }.width('100%').padding({ top: 8, bottom: 8 }).accessibilityGroup(true)
@@ -292,7 +297,8 @@ export struct GlobalSearchPage {
             ink: this.palette.ink, bubbleSize: 25 });
           Text(s.title).fontSize(scaledFont(15.5, this.store.textSizeIndex)).fontColor(this.palette.ink)
             .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
-          Text(s.projectName).fontSize(13).fontColor(this.palette.ink3).constraintSize({ maxWidth: '30%' })
+          Text(s.scratch === true || s.projectName.length === 0 ? this.strings.homeNoProject : s.projectName)
+            .fontSize(13).fontColor(this.palette.ink3).constraintSize({ maxWidth: '30%' })
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
         }.width('100%').constraintSize({ minHeight: 44 }).accessibilityGroup(true).onClick(() => this.onSession(s.id, ''));
       }, (s: SessionSummary) => JSON.stringify([s.id, s.title, s.projectName, s.agentId]));
@@ -350,7 +356,12 @@ export struct GlobalSearchPage {
       SearchHeading({ label: this.label('routines') + '  ' + this.groups.routines.length, tint: this.palette.ink3 });
       ForEach(this.groups.routines.slice(0, this.limit), (r: SearchRoutine) => {
         this.Action('routines', r.name, () => {
-          this.remember(); this.editor.stopEditing(); this.artifact = null; this.routine = r; this.detail = true;
+          this.remember(); this.editor.stopEditing();
+          if (this.onOpenRoutine !== undefined) {
+            this.onOpenRoutine(r.hostId, r.id);
+          } else {
+            this.artifact = null; this.routine = r; this.detail = true;
+          }
         });
       }, (r: SearchRoutine) => JSON.stringify([r.hostId, r.id, r.name, r.enabled, this.query]));
       this.More('routines');
@@ -358,7 +369,21 @@ export struct GlobalSearchPage {
     if (this.shown('projects') && this.projects.length) {
       SearchHeading({ label: this.label('projects') + '  ' + this.projects.length, tint: this.palette.ink3 });
       ForEach(this.projects.slice(0, this.limit), (p: Project) => {
-        this.Action('folder', p.name, () => { this.remember(); this.project = p; this.scope = 'sessions'; this.change(''); });
+        Row({ space: 10 }) {
+          ProjectIconMark({
+            icon: this.store.projectIconFor(p.host, p.path),
+            markSize: 18,
+            fallbackKind: 'folder',
+            repo: this.store.projectIsRepo(p.host, p.path),
+            defaultIconTint: this.palette.ink2,
+            palette: this.palette,
+          });
+          this.Marked(p.name, 15, this.palette.ink);
+        }
+        .width('100%')
+        .padding({ top: 10, bottom: 10 })
+        .alignItems(VerticalAlign.Center)
+        .onClick(() => { this.remember(); this.project = p; this.scope = 'sessions'; this.change(''); });
       }, (p: Project) => p.key + this.query);
       this.More('projects');
     }

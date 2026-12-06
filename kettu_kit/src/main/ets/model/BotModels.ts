@@ -3,6 +3,38 @@
 // Field names match the host JSON contract; timestamps are milliseconds since 1970.
 
 import type { SessionSummary } from './DomainModels';
+import {
+  isBotChatDefaultCandidate,
+  isBotChatOutsideGroup,
+  minBotGrantLevel,
+} from './BotModelsV2';
+import type {
+  BotAuthorizedFolder,
+  BotChannelConnectionSpec,
+  BotChannelConnectionView,
+  BotChannelMode,
+  BotChannelProject,
+  BotChannelReplyWait,
+  BotChat,
+  BotChatStart,
+  BotCollab,
+  BotCreatedBy,
+  BotDelivery,
+  BotFolderAccess,
+  BotGrant,
+  BotGrantAsk,
+  BotGrantComputer,
+  BotGrantFolder,
+  BotGrantLevel,
+  BotGrantProject,
+  BotHandoffDispatchRef,
+  BotHandoffView,
+  BotNotify,
+  BotPausedCall,
+  BotProposerInfo,
+  BotWebhook,
+  BotWebhookDelivery,
+} from './BotModelsV2';
 
 export type BotAvatarPreset =
   'whale' | 'fox' | 'elephant' | 'penguin' | 'rabbit' | 'bear' |
@@ -201,7 +233,11 @@ export interface BotPairingCode {
 export interface BotChannelBinding {
   enabled: boolean;
   replyMode?: string;
+  replyLength?: string;
   scope?: string[];
+  maxLevel?: BotGrantLevel;
+  start?: BotChatStart;
+  project?: BotChannelProject;
 }
 
 export type BotChannelsConfig = Record<string, BotChannelBinding>;
@@ -230,6 +266,7 @@ export interface BotChannelCapabilities {
   pairing?: boolean;
   replyModes?: string[];
   scopes?: boolean;
+  sharedApp?: boolean;
 }
 
 export interface BotChannelView {
@@ -251,12 +288,33 @@ export interface BotChannelView {
   detail?: string;
   connectedAt?: number;
   pairingCode?: BotPairingCode;
+  mode?: BotChannelMode;
+  connection?: BotChannelConnectionSpec;
+  connections?: BotChannelConnectionView[];
+}
+
+export function botChannelEffectiveMode(ch: BotChannelView): BotChannelMode {
+  if (ch.mode !== undefined) return ch.mode;
+  if (ch.connection !== undefined) return 'connections';
+  return 'shared';
+}
+
+export function botChannelConnectionFor(
+  ch: BotChannelView,
+  botId: string,
+): BotChannelConnectionView | undefined {
+  if (ch.connections === undefined) return undefined;
+  for (let i = 0; i < ch.connections.length; i++) {
+    if (ch.connections[i].botId === botId) return ch.connections[i];
+  }
+  return undefined;
 }
 
 export interface BotChannelTestResult {
   ok: boolean;
   label?: string;
   error?: string;
+  conflict?: boolean;
 }
 
 export interface BotChannelConfigPatch {
@@ -271,7 +329,13 @@ export interface BotChannelConfigPatch {
 export interface BotChannelBindingPatch {
   enabled?: boolean;
   replyMode?: string;
+  replyLength?: string;
   scope?: string[];
+  maxLevel?: BotGrantLevel;
+  hasStart?: boolean;
+  start?: BotChatStart | null;
+  hasProject?: boolean;
+  project?: BotChannelProject | null;
 }
 
 export type PermissionScopeLevel = 'read' | 'edit' | 'commands';
@@ -301,6 +365,7 @@ export interface BotAuthorizedHost {
   hostName?: string;
   projectMode: BotHostProjectMode;
   projects: BotAuthorizedProject[];
+  extraFolders?: BotAuthorizedFolder[];
 }
 
 export interface BotTargetRef {
@@ -309,21 +374,30 @@ export interface BotTargetRef {
   projectName?: string;
 }
 
+/** 单个 Bot 可选的防跑飞运行限额；各项为 null 表示无限制。 */
 export interface BotLimits {
-  maxConcurrent: number;
-  maxDaily: number;
-  timeLimitMinutes: number;
-  maxUnattendedRounds: number;
+  /** 该 Bot 最多同时运行的工作会话数；null 表示无限制。 */
+  maxConcurrent: number | null;
+  /** 该 Bot 每日最多派发的无人值守工作会话数；null 表示无限制。 */
+  maxDaily: number | null;
+  /** 触发类工作会话的单次运行时长上限（分钟）；null 表示无限制。 */
+  timeLimitMinutes: number | null;
+  /** 无人值守来回唤醒次数上限；null 表示无限制。 */
+  maxUnattendedRounds: number | null;
 }
 
+/** 默认 Bot 限额：四项均为 null（全部无限制，按需作为防跑飞开关开启）。 */
 export function standardBotLimits(): BotLimits {
   return {
-    maxConcurrent: 3,
-    maxDaily: 50,
-    timeLimitMinutes: 60,
-    maxUnattendedRounds: 10,
+    maxConcurrent: null,
+    maxDaily: null,
+    timeLimitMinutes: null,
+    maxUnattendedRounds: null,
   };
 }
+
+export const BOT_IDLE_THRESHOLD_MS: number = 30 * 24 * 60 * 60 * 1000;
+export const BOT_DEFAULT_CHAT_LEVEL: BotGrantLevel = 'commands';
 
 export interface BotView {
   id: string;
@@ -335,15 +409,28 @@ export interface BotView {
   agentId: string;
   model?: string;
   effort?: string;
+  grants?: BotGrant[];
   authorizedHosts?: BotAuthorizedHost[];
   unassignedTargetPolicy?: BotUnassignedTargetPolicy;
   targetMode?: BotTargetMode;
   targets: BotTargetRef[];
   scope: PermissionScope;
+  ownerPermissionMode?: string;
   limits: BotLimits;
   channels?: BotChannelsConfig;
+  webhooks?: BotWebhook[];
   paused: boolean;
   mainSessionId?: string;
+  defaultChatId?: string;
+  chats?: BotChat[];
+  chatLevel?: BotGrantLevel;
+  notify?: BotNotify;
+  collab?: BotCollab;
+  roleChangedAt?: number;
+  createdBy?: BotCreatedBy;
+  lastWorkAt?: number;
+  lastFinishedAt?: number;
+  idleDismissedAt?: number;
   createdAt: number;
   updatedAt: number;
   roleMarkdown: string;
@@ -354,6 +441,13 @@ export interface BotView {
   todayCount: number;
   memoryCount: number;
   lastActivityAt?: number;
+  unread?: boolean;
+  webhookBaseUrl?: string;
+  webhookDeliveries?: BotWebhookDelivery[];
+  channelReplies?: BotChannelReplyWait[];
+  handoffs?: BotHandoffView[];
+  grantAsks?: BotGrantAsk[];
+  pausedCalls?: BotPausedCall[];
 }
 
 export interface BotDraft {
@@ -364,14 +458,18 @@ export interface BotDraft {
   agentId: string;
   model?: string;
   effort?: string;
+  grants?: BotGrant[];
   authorizedHosts?: BotAuthorizedHost[];
   unassignedTargetPolicy?: BotUnassignedTargetPolicy;
   targetMode?: BotTargetMode;
   targets?: BotTargetRef[];
   scope?: PermissionScope;
+  ownerPermissionMode?: string;
   limits?: BotLimits;
   channels?: BotChannelsConfig;
   roleMarkdown?: string;
+  createdBy?: BotCreatedBy;
+  chatLevel?: BotGrantLevel;
 }
 
 export interface BotChanges {
@@ -384,15 +482,20 @@ export interface BotChanges {
   effort?: string;
   clearModel?: boolean;
   clearEffort?: boolean;
+  grants?: BotGrant[];
   authorizedHosts?: BotAuthorizedHost[];
   unassignedTargetPolicy?: BotUnassignedTargetPolicy;
   targetMode?: BotTargetMode;
   targets?: BotTargetRef[];
   scope?: PermissionScope;
+  ownerPermissionMode?: string;
   limits?: BotLimits;
   channels?: BotChannelsConfig;
   roleMarkdown?: string;
   paused?: boolean;
+  chatLevel?: BotGrantLevel;
+  notify?: BotNotify;
+  collab?: BotCollab;
 }
 
 export interface BotHostProject {
@@ -420,6 +523,7 @@ export interface BotHostTarget {
   online: boolean;
   isSelf: boolean;
   projects: BotHostProject[];
+  extraFolders?: BotAuthorizedFolder[];
   agents: BotHostAgent[];
   load?: BotHostLoad;
 }
@@ -453,7 +557,11 @@ export interface BotWorkspaceFileContent {
 
 export type BotRequestStatus =
   'received' | 'queued' | 'waiting_host' | 'running' | 'waiting_user' |
-  'delivered' | 'failed' | 'cancelled' | 'expired' | string;
+  'approval_timeout' | 'delivered' | 'failed' | 'cancelled' | 'expired' | string;
+
+export function botRequestHoldsSlot(status: BotRequestStatus): boolean {
+  return status === 'running' || status === 'waiting_user';
+}
 
 export function isBotRequestWorking(status: BotRequestStatus): boolean {
   return status === 'received' || status === 'queued' || status === 'running' || status === 'waiting_user';
@@ -463,7 +571,7 @@ export function isBotRequestTerminal(status: BotRequestStatus): boolean {
   return status === 'delivered' || status === 'failed' || status === 'cancelled' || status === 'expired';
 }
 
-export type BotRequestSourceKind = 'main' | 'mention' | 'handoff' | 'channel' | 'routine' | string;
+export type BotRequestSourceKind = 'main' | 'mention' | 'handoff' | 'channel' | 'routine' | 'webhook' | string;
 
 export function isExternalBotSource(kind: BotRequestSourceKind): boolean {
   return kind !== 'main' && kind !== 'mention' && kind !== 'handoff' && kind.length > 0;
@@ -481,8 +589,12 @@ export interface BotRequestSource {
   threadId?: string;
   messageId?: string;
   senderLabel?: string;
+  webhookId?: string;
+  webhookKey?: string;
+  handoffId?: string;
   routineId?: string;
   runId?: string;
+  asked?: string;
   externalUrl?: string;
   repliedAt?: number;
 }
@@ -499,9 +611,19 @@ export interface BotRequest {
   targetPlatform: string;
   projectPath: string;
   projectName: string;
+  extraFolder?: boolean;
+  folderAccess?: BotFolderAccess;
+  workspace?: boolean;
+  parentRequestId?: string;
+  handedOff?: boolean;
+  handoffChain?: string[];
+  handoffOrigin?: string;
   agentId: string;
   model?: string;
+  effort?: string;
   scope: PermissionScope;
+  permissionMode?: string;
+  level?: BotGrantLevel;
   worktree: boolean;
   branch?: string;
   sessionId?: string;
@@ -514,6 +636,34 @@ export interface BotRequest {
   startedAt?: number;
   endedAt?: number;
   archivedAt?: number;
+  workedMs?: number;
+  waitingSince?: number;
+  waitingUserSince?: number;
+  askedAt?: number;
+  releasedAt?: number;
+  cutAt?: number;
+  reconnectedAt?: number;
+  interruptions?: number;
+  taskId?: string;
+  attempt?: number;
+  supersededBy?: string;
+  waitsFor?: string;
+  waitsForWriter?: boolean;
+  queuedSince?: number;
+  queueAt?: number;
+  inPlace?: boolean;
+  waitingTitle?: string;
+  escalatedEntryId?: string;
+  escalatedSessionId?: string;
+  delivery?: BotDelivery;
+}
+
+export function botRequestQueueOrderKey(req: BotRequest): number {
+  return req.queueAt ?? req.createdAt;
+}
+
+export function botRequestGroupTaskId(req: BotRequest): string {
+  return req.taskId ?? req.id;
 }
 
 export type BotSessionRole = 'main' | 'work';
@@ -589,6 +739,10 @@ export interface BotHandoffEntry {
   prompt: string;
   status: BotHandoffStatus;
   summary?: string;
+  dispatches?: BotHandoffDispatchRef[];
+  fromBot?: boolean;
+  title?: string;
+  endedAt?: number;
   after?: string;
 }
 
@@ -603,6 +757,8 @@ export interface BotChangeCardFields {
   agentId: string;
   model?: string;
   effort?: string;
+  grants?: BotGrant[];
+  authorizedHosts?: BotAuthorizedHost[];
   targets: BotTargetRef[];
   scope: PermissionScope;
   limits: BotLimits;
@@ -625,6 +781,7 @@ export interface BotChangeEntry {
   bot: BotChangeCardFields;
   before?: BotChangeCardFields;
   sessions?: number;
+  proposer?: BotProposerInfo;
   expiresAt: number;
   outcome?: BotChangeOutcome;
   deviceName?: string;
@@ -651,16 +808,20 @@ export interface BotDispatchBlocker {
 export interface BotPermissionCapInfo {
   level: PermissionScopeLevel;
   webAllowed: boolean;
-  maxConcurrent: number;
-  maxDaily: number;
+  /** 最大并发数上限；null 表示无限制。 */
+  maxConcurrent: number | null;
+  /** 每日派发上限；null 表示无限制。 */
+  maxDaily: number | null;
   todayCount: number;
   activeCount: number;
-  timeLimitMinutes: number;
+  /** 单次触发会话时限（分钟）；null 表示无限制。 */
+  timeLimitMinutes: number | null;
   isPaused: boolean;
   canEditFiles: boolean;
   canRunCommands: boolean;
   requiresApprovalOutsideCap: boolean;
-  remainingDailyDispatches: number;
+  /** 当日剩余可派发次数；未设置每日上限时为 null。 */
+  remainingDailyDispatches: number | null;
   isDailyLimitReached: boolean;
   dispatchBlocker: BotDispatchBlocker | null;
   canDispatch: boolean;
@@ -722,6 +883,336 @@ export function sortBotsHomeOrder(bots: BotView[]): BotView[] {
 
 export function botBindingFor(bot: BotView, channelKey: string): BotChannelBinding | undefined {
   return bot.channels !== undefined ? bot.channels[channelKey] : undefined;
+}
+
+export function isBotPrivate(bot: BotView): boolean {
+  return bot.collab?.isPrivate === true;
+}
+
+/** Effective unified resource grants (derives from legacy authorizedHosts + scope when grants is absent). */
+export function effectiveBotGrants(bot: BotView): BotGrant[] {
+  if (bot.grants !== undefined) return bot.grants;
+  const fallbackLevel: BotGrantLevel =
+    bot.scope.level === 'read' ? 'read' : (bot.scope.level === 'edit' ? 'write' : 'commands');
+  const derived: BotGrant[] = [];
+  const hosts = bot.authorizedHosts ?? [];
+  for (let i = 0; i < hosts.length; i++) {
+    const host = hosts[i];
+    if (host.projectMode === 'all_projects') {
+      const comp: BotGrantComputer = {
+        kind: 'computer',
+        hostId: host.hostId,
+        hostName: host.hostName,
+        level: fallbackLevel,
+      };
+      derived.push(comp);
+    } else {
+      for (let j = 0; j < host.projects.length; j++) {
+        const proj = host.projects[j];
+        const grantProj: BotGrantProject = {
+          kind: 'project',
+          hostId: host.hostId,
+          hostName: host.hostName,
+          path: proj.path,
+          name: proj.name,
+          level: fallbackLevel,
+        };
+        derived.push(grantProj);
+      }
+    }
+    const folders = host.extraFolders ?? [];
+    for (let k = 0; k < folders.length; k++) {
+      const folder = folders[k];
+      const grantFolder: BotGrantFolder = {
+        kind: 'folder',
+        hostId: host.hostId,
+        hostName: host.hostName,
+        path: folder.path,
+        name: folder.name,
+        level: folder.access === 'write' ? 'write' : 'read',
+      };
+      derived.push(grantFolder);
+    }
+  }
+  return derived;
+}
+
+function unusedMainChatId(chats: BotChat[]): string {
+  const ids = new Set<string>();
+  for (let i = 0; i < chats.length; i++) ids.add(chats[i].id);
+  if (!ids.has('main')) return 'main';
+  let index = ids.size;
+  while (ids.has(`main-${index}`)) index += 1;
+  return `main-${index}`;
+}
+
+/** Resolves the Bot's current default personal chat (external channel chats never become default). */
+export function defaultBotChat(bot: BotView): BotChat | undefined {
+  const raw = bot.chats ?? [];
+  const candidates: BotChat[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    if (isBotChatDefaultCandidate(raw[i])) candidates.push(raw[i]);
+  }
+  if (bot.defaultChatId !== undefined) {
+    for (let i = 0; i < candidates.length; i++) {
+      if (candidates[i].id === bot.defaultChatId) return candidates[i];
+    }
+  }
+  if (bot.mainSessionId !== undefined && bot.mainSessionId.length > 0) {
+    for (let i = 0; i < candidates.length; i++) {
+      if (candidates[i].sessionId === bot.mainSessionId) return candidates[i];
+    }
+  }
+  for (let i = 0; i < candidates.length; i++) {
+    if (candidates[i].kind === 'main') return candidates[i];
+  }
+  if (candidates.length > 0) {
+    let latest = candidates[0];
+    for (let i = 1; i < candidates.length; i++) {
+      if (candidates[i].updatedAt > latest.updatedAt) latest = candidates[i];
+    }
+    return latest;
+  }
+  let hasUnarchived = false;
+  for (let i = 0; i < raw.length; i++) {
+    if (!raw[i].archived) {
+      hasUnarchived = true;
+      break;
+    }
+  }
+  if (!hasUnarchived) {
+    return {
+      id: unusedMainChatId(raw),
+      kind: 'main',
+      sessionId: bot.mainSessionId,
+      title: '',
+      archived: false,
+      createdAt: bot.createdAt,
+      updatedAt: bot.lastActivityAt ?? bot.updatedAt,
+    };
+  }
+  return undefined;
+}
+
+export function isBotDefaultChat(bot: BotView, chatOrId: BotChat | string | undefined): boolean {
+  if (chatOrId === undefined) return false;
+  const current = defaultBotChat(bot);
+  if (current === undefined) return false;
+  const targetId = typeof chatOrId === 'string' ? chatOrId : chatOrId.id;
+  return current.id === targetId;
+}
+
+/** Returns all Bot chats with the dynamic default chat placed first; adds a blank slot when all are archived. */
+export function allBotChats(bot: BotView): BotChat[] {
+  const raw = bot.chats ?? [];
+  if (raw.length === 0) {
+    return [{
+      id: 'main',
+      kind: 'main',
+      sessionId: bot.mainSessionId,
+      title: '',
+      archived: false,
+      createdAt: bot.createdAt,
+      updatedAt: bot.lastActivityAt ?? bot.updatedAt,
+    }];
+  }
+  const list: BotChat[] = [];
+  let hasUnarchived = false;
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw[i];
+    if (!c.archived) hasUnarchived = true;
+    list.push({
+      id: c.id,
+      kind: c.kind,
+      sessionId: c.sessionId,
+      title: c.title,
+      archived: c.archived,
+      createdAt: c.createdAt,
+      updatedAt: c.updatedAt,
+      level: c.level,
+      channel: c.channel,
+    });
+  }
+  if (!hasUnarchived) {
+    const blank: BotChat = {
+      id: unusedMainChatId(list),
+      kind: 'main',
+      sessionId: bot.mainSessionId,
+      title: '',
+      archived: false,
+      createdAt: bot.createdAt,
+      updatedAt: bot.lastActivityAt ?? bot.updatedAt,
+    };
+    return [blank].concat(list);
+  }
+  if (bot.mainSessionId !== undefined && bot.mainSessionId.length > 0) {
+    let hasMainSession = false;
+    for (let i = 0; i < list.length; i++) {
+      if (!list[i].archived && list[i].sessionId === bot.mainSessionId) {
+        hasMainSession = true;
+        break;
+      }
+    }
+    if (!hasMainSession) {
+      let mainIdx = -1;
+      for (let i = 0; i < list.length; i++) {
+        if (!list[i].archived && list[i].kind === 'main') {
+          mainIdx = i;
+          break;
+        }
+      }
+      if (mainIdx >= 0) {
+        list[mainIdx].sessionId = bot.mainSessionId;
+      } else {
+        list.unshift({
+          id: unusedMainChatId(list),
+          kind: 'main',
+          sessionId: bot.mainSessionId,
+          title: '',
+          archived: false,
+          createdAt: bot.createdAt,
+          updatedAt: bot.lastActivityAt ?? bot.updatedAt,
+        });
+      }
+    }
+  }
+  const def = defaultBotChat(bot);
+  if (def !== undefined) {
+    let idx = -1;
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].id === def.id) {
+        idx = i;
+        break;
+      }
+    }
+    if (idx > 0) {
+      const head = list.splice(idx, 1)[0];
+      list.unshift(head);
+    }
+  }
+  return list;
+}
+
+export function botChatById(bot: BotView, chatId: string): BotChat | undefined {
+  const chats = allBotChats(bot);
+  for (let i = 0; i < chats.length; i++) {
+    if (chats[i].id === chatId) return chats[i];
+  }
+  return undefined;
+}
+
+export function botChatForSessionId(bot: BotView, sessionId: string | undefined): BotChat | undefined {
+  if (sessionId === undefined || sessionId.length === 0) return undefined;
+  const chats = allBotChats(bot);
+  for (let i = 0; i < chats.length; i++) {
+    if (chats[i].sessionId === sessionId) return chats[i];
+  }
+  return undefined;
+}
+
+export function botChatCeiling(bot: BotView, chat: BotChat | undefined): BotGrantLevel {
+  if (chat === undefined || !isBotChatOutsideGroup(chat) || chat.channel === undefined) return 'full';
+  const binding = botBindingFor(bot, chat.channel.channelKey);
+  return binding?.maxLevel ?? 'read';
+}
+
+export function effectiveBotChatLevel(bot: BotView, chat: BotChat | undefined): BotGrantLevel {
+  const ceiling = botChatCeiling(bot, chat);
+  const raw: BotGrantLevel = chat?.level ??
+    ((chat !== undefined && isBotChatOutsideGroup(chat)) ? ceiling : bot.chatLevel) ??
+    BOT_DEFAULT_CHAT_LEVEL;
+  return minBotGrantLevel(raw, ceiling);
+}
+
+export function botLastWorkTimestamp(bot: BotView): number | undefined {
+  const persisted = (bot.lastWorkAt !== undefined && bot.lastWorkAt > 0) ? bot.lastWorkAt : undefined;
+  const live = (bot.lastActivityAt !== undefined && bot.lastActivityAt > 0) ? bot.lastActivityAt : undefined;
+  if (persisted !== undefined && live !== undefined) return Math.max(persisted, live);
+  return persisted ?? live;
+}
+
+/** True when a Bot qualifies for the 30-day idle cleanup nudge (matches Desktop & iOS). */
+export function isBotIdleEligible(
+  bot: BotView,
+  now: number,
+  hasRoutine: boolean = false,
+  isChannelDefault: boolean = false,
+): boolean {
+  if (bot.activeCount > 0 || bot.pendingHostCount > 0) return false;
+  if (bot.status === 'running' || bot.status === 'needs_you') return false;
+  if (hasRoutine || isChannelDefault) return false;
+  if (bot.webhooks !== undefined && bot.webhooks.length > 0) return false;
+  if (bot.channels !== undefined) {
+    const keys = Object.keys(bot.channels);
+    for (let i = 0; i < keys.length; i++) {
+      if (bot.channels[keys[i]]?.enabled === true) return false;
+    }
+  }
+  const lastWork = botLastWorkTimestamp(bot);
+  if (bot.idleDismissedAt !== undefined && bot.idleDismissedAt > 0) {
+    if (lastWork === undefined || lastWork <= bot.idleDismissedAt) return false;
+  }
+  const ref = lastWork ?? (bot.createdAt > 0 ? bot.createdAt : undefined);
+  if (ref === undefined) return false;
+  return now - ref >= BOT_IDLE_THRESHOLD_MS;
+}
+
+export function botTotalWaitingCount(bot: BotView): number {
+  return bot.needsYouCount + (bot.channelReplies?.length ?? 0) + (bot.grantAsks?.length ?? 0);
+}
+
+/** Returns a shallow copy of `bot` with `unread` updated (ArkTS-safe, without object spread). */
+export function withBotUnread(bot: BotView, unread: boolean): BotView {
+  return {
+    id: bot.id,
+    hostId: bot.hostId,
+    name: bot.name,
+    handle: bot.handle,
+    description: bot.description,
+    avatar: bot.avatar,
+    agentId: bot.agentId,
+    model: bot.model,
+    effort: bot.effort,
+    grants: bot.grants,
+    authorizedHosts: bot.authorizedHosts,
+    unassignedTargetPolicy: bot.unassignedTargetPolicy,
+    targetMode: bot.targetMode,
+    targets: bot.targets,
+    scope: bot.scope,
+    ownerPermissionMode: bot.ownerPermissionMode,
+    limits: bot.limits,
+    channels: bot.channels,
+    webhooks: bot.webhooks,
+    paused: bot.paused,
+    mainSessionId: bot.mainSessionId,
+    defaultChatId: bot.defaultChatId,
+    chats: bot.chats,
+    chatLevel: bot.chatLevel,
+    notify: bot.notify,
+    collab: bot.collab,
+    roleChangedAt: bot.roleChangedAt,
+    createdBy: bot.createdBy,
+    lastWorkAt: bot.lastWorkAt,
+    lastFinishedAt: bot.lastFinishedAt,
+    idleDismissedAt: bot.idleDismissedAt,
+    createdAt: bot.createdAt,
+    updatedAt: bot.updatedAt,
+    roleMarkdown: bot.roleMarkdown,
+    status: bot.status,
+    activeCount: bot.activeCount,
+    needsYouCount: bot.needsYouCount,
+    pendingHostCount: bot.pendingHostCount,
+    todayCount: bot.todayCount,
+    memoryCount: bot.memoryCount,
+    lastActivityAt: bot.lastActivityAt,
+    unread,
+    webhookBaseUrl: bot.webhookBaseUrl,
+    webhookDeliveries: bot.webhookDeliveries,
+    channelReplies: bot.channelReplies,
+    handoffs: bot.handoffs,
+    grantAsks: bot.grantAsks,
+    pausedCalls: bot.pausedCalls,
+  };
 }
 
 export function botActiveChannels(bot: BotView, allChannels: BotChannelView[]): BotChannelView[] {
@@ -1177,13 +1668,14 @@ export function derivedBotTaskTitle(title: string, prompt: string, maxDerivedCha
 
 export function botPermissionCapInfo(bot: BotView): BotPermissionCapInfo {
   const level = bot.scope.level;
-  const maxDaily = bot.limits.maxDaily;
+  const maxDaily: number | null = bot.limits.maxDaily;
   const todayCount = Math.max(0, bot.todayCount);
-  const isDailyLimitReached = todayCount >= maxDaily;
+  // 仅当主动设置了每日上限时才检查超限并阻断派发，null 表示不限
+  const isDailyLimitReached = maxDaily !== null && todayCount >= maxDaily;
   let dispatchBlocker: BotDispatchBlocker | null = null;
   if (bot.paused) {
     dispatchBlocker = { kind: 'paused' };
-  } else if (isDailyLimitReached) {
+  } else if (isDailyLimitReached && maxDaily !== null) {
     dispatchBlocker = { kind: 'daily_limit_reached', limit: maxDaily };
   }
   return {
@@ -1198,7 +1690,7 @@ export function botPermissionCapInfo(bot: BotView): BotPermissionCapInfo {
     canEditFiles: level !== 'read',
     canRunCommands: level === 'commands',
     requiresApprovalOutsideCap: true,
-    remainingDailyDispatches: Math.max(0, maxDaily - todayCount),
+    remainingDailyDispatches: maxDaily !== null ? Math.max(0, maxDaily - todayCount) : null,
     isDailyLimitReached,
     dispatchBlocker,
     canDispatch: dispatchBlocker === null,

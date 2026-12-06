@@ -1,9 +1,11 @@
 import type { HostSummary } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { UsageHostState, UsagePage, UsageState } from '../state/UsageTypes';
-import type { UsageLimitsCard, UsageLimitsFullest } from '../state/UsageLimitsModel';
+import type { PlanLimitDisplayMode, UsageLimitsCard, UsageLimitsFullest } from '../state/UsageLimitsModel';
 import { refreshUsageLimits, usageLimitsFullest, usageLimitsLength, usageLimitsTitle } from '../state/UsageLimitsModel';
-import { usageLimitsFullestLine } from '../state/UsageLimitsFormat';
+import { usageLimitsFullestLine, usageLimitsFullestShare } from '../state/UsageLimitsFormat';
+import type { UsageLogStatus } from '../state/UsageTypes';
+import { showAppToast } from '../components/ToastOverlay';
 import { UsageLimitsRings } from '../components/UsageLimitsRings';
 import { AgentBubble } from '../components/AgentMark';
 import { UsageLimitsAccountPage } from '../components/UsageLimitsAccountPage';
@@ -13,6 +15,7 @@ import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
 import { KettuIcon } from '../components/KettuIcon';
+import { TurnDots } from '../components/TurnDots';
 import { UsageFormat, usageText } from '../components/UsageFormat';
 import { UsageDashboard } from '../components/UsageDashboard';
 import { UsageFilters } from '../components/UsageFilters';
@@ -39,6 +42,11 @@ export struct UsageTabView {
   @State private resetBusy: boolean = false;
   @State private accountRefreshFailed: boolean = false;
   @State private accountBusy: boolean = false;
+  @State private recordsOpen: boolean = false;
+  @State private recordsBusy: boolean = false;
+  @State private confirmClearHostId: string = '';
+  @State private confirmReimportHostId: string = '';
+  @State private confirmReimportAgentId: string = '';
   private mounted: boolean = false;
 
   aboutToAppear(): void {
@@ -258,6 +266,8 @@ export struct UsageTabView {
     UsageLimitsSection({ cards: this.store.usageLimits.cards, unreported: this.store.usageLimits.unreported,
       palette: this.palette, language: this.strings.language, textSizeIndex: this.store.textSizeIndex,
       isDark: this.palette.app === '#141416', now: Date.now(),
+      displayMode: this.store.planLimitDisplayMode,
+      onDisplayModeChange: (mode: PlanLimitDisplayMode): void => this.store.setPlanLimitDisplayMode(mode),
       onOpenCard: (card: UsageLimitsCard) => {
         this.accountKey = card.key; this.accountRefreshFailed = false; this.accountOpen = true;
       },
@@ -271,6 +281,7 @@ export struct UsageTabView {
   private Account() {
     UsageLimitsAccountPage({ card: this.card(this.accountKey), title: this.cardTitle(this.accountKey), palette: this.palette,
       language: this.strings.language, textSizeIndex: this.store.textSizeIndex, isDark: this.palette.app === '#141416',
+      displayMode: this.store.planLimitDisplayMode,
       today: this.cardToday(), refreshing: this.accountBusy, refreshFailed: this.accountRefreshFailed,
       onBack: () => { this.accountOpen = false; }, onRefresh: () => { void this.refreshAccount(); },
       onOpenUsage: (host: string, agent: string) => {
@@ -280,6 +291,195 @@ export struct UsageTabView {
     }).bindSheet(this.resetOpen && this.accountOpen, this.Reset, { height: SheetSize.MEDIUM, dragBar: false,
       onWillDismiss: (action: DismissSheetAction) => { if (!this.resetBusy) action.dismiss(); },
         onDisappear: () => { this.resetOpen = false; }, backgroundColor: this.palette.card });
+  }
+
+  private async runReimport(hostId: string, agentId: string): Promise<void> {
+    if (this.recordsBusy) return;
+    this.recordsBusy = true;
+    try {
+      await this.store.reimportUsage(hostId, agentId);
+      showAppToast(this.t('Re-importing agent logs…', '正在重新导入智能体日志…'), '', undefined, 'refresh');
+    } catch {
+      showAppToast(this.t("Couldn't re-import logs.", '无法重新导入日志。'));
+    } finally {
+      this.recordsBusy = false;
+      this.confirmReimportHostId = '';
+      this.confirmReimportAgentId = '';
+    }
+  }
+
+  private async runClearRecord(hostId: string): Promise<void> {
+    if (this.recordsBusy) return;
+    this.recordsBusy = true;
+    try {
+      await this.store.clearUsageRecord(hostId);
+      showAppToast(this.t("Cleared Kettu's usage record.", '已清除 Kettu 的用量记录。'), '', undefined, 'check');
+    } catch {
+      showAppToast(this.t("Couldn't clear usage record.", '无法清除用量记录。'));
+    } finally {
+      this.recordsBusy = false;
+      this.confirmClearHostId = '';
+    }
+  }
+
+  @Builder
+  private UsageRecordsSheet() {
+    Column({ space: 0 }) {
+      Row() {
+        Text(this.t('Usage records & logs', '用量记录与日志'))
+          .fontSize(this.font(18))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink)
+          .layoutWeight(1);
+        Button({ type: ButtonType.Normal }) {
+          KettuIcon({ icon: 'close', iconSize: 18, tint: this.palette.ink2 });
+        }
+        .width(40)
+        .height(40)
+        .borderRadius(12)
+        .backgroundColor(this.palette.subtle)
+        .onClick((): void => { this.recordsOpen = false; });
+      }
+      .width('100%')
+      .padding({ left: 20, right: 14, top: 14, bottom: 10 });
+
+      Scroll() {
+        Column({ space: 16 }) {
+          ForEach(this.store.usage?.hosts.filter((h: UsageHostState): boolean => h.online) ?? [], (host: UsageHostState) => {
+            Column({ space: 8 }) {
+              Row({ space: 6 }) {
+                KettuIcon({ icon: 'computer', iconSize: 15, tint: this.palette.ink2 });
+                Text(host.name)
+                  .fontSize(this.font(14))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink2)
+                  .layoutWeight(1);
+              }
+              .width('100%')
+              .padding({ left: 4, right: 4 });
+
+              if ((host.status?.logs ?? []).length > 0) {
+                Column({ space: 0 }) {
+                  ForEach(host.status?.logs ?? [], (log: UsageLogStatus, index: number) => {
+                    if (index > 0) {
+                      Divider().strokeWidth(0.5).color(this.palette.line).margin({ left: 14 });
+                    }
+                    Row({ space: 10 }) {
+                      Column({ space: 2 }) {
+                        Text(this.name(log.agentId))
+                          .fontSize(this.font(15))
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(this.palette.ink);
+                        Text(log.error !== null ? log.error :
+                          log.found === false ? this.t('No logs found', '未找到日志') :
+                          log.found === null ? this.t('Not read yet', '尚未读取') :
+                          this.t(`${log.rows} requests`, `${log.rows} 次请求`))
+                          .fontSize(this.font(12.5))
+                          .fontColor(log.error !== null ? this.palette.danger : this.palette.ink3);
+                      }
+                      .alignItems(HorizontalAlign.Start)
+                      .layoutWeight(1);
+
+                      if (log.found === true) {
+                        Button(this.t('Re-import…', '重新导入…'), { type: ButtonType.Normal })
+                          .fontSize(this.font(13))
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(this.palette.control)
+                          .backgroundColor(this.palette.subtle)
+                          .borderRadius(10)
+                          .height(32)
+                          .padding({ left: 10, right: 10 })
+                          .enabled(!this.recordsBusy && host.status?.scanning === null)
+                          .onClick((): void => {
+                            this.confirmReimportHostId = host.id;
+                            this.confirmReimportAgentId = log.agentId;
+                          });
+                      }
+                    }
+                    .width('100%')
+                    .padding({ left: 14, right: 14, top: 11, bottom: 11 })
+                    .alignItems(VerticalAlign.Center);
+                  }, (log: UsageLogStatus): string => `${host.id}:${log.agentId}:${log.rows}:${log.syncedAt ?? 0}`);
+                }
+                .width('100%')
+                .backgroundColor(this.palette.card)
+                .borderRadius(16)
+                .border({ width: 0.5, color: this.palette.lineSubtle });
+              }
+
+              if (this.confirmReimportHostId === host.id && this.confirmReimportAgentId.length > 0) {
+                Column({ space: 8 }) {
+                  Text(this.t(
+                    `Re-import ${this.name(this.confirmReimportAgentId)}'s logs? Kettu forgets what it imported and reads its logs again.`,
+                    `重新导入 ${this.name(this.confirmReimportAgentId)} 的日志？Kettu 将清除已导入数据并重新读取日志。`,
+                  ))
+                    .fontSize(this.font(13))
+                    .fontColor(this.palette.ink2);
+                  Row({ space: 8 }) {
+                    Button(this.t('Cancel', '取消'), { type: ButtonType.Normal })
+                      .fontSize(this.font(13.5)).fontColor(this.palette.ink).backgroundColor(this.palette.subtle)
+                      .borderRadius(10).height(36).layoutWeight(1)
+                      .onClick((): void => { this.confirmReimportHostId = ''; this.confirmReimportAgentId = ''; });
+                    Button(this.t('Re-import', '重新导入'), { type: ButtonType.Normal })
+                      .fontSize(this.font(13.5)).fontColor('#FFFFFF').backgroundColor(this.palette.control)
+                      .borderRadius(10).height(36).layoutWeight(1)
+                      .enabled(!this.recordsBusy)
+                      .onClick((): void => { void this.runReimport(host.id, this.confirmReimportAgentId); });
+                  }.width('100%');
+                }
+                .width('100%').padding(12).borderRadius(14).backgroundColor(this.palette.card)
+                .border({ width: 0.5, color: this.palette.line });
+              }
+
+              if (this.confirmClearHostId === host.id) {
+                Column({ space: 8 }) {
+                  Text(this.t(
+                    `Clear Kettu's usage record on ${host.name}? Agents' own logs stay.`,
+                    `清除 ${host.name} 上 Kettu 的用量记录？智能体自身日志不受影响。`,
+                  ))
+                    .fontSize(this.font(13))
+                    .fontColor(this.palette.danger);
+                  Row({ space: 8 }) {
+                    Button(this.t('Cancel', '取消'), { type: ButtonType.Normal })
+                      .fontSize(this.font(13.5)).fontColor(this.palette.ink).backgroundColor(this.palette.subtle)
+                      .borderRadius(10).height(36).layoutWeight(1)
+                      .onClick((): void => { this.confirmClearHostId = ''; });
+                    Button(this.t('Clear record', '清除记录'), { type: ButtonType.Normal })
+                      .fontSize(this.font(13.5)).fontColor('#FFFFFF').backgroundColor(this.palette.dangerStrong)
+                      .borderRadius(10).height(36).layoutWeight(1)
+                      .enabled(!this.recordsBusy)
+                      .onClick((): void => { void this.runClearRecord(host.id); });
+                  }.width('100%');
+                }
+                .width('100%').padding(12).borderRadius(14).backgroundColor(this.palette.dangerTint)
+                .border({ width: 0.5, color: this.palette.danger });
+              } else {
+                Button(this.t("Clear Kettu's record…", '清除 Kettu 用量记录…'), { type: ButtonType.Normal })
+                  .fontSize(this.font(14))
+                  .fontColor(this.palette.dangerStrong)
+                  .backgroundColor(this.palette.card)
+                  .borderRadius(14)
+                  .border({ width: 0.5, color: this.palette.lineSubtle })
+                  .width('100%')
+                  .height(44)
+                  .enabled(!this.recordsBusy && host.status?.recordSince !== null)
+                  .onClick((): void => { this.confirmClearHostId = host.id; });
+              }
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Start);
+          }, (host: UsageHostState): string => `${host.id}:${host.status?.recordSince ?? 0}`);
+        }
+        .width('100%')
+        .padding({ left: 16, right: 16, bottom: 28 });
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .align(Alignment.Top);
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.palette.desk);
   }
 
   @Builder
@@ -350,8 +550,13 @@ export struct UsageTabView {
       Text(this.title(this.store.usage!)).fontSize(this.font(26)).fontWeight(FontWeight.Bold).fontColor(this.palette.ink)
         .width('100%').padding({ left: 4, right: 4, top: 8 });
       if (usageLimitsFullest(this.store.usageLimits.cards, Date.now())) {
-        UsagePlanHeadline({ fullest: usageLimitsFullest(this.store.usageLimits.cards, Date.now())!, palette: this.palette,
-          language: this.strings.language, textSizeIndex: this.store.textSizeIndex });
+        UsagePlanHeadline({
+          fullest: usageLimitsFullest(this.store.usageLimits.cards, Date.now())!,
+          palette: this.palette,
+          language: this.strings.language,
+          textSizeIndex: this.store.textSizeIndex,
+          displayMode: this.store.planLimitDisplayMode,
+        });
       }
       this.Notices();
       this.Limits();
@@ -371,8 +576,23 @@ export struct UsageTabView {
               this.t('. Subscription charges may differ.', '。订阅的实际费用可能不同。'))
               .fontSize(this.font(12.5)).fontColor(this.palette.ink3).padding({ top: 12, left: 4, right: 4 });
           }
+          if (this.store.usage!.hosts.some((h: UsageHostState): boolean => h.online)) {
+            Row({ space: 6 }) {
+              KettuIcon({ icon: 'refresh', iconSize: 14, tint: this.palette.ink3 });
+              Text(this.t('Manage imported logs & usage records…', '管理已导入日志与用量记录…'))
+                .fontSize(this.font(13))
+                .fontColor(this.palette.ink3);
+            }
+            .padding({ top: 14, bottom: 4, left: 4, right: 4 })
+            .onClick((): void => { this.recordsOpen = true; })
+            .bindSheet($$this.recordsOpen, this.UsageRecordsSheet, {
+              height: SheetSize.LARGE, dragBar: false, showClose: false, backgroundColor: this.palette.desk,
+            });
+          }
         } else if (this.store.usage!.loading) {
-          LoadingProgress().width(24).height(24).margin({ top: 40 }).alignSelf(ItemAlign.Center);
+          Column() {
+            TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 20, reduceMotion: this.store.reduceMotion });
+          }.margin({ top: 40 }).alignSelf(ItemAlign.Center);
         }
       }
     }
@@ -400,22 +620,31 @@ struct UsagePlanHeadline {
   @Prop palette: ThemePalette;
   @Prop language: string;
   @Prop textSizeIndex: number;
+  @Prop displayMode: PlanLimitDisplayMode = 'used';
+
+  private leadText(): string {
+    if (this.displayMode === 'left') {
+      return this.fullest.title + (this.language === 'zh-CN' ? ' 剩余' : ' has');
+    }
+    return this.fullest.title + (this.language === 'zh-CN' ? ' 已用' : ' is at');
+  }
 
   private period(): string {
-    const window = this.fullest.window;
-    const weekly = usageLimitsLength(window.limit.window) === 604800000;
-    const percent = (window.reached ? 100 : window.percent) + '%';
-    return this.language === 'zh-CN' ? (weekly ? '本周限额的 ' : '限额的 ') + percent :
-      percent + (weekly ? ' of its week' : ' of its limit');
+    return usageLimitsFullestShare(this.fullest, this.language, this.displayMode);
   }
 
   build() {
     Row({ space: 5 }) {
       AgentBubble({ agentId: this.fullest.card.agentId, agentName: this.fullest.title, isDark: this.palette.app === '#141416',
         bubbleColor: '#00000000', bubbleSize: 20 });
-      Text(this.fullest.title + (this.language === 'zh-CN' ? ' 已用' : ' is at')).fontSize(scaledFont(15, this.textSizeIndex))
+      Text(this.leadText()).fontSize(scaledFont(15, this.textSizeIndex))
         .fontColor(this.palette.ink2).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1);
-      UsageLimitsRings({ windows: [this.fullest.window], palette: this.palette, ringSize: 15 });
+      UsageLimitsRings({
+        windows: [this.fullest.window],
+        palette: this.palette,
+        ringSize: 15,
+        showRemaining: this.displayMode === 'left',
+      });
       Text(this.period()).fontSize(scaledFont(15, this.textSizeIndex)).fontColor(this.palette.ink).fontWeight(500);
     }.width('100%').padding({ left: 4, top: 6 }).accessibilityGroup(true)
       .accessibilityText(usageLimitsFullestLine(this.fullest, this.language))

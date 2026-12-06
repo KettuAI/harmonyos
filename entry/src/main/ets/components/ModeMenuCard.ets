@@ -1,7 +1,8 @@
 // The permission mode menu, ported from Kettu for iOS ComposerMenus.swift: a heading, then each
 // mode's icon, name and what it allows, the current one checked. Full access comes last in red.
 
-import type { ConfigChoice, SessionConfig } from '@kettu/kit';
+import { isBotPermissionModeAllowed } from '@kettu/kit';
+import type { BotGrantLevel, ConfigChoice, SessionConfig } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 import { scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
@@ -31,7 +32,17 @@ export struct ModeMenuCard {
   @Prop cardMaxHeight: number = 320;
   @Prop heading: string = '';
   @Prop locked: boolean = false;
+  @Prop botAgentId: string = '';
+  @Prop botChatCeiling: BotGrantLevel | '' = '';
+  @Prop footerNote: string = '';
+  @Prop footerActionTitle: string = '';
+  onFooterAction: () => void = () => {};
   onPick: (value: string) => void = () => {};
+
+  private isChoiceCapped(choice: ConfigChoice): boolean {
+    if (this.botChatCeiling === '' || this.botChatCeiling === 'full') return false;
+    return !isBotPermissionModeAllowed(this.botAgentId, choice.value, this.botChatCeiling);
+  }
 
   private plain(): ConfigChoice[] {
     return this.option.choices.filter((choice: ConfigChoice): boolean => !isFullAccessMode(choice.value, choice.name));
@@ -61,6 +72,25 @@ export struct ModeMenuCard {
             ForEach(this.full(), (choice: ConfigChoice) => {
               this.ModeRow(choice, true);
             }, (choice: ConfigChoice): string => choice.value);
+          }
+          if (this.footerNote.length > 0) {
+            MenuRule({ palette: this.palette });
+            Column({ space: 4 }) {
+              Text(this.footerNote)
+                .fontSize(scaledFont(12, this.textSizeIndex))
+                .fontColor(this.palette.ink3)
+                .width('100%');
+              if (this.footerActionTitle.length > 0) {
+                Text(this.footerActionTitle)
+                  .fontSize(scaledFont(12.5, this.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.control)
+                  .onClick((): void => this.onFooterAction());
+              }
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Start)
+            .padding({ left: 12, right: 12, top: 6, bottom: 8 });
           }
         }
         .width('100%')
@@ -101,7 +131,9 @@ export struct ModeMenuCard {
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1);
-      if (this.option.value === choice.value) {
+      if (this.isChoiceCapped(choice)) {
+        KettuIcon({ icon: 'lock', iconSize: 14, tint: this.palette.faint });
+      } else if (this.option.value === choice.value) {
         KettuIcon({ icon: 'check', iconSize: 16, tint: this.palette.control });
       }
     }
@@ -110,9 +142,9 @@ export struct ModeMenuCard {
     .padding({ left: 12, right: 12, top: 8, bottom: 8 })
     .borderRadius(12)
     .backgroundColor(this.option.value === choice.value ? this.palette.hover : Color.Transparent)
-    .opacity(this.locked ? 0.45 : 1)
+    .opacity(this.locked || this.isChoiceCapped(choice) ? 0.45 : 1)
     .onClick(() => {
-      if (!this.locked) this.onPick(choice.value);
+      if (!this.locked && !this.isChoiceCapped(choice)) this.onPick(choice.value);
     });
   }
 }

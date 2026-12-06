@@ -18,6 +18,9 @@ import {
 } from '@kettu/kit';
 import type {
   BotChangeEntry,
+  BotHostProjectMode,
+  BotSshAccessDecision,
+  BotTargetAccessDecision,
   ControlAskEntry,
   DeviceAccessEntry,
   HostRequestEntry,
@@ -31,7 +34,15 @@ import type {
   ProblemReportEntry,
   ProjectHooksEntry,
   ProjectMcpEntry,
+  RoutineChangeDecision,
+  RoutineChangeEntry,
   SettingsChangeEntry,
+  SshAccessDecision,
+  SshAccessEntry,
+  SshExecDecision,
+  SshExecEntry,
+  SshLeaseDurationMinutes,
+  SshRolloutDecision,
   SurfaceAccessEntry,
   WorkflowSuggestionItem,
 } from '@kettu/kit';
@@ -40,9 +51,16 @@ import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
+import { botV2Strings } from '../theme/BotV2Strings';
 import { requestStrings } from '../theme/RequestStrings';
+import { routineChangeActionHeading } from '../theme/RoutineStrings';
+import { sshExecHeading, sshSessionStrings } from '../theme/SshSessionStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
+import { McpChangeDock, ProjectSettingsDock } from './McpChangeCards';
+import { RoutineChangeDock } from './RoutineChangeCards';
+import { SshAccessDock, SshExecDock, SshRolloutDock } from './SshSessionCards';
+import { TurnDots } from './TurnDots';
 import { RequestCountdown } from './RequestCardParts';
 
 interface DockActionSpec {
@@ -80,7 +98,9 @@ export struct RequestDock {
   @State pubHandle: string = '';
   @State pubNotes: string = '';
   private lastRequestId: string = '';
+  @Prop hideReplyInstead: boolean = false;
   onReplyInstead: () => void = () => {};
+  onAnswered: () => void = () => {};
 
   aboutToAppear(): void {
     this.syncActiveRequestState();
@@ -148,6 +168,14 @@ export struct RequestDock {
       case 'project_mcp': return req.entry?.projectMcp !== undefined && projectMcpIsWhole(req.entry.projectMcp) ? 'folder' : 'mcp';
       case 'mcp_change': return 'mcp';
       case 'bot_change': return 'bot';
+      case 'bot_target_access': return 'folder';
+      case 'bot_ssh_access': return 'terminal';
+      case 'ssh_access': return 'server';
+      case 'ssh_exec': return 'terminal';
+      case 'ssh_rollout': return req.entry?.sshExec?.canaryResult?.status === 'ok' ? 'check-circle' : 'alert';
+      case 'bot_channel_reply': return 'bot';
+      case 'bot_work_request': return 'bot';
+      case 'bot_delivery': return 'branch';
       case 'project_hooks': return 'terminal';
       case 'memory': return 'brain';
       case 'control': {
@@ -166,6 +194,7 @@ export struct RequestDock {
       case 'publish': return 'marketplace';
       case 'report': return 'bug';
       case 'suggestion': return 'flowchart';
+      case 'routine_change': return req.entry?.routineChange?.action === 'delete' ? 'trash' : 'routines';
       default: return 'sparkles';
     }
   }
@@ -229,6 +258,53 @@ export struct RequestDock {
           : (e.action === 'update' ? bs.updateBotCard : (e.action === 'delete' ? bs.deleteBotCard : bs.updateBotRoleCard));
         return `${verb} · ${e.bot.name}`;
       }
+      case 'bot_target_access': {
+        const e = req.entry?.botTargetAccess;
+        if (e === undefined) return '';
+        const target = e.requestedProjectName ?? e.hostName;
+        return this.lang === 'zh-CN' ? `放行 ${e.botName} 访问 ${target}` : `Allow ${e.botName} access to ${target}`;
+      }
+      case 'bot_ssh_access': {
+        const e = req.entry?.botSshAccess;
+        if (e === undefined) return '';
+        return this.lang === 'zh-CN' ? `放行 ${e.botName} 连接 ${e.alias}` : `Allow ${e.botName} SSH to ${e.alias}`;
+      }
+      case 'ssh_access': {
+        const e: SshAccessEntry | undefined = req.entry?.sshAccess;
+        if (e === undefined) return '';
+        const ss = sshSessionStrings(this.lang);
+        const agent = this.agentName.length > 0 ? this.agentName : 'Agent';
+        return ss.accessTitle.replace('{agent}', agent);
+      }
+      case 'ssh_exec': {
+        const e: SshExecEntry | undefined = req.entry?.sshExec;
+        if (e === undefined) return '';
+        return sshExecHeading(e.targets.length, this.lang);
+      }
+      case 'ssh_rollout': {
+        const e: SshExecEntry | undefined = req.entry?.sshExec;
+        if (e === undefined) return '';
+        const ss = sshSessionStrings(this.lang);
+        const alias = e.canaryResult?.alias || e.canaryTargetAlias || (e.targets[0]?.alias ?? '');
+        const passed = e.canaryResult?.status === 'ok';
+        return (passed ? ss.canaryPassedTitle : ss.canaryFailedTitle).replace('{alias}', alias);
+      }
+      case 'bot_channel_reply': {
+        const e = req.entry?.botChannelReply;
+        if (e === undefined) return '';
+        const dest = e.chatTitle ?? e.channelTitle;
+        return this.lang === 'zh-CN' ? `审核发往 ${dest} 的回复` : `Review reply to ${dest}`;
+      }
+      case 'bot_work_request': {
+        const e = req.entry?.botWorkRequest;
+        if (e === undefined) return '';
+        return e.toolTitle.length > 0 ? e.toolTitle : e.workSessionTitle;
+      }
+      case 'bot_delivery': {
+        const e = req.entry?.botDelivery;
+        if (e === undefined) return '';
+        return e.title.length > 0 ? e.title : (this.lang === 'zh-CN' ? '代码改动待交付' : 'Changes ready to deliver');
+      }
       case 'project_hooks': {
         const e: ProjectHooksEntry | undefined = req.entry?.projectHooks;
         return s.projectHooksTitle.replace('{n}', String(e?.hooks.length ?? 0));
@@ -269,6 +345,12 @@ export struct RequestDock {
       case 'suggestion': {
         const card: WorkflowSuggestionItem | undefined = req.suggestion;
         return card?.title ?? card?.workflowName ?? '';
+      }
+      case 'routine_change': {
+        const e: RoutineChangeEntry | undefined = req.entry?.routineChange;
+        if (e === undefined) return '';
+        const verb = routineChangeActionHeading(e.action, this.lang);
+        return e.routine.name.length > 0 ? `${verb} · ${e.routine.name}` : verb;
       }
       default: return '';
     }
@@ -344,6 +426,18 @@ export struct RequestDock {
           : (e?.action === 'update' ? bs.updateAction : (e?.action === 'delete' ? bs.deleteAction : bs.saveRoleAction));
         return [main('confirm', act, e?.action === 'delete'), decline('decline', bs.dontAction)];
       }
+      case 'bot_target_access':
+        return [
+          main('allow_once', s.allowOnce),
+          decline('decline', s.deny),
+          more('allow_permanent', s.alwaysAllow),
+        ];
+      case 'bot_ssh_access':
+        return [
+          main('allow_once', s.allowOnce),
+          decline('decline', s.deny),
+          more('allow_permanent', s.alwaysAllow),
+        ];
       case 'project_hooks': return [main('use', s.runHooks), decline('skip', s.dontRunHooks), more('all', s.alwaysRunHooks)];
       case 'memory': {
         const e = req.entry?.memoryWrite;
@@ -427,6 +521,29 @@ export struct RequestDock {
           await this.store.answerBotChange(
             this.sessionId, req.entryId, actionId === 'confirm' ? 'confirm' : 'decline', req.entry?.botChange?.bot.keepSessions);
           break;
+        case 'bot_target_access': {
+          const e = req.entry?.botTargetAccess;
+          const decision: BotTargetAccessDecision = actionId === 'allow_permanent' ? 'allow_permanent'
+            : (actionId === 'allow_once' ? 'allow_once' : 'decline');
+          const paths: string[] | undefined = e?.requestedProjectPath !== undefined ? [e.requestedProjectPath] : undefined;
+          const projectMode: BotHostProjectMode | undefined = paths !== undefined ? 'selected_projects' : undefined;
+          await this.store.answerBotTargetAccess(
+            this.sessionId,
+            req.entryId,
+            decision,
+            projectMode,
+            paths,
+            e?.level,
+          );
+          break;
+        }
+        case 'bot_ssh_access': {
+          const e = req.entry?.botSshAccess;
+          const decision: BotSshAccessDecision = actionId === 'allow_permanent' ? 'allow_permanent'
+            : (actionId === 'allow_once' ? 'allow_once' : 'decline');
+          await this.store.answerBotSshAccess(this.sessionId, req.entryId, decision, e?.level);
+          break;
+        }
         case 'project_hooks':
           await this.store.answerProjectHooks(
             this.sessionId, req.entryId, actionId === 'all' ? 'all' : (actionId === 'skip' ? 'skip' : 'use'));
@@ -460,8 +577,16 @@ export struct RequestDock {
             );
           }
           break;
+        case 'routine_change':
+          await this.store.answerRoutineChange(
+            this.sessionId,
+            req.entryId,
+            actionId === 'confirm' ? 'confirm' : 'decline',
+          );
+          break;
         default: break;
       }
+      this.onAnswered();
     } catch (err) {
       this.dockError = (err as Error).message;
     } finally {
@@ -475,7 +600,10 @@ export struct RequestDock {
     const optionId = this.planOptionId.length > 0 ? this.planOptionId : preferredPlanOptionId(perm.options);
     if (optionId.length === 0) return;
     this.busy = true;
-    try { await this.store.resolvePermission(this.sessionId, perm.requestId, optionId); } finally { this.busy = false; }
+    try {
+      await this.store.resolvePermission(this.sessionId, perm.requestId, optionId);
+      this.onAnswered();
+    } finally { this.busy = false; }
   }
 
   private async submitPlanFeedback(req: OpenRequest): Promise<void> {
@@ -488,6 +616,7 @@ export struct RequestDock {
       await this.store.resolvePermission(this.sessionId, perm.requestId, fb.optionId, trimmed);
       this.planKeepMode = false;
       this.planFeedback = '';
+      this.onAnswered();
     } finally {
       this.busy = false;
     }
@@ -508,6 +637,7 @@ export struct RequestDock {
       const notes = isNewMarketVersion(pub) ? this.pubNotes : undefined;
       const handle = needsHandle ? this.pubHandle.trim().replace(/^@/, '') : undefined;
       await this.store.answerPublish(this.sessionId, pub.id, decision, vis, notes, handle);
+      this.onAnswered();
     } catch (err) {
       this.dockError = (err as Error).message;
     } finally {
@@ -526,6 +656,58 @@ export struct RequestDock {
       } else {
         await this.store.answerReportOutcome(this.sessionId, rep.id, { kind: 'skipped' });
       }
+      this.onAnswered();
+    } catch (err) {
+      this.dockError = (err as Error).message;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async submitSshAccess(
+    req: OpenRequest,
+    decision: SshAccessDecision,
+    durationMinutes?: SshLeaseDurationMinutes,
+  ): Promise<void> {
+    if (!this.online || this.busy) return;
+    this.busy = true;
+    this.dockError = '';
+    try {
+      await this.store.answerSshAccess(this.sessionId, req.entryId, decision, durationMinutes);
+      this.onAnswered();
+    } catch (err) {
+      this.dockError = (err as Error).message;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async submitSshExec(
+    req: OpenRequest,
+    decision: SshExecDecision,
+    canary?: boolean,
+    canaryAlias?: string,
+  ): Promise<void> {
+    if (!this.online || this.busy) return;
+    this.busy = true;
+    this.dockError = '';
+    try {
+      await this.store.answerSshExec(this.sessionId, req.entryId, decision, canary, canaryAlias);
+      this.onAnswered();
+    } catch (err) {
+      this.dockError = (err as Error).message;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async submitSshRollout(req: OpenRequest, decision: SshRolloutDecision): Promise<void> {
+    if (!this.online || this.busy) return;
+    this.busy = true;
+    this.dockError = '';
+    try {
+      await this.store.answerSshRollout(this.sessionId, req.entryId, decision);
+      this.onAnswered();
     } catch (err) {
       this.dockError = (err as Error).message;
     } finally {
@@ -594,7 +776,7 @@ export struct RequestDock {
               lang: this.lang,
               textSizeIndex: this.textSizeIndex,
             });
-          } else {
+          } else if (!this.hideReplyInstead) {
             Row({ space: 4 }) {
               KettuIcon({ icon: 'keyboard', iconSize: 14, tint: this.palette.ink2 });
               Text(requestStrings(this.lang).replyInstead)
@@ -609,6 +791,20 @@ export struct RequestDock {
         }
         .width('100%')
         .alignItems(VerticalAlign.Center);
+
+        if (this.current()!.kind === 'memory' && this.current()!.entry?.memoryWrite?.layer === 'global') {
+          Row({ space: 5 }) {
+            KettuIcon({ icon: 'globe', iconSize: 12, tint: this.palette.ink2 });
+            Text(botV2Strings(this.lang).globalMemoryAlwaysAsks)
+              .fontSize(scaledFont(11.5, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink2);
+          }
+          .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+          .backgroundColor(this.palette.subtle)
+          .borderRadius(999)
+          .alignSelf(ItemAlign.Start);
+        }
 
         if (this.dockError.length > 0) {
           Text(this.dockError)
@@ -815,11 +1011,76 @@ export struct RequestDock {
               .onClick((): void => { void this.submitReport(this.current()!, false); });
           }
           .width('100%');
+        } else if (this.current()!.kind === 'routine_change' && this.current()!.entry?.routineChange !== undefined) {
+          RoutineChangeDock({
+            store: this.store,
+            sessionId: this.sessionId,
+            hostId: this.hostId,
+            entry: this.current()!.entry!.routineChange!,
+            palette: this.palette,
+            lang: this.lang,
+            busy: this.busy,
+            onDecision: (decision: RoutineChangeDecision): void => {
+              void this.runAction(this.current()!, decision);
+            },
+          });
+        } else if (this.current()!.kind === 'ssh_access' && this.current()!.entry?.sshAccess !== undefined) {
+          SshAccessDock({
+            entry: this.current()!.entry!.sshAccess!,
+            online: this.online,
+            busy: this.busy,
+            palette: this.palette,
+            lang: this.lang,
+            textSizeIndex: this.textSizeIndex,
+            onSubmit: (decision: SshAccessDecision, durationMinutes?: SshLeaseDurationMinutes): void => {
+              void this.submitSshAccess(this.current()!, decision, durationMinutes);
+            },
+          });
+        } else if (this.current()!.kind === 'ssh_exec' && this.current()!.entry?.sshExec !== undefined) {
+          SshExecDock({
+            entry: this.current()!.entry!.sshExec!,
+            online: this.online,
+            busy: this.busy,
+            palette: this.palette,
+            lang: this.lang,
+            textSizeIndex: this.textSizeIndex,
+            onSubmit: (decision: SshExecDecision, canary?: boolean, canaryAlias?: string): void => {
+              void this.submitSshExec(this.current()!, decision, canary, canaryAlias);
+            },
+          });
+        } else if (this.current()!.kind === 'ssh_rollout' && this.current()!.entry?.sshExec !== undefined) {
+          SshRolloutDock({
+            entry: this.current()!.entry!.sshExec!,
+            online: this.online,
+            busy: this.busy,
+            palette: this.palette,
+            lang: this.lang,
+            textSizeIndex: this.textSizeIndex,
+            onSubmit: (decision: SshRolloutDecision): void => {
+              void this.submitSshRollout(this.current()!, decision);
+            },
+          });
         } else {
+          if (this.current()!.kind === 'mcp_change' && this.current()!.entry?.mcpChange !== undefined) {
+            McpChangeDock({
+              entry: this.current()!.entry!.mcpChange!,
+              palette: this.palette,
+              lang: this.lang,
+              textSizeIndex: this.textSizeIndex,
+            });
+          } else if (this.current()!.kind === 'project_mcp' && this.current()!.entry?.projectMcp !== undefined) {
+            ProjectSettingsDock({
+              entry: this.current()!.entry!.projectMcp!,
+              palette: this.palette,
+              lang: this.lang,
+              textSizeIndex: this.textSizeIndex,
+            });
+          }
+
           // Standard DockActions (primary bar + secondary row + extra options)
           if (this.current()!.kind === 'suggestion' && this.current()!.suggestion?.answer.kind === 'starting') {
             Row({ space: 8 }) {
-              LoadingProgress().width(16).height(16).color(this.palette.control);
+              TurnDots({ phase: 'chase', color: this.palette.control, dotGridSize: 16 });
               Text(requestStrings(this.lang).workflowStarting)
                 .fontSize(scaledFont(13.5, this.textSizeIndex))
                 .fontColor(this.palette.ink2);
@@ -899,7 +1160,7 @@ export struct RequestDock {
         }
 
         // Secondary Reply instead pill when pager or countdown took the top-right slot
-        if (this.requests.length > 1 || (this.current()!.expiresAt ?? 0) > 0) {
+        if (!this.hideReplyInstead && (this.requests.length > 1 || (this.current()!.expiresAt ?? 0) > 0)) {
           Row({ space: 5 }) {
             KettuIcon({ icon: 'keyboard', iconSize: 13, tint: this.palette.ink3 });
             Text(requestStrings(this.lang).replyInstead)

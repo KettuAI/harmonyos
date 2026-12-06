@@ -1,0 +1,117 @@
+// Host Settings -> Mobile Devices (`devices.allowed`, `devices.forget`, `devices.environment`).
+
+import type { MobileDeviceEnvironment, MobileDeviceInfo } from '@kettu/kit';
+import type { AppStore } from '../state/AppStore';
+import type { ThemePalette } from '../theme/Palette';
+import type { AppLanguage } from '../theme/Strings';
+import { terminalDevicesCopy } from '../theme/TerminalDevicesStrings';
+import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { KettuIcon } from '../components/KettuIcon';
+import { TurnDots } from '../components/TurnDots';
+
+@Component
+export struct HostDevicesSettingsPage {
+  @ObjectLink store: AppStore;
+  @Prop hostId: string = '';
+  @Prop palette: ThemePalette;
+  @Prop language: AppLanguage = 'en';
+  @State private loading: boolean = true;
+  @State private allowedIds: string[] = [];
+  @State private devices: MobileDeviceInfo[] = [];
+  @State private env: MobileDeviceEnvironment | null = null;
+  @State private busyId: string = '';
+  onBack: () => void = () => {};
+
+  aboutToAppear(): void {
+    void this.reload();
+  }
+
+  private copy() {
+    return terminalDevicesCopy(this.language);
+  }
+
+  async reload(): Promise<void> {
+    this.loading = true;
+    try {
+      const results = await Promise.all([
+        this.store.listAllowedDevices(this.hostId).catch((): string[] => []),
+        this.store.listMobileDevicesFull(this.hostId).catch((): MobileDeviceInfo[] => []),
+        this.store.fetchDevicesEnvironment(this.hostId).catch((): MobileDeviceEnvironment | null => null),
+      ]);
+      this.allowedIds = results[0];
+      this.devices = results[1];
+      this.env = results[2];
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  private displayNameFor(deviceId: string): string {
+    const match = this.devices.find((d: MobileDeviceInfo): boolean => d.id === deviceId);
+    return match !== undefined ? match.name : deviceId;
+  }
+
+  private async forget(deviceId: string): Promise<void> {
+    if (this.busyId.length > 0) return;
+    this.busyId = deviceId;
+    try {
+      await this.store.forgetAllowedDevice(this.hostId, deviceId);
+      await this.reload();
+    } catch (err) {
+      this.store.showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.busyId = '';
+    }
+  }
+
+  build() {
+    Column({ space: 0 }) {
+      Row({ space: 10 }) {
+        Row() { KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink }); }
+          .width(36).height(36).borderRadius(18).backgroundColor(this.palette.subtle)
+          .justifyContent(FlexAlign.Center).onClick((): void => this.onBack());
+        Text(this.copy().allowedDevices)
+          .fontSize(scaledFont(17, this.store.textSizeIndex)).fontWeight(600).fontColor(this.palette.ink).layoutWeight(1);
+      }.width('100%').padding({ left: 14, right: 14, top: 14, bottom: 12 });
+
+      Divider().color(this.palette.lineSubtle);
+
+      if (this.loading) {
+        Column() { TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 22 }); }
+          .layoutWeight(1).width('100%').justifyContent(FlexAlign.Center);
+      } else {
+        Scroll() {
+          Column({ space: 10 }) {
+            if (this.env !== null && this.env.problems.length > 0) {
+              Column({ space: 4 }) {
+                Text(this.copy().beforeUsingDevice).fontSize(12.5).fontWeight(600).fontColor(this.palette.warning);
+                Text(this.env.problems.join(' · ')).fontSize(12).fontFamily(MONO_FONT_FAMILY).fontColor(this.palette.ink2);
+              }.width('100%').padding(12).borderRadius(12).backgroundColor(this.palette.warningTint).alignItems(HorizontalAlign.Start);
+            }
+            if (this.allowedIds.length === 0) {
+              Text(this.copy().noAllowedDevices).fontSize(14).fontColor(this.palette.ink3).padding(24).width('100%').textAlign(TextAlign.Center);
+            } else {
+              ForEach(this.allowedIds, (id: string) => {
+                Row({ space: 10 }) {
+                  KettuIcon({ icon: 'phone', iconSize: 18, tint: this.palette.control });
+                  Column({ space: 2 }) {
+                    Text(this.displayNameFor(id)).fontSize(14.5).fontWeight(600).fontColor(this.palette.ink);
+                    Text(id).fontSize(11.5).fontFamily(MONO_FONT_FAMILY).fontColor(this.palette.ink3)
+                      .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
+                  }.alignItems(HorizontalAlign.Start).layoutWeight(1);
+                  Button(this.copy().forgetDevice)
+                    .height(30).fontSize(12.5).fontColor(this.palette.danger)
+                    .backgroundColor(this.palette.dangerTint).borderRadius(10)
+                    .enabled(this.busyId.length === 0)
+                    .onClick((): void => { void this.forget(id); });
+                }
+                .width('100%').padding(12).borderRadius(12).backgroundColor(this.palette.subtle);
+              }, (id: string): string => id);
+            }
+          }.padding(16);
+        }.layoutWeight(1).width('100%');
+      }
+    }
+    .width('100%').height('100%').backgroundColor(this.palette.app);
+  }
+}

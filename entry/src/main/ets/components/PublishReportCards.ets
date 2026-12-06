@@ -16,6 +16,7 @@ import type {
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { formatRequestBytes, requestStrings } from '../theme/RequestStrings';
+import { sessionStrings } from '../theme/SessionStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { RequestAgentHeading, RequestDoneLine, RequestWaitingFooter } from './RequestCardParts';
@@ -27,6 +28,7 @@ export struct ProblemReportCard {
   @Prop entry: ProblemReportEntry;
   @Prop hostName: string = '';
   @Prop online: boolean = true;
+  @Prop cloudEnabled: boolean = true;
   @Prop answersInDock: boolean = false;
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
@@ -116,7 +118,9 @@ export struct ProblemReportCard {
           .width('100%');
       }
 
-      Button(this.busy ? requestStrings(this.lang).sendingReport : requestStrings(this.lang).sendToKettu)
+      Button(this.busy ? requestStrings(this.lang).sendingReport :
+        (this.cloudEnabled ? requestStrings(this.lang).sendToKettu :
+          sessionStrings(this.lang).saveLocallyOnly.replace('{host}', this.hostName)))
         .width('100%')
         .height(42)
         .fontSize(scaledFont(14, this.textSizeIndex))
@@ -172,7 +176,9 @@ export struct ProblemReportCard {
               .width('100%')
               .maxLines(3);
           }
-          Text(requestStrings(this.lang).reportPrivacyNote.replace('{host}', this.hostName))
+          Text(this.cloudEnabled
+            ? requestStrings(this.lang).reportPrivacyNote.replace('{host}', this.hostName)
+            : sessionStrings(this.lang).reportSaveLocalNote.replace('{host}', this.hostName))
             .fontSize(scaledFont(12, this.textSizeIndex))
             .fontColor(this.palette.ink3)
             .width('100%');
@@ -189,7 +195,9 @@ export struct ProblemReportCard {
         if (!this.answersInDock) {
           Divider().color(this.palette.line).strokeWidth(0.5);
           Column({ space: 6 }) {
-            Button(this.busy ? requestStrings(this.lang).sendingReport : requestStrings(this.lang).sendToKettu)
+            Button(this.busy ? requestStrings(this.lang).sendingReport :
+              (this.cloudEnabled ? requestStrings(this.lang).sendToKettu :
+                sessionStrings(this.lang).saveLocallyOnly.replace('{host}', this.hostName)))
               .width('100%')
               .height(38)
               .fontSize(scaledFont(13.5, this.textSizeIndex))

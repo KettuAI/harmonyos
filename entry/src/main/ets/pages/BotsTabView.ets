@@ -9,6 +9,12 @@ import type { WaitingBotWorkItem } from '../state/BotHelpers';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { botPermissionLabel, botPlural, botStrings } from '../theme/BotStrings';
+import {
+  botExampleDescription,
+  botExampleRoleMarkdown,
+  botExampleTitle,
+} from '../theme/BotV2Strings';
+import type { BotSettingsTab, NewBotPrefill } from '../theme/BotV2Strings';
 import { scaledFont } from '../theme/Typography';
 import { BotNeedsApprovalCard } from '../components/BotApprovalViews';
 import { BotAvatarView } from '../components/BotAvatarView';
@@ -17,8 +23,6 @@ import type { BotStarterTemplate } from '../components/BotBadges';
 import { BotChannelsGroupCard } from '../components/BotChannelCardView';
 import { BotChannelConfigSheet } from '../components/BotChannelConfigSheet';
 import { BotCompactRow } from '../components/BotCompactRow';
-import { BotEditorSheet } from '../components/BotEditorSheet';
-import { BotProjectsSheet } from '../components/BotProjectsSheet';
 import { KettuButton } from '../components/KettuControls';
 import { KettuIcon } from '../components/KettuIcon';
 
@@ -32,16 +36,12 @@ export struct BotsTabView {
   @Prop @Watch('onCreateTrigger') createTrigger: number = 0;
 
   @State refreshing: boolean = false;
-  @State editorOpen: boolean = false;
-  @State editorHostId: string = '';
-  @State editingBot: BotView | undefined = undefined;
-  @State editorTemplateId: string = '';
-  @State projectsOpen: boolean = false;
-  @State projectsBot: BotView | undefined = undefined;
   @State channelOpen: boolean = false;
   @State selectedChannel: BotChannelView | undefined = undefined;
 
   onOpenBot: (hostId: string, botId: string) => void = () => {};
+  onOpenBotSettings: (hostId: string, botId: string, tab: BotSettingsTab) => void = () => {};
+  onNewBot: (hostId: string, prefill?: NewBotPrefill) => void = () => {};
   onOpenSession: (fullSessionId: string) => void = () => {};
   onDockScroll: (delta: number, atTop: boolean) => void = () => {};
   private scroller: ListScroller = new ListScroller();
@@ -124,17 +124,31 @@ export struct BotsTabView {
   private openNewBot(templateId: string): void {
     const host = this.primaryConnectedHost();
     if (host === undefined) return;
-    this.editorHostId = host.id;
-    this.editingBot = undefined;
-    this.editorTemplateId = templateId;
-    this.editorOpen = true;
+    if (templateId.length === 0) {
+      this.onNewBot(host.id);
+      return;
+    }
+    const tpl = botStarterTemplates(this.strings.language).find((t: BotStarterTemplate): boolean => t.id === templateId);
+    if (tpl === undefined) {
+      this.onNewBot(host.id);
+      return;
+    }
+    const prefill: NewBotPrefill = {
+      name: botExampleTitle(tpl.id, this.strings.language),
+      handle: tpl.handle,
+      description: botExampleDescription(tpl.id, this.strings.language),
+      avatar: tpl.avatar,
+      agentId: '',
+      grants: [],
+      roleMarkdown: botExampleRoleMarkdown(tpl.id, this.strings.language),
+      limits: tpl.limits,
+      chatLevel: tpl.scope.level === 'read' ? 'read' : (tpl.scope.level === 'edit' ? 'write' : 'commands'),
+    };
+    this.onNewBot(host.id, prefill);
   }
 
   private openEditBot(bot: BotView): void {
-    this.editorHostId = bot.hostId;
-    this.editingBot = bot;
-    this.editorTemplateId = '';
-    this.editorOpen = true;
+    this.onOpenBotSettings(bot.hostId, bot.id, 'role');
   }
 
   private async doRefresh(): Promise<void> {
@@ -452,41 +466,6 @@ export struct BotsTabView {
   }
 
   @Builder
-  private EditorSheetBuilder() {
-    BotEditorSheet({
-      store: this.store,
-      initialHostId: this.editorHostId,
-      editingBot: this.editingBot,
-      initialTemplateId: this.editorTemplateId,
-      palette: this.palette,
-      lang: this.strings.language,
-      isDark: this.isDark,
-      onClose: (): void => { this.editorOpen = false; },
-      onSaved: (hId: string, savedBot: BotView): void => {
-        if (this.editingBot === undefined) {
-          this.onOpenBot(hId, savedBot.id);
-        }
-      },
-    });
-  }
-
-  @Builder
-  private ProjectsSheetBuilder() {
-    if (this.projectsBot !== undefined) {
-      BotProjectsSheet({
-        store: this.store,
-        hostId: this.projectsBot.hostId,
-        bot: this.projectsBot,
-        allowMention: false,
-        palette: this.palette,
-        lang: this.strings.language,
-        isDark: this.isDark,
-        onClose: (): void => { this.projectsOpen = false; },
-      });
-    }
-  }
-
-  @Builder
   private ChannelConfigSheetBuilder() {
     if (this.selectedChannel !== undefined) {
       BotChannelConfigSheet({
@@ -565,10 +544,7 @@ export struct BotsTabView {
                     ownerTab: 1,
                     onOpen: (): void => this.onOpenBot(bot.hostId, bot.id),
                     onEdit: (): void => this.openEditBot(bot),
-                    onEditProjects: (): void => {
-                      this.projectsBot = bot;
-                      this.projectsOpen = true;
-                    },
+                    onEditProjects: (): void => this.onOpenBotSettings(bot.hostId, bot.id, 'resources'),
                   });
                 }
               }
@@ -607,10 +583,7 @@ export struct BotsTabView {
                       ownerTab: 1,
                       onOpen: (): void => this.onOpenBot(bot.hostId, bot.id),
                       onEdit: (): void => this.openEditBot(bot),
-                      onEditProjects: (): void => {
-                        this.projectsBot = bot;
-                        this.projectsOpen = true;
-                      },
+                      onEditProjects: (): void => this.onOpenBotSettings(bot.hostId, bot.id, 'resources'),
                     });
                   }
                 }
@@ -653,10 +626,7 @@ export struct BotsTabView {
                     ownerTab: 1,
                     onOpen: (): void => this.onOpenBot(bot.hostId, bot.id),
                     onEdit: (): void => this.openEditBot(bot),
-                    onEditProjects: (): void => {
-                      this.projectsBot = bot;
-                      this.projectsOpen = true;
-                    },
+                    onEditProjects: (): void => this.onOpenBotSettings(bot.hostId, bot.id, 'resources'),
                   });
                 }
               }
@@ -691,15 +661,6 @@ export struct BotsTabView {
       .height('100%')
       .backgroundColor(this.palette.app);
 
-      // Separate zero-size sheet anchors: ArkUI overwrites earlier .bindSheet() calls on the same node.
-      Column().width(0).height(0).hitTestBehavior(HitTestMode.None)
-        .bindSheet($$this.editorOpen, this.EditorSheetBuilder, {
-          height: SheetSize.LARGE, dragBar: true, showClose: false, backgroundColor: this.palette.desk,
-        });
-      Column().width(0).height(0).hitTestBehavior(HitTestMode.None)
-        .bindSheet($$this.projectsOpen, this.ProjectsSheetBuilder, {
-          height: SheetSize.LARGE, dragBar: true, showClose: false, backgroundColor: this.palette.desk,
-        });
       Column().width(0).height(0).hitTestBehavior(HitTestMode.None)
         .bindSheet($$this.channelOpen, this.ChannelConfigSheetBuilder, {
           height: SheetSize.LARGE, dragBar: true, showClose: false, backgroundColor: this.palette.desk,

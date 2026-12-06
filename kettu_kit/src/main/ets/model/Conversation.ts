@@ -1,7 +1,9 @@
-import type { AttachmentRecord, PlanStep, ThreadEntry, ToolKind } from './DomainModels';
+import type { AttachmentRecord, FileChange, PlanStep, ThreadEntry, ToolKind } from './DomainModels';
 import { parseMarkdown, splitReply } from './Markdown';
 import type { MarkdownBlock } from './Markdown';
 import { stripBotContextPreamble } from './SessionSanitizer';
+import { allowsTurnClosingItems, collectTurnFileChanges } from './TurnSettlement';
+import type { TurnRunState } from './TurnSettlement';
 
 export interface ConversationRow {
   id: string;
@@ -9,6 +11,8 @@ export interface ConversationRow {
   entries: ThreadEntry[];
   work: boolean;
   markdown?: MarkdownBlock[];
+  fileChanges?: FileChange[];
+  turnDurationMs?: number;
 }
 
 export interface WorkPart {
@@ -24,8 +28,19 @@ export function workKind(entry: ThreadEntry): ToolKind {
 function groupable(entry: ThreadEntry): boolean {
   if (entry.kind === 'tool') return entry.workflowSuggestionId === undefined;
   if (entry.kind === 'thought') return true;
-  if (entry.kind === 'memory') return entry.memoryWrite?.layer !== 'global';
+  if (entry.kind === 'memory') {
+    const status = entry.memoryWrite?.status;
+    return status === 'written' || status === 'undone';
+  }
   return false;
+}
+
+function isNormalTurnEnd(stopReason: string | undefined): boolean {
+  return stopReason === undefined || stopReason === '' || stopReason === 'end_turn' || stopReason === 'completed';
+}
+
+function startsTurn(entry: ThreadEntry): boolean {
+  return (entry.kind === 'user' || entry.kind === 'session_message') && entry.steered !== true && entry.approval !== true;
 }
 
 interface ReplyPart {
@@ -43,12 +58,51 @@ export class ConversationRows {
   private previous: Map<string, ConversationRow> = new Map();
   private revision: number = 0;
 
-  build(entries: ThreadEntry[]): ConversationRow[] {
+  private splitTurns(entries: ThreadEntry[]): ThreadEntry[][] {
+    if (entries.length === 0) return [];
+    const turns: ThreadEntry[][] = [];
+    let current: ThreadEntry[] = [];
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      if (i > 0 && startsTurn(entry) && current.length > 0) {
+        turns.push(current);
+        current = [];
+      }
+      current.push(entry);
+    }
+    if (current.length > 0) turns.push(current);
+    return turns;
+  }
+
+  private buildTurnRows(
+    turnEntries: ThreadEntry[],
+    runState: TurnRunState,
+    replies: Map<string, ParsedReply>,
+  ): ConversationRow[] {
+    const allowsClosing = allowsTurnClosingItems(turnEntries, runState);
     const rows: ConversationRow[] = [];
-    const replies = new Map<string, ParsedReply>();
     let work: ConversationRow | undefined;
-    for (const entry of entries) {
+    let accumulatedMs = 0;
+
+    const flushWork = (): void => {
+      work = undefined;
+    };
+
+    const removeEarlierClosingRows = (): void => {
+      for (let i = rows.length - 1; i >= 0; i--) {
+        const kind = rows[i].entries[0]?.kind;
+        if (kind === 'changes') {
+          rows.splice(i, 1);
+        } else if (kind === 'turn_end' && isNormalTurnEnd(rows[i].entries[0]?.stopReason)) {
+          accumulatedMs += rows[i].turnDurationMs ?? rows[i].entries[0]?.durationMs ?? 0;
+          rows.splice(i, 1);
+        }
+      }
+    };
+
+    for (const entry of turnEntries) {
       if (entry.kind === 'plan') continue;
+      if (entry.kind === 'user' && entry.approval === true) continue;
       if (groupable(entry)) {
         if (work === undefined) {
           work = { id: `work:${entry.id}`, work: true, entries: [] };
@@ -57,17 +111,78 @@ export class ConversationRows {
         work.entries.push(entry);
         continue;
       }
-      work = undefined;
+      flushWork();
+      if (entry.kind === 'diff') {
+        // Diff entries are folded into the per-turn ChangesCard once the turn settles.
+        continue;
+      }
+      if (entry.kind === 'turn_end') {
+        if (allowsClosing) {
+          removeEarlierClosingRows();
+          const files = collectTurnFileChanges(turnEntries);
+          if (files.length > 0) {
+            const changesEntry: ThreadEntry = {
+              id: `changes:${entry.id}`,
+              kind: 'changes',
+              createdAt: entry.createdAt,
+              fileChanges: files,
+            };
+            rows.push({
+              id: changesEntry.id,
+              work: false,
+              entries: [changesEntry],
+              fileChanges: files,
+            });
+          }
+          const totalDuration = accumulatedMs + (entry.durationMs ?? 0);
+          rows.push({
+            id: entry.renderId ?? entry.id,
+            work: false,
+            entries: [entry],
+            turnDurationMs: totalDuration,
+          });
+          accumulatedMs = 0;
+        } else if (!isNormalTurnEnd(entry.stopReason)) {
+          // Non-normal stops (cancelled, refusal, max_tokens) still show their stop line without ChangesCard.
+          rows.push({
+            id: entry.renderId ?? entry.id,
+            work: false,
+            entries: [entry],
+            turnDurationMs: entry.durationMs ?? 0,
+          });
+        }
+        continue;
+      }
+      if (entry.kind === 'git') {
+        const ev = entry.gitEntry?.event ?? '';
+        if (ev !== 'branch' && ev !== 'commit' && ev !== 'push' && ev !== 'pull_request') continue;
+      }
       const id = entry.renderId ?? entry.id;
       if (entry.kind === 'assistant' && entry.text) {
         const cached = this.replies.get(id);
-        const reply: ParsedReply = cached?.text === entry.text ? cached : {
-          text: entry.text,
-          parts: splitReply(entry.text).map((text: string, index: number): ReplyPart => {
-            const part = cached?.parts[index];
-            return part?.text === text ? part : { text, markdown: parseMarkdown(text) };
-          }),
-        };
+        let reply: ParsedReply;
+        if (cached?.text === entry.text && entry.streaming !== true) {
+          reply = cached;
+        } else {
+          const chunks = splitReply(entry.text);
+          const parts: ReplyPart[] = [];
+          let formulaCount = 0;
+          for (let index = 0; index < chunks.length; index++) {
+            const chunk = chunks[index];
+            const isLastStreaming = entry.streaming === true && index === chunks.length - 1;
+            const prevPart = cached?.parts[index];
+            const markdown = (!isLastStreaming && prevPart?.text === chunk)
+              ? prevPart.markdown
+              : parseMarkdown(chunk, { streaming: isLastStreaming, formulasBefore: formulaCount });
+            for (let b = 0; b < markdown.length; b++) {
+              if (markdown[b].equationNumber !== undefined) {
+                formulaCount = Math.max(formulaCount, markdown[b].equationNumber ?? 0);
+              }
+            }
+            parts.push({ text: chunk, markdown });
+          }
+          reply = { text: entry.text, parts };
+        }
         replies.set(id, reply);
         for (let index = 0; index < reply.parts.length; index++) {
           const rowId = index === 0 ? id : `${id}#${index + 1}`;
@@ -79,11 +194,25 @@ export class ConversationRows {
       } else {
         if (entry.kind === 'compaction' && rows[rows.length - 1]?.entries[0].kind === 'compaction') rows.pop();
         let markdown: MarkdownBlock[] | undefined;
-        if (entry.kind === 'user') {
+        if (entry.kind === 'user' || entry.kind === 'session_message') {
           const prior = this.previous.get(id);
           markdown = prior?.entries[0] === entry ? prior.markdown : parseMarkdown(stripBotContextPreamble(entry.text ?? ''));
         }
         rows.push({ id, work: false, entries: [entry], markdown });
+      }
+    }
+    return rows;
+  }
+
+  build(entries: ThreadEntry[], lastTurnRunState: TurnRunState = 'idle'): ConversationRow[] {
+    const rows: ConversationRow[] = [];
+    const replies = new Map<string, ParsedReply>();
+    const turns = this.splitTurns(entries);
+    for (let t = 0; t < turns.length; t++) {
+      const state: TurnRunState = t === turns.length - 1 ? lastTurnRunState : 'idle';
+      const turnRows = this.buildTurnRows(turns[t], state, replies);
+      for (let r = 0; r < turnRows.length; r++) {
+        rows.push(turnRows[r]);
       }
     }
     const previous = new Map<string, ConversationRow>();
@@ -95,7 +224,16 @@ export class ConversationRows {
         row.revision = ++this.revision;
         continue;
       }
-      if (row.entries.length === old.entries.length &&
+      const sameChanges = (row.fileChanges === undefined && old.fileChanges === undefined) ||
+        (row.fileChanges !== undefined && old.fileChanges !== undefined &&
+          row.fileChanges.length === old.fileChanges.length &&
+          row.fileChanges.every((fc: FileChange, idx: number): boolean =>
+            fc.path === old.fileChanges![idx].path &&
+            fc.added === old.fileChanges![idx].added &&
+            fc.removed === old.fileChanges![idx].removed &&
+            fc.edits.length === old.fileChanges![idx].edits.length));
+      if (sameChanges && row.turnDurationMs === old.turnDurationMs &&
+        row.entries.length === old.entries.length &&
         row.entries.every((entry: ThreadEntry, index: number): boolean => entry === old.entries[index])) {
         row.revision = old.revision;
         continue;

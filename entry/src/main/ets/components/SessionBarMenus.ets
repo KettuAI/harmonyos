@@ -31,6 +31,7 @@ import {
   subSessionListOf,
 } from '@kettu/kit';
 import type { PanelChangesBadge, PanelSubSessionsBadge } from '@kettu/kit';
+import type { LiveAgent } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
@@ -140,6 +141,7 @@ export struct SessionBarMenuLayer {
   @Prop hostSessions: SessionSummary[] = [];
   @Prop parentSession: SessionSummary | undefined = undefined;
   @Prop agentDisplayName: string = '';
+  @Prop hostAgents: LiveAgent[] = [];
   @Prop viewers: SessionViewer[] = [];
   @Prop gitStatus: GitPanelStatus | undefined = undefined;
   @Prop sessionArtifactsCount: number = 0;
@@ -155,6 +157,7 @@ export struct SessionBarMenuLayer {
   @Prop textSizeIndex: number = 2;
   @Prop isDark: boolean = false;
   @State private showingPullRequests: boolean = false;
+  @State private showingSwitchAgents: boolean = false;
   @State private overlayWidth: number = 390;
   @State private overlayHeight: number = 800;
 
@@ -180,9 +183,16 @@ export struct SessionBarMenuLayer {
   onOpenBotChat: (botId: string) => void = () => {};
   onDetachBotSession: () => void = () => {};
   onOpenParentSession: (fullSessionId: string) => void = () => {};
+  onSwitchAgent: (agentId: string) => void = () => {};
 
   resetSubLevel(): void {
     this.showingPullRequests = false;
+    this.showingSwitchAgents = false;
+  }
+
+  private switchableAgents(): LiveAgent[] {
+    const current = this.headerAgentId();
+    return this.hostAgents.filter((a: LiveAgent): boolean => a.id !== current);
   }
 
   private maxCardHeight(): number {
@@ -564,6 +574,8 @@ export struct SessionBarMenuLayer {
       Column() {
         if (this.showingPullRequests) {
         this.PullRequestsSubMenu();
+      } else if (this.showingSwitchAgents) {
+        this.SwitchAgentsSubMenu();
       } else {
         Scroll() {
           Column() {
@@ -772,6 +784,17 @@ export struct SessionBarMenuLayer {
                 },
               });
             }
+            if (!this.isSubAgent() && !this.isStep() && !this.isRunningNow() && this.switchableAgents().length > 0) {
+              GlassMenuRow({
+                icon: 'swap',
+                label: sessionStrings(this.strings.language).switchAgentAction,
+                showChevron: true,
+                isDark: this.isDark,
+                palette: this.palette,
+                textSizeIndex: this.textSizeIndex,
+                onPress: (): void => { this.showingSwitchAgents = true; },
+              });
+            }
             if (this.isRunningNow()) {
               GlassMenuRow({
                 icon: 'stop',
@@ -874,6 +897,41 @@ export struct SessionBarMenuLayer {
     .shadow(this.cardShadow())
     .clip(true)
     .onClick((): void => {});
+  }
+
+  @Builder
+  private SwitchAgentsSubMenu() {
+    Column() {
+      Row({ space: 8 }) {
+        KettuIcon({ icon: 'back', iconSize: 16, tint: this.palette.ink2 });
+        Text(sessionStrings(this.strings.language).switchAgentAction)
+          .fontSize(scaledFont(15, this.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink)
+          .layoutWeight(1);
+      }
+      .width('100%')
+      .padding({ left: 10, right: 12, top: 8, bottom: 8 })
+      .onClick((): void => { this.showingSwitchAgents = false; });
+
+      GlassMenuRule({ palette: this.palette, isDark: this.isDark });
+
+      ForEach(this.switchableAgents(), (agent: LiveAgent) => {
+        GlassMenuRow({
+          icon: 'bot',
+          label: agent.name,
+          isDark: this.isDark,
+          palette: this.palette,
+          textSizeIndex: this.textSizeIndex,
+          onPress: (): void => {
+            this.onClose();
+            this.onSwitchAgent(agent.id);
+          },
+        });
+      }, (agent: LiveAgent): string => agent.id);
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start);
   }
 
   @Builder

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  refreshUsageLimits, UsageLimitsResetRequest, usageLimitsBalanceOnly, usageLimitsCards,
-  usageLimitsFullest, usageLimitsWide, usageLimitsWindows,
+  formattedPlanPercent, refreshUsageLimits, resolvePlanLimitDisplayMode, shownPlanPercent, shownPlanShare,
+  UsageLimitsResetRequest, usageLimitsBalanceOnly, usageLimitsCards, usageLimitsFullest, usageLimitsHolding,
+  usageLimitsMatchingScope, usageLimitsWide, usageLimitsWindows,
 } from '../main/ets/state/UsageLimitsModel.ts';
 import { usageLimitsFullestLine } from '../main/ets/state/UsageLimitsFormat.ts';
 
@@ -87,4 +88,62 @@ test('retry after a lost spend response keeps the credit and UUID and prevents d
   assert.equal(await request.spend(target, async (...args) => { calls.push(args); return 'reset'; }), 'reset');
   assert.equal(await request.spend(target, () => assert.fail('second successful send')), 'pending');
   assert.deepEqual(calls, [0, 1].map(() => ['Work', 'codex~work', 'credit', 'dfa62fd3-2e3c-4e55-bace-bf83dcedb7ab']));
+});
+
+test('PlanLimitDisplayMode converts used/left percentages and shares cleanly', () => {
+  assert.equal(resolvePlanLimitDisplayMode(undefined), 'used');
+  assert.equal(resolvePlanLimitDisplayMode('left'), 'left');
+  assert.equal(shownPlanPercent(72, 'used'), 72);
+  assert.equal(shownPlanPercent(72, 'left'), 28);
+  assert.equal(shownPlanPercent(40, 'left', true), 0);
+  assert.equal(shownPlanShare(75, 'left'), 0.25);
+  assert.equal(formattedPlanPercent(72, 'left'), '28%');
+  const agent = codex({ limits: [limit('weekly', 72, now)] });
+  const { cards } = usageLimitsCards([host('Home', [agent])]);
+  assert.equal(usageLimitsFullestLine(usageLimitsFullest(cards, now), 'en', 'left'), 'ChatGPT Plus has 28% left of its week');
+  assert.equal(usageLimitsFullestLine(usageLimitsFullest(cards, now), 'zh-CN', 'left'), 'ChatGPT Plus 剩余每周限额的 28%');
+});
+
+test('desktop model-pool matching matches explicit models, orchestrator codenames, and never crosses disjoint families', () => {
+  const geminiPool = limit('pool_gemini_five_hour', 25, now, {
+    label: '5-hour · Gemini Models',
+    models: ['gemini-2.5-pro', 'gemini-3.0-flash'],
+  });
+  const claudeGptPool = limit('pool_claude_gpt_five_hour', 95, now, {
+    label: '5-hour · Claude and GPT Models',
+    models: ['claude-sonnet-4', 'gpt-5'],
+  });
+  assert.equal(usageLimitsMatchingScope(geminiPool), 'Gemini Models');
+  assert.equal(usageLimitsMatchingScope(claudeGptPool), 'Claude and GPT Models');
+  assert.equal(usageLimitsMatchingScope(limit('five_hour', 10, now, { label: '5-hour' })), null);
+
+  const modelOption = (value, choices) => ({ value, choices });
+  const choices = [
+    { value: 'gemini-3-flash-high', name: 'Gemini 3.0 Flash (High)', modelId: 'gemini-3.0-flash' },
+    { value: 'orchestrator-neon', name: 'Orchestrator Neon' },
+    { value: 'claude-opus-4', name: 'Claude Opus 4' },
+    { value: 'gpt-5-codex', name: 'GPT-5 Codex' },
+  ];
+
+  // Exact model match with version normalization (3.0 -> 3) & effort suffix stripping.
+  assert.deepEqual(
+    usageLimitsHolding([geminiPool, claudeGptPool], modelOption('gemini-3-flash-high', choices)).map(l => l.window),
+    ['pool_gemini_five_hour'],
+  );
+  // Orchestrator codename maps to Gemini family pool, never Claude/GPT pool.
+  assert.deepEqual(
+    usageLimitsHolding([geminiPool, claudeGptPool], modelOption('orchestrator-neon', choices)).map(l => l.window),
+    ['pool_gemini_five_hour'],
+  );
+  // Claude Opus matches Claude & GPT family pool and excludes Gemini pool.
+  assert.deepEqual(
+    usageLimitsHolding([geminiPool, claudeGptPool], modelOption('claude-opus-4', choices)).map(l => l.window),
+    ['pool_claude_gpt_five_hour'],
+  );
+  // Disjoint family never falls back to another family's grouped pool.
+  const onlyGemini = [geminiPool];
+  assert.deepEqual(
+    usageLimitsHolding(onlyGemini, modelOption('claude-opus-4', choices)),
+    [],
+  );
 });

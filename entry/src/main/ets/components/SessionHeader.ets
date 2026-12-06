@@ -2,7 +2,7 @@
 // liquid-glass back and panel buttons, centered title with chevron badge and inline rename input,
 // branch / pull request / viewer count subtitle, and liquid-glass find-in-session bar.
 
-import type { HostSignal, HostSummary, PullRequestRef, SessionSummary } from '@kettu/kit';
+import type { HostSignal, HostSummary, ProjectIcon, PullRequestRef, SessionSummary } from '@kettu/kit';
 import { pullRequestIcon, subagentDisplayTitle } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
@@ -10,6 +10,7 @@ import { sessionStrings } from '../theme/SessionStrings';
 import { scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { ConnectionMark, signalColor } from './ConnectionMark';
+import { ProjectIconMark } from './ProjectIconMark';
 import { prStateColor } from './SessionBarMenus';
 
 function headerGlassOptions(isDark: boolean, fallback: string): BackgroundBlurStyleOptions {
@@ -34,6 +35,9 @@ export struct SessionHeader {
   @Prop isSubAgent: boolean = false;
   @Prop parentTitle: string = '';
   @Prop openOn: number = 1;
+  @Prop waitingElsewhere: number = 0;
+  @Prop projectIcon: ProjectIcon | undefined = undefined;
+  @Prop projectRepo: boolean = false;
   @Prop panelHasNew: boolean = false;
   @Prop renaming: boolean = false;
   @Prop renameDraft: string = '';
@@ -113,6 +117,19 @@ export struct SessionHeader {
     return this.session?.pr;
   }
 
+  private fallbackProject(): string {
+    if (this.session === undefined || this.session.scratch === true) return '';
+    return this.session.projectName.trim();
+  }
+
+  private fallbackHost(): string {
+    return this.session?.hostName ?? this.host?.name ?? '';
+  }
+
+  private waitingBadgeText(): string {
+    return this.waitingElsewhere > 99 ? '99+' : String(this.waitingElsewhere);
+  }
+
   private glassBorder(): string {
     return this.isDark ? '#30FFFFFF' : this.palette.line;
   }
@@ -131,21 +148,40 @@ export struct SessionHeader {
     Column({ space: 4 }) {
       Row({ space: 6 }) {
         if (this.showBack) {
-          Stack({ alignContent: Alignment.Center }) {
-            Column()
-              .width('100%')
-              .height('100%')
-              .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, headerGlassOptions(this.isDark, this.palette.subtle));
-            if (this.isDark) {
-              Column().width('100%').height('100%').backgroundColor('#14FFFFFF');
+          Stack({ alignContent: Alignment.TopEnd }) {
+            Stack({ alignContent: Alignment.Center }) {
+              Column()
+                .width('100%')
+                .height('100%')
+                .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, headerGlassOptions(this.isDark, this.palette.subtle));
+              if (this.isDark) {
+                Column().width('100%').height('100%').backgroundColor('#14FFFFFF');
+              }
+              KettuIcon({ icon: 'back', iconSize: 22, tint: this.palette.ink });
             }
-            KettuIcon({ icon: 'back', iconSize: 22, tint: this.palette.ink });
+            .width(40)
+            .height(40)
+            .borderRadius(20)
+            .clip(true)
+            .border({ width: 0.5, color: this.glassBorder() });
+
+            if (this.waitingElsewhere > 0) {
+              Text(this.waitingBadgeText())
+                .fontSize(10.5)
+                .fontWeight(FontWeight.Bold)
+                .fontColor('#FFFFFF')
+                .textAlign(TextAlign.Center)
+                .height(18)
+                .constraintSize({ minWidth: 18 })
+                .padding({ left: 5, right: 5 })
+                .borderRadius(9)
+                .backgroundColor(this.palette.attDot)
+                .border({ width: 2, color: this.palette.app })
+                .offset({ x: 5, y: -4 });
+            }
           }
           .width(40)
           .height(40)
-          .borderRadius(20)
-          .clip(true)
-          .border({ width: 0.5, color: this.glassBorder() })
           .accessibilityText(this.strings.back)
           .onClick((): void => this.onBack());
         } else {
@@ -224,7 +260,7 @@ export struct SessionHeader {
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
                 .constraintSize({ maxWidth: '100%' })
                 .onClick((): void => this.onToggleSessionMenu());
-            } else if (this.branchText().length > 0 || this.prRef() !== undefined || this.openOn > 1) {
+            } else if (this.branchText().length > 0 || this.prRef() !== undefined) {
               Row({ space: 5 }) {
                 if (this.branchText().length > 0) {
                   Row({ space: 4 }) {
@@ -262,7 +298,59 @@ export struct SessionHeader {
                   .onClick((): void => this.onToggleSessionMenu());
                 }
                 if (this.openOn > 1) {
-                  if (this.branchText().length > 0 || this.prRef() !== undefined) {
+                  Text('·')
+                    .fontSize(scaledFont(12, this.textSizeIndex))
+                    .fontColor(this.palette.ink3)
+                    .opacity(0.5);
+                  Row({ space: 3 }) {
+                    KettuIcon({ icon: 'eye', iconSize: 12, tint: this.palette.ink3 });
+                    Text(`${this.openOn}`)
+                      .fontSize(scaledFont(12, this.textSizeIndex))
+                      .fontColor(this.palette.ink3);
+                  }
+                  .alignItems(VerticalAlign.Center)
+                  .padding({ left: 3, right: 3, top: 2, bottom: 2 })
+                  .onClick((): void => this.onToggleViewersMenu());
+                }
+              }
+              .justifyContent(FlexAlign.Center)
+              .alignItems(VerticalAlign.Center)
+              .constraintSize({ maxWidth: '100%' });
+            } else if (this.fallbackProject().length > 0 || this.fallbackHost().length > 0 || this.openOn > 1) {
+              Row({ space: 5 }) {
+                if (this.fallbackProject().length > 0 || this.fallbackHost().length > 0) {
+                  Row({ space: 4 }) {
+                    if (this.fallbackProject().length > 0) {
+                      ProjectIconMark({
+                        icon: this.projectIcon,
+                        markSize: 12,
+                        fallbackKind: 'line',
+                        repo: this.projectRepo,
+                        defaultIconTint: this.palette.ink3,
+                        palette: this.palette,
+                      });
+                    } else {
+                      KettuIcon({
+                        icon: 'computer',
+                        iconSize: 12,
+                        tint: this.palette.ink3,
+                      });
+                    }
+                    Text(this.fallbackProject().length > 0 && this.fallbackHost().length > 0
+                      ? `${this.fallbackProject()} · ${this.fallbackHost()}`
+                      : (this.fallbackProject().length > 0 ? this.fallbackProject() : this.fallbackHost()))
+                      .fontSize(scaledFont(12, this.textSizeIndex))
+                      .fontColor(this.palette.ink3)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .flexShrink(1);
+                  }
+                  .alignItems(VerticalAlign.Center)
+                  .flexShrink(1)
+                  .onClick((): void => this.onToggleSessionMenu());
+                }
+                if (this.openOn > 1) {
+                  if (this.fallbackProject().length > 0 || this.fallbackHost().length > 0) {
                     Text('·')
                       .fontSize(scaledFont(12, this.textSizeIndex))
                       .fontColor(this.palette.ink3)

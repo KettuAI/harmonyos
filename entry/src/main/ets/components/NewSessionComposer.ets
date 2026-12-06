@@ -5,7 +5,7 @@
 // computer and project menus in cards right at their buttons, as on iOS.
 
 import { camera } from '@kit.CameraKit';
-import type { ConfigChoice, SessionCommand, SessionConfig } from '@kettu/kit';
+import type { BotGrantLevel, ConfigChoice, SessionCommand, SessionConfig } from '@kettu/kit';
 import { activeSpeed, isBooleanOption, shownEffortName, ultracodeOn } from '@kettu/kit';
 import type { HostSummary } from '@kettu/kit';
 import type { LiveAgent, LiveProject } from '../state/LiveSessions';
@@ -16,7 +16,9 @@ import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
-import { DashedFolder, OnlineMark, ProjectFolderMark, TrayItem } from './ComposerParts';
+import { TurnDots } from './TurnDots';
+import { DashedFolder, OnlineMark, TrayItem } from './ComposerParts';
+import { ProjectIconMark } from './ProjectIconMark';
 import { isFullAccessMode, ModeMenuCard, modeIconOf } from './ModeMenuCard';
 import { ModelMenuCard } from './ModelMenuCard';
 import type { MenuStrings } from './ModelMenuCard';
@@ -42,10 +44,7 @@ struct SendFace {
   build() {
     Stack({ alignContent: Alignment.Center }) {
       if (this.starting) {
-        LoadingProgress()
-          .width(18)
-          .height(18)
-          .color(this.palette.ink3);
+        TurnDots({ phase: 'chase', color: this.palette.ink3, dotGridSize: 16 });
       } else {
         KettuIcon({ icon: 'send-up', iconSize: 17, tint: this.ready ? this.palette.primaryInk : this.palette.threadFaint });
       }
@@ -77,10 +76,17 @@ export struct NewSessionComposer {
   @Prop config: SessionConfig[] = [];
   @Prop starting: boolean = false;
   @Prop openCard: ComposerCardKind = 'none';
+  @Prop worktreeLabel: string = '';
+  @Prop worktreeActive: boolean = false;
+  @Prop canPickWorktree: boolean = false;
+  @Prop workflowName: string = '';
+  @Prop hasWorkflows: boolean = false;
   onText: (text: string) => void = () => {};
   onRemoveAttachment: (key: string) => void = () => {};
   onSend: () => void = () => {};
   onCardToggle: (kind: ComposerCardKind) => void = () => {};
+  onTapWorktree: () => void = () => {};
+  onTapWorkflow: () => void = () => {};
   onGeometry: (geometry: ComposerGeometry) => void = () => {};
   private controlsY: number = 0;
   private trayItemY: number = 0;
@@ -123,9 +129,41 @@ export struct NewSessionComposer {
           .onChange((value: string): void => this.onText(value));
         Row({ space: 4 }) {
           this.AttachButton();
-          this.ModeChip();
+          if (this.workflowName.length > 0) {
+            Row({ space: 5 }) {
+              KettuIcon({ icon: 'flowchart', iconSize: 13, tint: this.palette.fox });
+              Text(this.workflowName)
+                .fontSize(scaledFont(13, this.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.fox)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .constraintSize({ maxWidth: 130 });
+              KettuIcon({ icon: 'chevron-down', iconSize: 11, tint: this.palette.fox });
+            }
+            .height(30)
+            .padding({ left: 9, right: 8 })
+            .borderRadius(15)
+            .backgroundColor(this.palette.attTint)
+            .alignItems(VerticalAlign.Center)
+            .onClick((): void => this.onTapWorkflow());
+          } else {
+            this.ModeChip();
+            if (this.hasWorkflows) {
+              Stack({ alignContent: Alignment.Center }) {
+                KettuIcon({ icon: 'flowchart', iconSize: 15, tint: this.palette.threadMuted });
+              }
+              .width(30)
+              .height(30)
+              .borderRadius(15)
+              .backgroundColor(this.palette.subtle)
+              .onClick((): void => this.onTapWorkflow());
+            }
+          }
           Row() {
-            this.ModelChip();
+            if (this.workflowName.length === 0) {
+              this.ModelChip();
+            }
           }
           .layoutWeight(1)
           .justifyContent(FlexAlign.End);
@@ -171,7 +209,15 @@ export struct NewSessionComposer {
           this.measure();
         });
         Row({ space: 6 }) {
-          ProjectFolderMark({ markSize: 15 });
+          ProjectIconMark({
+            icon: this.noProject || this.project === undefined ? undefined : this.project.icon,
+            markSize: 15,
+            fallbackKind: this.noProject || this.project === undefined ? 'dashed' : 'folder',
+            repo: this.project !== undefined && (this.project.isRepository === true ||
+              (this.project.repositories !== undefined && this.project.repositories.length > 0)),
+            defaultIconTint: this.palette.ink3,
+            palette: this.palette,
+          });
           Text(this.noProject || this.project === undefined ? this.strings.nsNoProject : this.project.name)
             .fontSize(scaledFont(12.5, this.textSizeIndex))
             .fontWeight(FontWeight.Medium)
@@ -185,14 +231,31 @@ export struct NewSessionComposer {
         .onClick((): void => {
           if (this.host !== undefined) this.onCardToggle('project');
         });
-        Row({ space: 6 }) {
-          KettuIcon({ icon: 'branch', iconSize: 13, tint: this.palette.ink3 });
-          Text(this.strings.nsLocal)
+        Row({ space: 5 }) {
+          KettuIcon({
+            icon: 'branch',
+            iconSize: 13,
+            tint: this.worktreeActive ? this.palette.control : this.palette.ink3,
+          });
+          Text(this.worktreeLabel.length > 0 ? this.worktreeLabel : this.strings.nsLocal)
             .fontSize(scaledFont(12.5, this.textSizeIndex))
             .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink2)
-            .maxLines(1);
+            .fontColor(this.worktreeActive ? this.palette.control : this.palette.ink2)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .constraintSize({ maxWidth: 108 });
+          if (this.canPickWorktree) {
+            KettuIcon({
+              icon: 'chevron-down',
+              iconSize: 11,
+              tint: this.worktreeActive ? this.palette.control : this.palette.faint,
+            });
+          }
         }
+        .opacity(this.canPickWorktree ? 1 : 0.65)
+        .onClick((): void => {
+          if (this.canPickWorktree) this.onTapWorktree();
+        });
       }
       .width('100%')
       .constraintSize({ minHeight: 34 })
@@ -365,6 +428,10 @@ export struct ComposerMenuLayer {
   @Prop config: SessionConfig[] = [];
   @Prop commands: SessionCommand[] = [];
   @Prop canAttach: boolean = false;
+  @Prop botChatCeiling: BotGrantLevel | '' = '';
+  @Prop modeFooterNote: string = '';
+  @Prop modeFooterActionTitle: string = '';
+  onModeFooterAction: () => void = () => {};
   onPick: (id: string, value: string | boolean) => void = () => {};
   onChooseHost: (hostId: string) => void = () => {};
   @Prop canBrowse: boolean = false;
@@ -454,6 +521,14 @@ export struct ComposerMenuLayer {
             textSizeIndex: this.textSizeIndex,
             cardMaxHeight: this.menuRoom(this.modeBottomMargin()) - 12,
             heading: this.strings.nsPermissionMode,
+            botAgentId: this.agentId,
+            botChatCeiling: this.botChatCeiling,
+            footerNote: this.modeFooterNote,
+            footerActionTitle: this.modeFooterActionTitle,
+            onFooterAction: (): void => {
+              this.onClose();
+              this.onModeFooterAction();
+            },
             onPick: (value: string): void => {
               const option = this.modeOption();
               if (option !== undefined) this.onPick(option.id, value);
@@ -739,8 +814,17 @@ export struct ComposerMenuLayer {
         DashedFolder({ markSize: 18, tint: this.palette.iconInk })
           .width(20);
       } else {
-        KettuIcon({ icon: 'folder', iconSize: 18, tint: this.palette.control })
-          .width(20);
+        Stack({ alignContent: Alignment.Center }) {
+          ProjectIconMark({
+            icon: project.icon,
+            markSize: 18,
+            fallbackKind: 'folder',
+            repo: project.isRepository === true || (project.repositories !== undefined && project.repositories.length > 0),
+            defaultIconTint: this.palette.control,
+            palette: this.palette,
+          });
+        }
+        .width(20);
       }
       Text(project === null ? this.strings.nsNoProject : project.name)
         .fontSize(scaledFont(16, this.textSizeIndex))

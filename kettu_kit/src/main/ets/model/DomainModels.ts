@@ -4,6 +4,16 @@ import type { HostSignal } from '../protocol/HostLink';
 import type { HostRelayRoutePreference } from '../protocol/ProtocolTypes';
 import type { BotChangeEntry, BotDispatchEntry, BotHandoffEntry, BotSessionRef } from './BotModels';
 import type {
+  BotChannelReplyEntry,
+  BotDeliveryEntry,
+  BotEventEntry,
+  BotNoticeEntry,
+  BotReceiptEntry,
+  BotSshAccessEntry,
+  BotTargetAccessEntry,
+  BotWorkRequestEntry,
+} from './BotModelsV2';
+import type {
   AnsweredField,
   AskedElicitation,
   ControlAskEntry,
@@ -24,7 +34,10 @@ import type {
   SettingsChangeEntry,
   SurfaceAccessEntry,
 } from './ThreadRequestModels';
-import type { PullRequestRef, SessionTaskRef } from './WorkflowModels';
+import type { PullRequestRef, SessionTaskRef, TaskDeliveryEntry } from './WorkflowModels';
+import type { RoutineChangeEntry, RoutineRef } from './RoutineModels';
+import type { SshAccessEntry, SshAlertEntry, SshExecEntry } from './SshSessionModels';
+import type { ProjectIcon } from './ProjectIcon';
 
 export type HostConnectionKind = 'direct' | 'relay' | 'offline';
 export type HostPlatform = 'darwin' | 'linux' | 'win32';
@@ -51,7 +64,141 @@ export interface HostSummary {
   memoryPercent?: number;
   terminalAllowed?: boolean;
   pushSupported?: boolean;
+  loadSupported?: boolean;
+  cloudEnabled?: boolean;
   pairedAt: number;
+}
+
+export interface AgentCapabilities {
+  reports?: boolean;
+  listSessions?: boolean;
+  rewind?: boolean;
+  rewindFiles?: boolean;
+  steering?: boolean;
+  forkSession?: boolean;
+  forkAtMessage?: boolean;
+  mcpHttp?: boolean;
+}
+
+export interface PlanProgressStep {
+  index: number;
+  text: string;
+}
+
+export interface PlanProgress {
+  done: number;
+  total: number;
+  current?: PlanProgressStep;
+  lastCompleted?: PlanProgressStep;
+}
+
+export interface LastTurnLimit {
+  window: string;
+  label: string;
+  account: string;
+  resetsAt?: number;
+}
+
+export interface LastTurnInfo {
+  reason: string;
+  endedAt: number;
+  workedMs?: number;
+  changedFiles?: number;
+  summary?: string;
+  exitCode?: number;
+  error?: string;
+  limit?: LastTurnLimit;
+}
+
+export type SessionSort = 'activity' | 'created' | 'name' | 'custom' | 'pin';
+
+export type SessionSortGroupKind = 'project' | 'no_project' | 'pinned';
+
+export interface SessionSortGroup {
+  kind: SessionSortGroupKind;
+  projectPath?: string;
+}
+
+export interface ProjectRepository {
+  path: string;
+  name: string;
+  source: string;
+  git: boolean;
+  missing?: boolean;
+}
+
+export interface Project {
+  path: string;
+  name: string;
+  customName?: boolean;
+  icon?: ProjectIcon;
+  folders?: string[];
+  missing: boolean;
+  lastOpenedAt: number;
+  pinnedAt?: number;
+  archivedAt?: number;
+  order?: number;
+  movable: boolean;
+  sessionSort?: SessionSort;
+  sessionOrder?: string[];
+  repositories?: ProjectRepository[];
+  isRepository: boolean;
+}
+
+export interface NoProject {
+  pinnedAt?: number;
+  sessionSort?: SessionSort;
+  sessionOrder?: string[];
+  pinnedSessionSort?: SessionSort;
+  pinnedSessionOrder?: string[];
+  pinnedProjectOrder?: string[];
+}
+
+export const DEFAULT_WORKTREE_BRANCH_TEMPLATE: string = 'kettu/{slug}';
+
+export interface ProjectWorktreeSettings {
+  branchTemplate: string;
+  copy: string[];
+  setup: string | null;
+  waitForSetup: boolean;
+}
+
+export interface ImportableSession {
+  acpSessionId: string;
+  title?: string;
+  updatedAt?: string;
+  updatedTime?: number;
+  imported: boolean;
+  cache?: SessionPromptCache;
+  held?: boolean;
+}
+
+export interface ImportableSessions {
+  sessions: ImportableSession[];
+  nextCursor?: string;
+}
+
+export interface RunningWork {
+  sessionId: string;
+  agentId: string;
+  title?: string;
+  turn: boolean;
+  waiting: number;
+  commands: string[];
+  tasks: string[];
+  subagents: string[];
+  scheduled: number;
+  unnamed: boolean;
+}
+
+export interface GitHubStarState {
+  gh?: boolean;
+  ghInstalled?: boolean;
+  ghAccount?: string;
+  starred?: boolean;
+  dismissed?: boolean;
+  opened?: boolean;
+  checkedAt?: number;
 }
 
 export type SessionPhase = 'needs_you' | 'running' | 'idle' | 'error';
@@ -180,6 +327,7 @@ export interface GitPanelStatus {
   projectPath: string;
   hasRepo: boolean;
   branch?: string;
+  headOid?: string;
   changeCount: number;
   changes: GitPanelChanges;
 }
@@ -224,10 +372,14 @@ export interface SessionSummary {
   description?: string;
   subagentCanCancel?: boolean;
   task?: SessionTaskRef;
+  routine?: RoutineRef;
   pr?: PullRequestRef;
   lastTurnReason?: string;
+  lastTurn?: LastTurnInfo;
+  plan?: PlanProgress;
   bot?: BotSessionRef;
   archivedAt?: number;
+  mcpChanged?: string[];
 }
 
 export type DiffLineKind = 'context' | 'add' | 'remove' | 'hunk';
@@ -329,6 +481,25 @@ export interface AgentQuestion extends QuestionPrompt {
 export type ToolStatus = 'running' | 'pending' | 'done' | 'error' | 'cancelled';
 export type ToolKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'think' | 'fetch' | 'other';
 
+export interface ImageBlobRef {
+  hash: string;
+  mimeType: string;
+}
+
+export interface ToolInputDigest {
+  size: number;
+  lines: number;
+}
+
+export interface ToolContentDigest {
+  of: 'markdown' | 'diff' | 'other';
+  size: number;
+  lines?: number;
+  path?: string;
+  added?: number;
+  removed?: number;
+}
+
 export interface ToolStep {
   id: string;
   name: string;
@@ -337,18 +508,130 @@ export interface ToolStep {
   category?: ToolKind;
   target?: string;
   rawInput?: string;
+  rawInputDigest?: ToolInputDigest;
+  contentDigests?: ToolContentDigest[];
+  digested?: boolean;
   durationMs?: number;
   output?: string;
   diff?: DiffFile;
   diffs?: DiffFile[];
   images?: string[];
+  imageBlobs?: ImageBlobRef[];
+  carriedRefs?: CarriedContentRef[];
+  locations?: string[];
+  digestedDiffPaths?: string[];
+}
+
+export interface TakeoverEntry {
+  id: string;
+  agentId: string;
+  turns: number;
+  omitted?: number;
+  carried?: string;
+  summarize?: boolean;
+}
+
+export interface FileChangeEdit {
+  oldText?: string;
+  newText: string;
+}
+
+export interface FileChange {
+  path: string;
+  edits: FileChangeEdit[];
+  added: number;
+  removed: number;
+  digested: string[];
+}
+
+export interface SessionRewound {
+  turns: number;
+  entryId?: string;
+}
+
+export interface OutlineEntry {
+  id: string;
+  pos?: number;
+  text: string;
+  at?: number;
+  title?: string;
+}
+
+export interface ContentRefItem {
+  kind: 'terminal' | 'device' | 'page' | 'plugin';
+  id: string;
+  name: string;
+  token: string;
+  pluginId?: string;
+  source?: string;
+  word?: string;
+}
+
+export type CarriedContentRefKind =
+  | 'image'
+  | 'audio'
+  | 'video'
+  | 'link'
+  | 'terminal'
+  | 'device'
+  | 'page'
+  | 'plugin'
+  | 'unsupported';
+
+export interface CarriedContentRef {
+  kind: CarriedContentRefKind;
+  key: string;
+  mimeType?: string;
+  data?: string;
+  blob?: string;
+  size?: number;
+  name?: string;
+  uri?: string;
+  id?: string;
+  label?: string;
+  pluginId?: string;
+  source?: string;
+  word?: string;
+}
+
+export type ArtifactEntryAction = 'create' | 'update' | 'restore' | 'delete';
+
+export interface ArtifactThreadEntry {
+  artifactId: string;
+  title: string;
+  action: ArtifactEntryAction;
+  version?: number;
+  writes: number;
+}
+
+export interface GitEntryCommit {
+  oid: string;
+  subject: string;
+}
+
+export interface GitThreadEntry {
+  event: string;
+  commits?: GitEntryCommit[];
+  more?: number;
+  upstream?: string;
+  count?: number;
+  branch?: string;
+  url?: string;
+}
+
+export interface FromSessionEnd {
+  agent: string;
+  stopReason?: string;
 }
 
 export type ThreadEntryKind = 'user' | 'assistant' | 'thought' | 'tool' | 'permission' | 'question' | 'elicitation' | 'plan' |
   'notice' | 'compaction' | 'turn_end' | 'subagent' | 'memory' | 'device_access' | 'project_mcp' | 'project_hooks' |
   'mcp_change' | 'host_request' | 'control_ask' | 'control_note' | 'settings_change' | 'surface_access' |
-  'problem_report' | 'market_publish' | 'plugin_denial' | 'genui' |
-  'bot_dispatch' | 'bot_handoff' | 'bot_change' | 'unsupported';
+  'problem_report' | 'market_publish' | 'plugin_denial' | 'genui' | 'takeover' | 'diff' | 'changes' |
+  'artifact' | 'git' | 'session_message' | 'ref' |
+  'bot_dispatch' | 'bot_handoff' | 'bot_change' | 'bot_receipt' | 'bot_delivery' | 'bot_notice' | 'bot_event' |
+  'bot_target_access' | 'bot_ssh_access' | 'bot_channel_reply' | 'bot_work_request' | 'routine_change' | 'task_delivery' |
+  'ssh_access' | 'ssh_exec' | 'ssh_alert' | 'unsupported';
 
 export interface PlanStep {
   title: string;
@@ -382,10 +665,22 @@ export interface ThreadEntry {
   text?: string;
   streaming?: boolean;
   steered?: boolean;
+  fromSessionId?: string;
+  fromSessionTitle?: string;
+  fromSessionReport?: boolean;
+  fromSessionEnded?: FromSessionEnd;
+  approval?: boolean;
+  kettu?: boolean;
   durationMs?: number;
+  turnUsed?: number;
   severity?: 'info' | 'warning' | 'error';
   images?: string[];
+  imageBlobs?: ImageBlobRef[];
   attachments?: AttachmentRecord[];
+  refs?: ContentRefItem[];
+  carriedRefs?: CarriedContentRef[];
+  artifactEntry?: ArtifactThreadEntry;
+  gitEntry?: GitThreadEntry;
   stopReason?: string;
   questionResults?: QuestionResult[];
   tool?: ToolStep;
@@ -412,14 +707,39 @@ export interface ThreadEntry {
   botDispatch?: BotDispatchEntry;
   botHandoff?: BotHandoffEntry;
   botChange?: BotChangeEntry;
+  botReceipt?: BotReceiptEntry;
+  botDelivery?: BotDeliveryEntry;
+  botNotice?: BotNoticeEntry;
+  botEvent?: BotEventEntry;
+  botTargetAccess?: BotTargetAccessEntry;
+  botSshAccess?: BotSshAccessEntry;
+  botChannelReply?: BotChannelReplyEntry;
+  botWorkRequest?: BotWorkRequestEntry;
+  routineChange?: RoutineChangeEntry;
+  taskDelivery?: TaskDeliveryEntry;
+  sshAccess?: SshAccessEntry;
+  sshExec?: SshExecEntry;
+  sshAlert?: SshAlertEntry;
+  takeover?: TakeoverEntry;
+  diffFiles?: DiffFile[];
+  fileChanges?: FileChange[];
 }
 
 export interface QueuedMessage {
   id: string;
   text: string;
   attachments?: AttachmentRecord[];
+  refs?: ContentRefItem[];
   textOnly?: boolean;
   sendable?: boolean;
+  fromSessionId?: string;
+  fromSessionTitle?: string;
+  fromEnded?: boolean;
+  kettu?: boolean;
+  approval?: boolean;
+  deviceName?: string;
+  commentsCount?: number;
+  commentsText?: string;
 }
 
 export interface ConfigChoice {
@@ -427,6 +747,7 @@ export interface ConfigChoice {
   name: string;
   description?: string;
   group?: string;
+  modelId?: string;
 }
 
 export interface SessionConfig {
@@ -531,6 +852,9 @@ export interface SessionThread {
   queuedMessages: QueuedMessage[];
   suggestion?: string;
   status?: SessionStatus;
+  waitingBackground?: boolean;
+  noRewind?: boolean;
+  rewound?: SessionRewound;
   heldOutside?: boolean;
   origin?: SessionOrigin;
   parentId?: string;
@@ -582,7 +906,14 @@ export interface ArtifactSummary {
   kind: 'page' | 'document' | 'slides' | 'canvas';
   version: number;
   project: string;
+  scratch?: boolean;
   sessionId: string;
+  pages?: number;
+  size?: number;
   writing: boolean;
+  editing?: string[];
+  deletedAt?: number;
+  canvas?: boolean;
+  typeName?: string;
   updatedAt: number;
 }

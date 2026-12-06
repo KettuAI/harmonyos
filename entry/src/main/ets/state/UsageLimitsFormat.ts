@@ -1,5 +1,5 @@
-import { usageLimitsLength, usageLimitsScope } from './UsageLimitsModel';
-import type { UsageLimitsBalance, UsageLimitsFullest, UsageLimitsWindow } from './UsageLimitsModel';
+import { shownPlanPercent, usageLimitsLength, usageLimitsScope } from './UsageLimitsModel';
+import type { PlanLimitDisplayMode, UsageLimitsBalance, UsageLimitsFullest, UsageLimitsWindow } from './UsageLimitsModel';
 
 export function usageLimitsText(language: string, en: string, zh: string): string {
   return language === 'zh-CN' ? zh : en;
@@ -114,15 +114,26 @@ export function usageLimitsWindowName(limit: UsageLimitsWindow, language: string
   return limit.label;
 }
 
-export function usageLimitsFullestLine(fullest: UsageLimitsFullest | null, language: string): string {
+export function usageLimitsFullestLine(
+  fullest: UsageLimitsFullest | null,
+  language: string,
+  displayMode: PlanLimitDisplayMode = 'used',
+): string {
   if (fullest === null) return '';
-  const share = usageLimitsFullestShare(fullest, language);
+  const share = usageLimitsFullestShare(fullest, language, displayMode);
+  if (displayMode === 'left') {
+    return usageLimitsText(language, `${fullest.title} has ${share}`, `${fullest.title} 剩余${share}`);
+  }
   return usageLimitsText(language, `${fullest.title} is at ${share}`, `${fullest.title} 已用${share}`);
 }
 
-export function usageLimitsFullestShare(fullest: UsageLimitsFullest, language: string): string {
+export function usageLimitsFullestShare(
+  fullest: UsageLimitsFullest,
+  language: string,
+  displayMode: PlanLimitDisplayMode = 'used',
+): string {
   const limit = fullest.window.limit;
-  const percent = fullest.window.reached ? 100 : fullest.window.percent;
+  const percent = shownPlanPercent(fullest.window.percent, displayMode, fullest.window.reached);
   const scope = usageLimitsScope(limit);
   const name = usageLimitsWindowName(limit, language);
   if (language === 'zh-CN') return `${name}限额的 ${percent}%`;
@@ -132,7 +143,7 @@ export function usageLimitsFullestShare(fullest: UsageLimitsFullest, language: s
   else if (length === 18000000) period = scope === null ? '5 hours' : `${scope} 5 hours`;
   else if (limit.window === 'monthly') period = 'month';
   else if (limit.window === 'annual') period = 'year';
-  return `${percent}% of its ${period}`;
+  return displayMode === 'left' ? `${percent}% left of its ${period}` : `${percent}% of its ${period}`;
 }
 
 export function usageLimitsMoney(balance: UsageLimitsBalance, language: string): string {

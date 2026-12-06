@@ -4,7 +4,11 @@ import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
 import { ArtifactPreview } from '../components/ArtifactPreview';
+import { ArtifactViewerPage } from './ArtifactViewerPage';
+import { RecentlyDeletedArtifactsPage } from './RecentlyDeletedArtifactsPage';
 import { KettuIcon } from '../components/KettuIcon';
+import { ProjectIconMark } from '../components/ProjectIconMark';
+import { TurnDots } from '../components/TurnDots';
 import { agentMarkMedia } from '../components/AgentMark';
 
 const KINDS: string[] = ['all', 'document', 'slides', 'page', 'canvas'];
@@ -36,6 +40,8 @@ export struct ArtifactsTabView {
   @StorageLink('artifacts.opened') openTimes: string = '{}';
   @State private opened: Record<string, number> = {};
   @State private deleted: boolean = false;
+  @State private recentlyDeletedOpen: boolean = false;
+  @State private titleQuery: string = '';
   @State private viewing: boolean = false;
   @State private selected: ArtifactSummary | undefined = undefined;
   @State private renaming: boolean = false;
@@ -60,7 +66,9 @@ export struct ArtifactsTabView {
   }
   private recent(a: ArtifactSummary): number { return Math.max(a.updatedAt, this.opened[this.artifactKey(a)] ?? 0); }
   private groupedItems(): Group[] {
-    const items = this.scope().filter(a => (this.kind === 'all' || this.kind === a.kind) &&
+    const q = this.titleQuery.trim().toLowerCase();
+    const items = this.scope().filter((a: ArtifactSummary): boolean => (this.kind === 'all' || this.kind === a.kind) &&
+      (q.length === 0 || a.title.toLowerCase().includes(q)) &&
       (!this.agents.length || this.agents.includes(this.agent(a))) &&
       (!this.projects.length || this.projects.includes(this.project(a))));
     items.sort((a, b) => this.sortOrder === 'name' ? a.title.localeCompare(b.title) :
@@ -75,6 +83,7 @@ export struct ArtifactsTabView {
     return groups;
   }
   private sharedIcon(a: ArtifactSummary): string {
+    if (!this.store.isHostCloudEnabled(a.hostId)) return '';
     const mark = this.online(a) ? this.store.publishedArtifacts.get(a.hostId)?.find(m => m.id === a.id) : undefined;
     return mark ? mark.access === 'code' ? 'lock' : 'globe' : '';
   }
@@ -174,7 +183,7 @@ export struct ArtifactsTabView {
     .backgroundColor(this.palette.card).borderRadius(16).border({ width: 0.6, color: this.palette.line })
     .opacity(this.online(a) ? 1 : 0.55).enabled(this.online(a))
     .accessibilityGroup(true).accessibilityText(a.title + ', ' + this.label(a.kind) + ', v' + a.version)
-    .onClick(() => this.open(a)).bindContextMenu(this.Actions.bind(this, a), ResponseType.LongPress);
+    .onClick(() => this.open(a)).bindContextMenu((): void => { this.Actions(a); }, ResponseType.LongPress);
   }
 
   @Builder
@@ -203,14 +212,28 @@ export struct ArtifactsTabView {
 
   @Builder
   private Detail() {
-    Column() {
-      if (this.selected) {
-        Text(this.selected.title).fontSize(20).fontWeight(FontWeight.Bold).fontColor(this.palette.ink)
-          .padding({ left: 20, right: 32, top: 14, bottom: 14 }).maxLines(2);
-        ArtifactPreview({ store: this.store, art: this.selected, palette: this.palette, dark: this.dark,
-          zh: this.strings.language === 'zh-CN', detail: true }).layoutWeight(1);
-      }
-    }.width('100%').height('100%').backgroundColor(this.palette.app);
+    if (this.selected !== undefined) {
+      ArtifactViewerPage({
+        store: this.store,
+        art: this.selected,
+        inTrash: this.deleted,
+        palette: this.palette,
+        language: this.strings.language,
+        isDark: this.dark,
+        onClose: (): void => { this.viewing = false; },
+      });
+    }
+  }
+
+  @Builder
+  private RecentlyDeletedSheet() {
+    RecentlyDeletedArtifactsPage({
+      store: this.store,
+      palette: this.palette,
+      language: this.strings.language,
+      isDark: this.dark,
+      onBack: (): void => { this.recentlyDeletedOpen = false; },
+    });
   }
 
   @Builder
@@ -233,10 +256,27 @@ export struct ArtifactsTabView {
           .fontSize(scaledFont(26, this.store.textSizeIndex)).fontWeight(FontWeight.Bold).fontColor(this.palette.ink)
           .margin({ left: 4, top: 12, bottom: 16 });
         this.Tools();
+        TextInput({ text: this.titleQuery, placeholder: this.word('按标题筛选', 'Filter by title') })
+          .fontSize(13.5).fontColor(this.palette.ink).backgroundColor(this.palette.subtle)
+          .borderRadius(12).padding({ left: 12, right: 12, top: 8, bottom: 8 })
+          .margin({ bottom: 12 })
+          .onChange((val: string): void => { this.titleQuery = val; });
         ForEach(this.groupedItems(), (group: Group) => {
           if (this.grouped) {
-            Text(this.projectName(group.items[0]) + ' · ' + group.items[0].hostName)
-              .fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.ink2).margin({ top: 8, bottom: 8 });
+            Row({ space: 6 }) {
+              ProjectIconMark({
+                icon: this.store.projectIconFor(group.items[0].hostId, group.items[0].project),
+                markSize: 15,
+                fallbackKind: group.items[0].project.length > 0 ? 'folder' : 'dashed',
+                repo: this.store.projectIsRepo(group.items[0].hostId, group.items[0].project),
+                defaultIconTint: this.palette.ink2,
+                palette: this.palette,
+              });
+              Text(this.projectName(group.items[0]) + ' · ' + group.items[0].hostName)
+                .fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.ink2);
+            }
+            .alignItems(VerticalAlign.Center)
+            .margin({ top: 8, bottom: 8 });
           }
           GridRow({ columns: 2, gutter: { x: 10, y: 10 } }) {
             ForEach(group.items, (a: ArtifactSummary) => {
@@ -246,7 +286,9 @@ export struct ArtifactsTabView {
         }, (group: Group) => group.key + JSON.stringify(group.items.map(a => [this.artifactKey(a), a.title, a.version, a.writing, this.online(a), this.dark, this.agent(a), this.time(a), this.sharedIcon(a)])));
         if (!this.groupedItems().length) {
           if (this.store.artifactLoading.some(id => this.inScope(id)) && !this.scope().length) {
-            LoadingProgress().width(26).height(26).alignSelf(ItemAlign.Center).margin(36);
+            Column() {
+              TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 20, reduceMotion: this.store.reduceMotion });
+            }.alignSelf(ItemAlign.Center).margin(36);
           } else {
             Text(this.store.hosts.length === 0 ? this.strings.noOnlineHost : this.scope().length ?
               this.word('没有匹配的产物', 'No matching artifacts') : this.word('暂无产物', 'No artifacts yet'))
@@ -261,13 +303,14 @@ export struct ArtifactsTabView {
           Text(this.deleted ? this.strings.back : this.word('最近删除', 'Recently deleted') + '  ·  ' +
             this.store.deletedArtifacts.filter(a => this.inScope(a.hostId)).length + '  ›')
             .fontSize(15).fontColor(this.palette.ink2).padding(12).margin({ top: 12 }).onClick(() => {
-              this.deleted = !this.deleted; this.kind = 'all'; this.agents = []; this.projects = []; this.scroller.scrollTo({ xOffset: 0, yOffset: 0 });
+              this.recentlyDeletedOpen = true;
             });
         }
       }.alignItems(HorizontalAlign.Start).width('100%').padding({ left: 16, right: 16, bottom: this.bottomSpace });
     }.width('100%').height('100%').align(Alignment.Top).backgroundColor(this.palette.app)
     .onDidScroll((_x: number, y: number) => this.onDockScroll(y, this.scroller.currentOffset().yOffset <= 1))
-    .bindSheet($$this.viewing, this.Detail, { height: SheetSize.LARGE, showClose: true })
+    .bindSheet($$this.viewing, this.Detail, { height: SheetSize.LARGE, showClose: false })
+    .bindSheet($$this.recentlyDeletedOpen, this.RecentlyDeletedSheet, { height: SheetSize.LARGE, showClose: false })
     .bindContentCover($$this.renaming, this.Rename, { onDisappear: () => { this.renaming = false; } });
   }
 

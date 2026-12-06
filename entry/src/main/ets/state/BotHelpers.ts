@@ -1,15 +1,24 @@
 // Pure helper functions for aggregating waiting Bot work sessions, discovered targets,
 // and in-place pending approval extraction (mirrors Kettu for iOS BotChatView / BotsListView / BotBadges).
 
+import {
+  botDeliveryAwaitsAction,
+  botWorkRequestWaits,
+} from '../../../../../kettu_kit/src/main/ets/index';
 import type {
   BotChangeEntry,
+  BotChannelReplyEntry,
+  BotDeliveryEntry,
   BotHostAgent,
   BotHostProject,
   BotHostTarget,
   BotRequest,
   BotRequestSource,
   BotRequestSourceKind,
+  BotSshAccessEntry,
+  BotTargetAccessEntry,
   BotView,
+  BotWorkRequestEntry,
   HostSummary,
   PermissionRequest,
   SessionSummary,
@@ -51,8 +60,17 @@ export interface WaitingBotWorkItem {
   updatedAt: number;
 }
 
+export type PendingBotAskKind =
+  | 'permission'
+  | 'bot_change'
+  | 'bot_target_access'
+  | 'bot_ssh_access'
+  | 'bot_channel_reply'
+  | 'bot_work_request'
+  | 'bot_delivery';
+
 export interface PendingBotAsk {
-  kind: 'permission' | 'bot_change';
+  kind: PendingBotAskKind;
   hostId: string;
   sessionId: string;
   fullSessionId: string;
@@ -63,6 +81,11 @@ export interface PendingBotAsk {
   declineOptionId?: string;
   declineLabel?: string;
   botChange?: BotChangeEntry;
+  botTargetAccess?: BotTargetAccessEntry;
+  botSshAccess?: BotSshAccessEntry;
+  botChannelReply?: BotChannelReplyEntry;
+  botWorkRequest?: BotWorkRequestEntry;
+  botDelivery?: BotDeliveryEntry;
 }
 
 export function extractPendingAsk(
@@ -109,6 +132,81 @@ export function extractPendingAsk(
         botChange: ch,
       };
     }
+    if (entry.kind === 'bot_target_access' && entry.botTargetAccess !== undefined &&
+      entry.botTargetAccess.outcome === undefined) {
+      const ta = entry.botTargetAccess;
+      const target = ta.requestedProjectName ?? ta.hostName;
+      return {
+        kind: 'bot_target_access',
+        hostId,
+        sessionId,
+        fullSessionId,
+        headline: target.length > 0 ? `Allow ${ta.botName} access to ${target}` : `Allow ${ta.botName} target access`,
+        requestId: ta.id,
+        botTargetAccess: ta,
+      };
+    }
+    if (entry.kind === 'bot_ssh_access' && entry.botSshAccess !== undefined &&
+      entry.botSshAccess.outcome === undefined) {
+      const ssh = entry.botSshAccess;
+      return {
+        kind: 'bot_ssh_access',
+        hostId,
+        sessionId,
+        fullSessionId,
+        headline: `Allow ${ssh.botName} SSH access to ${ssh.alias}`,
+        requestId: ssh.id,
+        botSshAccess: ssh,
+      };
+    }
+    if (entry.kind === 'bot_channel_reply' && entry.botChannelReply !== undefined &&
+      entry.botChannelReply.state === 'waiting') {
+      const reply = entry.botChannelReply;
+      const target = reply.chatTitle ?? reply.channelTitle;
+      return {
+        kind: 'bot_channel_reply',
+        hostId,
+        sessionId,
+        fullSessionId,
+        headline: target.length > 0 ? `Review reply for ${target}` : 'Review external reply',
+        requestId: reply.replyId,
+        botChannelReply: reply,
+      };
+    }
+    if (entry.kind === 'bot_work_request' && entry.botWorkRequest !== undefined &&
+      botWorkRequestWaits(entry.botWorkRequest)) {
+      const wr = entry.botWorkRequest;
+      const perm = wr.permission!;
+      const approve = perm.options.find((o): boolean => o.tone === 'primary') ??
+        perm.options.find((o): boolean => o.tone !== 'danger');
+      const decline = perm.options.find((o): boolean => o.tone === 'danger');
+      return {
+        kind: 'bot_work_request',
+        hostId,
+        sessionId,
+        fullSessionId,
+        headline: wr.toolTitle.length > 0 ? wr.toolTitle : wr.workSessionTitle,
+        requestId: perm.requestId,
+        approveOptionId: approve?.optionId,
+        approveLabel: approve?.label,
+        declineOptionId: decline?.optionId,
+        declineLabel: decline?.label,
+        botWorkRequest: wr,
+      };
+    }
+    if (entry.kind === 'bot_delivery' && entry.botDelivery !== undefined &&
+      botDeliveryAwaitsAction(entry.botDelivery.delivery)) {
+      const del = entry.botDelivery;
+      return {
+        kind: 'bot_delivery',
+        hostId,
+        sessionId,
+        fullSessionId,
+        headline: del.title.length > 0 ? del.title : del.projectName,
+        requestId: del.requestId,
+        botDelivery: del,
+      };
+    }
   }
   return null;
 }
@@ -145,7 +243,8 @@ export function collectWaitingBotWork(
       r.hostId === bot.hostId && r.botId === bot.id && r.archivedAt === undefined);
 
     for (const req of requests) {
-      if (req.status !== 'waiting_user') continue;
+      const awaitsDelivery = req.status === 'delivered' && botDeliveryAwaitsAction(req.delivery);
+      if (req.status !== 'waiting_user' && !awaitsDelivery) continue;
       const targetHostId = req.targetHostId !== null && req.targetHostId !== undefined && req.targetHostId.length > 0
         ? req.targetHostId : bot.hostId;
       const targetHost = hostById.get(targetHostId);

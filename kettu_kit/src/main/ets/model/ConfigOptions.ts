@@ -154,6 +154,151 @@ export function modelConfigSelects(options: SessionConfig[]): SessionConfig[] {
     !isBooleanOption(option) && (option.category === 'model_config' || isSpeedSelect(option)) && option.choices.length > 0);
 }
 
+/** Whether a config option accepts `pick` as a valid value. */
+export function optionTakes(option: SessionConfig, pick: string | boolean): boolean {
+  if (typeof pick === 'boolean') {
+    return isBooleanOption(option);
+  }
+  return !isBooleanOption(option) && option.choices.some((choice: ConfigChoice): boolean => choice.value === pick);
+}
+
+function cloneConfigWithValue(option: SessionConfig, value: string | boolean): SessionConfig {
+  return {
+    id: option.id,
+    category: option.category,
+    name: option.name,
+    description: option.description,
+    type: option.type,
+    value,
+    choices: option.choices,
+    idleOnly: option.idleOnly,
+  };
+}
+
+/**
+ * Resolves the config options shown when `picks` are selected before the agent responds:
+ * - Hides `thought_level` when the active model is in `noLevels` (avoiding stale fallback to default model).
+ * - Restores `thought_level` from `levels[activeModel]` when switching from a no-level default to a supported model.
+ * 1:1 port of Kettu for iOS `[ConfigOption].showing(picks:levels:noLevels:)`.
+ */
+export function showingConfigOptions(
+  config: SessionConfig[],
+  picks: Map<string, string | boolean>,
+  levels: Record<string, SessionConfig> = {},
+  noLevels: string[] = [],
+): SessionConfig[] {
+  const modelOption = config.find((option: SessionConfig): boolean => option.category === 'model' && !isBooleanOption(option));
+  let pickedModel: string | undefined;
+  if (modelOption !== undefined) {
+    const pick = picks.get(modelOption.id);
+    if (typeof pick === 'string' && optionTakes(modelOption, pick)) {
+      pickedModel = pick;
+    }
+  }
+  const activeModel = pickedModel ?? (typeof modelOption?.value === 'string' ? modelOption.value : undefined);
+  const hidesLevel = activeModel !== undefined && noLevels.includes(activeModel);
+  const hasLevel = config.some((option: SessionConfig): boolean => option.category === 'thought_level');
+  const addedLevel = !hasLevel && !hidesLevel && activeModel !== undefined ? levels[activeModel] : undefined;
+
+  const resolved: SessionConfig[] = [];
+  for (const raw of config) {
+    let option = raw;
+    if (option.category === 'thought_level') {
+      if (hidesLevel) {
+        continue;
+      }
+      if (activeModel !== undefined && levels[activeModel] !== undefined) {
+        option = levels[activeModel];
+      }
+    }
+    const pick = picks.get(option.id);
+    if (pick !== undefined && optionTakes(option, pick)) {
+      resolved.push(cloneConfigWithValue(option, pick));
+    } else {
+      resolved.push(option);
+    }
+  }
+
+  if (addedLevel !== undefined) {
+    const pick = picks.get(addedLevel.id);
+    const extra = pick !== undefined && optionTakes(addedLevel, pick)
+      ? cloneConfigWithValue(addedLevel, pick)
+      : addedLevel;
+    const modelIndex = resolved.findIndex((option: SessionConfig): boolean => option.category === 'model');
+    if (modelIndex >= 0) {
+      resolved.splice(modelIndex + 1, 0, extra);
+    } else {
+      resolved.push(extra);
+    }
+  }
+  return resolved;
+}
+
+/**
+ * Resolves the `thought_level` option for `model`, returning `undefined` when `model` is in `noLevels`.
+ * 1:1 port of Kettu for iOS `AgentOptions.effortOption(for:)`.
+ */
+export function effortOptionForModel(
+  config: SessionConfig[],
+  levels: Record<string, SessionConfig> | undefined,
+  noLevels: string[] | undefined,
+  model: string | undefined,
+): SessionConfig | undefined {
+  if (model !== undefined && noLevels !== undefined && noLevels.includes(model)) {
+    return undefined;
+  }
+  const own = model !== undefined && levels !== undefined ? levels[model] : undefined;
+  const fallback = config.find((option: SessionConfig): boolean => option.category === 'thought_level' && !isBooleanOption(option));
+  const chosen = own ?? fallback;
+  return chosen !== undefined && chosen.choices.length > 0 ? chosen : undefined;
+}
+
+/**
+ * Resolves start options for an agent combining defaults, remembered picks, startMode, explicit picks,
+ * per-model levels, and `noLevels` exclusions (1:1 port of iOS `AgentOptions.startConfig(picks:)`).
+ */
+export function startConfigOptions(
+  config: SessionConfig[],
+  picks: Map<string, string | boolean>,
+  levels?: Record<string, SessionConfig>,
+  noLevels?: string[],
+  remembered?: Record<string, string | boolean>,
+  startMode?: string,
+): SessionConfig[] {
+  const carried = new Set<string>();
+  for (const option of config) {
+    if (option.category === 'model' || option.category === 'model_config' || option.category === 'thought_level') {
+      carried.add(option.id);
+    }
+  }
+  if (levels !== undefined) {
+    for (const key of Object.keys(levels)) {
+      const opt = levels[key];
+      if (opt.category === 'thought_level') {
+        carried.add(opt.id);
+      }
+    }
+  }
+  const merged = new Map<string, string | boolean>();
+  if (remembered !== undefined) {
+    for (const id of Object.keys(remembered)) {
+      if (carried.has(id)) {
+        merged.set(id, remembered[id]);
+      }
+    }
+  }
+  if (startMode !== undefined && startMode.length > 0) {
+    const modeOpt = config.find((option: SessionConfig): boolean => option.category === 'mode' && !isBooleanOption(option));
+    if (modeOpt !== undefined) {
+      merged.set(modeOpt.id, startMode);
+    }
+  }
+  picks.forEach((value: string | boolean, id: string): void => {
+    merged.set(id, value);
+  });
+  return showingConfigOptions(config, merged, levels ?? {}, noLevels ?? []);
+}
+
 /**
  * What sessions.create starts a session with: each shown option at the value picked or else the
  * agent's own. An option outside the model's and the mode's categories goes only when picked.

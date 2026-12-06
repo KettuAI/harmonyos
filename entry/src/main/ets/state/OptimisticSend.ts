@@ -1,4 +1,4 @@
-import type { AttachmentRecord } from '../../../../../kettu_kit/src/main/ets/model/DomainModels';
+import type { AttachmentRecord, ContentRefItem } from '../../../../../kettu_kit/src/main/ets/model/DomainModels';
 
 type WireEntry = Record<string, unknown>;
 
@@ -54,10 +54,44 @@ function normalized(text: string): string {
   return text.replace(/\r\n?/g, '\n').trim();
 }
 
-export function messageContent(text: string, attachments: AttachmentRecord[] = []): WireEntry[] {
+function encodeContentRef(ref: ContentRefItem): WireEntry | null {
+  if (ref.kind === 'page' && ref.id.length > 0) {
+    return { type: 'ref', ref: { kind: 'page', tabId: ref.id, name: ref.name } };
+  }
+  if (ref.kind === 'terminal' && ref.id.length > 0) {
+    return { type: 'ref', ref: { kind: 'terminal', terminalId: ref.id, name: ref.name } };
+  }
+  if (ref.kind === 'device' && ref.id.length > 0) {
+    return { type: 'ref', ref: { kind: 'device', deviceId: ref.id, name: ref.name } };
+  }
+  if (ref.kind === 'plugin' && ref.pluginId !== undefined && ref.source !== undefined && ref.id.length > 0) {
+    return {
+      type: 'ref',
+      ref: {
+        kind: 'plugin',
+        pluginId: ref.pluginId,
+        source: ref.source,
+        item: ref.id,
+        word: ref.word ?? ref.id,
+        name: ref.name,
+      },
+    };
+  }
+  return null;
+}
+
+export function messageContent(
+  text: string,
+  attachments: AttachmentRecord[] = [],
+  refs: ContentRefItem[] = [],
+): WireEntry[] {
   const content: WireEntry[] = text.trim().length > 0 ? [{ type: 'text', text }] : [];
   for (const attachment of attachments) {
     content.push({ type: 'ref', ref: { kind: 'attachment', attachment: { ...attachment } } });
+  }
+  for (const ref of refs) {
+    const encoded = encodeContentRef(ref);
+    if (encoded !== null) content.push(encoded);
   }
   return content;
 }

@@ -8,7 +8,9 @@ export interface KettuStrings {
   tabSessions: string;
   tabBots: string;
   tabArtifacts: string;
+  tabRoutines: string;
   tabUsage: string;
+  youWorkflows: string;
   navHosts: string;
   navSettings: string;
   newSession: string;
@@ -528,13 +530,88 @@ export interface KettuStrings {
   discExpiresInMinSec: string;
   discExpiresInSec: string;
   discExpired: string;
+  // Input preferences (device-local), What's New, Plan limits display, Star, Host settings
+  youInput: string;
+  inputReturnToSend: string;
+  inputReturnToSendNote: string;
+  inputWhileRunningHeader: string;
+  inputModeQueue: string;
+  inputModeQueueSub: string;
+  inputModeSteer: string;
+  inputModeSteerSub: string;
+  inputDeviceLocalFooter: string;
+  youPlanLimitDisplay: string;
+  planLimitUsed: string;
+  planLimitLeft: string;
+  whatsNewThisVersion: string;
+  whatsNewEveryRelease: string;
+  starViaAccount: string;
+  starStarring: string;
+  starThanks: string;
+  starQuietPrompt: string;
+  hostPromptSuggestions: string;
+  hostPromptSuggestionsSub: string;
+  hostCloudOffBadge: string;
+  hostCloudOffNote: string;
+  // 首页多机器分组、展示配置菜单与双模式自定义拖拽排序
+  homeStyleProjectList: string;
+  homeStyleExpandableTree: string;
+  homeLayoutByComputer: string;
+  homeLayoutFlatList: string;
+  homeSortBy: string;
+  homeSortCustom: string;
+  homeSortRecentActivity: string;
+  homeSortRecentShort: string;
+  homeSortName: string;
+  homeShowEmptyProjects: string;
+  homeCollapseAll: string;
+  homeExpandAll: string;
+  homeCollapseAllProjects: string;
+  homeExpandAllProjects: string;
+  homeTreeOpenProject: string;
+  homeTreeAllCount: string;
+  homeTreeEmpty: string;
+  homeTreeWaiting: string;
+  homeTreeLimit: string;
+  homeTreeFailed: string;
+  homeSessionPin: string;
+  homeSessionUnpin: string;
+  homeSessionMarkUnread: string;
+  homeSessionArchive: string;
+  homeEmptyHiddenPill: string;
+  homeCollapseHost: string;
+  homeExpandHost: string;
+  homeShowOnlyHost: string;
+  homeComputerSettings: string;
+  homeWaitingCount: string;
+  homeRunningCount: string;
+  homeUpdateNeeded: string;
+  homeUpdating: string;
+  homeHeaderRelay: string;
+  homeHeaderOfflineSince: string;
+  homeNoProjectsYet: string;
+  homeEmptyProjectsOne: string;
+  homeEmptyProjectsMany: string;
+  homeShowAction: string;
+  homeProjectCountOne: string;
+  homeProjectCountMany: string;
+  homeSyncedWithDesktop: string;
+  homeOrderTabProjects: string;
+  homeOrderTabComputers: string;
+  homeComputersOrderNote: string;
+  homeFlatOrderNote: string;
+  homeDoubleTapExpand: string;
+  homeDoubleTapCollapse: string;
+  homeProjectOptions: string;
 }
 
 const EN_STRINGS: KettuStrings = {
   tabSessions: 'Sessions',
   tabBots: 'Bots',
   tabArtifacts: 'Artifacts',
+  tabRoutines: 'Routines',
   tabUsage: 'Usage',
+  youWorkflows: 'Workflows',
   navHosts: 'Computers',
   navSettings: 'Settings',
   newSession: 'New session',
@@ -1040,13 +1117,86 @@ const EN_STRINGS: KettuStrings = {
   discExpiresInMinSec: '{min}m {sec}s left',
   discExpiresInSec: '{sec}s left',
   discExpired: 'Expired',
+  youInput: 'Input',
+  inputReturnToSend: 'Return sends',
+  inputReturnToSendNote: 'Shift + Return inserts a new line on hardware keyboards.',
+  inputWhileRunningHeader: 'While a turn is running',
+  inputModeQueue: 'Queue',
+  inputModeQueueSub: 'Holds your message until the current turn finishes.',
+  inputModeSteer: 'Send now',
+  inputModeSteerSub: 'Guides the running turn when the agent supports steering, or stops and sends.',
+  inputDeviceLocalFooter: 'Saved on this device only. Long-press the Send button in a session to flip between Queue and Send now for one message.',
+  youPlanLimitDisplay: 'Plan limits',
+  planLimitUsed: 'Used',
+  planLimitLeft: 'Left',
+  whatsNewThisVersion: 'this version',
+  whatsNewEveryRelease: 'Every release on GitHub',
+  starViaAccount: 'via @{account}',
+  starStarring: 'Starring…',
+  starThanks: 'Starred — thank you!',
+  starQuietPrompt: 'Enjoying Kettu? Star it on GitHub',
+  hostPromptSuggestions: 'Prompt suggestions',
+  hostPromptSuggestionsSub: 'Suggest a likely follow-up in the empty composer after a turn.',
+  hostCloudOffBadge: 'Cloud off',
+  hostCloudOffNote: 'Kettu Cloud is turned off on this computer. Reports save locally and cloud sharing is disabled.',
+  homeStyleProjectList: 'Project list',
+  homeStyleExpandableTree: 'Expandable tree',
+  homeLayoutByComputer: 'By computer',
+  homeLayoutFlatList: 'Flat list',
+  homeSortBy: 'Sort by',
+  homeSortCustom: 'Custom',
+  homeSortRecentActivity: 'Recent activity',
+  homeSortRecentShort: 'Recent',
+  homeSortName: 'Name',
+  homeShowEmptyProjects: 'Show empty projects',
+  homeCollapseAll: 'Collapse all',
+  homeExpandAll: 'Expand all',
+  homeCollapseAllProjects: 'Collapse all projects',
+  homeExpandAllProjects: 'Expand all projects',
+  homeTreeOpenProject: 'Open project',
+  homeTreeAllCount: 'All {n}',
+  homeTreeEmpty: 'Empty',
+  homeTreeWaiting: 'Waiting',
+  homeTreeLimit: 'Limit',
+  homeTreeFailed: 'Failed',
+  homeSessionPin: 'Pin',
+  homeSessionUnpin: 'Unpin',
+  homeSessionMarkUnread: 'Mark as unread',
+  homeSessionArchive: 'Archive',
+  homeEmptyHiddenPill: '{n} empty hidden',
+  homeCollapseHost: 'Collapse {host}',
+  homeExpandHost: 'Expand {host}',
+  homeShowOnlyHost: 'Show only {host}',
+  homeComputerSettings: 'Computer settings',
+  homeWaitingCount: '{n} waiting',
+  homeRunningCount: '{n} running',
+  homeUpdateNeeded: 'Update needed',
+  homeUpdating: 'Updating…',
+  homeHeaderRelay: 'Relay',
+  homeHeaderOfflineSince: 'Offline · {when}',
+  homeNoProjectsYet: 'No projects yet',
+  homeEmptyProjectsOne: '1 project with no sessions',
+  homeEmptyProjectsMany: '{n} projects with no sessions',
+  homeShowAction: 'Show',
+  homeProjectCountOne: '1 project',
+  homeProjectCountMany: '{n} projects',
+  homeSyncedWithDesktop: 'Synced with desktop',
+  homeOrderTabProjects: 'Projects',
+  homeOrderTabComputers: 'Computers',
+  homeComputersOrderNote: 'Applies to Home and the computer switcher on this device. Offline computers can still be reordered.',
+  homeFlatOrderNote: 'Flat order is saved on this device across computers, without changing desktop project order.',
+  homeDoubleTapExpand: 'Double-tap to expand',
+  homeDoubleTapCollapse: 'Double-tap to collapse',
+  homeProjectOptions: 'Project options',
 };
 
 const ZH_STRINGS: KettuStrings = {
   tabSessions: '会话',
   tabBots: 'Bots',
   tabArtifacts: '产物',
+  tabRoutines: '例行',
   tabUsage: '用量',
+  youWorkflows: '工作流',
   navHosts: '电脑',
   navSettings: '设置',
   newSession: '新建会话',
@@ -1549,6 +1699,77 @@ const ZH_STRINGS: KettuStrings = {
   discExpiresInMinSec: '剩余 {min} 分 {sec} 秒',
   discExpiresInSec: '剩余 {sec} 秒',
   discExpired: '已过期',
+  youInput: '输入',
+  inputReturnToSend: '按回车发送',
+  inputReturnToSendNote: '连接外接键盘时，按 Shift + 回车换行。',
+  inputWhileRunningHeader: '正在回复时发送',
+  inputModeQueue: '加入队列',
+  inputModeQueueSub: '先排队，等当前这轮回复完成后再发。',
+  inputModeSteer: '立即发送',
+  inputModeSteerSub: '智能体支持引导时直接并入本轮，否则停止当前轮次并发送。',
+  inputDeviceLocalFooter: '仅保存在这台设备上。在会话中长按发送按钮，可临时切换本次的发送方式。',
+  youPlanLimitDisplay: '套餐额度显示',
+  planLimitUsed: '已用',
+  planLimitLeft: '剩余',
+  whatsNewThisVersion: '当前版本',
+  whatsNewEveryRelease: '在 GitHub 查看全部版本',
+  starViaAccount: '通过 @{account}',
+  starStarring: '正在点 Star…',
+  starThanks: '已点 Star，感谢支持！',
+  starQuietPrompt: '喜欢 Kettu？在 GitHub 点一颗 Star',
+  hostPromptSuggestions: '下一条消息建议',
+  hostPromptSuggestionsSub: '每轮结束后，在空输入框里给出可能要发的下一条消息。',
+  hostCloudOffBadge: '云服务已关闭',
+  hostCloudOffNote: '这台电脑关闭了 Kettu 云服务：问题报告仅保存在本地，不启用云端分享。',
+  homeStyleProjectList: '项目列表',
+  homeStyleExpandableTree: '展开树',
+  homeLayoutByComputer: '按电脑分组',
+  homeLayoutFlatList: '平铺列表',
+  homeSortBy: '排序方式',
+  homeSortCustom: '自定义',
+  homeSortRecentActivity: '最近活跃',
+  homeSortRecentShort: '最近',
+  homeSortName: '名称',
+  homeShowEmptyProjects: '显示空项目',
+  homeCollapseAll: '全部折叠',
+  homeExpandAll: '全部展开',
+  homeCollapseAllProjects: '折叠全部项目',
+  homeExpandAllProjects: '展开全部项目',
+  homeTreeOpenProject: '打开项目',
+  homeTreeAllCount: '全部 {n}',
+  homeTreeEmpty: '空',
+  homeTreeWaiting: '待处理',
+  homeTreeLimit: '限额',
+  homeTreeFailed: '失败',
+  homeSessionPin: '置顶',
+  homeSessionUnpin: '取消置顶',
+  homeSessionMarkUnread: '标为未读',
+  homeSessionArchive: '归档',
+  homeEmptyHiddenPill: '已隐藏 {n} 个空项目',
+  homeCollapseHost: '折叠 {host}',
+  homeExpandHost: '展开 {host}',
+  homeShowOnlyHost: '仅显示 {host}',
+  homeComputerSettings: '电脑设置',
+  homeWaitingCount: '{n} 项待处理',
+  homeRunningCount: '{n} 运行中',
+  homeUpdateNeeded: '需要更新',
+  homeUpdating: '正在更新…',
+  homeHeaderRelay: '中继',
+  homeHeaderOfflineSince: '离线 · {when}',
+  homeNoProjectsYet: '暂无项目',
+  homeEmptyProjectsOne: '1 个项目暂无会话',
+  homeEmptyProjectsMany: '{n} 个项目暂无会话',
+  homeShowAction: '显示',
+  homeProjectCountOne: '1 个项目',
+  homeProjectCountMany: '{n} 个项目',
+  homeSyncedWithDesktop: '与桌面同步',
+  homeOrderTabProjects: '项目',
+  homeOrderTabComputers: '电脑',
+  homeComputersOrderNote: '应用于此设备的首页与电脑切换器。离线的电脑同样可以调整顺序。',
+  homeFlatOrderNote: '平铺顺序仅保存在此设备上，支持跨电脑排列，不会改动各电脑桌面端的项目顺序。',
+  homeDoubleTapExpand: '轻点两下以展开',
+  homeDoubleTapCollapse: '轻点两下以折叠',
+  homeProjectOptions: '项目选项',
 };
 
 export function stringsFor(lang: AppLanguage): KettuStrings {

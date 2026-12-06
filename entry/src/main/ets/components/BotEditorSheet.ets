@@ -89,6 +89,7 @@ export struct BotEditorSheet {
       this.targets = bot.targets.slice();
       this.permissionLevel = bot.scope.level;
       this.webAllowed = bot.scope.web;
+      // 完整保留已有可选限额（含 null 无限制项）
       this.limits = {
         maxConcurrent: bot.limits.maxConcurrent,
         maxDaily: bot.limits.maxDaily,
@@ -172,6 +173,7 @@ export struct BotEditorSheet {
     this.descriptionText = tpl.description;
     this.permissionLevel = tpl.scope.level;
     this.webAllowed = tpl.scope.web;
+    // 复制模板限额（默认四项均为 null 无限制）
     this.limits = {
       maxConcurrent: tpl.limits.maxConcurrent,
       maxDaily: tpl.limits.maxDaily,

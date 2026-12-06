@@ -378,14 +378,18 @@ test('prepared sessions and projects list map their iOS envelopes', () => {
   const list = client.listProjects();
   assert.equal(list.method, 'projects.list');
   const projects = response(client, list, [
-    { path: 'E:\code\harmonyos', name: 'harmonyos' },
-    { path: 'E:\code\gone', name: 'gone', missing: true },
+    { path: 'E:\\code\\harmonyos', name: 'harmonyos', icon: { kind: 'icon', value: 'rocket', color: 'orange' }, movable: true },
+    { path: 'E:\\code\\gone', name: 'gone', missing: true },
     { path: 'C:/work/unnamed' },
   ]);
-  assert.deepEqual(projects.projects, [
-    { path: 'E:\code\harmonyos', name: 'harmonyos' },
-    { path: 'C:/work/unnamed', name: 'unnamed' },
-  ]);
+  assert.equal(projects.projects.length, 3);
+  assert.equal(projects.projects[0].path, 'E:\\code\\harmonyos');
+  assert.equal(projects.projects[0].name, 'harmonyos');
+  assert.deepEqual(projects.projects[0].icon, { kind: 'icon', value: 'rocket', color: 'orange' });
+  assert.equal(projects.projects[0].movable, true);
+  assert.equal(projects.projects[1].missing, true);
+  assert.equal(projects.projects[2].path, 'C:/work/unnamed');
+  assert.equal(projects.projects[2].name, 'unnamed');
 });
 
 test('session lists support arrays, deltas, live changes and removals', () => {
@@ -632,7 +636,8 @@ test('errors, acknowledgements, transport failures and unrelated messages remain
   assert.equal(client.failRequest(failedRequest.id, 'Disconnected').error.code, 'transport');
   assert.equal(response(client, failedRequest, []), null);
   assert.equal(client.receive({ type: 'pong' }), null);
-  assert.equal(event(client, { type: 'projects.changed', projects: [] }), null);
+  assert.equal(event(client, { type: 'unknown.event', items: [] }), null);
+  assert.deepEqual(event(client, { type: 'projects.changed', projects: [] }), { projects: [] });
   assert.equal(client.receive('{').error.code, 'invalid_message');
   const malformed = response(client, client.listSessions(), [{ id: 'bad' }]);
   assert.equal(malformed.error.code, 'invalid_message');
@@ -697,4 +702,191 @@ test('host calls settle on their own reply and release pending sends on disconne
   client.close();
   await assert.rejects(pending);
   client.receive(JSON.stringify({ type: 'response', id: sent[0].id, result: null }));
+});
+
+test('decodes takeover, diff, rewound, waitingBackground, browser.tabs, star, outline, mentions, and account.attach', () => {
+  const client = new LiveSessions('host-1', 'Desktop');
+  const openRes = open(client, [
+    { id: 'u1', kind: 'user', at: 10, content: [{ type: 'text', text: 'First prompt' }] },
+    { id: 'd1', kind: 'diff', at: 20, files: [{ path: 'src/a.ts', edits: [{ oldText: 'old', newText: 'new' }] }] },
+    { id: 'tk1', kind: 'takeover', at: 30, agentId: 'claude', turns: 4, omitted: 1, carried: 'summary', summarize: true },
+    { id: 'te1', kind: 'turn_end', at: 40, stopReason: 'end_turn', durationMs: 1200, used: 3500 },
+  ], { session: summary({ waitingBackground: true, noRewind: false, rewound: { turns: 2, entryId: 'u1' } }) });
+  assert.equal(openRes.thread.waitingBackground, true);
+  assert.equal(openRes.thread.rewound.turns, 2);
+  assert.equal(openRes.thread.entries[1].kind, 'diff');
+  assert.equal(openRes.thread.entries[1].diffFiles[0].path, 'src/a.ts');
+  assert.equal(openRes.thread.entries[2].kind, 'takeover');
+  assert.equal(openRes.thread.entries[2].takeover.agentId, 'claude');
+  assert.equal(openRes.thread.entries[2].takeover.turns, 4);
+  assert.equal(openRes.thread.entries[3].turnUsed, 3500);
+
+  const tabsEvt = event(client, {
+    type: 'browser.tabs',
+    sessionId: 'session-1',
+    tabs: [{ id: 'tab-abc12345', title: 'PR #10', url: 'https://github.com/KettuAI/harmonyos/pull/10', active: true, by: 'user', allowed: true }],
+  });
+  assert.equal(tabsEvt.browserTabsEvent.tabs.length, 1);
+  assert.equal(tabsEvt.browserTabsEvent.tabs[0].id, 'tab-abc12345');
+
+  const starReq = client.starState();
+  const starRes = response(client, starReq, { gh: { installed: true, account: 'octocat' }, starred: false, dismissed: false, opened: false });
+  assert.equal(starRes.starState.ghInstalled, true);
+  assert.equal(starRes.starState.ghAccount, 'octocat');
+
+  const settingsReq = client.updatePromptSuggestions(false);
+  assert.deepEqual(settingsReq.params, { patch: { general: { promptSuggestions: false } } });
+  const settingsRes = response(client, settingsReq, { cloud: { enabled: false }, general: { promptSuggestions: false } });
+  assert.equal(settingsRes.cloudEnabled, false);
+  assert.equal(settingsRes.promptSuggestions, false);
+
+  const rewindReq = client.rewindSession('session-1', 'u1', 'draft');
+  const rewindRes = response(client, rewindReq, { content: [{ type: 'text', text: 'First prompt' }] });
+  assert.equal(rewindRes.rewoundContent.text, 'First prompt');
+
+  const putBackReq = client.putBackSession('session-1');
+  const putBackRes = response(client, putBackReq, { draft: [{ type: 'text', text: 'draft' }] });
+  assert.equal(putBackRes.rewoundContent.text, 'draft');
+
+  const outlineReq = client.sessionOutline('session-1');
+  const outlineRes = response(client, outlineReq, { entries: [{ pos: 0, entryId: 'u1', text: 'First prompt' }] });
+  assert.equal(outlineRes.outlineEntries.length, 1);
+  assert.equal(outlineRes.outlineEntries[0].id, 'u1');
+
+  const attachReq = client.accountAttach({
+    familyId: 'fam-1',
+    refreshToken: 'rt-1',
+    account: { id: 'acc-1', email: 'a@example.com', name: 'A' },
+    subscription: 'active',
+  });
+  const attachRes = response(client, attachReq, { status: 'attached', accountId: 'acc-1', clientId: 'cli-1' });
+  assert.equal(attachRes.accountAttachResult.status, 'attached');
+
+  const switchReq = client.switchSessionAgent('session-1', 'claude', 'Continue', { model: 'sonnet' }, true, [], [
+    { kind: 'page', id: 'tab-abc12345', name: 'PR #10', token: '@page:tab-abc1' },
+  ]);
+  assert.equal(switchReq.method, 'sessions.switchAgent');
+  assert.equal(switchReq.params.summarize, true);
+  assert.equal(switchReq.params.content[1].ref.kind, 'page');
+});
+
+test('decodes HM-2 project RPCs, projects.changed, archivedSessions, import, requests, and runningWork', () => {
+  const client = new LiveSessions('host-1', 'Desktop');
+
+  // Archived sessions partition out of active sessions and into archivedSessions.
+  const listRes = response(client, client.listSessions(), [
+    summary({ id: 'live-1', updatedAt: 100 }),
+    summary({ id: 'arch-1', archivedAt: 90, updatedAt: 90 }),
+    summary({ id: 'arch-2', archivedAt: 120, updatedAt: 120 }),
+    summary({ id: 'sub-arch', origin: 'subagent', parentId: 'arch-1', archivedAt: 95 }),
+  ]);
+  assert.deepEqual(listRes.sessions.map((s) => s.id), ['live-1']);
+  assert.deepEqual(listRes.archivedSessions.map((s) => s.id), ['arch-2', 'arch-1']);
+
+  // projects.update encodes icon and decodes updatedProject without wiping projects.
+  const updReq = client.updateProject('/repo/a', { icon: { kind: 'emoji', value: '🦊' } });
+  assert.equal(updReq.method, 'projects.update');
+  assert.deepEqual(updReq.params, { path: '/repo/a', icon: { kind: 'emoji', value: '🦊' } });
+  const updRes = response(client, updReq, { path: '/repo/a', name: 'a', icon: { kind: 'emoji', value: '🦊' }, isRepository: true });
+  assert.equal(updRes.projects, undefined);
+  assert.equal(updRes.updatedProject.path, '/repo/a');
+  assert.deepEqual(updRes.updatedProject.icon, { kind: 'emoji', value: '🦊' });
+  assert.equal(updRes.updatedProject.isRepository, true);
+
+  // projects.changed updates both projects and noProject.
+  const changedEvt = event(client, {
+    type: 'projects.changed',
+    projects: [
+      { path: '/repo/a', name: 'a', order: 0, sessionSort: 'created', sessionOrder: ['s1'] },
+      { path: '/repo/b', name: 'b', order: 1, archivedAt: 500 },
+    ],
+    noProject: { sessionSort: 'name', sessionOrder: ['s2'] },
+  });
+  assert.equal(changedEvt.projects.length, 2);
+  assert.equal(changedEvt.projects[0].sessionSort, 'created');
+  assert.deepEqual(changedEvt.projects[0].sessionOrder, ['s1']);
+  assert.equal(changedEvt.projects[1].archivedAt, 500);
+  assert.deepEqual(changedEvt.noProject, { sessionSort: 'name', sessionOrder: ['s2'] });
+
+  // projects.move, remove, noProject, setSessionSort, worktreeSettings, setWorktreeSettings.
+  const mvReq = client.moveProject('/repo/b', '/repo/a');
+  assert.deepEqual(mvReq.params, { path: '/repo/b', before: '/repo/a' });
+  const rmReq = client.removeProject('/repo/b');
+  assert.deepEqual(rmReq.params, { path: '/repo/b' });
+  const npReq = client.noProject();
+  const npRes = response(client, npReq, { sessionSort: 'custom', sessionOrder: ['x', 'y'] });
+  assert.deepEqual(npRes.noProject, { sessionSort: 'custom', sessionOrder: ['x', 'y'] });
+  const sortReq = client.setSessionSort('name', { kind: 'no_project' });
+  assert.deepEqual(sortReq.params, { sort: 'name', path: null });
+  const wtReq = client.worktreeSettings('/repo/a');
+  const wtRes = response(client, wtReq, { branchTemplate: 'feat/{slug}', copy: ['.env'], setup: 'pnpm i', waitForSetup: true });
+  assert.deepEqual(wtRes.worktreeSettings, { branchTemplate: 'feat/{slug}', copy: ['.env'], setup: 'pnpm i', waitForSetup: true });
+  const setWtReq = client.setWorktreeSettings('/repo/a', { branchTemplate: 'kettu/{slug}', copy: [], setup: '', waitForSetup: false });
+  assert.equal(setWtReq.method, 'projects.setWorktreeSettings');
+
+  // agents.listSessions & sessions.import & sessions.unarchive.
+  const impListReq = client.importableSessions('claude', '/repo/a');
+  assert.equal(impListReq.method, 'agents.listSessions');
+  const impListRes = response(client, impListReq, {
+    sessions: [{ acpSessionId: 'ext-1', title: 'Fix auth', updatedAt: '2026-12-05T10:00:00Z', imported: false, held: true }],
+    nextCursor: 'cur-2',
+  });
+  assert.equal(impListRes.importableSessions.sessions[0].acpSessionId, 'ext-1');
+  assert.equal(impListRes.importableSessions.sessions[0].held, true);
+  assert.equal(impListRes.importableSessions.nextCursor, 'cur-2');
+  const impReq = client.importSession('claude', '/repo/a', 'ext-1', true);
+  assert.deepEqual(impReq.params, { agentId: 'claude', projectPath: '/repo/a', acpSessionId: 'ext-1', fork: true });
+  const unarchReq = client.unarchiveSession('arch-1');
+  assert.equal(unarchReq.method, 'sessions.unarchive');
+
+  // sessions.requests & sessions.runningWork.
+  const reqsReq = client.sessionRequests('live-1');
+  const reqsRes = response(client, reqsReq, {
+    askedAt: { p1: 2000 },
+    entries: [{
+      id: 'p1',
+      kind: 'tool',
+      title: 'Run npm test',
+      toolKind: 'execute',
+      status: 'pending',
+      permission: { requestId: 'r1', options: [{ id: 'yes', name: 'Allow', kind: 'allow_once' }] },
+    }],
+    suggestions: [],
+  });
+  assert.equal(reqsRes.sessionRequests.askedAt.p1, 2000);
+  assert.equal(reqsRes.sessionRequests.entries.length, 1);
+  const rwReq = client.runningWork(['live-1']);
+  const rwRes = response(client, rwReq, {
+    sessions: [{ sessionId: 'live-1', agentId: 'claude', turn: true, waiting: 1, commands: ['npm test'], tasks: [], subagents: ['sub-1', 'sub-2'], scheduled: 0 }],
+  });
+  assert.equal(rwRes.runningWork.length, 1);
+  assert.equal(rwRes.runningWork[0].subagents.length, 2);
+  assert.equal(rwRes.runningWork[0].commands[0], 'npm test');
+});
+
+test('scratch sessions clear derived projectName on Windows paths while named projects keep basename', () => {
+  const client = new LiveSessions('host-win', 'Windows PC');
+  const update = response(client, client.listSessions(), [
+    summary({
+      id: 'scratch-win',
+      agentId: 'codex',
+      projectPath: 'C:\\Users\\feng\\AppData\\Roaming\\Kettu\\scratch\\scratch-2026-12-06-a3f9c2',
+      scratch: true,
+      title: null,
+    }),
+    summary({
+      id: 'named-win',
+      agentId: 'codex',
+      projectPath: 'C:\\Users\\feng\\DevProjects\\KettuAI\\',
+      scratch: false,
+      title: 'Fix bug',
+    }),
+  ]);
+  const scratchSession = update.sessions.find(item => item.id === 'scratch-win');
+  const namedSession = update.sessions.find(item => item.id === 'named-win');
+  assert.equal(scratchSession.scratch, true);
+  assert.equal(scratchSession.projectName, '');
+  assert.equal(scratchSession.title, 'codex');
+  assert.equal(namedSession.scratch, undefined);
+  assert.equal(namedSession.projectName, 'KettuAI');
 });

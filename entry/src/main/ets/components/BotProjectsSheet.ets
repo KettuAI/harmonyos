@@ -24,6 +24,7 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BotMiniTag } from './BotBadges';
 import { KettuButton } from './KettuControls';
 import { KettuIcon } from './KettuIcon';
+import { ProjectIconMark } from './ProjectIconMark';
 
 interface ComputerSection {
   id: string;
@@ -173,7 +174,7 @@ export struct BotProjectsSheet {
     return this.lang === 'zh-CN' ? `完成（${projects}）` : `Done (${projects})`;
   }
 
-  private activeCount(hostId: string | null, projectPath: string): number {
+  private activeProjectCount(hostId: string | null, projectPath: string): number {
     const live = this.liveBot();
     if (live === undefined) return 0;
     let count = 0;
@@ -412,6 +413,14 @@ export struct BotProjectsSheet {
 
                         Column({ space: 2 }) {
                           Row({ space: 6 }) {
+                            ProjectIconMark({
+                              icon: this.store.projectIconFor(section.hostId ?? this.hostId, project.path),
+                              markSize: 14,
+                              fallbackKind: 'folder',
+                              repo: this.store.projectIsRepo(section.hostId ?? this.hostId, project.path),
+                              defaultIconTint: this.palette.folder,
+                              palette: this.palette,
+                            });
                             Text(project.name)
                               .fontSize(scaledFont(14.5, this.store.textSizeIndex))
                               .fontWeight(FontWeight.Medium)
@@ -419,11 +428,11 @@ export struct BotProjectsSheet {
                               .maxLines(1)
                               .textOverflow({ overflow: TextOverflow.Ellipsis })
                               .flexShrink(1);
-                            if (this.activeCount(section.hostId, project.path) > 0) {
+                            if (this.activeProjectCount(section.hostId, project.path) > 0) {
                               BotMiniTag({
                                 text: this.lang === 'zh-CN'
-                                  ? `${this.activeCount(section.hostId, project.path)} 进行中`
-                                  : `${this.activeCount(section.hostId, project.path)} active`,
+                                  ? `${this.activeProjectCount(section.hostId, project.path)} 进行中`
+                                  : `${this.activeProjectCount(section.hostId, project.path)} active`,
                                 palette: this.palette,
                                 textSizeIndex: this.store.textSizeIndex,
                               });

@@ -8,6 +8,7 @@ import {
   encodeBotDispatchParams,
   encodeBotDraft,
   parseBotHostTargets,
+  parseBotLimits,
   parseBotList,
   parseBotWorkspaceFileContent,
   parseBotWorkspaceList,
@@ -77,6 +78,80 @@ test('BotProtocol encodes create/update/dispatch/channelConfig payloads faithful
 
   const binding = encodeBotChannelBindingPatch({ enabled: true, replyMode: 'thread' });
   assert.deepEqual(binding, { enabled: true, replyMode: 'thread' });
+
+  // parseBotLimits 对 null、缺省或非数字保持 null，不回落旧硬限额 3/50/60/10
+  assert.deepEqual(parseBotLimits(undefined), {
+    maxConcurrent: null,
+    maxDaily: null,
+    timeLimitMinutes: null,
+    maxUnattendedRounds: null,
+  });
+  assert.deepEqual(parseBotLimits({}), {
+    maxConcurrent: null,
+    maxDaily: null,
+    timeLimitMinutes: null,
+    maxUnattendedRounds: null,
+  });
+  assert.deepEqual(parseBotLimits({
+    maxConcurrent: null,
+    maxDaily: 'invalid',
+    timeLimitMinutes: Number.NaN,
+    maxUnattendedRounds: undefined,
+  }), {
+    maxConcurrent: null,
+    maxDaily: null,
+    timeLimitMinutes: null,
+    maxUnattendedRounds: null,
+  });
+  assert.deepEqual(parseBotLimits({
+    maxConcurrent: 3.6,
+    maxDaily: null,
+    timeLimitMinutes: 30,
+    maxUnattendedRounds: null,
+  }), {
+    maxConcurrent: 4,
+    maxDaily: null,
+    timeLimitMinutes: 30,
+    maxUnattendedRounds: null,
+  });
+
+  // encodeBotChanges / encodeBotDraft 显式保留 limits 中的 null 键值以便宿主机清空回无限制
+  const clearedLimits = encodeBotChanges({
+    limits: {
+      maxConcurrent: null,
+      maxDaily: 50,
+      timeLimitMinutes: null,
+      maxUnattendedRounds: null,
+    },
+  });
+  assert.equal(Object.prototype.hasOwnProperty.call(clearedLimits.limits, 'maxConcurrent'), true);
+  assert.equal(Object.prototype.hasOwnProperty.call(clearedLimits.limits, 'timeLimitMinutes'), true);
+  assert.equal(Object.prototype.hasOwnProperty.call(clearedLimits.limits, 'maxUnattendedRounds'), true);
+  assert.deepEqual(clearedLimits.limits, {
+    maxConcurrent: null,
+    maxDaily: 50,
+    timeLimitMinutes: null,
+    maxUnattendedRounds: null,
+  });
+  assert.equal(
+    JSON.stringify(clearedLimits.limits),
+    '{"maxConcurrent":null,"maxDaily":50,"timeLimitMinutes":null,"maxUnattendedRounds":null}',
+  );
+
+  const createdUnlimited = encodeBotDraft({
+    name: 'OpenBot',
+    agentId: 'codex',
+    limits: {
+      maxConcurrent: null,
+      maxDaily: null,
+      timeLimitMinutes: null,
+      maxUnattendedRounds: null,
+    },
+  });
+  assert.equal(
+    JSON.stringify(createdUnlimited.limits),
+    '{"maxConcurrent":null,"maxDaily":null,"timeLimitMinutes":null,"maxUnattendedRounds":null}',
+  );
 });
 
 test('BotProtocol parses bots.list, targets, and workspace responses', () => {

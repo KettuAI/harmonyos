@@ -1,84 +1,147 @@
-// Bot coordinator main chat screen — 1:1 port of Kettu for iOS BotChatView.swift.
-// - Top bar: 32vp origami avatar, name, live subtitle tapping into Workbench, plus Workbench badge & More menu.
-// - Empty state: 64vp origami avatar, description, paused pill, 3 starter suggestions, and first-message composer
-//   with Quick dispatch chip, Harness/Model picker, and Managed projects tray item.
-// - Active state: embeds SessionDetailPage with Bot header, BotLiveWorkStrip, and BotWorkApprovalDock.
+// Bot Chat v2 screen — 1:1 port of Kettu for iOS BotChatView.swift (PRs #130, #131, #134).
+// Supports ANY chatId (dynamic default chat, parallel user chat, channel DM/group, or blank new chat):
+// - Clean top bar with real chat title + <Bot> · <Host>, Tasks badge, and equal-rights More menu.
+// - Offline & Paused status banners (+ BotPausedCallsSheet).
+// - Blank chat: starter suggestions + native Permission Mode picker (respecting botChatCeiling for
+//   outside group chats) + Agent/Model/Effort picker (respecting noLevels) passing BotChatStart to sendBotChat.
+// - Active chat: embeds SessionDetailPage with native Permission Mode ceiling, BotLiveWorkStrip, and BotWorkApprovalDock.
+// - Visibility & unread sync via store.botAppear / store.botDisappear (re-registered when sessionId resolves).
 
 import {
   botActiveChannels,
+  botChatById,
+  botChatCeiling,
+  botTotalWaitingCount,
+  defaultBotChat,
+  isBotChatOutsideGroup,
+  isBotDefaultChat,
+  isBotPermissionModeAllowed,
 } from '@kettu/kit';
 import type {
+  BotChat,
+  BotChatStart,
+  BotGrantLevel,
   BotRequest,
   BotView,
   ConfigChoice,
+  SessionConfig,
+  SessionSummary,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { WaitingBotWorkItem } from '../state/BotHelpers';
 import type { AgentStartOptions, LiveAgent } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
-import type { KettuStrings } from '../theme/Strings';
+import type { AppLanguage, KettuStrings } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
+import {
+  botChatDisplayTitle,
+  botV2Strings,
+  grantLevelTitle,
+} from '../theme/BotV2Strings';
+import type { BotPanelTab, BotSettingsTab, NewBotPrefill } from '../theme/BotV2Strings';
 import { scaledFont } from '../theme/Typography';
 import { BotAvatarView } from '../components/BotAvatarView';
-import {
-  botHeaderSubtitle,
-  botProjectsChipLabel,
-  botStarterSuggestions,
-} from '../components/BotBadges';
+import { botStarterSuggestions } from '../components/BotBadges';
 import type { BotStarterSuggestion } from '../components/BotBadges';
 import { BotLiveWorkStrip, BotWorkApprovalDock } from '../components/BotApprovalViews';
-import { BotEditorSheet } from '../components/BotEditorSheet';
-import { BotProjectsSheet } from '../components/BotProjectsSheet';
 import { BotQuickDispatchSheet } from '../components/BotQuickDispatchSheet';
-import { BotWorkbenchSheet } from '../components/BotWorkbenchSheet';
-import type { BotWorkbenchTab } from '../components/BotWorkbenchSheet';
+import { BotPausedCallsSheet } from '../components/BotV2Parts';
 import { KettuIcon } from '../components/KettuIcon';
+import { isFullAccessMode, modeIconOf } from '../components/ModeMenuCard';
+import { TurnDots } from '../components/TurnDots';
 import { SessionDetailPage } from './SessionDetailPage';
+
+let botChatScreenSeq: number = 0;
 
 @Component
 export struct BotChatPage {
   @ObjectLink store: AppStore;
   @Prop hostId: string;
-  @Prop @Watch('onBotChanged') botId: string;
+  @Prop @Watch('onTargetChanged') botId: string;
+  @Prop @Watch('onTargetChanged') chatId: string = 'main';
+  @Prop draftQuote: string = '';
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
   @Prop showBackButton: boolean = true;
   @Prop isDark: boolean = false;
   @Prop topInset: number = 0;
 
-  @State workbenchOpen: boolean = false;
-  @State workbenchTab: BotWorkbenchTab = 'work';
-  @State quickDispatchOpen: boolean = false;
-  @State projectsOpen: boolean = false;
-  @State editorOpen: boolean = false;
-  @State messageInstead: boolean = false;
   @State firstDraft: string = '';
   @State sendingFirst: boolean = false;
   @State sendError: string = '';
   @State activeSessionId: string = '';
+  @State messageInstead: boolean = false;
+  @State quickDispatchOpen: boolean = false;
+  @State pausedCallsOpen: boolean = false;
+  @State renameOpen: boolean = false;
+  @State renameDraft: string = '';
+  @State busyAction: boolean = false;
+
+  // Blank-chat native start overrides (passed as BotChatStart on first message)
+  @State pickedAgentId: string = '';
+  @State pickedModel: string = '';
+  @State pickedEffort: string = '';
+  @State pickedMode: string = '';
+
+  private screenId: string = '';
+  private lastTrackedSessionId: string = '';
+  private appliedDraftQuote: string = '';
 
   onBack: () => void = () => {};
   onOpenSession: (fullSessionId: string) => void = () => {};
   onOpenBot: (hostId: string, botId: string) => void = () => {};
+  onOpenBotChat: (hostId: string, botId: string, chatId: string, draftQuote?: string) => void = () => {};
+  onOpenPanel: (hostId: string, botId: string, tab: BotPanelTab) => void = () => {};
+  onOpenSettings: (hostId: string, botId: string, tab: BotSettingsTab) => void = () => {};
+  onOpenNewBot: (hostId: string, prefill: NewBotPrefill) => void = () => {};
   onOpenUsage: (hostId: string) => void = () => {};
 
   aboutToAppear(): void {
-    this.syncMainSession();
+    botChatScreenSeq += 1;
+    this.screenId = `bot-chat-${botChatScreenSeq}`;
+    this.seedDefaultsFromBot();
+    this.syncSessionAndVisibility();
     void this.store.refreshAgentOptions(this.hostId);
     const items = this.waitingWorkItems();
     if (items.length > 0) this.store.refreshPendingBotAsks(items);
   }
 
-  onBotChanged(): void {
+  aboutToDisappear(): void {
+    if (this.screenId.length > 0) {
+      this.store.botDisappear(this.hostId, this.screenId);
+    }
+  }
+
+  onTargetChanged(): void {
     this.firstDraft = '';
     this.sendError = '';
     this.messageInstead = false;
     this.activeSessionId = '';
-    this.syncMainSession();
+    this.appliedDraftQuote = '';
+    this.seedDefaultsFromBot();
+    this.syncSessionAndVisibility();
+  }
+
+  private lang(): AppLanguage {
+    return this.strings.language;
   }
 
   private liveBot(): BotView | undefined {
     return this.store.botById(this.hostId, this.botId);
+  }
+
+  private liveChat(): BotChat | undefined {
+    const bot = this.liveBot();
+    if (bot === undefined) return undefined;
+    if (this.chatId.length > 0) {
+      const found = botChatById(bot, this.chatId);
+      if (found !== undefined) return found;
+    }
+    return defaultBotChat(bot);
+  }
+
+  private effectiveChatId(): string {
+    return this.liveChat()?.id ?? (this.chatId.length > 0 ? this.chatId : 'main');
   }
 
   private hostName(): string {
@@ -89,16 +152,143 @@ export struct BotChatPage {
     return this.store.isHostConnected(this.hostId);
   }
 
-  private resolvedMainSessionId(): string {
-    const raw = this.liveBot()?.mainSessionId ?? this.activeSessionId;
+  private rawSessionId(): string {
+    const chat = this.liveChat();
+    if (chat?.sessionId !== undefined && chat.sessionId.length > 0) return chat.sessionId;
+    if (this.activeSessionId.length > 0) return this.activeSessionId;
+    const bot = this.liveBot();
+    if (bot !== undefined && this.chatId === 'main' && bot.mainSessionId !== undefined && bot.mainSessionId.length > 0) {
+      return bot.mainSessionId;
+    }
+    return '';
+  }
+
+  private resolvedFullSessionId(): string {
+    const raw = this.rawSessionId();
     return raw.length > 0 ? `${this.hostId}/${raw}` : '';
   }
 
-  private syncMainSession(): void {
-    const fullId = this.resolvedMainSessionId();
-    if (fullId.length > 0 && this.store.activeSessionId !== fullId) {
-      void this.store.openSession(fullId);
+  private liveSessionSummary(): SessionSummary | undefined {
+    const full = this.resolvedFullSessionId();
+    return full.length > 0 ? this.store.findSession(full) : undefined;
+  }
+
+  private seedDefaultsFromBot(): void {
+    const bot = this.liveBot();
+    if (bot === undefined) return;
+    this.pickedAgentId = bot.agentId;
+    this.pickedModel = bot.model ?? '';
+    this.pickedEffort = bot.effort ?? '';
+    this.pickedMode = '';
+  }
+
+  private syncSessionAndVisibility(): void {
+    const raw = this.rawSessionId();
+    const fullId = this.resolvedFullSessionId();
+    if (this.screenId.length > 0) {
+      const tracked = raw.length > 0 ? raw : undefined;
+      this.store.botAppear(this.hostId, this.screenId, this.botId, tracked);
+      this.lastTrackedSessionId = raw;
     }
+    if (fullId.length > 0) {
+      if (this.store.activeSessionId !== fullId) {
+        void this.store.openSession(fullId);
+      }
+      if (this.draftQuote.length > 0 && this.appliedDraftQuote !== this.draftQuote) {
+        this.appliedDraftQuote = this.draftQuote;
+        const current: string = this.store.activeSessionId === fullId ? this.store.activeDraft.text : '';
+        if (!current.includes(this.draftQuote)) {
+          this.store.setDraft(fullId, current.length > 0 ? `${current}\n${this.draftQuote}` : this.draftQuote);
+        }
+      }
+    } else if (this.draftQuote.length > 0 && this.appliedDraftQuote !== this.draftQuote) {
+      this.appliedDraftQuote = this.draftQuote;
+      this.firstDraft = this.firstDraft.length > 0 ? `${this.firstDraft}\n${this.draftQuote}` : this.draftQuote;
+    }
+  }
+
+  private effectiveAgentId(): string {
+    if (this.pickedAgentId.length > 0) return this.pickedAgentId;
+    return this.liveBot()?.agentId ?? '';
+  }
+
+  private currentAgentOptions(): AgentStartOptions | undefined {
+    const aid = this.effectiveAgentId();
+    return (this.store.agentOptionsByHost[this.hostId] ?? [])
+      .find((o: AgentStartOptions): boolean => o.agentId === aid);
+  }
+
+  private modeConfig(): SessionConfig | undefined {
+    return this.currentAgentOptions()?.config.find((c: SessionConfig): boolean => c.category === 'mode');
+  }
+
+  private modelConfig(): SessionConfig | undefined {
+    return this.currentAgentOptions()?.config.find((c: SessionConfig): boolean => c.category === 'model');
+  }
+
+  private effortConfig(): SessionConfig | undefined {
+    const opt = this.currentAgentOptions();
+    if (opt === undefined) return undefined;
+    const activeModel = this.pickedModel.length > 0 ? this.pickedModel : String(this.modelConfig()?.value ?? '');
+    if (activeModel.length > 0 && opt.noLevels !== undefined && opt.noLevels.includes(activeModel)) {
+      return undefined;
+    }
+    return opt.config.find((c: SessionConfig): boolean => c.category === 'thought_level');
+  }
+
+  private isOutsideGroup(): boolean {
+    const chat = this.liveChat();
+    return chat !== undefined && isBotChatOutsideGroup(chat);
+  }
+
+  private chatCeiling(): BotGrantLevel | '' {
+    const bot = this.liveBot();
+    const chat = this.liveChat();
+    if (bot === undefined || chat === undefined) return '';
+    if (!isBotChatOutsideGroup(chat)) return '';
+    return botChatCeiling(bot, chat);
+  }
+
+  private effectiveModeValue(): string {
+    if (this.pickedMode.length > 0) return this.pickedMode;
+    const cfg = this.modeConfig();
+    if (cfg !== undefined && typeof cfg.value === 'string') return cfg.value;
+    return '';
+  }
+
+  private effectiveModeName(): string {
+    const cfg = this.modeConfig();
+    const val = this.effectiveModeValue();
+    if (cfg !== undefined) {
+      const hit = cfg.choices.find((c: ConfigChoice): boolean => c.value === val);
+      if (hit !== undefined) return hit.name;
+    }
+    return val.length > 0 ? val : botV2Strings(this.lang()).permissionMode;
+  }
+
+  private isModeChoiceLocked(choice: ConfigChoice): boolean {
+    const ceiling = this.chatCeiling();
+    if (ceiling === '' || ceiling === 'full') return false;
+    return !isBotPermissionModeAllowed(this.effectiveAgentId(), choice.value, ceiling);
+  }
+
+  private firstModelLabel(bot: BotView): string {
+    const activeModel = this.pickedModel.length > 0 ? this.pickedModel : (bot.model ?? '');
+    const cfg = this.modelConfig();
+    if (activeModel.length > 0 && cfg !== undefined) {
+      const choice = cfg.choices.find((c: ConfigChoice): boolean => c.value === activeModel);
+      if (choice !== undefined) return choice.name;
+      return activeModel;
+    }
+    return this.store.agentNameForHost(this.hostId, this.effectiveAgentId());
+  }
+
+  private chatDisplayTitle(bot: BotView): string {
+    const chat = this.liveChat();
+    if (chat !== undefined) {
+      return botChatDisplayTitle(chat, this.liveSessionSummary()?.title, this.lang());
+    }
+    return bot.name;
   }
 
   private activeWorkRequest(): BotRequest | undefined {
@@ -117,7 +307,7 @@ export struct BotChatPage {
   }
 
   private shouldShowApprovalDock(): boolean {
-    if (this.resolvedMainSessionId() === this.store.activeSessionId &&
+    if (this.resolvedFullSessionId() === this.store.activeSessionId &&
       (this.store.activeThread.status === 'auth_required' || this.store.activeThread.heldOutside ||
         this.store.activeHost?.signal === 'offline')) return false;
     return this.waitingWorkItems().length > 0 && !this.messageInstead;
@@ -131,21 +321,7 @@ export struct BotChatPage {
       this.onOpenSession(`${targetHostId}/${req.sessionId}`);
       return;
     }
-    this.workbenchTab = 'work';
-    this.workbenchOpen = true;
-  }
-
-  private insertProjectMention(projectName: string): void {
-    const token = `@${projectName} `;
-    const fullId = this.resolvedMainSessionId();
-    if (fullId.length > 0) {
-      const current = this.store.activeDraft.text;
-      const sep = current.length === 0 || current.endsWith(' ') || current.endsWith('\n') ? '' : ' ';
-      this.store.setDraft(fullId, current + sep + token);
-    } else {
-      const sep = this.firstDraft.length === 0 || this.firstDraft.endsWith(' ') || this.firstDraft.endsWith('\n') ? '' : ' ';
-      this.firstDraft = this.firstDraft + sep + token;
-    }
+    this.onOpenPanel(this.hostId, this.botId, 'tasks');
   }
 
   private async sendFirstMessage(text: string): Promise<void> {
@@ -156,8 +332,25 @@ export struct BotChatPage {
     this.sendError = '';
     this.firstDraft = '';
     try {
-      const res = await this.store.sendBotMain(this.hostId, bot.id, trimmed);
+      const start: BotChatStart = {
+        agentId: this.effectiveAgentId().length > 0 ? this.effectiveAgentId() : undefined,
+        model: this.pickedModel.length > 0 ? this.pickedModel : undefined,
+        effort: this.pickedEffort.length > 0 && this.effortConfig() !== undefined ? this.pickedEffort : undefined,
+        mode: this.pickedMode.length > 0 ? this.pickedMode : undefined,
+      };
+      const res = await this.store.sendBotChat(
+        this.hostId,
+        bot.id,
+        this.effectiveChatId(),
+        trimmed,
+        [],
+        start,
+      );
       this.activeSessionId = res.sessionId;
+      if (this.screenId.length > 0 && res.sessionId !== this.lastTrackedSessionId) {
+        this.store.botAppear(this.hostId, this.screenId, bot.id, res.sessionId);
+        this.lastTrackedSessionId = res.sessionId;
+      }
       void this.store.openSession(`${this.hostId}/${res.sessionId}`);
     } catch (error) {
       this.firstDraft = text;
@@ -167,66 +360,196 @@ export struct BotChatPage {
     }
   }
 
-  private firstModelLabel(bot: BotView): string {
-    if (bot.model !== undefined && bot.model.length > 0) {
-      const opt = (this.store.agentOptionsByHost[this.hostId] ?? [])
-        .find((o: AgentStartOptions): boolean => o.agentId === bot.agentId);
-      const choice = opt?.config.find((c): boolean => c.category === 'model')
-        ?.choices.find((c: ConfigChoice): boolean => c.value === bot.model);
-      return choice !== undefined ? choice.name : bot.model;
-    }
-    return this.store.agentNameForHost(this.hostId, bot.agentId);
-  }
-
-  @Builder
-  private BotMoreMenu() {
-    Menu() {
-      MenuItem({ content: botStrings(this.strings.language).quickDispatch })
-        .enabled(this.hostConnected())
-        .onClick((): void => { this.quickDispatchOpen = true; });
-      MenuItem({ content: botStrings(this.strings.language).workbench })
-        .onClick((): void => {
-          this.workbenchTab = 'work';
-          this.workbenchOpen = true;
-        });
-      MenuItem({ content: botStrings(this.strings.language).managedProjects })
-        .onClick((): void => { this.projectsOpen = true; });
-      MenuItem({ content: botStrings(this.strings.language).editBot })
-        .enabled(this.hostConnected())
-        .onClick((): void => { this.editorOpen = true; });
-      MenuItem({
-        content: this.liveBot()?.paused === true
-          ? botStrings(this.strings.language).resumeBot
-          : botStrings(this.strings.language).pauseBot,
-      })
-        .enabled(this.hostConnected())
-        .onClick((): void => {
-          const b = this.liveBot();
-          if (b !== undefined) void this.store.setBotPaused(this.hostId, b.id, !b.paused).catch(() => {});
-        });
-      MenuItem({ content: botStrings(this.strings.language).archiveCompletedWork })
-        .enabled(this.hostConnected())
-        .onClick((): void => {
-          const b = this.liveBot();
-          if (b !== undefined) void this.store.archiveDoneBotRequests(this.hostId, b.id).catch(() => {});
-        });
+  private async archiveCurrentChat(): Promise<void> {
+    const bot = this.liveBot();
+    const chat = this.liveChat();
+    if (bot === undefined || chat === undefined || !this.hostConnected() || this.busyAction) return;
+    const wasDefault = isBotDefaultChat(bot, chat);
+    const title = this.chatDisplayTitle(bot);
+    this.busyAction = true;
+    try {
+      const updated = await this.store.archiveBotChat(this.hostId, bot.id, chat.id);
+      const s = botV2Strings(this.lang());
+      const nextDefault = defaultBotChat(updated);
+      const msg = (wasDefault && nextDefault !== undefined && nextDefault.id !== chat.id)
+        ? s.archivedDefaultToast
+            .replace('{title}', title)
+            .replace('{next}', botChatDisplayTitle(nextDefault, undefined, this.lang()))
+        : s.archivedToast.replace('{title}', title);
+      this.store.showToast(msg, s.undo, (): void => {
+        void this.store.restoreBotChat(this.hostId, bot.id, chat.id).catch(() => {});
+      }, 'archive');
+      this.onBack();
+    } catch (error) {
+      this.store.showToast((error as Error).message, '', undefined, 'alert');
+    } finally {
+      this.busyAction = false;
     }
   }
 
+  private async setCurrentAsDefault(): Promise<void> {
+    const bot = this.liveBot();
+    const chat = this.liveChat();
+    if (bot === undefined || chat === undefined || !this.hostConnected() || this.busyAction) return;
+    this.busyAction = true;
+    try {
+      await this.store.setBotDefaultChat(this.hostId, bot.id, chat.id);
+      this.store.showToast(
+        botV2Strings(this.lang()).nowDefaultChatToast.replace('{title}', this.chatDisplayTitle(bot)),
+        '',
+        undefined,
+        'star-filled',
+      );
+    } catch (error) {
+      this.store.showToast((error as Error).message, '', undefined, 'alert');
+    } finally {
+      this.busyAction = false;
+    }
+  }
+
+  private confirmDeleteCurrentChat(): void {
+    const bot = this.liveBot();
+    const chat = this.liveChat();
+    if (bot === undefined || chat === undefined) return;
+    const s = botV2Strings(this.lang());
+    this.getUIContext().showAlertDialog({
+      title: s.deleteChatTitle.replace('{title}', this.chatDisplayTitle(bot)),
+      message: s.deleteChatBody.replace('{name}', bot.name),
+      primaryButton: { value: s.cancel, action: (): void => {} },
+      secondaryButton: {
+        value: s.deletePermanently,
+        fontColor: this.palette.dangerStrong,
+        action: (): void => { void this.performDeleteCurrentChat(bot, chat); },
+      },
+    });
+  }
+
+  private async performDeleteCurrentChat(bot: BotView, chat: BotChat): Promise<void> {
+    if (!this.hostConnected() || this.busyAction) return;
+    const wasDefault = isBotDefaultChat(bot, chat);
+    const title = this.chatDisplayTitle(bot);
+    this.busyAction = true;
+    try {
+      const updated = await this.store.deleteBotChat(this.hostId, bot.id, chat.id);
+      const s = botV2Strings(this.lang());
+      const nextDefault = defaultBotChat(updated);
+      const msg = (wasDefault && nextDefault !== undefined && nextDefault.id !== chat.id)
+        ? s.deletedDefaultToast
+            .replace('{title}', title)
+            .replace('{next}', botChatDisplayTitle(nextDefault, undefined, this.lang()))
+        : s.deletedToast.replace('{title}', title);
+      this.store.showToast(msg, '', undefined, 'trash');
+      this.onBack();
+    } catch (error) {
+      this.store.showToast((error as Error).message, '', undefined, 'alert');
+    } finally {
+      this.busyAction = false;
+    }
+  }
+
+  private async submitRename(): Promise<void> {
+    const chat = this.liveChat();
+    const trimmed = this.renameDraft.trim();
+    if (chat === null || chat === undefined || trimmed.length === 0 || !this.hostConnected() || this.busyAction) return;
+    this.busyAction = true;
+    try {
+      await this.store.renameBotChat(this.hostId, this.botId, chat.id, trimmed);
+      this.renameOpen = false;
+    } catch (error) {
+      this.store.showToast((error as Error).message, '', undefined, 'alert');
+    } finally {
+      this.busyAction = false;
+    }
+  }
+
   @Builder
-  private FirstPlusMenu() {
+  private BotChatMoreMenu() {
     Menu() {
-      MenuItem({ content: botStrings(this.strings.language).quickDispatch })
-        .onClick((): void => { this.quickDispatchOpen = true; });
-      MenuItem({ content: botStrings(this.strings.language).managedProjects })
-        .onClick((): void => { this.projectsOpen = true; });
-      MenuItem({ content: botStrings(this.strings.language).botWorkspace })
-        .onClick((): void => {
-          this.workbenchTab = 'files';
-          this.workbenchOpen = true;
-        });
-      MenuItem({ content: botStrings(this.strings.language).editBot })
-        .onClick((): void => { this.editorOpen = true; });
+      MenuItemGroup() {
+        MenuItem({ content: botV2Strings(this.lang()).tasks })
+          .onClick((): void => this.onOpenPanel(this.hostId, this.botId, 'tasks'));
+        MenuItem({ content: botV2Strings(this.lang()).memory })
+          .onClick((): void => this.onOpenPanel(this.hostId, this.botId, 'memory'));
+        MenuItem({ content: botV2Strings(this.lang()).space })
+          .onClick((): void => this.onOpenPanel(this.hostId, this.botId, 'space'));
+        MenuItem({ content: botStrings(this.lang()).quickDispatch })
+          .enabled(this.hostConnected())
+          .onClick((): void => { this.quickDispatchOpen = true; });
+      }
+      if (this.liveChat() !== undefined && this.liveBot() !== undefined) {
+        MenuItemGroup() {
+          MenuItem({ content: botV2Strings(this.lang()).renameChat })
+            .enabled(this.hostConnected())
+            .onClick((): void => {
+              this.renameDraft = this.chatDisplayTitle(this.liveBot()!);
+              this.renameOpen = true;
+            });
+          if (!isBotDefaultChat(this.liveBot()!, this.liveChat()!) &&
+            (this.liveChat()!.kind === 'user' || this.liveChat()!.kind === 'main') &&
+            !this.liveChat()!.archived) {
+            MenuItem({ content: botV2Strings(this.lang()).setAsDefaultChat })
+              .enabled(this.hostConnected())
+              .onClick((): void => { void this.setCurrentAsDefault(); });
+          }
+          if (!this.liveChat()!.archived) {
+            MenuItem({ content: botV2Strings(this.lang()).archiveThisChat })
+              .enabled(this.hostConnected())
+              .onClick((): void => { void this.archiveCurrentChat(); });
+          }
+          MenuItem({ content: botV2Strings(this.lang()).deleteThisChatMenu })
+            .enabled(this.hostConnected())
+            .onClick((): void => this.confirmDeleteCurrentChat());
+        }
+      }
+      MenuItemGroup() {
+        MenuItem({
+          content: this.liveBot()?.paused === true
+            ? botStrings(this.lang()).resumeBot
+            : botStrings(this.lang()).pauseBot,
+        })
+          .enabled(this.hostConnected())
+          .onClick((): void => {
+            const b = this.liveBot();
+            if (b !== undefined) void this.store.setBotPaused(this.hostId, b.id, !b.paused).catch(() => {});
+          });
+        MenuItem({ content: botV2Strings(this.lang()).resources })
+          .onClick((): void => this.onOpenSettings(this.hostId, this.botId, 'resources'));
+        MenuItem({ content: botV2Strings(this.lang()).botSettings })
+          .onClick((): void => this.onOpenSettings(this.hostId, this.botId, 'role'));
+      }
+    }
+  }
+
+  @Builder
+  private FirstModeMenu() {
+    Menu() {
+      if (this.modeConfig() !== undefined) {
+        ForEach(this.modeConfig()!.choices, (choice: ConfigChoice) => {
+          MenuItem({
+            content: (this.effectiveModeValue() === choice.value ? '✓ ' : '') +
+              choice.name +
+              (this.isModeChoiceLocked(choice) ? ' 🔒' : ''),
+          })
+            .enabled(!this.isModeChoiceLocked(choice))
+            .onClick((): void => {
+              if (!this.isModeChoiceLocked(choice)) {
+                this.pickedMode = choice.value;
+              }
+            });
+        }, (c: ConfigChoice): string => `mode-${c.value}`);
+      }
+      MenuItemGroup() {
+        MenuItem({
+          content: this.isOutsideGroupCapped()
+            ? botV2Strings(this.lang()).settingsEntriesLink
+            : botV2Strings(this.lang()).settingsResourcesLink,
+        })
+          .onClick((): void => this.onOpenSettings(
+            this.hostId,
+            this.botId,
+            this.isOutsideGroupCapped() ? 'entries' : 'resources',
+          ));
+      }
     }
   }
 
@@ -234,29 +557,50 @@ export struct BotChatPage {
   private FirstModelMenu() {
     Menu() {
       ForEach(this.store.hostAgentsByHost[this.hostId] ?? [], (agent: LiveAgent) => {
-        MenuItem({ content: (this.liveBot()?.agentId === agent.id && (this.liveBot()?.model?.length ?? 0) === 0 ? '✓ ' : '') + agent.name })
+        MenuItem({
+          content: (this.effectiveAgentId() === agent.id && this.pickedModel.length === 0 ? '✓ ' : '') + agent.name,
+        })
           .onClick((): void => {
-            const b = this.liveBot();
-            if (b !== undefined) {
-              void this.store.updateBot(this.hostId, b.id, { agentId: agent.id, clearModel: true, clearEffort: true }).catch(() => {});
-            }
+            this.pickedAgentId = agent.id;
+            this.pickedModel = '';
+            this.pickedEffort = '';
+            this.pickedMode = '';
           });
+
         ForEach(
           ((this.store.agentOptionsByHost[this.hostId] ?? [])
             .find((o: AgentStartOptions): boolean => o.agentId === agent.id)
             ?.config.find((c): boolean => c.category === 'model')?.choices) ?? [],
           (choice: ConfigChoice) => {
-            MenuItem({ content: (this.liveBot()?.agentId === agent.id && this.liveBot()?.model === choice.value ? '✓ ' : '') + `${agent.name} · ${choice.name}` })
+            MenuItem({
+              content: (this.effectiveAgentId() === agent.id && this.pickedModel === choice.value ? '✓ ' : '') +
+                `${agent.name} · ${choice.name}`,
+            })
               .onClick((): void => {
-                const b = this.liveBot();
-                if (b !== undefined) {
-                  void this.store.updateBot(this.hostId, b.id, { agentId: agent.id, model: choice.value }).catch(() => {});
+                this.pickedAgentId = agent.id;
+                this.pickedModel = choice.value;
+                const agentOpt = (this.store.agentOptionsByHost[this.hostId] ?? [])
+                  .find((o: AgentStartOptions): boolean => o.agentId === agent.id);
+                if (agentOpt?.noLevels?.includes(choice.value) === true) {
+                  this.pickedEffort = '';
                 }
               });
           },
           (c: ConfigChoice): string => `${agent.id}::${c.value}`,
         );
       }, (a: LiveAgent): string => a.id);
+
+      if (this.effortConfig() !== undefined && this.effortConfig()!.choices.length > 0) {
+        MenuItemGroup({ header: botV2Strings(this.lang()).effortLabel }) {
+          ForEach(this.effortConfig()!.choices, (choice: ConfigChoice) => {
+            MenuItem({
+              content: ((this.pickedEffort === choice.value || (this.pickedEffort.length === 0 && this.effortConfig()!.value === choice.value)) ? '✓ ' : '') +
+                choice.name,
+            })
+              .onClick((): void => { this.pickedEffort = choice.value; });
+          }, (c: ConfigChoice): string => `eff-${c.value}`);
+        }
+      }
     }
   }
 
@@ -265,21 +609,20 @@ export struct BotChatPage {
     Row({ space: 8 }) {
       if (this.showBackButton) {
         Button() {
-          KettuIcon({ icon: 'back', iconSize: 22, tint: this.palette.ink });
+          KettuIcon({ icon: 'back', iconSize: 20, tint: this.palette.ink });
         }
         .type(ButtonType.Circle)
-        .width(40)
-        .height(40)
+        .width(38)
+        .height(38)
         .backgroundColor(this.palette.subtle)
         .onClick((): void => this.onBack());
       }
 
-      // BotNavTitleView: 32vp avatar + name + subtitle tapping into Workbench
       Row({ space: 9 }) {
         BotAvatarView({
           avatar: bot.avatar,
-          avatarSize: 32,
-          status: bot.needsYouCount > 0 ? 'needs_you' : bot.status,
+          avatarSize: 30,
+          status: botTotalWaitingCount(bot) > 0 ? 'needs_you' : bot.status,
           fallbackName: bot.name,
           ground: this.palette.app,
           customImageUrl: this.store.botAvatars[`${this.hostId}/${bot.id}`] ?? '',
@@ -288,16 +631,15 @@ export struct BotChatPage {
           reduceMotion: this.store.reduceMotion,
         });
         Column({ space: 1 }) {
-          Text(bot.name)
+          Text(this.chatDisplayTitle(bot))
             .fontSize(scaledFont(15, this.store.textSizeIndex))
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.ink)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis });
-          Text(botHeaderSubtitle(bot, this.hostName(), this.waitingWorkItems().length, this.strings.language).text)
+          Text(`${bot.name} · ${this.hostName()}`)
             .fontSize(scaledFont(11.5, this.store.textSizeIndex))
-            .fontColor(botHeaderSubtitle(bot, this.hostName(), this.waitingWorkItems().length, this.strings.language).attention
-              ? this.palette.att : this.palette.ink3)
+            .fontColor(this.palette.ink3)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis });
         }
@@ -305,66 +647,102 @@ export struct BotChatPage {
         .alignItems(HorizontalAlign.Start);
       }
       .layoutWeight(1)
-      .onClick((): void => {
-        this.workbenchTab = 'work';
-        this.workbenchOpen = true;
-      });
+      .alignItems(VerticalAlign.Center);
 
-      // Workbench button with badge
+      // Tasks shortcut button with live badge
       Stack({ alignContent: Alignment.TopEnd }) {
         Button() {
-          KettuIcon({ icon: 'panel', iconSize: 18, tint: this.palette.ink });
+          KettuIcon({ icon: 'task-daily', iconSize: 17, tint: this.palette.ink });
         }
         .type(ButtonType.Circle)
-        .width(38)
-        .height(38)
+        .width(36)
+        .height(36)
         .backgroundColor(this.palette.subtle)
-        .onClick((): void => {
-          this.workbenchTab = 'work';
-          this.workbenchOpen = true;
-        });
+        .onClick((): void => this.onOpenPanel(this.hostId, bot.id, 'tasks'));
 
-        if (Math.max(bot.activeCount, this.waitingWorkItems().length) > 0) {
-          Text(`${Math.max(bot.activeCount, this.waitingWorkItems().length)}`)
+        if (Math.max(bot.activeCount, botTotalWaitingCount(bot)) > 0) {
+          Text(`${Math.max(bot.activeCount, botTotalWaitingCount(bot))}`)
             .fontSize(9.5)
             .fontWeight(FontWeight.Bold)
             .fontColor(Color.White)
             .padding({ left: 4, right: 4 })
             .constraintSize({ minWidth: 16, minHeight: 16 })
             .textAlign(TextAlign.Center)
-            .backgroundColor(bot.needsYouCount > 0 ? this.palette.dangerStrong : this.palette.fox)
+            .backgroundColor(botTotalWaitingCount(bot) > 0 ? this.palette.attDot : this.palette.fox)
             .borderRadius(999)
             .offset({ x: 3, y: -3 });
         }
       }
 
-      // More menu
       Button() {
-        KettuIcon({ icon: 'more', iconSize: 18, tint: this.palette.ink });
+        KettuIcon({ icon: 'more', iconSize: 17, tint: this.palette.ink });
       }
       .type(ButtonType.Circle)
-      .width(38)
-      .height(38)
+      .width(36)
+      .height(36)
       .backgroundColor(this.palette.subtle)
-      .bindMenu(this.BotMoreMenu);
+      .bindMenu(this.BotChatMoreMenu);
     }
     .width('100%')
-    .height(54)
-    .padding({ left: 12, right: 12 })
+    .padding({ left: 12, right: 12, top: Math.max(8, this.topInset + 4), bottom: 8 })
     .backgroundColor(this.palette.app)
-    .border({ width: { bottom: 0.5 }, color: this.palette.lineSubtle });
+    .border({ width: { bottom: 0.5 }, color: this.palette.lineSubtle })
+    .alignItems(VerticalAlign.Center);
   }
 
   @Builder
-  private EmptyMainChat(bot: BotView) {
+  private StatusBanners(bot: BotView) {
+    if (!this.hostConnected()) {
+      Row({ space: 7 }) {
+        KettuIcon({ icon: 'wifi-off', iconSize: 14, tint: this.palette.warning });
+        Text(botV2Strings(this.lang()).hostOfflineReadOnly.replace('{host}', this.hostName()))
+          .fontSize(scaledFont(12, this.store.textSizeIndex))
+          .fontColor(this.palette.warning)
+          .layoutWeight(1);
+      }
+      .width('100%')
+      .padding({ left: 14, right: 14, top: 7, bottom: 7 })
+      .backgroundColor(this.palette.warningTint);
+    } else if (bot.paused) {
+      Row({ space: 7 }) {
+        KettuIcon({ icon: 'pause', iconSize: 14, tint: this.palette.warning });
+        Text((bot.pausedCalls ?? []).length > 0
+          ? botV2Strings(this.lang()).pausedChatBannerCalls.replace('{n}', String((bot.pausedCalls ?? []).length))
+          : botV2Strings(this.lang()).pausedChatBannerDefault)
+          .fontSize(scaledFont(12, this.store.textSizeIndex))
+          .fontColor(this.palette.warning)
+          .layoutWeight(1)
+          .onClick((): void => {
+            if ((bot.pausedCalls ?? []).length > 0) this.pausedCallsOpen = true;
+          });
+        Text(botStrings(this.lang()).resumeBot)
+          .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.primaryInk)
+          .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+          .backgroundColor(this.palette.primaryBg)
+          .borderRadius(999)
+          .onClick((): void => {
+            void this.store.setBotPaused(this.hostId, bot.id, false).catch(() => {});
+          });
+      }
+      .width('100%')
+      .padding({ left: 14, right: 14, top: 7, bottom: 7 })
+      .backgroundColor(this.palette.warningTint)
+      .alignItems(VerticalAlign.Center);
+    }
+  }
+
+  @Builder
+  private BlankChatView(bot: BotView) {
     Column({ space: 0 }) {
       Scroll() {
         Column({ space: 0 }) {
-          Blank().height(42);
+          Blank().height(36);
           BotAvatarView({
             avatar: bot.avatar,
-            avatarSize: 64,
-            status: bot.needsYouCount > 0 ? 'needs_you' : bot.status,
+            avatarSize: 60,
+            status: botTotalWaitingCount(bot) > 0 ? 'needs_you' : bot.status,
             fallbackName: bot.name,
             ground: this.palette.app,
             customImageUrl: this.store.botAvatars[`${this.hostId}/${bot.id}`] ?? '',
@@ -372,39 +750,23 @@ export struct BotChatPage {
             isDark: this.isDark,
             reduceMotion: this.store.reduceMotion,
           });
-
           Text(bot.name)
-            .fontSize(scaledFont(21, this.store.textSizeIndex))
+            .fontSize(scaledFont(20, this.store.textSizeIndex))
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.ink)
-            .margin({ top: 14 });
-
+            .margin({ top: 12 });
           if (bot.description.length > 0) {
             Text(bot.description)
               .fontSize(scaledFont(13.5, this.store.textSizeIndex))
               .fontColor(this.palette.ink2)
               .textAlign(TextAlign.Center)
-              .constraintSize({ maxWidth: 305 })
+              .constraintSize({ maxWidth: 300 })
               .margin({ top: 6 });
           }
 
-          if (bot.paused) {
-            Row({ space: 6 }) {
-              KettuIcon({ icon: 'pause', iconSize: 13, tint: this.palette.ink3 });
-              Text(botStrings(this.strings.language).pausedBanner)
-                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                .fontColor(this.palette.ink3);
-            }
-            .padding({ left: 12, right: 12, top: 7, bottom: 7 })
-            .backgroundColor(this.palette.subtle)
-            .borderRadius(999)
-            .margin({ top: 12 });
-          }
-
-          // 3 starter suggestions
           Column({ space: 7 }) {
             ForEach(
-              botStarterSuggestions(bot, this.hostName(), botActiveChannels(bot, this.store.botChannels), this.strings.language),
+              botStarterSuggestions(bot, this.hostName(), botActiveChannels(bot, this.store.botChannels), this.lang()),
               (item: BotStarterSuggestion) => {
                 Row({ space: 9 }) {
                   KettuIcon({ icon: item.icon, iconSize: 15, tint: this.palette.ink3 });
@@ -430,7 +792,7 @@ export struct BotChatPage {
             );
           }
           .width('100%')
-          .padding({ left: 24, right: 24, top: 20, bottom: 24 });
+          .padding({ left: 22, right: 22, top: 20, bottom: 20 });
         }
         .width('100%')
         .alignItems(HorizontalAlign.Center);
@@ -438,14 +800,13 @@ export struct BotChatPage {
       .layoutWeight(1)
       .scrollBar(BarState.Off);
 
-      // Bottom area: approval dock or first-message composer
       if (this.shouldShowApprovalDock()) {
         Column() {
           BotWorkApprovalDock({
             store: this.store,
             items: this.waitingWorkItems(),
             palette: this.palette,
-            lang: this.strings.language,
+            lang: this.lang(),
             isDark: this.isDark,
             onOpenSession: (fid: string): void => this.onOpenSession(fid),
             onReplyInstead: (): void => { this.messageInstead = true; },
@@ -467,7 +828,7 @@ export struct BotChatPage {
         Text(this.sendError)
           .fontSize(scaledFont(12.5, this.store.textSizeIndex))
           .fontColor(this.palette.danger)
-          .padding({ left: 18, right: 18 })
+          .padding({ left: 16, right: 16 })
           .width('100%');
       }
 
@@ -476,7 +837,7 @@ export struct BotChatPage {
           BotLiveWorkStrip({
             request: this.activeWorkRequest()!,
             palette: this.palette,
-            lang: this.strings.language,
+            lang: this.lang(),
             textSizeIndex: this.store.textSizeIndex,
             onTap: (): void => this.openActiveWork(),
           });
@@ -484,165 +845,190 @@ export struct BotChatPage {
         .padding({ left: 12, right: 12 });
       }
 
-      Column({ space: 0 }) {
-        Column({ space: 10 }) {
-          if (this.hostConnected()) {
-            TextArea({
-              placeholder: botStrings(this.strings.language).messagePlaceholder.replace('{name}',
-                bot.handle.length > 0 ? `${bot.name} (@${bot.handle})` : bot.name),
-              text: this.firstDraft,
-            })
-              .fontSize(scaledFont(15, this.store.textSizeIndex))
-              .fontColor(this.palette.ink)
-              .placeholderColor(this.palette.faint)
-              .backgroundColor(Color.Transparent)
-              .padding({ left: 4, right: 4, top: 2, bottom: 2 })
-              .constraintSize({ minHeight: 42, maxHeight: 120 })
-              .onChange((v: string): void => { this.firstDraft = v; });
-          } else {
-            Text(botStrings(this.strings.language).youCanSendWhenBack.replace('{host}', this.hostName()))
-              .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-              .fontColor(this.palette.faint)
-              .padding({ left: 4, right: 4, top: 8, bottom: 8 })
-              .width('100%');
-          }
+      Column({ space: 8 }) {
+        if (this.hostConnected()) {
+          TextArea({
+            placeholder: botStrings(this.lang()).messagePlaceholder.replace('{name}',
+              bot.handle.length > 0 ? `${bot.name} (@${bot.handle})` : bot.name),
+            text: this.firstDraft,
+          })
+            .fontSize(scaledFont(15, this.store.textSizeIndex))
+            .fontColor(this.palette.ink)
+            .placeholderColor(this.palette.faint)
+            .backgroundColor(Color.Transparent)
+            .padding({ left: 4, right: 4, top: 2, bottom: 2 })
+            .constraintSize({ minHeight: 44, maxHeight: 120 })
+            .onChange((v: string): void => { this.firstDraft = v; });
+        } else {
+          Text(botStrings(this.lang()).youCanSendWhenBack.replace('{host}', this.hostName()))
+            .fontSize(scaledFont(14, this.store.textSizeIndex))
+            .fontColor(this.palette.faint)
+            .padding({ left: 4, right: 4, top: 8, bottom: 8 })
+            .width('100%');
+        }
 
-          Row({ space: 6 }) {
-            // Plus actions menu
-            Stack({ alignContent: Alignment.Center }) {
-              KettuIcon({ icon: 'plus', iconSize: 18, tint: this.palette.ink });
-            }
-            .width(34)
-            .height(34)
-            .borderRadius(17)
-            .backgroundColor(this.palette.subtle)
-            .opacity(this.hostConnected() ? 1 : 0.38)
-            .bindMenu(this.FirstPlusMenu);
-
-            // Quick dispatch chip
-            Row({ space: 5 }) {
-              KettuIcon({ icon: 'bolt', iconSize: 14, tint: this.palette.ink });
-              Text(botStrings(this.strings.language).dispatch)
-                .fontSize(scaledFont(13, this.store.textSizeIndex))
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.ink);
-            }
-            .height(34)
-            .padding({ left: 10, right: 10 })
-            .backgroundColor(this.palette.subtle)
-            .borderRadius(17)
-            .opacity(this.hostConnected() ? 1 : 0.38)
-            .onClick((): void => {
-              if (this.hostConnected()) this.quickDispatchOpen = true;
-            });
-
-            Blank();
-
-            // Model chip
+        Row({ space: 6 }) {
+          // Native Permission Mode picker (replaces legacy BotChatLevelChip)
+          if (this.modeConfig() !== undefined && this.modeConfig()!.choices.length > 0) {
             Row({ space: 4 }) {
-              Text(this.firstModelLabel(bot))
+              KettuIcon({
+                icon: modeIconOf(this.effectiveModeValue(), this.effectiveModeName()),
+                iconSize: 15,
+                tint: isFullAccessMode(this.effectiveModeValue(), this.effectiveModeName())
+                  ? this.palette.dangerStrong : this.palette.ink,
+              });
+              Text(this.effectiveModeName())
                 .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                .fontColor(this.palette.ink2)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(isFullAccessMode(this.effectiveModeValue(), this.effectiveModeName())
+                  ? this.palette.dangerStrong : this.palette.ink)
                 .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis });
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .constraintSize({ maxWidth: 96 });
               KettuIcon({ icon: 'chevron-down', iconSize: 11, tint: this.palette.ink3 });
             }
-            .height(34)
-            .constraintSize({ maxWidth: 130 })
-            .padding({ left: 10, right: 8 })
-            .borderRadius(17)
-            .border({ width: 0.5, color: this.palette.line })
-            .opacity(this.hostConnected() ? 1 : 0.38)
-            .bindMenu(this.FirstModelMenu);
-
-            // Send button
-            Stack({ alignContent: Alignment.Center }) {
-              if (this.sendingFirst) {
-                LoadingProgress().width(18).height(18).color(this.palette.onFill);
-              } else {
-                KettuIcon({
-                  icon: 'send-up',
-                  iconSize: 16,
-                  tint: (this.firstDraft.trim().length > 0 && this.hostConnected()) ? this.palette.onFill : this.palette.ink3,
-                });
-              }
-            }
-            .width(34)
-            .height(34)
-            .borderRadius(17)
-            .backgroundColor((this.firstDraft.trim().length > 0 && this.hostConnected()) ? this.palette.inkFill : this.palette.subtle)
-            .onClick((): void => {
-              if (this.firstDraft.trim().length > 0 && !this.sendingFirst && this.hostConnected()) {
-                void this.sendFirstMessage(this.firstDraft);
-              }
-            });
+            .height(32)
+            .padding({ left: 9, right: 8 })
+            .borderRadius(16)
+            .backgroundColor(this.palette.subtle)
+            .opacity(this.hostConnected() ? 1 : 0.4)
+            .bindMenu(this.FirstModeMenu);
           }
-          .width('100%')
-          .alignItems(VerticalAlign.Center);
-        }
-        .padding({ left: 12, right: 12, top: 10, bottom: 10 })
-        .backgroundColor(this.palette.composerCard)
-        .borderRadius(22)
-        .border({ width: 0.5, color: this.palette.line });
-
-        // Tray row: Host + Managed projects button
-        Row({ space: 10 }) {
-          Row({ space: 5 }) {
-            KettuIcon({ icon: 'computer', iconSize: 13, tint: this.palette.ink3 });
-            Text(this.hostName())
-              .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-              .fontColor(this.palette.ink3)
-              .maxLines(1);
-          }
-
-          Row({ space: 5 }) {
-            KettuIcon({ icon: 'folder', iconSize: 13, tint: this.palette.folder });
-            Text(botProjectsChipLabel(bot, this.strings.language))
-              .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-              .fontColor(this.palette.ink2)
-              .maxLines(1);
-            KettuIcon({ icon: 'chevron-down', iconSize: 10, tint: this.palette.ink3 });
-          }
-          .opacity(this.hostConnected() ? 1 : 0.45)
-          .onClick((): void => {
-            if (this.hostConnected()) this.projectsOpen = true;
-          });
 
           Blank();
+
+          // Agent / Model / Effort chip
+          Row({ space: 4 }) {
+            Text(this.firstModelLabel(bot))
+              .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+              .fontColor(this.palette.ink2)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
+            KettuIcon({ icon: 'chevron-down', iconSize: 11, tint: this.palette.ink3 });
+          }
+          .height(32)
+          .constraintSize({ maxWidth: 132 })
+          .padding({ left: 9, right: 8 })
+          .borderRadius(16)
+          .border({ width: 0.5, color: this.palette.line })
+          .opacity(this.hostConnected() ? 1 : 0.4)
+          .bindMenu(this.FirstModelMenu);
+
+          // Send button
+          Stack({ alignContent: Alignment.Center }) {
+            if (this.sendingFirst) {
+              TurnDots({
+                phase: 'chase',
+                color: this.palette.onFill,
+                dotGridSize: 15,
+                reduceMotion: this.store.reduceMotion,
+              });
+            } else {
+              KettuIcon({
+                icon: 'send-up',
+                iconSize: 16,
+                tint: (this.firstDraft.trim().length > 0 && this.hostConnected())
+                  ? this.palette.onFill : this.palette.ink3,
+              });
+            }
+          }
+          .width(34)
+          .height(34)
+          .borderRadius(17)
+          .backgroundColor((this.firstDraft.trim().length > 0 && this.hostConnected())
+            ? this.palette.inkFill : this.palette.subtle)
+          .onClick((): void => {
+            if (this.firstDraft.trim().length > 0 && !this.sendingFirst && this.hostConnected()) {
+              void this.sendFirstMessage(this.firstDraft);
+            }
+          });
         }
         .width('100%')
-        .padding({ left: 14, right: 14, top: 7, bottom: 7 });
+        .alignItems(VerticalAlign.Center);
       }
-      .padding({ left: 8, right: 8, top: 4, bottom: 6 })
-      .backgroundColor(this.palette.tray)
-      .borderRadius({ topLeft: 24, topRight: 24 });
+      .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+      .margin({ left: 10, right: 10, bottom: 10 })
+      .backgroundColor(this.palette.composerCard)
+      .borderRadius(22)
+      .border({ width: 0.5, color: this.palette.line });
     }
     .width('100%');
   }
 
+  private isOutsideGroupCapped(): boolean {
+    const ceiling = this.chatCeiling();
+    return this.isOutsideGroup() && ceiling !== '' && ceiling !== 'full';
+  }
+
+  private modeFooterNote(): string {
+    const s = botV2Strings(this.lang());
+    if (this.isOutsideGroupCapped()) {
+      const ceiling = this.chatCeiling();
+      if (ceiling !== '') {
+        return s.outsideGroupModeFooter.replace('{level}', grantLevelTitle(ceiling, this.lang()));
+      }
+    }
+    return s.botChatModeFooter;
+  }
+
   @Builder
-  private WorkbenchSheetBuilder() {
-    if (this.liveBot() !== undefined) {
-      BotWorkbenchSheet({
-        store: this.store,
-        hostId: this.hostId,
-        bot: this.liveBot()!,
-        initialTab: this.workbenchTab,
-        palette: this.palette,
-        strings: this.strings,
-        isDark: this.isDark,
-        onClose: (): void => { this.workbenchOpen = false; },
-        onOpenSession: (fid: string): void => this.onOpenSession(fid),
-        onDeleted: (): void => this.onBack(),
-        onResetMain: (updated: BotView): void => {
-          this.activeSessionId = updated.mainSessionId ?? '';
-          if (this.activeSessionId.length > 0) {
-            void this.store.openSession(`${this.hostId}/${this.activeSessionId}`);
-          } else {
-            this.store.closeSession();
+  private RenameModal() {
+    if (this.renameOpen) {
+      Stack({ alignContent: Alignment.Center }) {
+        Column()
+          .width('100%')
+          .height('100%')
+          .backgroundColor('#55000000')
+          .onClick((): void => { this.renameOpen = false; });
+
+        Column({ space: 12 }) {
+          Text(botV2Strings(this.lang()).renameChat)
+            .fontSize(scaledFont(16.5, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink)
+            .width('100%');
+          TextInput({
+            text: this.renameDraft,
+            placeholder: botV2Strings(this.lang()).chatTitlePlaceholder,
+          })
+            .fontSize(scaledFont(15, this.store.textSizeIndex))
+            .fontColor(this.palette.ink)
+            .backgroundColor(this.palette.subtle)
+            .borderRadius(12)
+            .height(42)
+            .width('100%')
+            .onChange((v: string): void => { this.renameDraft = v; });
+          Row({ space: 10 }) {
+            Button(botV2Strings(this.lang()).cancel, { type: ButtonType.Normal })
+              .layoutWeight(1)
+              .height(40)
+              .fontSize(scaledFont(14, this.store.textSizeIndex))
+              .fontColor(this.palette.ink)
+              .backgroundColor(this.palette.subtle)
+              .borderRadius(12)
+              .onClick((): void => { this.renameOpen = false; });
+            Button(botV2Strings(this.lang()).save, { type: ButtonType.Normal })
+              .layoutWeight(1)
+              .height(40)
+              .fontSize(scaledFont(14, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.primaryInk)
+              .backgroundColor(this.palette.primaryBg)
+              .borderRadius(12)
+              .enabled(this.renameDraft.trim().length > 0 && !this.busyAction)
+              .onClick((): void => { void this.submitRename(); });
           }
-        },
-      });
+          .width('100%');
+        }
+        .width('86%')
+        .padding(18)
+        .backgroundColor(this.palette.card)
+        .borderRadius(20)
+        .border({ width: 0.5, color: this.palette.line })
+        .shadow({ radius: 24, color: '#44000000', offsetY: 6 });
+      }
+      .width('100%')
+      .height('100%');
     }
   }
 
@@ -654,164 +1040,151 @@ export struct BotChatPage {
         hostId: this.hostId,
         bot: this.liveBot()!,
         palette: this.palette,
-        lang: this.strings.language,
+        lang: this.lang(),
         isDark: this.isDark,
         onClose: (): void => { this.quickDispatchOpen = false; },
         onDispatched: (req: BotRequest): void => {
           const place = req.projectName.length > 0 ? req.projectName : req.targetHostName;
           const msg = req.status === 'queued'
-            ? (this.strings.language === 'zh-CN' ? `已排队：${place}` : `Queued for ${place}`)
-            : (this.strings.language === 'zh-CN' ? `已派发到 ${place}` : `Dispatched to ${place}`);
-          this.getUIContext().getPromptAction().showToast({ message: msg });
+            ? (this.lang() === 'zh-CN' ? `已排队：${place}` : `Queued for ${place}`)
+            : (this.lang() === 'zh-CN' ? `已派发到 ${place}` : `Dispatched to ${place}`);
+          this.store.showToast(msg, '', undefined, 'bolt');
         },
       });
     }
   }
 
-  @Builder
-  private ProjectsSheetBuilder() {
-    if (this.liveBot() !== undefined) {
-      BotProjectsSheet({
-        store: this.store,
-        hostId: this.hostId,
-        bot: this.liveBot()!,
-        allowMention: true,
-        palette: this.palette,
-        lang: this.strings.language,
-        isDark: this.isDark,
-        onClose: (): void => { this.projectsOpen = false; },
-        onMentionProject: (projectName: string): void => this.insertProjectMention(projectName),
-      });
-    }
-  }
-
-  @Builder
-  private EditorSheetBuilder() {
-    if (this.liveBot() !== undefined) {
-      BotEditorSheet({
-        store: this.store,
-        initialHostId: this.hostId,
-        editingBot: this.liveBot()!,
-        palette: this.palette,
-        lang: this.strings.language,
-        isDark: this.isDark,
-        onClose: (): void => { this.editorOpen = false; },
-      });
-    }
-  }
-
   build() {
-    Column({ space: 0 }) {
-      if (this.liveBot() === undefined) {
-        Row() {
-          if (this.showBackButton) {
-            Button() {
-              KettuIcon({ icon: 'back', iconSize: 22, tint: this.palette.ink });
+    Stack({ alignContent: Alignment.Center }) {
+      Column({ space: 0 }) {
+        if (this.liveBot() === undefined) {
+          Row() {
+            if (this.showBackButton) {
+              Button() {
+                KettuIcon({ icon: 'back', iconSize: 20, tint: this.palette.ink });
+              }
+              .type(ButtonType.Circle)
+              .width(38)
+              .height(38)
+              .backgroundColor(this.palette.subtle)
+              .onClick((): void => this.onBack());
             }
-            .type(ButtonType.Circle)
-            .width(40)
-            .height(40)
-            .backgroundColor(this.palette.subtle)
-            .onClick((): void => this.onBack());
+            Blank();
           }
-          Blank();
-        }
-        .width('100%')
-        .padding({ left: 12, right: 12, top: 8 });
+          .width('100%')
+          .padding({ left: 12, right: 12, top: Math.max(8, this.topInset + 4) });
 
-        Column({ space: 8 }) {
-          KettuIcon({ icon: 'bot', iconSize: 36, tint: this.palette.ink3 });
-          Text(botStrings(this.strings.language).botNotFound)
-            .fontSize(scaledFont(17, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink);
-          Text(botStrings(this.strings.language).botNotFoundBody)
-            .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-            .fontColor(this.palette.ink3)
-            .textAlign(TextAlign.Center);
-        }
-        .layoutWeight(1)
-        .width('100%')
-        .justifyContent(FlexAlign.Center)
-        .padding(24);
-      } else {
-        this.NavBar(this.liveBot()!);
-
-        if (this.resolvedMainSessionId().length > 0) {
-          Stack({ alignContent: Alignment.Bottom }) {
-            Column({ space: 0 }) {
-              SessionDetailPage({
-                store: this.store,
-                sessionId: this.resolvedMainSessionId(),
-                palette: this.palette,
-                strings: this.strings,
-                showBackButton: false,
-                hideHeader: true,
-                hideComposer: this.shouldShowApprovalDock(),
-                isDark: this.isDark,
-                topInset: this.topInset,
-                onOpenSession: (fid: string): void => this.onOpenSession(fid),
-                onOpenBot: (hId: string, bId: string): void => this.onOpenBot(hId, bId),
-                onOpenUsage: (hId: string): void => this.onOpenUsage(hId),
-              });
-            }
-            .width('100%')
-            .height('100%');
-
-            if (this.shouldShowApprovalDock()) {
-              Column() {
-                BotWorkApprovalDock({
-                  store: this.store,
-                  items: this.waitingWorkItems(),
-                  palette: this.palette,
-                  lang: this.strings.language,
-                  isDark: this.isDark,
-                  onOpenSession: (fid: string): void => this.onOpenSession(fid),
-                  onReplyInstead: (): void => { this.messageInstead = true; },
-                });
-              }
-              .padding({ left: 8, right: 8, bottom: 8 });
-            } else if (this.activeWorkRequest() !== undefined) {
-              Column() {
-                BotLiveWorkStrip({
-                  request: this.activeWorkRequest()!,
-                  palette: this.palette,
-                  lang: this.strings.language,
-                  textSizeIndex: this.store.textSizeIndex,
-                  onTap: (): void => this.openActiveWork(),
-                });
-              }
-              .padding({ left: 12, right: 12, bottom: 132 })
-              .hitTestBehavior(HitTestMode.Transparent);
-            }
+          Column({ space: 8 }) {
+            KettuIcon({ icon: 'bot', iconSize: 36, tint: this.palette.ink3 });
+            Text(botStrings(this.lang()).botNotFound)
+              .fontSize(scaledFont(17, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink);
+            Text(botStrings(this.lang()).botNotFoundBody)
+              .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+              .fontColor(this.palette.ink3)
+              .textAlign(TextAlign.Center);
           }
           .layoutWeight(1)
-          .width('100%');
+          .width('100%')
+          .justifyContent(FlexAlign.Center)
+          .padding(24);
         } else {
-          this.EmptyMainChat(this.liveBot()!);
+          this.NavBar(this.liveBot()!);
+          this.StatusBanners(this.liveBot()!);
+
+          if (this.resolvedFullSessionId().length > 0) {
+            Stack({ alignContent: Alignment.Bottom }) {
+              Column({ space: 0 }) {
+                SessionDetailPage({
+                  store: this.store,
+                  sessionId: this.resolvedFullSessionId(),
+                  palette: this.palette,
+                  strings: this.strings,
+                  showBackButton: false,
+                  hideHeader: true,
+                  hideComposer: this.shouldShowApprovalDock(),
+                  isDark: this.isDark,
+                  topInset: this.topInset,
+                  botChatCeiling: this.chatCeiling(),
+                  modeFooterNote: this.modeFooterNote(),
+                  modeFooterActionTitle: this.isOutsideGroupCapped()
+                    ? botV2Strings(this.lang()).settingsEntriesLink
+                    : botV2Strings(this.lang()).settingsResourcesLink,
+                  onModeFooterAction: (): void => this.onOpenSettings(
+                    this.hostId,
+                    this.botId,
+                    this.isOutsideGroupCapped() ? 'entries' : 'resources',
+                  ),
+                  onOpenBotMemory: (): void => this.onOpenPanel(this.hostId, this.botId, 'memory'),
+                  onOpenBotTasks: (hId: string, bId: string): void => this.onOpenPanel(hId, bId, 'tasks'),
+                  onOpenNewBot: (hId: string, prefill: NewBotPrefill): void => this.onOpenNewBot(hId, prefill),
+                  onOpenSession: (fid: string): void => this.onOpenSession(fid),
+                  onOpenBot: (hId: string, bId: string): void => this.onOpenBot(hId, bId),
+                  onOpenBotChat: (hId: string, bId: string, cId: string, quote?: string): void =>
+                    this.onOpenBotChat(hId, bId, cId, quote),
+                  onOpenUsage: (hId: string): void => this.onOpenUsage(hId),
+                });
+              }
+              .width('100%')
+              .height('100%');
+
+              if (this.shouldShowApprovalDock()) {
+                Column() {
+                  BotWorkApprovalDock({
+                    store: this.store,
+                    items: this.waitingWorkItems(),
+                    palette: this.palette,
+                    lang: this.lang(),
+                    isDark: this.isDark,
+                    onOpenSession: (fid: string): void => this.onOpenSession(fid),
+                    onReplyInstead: (): void => { this.messageInstead = true; },
+                  });
+                }
+                .padding({ left: 8, right: 8, bottom: 8 });
+              } else if (this.activeWorkRequest() !== undefined) {
+                Column() {
+                  BotLiveWorkStrip({
+                    request: this.activeWorkRequest()!,
+                    palette: this.palette,
+                    lang: this.lang(),
+                    textSizeIndex: this.store.textSizeIndex,
+                    onTap: (): void => this.openActiveWork(),
+                  });
+                }
+                .padding({ left: 12, right: 12, bottom: 132 })
+                .hitTestBehavior(HitTestMode.Transparent);
+              }
+            }
+            .layoutWeight(1)
+            .width('100%');
+          } else {
+            this.BlankChatView(this.liveBot()!);
+          }
         }
       }
+      .width('100%')
+      .height('100%');
 
-      // Separate zero-size sheet anchors: ArkUI overwrites earlier .bindSheet() calls on the same node.
-      Column().width(0).height(0).hitTestBehavior(HitTestMode.None)
-        .bindSheet($$this.workbenchOpen, this.WorkbenchSheetBuilder, {
-          height: SheetSize.LARGE, dragBar: true, showClose: false, backgroundColor: this.palette.desk,
+      if (this.pausedCallsOpen && this.liveBot() !== undefined) {
+        BotPausedCallsSheet({
+          bot: this.liveBot()!,
+          palette: this.palette,
+          lang: this.lang(),
+          textSizeIndex: this.store.textSizeIndex,
+          onDismiss: (): void => { this.pausedCallsOpen = false; },
         });
-      Column().width(0).height(0).hitTestBehavior(HitTestMode.None)
-        .bindSheet($$this.quickDispatchOpen, this.QuickDispatchSheetBuilder, {
-          height: SheetSize.LARGE, dragBar: true, showClose: false, backgroundColor: this.palette.desk,
-        });
-      Column().width(0).height(0).hitTestBehavior(HitTestMode.None)
-        .bindSheet($$this.projectsOpen, this.ProjectsSheetBuilder, {
-          height: SheetSize.LARGE, dragBar: true, showClose: false, backgroundColor: this.palette.desk,
-        });
-      Column().width(0).height(0).hitTestBehavior(HitTestMode.None)
-        .bindSheet($$this.editorOpen, this.EditorSheetBuilder, {
-          height: SheetSize.LARGE, dragBar: true, showClose: false, backgroundColor: this.palette.desk,
-        });
+      }
+
+      this.RenameModal();
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(this.palette.app);
+    .backgroundColor(this.palette.app)
+    .bindSheet($$this.quickDispatchOpen, this.QuickDispatchSheetBuilder, {
+      detents: [SheetSize.LARGE],
+      dragBar: true,
+      backgroundColor: this.palette.app,
+    });
   }
 }

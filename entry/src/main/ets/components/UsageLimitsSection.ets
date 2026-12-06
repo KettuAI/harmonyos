@@ -1,12 +1,13 @@
-import { usageLimitsBalanceOnly, usageLimitsGroups, usageLimitsHeading, usageLimitsScope,
+import { formattedPlanPercent, usageLimitsBalanceOnly, usageLimitsGroups, usageLimitsHeading, usageLimitsScope,
   usageLimitsSpendable, usageLimitsWide } from '../state/UsageLimitsModel';
-import type { UsageLimitsAgent, UsageLimitsBalance, UsageLimitsCard, UsageLimitsCardWindow, UsageLimitsGroup } from '../state/UsageLimitsModel';
+import type { PlanLimitDisplayMode, UsageLimitsAgent, UsageLimitsBalance, UsageLimitsCard, UsageLimitsCardWindow, UsageLimitsGroup } from '../state/UsageLimitsModel';
 import { usageLimitsBalanceTotals, usageLimitsClock, usageLimitsDuration, usageLimitsMoney, usageLimitsResetError,
   usageLimitsResetShort, usageLimitsShortName, usageLimitsText } from '../state/UsageLimitsFormat';
 import type { ThemePalette } from '../theme/Palette';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { AgentBubble } from './AgentMark';
 import { KettuIcon } from './KettuIcon';
+import { TurnDots } from './TurnDots';
 import { UsageLimitsRings } from './UsageLimitsRings';
 
 @Component
@@ -18,6 +19,8 @@ export struct UsageLimitsSection {
   @Prop language: string = 'en';
   @Prop isDark: boolean = false;
   @Prop textSizeIndex: number = 2;
+  @Prop displayMode: PlanLimitDisplayMode = 'used';
+  onDisplayModeChange: (mode: PlanLimitDisplayMode) => void = () => {};
   onOpenCard: (card: UsageLimitsCard) => void = () => {};
   onSpendReset: (card: UsageLimitsCard) => void = () => {};
 
@@ -48,16 +51,48 @@ export struct UsageLimitsSection {
 
   build() {
     Column({ space: 9 }) {
-      Row({ space: 6 }) {
-        Text(usageLimitsText(this.language, 'Plan limits', '套餐限额'))
-          .fontSize(scaledFont(13, this.textSizeIndex)).fontWeight(FontWeight.Medium).fontColor(this.palette.ink3);
-        if (this.cards.length > 0) {
-          Text(`${this.cards.length}`).fontSize(scaledFont(12, this.textSizeIndex)).fontColor(this.palette.ink3);
+      Row({ space: 8 }) {
+        Column({ space: 1 }) {
+          Row({ space: 6 }) {
+            Text(usageLimitsText(this.language, 'Plan limits', '套餐限额'))
+              .fontSize(scaledFont(13, this.textSizeIndex)).fontWeight(FontWeight.Medium).fontColor(this.palette.ink3);
+            if (this.cards.length > 0) {
+              Text(`${this.cards.length}`).fontSize(scaledFont(12, this.textSizeIndex)).fontColor(this.palette.ink3);
+            }
+          }
+          if (this.readLine().length > 0) {
+            Text(this.readLine()).fontSize(scaledFont(11.5, this.textSizeIndex)).fontColor(this.palette.ink3)
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
+          }
         }
-        Blank();
-        Text(this.readLine()).fontSize(scaledFont(12, this.textSizeIndex)).fontColor(this.palette.ink3)
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
-      }.width('100%').padding({ left: 4 });
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1);
+        if (this.cards.length > 0) {
+          Row({ space: 2 }) {
+            Button(usageLimitsText(this.language, 'Used', '已用'), { type: ButtonType.Normal })
+              .fontSize(scaledFont(12, this.textSizeIndex))
+              .fontWeight(this.displayMode === 'used' ? FontWeight.Medium : FontWeight.Normal)
+              .fontColor(this.displayMode === 'used' ? this.palette.ink : this.palette.ink3)
+              .backgroundColor(this.displayMode === 'used' ? this.palette.card : Color.Transparent)
+              .borderRadius(8)
+              .height(26)
+              .padding({ left: 10, right: 10 })
+              .onClick((): void => this.onDisplayModeChange('used'));
+            Button(usageLimitsText(this.language, 'Left', '剩余'), { type: ButtonType.Normal })
+              .fontSize(scaledFont(12, this.textSizeIndex))
+              .fontWeight(this.displayMode === 'left' ? FontWeight.Medium : FontWeight.Normal)
+              .fontColor(this.displayMode === 'left' ? this.palette.ink : this.palette.ink3)
+              .backgroundColor(this.displayMode === 'left' ? this.palette.card : Color.Transparent)
+              .borderRadius(8)
+              .height(26)
+              .padding({ left: 10, right: 10 })
+              .onClick((): void => this.onDisplayModeChange('left'));
+          }
+          .padding(2)
+          .borderRadius(10)
+          .backgroundColor(this.palette.subtle);
+        }
+      }.width('100%').alignItems(VerticalAlign.Center).padding({ left: 4 });
       if (this.cards.length === 0) {
         Text(usageLimitsText(this.language,
           'No agent has reported plan limits yet. Accounts signed in with a Claude or ChatGPT subscription show here.',
@@ -69,6 +104,7 @@ export struct UsageLimitsSection {
             ForEach(row, (card: UsageLimitsCard) => {
               UsageLimitsCardView({ card: card, cards: this.cards, now: this.now,
                 palette: this.palette, language: this.language, isDark: this.isDark, textSizeIndex: this.textSizeIndex,
+                displayMode: this.displayMode,
                 onOpenCard: (selected: UsageLimitsCard) => this.onOpenCard(selected),
                 onSpendReset: (selected: UsageLimitsCard) => this.onSpendReset(selected) }).layoutWeight(1);
             }, (card: UsageLimitsCard): string => card.key);
@@ -95,6 +131,7 @@ struct UsageLimitsCardView {
   @Prop language: string;
   @Prop isDark: boolean;
   @Prop textSizeIndex: number;
+  @Prop displayMode: PlanLimitDisplayMode = 'used';
   @State private contentWidth: number = 0;
   onOpenCard: (card: UsageLimitsCard) => void = () => {};
   onSpendReset: (card: UsageLimitsCard) => void = () => {};
@@ -146,7 +183,7 @@ struct UsageLimitsCardView {
 
   private percent(id: string): string {
     const window = this.window(id);
-    return `${window?.reached ? 100 : window?.percent ?? 0}%`;
+    return formattedPlanPercent(window?.percent ?? 0, this.displayMode, window?.reached === true);
   }
 
   private ringWidth(): number {
@@ -157,7 +194,12 @@ struct UsageLimitsCardView {
   @Builder
   WindowGroup(scope: string) {
     Row({ space: 8 }) {
-      UsageLimitsRings({ windows: this.groupWindows(scope), palette: this.palette, ringSize: this.ringWidth() });
+      UsageLimitsRings({
+        windows: this.groupWindows(scope),
+        palette: this.palette,
+        ringSize: this.ringWidth(),
+        showRemaining: this.displayMode === 'left',
+      });
       Column({ space: 4 }) {
         if (this.groupWindows(scope).length === 1) {
           ForEach(this.groupWindows(scope).map((window: UsageLimitsCardWindow): string => window.limit.window), (id: string) => {
@@ -240,7 +282,7 @@ struct UsageLimitsCardView {
         } else {
           Row({ space: 7 }) {
             if (this.card.state === 'reading') {
-              LoadingProgress().width(34).height(34).color(this.palette.control);
+              TurnDots({ phase: 'fetch', color: this.palette.control, dotGridSize: 20 });
             } else {
               UsageLimitsRings({ palette: this.palette, ringSize: 34 });
             }
