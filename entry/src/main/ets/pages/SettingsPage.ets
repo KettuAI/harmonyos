@@ -43,6 +43,22 @@ interface ReleaseNoteEntry {
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
   {
+    version: '0.1.8',
+    date: '2026-12',
+    itemsEn: [
+      'Full Bots v2 hub with 12 animated origami avatars, unlimited default limits, and Managed SSH cards.',
+      'Marketplace v2 three-space hub, Host Admin Suite, Git & Files write actions, VT100 Terminal, and Artifacts runtime.',
+      'Host-grouped Home projects, drag reorder, and dual-mode Project list / Expandable tree switching.',
+      'Offline KaTeX inline math, GitHub Alerts, bare inline SVG rendering, unified app version, and sign-out fixes.',
+    ],
+    itemsZh: [
+      'Bots v2 全量体验：12 款折纸动态头像、默认无限制限额、托管 SSH 卡片与完整管理。',
+      '市场 v2 三空间、宿主机管理套件、Git 与文件写操作、VT100 终端与产物运行时。',
+      '首页按电脑分组项目、自定义拖拽排序，支持项目列表与展开树双模式切换。',
+      '离屏 KaTeX 行内公式、GitHub Alerts 与裸 SVG 渲染，并修复应用版本号展示与退出登录确认。',
+    ],
+  },
+  {
     version: '0.1.7',
     date: '2026-12',
     itemsEn: [
