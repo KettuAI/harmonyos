@@ -328,18 +328,7 @@ export struct ArtifactViewerPage {
     return this.content.files.find((f: ArtifactFile): boolean => f.path === rel);
   }
 
-  private interceptPageRequest(url: string): WebResourceResponse | null {
-    // 非沙箱虚拟域名的外链资源（如 CDN 字体/样式）在允许 CDN 时交由网络层与 CSP 策略处理
-    if (!url.startsWith(this.rootUrl)) {
-      if (this.allowCdns) return null;
-      const blocked = new WebResourceResponse();
-      blocked.setResponseCode(403);
-      blocked.setReasonMessage('Forbidden');
-      blocked.setResponseMimeType('text/plain');
-      blocked.setResponseEncoding('utf-8');
-      blocked.setResponseData('');
-      return blocked;
-    }
+  private interceptPageRequest(url: string): WebResourceResponse {
     const response = new WebResourceResponse();
     response.setResponseHeader([
       { headerKey: 'Content-Security-Policy', headerValue: buildArtifactCsp(this.allowCdns) },
@@ -347,6 +336,14 @@ export struct ArtifactViewerPage {
       { headerKey: 'Cache-Control', headerValue: 'no-store' },
       { headerKey: 'X-Content-Type-Options', headerValue: 'nosniff' },
     ]);
+    if (!url.startsWith(this.rootUrl)) {
+      response.setResponseCode(this.allowCdns ? 404 : 403);
+      response.setReasonMessage(this.allowCdns ? 'Not found' : 'Forbidden');
+      response.setResponseMimeType('text/plain');
+      response.setResponseEncoding('utf-8');
+      response.setResponseData('');
+      return response;
+    }
     if (url === `${this.rootUrl}favicon.ico`) {
       response.setResponseCode(204);
       response.setReasonMessage('No Content');
@@ -726,7 +723,7 @@ export struct ArtifactViewerPage {
               }
               return event.data.isMainFrame();
             })
-            .onInterceptRequest((event): WebResourceResponse | null => this.interceptPageRequest(event.request.getRequestUrl()))
+            .onInterceptRequest((event): WebResourceResponse => this.interceptPageRequest(event.request.getRequestUrl()))
             .onPageEnd((event): void => {
               if (event.url === this.homeUrl) this.attachRuntimePort();
             });

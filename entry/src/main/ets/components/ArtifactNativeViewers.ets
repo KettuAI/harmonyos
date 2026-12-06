@@ -538,11 +538,7 @@ struct CanvasFrameWebView {
     return this.files.find((f: ArtifactFile): boolean => f.path === rel);
   }
 
-  private interceptRequest(url: string): WebResourceResponse | null {
-    // 外链资源（如允许的 CDN 字体/样式）交给网络层与 CSP 策略处理
-    if (!url.startsWith(this.rootUrl)) {
-      return null;
-    }
+  private interceptRequest(url: string): WebResourceResponse {
     const response = new WebResourceResponse();
     response.setResponseHeader([
       { headerKey: 'Content-Security-Policy', headerValue: buildArtifactCsp(true) },
@@ -550,6 +546,14 @@ struct CanvasFrameWebView {
       { headerKey: 'Cache-Control', headerValue: 'no-store' },
       { headerKey: 'X-Content-Type-Options', headerValue: 'nosniff' },
     ]);
+    if (!url.startsWith(this.rootUrl)) {
+      response.setResponseCode(404);
+      response.setReasonMessage('Not found');
+      response.setResponseMimeType('text/plain');
+      response.setResponseEncoding('utf-8');
+      response.setResponseData('');
+      return response;
+    }
     if (url === `${this.rootUrl}favicon.ico`) {
       response.setResponseCode(204);
       response.setReasonMessage('No Content');
@@ -617,7 +621,7 @@ struct CanvasFrameWebView {
             if (reqUrl === this.frameUrl) return false;
             return event.data.isMainFrame();
           })
-          .onInterceptRequest((event): WebResourceResponse | null =>
+          .onInterceptRequest((event): WebResourceResponse =>
             this.interceptRequest(event.request.getRequestUrl()),
           );
       } else if (this.failed) {
@@ -791,10 +795,7 @@ export struct ArtifactCanvasViewer {
     return this.content.files.find((f: ArtifactFile): boolean => f.path === rel);
   }
 
-  private interceptFocusRequest(url: string): WebResourceResponse | null {
-    if (!url.startsWith(this.focusRootUrl)) {
-      return null;
-    }
+  private interceptFocusRequest(url: string): WebResourceResponse {
     const response = new WebResourceResponse();
     response.setResponseHeader([
       { headerKey: 'Content-Security-Policy', headerValue: buildArtifactCsp(true) },
@@ -802,6 +803,14 @@ export struct ArtifactCanvasViewer {
       { headerKey: 'Cache-Control', headerValue: 'no-store' },
       { headerKey: 'X-Content-Type-Options', headerValue: 'nosniff' },
     ]);
+    if (!url.startsWith(this.focusRootUrl)) {
+      response.setResponseCode(404);
+      response.setReasonMessage('Not found');
+      response.setResponseMimeType('text/plain');
+      response.setResponseEncoding('utf-8');
+      response.setResponseData('');
+      return response;
+    }
     if (url === `${this.focusRootUrl}favicon.ico`) {
       response.setResponseCode(204);
       response.setReasonMessage('No Content');
@@ -937,7 +946,7 @@ export struct ArtifactCanvasViewer {
                   if (reqUrl === this.focusUrl || this.focusFileForUrl(reqUrl) !== undefined) return false;
                   return event.data.isMainFrame();
                 })
-                .onInterceptRequest((event): WebResourceResponse | null =>
+                .onInterceptRequest((event): WebResourceResponse =>
                   this.interceptFocusRequest(event.request.getRequestUrl()),
                 );
             } else {
