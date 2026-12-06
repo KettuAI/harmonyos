@@ -235,7 +235,7 @@ test('BotProtocol encodes and decodes v2 BotView, BotCollab private key, 1:1 Cha
   assert.equal(bot.collab.isPrivate, true);
   assert.deepEqual(bot.collab.exceptions, ['bot-qa']);
   assert.equal(bot.unread, true);
-  assert.equal(bot.webhooks[0].maxLevel, 'commands'); // clamped from 'full'
+  assert.equal(bot.webhooks[0].maxLevel, 'full'); // 允许保留用户配置的 full 上限
   assert.equal(bot.grantAsks[0].ssh.level, 'exec');
   assert.equal(bot.handoffs[0].status, 'running');
   assert.equal(bot.pausedCalls[0].source, 'webhook');
@@ -272,7 +272,7 @@ test('BotProtocol encodes and decodes v2 BotView, BotCollab private key, 1:1 Cha
     hasProject: true,
     project: { hostId: null, path: '/repo', name: 'repo' },
   });
-  assert.equal(bindPatch.maxLevel, 'commands');
+  assert.equal(bindPatch.maxLevel, 'full');
   assert.equal(bindPatch.start, null);
   assert.equal(bindPatch.project.path, '/repo');
 
@@ -284,7 +284,7 @@ test('BotProtocol encodes and decodes v2 BotView, BotCollab private key, 1:1 Cha
     hasProject: true,
     project: null,
   });
-  assert.equal(whInput.maxLevel, 'commands');
+  assert.equal(whInput.maxLevel, 'full');
   assert.equal(whInput.callbackUrl, null);
   assert.equal(whInput.project, null);
 

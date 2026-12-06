@@ -207,6 +207,23 @@ test('computes chat levels, ceilings, and 30-day idle eligibility', () => {
   assert.equal(botChatCeiling(bot, main), 'full');
   assert.equal(effectiveBotChatLevel(bot, main), 'commands');
 
+  // 外部渠道设为 full 时不再截断为 commands
+  const fullBot = makeBot({
+    id: 'b2',
+    channels: { 'plugin:github-bot:github': { enabled: true, maxLevel: 'full' } },
+    chats: [
+      {
+        id: 'c-gh', kind: 'channel', sessionId: 's-gh', title: 'KettuAI/Kettu', archived: false,
+        createdAt: 1, updatedAt: 2,
+        channel: { channelKey: 'plugin:github-bot:github', chatId: 'KettuAI/Kettu' },
+      },
+    ],
+  });
+  const ghChat = botChatById(fullBot, 'c-gh');
+  assert.ok(ghChat);
+  assert.equal(botChatCeiling(fullBot, ghChat), 'full');
+  assert.equal(effectiveBotChatLevel(fullBot, ghChat), 'full');
+
   const after31Days = 1000 + BOT_IDLE_THRESHOLD_MS + 24 * 60 * 60 * 1000;
   assert.equal(isBotIdleEligible(bot, after31Days, false), true);
   assert.equal(isBotIdleEligible(bot, after31Days, true), false);

@@ -1103,8 +1103,7 @@ export function botChatForSessionId(bot: BotView, sessionId: string | undefined)
 export function botChatCeiling(bot: BotView, chat: BotChat | undefined): BotGrantLevel {
   if (chat === undefined || !isBotChatOutsideGroup(chat) || chat.channel === undefined) return 'full';
   const binding = botBindingFor(bot, chat.channel.channelKey);
-  const maxLvl: BotGrantLevel = binding?.maxLevel ?? 'read';
-  return minBotGrantLevel(maxLvl, 'commands');
+  return binding?.maxLevel ?? 'read';
 }
 
 export function effectiveBotChatLevel(bot: BotView, chat: BotChat | undefined): BotGrantLevel {

@@ -882,8 +882,7 @@ function parseBotWebhook(value: unknown): BotWebhook | undefined {
   if (raw === undefined) return undefined;
   const id = str(raw.id);
   if (id.length === 0) return undefined;
-  const rawLevel = parseGrantLevel(raw.maxLevel, 'read');
-  const maxLevel: BotGrantLevel = rawLevel === 'full' ? 'commands' : rawLevel;
+  const maxLevel: BotGrantLevel = parseGrantLevel(raw.maxLevel, 'read');
   const createdAt = num(raw.createdAt, 0);
   return {
     id,
@@ -1032,7 +1031,7 @@ function parseBotChannelBinding(value: unknown): BotChannelBinding | undefined {
   if (Array.isArray(raw.scope)) binding.scope = strArray(raw.scope);
   const rawMaxLevel = optGrantLevel(raw.maxLevel);
   if (rawMaxLevel !== undefined) {
-    binding.maxLevel = rawMaxLevel === 'full' ? 'commands' : rawMaxLevel;
+    binding.maxLevel = rawMaxLevel;
   }
   const start = parseBotChatStart(raw.start);
   if (start !== undefined) binding.start = start;
@@ -2349,7 +2348,7 @@ export function encodeBotChannelBindingPatch(patch: BotChannelBindingPatch): Wir
   if (patch.replyLength !== undefined) obj.replyLength = patch.replyLength;
   if (patch.scope !== undefined) obj.scope = patch.scope;
   if (patch.maxLevel !== undefined) {
-    obj.maxLevel = patch.maxLevel === 'full' ? 'commands' : patch.maxLevel;
+    obj.maxLevel = patch.maxLevel;
   }
   if (patch.hasStart === true) {
     obj.start = patch.start !== undefined && patch.start !== null ? encodeBotChatStart(patch.start) : null;
@@ -2369,7 +2368,7 @@ export function encodeBotWebhookInput(input: BotWebhookInput): WireObj {
   if (input.name !== undefined) obj.name = input.name;
   if (input.instruction !== undefined) obj.instruction = input.instruction;
   if (input.maxLevel !== undefined) {
-    obj.maxLevel = input.maxLevel === 'full' ? 'commands' : input.maxLevel;
+    obj.maxLevel = input.maxLevel;
   }
   if (input.hasCallbackUrl === true) {
     obj.callbackUrl = input.callbackUrl ?? null;

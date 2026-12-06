@@ -540,14 +540,14 @@ export struct BotChatPage {
       }
       MenuItemGroup() {
         MenuItem({
-          content: this.isOutsideGroup()
+          content: this.isOutsideGroupCapped()
             ? botV2Strings(this.lang()).settingsEntriesLink
             : botV2Strings(this.lang()).settingsResourcesLink,
         })
           .onClick((): void => this.onOpenSettings(
             this.hostId,
             this.botId,
-            this.isOutsideGroup() ? 'entries' : 'resources',
+            this.isOutsideGroupCapped() ? 'entries' : 'resources',
           ));
       }
     }
@@ -955,9 +955,14 @@ export struct BotChatPage {
     .width('100%');
   }
 
+  private isOutsideGroupCapped(): boolean {
+    const ceiling = this.chatCeiling();
+    return this.isOutsideGroup() && ceiling !== '' && ceiling !== 'full';
+  }
+
   private modeFooterNote(): string {
     const s = botV2Strings(this.lang());
-    if (this.isOutsideGroup()) {
+    if (this.isOutsideGroupCapped()) {
       const ceiling = this.chatCeiling();
       if (ceiling !== '') {
         return s.outsideGroupModeFooter.replace('{level}', grantLevelTitle(ceiling, this.lang()));
@@ -1103,13 +1108,13 @@ export struct BotChatPage {
                   topInset: this.topInset,
                   botChatCeiling: this.chatCeiling(),
                   modeFooterNote: this.modeFooterNote(),
-                  modeFooterActionTitle: this.isOutsideGroup()
+                  modeFooterActionTitle: this.isOutsideGroupCapped()
                     ? botV2Strings(this.lang()).settingsEntriesLink
                     : botV2Strings(this.lang()).settingsResourcesLink,
                   onModeFooterAction: (): void => this.onOpenSettings(
                     this.hostId,
                     this.botId,
-                    this.isOutsideGroup() ? 'entries' : 'resources',
+                    this.isOutsideGroupCapped() ? 'entries' : 'resources',
                   ),
                   onOpenBotMemory: (): void => this.onOpenPanel(this.hostId, this.botId, 'memory'),
                   onOpenBotTasks: (hId: string, bId: string): void => this.onOpenPanel(hId, bId, 'tasks'),
