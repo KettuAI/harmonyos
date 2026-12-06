@@ -20,6 +20,7 @@ export * from './protocol/HostLink';
 export * from './transport/Transport';
 export * from './model/DomainModels';
 export * from './model/ThreadRequestModels';
+export * from './model/SshSessionModels';
 export * from './model/PlanDiff';
 export * from './model/OpenRequests';
 export * from './model/BotModels';

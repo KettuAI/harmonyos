@@ -1117,6 +1117,7 @@ export struct SessionDetailPage {
       kind === 'bot_target_access' || kind === 'bot_ssh_access' || kind === 'bot_channel_reply' ||
       kind === 'bot_work_request' || kind === 'subagent' ||
       kind === 'routine_change' || kind === 'task_delivery' ||
+      kind === 'ssh_access' || kind === 'ssh_exec' || kind === 'ssh_alert' ||
       kind === 'artifact' || kind === 'ref';
   }
   build() {

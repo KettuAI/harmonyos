@@ -2,7 +2,9 @@ import {
   canonicalMediaFileKey,
   mediaCarriedSourceKey,
   parseMarkdown,
+  parseSshBuiltInTool,
   sanitizeSessionMarkdown,
+  sshBuiltInToolTitle,
   stepTime,
   ToolTimes,
   workKind,
@@ -20,6 +22,14 @@ import { MarkdownText } from './MarkdownText';
 import { TurnDots } from './TurnDots';
 
 function iconFor(entry: ThreadEntry): string {
+  if (entry.tool !== undefined) {
+    const sshTool = parseSshBuiltInTool(entry.tool.name, entry.tool.rawInput);
+    if (sshTool !== null) {
+      if (sshTool.tool === 'ssh_exec') return 'terminal';
+      if (sshTool.tool === 'ssh_read_file') return 'file';
+      return 'server';
+    }
+  }
   const name = entry.tool?.name.toLowerCase() ?? '';
   if (name.includes('screenshot') || name.includes('snapshot_display')) return 'camera';
   if (name.includes('browser_')) return 'globe';
@@ -145,7 +155,21 @@ export struct WorkLine {
         .find((line: string): boolean => line.trim().length > 0) ?? '';
       return first.trim().replace(/^#+\s*/, '');
     }
+    if (entry.tool !== undefined) {
+      const sshTool = parseSshBuiltInTool(entry.tool.name, entry.tool.rawInput);
+      if (sshTool !== null) return sshTool.summary;
+    }
     return entry.tool?.target || entry.tool?.summary || entry.tool?.name || '';
+  }
+
+  private stepVerb(entry: ThreadEntry): string {
+    if (entry.tool !== undefined) {
+      const sshTool = parseSshBuiltInTool(entry.tool.name, entry.tool.rawInput);
+      if (sshTool !== null) {
+        return sshBuiltInToolTitle(sshTool.tool, this.language === 'zh-CN');
+      }
+    }
+    return workVerb(workKind(entry), entry.tool?.status === 'running' || entry.streaming === true, this.language);
   }
 
   private entryTime(entry: ThreadEntry): number | undefined {
@@ -172,7 +196,7 @@ export struct WorkLine {
     const active = this.active();
     if (active !== undefined) {
       const target = this.title(active);
-      const verb = workVerb(workKind(active), true, this.language);
+      const verb = this.stepVerb(active);
       return target.length > 0 ? `${verb} ${target}…` : `${verb}…`;
     }
     const parts = workParts(this.entries);
@@ -209,7 +233,7 @@ export struct WorkLine {
   @Builder
   private StepLabel(entry: ThreadEntry, compact: boolean) {
     Row({ space: 5 }) {
-      Text(workVerb(workKind(entry), entry.tool?.status === 'running' || entry.streaming === true, this.language))
+      Text(this.stepVerb(entry))
         .fontSize(scaledFont(14.5, this.textSizeIndex)).fontWeight(FontWeight.Medium).fontColor(this.palette.threadInk)
         .maxLines(1);
       if (this.title(entry).length > 0) {

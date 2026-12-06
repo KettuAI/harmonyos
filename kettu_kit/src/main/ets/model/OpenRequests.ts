@@ -27,6 +27,9 @@ export type OpenRequestKind =
   | 'bot_work_request'
   | 'bot_delivery'
   | 'routine_change'
+  | 'ssh_access'
+  | 'ssh_exec'
+  | 'ssh_rollout'
   | 'project_hooks'
   | 'memory'
   | 'control'
@@ -354,6 +357,42 @@ export function openRequestFromEntry(entry: ThreadEntry): OpenRequest | undefine
       entry,
     };
   }
+  if (entry.kind === 'ssh_access' && entry.sshAccess !== undefined && entry.sshAccess.outcome === null) {
+    return {
+      id: entry.id,
+      kind: 'ssh_access',
+      entryId: entry.id,
+      calm: false,
+      answeredInline: false,
+      expiresAt: entry.sshAccess.expiresAt > 0 ? entry.sshAccess.expiresAt : undefined,
+      closesOnExpire: true,
+      entry,
+    };
+  }
+  if (entry.kind === 'ssh_exec' && entry.sshExec !== undefined && entry.sshExec.phase === 'pending_exec') {
+    return {
+      id: entry.id,
+      kind: 'ssh_exec',
+      entryId: entry.id,
+      calm: false,
+      answeredInline: false,
+      expiresAt: entry.sshExec.expiresAt !== null && entry.sshExec.expiresAt > 0 ? entry.sshExec.expiresAt : undefined,
+      closesOnExpire: true,
+      entry,
+    };
+  }
+  if (entry.kind === 'ssh_exec' && entry.sshExec !== undefined && entry.sshExec.phase === 'pending_rollout') {
+    return {
+      id: `${entry.id}:rollout`,
+      kind: 'ssh_rollout',
+      entryId: entry.id,
+      calm: false,
+      answeredInline: false,
+      expiresAt: entry.sshExec.expiresAt !== null && entry.sshExec.expiresAt > 0 ? entry.sshExec.expiresAt : undefined,
+      closesOnExpire: true,
+      entry,
+    };
+  }
   if (entry.kind === 'project_hooks' && entry.projectHooks !== undefined && entry.projectHooks.decision === undefined) {
     return {
       id: entry.id,
@@ -495,4 +534,18 @@ export function formatCountdown(expiresAt: number, now: number): string {
   const mins = Math.floor(remainingSec / 60);
   const secs = remainingSec % 60;
   return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+}
+
+/** 判断会话条目中是否存在已授予且未撤销的托管 SSH 访问租约（用于按需拉取活跃租约列表）。 */
+export function threadHasGrantedSshLease(entries: ThreadEntry[]): boolean {
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    if (entry.kind === 'ssh_access' && entry.sshAccess !== undefined) {
+      const outcome = entry.sshAccess.outcome;
+      if (outcome !== null && outcome.kind === 'granted' && outcome.revoked !== true) {
+        return true;
+      }
+    }
+  }
+  return false;
 }

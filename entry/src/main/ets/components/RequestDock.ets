@@ -37,6 +37,12 @@ import type {
   RoutineChangeDecision,
   RoutineChangeEntry,
   SettingsChangeEntry,
+  SshAccessDecision,
+  SshAccessEntry,
+  SshExecDecision,
+  SshExecEntry,
+  SshLeaseDurationMinutes,
+  SshRolloutDecision,
   SurfaceAccessEntry,
   WorkflowSuggestionItem,
 } from '@kettu/kit';
@@ -48,10 +54,12 @@ import { botStrings } from '../theme/BotStrings';
 import { botV2Strings } from '../theme/BotV2Strings';
 import { requestStrings } from '../theme/RequestStrings';
 import { routineChangeActionHeading } from '../theme/RoutineStrings';
+import { sshExecHeading, sshSessionStrings } from '../theme/SshSessionStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { McpChangeDock, ProjectSettingsDock } from './McpChangeCards';
 import { RoutineChangeDock } from './RoutineChangeCards';
+import { SshAccessDock, SshExecDock, SshRolloutDock } from './SshSessionCards';
 import { TurnDots } from './TurnDots';
 import { RequestCountdown } from './RequestCardParts';
 
@@ -162,6 +170,9 @@ export struct RequestDock {
       case 'bot_change': return 'bot';
       case 'bot_target_access': return 'folder';
       case 'bot_ssh_access': return 'terminal';
+      case 'ssh_access': return 'server';
+      case 'ssh_exec': return 'terminal';
+      case 'ssh_rollout': return req.entry?.sshExec?.canaryResult?.status === 'ok' ? 'check-circle' : 'alert';
       case 'bot_channel_reply': return 'bot';
       case 'bot_work_request': return 'bot';
       case 'bot_delivery': return 'branch';
@@ -257,6 +268,26 @@ export struct RequestDock {
         const e = req.entry?.botSshAccess;
         if (e === undefined) return '';
         return this.lang === 'zh-CN' ? `放行 ${e.botName} 连接 ${e.alias}` : `Allow ${e.botName} SSH to ${e.alias}`;
+      }
+      case 'ssh_access': {
+        const e: SshAccessEntry | undefined = req.entry?.sshAccess;
+        if (e === undefined) return '';
+        const ss = sshSessionStrings(this.lang);
+        const agent = this.agentName.length > 0 ? this.agentName : 'Agent';
+        return ss.accessTitle.replace('{agent}', agent);
+      }
+      case 'ssh_exec': {
+        const e: SshExecEntry | undefined = req.entry?.sshExec;
+        if (e === undefined) return '';
+        return sshExecHeading(e.targets.length, this.lang);
+      }
+      case 'ssh_rollout': {
+        const e: SshExecEntry | undefined = req.entry?.sshExec;
+        if (e === undefined) return '';
+        const ss = sshSessionStrings(this.lang);
+        const alias = e.canaryResult?.alias || e.canaryTargetAlias || (e.targets[0]?.alias ?? '');
+        const passed = e.canaryResult?.status === 'ok';
+        return (passed ? ss.canaryPassedTitle : ss.canaryFailedTitle).replace('{alias}', alias);
       }
       case 'bot_channel_reply': {
         const e = req.entry?.botChannelReply;
@@ -633,6 +664,57 @@ export struct RequestDock {
     }
   }
 
+  private async submitSshAccess(
+    req: OpenRequest,
+    decision: SshAccessDecision,
+    durationMinutes?: SshLeaseDurationMinutes,
+  ): Promise<void> {
+    if (!this.online || this.busy) return;
+    this.busy = true;
+    this.dockError = '';
+    try {
+      await this.store.answerSshAccess(this.sessionId, req.entryId, decision, durationMinutes);
+      this.onAnswered();
+    } catch (err) {
+      this.dockError = (err as Error).message;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async submitSshExec(
+    req: OpenRequest,
+    decision: SshExecDecision,
+    canary?: boolean,
+    canaryAlias?: string,
+  ): Promise<void> {
+    if (!this.online || this.busy) return;
+    this.busy = true;
+    this.dockError = '';
+    try {
+      await this.store.answerSshExec(this.sessionId, req.entryId, decision, canary, canaryAlias);
+      this.onAnswered();
+    } catch (err) {
+      this.dockError = (err as Error).message;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async submitSshRollout(req: OpenRequest, decision: SshRolloutDecision): Promise<void> {
+    if (!this.online || this.busy) return;
+    this.busy = true;
+    this.dockError = '';
+    try {
+      await this.store.answerSshRollout(this.sessionId, req.entryId, decision);
+      this.onAnswered();
+    } catch (err) {
+      this.dockError = (err as Error).message;
+    } finally {
+      this.busy = false;
+    }
+  }
+
   private secondaryActions(req: OpenRequest): DockActionSpec[] {
     return this.standardActions(req).filter((a: DockActionSpec): boolean => a.role === 'decline' || a.role === 'more');
   }
@@ -940,6 +1022,42 @@ export struct RequestDock {
             busy: this.busy,
             onDecision: (decision: RoutineChangeDecision): void => {
               void this.runAction(this.current()!, decision);
+            },
+          });
+        } else if (this.current()!.kind === 'ssh_access' && this.current()!.entry?.sshAccess !== undefined) {
+          SshAccessDock({
+            entry: this.current()!.entry!.sshAccess!,
+            online: this.online,
+            busy: this.busy,
+            palette: this.palette,
+            lang: this.lang,
+            textSizeIndex: this.textSizeIndex,
+            onSubmit: (decision: SshAccessDecision, durationMinutes?: SshLeaseDurationMinutes): void => {
+              void this.submitSshAccess(this.current()!, decision, durationMinutes);
+            },
+          });
+        } else if (this.current()!.kind === 'ssh_exec' && this.current()!.entry?.sshExec !== undefined) {
+          SshExecDock({
+            entry: this.current()!.entry!.sshExec!,
+            online: this.online,
+            busy: this.busy,
+            palette: this.palette,
+            lang: this.lang,
+            textSizeIndex: this.textSizeIndex,
+            onSubmit: (decision: SshExecDecision, canary?: boolean, canaryAlias?: string): void => {
+              void this.submitSshExec(this.current()!, decision, canary, canaryAlias);
+            },
+          });
+        } else if (this.current()!.kind === 'ssh_rollout' && this.current()!.entry?.sshExec !== undefined) {
+          SshRolloutDock({
+            entry: this.current()!.entry!.sshExec!,
+            online: this.online,
+            busy: this.busy,
+            palette: this.palette,
+            lang: this.lang,
+            textSizeIndex: this.textSizeIndex,
+            onSubmit: (decision: SshRolloutDecision): void => {
+              void this.submitSshRollout(this.current()!, decision);
             },
           });
         } else {

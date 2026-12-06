@@ -23,6 +23,12 @@ function isOngoingActivity(entry: ThreadEntry): boolean {
   if (entry.kind === 'thought' || entry.kind === 'assistant') {
     return entry.streaming === true;
   }
+  if (entry.kind === 'ssh_access') {
+    return entry.sshAccess?.outcome === null;
+  }
+  if (entry.kind === 'ssh_exec') {
+    return entry.sshExec !== undefined && entry.sshExec.phase !== 'settled';
+  }
   return false;
 }
 
