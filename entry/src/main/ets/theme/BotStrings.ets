@@ -222,6 +222,8 @@ export interface BotStrings {
   active: string;
   todaysDispatches: string;
   concurrentCeiling: string;
+  runningNow: string;
+  unlimited: string;
   scopeAndInstructions: string;
   defaultModel: string;
   botMemories: string;
@@ -495,6 +497,8 @@ const EN_BOT_STRINGS: BotStrings = {
   active: 'Active',
   todaysDispatches: 'Today\'s dispatches',
   concurrentCeiling: 'Concurrent ceiling',
+  runningNow: 'Running',
+  unlimited: 'Unlimited',
   scopeAndInstructions: 'Scope & instructions',
   defaultModel: 'Default model',
   botMemories: 'Bot memories',
@@ -765,6 +769,8 @@ const ZH_BOT_STRINGS: BotStrings = {
   active: '启用中',
   todaysDispatches: '今日派发',
   concurrentCeiling: '并发上限',
+  runningNow: '在做',
+  unlimited: '无限制',
   scopeAndInstructions: '范围与指令',
   defaultModel: '默认模型',
   botMemories: 'Bot 记忆',

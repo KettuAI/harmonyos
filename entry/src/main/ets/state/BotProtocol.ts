@@ -155,12 +155,13 @@ function standardPermissionScope(): PermissionScope {
   return { level: 'read', web: false };
 }
 
+/** 默认 Bot 限额：四项全为 null（默认无限制）。 */
 function standardBotLimits(): BotLimits {
   return {
-    maxConcurrent: 3,
-    maxDaily: 50,
-    timeLimitMinutes: 60,
-    maxUnattendedRounds: 10,
+    maxConcurrent: null,
+    maxDaily: null,
+    timeLimitMinutes: null,
+    maxUnattendedRounds: null,
   };
 }
 
@@ -255,15 +256,24 @@ export function parsePermissionScope(value: unknown): PermissionScope {
   return { level, web: bool(raw.web, false) };
 }
 
+/** 解析单条可选限额：null、缺省或非有限数字均解析为 null，有效数字取整保留。 */
+function parseOptionalLimit(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return Math.round(value);
+  }
+  return null;
+}
+
+/** 解析 BotLimits：缺省或 null 字段保持 null（不回落到旧硬限额 3/50/60/10）。 */
 export function parseBotLimits(value: unknown): BotLimits {
   const raw = asObj(value);
-  const def = standardBotLimits();
-  if (raw === undefined) return def;
+  if (raw === undefined) return standardBotLimits();
   return {
-    maxConcurrent: Math.round(num(raw.maxConcurrent, def.maxConcurrent)),
-    maxDaily: Math.round(num(raw.maxDaily, def.maxDaily)),
-    timeLimitMinutes: Math.round(num(raw.timeLimitMinutes, def.timeLimitMinutes)),
-    maxUnattendedRounds: Math.round(num(raw.maxUnattendedRounds, def.maxUnattendedRounds)),
+    maxConcurrent: parseOptionalLimit(raw.maxConcurrent),
+    maxDaily: parseOptionalLimit(raw.maxDaily),
+    timeLimitMinutes: parseOptionalLimit(raw.timeLimitMinutes),
+    maxUnattendedRounds: parseOptionalLimit(raw.maxUnattendedRounds),
   };
 }
 
@@ -2234,6 +2244,16 @@ function encodeTargets(targets: BotTargetRef[]): WireObj[] {
   });
 }
 
+/** 编码 BotLimits：显式保留四个字段的 null 键值，确保宿主机可清空回无限制。 */
+function encodeBotLimits(limits: BotLimits): WireObj {
+  const out: WireObj = {};
+  out.maxConcurrent = limits.maxConcurrent;
+  out.maxDaily = limits.maxDaily;
+  out.timeLimitMinutes = limits.timeLimitMinutes;
+  out.maxUnattendedRounds = limits.maxUnattendedRounds;
+  return out;
+}
+
 export function encodeBotDraft(draft: BotDraft): WireObj {
   const obj: WireObj = {
     name: draft.name,
@@ -2252,12 +2272,7 @@ export function encodeBotDraft(draft: BotDraft): WireObj {
   if (draft.scope !== undefined) obj.scope = { level: draft.scope.level, web: draft.scope.web };
   if (draft.ownerPermissionMode !== undefined) obj.ownerPermissionMode = draft.ownerPermissionMode;
   if (draft.limits !== undefined) {
-    obj.limits = {
-      maxConcurrent: draft.limits.maxConcurrent,
-      maxDaily: draft.limits.maxDaily,
-      timeLimitMinutes: draft.limits.timeLimitMinutes,
-      maxUnattendedRounds: draft.limits.maxUnattendedRounds,
-    };
+    obj.limits = encodeBotLimits(draft.limits);
   }
   if (draft.channels !== undefined) obj.channels = draft.channels;
   if (draft.roleMarkdown !== undefined) obj.roleMarkdown = draft.roleMarkdown;
@@ -2291,12 +2306,7 @@ export function encodeBotChanges(changes: BotChanges): WireObj {
   if (changes.scope !== undefined) obj.scope = { level: changes.scope.level, web: changes.scope.web };
   if (changes.ownerPermissionMode !== undefined) obj.ownerPermissionMode = changes.ownerPermissionMode;
   if (changes.limits !== undefined) {
-    obj.limits = {
-      maxConcurrent: changes.limits.maxConcurrent,
-      maxDaily: changes.limits.maxDaily,
-      timeLimitMinutes: changes.limits.timeLimitMinutes,
-      maxUnattendedRounds: changes.limits.maxUnattendedRounds,
-    };
+    obj.limits = encodeBotLimits(changes.limits);
   }
   if (changes.channels !== undefined) obj.channels = changes.channels;
   if (changes.roleMarkdown !== undefined) obj.roleMarkdown = changes.roleMarkdown;

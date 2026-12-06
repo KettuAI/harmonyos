@@ -374,19 +374,25 @@ export interface BotTargetRef {
   projectName?: string;
 }
 
+/** 单个 Bot 可选的防跑飞运行限额；各项为 null 表示无限制。 */
 export interface BotLimits {
-  maxConcurrent: number;
-  maxDaily: number;
-  timeLimitMinutes: number;
-  maxUnattendedRounds: number;
+  /** 该 Bot 最多同时运行的工作会话数；null 表示无限制。 */
+  maxConcurrent: number | null;
+  /** 该 Bot 每日最多派发的无人值守工作会话数；null 表示无限制。 */
+  maxDaily: number | null;
+  /** 触发类工作会话的单次运行时长上限（分钟）；null 表示无限制。 */
+  timeLimitMinutes: number | null;
+  /** 无人值守来回唤醒次数上限；null 表示无限制。 */
+  maxUnattendedRounds: number | null;
 }
 
+/** 默认 Bot 限额：四项均为 null（全部无限制，按需作为防跑飞开关开启）。 */
 export function standardBotLimits(): BotLimits {
   return {
-    maxConcurrent: 3,
-    maxDaily: 50,
-    timeLimitMinutes: 60,
-    maxUnattendedRounds: 10,
+    maxConcurrent: null,
+    maxDaily: null,
+    timeLimitMinutes: null,
+    maxUnattendedRounds: null,
   };
 }
 
@@ -802,16 +808,20 @@ export interface BotDispatchBlocker {
 export interface BotPermissionCapInfo {
   level: PermissionScopeLevel;
   webAllowed: boolean;
-  maxConcurrent: number;
-  maxDaily: number;
+  /** 最大并发数上限；null 表示无限制。 */
+  maxConcurrent: number | null;
+  /** 每日派发上限；null 表示无限制。 */
+  maxDaily: number | null;
   todayCount: number;
   activeCount: number;
-  timeLimitMinutes: number;
+  /** 单次触发会话时限（分钟）；null 表示无限制。 */
+  timeLimitMinutes: number | null;
   isPaused: boolean;
   canEditFiles: boolean;
   canRunCommands: boolean;
   requiresApprovalOutsideCap: boolean;
-  remainingDailyDispatches: number;
+  /** 当日剩余可派发次数；未设置每日上限时为 null。 */
+  remainingDailyDispatches: number | null;
   isDailyLimitReached: boolean;
   dispatchBlocker: BotDispatchBlocker | null;
   canDispatch: boolean;
@@ -1658,13 +1668,14 @@ export function derivedBotTaskTitle(title: string, prompt: string, maxDerivedCha
 
 export function botPermissionCapInfo(bot: BotView): BotPermissionCapInfo {
   const level = bot.scope.level;
-  const maxDaily = bot.limits.maxDaily;
+  const maxDaily: number | null = bot.limits.maxDaily;
   const todayCount = Math.max(0, bot.todayCount);
-  const isDailyLimitReached = todayCount >= maxDaily;
+  // 仅当主动设置了每日上限时才检查超限并阻断派发，null 表示不限
+  const isDailyLimitReached = maxDaily !== null && todayCount >= maxDaily;
   let dispatchBlocker: BotDispatchBlocker | null = null;
   if (bot.paused) {
     dispatchBlocker = { kind: 'paused' };
-  } else if (isDailyLimitReached) {
+  } else if (isDailyLimitReached && maxDaily !== null) {
     dispatchBlocker = { kind: 'daily_limit_reached', limit: maxDaily };
   }
   return {
@@ -1679,7 +1690,7 @@ export function botPermissionCapInfo(bot: BotView): BotPermissionCapInfo {
     canEditFiles: level !== 'read',
     canRunCommands: level === 'commands',
     requiresApprovalOutsideCap: true,
-    remainingDailyDispatches: Math.max(0, maxDaily - todayCount),
+    remainingDailyDispatches: maxDaily !== null ? Math.max(0, maxDaily - todayCount) : null,
     isDailyLimitReached,
     dispatchBlocker,
     canDispatch: dispatchBlocker === null,

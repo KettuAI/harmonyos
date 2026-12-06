@@ -1409,15 +1409,23 @@ export struct BotWorkbenchSheet {
             Text(botStrings(this.strings.language).todaysDispatches)
               .fontSize(scaledFont(14.5, this.store.textSizeIndex)).fontColor(this.palette.ink);
             Blank();
-            Text(`${this.liveBot().todayCount} / ${this.liveBot().limits.maxDaily}`)
+            // 未设每日上限时仅展示今天计数，去掉 / max
+            Text(this.liveBot().limits.maxDaily !== null
+              ? `${this.liveBot().todayCount} / ${this.liveBot().limits.maxDaily}`
+              : `${this.liveBot().todayCount}`)
               .fontSize(scaledFont(13.5, this.store.textSizeIndex)).fontColor(this.palette.ink3);
           }.width('100%').constraintSize({ minHeight: 46 }).padding({ left: 14, right: 14 });
           Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
           Row() {
-            Text(botStrings(this.strings.language).concurrentCeiling)
+            // 未设并发上限时仅展示在做的计数
+            Text(this.liveBot().limits.maxConcurrent !== null
+              ? botStrings(this.strings.language).concurrentCeiling
+              : botStrings(this.strings.language).runningNow)
               .fontSize(scaledFont(14.5, this.store.textSizeIndex)).fontColor(this.palette.ink);
             Blank();
-            Text(`${this.liveBot().activeCount} / ${this.liveBot().limits.maxConcurrent}`)
+            Text(this.liveBot().limits.maxConcurrent !== null
+              ? `${this.liveBot().activeCount} / ${this.liveBot().limits.maxConcurrent}`
+              : `${this.liveBot().activeCount}`)
               .fontSize(scaledFont(13.5, this.store.textSizeIndex)).fontColor(this.palette.ink3);
           }.width('100%').constraintSize({ minHeight: 46 }).padding({ left: 14, right: 14 });
           Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });

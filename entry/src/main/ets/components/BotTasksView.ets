@@ -1071,9 +1071,13 @@ export struct BotTasksView {
   private UsageStrip() {
     Row({ space: 10 }) {
       Row({ space: 5 }) {
-        Text(botV2Strings(this.lang).slotsUsage
-          .replace('{used}', String(this.bot.activeCount))
-          .replace('{max}', String(this.bot.limits.maxConcurrent)))
+        // 未设置并发上限时仅显示在做的计数，主动设置了上限才展示 / max
+        Text(this.bot.limits.maxConcurrent !== null
+          ? botV2Strings(this.lang).slotsUsage
+            .replace('{active}', String(this.bot.activeCount))
+            .replace('{max}', String(this.bot.limits.maxConcurrent))
+          : botV2Strings(this.lang).slotsUsageUnlimited
+            .replace('{active}', String(this.bot.activeCount)))
           .fontSize(scaledFont(12, this.store.textSizeIndex))
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.ink2);
@@ -1084,12 +1088,18 @@ export struct BotTasksView {
       .border({ width: 0.5, color: this.palette.line });
 
       Row({ space: 5 }) {
-        Text(botV2Strings(this.lang).todayUsage
-          .replace('{used}', String(this.bot.todayCount))
-          .replace('{max}', String(this.bot.limits.maxDaily)))
+        // 未设置每日上限时仅显示今天计数并取消超限警告色
+        Text(this.bot.limits.maxDaily !== null
+          ? botV2Strings(this.lang).todayUsage
+            .replace('{used}', String(this.bot.todayCount))
+            .replace('{max}', String(this.bot.limits.maxDaily))
+          : botV2Strings(this.lang).todayUsageUnlimited
+            .replace('{used}', String(this.bot.todayCount)))
           .fontSize(scaledFont(12, this.store.textSizeIndex))
           .fontWeight(FontWeight.Medium)
-          .fontColor(this.bot.todayCount >= this.bot.limits.maxDaily ? this.palette.warning : this.palette.ink2);
+          .fontColor(this.bot.limits.maxDaily !== null && this.bot.todayCount >= this.bot.limits.maxDaily
+            ? this.palette.warning
+            : this.palette.ink2);
       }
       .padding({ left: 10, right: 10, top: 5, bottom: 5 })
       .backgroundColor(this.palette.card)

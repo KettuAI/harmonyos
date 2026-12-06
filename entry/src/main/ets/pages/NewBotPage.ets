@@ -103,7 +103,13 @@ export struct NewBotPage {
       this.effort = this.prefill.effort ?? '';
       this.grants = this.prefill.grants.slice();
       this.roleMarkdown = this.prefill.roleMarkdown;
-      this.limits = this.prefill.limits;
+      // 显式拷贝可选限额（含 null），避免共享预填对象引用
+      this.limits = {
+        maxConcurrent: this.prefill.limits.maxConcurrent,
+        maxDaily: this.prefill.limits.maxDaily,
+        timeLimitMinutes: this.prefill.limits.timeLimitMinutes,
+        maxUnattendedRounds: this.prefill.limits.maxUnattendedRounds,
+      };
       this.chatLevel = this.prefill.chatLevel ?? BOT_DEFAULT_CHAT_LEVEL;
     }
 
@@ -143,7 +149,13 @@ export struct NewBotPage {
     this.description = botExampleDescription(spec.id, this.lang());
     this.avatar = spec.avatar;
     this.chatLevel = spec.defaultChatLevel;
-    this.limits = spec.limits;
+    // 显式拷贝示例模板的可选限额（默认全为 null）
+    this.limits = {
+      maxConcurrent: spec.limits.maxConcurrent,
+      maxDaily: spec.limits.maxDaily,
+      timeLimitMinutes: spec.limits.timeLimitMinutes,
+      maxUnattendedRounds: spec.limits.maxUnattendedRounds,
+    };
     this.roleMarkdown = botExampleRoleMarkdown(spec.id, this.lang());
   }
 

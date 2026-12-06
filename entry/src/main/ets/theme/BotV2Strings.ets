@@ -131,7 +131,9 @@ export interface BotV2Strings {
   done: string;
   // BotPanel · Tasks
   slotsUsage: string;
+  slotsUsageUnlimited: string;
   todayUsage: string;
+  todayUsageUnlimited: string;
   allChats: string;
   needsYou: string;
   running: string;
@@ -673,10 +675,15 @@ export interface BotV2Strings {
   webhooksHeader: string;
   newWebhookAction: string;
   noWebhooksYet: string;
+  unlimitedLabel: string;
   maxConcurrentLabel: string;
+  maxConcurrentHint: string;
   maxDailyLabel: string;
+  maxDailyHint: string;
   timeLimitLabel: string;
+  timeLimitHint: string;
   unattendedRoundsLabel: string;
+  unattendedRoundsHint: string;
   exportBotZipAction: string;
   moveHomeComputerAction: string;
   resetDefaultChatAction: string;
@@ -769,8 +776,10 @@ const EN_BOT_V2: BotV2Strings = {
   close: 'Close',
   done: 'Done',
 
-  slotsUsage: 'Slots {active}/{max}',
-  todayUsage: 'Today {used}/{max}',
+  slotsUsage: 'Running {active} / {max}',
+  slotsUsageUnlimited: 'Running {active}',
+  todayUsage: 'Today {used} / {max}',
+  todayUsageUnlimited: 'Today {used}',
   allChats: 'All chats',
   needsYou: 'Needs you',
   running: 'Running',
@@ -1026,7 +1035,7 @@ const EN_BOT_V2: BotV2Strings = {
   privateNoWebhooksFooter: 'Private Bots do not accept webhooks. Turn off Private Bot under Collab to add one.',
   signInForWebhooksFooter: 'Sign in to a Kettu account on {host} to receive external webhook calls.',
   offBadge: 'Off',
-  guardrailsAndLimits: 'Guardrails & limits',
+  guardrailsAndLimits: 'Optional limits',
   maxConcurrent: 'Max concurrent',
   dailyLimit: 'Daily limit',
   timeLimitMin: 'Time limit (min)',
@@ -1312,10 +1321,15 @@ const EN_BOT_V2: BotV2Strings = {
   webhooksHeader: 'Webhooks',
   newWebhookAction: 'New webhook',
   noWebhooksYet: 'No webhooks yet. Add one to trigger this Bot from CI or external tools.',
-  maxConcurrentLabel: 'Max concurrent tasks',
-  maxDailyLabel: 'Daily task limit',
-  timeLimitLabel: 'Task time limit',
-  unattendedRoundsLabel: 'Max unattended rounds',
+  unlimitedLabel: 'Unlimited',
+  maxConcurrentLabel: 'At the same time',
+  maxConcurrentHint: 'Unlimited by default; set a cap to queue extra jobs first come, first served',
+  maxDailyLabel: 'A day at most',
+  maxDailyHint: 'Unlimited by default; caps unattended triggers only (your direct chats are never blocked)',
+  timeLimitLabel: 'Time limit for triggered sessions',
+  timeLimitHint: 'Unlimited by default; counts working time only, not time waiting for you or a computer',
+  unattendedRoundsLabel: 'Unattended back-and-forth',
+  unattendedRoundsHint: 'Unlimited by default; pauses unattended report wakeups after this many rounds',
   exportBotZipAction: 'Export Bot (.zip)',
   moveHomeComputerAction: 'Move home computer',
   resetDefaultChatAction: 'Reset default chat',
@@ -1408,8 +1422,10 @@ const ZH_BOT_V2: BotV2Strings = {
   close: '关闭',
   done: '完成',
 
-  slotsUsage: '并发槽位 {active}/{max}',
-  todayUsage: '今日 {used}/{max}',
+  slotsUsage: '同时 {active} / {max}',
+  slotsUsageUnlimited: '在做 {active}',
+  todayUsage: '今天 {used} / {max}',
+  todayUsageUnlimited: '今天 {used}',
   allChats: '全部对话',
   needsYou: '需要你',
   running: '运行中',
@@ -1665,7 +1681,7 @@ const ZH_BOT_V2: BotV2Strings = {
   privateNoWebhooksFooter: '私密 Bot 不接收 Webhook。可在「协作」中关闭私密开关后再添加。',
   signInForWebhooksFooter: '在 {host} 上登录 Kettu 账号后即可获得可公网访问的 Webhook 地址。',
   offBadge: '已关',
-  guardrailsAndLimits: '安全护栏与限额',
+  guardrailsAndLimits: '可选限额',
   maxConcurrent: '最大并发',
   dailyLimit: '每日限额',
   timeLimitMin: '单次限时（分钟）',
@@ -1951,10 +1967,15 @@ const ZH_BOT_V2: BotV2Strings = {
   webhooksHeader: 'Webhooks',
   newWebhookAction: '新建 Webhook',
   noWebhooksYet: '暂无 Webhook。添加后可从 CI 或外部系统触发此 Bot。',
-  maxConcurrentLabel: '最大并发任务数',
-  maxDailyLabel: '每日任务上限',
-  timeLimitLabel: '单任务时长上限',
-  unattendedRoundsLabel: '最大无人值守轮数',
+  unlimitedLabel: '无限制',
+  maxConcurrentLabel: '同时在做',
+  maxConcurrentHint: '默认无限制；设上限后超出的任务先到先排队',
+  maxDailyLabel: '一天最多',
+  maxDailyHint: '默认无限制；仅约束外部渠道、定时任务与 Webhook 等无人值守触发，你当面交代不受限',
+  timeLimitLabel: '触发会话时限',
+  timeLimitHint: '默认无限制；只算干活的时间，等你和等电脑不算',
+  unattendedRoundsLabel: '无人值守来回上限',
+  unattendedRoundsHint: '默认无限制；设上限后超过轮次会暂停自动唤醒，等你说话后恢复',
   exportBotZipAction: '导出 Bot (.zip)',
   moveHomeComputerAction: '迁移主控电脑',
   resetDefaultChatAction: '重置默认对话',

@@ -7,6 +7,7 @@
 
 import type { ConfigChoice, PermissionRequest, SessionSummary, ToolKind } from './DomainModels';
 import type { FromDevice } from './ThreadRequestModels';
+import { standardBotLimits } from './BotModels';
 import type {
   BotAvatar,
   BotChannelConnectionState,
@@ -846,27 +847,28 @@ export interface BotExampleSpec {
   limits: BotLimits;
 }
 
+/** 内置示例 Bot 模板：默认采用全 null 无限制配置。 */
 export const BOT_EXAMPLE_SPECS: BotExampleSpec[] = [
   {
     id: 'dev-manager',
     defaultHandle: 'dev',
     avatar: { kind: 'preset', preset: 'fox', palette: 'fox' },
     defaultChatLevel: 'commands',
-    limits: { maxConcurrent: 4, maxDaily: 50, timeLimitMinutes: 60, maxUnattendedRounds: 10 },
+    limits: standardBotLimits(),
   },
   {
     id: 'pr-reviewer',
     defaultHandle: 'reviewer',
     avatar: { kind: 'preset', preset: 'owl', palette: 'indigo' },
     defaultChatLevel: 'read',
-    limits: { maxConcurrent: 3, maxDaily: 50, timeLimitMinutes: 60, maxUnattendedRounds: 10 },
+    limits: standardBotLimits(),
   },
   {
     id: 'ci-oncall',
     defaultHandle: 'oncall',
     avatar: { kind: 'preset', preset: 'penguin', palette: 'amber' },
     defaultChatLevel: 'commands',
-    limits: { maxConcurrent: 2, maxDaily: 50, timeLimitMinutes: 30, maxUnattendedRounds: 10 },
+    limits: standardBotLimits(),
   },
 ];
 

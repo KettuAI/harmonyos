@@ -13,6 +13,7 @@ import type {
   BotDispatchEntry,
   BotGrant,
   BotHandoffEntry,
+  BotLimits,
   BotRequest,
   BotRequestSourceKind,
   BotRequestStatus,
@@ -627,6 +628,29 @@ export struct BotChangeCard {
     return s.declinedBotChangeLine.replace('{name}', name);
   }
 
+  /** 汇总限额摘要：四项全为 null 时显示「无限制 / Unlimited」，否则仅拼接已设项。 */
+  private limitsSummaryText(): string {
+    const limits: BotLimits = this.entry.bot.limits;
+    const zh = this.lang === 'zh-CN';
+    const parts: string[] = [];
+    if (limits.maxConcurrent !== null) {
+      parts.push(zh ? `同时 ${limits.maxConcurrent}` : `${limits.maxConcurrent} at once`);
+    }
+    if (limits.maxDaily !== null) {
+      parts.push(zh ? `每天 ${limits.maxDaily}` : `${limits.maxDaily} a day`);
+    }
+    if (limits.timeLimitMinutes !== null) {
+      parts.push(zh ? `时长 ${limits.timeLimitMinutes} 分钟` : `${limits.timeLimitMinutes} min each`);
+    }
+    if (limits.maxUnattendedRounds !== null) {
+      parts.push(zh ? `无人值守 ${limits.maxUnattendedRounds} 轮` : `${limits.maxUnattendedRounds} unattended rounds`);
+    }
+    if (parts.length === 0) {
+      return botStrings(this.lang).unlimited;
+    }
+    return parts.join(' · ');
+  }
+
   private async submit(decision: BotChangeDecision): Promise<void> {
     if (this.busy.length > 0 || !this.online) return;
     this.busy = decision;
@@ -744,9 +768,7 @@ export struct BotChangeCard {
               .fontSize(scaledFont(12.5, this.store.textSizeIndex))
               .fontColor(this.palette.ink3)
               .width(64);
-            Text(this.lang === 'zh-CN'
-              ? `最多 ${this.entry.bot.limits.maxConcurrent} 并发 · ${this.entry.bot.limits.maxDaily}/天`
-              : `Up to ${this.entry.bot.limits.maxConcurrent} concurrent · ${this.entry.bot.limits.maxDaily}/day`)
+            Text(this.limitsSummaryText())
               .fontSize(scaledFont(13, this.store.textSizeIndex))
               .fontColor(this.palette.ink2)
               .layoutWeight(1);

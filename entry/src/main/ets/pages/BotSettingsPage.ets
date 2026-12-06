@@ -74,6 +74,12 @@ import { KettuIcon } from '../components/KettuIcon';
 import { BotNewWebhookSheet, BotWebhookSecretSheet } from './BotWebhookDetailPage';
 
 const SETTINGS_TABS: BotSettingsTab[] = ['role', 'resources', 'collab', 'entries', 'advanced'];
+/** 可选防跑飞限额字段枚举，与桌面端 Bot 设置项对齐。 */
+type BotLimitField = 'concurrent' | 'daily' | 'time' | 'rounds';
+const CONCURRENT_LIMIT_CHOICES: number[] = [1, 2, 3, 4, 5, 6, 8, 10];
+const DAILY_LIMIT_CHOICES: number[] = [10, 20, 50, 100, 200, 500];
+const TIME_LIMIT_CHOICES: number[] = [15, 30, 60, 120, 240];
+const UNATTENDED_ROUND_CHOICES: number[] = [5, 10, 20, 50];
 
 @Component
 export struct BotSettingsPage {
@@ -293,13 +299,72 @@ export struct BotSettingsPage {
     void this.patchBot({ notify: next });
   }
 
-  private updateLimit(bot: BotView, field: 'concurrent' | 'daily' | 'time' | 'rounds', delta: number): void {
+  /** 读取某项可选防跑飞限额的当前值；null 表示无限制。 */
+  private limitValueOf(bot: BotView, field: BotLimitField): number | null {
+    switch (field) {
+      case 'concurrent': return bot.limits.maxConcurrent;
+      case 'daily': return bot.limits.maxDaily;
+      case 'time': return bot.limits.timeLimitMinutes;
+      default: return bot.limits.maxUnattendedRounds;
+    }
+  }
+
+  /** 返回某项可选限额的预设档位；若当前值不在预设列表中则合并升序展示。 */
+  private limitChoices(field: BotLimitField, current: number | null): number[] {
+    let base: number[];
+    switch (field) {
+      case 'concurrent':
+        base = CONCURRENT_LIMIT_CHOICES;
+        break;
+      case 'daily':
+        base = DAILY_LIMIT_CHOICES;
+        break;
+      case 'time':
+        base = TIME_LIMIT_CHOICES;
+        break;
+      default:
+        base = UNATTENDED_ROUND_CHOICES;
+        break;
+    }
+    if (current === null || base.includes(current)) {
+      return base;
+    }
+    const merged: number[] = base.slice();
+    merged.push(current);
+    merged.sort((a: number, b: number): number => a - b);
+    return merged;
+  }
+
+  /** 格式化可选限额值文案；null 显示「无限制 / Unlimited」。 */
+  private formatLimitChoice(field: BotLimitField, value: number | null): string {
+    if (value === null) {
+      return botV2Strings(this.lang()).unlimitedLabel;
+    }
+    const zh = this.lang() === 'zh-CN';
+    switch (field) {
+      case 'concurrent':
+        return zh ? `${value} 段` : `${value} ${value === 1 ? 'session' : 'sessions'}`;
+      case 'daily':
+        return zh ? `${value} 段会话` : `${value} ${value === 1 ? 'session' : 'sessions'}`;
+      case 'time':
+        if (value >= 60 && value % 60 === 0) {
+          const hrs = value / 60;
+          return zh ? `${hrs} 小时` : `${hrs} hr`;
+        }
+        return zh ? `${value} 分钟` : `${value} min`;
+      default:
+        return zh ? `${value} 轮` : `${value} ${value === 1 ? 'round' : 'rounds'}`;
+    }
+  }
+
+  /** 更新单条可选限额并即时提交给宿主机；传 null 显式清空回无限制。 */
+  private setLimit(bot: BotView, field: BotLimitField, value: number | null): void {
     const cur = bot.limits;
     const next: BotLimits = {
-      maxConcurrent: field === 'concurrent' ? Math.max(1, Math.min(20, cur.maxConcurrent + delta)) : cur.maxConcurrent,
-      maxDaily: field === 'daily' ? Math.max(1, Math.min(500, cur.maxDaily + delta)) : cur.maxDaily,
-      timeLimitMinutes: field === 'time' ? Math.max(5, Math.min(480, cur.timeLimitMinutes + delta)) : cur.timeLimitMinutes,
-      maxUnattendedRounds: field === 'rounds' ? Math.max(1, Math.min(50, cur.maxUnattendedRounds + delta)) : cur.maxUnattendedRounds,
+      maxConcurrent: field === 'concurrent' ? value : cur.maxConcurrent,
+      maxDaily: field === 'daily' ? value : cur.maxDaily,
+      timeLimitMinutes: field === 'time' ? value : cur.timeLimitMinutes,
+      maxUnattendedRounds: field === 'rounds' ? value : cur.maxUnattendedRounds,
     };
     void this.patchBot({ limits: next });
   }
@@ -475,43 +540,55 @@ export struct BotSettingsPage {
     }
   }
 
+  /** 可选防跑飞限额下拉菜单：首项固定为「无限制 / Unlimited」，其后为具体档位。 */
   @Builder
-  private StepperRow(label: string, valueText: string, onMinus: () => void, onPlus: () => void) {
+  private LimitMenu(bot: BotView, field: BotLimitField) {
+    Menu() {
+      MenuItem({
+        content: (this.limitValueOf(bot, field) === null ? '✓ ' : '') + botV2Strings(this.lang()).unlimitedLabel,
+      })
+        .onClick((): void => {
+          if (this.online()) this.setLimit(bot, field, null);
+        });
+      ForEach(this.limitChoices(field, this.limitValueOf(bot, field)), (n: number) => {
+        MenuItem({
+          content: (this.limitValueOf(bot, field) === n ? '✓ ' : '') + this.formatLimitChoice(field, n),
+        })
+          .onClick((): void => {
+            if (this.online()) this.setLimit(bot, field, n);
+          });
+      }, (n: number): string => `lim-${field}-${n}`);
+    }
+  }
+
+  /** 单条可选防跑飞限额配置行：展示标题、说明与当前档位，点击展开菜单切换无限制或具体上限。 */
+  @Builder
+  private LimitOptionRow(bot: BotView, field: BotLimitField, label: string, hint: string) {
     Row({ space: 10 }) {
-      Text(label)
-        .fontSize(scaledFont(14, this.store.textSizeIndex))
-        .fontColor(this.palette.ink)
-        .layoutWeight(1);
-      Row({ space: 8 }) {
-        Stack({ alignContent: Alignment.Center }) {
-          Text('−').fontSize(16).fontColor(this.palette.ink);
-        }
-        .width(30)
-        .height(30)
-        .borderRadius(9)
-        .backgroundColor(this.palette.subtle)
-        .onClick((): void => { if (this.online()) onMinus(); });
+      Column({ space: 2 }) {
+        Text(label)
+          .fontSize(scaledFont(14, this.store.textSizeIndex))
+          .fontColor(this.palette.ink);
+        Text(hint)
+          .fontSize(scaledFont(12, this.store.textSizeIndex))
+          .fontColor(this.palette.ink3);
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start);
 
-        Text(valueText)
+      Row({ space: 4 }) {
+        Text(this.formatLimitChoice(field, this.limitValueOf(bot, field)))
           .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.ink)
-          .constraintSize({ minWidth: 44 })
-          .textAlign(TextAlign.Center);
-
-        Stack({ alignContent: Alignment.Center }) {
-          Text('+').fontSize(16).fontColor(this.palette.ink);
-        }
-        .width(30)
-        .height(30)
-        .borderRadius(9)
-        .backgroundColor(this.palette.subtle)
-        .onClick((): void => { if (this.online()) onPlus(); });
+          .fontWeight(this.limitValueOf(bot, field) !== null ? FontWeight.Medium : FontWeight.Normal)
+          .fontColor(this.limitValueOf(bot, field) !== null ? this.palette.ink : this.palette.ink3);
+        KettuIcon({ icon: 'chevron-down', iconSize: 12, tint: this.palette.faint });
       }
     }
     .width('100%')
-    .padding({ left: 14, right: 14, top: 10, bottom: 10 })
-    .alignItems(VerticalAlign.Center);
+    .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+    .alignItems(VerticalAlign.Center)
+    .enabled(this.online())
+    .bindMenu((): void => { this.LimitMenu(bot, field); });
   }
 
   // MARK: Tab Bodies
@@ -1204,7 +1281,7 @@ export struct BotSettingsPage {
   @Builder
   private AdvancedTab(bot: BotView) {
     List({ space: 10 }) {
-      // Limits
+      // 可选防跑飞限额（默认全无限制，可按需切到具体档位）
       ListItem() {
         Column({ space: 0 }) {
           Text(botV2Strings(this.lang()).guardrailsAndLimits)
@@ -1214,32 +1291,32 @@ export struct BotSettingsPage {
             .padding({ left: 14, right: 14, top: 12, bottom: 4 })
             .width('100%');
 
-          this.StepperRow(
+          this.LimitOptionRow(
+            bot,
+            'concurrent',
             botV2Strings(this.lang()).maxConcurrentLabel,
-            String(bot.limits.maxConcurrent),
-            (): void => this.updateLimit(bot, 'concurrent', -1),
-            (): void => this.updateLimit(bot, 'concurrent', 1),
+            botV2Strings(this.lang()).maxConcurrentHint,
           );
           Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
-          this.StepperRow(
+          this.LimitOptionRow(
+            bot,
+            'daily',
             botV2Strings(this.lang()).maxDailyLabel,
-            String(bot.limits.maxDaily),
-            (): void => this.updateLimit(bot, 'daily', -5),
-            (): void => this.updateLimit(bot, 'daily', 5),
+            botV2Strings(this.lang()).maxDailyHint,
           );
           Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
-          this.StepperRow(
+          this.LimitOptionRow(
+            bot,
+            'time',
             botV2Strings(this.lang()).timeLimitLabel,
-            `${bot.limits.timeLimitMinutes}m`,
-            (): void => this.updateLimit(bot, 'time', -10),
-            (): void => this.updateLimit(bot, 'time', 10),
+            botV2Strings(this.lang()).timeLimitHint,
           );
           Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
-          this.StepperRow(
+          this.LimitOptionRow(
+            bot,
+            'rounds',
             botV2Strings(this.lang()).unattendedRoundsLabel,
-            String(bot.limits.maxUnattendedRounds),
-            (): void => this.updateLimit(bot, 'rounds', -1),
-            (): void => this.updateLimit(bot, 'rounds', 1),
+            botV2Strings(this.lang()).unattendedRoundsHint,
           );
         }
         .width('100%')

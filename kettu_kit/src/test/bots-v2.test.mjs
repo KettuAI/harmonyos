@@ -126,6 +126,15 @@ test('12 origami avatar presets and legacy aliases resolve identically to iOS', 
   assert.equal(botAvatarPreset('lamb'), 'lamb');
   assert.equal(resolveBotAvatarPreset('unknown_future'), 'fox');
   assert.equal(BOT_EXAMPLE_SPECS.length, 3);
+  // 示例模板默认均采用全 null 无限制配置
+  for (const spec of BOT_EXAMPLE_SPECS) {
+    assert.deepEqual(spec.limits, {
+      maxConcurrent: null,
+      maxDaily: null,
+      timeLimitMinutes: null,
+      maxUnattendedRounds: null,
+    });
+  }
 });
 
 test('unified BotGrant merging, display names, ceilings, and legacy derivation', () => {
