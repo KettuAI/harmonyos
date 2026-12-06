@@ -25,6 +25,8 @@ import {
   visibleMediaViewerItems,
   mediaFileSourceKey,
   parseMarkdown,
+  parseGitHubAlertMarker,
+  prepareInlineSvgMarkup,
   splitReply,
   splitMathErrorSource,
   computeInlineMathCenteredPadding,
@@ -382,4 +384,105 @@ test('Math syntax parity aligns with desktop (single $, \\(...\\), \\[...\\], ta
   const subPad = computeInlineMathCenteredPadding(20, 8, 15);
   assert.ok(subPad.top > 0);
   assert.equal(subPad.bottom, 0);
+});
+
+test('GitHub Alerts parsing covers all five kinds, case insensitivity, inline formatting, and ignores inline text', () => {
+  assert.equal(parseGitHubAlertMarker('[!NOTE]'), 'note');
+  assert.equal(parseGitHubAlertMarker('  [!tip]  '), 'tip');
+  assert.equal(parseGitHubAlertMarker('[!Important]'), 'important');
+  assert.equal(parseGitHubAlertMarker('[!WARNING]'), 'warning');
+  assert.equal(parseGitHubAlertMarker('[!CAUTION]'), 'caution');
+  assert.equal(parseGitHubAlertMarker('[!NOTE] trailing text'), undefined);
+  assert.equal(parseGitHubAlertMarker('[!UNKNOWN]'), undefined);
+
+  const md = [
+    '> [!NOTE]',
+    '> 包含 **加粗** 与行内公式 $x^2$。',
+    '',
+    '> [!tip]',
+    '>',
+    '> 空行后的提示内容。',
+    '',
+    '> [!IMPORTANT]',
+    '> 关键要求。',
+    '',
+    '> [!WARNING]',
+    '> 潜在风险。',
+    '',
+    '> [!CAUTION]',
+    '> 危险操作。',
+    '',
+    '> [!NOTE] 同行带文字应按普通引用处理',
+  ].join('\n');
+
+  const blocks = parseMarkdown(md);
+  assert.equal(blocks.length, 6);
+  assert.equal(blocks[0].kind, 'quote');
+  assert.equal(blocks[0].alertKind, 'note');
+  assert.equal(blocks[0].spans.some((s) => (s.style === 'strong' || s.bold === true) && s.text === '加粗'), true);
+  assert.equal(blocks[0].spans.some((s) => s.inlineMath === true && s.text === 'x^2'), true);
+
+  assert.equal(blocks[1].alertKind, 'tip');
+  assert.equal(blocks[1].spans.map((s) => s.text).join(''), '空行后的提示内容。');
+
+  assert.equal(blocks[2].alertKind, 'important');
+  assert.equal(blocks[3].alertKind, 'warning');
+  assert.equal(blocks[4].alertKind, 'caution');
+
+  assert.equal(blocks[5].kind, 'quote');
+  assert.equal(blocks[5].alertKind, undefined);
+  assert.equal(blocks[5].spans.map((s) => s.text).join(''), '[!NOTE] 同行带文字应按普通引用处理');
+});
+
+test('Bare <svg> auto-fencing handles single/multi-line, nested, self-closing, backtick escape, streaming, and splitReply', () => {
+  const md = [
+    '说明：',
+    '<svg viewBox="0 0 24 24"><svg x="2"><circle r="4"/></svg></svg> 后置文字',
+    '',
+    '<svg viewBox="0 0 10 10" />',
+    '',
+    '```html',
+    '<svg><rect width="8" height="8"/></svg>',
+    '```',
+  ].join('\n');
+
+  const blocks = parseMarkdown(md);
+  const svgBlocks = blocks.filter((b) => b.kind === 'code' && b.language === 'svg');
+  assert.equal(svgBlocks.length, 2);
+  assert.equal(svgBlocks[0].code, '<svg viewBox="0 0 24 24"><svg x="2"><circle r="4"/></svg></svg>');
+  assert.equal(svgBlocks[0].unclosed, undefined);
+  assert.equal(svgBlocks[1].code, '<svg viewBox="0 0 10 10" />');
+  assert.equal(blocks.some((b) => b.kind === 'paragraph' && b.spans.map((s) => s.text).join('') === '后置文字'), true);
+  assert.equal(blocks.some((b) => b.kind === 'code' && b.language === 'html'), true);
+
+  // SVG 内部含三反引号时动态升级围栏反引号数量
+  const backtickSvg = '<svg><text>```code```</text></svg>';
+  const fenced = prepareInlineSvgMarkup(backtickSvg, false);
+  assert.ok(fenced.startsWith('````svg\n'));
+  const backtickBlocks = parseMarkdown(backtickSvg);
+  assert.equal(backtickBlocks.length, 1);
+  assert.equal(backtickBlocks[0].kind, 'code');
+  assert.equal(backtickBlocks[0].language, 'svg');
+  assert.equal(backtickBlocks[0].code, backtickSvg);
+
+  // 4 空格缩进不触发裸 SVG
+  const indented = '    <svg><rect/></svg>';
+  assert.equal(prepareInlineSvgMarkup(indented, false), indented);
+
+  // 未闭合 `<svg`：streaming=true 转开放围栏（unclosed=true），streaming=false 保持原文
+  const partial = '前文\n<svg viewBox="0 0 80 80">\n  <circle cx="40" cy="40" r="20"';
+  assert.equal(prepareInlineSvgMarkup(partial, false), partial);
+  const streamBlocks = parseMarkdown(partial, { streaming: true });
+  assert.equal(streamBlocks.length, 2);
+  assert.equal(streamBlocks[1].kind, 'code');
+  assert.equal(streamBlocks[1].language, 'svg');
+  assert.equal(streamBlocks[1].unclosed, true);
+
+  // 长回复中的多行裸 `<svg>`（含内部空行）不会被 splitReply 截断
+  const longPrefix = `${'前文内容。'.repeat(300)}\n\n`;
+  const longWithSvg = `${longPrefix}<svg viewBox="0 0 60 60">\n  <rect width="60" height="60" />\n\n  <circle cx="30" cy="30" r="10" />\n</svg>\n\n${'后续内容。'.repeat(300)}`;
+  const chunks = splitReply(longWithSvg);
+  assert.ok(chunks.length >= 2);
+  const svgChunk = chunks.find((c) => c.includes('<rect width="60"'));
+  assert.ok(svgChunk !== undefined && svgChunk.includes('<circle cx="30"') && svgChunk.includes('</svg>'));
 });

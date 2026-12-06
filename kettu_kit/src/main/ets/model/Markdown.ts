@@ -9,9 +9,12 @@ import {
   closesMultilineBracketMath,
   INLINE_MATH_SENTINEL,
   opensMultilineBracketMath,
+  parseGitHubAlertMarker,
+  prepareInlineSvgMarkup,
   prepareMathMarkup,
+  updateInlineSvgDepth,
 } from './MediaReferences';
-import type { MediaReference } from './MediaReferences';
+import type { MarkdownAlertKind, MediaReference } from './MediaReferences';
 import { sanitizeSessionText } from './SessionSanitizer';
 
 export type MarkdownStyle = 'plain' | 'code' | 'strong' | 'emphasis' | 'strike' | 'link';
@@ -46,6 +49,8 @@ export interface MarkdownBlock {
   rows?: MarkdownSpan[][][];
   alignments?: TableAlign[];
   equationNumber?: number;
+  alertKind?: MarkdownAlertKind;
+  unclosed?: boolean;
   mediaOnly?: boolean;
   mediaRefs?: MediaReference[];
   renderKey?: string;
@@ -948,6 +953,8 @@ function computeBlockKey(block: MarkdownBlock, index: number): string {
   if (block.task !== undefined) h = hashAppend(h, block.task ? 'T' : 'F');
   if (block.continued === true) h = hashAppend(h, 'cont');
   if (block.listDepth !== undefined) h = hashAppend(h, `d${block.listDepth}`);
+  if (block.alertKind !== undefined) h = hashAppend(h, `a:${block.alertKind}`);
+  if (block.unclosed === true) h = hashAppend(h, 'u1');
   if (block.language !== undefined) h = hashAppend(h, block.language);
   if (block.title !== undefined) h = hashAppend(h, block.title);
   if (block.code !== undefined) h = hashAppend(h, block.code);
@@ -973,7 +980,9 @@ interface ActiveListContext {
 }
 
 export function parseMarkdown(value: string, options?: ParseMarkdownOptions): MarkdownBlock[] {
-  const withMath = prepareMathMarkup(value.replace(/\r\n?/g, '\n'), options?.streaming === true);
+  const streaming = options?.streaming === true;
+  const withSvg = prepareInlineSvgMarkup(value.replace(/\r\n?/g, '\n'), streaming);
+  const withMath = prepareMathMarkup(withSvg, streaming);
   const normalized = prepareSpacedMarkdownLinks(withMath);
   const extracted = extractLinkDefinitions(normalized.split('\n'));
   const lines = extracted.lines;
@@ -1027,9 +1036,13 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
       const fenceInfo = parseCodeFence(fence[3]);
       const body: string[] = [];
       const end = new RegExp(`^\\s*${fenceMarker[0]}{${fenceMarker.length},}\\s*$`);
+      let fenceClosed = false;
       while (++index < lines.length) {
         const nextLine = lines[index];
-        if (end.test(nextLine) && leadingSpaces(nextLine) <= fenceIndent + 3) break;
+        if (end.test(nextLine) && leadingSpaces(nextLine) <= fenceIndent + 3) {
+          fenceClosed = true;
+          break;
+        }
         body.push(fenceIndent > 0 ? stripLeadingIndent(nextLine, fenceIndent) : nextLine);
       }
       const langLower = (fenceInfo.language ?? '').toLowerCase();
@@ -1039,6 +1052,7 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
         code: body.join('\n'),
         language: fenceInfo.language ?? '',
       };
+      if (!fenceClosed) codeBlock.unclosed = true;
       if (langLower === 'math') {
         formulaCounter++;
         codeBlock.equationNumber = formulaCounter;
@@ -1143,9 +1157,23 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
       while (index + 1 < lines.length && /^\s{0,3}>/.test(lines[index + 1])) {
         quote.push(lines[++index].replace(/^\s{0,3}>\s?/, ''));
       }
-      const cleaned = sanitizeBlockLines(quote, index === lines.length - 1);
-      if (cleaned.length > 0) {
-        blocks.push({ kind: 'quote', spans: parseSpans(cleaned.join('\n'), refs) });
+      const alertKind = quote.length > 0 ? parseGitHubAlertMarker(quote[0]) : undefined;
+      if (alertKind !== undefined) {
+        let bodyStart = 1;
+        while (bodyStart < quote.length && quote[bodyStart].trim().length === 0) {
+          bodyStart++;
+        }
+        const alertLines = sanitizeBlockLines(quote.slice(bodyStart), index === lines.length - 1);
+        blocks.push({
+          kind: 'quote',
+          alertKind,
+          spans: alertLines.length > 0 ? parseSpans(alertLines.join('\n'), refs) : [],
+        });
+      } else {
+        const cleaned = sanitizeBlockLines(quote, index === lines.length - 1);
+        if (cleaned.length > 0) {
+          blocks.push({ kind: 'quote', spans: parseSpans(cleaned.join('\n'), refs) });
+        }
       }
       continue;
     }
@@ -1244,6 +1272,7 @@ export function splitReply(text: string): string[] {
   let fenceLength = 0;
   let math = false;
   let bracketMath = false;
+  let svgDepth = 0;
 
   for (let from = 0; from <= text.length;) {
     const newline = text.indexOf('\n', from);
@@ -1253,10 +1282,10 @@ export function splitReply(text: string): string[] {
     const open = FENCE_RE.exec(line);
     if (open !== null && open[1].length <= 3) {
       const marker = open[2];
-      if (fenceLength === 0) {
+      if (fenceLength === 0 && svgDepth === 0) {
         fenceChar = marker[0];
         fenceLength = marker.length;
-      } else if (marker[0] === fenceChar && marker.length >= fenceLength && open[3].trim().length === 0) {
+      } else if (fenceLength > 0 && marker[0] === fenceChar && marker.length >= fenceLength && open[3].trim().length === 0) {
         fenceChar = '';
         fenceLength = 0;
       }
@@ -1264,18 +1293,20 @@ export function splitReply(text: string): string[] {
 
     const trimmed = line.trim();
     if (fenceLength === 0) {
-      if (!bracketMath && trimmed === '$$') {
+      if (svgDepth === 0 && !bracketMath && trimmed === '$$') {
         math = !math;
       } else if (!math) {
-        if (bracketMath) {
+        if (svgDepth === 0 && bracketMath) {
           if (closesMultilineBracketMath(line)) bracketMath = false;
-        } else if (opensMultilineBracketMath(line)) {
+        } else if (svgDepth === 0 && opensMultilineBracketMath(line)) {
           bracketMath = true;
+        } else if (!bracketMath) {
+          svgDepth = updateInlineSvgDepth(line, svgDepth);
         }
       }
     }
 
-    if (from - 1 - start >= 1024 && trimmed.length === 0 && fenceLength === 0 && !math && !bracketMath) {
+    if (from - 1 - start >= 1024 && trimmed.length === 0 && fenceLength === 0 && !math && !bracketMath && svgDepth === 0) {
       const nextStart = nextNonBlankLineStart(text, end + 1);
       let safeCut = true;
       if (nextStart >= 0) {

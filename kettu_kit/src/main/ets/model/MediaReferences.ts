@@ -359,6 +359,307 @@ export function visibleMediaViewerItems(
   );
 }
 
+export type MarkdownAlertKind = 'note' | 'tip' | 'important' | 'warning' | 'caution';
+
+const GITHUB_ALERT_MARKER_RE = /^[ \t]*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*$/i;
+
+/** 识别引用块首行的 GitHub Alert 标记（仅整行精确匹配 `[!KIND]` 时命中，同行带正文则忽略）。 */
+export function parseGitHubAlertMarker(firstLine: string): MarkdownAlertKind | undefined {
+  const match = GITHUB_ALERT_MARKER_RE.exec(firstLine);
+  if (match === null) return undefined;
+  const tag = match[1].toUpperCase();
+  if (tag === 'NOTE') return 'note';
+  if (tag === 'TIP') return 'tip';
+  if (tag === 'IMPORTANT') return 'important';
+  if (tag === 'WARNING') return 'warning';
+  if (tag === 'CAUTION') return 'caution';
+  return undefined;
+}
+
+interface InlineSvgLineState {
+  depth: number;
+  inOpenTag: boolean;
+  quoteChar: string;
+  closeEnd: number;
+}
+
+function matchesAsciiSvgOpenAt(line: string, index: number): boolean {
+  if (index + 4 > line.length) return false;
+  if (line[index] !== '<') return false;
+  const s = line[index + 1];
+  const v = line[index + 2];
+  const g = line[index + 3];
+  if ((s !== 's' && s !== 'S') || (v !== 'v' && v !== 'V') || (g !== 'g' && g !== 'G')) return false;
+  if (index + 4 === line.length) return true;
+  const after = line[index + 4];
+  return isMathSpaceChar(after) || after === '>' || after === '/';
+}
+
+function matchAsciiSvgCloseEnd(line: string, index: number): number {
+  if (index + 6 > line.length) return -1;
+  if (line[index] !== '<' || line[index + 1] !== '/') return -1;
+  const s = line[index + 2];
+  const v = line[index + 3];
+  const g = line[index + 4];
+  if ((s !== 's' && s !== 'S') || (v !== 'v' && v !== 'V') || (g !== 'g' && g !== 'G')) return -1;
+  let cursor = index + 5;
+  while (cursor < line.length && isMathSpaceChar(line[cursor])) cursor++;
+  return cursor < line.length && line[cursor] === '>' ? cursor + 1 : -1;
+}
+
+/** 判断某行是否以裸 `<svg` 起始（允许最多 3 空格缩进，4 空格及以上按缩进代码块跳过）。 */
+export function startsInlineSvgLine(line: string): boolean {
+  let lead = 0;
+  while (lead < line.length && line[lead] === ' ') lead++;
+  if (lead > 3 || lead >= line.length) return false;
+  return matchesAsciiSvgOpenAt(line, lead);
+}
+
+function scanInlineSvgLine(
+  line: string,
+  startCol: number,
+  initialDepth: number,
+  initialInOpenTag: boolean,
+  initialQuoteChar: string,
+): InlineSvgLineState {
+  let depth = initialDepth;
+  let inOpenTag = initialInOpenTag;
+  let quoteChar = initialQuoteChar;
+  let col = startCol;
+  const len = line.length;
+
+  while (col < len) {
+    if (inOpenTag) {
+      const ch = line[col];
+      if (quoteChar.length > 0) {
+        if (ch === quoteChar) quoteChar = '';
+        col++;
+        continue;
+      }
+      if (ch === '"' || ch === '\'') {
+        quoteChar = ch;
+        col++;
+        continue;
+      }
+      if (ch === '>') {
+        inOpenTag = false;
+        let prev = col - 1;
+        while (prev >= startCol && isMathSpaceChar(line[prev])) prev--;
+        if (prev >= startCol && line[prev] === '/') {
+          depth = Math.max(0, depth - 1);
+        }
+        col++;
+        if (depth === 0) {
+          return { depth: 0, inOpenTag: false, quoteChar: '', closeEnd: col };
+        }
+        continue;
+      }
+      col++;
+      continue;
+    }
+
+    if (line[col] === '<') {
+      if (matchesAsciiSvgOpenAt(line, col)) {
+        depth++;
+        inOpenTag = true;
+        quoteChar = '';
+        col += 4;
+        continue;
+      }
+      const closeTagEnd = matchAsciiSvgCloseEnd(line, col);
+      if (closeTagEnd > col) {
+        depth = Math.max(0, depth - 1);
+        col = closeTagEnd;
+        if (depth === 0) {
+          return { depth: 0, inOpenTag: false, quoteChar: '', closeEnd: col };
+        }
+        continue;
+      }
+    }
+    col++;
+  }
+
+  return { depth, inOpenTag, quoteChar, closeEnd: -1 };
+}
+
+/** 跟踪跨行裸 `<svg>...</svg>` 嵌套深度变化（供 `splitReply` 长文分段器避免在 SVG 内部空行切开）。 */
+export function updateInlineSvgDepth(line: string, depth: number): number {
+  let current = depth;
+  let col = 0;
+  const len = line.length;
+  if (current === 0) {
+    if (!startsInlineSvgLine(line)) return 0;
+    while (col < len && line[col] === ' ') col++;
+  }
+  while (col < len) {
+    if (line[col] === '<') {
+      if (matchesAsciiSvgOpenAt(line, col)) {
+        let j = col + 4;
+        let q = '';
+        let closedTag = false;
+        let selfClosing = false;
+        while (j < len) {
+          const ch = line[j];
+          if (q.length > 0) {
+            if (ch === q) q = '';
+          } else if (ch === '"' || ch === '\'') {
+            q = ch;
+          } else if (ch === '>') {
+            closedTag = true;
+            let prev = j - 1;
+            while (prev > col && isMathSpaceChar(line[prev])) prev--;
+            selfClosing = prev > col && line[prev] === '/';
+            j++;
+            break;
+          }
+          j++;
+        }
+        if (!closedTag || !selfClosing) {
+          current++;
+        }
+        col = j;
+        continue;
+      }
+      const closeTagEnd = matchAsciiSvgCloseEnd(line, col);
+      if (closeTagEnd > col) {
+        current = Math.max(0, current - 1);
+        col = closeTagEnd;
+        continue;
+      }
+    }
+    col++;
+  }
+  return current;
+}
+
+function svgFenceDelimiter(source: string): string {
+  let maxRun = 0;
+  let cur = 0;
+  for (let i = 0; i < source.length; i++) {
+    if (source[i] === '`') {
+      cur++;
+      if (cur > maxRun) maxRun = cur;
+    } else {
+      cur = 0;
+    }
+  }
+  return '`'.repeat(Math.max(3, maxRun + 1));
+}
+
+/**
+ * 将 Markdown 中顶层裸 `<svg>...</svg>` 自动包裹为 ```` ```svg ```` 围栏块（1:1 对齐桌面端 `inline-svg.ts`）：
+ * - 跳过围栏代码块与 4 空格缩进代码块；
+ * - 支持单行、多行、嵌套 `<svg>` 与自闭合 `<svg .../>`，并按内容中反引号长度动态选择围栏长度；
+ * - 同行 `</svg>` 后附带正文时自动换行保留；
+ * - `streaming === true` 时未闭合 `<svg` 转为开放 ```` ```svg ```` 围栏触发流式占位，完成后未闭合则保持原文。
+ */
+export function prepareInlineSvgMarkup(markdown: string, streaming: boolean = false): string {
+  if (!markdown.includes('<')) return markdown;
+  const lowerCheck = markdown.toLowerCase();
+  if (!lowerCheck.includes('<svg')) return markdown;
+
+  const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
+  const out: string[] = [];
+  let fence: MathFenceMarker | null = null;
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+    if (fence !== null) {
+      out.push(line);
+      if (closesMathFence(line, fence)) fence = null;
+      i++;
+      continue;
+    }
+    const openFence = openingMathFence(line);
+    if (openFence !== null) {
+      fence = openFence;
+      out.push(line);
+      i++;
+      continue;
+    }
+
+    if (!startsInlineSvgLine(line)) {
+      out.push(line);
+      i++;
+      continue;
+    }
+
+    let lead = 0;
+    while (lead < line.length && line[lead] === ' ') lead++;
+    let depth = 0;
+    let inOpenTag = false;
+    let quoteChar = '';
+    let closeLine = -1;
+    let closeEnd = -1;
+
+    for (let j = i; j < lines.length; j++) {
+      const step = scanInlineSvgLine(
+        lines[j],
+        j === i ? lead : 0,
+        depth,
+        inOpenTag,
+        quoteChar,
+      );
+      depth = step.depth;
+      inOpenTag = step.inOpenTag;
+      quoteChar = step.quoteChar;
+      if (step.closeEnd >= 0) {
+        closeLine = j;
+        closeEnd = step.closeEnd;
+        break;
+      }
+    }
+
+    if (closeLine >= 0) {
+      const svgParts: string[] = [];
+      for (let k = i; k <= closeLine; k++) {
+        const curLine = lines[k];
+        const segStart = k === i ? lead : 0;
+        const segEnd = k === closeLine ? closeEnd : curLine.length;
+        svgParts.push(curLine.slice(segStart, segEnd));
+      }
+      const svgBody = svgParts.join('\n');
+      const delim = svgFenceDelimiter(svgBody);
+      if (out.length > 0 && out[out.length - 1].trim().length > 0) {
+        out.push('');
+      }
+      out.push(`${delim}svg`);
+      out.push(svgBody);
+      out.push(delim);
+      const trailing = lines[closeLine].slice(closeEnd).trim();
+      if (trailing.length > 0) {
+        out.push('');
+        // 递归处理同行尾随正文（支持同一行并列多个裸 `<svg>`）。
+        const processedTrailing = prepareInlineSvgMarkup(trailing, streaming);
+        out.push(processedTrailing);
+      }
+      i = closeLine + 1;
+      continue;
+    }
+
+    if (streaming) {
+      const pendingParts: string[] = [];
+      for (let k = i; k < lines.length; k++) {
+        pendingParts.push(k === i ? lines[k].slice(lead) : lines[k]);
+      }
+      const pendingBody = pendingParts.join('\n');
+      const delim = svgFenceDelimiter(pendingBody);
+      if (out.length > 0 && out[out.length - 1].trim().length > 0) {
+        out.push('');
+      }
+      out.push(`${delim}svg`);
+      out.push(pendingBody);
+      break;
+    }
+
+    out.push(line);
+    i++;
+  }
+
+  return out.join('\n');
+}
+
 // MARK: - 数学公式预处理（1:1 对齐桌面端 maths.ts + remark-math，支持单 $、$$、\(...\)、\[...\]）
 
 interface MathFenceMarker {

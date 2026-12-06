@@ -2,7 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { image } from '@kit.ImageKit';
 import { basenameOfPath, splitFileLineSuffix, splitMathErrorSource, tokenizeCodeLine } from '@kettu/kit';
-import type { MarkdownBlock, MarkdownSpan, SyntaxToken, TableAlign } from '@kettu/kit';
+import type { MarkdownAlertKind, MarkdownBlock, MarkdownSpan, SyntaxToken, TableAlign } from '@kettu/kit';
 import {
   argbHexToCssColor,
   buildInlineMathKey,
@@ -259,7 +259,7 @@ export struct MarkdownText {
       } else if (block.kind === 'list') {
         this.collectInlineMathFromSpans(block.spans, 16, false, block.task === true, seen, nextKeys);
       } else if (block.kind === 'quote') {
-        this.collectInlineMathFromSpans(block.spans, 16, false, true, seen, nextKeys);
+        this.collectInlineMathFromSpans(block.spans, 16, false, block.alertKind === undefined, seen, nextKeys);
       } else if (block.kind !== 'code' && block.kind !== 'rule') {
         const font = block.kind === 'heading' && (block.level ?? 0) <= 2 ? 17 : 16;
         this.collectInlineMathFromSpans(block.spans, font, block.kind === 'heading', false, seen, nextKeys);
@@ -581,6 +581,40 @@ export struct MarkdownText {
     .copyOption(CopyOptions.LocalDevice);
   }
 
+  private alertAccentColor(kind: MarkdownAlertKind | undefined): string {
+    switch (kind) {
+      case 'note': return this.palette.primaryInk;
+      case 'tip': return this.palette.success;
+      case 'important': return this.palette.violet;
+      case 'warning': return this.palette.warning;
+      case 'caution': return this.palette.danger;
+      default: return this.palette.lineStrong;
+    }
+  }
+
+  private alertIconName(kind: MarkdownAlertKind | undefined): string {
+    switch (kind) {
+      case 'note': return 'info';
+      case 'tip': return 'bulb';
+      case 'important': return 'alert-circle';
+      case 'warning': return 'alert';
+      case 'caution': return 'stop-circle';
+      default: return 'info';
+    }
+  }
+
+  private alertTitleText(kind: MarkdownAlertKind | undefined): string {
+    const zh = this.language === 'zh-CN';
+    switch (kind) {
+      case 'note': return zh ? '说明' : 'Note';
+      case 'tip': return zh ? '提示' : 'Tip';
+      case 'important': return zh ? '重要' : 'Important';
+      case 'warning': return zh ? '警告' : 'Warning';
+      case 'caution': return zh ? '注意' : 'Caution';
+      default: return '';
+    }
+  }
+
   @Builder
   private TaskCheckbox(done: boolean, continued: boolean) {
     Stack({ alignContent: Alignment.Center }) {
@@ -612,7 +646,7 @@ export struct MarkdownText {
           isDark: this.isDark,
           fontSize: scaledFont(15, this.textSizeIndex),
           equationNumber: block.equationNumber ?? 0,
-          streaming: this.streaming && blockIndex === this.blocks.length - 1,
+          streaming: this.streaming && block.unclosed === true,
           zh: this.language === 'zh-CN',
           palette: this.palette,
         });
@@ -702,6 +736,30 @@ export struct MarkdownText {
       .alignItems(VerticalAlign.Top)
       .width('100%')
       .padding({ left: (block.level ?? 0) * 18 });
+    } else if (block.kind === 'quote' && block.alertKind !== undefined) {
+      Column({ space: 5 }) {
+        Row({ space: 6 }) {
+          KettuIcon({
+            icon: this.alertIconName(block.alertKind),
+            iconSize: 15,
+            tint: this.alertAccentColor(block.alertKind),
+          });
+          Text(this.alertTitleText(block.alertKind))
+            .fontSize(scaledFont(14, this.textSizeIndex))
+            .lineHeight(scaledFont(20, this.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.alertAccentColor(block.alertKind));
+        }
+        .alignItems(VerticalAlign.Center);
+
+        if (block.spans.length > 0) {
+          this.Inline(block.spans, 16, false, false);
+        }
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start)
+      .padding({ left: 14 })
+      .border({ width: { left: 2 }, color: this.alertAccentColor(block.alertKind) });
     } else if (block.kind === 'quote') {
       Column() {
         this.Inline(block.spans, 16, false, true);
