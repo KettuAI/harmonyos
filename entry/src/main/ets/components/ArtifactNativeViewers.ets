@@ -2,14 +2,23 @@
 // and Canvas (multi-sheet switcher + dot grid + pan/pinch camera + CanvasNotes overlay + Focus mode).
 
 import { webview } from '@kit.ArkWeb';
+import { util } from '@kit.ArkTS';
 import {
+  buildArtifactCsp,
+  buildArtifactFrameUrl,
   canvasNoteColorHex,
+  isTextArtifactMime,
+  normalizeArtifactMimeType,
   parseCanvasDocument,
   parseMarkdown,
   parseSlidesDeck,
+  prepareCanvasFrameHtml,
+  resolveArtifactServedPath,
   resolveCanvasNoteEndpoints,
+  selectLiveCanvasFrameIndices,
   SLIDE_DARK_PALETTE,
   SLIDE_LIGHT_PALETTE,
+  toExactArrayBuffer,
   utf8Decode,
 } from '@kettu/kit';
 import type {
@@ -456,6 +465,180 @@ export struct ArtifactSlidesViewer {
 
 // MARK: - 3. Native Interactive Canvas Viewer (`CanvasView.swift` + `CanvasNotes.swift`)
 
+const CANVAS_NO_PEERS_SCRIPT: string =
+  "for(const k of ['RTCPeerConnection','webkitRTCPeerConnection','RTCDataChannel','RTCIceCandidate'," +
+  "'RTCSessionDescription','RTCRtpSender','RTCRtpReceiver','RTCRtpTransceiver'])" +
+  "{Object.defineProperty(window,k,{value:undefined,writable:false,configurable:false});}";
+
+/** 画布总览单个画框的只读缩略 ArkWeb 预览：独立虚拟沙箱域名拦截主文档与同版本静态资源，GPU 等比缩放且不吞画布手势。 */
+@Component
+struct CanvasFrameWebView {
+  @ObjectLink store: AppStore;
+  @Prop art: ArtifactSummary;
+  @Prop version: number = 1;
+  @Prop files: ArtifactFile[] = [];
+  @Prop fallbackIndexHtml: string = '';
+  @Prop frame: CanvasPageFrame;
+  @Prop zoomScale: number = 0.28;
+  @Prop palette: ThemePalette;
+  @State private preparedHtml: string = '';
+  @State private frameUrl: string = '';
+  @State private failed: boolean = false;
+  private controller: webview.WebviewController = new webview.WebviewController();
+  private rootUrl: string = 'https://' + util.generateRandomUUID() + '.artifact.invalid/';
+  private loadGen: number = 0;
+
+  aboutToAppear(): void {
+    void this.loadFrameHtml();
+  }
+
+  aboutToDisappear(): void {
+    this.loadGen++;
+  }
+
+  private targetSummary(): ArtifactSummary {
+    return {
+      id: this.art.id,
+      title: this.art.title,
+      hostId: this.art.hostId,
+      hostName: this.art.hostName,
+      kind: this.art.kind,
+      version: this.version,
+      project: this.art.project,
+      sessionId: this.art.sessionId,
+      writing: this.art.writing,
+      updatedAt: this.art.updatedAt,
+    };
+  }
+
+  private async loadFrameHtml(): Promise<void> {
+    const gen = ++this.loadGen;
+    this.failed = false;
+    try {
+      let rawHtml: string;
+      if (this.frame.file === 'index.html' && this.fallbackIndexHtml.length > 0) {
+        rawHtml = this.fallbackIndexHtml;
+      } else {
+        const bytes = await this.store.readArtifactFile(this.targetSummary(), this.frame.file);
+        if (gen !== this.loadGen) return;
+        rawHtml = utf8Decode(bytes);
+      }
+      this.frameUrl = buildArtifactFrameUrl(this.rootUrl, this.version, this.frame.file);
+      this.preparedHtml = prepareCanvasFrameHtml(rawHtml, this.frame.width, true, false);
+    } catch {
+      if (gen === this.loadGen) {
+        this.failed = true;
+      }
+    }
+  }
+
+  private fileForUrl(url: string): ArtifactFile | undefined {
+    const rel = resolveArtifactServedPath(url, this.rootUrl, this.version);
+    if (rel === null) return undefined;
+    return this.files.find((f: ArtifactFile): boolean => f.path === rel);
+  }
+
+  private interceptRequest(url: string): WebResourceResponse | null {
+    // 外链资源（如允许的 CDN 字体/样式）交给网络层与 CSP 策略处理
+    if (!url.startsWith(this.rootUrl)) {
+      return null;
+    }
+    const response = new WebResourceResponse();
+    response.setResponseHeader([
+      { headerKey: 'Content-Security-Policy', headerValue: buildArtifactCsp(true) },
+      { headerKey: 'Referrer-Policy', headerValue: 'no-referrer' },
+      { headerKey: 'Cache-Control', headerValue: 'no-store' },
+      { headerKey: 'X-Content-Type-Options', headerValue: 'nosniff' },
+    ]);
+    if (url === `${this.rootUrl}favicon.ico`) {
+      response.setResponseCode(204);
+      response.setReasonMessage('No Content');
+      response.setResponseMimeType('text/plain');
+      response.setResponseEncoding('utf-8');
+      response.setResponseData('');
+      return response;
+    }
+    if (url === this.frameUrl) {
+      response.setResponseCode(200);
+      response.setReasonMessage('OK');
+      response.setResponseMimeType('text/html');
+      response.setResponseEncoding('utf-8');
+      response.setResponseData(this.preparedHtml);
+      return response;
+    }
+    const file = this.fileForUrl(url);
+    if (file === undefined) {
+      response.setResponseCode(404);
+      response.setReasonMessage('Not found');
+      response.setResponseMimeType('text/plain');
+      response.setResponseEncoding('utf-8');
+      response.setResponseData('');
+      return response;
+    }
+    const mime = normalizeArtifactMimeType(file.type, file.path);
+    response.setResponseCode(200);
+    response.setReasonMessage('OK');
+    response.setResponseMimeType(mime);
+    if (isTextArtifactMime(mime)) {
+      response.setResponseEncoding('utf-8');
+    }
+    response.setResponseIsReady(false);
+    void this.store.readArtifactFile(this.targetSummary(), file.path).then((data: Uint8Array): void => {
+      response.setResponseData(toExactArrayBuffer(data));
+    }).catch((): void => {
+      response.setResponseCode(404);
+      response.setReasonMessage('Unavailable');
+      response.setResponseMimeType('text/plain');
+      response.setResponseEncoding('utf-8');
+      response.setResponseData('');
+    }).finally((): void => response.setResponseIsReady(true));
+    return response;
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      if (this.preparedHtml.length > 0 && this.frameUrl.length > 0) {
+        Web({ src: this.frameUrl, controller: this.controller, incognitoMode: true })
+          .width(this.frame.width)
+          .height(this.frame.height)
+          .scale({ x: this.zoomScale, y: this.zoomScale, centerX: 0, centerY: 0 })
+          .javaScriptAccess(true)
+          .javaScriptOnDocumentStart([{ script: CANVAS_NO_PEERS_SCRIPT, scriptRules: ['*'] }])
+          .domStorageAccess(true)
+          .fileAccess(false)
+          .geolocationAccess(false)
+          .databaseAccess(false)
+          .multiWindowAccess(false)
+          .zoomAccess(false)
+          .hitTestBehavior(HitTestMode.None)
+          .backgroundColor(Color.Transparent)
+          .onLoadIntercept((event): boolean => {
+            const reqUrl = event.data.getRequestUrl();
+            if (reqUrl === this.frameUrl) return false;
+            return event.data.isMainFrame();
+          })
+          .onInterceptRequest((event): WebResourceResponse | null =>
+            this.interceptRequest(event.request.getRequestUrl()),
+          );
+      } else if (this.failed) {
+        Column({ space: 4 }) {
+          Text(this.frame.name).fontSize(11).fontWeight(600).fontColor(this.palette.ink).maxLines(1);
+          Text(`${this.frame.width} × ${this.frame.height}`)
+            .fontSize(10).fontFamily(MONO_FONT_FAMILY).fontColor(this.palette.ink3);
+        }
+        .width('100%').height('100%').justifyContent(FlexAlign.Center).padding(8);
+      } else {
+        Column() { TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 14 }); }
+          .width('100%').height('100%').justifyContent(FlexAlign.Center);
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .clip(true)
+    .hitTestBehavior(HitTestMode.None);
+  }
+}
+
 @Component
 export struct ArtifactCanvasViewer {
   @ObjectLink store: AppStore;
@@ -473,35 +656,51 @@ export struct ArtifactCanvasViewer {
   @State private zoomScale: number = 0.28;
   @State private panX: number = 16;
   @State private panY: number = 24;
+  @State private stageW: number = 360;
+  @State private stageH: number = 640;
   @State private focusedHtml: string = '';
+  @State private focusUrl: string = '';
   private pinchStartZoom: number = 0.28;
   private panStartX: number = 0;
   private panStartY: number = 0;
+  private fittedSheetId: string = '';
+  private focusRootUrl: string = 'https://' + util.generateRandomUUID() + '.artifact.invalid/';
   private focusWebCtrl: webview.WebviewController = new webview.WebviewController();
+  private focusWebAttached: boolean = false;
+  private focusLoadGen: number = 0;
 
   aboutToAppear(): void {
     void this.loadCanvas();
+  }
+
+  aboutToDisappear(): void {
+    this.focusLoadGen++;
+    this.focusWebAttached = false;
   }
 
   private copy() {
     return artifactCopy(this.language);
   }
 
+  private targetSummary(): ArtifactSummary {
+    return {
+      id: this.art.id,
+      title: this.art.title,
+      hostId: this.art.hostId,
+      hostName: this.art.hostName,
+      kind: this.art.kind,
+      version: this.version,
+      project: this.art.project,
+      sessionId: this.art.sessionId,
+      writing: this.art.writing,
+      updatedAt: this.art.updatedAt,
+    };
+  }
+
   private async loadCanvas(): Promise<void> {
     this.loading = true;
     try {
-      const targetArt: ArtifactSummary = {
-        id: this.art.id,
-        title: this.art.title,
-        hostId: this.art.hostId,
-        hostName: this.art.hostName,
-        kind: this.art.kind,
-        version: this.version,
-        project: this.art.project,
-        sessionId: this.art.sessionId,
-        writing: this.art.writing,
-        updatedAt: this.art.updatedAt,
-      };
+      const targetArt = this.targetSummary();
       const filePaths = this.content.files.map((f: ArtifactFile): string => f.path);
       if (filePaths.includes('canvas.json')) {
         const bytes = await this.store.readArtifactFile(targetArt, 'canvas.json');
@@ -525,6 +724,8 @@ export struct ArtifactCanvasViewer {
         };
       }
       this.activeSheetId = this.doc?.sheets[0]?.id ?? 'canvas-1';
+      this.fittedSheetId = '';
+      this.fitAll();
     } catch {
       this.doc = null;
     } finally {
@@ -542,35 +743,158 @@ export struct ArtifactCanvasViewer {
     return this.doc.notes.filter((n: CanvasNote): boolean => n.canvasId === this.activeSheetId);
   }
 
+  /** 将当前画布页的所有画框等比居中适配到视口范围内。 */
+  private fitAll(): void {
+    const pages = this.sheetPages();
+    if (pages.length === 0 || this.stageW <= 0 || this.stageH <= 0) return;
+    let left = pages[0].x;
+    let top = pages[0].y;
+    let right = pages[0].x + pages[0].width;
+    let bottom = pages[0].y + pages[0].height;
+    for (let i = 1; i < pages.length; i++) {
+      const p = pages[i];
+      if (p.x < left) left = p.x;
+      if (p.y < top) top = p.y;
+      if (p.x + p.width > right) right = p.x + p.width;
+      if (p.y + p.height > bottom) bottom = p.y + p.height;
+    }
+    const contentW = Math.max(120, right - left);
+    const contentH = Math.max(120, bottom - top);
+    const padX = 24;
+    const padY = 96;
+    const availW = Math.max(120, this.stageW - padX * 2);
+    const availH = Math.max(120, this.stageH - padY * 2);
+    const fitZ = Math.max(0.08, Math.min(1.5, Math.min(availW / contentW, availH / contentH)));
+    this.zoomScale = fitZ;
+    this.panX = (this.stageW - contentW * fitZ) / 2 - left * fitZ;
+    this.panY = (this.stageH - contentH * fitZ) / 2 - top * fitZ;
+    this.fittedSheetId = this.activeSheetId;
+  }
+
+  private liveFrameSet(): Set<number> {
+    const indices = selectLiveCanvasFrameIndices(
+      this.sheetPages(),
+      this.selectedPageIndex,
+      this.panX,
+      this.panY,
+      this.zoomScale,
+      this.stageW,
+      this.stageH,
+      6,
+    );
+    return new Set<number>(indices);
+  }
+
+  private focusFileForUrl(url: string): ArtifactFile | undefined {
+    const rel = resolveArtifactServedPath(url, this.focusRootUrl, this.version);
+    if (rel === null) return undefined;
+    return this.content.files.find((f: ArtifactFile): boolean => f.path === rel);
+  }
+
+  private interceptFocusRequest(url: string): WebResourceResponse | null {
+    if (!url.startsWith(this.focusRootUrl)) {
+      return null;
+    }
+    const response = new WebResourceResponse();
+    response.setResponseHeader([
+      { headerKey: 'Content-Security-Policy', headerValue: buildArtifactCsp(true) },
+      { headerKey: 'Referrer-Policy', headerValue: 'no-referrer' },
+      { headerKey: 'Cache-Control', headerValue: 'no-store' },
+      { headerKey: 'X-Content-Type-Options', headerValue: 'nosniff' },
+    ]);
+    if (url === `${this.focusRootUrl}favicon.ico`) {
+      response.setResponseCode(204);
+      response.setReasonMessage('No Content');
+      response.setResponseMimeType('text/plain');
+      response.setResponseEncoding('utf-8');
+      response.setResponseData('');
+      return response;
+    }
+    if (url === this.focusUrl) {
+      response.setResponseCode(200);
+      response.setReasonMessage('OK');
+      response.setResponseMimeType('text/html');
+      response.setResponseEncoding('utf-8');
+      response.setResponseData(this.focusedHtml);
+      return response;
+    }
+    const file = this.focusFileForUrl(url);
+    if (file === undefined) {
+      response.setResponseCode(404);
+      response.setReasonMessage('Not found');
+      response.setResponseMimeType('text/plain');
+      response.setResponseEncoding('utf-8');
+      response.setResponseData('');
+      return response;
+    }
+    const mime = normalizeArtifactMimeType(file.type, file.path);
+    response.setResponseCode(200);
+    response.setReasonMessage('OK');
+    response.setResponseMimeType(mime);
+    if (isTextArtifactMime(mime)) {
+      response.setResponseEncoding('utf-8');
+    }
+    response.setResponseIsReady(false);
+    void this.store.readArtifactFile(this.targetSummary(), file.path).then((data: Uint8Array): void => {
+      response.setResponseData(toExactArrayBuffer(data));
+    }).catch((): void => {
+      response.setResponseCode(404);
+      response.setReasonMessage('Unavailable');
+      response.setResponseMimeType('text/plain');
+      response.setResponseEncoding('utf-8');
+      response.setResponseData('');
+    }).finally((): void => response.setResponseIsReady(true));
+    return response;
+  }
+
+  private exitFocusedMode(): void {
+    this.focusLoadGen++;
+    this.focusedMode = false;
+    this.focusedHtml = '';
+    this.focusUrl = '';
+    this.focusWebAttached = false;
+    // 退出聚焦态后刷新控制器实例，避免下次重新挂载 Web 时触发控制器重复绑定
+    this.focusWebCtrl = new webview.WebviewController();
+  }
+
   private async openFocusedFrame(idx: number): Promise<void> {
     const pages = this.sheetPages();
     if (idx < 0 || idx >= pages.length) return;
+    const gen = ++this.focusLoadGen;
     this.selectedPageIndex = idx;
     const frame = pages[idx];
+    const wasFocused = this.focusedMode;
     this.focusedMode = true;
     this.focusedHtml = '';
-    if (frame.blank) return;
+    if (!wasFocused) {
+      this.focusWebAttached = false;
+      this.focusWebCtrl = new webview.WebviewController();
+    }
+    if (frame.blank) {
+      this.focusUrl = '';
+      return;
+    }
     try {
-      const targetArt: ArtifactSummary = {
-        id: this.art.id,
-        title: this.art.title,
-        hostId: this.art.hostId,
-        hostName: this.art.hostName,
-        kind: this.art.kind,
-        version: this.version,
-        project: this.art.project,
-        sessionId: this.art.sessionId,
-        writing: this.art.writing,
-        updatedAt: this.art.updatedAt,
-      };
-      if (frame.file === 'index.html') {
-        this.focusedHtml = this.content.html;
+      let rawHtml: string;
+      if (frame.file === 'index.html' && this.content.html.length > 0) {
+        rawHtml = this.content.html;
       } else {
-        const bytes = await this.store.readArtifactFile(targetArt, frame.file);
-        this.focusedHtml = utf8Decode(bytes);
+        const bytes = await this.store.readArtifactFile(this.targetSummary(), frame.file);
+        if (gen !== this.focusLoadGen) return;
+        rawHtml = utf8Decode(bytes);
+      }
+      const nextUrl = buildArtifactFrameUrl(this.focusRootUrl, this.version, frame.file);
+      this.focusedHtml = prepareCanvasFrameHtml(rawHtml, frame.width, true, true);
+      this.focusUrl = nextUrl;
+      // 聚焦态已挂载 WebView 时主动 loadUrl 切换页面，修复翻页不刷新的缺陷
+      if (this.focusWebAttached) {
+        try { this.focusWebCtrl.loadUrl(nextUrl); } catch { /* ignore */ }
       }
     } catch {
-      this.focusedHtml = '';
+      if (gen === this.focusLoadGen) {
+        this.focusedHtml = '';
+        this.focusUrl = '';
+      }
     }
   }
 
@@ -591,13 +915,31 @@ export struct ArtifactCanvasViewer {
               Column() {
                 Text(this.copy().emptyCanvas).fontSize(14).fontColor(this.palette.ink3);
               }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center);
-            } else if (this.focusedHtml.length > 0) {
-              Web({ src: 'about:blank', controller: this.focusWebCtrl, incognitoMode: true })
+            } else if (this.focusedHtml.length > 0 && this.focusUrl.length > 0) {
+              Web({ src: this.focusUrl, controller: this.focusWebCtrl, incognitoMode: true })
                 .width('100%').layoutWeight(1)
-                .javaScriptAccess(true).zoomAccess(true).blockNetwork(true)
+                .javaScriptAccess(true)
+                .javaScriptOnDocumentStart([{ script: CANVAS_NO_PEERS_SCRIPT, scriptRules: ['*'] }])
+                .domStorageAccess(true)
+                .fileAccess(false)
+                .geolocationAccess(false)
+                .databaseAccess(false)
+                .multiWindowAccess(false)
+                .zoomAccess(true)
                 .onControllerAttached((): void => {
-                  try { this.focusWebCtrl.loadData(this.focusedHtml, 'text/html', 'UTF-8'); } catch { /* ignore */ }
-                });
+                  this.focusWebAttached = true;
+                })
+                .onDisAppear((): void => {
+                  this.focusWebAttached = false;
+                })
+                .onLoadIntercept((event): boolean => {
+                  const reqUrl = event.data.getRequestUrl();
+                  if (reqUrl === this.focusUrl || this.focusFileForUrl(reqUrl) !== undefined) return false;
+                  return event.data.isMainFrame();
+                })
+                .onInterceptRequest((event): WebResourceResponse | null =>
+                  this.interceptFocusRequest(event.request.getRequestUrl()),
+                );
             } else {
               Column() { TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 18 }); }
                 .width('100%').layoutWeight(1).justifyContent(FlexAlign.Center);
@@ -606,25 +948,42 @@ export struct ArtifactCanvasViewer {
         } else {
           // Multi-frame interactive pan & pinch canvas stage
           Stack({ alignContent: Alignment.TopStart }) {
-            // Render frames
+            // Render frames (ForEach key 严禁包含 zoomScale，避免缩放手势期间反复销毁重建 WebView)
             ForEach(this.sheetPages(), (frame: CanvasPageFrame, idx: number) => {
               Column({ space: 3 }) {
                 Text(`${idx + 1}  ${frame.name}`)
-                  .fontSize(11).fontWeight(FontWeight.Medium).fontColor(this.palette.ink2)
-                  .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
-                Stack({ alignContent: Alignment.Center }) {
-                  Column({ space: 4 }) {
-                    Text(frame.name).fontSize(12).fontWeight(600).fontColor(this.palette.ink).maxLines(1);
-                    Text(`${frame.width} × ${frame.height}`).fontSize(10).fontFamily(MONO_FONT_FAMILY).fontColor(this.palette.ink3);
-                    if (frame.blank) {
-                      Text(this.language === 'zh-CN' ? '待绘制' : 'Empty frame').fontSize(10).fontColor(this.palette.faint);
+                  .fontSize(11).fontWeight(FontWeight.Medium)
+                  .fontColor(idx === this.selectedPageIndex ? this.palette.control : this.palette.ink2)
+                  .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .width(Math.max(48, Math.round(frame.width * this.zoomScale)));
+                Stack({ alignContent: Alignment.TopStart }) {
+                  if (!frame.blank && frame.file.length > 0 && this.liveFrameSet().has(idx)) {
+                    CanvasFrameWebView({
+                      store: this.store,
+                      art: this.art,
+                      version: this.version,
+                      files: this.content.files,
+                      fallbackIndexHtml: this.content.html,
+                      frame: frame,
+                      zoomScale: this.zoomScale,
+                      palette: this.palette,
+                    });
+                  } else {
+                    Column({ space: 4 }) {
+                      Text(frame.name).fontSize(12).fontWeight(600).fontColor(this.palette.ink).maxLines(1);
+                      Text(`${frame.width} × ${frame.height}`).fontSize(10).fontFamily(MONO_FONT_FAMILY).fontColor(this.palette.ink3);
+                      if (frame.blank) {
+                        Text(this.language === 'zh-CN' ? '待绘制' : 'Empty frame').fontSize(10).fontColor(this.palette.faint);
+                      }
                     }
-                  }.padding(8);
+                    .width('100%').height('100%').justifyContent(FlexAlign.Center).padding(8);
+                  }
                 }
-                .width(Math.max(96, Math.round(frame.width * this.zoomScale)))
-                .height(Math.max(64, Math.round(frame.height * this.zoomScale)))
-                .backgroundColor(frame.blank ? this.palette.subtle : this.palette.card)
+                .width(Math.max(48, Math.round(frame.width * this.zoomScale)))
+                .height(Math.max(48, Math.round(frame.height * this.zoomScale)))
+                .backgroundColor(frame.blank ? this.palette.subtle : '#FFFFFF')
                 .borderRadius(8)
+                .clip(true)
                 .border({
                   width: idx === this.selectedPageIndex ? 2 : 0.8,
                   style: frame.blank ? BorderStyle.Dashed : BorderStyle.Solid,
@@ -637,13 +996,13 @@ export struct ArtifactCanvasViewer {
                 y: Math.round(this.panY + frame.y * this.zoomScale),
               })
               .onClick((): void => {
-                if (this.selectedPageIndex === idx) {
+                if (this.selectedPageIndex === idx && !frame.blank) {
                   void this.openFocusedFrame(idx);
                 } else {
                   this.selectedPageIndex = idx;
                 }
               });
-            }, (f: CanvasPageFrame, idx: number): string => `${f.id}:${idx}:${Math.round(this.zoomScale * 100)}`);
+            }, (f: CanvasPageFrame, idx: number): string => `${this.activeSheetId}:${f.id}:${idx}`);
 
             // Render CanvasNotes (sticky & text notes over canvas)
             ForEach(this.sheetNotes(), (note: CanvasNote) => {
@@ -676,9 +1035,20 @@ export struct ArtifactCanvasViewer {
                     y: Math.round(this.panY + note.y * this.zoomScale),
                   });
               }
-            }, (n: CanvasNote): string => `${n.id}:${Math.round(this.zoomScale * 100)}`);
+            }, (n: CanvasNote): string => `${this.activeSheetId}:${n.id}`);
           }
           .width('100%').height('100%').clip(true).backgroundColor(this.palette.desk)
+          .onAreaChange((_oldArea: Area, newArea: Area): void => {
+            const w = Number(newArea.width);
+            const h = Number(newArea.height);
+            if (w > 0 && h > 0) {
+              this.stageW = w;
+              this.stageH = h;
+              if (this.fittedSheetId !== this.activeSheetId) {
+                this.fitAll();
+              }
+            }
+          })
           .gesture(
             GestureGroup(
               GestureMode.Parallel,
@@ -714,7 +1084,9 @@ export struct ArtifactCanvasViewer {
                 .onClick((): void => {
                   this.activeSheetId = sh.id;
                   this.selectedPageIndex = 0;
-                  this.focusedMode = false;
+                  this.exitFocusedMode();
+                  this.fittedSheetId = '';
+                  this.fitAll();
                 });
             }, (sh: CanvasSheet): string => sh.id);
           }
@@ -735,9 +1107,7 @@ export struct ArtifactCanvasViewer {
             .fontSize(12).fontFamily(MONO_FONT_FAMILY).fontColor(this.palette.ink)
             .padding({ left: 8, right: 6 })
             .onClick((): void => {
-              this.zoomScale = 0.28;
-              this.panX = 16;
-              this.panY = 24;
+              this.fitAll();
             });
 
           Text('‹').fontSize(16).fontColor(this.palette.ink).padding(6)
@@ -766,8 +1136,11 @@ export struct ArtifactCanvasViewer {
             .borderRadius(999)
             .backgroundColor(this.focusedMode ? this.palette.control : this.palette.card)
             .onClick((): void => {
-              if (this.focusedMode) this.focusedMode = false;
-              else void this.openFocusedFrame(this.selectedPageIndex);
+              if (this.focusedMode) {
+                this.exitFocusedMode();
+              } else {
+                void this.openFocusedFrame(this.selectedPageIndex);
+              }
             });
         }
         .padding({ left: 6, right: 6, top: 4, bottom: 4 })

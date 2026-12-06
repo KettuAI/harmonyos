@@ -612,15 +612,234 @@ export function prepareArtifactHtml(
   }
 
   if (desktopViewport) {
-    const vpMeta = `<meta name="viewport" content="width=${ARTIFACT_DESKTOP_WIDTH}">`;
-    const headClose = /<\/head>/i.exec(html);
-    if (headClose !== null) {
-      html = html.slice(0, headClose.index) + vpMeta + html.slice(headClose.index);
+    html = applyArtifactViewportMeta(html, `width=${ARTIFACT_DESKTOP_WIDTH}`, true);
+  }
+  return html;
+}
+
+const ARTIFACT_MIME_BY_EXT: Record<string, string> = {
+  html: 'text/html',
+  htm: 'text/html',
+  css: 'text/css',
+  js: 'text/javascript',
+  mjs: 'text/javascript',
+  json: 'application/json',
+  map: 'application/json',
+  webmanifest: 'application/manifest+json',
+  txt: 'text/plain',
+  md: 'text/markdown',
+  csv: 'text/csv',
+  tsv: 'text/tab-separated-values',
+  xml: 'application/xml',
+  svg: 'image/svg+xml',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  avif: 'image/avif',
+  bmp: 'image/bmp',
+  ico: 'image/x-icon',
+  woff: 'font/woff',
+  woff2: 'font/woff2',
+  ttf: 'font/ttf',
+  otf: 'font/otf',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  m4a: 'audio/mp4',
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+  wasm: 'application/wasm',
+  pdf: 'application/pdf',
+  glb: 'model/gltf-binary',
+  gltf: 'model/gltf+json',
+};
+
+/** 规范化 MIME 类型：剥离 `; charset=...` 并在缺失时根据文件路径扩展名回退推断。 */
+export function normalizeArtifactMimeType(rawType: string | undefined, fallbackPath?: string): string {
+  const cleaned = (rawType ?? '').split(';')[0].trim().toLowerCase();
+  if (cleaned.length > 0 && cleaned !== 'application/octet-stream') {
+    return cleaned;
+  }
+  if (fallbackPath !== undefined && fallbackPath.length > 0) {
+    const slash = fallbackPath.lastIndexOf('/');
+    const baseName = slash >= 0 ? fallbackPath.slice(slash + 1) : fallbackPath;
+    const dot = baseName.lastIndexOf('.');
+    if (dot > 0 && dot < baseName.length - 1) {
+      const ext = baseName.slice(dot + 1).toLowerCase();
+      const guessed = ARTIFACT_MIME_BY_EXT[ext];
+      if (guessed !== undefined) return guessed;
+    }
+  }
+  return cleaned.length > 0 ? cleaned : 'application/octet-stream';
+}
+
+/** 仅文本、脚本、JSON、XML 与 SVG 声明 UTF-8 响应编码；图片/字体等二进制资源返回 false。 */
+export function isTextArtifactMime(mimeType: string): boolean {
+  const lower = mimeType.toLowerCase();
+  return lower.startsWith('text/') ||
+    lower === 'application/json' ||
+    lower === 'application/xml' ||
+    lower === 'application/javascript' ||
+    lower === 'application/manifest+json' ||
+    lower === 'image/svg+xml' ||
+    lower === 'model/gltf+json';
+}
+
+/** 将可能带非零偏移或截断长度的 Uint8Array 安全转换为精确范围的 ArrayBuffer。 */
+export function toExactArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  if (bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength) {
+    return bytes.buffer as ArrayBuffer;
+  }
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+}
+
+/** 在 `</head>` 前注入 viewport meta；当 `overrideExisting` 为 true 时移除旧声明，避免被页面自带 viewport 覆盖。 */
+export function applyArtifactViewportMeta(html: string, viewportContent: string, overrideExisting: boolean): string {
+  const viewportRe = /<meta\b[^>]*\bname\s*=\s*["']?viewport["']?[^>]*>/gi;
+  const base = overrideExisting ? html.replace(viewportRe, '') : html;
+  if (!overrideExisting && viewportRe.test(base)) {
+    return base;
+  }
+  const vpMeta = `<meta name="viewport" content="${viewportContent}">`;
+  const headClose = /<\/head\s*>/i.exec(base);
+  if (headClose !== null) {
+    return base.slice(0, headClose.index) + vpMeta + base.slice(headClose.index);
+  }
+  const bodyOpen = /<body[\s>]/i.exec(base);
+  if (bodyOpen !== null) {
+    return base.slice(0, bodyOpen.index) + vpMeta + base.slice(bodyOpen.index);
+  }
+  return vpMeta + base;
+}
+
+/**
+ * 为画布总览缩略画框与单页聚焦视图准备 HTML：
+ * - 注入与页面查看器一致的严格 CSP 与 DNS 预解析关闭头
+ * - 强制覆盖视口宽度为画板原始 CSS 宽度，避免 `width=device-width` 导致排版挤变形
+ * - 非交互（总览）模式下禁用页面滚动与触控事件，确保手势完全透传给画布
+ */
+export function prepareCanvasFrameHtml(
+  rawHtml: string,
+  pageWidthCss: number,
+  allowCdns: boolean,
+  interactive: boolean,
+): string {
+  const safeWidth = Math.max(64, Math.round(pageWidthCss));
+  const csp = buildArtifactCsp(allowCdns).replace(/"/g, '&quot;');
+  const headStart = `<meta http-equiv="Content-Security-Policy" content="${csp}"><meta http-equiv="x-dns-prefetch-control" content="off">`;
+
+  let html = rawHtml;
+  const headOpen = /<head\b[^>]*>/i.exec(html);
+  if (headOpen !== null) {
+    const pos = headOpen.index + headOpen[0].length;
+    html = html.slice(0, pos) + headStart + html.slice(pos);
+  } else {
+    const doctype = /^\s*(?:<!--[\s\S]*?-->\s*)*<!doctype\b[^>]*>/i.exec(html);
+    if (doctype !== null) {
+      const pos = doctype.index + doctype[0].length;
+      html = html.slice(0, pos) + headStart + html.slice(pos);
     } else {
-      html = vpMeta + html;
+      html = headStart + html;
+    }
+  }
+
+  const viewportContent = interactive
+    ? `width=${safeWidth}, minimum-scale=0.1, maximum-scale=5.0, user-scalable=yes`
+    : `width=${safeWidth}, initial-scale=1.0, minimum-scale=0.05, maximum-scale=5.0, user-scalable=no`;
+  html = applyArtifactViewportMeta(html, viewportContent, true);
+
+  if (!interactive) {
+    const lockStyle = '<style>html,body{overflow:hidden !important;pointer-events:none !important;}</style>';
+    const headClose = /<\/head\s*>/i.exec(html);
+    if (headClose !== null) {
+      html = html.slice(0, headClose.index) + lockStyle + html.slice(headClose.index);
+    } else {
+      html = html + lockStyle;
     }
   }
   return html;
+}
+
+/** 按路径段 URL 编码构造画布/产物单文件虚拟服务地址。 */
+export function buildArtifactFrameUrl(rootUrl: string, version: number, filePath: string): string {
+  const clean = filePath.replace(/^\/+/, '') || 'index.html';
+  const encoded = clean.split('/').map((seg: string): string => encodeURIComponent(seg)).join('/');
+  const normalizedRoot = rootUrl.endsWith('/') ? rootUrl : `${rootUrl}/`;
+  return `${normalizedRoot}_kettu/v/${version}/${encoded}`;
+}
+
+/** 从虚拟沙箱 URL 中提取并校验同版本相对文件路径；非法或路径穿越返回 null。 */
+export function resolveArtifactServedPath(url: string, rootUrl: string, version: number): string | null {
+  const normalizedRoot = rootUrl.endsWith('/') ? rootUrl : `${rootUrl}/`;
+  const prefix = `${normalizedRoot}_kettu/v/${version}/`;
+  if (!url.startsWith(prefix)) return null;
+  const rawRel = url.slice(prefix.length).split(/[?#]/)[0];
+  let rel: string;
+  try {
+    rel = decodeURIComponent(rawRel);
+  } catch {
+    return null;
+  }
+  if (rel.length === 0 || rel.endsWith('/')) {
+    rel = `${rel}index.html`;
+  }
+  return isValidArtifactRelativePath(rel) ? rel : null;
+}
+
+/** 仅含 `path` 字段的最小文件条目接口，便于在多处判断是否为多文件 Canvas 产物。 */
+export interface ArtifactPathEntry {
+  path: string;
+}
+
+/** 综合摘要类型与文件列表判断是否为画布产物（兼容摘要未标 `canvas` 但存在 `canvas.json` 的场景）。 */
+export function isCanvasArtifactContent(kind: string, files: ArtifactPathEntry[]): boolean {
+  if (kind === 'canvas') return true;
+  for (let i = 0; i < files.length; i++) {
+    if (files[i].path === 'canvas.json') return true;
+  }
+  return false;
+}
+
+interface RankedCanvasFrame {
+  index: number;
+  distanceSq: number;
+}
+
+/** 选出画布总览中最多 `maxLive` 个距离视口中心最近且非空的实时渲染画框索引（始终优先保留当前选中画框）。 */
+export function selectLiveCanvasFrameIndices(
+  pages: CanvasPageFrame[],
+  selectedIdx: number,
+  panX: number,
+  panY: number,
+  zoomScale: number,
+  viewportW: number,
+  viewportH: number,
+  maxLive: number = 6,
+): number[] {
+  const safeZoom = Math.max(0.01, zoomScale);
+  const centerWorldX = (viewportW / 2 - panX) / safeZoom;
+  const centerWorldY = (viewportH / 2 - panY) / safeZoom;
+  const ranked: RankedCanvasFrame[] = [];
+  for (let i = 0; i < pages.length; i++) {
+    const p = pages[i];
+    if (p.blank || p.file.length === 0) continue;
+    if (i === selectedIdx) {
+      ranked.push({ index: i, distanceSq: -1 });
+    } else {
+      const dx = (p.x + p.width / 2) - centerWorldX;
+      const dy = (p.y + p.height / 2) - centerWorldY;
+      ranked.push({ index: i, distanceSq: dx * dx + dy * dy });
+    }
+  }
+  ranked.sort((a: RankedCanvasFrame, b: RankedCanvasFrame): number => a.distanceSq - b.distanceSq);
+  const limit = Math.max(1, maxLive);
+  const picked: number[] = [];
+  for (let i = 0; i < ranked.length && i < limit; i++) {
+    picked.push(ranked[i].index);
+  }
+  return picked;
 }
 
 // MARK: - Comments Prompt Builder & Target Ranking (`ArtifactComments.swift`)

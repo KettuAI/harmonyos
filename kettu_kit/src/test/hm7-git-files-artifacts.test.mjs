@@ -16,6 +16,15 @@ import {
   resolveCanvasNoteEndpoints,
   markArtifactHtmlSources,
   prepareArtifactHtml,
+  prepareCanvasFrameHtml,
+  applyArtifactViewportMeta,
+  normalizeArtifactMimeType,
+  isTextArtifactMime,
+  toExactArrayBuffer,
+  buildArtifactFrameUrl,
+  resolveArtifactServedPath,
+  isCanvasArtifactContent,
+  selectLiveCanvasFrameIndices,
   buildArtifactCsp,
   buildArtifactCommentsPrompt,
   rankArtifactCommentSendTargets,
@@ -260,4 +269,69 @@ test('ArtifactsProtocol encodes & parses versions, comments, export, consents & 
 
   const pubParams = buildSharingPublishParams('a1', 3, 'kettu', 'code');
   assert.deepEqual(pubParams, { id: 'a1', version: 3, target: 'kettu', access: 'code' });
+});
+
+test('Canvas viewer helpers normalize MIME, slice buffers safely, override viewport & resolve sandbox paths', () => {
+  // MIME 规范化与编码判定
+  assert.equal(normalizeArtifactMimeType('text/css; charset=utf-8', 'kit.css'), 'text/css');
+  assert.equal(normalizeArtifactMimeType('application/octet-stream', 'assets/logo.svg'), 'image/svg+xml');
+  assert.equal(normalizeArtifactMimeType(undefined, 'assets/icon.png'), 'image/png');
+  assert.equal(normalizeArtifactMimeType('', 'unknown'), 'application/octet-stream');
+
+  assert.equal(isTextArtifactMime('text/css'), true);
+  assert.equal(isTextArtifactMime('image/svg+xml'), true);
+  assert.equal(isTextArtifactMime('application/json'), true);
+  assert.equal(isTextArtifactMime('image/png'), false);
+  assert.equal(isTextArtifactMime('font/woff2'), false);
+
+  // 非零偏移 Uint8Array 精确切片为 ArrayBuffer
+  const full = new Uint8Array([10, 20, 30, 40, 50]);
+  const sub = full.subarray(1, 4);
+  const sliced = new Uint8Array(toExactArrayBuffer(sub));
+  assert.deepEqual(Array.from(sliced), [20, 30, 40]);
+  assert.equal(toExactArrayBuffer(full).byteLength, 5);
+
+  // Viewport 覆盖与画布预览/聚焦 HTML 准备
+  const sampleHtml = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="kit.css"></head><body><div class="page">Hi</div></body></html>';
+  const previewHtml = prepareCanvasFrameHtml(sampleHtml, 460, true, false);
+  assert.equal(previewHtml.includes('width=device-width'), false);
+  assert.ok(previewHtml.includes('content="width=460'));
+  assert.ok(previewHtml.includes('pointer-events:none !important'));
+  assert.ok(previewHtml.indexOf('width=460') < previewHtml.indexOf('</head>'));
+
+  const focusedHtml = prepareCanvasFrameHtml(sampleHtml, 460, true, true);
+  assert.equal(focusedHtml.includes('width=device-width'), false);
+  assert.ok(focusedHtml.includes('user-scalable=yes'));
+  assert.equal(focusedHtml.includes('pointer-events:none !important'), false);
+
+  const keptMobile = applyArtifactViewportMeta(sampleHtml, 'width=device-width', false);
+  assert.ok(keptMobile.includes('initial-scale=1'));
+
+  // 虚拟沙箱 URL 编码、相对路径解析与路径穿越拦截
+  const root = 'https://demo-id.artifact.invalid/';
+  const frameUrl = buildArtifactFrameUrl(root, 3, 'pages/my frame.html');
+  assert.equal(frameUrl, 'https://demo-id.artifact.invalid/_kettu/v/3/pages/my%20frame.html');
+  assert.equal(resolveArtifactServedPath(frameUrl, root, 3), 'pages/my frame.html');
+  assert.equal(resolveArtifactServedPath(`${root}_kettu/v/3/kit.css?v=1`, root, 3), 'kit.css');
+  assert.equal(resolveArtifactServedPath(`${root}_kettu/v/3/../secret.txt`, root, 3), null);
+  assert.equal(resolveArtifactServedPath(`${root}_kettu/v/2/kit.css`, root, 3), null);
+  assert.equal(resolveArtifactServedPath('https://cdn.jsdelivr.net/npm/a.js', root, 3), null);
+
+  // 多文件 Canvas 识别兼容
+  assert.equal(isCanvasArtifactContent('canvas', []), true);
+  assert.equal(isCanvasArtifactContent('page', [{ path: 'canvas.json' }, { path: 'notes.html' }]), true);
+  assert.equal(isCanvasArtifactContent('page', [{ path: 'index.html' }]), false);
+
+  // 画布实时渲染画框优先级选择（选中画框始终优先 + 限制上限）
+  const frames = [
+    { id: 'p0', canvasId: 'c1', name: 'F0', file: 'f0.html', x: 0, y: 0, width: 400, height: 800, blank: false },
+    { id: 'p1', canvasId: 'c1', name: 'F1', file: 'f1.html', x: 450, y: 0, width: 400, height: 800, blank: false },
+    { id: 'p2', canvasId: 'c1', name: 'F2', file: '', x: 900, y: 0, width: 400, height: 800, blank: true },
+    { id: 'p3', canvasId: 'c1', name: 'F3', file: 'f3.html', x: 1350, y: 0, width: 400, height: 800, blank: false },
+    { id: 'p4', canvasId: 'c1', name: 'F4', file: 'f4.html', x: 1800, y: 0, width: 400, height: 800, blank: false },
+  ];
+  const live = selectLiveCanvasFrameIndices(frames, 4, 0, 0, 1, 400, 800, 3);
+  assert.equal(live.length, 3);
+  assert.equal(live[0], 4);
+  assert.equal(live.includes(2), false);
 });

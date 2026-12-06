@@ -4616,7 +4616,8 @@ export class LiveSessions {
       return { artifactContent: content };
     }
     if (request.method === 'artifacts.file') {
-      const bytes = object(result).bytes;
+      const rawBytes = object(result).bytes;
+      const bytes = typeof rawBytes === 'string' ? rawBytes : object(rawBytes)['$bytes'];
       if (typeof bytes !== 'string') throw new Error('Invalid artifact file');
       return { artifactBytes: bytes };
     }

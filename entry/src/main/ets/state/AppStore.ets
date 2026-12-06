@@ -734,13 +734,41 @@ export class AppStore {
     return update.artifactContent;
   }
 
+  private artifactFileCache: Map<string, Uint8Array> = new Map();
+  private artifactFileInFlight: Map<string, Promise<Uint8Array>> = new Map();
+
   async readArtifactFile(art: ArtifactSummary, path: string): Promise<Uint8Array> {
-    const client = this.artifactClient(art);
-    const update = await client.call(client.wire.artifactFile(art.id, art.version, path));
-    const bytes = update.artifactBytes === undefined ? null :
-      decodeBase64Url(update.artifactBytes.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''));
-    if (!bytes) throw new Error('Invalid file bytes');
-    return bytes;
+    const cleanPath = path.replace(/^\/+/, '');
+    const cacheKey = `${art.hostId}\u0000${art.id}\u0000${art.version}\u0000${cleanPath}`;
+    const cached = this.artifactFileCache.get(cacheKey);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const existing = this.artifactFileInFlight.get(cacheKey);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const pending: Promise<Uint8Array> = (async (): Promise<Uint8Array> => {
+      const client = this.artifactClient(art);
+      const update = await client.call(client.wire.artifactFile(art.id, art.version, cleanPath));
+      const bytes = update.artifactBytes === undefined ? null :
+        decodeBase64Url(update.artifactBytes.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''));
+      if (!bytes) throw new Error('Invalid file bytes');
+      this.artifactFileCache.set(cacheKey, bytes);
+      if (this.artifactFileCache.size > 128) {
+        const oldest = this.artifactFileCache.keys().next();
+        if (!oldest.done) this.artifactFileCache.delete(oldest.value);
+      }
+      return bytes;
+    })();
+    this.artifactFileInFlight.set(cacheKey, pending);
+    try {
+      return await pending;
+    } finally {
+      if (this.artifactFileInFlight.get(cacheKey) === pending) {
+        this.artifactFileInFlight.delete(cacheKey);
+      }
+    }
   }
 
   async changeArtifact(art: ArtifactSummary, method: 'rename' | 'delete' | 'undelete', title?: string): Promise<void> {
