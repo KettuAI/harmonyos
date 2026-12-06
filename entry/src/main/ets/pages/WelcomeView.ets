@@ -352,7 +352,15 @@ export struct WelcomeView {
           textSizeIndex: this.store.textSizeIndex,
           onTap: () => {
             if (this.account.status === 'signedIn') {
-              void confirmAccountSignOut(this.getUIContext(), this.isZh()).catch(() => {});
+              void confirmAccountSignOut(this.getUIContext(), this.isZh()).catch(() => {
+                try {
+                  this.getUIContext().getPromptAction().showToast({
+                    message: this.isZh() ? '无法弹出退出确认框，请重试' : 'Could not open sign-out confirmation',
+                  });
+                } catch {
+                  // 忽略提示弹窗自身异常
+                }
+              });
             } else if (accountSession.cancel()) {
               this.store.onboardingStep = 'pair';
             }

@@ -66,19 +66,35 @@ function setup() {
   return fixture;
 }
 
-function platformSetup() {
+function platformSetup(options = {}) {
   const f = setup();
   f.preference = 'system';
   f.systemLanguage = 'zh-Hans';
   f.destroyed = 0;
+  f.logErrors = [];
+  f.bundleInfo = options.bundleInfo ?? { versionName: '9.8.7', versionCode: 42 };
+  f.bundleError = options.bundleError ?? null;
+  f.bundleCalls = 0;
   f.vault.initialize = () => {};
+  const bundleManager = {
+    BundleFlag: { GET_BUNDLE_INFO_DEFAULT: 0 },
+    getBundleInfoForSelfSync: () => {
+      f.bundleCalls++;
+      if (f.bundleError !== null) {
+        throw f.bundleError;
+      }
+      return f.bundleInfo;
+    },
+  };
+  const versionSource = readFileSync(new URL('../main/ets/state/AppVersion.ets', import.meta.url), 'utf8')
+    .replace(/^import[\s\S]*?from '[^']+';\r?\n/gm, '').replace(/^export /gm, '');
+  const versionFactory = new Function('bundleManager', stripTypeScriptTypes(versionSource) +
+    '\nreturn { FALLBACK_APP_VERSION, FALLBACK_APP_VERSION_CODE, readAppBundleVersion, getAppBundleVersion, getAppVersionName, getAppVersionCode };');
+  f.version = versionFactory(bundleManager);
   const bindings = {
     AccountService, AccountSession, AccountError, ACCOUNT_ORIGIN,
     SecureAccountVault: function () { return f.vault; },
-    bundleManager: {
-      BundleFlag: { GET_BUNDLE_INFO_DEFAULT: 0 },
-      getBundleInfoForSelfSync: () => ({ versionName: '9.8.7' }),
-    },
+    getAppVersionName: f.version.getAppVersionName,
     deviceInfo: { marketName: 'Test phone', osFullName: '6.1', abiList: 'arm64' },
     i18n: { System: { getSystemLanguage: () => f.systemLanguage } },
     loadAppearancePrefs: () => ({ language: f.preference }),
@@ -86,6 +102,9 @@ function platformSetup() {
     currentCryptoPrimitives: () => ({ randomBytes, sha256: async (bytes) => createHash('sha256').update(bytes).digest() }),
     encodeBase64Url: (bytes) => Buffer.from(bytes).toString('base64url'),
     utf8Encode: (text) => Buffer.from(text),
+    hilog: {
+      error: (...args) => { f.logErrors.push(args); },
+    },
     http: {
       RequestMethod: { GET: 'GET', POST: 'POST', DELETE: 'DELETE' },
       HttpDataType: { STRING: 'STRING' },
@@ -111,7 +130,7 @@ function platformSetup() {
   const source = readFileSync(new URL('../main/ets/state/AccountState.ets', import.meta.url), 'utf8')
     .replace(/^import[\s\S]*?from '[^']+';\r?\n/gm, '').replace(/^export /gm, '');
   const factory = new Function(...Object.keys(bindings), stripTypeScriptTypes(source) +
-    '\nreturn { accountSession, initializeAccount, signInAccount, refreshAccount, confirmAccountSignOut, openAccountDevices, accountMessage };');
+    '\nreturn { accountSession, initializeAccount, signInAccount, refreshAccount, confirmAccountSignOut, openAccountDevices, accountMessage, SIGN_OUT_CANCEL_COLOR, SIGN_OUT_CONFIRM_COLOR };');
   f.platform = factory(...Object.values(bindings));
   f.session = f.platform.accountSession;
   return f;
@@ -754,19 +773,33 @@ test('platform cold callback and cached-account recovery use the saved app langu
   assert.equal(restored.requests.at(-1).headers['Accept-Language'], 'zh-CN');
 });
 
-test('platform sign-out asks once, honors cancellation and opens the localized recovery page', async () => {
+test('platform sign-out asks once, uses valid button colors, honors cancellation and opens the localized recovery page', async () => {
   const f = platformSetup();
   await f.login();
   let index = 0;
-  const context = { getPromptAction: () => ({ showDialog: async (options) => {
-    assert.equal(options.buttons.length, 2);
-    assert.ok(options.message.includes('中继'));
-    return { index };
-  } }) };
-  await f.platform.confirmAccountSignOut(context, true);
+  const seenDialogs = [];
+  const context = {
+    getPromptAction: () => ({
+      showDialog: async (options) => {
+        seenDialogs.push(options);
+        assert.equal(options.buttons.length, 2);
+        assert.ok(options.message.includes('中继'));
+        for (const button of options.buttons) {
+          assert.equal(typeof button.color, 'string');
+          assert.match(button.color, /^#[0-9A-Fa-f]{6,8}$/);
+        }
+        return { index };
+      },
+    }),
+  };
+  assert.equal(await f.platform.confirmAccountSignOut(context, true), false);
   assert.equal(f.session.state.status, 'signedIn');
+  // 即使调用方误传空白颜色，也会回退为合法默认颜色，绝不向 showDialog 传空串。
+  assert.equal(await f.platform.confirmAccountSignOut(context, true, '  ', ''), false);
+  assert.equal(seenDialogs.at(-1).buttons[0].color, f.platform.SIGN_OUT_CANCEL_COLOR);
+  assert.equal(seenDialogs.at(-1).buttons[1].color, f.platform.SIGN_OUT_CONFIRM_COLOR);
   index = 1;
-  await f.platform.confirmAccountSignOut(context, true);
+  assert.equal(await f.platform.confirmAccountSignOut(context, true), true);
   assert.equal(f.session.state.status, 'signedOut');
   const opened = [];
   const browser = { openLink: async (url) => opened.push(url) };
@@ -774,6 +807,100 @@ test('platform sign-out asks once, honors cancellation and opens the localized r
   await f.platform.openAccountDevices(browser, false);
   assert.deepEqual(opened, [ACCOUNT_ORIGIN + '/zh-CN/account/devices/', ACCOUNT_ORIGIN + '/account/devices/']);
   await assert.rejects(f.platform.openAccountDevices(undefined, true), (error) => error.code === 'browser');
+});
+
+test('platform sign-out treats showDialog cancel dismissal as cancel, and falls back to showAlertDialog on API errors', async () => {
+  const f = platformSetup();
+  await f.login();
+  let alertCalls = 0;
+  const cancelContext = {
+    getPromptAction: () => ({
+      showDialog: async () => { throw new Error('cancel'); },
+    }),
+    showAlertDialog: () => { alertCalls++; },
+  };
+  assert.equal(await f.platform.confirmAccountSignOut(cancelContext, true), false);
+  assert.equal(f.session.state.status, 'signedIn');
+  assert.equal(alertCalls, 0);
+  assert.equal(f.logErrors.length, 0);
+
+  let mode = 'primary';
+  const alertOptionsList = [];
+  const fallbackContext = {
+    getPromptAction: () => ({
+      showDialog: async () => { throw Object.assign(new Error('Parameter error.'), { code: 401 }); },
+    }),
+    showAlertDialog: (options) => {
+      alertOptionsList.push(options);
+      assert.equal(options.autoCancel, true);
+      assert.match(options.primaryButton.fontColor, /^#[0-9A-Fa-f]{6,8}$/);
+      assert.match(options.secondaryButton.fontColor, /^#[0-9A-Fa-f]{6,8}$/);
+      if (mode === 'primary') options.primaryButton.action();
+      else if (mode === 'cancel') options.cancel();
+      else if (mode === 'secondary') options.secondaryButton.action();
+    },
+  };
+  assert.equal(await f.platform.confirmAccountSignOut(fallbackContext, false), false);
+  assert.equal(f.session.state.status, 'signedIn');
+  mode = 'cancel';
+  assert.equal(await f.platform.confirmAccountSignOut(fallbackContext, false), false);
+  assert.equal(f.session.state.status, 'signedIn');
+  mode = 'secondary';
+  assert.equal(await f.platform.confirmAccountSignOut(fallbackContext, false), true);
+  assert.equal(f.session.state.status, 'signedOut');
+  assert.equal(alertOptionsList.length, 3);
+  assert.equal(f.logErrors.length, 3);
+
+  await f.login();
+  const brokenContext = {
+    getPromptAction: () => ({
+      showDialog: async () => { throw Object.assign(new Error('Parameter error.'), { code: 401 }); },
+    }),
+    showAlertDialog: () => { throw Object.assign(new Error('UI context missing'), { code: 100001 }); },
+  };
+  await assert.rejects(
+    f.platform.confirmAccountSignOut(brokenContext, true),
+    (error) => error.code === 100001,
+  );
+  assert.equal(f.session.state.status, 'signedIn');
+});
+
+test('AppVersion aligns fallback with AppScope/app.json5, handles bundle failures and eliminates hardcoded 0.1.1', () => {
+  const appConfig = JSON.parse(readFileSync(new URL('../../../AppScope/app.json5', import.meta.url), 'utf8'));
+  const f = platformSetup({ bundleInfo: { versionName: '2.3.4', versionCode: 77 } });
+  assert.equal(f.version.FALLBACK_APP_VERSION, appConfig.app.versionName);
+  assert.equal(f.version.FALLBACK_APP_VERSION_CODE, appConfig.app.versionCode);
+  assert.equal(f.version.getAppVersionName(), '2.3.4');
+  assert.equal(f.version.getAppVersionCode(), 77);
+  assert.equal(f.bundleCalls, 1);
+  // 命中缓存后不再重复跨进程查询 BundleManager。
+  assert.equal(f.version.getAppVersionName(), '2.3.4');
+  assert.equal(f.bundleCalls, 1);
+
+  const failing = platformSetup({ bundleError: new Error('bundle service unavailable') });
+  assert.equal(failing.version.getAppVersionName(), appConfig.app.versionName);
+  assert.equal(failing.version.getAppVersionCode(), appConfig.app.versionCode);
+  // 失败降级不锁死缓存，后续 BundleManager 恢复后可读取真实版本。
+  failing.bundleError = null;
+  failing.bundleInfo = { versionName: '0.1.9', versionCode: 11 };
+  assert.equal(failing.version.getAppVersionName(), '0.1.9');
+  assert.equal(failing.version.getAppVersionCode(), 11);
+
+  const empty = platformSetup({ bundleInfo: { versionName: '', versionCode: 0 } });
+  assert.equal(empty.version.getAppVersionName(), appConfig.app.versionName);
+  assert.equal(empty.version.getAppVersionCode(), appConfig.app.versionCode);
+
+  const source = (path) => readFileSync(new URL(`../main/ets/${path}`, import.meta.url), 'utf8');
+  for (const rel of ['pages/SettingsPage.ets', 'state/AccountState.ets', 'state/AppStore.ets']) {
+    const text = source(rel);
+    assert.match(text, /from ['"][.\/]+state\/AppVersion['"]|from ['"]\.\/AppVersion['"]/);
+    assert.doesNotMatch(text, /'0\.1\.1'|"0\.1\.1"/);
+    assert.doesNotMatch(text, /getBundleInfoForSelfSync/);
+  }
+  for (const page of ['pages/SettingsPage.ets', 'pages/WelcomeView.ets']) {
+    const text = source(page);
+    assert.doesNotMatch(text, /confirmAccountSignOut\([^)]*\)\.catch\(\(\)\s*=>\s*\{\s*\}\)/);
+  }
 });
 
 test('server sign-out reasons reach localized UI with unknown details hidden', async () => {

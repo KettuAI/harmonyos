@@ -275,6 +275,7 @@ import {
   WorktreeInspection,
 } from '@kettu/kit';
 import { accountSession, accountTransport } from './AccountState';
+import { getAppVersionName } from './AppVersion';
 import { deviceKey } from './DeviceKey';
 import { refreshAccountComputers } from './AccountComputers';
 import { relayRegions } from './RelayRegionStore';
@@ -6174,7 +6175,7 @@ export class AppStore {
       if (generation !== this.pairingGeneration) return;
       const model = deviceInfo.marketName || deviceInfo.productModel || 'HarmonyOS';
       pairing = new AccountPairing(target, key, () => buildHarmonyHello(
-        '0.1.1', deviceInfo.osFullName || 'HarmonyOS',
+        getAppVersionName(), deviceInfo.osFullName || 'HarmonyOS',
         { name: this.chosenDeviceName || model, model },
         accountSession.state.reading?.account.id,
       ), async () => {
@@ -6672,7 +6673,7 @@ export class AppStore {
       },
     };
     const link: LiveHost = new LiveHost({
-      appVersion: '0.1.1', osVersion: deviceInfo.osFullName || 'HarmonyOS',
+      appVersion: getAppVersionName(), osVersion: deviceInfo.osFullName || 'HarmonyOS',
       device: { name: this.chosenDeviceName || model, model },
       account: accountSession.state.reading?.account.id,
       getAccount: (): string | undefined => accountSession.state.status === 'signedIn'

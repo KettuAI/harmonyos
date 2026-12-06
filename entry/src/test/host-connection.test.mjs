@@ -268,7 +268,7 @@ function storeFixture() {
     async adoptHostOwn(id, raw) { notices.push(['hostOwn', id, raw]); },
     failed() { notices.push(['failed']); },
   };
-  const f = { account, regions, saved, pairings, links, notices,
+  const f = { account, regions, saved, pairings, links, notices, appVersion: '0.1.7',
     key: async () => ({ publicKey: new Uint8Array(32), privateKey: new Uint8Array(32) }) };
   class Pairing {
     constructor(host, key, hello, connect, onStep) {
@@ -304,6 +304,7 @@ function storeFixture() {
     HarmonyTransportDialer: class {},
     i18n: { System: { getSystemLanguage: () => 'en' } },
     dialAccountHost: async (_target, _dialer, options) => { f.dialOptions = options; return null; },
+    getAppVersionName: () => f.appVersion,
     deviceKey: () => f.key(), deviceInfo: { marketName: 'Test', osFullName: 'HarmonyOS' },
     refreshAccountComputers: async known => {
       notices.push(['discovery', known]);
@@ -365,6 +366,11 @@ test('pairing and live host delegate main credentials to the region store', asyn
   await f.store.pairWithComputer(computer);
   await f.pairings[0].connect();
   const link = f.store.newLink('host');
+  assert.equal(f.pairings[0].hello().client.version, '0.1.7');
+  assert.equal(link.options.appVersion, '0.1.7');
+  f.appVersion = '0.2.0';
+  assert.equal(f.pairings[0].hello().client.version, '0.2.0');
+  assert.equal(f.store.newLink('host-v2').options.appVersion, '0.2.0');
   assert.equal(await f.dialOptions.getMainRelayToken(''), 'fixture-main-credential');
   assert.equal(await f.dialOptions.getMainRelayToken('refused-credential'), null);
   assert.equal(await link.options.getMainRelayToken(), 'fixture-main-credential');

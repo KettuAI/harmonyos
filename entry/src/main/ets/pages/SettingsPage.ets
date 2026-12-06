@@ -2,7 +2,7 @@
 // Computers, This device, Connection and About & Support groups, plus the Appearance, Language and
 // About sub pages. Rows that lead to features the HarmonyOS app does not have yet show a toast.
 
-import { bundleManager, common } from '@kit.AbilityKit';
+import { common } from '@kit.AbilityKit';
 import { display, PathShape } from '@kit.ArkUI';
 import { deviceInfo, pasteboard } from '@kit.BasicServicesKit';
 import type { HostSummary } from '@kettu/kit';
@@ -10,6 +10,7 @@ import { parseMarkdown } from '@kettu/kit';
 import type { AppStore, LanguagePreference, ThemePreference } from '../state/AppStore';
 import { ACCOUNT_STATE_KEY, accountMessage, accountSession, confirmAccountSignOut, openAccountDevices,
   refreshAccount, signInAccount } from '../state/AccountState';
+import { getAppVersionCode, getAppVersionName } from '../state/AppVersion';
 import { AccountViewState, initialAccountState } from '@kettu/kit';
 import { artifactCacheRoot, deviceCache, folderSize, linkIconCacheRoot, removeFolder } from '../state/DeviceCacheStore';
 import { formatBytes } from '../state/DeviceCache';
@@ -89,31 +90,6 @@ const KETTU_GITHUB_RELEASES_URL: string = 'https://github.com/KettuAI/Kettu/rele
 const KETTU_WEBSITE_URL: string = 'https://www.kettu.sh';
 const KETTU_DOCS_URL: string = 'https://www.kettu.sh/docs/';
 const KETTU_PRIVACY_URL: string = 'https://www.kettu.sh/privacy/';
-const FALLBACK_APP_VERSION: string = '0.1.7';
-const FALLBACK_APP_VERSION_CODE: number = 9;
-
-interface AppBundleVersion {
-  versionName: string;
-  versionCode: number;
-}
-
-function readBundleVersion(): AppBundleVersion {
-  try {
-    const info = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT);
-    const name = info.versionName;
-    const code = info.versionCode;
-    return {
-      versionName: name !== undefined && name.length > 0 ? name : FALLBACK_APP_VERSION,
-      versionCode: typeof code === 'number' && code > 0 ? code : FALLBACK_APP_VERSION_CODE,
-    };
-  } catch {
-    return { versionName: FALLBACK_APP_VERSION, versionCode: FALLBACK_APP_VERSION_CODE };
-  }
-}
-
-const LIVE_BUNDLE_VERSION: AppBundleVersion = readBundleVersion();
-const APP_VERSION: string = LIVE_BUNDLE_VERSION.versionName;
-const APP_VERSION_CODE: number = LIVE_BUNDLE_VERSION.versionCode;
 
 interface LicenseEntry {
   name: string;
@@ -296,7 +272,7 @@ export struct SettingsPage {
   // Android AboutSettingsSubScreen buildDiagnosticsSummary: version & device facts, never secrets.
   private diagnosticsSummary(): string {
     const lines: string[] = [];
-    lines.push(`Kettu for HarmonyOS v${APP_VERSION} (${APP_VERSION_CODE})`);
+    lines.push(`Kettu for HarmonyOS v${getAppVersionName()} (${getAppVersionCode()})`);
     lines.push(`Device: ${deviceInfo.manufacture} ${deviceInfo.productModel}`);
     lines.push(`OS: ${deviceInfo.osFullName} (API ${deviceInfo.sdkApiVersion})`);
     lines.push(`ABI: ${this.abi()}`);
@@ -487,11 +463,11 @@ export struct SettingsPage {
             this.subPage = 'help';
           });
           this.RowDivider();
-          this.ItemRow('sparkles', this.strings.youWhatsNew, APP_VERSION, () => {
+          this.ItemRow('sparkles', this.strings.youWhatsNew, getAppVersionName(), () => {
             this.subPage = 'whatsNew';
           });
           this.RowDivider();
-          this.ItemRow('info', this.strings.youAbout, APP_VERSION, () => {
+          this.ItemRow('info', this.strings.youAbout, getAppVersionName(), () => {
             this.subPage = 'about';
           });
       }
@@ -835,7 +811,7 @@ export struct SettingsPage {
           this.openExternal(KETTU_DOCS_URL);
         });
         this.RowDivider();
-        this.CardRow('sparkles', this.strings.youWhatsNew, '', APP_VERSION, 'chevron', () => {
+        this.CardRow('sparkles', this.strings.youWhatsNew, '', getAppVersionName(), 'chevron', () => {
           this.subPage = 'whatsNew';
         });
       }
@@ -933,7 +909,7 @@ export struct SettingsPage {
         .fontWeight(FontWeight.Medium)
         .fontColor(this.palette.ink)
         .margin({ top: 14 });
-      Text(`v${APP_VERSION} (${APP_VERSION_CODE})`)
+      Text(`v${getAppVersionName()} (${getAppVersionCode()})`)
         .fontSize(scaledFont(14, this.store.textSizeIndex))
         .fontFamily(MONO_FONT_FAMILY)
         .fontColor(this.palette.ink3)
@@ -952,7 +928,7 @@ export struct SettingsPage {
       this.GroupHeader(this.strings.aboutSoftwareUpdate);
       Column() {
         this.CardRow('refresh', this.strings.aboutUpToDate,
-          this.strings.aboutUpToDateHint.replace('%s', `v${APP_VERSION}`),
+          this.strings.aboutUpToDateHint.replace('%s', `v${getAppVersionName()}`),
           '', 'chevron', () => {
             this.toast(this.strings.aboutUpToDate);
           });
@@ -1228,7 +1204,9 @@ export struct SettingsPage {
         textSizeIndex: this.store.textSizeIndex,
         onTap: () => {
           if (this.account.status === 'signedIn') {
-            void confirmAccountSignOut(this.getUIContext(), this.isZh()).catch(() => {});
+            void confirmAccountSignOut(this.getUIContext(), this.isZh()).catch(() => {
+              this.toast(this.isZh() ? '无法弹出退出确认框，请重试' : 'Could not open sign-out confirmation');
+            });
           } else if (this.account.status === 'signingIn') {
             accountSession.cancel();
           } else {
@@ -1528,7 +1506,7 @@ export struct SettingsPage {
             .fontWeight(FontWeight.Medium)
             .fontFamily(MONO_FONT_FAMILY)
             .fontColor(this.palette.ink);
-          if (release.version === APP_VERSION) {
+          if (release.version === getAppVersionName()) {
             Text(this.strings.whatsNewThisVersion)
               .fontSize(scaledFont(11.5, this.store.textSizeIndex))
               .fontWeight(FontWeight.Medium)

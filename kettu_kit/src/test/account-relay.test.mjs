@@ -509,6 +509,30 @@ test('session clients and signOutClient ride the authorized retry, signed out gi
   assert.equal(f.requests.at(-1).method, 'DELETE');
 });
 
+test('confirmSignOut propagates confirmation errors without signing out and honors cancel vs confirm', async () => {
+  const f = sessionFixture();
+  let called = 0;
+  assert.equal(await f.session.confirmSignOut(async () => { called++; return true; }), false);
+  assert.equal(called, 0);
+
+  await f.login();
+  f.requests.length = 0;
+  assert.equal(await f.session.confirmSignOut(async () => false), false);
+  assert.equal(f.session.state.status, 'signedIn');
+  assert.equal(f.requests.length, 0);
+
+  await assert.rejects(
+    f.session.confirmSignOut(async () => { throw Object.assign(new Error('Parameter error.'), { code: 401 }); }),
+    (error) => error.code === 401,
+  );
+  assert.equal(f.session.state.status, 'signedIn');
+  assert.equal(f.requests.length, 0);
+
+  assert.equal(await f.session.confirmSignOut(async () => true), true);
+  assert.equal(f.session.state.status, 'signedOut');
+  assert.equal(f.requests.at(-1).path, '/api/oauth/revoke');
+});
+
 // --- Discovery pairing state machine ---
 
 function transportPair() {
