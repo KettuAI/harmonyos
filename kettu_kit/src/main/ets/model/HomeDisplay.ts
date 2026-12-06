@@ -1,0 +1,496 @@
+// 首页多机器分组、展示偏好与自定义顺序核心逻辑，与 iOS HomeDisplay.swift / HomeHostGroups.swift 保持 1:1 一致。
+
+import type { HostSummary, Project } from './DomainModels';
+import type { HomeNode } from './HomeTree';
+import type { HomeProjectRowModel } from './ProjectSessionOrder';
+import { buildHomeProjectsForHost } from './ProjectSessionOrder';
+
+/** 首页项目区域的展示布局偏好（多台电脑且范围为「全部」时生效）。 */
+export type HomeProjectLayout = 'computer' | 'flat';
+
+/** 首页项目区域的排序方式偏好。 */
+export type HomeProjectSort = 'custom' | 'recent' | 'name';
+
+/** 首页展示偏好在本地存储中的持久化键集合（与 iOS / Android 保持三端一致）。 */
+export interface HomeDisplayStorageKeySet {
+  readonly hostOrder: string;
+  readonly projectLayout: string;
+  readonly projectSort: string;
+  readonly showEmptyProjects: string;
+  readonly flatProjectOrder: string;
+}
+
+/** 首页展示偏好的标准持久化键常量。 */
+export const HOME_DISPLAY_STORAGE_KEYS: HomeDisplayStorageKeySet = {
+  hostOrder: 'homeHostOrder',
+  projectLayout: 'homeProjectLayout',
+  projectSort: 'homeProjectSort',
+  showEmptyProjects: 'homeShowEmptyProjects',
+  flatProjectOrder: 'homeFlatProjectOrder',
+};
+
+/** 解析持久化布局偏好字符串，非法值安全回退为按电脑分组。 */
+export function parseHomeProjectLayout(raw: string): HomeProjectLayout {
+  return raw === 'flat' ? 'flat' : 'computer';
+}
+
+/** 解析持久化排序偏好字符串，非法值安全回退为自定义顺序。 */
+export function parseHomeProjectSort(raw: string): HomeProjectSort {
+  if (raw === 'recent') return 'recent';
+  if (raw === 'name') return 'name';
+  return 'custom';
+}
+
+/** 生成主机分组在 `homeFolds` 中的持久化键，避免与会话/任务 ID 冲突。 */
+export function homeHostFoldKey(hostId: string): string {
+  return `host:${hostId}`;
+}
+
+interface IndexedItem<T> {
+  index: number;
+  value: T;
+}
+
+interface IndexedSortableItem<T> {
+  index: number;
+  value: T;
+  meta: HomeSortableProject;
+}
+
+/**
+ * 按已保存顺序对集合进行稳定重排：
+ * 已记录的 ID 按保存顺序排在前面，未记录的新项保持原有相对顺序接在末尾。
+ */
+export function orderedBySequence<T>(
+  items: ReadonlyArray<T>,
+  savedOrder: ReadonlyArray<string>,
+  getId: (item: T) => string,
+): T[] {
+  if (savedOrder.length === 0 || items.length <= 1) {
+    return items.slice();
+  }
+  const rank = new Map<string, number>();
+  for (let i = 0; i < savedOrder.length; i++) {
+    const key = savedOrder[i];
+    if (!rank.has(key)) {
+      rank.set(key, i);
+    }
+  }
+  const indexed: IndexedItem<T>[] = [];
+  for (let i = 0; i < items.length; i++) {
+    indexed.push({ index: i, value: items[i] });
+  }
+  indexed.sort((lhs: IndexedItem<T>, rhs: IndexedItem<T>): number => {
+    const lr = rank.get(getId(lhs.value));
+    const rr = rank.get(getId(rhs.value));
+    if (lr !== undefined && rr !== undefined) {
+      return lr !== rr ? lr - rr : lhs.index - rhs.index;
+    }
+    if (lr !== undefined) return -1;
+    if (rr !== undefined) return 1;
+    return lhs.index - rhs.index;
+  });
+  const out: T[] = [];
+  for (let i = 0; i < indexed.length; i++) {
+    out.push(indexed[i].value);
+  }
+  return out;
+}
+
+/**
+ * 将重排后的可见 ID 列表回填进原有全量序列的对应槽位，
+ * 保留其他账号或当前隐藏项的原位置不丢失。
+ */
+function mergeSequence(
+  shownReordered: ReadonlyArray<string>,
+  savedOrder: ReadonlyArray<string>,
+): string[] {
+  const all: string[] = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < savedOrder.length; i++) {
+    const id = savedOrder[i];
+    if (!seen.has(id)) {
+      seen.add(id);
+      all.push(id);
+    }
+  }
+  for (let i = 0; i < shownReordered.length; i++) {
+    const id = shownReordered[i];
+    if (!seen.has(id)) {
+      seen.add(id);
+      all.push(id);
+    }
+  }
+  const shownSet = new Set<string>();
+  for (let i = 0; i < shownReordered.length; i++) {
+    shownSet.add(shownReordered[i]);
+  }
+  let cursor = 0;
+  for (let i = 0; i < all.length; i++) {
+    if (shownSet.has(all[i]) && cursor < shownReordered.length) {
+      all[i] = shownReordered[cursor];
+      cursor++;
+    }
+  }
+  return all;
+}
+
+/**
+ * 执行一次列表项索引重排（兼容 ArkUI `ForEach.onMove(from, to)` 语义），
+ * 将 `shownIds[fromIndex]` 移动到目标位置 `toIndex`，同时保留全量保存序列中隐藏项的槽位。
+ */
+export function moveSequence(
+  fromIndex: number,
+  toIndex: number,
+  shownIds: ReadonlyArray<string>,
+  savedOrder: ReadonlyArray<string>,
+): string[] {
+  if (shownIds.length === 0) {
+    return savedOrder.slice();
+  }
+  if (fromIndex < 0 || fromIndex >= shownIds.length) {
+    return savedOrder.slice();
+  }
+  const clampedTo = Math.max(0, Math.min(toIndex, shownIds.length - 1));
+  if (fromIndex === clampedTo) {
+    return savedOrder.slice();
+  }
+  const reordered = shownIds.slice();
+  const moved = reordered.splice(fromIndex, 1)[0];
+  reordered.splice(clampedTo, 0, moved);
+  return mergeSequence(reordered, savedOrder);
+}
+
+/**
+ * 将当前可见顺序作为自定义顺序种子写入全量序列，
+ * 避免从「最近活跃」或「名称」排序切入平铺拖拽时产生视觉跳变。
+ */
+export function seedSequence(
+  shownIds: ReadonlyArray<string>,
+  savedOrder: ReadonlyArray<string>,
+): string[] {
+  return mergeSequence(shownIds, savedOrder);
+}
+
+/** 从保存序列中移除指定 ID（如删除主机时清理主机顺序）。 */
+export function removeFromSequence(
+  removedId: string,
+  savedOrder: ReadonlyArray<string>,
+): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < savedOrder.length; i++) {
+    if (savedOrder[i] !== removedId) {
+      out.push(savedOrder[i]);
+    }
+  }
+  return out;
+}
+
+/** 从保存序列中移除指定前缀的所有项（如删除主机时清理 `${hostId}/` 对应的平铺项目顺序）。 */
+export function removePrefixFromSequence(
+  prefix: string,
+  savedOrder: ReadonlyArray<string>,
+): string[] {
+  if (prefix.length === 0) {
+    return savedOrder.slice();
+  }
+  const out: string[] = [];
+  for (let i = 0; i < savedOrder.length; i++) {
+    if (!savedOrder[i].startsWith(prefix)) {
+      out.push(savedOrder[i]);
+    }
+  }
+  return out;
+}
+
+/** 首页项目排序使用的轻量元数据描述符。 */
+export interface HomeSortableProject {
+  id: string;
+  isNoProject: boolean;
+  name: string;
+  updatedAt: number;
+}
+
+function compareNaturalNames(a: string, b: string): number {
+  return a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
+}
+
+/**
+ * 按指定排序策略重排项目集合（可用于单主机分组内或平铺全列表）。
+ * - `custom`：当 `keepNoProjectFirstInCustom` 为 `true` 时将 `No project` 置于首位，否则保留原序；
+ * - `recent`：按最近活跃时间倒序；
+ * - `name`：`No project` 置于首位，其余按自然名称升序。
+ */
+export function sortHomeProjects<T>(
+  items: ReadonlyArray<T>,
+  sort: HomeProjectSort,
+  keepNoProjectFirstInCustom: boolean,
+  descriptor: (item: T) => HomeSortableProject,
+): T[] {
+  if (items.length <= 1) {
+    return items.slice();
+  }
+  if (sort === 'custom' && !keepNoProjectFirstInCustom) {
+    return items.slice();
+  }
+  const indexed: IndexedSortableItem<T>[] = [];
+  for (let i = 0; i < items.length; i++) {
+    indexed.push({ index: i, value: items[i], meta: descriptor(items[i]) });
+  }
+  if (sort === 'custom') {
+    indexed.sort((lhs: IndexedSortableItem<T>, rhs: IndexedSortableItem<T>): number => {
+      if (lhs.meta.isNoProject !== rhs.meta.isNoProject) {
+        return lhs.meta.isNoProject ? -1 : 1;
+      }
+      return lhs.index - rhs.index;
+    });
+  } else if (sort === 'recent') {
+    indexed.sort((lhs: IndexedSortableItem<T>, rhs: IndexedSortableItem<T>): number => {
+      if (lhs.meta.updatedAt !== rhs.meta.updatedAt) {
+        return rhs.meta.updatedAt - lhs.meta.updatedAt;
+      }
+      return lhs.index - rhs.index;
+    });
+  } else {
+    indexed.sort((lhs: IndexedSortableItem<T>, rhs: IndexedSortableItem<T>): number => {
+      if (lhs.meta.isNoProject !== rhs.meta.isNoProject) {
+        return lhs.meta.isNoProject ? -1 : 1;
+      }
+      const cmp = compareNaturalNames(lhs.meta.name, rhs.meta.name);
+      if (cmp !== 0) return cmp;
+      return lhs.index - rhs.index;
+    });
+  }
+  const out: T[] = [];
+  for (let i = 0; i < indexed.length; i++) {
+    out.push(indexed[i].value);
+  }
+  return out;
+}
+
+/**
+ * 按指定排序策略重排主机分组顺序：
+ * - `custom`：保持本机自定义主机顺序；
+ * - `recent`：按主机下最新活跃时间降序；
+ * - `name`：按主机名称自然升序。
+ */
+export function sortHomeHosts<T>(
+  hosts: ReadonlyArray<T>,
+  sort: HomeProjectSort,
+  getName: (host: T) => string,
+  getLatestActivity: (host: T) => number,
+): T[] {
+  if (hosts.length <= 1 || sort === 'custom') {
+    return hosts.slice();
+  }
+  const indexed: IndexedItem<T>[] = [];
+  for (let i = 0; i < hosts.length; i++) {
+    indexed.push({ index: i, value: hosts[i] });
+  }
+  if (sort === 'recent') {
+    indexed.sort((lhs: IndexedItem<T>, rhs: IndexedItem<T>): number => {
+      const la = getLatestActivity(lhs.value);
+      const ra = getLatestActivity(rhs.value);
+      if (la !== ra) return ra - la;
+      return lhs.index - rhs.index;
+    });
+  } else {
+    indexed.sort((lhs: IndexedItem<T>, rhs: IndexedItem<T>): number => {
+      const cmp = compareNaturalNames(getName(lhs.value), getName(rhs.value));
+      if (cmp !== 0) return cmp;
+      return lhs.index - rhs.index;
+    });
+  }
+  const out: T[] = [];
+  for (let i = 0; i < indexed.length; i++) {
+    out.push(indexed[i].value);
+  }
+  return out;
+}
+
+/** 判断项目行是否为空项目（存在项目实体且尚无会话或任务）。 */
+export function homeProjectIsEmpty(row: HomeProjectRowModel): boolean {
+  return row.project !== undefined && row.nodes.length === 0;
+}
+
+/** 计算项目行累计待处理请求数量（供折叠态主机分组头聚合摘要）。 */
+export function homeProjectWaitingCount(row: HomeProjectRowModel): number {
+  if (row.line.kind !== 'waiting') return 0;
+  let total = 0;
+  for (let i = 0; i < row.line.nodes.length; i++) {
+    const req = row.line.nodes[i].requests;
+    total += req > 1 ? req : 1;
+  }
+  return total;
+}
+
+/** 计算项目行正在运行的会话或任务数量（供折叠态主机分组头聚合摘要）。 */
+export function homeProjectRunningCount(row: HomeProjectRowModel): number {
+  return row.line.kind === 'running' ? row.line.nodes.length : 0;
+}
+
+/** 提取供 `sortHomeProjects` 使用的排序元数据描述符。 */
+export function homeProjectSortable(row: HomeProjectRowModel): HomeSortableProject {
+  return {
+    id: row.id,
+    isNoProject: row.project === undefined,
+    name: row.project !== undefined ? row.project.name : '',
+    updatedAt: row.updatedAt,
+  };
+}
+
+/** 首页按电脑分组时，单台电脑下整理完毕的展示数据。 */
+export interface HomeHostProjectGroup {
+  host: HostSummary;
+  /** 当前展示的项目行（已按排序偏好与空项目开关整理）。 */
+  items: HomeProjectRowModel[];
+  /** 因关闭「显示空项目」而被隐藏的空项目数。 */
+  hiddenEmptyCount: number;
+  /** 该电脑下可见非 `No project` 的项目数量（供组头展示计数）。 */
+  visibleProjectCount: number;
+  /** 该电脑下所有项目累计待审批数量（供折叠态摘要使用）。 */
+  waitingCount: number;
+  /** 该电脑下所有项目累计运行中数量（供折叠态摘要使用）。 */
+  runningCount: number;
+  /** 该电脑下最新活跃时间戳（供按最近活跃排序主机组使用）。 */
+  latestActivity: number;
+}
+
+/** 首页项目区的完整计算快照，统一支撑按电脑分组、平铺列表与编辑排序。 */
+export interface HomeProjectsSnapshot {
+  /** 按电脑分组后的列表（多机 + 按电脑分组时渲染）。 */
+  groups: HomeHostProjectGroup[];
+  /** 平铺或单机视图展示的项目列表（已应用排序与空项目过滤）。 */
+  flatItems: HomeProjectRowModel[];
+  /** 平铺编辑排序时使用的全量跨机项目列表（包含空项目与 No project，均支持跨机自由拖拽）。 */
+  allFlatEditableItems: HomeProjectRowModel[];
+  /** 标题行展示的可见项目数（不含 No project）。 */
+  visibleProjectCount: number;
+  /** 因关闭「显示空项目」而被隐藏的空项目总数。 */
+  hiddenEmptyCount: number;
+  /** 当前视图内所有正在展示的项目行。 */
+  allDisplayedItems: HomeProjectRowModel[];
+}
+
+/**
+ * 根据当前可见主机、项目集合、节点列表及用户展示偏好构建首页项目快照。
+ */
+export function buildHomeProjectsSnapshot(
+  hosts: ReadonlyArray<HostSummary>,
+  projectsByHost: Record<string, Project[]>,
+  allNodes: ReadonlyArray<HomeNode>,
+  several: boolean,
+  layout: HomeProjectLayout,
+  sort: HomeProjectSort,
+  showEmpty: boolean,
+  flatOrder: ReadonlyArray<string>,
+): HomeProjectsSnapshot {
+  const grouped = several && layout === 'computer';
+  const nodesByHost = new Map<string, HomeNode[]>();
+  for (let i = 0; i < allNodes.length; i++) {
+    const node = allNodes[i];
+    const bucket = nodesByHost.get(node.hostId) ?? [];
+    bucket.push(node);
+    nodesByHost.set(node.hostId, bucket);
+  }
+
+  // 1. 组装每台主机的分组模型（各主机内先按桌面项目顺序，再按当前排序策略整理）
+  const rawGroups: HomeHostProjectGroup[] = [];
+  const allRawItems: HomeProjectRowModel[] = [];
+  for (let i = 0; i < hosts.length; i++) {
+    const host = hosts[i];
+    const hostRows = buildHomeProjectsForHost(
+      host,
+      projectsByHost[host.id] ?? [],
+      nodesByHost.get(host.id) ?? [],
+    );
+    for (let j = 0; j < hostRows.length; j++) {
+      allRawItems.push(hostRows[j]);
+    }
+    const sortedHostRows = sortHomeProjects(hostRows, sort, true, homeProjectSortable);
+    const filtered: HomeProjectRowModel[] = showEmpty
+      ? sortedHostRows
+      : sortedHostRows.filter((row: HomeProjectRowModel): boolean => !homeProjectIsEmpty(row));
+    const hiddenCount = sortedHostRows.length - filtered.length;
+    let waiting = 0;
+    let running = 0;
+    let latest = 0;
+    for (let j = 0; j < hostRows.length; j++) {
+      waiting += homeProjectWaitingCount(hostRows[j]);
+      running += homeProjectRunningCount(hostRows[j]);
+      if (hostRows[j].updatedAt > latest) {
+        latest = hostRows[j].updatedAt;
+      }
+    }
+    let visibleCountInHost = 0;
+    for (let j = 0; j < filtered.length; j++) {
+      if (filtered[j].project !== undefined) {
+        visibleCountInHost++;
+      }
+    }
+    rawGroups.push({
+      host,
+      items: filtered,
+      hiddenEmptyCount: hiddenCount,
+      visibleProjectCount: visibleCountInHost,
+      waitingCount: waiting,
+      runningCount: running,
+      latestActivity: latest,
+    });
+  }
+
+  const orderedGroups = sortHomeHosts(
+    rawGroups,
+    sort,
+    (g: HomeHostProjectGroup): string => g.host.name,
+    (g: HomeHostProjectGroup): number => g.latestActivity,
+  );
+
+  // 2. 组装平铺 / 单机列表：
+  // 多机平铺：先应用本机跨机自定义序列 `flatOrder`（无记录时沿用主机顺序 + 各机桌面序），再按 `sort` 排序；
+  // 单机视角：保留该机桌面顺序，`No project` 在自定义序下保持首位。
+  const baseFlatAll: HomeProjectRowModel[] = several
+    ? orderedBySequence(allRawItems, flatOrder, (row: HomeProjectRowModel): string => row.id)
+    : allRawItems;
+  const sortedFlatAll = sortHomeProjects(baseFlatAll, sort, !several, homeProjectSortable);
+  const flatVisible: HomeProjectRowModel[] = showEmpty
+    ? sortedFlatAll
+    : sortedFlatAll.filter((row: HomeProjectRowModel): boolean => !homeProjectIsEmpty(row));
+  const hiddenEmpty = sortedFlatAll.length - flatVisible.length;
+
+  const displayed: HomeProjectRowModel[] = [];
+  if (grouped) {
+    for (let i = 0; i < orderedGroups.length; i++) {
+      const groupItems = orderedGroups[i].items;
+      for (let j = 0; j < groupItems.length; j++) {
+        displayed.push(groupItems[j]);
+      }
+    }
+  } else {
+    for (let i = 0; i < flatVisible.length; i++) {
+      displayed.push(flatVisible[i]);
+    }
+  }
+
+  let visibleProjectCount = 0;
+  if (grouped) {
+    for (let i = 0; i < orderedGroups.length; i++) {
+      visibleProjectCount += orderedGroups[i].visibleProjectCount;
+    }
+  } else {
+    for (let i = 0; i < flatVisible.length; i++) {
+      if (flatVisible[i].project !== undefined) {
+        visibleProjectCount++;
+      }
+    }
+  }
+
+  return {
+    groups: orderedGroups,
+    flatItems: flatVisible,
+    allFlatEditableItems: baseFlatAll,
+    visibleProjectCount,
+    hiddenEmptyCount: hiddenEmpty,
+    allDisplayedItems: displayed,
+  };
+}

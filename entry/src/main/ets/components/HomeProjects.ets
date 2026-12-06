@@ -36,6 +36,8 @@ export struct HomeProjectRow {
   @ObjectLink store: AppStore;
   @Prop item: HomeProjectRowModel;
   @Prop several: boolean = false;
+  /** 是否在第二行末尾展示机器胶囊（平铺多机时开启；按电脑分组或单机时关闭以释放摘要宽度）。 */
+  @Prop showHostPill: boolean = true;
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
   @Prop isDark: boolean = false;
@@ -238,8 +240,8 @@ export struct HomeProjectRow {
         .width('100%')
         .alignItems(VerticalAlign.Center);
 
-        // Line 2: Priority status line + trailing host tag when viewing All computers
-        Row({ space: 6 }) {
+        // 第二行：优先级状态摘要 + 平铺多机时行尾机器胶囊（防被长摘要挤压）
+        Row({ space: 8 }) {
           Row({ space: 5 }) {
             if (this.secondLineMode() === 'connecting') {
               TurnDots({
@@ -298,10 +300,11 @@ export struct HomeProjectRow {
               .layoutWeight(1);
           }
           .alignItems(VerticalAlign.Center)
-          .layoutWeight(1);
+          .layoutWeight(1)
+          .flexShrink(1);
 
-          if (this.several) {
-            Row({ space: 3 }) {
+          if (this.showHostPill) {
+            Row({ space: 3.5 }) {
               HostIcon({
                 platform: this.hostPlatform(),
                 iconSize: 11,
@@ -311,10 +314,11 @@ export struct HomeProjectRow {
                 .fontSize(scaledFont(11.5, this.store.textSizeIndex))
                 .fontColor(this.palette.faint)
                 .maxLines(1)
-                .constraintSize({ maxWidth: 88 })
+                .constraintSize({ maxWidth: 108 })
                 .textOverflow({ overflow: TextOverflow.Ellipsis });
             }
-            .alignItems(VerticalAlign.Center);
+            .alignItems(VerticalAlign.Center)
+            .flexShrink(0);
           }
         }
         .width('100%')
@@ -334,18 +338,14 @@ export struct HomeProjectRow {
   }
 }
 
-/** Reorder row shown inside Home's "Edit order" mode for projects within each host. */
+/** 首页按电脑分组 / 单机编辑排序态的项目拖拽行（配合 ArkUI 原生 ForEach.onMove 使用）。 */
 @Component
 export struct HomeProjectEditRow {
   @Prop item: HomeProjectRowModel;
-  @Prop canMoveUp: boolean = false;
-  @Prop canMoveDown: boolean = false;
   @Prop hostOnline: boolean = true;
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
-  onMoveUp: () => void = () => {};
-  onMoveDown: () => void = () => {};
 
   private isNoProject(): boolean {
     return this.item.project === undefined;
@@ -398,27 +398,7 @@ export struct HomeProjectEditRow {
       .layoutWeight(1);
 
       if (this.canReorder()) {
-        Row({ space: 6 }) {
-          Stack({ alignContent: Alignment.Center }) {
-            KettuIcon({ icon: 'arrow-up', iconSize: 15, tint: this.canMoveUp ? this.palette.ink : this.palette.faint });
-          }
-          .width(32)
-          .height(32)
-          .borderRadius(10)
-          .backgroundColor(this.palette.subtle)
-          .enabled(this.canMoveUp)
-          .onClick((): void => this.onMoveUp());
-
-          Stack({ alignContent: Alignment.Center }) {
-            KettuIcon({ icon: 'arrow-down', iconSize: 15, tint: this.canMoveDown ? this.palette.ink : this.palette.faint });
-          }
-          .width(32)
-          .height(32)
-          .borderRadius(10)
-          .backgroundColor(this.palette.subtle)
-          .enabled(this.canMoveDown)
-          .onClick((): void => this.onMoveDown());
-        }
+        KettuIcon({ icon: 'drag', iconSize: 16, tint: this.palette.faint });
       }
     }
     .width('100%')
@@ -426,6 +406,7 @@ export struct HomeProjectEditRow {
     .borderRadius(14)
     .backgroundColor(this.palette.card)
     .border({ width: 0.5, color: this.palette.line })
-    .opacity(this.canReorder() || this.isNoProject() ? 1 : 0.65);
+    .opacity(this.canReorder() || this.isNoProject() ? 1 : 0.65)
+    .alignItems(VerticalAlign.Center);
   }
 }

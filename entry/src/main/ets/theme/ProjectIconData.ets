@@ -195,4 +195,7 @@ export const PROJECT_ICON_PATHS: Map<string, IconPathData[]> = new Map<string, I
     { d: 'M4 12L20 12', strokeWidth: 1.5, filled: false },
     { d: 'M4 19L20 19', strokeWidth: 1.5, filled: false },
   ]],
+  ['drag', [
+    { d: 'M10.5 6A1.5 1.5 0 1 1 7.5 6A1.5 1.5 0 1 1 10.5 6ZM16.5 6A1.5 1.5 0 1 1 13.5 6A1.5 1.5 0 1 1 16.5 6ZM10.5 12A1.5 1.5 0 1 1 7.5 12A1.5 1.5 0 1 1 10.5 12ZM16.5 12A1.5 1.5 0 1 1 13.5 12A1.5 1.5 0 1 1 16.5 12ZM10.5 18A1.5 1.5 0 1 1 7.5 18A1.5 1.5 0 1 1 10.5 18ZM16.5 18A1.5 1.5 0 1 1 13.5 18A1.5 1.5 0 1 1 16.5 18Z', strokeWidth: 0, filled: true },
+  ]],
 ]);

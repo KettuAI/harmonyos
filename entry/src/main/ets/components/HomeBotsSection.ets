@@ -1,6 +1,7 @@
-// Horizontal scrolling Bots strip for Home screen, ported 1:1 from Kettu for iOS HomeBotsSection.swift:
-// 54vp origami BotAvatarView tiles in locally saved drag order, corner overlays (AskDot, RunningCornerBadge,
-// unread green check, waiting-host OS icon), long-press context menu, Edit-order controls, and + New Bot tile.
+// 首页顶部 Bot 横排（B3 方案），1:1 同步自 iOS HomeBotsSection.swift：
+// 54vp 折纸头像按本机保存顺序横向排列；多台电脑且范围为 All 时在名称下方轻带 OS 图标与电脑名；
+// 多台在线电脑点击 + / 新建块弹出目标电脑菜单；长按菜单含快捷「编辑排序」入口；
+// 编辑排序态为头像叠加柔和蓝环与拖拽角标，使用原生横向 List + ForEach.onMove 支持跨电脑自由拖拽排序。
 
 import {
   botTotalWaitingCount,
@@ -9,7 +10,7 @@ import {
   isBotPrivate,
   orderHomeBots,
 } from '@kettu/kit';
-import type { BotChannelView, BotView, Routine } from '@kettu/kit';
+import type { BotChannelView, BotView, HostSummary, Routine } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import { botV2Strings } from '../theme/BotV2Strings';
@@ -26,6 +27,8 @@ import { AskDot, RunningCornerBadge } from './ProjectIconMark';
 export struct HomeBotsSection {
   @ObjectLink store: AppStore;
   @Prop editing: boolean = false;
+  /** 当前视野包含多台电脑（顶栏为 All 且已配对超过一台），需在 Bot 名下方显示轻量机器标。 */
+  @Prop several: boolean = false;
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
@@ -33,8 +36,19 @@ export struct HomeBotsSection {
   @State idleSheetOpen: boolean = false;
   onOpenBot: (hostId: string, botId: string) => void = () => {};
   onOpenBotAction: (hostId: string, botId: string, action: 'new_chat' | 'tasks' | 'settings') => void = () => {};
-  onCreateBot: () => void = () => {};
+  onCreateBot: (hostId: string) => void = () => {};
+  onEditOrder: () => void = () => {};
   onSeeAllBots: () => void = () => {};
+
+  private scopedHosts(): HostSummary[] {
+    const scope = this.store.selectedHostId;
+    if (scope === null) return this.store.hosts;
+    return this.store.hosts.filter((h: HostSummary): boolean => h.id === scope);
+  }
+
+  private onlineHosts(): HostSummary[] {
+    return this.scopedHosts().filter((h: HostSummary): boolean => this.store.isHostConnected(h.id));
+  }
 
   private scopedBots(): BotView[] {
     const scope = this.store.selectedHostId;
@@ -52,6 +66,14 @@ export struct HomeBotsSection {
     return Math.max(botTotalWaitingCount(bot), this.store.waitingBotWorkCount(bot.id));
   }
 
+  private hostNameOf(hostId: string): string {
+    return this.store.hostById(hostId)?.name ?? '';
+  }
+
+  private hostPlatformOf(hostId: string): string {
+    return this.store.hostById(hostId)?.platform ?? '';
+  }
+
   private idleEligibleBots(): BotView[] {
     const now = Date.now();
     return this.scopedBots().filter((b: BotView): boolean => {
@@ -62,6 +84,12 @@ export struct HomeBotsSection {
         c.hostId === b.hostId && c.config.defaultBotId === b.id);
       return isBotIdleEligible(b, now, hasRoutine, isDefaultCh);
     });
+  }
+
+  private botStripHeight(): number {
+    const scale = Math.max(1, scaledFont(12, this.textSizeIndex) / 12);
+    const base = this.several ? 104 : 88;
+    return Math.ceil(base * scale) + (this.editing ? 4 : 0);
   }
 
   @Builder
@@ -97,7 +125,17 @@ export struct HomeBotsSection {
     try {
       await this.store.setBotPaused(bot.hostId, bot.id, !bot.paused);
     } catch {
-      // Errors surface via host connectivity or store status.
+      // 错误由主机连接状态或 store 提示统一承接。
+    }
+  }
+
+  @Builder
+  private NewBotHostMenu() {
+    Menu() {
+      ForEach(this.onlineHosts(), (host: HostSummary) => {
+        MenuItem({ content: host.name })
+          .onClick((): void => this.onCreateBot(host.id));
+      }, (host: HostSummary): string => host.id);
     }
   }
 
@@ -114,12 +152,17 @@ export struct HomeBotsSection {
         .onClick((): void => { void this.togglePause(bot); });
       MenuItem({ content: projectStrings(this.lang).botSettings })
         .onClick((): void => this.onOpenBotAction(bot.hostId, bot.id, 'settings'));
+
+      MenuItemGroup() {
+        MenuItem({ content: projectStrings(this.lang).editOrder })
+          .onClick((): void => this.onEditOrder());
+      }
     }
   }
 
   @Builder
-  private BotTile(bot: BotView, index: number, total: number) {
-    Column({ space: 6 }) {
+  private BotTileVisual(bot: BotView, isEditTile: boolean) {
+    Column({ space: 5 }) {
       Stack({ alignContent: Alignment.Center }) {
         BotAvatarView({
           avatar: bot.avatar,
@@ -136,7 +179,40 @@ export struct HomeBotsSection {
         })
           .opacity(this.botIsOfflineOrPaused(bot) ? 0.5 : 1);
 
-        // Top-trailing AskDot when waiting, or unread dot when unread
+        // 编辑排序态：叠加柔和蓝环与左上角拖拽角标
+        if (isEditTile) {
+          Column()
+            .width(54)
+            .height(54)
+            .borderRadius(15)
+            .border({ width: 1.5, color: this.palette.control })
+            .opacity(0.35)
+            .hitTestBehavior(HitTestMode.None);
+
+          Stack({ alignContent: Alignment.Center }) {
+            KettuIcon({ icon: 'drag', iconSize: 10.5, tint: this.palette.ink3 });
+          }
+          .width(18)
+          .height(18)
+          .borderRadius(9)
+          .backgroundColor(this.palette.card)
+          .border({ width: 0.5, color: this.palette.line })
+          .shadow({ radius: 4, color: '#1F000000', offsetY: 1 })
+          .position({ x: -4, y: -4 });
+        } else if (isBotPrivate(bot)) {
+          // 正常态左上角私密锁微标
+          Stack({ alignContent: Alignment.Center }) {
+            KettuIcon({ icon: 'lock', iconSize: 9, tint: this.palette.ink2 });
+          }
+          .width(16)
+          .height(16)
+          .borderRadius(8)
+          .backgroundColor(this.palette.raised)
+          .border({ width: 1.2, color: this.palette.app })
+          .position({ x: -2, y: -2 });
+        }
+
+        // 右上角：待处理橙点或未读蓝点
         if (this.botWaitingCount(bot) > 0) {
           AskDot({
             dotSize: 12,
@@ -155,20 +231,7 @@ export struct HomeBotsSection {
             .position({ x: 45, y: -1 });
         }
 
-        // Top-leading private lock micro-badge when Bot is private
-        if (isBotPrivate(bot)) {
-          Stack({ alignContent: Alignment.Center }) {
-            KettuIcon({ icon: 'lock', iconSize: 9, tint: this.palette.ink2 });
-          }
-          .width(16)
-          .height(16)
-          .borderRadius(8)
-          .backgroundColor(this.palette.raised)
-          .border({ width: 1.2, color: this.palette.app })
-          .position({ x: -2, y: -2 });
-        }
-
-        // Bottom-trailing corner overlay: waiting-host OS badge, running TurnDots, or ready green check
+        // 右下角：跨机等待目标系统标 / 运行中点阵 / 活跃绿勾
         if (this.botWaitingHostPlatform(bot).length > 0) {
           Stack({ alignContent: Alignment.Center }) {
             HostIcon({
@@ -205,54 +268,64 @@ export struct HomeBotsSection {
       .width(54)
       .height(54);
 
-      Text(bot.name)
-        .fontSize(scaledFont(12, this.textSizeIndex))
-        .fontWeight(FontWeight.Medium)
-        .fontColor(this.botIsOfflineOrPaused(bot) ? this.palette.ink3 : this.palette.ink)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .textAlign(TextAlign.Center)
-        .width(66);
+      Column({ space: 1 }) {
+        Text(bot.name)
+          .fontSize(scaledFont(12.5, this.textSizeIndex))
+          .fontWeight(this.botWaitingCount(bot) > 0 ? FontWeight.Medium : FontWeight.Normal)
+          .fontColor(
+            this.botWaitingCount(bot) > 0
+              ? this.palette.att
+              : (this.botIsOfflineOrPaused(bot) ? this.palette.ink3 : this.palette.ink2),
+          )
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .textAlign(TextAlign.Center)
+          .width(68);
 
-      if (this.editing && total > 1) {
-        Row({ space: 6 }) {
-          Stack({ alignContent: Alignment.Center }) {
-            KettuIcon({ icon: 'chevron-left', iconSize: 11, tint: index > 0 ? this.palette.ink2 : this.palette.faint });
+        // B3 方案：多台电脑且选 All 时在 Bot 名称下方显示极轻 OS 系统图标 + 电脑名
+        if (this.several && this.hostNameOf(bot.hostId).length > 0) {
+          Row({ space: 2.5 }) {
+            HostIcon({
+              platform: this.hostPlatformOf(bot.hostId),
+              iconSize: 9,
+              tint: this.palette.faint,
+            });
+            Text(this.hostNameOf(bot.hostId))
+              .fontSize(scaledFont(10.5, this.textSizeIndex))
+              .fontColor(this.palette.faint)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .constraintSize({ maxWidth: 54 });
           }
-          .width(22)
-          .height(22)
-          .borderRadius(11)
-          .backgroundColor(this.palette.subtle)
-          .enabled(index > 0)
-          .onClick((): void => {
-            this.store.moveHomeBot(homeBotOrderId(bot.hostId, bot.id), -1, this.visibleKeys());
-          });
-
-          Stack({ alignContent: Alignment.Center }) {
-            KettuIcon({ icon: 'chevron-right', iconSize: 11, tint: index < total - 1 ? this.palette.ink2 : this.palette.faint });
-          }
-          .width(22)
-          .height(22)
-          .borderRadius(11)
-          .backgroundColor(this.palette.subtle)
-          .enabled(index < total - 1)
-          .onClick((): void => {
-            this.store.moveHomeBot(homeBotOrderId(bot.hostId, bot.id), 1, this.visibleKeys());
-          });
+          .justifyContent(FlexAlign.Center)
+          .alignItems(VerticalAlign.Center)
+          .width(68);
         }
       }
+      .alignItems(HorizontalAlign.Center);
     }
-    .width(68)
-    .alignItems(HorizontalAlign.Center)
-    .onClick((): void => {
-      if (!this.editing) this.onOpenBot(bot.hostId, bot.id);
-    })
+    .width(70)
+    .padding({ top: isEditTile ? 7 : 4, bottom: 2 })
+    .alignItems(HorizontalAlign.Center);
+  }
+
+  @Builder
+  private BotTileBrowse(bot: BotView) {
+    Column() {
+      this.BotTileVisual(bot, false);
+    }
+    .accessibilityText(
+      this.several && this.hostNameOf(bot.hostId).length > 0
+        ? `${bot.name}, ${this.hostNameOf(bot.hostId)}`
+        : bot.name,
+    )
+    .onClick((): void => this.onOpenBot(bot.hostId, bot.id))
     .bindContextMenu((): void => { this.BotContextMenu(bot); }, ResponseType.LongPress);
   }
 
   @Builder
-  private NewBotTile() {
-    Column({ space: 6 }) {
+  private NewBotTileVisual() {
+    Column({ space: 5 }) {
       Stack({ alignContent: Alignment.Center }) {
         KettuIcon({ icon: 'plus', iconSize: 20, tint: this.palette.ink3 });
       }
@@ -262,99 +335,157 @@ export struct HomeBotsSection {
       .border({ width: 1.2, style: BorderStyle.Dashed, color: this.palette.lineStrong });
 
       Text(projectStrings(this.lang).newBot)
-        .fontSize(scaledFont(12, this.textSizeIndex))
+        .fontSize(scaledFont(12.5, this.textSizeIndex))
         .fontColor(this.palette.ink3)
         .maxLines(1)
         .textAlign(TextAlign.Center)
-        .width(66);
+        .width(68);
     }
-    .width(68)
-    .alignItems(HorizontalAlign.Center)
-    .onClick((): void => this.onCreateBot());
+    .width(70)
+    .padding({ top: 4, bottom: 2 })
+    .alignItems(HorizontalAlign.Center);
   }
 
   build() {
-    Column({ space: 10 }) {
-      // Section header
-      Row({ space: 8 }) {
-        Text(projectStrings(this.lang).botsTitle)
-          .fontSize(scaledFont(13.5, this.textSizeIndex))
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.ink3);
+    Column() {
+      if (this.scopedBots().length > 0 || (!this.editing && this.onlineHosts().length > 0)) {
+        Column({ space: 8 }) {
+          // 标题行：Bots 计数 + 右侧新建入口（多机在线弹选电脑菜单，单机在线直接新建）
+          Row({ space: 8 }) {
+            Text(projectStrings(this.lang).botsTitle)
+              .fontSize(scaledFont(13.5, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink3);
 
-        if (this.scopedBots().length > 0) {
-          Text(String(this.scopedBots().length))
-            .fontSize(scaledFont(13, this.textSizeIndex))
-            .fontColor(this.palette.faint);
-        }
+            if (this.scopedBots().length > 0) {
+              Text(String(this.scopedBots().length))
+                .fontSize(scaledFont(13, this.textSizeIndex))
+                .fontColor(this.palette.faint);
+            }
 
-        Blank();
+            Blank();
 
-        if (!this.editing && this.store.hosts.length > 0) {
-          Stack({ alignContent: Alignment.Center }) {
-            KettuIcon({ icon: 'plus', iconSize: 14, tint: this.palette.ink2 });
+            if (!this.editing && this.scopedBots().length > 0 && this.onlineHosts().length > 0) {
+              if (this.onlineHosts().length === 1) {
+                Stack({ alignContent: Alignment.Center }) {
+                  KettuIcon({ icon: 'plus', iconSize: 14, tint: this.palette.ink2 });
+                }
+                .width(26)
+                .height(26)
+                .borderRadius(13)
+                .backgroundColor(this.palette.subtle)
+                .accessibilityText(projectStrings(this.lang).newBot)
+                .onClick((): void => {
+                  const online = this.onlineHosts();
+                  if (online.length > 0) this.onCreateBot(online[0].id);
+                });
+              } else {
+                Stack({ alignContent: Alignment.Center }) {
+                  KettuIcon({ icon: 'plus', iconSize: 14, tint: this.palette.ink2 });
+                }
+                .width(26)
+                .height(26)
+                .borderRadius(13)
+                .backgroundColor(this.palette.subtle)
+                .accessibilityText(projectStrings(this.lang).newBot)
+                .bindMenu(this.NewBotHostMenu);
+              }
+            }
           }
-          .width(26)
-          .height(26)
-          .borderRadius(13)
-          .backgroundColor(this.palette.subtle)
-          .onClick((): void => this.onCreateBot());
-        }
-      }
-      .width('100%')
-      .padding({ left: 18, right: 18 })
-      .alignItems(VerticalAlign.Center);
+          .width('100%')
+          .padding({ left: 18, right: 18 })
+          .alignItems(VerticalAlign.Center);
 
-      // Horizontal scrolling tiles
-      Scroll() {
-        Row({ space: 10 }) {
-          ForEach(this.scopedBots(), (bot: BotView, idx: number) => {
-            this.BotTile(bot, idx, this.scopedBots().length);
-          }, (bot: BotView): string => `${homeBotOrderId(bot.hostId, bot.id)}:${bot.status}:${bot.paused ? 1 : 0}:${bot.needsYouCount}:${bot.activeCount}:${this.editing ? 1 : 0}`);
+          // 编辑排序态：原生横向 List + ForEach.onMove，支持跨电脑自由拖拽重排
+          if (this.editing) {
+            if (this.scopedBots().length > 0) {
+              List({ space: 4 }) {
+                ForEach(this.scopedBots(), (bot: BotView) => {
+                  ListItem() {
+                    this.BotTileVisual(bot, true);
+                  }
+                }, (bot: BotView): string => homeBotOrderId(bot.hostId, bot.id))
+                  .onMove((from: number, to: number): void => {
+                    this.store.moveHomeBotByIndex(from, to, this.visibleKeys());
+                  });
+              }
+              .listDirection(Axis.Horizontal)
+              .scrollBar(BarState.Off)
+              .edgeEffect(EdgeEffect.Spring)
+              .contentStartOffset(12)
+              .contentEndOffset(12)
+              .width('100%')
+              .height(this.botStripHeight());
+            }
+          } else {
+            // 正常浏览态：横向滚动 Bot 头像行
+            Scroll() {
+              Row({ space: 4 }) {
+                ForEach(this.scopedBots(), (bot: BotView) => {
+                  this.BotTileBrowse(bot);
+                }, (bot: BotView): string =>
+                  `${homeBotOrderId(bot.hostId, bot.id)}:${bot.status}:${bot.paused ? 1 : 0}:${bot.needsYouCount}:${bot.activeCount}:${bot.unread === true ? 1 : 0}:${this.several ? 1 : 0}`);
 
-          if (!this.editing && this.store.hosts.length > 0) {
-            this.NewBotTile();
+                if (this.scopedBots().length === 0 && this.onlineHosts().length > 0) {
+                  if (this.onlineHosts().length === 1) {
+                    Column() {
+                      this.NewBotTileVisual();
+                    }
+                    .onClick((): void => {
+                      const online = this.onlineHosts();
+                      if (online.length > 0) this.onCreateBot(online[0].id);
+                    });
+                  } else {
+                    Column() {
+                      this.NewBotTileVisual();
+                    }
+                    .bindMenu(this.NewBotHostMenu);
+                  }
+                }
+              }
+              .padding({ left: 12, right: 12 });
+            }
+            .scrollable(ScrollDirection.Horizontal)
+            .scrollBar(BarState.Off)
+            .width('100%');
           }
-        }
-        .padding({ left: 16, right: 16, top: 4, bottom: 4 });
-      }
-      .scrollable(ScrollDirection.Horizontal)
-      .scrollBar(BarState.Off)
-      .width('100%');
 
-      // 30-day idle Bots cleanup banner
-      if (!this.editing && this.idleEligibleBots().length > 0) {
-        Row({ space: 8 }) {
-          KettuIcon({ icon: 'clock', iconSize: 14, tint: this.palette.ink2 });
-          Text(this.idleEligibleBots().length === 1
-            ? botV2Strings(this.lang).idleBannerOne.replace('{name}', this.idleEligibleBots()[0].name)
-            : botV2Strings(this.lang).idleBannerMany.replace('{n}', String(this.idleEligibleBots().length)))
-            .fontSize(scaledFont(12.5, this.textSizeIndex))
-            .fontColor(this.palette.ink2)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1);
-          Text(botV2Strings(this.lang).reviewAction)
-            .fontSize(scaledFont(12.5, this.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.control);
+          // 30 天闲置 Bot 清理轻提示条
+          if (!this.editing && this.idleEligibleBots().length > 0) {
+            Row({ space: 8 }) {
+              KettuIcon({ icon: 'clock', iconSize: 14, tint: this.palette.ink2 });
+              Text(this.idleEligibleBots().length === 1
+                ? botV2Strings(this.lang).idleBannerOne.replace('{name}', this.idleEligibleBots()[0].name)
+                : botV2Strings(this.lang).idleBannerMany.replace('{n}', String(this.idleEligibleBots().length)))
+                .fontSize(scaledFont(12.5, this.textSizeIndex))
+                .fontColor(this.palette.ink2)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .layoutWeight(1);
+              Text(botV2Strings(this.lang).reviewAction)
+                .fontSize(scaledFont(12.5, this.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.control);
+            }
+            .width('100%')
+            .padding({ left: 13, right: 13, top: 9, bottom: 9 })
+            .margin({ left: 16, right: 16 })
+            .backgroundColor(this.palette.card)
+            .borderRadius(12)
+            .border({ width: 0.5, color: this.palette.line })
+            .alignItems(VerticalAlign.Center)
+            .onClick((): void => { this.idleSheetOpen = true; });
+          }
         }
         .width('100%')
-        .padding({ left: 13, right: 13, top: 9, bottom: 9 })
-        .margin({ left: 16, right: 16 })
-        .backgroundColor(this.palette.card)
-        .borderRadius(12)
-        .border({ width: 0.5, color: this.palette.line })
-        .alignItems(VerticalAlign.Center)
-        .onClick((): void => { this.idleSheetOpen = true; });
+        .bindSheet($$this.idleSheetOpen, this.IdleCleanupSheetBuilder, {
+          height: SheetSize.MEDIUM,
+          dragBar: true,
+          showClose: false,
+          backgroundColor: this.palette.card,
+        });
       }
     }
-    .width('100%')
-    .bindSheet($$this.idleSheetOpen, this.IdleCleanupSheetBuilder, {
-      height: SheetSize.MEDIUM,
-      dragBar: true,
-      showClose: false,
-      backgroundColor: this.palette.card,
-    });
+    .width('100%');
   }
 }

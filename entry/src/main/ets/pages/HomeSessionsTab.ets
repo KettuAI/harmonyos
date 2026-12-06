@@ -1,12 +1,23 @@
-// Redesigned Home screen ported 1:1 from Kettu for iOS HomeView.swift, HomeGreeting.swift,
-// HomeProjects.swift, and HomeBotsSection.swift: greeting + status line, scoped offline Retry
-// banner, horizontal Bots strip, and desktop-ordered Projects list with Edit order mode.
+// 首页（Sessions Tab 根页），1:1 同步自 iOS HomeView.swift、HomeHostGroups.swift、
+// HomeProjects.swift 与 HomeBotsSection.swift：
+// 问候与状态行、单机离线重试条、顶部跨机 Bots 横排（B3）、按电脑分组（H1）与平铺列表、
+// 展示配置菜单（M1）以及双模式原生拖拽排序（Projects | Computers 分段与跨机平铺拖拽）。
 
-import { buildHomeGroups, buildHomeProjects } from '@kettu/kit';
+import {
+  buildHomeGroups,
+  buildHomeProjectsForHost,
+  buildHomeProjectsSnapshot,
+  homeHostFoldKey,
+} from '@kettu/kit';
 import type {
+  HomeHostProjectGroup,
   HomeNode,
+  HomeProjectLayout,
   HomeProjectRowModel,
+  HomeProjectSort,
+  HomeProjectsSnapshot,
   HostSummary,
+  Project,
   ProjectIcon,
   RunningWork,
   SessionSummary,
@@ -17,9 +28,19 @@ import type { ThemePalette } from '../theme/Palette';
 import { projectStrings } from '../theme/ProjectStrings';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
 import { KettuType, scaledFont } from '../theme/Typography';
+import { KettuSegmented } from '../components/ComposerParts';
 import { HomeBotsSection } from '../components/HomeBotsSection';
+import {
+  HomeHostEmptyProjectsNote,
+  HomeHostNoProjectsHint,
+  HomeHostSectionHeader,
+  HomeOrderComputerRow,
+  HomeOrderHeading,
+  HomeProjectFlatEditRow,
+  HomeProjectsSectionBar,
+} from '../components/HomeHostGroups';
+import type { HomeOrderTab } from '../components/HomeHostGroups';
 import { HomeProjectEditRow, HomeProjectRow } from '../components/HomeProjects';
-import { HostIcon } from '../components/HostIcon';
 import { KettuButton } from '../components/KettuControls';
 import { KettuIcon } from '../components/KettuIcon';
 import { ProjectIconPickerSheet } from '../components/ProjectIconPickerSheet';
@@ -33,7 +54,7 @@ function pad2(n: number): string {
   return n < 10 ? `0${n}` : `${n}`;
 }
 
-/** Formats relative clock: now, minutes, HH:mm today, days this week, then M/d. */
+/** 格式化相对时间：刚刚、分钟、今日 HH:mm、本周天数，其余为 M/d。 */
 export function formatRelativeClock(epochMs: number, strings: KettuStrings): string {
   if (epochMs <= 0) return '';
   const diffSec = Math.max(0, Math.floor((Date.now() - epochMs) / 1000));
@@ -55,7 +76,10 @@ export function greetingForNow(strings: KettuStrings): string {
 
 interface HostEditGroup {
   host: HostSummary;
-  items: HomeProjectRowModel[];
+  noProject?: HomeProjectRowModel;
+  movableItems: HomeProjectRowModel[];
+  online: boolean;
+  movable: boolean;
 }
 
 interface IconEditTarget {
@@ -82,20 +106,24 @@ export struct HomeSessionsTab {
   @Prop isDark: boolean = false;
   @Prop topSpace: number = 0;
   @Prop bottomSpace: number = 96;
+  /** 顶栏当前选中的电脑作用域 ID（空串表示 All），变更时自动退出编辑排序态。 */
+  @Prop @Watch('onScopeChanged') scopeHostId: string = '';
   onSelectSession: (sessionId: string) => void = () => {};
   onOpenProject: (hostId: string, projectPath: string | null) => void = () => {};
   onNewSessionInProject: (hostId: string, projectPath: string | null) => void = () => {};
   onOpenProjectPanel: (hostId: string, projectPath: string, panel: 'files' | 'changes' | 'artifacts') => void = () => {};
   onOpenArchived: (hostId: string | null) => void = () => {};
+  onOpenHost: (hostId: string) => void = () => {};
   onAddComputer: () => void = () => {};
   onOpenBots: () => void = () => {};
   onOpenBot: (hostId: string, botId: string) => void = () => {};
   onOpenBotAction: (hostId: string, botId: string, action: 'new_chat' | 'tasks' | 'settings') => void = () => {};
-  onCreateBot: () => void = () => {};
+  onCreateBot: (hostId: string) => void = () => {};
   onDockScroll: (delta: number, atTop: boolean) => void = () => {};
   onScrollStateChange: (scrolled: boolean) => void = () => {};
 
   @State editingOrder: boolean = false;
+  @State orderTab: HomeOrderTab = 'projects';
   @State iconTarget: IconEditTarget | null = null;
   @State removeTarget: RemoveProjectTarget | null = null;
   @State removingProject: boolean = false;
@@ -112,10 +140,16 @@ export struct HomeSessionsTab {
   }
 
   aboutToDisappear(): void {
+    this.editingOrder = false;
     if (this.tickTimer >= 0) {
       clearInterval(this.tickTimer);
       this.tickTimer = -1;
     }
+  }
+
+  onScopeChanged(): void {
+    this.editingOrder = false;
+    this.orderTab = 'projects';
   }
 
   private lang(): AppLanguage {
@@ -132,6 +166,16 @@ export struct HomeSessionsTab {
     return this.store.hostById(this.store.selectedHostId);
   }
 
+  /** 是否同时展示多台电脑（已配对超过一台且顶栏范围为 All）。 */
+  private isSeveral(): boolean {
+    return this.store.selectedHostId === null && this.store.hosts.length > 1;
+  }
+
+  /** 当前是否以「按电脑分组」模式展示项目区。 */
+  private isGrouped(): boolean {
+    return this.isSeveral() && this.store.homeProjectLayout === 'computer';
+  }
+
   private allHomeNodes(): HomeNode[] {
     const dustSessions = new Set<string>(this.store.dustHiddenSessionIds);
     const dustTasks = new Set<string>(this.store.dustHiddenTaskIds);
@@ -142,24 +186,151 @@ export struct HomeSessionsTab {
     return groups.needsYou.concat(groups.running).concat(groups.recent);
   }
 
-  private homeProjects(): HomeProjectRowModel[] {
+  private currentSnapshot(): HomeProjectsSnapshot {
     const hosts = this.scopedHosts();
-    if (hosts.length === 0) return [];
-    return buildHomeProjects(hosts, this.store.hostProjectsByHost, this.allHomeNodes());
+    if (hosts.length === 0) {
+      return {
+        groups: [],
+        flatItems: [],
+        allFlatEditableItems: [],
+        visibleProjectCount: 0,
+        hiddenEmptyCount: 0,
+        allDisplayedItems: [],
+      };
+    }
+    return buildHomeProjectsSnapshot(
+      hosts,
+      this.store.hostProjectsByHost,
+      this.allHomeNodes(),
+      this.isSeveral(),
+      this.store.homeProjectLayout,
+      this.store.homeProjectSort,
+      this.store.homeShowEmptyProjects,
+      this.store.homeFlatProjectOrder,
+    );
+  }
+
+  private isHostGroupOpen(hostId: string): boolean {
+    const choice = this.store.homeFolds[homeHostFoldKey(hostId)];
+    return choice !== undefined ? choice : true;
+  }
+
+  private allHostsCollapsed(): boolean {
+    const hosts = this.scopedHosts();
+    if (hosts.length === 0) return false;
+    for (let i = 0; i < hosts.length; i++) {
+      if (this.isHostGroupOpen(hosts[i].id)) return false;
+    }
+    return true;
+  }
+
+  private toggleHostGroupFold(hostId: string): void {
+    const nextOpen = !this.isHostGroupOpen(hostId);
+    const key = homeHostFoldKey(hostId);
+    if (this.store.reduceMotion) {
+      this.store.setHomeNodeFold(key, nextOpen);
+    } else {
+      this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseOut }, (): void => {
+        this.store.setHomeNodeFold(key, nextOpen);
+      });
+    }
+  }
+
+  private toggleCollapseAll(): void {
+    const nextOpen = this.allHostsCollapsed();
+    const hostIds = this.scopedHosts().map((h: HostSummary): string => h.id);
+    if (this.store.reduceMotion) {
+      this.store.setHomeHostFolds(hostIds, nextOpen);
+    } else {
+      this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseOut }, (): void => {
+        this.store.setHomeHostFolds(hostIds, nextOpen);
+      });
+    }
+  }
+
+  /** 进入编辑排序态：若当前排序非自定义则自动切回 `custom`（多机平铺先用当前视觉顺序做种子防止跳变）。 */
+  private enterEditOrder(): void {
+    if (this.store.homeProjectSort !== 'custom') {
+      if (this.isSeveral() && this.store.homeProjectLayout === 'flat') {
+        const snap = this.currentSnapshot();
+        const visibleIds = snap.flatItems.map((row: HomeProjectRowModel): string => row.id);
+        this.store.seedFlatProjectOrder(visibleIds);
+      }
+      this.store.setHomeProjectSort('custom');
+    }
+    this.orderTab = 'projects';
+    this.editingOrder = true;
+  }
+
+  private handleSelectLayout(layout: HomeProjectLayout): void {
+    this.store.setHomeProjectLayout(layout);
+    this.editingOrder = false;
+    this.orderTab = 'projects';
+  }
+
+  private handleSelectSort(sort: HomeProjectSort): void {
+    this.store.setHomeProjectSort(sort);
+  }
+
+  private handleToggleShowEmpty(): void {
+    this.store.setHomeShowEmptyProjects(!this.store.homeShowEmptyProjects);
   }
 
   private editGroups(): HostEditGroup[] {
-    const all = this.homeProjects();
-    const out: HostEditGroup[] = [];
     const hosts = this.scopedHosts();
+    const allNodes = this.allHomeNodes();
+    const nodesByHost = new Map<string, HomeNode[]>();
+    for (let i = 0; i < allNodes.length; i++) {
+      const n = allNodes[i];
+      const bucket = nodesByHost.get(n.hostId) ?? [];
+      bucket.push(n);
+      nodesByHost.set(n.hostId, bucket);
+    }
+    const out: HostEditGroup[] = [];
     for (let i = 0; i < hosts.length; i++) {
       const host = hosts[i];
-      const items = all.filter((p: HomeProjectRowModel): boolean => p.hostId === host.id);
-      if (items.length > 0) {
-        out.push({ host, items });
+      const rows = buildHomeProjectsForHost(
+        host,
+        this.store.hostProjectsByHost[host.id] ?? [],
+        nodesByHost.get(host.id) ?? [],
+      );
+      let noProject: HomeProjectRowModel | undefined = undefined;
+      const movableItems: HomeProjectRowModel[] = [];
+      for (let j = 0; j < rows.length; j++) {
+        if (rows[j].project === undefined) {
+          noProject = rows[j];
+        } else {
+          movableItems.push(rows[j]);
+        }
+      }
+      if (noProject !== undefined || movableItems.length > 0) {
+        const online = this.store.isHostConnected(host.id);
+        let allMovable = online && movableItems.length > 0;
+        for (let j = 0; j < movableItems.length; j++) {
+          if (movableItems[j].project?.movable !== true) {
+            allMovable = false;
+            break;
+          }
+        }
+        out.push({
+          host,
+          noProject,
+          movableItems,
+          online,
+          movable: allMovable,
+        });
       }
     }
     return out;
+  }
+
+  private activeProjectCountForHost(hostId: string): number {
+    const list: Project[] = this.store.hostProjectsByHost[hostId] ?? [];
+    let count = 0;
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].archivedAt === undefined) count++;
+    }
+    return count;
   }
 
   private greetingHeadline(): string {
@@ -195,7 +366,7 @@ export struct HomeSessionsTab {
 
     const hostIds = this.store.selectedHostId !== null ? [this.store.selectedHostId] : undefined;
     const needsCount = this.store.globalNeedItems(hostIds).length;
-    const projects = this.homeProjects();
+    const projects = this.currentSnapshot().allFlatEditableItems;
     let runningCount = 0;
     let readyCount = 0;
     for (let i = 0; i < projects.length; i++) {
@@ -268,15 +439,46 @@ export struct HomeSessionsTab {
     }
   }
 
-  private moveProjectInHost(hostId: string, movableItems: HomeProjectRowModel[], idx: number, delta: number): void {
-    const targetIdx = idx + delta;
-    if (targetIdx < 0 || targetIdx >= movableItems.length) return;
-    const item = movableItems[idx];
-    if (item.project === undefined) return;
-    const beforePath: string | null = delta < 0
-      ? (movableItems[targetIdx].project?.path ?? null)
-      : (targetIdx + 1 < movableItems.length ? (movableItems[targetIdx + 1].project?.path ?? null) : null);
-    void this.store.moveProject(hostId, item.project.path, beforePath);
+  /** 将 `ForEach.onMove(from, to)` 拖拽结果映射为 `moveProject(hostId, path, beforePath)` 并同步桌面端。 */
+  private moveHostProjectByIndex(
+    hostId: string,
+    movableItems: HomeProjectRowModel[],
+    from: number,
+    to: number,
+  ): void {
+    if (from < 0 || from >= movableItems.length) return;
+    const clampedTo = Math.max(0, Math.min(to, movableItems.length - 1));
+    if (from === clampedTo) return;
+    const reordered = movableItems.slice();
+    const moved = reordered.splice(from, 1)[0];
+    if (moved.project === undefined) return;
+    const beforePath: string | null = clampedTo < reordered.length
+      ? (reordered[clampedTo].project?.path ?? null)
+      : null;
+    void this.store.moveProject(hostId, moved.project.path, beforePath);
+  }
+
+  private projectRowKey(item: HomeProjectRowModel, showHostPill: boolean): string {
+    return `${item.id}:${item.updatedAt}:${item.line.kind}:${item.line.nodes.length}:${item.hasUnread ? 1 : 0}:${item.project?.icon?.kind ?? ''}:${item.project?.icon?.value ?? ''}:${showHostPill ? 1 : 0}:${this.tick}`;
+  }
+
+  private hostGroupBrowseKey(group: HomeHostProjectGroup, index: number): string {
+    const isOpen = this.isHostGroupOpen(group.host.id);
+    const itemKeys: string[] = [];
+    if (isOpen) {
+      for (let i = 0; i < group.items.length; i++) {
+        itemKeys.push(this.projectRowKey(group.items[i], false));
+      }
+    }
+    return `hgrp:${group.host.id}:${index}:${isOpen ? 1 : 0}:${group.visibleProjectCount}:${group.hiddenEmptyCount}:${group.waitingCount}:${group.runningCount}:${group.host.signal ?? ''}:${group.host.connection}:${this.store.homeProjectSort}:${this.store.homeShowEmptyProjects ? 1 : 0}:${this.tick}|${itemKeys.join(';')}`;
+  }
+
+  private hostEditGroupKey(group: HostEditGroup): string {
+    const ids: string[] = [];
+    for (let i = 0; i < group.movableItems.length; i++) {
+      ids.push(group.movableItems[i].id);
+    }
+    return `editgrp:${group.host.id}:${group.online ? 1 : 0}:${group.movable ? 1 : 0}:${group.noProject !== undefined ? 1 : 0}:${ids.join(',')}`;
   }
 
   @Builder
@@ -299,29 +501,66 @@ export struct HomeSessionsTab {
   }
 
   @Builder
-  private ProjectsHeaderMenu() {
-    Menu() {
-      MenuItem({ content: projectStrings(this.lang()).editOrder })
-        .onClick((): void => {
-          this.editingOrder = !this.editingOrder;
-        });
-
-      if (this.store.selectedHostId !== null || this.store.hosts.length <= 1) {
-        MenuItem({ content: projectStrings(this.lang()).archivedSessions })
-          .onClick((): void => {
-            this.onOpenArchived(this.store.selectedHostId ?? (this.store.hosts[0]?.id ?? null));
-          });
-      } else {
-        MenuItemGroup({ header: projectStrings(this.lang()).archivedSessions }) {
-          MenuItem({ content: projectStrings(this.lang()).allComputers })
-            .onClick((): void => this.onOpenArchived(null));
-          ForEach(this.store.hosts, (h: HostSummary) => {
-            MenuItem({ content: h.name })
-              .onClick((): void => this.onOpenArchived(h.id));
-          }, (h: HostSummary): string => h.id);
+  private ProjectListItem(item: HomeProjectRowModel, showHostPill: boolean) {
+    HomeProjectRow({
+      store: this.store,
+      item,
+      several: this.isSeveral(),
+      showHostPill,
+      palette: this.palette,
+      strings: this.strings,
+      isDark: this.isDark,
+      onOpen: (): void => this.onOpenProject(item.hostId, item.project !== undefined ? item.project.path : null),
+      onNewSession: (): void => this.onNewSessionInProject(item.hostId, item.project !== undefined ? item.project.path : null),
+      onMarkAllRead: (): void => { void this.markProjectRead(item); },
+      onOpenPanel: (panel: 'files' | 'changes' | 'artifacts'): void => {
+        if (item.project !== undefined) this.onOpenProjectPanel(item.hostId, item.project.path, panel);
+      },
+      onCustomizeIcon: (): void => {
+        if (item.project !== undefined) {
+          this.iconTarget = {
+            hostId: item.hostId,
+            projectPath: item.project.path,
+            projectName: item.project.name,
+            icon: item.project.icon,
+            isRepo: item.project.isRepository === true ||
+              (item.project.repositories !== undefined && item.project.repositories.length > 0),
+          };
         }
+      },
+      onRemoveProject: (): void => { void this.beginRemoveProject(item); },
+    })
+      .padding({ left: 16, right: 16 });
+  }
+
+  /** 按电脑分组 / 单机编辑态下的 `ListItemGroup` 头部：电脑标题 + 固定首位的 `No project` 行。 */
+  @Builder
+  private HostOrderGroupHeader(group: HostEditGroup) {
+    Column({ space: 6 }) {
+      if (this.isSeveral() || !group.movable) {
+        HomeOrderHeading({
+          host: group.host,
+          online: group.online,
+          movable: group.movable,
+          showSyncNote: this.isSeveral(),
+          palette: this.palette,
+          strings: this.strings,
+          textSizeIndex: this.store.textSizeIndex,
+        });
+      }
+      if (group.noProject !== undefined) {
+        HomeProjectEditRow({
+          item: group.noProject,
+          hostOnline: group.online,
+          palette: this.palette,
+          lang: this.lang(),
+          textSizeIndex: this.store.textSizeIndex,
+        })
+          .padding({ left: 16, right: 16 });
       }
     }
+    .width('100%')
+    .padding({ bottom: group.movableItems.length > 0 ? 8 : 0 });
   }
 
   @Builder
@@ -436,8 +675,8 @@ export struct HomeSessionsTab {
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      List({ space: 10, scroller: this.scroller }) {
-        // Greeting & live status header
+      List({ space: 8, scroller: this.scroller }) {
+        // 问候语与实时状态行
         ListItem() {
           Column({ space: 5 }) {
             Text(this.greetingHeadline())
@@ -459,7 +698,7 @@ export struct HomeSessionsTab {
           .padding({ left: 18, right: 18, top: this.topSpace + 8, bottom: 4 });
         }
 
-        // Scoped offline Retry banner
+        // 单机作用域离线重试横幅
         if (this.showOfflineBanner() && this.scopedHost() !== undefined) {
           ListItem() {
             Row({ space: 10 }) {
@@ -494,11 +733,12 @@ export struct HomeSessionsTab {
             this.EmptyWorkspace();
           }
         } else {
-          // Horizontal Bots strip
+          // 顶部 Bots 横排（B3 方案）
           ListItem() {
             HomeBotsSection({
               store: this.store,
               editing: this.editingOrder,
+              several: this.isSeveral(),
               palette: this.palette,
               lang: this.lang(),
               textSizeIndex: this.store.textSizeIndex,
@@ -506,154 +746,309 @@ export struct HomeSessionsTab {
               onOpenBot: (hostId: string, botId: string): void => this.onOpenBot(hostId, botId),
               onOpenBotAction: (hostId: string, botId: string, action: 'new_chat' | 'tasks' | 'settings'): void =>
                 this.onOpenBotAction(hostId, botId, action),
-              onCreateBot: (): void => this.onCreateBot(),
+              onCreateBot: (hostId: string): void => this.onCreateBot(hostId),
+              onEditOrder: (): void => this.enterEditOrder(),
               onSeeAllBots: (): void => this.onOpenBots(),
             })
-              .margin({ top: 6, bottom: 6 });
+              .margin({ top: 6, bottom: 4 });
           }
 
-          // Projects section header + Edit order / Archived sessions menu
+          // Projects 标题栏 + 状态胶囊 + M1 原生配置菜单 / Done 按钮
           ListItem() {
-            Row({ space: 8 }) {
-              Text(projectStrings(this.lang()).projectsTitle)
-                .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.ink3);
-
-              if (this.homeProjects().length > 0) {
-                Text(String(this.homeProjects().length))
-                  .fontSize(scaledFont(13, this.store.textSizeIndex))
-                  .fontColor(this.palette.faint);
-              }
-
-              Blank();
-
-              if (this.editingOrder) {
-                Button(projectStrings(this.lang()).done, { type: ButtonType.Normal })
-                  .fontSize(scaledFont(13, this.store.textSizeIndex))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor('#FFFFFF')
-                  .backgroundColor(this.palette.control)
-                  .borderRadius(999)
-                  .height(28)
-                  .padding({ left: 12, right: 12 })
-                  .onClick((): void => {
-                    this.editingOrder = false;
-                  });
-              } else {
-                Stack({ alignContent: Alignment.Center }) {
-                  KettuIcon({ icon: 'more', iconSize: 16, tint: this.palette.ink2 });
-                }
-                .width(28)
-                .height(28)
-                .borderRadius(14)
-                .backgroundColor(this.palette.subtle)
-                .bindMenu(this.ProjectsHeaderMenu);
-              }
-            }
-            .width('100%')
-            .padding({ left: 18, right: 18, top: 6, bottom: 2 })
-            .alignItems(VerticalAlign.Center);
+            HomeProjectsSectionBar({
+              store: this.store,
+              count: this.currentSnapshot().visibleProjectCount,
+              several: this.isSeveral(),
+              grouped: this.isGrouped(),
+              editing: this.editingOrder,
+              hiddenEmptyCount: this.currentSnapshot().hiddenEmptyCount,
+              allCollapsed: this.allHostsCollapsed(),
+              hosts: this.scopedHosts(),
+              palette: this.palette,
+              strings: this.strings,
+              onSelectLayout: (layout: HomeProjectLayout): void => this.handleSelectLayout(layout),
+              onSelectSort: (sort: HomeProjectSort): void => this.handleSelectSort(sort),
+              onToggleShowEmpty: (): void => this.handleToggleShowEmpty(),
+              onToggleCollapseAll: (): void => this.toggleCollapseAll(),
+              onEnterEditOrder: (): void => this.enterEditOrder(),
+              onDoneEditing: (): void => { this.editingOrder = false; },
+              onOpenArchived: (hostId: string | null): void => this.onOpenArchived(hostId),
+            });
           }
 
-          // Projects list or Edit-order view
+          // ==================== 编辑排序态 ====================
           if (this.editingOrder) {
-            ForEach(this.editGroups(), (group: HostEditGroup) => {
-              if (this.scopedHosts().length > 1) {
-                ListItem() {
-                  Row({ space: 6 }) {
-                    HostIcon({ platform: group.host.platform, iconSize: 12, tint: this.palette.ink3 });
-                    Text(group.host.name)
-                      .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor(this.palette.ink3);
-                  }
-                  .padding({ left: 18, right: 18, top: 8, bottom: 2 });
-                }
-              }
-              ForEach(group.items, (item: HomeProjectRowModel) => {
-                ListItem() {
-                  HomeProjectEditRow({
-                    item,
-                    canMoveUp: group.items.filter((p: HomeProjectRowModel): boolean => p.project !== undefined)
-                      .findIndex((p: HomeProjectRowModel): boolean => p.id === item.id) > 0,
-                    canMoveDown: group.items.filter((p: HomeProjectRowModel): boolean => p.project !== undefined)
-                      .findIndex((p: HomeProjectRowModel): boolean => p.id === item.id) <
-                      group.items.filter((p: HomeProjectRowModel): boolean => p.project !== undefined).length - 1,
-                    hostOnline: this.store.isHostConnected(group.host.id),
+            // 多机 + 按电脑分组：顶部提供 Projects | Computers 分段切换
+            if (this.store.selectedHostId === null && this.store.hosts.length > 1
+              && this.store.homeProjectLayout === 'computer') {
+              ListItem() {
+                Row() {
+                  KettuSegmented({
+                    options: ['projects', 'computers'],
+                    names: [this.strings.homeOrderTabProjects, this.strings.homeOrderTabComputers],
+                    selection: this.orderTab,
                     palette: this.palette,
-                    lang: this.lang(),
+                    onPick: (value: string): void => {
+                      this.orderTab = value === 'computers' ? 'computers' : 'projects';
+                    },
+                  });
+                }
+                .width('100%')
+                .padding({ left: 18, right: 18, top: 2, bottom: 4 });
+              }
+
+              if (this.orderTab === 'computers') {
+                // 电脑顺序拖拽列表（离线电脑同样可自由拖动调整顺序）
+                ForEach(this.scopedHosts(), (host: HostSummary) => {
+                  ListItem() {
+                    HomeOrderComputerRow({
+                      host,
+                      projectCount: this.activeProjectCountForHost(host.id),
+                      online: this.store.isHostConnected(host.id),
+                      offlineSince: this.store.hostOfflineSince[host.id] ?? 0,
+                      nowMs: Date.now(),
+                      palette: this.palette,
+                      strings: this.strings,
+                      textSizeIndex: this.store.textSizeIndex,
+                    })
+                      .padding({ left: 16, right: 16 });
+                  }
+                }, (host: HostSummary): string => host.id)
+                  .onMove((from: number, to: number): void => {
+                    this.store.moveHosts(from, to);
+                  });
+
+                ListItem() {
+                  Text(this.strings.homeComputersOrderNote)
+                    .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink3)
+                    .width('100%')
+                    .padding({ left: 20, right: 20, top: 4, bottom: 4 });
+                }
+              } else {
+                // 按电脑分组项目拖拽：每台电脑一个 ListItemGroup，仅在本机内拖拽并同步桌面端
+                ForEach(this.editGroups(), (group: HostEditGroup) => {
+                  ListItemGroup({ header: this.HostOrderGroupHeader(group), space: 8 }) {
+                    if (group.movable) {
+                      ForEach(group.movableItems, (item: HomeProjectRowModel) => {
+                        ListItem() {
+                          HomeProjectEditRow({
+                            item,
+                            hostOnline: group.online,
+                            palette: this.palette,
+                            lang: this.lang(),
+                            textSizeIndex: this.store.textSizeIndex,
+                          })
+                            .padding({ left: 16, right: 16 });
+                        }
+                      }, (item: HomeProjectRowModel): string => item.id)
+                        .onMove((from: number, to: number): void => {
+                          this.moveHostProjectByIndex(group.host.id, group.movableItems, from, to);
+                        });
+                    } else {
+                      ForEach(group.movableItems, (item: HomeProjectRowModel) => {
+                        ListItem() {
+                          HomeProjectEditRow({
+                            item,
+                            hostOnline: group.online,
+                            palette: this.palette,
+                            lang: this.lang(),
+                            textSizeIndex: this.store.textSizeIndex,
+                          })
+                            .padding({ left: 16, right: 16 });
+                        }
+                      }, (item: HomeProjectRowModel): string => item.id);
+                    }
+                  }
+                }, (group: HostEditGroup): string => this.hostEditGroupKey(group));
+              }
+            } else if (this.store.selectedHostId === null && this.store.hosts.length > 1) {
+              // 多机平铺：单列表跨电脑自由拖拽（含 No project 与离线项目，仅保存本机顺序）
+              ForEach(this.currentSnapshot().allFlatEditableItems, (item: HomeProjectRowModel) => {
+                ListItem() {
+                  HomeProjectFlatEditRow({
+                    item,
+                    hostPlatform: this.store.hostById(item.hostId)?.platform ?? 'linux',
+                    hostOnline: this.store.isHostConnected(item.hostId),
+                    palette: this.palette,
+                    strings: this.strings,
                     textSizeIndex: this.store.textSizeIndex,
-                    onMoveUp: (): void => {
-                      const movable = group.items.filter((p: HomeProjectRowModel): boolean => p.project !== undefined);
-                      const idx = movable.findIndex((p: HomeProjectRowModel): boolean => p.id === item.id);
-                      this.moveProjectInHost(group.host.id, movable, idx, -1);
-                    },
-                    onMoveDown: (): void => {
-                      const movable = group.items.filter((p: HomeProjectRowModel): boolean => p.project !== undefined);
-                      const idx = movable.findIndex((p: HomeProjectRowModel): boolean => p.id === item.id);
-                      this.moveProjectInHost(group.host.id, movable, idx, 1);
-                    },
                   })
                     .padding({ left: 16, right: 16 });
                 }
-              }, (item: HomeProjectRowModel): string => `edit:${item.id}:${item.project?.name ?? ''}:${item.project?.movable === true ? 1 : 0}`);
-            }, (group: HostEditGroup): string => `grp:${group.host.id}`);
-          } else if (this.homeProjects().length === 0) {
-            ListItem() {
-              Column({ space: 8 }) {
-                KettuIcon({ icon: 'folder', iconSize: 24, tint: this.palette.faint });
-                Text(this.scopedHost() !== undefined
-                  ? projectStrings(this.lang()).noProjectsOnHost.replace('{host}', this.scopedHost()!.name)
-                  : projectStrings(this.lang()).noSessionsYet)
-                  .fontSize(scaledFont(14, this.store.textSizeIndex))
-                  .fontColor(this.palette.ink3);
-              }
-              .width('100%')
-              .padding({ top: 32, bottom: 32 })
-              .alignItems(HorizontalAlign.Center);
-            }
-          } else {
-            ForEach(this.homeProjects(), (item: HomeProjectRowModel) => {
+              }, (item: HomeProjectRowModel): string => item.id)
+                .onMove((from: number, to: number): void => {
+                  const ids = this.currentSnapshot().allFlatEditableItems
+                    .map((p: HomeProjectRowModel): string => p.id);
+                  this.store.moveFlatProjects(ids, from, to);
+                });
+
               ListItem() {
-                HomeProjectRow({
+                Text(this.strings.homeFlatOrderNote)
+                  .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                  .fontColor(this.palette.ink3)
+                  .width('100%')
+                  .padding({ left: 20, right: 20, top: 4, bottom: 4 });
+              }
+            } else if (this.editGroups().length > 0) {
+              // 单机 / 筛选单机：无分段，直接挂在主 List 下拖拽本项目同步桌面端
+              if (!this.editGroups()[0].movable) {
+                ListItem() {
+                  HomeOrderHeading({
+                    host: this.editGroups()[0].host,
+                    online: this.editGroups()[0].online,
+                    movable: this.editGroups()[0].movable,
+                    showSyncNote: false,
+                    palette: this.palette,
+                    strings: this.strings,
+                    textSizeIndex: this.store.textSizeIndex,
+                  });
+                }
+              }
+              if (this.editGroups()[0].noProject !== undefined) {
+                ListItem() {
+                  HomeProjectEditRow({
+                    item: this.editGroups()[0].noProject!,
+                    hostOnline: this.editGroups()[0].online,
+                    palette: this.palette,
+                    lang: this.lang(),
+                    textSizeIndex: this.store.textSizeIndex,
+                  })
+                    .padding({ left: 16, right: 16 });
+                }
+              }
+              if (this.editGroups()[0].movable) {
+                ForEach(this.editGroups()[0].movableItems, (item: HomeProjectRowModel) => {
+                  ListItem() {
+                    HomeProjectEditRow({
+                      item,
+                      hostOnline: this.editGroups()[0].online,
+                      palette: this.palette,
+                      lang: this.lang(),
+                      textSizeIndex: this.store.textSizeIndex,
+                    })
+                      .padding({ left: 16, right: 16 });
+                  }
+                }, (item: HomeProjectRowModel): string => item.id)
+                  .onMove((from: number, to: number): void => {
+                    const groups = this.editGroups();
+                    if (groups.length > 0) {
+                      this.moveHostProjectByIndex(groups[0].host.id, groups[0].movableItems, from, to);
+                    }
+                  });
+              } else {
+                ForEach(this.editGroups()[0].movableItems, (item: HomeProjectRowModel) => {
+                  ListItem() {
+                    HomeProjectEditRow({
+                      item,
+                      hostOnline: this.editGroups()[0].online,
+                      palette: this.palette,
+                      lang: this.lang(),
+                      textSizeIndex: this.store.textSizeIndex,
+                    })
+                      .padding({ left: 16, right: 16 });
+                  }
+                }, (item: HomeProjectRowModel): string => item.id);
+              }
+            }
+          } else if (this.store.selectedHostId === null && this.store.hosts.length > 1
+            && this.store.homeProjectLayout === 'computer') {
+            // ==================== 正常浏览态：按电脑分组（H1） ====================
+            ForEach(this.currentSnapshot().groups, (group: HomeHostProjectGroup, index: number) => {
+              ListItem() {
+                HomeHostSectionHeader({
                   store: this.store,
-                  item,
-                  several: this.store.selectedHostId === null && this.store.hosts.length > 1,
+                  group,
+                  isFirst: index === 0,
+                  collapsed: !this.isHostGroupOpen(group.host.id),
+                  nowMs: Date.now(),
                   palette: this.palette,
                   strings: this.strings,
-                  isDark: this.isDark,
-                  onOpen: (): void => this.onOpenProject(item.hostId, item.project !== undefined ? item.project.path : null),
-                  onNewSession: (): void => this.onNewSessionInProject(item.hostId, item.project !== undefined ? item.project.path : null),
-                  onMarkAllRead: (): void => { void this.markProjectRead(item); },
-                  onOpenPanel: (panel: 'files' | 'changes' | 'artifacts'): void => {
-                    if (item.project !== undefined) this.onOpenProjectPanel(item.hostId, item.project.path, panel);
+                  onToggle: (): void => this.toggleHostGroupFold(group.host.id),
+                  onShowOnly: (): void => {
+                    this.store.pickComputer(group.host.id);
                   },
-                  onCustomizeIcon: (): void => {
-                    if (item.project !== undefined) {
-                      this.iconTarget = {
-                        hostId: item.hostId,
-                        projectPath: item.project.path,
-                        projectName: item.project.name,
-                        icon: item.project.icon,
-                        isRepo: item.project.isRepository === true ||
-                          (item.project.repositories !== undefined && item.project.repositories.length > 0),
-                      };
-                    }
-                  },
-                  onRemoveProject: (): void => { void this.beginRemoveProject(item); },
-                })
-                  .padding({ left: 16, right: 16 });
+                  onEditOrder: (): void => this.enterEditOrder(),
+                  onOpenHost: (): void => this.onOpenHost(group.host.id),
+                });
               }
-              .swipeAction({
-                end: item.hasUnread ? { builder: (): void => this.MarkReadSwipe(item) } : undefined,
-              });
-            }, (item: HomeProjectRowModel): string =>
-              `${item.id}:${item.updatedAt}:${item.line.kind}:${item.line.nodes.length}:${item.hasUnread ? 1 : 0}:${item.project?.icon?.kind ?? ''}:${item.project?.icon?.value ?? ''}:${this.tick}`);
+
+              if (this.isHostGroupOpen(group.host.id)) {
+                if (group.items.length === 0 && group.hiddenEmptyCount > 0) {
+                  ListItem() {
+                    HomeHostEmptyProjectsNote({
+                      hiddenCount: group.hiddenEmptyCount,
+                      palette: this.palette,
+                      strings: this.strings,
+                      textSizeIndex: this.store.textSizeIndex,
+                      onShowAll: (): void => this.store.setHomeShowEmptyProjects(true),
+                    });
+                  }
+                } else if (group.items.length === 0) {
+                  ListItem() {
+                    HomeHostNoProjectsHint({
+                      hostName: group.host.name,
+                      online: this.store.isHostConnected(group.host.id),
+                      palette: this.palette,
+                      strings: this.strings,
+                      textSizeIndex: this.store.textSizeIndex,
+                    });
+                  }
+                } else {
+                  ForEach(group.items, (item: HomeProjectRowModel) => {
+                    ListItem() {
+                      this.ProjectListItem(item, false);
+                    }
+                    .swipeAction({
+                      end: item.hasUnread ? { builder: (): void => this.MarkReadSwipe(item) } : undefined,
+                    });
+                  }, (item: HomeProjectRowModel): string => this.projectRowKey(item, false));
+                }
+              }
+            }, (group: HomeHostProjectGroup, index: number): string => this.hostGroupBrowseKey(group, index));
+          } else {
+            // ==================== 正常浏览态：平铺多机 / 单机视角 ====================
+            if (this.currentSnapshot().flatItems.length === 0 && this.currentSnapshot().hiddenEmptyCount > 0) {
+              ListItem() {
+                HomeHostEmptyProjectsNote({
+                  hiddenCount: this.currentSnapshot().hiddenEmptyCount,
+                  palette: this.palette,
+                  strings: this.strings,
+                  textSizeIndex: this.store.textSizeIndex,
+                  onShowAll: (): void => this.store.setHomeShowEmptyProjects(true),
+                });
+              }
+            } else if (this.currentSnapshot().flatItems.length === 0) {
+              ListItem() {
+                Column({ space: 8 }) {
+                  KettuIcon({ icon: 'folder', iconSize: 24, tint: this.palette.faint });
+                  Text(this.scopedHost() !== undefined
+                    ? (this.store.isHostConnected(this.scopedHost()!.id)
+                      ? projectStrings(this.lang()).noProjectsOnHost.replace('{host}', this.scopedHost()!.name)
+                      : projectStrings(this.lang()).offlineProjectsWait.replace('{host}', this.scopedHost()!.name))
+                    : projectStrings(this.lang()).noSessionsYet)
+                    .fontSize(scaledFont(14, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink3)
+                    .textAlign(TextAlign.Center);
+                }
+                .width('100%')
+                .padding({ left: 20, right: 20, top: 32, bottom: 32 })
+                .alignItems(HorizontalAlign.Center);
+              }
+            } else {
+              ForEach(this.currentSnapshot().flatItems, (item: HomeProjectRowModel) => {
+                ListItem() {
+                  this.ProjectListItem(item, this.isSeveral());
+                }
+                .swipeAction({
+                  end: item.hasUnread ? { builder: (): void => this.MarkReadSwipe(item) } : undefined,
+                });
+              }, (item: HomeProjectRowModel): string => this.projectRowKey(item, this.isSeveral()));
+            }
           }
         }
 
-        // Bottom safe padding for RequestBar + floating dock
+        // 底部安全留白（避让 RequestBar 与底部浮动栏）
         ListItem() {
           Column().width('100%').height(this.bottomSpace + this.store.requestBarHeight);
         }

@@ -334,6 +334,38 @@ function buildRowModel(host: HostSummary, project: Project | undefined, nodes: H
 }
 
 /**
+ * 为单台主机生成项目行列表：若有无项目会话则将「无项目」置于该机首位，随后按主机保存的顺序排列未归档项目。
+ */
+export function buildHomeProjectsForHost(
+  host: HostSummary,
+  hostProjects: ReadonlyArray<Project>,
+  hostNodes: ReadonlyArray<HomeNode>,
+): HomeProjectRowModel[] {
+  const byPath = new Map<string, HomeNode[]>();
+  const scratch: HomeNode[] = [];
+  for (let j = 0; j < hostNodes.length; j++) {
+    const node = hostNodes[j];
+    if (node.scratch) {
+      scratch.push(node);
+    } else {
+      const bucket = byPath.get(node.projectPath) ?? [];
+      bucket.push(node);
+      byPath.set(node.projectPath, bucket);
+    }
+  }
+  const out: HomeProjectRowModel[] = [];
+  if (scratch.length > 0) {
+    out.push(buildRowModel(host, undefined, scratch));
+  }
+  for (let j = 0; j < hostProjects.length; j++) {
+    const project = hostProjects[j];
+    if (project.archivedAt !== undefined) continue;
+    out.push(buildRowModel(host, project, byPath.get(project.path) ?? []));
+  }
+  return out;
+}
+
+/**
  * Builds Home's desktop-ordered Projects rows: No project first (for each host with scratch
  * sessions), then each host's unarchived projects in the host's sidebar order.
  */
@@ -353,27 +385,13 @@ export function buildHomeProjects(
   }
   for (let i = 0; i < hosts.length; i++) {
     const host = hosts[i];
-    const hostNodes = nodesByHost.get(host.id) ?? [];
-    const byPath = new Map<string, HomeNode[]>();
-    const scratch: HomeNode[] = [];
-    for (let j = 0; j < hostNodes.length; j++) {
-      const node = hostNodes[j];
-      if (node.scratch) {
-        scratch.push(node);
+    const rows = buildHomeProjectsForHost(host, projectsByHost[host.id] ?? [], nodesByHost.get(host.id) ?? []);
+    for (let j = 0; j < rows.length; j++) {
+      if (rows[j].project === undefined) {
+        loose.push(rows[j]);
       } else {
-        const bucket = byPath.get(node.projectPath) ?? [];
-        bucket.push(node);
-        byPath.set(node.projectPath, bucket);
+        placed.push(rows[j]);
       }
-    }
-    if (scratch.length > 0) {
-      loose.push(buildRowModel(host, undefined, scratch));
-    }
-    const hostProjects = projectsByHost[host.id] ?? [];
-    for (let j = 0; j < hostProjects.length; j++) {
-      const project = hostProjects[j];
-      if (project.archivedAt !== undefined) continue;
-      placed.push(buildRowModel(host, project, byPath.get(project.path) ?? []));
     }
   }
   return loose.concat(placed);

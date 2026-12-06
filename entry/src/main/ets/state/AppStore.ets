@@ -97,6 +97,10 @@ import {
   HarmonyTransportDialer,
   healPairedHostRelay,
   HOST_LOAD_RENEW_MS,
+  HOME_DISPLAY_STORAGE_KEYS,
+  homeHostFoldKey,
+  HomeProjectLayout,
+  HomeProjectSort,
   HostDetails,
   HostDiagnosticsStatus,
   HostEnvironmentInfo,
@@ -124,8 +128,10 @@ import {
   MarketPublishVisibility,
   McpChangeDecision,
   moveHomeBotOrder,
+  moveSequence,
   NoProject,
   OpenRequest,
+  orderedBySequence,
   OutlineEntry,
   OwnRelayCheck,
   ownRelayEndpoint,
@@ -134,6 +140,8 @@ import {
   PairingHostMeta,
   PairingRequestQueue,
   ParentSubSessionStats,
+  parseHomeProjectLayout,
+  parseHomeProjectSort,
   parseHostRemoteSettings,
   parseRemoteStatus,
   partitionHostSessions,
@@ -146,9 +154,12 @@ import {
   ProjectMcpChoice,
   ProjectWorktreeSettings,
   RelayRegionSample,
+  removeFromSequence,
+  removePrefixFromSequence,
   ReportExtra,
   ReportRange,
   RichAgentStatus,
+  seedSequence,
   SharingStatus,
   SubmittedReport,
   summarizeFleetUpdates,
@@ -439,7 +450,8 @@ import {
   APPEARANCE_KEY_PLAN_LIMIT_DISPLAY, APPEARANCE_KEY_REDUCE_MOTION, APPEARANCE_KEY_RETURN_TO_SEND,
   APPEARANCE_KEY_RUNNING_SEND_MODE, APPEARANCE_KEY_STAR_RECORD, APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM,
   APPEARANCE_KEY_TEXT_SIZE_INDEX, APPEARANCE_KEY_THEME, loadAppearancePrefs, loadHomeFolds,
-  loadStoredStringPref, writeAppearancePref, writeHomeFolds,
+  loadStoredBooleanPref, loadStoredStringListPref, loadStoredStringPref, writeAppearancePref,
+  writeHomeFolds, writeStoredStringListPref,
 } from './AppearancePrefs';
 import { resolveRunningSendMode } from '@kettu/kit';
 import type { RunningSendMode } from '@kettu/kit';
@@ -614,6 +626,16 @@ export class AppStore {
   projectsLoadedHosts: Record<string, boolean> = {};
   hostOfflineSince: Record<string, number> = {};
   homeBotOrder: string = '';
+  /** 本机保存的主机自定义展示顺序（联动首页、顶栏电脑选择器与电脑管理页）。 */
+  hostOrder: string[] = [];
+  /** 首页多机项目展示布局：按电脑分组（默认）或平铺列表。 */
+  homeProjectLayout: HomeProjectLayout = 'computer';
+  /** 首页项目排序方式：自定义拖拽（默认）、最近活跃或按名称。 */
+  homeProjectSort: HomeProjectSort = 'custom';
+  /** 首页是否展示暂无会话的空项目（默认开启）。 */
+  homeShowEmptyProjects: boolean = true;
+  /** 平铺模式下本机保存的跨主机项目自定义拖拽顺序（key 为 `hostId/projectPath` 或 `hostId/:none`）。 */
+  homeFlatProjectOrder: string[] = [];
   pendingAsksBySession: Record<string, PendingSessionAskState> = {};
   private pendingAskInFlight: Set<string> = new Set();
   requestSheetOpen: boolean = false;
@@ -1016,6 +1038,70 @@ export class AppStore {
     const savedHostFilter = loadStoredStringPref(APPEARANCE_KEY_HOST_FILTER, '').trim();
     this.selectedHostId = savedHostFilter.length > 0 ? savedHostFilter : null;
     this.homeBotOrder = loadStoredStringPref(APPEARANCE_KEY_HOME_BOT_ORDER, '');
+    this.hostOrder = loadStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.hostOrder);
+    this.homeProjectLayout = parseHomeProjectLayout(
+      loadStoredStringPref(HOME_DISPLAY_STORAGE_KEYS.projectLayout, 'computer'),
+    );
+    this.homeProjectSort = parseHomeProjectSort(
+      loadStoredStringPref(HOME_DISPLAY_STORAGE_KEYS.projectSort, 'custom'),
+    );
+    this.homeShowEmptyProjects = loadStoredBooleanPref(HOME_DISPLAY_STORAGE_KEYS.showEmptyProjects, true);
+    this.homeFlatProjectOrder = loadStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.flatProjectOrder);
+    if (this.hosts.length > 1) {
+      this.hosts = this.applyHostOrder(this.hosts);
+    }
+  }
+
+  /** 按本机自定义主机顺序稳定排布主机列表。 */
+  private applyHostOrder(list: HostSummary[]): HostSummary[] {
+    return orderedBySequence(list, this.hostOrder, (h: HostSummary): string => h.id);
+  }
+
+  /** 切换首页项目布局（按电脑分组 / 平铺列表）并持久化。 */
+  setHomeProjectLayout(layout: HomeProjectLayout): void {
+    if (this.homeProjectLayout === layout) return;
+    this.homeProjectLayout = layout;
+    writeAppearancePref(HOME_DISPLAY_STORAGE_KEYS.projectLayout, layout);
+  }
+
+  /** 切换首页项目排序策略（自定义 / 最近活跃 / 名称）并持久化。 */
+  setHomeProjectSort(sort: HomeProjectSort): void {
+    if (this.homeProjectSort === sort) return;
+    this.homeProjectSort = sort;
+    writeAppearancePref(HOME_DISPLAY_STORAGE_KEYS.projectSort, sort);
+  }
+
+  /** 切换首页是否显示空项目并持久化。 */
+  setHomeShowEmptyProjects(show: boolean): void {
+    if (this.homeShowEmptyProjects === show) return;
+    this.homeShowEmptyProjects = show;
+    writeAppearancePref(HOME_DISPLAY_STORAGE_KEYS.showEmptyProjects, show);
+  }
+
+  /** 在首页编辑电脑顺序时重排当前可见主机，保留隐藏/其他账号主机槽位，并同步全 App 主机列表顺序。 */
+  moveHosts(fromIndex: number, toIndex: number): void {
+    const shownIds: string[] = [];
+    for (let i = 0; i < this.hosts.length; i++) {
+      shownIds.push(this.hosts[i].id);
+    }
+    const nextOrder = moveSequence(fromIndex, toIndex, shownIds, this.hostOrder);
+    this.hostOrder = nextOrder;
+    writeStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.hostOrder, nextOrder);
+    this.hosts = this.applyHostOrder(this.hosts);
+  }
+
+  /** 在首页平铺模式编辑顺序时跨主机重排项目并持久化到本机。 */
+  moveFlatProjects(shownIds: string[], fromIndex: number, toIndex: number): void {
+    const nextOrder = moveSequence(fromIndex, toIndex, shownIds, this.homeFlatProjectOrder);
+    this.homeFlatProjectOrder = nextOrder;
+    writeStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.flatProjectOrder, nextOrder);
+  }
+
+  /** 将当前可见的平铺顺序写入本机自定义序列，避免从最近活跃或名称排序切入拖拽时列表跳变。 */
+  seedFlatProjectOrder(shownIds: string[]): void {
+    const nextOrder = seedSequence(shownIds, this.homeFlatProjectOrder);
+    this.homeFlatProjectOrder = nextOrder;
+    writeStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.flatProjectOrder, nextOrder);
   }
 
   /** Shows a global dark-pill toast lifted above the bottom bar and floating RequestBar. */
@@ -1044,6 +1130,17 @@ export class AppStore {
     const to = from + delta;
     if (from < 0 || to < 0 || to >= visibleKeys.length) return;
     const nextOrder = moveHomeBotOrder(botKey, visibleKeys[to], visibleKeys, this.homeBotOrder);
+    if (nextOrder === undefined) return;
+    this.homeBotOrder = nextOrder;
+    writeAppearancePref(APPEARANCE_KEY_HOME_BOT_ORDER, nextOrder);
+  }
+
+  /** 通过拖拽起止索引直接重排首页 Bot 横排顺序（跨电脑自由拖拽）。 */
+  moveHomeBotByIndex(fromIndex: number, toIndex: number, visibleKeys: string[]): void {
+    if (fromIndex < 0 || fromIndex >= visibleKeys.length) return;
+    const clampedTo = Math.max(0, Math.min(toIndex, visibleKeys.length - 1));
+    if (fromIndex === clampedTo) return;
+    const nextOrder = moveHomeBotOrder(visibleKeys[fromIndex], visibleKeys[clampedTo], visibleKeys, this.homeBotOrder);
     if (nextOrder === undefined) return;
     this.homeBotOrder = nextOrder;
     writeAppearancePref(APPEARANCE_KEY_HOME_BOT_ORDER, nextOrder);
@@ -1564,8 +1661,8 @@ export class AppStore {
     return choice !== undefined ? choice : defaultOpen;
   }
 
-  toggleHomeNodeFold(nodeId: string, defaultOpen: boolean): void {
-    const nextOpen = !this.isHomeNodeOpen(nodeId, defaultOpen);
+  /** 直接写入指定节点或主机分组键的折叠状态并持久化。 */
+  setHomeNodeFold(nodeId: string, open: boolean): void {
     const updatedOrder = this.homeFoldOrder.filter((k: string): boolean => k !== nodeId).concat(nodeId);
     const trimmedOrder = updatedOrder.length > 400
       ? updatedOrder.slice(updatedOrder.length - 400)
@@ -1574,7 +1671,7 @@ export class AppStore {
     for (let i = 0; i < trimmedOrder.length; i++) {
       const k = trimmedOrder[i];
       if (k === nodeId) {
-        next[k] = nextOpen;
+        next[k] = open;
       } else if (this.homeFolds[k] !== undefined) {
         next[k] = this.homeFolds[k];
       }
@@ -1582,6 +1679,43 @@ export class AppStore {
     this.homeFoldOrder = trimmedOrder;
     this.homeFolds = next;
     writeHomeFolds(this.homeFoldOrder, next);
+  }
+
+  /** 批量设置多台电脑分组的展开/折叠态（用于全部折叠 / 全部展开）。 */
+  setHomeHostFolds(hostIds: string[], open: boolean): void {
+    if (hostIds.length === 0) return;
+    const targetKeys = new Set<string>();
+    const targetList: string[] = [];
+    for (let i = 0; i < hostIds.length; i++) {
+      const key = homeHostFoldKey(hostIds[i]);
+      if (!targetKeys.has(key)) {
+        targetKeys.add(key);
+        targetList.push(key);
+      }
+    }
+    const updatedOrder = this.homeFoldOrder
+      .filter((k: string): boolean => !targetKeys.has(k))
+      .concat(targetList);
+    const trimmedOrder = updatedOrder.length > 400
+      ? updatedOrder.slice(updatedOrder.length - 400)
+      : updatedOrder;
+    const next: Record<string, boolean> = {};
+    for (let i = 0; i < trimmedOrder.length; i++) {
+      const k = trimmedOrder[i];
+      if (targetKeys.has(k)) {
+        next[k] = open;
+      } else if (this.homeFolds[k] !== undefined) {
+        next[k] = this.homeFolds[k];
+      }
+    }
+    this.homeFoldOrder = trimmedOrder;
+    this.homeFolds = next;
+    writeHomeFolds(this.homeFoldOrder, next);
+  }
+
+  toggleHomeNodeFold(nodeId: string, defaultOpen: boolean): void {
+    const nextOpen = !this.isHomeNodeOpen(nodeId, defaultOpen);
+    this.setHomeNodeFold(nodeId, nextOpen);
     if (nextOpen) {
       const marker = '/task/';
       const idx = nodeId.indexOf(marker);
@@ -6415,9 +6549,11 @@ export class AppStore {
     }
     const next = this.hostSummary(host, signal === 'connected' ? host.route : 'offline', signal, reason);
     if (this.hosts.some((row: HostSummary): boolean => row.id === host.id)) {
-      this.hosts = this.hosts.map((row: HostSummary): HostSummary => row.id === host.id ? next : row);
+      this.hosts = this.applyHostOrder(
+        this.hosts.map((row: HostSummary): HostSummary => row.id === host.id ? next : row),
+      );
     } else {
-      this.hosts = this.hosts.concat([next]);
+      this.hosts = this.applyHostOrder(this.hosts.concat([next]));
     }
     if (signal !== 'connected' && this.artifactLoading.includes(host.id)) {
       this.artifactRequests.delete(host.id);
@@ -6851,6 +6987,22 @@ export class AppStore {
     this.threads = retained;
     if (this.activeSessionId?.startsWith(hostId + '/')) { this.closeSession(); }
     this.hosts = this.hosts.filter((h) => h.id !== hostId);
+    const nextHostOrder = removeFromSequence(hostId, this.hostOrder);
+    if (nextHostOrder.length !== this.hostOrder.length) {
+      this.hostOrder = nextHostOrder;
+      writeStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.hostOrder, nextHostOrder);
+    }
+    const nextFlatOrder = removePrefixFromSequence(`${hostId}/`, this.homeFlatProjectOrder);
+    if (nextFlatOrder.length !== this.homeFlatProjectOrder.length) {
+      this.homeFlatProjectOrder = nextFlatOrder;
+      writeStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.flatProjectOrder, nextFlatOrder);
+    }
+    const foldKey = homeHostFoldKey(hostId);
+    if (this.homeFolds[foldKey] !== undefined) {
+      this.homeFoldOrder = this.homeFoldOrder.filter((k: string): boolean => k !== foldKey);
+      this.homeFolds = recordDropKey(this.homeFolds, foldKey);
+      writeHomeFolds(this.homeFoldOrder, this.homeFolds);
+    }
     this.sessions = this.sessions.filter((s) => s.hostId !== hostId);
     this.subSessions = this.subSessions.filter((s: SessionSummary): boolean => s.hostId !== hostId);
     this.archivedSessions = this.archivedSessions.filter((s: SessionSummary): boolean => s.hostId !== hostId);

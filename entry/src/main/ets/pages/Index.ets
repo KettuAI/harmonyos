@@ -1760,6 +1760,7 @@ struct Index {
                 isDark: this.isDark(),
                 topSpace: TAB_TOP_BAR_HEIGHT,
                 bottomSpace: this.dockSpace(),
+                scopeHostId: this.store.selectedHostId ?? '',
                 onSelectSession: (sessionId: string): void => this.openSessionInStack(sessionId),
                 onOpenProject: (hostId: string, projectPath: string | null): void => this.openProject(hostId, projectPath),
                 onNewSessionInProject: (hostId: string, projectPath: string | null): void =>
@@ -1767,13 +1768,14 @@ struct Index {
                 onOpenProjectPanel: (hostId: string, projectPath: string, panel: 'files' | 'changes' | 'artifacts'): void =>
                   this.openProjectPanel(hostId, projectPath, panel),
                 onOpenArchived: (hostId: string | null): void => this.openArchived(hostId, null),
+                onOpenHost: (hostId: string): void => this.openHostView(hostId),
                 onAddComputer: (): void => this.store.openPairingSheet(),
                 onOpenBots: (): void => this.openBotsList(),
                 onOpenBot: (hostId: string, botId: string): void => this.openBot(hostId, botId),
                 onOpenBotAction: (hostId: string, botId: string, action: 'new_chat' | 'tasks' | 'settings'): void => {
                   void this.handleHomeBotAction(hostId, botId, action);
                 },
-                onCreateBot: (): void => this.openNewBotPage(),
+                onCreateBot: (hostId: string): void => this.openNewBotPage(hostId),
                 onDockScroll: (delta: number, atTop: boolean): void => this.handleDockScroll(delta, atTop),
                 onScrollStateChange: (scrolled: boolean): void => {
                   if (this.currentTab === 0) this.tabScrolled = scrolled;

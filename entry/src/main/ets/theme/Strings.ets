@@ -553,6 +553,42 @@ export interface KettuStrings {
   hostPromptSuggestionsSub: string;
   hostCloudOffBadge: string;
   hostCloudOffNote: string;
+  // 首页多机器分组、展示配置菜单与双模式自定义拖拽排序
+  homeLayoutByComputer: string;
+  homeLayoutFlatList: string;
+  homeSortBy: string;
+  homeSortCustom: string;
+  homeSortRecentActivity: string;
+  homeSortRecentShort: string;
+  homeSortName: string;
+  homeShowEmptyProjects: string;
+  homeCollapseAll: string;
+  homeExpandAll: string;
+  homeEmptyHiddenPill: string;
+  homeCollapseHost: string;
+  homeExpandHost: string;
+  homeShowOnlyHost: string;
+  homeComputerSettings: string;
+  homeWaitingCount: string;
+  homeRunningCount: string;
+  homeUpdateNeeded: string;
+  homeUpdating: string;
+  homeHeaderRelay: string;
+  homeHeaderOfflineSince: string;
+  homeNoProjectsYet: string;
+  homeEmptyProjectsOne: string;
+  homeEmptyProjectsMany: string;
+  homeShowAction: string;
+  homeProjectCountOne: string;
+  homeProjectCountMany: string;
+  homeSyncedWithDesktop: string;
+  homeOrderTabProjects: string;
+  homeOrderTabComputers: string;
+  homeComputersOrderNote: string;
+  homeFlatOrderNote: string;
+  homeDoubleTapExpand: string;
+  homeDoubleTapCollapse: string;
+  homeProjectOptions: string;
 }
 
 const EN_STRINGS: KettuStrings = {
@@ -1089,6 +1125,41 @@ const EN_STRINGS: KettuStrings = {
   hostPromptSuggestionsSub: 'Suggest a likely follow-up in the empty composer after a turn.',
   hostCloudOffBadge: 'Cloud off',
   hostCloudOffNote: 'Kettu Cloud is turned off on this computer. Reports save locally and cloud sharing is disabled.',
+  homeLayoutByComputer: 'By computer',
+  homeLayoutFlatList: 'Flat list',
+  homeSortBy: 'Sort by',
+  homeSortCustom: 'Custom',
+  homeSortRecentActivity: 'Recent activity',
+  homeSortRecentShort: 'Recent',
+  homeSortName: 'Name',
+  homeShowEmptyProjects: 'Show empty projects',
+  homeCollapseAll: 'Collapse all',
+  homeExpandAll: 'Expand all',
+  homeEmptyHiddenPill: '{n} empty hidden',
+  homeCollapseHost: 'Collapse {host}',
+  homeExpandHost: 'Expand {host}',
+  homeShowOnlyHost: 'Show only {host}',
+  homeComputerSettings: 'Computer settings',
+  homeWaitingCount: '{n} waiting',
+  homeRunningCount: '{n} running',
+  homeUpdateNeeded: 'Update needed',
+  homeUpdating: 'Updating…',
+  homeHeaderRelay: 'Relay',
+  homeHeaderOfflineSince: 'Offline · {when}',
+  homeNoProjectsYet: 'No projects yet',
+  homeEmptyProjectsOne: '1 project with no sessions',
+  homeEmptyProjectsMany: '{n} projects with no sessions',
+  homeShowAction: 'Show',
+  homeProjectCountOne: '1 project',
+  homeProjectCountMany: '{n} projects',
+  homeSyncedWithDesktop: 'Synced with desktop',
+  homeOrderTabProjects: 'Projects',
+  homeOrderTabComputers: 'Computers',
+  homeComputersOrderNote: 'Applies to Home and the computer switcher on this device. Offline computers can still be reordered.',
+  homeFlatOrderNote: 'Flat order is saved on this device across computers, without changing desktop project order.',
+  homeDoubleTapExpand: 'Double-tap to expand',
+  homeDoubleTapCollapse: 'Double-tap to collapse',
+  homeProjectOptions: 'Project options',
 };
 
 const ZH_STRINGS: KettuStrings = {
@@ -1622,6 +1693,41 @@ const ZH_STRINGS: KettuStrings = {
   hostPromptSuggestionsSub: '每轮结束后，在空输入框里给出可能要发的下一条消息。',
   hostCloudOffBadge: '云服务已关闭',
   hostCloudOffNote: '这台电脑关闭了 Kettu 云服务：问题报告仅保存在本地，不启用云端分享。',
+  homeLayoutByComputer: '按电脑分组',
+  homeLayoutFlatList: '平铺列表',
+  homeSortBy: '排序方式',
+  homeSortCustom: '自定义',
+  homeSortRecentActivity: '最近活跃',
+  homeSortRecentShort: '最近',
+  homeSortName: '名称',
+  homeShowEmptyProjects: '显示空项目',
+  homeCollapseAll: '全部折叠',
+  homeExpandAll: '全部展开',
+  homeEmptyHiddenPill: '已隐藏 {n} 个空项目',
+  homeCollapseHost: '折叠 {host}',
+  homeExpandHost: '展开 {host}',
+  homeShowOnlyHost: '仅显示 {host}',
+  homeComputerSettings: '电脑设置',
+  homeWaitingCount: '{n} 项待处理',
+  homeRunningCount: '{n} 运行中',
+  homeUpdateNeeded: '需要更新',
+  homeUpdating: '正在更新…',
+  homeHeaderRelay: '中继',
+  homeHeaderOfflineSince: '离线 · {when}',
+  homeNoProjectsYet: '暂无项目',
+  homeEmptyProjectsOne: '1 个项目暂无会话',
+  homeEmptyProjectsMany: '{n} 个项目暂无会话',
+  homeShowAction: '显示',
+  homeProjectCountOne: '1 个项目',
+  homeProjectCountMany: '{n} 个项目',
+  homeSyncedWithDesktop: '与桌面同步',
+  homeOrderTabProjects: '项目',
+  homeOrderTabComputers: '电脑',
+  homeComputersOrderNote: '应用于此设备的首页与电脑切换器。离线的电脑同样可以调整顺序。',
+  homeFlatOrderNote: '平铺顺序仅保存在此设备上，支持跨电脑排列，不会改动各电脑桌面端的项目顺序。',
+  homeDoubleTapExpand: '轻点两下以展开',
+  homeDoubleTapCollapse: '轻点两下以折叠',
+  homeProjectOptions: '项目选项',
 };
 
 export function stringsFor(lang: AppLanguage): KettuStrings {

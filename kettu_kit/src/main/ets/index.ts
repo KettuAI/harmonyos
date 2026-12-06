@@ -58,6 +58,7 @@ export * from './model/PairingRequestQueue';
 export * from './model/ConnectionUiModel';
 export * from './model/ProjectIcon';
 export * from './model/ProjectSessionOrder';
+export * from './model/HomeDisplay';
 export * from './model/ArchivedSessionsModel';
 export * from './model/DustSimulation';
 export * from './model/ExternalNavigationPlan';
