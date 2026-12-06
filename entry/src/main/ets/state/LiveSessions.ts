@@ -5191,8 +5191,10 @@ export class LiveSessions {
   private mapSummary(raw: WireObject): SessionSummary {
     const id = identifier(raw.id);
     const agentId = identifier(raw.agentId);
+    const scratch = raw.scratch === true ? true : undefined;
     const projectPath = text(raw.projectPath);
-    const projectName = projectPath.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || '';
+    // 无项目（scratch）会话不从内部临时目录派生项目名，避免把 scratch-YYYY-MM-DD-xxx 临时目录展示为项目名或会话标题。
+    const projectName = scratch === true ? '' : (projectPath.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || '');
     const pendingRequestCount = number(raw.permissionCount);
     const status = text(raw.status);
     const validStatus: SessionStatus | undefined =
@@ -5222,7 +5224,6 @@ export class LiveSessions {
     const createdAt = optionalNumber(raw.createdAt);
     const archivedAt = optionalNumber(raw.archivedAt);
     const pinnedAt = optionalNumber(raw.pinnedAt);
-    const scratch = raw.scratch === true ? true : undefined;
     const rawAttention = text(raw.attention);
     const attention = rawAttention === 'none' || rawAttention === 'permission' || rawAttention === 'unread' || rawAttention === 'error'
       ? rawAttention : undefined;

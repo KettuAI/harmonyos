@@ -863,3 +863,30 @@ test('decodes HM-2 project RPCs, projects.changed, archivedSessions, import, req
   assert.equal(rwRes.runningWork[0].subagents.length, 2);
   assert.equal(rwRes.runningWork[0].commands[0], 'npm test');
 });
+
+test('scratch sessions clear derived projectName on Windows paths while named projects keep basename', () => {
+  const client = new LiveSessions('host-win', 'Windows PC');
+  const update = response(client, client.listSessions(), [
+    summary({
+      id: 'scratch-win',
+      agentId: 'codex',
+      projectPath: 'C:\\Users\\feng\\AppData\\Roaming\\Kettu\\scratch\\scratch-2026-12-06-a3f9c2',
+      scratch: true,
+      title: null,
+    }),
+    summary({
+      id: 'named-win',
+      agentId: 'codex',
+      projectPath: 'C:\\Users\\feng\\DevProjects\\KettuAI\\',
+      scratch: false,
+      title: 'Fix bug',
+    }),
+  ]);
+  const scratchSession = update.sessions.find(item => item.id === 'scratch-win');
+  const namedSession = update.sessions.find(item => item.id === 'named-win');
+  assert.equal(scratchSession.scratch, true);
+  assert.equal(scratchSession.projectName, '');
+  assert.equal(scratchSession.title, 'codex');
+  assert.equal(namedSession.scratch, undefined);
+  assert.equal(namedSession.projectName, 'KettuAI');
+});

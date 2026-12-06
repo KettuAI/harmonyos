@@ -1090,14 +1090,15 @@ export struct ComposerBar {
             });
             Row({ space: 6 }) {
               ProjectIconMark({
-                icon: this.session.scratch === true ? undefined : this.projectIcon,
+                icon: this.session.scratch === true || this.session.projectName.length === 0 ? undefined : this.projectIcon,
                 markSize: 15,
-                fallbackKind: this.session.scratch === true ? 'dashed' : 'folder',
-                repo: this.projectRepo,
+                fallbackKind: this.session.scratch === true || this.session.projectName.length === 0 ? 'dashed' : 'folder',
+                repo: this.session.scratch === true ? false : this.projectRepo,
                 defaultIconTint: this.palette.ink3,
                 palette: this.palette,
               });
-              Text(this.session.projectName)
+              Text(this.session.scratch === true || this.session.projectName.length === 0
+                ? this.strings.homeNoProject : this.session.projectName)
                 .fontSize(scaledFont(12.5, this.textSizeIndex))
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.ink2)

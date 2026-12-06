@@ -469,7 +469,7 @@ export struct OverviewPage {
             defaultIconTint: this.palette.ink3,
             palette: this.palette,
           });
-          Text(`${item.session.projectName.length > 0 ? item.session.projectName : this.strings.homeNoProject} · ${item.session.agentName}`)
+          Text(`${item.session.scratch !== true && item.session.projectName.length > 0 ? item.session.projectName : this.strings.homeNoProject} · ${item.session.agentName}`)
             .fontSize(scaledFont(13.5, this.textStep()))
             .fontColor(this.palette.ink3)
             .maxLines(1)

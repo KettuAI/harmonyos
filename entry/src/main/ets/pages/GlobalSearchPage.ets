@@ -149,7 +149,7 @@ export struct GlobalSearchPage {
     for (const s of this.store.sessions) {
       if (this.store.selectedHostId !== null && s.hostId !== this.store.selectedHostId) continue;
       this.byId.set(s.id, s);
-      if (s.projectPath) {
+      if (s.projectPath && s.scratch !== true) {
         const key = s.hostId + '\n' + s.projectPath;
         if (!unique.has(key)) unique.set(key, { key, name: s.projectName, path: s.projectPath, host: s.hostId });
       }
@@ -269,7 +269,10 @@ export struct GlobalSearchPage {
           Text((hit && hit.matches > 1 ? String(hit.matches) + this.word(' 条消息 · ', ' messages · ') : '') + this.date(s.updatedAt))
             .fontSize(12).fontColor(this.palette.ink3);
         }.width('100%');
-        this.Marked(hit ? sanitizeSessionText(hit.snippet) : [s.projectName, s.branch].filter((v: string | undefined) => !!v).join('  ·  '),
+        this.Marked(hit ? sanitizeSessionText(hit.snippet) : [
+          s.scratch === true || s.projectName.length === 0 ? this.strings.homeNoProject : s.projectName,
+          s.branch,
+        ].filter((v: string | undefined) => !!v).join('  ·  '),
           13, this.palette.ink3);
       }.layoutWeight(1).alignItems(HorizontalAlign.Start);
     }.width('100%').padding({ top: 8, bottom: 8 }).accessibilityGroup(true)
@@ -294,7 +297,8 @@ export struct GlobalSearchPage {
             ink: this.palette.ink, bubbleSize: 25 });
           Text(s.title).fontSize(scaledFont(15.5, this.store.textSizeIndex)).fontColor(this.palette.ink)
             .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
-          Text(s.projectName).fontSize(13).fontColor(this.palette.ink3).constraintSize({ maxWidth: '30%' })
+          Text(s.scratch === true || s.projectName.length === 0 ? this.strings.homeNoProject : s.projectName)
+            .fontSize(13).fontColor(this.palette.ink3).constraintSize({ maxWidth: '30%' })
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
         }.width('100%').constraintSize({ minHeight: 44 }).accessibilityGroup(true).onClick(() => this.onSession(s.id, ''));
       }, (s: SessionSummary) => JSON.stringify([s.id, s.title, s.projectName, s.agentId]));
