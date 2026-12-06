@@ -5,6 +5,9 @@ import type { HomeNode } from './HomeTree';
 import type { HomeProjectRowModel } from './ProjectSessionOrder';
 import { buildHomeProjectsForHost } from './ProjectSessionOrder';
 
+/** 首页项目区域的展示模式：两层项目列表（默认）或桌面同款展开树。 */
+export type HomeProjectStyle = 'drilldown' | 'tree';
+
 /** 首页项目区域的展示布局偏好（多台电脑且范围为「全部」时生效）。 */
 export type HomeProjectLayout = 'computer' | 'flat';
 
@@ -14,6 +17,7 @@ export type HomeProjectSort = 'custom' | 'recent' | 'name';
 /** 首页展示偏好在本地存储中的持久化键集合（与 iOS / Android 保持三端一致）。 */
 export interface HomeDisplayStorageKeySet {
   readonly hostOrder: string;
+  readonly projectStyle: string;
   readonly projectLayout: string;
   readonly projectSort: string;
   readonly showEmptyProjects: string;
@@ -23,11 +27,17 @@ export interface HomeDisplayStorageKeySet {
 /** 首页展示偏好的标准持久化键常量。 */
 export const HOME_DISPLAY_STORAGE_KEYS: HomeDisplayStorageKeySet = {
   hostOrder: 'homeHostOrder',
+  projectStyle: 'homeProjectStyle',
   projectLayout: 'homeProjectLayout',
   projectSort: 'homeProjectSort',
   showEmptyProjects: 'homeShowEmptyProjects',
   flatProjectOrder: 'homeFlatProjectOrder',
 };
+
+/** 解析持久化首页项目展示模式字符串，非法值安全回退为两层项目列表。 */
+export function parseHomeProjectStyle(raw: string): HomeProjectStyle {
+  return raw === 'tree' ? 'tree' : 'drilldown';
+}
 
 /** 解析持久化布局偏好字符串，非法值安全回退为按电脑分组。 */
 export function parseHomeProjectLayout(raw: string): HomeProjectLayout {
@@ -44,6 +54,100 @@ export function parseHomeProjectSort(raw: string): HomeProjectSort {
 /** 生成主机分组在 `homeFolds` 中的持久化键，避免与会话/任务 ID 冲突。 */
 export function homeHostFoldKey(hostId: string): string {
   return `host:${hostId}`;
+}
+
+/** 生成首页展开树单个项目在 `homeFolds` 中的持久化键（无项目固定为 `:none`）。 */
+export function homeProjectFoldKey(hostId: string, projectPath: string | null): string {
+  return `project:${hostId}/${projectPath ?? ':none'}`;
+}
+
+/** 首页展开树项目默认展开判定使用的轻量元数据描述符。 */
+export interface HomeTreeProjectMeta {
+  /** 折叠键（即 `homeProjectFoldKey(hostId, projectPath)`）。 */
+  id: string;
+  /** 是否为空项目（0 个会话或任务）。 */
+  isEmpty: boolean;
+  /** 是否存在待审批（waiting）或运行中（running）会话/任务。 */
+  hasActiveAttention: boolean;
+}
+
+/** 首页展开树无活跃项时，默认自动展开的前 N 个非空项目数。 */
+export const HOME_TREE_DEFAULT_OPEN_IDLE_COUNT: number = 2;
+
+/** 首页展开树每个项目默认展示的根会话条数上限（与桌面端 ROWS_SHOWN = 5 保持一致）。 */
+export const HOME_TREE_ROWS_SHOWN: number = 5;
+
+/** 从项目行模型提取供展开树默认展开判定使用的元数据。 */
+export function homeTreeProjectMeta(row: HomeProjectRowModel): HomeTreeProjectMeta {
+  const projectPath: string | null = row.project !== undefined ? row.project.path : null;
+  return {
+    id: homeProjectFoldKey(row.hostId, projectPath),
+    isEmpty: row.nodes.length === 0,
+    hasActiveAttention: row.line.kind === 'waiting' || row.line.kind === 'running',
+  };
+}
+
+/**
+ * 判定首页展开树中各可见项目的有效展开态（key 为 `meta.id`）：
+ * - 空项目恒为 `false`；
+ * - 若 `savedFolds` 中已有显式值则以用户选择为准；
+ * - 否则若存在任意非空项目有 `hasActiveAttention`（waiting 或 running），仅默认展开这些有活跃状态的项目；
+ * - 若全局均无活跃状态，则默认展开前 2 个非空项目，其余折叠。
+ */
+export function resolveHomeTreeOpenStates(
+  projects: ReadonlyArray<HomeTreeProjectMeta>,
+  savedFolds: Record<string, boolean>,
+): Record<string, boolean> {
+  let anyActive = false;
+  for (let i = 0; i < projects.length; i++) {
+    const p = projects[i];
+    if (!p.isEmpty && p.hasActiveAttention) {
+      anyActive = true;
+      break;
+    }
+  }
+  const result: Record<string, boolean> = {};
+  let nonEmptyIndex = 0;
+  for (let i = 0; i < projects.length; i++) {
+    const p = projects[i];
+    if (p.isEmpty) {
+      result[p.id] = false;
+      continue;
+    }
+    const saved = savedFolds[p.id];
+    if (saved !== undefined) {
+      result[p.id] = saved;
+    } else if (anyActive) {
+      result[p.id] = p.hasActiveAttention;
+    } else {
+      result[p.id] = nonEmptyIndex < HOME_TREE_DEFAULT_OPEN_IDLE_COUNT;
+    }
+    nonEmptyIndex++;
+  }
+  return result;
+}
+
+/**
+ * 首页展开树子会话截断保活函数（复用桌面 `ROWS_SHOWN = 5`）：
+ * - 总数 `<= maxShown` 时返回全部浅拷贝；
+ * - 否则保留索引 `< maxShown` 以及任何 `keepInSight(item) === true`（waiting 或 running）的项，保持原序。
+ */
+export function limitHomeTreeRows<T>(
+  items: ReadonlyArray<T>,
+  keepInSight: (item: T) => boolean,
+  maxShown: number = HOME_TREE_ROWS_SHOWN,
+): T[] {
+  const limit = maxShown > 0 ? maxShown : 0;
+  if (items.length <= limit) {
+    return items.slice();
+  }
+  const out: T[] = [];
+  for (let i = 0; i < items.length; i++) {
+    if (i < limit || keepInSight(items[i])) {
+      out.push(items[i]);
+    }
+  }
+  return out;
 }
 
 interface IndexedItem<T> {

@@ -7,6 +7,7 @@ import type {
   HomeProjectLayout,
   HomeProjectRowModel,
   HomeProjectSort,
+  HomeProjectStyle,
   HostSignal,
   HostSummary,
 } from '@kettu/kit';
@@ -99,13 +100,17 @@ export struct HomeProjectsSectionBar {
   @Prop editing: boolean = false;
   @Prop hiddenEmptyCount: number = 0;
   @Prop allCollapsed: boolean = false;
+  @Prop hasExpandableProjects: boolean = false;
+  @Prop allProjectsCollapsed: boolean = false;
   @Prop hosts: HostSummary[] = [];
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
+  onSelectStyle: (style: HomeProjectStyle) => void = () => {};
   onSelectLayout: (layout: HomeProjectLayout) => void = () => {};
   onSelectSort: (sort: HomeProjectSort) => void = () => {};
   onToggleShowEmpty: () => void = () => {};
   onToggleCollapseAll: () => void = () => {};
+  onToggleCollapseAllProjects: () => void = () => {};
   onEnterEditOrder: () => void = () => {};
   onDoneEditing: () => void = () => {};
   onOpenArchived: (hostId: string | null) => void = () => {};
@@ -123,20 +128,20 @@ export struct HomeProjectsSectionBar {
   @Builder
   private SortSubMenu() {
     Menu() {
-      MenuItem({
-        content: this.strings.homeSortCustom,
-        labelInfo: this.store.homeProjectSort === 'custom' ? '✓' : '',
-      })
+      MenuItem({ content: this.strings.homeSortCustom })
+        .selected(this.store.homeProjectSort === 'custom')
+        .selectIcon(true)
+        .contentFontColor(this.palette.ink)
         .onClick((): void => this.onSelectSort('custom'));
-      MenuItem({
-        content: this.strings.homeSortRecentActivity,
-        labelInfo: this.store.homeProjectSort === 'recent' ? '✓' : '',
-      })
+      MenuItem({ content: this.strings.homeSortRecentActivity })
+        .selected(this.store.homeProjectSort === 'recent')
+        .selectIcon(true)
+        .contentFontColor(this.palette.ink)
         .onClick((): void => this.onSelectSort('recent'));
-      MenuItem({
-        content: this.strings.homeSortName,
-        labelInfo: this.store.homeProjectSort === 'name' ? '✓' : '',
-      })
+      MenuItem({ content: this.strings.homeSortName })
+        .selected(this.store.homeProjectSort === 'name')
+        .selectIcon(true)
+        .contentFontColor(this.palette.ink)
         .onClick((): void => this.onSelectSort('name'));
     }
   }
@@ -146,6 +151,7 @@ export struct HomeProjectsSectionBar {
     Menu() {
       ForEach(this.hosts, (host: HostSummary) => {
         MenuItem({ content: host.name })
+          .contentFontColor(this.palette.ink)
           .onClick((): void => this.onOpenArchived(host.id));
       }, (host: HostSummary): string => host.id);
     }
@@ -154,58 +160,85 @@ export struct HomeProjectsSectionBar {
   @Builder
   private DisplayOptionsMenu() {
     Menu() {
-      // 分节 1：布局切换（仅多台电脑且范围为 All 时展示）
+      // 分节 1：展示模式切换（单机与多机均常驻显示：两层项目列表 ↔ 桌面同款展开树）
+      MenuItemGroup() {
+        MenuItem({ content: this.strings.homeStyleProjectList })
+          .selected(this.store.homeProjectStyle === 'drilldown')
+          .selectIcon(true)
+          .contentFontColor(this.palette.ink)
+          .onClick((): void => this.onSelectStyle('drilldown'));
+        MenuItem({ content: this.strings.homeStyleExpandableTree })
+          .selected(this.store.homeProjectStyle === 'tree')
+          .selectIcon(true)
+          .contentFontColor(this.palette.ink)
+          .onClick((): void => this.onSelectStyle('tree'));
+      }
+
+      // 分节 2：布局切换（仅多台电脑且范围为 All 时展示，与展示模式正交生效）
       if (this.several) {
         MenuItemGroup() {
-          MenuItem({
-            content: this.strings.homeLayoutByComputer,
-            labelInfo: this.store.homeProjectLayout === 'computer' ? '✓' : '',
-          })
+          MenuItem({ content: this.strings.homeLayoutByComputer })
+            .selected(this.store.homeProjectLayout === 'computer')
+            .selectIcon(true)
+            .contentFontColor(this.palette.ink)
             .onClick((): void => this.onSelectLayout('computer'));
-          MenuItem({
-            content: this.strings.homeLayoutFlatList,
-            labelInfo: this.store.homeProjectLayout === 'flat' ? '✓' : '',
-          })
+          MenuItem({ content: this.strings.homeLayoutFlatList })
+            .selected(this.store.homeProjectLayout === 'flat')
+            .selectIcon(true)
+            .contentFontColor(this.palette.ink)
             .onClick((): void => this.onSelectLayout('flat'));
         }
       }
 
-      // 分节 2：排序方式、空项目显示开关、全部折叠/展开
+      // 分节 3：排序方式、空项目显示开关、批量折叠/展开
       MenuItemGroup() {
         MenuItem({
           content: this.strings.homeSortBy,
           labelInfo: `${this.sortSubtitle()} ›`,
           builder: (): void => { this.SortSubMenu(); },
-        });
-
-        MenuItem({
-          content: this.strings.homeShowEmptyProjects,
-          labelInfo: this.store.homeShowEmptyProjects ? '✓' : '',
         })
+          .contentFontColor(this.palette.ink);
+
+        MenuItem({ content: this.strings.homeShowEmptyProjects })
+          .selected(this.store.homeShowEmptyProjects)
+          .selectIcon(true)
+          .contentFontColor(this.palette.ink)
           .onClick((): void => this.onToggleShowEmpty());
 
-        if (this.grouped && this.hosts.length > 1) {
+        if (this.store.homeProjectStyle === 'tree' && this.hasExpandableProjects) {
+          MenuItem({
+            content: this.allProjectsCollapsed
+              ? this.strings.homeExpandAllProjects
+              : this.strings.homeCollapseAllProjects,
+          })
+            .contentFontColor(this.palette.ink)
+            .onClick((): void => this.onToggleCollapseAllProjects());
+        } else if (this.store.homeProjectStyle === 'drilldown' && this.grouped && this.hosts.length > 1) {
           MenuItem({
             content: this.allCollapsed ? this.strings.homeExpandAll : this.strings.homeCollapseAll,
           })
+            .contentFontColor(this.palette.ink)
             .onClick((): void => this.onToggleCollapseAll());
         }
       }
 
-      // 分节 3：编辑排序与已归档会话
+      // 分节 4：编辑排序与已归档会话
       MenuItemGroup() {
         MenuItem({ content: projectStrings(this.lang()).editOrder })
+          .contentFontColor(this.palette.ink)
           .onClick((): void => this.onEnterEditOrder());
 
         if (this.hosts.length === 1) {
           MenuItem({ content: projectStrings(this.lang()).archivedSessions })
+            .contentFontColor(this.palette.ink)
             .onClick((): void => this.onOpenArchived(this.hosts[0].id));
         } else if (this.hosts.length > 1) {
           MenuItem({
             content: projectStrings(this.lang()).archivedSessions,
             labelInfo: '›',
             builder: (): void => { this.ArchivedHostsSubMenu(); },
-          });
+          })
+            .contentFontColor(this.palette.ink);
         }
       }
     }

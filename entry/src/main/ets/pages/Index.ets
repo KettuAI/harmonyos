@@ -727,7 +727,24 @@ struct Index {
       projectKnown: summary.projectPath.length > 0 && this.store.projectFor(summary.hostId, summary.projectPath) !== undefined,
       botKnown: summary.bot?.botId !== undefined && this.store.bots.some((b): boolean => b.id === summary.bot?.botId),
     } : undefined;
-    const action = planExternalSession(tab, stacks, hostId, fullSessionId, ctx);
+    const action = planExternalSession(
+      tab,
+      stacks,
+      hostId,
+      fullSessionId,
+      ctx,
+      false,
+      this.store.homeProjectStyle,
+    );
+    // 展开树模式下外部进入普通项目或无项目会话时，自动展开对应项目以便返回首页即可定位。
+    if (this.store.homeProjectStyle === 'tree' && summary !== undefined) {
+      const origin = summary.origin ?? 'user';
+      if (origin === 'user' || origin === 'subagent' || origin === 'task') {
+        const targetPath: string | null =
+          summary.scratch === true || summary.projectPath.length === 0 ? null : summary.projectPath;
+        this.store.ensureHomeProjectExpanded(summary.hostId, targetPath);
+      }
+    }
     if (action.kind === 'replace') {
       this.applyExternalRoutes(action.stack, fullSessionId, entryId);
     }
@@ -743,6 +760,10 @@ struct Index {
       return;
     }
     if (item.kind === 'task' && item.task !== undefined) {
+      if (this.store.homeProjectStyle === 'tree') {
+        const taskPath: string | null = item.task.projectPath.length > 0 ? item.task.projectPath : null;
+        this.store.ensureHomeProjectExpanded(item.hostId, taskPath);
+      }
       this.openTask(item.hostId, item.task.id);
       return;
     }
@@ -1762,6 +1783,7 @@ struct Index {
                 bottomSpace: this.dockSpace(),
                 scopeHostId: this.store.selectedHostId ?? '',
                 onSelectSession: (sessionId: string): void => this.openSessionInStack(sessionId),
+                onOpenTask: (hostId: string, taskId: string): void => this.openTask(hostId, taskId),
                 onOpenProject: (hostId: string, projectPath: string | null): void => this.openProject(hostId, projectPath),
                 onNewSessionInProject: (hostId: string, projectPath: string | null): void =>
                   this.openNewSession(hostId, projectPath),

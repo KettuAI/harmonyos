@@ -19,6 +19,8 @@ export const APPEARANCE_KEY_RUNNING_SEND_MODE: string = 'runningSendMode';
 export const APPEARANCE_KEY_STAR_RECORD: string = 'githubStar';
 export const APPEARANCE_KEY_HOST_FILTER: string = 'hostFilter';
 export const APPEARANCE_KEY_HOME_BOT_ORDER: string = 'homeBotOrder';
+/** 首页项目展示模式持久化键（`drilldown` 两层项目列表 / `tree` 桌面同款展开树）。 */
+export const APPEARANCE_KEY_HOME_PROJECT_STYLE: string = 'homeProjectStyle';
 
 export interface AppearancePreferences {
   theme: string;

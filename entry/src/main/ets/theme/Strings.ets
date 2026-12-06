@@ -554,6 +554,8 @@ export interface KettuStrings {
   hostCloudOffBadge: string;
   hostCloudOffNote: string;
   // 首页多机器分组、展示配置菜单与双模式自定义拖拽排序
+  homeStyleProjectList: string;
+  homeStyleExpandableTree: string;
   homeLayoutByComputer: string;
   homeLayoutFlatList: string;
   homeSortBy: string;
@@ -564,6 +566,18 @@ export interface KettuStrings {
   homeShowEmptyProjects: string;
   homeCollapseAll: string;
   homeExpandAll: string;
+  homeCollapseAllProjects: string;
+  homeExpandAllProjects: string;
+  homeTreeOpenProject: string;
+  homeTreeAllCount: string;
+  homeTreeEmpty: string;
+  homeTreeWaiting: string;
+  homeTreeLimit: string;
+  homeTreeFailed: string;
+  homeSessionPin: string;
+  homeSessionUnpin: string;
+  homeSessionMarkUnread: string;
+  homeSessionArchive: string;
   homeEmptyHiddenPill: string;
   homeCollapseHost: string;
   homeExpandHost: string;
@@ -1125,6 +1139,8 @@ const EN_STRINGS: KettuStrings = {
   hostPromptSuggestionsSub: 'Suggest a likely follow-up in the empty composer after a turn.',
   hostCloudOffBadge: 'Cloud off',
   hostCloudOffNote: 'Kettu Cloud is turned off on this computer. Reports save locally and cloud sharing is disabled.',
+  homeStyleProjectList: 'Project list',
+  homeStyleExpandableTree: 'Expandable tree',
   homeLayoutByComputer: 'By computer',
   homeLayoutFlatList: 'Flat list',
   homeSortBy: 'Sort by',
@@ -1135,6 +1151,18 @@ const EN_STRINGS: KettuStrings = {
   homeShowEmptyProjects: 'Show empty projects',
   homeCollapseAll: 'Collapse all',
   homeExpandAll: 'Expand all',
+  homeCollapseAllProjects: 'Collapse all projects',
+  homeExpandAllProjects: 'Expand all projects',
+  homeTreeOpenProject: 'Open project',
+  homeTreeAllCount: 'All {n}',
+  homeTreeEmpty: 'Empty',
+  homeTreeWaiting: 'Waiting',
+  homeTreeLimit: 'Limit',
+  homeTreeFailed: 'Failed',
+  homeSessionPin: 'Pin',
+  homeSessionUnpin: 'Unpin',
+  homeSessionMarkUnread: 'Mark as unread',
+  homeSessionArchive: 'Archive',
   homeEmptyHiddenPill: '{n} empty hidden',
   homeCollapseHost: 'Collapse {host}',
   homeExpandHost: 'Expand {host}',
@@ -1693,6 +1721,8 @@ const ZH_STRINGS: KettuStrings = {
   hostPromptSuggestionsSub: '每轮结束后，在空输入框里给出可能要发的下一条消息。',
   hostCloudOffBadge: '云服务已关闭',
   hostCloudOffNote: '这台电脑关闭了 Kettu 云服务：问题报告仅保存在本地，不启用云端分享。',
+  homeStyleProjectList: '项目列表',
+  homeStyleExpandableTree: '展开树',
   homeLayoutByComputer: '按电脑分组',
   homeLayoutFlatList: '平铺列表',
   homeSortBy: '排序方式',
@@ -1703,6 +1733,18 @@ const ZH_STRINGS: KettuStrings = {
   homeShowEmptyProjects: '显示空项目',
   homeCollapseAll: '全部折叠',
   homeExpandAll: '全部展开',
+  homeCollapseAllProjects: '折叠全部项目',
+  homeExpandAllProjects: '展开全部项目',
+  homeTreeOpenProject: '打开项目',
+  homeTreeAllCount: '全部 {n}',
+  homeTreeEmpty: '空',
+  homeTreeWaiting: '待处理',
+  homeTreeLimit: '限额',
+  homeTreeFailed: '失败',
+  homeSessionPin: '置顶',
+  homeSessionUnpin: '取消置顶',
+  homeSessionMarkUnread: '标为未读',
+  homeSessionArchive: '归档',
   homeEmptyHiddenPill: '已隐藏 {n} 个空项目',
   homeCollapseHost: '折叠 {host}',
   homeExpandHost: '展开 {host}',

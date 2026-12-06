@@ -2,6 +2,7 @@
 // ported 1:1 from Kettu for iOS ExternalNavigationPlan.swift.
 
 import type { SessionOrigin } from './DomainModels';
+import type { HomeProjectStyle } from './HomeDisplay';
 
 export type ExternalNavTab = 'sessions' | 'artifacts' | 'routines' | 'usage';
 
@@ -77,6 +78,7 @@ function desiredSessionTarget(
   sessionId: string,
   context: ExternalSessionContext | undefined,
   hintRoutine: boolean,
+  projectStyle: HomeProjectStyle = 'drilldown',
 ): DesiredTarget {
   if (context === undefined) {
     if (hintRoutine) {
@@ -148,7 +150,7 @@ function desiredSessionTarget(
   if (context.origin === 'task') {
     const leaf: ExternalNavRoute = { kind: 'session', hostId, sessionId };
     const parents: ExternalNavRoute[] = [];
-    if (!scratch && projectPath.length > 0 && projectKnown) {
+    if (projectStyle !== 'tree' && !scratch && projectPath.length > 0 && projectKnown) {
       parents.push({ kind: 'project', hostId, path: projectPath });
     }
     if (context.taskId !== undefined && context.taskId.length > 0) {
@@ -158,6 +160,10 @@ function desiredSessionTarget(
   }
 
   const leaf: ExternalNavRoute = { kind: 'session', hostId, sessionId };
+  // 展开树模式下首页直接展示项目下的会话，外部进入普通项目或无项目会话时不再插入 ProjectPage。
+  if (projectStyle === 'tree') {
+    return { tab: 'sessions', parents: [], leaf, needsBackfill: false };
+  }
   if (scratch) {
     return {
       tab: 'sessions',
@@ -209,8 +215,9 @@ export function planExternalSession(
   sessionId: string,
   context: ExternalSessionContext | undefined,
   hintRoutine: boolean = false,
+  projectStyle: HomeProjectStyle = 'drilldown',
 ): ExternalNavigationAction {
-  const target = desiredSessionTarget(hostId, sessionId, context, hintRoutine);
+  const target = desiredSessionTarget(hostId, sessionId, context, hintRoutine, projectStyle);
   const currentStack = currentStacks[currentTab] ?? [];
   const top = currentStack.length > 0 ? currentStack[currentStack.length - 1] : undefined;
 
@@ -263,6 +270,7 @@ export function planExternalTask(
   taskId: string,
   projectPath: string | undefined,
   projectKnown: boolean,
+  projectStyle: HomeProjectStyle = 'drilldown',
 ): ExternalNavigationAction {
   const leaf: ExternalNavRoute = { kind: 'task', hostId, taskId };
   const currentStack = currentStacks[currentTab] ?? [];
@@ -272,7 +280,7 @@ export function planExternalTask(
   }
 
   const parent: ExternalNavRoute | undefined =
-    projectPath !== undefined && projectPath.length > 0 && projectKnown
+    projectStyle !== 'tree' && projectPath !== undefined && projectPath.length > 0 && projectKnown
       ? { kind: 'project', hostId, path: projectPath }
       : undefined;
 
@@ -301,6 +309,7 @@ export function backfillExternalSession(
   tab: ExternalNavTab,
   currentStack: ReadonlyArray<ExternalNavRoute>,
   context: ExternalSessionContext,
+  projectStyle: HomeProjectStyle = 'drilldown',
 ): ExternalNavRoute[] | undefined {
   if (currentStack.length !== 1) return undefined;
   const only = currentStack[0];
@@ -308,7 +317,7 @@ export function backfillExternalSession(
     only.hostId === context.hostId && only.sessionId === context.sessionId;
   if (!matchesLeaf) return undefined;
 
-  const target = desiredSessionTarget(context.hostId, context.sessionId, context, false);
+  const target = desiredSessionTarget(context.hostId, context.sessionId, context, false, projectStyle);
   if (target.tab !== tab || target.parents.length === 0) return undefined;
   return target.parents.concat([only]);
 }

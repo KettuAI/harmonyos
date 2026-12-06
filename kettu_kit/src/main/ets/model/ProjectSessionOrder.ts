@@ -195,6 +195,31 @@ export function groupProjectSessions(
   return groups;
 }
 
+/**
+ * 按与桌面侧边栏 / ProjectPage 一致的规则排序项目下所有根会话与任务：
+ * 置顶项始终在前，其余按项目自身的 `sessionSort` 与 `sessionOrder` 排序，供首页展开树使用。
+ */
+export function orderProjectTreeNodes(
+  nodes: ReadonlyArray<HomeNode>,
+  sort: SessionSort,
+  order: ReadonlyArray<string> | undefined,
+  pinnedSort: SessionSort = 'pin',
+  pinnedOrder: ReadonlyArray<string> | undefined = undefined,
+): HomeNode[] {
+  const pinned: HomeNode[] = [];
+  const rest: HomeNode[] = [];
+  for (let i = 0; i < nodes.length; i++) {
+    if (nodes[i].pinnedAt !== undefined) {
+      pinned.push(nodes[i]);
+    } else {
+      rest.push(nodes[i]);
+    }
+  }
+  const sortedPinned = pinned.length > 0 ? sortProjectNodes(pinned, pinnedSort, pinnedOrder, 'bottom') : [];
+  const sortedRest = rest.length > 0 ? sortProjectNodes(rest, sort, order, 'top') : [];
+  return sortedPinned.concat(sortedRest);
+}
+
 /** Returns true when a HomeNode's title, branch, or any child session matches `query`. */
 export function homeNodeMatchesQuery(node: HomeNode, query: string): boolean {
   const needle = query.trim().toLowerCase();

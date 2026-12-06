@@ -4,10 +4,18 @@
 // 展示配置菜单（M1）以及双模式原生拖拽排序（Projects | Computers 分段与跨机平铺拖拽）。
 
 import {
+  HOME_TREE_ROWS_SHOWN,
   buildHomeGroups,
   buildHomeProjectsForHost,
   buildHomeProjectsSnapshot,
   homeHostFoldKey,
+  homeNodeTitle,
+  homeNodeUnseen,
+  homeProjectFoldKey,
+  homeTreeProjectMeta,
+  limitHomeTreeRows,
+  orderProjectTreeNodes,
+  resolveHomeTreeOpenStates,
 } from '@kettu/kit';
 import type {
   HomeHostProjectGroup,
@@ -15,12 +23,16 @@ import type {
   HomeProjectLayout,
   HomeProjectRowModel,
   HomeProjectSort,
+  HomeProjectStyle,
   HomeProjectsSnapshot,
+  HomeTreeProjectMeta,
   HostSummary,
   Project,
   ProjectIcon,
   RunningWork,
+  SessionSort,
   SessionSummary,
+  TaskSummary,
 } from '@kettu/kit';
 import { accountSession } from '../state/AccountState';
 import type { AppStore } from '../state/AppStore';
@@ -41,9 +53,16 @@ import {
 } from '../components/HomeHostGroups';
 import type { HomeOrderTab } from '../components/HomeHostGroups';
 import { HomeProjectEditRow, HomeProjectRow } from '../components/HomeProjects';
+import {
+  HomeTreeProjectFooterRow,
+  HomeTreeProjectRow,
+  HomeTreeSessionRow,
+} from '../components/HomeProjectTree';
+import { homeNodeKey } from '../components/HomeTreeRows';
 import { KettuButton } from '../components/KettuControls';
 import { KettuIcon } from '../components/KettuIcon';
 import { ProjectIconPickerSheet } from '../components/ProjectIconPickerSheet';
+import { rowDustCoordinator } from '../components/RowDustOverlay';
 import { TurnDots } from '../components/TurnDots';
 
 function fmt(template: string, n: number): string {
@@ -98,6 +117,83 @@ interface RemoveProjectTarget {
   runningCount: number;
 }
 
+/**
+ * 首页快照与展开态单帧引用缓存（参考 AppStore.SubIndexCache），
+ * 避免同一轮 build 内重复执行 buildHomeGroups / buildHomeProjectsSnapshot。
+ */
+class HomeSnapshotCache {
+  private hostsRef: HostSummary[] | null = null;
+  private projectsRef: Record<string, Project[]> | null = null;
+  private sessionsRef: SessionSummary[] | null = null;
+  private subSessionsRef: SessionSummary[] | null = null;
+  private tasksRef: TaskSummary[] | null = null;
+  private taskSessionsRef: SessionSummary[] | null = null;
+  private dustSessionsRef: string[] | null = null;
+  private dustTasksRef: string[] | null = null;
+  private selectedHostId: string | null = null;
+  private layout: HomeProjectLayout = 'computer';
+  private sort: HomeProjectSort = 'custom';
+  private showEmpty: boolean = true;
+  private flatOrderRef: string[] | null = null;
+  private cachedSnapshot: HomeProjectsSnapshot | null = null;
+
+  private foldsRef: Record<string, boolean> | null = null;
+  private openMapSnapRef: HomeProjectsSnapshot | null = null;
+  private cachedOpenMap: Record<string, boolean> | null = null;
+
+  getSnapshot(store: AppStore, buildFn: () => HomeProjectsSnapshot): HomeProjectsSnapshot {
+    if (
+      this.cachedSnapshot !== null &&
+      this.hostsRef === store.hosts &&
+      this.projectsRef === store.hostProjectsByHost &&
+      this.sessionsRef === store.sessions &&
+      this.subSessionsRef === store.subSessions &&
+      this.tasksRef === store.tasks &&
+      this.taskSessionsRef === store.taskSessions &&
+      this.dustSessionsRef === store.dustHiddenSessionIds &&
+      this.dustTasksRef === store.dustHiddenTaskIds &&
+      this.selectedHostId === store.selectedHostId &&
+      this.layout === store.homeProjectLayout &&
+      this.sort === store.homeProjectSort &&
+      this.showEmpty === store.homeShowEmptyProjects &&
+      this.flatOrderRef === store.homeFlatProjectOrder
+    ) {
+      return this.cachedSnapshot;
+    }
+    const snap = buildFn();
+    this.hostsRef = store.hosts;
+    this.projectsRef = store.hostProjectsByHost;
+    this.sessionsRef = store.sessions;
+    this.subSessionsRef = store.subSessions;
+    this.tasksRef = store.tasks;
+    this.taskSessionsRef = store.taskSessions;
+    this.dustSessionsRef = store.dustHiddenSessionIds;
+    this.dustTasksRef = store.dustHiddenTaskIds;
+    this.selectedHostId = store.selectedHostId;
+    this.layout = store.homeProjectLayout;
+    this.sort = store.homeProjectSort;
+    this.showEmpty = store.homeShowEmptyProjects;
+    this.flatOrderRef = store.homeFlatProjectOrder;
+    this.cachedSnapshot = snap;
+    return snap;
+  }
+
+  getOpenMap(
+    snap: HomeProjectsSnapshot,
+    folds: Record<string, boolean>,
+    buildFn: () => Record<string, boolean>,
+  ): Record<string, boolean> {
+    if (this.cachedOpenMap !== null && this.openMapSnapRef === snap && this.foldsRef === folds) {
+      return this.cachedOpenMap;
+    }
+    const map = buildFn();
+    this.openMapSnapRef = snap;
+    this.foldsRef = folds;
+    this.cachedOpenMap = map;
+    return map;
+  }
+}
+
 @Component
 export struct HomeSessionsTab {
   @ObjectLink store: AppStore;
@@ -109,6 +205,7 @@ export struct HomeSessionsTab {
   /** 顶栏当前选中的电脑作用域 ID（空串表示 All），变更时自动退出编辑排序态。 */
   @Prop @Watch('onScopeChanged') scopeHostId: string = '';
   onSelectSession: (sessionId: string) => void = () => {};
+  onOpenTask: (hostId: string, taskId: string) => void = () => {};
   onOpenProject: (hostId: string, projectPath: string | null) => void = () => {};
   onNewSessionInProject: (hostId: string, projectPath: string | null) => void = () => {};
   onOpenProjectPanel: (hostId: string, projectPath: string, panel: 'files' | 'changes' | 'artifacts') => void = () => {};
@@ -131,6 +228,7 @@ export struct HomeSessionsTab {
   @State private tick: number = 0;
   private scroller: ListScroller = new ListScroller();
   private tickTimer: number = -1;
+  private snapshotCache: HomeSnapshotCache = new HomeSnapshotCache();
 
   aboutToAppear(): void {
     this.store.refreshPendingAsks();
@@ -176,6 +274,168 @@ export struct HomeSessionsTab {
     return this.isSeveral() && this.store.homeProjectLayout === 'computer';
   }
 
+  /** 当前是否处于展开树浏览态（进入编辑排序时自动临时收起会话并复用原拖拽排序）。 */
+  private isTreeMode(): boolean {
+    return this.store.homeProjectStyle === 'tree' && !this.editingOrder;
+  }
+
+  private projectFoldKeyOf(item: HomeProjectRowModel): string {
+    return homeProjectFoldKey(item.hostId, item.project !== undefined ? item.project.path : null);
+  }
+
+  private resolveTreeOpenMap(snap: HomeProjectsSnapshot): Record<string, boolean> {
+    return this.snapshotCache.getOpenMap(snap, this.store.homeFolds, (): Record<string, boolean> => {
+      const metas: HomeTreeProjectMeta[] = [];
+      for (let i = 0; i < snap.allDisplayedItems.length; i++) {
+        metas.push(homeTreeProjectMeta(snap.allDisplayedItems[i]));
+      }
+      return resolveHomeTreeOpenStates(metas, this.store.homeFolds);
+    });
+  }
+
+  private isTreeItemExpanded(item: HomeProjectRowModel): boolean {
+    if (item.nodes.length === 0) return false;
+    const openMap = this.resolveTreeOpenMap(this.currentSnapshot());
+    return openMap[this.projectFoldKeyOf(item)] === true;
+  }
+
+  /** 返回展开树模式下当前可见且非空的项目行集合（供菜单一键折叠/展开全部项目使用）。 */
+  private visibleExpandableTreeRows(snap: HomeProjectsSnapshot): HomeProjectRowModel[] {
+    const out: HomeProjectRowModel[] = [];
+    if (this.isGrouped()) {
+      for (let i = 0; i < snap.groups.length; i++) {
+        const g = snap.groups[i];
+        if (!this.isHostGroupOpen(g.host.id)) continue;
+        for (let j = 0; j < g.items.length; j++) {
+          if (g.items[j].nodes.length > 0) out.push(g.items[j]);
+        }
+      }
+      if (out.length > 0) return out;
+    }
+    for (let i = 0; i < snap.allDisplayedItems.length; i++) {
+      if (snap.allDisplayedItems[i].nodes.length > 0) {
+        out.push(snap.allDisplayedItems[i]);
+      }
+    }
+    return out;
+  }
+
+  private hasExpandableTreeProjects(): boolean {
+    return this.visibleExpandableTreeRows(this.currentSnapshot()).length > 0;
+  }
+
+  private allTreeProjectsCollapsed(): boolean {
+    const snap = this.currentSnapshot();
+    const rows = this.visibleExpandableTreeRows(snap);
+    if (rows.length === 0) return false;
+    const openMap = this.resolveTreeOpenMap(snap);
+    for (let i = 0; i < rows.length; i++) {
+      if (openMap[this.projectFoldKeyOf(rows[i])] === true) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private toggleTreeProjectFold(item: HomeProjectRowModel): void {
+    if (item.nodes.length === 0) return;
+    const key = this.projectFoldKeyOf(item);
+    const nextOpen = !this.isTreeItemExpanded(item);
+    if (this.store.reduceMotion) {
+      this.store.setHomeNodeFold(key, nextOpen);
+    } else {
+      this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseOut }, (): void => {
+        this.store.setHomeNodeFold(key, nextOpen);
+      });
+    }
+  }
+
+  private toggleCollapseAllTreeProjects(): void {
+    const snap = this.currentSnapshot();
+    const rows = this.visibleExpandableTreeRows(snap);
+    if (rows.length === 0) return;
+    const nextOpen = this.allTreeProjectsCollapsed();
+    const keys: string[] = [];
+    for (let i = 0; i < rows.length; i++) {
+      keys.push(this.projectFoldKeyOf(rows[i]));
+    }
+    if (this.store.reduceMotion) {
+      this.store.setHomeProjectFolds(keys, nextOpen);
+    } else {
+      this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseOut }, (): void => {
+        this.store.setHomeProjectFolds(keys, nextOpen);
+      });
+    }
+  }
+
+  /** 按项目自身排序策略 + 5 条截断保活规则计算展开树下显示的根会话列表。 */
+  private treeVisibleSessionsForProject(item: HomeProjectRowModel): HomeNode[] {
+    if (item.nodes.length === 0) return [];
+    const noProj = this.store.noProjectByHost[item.hostId];
+    const sort: SessionSort = item.project !== undefined
+      ? (item.project.sessionSort ?? 'activity')
+      : (noProj?.sessionSort ?? 'activity');
+    const order: string[] | undefined = item.project !== undefined
+      ? item.project.sessionOrder
+      : noProj?.sessionOrder;
+    const pinnedSort: SessionSort = noProj?.pinnedSessionSort ?? 'pin';
+    const pinnedOrder: string[] | undefined = noProj?.pinnedSessionOrder;
+    const ordered = orderProjectTreeNodes(item.nodes, sort, order, pinnedSort, pinnedOrder);
+    return limitHomeTreeRows(
+      ordered,
+      (n: HomeNode): boolean => n.needsYou || n.running,
+      HOME_TREE_ROWS_SHOWN,
+    );
+  }
+
+  private async togglePinNode(node: HomeNode): Promise<void> {
+    const pinned = node.pinnedAt !== undefined;
+    if (node.kind === 'task' && node.task !== undefined) {
+      await this.store.updateTask(node.hostId, node.task.id, { pinned: !pinned });
+    } else if (node.session !== undefined) {
+      await this.store.pinSession(node.session.id, !pinned);
+    }
+  }
+
+  private async toggleUnreadNode(node: HomeNode): Promise<void> {
+    const unread = homeNodeUnseen(node);
+    if (node.kind === 'task' && node.task !== undefined) {
+      await this.store.updateTask(node.hostId, node.task.id, { unread: !unread });
+    } else if (node.session !== undefined) {
+      await this.store.markSessionUnread(node.session.id, !unread);
+    }
+  }
+
+  private async archiveNode(node: HomeNode): Promise<void> {
+    if (node.kind === 'task' && node.task !== undefined) {
+      await this.store.updateTask(node.hostId, node.task.id, { archived: true });
+    } else if (node.session !== undefined) {
+      await this.store.archiveSession(node.session.id);
+    }
+  }
+
+  private dissolveNode(node: HomeNode): void {
+    const compId = `home-tree-node-${node.id}`;
+    if (node.kind === 'task' && node.task !== undefined) {
+      rowDustCoordinator.dissolveTask(
+        this.getUIContext(),
+        this.store,
+        node.hostId,
+        node.task.id,
+        compId,
+        this.palette.app,
+      );
+    } else if (node.session !== undefined) {
+      rowDustCoordinator.dissolveSession(
+        this.getUIContext(),
+        this.store,
+        node.session.id,
+        compId,
+        this.palette.app,
+      );
+    }
+  }
+
   private allHomeNodes(): HomeNode[] {
     const dustSessions = new Set<string>(this.store.dustHiddenSessionIds);
     const dustTasks = new Set<string>(this.store.dustHiddenTaskIds);
@@ -187,27 +447,29 @@ export struct HomeSessionsTab {
   }
 
   private currentSnapshot(): HomeProjectsSnapshot {
-    const hosts = this.scopedHosts();
-    if (hosts.length === 0) {
-      return {
-        groups: [],
-        flatItems: [],
-        allFlatEditableItems: [],
-        visibleProjectCount: 0,
-        hiddenEmptyCount: 0,
-        allDisplayedItems: [],
-      };
-    }
-    return buildHomeProjectsSnapshot(
-      hosts,
-      this.store.hostProjectsByHost,
-      this.allHomeNodes(),
-      this.isSeveral(),
-      this.store.homeProjectLayout,
-      this.store.homeProjectSort,
-      this.store.homeShowEmptyProjects,
-      this.store.homeFlatProjectOrder,
-    );
+    return this.snapshotCache.getSnapshot(this.store, (): HomeProjectsSnapshot => {
+      const hosts = this.scopedHosts();
+      if (hosts.length === 0) {
+        return {
+          groups: [],
+          flatItems: [],
+          allFlatEditableItems: [],
+          visibleProjectCount: 0,
+          hiddenEmptyCount: 0,
+          allDisplayedItems: [],
+        };
+      }
+      return buildHomeProjectsSnapshot(
+        hosts,
+        this.store.hostProjectsByHost,
+        this.allHomeNodes(),
+        this.isSeveral(),
+        this.store.homeProjectLayout,
+        this.store.homeProjectSort,
+        this.store.homeShowEmptyProjects,
+        this.store.homeFlatProjectOrder,
+      );
+    });
   }
 
   private isHostGroupOpen(hostId: string): boolean {
@@ -260,6 +522,12 @@ export struct HomeSessionsTab {
     }
     this.orderTab = 'projects';
     this.editingOrder = true;
+  }
+
+  private handleSelectStyle(style: HomeProjectStyle): void {
+    this.store.setHomeProjectStyle(style);
+    this.editingOrder = false;
+    this.orderTab = 'projects';
   }
 
   private handleSelectLayout(layout: HomeProjectLayout): void {
@@ -462,15 +730,38 @@ export struct HomeSessionsTab {
     return `${item.id}:${item.updatedAt}:${item.line.kind}:${item.line.nodes.length}:${item.hasUnread ? 1 : 0}:${item.project?.icon?.kind ?? ''}:${item.project?.icon?.value ?? ''}:${showHostPill ? 1 : 0}:${this.tick}`;
   }
 
+  private treeSessionRowKey(node: HomeNode, hostOnline: boolean): string {
+    const planSig = node.session?.plan !== undefined
+      ? `${node.session.plan.done}/${node.session.plan.total}`
+      : '';
+    return `tsr:${homeNodeKey(node)}:${homeNodeTitle(node)}:${planSig}:${hostOnline ? 1 : 0}:${this.store.activeSessionId === node.session?.id ? 1 : 0}:${this.tick}`;
+  }
+
+  private treeProjectBlockKey(item: HomeProjectRowModel, showHostPill: boolean): string {
+    const expanded = this.isTreeItemExpanded(item);
+    const hostOnline = this.store.isHostConnected(item.hostId);
+    const childSigs: string[] = [];
+    if (expanded) {
+      const visible = this.treeVisibleSessionsForProject(item);
+      for (let i = 0; i < visible.length; i++) {
+        childSigs.push(this.treeSessionRowKey(visible[i], hostOnline));
+      }
+    }
+    return `tblk:${item.id}:${expanded ? 1 : 0}:${item.nodes.length}:${item.updatedAt}:${item.line.kind}:${item.hasUnread ? 1 : 0}:${hostOnline ? 1 : 0}:${item.project?.icon?.kind ?? ''}:${item.project?.icon?.value ?? ''}:${showHostPill ? 1 : 0}:${this.tick}|${childSigs.join(';')}`;
+  }
+
   private hostGroupBrowseKey(group: HomeHostProjectGroup, index: number): string {
     const isOpen = this.isHostGroupOpen(group.host.id);
+    const treeMode = this.isTreeMode();
     const itemKeys: string[] = [];
     if (isOpen) {
       for (let i = 0; i < group.items.length; i++) {
-        itemKeys.push(this.projectRowKey(group.items[i], false));
+        itemKeys.push(treeMode
+          ? this.treeProjectBlockKey(group.items[i], false)
+          : this.projectRowKey(group.items[i], false));
       }
     }
-    return `hgrp:${group.host.id}:${index}:${isOpen ? 1 : 0}:${group.visibleProjectCount}:${group.hiddenEmptyCount}:${group.waitingCount}:${group.runningCount}:${group.host.signal ?? ''}:${group.host.connection}:${this.store.homeProjectSort}:${this.store.homeShowEmptyProjects ? 1 : 0}:${this.tick}|${itemKeys.join(';')}`;
+    return `hgrp:${group.host.id}:${index}:${treeMode ? 'tree' : 'drill'}:${isOpen ? 1 : 0}:${group.visibleProjectCount}:${group.hiddenEmptyCount}:${group.waitingCount}:${group.runningCount}:${group.host.signal ?? ''}:${group.host.connection}:${this.store.homeProjectSort}:${this.store.homeShowEmptyProjects ? 1 : 0}:${this.tick}|${itemKeys.join(';')}`;
   }
 
   private hostEditGroupKey(group: HostEditGroup): string {
@@ -497,6 +788,74 @@ export struct HomeSessionsTab {
         });
     }
     .padding({ left: 8 })
+    .height('100%');
+  }
+
+  @Builder
+  private TreeSessionSwipeStart(node: HomeNode) {
+    Row({ space: 6 }) {
+      Button(node.pinnedAt !== undefined ? this.strings.homeSessionUnpin : this.strings.homeSessionPin, {
+        type: ButtonType.Normal,
+      })
+        .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+        .fontWeight(FontWeight.Medium)
+        .fontColor('#FFFFFF')
+        .backgroundColor(this.palette.warning)
+        .borderRadius(10)
+        .height('100%')
+        .padding({ left: 12, right: 12 })
+        .onClick((): void => {
+          void this.togglePinNode(node);
+        });
+
+      Button(homeNodeUnseen(node)
+        ? projectStrings(this.lang()).markAsRead
+        : this.strings.homeSessionMarkUnread, {
+        type: ButtonType.Normal,
+      })
+        .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+        .fontWeight(FontWeight.Medium)
+        .fontColor('#FFFFFF')
+        .backgroundColor(this.palette.control)
+        .borderRadius(10)
+        .height('100%')
+        .padding({ left: 12, right: 12 })
+        .onClick((): void => {
+          void this.toggleUnreadNode(node);
+        });
+    }
+    .padding({ right: 8, top: 2, bottom: 2 })
+    .height('100%');
+  }
+
+  @Builder
+  private TreeSessionSwipeEnd(node: HomeNode) {
+    Row({ space: 6 }) {
+      Button(this.strings.homeSessionArchive, { type: ButtonType.Normal })
+        .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+        .fontWeight(FontWeight.Medium)
+        .fontColor('#FFFFFF')
+        .backgroundColor(this.palette.ink3)
+        .borderRadius(10)
+        .height('100%')
+        .padding({ left: 12, right: 12 })
+        .onClick((): void => {
+          void this.archiveNode(node);
+        });
+
+      Button(projectStrings(this.lang()).deleteAction, { type: ButtonType.Normal })
+        .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+        .fontWeight(FontWeight.Medium)
+        .fontColor('#FFFFFF')
+        .backgroundColor(this.palette.dangerStrong)
+        .borderRadius(10)
+        .height('100%')
+        .padding({ left: 12, right: 12 })
+        .onClick((): void => {
+          this.dissolveNode(node);
+        });
+    }
+    .padding({ left: 8, top: 2, bottom: 2 })
     .height('100%');
   }
 
@@ -675,7 +1034,7 @@ export struct HomeSessionsTab {
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      List({ space: 8, scroller: this.scroller }) {
+      List({ space: this.isTreeMode() ? 0 : 8, scroller: this.scroller }) {
         // 问候语与实时状态行
         ListItem() {
           Column({ space: 5 }) {
@@ -695,7 +1054,7 @@ export struct HomeSessionsTab {
           }
           .width('100%')
           .alignItems(HorizontalAlign.Start)
-          .padding({ left: 18, right: 18, top: this.topSpace + 8, bottom: 4 });
+          .padding({ left: 18, right: 18, top: this.topSpace + 8, bottom: this.isTreeMode() ? 10 : 4 });
         }
 
         // 单机作用域离线重试横幅
@@ -723,7 +1082,7 @@ export struct HomeSessionsTab {
             .padding({ left: 14, right: 12, top: 10, bottom: 10 })
             .borderRadius(14)
             .backgroundColor(this.palette.subtle)
-            .margin({ left: 16, right: 16 })
+            .margin({ left: 16, right: 16, bottom: this.isTreeMode() ? 8 : 0 })
             .alignItems(VerticalAlign.Center);
           }
         }
@@ -750,7 +1109,7 @@ export struct HomeSessionsTab {
               onEditOrder: (): void => this.enterEditOrder(),
               onSeeAllBots: (): void => this.onOpenBots(),
             })
-              .margin({ top: 6, bottom: 4 });
+              .margin({ top: 6, bottom: this.isTreeMode() ? 10 : 4 });
           }
 
           // Projects 标题栏 + 状态胶囊 + M1 原生配置菜单 / Done 按钮
@@ -763,17 +1122,22 @@ export struct HomeSessionsTab {
               editing: this.editingOrder,
               hiddenEmptyCount: this.currentSnapshot().hiddenEmptyCount,
               allCollapsed: this.allHostsCollapsed(),
+              hasExpandableProjects: this.hasExpandableTreeProjects(),
+              allProjectsCollapsed: this.allTreeProjectsCollapsed(),
               hosts: this.scopedHosts(),
               palette: this.palette,
               strings: this.strings,
+              onSelectStyle: (style: HomeProjectStyle): void => this.handleSelectStyle(style),
               onSelectLayout: (layout: HomeProjectLayout): void => this.handleSelectLayout(layout),
               onSelectSort: (sort: HomeProjectSort): void => this.handleSelectSort(sort),
               onToggleShowEmpty: (): void => this.handleToggleShowEmpty(),
               onToggleCollapseAll: (): void => this.toggleCollapseAll(),
+              onToggleCollapseAllProjects: (): void => this.toggleCollapseAllTreeProjects(),
               onEnterEditOrder: (): void => this.enterEditOrder(),
               onDoneEditing: (): void => { this.editingOrder = false; },
               onOpenArchived: (hostId: string | null): void => this.onOpenArchived(hostId),
-            });
+            })
+              .padding({ bottom: this.isTreeMode() ? 4 : 0 });
           }
 
           // ==================== 编辑排序态 ====================
@@ -994,6 +1358,91 @@ export struct HomeSessionsTab {
                       textSizeIndex: this.store.textSizeIndex,
                     });
                   }
+                } else if (this.isTreeMode()) {
+                  // 展开树（B2 方案）：紧凑项目头 + 5 条截断保活子会话 + B2 内联脚标
+                  ForEach(group.items, (item: HomeProjectRowModel) => {
+                    ListItem() {
+                      HomeTreeProjectRow({
+                        store: this.store,
+                        item,
+                        expanded: this.isTreeItemExpanded(item),
+                        showHostPill: false,
+                        palette: this.palette,
+                        strings: this.strings,
+                        onToggle: (): void => this.toggleTreeProjectFold(item),
+                        onOpenProject: (): void =>
+                          this.onOpenProject(item.hostId, item.project !== undefined ? item.project.path : null),
+                        onNewSession: (): void =>
+                          this.onNewSessionInProject(item.hostId, item.project !== undefined ? item.project.path : null),
+                        onMarkAllRead: (): void => { void this.markProjectRead(item); },
+                        onOpenPanel: (panel: 'files' | 'changes' | 'artifacts'): void => {
+                          if (item.project !== undefined) {
+                            this.onOpenProjectPanel(item.hostId, item.project.path, panel);
+                          }
+                        },
+                        onCustomizeIcon: (): void => {
+                          if (item.project !== undefined) {
+                            this.iconTarget = {
+                              hostId: item.hostId,
+                              projectPath: item.project.path,
+                              projectName: item.project.name,
+                              icon: item.project.icon,
+                              isRepo: item.project.isRepository === true ||
+                                (item.project.repositories !== undefined && item.project.repositories.length > 0),
+                            };
+                          }
+                        },
+                        onRemoveProject: (): void => { void this.beginRemoveProject(item); },
+                      });
+                    }
+
+                    if (this.isTreeItemExpanded(item)) {
+                      ForEach(this.treeVisibleSessionsForProject(item), (node: HomeNode) => {
+                        ListItem() {
+                          HomeTreeSessionRow({
+                            store: this.store,
+                            node,
+                            hostOnline: this.store.isHostConnected(item.hostId),
+                            nowMs: Date.now(),
+                            palette: this.palette,
+                            strings: this.strings,
+                            isDark: this.isDark,
+                            onOpenSession: (sid: string): void => this.onSelectSession(sid),
+                            onOpenTask: (hId: string, tId: string): void => this.onOpenTask(hId, tId),
+                            onTogglePin: (): void => { void this.togglePinNode(node); },
+                            onToggleUnread: (): void => { void this.toggleUnreadNode(node); },
+                            onArchive: (): void => { void this.archiveNode(node); },
+                            onDelete: (): void => { this.dissolveNode(node); },
+                          });
+                        }
+                        .swipeAction({
+                          start: { builder: (): void => this.TreeSessionSwipeStart(node) },
+                          end: { builder: (): void => this.TreeSessionSwipeEnd(node) },
+                        });
+                      }, (node: HomeNode): string =>
+                        this.treeSessionRowKey(node, this.store.isHostConnected(item.hostId)));
+
+                      ListItem() {
+                        HomeTreeProjectFooterRow({
+                          totalCount: item.nodes.length,
+                          hostOnline: this.store.isHostConnected(item.hostId),
+                          palette: this.palette,
+                          strings: this.strings,
+                          textSizeIndex: this.store.textSizeIndex,
+                          onNewSession: (): void =>
+                            this.onNewSessionInProject(
+                              item.hostId,
+                              item.project !== undefined ? item.project.path : null,
+                            ),
+                          onOpenProject: (): void =>
+                            this.onOpenProject(
+                              item.hostId,
+                              item.project !== undefined ? item.project.path : null,
+                            ),
+                        });
+                      }
+                    }
+                  }, (item: HomeProjectRowModel): string => this.treeProjectBlockKey(item, false));
                 } else {
                   ForEach(group.items, (item: HomeProjectRowModel) => {
                     ListItem() {
@@ -1035,6 +1484,91 @@ export struct HomeSessionsTab {
                 .padding({ left: 20, right: 20, top: 32, bottom: 32 })
                 .alignItems(HorizontalAlign.Center);
               }
+            } else if (this.isTreeMode()) {
+              // 展开树（B2 方案）：平铺多机（项目行尾附轻量机器胶囊）或单机纯净桌面树
+              ForEach(this.currentSnapshot().flatItems, (item: HomeProjectRowModel) => {
+                ListItem() {
+                  HomeTreeProjectRow({
+                    store: this.store,
+                    item,
+                    expanded: this.isTreeItemExpanded(item),
+                    showHostPill: this.isSeveral(),
+                    palette: this.palette,
+                    strings: this.strings,
+                    onToggle: (): void => this.toggleTreeProjectFold(item),
+                    onOpenProject: (): void =>
+                      this.onOpenProject(item.hostId, item.project !== undefined ? item.project.path : null),
+                    onNewSession: (): void =>
+                      this.onNewSessionInProject(item.hostId, item.project !== undefined ? item.project.path : null),
+                    onMarkAllRead: (): void => { void this.markProjectRead(item); },
+                    onOpenPanel: (panel: 'files' | 'changes' | 'artifacts'): void => {
+                      if (item.project !== undefined) {
+                        this.onOpenProjectPanel(item.hostId, item.project.path, panel);
+                      }
+                    },
+                    onCustomizeIcon: (): void => {
+                      if (item.project !== undefined) {
+                        this.iconTarget = {
+                          hostId: item.hostId,
+                          projectPath: item.project.path,
+                          projectName: item.project.name,
+                          icon: item.project.icon,
+                          isRepo: item.project.isRepository === true ||
+                            (item.project.repositories !== undefined && item.project.repositories.length > 0),
+                        };
+                      }
+                    },
+                    onRemoveProject: (): void => { void this.beginRemoveProject(item); },
+                  });
+                }
+
+                if (this.isTreeItemExpanded(item)) {
+                  ForEach(this.treeVisibleSessionsForProject(item), (node: HomeNode) => {
+                    ListItem() {
+                      HomeTreeSessionRow({
+                        store: this.store,
+                        node,
+                        hostOnline: this.store.isHostConnected(item.hostId),
+                        nowMs: Date.now(),
+                        palette: this.palette,
+                        strings: this.strings,
+                        isDark: this.isDark,
+                        onOpenSession: (sid: string): void => this.onSelectSession(sid),
+                        onOpenTask: (hId: string, tId: string): void => this.onOpenTask(hId, tId),
+                        onTogglePin: (): void => { void this.togglePinNode(node); },
+                        onToggleUnread: (): void => { void this.toggleUnreadNode(node); },
+                        onArchive: (): void => { void this.archiveNode(node); },
+                        onDelete: (): void => { this.dissolveNode(node); },
+                      });
+                    }
+                    .swipeAction({
+                      start: { builder: (): void => this.TreeSessionSwipeStart(node) },
+                      end: { builder: (): void => this.TreeSessionSwipeEnd(node) },
+                    });
+                  }, (node: HomeNode): string =>
+                    this.treeSessionRowKey(node, this.store.isHostConnected(item.hostId)));
+
+                  ListItem() {
+                    HomeTreeProjectFooterRow({
+                      totalCount: item.nodes.length,
+                      hostOnline: this.store.isHostConnected(item.hostId),
+                      palette: this.palette,
+                      strings: this.strings,
+                      textSizeIndex: this.store.textSizeIndex,
+                      onNewSession: (): void =>
+                        this.onNewSessionInProject(
+                          item.hostId,
+                          item.project !== undefined ? item.project.path : null,
+                        ),
+                      onOpenProject: (): void =>
+                        this.onOpenProject(
+                          item.hostId,
+                          item.project !== undefined ? item.project.path : null,
+                        ),
+                    });
+                  }
+                }
+              }, (item: HomeProjectRowModel): string => this.treeProjectBlockKey(item, this.isSeveral()));
             } else {
               ForEach(this.currentSnapshot().flatItems, (item: HomeProjectRowModel) => {
                 ListItem() {

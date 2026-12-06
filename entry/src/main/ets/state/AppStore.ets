@@ -99,8 +99,10 @@ import {
   HOST_LOAD_RENEW_MS,
   HOME_DISPLAY_STORAGE_KEYS,
   homeHostFoldKey,
+  homeProjectFoldKey,
   HomeProjectLayout,
   HomeProjectSort,
+  HomeProjectStyle,
   HostDetails,
   HostDiagnosticsStatus,
   HostEnvironmentInfo,
@@ -142,6 +144,7 @@ import {
   ParentSubSessionStats,
   parseHomeProjectLayout,
   parseHomeProjectSort,
+  parseHomeProjectStyle,
   parseHostRemoteSettings,
   parseRemoteStatus,
   partitionHostSessions,
@@ -629,6 +632,8 @@ export class AppStore {
   homeBotOrder: string = '';
   /** 本机保存的主机自定义展示顺序（联动首页、顶栏电脑选择器与电脑管理页）。 */
   hostOrder: string[] = [];
+  /** 首页项目展示模式：两层项目列表（默认 `drilldown`）或桌面同款展开树（`tree`）。 */
+  homeProjectStyle: HomeProjectStyle = 'drilldown';
   /** 首页多机项目展示布局：按电脑分组（默认）或平铺列表。 */
   homeProjectLayout: HomeProjectLayout = 'computer';
   /** 首页项目排序方式：自定义拖拽（默认）、最近活跃或按名称。 */
@@ -1068,6 +1073,9 @@ export class AppStore {
     this.selectedHostId = savedHostFilter.length > 0 ? savedHostFilter : null;
     this.homeBotOrder = loadStoredStringPref(APPEARANCE_KEY_HOME_BOT_ORDER, '');
     this.hostOrder = loadStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.hostOrder);
+    this.homeProjectStyle = parseHomeProjectStyle(
+      loadStoredStringPref(HOME_DISPLAY_STORAGE_KEYS.projectStyle, 'drilldown'),
+    );
     this.homeProjectLayout = parseHomeProjectLayout(
       loadStoredStringPref(HOME_DISPLAY_STORAGE_KEYS.projectLayout, 'computer'),
     );
@@ -1084,6 +1092,13 @@ export class AppStore {
   /** 按本机自定义主机顺序稳定排布主机列表。 */
   private applyHostOrder(list: HostSummary[]): HostSummary[] {
     return orderedBySequence(list, this.hostOrder, (h: HostSummary): string => h.id);
+  }
+
+  /** 切换首页项目展示模式（两层项目列表 / 桌面同款展开树）并持久化。 */
+  setHomeProjectStyle(style: HomeProjectStyle): void {
+    if (this.homeProjectStyle === style) return;
+    this.homeProjectStyle = style;
+    writeAppearancePref(HOME_DISPLAY_STORAGE_KEYS.projectStyle, style);
   }
 
   /** 切换首页项目布局（按电脑分组 / 平铺列表）并持久化。 */
@@ -1710,13 +1725,13 @@ export class AppStore {
     writeHomeFolds(this.homeFoldOrder, next);
   }
 
-  /** 批量设置多台电脑分组的展开/折叠态（用于全部折叠 / 全部展开）。 */
-  setHomeHostFolds(hostIds: string[], open: boolean): void {
-    if (hostIds.length === 0) return;
+  /** 批量写入一组折叠键的展开/折叠态并按 LRU 400 上限持久化。 */
+  private setHomeFoldsBatch(keys: string[], open: boolean): void {
+    if (keys.length === 0) return;
     const targetKeys = new Set<string>();
     const targetList: string[] = [];
-    for (let i = 0; i < hostIds.length; i++) {
-      const key = homeHostFoldKey(hostIds[i]);
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
       if (!targetKeys.has(key)) {
         targetKeys.add(key);
         targetList.push(key);
@@ -1740,6 +1755,28 @@ export class AppStore {
     this.homeFoldOrder = trimmedOrder;
     this.homeFolds = next;
     writeHomeFolds(this.homeFoldOrder, next);
+  }
+
+  /** 批量设置多台电脑分组的展开/折叠态（用于全部折叠 / 全部展开）。 */
+  setHomeHostFolds(hostIds: string[], open: boolean): void {
+    const keys: string[] = [];
+    for (let i = 0; i < hostIds.length; i++) {
+      keys.push(homeHostFoldKey(hostIds[i]));
+    }
+    this.setHomeFoldsBatch(keys, open);
+  }
+
+  /** 批量设置多个首页展开树项目的展开/折叠态（用于一键折叠/展开全部项目）。 */
+  setHomeProjectFolds(foldKeys: string[], open: boolean): void {
+    this.setHomeFoldsBatch(foldKeys, open);
+  }
+
+  /** 在展开树模式下外部打开普通项目会话时，确保该项目在本机折叠表中处于展开态。 */
+  ensureHomeProjectExpanded(hostId: string, projectPath: string | null): void {
+    if (this.homeProjectStyle !== 'tree') return;
+    const key = homeProjectFoldKey(hostId, projectPath);
+    if (this.homeFolds[key] === true) return;
+    this.setHomeNodeFold(key, true);
   }
 
   toggleHomeNodeFold(nodeId: string, defaultOpen: boolean): void {
@@ -7027,9 +7064,23 @@ export class AppStore {
       writeStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.flatProjectOrder, nextFlatOrder);
     }
     const foldKey = homeHostFoldKey(hostId);
-    if (this.homeFolds[foldKey] !== undefined) {
-      this.homeFoldOrder = this.homeFoldOrder.filter((k: string): boolean => k !== foldKey);
-      this.homeFolds = recordDropKey(this.homeFolds, foldKey);
+    const projectFoldPrefix = `project:${hostId}/`;
+    let foldChanged = false;
+    let nextFolds = this.homeFolds;
+    if (nextFolds[foldKey] !== undefined) {
+      nextFolds = recordDropKey(nextFolds, foldKey);
+      foldChanged = true;
+    }
+    const beforeProjKeys = Object.keys(nextFolds).length;
+    nextFolds = recordDropPrefix(nextFolds, projectFoldPrefix);
+    if (Object.keys(nextFolds).length !== beforeProjKeys) {
+      foldChanged = true;
+    }
+    if (foldChanged) {
+      this.homeFoldOrder = this.homeFoldOrder.filter(
+        (k: string): boolean => k !== foldKey && !k.startsWith(projectFoldPrefix),
+      );
+      this.homeFolds = nextFolds;
       writeHomeFolds(this.homeFoldOrder, this.homeFolds);
     }
     this.sessions = this.sessions.filter((s) => s.hostId !== hostId);

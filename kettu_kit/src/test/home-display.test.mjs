@@ -2,15 +2,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   HOME_DISPLAY_STORAGE_KEYS,
+  HOME_TREE_DEFAULT_OPEN_IDLE_COUNT,
+  HOME_TREE_ROWS_SHOWN,
   buildHomeGroups,
   buildHomeProjectsSnapshot,
   homeHostFoldKey,
+  homeProjectFoldKey,
+  homeTreeProjectMeta,
+  limitHomeTreeRows,
   moveSequence,
+  orderProjectTreeNodes,
   orderedBySequence,
   parseHomeProjectLayout,
   parseHomeProjectSort,
+  parseHomeProjectStyle,
   removeFromSequence,
   removePrefixFromSequence,
+  resolveHomeTreeOpenStates,
   seedSequence,
   sortHomeHosts,
   sortHomeProjects,
@@ -76,12 +84,20 @@ function makeSession(overrides) {
 test('HOME_DISPLAY_STORAGE_KEYS 与三端约定保持 1:1 一致，且解析函数安全兜底', () => {
   assert.deepEqual(HOME_DISPLAY_STORAGE_KEYS, {
     hostOrder: 'homeHostOrder',
+    projectStyle: 'homeProjectStyle',
     projectLayout: 'homeProjectLayout',
     projectSort: 'homeProjectSort',
     showEmptyProjects: 'homeShowEmptyProjects',
     flatProjectOrder: 'homeFlatProjectOrder',
   });
+  assert.equal(HOME_TREE_DEFAULT_OPEN_IDLE_COUNT, 2);
+  assert.equal(HOME_TREE_ROWS_SHOWN, 5);
   assert.equal(homeHostFoldKey('host-1'), 'host:host-1');
+  assert.equal(homeProjectFoldKey('host-1', '/work/kettu'), 'project:host-1//work/kettu');
+  assert.equal(homeProjectFoldKey('host-1', null), 'project:host-1/:none');
+  assert.equal(parseHomeProjectStyle('tree'), 'tree');
+  assert.equal(parseHomeProjectStyle('drilldown'), 'drilldown');
+  assert.equal(parseHomeProjectStyle('invalid'), 'drilldown');
   assert.equal(parseHomeProjectLayout('flat'), 'flat');
   assert.equal(parseHomeProjectLayout('computer'), 'computer');
   assert.equal(parseHomeProjectLayout('unknown'), 'computer');
@@ -245,4 +261,136 @@ test('buildHomeProjectsSnapshot 准确构建多机分组、空项目过滤、折
   );
   assert.equal(flatSnap.visibleProjectCount, 3);
   assert.equal(flatSnap.allFlatEditableItems.length, 4);
+});
+
+test('resolveHomeTreeOpenStates 准确落实空项目恒折叠、用户显式值优先、活跃优先与空闲前 2 项展开规则', () => {
+  // 场景 1：全局无活跃项，空项目跳过计数，默认展开前 2 个非空项目
+  const idleProjects = [
+    { id: 'project:h1//empty1', isEmpty: true, hasActiveAttention: false },
+    { id: 'project:h1//a', isEmpty: false, hasActiveAttention: false },
+    { id: 'project:h1//empty2', isEmpty: true, hasActiveAttention: false },
+    { id: 'project:h1//b', isEmpty: false, hasActiveAttention: false },
+    { id: 'project:h1//c', isEmpty: false, hasActiveAttention: false },
+  ];
+  assert.deepEqual(resolveHomeTreeOpenStates(idleProjects, {}), {
+    'project:h1//empty1': false,
+    'project:h1//a': true,
+    'project:h1//empty2': false,
+    'project:h1//b': true,
+    'project:h1//c': false,
+  });
+
+  // 场景 2：存在任意非空项目有活跃态（waiting 或 running），仅默认展开活跃项目
+  const mixedProjects = [
+    { id: 'project:h1//a', isEmpty: false, hasActiveAttention: false },
+    { id: 'project:h1//b', isEmpty: false, hasActiveAttention: true },
+    { id: 'project:h1//c', isEmpty: false, hasActiveAttention: false },
+    { id: 'project:h1//d', isEmpty: false, hasActiveAttention: true },
+  ];
+  assert.deepEqual(resolveHomeTreeOpenStates(mixedProjects, {}), {
+    'project:h1//a': false,
+    'project:h1//b': true,
+    'project:h1//c': false,
+    'project:h1//d': true,
+  });
+
+  // 场景 3：已保存折叠字典显式值优先，但空项目即使被保存为 true 仍恒为 false
+  const saved = {
+    'project:h1//empty1': true,
+    'project:h1//a': false,
+    'project:h1//c': true,
+  };
+  assert.deepEqual(resolveHomeTreeOpenStates(idleProjects, saved), {
+    'project:h1//empty1': false,
+    'project:h1//a': false,
+    'project:h1//empty2': false,
+    'project:h1//b': true,
+    'project:h1//c': true,
+  });
+
+  // 场景 4：通过 homeTreeProjectMeta 从 HomeProjectRowModel 提取元数据
+  const h1 = makeHost('h1', 'Mac', 'darwin');
+  const projectsByHost = {
+    h1: [makeProject('/p/empty', 'Empty', 10), makeProject('/p/live', 'Live', 20)],
+  };
+  const sessions = [
+    makeSession({ id: 'h1/s0', hostId: 'h1', scratch: true, updatedAt: 100 }),
+    makeSession({ id: 'h1/s1', hostId: 'h1', projectPath: '/p/live', projectName: 'Live', phase: 'running', updatedAt: 200 }),
+  ];
+  const hg = buildHomeGroups(sessions, [], [], null);
+  const snap = buildHomeProjectsSnapshot(
+    [h1],
+    projectsByHost,
+    hg.needsYou.concat(hg.running, hg.recent),
+    false,
+    'computer',
+    'custom',
+    true,
+    [],
+  );
+  const metas = snap.flatItems.map((row) => homeTreeProjectMeta(row));
+  assert.deepEqual(metas, [
+    { id: 'project:h1/:none', isEmpty: false, hasActiveAttention: false },
+    { id: 'project:h1//p/empty', isEmpty: true, hasActiveAttention: false },
+    { id: 'project:h1//p/live', isEmpty: false, hasActiveAttention: true },
+  ]);
+  assert.deepEqual(resolveHomeTreeOpenStates(metas, {}), {
+    'project:h1/:none': false,
+    'project:h1//p/empty': false,
+    'project:h1//p/live': true,
+  });
+});
+
+test('limitHomeTreeRows 实现 5 条截断与活跃项保活，且与 orderProjectTreeNodes 配合保持原序', () => {
+  // 总数 <= 5 返回全部浅拷贝
+  const shortList = [
+    { id: '1', active: false },
+    { id: '2', active: false },
+    { id: '3', active: true },
+  ];
+  const shortOut = limitHomeTreeRows(shortList, (x) => x.active);
+  assert.deepEqual(shortOut, shortList);
+  assert.notEqual(shortOut, shortList);
+
+  // 总数 > 5 保留前 5 条以及 5 条之外的活跃项，并保持原序
+  const longList = [
+    { id: '0', active: false },
+    { id: '1', active: false },
+    { id: '2', active: true },
+    { id: '3', active: false },
+    { id: '4', active: false },
+    { id: '5', active: false },
+    { id: '6', active: true },
+    { id: '7', active: false },
+    { id: '8', active: true },
+  ];
+  const limited = limitHomeTreeRows(longList, (x) => x.active, 5);
+  assert.deepEqual(
+    limited.map((x) => x.id),
+    ['0', '1', '2', '3', '4', '6', '8'],
+  );
+
+  // 配合 orderProjectTreeNodes：置顶项排最前，其余按最近活跃降序，再截断保活
+  const sessions = [
+    makeSession({ id: 'h1/s1', updatedAt: 100, phase: 'needs_you', pendingRequestCount: 1 }),
+    makeSession({ id: 'h1/s2', updatedAt: 200 }),
+    makeSession({ id: 'h1/s3', updatedAt: 300 }),
+    makeSession({ id: 'h1/s4', updatedAt: 400 }),
+    makeSession({ id: 'h1/s5', updatedAt: 500 }),
+    makeSession({ id: 'h1/s6', updatedAt: 600 }),
+    makeSession({ id: 'h1/s7', updatedAt: 50, pinnedAt: 1 }),
+  ];
+  const hg = buildHomeGroups(sessions, [], [], null);
+  const allNodes = hg.needsYou.concat(hg.running, hg.recent);
+  const ordered = orderProjectTreeNodes(allNodes, 'activity', undefined);
+  assert.deepEqual(
+    ordered.map((n) => n.id),
+    ['h1/s7', 'h1/s6', 'h1/s5', 'h1/s4', 'h1/s3', 'h1/s2', 'h1/s1'],
+  );
+  const shown = limitHomeTreeRows(ordered, (n) => n.needsYou || n.running, 5);
+  // 前 5 条为 s7, s6, s5, s4, s3；排在第 7 位的 s1 处于 needsYou 仍被保活
+  assert.deepEqual(
+    shown.map((n) => n.id),
+    ['h1/s7', 'h1/s6', 'h1/s5', 'h1/s4', 'h1/s3', 'h1/s1'],
+  );
 });
