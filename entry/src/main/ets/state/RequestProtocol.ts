@@ -67,6 +67,24 @@ import type {
   SettingsChangeEntry,
   SettingsChangeItem,
   SettingsChangeOutcome,
+  SshAccessEntry,
+  SshAccessLease,
+  SshAccessLevel,
+  SshAccessOutcome,
+  SshAccessOutcomeKind,
+  SshAlertEntry,
+  SshAlertKind,
+  SshEntryTarget,
+  SshExecEntry,
+  SshExecNodeOutcome,
+  SshExecNodeStatus,
+  SshExecOutcome,
+  SshExecOutcomeKind,
+  SshExecPhase,
+  SshExecProgress,
+  SshHighRiskMatch,
+  SshLeaseDurationMinutes,
+  SshServerTier,
   SurfaceAccessAnswer,
   SurfaceAccessEntry,
   SurfaceAccessKind,
@@ -1216,4 +1234,291 @@ export function parseGenUiEntry(raw: WireObject): GenUiEntry | undefined {
     expiresAt: asNumber(raw.expiresAt),
     height: asInt(raw.height),
   };
+}
+
+// ============================================================================
+// 普通会话托管 SSH（Managed SSH）三类卡片与活跃租约线缆解析
+// ============================================================================
+
+function parseSshServerTier(value: unknown): SshServerTier {
+  return value === 'production' ? 'production' : 'standard';
+}
+
+function parseSshAccessLevel(value: unknown): SshAccessLevel {
+  return value === 'exec' ? 'exec' : 'read';
+}
+
+function parseSshDurationMinutes(value: unknown): SshLeaseDurationMinutes {
+  if (value === 15 || value === 30 || value === 0) return value;
+  return 30;
+}
+
+function parseSshAfter(value: unknown): string | null {
+  return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+function parseSshEntryTargets(value: unknown): SshEntryTarget[] {
+  if (!Array.isArray(value)) return [];
+  const targets: SshEntryTarget[] = [];
+  for (let i = 0; i < value.length; i++) {
+    const obj = asObject(value[i]);
+    if (obj === undefined) continue;
+    const id = asString(obj.id);
+    const alias = asString(obj.alias);
+    const endpoint = asString(obj.endpoint);
+    if (id.length === 0 && alias.length === 0 && endpoint.length === 0) continue;
+    const target: SshEntryTarget = {
+      id: id.length > 0 ? id : (alias.length > 0 ? alias : endpoint),
+      alias: alias.length > 0 ? alias : (endpoint.length > 0 ? endpoint : id),
+      endpoint,
+      tier: parseSshServerTier(obj.tier),
+    };
+    const jumpAlias = asOptionalString(obj.jumpAlias);
+    if (jumpAlias !== undefined) target.jumpAlias = jumpAlias;
+    targets.push(target);
+  }
+  return targets;
+}
+
+function parseSshHighRiskMatches(value: unknown): SshHighRiskMatch[] {
+  if (!Array.isArray(value)) return [];
+  const matches: SshHighRiskMatch[] = [];
+  for (let i = 0; i < value.length; i++) {
+    const obj = asObject(value[i]);
+    if (obj === undefined) continue;
+    const id = asString(obj.id);
+    const label = asString(obj.label);
+    if (id.length === 0 && label.length === 0) continue;
+    matches.push({ id: id.length > 0 ? id : label, label: label.length > 0 ? label : id });
+  }
+  return matches;
+}
+
+function parseSshAccessOutcome(value: unknown): SshAccessOutcome | null {
+  const obj = asObject(value);
+  if (obj === undefined) return null;
+  const rawKind = asString(obj.kind);
+  if (rawKind !== 'granted' && rawKind !== 'denied' && rawKind !== 'expired' && rawKind !== 'ended') {
+    return null;
+  }
+  const kind: SshAccessOutcomeKind = rawKind;
+  const out: SshAccessOutcome = { kind };
+  if (kind === 'granted') {
+    const leaseId = asOptionalString(obj.leaseId);
+    if (leaseId !== undefined) out.leaseId = leaseId;
+    if (obj.level === 'read' || obj.level === 'exec') {
+      out.level = obj.level;
+    }
+    if (obj.durationMinutes === 15 || obj.durationMinutes === 30 || obj.durationMinutes === 0) {
+      out.durationMinutes = obj.durationMinutes;
+    }
+    if (obj.revoked === true) out.revoked = true;
+    const closedConnections = asInt(obj.closedConnections);
+    if (closedConnections !== undefined) out.closedConnections = Math.max(0, closedConnections);
+  }
+  return out;
+}
+
+/** 解析卡片 1：会话级托管 SSH 访问租约申请条目（`kind: 'ssh_access'`）。 */
+export function parseSshAccessEntry(raw: WireObject): SshAccessEntry | undefined {
+  const id = asString(raw.id);
+  if (id.length === 0) return undefined;
+  const entry: SshAccessEntry = {
+    id,
+    targets: parseSshEntryTargets(raw.targets),
+    requestedLevel: parseSshAccessLevel(raw.requestedLevel),
+    reason: asString(raw.reason),
+    defaultDurationMinutes: parseSshDurationMinutes(raw.defaultDurationMinutes),
+    expiresAt: asNumber(raw.expiresAt) ?? 0,
+    outcome: parseSshAccessOutcome(raw.outcome),
+    after: parseSshAfter(raw.after),
+  };
+  const groupLabel = asOptionalString(raw.groupLabel);
+  if (groupLabel !== undefined) entry.groupLabel = groupLabel;
+  const device = parseFromDevice(raw.device);
+  if (device !== undefined) entry.device = device;
+  return entry;
+}
+
+function parseSshExecNodeStatus(value: unknown): SshExecNodeStatus {
+  if (
+    value === 'ok' ||
+    value === 'failed' ||
+    value === 'timeout' ||
+    value === 'skipped' ||
+    value === 'cancelled'
+  ) {
+    return value;
+  }
+  return 'failed';
+}
+
+function parseSshExecNodeOutcome(value: unknown): SshExecNodeOutcome | undefined {
+  const obj = asObject(value);
+  if (obj === undefined) return undefined;
+  const serverId = asString(obj.serverId);
+  const alias = asString(obj.alias);
+  if (serverId.length === 0 && alias.length === 0) return undefined;
+  const exitCodeRaw = asInt(obj.exitCode);
+  const node: SshExecNodeOutcome = {
+    serverId: serverId.length > 0 ? serverId : alias,
+    alias: alias.length > 0 ? alias : serverId,
+    status: parseSshExecNodeStatus(obj.status),
+    exitCode: exitCodeRaw !== undefined ? exitCodeRaw : null,
+    durationMs: Math.max(0, Math.round(asNumber(obj.durationMs) ?? 0)),
+  };
+  if (typeof obj.stdout === 'string') node.stdout = obj.stdout;
+  if (typeof obj.stderr === 'string') node.stderr = obj.stderr;
+  if (obj.truncated === true) node.truncated = true;
+  const err = asOptionalString(obj.error);
+  if (err !== undefined) node.error = err;
+  return node;
+}
+
+function parseSshExecProgress(value: unknown): SshExecProgress | undefined {
+  const obj = asObject(value);
+  if (obj === undefined) return undefined;
+  const completed = Math.max(0, Math.round(asNumber(obj.completed) ?? 0));
+  const total = Math.max(0, Math.round(asNumber(obj.total) ?? 0));
+  const progress: SshExecProgress = { completed, total };
+  const currentAlias = asOptionalString(obj.currentAlias);
+  if (currentAlias !== undefined) progress.currentAlias = currentAlias;
+  return progress;
+}
+
+function parseSshExecOutcome(value: unknown): SshExecOutcome | null {
+  const obj = asObject(value);
+  if (obj === undefined) return null;
+  const rawKind = asString(obj.kind);
+  if (
+    rawKind !== 'done' &&
+    rawKind !== 'stopped_on_error' &&
+    rawKind !== 'canary_stopped' &&
+    rawKind !== 'cancelled' &&
+    rawKind !== 'denied' &&
+    rawKind !== 'expired' &&
+    rawKind !== 'ended'
+  ) {
+    return null;
+  }
+  const kind: SshExecOutcomeKind = rawKind;
+  const out: SshExecOutcome = { kind };
+  if (Array.isArray(obj.nodes)) {
+    const nodes: SshExecNodeOutcome[] = [];
+    for (let i = 0; i < obj.nodes.length; i++) {
+      const parsed = parseSshExecNodeOutcome(obj.nodes[i]);
+      if (parsed !== undefined) nodes.push(parsed);
+    }
+    out.nodes = nodes;
+  }
+  const stoppedAtAlias = asOptionalString(obj.stoppedAtAlias);
+  if (stoppedAtAlias !== undefined) out.stoppedAtAlias = stoppedAtAlias;
+  const durationMs = asNumber(obj.durationMs);
+  if (durationMs !== undefined) out.durationMs = Math.max(0, Math.round(durationMs));
+  return out;
+}
+
+function parseSshExecPhase(value: unknown, hasOutcome: boolean): SshExecPhase {
+  if (
+    value === 'pending_exec' ||
+    value === 'canary_running' ||
+    value === 'pending_rollout' ||
+    value === 'rolling' ||
+    value === 'settled'
+  ) {
+    return value;
+  }
+  return hasOutcome ? 'settled' : 'pending_exec';
+}
+
+/** 解析卡片 2 & 3：SSH 命令执行审批、试跑确认、运行态与结果汇总条目（`kind: 'ssh_exec'`）。 */
+export function parseSshExecEntry(raw: WireObject): SshExecEntry | undefined {
+  const id = asString(raw.id);
+  if (id.length === 0) return undefined;
+  const targets = parseSshEntryTargets(raw.targets);
+  const outcome = parseSshExecOutcome(raw.outcome);
+  const expiresNum = asNumber(raw.expiresAt);
+  const entry: SshExecEntry = {
+    id,
+    targets,
+    command: asString(raw.command),
+    hasProduction: raw.hasProduction === true,
+    highRiskMatches: parseSshHighRiskMatches(raw.highRiskMatches),
+    defaultCanary: raw.defaultCanary === true,
+    canaryTargetAlias: asString(raw.canaryTargetAlias) || (targets.length > 0 ? targets[0].alias : ''),
+    fullAccessOverride: raw.fullAccessOverride === true,
+    expiresAt: expiresNum !== undefined ? expiresNum : null,
+    phase: parseSshExecPhase(raw.phase, outcome !== null),
+    outcome,
+    after: parseSshAfter(raw.after),
+  };
+  const cwd = asOptionalString(raw.cwd);
+  if (cwd !== undefined) entry.cwd = cwd;
+  const canaryResult = parseSshExecNodeOutcome(raw.canaryResult);
+  if (canaryResult !== undefined) entry.canaryResult = canaryResult;
+  const progress = parseSshExecProgress(raw.progress);
+  if (progress !== undefined) entry.progress = progress;
+  const device = parseFromDevice(raw.device);
+  if (device !== undefined) entry.device = device;
+  return entry;
+}
+
+/** 解析卡片 4：SSH 主机指纹不匹配或未验证主机的安全阻断告警条目（`kind: 'ssh_alert'`）。 */
+export function parseSshAlertEntry(raw: WireObject): SshAlertEntry | undefined {
+  const id = asString(raw.id);
+  if (id.length === 0) return undefined;
+  const alertKind: SshAlertKind = raw.alertKind === 'host_key_mismatch' ? 'host_key_mismatch' : 'unverified_host';
+  const entry: SshAlertEntry = {
+    id,
+    alertKind,
+    serverId: asString(raw.serverId),
+    alias: asString(raw.alias),
+    endpoint: asString(raw.endpoint),
+    after: parseSshAfter(raw.after),
+  };
+  const expectedAlgorithm = asOptionalString(raw.expectedAlgorithm);
+  if (expectedAlgorithm !== undefined) entry.expectedAlgorithm = expectedAlgorithm;
+  const expectedFingerprint = asOptionalString(raw.expectedFingerprint);
+  if (expectedFingerprint !== undefined) entry.expectedFingerprint = expectedFingerprint;
+  const receivedAlgorithm = asOptionalString(raw.receivedAlgorithm);
+  if (receivedAlgorithm !== undefined) entry.receivedAlgorithm = receivedAlgorithm;
+  const receivedFingerprint = asOptionalString(raw.receivedFingerprint);
+  if (receivedFingerprint !== undefined) entry.receivedFingerprint = receivedFingerprint;
+  return entry;
+}
+
+/** 解析单条活跃会话 SSH 访问租约记录。 */
+export function parseSshAccessLease(value: unknown): SshAccessLease | undefined {
+  const obj = asObject(value);
+  if (obj === undefined) return undefined;
+  const id = asString(obj.id);
+  const sessionId = asString(obj.sessionId);
+  if (id.length === 0 || sessionId.length === 0) return undefined;
+  const expiresNum = asNumber(obj.expiresAt);
+  const lease: SshAccessLease = {
+    id,
+    sessionId,
+    agentName: asString(obj.agentName),
+    serverIds: asStringArray(obj.serverIds),
+    serverAliases: asStringArray(obj.serverAliases),
+    tier: parseSshServerTier(obj.tier),
+    level: parseSshAccessLevel(obj.level),
+    createdAt: asNumber(obj.createdAt) ?? 0,
+    expiresAt: expiresNum !== undefined ? expiresNum : null,
+    approvedByDevice: asString(obj.approvedByDevice),
+  };
+  const groupLabel = asOptionalString(obj.groupLabel);
+  if (groupLabel !== undefined) lease.groupLabel = groupLabel;
+  return lease;
+}
+
+/** 解析活跃会话 SSH 访问租约数组（用于 `ssh.listLeases` 与 `ssh.leases` 实时事件）。 */
+export function parseSshAccessLeases(value: unknown): SshAccessLease[] {
+  if (!Array.isArray(value)) return [];
+  const leases: SshAccessLease[] = [];
+  for (let i = 0; i < value.length; i++) {
+    const parsed = parseSshAccessLease(value[i]);
+    if (parsed !== undefined) leases.push(parsed);
+  }
+  return leases;
 }

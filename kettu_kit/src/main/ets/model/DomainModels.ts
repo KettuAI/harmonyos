@@ -36,6 +36,7 @@ import type {
 } from './ThreadRequestModels';
 import type { PullRequestRef, SessionTaskRef, TaskDeliveryEntry } from './WorkflowModels';
 import type { RoutineChangeEntry, RoutineRef } from './RoutineModels';
+import type { SshAccessEntry, SshAlertEntry, SshExecEntry } from './SshSessionModels';
 import type { ProjectIcon } from './ProjectIcon';
 
 export type HostConnectionKind = 'direct' | 'relay' | 'offline';
@@ -629,7 +630,8 @@ export type ThreadEntryKind = 'user' | 'assistant' | 'thought' | 'tool' | 'permi
   'problem_report' | 'market_publish' | 'plugin_denial' | 'genui' | 'takeover' | 'diff' | 'changes' |
   'artifact' | 'git' | 'session_message' | 'ref' |
   'bot_dispatch' | 'bot_handoff' | 'bot_change' | 'bot_receipt' | 'bot_delivery' | 'bot_notice' | 'bot_event' |
-  'bot_target_access' | 'bot_ssh_access' | 'bot_channel_reply' | 'bot_work_request' | 'routine_change' | 'task_delivery' | 'unsupported';
+  'bot_target_access' | 'bot_ssh_access' | 'bot_channel_reply' | 'bot_work_request' | 'routine_change' | 'task_delivery' |
+  'ssh_access' | 'ssh_exec' | 'ssh_alert' | 'unsupported';
 
 export interface PlanStep {
   title: string;
@@ -715,6 +717,9 @@ export interface ThreadEntry {
   botWorkRequest?: BotWorkRequestEntry;
   routineChange?: RoutineChangeEntry;
   taskDelivery?: TaskDeliveryEntry;
+  sshAccess?: SshAccessEntry;
+  sshExec?: SshExecEntry;
+  sshAlert?: SshAlertEntry;
   takeover?: TakeoverEntry;
   diffFiles?: DiffFile[];
   fileChanges?: FileChange[];

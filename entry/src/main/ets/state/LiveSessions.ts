@@ -28,6 +28,7 @@ import type {
   SessionRewound, SessionSort, SessionSortGroup, SessionStatus, SessionSummary, SessionTaskRef, SessionThread,
   SessionTokenTotals, SessionUsage, SessionViewer, SessionWorktree, SettingsChangeDecision, SharingStatus, SideChatAgent,
   SideChatEntry, SideChatEntryStatus, SideChatSaw, SideChatSawCopy, SideChatStep, SideChatView, SiteAccessChoice,
+  SshAccessDecision, SshAccessLease, SshExecDecision, SshLeaseDurationMinutes, SshRolloutDecision,
   SshVaultSnapshot, StepPick, SubagentEntryInfo, SubmittedReport, SubmittedReportResult, SurfaceAccessChoice, TakeoverEntry,
   TaskStartInput, TaskSummary, TaskViewSummary, ThreadEntry, ToolContentDigest, ToolInputDigest, ToolKind, ToolStatus,
   UpdateConfirmationAction, WorkflowEntry, WorkflowFile, WorkflowRefresh, WorkflowSettings, WorkflowSuggestionItem, WorkflowSuggestionReply,
@@ -35,6 +36,7 @@ import type {
 } from '../../../../../kettu_kit/src/main/ets/index';
 import {
   DEFAULT_WORKTREE_BRANCH_TEMPLATE, encodeProjectIcon, parseProjectIcon, parseSessionBrowserTabs,
+  parseSshBuiltInTool,
 } from '../../../../../kettu_kit/src/main/ets/index';
 import {
   MAX_DISCOVERY_DEVICE_NAME_LENGTH,
@@ -50,7 +52,8 @@ import {
   parseControlAskEntry, parseControlNoteEntry, parseDeviceAccessEntry, parseFromDevice, parseGenUiEntry,
   parseHostRequestEntry, parseMarketPublishEntry, parseMcpChangeEntry, parseMemoryWriteEntry, parsePendingElicitation,
   parsePluginDenialEntry, parseProblemReportEntry, parseProjectHooksEntry, parseProjectMcpEntry,
-  parseSettingsChangeEntry, parseSurfaceAccessEntry, parseWorkflowSuggestion,
+  parseSettingsChangeEntry, parseSshAccessEntry, parseSshAccessLeases, parseSshAlertEntry, parseSshExecEntry,
+  parseSurfaceAccessEntry, parseWorkflowSuggestion,
 } from './RequestProtocol';
 import {
   encodeStepPick, encodeTaskStart, parseArtifactCommentThreads, parseBranchList, parsePullRequestRef,
@@ -477,6 +480,8 @@ export interface LiveSessionUpdate {
   botMemoryProposals?: BotMemoryProposalsUpdate;
   botWebhookSecret?: BotWebhookSecretResult;
   sshVaultSnapshot?: SshVaultSnapshot;
+  sshLeases?: SshAccessLease[];
+  sshRevokedCount?: number;
   memoryOverview?: MemoryOverview;
   memoryEntries?: MemoryEntry[];
   memoryEntry?: MemoryEntry;
@@ -1665,7 +1670,9 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
     const output = contentText(raw.content);
     const locations = Array.isArray(raw.locations) ? raw.locations : [];
     const command = text(params?.command) || text(params?.cmd) || text(raw.command);
-    const target = command || text(optionalObject(locations[0])?.path) || text(params?.file_path) ||
+    const sshBuiltIn = parseSshBuiltInTool(text(raw.title), input);
+    const target = (sshBuiltIn !== null && sshBuiltIn.summary.length > 0 ? sshBuiltIn.summary : '') ||
+      command || text(optionalObject(locations[0])?.path) || text(params?.file_path) ||
       text(params?.path) || text(params?.query) || text(params?.pattern) || text(params?.url) || text(raw.description) ||
       (category === 'execute' && params === undefined ? input : '');
     const detail = diffs(raw.content);
@@ -1965,6 +1972,18 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
   if (raw.kind === 'bot_ssh_access') {
     const botSshAccess = parseBotSshAccessEntry(raw);
     if (botSshAccess !== undefined) return { id, kind: 'bot_ssh_access', createdAt, botSshAccess };
+  }
+  if (raw.kind === 'ssh_access') {
+    const sshAccess = parseSshAccessEntry(raw);
+    if (sshAccess !== undefined) return { id, kind: 'ssh_access', createdAt, sshAccess };
+  }
+  if (raw.kind === 'ssh_exec') {
+    const sshExec = parseSshExecEntry(raw);
+    if (sshExec !== undefined) return { id, kind: 'ssh_exec', createdAt, sshExec };
+  }
+  if (raw.kind === 'ssh_alert') {
+    const sshAlert = parseSshAlertEntry(raw);
+    if (sshAlert !== undefined) return { id, kind: 'ssh_alert', createdAt, sshAlert };
   }
   if (raw.kind === 'bot_channel_reply') {
     const botChannelReply = parseBotChannelReplyEntry(raw);
@@ -2501,6 +2520,57 @@ export class LiveSessions {
     const params: WireObject = { sessionId: identifier(sessionId), entryId: identifier(entryId), decision };
     if (level !== undefined) params.level = level;
     return this.request('sessions.answerBotSshAccess', params);
+  }
+  // 普通会话托管 SSH（Managed SSH）三类审批与租约管理 RPC
+  answerSshAccess(
+    sessionId: string,
+    entryId: string,
+    decision: SshAccessDecision,
+    durationMinutes?: SshLeaseDurationMinutes,
+  ): LiveSessionRequest {
+    const params: WireObject = { sessionId: identifier(sessionId), entryId: identifier(entryId), decision };
+    if (decision !== 'deny' && durationMinutes !== undefined) {
+      params.durationMinutes = durationMinutes;
+    }
+    return this.request('sessions.answerSshAccess', params);
+  }
+  answerSshExec(
+    sessionId: string,
+    entryId: string,
+    decision: SshExecDecision,
+    canary?: boolean,
+    canaryAlias?: string,
+  ): LiveSessionRequest {
+    const params: WireObject = { sessionId: identifier(sessionId), entryId: identifier(entryId), decision };
+    if (decision !== 'deny') {
+      if (canary !== undefined) params.canary = canary;
+      if (canaryAlias !== undefined && canaryAlias.length > 0) params.canaryAlias = canaryAlias;
+    }
+    return this.request('sessions.answerSshExec', params);
+  }
+  answerSshRollout(
+    sessionId: string,
+    entryId: string,
+    decision: SshRolloutDecision,
+  ): LiveSessionRequest {
+    return this.request('sessions.answerSshRollout', {
+      sessionId: identifier(sessionId),
+      entryId: identifier(entryId),
+      decision,
+    });
+  }
+  listSshLeases(sessionId?: string): LiveSessionRequest {
+    const params: WireObject = {};
+    if (sessionId !== undefined && sessionId.length > 0) {
+      params.sessionId = identifier(sessionId);
+    }
+    return this.request('ssh.listLeases', params);
+  }
+  revokeSshLease(leaseId?: string, all?: boolean): LiveSessionRequest {
+    const params: WireObject = {};
+    if (leaseId !== undefined && leaseId.length > 0) params.leaseId = identifier(leaseId);
+    if (all !== undefined) params.all = all;
+    return this.request('ssh.revokeLease', params);
   }
   listBotChannels(): LiveSessionRequest { return this.request('bots.channelsList'); }
   configureBotChannel(channelKey: string, config: BotChannelConfigPatch): LiveSessionRequest {
@@ -3873,6 +3943,9 @@ export class LiveSessions {
       if (event.type === 'sshVault.changed') {
         return { sshVaultSnapshot: parseSshVaultSnapshot(event.snapshot ?? event.vault ?? event) };
       }
+      if (event.type === 'ssh.leases') {
+        return { sshLeases: parseSshAccessLeases(event.leases) };
+      }
       if (event.type === 'workflows.suggestion') {
         const card = parseWorkflowSuggestion(event.suggestion);
         return card !== undefined ? { workflowSuggestion: card } : {};
@@ -4508,6 +4581,13 @@ export class LiveSessions {
     }
     if (request.method === 'sshVault.get') {
       return { sshVaultSnapshot: parseSshVaultSnapshot(result) };
+    }
+    if (request.method === 'ssh.listLeases') {
+      return { sshLeases: parseSshAccessLeases(result) };
+    }
+    if (request.method === 'ssh.revokeLease') {
+      const raw = optionalObject(result);
+      return { sshRevokedCount: Math.max(0, Math.round(number(raw?.revoked, 0))) };
     }
     if (request.method === 'memory.overview') {
       return { memoryOverview: parseMemoryOverview(result) };

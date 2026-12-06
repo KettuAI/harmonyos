@@ -56,6 +56,7 @@ import { MarkdownText } from './MarkdownText';
 import { PlanApprovalCard } from './PlanApprovalCard';
 import { ProblemReportCard, PublishCard } from './PublishReportCards';
 import { QuestionCard } from './QuestionCard';
+import { SshAccessCard, SshAlertCard, SshExecCard } from './SshSessionCards';
 import { ThreadSubagentCard } from './SubagentViews';
 import {
   McpChangeCard,
@@ -739,6 +740,40 @@ export struct StoreThreadEntryView {
           answersInDock: this.answersInDock,
           palette: this.palette,
           lang: this.strings.language,
+        });
+      } else if (this.row.entries[0].kind === 'ssh_access' && this.row.entries[0].sshAccess !== undefined) {
+        SshAccessCard({
+          store: this.store,
+          fullSessionId: this.sessionId,
+          hostId: this.hostId,
+          hostName: this.hostName,
+          agentName: this.agentName,
+          entry: this.row.entries[0].sshAccess,
+          online: this.online,
+          answersInDock: this.answersInDock,
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+        });
+      } else if (this.row.entries[0].kind === 'ssh_exec' && this.row.entries[0].sshExec !== undefined) {
+        SshExecCard({
+          store: this.store,
+          fullSessionId: this.sessionId,
+          hostName: this.hostName,
+          agentName: this.agentName,
+          entry: this.row.entries[0].sshExec,
+          online: this.online,
+          answersInDock: this.answersInDock,
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+        });
+      } else if (this.row.entries[0].kind === 'ssh_alert' && this.row.entries[0].sshAlert !== undefined) {
+        SshAlertCard({
+          entry: this.row.entries[0].sshAlert,
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
         });
       } else if (this.row.entries[0].kind === 'bot_channel_reply' && this.row.entries[0].botChannelReply !== undefined) {
         BotChannelReplyCard({

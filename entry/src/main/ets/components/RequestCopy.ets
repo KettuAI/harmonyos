@@ -14,6 +14,7 @@ import { botStrings } from '../theme/BotStrings';
 import { projectStrings } from '../theme/ProjectStrings';
 import { requestStrings } from '../theme/RequestStrings';
 import { routineChangeActionHeading, routineCopy } from '../theme/RoutineStrings';
+import { sshAccessSubtitle, sshExecHeading, sshSessionStrings } from '../theme/SshSessionStrings';
 
 /** Concise one-line headline describing an OpenRequest (for RequestBar & project waiting rows). */
 export function openRequestHeadline(
@@ -97,6 +98,26 @@ export function openRequestHeadline(
       const e = req.entry?.botSshAccess;
       if (e === undefined) return '';
       return lang === 'zh-CN' ? `放行 ${e.botName} 连接 ${e.alias}` : `Allow ${e.botName} SSH to ${e.alias}`;
+    }
+    case 'ssh_access': {
+      const e = req.entry?.sshAccess;
+      if (e === undefined) return '';
+      const ss = sshSessionStrings(lang);
+      const sub = sshAccessSubtitle(e.targets.length, hostName, lang);
+      return `${ss.accessCardLabel} · ${sub}`;
+    }
+    case 'ssh_exec': {
+      const e = req.entry?.sshExec;
+      if (e === undefined) return '';
+      return sshExecHeading(e.targets.length, lang);
+    }
+    case 'ssh_rollout': {
+      const e = req.entry?.sshExec;
+      if (e === undefined) return '';
+      const ss = sshSessionStrings(lang);
+      const alias = e.canaryResult?.alias || e.canaryTargetAlias || (e.targets[0]?.alias ?? '');
+      const passed = e.canaryResult?.status === 'ok';
+      return (passed ? ss.canaryPassedTitle : ss.canaryFailedTitle).replace('{alias}', alias);
     }
     case 'bot_channel_reply': {
       const e = req.entry?.botChannelReply;

@@ -73,7 +73,7 @@ export class HostSessions {
       update.publishedMarks !== undefined || update.botChanged !== undefined || update.botRemovedId !== undefined ||
       update.botRequest !== undefined || update.botChannels !== undefined ||
       update.botMemoryProposals !== undefined || update.botTargetsChanged === true ||
-      update.sshVaultSnapshot !== undefined || update.viewers !== undefined ||
+      update.sshVaultSnapshot !== undefined || update.sshLeases !== undefined || update.viewers !== undefined ||
       update.gitStatus !== undefined || update.mutedSessions !== undefined || update.agents !== undefined ||
       update.workflowSuggestion !== undefined || update.discoveryEvent !== undefined ||
       update.remoteChanged !== undefined || update.settingsChanged !== undefined ||

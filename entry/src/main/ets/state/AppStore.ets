@@ -60,7 +60,14 @@ import {
   MemoryImportSource,
   MemoryOverview,
   MemoryScope,
+  SshAccessDecision,
+  SshAccessLease,
+  SshExecDecision,
+  SshLeaseDurationMinutes,
+  SshRolloutDecision,
   SshVaultSnapshot,
+  sshLeaseIsActive,
+  threadHasGrantedSshLease,
   wireBotAvatarForHost,
   withBotUnread,
   buildHarmonyHello,
@@ -661,6 +668,10 @@ export class AppStore {
   botSessions: SessionSummary[] = [];
   botTargetsByHost: Record<string, BotHostTarget[]> = {};
   sshServersByHost: Record<string, ManagedSshServer[]> = {};
+  /** 按主机 ID 维护的普通会话活跃 SSH 访问租约列表（由 `ssh.leases` 推送与 `ssh.listLeases` 同步）。 */
+  sshLeasesByHost: Record<string, SshAccessLease[]> = {};
+  private sshLeasesLoadedHosts: Set<string> = new Set();
+  private sshLeasesInFlight: Set<string> = new Set();
   botMemoryProposalsByKey: Record<string, BotMemoryProposal[]> = {};
   botAvatars: Record<string, string> = {};
   botPendingAsks: Record<string, PendingBotAsk> = {};
@@ -3527,6 +3538,113 @@ export class AppStore {
     );
   }
 
+  /** 审批普通会话的托管 SSH 访问申请（卡片 1）。 */
+  async answerSshAccess(
+    fullSessionId: string,
+    entryId: string,
+    decision: SshAccessDecision,
+    durationMinutes?: SshLeaseDurationMinutes,
+  ): Promise<void> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) throw new Error('Host is offline');
+    await target.client.call(
+      target.client.wire.answerSshAccess(target.id, entryId, decision, durationMinutes),
+    );
+  }
+
+  /** 审批普通会话的托管 SSH 命令执行请求（卡片 2）。 */
+  async answerSshExec(
+    fullSessionId: string,
+    entryId: string,
+    decision: SshExecDecision,
+    canary?: boolean,
+    canaryAlias?: string,
+  ): Promise<void> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) throw new Error('Host is offline');
+    await target.client.call(
+      target.client.wire.answerSshExec(target.id, entryId, decision, canary, canaryAlias),
+    );
+  }
+
+  /** 审批普通会话的托管 SSH 试跑后全量发布确认（卡片 3）。 */
+  async answerSshRollout(
+    fullSessionId: string,
+    entryId: string,
+    decision: SshRolloutDecision,
+  ): Promise<void> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) throw new Error('Host is offline');
+    await target.client.call(
+      target.client.wire.answerSshRollout(target.id, entryId, decision),
+    );
+  }
+
+  /** 返回指定主机当前缓存的活跃 SSH 租约列表。 */
+  sshLeasesForHost(hostId: string): SshAccessLease[] {
+    return this.sshLeasesByHost[hostId] ?? [];
+  }
+
+  /** 判断指定主机上的某个 SSH 租约是否仍处于活跃状态。 */
+  isSshLeaseActive(hostId: string, leaseId: string | undefined): boolean {
+    if (hostId.length === 0 || leaseId === undefined || leaseId.length === 0) return false;
+    return sshLeaseIsActive(this.sshLeasesByHost[hostId] ?? [], leaseId);
+  }
+
+  /** 按需拉取指定主机的活跃 SSH 租约列表（仅在尚未拉取且主机在线时触发一次）。 */
+  ensureSshLeasesLoaded(hostId: string): void {
+    if (hostId.length === 0) return;
+    if (this.sshLeasesLoadedHosts.has(hostId) || this.sshLeasesInFlight.has(hostId)) return;
+    if (!this.hostOnline(hostId)) return;
+    void this.refreshSshLeases(hostId);
+  }
+
+  /** 主动向主机查询活跃 SSH 租约列表；未传 `sessionId` 时刷新该主机全量租约缓存。 */
+  async refreshSshLeases(hostId: string, sessionId?: string): Promise<SshAccessLease[]> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) {
+      return this.sshLeasesForHost(hostId);
+    }
+    const trackAll = sessionId === undefined || sessionId.length === 0;
+    if (trackAll) {
+      if (this.sshLeasesInFlight.has(hostId)) return this.sshLeasesForHost(hostId);
+      this.sshLeasesInFlight.add(hostId);
+    }
+    try {
+      const res = await client.call(client.wire.listSshLeases(sessionId));
+      const leases = res.sshLeases ?? [];
+      if (trackAll && this.clients.get(hostId) === client) {
+        this.sshLeasesByHost = recordSet(this.sshLeasesByHost, hostId, leases);
+        this.sshLeasesLoadedHosts.add(hostId);
+      }
+      return leases;
+    } catch (error) {
+      if (trackAll && this.isMethodUnavailable(error as Error)) {
+        this.sshLeasesLoadedHosts.add(hostId);
+      }
+      return this.sshLeasesForHost(hostId);
+    } finally {
+      if (trackAll) this.sshLeasesInFlight.delete(hostId);
+    }
+  }
+
+  /** 撤销单条或全部活跃 SSH 租约，并立即同步本地缓存状态。 */
+  async revokeSshLease(hostId: string, leaseId?: string, all?: boolean): Promise<number> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) {
+      throw new Error('Host is offline');
+    }
+    const res = await client.call(client.wire.revokeSshLease(leaseId, all));
+    if (all === true) {
+      this.sshLeasesByHost = recordSet(this.sshLeasesByHost, hostId, []);
+    } else if (leaseId !== undefined && leaseId.length > 0) {
+      const current = this.sshLeasesByHost[hostId] ?? [];
+      const next = current.filter((item: SshAccessLease): boolean => item.id !== leaseId);
+      this.sshLeasesByHost = recordSet(this.sshLeasesByHost, hostId, next);
+    }
+    return res.sshRevokedCount ?? 0;
+  }
+
   // MARK: Bots v2 Lifecycle, Multi-chat, Tasks, Delivery, Space, Channels, Webhooks, SSH & Memory
 
   async getBot(hostId: string, botId: string): Promise<BotView | null> {
@@ -4239,6 +4357,10 @@ export class AppStore {
       this.activeRunState = runState;
       this.toolTimes.update(id, thread.entries, Date.now());
       this.conversation = this.conversationBuilder.build(thread.entries, runState);
+      if (threadHasGrantedSshLease(thread.entries)) {
+        const slash = id.indexOf('/');
+        if (slash > 0) this.ensureSshLeasesLoaded(id.substring(0, slash));
+      }
     }
     const overrides = this.configOverrides.get(id);
     if (overrides === undefined) {
@@ -5227,6 +5349,10 @@ export class AppStore {
     if (update.sshVaultSnapshot !== undefined) {
       this.sshServersByHost = recordSet(this.sshServersByHost, hostId, activeSshServers(update.sshVaultSnapshot));
     }
+    if (update.sshLeases !== undefined) {
+      this.sshLeasesByHost = recordSet(this.sshLeasesByHost, hostId, update.sshLeases);
+      this.sshLeasesLoadedHosts.add(hostId);
+    }
     if (update.botChannels !== undefined) {
       this.botChannels = this.botChannels.filter((c: BotChannelView): boolean => c.hostId !== hostId)
         .concat(update.botChannels);
@@ -5535,6 +5661,10 @@ export class AppStore {
           void client.call(client.wire.show([target.id])).catch((): void => {});
           void this.refreshWorkflowSuggestions(id);
           void this.refreshBrowserTabs(id);
+        }
+        if (threadHasGrantedSshLease(this.activeThread.entries)) {
+          const slash = id.indexOf('/');
+          if (slash > 0) this.ensureSshLeasesLoaded(id.substring(0, slash));
         }
         this.scheduleHeld(id);
       }
@@ -6909,6 +7039,8 @@ export class AppStore {
     }
     const link = this.newLink(id);
     this.connections.set(id, link);
+    this.sshLeasesLoadedHosts.delete(id);
+    this.sshLeasesInFlight.delete(id);
     this.clients.set(id, new HostSessions(id, host.name, (raw: string, upload?: Uint8Array): Promise<void> => link.send(raw, upload),
       (update: LiveSessionUpdate): void => this.receiveUpdate(id, update)));
     try {
@@ -7107,6 +7239,9 @@ export class AppStore {
     this.botSessions = this.botSessions.filter((s: SessionSummary): boolean => s.hostId !== hostId);
     this.botTargetsByHost = recordDropKey(this.botTargetsByHost, hostId);
     this.sshServersByHost = recordDropKey(this.sshServersByHost, hostId);
+    this.sshLeasesByHost = recordDropKey(this.sshLeasesByHost, hostId);
+    this.sshLeasesLoadedHosts.delete(hostId);
+    this.sshLeasesInFlight.delete(hostId);
     this.botMemoryProposalsByKey = recordDropPrefix(this.botMemoryProposalsByKey, hostId + '/');
     this.botScreensByHost.delete(hostId);
     this.hostDetailsByHost = recordDropKey(this.hostDetailsByHost, hostId);
