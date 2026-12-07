@@ -933,3 +933,70 @@ test('UI route labels and ArkUI ForEach keys never misclassify official bare-IP 
   assert.equal(pickerFn(officialBareIpHost, undefined, 'en', 0), 'Kettu relay · Shanghai');
   assert.equal(pickerFn(ownHost, undefined, 'en', 0), 'Your relay');
 });
+
+test('AppStore decodes desktop remote.status relay.relays / relay.available with local knownRegionRows fallback', async () => {
+  const f = storeFixture();
+  const hostId = 'host-desktop-relays';
+  f.regions.knownRegionRows = () => [
+    {
+      id: 'hz',
+      origin: 'https://hz.relay.kettu.sh',
+      name: 'Hangzhou',
+      names: { 'zh-CN': '杭州', en: 'Hangzhou' },
+      state: 'active',
+      pinned: false,
+      rtt: 30,
+      measured: true,
+    },
+  ];
+  const host = {
+    id: hostId,
+    hostKey: hostId,
+    name: 'DESKTOP-O9J83F7',
+    platform: 'win32',
+    version: '0.2.5',
+    route: 'direct',
+    addresses: ['192.168.1.25'],
+  };
+  f.store.savedHosts.set(hostId, host);
+  f.store.showHost(host, 'connected');
+  f.store.hostDeviceIds.set(hostId, 'dev-harmony');
+  f.store.clients.set(hostId, {
+    wire: { request(method, params) { return { id: 1, method, params }; } },
+    async call(req) {
+      if (req.method === 'remote.status') {
+        return {
+          result: {
+            state: 'on',
+            hostName: 'DESKTOP-O9J83F7',
+            online: ['dev-harmony'],
+            devices: [{ id: 'dev-harmony', name: 'Mate 70', platform: 'HarmonyOS', kind: 'harmonyos' }],
+            relay: {
+              state: 'on',
+              relays: [{ id: 'hz', url: 'https://hz.relay.kettu.sh', connection: { state: 'connected' }, rtt: 30 }],
+              available: [
+                { id: 'hz', url: 'https://hz.relay.kettu.sh', connection: { state: 'connected' }, rtt: 30 },
+                { id: 'main', url: kit.RELAY_URL, connection: { state: 'standby' }, rtt: 190 },
+              ],
+            },
+          },
+        };
+      }
+      if (req.method === 'settings.get') {
+        return { result: { remote: { enabled: true, name: 'DESKTOP-O9J83F7', relay: true, ownRelayEnabled: false } } };
+      }
+      return { result: { ok: true } };
+    },
+  });
+
+  await f.store.loadHostRemoteAccess(hostId);
+  const status = f.store.remoteStatusForHost(hostId);
+  assert.ok(status);
+  assert.equal(status.officialState, 'connected');
+  assert.equal(status.officialRegions.length, 2);
+  assert.equal(status.officialRegions[0].id, 'hz');
+  assert.equal(status.officialRegions[0].active, true);
+  assert.equal(status.officialRegions[0].rtt, 30);
+  assert.equal(status.officialRegions[1].id, 'main');
+  assert.equal(status.officialRegions[1].active, false);
+});

@@ -1496,8 +1496,8 @@ class RelayRegionStore {
     }
   }
 
-  /** Publishes the whole state as one object; ArkUI V1 re-renders on the replacement. */
-  private publish(): void {
+  /** Known official region rows from the signed region list & cache for localizing host reports. */
+  knownRegionRows(): RelayRegionRow[] {
     const rows: RelayRegionRow[] = [];
     const list = this.list;
     if (list !== null) {
@@ -1524,6 +1524,12 @@ class RelayRegionStore {
         rows.push(this.rowOf(region.id, region.origin, region.name, region.names, 'known', region.pin !== null));
       }
     }
+    return rows;
+  }
+
+  /** Publishes the whole state as one object; ArkUI V1 re-renders on the replacement. */
+  private publish(): void {
+    const rows = this.knownRegionRows();
     const ownRows = Array.from(this.ownRelays.values()).map((own: OwnRelayEndpoint): RelayRegionRow => {
       const row = this.rowOf(own.url, own.url, own.url.replace(/^https?:\/\//, ''), {}, 'own', own.pin !== undefined);
       const measured = this.ownTimes.get(own.url);
@@ -1532,7 +1538,7 @@ class RelayRegionStore {
       return row;
     });
     AppStorage.setOrCreate<RelayRegionSnapshot>(RELAY_REGION_STATE_KEY, {
-      loaded: list !== null || this.forwardedLists.length > 0,
+      loaded: this.list !== null || this.forwardedLists.length > 0,
       measuring: this.measuring !== null || this.manualMeasurement !== null,
       relayOn: this.relayOn,
       preference: relayPreferenceRaw(this.preference),

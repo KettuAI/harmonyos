@@ -410,3 +410,102 @@ test('evaluateRelayDisableWarning enforces D3 offline-device warning when disabl
     'none',
   );
 });
+
+test('parseRemoteStatus decodes desktop relay.available, relay.relays, nested connection.state, and known region fallbacks', () => {
+  const knownRegions = [
+    {
+      id: 'hz',
+      origin: 'https://hz.relay.kettu.sh',
+      name: 'Hangzhou',
+      names: { 'zh-CN': '杭州', en: 'Hangzhou' },
+      state: 'active',
+      pinned: false,
+      rtt: 30,
+      measured: true,
+    },
+    {
+      id: 'sh',
+      origin: 'https://sh.relay.kettu.sh',
+      name: 'Shanghai',
+      names: { 'zh-CN': '上海', en: 'Shanghai' },
+      state: 'active',
+      pinned: false,
+      rtt: 49,
+      measured: true,
+    },
+  ];
+
+  // Desktop payload with relay.state = 'on', relay.available (full region list), and relay.relays (connected subset).
+  const desktopStatus = {
+    state: 'on',
+    hostName: 'DESKTOP-O9J83F7',
+    systemName: 'Windows 11',
+    service: true,
+    account: 'user@example.com',
+    direct: { state: 'listening', port: 51760, addresses: [{ host: '192.168.1.10', port: 51760 }] },
+    online: ['dev-harmony'],
+    devices: [{ id: 'dev-harmony', name: 'Mate 70', platform: 'HarmonyOS', kind: 'harmonyos' }],
+    relay: {
+      state: 'on',
+      relays: [
+        { id: 'hz', url: 'https://hz.relay.kettu.sh', connection: { state: 'connected' }, rtt: 28 },
+        { id: 'main', url: RELAY_URL, connection: { state: 'connected' }, rtt: 180 },
+      ],
+      available: [
+        { id: 'hz', url: 'https://hz.relay.kettu.sh', connection: { state: 'connected' }, rtt: 28 },
+        { id: 'sh', url: 'wss://sh.relay.kettu.sh', connection: { state: 'standby' }, rtt: 49 },
+        { id: 'main', url: 'wss://relay.kettu.sh', connection: { state: 'connected' }, rtt: 180 },
+        { id: 'ip-leak', url: 'https://47.77.214.74:34945', name: '47.77.214.74:34945', connection: { state: 'retrying', error: 'unreachable' }, rtt: null },
+      ],
+      own: {
+        url: 'https://own.corp:7443',
+        pinned: true,
+        version: '0.2.0',
+        rtt: 12,
+        web: false,
+        keyEnd: '9a1b',
+        connection: { state: 'connected' },
+      },
+    },
+  };
+
+  const parsed = parseRemoteStatus(desktopStatus, 'dev-harmony', 'zh-CN', '主中继', '官方中继', knownRegions);
+  assert.ok(parsed);
+  assert.equal(parsed.isDaemon, true);
+  assert.equal(parsed.accountSignedIn, true);
+  assert.equal(parsed.officialState, 'connected');
+  assert.deepEqual(
+    parsed.officialRegions.map((r) => [r.id, r.label, r.state, r.active, r.rtt]),
+    [
+      ['hz', '杭州', 'connected', true, 28],
+      ['sh', '上海', 'standby', false, 49],
+      ['main', '主中继', 'connected', true, 180],
+      ['ip-leak', '官方中继', 'retrying', false, null],
+    ],
+  );
+  for (const r of parsed.officialRegions) {
+    assert.equal(isRawOfficialEndpoint(r.label), false);
+  }
+  assert.equal(parsed.ownRelay.state, 'connected');
+  assert.equal(parsed.ownRelay.keyTail, '9a1b');
+
+  // Hosts without `available` fall back to `relay.relays` and derive connecting/error summary states cleanly.
+  const relaysOnly = parseRemoteStatus({
+    state: 'on',
+    hostName: 'DESKTOP-O9J83F7',
+    account: null,
+    relay: {
+      state: 'on',
+      relays: [
+        { id: 'sh', url: 'https://sh.relay.kettu.sh', connection: { state: 'retrying', error: 'no_answer' }, rtt: null },
+      ],
+    },
+  }, 'dev-harmony', 'en', 'Main relay', 'Official relay', knownRegions);
+  assert.ok(relaysOnly);
+  assert.equal(relaysOnly.accountSignedIn, false);
+  assert.equal(relaysOnly.officialState, 'error');
+  assert.deepEqual(
+    relaysOnly.officialRegions.map((r) => [r.id, r.label, r.state, r.active]),
+    [['sh', 'Shanghai', 'retrying', false]],
+  );
+});

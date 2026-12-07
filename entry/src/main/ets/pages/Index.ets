@@ -1558,10 +1558,14 @@ struct Index {
             .height('100%')
             .backgroundColor(this.palette().app);
         } else if (this.topRoute() !== undefined && !this.isSplitLayout()) {
-          this.ActiveNavRoute(this.topRoute()!);
+          ForEach(this.navStack.slice(this.navStack.length - 1), (route: NavRoute) => {
+            this.ActiveNavRoute(route);
+          }, (route: NavRoute): string => `${route.id}:${route.kind}`);
         } else if (this.isSplitLayout() && this.topRoute() !== undefined &&
           this.topRoute()!.kind !== 'session' && this.topRoute()!.kind !== 'bot' && this.topRoute()!.kind !== 'bot_hub') {
-          this.ActiveNavRoute(this.topRoute()!);
+          ForEach(this.navStack.slice(this.navStack.length - 1), (route: NavRoute) => {
+            this.ActiveNavRoute(route);
+          }, (route: NavRoute): string => `${route.id}:${route.kind}`);
         } else if (this.isSplitLayout()) {
           Row() {
             Column() {

@@ -8,7 +8,6 @@
 
 import { pasteboard } from '@kit.BasicServicesKit';
 import {
-  RELAY_URL,
   sanitizeOfficialRegionLabel,
 } from '@kettu/kit';
 import type {
@@ -17,10 +16,10 @@ import type {
   HostRemoteOverview,
   PairedDeviceInfo,
   PendingPairingRequest,
-  RelayRegionSample,
+  RemoteAccessStatusData,
+  RemoteOfficialRegionItem,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
-import { relayRegions } from '../state/RelayRegionStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { hostAdminStrings } from '../theme/HostAdminStrings';
@@ -43,7 +42,8 @@ export struct HostRemoteActivityPage {
   @State loading: boolean = true;
   @State pairingLink: HostPairingLinkState | null = null;
   @State activity: DeviceActivityEntry[] = [];
-  @State relaySamples: RelayRegionSample[] = [];
+  @State regionsExpanded: boolean = false;
+  @State probing: boolean = false;
   @State busy: boolean = false;
   @State confirmReset: boolean = false;
   @State renamingDeviceId: string = '';
@@ -60,6 +60,7 @@ export struct HostRemoteActivityPage {
       if (ov?.pairing !== undefined) {
         this.pairingLink = ov.pairing;
       }
+      await this.store.loadHostRemoteAccess(this.hostId).catch((): void => {});
       this.activity = await this.store.fetchHostDeviceActivity(this.hostId, 30).catch((): DeviceActivityEntry[] => []);
     } catch {
       // Ignore on offline/older hosts.
@@ -72,6 +73,45 @@ export struct HostRemoteActivityPage {
     const _rev = this.store.hostAdminRevision;
     void _rev;
     return this.store.hostRemoteOverviewByHost[this.hostId];
+  }
+
+  private remoteStatus(): RemoteAccessStatusData | undefined {
+    const _rev = this.store.remoteAccessRevision;
+    void _rev;
+    return this.store.remoteStatusForHost(this.hostId);
+  }
+
+  private officialStatusDotColor(): string {
+    const st = this.remoteStatus()?.officialState ?? 'off';
+    if (st === 'off' || st === 'disabled') return this.palette.faint;
+    if (st === 'connected' || st === 'ready' || st === 'running') return this.palette.online;
+    if (st === 'error' || st === 'unreachable' || st === 'failed' || st === 'refused' || st === 'retrying') {
+      return this.palette.danger;
+    }
+    return this.palette.warning;
+  }
+
+  private regionDotColor(region: RemoteOfficialRegionItem): string {
+    if (region.active) return this.palette.online;
+    if (region.state === 'connecting' || region.state === 'conflict') return this.palette.warning;
+    if (region.state === 'retrying' || region.state === 'refused' ||
+      region.state === 'error' || region.state === 'unreachable' || region.state === 'failed') {
+      return this.palette.danger;
+    }
+    return this.palette.faint;
+  }
+
+  private regionStatusLabel(region: RemoteOfficialRegionItem): string {
+    let base = this.strings.raRegionStandby;
+    if (region.active) {
+      base = this.strings.raRegionOnline;
+    } else if (region.state === 'connecting' || region.state === 'conflict') {
+      base = this.strings.connReconnecting;
+    } else if (region.state === 'retrying' || region.state === 'refused' ||
+      region.state === 'error' || region.state === 'unreachable' || region.state === 'failed') {
+      base = this.strings.connStatusUnreachable;
+    }
+    return region.rtt !== null ? `${base} · ${region.rtt} ms` : base;
   }
 
   private copyValue(val: string): void {
@@ -114,29 +154,15 @@ export struct HostRemoteActivityPage {
   }
 
   private async runMeasureRelays(): Promise<void> {
-    if (this.busy) return;
-    this.busy = true;
+    if (this.probing) return;
+    this.probing = true;
     try {
-      this.relaySamples = await this.store.measureHostRelays(this.hostId);
+      await this.store.measureHostRemoteRelays(this.hostId);
     } catch {
       // Ignore error.
     } finally {
-      this.busy = false;
+      this.probing = false;
     }
-  }
-
-  /** Resolves a sanitized official region display name without ever exposing raw URLs or bare IPs. */
-  private sampleLabel(sample: RelayRegionSample): string {
-    if (sample.url === RELAY_URL || sample.id === 'main') {
-      return this.strings.connMainRelay;
-    }
-    const lang = this.strings.language === 'zh-CN' ? 'zh-cn' : 'en';
-    const knownName = sample.url.length > 0 ? relayRegions.regionName(sample.url, lang) : null;
-    const fromKnown = sanitizeOfficialRegionLabel(knownName, '');
-    if (fromKnown.length > 0) {
-      return fromKnown;
-    }
-    return sanitizeOfficialRegionLabel(sample.label, this.strings.hostsRouteOfficialBadge);
   }
 
   build() {
@@ -312,13 +338,114 @@ export struct HostRemoteActivityPage {
               }.alignItems(HorizontalAlign.Start).width('100%');
             }
 
-            // Connection tools + Own Relay shortcut
+            // Official Kettu relay status & automatic regions + Connection tools
             Column({ space: 8 }) {
-              Text(hostAdminStrings(this.strings.language).remoteConnectionActions)
+              Text(this.strings.raRelaysSection)
                 .fontSize(scaledFont(12.5, this.store.textSizeIndex)).fontWeight(600)
                 .fontColor(this.palette.ink3).padding({ left: 4 });
 
               Column({ space: 10 }) {
+                Row({ space: 10 }) {
+                  Column()
+                    .width(8)
+                    .height(8)
+                    .borderRadius(4)
+                    .backgroundColor(this.officialStatusDotColor());
+                  Column({ space: 2 }) {
+                    Text(this.strings.raOfficialRelayTitle)
+                      .fontSize(scaledFont(15, this.store.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.ink);
+                    Text(this.strings.raOfficialAutoNote)
+                      .fontSize(scaledFont(12, this.store.textSizeIndex))
+                      .fontColor(this.palette.ink3)
+                      .maxLines(2);
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1);
+                }
+                .width('100%');
+
+                Row({ space: 10 }) {
+                  Row({ space: 5 }) {
+                    Text(this.regionsExpanded
+                      ? this.strings.raRegionsCollapse
+                      : this.strings.raRegionsExpand.replace('%d', String(this.remoteStatus()?.officialRegions.length ?? 0)))
+                      .fontSize(scaledFont(13, this.store.textSizeIndex))
+                      .fontColor(this.palette.ink2);
+                    KettuIcon({
+                      icon: this.regionsExpanded ? 'chevron-up' : 'chevron-down',
+                      iconSize: 13,
+                      tint: this.palette.ink3,
+                    });
+                  }
+                  .padding({ top: 4, bottom: 4 })
+                  .onClick((): void => {
+                    this.regionsExpanded = !this.regionsExpanded;
+                  });
+
+                  Blank();
+
+                  Row({ space: 5 }) {
+                    if (this.probing) {
+                      TurnDots({
+                        color: this.palette.control,
+                        dotGridSize: 12,
+                        reduceMotion: this.store.reduceMotion,
+                      });
+                    } else {
+                      KettuIcon({ icon: 'refresh', iconSize: 13, tint: this.palette.control });
+                    }
+                    Text(this.probing ? this.strings.raProbing : this.strings.raProbeSpeed)
+                      .fontSize(scaledFont(13, this.store.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.probing ? this.palette.disabled : this.palette.control);
+                  }
+                  .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                  .backgroundColor(this.palette.subtle)
+                  .borderRadius(999)
+                  .enabled(!this.probing)
+                  .onClick((): void => { void this.runMeasureRelays(); });
+                }
+                .width('100%');
+
+                if (this.regionsExpanded) {
+                  Column({ space: 0 }) {
+                    if ((this.remoteStatus()?.officialRegions.length ?? 0) === 0) {
+                      Text(this.strings.raNoRegions)
+                        .fontSize(scaledFont(13, this.store.textSizeIndex))
+                        .fontColor(this.palette.ink3)
+                        .padding({ top: 4, bottom: 4 })
+                        .width('100%');
+                    } else {
+                      ForEach(this.remoteStatus()?.officialRegions ?? [], (region: RemoteOfficialRegionItem) => {
+                        Row({ space: 10 }) {
+                          Column()
+                            .width(6)
+                            .height(6)
+                            .borderRadius(3)
+                            .backgroundColor(this.regionDotColor(region));
+                          Text(sanitizeOfficialRegionLabel(region.label, this.strings.hostsRouteOfficialBadge))
+                            .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                            .fontColor(this.palette.ink)
+                            .maxLines(1)
+                            .textOverflow({ overflow: TextOverflow.Ellipsis })
+                            .layoutWeight(1);
+                          Text(this.regionStatusLabel(region))
+                            .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                            .fontFamily(region.rtt !== null ? MONO_FONT_FAMILY : undefined)
+                            .fontColor(this.palette.ink3);
+                        }
+                        .width('100%')
+                        .padding({ top: 5, bottom: 5 });
+                      }, (region: RemoteOfficialRegionItem): string => `${region.id}/${region.label}/${region.state}/${region.rtt ?? ''}`);
+                    }
+                  }
+                  .width('100%');
+                }
+
+                Divider().color(this.palette.lineSubtle);
+
                 Row({ space: 8 }) {
                   Button(hostAdminStrings(this.strings.language).remoteRetryDirect)
                     .height(36).borderRadius(10).layoutWeight(1).fontSize(scaledFont(12.5, this.store.textSizeIndex))
@@ -328,25 +455,7 @@ export struct HostRemoteActivityPage {
                     .height(36).borderRadius(10).layoutWeight(1).fontSize(scaledFont(12.5, this.store.textSizeIndex))
                     .fontColor(this.palette.ink).backgroundColor(this.palette.subtle)
                     .onClick((): void => { void this.store.retryHostRemoteRelay(this.hostId); });
-                  Button(hostAdminStrings(this.strings.language).remoteMeasureRelays)
-                    .height(36).borderRadius(10).layoutWeight(1).fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                    .fontColor(this.palette.control).backgroundColor(this.palette.controlTint)
-                    .onClick((): void => { void this.runMeasureRelays(); });
                 }.width('100%');
-
-                if (this.relaySamples.length > 0) {
-                  Column({ space: 4 }) {
-                    ForEach(this.relaySamples, (sample: RelayRegionSample) => {
-                      Row() {
-                        Text(this.sampleLabel(sample)).fontSize(scaledFont(12.5, this.store.textSizeIndex)).fontColor(this.palette.ink).layoutWeight(1);
-                        Text(sample.reachable && sample.rttMs !== undefined ? `${Math.round(sample.rttMs)} ms` : hostAdminStrings(this.strings.language).unreachable)
-                          .fontSize(scaledFont(12, this.store.textSizeIndex)).fontFamily(MONO_FONT_FAMILY)
-                          .fontColor(sample.reachable ? this.palette.success : this.palette.ink3);
-                      }.width('100%');
-                    }, (sample: RelayRegionSample): string =>
-                      `${sample.id}:${sample.label ?? ''}:${sample.rttMs ?? ''}:${sample.reachable ? 1 : 0}:${this.strings.language}`);
-                  }.padding({ top: 4 }).width('100%');
-                }
 
                 Divider().color(this.palette.lineSubtle);
                 Row({ space: 10 }) {

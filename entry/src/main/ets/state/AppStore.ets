@@ -290,6 +290,7 @@ import { getAppVersionName } from './AppVersion';
 import { deviceKey } from './DeviceKey';
 import { refreshAccountComputers } from './AccountComputers';
 import { relayRegions } from './RelayRegionStore';
+import type { RelayRegionRow } from './RelayRegionStore';
 import { util } from '@kit.ArkTS';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { common } from '@kit.AbilityKit';
@@ -6592,12 +6593,16 @@ export class AppStore {
   private applyRemoteStatusRaw(hostId: string, raw: Object | null | undefined): void {
     const lang = this.relayLanguage();
     const isZh = lang.startsWith('zh');
+    const knownRows: RelayRegionRow[] = typeof relayRegions.knownRegionRows === 'function'
+      ? relayRegions.knownRegionRows()
+      : [];
     const parsed = parseRemoteStatus(
       raw,
       this.deviceIdForHost(hostId),
       lang,
       isZh ? '主中继' : 'Main relay',
       isZh ? '官方中继' : 'Official relay',
+      knownRows,
     );
     if (parsed !== null) {
       this.remoteAccessStatusByHost = recordSet(this.remoteAccessStatusByHost, hostId, parsed);

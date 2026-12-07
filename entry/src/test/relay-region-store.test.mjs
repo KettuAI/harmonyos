@@ -652,6 +652,16 @@ test('pure-official region picker excludes own relays, never leaks hostnames/IPs
   assert.match(page, /OfficialRegionPickerSheet/);
   assert.match(page, /ForEach\(this\.officialRegionRows\(\)/);
   assert.doesNotMatch(page, /sortedOwnRows/, 'Global official picker must never mix own relays');
+
+  // Official region picker sheet must constrain Scroll viewport height and disable colliding system close button
+  // so long region lists scroll smoothly without springing back or overlapping header actions.
+  assert.match(page, /detents:\s*\[SheetSize\.MEDIUM,\s*SheetSize\.LARGE\]/);
+  assert.match(page, /showClose:\s*false/);
+  assert.match(page, /scrollSizeMode:\s*ScrollSizeMode\.CONTINUOUS/);
+  const sheetBlock = page.match(/private OfficialRegionPickerSheet\(\)\s*\{[\s\S]*?\n  \}/);
+  assert.ok(sheetBlock, 'OfficialRegionPickerSheet builder exists');
+  assert.match(sheetBlock[0], /\.layoutWeight\(1\)/, 'OfficialRegionPickerSheet Scroll must use layoutWeight(1)');
+  assert.match(sheetBlock[0], /\.height\('100%'\)/, 'OfficialRegionPickerSheet root container must fill sheet height');
 });
 
 test('host association uses the protocol id once and reads the latest registration after lookup', async () => {

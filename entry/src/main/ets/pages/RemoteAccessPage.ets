@@ -108,7 +108,8 @@ export struct RemoteAccessPage {
   private isRemoteEnabled(): boolean {
     const cfg = this.settings();
     if (cfg !== undefined) return cfg.enabled;
-    return (this.status()?.state ?? 'running') !== 'stopped';
+    const st = this.status()?.state ?? 'running';
+    return st !== 'stopped' && st !== 'off';
   }
 
   private isOfficialEnabled(): boolean {
@@ -290,7 +291,9 @@ export struct RemoteAccessPage {
     const st = this.status()?.officialState ?? 'off';
     if (!this.isOfficialEnabled()) return this.palette.faint;
     if (st === 'connected' || st === 'ready' || st === 'running') return this.palette.online;
-    if (st === 'error' || st === 'unreachable') return this.palette.danger;
+    if (st === 'error' || st === 'unreachable' || st === 'failed' || st === 'refused' || st === 'retrying') {
+      return this.palette.danger;
+    }
     return this.palette.warning;
   }
 
@@ -298,10 +301,35 @@ export struct RemoteAccessPage {
     const own = this.status()?.ownRelay;
     if (!this.isOwnConfigured() || !this.isOwnEnabled()) return this.palette.faint;
     if (own?.state === 'connected' || own?.state === 'ready' || own?.state === 'running') return this.palette.online;
-    if (own?.state === 'error' || own?.state === 'unreachable' || (own?.error !== undefined && own.error.length > 0)) {
+    if (own?.state === 'error' || own?.state === 'unreachable' || own?.state === 'failed' ||
+      own?.state === 'refused' || own?.state === 'retrying' ||
+      (own?.error !== undefined && own.error.length > 0)) {
       return this.palette.danger;
     }
     return this.palette.warning;
+  }
+
+  private regionDotColor(region: RemoteOfficialRegionItem): string {
+    if (region.active) return this.palette.online;
+    if (region.state === 'connecting' || region.state === 'conflict') return this.palette.warning;
+    if (region.state === 'retrying' || region.state === 'refused' ||
+      region.state === 'error' || region.state === 'unreachable' || region.state === 'failed') {
+      return this.palette.danger;
+    }
+    return this.palette.faint;
+  }
+
+  private regionStatusLabel(region: RemoteOfficialRegionItem): string {
+    let base = this.strings.raRegionStandby;
+    if (region.active) {
+      base = this.strings.raRegionOnline;
+    } else if (region.state === 'connecting' || region.state === 'conflict') {
+      base = this.strings.connReconnecting;
+    } else if (region.state === 'retrying' || region.state === 'refused' ||
+      region.state === 'error' || region.state === 'unreachable' || region.state === 'failed') {
+      base = this.strings.connStatusUnreachable;
+    }
+    return region.rtt !== null ? `${base} · ${region.rtt} ms` : base;
   }
 
   @Styles
@@ -577,16 +605,14 @@ export struct RemoteAccessPage {
                               .width(6)
                               .height(6)
                               .borderRadius(3)
-                              .backgroundColor(region.active ? this.palette.online : this.palette.faint);
+                              .backgroundColor(this.regionDotColor(region));
                             Text(region.label)
                               .fontSize(scaledFont(13.5, this.store.textSizeIndex))
                               .fontColor(this.palette.ink)
                               .maxLines(1)
                               .textOverflow({ overflow: TextOverflow.Ellipsis })
                               .layoutWeight(1);
-                            Text(region.rtt !== null
-                              ? `${region.active ? this.strings.raRegionOnline : this.strings.raRegionStandby} · ${region.rtt} ms`
-                              : (region.active ? this.strings.raRegionOnline : this.strings.raRegionStandby))
+                            Text(this.regionStatusLabel(region))
                               .fontSize(scaledFont(12.5, this.store.textSizeIndex))
                               .fontFamily(region.rtt !== null ? MONO_FONT_FAMILY : undefined)
                               .fontColor(this.palette.ink3);
