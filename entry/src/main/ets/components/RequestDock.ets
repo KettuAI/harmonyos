@@ -5,11 +5,14 @@
 
 import {
   extractPlanSteps,
+  isDestructivePermission,
   isNewMarketListing,
   isNewMarketVersion,
   isValidPublisherHandle,
   mcpChangeTurnsOn,
+  parseMarkdown,
   permissionAllows,
+  permissionRiskOf,
   permissionSubject,
   planBuildOptions,
   planFeedbackOption,
@@ -56,12 +59,14 @@ import { requestStrings } from '../theme/RequestStrings';
 import { routineChangeActionHeading } from '../theme/RoutineStrings';
 import { sshExecHeading, sshSessionStrings } from '../theme/SshSessionStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { DiffBlock } from './DiffBlock';
 import { KettuIcon } from './KettuIcon';
+import { MarkdownText } from './MarkdownText';
 import { McpChangeDock, ProjectSettingsDock } from './McpChangeCards';
 import { RoutineChangeDock } from './RoutineChangeCards';
 import { SshAccessDock, SshExecDock, SshRolloutDock } from './SshSessionCards';
 import { TurnDots } from './TurnDots';
-import { RequestCountdown } from './RequestCardParts';
+import { RequestCountdown, RequestReasonBar } from './RequestCardParts';
 
 interface DockActionSpec {
   id: string;
@@ -69,6 +74,7 @@ interface DockActionSpec {
   icon: string;
   role: 'main' | 'decline' | 'more' | 'extra';
   dangerMain?: boolean;
+  destructiveOutline?: boolean;
   tint?: string;
 }
 
@@ -99,6 +105,7 @@ export struct RequestDock {
   @State pubNotes: string = '';
   private lastRequestId: string = '';
   @Prop hideReplyInstead: boolean = false;
+  @Prop inSheet: boolean = false;
   onReplyInstead: () => void = () => {};
   onAnswered: () => void = () => {};
 
@@ -368,17 +375,28 @@ export struct RequestDock {
 
     switch (req.kind) {
       case 'permission': {
-        const opts = req.entry?.permission?.options ?? [];
+        const perm = req.entry?.permission;
+        const destructive = perm !== undefined && isDestructivePermission(perm);
+        const rawOpts = perm?.options ?? [];
+        const opts = destructive
+          ? rawOpts.filter((o: PermissionOption): boolean => o.kind !== 'allow_always')
+          : rawOpts;
         const denyOpt = opts.find((o: PermissionOption): boolean => o.kind === 'reject_once') ??
           opts.find((o: PermissionOption): boolean => !permissionAllows(o.kind));
         const onceOpt = opts.find((o: PermissionOption): boolean => o.kind === 'allow_once');
-        const alwaysOpt = opts.find((o: PermissionOption): boolean => o.kind === 'allow_always');
+        const alwaysOpt = destructive ? undefined : opts.find((o: PermissionOption): boolean => o.kind === 'allow_always');
         const shown = new Set<string>();
         const out: DockActionSpec[] = [];
         const first = onceOpt ?? alwaysOpt;
         if (first !== undefined) {
           shown.add(first.optionId);
-          out.push(main(first.optionId, first === onceOpt ? s.allowOnce : s.alwaysAllow));
+          out.push({
+            id: first.optionId,
+            label: first === onceOpt ? s.allowOnce : s.alwaysAllow,
+            icon: 'check',
+            role: 'main',
+            destructiveOutline: destructive && first === onceOpt,
+          });
         }
         if (denyOpt !== undefined) {
           shown.add(denyOpt.optionId);
@@ -723,74 +741,179 @@ export struct RequestDock {
     return this.standardActions(req).filter((a: DockActionSpec): boolean => a.role === 'extra');
   }
 
+  private permissionRiskTag(req: OpenRequest): string {
+    if (req.kind !== 'permission') return '';
+    const perm = req.entry?.permission;
+    if (perm === undefined) return '';
+    const risk = permissionRiskOf(perm);
+    if (risk === 'destructive') return requestStrings(this.lang).destructive;
+    if (risk === 'risky') return requestStrings(this.lang).risky;
+    return '';
+  }
+
+  private permissionDetailReason(perm: PermissionRequest): string {
+    const subj = permissionSubject(perm, this.folder);
+    if (perm.reason !== undefined && perm.reason.length > 0 && perm.reason !== subj) return perm.reason;
+    if (perm.description !== undefined && perm.description.length > 0 && perm.description !== subj) return perm.description;
+    if (perm.summary.length > 0 && perm.summary !== subj) return perm.summary;
+    return '';
+  }
+
   private mainAction(req: OpenRequest): DockActionSpec | undefined {
     return this.standardActions(req).find((a: DockActionSpec): boolean => a.role === 'main');
   }
 
-  build() {
-    if (this.current() !== undefined) {
-      Column({ space: 10 }) {
-        // DockHead: icon + 1-line headline + pager/countdown/reply-instead
-        Row({ space: 8 }) {
-          KettuIcon({ icon: this.iconFor(this.current()!), iconSize: 16, tint: this.palette.ink });
-          Text(this.headlineFor(this.current()!))
-            .fontSize(scaledFont(14, this.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
+  @Builder
+  private SheetPermissionPreview(perm: PermissionRequest) {
+    Column({ space: 8 }) {
+      if (perm.diff !== undefined) {
+        Row({ space: 6 }) {
+          Text(permissionSubject(perm, this.folder))
+            .fontSize(scaledFont(12.5, this.textSizeIndex))
+            .fontFamily(MONO_FONT_FAMILY)
             .fontColor(this.palette.ink)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1);
-
-          if (this.requests.length > 1) {
-            Row({ space: 4 }) {
-              Stack({ alignContent: Alignment.Center }) {
-                KettuIcon({ icon: 'chevron-left', iconSize: 13, tint: this.palette.ink2 });
-              }
-              .width(26)
-              .height(26)
-              .borderRadius(13)
-              .backgroundColor(this.palette.subtle)
-              .onClick((): void => this.stepPage(-1));
-
-              Text(requestStrings(this.lang).requestOf
-                .replace('{index}', String(Math.min(this.activeIndex + 1, this.requests.length)))
-                .replace('{total}', String(this.requests.length)))
-                .fontSize(scaledFont(12, this.textSizeIndex))
-                .fontColor(this.palette.ink2);
-
-              Stack({ alignContent: Alignment.Center }) {
-                KettuIcon({ icon: 'chevron-right', iconSize: 13, tint: this.palette.ink2 });
-              }
-              .width(26)
-              .height(26)
-              .borderRadius(13)
-              .backgroundColor(this.palette.subtle)
-              .onClick((): void => this.stepPage(1));
-            }
-            .alignItems(VerticalAlign.Center);
-          } else if ((this.current()!.expiresAt ?? 0) > 0) {
-            RequestCountdown({
-              expiresAt: this.current()!.expiresAt ?? 0,
-              closes: this.current()!.closesOnExpire,
-              palette: this.palette,
-              lang: this.lang,
-              textSizeIndex: this.textSizeIndex,
-            });
-          } else if (!this.hideReplyInstead) {
-            Row({ space: 4 }) {
-              KettuIcon({ icon: 'keyboard', iconSize: 14, tint: this.palette.ink2 });
-              Text(requestStrings(this.lang).replyInstead)
-                .fontSize(scaledFont(12.5, this.textSizeIndex))
-                .fontColor(this.palette.ink2);
-            }
-            .padding({ left: 8, right: 8, top: 5, bottom: 5 })
-            .borderRadius(999)
-            .backgroundColor(this.palette.subtle)
-            .onClick((): void => this.onReplyInstead());
-          }
+          Text(`+${perm.diff.added}`)
+            .fontSize(scaledFont(12, this.textSizeIndex))
+            .fontColor(this.palette.added);
+          Text(`-${perm.diff.removed}`)
+            .fontSize(scaledFont(12, this.textSizeIndex))
+            .fontColor(this.palette.removed);
         }
         .width('100%')
         .alignItems(VerticalAlign.Center);
+
+        Column() {
+          DiffBlock({ diff: perm.diff, palette: this.palette, textSizeIndex: this.textSizeIndex });
+        }
+        .width('100%')
+        .constraintSize({ maxHeight: 150 })
+        .clip(true);
+      } else if (permissionSubject(perm, this.folder).length > 0) {
+        Text(permissionSubject(perm, this.folder))
+          .fontSize(scaledFont(12.5, this.textSizeIndex))
+          .fontFamily(MONO_FONT_FAMILY)
+          .fontColor(this.palette.ink)
+          .maxLines(5)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+          .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+          .backgroundColor(this.palette.codeBlock)
+          .borderRadius(10)
+          .border({ width: 0.5, color: this.palette.lineSubtle });
+      }
+
+      if (this.permissionDetailReason(perm).length > 0) {
+        RequestReasonBar({
+          reason: this.permissionDetailReason(perm),
+          palette: this.palette,
+          textSizeIndex: this.textSizeIndex,
+        });
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start);
+  }
+
+  @Builder
+  private DockBody() {
+    Column({ space: 10 }) {
+      // DockHead: icon + 1-line headline + risk tag + pager/countdown/reply-instead
+      Row({ space: 8 }) {
+        KettuIcon({ icon: this.iconFor(this.current()!), iconSize: 16, tint: this.palette.ink });
+        Text(this.headlineFor(this.current()!))
+          .fontSize(scaledFont(14, this.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1);
+
+        if (this.permissionRiskTag(this.current()!).length > 0) {
+          Text(this.permissionRiskTag(this.current()!))
+            .fontSize(scaledFont(11.5, this.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.dangerStrong)
+            .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+            .backgroundColor(this.palette.dangerTint)
+            .borderRadius(999);
+        }
+
+        if (this.requests.length > 1) {
+          Row({ space: 4 }) {
+            Stack({ alignContent: Alignment.Center }) {
+              KettuIcon({ icon: 'chevron-left', iconSize: 13, tint: this.palette.ink2 });
+            }
+            .width(26)
+            .height(26)
+            .borderRadius(13)
+            .backgroundColor(this.palette.subtle)
+            .onClick((): void => this.stepPage(-1));
+
+            Text(requestStrings(this.lang).requestOf
+              .replace('{index}', String(Math.min(this.activeIndex + 1, this.requests.length)))
+              .replace('{total}', String(this.requests.length)))
+              .fontSize(scaledFont(12, this.textSizeIndex))
+              .fontColor(this.palette.ink2);
+
+            Stack({ alignContent: Alignment.Center }) {
+              KettuIcon({ icon: 'chevron-right', iconSize: 13, tint: this.palette.ink2 });
+            }
+            .width(26)
+            .height(26)
+            .borderRadius(13)
+            .backgroundColor(this.palette.subtle)
+            .onClick((): void => this.stepPage(1));
+          }
+          .alignItems(VerticalAlign.Center);
+        } else if ((this.current()!.expiresAt ?? 0) > 0) {
+          RequestCountdown({
+            expiresAt: this.current()!.expiresAt ?? 0,
+            closes: this.current()!.closesOnExpire,
+            palette: this.palette,
+            lang: this.lang,
+            textSizeIndex: this.textSizeIndex,
+          });
+        } else if (!this.hideReplyInstead) {
+          Row({ space: 4 }) {
+            KettuIcon({ icon: 'keyboard', iconSize: 14, tint: this.palette.ink2 });
+            Text(requestStrings(this.lang).replyInstead)
+              .fontSize(scaledFont(12.5, this.textSizeIndex))
+              .fontColor(this.palette.ink2);
+          }
+          .padding({ left: 8, right: 8, top: 5, bottom: 5 })
+          .borderRadius(999)
+          .backgroundColor(this.palette.subtle)
+          .onClick((): void => this.onReplyInstead());
+        }
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center);
+
+      if (this.inSheet && this.current()!.kind === 'permission' && this.current()!.entry?.permission !== undefined) {
+        this.SheetPermissionPreview(this.current()!.entry!.permission!);
+      }
+
+      if (this.inSheet && this.current()!.kind === 'plan' &&
+        (this.current()!.entry?.permission?.plan?.markdown?.length ?? 0) > 0) {
+        Scroll() {
+          MarkdownText({
+            blocks: parseMarkdown(this.current()!.entry!.permission!.plan!.markdown),
+            palette: this.palette,
+            language: this.lang,
+            textSizeIndex: this.textSizeIndex,
+          });
+        }
+        .width('100%')
+        .constraintSize({ maxHeight: 160 })
+        .scrollBar(BarState.Off)
+        .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+        .backgroundColor(this.palette.planPaper)
+        .borderRadius(11)
+        .border({ width: 0.5, color: this.palette.lineSubtle });
+      }
 
         if (this.current()!.kind === 'memory' && this.current()!.entry?.memoryWrite?.layer === 'global') {
           Row({ space: 5 }) {
@@ -1091,29 +1214,61 @@ export struct RequestDock {
           } else {
             Column({ space: 7 }) {
               if (this.mainAction(this.current()!) !== undefined) {
-                Button() {
-                  Row({ space: 6 }) {
-                    KettuIcon({
-                      icon: this.mainAction(this.current()!)!.icon,
-                      iconSize: 16,
-                      tint: this.mainAction(this.current()!)!.dangerMain === true
-                        ? this.palette.dangerStrong : this.palette.primaryInk,
-                    });
-                    Text(this.mainAction(this.current()!)!.label)
-                      .fontSize(scaledFont(14.5, this.textSizeIndex))
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor(this.mainAction(this.current()!)!.dangerMain === true
-                        ? this.palette.dangerStrong : this.palette.primaryInk)
-                      .maxLines(1);
+                if (this.mainAction(this.current()!)!.destructiveOutline === true) {
+                  Button() {
+                    Row({ space: 6 }) {
+                      KettuIcon({
+                        icon: this.mainAction(this.current()!)!.icon,
+                        iconSize: 16,
+                        tint: this.palette.danger,
+                      });
+                      Text(this.mainAction(this.current()!)!.label)
+                        .fontSize(scaledFont(14.5, this.textSizeIndex))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.danger)
+                        .maxLines(1);
+                    }
                   }
+                  .width('100%')
+                  .height(44)
+                  .backgroundColor(this.palette.card)
+                  .border({ width: 0.5, color: this.palette.line })
+                  .stateStyles({
+                    normal: {
+                      .backgroundColor(this.palette.card)
+                    },
+                    pressed: {
+                      .backgroundColor(this.palette.dangerTint)
+                    },
+                  })
+                  .borderRadius(13)
+                  .enabled(this.online && !this.busy)
+                  .onClick((): void => { void this.runAction(this.current()!, this.mainAction(this.current()!)!.id); });
+                } else {
+                  Button() {
+                    Row({ space: 6 }) {
+                      KettuIcon({
+                        icon: this.mainAction(this.current()!)!.icon,
+                        iconSize: 16,
+                        tint: this.mainAction(this.current()!)!.dangerMain === true
+                          ? this.palette.dangerStrong : this.palette.primaryInk,
+                      });
+                      Text(this.mainAction(this.current()!)!.label)
+                        .fontSize(scaledFont(14.5, this.textSizeIndex))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.mainAction(this.current()!)!.dangerMain === true
+                          ? this.palette.dangerStrong : this.palette.primaryInk)
+                        .maxLines(1);
+                    }
+                  }
+                  .width('100%')
+                  .height(44)
+                  .backgroundColor(this.mainAction(this.current()!)!.dangerMain === true
+                    ? this.palette.dangerTint : this.palette.primaryBg)
+                  .borderRadius(13)
+                  .enabled(this.online && !this.busy)
+                  .onClick((): void => { void this.runAction(this.current()!, this.mainAction(this.current()!)!.id); });
                 }
-                .width('100%')
-                .height(44)
-                .backgroundColor(this.mainAction(this.current()!)!.dangerMain === true
-                  ? this.palette.dangerTint : this.palette.primaryBg)
-                .borderRadius(13)
-                .enabled(this.online && !this.busy)
-                .onClick((): void => { void this.runAction(this.current()!, this.mainAction(this.current()!)!.id); });
               }
 
               if (this.secondaryActions(this.current()!).length > 0) {
@@ -1172,27 +1327,49 @@ export struct RequestDock {
         }
       }
       .width('100%')
-      .alignItems(HorizontalAlign.Center)
-      .padding({ left: 13, right: 13, top: 12, bottom: 12 })
-      .borderRadius(22)
-      .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
-        policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-        colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-        inactiveColor: this.palette.tray,
-      })
-      .border({
-        width: this.current()!.calm ? 0.5 : 1,
-        color: this.current()!.calm ? this.palette.line : this.palette.attRing,
-      })
-      .shadow({ radius: 14, color: this.isDark ? '#44000000' : '#1A000000', offsetY: 4 })
-      .gesture(
-        PanGesture({ direction: PanDirection.Horizontal, distance: 24 })
-          .onActionEnd((event: GestureEvent): void => {
-            if (this.requests.length <= 1) return;
-            if (event.offsetX < -24) this.stepPage(1);
-            else if (event.offsetX > 24) this.stepPage(-1);
-          }),
-      );
+      .alignItems(HorizontalAlign.Center);
+  }
+
+  build() {
+    if (this.current() !== undefined) {
+      if (this.inSheet) {
+        Column() {
+          this.DockBody();
+        }
+        .width('100%')
+        .padding({ left: 13, right: 13, top: 12, bottom: 12 })
+        .borderRadius(18)
+        .backgroundColor(this.palette.card)
+        .border({
+          width: 0.5,
+          color: this.palette.line,
+        });
+      } else {
+        Column() {
+          this.DockBody();
+        }
+        .width('100%')
+        .padding({ left: 13, right: 13, top: 12, bottom: 12 })
+        .borderRadius(22)
+        .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
+          policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+          colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+          inactiveColor: this.palette.tray,
+        })
+        .border({
+          width: this.current()!.calm ? 0.5 : 1,
+          color: this.current()!.calm ? this.palette.line : this.palette.attRing,
+        })
+        .shadow({ radius: 14, color: this.isDark ? '#44000000' : '#1A000000', offsetY: 4 })
+        .gesture(
+          PanGesture({ direction: PanDirection.Horizontal, distance: 24 })
+            .onActionEnd((event: GestureEvent): void => {
+              if (this.requests.length <= 1) return;
+              if (event.offsetX < -24) this.stepPage(1);
+              else if (event.offsetX > 24) this.stepPage(-1);
+            }),
+        );
+      }
     }
   }
 }

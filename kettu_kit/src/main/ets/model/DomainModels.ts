@@ -410,6 +410,8 @@ export interface PermissionOption {
   takesNote?: boolean;
 }
 
+export type PermissionRisk = 'safe' | 'risky' | 'destructive';
+
 export interface PermissionRequest {
   requestId: string;
   sessionId: string;
@@ -422,6 +424,9 @@ export interface PermissionRequest {
   description?: string;
   questionText?: string;
   summary: string;
+  risk?: PermissionRisk;
+  risky?: boolean;
+  reason?: string;
   diff?: DiffFile;
   diffs?: DiffFile[];
   toolOutput?: string;

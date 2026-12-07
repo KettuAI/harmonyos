@@ -1,15 +1,29 @@
 // Global swipeable RequestSheet modal pager allowing every pending request across all computers
-// to be answered in-place without leaving the current screen, ported 1:1 from Kettu for iOS RequestSheet.swift.
+// to be answered in-place without leaving the current screen.
 
-import type { ElicitationFormValue, OpenRequest, QuestionAnswer, TaskViewSummary } from '@kettu/kit';
+import {
+  extractLastAgentMessage,
+  inboxFilterMatches,
+  inboxNeedCategoryOf,
+} from '@kettu/kit';
+import type {
+  ElicitationFormValue,
+  GenUiStateMap,
+  InboxNeedFilter,
+  OpenRequest,
+  QuestionAnswer,
+  TaskViewSummary,
+} from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { NeedItem, PendingSessionAskState } from '../state/RequestStore';
 import type { ThemePalette } from '../theme/Palette';
 import { projectStrings } from '../theme/ProjectStrings';
+import { requestStrings } from '../theme/RequestStrings';
 import { routineCopy } from '../theme/RoutineStrings';
 import { stringsFor } from '../theme/Strings';
 import type { AppLanguage } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
+import { BotChannelReplyCard, BotDeliveryCard, BotWorkRequestCard } from './BotThreadCardsV2';
 import { ElicitationCard } from './ElicitationCards';
 import { HostIcon } from './HostIcon';
 import { KettuIcon } from './KettuIcon';
@@ -18,6 +32,7 @@ import { NeedSourceMark } from './RequestBar';
 import { needItemSummary } from './RequestCopy';
 import { RequestDock } from './RequestDock';
 import { TurnDots } from './TurnDots';
+import { GenUiCard } from './WorkflowGenUiCards';
 
 function formatShortRelativeClock(ts: number, lang: AppLanguage): string {
   if (ts <= 0) return '';
@@ -38,23 +53,34 @@ export struct RequestSheet {
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
   @Prop isDark: boolean = false;
+  @Prop initialItemId: string = '';
+  @Prop scopeHostId: string | null = null;
+  @Prop inboxFilter: InboxNeedFilter = 'all';
   @State activeIndex: number = 0;
+  @State justSaidExpanded: boolean = false;
   onDismiss: () => void = () => {};
   onOpenItem: (item: NeedItem) => void = () => {};
+  onOpenSession: (sessionId: string) => void = () => {};
 
   aboutToAppear(): void {
     this.store.refreshPendingAsks();
+    const list = this.items();
+    if (this.initialItemId.length > 0) {
+      const found = list.findIndex((it: NeedItem): boolean => it.id === this.initialItemId);
+      if (found >= 0) {
+        this.activeIndex = found;
+      }
+    }
+    this.ensureJustSaidLoaded();
   }
 
   private items(): NeedItem[] {
-    return this.store.globalNeedItems();
-  }
-
-  private current(): NeedItem | undefined {
-    const list = this.items();
-    if (list.length === 0) return undefined;
-    const idx = Math.max(0, Math.min(this.activeIndex, list.length - 1));
-    return list[idx];
+    const raw = this.scopeHostId !== null
+      ? this.store.globalNeedItems([this.scopeHostId])
+      : this.store.globalNeedItems();
+    if (this.inboxFilter === 'all') return raw;
+    return raw.filter((item: NeedItem): boolean =>
+      inboxFilterMatches(inboxNeedCategoryOf(item.request, item.session?.needsYouReason), this.inboxFilter));
   }
 
   private safeIndex(): number {
@@ -63,10 +89,18 @@ export struct RequestSheet {
     return Math.max(0, Math.min(this.activeIndex, list.length - 1));
   }
 
+  private current(): NeedItem | undefined {
+    const list = this.items();
+    if (list.length === 0) return undefined;
+    return list[this.safeIndex()];
+  }
+
   private step(delta: number): void {
     const len = this.items().length;
     if (len <= 1) return;
     this.activeIndex = (this.safeIndex() + delta + len) % len;
+    this.justSaidExpanded = false;
+    this.ensureJustSaidLoaded();
   }
 
   private askStateFor(item: NeedItem): PendingSessionAskState | undefined {
@@ -79,27 +113,49 @@ export struct RequestSheet {
     return this.store.taskViewFor(item.hostId, item.task.id);
   }
 
-  private dockRequestsFor(item: NeedItem): OpenRequest[] {
+  private activeRequestOf(item: NeedItem): OpenRequest | undefined {
+    if (item.request !== undefined) return item.request;
     const state = this.askStateFor(item);
-    if (state === undefined) return [];
-    return state.requests.filter((r: OpenRequest): boolean => !r.answeredInline);
+    if (state !== undefined && state.requests.length > 0) {
+      return state.requests[0];
+    }
+    return undefined;
   }
 
-  private inlineRequestFor(item: NeedItem): OpenRequest | undefined {
-    const state = this.askStateFor(item);
-    if (state === undefined) return undefined;
-    return state.requests.find((r: OpenRequest): boolean => r.answeredInline);
+  private lastAgentMessageFor(item: NeedItem): string {
+    if (item.sessionId === undefined) return '';
+    const thread = this.store.threads[item.sessionId];
+    const outputs = this.store.sessionOutputsFor(item.hostId, item.sessionId);
+    return extractLastAgentMessage(thread?.entries, outputs?.reply);
+  }
+
+  private ensureJustSaidLoaded(): void {
+    const item = this.current();
+    if (item === undefined || item.sessionId === undefined || !item.hostOnline) return;
+    const req = this.activeRequestOf(item);
+    if (req === undefined || req.kind !== 'permission') return;
+    if (this.lastAgentMessageFor(item).length > 0) return;
+    void this.store.refreshSessionOutputs(item.hostId, item.sessionId, item.session?.updatedAt ?? item.askedAt);
+  }
+
+  private justSaidFadeStart(): string {
+    return '#00' + this.palette.subtle.substring(1);
   }
 
   private handleAnswered(item: NeedItem): void {
+    const req = this.activeRequestOf(item);
     if (item.sessionId !== undefined) {
-      this.store.markRequestAnsweredOptimistically(item.sessionId);
+      this.store.markRequestAnsweredOptimistically(item.sessionId, req?.id);
     }
+    this.justSaidExpanded = false;
     const remaining = this.items();
     if (remaining.length === 0) {
       this.onDismiss();
-    } else if (this.activeIndex >= remaining.length) {
-      this.activeIndex = remaining.length - 1;
+    } else {
+      if (this.activeIndex >= remaining.length) {
+        this.activeIndex = remaining.length - 1;
+      }
+      this.ensureJustSaidLoaded();
     }
   }
 
@@ -125,6 +181,185 @@ export struct RequestSheet {
     const clock = formatShortRelativeClock(item.askedAt, this.lang);
     if (clock.length > 0) parts.push(clock);
     return parts.join(' · ');
+  }
+
+  @Builder
+  private JustSaidBlock(message: string) {
+    Column({ space: 4 }) {
+      Text(requestStrings(this.lang).itJustSaid)
+        .fontSize(scaledFont(11.5, this.textSizeIndex))
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.palette.ink3);
+
+      Stack({ alignContent: Alignment.Bottom }) {
+        Text(message)
+          .fontSize(scaledFont(13, this.textSizeIndex))
+          .lineHeight(scaledFont(18.5, this.textSizeIndex))
+          .fontColor(this.palette.ink2)
+          .maxLines(this.justSaidExpanded ? 500 : 3)
+          .textOverflow({ overflow: TextOverflow.Clip })
+          .width('100%');
+
+        if (!this.justSaidExpanded) {
+          Column()
+            .width('100%')
+            .height(22)
+            .hitTestBehavior(HitTestMode.None)
+            .linearGradient({
+              angle: 180,
+              colors: [
+                [this.justSaidFadeStart(), 0],
+                [this.palette.subtle, 1],
+              ],
+            });
+        }
+      }
+      .width('100%');
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+    .padding({ left: 12, right: 12, top: 9, bottom: 9 })
+    .borderRadius(12)
+    .backgroundColor(this.palette.subtle)
+    .border({ width: 0.5, color: this.palette.lineSubtle })
+    .margin({ bottom: 10 })
+    .onClick((): void => {
+      this.justSaidExpanded = !this.justSaidExpanded;
+    });
+  }
+
+  @Builder
+  private ResolvedRequestBody(item: NeedItem, req: OpenRequest) {
+    Column({ space: 0 }) {
+      if (!req.answeredInline && item.sessionId !== undefined) {
+        RequestDock({
+          store: this.store,
+          sessionId: item.sessionId,
+          hostId: item.hostId,
+          hostName: item.hostName,
+          agentName: item.session?.agentName ?? '',
+          folder: item.folder,
+          requests: [req],
+          online: item.hostOnline,
+          palette: this.palette,
+          lang: this.lang,
+          textSizeIndex: this.textSizeIndex,
+          isDark: this.isDark,
+          hideReplyInstead: true,
+          inSheet: true,
+          onAnswered: (): void => this.handleAnswered(item),
+        });
+      } else if (req.kind === 'questions' && req.entry?.question !== undefined && item.sessionId !== undefined) {
+        QuestionCard({
+          question: req.entry.question,
+          agentId: item.session?.agentId ?? '',
+          agentName: item.session?.agentName ?? '',
+          palette: this.palette,
+          strings: stringsFor(this.lang),
+          textSizeIndex: this.textSizeIndex,
+          online: item.hostOnline,
+          isDark: this.isDark,
+          onSubmit: async (requestId: string, answers: QuestionAnswer[]): Promise<void> => {
+            await this.store.submitQuestion(item.sessionId!, requestId, answers);
+            this.handleAnswered(item);
+          },
+        });
+      } else if (req.kind === 'mcp_ask' && req.entry?.permission !== undefined && item.sessionId !== undefined) {
+        ElicitationCard({
+          request: req.entry.permission,
+          palette: this.palette,
+          lang: this.lang,
+          textSizeIndex: this.textSizeIndex,
+          online: item.hostOnline,
+          isDark: this.isDark,
+          onSubmitForm: async (requestId: string, values: Record<string, ElicitationFormValue>): Promise<void> => {
+            await this.store.submitElicitationForm(item.sessionId!, requestId, values);
+            this.handleAnswered(item);
+          },
+          onRespondOption: async (requestId: string, optionId: string): Promise<void> => {
+            await this.store.resolvePermission(item.sessionId!, requestId, optionId);
+            this.handleAnswered(item);
+          },
+        });
+      } else if (req.kind === 'bot_channel_reply' && req.entry?.botChannelReply !== undefined) {
+        BotChannelReplyCard({
+          store: this.store,
+          hostId: item.hostId,
+          entry: req.entry.botChannelReply,
+          online: item.hostOnline,
+          palette: this.palette,
+          lang: this.lang,
+          onAnswered: (): void => this.handleAnswered(item),
+        });
+      } else if (req.kind === 'bot_work_request' && req.entry?.botWorkRequest !== undefined) {
+        BotWorkRequestCard({
+          store: this.store,
+          hostId: item.hostId,
+          entry: req.entry.botWorkRequest,
+          palette: this.palette,
+          lang: this.lang,
+          onOpenSession: (fid: string): void => {
+            this.onDismiss();
+            this.onOpenSession(fid);
+          },
+          onAnswered: (): void => this.handleAnswered(item),
+        });
+      } else if (req.kind === 'bot_delivery' && req.entry?.botDelivery !== undefined) {
+        BotDeliveryCard({
+          store: this.store,
+          hostId: item.hostId,
+          entry: req.entry.botDelivery,
+          online: item.hostOnline,
+          palette: this.palette,
+          lang: this.lang,
+          isDark: this.isDark,
+          onOpenSession: (fid: string): void => {
+            this.onDismiss();
+            this.onOpenSession(fid);
+          },
+          onAnswered: (): void => this.handleAnswered(item),
+        });
+      } else if (req.kind === 'genui' && req.entry?.genUi !== undefined && item.sessionId !== undefined) {
+        GenUiCard({
+          entry: req.entry.genUi,
+          online: item.hostOnline,
+          palette: this.palette,
+          lang: this.lang,
+          textSizeIndex: this.textSizeIndex,
+          isDark: this.isDark,
+          onSaveState: (entryId: string, state: GenUiStateMap): Promise<void> =>
+            this.store.genUiSaveState(item.sessionId!, entryId, state),
+          onSubmitAction: async (
+            entryId: string,
+            action: string,
+            state: GenUiStateMap,
+            label?: string,
+            summary?: string,
+          ): Promise<void> => {
+            await this.store.genUiSubmit(item.sessionId!, entryId, action, state, label, summary);
+            this.handleAnswered(item);
+          },
+          onDismiss: async (entryId: string): Promise<void> => {
+            await this.store.genUiDismiss(item.sessionId!, entryId);
+            this.handleAnswered(item);
+          },
+          onPromote: (entryId: string): Promise<string | undefined> =>
+            this.store.genUiPromote(item.sessionId!, entryId),
+        });
+      } else {
+        Column({ space: 8 }) {
+          Text(needItemSummary(item, this.askStateFor(item), undefined, this.lang))
+            .fontSize(scaledFont(14, this.textSizeIndex))
+            .fontColor(this.palette.ink2)
+            .width('100%')
+            .padding(14)
+            .borderRadius(14)
+            .backgroundColor(this.palette.subtle);
+        }
+        .width('100%');
+      }
+    }
+    .width('100%');
   }
 
   @Builder
@@ -160,68 +395,17 @@ export struct RequestSheet {
         .backgroundColor(this.palette.subtle);
       }
       .width('100%');
-    } else if (this.dockRequestsFor(item).length > 0 && item.sessionId !== undefined) {
-      RequestDock({
-        store: this.store,
-        sessionId: item.sessionId,
-        hostId: item.hostId,
-        hostName: item.hostName,
-        agentName: item.session?.agentName ?? '',
-        folder: item.folder,
-        requests: this.dockRequestsFor(item),
-        online: item.hostOnline,
-        palette: this.palette,
-        lang: this.lang,
-        textSizeIndex: this.textSizeIndex,
-        isDark: this.isDark,
-        hideReplyInstead: true,
-        onAnswered: (): void => this.handleAnswered(item),
-      });
-    } else if (this.inlineRequestFor(item) !== undefined && item.sessionId !== undefined) {
-      if (this.inlineRequestFor(item)!.kind === 'questions' && this.inlineRequestFor(item)!.entry?.question !== undefined) {
-        QuestionCard({
-          question: this.inlineRequestFor(item)!.entry!.question!,
-          agentId: item.session?.agentId ?? '',
-          agentName: item.session?.agentName ?? '',
-          palette: this.palette,
-          strings: stringsFor(this.lang),
-          textSizeIndex: this.textSizeIndex,
-          online: item.hostOnline,
-          isDark: this.isDark,
-          onSubmit: async (requestId: string, answers: QuestionAnswer[]): Promise<void> => {
-            await this.store.submitQuestion(item.sessionId!, requestId, answers);
-            this.handleAnswered(item);
-          },
-        });
-      } else if (this.inlineRequestFor(item)!.kind === 'mcp_ask' && this.inlineRequestFor(item)!.entry?.permission !== undefined) {
-        ElicitationCard({
-          request: this.inlineRequestFor(item)!.entry!.permission!,
-          palette: this.palette,
-          lang: this.lang,
-          textSizeIndex: this.textSizeIndex,
-          online: item.hostOnline,
-          isDark: this.isDark,
-          onSubmitForm: async (requestId: string, values: Record<string, ElicitationFormValue>): Promise<void> => {
-            await this.store.submitElicitationForm(item.sessionId!, requestId, values);
-            this.handleAnswered(item);
-          },
-          onRespondOption: async (requestId: string, optionId: string): Promise<void> => {
-            await this.store.resolvePermission(item.sessionId!, requestId, optionId);
-            this.handleAnswered(item);
-          },
-        });
-      } else {
-        Column({ space: 8 }) {
-          Text(needItemSummary(item, this.askStateFor(item), undefined, this.lang))
-            .fontSize(scaledFont(14, this.textSizeIndex))
-            .fontColor(this.palette.ink2)
-            .width('100%')
-            .padding(14)
-            .borderRadius(14)
-            .backgroundColor(this.palette.subtle);
+    } else if (this.activeRequestOf(item) !== undefined) {
+      Column({ space: 0 }) {
+        if (this.activeRequestOf(item)!.kind === 'permission' && this.lastAgentMessageFor(item).length > 0) {
+          this.JustSaidBlock(this.lastAgentMessageFor(item));
         }
-        .width('100%');
+        // Key by item id so switching pages resets per-card input state cleanly.
+        ForEach([item.id], (_key: string) => {
+          this.ResolvedRequestBody(item, this.activeRequestOf(item)!);
+        }, (key: string): string => key);
       }
+      .width('100%');
     } else if (this.askStateFor(item)?.loading === true) {
       Row({ space: 10 }) {
         TurnDots({
@@ -394,7 +578,7 @@ export struct RequestSheet {
             .padding({ left: 16, right: 16, bottom: 12 });
           }
           .scrollBar(BarState.Off)
-          .constraintSize({ maxHeight: 380 })
+          .constraintSize({ maxHeight: 460 })
           .width('100%');
 
           // Footer jump action: "Open session" / "Open <Bot>" / "Open task"

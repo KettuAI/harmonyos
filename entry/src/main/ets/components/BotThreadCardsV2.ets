@@ -18,7 +18,9 @@ import {
   botTargetAccessRequestedLevel,
   botWorkRequestWaits,
   defaultBotChat,
+  isDestructivePermission,
   permissionAllows,
+  permissionRiskOf,
 } from '@kettu/kit';
 import type {
   BotChannelReplyEntry,
@@ -55,6 +57,7 @@ import {
   requestStatusBadge,
   sshLevelTitle,
 } from '../theme/BotV2Strings';
+import { requestStrings } from '../theme/RequestStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { agentMarkMedia } from './AgentMark';
 import { BotAvatarView } from './BotAvatarView';
@@ -206,6 +209,7 @@ export struct BotDeliveryCard {
   @State busy: boolean = false;
   @State actionError: string = '';
   onOpenSession: (fullSessionId: string) => void = () => {};
+  onAnswered: () => void = () => {};
 
   private liveDelivery(): BotDelivery {
     const live = this.store.botRequests.find((r: BotRequest): boolean =>
@@ -224,6 +228,7 @@ export struct BotDeliveryCard {
     this.actionError = '';
     try {
       await this.store.botDeliveryAction(this.hostId, this.entry.requestId, action);
+      this.onAnswered();
     } catch (error) {
       this.actionError = (error as Error).message;
     } finally {
@@ -871,6 +876,7 @@ export struct BotChannelReplyCard {
   @State editedBody: string = '';
   @State busy: boolean = false;
   @State actionError: string = '';
+  onAnswered: () => void = () => {};
 
   private destination(): string {
     return (this.entry.chatTitle !== undefined && this.entry.chatTitle.length > 0)
@@ -896,6 +902,7 @@ export struct BotChannelReplyCard {
     this.actionError = '';
     try {
       await this.store.answerBotChannelReply(this.hostId, this.entry.botId, this.entry.replyId, sendToChannel, customText);
+      this.onAnswered();
     } catch (error) {
       this.actionError = (error as Error).message;
     } finally {
@@ -1091,6 +1098,27 @@ export struct BotWorkRequestCard {
   @State busy: boolean = false;
   @State actionError: string = '';
   onOpenSession: (fullSessionId: string) => void = () => {};
+  onAnswered: () => void = () => {};
+
+  private isDestructiveWorkPermission(): boolean {
+    return this.entry.permission !== undefined && isDestructivePermission(this.entry.permission);
+  }
+
+  private workPermissionBadge(): string {
+    if (this.entry.permission === undefined) return '';
+    const risk = permissionRiskOf(this.entry.permission);
+    if (risk === 'destructive') return requestStrings(this.lang).destructive;
+    if (risk === 'risky') return requestStrings(this.lang).risky;
+    return '';
+  }
+
+  private visibleWorkOptions(): PermissionOption[] {
+    const opts = this.entry.permission?.options ?? [];
+    if (this.isDestructiveWorkPermission()) {
+      return opts.filter((o: PermissionOption): boolean => o.kind !== 'allow_always').slice(0, 3);
+    }
+    return opts.slice(0, 3);
+  }
 
   private workHostId(): string {
     const raw = this.entry.workHostId;
@@ -1128,6 +1156,7 @@ export struct BotWorkRequestCard {
     this.actionError = '';
     try {
       await this.store.resolvePermission(this.fullWorkSessionId(), requestId, optionId);
+      this.onAnswered();
     } catch (error) {
       this.actionError = (error as Error).message;
     } finally {
@@ -1161,6 +1190,16 @@ export struct BotWorkRequestCard {
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start);
 
+        if (this.workPermissionBadge().length > 0 && botWorkRequestWaits(this.entry)) {
+          Text(this.workPermissionBadge())
+            .fontSize(scaledFont(11, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.dangerStrong)
+            .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+            .borderRadius(999)
+            .backgroundColor(this.palette.dangerTint);
+        }
+
         Text(botV2Strings(this.lang).openAction)
           .fontSize(scaledFont(12.5, this.store.textSizeIndex))
           .fontWeight(FontWeight.Medium)
@@ -1193,22 +1232,48 @@ export struct BotWorkRequestCard {
 
       if (botWorkRequestWaits(this.entry) && this.entry.permission !== undefined) {
         Row({ space: 8 }) {
-          ForEach(this.entry.permission.options.slice(0, 3), (opt: PermissionOption) => {
-            Button(opt.label)
-              .layoutWeight(1)
-              .height(36)
-              .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(opt.tone === 'primary' ? this.palette.primaryInk : (opt.tone === 'danger' ? this.palette.danger : this.palette.ink))
-              .backgroundColor(opt.tone === 'primary' ? this.palette.primaryBg : (opt.tone === 'danger' ? this.palette.dangerTint : this.palette.subtle))
-              .borderRadius(10)
-              .enabled(!this.busy && this.store.isHostConnected(this.workHostId()))
-              .onClick((): void => {
-                if (this.entry.permission !== undefined) {
-                  void this.respond(this.entry.permission.requestId, opt.optionId);
-                }
-              });
-          }, (opt: PermissionOption): string => opt.optionId);
+          ForEach(this.visibleWorkOptions(), (opt: PermissionOption) => {
+            if (this.isDestructiveWorkPermission() && opt.kind === 'allow_once') {
+              Button(opt.label)
+                .layoutWeight(1)
+                .height(36)
+                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.danger)
+                .backgroundColor(this.palette.card)
+                .border({ width: 0.5, color: this.palette.line })
+                .stateStyles({
+                  normal: {
+                    .backgroundColor(this.palette.card)
+                  },
+                  pressed: {
+                    .backgroundColor(this.palette.dangerTint)
+                  },
+                })
+                .borderRadius(10)
+                .enabled(!this.busy && this.store.isHostConnected(this.workHostId()))
+                .onClick((): void => {
+                  if (this.entry.permission !== undefined) {
+                    void this.respond(this.entry.permission.requestId, opt.optionId);
+                  }
+                });
+            } else {
+              Button(opt.label)
+                .layoutWeight(1)
+                .height(36)
+                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(opt.tone === 'primary' ? this.palette.primaryInk : (opt.tone === 'danger' ? this.palette.danger : this.palette.ink))
+                .backgroundColor(opt.tone === 'primary' ? this.palette.primaryBg : (opt.tone === 'danger' ? this.palette.dangerTint : this.palette.subtle))
+                .borderRadius(10)
+                .enabled(!this.busy && this.store.isHostConnected(this.workHostId()))
+                .onClick((): void => {
+                  if (this.entry.permission !== undefined) {
+                    void this.respond(this.entry.permission.requestId, opt.optionId);
+                  }
+                });
+            }
+          }, (opt: PermissionOption): string => `${opt.optionId}:${this.isDestructiveWorkPermission() ? 1 : 0}`);
         }
         .width('100%');
       } else if (this.entry.permissionResult !== undefined) {

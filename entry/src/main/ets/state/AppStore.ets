@@ -73,6 +73,8 @@ import {
   buildHarmonyHello,
   buildHomeGroups,
   buildPreferMessage,
+  countOverviewReady,
+  InboxNeedFilter,
   ComputerAppChoice,
   ComputerUseStatus,
   ContentRefItem,
@@ -664,7 +666,11 @@ export class AppStore {
   homeFlatProjectOrder: string[] = [];
   pendingAsksBySession: Record<string, PendingSessionAskState> = {};
   private pendingAskInFlight: Set<string> = new Set();
+  private pendingAskNeedsDrain: boolean = false;
   requestSheetOpen: boolean = false;
+  requestSheetStartId: string = '';
+  requestSheetScopeHostId: string | null = null;
+  requestSheetFilter: InboxNeedFilter = 'all';
   requestBarHeight: number = 0;
   dustHiddenSessionIds: string[] = [];
   dustHiddenTaskIds: string[] = [];
@@ -1287,6 +1293,35 @@ export class AppStore {
     });
   }
 
+  /** Counts Ready to deliver items across all paired hosts for the Overview top-bar badge fallback. */
+  overviewReadyCount(): number {
+    const combinedSessions = this.sessions.concat(this.subSessions);
+    const groups = buildHomeGroups(combinedSessions, this.tasks, this.taskSessions, null);
+    const allNodes = groups.needsYou.concat(groups.running).concat(groups.recent);
+    return countOverviewReady(allNodes);
+  }
+
+  /** Opens the shared RequestSheet modal optionally focused on a specific Inbox request and filter. */
+  openRequestSheet(
+    startItemId: string = '',
+    scopeHostId: string | null = null,
+    filter: InboxNeedFilter = 'all',
+  ): void {
+    this.requestSheetStartId = startItemId;
+    this.requestSheetScopeHostId = scopeHostId;
+    this.requestSheetFilter = filter;
+    this.requestSheetOpen = true;
+    this.refreshPendingAsks();
+  }
+
+  /** Closes the shared RequestSheet modal and resets its Inbox targeting state. */
+  closeRequestSheet(): void {
+    this.requestSheetOpen = false;
+    this.requestSheetStartId = '';
+    this.requestSheetScopeHostId = null;
+    this.requestSheetFilter = 'all';
+  }
+
   /** Fetches exact pending requests for waiting sessions via `sessions.requests` (with `sessions.snapshot` fallback). */
   refreshPendingAsks(targetSessionIds?: string[]): void {
     const candidates: SessionSummary[] = [];
@@ -1353,7 +1388,8 @@ export class AppStore {
     }
 
     let launched = 0;
-    for (let i = 0; i < candidates.length && launched < 4; i++) {
+    let remainingSkipped = false;
+    for (let i = 0; i < candidates.length; i++) {
       const s = candidates[i];
       if (!this.hostOnline(s.hostId)) continue;
       const readKey = pendingAskReadKey(s);
@@ -1368,7 +1404,9 @@ export class AppStore {
         this.setPendingAskState(s.id, {
           requests: memReqs,
           askedAt: s.updatedAt,
+          askedAtByEntry: current?.askedAtByEntry,
           answeredHere: false,
+          answeredRequestIds: current?.readKey === readKey ? current.answeredRequestIds : undefined,
           loading: false,
           readKey,
         });
@@ -1380,16 +1418,23 @@ export class AppStore {
           this.setPendingAskState(s.id, {
             requests: memReqs,
             askedAt: s.updatedAt,
+            askedAtByEntry: current?.askedAtByEntry,
             answeredHere: false,
+            answeredRequestIds: current?.readKey === readKey ? current.answeredRequestIds : undefined,
             loading: false,
             readKey,
           });
         }
       }
       if (this.pendingAskInFlight.has(s.id)) continue;
+      if (launched >= 4) {
+        remainingSkipped = true;
+        break;
+      }
       launched++;
       void this.loadPendingAskForSession(s, readKey);
     }
+    this.pendingAskNeedsDrain = remainingSkipped;
   }
 
   private setPendingAskState(fullSessionId: string, state: PendingSessionAskState): void {
@@ -1403,10 +1448,13 @@ export class AppStore {
     const rawId = rawSessionIdOf(fullId);
     this.pendingAskInFlight.add(fullId);
     const prev = this.pendingAsksBySession[fullId];
+    const preservedAnswered = prev !== undefined && prev.readKey === readKey ? prev.answeredRequestIds : undefined;
     this.setPendingAskState(fullId, {
       requests: prev?.requests ?? [],
       askedAt: prev?.askedAt ?? session.updatedAt,
-      answeredHere: false,
+      askedAtByEntry: prev?.askedAtByEntry,
+      answeredHere: prev?.readKey === readKey ? prev.answeredHere : false,
+      answeredRequestIds: preservedAnswered,
       loading: true,
       readKey,
     });
@@ -1426,10 +1474,19 @@ export class AppStore {
             latestAskedAt = ts;
           }
         }
+        const livePrev = this.pendingAsksBySession[fullId];
+        const liveAnswered = livePrev !== undefined && livePrev.readKey === readKey
+          ? livePrev.answeredRequestIds
+          : undefined;
+        const filteredReqs = liveAnswered !== undefined && liveAnswered.length > 0
+          ? reqs.filter((r: OpenRequest): boolean => !liveAnswered.includes(r.id))
+          : reqs;
         this.setPendingAskState(fullId, {
-          requests: reqs,
+          requests: filteredReqs,
           askedAt: latestAskedAt,
-          answeredHere: false,
+          askedAtByEntry: payload.askedAt,
+          answeredHere: reqs.length > 0 && filteredReqs.length === 0,
+          answeredRequestIds: liveAnswered,
           loading: false,
           readKey,
         });
@@ -1445,10 +1502,19 @@ export class AppStore {
       const thread = snap.thread;
       if (thread !== undefined) {
         const reqs = waitingOpenRequests(thread.entries, this.workflowSuggestionsFor(fullId));
+        const livePrev = this.pendingAsksBySession[fullId];
+        const liveAnswered = livePrev !== undefined && livePrev.readKey === readKey
+          ? livePrev.answeredRequestIds
+          : undefined;
+        const filteredReqs = liveAnswered !== undefined && liveAnswered.length > 0
+          ? reqs.filter((r: OpenRequest): boolean => !liveAnswered.includes(r.id))
+          : reqs;
         this.setPendingAskState(fullId, {
-          requests: reqs,
+          requests: filteredReqs,
           askedAt: session.updatedAt,
-          answeredHere: false,
+          askedAtByEntry: livePrev?.askedAtByEntry,
+          answeredHere: reqs.length > 0 && filteredReqs.length === 0,
+          answeredRequestIds: liveAnswered,
           loading: false,
           readKey,
         });
@@ -1458,24 +1524,43 @@ export class AppStore {
       this.setPendingAskState(fullId, {
         requests: latest?.requests ?? [],
         askedAt: latest?.askedAt ?? session.updatedAt,
+        askedAtByEntry: latest?.askedAtByEntry,
         answeredHere: false,
+        answeredRequestIds: latest?.answeredRequestIds,
         loading: false,
         failure: (err as Error).message,
         readKey,
       });
     } finally {
       this.pendingAskInFlight.delete(fullId);
+      if (this.pendingAskNeedsDrain) {
+        this.pendingAskNeedsDrain = false;
+        this.refreshPendingAsks();
+      }
     }
   }
 
-  /** Optimistically marks a session's pending request as answered so RequestBar/RequestSheet advances cleanly. */
-  markRequestAnsweredOptimistically(fullSessionId: string): void {
+  /** Optimistically marks a session's pending request as answered so RequestBar/RequestSheet/Inbox advance cleanly. */
+  markRequestAnsweredOptimistically(fullSessionId: string, openRequestId?: string): void {
     const prev = this.pendingAsksBySession[fullSessionId];
-    const nextReqs: OpenRequest[] = prev !== undefined && prev.requests.length > 1 ? prev.requests.slice(1) : [];
+    let nextReqs: OpenRequest[];
+    if (prev === undefined) {
+      nextReqs = [];
+    } else if (openRequestId !== undefined && openRequestId.length > 0) {
+      nextReqs = prev.requests.filter((r: OpenRequest): boolean => r.id !== openRequestId);
+    } else {
+      nextReqs = prev.requests.length > 1 ? prev.requests.slice(1) : [];
+    }
+    const nextAnsweredIds: string[] = prev?.answeredRequestIds !== undefined ? prev.answeredRequestIds.slice() : [];
+    if (openRequestId !== undefined && openRequestId.length > 0 && !nextAnsweredIds.includes(openRequestId)) {
+      nextAnsweredIds.push(openRequestId);
+    }
     this.setPendingAskState(fullSessionId, {
       requests: nextReqs,
       askedAt: prev?.askedAt,
+      askedAtByEntry: prev?.askedAtByEntry,
       answeredHere: nextReqs.length === 0,
+      answeredRequestIds: nextAnsweredIds,
       loading: false,
       readKey: prev?.readKey ?? '',
     });
@@ -4509,6 +4594,32 @@ export class AppStore {
   async resolvePermission(sessionId: string, requestId: string, optionId: string, note?: string): Promise<void> {
     const target = this.target(sessionId);
     if (target !== undefined) await this.callSessionRequest(sessionId, target, target.client.wire.respond(target.id, requestId, optionId, note));
+  }
+
+  /** Sends a permission response and returns the failure reason when the host rejects or is offline. */
+  async resolvePermissionWithReason(
+    sessionId: string,
+    requestId: string,
+    optionId: string,
+    note?: string,
+  ): Promise<string | undefined> {
+    const target = this.target(sessionId);
+    const slash = sessionId.indexOf('/');
+    const hostId = slash > 0 ? sessionId.substring(0, slash) : '';
+    if (target === undefined || (hostId.length > 0 && !this.hostOnline(hostId))) {
+      return 'Computer is offline';
+    }
+    this.clearIssue(sessionId);
+    try {
+      await target.client.call(target.client.wire.respond(target.id, requestId, optionId, note));
+      return undefined;
+    } catch (error) {
+      const code = (error as HostCallError)?.code;
+      if (code === 'not_found') return undefined;
+      this.issue(sessionId, 'action');
+      const msg = (error as Error)?.message;
+      return msg !== undefined && msg.length > 0 ? msg : 'Request failed';
+    }
   }
 
   async submitQuestion(sessionId: string, requestId: string, answers: QuestionAnswer[]): Promise<void> {

@@ -1,34 +1,57 @@
-// Overview screen ported from Kettu for Android OverviewScreen / Kettu for iOS Overview:
-// one work list across every paired computer in three switchable presentations —
-// Inbox (ready first, running/stopped folded away), Flow (status filter chips + report cards)
-// and Timeline (last two hours on a shared clock). Data the HarmonyOS model does not have
-// yet (PRs, artifact counts, branch sub-sessions, workflow tasks) is simply not rendered.
+// Overview screen: one work list across every paired computer in three switchable presentations —
+// Inbox (one row per waiting request with filter chips, in-place RequestSheet answering, and batch
+// safe-permission approval; ready rows open their detail page; running/stopped folded away),
+// Flow (status filter chips + report cards), and Timeline (last two hours on a shared clock).
 
 import { ComponentContent } from '@kit.ArkUI';
+import type { HdsNavigationMenuContentOptions } from '@kit.UIDesignKit';
 import {
   buildHomeGroups,
   buildOverviewFacts,
   buildOverviewRows,
+  canBatchSelectRequest,
+  countInboxFilterCategories,
+  formatWaitingDuration,
+  inboxFilterMatches,
+  inboxNeedCategoryOf,
+  resolveBatchPermissionTarget,
+  runBatchPermissionResponses,
   summarizeSessionReply,
   workflowLocaleName,
 } from '@kettu/kit';
 import type {
+  BatchPermissionTarget,
   HomeNode,
   HostSummary,
+  InboxFilterCounts,
+  InboxNeedCategory,
+  InboxNeedFilter,
   OverviewRowModel,
   OverviewStep,
   PlanStep,
   SessionSummary,
   ThreadEntry,
 } from '@kettu/kit';
+import {
+  APPEARANCE_KEY_OVERVIEW_MODE,
+  loadStoredStringPref,
+  writeAppearancePref,
+} from '../state/AppearancePrefs';
 import type { AppStore } from '../state/AppStore';
+import type { NeedItem } from '../state/RequestStore';
 import type { ThemePalette } from '../theme/Palette';
-import { PageTitleBar } from '../components/PageTitleBar';
+import { projectStrings } from '../theme/ProjectStrings';
+import { requestStrings } from '../theme/RequestStrings';
 import type { KettuStrings } from '../theme/Strings';
-import { scaledFont } from '../theme/Typography';
+import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { AgentBubble } from '../components/AgentMark';
+import { HostIcon } from '../components/HostIcon';
 import { KettuIcon } from '../components/KettuIcon';
+import { PageTitleBar } from '../components/PageTitleBar';
 import { ProjectIconMark } from '../components/ProjectIconMark';
+import { NeedSourceMark } from '../components/RequestBar';
+import { inboxRequestKindInfo, inboxRequestRowTitle } from '../components/RequestCopy';
+import type { InboxRequestKindInfo, InboxRequestRowTitle } from '../components/RequestCopy';
 import { formatRelativeClock } from './HomeSessionsTab';
 
 type OvMode = 'inbox' | 'flow' | 'timeline';
@@ -76,15 +99,19 @@ function clockOf(epochMs: number): string {
   return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
+function parseStoredMode(raw: string): OvMode {
+  if (raw === 'flow' || raw === 'timeline' || raw === 'inbox') {
+    return raw;
+  }
+  return 'inbox';
+}
+
 const TIMELINE_WINDOW_MS: number = 2 * 3600 * 1000;
 const READY_WINDOW_MS: number = 24 * 3600 * 1000;
-// Room the scrolling lists keep clear below their last row for the floating mode capsule.
-const CAPSULE_SPACE: number = 92;
+// Room the scrolling lists keep clear below their last row for the floating mode or batch bar.
+const CAPSULE_SPACE: number = 96;
 
-// Backdrop blur for the floating mode capsule
-// (rule: docs/architecture.md "Liquid glass material"). colorMode follows the in-app
-// theme rather than the system theme; inactiveColor keeps control usable when the blur
-// is deactivated (window unfocused or low-computing-power device).
+// Backdrop blur for floating chrome (rule: docs/architecture.md "Liquid glass material").
 function glassBlurOptions(dark: boolean, fallback: string): BackgroundBlurStyleOptions {
   return {
     policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
@@ -107,13 +134,24 @@ export struct OverviewPage {
 
   @State mode: OvMode = 'inbox';
   @State filter: OvFilter = 'all';
+  @State inboxFilter: InboxNeedFilter = 'all';
+  @State selecting: boolean = false;
+  @State selectedIds: string[] = [];
+  @State batchBusy: boolean = false;
+  @State batchFailures: Record<string, string> = {};
   @State runningExpanded: boolean = false;
   @State stoppedExpanded: boolean = false;
 
   aboutToAppear(): void {
+    this.mode = parseStoredMode(loadStoredStringPref(APPEARANCE_KEY_OVERVIEW_MODE, ''));
+    this.store.refreshPendingAsks();
     const scope = this.store.selectedHostId;
-    for (let i = 0; i < this.store.sessions.length; i++) {
-      const s = this.store.sessions[i];
+    const allSessions = this.store.sessions
+      .concat(this.store.subSessions)
+      .concat(this.store.taskSessions)
+      .concat(this.store.botSessions);
+    for (let i = 0; i < allSessions.length; i++) {
+      const s = allSessions[i];
       if (scope !== null && s.hostId !== scope) continue;
       void this.store.refreshSessionOutputs(s.hostId, s.id, s.updatedAt);
     }
@@ -142,8 +180,148 @@ export struct OverviewPage {
     return this.store.textSizeIndex;
   }
 
-  // iOS OverviewModel bucket priority, adapted to the HarmonyOS session model:
-  // stopped covers both failed sessions and idle work older than a day with no finished plan.
+  private switchMode(tab: OvMode): void {
+    this.mode = tab;
+    writeAppearancePref(APPEARANCE_KEY_OVERVIEW_MODE, tab);
+    if (tab !== 'inbox' && this.selecting) {
+      this.exitSelection();
+    }
+  }
+
+  private exitSelection(): void {
+    this.selecting = false;
+    this.selectedIds = [];
+  }
+
+  private collectInboxNeeds(): NeedItem[] {
+    const scope = this.store.selectedHostId;
+    return scope !== null
+      ? this.store.globalNeedItems([scope])
+      : this.store.globalNeedItems();
+  }
+
+  private inboxFilterCounts(allNeeds: NeedItem[]): InboxFilterCounts {
+    const cats: InboxNeedCategory[] = [];
+    for (let i = 0; i < allNeeds.length; i++) {
+      const it = allNeeds[i];
+      cats.push(inboxNeedCategoryOf(it.request, it.session?.needsYouReason));
+    }
+    return countInboxFilterCategories(cats);
+  }
+
+  private filterInboxNeeds(allNeeds: NeedItem[]): NeedItem[] {
+    if (this.inboxFilter === 'all') return allNeeds;
+    return allNeeds.filter((item: NeedItem): boolean =>
+      inboxFilterMatches(inboxNeedCategoryOf(item.request, item.session?.needsYouReason), this.inboxFilter));
+  }
+
+  private safePermissionIds(list: NeedItem[]): string[] {
+    const ids: string[] = [];
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      if (canBatchSelectRequest(item.request, item.hostOnline)) {
+        ids.push(item.id);
+      }
+    }
+    return ids;
+  }
+
+  private effectiveSelectedIds(visibleNeeds: NeedItem[]): string[] {
+    if (this.selectedIds.length === 0) return [];
+    const safeSet = new Set<string>(this.safePermissionIds(visibleNeeds));
+    const out: string[] = [];
+    for (let i = 0; i < this.selectedIds.length; i++) {
+      const id = this.selectedIds[i];
+      if (safeSet.has(id)) out.push(id);
+    }
+    return out;
+  }
+
+  private isRowSelected(id: string): boolean {
+    return this.selectedIds.includes(id);
+  }
+
+  private toggleRowSelection(item: NeedItem): void {
+    if (!canBatchSelectRequest(item.request, item.hostOnline)) return;
+    if (this.isRowSelected(item.id)) {
+      this.selectedIds = this.selectedIds.filter((x: string): boolean => x !== item.id);
+    } else {
+      this.selectedIds = this.selectedIds.concat([item.id]);
+    }
+  }
+
+  private selectAllSafe(visibleNeeds: NeedItem[]): void {
+    const safeIds = this.safePermissionIds(visibleNeeds);
+    if (safeIds.length === 0) return;
+    const currentEffective = this.effectiveSelectedIds(visibleNeeds);
+    if (currentEffective.length === safeIds.length) {
+      this.selectedIds = [];
+    } else {
+      this.selectedIds = safeIds;
+    }
+  }
+
+  private async runBatchAction(mode: 'allow_once' | 'deny', visibleNeeds: NeedItem[]): Promise<void> {
+    if (this.batchBusy) return;
+    const picked = new Set<string>(this.effectiveSelectedIds(visibleNeeds));
+    if (picked.size === 0) return;
+
+    const targets: BatchPermissionTarget[] = [];
+    const itemById = new Map<string, NeedItem>();
+    for (let i = 0; i < visibleNeeds.length; i++) {
+      const item = visibleNeeds[i];
+      if (!picked.has(item.id)) continue;
+      const target = resolveBatchPermissionTarget(item.id, item.sessionId, item.request, item.hostOnline, mode);
+      if (target !== undefined) {
+        targets.push(target);
+        itemById.set(item.id, item);
+      }
+    }
+    if (targets.length === 0) return;
+
+    this.batchBusy = true;
+    try {
+      const outcome = await runBatchPermissionResponses(
+        targets,
+        mode,
+        async (sessionId: string, requestId: string, optionId: string): Promise<string | undefined> =>
+          this.store.resolvePermissionWithReason(sessionId, requestId, optionId),
+      );
+      if (!outcome.verified) return;
+
+      const succeededSet = new Set<string>(outcome.succeededIds);
+      const nextFailures: Record<string, string> = {};
+      const prevKeys = Object.keys(this.batchFailures);
+      for (let i = 0; i < prevKeys.length; i++) {
+        const k = prevKeys[i];
+        if (!succeededSet.has(k)) {
+          nextFailures[k] = this.batchFailures[k];
+        }
+      }
+      for (let i = 0; i < outcome.succeededIds.length; i++) {
+        const id = outcome.succeededIds[i];
+        const answered = itemById.get(id);
+        if (answered !== undefined && answered.sessionId !== undefined) {
+          this.store.markRequestAnsweredOptimistically(answered.sessionId, answered.request?.id);
+        }
+      }
+      const failKeys = Object.keys(outcome.failures);
+      for (let i = 0; i < failKeys.length; i++) {
+        const id = failKeys[i];
+        nextFailures[id] = outcome.failures[id];
+      }
+      this.batchFailures = nextFailures;
+      this.exitSelection();
+      this.store.refreshPendingAsks();
+    } finally {
+      this.batchBusy = false;
+    }
+  }
+
+  private openInboxRequest(item: NeedItem): void {
+    this.store.openRequestSheet(item.id, this.store.selectedHostId, this.inboxFilter);
+  }
+
   private classify(session: SessionSummary, plan: PlanStep[], planDone: number): OvFilter {
     if (session.phase === 'needs_you' || session.pendingRequestCount > 0) {
       return 'needs';
@@ -303,6 +481,7 @@ export struct OverviewPage {
       value: (this.store.selectedHostId === null ? '✓ ' : '') + this.strings.allComputers,
       action: () => {
         this.store.selectedHostId = null;
+        this.exitSelection();
       },
     }];
     this.store.hosts.forEach((host: HostSummary) => {
@@ -310,6 +489,7 @@ export struct OverviewPage {
         value: (this.store.selectedHostId === host.id ? '✓ ' : '') + host.name,
         action: () => {
           this.store.selectedHostId = host.id;
+          this.exitSelection();
         },
       });
     });
@@ -323,27 +503,96 @@ export struct OverviewPage {
     });
   }
 
+  private titleBarMenu(): HdsNavigationMenuContentOptions | undefined {
+    if (this.selecting) return undefined;
+    return {
+      value: [{
+        content: {
+          icon: $r('sys.symbol.more'),
+          label: this.strings.ovMore,
+          componentId: 'ovHostScope',
+          action: (): void => this.openHostMenu(),
+        },
+      }],
+    };
+  }
+
+  private titleText(selectedCount: number): string {
+    if (this.selecting && this.mode === 'inbox') {
+      if (selectedCount > 0) {
+        return projectStrings(this.strings.language).nSelected.replace('{n}', String(selectedCount));
+      }
+      return requestStrings(this.strings.language).inboxSelect;
+    }
+    return this.strings.navOverview;
+  }
+
   build() {
-    this.Body(this.collectItems());
+    this.Body(this.collectItems(), this.collectInboxNeeds());
   }
 
   @Builder
-  private Body(items: OvItem[]) {
+  private Body(items: OvItem[], allNeeds: NeedItem[]) {
     Stack({ alignContent: Alignment.Bottom }) {
       Column() {
-        PageTitleBar({
-          title: this.strings.navOverview, backLabel: this.strings.back,
-          palette: this.palette, isDark: this.isDark, textStep: this.store.textSizeIndex,
-          menu: { value: [{ content: {
-            icon: $r('sys.symbol.more'), label: this.strings.ovMore,
-            componentId: 'ovHostScope', action: () => this.openHostMenu(),
-          } }] },
-          onBack: () => this.onBack(),
-        });
-        if (items.length === 0) {
+        Stack({ alignContent: Alignment.End }) {
+          PageTitleBar({
+            title: this.titleText(this.effectiveSelectedIds(this.filterInboxNeeds(allNeeds)).length),
+            backLabel: this.selecting ? requestStrings(this.strings.language).cancel : this.strings.back,
+            palette: this.palette,
+            isDark: this.isDark,
+            textStep: this.store.textSizeIndex,
+            menu: this.titleBarMenu(),
+            onBack: () => {
+              if (this.selecting) {
+                this.exitSelection();
+              } else {
+                this.onBack();
+              }
+            },
+          });
+
+          if (this.mode === 'inbox' && this.selecting) {
+            Row() {
+              Text(requestStrings(this.strings.language).cancel)
+                .fontSize(scaledFont(13.5, this.textStep()))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink);
+            }
+            .height(32)
+            .padding({ left: 12, right: 12 })
+            .borderRadius(16)
+            .clip(true)
+            .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, glassBlurOptions(this.isDark, this.palette.card))
+            .border({ width: 0.5, color: this.palette.line })
+            .margin({ right: 16 })
+            .onClick((): void => this.exitSelection());
+          } else if (this.mode === 'inbox' && allNeeds.length > 0) {
+            Row() {
+              Text(requestStrings(this.strings.language).inboxSelect)
+                .fontSize(scaledFont(13.5, this.textStep()))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink);
+            }
+            .height(32)
+            .padding({ left: 12, right: 12 })
+            .borderRadius(16)
+            .clip(true)
+            .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, glassBlurOptions(this.isDark, this.palette.card))
+            .border({ width: 0.5, color: this.palette.line })
+            .margin({ right: 64 })
+            .onClick((): void => {
+              this.selecting = true;
+              this.selectedIds = [];
+            });
+          }
+        }
+        .width('100%');
+
+        if (items.length === 0 && allNeeds.length === 0) {
           this.EmptyState();
         } else if (this.mode === 'inbox') {
-          this.InboxContent(items);
+          this.InboxContent(items, allNeeds);
         } else if (this.mode === 'flow') {
           this.FlowContent(items);
         } else {
@@ -353,7 +602,13 @@ export struct OverviewPage {
       .width('100%')
       .height('100%');
 
-      this.ModeCapsule(this.inBucket(items, 'needs').length);
+      if (this.mode === 'inbox' && this.selecting) {
+        if (this.effectiveSelectedIds(this.filterInboxNeeds(allNeeds)).length > 0) {
+          this.BatchActionBar(this.filterInboxNeeds(allNeeds));
+        }
+      } else {
+        this.ModeCapsule(allNeeds.length);
+      }
     }
     .width('100%')
     .height('100%')
@@ -376,6 +631,31 @@ export struct OverviewPage {
         .fontColor(this.palette.faint);
     }
     .width('100%')
+    .padding({ left: 20, right: 20, top: 10, bottom: 2 });
+  }
+
+  @Builder
+  private InboxNeedsHeader(filteredNeeds: NeedItem[]) {
+    Row({ space: 6 }) {
+      Column().width(7).height(7).borderRadius(7 / 2).backgroundColor(this.palette.attDot);
+      Text(this.strings.ovNeedsYou)
+        .fontSize(scaledFont(14, this.textStep()))
+        .fontColor(this.palette.ink3);
+      Text(`${filteredNeeds.length}`)
+        .fontSize(scaledFont(14, this.textStep()))
+        .fontColor(this.palette.faint);
+      Blank();
+      if (this.selecting && this.safePermissionIds(filteredNeeds).length > 0) {
+        Text(requestStrings(this.strings.language).selectAllSafePermissions)
+          .fontSize(scaledFont(13, this.textStep()))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.control)
+          .maxLines(1)
+          .onClick((): void => this.selectAllSafe(filteredNeeds));
+      }
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Center)
     .padding({ left: 20, right: 20, top: 10, bottom: 2 });
   }
 
@@ -431,9 +711,6 @@ export struct OverviewPage {
     }
   }
 
-  // Flat work row shared by Inbox and Flow: agent bubble, title + project line, clock,
-  // then plan progress with per-step marks (or live step chips while running) and the
-  // agent's two-line report preview.
   @Builder
   private WorkRow(item: OvItem, chevron: boolean) {
     Row() {
@@ -552,7 +829,6 @@ export struct OverviewPage {
     });
   }
 
-  // Green per-step check circles with the 全部完成 / n/m steps tally.
   @Builder
   private PlanStepsRow(item: OvItem) {
     Row({ space: 4 }) {
@@ -582,7 +858,6 @@ export struct OverviewPage {
     .width('100%');
   }
 
-  // Live step chips on running rows: the active step glows fox orange.
   @Builder
   private StepChips(item: OvItem) {
     Flex({ wrap: FlexWrap.Wrap }) {
@@ -608,7 +883,6 @@ export struct OverviewPage {
     .width('100%');
   }
 
-  // Collapsed Inbox group row: 1 个运行中 + first title, expanding in place.
   @Builder
   private FoldRow(items: OvItem[], expanded: boolean, template: string, accent: string, onToggle: () => void) {
     Column() {
@@ -640,24 +914,239 @@ export struct OverviewPage {
   }
 
   // ---------------------------------------------------------------------------
-  // Inbox: needs-you and ready rows open, running and stopped folded behind one row each.
+  // Inbox: per-waiting-request Needs you rows + scrollable filter chips,
+  // ready rows open detail pages, running/stopped stay folded.
   // ---------------------------------------------------------------------------
 
-  @Builder
-  private InboxContent(items: OvItem[]) {
-    List() {
-      this.InboxGroups(items);
-    }
-    .layoutWeight(1)
-    .width('100%')
-    .scrollBar(BarState.Off)
-    .edgeEffect(EdgeEffect.Spring)
-    .contentEndOffset(CAPSULE_SPACE);
+  private rowTitleFor(item: NeedItem): InboxRequestRowTitle {
+    const askState = item.sessionId !== undefined ? this.store.pendingAsksBySession[item.sessionId] : undefined;
+    const taskView = item.task !== undefined ? this.store.taskViewFor(item.hostId, item.task.id) : undefined;
+    return inboxRequestRowTitle(item, askState, taskView, this.strings.language);
+  }
+
+  private rowKindFor(item: NeedItem): InboxRequestKindInfo {
+    return inboxRequestKindInfo(item, this.strings.language);
+  }
+
+  private showHostPillInInbox(): boolean {
+    return this.store.selectedHostId === null && this.store.hosts.length > 1;
+  }
+
+  private failureFor(id: string): string {
+    return this.batchFailures[id] ?? '';
   }
 
   @Builder
-  private InboxGroups(items: OvItem[]) {
-    if (this.inBucket(items, 'needs').length === 0 && this.inBucket(items, 'ready').length === 0) {
+  private InboxFilterChips(counts: InboxFilterCounts) {
+    // Horizontal List avoids Scroll's tap-swallowing issue while remaining horizontally scrollable.
+    List({ space: 8 }) {
+      ListItem() {
+        this.InboxChip(requestStrings(this.strings.language).filterAll, counts.all, 'all');
+      }
+      ListItem() {
+        this.InboxChip(requestStrings(this.strings.language).filterPermissions, counts.permissions, 'permissions');
+      }
+      ListItem() {
+        this.InboxChip(requestStrings(this.strings.language).filterQuestions, counts.questions, 'questions');
+      }
+      ListItem() {
+        this.InboxChip(requestStrings(this.strings.language).filterPlans, counts.plans, 'plans');
+      }
+    }
+    .listDirection(Axis.Horizontal)
+    .scrollBar(BarState.Off)
+    .edgeEffect(EdgeEffect.Spring)
+    .width('100%')
+    .height(44)
+    .padding({ left: 16, right: 16, top: 4, bottom: 4 });
+  }
+
+  @Builder
+  private InboxChip(label: string, count: number, key: InboxNeedFilter) {
+    Row({ space: 5 }) {
+      Text(label)
+        .fontSize(scaledFont(13.5, this.textStep()))
+        .fontWeight(this.inboxFilter === key ? FontWeight.Medium : FontWeight.Normal)
+        .fontColor(this.inboxFilter === key ? this.palette.onFill : this.palette.ink);
+      Text(`${count}`)
+        .fontSize(scaledFont(12.5, this.textStep()))
+        .fontColor(this.inboxFilter === key ? this.palette.onFill : this.palette.ink3)
+        .opacity(this.inboxFilter === key ? 0.78 : 1);
+    }
+    .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+    .borderRadius(999)
+    .backgroundColor(this.inboxFilter === key ? this.palette.inkFill : this.palette.subtle)
+    .onClick((): void => {
+      this.inboxFilter = key;
+    });
+  }
+
+  @Builder
+  private InboxRequestRow(item: NeedItem, title: InboxRequestRowTitle, kindInfo: InboxRequestKindInfo, eligible: boolean) {
+    Row({ space: 10 }) {
+      if (this.selecting) {
+        if (eligible && this.isRowSelected(item.id)) {
+          Stack({ alignContent: Alignment.Center }) {
+            KettuIcon({ icon: 'check', iconSize: 12, tint: '#FFFFFF' });
+          }
+          .width(22)
+          .height(22)
+          .borderRadius(11)
+          .backgroundColor(this.palette.control)
+          .margin({ top: 6 });
+        } else if (eligible) {
+          Column()
+            .width(22)
+            .height(22)
+            .borderRadius(11)
+            .border({ width: 1.5, color: this.palette.lineStrong })
+            .margin({ top: 6 });
+        } else {
+          Column()
+            .width(22)
+            .height(22)
+            .borderRadius(11)
+            .border({ width: 1.5, color: this.palette.disabled })
+            .backgroundColor(this.palette.subtle)
+            .opacity(0.45)
+            .margin({ top: 6 });
+        }
+      }
+
+      NeedSourceMark({
+        store: this.store,
+        item,
+        markSize: 34,
+        palette: this.palette,
+        isDark: this.isDark,
+        showAskDot: !this.selecting,
+        ringColor: this.palette.app,
+      });
+
+      Column({ space: 4 }) {
+        Row({ space: 8 }) {
+          if (title.mono) {
+            Text(title.text)
+              .fontSize(scaledFont(14.5, this.textStep()))
+              .fontFamily(MONO_FONT_FAMILY)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1);
+          } else {
+            Text(title.text)
+              .fontSize(scaledFont(15.5, this.textStep()))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink)
+              .maxLines(1)
+              .wordBreak(WordBreak.BREAK_ALL)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1);
+          }
+
+          Text(formatWaitingDuration(item.askedAt, Date.now(), this.strings.language === 'zh-CN'))
+            .fontSize(scaledFont(12.5, this.textStep()))
+            .fontColor(this.palette.ink3)
+            .maxLines(1);
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center);
+
+        Row({ space: 6 }) {
+          Row({ space: 0 }) {
+            Text(kindInfo.label)
+              .fontSize(scaledFont(13, this.textStep()))
+              .fontWeight(kindInfo.destructive ? FontWeight.Medium : FontWeight.Normal)
+              .fontColor(kindInfo.destructive ? this.palette.dangerStrong : this.palette.ink3)
+              .maxLines(1)
+              .flexShrink(0);
+
+            if (item.title.length > 0) {
+              Text(` · ${item.title}`)
+                .fontSize(scaledFont(13, this.textStep()))
+                .fontColor(this.palette.ink3)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .layoutWeight(1);
+            }
+          }
+          .alignItems(VerticalAlign.Center)
+          .layoutWeight(1);
+
+          if (this.showHostPillInInbox()) {
+            Row({ space: 3.5 }) {
+              HostIcon({
+                platform: item.hostPlatform,
+                iconSize: 11,
+                tint: this.palette.faint,
+              });
+              Text(item.hostName)
+                .fontSize(scaledFont(11.5, this.textStep()))
+                .fontColor(this.palette.faint)
+                .maxLines(1)
+                .constraintSize({ maxWidth: 108 })
+                .textOverflow({ overflow: TextOverflow.Ellipsis });
+            }
+            .alignItems(VerticalAlign.Center)
+            .flexShrink(0);
+          }
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center);
+
+        if (this.failureFor(item.id).length > 0) {
+          Text(this.failureFor(item.id))
+            .fontSize(scaledFont(12, this.textStep()))
+            .fontColor(this.palette.danger)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%');
+        }
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start);
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Top)
+    .padding({ left: 20, right: 20, top: 11, bottom: 11 })
+    .opacity(this.selecting && !eligible ? 0.65 : 1)
+    .stateStyles({
+      pressed: {
+        .backgroundColor(this.selecting && !eligible ? Color.Transparent : this.palette.hover)
+      },
+    })
+    .onClick((): void => {
+      if (this.selecting) {
+        this.toggleRowSelection(item);
+      } else {
+        this.openInboxRequest(item);
+      }
+    });
+  }
+
+  @Builder
+  private InboxContent(items: OvItem[], allNeeds: NeedItem[]) {
+    Column() {
+      if (allNeeds.length > 0) {
+        this.InboxFilterChips(this.inboxFilterCounts(allNeeds));
+      }
+      List() {
+        this.InboxGroups(items, allNeeds, this.filterInboxNeeds(allNeeds));
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.Spring)
+      .contentEndOffset(CAPSULE_SPACE);
+    }
+    .layoutWeight(1)
+    .width('100%');
+  }
+
+  @Builder
+  private InboxGroups(items: OvItem[], allNeeds: NeedItem[], filteredNeeds: NeedItem[]) {
+    if (allNeeds.length === 0 && this.inBucket(items, 'ready').length === 0) {
       ListItem() {
         Row({ space: 12 }) {
           Stack() {
@@ -684,7 +1173,36 @@ export struct OverviewPage {
       }
     }
 
-    this.InboxSection(this.inBucket(items, 'needs'), this.strings.ovNeedsYou, this.palette.limitWarn);
+    if (allNeeds.length > 0) {
+      ListItemGroup({ header: this.InboxNeedsHeader(filteredNeeds) }) {
+        if (filteredNeeds.length === 0) {
+          ListItem() {
+            Text(requestStrings(this.strings.language).noMatchingRequests)
+              .fontSize(scaledFont(13.5, this.textStep()))
+              .fontColor(this.palette.ink3)
+              .padding({ left: 20, right: 20, top: 14, bottom: 14 })
+              .width('100%');
+          }
+        } else {
+          ForEach(filteredNeeds, (item: NeedItem) => {
+            ListItem() {
+              this.InboxRequestRow(
+                item,
+                this.rowTitleFor(item),
+                this.rowKindFor(item),
+                canBatchSelectRequest(item.request, item.hostOnline),
+              );
+            }
+          }, (item: NeedItem): string => {
+            const elig = canBatchSelectRequest(item.request, item.hostOnline) ? 1 : 0;
+            const sel = this.isRowSelected(item.id) ? 1 : 0;
+            const fail = this.batchFailures[item.id] ?? '';
+            return `${item.id}:${item.askedAt}:${this.selecting ? 1 : 0}:${elig}:${sel}:${fail}`;
+          });
+        }
+      }
+    }
+
     this.InboxSection(this.inBucket(items, 'ready'), this.strings.ovReady, this.palette.ok);
 
     if (this.inBucket(items, 'running').length > 0) {
@@ -729,6 +1247,57 @@ export struct OverviewPage {
         }, (item: OvItem) => item.session.id);
       }
     }
+  }
+
+  @Builder
+  private BatchActionBar(visibleNeeds: NeedItem[]) {
+    Row() {
+      Row({ space: 10 }) {
+        Button(requestStrings(this.strings.language).denyAllCount
+          .replace('{n}', String(this.effectiveSelectedIds(visibleNeeds).length)), { type: ButtonType.Normal })
+          .layoutWeight(1)
+          .height(42)
+          .fontSize(scaledFont(13.5, this.textStep()))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.danger)
+          .backgroundColor(this.palette.card)
+          .border({ width: 0.5, color: this.palette.line })
+          .stateStyles({
+            normal: {
+              .backgroundColor(this.palette.card)
+            },
+            pressed: {
+              .backgroundColor(this.palette.dangerTint)
+            },
+          })
+          .borderRadius(13)
+          .enabled(!this.batchBusy)
+          .opacity(this.batchBusy ? 0.5 : 1)
+          .onClick((): void => { void this.runBatchAction('deny', visibleNeeds); });
+
+        Button(requestStrings(this.strings.language).allowAllOnceCount
+          .replace('{n}', String(this.effectiveSelectedIds(visibleNeeds).length)), { type: ButtonType.Normal })
+          .layoutWeight(1)
+          .height(42)
+          .fontSize(scaledFont(13.5, this.textStep()))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.primaryInk)
+          .backgroundColor(this.palette.primaryBg)
+          .borderRadius(13)
+          .enabled(!this.batchBusy)
+          .opacity(this.batchBusy ? 0.5 : 1)
+          .onClick((): void => { void this.runBatchAction('allow_once', visibleNeeds); });
+      }
+      .width('100%')
+      .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+      .borderRadius(22)
+      .clip(true)
+      .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, glassBlurOptions(this.isDark, this.palette.tray))
+      .border({ width: 0.5, color: this.palette.line })
+      .shadow({ radius: 14, color: this.isDark ? '#44000000' : '#1A000000', offsetY: 4 });
+    }
+    .width('100%')
+    .padding({ left: 14, right: 14, bottom: 14 });
   }
 
   // ---------------------------------------------------------------------------
@@ -780,8 +1349,6 @@ export struct OverviewPage {
 
   @Builder
   private FilterChips(items: OvItem[]) {
-    // Chips wrap onto a second row when narrow instead of scrolling horizontally:
-    // on this API level horizontal scroll containers swallow their children's clicks.
     Flex({ wrap: FlexWrap.Wrap }) {
       this.Chip(this.strings.ovChipAll, items.length, '', 'all');
       this.Chip(this.strings.ovReady, this.inBucket(items, 'ready').length, this.palette.ok, 'ready');
@@ -793,8 +1360,6 @@ export struct OverviewPage {
     .padding({ left: 16, right: 16, top: 4, bottom: 8 });
   }
 
-  // The selected look branches structurally on this.filter inside the chip itself:
-  // ternaries in builder arguments freeze their value at first render in ArkUI state V1.
   @Builder
   private Chip(label: string, count: number, dotColor: string, key: OvFilter) {
     Row({ space: 5 }) {
@@ -944,8 +1509,6 @@ export struct OverviewPage {
     });
   }
 
-  // shortcut: waiting bars are solid amber rather than the reference's hatched stripes;
-  // revisit if the hatched look is ever missed.
   @Builder
   private TimelineBar(item: OvItem) {
     if (this.barOutsideWindow(item)) {
@@ -1110,7 +1673,7 @@ export struct OverviewPage {
         .fontWeight(this.mode === tab ? FontWeight.Medium : FontWeight.Normal)
         .fontColor(this.mode === tab ? this.palette.ink : this.palette.ink3);
       if (tab === 'inbox' && needsCount > 0) {
-        Text(`${needsCount}`)
+        Text(needsCount > 99 ? '99+' : `${needsCount}`)
           .fontSize(scaledFont(11, this.textStep()))
           .fontColor(Color.White)
           .padding({ left: 5, right: 5, top: 1, bottom: 1 })
@@ -1125,7 +1688,7 @@ export struct OverviewPage {
       ? { radius: 6, color: this.isDark ? '#33000000' : '#0F000000', offsetY: 1 }
       : { radius: 0, color: Color.Transparent })
     .onClick(() => {
-      this.mode = tab;
+      this.switchMode(tab);
     });
   }
 }

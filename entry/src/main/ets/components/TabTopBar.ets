@@ -2,6 +2,8 @@
 // ported 1:1 from Kettu for iOS TabTopBar.swift: Account Avatar, ComputerScopeCapsule,
 // tab-specific Liquid Glass round action buttons, and scroll-reactive blur transition.
 
+import { resolveOverviewBadge } from '@kettu/kit';
+import type { OverviewBadgeState } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
@@ -18,6 +20,7 @@ export struct TabTopBar {
   @Prop accountInitial: string = '';
   @Prop accountAvatarUrl: string = '';
   @Prop overviewCount: number = 0;
+  @Prop overviewReadyCount: number = 0;
   @Prop usageBusy: boolean = false;
   @Prop topInset: number = 0;
   @Prop palette: ThemePalette;
@@ -43,8 +46,18 @@ export struct TabTopBar {
     return { radius: 8, color: this.isDark ? '#38000000' : '#14000000', offsetY: 2 };
   }
 
+  private overviewBadge(): OverviewBadgeState {
+    return resolveOverviewBadge(this.overviewCount, this.overviewReadyCount);
+  }
+
   @Builder
-  private RoundGlassButton(icon: string, badgeCount: number, onTap: () => void, busy: boolean = false) {
+  private RoundGlassButton(
+    icon: string,
+    badgeLabel: string,
+    badgeWaiting: boolean,
+    onTap: () => void,
+    busy: boolean = false,
+  ) {
     Stack({ alignContent: Alignment.Center }) {
       Column()
         .width(36)
@@ -67,8 +80,8 @@ export struct TabTopBar {
         KettuIcon({ icon, iconSize: 17, tint: this.palette.ink2 });
       }
 
-      if (badgeCount > 0) {
-        Text(badgeCount > 99 ? '99+' : String(badgeCount))
+      if (badgeLabel.length > 0 && badgeWaiting) {
+        Text(badgeLabel)
           .fontSize(10)
           .fontWeight(FontWeight.Bold)
           .fontColor('#FFFFFF')
@@ -77,7 +90,20 @@ export struct TabTopBar {
           .constraintSize({ minWidth: 15 })
           .textAlign(TextAlign.Center)
           .borderRadius(999)
-          .backgroundColor(this.palette.control)
+          .backgroundColor(this.palette.attDot)
+          .position({ x: 22, y: -2 });
+      } else if (badgeLabel.length > 0) {
+        Text(badgeLabel)
+          .fontSize(10)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink2)
+          .padding({ left: 4, right: 4 })
+          .height(15)
+          .constraintSize({ minWidth: 15 })
+          .textAlign(TextAlign.Center)
+          .borderRadius(999)
+          .backgroundColor(this.isDark ? this.palette.raised : this.palette.subtle)
+          .border({ width: 0.5, color: this.palette.lineStrong })
           .position({ x: 22, y: -2 });
       }
     }
@@ -150,16 +176,21 @@ export struct TabTopBar {
 
         // Tab-specific trailing glass action buttons (0: Sessions, 1: Artifacts, 2: Routines, 3: Usage)
         if (this.currentTab === 0) {
-          this.RoundGlassButton('overview', this.overviewCount, (): void => this.onOpenOverview());
-          this.RoundGlassButton('search', 0, (): void => this.onOpenSearch());
+          this.RoundGlassButton(
+            'overview',
+            this.overviewBadge().label,
+            this.overviewBadge().kind === 'waiting',
+            (): void => this.onOpenOverview(),
+          );
+          this.RoundGlassButton('search', '', false, (): void => this.onOpenSearch());
         } else if (this.currentTab === 1) {
-          this.RoundGlassButton('search', 0, (): void => this.onOpenSearch());
+          this.RoundGlassButton('search', '', false, (): void => this.onOpenSearch());
         } else if (this.currentTab === 2) {
-          this.RoundGlassButton('plus', 0, (): void => this.onNewRoutine());
-          this.RoundGlassButton('search', 0, (): void => this.onOpenSearch());
+          this.RoundGlassButton('plus', '', false, (): void => this.onNewRoutine());
+          this.RoundGlassButton('search', '', false, (): void => this.onOpenSearch());
         } else {
-          this.RoundGlassButton('refresh', 0, (): void => this.onRefreshUsage(), this.usageBusy);
-          this.RoundGlassButton('search', 0, (): void => this.onOpenSearch());
+          this.RoundGlassButton('refresh', '', false, (): void => this.onRefreshUsage(), this.usageBusy);
+          this.RoundGlassButton('search', '', false, (): void => this.onOpenSearch());
         }
       }
       .width('100%')

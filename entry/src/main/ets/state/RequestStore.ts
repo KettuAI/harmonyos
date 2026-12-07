@@ -44,12 +44,16 @@ export interface NeedItem {
   folder: string;
   projectName: string;
   agentIds: string[];
+  /** Present once `sessions.requests` has resolved the individual waiting request. */
+  request?: OpenRequest;
 }
 
 export interface PendingSessionAskState {
   requests: OpenRequest[];
   askedAt?: number;
+  askedAtByEntry?: Record<string, number>;
   answeredHere: boolean;
+  answeredRequestIds?: string[];
   loading: boolean;
   failure?: string;
   readKey: string;
@@ -93,6 +97,56 @@ export function buildGlobalNeedItems(input: BuildNeedItemsInput): NeedItem[] {
   const seenSessionIds = new Set<string>();
   const seenTaskIds = new Set<string>();
 
+  const pushExpandedSessionItem = (
+    base: NeedItem,
+    askState: PendingSessionAskState | undefined,
+    fallbackUpdatedAt: number,
+  ): void => {
+    if (askState !== undefined && askState.requests.length > 0) {
+      const answeredIds = askState.answeredRequestIds ?? [];
+      let pushed = 0;
+      for (let idx = 0; idx < askState.requests.length; idx++) {
+        const req = askState.requests[idx];
+        if (answeredIds.includes(req.id)) continue;
+        const entryAskedAt = askState.askedAtByEntry !== undefined ? askState.askedAtByEntry[req.entryId] : undefined;
+        const reqAskedAt = entryAskedAt !== undefined
+          ? entryAskedAt
+          : (req.entry !== undefined && req.entry.createdAt > 0
+            ? req.entry.createdAt
+            : (askState.askedAt ?? fallbackUpdatedAt));
+        items.push({
+          id: `${base.id}::${req.id}`,
+          kind: base.kind,
+          hostId: base.hostId,
+          hostName: base.hostName,
+          hostPlatform: base.hostPlatform,
+          hostOnline: base.hostOnline,
+          askedAt: reqAskedAt,
+          title: base.title,
+          sessionId: base.sessionId,
+          session: base.session,
+          parentTitle: base.parentTitle,
+          task: base.task,
+          routine: base.routine,
+          routineRun: base.routineRun,
+          botId: base.botId,
+          botHomeHostId: base.botHomeHostId,
+          botName: base.botName,
+          botWork: base.botWork,
+          folder: base.folder,
+          projectName: base.projectName,
+          agentIds: base.agentIds,
+          request: req,
+        });
+        pushed++;
+      }
+      if (pushed === 0) return;
+      return;
+    }
+    if (askState !== undefined && askState.answeredHere) return;
+    items.push(base);
+  };
+
   const pushSessionItem = (
     session: SessionSummary,
     parentTitle?: string,
@@ -104,13 +158,12 @@ export function buildGlobalNeedItems(input: BuildNeedItemsInput): NeedItem[] {
     if (!allowHost(session.hostId)) return;
     if (seenSessionIds.has(session.id)) return;
     const askState = input.pendingAsks[session.id];
-    if (askState !== undefined && askState.answeredHere) return;
     seenSessionIds.add(session.id);
     const host = hostMap.get(session.hostId);
     const title = session.title.trim().length > 0 ? session.title.trim()
       : (botWork !== undefined && botWork.title.length > 0 ? botWork.title : session.agentName);
     const askedAt = askState?.askedAt ?? session.updatedAt;
-    items.push({
+    pushExpandedSessionItem({
       id: session.id,
       kind: botId !== undefined ? 'bot_work' : 'session',
       hostId: session.hostId,
@@ -129,7 +182,7 @@ export function buildGlobalNeedItems(input: BuildNeedItemsInput): NeedItem[] {
       folder: session.projectPath,
       projectName: session.projectName,
       agentIds: session.agentId.length > 0 ? [session.agentId] : [],
-    });
+    }, askState, session.updatedAt);
   };
 
   // 1. Regular sessions, sub-sessions, subagents, and workflow tasks from HomeTree.
@@ -213,10 +266,9 @@ export function buildGlobalNeedItems(input: BuildNeedItemsInput): NeedItem[] {
     } else if (bw.fullSessionId !== undefined) {
       if (seenSessionIds.has(bw.fullSessionId)) continue;
       const askState = input.pendingAsks[bw.fullSessionId];
-      if (askState !== undefined && askState.answeredHere) continue;
       seenSessionIds.add(bw.fullSessionId);
       const host = hostMap.get(bw.targetHostId);
-      items.push({
+      pushExpandedSessionItem({
         id: bw.fullSessionId,
         kind: 'bot_work',
         hostId: bw.targetHostId,
@@ -233,7 +285,7 @@ export function buildGlobalNeedItems(input: BuildNeedItemsInput): NeedItem[] {
         folder: '',
         projectName: bw.projectName,
         agentIds: [],
-      });
+      }, askState, bw.updatedAt);
     }
   }
 
@@ -265,13 +317,13 @@ export function buildGlobalNeedItems(input: BuildNeedItemsInput): NeedItem[] {
     const fullSid = run.sessionId.startsWith(`${routine.hostId}/`) ? run.sessionId : `${routine.hostId}/${run.sessionId}`;
     if (seenSessionIds.has(fullSid)) continue;
     const askState = input.pendingAsks[fullSid];
-    if (askState !== undefined && askState.answeredHere) continue;
     seenSessionIds.add(fullSid);
     const host = hostMap.get(routine.hostId);
     const folder = routine.projectPath ?? '';
     const projectName = folder.length > 0 ? (folder.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '') : '';
-    const askedAt = askState?.askedAt ?? status.since ?? run.startedAt ?? routine.updatedAt;
-    items.push({
+    const fallbackTs = status.since ?? run.startedAt ?? routine.updatedAt;
+    const askedAt = askState?.askedAt ?? fallbackTs;
+    pushExpandedSessionItem({
       id: fullSid,
       kind: 'routine_run',
       hostId: routine.hostId,
@@ -286,7 +338,7 @@ export function buildGlobalNeedItems(input: BuildNeedItemsInput): NeedItem[] {
       folder,
       projectName,
       agentIds: routine.agentId.length > 0 ? [routine.agentId] : [],
-    });
+    }, askState, fallbackTs);
   }
 
   return items.sort((a: NeedItem, b: NeedItem): number => {

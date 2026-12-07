@@ -405,3 +405,33 @@ export function overviewFactsSubtitle(facts: OverviewFacts, showProject: boolean
   if (facts.hostName !== undefined && facts.hostName.length > 0) parts.push(facts.hostName);
   return parts.join(' · ');
 }
+
+export type OverviewBadgeKind = 'none' | 'waiting' | 'ready';
+
+export interface OverviewBadgeState {
+  kind: OverviewBadgeKind;
+  count: number;
+  label: string;
+}
+
+export function resolveOverviewBadge(waitingCount: number, readyCount: number): OverviewBadgeState {
+  const waiting = Math.max(0, Math.floor(waitingCount));
+  if (waiting > 0) {
+    return { kind: 'waiting', count: waiting, label: waiting > 99 ? '99+' : String(waiting) };
+  }
+  const ready = Math.max(0, Math.floor(readyCount));
+  if (ready > 0) {
+    return { kind: 'ready', count: ready, label: ready > 99 ? '99+' : String(ready) };
+  }
+  return { kind: 'none', count: 0, label: '' };
+}
+
+export function countOverviewReady(nodes: HomeNode[]): number {
+  let count = 0;
+  for (let i = 0; i < nodes.length; i++) {
+    if (classifyOverviewNode(nodes[i]) === 'ready') {
+      count++;
+    }
+  }
+  return count;
+}
