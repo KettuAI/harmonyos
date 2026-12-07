@@ -289,8 +289,59 @@ import {
   WorkflowSuggestionItem,
   WorkflowSuggestionReply,
   WorktreeInspection,
+  CommunityListingDetail,
+  CommunityWorkflowDetail,
+  InspectedPluginPlan,
+  KeptMarketSkill,
+  ParsedBundlePlan,
+  ParsedPublishPlan,
+  ParsedSkillFiles,
+  computeUniqueMcpServerName,
+  parseBundlePlan,
+  parseCommunityListingDetail,
+  parseCommunityWorkflowDetail,
+  parseInspectedPluginPlan,
+  parseKeptMarketSkill,
+  parseKeptMarketSkillsFromSettings,
+  parsePublishPlan,
+  parseSkillFilesResult,
 } from '@kettu/kit';
 import { accountSession, accountTransport } from './AccountState';
+import {
+  buildAddCatalogSkillParams,
+  buildAddCommunitySkillParams,
+  buildAddCommunityWorkflowParams,
+  buildAddGitHubSkillParams,
+  buildAddLocalSkillParams,
+  buildBundleCommitParams,
+  buildCheckFolderParams,
+  buildDisabledBuiltinSkillsPatchParams,
+  buildImportExternalSkillParams,
+  buildLegacySkillsFullPatchParams,
+  buildListingIdParams,
+  buildNewMcpServerEntry,
+  buildPathParams,
+  buildPluginIdOnlyParams,
+  buildPluginInspectCommunityParams,
+  buildPluginInspectGitHubParams,
+  buildPluginInspectLocalParams,
+  buildPluginTokenParams,
+  buildPluginToolAgentsParams,
+  buildPublishFolderParams,
+  buildRawLegacyMcpFullPatchParams,
+  buildRawMcpEditPutParams,
+  buildReportCommunityParams,
+  buildSetPublisherParams,
+  buildSetSkillTerminalParams,
+  buildSkillEditPutParams,
+  buildSkillEditRemoveParams,
+  buildSkillFilesParams,
+  buildUpdateListingParams,
+  buildVersionFilesParams,
+  buildWithdrawVersionParams,
+  buildWorkflowEnabledParams,
+  ListingChangePayload,
+} from './MarketplaceProtocol';
 import { getAppVersionName } from './AppVersion';
 import { deviceKey } from './DeviceKey';
 import { refreshAccountComputers, refreshOwnRelayComputers } from './AccountComputers';
@@ -9130,5 +9181,299 @@ export class AppStore {
 
   async disconnectMcp(hostId: string, serverId: string): Promise<void> {
     await this.requestHost(hostId, 'market.disconnect', buildMcpServerIdParams(serverId));
+  }
+
+  // MARK: - Marketplace Discovery, Install, Manage & Publish RPCs
+
+  async fetchCommunityListing(hostId: string, listingId: string): Promise<CommunityListingDetail | null> {
+    const raw = await this.requestHost(hostId, 'market.communityListing', buildListingIdParams(listingId));
+    return parseCommunityListingDetail(raw);
+  }
+
+  async fetchCommunityWorkflow(hostId: string, listingId: string): Promise<CommunityWorkflowDetail | null> {
+    const raw = await this.requestHost(hostId, 'market.communityWorkflow', buildListingIdParams(listingId));
+    return parseCommunityWorkflowDetail(raw);
+  }
+
+  async addCommunityWorkflow(hostId: string, listingId: string, approve: boolean = true): Promise<Object | null> {
+    const res = await this.requestHost(
+      hostId,
+      'market.addCommunityWorkflow',
+      buildAddCommunityWorkflowParams(listingId, approve),
+    );
+    void this.refreshWorkflows(hostId);
+    return res;
+  }
+
+  async reportCommunityListing(hostId: string, listingId: string, message: string): Promise<void> {
+    await this.requestHost(hostId, 'market.reportCommunity', buildReportCommunityParams(listingId, message));
+  }
+
+  async fetchKeptMarketSkills(hostId: string): Promise<KeptMarketSkill[]> {
+    const raw = await this.requestHost(hostId, 'settings.get', null);
+    return parseKeptMarketSkillsFromSettings(raw);
+  }
+
+  async putKeptMarketSkills(hostId: string, skills: KeptMarketSkill[]): Promise<void> {
+    try {
+      await this.requestHost(hostId, 'settings.update', buildSkillEditPutParams(skills));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('skillsEdit')) throw (err instanceof Error ? err : new Error(msg));
+      const existing = await this.fetchKeptMarketSkills(hostId);
+      const merged: KeptMarketSkill[] = existing.slice();
+      for (let i = 0; i < skills.length; i++) {
+        const next = skills[i];
+        const idx = merged.findIndex((s: KeptMarketSkill): boolean => s.id === next.id);
+        if (idx >= 0) merged[idx] = next;
+        else merged.push(next);
+      }
+      await this.requestHost(hostId, 'settings.update', buildLegacySkillsFullPatchParams(merged));
+    }
+  }
+
+  async removeKeptMarketSkill(hostId: string, skillId: string): Promise<void> {
+    try {
+      await this.requestHost(hostId, 'settings.update', buildSkillEditRemoveParams([skillId]));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('skillsEdit')) throw (err instanceof Error ? err : new Error(msg));
+      const existing = await this.fetchKeptMarketSkills(hostId);
+      const filtered = existing.filter((s: KeptMarketSkill): boolean => s.id !== skillId);
+      await this.requestHost(hostId, 'settings.update', buildLegacySkillsFullPatchParams(filtered));
+    }
+  }
+
+  async installMarketSkill(
+    hostId: string,
+    sourceKind: 'catalog' | 'kettu' | 'github' | 'local',
+    sourceValue: string,
+    agents: 'all' | string[] = 'all',
+  ): Promise<KeptMarketSkill> {
+    const params = sourceKind === 'catalog'
+      ? buildAddCatalogSkillParams(sourceValue)
+      : (sourceKind === 'kettu'
+        ? buildAddCommunitySkillParams(sourceValue)
+        : (sourceKind === 'github'
+          ? buildAddGitHubSkillParams(sourceValue)
+          : buildAddLocalSkillParams(sourceValue)));
+    const raw = await this.requestHost(hostId, 'market.addSkill', params);
+    const parsed = parseKeptMarketSkill(raw);
+    if (parsed === null) {
+      throw new Error('Host returned an empty skill entry.');
+    }
+    const readySkill: KeptMarketSkill = {
+      id: parsed.id,
+      name: parsed.name,
+      description: parsed.description,
+      source: parsed.source,
+      origin: parsed.origin,
+      version: parsed.version,
+      agents,
+      on: true,
+      raw: parsed.raw,
+    };
+    await this.putKeptMarketSkills(hostId, [readySkill]);
+    return readySkill;
+  }
+
+  async fetchSkillFiles(
+    hostId: string,
+    id: string,
+    kind: 'installed' | 'builtin' | 'local' = 'installed',
+    path?: string,
+  ): Promise<ParsedSkillFiles | null> {
+    const raw = await this.requestHost(hostId, 'market.skillFiles', buildSkillFilesParams(id, kind, path));
+    return parseSkillFilesResult(raw);
+  }
+
+  async reloadKeptSkill(hostId: string, skillId: string): Promise<KeptMarketSkill | null> {
+    const raw = await this.requestHost(hostId, 'market.reloadSkill', buildListingIdParams(skillId));
+    return parseKeptMarketSkill(raw);
+  }
+
+  async importExternalSkill(
+    hostId: string,
+    path: string,
+    agents: 'all' | string[] = 'all',
+    conflict: 'check' | 'replace' | 'rename' = 'replace',
+    newName?: string,
+  ): Promise<Object | null> {
+    return this.requestHost(
+      hostId,
+      'market.importExternalSkill',
+      buildImportExternalSkillParams(path, agents, conflict, newName),
+    );
+  }
+
+  async fetchSkillTerminalRows(hostId: string): Promise<Object | null> {
+    return this.requestHost(hostId, 'market.skillTerminal', null);
+  }
+
+  async setSkillTerminalSync(hostId: string, agentId: string, on: boolean): Promise<Object | null> {
+    return this.requestHost(hostId, 'market.setSkillTerminal', buildSetSkillTerminalParams(agentId, on));
+  }
+
+  async setDisabledBuiltinSkills(hostId: string, disabledNames: string[]): Promise<void> {
+    await this.requestHost(hostId, 'settings.update', buildDisabledBuiltinSkillsPatchParams(disabledNames));
+  }
+
+  async installDiscoverMcpServer(
+    hostId: string,
+    id: string,
+    title: string,
+    source: 'registry' | 'kettu' | 'manual',
+    version: string | null,
+    specRaw: Object,
+    agents: 'all' | string[],
+    secretValues: Record<string, string>,
+  ): Promise<string> {
+    const existing = await this.fetchMcpLibraryServers(hostId);
+    const existingNames: string[] = [];
+    for (let i = 0; i < existing.length; i++) {
+      if (existing[i].id !== id) existingNames.push(existing[i].name);
+    }
+    const existingSame = existing.find((s: McpLibraryServer): boolean => s.id === id);
+    const serverName = existingSame !== undefined ? existingSame.name : computeUniqueMcpServerName(id, existingNames);
+    const wireEntry = buildNewMcpServerEntry(id, serverName, title, source, version, specRaw, agents);
+    try {
+      await this.requestHost(hostId, 'settings.update', buildRawMcpEditPutParams([wireEntry]));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('marketplace.mcpEdit')) throw (err instanceof Error ? err : new Error(msg));
+      const nextRawList: Object[] = [];
+      let replaced = false;
+      for (let i = 0; i < existing.length; i++) {
+        if (existing[i].id === id) {
+          nextRawList.push(wireEntry);
+          replaced = true;
+        } else if (existing[i].raw !== undefined) {
+          nextRawList.push(existing[i].raw as Object);
+        }
+      }
+      if (!replaced) nextRawList.push(wireEntry);
+      await this.requestHost(hostId, 'settings.update', buildRawLegacyMcpFullPatchParams(nextRawList));
+    }
+    const filledKeys = Object.keys(secretValues);
+    const nonEmpty: Record<string, string | null> = {};
+    let hasNonEmpty = false;
+    for (let i = 0; i < filledKeys.length; i++) {
+      const k = filledKeys[i];
+      const v = secretValues[k].trim();
+      if (v.length > 0) {
+        nonEmpty[k] = v;
+        hasNonEmpty = true;
+      }
+    }
+    if (hasNonEmpty) {
+      await this.setMcpKeys(hostId, id, nonEmpty);
+    }
+    return serverName;
+  }
+
+  async inspectPluginSource(
+    hostId: string,
+    kind: 'kettu' | 'github' | 'local',
+    value: string,
+  ): Promise<InspectedPluginPlan | null> {
+    const params = kind === 'kettu'
+      ? buildPluginInspectCommunityParams(value)
+      : (kind === 'github' ? buildPluginInspectGitHubParams(value) : buildPluginInspectLocalParams(value));
+    const raw = await this.requestHost(hostId, 'plugins.inspect', params);
+    return parseInspectedPluginPlan(raw);
+  }
+
+  async installInspectedPlugin(hostId: string, token: string): Promise<void> {
+    await this.requestHost(hostId, 'plugins.install', buildPluginTokenParams(token));
+    void this.refreshHostPlugins(hostId);
+  }
+
+  async discardInspectedPlugin(hostId: string, token: string): Promise<void> {
+    await this.requestHost(hostId, 'plugins.discard', buildPluginTokenParams(token));
+  }
+
+  async setPluginToolAgents(hostId: string, pluginId: string, agents: 'all' | string[]): Promise<void> {
+    await this.requestHost(hostId, 'plugins.setToolAgents', buildPluginToolAgentsParams(pluginId, agents));
+    void this.refreshHostPlugins(hostId);
+  }
+
+  async reloadHostPlugin(hostId: string, pluginId: string): Promise<void> {
+    await this.requestHost(hostId, 'plugins.reload', buildPluginIdOnlyParams(pluginId));
+    void this.refreshHostPlugins(hostId);
+  }
+
+  async prepareBundle(hostId: string, listingId: string): Promise<ParsedBundlePlan | null> {
+    const raw = await this.requestHost(hostId, 'market.bundlePrepare', buildListingIdParams(listingId));
+    return parseBundlePlan(raw);
+  }
+
+  async prepareLocalBundle(hostId: string, path: string): Promise<ParsedBundlePlan | null> {
+    const raw = await this.requestHost(hostId, 'market.bundlePrepareLocal', buildPathParams(path));
+    return parseBundlePlan(raw);
+  }
+
+  async commitBundle(hostId: string, token: string, values: Record<string, string>): Promise<Object | null> {
+    return this.requestHost(hostId, 'market.bundleCommit', buildBundleCommitParams(token, values));
+  }
+
+  async cancelBundle(hostId: string, token: string): Promise<void> {
+    await this.requestHost(hostId, 'market.bundleCancel', buildPluginTokenParams(token));
+  }
+
+  async setWorkflowEnabled(hostId: string, workflowId: string, enabled: boolean): Promise<void> {
+    await this.requestHost(hostId, 'workflows.setEnabled', buildWorkflowEnabledParams(workflowId, enabled));
+    void this.refreshWorkflows(hostId);
+  }
+
+  async checkFolderForPublish(hostId: string, path: string, draftId?: string): Promise<ParsedPublishPlan | null> {
+    const raw = await this.requestHost(hostId, 'market.checkFolder', buildCheckFolderParams(path, draftId));
+    return parsePublishPlan(raw);
+  }
+
+  async publishFolderToMarket(
+    hostId: string,
+    path: string,
+    visibility: 'public' | 'private',
+    notes?: string,
+    handle?: string,
+    draftId?: string,
+  ): Promise<Object | null> {
+    return this.requestHost(
+      hostId,
+      'market.publishFolder',
+      buildPublishFolderParams(path, visibility, notes, handle, draftId),
+    );
+  }
+
+  async setPublisherHandle(hostId: string, handle: string): Promise<Object | null> {
+    return this.requestHost(hostId, 'market.setPublisher', buildSetPublisherParams(handle));
+  }
+
+  async updateMarketListing(hostId: string, listingId: string, change: ListingChangePayload): Promise<Object | null> {
+    return this.requestHost(hostId, 'market.updateListing', buildUpdateListingParams(listingId, change));
+  }
+
+  async withdrawListingVersion(hostId: string, listingId: string, version: string): Promise<Object | null> {
+    return this.requestHost(hostId, 'market.withdrawVersion', buildWithdrawVersionParams(listingId, version));
+  }
+
+  async deleteMarketListing(hostId: string, listingId: string): Promise<void> {
+    await this.requestHost(hostId, 'market.deleteListing', buildListingIdParams(listingId));
+  }
+
+  async discardMarketDraft(hostId: string, draftId: string): Promise<void> {
+    await this.requestHost(hostId, 'market.discardPublishDraft', buildListingIdParams(draftId));
+  }
+
+  async convertFolderToPlugin(hostId: string, path: string): Promise<Object | null> {
+    return this.requestHost(hostId, 'market.convertFolder', buildPathParams(path));
+  }
+
+  async convertListingToPlugin(hostId: string, listingId: string): Promise<Object | null> {
+    return this.requestHost(hostId, 'market.convertListing', buildListingIdParams(listingId));
+  }
+
+  async fetchListingVersionFiles(hostId: string, listingId: string, version: string): Promise<Object | null> {
+    return this.requestHost(hostId, 'market.versionFiles', buildVersionFilesParams(listingId, version));
   }
 }
