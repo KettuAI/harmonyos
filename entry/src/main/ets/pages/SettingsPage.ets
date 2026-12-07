@@ -43,6 +43,18 @@ interface ReleaseNoteEntry {
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
   {
+    version: '0.1.9',
+    date: '2026-12',
+    itemsEn: [
+      'Unified Usage Token composition five-color palette across Desktop, iOS, Android, and HarmonyOS.',
+      'Tap to copy account email in Agent detail with inline checkmark feedback and toast.',
+    ],
+    itemsZh: [
+      '用量页 Token 构成统一为四端一致的五色配色方案（浅色与深色主题同步适配）。',
+      '智能体详情页支持点击账号邮箱一键复制，提供图标勾号切换、轻触反馈与提示。',
+    ],
+  },
+  {
     version: '0.1.8',
     date: '2026-12',
     itemsEn: [
