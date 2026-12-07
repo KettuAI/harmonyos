@@ -529,7 +529,10 @@ export struct NewSessionPage {
             (this.prompt.trim().length > 0 || this.store.newTiles.length > 0),
           items: this.store.newTiles,
           canAttach: this.canAttach(),
-          onRemoveAttachment: (key: string): void => this.store.removeAttachment(NEW_SESSION_DRAFT, key),
+          onRemoveAttachment: (key: string): void => {
+            this.failed = false;
+            this.store.removeAttachment(NEW_SESSION_DRAFT, key);
+          },
           palette: this.palette,
           strings: this.strings,
           textSizeIndex: this.store.textSizeIndex,
@@ -551,6 +554,7 @@ export struct NewSessionPage {
             : '',
           hasWorkflows: this.hasUsableWorkflows(),
           onText: (text: string): void => {
+            this.failed = false;
             this.prompt = text;
             this.store.setDraft(NEW_SESSION_DRAFT, text);
           },

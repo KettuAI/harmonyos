@@ -18,6 +18,8 @@ export interface PreparedAttachment {
 // Shared with KettuKit's AttachmentLimits and ByteStreams.maxUpload.
 const MAX_COUNT = 20;
 const MAX_UPLOAD = 20 * 1024 * 1024;
+// 与主机端 EMBED_BYTES 对齐：超过 256 KB 的文本文件由主机端直接转为文件链接，客户端免做整块 UTF-8 解码。
+const EMBED_BYTES = 256 * 1024;
 const IMAGE_SIDE = 2000;
 const IMAGE_BYTES = 3932160;
 const THUMB_SIDE = 224;
@@ -138,6 +140,10 @@ async function readBytes(fd: number, size: number, limit: number): Promise<Uint8
 }
 
 function fileMimeType(bytes: Uint8Array, named: string): string {
+  // 超过内联阈值的大文件由主机端直接存为文件链接，跳过全量 UTF-8 解码与 NUL 扫描，避免移动端内存飙升。
+  if (bytes.length > EMBED_BYTES) {
+    return named || 'application/octet-stream';
+  }
   const namedText = named.startsWith('text/') || TEXT_TYPES.includes(named);
   if (!bytes.includes(0)) {
     try {
