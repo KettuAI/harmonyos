@@ -3,6 +3,7 @@
 // - Test connection via remote.checkOwnRelay
 // - Save/enable or remove via remote.useOwnRelay
 
+import { pasteboard } from '@kit.BasicServicesKit';
 import {
   normalizeOwnRelayUrl,
   ownRelayDisplayName,
@@ -55,14 +56,34 @@ export struct HostOwnRelayPage {
   private handleUrlChange(val: string): void {
     const parsed = parseOwnRelayLink(val);
     if (parsed !== undefined) {
+      const changedHost = parsed.url !== this.urlDraft;
       this.urlDraft = parsed.url;
-      if (parsed.pin !== undefined) this.pinDraft = parsed.pin;
-      if (parsed.accessKey !== undefined) this.accessKeyDraft = parsed.accessKey;
+      if (parsed.pin !== undefined) {
+        this.pinDraft = parsed.pin;
+      } else if (changedHost) {
+        this.pinDraft = '';
+      }
+      if (parsed.accessKey !== undefined) {
+        this.accessKeyDraft = parsed.accessKey;
+      }
+      this.checkResult = null;
       this.errorText = '';
       return;
     }
     this.urlDraft = val;
     this.checkResult = null;
+  }
+
+  private async pasteRelayLink(): Promise<void> {
+    try {
+      const data = await pasteboard.getSystemPasteboard().getData();
+      const text = data.getPrimaryText();
+      if (text !== undefined && text !== null && text.trim().length > 0) {
+        this.handleUrlChange(text.trim());
+      }
+    } catch {
+      // 剪贴板为空或不可读时静默忽略。
+    }
   }
 
   private validUrl(): boolean {
@@ -162,12 +183,29 @@ export struct HostOwnRelayPage {
 
           Column({ space: 12 }) {
             Column({ space: 4 }) {
-              Text(hostAdminStrings(this.strings.language).ownRelayUrlLabel)
-                .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
+              Row({ space: 8 }) {
+                Text(hostAdminStrings(this.strings.language).ownRelayUrlLabel)
+                  .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3)
+                  .layoutWeight(1);
+                PasteButton({ text: PasteDescription.PASTE, buttonType: ButtonType.Normal })
+                  .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.primaryInk)
+                  .backgroundColor(this.palette.subtle)
+                  .borderRadius(8)
+                  .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                  .onClick((_event: ClickEvent, result: PasteButtonOnClickResult) => {
+                    if (result === PasteButtonOnClickResult.SUCCESS) {
+                      void this.pasteRelayLink();
+                    }
+                  });
+              }.width('100%').alignItems(VerticalAlign.Center);
               TextInput({ text: this.urlDraft, placeholder: hostAdminStrings(this.strings.language).ownRelayUrlPlaceholder })
                 .height(42).borderRadius(10).backgroundColor(this.palette.subtle)
                 .fontFamily(MONO_FONT_FAMILY).fontSize(scaledFont(13.5, this.store.textSizeIndex)).fontColor(this.palette.ink)
                 .onChange((v: string): void => this.handleUrlChange(v));
+              Text(hostAdminStrings(this.strings.language).ownRelayPasteLink)
+                .fontSize(scaledFont(11.5, this.store.textSizeIndex)).fontColor(this.palette.faint);
               if (this.urlDraft.trim().length > 0 && !this.validUrl()) {
                 Text(hostAdminStrings(this.strings.language).ownRelayInvalidUrl)
                   .fontSize(scaledFont(11.5, this.store.textSizeIndex)).fontColor(this.palette.dangerStrong);

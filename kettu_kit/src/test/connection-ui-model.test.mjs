@@ -20,6 +20,7 @@ import {
   parseRemoteStatus,
   RELAY_URL,
   resolveGlobalOfficialPreference,
+  resolveHostDiscoverableStatus,
   safeOfficialRegionName,
   sanitizeOfficialRegionLabel,
 } from '../main/ets/index.ts';
@@ -508,4 +509,34 @@ test('parseRemoteStatus decodes desktop relay.available, relay.relays, nested co
     relaysOnly.officialRegions.map((r) => [r.id, r.label, r.state, r.active]),
     [['sh', 'Shanghai', 'retrying', false]],
   );
+});
+
+test('resolveHostDiscoverableStatus 按远程访问与官方/自建中继组合准确判定可发现状态', () => {
+  // 远程访问关闭 -> 无论中继与 discoverable 如何均为 disabled
+  assert.deepEqual(resolveHostDiscoverableStatus(false, true, true, true, true), {
+    active: false, enabled: true, mode: 'disabled',
+  });
+  // 无任何中继启用（含自建开启但未配置）-> disabled
+  assert.deepEqual(resolveHostDiscoverableStatus(true, true, false, false, true), {
+    active: false, enabled: true, mode: 'disabled',
+  });
+  assert.deepEqual(resolveHostDiscoverableStatus(true, true, false, true, false), {
+    active: false, enabled: true, mode: 'disabled',
+  });
+  // 中继有效但 discoverable 关闭 -> off
+  assert.deepEqual(resolveHostDiscoverableStatus(true, false, false, true, true), {
+    active: true, enabled: false, mode: 'off',
+  });
+  // 仅官方中继开启 -> official
+  assert.deepEqual(resolveHostDiscoverableStatus(true, true, true, false, false), {
+    active: true, enabled: true, mode: 'official',
+  });
+  // 仅自建中继配置且开启 -> own（放开自建中继 discoverable 展示）
+  assert.deepEqual(resolveHostDiscoverableStatus(true, true, false, true, true), {
+    active: true, enabled: true, mode: 'own',
+  });
+  // 官方与自建中继同时开启 -> both
+  assert.deepEqual(resolveHostDiscoverableStatus(true, true, true, true, true), {
+    active: true, enabled: true, mode: 'both',
+  });
 });

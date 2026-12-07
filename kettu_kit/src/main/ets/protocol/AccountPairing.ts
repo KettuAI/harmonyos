@@ -12,14 +12,15 @@ import { currentCryptoPrimitives } from '../crypto/Primitives';
 import { EncryptedChannel } from './Channel';
 import type { ChannelMessage } from './Channel';
 import { DISCOVER_PROLOGUE, pairCode, pairCommit } from './Discovery';
+import { isOwnRelayDiscoveredHost } from './AccountDevices';
 import type { AccountHost, AccountHostRelay } from './AccountDevices';
 import { HostClosedError, dialRelays } from './RelayDial';
 import type { RelayAttempt, RelayEndpoint } from './RelayDial';
 import { parseHostWelcome } from './HostConnection';
-import { RELAY_STAGGER_MS, RELAY_URL, trustedRelay } from './Relay';
+import { parseHttpOrigin, RELAY_STAGGER_MS, RELAY_URL, trustedRelay } from './Relay';
 import { isValidPin, pinnedTarget } from './RelayPin';
 import type { PairedHost } from './HostConnection';
-import type { HelloMessage } from './ProtocolTypes';
+import type { HelloMessage, OwnRelayEndpoint } from './ProtocolTypes';
 import type { CancelSignal, FrameTransport, TransportDialer } from '../transport/Transport';
 
 /** Why pairing with a computer of the account ended without it. */
@@ -250,16 +251,46 @@ export class AccountPairing {
           continue;
         }
         if (value?.['type'] !== 'welcome') continue;
-        const officialUrls = this.host.relays.filter((url: string): boolean => trustedRelay(url, RELAY_URL));
-        if (officialUrls.length === 0) {
-          officialUrls.push(RELAY_URL);
+        let endpoint: PairedHost;
+        if (isOwnRelayDiscoveredHost(this.host)) {
+          // 自建中继发现回退元数据：保留自建 origin 与可选 SPKI pin，urls 置空，标记 lastRelayOwn=true。
+          let ownPin: string | undefined = undefined;
+          if (this.host.relayEndpoints !== undefined && opened.origin.startsWith('https:')) {
+            for (let i = 0; i < this.host.relayEndpoints.length; i++) {
+              const ep = this.host.relayEndpoints[i];
+              if (ep.url === opened.origin && ep.pin !== undefined && isValidPin(ep.pin)) {
+                ownPin = ep.pin;
+                break;
+              }
+            }
+          }
+          const ownEndpoint: OwnRelayEndpoint = ownPin !== undefined
+            ? { url: opened.origin, pin: ownPin }
+            : { url: opened.origin };
+          endpoint = {
+            id: this.host.publicKey,
+            hostKey: this.host.publicKey,
+            name: this.host.name,
+            platform: this.host.platform,
+            version: '',
+            route: 'relay',
+            addresses: [],
+            relay: { id: this.host.relayId, urls: [], own: ownEndpoint },
+            lastRelay: opened.origin,
+            lastRelayOwn: true,
+          };
+        } else {
+          const officialUrls = this.host.relays.filter((url: string): boolean => trustedRelay(url, RELAY_URL));
+          if (officialUrls.length === 0) {
+            officialUrls.push(RELAY_URL);
+          }
+          endpoint = {
+            id: this.host.publicKey, hostKey: this.host.publicKey, name: this.host.name,
+            platform: this.host.platform, version: '', route: 'relay', addresses: [],
+            relay: { id: this.host.relayId, urls: officialUrls }, lastRelay: opened.origin,
+            lastRelayOwn: false,
+          };
         }
-        const endpoint: PairedHost = {
-          id: this.host.publicKey, hostKey: this.host.publicKey, name: this.host.name,
-          platform: this.host.platform, version: '', route: 'relay', addresses: [],
-          relay: { id: this.host.relayId, urls: officialUrls }, lastRelay: opened.origin,
-          lastRelayOwn: false,
-        };
         return this.added(parseHostWelcome(message.value, endpoint));
       }
     } catch {
@@ -417,20 +448,102 @@ class PairingFrameReader {
   }
 }
 
-export interface DialAccountHostOptions {
-  /** Milliseconds the whole dial may take. */
+export interface DialOwnRelayHostOptions {
+  /** 整个发现拨号的超时毫秒数。 */
   timeout?: number;
-  /** Milliseconds before the next relay starts dialing after the previous. */
+  /** 多端点错峰启动延迟毫秒数。 */
   stagger?: number;
+  /** 取消信号。 */
+  signal?: CancelSignal;
+}
+
+export interface DialAccountHostOptions extends DialOwnRelayHostOptions {
   /** Asks the account for a relay token; `refused` forces a fresh one for the retry. */
-  getRelayToken: (refused: string) => Promise<string | null>;
+  getRelayToken?: (refused: string) => Promise<string | null>;
   getMainRelayToken?: (refused: string) => Promise<string | null>;
   /** Official SPKI pins from a verified region list, never from untrusted host metadata. */
   getRelayPin?: (origin: string) => string | null;
   /** Reports each relay attempt outcome to the region service. */
   onRelayAttempted?: (origin: string, attempt: RelayAttempt) => void;
-  /** Optional cancellation signal for abandoning an in-flight discovery dial. */
-  signal?: CancelSignal;
+}
+
+const PAIRING_LOOPBACK_IPV4_RE = /^127\.(25[0-5]|2[0-4]\d|1?\d?\d)\.(25[0-5]|2[0-4]\d|1?\d?\d)\.(25[0-5]|2[0-4]\d|1?\d?\d)$/;
+
+function isOwnPairingLoopback(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  return lower === 'localhost' || lower === '[::1]' || lower === '::1' || PAIRING_LOOPBACK_IPV4_RE.test(lower);
+}
+
+function isOfficialDomainOrigin(origin: string, hostname: string): boolean {
+  if (trustedRelay(origin, RELAY_URL)) {
+    return true;
+  }
+  const lower = hostname.toLowerCase();
+  return lower === 'kettu.sh' || lower.endsWith('.kettu.sh');
+}
+
+/**
+ * 通过自建中继进行无账号发现拨号：
+ * - 严格不获取也不发送任何官方账号 token（`token = null`, `sendsToken = false`）；
+ * - 拒绝官方 Kettu 域名，明文 http 仅限回环地址；
+ * - 若节点携带 SPKI pin，通过 `expectedPin` 强制证书锁定，pin 非法时绝不降级直连。
+ */
+export async function dialOwnRelayHost(
+  host: AccountHost,
+  dialer: TransportDialer,
+  options: DialOwnRelayHostOptions = {}
+): Promise<{ transport: FrameTransport; origin: string }> {
+  const timeout = options.timeout ?? 15000;
+  const stagger = options.stagger ?? RELAY_STAGGER_MS;
+  const endpoints: RelayEndpoint[] = [];
+  const sourceNodes: AccountHostRelay[] = host.relayEndpoints !== undefined && host.relayEndpoints.length > 0
+    ? host.relayEndpoints
+    : host.relays.map((url: string): AccountHostRelay => ({ url, own: true }));
+  for (let i = 0; i < sourceNodes.length; i++) {
+    const node = sourceNodes[i];
+    const parsed = parseHttpOrigin(node.url);
+    if (parsed === null) {
+      continue;
+    }
+    if (isOfficialDomainOrigin(parsed.origin, parsed.hostname)) {
+      continue;
+    }
+    if (parsed.protocol === 'http:' && !isOwnPairingLoopback(parsed.hostname)) {
+      continue;
+    }
+    if (endpoints.some((ep: RelayEndpoint): boolean => ep.origin === parsed.origin)) {
+      continue;
+    }
+    if (node.pin !== undefined && node.pin.length > 0) {
+      if (parsed.protocol !== 'https:' || !isValidPin(node.pin) || pinnedTarget(parsed.origin) === null) {
+        continue;
+      }
+      endpoints.push({ origin: parsed.origin, pin: node.pin, sendsToken: false });
+    } else {
+      endpoints.push({ origin: parsed.origin, pin: null, sendsToken: false });
+    }
+  }
+  if (endpoints.length === 0) {
+    throw new AccountPairingUnreached('unreachable');
+  }
+  const result = await dialRelays({
+    endpoints,
+    timeoutMs: timeout,
+    staggerMs: stagger,
+    signal: options.signal,
+    open: (endpoint: RelayEndpoint, signal: CancelSignal): Promise<FrameTransport> =>
+      dialer.dialRelay(endpoint.origin, host.relayId, null, undefined, endpoint.pin ?? undefined, {
+        timeoutMs: timeout,
+        signal,
+      }),
+  });
+  if (result.kind === 'joined') {
+    return { transport: result.transport, origin: result.relay };
+  }
+  if (result.kind === 'offline') {
+    throw new AccountPairingUnreached('host_offline');
+  }
+  throw new AccountPairingUnreached('unreachable');
 }
 
 /**
@@ -443,6 +556,9 @@ export async function dialAccountHost(
   dialer: TransportDialer,
   options: DialAccountHostOptions
 ): Promise<{ transport: FrameTransport; origin: string }> {
+  if (isOwnRelayDiscoveredHost(host)) {
+    return dialOwnRelayHost(host, dialer, options);
+  }
   const timeout = options.timeout ?? 15000;
   const stagger = options.stagger ?? RELAY_STAGGER_MS;
   const endpoints: RelayEndpoint[] = [];
@@ -469,6 +585,9 @@ export async function dialAccountHost(
   if (endpoints.length === 0) throw new AccountPairingUnreached('unreachable');
   const getToken = endpoints.every((ep: RelayEndpoint): boolean => ep.origin === RELAY_URL)
     ? options.getMainRelayToken ?? options.getRelayToken : options.getRelayToken;
+  if (getToken === undefined) {
+    throw new AccountPairingUnreached('signed_out');
+  }
   const token = await getToken('');
   if (token === null) {
     throw new AccountPairingUnreached('signed_out');

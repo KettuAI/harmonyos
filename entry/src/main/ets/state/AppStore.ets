@@ -90,6 +90,7 @@ import {
   DiscoveryAnswerResult,
   DiscoveryRequestEvent,
   dialAccountHost,
+  dialOwnRelayHost,
   directSubagents,
   ElicitationFormValue,
   emptyHostUpdateTracker,
@@ -130,6 +131,7 @@ import {
   IdleReleaseState,
   ImportableSessions,
   InstalledKettuPlugin,
+  isOwnRelayDiscoveredHost,
   KnownHostRef,
   LightAgentChoice,
   LiveLoadState,
@@ -143,6 +145,7 @@ import {
   orderedBySequence,
   OutlineEntry,
   OwnRelayCheck,
+  ownRelayDisplayName,
   ownRelayEndpoint,
   PairedHost,
   PairingAnswerOutcome,
@@ -288,7 +291,8 @@ import {
 import { accountSession, accountTransport } from './AccountState';
 import { getAppVersionName } from './AppVersion';
 import { deviceKey } from './DeviceKey';
-import { refreshAccountComputers } from './AccountComputers';
+import { refreshAccountComputers, refreshOwnRelayComputers } from './AccountComputers';
+import { ownRelayDiscoveryStore, SaveOwnRelayDiscoveryResult } from './OwnRelayDiscoveryStore';
 import { relayRegions } from './RelayRegionStore';
 import type { RelayRegionRow } from './RelayRegionStore';
 import { util } from '@kit.ArkTS';
@@ -518,15 +522,19 @@ export interface PreparedSessionInfo {
 
 export interface PairingFlowState {
   active: boolean;
-  /** link: pairing link or QR scan; account: quick-connect to an account computer. */
+  /** link: pairing link or QR scan; account: quick-connect to an account or own-relay computer. */
   kind: 'link' | 'account';
   step: 'input' | 'connecting' | 'verifying' | 'paired' | 'error';
   verificationCode: string;
   matched?: boolean;
-  /** Target host platform (`darwin`, `win32`, `linux`) when pairing via account discovery. */
+  /** Target host platform (`darwin`, `win32`, `linux`) when pairing via discovery. */
   targetPlatform?: string;
+  /** 当前发现配对是否来自自建中继（无官方账号依赖）。 */
+  isOwnRelay?: boolean;
+  /** 自建中继展示域名，用于弹窗副标题与错误文案区分。 */
+  ownRelayLabel?: string;
   errorMessage: string;
-  /** The account pairing failure, for a kind 'account' error. */
+  /** The discovery pairing failure, for a kind 'account' error. */
   failure: string;
 }
 
@@ -6394,8 +6402,11 @@ export class AppStore {
     this.pairing = { active: false, kind: 'link', step: 'input', verificationCode: '', errorMessage: '', failure: '' };
   }
 
-  /** Quick-connect to a computer the account lists, through the official relay: the discovery
-   * handshake runs, the sheet shows the shared code, and the owner's approval adds the host. */
+  /**
+   * 通过官方账号或自建中继免账号发现快速配对在线电脑：
+   * - 自建中继来源走无 token 拨号（免账号时 `account: undefined`），绝不调用官方 token 或区域统计；
+   * - 官方来源保持原有官方中继拨号逻辑。
+   */
   async pairWithComputer(computer: AccountComputer): Promise<void> {
     if (computer.state.kind !== 'connect') {
       return;
@@ -6403,21 +6414,33 @@ export class AppStore {
     this.closePairingSheet();
     const generation = this.pairingGeneration;
     const target: AccountHost = computer.state.host;
+    const isOwn: boolean = isOwnRelayDiscoveredHost(target);
+    const ownRelayLabel: string = isOwn
+      ? ownRelayDisplayName(target.ownRelayOrigin ?? target.relays[0] ?? '')
+      : '';
     this.pairing = {
       active: true, kind: 'account', step: 'connecting', verificationCode: '',
-      targetPlatform: target.platform, errorMessage: '', failure: '',
+      targetPlatform: target.platform, isOwnRelay: isOwn, ownRelayLabel,
+      errorMessage: '', failure: '',
     };
     let pairing: AccountPairing;
     try {
       const key = await deviceKey();
       if (generation !== this.pairingGeneration) return;
       const model = deviceInfo.marketName || deviceInfo.productModel || 'HarmonyOS';
+      const signedInAccountId: string | undefined = accountSession.state.status === 'signedIn'
+        ? accountSession.state.reading?.account.id
+        : undefined;
       pairing = new AccountPairing(target, key, () => buildHarmonyHello(
         getAppVersionName(), deviceInfo.osFullName || 'HarmonyOS',
         { name: this.chosenDeviceName || model, model },
-        accountSession.state.reading?.account.id,
+        signedInAccountId,
       ), async () => {
         const dialer = new HarmonyTransportDialer();
+        if (isOwn) {
+          // 自建中继发现：严格无 token 拨号，不读取官方 pin/token，不上报官方区域测速统计。
+          return dialOwnRelayHost(target, dialer);
+        }
         dialer.pinOf = (origin: string): string | null => relayRegions.officialPinOf(origin);
         return dialAccountHost(target, dialer, {
           getRelayToken: async (refused: string): Promise<string | null> =>
@@ -6432,13 +6455,14 @@ export class AppStore {
         if (this.pendingAccountPair !== pairing) {
           return;
         }
-        this.accountPairingStep(pairing, step, key.privateKey, generation, target.platform);
+        this.accountPairingStep(pairing, step, key.privateKey, generation, target.platform, isOwn, ownRelayLabel);
       });
     } catch {
       if (generation !== this.pairingGeneration) return;
       this.pairing = {
         active: true, kind: 'account', step: 'error', verificationCode: '',
-        targetPlatform: target.platform, errorMessage: '', failure: 'unreachable',
+        targetPlatform: target.platform, isOwnRelay: isOwn, ownRelayLabel,
+        errorMessage: '', failure: 'unreachable',
       };
       return;
     }
@@ -6447,18 +6471,19 @@ export class AppStore {
   }
 
   private accountPairingStep(pairing: AccountPairing, step: AccountPairingStep,
-    privateKey: Uint8Array, generation: number, targetPlatform: string): void {
+    privateKey: Uint8Array, generation: number, targetPlatform: string,
+    isOwnRelay: boolean, ownRelayLabel: string): void {
     switch (step.kind) {
       case 'connecting':
         this.pairing = {
           active: true, kind: 'account', step: 'connecting', verificationCode: '',
-          targetPlatform, errorMessage: '', failure: '',
+          targetPlatform, isOwnRelay, ownRelayLabel, errorMessage: '', failure: '',
         };
         break;
       case 'compare':
         this.pairing = {
           active: true, kind: 'account', step: 'verifying', verificationCode: step.code,
-          targetPlatform, errorMessage: '', failure: '', matched: step.matched,
+          targetPlatform, isOwnRelay, ownRelayLabel, errorMessage: '', failure: '', matched: step.matched,
         };
         break;
       case 'failed':
@@ -6467,7 +6492,7 @@ export class AppStore {
         }
         this.pairing = {
           active: true, kind: 'account', step: 'error', verificationCode: '',
-          targetPlatform, errorMessage: '', failure: step.failure,
+          targetPlatform, isOwnRelay, ownRelayLabel, errorMessage: '', failure: step.failure,
         };
         break;
       case 'added':
@@ -6502,12 +6527,9 @@ export class AppStore {
     void this.refreshDevices();
   }
 
-  /** The computers of the account, refreshed with this device's paired hosts for the merge. */
-  async refreshDevices(): Promise<void> {
+  private knownHostRefs(): KnownHostRef[] {
     const known: KnownHostRef[] = [];
-    const relays: HostRelay[] = [];
     for (const host of this.savedHosts.values()) {
-      if (host.relay !== undefined) relays.push(host.relay);
       const ref: KnownHostRef = {
         id: host.id, publicKey: host.hostKey, name: host.name, platform: host.platform,
       };
@@ -6516,11 +6538,44 @@ export class AppStore {
       }
       known.push(ref);
     }
+    return known;
+  }
+
+  /** 同时刷新官方账号发现与免账号自建中继发现列表（仅将官方发现结果用于离线官方中继自愈）。 */
+  async refreshDevices(): Promise<void> {
+    const known = this.knownHostRefs();
+    const relays: HostRelay[] = [];
+    for (const host of this.savedHosts.values()) {
+      if (host.relay !== undefined) relays.push(host.relay);
+    }
     void relayRegions.registerOwnRelays(relays);
-    const listed = await refreshAccountComputers(known);
+    const officialTask = refreshAccountComputers(known);
+    const ownTask = refreshOwnRelayComputers(known);
+    const listed = await officialTask;
     if (Array.isArray(listed) && listed.length > 0) {
       this.healOfflineHostsFromDiscovery(listed);
     }
+    await ownTask;
+  }
+
+  /** 单独免账号刷新自建中继发现列表。 */
+  async refreshOwnRelayDevices(): Promise<void> {
+    await refreshOwnRelayComputers(this.knownHostRefs());
+  }
+
+  /** 保存自建中继发现链接（访问密钥加密存入 AssetStore）并立即刷新发现列表。 */
+  async saveOwnRelayDiscoveryLink(rawLink: string): Promise<SaveOwnRelayDiscoveryResult> {
+    const result = await ownRelayDiscoveryStore.saveLink(rawLink);
+    if (result.ok) {
+      void this.refreshOwnRelayDevices();
+    }
+    return result;
+  }
+
+  /** 清除自建中继发现配置与 AssetStore 中的访问密钥，并重置发现状态。 */
+  async clearOwnRelayDiscoveryLink(): Promise<void> {
+    await ownRelayDiscoveryStore.clearLink();
+    await this.refreshOwnRelayDevices();
   }
 
   /**
@@ -6535,6 +6590,10 @@ export class AppStore {
     let healedAnyRelay = false;
     for (let i = 0; i < listed.length; i++) {
       const discovered = listed[i];
+      // 双重防御：严禁把自建中继发现结果传入官方自愈路径。
+      if (isOwnRelayDiscoveredHost(discovered)) {
+        continue;
+      }
       let matched: PairedHost | undefined = undefined;
       for (const candidate of this.savedHosts.values()) {
         if (candidate.hostKey === discovered.publicKey) {
