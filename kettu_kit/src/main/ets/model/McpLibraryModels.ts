@@ -30,6 +30,13 @@ export interface McpConnectStart {
   userCode?: string;
   verificationUri?: string;
   expiresAt?: number;
+  /** 宿主是否已在本机浏览器中成功打开 OAuth 登录页（老宿主或无界面 daemon 下缺省或为 false）。 */
+  openedOnHost?: boolean;
+}
+
+/** 调用 `market.openConnect` 在宿主重新打开浏览器 OAuth 页面的返回结果。 */
+export interface McpOpenConnectResult {
+  opened: boolean;
 }
 
 export interface McpToolInfo {
@@ -174,6 +181,8 @@ export interface McpLibraryServer {
   toolsOff: string[];
   projects?: McpProjectsScope;
   importedFrom: McpConfigSource[];
+  /** 是否同步暴露到已接管的终端/桌面应用配置中；缺省或 true 跟随终端接管状态，false 仅排除此服务器。 */
+  terminal?: boolean;
   /** Preserved raw server JSON object for lossless round-trip writes via `settings.update` `mcpEdit`. */
   raw?: Object;
 }
@@ -481,4 +490,57 @@ export function terminalTargetDisplayName(target: string): string {
 export function mcpTerminalSwitchDisabled(row: McpTerminalRow): boolean {
   return (row.unsupported !== undefined && row.unsupported.length > 0) ||
     (row.error !== undefined && row.error.length > 0 && !row.on);
+}
+
+/** 提取当前已开启终端接管的终端/应用展示名（去重并保序）。 */
+export function activeMcpTerminalNames(rows: ReadonlyArray<McpTerminalRow>): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    if (!rows[i].on) continue;
+    const label = terminalTargetDisplayName(rows[i].target);
+    if (!seen.has(label)) {
+      seen.add(label);
+      out.push(label);
+    }
+  }
+  return out;
+}
+
+/** 按当前语言格式化终端名称列表（如 “Claude Code and Codex” / “Claude Code 和 Codex”）。 */
+export function formatTerminalNameList(names: ReadonlyArray<string>, language: string): string {
+  if (names.length === 0) return '';
+  if (names.length === 1) return names[0];
+  const isZh = language.toLowerCase().startsWith('zh');
+  if (names.length === 2) {
+    return isZh ? `${names[0]} 和 ${names[1]}` : `${names[0]} and ${names[1]}`;
+  }
+  const head = names.slice(0, names.length - 1).join(isZh ? '、' : ', ');
+  const tail = names[names.length - 1];
+  return isZh ? `${head} 和 ${tail}` : `${head} and ${tail}`;
+}
+
+/** 计算单服务器“同时在终端中使用”开关的勾选态：至少有一个终端开启接管且当前服务器未被显式排除。 */
+export function isMcpServerAlsoInTerminal(
+  rows: ReadonlyArray<McpTerminalRow>,
+  server: McpLibraryServer | null | undefined,
+): boolean {
+  if (server === null || server === undefined) return false;
+  return activeMcpTerminalNames(rows).length > 0 && server.terminal !== false;
+}
+
+/** 识别老宿主（< v0.1.57）在 `settings.update` 中拒绝未知 `terminal` 字段的报错。 */
+export function isUnsupportedTerminalSettingError(message: string): boolean {
+  return /unknown setting\s+"[^"]*\.terminal"/i.test(message) ||
+    /\.terminal["']?\s*(is\s+)?(unknown|unsupported|not allowed)/i.test(message);
+}
+
+/** 识别老宿主不支持某 RPC 方法（如 `market.openConnect`）时的错误文本。 */
+export function isUnknownMethodError(message: string): boolean {
+  return /unknown_method/i.test(message) || /unknown method/i.test(message);
+}
+
+/** 识别登录会话已结束或不存在时的 `not_found` 错误文本。 */
+export function isNotFoundRpcError(message: string): boolean {
+  return /not_found/i.test(message) || /\bnot found\b/i.test(message);
 }

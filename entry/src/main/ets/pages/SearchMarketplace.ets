@@ -755,6 +755,7 @@ export struct SearchMarketplace {
           toolsOff: existing.toolsOff,
           projects: existing.projects,
           importedFrom: existing.importedFrom,
+          terminal: existing.terminal,
           raw: existing.raw,
         };
         await this.store.putMcpLibraryServers(hId, [updated]);
@@ -2246,6 +2247,9 @@ export struct SearchMarketplace {
       hostId: this.effectiveHostId(),
       serverId: this.connectServerId,
       serverName: this.connectServerName,
+      serverUrl: this.libraryServerById(this.connectServerId)?.spec.url ??
+        this.libraryServerById(this.connectServerId)?.site ?? '',
+      oauthFlow: this.libraryServerById(this.connectServerId)?.spec.oauthFlow ?? '',
       palette: this.palette,
       lang: this.strings.language,
       textSizeIndex: this.store.textSizeIndex,
