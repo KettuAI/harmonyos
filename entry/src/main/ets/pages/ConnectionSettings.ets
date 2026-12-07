@@ -57,7 +57,18 @@ export struct ConnectionSettings {
 
   private officialRegionRows(): RelayRegionRow[] {
     const ownOrigins = new Set<string>(this.regions.ownRows.map((row: RelayRegionRow): string => row.origin));
-    const usedOfficial = this.inUseOrigins().filter((origin: string): boolean => !ownOrigins.has(origin));
+    const usedOfficial: string[] = [];
+    for (const host of this.store.hosts) {
+      if (host.connection !== 'relay' || host.relayOrigin === undefined || host.relayIsOwn === true) {
+        continue;
+      }
+      if (host.relayIsOwn !== false && ownOrigins.has(host.relayOrigin)) {
+        continue;
+      }
+      if (!usedOfficial.includes(host.relayOrigin)) {
+        usedOfficial.push(host.relayOrigin);
+      }
+    }
     return officialRegionsForPicker(
       this.regions.rows,
       usedOfficial,
@@ -96,7 +107,21 @@ export struct ConnectionSettings {
     }
     if (host.connection === 'relay') {
       const origin = host.relayOrigin ?? '';
-      if (origin.length > 0 && this.regions.ownRows.some((row: RelayRegionRow): boolean => row.origin === origin)) {
+      const hostStatus = typeof relayRegions.hostRelayStatus === 'function'
+        ? relayRegions.hostRelayStatus(host.id)
+        : null;
+      const hostCaps = typeof this.store.hostRelayCapabilities === 'function'
+        ? this.store.hostRelayCapabilities(host.id)
+        : null;
+      const hostOwnOrigin = hostCaps?.ownOrigin ?? hostStatus?.ownOrigin ?? null;
+      const isOwn = host.relayIsOwn === true || (
+        host.relayIsOwn !== false &&
+        origin.length > 0 &&
+        (hostOwnOrigin !== null
+          ? hostOwnOrigin === origin
+          : this.regions.ownRows.some((row: RelayRegionRow): boolean => row.origin === origin))
+      );
+      if (isOwn) {
         return this.strings.hostsRouteOwnBadge;
       }
       if (origin.length > 0) {
@@ -164,8 +189,12 @@ export struct ConnectionSettings {
   }
 
   private hostKey(host: HostSummary): string {
+    const hostOwnOrigin = typeof relayRegions.hostRelayStatus === 'function'
+      ? (relayRegions.hostRelayStatus(host.id)?.ownOrigin ?? '')
+      : '';
     return JSON.stringify([host.id, host.name, host.connection, host.signal,
-      host.relayOrigin, host.relayRegion, this.regions.relayOn, this.reachLabel(host), this.strings.language]);
+      host.relayOrigin, host.relayRegion, host.relayIsOwn, host.relayPreference,
+      hostOwnOrigin, this.regions.relayOn, this.reachLabel(host), this.strings.language]);
   }
 
   private nodeState(row: RelayRegionRow): string {

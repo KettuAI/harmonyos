@@ -55,6 +55,8 @@ export interface PairedHost {
   account?: string;
   /** The relay origin the last connection went through, when it did. */
   lastRelay?: string;
+  /** Whether the relay origin of the last connection was owner-hosted (`sendsToken === false`). */
+  lastRelayOwn?: boolean;
   /** Per-host relay route preference (`auto` | `own` | `official`), defaulting to `auto`. */
   relayPreference?: HostRelayRoutePreference;
 }
@@ -89,8 +91,8 @@ export interface LiveHostOptions {
   isOfficialRelayAllowed?: () => boolean;
   /** Reports each official relay dial attempt outcome (iOS RelayRegionService.dialed). */
   onRelayAttempted?: (origin: string, attempt: RelayAttempt) => void;
-  /** A relay region reports it drains: the session should move off it. */
-  onRelayDrain?: (origin: string) => void;
+  /** A relay region reports it drains: the session should move off it. `official` is false for own relays. */
+  onRelayDrain?: (origin: string, official?: boolean) => void;
   /** Extra channel features this client implements, appended to the hello's feature list
    * (e.g. `relay-regions`). Declare only features whose messages are both parsed and used. */
   features?: string[];
@@ -138,6 +140,8 @@ interface AuthenticatedRoute {
   address?: DirectAddress;
   /** The relay origin of a relay route, undefined for a direct one. */
   origin?: string;
+  /** Whether this relay route sends a Kettu account/relay token (`false` for owner-hosted relays). */
+  sendsToken?: boolean;
   reader: FrameReader;
   handshake: NoiseHandshake;
 }
@@ -261,6 +265,9 @@ export function parseHostWelcome(raw: unknown, endpoint: PairedHost): PairedHost
   if (endpoint.lastRelay !== undefined) {
     out.lastRelay = endpoint.lastRelay;
   }
+  if (endpoint.lastRelayOwn !== undefined) {
+    out.lastRelayOwn = endpoint.lastRelayOwn;
+  }
   const routePreference = parseHostRelayRoutePreference(endpoint.relayPreference);
   if (routePreference !== 'auto') {
     out.relayPreference = routePreference;
@@ -321,6 +328,8 @@ export class HostConnection {
   pathKey: string = '';
   address: DirectAddress | undefined;
   origin: string | undefined;
+  private routeKind: 'direct' | 'relay' | undefined;
+  private routeSendsToken: boolean | undefined;
   roundTrip: number = 0;
   resumedRequest: number | undefined;
   deviceId: string = '';
@@ -406,6 +415,7 @@ export class HostConnection {
 
   get supportsStandby(): boolean { return this.standbySupported; }
   get isStandby(): boolean { return this.standing && this.ended === null; }
+  get isOwnRelay(): boolean { return this.routeKind === 'relay' && this.routeSendsToken === false; }
   get failure(): Error | null { return this.ended; }
 
   /** Freeze the delivery cursor before a resume hello can move the host's outbox. */
@@ -645,11 +655,12 @@ export class HostConnection {
               const dialOpts = signal !== undefined || timeoutMs !== undefined ? { signal, timeoutMs } : undefined;
               try {
                 return await this.dialer.dialRelay(url, relay.id, token,
-                  (origin: string): void => this.options.onRelayDrain?.(origin), pin, dialOpts);
+                  (origin: string): void => this.options.onRelayDrain?.(origin, takes), pin, dialOpts);
               } catch (error) {
-                // A relay that refused the token as forbidden gets one retry with a fresh one.
-                if (!(error instanceof HostClosedError) || error.reason !== 'forbidden' ||
-                  token === null || getToken === undefined) {
+                // An official relay that refused the token as forbidden or unauthorized gets one retry with a fresh one.
+                if (!(error instanceof HostClosedError) ||
+                  (error.reason !== 'forbidden' && error.reason !== 'unauthorized') ||
+                  !takes || token === null || getToken === undefined) {
                   throw error;
                 }
                 const fresh = await getToken(token);
@@ -657,7 +668,7 @@ export class HostConnection {
                 if (this.ended !== null) throw this.ended;
                 if (signal?.aborted) throw new RelayDialCancelledError();
                 return this.dialer.dialRelay(url, relay.id, fresh,
-                  (origin: string): void => this.options.onRelayDrain?.(origin), pin, dialOpts);
+                  (origin: string): void => this.options.onRelayDrain?.(origin, takes), pin, dialOpts);
               }
             },
           });
@@ -680,6 +691,8 @@ export class HostConnection {
     this.pathKey = selected.key;
     this.address = selected.address;
     this.origin = selected.origin;
+    this.routeKind = selected.kind;
+    this.routeSendsToken = selected.sendsToken;
     this.roundTrip = selected.rtt;
   }
 
@@ -701,6 +714,8 @@ export class HostConnection {
     this.pathKey = selected.key;
     this.address = selected.address;
     this.origin = selected.origin;
+    this.routeKind = selected.kind;
+    this.routeSendsToken = selected.sendsToken;
     this.roundTrip = selected.rtt;
     return true;
   }
@@ -816,7 +831,7 @@ export class HostConnection {
               target.origin,
               relay.id,
               target.sendsToken ? currentToken : null,
-              (origin: string): void => this.options.onRelayDrain?.(origin),
+              (origin: string): void => this.options.onRelayDrain?.(origin, target.sendsToken),
               target.sendsToken ? undefined : (target.pin ?? undefined),
               {
                 timeoutMs: options.timeoutMs,
@@ -824,16 +839,17 @@ export class HostConnection {
                 officialPin: target.sendsToken ? (target.pin ?? undefined) : undefined,
               },
             ),
-          attempted: (origin: string, attempt: RelayAttempt): void => {
-            if (isOfficialOrigin(origin) && (own === null || origin !== own.url)) {
+          attempted: (origin: string, attempt: RelayAttempt, target: RelayEndpoint): void => {
+            if (target.sendsToken) {
               this.options.onRelayAttempted?.(origin, attempt);
             }
           },
         });
 
       let result = await runDial(targets, token);
-      // Refresh the relay token once on an account refusal from an official endpoint.
-      if (result.kind === 'forbidden' && targets.some((ep: RelayEndpoint): boolean => ep.sendsToken) &&
+      // Refresh the relay token once on a 4401 (unauthorized) or 4403 (forbidden) refusal from an official endpoint.
+      if ((result.kind === 'forbidden' || result.kind === 'unauthorized') &&
+        targets.some((ep: RelayEndpoint): boolean => ep.sendsToken) &&
         token !== null && fetchToken !== undefined) {
         const fresh = await fetchToken(token);
         if (this.ended !== null) throw this.ended;
@@ -862,6 +878,7 @@ export class HostConnection {
       if (result.kind === 'forbidden') {
         throw new HostClosedError(targets.some((ep: RelayEndpoint): boolean => ep.sendsToken) ? 'forbidden' : 'unauthorized');
       }
+      if (result.kind === 'unauthorized') throw new HostClosedError('unauthorized');
       if (result.kind === 'refused') throw new HostClosedError(result.reason);
       throw new Error('Relay unreachable');
     }
@@ -910,9 +927,8 @@ export class HostConnection {
         if (route === undefined) return Promise.reject(new Error('Unknown relay route'));
         return route.dial(attemptSignal, timeoutMs);
       },
-      attempted: (origin: string, attempt: RelayAttempt): void => {
-        const route = byOrigin.get(origin);
-        if (route?.sendsToken === true) {
+      attempted: (origin: string, attempt: RelayAttempt, endpoint: RelayEndpoint): void => {
+        if (endpoint.sendsToken) {
           this.options.onRelayAttempted?.(origin, attempt);
         }
       },
@@ -923,6 +939,7 @@ export class HostConnection {
     }
     if (result.kind === 'offline') throw new HostClosedError('offline');
     if (result.kind === 'forbidden') throw new HostClosedError('forbidden');
+    if (result.kind === 'unauthorized') throw new HostClosedError('unauthorized');
     if (result.kind === 'refused') throw new HostClosedError(result.reason);
     throw new Error('Relay unreachable');
   }
@@ -965,6 +982,8 @@ export class HostConnection {
       this.pathKey = selected.key;
       this.address = selected.address;
       this.origin = selected.origin;
+      this.routeKind = selected.kind;
+      this.routeSendsToken = selected.sendsToken;
       this.roundTrip = selected.rtt;
       const reader = selected.reader;
       const handshake = selected.handshake;
@@ -974,6 +993,7 @@ export class HostConnection {
       };
       if (selected.kind === 'relay' && selected.origin !== undefined) {
         reached.lastRelay = selected.origin;
+        reached.lastRelayOwn = selected.sendsToken === false;
       }
       if (endpoint.relayPreference !== undefined && endpoint.relayPreference !== 'auto') {
         reached.relayPreference = endpoint.relayPreference;
@@ -1156,7 +1176,7 @@ export class HostConnection {
       await transport.send(await handshake.writeMessage());
       await handshake.readMessage(await reader.receive(10000));
       return { key: route.key, rtt: Date.now() - started, kind: route.kind, address: route.address,
-        origin: route.origin, reader, handshake };
+        origin: route.origin, sendsToken: route.sendsToken, reader, handshake };
     } catch (error) {
       this.candidates.delete(reader);
       const failure = error instanceof Error ? error : new Error('Host handshake failed');

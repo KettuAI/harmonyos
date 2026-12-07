@@ -1,7 +1,6 @@
 // 首页按电脑分组头（H1）、展示配置菜单（M1）、空项目提示与双模式编辑排序行组件，
 // 1:1 同步自 iOS HomeHostGroups.swift。
 
-import { isOwnRelayOrigin, RELAY_URL } from '@kettu/kit';
 import type {
   HomeHostProjectGroup,
   HomeProjectLayout,
@@ -54,9 +53,8 @@ export function compactHeaderConnection(
       return ps.sameNetwork;
     }
     if (host.connection === 'relay') {
-      const ownByOrigin = host.relayOrigin !== undefined && host.relayOrigin.length > 0
-        && isOwnRelayOrigin(host.relayOrigin, RELAY_URL);
-      if (host.relayPreference === 'own' || ownByOrigin) {
+      // Rely solely on the connection-layer relay ownership flag so official bare-IP nodes are never misclassified.
+      if (host.relayIsOwn === true) {
         return ps.yourRelay;
       }
       return strings.homeHeaderRelay;

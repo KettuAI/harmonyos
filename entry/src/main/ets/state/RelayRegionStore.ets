@@ -10,8 +10,8 @@ import { fileIo } from '@kit.CoreFileKit';
 import { systemDateTime } from '@kit.BasicServicesKit';
 import {
   AccountHostRelay, COLD_START_REGIONS, decodeBase64Url, fastestRegions, HostLegRegion, HostRelay,
-  HostRelayRoutePreference, isIpHost, isOwnRelay, ListedRegion, localizedRegionName, measureRoundTrips,
-  parseRelayPreference, ownRelayEndpoint, OwnRelayEndpoint, parseHttpOrigin, parseRelayInfo,
+  HostRelayRoutePreference, isIpHost, isOwnRelay, ListedRegion, localizedRegionName, MAX_FORWARDED_SIGNED_LISTS,
+  measureRoundTrips, parseRelayPreference, ownRelayEndpoint, OwnRelayEndpoint, parseHttpOrigin, parseRelayInfo,
   parseRelayOwnMessage, RelayAttempt, RelayEndpoint, RelayOwnEndpoint, parseRegionCache, parseRelayRegionsMessage,
   parseSignedRegionList, rankedEndpoints, REGIONS_FEATURE, RELAY_TOKENS_FEATURE, relayRegionLabel, ResolveRelayOptions,
   trustedRelay, RegionList, RegionListCache, REGION_TIMING, regionListRegionById, regionListRegionByOrigin,
@@ -101,6 +101,16 @@ interface RegionsFetchAnswer {
   etag: string | null;
 }
 
+interface KnownRegionEntry {
+  region: ListedRegion;
+  serial: number;
+}
+
+interface ForwardedRegionListEntry {
+  signed: SignedRegionList;
+  list: RegionList;
+}
+
 /** Active nodes, with any currently used origins retained, in use first then by RTT. */
 export function relayRowsForDisplay(rows: RelayRegionRow[], used: string[]): RelayRegionRow[] {
   const active = rows.filter((row: RelayRegionRow): boolean => row.state === 'active');
@@ -139,7 +149,8 @@ class RelayRegionStore {
   private legsByHost: Map<string, HostLegRegion[]> = new Map();
   private hostSerials: Map<string, number> = new Map();
   private hostMessages: Map<string, number> = new Map();
-  private known: Map<string, ListedRegion> = new Map();
+  private known: Map<string, KnownRegionEntry> = new Map();
+  private forwardedLists: ForwardedRegionListEntry[] = [];
   private registeredRelays: Map<string, RegisteredHostRelay> = new Map();
   private hostRoutePreferences: Map<string, HostRelayRoutePreference> = new Map();
   private hostRelayIds: Map<string, string | null> = new Map();
@@ -230,16 +241,47 @@ class RelayRegionStore {
         return;
       }
       this.serial = cache.serial;
+      let restoredAny = false;
       if (cache.signed !== null) {
         const list = await verifySignedRegionList(cache.signed, RELAY_URL);
-        if (list !== null && list.serial >= this.serial) {
-          this.serial = list.serial;
+        if (list !== null) {
+          if (list.serial > this.serial) {
+            this.serial = list.serial;
+          }
           this.signed = cache.signed;
           this.list = list;
-          this.etag = cache.etag;
+          // If the local list lags behind the persisted serial floor, clear ETag so the next refresh
+          // fetches a fresh list rather than keeping a stale conditional ETag.
+          this.etag = list.serial >= this.serial ? cache.etag : null;
           this.rememberRegions(list);
-          this.publish();
+          restoredAny = true;
         }
+      }
+      if (cache.forwardedSigned !== undefined && cache.forwardedSigned.length > 0) {
+        const verifiedForwarded: ForwardedRegionListEntry[] = [];
+        for (let i = 0; i < cache.forwardedSigned.length && i < MAX_FORWARDED_SIGNED_LISTS; i++) {
+          const item = cache.forwardedSigned[i];
+          const verified = await verifySignedRegionList(item, RELAY_URL);
+          if (verified === null) {
+            continue;
+          }
+          if (verified.serial > this.serial) {
+            this.serial = verified.serial;
+          }
+          this.rememberRegions(verified);
+          verifiedForwarded.push({ signed: item, list: verified });
+          restoredAny = true;
+        }
+        // Only forwarded lists meeting the restored serial floor can grant SPKI pin trust.
+        this.forwardedLists = verifiedForwarded.filter(
+          (entry: ForwardedRegionListEntry): boolean => entry.list.serial >= this.serial
+        );
+        if (this.list !== null && this.list.serial < this.serial) {
+          this.etag = null;
+        }
+      }
+      if (restoredAny) {
+        this.publish();
       }
     } catch {
       // A corrupt cache is simply refetched.
@@ -251,7 +293,17 @@ class RelayRegionStore {
       return;
     }
     try {
+      const forwardedSigned: SignedRegionList[] = [];
+      for (let i = 0; i < this.forwardedLists.length; i++) {
+        const entry = this.forwardedLists[i];
+        if (entry.list.serial >= this.serial) {
+          forwardedSigned.push(entry.signed);
+        }
+      }
       const cache: RegionListCache = { version: 1, signed: this.signed, etag: this.etag, serial: this.serial };
+      if (forwardedSigned.length > 0) {
+        cache.forwardedSigned = forwardedSigned.slice(-MAX_FORWARDED_SIGNED_LISTS);
+      }
       const temporary = `${this.cachePath()}.tmp`;
       const file = fileIo.openSync(temporary,
         fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.READ_WRITE);
@@ -330,8 +382,9 @@ class RelayRegionStore {
     if (preference.id === 'main') return origin === RELAY_URL;
     const parsed = parseHttpOrigin(origin);
     const mainHostname = parseHttpOrigin(RELAY_URL)?.hostname;
-    return this.known.get(origin)?.id === preference.id ||
+    return this.known.get(origin)?.region.id === preference.id ||
       (this.list !== null && regionListRegionById(this.list, preference.id)?.origin === origin) ||
+      this.forwardedRegionById(preference.id)?.origin === origin ||
       (parsed !== null && trustedRelay(origin, RELAY_URL) && !isIpHost(parsed.hostname) &&
         parsed.hostname !== mainHostname &&
         parsed.hostname.split('.')[0] === preference.id);
@@ -413,10 +466,12 @@ class RelayRegionStore {
     return null;
   }
 
-  /** A relay reported it drains: try it last for a while and reread the list soon. */
-  noteDrain(origin: string): void {
+  /** A relay reported it drains: try it last for a while; only official drains reread the official list. */
+  noteDrain(origin: string, official: boolean = true): void {
     this.drainedUntil.set(origin, this.now() + REGION_TIMING.drained);
-    this.failed();
+    if (official) {
+      this.failed();
+    }
   }
 
   /** A failed dial asks for a fresh list, with the same retry gap as iOS. */
@@ -448,13 +503,22 @@ class RelayRegionStore {
     return null;
   }
 
-  /** Display name of a known region by its origin, or null for the main relay / owner relay. */
+  /** Display name of a known region by its origin, preferring the newest verified serial. */
   regionName(origin: string, language: string = ''): string | null {
     if (origin === RELAY_URL) {
       return null;
     }
-    const region = this.known.get(origin) ?? (this.list !== null ? regionListRegionByOrigin(this.list, origin) : null);
-    if (region !== null && region !== undefined) {
+    const knownEntry = this.known.get(origin);
+    const listed = this.list !== null ? regionListRegionByOrigin(this.list, origin) : null;
+    let region: ListedRegion | null = null;
+    if (knownEntry !== undefined && (listed === null || this.list === null || knownEntry.serial >= this.list.serial)) {
+      region = knownEntry.region;
+    } else if (listed !== null) {
+      region = listed;
+    } else if (knownEntry !== undefined) {
+      region = knownEntry.region;
+    }
+    if (region !== null) {
       return language.length > 0 ? localizedRegionName(region.name, region.names, language) : region.name;
     }
     return trustedRelay(origin, RELAY_URL) ? relayRegionLabel(origin, RELAY_URL) : null;
@@ -464,10 +528,79 @@ class RelayRegionStore {
     return this.relayOn && accountSession.state.status === 'signedIn';
   }
 
-  private rememberRegions(list: RegionList): void {
-    for (const region of list.regions) {
-      this.known.set(region.origin, region);
+  private rememberRegion(region: ListedRegion, serial: number): void {
+    const existing = this.known.get(region.origin);
+    if (existing === undefined || serial >= existing.serial) {
+      this.known.set(region.origin, { region, serial });
     }
+  }
+
+  private rememberRegions(list: RegionList): void {
+    for (let i = 0; i < list.regions.length; i++) {
+      this.rememberRegion(list.regions[i], list.serial);
+    }
+  }
+
+  private pruneStaleForwardedLists(): void {
+    const kept: ForwardedRegionListEntry[] = [];
+    for (let i = 0; i < this.forwardedLists.length; i++) {
+      if (this.forwardedLists[i].list.serial >= this.serial) {
+        kept.push(this.forwardedLists[i]);
+      }
+    }
+    this.forwardedLists = kept;
+  }
+
+  private recordForwardedList(signed: SignedRegionList, list: RegionList): void {
+    this.rememberRegions(list);
+    const next: ForwardedRegionListEntry[] = [];
+    for (let i = 0; i < this.forwardedLists.length; i++) {
+      const entry = this.forwardedLists[i];
+      if (entry.list.serial < this.serial) {
+        continue;
+      }
+      if (entry.signed.key === signed.key &&
+        entry.signed.payload === signed.payload &&
+        entry.signed.signature === signed.signature) {
+        continue;
+      }
+      next.push(entry);
+    }
+    if (list.serial >= this.serial) {
+      next.push({ signed, list });
+    }
+    while (next.length > MAX_FORWARDED_SIGNED_LISTS) {
+      next.shift();
+    }
+    this.forwardedLists = next;
+  }
+
+  private forwardedRegionById(id: string): ListedRegion | null {
+    for (let i = this.forwardedLists.length - 1; i >= 0; i--) {
+      const entry = this.forwardedLists[i];
+      if (entry.list.serial < this.serial) {
+        continue;
+      }
+      const matched = regionListRegionById(entry.list, id);
+      if (matched !== null) {
+        return matched;
+      }
+    }
+    return null;
+  }
+
+  private forwardedRegionByOrigin(origin: string): ListedRegion | null {
+    for (let i = this.forwardedLists.length - 1; i >= 0; i--) {
+      const entry = this.forwardedLists[i];
+      if (entry.list.serial < this.serial) {
+        continue;
+      }
+      const matched = regionListRegionByOrigin(entry.list, origin);
+      if (matched !== null) {
+        return matched;
+      }
+    }
+    return null;
   }
 
   /** The main relay's scoped-token capability, null until a valid feature response arrives. */
@@ -482,7 +615,7 @@ class RelayRegionStore {
       return null;
     }
     const useScoped = this.relayTokensFeature === true ||
-      (this.relayTokensFeature === null && this.list !== null);
+      (this.relayTokensFeature === null && (this.list !== null || this.forwardedLists.length > 0));
     if (!useScoped) {
       return null;
     }
@@ -536,7 +669,7 @@ class RelayRegionStore {
     }
     const had = accountSession.hasRelayToken;
     const useScoped = this.relayTokensFeature === true ||
-      (this.relayTokensFeature === null && this.list !== null);
+      (this.relayTokensFeature === null && (this.list !== null || this.forwardedLists.length > 0));
     const credential = await accountSession.mainRelayCredential(refused, useScoped);
     if (generation !== accountSession.sessionGeneration || !this.officialActive()) {
       return null;
@@ -562,17 +695,22 @@ class RelayRegionStore {
     const includeOfficial = (includeOfficialOverride ?? true) && this.relayOn && !ownOnly;
     let lastRelayRegion: ListedRegion | null = null;
     let coldStartRegions: ListedRegion[] = [];
-    if (legs === null && this.list !== null && this.list.serial >= this.serial) {
+    if (legs === null) {
       if (lastRelay !== undefined) {
-        const matched = regionListRegionByOrigin(this.list, lastRelay);
+        const localMatch = this.list !== null && this.list.serial >= this.serial
+          ? regionListRegionByOrigin(this.list, lastRelay)
+          : null;
+        const matched = localMatch ?? this.forwardedRegionByOrigin(lastRelay);
         if (matched !== null && matched.state === 'active') {
           lastRelayRegion = matched;
         }
       }
-      // On cold start or QR/link pairing before `relay.regions` arrives, also race the manual
-      // official choice and the top fastest active official regions (including bare-IP pinned
-      // nodes stripped from pairing codes / welcome URLs).
-      coldStartRegions = this.coldStartActiveRegions(this.list);
+      if (this.list !== null && this.list.serial >= this.serial) {
+        // On cold start or QR/link pairing before `relay.regions` arrives, also race the manual
+        // official choice and the top fastest active official regions (including bare-IP pinned
+        // nodes stripped from pairing codes / welcome URLs).
+        coldStartRegions = this.coldStartActiveRegions(this.list);
+      }
     }
     return rankedEndpoints({
       hostRegions: legs,
@@ -596,9 +734,23 @@ class RelayRegionStore {
         if (id === 'main') {
           return RELAY_URL;
         }
-        const listed = this.list === null ? null : regionListRegionById(this.list, id);
-        return listed?.origin ??
-          Array.from(this.known.values()).find((region: ListedRegion): boolean => region.id === id)?.origin ?? null;
+        const listed = this.list !== null && this.list.serial >= this.serial
+          ? regionListRegionById(this.list, id)
+          : null;
+        if (listed !== null) {
+          return listed.origin;
+        }
+        const forwarded = this.forwardedRegionById(id);
+        if (forwarded !== null) {
+          return forwarded.origin;
+        }
+        let best: KnownRegionEntry | null = null;
+        for (const entry of this.known.values()) {
+          if (entry.region.id === id && (best === null || entry.serial > best.serial)) {
+            best = entry;
+          }
+        }
+        return best !== null ? best.region.origin : null;
       },
     });
   }
@@ -710,6 +862,18 @@ class RelayRegionStore {
         }
       }
     }
+    for (let i = this.forwardedLists.length - 1; i >= 0; i--) {
+      const entry = this.forwardedLists[i];
+      if (entry.list.serial < this.serial) {
+        continue;
+      }
+      for (let j = 0; j < entry.list.regions.length; j++) {
+        const region = entry.list.regions[j];
+        if (region.state === 'active') {
+          add(region.origin, region.pin);
+        }
+      }
+    }
     candidates.sort((a: DiscoveryCandidate, b: DiscoveryCandidate): number => {
       if (a.rtt !== null && b.rtt !== null && a.rtt !== b.rtt) {
         return a.rtt - b.rtt;
@@ -744,27 +908,37 @@ class RelayRegionStore {
     }
     const forwarded = verified !== null && verified.serial >= this.serial ? verified : null;
     if (forwarded !== null) {
-      this.serial = forwarded.serial;
+      if (forwarded.serial > this.serial) {
+        this.serial = forwarded.serial;
+      }
+      // Retain the full verified peer-forwarded list (not only `message.regions` subset) and merge
+      // all its regions into `known` keyed by newest serial.
+      this.recordForwardedList(message.list, forwarded);
+      if (this.list === null || forwarded.serial > this.list.serial) {
+        this.etag = null;
+      }
       this.saveCache();
       if (this.list === null || forwarded.serial > this.list.serial) {
         this.failed();
       }
     }
     const list = this.list;
+    const localValid = list !== null && list.serial >= this.serial;
     const legs: HostLegRegion[] = [];
     for (const entry of message.regions) {
       const region = (forwarded === null ? null : regionListRegionById(forwarded, entry.id)) ??
-        (list === null ? null : regionListRegionById(list, entry.id));
+        (localValid ? regionListRegionById(list, entry.id) : null) ??
+        this.forwardedRegionById(entry.id);
       if (region !== null && region.state === 'active') {
         legs.push({ region, hostRtt: entry.rtt });
-        this.known.set(region.origin, region);
+        this.rememberRegion(region, forwarded?.serial ?? (localValid ? list.serial : this.serial));
       }
     }
     if (legs.length === 0 && forwarded === null) {
       return;
     }
     this.legsByHost.set(relayHostId, legs);
-    this.hostSerials.set(relayHostId, forwarded?.serial ?? list?.serial ?? -1);
+    this.hostSerials.set(relayHostId, forwarded?.serial ?? (localValid ? list.serial : -1));
     this.publish();
     if (!accountSession.hasRelayToken) {
       await this.ensureRelayToken();
@@ -884,12 +1058,11 @@ class RelayRegionStore {
       return legs;
     }
     const list = this.list;
-    if (list === null || list.serial < this.serial) {
-      return [];
-    }
+    const localValid = list !== null && list.serial >= this.serial;
     const current: HostLegRegion[] = [];
     for (const leg of legs) {
-      const region = regionListRegionById(list, leg.region.id);
+      const region = (localValid ? regionListRegionById(list, leg.region.id) : null) ??
+        this.forwardedRegionById(leg.region.id);
       if (region !== null && region.state === 'active') {
         current.push({ region, hostRtt: leg.hostRtt });
       }
@@ -966,24 +1139,36 @@ class RelayRegionStore {
   }
 
   private fallbackRegionMirrors(): ListedRegion[] {
-    const list = this.list;
-    if (list === null) {
-      return [];
-    }
-    const pinsValid = list.serial >= this.serial;
     const mirrors: MirrorCandidate[] = [];
-    for (let i = 0; i < list.regions.length; i++) {
-      const region = list.regions[i];
-      if (region.state !== 'active' || region.origin === RELAY_URL) {
-        continue;
+    const seenOrigins: Set<string> = new Set();
+    const consider = (region: ListedRegion, pinsValid: boolean): void => {
+      if (region.state !== 'active' || region.origin === RELAY_URL || seenOrigins.has(region.origin)) {
+        return;
       }
       if (region.pin !== null && !pinsValid) {
-        continue;
+        return;
       }
       if (region.pin === null && !trustedRelay(region.origin, RELAY_URL)) {
+        return;
+      }
+      seenOrigins.add(region.origin);
+      mirrors.push({ region, rtt: this.times.get(region.origin)?.rtt ?? null, order: mirrors.length });
+    };
+    const list = this.list;
+    if (list !== null) {
+      const pinsValid = list.serial >= this.serial;
+      for (let i = 0; i < list.regions.length; i++) {
+        consider(list.regions[i], pinsValid);
+      }
+    }
+    for (let i = this.forwardedLists.length - 1; i >= 0; i--) {
+      const entry = this.forwardedLists[i];
+      if (entry.list.serial < this.serial) {
         continue;
       }
-      mirrors.push({ region, rtt: this.times.get(region.origin)?.rtt ?? null, order: mirrors.length });
+      for (let j = 0; j < entry.list.regions.length; j++) {
+        consider(entry.list.regions[j], true);
+      }
     }
     mirrors.sort((a: MirrorCandidate, b: MirrorCandidate): number => {
       if (a.rtt !== null && b.rtt !== null && a.rtt !== b.rtt) {
@@ -1035,6 +1220,7 @@ class RelayRegionStore {
     this.serial = verified.serial;
     this.signed = signed;
     this.list = verified;
+    this.pruneStaleForwardedLists();
     this.rememberRegions(verified);
     this.etag = isMain ? answer.etag : null;
     this.lastListSuccess = this.now();
@@ -1191,6 +1377,10 @@ class RelayRegionStore {
         return region.pin;
       }
     }
+    const forwardedRegion = this.forwardedRegionByOrigin(origin);
+    if (forwardedRegion !== null) {
+      return forwardedRegion.pin;
+    }
     for (const entry of this.legsByHost.entries()) {
       if ((this.hostSerials.get(entry[0]) ?? -1) < this.serial) {
         continue;
@@ -1312,13 +1502,24 @@ class RelayRegionStore {
     const list = this.list;
     if (list !== null) {
       for (const region of list.regions) {
-        rows.push(this.rowOf(region.id, region.origin, region.name, region.names, region.state, region.pin !== null));
+        const known = this.known.get(region.origin);
+        // Prefer names from a higher-serial verified forwarded list over an older local list.
+        const display = known !== undefined && known.serial > list.serial ? known.region : region;
+        rows.push(this.rowOf(
+          display.id,
+          region.origin,
+          display.name,
+          display.names,
+          region.state,
+          region.pin !== null || display.pin !== null,
+        ));
       }
     }
     if (!rows.some((row: RelayRegionRow): boolean => row.origin === RELAY_URL)) {
       rows.unshift(this.rowOf('main', RELAY_URL, 'Main relay', {}, 'fallback', false));
     }
-    for (const region of this.known.values()) {
+    for (const entry of this.known.values()) {
+      const region = entry.region;
       if (!rows.some((row: RelayRegionRow): boolean => row.origin === region.origin)) {
         rows.push(this.rowOf(region.id, region.origin, region.name, region.names, 'known', region.pin !== null));
       }
@@ -1331,7 +1532,7 @@ class RelayRegionStore {
       return row;
     });
     AppStorage.setOrCreate<RelayRegionSnapshot>(RELAY_REGION_STATE_KEY, {
-      loaded: list !== null,
+      loaded: list !== null || this.forwardedLists.length > 0,
       measuring: this.measuring !== null || this.manualMeasurement !== null,
       relayOn: this.relayOn,
       preference: relayPreferenceRaw(this.preference),

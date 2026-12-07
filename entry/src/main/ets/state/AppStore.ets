@@ -153,6 +153,7 @@ import {
   parseHomeProjectSort,
   parseHomeProjectStyle,
   parseHostRemoteSettings,
+  parseRelayOwnMessage,
   parseRemoteStatus,
   partitionHostSessions,
   PendingPairingCard,
@@ -2486,30 +2487,75 @@ export class AppStore {
     return language.toLowerCase().startsWith('zh') ? 'zh-cn' : 'en';
   }
 
+  private resolveHostRelayIsOwn(host: PairedHost | undefined, origin: string | undefined): boolean {
+    if (origin === undefined || origin.length === 0) {
+      return false;
+    }
+    if (host?.lastRelayOwn !== undefined && host.lastRelay === origin) {
+      return host.lastRelayOwn;
+    }
+    const own = host?.relay !== undefined ? ownRelayEndpoint(host.relay, RELAY_URL) : null;
+    if (own !== null && own.url === origin) {
+      return true;
+    }
+    const liveStatus = host !== undefined && typeof relayRegions.hostRelayStatus === 'function'
+      ? relayRegions.hostRelayStatus(host.id)
+      : null;
+    if (liveStatus !== null && liveStatus.ownOrigin !== null && liveStatus.ownOrigin === origin) {
+      return true;
+    }
+    return false;
+  }
+
   private refreshHostRelayLabels(): void {
     const language = this.relayLanguage();
     let labelsChanged = false;
     const updatedHosts = this.hosts.map((row: HostSummary): HostSummary => {
       if (row.connection !== 'relay' || row.relayOrigin === undefined) return row;
-      const rawRegion = relayRegions.regionName(row.relayOrigin, language);
-      const cleanRegion = rawRegion !== null ? sanitizeOfficialRegionLabel(rawRegion, '') : '';
-      const nextRegion = cleanRegion.length > 0 ? cleanRegion : undefined;
+      const saved = this.savedHosts.get(row.id);
+      const nextIsOwn = this.resolveHostRelayIsOwn(saved, row.relayOrigin);
+      let nextRegion: string | undefined = undefined;
+      if (!nextIsOwn) {
+        const rawRegion = relayRegions.regionName(row.relayOrigin, language);
+        const cleanRegion = rawRegion !== null ? sanitizeOfficialRegionLabel(rawRegion, '') : '';
+        nextRegion = cleanRegion.length > 0 ? cleanRegion : undefined;
+      }
       const nextLatency = typeof relayRegions.rttForOrigin === 'function'
         ? relayRegions.rttForOrigin(row.relayOrigin)
         : row.latencyMs;
-      if (nextRegion === row.relayRegion && nextLatency === row.latencyMs) return row;
+      if (nextRegion === row.relayRegion && nextIsOwn === row.relayIsOwn && nextLatency === row.latencyMs) {
+        return row;
+      }
       labelsChanged = true;
       return {
-        id: row.id, name: row.name, version: row.version, platform: row.platform,
-        connection: row.connection, signal: row.signal, connectionReason: row.connectionReason,
-        relayRegion: nextRegion, relayOrigin: row.relayOrigin, relayPreference: row.relayPreference,
-        latencyMs: nextLatency, addresses: row.addresses, activeSessions: row.activeSessions,
-        needsYouCount: row.needsYouCount, terminalAllowed: row.terminalAllowed,
-        pushSupported: row.pushSupported, cloudEnabled: row.cloudEnabled, pairedAt: row.pairedAt, restoredAt: row.restoredAt,
+        id: row.id,
+        name: row.name,
+        version: row.version,
+        platform: row.platform,
+        connection: row.connection,
+        signal: row.signal,
+        connectionReason: row.connectionReason,
+        restoredAt: row.restoredAt,
+        latencyMs: nextLatency,
+        relayRegion: nextRegion,
+        relayOrigin: row.relayOrigin,
+        relayIsOwn: nextIsOwn,
+        relayPreference: row.relayPreference,
+        addresses: row.addresses,
+        activeSessions: row.activeSessions,
+        needsYouCount: row.needsYouCount,
+        cpuPercent: row.cpuPercent,
+        memoryPercent: row.memoryPercent,
+        terminalAllowed: row.terminalAllowed,
+        pushSupported: row.pushSupported,
+        loadSupported: row.loadSupported,
+        cloudEnabled: row.cloudEnabled,
+        pairedAt: row.pairedAt,
       };
     });
     if (labelsChanged) {
       this.hosts = updatedHosts;
+      this.hostAdminRevision++;
     }
   }
 
@@ -2736,10 +2782,12 @@ export class AppStore {
       return {
         id: row.id, name: row.name, version: row.version, platform: row.platform,
         connection: row.connection, signal: row.signal, connectionReason: row.connectionReason,
-        relayRegion: row.relayRegion, relayOrigin: row.relayOrigin, relayPreference: row.relayPreference,
-        latencyMs: row.latencyMs, addresses: row.addresses, activeSessions: row.activeSessions,
-        needsYouCount: row.needsYouCount, terminalAllowed: row.terminalAllowed,
-        pushSupported: row.pushSupported, cloudEnabled: enabled,
+        relayRegion: row.relayRegion, relayOrigin: row.relayOrigin, relayIsOwn: row.relayIsOwn,
+        relayPreference: row.relayPreference, latencyMs: row.latencyMs, addresses: row.addresses,
+        activeSessions: row.activeSessions, needsYouCount: row.needsYouCount,
+        cpuPercent: row.cpuPercent, memoryPercent: row.memoryPercent,
+        terminalAllowed: row.terminalAllowed, pushSupported: row.pushSupported,
+        loadSupported: row.loadSupported, cloudEnabled: enabled,
         pairedAt: row.pairedAt, restoredAt: row.restoredAt,
       };
     });
@@ -5504,12 +5552,15 @@ export class AppStore {
               needsYouCount: h.needsYouCount,
               pairedAt: h.pairedAt,
               restoredAt: h.restoredAt,
+              cpuPercent: h.cpuPercent,
+              memoryPercent: h.memoryPercent,
               terminalAllowed: allowedVal,
               pushSupported: h.pushSupported,
               loadSupported: h.loadSupported,
               cloudEnabled: h.cloudEnabled,
               relayPreference: h.relayPreference,
               relayOrigin: h.relayOrigin,
+              relayIsOwn: h.relayIsOwn,
               relayRegion: h.relayRegion,
             };
           });
@@ -6490,7 +6541,7 @@ export class AppStore {
       const link = this.connections.get(matched.id);
       if (link !== undefined) {
         if (healed.changed && healed.host.relay !== undefined) {
-          link.updateHostRelay(healed.host.relay, healed.host.lastRelay);
+          link.updateHostRelay(healed.host.relay, healed.host.lastRelay, healed.host.lastRelayOwn);
         } else if (summary === undefined || summary.signal === 'offline' || summary.signal === 'unreachable') {
           link.retry();
         }
@@ -6657,6 +6708,9 @@ export class AppStore {
     if (host.lastRelay !== undefined) {
       updated.lastRelay = host.lastRelay;
     }
+    if (host.lastRelayOwn !== undefined) {
+      updated.lastRelayOwn = host.lastRelayOwn;
+    }
     if (stored !== undefined) {
       updated.relayPreference = stored;
     }
@@ -6714,6 +6768,8 @@ export class AppStore {
       connection, signal, connectionReason: reason, latencyMs: null, addresses: host.addresses.map((address) => address.host),
       activeSessions: 0, needsYouCount: 0, pairedAt: previous?.pairedAt ?? Date.now(),
       restoredAt: signal === 'connected' && previous?.signal === 'reconnecting' ? Date.now() : previous?.restoredAt,
+      cpuPercent: previous?.cpuPercent,
+      memoryPercent: previous?.memoryPercent,
       terminalAllowed: link?.terminalAllowed === true,
       pushSupported: link?.pushSupported === true,
       loadSupported: link?.loadSupported === true,
@@ -6722,10 +6778,14 @@ export class AppStore {
     };
     if (connection === 'relay' && host.lastRelay !== undefined) {
       summary.relayOrigin = host.lastRelay;
-      const region = relayRegions.regionName(host.lastRelay, this.relayLanguage());
-      const cleanRegion = region !== null ? sanitizeOfficialRegionLabel(region, '') : '';
-      if (cleanRegion.length > 0) {
-        summary.relayRegion = cleanRegion;
+      const isOwn = this.resolveHostRelayIsOwn(host, host.lastRelay);
+      summary.relayIsOwn = isOwn;
+      if (!isOwn) {
+        const region = relayRegions.regionName(host.lastRelay, this.relayLanguage());
+        const cleanRegion = region !== null ? sanitizeOfficialRegionLabel(region, '') : '';
+        if (cleanRegion.length > 0) {
+          summary.relayRegion = cleanRegion;
+        }
       }
       if (typeof relayRegions.rttForOrigin === 'function') {
         summary.latencyMs = relayRegions.rttForOrigin(host.lastRelay);
@@ -6768,10 +6828,42 @@ export class AppStore {
         if (this.usageFeed?.receive(id, value)) return;
         this.usageLimitsFeed?.receive(id, value);
         if (value['type'] === 'relay.own') {
-          const relayHostId = this.savedHosts.get(id)?.relay?.id;
+          const savedHost = this.savedHosts.get(id);
+          const parsedOwn = parseRelayOwnMessage(value);
+          if (savedHost !== undefined && savedHost.relay !== undefined && parsedOwn !== null) {
+            const nextRelay: HostRelay = { id: savedHost.relay.id, urls: savedHost.relay.urls.slice() };
+            if (savedHost.relay.pin !== undefined) {
+              nextRelay.pin = savedHost.relay.pin;
+            }
+            if (parsedOwn.own !== null) {
+              nextRelay.own = parsedOwn.own.pin !== null
+                ? { url: parsedOwn.own.url, pin: parsedOwn.own.pin }
+                : { url: parsedOwn.own.url };
+            }
+            const updatedHost: PairedHost = {
+              id: savedHost.id,
+              hostKey: savedHost.hostKey,
+              name: savedHost.name,
+              platform: savedHost.platform,
+              version: savedHost.version,
+              route: savedHost.route,
+              addresses: savedHost.addresses,
+              relay: nextRelay,
+              account: savedHost.account,
+              lastRelay: savedHost.lastRelay,
+              lastRelayOwn: savedHost.lastRelayOwn,
+              relayPreference: savedHost.relayPreference,
+            };
+            this.savedHosts.set(id, updatedHost);
+            this.refreshHostRelayLabels();
+            this.hostAdminRevision++;
+          }
+          const relayHostId = savedHost?.relay?.id;
           if (relayHostId !== undefined) {
             void relayRegions.adoptHostOwn(relayHostId, value).then((): void => {
               if (this.connections.get(id) === link) {
+                this.refreshHostRelayLabels();
+                this.hostAdminRevision++;
                 link.relayRegionsChanged();
               }
             });
@@ -6783,6 +6875,8 @@ export class AppStore {
           if (relayHostId !== undefined) {
             void relayRegions.adoptHostRegions(relayHostId, value).then((): void => {
               if (this.connections.get(id) === link) {
+                this.refreshHostRelayLabels();
+                this.hostAdminRevision++;
                 link.relayRegionsChanged();
                 void this.syncRelayPrefer(id);
               }
@@ -6863,8 +6957,8 @@ export class AppStore {
         return accountSession.state.status === 'signedIn'
           ? relayRegions.resolveEndpoints(relay) : own === null ? [] : [own.url];
       },
-      onRelayDrain: (origin: string): void => {
-        relayRegions.noteDrain(origin);
+      onRelayDrain: (origin: string, official?: boolean): void => {
+        relayRegions.noteDrain(origin, official ?? true);
         if (this.connections.get(id) === link) link.relayDrained(origin);
       },
     }, callbacks);
@@ -7410,6 +7504,7 @@ export class AppStore {
         relay: saved.relay,
         account: saved.account,
         lastRelay: saved.lastRelay,
+        lastRelayOwn: saved.lastRelayOwn,
         relayPreference: saved.relayPreference,
       };
       this.savedHosts.set(hostId, updated);

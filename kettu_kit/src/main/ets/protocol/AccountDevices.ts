@@ -226,6 +226,7 @@ export function healPairedHostRelay(saved: PairedHost, discovered: AccountHost):
     addresses: saved.addresses,
     relay: nextRelay,
     lastRelay: nextLastRelay,
+    lastRelayOwn: false,
   };
   if (saved.account !== undefined) {
     updated.account = saved.account;

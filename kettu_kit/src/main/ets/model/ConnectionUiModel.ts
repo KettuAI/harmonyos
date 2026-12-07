@@ -5,7 +5,7 @@
 // - Remote access status/settings parsing & D3 offline-device disable warning logic
 
 import { parseHttpOrigin, RELAY_URL, trustedRelay } from '../protocol/Relay';
-import { localizedRegionName, parseRelayPreference } from '../protocol/RelayRegions';
+import { isIpHost, localizedRegionName, parseRelayPreference } from '../protocol/RelayRegions';
 import type { HostSignal } from '../protocol/HostLink';
 import type { HostRelay, HostRelayRoutePreference } from '../protocol/ProtocolTypes';
 import type { HostSummary } from './DomainModels';
@@ -260,9 +260,11 @@ export function officialRegionsForPicker(
   fallbackOfficialLabel: string,
 ): OfficialRegionRowLike[] {
   const officialOnly: OfficialRegionRowLike[] = [];
+  const ownOrigins: Set<string> = new Set();
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
     if (row.state === 'own') {
+      ownOrigins.add(row.origin);
       continue;
     }
     officialOnly.push(row);
@@ -275,7 +277,7 @@ export function officialRegionsForPicker(
   const sortedUsed = inUseOfficialOrigins.slice().sort();
   for (let i = 0; i < sortedUsed.length; i++) {
     const origin = sortedUsed[i];
-    if (shown.some((row: OfficialRegionRowLike): boolean => row.origin === origin)) {
+    if (ownOrigins.has(origin) || shown.some((row: OfficialRegionRowLike): boolean => row.origin === origin)) {
       continue;
     }
     const known = officialOnly.find((row: OfficialRegionRowLike): boolean => row.origin === origin);
@@ -283,14 +285,16 @@ export function officialRegionsForPicker(
       shown.push(known);
       continue;
     }
-    if (trustedRelay(origin, RELAY_URL)) {
+    const parsed = parseHttpOrigin(origin);
+    const isPinnedIp = parsed !== null && parsed.protocol === 'https:' && parsed.port.length > 0 && isIpHost(parsed.hostname);
+    if (trustedRelay(origin, RELAY_URL) || isPinnedIp) {
       shown.push({
         id: origin === RELAY_URL ? 'main' : `region-${shown.length + 1}`,
         origin,
         name: origin === RELAY_URL ? fallbackMainLabel : fallbackOfficialLabel,
         names: {},
         state: 'known',
-        pinned: false,
+        pinned: isPinnedIp,
         rtt: null,
         measured: false,
       });
@@ -443,9 +447,13 @@ export function formatHostRouteDisplay(
   }
   if (host.connection === 'relay') {
     const origin = host.relayOrigin ?? '';
-    const isOwn = origin.length > 0 && (
-      (caps.ownOrigin !== null && caps.ownOrigin === origin) ||
-      ownRows.some((row: OfficialRegionRowLike): boolean => row.origin === origin)
+    // Prefer connection-layer single source of truth (`relayIsOwn`); fall back to host-scoped `ownOrigin` only.
+    const isOwn = host.relayIsOwn === true || (
+      host.relayIsOwn !== false &&
+      origin.length > 0 && (
+        (caps.ownOrigin !== null && caps.ownOrigin === origin) ||
+        (caps.ownOrigin === null && ownRows.some((row: OfficialRegionRowLike): boolean => row.origin === origin))
+      )
     );
     if (isOwn) {
       return { kind: 'own', badge: copy.ownBadge, regionName: null, dualRelay };

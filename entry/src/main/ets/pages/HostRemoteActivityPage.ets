@@ -7,6 +7,10 @@
 // - Reset remote identity (`remote.reset`)
 
 import { pasteboard } from '@kit.BasicServicesKit';
+import {
+  RELAY_URL,
+  sanitizeOfficialRegionLabel,
+} from '@kettu/kit';
 import type {
   DeviceActivityEntry,
   HostPairingLinkState,
@@ -16,6 +20,7 @@ import type {
   RelayRegionSample,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { relayRegions } from '../state/RelayRegionStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { hostAdminStrings } from '../theme/HostAdminStrings';
@@ -118,6 +123,20 @@ export struct HostRemoteActivityPage {
     } finally {
       this.busy = false;
     }
+  }
+
+  /** Resolves a sanitized official region display name without ever exposing raw URLs or bare IPs. */
+  private sampleLabel(sample: RelayRegionSample): string {
+    if (sample.url === RELAY_URL || sample.id === 'main') {
+      return this.strings.connMainRelay;
+    }
+    const lang = this.strings.language === 'zh-CN' ? 'zh-cn' : 'en';
+    const knownName = sample.url.length > 0 ? relayRegions.regionName(sample.url, lang) : null;
+    const fromKnown = sanitizeOfficialRegionLabel(knownName, '');
+    if (fromKnown.length > 0) {
+      return fromKnown;
+    }
+    return sanitizeOfficialRegionLabel(sample.label, this.strings.hostsRouteOfficialBadge);
   }
 
   build() {
@@ -319,12 +338,13 @@ export struct HostRemoteActivityPage {
                   Column({ space: 4 }) {
                     ForEach(this.relaySamples, (sample: RelayRegionSample) => {
                       Row() {
-                        Text(sample.label ?? sample.id).fontSize(scaledFont(12.5, this.store.textSizeIndex)).fontColor(this.palette.ink).layoutWeight(1);
+                        Text(this.sampleLabel(sample)).fontSize(scaledFont(12.5, this.store.textSizeIndex)).fontColor(this.palette.ink).layoutWeight(1);
                         Text(sample.reachable && sample.rttMs !== undefined ? `${Math.round(sample.rttMs)} ms` : hostAdminStrings(this.strings.language).unreachable)
                           .fontSize(scaledFont(12, this.store.textSizeIndex)).fontFamily(MONO_FONT_FAMILY)
                           .fontColor(sample.reachable ? this.palette.success : this.palette.ink3);
                       }.width('100%');
-                    }, (sample: RelayRegionSample): string => sample.id);
+                    }, (sample: RelayRegionSample): string =>
+                      `${sample.id}:${sample.label ?? ''}:${sample.rttMs ?? ''}:${sample.reachable ? 1 : 0}:${this.strings.language}`);
                   }.padding({ top: 4 }).width('100%');
                 }
 

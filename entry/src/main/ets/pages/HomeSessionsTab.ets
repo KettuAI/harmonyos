@@ -761,7 +761,7 @@ export struct HomeSessionsTab {
           : this.projectRowKey(group.items[i], false));
       }
     }
-    return `hgrp:${group.host.id}:${index}:${treeMode ? 'tree' : 'drill'}:${isOpen ? 1 : 0}:${group.visibleProjectCount}:${group.hiddenEmptyCount}:${group.waitingCount}:${group.runningCount}:${group.host.signal ?? ''}:${group.host.connection}:${this.store.homeProjectSort}:${this.store.homeShowEmptyProjects ? 1 : 0}:${this.tick}|${itemKeys.join(';')}`;
+    return `hgrp:${group.host.id}:${index}:${treeMode ? 'tree' : 'drill'}:${isOpen ? 1 : 0}:${group.visibleProjectCount}:${group.hiddenEmptyCount}:${group.waitingCount}:${group.runningCount}:${group.host.signal ?? ''}:${group.host.connection}:${group.host.relayOrigin ?? ''}:${group.host.relayRegion ?? ''}:${group.host.relayIsOwn === true ? 1 : 0}:${group.host.relayPreference ?? 'auto'}:${this.store.homeProjectSort}:${this.store.homeShowEmptyProjects ? 1 : 0}:${this.tick}|${itemKeys.join(';')}`;
   }
 
   private hostEditGroupKey(group: HostEditGroup): string {
@@ -1177,7 +1177,8 @@ export struct HomeSessionsTab {
                     })
                       .padding({ left: 16, right: 16 });
                   }
-                }, (host: HostSummary): string => host.id)
+                }, (host: HostSummary): string =>
+                  `${host.id}:${host.name}:${host.connection}:${host.signal ?? ''}:${host.relayOrigin ?? ''}:${host.relayRegion ?? ''}:${host.relayIsOwn === true ? 1 : 0}:${host.relayPreference ?? 'auto'}`)
                   .onMove((from: number, to: number): void => {
                     this.store.moveHosts(from, to);
                   });

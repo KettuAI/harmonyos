@@ -340,7 +340,8 @@ test('address and relay messages validate and persist metadata used by the next 
   await until(() => f.connected.length === 3);
   assert.deepEqual(f.connected.at(-1).host.addresses, [nextAddress]);
   assert.deepEqual(f.connected.at(-1).host.relay, newRelay);
-  assert.equal(f.connected.at(-1).host.lastRelay, undefined);
+  assert.equal(f.connected.at(-1).host.lastRelay, RELAY_URL);
+  assert.equal(f.connected.at(-1).host.lastRelayOwn, false);
   assert.equal(f.connected.slice(1).every(item => item.resumed), true);
   await f.publish({ type: 'relay', relay: { id: 'invalid', urls: ['https://evil.example'] } });
   await delay(10);
@@ -923,4 +924,209 @@ test('per-host relayPreference (own / official / auto) steers dual-relay routing
   f.link.setRelayPreference('official');
   await until(() => f.connected.length === 4);
   assert.notEqual(f.current.path, ownUrl);
+});
+
+test('HostConnection exposes isOwnRelay and lastRelayOwn as single source of truth for official bare-IP vs own relays', async t => {
+  const crypto = currentCryptoPrimitives();
+  const hostKey = await crypto.generateX25519KeyPair();
+  const key = await crypto.generateX25519KeyPair();
+  const id = encodeBase64Url(hostKey.publicKey);
+  const cnOrigin = 'https://47.77.214.74:34945';
+  const cnPin = encodeBase64Url(new Uint8Array(32).fill(7));
+  const ownOrigin = 'https://198.51.100.20:7443';
+  const ownPin = encodeBase64Url(new Uint8Array(32).fill(8));
+  const hostRelay = { id: 'aaaaaaaaaaaaaaaaaaaaaaaaaa', urls: [RELAY_URL], own: { url: ownOrigin, pin: ownPin } };
+
+  const makeDialer = () => ({
+    async dialDirect() { throw new Error('No LAN'); },
+    async dialRelay() {
+      const handshake = await NoiseHandshake.create({ role: 'responder', pattern: 'IK', staticKey: hostKey });
+      let frameHandler;
+      let channel;
+      return {
+        onFrame(handler) { frameHandler = handler; },
+        onClose() {},
+        close() {},
+        async send(frame) {
+          if (!handshake.finished) {
+            await handshake.readMessage(frame);
+            const reply = await handshake.writeMessage();
+            channel = new EncryptedChannel(await handshake.split(), {
+              write(bytes) { frameHandler(bytes); },
+              message(msg) {
+                if (msg.kind === 'json' && msg.value.type === 'hello') {
+                  void channel.send({
+                    kind: 'json',
+                    value: {
+                      type: 'welcome', protocol: 4, features: ['standby'], resume: 'tok',
+                      host: { name: 'Desktop', platform: 'linux', version: '1' }, device: { id: 'phone' },
+                      addresses: [], relay: hostRelay,
+                    },
+                  });
+                }
+              },
+              end() {},
+            });
+            frameHandler(reply);
+          } else {
+            await channel.receive(frame);
+          }
+        },
+      };
+    },
+  });
+
+  // 1) Official bare-IP relay -> sendsToken === true -> isOwnRelay === false, lastRelayOwn === false.
+  const officialConn = new HostConnection(makeDialer(), {
+    appVersion: '1', osVersion: 'HarmonyOS', device: { name: 'Phone', model: 'Test' },
+    isOfficialRelayAllowed: () => true,
+    getRelayPin: origin => origin === cnOrigin ? cnPin : null,
+    prepareRelayToken: async () => 'scoped-token',
+    resolveRelayTargets: () => [{ origin: cnOrigin, pin: cnPin, sendsToken: true }],
+  }, { onReceive() {}, onDisconnect() {}, onVerificationCode() {} });
+  t.after(() => officialConn.disconnect());
+  const officialPaired = await officialConn.connect({
+    id, hostKey: id, name: 'Desktop', platform: 'linux', version: '1', route: 'relay',
+    addresses: [], relay: hostRelay,
+  }, key);
+  assert.equal(officialConn.origin, cnOrigin);
+  assert.equal(officialConn.isOwnRelay, false);
+  assert.equal(officialPaired.lastRelay, cnOrigin);
+  assert.equal(officialPaired.lastRelayOwn, false);
+
+  // 2) Owner-hosted relay -> sendsToken === false -> isOwnRelay === true, lastRelayOwn === true.
+  const ownConn = new HostConnection(makeDialer(), {
+    appVersion: '1', osVersion: 'HarmonyOS', device: { name: 'Phone', model: 'Test' },
+    isOfficialRelayAllowed: () => true,
+    prepareRelayToken: async () => 'scoped-token',
+    resolveRelayTargets: () => [{ origin: ownOrigin, pin: ownPin, sendsToken: false }],
+  }, { onReceive() {}, onDisconnect() {}, onVerificationCode() {} });
+  t.after(() => ownConn.disconnect());
+  const ownPaired = await ownConn.connect({
+    id, hostKey: id, name: 'Desktop', platform: 'linux', version: '1', route: 'relay',
+    addresses: [], relay: hostRelay,
+  }, key);
+  assert.equal(ownConn.origin, ownOrigin);
+  assert.equal(ownConn.isOwnRelay, true);
+  assert.equal(ownPaired.lastRelay, ownOrigin);
+  assert.equal(ownPaired.lastRelayOwn, true);
+});
+
+test('HostLink.relayChanged immediately disconnects official bare-IP relays on sign-out or switch-off while keeping direct and own relays', async t => {
+  const crypto = currentCryptoPrimitives();
+  const hostKey = await crypto.generateX25519KeyPair();
+  const key = await crypto.generateX25519KeyPair();
+  const id = encodeBase64Url(hostKey.publicKey);
+  const cnOrigin = 'https://47.77.214.74:34945';
+  const cnPin = encodeBase64Url(new Uint8Array(32).fill(9));
+  const ownOrigin = 'https://own.example:7443';
+  const ownPin = encodeBase64Url(new Uint8Array(32).fill(10));
+
+  async function openLink({ mode, relay, direct = false }) {
+    let officialAllowed = true;
+    const rounds = [];
+    const connected = [];
+    const states = [];
+    const dial = async path => {
+      const handshake = await NoiseHandshake.create({ role: 'responder', pattern: 'IK', staticKey: hostKey });
+      const round = { path, closed: false };
+      rounds.push(round);
+      let frameHandler;
+      let closeHandler;
+      let channel;
+      round.close = () => { round.closed = true; };
+      return {
+        onFrame(handler) { frameHandler = handler; },
+        onClose(handler) { closeHandler = handler; },
+        close() { round.closed = true; closeHandler?.(1000); },
+        async send(frame) {
+          if (!handshake.finished) {
+            await handshake.readMessage(frame);
+            const reply = await handshake.writeMessage();
+            channel = new EncryptedChannel(await handshake.split(), {
+              write(bytes) { frameHandler(bytes); },
+              message(msg) {
+                if (msg.kind === 'json' && msg.value.type === 'hello') {
+                  if (msg.value.standby === 'join') {
+                    void channel.send({ kind: 'json', value: { type: 'standby' } });
+                    return;
+                  }
+                  void channel.send({
+                    kind: 'json',
+                    value: {
+                      type: 'welcome', protocol: 4, features: ['standby'], resume: 'tok',
+                      host: { name: 'Desktop', platform: 'linux', version: '1' }, device: { id: 'phone' },
+                      addresses: direct ? [{ host: '192.168.1.2', port: 1234 }] : [], relay,
+                    },
+                  });
+                }
+              },
+              end() {},
+            });
+            frameHandler(reply);
+          } else {
+            await channel.receive(frame);
+          }
+        },
+      };
+    };
+    const link = new HostLink({
+      dialDirect: () => direct ? dial('direct') : Promise.reject(new Error('no direct')),
+      dialRelay: origin => dial(origin),
+    }, {
+      appVersion: '1', osVersion: 'HarmonyOS', device: { name: 'Phone', model: 'Test' },
+      isOfficialRelayAllowed: () => officialAllowed,
+      getRelayPin: origin => origin === cnOrigin ? cnPin : null,
+      prepareRelayToken: async () => officialAllowed ? 'scoped-token' : null,
+      resolveRelayTargets: (_relay, opts) => {
+        if (mode === 'official-ip') {
+          return opts.includeOfficial ? [{ origin: cnOrigin, pin: cnPin, sendsToken: true }] : [];
+        }
+        if (mode === 'own') {
+          return [{ origin: ownOrigin, pin: ownPin, sendsToken: false }];
+        }
+        return opts.includeOfficial ? [{ origin: cnOrigin, pin: cnPin, sendsToken: true }] : [];
+      },
+    }, {
+      onState(state) { states.push(state); },
+      onConnected(host) { connected.push(host); },
+      onReceive() {},
+    });
+    t.after(() => link.close());
+    link.start({
+      id, hostKey: id, name: 'Desktop', platform: 'linux', version: '1', route: direct ? 'direct' : 'relay',
+      addresses: direct ? [{ host: '192.168.1.2', port: 1234 }] : [], relay,
+    }, key);
+    await until(() => connected.length >= 1);
+    return {
+      link, rounds, connected, states,
+      disableOfficial() { officialAllowed = false; link.relayChanged(); },
+    };
+  }
+
+  // 1) Official bare-IP relay disconnects immediately even while backgrounded with resumeCursor.
+  const official = await openLink({ mode: 'official-ip', relay: { id: 'aaaaaaaaaaaaaaaaaaaaaaaaaa', urls: [RELAY_URL] } });
+  assert.equal(official.link.isOwnRelay, false);
+  assert.equal(official.connected[0].lastRelay, cnOrigin);
+  assert.equal(official.connected[0].lastRelayOwn, false);
+  official.link.setForeground(false);
+  official.disableOfficial();
+  assert.equal(official.rounds[0].closed, true);
+
+  // 2) Owner-hosted relay stays connected untouched when official relay is disabled.
+  const own = await openLink({ mode: 'own', relay: { id: 'aaaaaaaaaaaaaaaaaaaaaaaaaa', urls: [RELAY_URL], own: { url: ownOrigin, pin: ownPin } } });
+  assert.equal(own.link.isOwnRelay, true);
+  assert.equal(own.connected[0].lastRelayOwn, true);
+  own.disableOfficial();
+  await delay(20);
+  assert.equal(own.rounds[0].closed, false);
+
+  // 3) Direct LAN stays connected while its official standby socket is severed immediately.
+  const lan = await openLink({ mode: 'lan', direct: true, relay: { id: 'aaaaaaaaaaaaaaaaaaaaaaaaaa', urls: [RELAY_URL] } });
+  await until(() => lan.rounds.some(r => r.path === cnOrigin));
+  const directRound = lan.rounds.find(r => r.path === 'direct');
+  const standbyRound = lan.rounds.find(r => r.path === cnOrigin);
+  lan.disableOfficial();
+  assert.equal(directRound.closed, false);
+  assert.equal(standbyRound.closed, true);
 });

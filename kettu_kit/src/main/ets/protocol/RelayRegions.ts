@@ -767,12 +767,16 @@ export async function measureRoundTrips(
   return times;
 }
 
+/** Maximum number of peer-forwarded signed region lists retained in cache. */
+export const MAX_FORWARDED_SIGNED_LISTS = 8;
+
 /** The persisted copy of the list, `relay-regions.json`, for a cold start. */
 export interface RegionListCache {
   version: 1;
   signed: SignedRegionList | null;
   etag: string | null;
   serial: number;
+  forwardedSigned?: SignedRegionList[];
 }
 
 /** The cache text a persisted list parses to, or null when it is not one. */
@@ -795,16 +799,55 @@ export function parseRegionCache(text: string): RegionListCache | null {
     (rec['signed'] !== null && rec['signed'] !== undefined && signed === null)) {
     return null;
   }
-  return { version: 1, signed, etag: typeof etag === 'string' ? etag : null, serial };
+  const rawForwarded = rec['forwardedSigned'];
+  let forwardedSigned: SignedRegionList[] | undefined = undefined;
+  if (rawForwarded !== undefined && rawForwarded !== null) {
+    if (!Array.isArray(rawForwarded)) {
+      return null;
+    }
+    const kept: SignedRegionList[] = [];
+    for (let i = 0; i < rawForwarded.length && kept.length < MAX_FORWARDED_SIGNED_LISTS; i++) {
+      const parsedItem = parseSignedRegionList(rawForwarded[i]);
+      if (parsedItem === null) {
+        continue;
+      }
+      const duplicate = kept.some((existing: SignedRegionList): boolean =>
+        existing.key === parsedItem.key &&
+        existing.payload === parsedItem.payload &&
+        existing.signature === parsedItem.signature
+      );
+      if (!duplicate) {
+        kept.push(parsedItem);
+      }
+    }
+    if (kept.length > 0) {
+      forwardedSigned = kept;
+    }
+  }
+  const out: RegionListCache = { version: 1, signed, etag: typeof etag === 'string' ? etag : null, serial };
+  if (forwardedSigned !== undefined) {
+    out.forwardedSigned = forwardedSigned;
+  }
+  return out;
 }
 
 export function serializeRegionCache(cache: RegionListCache): string {
-  return JSON.stringify({
+  const payload: RegionListCache = {
     version: 1,
     signed: cache.signed === null ? null : {
       key: cache.signed.key, payload: cache.signed.payload, signature: cache.signed.signature,
     },
     etag: cache.etag,
     serial: cache.serial,
-  });
+  };
+  if (cache.forwardedSigned !== undefined && cache.forwardedSigned.length > 0) {
+    const encoded: SignedRegionList[] = [];
+    const start = Math.max(0, cache.forwardedSigned.length - MAX_FORWARDED_SIGNED_LISTS);
+    for (let i = start; i < cache.forwardedSigned.length; i++) {
+      const item = cache.forwardedSigned[i];
+      encoded.push({ key: item.key, payload: item.payload, signature: item.signature });
+    }
+    payload.forwardedSigned = encoded;
+  }
+  return JSON.stringify(payload);
 }

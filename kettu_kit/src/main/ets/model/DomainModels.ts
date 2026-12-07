@@ -55,6 +55,8 @@ export interface HostSummary {
   relayRegion?: string;
   /** The relay origin the current connection goes through, for the connection settings screen. */
   relayOrigin?: string;
+  /** Whether the current relay connection goes through an owner-hosted relay (single source of truth). */
+  relayIsOwn?: boolean;
   /** Per-host relay route preference (`auto` | `own` | `official`), defaulting to `auto`. */
   relayPreference?: HostRelayRoutePreference;
   addresses: string[];

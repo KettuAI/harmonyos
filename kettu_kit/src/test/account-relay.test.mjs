@@ -30,6 +30,7 @@ import {
   isOwnRelay,
   isRelayDrainMessage,
   localizedRegionName,
+  MAX_FORWARDED_SIGNED_LISTS,
   measureRoundTrips,
   mergeAccountComputers,
   NoiseHandshake,
@@ -1148,13 +1149,35 @@ test('dialRelays verdict prefers forbidden > refusal > offline > unreachable and
   const off1 = { origin: 'https://a.relay.kettu.sh', pin: null, sendsToken: true };
   const off2 = { origin: 'https://b.relay.kettu.sh', pin: null, sendsToken: true };
 
-  // Own-relay 4403 maps to unauthorized, never forbidden (must not trigger Kettu account errors).
+  // Own-relay 4403 maps to unauthorized alone, never forbidden, and does not mask official offline in mixed dials.
   const ownOnly = await dialRelays({
+    endpoints: [own],
+    timeoutMs: 1000,
+    open: () => Promise.reject(new HostClosedError('forbidden')),
+  });
+  assert.deepEqual(ownOnly, { kind: 'refused', reason: 'unauthorized' });
+
+  const mixedOffline = await dialRelays({
     endpoints: [own, off1],
     timeoutMs: 1000,
     open: ep => Promise.reject(new HostClosedError(ep === own ? 'forbidden' : 'offline')),
   });
-  assert.deepEqual(ownOnly, { kind: 'refused', reason: 'unauthorized' });
+  assert.deepEqual(mixedOffline, { kind: 'offline' });
+
+  const mixedOwn4401 = await dialRelays({
+    endpoints: [own, off1],
+    timeoutMs: 1000,
+    open: ep => Promise.reject(new HostClosedError(ep === own ? 'unauthorized' : 'offline')),
+  });
+  assert.deepEqual(mixedOwn4401, { kind: 'offline' });
+
+  // Official 4401 (unauthorized) surfaces as unauthorized so callers refresh the official token once.
+  const official4401 = await dialRelays({
+    endpoints: [off1, off2],
+    timeoutMs: 1000,
+    open: ep => Promise.reject(new HostClosedError(ep === off1 ? 'offline' : 'unauthorized')),
+  });
+  assert.deepEqual(official4401, { kind: 'unauthorized' });
 
   // Official forbidden beats offline and too_many.
   const forbidden = await dialRelays({
@@ -1392,5 +1415,135 @@ test('healPairedHostRelay updates offline host official relay metadata and prese
   assert.deepEqual(fromLegacyOwn.host.relay.own, { url: 'https://own.example:7443', pin: ownPin });
   assert.equal(fromLegacyOwn.host.relay.pin, undefined);
   assert.equal(fromLegacyOwn.host.lastRelay, cnOrigin);
+  assert.equal(fromLegacyOwn.host.lastRelayOwn, false);
   assert.equal(fromLegacyOwn.host.relayPreference, 'own');
+});
+
+test('dialAccountHost refreshes official token once on 4401 unauthorized and maps persistent 4401 to signed_out', async () => {
+  const host = { relayId: HOST_RELAY_ID, publicKey: '', name: 'X', platform: 'linux', relays: [MAIN, 'https://eu.kettu.sh'] };
+  const good = fakeTransport();
+  const { calls, dialer } = dialerFixture((_origin, token) => {
+    if (token === 'stale-tok') return new HostClosedError('unauthorized');
+    return good;
+  });
+  const refusals = [];
+  const joined = await dialAccountHost(host, dialer, {
+    timeout: 500, stagger: 20,
+    async getRelayToken(refused) {
+      refusals.push(refused);
+      return refused === '' ? 'stale-tok' : 'fresh-tok';
+    },
+  });
+  assert.equal(joined.transport, good);
+  assert.deepEqual(refusals, ['', 'stale-tok']);
+  assert.equal(calls.some((c) => c.token === 'fresh-tok'), true);
+
+  const { dialer: alwaysUnauth } = dialerFixture(() => new HostClosedError('unauthorized'));
+  await assert.rejects(
+    dialAccountHost(host, alwaysUnauth, {
+      timeout: 200, stagger: 10,
+      async getRelayToken(refused) { return refused === '' ? 'stale-tok' : 'stale-tok'; },
+    }),
+    (error) => error instanceof AccountPairingUnreached && error.failure === 'signed_out',
+  );
+});
+
+test('HostConnection refreshes official 4401 once, isolates own 4401/4403 and drain, and avoids dialed race', async () => {
+  const { HostConnection, host, deviceKey } = await connectionFixture();
+  const cnOrigin = 'https://47.77.214.74:34945';
+  const cnPin = encodeBase64Url(new Uint8Array(32).fill(5));
+  const ownOrigin = 'https://own.example:7443';
+  const ownPin = encodeBase64Url(new Uint8Array(32).fill(6));
+
+  // 1) Official 4401 triggers one fetchToken(refused) refresh; dial-time pin drop still reports onRelayAttempted.
+  let pinKnown = true;
+  const attempts = [];
+  const tokenCalls = [];
+  const dialLog = [];
+  const officialConn = new HostConnection({
+    async dialDirect() { throw new Error('no direct'); },
+    async dialRelay(origin, _id, token) {
+      dialLog.push({ origin, token });
+      if (origin === cnOrigin && token === 'tok-1') {
+        // Simulate a concurrent list refresh dropping the pin while dialing.
+        pinKnown = false;
+        throw new Error('connect timeout');
+      }
+      if (origin === MAIN && token === 'tok-1') {
+        throw new HostClosedError('unauthorized');
+      }
+      throw new HostClosedError('offline');
+    },
+  }, {
+    appVersion: '1', osVersion: 'HarmonyOS', device: { name: 'Phone', model: 'test' },
+    isOfficialRelayAllowed: () => true,
+    getRelayPin: origin => origin === cnOrigin && pinKnown ? cnPin : null,
+    prepareRelayToken: async refused => {
+      tokenCalls.push(refused ?? '');
+      return refused === 'tok-1' ? 'tok-2' : 'tok-1';
+    },
+    resolveRelayTargets: () => [
+      { origin: cnOrigin, pin: cnPin, sendsToken: true },
+      { origin: MAIN, pin: null, sendsToken: true },
+    ],
+    onRelayAttempted: (origin, outcome) => attempts.push([origin, outcome]),
+  }, { onReceive() {}, onDisconnect() {}, onVerificationCode() {} });
+  await assert.rejects(officialConn.connect(host, deviceKey), err => err instanceof HostClosedError && err.reason === 'offline');
+  assert.deepEqual(tokenCalls, ['', 'tok-1']);
+  assert.equal(dialLog.some(d => d.origin === MAIN && d.token === 'tok-2'), true);
+  // Even though pinKnown flipped false mid-dial, target.sendsToken preserved the official attempt report.
+  assert.equal(attempts.some(([origin, outcome]) => origin === cnOrigin && outcome === 'unreachable'), true);
+
+  // 2) Own-relay 4401/4403 never triggers token refresh and never masks official offline; own drain reports official=false.
+  const ownTokenCalls = [];
+  const drains = [];
+  const dualHost = { ...host, relay: { id: HOST_RELAY_ID, urls: [MAIN], own: { url: ownOrigin, pin: ownPin } } };
+  const mixedConn = new HostConnection({
+    async dialDirect() { throw new Error('no direct'); },
+    async dialRelay(origin, _id, _token, onDrain) {
+      onDrain?.(origin);
+      if (origin === ownOrigin) throw new HostClosedError('unauthorized');
+      throw new HostClosedError('offline');
+    },
+  }, {
+    appVersion: '1', osVersion: 'HarmonyOS', device: { name: 'Phone', model: 'test' },
+    isOfficialRelayAllowed: () => true,
+    prepareRelayToken: async refused => {
+      ownTokenCalls.push(refused ?? '');
+      return 'tok-official';
+    },
+    resolveRelayTargets: () => [
+      { origin: ownOrigin, pin: ownPin, sendsToken: false },
+      { origin: MAIN, pin: null, sendsToken: true },
+    ],
+    onRelayDrain: (origin, official) => drains.push([origin, official]),
+  }, { onReceive() {}, onDisconnect() {}, onVerificationCode() {} });
+  await assert.rejects(mixedConn.connect(dualHost, deviceKey), err => err instanceof HostClosedError && err.reason === 'offline');
+  assert.deepEqual(ownTokenCalls, ['']);
+  assert.deepEqual(drains, [[ownOrigin, false], [MAIN, true]]);
+});
+
+test('RegionListCache parses and serializes bounded forwardedSigned entries while staying backwards-compatible', () => {
+  const mk = i => ({ key: 'r1', payload: `payload_${i}`, signature: `sig_${i}` });
+  const legacy = parseRegionCache(JSON.stringify({ version: 1, signed: mk(0), etag: '"e0"', serial: 2 }));
+  assert.equal(legacy.serial, 2);
+  assert.equal(legacy.forwardedSigned, undefined);
+
+  const many = Array.from({ length: MAX_FORWARDED_SIGNED_LISTS + 3 }, (_, i) => mk(i + 1));
+  const encoded = serializeRegionCache({
+    version: 1,
+    signed: mk(0),
+    etag: null,
+    serial: 5,
+    forwardedSigned: many,
+  });
+  const parsed = parseRegionCache(encoded);
+  assert.ok(parsed !== null);
+  assert.equal(parsed.serial, 5);
+  assert.equal(parsed.forwardedSigned.length, MAX_FORWARDED_SIGNED_LISTS);
+  // Keeps the newest MAX_FORWARDED_SIGNED_LISTS entries.
+  assert.equal(parsed.forwardedSigned[0].payload, 'payload_4');
+  assert.equal(parsed.forwardedSigned.at(-1).payload, `payload_${MAX_FORWARDED_SIGNED_LISTS + 3}`);
+  // Non-array forwardedSigned is rejected.
+  assert.equal(parseRegionCache(JSON.stringify({ version: 1, signed: null, etag: null, serial: 1, forwardedSigned: 'bad' })), null);
 });

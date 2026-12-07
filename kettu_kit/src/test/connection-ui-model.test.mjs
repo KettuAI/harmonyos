@@ -233,14 +233,46 @@ test('per-host dual-relay capabilities, route preference UI state, and route dis
 
   // Polluted relayRegion carrying an IP literal must never leak.
   const sanitizedFallback = formatHostRouteDisplay(
-    { ...baseHost, relayOrigin: 'https://47.77.214.74:34945', relayRegion: '47.77.214.74:34945' },
+    { ...baseHost, relayOrigin: 'https://47.77.214.74:34945', relayRegion: '47.77.214.74:34945', relayIsOwn: false },
     officialRows,
     ownRows,
     officialOnlyCaps,
     routeCopyEn,
   );
+  assert.equal(sanitizedFallback.kind, 'official');
   assert.equal(sanitizedFallback.badge, 'Official relay');
   assert.equal(sanitizedFallback.badge.includes('47.77'), false);
+
+  // Connection-layer relayIsOwn === false overrides even a matching global ownRows entry so official bare-IP nodes are never misclassified.
+  const sharedIpOwnRows = [regionRow('other-own', { origin: 'https://47.77.214.74:34945', name: '47.77.214.74', state: 'own', rtt: 5 })];
+  const bareIpOfficial = formatHostRouteDisplay(
+    { ...baseHost, relayOrigin: 'https://47.77.214.74:34945', relayIsOwn: false, relayPreference: 'own', relayRegion: 'Shanghai' },
+    officialRows,
+    sharedIpOwnRows,
+    dualCaps,
+    routeCopyEn,
+  );
+  assert.equal(bareIpOfficial.kind, 'official');
+  assert.equal(bareIpOfficial.badge, 'Official · Shanghai');
+
+  // Unknown but confirmed official bare-IP in-use origin receives a leak-free placeholder in officialRegionsForPicker,
+  // while own bare-IP origins marked state === 'own' remain excluded.
+  const pickedWithBareIp = officialRegionsForPicker(
+    [
+      ...officialRows,
+      regionRow('own-ip', { origin: 'https://198.51.100.8:7443', name: '198.51.100.8', state: 'own', rtt: 4 }),
+    ],
+    ['https://47.77.214.74:34945', 'https://198.51.100.8:7443'],
+    'Main relay',
+    'Official relay',
+  );
+  const ipPlaceholder = pickedWithBareIp.find((r) => r.origin === 'https://47.77.214.74:34945');
+  assert.ok(ipPlaceholder);
+  assert.equal(ipPlaceholder.name, 'Official relay');
+  assert.equal(ipPlaceholder.pinned, true);
+  assert.equal(isRawOfficialEndpoint(ipPlaceholder.name), false);
+  assert.equal(isRawOfficialEndpoint(ipPlaceholder.id), false);
+  assert.equal(pickedWithBareIp.some((r) => r.origin === 'https://198.51.100.8:7443'), false);
 });
 
 test('parseRemoteStatus and parseHostRemoteSettings sanitize official regions and decode device state', () => {

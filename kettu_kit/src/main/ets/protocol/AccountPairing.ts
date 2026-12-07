@@ -258,6 +258,7 @@ export class AccountPairing {
           id: this.host.publicKey, hostKey: this.host.publicKey, name: this.host.name,
           platform: this.host.platform, version: '', route: 'relay', addresses: [],
           relay: { id: this.host.relayId, urls: officialUrls }, lastRelay: opened.origin,
+          lastRelayOwn: false,
         };
         return this.added(parseHostWelcome(message.value, endpoint));
       }
@@ -492,25 +493,31 @@ export async function dialAccountHost(
     if (result.kind === 'forbidden') {
       throw new AccountPairingUnreached('wrong_account');
     }
+    if (result.kind === 'unauthorized') {
+      throw new AccountPairingUnreached('signed_out');
+    }
     if (result.kind === 'offline') {
       throw new AccountPairingUnreached('host_offline');
     }
     throw new AccountPairingUnreached('unreachable');
   };
+  let firstFailure: AccountPairingFailure;
   try {
     return await attempt(token);
   } catch (error) {
-    if (!(error instanceof AccountPairingUnreached) || error.failure !== 'wrong_account') {
+    if (!(error instanceof AccountPairingUnreached) ||
+      (error.failure !== 'wrong_account' && error.failure !== 'signed_out')) {
       throw error;
     }
+    firstFailure = error.failure;
   }
-  // Every relay refused the token: one retry with a fresh one, as the hosts allow.
+  // Every relay refused the token (4401 unauthorized or 4403 forbidden): one retry with a fresh one.
   const fresh = await getToken(token);
   if (fresh === null) {
     throw new AccountPairingUnreached('signed_out');
   }
   if (fresh === token) {
-    throw new AccountPairingUnreached('wrong_account');
+    throw new AccountPairingUnreached(firstFailure);
   }
   return attempt(fresh);
 }
