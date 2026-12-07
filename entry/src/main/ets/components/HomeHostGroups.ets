@@ -96,6 +96,8 @@ export struct HomeProjectsSectionBar {
   @Prop several: boolean = false;
   @Prop grouped: boolean = false;
   @Prop editing: boolean = false;
+  /** 当前首页 Bots 区块展示开关状态（结合显式偏好与当前是否有 Bot 解析）。 */
+  @Prop showBots: boolean = false;
   @Prop hiddenEmptyCount: number = 0;
   @Prop allCollapsed: boolean = false;
   @Prop hasExpandableProjects: boolean = false;
@@ -107,6 +109,7 @@ export struct HomeProjectsSectionBar {
   onSelectLayout: (layout: HomeProjectLayout) => void = () => {};
   onSelectSort: (sort: HomeProjectSort) => void = () => {};
   onToggleShowEmpty: () => void = () => {};
+  onToggleShowBots: () => void = () => {};
   onToggleCollapseAll: () => void = () => {};
   onToggleCollapseAllProjects: () => void = () => {};
   onEnterEditOrder: () => void = () => {};
@@ -202,6 +205,12 @@ export struct HomeProjectsSectionBar {
           .selectIcon(true)
           .contentFontColor(this.palette.ink)
           .onClick((): void => this.onToggleShowEmpty());
+
+        MenuItem({ content: this.strings.homeShowBots })
+          .selected(this.showBots)
+          .selectIcon(true)
+          .contentFontColor(this.palette.ink)
+          .onClick((): void => this.onToggleShowBots());
 
         if (this.store.homeProjectStyle === 'tree' && this.hasExpandableProjects) {
           MenuItem({

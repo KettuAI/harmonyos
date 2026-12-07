@@ -21,6 +21,7 @@ export interface HomeDisplayStorageKeySet {
   readonly projectLayout: string;
   readonly projectSort: string;
   readonly showEmptyProjects: string;
+  readonly showBots: string;
   readonly flatProjectOrder: string;
 }
 
@@ -31,8 +32,30 @@ export const HOME_DISPLAY_STORAGE_KEYS: HomeDisplayStorageKeySet = {
   projectLayout: 'homeProjectLayout',
   projectSort: 'homeProjectSort',
   showEmptyProjects: 'homeShowEmptyProjects',
+  showBots: 'homeShowBots',
   flatProjectOrder: 'homeFlatProjectOrder',
 };
+
+/**
+ * 解析首页展示配置菜单中 `Show Bots` 开关的当前生效态（方案 A1，三端严格对齐）：
+ * - 若用户曾显式切换（`preference` 非 `null`），始终遵循用户选择；
+ * - 若未手动设置（`preference` 为 `null`），当前视野下有 Bot 时默认开启，0 个 Bot 时默认关闭。
+ */
+export function resolveHomeShowBots(preference: boolean | null, hasBots: boolean): boolean {
+  return preference !== null ? preference : hasBots;
+}
+
+/**
+ * 判定首页是否实际渲染顶部 Bots 区块：
+ * 在 `resolveHomeShowBots` 为 `true` 且当前至少存在一个 Bot 或一台在线主机可新建时渲染，否则彻底 0 占位隐藏。
+ */
+export function shouldShowHomeBotsSection(
+  preference: boolean | null,
+  hasBots: boolean,
+  hasOnlineHost: boolean,
+): boolean {
+  return resolveHomeShowBots(preference, hasBots) && (hasBots || hasOnlineHost);
+}
 
 /** 解析持久化首页项目展示模式字符串，非法值安全回退为两层项目列表。 */
 export function parseHomeProjectStyle(raw: string): HomeProjectStyle {

@@ -15,7 +15,9 @@ import {
   homeTreeProjectMeta,
   limitHomeTreeRows,
   orderProjectTreeNodes,
+  resolveHomeShowBots,
   resolveHomeTreeOpenStates,
+  shouldShowHomeBotsSection,
 } from '@kettu/kit';
 import type {
   HomeHostProjectGroup,
@@ -542,6 +544,46 @@ export struct HomeSessionsTab {
 
   private handleToggleShowEmpty(): void {
     this.store.setHomeShowEmptyProjects(!this.store.homeShowEmptyProjects);
+  }
+
+  /** 当前电脑视野下是否存在至少一个 Bot（供方案 A1 默认显隐判定）。 */
+  private hasVisibleBots(): boolean {
+    const scope = this.store.selectedHostId;
+    for (let i = 0; i < this.store.bots.length; i++) {
+      if (scope === null || this.store.bots[i].hostId === scope) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** 当前电脑视野下是否存在至少一台在线主机。 */
+  private hasOnlineScopedHost(): boolean {
+    const hosts = this.scopedHosts();
+    for (let i = 0; i < hosts.length; i++) {
+      if (this.store.isHostConnected(hosts[i].id)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** 首页展示配置菜单中 `Show Bots` 的当前勾选态。 */
+  private showBotsInMenu(): boolean {
+    return resolveHomeShowBots(this.store.homeShowBots, this.hasVisibleBots());
+  }
+
+  /** 首页是否渲染顶部 Bots 区块（隐藏时彻底 0 占位）。 */
+  private shouldShowBotsSection(): boolean {
+    return shouldShowHomeBotsSection(
+      this.store.homeShowBots,
+      this.hasVisibleBots(),
+      this.hasOnlineScopedHost(),
+    );
+  }
+
+  private handleToggleShowBots(): void {
+    this.store.setHomeShowBots(!this.showBotsInMenu());
   }
 
   private editGroups(): HostEditGroup[] {
@@ -1092,24 +1134,26 @@ export struct HomeSessionsTab {
             this.EmptyWorkspace();
           }
         } else {
-          // 顶部 Bots 横排（B3 方案）
-          ListItem() {
-            HomeBotsSection({
-              store: this.store,
-              editing: this.editingOrder,
-              several: this.isSeveral(),
-              palette: this.palette,
-              lang: this.lang(),
-              textSizeIndex: this.store.textSizeIndex,
-              isDark: this.isDark,
-              onOpenBot: (hostId: string, botId: string): void => this.onOpenBot(hostId, botId),
-              onOpenBotAction: (hostId: string, botId: string, action: 'new_chat' | 'tasks' | 'settings'): void =>
-                this.onOpenBotAction(hostId, botId, action),
-              onCreateBot: (hostId: string): void => this.onCreateBot(hostId),
-              onEditOrder: (): void => this.enterEditOrder(),
-              onSeeAllBots: (): void => this.onOpenBots(),
-            })
-              .margin({ top: 6, bottom: this.isTreeMode() ? 10 : 4 });
+          // 顶部 Bots 横排（B3 方案 + A1 显隐策略；隐藏时彻底 0 占位）
+          if (this.shouldShowBotsSection()) {
+            ListItem() {
+              HomeBotsSection({
+                store: this.store,
+                editing: this.editingOrder,
+                several: this.isSeveral(),
+                palette: this.palette,
+                lang: this.lang(),
+                textSizeIndex: this.store.textSizeIndex,
+                isDark: this.isDark,
+                onOpenBot: (hostId: string, botId: string): void => this.onOpenBot(hostId, botId),
+                onOpenBotAction: (hostId: string, botId: string, action: 'new_chat' | 'tasks' | 'settings'): void =>
+                  this.onOpenBotAction(hostId, botId, action),
+                onCreateBot: (hostId: string): void => this.onCreateBot(hostId),
+                onEditOrder: (): void => this.enterEditOrder(),
+                onSeeAllBots: (): void => this.onOpenBots(),
+              })
+                .margin({ top: 6, bottom: this.isTreeMode() ? 10 : 4 });
+            }
           }
 
           // Projects 标题栏 + 状态胶囊 + M1 原生配置菜单 / Done 按钮
@@ -1120,6 +1164,7 @@ export struct HomeSessionsTab {
               several: this.isSeveral(),
               grouped: this.isGrouped(),
               editing: this.editingOrder,
+              showBots: this.showBotsInMenu(),
               hiddenEmptyCount: this.currentSnapshot().hiddenEmptyCount,
               allCollapsed: this.allHostsCollapsed(),
               hasExpandableProjects: this.hasExpandableTreeProjects(),
@@ -1131,6 +1176,7 @@ export struct HomeSessionsTab {
               onSelectLayout: (layout: HomeProjectLayout): void => this.handleSelectLayout(layout),
               onSelectSort: (sort: HomeProjectSort): void => this.handleSelectSort(sort),
               onToggleShowEmpty: (): void => this.handleToggleShowEmpty(),
+              onToggleShowBots: (): void => this.handleToggleShowBots(),
               onToggleCollapseAll: (): void => this.toggleCollapseAll(),
               onToggleCollapseAllProjects: (): void => this.toggleCollapseAllTreeProjects(),
               onEnterEditOrder: (): void => this.enterEditOrder(),
