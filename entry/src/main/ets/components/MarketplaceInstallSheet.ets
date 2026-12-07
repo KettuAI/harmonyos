@@ -17,7 +17,6 @@ import type {
   HostSummary,
   InspectedPluginNamedItem,
   InspectedPluginPlan,
-  LiveAgent,
   MarketplaceDiscoverItem,
   MarketplaceInstallMode,
   McpConnectStart,
@@ -29,7 +28,7 @@ import { KettuIcon } from './KettuIcon';
 import { MarketItemTile, MarketRadioDot, StackedAgentMarks } from './MarketplaceTiles';
 import { TurnDots } from './TurnDots';
 import type { AppStore, HostEventUnsubscribe } from '../state/AppStore';
-import type { HostWireEvent } from '../state/LiveSessions';
+import type { HostWireEvent, LiveAgent } from '../state/LiveSessions';
 import { parseMarketWireEvent } from '../state/McpProtocol';
 import { MarketplaceStrings, marketplaceStrings } from '../theme/MarketplaceStrings';
 import { DARK_PALETTE, ThemePalette } from '../theme/Palette';
@@ -1047,7 +1046,7 @@ export struct MarketplaceInstallSheet {
 
       if (this.stage === 'loading') {
         Column({ space: 12 }) {
-          TurnDots({ dotColor: this.palette.control });
+          TurnDots({ color: this.palette.control });
           Text(this.displayTitle())
             .fontSize(scaledFont(14, this.textSizeIndex))
             .fontColor(this.palette.ink3);
@@ -1066,7 +1065,7 @@ export struct MarketplaceInstallSheet {
             tileSize: 64,
             palette: this.palette,
           });
-          TurnDots({ dotColor: this.palette.control });
+          TurnDots({ color: this.palette.control });
           Text(this.ms().installSheetWaitingTitle.replace('{host}', this.currentHostName()))
             .fontSize(scaledFont(19, this.textSizeIndex))
             .fontWeight(FontWeight.Bold)
@@ -1150,7 +1149,7 @@ export struct MarketplaceInstallSheet {
               }
             });
           }
-          TurnDots({ dotColor: this.palette.control });
+          TurnDots({ color: this.palette.control });
         }
         .width('100%')
         .padding({ left: 24, right: 24, top: 12, bottom: 20 })

@@ -726,7 +726,7 @@ export struct MarketplaceItemPage {
 
             if (this.loadingDetail) {
               Row() {
-                TurnDots({ dotColor: this.palette.control });
+                TurnDots({ color: this.palette.control });
               }
               .width('100%')
               .justifyContent(FlexAlign.Center)

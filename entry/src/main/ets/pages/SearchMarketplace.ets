@@ -1105,7 +1105,7 @@ export struct SearchMarketplace {
 
       if (this.discoverLoading && this.mergedDiscoverItems.length === 0) {
         Column({ space: 10 }) {
-          TurnDots({ dotColor: this.palette.control });
+          TurnDots({ color: this.palette.control });
         }
         .width('100%')
         .padding({ top: 64 })
@@ -1162,7 +1162,7 @@ export struct SearchMarketplace {
                   .fontColor(this.palette.ink3)
                   .layoutWeight(1);
                 if (this.remoteSearching) {
-                  TurnDots({ dotColor: this.palette.control });
+                  TurnDots({ color: this.palette.control });
                 }
               }
               .width('100%')
@@ -1274,7 +1274,7 @@ export struct SearchMarketplace {
                 if (this.discoverNext !== null) {
                   Row() {
                     if (this.discoverLoadingMore) {
-                      TurnDots({ dotColor: this.palette.control });
+                      TurnDots({ color: this.palette.control });
                     } else {
                       Button(this.ms().loadMore)
                         .type(ButtonType.Capsule)
@@ -1431,7 +1431,7 @@ export struct SearchMarketplace {
 
       if (this.installedLoading && this.installedSummary.items.length === 0) {
         Column() {
-          TurnDots({ dotColor: this.palette.control });
+          TurnDots({ color: this.palette.control });
         }
         .width('100%')
         .padding({ top: 64 })
@@ -1726,7 +1726,7 @@ export struct SearchMarketplace {
 
       if (this.publishedLoading && this.publishedResult === null) {
         Column() {
-          TurnDots({ dotColor: this.palette.control });
+          TurnDots({ color: this.palette.control });
         }
         .width('100%')
         .padding({ top: 64 })

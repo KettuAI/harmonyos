@@ -990,7 +990,7 @@ struct Index {
         onStartNewSession: (hId: string, prompt: string, projectPath?: string): void => {
           this.openNewSession(hId, projectPath, undefined, prompt);
         },
-        onOpenSignIn: (): void => this.openSettings('account'),
+        onOpenSignIn: (): void => this.openSettings('none'),
       });
     } else if (route.kind === 'mcp_server') {
       McpServerPage({
