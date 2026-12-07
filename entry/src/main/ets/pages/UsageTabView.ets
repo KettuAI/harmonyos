@@ -34,6 +34,7 @@ export struct UsageTabView {
   @State selection: UsageFilterSelection = loadUsageFilterSelection();
   onDockScroll: (delta: number, atTop: boolean) => void = () => {};
   onBusy: (busy: boolean) => void = () => {};
+  onOpenAgent: (hostId: string, agentId: string) => void = () => {};
   private scroller: Scroller = new Scroller();
   @State private accountKey: string = '';
   @State private resetKey: string = '';
@@ -287,7 +288,12 @@ export struct UsageTabView {
       onOpenUsage: (host: string, agent: string) => {
         this.selectHost(host); this.change(this.selection.range, this.selection.scope, this.selection.metric, agent);
         this.accountOpen = false;
-      }, onSpendReset: (card: UsageLimitsCard) => this.showReset(card)
+      },
+      onOpenAgent: (host: string, agent: string) => {
+        this.accountOpen = false;
+        this.onOpenAgent(host, agent);
+      },
+      onSpendReset: (card: UsageLimitsCard) => this.showReset(card)
     }).bindSheet(this.resetOpen && this.accountOpen, this.Reset, { height: SheetSize.MEDIUM, dragBar: false,
       onWillDismiss: (action: DismissSheetAction) => { if (!this.resetBusy) action.dismiss(); },
         onDisappear: () => { this.resetOpen = false; }, backgroundColor: this.palette.card });

@@ -1859,6 +1859,7 @@ struct Index {
                     refreshRequest: this.usageRefresh,
                     onBusy: (busy: boolean) => { this.usageBusy = busy; },
                     onDockScroll: (delta: number, atTop: boolean): void => this.handleDockScroll(delta, atTop),
+                    onOpenAgent: (hostId: string, agentId: string): void => this.openHostAgentDetail(hostId, agentId),
                   });
                 }
                 .width('100%')
