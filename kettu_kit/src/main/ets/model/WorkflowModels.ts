@@ -120,6 +120,7 @@ export interface WorkflowEntry {
   addedAt?: number;
   approvedAt?: number;
   changedAt?: number;
+  enabled?: boolean;
   pins: Record<string, StepPick>;
 }
 

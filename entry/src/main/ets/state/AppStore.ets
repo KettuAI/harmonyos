@@ -293,18 +293,30 @@ import {
   CommunityWorkflowDetail,
   InspectedPluginPlan,
   KeptMarketSkill,
+  MarketplaceDiscoverItem,
+  ParsedAgentOwnPlugin,
+  ParsedBuiltinSkillInfo,
   ParsedBundlePlan,
   ParsedPublishPlan,
   ParsedSkillFiles,
+  ParsedSkillTerminalRow,
+  ParsedSkillUpdateInfo,
+  ParsedVersionFile,
   computeUniqueMcpServerName,
+  parseAgentOwnPlugins,
+  parseBuiltinSkillsResult,
   parseBundlePlan,
   parseCommunityListingDetail,
   parseCommunityWorkflowDetail,
   parseInspectedPluginPlan,
   parseKeptMarketSkill,
   parseKeptMarketSkillsFromSettings,
+  parseMarketplaceCommunityDirectory,
   parsePublishPlan,
   parseSkillFilesResult,
+  parseSkillTerminalRows,
+  parseSkillUpdatesResult,
+  parseVersionFilesResult,
 } from '@kettu/kit';
 import { accountSession, accountTransport } from './AccountState';
 import {
@@ -315,6 +327,7 @@ import {
   buildAddLocalSkillParams,
   buildBundleCommitParams,
   buildCheckFolderParams,
+  buildCommunityQueryParams,
   buildDisabledBuiltinSkillsPatchParams,
   buildImportExternalSkillParams,
   buildLegacySkillsFullPatchParams,
@@ -9475,5 +9488,49 @@ export class AppStore {
 
   async fetchListingVersionFiles(hostId: string, listingId: string, version: string): Promise<Object | null> {
     return this.requestHost(hostId, 'market.versionFiles', buildVersionFilesParams(listingId, version));
+  }
+
+  async fetchParsedVersionFiles(
+    hostId: string,
+    listingId: string,
+    version: string,
+  ): Promise<ParsedVersionFile[]> {
+    const raw = await this.fetchListingVersionFiles(hostId, listingId, version);
+    return parseVersionFilesResult(raw);
+  }
+
+  async fetchBuiltinSkills(hostId: string): Promise<ParsedBuiltinSkillInfo[]> {
+    const raw = await this.requestHost(hostId, 'market.builtinSkills', null);
+    return parseBuiltinSkillsResult(raw);
+  }
+
+  async fetchParsedSkillTerminalRows(hostId: string): Promise<ParsedSkillTerminalRow[]> {
+    const raw = await this.fetchSkillTerminalRows(hostId);
+    return parseSkillTerminalRows(raw);
+  }
+
+  async toggleSkillTerminalSync(hostId: string, agentId: string, on: boolean): Promise<ParsedSkillTerminalRow[]> {
+    const raw = await this.setSkillTerminalSync(hostId, agentId, on);
+    return parseSkillTerminalRows(raw);
+  }
+
+  async checkMarketSkillUpdates(hostId: string): Promise<Record<string, ParsedSkillUpdateInfo>> {
+    const raw = await this.requestHost(hostId, 'market.checkSkillUpdates', null);
+    return parseSkillUpdatesResult(raw);
+  }
+
+  async fetchAgentOwnPlugins(hostId: string): Promise<ParsedAgentOwnPlugin[]> {
+    const raw = await this.requestHost(hostId, 'market.ownPlugins', null);
+    return parseAgentOwnPlugins(raw);
+  }
+
+  async fetchCommunityByPublisher(hostId: string, publisherHandle: string): Promise<MarketplaceDiscoverItem[]> {
+    const raw = await this.requestHost(
+      hostId,
+      'market.community',
+      buildCommunityQueryParams({ publisher: publisherHandle, refresh: true }),
+    );
+    const dir = parseMarketplaceCommunityDirectory(raw, null);
+    return dir !== null ? dir.items : [];
   }
 }

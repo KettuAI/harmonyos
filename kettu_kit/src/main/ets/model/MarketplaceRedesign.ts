@@ -1340,3 +1340,263 @@ export function filterItemsByPublisher(
   });
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// Decoders for skill terminal sync, built-in skills, external skills,
+// harness own plugins, skill updates, version files, relative call time & fix prompt
+// ---------------------------------------------------------------------------
+
+/** One agent's managed symlink sync status from `market.skillTerminal`. */
+export interface ParsedSkillTerminalRow {
+  agentId: string;
+  dir: string;
+  on: boolean;
+  syncedCount: number;
+  conflicts: string[];
+  error: string | null;
+}
+
+/** One Kettu built-in skill entry from `market.builtinSkills`. */
+export interface ParsedBuiltinSkillInfo {
+  name: string;
+  description: string;
+  enabled: boolean;
+  group: string | null;
+  disabledByGroup: boolean;
+  skillMd: string;
+  files: ParsedSkillFileEntry[];
+}
+
+/** One external skill discovered in an agent's own folder (`market.skills` -> `own`). */
+export interface ParsedExternalSkill {
+  id: string;
+  name: string;
+  description: string;
+  agentId: string;
+  path: string;
+  enabled: boolean;
+}
+
+/** One read-only harness-native plugin from `market.ownPlugins`. */
+export interface ParsedAgentOwnPlugin {
+  id: string;
+  harness: string;
+  agentId: string;
+  version: string | null;
+  scope: string;
+  enabled: boolean;
+  projectPath: string | null;
+}
+
+/** Upstream update status for one installed skill (`market.checkSkillUpdates`). */
+export interface ParsedSkillUpdateInfo {
+  id: string;
+  current: string | null;
+  latest: string | null;
+  hasUpdate: boolean;
+  error: string | null;
+}
+
+/** One file entry returned by `market.versionFiles`. */
+export interface ParsedVersionFile {
+  path: string;
+  size: number;
+}
+
+/** Decodes `market.skillTerminal` / `market.setSkillTerminal` response rows. */
+export function parseSkillTerminalRows(raw: Object | null | undefined): ParsedSkillTerminalRow[] {
+  const list = Array.isArray(raw) ? raw : arrOf(recOf(raw)?.['rows']);
+  const out: ParsedSkillTerminalRow[] = [];
+  for (let i = 0; i < list.length; i++) {
+    const r = recOf(list[i]);
+    if (r === null) continue;
+    const agentId = strOf(r['agentId']);
+    if (agentId.length === 0) continue;
+    out.push({
+      agentId,
+      dir: strOf(r['dir']),
+      on: r['on'] === true,
+      syncedCount: Math.max(0, Math.round(numOf(r['syncedCount']) ?? 0)),
+      conflicts: strListOf(r['conflicts']),
+      error: optStrOf(r['error']),
+    });
+  }
+  return out;
+}
+
+/** Decodes `market.builtinSkills` response. */
+export function parseBuiltinSkillsResult(raw: Object | null | undefined): ParsedBuiltinSkillInfo[] {
+  const rec = recOf(raw);
+  const list = rec !== null ? arrOf(rec['skills']) : arrOf(raw);
+  const out: ParsedBuiltinSkillInfo[] = [];
+  for (let i = 0; i < list.length; i++) {
+    const it = recOf(list[i]);
+    if (it === null) continue;
+    const name = strOf(it['name']);
+    if (name.length === 0) continue;
+    const files: ParsedSkillFileEntry[] = [];
+    const rawFiles = arrOf(it['files']);
+    for (let f = 0; f < rawFiles.length; f++) {
+      const fe = recOf(rawFiles[f]);
+      if (fe === null) continue;
+      const p = strOf(fe['path']);
+      if (p.length > 0) {
+        files.push({ path: p, size: Math.max(0, Math.round(numOf(fe['size']) ?? 0)) });
+      }
+    }
+    out.push({
+      name,
+      description: strOf(it['description']),
+      enabled: it['enabled'] !== false,
+      group: optStrOf(it['group']),
+      disabledByGroup: it['disabledByGroup'] === true,
+      skillMd: typeof it['skillMd'] === 'string' ? (it['skillMd'] as string) : '',
+      files,
+    });
+  }
+  return out;
+}
+
+/** Extracts external agent-owned skills from a `market.skills` response, skipping already-kept names. */
+export function parseExternalSkillsFromMarketSkills(
+  raw: Object | null | undefined,
+  keptNames: ReadonlyArray<string> = [],
+): ParsedExternalSkill[] {
+  const rec = recOf(raw);
+  if (rec === null) return [];
+  const kept = new Set<string>();
+  for (let i = 0; i < keptNames.length; i++) {
+    kept.add(keptNames[i].trim().toLowerCase());
+  }
+  const own = arrOf(rec['own']);
+  const seen = new Set<string>();
+  const out: ParsedExternalSkill[] = [];
+  for (let i = 0; i < own.length; i++) {
+    const o = recOf(own[i]);
+    if (o === null) continue;
+    const name = strOf(o['name']);
+    const path = strOf(o['path']);
+    if (name.length === 0 || path.length === 0) continue;
+    if (kept.has(name.toLowerCase())) continue;
+    const key = `${name.toLowerCase()}@${path.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      id: key,
+      name,
+      description: strOf(o['description']),
+      agentId: strOf(o['agentId']),
+      path,
+      enabled: o['enabled'] !== false,
+    });
+  }
+  return out;
+}
+
+/** Decodes `market.ownPlugins` response into read-only harness plugin rows. */
+export function parseAgentOwnPlugins(raw: Object | null | undefined): ParsedAgentOwnPlugin[] {
+  const rec = recOf(raw);
+  if (rec === null) return [];
+  const list = arrOf(rec['plugins']);
+  const out: ParsedAgentOwnPlugin[] = [];
+  for (let i = 0; i < list.length; i++) {
+    const p = recOf(list[i]);
+    if (p === null) continue;
+    const id = strOf(p['id']);
+    if (id.length === 0) continue;
+    out.push({
+      id,
+      harness: strOf(p['harness']) || 'agent',
+      agentId: strOf(p['agentId']),
+      version: optStrOf(p['version']),
+      scope: strOf(p['scope']) || 'user',
+      enabled: p['enabled'] !== false,
+      projectPath: optStrOf(p['projectPath']),
+    });
+  }
+  return out;
+}
+
+/** Decodes `market.checkSkillUpdates` response into a map by skill id. */
+export function parseSkillUpdatesResult(raw: Object | null | undefined): Record<string, ParsedSkillUpdateInfo> {
+  const out: Record<string, ParsedSkillUpdateInfo> = {};
+  const rec = recOf(raw);
+  const map = rec !== null ? recOf(rec['updates']) : null;
+  if (map === null) return out;
+  const keys = Object.keys(map);
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    const entry = recOf(map[k]);
+    if (entry === null) continue;
+    const id = strOf(entry['id']) || k;
+    out[id] = {
+      id,
+      current: optStrOf(entry['current']),
+      latest: optStrOf(entry['latest']),
+      hasUpdate: entry['hasUpdate'] === true,
+      error: optStrOf(entry['error']),
+    };
+  }
+  return out;
+}
+
+/** Decodes `market.versionFiles` response into file rows. */
+export function parseVersionFilesResult(raw: Object | null | undefined): ParsedVersionFile[] {
+  const rec = recOf(raw);
+  if (rec === null) return [];
+  const list = arrOf(rec['files']);
+  const out: ParsedVersionFile[] = [];
+  for (let i = 0; i < list.length; i++) {
+    const f = recOf(list[i]);
+    if (f === null) continue;
+    const path = strOf(f['path']) || strOf(f['name']);
+    if (path.length === 0) continue;
+    out.push({
+      path,
+      size: Math.max(0, Math.round(numOf(f['size']) ?? numOf(f['bytes']) ?? 0)),
+    });
+  }
+  return out;
+}
+
+/** Formats a compact relative timestamp for an MCP server's latest recorded call. */
+export function formatRelativeMcpCallTime(timestampMs: number, nowMs: number, language: string): string {
+  const zh = language.toLowerCase().startsWith('zh');
+  const diffSec = Math.max(0, Math.floor((nowMs - timestampMs) / 1000));
+  if (diffSec < 60) return zh ? '刚刚' : 'just now';
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return zh ? `${mins} 分钟前` : `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return zh ? `${hrs} 小时前` : `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  return zh ? `${days} 天前` : `${days}d ago`;
+}
+
+/** Builds a clear pre-filled session prompt for "Fix in a session" on a rejected listing. */
+export function buildFixListingPrompt(
+  name: string,
+  reason: string | null,
+  originPath: string | null,
+  language: string,
+): string {
+  const zh = language.toLowerCase().startsWith('zh');
+  const lines: string[] = [];
+  if (zh) {
+    lines.push(`请帮我修复 Marketplace 条目「${name}」的审核问题，并准备好重新发布。`);
+    if (originPath !== null && originPath.length > 0) {
+      lines.push(`本地文件夹路径：${originPath}`);
+    }
+    if (reason !== null && reason.length > 0) {
+      lines.push(`审核拒绝原因：${reason}`);
+    }
+  } else {
+    lines.push(`Help me fix the Marketplace review issue for "${name}" and prepare it to republish.`);
+    if (originPath !== null && originPath.length > 0) {
+      lines.push(`Folder path: ${originPath}`);
+    }
+    if (reason !== null && reason.length > 0) {
+      lines.push(`Review feedback: ${reason}`);
+    }
+  }
+  return lines.join('\n');
+}

@@ -21,12 +21,20 @@ import {
   parseCommunityListingDetail,
   parseCommunityWorkflowDetail,
   parseDiscoverMcpInputs,
+  parseExternalSkillsFromMarketSkills,
   parseInspectedPluginPlan,
   parseKeptMarketSkillsFromSettings,
   parseMarketplaceMcpCatalog,
   parseMarketplacePublished,
   parsePublishPlan,
   parseSkillFilesResult,
+  parseSkillTerminalRows,
+  parseSkillUpdatesResult,
+  parseVersionFilesResult,
+  parseAgentOwnPlugins,
+  parseBuiltinSkillsResult,
+  buildFixListingPrompt,
+  formatRelativeMcpCallTime,
   resolveDiscoverTrustSignal,
 } from '../main/ets/index.ts';
 
@@ -408,4 +416,61 @@ test('MarketplaceProtocol builders match Kettu origin/dev host RPC parameter nam
     notes: 'Initial',
     handle: 'alice',
   });
+});
+
+test('Marketplace decoders parse skill terminal, built-in skills, external skills, own plugins, updates, version files, and helpers', () => {
+  const termRows = parseSkillTerminalRows([
+    { agentId: 'claude-code', dir: '/Users/dev/.claude/skills', on: true, syncedCount: 4, conflicts: ['custom'], error: null },
+  ]);
+  assert.equal(termRows.length, 1);
+  assert.equal(termRows[0].syncedCount, 4);
+  assert.deepEqual(termRows[0].conflicts, ['custom']);
+
+  const builtins = parseBuiltinSkillsResult({
+    skills: [
+      { name: 'kettu-artifacts', description: 'Create artifacts', enabled: true, group: 'artifacts', disabledByGroup: false, skillMd: '# Artifacts', files: [{ path: 'SKILL.md', size: 120 }] },
+    ],
+  });
+  assert.equal(builtins.length, 1);
+  assert.equal(builtins[0].group, 'artifacts');
+  assert.equal(builtins[0].files.length, 1);
+
+  const extSkills = parseExternalSkillsFromMarketSkills(
+    {
+      own: [
+        { name: 'kept-one', path: '/a', agentId: 'codex', description: 'Already kept' },
+        { name: 'fresh-one', path: '/b', agentId: 'claude-code', description: 'New external skill' },
+      ],
+    },
+    ['kept-one'],
+  );
+  assert.equal(extSkills.length, 1);
+  assert.equal(extSkills[0].name, 'fresh-one');
+
+  const ownPlugins = parseAgentOwnPlugins({
+    plugins: [{ id: 'review@official', harness: 'claude-code', agentId: 'claude-code', version: '1.0.0', scope: 'user', enabled: true, projectPath: null }],
+  });
+  assert.equal(ownPlugins.length, 1);
+  assert.equal(ownPlugins[0].harness, 'claude-code');
+
+  const updates = parseSkillUpdatesResult({
+    updates: { s1: { id: 's1', current: '1.0.0', latest: '1.1.0', hasUpdate: true } },
+  });
+  assert.equal(updates.s1.hasUpdate, true);
+  assert.equal(updates.s1.latest, '1.1.0');
+
+  const files = parseVersionFilesResult({
+    files: [{ path: 'SKILL.md', size: 320 }, { path: 'manifest.json', bytes: 180 }],
+  });
+  assert.equal(files.length, 2);
+  assert.equal(files[1].size, 180);
+
+  const now = 1_700_000_000_000;
+  assert.equal(formatRelativeMcpCallTime(now - 5 * 60 * 1000, now, 'en'), '5m ago');
+  assert.equal(formatRelativeMcpCallTime(now - 2 * 3600 * 1000, now, 'zh-CN'), '2 小时前');
+
+  const promptEn = buildFixListingPrompt('My Skill', 'Missing license', '/tmp/my-skill', 'en');
+  assert.ok(promptEn.includes('My Skill'));
+  assert.ok(promptEn.includes('Missing license'));
+  assert.ok(promptEn.includes('/tmp/my-skill'));
 });
