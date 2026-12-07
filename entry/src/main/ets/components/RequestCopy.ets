@@ -2,7 +2,11 @@
 // used by RequestBar, RequestSheet, and waiting project rows.
 
 import {
+  extractPermissionCommand,
   extractPlanSteps,
+  extractPlanTitle,
+  extractQuestionPrompt,
+  isDestructivePermission,
   mcpChangeTurnsOn,
   permissionSubject,
   projectMcpIsWhole,
@@ -216,6 +220,10 @@ export function needItemSummary(
     }
     return ps.waitingForYou;
   }
+  if (item.request !== undefined) {
+    const direct = openRequestHeadline(item.request, item.folder, item.hostName, lang);
+    if (direct.length > 0) return direct;
+  }
   if (item.kind === 'routine_run') {
     if (askState !== undefined && askState.requests.length > 0) {
       const first = openRequestHeadline(askState.requests[0], item.folder, item.hostName, lang);
@@ -240,4 +248,116 @@ export function needItemSummary(
     return lang === 'zh-CN' ? '有个问题需要你回答' : 'Has a question for you';
   }
   return ps.waitingForYou;
+}
+
+export interface InboxRequestRowTitle {
+  text: string;
+  mono: boolean;
+}
+
+export interface InboxRequestKindInfo {
+  label: string;
+  destructive: boolean;
+}
+
+/** Primary one-line title for an Overview Inbox waiting-request row. */
+export function inboxRequestRowTitle(
+  item: NeedItem,
+  askState: PendingSessionAskState | undefined,
+  taskView: TaskViewSummary | undefined,
+  lang: AppLanguage,
+): InboxRequestRowTitle {
+  const req = item.request;
+  if (req !== undefined) {
+    if (req.kind === 'permission' && req.entry?.permission !== undefined) {
+      const cmd = extractPermissionCommand(req.entry.permission, item.folder);
+      if (cmd.length > 0) {
+        return { text: cmd, mono: true };
+      }
+    }
+    if (req.kind === 'questions') {
+      const prompt = extractQuestionPrompt(req.entry);
+      if (prompt.length > 0) {
+        return { text: prompt, mono: false };
+      }
+    }
+    if (req.kind === 'plan' && req.entry?.permission !== undefined) {
+      const planTitle = extractPlanTitle(req.entry.permission.plan?.markdown, req.entry.permission.title);
+      if (planTitle.length > 0) {
+        return { text: planTitle, mono: false };
+      }
+    }
+    const headline = openRequestHeadline(req, item.folder, item.hostName, lang);
+    if (headline.length > 0) {
+      return { text: headline, mono: false };
+    }
+  }
+  return { text: needItemSummary(item, askState, taskView, lang), mono: false };
+}
+
+/** Localized kind label for an Overview Inbox waiting-request row's second line. */
+export function inboxRequestKindInfo(item: NeedItem, lang: AppLanguage): InboxRequestKindInfo {
+  const s = requestStrings(lang);
+  if (item.kind === 'task') {
+    return { label: s.kindWorkflow, destructive: false };
+  }
+  const req = item.request;
+  if (req === undefined) {
+    if (item.session?.needsYouReason === 'plan_approval') {
+      return { label: s.kindPlan, destructive: false };
+    }
+    if (item.session?.needsYouReason === 'awaiting_question') {
+      return { label: s.kindQuestion, destructive: false };
+    }
+    return { label: s.kindRequest, destructive: false };
+  }
+  switch (req.kind) {
+    case 'permission': {
+      const perm = req.entry?.permission;
+      const destructive = perm !== undefined && isDestructivePermission(perm);
+      return {
+        label: destructive ? `${s.kindPermission} · ${s.destructive}` : s.kindPermission,
+        destructive,
+      };
+    }
+    case 'questions':
+      return { label: s.kindQuestion, destructive: false };
+    case 'plan':
+      return { label: s.kindPlan, destructive: false };
+    case 'mcp_ask':
+    case 'project_mcp':
+    case 'mcp_change':
+      return { label: s.kindMcp, destructive: false };
+    case 'device':
+      return { label: s.kindDevice, destructive: false };
+    case 'surface':
+      return { label: s.kindSurface, destructive: false };
+    case 'settings':
+      return { label: s.kindSettings, destructive: false };
+    case 'memory':
+      return { label: s.kindMemory, destructive: false };
+    case 'control':
+      return { label: s.kindControl, destructive: false };
+    case 'ssh_access':
+    case 'ssh_exec':
+    case 'ssh_rollout':
+      return { label: s.kindSsh, destructive: false };
+    case 'bot_change':
+    case 'bot_target_access':
+    case 'bot_ssh_access':
+    case 'bot_channel_reply':
+    case 'bot_work_request':
+    case 'bot_delivery':
+      return { label: s.kindBot, destructive: false };
+    case 'routine_change':
+      return { label: s.kindRoutine, destructive: false };
+    case 'publish':
+      return { label: s.kindPublish, destructive: false };
+    case 'report':
+      return { label: s.kindReport, destructive: false };
+    case 'suggestion':
+      return { label: s.kindWorkflow, destructive: false };
+    default:
+      return { label: s.kindRequest, destructive: false };
+  }
 }

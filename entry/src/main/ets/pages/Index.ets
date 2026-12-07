@@ -337,7 +337,7 @@ struct Index {
       return true;
     }
     if (this.store.requestSheetOpen) {
-      this.store.requestSheetOpen = false;
+      this.store.closeRequestSheet();
       return true;
     }
     if (this.store.frontPairingRequest !== null && !this.store.pairingRequestDismissed) {
@@ -1661,8 +1661,12 @@ struct Index {
             lang: this.strings().language,
             textSizeIndex: this.store.textSizeIndex,
             isDark: this.isDark(),
-            onDismiss: (): void => { this.store.requestSheetOpen = false; },
+            initialItemId: this.store.requestSheetStartId,
+            scopeHostId: this.store.requestSheetScopeHostId,
+            inboxFilter: this.store.requestSheetFilter,
+            onDismiss: (): void => { this.store.closeRequestSheet(); },
             onOpenItem: (item: NeedItem): void => this.openNeedItem(item),
+            onOpenSession: (fullSessionId: string): void => this.openSessionWithExternalPlan(fullSessionId),
           });
         }
 
@@ -1901,7 +1905,7 @@ struct Index {
               textSizeIndex: this.store.textSizeIndex,
               isDark: this.isDark(),
               onOpenSheet: (): void => {
-                this.store.requestSheetOpen = true;
+                this.store.openRequestSheet();
               },
             });
           }
@@ -1920,6 +1924,7 @@ struct Index {
           accountInitial: this.accountInitial(),
           accountAvatarUrl: this.accountAvatarUrl(),
           overviewCount: this.store.globalNeedItems().length,
+          overviewReadyCount: this.store.overviewReadyCount(),
           usageBusy: this.usageRefreshing(),
           topInset: 0,
           palette: this.palette(),
