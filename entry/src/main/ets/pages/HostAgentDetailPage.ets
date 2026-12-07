@@ -6,6 +6,8 @@
 // - Claude extended thinking & Auto-compact settings when supported
 // - Install / Update / Reinstall / Uninstall / Task Log sheet / Remove custom agent
 
+import { pasteboard } from '@kit.BasicServicesKit';
+import { vibrator } from '@kit.SensorServiceKit';
 import { AGENT_DOT_COLORS, COMPACT_PRESETS } from '@kettu/kit';
 import type {
   AgentDotColor,
@@ -48,6 +50,9 @@ export struct HostAgentDetailPage {
   @State claudeSettings: ClaudeSettings | null = null;
   @State autoCompact: AutoCompactSettings | null = null;
   @State busy: boolean = false;
+  // 邮箱复制完成态与状态重置定时器
+  @State emailCopied: boolean = false;
+  private emailCopyTimer: number = -1;
 
   aboutToAppear(): void {
     const a = this.agent();
@@ -66,6 +71,49 @@ export struct HostAgentDetailPage {
           if (ac !== undefined) this.autoCompact = ac;
         }).catch((): void => {});
       }
+    }
+  }
+
+  aboutToDisappear(): void {
+    if (this.emailCopyTimer !== -1) {
+      clearTimeout(this.emailCopyTimer);
+      this.emailCopyTimer = -1;
+    }
+  }
+
+  // 返回去除首尾空白后的账号邮箱，无值时返回空串
+  private accountEmail(): string {
+    return (this.agent()?.account?.email ?? '').trim();
+  }
+
+  // 复制账号邮箱到系统剪贴板，并触发图标切换、轻触震动与 Toast 反馈
+  private copyAccountEmail(email: string): void {
+    const trimmed = email.trim();
+    if (trimmed.length === 0) return;
+    try {
+      const board = pasteboard.getSystemPasteboard();
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, trimmed);
+      void board.setData(data).then((): void => {
+        this.emailCopied = true;
+        if (this.emailCopyTimer !== -1) {
+          clearTimeout(this.emailCopyTimer);
+        }
+        this.emailCopyTimer = setTimeout((): void => {
+          this.emailCopied = false;
+          this.emailCopyTimer = -1;
+        }, 1500);
+        try {
+          vibrator.startVibration(
+            { type: 'preset', effectId: 'haptic.effect.soft', count: 1 },
+            { id: 0, usage: 'touch' },
+          ).catch((): void => {});
+        } catch {
+          // 模拟器或无线性马达设备跳过震动反馈
+        }
+        showAppToast(hostAdminStrings(this.strings.language).copied, '', undefined, 'copy');
+      }).catch((): void => {});
+    } catch {
+      // 剪贴板不可用时静默忽略
     }
   }
 
@@ -254,7 +302,7 @@ export struct HostAgentDetailPage {
                   Row() {
                     Column({ space: 2 }) {
                       Text(this.agent()!.account?.signedIn
-                        ? (this.agent()!.account?.email ?? this.agent()!.account?.label ?? hostAdminStrings(this.strings.language).agentSignedIn)
+                        ? (this.agent()!.account?.label ?? hostAdminStrings(this.strings.language).agentSignedIn)
                         : hostAdminStrings(this.strings.language).agentNotSignedIn)
                         .fontSize(scaledFont(14.5, this.store.textSizeIndex)).fontColor(this.palette.ink);
                       if (this.agent()!.account?.plan !== undefined) {
@@ -268,6 +316,42 @@ export struct HostAgentDetailPage {
                       .fontColor(this.palette.control).backgroundColor(this.palette.controlTint)
                       .onClick((): void => { void this.store.refreshHostAgentAccount(this.hostId, this.agentId); });
                   }.width('100%');
+
+                  // 账号邮箱行：点击整行复制到剪贴板并切换完成态图标
+                  if (this.accountEmail().length > 0) {
+                    Divider().color(this.palette.lineSubtle);
+                    Row({ space: 10 }) {
+                      Text(hostAdminStrings(this.strings.language).agentEmail)
+                        .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+                        .fontColor(this.palette.ink);
+                      Row({ space: 6 }) {
+                        Text(this.accountEmail())
+                          .fontSize(scaledFont(14, this.store.textSizeIndex))
+                          .fontColor(this.palette.ink2)
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          .textAlign(TextAlign.End)
+                          .layoutWeight(1);
+                        KettuIcon({
+                          icon: this.emailCopied ? 'check' : 'copy',
+                          iconSize: 14,
+                          tint: this.emailCopied ? this.palette.success : this.palette.ink3,
+                        });
+                      }
+                      .alignItems(VerticalAlign.Center)
+                      .layoutWeight(1);
+                    }
+                    .width('100%')
+                    .padding({ top: 6, bottom: 6, left: 4, right: 4 })
+                    .borderRadius(8)
+                    .stateStyles({
+                      pressed: { .backgroundColor(this.palette.hover) },
+                      normal: { .backgroundColor(Color.Transparent) },
+                    })
+                    .onClick((): void => {
+                      this.copyAccountEmail(this.accountEmail());
+                    });
+                  }
 
                   if (this.agent()!.account?.signedIn && this.agent()!.supportsLogout) {
                     Button(hostAdminStrings(this.strings.language).agentSignOut)

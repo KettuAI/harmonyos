@@ -272,6 +272,7 @@ export interface HostAdminStrings {
   agentColorLabel: string;
   agentRenameAction: string;
   agentAccountSection: string;
+  agentEmail: string;
   agentSignedIn: string;
   agentNotSignedIn: string;
   agentSignOut: string;
@@ -683,6 +684,7 @@ const EN: HostAdminStrings = {
   agentColorLabel: 'Badge color',
   agentRenameAction: 'Display name',
   agentAccountSection: 'Account',
+  agentEmail: 'Email',
   agentSignedIn: 'Signed in',
   agentNotSignedIn: 'Not signed in',
   agentSignOut: 'Sign out',
@@ -1092,6 +1094,7 @@ const ZH: HostAdminStrings = {
   agentColorLabel: '标识颜色',
   agentRenameAction: '显示名称',
   agentAccountSection: '账号',
+  agentEmail: '邮箱',
   agentSignedIn: '已登录',
   agentNotSignedIn: '未登录',
   agentSignOut: '退出登录',
