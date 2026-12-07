@@ -708,8 +708,12 @@ export struct McpServerPage {
     return this.palette.successTint;
   }
 
+  private totalToolCount(): number {
+    return this.insight !== null ? this.insight.tools.length : 0;
+  }
+
   private summaryTools(): McpToolInfo[] {
-    const all = this.insight?.tools ?? [];
+    const all = this.insight !== null ? this.insight.tools : [];
     if (this.showAllTools || all.length <= 6) return all;
     return all.slice(0, 6);
   }
@@ -972,13 +976,13 @@ export struct McpServerPage {
 
       // 3. Tools card
       Column({ space: 6 }) {
-        Text(`${this.mks().mcpToolsSection}${(this.insight?.tools.length ?? 0) > 0 ? ` (${this.insight?.tools.length})` : ''}`)
+        Text(`${this.mks().mcpToolsSection}${this.totalToolCount() > 0 ? ` (${this.totalToolCount()})` : ''}`)
           .fontSize(scaledFont(13, this.store.textSizeIndex))
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.ink3)
           .padding({ left: 4 });
 
-        if ((this.insight?.tools.length ?? 0) === 0) {
+        if (this.totalToolCount() === 0) {
           Text(this.mks().mcpToolsEmpty)
             .fontSize(scaledFont(13.5, this.store.textSizeIndex))
             .fontColor(this.palette.ink3)
@@ -1024,12 +1028,12 @@ export struct McpServerPage {
               .alignItems(VerticalAlign.Center);
             }, (tool: McpToolInfo): string => tool.name);
 
-            if ((this.insight?.tools.length ?? 0) > 6) {
+            if (this.totalToolCount() > 6) {
               Column().width('100%').height(0.5).backgroundColor(this.palette.lineSubtle).margin({ left: 16 });
               Row() {
                 Text(this.showAllTools
                   ? this.mks().installedShowLessTools
-                  : this.mks().installedShowMoreTools.replace('{n}', String((this.insight?.tools.length ?? 0) - 6)))
+                  : this.mks().installedShowMoreTools.replace('{n}', String(this.totalToolCount() - 6)))
                   .fontSize(scaledFont(14, this.store.textSizeIndex))
                   .fontWeight(FontWeight.Medium)
                   .fontColor(this.palette.control);

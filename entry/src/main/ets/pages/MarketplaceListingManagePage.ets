@@ -45,7 +45,7 @@ export struct MarketplaceListingManagePage {
   onPublishNewVersion: (originPath: string) => void = () => {};
   onFixInSession: (hostId: string, prompt: string, projectPath?: string) => void = () => {};
 
-  @State private visibility: MarketplaceVisibility = 'public';
+  @State private listingVisibility: MarketplaceVisibility = 'public';
   @State private editSheetOpen: boolean = false;
   @State private editName: string = '';
   @State private editDesc: string = '';
@@ -58,7 +58,7 @@ export struct MarketplaceListingManagePage {
   @State private deleteConfirmOpen: boolean = false;
 
   aboutToAppear(): void {
-    this.visibility = this.listing.visibility;
+    this.listingVisibility = this.listing.visibility;
     this.editName = this.listing.name;
     this.editDesc = this.listing.description;
     this.editAbout = this.listing.about ?? '';
@@ -104,12 +104,12 @@ export struct MarketplaceListingManagePage {
   }
 
   private async updateVisibility(nextVis: MarketplaceVisibility): Promise<void> {
-    if (this.saving || nextVis === this.visibility) return;
+    if (this.saving || nextVis === this.listingVisibility) return;
     this.saving = true;
     try {
       const patch: ListingChangePayload = { visibility: nextVis };
       await this.store.updateMarketListing(this.hostId, this.listing.id, patch);
-      this.visibility = nextVis;
+      this.listingVisibility = nextVis;
       this.onChanged();
       this.store.showToast(this.ms().manageSavedToast);
     } catch (err) {
@@ -418,7 +418,7 @@ export struct MarketplaceListingManagePage {
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1);
-      MarketRadioDot({ selected: this.visibility === value, palette: this.palette });
+      MarketRadioDot({ selected: this.listingVisibility === value, palette: this.palette });
     }
     .width('100%')
     .padding({ left: 16, right: 16, top: 13, bottom: 13 })

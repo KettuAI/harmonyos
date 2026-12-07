@@ -47,7 +47,7 @@ export struct MarketplacePublishSheet {
   @State private errorText: string = '';
   @State private plan: ParsedPublishPlan | null = null;
   @State private notes: string = '';
-  @State private visibility: 'public' | 'private' = 'public';
+  @State private publishVisibility: 'public' | 'private' = 'public';
   @State private handleDraft: string = '';
 
   aboutToAppear(): void {
@@ -75,7 +75,7 @@ export struct MarketplacePublishSheet {
       }
       this.plan = result;
       this.notes = result.notes;
-      this.visibility = result.visibility === 'private' ? 'private' : 'public';
+      this.publishVisibility = result.visibility === 'private' ? 'private' : 'public';
       if (this.handleDraft.trim().length === 0 && result.suggestedHandle !== null) {
         this.handleDraft = result.suggestedHandle;
       }
@@ -120,7 +120,7 @@ export struct MarketplacePublishSheet {
       await this.store.publishFolderToMarket(
         this.hostId,
         targetPath,
-        this.visibility,
+        this.publishVisibility,
         this.notes.trim().length > 0 ? this.notes.trim() : undefined,
         handleArg,
         draftArg,
@@ -443,12 +443,12 @@ export struct MarketplacePublishSheet {
                       }
                       .alignItems(HorizontalAlign.Start)
                       .layoutWeight(1);
-                      MarketRadioDot({ selected: this.visibility === 'public', palette: this.palette });
+                      MarketRadioDot({ selected: this.publishVisibility === 'public', palette: this.palette });
                     }
                     .width('100%')
                     .padding({ left: 16, right: 16, top: 13, bottom: 13 })
                     .onClick((): void => {
-                      this.visibility = 'public';
+                      this.publishVisibility = 'public';
                     });
 
                     Column().width('100%').height(0.5).backgroundColor(this.palette.lineSubtle).margin({ left: 16 });
@@ -465,12 +465,12 @@ export struct MarketplacePublishSheet {
                       }
                       .alignItems(HorizontalAlign.Start)
                       .layoutWeight(1);
-                      MarketRadioDot({ selected: this.visibility === 'private', palette: this.palette });
+                      MarketRadioDot({ selected: this.publishVisibility === 'private', palette: this.palette });
                     }
                     .width('100%')
                     .padding({ left: 16, right: 16, top: 13, bottom: 13 })
                     .onClick((): void => {
-                      this.visibility = 'private';
+                      this.publishVisibility = 'private';
                     });
                   }
                   .width('100%')
@@ -532,7 +532,7 @@ export struct MarketplacePublishSheet {
               .fontColor(this.palette.ink)
               .textAlign(TextAlign.Center);
 
-            Text(this.visibility === 'private'
+            Text(this.publishVisibility === 'private'
               ? this.ms().publishDoneBodyPrivate
               : this.ms().publishDoneBodyPublic)
               .fontSize(scaledFont(14, this.textSizeIndex))
