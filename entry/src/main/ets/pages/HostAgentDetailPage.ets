@@ -174,7 +174,7 @@ export struct HostAgentDetailPage {
       this.nameDraft = cleaned;
       this.nameTouched = false;
       showAppToast(hostAdminStrings(this.strings.language).agentRenamed, '', undefined, 'check-circle');
-    } catch (err: unknown) {
+    } catch (err) {
       const detail = err instanceof Error && err.message.trim().length > 0
         ? err.message.trim()
         : hostAdminStrings(this.strings.language).agentRenameFailed;
@@ -205,7 +205,7 @@ export struct HostAgentDetailPage {
         }
       }
       showAppToast(hostAdminStrings(this.strings.language).save, '', undefined, 'check-circle');
-    } catch (err: unknown) {
+    } catch (err) {
       const detail = err instanceof Error && err.message.trim().length > 0
         ? err.message.trim()
         : (this.strings.language.startsWith('zh') ? '保存失败。' : "Couldn't save.");
