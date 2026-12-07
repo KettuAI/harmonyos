@@ -5743,6 +5743,10 @@ export class AppStore {
     if (res.allAgents !== undefined) {
       this.allAgentsByHost = recordSet(this.allAgentsByHost, hostId, res.allAgents);
     }
+    if (res.richAgents !== undefined) {
+      this.hostRichAgentsByHost = recordSet(this.hostRichAgentsByHost, hostId, res.richAgents);
+      this.hostAdminRevision++;
+    }
     return agents;
   }
 
@@ -5756,6 +5760,10 @@ export class AppStore {
       }
       if (this.clients.get(hostId) === client && res.allAgents !== undefined) {
         this.allAgentsByHost = recordSet(this.allAgentsByHost, hostId, res.allAgents);
+      }
+      if (this.clients.get(hostId) === client && res.richAgents !== undefined) {
+        this.hostRichAgentsByHost = recordSet(this.hostRichAgentsByHost, hostId, res.richAgents);
+        this.hostAdminRevision++;
       }
     } catch { /* ignore */ }
   }
@@ -8108,10 +8116,11 @@ export class AppStore {
     await this.refreshHostAgents(hostId).catch((): void => {});
   }
 
-  async renameHostAgent(hostId: string, agentId: string, name: string | null): Promise<void> {
+  async renameHostAgent(hostId: string, agentId: string, name: string): Promise<void> {
     const client = this.requireHostClient(hostId);
     await client.call(client.wire.renameAgent(agentId, name));
     await this.refreshHostAgents(hostId).catch((): void => {});
+    this.usageLimitsFeed?.ensureHostAgents(hostId);
   }
 
   async setHostAgentBinary(hostId: string, agentId: string, binary: string | null): Promise<void> {

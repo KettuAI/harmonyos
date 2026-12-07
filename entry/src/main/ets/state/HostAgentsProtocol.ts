@@ -197,6 +197,7 @@ export function parseRichAgentStatus(raw: unknown): RichAgentStatus | undefined 
   return {
     id,
     name: str(o.name) || id,
+    harnessName: optStr(o.harnessName),
     kind: str(o.kind) || (o.custom === true ? 'custom' : 'builtin'),
     available,
     enabled: o.disabled !== true && o.enabled !== false,

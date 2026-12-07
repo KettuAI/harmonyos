@@ -271,6 +271,10 @@ export interface HostAdminStrings {
   agentBinaryPath: string;
   agentColorLabel: string;
   agentRenameAction: string;
+  agentRenamed: string;
+  agentNameTooLong: string;
+  agentRenameFailed: string;
+  agentNotFound: string;
   agentAccountSection: string;
   agentEmail: string;
   agentSignedIn: string;
@@ -683,6 +687,10 @@ const EN: HostAdminStrings = {
   agentBinaryPath: 'Custom binary path',
   agentColorLabel: 'Badge color',
   agentRenameAction: 'Display name',
+  agentRenamed: 'Renamed',
+  agentNameTooLong: 'At most 40 characters.',
+  agentRenameFailed: "Couldn't rename agent.",
+  agentNotFound: 'Agent not found on this computer.',
   agentAccountSection: 'Account',
   agentEmail: 'Email',
   agentSignedIn: 'Signed in',
@@ -1093,6 +1101,10 @@ const ZH: HostAdminStrings = {
   agentBinaryPath: '自定义可执行路径',
   agentColorLabel: '标识颜色',
   agentRenameAction: '显示名称',
+  agentRenamed: '已重命名',
+  agentNameTooLong: '最多 40 个字符。',
+  agentRenameFailed: '重命名智能体失败。',
+  agentNotFound: '这台电脑上未找到该智能体。',
   agentAccountSection: '账号',
   agentEmail: '邮箱',
   agentSignedIn: '已登录',

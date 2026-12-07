@@ -8,7 +8,7 @@
 
 import { pasteboard } from '@kit.BasicServicesKit';
 import { vibrator } from '@kit.SensorServiceKit';
-import { AGENT_DOT_COLORS, COMPACT_PRESETS } from '@kettu/kit';
+import { AGENT_DOT_COLORS, COMPACT_PRESETS, isAgentNameTooLong, normalizedAgentName } from '@kettu/kit';
 import type {
   AgentDotColor,
   AgentProviderInfo,
@@ -38,6 +38,10 @@ export struct HostAgentDetailPage {
   onBack: () => void = () => {};
 
   @State nameDraft: string = '';
+  @State nameTouched: boolean = false;
+  @State renameBusy: boolean = false;
+  @State renameError: string = '';
+  @State loadingAgent: boolean = false;
   @State binaryDraft: string = '';
   @State defaultModeDraft: string = '';
   @State defaultModelDraft: string = '';
@@ -53,20 +57,44 @@ export struct HostAgentDetailPage {
   // 邮箱复制完成态与状态重置定时器
   @State emailCopied: boolean = false;
   private emailCopyTimer: number = -1;
+  private extrasLoaded: boolean = false;
 
   aboutToAppear(): void {
+    this.syncFromAgent(true);
+    if (this.online()) {
+      if (this.agent() === undefined) {
+        this.loadingAgent = true;
+      }
+      // 从用量限额页等入口直达时可能尚未拉取主机智能体详情缓存，主动补拉避免空白页。
+      void this.store.refreshHostAgents(this.hostId).finally((): void => {
+        this.loadingAgent = false;
+        this.syncFromAgent(false);
+      });
+    }
+  }
+
+  private online(): boolean {
+    const h = this.store.hostById(this.hostId);
+    return h !== undefined && this.store.hostSignal(h) === 'connected';
+  }
+
+  private syncFromAgent(forceName: boolean): void {
     const a = this.agent();
-    if (a !== undefined) {
+    if (a === undefined) return;
+    if (forceName || !this.nameTouched) {
       this.nameDraft = a.name;
-      this.binaryDraft = a.binary ?? '';
-      this.defaultModeDraft = a.defaultMode ?? '';
-      this.defaultModelDraft = a.defaultModel ?? '';
-      if (a.supportsClaudeSettings === true || a.id === 'claude') {
+    }
+    this.binaryDraft = a.binary ?? '';
+    this.defaultModeDraft = a.defaultMode ?? '';
+    this.defaultModelDraft = a.defaultModel ?? '';
+    if (!this.extrasLoaded && this.online()) {
+      this.extrasLoaded = true;
+      if (a.supportsClaudeSettings === true || a.id === 'claude' || a.id === 'claude-code') {
         void this.store.fetchHostClaudeSettings(this.hostId).then((cs?: ClaudeSettings): void => {
           if (cs !== undefined) this.claudeSettings = cs;
         }).catch((): void => {});
       }
-      if (a.supportsAutoCompact === true || a.id === 'claude') {
+      if (a.supportsAutoCompact === true || a.id === 'claude' || a.id === 'claude-code') {
         void this.store.fetchHostAutoCompact(this.hostId).then((ac?: AutoCompactSettings): void => {
           if (ac !== undefined) this.autoCompact = ac;
         }).catch((): void => {});
@@ -127,15 +155,42 @@ export struct HostAgentDetailPage {
     return undefined;
   }
 
+  private canSaveName(): boolean {
+    const a = this.agent();
+    if (a === undefined || !this.online() || this.renameBusy || this.busy) return false;
+    const cleaned = normalizedAgentName(this.nameDraft);
+    return cleaned !== null && cleaned !== a.name;
+  }
+
+  /** 独立提交智能体重命名（不与其它字段混批，失败时给出明确提示）。 */
+  private async submitRename(): Promise<void> {
+    const a = this.agent();
+    const cleaned = normalizedAgentName(this.nameDraft);
+    if (a === undefined || cleaned === null || cleaned === a.name || !this.online() || this.renameBusy) return;
+    this.renameBusy = true;
+    this.renameError = '';
+    try {
+      await this.store.renameHostAgent(this.hostId, this.agentId, cleaned);
+      this.nameDraft = cleaned;
+      this.nameTouched = false;
+      showAppToast(hostAdminStrings(this.strings.language).agentRenamed, '', undefined, 'check-circle');
+    } catch (err: unknown) {
+      const detail = err instanceof Error && err.message.trim().length > 0
+        ? err.message.trim()
+        : hostAdminStrings(this.strings.language).agentRenameFailed;
+      this.renameError = detail;
+      showAppToast(detail);
+    } finally {
+      this.renameBusy = false;
+    }
+  }
+
   private async saveMeta(): Promise<void> {
-    if (this.busy) return;
+    if (this.busy || !this.online()) return;
     this.busy = true;
     try {
       const a = this.agent();
       if (a !== undefined) {
-        if (this.nameDraft.trim().length > 0 && this.nameDraft.trim() !== a.name) {
-          await this.store.renameHostAgent(this.hostId, this.agentId, this.nameDraft.trim());
-        }
         const cleanBin = this.binaryDraft.trim();
         if (cleanBin !== (a.binary ?? '')) {
           await this.store.setHostAgentBinary(this.hostId, this.agentId, cleanBin.length > 0 ? cleanBin : null);
@@ -150,8 +205,11 @@ export struct HostAgentDetailPage {
         }
       }
       showAppToast(hostAdminStrings(this.strings.language).save, '', undefined, 'check-circle');
-    } catch {
-      // Ignore error.
+    } catch (err: unknown) {
+      const detail = err instanceof Error && err.message.trim().length > 0
+        ? err.message.trim()
+        : (this.strings.language.startsWith('zh') ? '保存失败。' : "Couldn't save.");
+      showAppToast(detail);
     } finally {
       this.busy = false;
     }
@@ -208,7 +266,21 @@ export struct HostAgentDetailPage {
 
       Scroll() {
         Column({ space: 16 }) {
-          if (this.agent() !== undefined) {
+          if (this.agent() === undefined) {
+            Column({ space: 8 }) {
+              Text(this.loadingAgent
+                ? hostAdminStrings(this.strings.language).loading
+                : hostAdminStrings(this.strings.language).agentNotFound)
+                .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+                .fontColor(this.palette.ink3);
+            }
+            .padding(16)
+            .borderRadius(14)
+            .backgroundColor(this.palette.card)
+            .border({ width: 0.5, color: this.palette.line })
+            .width('100%')
+            .alignItems(HorizontalAlign.Start);
+          } else {
             // Enable + Color + Name + Binary + Defaults
             Column({ space: 12 }) {
               Row() {
@@ -216,6 +288,7 @@ export struct HostAgentDetailPage {
                   .fontSize(scaledFont(15, this.store.textSizeIndex)).fontColor(this.palette.ink).layoutWeight(1);
                 Toggle({ type: ToggleType.Switch, isOn: this.agent()!.enabled })
                   .selectedColor(this.palette.switchOn)
+                  .enabled(this.online() && !this.busy)
                   .onChange((isOn: boolean): void => {
                     if (isOn !== this.agent()!.enabled) {
                       void this.store.setHostAgentEnabled(this.hostId, this.agentId, isOn);
@@ -225,13 +298,43 @@ export struct HostAgentDetailPage {
 
               Divider().color(this.palette.lineSubtle);
 
-              Column({ space: 4 }) {
-                Text(hostAdminStrings(this.strings.language).agentRenameAction)
-                  .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
-                TextInput({ text: this.nameDraft })
-                  .height(40).borderRadius(10).backgroundColor(this.palette.subtle)
-                  .fontSize(scaledFont(14.5, this.store.textSizeIndex)).fontColor(this.palette.ink)
-                  .onChange((v: string): void => { this.nameDraft = v; });
+              Column({ space: 6 }) {
+                Row() {
+                  Text(hostAdminStrings(this.strings.language).agentRenameAction)
+                    .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3).layoutWeight(1);
+                  if (this.agent()!.harnessName !== undefined && this.agent()!.harnessName !== this.agent()!.name) {
+                    Text(this.agent()!.harnessName!)
+                      .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
+                  }
+                }.width('100%');
+                Row({ space: 8 }) {
+                  TextInput({ text: this.nameDraft })
+                    .height(40).borderRadius(10).backgroundColor(this.palette.subtle)
+                    .fontSize(scaledFont(14.5, this.store.textSizeIndex)).fontColor(this.palette.ink)
+                    .enabled(this.online() && !this.renameBusy)
+                    .layoutWeight(1)
+                    .onChange((v: string): void => {
+                      this.nameDraft = v;
+                      this.nameTouched = true;
+                      this.renameError = '';
+                    });
+                  Button(this.renameBusy
+                    ? hostAdminStrings(this.strings.language).loading
+                    : hostAdminStrings(this.strings.language).save)
+                    .height(40).padding({ left: 14, right: 14 }).borderRadius(10)
+                    .fontSize(scaledFont(13.5, this.store.textSizeIndex)).fontWeight(600)
+                    .fontColor(this.canSaveName() ? this.palette.primaryInk : this.palette.ink3)
+                    .backgroundColor(this.canSaveName() ? this.palette.control : this.palette.subtle)
+                    .enabled(this.canSaveName())
+                    .onClick((): void => { void this.submitRename(); });
+                }.width('100%');
+                if (isAgentNameTooLong(this.nameDraft)) {
+                  Text(hostAdminStrings(this.strings.language).agentNameTooLong)
+                    .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.dangerStrong);
+                } else if (this.renameError.length > 0) {
+                  Text(this.renameError)
+                    .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.dangerStrong);
+                }
               }.alignItems(HorizontalAlign.Start).width('100%');
 
               Column({ space: 6 }) {
@@ -286,7 +389,7 @@ export struct HostAgentDetailPage {
                 .width('100%').height(40).borderRadius(12)
                 .fontSize(scaledFont(14, this.store.textSizeIndex)).fontWeight(600)
                 .fontColor(this.palette.primaryInk).backgroundColor(this.palette.control)
-                .enabled(!this.busy)
+                .enabled(this.online() && !this.busy)
                 .onClick((): void => { void this.saveMeta(); });
             }
             .padding(14).borderRadius(14).backgroundColor(this.palette.card)

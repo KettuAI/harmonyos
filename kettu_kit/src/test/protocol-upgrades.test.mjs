@@ -9,9 +9,12 @@ import {
   HostConnection,
   HostLink,
   IMAGE_REFS_FEATURE,
+  isAgentNameTooLong,
   LOAD_FEATURE,
+  MAX_AGENT_NAME,
   MAX_DEVICE_NAME,
   NoiseHandshake,
+  normalizedAgentName,
   normalizedDeviceName,
   RELAY_REGIONS_FEATURE,
   RELAY_URL,
@@ -138,6 +141,18 @@ test('normalizedDeviceName strips control chars, trims JS whitespace, and caps a
   const long = 'A'.repeat(MAX_DEVICE_NAME + 20);
   assert.equal(normalizedDeviceName(long).length, MAX_DEVICE_NAME);
   assert.equal(normalizedDeviceName('X'.repeat(1025)), null);
+});
+
+test('normalizedAgentName enforces host 40-char limit without silent truncation', () => {
+  assert.equal(normalizedAgentName('  Claude 主号 \n'), 'Claude 主号');
+  assert.equal(normalizedAgentName('a\u0007b\u007fc'), 'abc');
+  assert.equal(normalizedAgentName('   \n\t  '), null);
+  assert.equal(normalizedAgentName('x'.repeat(MAX_AGENT_NAME)), 'x'.repeat(MAX_AGENT_NAME));
+  assert.equal(normalizedAgentName('x'.repeat(MAX_AGENT_NAME + 1)), null);
+  assert.equal(isAgentNameTooLong('x'.repeat(MAX_AGENT_NAME)), false);
+  assert.equal(isAgentNameTooLong('x'.repeat(MAX_AGENT_NAME + 1)), true);
+  assert.equal(Array.from(normalizedAgentName('🦊'.repeat(MAX_AGENT_NAME))).length, MAX_AGENT_NAME);
+  assert.equal(isAgentNameTooLong('🦊'.repeat(MAX_AGENT_NAME + 1)), true);
 });
 
 test('response.stream reassembles multi-chunk uncompressed and deflated payloads in strict FIFO order', async (t) => {

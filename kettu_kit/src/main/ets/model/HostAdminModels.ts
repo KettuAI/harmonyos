@@ -608,6 +608,8 @@ export interface AgentProviderInfo {
 export interface RichAgentStatus {
   id: string;
   name: string;
+  /** 原始 Harness 展示名（默认智能体改名后用于在详情页副标题区分）。 */
+  harnessName?: string;
   kind: string;
   available: boolean;
   enabled: boolean;

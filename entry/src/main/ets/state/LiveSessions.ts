@@ -3310,7 +3310,7 @@ export class LiveSessions {
     return this.request('settings.removeAgent', { agentId: identifier(agentId) });
   }
 
-  renameAgent(agentId: string, name: string | null): LiveSessionRequest {
+  renameAgent(agentId: string, name: string): LiveSessionRequest {
     return this.request('settings.renameAgent', { agentId: identifier(agentId), name });
   }
 
