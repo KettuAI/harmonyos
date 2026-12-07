@@ -708,12 +708,17 @@ export struct McpServerPage {
     return this.palette.successTint;
   }
 
+  private allInsightTools(): McpToolInfo[] {
+    if (this.insight === null || this.insight.tools === null) return [];
+    return this.insight.tools;
+  }
+
   private totalToolCount(): number {
-    return this.insight !== null ? this.insight.tools.length : 0;
+    return this.allInsightTools().length;
   }
 
   private summaryTools(): McpToolInfo[] {
-    const all = this.insight !== null ? this.insight.tools : [];
+    const all = this.allInsightTools();
     if (this.showAllTools || all.length <= 6) return all;
     return all.slice(0, 6);
   }
