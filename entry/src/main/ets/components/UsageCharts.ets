@@ -20,14 +20,16 @@ export function usageChartColors(palette: ThemePalette): UsageChartColors {
     return {
       series: ['#3987E5', '#D95926', '#199E70', '#C98500', '#8A939E', '#69727D'],
       shares: ['#FA8F62', '#FA6E28', '#AF5630', '#7A442F', '#50342C'],
-      parts: ['#525255', '#39393C', '#C1C1C2', '#969698', '#717174'],
+      // Token 构成五类配色：缓存读取、缓存写入、输入、输出、推理
+      parts: ['#3987E5', '#7BB6F8', '#22B57F', '#EE7444', '#A17DFF'],
       activity: ['#2A2A2D', '#5A2F1D', '#8F4320', '#C9571C', '#FF6A2B'], hour: '#8F4320', rest: '#5A5A5E'
     };
   }
   return {
     series: ['#2A78D6', '#EB6834', '#1BAF7A', '#EDA100', '#7E8792', '#A3AAB3'],
     shares: ['#C14B24', '#FA5615', '#FF9370', '#FFBBA3', '#FFDACD'],
-    parts: ['#B9B9B9', '#DCDCDC', '#414141', '#6B6B6B', '#949494'],
+    // Token 构成五类配色：缓存读取、缓存写入、输入、输出、推理
+    parts: ['#2A78D6', '#7CB6F4', '#1BAF7A', '#EB6834', '#8B5CF6'],
     activity: ['#F1F1F2', '#FBD9C8', '#F8AD88', '#F47F47', '#E8540F'], hour: '#F8AD88', rest: '#BEBEBE'
   };
 }
