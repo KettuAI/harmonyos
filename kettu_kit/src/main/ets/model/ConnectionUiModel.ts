@@ -129,6 +129,19 @@ export interface RemoteAccessSettingsData {
   direct: boolean;
 }
 
+/** 远端主机可发现性展示模式（按官方/自建中继启用组合区分）。 */
+export type HostDiscoverableMode = 'disabled' | 'off' | 'both' | 'official' | 'own';
+
+/** 远端主机可发现性只读状态结果。 */
+export interface HostDiscoverableStatus {
+  /** 远程访问开启且至少开启一个中继通道时为 true。 */
+  active: boolean;
+  /** 主机 remote.discoverable 配置开关值。 */
+  enabled: boolean;
+  /** 对应的展示与说明模式。 */
+  mode: HostDiscoverableMode;
+}
+
 export type RelayDisableTarget = 'official' | 'own';
 
 export interface RelayDisableWarning {
@@ -794,7 +807,8 @@ export function parseHostRemoteSettings(raw: Object | null | undefined): RemoteA
   }
   const remote = asObject(root['remote']) ?? root;
   if (typeof remote['enabled'] !== 'boolean' && typeof remote['relay'] !== 'boolean' &&
-      typeof remote['name'] !== 'string' && typeof remote['ownRelayEnabled'] !== 'boolean') {
+      typeof remote['name'] !== 'string' && typeof remote['ownRelayEnabled'] !== 'boolean' &&
+      typeof remote['discoverable'] !== 'boolean') {
     return null;
   }
   const ownRelayObj = asObject(remote['ownRelay']);
@@ -861,4 +875,33 @@ export function evaluateRelayDisableWarning(input: EvaluateRelayDisableInput): R
     };
   }
   return { kind: 'none', offlineDevices: [], deviceCount: 0 };
+}
+
+/**
+ * 判定远端主机的「可发现性（discoverable）」只读展示状态：
+ * 仅当远程访问开启且任一中继开启（官方中继或已配置的自建中继）时可发现开关才生效，
+ * 并按当前生效的中继组合返回 `'both' | 'official' | 'own' | 'off' | 'disabled'`。
+ */
+export function resolveHostDiscoverableStatus(
+  remoteEnabled: boolean,
+  discoverable: boolean,
+  officialEnabled: boolean,
+  ownConfigured: boolean,
+  ownEnabled: boolean,
+): HostDiscoverableStatus {
+  const ownActive = ownConfigured && ownEnabled;
+  const active = remoteEnabled && (officialEnabled || ownActive);
+  if (!active) {
+    return { active: false, enabled: discoverable, mode: 'disabled' };
+  }
+  if (!discoverable) {
+    return { active: true, enabled: false, mode: 'off' };
+  }
+  if (officialEnabled && ownActive) {
+    return { active: true, enabled: true, mode: 'both' };
+  }
+  if (ownActive) {
+    return { active: true, enabled: true, mode: 'own' };
+  }
+  return { active: true, enabled: true, mode: 'official' };
 }

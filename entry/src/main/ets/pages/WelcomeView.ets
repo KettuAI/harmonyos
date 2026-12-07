@@ -17,6 +17,7 @@ import { KettuButton } from '../components/KettuControls';
 import { KettuIcon } from '../components/KettuIcon';
 import { OnboardingSnowStage } from '../components/OnboardingSnowStage';
 import { AccountComputersSection } from '../components/AccountComputersSection';
+import { OwnRelayDiscoveryCard } from '../components/OwnRelayDiscoveryCard';
 
 interface AgentTileSpec {
   media: Resource;
@@ -43,6 +44,7 @@ export struct WelcomeView {
 
   aboutToAppear(): void {
     this.accountChanged();
+    void this.store.refreshOwnRelayDevices();
   }
 
   private accountChanged(): void {
@@ -363,6 +365,7 @@ export struct WelcomeView {
               });
             } else if (accountSession.cancel()) {
               this.store.onboardingStep = 'pair';
+              void this.store.refreshOwnRelayDevices();
             }
           },
         });
@@ -529,6 +532,18 @@ export struct WelcomeView {
           .margin({ top: 16 });
 
           this.PasteCard();
+
+          // 引导页免账号模式下同样支持粘贴自建中继链接进行发现与配对。
+          Column() {
+            OwnRelayDiscoveryCard({
+              store: this.store,
+              palette: this.palette,
+              strings: this.strings,
+              compact: true,
+            });
+          }
+          .width('100%')
+          .margin({ top: 12 });
 
           Text(this.account.status === 'signedIn'
             ? (this.isZh() ? '已登录 Kettu 账号' : 'Signed in to Kettu') : this.strings.onbLocalNoPush)

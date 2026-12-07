@@ -12,6 +12,7 @@ import { accountSession, initializeAccount, refreshAccount } from '../state/Acco
 import { initializeDeviceCache } from '../state/DeviceCacheStore';
 import { initializeDrafts } from '../state/DraftStore';
 import { initializeAppearancePrefs } from '../state/AppearancePrefs';
+import { initializeOwnRelayDiscovery } from '../state/OwnRelayDiscoveryStore';
 import { securityLock } from '../state/SecurityLockStore';
 import { relayRegions } from '../state/RelayRegionStore';
 import { setSystemFontScale } from '../theme/Typography';
@@ -34,6 +35,7 @@ export default class EntryAbility extends UIAbility {
     initializeDeviceCache(this.context.cacheDir);
     initializeDrafts(this.context);
     initializeAppearancePrefs(this.context);
+    initializeOwnRelayDiscovery(this.context);
     securityLock.initialize(this.context);
     initializeAccount(this.context.filesDir);
     relayRegions.initialize(this.context.filesDir, this.context);

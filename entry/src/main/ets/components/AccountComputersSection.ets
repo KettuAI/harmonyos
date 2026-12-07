@@ -5,12 +5,24 @@
 import type { AccountComputer, HostSignal } from '@kettu/kit';
 import { AccountViewState, initialAccountState } from '@kettu/kit';
 import { ACCOUNT_STATE_KEY } from '../state/AccountState';
-import { ACCOUNT_COMPUTERS_KEY, AccountComputersState, emptyAccountComputers } from '../state/AccountComputers';
+import {
+  ACCOUNT_COMPUTERS_KEY,
+  AccountComputersState,
+  emptyAccountComputers,
+  emptyOwnRelayComputers,
+  OWN_RELAY_COMPUTERS_KEY,
+  OwnRelayComputersState,
+} from '../state/AccountComputers';
+import {
+  emptyOwnRelayDiscoverySummary,
+  OWN_RELAY_DISCOVERY_SUMMARY_KEY,
+  OwnRelayDiscoverySummary,
+} from '../state/OwnRelayDiscoveryStore';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
-import { KettuType, scaledFont } from '../theme/Typography';
+import { KettuType, MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { ConnectionMark } from './ConnectionMark';
 import { HostMarkTile, platformDisplayName } from './HostIcon';
 import { KettuIcon } from './KettuIcon';
@@ -20,6 +32,8 @@ import { TurnDots } from './TurnDots';
 export struct AccountComputersSection {
   @StorageLink(ACCOUNT_STATE_KEY) account: AccountViewState = initialAccountState();
   @StorageLink(ACCOUNT_COMPUTERS_KEY) devices: AccountComputersState = emptyAccountComputers();
+  @StorageLink(OWN_RELAY_DISCOVERY_SUMMARY_KEY) ownSummary: OwnRelayDiscoverySummary = emptyOwnRelayDiscoverySummary();
+  @StorageLink(OWN_RELAY_COMPUTERS_KEY) ownDevices: OwnRelayComputersState = emptyOwnRelayComputers();
   @ObjectLink store: AppStore;
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
@@ -38,6 +52,10 @@ export struct AccountComputersSection {
     return this.devices.computers.filter((row: AccountComputer): boolean => row.state.kind !== 'added');
   }
 
+  private unaddedOwnComputers(): AccountComputer[] {
+    return this.ownDevices.computers.filter((row: AccountComputer): boolean => row.state.kind !== 'added');
+  }
+
   private signalOf(computer: AccountComputer): HostSignal {
     return computer.state.kind === 'connect' ? 'connected' : 'offline';
   }
@@ -53,11 +71,36 @@ export struct AccountComputersSection {
     return this.strings.acctOffline;
   }
 
+  private ownStatusLine(computer: AccountComputer): string {
+    const os = platformDisplayName(this.platformRaw(computer));
+    return os.length > 0 ? `${this.strings.ownDiscOnlineHint} · ${os}` : this.strings.ownDiscOnlineHint;
+  }
+
+  private ownErrorMessage(): string {
+    if (this.ownDevices.status === 'keyRefused') {
+      return this.strings.ownDiscKeyRefused;
+    }
+    if (this.ownDevices.status === 'unsupported') {
+      return this.strings.ownDiscUnsupported;
+    }
+    return this.strings.ownDiscUnreachable;
+  }
+
+  private isOwnError(): boolean {
+    return this.ownDevices.status === 'keyRefused' ||
+      this.ownDevices.status === 'unsupported' ||
+      this.ownDevices.status === 'unreachable';
+  }
+
+  private showOfficialSection(): boolean {
+    return this.account.status === 'signedIn' &&
+      (this.devices.status === 'loading' || this.devices.status === 'unavailable' ||
+        this.unaddedComputers().length > 0);
+  }
+
   build() {
-    Column() {
-      if (this.account.status === 'signedIn' &&
-        (this.devices.status === 'loading' || this.devices.status === 'unavailable' ||
-          this.unaddedComputers().length > 0)) {
+    Column({ space: 18 }) {
+      if (this.showOfficialSection()) {
         Column({ space: 0 }) {
           Row({ space: 6 }) {
             Text(this.strings.acctDevicesTitle)
@@ -168,6 +211,196 @@ export struct AccountComputersSection {
                     Text(this.statusLine(computer))
                       .fontSize(scaledFont(13.5, this.store.textSizeIndex))
                       .fontColor(computer.state.kind === 'connect' ? this.palette.ink2 : this.palette.ink3)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .layoutWeight(1);
+                  }
+                  .width('100%');
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1);
+
+                if (computer.state.kind === 'connect') {
+                  Button(this.strings.acctConnect)
+                    .height(32)
+                    .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.primaryInk)
+                    .padding({ left: 14, right: 14 })
+                    .backgroundColor(this.palette.primaryBg)
+                    .borderRadius(999)
+                    .onClick(() => {
+                      void this.store.pairWithComputer(computer);
+                    });
+                }
+              }
+              .width('100%')
+              .padding({ left: 14, right: 14, top: 12, bottom: 12 });
+            }, (computer: AccountComputer) => `${computer.id}/${computer.state.kind}/${computer.name}`);
+          }
+          .width('100%')
+          .borderRadius(18)
+          .backgroundColor(this.palette.card)
+          .border({ width: 0.5, color: this.palette.line })
+          .clip(true);
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start);
+      }
+
+      // 自建中继免账号发现列表（解除 signedIn 门控，只要本机配置了自建中继链接即展示）。
+      if (this.ownSummary.configured) {
+        Column({ space: 0 }) {
+          Row({ space: 6 }) {
+            Text(this.strings.ownDiscSectionTitle)
+              .fontSize(scaledFont(KettuType.section.size, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink3);
+            if (this.unaddedOwnComputers().length > 0) {
+              Text(`${this.unaddedOwnComputers().length}`)
+                .fontSize(scaledFont(KettuType.section.size, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Regular)
+                .fontColor(this.palette.faint);
+            }
+            Blank();
+            Row({ space: 5 }) {
+              if (this.ownDevices.status === 'loading') {
+                TurnDots({
+                  color: this.palette.control,
+                  dotGridSize: 13,
+                  reduceMotion: this.store.reduceMotion,
+                });
+              } else {
+                KettuIcon({ icon: 'refresh', iconSize: 13, tint: this.palette.control });
+              }
+              Text(this.strings.acctRefresh)
+                .fontSize(scaledFont(KettuType.facts.size, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.ownDevices.status === 'loading' ? this.palette.disabled : this.palette.control);
+            }
+            .padding({ left: 8, right: 4, top: 2, bottom: 2 })
+            .enabled(this.ownDevices.status !== 'loading')
+            .accessibilityGroup(true)
+            .accessibilityText(this.strings.acctRefresh)
+            .onClick(() => {
+              if (this.ownDevices.status !== 'loading') {
+                void this.store.refreshOwnRelayDevices();
+              }
+            });
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+          .padding({ left: 14, right: 10, bottom: 7 });
+
+          Column() {
+            // 自建中继域名与证书锁定提示顶栏。
+            Row({ space: 8 }) {
+              KettuIcon({ icon: 'relay', iconSize: 14, tint: this.palette.ink3 });
+              Text(this.ownSummary.label)
+                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                .fontFamily(MONO_FONT_FAMILY)
+                .fontColor(this.palette.ink2)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .layoutWeight(1);
+              if (this.ownSummary.pinned) {
+                Text(this.strings.raOwnCertPinned)
+                  .fontSize(scaledFont(11, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.success)
+                  .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                  .backgroundColor(this.palette.successTint)
+                  .borderRadius(999);
+              }
+            }
+            .width('100%')
+            .padding({ left: 14, right: 14, top: 10, bottom: 9 })
+            .backgroundColor(this.palette.subtle);
+
+            Divider()
+              .color(this.palette.lineSubtle)
+              .strokeWidth(0.5);
+
+            if (this.ownDevices.status === 'loading') {
+              Row({ space: 10 }) {
+                TurnDots({
+                  color: this.palette.ink3,
+                  dotGridSize: 16,
+                  reduceMotion: this.store.reduceMotion,
+                });
+                Text(sessionStrings(this.strings.language).loading)
+                  .fontSize(scaledFont(14, this.store.textSizeIndex))
+                  .fontColor(this.palette.ink3);
+              }
+              .width('100%')
+              .padding({ left: 14, right: 14, top: 14, bottom: 14 });
+            } else if (this.isOwnError()) {
+              Row({ space: 12 }) {
+                KettuIcon({
+                  icon: 'alert',
+                  iconSize: 17,
+                  tint: this.ownDevices.status === 'keyRefused' ? this.palette.dangerStrong : this.palette.warning,
+                });
+                Text(this.ownErrorMessage())
+                  .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                  .lineHeight(scaledFont(19, this.store.textSizeIndex))
+                  .fontColor(this.ownDevices.status === 'keyRefused' ? this.palette.danger : this.palette.ink2)
+                  .layoutWeight(1);
+                Text(this.strings.retry)
+                  .fontSize(scaledFont(13, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink)
+                  .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                  .backgroundColor(this.palette.subtle)
+                  .borderRadius(8)
+                  .border({ width: 0.5, color: this.palette.line })
+                  .onClick(() => {
+                    void this.store.refreshOwnRelayDevices();
+                  });
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+              .padding({ left: 14, right: 14, top: 13, bottom: 13 });
+            } else if (this.unaddedOwnComputers().length === 0) {
+              Text(this.strings.ownDiscEmpty)
+                .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                .fontColor(this.palette.ink3)
+                .width('100%')
+                .padding({ left: 14, right: 14, top: 13, bottom: 13 });
+            }
+
+            ForEach(this.unaddedOwnComputers(), (computer: AccountComputer, index: number) => {
+              if (index > 0 || this.ownDevices.status === 'loading') {
+                Divider()
+                  .color(this.palette.lineSubtle)
+                  .strokeWidth(0.5)
+                  .margin({ left: 66 });
+              }
+              Row({ space: 12 }) {
+                HostMarkTile({
+                  platform: this.platformRaw(computer),
+                  palette: this.palette,
+                  tileSize: 40,
+                  tileRadius: 11,
+                  iconSize: 20,
+                  dimmed: false,
+                });
+                Column({ space: 3 }) {
+                  Text(computer.name)
+                    .fontSize(scaledFont(16, this.store.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.ink)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis });
+                  Row({ space: 6 }) {
+                    ConnectionMark({
+                      signal: 'connected',
+                      palette: this.palette,
+                      dotSize: 8,
+                    });
+                    Text(this.ownStatusLine(computer))
+                      .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                      .fontColor(this.palette.ink2)
                       .maxLines(1)
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
                       .layoutWeight(1);

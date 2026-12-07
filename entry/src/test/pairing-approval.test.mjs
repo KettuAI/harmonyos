@@ -118,6 +118,8 @@ test('AppStore wires pendingDiscovery on connect, live events, PairGroup batchin
     'accountSession',
     'relayRegions',
     'refreshAccountComputers',
+    'refreshOwnRelayComputers',
+    'ownRelayDiscoveryStore',
     'deviceInfo',
     'i18n',
     source + '\nreturn AppStore;',
@@ -135,6 +137,12 @@ test('AppStore wires pendingDiscovery on connect, live events, PairGroup batchin
       failed: () => {},
     },
     async () => {},
+    async () => {},
+    {
+      saveLink: async () => ({ ok: false, error: 'invalid_link' }),
+      clearLink: async () => {},
+      getSummary: () => ({ configured: false, url: '', label: '', pin: '', pinned: false, keyTail: '' }),
+    },
     { marketName: 'Test Phone', osFullName: 'HarmonyOS' },
     { System: { getSystemLanguage: () => 'en' } },
   );

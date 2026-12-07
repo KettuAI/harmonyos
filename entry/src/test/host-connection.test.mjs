@@ -304,11 +304,20 @@ function storeFixture() {
     HarmonyTransportDialer: class {},
     i18n: { System: { getSystemLanguage: () => 'en' } },
     dialAccountHost: async (_target, _dialer, options) => { f.dialOptions = options; return null; },
+    dialOwnRelayHost: async (target, dialer) => { f.ownDialCalls = (f.ownDialCalls ?? []).concat([{ target, dialer }]); return null; },
+    ownRelayDiscoveryStore: {
+      saveLink: async (raw) => { f.savedOwnLinks = (f.savedOwnLinks ?? []).concat([raw]); return { ok: true }; },
+      clearLink: async () => { f.clearedOwnLinks = (f.clearedOwnLinks ?? 0) + 1; },
+      getSummary: () => ({ configured: false, url: '', label: '', pin: '', pinned: false, keyTail: '' }),
+    },
     getAppVersionName: () => f.appVersion,
     deviceKey: () => f.key(), deviceInfo: { marketName: 'Test', osFullName: 'HarmonyOS' },
     refreshAccountComputers: async known => {
       notices.push(['discovery', known]);
       return f.discoveredHosts ? f.discoveredHosts(known) : null;
+    },
+    refreshOwnRelayComputers: async known => {
+      notices.push(['ownDiscovery', known]);
     } };
   const Store = new Function(...Object.keys(deps), source('state/AppStore.ets') + '\nreturn AppStore;')(...Object.values(deps));
   f.store = new Store();
@@ -999,4 +1008,62 @@ test('AppStore decodes desktop remote.status relay.relays / relay.available with
   assert.equal(status.officialRegions[0].rtt, 30);
   assert.equal(status.officialRegions[1].id, 'main');
   assert.equal(status.officialRegions[1].active, false);
+});
+
+test('AppStore.pairWithComputer 对自建中继来源走无 token 拨号、免账号 account=undefined 且不触碰官方 relayToken/dialed', async () => {
+  const f = storeFixture();
+  // 模拟未登录官方账号状态
+  f.account.state = { status: 'signedOut', error: '' };
+  let officialTokenCalls = 0;
+  f.account.relayToken = async () => { officialTokenCalls++; return { token: 'should-not-use' }; };
+  let officialMainCalls = 0;
+  f.regions.mainCredential = async () => { officialMainCalls++; return 'should-not-use'; };
+
+  const ownOrigin = 'https://relay.selfhosted.test:7443';
+  const ownPin = kit.encodeBase64Url(new Uint8Array(32).fill(5));
+  const ownComputer = {
+    id: `own:${ownOrigin}:aaaaaaaaaaaaaaaaaaaaaaaaaa`,
+    name: 'HomeServer',
+    platform: 'linux',
+    client: undefined,
+    state: {
+      kind: 'connect',
+      host: {
+        relayId: 'aaaaaaaaaaaaaaaaaaaaaaaaaa',
+        publicKey: kit.encodeBase64Url(new Uint8Array(32).fill(2)),
+        name: 'HomeServer',
+        platform: 'linux',
+        relays: [ownOrigin],
+        relayEndpoints: [{ url: ownOrigin, pin: ownPin, own: true }],
+        own: true,
+        ownRelayOrigin: ownOrigin,
+      },
+    },
+  };
+
+  await f.store.pairWithComputer(ownComputer);
+  assert.equal(f.pairings.length, 1);
+  assert.equal(f.store.pairing.isOwnRelay, true);
+  assert.equal(f.store.pairing.ownRelayLabel, 'relay.selfhosted.test:7443');
+
+  // 未登录时 hello.account 必须为 undefined
+  const hello = f.pairings[0].hello();
+  assert.equal(hello.account, undefined);
+
+  // connect() 走 dialOwnRelayHost，绝不调用官方 dialAccountHost、relayToken 或 relayRegions.dialed
+  await f.pairings[0].connect();
+  assert.equal(f.ownDialCalls?.length, 1);
+  assert.equal(f.ownDialCalls[0].target.own, true);
+  assert.equal(f.ownDialCalls[0].dialer.pinOf, undefined);
+  assert.equal(f.dialOptions, undefined);
+  assert.equal(officialTokenCalls, 0);
+  assert.equal(officialMainCalls, 0);
+  assert.equal(f.notices.some((n) => n[0] === 'dialed'), false);
+
+  // 保存与清除自建中继发现链接后自动触发自建发现刷新
+  const res = await f.store.saveOwnRelayDiscoveryLink(`https://relay.selfhosted.test#key=krk_${kit.encodeBase64Url(new Uint8Array(32).fill(1))}`);
+  assert.equal(res.ok, true);
+  assert.equal(f.notices.some((n) => n[0] === 'ownDiscovery'), true);
+  await f.store.clearOwnRelayDiscoveryLink();
+  assert.equal(f.clearedOwnLinks, 1);
 });

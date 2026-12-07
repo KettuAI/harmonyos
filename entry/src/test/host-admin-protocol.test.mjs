@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LiveSessions } from '../main/ets/state/LiveSessions.ts';
-import { parseRelayRegionSamples } from '../main/ets/state/HostAdminProtocol.ts';
+import { parseHostSettings, parseRelayRegionSamples } from '../main/ets/state/HostAdminProtocol.ts';
 import { isRawOfficialEndpoint, RELAY_URL } from '../../../kettu_kit/src/main/ets/index.ts';
 
 test('LiveSessions parses image-refs, decodes sessions.blob base64url, and hydrates tool-digests via sessions.entry', () => {
@@ -308,4 +308,40 @@ test('parseRelayRegionSamples sanitizes bare IPs, URLs, and *.kettu.sh hostnames
     assert.equal(isRawOfficialEndpoint(sample.id), false, `Sample id leaked raw endpoint: ${sample.id}`);
     assert.equal(isRawOfficialEndpoint(sample.label), false, `Sample label leaked raw endpoint: ${sample.label}`);
   }
+});
+
+test('parseHostSettings 正确解析 remote.discoverable 与 remote.ownRelayEnabled', () => {
+  const parsed = parseHostSettings({
+    remote: {
+      enabled: true,
+      relay: false,
+      direct: true,
+      directAddresses: ['192.168.1.5'],
+      directPort: 41990,
+      lan: true,
+      discoverable: true,
+      ownRelayEnabled: true,
+      ownRelay: { url: 'https://relay.corp.test:7443', pin: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' },
+      ownRelayAccessKeySet: true,
+    },
+  });
+  assert.ok(parsed);
+  assert.equal(parsed.remote.discoverable, true);
+  assert.equal(parsed.remote.ownRelayEnabled, true);
+  assert.equal(parsed.remote.ownRelay, 'https://relay.corp.test:7443');
+  assert.equal(parsed.remote.ownRelayPin, 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
+
+  const off = parseHostSettings({
+    remote: {
+      enabled: true,
+      relay: true,
+      discoverable: false,
+      ownRelayEnabled: false,
+      ownRelay: 'https://relay.corp.test',
+    },
+  });
+  assert.ok(off);
+  assert.equal(off.remote.discoverable, false);
+  assert.equal(off.remote.ownRelayEnabled, false);
+  assert.equal(off.remote.ownRelay, 'https://relay.corp.test');
 });

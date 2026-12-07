@@ -603,6 +603,38 @@ export interface KettuStrings {
   homeDoubleTapExpand: string;
   homeDoubleTapCollapse: string;
   homeProjectOptions: string;
+  // 自建中继免账号发现与配对文案
+  ownDiscSectionTitle: string;
+  ownDiscOnlineHint: string;
+  ownDiscEmpty: string;
+  ownDiscKeyRefused: string;
+  ownDiscUnsupported: string;
+  ownDiscUnreachable: string;
+  ownDiscConfigTitle: string;
+  ownDiscConfigSubtitle: string;
+  ownDiscLinkPlaceholder: string;
+  ownDiscInvalidLink: string;
+  ownDiscStorageFailed: string;
+  ownDiscSave: string;
+  ownDiscReplace: string;
+  ownDiscClear: string;
+  ownDiscKeyLabel: string;
+  ownDiscConfiguredNote: string;
+  ownDiscConfigureEntry: string;
+  ownDiscConfigureHint: string;
+  pairViaOwnRelay: string;
+  pfOwnHostOffline: string;
+  pfOwnUnreachable: string;
+  // 远端主机可发现性只读状态
+  raDiscoverableLabel: string;
+  raDiscoverableOn: string;
+  raDiscoverableOff: string;
+  raDiscoverableInactive: string;
+  raDiscoverableBothNote: string;
+  raDiscoverableOfficialNote: string;
+  raDiscoverableOwnNote: string;
+  raDiscoverableOffNote: string;
+  raDiscoverableDisabledNote: string;
 }
 
 const EN_STRINGS: KettuStrings = {
@@ -1188,6 +1220,36 @@ const EN_STRINGS: KettuStrings = {
   homeDoubleTapExpand: 'Double-tap to expand',
   homeDoubleTapCollapse: 'Double-tap to collapse',
   homeProjectOptions: 'Project options',
+  ownDiscSectionTitle: 'Computers on your own relay',
+  ownDiscOnlineHint: 'Online · Own relay',
+  ownDiscEmpty: 'No unpaired computers are online on this relay right now.',
+  ownDiscKeyRefused: 'This relay refused the saved access key. It may have been rotated or revoked — update the link in Connection or Add computer.',
+  ownDiscUnsupported: 'This relay does not support computer discovery yet. Update kettu-relay on your server and try again.',
+  ownDiscUnreachable: 'Cannot reach your own relay right now. Check the network or relay server.',
+  ownDiscConfigTitle: 'Own relay discovery',
+  ownDiscConfigSubtitle: 'Find and pair online computers through your self-hosted relay without a Kettu account.',
+  ownDiscLinkPlaceholder: 'https://relay.example.com#key=krk_...',
+  ownDiscInvalidLink: 'Enter a valid own-relay link with an access key (https://host#key=krk_...). Official kettu.sh domains and remote plain HTTP are not allowed.',
+  ownDiscStorageFailed: 'Could not store the access key securely on this device.',
+  ownDiscSave: 'Save & discover',
+  ownDiscReplace: 'Replace',
+  ownDiscClear: 'Remove',
+  ownDiscKeyLabel: 'Access key',
+  ownDiscConfiguredNote: 'The access key is encrypted in HarmonyOS Asset Store and never sent to Kettu servers.',
+  ownDiscConfigureEntry: 'Discover via own relay',
+  ownDiscConfigureHint: 'Paste your relay link (#key=krk_...) to find computers without signing in',
+  pairViaOwnRelay: 'Via own relay · %s',
+  pfOwnHostOffline: 'This computer is not connected to your own relay. Start Kettu on it and check its own relay status.',
+  pfOwnUnreachable: 'Could not reach your own relay. Check the network, relay address, and TLS pin.',
+  raDiscoverableLabel: 'Discoverable',
+  raDiscoverableOn: 'On',
+  raDiscoverableOff: 'Off',
+  raDiscoverableInactive: 'Inactive',
+  raDiscoverableBothNote: 'Visible to devices signed in to your Kettu account or holding your own relay access key. Pairing still requires approving the 6-digit code.',
+  raDiscoverableOfficialNote: 'Visible to devices signed in to the same Kettu account. Pairing still requires approving the 6-digit code.',
+  raDiscoverableOwnNote: 'Visible to devices holding your own relay access key without signing in. Pairing still requires approving the 6-digit code.',
+  raDiscoverableOffNote: 'Discovery is turned off on this computer. New devices must pair with a code or QR.',
+  raDiscoverableDisabledNote: 'Turn on remote access and at least one relay on this computer to allow discovery.',
 };
 
 const ZH_STRINGS: KettuStrings = {
@@ -1770,6 +1832,36 @@ const ZH_STRINGS: KettuStrings = {
   homeDoubleTapExpand: '轻点两下以展开',
   homeDoubleTapCollapse: '轻点两下以折叠',
   homeProjectOptions: '项目选项',
+  ownDiscSectionTitle: '自建中继上的电脑',
+  ownDiscOnlineHint: '在线 · 自建中继',
+  ownDiscEmpty: '此自建中继上暂无未配对的在线电脑。',
+  ownDiscKeyRefused: '自建中继拒绝了已保存的访问密钥，密钥可能已失效或重置，请在「连接」或「添加电脑」中更新链接。',
+  ownDiscUnsupported: '当前自建中继版本暂不支持免账号发现，请升级服务器上的 kettu-relay 后重试。',
+  ownDiscUnreachable: '暂时无法连接到自建中继，请检查网络或中继服务器状态。',
+  ownDiscConfigTitle: '自建中继发现',
+  ownDiscConfigSubtitle: '无需登录 Kettu 账号，通过你的自建中继发现并配对在线电脑。',
+  ownDiscLinkPlaceholder: 'https://relay.example.com#key=krk_...',
+  ownDiscInvalidLink: '请输入包含有效访问密钥的自建中继链接（https://host#key=krk_...），不支持官方 kettu.sh 域名或远程明文 HTTP。',
+  ownDiscStorageFailed: '无法将访问密钥安全保存到本机系统存储。',
+  ownDiscSave: '保存并发现',
+  ownDiscReplace: '更换',
+  ownDiscClear: '移除',
+  ownDiscKeyLabel: '访问密钥',
+  ownDiscConfiguredNote: '访问密钥仅加密保存在鸿蒙系统安全资产库中，绝不会发送至 Kettu 官方服务器。',
+  ownDiscConfigureEntry: '通过自建中继发现',
+  ownDiscConfigureHint: '粘贴自建中继链接（#key=krk_...），免账号发现电脑',
+  pairViaOwnRelay: '通过自建中继 · %s',
+  pfOwnHostOffline: '这台电脑尚未连接到你的自建中继，请确认电脑已启动 Kettu 且自建中继处于开启状态。',
+  pfOwnUnreachable: '无法连接到你的自建中继，请检查网络、中继地址及证书锁定设置。',
+  raDiscoverableLabel: '允许被发现',
+  raDiscoverableOn: '已开启',
+  raDiscoverableOff: '已关闭',
+  raDiscoverableInactive: '未生效',
+  raDiscoverableBothNote: '同账号设备与持有自建中继访问密钥的设备均可发现此电脑，配对仍需核对 6 位验证码。',
+  raDiscoverableOfficialNote: '登录同一 Kettu 账号的设备可发现此电脑，配对仍需核对 6 位验证码。',
+  raDiscoverableOwnNote: '持有相同自建中继访问密钥的设备可免账号发现此电脑，配对仍需核对 6 位验证码。',
+  raDiscoverableOffNote: '此电脑已关闭发现，新设备只能通过配对码或二维码添加。',
+  raDiscoverableDisabledNote: '需同时开启远程访问及至少一个中继通道，电脑才能被发现。',
 };
 
 export function stringsFor(lang: AppLanguage): KettuStrings {

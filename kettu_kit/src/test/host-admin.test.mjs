@@ -27,12 +27,16 @@ import {
   isHostVerboseActive,
   isMountedVolumePath,
   isOwnRelayAccessKey,
+  isOwnRelayLoopbackHost,
+  isOwnRelayOfficialHost,
   isValidComputerUseShortcut,
   listPluginPermissions,
   normalizeHostFolderForComparison,
   offeredNotificationKinds,
+  ownRelayKeyTail,
   ownRelayUrlProblem,
   parseCompactInput,
+  parseOwnRelayDiscoveryLink,
   parseOwnRelayLink,
   pickPluginText,
   primaryPowerReading,
@@ -210,4 +214,83 @@ test('HostAdminModels validates diagnostics, own relay, cloudflare, plugins, com
     muted: [], tasks: true, updates: false,
   });
   assert.deepEqual(kinds, ['permission', 'turnEnded', 'errors', 'routines', 'tasks', 'updates']);
+});
+
+test('parseOwnRelayLink 和 parseOwnRelayDiscoveryLink 严格校验标准 #key=...&pin=... 链接与安全边界', () => {
+  // 合法 32 字节 base64url（43 字符）
+  const validKeyBody = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+  const validKey = `krk_${validKeyBody}`;
+  const validPin = 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
+
+  assert.equal(isOwnRelayAccessKey(validKey), true);
+  assert.equal(isOwnRelayAccessKey('krk_short'), false);
+  assert.equal(isOwnRelayAccessKey('krk_not_valid_32_bytes_length_123456'), false);
+  assert.equal(isOwnRelayAccessKey('a'.repeat(512)), true);
+  assert.equal(isOwnRelayAccessKey('a'.repeat(513)), false);
+  assert.equal(isOwnRelayAccessKey('contains space key 12345'), false);
+  assert.equal(ownRelayKeyTail(validKey), 'AAAA');
+
+  assert.equal(isOwnRelayLoopbackHost('localhost'), true);
+  assert.equal(isOwnRelayLoopbackHost('127.0.0.1'), true);
+  assert.equal(isOwnRelayLoopbackHost('[::1]'), true);
+  assert.equal(isOwnRelayLoopbackHost('192.168.1.10'), false);
+  assert.equal(isOwnRelayOfficialHost('https://relay.kettu.sh'), true);
+  assert.equal(isOwnRelayOfficialHost('https://hk.relay.kettu.sh'), true);
+  assert.equal(isOwnRelayOfficialHost('https://kettu.sh'), true);
+  assert.equal(isOwnRelayOfficialHost('https://my-relay.example.com'), false);
+
+  // 标准 https 链接（含与不含 pin、末尾斜杠、默认端口归一化、IPv6）
+  assert.deepEqual(
+    parseOwnRelayLink(`https://relay.example.com:443/#key=${validKey}&pin=${validPin}`),
+    { url: 'https://relay.example.com', accessKey: validKey, pin: validPin },
+  );
+  assert.deepEqual(
+    parseOwnRelayLink(`https://relay.example.com:8443#key=${validKey}`),
+    { url: 'https://relay.example.com:8443', accessKey: validKey },
+  );
+  assert.deepEqual(
+    parseOwnRelayLink(`https://[2001:db8::5]:7443#key=${validKey}&pin=${validPin}`),
+    { url: 'https://[2001:db8::5]:7443', accessKey: validKey, pin: validPin },
+  );
+  // 本地 loopback 允许明文 http（但不允许 pin）
+  assert.deepEqual(
+    parseOwnRelayLink(`http://127.0.0.1:8787#key=${validKey}`),
+    { url: 'http://127.0.0.1:8787', accessKey: validKey },
+  );
+  assert.deepEqual(
+    parseOwnRelayLink(`http://localhost:8787#key=${validKey}`),
+    { url: 'http://localhost:8787', accessKey: validKey },
+  );
+
+  // 各类非法链接均须拒绝
+  const rejected = [
+    `http://relay.example.com#key=${validKey}`, // 远程明文 http
+    `http://192.168.1.5:8787#key=${validKey}`, // 内网非回环 http
+    `https://relay.kettu.sh#key=${validKey}`, // 官方主中继
+    `https://hk.relay.kettu.sh#key=${validKey}`, // 官方区域中继
+    `https://kettu.sh#key=${validKey}`, // 官方根域
+    `https://relay.example.com/v1#key=${validKey}`, // 携带 path
+    `https://relay.example.com?x=1#key=${validKey}`, // 携带 query
+    `https://user:pass@relay.example.com#key=${validKey}`, // 携带 userinfo
+    `https://relay.example.com#pin=${validPin}`, // 缺少 key
+    `https://relay.example.com#key=krk_bad`, // 非法 krk_ 长度
+    `https://relay.example.com#key=${validKey}&key=${validKey}`, // 重复 key
+    `https://relay.example.com#key=${validKey}&pin=invalid-pin`, // 非法 pin
+    `http://localhost:8787#key=${validKey}&pin=${validPin}`, // http 不允许 pin
+    `kettu://relay?url=https%3A%2F%2Frelay.kettu.sh&key=${validKey}`, // 旧协议指向官方域
+  ];
+  for (const link of rejected) {
+    assert.equal(parseOwnRelayLink(link), undefined, `应当拒绝非法链接: ${link}`);
+    assert.equal(parseOwnRelayDiscoveryLink(link), undefined, `发现解析应当拒绝: ${link}`);
+  }
+
+  // parseOwnRelayDiscoveryLink 对旧版 kettu://relay 也会强制校验 pin 与 key 合法性
+  assert.equal(
+    parseOwnRelayDiscoveryLink('kettu://relay?url=https%3A%2F%2Fmy.relay.test%2F&pin=abc&key=secretkey12345678'),
+    undefined,
+  );
+  assert.deepEqual(
+    parseOwnRelayDiscoveryLink(`kettu://relay?url=https%3A%2F%2Fmy.relay.test%2F&pin=${validPin}&key=${validKey}`),
+    { url: 'https://my.relay.test', accessKey: validKey, pin: validPin },
+  );
 });

@@ -7,6 +7,7 @@
 
 import {
   evaluateRelayDisableWarning,
+  HostDiscoverableStatus,
   HostSummary,
   RelayDisableTarget,
   RelayDisableWarning,
@@ -15,6 +16,7 @@ import {
   RemoteOfficialRegionItem,
   RemotePairedDevice,
   RemoteSettingsPatch,
+  resolveHostDiscoverableStatus,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import { HostCallError } from '../state/HostSessions';
@@ -129,6 +131,37 @@ export struct RemoteAccessPage {
     const cfg = this.settings();
     if (cfg !== undefined) return cfg.ownRelayEnabled;
     return this.status()?.ownRelay.enabled === true;
+  }
+
+  /** 计算远端主机可发现性（discoverable）的只读状态及对应说明模式。 */
+  private discoverableStatus(): HostDiscoverableStatus {
+    return resolveHostDiscoverableStatus(
+      this.isRemoteEnabled(),
+      this.settings()?.discoverable ?? true,
+      this.isOfficialEnabled(),
+      this.isOwnConfigured(),
+      this.isOwnEnabled(),
+    );
+  }
+
+  private discoverableValueLabel(): string {
+    const st = this.discoverableStatus();
+    if (!st.active) return this.strings.raDiscoverableInactive;
+    return st.enabled ? this.strings.raDiscoverableOn : this.strings.raDiscoverableOff;
+  }
+
+  private discoverableValueColor(): string {
+    const st = this.discoverableStatus();
+    return st.active && st.enabled ? this.palette.success : this.palette.ink3;
+  }
+
+  private discoverableNote(): string {
+    const st = this.discoverableStatus();
+    if (st.mode === 'both') return this.strings.raDiscoverableBothNote;
+    if (st.mode === 'official') return this.strings.raDiscoverableOfficialNote;
+    if (st.mode === 'own') return this.strings.raDiscoverableOwnNote;
+    if (st.mode === 'off') return this.strings.raDiscoverableOffNote;
+    return this.strings.raDiscoverableDisabledNote;
   }
 
   private async refresh(): Promise<void> {
@@ -718,6 +751,43 @@ export struct RemoteAccessPage {
                     .width('100%')
                     .padding({ left: 20 });
                   }
+                }
+                .width('100%')
+                .padding({ left: 14, right: 14, top: 13, bottom: 13 });
+
+                Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
+
+                // 只读展示远端主机可发现性（discoverable）：远程访问开启且任一中继开启时生效。
+                Column({ space: 4 }) {
+                  Row({ space: 12 }) {
+                    Column()
+                      .width(8)
+                      .height(8)
+                      .borderRadius(4)
+                      .backgroundColor(
+                        this.discoverableStatus().active && this.discoverableStatus().enabled
+                          ? this.palette.online
+                          : this.palette.faint,
+                      );
+                    Text(this.strings.raDiscoverableLabel)
+                      .fontSize(scaledFont(15.5, this.store.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.ink)
+                      .layoutWeight(1);
+                    Text(this.discoverableValueLabel())
+                      .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.discoverableValueColor());
+                  }
+                  .width('100%')
+                  .alignItems(VerticalAlign.Center);
+
+                  Text(this.discoverableNote())
+                    .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                    .lineHeight(scaledFont(18, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink3)
+                    .padding({ left: 20 })
+                    .width('100%');
                 }
                 .width('100%')
                 .padding({ left: 14, right: 14, top: 13, bottom: 13 });

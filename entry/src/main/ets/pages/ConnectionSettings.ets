@@ -29,6 +29,7 @@ import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { KettuType, MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from '../components/KettuIcon';
+import { OwnRelayDiscoveryCard } from '../components/OwnRelayDiscoveryCard';
 import { TurnDots } from '../components/TurnDots';
 
 @Component
@@ -341,6 +342,14 @@ export struct ConnectionSettings {
         }
       }
       .width('100%');
+
+      // 自建中继免账号发现配置（未登录官方账号时同样可用）。
+      OwnRelayDiscoveryCard({
+        store: this.store,
+        palette: this.palette,
+        strings: this.strings,
+        compact: false,
+      });
 
       // Connected computers route status summary.
       if (this.store.hosts.length > 0) {

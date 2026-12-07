@@ -17,9 +17,11 @@ import {
   buildPreferMessage,
   CancelController,
   collectAccountHosts,
+  collectOwnRelayHosts,
   currentCryptoPrimitives,
   decodeBase64Url,
   dialAccountHost,
+  dialOwnRelayHost,
   dialRelays,
   DISCOVER_PROLOGUE,
   encodeBase64Url,
@@ -28,8 +30,10 @@ import {
   healPairedHostRelay,
   HostClosedError,
   isOwnRelay,
+  isOwnRelayDiscoveredHost,
   isRelayDrainMessage,
   localizedRegionName,
+  mapOwnRelayHostsToComputers,
   MAX_FORWARDED_SIGNED_LISTS,
   measureRoundTrips,
   mergeAccountComputers,
@@ -1546,4 +1550,207 @@ test('RegionListCache parses and serializes bounded forwardedSigned entries whil
   assert.equal(parsed.forwardedSigned.at(-1).payload, `payload_${MAX_FORWARDED_SIGNED_LISTS + 3}`);
   // Non-array forwardedSigned is rejected.
   assert.equal(parseRegionCache(JSON.stringify({ version: 1, signed: null, etag: null, serial: 1, forwardedSigned: 'bad' })), null);
+});
+
+// --- 自建中继免账号发现与无 token 配对 ---
+
+test('collectOwnRelayHosts 区分 200/401/403/404/不可达、过滤已配对公钥并严禁向官方域发密钥', async () => {
+  const hostA = listedHost({ name: 'MacMini', platform: 'darwin' });
+  const hostB = listedHost({ relayId: 'aeiscmkbkfqxdamrugy4dupb6e', name: 'LinuxBox', platform: 'linux' });
+  const ownOrigin = 'https://relay.my-corp.test:7443';
+  const ownPin = encodeBase64Url(new Uint8Array(32).fill(7));
+  const accessKey = `krk_${encodeBase64Url(new Uint8Array(32).fill(9))}`;
+  const body = JSON.stringify({
+    hosts: [
+      { id: hostA.relayId, key: hostA.publicKey, name: hostA.name, platform: hostA.platform },
+      { id: hostB.relayId, key: hostB.publicKey, name: hostB.name, platform: hostB.platform },
+    ],
+  });
+
+  // 200 正常解析并过滤已配对公钥，保留 own 标识与 SPKI pin
+  const seen = [];
+  const listed = await collectOwnRelayHosts(
+    { url: ownOrigin, pin: ownPin },
+    accessKey,
+    [hostA.publicKey],
+    async (origin, key) => {
+      seen.push({ origin, key });
+      return { status: 200, body };
+    },
+  );
+  assert.equal(listed.kind, 'listed');
+  assert.equal(listed.hosts.length, 1);
+  assert.equal(listed.hosts[0].relayId, hostB.relayId);
+  assert.equal(listed.hosts[0].own, true);
+  assert.equal(listed.hosts[0].ownRelayOrigin, ownOrigin);
+  assert.equal(isOwnRelayDiscoveredHost(listed.hosts[0]), true);
+  assert.deepEqual(listed.hosts[0].relayEndpoints, [{ url: ownOrigin, pin: ownPin, own: true }]);
+  assert.deepEqual(seen, [{ origin: ownOrigin, key: accessKey }]);
+
+  // mapOwnRelayHostsToComputers 正确标记已配对与可连接
+  const mapped = mapOwnRelayHostsToComputers(listed.hosts, []);
+  assert.equal(mapped.length, 1);
+  assert.equal(mapped[0].state.kind, 'connect');
+
+  // 401 / 403 -> keyRefused；404 / 501 -> unsupported；null / 500 -> unreachable
+  assert.deepEqual(
+    await collectOwnRelayHosts({ url: ownOrigin }, accessKey, [], async () => ({ status: 401, body: '' })),
+    { kind: 'keyRefused' },
+  );
+  assert.deepEqual(
+    await collectOwnRelayHosts({ url: ownOrigin }, accessKey, [], async () => ({ status: 403, body: '' })),
+    { kind: 'keyRefused' },
+  );
+  assert.deepEqual(
+    await collectOwnRelayHosts({ url: ownOrigin }, accessKey, [], async () => ({ status: 404, body: '' })),
+    { kind: 'unsupported' },
+  );
+  assert.deepEqual(
+    await collectOwnRelayHosts({ url: ownOrigin }, accessKey, [], async () => ({ status: 501, body: '' })),
+    { kind: 'unsupported' },
+  );
+  assert.deepEqual(
+    await collectOwnRelayHosts({ url: ownOrigin }, accessKey, [], async () => null),
+    { kind: 'unreachable' },
+  );
+
+  // 安全护栏：官方域名、远程明文 http、非法 pin 均在发请求前拦截（fetch 调用次数必须为 0）
+  let leakedCalls = 0;
+  const spyFetch = async () => { leakedCalls++; return { status: 200, body }; };
+  assert.deepEqual(await collectOwnRelayHosts({ url: MAIN }, accessKey, [], spyFetch), { kind: 'unreachable' });
+  assert.deepEqual(await collectOwnRelayHosts({ url: 'https://hk.relay.kettu.sh' }, accessKey, [], spyFetch), { kind: 'unreachable' });
+  assert.deepEqual(await collectOwnRelayHosts({ url: 'http://relay.my-corp.test' }, accessKey, [], spyFetch), { kind: 'unreachable' });
+  assert.deepEqual(await collectOwnRelayHosts({ url: ownOrigin, pin: 'bad-pin' }, accessKey, [], spyFetch), { kind: 'unreachable' });
+  assert.equal(leakedCalls, 0);
+
+  // 严禁将自建中继发现结果传入官方 healPairedHostRelay
+  const saved = {
+    id: hostB.publicKey,
+    hostKey: hostB.publicKey,
+    name: 'LinuxBox',
+    platform: 'linux',
+    version: '1.0',
+    route: 'direct',
+    addresses: [],
+  };
+  assert.equal(healPairedHostRelay(saved, listed.hosts[0]), null);
+});
+
+test('dialAccountHost / dialOwnRelayHost 对自建中继严格无 token 拨号、保留 expectedPin 且不触碰官方账号刷新', async () => {
+  const ownOrigin = 'https://relay.my-corp.test:7443';
+  const ownPin = encodeBase64Url(new Uint8Array(32).fill(4));
+  const ownHost = {
+    relayId: HOST_RELAY_ID,
+    publicKey: encodeBase64Url(randomBytes(32)),
+    name: 'DevBox',
+    platform: 'linux',
+    relays: [ownOrigin],
+    relayEndpoints: [{ url: ownOrigin, pin: ownPin, own: true }],
+    own: true,
+    ownRelayOrigin: ownOrigin,
+  };
+
+  let tokenAsked = 0;
+  let officialDialedReported = 0;
+  const calls = [];
+  const good = fakeTransport();
+  const dialer = {
+    async dialDirect() { throw new Error('no direct'); },
+    async dialRelay(origin, relayId, token, _onDrain, expectedPin, opts) {
+      calls.push({ origin, relayId, token, expectedPin, officialPin: opts?.officialPin });
+      return good;
+    },
+  };
+
+  const joined = await dialAccountHost(ownHost, dialer, {
+    getRelayToken: async () => { tokenAsked++; return 'official-secret'; },
+    getMainRelayToken: async () => { tokenAsked++; return 'official-main'; },
+    onRelayAttempted: () => { officialDialedReported++; },
+  });
+  assert.equal(joined.transport, good);
+  assert.equal(joined.origin, ownOrigin);
+  assert.equal(tokenAsked, 0);
+  assert.equal(officialDialedReported, 0);
+  assert.deepEqual(calls, [{
+    origin: ownOrigin,
+    relayId: HOST_RELAY_ID,
+    token: null,
+    expectedPin: ownPin,
+    officialPin: undefined,
+  }]);
+
+  // 自建中继 4401/4403 绝不触发官方 token 刷新，也不返回 signed_out / wrong_account
+  await assert.rejects(
+    dialOwnRelayHost(ownHost, {
+      async dialDirect() { throw new Error('no direct'); },
+      async dialRelay() { throw new HostClosedError('forbidden'); },
+    }),
+    (err) => err instanceof AccountPairingUnreached && err.failure === 'unreachable',
+  );
+
+  // 自建中继主机离线返回 host_offline
+  await assert.rejects(
+    dialOwnRelayHost(ownHost, {
+      async dialDirect() { throw new Error('no direct'); },
+      async dialRelay() { throw new HostClosedError('offline'); },
+    }),
+    (err) => err instanceof AccountPairingUnreached && err.failure === 'host_offline',
+  );
+
+  // 非法官方域或非法 pin 直接拒绝拨号
+  let badDialed = 0;
+  await assert.rejects(
+    dialOwnRelayHost(
+      { ...ownHost, relays: [MAIN], relayEndpoints: [{ url: MAIN, own: true }] },
+      { async dialDirect() {}, async dialRelay() { badDialed++; return good; } },
+    ),
+    (err) => err instanceof AccountPairingUnreached && err.failure === 'unreachable',
+  );
+  await assert.rejects(
+    dialOwnRelayHost(
+      { ...ownHost, relayEndpoints: [{ url: ownOrigin, pin: 'invalid-pin', own: true }] },
+      { async dialDirect() {}, async dialRelay() { badDialed++; return good; } },
+    ),
+    (err) => err instanceof AccountPairingUnreached && err.failure === 'unreachable',
+  );
+  assert.equal(badDialed, 0);
+});
+
+test('AccountPairing 自建中继发现回退 PairedHost 保留 urls=[]、own 与 lastRelayOwn=true', async () => {
+  const ownOrigin = 'https://relay.my-corp.test:7443';
+  const ownPin = encodeBase64Url(new Uint8Array(32).fill(8));
+
+  for (const withPin of [false, true]) {
+    const f = await discoveryHostFixture();
+    // 模拟主机 welcome 未带 relay 字段，触发 fallback PairedHost 构造
+    delete f.welcome.relay;
+    delete f.welcome.account;
+    f.accountHost = {
+      ...f.accountHost,
+      relays: [ownOrigin],
+      relayEndpoints: [withPin ? { url: ownOrigin, pin: ownPin, own: true } : { url: ownOrigin, own: true }],
+      own: true,
+      ownRelayOrigin: ownOrigin,
+    };
+    const steps = [];
+    const pairing = new AccountPairing(
+      f.accountHost,
+      f.deviceKey,
+      () => ({ type: 'hello', protocol: { min: 1, max: 4 }, client: { kind: 'harmonyos', version: '1', platform: 'test' } }),
+      async () => ({ transport: f.deviceTransport, origin: ownOrigin }),
+      (step) => steps.push(step),
+    );
+    const running = pairing.run();
+    await until(() => steps.some((step) => step.kind === 'compare'));
+    await pairing.confirm(true);
+    await running;
+
+    const added = steps.find((step) => step.kind === 'added');
+    assert.ok(added !== undefined);
+    assert.equal(added.host.lastRelay, ownOrigin);
+    assert.equal(added.host.lastRelayOwn, true);
+    assert.deepEqual(added.host.relay.urls, []);
+    assert.deepEqual(added.host.relay.own, withPin ? { url: ownOrigin, pin: ownPin } : { url: ownOrigin });
+    assert.equal(isOwnRelay(added.host.relay, MAIN), true);
+  }
 });
