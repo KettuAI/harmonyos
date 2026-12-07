@@ -20,6 +20,7 @@ import {
   parseRemoteStatus,
   RELAY_URL,
   resolveGlobalOfficialPreference,
+  resolveHostDiscoverableStatus,
   safeOfficialRegionName,
   sanitizeOfficialRegionLabel,
 } from '../main/ets/index.ts';
@@ -233,14 +234,46 @@ test('per-host dual-relay capabilities, route preference UI state, and route dis
 
   // Polluted relayRegion carrying an IP literal must never leak.
   const sanitizedFallback = formatHostRouteDisplay(
-    { ...baseHost, relayOrigin: 'https://47.77.214.74:34945', relayRegion: '47.77.214.74:34945' },
+    { ...baseHost, relayOrigin: 'https://47.77.214.74:34945', relayRegion: '47.77.214.74:34945', relayIsOwn: false },
     officialRows,
     ownRows,
     officialOnlyCaps,
     routeCopyEn,
   );
+  assert.equal(sanitizedFallback.kind, 'official');
   assert.equal(sanitizedFallback.badge, 'Official relay');
   assert.equal(sanitizedFallback.badge.includes('47.77'), false);
+
+  // Connection-layer relayIsOwn === false overrides even a matching global ownRows entry so official bare-IP nodes are never misclassified.
+  const sharedIpOwnRows = [regionRow('other-own', { origin: 'https://47.77.214.74:34945', name: '47.77.214.74', state: 'own', rtt: 5 })];
+  const bareIpOfficial = formatHostRouteDisplay(
+    { ...baseHost, relayOrigin: 'https://47.77.214.74:34945', relayIsOwn: false, relayPreference: 'own', relayRegion: 'Shanghai' },
+    officialRows,
+    sharedIpOwnRows,
+    dualCaps,
+    routeCopyEn,
+  );
+  assert.equal(bareIpOfficial.kind, 'official');
+  assert.equal(bareIpOfficial.badge, 'Official · Shanghai');
+
+  // Unknown but confirmed official bare-IP in-use origin receives a leak-free placeholder in officialRegionsForPicker,
+  // while own bare-IP origins marked state === 'own' remain excluded.
+  const pickedWithBareIp = officialRegionsForPicker(
+    [
+      ...officialRows,
+      regionRow('own-ip', { origin: 'https://198.51.100.8:7443', name: '198.51.100.8', state: 'own', rtt: 4 }),
+    ],
+    ['https://47.77.214.74:34945', 'https://198.51.100.8:7443'],
+    'Main relay',
+    'Official relay',
+  );
+  const ipPlaceholder = pickedWithBareIp.find((r) => r.origin === 'https://47.77.214.74:34945');
+  assert.ok(ipPlaceholder);
+  assert.equal(ipPlaceholder.name, 'Official relay');
+  assert.equal(ipPlaceholder.pinned, true);
+  assert.equal(isRawOfficialEndpoint(ipPlaceholder.name), false);
+  assert.equal(isRawOfficialEndpoint(ipPlaceholder.id), false);
+  assert.equal(pickedWithBareIp.some((r) => r.origin === 'https://198.51.100.8:7443'), false);
 });
 
 test('parseRemoteStatus and parseHostRemoteSettings sanitize official regions and decode device state', () => {
@@ -377,4 +410,133 @@ test('evaluateRelayDisableWarning enforces D3 offline-device warning when disabl
     evaluateRelayDisableWarning({ officialEnabled: true, ownEnabled: false, target: 'official', devices: [] }).kind,
     'none',
   );
+});
+
+test('parseRemoteStatus decodes desktop relay.available, relay.relays, nested connection.state, and known region fallbacks', () => {
+  const knownRegions = [
+    {
+      id: 'hz',
+      origin: 'https://hz.relay.kettu.sh',
+      name: 'Hangzhou',
+      names: { 'zh-CN': '杭州', en: 'Hangzhou' },
+      state: 'active',
+      pinned: false,
+      rtt: 30,
+      measured: true,
+    },
+    {
+      id: 'sh',
+      origin: 'https://sh.relay.kettu.sh',
+      name: 'Shanghai',
+      names: { 'zh-CN': '上海', en: 'Shanghai' },
+      state: 'active',
+      pinned: false,
+      rtt: 49,
+      measured: true,
+    },
+  ];
+
+  // Desktop payload with relay.state = 'on', relay.available (full region list), and relay.relays (connected subset).
+  const desktopStatus = {
+    state: 'on',
+    hostName: 'DESKTOP-O9J83F7',
+    systemName: 'Windows 11',
+    service: true,
+    account: 'user@example.com',
+    direct: { state: 'listening', port: 51760, addresses: [{ host: '192.168.1.10', port: 51760 }] },
+    online: ['dev-harmony'],
+    devices: [{ id: 'dev-harmony', name: 'Mate 70', platform: 'HarmonyOS', kind: 'harmonyos' }],
+    relay: {
+      state: 'on',
+      relays: [
+        { id: 'hz', url: 'https://hz.relay.kettu.sh', connection: { state: 'connected' }, rtt: 28 },
+        { id: 'main', url: RELAY_URL, connection: { state: 'connected' }, rtt: 180 },
+      ],
+      available: [
+        { id: 'hz', url: 'https://hz.relay.kettu.sh', connection: { state: 'connected' }, rtt: 28 },
+        { id: 'sh', url: 'wss://sh.relay.kettu.sh', connection: { state: 'standby' }, rtt: 49 },
+        { id: 'main', url: 'wss://relay.kettu.sh', connection: { state: 'connected' }, rtt: 180 },
+        { id: 'ip-leak', url: 'https://47.77.214.74:34945', name: '47.77.214.74:34945', connection: { state: 'retrying', error: 'unreachable' }, rtt: null },
+      ],
+      own: {
+        url: 'https://own.corp:7443',
+        pinned: true,
+        version: '0.2.0',
+        rtt: 12,
+        web: false,
+        keyEnd: '9a1b',
+        connection: { state: 'connected' },
+      },
+    },
+  };
+
+  const parsed = parseRemoteStatus(desktopStatus, 'dev-harmony', 'zh-CN', '主中继', '官方中继', knownRegions);
+  assert.ok(parsed);
+  assert.equal(parsed.isDaemon, true);
+  assert.equal(parsed.accountSignedIn, true);
+  assert.equal(parsed.officialState, 'connected');
+  assert.deepEqual(
+    parsed.officialRegions.map((r) => [r.id, r.label, r.state, r.active, r.rtt]),
+    [
+      ['hz', '杭州', 'connected', true, 28],
+      ['sh', '上海', 'standby', false, 49],
+      ['main', '主中继', 'connected', true, 180],
+      ['ip-leak', '官方中继', 'retrying', false, null],
+    ],
+  );
+  for (const r of parsed.officialRegions) {
+    assert.equal(isRawOfficialEndpoint(r.label), false);
+  }
+  assert.equal(parsed.ownRelay.state, 'connected');
+  assert.equal(parsed.ownRelay.keyTail, '9a1b');
+
+  // Hosts without `available` fall back to `relay.relays` and derive connecting/error summary states cleanly.
+  const relaysOnly = parseRemoteStatus({
+    state: 'on',
+    hostName: 'DESKTOP-O9J83F7',
+    account: null,
+    relay: {
+      state: 'on',
+      relays: [
+        { id: 'sh', url: 'https://sh.relay.kettu.sh', connection: { state: 'retrying', error: 'no_answer' }, rtt: null },
+      ],
+    },
+  }, 'dev-harmony', 'en', 'Main relay', 'Official relay', knownRegions);
+  assert.ok(relaysOnly);
+  assert.equal(relaysOnly.accountSignedIn, false);
+  assert.equal(relaysOnly.officialState, 'error');
+  assert.deepEqual(
+    relaysOnly.officialRegions.map((r) => [r.id, r.label, r.state, r.active]),
+    [['sh', 'Shanghai', 'retrying', false]],
+  );
+});
+
+test('resolveHostDiscoverableStatus 按远程访问与官方/自建中继组合准确判定可发现状态', () => {
+  // 远程访问关闭 -> 无论中继与 discoverable 如何均为 disabled
+  assert.deepEqual(resolveHostDiscoverableStatus(false, true, true, true, true), {
+    active: false, enabled: true, mode: 'disabled',
+  });
+  // 无任何中继启用（含自建开启但未配置）-> disabled
+  assert.deepEqual(resolveHostDiscoverableStatus(true, true, false, false, true), {
+    active: false, enabled: true, mode: 'disabled',
+  });
+  assert.deepEqual(resolveHostDiscoverableStatus(true, true, false, true, false), {
+    active: false, enabled: true, mode: 'disabled',
+  });
+  // 中继有效但 discoverable 关闭 -> off
+  assert.deepEqual(resolveHostDiscoverableStatus(true, false, false, true, true), {
+    active: true, enabled: false, mode: 'off',
+  });
+  // 仅官方中继开启 -> official
+  assert.deepEqual(resolveHostDiscoverableStatus(true, true, true, false, false), {
+    active: true, enabled: true, mode: 'official',
+  });
+  // 仅自建中继配置且开启 -> own（放开自建中继 discoverable 展示）
+  assert.deepEqual(resolveHostDiscoverableStatus(true, true, false, true, true), {
+    active: true, enabled: true, mode: 'own',
+  });
+  // 官方与自建中继同时开启 -> both
+  assert.deepEqual(resolveHostDiscoverableStatus(true, true, true, true, true), {
+    active: true, enabled: true, mode: 'both',
+  });
 });

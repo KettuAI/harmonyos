@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LiveSessions } from '../main/ets/state/LiveSessions.ts';
+import { parseHostSettings, parseRelayRegionSamples } from '../main/ets/state/HostAdminProtocol.ts';
+import { isRawOfficialEndpoint, RELAY_URL } from '../../../kettu_kit/src/main/ets/index.ts';
 
 test('LiveSessions parses image-refs, decodes sessions.blob base64url, and hydrates tool-digests via sessions.entry', () => {
   const wire = new LiveSessions('h1', 'Mac');
@@ -277,4 +279,69 @@ test('LiveSessions decodes diagnostics, report, computer, updates, host.load, sh
     result: { enabled: true, minutes: 30, liveCount: 4, releasedCount: 2, rules: [] },
   });
   assert.equal(idleRes.idleRelease.liveCount, 4);
+});
+
+test('parseRelayRegionSamples sanitizes bare IPs, URLs, and *.kettu.sh hostnames and never uses raw URL as id', () => {
+  const samples = parseRelayRegionSamples({
+    regions: [
+      { url: 'https://47.77.214.74:34945', name: '47.77.214.74:34945', rttMs: 18 },
+      { id: 'https://47.77.214.75:34945', url: 'https://47.77.214.75:34945', label: 'https://47.77.214.75:34945', rtt: 22 },
+      { id: 'hk-1', url: 'https://hk.relay.kettu.sh', name: 'Hong Kong', names: { 'zh-CN': '香港' }, rttMs: 11 },
+      { id: 'main', url: RELAY_URL, name: 'relay.kettu.sh', rttMs: 95 },
+      { url: 'https://sg.relay.kettu.sh', label: 'sg.relay.kettu.sh', reachable: false },
+    ],
+  }, 'zh-CN', '主中继', '官方中继');
+
+  assert.equal(samples.length, 5);
+  assert.equal(samples[0].id, 'region-1');
+  assert.equal(samples[0].label, '官方中继');
+  assert.equal(samples[1].id, 'region-2');
+  assert.equal(samples[1].label, '官方中继');
+  assert.equal(samples[2].id, 'hk-1');
+  assert.equal(samples[2].label, '香港');
+  assert.equal(samples[3].id, 'main');
+  assert.equal(samples[3].label, '主中继');
+  assert.equal(samples[4].id, 'region-5');
+  assert.equal(samples[4].label, '官方中继');
+
+  for (const sample of samples) {
+    assert.equal(isRawOfficialEndpoint(sample.id), false, `Sample id leaked raw endpoint: ${sample.id}`);
+    assert.equal(isRawOfficialEndpoint(sample.label), false, `Sample label leaked raw endpoint: ${sample.label}`);
+  }
+});
+
+test('parseHostSettings 正确解析 remote.discoverable 与 remote.ownRelayEnabled', () => {
+  const parsed = parseHostSettings({
+    remote: {
+      enabled: true,
+      relay: false,
+      direct: true,
+      directAddresses: ['192.168.1.5'],
+      directPort: 41990,
+      lan: true,
+      discoverable: true,
+      ownRelayEnabled: true,
+      ownRelay: { url: 'https://relay.corp.test:7443', pin: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' },
+      ownRelayAccessKeySet: true,
+    },
+  });
+  assert.ok(parsed);
+  assert.equal(parsed.remote.discoverable, true);
+  assert.equal(parsed.remote.ownRelayEnabled, true);
+  assert.equal(parsed.remote.ownRelay, 'https://relay.corp.test:7443');
+  assert.equal(parsed.remote.ownRelayPin, 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
+
+  const off = parseHostSettings({
+    remote: {
+      enabled: true,
+      relay: true,
+      discoverable: false,
+      ownRelayEnabled: false,
+      ownRelay: 'https://relay.corp.test',
+    },
+  });
+  assert.ok(off);
+  assert.equal(off.remote.discoverable, false);
+  assert.equal(off.remote.ownRelayEnabled, false);
+  assert.equal(off.remote.ownRelay, 'https://relay.corp.test');
 });

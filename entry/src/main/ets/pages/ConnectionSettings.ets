@@ -29,6 +29,7 @@ import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { KettuType, MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from '../components/KettuIcon';
+import { OwnRelayDiscoveryCard } from '../components/OwnRelayDiscoveryCard';
 import { TurnDots } from '../components/TurnDots';
 
 @Component
@@ -57,7 +58,18 @@ export struct ConnectionSettings {
 
   private officialRegionRows(): RelayRegionRow[] {
     const ownOrigins = new Set<string>(this.regions.ownRows.map((row: RelayRegionRow): string => row.origin));
-    const usedOfficial = this.inUseOrigins().filter((origin: string): boolean => !ownOrigins.has(origin));
+    const usedOfficial: string[] = [];
+    for (const host of this.store.hosts) {
+      if (host.connection !== 'relay' || host.relayOrigin === undefined || host.relayIsOwn === true) {
+        continue;
+      }
+      if (host.relayIsOwn !== false && ownOrigins.has(host.relayOrigin)) {
+        continue;
+      }
+      if (!usedOfficial.includes(host.relayOrigin)) {
+        usedOfficial.push(host.relayOrigin);
+      }
+    }
     return officialRegionsForPicker(
       this.regions.rows,
       usedOfficial,
@@ -96,7 +108,21 @@ export struct ConnectionSettings {
     }
     if (host.connection === 'relay') {
       const origin = host.relayOrigin ?? '';
-      if (origin.length > 0 && this.regions.ownRows.some((row: RelayRegionRow): boolean => row.origin === origin)) {
+      const hostStatus = typeof relayRegions.hostRelayStatus === 'function'
+        ? relayRegions.hostRelayStatus(host.id)
+        : null;
+      const hostCaps = typeof this.store.hostRelayCapabilities === 'function'
+        ? this.store.hostRelayCapabilities(host.id)
+        : null;
+      const hostOwnOrigin = hostCaps?.ownOrigin ?? hostStatus?.ownOrigin ?? null;
+      const isOwn = host.relayIsOwn === true || (
+        host.relayIsOwn !== false &&
+        origin.length > 0 &&
+        (hostOwnOrigin !== null
+          ? hostOwnOrigin === origin
+          : this.regions.ownRows.some((row: RelayRegionRow): boolean => row.origin === origin))
+      );
+      if (isOwn) {
         return this.strings.hostsRouteOwnBadge;
       }
       if (origin.length > 0) {
@@ -164,8 +190,12 @@ export struct ConnectionSettings {
   }
 
   private hostKey(host: HostSummary): string {
+    const hostOwnOrigin = typeof relayRegions.hostRelayStatus === 'function'
+      ? (relayRegions.hostRelayStatus(host.id)?.ownOrigin ?? '')
+      : '';
     return JSON.stringify([host.id, host.name, host.connection, host.signal,
-      host.relayOrigin, host.relayRegion, this.regions.relayOn, this.reachLabel(host), this.strings.language]);
+      host.relayOrigin, host.relayRegion, host.relayIsOwn, host.relayPreference,
+      hostOwnOrigin, this.regions.relayOn, this.reachLabel(host), this.strings.language]);
   }
 
   private nodeState(row: RelayRegionRow): string {
@@ -313,6 +343,14 @@ export struct ConnectionSettings {
       }
       .width('100%');
 
+      // 自建中继免账号发现配置（未登录官方账号时同样可用）。
+      OwnRelayDiscoveryCard({
+        store: this.store,
+        palette: this.palette,
+        strings: this.strings,
+        compact: false,
+      });
+
       // Connected computers route status summary.
       if (this.store.hosts.length > 0) {
         Column() {
@@ -403,9 +441,12 @@ export struct ConnectionSettings {
       Column()
         .width(0)
         .height(0)
+        .hitTestBehavior(HitTestMode.None)
         .bindSheet($$this.pickerOpen, this.OfficialRegionPickerSheet, {
-          height: SheetSize.MEDIUM,
+          detents: [SheetSize.MEDIUM, SheetSize.LARGE],
           dragBar: true,
+          showClose: false,
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           backgroundColor: this.palette.desk,
           onDisappear: () => {
             this.pickerOpen = false;
@@ -417,76 +458,96 @@ export struct ConnectionSettings {
 
   @Builder
   private OfficialRegionPickerSheet() {
-    Scroll() {
-      Column({ space: 14 }) {
-        // Sheet header with title + Test speeds action using native 3x3 TurnDots.
-        Row({ space: 10 }) {
-          Text(this.strings.connPickerTitle)
-            .fontSize(scaledFont(18, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1);
+    Column({ space: 0 }) {
+      // Fixed sheet header with title, Test speeds action (TurnDots), and close button so
+      // scrolling the region list never clips or overlaps the system close chrome.
+      Row({ space: 10 }) {
+        Text(this.strings.connPickerTitle)
+          .fontSize(scaledFont(18, this.store.textSizeIndex))
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1);
 
-          Row({ space: 6 }) {
-            if (this.regions.measuring) {
-              TurnDots({
-                color: this.palette.control,
-                dotGridSize: 13,
-                reduceMotion: this.store.reduceMotion,
-              });
-            } else {
-              KettuIcon({ icon: 'refresh', iconSize: 14, tint: this.palette.control });
-            }
-            Text(this.regions.measuring ? this.strings.connTesting : this.strings.connTestSpeeds)
-              .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.regions.measuring ? this.palette.disabled : this.palette.control);
+        Row({ space: 6 }) {
+          if (this.regions.measuring) {
+            TurnDots({
+              color: this.palette.control,
+              dotGridSize: 13,
+              reduceMotion: this.store.reduceMotion,
+            });
+          } else {
+            KettuIcon({ icon: 'refresh', iconSize: 14, tint: this.palette.control });
           }
-          .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-          .backgroundColor(this.palette.card)
-          .borderRadius(999)
-          .border({ width: 0.5, color: this.palette.line })
-          .enabled(!this.regions.measuring)
-          .accessibilityGroup(true)
-          .accessibilityText(this.regions.measuring ? this.strings.connTesting : this.strings.connTestSpeeds)
-          .onClick(() => {
-            if (!this.regions.measuring) {
-              void relayRegions.measureAll();
-            }
-          });
+          Text(this.regions.measuring ? this.strings.connTesting : this.strings.connTestSpeeds)
+            .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.regions.measuring ? this.palette.disabled : this.palette.control);
         }
-        .width('100%')
-        .alignItems(VerticalAlign.Center)
-        .padding({ left: 4, right: 4, top: 6 });
+        .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+        .backgroundColor(this.palette.card)
+        .borderRadius(999)
+        .border({ width: 0.5, color: this.palette.line })
+        .enabled(!this.regions.measuring)
+        .accessibilityGroup(true)
+        .accessibilityText(this.regions.measuring ? this.strings.connTesting : this.strings.connTestSpeeds)
+        .onClick(() => {
+          if (!this.regions.measuring) {
+            void relayRegions.measureAll();
+          }
+        });
 
-        // Pure-official selection card: ONLY Automatic + official Kettu regions (never own relays).
-        Column() {
-          this.AutomaticRow();
-          ForEach(this.officialRegionRows(), (row: RelayRegionRow) => {
-            Divider()
-              .color(this.palette.lineSubtle)
-              .strokeWidth(0.5)
-              .margin({ left: 48 });
-            this.OfficialRegionRow(row);
-          }, (row: RelayRegionRow) => this.rowKey(row));
+        Button({ type: ButtonType.Circle }) {
+          KettuIcon({ icon: 'close', iconSize: 16, tint: this.palette.ink2 });
         }
-        .groupCard();
-
-        Text(this.strings.connPickerFooter)
-          .fontSize(scaledFont(12, this.store.textSizeIndex))
-          .lineHeight(scaledFont(17, this.store.textSizeIndex))
-          .fontColor(this.palette.faint)
-          .textAlign(TextAlign.Center)
-          .padding({ left: 12, right: 12 })
-          .width('100%');
+        .width(32)
+        .height(32)
+        .backgroundColor(this.palette.subtle)
+        .accessibilityText(this.strings.actionDone)
+        .onClick(() => {
+          this.pickerOpen = false;
+        });
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 8, bottom: 28 });
+      .alignItems(VerticalAlign.Center)
+      .padding({ left: 20, right: 16, top: 14, bottom: 12 });
+
+      Scroll() {
+        Column({ space: 14 }) {
+          // Pure-official selection card: ONLY Automatic + official Kettu regions (never own relays).
+          Column() {
+            this.AutomaticRow();
+            ForEach(this.officialRegionRows(), (row: RelayRegionRow) => {
+              Divider()
+                .color(this.palette.lineSubtle)
+                .strokeWidth(0.5)
+                .margin({ left: 48 });
+              this.OfficialRegionRow(row);
+            }, (row: RelayRegionRow) => this.rowKey(row));
+          }
+          .groupCard();
+
+          Text(this.strings.connPickerFooter)
+            .fontSize(scaledFont(12, this.store.textSizeIndex))
+            .lineHeight(scaledFont(17, this.store.textSizeIndex))
+            .fontColor(this.palette.faint)
+            .textAlign(TextAlign.Center)
+            .padding({ left: 12, right: 12 })
+            .width('100%');
+        }
+        .width('100%')
+        .padding({ left: 16, right: 16, top: 4, bottom: 32 });
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .align(Alignment.Top)
+      .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.Spring);
     }
     .width('100%')
-    .align(Alignment.Top)
-    .scrollBar(BarState.Off)
-    .edgeEffect(EdgeEffect.Spring);
+    .height('100%')
+    .backgroundColor(this.palette.desk);
   }
 
   @Builder

@@ -21,6 +21,35 @@ export interface RequestStrings {
   replyInstead: string;
   backToRequest: string;
   risky: string;
+  destructive: string;
+  itJustSaid: string;
+  inboxSelect: string;
+  selectAllSafePermissions: string;
+  allowAllOnceCount: string;
+  denyAllCount: string;
+  filterAll: string;
+  filterPermissions: string;
+  filterQuestions: string;
+  filterPlans: string;
+  kindPermission: string;
+  kindQuestion: string;
+  kindPlan: string;
+  kindWorkflow: string;
+  kindRequest: string;
+  kindMcp: string;
+  kindDevice: string;
+  kindSurface: string;
+  kindSettings: string;
+  kindMemory: string;
+  kindControl: string;
+  kindSsh: string;
+  kindBot: string;
+  kindRoutine: string;
+  kindPublish: string;
+  kindReport: string;
+  noMatchingRequests: string;
+  batchOfflineError: string;
+  batchFailedError: string;
   waitingForYou: string;
   autoDenyIn: string;
   closesIn: string;
@@ -321,6 +350,35 @@ const EN: RequestStrings = {
   replyInstead: 'Reply instead',
   backToRequest: 'Back to request',
   risky: 'Risky',
+  destructive: 'Destructive',
+  itJustSaid: 'It just said',
+  inboxSelect: 'Select',
+  selectAllSafePermissions: 'Select all safe permissions',
+  allowAllOnceCount: 'Allow all once ({n})',
+  denyAllCount: 'Deny all ({n})',
+  filterAll: 'All',
+  filterPermissions: 'Permissions',
+  filterQuestions: 'Questions',
+  filterPlans: 'Plans',
+  kindPermission: 'Permission',
+  kindQuestion: 'Question',
+  kindPlan: 'Plan',
+  kindWorkflow: 'Workflow',
+  kindRequest: 'Request',
+  kindMcp: 'MCP',
+  kindDevice: 'Device',
+  kindSurface: 'Surface',
+  kindSettings: 'Settings',
+  kindMemory: 'Memory',
+  kindControl: 'Step',
+  kindSsh: 'SSH',
+  kindBot: 'Bot',
+  kindRoutine: 'Routine',
+  kindPublish: 'Publish',
+  kindReport: 'Report',
+  noMatchingRequests: 'No waiting requests in this filter',
+  batchOfflineError: 'Computer is offline',
+  batchFailedError: 'Failed to send response',
   waitingForYou: 'Waiting for your answer',
   autoDenyIn: 'Auto-deny in {time}',
   closesIn: 'Closes in {time}',
@@ -603,6 +661,35 @@ const ZH: RequestStrings = {
   replyInstead: '改为回复',
   backToRequest: '返回请求',
   risky: '高风险',
+  destructive: '破坏性',
+  itJustSaid: '它刚才说',
+  inboxSelect: '选择',
+  selectAllSafePermissions: '选择所有安全的授权',
+  allowAllOnceCount: '全部允许一次 ({n})',
+  denyAllCount: '全部拒绝 ({n})',
+  filterAll: '全部',
+  filterPermissions: '授权',
+  filterQuestions: '提问',
+  filterPlans: '计划',
+  kindPermission: '授权',
+  kindQuestion: '提问',
+  kindPlan: '计划',
+  kindWorkflow: '工作流',
+  kindRequest: '请求',
+  kindMcp: 'MCP',
+  kindDevice: '设备',
+  kindSurface: '窗口',
+  kindSettings: '设置',
+  kindMemory: '记忆',
+  kindControl: '人工步骤',
+  kindSsh: 'SSH',
+  kindBot: 'Bot',
+  kindRoutine: '定时任务',
+  kindPublish: '发布',
+  kindReport: '问题报告',
+  noMatchingRequests: '当前筛选下没有待处理请求',
+  batchOfflineError: '电脑当前离线',
+  batchFailedError: '发送回复失败',
   waitingForYou: '等待你的确认',
   autoDenyIn: '{time} 后自动拒绝',
   closesIn: '{time} 后自动关闭',

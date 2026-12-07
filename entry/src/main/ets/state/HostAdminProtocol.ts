@@ -66,7 +66,11 @@ import type {
   UpdateRestartWhenIdle,
 } from '../../../../../kettu_kit/src/main/ets/index';
 import {
+  isRawOfficialEndpoint,
   parseComputerPermission,
+  parseHttpOrigin,
+  RELAY_URL,
+  safeOfficialRegionName,
   sanitizePowerLoad,
 } from '../../../../../kettu_kit/src/main/ets/index';
 
@@ -260,8 +264,10 @@ export function parseHostSettings(raw: unknown): HostSettings | undefined {
       directAddresses: strArray(rem.directAddresses),
       directPort: Math.round(num(rem.directPort, 0)),
       lan: bool(rem.lan, true),
-      ownRelay: optStr(rem.ownRelay),
-      ownRelayPin: optStr(rem.ownRelayPin),
+      discoverable: optBool(rem.discoverable),
+      ownRelayEnabled: optBool(rem.ownRelayEnabled),
+      ownRelay: optStr(rem.ownRelay) ?? optStr(obj(rem.ownRelay)?.url),
+      ownRelayPin: optStr(rem.ownRelayPin) ?? optStr(obj(rem.ownRelay)?.pin),
       ownRelayAccessKeySet: optBool(rem.ownRelayAccessKeySet),
       ownRelayInsecure: optBool(rem.ownRelayInsecure),
     },
@@ -1066,17 +1072,38 @@ export function parseOwnRelayCheck(raw: unknown): OwnRelayCheck {
   };
 }
 
-export function parseRelayRegionSamples(raw: unknown): RelayRegionSample[] {
+export function parseRelayRegionSamples(
+  raw: unknown,
+  language: string = 'en',
+  fallbackMain: string = 'Main relay',
+  fallbackOfficial: string = 'Official relay',
+): RelayRegionSample[] {
   const list = Array.isArray(raw) ? raw : (Array.isArray(obj(raw)?.regions) ? (obj(raw)!.regions as unknown[]) : []);
   const out: RelayRegionSample[] = [];
   for (let i = 0; i < list.length; i++) {
     const item = obj(list[i]);
     if (item === undefined) continue;
-    const url = optStr(item.url);
-    if (url === undefined) continue;
+    const url = optStr(item.url) ?? '';
+    const rawId = optStr(item.id);
+    if (url.length === 0 && rawId === undefined) continue;
+    const origin = url.length > 0 ? (parseHttpOrigin(url)?.origin ?? url) : '';
+    // Never fall back to a raw URL, hostname, or bare IP for the sample id or visible label.
+    const safeId = rawId !== undefined && !isRawOfficialEndpoint(rawId)
+      ? rawId
+      : (origin === RELAY_URL ? 'main' : `region-${i + 1}`);
+    const rawName = optStr(item.label) ?? optStr(item.name) ?? '';
+    const names = strMap(item.names);
+    const safeLabel = safeOfficialRegionName(
+      rawName,
+      names,
+      language,
+      origin,
+      fallbackMain,
+      fallbackOfficial,
+    );
     out.push({
-      id: optStr(item.id) ?? url,
-      label: optStr(item.label) ?? optStr(item.name),
+      id: safeId,
+      label: safeLabel,
       url,
       rttMs: optNum(item.rttMs) ?? optNum(item.rtt),
       reachable: bool(item.reachable, optNum(item.rttMs) !== undefined || optNum(item.rtt) !== undefined),

@@ -39,6 +39,7 @@ export type RelayDialResult =
   | { kind: 'joined'; transport: FrameTransport; relay: string; endpoint: RelayEndpoint }
   | { kind: 'offline' }
   | { kind: 'forbidden' }
+  | { kind: 'unauthorized' }
   | { kind: 'refused'; reason: RelayRefusal }
   | { kind: 'unreachable' };
 
@@ -48,7 +49,12 @@ export interface DialRelaysOptions {
   staggerMs?: number;
   signal?: CancelSignal;
   open: (endpoint: RelayEndpoint, signal: CancelSignal) => Promise<FrameTransport>;
-  attempted?: (origin: string, attempt: RelayAttempt) => void;
+  attempted?: (origin: string, attempt: RelayAttempt, endpoint: RelayEndpoint) => void;
+}
+
+interface RecordedRefusal {
+  reason: RelayRefusal;
+  sendsToken: boolean;
 }
 
 /**
@@ -70,7 +76,7 @@ export function dialRelays(options: DialRelaysOptions): Promise<RelayDialResult>
     let settled = false;
     let next = 0;
     let unsettled = endpoints.length;
-    const refusals: RelayRefusal[] = [];
+    const refusals: RecordedRefusal[] = [];
     let staggerTimer: ReturnType<typeof setTimeout> | undefined;
     let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
     let unsubParent: (() => void) | null = null;
@@ -87,18 +93,46 @@ export function dialRelays(options: DialRelaysOptions): Promise<RelayDialResult>
     };
 
     const verdict = (): RelayDialResult => {
-      if (refusals.includes('forbidden')) {
-        return { kind: 'forbidden' };
-      }
       if (refusals.length === 0) {
         return { kind: 'unreachable' };
       }
+      // Official 4403 (forbidden) and 4401 (unauthorized) trigger a single token refresh retry.
+      // Owner-hosted refusals (sendsToken === false) are isolated and never trigger account refresh.
       for (let i = 0; i < refusals.length; i++) {
-        if (refusals[i] !== 'offline') {
-          return { kind: 'refused', reason: refusals[i] };
+        if (refusals[i].sendsToken && refusals[i].reason === 'forbidden') {
+          return { kind: 'forbidden' };
         }
       }
-      return { kind: 'offline' };
+      for (let i = 0; i < refusals.length; i++) {
+        if (refusals[i].sendsToken && refusals[i].reason === 'unauthorized') {
+          return { kind: 'unauthorized' };
+        }
+      }
+      for (let i = 0; i < refusals.length; i++) {
+        if (refusals[i].sendsToken && refusals[i].reason !== 'offline') {
+          return { kind: 'refused', reason: refusals[i].reason };
+        }
+      }
+      for (let i = 0; i < refusals.length; i++) {
+        const entry = refusals[i];
+        if (!entry.sendsToken && entry.reason !== 'offline' &&
+          entry.reason !== 'forbidden' && entry.reason !== 'unauthorized') {
+          return { kind: 'refused', reason: entry.reason };
+        }
+      }
+      // In mixed dials, an owner-hosted 4401/4403 must never mask an official offline verdict.
+      for (let i = 0; i < refusals.length; i++) {
+        if (refusals[i].reason === 'offline') {
+          return { kind: 'offline' };
+        }
+      }
+      for (let i = 0; i < refusals.length; i++) {
+        const entry = refusals[i];
+        if (!entry.sendsToken && (entry.reason === 'forbidden' || entry.reason === 'unauthorized')) {
+          return { kind: 'refused', reason: 'unauthorized' };
+        }
+      }
+      return { kind: 'unreachable' };
     };
 
     const finish = (result: RelayDialResult): void => {
@@ -163,7 +197,7 @@ export function dialRelays(options: DialRelaysOptions): Promise<RelayDialResult>
           transport.close();
           return;
         }
-        options.attempted?.(endpoint.origin, 'joined');
+        options.attempted?.(endpoint.origin, 'joined', endpoint);
         finish({ kind: 'joined', transport, relay: endpoint.origin, endpoint });
       }).catch((error: unknown): void => {
         if (settled) {
@@ -172,15 +206,12 @@ export function dialRelays(options: DialRelaysOptions): Promise<RelayDialResult>
         const cancelled = localCancel.signal.aborted || error instanceof RelayDialCancelledError;
         if (error instanceof HostClosedError) {
           if (!cancelled) {
-            options.attempted?.(endpoint.origin, 'answered');
+            options.attempted?.(endpoint.origin, 'answered', endpoint);
           }
           const rawRefusal: RelayRefusal = isRelayRefusal(error.reason) ? error.reason : 'offline';
-          // Owner-run relays must never trigger Kettu account errors or token refreshes in mixed dials.
-          const effectiveRefusal: RelayRefusal =
-            !endpoint.sendsToken && rawRefusal === 'forbidden' ? 'unauthorized' : rawRefusal;
-          refusals.push(effectiveRefusal);
+          refusals.push({ reason: rawRefusal, sendsToken: endpoint.sendsToken });
         } else if (!cancelled) {
-          options.attempted?.(endpoint.origin, 'unreachable');
+          options.attempted?.(endpoint.origin, 'unreachable', endpoint);
         }
         unsettled -= 1;
         if (unsettled === 0) {

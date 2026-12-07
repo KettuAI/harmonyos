@@ -311,6 +311,14 @@ test('file MIME follows strict UTF-8 contents and never labels binary bytes as t
     assert.deepEqual(prepared, { bytes: new Uint8Array(bytes), mimeType, thumb: null });
     assert.equal(f.closed, 1);
   }
+  // 超过 256 KB 的大 XML/文本文件直接保留扩展名 MIME，跳过全量 UTF-8 解码，交由主机端作为文件链接发送。
+  const bigXml = Buffer.alloc(256 * 1024 + 128, 0x41);
+  const bigFixture = setup({ bytes: bigXml });
+  const bigPrepared = await bigFixture.prepare('file://docs/payload.json');
+  assert.equal(bigPrepared.mimeType, 'application/json');
+  assert.equal(bigPrepared.bytes.length, bigXml.length);
+  const bigUnknown = setup({ bytes: bigXml });
+  assert.equal((await bigUnknown.prepare('file://docs/payload.unknown')).mimeType, 'application/octet-stream');
 });
 
 test('file upload boundary, short reads, and files changing during reading', async () => {

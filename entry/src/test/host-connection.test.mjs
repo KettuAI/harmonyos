@@ -304,11 +304,20 @@ function storeFixture() {
     HarmonyTransportDialer: class {},
     i18n: { System: { getSystemLanguage: () => 'en' } },
     dialAccountHost: async (_target, _dialer, options) => { f.dialOptions = options; return null; },
+    dialOwnRelayHost: async (target, dialer) => { f.ownDialCalls = (f.ownDialCalls ?? []).concat([{ target, dialer }]); return null; },
+    ownRelayDiscoveryStore: {
+      saveLink: async (raw) => { f.savedOwnLinks = (f.savedOwnLinks ?? []).concat([raw]); return { ok: true }; },
+      clearLink: async () => { f.clearedOwnLinks = (f.clearedOwnLinks ?? 0) + 1; },
+      getSummary: () => ({ configured: false, url: '', label: '', pin: '', pinned: false, keyTail: '' }),
+    },
     getAppVersionName: () => f.appVersion,
     deviceKey: () => f.key(), deviceInfo: { marketName: 'Test', osFullName: 'HarmonyOS' },
     refreshAccountComputers: async known => {
       notices.push(['discovery', known]);
       return f.discoveredHosts ? f.discoveredHosts(known) : null;
+    },
+    refreshOwnRelayComputers: async known => {
+      notices.push(['ownDiscovery', known]);
     } };
   const Store = new Function(...Object.keys(deps), source('state/AppStore.ets') + '\nreturn AppStore;')(...Object.values(deps));
   f.store = new Store();
@@ -780,4 +789,281 @@ test('AppStore loads remote access status/settings, receives remote.changed push
   // Revoking another device returns removedSelf=false; revoking current device returns removedSelf=true.
   assert.equal(await f.store.removeHostPairedDevice(hostId, 'dev-ipad'), false);
   assert.equal(await f.store.removeHostPairedDevice(hostId, 'dev-harmony'), true);
+});
+
+test('AppStore sets authoritative relayIsOwn, preserves load metrics in refreshHostRelayLabels, hot-updates relay.own, and isolates own drain', async () => {
+  const f = storeFixture();
+  const bareIp = 'https://47.77.214.74:34945';
+  const ownOrigin = 'https://198.51.100.20:7443';
+  const drainLog = [];
+  f.regions.noteDrain = (origin, official) => drainLog.push([origin, official]);
+  let regionLabel = null;
+  let originRtt = null;
+  f.regions.regionName = origin => origin === bareIp ? regionLabel : null;
+  f.regions.rttForOrigin = origin => origin === bareIp ? originRtt : null;
+
+  const link = f.store.newLink('host-ip');
+  link.loadSupported = true;
+  f.store.connections.set('host-ip', link);
+  f.store.clients.set('host-ip', { wire: { identify() {}, listSessions: () => ({ id: 1 }) }, async call() {} });
+
+  // 1) Official bare-IP connection has relayIsOwn === false even without a loaded region name yet.
+  const host = {
+    id: 'host-ip',
+    hostKey: 'host-ip',
+    name: 'Studio',
+    platform: 'darwin',
+    version: '0.1.54',
+    route: 'relay',
+    addresses: [],
+    relay: { id: 'aaaaaaaaaaaaaaaaaaaaaaaaaa', urls: [kit.RELAY_URL] },
+    lastRelay: bareIp,
+    lastRelayOwn: false,
+    relayPreference: 'own',
+  };
+  f.store.connected(host, false, 'dev-1');
+  const initialRow = f.store.hosts.find(h => h.id === 'host-ip');
+  assert.equal(initialRow.relayOrigin, bareIp);
+  assert.equal(initialRow.relayIsOwn, false);
+  assert.equal(initialRow.loadSupported, true);
+
+  // Inject live CPU/memory metrics and verify refreshHostRelayLabels preserves them while hot-updating region & latency.
+  initialRow.cpuPercent = 37;
+  initialRow.memoryPercent = 64;
+  regionLabel = 'Shanghai';
+  originRtt = 16;
+  const revBefore = f.store.hostAdminRevision;
+  f.store.refreshHostRelayLabels();
+  const refreshedRow = f.store.hosts.find(h => h.id === 'host-ip');
+  assert.equal(refreshedRow.relayRegion, 'Shanghai');
+  assert.equal(refreshedRow.relayIsOwn, false);
+  assert.equal(refreshedRow.latencyMs, 16);
+  assert.equal(refreshedRow.loadSupported, true);
+  assert.equal(refreshedRow.cpuPercent, 37);
+  assert.equal(refreshedRow.memoryPercent, 64);
+  assert.ok(f.store.hostAdminRevision > revBefore);
+
+  // 2) Fallback without lastRelayOwn checks ONLY this host's explicit ownRelayEndpoint, never !trustedRelay.
+  const fallbackHost = {
+    id: 'host-fallback',
+    hostKey: 'host-fallback',
+    name: 'Fallback',
+    platform: 'linux',
+    version: '0.1.54',
+    route: 'relay',
+    addresses: [],
+    relay: { id: 'bbbbbbbbbbbbbbbbbbbbbbbbbb', urls: [kit.RELAY_URL] },
+    lastRelay: bareIp,
+  };
+  f.store.savedHosts.set('host-fallback', fallbackHost);
+  f.store.showHost(fallbackHost, 'connected');
+  assert.equal(f.store.hosts.find(h => h.id === 'host-fallback').relayIsOwn, false);
+
+  // 3) relay.own push updates savedHosts and triggers hot-refresh of host metadata.
+  const revBeforeOwn = f.store.hostAdminRevision;
+  link.callbacks.onReceive(JSON.stringify({ type: 'relay.own', own: { url: ownOrigin, rtt: 5 } }));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.store.savedHosts.get('host-ip').relay.own.url, ownOrigin);
+  assert.ok(f.store.hostAdminRevision > revBeforeOwn);
+
+  // 4) onRelayDrain forwards official=false for own relays and official=true for official relays.
+  link.options.onRelayDrain(ownOrigin, false);
+  link.options.onRelayDrain(bareIp, true);
+  assert.deepEqual(drainLog, [[ownOrigin, false], [bareIp, true]]);
+});
+
+test('UI route labels and ArkUI ForEach keys never misclassify official bare-IP relays as own relays', () => {
+  const homeHostGroupsSrc = read('components/HomeHostGroups.ets');
+  const computerPickerSrc = read('components/ComputerPicker.ets');
+  const hostViewSrc = read('pages/HostViewPage.ets');
+  const homeSessionsSrc = read('pages/HomeSessionsTab.ets');
+  const hostsViewSrc = read('pages/HostsView.ets');
+  const remoteActivitySrc = read('pages/HostRemoteActivityPage.ets');
+
+  // HomeHostGroups must not classify own relays via isOwnRelayOrigin or relayPreference === 'own'.
+  assert.doesNotMatch(homeHostGroupsSrc, /isOwnRelayOrigin/);
+  assert.doesNotMatch(homeHostGroupsSrc, /relayPreference\s*===\s*'own'/);
+  assert.match(homeHostGroupsSrc, /host\.relayIsOwn\s*===\s*true/);
+
+  // ComputerPicker must rely on host.relayIsOwn === true and include relay metadata in ForEach keys.
+  assert.doesNotMatch(computerPickerSrc, /relayPreference\s*===\s*'own'/);
+  assert.match(computerPickerSrc, /host\.relayIsOwn\s*===\s*true/);
+  assert.match(computerPickerSrc, /host\.relayOrigin[\s\S]*host\.relayRegion[\s\S]*host\.relayIsOwn/);
+
+  // HostViewPage distinguishes own vs official relay via relayIsOwn and reacts to RelayRegionStore updates.
+  assert.match(hostViewSrc, /h\.relayIsOwn\s*===\s*true/);
+  assert.match(hostViewSrc, /RELAY_REGION_STATE_KEY/);
+  assert.match(hostViewSrc, /sanitizeOfficialRegionLabel/);
+
+  // HomeSessionsTab and HostsView include relay ownership & origin fields in ForEach keys for live redraws.
+  assert.match(homeSessionsSrc, /group\.host\.relayOrigin[\s\S]*group\.host\.relayRegion[\s\S]*group\.host\.relayIsOwn/);
+  assert.match(homeSessionsSrc, /host\.relayOrigin[\s\S]*host\.relayRegion[\s\S]*host\.relayIsOwn/);
+  assert.match(hostsViewSrc, /host\.relayIsOwn[\s\S]*caps\.ownOrigin/);
+
+  // HostRemoteActivityPage sanitizes relay measure samples and never renders raw sample.url/sample.id directly.
+  assert.match(remoteActivitySrc, /sanitizeOfficialRegionLabel/);
+  assert.doesNotMatch(remoteActivitySrc, /Text\(sample\.label \?\? sample\.id\)/);
+
+  // Execute compactHeaderConnection and pickerConnectionText directly for official bare-IP vs own relay.
+  const compactMatch = homeHostGroupsSrc.match(/export function compactHeaderConnection[\s\S]*?\n}/);
+  assert.ok(compactMatch);
+  const compactFn = new Function(
+    'projectStrings', 'hostNeedsKettuUpdate', 'hostSignalOf', 'formatCompactRelative',
+    stripTypeScriptTypes(compactMatch[0].replace(/^export /, '')) + '\nreturn compactHeaderConnection;',
+  )(
+    () => ({ sameNetwork: 'Same network', yourRelay: 'Your relay', connectingDots: 'Connecting…', reconnectingDots: 'Reconnecting…', cantConnect: "Can't connect", offline: 'Offline' }),
+    () => false,
+    h => h.signal ?? 'connected',
+    () => 'now',
+  );
+  const stringsEn = { language: 'en', homeUpdateNeeded: 'Update', homeHeaderRelay: 'Relay', homeHeaderOfflineSince: 'Offline {when}' };
+  const officialBareIpHost = {
+    id: 'h1', connection: 'relay', signal: 'connected',
+    relayOrigin: 'https://47.77.214.74:34945', relayIsOwn: false, relayPreference: 'own', relayRegion: 'Shanghai',
+  };
+  const ownHost = {
+    id: 'h2', connection: 'relay', signal: 'connected',
+    relayOrigin: 'https://198.51.100.20:7443', relayIsOwn: true, relayPreference: 'auto',
+  };
+  assert.equal(compactFn(officialBareIpHost, undefined, stringsEn), 'Relay');
+  assert.equal(compactFn(ownHost, undefined, stringsEn), 'Your relay');
+
+  const pickerMatch = computerPickerSrc.match(/export function pickerConnectionText[\s\S]*?\n}/);
+  assert.ok(pickerMatch);
+  const pickerFn = new Function(
+    'projectStrings', 'hostNeedsKettuUpdate', 'hostSignalOf', 'formatOfflineDuration',
+    stripTypeScriptTypes(pickerMatch[0].replace(/^export /, '')) + '\nreturn pickerConnectionText;',
+  )(
+    () => ({ sameNetwork: 'Same network', yourRelay: 'Your relay', kettuRelayRegion: 'Kettu relay · {region}', kettuRelay: 'Kettu relay', connectingDots: 'Connecting…', reconnectingDots: 'Reconnecting…', offlineSince: 'Offline {when}', offline: 'Offline', needsKettuUpdate: 'Update' }),
+    () => false,
+    h => h.signal ?? 'connected',
+    () => '',
+  );
+  assert.equal(pickerFn(officialBareIpHost, undefined, 'en', 0), 'Kettu relay · Shanghai');
+  assert.equal(pickerFn(ownHost, undefined, 'en', 0), 'Your relay');
+});
+
+test('AppStore decodes desktop remote.status relay.relays / relay.available with local knownRegionRows fallback', async () => {
+  const f = storeFixture();
+  const hostId = 'host-desktop-relays';
+  f.regions.knownRegionRows = () => [
+    {
+      id: 'hz',
+      origin: 'https://hz.relay.kettu.sh',
+      name: 'Hangzhou',
+      names: { 'zh-CN': '杭州', en: 'Hangzhou' },
+      state: 'active',
+      pinned: false,
+      rtt: 30,
+      measured: true,
+    },
+  ];
+  const host = {
+    id: hostId,
+    hostKey: hostId,
+    name: 'DESKTOP-O9J83F7',
+    platform: 'win32',
+    version: '0.2.5',
+    route: 'direct',
+    addresses: ['192.168.1.25'],
+  };
+  f.store.savedHosts.set(hostId, host);
+  f.store.showHost(host, 'connected');
+  f.store.hostDeviceIds.set(hostId, 'dev-harmony');
+  f.store.clients.set(hostId, {
+    wire: { request(method, params) { return { id: 1, method, params }; } },
+    async call(req) {
+      if (req.method === 'remote.status') {
+        return {
+          result: {
+            state: 'on',
+            hostName: 'DESKTOP-O9J83F7',
+            online: ['dev-harmony'],
+            devices: [{ id: 'dev-harmony', name: 'Mate 70', platform: 'HarmonyOS', kind: 'harmonyos' }],
+            relay: {
+              state: 'on',
+              relays: [{ id: 'hz', url: 'https://hz.relay.kettu.sh', connection: { state: 'connected' }, rtt: 30 }],
+              available: [
+                { id: 'hz', url: 'https://hz.relay.kettu.sh', connection: { state: 'connected' }, rtt: 30 },
+                { id: 'main', url: kit.RELAY_URL, connection: { state: 'standby' }, rtt: 190 },
+              ],
+            },
+          },
+        };
+      }
+      if (req.method === 'settings.get') {
+        return { result: { remote: { enabled: true, name: 'DESKTOP-O9J83F7', relay: true, ownRelayEnabled: false } } };
+      }
+      return { result: { ok: true } };
+    },
+  });
+
+  await f.store.loadHostRemoteAccess(hostId);
+  const status = f.store.remoteStatusForHost(hostId);
+  assert.ok(status);
+  assert.equal(status.officialState, 'connected');
+  assert.equal(status.officialRegions.length, 2);
+  assert.equal(status.officialRegions[0].id, 'hz');
+  assert.equal(status.officialRegions[0].active, true);
+  assert.equal(status.officialRegions[0].rtt, 30);
+  assert.equal(status.officialRegions[1].id, 'main');
+  assert.equal(status.officialRegions[1].active, false);
+});
+
+test('AppStore.pairWithComputer 对自建中继来源走无 token 拨号、免账号 account=undefined 且不触碰官方 relayToken/dialed', async () => {
+  const f = storeFixture();
+  // 模拟未登录官方账号状态
+  f.account.state = { status: 'signedOut', error: '' };
+  let officialTokenCalls = 0;
+  f.account.relayToken = async () => { officialTokenCalls++; return { token: 'should-not-use' }; };
+  let officialMainCalls = 0;
+  f.regions.mainCredential = async () => { officialMainCalls++; return 'should-not-use'; };
+
+  const ownOrigin = 'https://relay.selfhosted.test:7443';
+  const ownPin = kit.encodeBase64Url(new Uint8Array(32).fill(5));
+  const ownComputer = {
+    id: `own:${ownOrigin}:aaaaaaaaaaaaaaaaaaaaaaaaaa`,
+    name: 'HomeServer',
+    platform: 'linux',
+    client: undefined,
+    state: {
+      kind: 'connect',
+      host: {
+        relayId: 'aaaaaaaaaaaaaaaaaaaaaaaaaa',
+        publicKey: kit.encodeBase64Url(new Uint8Array(32).fill(2)),
+        name: 'HomeServer',
+        platform: 'linux',
+        relays: [ownOrigin],
+        relayEndpoints: [{ url: ownOrigin, pin: ownPin, own: true }],
+        own: true,
+        ownRelayOrigin: ownOrigin,
+      },
+    },
+  };
+
+  await f.store.pairWithComputer(ownComputer);
+  assert.equal(f.pairings.length, 1);
+  assert.equal(f.store.pairing.isOwnRelay, true);
+  assert.equal(f.store.pairing.ownRelayLabel, 'relay.selfhosted.test:7443');
+
+  // 未登录时 hello.account 必须为 undefined
+  const hello = f.pairings[0].hello();
+  assert.equal(hello.account, undefined);
+
+  // connect() 走 dialOwnRelayHost，绝不调用官方 dialAccountHost、relayToken 或 relayRegions.dialed
+  await f.pairings[0].connect();
+  assert.equal(f.ownDialCalls?.length, 1);
+  assert.equal(f.ownDialCalls[0].target.own, true);
+  assert.equal(f.ownDialCalls[0].dialer.pinOf, undefined);
+  assert.equal(f.dialOptions, undefined);
+  assert.equal(officialTokenCalls, 0);
+  assert.equal(officialMainCalls, 0);
+  assert.equal(f.notices.some((n) => n[0] === 'dialed'), false);
+
+  // 保存与清除自建中继发现链接后自动触发自建发现刷新
+  const res = await f.store.saveOwnRelayDiscoveryLink(`https://relay.selfhosted.test#key=krk_${kit.encodeBase64Url(new Uint8Array(32).fill(1))}`);
+  assert.equal(res.ok, true);
+  assert.equal(f.notices.some((n) => n[0] === 'ownDiscovery'), true);
+  await f.store.clearOwnRelayDiscoveryLink();
+  assert.equal(f.clearedOwnLinks, 1);
 });

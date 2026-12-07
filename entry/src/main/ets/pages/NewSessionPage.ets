@@ -50,6 +50,7 @@ export struct NewSessionPage {
   @Prop initialProjectPath: string = '';
   @Prop initialNoProject: boolean = false;
   @Prop initialWorkflowId: string = '';
+  @Prop initialPrompt: string = '';
   onBack: () => void = () => {};
   onCreated: (id: string) => void = () => {};
   onCreatedTask?: (hostId: string, taskId: string) => void;
@@ -83,7 +84,7 @@ export struct NewSessionPage {
 
   aboutToAppear(): void {
     this.visible = true;
-    this.prompt = this.store.newSessionText();
+    this.prompt = this.initialPrompt.length > 0 ? this.initialPrompt : this.store.newSessionText();
     if (this.initialNoProject) {
       this.noProject = true;
       this.projectPath = null;
@@ -529,7 +530,10 @@ export struct NewSessionPage {
             (this.prompt.trim().length > 0 || this.store.newTiles.length > 0),
           items: this.store.newTiles,
           canAttach: this.canAttach(),
-          onRemoveAttachment: (key: string): void => this.store.removeAttachment(NEW_SESSION_DRAFT, key),
+          onRemoveAttachment: (key: string): void => {
+            this.failed = false;
+            this.store.removeAttachment(NEW_SESSION_DRAFT, key);
+          },
           palette: this.palette,
           strings: this.strings,
           textSizeIndex: this.store.textSizeIndex,
@@ -551,6 +555,7 @@ export struct NewSessionPage {
             : '',
           hasWorkflows: this.hasUsableWorkflows(),
           onText: (text: string): void => {
+            this.failed = false;
             this.prompt = text;
             this.store.setDraft(NEW_SESSION_DRAFT, text);
           },

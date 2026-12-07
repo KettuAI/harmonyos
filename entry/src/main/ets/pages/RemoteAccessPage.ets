@@ -7,6 +7,7 @@
 
 import {
   evaluateRelayDisableWarning,
+  HostDiscoverableStatus,
   HostSummary,
   RelayDisableTarget,
   RelayDisableWarning,
@@ -15,6 +16,7 @@ import {
   RemoteOfficialRegionItem,
   RemotePairedDevice,
   RemoteSettingsPatch,
+  resolveHostDiscoverableStatus,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import { HostCallError } from '../state/HostSessions';
@@ -108,7 +110,8 @@ export struct RemoteAccessPage {
   private isRemoteEnabled(): boolean {
     const cfg = this.settings();
     if (cfg !== undefined) return cfg.enabled;
-    return (this.status()?.state ?? 'running') !== 'stopped';
+    const st = this.status()?.state ?? 'running';
+    return st !== 'stopped' && st !== 'off';
   }
 
   private isOfficialEnabled(): boolean {
@@ -128,6 +131,37 @@ export struct RemoteAccessPage {
     const cfg = this.settings();
     if (cfg !== undefined) return cfg.ownRelayEnabled;
     return this.status()?.ownRelay.enabled === true;
+  }
+
+  /** 计算远端主机可发现性（discoverable）的只读状态及对应说明模式。 */
+  private discoverableStatus(): HostDiscoverableStatus {
+    return resolveHostDiscoverableStatus(
+      this.isRemoteEnabled(),
+      this.settings()?.discoverable ?? true,
+      this.isOfficialEnabled(),
+      this.isOwnConfigured(),
+      this.isOwnEnabled(),
+    );
+  }
+
+  private discoverableValueLabel(): string {
+    const st = this.discoverableStatus();
+    if (!st.active) return this.strings.raDiscoverableInactive;
+    return st.enabled ? this.strings.raDiscoverableOn : this.strings.raDiscoverableOff;
+  }
+
+  private discoverableValueColor(): string {
+    const st = this.discoverableStatus();
+    return st.active && st.enabled ? this.palette.success : this.palette.ink3;
+  }
+
+  private discoverableNote(): string {
+    const st = this.discoverableStatus();
+    if (st.mode === 'both') return this.strings.raDiscoverableBothNote;
+    if (st.mode === 'official') return this.strings.raDiscoverableOfficialNote;
+    if (st.mode === 'own') return this.strings.raDiscoverableOwnNote;
+    if (st.mode === 'off') return this.strings.raDiscoverableOffNote;
+    return this.strings.raDiscoverableDisabledNote;
   }
 
   private async refresh(): Promise<void> {
@@ -290,7 +324,9 @@ export struct RemoteAccessPage {
     const st = this.status()?.officialState ?? 'off';
     if (!this.isOfficialEnabled()) return this.palette.faint;
     if (st === 'connected' || st === 'ready' || st === 'running') return this.palette.online;
-    if (st === 'error' || st === 'unreachable') return this.palette.danger;
+    if (st === 'error' || st === 'unreachable' || st === 'failed' || st === 'refused' || st === 'retrying') {
+      return this.palette.danger;
+    }
     return this.palette.warning;
   }
 
@@ -298,10 +334,35 @@ export struct RemoteAccessPage {
     const own = this.status()?.ownRelay;
     if (!this.isOwnConfigured() || !this.isOwnEnabled()) return this.palette.faint;
     if (own?.state === 'connected' || own?.state === 'ready' || own?.state === 'running') return this.palette.online;
-    if (own?.state === 'error' || own?.state === 'unreachable' || (own?.error !== undefined && own.error.length > 0)) {
+    if (own?.state === 'error' || own?.state === 'unreachable' || own?.state === 'failed' ||
+      own?.state === 'refused' || own?.state === 'retrying' ||
+      (own?.error !== undefined && own.error.length > 0)) {
       return this.palette.danger;
     }
     return this.palette.warning;
+  }
+
+  private regionDotColor(region: RemoteOfficialRegionItem): string {
+    if (region.active) return this.palette.online;
+    if (region.state === 'connecting' || region.state === 'conflict') return this.palette.warning;
+    if (region.state === 'retrying' || region.state === 'refused' ||
+      region.state === 'error' || region.state === 'unreachable' || region.state === 'failed') {
+      return this.palette.danger;
+    }
+    return this.palette.faint;
+  }
+
+  private regionStatusLabel(region: RemoteOfficialRegionItem): string {
+    let base = this.strings.raRegionStandby;
+    if (region.active) {
+      base = this.strings.raRegionOnline;
+    } else if (region.state === 'connecting' || region.state === 'conflict') {
+      base = this.strings.connReconnecting;
+    } else if (region.state === 'retrying' || region.state === 'refused' ||
+      region.state === 'error' || region.state === 'unreachable' || region.state === 'failed') {
+      base = this.strings.connStatusUnreachable;
+    }
+    return region.rtt !== null ? `${base} · ${region.rtt} ms` : base;
   }
 
   @Styles
@@ -577,16 +638,14 @@ export struct RemoteAccessPage {
                               .width(6)
                               .height(6)
                               .borderRadius(3)
-                              .backgroundColor(region.active ? this.palette.online : this.palette.faint);
+                              .backgroundColor(this.regionDotColor(region));
                             Text(region.label)
                               .fontSize(scaledFont(13.5, this.store.textSizeIndex))
                               .fontColor(this.palette.ink)
                               .maxLines(1)
                               .textOverflow({ overflow: TextOverflow.Ellipsis })
                               .layoutWeight(1);
-                            Text(region.rtt !== null
-                              ? `${region.active ? this.strings.raRegionOnline : this.strings.raRegionStandby} · ${region.rtt} ms`
-                              : (region.active ? this.strings.raRegionOnline : this.strings.raRegionStandby))
+                            Text(this.regionStatusLabel(region))
                               .fontSize(scaledFont(12.5, this.store.textSizeIndex))
                               .fontFamily(region.rtt !== null ? MONO_FONT_FAMILY : undefined)
                               .fontColor(this.palette.ink3);
@@ -692,6 +751,43 @@ export struct RemoteAccessPage {
                     .width('100%')
                     .padding({ left: 20 });
                   }
+                }
+                .width('100%')
+                .padding({ left: 14, right: 14, top: 13, bottom: 13 });
+
+                Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
+
+                // 只读展示远端主机可发现性（discoverable）：远程访问开启且任一中继开启时生效。
+                Column({ space: 4 }) {
+                  Row({ space: 12 }) {
+                    Column()
+                      .width(8)
+                      .height(8)
+                      .borderRadius(4)
+                      .backgroundColor(
+                        this.discoverableStatus().active && this.discoverableStatus().enabled
+                          ? this.palette.online
+                          : this.palette.faint,
+                      );
+                    Text(this.strings.raDiscoverableLabel)
+                      .fontSize(scaledFont(15.5, this.store.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.ink)
+                      .layoutWeight(1);
+                    Text(this.discoverableValueLabel())
+                      .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.discoverableValueColor());
+                  }
+                  .width('100%')
+                  .alignItems(VerticalAlign.Center);
+
+                  Text(this.discoverableNote())
+                    .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                    .lineHeight(scaledFont(18, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink3)
+                    .padding({ left: 20 })
+                    .width('100%');
                 }
                 .width('100%')
                 .padding({ left: 14, right: 14, top: 13, bottom: 13 });

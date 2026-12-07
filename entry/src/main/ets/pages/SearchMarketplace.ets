@@ -1,93 +1,128 @@
-// Marketplace v2 主页：与桌面 / iOS / Android 保持 Discover / Installed / Published 三空间信息架构统一。
-// 支持多主机切换、公开只读浏览、本地化展示、Installed 多 RPC 优雅降级聚合、Kettu 内置 MCP 置顶以及 Published 审核状态跟踪。
+// Redesigned Marketplace home page for HarmonyOS:
+// - Two primary spaces (Discover & Installed) backed by HarmonyOS SegmentButton
+// - Top-bar account avatar entry to MarketplaceYouPage (with orange dot when Needs You > 0)
+// - Full Discover space (use-based sections, search with counts, Workflows explainer, D2 single trust signal)
+// - Full Installed space (+ 4-item menu, Needs attention without left accent stripes, Updates + Update all,
+//   unified More in agents importer, 4 kind groups with Kettu blue Toggle, Built into Kettu, harness read-only plugins)
+// - Full navigation into MarketplaceItemPage, MarketplacePluginPage, MarketplaceSkillPage,
+//   McpServerPage, WorkflowDetailPage, MarketplaceYouPage, and MarketplacePublisherPage.
 
 import {
+  ItemRestriction,
+  SegmentButton,
+  SegmentButtonOptions,
+  SegmentButtonTextItem,
+} from '@kit.ArkUI';
+import {
   MARKETPLACE_CATEGORIES,
-  MARKETPLACE_SPACES,
+  MARKETPLACE_PRIMARY_SPACES,
+  buildDiscoverSections,
   buildInstalledSummary,
+  classifyMarketplaceInstallMode,
+  computeAvatarInitial,
+  computeDiscoverSearchCounts,
+  countYourPageNeedsYou,
   filterDiscoverItems,
-  filterInstalledItems,
-  filterPublishedItems,
-  formatAttentionBannerText,
-  formatDiscoverFactLine,
+  formatCompactInstalls,
+  formatDiscoverPublisherName,
+  formatItemKindFull,
   isDiscoveryRowListedAsFound,
   isMarketplaceHostOnline,
-  marketplaceKindLabel,
-  marketplaceReviewStatusLabel,
-  mcpTerminalSwitchDisabled,
+  isVerifiedDiscoverItem,
   mergeDiscoverItems,
+  parseAgentOwnPlugins,
+  parseExternalSkillsFromMarketSkills,
+  parseKeptMarketSkillsFromSettings,
   parseMarketplaceCommunityDirectory,
   parseMarketplaceMcpCatalog,
   parseMarketplacePublished,
   parseMarketplaceSkillsCatalog,
+  parseSkillUpdatesResult,
+  resolveDiscoverTrustSignal,
   resolveMarketplaceHostId,
   resolveMarketplaceLocalizedText,
-  terminalTargetDisplayName,
 } from '@kettu/kit';
 import type {
+  DiscoverSearchCounts,
+  DiscoverSectionGroup,
+  DiscoverSectionId,
   HostSummary,
+  KeptMarketSkill,
   MarketplaceCategory,
   MarketplaceDiscoverItem,
   MarketplaceInstalledItem,
   MarketplaceInstalledRawSources,
-  MarketplaceInstalledStatus,
   MarketplaceInstalledSummary,
   MarketplaceItemKind,
-  MarketplaceLocalizedText,
-  MarketplacePublishedItem,
+  MarketplacePrimarySpace,
   MarketplacePublishedResult,
-  MarketplaceReviewStatus,
   MarketplaceSpace,
   McpDiscoveryResult,
   McpDiscoveryRowFull,
   McpLibraryServer,
-  McpTerminalRow,
+  ParsedAgentOwnPlugin,
+  ParsedExternalSkill,
+  ParsedSkillUpdateInfo,
 } from '@kettu/kit';
 import { HostIcon } from '../components/HostIcon';
 import { KettuIcon } from '../components/KettuIcon';
-import { McpAddSheet, McpConnectSheet, McpImportSheet } from '../components/McpImportSheet';
-import { McpTerminalSheet, McpTerminalSheetMode } from '../components/McpTerminalSheet';
+import {
+  MarketplaceAddFolderSheet,
+  MarketplaceAddGitHubSheet,
+  MarketplaceBuiltInSheet,
+  MarketplaceImportAllSheet,
+} from '../components/MarketplaceAddSheets';
+import { MarketplaceInstallSheet } from '../components/MarketplaceInstallSheet';
+import {
+  MarketItemTile,
+  MarketRadioDot,
+  MarketStatusPill,
+  MarketWarnTag,
+  VerifiedBadge,
+} from '../components/MarketplaceTiles';
+import { McpAddSheet, McpConnectSheet } from '../components/McpImportSheet';
 import { McpToolReviewSheet } from '../components/McpToolReviewSheet';
 import { TurnDots } from '../components/TurnDots';
+import { MarketplaceItemPage } from './MarketplaceItemPage';
+import { MarketplacePluginPage } from './MarketplacePluginPage';
+import { MarketplacePublisherPage } from './MarketplacePublisherPage';
+import { MarketplaceSkillPage } from './MarketplaceSkillPage';
+import { MarketplaceYouPage } from './MarketplaceYouPage';
+import { accountSession } from '../state/AccountState';
 import type { AppStore, HostEventUnsubscribe } from '../state/AppStore';
 import type { HostWireEvent } from '../state/LiveSessions';
+import { buildCommunityQueryParams } from '../state/MarketplaceProtocol';
 import {
   parseMarketWireEvent,
   parseMcpDiscoveryResult,
   parseMcpLibraryServersFromSettings,
-  parseMcpTerminalRows,
 } from '../state/McpProtocol';
-import { mcpStrings, McpStrings } from '../theme/McpStrings';
 import {
   MarketplaceStrings,
+  discoverSectionSubtitle,
+  discoverSectionTitle,
   marketplaceCategoryLabel,
-  marketplaceKindIcon,
-  marketplaceSpaceLabel,
   marketplaceStrings,
 } from '../theme/MarketplaceStrings';
 import { DARK_PALETTE, ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
-import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { scaledFont } from '../theme/Typography';
 
-/** 社区目录查询参数（支持刷新、分页游标与搜索词） */
-interface MarketplaceCommunityParams {
-  cursor?: string;
-  refresh?: boolean;
-  query?: string;
-}
-
-/** 目录刷新参数 */
 interface MarketplaceRefreshParams {
   refresh?: boolean;
   cached?: boolean;
 }
 
-/** MCP Registry 搜索参数 */
 interface MarketplaceSearchParams {
   query: string;
 }
 
-/** 空的已安装聚合初始状态 */
+interface PublisherViewTarget {
+  handle: string;
+  displayName: string;
+  official: boolean;
+}
+
 function emptyInstalledSummary(): MarketplaceInstalledSummary {
   return buildInstalledSummary({});
 }
@@ -95,27 +130,37 @@ function emptyInstalledSummary(): MarketplaceInstalledSummary {
 @Component
 export struct SearchMarketplace {
   @ObjectLink store: AppStore;
-  @Prop palette: ThemePalette;
-  @Prop strings: KettuStrings;
+  @Prop @Watch('refreshSegmentOptions') palette: ThemePalette;
+  @Prop @Watch('refreshSegmentOptions') strings: KettuStrings;
   hostId: string = '';
   initialSpace: MarketplaceSpace = 'discover';
   initialCategory: MarketplaceCategory = 'all';
   onBack: () => void = () => {};
   onOpenMcpServer: (hostId: string, serverId: string) => void = () => {};
+  onOpenWorkflow: (hostId: string, workflowId: string) => void = () => {};
+  onStartNewSession: (hostId: string, prompt: string, projectPath?: string) => void = () => {};
+  onOpenSignIn: () => void = () => {};
 
-  /** 当前选中的主机 ID（配对多台主机时允许在顶栏自由切换） */
+  // Navigation & space state
   @State private activeHostId: string = '';
-  /** 当前顶层空间：discover / installed / published */
-  @State private space: MarketplaceSpace = 'discover';
-  /** Discover 二级品类筛选 */
+  @State private primarySpace: MarketplacePrimarySpace = 'discover';
+  @State private segSelected: number[] = [0];
+  @State private segOptions: SegmentButtonOptions = SegmentButtonOptions.tab({
+    buttons: [{ text: 'Discover' }, { text: 'Installed' }] as ItemRestriction<SegmentButtonTextItem>,
+  });
   @State private discoverCategory: MarketplaceCategory = 'all';
-  /** Installed 二级品类筛选 */
   @State private installedCategory: MarketplaceCategory = 'all';
-  /** 顶部搜索关键词 */
   @State private query: string = '';
-  @State private searchFocused: boolean = false;
 
-  /** Discover 状态 */
+  // Sub-pages layered cleanly over the primary view
+  @State private selectedDiscoverItem: MarketplaceDiscoverItem | null = null;
+  @State private selectedInstalledPluginId: string = '';
+  @State private selectedInstalledSkillId: string = '';
+  @State private expandedSectionId: DiscoverSectionId | null = null;
+  @State private publisherTarget: PublisherViewTarget | null = null;
+  @State private youPageOpen: boolean = false;
+
+  // Discover state
   @State private discoverLoading: boolean = true;
   @State private discoverLoadingMore: boolean = false;
   @State private discoverFailed: boolean = false;
@@ -128,40 +173,42 @@ export struct SearchMarketplace {
   @State private remoteSearchItems: MarketplaceDiscoverItem[] = [];
   @State private mergedDiscoverItems: MarketplaceDiscoverItem[] = [];
   @State private remoteSearching: boolean = false;
+  @State private oneTapInstallingId: string = '';
 
-  /** Installed 状态 */
+  // Installed state
   @State private installedLoading: boolean = true;
   @State private installedSummary: MarketplaceInstalledSummary = emptyInstalledSummary();
   @State private mcpLibraryServers: McpLibraryServer[] = [];
+  @State private keptSkills: KeptMarketSkill[] = [];
   @State private mcpDiscovery: McpDiscoveryResult = { servers: [], errors: [], notice: null };
-  @State private mcpTerminalRows: McpTerminalRow[] = [];
+  @State private externalSkills: ParsedExternalSkill[] = [];
+  @State private agentOwnPlugins: ParsedAgentOwnPlugin[] = [];
+  @State private skillUpdates: Record<string, ParsedSkillUpdateInfo> = {};
+  @State private updatingAll: boolean = false;
 
-  /** Published 状态 */
+  // Your Page / Published state
   @State private publishedLoading: boolean = true;
-  @State private publishedFailed: boolean = false;
   @State private publishedResult: MarketplacePublishedResult | null = null;
 
-  /** 弹层状态（主机切换与条目详情分离绑定，避免同节点双 bindSheet 冲突） */
+  // Sheet states (each bound on its own zero-size anchor)
   @State private hostSheetOpen: boolean = false;
-  @State private detailOpen: boolean = false;
-  @State private detailDiscover: MarketplaceDiscoverItem | null = null;
-  @State private detailInstalled: MarketplaceInstalledItem | null = null;
-  @State private detailPublished: MarketplacePublishedItem | null = null;
+  @State private quickInstallOpen: boolean = false;
+  @State private quickInstallItem: MarketplaceDiscoverItem | null = null;
   @State private addMcpOpen: boolean = false;
-  @State private importMcpOpen: boolean = false;
+  @State private addGitHubOpen: boolean = false;
+  @State private addFolderOpen: boolean = false;
+  @State private importAllOpen: boolean = false;
+  @State private builtInSheetOpen: boolean = false;
   @State private reviewMcpOpen: boolean = false;
   @State private reviewServerId: string = '';
   @State private reviewServerName: string = '';
   @State private connectMcpOpen: boolean = false;
   @State private connectServerId: string = '';
   @State private connectServerName: string = '';
-  @State private terminalSyncOpen: boolean = false;
-  @State private terminalSyncTarget: string = '';
-  @State private terminalSyncMode: McpTerminalSheetMode = 'on';
 
-  private readonly searchController: SearchController = new SearchController();
-  private readonly spaceItems: MarketplaceSpace[] = MARKETPLACE_SPACES.slice();
   private readonly categoryItems: MarketplaceCategory[] = MARKETPLACE_CATEGORIES.slice();
+  private readonly primarySpaceItems: MarketplacePrimarySpace[] = MARKETPLACE_PRIMARY_SPACES.slice();
+  private readonly installedKindOrder: MarketplaceItemKind[] = ['plugin', 'skill', 'mcp', 'workflow'];
   private hostGeneration: number = 0;
   private discoverGeneration: number = 0;
   private searchGeneration: number = 0;
@@ -170,14 +217,31 @@ export struct SearchMarketplace {
 
   aboutToAppear(): void {
     this.activeHostId = resolveMarketplaceHostId(this.store.hosts, this.hostId);
-    this.space = this.initialSpace;
     if (this.initialSpace === 'installed') {
+      this.primarySpace = 'installed';
+      this.segSelected = [1];
       this.installedCategory = this.initialCategory;
-    } else if (this.initialSpace === 'discover') {
+    } else if (this.initialSpace === 'published') {
+      this.primarySpace = 'discover';
+      this.segSelected = [0];
+      this.youPageOpen = true;
+    } else {
+      this.primarySpace = 'discover';
+      this.segSelected = [0];
       this.discoverCategory = this.initialCategory;
     }
+    this.refreshSegmentOptions();
+
     this.unsubHostEvents = this.store.onHostEvent((hId: string, ev: HostWireEvent): void => {
       if (hId !== this.effectiveHostId()) return;
+      if (ev.type === 'market.publishedChanged') {
+        void this.loadPublished(this.hostGeneration);
+        return;
+      }
+      if (ev.type === 'plugins.changed' || ev.type === 'market.skillTerminalChanged') {
+        void this.loadInstalled(this.hostGeneration);
+        return;
+      }
       const parsed = parseMarketWireEvent(ev.type, ev.raw);
       if (parsed !== null) {
         void this.loadInstalled(this.hostGeneration);
@@ -212,12 +276,79 @@ export struct SearchMarketplace {
     return marketplaceStrings(this.strings.language);
   }
 
-  private mcps(): McpStrings {
-    return mcpStrings(this.strings.language);
+  private refreshSegmentOptions(): void {
+    const ms = this.ms();
+    const count = this.installedSummary.problemCount;
+    const installedLabel = count > 0 ? `${ms.spaceInstalled} (${count})` : ms.spaceInstalled;
+    this.segOptions = SegmentButtonOptions.tab({
+      buttons: [
+        { text: ms.spaceDiscover },
+        { text: installedLabel },
+      ] as ItemRestriction<SegmentButtonTextItem>,
+      backgroundColor: this.palette.subtle,
+      selectedBackgroundColor: this.palette.card,
+      fontColor: this.palette.ink2,
+      selectedFontColor: this.palette.ink,
+      fontSize: scaledFont(14, this.store.textSizeIndex),
+      selectedFontSize: scaledFont(14, this.store.textSizeIndex),
+      fontWeight: FontWeight.Medium,
+      selectedFontWeight: FontWeight.Medium,
+    });
   }
 
-  private foundElsewhereRows(): McpDiscoveryRowFull[] {
+  private selectPrimarySpace(next: MarketplacePrimarySpace): void {
+    if (this.primarySpace === next) return;
+    this.primarySpace = next;
+    this.segSelected = [next === 'installed' ? 1 : 0];
+  }
+
+  private effectiveHostId(): string {
+    return resolveMarketplaceHostId(
+      this.store.hosts,
+      this.activeHostId.length > 0 ? this.activeHostId : this.hostId,
+    );
+  }
+
+  private currentHost(): HostSummary | undefined {
+    const id = this.effectiveHostId();
+    for (let i = 0; i < this.store.hosts.length; i++) {
+      if (this.store.hosts[i].id === id) return this.store.hosts[i];
+    }
+    return undefined;
+  }
+
+  private currentHostName(): string {
+    return this.currentHost()?.name ?? (this.strings.language === 'zh-CN' ? '未配对电脑' : 'No computer');
+  }
+
+  private isCurrentHostWindows(): boolean {
+    const p = (this.currentHost()?.platform ?? '').toLowerCase();
+    return p === 'win32' || p.startsWith('win');
+  }
+
+  private isCurrentHostOnline(): boolean {
+    return isMarketplaceHostOnline(this.currentHost());
+  }
+
+  private avatarInitial(): string {
+    if (!this.discoverSignedIn && this.publishedResult !== null && !this.publishedResult.signedIn) {
+      return '';
+    }
+    const pubHandle = this.publishedResult?.publisherHandle ?? null;
+    const profile = accountSession.state.reading?.account;
+    return computeAvatarInitial(profile?.name ?? null, pubHandle, profile?.email ?? null);
+  }
+
+  private youNeedsAttentionCount(): number {
+    return countYourPageNeedsYou(this.publishedResult);
+  }
+
+  private foundElsewhereMcpRows(): McpDiscoveryRowFull[] {
     return this.mcpDiscovery.servers.filter((row: McpDiscoveryRowFull): boolean => isDiscoveryRowListedAsFound(row));
+  }
+
+  private totalMoreInAgentsCount(): number {
+    return this.foundElsewhereMcpRows().length + this.externalSkills.length;
   }
 
   private libraryServerById(serverId: string): McpLibraryServer | undefined {
@@ -227,80 +358,13 @@ export struct SearchMarketplace {
     return undefined;
   }
 
-  private async toggleMcpLibraryServer(serverId: string, isOn: boolean): Promise<void> {
-    const existing = this.libraryServerById(serverId);
-    if (existing === undefined) return;
-    const updated: McpLibraryServer = {
-      id: existing.id,
-      name: existing.name,
-      title: existing.title,
-      source: existing.source,
-      version: existing.version,
-      site: existing.site,
-      spec: existing.spec,
-      agents: existing.agents,
-      on: isOn,
-      run: existing.run,
-      toolsOff: existing.toolsOff,
-      projects: existing.projects,
-      importedFrom: existing.importedFrom,
-      raw: existing.raw,
-    };
-    try {
-      await this.store.putMcpLibraryServers(this.effectiveHostId(), [updated]);
-      await this.loadInstalled(this.hostGeneration);
-    } catch (err) {
-      this.store.showToast(err instanceof Error ? err.message : String(err));
-    }
-  }
-
-  private async dismissDiscoveryNotice(): Promise<void> {
-    const notice = this.mcpDiscovery.notice;
-    if (notice === null) return;
-    try {
-      await this.store.dismissMcpNotice(this.effectiveHostId(), notice);
-      this.mcpDiscovery = {
-        servers: this.mcpDiscovery.servers,
-        errors: this.mcpDiscovery.errors,
-        notice: null,
-      };
-    } catch {
-      // Ignore dismiss errors.
-    }
-  }
-
-  private currentHost(): HostSummary | undefined {
-    const resolvedId = this.effectiveHostId();
-    for (let i = 0; i < this.store.hosts.length; i++) {
-      if (this.store.hosts[i].id === resolvedId) return this.store.hosts[i];
+  private keptSkillById(skillId: string): KeptMarketSkill | undefined {
+    for (let i = 0; i < this.keptSkills.length; i++) {
+      if (this.keptSkills[i].id === skillId) return this.keptSkills[i];
     }
     return undefined;
   }
 
-  private effectiveHostId(): string {
-    return resolveMarketplaceHostId(this.store.hosts, this.activeHostId.length > 0 ? this.activeHostId : this.hostId);
-  }
-
-  private isCurrentHostOnline(): boolean {
-    return isMarketplaceHostOnline(this.currentHost());
-  }
-
-  private glassBorder(): string {
-    return this.isDark() ? '#30FFFFFF' : this.palette.line;
-  }
-
-  private glassShadow(): ShadowOptions {
-    return { radius: 8, color: this.isDark() ? '#38000000' : '#14000000', offsetY: 2 };
-  }
-
-  private segmentShadow(active: boolean): ShadowOptions {
-    if (active) {
-      return { radius: 4, color: this.isDark() ? '#28000000' : '#0F000000', offsetY: 1 };
-    }
-    return { radius: 0, color: Color.Transparent };
-  }
-
-  /** 安全发起主机 RPC：老宿主缺某方法或单接口出错时优雅降级返回 null，不抛异常阻断 */
   private async safeRequestHost(
     hostId: string,
     method: string,
@@ -313,7 +377,6 @@ export struct SearchMarketplace {
     }
   }
 
-  /** 重新计算合并去重后的 Discover 列表，并同步已安装状态标记 */
   private recomputeDiscoverItems(): void {
     const communityCombined = this.communityItems.concat(this.remoteSearchItems);
     this.mergedDiscoverItems = mergeDiscoverItems(
@@ -325,7 +388,6 @@ export struct SearchMarketplace {
     );
   }
 
-  /** 切换目标主机并刷新三个空间 */
   private selectHost(newHostId: string): void {
     this.hostSheetOpen = false;
     if (newHostId === this.activeHostId) return;
@@ -336,7 +398,6 @@ export struct SearchMarketplace {
     void this.reloadAllSpaces();
   }
 
-  /** 并发加载当前主机的三个空间数据 */
   private async reloadAllSpaces(): Promise<void> {
     const targetHostId = this.effectiveHostId();
     if (targetHostId !== this.activeHostId) {
@@ -357,8 +418,12 @@ export struct SearchMarketplace {
     this.discoverFailed = false;
     this.discoverSignedIn = true;
     this.installedSummary = emptyInstalledSummary();
+    this.keptSkills = [];
+    this.externalSkills = [];
+    this.agentOwnPlugins = [];
+    this.skillUpdates = {};
     this.publishedResult = null;
-    this.publishedFailed = false;
+    this.refreshSegmentOptions();
 
     if (targetHostId.length === 0 || !this.isCurrentHostOnline()) {
       this.discoverLoading = false;
@@ -374,8 +439,10 @@ export struct SearchMarketplace {
     ]);
   }
 
-  /** 加载 Discover 空间：并发读取社区公开目录（支持未登录只读）与官方 Skills / MCP 目录 */
-  private async loadDiscover(cursor: string | null = null, expectedHostGen: number = this.hostGeneration): Promise<void> {
+  private async loadDiscover(
+    cursor: string | null = null,
+    expectedHostGen: number = this.hostGeneration,
+  ): Promise<void> {
     const targetHostId = this.effectiveHostId();
     if (targetHostId.length === 0 || !this.isCurrentHostOnline()) {
       this.discoverLoading = false;
@@ -393,7 +460,9 @@ export struct SearchMarketplace {
     }
 
     try {
-      const communityParams: MarketplaceCommunityParams = cursor === null ? { refresh: true } : { cursor };
+      const communityParams = cursor === null
+        ? buildCommunityQueryParams({ refresh: true })
+        : buildCommunityQueryParams({ cursor });
       if (cursor === null) {
         const skillsParams: MarketplaceRefreshParams = { cached: true };
         const catalogParams: MarketplaceRefreshParams = { cached: true };
@@ -416,7 +485,6 @@ export struct SearchMarketplace {
           this.communityItems = dir.items;
           this.discoverSignedIn = dir.signedIn;
           this.discoverNext = dir.next;
-          // 即使未登录或 community 局部失败，只要有可展示公开条目或仓库条目就不视为整页失败
           const totalLoaded = dir.yours.length + dir.items.length + catalogSkills.length + catalogMcp.length;
           this.discoverFailed = dir.error !== null && totalLoaded === 0;
         } else {
@@ -458,60 +526,58 @@ export struct SearchMarketplace {
     }
   }
 
-  /** 在 Discover 空间发起远程增量搜索（防抖 + 老宿主优雅降级） */
-  private scheduleDiscoverRemoteSearch(text: string): void {
+  private scheduleRemoteSearch(rawQuery: string): void {
     this.clearSearchTimer();
-    const trimmed = text.trim();
-    if (this.space !== 'discover' || trimmed.length < 2 || !this.isCurrentHostOnline()) {
-      if (this.remoteSearchItems.length > 0) {
-        this.remoteSearchItems = [];
-        this.recomputeDiscoverItems();
-      }
+    const trimmed = rawQuery.trim();
+    if (trimmed.length < 2) {
+      this.searchGeneration++;
+      this.remoteSearchItems = [];
       this.remoteSearching = false;
+      this.recomputeDiscoverItems();
       return;
     }
     const targetHostId = this.effectiveHostId();
-    const hostGen = this.hostGeneration;
-    const searchGen = ++this.searchGeneration;
+    if (targetHostId.length === 0 || !this.isCurrentHostOnline()) return;
+
+    const gen = ++this.searchGeneration;
+    const expectedHostGen = this.hostGeneration;
     this.searchTimerId = setTimeout((): void => {
-      void this.runDiscoverRemoteSearch(targetHostId, trimmed, hostGen, searchGen);
-    }, 350);
+      void this.runRemoteSearch(targetHostId, trimmed, gen, expectedHostGen);
+    }, 320);
   }
 
-  private async runDiscoverRemoteSearch(
+  private async runRemoteSearch(
     targetHostId: string,
     trimmed: string,
-    hostGen: number,
-    searchGen: number,
+    gen: number,
+    expectedHostGen: number,
   ): Promise<void> {
     this.remoteSearching = true;
     try {
-      const communityParams: MarketplaceCommunityParams = { query: trimmed };
-      const mcpParams: MarketplaceSearchParams = { query: trimmed };
+      const communityParams = buildCommunityQueryParams({ q: trimmed });
+      const searchParams: MarketplaceSearchParams = { query: trimmed };
       const results = await Promise.all([
         this.safeRequestHost(targetHostId, 'market.community', communityParams),
-        this.safeRequestHost(targetHostId, 'market.search', mcpParams),
+        this.safeRequestHost(targetHostId, 'market.search', searchParams),
       ]);
-      if (hostGen !== this.hostGeneration || searchGen !== this.searchGeneration) return;
+      if (gen !== this.searchGeneration || expectedHostGen !== this.hostGeneration) return;
 
       const found: MarketplaceDiscoverItem[] = [];
       const dir = parseMarketplaceCommunityDirectory(results[0], null);
       if (dir !== null) {
-        for (let i = 0; i < dir.yours.length; i++) found.push(dir.yours[i]);
         for (let i = 0; i < dir.items.length; i++) found.push(dir.items[i]);
       }
-      const mcpHits = parseMarketplaceMcpCatalog(results[1]);
-      for (let i = 0; i < mcpHits.length; i++) found.push(mcpHits[i]);
+      const mcpResults = parseMarketplaceMcpCatalog(results[1]);
+      for (let i = 0; i < mcpResults.length; i++) found.push(mcpResults[i]);
       this.remoteSearchItems = found;
       this.recomputeDiscoverItems();
     } finally {
-      if (hostGen === this.hostGeneration && searchGen === this.searchGeneration) {
+      if (gen === this.searchGeneration && expectedHostGen === this.hostGeneration) {
         this.remoteSearching = false;
       }
     }
   }
 
-  /** 加载 Installed 空间：并发读取主机已安装能力，任意 RPC 缺失均静默降级 */
   private async loadInstalled(expectedHostGen: number = this.hostGeneration): Promise<void> {
     const targetHostId = this.effectiveHostId();
     if (targetHostId.length === 0 || !this.isCurrentHostOnline()) {
@@ -521,39 +587,44 @@ export struct SearchMarketplace {
     this.installedLoading = true;
     try {
       const skillsParams: MarketplaceRefreshParams = { cached: true };
-      const installedParams: MarketplaceRefreshParams = { refresh: false };
       const results = await Promise.all([
-        this.safeRequestHost(targetHostId, 'mcp.status', null),
         this.safeRequestHost(targetHostId, 'settings.get', null),
+        this.safeRequestHost(targetHostId, 'mcp.status', null),
+        this.safeRequestHost(targetHostId, 'market.checks', null),
+        this.safeRequestHost(targetHostId, 'market.connections', null),
+        this.safeRequestHost(targetHostId, 'market.toolChanges', null),
+        this.safeRequestHost(targetHostId, 'market.discoverMcp', null),
         this.safeRequestHost(targetHostId, 'plugins.list', null),
         this.safeRequestHost(targetHostId, 'market.skills', skillsParams),
         this.safeRequestHost(targetHostId, 'workflows.list', null),
-        this.safeRequestHost(targetHostId, 'market.communityInstalled', installedParams),
-        this.safeRequestHost(targetHostId, 'market.connections', null),
-        this.safeRequestHost(targetHostId, 'market.mcpChecks', null),
-        this.safeRequestHost(targetHostId, 'market.discoverMcp', null),
-        this.safeRequestHost(targetHostId, 'market.mcpToolChanges', null),
-        this.safeRequestHost(targetHostId, 'market.mcpTerminal', null),
+        this.safeRequestHost(targetHostId, 'market.communityInstalled', null),
+        this.safeRequestHost(targetHostId, 'market.ownPlugins', null),
+        this.safeRequestHost(targetHostId, 'market.checkSkillUpdates', null),
       ]);
       if (expectedHostGen !== this.hostGeneration) return;
 
-      const rawSources: MarketplaceInstalledRawSources = {
-        mcpStatus: results[0],
-        settings: results[1],
-        plugins: results[2],
-        skills: results[3],
-        workflows: results[4],
-        communityInstalled: results[5],
-        connections: results[6],
-        mcpChecks: results[7],
-        mcpDiscovery: results[8],
-        mcpToolChanges: results[9],
+      const sources: MarketplaceInstalledRawSources = {
+        settings: results[0],
+        mcpStatus: results[1],
+        mcpChecks: results[2],
+        connections: results[3],
+        mcpToolChanges: results[4],
+        mcpDiscovery: results[5],
+        plugins: results[6],
+        skills: results[7],
+        workflows: results[8],
+        communityInstalled: results[9],
       };
-      this.installedSummary = buildInstalledSummary(rawSources);
-      this.mcpLibraryServers = parseMcpLibraryServersFromSettings(results[1]);
-      this.mcpDiscovery = parseMcpDiscoveryResult(results[8]);
-      this.mcpTerminalRows = parseMcpTerminalRows(results[10]);
+      this.installedSummary = buildInstalledSummary(sources);
+      this.mcpLibraryServers = parseMcpLibraryServersFromSettings(results[0]);
+      this.keptSkills = parseKeptMarketSkillsFromSettings(results[0]);
+      const keptNames = this.keptSkills.map((s: KeptMarketSkill): string => s.name);
+      this.externalSkills = parseExternalSkillsFromMarketSkills(results[7], keptNames);
+      this.mcpDiscovery = parseMcpDiscoveryResult(results[5]);
+      this.agentOwnPlugins = parseAgentOwnPlugins(results[10]);
+      this.skillUpdates = parseSkillUpdatesResult(results[11]);
       this.recomputeDiscoverItems();
+      this.refreshSegmentOptions();
     } finally {
       if (expectedHostGen === this.hostGeneration) {
         this.installedLoading = false;
@@ -561,7 +632,6 @@ export struct SearchMarketplace {
     }
   }
 
-  /** 加载 Published 空间：调用 market.published，未登录时展示引导卡而不报错 */
   private async loadPublished(expectedHostGen: number = this.hostGeneration): Promise<void> {
     const targetHostId = this.effectiveHostId();
     if (targetHostId.length === 0 || !this.isCurrentHostOnline()) {
@@ -569,33 +639,11 @@ export struct SearchMarketplace {
       return;
     }
     this.publishedLoading = true;
-    this.publishedFailed = false;
     try {
-      const raw = await this.safeRequestHost(targetHostId, 'market.published', null);
+      const params: MarketplaceRefreshParams = { refresh: true };
+      const raw = await this.safeRequestHost(targetHostId, 'market.published', params);
       if (expectedHostGen !== this.hostGeneration) return;
-      const parsed = parseMarketplacePublished(raw);
-      if (parsed !== null) {
-        this.publishedResult = parsed;
-        this.publishedFailed = parsed.signedIn && parsed.error !== null && parsed.items.length === 0 && parsed.drafts.length === 0;
-      } else {
-        // 老宿主不支持 market.published 或返回 null 时，保守回退为未登录引导态
-        this.publishedResult = {
-          signedIn: false,
-          accountName: null,
-          accountEmail: null,
-          publisherHandle: null,
-          publisherSince: null,
-          storageBytes: 0,
-          storageLimit: 0,
-          items: [],
-          drafts: [],
-          error: null,
-        };
-      }
-    } catch {
-      if (expectedHostGen === this.hostGeneration) {
-        this.publishedFailed = true;
-      }
+      this.publishedResult = parseMarketplacePublished(raw);
     } finally {
       if (expectedHostGen === this.hostGeneration) {
         this.publishedLoading = false;
@@ -603,12 +651,284 @@ export struct SearchMarketplace {
     }
   }
 
-  /** 返回已合并去重后的 Discover 列表并按当前分类与搜索词过滤 */
-  private allDiscoverItems(): MarketplaceDiscoverItem[] {
-    return this.mergedDiscoverItems;
+  // MARK: - Actions (Quick Install, Toggles, Batch Updates)
+
+  private async handleRowQuickInstall(item: MarketplaceDiscoverItem): Promise<void> {
+    if (item.installed) {
+      this.openMatchingInstalledItem(item);
+      return;
+    }
+    const mode = classifyMarketplaceInstallMode(item, null);
+    const hostId = this.effectiveHostId();
+    if (hostId.length === 0) return;
+    const title = resolveMarketplaceLocalizedText(
+      item.name,
+      item.description,
+      item.locales,
+      this.strings.language,
+    ).title;
+
+    if (mode === 'one_tap_skill') {
+      if (this.oneTapInstallingId.length > 0) return;
+      this.oneTapInstallingId = item.id;
+      try {
+        const srcKind: 'catalog' | 'kettu' = item.source === 'community' ? 'kettu' : 'catalog';
+        await this.store.installMarketSkill(hostId, srcKind, item.id, 'all');
+        await this.loadInstalled(this.hostGeneration);
+        this.store.showToast(
+          this.ms().itemToastSkillInstalled
+            .replace('{name}', title)
+            .replace('{host}', this.currentHostName()),
+        );
+      } catch (err) {
+        this.store.showToast(err instanceof Error ? err.message : String(err), '', undefined, 'alert');
+      } finally {
+        this.oneTapInstallingId = '';
+      }
+      return;
+    }
+
+    if (mode === 'one_tap_workflow') {
+      if (this.oneTapInstallingId.length > 0) return;
+      this.oneTapInstallingId = item.id;
+      try {
+        await this.store.addCommunityWorkflow(hostId, item.id, true);
+        await this.loadInstalled(this.hostGeneration);
+        this.store.showToast(
+          this.ms().itemToastWorkflowInstalled
+            .replace('{name}', title)
+            .replace('{host}', this.currentHostName()),
+        );
+      } catch (err) {
+        this.store.showToast(err instanceof Error ? err.message : String(err), '', undefined, 'alert');
+      } finally {
+        this.oneTapInstallingId = '';
+      }
+      return;
+    }
+
+    this.quickInstallItem = item;
+    this.quickInstallOpen = true;
   }
 
-  private visibleDiscoverItems(): MarketplaceDiscoverItem[] {
+  private openMatchingInstalledItem(item: MarketplaceDiscoverItem): void {
+    const hId = this.effectiveHostId();
+    if (item.kind === 'mcp') {
+      const candidateId = item.source === 'community' ? `kettu:${item.id}` : item.id;
+      const existing = this.libraryServerById(candidateId) ?? this.libraryServerById(item.id);
+      if (existing !== undefined) {
+        this.selectedDiscoverItem = null;
+        this.onOpenMcpServer(hId, existing.id);
+        return;
+      }
+    } else if (item.kind === 'skill') {
+      const candidateId = item.source === 'community' ? `kettu:${item.id}` : item.id;
+      const existing = this.keptSkillById(candidateId) ?? this.keptSkillById(item.id);
+      if (existing !== undefined) {
+        this.selectedDiscoverItem = null;
+        this.selectedInstalledSkillId = existing.id;
+        return;
+      }
+    }
+    this.selectedDiscoverItem = null;
+    this.installedCategory = item.kind;
+    this.selectPrimarySpace('installed');
+  }
+
+  private async toggleInstalledItem(item: MarketplaceInstalledItem, isOn: boolean): Promise<void> {
+    const hId = this.effectiveHostId();
+    try {
+      if (item.kind === 'mcp') {
+        const existing = this.libraryServerById(item.id);
+        if (existing === undefined) return;
+        const updated: McpLibraryServer = {
+          id: existing.id,
+          name: existing.name,
+          title: existing.title,
+          source: existing.source,
+          version: existing.version,
+          site: existing.site,
+          spec: existing.spec,
+          agents: existing.agents,
+          on: isOn,
+          run: existing.run,
+          toolsOff: existing.toolsOff,
+          projects: existing.projects,
+          importedFrom: existing.importedFrom,
+          raw: existing.raw,
+        };
+        await this.store.putMcpLibraryServers(hId, [updated]);
+      } else if (item.kind === 'plugin') {
+        await this.store.setHostPluginEnabled(hId, item.id, isOn);
+      } else if (item.kind === 'skill') {
+        const existing = this.keptSkillById(item.id);
+        if (existing === undefined) return;
+        await this.store.putKeptMarketSkills(hId, [{
+          id: existing.id,
+          name: existing.name,
+          description: existing.description,
+          source: existing.source,
+          origin: existing.origin,
+          version: existing.version,
+          agents: existing.agents,
+          on: isOn,
+          raw: existing.raw,
+        }]);
+      } else if (item.kind === 'workflow') {
+        await this.store.setWorkflowEnabled(hId, item.id, isOn);
+      }
+      await this.loadInstalled(this.hostGeneration);
+    } catch (err) {
+      this.store.showToast(err instanceof Error ? err.message : String(err), '', undefined, 'alert');
+    }
+  }
+
+  private openInstalledItemPage(item: MarketplaceInstalledItem): void {
+    const hId = this.effectiveHostId();
+    if (item.external) {
+      this.importAllOpen = true;
+      return;
+    }
+    if (item.builtIn) {
+      this.builtInSheetOpen = true;
+      return;
+    }
+    if (item.kind === 'mcp') {
+      this.onOpenMcpServer(hId, item.id);
+    } else if (item.kind === 'plugin') {
+      this.selectedInstalledPluginId = item.id;
+    } else if (item.kind === 'skill') {
+      this.selectedInstalledSkillId = item.id;
+    } else if (item.kind === 'workflow') {
+      this.onOpenWorkflow(hId, item.id);
+    }
+  }
+
+  private handleAttentionAction(item: MarketplaceInstalledItem): void {
+    if (item.kind === 'mcp' && item.status === 'needs_sign_in') {
+      this.connectServerId = item.id;
+      this.connectServerName = item.name;
+      this.connectMcpOpen = true;
+      return;
+    }
+    if (item.kind === 'mcp' && item.status === 'needs_review') {
+      this.reviewServerId = item.id;
+      this.reviewServerName = item.name;
+      this.reviewMcpOpen = true;
+      return;
+    }
+    this.openInstalledItemPage(item);
+  }
+
+  private attentionActionLabel(item: MarketplaceInstalledItem): string {
+    const ms = this.ms();
+    if (item.status === 'needs_sign_in') return ms.installedActionSignIn;
+    if (item.status === 'needs_review') return ms.installedActionReview;
+    if (item.status === 'needs_setup') return ms.installedActionConfigure;
+    return ms.installedActionFix;
+  }
+
+  private updatableItems(): MarketplaceInstalledItem[] {
+    const out: MarketplaceInstalledItem[] = [];
+    for (let i = 0; i < this.installedSummary.items.length; i++) {
+      const it = this.installedSummary.items[i];
+      if (it.builtIn || it.external) continue;
+      if (it.hasUpdate === true || it.status === 'update_available') {
+        out.push(it);
+      } else if (it.kind === 'skill' && this.skillUpdates[it.id]?.hasUpdate === true) {
+        out.push(it);
+      }
+    }
+    return out;
+  }
+
+  private async runUpdateAll(): Promise<void> {
+    const list = this.updatableItems();
+    if (list.length === 0 || this.updatingAll) return;
+    this.updatingAll = true;
+    const hId = this.effectiveHostId();
+    try {
+      for (let i = 0; i < list.length; i++) {
+        const it = list[i];
+        if (it.kind === 'plugin') {
+          await this.store.applyHostPluginUpdate(hId, it.id);
+        } else if (it.kind === 'skill') {
+          await this.store.reloadKeptSkill(hId, it.id);
+        }
+      }
+      await this.loadInstalled(this.hostGeneration);
+      this.store.showToast(this.ms().installedUpdatedToast);
+    } catch (err) {
+      this.store.showToast(err instanceof Error ? err.message : String(err), '', undefined, 'alert');
+    } finally {
+      this.updatingAll = false;
+    }
+  }
+
+  // MARK: - Helpers & Derived Views
+
+  private searchCounts(): DiscoverSearchCounts {
+    return computeDiscoverSearchCounts(this.mergedDiscoverItems, this.query, this.strings.language);
+  }
+
+  private countForCategory(counts: DiscoverSearchCounts, cat: MarketplaceCategory): number {
+    if (cat === 'all') return counts.all;
+    if (cat === 'plugin') return counts.plugin;
+    if (cat === 'skill') return counts.skill;
+    if (cat === 'mcp') return counts.mcp;
+    return counts.workflow;
+  }
+
+  private userInstalledItems(): MarketplaceInstalledItem[] {
+    return this.installedSummary.items.filter(
+      (it: MarketplaceInstalledItem): boolean => !it.builtIn && !it.external,
+    );
+  }
+
+  private installedCountForCategory(cat: MarketplaceCategory): number {
+    const all = this.userInstalledItems();
+    if (cat === 'all') return all.length;
+    let n = 0;
+    for (let i = 0; i < all.length; i++) {
+      if (all[i].kind === cat) n++;
+    }
+    return n;
+  }
+
+  private installedItemsOfKind(kind: MarketplaceItemKind): MarketplaceInstalledItem[] {
+    if (this.installedCategory !== 'all' && this.installedCategory !== kind) return [];
+    return this.userInstalledItems().filter((it: MarketplaceInstalledItem): boolean => it.kind === kind);
+  }
+
+  private builtInMcpToolCount(): number {
+    for (let i = 0; i < this.installedSummary.items.length; i++) {
+      const it = this.installedSummary.items[i];
+      if (it.builtIn && it.kind === 'mcp') return it.toolCount ?? 0;
+    }
+    return 0;
+  }
+
+  private problemItems(): MarketplaceInstalledItem[] {
+    return this.installedSummary.items.filter((it: MarketplaceInstalledItem): boolean => it.isProblem === true);
+  }
+
+  private visibleSections(): DiscoverSectionGroup[] {
+    return buildDiscoverSections(this.mergedDiscoverItems, this.discoverCategory);
+  }
+
+  private sectionById(id: DiscoverSectionId): DiscoverSectionGroup | null {
+    const sections = this.visibleSections();
+    for (let i = 0; i < sections.length; i++) {
+      if (sections[i].id === id) return sections[i];
+    }
+    return null;
+  }
+
+  private isSearchActive(): boolean {
+    return this.query.trim().length > 0;
+  }
+
+  private searchResultItems(): MarketplaceDiscoverItem[] {
     return filterDiscoverItems(
       this.mergedDiscoverItems,
       this.discoverCategory,
@@ -617,1159 +937,318 @@ export struct SearchMarketplace {
     );
   }
 
-  private visibleInstalledItems(): MarketplaceInstalledItem[] {
-    return filterInstalledItems(
-      this.installedSummary.items,
-      this.installedCategory,
-      this.query,
-      this.strings.language,
-    );
-  }
-
-  private visiblePublishedItems(): MarketplacePublishedItem[] {
-    return filterPublishedItems(this.publishedResult, this.query, this.strings.language);
-  }
-
-  private openDiscoverDetail(item: MarketplaceDiscoverItem): void {
-    this.detailDiscover = item;
-    this.detailInstalled = null;
-    this.detailPublished = null;
-    this.detailOpen = true;
-  }
-
-  private openInstalledDetail(item: MarketplaceInstalledItem): void {
-    if (item.kind === 'mcp' && !item.builtIn && !item.external && this.libraryServerById(item.id) !== undefined) {
-      const hId = this.effectiveHostId();
-      if (hId.length > 0) {
-        this.onOpenMcpServer(hId, item.id);
-        return;
-      }
-    }
-    if (item.kind === 'mcp' && item.external && this.foundElsewhereRows().length > 0) {
-      this.importMcpOpen = true;
-      return;
-    }
-    this.detailDiscover = null;
-    this.detailInstalled = item;
-    this.detailPublished = null;
-    this.detailOpen = true;
-  }
-
-  private openPublishedDetail(item: MarketplacePublishedItem): void {
-    this.detailDiscover = null;
-    this.detailInstalled = null;
-    this.detailPublished = item;
-    this.detailOpen = true;
-  }
-
-  private searchPlaceholder(): string {
-    const ms = this.ms();
-    if (this.space === 'discover') return ms.searchDiscoverPlaceholder;
-    if (this.space === 'installed') return ms.searchInstalledPlaceholder;
-    return ms.searchPublishedPlaceholder;
-  }
-
-  private kindTileBg(kind: MarketplaceItemKind, builtIn: boolean): string {
-    if (builtIn) return this.palette.attTint;
-    if (kind === 'plugin') return this.palette.primaryBg;
-    if (kind === 'skill') return this.palette.violetTint;
-    if (kind === 'mcp') return this.palette.successTint;
-    return this.palette.warningTint;
-  }
-
-  private kindTileTint(kind: MarketplaceItemKind, builtIn: boolean): string {
-    if (builtIn) return this.palette.fox;
-    if (kind === 'plugin') return this.palette.primaryInk;
-    if (kind === 'skill') return this.palette.violet;
-    if (kind === 'mcp') return this.palette.success;
-    return this.palette.warning;
-  }
-
-  private discoverActionLabel(item: MarketplaceDiscoverItem): string {
-    const ms = this.ms();
-    if (item.actionVerb === 'connect') return ms.actionConnect;
-    if (item.actionVerb === 'setup') return ms.actionSetup;
-    return ms.actionInstall;
-  }
-
-  private trustLabel(trust: string): string {
-    const ms = this.ms();
-    if (trust === 'official') return ms.trustOfficial;
-    if (trust === 'verified') return ms.trustVerified;
-    return ms.trustCommunity;
+  private isDiscoverItemInstalled(item: MarketplaceDiscoverItem): boolean {
+    if (item.installed) return true;
+    const fps = this.installedSummary.installedFingerprints;
+    return fps.indexOf(item.id) >= 0 || fps.indexOf(`kettu:${item.id}`) >= 0;
   }
 
   private installedStatusLabel(item: MarketplaceInstalledItem): string {
     const ms = this.ms();
-    const status: MarketplaceInstalledStatus = item.status;
-    if (status === 'running') {
-      if (item.toolCount !== null && item.toolCount > 0) {
-        return `${ms.installedStatusRunning} · ${item.toolCount} ${ms.installedToolsSuffix}`;
-      }
-      return ms.installedStatusRunning;
-    }
-    if (status === 'needs_setup') return ms.installedStatusNeedsSetup;
-    if (status === 'needs_sign_in') return ms.installedStatusNeedsSignIn;
-    if (status === 'needs_review') return ms.installedStatusNeedsReview;
-    if (status === 'update_available') {
-      return item.updateVersion !== null
-        ? `${ms.installedStatusUpdateAvailable} · v${item.updateVersion}`
-        : ms.installedStatusUpdateAvailable;
-    }
-    if (status === 'error') return item.statusDetail ?? ms.installedStatusError;
-    if (status === 'off') return ms.installedStatusOff;
-    if (status === 'external') {
-      return item.statusDetail !== null && item.statusDetail.length > 0
-        ? `${ms.installedStatusExternal} · ${item.statusDetail}`
-        : ms.installedStatusExternal;
-    }
-    if (item.toolCount !== null && item.toolCount > 0) {
-      return `${ms.installedStatusReady} · ${item.toolCount} ${ms.installedToolsSuffix}`;
-    }
-    if (item.stepCount !== null && item.stepCount > 0) {
-      return `${ms.installedStatusReady} · ${item.stepCount} ${ms.installedStepsSuffix}`;
-    }
-    return ms.installedStatusReady;
+    if (item.status === 'ready') return ms.installedStatusReady;
+    if (item.status === 'running') return ms.installedStatusRunning;
+    if (item.status === 'needs_setup') return ms.installedStatusNeedsSetup;
+    if (item.status === 'needs_sign_in') return ms.installedStatusNeedsSignIn;
+    if (item.status === 'needs_review') return ms.installedStatusNeedsReview;
+    if (item.status === 'update_available') return ms.installedStatusUpdateAvailable;
+    if (item.status === 'error') return ms.installedStatusError;
+    if (item.status === 'off') return ms.installedStatusOff;
+    return ms.installedStatusExternal;
   }
 
-  private installedStatusDotColor(status: MarketplaceInstalledStatus): string {
-    if (status === 'running' || status === 'ready') return this.palette.online;
-    if (status === 'needs_setup' || status === 'needs_sign_in' || status === 'needs_review' || status === 'update_available') {
-      return this.palette.limitWarn;
+  private installedStatusFg(item: MarketplaceInstalledItem): string {
+    if (item.status === 'ready' || item.status === 'running') return this.palette.success;
+    if (item.status === 'error') return this.palette.danger;
+    if (item.status === 'needs_setup' || item.status === 'needs_sign_in' || item.status === 'needs_review') {
+      return this.palette.att;
     }
-    if (status === 'error') return this.palette.dangerStrong;
-    return this.palette.faint;
+    if (item.status === 'update_available') return this.palette.control;
+    return this.palette.ink3;
   }
 
-  private reviewBadgeBg(status: MarketplaceReviewStatus): string {
-    if (status === 'published') return this.palette.successTint;
-    if (status === 'in_review') return this.palette.warningTint;
-    if (status === 'not_approved' || status === 'taken_down') return this.palette.dangerTint;
+  private installedStatusBg(item: MarketplaceInstalledItem): string {
+    if (item.status === 'ready' || item.status === 'running') return this.palette.successTint;
+    if (item.status === 'error') return this.palette.dangerTint;
+    if (item.status === 'needs_setup' || item.status === 'needs_sign_in' || item.status === 'needs_review') {
+      return this.palette.attTint;
+    }
+    if (item.status === 'update_available') return this.palette.controlTint;
     return this.palette.subtle;
   }
 
-  private reviewBadgeFg(status: MarketplaceReviewStatus): string {
-    if (status === 'published') return this.palette.success;
-    if (status === 'in_review') return this.palette.warning;
-    if (status === 'not_approved' || status === 'taken_down') return this.palette.dangerStrong;
-    return this.palette.ink2;
+  private canToggleRow(item: MarketplaceInstalledItem): boolean {
+    if (item.builtIn || item.external) return false;
+    if (item.kind === 'mcp') return this.libraryServerById(item.id) !== undefined;
+    if (item.kind === 'skill') return this.keptSkillById(item.id) !== undefined;
+    return item.kind === 'plugin' || item.kind === 'workflow';
   }
 
-  private installedCountFor(category: MarketplaceCategory): number {
-    const c = this.installedSummary.counts;
-    if (category === 'all') return c.all;
-    if (category === 'plugin') return c.plugin;
-    if (category === 'skill') return c.skill;
-    if (category === 'mcp') return c.mcp;
-    return c.workflow;
-  }
+  // MARK: - Top Bar & Menus
 
-  // ============================================================================
-  // 顶栏与基础视觉模块
-  // ============================================================================
+  @Builder
+  private InstalledAddMenu() {
+    Menu() {
+      MenuItem({ content: this.ms().installedAddMcp })
+        .onClick((): void => {
+          this.addMcpOpen = true;
+        });
+      MenuItem({ content: this.ms().installedAddGitHub })
+        .onClick((): void => {
+          this.addGitHubOpen = true;
+        });
+      MenuItem({ content: this.ms().installedAddFolder.replace('{host}', this.currentHostName()) })
+        .onClick((): void => {
+          this.addFolderOpen = true;
+        });
+      MenuItem({ content: this.ms().installedAddImport })
+        .onClick((): void => {
+          this.importAllOpen = true;
+        });
+    }
+  }
 
   @Builder
   private TopBar() {
-    Row({ space: 10 }) {
-      // 圆形 Liquid Glass 返回按钮
-      Stack({ alignContent: Alignment.Center }) {
-        Column()
-          .width(38)
-          .height(38)
-          .borderRadius(19)
-          .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
-            policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-            colorMode: this.isDark() ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-            inactiveColor: this.palette.card,
-          });
+    Row({ space: 8 }) {
+      Button({ type: ButtonType.Circle }) {
         KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
       }
-      .width(38)
-      .height(38)
-      .borderRadius(19)
-      .border({ width: 0.5, color: this.glassBorder() })
-      .shadow(this.glassShadow())
-      .accessibilityText(this.strings.back)
+      .width(40)
+      .height(40)
+      .backgroundColor(this.palette.card)
       .onClick((): void => this.onBack());
 
-      Text(this.ms().pageTitle)
-        .fontSize(scaledFont(19, this.store.textSizeIndex))
-        .fontWeight(FontWeight.Medium)
-        .fontColor(this.palette.ink)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1);
+      Column({ space: 1 }) {
+        Text(this.ms().pageTitle)
+          .fontSize(scaledFont(17, this.store.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink)
+          .maxLines(1);
 
-      // 配对 ≥2 台主机时，顶栏右侧显性提供主机切换胶囊
-      if (this.store.hosts.length >= 2) {
-        Stack({ alignContent: Alignment.Center }) {
-          Column()
-            .width('100%')
-            .height('100%')
-            .borderRadius(999)
-            .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
-              policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-              colorMode: this.isDark() ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-              inactiveColor: this.palette.card,
-            });
-          Row({ space: 6 }) {
-            HostIcon({
-              platform: this.currentHost()?.platform ?? '',
-              iconSize: 13,
-              tint: this.palette.ink2,
-            });
-            Text(this.currentHost()?.name ?? this.ms().chooseHostTitle)
-              .fontSize(scaledFont(13, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .constraintSize({ maxWidth: 112 });
-            Column()
-              .width(6.5)
-              .height(6.5)
-              .borderRadius(3.25)
-              .backgroundColor(this.isCurrentHostOnline() ? this.palette.online : this.palette.faint);
+        Row({ space: 3 }) {
+          Text(this.currentHostName())
+            .fontSize(scaledFont(12, this.store.textSizeIndex))
+            .fontColor(this.palette.ink3)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis });
+          if (this.store.hosts.length >= 2) {
             KettuIcon({ icon: 'chevron-down', iconSize: 11, tint: this.palette.ink3 });
           }
-          .padding({ left: 10, right: 9 })
-          .height(34)
-          .alignItems(VerticalAlign.Center);
         }
-        .height(34)
-        .borderRadius(999)
-        .clip(true)
-        .border({ width: 0.5, color: this.glassBorder() })
-        .shadow(this.glassShadow())
-        .onClick((): void => { this.hostSheetOpen = true; })
-        .bindSheet($$this.hostSheetOpen, this.HostPickerSheet, {
-          height: SheetSize.MEDIUM,
-          showClose: true,
-          backgroundColor: this.palette.card,
+        .alignItems(VerticalAlign.Center)
+        .onClick((): void => {
+          if (this.store.hosts.length >= 2) {
+            this.hostSheetOpen = true;
+          }
         });
       }
-      if (this.isCurrentHostOnline()) {
-        Stack({ alignContent: Alignment.Center }) {
-          Column()
-            .width(34)
-            .height(34)
-            .borderRadius(17)
-            .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
-              policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-              colorMode: this.isDark() ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-              inactiveColor: this.palette.card,
-            });
-          KettuIcon({ icon: 'plus', iconSize: 16, tint: this.palette.ink });
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Center);
+
+      Row({ space: 8 }) {
+        if (this.primarySpace === 'installed') {
+          Button({ type: ButtonType.Circle }) {
+            KettuIcon({ icon: 'plus', iconSize: 18, tint: this.palette.ink });
+          }
+          .width(40)
+          .height(40)
+          .backgroundColor(this.palette.card)
+          .bindMenu(this.InstalledAddMenu);
         }
-        .width(34)
-        .height(34)
-        .borderRadius(17)
-        .border({ width: 0.5, color: this.glassBorder() })
-        .shadow(this.glassShadow())
-        .accessibilityText(this.mcps().addServerTitle)
-        .onClick((): void => { this.addMcpOpen = true; });
+
+        // Account avatar button -> Your Page (with orange dot when Needs You > 0)
+        Stack({ alignContent: Alignment.TopEnd }) {
+          Stack({ alignContent: Alignment.Center }) {
+            if (this.avatarInitial().length > 0) {
+              Text(this.avatarInitial())
+                .fontSize(scaledFont(15, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor('#FFFFFF');
+            } else {
+              KettuIcon({ icon: 'user', iconSize: 18, tint: this.palette.ink2 });
+            }
+          }
+          .width(40)
+          .height(40)
+          .borderRadius(20)
+          .backgroundColor(this.avatarInitial().length > 0 ? this.palette.control : this.palette.card)
+          .onClick((): void => {
+            this.youPageOpen = true;
+            void this.loadPublished(this.hostGeneration);
+          });
+
+          if (this.youNeedsAttentionCount() > 0) {
+            Column()
+              .width(10)
+              .height(10)
+              .borderRadius(5)
+              .backgroundColor(this.palette.attDot)
+              .border({ width: 1.5, color: this.palette.desk });
+          }
+        }
+        .width(40)
+        .height(40);
       }
+      .alignItems(VerticalAlign.Center);
     }
     .width('100%')
     .height(56)
     .padding({ left: 16, right: 16 })
-    .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.palette.app);
+    .alignItems(VerticalAlign.Center);
   }
 
-  /** 三空间顶层分段控件：Discover / Installed / Published */
   @Builder
-  private SpaceSegmentedControl() {
-    Row({ space: 3 }) {
-      ForEach(this.spaceItems, (sp: MarketplaceSpace) => {
-        Row({ space: 5 }) {
-          Text(marketplaceSpaceLabel(sp, this.ms()))
-            .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-            .fontWeight(this.space === sp ? FontWeight.Medium : FontWeight.Regular)
-            .fontColor(this.space === sp ? this.palette.ink : this.palette.ink2)
-            .maxLines(1);
-          if (sp === 'installed' && this.installedSummary.attentionCount > 0) {
-            Text(this.installedSummary.attentionCount > 99 ? '99+' : String(this.installedSummary.attentionCount))
-              .fontSize(scaledFont(10.5, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.warning)
-              .padding({ left: 5, right: 5, top: 1, bottom: 1 })
-              .borderRadius(999)
-              .backgroundColor(this.palette.warningTint);
-          }
-        }
-        .layoutWeight(1)
-        .height(36)
-        .justifyContent(FlexAlign.Center)
-        .alignItems(VerticalAlign.Center)
-        .borderRadius(9)
-        .backgroundColor(this.space === sp ? this.palette.card : Color.Transparent)
-        .border({ width: this.space === sp ? 0.5 : 0, color: this.palette.lineSubtle })
-        .shadow(this.segmentShadow(this.space === sp))
-        .accessibilitySelected(this.space === sp)
-        .onClick((): void => {
-          if (this.space === sp) return;
-          this.space = sp;
-          if (sp === 'discover') {
-            this.scheduleDiscoverRemoteSearch(this.query);
-          } else {
-            this.clearSearchTimer();
-            this.remoteSearching = false;
-          }
-        });
-      }, (sp: MarketplaceSpace): string => sp);
-    }
-    .width('100%')
-    .padding(3)
-    .borderRadius(12)
-    .backgroundColor(this.palette.subtle);
-  }
-
-  /** 顶部搜索输入框 */
-  @Builder
-  private SearchBox() {
-    Search({
-      value: this.query,
-      placeholder: this.searchPlaceholder(),
-      controller: this.searchController,
-    })
-      .width('100%')
-      .height(40)
-      .maxLength(120)
-      .backgroundColor(this.palette.subtle)
-      .fontColor(this.palette.ink)
-      .placeholderColor(this.palette.faint)
-      .borderRadius(11)
-      .enterKeyType(EnterKeyType.Search)
-      .border({ width: 1.2, color: this.searchFocused ? this.palette.control : Color.Transparent })
-      .onEditChange((editing: boolean): void => {
-        this.searchFocused = editing;
-      })
-      .onChange((val: string): void => {
-        this.query = val;
-        if (this.space === 'discover') {
-          this.scheduleDiscoverRemoteSearch(val);
-        }
-      })
-      .onSubmit((val: string): void => {
-        this.query = val;
-        if (this.space === 'discover' && val.trim().length >= 2 && this.isCurrentHostOnline()) {
-          this.clearSearchTimer();
-          const searchGen = ++this.searchGeneration;
-          void this.runDiscoverRemoteSearch(this.effectiveHostId(), val.trim(), this.hostGeneration, searchGen);
-        }
-      });
-  }
-
-  /** 二级品类横向胶囊栏：All / Plugins / Skills / MCP / Workflows */
-  @Builder
-  private CategoryPills(active: MarketplaceCategory, forInstalled: boolean) {
-    Scroll() {
-      Row({ space: 7 }) {
-        ForEach(this.categoryItems, (cat: MarketplaceCategory) => {
-          Row({ space: 4 }) {
-            Text(marketplaceCategoryLabel(cat, this.ms()))
-              .fontSize(scaledFont(13, this.store.textSizeIndex))
-              .fontWeight(active === cat ? FontWeight.Medium : FontWeight.Regular)
-              .fontColor(active === cat ? this.palette.onFill : this.palette.ink2)
-              .maxLines(1);
-            if (forInstalled && this.installedCountFor(cat) > 0) {
-              Text(String(this.installedCountFor(cat)))
-                .fontSize(scaledFont(11.5, this.store.textSizeIndex))
-                .fontColor(active === cat ? this.palette.onFill : this.palette.ink3)
-                .opacity(active === cat ? 0.8 : 1);
-            }
-          }
-          .height(32)
-          .padding({ left: 13, right: 13 })
-          .borderRadius(999)
-          .backgroundColor(active === cat ? this.palette.inkFill : this.palette.subtle)
-          .alignItems(VerticalAlign.Center)
-          .accessibilitySelected(active === cat)
-          .onClick((): void => {
-            if (forInstalled) {
-              this.installedCategory = cat;
-            } else {
-              this.discoverCategory = cat;
-            }
-          });
-        }, (cat: MarketplaceCategory): string => `${cat}:${forInstalled ? this.installedCountFor(cat) : 0}:${active === cat}`);
-      }
-      .padding({ left: 16, right: 16 });
-    }
-    .width('100%')
-    .scrollable(ScrollDirection.Horizontal)
-    .scrollBar(BarState.Off);
-  }
-
-  /** 统一 40px 圆角图块：优先渲染校验过的 data:image/ 图标，否则按种类配图标 */
-  @Builder
-  private ItemTile(iconDataUrl: string | null, kind: MarketplaceItemKind, builtIn: boolean, tileSize: number = 40) {
-    Stack({ alignContent: Alignment.Center }) {
-      if (iconDataUrl !== null && iconDataUrl.length > 0) {
-        Image(iconDataUrl)
-          .width(tileSize)
-          .height(tileSize)
-          .borderRadius(tileSize > 48 ? 14 : 10)
-          .objectFit(ImageFit.Cover);
-      } else {
-        KettuIcon({
-          icon: builtIn ? 'marketplace' : marketplaceKindIcon(kind),
-          iconSize: tileSize > 48 ? 26 : 19,
-          tint: this.kindTileTint(kind, builtIn),
+  private SpaceSegmentBar() {
+    Row() {
+      WithTheme({ colorMode: this.isDark() ? ThemeColorMode.DARK : ThemeColorMode.LIGHT }) {
+        SegmentButton({
+          options: this.segOptions,
+          selectedIndexes: $segSelected,
+          onItemClicked: (index: number): void => {
+            const nextSpace = this.primarySpaceItems[index] ?? 'discover';
+            this.selectPrimarySpace(nextSpace);
+          },
         });
       }
     }
-    .width(tileSize)
-    .height(tileSize)
-    .borderRadius(tileSize > 48 ? 14 : 10)
-    .clip(true)
-    .backgroundColor(iconDataUrl !== null && iconDataUrl.length > 0 ? this.palette.subtle : this.kindTileBg(kind, builtIn))
-    .border({ width: 0.5, color: this.palette.lineSubtle });
-  }
-
-  @Builder
-  private StatusMessage(message: string) {
-    Text(message)
-      .fontSize(scaledFont(14, this.store.textSizeIndex))
-      .fontColor(this.palette.ink3)
-      .textAlign(TextAlign.Center)
-      .width('100%')
-      .padding({ left: 16, right: 16, top: 24, bottom: 12 });
-  }
-
-  private triggerRetry(target: string): void {
-    if (target === 'discover') {
-      void this.loadDiscover(null);
-    } else if (target === 'installed') {
-      void this.loadInstalled();
-    } else if (target === 'published') {
-      void this.loadPublished();
-    } else {
-      void this.reloadAllSpaces();
-    }
-  }
-
-  @Builder
-  private RetryButton(busy: boolean, target: string) {
-    Row() {
-      Button(this.strings.retry, { type: ButtonType.Normal })
-        .fontSize(scaledFont(14, this.store.textSizeIndex))
-        .fontWeight(FontWeight.Medium)
-        .fontColor(this.palette.primaryInk)
-        .backgroundColor(this.palette.primaryBg)
-        .borderRadius(12)
-        .constraintSize({ minHeight: 40, minWidth: 112 })
-        .padding({ left: 18, right: 18 })
-        .enabled(!busy)
-        .onClick((): void => this.triggerRetry(target));
-    }
     .width('100%')
-    .justifyContent(FlexAlign.Center)
-    .padding({ top: 4, bottom: 16 });
+    .padding({ left: 16, right: 16, top: 4, bottom: 10 });
   }
 
-  /** Kettu 规范强制要求使用 3x3 九点阵 TurnDots 作为加载指示器（禁用转圈 spinner） */
-  @Builder
-  private LoadingIndicator() {
-    Row() {
-      TurnDots({
-        phase: 'search',
-        color: this.palette.ink3,
-        dotGridSize: 22,
-        reduceMotion: this.store.reduceMotion,
-      });
-    }
-    .width('100%')
-    .justifyContent(FlexAlign.Center)
-    .padding({ top: 28, bottom: 28 });
-  }
-
-  // ============================================================================
-  // Discover 空间列表行与内容
-  // ============================================================================
+  // MARK: - Discover Space
 
   @Builder
-  private DiscoverRow(item: MarketplaceDiscoverItem) {
+  private DiscoverRow(item: MarketplaceDiscoverItem, kindFiltered: boolean) {
     Row({ space: 12 }) {
-      this.ItemTile(item.iconDataUrl, item.kind, false, 40);
+      MarketItemTile({
+        kind: item.kind,
+        iconDataUrl: item.iconDataUrl ?? '',
+        siteUrl: item.websiteUrl ?? '',
+        title: item.name,
+        tileSize: 40,
+        palette: this.palette,
+      });
 
-      Column({ space: 3 }) {
-        Text(this.discoverLocalized(item).title)
-          .fontSize(scaledFont(15.5, this.store.textSizeIndex))
+      Column({ space: 2 }) {
+        Text(resolveMarketplaceLocalizedText(item.name, item.description, item.locales, this.strings.language).title)
+          .fontSize(scaledFont(15, this.store.textSizeIndex))
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.ink)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis });
 
-        // 一行克制事实：种类 · 发布者 + 官方盾标
-        Row({ space: 5 }) {
-          Text(formatDiscoverFactLine(item, this.strings.language))
-            .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-            .fontColor(this.palette.ink3)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .flexShrink(1);
-          if (item.official) {
-            KettuIcon({ icon: 'shield-check', iconSize: 13, tint: this.palette.control });
-          }
-        }
-        .alignItems(VerticalAlign.Center);
-
-        if (this.discoverLocalized(item).description.length > 0) {
-          Text(this.discoverLocalized(item).description)
-            .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+        if (resolveMarketplaceLocalizedText(item.name, item.description, item.locales, this.strings.language).description.length > 0) {
+          Text(resolveMarketplaceLocalizedText(item.name, item.description, item.locales, this.strings.language).description)
+            .fontSize(scaledFont(13, this.store.textSizeIndex))
             .fontColor(this.palette.ink2)
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .lineHeight(scaledFont(18.5, this.store.textSizeIndex));
-        }
-      }
-      .alignItems(HorizontalAlign.Start)
-      .layoutWeight(1);
-
-      // 行末统一动作胶囊：已安装用柔和绿底绿勾，未安装用统一紧凑按钮
-      if (item.installed) {
-        Stack({ alignContent: Alignment.Center }) {
-          KettuIcon({ icon: 'check', iconSize: 14, tint: this.palette.success });
-        }
-        .width(30)
-        .height(30)
-        .borderRadius(15)
-        .backgroundColor(this.palette.successTint)
-        .border({ width: 0.5, color: this.palette.successEdge });
-      } else {
-        Text(this.discoverActionLabel(item))
-          .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.ink)
-          .padding({ left: 11, right: 11, top: 6, bottom: 6 })
-          .borderRadius(999)
-          .backgroundColor(this.palette.subtle)
-          .border({ width: 0.5, color: this.palette.lineSubtle })
-          .maxLines(1);
-      }
-    }
-    .width('100%')
-    .alignItems(VerticalAlign.Center)
-    .padding({ left: 14, right: 14, top: 12, bottom: 12 })
-    .backgroundColor(this.palette.card)
-    .borderRadius(14)
-    .border({ width: 0.5, color: this.palette.lineSubtle })
-    .accessibilityGroup(true)
-    .onClick((): void => this.openDiscoverDetail(item));
-  }
-
-  @Builder
-  private DiscoverSpaceContent() {
-    Column({ space: 10 }) {
-      this.CategoryPills(this.discoverCategory, false);
-
-      List({ space: 8 }) {
-        // 未登录但公开目录非空时：放一条克制提示条，完全放行公开只读列表浏览
-        if (!this.discoverSignedIn && this.allDiscoverItems().length > 0) {
-          ListItem() {
-            Row({ space: 8 }) {
-              KettuIcon({ icon: 'info', iconSize: 15, tint: this.palette.ink3 });
-              Text(this.ms().publicReadOnlyBanner)
-                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                .fontColor(this.palette.ink2)
-                .layoutWeight(1)
-                .lineHeight(scaledFont(17.5, this.store.textSizeIndex));
-            }
-            .width('100%')
-            .padding({ left: 12, right: 12, top: 9, bottom: 9 })
-            .borderRadius(11)
-            .backgroundColor(this.palette.subtle)
-            .border({ width: 0.5, color: this.palette.lineSubtle })
-            .alignItems(VerticalAlign.Top);
-          }
-        }
-
-        if (this.discoverLoading && this.allDiscoverItems().length === 0) {
-          ListItem() {
-            this.LoadingIndicator();
-          }
-        } else if (this.discoverFailed && this.allDiscoverItems().length === 0) {
-          ListItem() {
-            Column() {
-              this.StatusMessage(this.ms().discoverLoadFailed);
-              this.RetryButton(this.discoverLoading, 'discover');
-            }.width('100%');
-          }
-        } else if (!this.discoverSignedIn && this.allDiscoverItems().length === 0) {
-          ListItem() {
-            Column() {
-              this.StatusMessage(this.ms().discoverSignInRequired);
-              this.RetryButton(this.discoverLoading, 'discover');
-            }.width('100%');
-          }
-        } else if (this.visibleDiscoverItems().length === 0) {
-          ListItem() {
-            this.StatusMessage(this.query.trim().length > 0 || this.discoverCategory !== 'all'
-              ? this.ms().discoverNoMatches
-              : this.ms().discoverEmpty);
-          }
-        } else {
-          ForEach(this.visibleDiscoverItems(), (item: MarketplaceDiscoverItem) => {
-            ListItem() {
-              this.DiscoverRow(item);
-            }
-          }, (item: MarketplaceDiscoverItem): string => `${item.source}:${item.kind}:${item.id}:${item.installed}:${this.strings.language}`);
-        }
-
-        if (this.remoteSearching || this.discoverLoadingMore) {
-          ListItem() {
-            this.LoadingIndicator();
-          }
-        }
-
-        if (this.discoverNext !== null && this.query.trim().length === 0 && !this.discoverLoading && !this.discoverLoadingMore) {
-          ListItem() {
-            Row() {
-              Button(this.ms().loadMore, { type: ButtonType.Normal })
-                .fontSize(scaledFont(14, this.store.textSizeIndex))
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.primaryInk)
-                .backgroundColor(this.palette.primaryBg)
-                .borderRadius(12)
-                .constraintSize({ minHeight: 40, minWidth: 120 })
-                .padding({ left: 18, right: 18 })
-                .onClick((): void => { void this.loadDiscover(this.discoverNext); });
-            }
-            .width('100%')
-            .justifyContent(FlexAlign.Center)
-            .padding({ top: 6, bottom: 10 });
-          }
-        }
-      }
-      .width('100%')
-      .layoutWeight(1)
-      .padding({ left: 16, right: 16, top: 2, bottom: 24 });
-    }
-    .width('100%')
-    .layoutWeight(1);
-  }
-
-  // ============================================================================
-  // Installed 空间列表行与内容
-  // ============================================================================
-
-  @Builder
-  private InstalledRow(item: MarketplaceInstalledItem) {
-    Row({ space: 12 }) {
-      this.ItemTile(item.iconDataUrl, item.kind, item.builtIn, 40);
-
-      Column({ space: 3 }) {
-        Row({ space: 6 }) {
-          Text(this.installedLocalized(item).title)
-            .fontSize(scaledFont(15.5, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink)
             .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .flexShrink(1);
-          if (item.builtIn) {
-            Text(this.ms().installedBuiltInBadge)
-              .fontSize(scaledFont(11, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.att)
-              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-              .borderRadius(6)
-              .backgroundColor(this.palette.attTint);
-          } else if (item.external) {
-            Text(this.ms().installedExternalBadge)
-              .fontSize(scaledFont(11, this.store.textSizeIndex))
-              .fontColor(this.palette.ink2)
-              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-              .borderRadius(6)
-              .backgroundColor(this.palette.subtle);
-          }
-        }
-        .alignItems(VerticalAlign.Center);
-
-        Row({ space: 6 }) {
-          Column()
-            .width(6.5)
-            .height(6.5)
-            .borderRadius(3.25)
-            .backgroundColor(this.installedStatusDotColor(item.status));
-          Text(this.installedStatusLabel(item))
-            .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-            .fontColor(item.needsAttention ? this.palette.warning : this.palette.ink3)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .flexShrink(1);
-          if (item.version !== null && item.version.length > 0) {
-            Text(`· v${item.version}`)
-              .fontSize(scaledFont(12, this.store.textSizeIndex))
-              .fontColor(this.palette.faint)
-              .maxLines(1);
-          }
-        }
-        .alignItems(VerticalAlign.Center);
-      }
-      .alignItems(HorizontalAlign.Start)
-      .layoutWeight(1);
-
-      if (item.kind === 'mcp' && !item.builtIn && !item.external) {
-        if (item.status === 'needs_review') {
-          Button(this.mcps().reviewTools)
-            .height(28)
-            .fontSize(scaledFont(12, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.primaryInk)
-            .backgroundColor(this.palette.primaryBg)
-            .borderRadius(8)
-            .onClick((): void => {
-              this.reviewServerId = item.id;
-              this.reviewServerName = this.installedLocalized(item).title;
-              this.reviewMcpOpen = true;
-            });
-        } else if (item.status === 'needs_sign_in') {
-          Button(this.mcps().signIn)
-            .height(28)
-            .fontSize(scaledFont(12, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.primaryInk)
-            .backgroundColor(this.palette.primaryBg)
-            .borderRadius(8)
-            .onClick((): void => {
-              this.connectServerId = item.id;
-              this.connectServerName = this.installedLocalized(item).title;
-              this.connectMcpOpen = true;
-            });
-        } else if (this.libraryServerById(item.id) !== undefined) {
-          Toggle({ type: ToggleType.Switch, isOn: item.enabled })
-            .onChange((isOn: boolean): void => { void this.toggleMcpLibraryServer(item.id, isOn); });
-        }
-      }
-      KettuIcon({ icon: 'chevron-right', iconSize: 15, tint: this.palette.faint });
-    }
-    .width('100%')
-    .alignItems(VerticalAlign.Center)
-    .padding({ left: 14, right: 14, top: 12, bottom: 12 })
-    .backgroundColor(this.palette.card)
-    .borderRadius(14)
-    .border({ width: 0.5, color: item.needsAttention ? this.palette.warning : this.palette.lineSubtle })
-    .opacity(item.enabled || item.external || item.builtIn ? 1 : 0.68)
-    .accessibilityGroup(true)
-    .onClick((): void => this.openInstalledDetail(item));
-  }
-
-  @Builder
-  private InstalledSpaceContent() {
-    Column({ space: 10 }) {
-      this.CategoryPills(this.installedCategory, true);
-
-      List({ space: 8 }) {
-        // MCP Discovery Notice Banner (when other tools' MCP servers were found)
-        if ((this.installedCategory === 'all' || this.installedCategory === 'mcp') &&
-          this.mcpDiscovery.notice !== null && this.foundElsewhereRows().length > 0) {
-          ListItem() {
-            Row({ space: 10 }) {
-              KettuIcon({ icon: 'info', iconSize: 16, tint: this.palette.control });
-              Column({ space: 2 }) {
-                Text(this.mcps().discoveryNoticeTitle)
-                  .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                  .fontWeight(600)
-                  .fontColor(this.palette.ink);
-                Text(this.mcpDiscovery.notice ?? '')
-                  .fontSize(scaledFont(12, this.store.textSizeIndex))
-                  .fontColor(this.palette.ink2)
-                  .maxLines(2);
-              }
-              .alignItems(HorizontalAlign.Start)
-              .layoutWeight(1);
-
-              Button(this.mcps().importAction)
-                .height(28)
-                .fontSize(scaledFont(12, this.store.textSizeIndex))
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.primaryInk)
-                .backgroundColor(this.palette.primaryBg)
-                .borderRadius(8)
-                .onClick((): void => { this.importMcpOpen = true; });
-
-              Text(this.mcps().dismissNotice)
-                .fontSize(scaledFont(12, this.store.textSizeIndex))
-                .fontColor(this.palette.ink3)
-                .onClick((): void => { void this.dismissDiscoveryNotice(); });
-            }
-            .width('100%')
-            .padding(12)
-            .borderRadius(12)
-            .backgroundColor(this.palette.card)
-            .border({ width: 0.5, color: this.palette.control })
-            .alignItems(VerticalAlign.Center);
-          }
+            .textOverflow({ overflow: TextOverflow.Ellipsis });
         }
 
-        // 有待办事项时，顶栏显示克制的 Needs attention 聚合提示条
-        if (this.installedSummary.attentionCount > 0) {
-          ListItem() {
-            Row({ space: 8 }) {
-              KettuIcon({ icon: 'alert', iconSize: 15, tint: this.palette.warning });
-              Column({ space: 2 }) {
-                Text(this.ms().installedNeedsAttentionTitle)
-                  .fontSize(scaledFont(12, this.store.textSizeIndex))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.warning);
-                Text(formatAttentionBannerText(this.installedSummary, this.strings.language))
-                  .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                  .fontColor(this.palette.ink2)
-                  .maxLines(2)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis });
-              }
-              .alignItems(HorizontalAlign.Start)
-              .layoutWeight(1);
-            }
-            .width('100%')
-            .padding({ left: 12, right: 12, top: 10, bottom: 10 })
-            .borderRadius(12)
-            .backgroundColor(this.palette.warningTint)
-            .border({ width: 0.5, color: this.palette.lineSubtle })
-            .alignItems(VerticalAlign.Top);
-          }
-        }
-
-        if (this.installedLoading && this.installedSummary.items.length === 0) {
-          ListItem() {
-            this.LoadingIndicator();
-          }
-        } else if (this.visibleInstalledItems().length === 0) {
-          ListItem() {
-            Column() {
-              this.StatusMessage(this.installedSummary.items.length === 0
-                ? this.ms().installedEmpty
-                : this.ms().installedEmptyCategory);
-              if (this.installedSummary.items.length === 0) {
-                this.RetryButton(this.installedLoading, 'installed');
-              }
-            }.width('100%');
-          }
-        } else {
-          ForEach(this.visibleInstalledItems(), (item: MarketplaceInstalledItem) => {
-            ListItem() {
-              this.InstalledRow(item);
-            }
-          }, (item: MarketplaceInstalledItem): string => `${item.kind}:${item.id}:${item.status}:${item.enabled}:${this.strings.language}`);
-
-          if ((this.installedCategory === 'all' || this.installedCategory === 'mcp') &&
-            this.foundElsewhereRows().length > 0) {
-            ListItem() {
-              Row({ space: 10 }) {
-                Column({ space: 2 }) {
-                  Text(this.mcps().foundElsewhere)
-                    .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-                    .fontWeight(600)
-                    .fontColor(this.palette.ink);
-                  Text(`${this.foundElsewhereRows().length}`)
-                    .fontSize(scaledFont(12, this.store.textSizeIndex))
-                    .fontColor(this.palette.ink3);
-                }
-                .alignItems(HorizontalAlign.Start)
-                .layoutWeight(1);
-                Button(this.mcps().importAction)
-                  .height(30)
-                  .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.primaryInk)
-                  .backgroundColor(this.palette.primaryBg)
-                  .borderRadius(9)
-                  .onClick((): void => { this.importMcpOpen = true; });
-              }
-              .width('100%')
-              .padding(12)
-              .borderRadius(14)
-              .backgroundColor(this.palette.card)
-              .border({ width: 0.5, color: this.palette.lineSubtle });
-            }
-          }
-
-          if ((this.installedCategory === 'all' || this.installedCategory === 'mcp') &&
-            this.mcpTerminalRows.length > 0) {
-            ListItem() {
-              Column({ space: 8 }) {
-                Column({ space: 2 }) {
-                  Text(this.mcps().terminalSyncTitle)
-                    .fontSize(scaledFont(14, this.store.textSizeIndex))
-                    .fontWeight(600)
-                    .fontColor(this.palette.ink);
-                  Text(this.mcps().terminalSyncSubtitle)
-                    .fontSize(scaledFont(12, this.store.textSizeIndex))
-                    .fontColor(this.palette.ink3);
-                }
-                .alignItems(HorizontalAlign.Start)
-                .width('100%');
-
-                ForEach(this.mcpTerminalRows, (row: McpTerminalRow) => {
-                  Column({ space: 6 }) {
-                    Row({ space: 10 }) {
-                      Column({ space: 2 }) {
-                        Text(terminalTargetDisplayName(row.target))
-                          .fontSize(scaledFont(14, this.store.textSizeIndex))
-                          .fontWeight(FontWeight.Medium)
-                          .fontColor(this.palette.ink);
-                        Text(row.unsupported !== undefined
-                          ? row.unsupported
-                          : (row.error !== undefined
-                            ? row.error
-                            : `${this.mcps().terminalSharedCount.replace('{n}', String(row.shared.length))} · ${this.mcps().terminalOwnCount.replace('{n}', String(row.own))}`))
-                          .fontSize(scaledFont(12, this.store.textSizeIndex))
-                          .fontColor(row.error !== undefined ? this.palette.danger : this.palette.ink3)
-                          .maxLines(1)
-                          .textOverflow({ overflow: TextOverflow.Ellipsis });
-                      }
-                      .alignItems(HorizontalAlign.Start)
-                      .layoutWeight(1);
-
-                      Toggle({ type: ToggleType.Switch, isOn: row.on })
-                        .enabled(!mcpTerminalSwitchDisabled(row))
-                        .onChange((isOn: boolean): void => {
-                          if (isOn === row.on) return;
-                          this.terminalSyncTarget = row.target;
-                          this.terminalSyncMode = isOn ? 'on' : 'off';
-                          this.terminalSyncOpen = true;
-                        });
-                    }
-                    .width('100%');
-
-                    if (row.changed > 0 || row.backedUpAt !== undefined) {
-                      Row({ space: 8 }) {
-                        if (row.changed > 0) {
-                          Text(this.mcps().terminalDriftCount.replace('{n}', String(row.changed)))
-                            .fontSize(scaledFont(11.5, this.store.textSizeIndex))
-                            .fontColor(this.palette.warning)
-                            .layoutWeight(1);
-                          Button(this.mcps().terminalResolveAction)
-                            .height(26)
-                            .fontSize(scaledFont(11.5, this.store.textSizeIndex))
-                            .fontColor(this.palette.warning)
-                            .backgroundColor(this.palette.warningTint)
-                            .borderRadius(7)
-                            .onClick((): void => {
-                              this.terminalSyncTarget = row.target;
-                              this.terminalSyncMode = 'drift';
-                              this.terminalSyncOpen = true;
-                            });
-                        } else {
-                          Blank();
-                        }
-                        if (row.backedUpAt !== undefined) {
-                          Button(this.mcps().terminalBackupsAction)
-                            .height(26)
-                            .fontSize(scaledFont(11.5, this.store.textSizeIndex))
-                            .fontColor(this.palette.ink2)
-                            .backgroundColor(this.palette.subtle)
-                            .borderRadius(7)
-                            .onClick((): void => {
-                              this.terminalSyncTarget = row.target;
-                              this.terminalSyncMode = 'restore';
-                              this.terminalSyncOpen = true;
-                            });
-                        }
-                      }
-                      .width('100%');
-                    }
-                  }
-                  .width('100%')
-                  .padding(10)
-                  .borderRadius(11)
-                  .backgroundColor(this.palette.subtle);
-                }, (row: McpTerminalRow): string => `${row.target}:${row.on}:${row.changed}:${row.shared.length}`);
-              }
-              .width('100%')
-              .padding(12)
-              .borderRadius(14)
-              .backgroundColor(this.palette.card)
-              .border({ width: 0.5, color: this.palette.lineSubtle });
-            }
-          }
-
-          ListItem() {
-            Text(this.ms().installedManageHint)
-              .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-              .fontColor(this.palette.ink3)
-              .width('100%')
-              .padding({ left: 4, right: 4, top: 8, bottom: 6 });
-          }
-        }
-      }
-      .width('100%')
-      .layoutWeight(1)
-      .padding({ left: 16, right: 16, top: 2, bottom: 24 });
-    }
-    .width('100%')
-    .layoutWeight(1);
-  }
-
-  // ============================================================================
-  // Published 空间（未登录引导卡 + 已登录审核状态列表）
-  // ============================================================================
-
-  @Builder
-  private PublishedSignInCard() {
-    Column({ space: 14 }) {
-      Stack({ alignContent: Alignment.Center }) {
-        KettuIcon({ icon: 'marketplace', iconSize: 24, tint: this.palette.fox });
-      }
-      .width(48)
-      .height(48)
-      .borderRadius(14)
-      .backgroundColor(this.palette.attTint);
-
-      Column({ space: 6 }) {
-        Text(this.ms().publishedSignInTitle)
-          .fontSize(scaledFont(17, this.store.textSizeIndex))
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.ink);
-        Text(this.ms().publishedSignInBody)
-          .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-          .fontColor(this.palette.ink2)
-          .lineHeight(scaledFont(19.5, this.store.textSizeIndex));
-      }
-      .alignItems(HorizontalAlign.Start)
-      .width('100%');
-
-      Column({ space: 8 }) {
-        this.BenefitLine(this.ms().publishedBenefitPublic);
-        this.BenefitLine(this.ms().publishedBenefitPrivate);
-        this.BenefitLine(this.ms().publishedBenefitReview);
-      }
-      .width('100%')
-      .padding(12)
-      .borderRadius(12)
-      .backgroundColor(this.palette.subtle);
-
-      this.RetryButton(this.publishedLoading, 'published');
-    }
-    .alignItems(HorizontalAlign.Start)
-    .width('100%')
-    .padding(18)
-    .borderRadius(16)
-    .backgroundColor(this.palette.card)
-    .border({ width: 0.5, color: this.palette.lineSubtle });
-  }
-
-  @Builder
-  private BenefitLine(text: string) {
-    Row({ space: 8 }) {
-      KettuIcon({ icon: 'check-circle', iconSize: 15, tint: this.palette.success });
-      Text(text)
-        .fontSize(scaledFont(13, this.store.textSizeIndex))
-        .fontColor(this.palette.ink2)
-        .layoutWeight(1)
-        .lineHeight(scaledFont(18, this.store.textSizeIndex));
-    }
-    .width('100%')
-    .alignItems(VerticalAlign.Top);
-  }
-
-  @Builder
-  private PublishedSummaryCard(pub: MarketplacePublishedResult) {
-    Column({ space: 10 }) {
-      Row({ space: 10 }) {
-        Stack({ alignContent: Alignment.Center }) {
-          KettuIcon({ icon: 'user', iconSize: 17, tint: this.palette.primaryInk });
-        }
-        .width(36)
-        .height(36)
-        .borderRadius(18)
-        .backgroundColor(this.palette.primaryBg);
-
-        Column({ space: 2 }) {
-          Text(pub.publisherHandle !== null ? `@${pub.publisherHandle}` : (pub.accountName ?? pub.accountEmail ?? 'Kettu'))
-            .fontSize(scaledFont(15, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink)
-            .maxLines(1);
-          if (pub.accountEmail !== null && pub.accountEmail.length > 0) {
-            Text(pub.accountEmail)
+        Row({ space: 4 }) {
+          if (formatDiscoverPublisherName(item).length > 0) {
+            Text(formatDiscoverPublisherName(item))
               .fontSize(scaledFont(12, this.store.textSizeIndex))
               .fontColor(this.palette.ink3)
-              .maxLines(1);
-          }
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1);
-      }
-      .width('100%');
-
-      Row({ space: 8 }) {
-        this.MetricTile(this.ms().publishedCountLabel, String(pub.items.length));
-        this.MetricTile(this.ms().publishedTotalInstalls, String(this.publishedTotalInstalls(pub)));
-        this.MetricTile(this.ms().publishedWeekInstalls, String(this.publishedWeekInstalls(pub)));
-      }
-      .width('100%');
-    }
-    .width('100%')
-    .padding(14)
-    .borderRadius(14)
-    .backgroundColor(this.palette.card)
-    .border({ width: 0.5, color: this.palette.lineSubtle });
-  }
-
-  private publishedTotalInstalls(pub: MarketplacePublishedResult): number {
-    let total = 0;
-    for (let i = 0; i < pub.items.length; i++) {
-      total += pub.items[i].installsTotal;
-    }
-    return total;
-  }
-
-  private publishedWeekInstalls(pub: MarketplacePublishedResult): number {
-    let total = 0;
-    for (let i = 0; i < pub.items.length; i++) {
-      total += pub.items[i].installsWeek;
-    }
-    return total;
-  }
-
-  @Builder
-  private MetricTile(label: string, value: string) {
-    Column({ space: 2 }) {
-      Text(value)
-        .fontSize(scaledFont(16, this.store.textSizeIndex))
-        .fontWeight(FontWeight.Medium)
-        .fontColor(this.palette.ink);
-      Text(label)
-        .fontSize(scaledFont(11.5, this.store.textSizeIndex))
-        .fontColor(this.palette.ink3);
-    }
-    .layoutWeight(1)
-    .padding({ top: 8, bottom: 8, left: 8, right: 8 })
-    .borderRadius(10)
-    .backgroundColor(this.palette.subtle);
-  }
-
-  @Builder
-  private PublishedRow(item: MarketplacePublishedItem) {
-    Column({ space: 8 }) {
-      Row({ space: 12 }) {
-        this.ItemTile(item.iconDataUrl, item.kind, false, 40);
-
-        Column({ space: 3 }) {
-          Row({ space: 6 }) {
-            Text(this.publishedLocalized(item).title)
-              .fontSize(scaledFont(15.5, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink)
               .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .flexShrink(1);
-            if (item.isDraft) {
-              Text(this.ms().publishedDraftBadge)
-                .fontSize(scaledFont(11, this.store.textSizeIndex))
-                .fontColor(this.palette.ink2)
-                .padding({ left: 6, right: 6, top: 1, bottom: 1 })
-                .borderRadius(6)
-                .backgroundColor(this.palette.subtle);
-            }
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
           }
-          .alignItems(VerticalAlign.Center);
+          if (isVerifiedDiscoverItem(item)) {
+            VerifiedBadge({ badgeSize: 12, fillColor: this.palette.control });
+          }
+          if (!kindFiltered) {
+            Text(`· ${formatItemKindFull(item.kind, this.strings.language)}`)
+              .fontSize(scaledFont(12, this.store.textSizeIndex))
+              .fontColor(this.palette.ink3)
+              .maxLines(1);
+          }
+          if (resolveDiscoverTrustSignal(item).kind === 'installs' && item.installs !== null) {
+            Text(`· ${formatCompactInstalls(item.installs, this.strings.language)}`)
+              .fontSize(scaledFont(12, this.store.textSizeIndex))
+              .fontColor(this.palette.ink3)
+              .maxLines(1);
+          }
+        }
+        .alignItems(VerticalAlign.Center);
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1);
 
-          Text(this.publishedFactLine(item))
+      Button(
+        this.oneTapInstallingId === item.id
+          ? this.ms().actionInstalling
+          : (this.isDiscoverItemInstalled(item) ? `✓ ${this.ms().actionInstalled}` : this.ms().actionInstall),
+      )
+        .type(ButtonType.Capsule)
+        .height(30)
+        .padding({ left: 12, right: 12 })
+        .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.isDiscoverItemInstalled(item) ? this.palette.ink2 : this.palette.control)
+        .backgroundColor(this.isDiscoverItemInstalled(item) ? this.palette.subtle : this.palette.controlTint)
+        .enabled(this.oneTapInstallingId.length === 0)
+        .onClick((): void => {
+          void this.handleRowQuickInstall(item);
+        });
+    }
+    .width('100%')
+    .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+    .alignItems(VerticalAlign.Center)
+    .onClick((): void => {
+      this.selectedDiscoverItem = item;
+    });
+  }
+
+  @Builder
+  private DiscoverCategoryChips() {
+    Scroll() {
+      Row({ space: 8 }) {
+        ForEach(this.categoryItems, (cat: MarketplaceCategory) => {
+          Row() {
+            Text(this.isSearchActive()
+              ? `${marketplaceCategoryLabel(cat, this.ms())} (${this.countForCategory(this.searchCounts(), cat)})`
+              : marketplaceCategoryLabel(cat, this.ms()))
+              .fontSize(scaledFont(13, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(
+                this.discoverCategory === cat
+                  ? '#FFFFFF'
+                  : (this.isSearchActive() && this.countForCategory(this.searchCounts(), cat) === 0
+                    ? this.palette.disabled
+                    : this.palette.ink2),
+              );
+          }
+          .height(32)
+          .padding({ left: 14, right: 14 })
+          .borderRadius(16)
+          .backgroundColor(this.discoverCategory === cat ? this.palette.control : this.palette.card)
+          .opacity(this.isSearchActive() && cat !== 'all' && this.countForCategory(this.searchCounts(), cat) === 0 ? 0.55 : 1)
+          .onClick((): void => {
+            if (this.isSearchActive() && cat !== 'all' && this.countForCategory(this.searchCounts(), cat) === 0) {
+              return;
+            }
+            this.discoverCategory = cat;
+          });
+        }, (cat: MarketplaceCategory): string => cat);
+      }
+      .padding({ left: 16, right: 16 });
+    }
+    .scrollable(ScrollDirection.Horizontal)
+    .scrollBar(BarState.Off)
+    .width('100%')
+    .margin({ bottom: 12 });
+  }
+
+  @Builder
+  private DiscoverSectionBlock(section: DiscoverSectionGroup) {
+    Column({ space: 8 }) {
+      Row({ space: 8 }) {
+        Column({ space: 2 }) {
+          Text(discoverSectionTitle(section.id, this.ms()))
+            .fontSize(scaledFont(17, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.palette.ink);
+          Text(discoverSectionSubtitle(section.id, this.ms()))
             .fontSize(scaledFont(12.5, this.store.textSizeIndex))
             .fontColor(this.palette.ink3)
             .maxLines(1)
@@ -1778,576 +1257,874 @@ export struct SearchMarketplace {
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1);
 
-        // 清晰展示审核状态：Published / In review / Not approved / Only me
-        Text(marketplaceReviewStatusLabel(item.reviewStatus, this.strings.language))
-          .fontSize(scaledFont(11.5, this.store.textSizeIndex))
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.reviewBadgeFg(item.reviewStatus))
-          .padding({ left: 9, right: 9, top: 4, bottom: 4 })
-          .borderRadius(999)
-          .backgroundColor(this.reviewBadgeBg(item.reviewStatus))
-          .maxLines(1);
+        if (section.totalCount > section.previewLimit) {
+          Row({ space: 2 }) {
+            Text(this.ms().seeAll)
+              .fontSize(scaledFont(13, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.control);
+            KettuIcon({ icon: 'chevron-right', iconSize: 13, tint: this.palette.control });
+          }
+          .alignItems(VerticalAlign.Center)
+          .onClick((): void => {
+            this.expandedSectionId = section.id;
+          });
+        }
       }
       .width('100%')
-      .alignItems(VerticalAlign.Center);
+      .padding({ left: 4, right: 2 });
 
-      if (item.reviewDetail !== null && item.reviewDetail.length > 0) {
-        Text(item.reviewDetail)
-          .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-          .fontColor(this.palette.dangerStrong)
-          .maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      Column({ space: 0 }) {
+        ForEach(
+          section.items.slice(0, section.previewLimit),
+          (item: MarketplaceDiscoverItem, idx: number) => {
+            if (idx > 0) {
+              Column()
+                .width('100%')
+                .height(0.5)
+                .backgroundColor(this.palette.lineSubtle)
+                .margin({ left: 66 });
+            }
+            this.DiscoverRow(item, this.discoverCategory !== 'all');
+          },
+          (item: MarketplaceDiscoverItem): string => `${section.id}-${item.id}`,
+        );
+      }
+      .width('100%')
+      .borderRadius(20)
+      .backgroundColor(this.palette.card)
+      .clip(true);
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start);
+  }
+
+  @Builder
+  private DiscoverSpaceBody() {
+    Column({ space: 0 }) {
+      Search({ value: this.query, placeholder: this.ms().searchDiscoverPlaceholder })
+        .height(40)
+        .backgroundColor(this.palette.card)
+        .placeholderColor(this.palette.faint)
+        .fontColor(this.palette.ink)
+        .searchIcon({ color: this.palette.ink3 })
+        .margin({ left: 16, right: 16, bottom: 10 })
+        .onChange((val: string): void => {
+          this.query = val;
+          this.scheduleRemoteSearch(val);
+        });
+
+      this.DiscoverCategoryChips();
+
+      if (this.discoverLoading && this.mergedDiscoverItems.length === 0) {
+        Column({ space: 10 }) {
+          TurnDots({ color: this.palette.control });
+        }
+        .width('100%')
+        .padding({ top: 64 })
+        .alignItems(HorizontalAlign.Center)
+        .layoutWeight(1);
+      } else if (this.discoverFailed && this.mergedDiscoverItems.length === 0) {
+        Column({ space: 12 }) {
+          KettuIcon({ icon: 'alert', iconSize: 28, tint: this.palette.att });
+          Text(this.ms().discoverLoadFailed)
+            .fontSize(scaledFont(14, this.store.textSizeIndex))
+            .fontColor(this.palette.ink2)
+            .textAlign(TextAlign.Center);
+          Button(this.ms().discoverRetry)
+            .type(ButtonType.Capsule)
+            .height(36)
+            .padding({ left: 18, right: 18 })
+            .fontSize(scaledFont(14, this.store.textSizeIndex))
+            .fontColor('#FFFFFF')
+            .backgroundColor(this.palette.control)
+            .onClick((): void => {
+              void this.loadDiscover(null, this.hostGeneration);
+            });
+        }
+        .width('100%')
+        .padding({ left: 28, right: 28, top: 64 })
+        .alignItems(HorizontalAlign.Center)
+        .layoutWeight(1);
+      } else {
+        Scroll() {
+          Column({ space: 18 }) {
+            if (!this.discoverSignedIn) {
+              Row({ space: 10 }) {
+                KettuIcon({ icon: 'info', iconSize: 16, tint: this.palette.control });
+                Text(this.ms().publicReadOnlyBanner)
+                  .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                  .fontColor(this.palette.ink2)
+                  .layoutWeight(1)
+                  .lineHeight(18);
+              }
+              .width('100%')
+              .padding(12)
+              .borderRadius(16)
+              .backgroundColor(this.palette.card);
+            }
+
+            if (this.isSearchActive()) {
+              Row({ space: 8 }) {
+                Text(this.searchResultItems().length === 1
+                  ? this.ms().searchResultCountOne
+                  : this.ms().searchResultCountMany.replace('{n}', String(this.searchResultItems().length)))
+                  .fontSize(scaledFont(13, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink3)
+                  .layoutWeight(1);
+                if (this.remoteSearching) {
+                  TurnDots({ color: this.palette.control });
+                }
+              }
+              .width('100%')
+              .padding({ left: 4, right: 4 });
+
+              if (this.searchResultItems().length === 0) {
+                Column({ space: 10 }) {
+                  KettuIcon({ icon: 'search', iconSize: 28, tint: this.palette.faint });
+                  Text(this.ms().discoverNoMatches)
+                    .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink2);
+                }
+                .width('100%')
+                .padding({ top: 36, bottom: 20 })
+                .alignItems(HorizontalAlign.Center);
+              } else {
+                Column({ space: 0 }) {
+                  ForEach(
+                    this.searchResultItems(),
+                    (item: MarketplaceDiscoverItem, idx: number) => {
+                      if (idx > 0) {
+                        Column()
+                          .width('100%')
+                          .height(0.5)
+                          .backgroundColor(this.palette.lineSubtle)
+                          .margin({ left: 66 });
+                      }
+                      this.DiscoverRow(item, this.discoverCategory !== 'all');
+                    },
+                    (item: MarketplaceDiscoverItem): string => `search-${item.id}`,
+                  );
+                }
+                .width('100%')
+                .borderRadius(20)
+                .backgroundColor(this.palette.card)
+                .clip(true);
+              }
+
+              Row({ space: 10 }) {
+                Text(this.ms().searchFooterPrompt)
+                  .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                  .fontColor(this.palette.ink2)
+                  .layoutWeight(1);
+                Button(this.ms().searchFooterAddManually)
+                  .type(ButtonType.Capsule)
+                  .height(32)
+                  .padding({ left: 14, right: 14 })
+                  .fontSize(scaledFont(13, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.control)
+                  .backgroundColor(this.palette.controlTint)
+                  .onClick((): void => {
+                    this.addMcpOpen = true;
+                  });
+              }
+              .width('100%')
+              .padding(14)
+              .borderRadius(20)
+              .backgroundColor(this.palette.card)
+              .alignItems(VerticalAlign.Center);
+            } else {
+              if (this.discoverCategory === 'workflow') {
+                Row({ space: 12 }) {
+                  Stack({ alignContent: Alignment.Center }) {
+                    KettuIcon({ icon: 'branch', iconSize: 18, tint: this.palette.success });
+                  }
+                  .width(36)
+                  .height(36)
+                  .borderRadius(10)
+                  .backgroundColor(this.palette.successTint);
+
+                  Column({ space: 3 }) {
+                    Text(this.ms().workflowsExplainerTitle)
+                      .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.ink);
+                    Text(this.ms().workflowsExplainerBody)
+                      .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                      .fontColor(this.palette.ink2)
+                      .lineHeight(18);
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1);
+                }
+                .width('100%')
+                .padding(14)
+                .borderRadius(20)
+                .backgroundColor(this.palette.card)
+                .alignItems(VerticalAlign.Top);
+              }
+
+              if (this.visibleSections().length === 0) {
+                Column({ space: 10 }) {
+                  KettuIcon({ icon: 'marketplace', iconSize: 28, tint: this.palette.faint });
+                  Text(this.ms().discoverEmpty)
+                    .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink2);
+                }
+                .width('100%')
+                .padding({ top: 48 })
+                .alignItems(HorizontalAlign.Center);
+              } else {
+                ForEach(this.visibleSections(), (section: DiscoverSectionGroup) => {
+                  this.DiscoverSectionBlock(section);
+                }, (section: DiscoverSectionGroup): string => `${this.discoverCategory}-${section.id}`);
+
+                if (this.discoverNext !== null) {
+                  Row() {
+                    if (this.discoverLoadingMore) {
+                      TurnDots({ color: this.palette.control });
+                    } else {
+                      Button(this.ms().loadMore)
+                        .type(ButtonType.Capsule)
+                        .height(36)
+                        .padding({ left: 20, right: 20 })
+                        .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.control)
+                        .backgroundColor(this.palette.card)
+                        .onClick((): void => {
+                          if (this.discoverNext !== null) {
+                            void this.loadDiscover(this.discoverNext, this.hostGeneration);
+                          }
+                        });
+                    }
+                  }
+                  .width('100%')
+                  .justifyContent(FlexAlign.Center)
+                  .padding({ top: 4, bottom: 8 });
+                }
+              }
+            }
+          }
           .width('100%')
-          .padding({ left: 10, right: 10, top: 7, bottom: 7 })
-          .borderRadius(9)
-          .backgroundColor(this.palette.dangerTint);
+          .padding({ left: 16, right: 16, bottom: 32 });
+        }
+        .layoutWeight(1)
+        .scrollBar(BarState.Off);
+      }
+    }
+    .width('100%')
+    .layoutWeight(1);
+  }
+
+  // MARK: - Rebuilt Installed Space (matching m-hos-installed.png, m-hos-add.png, i5-empty.png)
+
+  @Builder
+  private NeedsAttentionRow(item: MarketplaceInstalledItem) {
+    Row({ space: 12 }) {
+      MarketItemTile({
+        kind: item.kind,
+        iconDataUrl: item.iconDataUrl ?? '',
+        title: item.name,
+        builtIn: item.builtIn,
+        tileSize: 40,
+        palette: this.palette,
+      });
+
+      Column({ space: 3 }) {
+        Text(item.name)
+          .fontSize(scaledFont(15, this.store.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink)
+          .maxLines(1);
+        MarketWarnTag({
+          text: (item.attentionReason ?? item.statusDetail ?? '').length > 0
+            ? (item.attentionReason ?? item.statusDetail ?? '')
+            : this.installedStatusLabel(item),
+          palette: this.palette,
+          textSizeIndex: this.store.textSizeIndex,
+        });
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1);
+
+      Button(this.attentionActionLabel(item))
+        .type(ButtonType.Capsule)
+        .height(30)
+        .padding({ left: 14, right: 14 })
+        .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+        .fontWeight(FontWeight.Medium)
+        .fontColor('#FFFFFF')
+        .backgroundColor(this.palette.control)
+        .onClick((): void => this.handleAttentionAction(item));
+    }
+    .width('100%')
+    .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+    .alignItems(VerticalAlign.Center)
+    .onClick((): void => this.openInstalledItemPage(item));
+  }
+
+  @Builder
+  private InstalledItemRow(item: MarketplaceInstalledItem) {
+    Row({ space: 12 }) {
+      MarketItemTile({
+        kind: item.kind,
+        iconDataUrl: item.iconDataUrl ?? '',
+        title: item.name,
+        builtIn: item.builtIn,
+        tileSize: 40,
+        palette: this.palette,
+      });
+
+      Column({ space: 3 }) {
+        Text(item.name)
+          .fontSize(scaledFont(15, this.store.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis });
+
+        if (item.isProblem === true) {
+          MarketWarnTag({
+            text: (item.attentionReason ?? item.statusDetail ?? '').length > 0
+              ? (item.attentionReason ?? item.statusDetail ?? '')
+              : this.installedStatusLabel(item),
+            palette: this.palette,
+            textSizeIndex: this.store.textSizeIndex,
+          });
+        } else {
+          Row({ space: 6 }) {
+            MarketStatusPill({
+              label: this.installedStatusLabel(item),
+              fgColor: this.installedStatusFg(item),
+              bgColor: this.installedStatusBg(item),
+              textSizeIndex: this.store.textSizeIndex,
+            });
+            if (item.toolCount !== null && item.toolCount > 0) {
+              Text(`${item.toolCount} ${this.ms().installedToolsSuffix}`)
+                .fontSize(scaledFont(12, this.store.textSizeIndex))
+                .fontColor(this.palette.ink3);
+            } else if (item.stepCount !== null && item.stepCount > 0) {
+              Text(`${item.stepCount} ${this.ms().installedStepsSuffix}`)
+                .fontSize(scaledFont(12, this.store.textSizeIndex))
+                .fontColor(this.palette.ink3);
+            }
+          }
+          .alignItems(VerticalAlign.Center);
+        }
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1);
+
+      if (this.canToggleRow(item)) {
+        Toggle({ type: ToggleType.Switch, isOn: item.enabled })
+          .selectedColor(this.palette.switchOn)
+          .onChange((isOn: boolean): void => {
+            if (isOn !== item.enabled) {
+              void this.toggleInstalledItem(item, isOn);
+            }
+          });
+      } else {
+        KettuIcon({ icon: 'chevron-right', iconSize: 15, tint: this.palette.ink3 });
       }
     }
     .width('100%')
     .padding({ left: 14, right: 14, top: 12, bottom: 12 })
-    .backgroundColor(this.palette.card)
-    .borderRadius(14)
-    .border({ width: 0.5, color: this.palette.lineSubtle })
-    .opacity(item.reviewStatus === 'unlisted' ? 0.72 : 1)
-    .accessibilityGroup(true)
-    .onClick((): void => this.openPublishedDetail(item));
-  }
-
-  private publishedFactLine(item: MarketplacePublishedItem): string {
-    const parts: string[] = [marketplaceKindLabel(item.kind, this.strings.language)];
-    const ver = item.latestVersion ?? item.currentVersion;
-    if (ver !== null && ver.length > 0) parts.push(`v${ver}`);
-    if (item.visibility === 'private') {
-      parts.push(this.ms().publishedPrivateNote);
-    } else if (!item.isDraft) {
-      parts.push(`${item.installsTotal} ${this.ms().detailInstalls}`);
-    }
-    return parts.join(' · ');
+    .alignItems(VerticalAlign.Center)
+    .onClick((): void => this.openInstalledItemPage(item));
   }
 
   @Builder
-  private PublishedSpaceContent() {
-    List({ space: 10 }) {
-      if (this.publishedLoading && this.publishedResult === null) {
-        ListItem() {
-          this.LoadingIndicator();
-        }
-      } else if (this.publishedFailed) {
-        ListItem() {
-          Column() {
-            this.StatusMessage(this.ms().publishedLoadFailed);
-            this.RetryButton(this.publishedLoading, 'published');
-          }.width('100%');
-        }
-      } else if (this.publishedResult === null || !this.publishedResult.signedIn) {
-        ListItem() {
-          this.PublishedSignInCard();
-        }
-      } else {
-        ListItem() {
-          this.PublishedSummaryCard(this.publishedResult);
-        }
-
-        if (this.visiblePublishedItems().length === 0) {
-          ListItem() {
-            Column({ space: 6 }) {
-              this.StatusMessage(this.query.trim().length > 0 ? this.ms().publishedNoMatches : this.ms().publishedEmpty);
-              if (this.query.trim().length === 0) {
-                Text(this.ms().publishedEmptyHint)
-                  .fontSize(scaledFont(13, this.store.textSizeIndex))
-                  .fontColor(this.palette.ink3)
-                  .textAlign(TextAlign.Center)
-                  .width('100%')
-                  .padding({ left: 16, right: 16 });
-              }
-            }.width('100%');
-          }
-        } else {
-          ForEach(this.visiblePublishedItems(), (item: MarketplacePublishedItem) => {
-            ListItem() {
-              this.PublishedRow(item);
+  private InstalledSpaceBody() {
+    Column({ space: 0 }) {
+      // Kind filter pills with real counts
+      Scroll() {
+        Row({ space: 8 }) {
+          ForEach(this.categoryItems, (cat: MarketplaceCategory) => {
+            Row() {
+              Text(this.installedCountForCategory(cat) > 0
+                ? `${marketplaceCategoryLabel(cat, this.ms())} (${this.installedCountForCategory(cat)})`
+                : marketplaceCategoryLabel(cat, this.ms()))
+                .fontSize(scaledFont(13, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.installedCategory === cat ? '#FFFFFF' : this.palette.ink2);
             }
-          }, (item: MarketplacePublishedItem): string => `${item.id}:${item.reviewStatus}:${item.latestVersion ?? ''}:${this.strings.language}`);
+            .height(32)
+            .padding({ left: 14, right: 14 })
+            .borderRadius(16)
+            .backgroundColor(this.installedCategory === cat ? this.palette.control : this.palette.card)
+            .onClick((): void => {
+              this.installedCategory = cat;
+            });
+          }, (cat: MarketplaceCategory): string => `inst-cat-${cat}`);
         }
+        .padding({ left: 16, right: 16 });
       }
-    }
-    .width('100%')
-    .layoutWeight(1)
-    .padding({ left: 16, right: 16, top: 4, bottom: 24 });
-  }
+      .scrollable(ScrollDirection.Horizontal)
+      .scrollBar(BarState.Off)
+      .width('100%')
+      .margin({ bottom: 12 });
 
-  // ============================================================================
-  // 底部弹层：主机切换 Sheet 与 条目详情 Sheet
-  // ============================================================================
-
-  @Builder
-  private HostPickerSheet() {
-    Column({ space: 12 }) {
-      Text(this.ms().chooseHostTitle)
-        .fontSize(scaledFont(17, this.store.textSizeIndex))
-        .fontWeight(FontWeight.Medium)
-        .fontColor(this.palette.ink)
+      if (this.installedLoading && this.installedSummary.items.length === 0) {
+        Column() {
+          TurnDots({ color: this.palette.control });
+        }
         .width('100%')
-        .padding({ left: 4, top: 4 });
-
-      List({ space: 8 }) {
-        ForEach(this.store.hosts, (host: HostSummary) => {
-          ListItem() {
-            Row({ space: 12 }) {
-              Stack({ alignContent: Alignment.Center }) {
-                HostIcon({
-                  platform: host.platform,
-                  iconSize: 18,
-                  tint: isMarketplaceHostOnline(host) ? this.palette.ink : this.palette.ink3,
-                });
+        .padding({ top: 64 })
+        .alignItems(HorizontalAlign.Center)
+        .layoutWeight(1);
+      } else {
+        Scroll() {
+          Column({ space: 16 }) {
+            // 1. Needs attention card (no left accent stripe)
+            if (this.problemItems().length > 0 && this.installedCategory === 'all') {
+              Column({ space: 6 }) {
+                Text(this.ms().installedNeedsAttentionTitle)
+                  .fontSize(scaledFont(13, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink3)
+                  .padding({ left: 4 });
+                Column({ space: 0 }) {
+                  ForEach(
+                    this.problemItems(),
+                    (item: MarketplaceInstalledItem, idx: number) => {
+                      if (idx > 0) {
+                        Column()
+                          .width('100%')
+                          .height(0.5)
+                          .backgroundColor(this.palette.lineSubtle)
+                          .margin({ left: 66 });
+                      }
+                      this.NeedsAttentionRow(item);
+                    },
+                    (item: MarketplaceInstalledItem): string => `prob-${item.kind}-${item.id}`,
+                  );
+                }
+                .width('100%')
+                .borderRadius(20)
+                .backgroundColor(this.palette.card)
+                .clip(true);
               }
-              .width(38)
-              .height(38)
-              .borderRadius(10)
-              .backgroundColor(this.palette.subtle);
+              .width('100%')
+              .alignItems(HorizontalAlign.Start);
+            }
 
-              Column({ space: 2 }) {
-                Row({ space: 6 }) {
-                  Text(host.name)
+            // 2. Updates card with Update all
+            if (this.updatableItems().length > 0 && this.installedCategory === 'all') {
+              Column({ space: 6 }) {
+                Row() {
+                  Text(`${this.ms().installedUpdatesTitle} (${this.updatableItems().length})`)
+                    .fontSize(scaledFont(13, this.store.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.ink3)
+                    .layoutWeight(1);
+                  Text(this.updatingAll ? this.ms().installedUpdatingAll : this.ms().installedUpdateAll)
+                    .fontSize(scaledFont(13, this.store.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.control)
+                    .onClick((): void => {
+                      void this.runUpdateAll();
+                    });
+                }
+                .width('100%')
+                .padding({ left: 4, right: 4 });
+
+                Column({ space: 0 }) {
+                  ForEach(this.updatableItems(), (item: MarketplaceInstalledItem, idx: number) => {
+                    if (idx > 0) {
+                      Column().width('100%').height(0.5).backgroundColor(this.palette.lineSubtle).margin({ left: 66 });
+                    }
+                    Row({ space: 12 }) {
+                      MarketItemTile({
+                        kind: item.kind,
+                        iconDataUrl: item.iconDataUrl ?? '',
+                        title: item.name,
+                        tileSize: 38,
+                        palette: this.palette,
+                      });
+                      Column({ space: 2 }) {
+                        Text(item.name)
+                          .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(this.palette.ink);
+                        Text(item.updateVersion ?? this.skillUpdates[item.id]?.latest ?? this.ms().installedStatusUpdateAvailable)
+                          .fontSize(scaledFont(12, this.store.textSizeIndex))
+                          .fontColor(this.palette.control);
+                      }
+                      .alignItems(HorizontalAlign.Start)
+                      .layoutWeight(1);
+                      KettuIcon({ icon: 'chevron-right', iconSize: 15, tint: this.palette.ink3 });
+                    }
+                    .width('100%')
+                    .padding({ left: 14, right: 14, top: 11, bottom: 11 })
+                    .onClick((): void => this.openInstalledItemPage(item));
+                  }, (item: MarketplaceInstalledItem): string => `upd-${item.kind}-${item.id}`);
+                }
+                .width('100%')
+                .borderRadius(20)
+                .backgroundColor(this.palette.card)
+                .clip(true);
+              }
+              .width('100%')
+              .alignItems(HorizontalAlign.Start);
+            }
+
+            // 3. Unified "N more in <host>" external MCP + Skills card
+            if (this.totalMoreInAgentsCount() > 0 && this.installedCategory === 'all') {
+              Row({ space: 12 }) {
+                Stack({ alignContent: Alignment.Center }) {
+                  KettuIcon({ icon: 'download', iconSize: 17, tint: this.palette.control });
+                }
+                .width(36)
+                .height(36)
+                .borderRadius(10)
+                .backgroundColor(this.palette.controlTint);
+
+                Text(this.ms().installedMoreInAgentsTitle
+                  .replace('{n}', String(this.totalMoreInAgentsCount()))
+                  .replace('{agents}', this.currentHostName()))
+                  .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink)
+                  .layoutWeight(1);
+
+                Button(this.ms().installedMoreInAgentsReview)
+                  .type(ButtonType.Capsule)
+                  .height(30)
+                  .padding({ left: 14, right: 14 })
+                  .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.control)
+                  .backgroundColor(this.palette.controlTint)
+                  .onClick((): void => {
+                    this.importAllOpen = true;
+                  });
+              }
+              .width('100%')
+              .padding(14)
+              .borderRadius(20)
+              .backgroundColor(this.palette.card)
+              .alignItems(VerticalAlign.Center);
+            }
+
+            // 4. Empty state vs 4 kind-grouped cards
+            if (this.installedCountForCategory(this.installedCategory) === 0) {
+              Column({ space: 12 }) {
+                KettuIcon({ icon: 'marketplace', iconSize: 30, tint: this.palette.faint });
+                Text(this.installedCategory === 'all'
+                  ? this.ms().installedEmptyTitle.replace('{host}', this.currentHostName())
+                  : this.ms().installedEmptyCategory)
+                  .fontSize(scaledFont(15.5, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink2)
+                  .textAlign(TextAlign.Center);
+
+                Button(this.ms().installedEmptyBrowseCta)
+                  .type(ButtonType.Capsule)
+                  .height(38)
+                  .padding({ left: 22, right: 22 })
+                  .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor('#FFFFFF')
+                  .backgroundColor(this.palette.control)
+                  .onClick((): void => this.selectPrimarySpace('discover'));
+
+                if (this.totalMoreInAgentsCount() > 0) {
+                  Button(this.ms().installedEmptyImportCta)
+                    .type(ButtonType.Capsule)
+                    .height(38)
+                    .padding({ left: 22, right: 22 })
+                    .fontSize(scaledFont(14, this.store.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.control)
+                    .backgroundColor(this.palette.card)
+                    .onClick((): void => {
+                      this.importAllOpen = true;
+                    });
+                }
+              }
+              .width('100%')
+              .padding({ left: 24, right: 24, top: 36, bottom: 16 })
+              .alignItems(HorizontalAlign.Center);
+            } else {
+              ForEach(this.installedKindOrder, (kind: MarketplaceItemKind) => {
+                if (this.installedItemsOfKind(kind).length > 0) {
+                  Column({ space: 6 }) {
+                    Text(marketplaceCategoryLabel(kind, this.ms()))
+                      .fontSize(scaledFont(13, this.store.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.ink3)
+                      .padding({ left: 4 });
+
+                    Column({ space: 0 }) {
+                      ForEach(
+                        this.installedItemsOfKind(kind),
+                        (item: MarketplaceInstalledItem, idx: number) => {
+                          if (idx > 0) {
+                            Column()
+                              .width('100%')
+                              .height(0.5)
+                              .backgroundColor(this.palette.lineSubtle)
+                              .margin({ left: 66 });
+                          }
+                          this.InstalledItemRow(item);
+                        },
+                        (item: MarketplaceInstalledItem): string => `grp-${kind}-${item.id}`,
+                      );
+                    }
+                    .width('100%')
+                    .borderRadius(20)
+                    .backgroundColor(this.palette.card)
+                    .clip(true);
+                  }
+                  .width('100%')
+                  .alignItems(HorizontalAlign.Start);
+                }
+              }, (kind: MarketplaceItemKind): string => `kind-group-${kind}`);
+            }
+
+            // 5. Built into Kettu entry row
+            if (this.installedCategory === 'all' || this.installedCategory === 'mcp' || this.installedCategory === 'skill') {
+              Row({ space: 12 }) {
+                MarketItemTile({
+                  kind: 'mcp',
+                  builtIn: true,
+                  title: 'Kettu',
+                  tileSize: 40,
+                  palette: this.palette,
+                });
+                Column({ space: 2 }) {
+                  Text(this.ms().installedBuiltInTitle)
                     .fontSize(scaledFont(15, this.store.textSizeIndex))
                     .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.ink)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .flexShrink(1);
-                  Column()
-                    .width(7)
-                    .height(7)
-                    .borderRadius(3.5)
-                    .backgroundColor(isMarketplaceHostOnline(host) ? this.palette.online : this.palette.faint);
+                    .fontColor(this.palette.ink);
+                  Text(this.ms().installedBuiltInSub)
+                    .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink3);
                 }
-                Text(isMarketplaceHostOnline(host) ? this.ms().hostOnline : this.ms().hostOffline)
-                  .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                  .fontColor(this.palette.ink3);
-              }
-              .alignItems(HorizontalAlign.Start)
-              .layoutWeight(1);
-
-              if (host.id === this.effectiveHostId()) {
-                KettuIcon({ icon: 'check', iconSize: 16, tint: this.palette.control });
-              }
-            }
-            .width('100%')
-            .padding({ left: 12, right: 14, top: 10, bottom: 10 })
-            .borderRadius(13)
-            .backgroundColor(host.id === this.effectiveHostId() ? this.palette.selected : this.palette.subtle)
-            .onClick((): void => this.selectHost(host.id));
-          }
-        }, (host: HostSummary): string => `${host.id}:${host.signal ?? ''}:${host.connection}`);
-      }
-      .width('100%')
-      .layoutWeight(1);
-    }
-    .width('100%')
-    .height('100%')
-    .padding({ left: 16, right: 16, top: 14, bottom: 24 })
-    .backgroundColor(this.palette.card);
-  }
-
-  @Builder
-  private FactCell(label: string, value: string) {
-    Column({ space: 2 }) {
-      Text(label)
-        .fontSize(scaledFont(11.5, this.store.textSizeIndex))
-        .fontColor(this.palette.ink3);
-      Text(value)
-        .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-        .fontWeight(FontWeight.Medium)
-        .fontColor(this.palette.ink)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis });
-    }
-    .alignItems(HorizontalAlign.Start)
-    .layoutWeight(1)
-    .padding(10)
-    .borderRadius(10)
-    .backgroundColor(this.palette.subtle);
-  }
-
-  @Builder
-  private GuideCard(body: string) {
-    Column({ space: 6 }) {
-      Text(this.ms().detailInstallGuideTitle)
-        .fontSize(scaledFont(13, this.store.textSizeIndex))
-        .fontWeight(FontWeight.Medium)
-        .fontColor(this.palette.ink);
-      Text(body)
-        .fontSize(scaledFont(13, this.store.textSizeIndex))
-        .fontColor(this.palette.ink2)
-        .lineHeight(scaledFont(19, this.store.textSizeIndex));
-    }
-    .alignItems(HorizontalAlign.Start)
-    .width('100%')
-    .padding(14)
-    .borderRadius(12)
-    .backgroundColor(this.palette.subtle)
-    .border({ width: 0.5, color: this.palette.lineSubtle });
-  }
-
-  @Builder
-  private DiscoverDetailBody(item: MarketplaceDiscoverItem) {
-    Column({ space: 14 }) {
-      Row({ space: 14 }) {
-        this.ItemTile(item.iconDataUrl, item.kind, false, 56);
-        Column({ space: 4 }) {
-          Text(this.discoverLocalized(item).title)
-            .fontSize(scaledFont(18, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink);
-          Row({ space: 6 }) {
-            Text(formatDiscoverFactLine(item, this.strings.language))
-              .fontSize(scaledFont(13, this.store.textSizeIndex))
-              .fontColor(this.palette.ink3)
-              .flexShrink(1);
-            if (item.official) {
-              KettuIcon({ icon: 'shield-check', iconSize: 14, tint: this.palette.control });
-            }
-          }
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1);
-      }
-      .width('100%')
-      .alignItems(VerticalAlign.Center);
-
-      // 关键元数据两列事实格
-      Row({ space: 8 }) {
-        this.FactCell(this.ms().detailCategory, marketplaceKindLabel(item.kind, this.strings.language));
-        this.FactCell(this.ms().detailAuthor, item.publisher.length > 0 ? item.publisher : '—');
-      }.width('100%');
-
-      Row({ space: 8 }) {
-        this.FactCell(this.ms().detailVersion, item.version !== null ? `v${item.version}` : '—');
-        this.FactCell(this.ms().detailTrust, this.trustLabel(item.trust));
-      }.width('100%');
-
-      if (item.installs !== null || item.license !== null) {
-        Row({ space: 8 }) {
-          if (item.installs !== null) {
-            this.FactCell(this.ms().detailInstalls, String(item.installs));
-          }
-          if (item.license !== null) {
-            this.FactCell(this.ms().detailLicense, item.license);
-          }
-        }.width('100%');
-      }
-
-      if (this.discoverLocalized(item).description.length > 0) {
-        Column({ space: 6 }) {
-          Text(this.ms().detailDescription)
-            .fontSize(scaledFont(13, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink3);
-          Text(this.discoverLocalized(item).description)
-            .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-            .fontColor(this.palette.ink)
-            .lineHeight(scaledFont(21, this.store.textSizeIndex));
-        }
-        .alignItems(HorizontalAlign.Start)
-        .width('100%');
-      }
-
-      if (item.steps.length > 0) {
-        Column({ space: 6 }) {
-          Text(this.ms().detailWorkflowSteps)
-            .fontSize(scaledFont(13, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink3);
-          ForEach(item.steps, (step: string, idx: number) => {
-            Row({ space: 8 }) {
-              Text(`${idx + 1}.`)
-                .fontSize(scaledFont(13, this.store.textSizeIndex))
-                .fontColor(this.palette.ink3);
-              Text(step)
-                .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-                .fontColor(this.palette.ink)
+                .alignItems(HorizontalAlign.Start)
                 .layoutWeight(1);
-              if (item.waits.includes(step)) {
-                Text(this.ms().detailWaitingStep)
-                  .fontSize(scaledFont(11, this.store.textSizeIndex))
-                  .fontColor(this.palette.warning)
-                  .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                  .borderRadius(6)
-                  .backgroundColor(this.palette.warningTint);
+                KettuIcon({ icon: 'chevron-right', iconSize: 15, tint: this.palette.ink3 });
               }
+              .width('100%')
+              .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+              .borderRadius(20)
+              .backgroundColor(this.palette.card)
+              .alignItems(VerticalAlign.Center)
+              .onClick((): void => {
+                this.builtInSheetOpen = true;
+              });
             }
-            .width('100%')
-            .padding({ left: 10, right: 10, top: 7, bottom: 7 })
-            .borderRadius(9)
-            .backgroundColor(this.palette.subtle);
-          }, (step: string, idx: number): string => `${idx}:${step}`);
-        }
-        .alignItems(HorizontalAlign.Start)
-        .width('100%');
-      }
 
-      if (item.addsSummary.length > 0) {
-        Column({ space: 6 }) {
-          Text(this.ms().detailIncludes)
-            .fontSize(scaledFont(13, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink3);
-          Text(item.addsSummary.join(' · '))
-            .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-            .fontColor(this.palette.ink2);
-        }
-        .alignItems(HorizontalAlign.Start)
-        .width('100%');
-      }
+            // 6. Read-only harness-native plugins (Claude Code / Codex)
+            if (this.agentOwnPlugins.length > 0 && (this.installedCategory === 'all' || this.installedCategory === 'plugin')) {
+              Column({ space: 6 }) {
+                Row() {
+                  Text(this.ms().harnessPluginsSection)
+                    .fontSize(scaledFont(13, this.store.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.ink3)
+                    .layoutWeight(1);
+                  Text(this.ms().harnessPluginsHint)
+                    .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+                    .fontColor(this.palette.faint);
+                }
+                .width('100%')
+                .padding({ left: 4, right: 4 });
 
-      if (item.allowedTools.length > 0) {
-        Column({ space: 6 }) {
-          Text(this.ms().detailAllowedTools)
-            .fontSize(scaledFont(13, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink3);
-          Text(item.allowedTools.join(', '))
-            .fontSize(scaledFont(13, this.store.textSizeIndex))
-            .fontFamily(MONO_FONT_FAMILY)
-            .fontColor(this.palette.ink2);
-        }
-        .alignItems(HorizontalAlign.Start)
-        .width('100%');
-      }
-
-      if (item.runsHint !== null && item.runsHint.length > 0) {
-        Column({ space: 6 }) {
-          Text(this.ms().detailRuns)
-            .fontSize(scaledFont(13, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink3);
-          Text(item.runsHint)
-            .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-            .fontFamily(MONO_FONT_FAMILY)
-            .fontColor(this.palette.ink)
-            .width('100%')
-            .padding(10)
-            .borderRadius(10)
-            .backgroundColor(this.palette.codeBlock);
-        }
-        .alignItems(HorizontalAlign.Start)
-        .width('100%');
-      }
-
-      this.GuideCard(item.installed ? this.ms().detailInstallGuideInstalled : this.ms().detailInstallGuideDiscover);
-
-      if (item.installed) {
-        Button(this.ms().detailSwitchToInstalled, { type: ButtonType.Normal })
-          .width('100%')
-          .height(44)
-          .borderRadius(12)
-          .fontSize(scaledFont(15, this.store.textSizeIndex))
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.primaryInk)
-          .backgroundColor(this.palette.primaryBg)
-          .onClick((): void => {
-            this.detailOpen = false;
-            this.space = 'installed';
-            this.installedCategory = item.kind;
-          });
-      }
-    }
-    .width('100%');
-  }
-
-  private discoverLocalized(item: MarketplaceDiscoverItem): MarketplaceLocalizedText {
-    return resolveMarketplaceLocalizedText(item.name, item.description, item.locales, this.strings.language);
-  }
-
-  private installedLocalized(item: MarketplaceInstalledItem): MarketplaceLocalizedText {
-    return resolveMarketplaceLocalizedText(item.name, item.description, item.locales, this.strings.language);
-  }
-
-  private publishedLocalized(item: MarketplacePublishedItem): MarketplaceLocalizedText {
-    return resolveMarketplaceLocalizedText(item.name, item.description, item.locales, this.strings.language);
-  }
-
-  @Builder
-  private InstalledDetailBody(item: MarketplaceInstalledItem) {
-    Column({ space: 14 }) {
-      Row({ space: 14 }) {
-        this.ItemTile(item.iconDataUrl, item.kind, item.builtIn, 56);
-        Column({ space: 4 }) {
-          Text(this.installedLocalized(item).title)
-            .fontSize(scaledFont(18, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink);
-          Row({ space: 6 }) {
-            Column()
-              .width(7)
-              .height(7)
-              .borderRadius(3.5)
-              .backgroundColor(this.installedStatusDotColor(item.status));
-            Text(this.installedStatusLabel(item))
-              .fontSize(scaledFont(13, this.store.textSizeIndex))
-              .fontColor(item.needsAttention ? this.palette.warning : this.palette.ink3);
+                Column({ space: 0 }) {
+                  ForEach(this.agentOwnPlugins, (own: ParsedAgentOwnPlugin, idx: number) => {
+                    if (idx > 0) {
+                      Column().width('100%').height(0.5).backgroundColor(this.palette.lineSubtle).margin({ left: 16 });
+                    }
+                    Row({ space: 10 }) {
+                      Column({ space: 2 }) {
+                        Text(own.id)
+                          .fontSize(scaledFont(14, this.store.textSizeIndex))
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(own.enabled ? this.palette.ink : this.palette.ink3)
+                          .maxLines(1);
+                        Text(`${own.harness} · ${own.scope}${own.version !== null ? ` · v${own.version}` : ''}`)
+                          .fontSize(scaledFont(12, this.store.textSizeIndex))
+                          .fontColor(this.palette.ink3);
+                      }
+                      .alignItems(HorizontalAlign.Start)
+                      .layoutWeight(1);
+                      Text(own.enabled ? this.ms().installedStatusReady : this.ms().installedStatusOff)
+                        .fontSize(scaledFont(12, this.store.textSizeIndex))
+                        .fontColor(this.palette.ink3);
+                    }
+                    .width('100%')
+                    .padding({ left: 16, right: 16, top: 11, bottom: 11 });
+                  }, (own: ParsedAgentOwnPlugin, idx: number): string => `own-${own.agentId}-${own.id}-${idx}`);
+                }
+                .width('100%')
+                .borderRadius(20)
+                .backgroundColor(this.palette.card)
+                .clip(true);
+              }
+              .width('100%')
+              .alignItems(HorizontalAlign.Start);
+            }
           }
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1);
-      }
-      .width('100%')
-      .alignItems(VerticalAlign.Center);
-
-      Row({ space: 8 }) {
-        this.FactCell(this.ms().detailCategory, marketplaceKindLabel(item.kind, this.strings.language));
-        this.FactCell(this.ms().detailSource, item.builtIn ? this.ms().installedBuiltInBadge : item.sourceLabel);
-      }.width('100%');
-
-      Row({ space: 8 }) {
-        this.FactCell(this.ms().detailVersion, item.version !== null ? `v${item.version}` : '—');
-        this.FactCell(this.ms().detailAuthor, item.publisher.length > 0 ? item.publisher : '—');
-      }.width('100%');
-
-      if (this.installedLocalized(item).description.length > 0) {
-        Column({ space: 6 }) {
-          Text(this.ms().detailDescription)
-            .fontSize(scaledFont(13, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink3);
-          Text(this.installedLocalized(item).description)
-            .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-            .fontColor(this.palette.ink)
-            .lineHeight(scaledFont(21, this.store.textSizeIndex));
-        }
-        .alignItems(HorizontalAlign.Start)
-        .width('100%');
-      }
-
-      if (item.attentionReason !== null && item.attentionReason.length > 0) {
-        Text(item.attentionReason)
-          .fontSize(scaledFont(13, this.store.textSizeIndex))
-          .fontColor(this.palette.warning)
           .width('100%')
-          .padding(12)
-          .borderRadius(10)
-          .backgroundColor(this.palette.warningTint);
-      }
-
-      if (item.origin !== null && item.origin.length > 0) {
-        Column({ space: 6 }) {
-          Text(this.ms().detailRuns)
-            .fontSize(scaledFont(13, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink3);
-          Text(item.origin)
-            .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-            .fontFamily(MONO_FONT_FAMILY)
-            .fontColor(this.palette.ink)
-            .width('100%')
-            .padding(10)
-            .borderRadius(10)
-            .backgroundColor(this.palette.codeBlock);
+          .padding({ left: 16, right: 16, bottom: 32 });
         }
-        .alignItems(HorizontalAlign.Start)
-        .width('100%');
+        .layoutWeight(1)
+        .scrollBar(BarState.Off);
       }
-
-      this.GuideCard(item.builtIn ? this.ms().detailInstallGuideBuiltIn : this.ms().detailInstallGuideInstalled);
     }
-    .width('100%');
+    .width('100%')
+    .layoutWeight(1);
   }
 
+  // MARK: - Section "See all" Sub-view
+
   @Builder
-  private PublishedDetailBody(item: MarketplacePublishedItem) {
-    Column({ space: 14 }) {
-      Row({ space: 14 }) {
-        this.ItemTile(item.iconDataUrl, item.kind, false, 56);
-        Column({ space: 5 }) {
-          Text(this.publishedLocalized(item).title)
-            .fontSize(scaledFont(18, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink);
-          Text(marketplaceReviewStatusLabel(item.reviewStatus, this.strings.language))
-            .fontSize(scaledFont(12, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.reviewBadgeFg(item.reviewStatus))
-            .padding({ left: 9, right: 9, top: 3, bottom: 3 })
-            .borderRadius(999)
-            .backgroundColor(this.reviewBadgeBg(item.reviewStatus));
+  private SectionSeeAllView(section: DiscoverSectionGroup) {
+    Column({ space: 0 }) {
+      Row({ space: 10 }) {
+        Button({ type: ButtonType.Circle }) {
+          KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
         }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1);
+        .width(40)
+        .height(40)
+        .backgroundColor(this.palette.card)
+        .onClick((): void => {
+          this.expandedSectionId = null;
+        });
+
+        Text(discoverSectionTitle(section.id, this.ms()))
+          .fontSize(scaledFont(17, this.store.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink)
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .maxLines(1);
+
+        Column().width(40).height(40);
       }
       .width('100%')
+      .height(56)
+      .padding({ left: 16, right: 16 })
       .alignItems(VerticalAlign.Center);
 
-      Row({ space: 8 }) {
-        this.FactCell(this.ms().detailCategory, marketplaceKindLabel(item.kind, this.strings.language));
-        this.FactCell(this.ms().detailVersion, (item.latestVersion ?? item.currentVersion) !== null
-          ? `v${item.latestVersion ?? item.currentVersion}`
-          : '—');
-      }.width('100%');
-
-      Row({ space: 8 }) {
-        this.FactCell(this.ms().detailAuthor, item.handle.length > 0 ? `@${item.handle}` : '—');
-        this.FactCell(this.ms().detailInstalls, item.visibility === 'private'
-          ? this.ms().publishedPrivateNote
-          : String(item.installsTotal));
-      }.width('100%');
-
-      if (item.reviewDetail !== null && item.reviewDetail.length > 0) {
-        Column({ space: 4 }) {
-          Text(this.ms().detailReviewReason)
-            .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.dangerStrong);
-          Text(item.reviewDetail)
-            .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-            .fontColor(this.palette.danger)
-            .lineHeight(scaledFont(19, this.store.textSizeIndex));
+      Scroll() {
+        Column({ space: 0 }) {
+          ForEach(section.items, (item: MarketplaceDiscoverItem, idx: number) => {
+            if (idx > 0) {
+              Column()
+                .width('100%')
+                .height(0.5)
+                .backgroundColor(this.palette.lineSubtle)
+                .margin({ left: 66 });
+            }
+            this.DiscoverRow(item, this.discoverCategory !== 'all');
+          }, (item: MarketplaceDiscoverItem): string => `all-${section.id}-${item.id}`);
         }
-        .alignItems(HorizontalAlign.Start)
         .width('100%')
-        .padding(12)
-        .borderRadius(10)
-        .backgroundColor(this.palette.dangerTint);
+        .borderRadius(20)
+        .backgroundColor(this.palette.card)
+        .clip(true)
+        .margin({ left: 16, right: 16, top: 6, bottom: 32 });
       }
-
-      if (this.publishedLocalized(item).description.length > 0) {
-        Column({ space: 6 }) {
-          Text(this.ms().detailDescription)
-            .fontSize(scaledFont(13, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink3);
-          Text(this.publishedLocalized(item).description)
-            .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-            .fontColor(this.palette.ink)
-            .lineHeight(scaledFont(21, this.store.textSizeIndex));
-        }
-        .alignItems(HorizontalAlign.Start)
-        .width('100%');
-      }
-
-      this.GuideCard(this.ms().detailInstallGuidePublished);
-    }
-    .width('100%');
-  }
-
-  @Builder
-  private DetailSheet() {
-    Scroll() {
-      Column() {
-        if (this.detailDiscover !== null) {
-          this.DiscoverDetailBody(this.detailDiscover);
-        } else if (this.detailInstalled !== null) {
-          this.InstalledDetailBody(this.detailInstalled);
-        } else if (this.detailPublished !== null) {
-          this.PublishedDetailBody(this.detailPublished);
-        }
-      }
-      .width('100%')
-      .padding({ left: 18, right: 18, top: 18, bottom: 32 });
+      .layoutWeight(1)
+      .scrollBar(BarState.Off);
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(this.palette.app)
-    .scrollBar(BarState.Off);
+    .backgroundColor(this.palette.desk);
+  }
+
+  // MARK: - Sheet Builders
+
+  @Builder
+  private HostSheetBuilder() {
+    Column({ space: 0 }) {
+      Row() {
+        Text(this.ms().chooseHostTitle)
+          .fontSize(scaledFont(18, this.store.textSizeIndex))
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+          .layoutWeight(1);
+        Button({ type: ButtonType.Circle }) {
+          KettuIcon({ icon: 'close', iconSize: 16, tint: this.palette.ink2 });
+        }
+        .width(34)
+        .height(34)
+        .backgroundColor(this.palette.subtle)
+        .onClick((): void => {
+          this.hostSheetOpen = false;
+        });
+      }
+      .width('100%')
+      .padding({ left: 20, right: 16, top: 16, bottom: 12 });
+
+      Column({ space: 0 }) {
+        ForEach(this.store.hosts, (host: HostSummary, idx: number) => {
+          if (idx > 0) {
+            Column()
+              .width('100%')
+              .height(0.5)
+              .backgroundColor(this.palette.lineSubtle)
+              .margin({ left: 16 });
+          }
+          Row({ space: 12 }) {
+            HostIcon({ platform: host.platform ?? '', iconSize: 20, tint: this.palette.ink2 });
+            Column({ space: 2 }) {
+              Text(host.name)
+                .fontSize(scaledFont(15, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink);
+              Text(isMarketplaceHostOnline(host) ? this.ms().hostOnline : this.ms().hostOffline)
+                .fontSize(scaledFont(12, this.store.textSizeIndex))
+                .fontColor(isMarketplaceHostOnline(host) ? this.palette.online : this.palette.ink3);
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1);
+            MarketRadioDot({ selected: host.id === this.effectiveHostId(), palette: this.palette });
+          }
+          .width('100%')
+          .padding({ left: 16, right: 16, top: 13, bottom: 13 })
+          .onClick((): void => this.selectHost(host.id));
+        }, (host: HostSummary): string => host.id);
+      }
+      .width('100%')
+      .borderRadius(20)
+      .backgroundColor(this.palette.card)
+      .clip(true)
+      .margin({ left: 16, right: 16, bottom: 24 });
+    }
+    .width('100%')
+    .backgroundColor(this.palette.desk);
+  }
+
+  @Builder
+  private QuickInstallSheetBuilder() {
+    if (this.quickInstallItem !== null) {
+      MarketplaceInstallSheet({
+        store: this.store,
+        item: this.quickInstallItem,
+        detail: null,
+        mode: classifyMarketplaceInstallMode(this.quickInstallItem, null),
+        initialHostId: this.effectiveHostId(),
+        palette: this.palette,
+        lang: this.strings.language,
+        textSizeIndex: this.store.textSizeIndex,
+        onInstalled: (): void => {
+          void this.loadInstalled(this.hostGeneration);
+        },
+        onTryInSession: (targetHostId: string, prompt: string): void => {
+          this.onStartNewSession(targetHostId, prompt);
+        },
+        onClose: (): void => {
+          this.quickInstallOpen = false;
+          this.quickInstallItem = null;
+        },
+      });
+    }
   }
 
   @Builder
@@ -2358,22 +2135,88 @@ export struct SearchMarketplace {
       palette: this.palette,
       lang: this.strings.language,
       textSizeIndex: this.store.textSizeIndex,
-      onAdded: (): void => { void this.loadInstalled(this.hostGeneration); },
-      onClose: (): void => { this.addMcpOpen = false; },
+      onAdded: (): void => {
+        void this.loadInstalled(this.hostGeneration);
+      },
+      onClose: (): void => {
+        this.addMcpOpen = false;
+      },
     });
   }
 
   @Builder
-  private ImportMcpSheetBuilder() {
-    McpImportSheet({
+  private AddGitHubSheetBuilder() {
+    MarketplaceAddGitHubSheet({
       store: this.store,
       hostId: this.effectiveHostId(),
-      rows: this.foundElsewhereRows(),
+      hostName: this.currentHostName(),
       palette: this.palette,
-      lang: this.strings.language,
+      strings: this.strings,
       textSizeIndex: this.store.textSizeIndex,
-      onImported: (): void => { void this.loadInstalled(this.hostGeneration); },
-      onClose: (): void => { this.importMcpOpen = false; },
+      onAdded: (): void => {
+        void this.loadInstalled(this.hostGeneration);
+      },
+      onClose: (): void => {
+        this.addGitHubOpen = false;
+      },
+    });
+  }
+
+  @Builder
+  private AddFolderSheetBuilder() {
+    MarketplaceAddFolderSheet({
+      store: this.store,
+      hostId: this.effectiveHostId(),
+      hostName: this.currentHostName(),
+      windows: this.isCurrentHostWindows(),
+      palette: this.palette,
+      strings: this.strings,
+      textSizeIndex: this.store.textSizeIndex,
+      onAdded: (): void => {
+        void this.loadInstalled(this.hostGeneration);
+      },
+      onClose: (): void => {
+        this.addFolderOpen = false;
+      },
+    });
+  }
+
+  @Builder
+  private ImportAllSheetBuilder() {
+    MarketplaceImportAllSheet({
+      store: this.store,
+      hostId: this.effectiveHostId(),
+      hostName: this.currentHostName(),
+      mcpRows: this.foundElsewhereMcpRows(),
+      externalSkills: this.externalSkills,
+      palette: this.palette,
+      strings: this.strings,
+      textSizeIndex: this.store.textSizeIndex,
+      onImported: (): void => {
+        void this.loadInstalled(this.hostGeneration);
+      },
+      onClose: (): void => {
+        this.importAllOpen = false;
+      },
+    });
+  }
+
+  @Builder
+  private BuiltInSheetBuilder() {
+    MarketplaceBuiltInSheet({
+      store: this.store,
+      hostId: this.effectiveHostId(),
+      hostName: this.currentHostName(),
+      builtInMcpToolCount: this.builtInMcpToolCount(),
+      palette: this.palette,
+      strings: this.strings,
+      textSizeIndex: this.store.textSizeIndex,
+      onChanged: (): void => {
+        void this.loadInstalled(this.hostGeneration);
+      },
+      onClose: (): void => {
+        this.builtInSheetOpen = false;
+      },
     });
   }
 
@@ -2387,8 +2230,12 @@ export struct SearchMarketplace {
       palette: this.palette,
       lang: this.strings.language,
       textSizeIndex: this.store.textSizeIndex,
-      onAccepted: (): void => { void this.loadInstalled(this.hostGeneration); },
-      onClose: (): void => { this.reviewMcpOpen = false; },
+      onAccepted: (): void => {
+        void this.loadInstalled(this.hostGeneration);
+      },
+      onClose: (): void => {
+        this.reviewMcpOpen = false;
+      },
     });
   }
 
@@ -2402,109 +2249,201 @@ export struct SearchMarketplace {
       palette: this.palette,
       lang: this.strings.language,
       textSizeIndex: this.store.textSizeIndex,
-      onConnected: (): void => { void this.loadInstalled(this.hostGeneration); },
-      onClose: (): void => { this.connectMcpOpen = false; },
+      onConnected: (): void => {
+        void this.loadInstalled(this.hostGeneration);
+      },
+      onClose: (): void => {
+        this.connectMcpOpen = false;
+      },
     });
   }
-
-  @Builder
-  private TerminalSyncSheetBuilder() {
-    McpTerminalSheet({
-      store: this.store,
-      hostId: this.effectiveHostId(),
-      target: this.terminalSyncTarget,
-      mode: this.terminalSyncMode,
-      palette: this.palette,
-      lang: this.strings.language,
-      textSizeIndex: this.store.textSizeIndex,
-      onChanged: (): void => { void this.loadInstalled(this.hostGeneration); },
-      onClose: (): void => { this.terminalSyncOpen = false; },
-    });
-  }
-
-  // ============================================================================
-  // 主视图入口
-  // ============================================================================
 
   build() {
-    Column() {
-      this.TopBar();
-
-      // Separate zero-height sheet anchors (ArkUI forbids multiple bindSheets on one node)
-      Row().height(0).bindSheet($$this.addMcpOpen, this.AddMcpSheetBuilder, {
-        height: SheetSize.LARGE,
-        showClose: true,
-        backgroundColor: this.palette.app,
-      });
-      Row().height(0).bindSheet($$this.importMcpOpen, this.ImportMcpSheetBuilder, {
-        height: SheetSize.LARGE,
-        showClose: true,
-        backgroundColor: this.palette.app,
-      });
-      Row().height(0).bindSheet($$this.reviewMcpOpen, this.ReviewMcpSheetBuilder, {
-        height: SheetSize.LARGE,
-        showClose: true,
-        backgroundColor: this.palette.app,
-      });
-      Row().height(0).bindSheet($$this.connectMcpOpen, this.ConnectMcpSheetBuilder, {
-        height: SheetSize.MEDIUM,
-        showClose: true,
-        backgroundColor: this.palette.app,
-      });
-      Row().height(0).bindSheet($$this.terminalSyncOpen, this.TerminalSyncSheetBuilder, {
-        height: SheetSize.LARGE,
-        showClose: true,
-        backgroundColor: this.palette.app,
-      });
-
-      if (this.store.hosts.length === 0) {
-        Column() {
-          this.StatusMessage(this.ms().noHostPaired);
-        }
-        .width('100%')
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center);
-      } else if (!this.isCurrentHostOnline()) {
-        Column({ space: 10 }) {
-          Column({ space: 10 }) {
-            this.SpaceSegmentedControl();
-          }
-          .width('100%')
-          .padding({ left: 16, right: 16, top: 4, bottom: 8 });
-
-          Column() {
-            this.StatusMessage(this.strings.pfHostOffline);
-            this.RetryButton(this.discoverLoading || this.installedLoading || this.publishedLoading, 'all');
-          }
-          .width('100%')
-          .layoutWeight(1);
-        }
-        .width('100%')
-        .layoutWeight(1);
+    Stack({ alignContent: Alignment.TopStart }) {
+      if (this.selectedDiscoverItem !== null) {
+        MarketplaceItemPage({
+          store: this.store,
+          item: this.selectedDiscoverItem,
+          hostId: this.effectiveHostId(),
+          installed: this.isDiscoverItemInstalled(this.selectedDiscoverItem),
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.store.textSizeIndex,
+          onBack: (): void => {
+            this.selectedDiscoverItem = null;
+          },
+          onSelectHost: (hId: string): void => this.selectHost(hId),
+          onInstalledChanged: (): void => {
+            void this.loadInstalled(this.hostGeneration);
+          },
+          onOpenInstalledItem: (it: MarketplaceDiscoverItem): void => this.openMatchingInstalledItem(it),
+          onOpenPublisher: (handle: string, displayName: string, official: boolean): void => {
+            this.selectedDiscoverItem = null;
+            this.publisherTarget = { handle, displayName, official };
+          },
+          onTryInSession: (targetHostId: string, prompt: string): void => {
+            this.selectedDiscoverItem = null;
+            this.onStartNewSession(targetHostId, prompt);
+          },
+        });
+      } else if (this.selectedInstalledPluginId.length > 0) {
+        MarketplacePluginPage({
+          store: this.store,
+          hostId: this.effectiveHostId(),
+          hostName: this.currentHostName(),
+          pluginId: this.selectedInstalledPluginId,
+          palette: this.palette,
+          strings: this.strings,
+          textSizeIndex: this.store.textSizeIndex,
+          onBack: (): void => {
+            this.selectedInstalledPluginId = '';
+          },
+          onChanged: (): void => {
+            void this.loadInstalled(this.hostGeneration);
+          },
+        });
+      } else if (this.selectedInstalledSkillId.length > 0) {
+        MarketplaceSkillPage({
+          store: this.store,
+          hostId: this.effectiveHostId(),
+          hostName: this.currentHostName(),
+          skillId: this.selectedInstalledSkillId,
+          palette: this.palette,
+          strings: this.strings,
+          textSizeIndex: this.store.textSizeIndex,
+          onBack: (): void => {
+            this.selectedInstalledSkillId = '';
+          },
+          onChanged: (): void => {
+            void this.loadInstalled(this.hostGeneration);
+          },
+        });
+      } else if (this.publisherTarget !== null) {
+        MarketplacePublisherPage({
+          store: this.store,
+          hostId: this.effectiveHostId(),
+          publisherHandle: this.publisherTarget.handle,
+          displayName: this.publisherTarget.displayName,
+          official: this.publisherTarget.official,
+          fallbackItems: this.mergedDiscoverItems,
+          installedFingerprints: this.installedSummary.installedFingerprints,
+          palette: this.palette,
+          strings: this.strings,
+          textSizeIndex: this.store.textSizeIndex,
+          onBack: (): void => {
+            this.publisherTarget = null;
+          },
+          onOpenItem: (it: MarketplaceDiscoverItem): void => {
+            this.selectedDiscoverItem = it;
+          },
+        });
+      } else if (this.expandedSectionId !== null && this.sectionById(this.expandedSectionId) !== null) {
+        this.SectionSeeAllView(this.sectionById(this.expandedSectionId) as DiscoverSectionGroup);
+      } else if (this.youPageOpen) {
+        MarketplaceYouPage({
+          store: this.store,
+          hostId: this.effectiveHostId(),
+          hostName: this.currentHostName(),
+          windows: this.isCurrentHostWindows(),
+          publishedResult: this.publishedResult,
+          loading: this.publishedLoading,
+          palette: this.palette,
+          strings: this.strings,
+          textSizeIndex: this.store.textSizeIndex,
+          onBack: (): void => {
+            this.youPageOpen = false;
+          },
+          onReload: (): void => {
+            void this.loadPublished(this.hostGeneration);
+          },
+          onOpenSignIn: (): void => this.onOpenSignIn(),
+          onOpenPublicPage: (handle: string, displayName: string, official: boolean): void => {
+            this.publisherTarget = { handle, displayName, official };
+          },
+          onStartNewSession: (targetHostId: string, prompt: string, projectPath?: string): void => {
+            this.youPageOpen = false;
+            this.onStartNewSession(targetHostId, prompt, projectPath);
+          },
+        });
       } else {
-        Column({ space: 10 }) {
-          this.SpaceSegmentedControl();
-          this.SearchBox();
+        Column({ space: 0 }) {
+          this.TopBar();
+
+          if (this.store.hosts.length === 0) {
+            Column({ space: 12 }) {
+              KettuIcon({ icon: 'computer', iconSize: 32, tint: this.palette.faint });
+              Text(this.ms().noHostPaired)
+                .fontSize(scaledFont(15, this.store.textSizeIndex))
+                .fontColor(this.palette.ink2)
+                .textAlign(TextAlign.Center);
+            }
+            .width('100%')
+            .padding({ left: 28, right: 28, top: 80 })
+            .alignItems(HorizontalAlign.Center)
+            .layoutWeight(1);
+          } else {
+            this.SpaceSegmentBar();
+            if (this.primarySpace === 'discover') {
+              this.DiscoverSpaceBody();
+            } else {
+              this.InstalledSpaceBody();
+            }
+          }
         }
         .width('100%')
-        .padding({ left: 16, right: 16, top: 4, bottom: 10 });
-
-        if (this.space === 'discover') {
-          this.DiscoverSpaceContent();
-        } else if (this.space === 'installed') {
-          this.InstalledSpaceContent();
-        } else {
-          this.PublishedSpaceContent();
-        }
+        .height('100%')
+        .backgroundColor(this.palette.desk);
       }
+
+      // Separate zero-size sheet anchors
+      Column().width(0).height(0).bindSheet($$this.hostSheetOpen, this.HostSheetBuilder, {
+        height: SheetSize.FIT_CONTENT,
+        showClose: false,
+        backgroundColor: this.palette.desk,
+      });
+      Column().width(0).height(0).bindSheet($$this.quickInstallOpen, this.QuickInstallSheetBuilder, {
+        height: SheetSize.LARGE,
+        showClose: false,
+        backgroundColor: this.palette.desk,
+      });
+      Column().width(0).height(0).bindSheet($$this.addMcpOpen, this.AddMcpSheetBuilder, {
+        height: SheetSize.LARGE,
+        showClose: false,
+        backgroundColor: this.palette.desk,
+      });
+      Column().width(0).height(0).bindSheet($$this.addGitHubOpen, this.AddGitHubSheetBuilder, {
+        height: SheetSize.LARGE,
+        showClose: false,
+        backgroundColor: this.palette.desk,
+      });
+      Column().width(0).height(0).bindSheet($$this.addFolderOpen, this.AddFolderSheetBuilder, {
+        height: SheetSize.LARGE,
+        showClose: false,
+        backgroundColor: this.palette.desk,
+      });
+      Column().width(0).height(0).bindSheet($$this.importAllOpen, this.ImportAllSheetBuilder, {
+        height: SheetSize.LARGE,
+        showClose: false,
+        backgroundColor: this.palette.desk,
+      });
+      Column().width(0).height(0).bindSheet($$this.builtInSheetOpen, this.BuiltInSheetBuilder, {
+        height: SheetSize.LARGE,
+        showClose: false,
+        backgroundColor: this.palette.desk,
+      });
+      Column().width(0).height(0).bindSheet($$this.reviewMcpOpen, this.ReviewMcpSheetBuilder, {
+        height: SheetSize.LARGE,
+        showClose: false,
+        backgroundColor: this.palette.desk,
+      });
+      Column().width(0).height(0).bindSheet($$this.connectMcpOpen, this.ConnectMcpSheetBuilder, {
+        height: SheetSize.MEDIUM,
+        showClose: false,
+        backgroundColor: this.palette.desk,
+      });
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(this.palette.app)
-    .bindSheet($$this.detailOpen, this.DetailSheet, {
-      height: SheetSize.LARGE,
-      showClose: true,
-      backgroundColor: this.palette.app,
-    });
+    .backgroundColor(this.palette.desk);
   }
 }

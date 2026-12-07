@@ -25,6 +25,7 @@ export struct UsageLimitsAccountPage {
   onRefresh: () => void = () => {};
   onBack: () => void = () => {};
   onOpenUsage: (hostId: string, agentId: string) => void = () => {};
+  onOpenAgent: (hostId: string, agentId: string) => void = () => {};
   onSpendReset: (card: UsageLimitsCard) => void = () => {};
 
   aboutToAppear(): void { this.updateWindows(); }
@@ -167,22 +168,40 @@ export struct UsageLimitsAccountPage {
                 'At 100%, sessions on this account wait for the window to reset; you can switch one to another agent and carry on. Routines pause before then and run after it.',
                 '达到 100% 后，该账号的会话会等待窗口重置；你也可以切换到其他智能体继续。例行任务会提前暂停，并在重置后运行。'))
               .fontSize(scaledFont(13, this.textSizeIndex)).fontColor(this.palette.ink3).padding({ left: 4, right: 4 });
-            Text(usageLimitsText(this.language, 'Used on', '使用此账号的电脑'))
+            Text(usageLimitsText(this.language, 'Used on', '用在'))
               .fontSize(scaledFont(14, this.textSizeIndex)).fontWeight(FontWeight.Medium).fontColor(this.palette.ink);
             Column() {
-              ForEach(this.card.places, (place: UsageLimitsPlace) => {
+              ForEach(this.card.places, (place: UsageLimitsPlace, index: number) => {
                 Row({ space: 11 }) {
                   Column({ space: 2 }) {
-                    Text(place.hostName).fontSize(scaledFont(15.5, this.textSizeIndex)).fontColor(this.palette.ink);
-                    Text(place.harnessName === place.agentName ? place.harnessName : `${place.harnessName} · ${place.agentName}`)
-                      .fontSize(scaledFont(12.5, this.textSizeIndex)).fontColor(this.palette.ink3);
+                    Text(place.hostName).fontSize(scaledFont(15.5, this.textSizeIndex)).fontColor(this.palette.ink)
+                      .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
+                    Text(usageLimitsText(
+                      this.language,
+                      `as ${place.harnessName === place.agentName ? place.harnessName : `${place.harnessName} · ${place.agentName}`}`,
+                      `作为 ${place.harnessName === place.agentName ? place.harnessName : `${place.harnessName} · ${place.agentName}`}`,
+                    ))
+                      .fontSize(scaledFont(12.5, this.textSizeIndex)).fontColor(this.palette.ink3)
+                      .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
                   }.layoutWeight(1).alignItems(HorizontalAlign.Start);
                   Circle().width(8).height(8).fill(place.connected ? this.palette.online : this.palette.disabled);
-                }.width('100%').padding(14).accessibilityGroup(true)
-                  .accessibilityDescription(place.connected ? usageLimitsText(this.language, 'Connected', '已连接') :
-                    usageLimitsText(this.language, 'Offline', '离线'));
-              }, (place: UsageLimitsPlace): string => `${place.hostId}/${place.agentId}/${place.connected}/${place.agentName}/${place.hostName}`);
-            }.width('100%').backgroundColor(this.palette.card).borderRadius(16);
+                  if (!this.card!.provider) {
+                    Text('›').fontSize(22).fontColor(this.palette.faint);
+                  }
+                }
+                .width('100%')
+                .padding(14)
+                .border({ width: { top: index > 0 ? 0.5 : 0 }, color: this.palette.line })
+                .accessibilityGroup(true)
+                .accessibilityDescription(place.connected ? usageLimitsText(this.language, 'Connected', '已连接') :
+                  usageLimitsText(this.language, 'Offline', '离线'))
+                .onClick((): void => {
+                  if (this.card !== null && !this.card.provider) {
+                    this.onOpenAgent(place.hostId, place.agentId);
+                  }
+                });
+              }, (place: UsageLimitsPlace): string => `${place.hostId}/${place.agentId}/${place.connected}/${place.agentName}/${place.harnessName}/${place.hostName}`);
+            }.width('100%').backgroundColor(this.palette.card).borderRadius(16).clip(true);
             Button({ type: ButtonType.Normal }) {
               Row({ space: 8 }) {
                 Text(usageLimitsText(this.language, 'Usage on this account', '此账号的用量')).layoutWeight(1)

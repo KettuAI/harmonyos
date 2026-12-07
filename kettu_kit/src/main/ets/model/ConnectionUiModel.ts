@@ -5,7 +5,7 @@
 // - Remote access status/settings parsing & D3 offline-device disable warning logic
 
 import { parseHttpOrigin, RELAY_URL, trustedRelay } from '../protocol/Relay';
-import { localizedRegionName, parseRelayPreference } from '../protocol/RelayRegions';
+import { isIpHost, localizedRegionName, parseRelayPreference } from '../protocol/RelayRegions';
 import type { HostSignal } from '../protocol/HostLink';
 import type { HostRelay, HostRelayRoutePreference } from '../protocol/ProtocolTypes';
 import type { HostSummary } from './DomainModels';
@@ -127,6 +127,19 @@ export interface RemoteAccessSettingsData {
   ownRelayEnabled: boolean;
   ownRelayConfigured: boolean;
   direct: boolean;
+}
+
+/** 远端主机可发现性展示模式（按官方/自建中继启用组合区分）。 */
+export type HostDiscoverableMode = 'disabled' | 'off' | 'both' | 'official' | 'own';
+
+/** 远端主机可发现性只读状态结果。 */
+export interface HostDiscoverableStatus {
+  /** 远程访问开启且至少开启一个中继通道时为 true。 */
+  active: boolean;
+  /** 主机 remote.discoverable 配置开关值。 */
+  enabled: boolean;
+  /** 对应的展示与说明模式。 */
+  mode: HostDiscoverableMode;
 }
 
 export type RelayDisableTarget = 'official' | 'own';
@@ -260,9 +273,11 @@ export function officialRegionsForPicker(
   fallbackOfficialLabel: string,
 ): OfficialRegionRowLike[] {
   const officialOnly: OfficialRegionRowLike[] = [];
+  const ownOrigins: Set<string> = new Set();
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
     if (row.state === 'own') {
+      ownOrigins.add(row.origin);
       continue;
     }
     officialOnly.push(row);
@@ -275,7 +290,7 @@ export function officialRegionsForPicker(
   const sortedUsed = inUseOfficialOrigins.slice().sort();
   for (let i = 0; i < sortedUsed.length; i++) {
     const origin = sortedUsed[i];
-    if (shown.some((row: OfficialRegionRowLike): boolean => row.origin === origin)) {
+    if (ownOrigins.has(origin) || shown.some((row: OfficialRegionRowLike): boolean => row.origin === origin)) {
       continue;
     }
     const known = officialOnly.find((row: OfficialRegionRowLike): boolean => row.origin === origin);
@@ -283,14 +298,16 @@ export function officialRegionsForPicker(
       shown.push(known);
       continue;
     }
-    if (trustedRelay(origin, RELAY_URL)) {
+    const parsed = parseHttpOrigin(origin);
+    const isPinnedIp = parsed !== null && parsed.protocol === 'https:' && parsed.port.length > 0 && isIpHost(parsed.hostname);
+    if (trustedRelay(origin, RELAY_URL) || isPinnedIp) {
       shown.push({
         id: origin === RELAY_URL ? 'main' : `region-${shown.length + 1}`,
         origin,
         name: origin === RELAY_URL ? fallbackMainLabel : fallbackOfficialLabel,
         names: {},
         state: 'known',
-        pinned: false,
+        pinned: isPinnedIp,
         rtt: null,
         measured: false,
       });
@@ -443,9 +460,13 @@ export function formatHostRouteDisplay(
   }
   if (host.connection === 'relay') {
     const origin = host.relayOrigin ?? '';
-    const isOwn = origin.length > 0 && (
-      (caps.ownOrigin !== null && caps.ownOrigin === origin) ||
-      ownRows.some((row: OfficialRegionRowLike): boolean => row.origin === origin)
+    // Prefer connection-layer single source of truth (`relayIsOwn`); fall back to host-scoped `ownOrigin` only.
+    const isOwn = host.relayIsOwn === true || (
+      host.relayIsOwn !== false &&
+      origin.length > 0 && (
+        (caps.ownOrigin !== null && caps.ownOrigin === origin) ||
+        (caps.ownOrigin === null && ownRows.some((row: OfficialRegionRowLike): boolean => row.origin === origin))
+      )
     );
     if (isOwn) {
       return { kind: 'own', badge: copy.ownBadge, regionName: null, dualRelay };
@@ -502,6 +523,55 @@ function ownRelayDisplayLabel(rawUrl: string): string {
   return rawUrl.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
 }
 
+function normalizeRelayOrigin(rawUrl: string): string {
+  if (rawUrl.length === 0) {
+    return '';
+  }
+  const httpUrl = rawUrl.replace(/^wss:\/\//i, 'https://').replace(/^ws:\/\//i, 'http://');
+  return parseHttpOrigin(httpUrl)?.origin ?? httpUrl;
+}
+
+function summarizeOfficialRelayState(states: ReadonlyArray<string>): string {
+  if (states.some((s: string): boolean => s === 'connected' || s === 'ready' || s === 'active')) {
+    return 'connected';
+  }
+  if (states.some((s: string): boolean => s === 'conflict')) {
+    return 'conflict';
+  }
+  if (states.some((s: string): boolean =>
+    s === 'retrying' || s === 'refused' || s === 'error' || s === 'unreachable' || s === 'failed')) {
+    return 'error';
+  }
+  return 'connecting';
+}
+
+function findKnownOfficialRegion(
+  knownRegions: ReadonlyArray<OfficialRegionRowLike> | undefined,
+  id: string,
+  origin: string,
+): OfficialRegionRowLike | undefined {
+  if (knownRegions === undefined || knownRegions.length === 0) {
+    return undefined;
+  }
+  if (origin.length > 0) {
+    for (let i = 0; i < knownRegions.length; i++) {
+      const row = knownRegions[i];
+      if (row.state !== 'own' && row.origin === origin) {
+        return row;
+      }
+    }
+  }
+  if (id.length > 0) {
+    for (let i = 0; i < knownRegions.length; i++) {
+      const row = knownRegions[i];
+      if (row.state !== 'own' && row.id === id) {
+        return row;
+      }
+    }
+  }
+  return undefined;
+}
+
 /**
  * Parses a host's `remote.status` RPC response or `remote.changed` push payload.
  * Official relay regions are immediately sanitized so raw URLs, hostnames, or IPs never leak.
@@ -512,6 +582,7 @@ export function parseRemoteStatus(
   language: string,
   fallbackMain: string,
   fallbackOfficial: string,
+  knownRegions?: ReadonlyArray<OfficialRegionRowLike>,
 ): RemoteAccessStatusData | null {
   const obj = asObject(raw);
   if (obj === null) {
@@ -521,7 +592,7 @@ export function parseRemoteStatus(
   const hostName = asString(obj['hostName']);
   const systemName = asString(obj['systemName']);
   const service = asObject(obj['service']);
-  const isDaemon = service !== null && asString(service['kind']) === 'daemon';
+  const isDaemon = obj['service'] === true || (service !== null && asString(service['kind']) === 'daemon');
 
   const direct = asObject(obj['direct']);
   const directState = asString(direct?.['state']) || 'off';
@@ -529,7 +600,15 @@ export function parseRemoteStatus(
   if (direct !== null && Array.isArray(direct['addresses'])) {
     const rawAddresses = direct['addresses'] as unknown[];
     for (let i = 0; i < rawAddresses.length; i++) {
-      const entry = asObject(rawAddresses[i]);
+      const rawEntry = rawAddresses[i];
+      if (typeof rawEntry === 'string') {
+        const trimmed = rawEntry.trim();
+        if (trimmed.length > 0) {
+          directAddresses.push(trimmed);
+        }
+        continue;
+      }
+      const entry = asObject(rawEntry);
       const host = asString(entry?.['host']);
       const port = entry?.['port'];
       if (host.length > 0) {
@@ -583,45 +662,98 @@ export function parseRemoteStatus(
   }
 
   const relayObj = asObject(obj['relay']);
-  const officialState = asString(relayObj?.['state']) || 'off';
+  const rawRelayState = asString(relayObj?.['state']) || 'off';
+  const rawAvailable = relayObj !== null && Array.isArray(relayObj['available'])
+    ? relayObj['available'] as unknown[]
+    : [];
+  const rawRelays = relayObj !== null && Array.isArray(relayObj['relays'])
+    ? relayObj['relays'] as unknown[]
+    : [];
+  const rawLegacyRegions = relayObj !== null && Array.isArray(relayObj['regions'])
+    ? relayObj['regions'] as unknown[]
+    : [];
+  const regionList: unknown[] = rawAvailable.length > 0
+    ? rawAvailable
+    : (rawRelays.length > 0 ? rawRelays : rawLegacyRegions);
   const officialRegions: RemoteOfficialRegionItem[] = [];
-  if (relayObj !== null && Array.isArray(relayObj['regions'])) {
-    const regionList = relayObj['regions'] as unknown[];
-    for (let i = 0; i < regionList.length; i++) {
-      const r = asObject(regionList[i]);
-      if (r === null) {
-        continue;
-      }
-      const id = asString(r['id']) || `region-${i + 1}`;
-      const rawName = asString(r['name']);
-      const rawUrl = asString(r['url']);
-      const rawNamesObj = asObject(r['names']);
-      const names: Record<string, string> = {};
-      if (rawNamesObj !== null) {
-        const keys = Object.keys(rawNamesObj);
-        for (let k = 0; k < keys.length; k++) {
-          const val = rawNamesObj[keys[k]];
-          if (typeof val === 'string' && val.trim().length > 0) {
-            names[keys[k]] = val.trim();
-          }
+  for (let i = 0; i < regionList.length; i++) {
+    const r = asObject(regionList[i]);
+    if (r === null) {
+      continue;
+    }
+    const id = asString(r['id']) || `region-${i + 1}`;
+    const rawName = asString(r['name']);
+    const rawUrl = asString(r['url']);
+    const rawNamesObj = asObject(r['names']);
+    const names: Record<string, string> = {};
+    if (rawNamesObj !== null) {
+      const keys = Object.keys(rawNamesObj);
+      for (let k = 0; k < keys.length; k++) {
+        const val = rawNamesObj[keys[k]];
+        if (typeof val === 'string' && val.trim().length > 0) {
+          names[keys[k]] = val.trim();
         }
       }
-      const origin = rawUrl.length > 0 ? (parseHttpOrigin(rawUrl)?.origin ?? rawUrl) : '';
-      const label = safeOfficialRegionName(rawName, names, language, origin, fallbackMain, fallbackOfficial);
-      const regionState = asString(r['state']) || 'idle';
-      officialRegions.push({
-        id,
-        label,
-        state: regionState,
-        rtt: asFiniteRtt(r['rtt']),
-        active: regionState === 'connected' || regionState === 'ready' || regionState === 'active',
-      });
     }
+    const origin = normalizeRelayOrigin(rawUrl);
+    let label = '';
+    if (id === 'main' || origin === RELAY_URL) {
+      label = fallbackMain;
+    } else {
+      label = safeOfficialRegionName(rawName, names, language, origin, fallbackMain, '');
+      if (label.length === 0) {
+        const known = findKnownOfficialRegion(knownRegions, id, origin);
+        if (known !== undefined) {
+          label = safeOfficialRegionName(known.name, known.names, language, known.origin, fallbackMain, '');
+        }
+      }
+      if (label.length === 0) {
+        label = fallbackOfficial;
+      }
+    }
+    const connObj = asObject(r['connection']);
+    const regionState = asString(connObj?.['state']) || asString(r['state']) || 'idle';
+    officialRegions.push({
+      id,
+      label,
+      state: regionState,
+      rtt: asFiniteRtt(r['rtt']),
+      active: regionState === 'connected' || regionState === 'ready' || regionState === 'active',
+    });
+  }
+
+  let officialState = rawRelayState;
+  if (rawRelayState === 'on') {
+    const activeStates: string[] = [];
+    if (rawRelays.length > 0) {
+      for (let i = 0; i < rawRelays.length; i++) {
+        const r = asObject(rawRelays[i]);
+        if (r === null) {
+          continue;
+        }
+        const connObj = asObject(r['connection']);
+        const st = asString(connObj?.['state']) || asString(r['state']);
+        if (st.length > 0) {
+          activeStates.push(st);
+        }
+      }
+    } else {
+      for (let i = 0; i < officialRegions.length; i++) {
+        if (officialRegions[i].state !== 'standby' && officialRegions[i].state !== 'idle') {
+          activeStates.push(officialRegions[i].state);
+        }
+      }
+    }
+    officialState = summarizeOfficialRelayState(activeStates);
   }
 
   const ownObj = asObject(relayObj?.['own']) ?? asObject(obj['ownRelay']);
   const ownUrl = asString(ownObj?.['url']);
-  const ownState = asString(ownObj?.['state']) || (ownUrl.length > 0 ? 'idle' : 'off');
+  const ownConn = asObject(ownObj?.['connection']);
+  const ownConnState = asString(ownConn?.['state']);
+  const ownRtt = asFiniteRtt(ownObj?.['rtt']);
+  const ownState = ownConnState || asString(ownObj?.['state']) ||
+    (ownUrl.length > 0 ? (ownRtt !== null ? 'connected' : 'connecting') : 'off');
   const ownKeyTail = asString(obj['ownRelayKeyEnd']) || asString(ownObj?.['keyEnd']);
   const ownRelay: RemoteOwnRelayStatus = {
     configured: ownUrl.length > 0 || ownState !== 'off' || ownObj?.['configured'] === true,
@@ -629,18 +761,27 @@ export function parseRemoteStatus(
     state: ownState,
     pinned: ownObj?.['pinned'] === true || (typeof ownObj?.['pin'] === 'string' && (ownObj['pin'] as string).length > 0),
     keyTail: ownKeyTail,
-    rtt: asFiniteRtt(ownObj?.['rtt']),
+    rtt: ownRtt,
     label: ownUrl.length > 0 ? ownRelayDisplayLabel(ownUrl) : '',
   };
-  const ownErr = asString(ownObj?.['error']);
+  const ownErr = asString(ownObj?.['error']) || asString(ownConn?.['error']);
   if (ownErr.length > 0) {
     ownRelay.error = ownErr;
   }
 
-  const accountObj = asObject(obj['account']);
-  const accountSignedIn = accountObj === null
-    ? true
-    : accountObj['signedIn'] !== false && asString(accountObj['status']) !== 'signedOut';
+  let accountSignedIn = true;
+  if (rawRelayState === 'signed_out') {
+    accountSignedIn = false;
+  } else if (obj['account'] === null) {
+    accountSignedIn = false;
+  } else if (typeof obj['account'] === 'string') {
+    accountSignedIn = (obj['account'] as string).trim().length > 0;
+  } else {
+    const accountObj = asObject(obj['account']);
+    if (accountObj !== null) {
+      accountSignedIn = accountObj['signedIn'] !== false && asString(accountObj['status']) !== 'signedOut';
+    }
+  }
 
   return {
     state,
@@ -666,7 +807,8 @@ export function parseHostRemoteSettings(raw: Object | null | undefined): RemoteA
   }
   const remote = asObject(root['remote']) ?? root;
   if (typeof remote['enabled'] !== 'boolean' && typeof remote['relay'] !== 'boolean' &&
-      typeof remote['name'] !== 'string' && typeof remote['ownRelayEnabled'] !== 'boolean') {
+      typeof remote['name'] !== 'string' && typeof remote['ownRelayEnabled'] !== 'boolean' &&
+      typeof remote['discoverable'] !== 'boolean') {
     return null;
   }
   const ownRelayObj = asObject(remote['ownRelay']);
@@ -733,4 +875,33 @@ export function evaluateRelayDisableWarning(input: EvaluateRelayDisableInput): R
     };
   }
   return { kind: 'none', offlineDevices: [], deviceCount: 0 };
+}
+
+/**
+ * 判定远端主机的「可发现性（discoverable）」只读展示状态：
+ * 仅当远程访问开启且任一中继开启（官方中继或已配置的自建中继）时可发现开关才生效，
+ * 并按当前生效的中继组合返回 `'both' | 'official' | 'own' | 'off' | 'disabled'`。
+ */
+export function resolveHostDiscoverableStatus(
+  remoteEnabled: boolean,
+  discoverable: boolean,
+  officialEnabled: boolean,
+  ownConfigured: boolean,
+  ownEnabled: boolean,
+): HostDiscoverableStatus {
+  const ownActive = ownConfigured && ownEnabled;
+  const active = remoteEnabled && (officialEnabled || ownActive);
+  if (!active) {
+    return { active: false, enabled: discoverable, mode: 'disabled' };
+  }
+  if (!discoverable) {
+    return { active: true, enabled: false, mode: 'off' };
+  }
+  if (officialEnabled && ownActive) {
+    return { active: true, enabled: true, mode: 'both' };
+  }
+  if (ownActive) {
+    return { active: true, enabled: true, mode: 'own' };
+  }
+  return { active: true, enabled: true, mode: 'official' };
 }

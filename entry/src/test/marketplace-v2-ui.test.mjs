@@ -9,7 +9,8 @@ function loadMarketplaceStringsModule() {
     .replace(/^import[\s\S]*?;\r?\n/gm, '')
     .replace(/^export /gm, '');
   const factory = new Function(
-    js + '\nreturn { marketplaceStrings, marketplaceSpaceLabel, marketplaceCategoryLabel, marketplaceKindIcon };',
+    js +
+      '\nreturn { marketplaceStrings, marketplaceSpaceLabel, marketplaceCategoryLabel, discoverSectionTitle, discoverSectionSubtitle, marketplaceKindIcon };',
   );
   return factory();
 }
@@ -23,7 +24,7 @@ function loadValidKettuIconKeys() {
   return keys;
 }
 
-test('MarketplaceStrings 中英文文案完整且所有图标均存在于 KettuIconData', () => {
+test('MarketplaceStrings bilingual keys stay symmetric and icons exist in KettuIconData', () => {
   const mod = loadMarketplaceStringsModule();
   const validIcons = loadValidKettuIconKeys();
 
@@ -35,13 +36,12 @@ test('MarketplaceStrings 中英文文案完整且所有图标均存在于 KettuI
   assert.deepEqual(enKeys, zhKeys);
 
   for (const key of enKeys) {
-    assert.equal(typeof en[key], 'string', `en.${key} 应为字符串`);
-    assert.equal(typeof zh[key], 'string', `zh.${key} 应为字符串`);
-    assert.ok(en[key].trim().length > 0, `en.${key} 不应为空`);
-    assert.ok(zh[key].trim().length > 0, `zh.${key} 不应为空`);
+    assert.equal(typeof en[key], 'string', `en.${key} must be a string`);
+    assert.equal(typeof zh[key], 'string', `zh.${key} must be a string`);
+    assert.ok(en[key].trim().length > 0, `en.${key} must not be empty`);
+    assert.ok(zh[key].trim().length > 0, `zh.${key} must not be empty`);
   }
 
-  // 验证三空间双语标签
   assert.equal(mod.marketplaceSpaceLabel('discover', en), 'Discover');
   assert.equal(mod.marketplaceSpaceLabel('installed', en), 'Installed');
   assert.equal(mod.marketplaceSpaceLabel('published', en), 'Published');
@@ -49,48 +49,74 @@ test('MarketplaceStrings 中英文文案完整且所有图标均存在于 KettuI
   assert.equal(mod.marketplaceSpaceLabel('installed', zh), '已安装');
   assert.equal(mod.marketplaceSpaceLabel('published', zh), '已发布');
 
-  // 验证五大品类胶囊标签
   assert.equal(mod.marketplaceCategoryLabel('all', en), 'All');
   assert.equal(mod.marketplaceCategoryLabel('plugin', en), 'Plugins');
   assert.equal(mod.marketplaceCategoryLabel('skill', en), 'Skills');
-  assert.equal(mod.marketplaceCategoryLabel('mcp', en), 'MCP');
+  assert.equal(mod.marketplaceCategoryLabel('mcp', en), 'MCP servers');
   assert.equal(mod.marketplaceCategoryLabel('workflow', en), 'Workflows');
   assert.equal(mod.marketplaceCategoryLabel('all', zh), '全部');
   assert.equal(mod.marketplaceCategoryLabel('plugin', zh), '插件');
 
-  // 验证品类图标键名有效
   for (const kind of ['plugin', 'skill', 'mcp', 'workflow']) {
     const icon = mod.marketplaceKindIcon(kind);
-    assert.ok(validIcons.has(icon), `品类 ${kind} 的图标 ${icon} 必须存在于 KettuIconData.ets`);
+    assert.ok(validIcons.has(icon), `Icon '${icon}' for kind ${kind} must exist in KettuIconData.ets`);
+  }
+
+  for (const sec of ['featured', 'development', 'design', 'documents', 'bots', 'from_kettu', 'community', 'more']) {
+    assert.ok(mod.discoverSectionTitle(sec, en).length > 0);
+    assert.ok(mod.discoverSectionSubtitle(sec, zh).length > 0);
   }
 });
 
-test('SearchMarketplace.ets 遵守 Kettu ArkTS 规范、TurnDots 加载态与三空间架构约定', () => {
-  const source = readFileSync(new URL('../main/ets/pages/SearchMarketplace.ets', import.meta.url), 'utf8');
+test('All redesigned Marketplace HarmonyOS UI files follow strict ArkTS rules, TurnDots, SegmentButton, and KettuIcon validity', () => {
   const validIcons = loadValidKettuIconKeys();
+  const newUiFiles = [
+    '../main/ets/pages/SearchMarketplace.ets',
+    '../main/ets/pages/MarketplaceItemPage.ets',
+    '../main/ets/components/MarketplaceInstallSheet.ets',
+    '../main/ets/components/MarketplaceTiles.ets',
+    '../main/ets/components/MarketplaceAddSheets.ets',
+    '../main/ets/pages/MarketplacePluginPage.ets',
+    '../main/ets/pages/MarketplaceSkillPage.ets',
+    '../main/ets/pages/MarketplaceYouPage.ets',
+    '../main/ets/pages/MarketplaceListingManagePage.ets',
+    '../main/ets/components/MarketplacePublishSheet.ets',
+    '../main/ets/pages/MarketplacePublisherPage.ets',
+  ];
 
-  // 严禁转圈 spinner，必须使用 TurnDots
-  assert.equal(/LoadingProgress/.test(source), false, '严禁使用 LoadingProgress');
-  assert.equal(/TurnDots/.test(source), true, '必须使用 TurnDots 作为加载指示器');
+  for (const rel of newUiFiles) {
+    const source = readFileSync(new URL(rel, import.meta.url), 'utf8');
+    assert.equal(/LoadingProgress/.test(source), false, `${rel} must not use LoadingProgress`);
+    assert.equal(/\bdotColor\s*:/.test(source), false, `${rel} must pass color (not dotColor) to TurnDots`);
+    assert.equal(/\.bindSheet\([^,]+,\s*this\.[A-Za-z0-9_]+\(\)/.test(source), false, `${rel} bindSheet builder must not be invoked with ()`);
+    assert.equal(/(?::\s*any\b|as\s+any\b|<any>)/.test(source), false, `${rel} must not use any`);
+    assert.equal(/\bunknown\b/.test(source), false, `${rel} must not use unknown`);
+    assert.equal(/\{\s*\.\.\./.test(source), false, `${rel} must not use object spread`);
 
-  // ArkTS 严格类型规范：不含 any / unknown / 对象展开
-  assert.equal(/(?::\s*any\b|as\s+any\b|<any>)/.test(source), false, '严禁使用 any');
-  assert.equal(/\bunknown\b/.test(source), false, '.ets 页面层严禁使用 unknown');
-  assert.equal(/\{\s*\.\.\./.test(source), false, '严禁使用对象展开语法');
-
-  // 校验页面引用的全部 KettuIcon 键名均真实存在
-  for (const match of source.matchAll(/icon:\s*'([a-z0-9-]+)'/g)) {
-    assert.ok(validIcons.has(match[1]), `SearchMarketplace 引用的图标 '${match[1]}' 不存在`);
+    for (const match of source.matchAll(/icon:\s*'([a-z0-9-]+)'/g)) {
+      assert.ok(validIcons.has(match[1]), `${rel} references missing KettuIcon '${match[1]}'`);
+    }
   }
 
-  // 校验核心三空间与多主机切换关键结构
-  assert.ok(source.includes('MARKETPLACE_SPACES'));
-  assert.ok(source.includes('MARKETPLACE_CATEGORIES'));
-  assert.ok(source.includes('this.store.hosts.length >= 2'));
-  assert.ok(source.includes("'market.community'"));
-  assert.ok(source.includes("'market.published'"));
-  assert.ok(source.includes("'mcp.status'"));
-  assert.ok(source.includes("'plugins.list'"));
-  assert.ok(source.includes("'market.skills'"));
-  assert.ok(source.includes("'market.communityInstalled'"));
+  const home = readFileSync(new URL('../main/ets/pages/SearchMarketplace.ets', import.meta.url), 'utf8');
+  assert.equal(/TurnDots/.test(home), true, 'SearchMarketplace must use TurnDots');
+  assert.ok(home.includes('SegmentButton'));
+  assert.ok(home.includes('MARKETPLACE_PRIMARY_SPACES'));
+  assert.ok(home.includes('MARKETPLACE_CATEGORIES'));
+  assert.ok(home.includes('.selectedColor(this.palette.switchOn)'));
+  assert.ok(home.includes('this.store.hosts.length >= 2'));
+  assert.ok(home.includes("'market.community'"));
+  assert.ok(home.includes("'market.published'"));
+  assert.ok(home.includes("'mcp.status'"));
+  assert.ok(home.includes("'plugins.list'"));
+  assert.ok(home.includes("'market.skills'"));
+  assert.ok(home.includes("'market.communityInstalled'"));
+  assert.ok(home.includes('MarketplacePluginPage'));
+  assert.ok(home.includes('MarketplaceSkillPage'));
+  assert.ok(home.includes('MarketplaceYouPage'));
+  assert.ok(home.includes('MarketplacePublisherPage'));
+  assert.ok(home.includes('MarketplaceImportAllSheet'));
+  assert.ok(home.includes('MarketplaceAddGitHubSheet'));
+  assert.ok(home.includes('MarketplaceAddFolderSheet'));
+  assert.ok(home.includes('MarketplaceBuiltInSheet'));
 });

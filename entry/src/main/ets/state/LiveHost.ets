@@ -210,6 +210,10 @@ export class LiveHost {
     return this.link !== null ? this.link.welcomeFeatures : [];
   }
 
+  get isOwnRelay(): boolean {
+    return this.link?.isOwnRelay === true;
+  }
+
   async send(rawJson: string, upload?: Uint8Array): Promise<void> {
     if (this.link === null) throw new Error('offline');
     await this.link.send(rawJson, upload);
@@ -251,8 +255,8 @@ export class LiveHost {
     this.link?.setRelayPreference(preference);
   }
 
-  updateHostRelay(relay: HostRelay, lastRelay?: string): void {
-    this.link?.updateHostRelay(relay, lastRelay);
+  updateHostRelay(relay: HostRelay, lastRelay?: string, lastRelayOwn?: boolean): void {
+    this.link?.updateHostRelay(relay, lastRelay, lastRelayOwn);
   }
 
   retry(): void {

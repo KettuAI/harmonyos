@@ -457,7 +457,7 @@ export struct ThreadSessionMessageCard {
           this.onOpenSession(target);
         }
       });
-    } else {
+    } else if (this.isSubagentSession) {
       Column({ space: 6 }) {
         Row({ space: 6 }) {
           KettuIcon({
@@ -472,18 +472,9 @@ export struct ThreadSessionMessageCard {
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1);
-          if (this.fullSenderId().length > 0 && this.entry.kettu !== true) {
-            KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint });
-          }
         }
         .width('100%')
-        .alignItems(VerticalAlign.Center)
-        .onClick((): void => {
-          const target = this.fullSenderId();
-          if (target.length > 0 && this.entry.kettu !== true && this.onOpenSession !== undefined) {
-            this.onOpenSession(target);
-          }
-        });
+        .alignItems(VerticalAlign.Center);
 
         MarkdownText({
           blocks: this.markdown,
@@ -496,11 +487,57 @@ export struct ThreadSessionMessageCard {
       }
       .width('100%')
       .padding({ left: 14, right: 14, top: 10, bottom: 10 })
-      .margin({ right: this.isSubagentSession ? 0 : 28 })
       .borderRadius(14)
       .backgroundColor(this.palette.raised)
       .border({ width: 0.5, color: this.palette.line })
       .alignItems(HorizontalAlign.Start);
+    } else {
+      Column() {
+        Column({ space: 6 }) {
+          Row({ space: 6 }) {
+            KettuIcon({
+              icon: this.entry.kettu === true ? 'sparkles' : 'reply',
+              iconSize: 13,
+              tint: this.palette.ink3,
+            });
+            Text(this.headerTitle())
+              .fontSize(scaledFont(12.5, this.textSizeIndex))
+              .fontWeight(600)
+              .fontColor(this.palette.ink2)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1);
+            if (this.fullSenderId().length > 0 && this.entry.kettu !== true) {
+              KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint });
+            }
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+          .onClick((): void => {
+            const target = this.fullSenderId();
+            if (target.length > 0 && this.entry.kettu !== true && this.onOpenSession !== undefined) {
+              this.onOpenSession(target);
+            }
+          });
+
+          MarkdownText({
+            blocks: this.markdown,
+            palette: this.palette,
+            language: this.language,
+            textSizeIndex: this.textSizeIndex,
+            isDark: this.isDark,
+            onOpenLocalLink: this.onOpenLocalLink,
+          });
+        }
+        .width('100%')
+        .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+        .borderRadius(14)
+        .backgroundColor(this.palette.subtle)
+        .alignItems(HorizontalAlign.Start);
+      }
+      .width('100%')
+      .padding({ left: 59 })
+      .alignItems(HorizontalAlign.End);
     }
   }
 }

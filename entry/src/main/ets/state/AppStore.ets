@@ -73,6 +73,8 @@ import {
   buildHarmonyHello,
   buildHomeGroups,
   buildPreferMessage,
+  countOverviewReady,
+  InboxNeedFilter,
   ComputerAppChoice,
   ComputerUseStatus,
   ContentRefItem,
@@ -90,6 +92,7 @@ import {
   DiscoveryAnswerResult,
   DiscoveryRequestEvent,
   dialAccountHost,
+  dialOwnRelayHost,
   directSubagents,
   ElicitationFormValue,
   emptyHostUpdateTracker,
@@ -130,6 +133,7 @@ import {
   IdleReleaseState,
   ImportableSessions,
   InstalledKettuPlugin,
+  isOwnRelayDiscoveredHost,
   KnownHostRef,
   LightAgentChoice,
   LiveLoadState,
@@ -143,6 +147,7 @@ import {
   orderedBySequence,
   OutlineEntry,
   OwnRelayCheck,
+  ownRelayDisplayName,
   ownRelayEndpoint,
   PairedHost,
   PairingAnswerOutcome,
@@ -153,6 +158,7 @@ import {
   parseHomeProjectSort,
   parseHomeProjectStyle,
   parseHostRemoteSettings,
+  parseRelayOwnMessage,
   parseRemoteStatus,
   partitionHostSessions,
   PendingPairingCard,
@@ -283,12 +289,78 @@ import {
   WorkflowSuggestionItem,
   WorkflowSuggestionReply,
   WorktreeInspection,
+  CommunityListingDetail,
+  CommunityWorkflowDetail,
+  InspectedPluginPlan,
+  KeptMarketSkill,
+  MarketplaceDiscoverItem,
+  ParsedAgentOwnPlugin,
+  ParsedBuiltinSkillInfo,
+  ParsedBundlePlan,
+  ParsedPublishPlan,
+  ParsedSkillFiles,
+  ParsedSkillTerminalRow,
+  ParsedSkillUpdateInfo,
+  ParsedVersionFile,
+  computeUniqueMcpServerName,
+  parseAgentOwnPlugins,
+  parseBuiltinSkillsResult,
+  parseBundlePlan,
+  parseCommunityListingDetail,
+  parseCommunityWorkflowDetail,
+  parseInspectedPluginPlan,
+  parseKeptMarketSkill,
+  parseKeptMarketSkillsFromSettings,
+  parseMarketplaceCommunityDirectory,
+  parsePublishPlan,
+  parseSkillFilesResult,
+  parseSkillTerminalRows,
+  parseSkillUpdatesResult,
+  parseVersionFilesResult,
 } from '@kettu/kit';
 import { accountSession, accountTransport } from './AccountState';
+import {
+  buildAddCatalogSkillParams,
+  buildAddCommunitySkillParams,
+  buildAddCommunityWorkflowParams,
+  buildAddGitHubSkillParams,
+  buildAddLocalSkillParams,
+  buildBundleCommitParams,
+  buildCheckFolderParams,
+  buildCommunityQueryParams,
+  buildDisabledBuiltinSkillsPatchParams,
+  buildImportExternalSkillParams,
+  buildLegacySkillsFullPatchParams,
+  buildListingIdParams,
+  buildNewMcpServerEntry,
+  buildPathParams,
+  buildPluginIdOnlyParams,
+  buildPluginInspectCommunityParams,
+  buildPluginInspectGitHubParams,
+  buildPluginInspectLocalParams,
+  buildPluginTokenParams,
+  buildPluginToolAgentsParams,
+  buildPublishFolderParams,
+  buildRawLegacyMcpFullPatchParams,
+  buildRawMcpEditPutParams,
+  buildReportCommunityParams,
+  buildSetPublisherParams,
+  buildSetSkillTerminalParams,
+  buildSkillEditPutParams,
+  buildSkillEditRemoveParams,
+  buildSkillFilesParams,
+  buildUpdateListingParams,
+  buildVersionFilesParams,
+  buildWithdrawVersionParams,
+  buildWorkflowEnabledParams,
+  ListingChangePayload,
+} from './MarketplaceProtocol';
 import { getAppVersionName } from './AppVersion';
 import { deviceKey } from './DeviceKey';
-import { refreshAccountComputers } from './AccountComputers';
+import { refreshAccountComputers, refreshOwnRelayComputers } from './AccountComputers';
+import { ownRelayDiscoveryStore, SaveOwnRelayDiscoveryResult } from './OwnRelayDiscoveryStore';
 import { relayRegions } from './RelayRegionStore';
+import type { RelayRegionRow } from './RelayRegionStore';
 import { util } from '@kit.ArkTS';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { common } from '@kit.AbilityKit';
@@ -461,7 +533,8 @@ import {
   APPEARANCE_KEY_PLAN_LIMIT_DISPLAY, APPEARANCE_KEY_REDUCE_MOTION, APPEARANCE_KEY_RETURN_TO_SEND,
   APPEARANCE_KEY_RUNNING_SEND_MODE, APPEARANCE_KEY_STAR_RECORD, APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM,
   APPEARANCE_KEY_TEXT_SIZE_INDEX, APPEARANCE_KEY_THEME, loadAppearancePrefs, loadHomeFolds,
-  loadStoredBooleanPref, loadStoredStringListPref, loadStoredStringPref, writeAppearancePref,
+  loadStoredBooleanPref, loadStoredOptionalBooleanPref, loadStoredStringListPref, loadStoredStringPref,
+  writeAppearancePref,
   writeHomeFolds, writeStoredStringListPref,
 } from './AppearancePrefs';
 import { resolveRunningSendMode } from '@kettu/kit';
@@ -515,15 +588,19 @@ export interface PreparedSessionInfo {
 
 export interface PairingFlowState {
   active: boolean;
-  /** link: pairing link or QR scan; account: quick-connect to an account computer. */
+  /** link: pairing link or QR scan; account: quick-connect to an account or own-relay computer. */
   kind: 'link' | 'account';
   step: 'input' | 'connecting' | 'verifying' | 'paired' | 'error';
   verificationCode: string;
   matched?: boolean;
-  /** Target host platform (`darwin`, `win32`, `linux`) when pairing via account discovery. */
+  /** Target host platform (`darwin`, `win32`, `linux`) when pairing via discovery. */
   targetPlatform?: string;
+  /** 当前发现配对是否来自自建中继（无官方账号依赖）。 */
+  isOwnRelay?: boolean;
+  /** 自建中继展示域名，用于弹窗副标题与错误文案区分。 */
+  ownRelayLabel?: string;
   errorMessage: string;
-  /** The account pairing failure, for a kind 'account' error. */
+  /** The discovery pairing failure, for a kind 'account' error. */
   failure: string;
 }
 
@@ -647,11 +724,17 @@ export class AppStore {
   homeProjectSort: HomeProjectSort = 'custom';
   /** 首页是否展示暂无会话的空项目（默认开启）。 */
   homeShowEmptyProjects: boolean = true;
+  /** 首页是否显示顶部 Bots 区块的显式偏好：`null` 为默认自动态（有 Bot 显示、0 个 Bot 不占位）。 */
+  homeShowBots: boolean | null = null;
   /** 平铺模式下本机保存的跨主机项目自定义拖拽顺序（key 为 `hostId/projectPath` 或 `hostId/:none`）。 */
   homeFlatProjectOrder: string[] = [];
   pendingAsksBySession: Record<string, PendingSessionAskState> = {};
   private pendingAskInFlight: Set<string> = new Set();
+  private pendingAskNeedsDrain: boolean = false;
   requestSheetOpen: boolean = false;
+  requestSheetStartId: string = '';
+  requestSheetScopeHostId: string | null = null;
+  requestSheetFilter: InboxNeedFilter = 'all';
   requestBarHeight: number = 0;
   dustHiddenSessionIds: string[] = [];
   dustHiddenTaskIds: string[] = [];
@@ -1094,6 +1177,7 @@ export class AppStore {
       loadStoredStringPref(HOME_DISPLAY_STORAGE_KEYS.projectSort, 'custom'),
     );
     this.homeShowEmptyProjects = loadStoredBooleanPref(HOME_DISPLAY_STORAGE_KEYS.showEmptyProjects, true);
+    this.homeShowBots = loadStoredOptionalBooleanPref(HOME_DISPLAY_STORAGE_KEYS.showBots);
     this.homeFlatProjectOrder = loadStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.flatProjectOrder);
     if (this.hosts.length > 1) {
       this.hosts = this.applyHostOrder(this.hosts);
@@ -1131,6 +1215,13 @@ export class AppStore {
     if (this.homeShowEmptyProjects === show) return;
     this.homeShowEmptyProjects = show;
     writeAppearancePref(HOME_DISPLAY_STORAGE_KEYS.showEmptyProjects, show);
+  }
+
+  /** 切换首页是否显示顶部 Bots 区块并持久化。 */
+  setHomeShowBots(show: boolean): void {
+    if (this.homeShowBots === show) return;
+    this.homeShowBots = show;
+    writeAppearancePref(HOME_DISPLAY_STORAGE_KEYS.showBots, show);
   }
 
   /** 在首页编辑电脑顺序时重排当前可见主机，保留隐藏/其他账号主机槽位，并同步全 App 主机列表顺序。 */
@@ -1266,6 +1357,35 @@ export class AppStore {
     });
   }
 
+  /** Counts Ready to deliver items across all paired hosts for the Overview top-bar badge fallback. */
+  overviewReadyCount(): number {
+    const combinedSessions = this.sessions.concat(this.subSessions);
+    const groups = buildHomeGroups(combinedSessions, this.tasks, this.taskSessions, null);
+    const allNodes = groups.needsYou.concat(groups.running).concat(groups.recent);
+    return countOverviewReady(allNodes);
+  }
+
+  /** Opens the shared RequestSheet modal optionally focused on a specific Inbox request and filter. */
+  openRequestSheet(
+    startItemId: string = '',
+    scopeHostId: string | null = null,
+    filter: InboxNeedFilter = 'all',
+  ): void {
+    this.requestSheetStartId = startItemId;
+    this.requestSheetScopeHostId = scopeHostId;
+    this.requestSheetFilter = filter;
+    this.requestSheetOpen = true;
+    this.refreshPendingAsks();
+  }
+
+  /** Closes the shared RequestSheet modal and resets its Inbox targeting state. */
+  closeRequestSheet(): void {
+    this.requestSheetOpen = false;
+    this.requestSheetStartId = '';
+    this.requestSheetScopeHostId = null;
+    this.requestSheetFilter = 'all';
+  }
+
   /** Fetches exact pending requests for waiting sessions via `sessions.requests` (with `sessions.snapshot` fallback). */
   refreshPendingAsks(targetSessionIds?: string[]): void {
     const candidates: SessionSummary[] = [];
@@ -1332,7 +1452,8 @@ export class AppStore {
     }
 
     let launched = 0;
-    for (let i = 0; i < candidates.length && launched < 4; i++) {
+    let remainingSkipped = false;
+    for (let i = 0; i < candidates.length; i++) {
       const s = candidates[i];
       if (!this.hostOnline(s.hostId)) continue;
       const readKey = pendingAskReadKey(s);
@@ -1347,7 +1468,9 @@ export class AppStore {
         this.setPendingAskState(s.id, {
           requests: memReqs,
           askedAt: s.updatedAt,
+          askedAtByEntry: current?.askedAtByEntry,
           answeredHere: false,
+          answeredRequestIds: current?.readKey === readKey ? current.answeredRequestIds : undefined,
           loading: false,
           readKey,
         });
@@ -1359,16 +1482,23 @@ export class AppStore {
           this.setPendingAskState(s.id, {
             requests: memReqs,
             askedAt: s.updatedAt,
+            askedAtByEntry: current?.askedAtByEntry,
             answeredHere: false,
+            answeredRequestIds: current?.readKey === readKey ? current.answeredRequestIds : undefined,
             loading: false,
             readKey,
           });
         }
       }
       if (this.pendingAskInFlight.has(s.id)) continue;
+      if (launched >= 4) {
+        remainingSkipped = true;
+        break;
+      }
       launched++;
       void this.loadPendingAskForSession(s, readKey);
     }
+    this.pendingAskNeedsDrain = remainingSkipped;
   }
 
   private setPendingAskState(fullSessionId: string, state: PendingSessionAskState): void {
@@ -1382,10 +1512,13 @@ export class AppStore {
     const rawId = rawSessionIdOf(fullId);
     this.pendingAskInFlight.add(fullId);
     const prev = this.pendingAsksBySession[fullId];
+    const preservedAnswered = prev !== undefined && prev.readKey === readKey ? prev.answeredRequestIds : undefined;
     this.setPendingAskState(fullId, {
       requests: prev?.requests ?? [],
       askedAt: prev?.askedAt ?? session.updatedAt,
-      answeredHere: false,
+      askedAtByEntry: prev?.askedAtByEntry,
+      answeredHere: prev?.readKey === readKey ? prev.answeredHere : false,
+      answeredRequestIds: preservedAnswered,
       loading: true,
       readKey,
     });
@@ -1405,10 +1538,19 @@ export class AppStore {
             latestAskedAt = ts;
           }
         }
+        const livePrev = this.pendingAsksBySession[fullId];
+        const liveAnswered = livePrev !== undefined && livePrev.readKey === readKey
+          ? livePrev.answeredRequestIds
+          : undefined;
+        const filteredReqs = liveAnswered !== undefined && liveAnswered.length > 0
+          ? reqs.filter((r: OpenRequest): boolean => !liveAnswered.includes(r.id))
+          : reqs;
         this.setPendingAskState(fullId, {
-          requests: reqs,
+          requests: filteredReqs,
           askedAt: latestAskedAt,
-          answeredHere: false,
+          askedAtByEntry: payload.askedAt,
+          answeredHere: reqs.length > 0 && filteredReqs.length === 0,
+          answeredRequestIds: liveAnswered,
           loading: false,
           readKey,
         });
@@ -1424,10 +1566,19 @@ export class AppStore {
       const thread = snap.thread;
       if (thread !== undefined) {
         const reqs = waitingOpenRequests(thread.entries, this.workflowSuggestionsFor(fullId));
+        const livePrev = this.pendingAsksBySession[fullId];
+        const liveAnswered = livePrev !== undefined && livePrev.readKey === readKey
+          ? livePrev.answeredRequestIds
+          : undefined;
+        const filteredReqs = liveAnswered !== undefined && liveAnswered.length > 0
+          ? reqs.filter((r: OpenRequest): boolean => !liveAnswered.includes(r.id))
+          : reqs;
         this.setPendingAskState(fullId, {
-          requests: reqs,
+          requests: filteredReqs,
           askedAt: session.updatedAt,
-          answeredHere: false,
+          askedAtByEntry: livePrev?.askedAtByEntry,
+          answeredHere: reqs.length > 0 && filteredReqs.length === 0,
+          answeredRequestIds: liveAnswered,
           loading: false,
           readKey,
         });
@@ -1437,24 +1588,43 @@ export class AppStore {
       this.setPendingAskState(fullId, {
         requests: latest?.requests ?? [],
         askedAt: latest?.askedAt ?? session.updatedAt,
+        askedAtByEntry: latest?.askedAtByEntry,
         answeredHere: false,
+        answeredRequestIds: latest?.answeredRequestIds,
         loading: false,
         failure: (err as Error).message,
         readKey,
       });
     } finally {
       this.pendingAskInFlight.delete(fullId);
+      if (this.pendingAskNeedsDrain) {
+        this.pendingAskNeedsDrain = false;
+        this.refreshPendingAsks();
+      }
     }
   }
 
-  /** Optimistically marks a session's pending request as answered so RequestBar/RequestSheet advances cleanly. */
-  markRequestAnsweredOptimistically(fullSessionId: string): void {
+  /** Optimistically marks a session's pending request as answered so RequestBar/RequestSheet/Inbox advance cleanly. */
+  markRequestAnsweredOptimistically(fullSessionId: string, openRequestId?: string): void {
     const prev = this.pendingAsksBySession[fullSessionId];
-    const nextReqs: OpenRequest[] = prev !== undefined && prev.requests.length > 1 ? prev.requests.slice(1) : [];
+    let nextReqs: OpenRequest[];
+    if (prev === undefined) {
+      nextReqs = [];
+    } else if (openRequestId !== undefined && openRequestId.length > 0) {
+      nextReqs = prev.requests.filter((r: OpenRequest): boolean => r.id !== openRequestId);
+    } else {
+      nextReqs = prev.requests.length > 1 ? prev.requests.slice(1) : [];
+    }
+    const nextAnsweredIds: string[] = prev?.answeredRequestIds !== undefined ? prev.answeredRequestIds.slice() : [];
+    if (openRequestId !== undefined && openRequestId.length > 0 && !nextAnsweredIds.includes(openRequestId)) {
+      nextAnsweredIds.push(openRequestId);
+    }
     this.setPendingAskState(fullSessionId, {
       requests: nextReqs,
       askedAt: prev?.askedAt,
+      askedAtByEntry: prev?.askedAtByEntry,
       answeredHere: nextReqs.length === 0,
+      answeredRequestIds: nextAnsweredIds,
       loading: false,
       readKey: prev?.readKey ?? '',
     });
@@ -2486,30 +2656,75 @@ export class AppStore {
     return language.toLowerCase().startsWith('zh') ? 'zh-cn' : 'en';
   }
 
+  private resolveHostRelayIsOwn(host: PairedHost | undefined, origin: string | undefined): boolean {
+    if (origin === undefined || origin.length === 0) {
+      return false;
+    }
+    if (host?.lastRelayOwn !== undefined && host.lastRelay === origin) {
+      return host.lastRelayOwn;
+    }
+    const own = host?.relay !== undefined ? ownRelayEndpoint(host.relay, RELAY_URL) : null;
+    if (own !== null && own.url === origin) {
+      return true;
+    }
+    const liveStatus = host !== undefined && typeof relayRegions.hostRelayStatus === 'function'
+      ? relayRegions.hostRelayStatus(host.id)
+      : null;
+    if (liveStatus !== null && liveStatus.ownOrigin !== null && liveStatus.ownOrigin === origin) {
+      return true;
+    }
+    return false;
+  }
+
   private refreshHostRelayLabels(): void {
     const language = this.relayLanguage();
     let labelsChanged = false;
     const updatedHosts = this.hosts.map((row: HostSummary): HostSummary => {
       if (row.connection !== 'relay' || row.relayOrigin === undefined) return row;
-      const rawRegion = relayRegions.regionName(row.relayOrigin, language);
-      const cleanRegion = rawRegion !== null ? sanitizeOfficialRegionLabel(rawRegion, '') : '';
-      const nextRegion = cleanRegion.length > 0 ? cleanRegion : undefined;
+      const saved = this.savedHosts.get(row.id);
+      const nextIsOwn = this.resolveHostRelayIsOwn(saved, row.relayOrigin);
+      let nextRegion: string | undefined = undefined;
+      if (!nextIsOwn) {
+        const rawRegion = relayRegions.regionName(row.relayOrigin, language);
+        const cleanRegion = rawRegion !== null ? sanitizeOfficialRegionLabel(rawRegion, '') : '';
+        nextRegion = cleanRegion.length > 0 ? cleanRegion : undefined;
+      }
       const nextLatency = typeof relayRegions.rttForOrigin === 'function'
         ? relayRegions.rttForOrigin(row.relayOrigin)
         : row.latencyMs;
-      if (nextRegion === row.relayRegion && nextLatency === row.latencyMs) return row;
+      if (nextRegion === row.relayRegion && nextIsOwn === row.relayIsOwn && nextLatency === row.latencyMs) {
+        return row;
+      }
       labelsChanged = true;
       return {
-        id: row.id, name: row.name, version: row.version, platform: row.platform,
-        connection: row.connection, signal: row.signal, connectionReason: row.connectionReason,
-        relayRegion: nextRegion, relayOrigin: row.relayOrigin, relayPreference: row.relayPreference,
-        latencyMs: nextLatency, addresses: row.addresses, activeSessions: row.activeSessions,
-        needsYouCount: row.needsYouCount, terminalAllowed: row.terminalAllowed,
-        pushSupported: row.pushSupported, cloudEnabled: row.cloudEnabled, pairedAt: row.pairedAt, restoredAt: row.restoredAt,
+        id: row.id,
+        name: row.name,
+        version: row.version,
+        platform: row.platform,
+        connection: row.connection,
+        signal: row.signal,
+        connectionReason: row.connectionReason,
+        restoredAt: row.restoredAt,
+        latencyMs: nextLatency,
+        relayRegion: nextRegion,
+        relayOrigin: row.relayOrigin,
+        relayIsOwn: nextIsOwn,
+        relayPreference: row.relayPreference,
+        addresses: row.addresses,
+        activeSessions: row.activeSessions,
+        needsYouCount: row.needsYouCount,
+        cpuPercent: row.cpuPercent,
+        memoryPercent: row.memoryPercent,
+        terminalAllowed: row.terminalAllowed,
+        pushSupported: row.pushSupported,
+        loadSupported: row.loadSupported,
+        cloudEnabled: row.cloudEnabled,
+        pairedAt: row.pairedAt,
       };
     });
     if (labelsChanged) {
       this.hosts = updatedHosts;
+      this.hostAdminRevision++;
     }
   }
 
@@ -2736,10 +2951,12 @@ export class AppStore {
       return {
         id: row.id, name: row.name, version: row.version, platform: row.platform,
         connection: row.connection, signal: row.signal, connectionReason: row.connectionReason,
-        relayRegion: row.relayRegion, relayOrigin: row.relayOrigin, relayPreference: row.relayPreference,
-        latencyMs: row.latencyMs, addresses: row.addresses, activeSessions: row.activeSessions,
-        needsYouCount: row.needsYouCount, terminalAllowed: row.terminalAllowed,
-        pushSupported: row.pushSupported, cloudEnabled: enabled,
+        relayRegion: row.relayRegion, relayOrigin: row.relayOrigin, relayIsOwn: row.relayIsOwn,
+        relayPreference: row.relayPreference, latencyMs: row.latencyMs, addresses: row.addresses,
+        activeSessions: row.activeSessions, needsYouCount: row.needsYouCount,
+        cpuPercent: row.cpuPercent, memoryPercent: row.memoryPercent,
+        terminalAllowed: row.terminalAllowed, pushSupported: row.pushSupported,
+        loadSupported: row.loadSupported, cloudEnabled: enabled,
         pairedAt: row.pairedAt, restoredAt: row.restoredAt,
       };
     });
@@ -4443,6 +4660,32 @@ export class AppStore {
     if (target !== undefined) await this.callSessionRequest(sessionId, target, target.client.wire.respond(target.id, requestId, optionId, note));
   }
 
+  /** Sends a permission response and returns the failure reason when the host rejects or is offline. */
+  async resolvePermissionWithReason(
+    sessionId: string,
+    requestId: string,
+    optionId: string,
+    note?: string,
+  ): Promise<string | undefined> {
+    const target = this.target(sessionId);
+    const slash = sessionId.indexOf('/');
+    const hostId = slash > 0 ? sessionId.substring(0, slash) : '';
+    if (target === undefined || (hostId.length > 0 && !this.hostOnline(hostId))) {
+      return 'Computer is offline';
+    }
+    this.clearIssue(sessionId);
+    try {
+      await target.client.call(target.client.wire.respond(target.id, requestId, optionId, note));
+      return undefined;
+    } catch (error) {
+      const code = (error as HostCallError)?.code;
+      if (code === 'not_found') return undefined;
+      this.issue(sessionId, 'action');
+      const msg = (error as Error)?.message;
+      return msg !== undefined && msg.length > 0 ? msg : 'Request failed';
+    }
+  }
+
   async submitQuestion(sessionId: string, requestId: string, answers: QuestionAnswer[]): Promise<void> {
     const target = this.target(sessionId);
     if (target !== undefined) await this.callSessionRequest(sessionId, target, target.client.wire.answer(target.id, requestId, answers));
@@ -5504,12 +5747,15 @@ export class AppStore {
               needsYouCount: h.needsYouCount,
               pairedAt: h.pairedAt,
               restoredAt: h.restoredAt,
+              cpuPercent: h.cpuPercent,
+              memoryPercent: h.memoryPercent,
               terminalAllowed: allowedVal,
               pushSupported: h.pushSupported,
               loadSupported: h.loadSupported,
               cloudEnabled: h.cloudEnabled,
               relayPreference: h.relayPreference,
               relayOrigin: h.relayOrigin,
+              relayIsOwn: h.relayIsOwn,
               relayRegion: h.relayRegion,
             };
           });
@@ -5691,6 +5937,10 @@ export class AppStore {
     if (res.allAgents !== undefined) {
       this.allAgentsByHost = recordSet(this.allAgentsByHost, hostId, res.allAgents);
     }
+    if (res.richAgents !== undefined) {
+      this.hostRichAgentsByHost = recordSet(this.hostRichAgentsByHost, hostId, res.richAgents);
+      this.hostAdminRevision++;
+    }
     return agents;
   }
 
@@ -5704,6 +5954,10 @@ export class AppStore {
       }
       if (this.clients.get(hostId) === client && res.allAgents !== undefined) {
         this.allAgentsByHost = recordSet(this.allAgentsByHost, hostId, res.allAgents);
+      }
+      if (this.clients.get(hostId) === client && res.richAgents !== undefined) {
+        this.hostRichAgentsByHost = recordSet(this.hostRichAgentsByHost, hostId, res.richAgents);
+        this.hostAdminRevision++;
       }
     } catch { /* ignore */ }
   }
@@ -6323,8 +6577,11 @@ export class AppStore {
     this.pairing = { active: false, kind: 'link', step: 'input', verificationCode: '', errorMessage: '', failure: '' };
   }
 
-  /** Quick-connect to a computer the account lists, through the official relay: the discovery
-   * handshake runs, the sheet shows the shared code, and the owner's approval adds the host. */
+  /**
+   * 通过官方账号或自建中继免账号发现快速配对在线电脑：
+   * - 自建中继来源走无 token 拨号（免账号时 `account: undefined`），绝不调用官方 token 或区域统计；
+   * - 官方来源保持原有官方中继拨号逻辑。
+   */
   async pairWithComputer(computer: AccountComputer): Promise<void> {
     if (computer.state.kind !== 'connect') {
       return;
@@ -6332,21 +6589,33 @@ export class AppStore {
     this.closePairingSheet();
     const generation = this.pairingGeneration;
     const target: AccountHost = computer.state.host;
+    const isOwn: boolean = isOwnRelayDiscoveredHost(target);
+    const ownRelayLabel: string = isOwn
+      ? ownRelayDisplayName(target.ownRelayOrigin ?? target.relays[0] ?? '')
+      : '';
     this.pairing = {
       active: true, kind: 'account', step: 'connecting', verificationCode: '',
-      targetPlatform: target.platform, errorMessage: '', failure: '',
+      targetPlatform: target.platform, isOwnRelay: isOwn, ownRelayLabel,
+      errorMessage: '', failure: '',
     };
     let pairing: AccountPairing;
     try {
       const key = await deviceKey();
       if (generation !== this.pairingGeneration) return;
       const model = deviceInfo.marketName || deviceInfo.productModel || 'HarmonyOS';
+      const signedInAccountId: string | undefined = accountSession.state.status === 'signedIn'
+        ? accountSession.state.reading?.account.id
+        : undefined;
       pairing = new AccountPairing(target, key, () => buildHarmonyHello(
         getAppVersionName(), deviceInfo.osFullName || 'HarmonyOS',
         { name: this.chosenDeviceName || model, model },
-        accountSession.state.reading?.account.id,
+        signedInAccountId,
       ), async () => {
         const dialer = new HarmonyTransportDialer();
+        if (isOwn) {
+          // 自建中继发现：严格无 token 拨号，不读取官方 pin/token，不上报官方区域测速统计。
+          return dialOwnRelayHost(target, dialer);
+        }
         dialer.pinOf = (origin: string): string | null => relayRegions.officialPinOf(origin);
         return dialAccountHost(target, dialer, {
           getRelayToken: async (refused: string): Promise<string | null> =>
@@ -6361,13 +6630,14 @@ export class AppStore {
         if (this.pendingAccountPair !== pairing) {
           return;
         }
-        this.accountPairingStep(pairing, step, key.privateKey, generation, target.platform);
+        this.accountPairingStep(pairing, step, key.privateKey, generation, target.platform, isOwn, ownRelayLabel);
       });
     } catch {
       if (generation !== this.pairingGeneration) return;
       this.pairing = {
         active: true, kind: 'account', step: 'error', verificationCode: '',
-        targetPlatform: target.platform, errorMessage: '', failure: 'unreachable',
+        targetPlatform: target.platform, isOwnRelay: isOwn, ownRelayLabel,
+        errorMessage: '', failure: 'unreachable',
       };
       return;
     }
@@ -6376,18 +6646,19 @@ export class AppStore {
   }
 
   private accountPairingStep(pairing: AccountPairing, step: AccountPairingStep,
-    privateKey: Uint8Array, generation: number, targetPlatform: string): void {
+    privateKey: Uint8Array, generation: number, targetPlatform: string,
+    isOwnRelay: boolean, ownRelayLabel: string): void {
     switch (step.kind) {
       case 'connecting':
         this.pairing = {
           active: true, kind: 'account', step: 'connecting', verificationCode: '',
-          targetPlatform, errorMessage: '', failure: '',
+          targetPlatform, isOwnRelay, ownRelayLabel, errorMessage: '', failure: '',
         };
         break;
       case 'compare':
         this.pairing = {
           active: true, kind: 'account', step: 'verifying', verificationCode: step.code,
-          targetPlatform, errorMessage: '', failure: '', matched: step.matched,
+          targetPlatform, isOwnRelay, ownRelayLabel, errorMessage: '', failure: '', matched: step.matched,
         };
         break;
       case 'failed':
@@ -6396,7 +6667,7 @@ export class AppStore {
         }
         this.pairing = {
           active: true, kind: 'account', step: 'error', verificationCode: '',
-          targetPlatform, errorMessage: '', failure: step.failure,
+          targetPlatform, isOwnRelay, ownRelayLabel, errorMessage: '', failure: step.failure,
         };
         break;
       case 'added':
@@ -6431,12 +6702,9 @@ export class AppStore {
     void this.refreshDevices();
   }
 
-  /** The computers of the account, refreshed with this device's paired hosts for the merge. */
-  async refreshDevices(): Promise<void> {
+  private knownHostRefs(): KnownHostRef[] {
     const known: KnownHostRef[] = [];
-    const relays: HostRelay[] = [];
     for (const host of this.savedHosts.values()) {
-      if (host.relay !== undefined) relays.push(host.relay);
       const ref: KnownHostRef = {
         id: host.id, publicKey: host.hostKey, name: host.name, platform: host.platform,
       };
@@ -6445,11 +6713,44 @@ export class AppStore {
       }
       known.push(ref);
     }
+    return known;
+  }
+
+  /** 同时刷新官方账号发现与免账号自建中继发现列表（仅将官方发现结果用于离线官方中继自愈）。 */
+  async refreshDevices(): Promise<void> {
+    const known = this.knownHostRefs();
+    const relays: HostRelay[] = [];
+    for (const host of this.savedHosts.values()) {
+      if (host.relay !== undefined) relays.push(host.relay);
+    }
     void relayRegions.registerOwnRelays(relays);
-    const listed = await refreshAccountComputers(known);
+    const officialTask = refreshAccountComputers(known);
+    const ownTask = refreshOwnRelayComputers(known);
+    const listed = await officialTask;
     if (Array.isArray(listed) && listed.length > 0) {
       this.healOfflineHostsFromDiscovery(listed);
     }
+    await ownTask;
+  }
+
+  /** 单独免账号刷新自建中继发现列表。 */
+  async refreshOwnRelayDevices(): Promise<void> {
+    await refreshOwnRelayComputers(this.knownHostRefs());
+  }
+
+  /** 保存自建中继发现链接（访问密钥加密存入 AssetStore）并立即刷新发现列表。 */
+  async saveOwnRelayDiscoveryLink(rawLink: string): Promise<SaveOwnRelayDiscoveryResult> {
+    const result = await ownRelayDiscoveryStore.saveLink(rawLink);
+    if (result.ok) {
+      void this.refreshOwnRelayDevices();
+    }
+    return result;
+  }
+
+  /** 清除自建中继发现配置与 AssetStore 中的访问密钥，并重置发现状态。 */
+  async clearOwnRelayDiscoveryLink(): Promise<void> {
+    await ownRelayDiscoveryStore.clearLink();
+    await this.refreshOwnRelayDevices();
   }
 
   /**
@@ -6464,6 +6765,10 @@ export class AppStore {
     let healedAnyRelay = false;
     for (let i = 0; i < listed.length; i++) {
       const discovered = listed[i];
+      // 双重防御：严禁把自建中继发现结果传入官方自愈路径。
+      if (isOwnRelayDiscoveredHost(discovered)) {
+        continue;
+      }
       let matched: PairedHost | undefined = undefined;
       for (const candidate of this.savedHosts.values()) {
         if (candidate.hostKey === discovered.publicKey) {
@@ -6490,7 +6795,7 @@ export class AppStore {
       const link = this.connections.get(matched.id);
       if (link !== undefined) {
         if (healed.changed && healed.host.relay !== undefined) {
-          link.updateHostRelay(healed.host.relay, healed.host.lastRelay);
+          link.updateHostRelay(healed.host.relay, healed.host.lastRelay, healed.host.lastRelayOwn);
         } else if (summary === undefined || summary.signal === 'offline' || summary.signal === 'unreachable') {
           link.retry();
         }
@@ -6541,12 +6846,16 @@ export class AppStore {
   private applyRemoteStatusRaw(hostId: string, raw: Object | null | undefined): void {
     const lang = this.relayLanguage();
     const isZh = lang.startsWith('zh');
+    const knownRows: RelayRegionRow[] = typeof relayRegions.knownRegionRows === 'function'
+      ? relayRegions.knownRegionRows()
+      : [];
     const parsed = parseRemoteStatus(
       raw,
       this.deviceIdForHost(hostId),
       lang,
       isZh ? '主中继' : 'Main relay',
       isZh ? '官方中继' : 'Official relay',
+      knownRows,
     );
     if (parsed !== null) {
       this.remoteAccessStatusByHost = recordSet(this.remoteAccessStatusByHost, hostId, parsed);
@@ -6657,6 +6966,9 @@ export class AppStore {
     if (host.lastRelay !== undefined) {
       updated.lastRelay = host.lastRelay;
     }
+    if (host.lastRelayOwn !== undefined) {
+      updated.lastRelayOwn = host.lastRelayOwn;
+    }
     if (stored !== undefined) {
       updated.relayPreference = stored;
     }
@@ -6714,6 +7026,8 @@ export class AppStore {
       connection, signal, connectionReason: reason, latencyMs: null, addresses: host.addresses.map((address) => address.host),
       activeSessions: 0, needsYouCount: 0, pairedAt: previous?.pairedAt ?? Date.now(),
       restoredAt: signal === 'connected' && previous?.signal === 'reconnecting' ? Date.now() : previous?.restoredAt,
+      cpuPercent: previous?.cpuPercent,
+      memoryPercent: previous?.memoryPercent,
       terminalAllowed: link?.terminalAllowed === true,
       pushSupported: link?.pushSupported === true,
       loadSupported: link?.loadSupported === true,
@@ -6722,10 +7036,14 @@ export class AppStore {
     };
     if (connection === 'relay' && host.lastRelay !== undefined) {
       summary.relayOrigin = host.lastRelay;
-      const region = relayRegions.regionName(host.lastRelay, this.relayLanguage());
-      const cleanRegion = region !== null ? sanitizeOfficialRegionLabel(region, '') : '';
-      if (cleanRegion.length > 0) {
-        summary.relayRegion = cleanRegion;
+      const isOwn = this.resolveHostRelayIsOwn(host, host.lastRelay);
+      summary.relayIsOwn = isOwn;
+      if (!isOwn) {
+        const region = relayRegions.regionName(host.lastRelay, this.relayLanguage());
+        const cleanRegion = region !== null ? sanitizeOfficialRegionLabel(region, '') : '';
+        if (cleanRegion.length > 0) {
+          summary.relayRegion = cleanRegion;
+        }
       }
       if (typeof relayRegions.rttForOrigin === 'function') {
         summary.latencyMs = relayRegions.rttForOrigin(host.lastRelay);
@@ -6768,10 +7086,42 @@ export class AppStore {
         if (this.usageFeed?.receive(id, value)) return;
         this.usageLimitsFeed?.receive(id, value);
         if (value['type'] === 'relay.own') {
-          const relayHostId = this.savedHosts.get(id)?.relay?.id;
+          const savedHost = this.savedHosts.get(id);
+          const parsedOwn = parseRelayOwnMessage(value);
+          if (savedHost !== undefined && savedHost.relay !== undefined && parsedOwn !== null) {
+            const nextRelay: HostRelay = { id: savedHost.relay.id, urls: savedHost.relay.urls.slice() };
+            if (savedHost.relay.pin !== undefined) {
+              nextRelay.pin = savedHost.relay.pin;
+            }
+            if (parsedOwn.own !== null) {
+              nextRelay.own = parsedOwn.own.pin !== null
+                ? { url: parsedOwn.own.url, pin: parsedOwn.own.pin }
+                : { url: parsedOwn.own.url };
+            }
+            const updatedHost: PairedHost = {
+              id: savedHost.id,
+              hostKey: savedHost.hostKey,
+              name: savedHost.name,
+              platform: savedHost.platform,
+              version: savedHost.version,
+              route: savedHost.route,
+              addresses: savedHost.addresses,
+              relay: nextRelay,
+              account: savedHost.account,
+              lastRelay: savedHost.lastRelay,
+              lastRelayOwn: savedHost.lastRelayOwn,
+              relayPreference: savedHost.relayPreference,
+            };
+            this.savedHosts.set(id, updatedHost);
+            this.refreshHostRelayLabels();
+            this.hostAdminRevision++;
+          }
+          const relayHostId = savedHost?.relay?.id;
           if (relayHostId !== undefined) {
             void relayRegions.adoptHostOwn(relayHostId, value).then((): void => {
               if (this.connections.get(id) === link) {
+                this.refreshHostRelayLabels();
+                this.hostAdminRevision++;
                 link.relayRegionsChanged();
               }
             });
@@ -6783,6 +7133,8 @@ export class AppStore {
           if (relayHostId !== undefined) {
             void relayRegions.adoptHostRegions(relayHostId, value).then((): void => {
               if (this.connections.get(id) === link) {
+                this.refreshHostRelayLabels();
+                this.hostAdminRevision++;
                 link.relayRegionsChanged();
                 void this.syncRelayPrefer(id);
               }
@@ -6863,8 +7215,8 @@ export class AppStore {
         return accountSession.state.status === 'signedIn'
           ? relayRegions.resolveEndpoints(relay) : own === null ? [] : [own.url];
       },
-      onRelayDrain: (origin: string): void => {
-        relayRegions.noteDrain(origin);
+      onRelayDrain: (origin: string, official?: boolean): void => {
+        relayRegions.noteDrain(origin, official ?? true);
         if (this.connections.get(id) === link) link.relayDrained(origin);
       },
     }, callbacks);
@@ -7410,6 +7762,7 @@ export class AppStore {
         relay: saved.relay,
         account: saved.account,
         lastRelay: saved.lastRelay,
+        lastRelayOwn: saved.lastRelayOwn,
         relayPreference: saved.relayPreference,
       };
       this.savedHosts.set(hostId, updated);
@@ -8008,10 +8361,11 @@ export class AppStore {
     await this.refreshHostAgents(hostId).catch((): void => {});
   }
 
-  async renameHostAgent(hostId: string, agentId: string, name: string | null): Promise<void> {
+  async renameHostAgent(hostId: string, agentId: string, name: string): Promise<void> {
     const client = this.requireHostClient(hostId);
     await client.call(client.wire.renameAgent(agentId, name));
     await this.refreshHostAgents(hostId).catch((): void => {});
+    this.usageLimitsFeed?.ensureHostAgents(hostId);
   }
 
   async setHostAgentBinary(hostId: string, agentId: string, binary: string | null): Promise<void> {
@@ -8840,5 +9194,343 @@ export class AppStore {
 
   async disconnectMcp(hostId: string, serverId: string): Promise<void> {
     await this.requestHost(hostId, 'market.disconnect', buildMcpServerIdParams(serverId));
+  }
+
+  // MARK: - Marketplace Discovery, Install, Manage & Publish RPCs
+
+  async fetchCommunityListing(hostId: string, listingId: string): Promise<CommunityListingDetail | null> {
+    const raw = await this.requestHost(hostId, 'market.communityListing', buildListingIdParams(listingId));
+    return parseCommunityListingDetail(raw);
+  }
+
+  async fetchCommunityWorkflow(hostId: string, listingId: string): Promise<CommunityWorkflowDetail | null> {
+    const raw = await this.requestHost(hostId, 'market.communityWorkflow', buildListingIdParams(listingId));
+    return parseCommunityWorkflowDetail(raw);
+  }
+
+  async addCommunityWorkflow(hostId: string, listingId: string, approve: boolean = true): Promise<Object | null> {
+    const res = await this.requestHost(
+      hostId,
+      'market.addCommunityWorkflow',
+      buildAddCommunityWorkflowParams(listingId, approve),
+    );
+    void this.refreshWorkflows(hostId);
+    return res;
+  }
+
+  async reportCommunityListing(hostId: string, listingId: string, message: string): Promise<void> {
+    await this.requestHost(hostId, 'market.reportCommunity', buildReportCommunityParams(listingId, message));
+  }
+
+  async fetchKeptMarketSkills(hostId: string): Promise<KeptMarketSkill[]> {
+    const raw = await this.requestHost(hostId, 'settings.get', null);
+    return parseKeptMarketSkillsFromSettings(raw);
+  }
+
+  async putKeptMarketSkills(hostId: string, skills: KeptMarketSkill[]): Promise<void> {
+    try {
+      await this.requestHost(hostId, 'settings.update', buildSkillEditPutParams(skills));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('skillsEdit')) throw (err instanceof Error ? err : new Error(msg));
+      const existing = await this.fetchKeptMarketSkills(hostId);
+      const merged: KeptMarketSkill[] = existing.slice();
+      for (let i = 0; i < skills.length; i++) {
+        const next = skills[i];
+        const idx = merged.findIndex((s: KeptMarketSkill): boolean => s.id === next.id);
+        if (idx >= 0) merged[idx] = next;
+        else merged.push(next);
+      }
+      await this.requestHost(hostId, 'settings.update', buildLegacySkillsFullPatchParams(merged));
+    }
+  }
+
+  async removeKeptMarketSkill(hostId: string, skillId: string): Promise<void> {
+    try {
+      await this.requestHost(hostId, 'settings.update', buildSkillEditRemoveParams([skillId]));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('skillsEdit')) throw (err instanceof Error ? err : new Error(msg));
+      const existing = await this.fetchKeptMarketSkills(hostId);
+      const filtered = existing.filter((s: KeptMarketSkill): boolean => s.id !== skillId);
+      await this.requestHost(hostId, 'settings.update', buildLegacySkillsFullPatchParams(filtered));
+    }
+  }
+
+  async installMarketSkill(
+    hostId: string,
+    sourceKind: 'catalog' | 'kettu' | 'github' | 'local',
+    sourceValue: string,
+    agents: 'all' | string[] = 'all',
+  ): Promise<KeptMarketSkill> {
+    const params = sourceKind === 'catalog'
+      ? buildAddCatalogSkillParams(sourceValue)
+      : (sourceKind === 'kettu'
+        ? buildAddCommunitySkillParams(sourceValue)
+        : (sourceKind === 'github'
+          ? buildAddGitHubSkillParams(sourceValue)
+          : buildAddLocalSkillParams(sourceValue)));
+    const raw = await this.requestHost(hostId, 'market.addSkill', params);
+    const parsed = parseKeptMarketSkill(raw);
+    if (parsed === null) {
+      throw new Error('Host returned an empty skill entry.');
+    }
+    const readySkill: KeptMarketSkill = {
+      id: parsed.id,
+      name: parsed.name,
+      description: parsed.description,
+      source: parsed.source,
+      origin: parsed.origin,
+      version: parsed.version,
+      agents,
+      on: true,
+      raw: parsed.raw,
+    };
+    await this.putKeptMarketSkills(hostId, [readySkill]);
+    return readySkill;
+  }
+
+  async fetchSkillFiles(
+    hostId: string,
+    id: string,
+    kind: 'installed' | 'builtin' | 'local' = 'installed',
+    path?: string,
+  ): Promise<ParsedSkillFiles | null> {
+    const raw = await this.requestHost(hostId, 'market.skillFiles', buildSkillFilesParams(id, kind, path));
+    return parseSkillFilesResult(raw);
+  }
+
+  async reloadKeptSkill(hostId: string, skillId: string): Promise<KeptMarketSkill | null> {
+    const raw = await this.requestHost(hostId, 'market.reloadSkill', buildListingIdParams(skillId));
+    return parseKeptMarketSkill(raw);
+  }
+
+  async importExternalSkill(
+    hostId: string,
+    path: string,
+    agents: 'all' | string[] = 'all',
+    conflict: 'check' | 'replace' | 'rename' = 'replace',
+    newName?: string,
+  ): Promise<Object | null> {
+    return this.requestHost(
+      hostId,
+      'market.importExternalSkill',
+      buildImportExternalSkillParams(path, agents, conflict, newName),
+    );
+  }
+
+  async fetchSkillTerminalRows(hostId: string): Promise<Object | null> {
+    return this.requestHost(hostId, 'market.skillTerminal', null);
+  }
+
+  async setSkillTerminalSync(hostId: string, agentId: string, on: boolean): Promise<Object | null> {
+    return this.requestHost(hostId, 'market.setSkillTerminal', buildSetSkillTerminalParams(agentId, on));
+  }
+
+  async setDisabledBuiltinSkills(hostId: string, disabledNames: string[]): Promise<void> {
+    await this.requestHost(hostId, 'settings.update', buildDisabledBuiltinSkillsPatchParams(disabledNames));
+  }
+
+  async installDiscoverMcpServer(
+    hostId: string,
+    id: string,
+    title: string,
+    source: 'registry' | 'kettu' | 'manual',
+    version: string | null,
+    specRaw: Object,
+    agents: 'all' | string[],
+    secretValues: Record<string, string>,
+  ): Promise<string> {
+    const existing = await this.fetchMcpLibraryServers(hostId);
+    const existingNames: string[] = [];
+    for (let i = 0; i < existing.length; i++) {
+      if (existing[i].id !== id) existingNames.push(existing[i].name);
+    }
+    const existingSame = existing.find((s: McpLibraryServer): boolean => s.id === id);
+    const serverName = existingSame !== undefined ? existingSame.name : computeUniqueMcpServerName(id, existingNames);
+    const wireEntry = buildNewMcpServerEntry(id, serverName, title, source, version, specRaw, agents);
+    try {
+      await this.requestHost(hostId, 'settings.update', buildRawMcpEditPutParams([wireEntry]));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('marketplace.mcpEdit')) throw (err instanceof Error ? err : new Error(msg));
+      const nextRawList: Object[] = [];
+      let replaced = false;
+      for (let i = 0; i < existing.length; i++) {
+        if (existing[i].id === id) {
+          nextRawList.push(wireEntry);
+          replaced = true;
+        } else if (existing[i].raw !== undefined) {
+          nextRawList.push(existing[i].raw as Object);
+        }
+      }
+      if (!replaced) nextRawList.push(wireEntry);
+      await this.requestHost(hostId, 'settings.update', buildRawLegacyMcpFullPatchParams(nextRawList));
+    }
+    const filledKeys = Object.keys(secretValues);
+    const nonEmpty: Record<string, string | null> = {};
+    let hasNonEmpty = false;
+    for (let i = 0; i < filledKeys.length; i++) {
+      const k = filledKeys[i];
+      const v = secretValues[k].trim();
+      if (v.length > 0) {
+        nonEmpty[k] = v;
+        hasNonEmpty = true;
+      }
+    }
+    if (hasNonEmpty) {
+      await this.setMcpKeys(hostId, id, nonEmpty);
+    }
+    return serverName;
+  }
+
+  async inspectPluginSource(
+    hostId: string,
+    kind: 'kettu' | 'github' | 'local',
+    value: string,
+  ): Promise<InspectedPluginPlan | null> {
+    const params = kind === 'kettu'
+      ? buildPluginInspectCommunityParams(value)
+      : (kind === 'github' ? buildPluginInspectGitHubParams(value) : buildPluginInspectLocalParams(value));
+    const raw = await this.requestHost(hostId, 'plugins.inspect', params);
+    return parseInspectedPluginPlan(raw);
+  }
+
+  async installInspectedPlugin(hostId: string, token: string): Promise<void> {
+    await this.requestHost(hostId, 'plugins.install', buildPluginTokenParams(token));
+    void this.refreshHostPlugins(hostId);
+  }
+
+  async discardInspectedPlugin(hostId: string, token: string): Promise<void> {
+    await this.requestHost(hostId, 'plugins.discard', buildPluginTokenParams(token));
+  }
+
+  async setPluginToolAgents(hostId: string, pluginId: string, agents: 'all' | string[]): Promise<void> {
+    await this.requestHost(hostId, 'plugins.setToolAgents', buildPluginToolAgentsParams(pluginId, agents));
+    void this.refreshHostPlugins(hostId);
+  }
+
+  async reloadHostPlugin(hostId: string, pluginId: string): Promise<void> {
+    await this.requestHost(hostId, 'plugins.reload', buildPluginIdOnlyParams(pluginId));
+    void this.refreshHostPlugins(hostId);
+  }
+
+  async prepareBundle(hostId: string, listingId: string): Promise<ParsedBundlePlan | null> {
+    const raw = await this.requestHost(hostId, 'market.bundlePrepare', buildListingIdParams(listingId));
+    return parseBundlePlan(raw);
+  }
+
+  async prepareLocalBundle(hostId: string, path: string): Promise<ParsedBundlePlan | null> {
+    const raw = await this.requestHost(hostId, 'market.bundlePrepareLocal', buildPathParams(path));
+    return parseBundlePlan(raw);
+  }
+
+  async commitBundle(hostId: string, token: string, values: Record<string, string>): Promise<Object | null> {
+    return this.requestHost(hostId, 'market.bundleCommit', buildBundleCommitParams(token, values));
+  }
+
+  async cancelBundle(hostId: string, token: string): Promise<void> {
+    await this.requestHost(hostId, 'market.bundleCancel', buildPluginTokenParams(token));
+  }
+
+  async setWorkflowEnabled(hostId: string, workflowId: string, enabled: boolean): Promise<void> {
+    await this.requestHost(hostId, 'workflows.setEnabled', buildWorkflowEnabledParams(workflowId, enabled));
+    void this.refreshWorkflows(hostId);
+  }
+
+  async checkFolderForPublish(hostId: string, path: string, draftId?: string): Promise<ParsedPublishPlan | null> {
+    const raw = await this.requestHost(hostId, 'market.checkFolder', buildCheckFolderParams(path, draftId));
+    return parsePublishPlan(raw);
+  }
+
+  async publishFolderToMarket(
+    hostId: string,
+    path: string,
+    visibility: 'public' | 'private',
+    notes?: string,
+    handle?: string,
+    draftId?: string,
+  ): Promise<Object | null> {
+    return this.requestHost(
+      hostId,
+      'market.publishFolder',
+      buildPublishFolderParams(path, visibility, notes, handle, draftId),
+    );
+  }
+
+  async setPublisherHandle(hostId: string, handle: string): Promise<Object | null> {
+    return this.requestHost(hostId, 'market.setPublisher', buildSetPublisherParams(handle));
+  }
+
+  async updateMarketListing(hostId: string, listingId: string, change: ListingChangePayload): Promise<Object | null> {
+    return this.requestHost(hostId, 'market.updateListing', buildUpdateListingParams(listingId, change));
+  }
+
+  async withdrawListingVersion(hostId: string, listingId: string, version: string): Promise<Object | null> {
+    return this.requestHost(hostId, 'market.withdrawVersion', buildWithdrawVersionParams(listingId, version));
+  }
+
+  async deleteMarketListing(hostId: string, listingId: string): Promise<void> {
+    await this.requestHost(hostId, 'market.deleteListing', buildListingIdParams(listingId));
+  }
+
+  async discardMarketDraft(hostId: string, draftId: string): Promise<void> {
+    await this.requestHost(hostId, 'market.discardPublishDraft', buildListingIdParams(draftId));
+  }
+
+  async convertFolderToPlugin(hostId: string, path: string): Promise<Object | null> {
+    return this.requestHost(hostId, 'market.convertFolder', buildPathParams(path));
+  }
+
+  async convertListingToPlugin(hostId: string, listingId: string): Promise<Object | null> {
+    return this.requestHost(hostId, 'market.convertListing', buildListingIdParams(listingId));
+  }
+
+  async fetchListingVersionFiles(hostId: string, listingId: string, version: string): Promise<Object | null> {
+    return this.requestHost(hostId, 'market.versionFiles', buildVersionFilesParams(listingId, version));
+  }
+
+  async fetchParsedVersionFiles(
+    hostId: string,
+    listingId: string,
+    version: string,
+  ): Promise<ParsedVersionFile[]> {
+    const raw = await this.fetchListingVersionFiles(hostId, listingId, version);
+    return parseVersionFilesResult(raw);
+  }
+
+  async fetchBuiltinSkills(hostId: string): Promise<ParsedBuiltinSkillInfo[]> {
+    const raw = await this.requestHost(hostId, 'market.builtinSkills', null);
+    return parseBuiltinSkillsResult(raw);
+  }
+
+  async fetchParsedSkillTerminalRows(hostId: string): Promise<ParsedSkillTerminalRow[]> {
+    const raw = await this.fetchSkillTerminalRows(hostId);
+    return parseSkillTerminalRows(raw);
+  }
+
+  async toggleSkillTerminalSync(hostId: string, agentId: string, on: boolean): Promise<ParsedSkillTerminalRow[]> {
+    const raw = await this.setSkillTerminalSync(hostId, agentId, on);
+    return parseSkillTerminalRows(raw);
+  }
+
+  async checkMarketSkillUpdates(hostId: string): Promise<Record<string, ParsedSkillUpdateInfo>> {
+    const raw = await this.requestHost(hostId, 'market.checkSkillUpdates', null);
+    return parseSkillUpdatesResult(raw);
+  }
+
+  async fetchAgentOwnPlugins(hostId: string): Promise<ParsedAgentOwnPlugin[]> {
+    const raw = await this.requestHost(hostId, 'market.ownPlugins', null);
+    return parseAgentOwnPlugins(raw);
+  }
+
+  async fetchCommunityByPublisher(hostId: string, publisherHandle: string): Promise<MarketplaceDiscoverItem[]> {
+    const raw = await this.requestHost(
+      hostId,
+      'market.community',
+      buildCommunityQueryParams({ publisher: publisherHandle, refresh: true }),
+    );
+    const dir = parseMarketplaceCommunityDirectory(raw, null);
+    return dir !== null ? dir.items : [];
   }
 }

@@ -620,7 +620,7 @@ export struct HostsView {
   private hostKey(host: HostSummary): string {
     const stats = computeHostStats(this.store, host.id);
     const caps = this.store.hostRelayCapabilities(host.id);
-    return `${host.id}/${host.name}/${host.connection}/${host.signal ?? ''}/${host.connectionReason ?? ''}/${host.latencyMs ?? ''}/${host.relayOrigin ?? ''}/${host.relayRegion ?? ''}/${host.relayPreference ?? 'auto'}/${caps.hasOfficial}/${caps.hasOwn}/${host.cpuPercent ?? ''}/${host.memoryPercent ?? ''}/${stats.running}/${stats.needsYou}/${stats.projects}/${stats.totalSessions}/${this.strings.language}`;
+    return `${host.id}/${host.name}/${host.connection}/${host.signal ?? ''}/${host.connectionReason ?? ''}/${host.latencyMs ?? ''}/${host.relayOrigin ?? ''}/${host.relayRegion ?? ''}/${host.relayIsOwn === true ? 1 : 0}/${host.relayPreference ?? 'auto'}/${caps.hasOfficial}/${caps.hasOwn}/${caps.ownOrigin ?? ''}/${host.cpuPercent ?? ''}/${host.memoryPercent ?? ''}/${stats.running}/${stats.needsYou}/${stats.projects}/${stats.totalSessions}/${this.strings.language}`;
   }
 
   private routeBadgeForHost(host: HostSummary): string {

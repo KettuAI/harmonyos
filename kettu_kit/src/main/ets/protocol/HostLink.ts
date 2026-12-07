@@ -111,6 +111,10 @@ export class HostLink {
     return this.welcomed && this.connection !== null ? this.connection.welcomeFeatures : [];
   }
 
+  get isOwnRelay(): boolean {
+    return this.welcomed && this.connection?.isOwnRelay === true;
+  }
+
   /** A fire-and-forget channel message with no request lifecycle (e.g. `relay.prefer`).
    * Nothing is retransmitted across reconnects; the caller decides when to resend. */
   async sendControl(raw: string): Promise<void> {
@@ -186,25 +190,59 @@ export class HostLink {
   }
 
   /** Updates offline host relay metadata from account discovery and triggers reconnect. */
-  updateHostRelay(relay: HostRelay, lastRelay?: string): void {
+  updateHostRelay(relay: HostRelay, lastRelay?: string, lastRelayOwn?: boolean): void {
     if (this.host === null || this.welcomed) return;
     this.host.relay = relay;
     this.host.lastRelay = lastRelay;
+    this.host.lastRelayOwn = lastRelay !== undefined ? lastRelayOwn : undefined;
     this.retry();
   }
 
   relayChanged(): void {
     const host = this.host;
-    if (this.welcomed && host?.route === 'relay' && host.relay !== undefined &&
-      host.lastRelay !== undefined && !this.isRelayOriginAllowed(host.lastRelay, host.relay)) {
-      // A resumable session first tries to transfer its pending requests to an allowed path.
-      if (this.connection?.resumeCursor !== undefined) this.compareSoon();
-      else this.connection?.disconnect(new Error('Relay is no longer allowed'));
-    } else if (this.welcomed) {
-      this.compareSoon();
-    } else if (!this.welcomed) {
-      this.networkChanged(this.cellularOnly);
+    const current = this.connection;
+    const officialBlocked = this.options.isOfficialRelayAllowed !== undefined &&
+      !this.options.isOfficialRelayAllowed();
+    // Sever any disallowed standby relay immediately (e.g. official standby while on direct LAN).
+    if (this.standby !== null) {
+      const standbyOrigin = this.standby.origin ??
+        (this.standby.pathKey.startsWith('relay ') ? this.standby.pathKey.slice(6) : undefined);
+      const standbyDisallowed = (officialBlocked && !this.standby.isOwnRelay) ||
+        host?.relay === undefined ||
+        (standbyOrigin !== undefined && !this.isRelayOriginAllowed(standbyOrigin, host.relay));
+      if (standbyDisallowed) {
+        const standby = this.standby;
+        this.standby = null;
+        standby.disconnect();
+      }
     }
+    if (!this.welcomed) {
+      this.networkChanged(this.cellularOnly);
+      return;
+    }
+    const currentIsRelay = host?.route === 'relay' || current?.pathKey.startsWith('relay ') === true;
+    if (currentIsRelay && current !== null) {
+      const currentOrigin = current.origin ?? host?.lastRelay;
+      const isOfficialConnection = !current.isOwnRelay;
+      const disallowed = (officialBlocked && isOfficialConnection) ||
+        host?.relay === undefined ||
+        (currentOrigin !== undefined && !this.isRelayOriginAllowed(currentOrigin, host.relay));
+      if (disallowed) {
+        // Immediately sever a disallowed official relay (sign-out or official relay switch off)
+        // while preserving direct LAN and owner-hosted relay connections.
+        if (officialBlocked && isOfficialConnection) {
+          current.disconnect(new Error('Official relay disabled'));
+          return;
+        }
+        if (current.resumeCursor !== undefined) {
+          this.compareSoon();
+        } else {
+          current.disconnect(new Error('Relay is no longer allowed'));
+        }
+        return;
+      }
+    }
+    this.compareSoon();
   }
 
   private hasOfficialRelay(host: PairedHost): boolean {
@@ -279,6 +317,9 @@ export class HostLink {
     const own = ownRelayEndpoint(relay, RELAY_URL);
     if (own !== null && origin === own.url) {
       return true;
+    }
+    if (isOwnRelay(relay, RELAY_URL)) {
+      return false;
     }
     if (this.options.isOfficialRelayAllowed !== undefined) {
       return this.options.isOfficialRelayAllowed();
@@ -511,9 +552,12 @@ export class HostLink {
     const directRoutes = current.routes(host, this.cellularOnly)
       .filter((route: HostRoute): boolean => route.kind === 'direct');
     const currentIsRelay = current.pathKey.startsWith('relay ');
-    const currentOrigin = currentIsRelay ? current.pathKey.slice(6) : undefined;
+    const currentOrigin = current.origin ?? (currentIsRelay ? current.pathKey.slice(6) : undefined);
+    const officialBlocked = this.options.isOfficialRelayAllowed !== undefined &&
+      !this.options.isOfficialRelayAllowed();
     const allowed = currentIsRelay
-      ? (host.relay !== undefined && currentOrigin !== undefined && this.isRelayOriginAllowed(currentOrigin, host.relay))
+      ? (!(officialBlocked && !current.isOwnRelay) && host.relay !== undefined &&
+        currentOrigin !== undefined && this.isRelayOriginAllowed(currentOrigin, host.relay))
       : directRoutes.some((route: HostRoute): boolean => route.key === current.pathKey);
     const failing = draining || !allowed;
     const own = host.relay !== undefined ? ownRelayEndpoint(host.relay, RELAY_URL) : null;
@@ -794,12 +838,19 @@ export class HostLink {
       const relay = parseHostRelay(message.relay);
       if (message.relay !== null && relay === null) return;
       host.relay = relay ?? undefined;
-      host.lastRelay = undefined;
+      // Preserve the active relay origin and ownership while this connection remains live.
+      const liveOrigin = this.connection.origin;
+      host.lastRelay = liveOrigin;
+      host.lastRelayOwn = liveOrigin !== undefined ? this.connection.isOwnRelay : undefined;
       compareDelay = 0;
     } else if (message.type === 'relay.own' && host.relay !== undefined) {
       const update = parseRelayOwnMessage(message);
       if (update === null) return;
       host.relay.own = update.own === null ? undefined : { url: update.own.url, pin: update.own.pin ?? undefined };
+      if (this.connection.origin !== undefined) {
+        host.lastRelay = this.connection.origin;
+        host.lastRelayOwn = this.connection.isOwnRelay;
+      }
       // AppStore adopts hostOwn RTTs and notifies relayRegionsChanged() once timed; also schedule 3s compare on relay.
       compareDelay = host.route === 'relay' ? 3000 : null;
     } else if (message.type === 'host.renamed') {

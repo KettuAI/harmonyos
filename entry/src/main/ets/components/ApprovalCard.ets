@@ -1,8 +1,8 @@
 // Inline tool permission approval card and collapsed AnsweredLine,
 // ported from Kettu for iOS RequestCards.swift.
 
-import { isRiskyPermission, parseMarkdown, permissionAllows, permissionSubject } from '@kettu/kit';
-import type { DiffFile, PermissionOption, PermissionRequest } from '@kettu/kit';
+import { isDestructivePermission, parseMarkdown, permissionAllows, permissionRiskOf, permissionSubject } from '@kettu/kit';
+import type { DiffFile, PermissionOption, PermissionRequest, PermissionRisk } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { requestStrings } from '../theme/RequestStrings';
@@ -78,8 +78,20 @@ export struct ApprovalCard {
     return permissionSubject(this.request, this.folder);
   }
 
-  private isRisky(): boolean {
-    return isRiskyPermission(this.request.toolKind, this.request.command ?? this.request.rawInput);
+  private riskLevel(): PermissionRisk {
+    return permissionRiskOf(this.request);
+  }
+
+  private isDestructive(): boolean {
+    return isDestructivePermission(this.request);
+  }
+
+  private riskBadgeText(): string {
+    const risk = this.riskLevel();
+    const s = requestStrings(this.strings.language);
+    if (risk === 'destructive') return s.destructive;
+    if (risk === 'risky') return s.risky;
+    return '';
   }
 
   private allDiffs(): DiffFile[] {
@@ -100,9 +112,12 @@ export struct ApprovalCard {
   }
 
   private orderedInlineOptions(): PermissionOption[] {
-    const opts = this.request.options;
+    const destructive = this.isDestructive();
+    const opts = destructive
+      ? this.request.options.filter((o: PermissionOption): boolean => o.kind !== 'allow_always')
+      : this.request.options;
     const deny = opts.find((o: PermissionOption): boolean => !permissionAllows(o.kind));
-    const always = opts.find((o: PermissionOption): boolean => o.kind === 'allow_always');
+    const always = destructive ? undefined : opts.find((o: PermissionOption): boolean => o.kind === 'allow_always');
     const once = opts.find((o: PermissionOption): boolean => o.kind === 'allow_once');
     const out: PermissionOption[] = [];
     const seen = new Set<string>();
@@ -120,6 +135,10 @@ export struct ApprovalCard {
     add(always);
     add(once);
     return out;
+  }
+
+  private isDestructiveAllowOnce(option: PermissionOption): boolean {
+    return this.isDestructive() && option.kind === 'allow_once';
   }
 
   private optionLabel(opt: PermissionOption): string {
@@ -293,7 +312,7 @@ export struct ApprovalCard {
             agentId: this.agentId,
             agentName: this.agentName,
             title: this.headingText(),
-            badgeText: this.isRisky() ? requestStrings(this.strings.language).risky : '',
+            badgeText: this.riskBadgeText(),
             badgeDanger: true,
             palette: this.palette,
             textSizeIndex: this.textSizeIndex,
@@ -353,7 +372,14 @@ export struct ApprovalCard {
             .border({ width: 0.5, color: this.palette.line });
           }
 
-          if (this.request.description !== undefined && this.request.description.length > 0 &&
+          if (this.request.reason !== undefined && this.request.reason.length > 0 &&
+            this.request.reason !== this.subjectText()) {
+            RequestReasonBar({
+              reason: this.request.reason,
+              palette: this.palette,
+              textSizeIndex: this.textSizeIndex,
+            });
+          } else if (this.request.description !== undefined && this.request.description.length > 0 &&
             this.request.description !== this.subjectText()) {
             RequestReasonBar({
               reason: this.request.description,
@@ -388,30 +414,53 @@ export struct ApprovalCard {
             }
             Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
               ForEach(this.orderedInlineOptions(), (option: PermissionOption) => {
-                Button(this.optionLabel(option))
-                  .fontSize(scaledFont(13.5, this.textSizeIndex))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(
-                    option.tone === 'primary'
-                      ? this.palette.primaryInk
-                      : option.tone === 'danger'
-                        ? this.palette.danger
-                        : this.palette.ink
-                  )
-                  .backgroundColor(
-                    option.tone === 'primary'
-                      ? this.palette.primaryBg
-                      : option.tone === 'danger'
-                        ? this.palette.dangerTint
-                        : this.palette.subtle
-                  )
-                  .borderRadius(10)
-                  .height(36)
-                  .enabled(this.online && !this.submitting)
-                  .padding({ left: 13, right: 13 })
-                  .margin({ right: 8, bottom: 6 })
-                  .onClick((): void => { void this.respond(option); });
-              }, (option: PermissionOption): string => option.optionId);
+                if (this.isDestructiveAllowOnce(option)) {
+                  Button(this.optionLabel(option))
+                    .fontSize(scaledFont(13.5, this.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.danger)
+                    .backgroundColor(this.palette.card)
+                    .border({ width: 0.5, color: this.palette.line })
+                    .stateStyles({
+                      normal: {
+                        .backgroundColor(this.palette.card)
+                      },
+                      pressed: {
+                        .backgroundColor(this.palette.dangerTint)
+                      },
+                    })
+                    .borderRadius(10)
+                    .height(36)
+                    .enabled(this.online && !this.submitting)
+                    .padding({ left: 13, right: 13 })
+                    .margin({ right: 8, bottom: 6 })
+                    .onClick((): void => { void this.respond(option); });
+                } else {
+                  Button(this.optionLabel(option))
+                    .fontSize(scaledFont(13.5, this.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(
+                      option.tone === 'primary'
+                        ? this.palette.primaryInk
+                        : option.tone === 'danger'
+                          ? this.palette.danger
+                          : this.palette.ink
+                    )
+                    .backgroundColor(
+                      option.tone === 'primary'
+                        ? this.palette.primaryBg
+                        : option.tone === 'danger'
+                          ? this.palette.dangerTint
+                          : this.palette.subtle
+                    )
+                    .borderRadius(10)
+                    .height(36)
+                    .enabled(this.online && !this.submitting)
+                    .padding({ left: 13, right: 13 })
+                    .margin({ right: 8, bottom: 6 })
+                    .onClick((): void => { void this.respond(option); });
+                }
+              }, (option: PermissionOption): string => `${option.optionId}:${this.isDestructive() ? 1 : 0}`);
             }
             .width('100%');
           }

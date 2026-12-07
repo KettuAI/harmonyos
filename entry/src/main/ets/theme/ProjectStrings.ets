@@ -497,7 +497,7 @@ const ZH_PROJECT_STRINGS: ProjectStrings = {
   addComputer: '添加电脑',
   manageComputers: '管理电脑',
 
-  needsYouTitle: '需要你',
+  needsYouTitle: '等你处理',
   needYouCount: '{n} 项需要你',
   readingRequest: '正在读取请求…',
   waitingForYou: '等待你处理',

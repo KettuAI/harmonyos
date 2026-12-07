@@ -652,6 +652,16 @@ test('pure-official region picker excludes own relays, never leaks hostnames/IPs
   assert.match(page, /OfficialRegionPickerSheet/);
   assert.match(page, /ForEach\(this\.officialRegionRows\(\)/);
   assert.doesNotMatch(page, /sortedOwnRows/, 'Global official picker must never mix own relays');
+
+  // Official region picker sheet must constrain Scroll viewport height and disable colliding system close button
+  // so long region lists scroll smoothly without springing back or overlapping header actions.
+  assert.match(page, /detents:\s*\[SheetSize\.MEDIUM,\s*SheetSize\.LARGE\]/);
+  assert.match(page, /showClose:\s*false/);
+  assert.match(page, /scrollSizeMode:\s*ScrollSizeMode\.CONTINUOUS/);
+  const sheetBlock = page.match(/private OfficialRegionPickerSheet\(\)\s*\{[\s\S]*?\n  \}/);
+  assert.ok(sheetBlock, 'OfficialRegionPickerSheet builder exists');
+  assert.match(sheetBlock[0], /\.layoutWeight\(1\)/, 'OfficialRegionPickerSheet Scroll must use layoutWeight(1)');
+  assert.match(sheetBlock[0], /\.height\('100%'\)/, 'OfficialRegionPickerSheet root container must fill sheet height');
 });
 
 test('host association uses the protocol id once and reads the latest registration after lookup', async () => {
@@ -1202,4 +1212,138 @@ test('/v1/regions refresh falls back to cached active regional mirrors (includin
     ['https://47.77.214.75:34945', 'pin-bj'],
     [main, undefined],
   ]);
+});
+
+test('adoptHostRegions remembers full verified forwarded list, persists forwardedSigned, and survives restart with higher serial', async () => {
+  const f = setup();
+  const localHk = region('hk', { name: 'Hong Kong Old', names: { 'zh-CN': '旧香港' } });
+  const localPin = region('local-ip', { origin: 'https://203.0.113.40:34945', pin: 'local-old-pin', name: 'Local Old' });
+  f.answer = f.signed(1, [localHk, localPin, region('primary', { origin: main })]);
+  await f.start();
+
+  // Peer forwards serial 5 containing an updated name for hk AND a bare-IP node not present in message.regions.
+  const peerHk = region('hk', { name: 'Hong Kong', names: { 'zh-CN': '香港' } });
+  const peerIp = region('cn-sh', {
+    origin: 'https://47.77.214.74:34945',
+    pin: 'peer-sh-pin',
+    name: 'Shanghai',
+    names: { 'zh-CN': '上海' },
+  });
+  const peerExtraIp = region('cn-bj', {
+    origin: 'https://47.77.214.75:34945',
+    pin: 'peer-bj-pin',
+    name: 'Beijing',
+    names: { 'zh-CN': '北京' },
+  });
+  const forwarded = f.signed(5, [peerHk, peerIp, peerExtraIp]);
+  // message.regions only contains cn-sh, NOT cn-bj or hk.
+  await f.store.adoptHostRegions('host-a', f.message(forwarded, [{ id: 'cn-sh', rtt: 12 }]));
+
+  // Full forwarded list is remembered: cn-bj is known with pin and localized name even outside message.regions.
+  assert.equal(f.store.officialPinOf(peerIp.origin), 'peer-sh-pin');
+  assert.equal(f.store.officialPinOf(peerExtraIp.origin), 'peer-bj-pin');
+  assert.equal(f.store.regionName(peerExtraIp.origin, 'zh-cn'), '北京');
+  // Higher-serial forwarded name overrides older local serial 1 name in both regionName and published rows.
+  assert.equal(f.store.regionName(localHk.origin, 'zh-cn'), '香港');
+  assert.equal(f.snapshot().rows.find(r => r.origin === localHk.origin).name, 'Hong Kong');
+  assert.equal(f.snapshot().rows.find(r => r.origin === localHk.origin).names['zh-CN'], '香港');
+  // Anti-rollback invariant: serial 1 local pin is suspended once serial floor rises to 5.
+  assert.equal(f.store.officialPinOf(localPin.origin), null);
+
+  // Cache persisted both local signed list and forwardedSigned, with stale etag cleared.
+  const persistedText = f.files.get('/cache/relay-regions.json');
+  const parsedCache = kit.parseRegionCache(persistedText);
+  assert.equal(parsedCache.serial, 5);
+  assert.equal(parsedCache.etag, null);
+  assert.equal(parsedCache.signed.payload, f.answer.payload);
+  assert.equal(parsedCache.forwardedSigned.length, 1);
+  assert.equal(parsedCache.forwardedSigned[0].payload, forwarded.payload);
+
+  // Restart with persisted cache: does NOT self-destruct; re-verifies signed & forwardedSigned, keeps pin & names,
+  // enforces anti-rollback on serial 1 pin, and fetches without stale If-None-Match.
+  const f2 = setup();
+  f2.lists = new Map(f.lists);
+  f2.files.set('/cache/relay-regions.json', persistedText);
+  f2.answer = f2.signed(5, [peerHk, region('primary', { origin: main })]);
+  await f2.initialize();
+  assert.equal(f2.snapshot().loaded, true);
+  assert.equal(f2.store.officialPinOf(peerIp.origin), 'peer-sh-pin');
+  assert.equal(f2.store.officialPinOf(peerExtraIp.origin), 'peer-bj-pin');
+  assert.equal(f2.store.officialPinOf(localPin.origin), null);
+  assert.equal(f2.store.regionName(peerExtraIp.origin, 'zh-cn'), '北京');
+  assert.equal(f2.store.regionName(localHk.origin, 'zh-cn'), '香港');
+  assert.equal(f2.snapshot().rows.find(r => r.origin === localHk.origin).name, 'Hong Kong');
+
+  // Same-serial geographically truncated local refresh preserves same-serial forwarded bare-IP nodes and pins.
+  f2.account.state.status = 'signedIn';
+  await f2.store.refreshList();
+  assert.equal(f2.listRequests()[0].options.header['If-None-Match'], undefined);
+  assert.equal(f2.store.officialPinOf(peerIp.origin), 'peer-sh-pin');
+  assert.equal(f2.store.officialPinOf(peerExtraIp.origin), 'peer-bj-pin');
+  assert.equal(f2.store.regionName(peerExtraIp.origin, 'zh-cn'), '北京');
+
+  // A strictly newer serial local refresh revokes older serial 5 forwarded pins while keeping historical display names.
+  f2.answer = f2.signed(6, [peerHk, region('primary', { origin: main })]);
+  f2.etag = '"v6"';
+  await f2.store.refreshList();
+  assert.equal(f2.store.officialPinOf(peerIp.origin), null);
+  assert.equal(f2.store.officialPinOf(peerExtraIp.origin), null);
+  assert.equal(f2.store.regionName(peerExtraIp.origin, 'zh-cn'), '北京');
+});
+
+test('own-relay noteDrain deprioritizes locally without triggering official list refresh', async () => {
+  const f = setup();
+  await f.start();
+  const own = { url: 'https://own.example:7443' };
+  const relay = { id: 'host', urls: [main], own };
+  await f.store.registerOwnRelays([relay]);
+  const before = f.listRequests().length;
+  f.now += kit.REGION_TIMING.retryGap + 1000;
+  f.store.noteDrain(own.url, false);
+  await turn();
+  // Official list refresh must NOT fire for an own-relay drain.
+  assert.equal(f.listRequests().length, before);
+  assert.equal(f.store.resolveEndpoints(relay).at(-1), own.url);
+  // Official drain DOES trigger a refresh after the retry gap.
+  f.store.noteDrain(region('hk').origin, true);
+  await turn();
+  assert.equal(f.listRequests().length, before + 1);
+});
+
+test('ConnectionSettings reachLabel uses host.relayIsOwn and host-scoped ownOrigin instead of global ownRows', async () => {
+  const f = setup();
+  const bareIp = 'https://47.77.214.74:34945';
+  const hostA = await relayHost(21, { own: { url: bareIp } });
+  const hostB = await relayHost(22, { urls: [main] });
+  await f.store.registerOwnRelays([hostA.relay, hostB.relay]);
+  await f.identify([hostA.host, hostB.host]);
+  const view = pageLogic(f.store);
+  view.regions = {
+    ...f.snapshot(),
+    rows: [
+      { id: 'cn-sh', origin: bareIp, name: 'Shanghai', names: { 'zh-CN': '上海' }, state: 'known', pinned: true, rtt: 14, measured: true },
+    ],
+  };
+
+  // Host B connected via official bare-IP (relayIsOwn === false) is NEVER misclassified as Own relay even if Host A declared the same origin in ownRows.
+  const officialHostB = {
+    ...hostB.host,
+    connection: 'relay',
+    signal: 'connected',
+    relayOrigin: bareIp,
+    relayIsOwn: false,
+    relayRegion: 'Shanghai',
+  };
+  assert.equal(view.reachLabel(officialHostB), 'Official · Shanghai');
+
+  // Host A connected via its own relay (relayIsOwn === true) displays Own relay.
+  const ownHostA = {
+    ...hostA.host,
+    connection: 'relay',
+    signal: 'connected',
+    relayOrigin: bareIp,
+    relayIsOwn: true,
+  };
+  assert.equal(view.reachLabel(ownHostA), 'Own relay');
+  assert.notEqual(view.hostKey(officialHostB), view.hostKey(ownHostA));
 });

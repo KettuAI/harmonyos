@@ -1,7 +1,6 @@
 // 首页按电脑分组头（H1）、展示配置菜单（M1）、空项目提示与双模式编辑排序行组件，
 // 1:1 同步自 iOS HomeHostGroups.swift。
 
-import { isOwnRelayOrigin, RELAY_URL } from '@kettu/kit';
 import type {
   HomeHostProjectGroup,
   HomeProjectLayout,
@@ -54,9 +53,8 @@ export function compactHeaderConnection(
       return ps.sameNetwork;
     }
     if (host.connection === 'relay') {
-      const ownByOrigin = host.relayOrigin !== undefined && host.relayOrigin.length > 0
-        && isOwnRelayOrigin(host.relayOrigin, RELAY_URL);
-      if (host.relayPreference === 'own' || ownByOrigin) {
+      // Rely solely on the connection-layer relay ownership flag so official bare-IP nodes are never misclassified.
+      if (host.relayIsOwn === true) {
         return ps.yourRelay;
       }
       return strings.homeHeaderRelay;
@@ -98,6 +96,8 @@ export struct HomeProjectsSectionBar {
   @Prop several: boolean = false;
   @Prop grouped: boolean = false;
   @Prop editing: boolean = false;
+  /** 当前首页 Bots 区块展示开关状态（结合显式偏好与当前是否有 Bot 解析）。 */
+  @Prop showBots: boolean = false;
   @Prop hiddenEmptyCount: number = 0;
   @Prop allCollapsed: boolean = false;
   @Prop hasExpandableProjects: boolean = false;
@@ -109,6 +109,7 @@ export struct HomeProjectsSectionBar {
   onSelectLayout: (layout: HomeProjectLayout) => void = () => {};
   onSelectSort: (sort: HomeProjectSort) => void = () => {};
   onToggleShowEmpty: () => void = () => {};
+  onToggleShowBots: () => void = () => {};
   onToggleCollapseAll: () => void = () => {};
   onToggleCollapseAllProjects: () => void = () => {};
   onEnterEditOrder: () => void = () => {};
@@ -204,6 +205,12 @@ export struct HomeProjectsSectionBar {
           .selectIcon(true)
           .contentFontColor(this.palette.ink)
           .onClick((): void => this.onToggleShowEmpty());
+
+        MenuItem({ content: this.strings.homeShowBots })
+          .selected(this.showBots)
+          .selectIcon(true)
+          .contentFontColor(this.palette.ink)
+          .onClick((): void => this.onToggleShowBots());
 
         if (this.store.homeProjectStyle === 'tree' && this.hasExpandableProjects) {
           MenuItem({

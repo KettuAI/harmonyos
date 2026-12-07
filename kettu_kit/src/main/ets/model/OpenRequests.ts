@@ -1,7 +1,7 @@
 // Waiting request extraction, dock eligibility, calm/inline classification, risky command
 // detection, and countdown formatting — ported from Kettu for iOS OpenRequest.swift & RequestChoices.swift.
 
-import type { PermissionOption, PermissionRequest, ThreadEntry, ToolKind } from './DomainModels';
+import type { PermissionOption, PermissionRequest, PermissionRisk, ThreadEntry, ToolKind } from './DomainModels';
 import { botDeliveryAwaitsAction, botWorkRequestWaits } from './BotModelsV2';
 import {
   canDrawElicitationForm,
@@ -62,6 +62,13 @@ const RISKY_COMMAND_FRAGMENTS: string[] = [
   'dd if=',
 ];
 
+export function parsePermissionRisk(value: unknown): PermissionRisk | undefined {
+  if (value === 'safe' || value === 'risky' || value === 'destructive') {
+    return value;
+  }
+  return undefined;
+}
+
 export function isRiskyPermission(toolKind?: ToolKind, command?: string): boolean {
   if (toolKind === 'delete') return true;
   if (toolKind !== 'execute') return false;
@@ -70,6 +77,48 @@ export function isRiskyPermission(toolKind?: ToolKind, command?: string): boolea
     if (lower.includes(RISKY_COMMAND_FRAGMENTS[i])) return true;
   }
   return false;
+}
+
+// Host risk wins when present; older hosts without risk fall back to risky + local check (never destructive).
+export function permissionRiskOf(permission: PermissionRequest): PermissionRisk {
+  if (permission.risk !== undefined) {
+    return permission.risk;
+  }
+  if (permission.risky === true) {
+    return 'risky';
+  }
+  if (isRiskyPermission(permission.toolKind, permission.command ?? permission.rawInput)) {
+    return 'risky';
+  }
+  return 'safe';
+}
+
+export function isDestructivePermission(permission: PermissionRequest): boolean {
+  return permission.risk === 'destructive';
+}
+
+export function batchAllowOnceOption(permission: PermissionRequest): PermissionOption | undefined {
+  return permission.options.find(
+    (opt: PermissionOption): boolean => opt.kind === 'allow_once' && opt.takesNote !== true,
+  );
+}
+
+export function batchDenyOption(permission: PermissionRequest): PermissionOption | undefined {
+  const rejectOnce = permission.options.find(
+    (opt: PermissionOption): boolean => opt.kind === 'reject_once' && opt.takesNote !== true,
+  );
+  if (rejectOnce !== undefined) return rejectOnce;
+  return permission.options.find(
+    (opt: PermissionOption): boolean => !permissionAllows(opt.kind) && opt.takesNote !== true,
+  );
+}
+
+export function isBatchSafePermission(req: OpenRequest): boolean {
+  if (req.kind !== 'permission') return false;
+  const perm = req.entry?.permission;
+  if (perm === undefined || perm.plan !== undefined || perm.elicitation !== undefined) return false;
+  if (permissionRiskOf(perm) !== 'safe') return false;
+  return batchAllowOnceOption(perm) !== undefined && batchDenyOption(perm) !== undefined;
 }
 
 export function relativeDisplayPath(path: string, folder?: string): string {

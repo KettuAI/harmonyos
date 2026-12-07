@@ -1,6 +1,13 @@
-// Marketplace v2 双语文案表，覆盖 Discover / Installed / Published 三空间与详情弹层。
+// Bilingual copy table for the Marketplace spaces, item pages, installation sheets,
+// installed management views, Your Page, publishing, and publisher profiles.
+// English and Simplified Chinese keys stay strictly symmetric.
 
-import type { MarketplaceCategory, MarketplaceItemKind, MarketplaceSpace } from '@kettu/kit';
+import type {
+  DiscoverSectionId,
+  MarketplaceCategory,
+  MarketplaceItemKind,
+  MarketplaceSpace,
+} from '@kettu/kit';
 import type { AppLanguage } from './Strings';
 
 export interface MarketplaceStrings {
@@ -24,17 +31,146 @@ export interface MarketplaceStrings {
   discoverLoadFailed: string;
   discoverEmpty: string;
   discoverNoMatches: string;
+  discoverRetry: string;
   loadMore: string;
+  seeAll: string;
+  // Use-based Discover sections
+  secFeaturedTitle: string;
+  secFeaturedSub: string;
+  secDevelopmentTitle: string;
+  secDevelopmentSub: string;
+  secDesignTitle: string;
+  secDesignSub: string;
+  secDocumentsTitle: string;
+  secDocumentsSub: string;
+  secBotsTitle: string;
+  secBotsSub: string;
+  secFromKettuTitle: string;
+  secFromKettuSub: string;
+  secCommunityTitle: string;
+  secCommunitySub: string;
+  secMoreTitle: string;
+  secMoreSub: string;
+  workflowsExplainerTitle: string;
+  workflowsExplainerBody: string;
+  searchFooterPrompt: string;
+  searchFooterAddManually: string;
+  searchResultCountOne: string;
+  searchResultCountMany: string;
+  // Actions & states
   actionInstall: string;
   actionConnect: string;
   actionSetup: string;
   actionInstalled: string;
+  actionInstalling: string;
+  actionManage: string;
+  actionOpen: string;
+  actionDone: string;
+  actionCancel: string;
+  actionSave: string;
+  actionConfirm: string;
+  actionCopy: string;
+  actionCopied: string;
+  // Trust labels
   trustOfficial: string;
   trustVerified: string;
   trustCommunity: string;
+  // Item page
+  itemInstallsOn: string;
+  itemChangeHost: string;
+  itemFactKind: string;
+  itemFactPublisher: string;
+  itemFactSource: string;
+  itemFactVersion: string;
+  itemFactUpdated: string;
+  itemFactLicense: string;
+  itemFactSteps: string;
+  itemFactRuns: string;
+  itemFactSetup: string;
+  itemBeforeYouInstall: string;
+  itemWhatItAdds: string;
+  itemCommandsAndRoles: string;
+  itemCommandsSub: string;
+  itemRolesSub: string;
+  itemHowItRuns: string;
+  itemSkillInstructions: string;
+  itemSkillFiles: string;
+  itemAbout: string;
+  itemPublisherCard: string;
+  itemWebsite: string;
+  itemSourceCode: string;
+  itemCopyLink: string;
+  itemReportProblem: string;
+  itemReportTitle: string;
+  itemReportPlaceholder: string;
+  itemReportSubmit: string;
+  itemReportSent: string;
+  itemUnavailableTitle: string;
+  itemTakenDownBody: string;
+  itemGoneBody: string;
+  itemOpenInstalledPage: string;
+  itemToastSkillInstalled: string;
+  itemToastWorkflowInstalled: string;
+  itemToastPluginInstalled: string;
+  itemToastMcpInstalled: string;
+  itemViewPublisher: string;
+  itemSourceOfficial: string;
+  itemSourceCommunity: string;
+  itemSourceRegistry: string;
+  itemSetupSignIn: string;
+  itemSetupKeys: string;
+  itemSetupNone: string;
+  itemWorkflowWaits: string;
+  itemWorkflowStepByYou: string;
+  itemWorkflowStepFreshAgent: string;
+  itemWorkflowStepAgent: string;
+  // Install sheet
+  installSheetTitlePrefix: string;
+  installSheetWhoCanUse: string;
+  installSheetAllAgents: string;
+  installSheetAllAgentsSub: string;
+  installSheetOnlySomeAgents: string;
+  installSheetOnlySomeAgentsSub: string;
+  installSheetInstallOn: string;
+  installSheetKeysTitle: string;
+  installSheetKeysFooter: string;
+  installSheetRequiredHint: string;
+  installSheetContinueOnHost: string;
+  installSheetBrowserHint: string;
+  installSheetDeviceTitle: string;
+  installSheetDeviceBody: string;
+  installSheetCopyCode: string;
+  installSheetOpenVerification: string;
+  installSheetWaitingTitle: string;
+  installSheetWaitingBody: string;
+  installSheetOpenAgain: string;
+  installSheetCancelInstall: string;
+  installSheetReadyTitle: string;
+  installSheetReadyBody: string;
+  installSheetTryInSession: string;
+  installSheetPluginReviewTitle: string;
+  installSheetPluginPermissions: string;
+  installSheetPluginNoScript: string;
+  installSheetPluginBlocked: string;
+  installSheetPluginReplaces: string;
+  installSheetPluginInstallCta: string;
+  installSheetBundleTitle: string;
+  installSheetBundleRuns: string;
+  installSheetBundleInstallCta: string;
+  installSheetNoAgents: string;
+  // Installed space (including PR 1 compatibility & PR 2 expansion)
   installedEmpty: string;
+  installedEmptyTitle: string;
   installedEmptyCategory: string;
+  installedEmptyBrowseCta: string;
+  installedEmptyImportCta: string;
   installedNeedsAttentionTitle: string;
+  installedUpdatesTitle: string;
+  installedUpdateAll: string;
+  installedMoreInAgentsTitle: string;
+  installedMoreInAgentsReview: string;
+  installedBuiltInTitle: string;
+  installedBuiltInSub: string;
   installedBuiltInBadge: string;
   installedExternalBadge: string;
   installedStatusReady: string;
@@ -49,6 +185,38 @@ export interface MarketplaceStrings {
   installedToolsSuffix: string;
   installedStepsSuffix: string;
   installedManageHint: string;
+  installedAddMcp: string;
+  installedAddGitHub: string;
+  installedAddFolder: string;
+  installedAddImport: string;
+  // Installed item pages (PR 2)
+  installedAlsoInTerminal: string;
+  installedAlsoInTerminalSub: string;
+  installedAccountSection: string;
+  installedSignedIn: string;
+  installedReconnect: string;
+  installedSignOut: string;
+  installedDetailsSection: string;
+  installedTurnedOn: string;
+  installedViewInDiscover: string;
+  installedUninstall: string;
+  installedUninstallConfirmTitle: string;
+  installedUninstallConfirmBody: string;
+  installedShowMoreTools: string;
+  installedShowLessTools: string;
+  installedLastUsed: string;
+  installedMoreActions: string;
+  // Your Page & Publishing (PR 1 compatibility & PR 3)
+  youPageTitle: string;
+  youNeedsYouTitle: string;
+  youYourListingsTitle: string;
+  youPublishAction: string;
+  youEditProfile: string;
+  youViewPublicPage: string;
+  youFixInSession: string;
+  youReviewAndPublish: string;
+  youDiscardDraft: string;
+  youSignInAction: string;
   publishedSignInTitle: string;
   publishedSignInBody: string;
   publishedBenefitPublic: string;
@@ -63,6 +231,128 @@ export interface MarketplaceStrings {
   publishedWeekInstalls: string;
   publishedDraftBadge: string;
   publishedPrivateNote: string;
+  publisherPageTitle: string;
+  publisherSincePrefix: string;
+  publisherEmpty: string;
+  // Installed add/import/built-in & item pages
+  addGitHubTitle: string;
+  addGitHubUrlPlaceholder: string;
+  addGitHubKindLabel: string;
+  addGitHubSubmit: string;
+  addGitHubAddedToast: string;
+  addFolderTitle: string;
+  addFolderPickCta: string;
+  addFolderPathPlaceholder: string;
+  addFolderChooseButton: string;
+  addFolderInstallCta: string;
+  importAllTitle: string;
+  importAllSubtitle: string;
+  importAllMcpGroup: string;
+  importAllSkillsGroup: string;
+  importAllEmpty: string;
+  importAllSubmit: string;
+  importAllDoneToast: string;
+  builtInSheetTitle: string;
+  builtInMcpSection: string;
+  builtInMcpRowSub: string;
+  builtInSkillsSection: string;
+  builtInSkillsEmpty: string;
+  builtInDisabledByGroup: string;
+  harnessPluginsSection: string;
+  harnessPluginsHint: string;
+  installedActionFix: string;
+  installedActionSignIn: string;
+  installedActionReview: string;
+  installedActionConfigure: string;
+  installedActionUpdate: string;
+  installedUpdatingAll: string;
+  installedUpdatedToast: string;
+  pluginApproveUpdate: string;
+  pluginDeclineUpdate: string;
+  pluginRollBack: string;
+  pluginReload: string;
+  pluginCheckUpdates: string;
+  pluginSettingsSection: string;
+  pluginPermissionsSection: string;
+  pluginHeldUpdateTitle: string;
+  pluginVersionLabel: string;
+  skillReload: string;
+  skillTerminalSection: string;
+  skillTerminalEmpty: string;
+  skillTerminalSyncedCount: string;
+  skillTerminalConflicts: string;
+  skillExpandMd: string;
+  skillCollapseMd: string;
+  mcpOpenAdvancedCalls: string;
+  mcpOpenAdvancedLogs: string;
+  mcpOpenAdvancedSettings: string;
+  mcpCheckConnection: string;
+  mcpEditKeys: string;
+  mcpToolsSection: string;
+  mcpToolsEmpty: string;
+  mcpToolsChangedBanner: string;
+  mcpBackToSummary: string;
+  workflowEnabledLabel: string;
+  workflowEnabledSub: string;
+  // Your Page, Listing Manage, Publish Sheet & Profile Edit
+  youEditHandleTitle: string;
+  youEditHandlePlaceholder: string;
+  youEditHandleHint: string;
+  youHandleSavedToast: string;
+  youDraftLabel: string;
+  youRefusedLabel: string;
+  youTakenDownLabel: string;
+  manageTitle: string;
+  manage30DayInstalls: string;
+  manageVisibilitySection: string;
+  manageVisPublic: string;
+  manageVisPublicSub: string;
+  manageVisPrivate: string;
+  manageVisPrivateSub: string;
+  manageVisUnlisted: string;
+  manageVisUnlistedSub: string;
+  manageEditDetails: string;
+  manageFieldName: string;
+  manageFieldDesc: string;
+  manageFieldAbout: string;
+  manageSavedToast: string;
+  manageVersionsSection: string;
+  manageViewFiles: string;
+  manageWithdrawVersion: string;
+  manageWithdrawnToast: string;
+  manageFilesSheetTitle: string;
+  manageFilesEmpty: string;
+  managePublishNewVersion: string;
+  manageDeleteListing: string;
+  manageDeleteConfirmTitle: string;
+  manageDeleteConfirmBody: string;
+  manageDeletedToast: string;
+  publishStepChoose: string;
+  publishStepCheck: string;
+  publishStepDone: string;
+  publishChoosePrompt: string;
+  publishBrowseFolder: string;
+  publishCheckCta: string;
+  publishChecking: string;
+  publishProblemsTitle: string;
+  publishConvertCta: string;
+  publishConvertDone: string;
+  publishNotesLabel: string;
+  publishNotesPlaceholder: string;
+  publishVisibilityLabel: string;
+  publishEveryone: string;
+  publishEveryoneSub: string;
+  publishOnlyYou: string;
+  publishOnlyYouSub: string;
+  publishHandleLabel: string;
+  publishSubmitCta: string;
+  publishPublishing: string;
+  publishDoneTitle: string;
+  publishDoneBodyPublic: string;
+  publishDoneBodyPrivate: string;
+  publishBack: string;
+  publisherListingsCount: string;
+  // Legacy / detail labels kept for compatibility
   detailAuthor: string;
   detailCategory: string;
   detailVersion: string;
@@ -93,33 +383,156 @@ const EN: MarketplaceStrings = {
   spaceDiscover: 'Discover',
   spaceInstalled: 'Installed',
   spacePublished: 'Published',
-  searchDiscoverPlaceholder: 'Search Marketplace',
+  searchDiscoverPlaceholder: 'Search the Marketplace',
   searchInstalledPlaceholder: 'Filter installed capabilities',
-  searchPublishedPlaceholder: 'Search published items',
+  searchPublishedPlaceholder: 'Search your listings',
   catAll: 'All',
   catPlugins: 'Plugins',
   catSkills: 'Skills',
-  catMcp: 'MCP',
+  catMcp: 'MCP servers',
   catWorkflows: 'Workflows',
   chooseHostTitle: 'Switch computer',
   hostOnline: 'Online',
   hostOffline: 'Offline',
-  publicReadOnlyBanner: 'Browsing public catalog read-only. Sign in on this computer to sync private items and publish.',
+  publicReadOnlyBanner: 'Browsing public listings. Sign in on this computer to sync private items and publish.',
   discoverSignInRequired: 'Sign in to Kettu on this computer and enable Kettu services to browse private items.',
   discoverLoadFailed: 'Could not load the Marketplace catalog. Try again.',
   discoverEmpty: 'No Marketplace items available yet.',
-  discoverNoMatches: 'No items match your current filter.',
+  discoverNoMatches: 'No items match your search.',
+  discoverRetry: 'Try again',
   loadMore: 'Load more',
+  seeAll: 'See all',
+  secFeaturedTitle: 'Featured',
+  secFeaturedSub: 'Highlights across MCP servers, plugins, skills, and workflows',
+  secDevelopmentTitle: 'Development',
+  secDevelopmentSub: 'Code review, issues, builds, and repositories',
+  secDesignTitle: 'Design',
+  secDesignSub: 'Design files, tokens, and interface handoff',
+  secDocumentsTitle: 'Documents and data',
+  secDocumentsSub: 'Notes, wikis, spreadsheets, and databases',
+  secBotsTitle: 'Bots and alerts',
+  secBotsSub: 'Messaging channels, notifications, and automations',
+  secFromKettuTitle: 'From Kettu',
+  secFromKettuSub: 'Official multi-step playbooks maintained by Kettu',
+  secCommunityTitle: 'From the community',
+  secCommunitySub: 'Published by developers and teams on Kettu',
+  secMoreTitle: 'More',
+  secMoreSub: 'Additional capabilities from the catalog',
+  workflowsExplainerTitle: 'Run tasks in clear steps',
+  workflowsExplainerBody: 'Workflows break a job into ordered stages and pause for your review before risky changes.',
+  searchFooterPrompt: "Can't find what you need?",
+  searchFooterAddManually: 'Add manually',
+  searchResultCountOne: '1 result',
+  searchResultCountMany: '{n} results',
   actionInstall: 'Install',
   actionConnect: 'Connect',
   actionSetup: 'Set up',
   actionInstalled: 'Installed',
+  actionInstalling: 'Installing…',
+  actionManage: 'Manage',
+  actionOpen: 'Open',
+  actionDone: 'Done',
+  actionCancel: 'Cancel',
+  actionSave: 'Save',
+  actionConfirm: 'Confirm',
+  actionCopy: 'Copy',
+  actionCopied: 'Copied',
   trustOfficial: 'Official',
   trustVerified: 'Verified',
   trustCommunity: 'Community',
+  itemInstallsOn: 'Installs on {host}',
+  itemChangeHost: 'Change',
+  itemFactKind: 'Type',
+  itemFactPublisher: 'Publisher',
+  itemFactSource: 'Source',
+  itemFactVersion: 'Version',
+  itemFactUpdated: 'Updated',
+  itemFactLicense: 'License',
+  itemFactSteps: 'Steps',
+  itemFactRuns: 'Runs',
+  itemFactSetup: 'Setup',
+  itemBeforeYouInstall: 'Before you install',
+  itemWhatItAdds: 'What it adds',
+  itemCommandsAndRoles: 'Commands and roles',
+  itemCommandsSub: 'Slash commands added to the composer',
+  itemRolesSub: 'Named subagent roles available in sessions',
+  itemHowItRuns: 'How it runs',
+  itemSkillInstructions: 'Instructions (SKILL.md)',
+  itemSkillFiles: 'Files',
+  itemAbout: 'About',
+  itemPublisherCard: 'Publisher',
+  itemWebsite: 'Website',
+  itemSourceCode: 'Source code',
+  itemCopyLink: 'Copy link',
+  itemReportProblem: 'Report a problem',
+  itemReportTitle: 'Report a problem',
+  itemReportPlaceholder: 'Describe what is broken, misleading, or unsafe…',
+  itemReportSubmit: 'Send report',
+  itemReportSent: 'Report sent',
+  itemUnavailableTitle: 'Listing unavailable',
+  itemTakenDownBody: 'This listing was taken down and is no longer available to install.',
+  itemGoneBody: 'This listing is no longer available in the Marketplace.',
+  itemOpenInstalledPage: 'Open installed settings',
+  itemToastSkillInstalled: 'Installed {name} on {host}',
+  itemToastWorkflowInstalled: 'Installed {name} on {host}',
+  itemToastPluginInstalled: 'Installed {name} on {host}',
+  itemToastMcpInstalled: 'Connected {name} on {host}',
+  itemViewPublisher: 'View all by {publisher}',
+  itemSourceOfficial: 'Official',
+  itemSourceCommunity: 'Community',
+  itemSourceRegistry: 'MCP Registry',
+  itemSetupSignIn: 'Sign-in',
+  itemSetupKeys: 'API key',
+  itemSetupNone: 'None',
+  itemWorkflowWaits: 'Waits for you',
+  itemWorkflowStepByYou: 'You review',
+  itemWorkflowStepFreshAgent: 'Fresh agent',
+  itemWorkflowStepAgent: 'Agent step',
+  installSheetTitlePrefix: 'Install {name}',
+  installSheetWhoCanUse: 'Who can use it',
+  installSheetAllAgents: 'All agents',
+  installSheetAllAgentsSub: 'Every agent on {host} can use it',
+  installSheetOnlySomeAgents: 'Only some agents',
+  installSheetOnlySomeAgentsSub: 'Choose which agents can access it',
+  installSheetInstallOn: 'Install on',
+  installSheetKeysTitle: 'Configuration',
+  installSheetKeysFooter: 'Saved encrypted on {host}. Agents never see your raw keys.',
+  installSheetRequiredHint: 'Required',
+  installSheetContinueOnHost: 'Continue on {host}',
+  installSheetBrowserHint: 'Sign-in opens in the browser on {host}. This screen updates automatically when you finish.',
+  installSheetDeviceTitle: 'Finish sign-in on your phone',
+  installSheetDeviceBody: 'Copy this code and open the verification page to authorize {name}.',
+  installSheetCopyCode: 'Copy code',
+  installSheetOpenVerification: 'Open verification page',
+  installSheetWaitingTitle: 'Finish signing in on {host}',
+  installSheetWaitingBody: 'A browser tab opened on {host}. Complete sign-in there and Kettu will finish setup automatically.',
+  installSheetOpenAgain: 'Open {domain} again',
+  installSheetCancelInstall: 'Cancel install',
+  installSheetReadyTitle: '{name} is ready on {host}',
+  installSheetReadyBody: 'Your selected agents on {host} can now use {name}.',
+  installSheetTryInSession: 'Try it in a new session',
+  installSheetPluginReviewTitle: 'Review what {name} adds',
+  installSheetPluginPermissions: 'Permissions',
+  installSheetPluginNoScript: 'No background script — content only.',
+  installSheetPluginBlocked: 'Blocked by policy',
+  installSheetPluginReplaces: 'Replaces currently installed version {version}',
+  installSheetPluginInstallCta: 'Install plugin',
+  installSheetBundleTitle: 'Configure MCP bundle',
+  installSheetBundleRuns: 'Runs',
+  installSheetBundleInstallCta: 'Install on {host}',
+  installSheetNoAgents: 'No agents reported by this computer yet.',
   installedEmpty: 'Nothing installed on this computer yet.',
+  installedEmptyTitle: 'Nothing installed on {host} yet',
   installedEmptyCategory: 'No installed items in this category.',
+  installedEmptyBrowseCta: 'Browse Discover',
+  installedEmptyImportCta: 'Import from your agents',
   installedNeedsAttentionTitle: 'Needs attention',
+  installedUpdatesTitle: 'Updates',
+  installedUpdateAll: 'Update all',
+  installedMoreInAgentsTitle: '{n} more in {agents}',
+  installedMoreInAgentsReview: 'Review',
+  installedBuiltInTitle: 'Built into Kettu',
+  installedBuiltInSub: 'Built-in MCP tools and Kettu skills',
   installedBuiltInBadge: 'Built-in',
   installedExternalBadge: 'Found elsewhere',
   installedStatusReady: 'Ready',
@@ -133,21 +546,170 @@ const EN: MarketplaceStrings = {
   installedStatusExternal: 'Found elsewhere',
   installedToolsSuffix: 'tools',
   installedStepsSuffix: 'steps',
-  installedManageHint: 'Open Kettu on this computer to toggle, configure settings, import external items, or update.',
+  installedManageHint: 'Tap an item to manage agents, connection, tools, or uninstall.',
+  installedAddMcp: 'An MCP server',
+  installedAddGitHub: 'From a GitHub repository',
+  installedAddFolder: 'From a folder on {host}',
+  installedAddImport: 'Import what your agents set up',
+  installedAlsoInTerminal: 'Also in the terminal',
+  installedAlsoInTerminalSub: 'Sync into your terminal agents on {host}',
+  installedAccountSection: 'Account',
+  installedSignedIn: 'Signed in',
+  installedReconnect: 'Reconnect',
+  installedSignOut: 'Sign out',
+  installedDetailsSection: 'Details',
+  installedTurnedOn: 'Turned on',
+  installedViewInDiscover: 'View in Discover',
+  installedUninstall: 'Uninstall',
+  installedUninstallConfirmTitle: 'Uninstall {name}?',
+  installedUninstallConfirmBody: 'Removes {name} from {host}. You can install it again from Discover anytime.',
+  installedShowMoreTools: 'Show {n} more',
+  installedShowLessTools: 'Show less',
+  installedLastUsed: 'Last used {time}',
+  installedMoreActions: 'More actions',
+  youPageTitle: 'Your Page',
+  youNeedsYouTitle: 'Needs you',
+  youYourListingsTitle: 'Your listings',
+  youPublishAction: 'Publish',
+  youEditProfile: 'Edit profile',
+  youViewPublicPage: 'View public page',
+  youFixInSession: 'Fix in a session',
+  youReviewAndPublish: 'Review and publish',
+  youDiscardDraft: 'Discard draft',
+  youSignInAction: 'Sign in',
   publishedSignInTitle: 'Publish to Kettu Marketplace',
-  publishedSignInBody: 'Sign in to your Kettu account on this computer and enable Kettu services to publish Plugins, Skills, MCP servers, and Workflows.',
+  publishedSignInBody: 'Sign in to Kettu to publish plugins, skills, MCP servers, and workflows, and sync private items across your computers.',
   publishedBenefitPublic: 'Public listings are free and do not count toward cloud storage.',
-  publishedBenefitPrivate: 'Only me listings sync securely across your own signed-in computers.',
-  publishedBenefitReview: 'Public submissions go through safety review with clear status tracking.',
-  publishedLoadFailed: 'Could not load your published items. Try again.',
+  publishedBenefitPrivate: 'Only-you listings sync securely across your own signed-in computers.',
+  publishedBenefitReview: 'Public submissions go through safety review with clear feedback.',
+  publishedLoadFailed: 'Could not load your listings. Try again.',
   publishedEmpty: 'You have not published anything yet.',
-  publishedEmptyHint: 'Publish a folder from Kettu on your computer or ask an agent via the built-in Marketplace tools.',
-  publishedNoMatches: 'No published items match your search.',
+  publishedEmptyHint: 'Publish a folder from your computer to share with everyone or keep privately synced.',
+  publishedNoMatches: 'No listings match your search.',
   publishedCountLabel: 'Listings',
   publishedTotalInstalls: 'Total installs',
   publishedWeekInstalls: '7-day',
   publishedDraftBadge: 'Draft',
-  publishedPrivateNote: 'Your computers',
+  publishedPrivateNote: 'Only you',
+  publisherPageTitle: 'Publisher',
+  publisherSincePrefix: 'Since {date}',
+  publisherEmpty: 'No public listings yet.',
+  addGitHubTitle: 'Add from GitHub',
+  addGitHubUrlPlaceholder: 'https://github.com/owner/repo',
+  addGitHubKindLabel: 'What are you adding?',
+  addGitHubSubmit: 'Continue',
+  addGitHubAddedToast: 'Added from GitHub onto {host}',
+  addFolderTitle: 'Add from a folder on {host}',
+  addFolderPickCta: 'Choose folder',
+  addFolderPathPlaceholder: '/path/to/folder-or-bundle.mcpb',
+  addFolderChooseButton: 'Use this folder',
+  addFolderInstallCta: 'Install on {host}',
+  importAllTitle: 'Import from your agents',
+  importAllSubtitle: 'Bring MCP servers and skills already configured on {host} into Kettu.',
+  importAllMcpGroup: 'MCP servers',
+  importAllSkillsGroup: 'Skills',
+  importAllEmpty: 'Nothing new found in other agents on {host}.',
+  importAllSubmit: 'Import selected ({n})',
+  importAllDoneToast: 'Imported {n} items into Kettu',
+  builtInSheetTitle: 'Built into Kettu',
+  builtInMcpSection: 'Built-in MCP server',
+  builtInMcpRowSub: 'Core tools Kettu exposes to your agents on {host}',
+  builtInSkillsSection: 'Kettu skills',
+  builtInSkillsEmpty: 'No built-in skills reported by {host}.',
+  builtInDisabledByGroup: 'Turned off by its built-in MCP tool group',
+  harnessPluginsSection: 'From your agents (read-only)',
+  harnessPluginsHint: 'Managed by each CLI agent directly',
+  installedActionFix: 'Fix',
+  installedActionSignIn: 'Sign in',
+  installedActionReview: 'Review',
+  installedActionConfigure: 'Set up',
+  installedActionUpdate: 'Update',
+  installedUpdatingAll: 'Updating…',
+  installedUpdatedToast: 'Updates applied',
+  pluginApproveUpdate: 'Approve update',
+  pluginDeclineUpdate: 'Decline',
+  pluginRollBack: 'Roll back',
+  pluginReload: 'Reload',
+  pluginCheckUpdates: 'Check for updates',
+  pluginSettingsSection: 'Settings',
+  pluginPermissionsSection: 'Permissions',
+  pluginHeldUpdateTitle: 'Update waiting for approval',
+  pluginVersionLabel: 'Version',
+  skillReload: 'Reload skill',
+  skillTerminalSection: 'Also in the terminal',
+  skillTerminalEmpty: 'No terminal skill folders detected on {host}.',
+  skillTerminalSyncedCount: '{n} skills synced',
+  skillTerminalConflicts: 'Skipped existing: {names}',
+  skillExpandMd: 'Read full instructions',
+  skillCollapseMd: 'Show less',
+  mcpOpenAdvancedCalls: 'Recent calls',
+  mcpOpenAdvancedLogs: 'Server logs',
+  mcpOpenAdvancedSettings: 'Advanced settings',
+  mcpCheckConnection: 'Check connection',
+  mcpEditKeys: 'Keys & secrets',
+  mcpToolsSection: 'Tools',
+  mcpToolsEmpty: 'No tools reported yet. Check connection to refresh.',
+  mcpToolsChangedBanner: '{n} tool changes waiting for review',
+  mcpBackToSummary: 'Summary',
+  workflowEnabledLabel: 'Turned on',
+  workflowEnabledSub: 'Available to suggest and run on this computer',
+  youEditHandleTitle: 'Edit publisher handle',
+  youEditHandlePlaceholder: 'your-handle',
+  youEditHandleHint: 'Lowercase letters, numbers, and hyphens (3-32 characters).',
+  youHandleSavedToast: 'Publisher handle updated',
+  youDraftLabel: 'Draft ready to publish',
+  youRefusedLabel: 'Needs changes before publishing',
+  youTakenDownLabel: 'Taken down',
+  manageTitle: 'Manage listing',
+  manage30DayInstalls: 'Installs (last 30 days)',
+  manageVisibilitySection: 'Visibility',
+  manageVisPublic: 'Public',
+  manageVisPublicSub: 'Listed in Discover for everyone',
+  manageVisPrivate: 'Only you',
+  manageVisPrivateSub: 'Synced only across your signed-in computers',
+  manageVisUnlisted: 'Unlisted',
+  manageVisUnlistedSub: 'Hidden from Discover; reachable by direct link',
+  manageEditDetails: 'Edit details',
+  manageFieldName: 'Name',
+  manageFieldDesc: 'One-line description',
+  manageFieldAbout: 'About',
+  manageSavedToast: 'Listing updated',
+  manageVersionsSection: 'Versions',
+  manageViewFiles: 'Files',
+  manageWithdrawVersion: 'Withdraw',
+  manageWithdrawnToast: 'Version withdrawn from review',
+  manageFilesSheetTitle: 'Version files',
+  manageFilesEmpty: 'No files listed for this version.',
+  managePublishNewVersion: 'Publish new version',
+  manageDeleteListing: 'Delete listing',
+  manageDeleteConfirmTitle: 'Delete {name}?',
+  manageDeleteConfirmBody: 'Removes this listing and all published versions from the Marketplace. Existing installs are not deleted.',
+  manageDeletedToast: 'Listing deleted',
+  publishStepChoose: 'Choose',
+  publishStepCheck: 'Check',
+  publishStepDone: 'Done',
+  publishChoosePrompt: 'Pick a skill, plugin, workflow, or MCP bundle folder on {host}.',
+  publishBrowseFolder: 'Browse folders on {host}',
+  publishCheckCta: 'Check folder',
+  publishChecking: 'Checking…',
+  publishProblemsTitle: 'Fix before publishing',
+  publishConvertCta: 'Convert to Kettu plugin',
+  publishConvertDone: 'Converted into a Kettu plugin folder',
+  publishNotesLabel: 'Release notes (optional)',
+  publishNotesPlaceholder: 'What changed in this version?',
+  publishVisibilityLabel: 'Who can see it',
+  publishEveryone: 'Everyone',
+  publishEveryoneSub: 'Free public listing after safety review',
+  publishOnlyYou: 'Only you',
+  publishOnlyYouSub: 'Private sync across your own computers',
+  publishHandleLabel: 'Publisher handle',
+  publishSubmitCta: 'Publish',
+  publishPublishing: 'Publishing…',
+  publishDoneTitle: 'Submitted to Marketplace',
+  publishDoneBodyPublic: 'Your listing has been submitted. Public versions go through safety review before appearing in Discover.',
+  publishDoneBodyPrivate: 'Your private listing is now live across your signed-in computers.',
+  publishBack: 'Back',
+  publisherListingsCount: '{n} listings',
   detailAuthor: 'Publisher',
   detailCategory: 'Category',
   detailVersion: 'Version',
@@ -163,11 +725,11 @@ const EN: MarketplaceStrings = {
   detailAllowedTools: 'Allowed tools',
   detailRuns: 'Runs / Endpoint',
   detailReviewReason: 'Review note',
-  detailInstallGuideTitle: 'Install & open on computer',
-  detailInstallGuideDiscover: 'Open Marketplace in Kettu on the selected computer to review permissions and install or connect this item.',
-  detailInstallGuideInstalled: 'Already installed on the selected computer. Manage switches, secrets, or updates in Kettu on that computer.',
-  detailInstallGuideBuiltIn: 'Built into Kettu and always available to enabled agents on this computer.',
-  detailInstallGuidePublished: 'Manage versions, visibility, or resubmit reviews in Kettu on your computer.',
+  detailInstallGuideTitle: 'Install & manage',
+  detailInstallGuideDiscover: 'Install directly onto your selected computer from this page.',
+  detailInstallGuideInstalled: 'Already installed on the selected computer.',
+  detailInstallGuideBuiltIn: 'Built into Kettu and available to enabled agents on this computer.',
+  detailInstallGuidePublished: 'Manage versions, visibility, or resubmit from Your Page.',
   detailSwitchToInstalled: 'View in Installed',
   detailClose: 'Close',
   noHostPaired: 'Pair a computer to browse Marketplace.',
@@ -180,37 +742,160 @@ const ZH: MarketplaceStrings = {
   spacePublished: '已发布',
   searchDiscoverPlaceholder: '搜索 Marketplace',
   searchInstalledPlaceholder: '筛选已安装能力',
-  searchPublishedPlaceholder: '搜索已发布条目',
+  searchPublishedPlaceholder: '搜索你的发布条目',
   catAll: '全部',
   catPlugins: '插件',
   catSkills: 'Skills',
-  catMcp: 'MCP',
+  catMcp: 'MCP 服务器',
   catWorkflows: 'Workflows',
   chooseHostTitle: '切换电脑',
   hostOnline: '在线',
   hostOffline: '离线',
-  publicReadOnlyBanner: '当前为公开目录只读浏览。在这台电脑登录 Kettu 后可同步私有条目并发布。',
-  discoverSignInRequired: '请在这台电脑上登录 Kettu 并开启 Kettu 服务，以浏览完整市场。',
-  discoverLoadFailed: '未能完整加载市场目录，请重试。',
+  publicReadOnlyBanner: '当前为公开目录浏览。登录账号后可同步私有条目并发布内容。',
+  discoverSignInRequired: '请在这台电脑上登录 Kettu 并开启 Kettu 服务，以浏览私有条目。',
+  discoverLoadFailed: '未能加载市场目录，请重试。',
   discoverEmpty: '暂无市场条目。',
-  discoverNoMatches: '没有符合当前筛选或搜索条件的条目。',
+  discoverNoMatches: '没有符合搜索条件的条目。',
+  discoverRetry: '重试',
   loadMore: '加载更多',
+  seeAll: '查看全部',
+  secFeaturedTitle: '精选推荐',
+  secFeaturedSub: '精选 MCP 服务器、插件、Skills 与 Workflows',
+  secDevelopmentTitle: '开发与代码',
+  secDevelopmentSub: '代码审查、工单、构建与仓库协作',
+  secDesignTitle: '设计协作',
+  secDesignSub: '设计稿、设计规范与界面交付',
+  secDocumentsTitle: '文档与数据',
+  secDocumentsSub: '笔记、知识库、表格与数据库',
+  secBotsTitle: '机器人与通知',
+  secBotsSub: '消息渠道、告警通知与自动化',
+  secFromKettuTitle: '来自 Kettu 官方',
+  secFromKettuSub: '由 Kettu 维护的多步骤官方工作流',
+  secCommunityTitle: '来自社区',
+  secCommunitySub: '由开发者和团队发布到 Kettu 社区',
+  secMoreTitle: '更多能力',
+  secMoreSub: '目录中的其他扩展能力',
+  workflowsExplainerTitle: '按清晰步骤推进任务',
+  workflowsExplainerBody: '工作流将复杂任务拆为有序阶段，并在关键改动前暂停等待你确认。',
+  searchFooterPrompt: '没有找到想要的？',
+  searchFooterAddManually: '手动添加',
+  searchResultCountOne: '1 条结果',
+  searchResultCountMany: '{n} 条结果',
   actionInstall: '安装',
   actionConnect: '连接',
-  actionSetup: '设置',
+  actionSetup: '配置',
   actionInstalled: '已安装',
+  actionInstalling: '安装中…',
+  actionManage: '管理',
+  actionOpen: '打开',
+  actionDone: '完成',
+  actionCancel: '取消',
+  actionSave: '保存',
+  actionConfirm: '确认',
+  actionCopy: '复制',
+  actionCopied: '已复制',
   trustOfficial: '官方',
-  trustVerified: '认证发布者',
+  trustVerified: '已认证',
   trustCommunity: '社区',
+  itemInstallsOn: '安装到 {host}',
+  itemChangeHost: '切换',
+  itemFactKind: '类型',
+  itemFactPublisher: '发布者',
+  itemFactSource: '来源',
+  itemFactVersion: '版本',
+  itemFactUpdated: '更新',
+  itemFactLicense: '许可证',
+  itemFactSteps: '步骤',
+  itemFactRuns: '运行方式',
+  itemFactSetup: '配置要求',
+  itemBeforeYouInstall: '安装前须知',
+  itemWhatItAdds: '包含内容',
+  itemCommandsAndRoles: '命令与角色',
+  itemCommandsSub: '添加到输入框的斜杠命令',
+  itemRolesSub: '会话中可委派的子智能体角色',
+  itemHowItRuns: '运行流程',
+  itemSkillInstructions: '提示指令 (SKILL.md)',
+  itemSkillFiles: '包含文件',
+  itemAbout: '详细介绍',
+  itemPublisherCard: '发布者',
+  itemWebsite: '官方网站',
+  itemSourceCode: '源代码',
+  itemCopyLink: '复制链接',
+  itemReportProblem: '举报问题',
+  itemReportTitle: '举报问题',
+  itemReportPlaceholder: '请描述异常、误导或不安全之处…',
+  itemReportSubmit: '提交举报',
+  itemReportSent: '已提交举报',
+  itemUnavailableTitle: '条目不可用',
+  itemTakenDownBody: '此条目已被下架，无法继续安装。',
+  itemGoneBody: '此条目已从 Marketplace 移除。',
+  itemOpenInstalledPage: '打开已安装设置',
+  itemToastSkillInstalled: '已在 {host} 安装 {name}',
+  itemToastWorkflowInstalled: '已在 {host} 安装 {name}',
+  itemToastPluginInstalled: '已在 {host} 安装 {name}',
+  itemToastMcpInstalled: '已在 {host} 连接 {name}',
+  itemViewPublisher: '查看 {publisher} 的全部条目',
+  itemSourceOfficial: '官方',
+  itemSourceCommunity: '社区',
+  itemSourceRegistry: 'MCP 目录',
+  itemSetupSignIn: '需登录',
+  itemSetupKeys: '需密钥',
+  itemSetupNone: '免配置',
+  itemWorkflowWaits: '等你确认',
+  itemWorkflowStepByYou: '由你审批',
+  itemWorkflowStepFreshAgent: '独立智能体',
+  itemWorkflowStepAgent: '智能体执行',
+  installSheetTitlePrefix: '安装 {name}',
+  installSheetWhoCanUse: '哪些智能体可用',
+  installSheetAllAgents: '所有智能体',
+  installSheetAllAgentsSub: '{host} 上的所有智能体均可使用',
+  installSheetOnlySomeAgents: '仅部分智能体',
+  installSheetOnlySomeAgentsSub: '自行选择允许使用的智能体',
+  installSheetInstallOn: '安装到电脑',
+  installSheetKeysTitle: '配置参数',
+  installSheetKeysFooter: '将加密保存在 {host} 上，智能体无法看到原始密钥。',
+  installSheetRequiredHint: '必填',
+  installSheetContinueOnHost: '在 {host} 上继续',
+  installSheetBrowserHint: '将在 {host} 的浏览器中打开登录页；完成后此界面会自动更新。',
+  installSheetDeviceTitle: '在手机上完成登录',
+  installSheetDeviceBody: '复制下方验证码并打开验证页面，即可授权 {name}。',
+  installSheetCopyCode: '复制验证码',
+  installSheetOpenVerification: '打开验证页面',
+  installSheetWaitingTitle: '请在 {host} 上完成登录',
+  installSheetWaitingBody: '已在 {host} 打开浏览器标签页。完成授权后 Kettu 会自动完成配置。',
+  installSheetOpenAgain: '重新打开 {domain}',
+  installSheetCancelInstall: '取消安装',
+  installSheetReadyTitle: '{name} 已在 {host} 就绪',
+  installSheetReadyBody: '{host} 上已选中的智能体立即可使用 {name}。',
+  installSheetTryInSession: '在新会话中试用',
+  installSheetPluginReviewTitle: '确认 {name} 将添加的内容',
+  installSheetPluginPermissions: '申请权限',
+  installSheetPluginNoScript: '无后台脚本，仅包含声明式内容。',
+  installSheetPluginBlocked: '已被安全策略拦截',
+  installSheetPluginReplaces: '将替换当前已安装版本 {version}',
+  installSheetPluginInstallCta: '确认安装插件',
+  installSheetBundleTitle: '配置 MCP 扩展包',
+  installSheetBundleRuns: '运行方式',
+  installSheetBundleInstallCta: '安装到 {host}',
+  installSheetNoAgents: '这台电脑暂未上报可用智能体。',
   installedEmpty: '这台电脑暂未安装任何扩展能力。',
+  installedEmptyTitle: '{host} 暂未安装任何扩展',
   installedEmptyCategory: '当前分类下暂无已安装项。',
+  installedEmptyBrowseCta: '去发现页看看',
+  installedEmptyImportCta: '从现有智能体导入',
   installedNeedsAttentionTitle: '需要处理',
+  installedUpdatesTitle: '有可用更新',
+  installedUpdateAll: '全部更新',
+  installedMoreInAgentsTitle: '在 {agents} 中另有 {n} 项',
+  installedMoreInAgentsReview: '查看导入',
+  installedBuiltInTitle: 'Kettu 内置能力',
+  installedBuiltInSub: '内置 MCP 工具与 Kettu 官方技能',
   installedBuiltInBadge: '内置',
   installedExternalBadge: '在别处发现',
   installedStatusReady: '可用',
   installedStatusRunning: '运行中',
   installedStatusNeedsSetup: '需要配置',
-  installedStatusNeedsSignIn: '需要重新连接',
+  installedStatusNeedsSignIn: '需要登录',
   installedStatusNeedsReview: '等待审核',
   installedStatusUpdateAvailable: '有新版本',
   installedStatusError: '异常',
@@ -218,21 +903,170 @@ const ZH: MarketplaceStrings = {
   installedStatusExternal: '外部发现',
   installedToolsSuffix: '个工具',
   installedStepsSuffix: '步',
-  installedManageHint: '请在所选电脑的 Kettu 客户端中管理开关、填写密钥、导入外部项或更新版本。',
+  installedManageHint: '点击条目可管理智能体权限、连接状态、工具与卸载。',
+  installedAddMcp: '添加 MCP 服务器',
+  installedAddGitHub: '从 GitHub 仓库添加',
+  installedAddFolder: '从 {host} 上的文件夹添加',
+  installedAddImport: '导入智能体已配置项',
+  installedAlsoInTerminal: '同时同步到终端',
+  installedAlsoInTerminalSub: '写入 {host} 上终端智能体的配置',
+  installedAccountSection: '账号连接',
+  installedSignedIn: '已登录',
+  installedReconnect: '重新连接',
+  installedSignOut: '断开登录',
+  installedDetailsSection: '详情',
+  installedTurnedOn: '已开启',
+  installedViewInDiscover: '在发现页查看',
+  installedUninstall: '卸载',
+  installedUninstallConfirmTitle: '卸载 {name}？',
+  installedUninstallConfirmBody: '将从 {host} 移除 {name}。随时可在发现页重新安装。',
+  installedShowMoreTools: '展开其余 {n} 个',
+  installedShowLessTools: '收起',
+  installedLastUsed: '最近使用 {time}',
+  installedMoreActions: '更多操作',
+  youPageTitle: '我的发布',
+  youNeedsYouTitle: '待你处理',
+  youYourListingsTitle: '你的条目',
+  youPublishAction: '发布',
+  youEditProfile: '编辑资料',
+  youViewPublicPage: '查看公开主页',
+  youFixInSession: '在会话中修复',
+  youReviewAndPublish: '检查并发布',
+  youDiscardDraft: '丢弃草稿',
+  youSignInAction: '登录',
   publishedSignInTitle: '发布到 Kettu Marketplace',
-  publishedSignInBody: '在已配对的电脑上登录 Kettu 账号并开启 Kettu 服务，即可发布和管理自己的插件、Skills、MCP 与 Workflows。',
+  publishedSignInBody: '登录 Kettu 账号即可发布插件、Skills、MCP 服务器与工作流，并在多台电脑间同步私有条目。',
   publishedBenefitPublic: '公开条目免费发布，不占用个人云端存储额度。',
-  publishedBenefitPrivate: '“仅自己”私有条目可在你登录同一账号的电脑间安全同步。',
-  publishedBenefitReview: '公开提交走安全审核流程，审核进度与原因清晰可查。',
-  publishedLoadFailed: '未能加载已发布列表，请重试。',
+  publishedBenefitPrivate: '“仅自己”私有条目可在你登录的电脑间安全同步。',
+  publishedBenefitReview: '公开提交走安全审核流程，审核状态与意见清晰可查。',
+  publishedLoadFailed: '未能加载你的发布条目，请重试。',
   publishedEmpty: '你还没有发布过任何条目。',
-  publishedEmptyHint: '可在电脑端 Marketplace 选择文件夹发布，或通过内置工具让智能体协助发布。',
-  publishedNoMatches: '没有匹配的已发布条目。',
+  publishedEmptyHint: '从电脑选择文件夹即可公开发布，或作为私有条目在多台电脑间同步。',
+  publishedNoMatches: '没有匹配的发布条目。',
   publishedCountLabel: '已发布',
   publishedTotalInstalls: '总安装',
   publishedWeekInstalls: '近 7 天',
   publishedDraftBadge: '草稿',
-  publishedPrivateNote: '仅你的电脑',
+  publishedPrivateNote: '仅自己',
+  publisherPageTitle: '发布者主页',
+  publisherSincePrefix: '加入于 {date}',
+  publisherEmpty: '暂无公开条目。',
+  addGitHubTitle: '从 GitHub 仓库添加',
+  addGitHubUrlPlaceholder: 'https://github.com/owner/repo',
+  addGitHubKindLabel: '选择要添加的类型',
+  addGitHubSubmit: '继续',
+  addGitHubAddedToast: '已从 GitHub 添加到 {host}',
+  addFolderTitle: '从 {host} 上的文件夹添加',
+  addFolderPickCta: '选择文件夹',
+  addFolderPathPlaceholder: '/path/to/folder-or-bundle.mcpb',
+  addFolderChooseButton: '使用此文件夹',
+  addFolderInstallCta: '安装到 {host}',
+  importAllTitle: '从现有智能体导入',
+  importAllSubtitle: '将 {host} 上其他智能体已配置的 MCP 服务器与 Skills 统一导入 Kettu。',
+  importAllMcpGroup: 'MCP 服务器',
+  importAllSkillsGroup: 'Skills',
+  importAllEmpty: '{host} 上未发现可导入的外部项。',
+  importAllSubmit: '导入所选（{n}）',
+  importAllDoneToast: '已导入 {n} 项到 Kettu',
+  builtInSheetTitle: 'Kettu 内置能力',
+  builtInMcpSection: '内置 MCP 服务器',
+  builtInMcpRowSub: 'Kettu 在 {host} 上为智能体提供的核心工具集',
+  builtInSkillsSection: 'Kettu 内置 Skills',
+  builtInSkillsEmpty: '{host} 暂未上报内置 Skills。',
+  builtInDisabledByGroup: '因所属内置 MCP 工具组关闭而停用',
+  harnessPluginsSection: '来自智能体自身（只读）',
+  harnessPluginsHint: '由对应命令行智能体自行管理',
+  installedActionFix: '修复',
+  installedActionSignIn: '登录',
+  installedActionReview: '审阅',
+  installedActionConfigure: '配置',
+  installedActionUpdate: '更新',
+  installedUpdatingAll: '正在更新…',
+  installedUpdatedToast: '已完成更新',
+  pluginApproveUpdate: '批准更新',
+  pluginDeclineUpdate: '暂不更新',
+  pluginRollBack: '回滚版本',
+  pluginReload: '重新加载',
+  pluginCheckUpdates: '检查更新',
+  pluginSettingsSection: '插件设置',
+  pluginPermissionsSection: '权限说明',
+  pluginHeldUpdateTitle: '新版本等待你批准',
+  pluginVersionLabel: '版本',
+  skillReload: '重新加载技能',
+  skillTerminalSection: '同时同步到终端',
+  skillTerminalEmpty: '{host} 上未检测到终端技能目录。',
+  skillTerminalSyncedCount: '已同步 {n} 个技能',
+  skillTerminalConflicts: '已跳过同名自有技能：{names}',
+  skillExpandMd: '展开完整指令',
+  skillCollapseMd: '收起',
+  mcpOpenAdvancedCalls: '最近调用',
+  mcpOpenAdvancedLogs: '运行日志',
+  mcpOpenAdvancedSettings: '高级设置',
+  mcpCheckConnection: '检查连接',
+  mcpEditKeys: '密钥与环境变量',
+  mcpToolsSection: '工具列表',
+  mcpToolsEmpty: '暂无工具记录，可点击检查连接刷新。',
+  mcpToolsChangedBanner: '有 {n} 项工具变更等待审阅',
+  mcpBackToSummary: '返回概览',
+  workflowEnabledLabel: '已开启',
+  workflowEnabledSub: '允许在此电脑上推荐并运行该工作流',
+  youEditHandleTitle: '编辑发布者标识',
+  youEditHandlePlaceholder: 'your-handle',
+  youEditHandleHint: '小写字母、数字和连字符（3-32 位）。',
+  youHandleSavedToast: '发布者标识已更新',
+  youDraftLabel: '草稿已准备好发布',
+  youRefusedLabel: '需修改后重新提交',
+  youTakenDownLabel: '已下架',
+  manageTitle: '管理条目',
+  manage30DayInstalls: '近 30 天安装趋势',
+  manageVisibilitySection: '可见范围',
+  manageVisPublic: '公开',
+  manageVisPublicSub: '展示在发现页，所有人可安装',
+  manageVisPrivate: '仅自己',
+  manageVisPrivateSub: '仅在你登录的电脑间私有同步',
+  manageVisUnlisted: '不公开列出',
+  manageVisUnlistedSub: '不在发现页展示，仅通过链接访问',
+  manageEditDetails: '编辑资料',
+  manageFieldName: '名称',
+  manageFieldDesc: '一句话简介',
+  manageFieldAbout: '详细介绍',
+  manageSavedToast: '已保存修改',
+  manageVersionsSection: '版本历史',
+  manageViewFiles: '查看文件',
+  manageWithdrawVersion: '撤回审核',
+  manageWithdrawnToast: '已撤回该版本',
+  manageFilesSheetTitle: '版本包含的文件',
+  manageFilesEmpty: '此版本暂无文件列表。',
+  managePublishNewVersion: '发布新版本',
+  manageDeleteListing: '删除条目',
+  manageDeleteConfirmTitle: '删除 {name}？',
+  manageDeleteConfirmBody: '将从 Marketplace 移除此条目及所有已发布版本，不会卸载用户电脑上已安装副本。',
+  manageDeletedToast: '条目已删除',
+  publishStepChoose: '选择',
+  publishStepCheck: '检查',
+  publishStepDone: '完成',
+  publishChoosePrompt: '在 {host} 上选择要发布的 Skill、插件、工作流或 MCP 扩展包文件夹。',
+  publishBrowseFolder: '浏览 {host} 文件夹',
+  publishCheckCta: '检查文件夹',
+  publishChecking: '检查中…',
+  publishProblemsTitle: '发布前需先解决以下问题',
+  publishConvertCta: '转换为 Kettu 插件',
+  publishConvertDone: '已转换为 Kettu 插件文件夹',
+  publishNotesLabel: '版本说明（可选）',
+  publishNotesPlaceholder: '本次版本更新了什么？',
+  publishVisibilityLabel: '谁可以看到',
+  publishEveryone: '所有人',
+  publishEveryoneSub: '免费公开发布，通过安全审核后上线发现页',
+  publishOnlyYou: '仅自己',
+  publishOnlyYouSub: '仅在你自己的电脑间安全同步',
+  publishHandleLabel: '发布者标识',
+  publishSubmitCta: '确认发布',
+  publishPublishing: '发布中…',
+  publishDoneTitle: '已提交至 Marketplace',
+  publishDoneBodyPublic: '条目已提交，公开版本将在安全审核通过后展示在发现页。',
+  publishDoneBodyPrivate: '私有条目已生效，现可在你登录的电脑间同步。',
+  publishBack: '上一步',
+  publisherListingsCount: '共 {n} 个公开条目',
   detailAuthor: '发布者',
   detailCategory: '分类',
   detailVersion: '版本',
@@ -248,29 +1082,29 @@ const ZH: MarketplaceStrings = {
   detailAllowedTools: '允许工具',
   detailRuns: '运行方式 / 地址',
   detailReviewReason: '审核说明',
-  detailInstallGuideTitle: '安装与管理说明',
-  detailInstallGuideDiscover: '请在当前所选电脑的 Kettu Marketplace 中查看权限并一键安装或连接此条目。',
-  detailInstallGuideInstalled: '此条目已安装到当前所选电脑。可在电脑端 Kettu 中调整开关、密钥或检查更新。',
-  detailInstallGuideBuiltIn: '由 Kettu 内置提供，自动随已启用的智能体生效，无需手动安装。',
-  detailInstallGuidePublished: '可在电脑端 Kettu 的已发布页面发布新版本、修改可见性或查看完整审核记录。',
+  detailInstallGuideTitle: '安装与管理',
+  detailInstallGuideDiscover: '可在此页面直接安装到当前所选电脑。',
+  detailInstallGuideInstalled: '此条目已安装到当前所选电脑。',
+  detailInstallGuideBuiltIn: '由 Kettu 内置提供，自动随已启用的智能体生效。',
+  detailInstallGuidePublished: '可在“我的发布”页面管理版本、可见性或重新提交。',
   detailSwitchToInstalled: '前往已安装查看',
   detailClose: '关闭',
   noHostPaired: '请先配对一台电脑后再浏览市场。',
 };
 
-/** 返回当前语言的 Marketplace v2 文案表 */
+/** Returns the localized Marketplace string table. */
 export function marketplaceStrings(language: AppLanguage): MarketplaceStrings {
   return language === 'zh-CN' ? ZH : EN;
 }
 
-/** 获取顶层空间标签 */
+/** Returns the top-level space label. */
 export function marketplaceSpaceLabel(space: MarketplaceSpace, ms: MarketplaceStrings): string {
   if (space === 'discover') return ms.spaceDiscover;
   if (space === 'installed') return ms.spaceInstalled;
   return ms.spacePublished;
 }
 
-/** 获取二级品类标签 */
+/** Returns the category filter chip label. */
 export function marketplaceCategoryLabel(category: MarketplaceCategory, ms: MarketplaceStrings): string {
   if (category === 'all') return ms.catAll;
   if (category === 'plugin') return ms.catPlugins;
@@ -279,7 +1113,31 @@ export function marketplaceCategoryLabel(category: MarketplaceCategory, ms: Mark
   return ms.catWorkflows;
 }
 
-/** 返回品类对应的 KettuIcon 图标键名 */
+/** Returns the use-based Discover section heading. */
+export function discoverSectionTitle(id: DiscoverSectionId, ms: MarketplaceStrings): string {
+  if (id === 'featured') return ms.secFeaturedTitle;
+  if (id === 'development') return ms.secDevelopmentTitle;
+  if (id === 'design') return ms.secDesignTitle;
+  if (id === 'documents') return ms.secDocumentsTitle;
+  if (id === 'bots') return ms.secBotsTitle;
+  if (id === 'from_kettu') return ms.secFromKettuTitle;
+  if (id === 'community') return ms.secCommunityTitle;
+  return ms.secMoreTitle;
+}
+
+/** Returns the use-based Discover section subtitle. */
+export function discoverSectionSubtitle(id: DiscoverSectionId, ms: MarketplaceStrings): string {
+  if (id === 'featured') return ms.secFeaturedSub;
+  if (id === 'development') return ms.secDevelopmentSub;
+  if (id === 'design') return ms.secDesignSub;
+  if (id === 'documents') return ms.secDocumentsSub;
+  if (id === 'bots') return ms.secBotsSub;
+  if (id === 'from_kettu') return ms.secFromKettuSub;
+  if (id === 'community') return ms.secCommunitySub;
+  return ms.secMoreSub;
+}
+
+/** Returns a valid KettuIcon key for an item kind. */
 export function marketplaceKindIcon(kind: MarketplaceItemKind): string {
   if (kind === 'plugin') return 'apps';
   if (kind === 'skill') return 'sparkles';

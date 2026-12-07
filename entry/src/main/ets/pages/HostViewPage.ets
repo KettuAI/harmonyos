@@ -10,6 +10,7 @@
 
 import {
   normalizedDeviceName,
+  sanitizeOfficialRegionLabel,
   updateTargetVersion,
 } from '@kettu/kit';
 import type {
@@ -22,6 +23,11 @@ import type {
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { LiveProject } from '../state/LiveSessions';
+import {
+  emptyRelaySnapshot,
+  RELAY_REGION_STATE_KEY,
+  RelayRegionSnapshot,
+} from '../state/RelayRegionStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { hostAdminStrings } from '../theme/HostAdminStrings';
@@ -58,6 +64,7 @@ export type HostManageDestination =
 
 @Component
 export struct HostViewPage {
+  @StorageLink(RELAY_REGION_STATE_KEY) regions: RelayRegionSnapshot = emptyRelaySnapshot();
   @ObjectLink store: AppStore;
   @Prop hostId: string = '';
   @Prop palette: ThemePalette;
@@ -89,7 +96,9 @@ export struct HostViewPage {
 
   private host(): HostSummary | undefined {
     const _rev = this.store.hostAdminRevision;
+    const _regionRows = this.regions.rows.length;
     void _rev;
+    void _regionRows;
     return this.store.hostById(this.hostId);
   }
 
@@ -150,8 +159,17 @@ export struct HostViewPage {
     const s = hostAdminStrings(this.strings.language);
     const sig = this.store.hostSignal(h);
     if (sig === 'connected') {
-      return h.connection === 'direct' ? s.hostDirectRoute
-        : (h.relayRegion !== undefined && h.relayRegion.length > 0 ? `${s.hostRelayRoute} · ${h.relayRegion}` : s.hostRelayRoute);
+      if (h.connection === 'direct') {
+        return s.hostDirectRoute;
+      }
+      if (h.connection === 'relay') {
+        if (h.relayIsOwn === true) {
+          return s.hostRelayOwn;
+        }
+        const cleanRegion = sanitizeOfficialRegionLabel(h.relayRegion, '');
+        return cleanRegion.length > 0 ? `${s.hostRelayRoute} · ${cleanRegion}` : s.hostRelayRoute;
+      }
+      return s.hostDirectRoute;
     }
     if (sig === 'reconnecting') return s.reconnecting;
     if (sig === 'unreachable') return s.unreachable;

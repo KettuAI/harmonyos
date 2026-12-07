@@ -271,6 +271,10 @@ export interface HostAdminStrings {
   agentBinaryPath: string;
   agentColorLabel: string;
   agentRenameAction: string;
+  agentRenamed: string;
+  agentNameTooLong: string;
+  agentRenameFailed: string;
+  agentNotFound: string;
   agentAccountSection: string;
   agentEmail: string;
   agentSignedIn: string;
@@ -683,6 +687,10 @@ const EN: HostAdminStrings = {
   agentBinaryPath: 'Custom binary path',
   agentColorLabel: 'Badge color',
   agentRenameAction: 'Display name',
+  agentRenamed: 'Renamed',
+  agentNameTooLong: 'At most 40 characters.',
+  agentRenameFailed: "Couldn't rename agent.",
+  agentNotFound: 'Agent not found on this computer.',
   agentAccountSection: 'Account',
   agentEmail: 'Email',
   agentSignedIn: 'Signed in',
@@ -758,11 +766,11 @@ const EN: HostAdminStrings = {
   ownRelayTitle: 'Own Relay',
   ownRelayDescription: 'Route remote traffic through your self-hosted Kettu relay server instead of or alongside the official relay.',
   ownRelayUrlLabel: 'Relay URL',
-  ownRelayUrlPlaceholder: 'https://relay.example.com',
+  ownRelayUrlPlaceholder: 'https://relay.example.com or #key=krk_...',
   ownRelayAccessKeyLabel: 'Access key (optional)',
   ownRelayAccessKeyPlaceholder: 'Shared relay access key',
   ownRelayPinLabel: 'TLS SPKI pin (optional)',
-  ownRelayPasteLink: 'Paste kettu://relay link',
+  ownRelayPasteLink: 'Paste relay link (#key=…&pin=… or kettu://relay)',
   ownRelayTestAction: 'Test connection',
   ownRelaySaveAction: 'Save & enable',
   ownRelayRemoveAction: 'Remove own relay',
@@ -1093,6 +1101,10 @@ const ZH: HostAdminStrings = {
   agentBinaryPath: '自定义可执行路径',
   agentColorLabel: '标识颜色',
   agentRenameAction: '显示名称',
+  agentRenamed: '已重命名',
+  agentNameTooLong: '最多 40 个字符。',
+  agentRenameFailed: '重命名智能体失败。',
+  agentNotFound: '这台电脑上未找到该智能体。',
   agentAccountSection: '账号',
   agentEmail: '邮箱',
   agentSignedIn: '已登录',
@@ -1168,11 +1180,11 @@ const ZH: HostAdminStrings = {
   ownRelayTitle: '自建中继',
   ownRelayDescription: '通过你自行部署的 Kettu 中继服务器转发远程流量，可替代官方中继或与其并行。',
   ownRelayUrlLabel: '中继地址',
-  ownRelayUrlPlaceholder: 'https://relay.example.com',
+  ownRelayUrlPlaceholder: 'https://relay.example.com 或粘贴含 #key= 的链接',
   ownRelayAccessKeyLabel: '访问密钥（可选）',
   ownRelayAccessKeyPlaceholder: '共享中继访问密钥',
   ownRelayPinLabel: 'TLS SPKI 指纹（可选）',
-  ownRelayPasteLink: '粘贴 kettu://relay 链接',
+  ownRelayPasteLink: '粘贴自建中继链接（#key=…&pin=… 或 kettu://relay）',
   ownRelayTestAction: '测试连通性',
   ownRelaySaveAction: '保存并启用',
   ownRelayRemoveAction: '移除自建中继',

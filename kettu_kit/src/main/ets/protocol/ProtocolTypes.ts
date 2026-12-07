@@ -114,6 +114,9 @@ export interface PaceMessage {
 
 export const MAX_DEVICE_NAME = 64;
 
+/** 智能体自定义名称最大长度（按 Unicode 码点计数，与宿主 `AGENT_NAME_CHARS` 一致）。 */
+export const MAX_AGENT_NAME = 40;
+
 function isJsWhitespaceCodePoint(cp: number): boolean {
   return (cp >= 0x09 && cp <= 0x0d) || cp === 0x20 || cp === 0xa0 || cp === 0x1680 ||
     (cp >= 0x2000 && cp <= 0x200a) || cp === 0x2028 || cp === 0x2029 || cp === 0x202f ||
@@ -132,9 +135,7 @@ function trimJsSpace(chars: string[]): string[] {
   return chars.slice(start, end);
 }
 
-/** Normalizes a user-typed device or host name matching iOS RemoteProtocol.normalizedDeviceName. */
-export function normalizedDeviceName(text: string): string | null {
-  if (text.length > 1024) return null;
+function trimmedNonControlChars(text: string): string[] {
   const kept: string[] = [];
   for (const ch of text) {
     const cp = ch.codePointAt(0) ?? 0;
@@ -142,10 +143,28 @@ export function normalizedDeviceName(text: string): string | null {
       kept.push(ch);
     }
   }
-  const trimmed = trimJsSpace(kept);
+  return trimJsSpace(kept);
+}
+
+/** Normalizes a user-typed device or host name matching iOS RemoteProtocol.normalizedDeviceName. */
+export function normalizedDeviceName(text: string): string | null {
+  if (text.length > 1024) return null;
+  const trimmed = trimmedNonControlChars(text);
   const cut = trimJsSpace(trimmed.slice(0, MAX_DEVICE_NAME));
   if (cut.length === 0) return null;
   return cut.join('');
+}
+
+/** 校验并规整智能体名称：剔除控制字符并裁剪首尾空白，为空或超过最大字符数时返回 null（不静默截断）。 */
+export function normalizedAgentName(text: string, maxLength: number = MAX_AGENT_NAME): string | null {
+  const trimmed = trimmedNonControlChars(text);
+  if (trimmed.length === 0 || trimmed.length > maxLength) return null;
+  return trimmed.join('');
+}
+
+/** 判断智能体名称去除控制字符与首尾空白后是否超出允许的最大字符数。 */
+export function isAgentNameTooLong(text: string, maxLength: number = MAX_AGENT_NAME): boolean {
+  return trimmedNonControlChars(text).length > maxLength;
 }
 
 export function buildHarmonyHello(

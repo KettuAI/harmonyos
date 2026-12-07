@@ -370,6 +370,7 @@ export function parseWorkflowEntry(value: unknown, hostId: string): WorkflowEntr
   if (addedAt !== undefined) entry.addedAt = addedAt;
   if (approvedAt !== undefined) entry.approvedAt = approvedAt;
   if (changedAt !== undefined) entry.changedAt = changedAt;
+  if (typeof raw.enabled === 'boolean') entry.enabled = raw.enabled;
   return entry;
 }
 

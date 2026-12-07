@@ -47,7 +47,7 @@ export function pickerConnectionText(
       return ps.sameNetwork;
     }
     if (host.connection === 'relay') {
-      if (host.relayPreference === 'own') {
+      if (host.relayIsOwn === true) {
         return ps.yourRelay;
       }
       if (host.relayRegion !== undefined && host.relayRegion.length > 0) {
@@ -153,7 +153,8 @@ export struct ComputerScopeCapsule {
           labelInfo: this.store.selectedHostId === host.id ? '✓' : this.menuSubtitle(host),
         })
           .onClick((): void => this.onPickHost(host.id));
-      }, (host: HostSummary): string => host.id);
+      }, (host: HostSummary): string =>
+        `${host.id}:${host.name}:${host.signal ?? ''}:${host.connection}:${host.relayOrigin ?? ''}:${host.relayRegion ?? ''}:${host.relayIsOwn === true ? 1 : 0}:${host.relayPreference ?? 'auto'}`);
 
       MenuItemGroup() {
         MenuItem({ content: projectStrings(this.lang).addComputerEllipsis })
@@ -423,7 +424,8 @@ export struct ComputerPickerSheet {
                 this.onPickHost(host.id);
                 this.onDismiss();
               });
-            }, (host: HostSummary): string => `${host.id}:${host.signal ?? ''}:${host.connection}`);
+            }, (host: HostSummary): string =>
+              `${host.id}:${host.name}:${host.signal ?? ''}:${host.connection}:${host.relayOrigin ?? ''}:${host.relayRegion ?? ''}:${host.relayIsOwn === true ? 1 : 0}:${host.relayPreference ?? 'auto'}`);
 
             Text(this.store.hosts.length > 1
               ? projectStrings(this.lang).pickerFooterMulti

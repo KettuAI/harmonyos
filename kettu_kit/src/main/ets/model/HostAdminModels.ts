@@ -4,6 +4,9 @@
 // `Sharing.swift`, `PluginTypes.swift`, `HostNotifications.swift`).
 // Pure ArkTS-strict TypeScript (no any/unknown, no object spread).
 
+import { decodeBase64Url, encodeBase64Url } from '../crypto/BaseEncoding';
+import { parseHttpOrigin, RELAY_URL, trustedRelay } from '../protocol/Relay';
+import { isValidPin, pinnedTarget } from '../protocol/RelayPin';
 import type { PluginSetting } from './BotModelsV2';
 import type { ComputerUseAllowedApp } from './ComputerUseState';
 
@@ -227,6 +230,10 @@ export interface HostSettingsRemote {
   directAddresses: string[];
   directPort: number;
   lan: boolean;
+  /** 是否允许同账号或持有自建中继密钥的设备发现此主机。 */
+  discoverable?: boolean;
+  /** 是否启用已配置的自建中继。 */
+  ownRelayEnabled?: boolean;
   ownRelay?: string;
   ownRelayPin?: string;
   ownRelayAccessKeySet?: boolean;
@@ -373,7 +380,30 @@ export interface OwnRelayParsedLink {
   accessKey?: string;
 }
 
+/** 经严格校验的自建中继发现链接（强制包含访问密钥）。 */
+export interface OwnRelayDiscoveryLink {
+  url: string;
+  accessKey: string;
+  pin?: string;
+}
+
 export type OwnRelayUrlProblem = 'empty' | 'scheme' | 'host' | 'path' | 'credentials';
+
+const LOOPBACK_IPV4_RE = /^127\.(25[0-5]|2[0-4]\d|1?\d?\d)\.(25[0-5]|2[0-4]\d|1?\d?\d)\.(25[0-5]|2[0-4]\d|1?\d?\d)$/;
+
+/** 判断主机名是否为本机回环地址（仅允许 loopback 使用明文 http）。 */
+export function isOwnRelayLoopbackHost(hostname: string): boolean {
+  const lower = hostname.trim().toLowerCase();
+  return lower === 'localhost' || lower === '[::1]' || lower === '::1' || LOOPBACK_IPV4_RE.test(lower);
+}
+
+/** 判断地址是否属于官方 Kettu 域名（严禁作为自建中继配置或接收自建访问密钥）。 */
+export function isOwnRelayOfficialHost(rawUrl: string): boolean {
+  const parsed = parseHttpOrigin(rawUrl);
+  if (parsed === null) return false;
+  if (trustedRelay(parsed.origin, RELAY_URL)) return true;
+  return parsed.hostname === 'kettu.sh' || parsed.hostname.endsWith('.kettu.sh');
+}
 
 export function ownRelayUrlProblem(raw: string): OwnRelayUrlProblem | undefined {
   const trimmed = raw.trim();
@@ -396,41 +426,150 @@ export function ownRelayUrlProblem(raw: string): OwnRelayUrlProblem | undefined 
 
 export function normalizeOwnRelayUrl(raw: string): string {
   const trimmed = raw.trim();
+  const parsed = parseHttpOrigin(trimmed);
+  if (parsed !== null) return parsed.origin;
   return trimmed.endsWith('/') ? trimmed.slice(0, trimmed.length - 1) : trimmed;
 }
 
+/**
+ * 校验自建中继访问密钥：
+ * - 标准 `krk_` 前缀密钥必须携带严格 32 字节无填充 base64url；
+ * - 同时兼容 16~512 字节无空白可打印 ASCII 密钥（与桌面/iOS/Android `isAccessKey` 一致）。
+ */
 export function isOwnRelayAccessKey(raw: string): boolean {
   const trimmed = raw.trim();
-  if (trimmed.length < 16 || trimmed.length > 256) return false;
+  if (trimmed.length < 16 || trimmed.length > 512) return false;
   for (let i = 0; i < trimmed.length; i++) {
     const code = trimmed.charCodeAt(i);
     if (code < 0x21 || code > 0x7e) return false;
   }
+  if (trimmed.startsWith('krk_')) {
+    const body = trimmed.slice(4);
+    const decoded = decodeBase64Url(body);
+    return decoded !== null && decoded.length === 32 && encodeBase64Url(decoded) === body;
+  }
   return true;
 }
 
+/** 提取访问密钥末尾 4 位，仅用于 UI 脱敏展示（绝不暴露完整密钥）。 */
+export function ownRelayKeyTail(accessKey: string): string {
+  const trimmed = accessKey.trim();
+  return trimmed.length >= 4 ? trimmed.slice(trimmed.length - 4) : '';
+}
+
+function safeDecodeUriPart(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 解析自建中继配置/发现链接：
+ * 1. 标准 fragment 链接：`https://host[:port]#key=krk_...[&pin=...]`（或 loopback `http://...#key=...`）
+ *    严格校验：禁止 userinfo/path/query、禁止官方 kettu.sh 域名、http 仅限 loopback、
+ *    `key` 必合法且不重复、若含 `pin` 必为 https 且符合 32 字节 base64url SPKI 指纹。
+ * 2. 兼容旧版 `kettu://relay?url=...&key=...&pin=...`。
+ */
 export function parseOwnRelayLink(raw: string): OwnRelayParsedLink | undefined {
   const trimmed = raw.trim();
-  if (!trimmed.toLowerCase().startsWith('kettu://relay')) return undefined;
-  const qIndex = trimmed.indexOf('?');
-  if (qIndex < 0) return undefined;
-  const query = trimmed.slice(qIndex + 1);
-  const parts = query.split('&');
-  let url = '';
-  let pin: string | undefined = undefined;
-  let accessKey: string | undefined = undefined;
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i];
-    const eq = part.indexOf('=');
-    if (eq <= 0) continue;
-    const key = decodeURIComponent(part.slice(0, eq));
-    const val = decodeURIComponent(part.slice(eq + 1));
-    if (key === 'url') url = val;
-    else if (key === 'pin' && val.length > 0) pin = val;
-    else if ((key === 'key' || key === 'accessKey') && val.length > 0) accessKey = val;
+  if (trimmed.length === 0) return undefined;
+
+  if (trimmed.toLowerCase().startsWith('kettu://relay')) {
+    const qIndex = trimmed.indexOf('?');
+    if (qIndex < 0) return undefined;
+    const query = trimmed.slice(qIndex + 1);
+    const parts = query.split('&');
+    let url = '';
+    let pin: string | undefined = undefined;
+    let accessKey: string | undefined = undefined;
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      const eq = part.indexOf('=');
+      if (eq <= 0) continue;
+      const key = safeDecodeUriPart(part.slice(0, eq));
+      const val = safeDecodeUriPart(part.slice(eq + 1));
+      if (key === null || val === null) return undefined;
+      if (key === 'url') url = val;
+      else if (key === 'pin' && val.length > 0) pin = val;
+      else if ((key === 'key' || key === 'accessKey') && val.length > 0) accessKey = val;
+    }
+    if (ownRelayUrlProblem(url) !== undefined || isOwnRelayOfficialHost(url)) return undefined;
+    return { url: normalizeOwnRelayUrl(url), pin, accessKey };
   }
-  if (ownRelayUrlProblem(url) !== undefined) return undefined;
-  return { url: normalizeOwnRelayUrl(url), pin, accessKey };
+
+  // 标准 fragment 链接：https://host[:port][/#]key=...[&pin=...]
+  const fragMatch = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^/?#]+)([^?#]*)(\?[^#]*)?#(.+)$/.exec(trimmed);
+  if (fragMatch === null) return undefined;
+  const scheme = fragMatch[1].toLowerCase();
+  const authority = fragMatch[2];
+  const pathPart = fragMatch[3];
+  const queryPart = fragMatch[4];
+  const fragment = fragMatch[5];
+
+  if (scheme !== 'https' && scheme !== 'http') return undefined;
+  if (authority.includes('@')) return undefined;
+  if (pathPart.length > 0 && pathPart !== '/') return undefined;
+  if (queryPart !== undefined && queryPart.length > 0) return undefined;
+
+  const parsedOrigin = parseHttpOrigin(`${scheme}://${authority}`);
+  if (parsedOrigin === null) return undefined;
+  if (isOwnRelayOfficialHost(parsedOrigin.origin)) return undefined;
+  if (parsedOrigin.protocol === 'http:' && !isOwnRelayLoopbackHost(parsedOrigin.hostname)) return undefined;
+
+  const fragParts = fragment.split('&');
+  let accessKey: string | undefined = undefined;
+  let pin: string | undefined = undefined;
+  for (let i = 0; i < fragParts.length; i++) {
+    const item = fragParts[i];
+    if (item.length === 0) continue;
+    const eq = item.indexOf('=');
+    if (eq <= 0) return undefined;
+    const key = safeDecodeUriPart(item.slice(0, eq));
+    const val = safeDecodeUriPart(item.slice(eq + 1));
+    if (key === null || val === null || val.length === 0) return undefined;
+    if (key === 'key' || key === 'accessKey') {
+      if (accessKey !== undefined) return undefined;
+      accessKey = val;
+    } else if (key === 'pin') {
+      if (pin !== undefined) return undefined;
+      pin = val;
+    }
+  }
+
+  if (accessKey === undefined || accessKey.trim() !== accessKey || !isOwnRelayAccessKey(accessKey)) {
+    return undefined;
+  }
+  if (pin !== undefined) {
+    if (parsedOrigin.protocol !== 'https:' || !isValidPin(pin) || pinnedTarget(parsedOrigin.origin) === null) {
+      return undefined;
+    }
+  }
+  return pin !== undefined
+    ? { url: parsedOrigin.origin, accessKey, pin }
+    : { url: parsedOrigin.origin, accessKey };
+}
+
+/**
+ * 严格解析用于免账号自建中继发现的链接（同时支持标准 fragment 链接与旧版 kettu://relay），
+ * 确保访问密钥必填且合法、非官方域、http 仅限 loopback、带 pin 时必为 https 且符合 SPKI 规范。
+ */
+export function parseOwnRelayDiscoveryLink(raw: string): OwnRelayDiscoveryLink | undefined {
+  const parsed = parseOwnRelayLink(raw);
+  if (parsed === undefined || parsed.accessKey === undefined) return undefined;
+  const key = parsed.accessKey.trim();
+  if (key !== parsed.accessKey || !isOwnRelayAccessKey(key)) return undefined;
+  const origin = parseHttpOrigin(parsed.url);
+  if (origin === null || isOwnRelayOfficialHost(origin.origin)) return undefined;
+  if (origin.protocol === 'http:' && !isOwnRelayLoopbackHost(origin.hostname)) return undefined;
+  if (parsed.pin !== undefined) {
+    if (origin.protocol !== 'https:' || !isValidPin(parsed.pin) || pinnedTarget(origin.origin) === null) {
+      return undefined;
+    }
+    return { url: origin.origin, accessKey: key, pin: parsed.pin };
+  }
+  return { url: origin.origin, accessKey: key };
 }
 
 export function ownRelayDisplayName(url: string): string {
@@ -608,6 +747,8 @@ export interface AgentProviderInfo {
 export interface RichAgentStatus {
   id: string;
   name: string;
+  /** 原始 Harness 展示名（默认智能体改名后用于在详情页副标题区分）。 */
+  harnessName?: string;
   kind: string;
   available: boolean;
   enabled: boolean;

@@ -6,7 +6,8 @@ import type { ListedClient } from './AccountClient';
 import { isComputerClient } from './AccountClient';
 import type { PairedHost } from './HostConnection';
 import type { HostRelay } from './ProtocolTypes';
-import { isRelayHostId, parseRelayHosts, RELAY_URL, trustedRelay } from './Relay';
+import { isRelayHostId, parseHttpOrigin, parseRelayHosts, RELAY_URL, trustedRelay } from './Relay';
+import { isValidPin, pinnedTarget } from './RelayPin';
 import { ownRelayEndpoint } from './RelayRegions';
 
 /** How long a computer that last used the account counts as on, in milliseconds. */
@@ -16,6 +17,8 @@ export const ACCOUNT_ACTIVE_WINDOW_MS = 5 * 60 * 1000;
 export interface AccountHostRelay {
   url: string;
   pin?: string;
+  /** 是否为自建中继节点（为 true 时禁止发送官方账号凭据）。 */
+  own?: boolean;
 }
 
 /** A computer of the account this device may pair with, with the relays that listed it. */
@@ -30,6 +33,10 @@ export interface AccountHost {
   relays: string[];
   /** Verified relay endpoints (preserving optional SPKI pins for bare-IP nodes) in dial order. */
   relayEndpoints?: AccountHostRelay[];
+  /** 是否通过自建中继免账号发现。 */
+  own?: boolean;
+  /** 发现该主机的自建中继规范 origin。 */
+  ownRelayOrigin?: string;
 }
 
 /** What this device needs of a paired host to merge: its key, its name, its account tag. */
@@ -63,6 +70,45 @@ export type AccountHostsResult =
   | { kind: 'listed'; hosts: AccountHost[] }
   | { kind: 'signedOut' }
   | { kind: 'unavailable' };
+
+/** 自建中继免账号发现（`GET /v1/hosts`）的结果分类。 */
+export type OwnRelayHostsResult =
+  | { kind: 'listed'; hosts: AccountHost[] }
+  | { kind: 'keyRefused' }
+  | { kind: 'unsupported' }
+  | { kind: 'unreachable' };
+
+/** 自建中继免账号发现的目标端点。 */
+export interface OwnRelayDiscoveryTarget {
+  url: string;
+  pin?: string;
+}
+
+const OWN_LOOPBACK_IPV4_RE = /^127\.(25[0-5]|2[0-4]\d|1?\d?\d)\.(25[0-5]|2[0-4]\d|1?\d?\d)\.(25[0-5]|2[0-4]\d|1?\d?\d)$/;
+
+function isLoopbackHost(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  return lower === 'localhost' || lower === '[::1]' || lower === '::1' || OWN_LOOPBACK_IPV4_RE.test(lower);
+}
+
+function isOfficialKettuOrigin(origin: string, hostname: string): boolean {
+  if (trustedRelay(origin, RELAY_URL)) {
+    return true;
+  }
+  const lower = hostname.toLowerCase();
+  return lower === 'kettu.sh' || lower.endsWith('.kettu.sh');
+}
+
+/** 判断一个已发现主机是否来自自建中继。 */
+export function isOwnRelayDiscoveredHost(host: AccountHost): boolean {
+  if (host.own === true || host.ownRelayOrigin !== undefined) {
+    return true;
+  }
+  if (host.relayEndpoints !== undefined && host.relayEndpoints.length > 0) {
+    return host.relayEndpoints.every((ep: AccountHostRelay): boolean => ep.own === true);
+  }
+  return false;
+}
 
 /** A GET of `{origin}/v1/hosts` with the bearer token: its status and body text, null when nothing answered. */
 export type HostsFetch = (origin: string, token: string) => Promise<{ status: number; body: string } | null>;
@@ -162,6 +208,113 @@ export async function collectAccountHosts(
   return { kind: 'listed', hosts: order.map((id) => byId.get(id) as AccountHost) };
 }
 
+/**
+ * 使用自建中继访问密钥请求 `GET {origin}/v1/hosts` 并解析在线主机列表，过滤已配对公钥。
+ * - 401/403 -> `keyRefused`（密钥无效或已重置）
+ * - 404/501 -> `unsupported`（旧版自建中继不支持发现接口）
+ * - 其他网络/格式错误 -> `unreachable`
+ * 安全护栏：严禁向官方 kettu.sh 域外发自建中继密钥，http 仅限回环地址，pin 仅限 https 且合法。
+ */
+export async function collectOwnRelayHosts(
+  target: OwnRelayDiscoveryTarget,
+  accessKey: string,
+  pairedKeys: ReadonlyArray<string>,
+  fetch: HostsFetch
+): Promise<OwnRelayHostsResult> {
+  const key = accessKey.trim();
+  if (key.length === 0 || key !== accessKey) {
+    return { kind: 'unreachable' };
+  }
+  const parsedOrigin = parseHttpOrigin(target.url.trim());
+  if (parsedOrigin === null) {
+    return { kind: 'unreachable' };
+  }
+  if (isOfficialKettuOrigin(parsedOrigin.origin, parsedOrigin.hostname)) {
+    return { kind: 'unreachable' };
+  }
+  if (parsedOrigin.protocol === 'http:' && !isLoopbackHost(parsedOrigin.hostname)) {
+    return { kind: 'unreachable' };
+  }
+  let pin: string | undefined = undefined;
+  if (target.pin !== undefined && target.pin.length > 0) {
+    if (parsedOrigin.protocol !== 'https:' || !isValidPin(target.pin) || pinnedTarget(parsedOrigin.origin) === null) {
+      return { kind: 'unreachable' };
+    }
+    pin = target.pin;
+  }
+  const origin = parsedOrigin.origin;
+  const response = await fetch(origin, key).catch((): null => null);
+  if (response === null) {
+    return { kind: 'unreachable' };
+  }
+  if (response.status === 401 || response.status === 403) {
+    return { kind: 'keyRefused' };
+  }
+  if (response.status === 404 || response.status === 501) {
+    return { kind: 'unsupported' };
+  }
+  if (response.status !== 200) {
+    return { kind: 'unreachable' };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(response.body);
+  } catch {
+    return { kind: 'unreachable' };
+  }
+  const rows = parseRelayHosts(parsed);
+  if (rows === null) {
+    return { kind: 'unreachable' };
+  }
+  const paired = new Set<string>(pairedKeys);
+  const seen = new Set<string>();
+  const hosts: AccountHost[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (paired.has(row.key) || seen.has(row.id)) {
+      continue;
+    }
+    seen.add(row.id);
+    const endpoint: AccountHostRelay = pin !== undefined
+      ? { url: origin, pin, own: true }
+      : { url: origin, own: true };
+    hosts.push({
+      relayId: row.id,
+      publicKey: row.key,
+      name: row.name,
+      platform: row.platform,
+      relays: [origin],
+      relayEndpoints: [endpoint],
+      own: true,
+      ownRelayOrigin: origin,
+    });
+  }
+  return { kind: 'listed', hosts };
+}
+
+/** 将自建中继发现的在线主机映射为统一的 `AccountComputer` 列表，标记已配对与可连接项。 */
+export function mapOwnRelayHostsToComputers(
+  hosts: ReadonlyArray<AccountHost>,
+  known: ReadonlyArray<KnownHostRef>
+): AccountComputer[] {
+  const rows: AccountComputer[] = [];
+  for (let i = 0; i < hosts.length; i++) {
+    const host = hosts[i];
+    const knownHost = decodeBase64Url(host.publicKey) === null
+      ? undefined
+      : known.find((candidate: KnownHostRef): boolean =>
+        decodeBase64Url(candidate.publicKey) !== null && candidate.publicKey === host.publicKey);
+    rows.push({
+      id: `own:${host.ownRelayOrigin ?? host.relays[0] ?? ''}:${host.relayId}`,
+      name: host.name,
+      platform: host.platform,
+      client: undefined,
+      state: knownHost !== undefined ? { kind: 'added', hostId: knownHost.id } : { kind: 'connect', host },
+    });
+  }
+  return rows;
+}
+
 export interface HealedHostResult {
   host: PairedHost;
   changed: boolean;
@@ -172,6 +325,10 @@ export interface HealedHostResult {
  * same-account discovery (`publicKey === saved.hostKey`), preserving any owner-hosted relay.
  */
 export function healPairedHostRelay(saved: PairedHost, discovered: AccountHost): HealedHostResult | null {
+  // 严禁将自建中继发现结果传入官方中继自愈路径，防止污染官方 urls。
+  if (isOwnRelayDiscoveredHost(discovered)) {
+    return null;
+  }
   if (decodeBase64Url(discovered.publicKey) === null || discovered.publicKey !== saved.hostKey) {
     return null;
   }
@@ -226,6 +383,7 @@ export function healPairedHostRelay(saved: PairedHost, discovered: AccountHost):
     addresses: saved.addresses,
     relay: nextRelay,
     lastRelay: nextLastRelay,
+    lastRelayOwn: false,
   };
   if (saved.account !== undefined) {
     updated.account = saved.account;

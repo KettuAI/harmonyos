@@ -195,6 +195,7 @@ interface NavRoute {
   mcpServerId?: string;
   marketSpace?: MarketplaceSpace;
   marketCategory?: MarketplaceCategory;
+  initialPrompt?: string;
 }
 
 interface DockTab {
@@ -337,7 +338,7 @@ struct Index {
       return true;
     }
     if (this.store.requestSheetOpen) {
-      this.store.requestSheetOpen = false;
+      this.store.closeRequestSheet();
       return true;
     }
     if (this.store.frontPairingRequest !== null && !this.store.pairingRequestDismissed) {
@@ -419,7 +420,12 @@ struct Index {
     });
   }
 
-  private openNewSession(hostId?: string, projectPath?: string | null, workflowId?: string): void {
+  private openNewSession(
+    hostId?: string,
+    projectPath?: string | null,
+    workflowId?: string,
+    initialPrompt?: string,
+  ): void {
     if (this.store.hosts.length === 0) {
       this.store.openPairingSheet();
       return;
@@ -431,6 +437,7 @@ struct Index {
       projectPath: projectPath ?? undefined,
       noProject: projectPath === null,
       workflowId,
+      initialPrompt,
     });
   }
 
@@ -979,6 +986,11 @@ struct Index {
         initialCategory: route.marketCategory ?? 'all',
         onBack: (): void => { this.popRoute(); },
         onOpenMcpServer: (hId: string, srvId: string): void => this.openMcpServer(hId, srvId),
+        onOpenWorkflow: (hId: string, wfId: string): void => this.openWorkflowDetail(hId, wfId),
+        onStartNewSession: (hId: string, prompt: string, projectPath?: string): void => {
+          this.openNewSession(hId, projectPath, undefined, prompt);
+        },
+        onOpenSignIn: (): void => this.openSettings('none'),
       });
     } else if (route.kind === 'mcp_server') {
       McpServerPage({
@@ -1002,6 +1014,7 @@ struct Index {
         initialProjectPath: route.projectPath ?? '',
         initialNoProject: route.noProject === true,
         initialWorkflowId: route.workflowId ?? '',
+        initialPrompt: route.initialPrompt ?? '',
         onBack: (): void => { this.popRoute(); },
         onCreated: (id: string): void => {
           // Replace the create route with the newly created session on the stack.
@@ -1558,10 +1571,14 @@ struct Index {
             .height('100%')
             .backgroundColor(this.palette().app);
         } else if (this.topRoute() !== undefined && !this.isSplitLayout()) {
-          this.ActiveNavRoute(this.topRoute()!);
+          ForEach(this.navStack.slice(this.navStack.length - 1), (route: NavRoute) => {
+            this.ActiveNavRoute(route);
+          }, (route: NavRoute): string => `${route.id}:${route.kind}`);
         } else if (this.isSplitLayout() && this.topRoute() !== undefined &&
           this.topRoute()!.kind !== 'session' && this.topRoute()!.kind !== 'bot' && this.topRoute()!.kind !== 'bot_hub') {
-          this.ActiveNavRoute(this.topRoute()!);
+          ForEach(this.navStack.slice(this.navStack.length - 1), (route: NavRoute) => {
+            this.ActiveNavRoute(route);
+          }, (route: NavRoute): string => `${route.id}:${route.kind}`);
         } else if (this.isSplitLayout()) {
           Row() {
             Column() {
@@ -1657,8 +1674,12 @@ struct Index {
             lang: this.strings().language,
             textSizeIndex: this.store.textSizeIndex,
             isDark: this.isDark(),
-            onDismiss: (): void => { this.store.requestSheetOpen = false; },
+            initialItemId: this.store.requestSheetStartId,
+            scopeHostId: this.store.requestSheetScopeHostId,
+            inboxFilter: this.store.requestSheetFilter,
+            onDismiss: (): void => { this.store.closeRequestSheet(); },
             onOpenItem: (item: NeedItem): void => this.openNeedItem(item),
+            onOpenSession: (fullSessionId: string): void => this.openSessionWithExternalPlan(fullSessionId),
           });
         }
 
@@ -1855,6 +1876,7 @@ struct Index {
                     refreshRequest: this.usageRefresh,
                     onBusy: (busy: boolean) => { this.usageBusy = busy; },
                     onDockScroll: (delta: number, atTop: boolean): void => this.handleDockScroll(delta, atTop),
+                    onOpenAgent: (hostId: string, agentId: string): void => this.openHostAgentDetail(hostId, agentId),
                   });
                 }
                 .width('100%')
@@ -1896,7 +1918,7 @@ struct Index {
               textSizeIndex: this.store.textSizeIndex,
               isDark: this.isDark(),
               onOpenSheet: (): void => {
-                this.store.requestSheetOpen = true;
+                this.store.openRequestSheet();
               },
             });
           }
@@ -1915,6 +1937,7 @@ struct Index {
           accountInitial: this.accountInitial(),
           accountAvatarUrl: this.accountAvatarUrl(),
           overviewCount: this.store.globalNeedItems().length,
+          overviewReadyCount: this.store.overviewReadyCount(),
           usageBusy: this.usageRefreshing(),
           topInset: 0,
           palette: this.palette(),

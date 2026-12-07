@@ -131,6 +131,7 @@ import type {
   SshVaultSnapshot,
   ToolKind,
 } from '../../../../../kettu_kit/src/main/ets/index';
+import { parsePermissionRisk } from '../../../../../kettu_kit/src/main/ets/index';
 
 function isBotAvatarPalette(value: string): value is BotAvatarPalette {
   return value === 'fox' || value === 'slate' || value === 'sage' || value === 'indigo' ||
@@ -1972,6 +1973,9 @@ export function parseBotWorkRequestEntry(raw: WireObj): BotWorkRequestEntry | un
       filePath: locations.length > 0 ? locations[0].path : undefined,
       rawInput: optStr(raw.rawInput),
       summary: str(raw.reason) || toolTitle,
+      risk: parsePermissionRisk(rawPerm.risk),
+      risky: typeof rawPerm.risky === 'boolean' ? rawPerm.risky : undefined,
+      reason: optStr(rawPerm.reason),
       options,
       resolvedOptionId: permissionResult !== undefined
         ? (permissionResult.optionId ?? permissionResult.kind)

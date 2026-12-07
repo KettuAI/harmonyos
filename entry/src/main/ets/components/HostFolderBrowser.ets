@@ -37,8 +37,11 @@ export struct HostFolderBrowser {
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
   @Prop textStep: number;
+  @Prop pickPathOnly: boolean = false;
+  @Prop actionLabel: string = '';
   onClose: () => void = () => {};
   onAdded: (hostId: string, project: LiveProject) => void = () => {};
+  onPickPath: (path: string) => void = () => {};
 
   @State private path: string = '~';
   @State private home: string = '';
@@ -178,12 +181,17 @@ export struct HostFolderBrowser {
 
   private async openFolder(): Promise<void> {
     if (!this.readable || this.opening) return;
+    const chosen = this.picked || this.path;
+    if (this.pickPathOnly) {
+      this.onPickPath(chosen);
+      return;
+    }
     const token = this.generation;
     const host = this.hostId;
     this.opening = true;
     this.failure = '';
     try {
-      const project = await this.store.addProject(host, this.picked || this.path);
+      const project = await this.store.addProject(host, chosen);
       if (token === this.generation) this.onAdded(host, project);
     } catch (error) {
       if (token === this.generation) this.failure = (error as Error).message;
@@ -391,7 +399,7 @@ export struct HostFolderBrowser {
           .fontColor(this.palette.ink2);
       }
 
-      Button(this.strings.nsFolderOpen, { type: ButtonType.Normal })
+      Button(this.actionLabel.length > 0 ? this.actionLabel : this.strings.nsFolderOpen, { type: ButtonType.Normal })
         .width('100%')
         .height(46)
         .borderRadius(14)

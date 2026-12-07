@@ -35,8 +35,8 @@ import type {
   WorktreeFailure, WorktreeInspection,
 } from '../../../../../kettu_kit/src/main/ets/index';
 import {
-  DEFAULT_WORKTREE_BRANCH_TEMPLATE, encodeProjectIcon, parseProjectIcon, parseSessionBrowserTabs,
-  parseSshBuiltInTool,
+  DEFAULT_WORKTREE_BRANCH_TEMPLATE, encodeProjectIcon, parsePermissionRisk, parseProjectIcon,
+  parseSessionBrowserTabs, parseSshBuiltInTool,
 } from '../../../../../kettu_kit/src/main/ets/index';
 import {
   MAX_DISCOVERY_DEVICE_NAME_LENGTH,
@@ -1766,6 +1766,9 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
           toolKind: category,
           title: text(raw.title),
           summary: pendingPlan?.markdown || text(raw.question) || text(raw.description),
+          risk: parsePermissionRisk(permission?.risk),
+          risky: typeof permission?.risky === 'boolean' ? permission.risky : undefined,
+          reason: text(permission?.reason) || undefined,
           command: category === 'execute' ? target || undefined : undefined,
           filePath: text(optionalObject(locations[0])?.path) || undefined,
           rawInput: input || undefined,
@@ -3310,7 +3313,7 @@ export class LiveSessions {
     return this.request('settings.removeAgent', { agentId: identifier(agentId) });
   }
 
-  renameAgent(agentId: string, name: string | null): LiveSessionRequest {
+  renameAgent(agentId: string, name: string): LiveSessionRequest {
     return this.request('settings.renameAgent', { agentId: identifier(agentId), name });
   }
 

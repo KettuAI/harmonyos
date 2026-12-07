@@ -1,22 +1,39 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  batchAllowOnceOption,
+  batchDenyOption,
   buildElicitationValues,
+  buildHomeGroups,
+  canBatchSelectRequest,
   canDrawElicitationForm,
   canSubmitElicitationForm,
   canUndoMcpChange,
   canUndoSettingsChange,
   ConversationRows,
+  countInboxFilterCategories,
+  countOverviewReady,
   createElicitationDraft,
   diffPlanLines,
   dockOpenRequests,
+  extractLastAgentMessage,
+  extractPermissionCommand,
   extractPlanSteps,
+  extractPlanTitle,
+  extractQuestionPrompt,
   formatCountdown,
+  formatWaitingDuration,
+  inboxFilterMatches,
+  inboxNeedCategoryOf,
+  isBatchSafePermission,
+  isDestructivePermission,
   isNewMarketListing,
   isNewMarketVersion,
   isRiskyPermission,
   isValidPublisherHandle,
   mcpChangeTurnsOn,
+  parsePermissionRisk,
+  permissionRiskOf,
   permissionSubject,
   planBuildOptions,
   planDiffStats,
@@ -26,11 +43,15 @@ import {
   projectMcpWaits,
   questionHeaderNote,
   questionStepTitle,
+  resolveBatchPermissionTarget,
+  resolveOverviewBadge,
+  runBatchPermissionResponses,
   splitRecommendedLabel,
   validateElicitationField,
   waitingOpenRequests,
 } from '../main/ets/index.ts';
 import { LiveSessions } from '../../../entry/src/main/ets/state/LiveSessions.ts';
+import { buildGlobalNeedItems } from '../../../entry/src/main/ets/state/RequestStore.ts';
 
 const summary = () => ({
   id: 'session-1',
@@ -333,4 +354,320 @@ test('LiveSessions builds exact iOS RPC payloads for all request actions', () =>
   assert.equal(client.genUiSubmit('s1', 'g1', 'ship', { a: 1 }, 'Ship', 'Ready').method, 'genui.submit');
   assert.equal(client.genUiDismiss('s1', 'g1').method, 'genui.dismiss');
   assert.equal(client.genUiPromote('s1', 'g1').method, 'genui.promote');
+});
+
+test('Permission risk decoding prefers host risk over legacy risky and local heuristic, and never invents destructive', () => {
+  assert.equal(parsePermissionRisk('safe'), 'safe');
+  assert.equal(parsePermissionRisk('risky'), 'risky');
+  assert.equal(parsePermissionRisk('destructive'), 'destructive');
+  assert.equal(parsePermissionRisk('unknown'), undefined);
+
+  const client = new LiveSessions('host-1', 'WorkMac');
+  const req = client.sessionRequests('session-1');
+  const res = client.receive({
+    type: 'response',
+    id: req.id,
+    result: {
+      askedAt: { 'e-dest': 5000, 'e-safe': 4000, 'e-old-risky': 3000, 'e-old-cmd': 2000 },
+      entries: [
+        {
+          id: 'e-dest', kind: 'tool', title: 'Run command', toolKind: 'execute', status: 'pending',
+          rawInput: JSON.stringify({ command: 'git worktree remove --force ../wt' }),
+          permission: {
+            requestId: 'r-dest', risk: 'destructive', risky: true, reason: 'Removes worktree directory',
+            options: [
+              { id: 'allow', name: 'Allow once', kind: 'allow_once' },
+              { id: 'always', name: 'Always allow', kind: 'allow_always' },
+              { id: 'deny', name: 'Deny', kind: 'reject_once' },
+            ],
+          },
+        },
+        {
+          id: 'e-safe', kind: 'tool', title: 'Run command', toolKind: 'execute', status: 'pending',
+          rawInput: JSON.stringify({ command: 'rm -rf ./tmp-safe' }),
+          permission: {
+            requestId: 'r-safe', risk: 'safe', risky: true,
+            options: [
+              { id: 'allow', name: 'Allow once', kind: 'allow_once' },
+              { id: 'deny', name: 'Deny', kind: 'reject_once' },
+            ],
+          },
+        },
+        {
+          id: 'e-old-risky', kind: 'tool', title: 'Edit file', toolKind: 'edit', status: 'pending',
+          locations: [{ path: '/repo/app/.env' }],
+          permission: {
+            requestId: 'r-old-risky', risky: true,
+            options: [
+              { id: 'allow', name: 'Allow once', kind: 'allow_once' },
+              { id: 'deny', name: 'Deny', kind: 'reject_once' },
+            ],
+          },
+        },
+        {
+          id: 'e-old-cmd', kind: 'tool', title: 'Run command', toolKind: 'execute', status: 'pending',
+          rawInput: JSON.stringify({ command: 'rm -rf /tmp/build' }),
+          permission: {
+            requestId: 'r-old-cmd',
+            options: [
+              { id: 'allow', name: 'Allow once', kind: 'allow_once' },
+              { id: 'deny', name: 'Deny', kind: 'reject_once' },
+            ],
+          },
+        },
+      ],
+      suggestions: [],
+    },
+  });
+
+  const byId = Object.fromEntries(res.sessionRequests.entries.map(e => [e.id, e]));
+  // Host risk='destructive'
+  assert.equal(byId['e-dest'].permission.risk, 'destructive');
+  assert.equal(byId['e-dest'].permission.reason, 'Removes worktree directory');
+  assert.equal(permissionRiskOf(byId['e-dest'].permission), 'destructive');
+  assert.equal(isDestructivePermission(byId['e-dest'].permission), true);
+
+  // Host risk='safe' overrides legacy risky=true and local rm -rf heuristic
+  assert.equal(byId['e-safe'].permission.risk, 'safe');
+  assert.equal(permissionRiskOf(byId['e-safe'].permission), 'safe');
+  assert.equal(isDestructivePermission(byId['e-safe'].permission), false);
+
+  // Older host without risk: legacy risky=true marks risky, never destructive
+  assert.equal(byId['e-old-risky'].permission.risk, undefined);
+  assert.equal(byId['e-old-risky'].permission.risky, true);
+  assert.equal(permissionRiskOf(byId['e-old-risky'].permission), 'risky');
+  assert.equal(isDestructivePermission(byId['e-old-risky'].permission), false);
+
+  // Older host without risk or risky: local heuristic marks risky, never destructive
+  assert.equal(permissionRiskOf(byId['e-old-cmd'].permission), 'risky');
+  assert.equal(isDestructivePermission(byId['e-old-cmd'].permission), false);
+});
+
+test('Overview Inbox request fan-out, filter counts, titles, last agent message, and badge logic', () => {
+  const host = {
+    id: 'h1', name: 'Studio', platform: 'darwin', version: '0.1.56',
+    connection: 'direct', latencyMs: 5, addresses: [], activeSessions: 1, needsYouCount: 1, pairedAt: 1,
+  };
+  const waitingSession = {
+    id: 'h1/s1', hostId: 'h1', hostName: 'Studio', projectPath: '/repo/app', projectName: 'app',
+    title: 'Fix relay tests', agentId: 'codex', agentName: 'Codex', model: '', effort: 'medium',
+    permissionMode: 'default', phase: 'needs_you', status: 'awaiting_permission', attention: 'permission',
+    unread: false, pendingRequestCount: 3, contextPercent: 0, updatedAt: 1000,
+  };
+  const readySession = {
+    id: 'h1/s2', hostId: 'h1', hostName: 'Studio', projectPath: '/repo/app', projectName: 'app',
+    title: 'Refactor parser', agentId: 'claude-code', agentName: 'Claude Code', model: '', effort: 'medium',
+    permissionMode: 'default', phase: 'idle', status: 'ready', attention: 'unread',
+    unread: true, pendingRequestCount: 0, contextPercent: 0, updatedAt: 900,
+  };
+
+  const permEntry = {
+    id: 'e-p1', kind: 'permission', createdAt: 1010,
+    permission: {
+      requestId: 'r-p1', sessionId: 's1', actionKind: 'execute', toolKind: 'execute',
+      title: 'Run command', command: 'pnpm vitest run\n  src/main/relay', risk: 'safe', summary: '',
+      options: [
+        { optionId: 'yes', label: 'Allow once', kind: 'allow_once', tone: 'primary' },
+        { optionId: 'no', label: 'Deny', kind: 'reject_once', tone: 'danger' },
+      ],
+    },
+  };
+  const qEntry = {
+    id: 'e-q1', kind: 'question', createdAt: 1020,
+    question: {
+      requestId: 'r-q1', sessionId: 's1', prompt: 'Which database should we target?',
+      multiSelect: false, choices: [], selectedIds: [], submitted: false,
+    },
+  };
+  const planEntry = {
+    id: 'e-plan1', kind: 'permission', createdAt: 1030,
+    permission: {
+      requestId: 'r-plan1', sessionId: 's1', actionKind: 'review', toolKind: 'other',
+      title: 'Approve plan', summary: '',
+      plan: { markdown: '# Migrate inbox rows\n\n1. Fan out requests\n2. Add batch actions' },
+      options: [
+        { optionId: 'build', label: 'Auto', kind: 'allow_once', tone: 'primary', preferred: true },
+        { optionId: 'revise', label: 'Keep planning', kind: 'reject_once', tone: 'danger', takesNote: true },
+      ],
+    },
+  };
+
+  const openReqs = waitingOpenRequests([permEntry, qEntry, planEntry]);
+  assert.equal(openReqs.length, 3);
+
+  const fanned = buildGlobalNeedItems({
+    hosts: [host],
+    hostOnline: () => true,
+    sessions: [waitingSession, readySession],
+    subSessions: [],
+    tasks: [],
+    taskSessions: [],
+    bots: [],
+    botRequests: [],
+    botSessions: [],
+    pendingAsks: {
+      'h1/s1': {
+        requests: openReqs,
+        askedAt: 5000,
+        askedAtByEntry: { 'e-p1': 3000, 'e-q1': 4000, 'e-plan1': 5000 },
+        answeredHere: false,
+        loading: false,
+        readKey: 'k1',
+      },
+    },
+  });
+
+  // One session with 3 waiting requests expands into 3 distinct Inbox rows ordered newest ask first.
+  assert.equal(fanned.length, 3);
+  assert.deepEqual(fanned.map(i => i.request?.kind), ['plan', 'questions', 'permission']);
+  assert.deepEqual(fanned.map(i => i.askedAt), [5000, 4000, 3000]);
+
+  // Optimistically answering one request removes only that row.
+  const afterOne = buildGlobalNeedItems({
+    hosts: [host],
+    hostOnline: () => true,
+    sessions: [waitingSession],
+    subSessions: [],
+    tasks: [],
+    taskSessions: [],
+    bots: [],
+    botRequests: [],
+    botSessions: [],
+    pendingAsks: {
+      'h1/s1': {
+        requests: openReqs,
+        askedAt: 5000,
+        askedAtByEntry: { 'e-p1': 3000, 'e-q1': 4000, 'e-plan1': 5000 },
+        answeredHere: false,
+        answeredRequestIds: ['e-q1'],
+        loading: false,
+        readKey: 'k1',
+      },
+    },
+  });
+  assert.equal(afterOne.length, 2);
+  assert.deepEqual(afterOne.map(i => i.request?.kind), ['plan', 'permission']);
+
+  // Filter categories, counts, and titles.
+  const cats = fanned.map(i => inboxNeedCategoryOf(i.request, i.session?.needsYouReason));
+  assert.deepEqual(countInboxFilterCategories(cats), { all: 3, permissions: 1, questions: 1, plans: 1 });
+  assert.equal(inboxFilterMatches('permissions', 'all'), true);
+  assert.equal(inboxFilterMatches('questions', 'permissions'), false);
+  assert.equal(extractPermissionCommand(permEntry.permission, '/repo/app'), 'pnpm vitest run src/main/relay');
+  assert.equal(extractQuestionPrompt(qEntry), 'Which database should we target?');
+  assert.equal(extractPlanTitle(planEntry.permission.plan.markdown, 'Fallback'), 'Migrate inbox rows');
+  assert.equal(formatWaitingDuration(1000, 1000 + 45_000, false), 'now');
+  assert.equal(formatWaitingDuration(1000, 1000 + 5 * 60_000, false), '5m');
+  assert.equal(formatWaitingDuration(1000, 1000 + 2 * 3600_000, true), '2 小时');
+
+  // "It just said" prefers latest thread assistant message and falls back to session outputs reply.
+  assert.equal(
+    extractLastAgentMessage(
+      [{ id: 'a1', kind: 'assistant', createdAt: 1, text: 'I will run the relay suite now.' }],
+      'Older output reply',
+    ),
+    'I will run the relay suite now.',
+  );
+  assert.equal(extractLastAgentMessage([], 'Checking test failures in relay.'), 'Checking test failures in relay.');
+  assert.equal(extractLastAgentMessage([], ''), '');
+
+  // Overview badge counts waiting requests first (99+ cap), falls back to ready count, else hidden.
+  const groups = buildHomeGroups([waitingSession, readySession], [], [], null);
+  const readyCount = countOverviewReady(groups.needsYou.concat(groups.running).concat(groups.recent));
+  assert.equal(readyCount, 1);
+  assert.deepEqual(resolveOverviewBadge(fanned.length, readyCount), { kind: 'waiting', count: 3, label: '3' });
+  assert.deepEqual(resolveOverviewBadge(120, readyCount), { kind: 'waiting', count: 120, label: '99+' });
+  assert.deepEqual(resolveOverviewBadge(0, readyCount), { kind: 'ready', count: 1, label: '1' });
+  assert.deepEqual(resolveOverviewBadge(0, 105), { kind: 'ready', count: 105, label: '99+' });
+  assert.deepEqual(resolveOverviewBadge(0, 0), { kind: 'none', count: 0, label: '' });
+});
+
+test('Batch eligibility selects only unflagged safe permissions and executes once-verified batches preserving failures', async () => {
+  const mkPermReq = (id, overrides = {}) => waitingOpenRequests([{
+    id, kind: 'permission', createdAt: 100,
+    permission: {
+      requestId: `req-${id}`, sessionId: 's1', actionKind: 'execute', toolKind: 'execute',
+      title: 'Run', command: 'git status', summary: '',
+      options: [
+        { optionId: `allow-${id}`, label: 'Allow once', kind: 'allow_once', tone: 'primary' },
+        { optionId: `deny-${id}`, label: 'Deny', kind: 'reject_once', tone: 'danger' },
+      ],
+      ...overrides,
+    },
+  }])[0];
+
+  const safeNew = mkPermReq('p-safe', { risk: 'safe' });
+  const safeOld = mkPermReq('p-old-safe', { command: 'pnpm test' });
+  const riskyHost = mkPermReq('p-risky', { risk: 'risky' });
+  const destructiveHost = mkPermReq('p-dest', { risk: 'destructive' });
+  const legacyRisky = mkPermReq('p-leg-risky', { risky: true });
+  const localRisky = mkPermReq('p-loc-risky', { command: 'rm -rf dist' });
+  const questionReq = waitingOpenRequests([{
+    id: 'q1', kind: 'question', createdAt: 100,
+    question: { requestId: 'rq1', sessionId: 's1', prompt: 'Pick one', multiSelect: false, choices: [], selectedIds: [], submitted: false },
+  }])[0];
+
+  assert.equal(isBatchSafePermission(safeNew), true);
+  assert.equal(isBatchSafePermission(safeOld), true);
+  assert.equal(isBatchSafePermission(riskyHost), false);
+  assert.equal(isBatchSafePermission(destructiveHost), false);
+  assert.equal(isBatchSafePermission(legacyRisky), false);
+  assert.equal(isBatchSafePermission(localRisky), false);
+  assert.equal(isBatchSafePermission(questionReq), false);
+  assert.equal(canBatchSelectRequest(safeNew, false), false);
+  assert.equal(canBatchSelectRequest(safeNew, true), true);
+  assert.equal(batchAllowOnceOption(safeNew.entry.permission)?.optionId, 'allow-p-safe');
+  assert.equal(batchDenyOption(safeNew.entry.permission)?.optionId, 'deny-p-safe');
+
+  const t1 = resolveBatchPermissionTarget('h1/s1::p-safe', 'h1/s1', safeNew, true, 'allow_once');
+  const t2 = resolveBatchPermissionTarget('h1/s2::p-old-safe', 'h1/s2', safeOld, true, 'allow_once');
+  assert.ok(t1 && t2);
+  assert.equal(resolveBatchPermissionTarget('h1/s1::p-dest', 'h1/s1', destructiveHost, true, 'allow_once'), undefined);
+
+  // Cancelled biometric gate blocks the entire allow_once batch.
+  let verifyCalls = 0;
+  const sent = [];
+  const blocked = await runBatchPermissionResponses(
+    [t1, t2],
+    'allow_once',
+    async (sid, rid, oid) => { sent.push([sid, rid, oid]); return undefined; },
+    async () => { verifyCalls++; return false; },
+  );
+  assert.equal(blocked.verified, false);
+  assert.equal(verifyCalls, 1);
+  assert.equal(sent.length, 0);
+
+  // One biometric check covers the whole batch; failed item stays with its error reason.
+  verifyCalls = 0;
+  const partial = await runBatchPermissionResponses(
+    [t1, t2],
+    'allow_once',
+    async (sid, rid, oid) => {
+      sent.push([sid, rid, oid]);
+      return rid === 'req-p-old-safe' ? 'Session disconnected' : undefined;
+    },
+    async () => { verifyCalls++; return true; },
+  );
+  assert.equal(partial.verified, true);
+  assert.equal(verifyCalls, 1);
+  assert.deepEqual(sent, [
+    ['h1/s1', 'req-p-safe', 'allow-p-safe'],
+    ['h1/s2', 'req-p-old-safe', 'allow-p-old-safe'],
+  ]);
+  assert.deepEqual(partial.succeededIds, ['h1/s1::p-safe']);
+  assert.deepEqual(partial.failures, { 'h1/s2::p-old-safe': 'Session disconnected' });
+
+  // Deny batch skips verifyOnce and sends each card's Deny option.
+  verifyCalls = 0;
+  const denySent = [];
+  const d1 = resolveBatchPermissionTarget('h1/s1::p-safe', 'h1/s1', safeNew, true, 'deny');
+  const denyOutcome = await runBatchPermissionResponses(
+    [d1],
+    'deny',
+    async (sid, rid, oid) => { denySent.push([sid, rid, oid]); return undefined; },
+    async () => { verifyCalls++; return true; },
+  );
+  assert.equal(verifyCalls, 0);
+  assert.deepEqual(denySent, [['h1/s1', 'req-p-safe', 'deny-p-safe']]);
+  assert.deepEqual(denyOutcome.succeededIds, ['h1/s1::p-safe']);
 });
