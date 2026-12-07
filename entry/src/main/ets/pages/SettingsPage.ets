@@ -43,6 +43,22 @@ interface ReleaseNoteEntry {
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
   {
+    version: '0.1.10',
+    date: '2026-12',
+    itemsEn: [
+      'Rebuilt Marketplace with Discover & Installed spaces, unified item pages, OAuth/bundle/plugin install flows, Your Page, and a 3-step Publish wizard.',
+      'Added Overview Inbox to answer permissions, questions, and plans in place with batch actions, "It just said" context, and destructive approval styling.',
+      'Aligned inter-session and Kettu input cards to the right edge and added Show Bots toggle, Agent detail shortcuts, and account-free self-hosted relay discovery.',
+      'Fixed cross-region bare-IP official relay metadata, relay region sheet scrolling, and large attachment UTF-8 decoding.',
+    ],
+    itemsZh: [
+      '全面重设计市场：全新「发现」与「已安装」双空间、统一详情页、OAuth/Bundle/插件安装流、创作者主页与三步发布向导。',
+      '新增总览收件箱，支持就地处理授权、提问与计划、批量审批、「它刚才说」上下文及破坏性授权样式。',
+      '跨会话与 Kettu 输入卡片统一靠右对齐，新增显示 Bots 开关、用量页直达智能体详情与免账号自建中继发现。',
+      '修复跨区官方裸 IP 中继元数据识别、中继区域弹层滚动与大附件 UTF-8 解码问题。',
+    ],
+  },
+  {
     version: '0.1.9',
     date: '2026-12',
     itemsEn: [
