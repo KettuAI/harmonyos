@@ -463,7 +463,8 @@ import {
   APPEARANCE_KEY_PLAN_LIMIT_DISPLAY, APPEARANCE_KEY_REDUCE_MOTION, APPEARANCE_KEY_RETURN_TO_SEND,
   APPEARANCE_KEY_RUNNING_SEND_MODE, APPEARANCE_KEY_STAR_RECORD, APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM,
   APPEARANCE_KEY_TEXT_SIZE_INDEX, APPEARANCE_KEY_THEME, loadAppearancePrefs, loadHomeFolds,
-  loadStoredBooleanPref, loadStoredStringListPref, loadStoredStringPref, writeAppearancePref,
+  loadStoredBooleanPref, loadStoredOptionalBooleanPref, loadStoredStringListPref, loadStoredStringPref,
+  writeAppearancePref,
   writeHomeFolds, writeStoredStringListPref,
 } from './AppearancePrefs';
 import { resolveRunningSendMode } from '@kettu/kit';
@@ -649,6 +650,8 @@ export class AppStore {
   homeProjectSort: HomeProjectSort = 'custom';
   /** 首页是否展示暂无会话的空项目（默认开启）。 */
   homeShowEmptyProjects: boolean = true;
+  /** 首页是否显示顶部 Bots 区块的显式偏好：`null` 为默认自动态（有 Bot 显示、0 个 Bot 不占位）。 */
+  homeShowBots: boolean | null = null;
   /** 平铺模式下本机保存的跨主机项目自定义拖拽顺序（key 为 `hostId/projectPath` 或 `hostId/:none`）。 */
   homeFlatProjectOrder: string[] = [];
   pendingAsksBySession: Record<string, PendingSessionAskState> = {};
@@ -1096,6 +1099,7 @@ export class AppStore {
       loadStoredStringPref(HOME_DISPLAY_STORAGE_KEYS.projectSort, 'custom'),
     );
     this.homeShowEmptyProjects = loadStoredBooleanPref(HOME_DISPLAY_STORAGE_KEYS.showEmptyProjects, true);
+    this.homeShowBots = loadStoredOptionalBooleanPref(HOME_DISPLAY_STORAGE_KEYS.showBots);
     this.homeFlatProjectOrder = loadStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.flatProjectOrder);
     if (this.hosts.length > 1) {
       this.hosts = this.applyHostOrder(this.hosts);
@@ -1133,6 +1137,13 @@ export class AppStore {
     if (this.homeShowEmptyProjects === show) return;
     this.homeShowEmptyProjects = show;
     writeAppearancePref(HOME_DISPLAY_STORAGE_KEYS.showEmptyProjects, show);
+  }
+
+  /** 切换首页是否显示顶部 Bots 区块并持久化。 */
+  setHomeShowBots(show: boolean): void {
+    if (this.homeShowBots === show) return;
+    this.homeShowBots = show;
+    writeAppearancePref(HOME_DISPLAY_STORAGE_KEYS.showBots, show);
   }
 
   /** 在首页编辑电脑顺序时重排当前可见主机，保留隐藏/其他账号主机槽位，并同步全 App 主机列表顺序。 */

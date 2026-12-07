@@ -79,6 +79,22 @@ export function loadStoredBooleanPref(key: string, fallback: boolean): boolean {
   return readBoolean(key, fallback);
 }
 
+/** 读取已持久化的可选布尔偏好值；未设置或读取异常时返回 null。 */
+export function loadStoredOptionalBooleanPref(key: string): boolean | null {
+  if (storage === undefined) {
+    return null;
+  }
+  try {
+    if (!storage.hasSync(key)) {
+      return null;
+    }
+    const value = storage.getSync(key, false);
+    return typeof value === 'boolean' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 /** 读取以 JSON 字符串数组形式持久化的顺序列表，解析异常时安全回退为空数组。 */
 export function loadStoredStringListPref(key: string): string[] {
   const raw = readString(key, '');

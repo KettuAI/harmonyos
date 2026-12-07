@@ -18,8 +18,10 @@ import {
   parseHomeProjectStyle,
   removeFromSequence,
   removePrefixFromSequence,
+  resolveHomeShowBots,
   resolveHomeTreeOpenStates,
   seedSequence,
+  shouldShowHomeBotsSection,
   sortHomeHosts,
   sortHomeProjects,
 } from '../main/ets/index.ts';
@@ -88,6 +90,7 @@ test('HOME_DISPLAY_STORAGE_KEYS 与三端约定保持 1:1 一致，且解析函�
     projectLayout: 'homeProjectLayout',
     projectSort: 'homeProjectSort',
     showEmptyProjects: 'homeShowEmptyProjects',
+    showBots: 'homeShowBots',
     flatProjectOrder: 'homeFlatProjectOrder',
   });
   assert.equal(HOME_TREE_DEFAULT_OPEN_IDLE_COUNT, 2);
@@ -393,4 +396,22 @@ test('limitHomeTreeRows 实现 5 条截断与活跃项保活，且与 orderProje
     shown.map((n) => n.id),
     ['h1/s7', 'h1/s6', 'h1/s5', 'h1/s4', 'h1/s3', 'h1/s1'],
   );
+});
+
+test('resolveHomeShowBots 与 shouldShowHomeBotsSection 严格遵守方案 A1 规则', () => {
+  // 默认自动态（未手动切换）：0 个 Bot 时不占位，有 Bot 时默认显示
+  assert.equal(resolveHomeShowBots(null, false), false);
+  assert.equal(shouldShowHomeBotsSection(null, false, true), false);
+  assert.equal(resolveHomeShowBots(null, true), true);
+  assert.equal(shouldShowHomeBotsSection(null, true, false), true);
+  assert.equal(shouldShowHomeBotsSection(null, true, true), true);
+
+  // 显式关闭：无论是否有 Bot 或在线主机，首页一律彻底隐藏
+  assert.equal(resolveHomeShowBots(false, true), false);
+  assert.equal(shouldShowHomeBotsSection(false, true, true), false);
+
+  // 显式开启：有在线主机时允许 0 个 Bot 展示新建入口，全离线且无 Bot 时不画空壳
+  assert.equal(resolveHomeShowBots(true, false), true);
+  assert.equal(shouldShowHomeBotsSection(true, false, true), true);
+  assert.equal(shouldShowHomeBotsSection(true, false, false), false);
 });

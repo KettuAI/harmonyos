@@ -564,6 +564,7 @@ export interface KettuStrings {
   homeSortRecentShort: string;
   homeSortName: string;
   homeShowEmptyProjects: string;
+  homeShowBots: string;
   homeCollapseAll: string;
   homeExpandAll: string;
   homeCollapseAllProjects: string;
@@ -1149,6 +1150,7 @@ const EN_STRINGS: KettuStrings = {
   homeSortRecentShort: 'Recent',
   homeSortName: 'Name',
   homeShowEmptyProjects: 'Show empty projects',
+  homeShowBots: 'Show Bots',
   homeCollapseAll: 'Collapse all',
   homeExpandAll: 'Expand all',
   homeCollapseAllProjects: 'Collapse all projects',
@@ -1731,6 +1733,7 @@ const ZH_STRINGS: KettuStrings = {
   homeSortRecentShort: '最近',
   homeSortName: '名称',
   homeShowEmptyProjects: '显示空项目',
+  homeShowBots: '显示 Bots',
   homeCollapseAll: '全部折叠',
   homeExpandAll: '全部展开',
   homeCollapseAllProjects: '折叠全部项目',
