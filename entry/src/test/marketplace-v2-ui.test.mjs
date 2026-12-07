@@ -82,6 +82,9 @@ test('All redesigned Marketplace HarmonyOS UI files follow strict ArkTS rules, T
     '../main/ets/pages/MarketplaceListingManagePage.ets',
     '../main/ets/components/MarketplacePublishSheet.ets',
     '../main/ets/pages/MarketplacePublisherPage.ets',
+    '../main/ets/pages/McpServerPage.ets',
+    '../main/ets/components/McpTerminalSheet.ets',
+    '../main/ets/components/McpImportSheet.ets',
   ];
 
   for (const rel of newUiFiles) {
@@ -119,4 +122,43 @@ test('All redesigned Marketplace HarmonyOS UI files follow strict ArkTS rules, T
   assert.ok(home.includes('MarketplaceAddGitHubSheet'));
   assert.ok(home.includes('MarketplaceAddFolderSheet'));
   assert.ok(home.includes('MarketplaceBuiltInSheet'));
+  assert.ok(home.includes('terminal: existing.terminal'), 'SearchMarketplace must preserve MarketServer.terminal when toggling on/off');
+});
+
+test('Per-server terminal switch (D5) and remote host browser OAuth guards hold across MCP UI & AppStore', () => {
+  const serverPage = readFileSync(new URL('../main/ets/pages/McpServerPage.ets', import.meta.url), 'utf8');
+  assert.ok(serverPage.includes('alsoInTerminalChecked'), 'McpServerPage must compute per-server terminal switch state');
+  assert.ok(serverPage.includes('toggleAlsoInTerminal'), 'McpServerPage must toggle per-server terminal flag');
+  assert.ok(serverPage.includes('isMcpServerAlsoInTerminal'), 'McpServerPage must delegate switch state to shared model helper');
+  assert.ok(serverPage.includes('isUnsupportedTerminalSettingError'), 'McpServerPage must handle older hosts rejecting terminal field');
+  assert.ok(serverPage.includes('terminal: s.terminal'), 'cloneServer must preserve terminal field');
+  assert.ok(serverPage.includes('installedManageTerminals'), 'McpServerPage must expose terminal management from row and overflow menu');
+  assert.ok(serverPage.includes("this.terminalSheetMode = 'manage'"), 'McpServerPage must open McpTerminalSheet in manage mode');
+  assert.equal(serverPage.includes('ForEach(this.terminalRows'), false, 'McpServerPage must not render global CLI toggles inline under Who can use it');
+
+  const terminalSheet = readFileSync(new URL('../main/ets/components/McpTerminalSheet.ets', import.meta.url), 'utf8');
+  assert.ok(terminalSheet.includes("'manage'"), 'McpTerminalSheet must support manage mode');
+  assert.ok(terminalSheet.includes("this.openTargetMode(row.target, 'drift')"), 'McpTerminalSheet must keep drift resolution reachable');
+  assert.ok(terminalSheet.includes("this.openTargetMode(row.target, 'restore')"), 'McpTerminalSheet must keep backup restore reachable');
+  assert.ok(terminalSheet.includes('.selectedColor(this.palette.switchOn)'), 'McpTerminalSheet toggles must use Kettu blue');
+
+  const installSheet = readFileSync(new URL('../main/ets/components/MarketplaceInstallSheet.ets', import.meta.url), 'utf8');
+  assert.ok(installSheet.includes('marketConnect(this.selectedHostId, serverId, true)'), 'MarketplaceInstallSheet must pass openOnHost: true');
+  assert.ok(installSheet.includes('marketOpenConnect(this.selectedHostId, loginId)'), 'MarketplaceInstallSheet must call market.openConnect on Open again');
+  assert.ok(installSheet.includes('openedOnHost === true'), 'MarketplaceInstallSheet must distinguish openedOnHost === true vs fallback');
+  assert.ok(installSheet.includes('installSheetCopySignInLink'), 'MarketplaceInstallSheet must expose Copy sign-in link');
+  assert.ok(installSheet.includes('isUnknownMethodError'), 'MarketplaceInstallSheet must gracefully fall back on unknown_method');
+
+  const connectSheet = readFileSync(new URL('../main/ets/components/McpImportSheet.ets', import.meta.url), 'utf8');
+  assert.ok(connectSheet.includes('connectContinueOnHost'), 'McpConnectSheet must show Continue on <computer> CTA');
+  assert.ok(connectSheet.includes('marketConnect(this.hostId, this.serverId, true)'), 'McpConnectSheet must pass openOnHost: true');
+  assert.ok(connectSheet.includes('marketOpenConnect(this.hostId, loginId)'), 'McpConnectSheet must call market.openConnect on Open again');
+  assert.ok(connectSheet.includes('connectCopySignInLink'), 'McpConnectSheet must expose Copy sign-in link');
+  assert.ok(connectSheet.includes('isUnknownMethodError'), 'McpConnectSheet must gracefully fall back on unknown_method');
+
+  const appStore = readFileSync(new URL('../main/ets/state/AppStore.ets', import.meta.url), 'utf8');
+  assert.ok(appStore.includes('async marketConnect('), 'AppStore must expose marketConnect');
+  assert.ok(appStore.includes('async marketOpenConnect('), 'AppStore must expose marketOpenConnect');
+  assert.ok(appStore.includes("'market.openConnect'"), 'AppStore must invoke market.openConnect RPC');
+  assert.ok(appStore.includes('isUnsupportedTerminalSettingError(msg)'), 'AppStore putMcpLibraryServers must not fall back to legacy full patch on terminal schema error');
 });

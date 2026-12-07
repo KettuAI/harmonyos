@@ -1,7 +1,7 @@
 // MCP Terminal & Desktop Apps Sync sheet (1:1 port of Kettu for iOS McpTerminal.swift).
 // Supports Turn On (plan + file diff preview), Turn Off (restore plan), Drift Resolution, and Backups Restore.
 
-import { terminalTargetDisplayName } from '@kettu/kit';
+import { mcpTerminalSwitchDisabled, terminalTargetDisplayName } from '@kettu/kit';
 import type {
   McpTerminalBackup,
   McpTerminalDrift,
@@ -10,15 +10,17 @@ import type {
   McpTerminalPlan,
   McpTerminalPlanEntry,
   McpTerminalPlanImport,
+  McpTerminalRow,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import { mcpStrings, McpStrings } from '../theme/McpStrings';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 
-export type McpTerminalSheetMode = 'on' | 'off' | 'drift' | 'restore';
+export type McpTerminalSheetMode = 'manage' | 'on' | 'off' | 'drift' | 'restore';
 
 interface DriftChoiceItem {
   name: string;
@@ -30,13 +32,16 @@ export struct McpTerminalSheet {
   @ObjectLink store: AppStore;
   @Prop hostId: string = '';
   @Prop target: string = '';
-  @Prop mode: McpTerminalSheetMode = 'on';
+  @Prop mode: McpTerminalSheetMode = 'manage';
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
+  @State private activeMode: McpTerminalSheetMode = 'manage';
+  @State private activeTarget: string = '';
   @State private loading: boolean = true;
   @State private submitting: boolean = false;
   @State private errorText: string = '';
+  @State private rows: McpTerminalRow[] = [];
   @State private onPlan: McpTerminalPlan | null = null;
   @State private offPlan: McpTerminalOffPlan | null = null;
   @State private drifts: McpTerminalDrift[] = [];
@@ -46,6 +51,8 @@ export struct McpTerminalSheet {
   onClose: () => void = () => {};
 
   aboutToAppear(): void {
+    this.activeMode = this.mode;
+    this.activeTarget = this.target;
     void this.load();
   }
 
@@ -53,31 +60,65 @@ export struct McpTerminalSheet {
     return mcpStrings(this.lang);
   }
 
+  private isSubViewFromManage(): boolean {
+    return this.mode === 'manage' && this.activeMode !== 'manage';
+  }
+
   private titleText(): string {
-    const name = terminalTargetDisplayName(this.target);
-    if (this.mode === 'off') return this.ms().terminalOffTitle.replace('{name}', name);
-    if (this.mode === 'drift') return this.ms().terminalDriftTitle.replace('{name}', name);
-    if (this.mode === 'restore') return this.ms().terminalRestoreTitle.replace('{name}', name);
+    if (this.activeMode === 'manage') return this.ms().terminalSyncTitle;
+    const name = terminalTargetDisplayName(this.activeTarget);
+    if (this.activeMode === 'off') return this.ms().terminalOffTitle.replace('{name}', name);
+    if (this.activeMode === 'drift') return this.ms().terminalDriftTitle.replace('{name}', name);
+    if (this.activeMode === 'restore') return this.ms().terminalRestoreTitle.replace('{name}', name);
     return this.ms().terminalOnTitle.replace('{name}', name);
+  }
+
+  private openTargetMode(target: string, nextMode: 'on' | 'off' | 'drift' | 'restore'): void {
+    this.activeTarget = target;
+    this.activeMode = nextMode;
+    this.onPlan = null;
+    this.offPlan = null;
+    this.drifts = [];
+    this.driftChoices = [];
+    this.backups = [];
+    void this.load();
+  }
+
+  private backToManage(): void {
+    this.activeMode = 'manage';
+    this.activeTarget = '';
+    this.errorText = '';
+    void this.load();
+  }
+
+  private finishSubAction(): void {
+    this.onChanged();
+    if (this.mode === 'manage') {
+      this.backToManage();
+    } else {
+      this.onClose();
+    }
   }
 
   private async load(): Promise<void> {
     this.loading = true;
     this.errorText = '';
     try {
-      if (this.mode === 'on') {
-        this.onPlan = await this.store.fetchMcpTerminalPlan(this.hostId, this.target);
-      } else if (this.mode === 'off') {
-        this.offPlan = await this.store.fetchMcpTerminalOffPlan(this.hostId, this.target);
-      } else if (this.mode === 'drift') {
-        const list = await this.store.fetchMcpTerminalDrift(this.hostId, this.target);
+      if (this.activeMode === 'manage') {
+        this.rows = await this.store.fetchMcpTerminalRows(this.hostId);
+      } else if (this.activeMode === 'on') {
+        this.onPlan = await this.store.fetchMcpTerminalPlan(this.hostId, this.activeTarget);
+      } else if (this.activeMode === 'off') {
+        this.offPlan = await this.store.fetchMcpTerminalOffPlan(this.hostId, this.activeTarget);
+      } else if (this.activeMode === 'drift') {
+        const list = await this.store.fetchMcpTerminalDrift(this.hostId, this.activeTarget);
         this.drifts = list;
         this.driftChoices = list.map((d: McpTerminalDrift): DriftChoiceItem => ({
           name: d.name,
           choice: 'kettu',
         }));
       } else {
-        this.backups = await this.store.fetchMcpTerminalBackups(this.hostId, this.target);
+        this.backups = await this.store.fetchMcpTerminalBackups(this.hostId, this.activeTarget);
       }
     } catch (err) {
       this.errorText = err instanceof Error ? err.message : String(err);
@@ -106,9 +147,8 @@ export struct McpTerminalSheet {
     this.submitting = true;
     this.errorText = '';
     try {
-      await this.store.mcpTerminalOn(this.hostId, this.target, this.onPlan.id);
-      this.onChanged();
-      this.onClose();
+      await this.store.mcpTerminalOn(this.hostId, this.activeTarget, this.onPlan.id);
+      this.finishSubAction();
     } catch (err) {
       this.errorText = err instanceof Error ? err.message : String(err);
     } finally {
@@ -121,9 +161,8 @@ export struct McpTerminalSheet {
     this.submitting = true;
     this.errorText = '';
     try {
-      await this.store.mcpTerminalOff(this.hostId, this.target);
-      this.onChanged();
-      this.onClose();
+      await this.store.mcpTerminalOff(this.hostId, this.activeTarget);
+      this.finishSubAction();
     } catch (err) {
       this.errorText = err instanceof Error ? err.message : String(err);
     } finally {
@@ -140,9 +179,8 @@ export struct McpTerminalSheet {
       for (let i = 0; i < this.driftChoices.length; i++) {
         choices[this.driftChoices[i].name] = this.driftChoices[i].choice;
       }
-      await this.store.resolveMcpTerminalDrift(this.hostId, this.target, choices);
-      this.onChanged();
-      this.onClose();
+      await this.store.resolveMcpTerminalDrift(this.hostId, this.activeTarget, choices);
+      this.finishSubAction();
     } catch (err) {
       this.errorText = err instanceof Error ? err.message : String(err);
     } finally {
@@ -155,14 +193,119 @@ export struct McpTerminalSheet {
     this.submitting = true;
     this.errorText = '';
     try {
-      await this.store.restoreMcpTerminalBackup(this.hostId, this.target, backupId);
-      this.onChanged();
-      this.onClose();
+      await this.store.restoreMcpTerminalBackup(this.hostId, this.activeTarget, backupId);
+      this.finishSubAction();
     } catch (err) {
       this.errorText = err instanceof Error ? err.message : String(err);
     } finally {
       this.submitting = false;
     }
+  }
+
+  private rowMetaText(row: McpTerminalRow): string {
+    if (row.unsupported !== undefined && row.unsupported.length > 0) return row.unsupported;
+    if (row.error !== undefined && row.error.length > 0) return row.error;
+    const parts: string[] = [];
+    if (row.own > 0) parts.push(this.ms().terminalOwnCount.replace('{n}', String(row.own)));
+    if (row.shared.length > 0) parts.push(this.ms().terminalSharedCount.replace('{n}', String(row.shared.length)));
+    if (row.file.length > 0) parts.push(row.file);
+    return parts.join(' · ');
+  }
+
+  @Builder
+  private ManageBody() {
+    Column({ space: 10 }) {
+      Text(this.ms().terminalSyncSubtitle)
+        .fontSize(scaledFont(13, this.textSizeIndex))
+        .fontColor(this.palette.ink2)
+        .width('100%')
+        .padding({ bottom: 2 });
+
+      if (this.rows.length === 0) {
+        Text(this.ms().terminalManageEmpty)
+          .fontSize(scaledFont(13.5, this.textSizeIndex))
+          .fontColor(this.palette.ink3)
+          .padding({ top: 24, bottom: 24 })
+          .width('100%')
+          .textAlign(TextAlign.Center);
+      } else {
+        ForEach(this.rows, (row: McpTerminalRow) => {
+          Column({ space: 8 }) {
+            Row({ space: 10 }) {
+              Column({ space: 2 }) {
+                Text(terminalTargetDisplayName(row.target))
+                  .fontSize(scaledFont(14.5, this.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink);
+                if (this.rowMetaText(row).length > 0) {
+                  Text(this.rowMetaText(row))
+                    .fontSize(scaledFont(12, this.textSizeIndex))
+                    .fontColor(row.error !== undefined && row.error.length > 0 ? this.palette.danger : this.palette.ink3)
+                    .maxLines(2)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis });
+                }
+                if (row.changed > 0) {
+                  Text(this.ms().terminalDriftCount.replace('{n}', String(row.changed)))
+                    .fontSize(scaledFont(12, this.textSizeIndex))
+                    .fontColor(this.palette.att);
+                }
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1);
+
+              Toggle({ type: ToggleType.Switch, isOn: row.on })
+                .selectedColor(this.palette.switchOn)
+                .enabled(!mcpTerminalSwitchDisabled(row))
+                .onChange((isOn: boolean): void => {
+                  if (isOn !== row.on) {
+                    this.openTargetMode(row.target, isOn ? 'on' : 'off');
+                  }
+                });
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center);
+
+            if (row.changed > 0 || row.backedUpAt !== undefined || row.on) {
+              Row({ space: 8 }) {
+                if (row.changed > 0) {
+                  Button(this.ms().terminalResolveAction)
+                    .type(ButtonType.Capsule)
+                    .height(30)
+                    .padding({ left: 12, right: 12 })
+                    .fontSize(scaledFont(12.5, this.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.att)
+                    .backgroundColor(this.palette.attTint)
+                    .onClick((): void => {
+                      this.openTargetMode(row.target, 'drift');
+                    });
+                }
+                if (row.backedUpAt !== undefined || row.on) {
+                  Button(this.ms().terminalBackupsAction)
+                    .type(ButtonType.Capsule)
+                    .height(30)
+                    .padding({ left: 12, right: 12 })
+                    .fontSize(scaledFont(12.5, this.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.ink2)
+                    .backgroundColor(this.palette.subtle)
+                    .onClick((): void => {
+                      this.openTargetMode(row.target, 'restore');
+                    });
+                }
+              }
+              .width('100%');
+            }
+          }
+          .width('100%')
+          .padding(12)
+          .borderRadius(14)
+          .backgroundColor(this.palette.card)
+          .border({ width: 0.5, color: this.palette.line });
+        }, (row: McpTerminalRow): string => `${row.target}:${row.on}:${row.changed}:${row.backedUpAt ?? 0}`);
+      }
+    }
+    .width('100%');
   }
 
   private formatTimestamp(ms: number): string {
@@ -321,12 +464,27 @@ export struct McpTerminalSheet {
 
   build() {
     Column({ space: 0 }) {
-      Text(this.titleText())
-        .fontSize(scaledFont(17, this.textSizeIndex))
-        .fontWeight(600)
-        .fontColor(this.palette.ink)
-        .width('100%')
-        .padding({ left: 18, right: 18, top: 16, bottom: 12 });
+      Row({ space: 8 }) {
+        if (this.isSubViewFromManage()) {
+          Button({ type: ButtonType.Circle }) {
+            KettuIcon({ icon: 'back', iconSize: 16, tint: this.palette.ink });
+          }
+          .width(34)
+          .height(34)
+          .backgroundColor(this.palette.subtle)
+          .onClick((): void => this.backToManage());
+        }
+        Text(this.titleText())
+          .fontSize(scaledFont(17, this.textSizeIndex))
+          .fontWeight(600)
+          .fontColor(this.palette.ink)
+          .layoutWeight(1)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis });
+      }
+      .width('100%')
+      .padding({ left: 18, right: 18, top: 16, bottom: 12 })
+      .alignItems(VerticalAlign.Center);
 
       if (this.errorText.length > 0) {
         Text(this.errorText)
@@ -346,11 +504,13 @@ export struct McpTerminalSheet {
       } else {
         Scroll() {
           Column({ space: 10 }) {
-            if (this.mode === 'on' && this.onPlan !== null) {
+            if (this.activeMode === 'manage') {
+              this.ManageBody();
+            } else if (this.activeMode === 'on' && this.onPlan !== null) {
               this.OnBody(this.onPlan);
-            } else if (this.mode === 'off' && this.offPlan !== null) {
+            } else if (this.activeMode === 'off' && this.offPlan !== null) {
               this.OffBody(this.offPlan);
-            } else if (this.mode === 'drift') {
+            } else if (this.activeMode === 'drift') {
               ForEach(this.drifts, (d: McpTerminalDrift) => {
                 Column({ space: 8 }) {
                   Row({ space: 8 }) {
@@ -402,7 +562,7 @@ export struct McpTerminalSheet {
                 .backgroundColor(this.palette.card)
                 .border({ width: 0.5, color: this.palette.line });
               }, (d: McpTerminalDrift): string => `${d.name}:${this.choiceFor(d.name)}`);
-            } else if (this.mode === 'restore') {
+            } else if (this.activeMode === 'restore') {
               if (this.backups.length === 0) {
                 Text(this.ms().terminalNoBackups)
                   .fontSize(scaledFont(13.5, this.textSizeIndex))
@@ -452,16 +612,22 @@ export struct McpTerminalSheet {
 
       Divider().color(this.palette.line).strokeWidth(0.5);
       Row({ space: 10 }) {
-        Button(this.ms().close)
+        Button(this.isSubViewFromManage() ? this.ms().terminalManageBack : this.ms().close)
           .layoutWeight(1)
           .height(42)
           .fontSize(scaledFont(14, this.textSizeIndex))
           .fontColor(this.palette.ink)
           .backgroundColor(this.palette.subtle)
           .borderRadius(12)
-          .onClick((): void => this.onClose());
+          .onClick((): void => {
+            if (this.isSubViewFromManage()) {
+              this.backToManage();
+            } else {
+              this.onClose();
+            }
+          });
 
-        if (this.mode === 'on') {
+        if (this.activeMode === 'on') {
           Button(this.ms().terminalOnAction)
             .layoutWeight(1)
             .height(42)
@@ -472,7 +638,7 @@ export struct McpTerminalSheet {
             .borderRadius(12)
             .enabled(!this.loading && !this.submitting && this.onPlan !== null)
             .onClick((): void => { void this.applyOn(); });
-        } else if (this.mode === 'off') {
+        } else if (this.activeMode === 'off') {
           Button(this.ms().terminalOffAction)
             .layoutWeight(1)
             .height(42)
@@ -483,7 +649,7 @@ export struct McpTerminalSheet {
             .borderRadius(12)
             .enabled(!this.loading && !this.submitting)
             .onClick((): void => { void this.applyOff(); });
-        } else if (this.mode === 'drift') {
+        } else if (this.activeMode === 'drift') {
           Button(this.ms().terminalDriftApply)
             .layoutWeight(1)
             .height(42)

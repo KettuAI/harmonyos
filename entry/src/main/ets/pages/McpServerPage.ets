@@ -3,14 +3,16 @@
 // McpToolReviewSheet, McpKeysSheet, and McpConnectSheet integration.
 
 import {
+  activeMcpTerminalNames,
   formatMcpCommandLine,
   formatRelativeMcpCallTime,
-  mcpTerminalSwitchDisabled,
+  formatTerminalNameList,
+  isMcpServerAlsoInTerminal,
+  isUnsupportedTerminalSettingError,
   mcpToolChangesCount,
   mcpToolChangesHeld,
   shownMcpCheck,
   splitMcpCommandLine,
-  terminalTargetDisplayName,
 } from '@kettu/kit';
 import type {
   McpAgentCost,
@@ -93,6 +95,7 @@ function cloneServer(s: McpLibraryServer): McpLibraryServer {
       ? { mode: s.projects.mode, paths: s.projects.paths.slice() }
       : undefined,
     importedFrom: s.importedFrom.slice(),
+    terminal: s.terminal,
     raw: s.raw,
   };
 }
@@ -154,7 +157,8 @@ export struct McpServerPage {
   @State private connectSheetOpen: boolean = false;
   @State private terminalSheetOpen: boolean = false;
   @State private terminalSheetTarget: string = '';
-  @State private terminalSheetMode: McpTerminalSheetMode = 'on';
+  @State private terminalSheetMode: McpTerminalSheetMode = 'manage';
+  @State private terminalToggleRevision: number = 0;
   @State private uninstallConfirmOpen: boolean = false;
 
   private unsubEvents: HostEventUnsubscribe | null = null;
@@ -361,6 +365,95 @@ export struct McpServerPage {
     const next = cloneServer(this.server);
     next.on = isOn;
     void this.saveServerMutation(next);
+  }
+
+  private activeTerminalNames(): string[] {
+    return activeMcpTerminalNames(this.terminalRows);
+  }
+
+  private hasTerminalTakeover(): boolean {
+    return this.activeTerminalNames().length > 0;
+  }
+
+  private terminalDriftTotal(): number {
+    let total = 0;
+    for (let i = 0; i < this.terminalRows.length; i++) {
+      total += this.terminalRows[i].changed;
+    }
+    return total;
+  }
+
+  private alsoInTerminalChecked(srv: McpLibraryServer): boolean {
+    return isMcpServerAlsoInTerminal(this.terminalRows, srv);
+  }
+
+  private openTerminalManager(): void {
+    this.terminalSheetTarget = '';
+    this.terminalSheetMode = 'manage';
+    this.terminalSheetOpen = true;
+  }
+
+  /**
+   * 切换单服务器的“同时在终端中使用”开关：
+   * - 已有终端接管时：仅通过 `marketplace.mcpEdit.put` 更新此服务器的 `terminal` 字段；
+   * - 尚无终端接管时：拨开后确保 `server.terminal !== false` 并打开终端接管管理 Sheet。
+   */
+  private async toggleAlsoInTerminal(nextOn: boolean): Promise<void> {
+    if (this.server === null || this.saving) {
+      this.terminalToggleRevision++;
+      return;
+    }
+    if (!this.hasTerminalTakeover()) {
+      if (nextOn) {
+        if (this.server.terminal === false) {
+          const restored = cloneServer(this.server);
+          restored.terminal = true;
+          this.saving = true;
+          this.errorText = '';
+          try {
+            await this.store.putMcpLibraryServers(this.hostId, [restored]);
+            if (this.alive) this.server = restored;
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            if (this.alive) {
+              this.errorText = isUnsupportedTerminalSettingError(msg)
+                ? this.mks().installedTerminalUnsupportedHost.replace('{host}', this.hostName())
+                : msg;
+            }
+          } finally {
+            if (this.alive) this.saving = false;
+          }
+        }
+        this.openTerminalManager();
+      }
+      // 在用户实际于管理面板开启某个终端前，重置受控开关以与真实状态保持一致
+      this.terminalToggleRevision++;
+      return;
+    }
+
+    const updated = cloneServer(this.server);
+    updated.terminal = nextOn;
+    this.saving = true;
+    this.errorText = '';
+    try {
+      await this.store.putMcpLibraryServers(this.hostId, [updated]);
+      if (this.alive) this.server = updated;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (this.alive) {
+        if (isUnsupportedTerminalSettingError(msg)) {
+          const hint = this.mks().installedTerminalUnsupportedHost.replace('{host}', this.hostName());
+          this.errorText = hint;
+          this.store.showToast(hint, '', undefined, 'alert');
+        } else {
+          this.errorText = msg;
+        }
+        // 保存失败时回弹开关视觉状态，不污染服务器配置
+        this.terminalToggleRevision++;
+      }
+    } finally {
+      if (this.alive) this.saving = false;
+    }
   }
 
   private toggleTool(toolName: string): void {
@@ -571,6 +664,8 @@ export struct McpServerPage {
       hostId: this.hostId,
       serverId: this.serverId,
       serverName: this.server?.title ?? this.serverId,
+      serverUrl: this.server?.spec.url ?? this.server?.site ?? '',
+      oauthFlow: this.server?.spec.oauthFlow ?? '',
       palette: this.palette,
       lang: this.strings.language,
       textSizeIndex: this.store.textSizeIndex,
@@ -659,6 +754,10 @@ export struct McpServerPage {
       MenuItem({ content: this.mks().mcpEditKeys })
         .onClick((): void => {
           this.keysSheetOpen = true;
+        });
+      MenuItem({ content: this.mks().installedManageTerminals })
+        .onClick((): void => {
+          this.openTerminalManager();
         });
       MenuItem({ content: this.mks().mcpOpenAdvancedCalls })
         .onClick((): void => {
@@ -924,52 +1023,68 @@ export struct McpServerPage {
             }, (ag: LiveAgent): string => ag.id);
           }
 
-          if (this.terminalRows.length > 0) {
-            Column().width('100%').height(0.5).backgroundColor(this.palette.lineSubtle).margin({ left: 16 });
-            Column({ space: 2 }) {
+          // 单服务器“同时在终端中使用”开关（D5，对齐桌面端 mcp-server-page.tsx）
+          Column().width('100%').height(0.5).backgroundColor(this.palette.lineSubtle).margin({ left: 16 });
+          Row({ space: 12 }) {
+            Column({ space: 4 }) {
               Text(this.mks().installedAlsoInTerminal)
-                .fontSize(scaledFont(13, this.store.textSizeIndex))
+                .fontSize(scaledFont(15, this.store.textSizeIndex))
                 .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.ink2);
-              Text(this.mks().installedAlsoInTerminalSub.replace('{host}', this.hostName()))
-                .fontSize(scaledFont(12, this.store.textSizeIndex))
-                .fontColor(this.palette.ink3);
-            }
-            .width('100%')
-            .alignItems(HorizontalAlign.Start)
-            .padding({ left: 16, right: 16, top: 12, bottom: 6 });
-
-            ForEach(this.terminalRows, (row: McpTerminalRow) => {
-              Row({ space: 10 }) {
-                Column({ space: 2 }) {
-                  Text(terminalTargetDisplayName(row.target))
-                    .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-                    .fontColor(this.palette.ink);
-                  if (row.changed > 0) {
-                    Text(this.ms().terminalDriftCount.replace('{n}', String(row.changed)))
-                      .fontSize(scaledFont(11.5, this.store.textSizeIndex))
-                      .fontColor(this.palette.att);
-                  }
+                .fontColor(this.palette.ink);
+              Text(this.hasTerminalTakeover()
+                ? this.mks().installedAlsoInTerminalActive.replace(
+                  '{agents}',
+                  formatTerminalNameList(this.activeTerminalNames(), this.strings.language),
+                )
+                : this.mks().installedAlsoInTerminalSetup)
+                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                .fontColor(this.palette.ink3)
+                .lineHeight(18);
+              Row({ space: 6 }) {
+                Text(this.mks().installedManageTerminals)
+                  .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.control);
+                if (this.terminalDriftTotal() > 0) {
+                  Text(`· ${this.ms().terminalDriftCount.replace('{n}', String(this.terminalDriftTotal()))}`)
+                    .fontSize(scaledFont(12, this.store.textSizeIndex))
+                    .fontColor(this.palette.att);
                 }
-                .alignItems(HorizontalAlign.Start)
-                .layoutWeight(1);
-
-                Toggle({ type: ToggleType.Switch, isOn: row.on })
-                  .selectedColor(this.palette.switchOn)
-                  .enabled(!mcpTerminalSwitchDisabled(row))
-                  .onChange((isOn: boolean): void => {
-                    if (isOn !== row.on) {
-                      this.terminalSheetTarget = row.target;
-                      this.terminalSheetMode = isOn ? 'on' : 'off';
-                      this.terminalSheetOpen = true;
-                    }
-                  });
               }
-              .width('100%')
-              .padding({ left: 16, right: 16, top: 8, bottom: 10 })
-              .alignItems(VerticalAlign.Center);
-            }, (row: McpTerminalRow): string => row.target);
+              .padding({ top: 2 })
+              .onClick((): void => {
+                this.openTerminalManager();
+              });
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+            .onClick((): void => {
+              this.openTerminalManager();
+            });
+
+            if (this.terminalToggleRevision % 2 === 0) {
+              Toggle({ type: ToggleType.Switch, isOn: this.alsoInTerminalChecked(srv) })
+                .selectedColor(this.palette.switchOn)
+                .enabled(!this.saving)
+                .onChange((isOn: boolean): void => {
+                  if (isOn !== this.alsoInTerminalChecked(srv)) {
+                    void this.toggleAlsoInTerminal(isOn);
+                  }
+                });
+            } else {
+              Toggle({ type: ToggleType.Switch, isOn: this.alsoInTerminalChecked(srv) })
+                .selectedColor(this.palette.switchOn)
+                .enabled(!this.saving)
+                .onChange((isOn: boolean): void => {
+                  if (isOn !== this.alsoInTerminalChecked(srv)) {
+                    void this.toggleAlsoInTerminal(isOn);
+                  }
+                });
+            }
           }
+          .width('100%')
+          .padding({ left: 16, right: 16, top: 13, bottom: 13 })
+          .alignItems(VerticalAlign.Center);
         }
         .width('100%')
         .borderRadius(20)

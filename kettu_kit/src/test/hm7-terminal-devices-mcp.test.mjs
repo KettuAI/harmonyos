@@ -25,6 +25,12 @@ import {
   formatMcpCommandLine,
   terminalTargetDisplayName,
   mcpTerminalSwitchDisabled,
+  activeMcpTerminalNames,
+  formatTerminalNameList,
+  isMcpServerAlsoInTerminal,
+  isUnsupportedTerminalSettingError,
+  isUnknownMethodError,
+  isNotFoundRpcError,
 } from '../main/ets/index.ts';
 
 import {
@@ -45,7 +51,11 @@ import {
   encodeMcpLibraryServerForPut,
   buildMcpEditPutParams,
   buildMcpCallsParams,
+  buildMcpConnectParams,
+  buildMcpOpenConnectParams,
   parseMcpCallsResponse,
+  parseMcpConnectStart,
+  parseMcpOpenConnectResult,
   parseMcpToolChangesList,
   parseMcpToolDiffs,
   parseMcpTerminalRows,
@@ -53,6 +63,7 @@ import {
   buildMarketplaceSetKeysParams,
   parseMarketWireEvent,
 } from '../../../entry/src/main/ets/state/McpProtocol.ts';
+import { buildNewMcpServerEntry } from '../../../entry/src/main/ets/state/MarketplaceProtocol.ts';
 
 test('Vt100Emulator handles ANSI SGR, cursor movement, alt screen, DECCKM, scrollback & KeyBar encoding', () => {
   const emu = new Vt100Emulator(20, 8);
@@ -260,6 +271,140 @@ test('McpLibraryModels & McpProtocol cover tool-diff review, command quoting, lo
   assert.equal(parseMarketWireEvent('market.mcpToolsChanged', { serverId: 'm1', changes: { serverId: 'm1', guard: 'hold', added: ['t1'], changed: [], removed: [], since: 1 } })?.toolChanges?.added[0], 't1');
   assert.equal(parseMarketWireEvent('market.discoveryChanged', {})?.kind, 'market.discoveryChanged');
   assert.equal(parseMarketWireEvent('market.keysChanged', {})?.kind, 'market.keysChanged');
+});
+
+test('MarketServer.terminal lossless round-trip, per-server terminal helpers & older host error checks', () => {
+  // 缺省 terminal：解码为 undefined，编码时省略以兼容 < v0.1.57 老宿主，同时保留未知字段
+  const parsedDefault = parseMcpLibraryServersFromSettings({
+    marketplace: {
+      mcp: [{
+        id: 'kettu:linear',
+        name: 'linear',
+        title: 'Linear',
+        source: 'kettu',
+        version: '1.0.0',
+        importedWith: { kind: 'manual' },
+        futureFlag: 'keep-me',
+        spec: { type: 'http', url: 'https://mcp.linear.app/mcp' },
+        agents: 'all',
+        on: true,
+      }],
+    },
+  });
+  assert.equal(parsedDefault.length, 1);
+  assert.equal(parsedDefault[0].terminal, undefined);
+  const encodedDefault = encodeMcpLibraryServerForPut(parsedDefault[0]);
+  assert.equal('terminal' in encodedDefault, false);
+  assert.equal(encodedDefault.futureFlag, 'keep-me');
+  assert.deepEqual(encodedDefault.importedWith, { kind: 'manual' });
+
+  // 显式关闭 terminal: false：往返保留未知字段并写出 terminal: false
+  const toggledOff = {
+    ...parsedDefault[0],
+    terminal: false,
+  };
+  const putOff = buildMcpEditPutParams([toggledOff]);
+  const wireOff = putOff.patch.marketplace.mcpEdit.put[0];
+  assert.equal(wireOff.terminal, false);
+  assert.equal(wireOff.futureFlag, 'keep-me');
+  assert.deepEqual(wireOff.importedWith, { kind: 'manual' });
+
+  // 从 wire 重新解码 terminal: false / true
+  const reparsed = parseMcpLibraryServersFromSettings({
+    marketplace: {
+      mcp: [
+        wireOff,
+        { ...wireOff, id: 'kettu:github', name: 'github', terminal: true },
+      ],
+    },
+  });
+  assert.equal(reparsed[0].terminal, false);
+  assert.equal(reparsed[1].terminal, true);
+  assert.equal(encodeMcpLibraryServerForPut(reparsed[1]).terminal, true);
+
+  // MarketplaceProtocol buildNewMcpServerEntry 默认省略 terminal，显式传入时写出
+  const newDefault = buildNewMcpServerEntry('kettu:a', 'a', 'A', 'kettu', null, { type: 'http', url: 'https://a.test' }, 'all');
+  assert.equal('terminal' in newDefault, false);
+  const newExplicit = buildNewMcpServerEntry('kettu:b', 'b', 'B', 'kettu', '2.0', { type: 'http', url: 'https://b.test' }, 'all', false);
+  assert.equal(newExplicit.terminal, false);
+
+  // 活跃终端名提取、格式化与单服务器“同时在终端中使用”勾选计算
+  const rowsNoneOn = parseMcpTerminalRows([
+    { target: 'claude-code', file: '~/.claude.json', on: false, own: 0, changed: 0, shared: [] },
+    { target: 'codex', file: '~/.codex/config.toml', on: false, own: 0, changed: 0, shared: [] },
+  ]);
+  assert.deepEqual(activeMcpTerminalNames(rowsNoneOn), []);
+  assert.equal(isMcpServerAlsoInTerminal(rowsNoneOn, parsedDefault[0]), false);
+  assert.equal(isMcpServerAlsoInTerminal(rowsNoneOn, reparsed[1]), false);
+
+  const rowsActive = parseMcpTerminalRows([
+    { target: 'claude-code', file: '~/.claude.json', on: true, own: 0, changed: 0, shared: [] },
+    { target: 'codex', file: '~/.codex/config.toml', on: true, own: 0, changed: 0, shared: [] },
+    { target: 'app:cursor', file: '~/.cursor/mcp.json', on: true, own: 0, changed: 1, shared: [] },
+    { target: 'claude-code', file: '~/.claude.json', on: true, own: 0, changed: 0, shared: [] },
+  ]);
+  const names = activeMcpTerminalNames(rowsActive);
+  assert.deepEqual(names, ['Claude Code', 'Codex', 'Cursor']);
+  assert.equal(formatTerminalNameList(['Claude Code'], 'en'), 'Claude Code');
+  assert.equal(formatTerminalNameList(['Claude Code', 'Codex'], 'en'), 'Claude Code and Codex');
+  assert.equal(formatTerminalNameList(names, 'en'), 'Claude Code, Codex and Cursor');
+  assert.equal(formatTerminalNameList(['Claude Code', 'Codex'], 'zh-CN'), 'Claude Code 和 Codex');
+  assert.equal(formatTerminalNameList(names, 'zh-CN'), 'Claude Code、Codex 和 Cursor');
+
+  assert.equal(isMcpServerAlsoInTerminal(rowsActive, parsedDefault[0]), true);
+  assert.equal(isMcpServerAlsoInTerminal(rowsActive, reparsed[0]), false);
+  assert.equal(isMcpServerAlsoInTerminal(rowsActive, reparsed[1]), true);
+
+  // 老宿主错误判定
+  assert.equal(isUnsupportedTerminalSettingError('Unknown setting "marketplace.mcpEdit.put[0].terminal"'), true);
+  assert.equal(isUnsupportedTerminalSettingError('Unknown setting "marketplace.mcp[0].terminal"'), true);
+  assert.equal(isUnsupportedTerminalSettingError('Unknown setting "marketplace.mcpEdit"'), false);
+  assert.equal(isUnknownMethodError('unknown_method: market.openConnect'), true);
+  assert.equal(isUnknownMethodError('Unknown method "market.openConnect"'), true);
+  assert.equal(isUnknownMethodError('network timeout'), false);
+  assert.equal(isNotFoundRpcError('not_found: login expired'), true);
+  assert.equal(isNotFoundRpcError('Login not found'), true);
+});
+
+test('Remote browser OAuth protocol encodes openOnHost & decodes openedOnHost and market.openConnect', () => {
+  // market.connect 参数构造
+  assert.deepEqual(buildMcpConnectParams('kettu:linear'), { serverId: 'kettu:linear' });
+  assert.deepEqual(buildMcpConnectParams('kettu:linear', true), { serverId: 'kettu:linear', openOnHost: true });
+  assert.deepEqual(buildMcpConnectParams('kettu:linear', false), { serverId: 'kettu:linear', openOnHost: false });
+
+  // market.connect 返回解析（openedOnHost: true / false / 缺省）
+  const opened = parseMcpConnectStart({
+    loginId: '0f8fad5b-d9cb-469f-a165-70867728950e',
+    kind: 'browser',
+    url: 'https://linear.app/oauth/authorize?client_id=kettu',
+    openedOnHost: true,
+  });
+  assert.equal(opened?.kind, 'browser');
+  assert.equal(opened?.openedOnHost, true);
+  assert.equal(opened?.url, 'https://linear.app/oauth/authorize?client_id=kettu');
+
+  const headless = parseMcpConnectStart({
+    loginId: '0f8fad5b-d9cb-469f-a165-70867728950e',
+    kind: 'browser',
+    url: 'https://linear.app/oauth/authorize',
+    openedOnHost: false,
+  });
+  assert.equal(headless?.openedOnHost, false);
+
+  const legacyHost = parseMcpConnectStart({
+    loginId: '0f8fad5b-d9cb-469f-a165-70867728950e',
+    kind: 'browser',
+    url: 'https://linear.app/oauth/authorize',
+  });
+  assert.equal(legacyHost?.openedOnHost, undefined);
+
+  // market.openConnect 参数与返回解析
+  assert.deepEqual(buildMcpOpenConnectParams('0f8fad5b-d9cb-469f-a165-70867728950e'), {
+    loginId: '0f8fad5b-d9cb-469f-a165-70867728950e',
+  });
+  assert.deepEqual(parseMcpOpenConnectResult({ opened: true }), { opened: true });
+  assert.deepEqual(parseMcpOpenConnectResult({ opened: false }), { opened: false });
+  assert.deepEqual(parseMcpOpenConnectResult(null), { opened: false });
 });
 
 test('HM-7 bilingual string tables have matching non-empty EN & zh-CN keys', () => {

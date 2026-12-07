@@ -2,7 +2,10 @@
 // (1:1 port of Kettu for iOS McpImport.swift & McpLibrary.swift sheets).
 
 import {
+  extractDomainLabel,
   formatMcpCommandLine,
+  isNotFoundRpcError,
+  isUnknownMethodError,
   isValidMcpServerName,
 } from '@kettu/kit';
 import type {
@@ -754,10 +757,14 @@ export struct McpConnectSheet {
   @Prop hostId: string = '';
   @Prop serverId: string = '';
   @Prop serverName: string = '';
+  @Prop serverUrl: string = '';
+  @Prop oauthFlow: string = '';
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
-  @State private loading: boolean = true;
+  @State private loading: boolean = false;
+  @State private reopening: boolean = false;
+  @State private hostOpenUnavailable: boolean = false;
   @State private start: McpConnectStart | null = null;
   @State private connected: boolean = false;
   @State private errorText: string = '';
@@ -778,7 +785,10 @@ export struct McpConnectSheet {
         }
       }
     });
-    void this.beginConnect();
+    // 设备码流程可直接在手机端输入验证码，自动启动；浏览器 OAuth 先展示“在 <电脑> 上继续”主按钮
+    if (this.oauthFlow === 'device') {
+      void this.beginConnect();
+    }
   }
 
   aboutToDisappear(): void {
@@ -795,12 +805,59 @@ export struct McpConnectSheet {
     return mcpStrings(this.lang);
   }
 
+  private hostName(): string {
+    const host = this.store.hostById(this.hostId);
+    if (host !== undefined && host.name.length > 0) return host.name;
+    return this.lang === 'zh-CN' ? '电脑' : 'computer';
+  }
+
+  private domainLabel(): string {
+    const candidates: Array<string | undefined> = [
+      this.start?.url,
+      this.serverUrl,
+      this.start?.verificationUri,
+    ];
+    for (let i = 0; i < candidates.length; i++) {
+      const domain = extractDomainLabel(candidates[i]);
+      if (domain.length > 0 && domain !== 'localhost' && domain !== '127.0.0.1' && domain !== '[::1]') {
+        return domain;
+      }
+    }
+    return this.serverName.length > 0 ? this.serverName : this.serverId;
+  }
+
+  private isOpenedOnHost(): boolean {
+    return this.start?.openedOnHost === true && !this.hostOpenUnavailable;
+  }
+
+  private copySignInLink(): void {
+    const url = this.start?.url ?? '';
+    if (url.length === 0) return;
+    copyClipboardText(url);
+    this.store.showToast(this.ms().copied);
+  }
+
+  private fallbackCopySignInLink(): void {
+    this.hostOpenUnavailable = true;
+    const url = this.start?.url ?? '';
+    if (url.length > 0) {
+      copyClipboardText(url);
+      this.store.showToast(this.ms().connectFallbackCopiedToast.replace('{host}', this.hostName()));
+    }
+  }
+
   private async beginConnect(): Promise<void> {
+    if (this.loading) return;
     this.loading = true;
     this.errorText = '';
+    this.hostOpenUnavailable = false;
     try {
-      const res = await this.store.connectMcp(this.hostId, this.serverId);
+      const res = await this.store.marketConnect(this.hostId, this.serverId, true);
       this.start = res;
+      if (res !== null && res.kind === 'open') {
+        this.connected = true;
+        this.onConnected();
+      }
     } catch (err) {
       this.errorText = err instanceof Error ? err.message : String(err);
     } finally {
@@ -808,11 +865,48 @@ export struct McpConnectSheet {
     }
   }
 
+  /** 请求宿主重新在电脑浏览器中打开活跃 OAuth 页面；不支持或失败时回退到复制链接。 */
+  private async reopenOnHost(): Promise<void> {
+    if (this.reopening) return;
+    const loginId = this.start?.loginId ?? '';
+    if (loginId.length === 0) {
+      this.fallbackCopySignInLink();
+      return;
+    }
+    this.reopening = true;
+    this.errorText = '';
+    try {
+      const res = await this.store.marketOpenConnect(this.hostId, loginId);
+      if (res.opened) {
+        this.store.showToast(
+          this.ms().connectReopenedToast
+            .replace('{domain}', this.domainLabel())
+            .replace('{host}', this.hostName()),
+        );
+      } else {
+        this.fallbackCopySignInLink();
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (isUnknownMethodError(msg)) {
+        this.fallbackCopySignInLink();
+      } else if (isNotFoundRpcError(msg)) {
+        await this.beginConnect();
+      } else {
+        this.errorText = msg;
+      }
+    } finally {
+      this.reopening = false;
+    }
+  }
+
   build() {
     Column({ space: 14 }) {
-      Text(this.ms().connectTitle.replace('{name}', this.serverName))
-        .fontSize(scaledFont(17, this.textSizeIndex))
-        .fontWeight(600)
+      Text(this.start !== null && this.start.kind === 'browser' && !this.connected
+        ? this.ms().connectWaitingTitle.replace('{host}', this.hostName())
+        : this.ms().connectTitle.replace('{name}', this.serverName))
+        .fontSize(scaledFont(18, this.textSizeIndex))
+        .fontWeight(FontWeight.Bold)
         .fontColor(this.palette.ink)
         .width('100%');
 
@@ -835,8 +929,14 @@ export struct McpConnectSheet {
         }
         .width('100%')
         .padding({ top: 12, bottom: 12 });
-      } else if (this.start !== null) {
-        Text(this.start.kind === 'device' ? this.ms().connectDeviceBody : this.ms().connectBrowserBody)
+      } else if (this.start === null) {
+        Text(this.ms().connectBrowserPromptBody.replace('{host}', this.hostName()))
+          .fontSize(scaledFont(14, this.textSizeIndex))
+          .fontColor(this.palette.ink2)
+          .lineHeight(20)
+          .width('100%');
+      } else if (this.start.kind === 'device') {
+        Text(this.ms().connectDeviceBody)
           .fontSize(scaledFont(13.5, this.textSizeIndex))
           .fontColor(this.palette.ink2)
           .width('100%');
@@ -869,23 +969,42 @@ export struct McpConnectSheet {
           .border({ width: 0.5, color: this.palette.line });
         }
 
-        if ((this.start.verificationUri ?? this.start.url ?? '').length > 0) {
+        if ((this.start.verificationUri ?? '').length > 0) {
           Button(this.ms().openSignInPage)
+            .type(ButtonType.Capsule)
             .width('100%')
-            .height(42)
-            .fontSize(scaledFont(14, this.textSizeIndex))
+            .height(40)
+            .fontSize(scaledFont(15, this.textSizeIndex))
             .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.primaryInk)
-            .backgroundColor(this.palette.primaryBg)
-            .borderRadius(12)
+            .fontColor('#FFFFFF')
+            .backgroundColor(this.palette.control)
             .onClick((): void => {
-              const targetUrl = this.start?.verificationUri ?? this.start?.url ?? '';
+              const targetUrl = this.start?.verificationUri ?? '';
               if (targetUrl.length > 0) this.store.requestOpenExternalLink(targetUrl);
             });
         }
 
         Row({ space: 8 }) {
           TurnDots({ phase: 'chase', color: this.palette.ink3, dotGridSize: 14 });
+          Text(this.ms().waitingForSignIn)
+            .fontSize(scaledFont(12.5, this.textSizeIndex))
+            .fontColor(this.palette.ink3);
+        }
+        .width('100%');
+      } else {
+        // 浏览器 OAuth 等待态（Finish on <computer>）
+        Text((this.isOpenedOnHost()
+          ? this.ms().connectWaitingOpenedBody
+          : this.ms().connectWaitingManualBody)
+          .replace('{domain}', this.domainLabel())
+          .replace('{host}', this.hostName()))
+          .fontSize(scaledFont(14, this.textSizeIndex))
+          .fontColor(this.palette.ink2)
+          .lineHeight(20)
+          .width('100%');
+
+        Row({ space: 8 }) {
+          TurnDots({ phase: 'chase', color: this.palette.control, dotGridSize: 14 });
           Text(this.ms().waitingForSignIn)
             .fontSize(scaledFont(12.5, this.textSizeIndex))
             .fontColor(this.palette.ink3);
@@ -902,18 +1021,76 @@ export struct McpConnectSheet {
 
       Blank();
 
-      Button(this.connected ? this.ms().done : this.ms().cancel)
-        .width('100%')
-        .height(42)
-        .fontSize(scaledFont(14, this.textSizeIndex))
-        .fontColor(this.palette.ink)
-        .backgroundColor(this.palette.subtle)
-        .borderRadius(12)
-        .onClick((): void => this.onClose());
+      Column({ space: 10 }) {
+        if (!this.connected && !this.loading && this.start === null) {
+          Button(this.ms().connectContinueOnHost.replace('{host}', this.hostName()))
+            .type(ButtonType.Capsule)
+            .width('100%')
+            .height(40)
+            .fontSize(scaledFont(15, this.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor('#FFFFFF')
+            .backgroundColor(this.palette.control)
+            .onClick((): void => {
+              void this.beginConnect();
+            });
+        } else if (!this.connected && !this.loading && this.start !== null && this.start.kind === 'browser') {
+          if (this.isOpenedOnHost()) {
+            Button(this.ms().connectOpenAgain.replace('{domain}', this.domainLabel()))
+              .type(ButtonType.Capsule)
+              .width('100%')
+              .height(40)
+              .fontSize(scaledFont(15, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor('#FFFFFF')
+              .backgroundColor(this.palette.control)
+              .enabled(!this.reopening)
+              .onClick((): void => {
+                void this.reopenOnHost();
+              });
+            if ((this.start.url ?? '').length > 0) {
+              Button(this.ms().connectCopySignInLink)
+                .type(ButtonType.Capsule)
+                .width('100%')
+                .height(40)
+                .fontSize(scaledFont(15, this.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.control)
+                .backgroundColor(this.palette.subtle)
+                .onClick((): void => {
+                  this.copySignInLink();
+                });
+            }
+          } else if ((this.start.url ?? '').length > 0) {
+            Button(this.ms().connectCopySignInLink)
+              .type(ButtonType.Capsule)
+              .width('100%')
+              .height(40)
+              .fontSize(scaledFont(15, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor('#FFFFFF')
+              .backgroundColor(this.palette.control)
+              .onClick((): void => {
+                this.copySignInLink();
+              });
+          }
+        }
+
+        Button(this.connected ? this.ms().done : this.ms().cancel)
+          .type(ButtonType.Capsule)
+          .width('100%')
+          .height(40)
+          .fontSize(scaledFont(15, this.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.connected ? '#FFFFFF' : this.palette.ink)
+          .backgroundColor(this.connected ? this.palette.control : this.palette.subtle)
+          .onClick((): void => this.onClose());
+      }
+      .width('100%');
     }
     .width('100%')
     .height('100%')
-    .padding({ left: 18, right: 18, top: 18, bottom: 20 })
-    .backgroundColor(this.palette.app);
+    .padding({ left: 20, right: 20, top: 20, bottom: 24 })
+    .backgroundColor(this.palette.desk);
   }
 }

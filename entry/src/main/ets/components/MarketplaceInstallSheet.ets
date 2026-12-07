@@ -7,6 +7,8 @@ import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import {
   extractDomainLabel,
+  isNotFoundRpcError,
+  isUnknownMethodError,
   parseDiscoverMcpInputs,
   resolveMarketplaceLocalizedText,
 } from '@kettu/kit';
@@ -83,6 +85,8 @@ export struct MarketplaceInstallSheet {
   @State private installedServerId: string = '';
   @State private createdFreshServer: boolean = false;
   @State private connectInfo: McpConnectStart | null = null;
+  @State private hostOpenUnavailable: boolean = false;
+  @State private reopeningOnHost: boolean = false;
 
   // Plugin consent state
   @State private pluginPlan: InspectedPluginPlan | null = null;
@@ -210,10 +214,52 @@ export struct MarketplaceInstallSheet {
   }
 
   private effectiveDomain(): string {
-    const domain = extractDomainLabel(
-      this.detail?.serverWebsite ?? this.item.websiteUrl ?? this.item.runsHint ?? this.connectInfo?.verificationUri,
-    );
-    return domain.length > 0 ? domain : this.displayTitle();
+    const candidates: Array<string | null | undefined> = [
+      this.connectInfo?.url,
+      this.detail?.serverWebsite,
+      this.item.websiteUrl,
+      this.item.runsHint,
+      this.connectInfo?.verificationUri,
+    ];
+    for (let i = 0; i < candidates.length; i++) {
+      const domain = extractDomainLabel(candidates[i]);
+      if (domain.length > 0 && domain !== 'localhost' && domain !== '127.0.0.1' && domain !== '[::1]') {
+        return domain;
+      }
+    }
+    return this.displayTitle();
+  }
+
+  private isOpenedOnHost(): boolean {
+    return this.connectInfo?.openedOnHost === true && !this.hostOpenUnavailable;
+  }
+
+  private copySignInLink(): void {
+    const url = this.connectInfo?.url ?? '';
+    if (url.length === 0) return;
+    copyToPasteboard(url);
+    this.store.showToast(this.ms().actionCopied);
+  }
+
+  /** 宿主无法自动打开浏览器（无界面 daemon 或老宿主）时，平滑回退为复制登录链接并提示。 */
+  private fallbackToCopySignInLink(): void {
+    this.hostOpenUnavailable = true;
+    const url = this.connectInfo?.url ?? '';
+    if (url.length > 0) {
+      copyToPasteboard(url);
+      this.store.showToast(
+        this.ms().installSheetFallbackCopiedToast.replace('{host}', this.currentHostName()),
+      );
+    } else {
+      this.store.showToast(
+        this.ms().installSheetWaitingManualBody
+          .replace('{domain}', this.effectiveDomain())
+          .replace('{host}', this.currentHostName()),
+        '',
+        undefined,
+        'alert',
+      );
+    }
   }
 
   private cleanupPendingWork(): void {
@@ -427,9 +473,14 @@ export struct MarketplaceInstallSheet {
 
       const oauthFlow = this.effectiveOauthFlow();
       if (oauthFlow !== null) {
-        const connect = await this.store.connectMcp(this.selectedHostId, serverId);
+        this.hostOpenUnavailable = false;
+        const connect = await this.store.marketConnect(this.selectedHostId, serverId, true);
         this.connectInfo = connect;
-        if (connect !== null && connect.kind === 'device') {
+        if (connect !== null && connect.kind === 'open') {
+          this.finishedCleanly = true;
+          this.stage = 'ready';
+          this.onInstalled(this.selectedHostId);
+        } else if (connect !== null && connect.kind === 'device') {
           this.stage = 'device';
         } else {
           this.stage = 'waiting';
@@ -446,13 +497,54 @@ export struct MarketplaceInstallSheet {
     }
   }
 
+  /** 调用 `market.openConnect` 重新在宿主浏览器打开当前登录页；若宿主不支持或失败则优雅回退为复制链接。 */
   private async reopenBrowserAuth(): Promise<void> {
-    if (this.installedServerId.length === 0) return;
+    if (this.reopeningOnHost) return;
+    const loginId = this.connectInfo?.loginId ?? '';
+    if (loginId.length === 0) {
+      this.fallbackToCopySignInLink();
+      return;
+    }
+    this.reopeningOnHost = true;
     try {
-      const next = await this.store.connectMcp(this.selectedHostId, this.installedServerId);
-      if (next !== null) this.connectInfo = next;
+      const res = await this.store.marketOpenConnect(this.selectedHostId, loginId);
+      if (res.opened) {
+        this.store.showToast(
+          this.ms().installSheetReopenedToast
+            .replace('{domain}', this.effectiveDomain())
+            .replace('{host}', this.currentHostName()),
+        );
+      } else {
+        this.fallbackToCopySignInLink();
+      }
     } catch (err) {
-      this.store.showToast(err instanceof Error ? err.message : String(err), '', undefined, 'alert');
+      const msg = err instanceof Error ? err.message : String(err);
+      if (isUnknownMethodError(msg)) {
+        this.fallbackToCopySignInLink();
+      } else if (isNotFoundRpcError(msg) && this.installedServerId.length > 0) {
+        try {
+          const restarted = await this.store.marketConnect(this.selectedHostId, this.installedServerId, true);
+          if (restarted !== null) {
+            this.connectInfo = restarted;
+            this.hostOpenUnavailable = restarted.openedOnHost !== true;
+            if (restarted.openedOnHost === true) {
+              this.store.showToast(
+                this.ms().installSheetReopenedToast
+                  .replace('{domain}', this.effectiveDomain())
+                  .replace('{host}', this.currentHostName()),
+              );
+            } else {
+              this.fallbackToCopySignInLink();
+            }
+          }
+        } catch (retryErr) {
+          this.store.showToast(retryErr instanceof Error ? retryErr.message : String(retryErr), '', undefined, 'alert');
+        }
+      } else {
+        this.store.showToast(msg, '', undefined, 'alert');
+      }
+    } finally {
+      this.reopeningOnHost = false;
     }
   }
 
@@ -1055,7 +1147,7 @@ export struct MarketplaceInstallSheet {
         .padding({ top: 52, bottom: 64 })
         .alignItems(HorizontalAlign.Center);
       } else if (this.stage === 'waiting') {
-        // Browser OAuth waiting screen (m-hos-wait.png)
+        // 远端宿主浏览器 OAuth 等待界面（区分宿主已自动打开 vs 无界面/老宿主回退复制链接）
         Column({ space: 14 }) {
           MarketItemTile({
             kind: this.item.kind,
@@ -1071,7 +1163,11 @@ export struct MarketplaceInstallSheet {
             .fontWeight(FontWeight.Bold)
             .fontColor(this.palette.ink)
             .textAlign(TextAlign.Center);
-          Text(this.ms().installSheetWaitingBody.replace('{host}', this.currentHostName()))
+          Text((this.isOpenedOnHost()
+            ? this.ms().installSheetWaitingBody
+            : this.ms().installSheetWaitingManualBody)
+            .replace('{domain}', this.effectiveDomain())
+            .replace('{host}', this.currentHostName()))
             .fontSize(scaledFont(14, this.textSizeIndex))
             .fontColor(this.palette.ink2)
             .textAlign(TextAlign.Center)
@@ -1083,17 +1179,45 @@ export struct MarketplaceInstallSheet {
         .layoutWeight(1);
 
         Column({ space: 10 }) {
-          Button(this.ms().installSheetOpenAgain.replace('{domain}', this.effectiveDomain()))
-            .type(ButtonType.Capsule)
-            .width('100%')
-            .height(40)
-            .fontSize(scaledFont(15, this.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor('#FFFFFF')
-            .backgroundColor(this.palette.control)
-            .onClick((): void => {
-              void this.reopenBrowserAuth();
-            });
+          if (this.isOpenedOnHost()) {
+            Button(this.ms().installSheetOpenAgain.replace('{domain}', this.effectiveDomain()))
+              .type(ButtonType.Capsule)
+              .width('100%')
+              .height(40)
+              .fontSize(scaledFont(15, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor('#FFFFFF')
+              .backgroundColor(this.palette.control)
+              .enabled(!this.reopeningOnHost)
+              .onClick((): void => {
+                void this.reopenBrowserAuth();
+              });
+            if ((this.connectInfo?.url ?? '').length > 0) {
+              Button(this.ms().installSheetCopySignInLink)
+                .type(ButtonType.Capsule)
+                .width('100%')
+                .height(40)
+                .fontSize(scaledFont(15, this.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.control)
+                .backgroundColor(this.palette.subtle)
+                .onClick((): void => {
+                  this.copySignInLink();
+                });
+            }
+          } else if ((this.connectInfo?.url ?? '').length > 0) {
+            Button(this.ms().installSheetCopySignInLink)
+              .type(ButtonType.Capsule)
+              .width('100%')
+              .height(40)
+              .fontSize(scaledFont(15, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor('#FFFFFF')
+              .backgroundColor(this.palette.control)
+              .onClick((): void => {
+                this.copySignInLink();
+              });
+          }
           Button(this.ms().installSheetCancelInstall)
             .type(ButtonType.Capsule)
             .width('100%')

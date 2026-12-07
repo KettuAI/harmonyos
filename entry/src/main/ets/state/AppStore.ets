@@ -216,6 +216,7 @@ import {
   McpInstanceInfo,
   McpLibraryServer,
   McpMarketConnection,
+  McpOpenConnectResult,
   McpServerInsight,
   McpServerLog,
   McpStatusResult,
@@ -235,6 +236,7 @@ import {
   MobileDeviceScreen,
   TerminalInfoFull,
   isRunActive,
+  isUnsupportedTerminalSettingError,
   NewWorktree,
   RemoteSettingsPatch,
   ReportContext,
@@ -471,11 +473,13 @@ import {
   buildMarketplaceSetKeysParams,
   buildMcpAddParams,
   buildMcpCallsParams,
+  buildMcpConnectParams,
   buildMcpEditPutParams,
   buildMcpEditRemoveParams,
   buildMcpImportChoicesParams,
   buildMcpLoginIdParams,
   buildMcpNoticeParams,
+  buildMcpOpenConnectParams,
   buildMcpPreviewParams,
   buildMcpServerIdParams,
   buildMcpStopInstanceParams,
@@ -494,6 +498,7 @@ import {
   parseMcpKeysMap,
   parseMcpLibraryServersFromSettings,
   parseMcpLogs,
+  parseMcpOpenConnectResult,
   parseMcpPreviewRows,
   parseMcpStatus,
   parseMcpTerminalBackups,
@@ -9024,7 +9029,10 @@ export class AppStore {
       await this.requestHost(hostId, 'settings.update', buildMcpEditPutParams(servers));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (!msg.includes('marketplace.mcpEdit')) throw (err instanceof Error ? err : new Error(msg));
+      // 若老宿主拒绝单服务器 terminal 字段，直接上抛错误，不走全量覆写以免损坏配置
+      if (isUnsupportedTerminalSettingError(msg) || !msg.includes('marketplace.mcpEdit')) {
+        throw (err instanceof Error ? err : new Error(msg));
+      }
       const existing = await this.fetchMcpLibraryServers(hostId);
       const merged: McpLibraryServer[] = existing.slice();
       for (let i = 0; i < servers.length; i++) {
@@ -9183,9 +9191,20 @@ export class AppStore {
     return parseMcpConnectionsMap(raw);
   }
 
-  async connectMcp(hostId: string, serverId: string): Promise<McpConnectStart | null> {
-    const raw = await this.requestHost(hostId, 'market.connect', buildMcpServerIdParams(serverId));
+  async connectMcp(hostId: string, serverId: string, openOnHost?: boolean): Promise<McpConnectStart | null> {
+    const raw = await this.requestHost(hostId, 'market.connect', buildMcpConnectParams(serverId, openOnHost));
     return parseMcpConnectStart(raw);
+  }
+
+  /** 启动 MCP OAuth 连接，默认请求宿主直接在电脑浏览器中打开授权页。 */
+  async marketConnect(hostId: string, serverId: string, openOnHost: boolean = true): Promise<McpConnectStart | null> {
+    return this.connectMcp(hostId, serverId, openOnHost);
+  }
+
+  /** 按活跃 loginId 请求宿主重新在电脑浏览器中打开该次 OAuth 授权页。 */
+  async marketOpenConnect(hostId: string, loginId: string): Promise<McpOpenConnectResult> {
+    const raw = await this.requestHost(hostId, 'market.openConnect', buildMcpOpenConnectParams(loginId));
+    return parseMcpOpenConnectResult(raw);
   }
 
   async cancelConnectMcp(hostId: string, loginId: string): Promise<void> {
