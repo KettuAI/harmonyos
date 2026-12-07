@@ -68,18 +68,27 @@ test('MarketplaceStrings bilingual keys stay symmetric and icons exist in KettuI
   }
 });
 
-test('Marketplace HarmonyOS UI files follow strict ArkTS rules, TurnDots, SegmentButton, and KettuIcon validity', () => {
+test('All redesigned Marketplace HarmonyOS UI files follow strict ArkTS rules, TurnDots, SegmentButton, and KettuIcon validity', () => {
   const validIcons = loadValidKettuIconKeys();
-  const uiFiles = [
+  const newUiFiles = [
     '../main/ets/pages/SearchMarketplace.ets',
     '../main/ets/pages/MarketplaceItemPage.ets',
     '../main/ets/components/MarketplaceInstallSheet.ets',
     '../main/ets/components/MarketplaceTiles.ets',
+    '../main/ets/components/MarketplaceAddSheets.ets',
+    '../main/ets/pages/MarketplacePluginPage.ets',
+    '../main/ets/pages/MarketplaceSkillPage.ets',
+    '../main/ets/pages/MarketplaceYouPage.ets',
+    '../main/ets/pages/MarketplaceListingManagePage.ets',
+    '../main/ets/components/MarketplacePublishSheet.ets',
+    '../main/ets/pages/MarketplacePublisherPage.ets',
   ];
 
-  for (const rel of uiFiles) {
+  for (const rel of newUiFiles) {
     const source = readFileSync(new URL(rel, import.meta.url), 'utf8');
     assert.equal(/LoadingProgress/.test(source), false, `${rel} must not use LoadingProgress`);
+    assert.equal(/\bdotColor\s*:/.test(source), false, `${rel} must pass color (not dotColor) to TurnDots`);
+    assert.equal(/\.bindSheet\([^,]+,\s*this\.[A-Za-z0-9_]+\(\)/.test(source), false, `${rel} bindSheet builder must not be invoked with ()`);
     assert.equal(/(?::\s*any\b|as\s+any\b|<any>)/.test(source), false, `${rel} must not use any`);
     assert.equal(/\bunknown\b/.test(source), false, `${rel} must not use unknown`);
     assert.equal(/\{\s*\.\.\./.test(source), false, `${rel} must not use object spread`);
@@ -102,4 +111,12 @@ test('Marketplace HarmonyOS UI files follow strict ArkTS rules, TurnDots, Segmen
   assert.ok(home.includes("'plugins.list'"));
   assert.ok(home.includes("'market.skills'"));
   assert.ok(home.includes("'market.communityInstalled'"));
+  assert.ok(home.includes('MarketplacePluginPage'));
+  assert.ok(home.includes('MarketplaceSkillPage'));
+  assert.ok(home.includes('MarketplaceYouPage'));
+  assert.ok(home.includes('MarketplacePublisherPage'));
+  assert.ok(home.includes('MarketplaceImportAllSheet'));
+  assert.ok(home.includes('MarketplaceAddGitHubSheet'));
+  assert.ok(home.includes('MarketplaceAddFolderSheet'));
+  assert.ok(home.includes('MarketplaceBuiltInSheet'));
 });
