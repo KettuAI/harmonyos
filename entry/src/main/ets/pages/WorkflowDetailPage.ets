@@ -33,6 +33,7 @@ import {
 import { KettuIcon } from '../components/KettuIcon';
 import { StepPickSheet } from '../components/StepPickSheet';
 import { TurnDots } from '../components/TurnDots';
+import { marketplaceStrings } from '../theme/MarketplaceStrings';
 
 type YamlViewMode = 'changes' | 'full';
 
@@ -59,6 +60,7 @@ export struct WorkflowDetailPage {
   @State refreshingSource: boolean = false;
   @State confirmRemove: boolean = false;
   @State removing: boolean = false;
+  @State togglingEnabled: boolean = false;
   @State errorText: string = '';
 
   aboutToAppear(): void {
@@ -305,6 +307,39 @@ export struct WorkflowDetailPage {
     .height('100%');
   }
 
+  private async handleToggleEnabled(e: WorkflowEntry, nextOn: boolean): Promise<void> {
+    if (this.togglingEnabled) return;
+    this.togglingEnabled = true;
+    this.errorText = '';
+    try {
+      await this.store.setWorkflowEnabled(this.hostId, e.id, nextOn);
+      if (this.wfFile !== undefined) {
+        const updatedEntry: WorkflowEntry = {
+          id: e.id,
+          hostId: e.hostId,
+          source: e.source,
+          workflow: e.workflow,
+          name: e.name,
+          problems: e.problems,
+          approval: e.approval,
+          hash: e.hash,
+          origin: e.origin,
+          file: e.file,
+          addedAt: e.addedAt,
+          approvedAt: e.approvedAt,
+          changedAt: e.changedAt,
+          enabled: nextOn,
+          pins: e.pins,
+        };
+        this.wfFile = { entry: updatedEntry, text: this.wfFile.text, approved: this.wfFile.approved };
+      }
+    } catch (err) {
+      this.errorText = err instanceof Error ? err.message : String(err);
+    } finally {
+      this.togglingEnabled = false;
+    }
+  }
+
   @Builder
   private DetailContent(e: WorkflowEntry) {
     Scroll() {
@@ -373,6 +408,36 @@ export struct WorkflowDetailPage {
         .backgroundColor(this.palette.card)
         .border({ width: 0.75, color: this.palette.lineSubtle })
         .alignItems(HorizontalAlign.Start);
+
+        // Turned on switch card (Kettu blue Toggle via workflows.setEnabled)
+        Row({ space: 12 }) {
+          Column({ space: 2 }) {
+            Text(marketplaceStrings(this.lang).workflowEnabledLabel)
+              .fontSize(15)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink);
+            Text(marketplaceStrings(this.lang).workflowEnabledSub)
+              .fontSize(12)
+              .fontColor(this.palette.ink3);
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1);
+
+          Toggle({ type: ToggleType.Switch, isOn: e.enabled !== false })
+            .selectedColor(this.palette.switchOn)
+            .enabled(this.hostOnline() && !this.togglingEnabled)
+            .onChange((isOn: boolean): void => {
+              const cur = e.enabled !== false;
+              if (isOn !== cur) {
+                void this.handleToggleEnabled(e, isOn);
+              }
+            });
+        }
+        .width('100%')
+        .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+        .borderRadius(20)
+        .backgroundColor(this.palette.card)
+        .alignItems(VerticalAlign.Center);
 
         // Approval / Changed warning banner with direct "View changes" unified diff button (PR #88)
         if (workflowAwaitsApproval(e)) {

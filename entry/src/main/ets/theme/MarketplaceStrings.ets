@@ -234,6 +234,124 @@ export interface MarketplaceStrings {
   publisherPageTitle: string;
   publisherSincePrefix: string;
   publisherEmpty: string;
+  // Installed add/import/built-in & item pages
+  addGitHubTitle: string;
+  addGitHubUrlPlaceholder: string;
+  addGitHubKindLabel: string;
+  addGitHubSubmit: string;
+  addGitHubAddedToast: string;
+  addFolderTitle: string;
+  addFolderPickCta: string;
+  addFolderPathPlaceholder: string;
+  addFolderChooseButton: string;
+  addFolderInstallCta: string;
+  importAllTitle: string;
+  importAllSubtitle: string;
+  importAllMcpGroup: string;
+  importAllSkillsGroup: string;
+  importAllEmpty: string;
+  importAllSubmit: string;
+  importAllDoneToast: string;
+  builtInSheetTitle: string;
+  builtInMcpSection: string;
+  builtInMcpRowSub: string;
+  builtInSkillsSection: string;
+  builtInSkillsEmpty: string;
+  builtInDisabledByGroup: string;
+  harnessPluginsSection: string;
+  harnessPluginsHint: string;
+  installedActionFix: string;
+  installedActionSignIn: string;
+  installedActionReview: string;
+  installedActionConfigure: string;
+  installedActionUpdate: string;
+  installedUpdatingAll: string;
+  installedUpdatedToast: string;
+  pluginApproveUpdate: string;
+  pluginDeclineUpdate: string;
+  pluginRollBack: string;
+  pluginReload: string;
+  pluginCheckUpdates: string;
+  pluginSettingsSection: string;
+  pluginPermissionsSection: string;
+  pluginHeldUpdateTitle: string;
+  pluginVersionLabel: string;
+  skillReload: string;
+  skillTerminalSection: string;
+  skillTerminalEmpty: string;
+  skillTerminalSyncedCount: string;
+  skillTerminalConflicts: string;
+  skillExpandMd: string;
+  skillCollapseMd: string;
+  mcpOpenAdvancedCalls: string;
+  mcpOpenAdvancedLogs: string;
+  mcpOpenAdvancedSettings: string;
+  mcpCheckConnection: string;
+  mcpEditKeys: string;
+  mcpToolsSection: string;
+  mcpToolsEmpty: string;
+  mcpToolsChangedBanner: string;
+  mcpBackToSummary: string;
+  workflowEnabledLabel: string;
+  workflowEnabledSub: string;
+  // Your Page, Listing Manage, Publish Sheet & Profile Edit
+  youEditHandleTitle: string;
+  youEditHandlePlaceholder: string;
+  youEditHandleHint: string;
+  youHandleSavedToast: string;
+  youDraftLabel: string;
+  youRefusedLabel: string;
+  youTakenDownLabel: string;
+  manageTitle: string;
+  manage30DayInstalls: string;
+  manageVisibilitySection: string;
+  manageVisPublic: string;
+  manageVisPublicSub: string;
+  manageVisPrivate: string;
+  manageVisPrivateSub: string;
+  manageVisUnlisted: string;
+  manageVisUnlistedSub: string;
+  manageEditDetails: string;
+  manageFieldName: string;
+  manageFieldDesc: string;
+  manageFieldAbout: string;
+  manageSavedToast: string;
+  manageVersionsSection: string;
+  manageViewFiles: string;
+  manageWithdrawVersion: string;
+  manageWithdrawnToast: string;
+  manageFilesSheetTitle: string;
+  manageFilesEmpty: string;
+  managePublishNewVersion: string;
+  manageDeleteListing: string;
+  manageDeleteConfirmTitle: string;
+  manageDeleteConfirmBody: string;
+  manageDeletedToast: string;
+  publishStepChoose: string;
+  publishStepCheck: string;
+  publishStepDone: string;
+  publishChoosePrompt: string;
+  publishBrowseFolder: string;
+  publishCheckCta: string;
+  publishChecking: string;
+  publishProblemsTitle: string;
+  publishConvertCta: string;
+  publishConvertDone: string;
+  publishNotesLabel: string;
+  publishNotesPlaceholder: string;
+  publishVisibilityLabel: string;
+  publishEveryone: string;
+  publishEveryoneSub: string;
+  publishOnlyYou: string;
+  publishOnlyYouSub: string;
+  publishHandleLabel: string;
+  publishSubmitCta: string;
+  publishPublishing: string;
+  publishDoneTitle: string;
+  publishDoneBodyPublic: string;
+  publishDoneBodyPrivate: string;
+  publishBack: string;
+  publisherListingsCount: string;
   // Legacy / detail labels kept for compatibility
   detailAuthor: string;
   detailCategory: string;
@@ -476,6 +594,122 @@ const EN: MarketplaceStrings = {
   publisherPageTitle: 'Publisher',
   publisherSincePrefix: 'Since {date}',
   publisherEmpty: 'No public listings yet.',
+  addGitHubTitle: 'Add from GitHub',
+  addGitHubUrlPlaceholder: 'https://github.com/owner/repo',
+  addGitHubKindLabel: 'What are you adding?',
+  addGitHubSubmit: 'Continue',
+  addGitHubAddedToast: 'Added from GitHub onto {host}',
+  addFolderTitle: 'Add from a folder on {host}',
+  addFolderPickCta: 'Choose folder',
+  addFolderPathPlaceholder: '/path/to/folder-or-bundle.mcpb',
+  addFolderChooseButton: 'Use this folder',
+  addFolderInstallCta: 'Install on {host}',
+  importAllTitle: 'Import from your agents',
+  importAllSubtitle: 'Bring MCP servers and skills already configured on {host} into Kettu.',
+  importAllMcpGroup: 'MCP servers',
+  importAllSkillsGroup: 'Skills',
+  importAllEmpty: 'Nothing new found in other agents on {host}.',
+  importAllSubmit: 'Import selected ({n})',
+  importAllDoneToast: 'Imported {n} items into Kettu',
+  builtInSheetTitle: 'Built into Kettu',
+  builtInMcpSection: 'Built-in MCP server',
+  builtInMcpRowSub: 'Core tools Kettu exposes to your agents on {host}',
+  builtInSkillsSection: 'Kettu skills',
+  builtInSkillsEmpty: 'No built-in skills reported by {host}.',
+  builtInDisabledByGroup: 'Turned off by its built-in MCP tool group',
+  harnessPluginsSection: 'From your agents (read-only)',
+  harnessPluginsHint: 'Managed by each CLI agent directly',
+  installedActionFix: 'Fix',
+  installedActionSignIn: 'Sign in',
+  installedActionReview: 'Review',
+  installedActionConfigure: 'Set up',
+  installedActionUpdate: 'Update',
+  installedUpdatingAll: 'Updating…',
+  installedUpdatedToast: 'Updates applied',
+  pluginApproveUpdate: 'Approve update',
+  pluginDeclineUpdate: 'Decline',
+  pluginRollBack: 'Roll back',
+  pluginReload: 'Reload',
+  pluginCheckUpdates: 'Check for updates',
+  pluginSettingsSection: 'Settings',
+  pluginPermissionsSection: 'Permissions',
+  pluginHeldUpdateTitle: 'Update waiting for approval',
+  pluginVersionLabel: 'Version',
+  skillReload: 'Reload skill',
+  skillTerminalSection: 'Also in the terminal',
+  skillTerminalEmpty: 'No terminal skill folders detected on {host}.',
+  skillTerminalSyncedCount: '{n} skills synced',
+  skillTerminalConflicts: 'Skipped existing: {names}',
+  skillExpandMd: 'Read full instructions',
+  skillCollapseMd: 'Show less',
+  mcpOpenAdvancedCalls: 'Recent calls',
+  mcpOpenAdvancedLogs: 'Server logs',
+  mcpOpenAdvancedSettings: 'Advanced settings',
+  mcpCheckConnection: 'Check connection',
+  mcpEditKeys: 'Keys & secrets',
+  mcpToolsSection: 'Tools',
+  mcpToolsEmpty: 'No tools reported yet. Check connection to refresh.',
+  mcpToolsChangedBanner: '{n} tool changes waiting for review',
+  mcpBackToSummary: 'Summary',
+  workflowEnabledLabel: 'Turned on',
+  workflowEnabledSub: 'Available to suggest and run on this computer',
+  youEditHandleTitle: 'Edit publisher handle',
+  youEditHandlePlaceholder: 'your-handle',
+  youEditHandleHint: 'Lowercase letters, numbers, and hyphens (3-32 characters).',
+  youHandleSavedToast: 'Publisher handle updated',
+  youDraftLabel: 'Draft ready to publish',
+  youRefusedLabel: 'Needs changes before publishing',
+  youTakenDownLabel: 'Taken down',
+  manageTitle: 'Manage listing',
+  manage30DayInstalls: 'Installs (last 30 days)',
+  manageVisibilitySection: 'Visibility',
+  manageVisPublic: 'Public',
+  manageVisPublicSub: 'Listed in Discover for everyone',
+  manageVisPrivate: 'Only you',
+  manageVisPrivateSub: 'Synced only across your signed-in computers',
+  manageVisUnlisted: 'Unlisted',
+  manageVisUnlistedSub: 'Hidden from Discover; reachable by direct link',
+  manageEditDetails: 'Edit details',
+  manageFieldName: 'Name',
+  manageFieldDesc: 'One-line description',
+  manageFieldAbout: 'About',
+  manageSavedToast: 'Listing updated',
+  manageVersionsSection: 'Versions',
+  manageViewFiles: 'Files',
+  manageWithdrawVersion: 'Withdraw',
+  manageWithdrawnToast: 'Version withdrawn from review',
+  manageFilesSheetTitle: 'Version files',
+  manageFilesEmpty: 'No files listed for this version.',
+  managePublishNewVersion: 'Publish new version',
+  manageDeleteListing: 'Delete listing',
+  manageDeleteConfirmTitle: 'Delete {name}?',
+  manageDeleteConfirmBody: 'Removes this listing and all published versions from the Marketplace. Existing installs are not deleted.',
+  manageDeletedToast: 'Listing deleted',
+  publishStepChoose: 'Choose',
+  publishStepCheck: 'Check',
+  publishStepDone: 'Done',
+  publishChoosePrompt: 'Pick a skill, plugin, workflow, or MCP bundle folder on {host}.',
+  publishBrowseFolder: 'Browse folders on {host}',
+  publishCheckCta: 'Check folder',
+  publishChecking: 'Checking…',
+  publishProblemsTitle: 'Fix before publishing',
+  publishConvertCta: 'Convert to Kettu plugin',
+  publishConvertDone: 'Converted into a Kettu plugin folder',
+  publishNotesLabel: 'Release notes (optional)',
+  publishNotesPlaceholder: 'What changed in this version?',
+  publishVisibilityLabel: 'Who can see it',
+  publishEveryone: 'Everyone',
+  publishEveryoneSub: 'Free public listing after safety review',
+  publishOnlyYou: 'Only you',
+  publishOnlyYouSub: 'Private sync across your own computers',
+  publishHandleLabel: 'Publisher handle',
+  publishSubmitCta: 'Publish',
+  publishPublishing: 'Publishing…',
+  publishDoneTitle: 'Submitted to Marketplace',
+  publishDoneBodyPublic: 'Your listing has been submitted. Public versions go through safety review before appearing in Discover.',
+  publishDoneBodyPrivate: 'Your private listing is now live across your signed-in computers.',
+  publishBack: 'Back',
+  publisherListingsCount: '{n} listings',
   detailAuthor: 'Publisher',
   detailCategory: 'Category',
   detailVersion: 'Version',
@@ -717,6 +951,122 @@ const ZH: MarketplaceStrings = {
   publisherPageTitle: '发布者主页',
   publisherSincePrefix: '加入于 {date}',
   publisherEmpty: '暂无公开条目。',
+  addGitHubTitle: '从 GitHub 仓库添加',
+  addGitHubUrlPlaceholder: 'https://github.com/owner/repo',
+  addGitHubKindLabel: '选择要添加的类型',
+  addGitHubSubmit: '继续',
+  addGitHubAddedToast: '已从 GitHub 添加到 {host}',
+  addFolderTitle: '从 {host} 上的文件夹添加',
+  addFolderPickCta: '选择文件夹',
+  addFolderPathPlaceholder: '/path/to/folder-or-bundle.mcpb',
+  addFolderChooseButton: '使用此文件夹',
+  addFolderInstallCta: '安装到 {host}',
+  importAllTitle: '从现有智能体导入',
+  importAllSubtitle: '将 {host} 上其他智能体已配置的 MCP 服务器与 Skills 统一导入 Kettu。',
+  importAllMcpGroup: 'MCP 服务器',
+  importAllSkillsGroup: 'Skills',
+  importAllEmpty: '{host} 上未发现可导入的外部项。',
+  importAllSubmit: '导入所选（{n}）',
+  importAllDoneToast: '已导入 {n} 项到 Kettu',
+  builtInSheetTitle: 'Kettu 内置能力',
+  builtInMcpSection: '内置 MCP 服务器',
+  builtInMcpRowSub: 'Kettu 在 {host} 上为智能体提供的核心工具集',
+  builtInSkillsSection: 'Kettu 内置 Skills',
+  builtInSkillsEmpty: '{host} 暂未上报内置 Skills。',
+  builtInDisabledByGroup: '因所属内置 MCP 工具组关闭而停用',
+  harnessPluginsSection: '来自智能体自身（只读）',
+  harnessPluginsHint: '由对应命令行智能体自行管理',
+  installedActionFix: '修复',
+  installedActionSignIn: '登录',
+  installedActionReview: '审阅',
+  installedActionConfigure: '配置',
+  installedActionUpdate: '更新',
+  installedUpdatingAll: '正在更新…',
+  installedUpdatedToast: '已完成更新',
+  pluginApproveUpdate: '批准更新',
+  pluginDeclineUpdate: '暂不更新',
+  pluginRollBack: '回滚版本',
+  pluginReload: '重新加载',
+  pluginCheckUpdates: '检查更新',
+  pluginSettingsSection: '插件设置',
+  pluginPermissionsSection: '权限说明',
+  pluginHeldUpdateTitle: '新版本等待你批准',
+  pluginVersionLabel: '版本',
+  skillReload: '重新加载技能',
+  skillTerminalSection: '同时同步到终端',
+  skillTerminalEmpty: '{host} 上未检测到终端技能目录。',
+  skillTerminalSyncedCount: '已同步 {n} 个技能',
+  skillTerminalConflicts: '已跳过同名自有技能：{names}',
+  skillExpandMd: '展开完整指令',
+  skillCollapseMd: '收起',
+  mcpOpenAdvancedCalls: '最近调用',
+  mcpOpenAdvancedLogs: '运行日志',
+  mcpOpenAdvancedSettings: '高级设置',
+  mcpCheckConnection: '检查连接',
+  mcpEditKeys: '密钥与环境变量',
+  mcpToolsSection: '工具列表',
+  mcpToolsEmpty: '暂无工具记录，可点击检查连接刷新。',
+  mcpToolsChangedBanner: '有 {n} 项工具变更等待审阅',
+  mcpBackToSummary: '返回概览',
+  workflowEnabledLabel: '已开启',
+  workflowEnabledSub: '允许在此电脑上推荐并运行该工作流',
+  youEditHandleTitle: '编辑发布者标识',
+  youEditHandlePlaceholder: 'your-handle',
+  youEditHandleHint: '小写字母、数字和连字符（3-32 位）。',
+  youHandleSavedToast: '发布者标识已更新',
+  youDraftLabel: '草稿已准备好发布',
+  youRefusedLabel: '需修改后重新提交',
+  youTakenDownLabel: '已下架',
+  manageTitle: '管理条目',
+  manage30DayInstalls: '近 30 天安装趋势',
+  manageVisibilitySection: '可见范围',
+  manageVisPublic: '公开',
+  manageVisPublicSub: '展示在发现页，所有人可安装',
+  manageVisPrivate: '仅自己',
+  manageVisPrivateSub: '仅在你登录的电脑间私有同步',
+  manageVisUnlisted: '不公开列出',
+  manageVisUnlistedSub: '不在发现页展示，仅通过链接访问',
+  manageEditDetails: '编辑资料',
+  manageFieldName: '名称',
+  manageFieldDesc: '一句话简介',
+  manageFieldAbout: '详细介绍',
+  manageSavedToast: '已保存修改',
+  manageVersionsSection: '版本历史',
+  manageViewFiles: '查看文件',
+  manageWithdrawVersion: '撤回审核',
+  manageWithdrawnToast: '已撤回该版本',
+  manageFilesSheetTitle: '版本包含的文件',
+  manageFilesEmpty: '此版本暂无文件列表。',
+  managePublishNewVersion: '发布新版本',
+  manageDeleteListing: '删除条目',
+  manageDeleteConfirmTitle: '删除 {name}？',
+  manageDeleteConfirmBody: '将从 Marketplace 移除此条目及所有已发布版本，不会卸载用户电脑上已安装副本。',
+  manageDeletedToast: '条目已删除',
+  publishStepChoose: '选择',
+  publishStepCheck: '检查',
+  publishStepDone: '完成',
+  publishChoosePrompt: '在 {host} 上选择要发布的 Skill、插件、工作流或 MCP 扩展包文件夹。',
+  publishBrowseFolder: '浏览 {host} 文件夹',
+  publishCheckCta: '检查文件夹',
+  publishChecking: '检查中…',
+  publishProblemsTitle: '发布前需先解决以下问题',
+  publishConvertCta: '转换为 Kettu 插件',
+  publishConvertDone: '已转换为 Kettu 插件文件夹',
+  publishNotesLabel: '版本说明（可选）',
+  publishNotesPlaceholder: '本次版本更新了什么？',
+  publishVisibilityLabel: '谁可以看到',
+  publishEveryone: '所有人',
+  publishEveryoneSub: '免费公开发布，通过安全审核后上线发现页',
+  publishOnlyYou: '仅自己',
+  publishOnlyYouSub: '仅在你自己的电脑间安全同步',
+  publishHandleLabel: '发布者标识',
+  publishSubmitCta: '确认发布',
+  publishPublishing: '发布中…',
+  publishDoneTitle: '已提交至 Marketplace',
+  publishDoneBodyPublic: '条目已提交，公开版本将在安全审核通过后展示在发现页。',
+  publishDoneBodyPrivate: '私有条目已生效，现可在你登录的电脑间同步。',
+  publishBack: '上一步',
+  publisherListingsCount: '共 {n} 个公开条目',
   detailAuthor: '发布者',
   detailCategory: '分类',
   detailVersion: '版本',
