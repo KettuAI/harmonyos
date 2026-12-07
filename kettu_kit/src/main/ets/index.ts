@@ -65,6 +65,7 @@ export * from './model/ArchivedSessionsModel';
 export * from './model/DustSimulation';
 export * from './model/ExternalNavigationPlan';
 export * from './model/MarketplaceModels';
+export * from './model/MarketplaceRedesign';
 export * from './model/ComputerUseState';
 export * from './model/HostLoadModels';
 export * from './model/UpdatesModels';

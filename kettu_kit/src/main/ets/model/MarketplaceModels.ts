@@ -49,6 +49,35 @@ export interface MarketplaceLocalizedCopy {
   description?: string;
 }
 
+/** One structured group of items a plugin or listing adds. */
+export interface MarketplaceAddsGroup {
+  label: string;
+  items: string[];
+}
+
+/** One published version entry from `market.published`. */
+export interface MarketplacePublishedVersion {
+  version: string;
+  notes: string;
+  status: string;
+  bytes: number;
+  files: number;
+  checks: MarketplaceVersionCheck[];
+  agent: string | null;
+  session: string | null;
+  refusalReason: string | null;
+  refusalAt: string | null;
+  publishedAt: string;
+}
+
+/** One automated check result stored on a published version. */
+export interface MarketplaceVersionCheck {
+  check: string;
+  target: string | null;
+  result: 'passed' | 'skipped';
+  note: string | null;
+}
+
 /** 发现页展示条目 */
 export interface MarketplaceDiscoverItem {
   id: string;
@@ -77,6 +106,14 @@ export interface MarketplaceDiscoverItem {
   license: string | null;
   allowedTools: string[];
   runsHint: string | null;
+  category?: string | null;
+  brand?: string | null;
+  sectionId?: string | null;
+  specType?: 'http' | 'sse' | 'stdio' | null;
+  oauthFlow?: 'browser' | 'device' | null;
+  hasInputs?: boolean;
+  specRaw?: Object | null;
+  addsGroups?: MarketplaceAddsGroup[];
 }
 
 /** 社区目录分页查询结果（支持未登录只读返回公开 items） */
@@ -111,6 +148,10 @@ export interface MarketplaceInstalledItem {
   updateVersion: string | null;
   listingId: string | null;
   origin: string | null;
+  agents?: 'all' | string[];
+  isProblem?: boolean;
+  hasUpdate?: boolean;
+  changedToolsCount?: number;
 }
 
 /** 已安装空间各类别数量统计 */
@@ -140,6 +181,7 @@ export interface MarketplaceAttentionCounts {
 export interface MarketplaceInstalledSummary {
   items: MarketplaceInstalledItem[];
   attentionCount: number;
+  problemCount: number;
   attentionCounts: MarketplaceAttentionCounts;
   installedListingIds: string[];
   installedFingerprints: string[];
@@ -166,6 +208,17 @@ export interface MarketplacePublishedItem {
   iconDataUrl: string | null;
   locales: Record<string, MarketplaceLocalizedCopy>;
   isDraft: boolean;
+  about?: string;
+  installsDays?: number[];
+  versions?: MarketplacePublishedVersion[];
+  draftId?: string | null;
+  draftPath?: string | null;
+  draftSessionId?: string | null;
+  draftSessionTitle?: string | null;
+  draftAgentId?: string | null;
+  originPath?: string | null;
+  originSessions?: Record<string, string>;
+  installable?: boolean;
 }
 
 /** 已发布空间结果（未登录时 signedIn 为 false，保留空间入口展示引导卡） */
@@ -212,6 +265,9 @@ interface StandingEntry {
 interface McpSpecSummary {
   verb: MarketplaceActionVerb;
   runsHint: string | null;
+  specType: 'http' | 'sse' | 'stdio' | null;
+  oauthFlow: 'browser' | 'device' | null;
+  hasInputs: boolean;
 }
 
 /** 已发布条目的审核状态推导结果 */
@@ -409,9 +465,10 @@ export function parseMarketplaceLocales(raw: Object | null | undefined): Record<
 
 /** 从 locales 中按当前语言挑选最合适的文案块（精确匹配 → 中文变体 → 主语言码 → 英文） */
 function pickLocaleEntry(
-  locales: Record<string, MarketplaceLocalizedCopy>,
+  locales: Record<string, MarketplaceLocalizedCopy> | null | undefined,
   language: string,
 ): MarketplaceLocalizedCopy | null {
+  if (locales === null || locales === undefined) return null;
   const keys = Object.keys(locales);
   if (keys.length === 0) return null;
 
@@ -531,22 +588,34 @@ export function normalizeMarketplaceFingerprint(raw: string): string {
 
 /** 从 MCP spec 中提取运行提示与所需动作动词（Connect / Set up / Install） */
 function inspectMcpSpec(specObj: WireRecord | null): McpSpecSummary {
-  if (specObj === null) return { verb: 'install', runsHint: null };
+  if (specObj === null) {
+    return { verb: 'install', runsHint: null, specType: null, oauthFlow: null, hasInputs: false };
+  }
   const type = asTrimmedString(specObj['type']).toLowerCase();
-  if (type === 'http') {
+  if (type === 'http' || type === 'sse') {
     const url = asOptionalString(specObj['url']);
     const oauth = asRecord(specObj['oauth']);
-    if (oauth !== null) {
-      return { verb: 'connect', runsHint: url };
-    }
+    const rawFlow = oauth !== null ? asTrimmedString(oauth['flow']).toLowerCase() : '';
+    const oauthFlow: 'browser' | 'device' | null = oauth !== null
+      ? (rawFlow === 'device' ? 'device' : 'browser')
+      : null;
     const headers = asArray(specObj['headers']);
+    let hasInputs = false;
     for (let i = 0; i < headers.length; i++) {
       const h = asRecord(headers[i]);
       if (h !== null && h['input'] === true) {
-        return { verb: 'setup', runsHint: url };
+        hasInputs = true;
+        break;
       }
     }
-    return { verb: 'install', runsHint: url };
+    const specType: 'http' | 'sse' = type === 'sse' ? 'sse' : 'http';
+    if (oauthFlow !== null) {
+      return { verb: 'connect', runsHint: url, specType, oauthFlow, hasInputs };
+    }
+    if (hasInputs) {
+      return { verb: 'setup', runsHint: url, specType, oauthFlow: null, hasInputs: true };
+    }
+    return { verb: 'install', runsHint: url, specType, oauthFlow: null, hasInputs: false };
   }
   if (type === 'stdio') {
     const command = asTrimmedString(specObj['command']);
@@ -555,15 +624,20 @@ function inspectMcpSpec(specObj: WireRecord | null): McpSpecSummary {
       ? (args.length > 0 ? `${command} ${args.join(' ')}` : command)
       : null;
     const env = asArray(specObj['env']);
+    let hasInputs = false;
     for (let i = 0; i < env.length; i++) {
       const e = asRecord(env[i]);
       if (e !== null && e['input'] === true) {
-        return { verb: 'setup', runsHint: runs };
+        hasInputs = true;
+        break;
       }
     }
-    return { verb: 'install', runsHint: runs };
+    if (hasInputs) {
+      return { verb: 'setup', runsHint: runs, specType: 'stdio', oauthFlow: null, hasInputs: true };
+    }
+    return { verb: 'install', runsHint: runs, specType: 'stdio', oauthFlow: null, hasInputs: false };
   }
-  return { verb: 'install', runsHint: null };
+  return { verb: 'install', runsHint: null, specType: null, oauthFlow: null, hasInputs: false };
 }
 
 /** 判断发布者是否属于官方品牌列表 */
@@ -619,6 +693,7 @@ function parseCommunityItem(raw: unknown): MarketplaceDiscoverItem | null {
     : (rawTrust === 'verified' ? 'verified' : 'community');
 
   const addsSummary: string[] = [];
+  const addsGroups: MarketplaceAddsGroup[] = [];
   const rawAdds = asArray(rec['adds']);
   for (let i = 0; i < rawAdds.length; i++) {
     const addRec = asRecord(rawAdds[i]);
@@ -627,11 +702,18 @@ function parseCommunityItem(raw: unknown): MarketplaceDiscoverItem | null {
     const items = asStringArray(addRec['items']);
     if (label.length > 0 && items.length > 0) {
       addsSummary.push(`${label}: ${items.length}`);
+      addsGroups.push({ label, items });
     }
   }
 
   const serverSpec = asRecord(rec['server']);
-  const defaultMcpInfo: McpSpecSummary = { verb: 'install', runsHint: null };
+  const defaultMcpInfo: McpSpecSummary = {
+    verb: 'install',
+    runsHint: null,
+    specType: null,
+    oauthFlow: null,
+    hasInputs: false,
+  };
   const mcpInfo: McpSpecSummary = kind === 'mcp' ? inspectMcpSpec(serverSpec) : defaultMcpInfo;
 
   const installs = asFiniteNumber(rec['installs']);
@@ -662,6 +744,14 @@ function parseCommunityItem(raw: unknown): MarketplaceDiscoverItem | null {
     license: asOptionalString(rec['license']),
     allowedTools: asStringArray(rec['allowedTools']),
     runsHint: mcpInfo.runsHint,
+    category: asOptionalString(rec['category']),
+    brand: null,
+    sectionId: null,
+    specType: mcpInfo.specType,
+    oauthFlow: mcpInfo.oauthFlow,
+    hasInputs: mcpInfo.hasInputs,
+    specRaw: serverSpec !== null ? (serverSpec as Object) : null,
+    addsGroups,
   };
 }
 
@@ -755,6 +845,14 @@ export function parseMarketplaceSkillsCatalog(raw: Object | null | undefined): M
       license: asOptionalString(item['license']),
       allowedTools: asStringArray(item['allowedTools']),
       runsHint: asOptionalString(item['path']),
+      category: asOptionalString(item['category']),
+      brand: null,
+      sectionId: null,
+      specType: null,
+      oauthFlow: null,
+      hasInputs: false,
+      specRaw: null,
+      addsGroups: [],
     });
   }
   return out;
@@ -766,20 +864,24 @@ export function parseMarketplaceMcpCatalog(raw: Object | null | undefined): Mark
   if (rec === null) return [];
 
   const servers: unknown[] = [];
+  const serverSections: (string | null)[] = [];
   const sections = asArray(rec['sections']);
   if (sections.length > 0) {
     for (let i = 0; i < sections.length; i++) {
       const section = asRecord(sections[i]);
       if (section === null) continue;
+      const sectionId = asOptionalString(section['id']);
       const list = asArray(section['items']);
       for (let j = 0; j < list.length; j++) {
         servers.push(list[j]);
+        serverSections.push(sectionId);
       }
     }
   } else if (Array.isArray(rec['items'])) {
     const list = asArray(rec['items']);
     for (let i = 0; i < list.length; i++) {
       servers.push(list[i]);
+      serverSections.push(null);
     }
   }
 
@@ -795,7 +897,9 @@ export function parseMarketplaceMcpCatalog(raw: Object | null | undefined): Mark
 
     const publisher = asTrimmedString(item['publisher']);
     const official = item['official'] === true;
-    const mcpInfo = inspectMcpSpec(asRecord(item['spec']));
+    const specObj = asRecord(item['spec']);
+    const mcpInfo = inspectMcpSpec(specObj);
+    const secId = serverSections[i] ?? null;
     out.push({
       id,
       kind: 'mcp',
@@ -823,6 +927,14 @@ export function parseMarketplaceMcpCatalog(raw: Object | null | undefined): Mark
       license: null,
       allowedTools: [],
       runsHint: mcpInfo.runsHint,
+      category: secId,
+      brand: asOptionalString(item['brand']),
+      sectionId: secId,
+      specType: mcpInfo.specType,
+      oauthFlow: mcpInfo.oauthFlow,
+      hasInputs: mcpInfo.hasInputs,
+      specRaw: specObj !== null ? (specObj as Object) : null,
+      addsGroups: [],
     });
   }
   return out;
@@ -905,6 +1017,14 @@ export function mergeDiscoverItems(
         license: item.license,
         allowedTools: item.allowedTools,
         runsHint: item.runsHint,
+        category: item.category ?? null,
+        brand: item.brand ?? null,
+        sectionId: item.sectionId ?? null,
+        specType: item.specType ?? null,
+        oauthFlow: item.oauthFlow ?? null,
+        hasInputs: item.hasInputs === true,
+        specRaw: item.specRaw ?? null,
+        addsGroups: item.addsGroups ?? [],
       });
     }
   }
@@ -1226,6 +1346,10 @@ export function buildInstalledSummary(sources: MarketplaceInstalledRawSources): 
       }
 
       const checkTools = check !== null ? asFiniteNumber(check['tools']) : null;
+      const srvAgents: 'all' | string[] = srv['agents'] === 'all'
+        ? 'all'
+        : (Array.isArray(srv['agents']) ? asStringArray(srv['agents']) : 'all');
+      const isProblem = status === 'needs_sign_in' || status === 'error' || status === 'needs_review';
       items.push({
         id: itemId,
         kind: 'mcp',
@@ -1248,6 +1372,10 @@ export function buildInstalledSummary(sources: MarketplaceInstalledRawSources): 
         updateVersion,
         listingId,
         origin: specInfo.runsHint,
+        agents: srvAgents,
+        isProblem,
+        hasUpdate: updateVersion !== null,
+        changedToolsCount: changedTools,
       });
 
       fingerprints.push(itemId);
@@ -1290,6 +1418,9 @@ export function buildInstalledSummary(sources: MarketplaceInstalledRawSources): 
         }
       }
 
+      const skAgents: 'all' | string[] = sk['agents'] === 'all'
+        ? 'all'
+        : (Array.isArray(sk['agents']) ? asStringArray(sk['agents']) : 'all');
       items.push({
         id: itemId,
         kind: 'skill',
@@ -1312,6 +1443,9 @@ export function buildInstalledSummary(sources: MarketplaceInstalledRawSources): 
         updateVersion,
         listingId,
         origin,
+        agents: skAgents,
+        isProblem: false,
+        hasUpdate: updateVersion !== null,
       });
 
       fingerprints.push(itemId);
@@ -1422,6 +1556,9 @@ export function buildInstalledSummary(sources: MarketplaceInstalledRawSources): 
 
     if (listingId !== null) installedListingIds.push(listingId);
 
+    const pluginIsProblem = enabled && (
+      status === 'error' || status === 'needs_setup' || held !== null
+    );
     items.push({
       id,
       kind: 'plugin',
@@ -1444,6 +1581,9 @@ export function buildInstalledSummary(sources: MarketplaceInstalledRawSources): 
       updateVersion,
       listingId,
       origin,
+      agents: 'all',
+      isProblem: pluginIsProblem,
+      hasUpdate: held !== null,
     });
 
     fingerprints.push(id);
@@ -1600,6 +1740,9 @@ export function buildInstalledSummary(sources: MarketplaceInstalledRawSources): 
       updateVersion,
       listingId,
       origin: asOptionalString(wf['path']),
+      agents: 'all',
+      isProblem: !approved,
+      hasUpdate: updateVersion !== null,
     });
 
     fingerprints.push(id);
@@ -1623,6 +1766,7 @@ export function buildInstalledSummary(sources: MarketplaceInstalledRawSources): 
     workflow: 0,
   };
   let attentionCount = 0;
+  let problemCount = 0;
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
     if (item.kind === 'plugin') counts.plugin++;
@@ -1630,11 +1774,13 @@ export function buildInstalledSummary(sources: MarketplaceInstalledRawSources): 
     else if (item.kind === 'mcp') counts.mcp++;
     else if (item.kind === 'workflow') counts.workflow++;
     if (item.needsAttention) attentionCount++;
+    if (item.isProblem === true) problemCount++;
   }
 
   return {
     items,
     attentionCount,
+    problemCount,
     attentionCounts: attention,
     installedListingIds,
     installedFingerprints: fingerprints,
@@ -1859,6 +2005,7 @@ export function parseMarketplacePublished(raw: Object | null | undefined): Marke
   const publisherRec = mineRec !== null ? asRecord(mineRec['publisher']) : asRecord(rec['publisher']);
   const storageRec = mineRec !== null ? asRecord(mineRec['storage']) : asRecord(rec['storage']);
 
+  const originsRec = asRecord(rec['origins']);
   const rawListings = mineRec !== null ? asArray(mineRec['listings']) : asArray(rec['listings']);
   const items: MarketplacePublishedItem[] = [];
   for (let i = 0; i < rawListings.length; i++) {
@@ -1875,6 +2022,63 @@ export function parseMarketplacePublished(raw: Object | null | undefined): Marke
       ? (asFiniteNumber(installsRec['total']) ?? 0)
       : (asFiniteNumber(l['installs']) ?? 0);
     const week = installsRec !== null ? (asFiniteNumber(installsRec['week']) ?? 0) : 0;
+    const installsDays: number[] = [];
+    if (installsRec !== null && Array.isArray(installsRec['days'])) {
+      const rawDays = installsRec['days'] as unknown[];
+      for (let d = 0; d < rawDays.length; d++) {
+        const val = asFiniteNumber(rawDays[d]);
+        installsDays.push(val !== null ? Math.max(0, Math.round(val)) : 0);
+      }
+    }
+
+    const parsedVersions: MarketplacePublishedVersion[] = [];
+    const rawVers = asArray(l['versions']);
+    for (let vIdx = 0; vIdx < rawVers.length; vIdx++) {
+      const vObj = asRecord(rawVers[vIdx]);
+      if (vObj === null) continue;
+      const ver = asTrimmedString(vObj['version']);
+      if (ver.length === 0) continue;
+      const rawChecks = asArray(vObj['checks']);
+      const checks: MarketplaceVersionCheck[] = [];
+      for (let cIdx = 0; cIdx < rawChecks.length; cIdx++) {
+        const cObj = asRecord(rawChecks[cIdx]);
+        if (cObj === null) continue;
+        const chkName = asTrimmedString(cObj['check']);
+        if (chkName.length === 0) continue;
+        checks.push({
+          check: chkName,
+          target: asOptionalString(cObj['target']),
+          result: asTrimmedString(cObj['result']) === 'skipped' ? 'skipped' : 'passed',
+          note: asOptionalString(cObj['note']),
+        });
+      }
+      const refusalRec = asRecord(vObj['refusal']);
+      parsedVersions.push({
+        version: ver,
+        notes: asTrimmedString(vObj['notes']),
+        status: asTrimmedString(vObj['status']) || 'unknown',
+        bytes: Math.max(0, Math.round(asFiniteNumber(vObj['bytes']) ?? 0)),
+        files: Math.max(0, Math.round(asFiniteNumber(vObj['files']) ?? 0)),
+        checks,
+        agent: asOptionalString(vObj['agent']),
+        session: asOptionalString(vObj['session']),
+        refusalReason: asOptionalString(refusalRec?.['reason']) ?? asOptionalString(vObj['reason']),
+        refusalAt: asOptionalString(refusalRec?.['at']),
+        publishedAt: asTrimmedString(vObj['publishedAt']),
+      });
+    }
+
+    const originRec = originsRec !== null ? asRecord(originsRec[id]) : null;
+    const originPath = originRec !== null ? asOptionalString(originRec['path']) : null;
+    const originSessions: Record<string, string> = {};
+    const rawOriginSessions = originRec !== null ? asRecord(originRec['sessions']) : null;
+    if (rawOriginSessions !== null) {
+      const sKeys = Object.keys(rawOriginSessions);
+      for (let sk = 0; sk < sKeys.length; sk++) {
+        const sessId = asOptionalString(rawOriginSessions[sKeys[sk]]);
+        if (sessId !== null) originSessions[sKeys[sk]] = sessId;
+      }
+    }
 
     const iconFromMap = iconsRec !== null ? asSafeIconDataUrl(iconsRec[id]) : null;
     const iconFromListing = asSafeIconDataUrl(l['icon']);
@@ -1898,6 +2102,17 @@ export function parseMarketplacePublished(raw: Object | null | undefined): Marke
       iconDataUrl: iconFromMap ?? iconFromListing,
       locales: parseMarketplaceLocales(l),
       isDraft: false,
+      about: asTrimmedString(l['about']),
+      installsDays,
+      versions: parsedVersions,
+      draftId: null,
+      draftPath: null,
+      draftSessionId: null,
+      draftSessionTitle: null,
+      draftAgentId: null,
+      originPath,
+      originSessions,
+      installable: l['installable'] !== false,
     });
   }
 
@@ -1932,6 +2147,11 @@ export function parseMarketplacePublished(raw: Object | null | undefined): Marke
       iconDataUrl: null,
       locales: manifest !== null ? parseMarketplaceLocales(manifest) : {},
       isDraft: true,
+      draftId: id,
+      draftPath: asOptionalString(d['path']),
+      draftSessionId: asOptionalString(d['sessionId']),
+      draftSessionTitle: asOptionalString(d['sessionTitle']),
+      draftAgentId: asOptionalString(d['agentId']),
     });
   }
 

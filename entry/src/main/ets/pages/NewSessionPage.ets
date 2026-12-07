@@ -50,6 +50,7 @@ export struct NewSessionPage {
   @Prop initialProjectPath: string = '';
   @Prop initialNoProject: boolean = false;
   @Prop initialWorkflowId: string = '';
+  @Prop initialPrompt: string = '';
   onBack: () => void = () => {};
   onCreated: (id: string) => void = () => {};
   onCreatedTask?: (hostId: string, taskId: string) => void;
@@ -83,7 +84,7 @@ export struct NewSessionPage {
 
   aboutToAppear(): void {
     this.visible = true;
-    this.prompt = this.store.newSessionText();
+    this.prompt = this.initialPrompt.length > 0 ? this.initialPrompt : this.store.newSessionText();
     if (this.initialNoProject) {
       this.noProject = true;
       this.projectPath = null;

@@ -195,6 +195,7 @@ interface NavRoute {
   mcpServerId?: string;
   marketSpace?: MarketplaceSpace;
   marketCategory?: MarketplaceCategory;
+  initialPrompt?: string;
 }
 
 interface DockTab {
@@ -419,7 +420,12 @@ struct Index {
     });
   }
 
-  private openNewSession(hostId?: string, projectPath?: string | null, workflowId?: string): void {
+  private openNewSession(
+    hostId?: string,
+    projectPath?: string | null,
+    workflowId?: string,
+    initialPrompt?: string,
+  ): void {
     if (this.store.hosts.length === 0) {
       this.store.openPairingSheet();
       return;
@@ -431,6 +437,7 @@ struct Index {
       projectPath: projectPath ?? undefined,
       noProject: projectPath === null,
       workflowId,
+      initialPrompt,
     });
   }
 
@@ -979,6 +986,11 @@ struct Index {
         initialCategory: route.marketCategory ?? 'all',
         onBack: (): void => { this.popRoute(); },
         onOpenMcpServer: (hId: string, srvId: string): void => this.openMcpServer(hId, srvId),
+        onOpenWorkflow: (hId: string, wfId: string): void => this.openWorkflowDetail(hId, wfId),
+        onStartNewSession: (hId: string, prompt: string, projectPath?: string): void => {
+          this.openNewSession(hId, projectPath, undefined, prompt);
+        },
+        onOpenSignIn: (): void => this.openSettings('account'),
       });
     } else if (route.kind === 'mcp_server') {
       McpServerPage({
@@ -1002,6 +1014,7 @@ struct Index {
         initialProjectPath: route.projectPath ?? '',
         initialNoProject: route.noProject === true,
         initialWorkflowId: route.workflowId ?? '',
+        initialPrompt: route.initialPrompt ?? '',
         onBack: (): void => { this.popRoute(); },
         onCreated: (id: string): void => {
           // Replace the create route with the newly created session on the stack.
