@@ -68,7 +68,7 @@ test('MarketplaceStrings bilingual keys stay symmetric and icons exist in KettuI
   }
 });
 
-test('All redesigned Marketplace HarmonyOS UI files follow strict ArkTS rules, TurnDots, SegmentButton, and KettuIcon validity', () => {
+test('All redesigned Marketplace HarmonyOS UI files follow strict ArkTS rules, TurnDots, smooth segmented pill, and KettuIcon validity', () => {
   const validIcons = loadValidKettuIconKeys();
   const newUiFiles = [
     '../main/ets/pages/SearchMarketplace.ets',
@@ -103,7 +103,11 @@ test('All redesigned Marketplace HarmonyOS UI files follow strict ArkTS rules, T
 
   const home = readFileSync(new URL('../main/ets/pages/SearchMarketplace.ets', import.meta.url), 'utf8');
   assert.equal(/TurnDots/.test(home), true, 'SearchMarketplace must use TurnDots');
-  assert.ok(home.includes('SegmentButton'));
+  assert.ok(home.includes('segPillLeftVp') && home.includes('segPillRightVp'), 'SearchMarketplace must animate sliding pill edges independently');
+  assert.ok(home.includes('PanGesture'), 'SearchMarketplace segmented switcher must support horizontal drag');
+  assert.ok(home.includes('discoverScroller') && home.includes('installedScroller'), 'SearchMarketplace must reset scroll position per space');
+  assert.ok(home.includes('spaceReveal'), 'SearchMarketplace must apply blur-rise reveal on space switch');
+  assert.ok(home.includes('resolveMarketplaceAvatarDisplayName'), 'SearchMarketplace must prioritize account display name over @handle');
   assert.ok(home.includes('MARKETPLACE_PRIMARY_SPACES'));
   assert.ok(home.includes('MARKETPLACE_CATEGORIES'));
   assert.ok(home.includes('.selectedColor(this.palette.switchOn)'));

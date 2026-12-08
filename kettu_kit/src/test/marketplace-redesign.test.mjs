@@ -16,6 +16,7 @@ import {
   formatCompactInstalls,
   formatDiscoverMetaLine,
   formatDiscoverPublisherName,
+  resolveMarketplaceAvatarDisplayName,
   formatShortMarketDate,
   parseBundlePlan,
   parseCommunityListingDetail,
@@ -346,6 +347,11 @@ test('wire decoders parse listing detail, workflow, plugin plan, bundle plan, sk
   assert.deepEqual(published?.items[0].installsDays, [0, 1, 2]);
   assert.equal(computeAvatarInitial('Alice', 'alice', 'a@kettu.sh'), 'A');
   assert.equal(computeAvatarInitial(null, '@dev', null), 'D');
+  assert.equal(resolveMarketplaceAvatarDisplayName('Amigoer', null, 'a@kettu.sh', null, 'devhandle'), 'Amigoer');
+  assert.equal(resolveMarketplaceAvatarDisplayName(null, 'Local User', null, 'u@kettu.sh', 'devhandle'), 'Local User');
+  assert.equal(resolveMarketplaceAvatarDisplayName(null, null, 'builder@kettu.sh', null, 'devhandle'), 'builder');
+  assert.equal(resolveMarketplaceAvatarDisplayName(null, null, null, null, 'devhandle'), '@devhandle');
+  assert.equal(resolveMarketplaceAvatarDisplayName(null, null, null, null, null), '');
 });
 
 test('MCP catalog parser preserves oauthFlow, specRaw, and sectionId while installed summary separates problemCount', () => {
