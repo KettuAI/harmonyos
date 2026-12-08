@@ -48,6 +48,20 @@ interface ReleaseNoteEntry {
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
   {
+    version: '0.1.11',
+    date: '2026-12',
+    itemsEn: [
+      'Replicated the iOS You account card and dedicated Account detail view with profile info, plan badge, credit/relay usage, and account management.',
+      'Fixed Liquid Glass floating bar and capsule sizing across ProjectPage, TabTopBar, and detail views so overlays no longer block headers or push actions off-screen.',
+      'Stabilized HostsView live load updates and overflow menu interactions, separated host selection from settings gear in ComputerPicker, and improved solid button text contrast across 31 views.',
+    ],
+    itemsZh: [
+      '复刻 iOS 版「你」账号卡片与独立账号详情页，完整呈现个人资料、套餐徽章、额度/中继用量与账号管理入口。',
+      '修复项目页、顶部导航栏与详情页的液态玻璃浮层与胶囊尺寸异常，避免遮挡标题或挤出操作按钮。',
+      '优化电脑列表实时负载刷新与更多菜单交互，拆分电脑选择器中的选中行与设置齿轮点击区，并统一提升 31 个页面的实心按钮文字对比度。',
+    ],
+  },
+  {
     version: '0.1.10',
     date: '2026-12',
     itemsEn: [
