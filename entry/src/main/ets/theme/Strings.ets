@@ -244,6 +244,26 @@ export interface KettuStrings {
   youSignInBody: string;
   youSignInButton: string;
   youLocalMode: string;
+  accountTitle: string;
+  accountChangeOnWeb: string;
+  accountProfileFootnote: string;
+  accountPlanHeader: string;
+  accountDevicesLimit: string;
+  accountCloudStorageLimit: string;
+  accountPlanFooter: string;
+  accountSignedInOn: string;
+  accountDevicesFooter: string;
+  accountDeleteAction: string;
+  accountDeleteFooter: string;
+  accountDevicesLoadFailed: string;
+  accountTryAgain: string;
+  accountDeviceSignOutFailed: string;
+  accountDeviceSignOutFailedBody: string;
+  accountSignOut: string;
+  accountThisPhone: string;
+  accountThisTablet: string;
+  accountThisComputer: string;
+  accountThisDevice: string;
   youStarLead: string;
   youStarAccent: string;
   youStarButton: string;
@@ -863,9 +883,29 @@ const EN_STRINGS: KettuStrings = {
   hostStorageFailed: 'Could not access saved computers.',
   youTitle: 'You',
   youSignInTitle: 'Sign in to Kettu',
-  youSignInBody: 'Sign in to connect to your paired computers through Kettu’s relay.',
+  youSignInBody: 'Reach your computers from any network, and hear from them when an agent needs you.',
   youSignInButton: 'Sign in with Kettu',
   youLocalMode: 'Local',
+  accountTitle: 'Account',
+  accountChangeOnWeb: 'Change on kettu.sh',
+  accountProfileFootnote: 'Your name, photo and email are changed on kettu.sh.',
+  accountPlanHeader: 'Plan',
+  accountDevicesLimit: 'Devices',
+  accountCloudStorageLimit: 'Cloud storage',
+  accountPlanFooter: 'Every app signed in to your account counts as a device, your computers included.',
+  accountSignedInOn: 'Signed in on',
+  accountDevicesFooter: 'Swipe a row to sign it out. A computer you sign out stays paired and still works on your own network.',
+  accountDeleteAction: 'Delete account…',
+  accountDeleteFooter: 'Opens kettu.sh, where you export your data or delete the account.',
+  accountDevicesLoadFailed: "Couldn't load the devices.",
+  accountTryAgain: 'Try again',
+  accountDeviceSignOutFailed: "Couldn't sign out the device",
+  accountDeviceSignOutFailedBody: 'Please check your connection and try again.',
+  accountSignOut: 'Sign out',
+  accountThisPhone: 'This phone',
+  accountThisTablet: 'This tablet',
+  accountThisComputer: 'This computer',
+  accountThisDevice: 'This device',
   youStarLead: 'If you like Kettu, ',
   youStarAccent: 'give it a star.',
   youStarButton: 'Star Kettu on GitHub',
@@ -1479,9 +1519,29 @@ const ZH_STRINGS: KettuStrings = {
   hostStorageFailed: '无法访问已保存的电脑。',
   youTitle: '你',
   youSignInTitle: '登录 Kettu 账号',
-  youSignInBody: '登录后可通过 Kettu 中继连接已配对的电脑。',
+  youSignInBody: '从任何网络连到你的电脑，智能体需要你时也能收到通知。',
   youSignInButton: '使用 Kettu 账号登录',
   youLocalMode: '本地模式',
+  accountTitle: '账号',
+  accountChangeOnWeb: '在 kettu.sh 上修改',
+  accountProfileFootnote: '你的名字、头像和邮箱在 kettu.sh 上修改。',
+  accountPlanHeader: '套餐',
+  accountDevicesLimit: '设备',
+  accountCloudStorageLimit: '云存储',
+  accountPlanFooter: '登录你账号的每个 App 都算一台设备，你的电脑也算。',
+  accountSignedInOn: '已登录的设备',
+  accountDevicesFooter: '滑动一行即可让它退出登录。退出登录的电脑仍保持配对，在你自己的网络里照常可用。',
+  accountDeleteAction: '删除账号…',
+  accountDeleteFooter: '打开 kettu.sh，在那里导出你的数据或删除账号。',
+  accountDevicesLoadFailed: '没能读到设备。',
+  accountTryAgain: '重试',
+  accountDeviceSignOutFailed: '没能登出这台设备',
+  accountDeviceSignOutFailedBody: '请检查网络后重试。',
+  accountSignOut: '退出登录',
+  accountThisPhone: '这台手机',
+  accountThisTablet: '这台平板',
+  accountThisComputer: '这台电脑',
+  accountThisDevice: '这台设备',
   youStarLead: '如果你喜欢 Kettu，欢迎在 GitHub 上 ',
   youStarAccent: '点一颗 Star。',
   youStarButton: '在 GitHub 上 Star Kettu',
