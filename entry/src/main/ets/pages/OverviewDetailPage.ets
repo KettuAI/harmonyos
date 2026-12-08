@@ -409,50 +409,42 @@ export struct OverviewDetailPage {
   @Builder
   private BottomOpenBar(row: OverviewRowModel) {
     Column() {
-      Stack({ alignContent: Alignment.Center }) {
-        Column()
-          .width('100%')
-          .height('100%')
-          .borderRadius(18)
-          .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
-            policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-            colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-            inactiveColor: this.palette.card,
-          });
-
-        Row() {
-          Button({ type: ButtonType.Normal }) {
-            Row({ space: 6 }) {
-              KettuIcon({
-                icon: row.node.kind === 'task' ? 'flowchart' : 'sessions',
-                iconSize: 15,
-                tint: this.palette.primaryInk,
-              });
-              Text(row.node.kind === 'task'
-                ? workflowCopy(this.lang).overviewOpenTask
-                : workflowCopy(this.lang).overviewOpenSession)
-                .fontSize(14.5)
-                .fontWeight(600)
-                .fontColor(this.palette.primaryInk);
-            }
+      Row() {
+        Button({ type: ButtonType.Normal }) {
+          Row({ space: 6 }) {
+            KettuIcon({
+              icon: row.node.kind === 'task' ? 'flowchart' : 'sessions',
+              iconSize: 15,
+              tint: '#FFFFFF',
+            });
+            Text(row.node.kind === 'task'
+              ? workflowCopy(this.lang).overviewOpenTask
+              : workflowCopy(this.lang).overviewOpenSession)
+              .fontSize(14.5)
+              .fontWeight(600)
+              .fontColor('#FFFFFF');
           }
-          .height(42)
-          .width('100%')
-          .borderRadius(13)
-          .backgroundColor(this.palette.control)
-          .onClick((): void => {
-            if (row.node.kind === 'task' && row.node.task !== undefined) {
-              this.onOpenTask(row.hostId, row.node.task.id);
-            } else if (row.node.session !== undefined) {
-              this.onOpenSession(row.node.session.id);
-            }
-          });
         }
+        .height(42)
         .width('100%')
-        .padding(10);
+        .borderRadius(13)
+        .backgroundColor(this.palette.control)
+        .onClick((): void => {
+          if (row.node.kind === 'task' && row.node.task !== undefined) {
+            this.onOpenTask(row.hostId, row.node.task.id);
+          } else if (row.node.session !== undefined) {
+            this.onOpenSession(row.node.session.id);
+          }
+        });
       }
       .width('100%')
+      .padding(10)
       .borderRadius(18)
+      .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
+        policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+        colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+        inactiveColor: this.palette.card,
+      })
       .border({ width: 0.5, color: this.isDark ? '#30FFFFFF' : this.palette.line })
       .shadow({ radius: 12, color: this.isDark ? '#40000000' : '#16000000', offsetY: 3 })
       .clip(true);

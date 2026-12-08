@@ -413,7 +413,7 @@ export struct ComputerUsePage {
                   Button(hostAdminStrings(this.strings.language).computerUseEmergencyStop)
                     .height(42).borderRadius(12).layoutWeight(1)
                     .fontSize(scaledFont(14, this.store.textSizeIndex)).fontWeight(600)
-                    .fontColor(this.palette.primaryInk).backgroundColor(this.palette.dangerStrong)
+                    .fontColor('#FFFFFF').backgroundColor(this.palette.dangerStrong)
                     .enabled(!this.busyControl)
                     .onClick((): void => { void this.triggerStop(); });
                 }

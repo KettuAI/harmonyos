@@ -393,7 +393,7 @@ export struct BotEditorSheet {
 
               Row({ space: 6 }) {
                 Stack({ alignContent: Alignment.Center }) {
-                  KettuIcon({ icon: 'plus', iconSize: 12, tint: this.selectedTemplateId === 'blank' ? this.palette.primaryInk : this.palette.ink3 });
+                  KettuIcon({ icon: 'plus', iconSize: 12, tint: this.selectedTemplateId === 'blank' ? '#FFFFFF' : this.palette.ink3 });
                 }
                 .width(22)
                 .height(22)

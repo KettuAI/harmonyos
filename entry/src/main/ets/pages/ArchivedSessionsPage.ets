@@ -784,61 +784,53 @@ export struct ArchivedSessionsPage {
       // Floating Liquid Glass bottom batch action bar in Select mode
       if (this.selecting) {
         Row() {
-          Stack({ alignContent: Alignment.Center }) {
-            Column()
-              .width('100%')
-              .height('100%')
-              .borderRadius(22)
-              .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
-                policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-                colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-                inactiveColor: this.palette.card,
-              });
-
-            Row({ space: 10 }) {
-              Button({ type: ButtonType.Normal }) {
-                Row({ space: 6 }) {
-                  KettuIcon({ icon: 'undo', iconSize: 15, tint: this.palette.ink });
-                  Text(projectStrings(this.lang()).restore)
-                    .fontSize(scaledFont(14, this.store.textSizeIndex))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.ink);
-                }
+          Row({ space: 10 }) {
+            Button({ type: ButtonType.Normal }) {
+              Row({ space: 6 }) {
+                KettuIcon({ icon: 'undo', iconSize: 15, tint: this.palette.ink });
+                Text(projectStrings(this.lang()).restore)
+                  .fontSize(scaledFont(14, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink);
               }
-              .layoutWeight(1)
-              .height(40)
-              .borderRadius(13)
-              .backgroundColor(this.palette.subtle)
-              .enabled(this.selectedIds.length > 0)
-              .opacity(this.selectedIds.length > 0 ? 1 : 0.45)
-              .onClick((): void => { void this.restoreSessions(this.selectedSessionObjects()); });
-
-              Button({ type: ButtonType.Normal }) {
-                Row({ space: 6 }) {
-                  KettuIcon({ icon: 'trash', iconSize: 15, tint: '#FFFFFF' });
-                  Text(projectStrings(this.lang()).deleteAction)
-                    .fontSize(scaledFont(14, this.store.textSizeIndex))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor('#FFFFFF');
-                }
-              }
-              .layoutWeight(1)
-              .height(40)
-              .borderRadius(13)
-              .backgroundColor(this.palette.dangerStrong)
-              .enabled(this.selectedIds.length > 0)
-              .opacity(this.selectedIds.length > 0 ? 1 : 0.45)
-              .onClick((): void => {
-                const list = this.selectedSessionObjects();
-                if (list.length > 0) this.deleteTarget = { sessions: list };
-              });
             }
-            .width('100%')
-            .padding({ left: 12, right: 12, top: 10, bottom: 10 });
+            .layoutWeight(1)
+            .height(40)
+            .borderRadius(13)
+            .backgroundColor(this.palette.subtle)
+            .enabled(this.selectedIds.length > 0)
+            .opacity(this.selectedIds.length > 0 ? 1 : 0.45)
+            .onClick((): void => { void this.restoreSessions(this.selectedSessionObjects()); });
+
+            Button({ type: ButtonType.Normal }) {
+              Row({ space: 6 }) {
+                KettuIcon({ icon: 'trash', iconSize: 15, tint: '#FFFFFF' });
+                Text(projectStrings(this.lang()).deleteAction)
+                  .fontSize(scaledFont(14, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor('#FFFFFF');
+              }
+            }
+            .layoutWeight(1)
+            .height(40)
+            .borderRadius(13)
+            .backgroundColor(this.palette.dangerStrong)
+            .enabled(this.selectedIds.length > 0)
+            .opacity(this.selectedIds.length > 0 ? 1 : 0.45)
+            .onClick((): void => {
+              const list = this.selectedSessionObjects();
+              if (list.length > 0) this.deleteTarget = { sessions: list };
+            });
           }
           .width('100%')
+          .padding({ left: 12, right: 12, top: 10, bottom: 10 })
           .borderRadius(22)
           .clip(true)
+          .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
+            policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+            colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+            inactiveColor: this.palette.card,
+          })
           .border({ width: 0.5, color: this.glassBorder() })
           .shadow({ radius: 16, color: this.isDark ? '#44000000' : '#1A000000', offsetY: 5 });
         }

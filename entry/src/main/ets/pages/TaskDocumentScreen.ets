@@ -136,11 +136,11 @@ export struct TaskDocumentScreen {
 
           if (this.version > 1 && this.prevMarkdown !== null) {
             Row({ space: 4 }) {
-              KettuIcon({ icon: 'git-compare', iconSize: 14, tint: this.showDiff ? this.palette.primaryInk : this.palette.ink2 });
+              KettuIcon({ icon: 'git-compare', iconSize: 14, tint: this.showDiff ? '#FFFFFF' : this.palette.ink2 });
               Text(workflowCopy(this.lang).documentCompare)
                 .fontSize(12)
                 .fontWeight(FontWeight.Medium)
-                .fontColor(this.showDiff ? this.palette.primaryInk : this.palette.ink2);
+                .fontColor(this.showDiff ? '#FFFFFF' : this.palette.ink2);
             }
             .padding({ left: 9, right: 9, top: 6, bottom: 6 })
             .borderRadius(14)
@@ -150,11 +150,11 @@ export struct TaskDocumentScreen {
 
           if (this.comments.length > 0) {
             Row({ space: 4 }) {
-              KettuIcon({ icon: 'chat', iconSize: 14, tint: this.showComments ? this.palette.primaryInk : this.palette.ink2 });
+              KettuIcon({ icon: 'chat', iconSize: 14, tint: this.showComments ? '#FFFFFF' : this.palette.ink2 });
               Text(String(this.openCommentCount() > 0 ? this.openCommentCount() : this.comments.length))
                 .fontSize(12)
                 .fontWeight(FontWeight.Medium)
-                .fontColor(this.showComments ? this.palette.primaryInk : this.palette.ink2);
+                .fontColor(this.showComments ? '#FFFFFF' : this.palette.ink2);
             }
             .padding({ left: 9, right: 9, top: 6, bottom: 6 })
             .borderRadius(14)
@@ -383,66 +383,58 @@ export struct TaskDocumentScreen {
   @Builder
   private ReviewBar() {
     Column() {
-      Stack({ alignContent: Alignment.Center }) {
-        Column()
-          .width('100%')
-          .height('100%')
-          .borderRadius(18)
-          .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
-            policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-            colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-            inactiveColor: this.palette.card,
-          });
+      Column({ space: 8 }) {
+        TextInput({ text: this.reviewNote, placeholder: workflowCopy(this.lang).reviewNotePlaceholder })
+          .fontSize(13.5)
+          .fontColor(this.palette.ink)
+          .placeholderColor(this.palette.faint)
+          .backgroundColor(this.palette.subtle)
+          .borderRadius(10)
+          .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+          .onChange((val: string): void => { this.reviewNote = val; });
 
-        Column({ space: 8 }) {
-          TextInput({ text: this.reviewNote, placeholder: workflowCopy(this.lang).reviewNotePlaceholder })
-            .fontSize(13.5)
-            .fontColor(this.palette.ink)
-            .placeholderColor(this.palette.faint)
-            .backgroundColor(this.palette.subtle)
-            .borderRadius(10)
-            .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-            .onChange((val: string): void => { this.reviewNote = val; });
-
-          Row({ space: 8 }) {
-            Button({ type: ButtonType.Normal }) {
-              Text(workflowCopy(this.lang).reviewSendBack)
-                .fontSize(13.5)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.ink);
-            }
-            .height(38)
-            .layoutWeight(1)
-            .borderRadius(11)
-            .backgroundColor(this.palette.subtle)
-            .enabled(!this.submitting)
-            .onClick((): void => { void this.submitReview(false); });
-
-            Button({ type: ButtonType.Normal }) {
-              Row({ space: 6 }) {
-                if (this.submitting) {
-                  TurnDots({ phase: 'chase', color: this.palette.primaryInk, dotGridSize: 12 });
-                }
-                Text(workflowCopy(this.lang).reviewApprove)
-                  .fontSize(13.5)
-                  .fontWeight(600)
-                  .fontColor(this.palette.primaryInk);
-              }
-            }
-            .height(38)
-            .layoutWeight(1.3)
-            .borderRadius(11)
-            .backgroundColor(this.palette.control)
-            .enabled(!this.submitting)
-            .onClick((): void => { void this.submitReview(true); });
+        Row({ space: 8 }) {
+          Button({ type: ButtonType.Normal }) {
+            Text(workflowCopy(this.lang).reviewSendBack)
+              .fontSize(13.5)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink);
           }
-          .width('100%');
+          .height(38)
+          .layoutWeight(1)
+          .borderRadius(11)
+          .backgroundColor(this.palette.subtle)
+          .enabled(!this.submitting)
+          .onClick((): void => { void this.submitReview(false); });
+
+          Button({ type: ButtonType.Normal }) {
+            Row({ space: 6 }) {
+              if (this.submitting) {
+                TurnDots({ phase: 'chase', color: '#FFFFFF', dotGridSize: 12 });
+              }
+              Text(workflowCopy(this.lang).reviewApprove)
+                .fontSize(13.5)
+                .fontWeight(600)
+                .fontColor('#FFFFFF');
+            }
+          }
+          .height(38)
+          .layoutWeight(1.3)
+          .borderRadius(11)
+          .backgroundColor(this.palette.control)
+          .enabled(!this.submitting)
+          .onClick((): void => { void this.submitReview(true); });
         }
-        .width('100%')
-        .padding(12);
+        .width('100%');
       }
       .width('100%')
+      .padding(12)
       .borderRadius(18)
+      .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
+        policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+        colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+        inactiveColor: this.palette.card,
+      })
       .border({ width: 0.75, color: this.isDark ? '#30FFFFFF' : this.palette.line })
       .shadow({ radius: 14, color: this.isDark ? '#44000000' : '#18000000', offsetY: 4 })
       .clip(true);

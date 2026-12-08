@@ -661,77 +661,69 @@ export struct WorkflowDetailPage {
   @Builder
   private BottomBar(e: WorkflowEntry) {
     Column() {
-      Stack({ alignContent: Alignment.Center }) {
-        Column()
-          .width('100%')
-          .height('100%')
-          .borderRadius(18)
-          .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
-            policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-            colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-            inactiveColor: this.palette.card,
-          });
-
-        Row({ space: 8 }) {
-          if (this.canRemove()) {
-            Button({ type: ButtonType.Normal }) {
-              Text(workflowCopy(this.lang).workflowDelete)
-                .fontSize(14)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.danger);
-            }
-            .height(40)
-            .padding({ left: 16, right: 16 })
-            .borderRadius(12)
-            .backgroundColor(this.palette.dangerTint)
-            .onClick((): void => { this.confirmRemove = true; });
+      Row({ space: 8 }) {
+        if (this.canRemove()) {
+          Button({ type: ButtonType.Normal }) {
+            Text(workflowCopy(this.lang).workflowDelete)
+              .fontSize(14)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.danger);
           }
-
-          if (workflowAwaitsApproval(e)) {
-            Button({ type: ButtonType.Normal }) {
-              Row({ space: 6 }) {
-                if (this.approving) {
-                  TurnDots({ phase: 'chase', color: this.palette.primaryInk, dotGridSize: 12 });
-                } else {
-                  KettuIcon({ icon: 'check', iconSize: 15, tint: this.palette.primaryInk });
-                }
-                Text(this.approving ? workflowCopy(this.lang).workflowApproving : workflowCopy(this.lang).workflowApprove)
-                  .fontSize(14)
-                  .fontWeight(600)
-                  .fontColor(this.palette.primaryInk);
-              }
-            }
-            .height(40)
-            .layoutWeight(1)
-            .borderRadius(12)
-            .backgroundColor(this.palette.control)
-            .enabled(this.hostOnline() && !this.approving)
-            .onClick((): void => { void this.handleApprove(); });
-          } else if (this.onStartTask !== undefined && e.problems.length === 0) {
-            Button({ type: ButtonType.Normal }) {
-              Row({ space: 6 }) {
-                KettuIcon({ icon: 'play', iconSize: 14, tint: this.palette.primaryInk });
-                Text(workflowCopy(this.lang).workflowRunNow)
-                  .fontSize(14)
-                  .fontWeight(600)
-                  .fontColor(this.palette.primaryInk);
-              }
-            }
-            .height(40)
-            .layoutWeight(1)
-            .borderRadius(12)
-            .backgroundColor(this.hostOnline() ? this.palette.control : this.palette.disabled)
-            .enabled(this.hostOnline())
-            .onClick((): void => {
-              if (this.onStartTask !== undefined) this.onStartTask(this.hostId, e.id);
-            });
-          }
+          .height(40)
+          .padding({ left: 16, right: 16 })
+          .borderRadius(12)
+          .backgroundColor(this.palette.dangerTint)
+          .onClick((): void => { this.confirmRemove = true; });
         }
-        .width('100%')
-        .padding(10);
+
+        if (workflowAwaitsApproval(e)) {
+          Button({ type: ButtonType.Normal }) {
+            Row({ space: 6 }) {
+              if (this.approving) {
+                TurnDots({ phase: 'chase', color: '#FFFFFF', dotGridSize: 12 });
+              } else {
+                KettuIcon({ icon: 'check', iconSize: 15, tint: '#FFFFFF' });
+              }
+              Text(this.approving ? workflowCopy(this.lang).workflowApproving : workflowCopy(this.lang).workflowApprove)
+                .fontSize(14)
+                .fontWeight(600)
+                .fontColor('#FFFFFF');
+            }
+          }
+          .height(40)
+          .layoutWeight(1)
+          .borderRadius(12)
+          .backgroundColor(this.palette.control)
+          .enabled(this.hostOnline() && !this.approving)
+          .onClick((): void => { void this.handleApprove(); });
+        } else if (this.onStartTask !== undefined && e.problems.length === 0) {
+          Button({ type: ButtonType.Normal }) {
+            Row({ space: 6 }) {
+              KettuIcon({ icon: 'play', iconSize: 14, tint: '#FFFFFF' });
+              Text(workflowCopy(this.lang).workflowRunNow)
+                .fontSize(14)
+                .fontWeight(600)
+                .fontColor('#FFFFFF');
+            }
+          }
+          .height(40)
+          .layoutWeight(1)
+          .borderRadius(12)
+          .backgroundColor(this.hostOnline() ? this.palette.control : this.palette.disabled)
+          .enabled(this.hostOnline())
+          .onClick((): void => {
+            if (this.onStartTask !== undefined) this.onStartTask(this.hostId, e.id);
+          });
+        }
       }
       .width('100%')
+      .padding(10)
       .borderRadius(18)
+      .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
+        policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+        colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+        inactiveColor: this.palette.card,
+      })
       .border({ width: 0.5, color: this.isDark ? '#30FFFFFF' : this.palette.line })
       .shadow({ radius: 12, color: this.isDark ? '#40000000' : '#16000000', offsetY: 3 })
       .clip(true);
@@ -871,14 +863,14 @@ export struct WorkflowDetailPage {
           Button({ type: ButtonType.Normal }) {
             Row({ space: 6 }) {
               if (this.approving) {
-                TurnDots({ phase: 'chase', color: this.palette.primaryInk, dotGridSize: 12 });
+                TurnDots({ phase: 'chase', color: '#FFFFFF', dotGridSize: 12 });
               } else {
-                KettuIcon({ icon: 'check', iconSize: 15, tint: this.palette.primaryInk });
+                KettuIcon({ icon: 'check', iconSize: 15, tint: '#FFFFFF' });
               }
               Text(this.approving ? workflowCopy(this.lang).workflowApproving : workflowCopy(this.lang).workflowApprove)
                 .fontSize(14)
                 .fontWeight(600)
-                .fontColor(this.palette.primaryInk);
+                .fontColor('#FFFFFF');
             }
           }
           .height(40)

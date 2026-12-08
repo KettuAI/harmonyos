@@ -133,7 +133,7 @@ export struct HostReportPage {
       .padding({ left: 10, right: 10 })
       .fontSize(scaledFont(12.5, this.store.textSizeIndex))
       .fontWeight(this.rangeKind === kind ? 600 : FontWeight.Normal)
-      .fontColor(this.rangeKind === kind ? this.palette.primaryInk : this.palette.ink2)
+      .fontColor(this.rangeKind === kind ? '#FFFFFF' : this.palette.ink2)
       .backgroundColor(this.rangeKind === kind ? this.palette.control : this.palette.subtle)
       .borderRadius(15)
       .onClick((): void => {
@@ -196,7 +196,7 @@ export struct HostReportPage {
               Button(hostAdminStrings(this.strings.language).done)
                 .width('100%').height(44).borderRadius(14)
                 .fontSize(scaledFont(15, this.store.textSizeIndex)).fontWeight(600)
-                .fontColor(this.palette.primaryInk).backgroundColor(this.palette.control)
+                .fontColor('#FFFFFF').backgroundColor(this.palette.control)
                 .onClick((): void => this.onBack());
             }
             .padding(20)
@@ -355,7 +355,7 @@ export struct HostReportPage {
                   Button(this.sending ? hostAdminStrings(this.strings.language).loading : hostAdminStrings(this.strings.language).reportSendAction)
                     .width('100%').height(44).borderRadius(12)
                     .fontSize(scaledFont(15, this.store.textSizeIndex)).fontWeight(600)
-                    .fontColor(this.palette.primaryInk).backgroundColor(this.palette.control)
+                    .fontColor('#FFFFFF').backgroundColor(this.palette.control)
                     .enabled(!this.sending)
                     .onClick((): void => { void this.submitBundle(); });
                 } else {

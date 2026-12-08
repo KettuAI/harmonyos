@@ -982,61 +982,53 @@ export struct ProjectPage {
 
       // Floating Liquid Glass bottom ProjectNewSessionBar
       Row() {
-        Stack({ alignContent: Alignment.Center }) {
-          Column()
-            .width('100%')
-            .height('100%')
-            .borderRadius(22)
-            .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
-              policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-              colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-              inactiveColor: this.palette.card,
-            });
-
-          Row({ space: 10 }) {
-            Stack({ alignContent: Alignment.Center }) {
-              KettuIcon({ icon: 'plus', iconSize: 16, tint: '#FFFFFF' });
-            }
-            .width(30)
-            .height(30)
-            .borderRadius(15)
-            .backgroundColor(this.palette.control);
-
-            Text(this.isNoProject()
-              ? projectStrings(this.lang()).newSession
-              : projectStrings(this.lang()).newSessionInProject.replace('{name}', this.displayTitle()))
-              .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .layoutWeight(1);
-
-            if (this.defaultAgent() !== undefined) {
-              Row({ space: 5 }) {
-                if (agentMarkMedia(this.defaultAgent()!.id, this.isDark) !== null) {
-                  Image(agentMarkMedia(this.defaultAgent()!.id, this.isDark) as Resource)
-                    .width(14)
-                    .height(14)
-                    .objectFit(ImageFit.Contain);
-                }
-                Text(this.defaultAgent()!.name)
-                  .fontSize(scaledFont(12, this.store.textSizeIndex))
-                  .fontColor(this.palette.ink2)
-                  .maxLines(1);
-              }
-              .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-              .borderRadius(999)
-              .backgroundColor(this.palette.subtle);
-            }
+        Row({ space: 10 }) {
+          Stack({ alignContent: Alignment.Center }) {
+            KettuIcon({ icon: 'plus', iconSize: 16, tint: '#FFFFFF' });
           }
-          .width('100%')
-          .padding({ left: 12, right: 12, top: 10, bottom: 10 })
-          .alignItems(VerticalAlign.Center);
+          .width(30)
+          .height(30)
+          .borderRadius(15)
+          .backgroundColor(this.palette.control);
+
+          Text(this.isNoProject()
+            ? projectStrings(this.lang()).newSession
+            : projectStrings(this.lang()).newSessionInProject.replace('{name}', this.displayTitle()))
+            .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1);
+
+          if (this.defaultAgent() !== undefined) {
+            Row({ space: 5 }) {
+              if (agentMarkMedia(this.defaultAgent()!.id, this.isDark) !== null) {
+                Image(agentMarkMedia(this.defaultAgent()!.id, this.isDark) as Resource)
+                  .width(14)
+                  .height(14)
+                  .objectFit(ImageFit.Contain);
+              }
+              Text(this.defaultAgent()!.name)
+                .fontSize(scaledFont(12, this.store.textSizeIndex))
+                .fontColor(this.palette.ink2)
+                .maxLines(1);
+            }
+            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+            .borderRadius(999)
+            .backgroundColor(this.palette.subtle);
+          }
         }
         .width('100%')
+        .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+        .alignItems(VerticalAlign.Center)
         .borderRadius(22)
         .clip(true)
+        .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
+          policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+          colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+          inactiveColor: this.palette.card,
+        })
         .border({ width: 0.5, color: this.glassBorder() })
         .shadow({ radius: 16, color: this.isDark ? '#44000000' : '#1A000000', offsetY: 5 })
         .opacity(this.hostOnline() ? 1 : 0.5)

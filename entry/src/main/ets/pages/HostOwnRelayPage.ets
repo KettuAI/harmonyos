@@ -265,7 +265,7 @@ export struct HostOwnRelayPage {
               Button(this.saving ? hostAdminStrings(this.strings.language).loading : hostAdminStrings(this.strings.language).ownRelaySaveAction)
                 .height(42).borderRadius(12).layoutWeight(1)
                 .fontSize(scaledFont(14, this.store.textSizeIndex)).fontWeight(600)
-                .fontColor(this.palette.primaryInk)
+                .fontColor('#FFFFFF')
                 .backgroundColor(this.validUrl() ? this.palette.control : this.palette.disabled)
                 .enabled(this.validUrl() && !this.saving)
                 .onClick((): void => { void this.saveOwnRelay(); });

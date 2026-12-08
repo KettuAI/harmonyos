@@ -147,11 +147,11 @@ export struct RoutineRow {
         Row({ space: 8 }) {
           Button({ type: ButtonType.Normal }) {
             Row({ space: 6 }) {
-              KettuIcon({ icon: 'arrow-right', iconSize: 13, tint: this.palette.primaryInk });
+              KettuIcon({ icon: 'arrow-right', iconSize: 13, tint: '#FFFFFF' });
               Text(routineCopy(this.lang).openRun)
                 .fontSize(12.5)
                 .fontWeight(600)
-                .fontColor(this.palette.primaryInk);
+                .fontColor('#FFFFFF');
             }
           }
           .height(32)
@@ -249,11 +249,11 @@ export struct RoutinesEmptyState {
         if (this.hasOnlineHost && this.onCreateBlank !== undefined) {
           Button({ type: ButtonType.Normal }) {
             Row({ space: 6 }) {
-              KettuIcon({ icon: 'plus', iconSize: 15, tint: this.palette.primaryInk });
+              KettuIcon({ icon: 'plus', iconSize: 15, tint: '#FFFFFF' });
               Text(routineCopy(this.lang).emptyAction)
                 .fontSize(14)
                 .fontWeight(600)
-                .fontColor(this.palette.primaryInk);
+                .fontColor('#FFFFFF');
             }
           }
           .height(40)

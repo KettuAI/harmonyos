@@ -103,7 +103,7 @@ export struct HostDiagnosticsPage {
       .padding({ left: 12, right: 12 })
       .fontSize(scaledFont(12.5, this.store.textSizeIndex))
       .fontWeight((this.settings()?.proxy.mode ?? 'system') === mode ? 600 : FontWeight.Normal)
-      .fontColor((this.settings()?.proxy.mode ?? 'system') === mode ? this.palette.primaryInk : this.palette.ink2)
+      .fontColor((this.settings()?.proxy.mode ?? 'system') === mode ? '#FFFFFF' : this.palette.ink2)
       .backgroundColor((this.settings()?.proxy.mode ?? 'system') === mode ? this.palette.control : this.palette.subtle)
       .borderRadius(15)
       .onClick((): void => { void this.setProxyMode(mode); });
@@ -163,7 +163,7 @@ export struct HostDiagnosticsPage {
                     Button(hostAdminStrings(this.strings.language).save)
                       .height(40).padding({ left: 14, right: 14 }).borderRadius(10)
                       .fontSize(scaledFont(13, this.store.textSizeIndex)).fontWeight(600)
-                      .fontColor(this.palette.primaryInk).backgroundColor(this.palette.control)
+                      .fontColor('#FFFFFF').backgroundColor(this.palette.control)
                       .onClick((): void => { void this.saveProxyUrl(); });
                   }
                   .width('100%');
@@ -229,7 +229,7 @@ export struct HostDiagnosticsPage {
                     .onClick((): void => { this.confirmRemoveSessions = false; });
                   Button(hostAdminStrings(this.strings.language).delete)
                     .height(36).borderRadius(10).layoutWeight(1)
-                    .fontColor(this.palette.primaryInk).backgroundColor(this.palette.dangerStrong)
+                    .fontColor('#FFFFFF').backgroundColor(this.palette.dangerStrong)
                     .onClick((): void => { void this.removeAllSessions(); });
                 }
               }

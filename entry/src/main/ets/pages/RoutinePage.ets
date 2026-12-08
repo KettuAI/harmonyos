@@ -54,53 +54,45 @@ export struct RoutineRunBanner {
   }
 
   build() {
-    Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .borderRadius(14)
-        .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
-          policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-          colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-          inactiveColor: this.palette.card,
-        });
-
-      Row({ space: 10 }) {
-        KettuIcon({ icon: 'routines', iconSize: 16, tint: this.palette.fox });
-        Column({ space: 1 }) {
-          Text(this.routineName.length > 0 ? this.routineName : this.routineRef.routineId)
-            .fontSize(13.5)
-            .fontWeight(600)
-            .fontColor(this.palette.ink)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis });
-          Text(this.subtitle())
-            .fontSize(11.5)
-            .fontColor(this.palette.ink3)
-            .maxLines(1);
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1);
-
-        if (this.onOpenRoutine !== undefined) {
-          Text(routineCopy(this.lang).openRoutine)
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.control)
-            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-            .borderRadius(9)
-            .backgroundColor(this.palette.controlTint)
-            .onClick((): void => {
-              if (this.onOpenRoutine !== undefined) this.onOpenRoutine();
-            });
-        }
+    Row({ space: 10 }) {
+      KettuIcon({ icon: 'routines', iconSize: 16, tint: this.palette.fox });
+      Column({ space: 1 }) {
+        Text(this.routineName.length > 0 ? this.routineName : this.routineRef.routineId)
+          .fontSize(13.5)
+          .fontWeight(600)
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis });
+        Text(this.subtitle())
+          .fontSize(11.5)
+          .fontColor(this.palette.ink3)
+          .maxLines(1);
       }
-      .width('100%')
-      .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-      .alignItems(VerticalAlign.Center);
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1);
+
+      if (this.onOpenRoutine !== undefined) {
+        Text(routineCopy(this.lang).openRoutine)
+          .fontSize(12)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.control)
+          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+          .borderRadius(9)
+          .backgroundColor(this.palette.controlTint)
+          .onClick((): void => {
+            if (this.onOpenRoutine !== undefined) this.onOpenRoutine();
+          });
+      }
     }
     .width('100%')
+    .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+    .alignItems(VerticalAlign.Center)
     .borderRadius(14)
+    .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
+      policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+      colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+      inactiveColor: this.palette.card,
+    })
     .border({ width: 0.5, color: this.isDark ? '#30FFFFFF' : this.palette.line })
     .clip(true);
   }
@@ -413,14 +405,14 @@ export struct RoutinePage {
             Button({ type: ButtonType.Normal }) {
               Row({ space: 6 }) {
                 if (this.runningNow) {
-                  TurnDots({ phase: 'chase', color: this.palette.primaryInk, dotGridSize: 12 });
+                  TurnDots({ phase: 'chase', color: '#FFFFFF', dotGridSize: 12 });
                 } else {
-                  KettuIcon({ icon: 'play', iconSize: 14, tint: this.palette.primaryInk });
+                  KettuIcon({ icon: 'play', iconSize: 14, tint: '#FFFFFF' });
                 }
                 Text(this.runningNow ? routineCopy(this.lang).starting : routineCopy(this.lang).runNow)
                   .fontSize(13.5)
                   .fontWeight(600)
-                  .fontColor(this.palette.primaryInk);
+                  .fontColor('#FFFFFF');
               }
             }
             .height(38)

@@ -166,17 +166,6 @@ export struct RequestBar {
   build() {
     if (this.items().length > 0) {
       Stack({ alignContent: Alignment.Center }) {
-        // Liquid Glass backdrop (separate layer — never combined with backgroundColor on same node)
-        Column()
-          .width('100%')
-          .height('100%')
-          .borderRadius(22)
-          .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
-            policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-            colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-            inactiveColor: this.palette.card,
-          });
-
         if (this.items().length === 1) {
           Row({ space: 10 }) {
             NeedSourceMark({
@@ -291,6 +280,11 @@ export struct RequestBar {
       .width('100%')
       .borderRadius(22)
       .clip(true)
+      .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
+        policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+        colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+        inactiveColor: this.palette.card,
+      })
       .border({ width: 1, color: this.palette.attRing })
       .shadow({ radius: 16, color: this.isDark ? '#4D000000' : '#1F000000', offsetY: 5 })
       .onAreaChange((_oldVal: Area, newVal: Area): void => {

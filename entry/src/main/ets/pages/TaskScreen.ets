@@ -269,54 +269,47 @@ export struct TaskScreen {
 
         // Segmented Flowchart / Timeline bar
         Row() {
-          Stack({ alignContent: Alignment.Center }) {
-            Column()
-              .width('100%')
-              .height('100%')
-              .borderRadius(16)
-              .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
-                policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-                colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-                inactiveColor: this.palette.subtle,
+          Row({ space: 3 }) {
+            Row({ space: 5 }) {
+              KettuIcon({
+                icon: 'flowchart',
+                iconSize: 14,
+                tint: this.activeTab === 'flowchart' ? this.palette.ink : this.palette.ink3,
               });
-
-            Row({ space: 3 }) {
-              Row({ space: 5 }) {
-                KettuIcon({
-                  icon: 'flowchart',
-                  iconSize: 14,
-                  tint: this.activeTab === 'flowchart' ? this.palette.ink : this.palette.ink3,
-                });
-                Text(workflowCopy(this.lang).viewFlowchart)
-                  .fontSize(13)
-                  .fontWeight(this.activeTab === 'flowchart' ? 600 : 500)
-                  .fontColor(this.activeTab === 'flowchart' ? this.palette.ink : this.palette.ink3);
-              }
-              .padding({ left: 14, right: 14, top: 6, bottom: 6 })
-              .borderRadius(13)
-              .backgroundColor(this.activeTab === 'flowchart' ? this.palette.card : Color.Transparent)
-              .onClick((): void => { this.activeTab = 'flowchart'; });
-
-              Row({ space: 5 }) {
-                KettuIcon({
-                  icon: 'history',
-                  iconSize: 14,
-                  tint: this.activeTab === 'timeline' ? this.palette.ink : this.palette.ink3,
-                });
-                Text(workflowCopy(this.lang).viewTimeline)
-                  .fontSize(13)
-                  .fontWeight(this.activeTab === 'timeline' ? 600 : 500)
-                  .fontColor(this.activeTab === 'timeline' ? this.palette.ink : this.palette.ink3);
-              }
-              .padding({ left: 14, right: 14, top: 6, bottom: 6 })
-              .borderRadius(13)
-              .backgroundColor(this.activeTab === 'timeline' ? this.palette.card : Color.Transparent)
-              .onClick((): void => { this.activeTab = 'timeline'; });
+              Text(workflowCopy(this.lang).viewFlowchart)
+                .fontSize(13)
+                .fontWeight(this.activeTab === 'flowchart' ? 600 : 500)
+                .fontColor(this.activeTab === 'flowchart' ? this.palette.ink : this.palette.ink3);
             }
-            .padding(3);
+            .padding({ left: 14, right: 14, top: 6, bottom: 6 })
+            .borderRadius(13)
+            .backgroundColor(this.activeTab === 'flowchart' ? this.palette.card : Color.Transparent)
+            .onClick((): void => { this.activeTab = 'flowchart'; });
+
+            Row({ space: 5 }) {
+              KettuIcon({
+                icon: 'history',
+                iconSize: 14,
+                tint: this.activeTab === 'timeline' ? this.palette.ink : this.palette.ink3,
+              });
+              Text(workflowCopy(this.lang).viewTimeline)
+                .fontSize(13)
+                .fontWeight(this.activeTab === 'timeline' ? 600 : 500)
+                .fontColor(this.activeTab === 'timeline' ? this.palette.ink : this.palette.ink3);
+            }
+            .padding({ left: 14, right: 14, top: 6, bottom: 6 })
+            .borderRadius(13)
+            .backgroundColor(this.activeTab === 'timeline' ? this.palette.card : Color.Transparent)
+            .onClick((): void => { this.activeTab = 'timeline'; });
           }
+          .padding(3)
           .height(36)
           .borderRadius(16)
+          .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
+            policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+            colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+            inactiveColor: this.palette.subtle,
+          })
           .border({ width: 0.5, color: this.isDark ? '#28FFFFFF' : this.palette.lineSubtle })
           .clip(true);
         }
@@ -499,7 +492,7 @@ export struct TaskScreen {
             KettuIcon({
               icon: 'send-up',
               iconSize: 16,
-              tint: this.noteDraft.trim().length > 0 ? this.palette.primaryInk : this.palette.faint,
+              tint: this.noteDraft.trim().length > 0 ? '#FFFFFF' : this.palette.faint,
             });
           }
           .width(32)

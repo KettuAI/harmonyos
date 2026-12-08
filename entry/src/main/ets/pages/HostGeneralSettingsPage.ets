@@ -170,7 +170,7 @@ export struct HostGeneralSettingsPage {
                       Button(choice.name)
                         .height(30).padding({ left: 12, right: 12 }).borderRadius(15)
                         .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                        .fontColor(this.settings()?.general.lightModel?.agent === choice.id ? this.palette.primaryInk : this.palette.ink2)
+                        .fontColor(this.settings()?.general.lightModel?.agent === choice.id ? '#FFFFFF' : this.palette.ink2)
                         .backgroundColor(this.settings()?.general.lightModel?.agent === choice.id ? this.palette.control : this.palette.card)
                         .onClick((): void => {
                           void this.store.updateHostSettingsPatch(this.hostId, {
@@ -242,7 +242,7 @@ export struct HostGeneralSettingsPage {
               Button(this.saving ? hostAdminStrings(this.strings.language).loading : hostAdminStrings(this.strings.language).save)
                 .width('100%').height(42).borderRadius(12)
                 .fontSize(scaledFont(14.5, this.store.textSizeIndex)).fontWeight(600)
-                .fontColor(this.palette.primaryInk).backgroundColor(this.palette.control)
+                .fontColor('#FFFFFF').backgroundColor(this.palette.control)
                 .enabled(!this.saving)
                 .onClick((): void => { void this.saveTextFields(); });
             }

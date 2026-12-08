@@ -295,12 +295,12 @@ export struct HostFolderBrowser {
               KettuIcon({
                 icon: this.shortcutIcon(sc),
                 iconSize: 13,
-                tint: this.isShortcutActive(sc) ? this.palette.primaryInk : this.palette.ink2,
+                tint: this.isShortcutActive(sc) ? '#FFFFFF' : this.palette.ink2,
               });
               Text(this.shortcutLabel(sc))
                 .fontSize(scaledFont(12.5, this.textStep))
                 .fontWeight(this.isShortcutActive(sc) ? 600 : FontWeight.Normal)
-                .fontColor(this.isShortcutActive(sc) ? this.palette.primaryInk : this.palette.ink2);
+                .fontColor(this.isShortcutActive(sc) ? '#FFFFFF' : this.palette.ink2);
             }
             .padding({ left: 10, right: 10, top: 6, bottom: 6 })
             .borderRadius(14)

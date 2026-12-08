@@ -147,7 +147,7 @@ export struct FleetUpdateSheet {
       .padding({ left: 10, right: 10 })
       .fontSize(scaledFont(12, this.textSizeIndex))
       .fontWeight(this.store.fleetStrategy === strategy ? 600 : FontWeight.Normal)
-      .fontColor(this.store.fleetStrategy === strategy ? this.palette.primaryInk : this.palette.ink2)
+      .fontColor(this.store.fleetStrategy === strategy ? '#FFFFFF' : this.palette.ink2)
       .backgroundColor(this.store.fleetStrategy === strategy ? this.palette.control : this.palette.subtle)
       .borderRadius(15)
       .onClick((): void => this.store.setFleetUpdateStrategy(strategy));
@@ -184,7 +184,7 @@ export struct FleetUpdateSheet {
           Button(hostAdminStrings(this.language).updateRestartNow)
             .height(28).padding({ left: 10, right: 10 })
             .fontSize(scaledFont(12, this.textSizeIndex)).fontWeight(600)
-            .fontColor(this.palette.primaryInk).backgroundColor(this.palette.control).borderRadius(14)
+            .fontColor('#FFFFFF').backgroundColor(this.palette.control).borderRadius(14)
             .onClick((): void => { void this.store.restartHostUpdate(item.id); });
         } else if (item.phase === 'available' || item.phase === 'failed') {
           Button(hostAdminStrings(this.language).updateDownloadNow)
@@ -215,7 +215,7 @@ export struct FleetUpdateSheet {
             if (item.confirmation.choices.includes('whenIdle')) {
               Button(hostAdminStrings(this.language).updateRestartWhenIdle)
                 .height(30).padding({ left: 10, right: 10 }).fontSize(scaledFont(12, this.textSizeIndex))
-                .fontColor(this.palette.primaryInk).backgroundColor(this.palette.control).borderRadius(12)
+                .fontColor('#FFFFFF').backgroundColor(this.palette.control).borderRadius(12)
                 .onClick((): void => {
                   void this.store.confirmHostUpdate(item.id, item.confirmation!.requestId, 'whenIdle');
                 });

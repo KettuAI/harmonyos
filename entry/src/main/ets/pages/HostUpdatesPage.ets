@@ -165,7 +165,7 @@ export struct HostUpdatesPage {
                       if (this.status()!.confirmation!.choices.includes('whenIdle')) {
                         Button(hostAdminStrings(this.strings.language).updateRestartWhenIdle)
                           .height(36).borderRadius(10).layoutWeight(1).fontSize(scaledFont(13, this.store.textSizeIndex))
-                          .fontColor(this.palette.primaryInk).backgroundColor(this.palette.control)
+                          .fontColor('#FFFFFF').backgroundColor(this.palette.control)
                           .onClick((): void => {
                             void this.store.confirmHostUpdate(this.hostId, this.status()!.confirmation!.requestId, 'whenIdle');
                           });
@@ -195,7 +195,7 @@ export struct HostUpdatesPage {
                     Row({ space: 10 }) {
                       Button(hostAdminStrings(this.strings.language).updateRestartToInstall)
                         .height(42).borderRadius(12).layoutWeight(1).fontSize(scaledFont(14, this.store.textSizeIndex))
-                        .fontWeight(600).fontColor(this.palette.primaryInk).backgroundColor(this.palette.control)
+                        .fontWeight(600).fontColor('#FFFFFF').backgroundColor(this.palette.control)
                         .onClick((): void => { void this.store.restartHostUpdate(this.hostId); });
                       Button(hostAdminStrings(this.strings.language).updateDismiss)
                         .height(42).padding({ left: 14, right: 14 }).borderRadius(12).fontSize(scaledFont(13.5, this.store.textSizeIndex))
@@ -210,7 +210,7 @@ export struct HostUpdatesPage {
                     if ((this.status()!.availableMode ?? 'install') === 'install') {
                       Button(hostAdminStrings(this.strings.language).updateDownloadNow)
                         .width('100%').height(42).borderRadius(12).fontSize(scaledFont(14.5, this.store.textSizeIndex))
-                        .fontWeight(600).fontColor(this.palette.primaryInk).backgroundColor(this.palette.control)
+                        .fontWeight(600).fontColor('#FFFFFF').backgroundColor(this.palette.control)
                         .onClick((): void => { void this.store.downloadHostUpdate(this.hostId); });
                     } else {
                       Text(hostAdminStrings(this.strings.language).updateLinkOnly)

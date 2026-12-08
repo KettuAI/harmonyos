@@ -153,14 +153,14 @@ export struct HostHarnessesPage {
                   Button(hostAdminStrings(this.strings.language).agentInstallAction)
                     .height(32).padding({ left: 12, right: 12 }).borderRadius(12)
                     .fontSize(scaledFont(12.5, this.store.textSizeIndex)).fontWeight(600)
-                    .fontColor(this.palette.primaryInk).backgroundColor(this.palette.control)
+                    .fontColor('#FFFFFF').backgroundColor(this.palette.control)
                     .onClick((): void => { void this.store.installHostAgentMethod(this.hostId, agent.id); });
                 } else {
                   if (agent.updateAvailable) {
                     Button(hostAdminStrings(this.strings.language).agentUpdateAction)
                       .height(32).padding({ left: 12, right: 12 }).borderRadius(12)
                       .fontSize(scaledFont(12.5, this.store.textSizeIndex)).fontWeight(600)
-                      .fontColor(this.palette.primaryInk).backgroundColor(this.palette.control)
+                      .fontColor('#FFFFFF').backgroundColor(this.palette.control)
                       .onClick((): void => { void this.store.updateHostAgent(this.hostId, agent.id); });
                   }
                   if (agent.cli?.found) {

@@ -133,7 +133,7 @@ export struct HostMemoryPage {
       .padding({ left: 12, right: 12 })
       .fontSize(scaledFont(13, this.store.textSizeIndex))
       .fontWeight(this.activeTab === tab ? 600 : FontWeight.Normal)
-      .fontColor(this.activeTab === tab ? this.palette.primaryInk : this.palette.ink2)
+      .fontColor(this.activeTab === tab ? '#FFFFFF' : this.palette.ink2)
       .backgroundColor(this.activeTab === tab ? this.palette.control : this.palette.subtle)
       .borderRadius(16)
       .onClick((): void => {
@@ -269,7 +269,7 @@ export struct HostMemoryPage {
               Button(`+ ${hostAdminStrings(this.strings.language).add}`)
                 .height(38).padding({ left: 12, right: 12 }).borderRadius(12)
                 .fontSize(scaledFont(13.5, this.store.textSizeIndex)).fontWeight(600)
-                .fontColor(this.palette.primaryInk).backgroundColor(this.palette.control)
+                .fontColor('#FFFFFF').backgroundColor(this.palette.control)
                 .onClick((): void => { this.creatingNew = true; });
             }
             .width('100%');

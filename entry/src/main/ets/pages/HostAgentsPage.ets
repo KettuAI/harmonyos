@@ -89,7 +89,7 @@ export struct HostAgentsPage {
             Button(`+ ${hostAdminStrings(this.strings.language).agentAddCustom}`)
               .height(38).padding({ left: 14, right: 14 }).borderRadius(12)
               .fontSize(scaledFont(13.5, this.store.textSizeIndex)).fontWeight(600)
-              .fontColor(this.palette.primaryInk).backgroundColor(this.palette.control)
+              .fontColor('#FFFFFF').backgroundColor(this.palette.control)
               .onClick((): void => { this.showAddSheet = true; });
           }
           .width('100%');
