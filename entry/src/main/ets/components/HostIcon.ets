@@ -17,6 +17,13 @@ const LINUX_PATH: string =
 const WINDOWS_PATH: string =
   'M0 0h11.4v11.4H0zM12.6 0H24v11.4H12.6zM0 12.6h11.4V24H0zM12.6 12.6H24V24H12.6z';
 
+const LINUX_DISTRO_TOKENS: string[] = [
+  'linux', 'ubuntu', 'debian', 'fedora', 'arch', 'alpine', 'almalinux', 'centos', 'deepin',
+  'elementary', 'endeavouros', 'gentoo', 'kali', 'kubuntu', 'manjaro', 'mint', 'nixos',
+  'opensuse', 'pop!_os', 'raspbian', 'rhel', 'rocky', 'slackware', 'solus', 'steamos',
+  'suse', 'void', 'xubuntu', 'zorin', 'red hat',
+];
+
 export function resolveHostSystem(platform: string | undefined): HostSystemKind {
   if (platform === undefined || platform.length === 0) {
     return 'other';
@@ -28,8 +35,10 @@ export function resolveHostSystem(platform: string | undefined): HostSystemKind 
   if (lower === 'win32' || lower.startsWith('win')) {
     return 'windows';
   }
-  if (lower === 'linux' || lower.includes('ubuntu') || lower.includes('debian') || lower.includes('fedora') || lower.includes('arch')) {
-    return 'linux';
+  for (let i = 0; i < LINUX_DISTRO_TOKENS.length; i++) {
+    if (lower.includes(LINUX_DISTRO_TOKENS[i])) {
+      return 'linux';
+    }
   }
   return 'other';
 }

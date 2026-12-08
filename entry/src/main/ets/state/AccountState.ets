@@ -234,6 +234,13 @@ export async function openAccountDevices(context: common.Context | undefined, zh
   await (context as common.UIAbilityContext).openLink(`${ACCOUNT_ORIGIN}${zh ? '/zh-CN' : ''}/account/devices/`);
 }
 
+export async function openAccountManage(context: common.Context | undefined, zh: boolean): Promise<void> {
+  if (context === undefined) {
+    throw new AccountError('browser');
+  }
+  await (context as common.UIAbilityContext).openLink(`${ACCOUNT_ORIGIN}${zh ? '/zh-CN' : ''}/account/`);
+}
+
 export function accountMessage(state: AccountViewState, zh: boolean): string {
   switch (state.error) {
     case 'storage':

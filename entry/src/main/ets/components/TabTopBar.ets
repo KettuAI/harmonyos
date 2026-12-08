@@ -8,6 +8,7 @@ import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
+import { AccountAvatar } from './AccountParts';
 import { ComputerScopeCapsule } from './ComputerPicker';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
@@ -120,17 +121,12 @@ export struct TabTopBar {
     Row({ space: 9 }) {
       // Account Avatar circle
       Stack({ alignContent: Alignment.Center }) {
-        if (this.accountAvatarUrl.length > 0) {
-          Image(this.accountAvatarUrl)
-            .width(36)
-            .height(36)
-            .borderRadius(18)
-            .objectFit(ImageFit.Cover);
-        } else if (this.accountInitial.length > 0) {
-          Text(this.accountInitial)
-            .fontSize(scaledFont(15, this.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor('#FFFFFF');
+        if (this.accountInitial.length > 0 || this.accountAvatarUrl.length > 0) {
+          AccountAvatar({
+            name: this.accountInitial,
+            url: this.accountAvatarUrl,
+            avatarSize: 36,
+          });
         } else {
           KettuIcon({ icon: 'user', iconSize: 17, tint: this.palette.ink2 });
         }
@@ -139,7 +135,7 @@ export struct TabTopBar {
       .height(36)
       .borderRadius(18)
       .clip(true)
-      .backgroundColor(this.accountInitial.length > 0 ? this.palette.control : this.palette.subtle)
+      .backgroundColor(this.palette.subtle)
       .border({ width: 0.5, color: this.glassBorder() })
       .shadow(this.glassShadow())
       .onClick((): void => this.onOpenSettings());

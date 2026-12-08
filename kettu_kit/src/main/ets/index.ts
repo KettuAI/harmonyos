@@ -10,6 +10,7 @@ export * from './protocol/Pairing';
 export * from './protocol/Discovery';
 export * from './protocol/AccountClient';
 export * from './protocol/AccountDevices';
+export * from './model/AccountPresentation';
 export * from './protocol/RelayRegions';
 export * from './protocol/RelayPin';
 export * from './protocol/AccountPairing';
