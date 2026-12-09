@@ -375,7 +375,7 @@ export struct HomeTreeChildRow {
 
         if (this.runningSubagentCount() > 0) {
           Row({ space: 3 }) {
-            KettuIcon({ icon: 'bot', iconSize: 12, tint: this.palette.ink3 });
+            KettuIcon({ icon: 'subagent', iconSize: 12, tint: this.palette.ink3 });
             Text(`${this.runningSubagentCount()}`)
               .fontSize(scaledFont(11.5, this.store.textSizeIndex))
               .fontWeight(FontWeight.Medium)
@@ -899,7 +899,7 @@ export struct HomeSessionNodeCard {
                 .layoutWeight(1);
               if (this.activeSubagentCount() > 0) {
                 Row({ space: 3 }) {
-                  KettuIcon({ icon: 'bot', iconSize: 12, tint: this.palette.ink3 });
+                  KettuIcon({ icon: 'subagent', iconSize: 12, tint: this.palette.ink3 });
                   Text(`${this.activeSubagentCount()}`)
                     .fontSize(scaledFont(11.5, this.store.textSizeIndex))
                     .fontWeight(FontWeight.Medium)

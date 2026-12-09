@@ -70,9 +70,9 @@ import { RemoveWorktreeSheet } from '../components/RemoveWorktreeSheet';
 import { RequestDock } from '../components/RequestDock';
 import { RunStatusLine } from '../components/RunStatusLine';
 import { SessionBarMenuLayer } from '../components/SessionBarMenus';
-import type { SessionBarMenuKind, SessionPanelKind } from '../components/SessionBarMenus';
+import type { SessionBarMenuKind, SessionPanelKind, SessionSheetPanelKind } from '../components/SessionBarMenus';
 import { SessionHeader } from '../components/SessionHeader';
-import { NewSubSessionSheet, PullRequestPreviewSheet, SessionPanelSheet } from '../components/SessionPanelSheets';
+import { PullRequestPreviewSheet, SessionPanelSheet } from '../components/SessionPanelSheets';
 import { SideChatSheet } from '../components/SideChatSheet';
 import { SubagentBar } from '../components/SubagentViews';
 import { StoreThreadEntryView, ThreadEntryView } from '../components/ThreadEntryView';
@@ -87,7 +87,6 @@ type ActiveSheetKind =
   | 'sideChat'
   | 'removeWorktree'
   | 'panel'
-  | 'newSubSession'
   | 'pr'
   | 'editFromHere'
   | 'media'
@@ -131,7 +130,7 @@ export struct SessionDetailPage {
   @State findTargetEntryId: string = '';
   @State sheetOpen: boolean = false;
   @State activeSheetKind: ActiveSheetKind = 'none';
-  @State activePanel: SessionPanelKind = 'files';
+  @State activePanel: SessionSheetPanelKind = 'files';
   @State activePrUrl: string = '';
   @State mediaViewerItems: MediaItem[] = [];
   @State mediaViewerInitialKey: string = '';
@@ -174,6 +173,7 @@ export struct SessionDetailPage {
 
   onBack: () => void = () => {};
   onOpenUsage: (hostId: string) => void = () => {};
+  onSubSessions: (sessionId: string, page: 'subSessions' | 'newSubSession') => void = () => {};
   onOpenSession: (fullSessionId: string) => void = () => {};
   onOpenBot: (hostId: string, botId: string) => void = () => {};
   onOpenBotChat: (hostId: string, botId: string, chatId: string, draftQuote?: string) => void = () => {};
@@ -638,6 +638,11 @@ export struct SessionDetailPage {
     const hId = this.resolvedHostId();
     if (hId.length > 0) {
       AppStorage.setOrCreate(`kettu.lastPanel.${hId}`, panel);
+    }
+    if (panel === 'subSessions') {
+      this.closeBarMenu();
+      this.onSubSessions(this.sessionId, 'subSessions');
+      return;
     }
     if (panel === 'changes') {
       this.seenChangesKey = this.currentChangesSignature();
@@ -1459,7 +1464,6 @@ export struct SessionDetailPage {
             palette: this.palette,
             strings: this.strings,
             textSizeIndex: this.store.textSizeIndex,
-            isDark: this.isDark,
             onStop: (): void => { void this.store.sessionAction(this.sessionId, 'cancel'); },
             onOpenInfo: (): void => this.openSheet('info'),
           });
@@ -1729,7 +1733,7 @@ export struct SessionDetailPage {
             void this.store.pinSession(this.sessionId, nextPinned);
           },
           onFork: (): void => { void this.handleFork(); },
-          onNewSubSession: (): void => this.openSheet('newSubSession'),
+          onNewSubSession: (): void => this.onSubSessions(this.sessionId, 'newSubSession'),
           onToggleUnread: (): void => {
             const nextUnread = this.store.activeSummary?.unread !== true;
             void this.store.markSessionUnread(this.sessionId, nextUnread);
@@ -1887,18 +1891,7 @@ export struct SessionDetailPage {
         isDark: this.isDark,
         onClose: (): void => { this.sheetOpen = false; },
         onOpenSession: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
-        onNewSubSession: (): void => this.openSheet('newSubSession'),
         onHandoffToComposer: (prompt: string): void => this.handoffPromptToComposer(prompt),
-      });
-    } else if (this.activeSheetKind === 'newSubSession') {
-      NewSubSessionSheet({
-        store: this.store,
-        parentSessionId: this.sessionId,
-        palette: this.palette,
-        strings: this.strings,
-        isDark: this.isDark,
-        onClose: (): void => { this.sheetOpen = false; },
-        onCreated: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
       });
     } else if (this.activeSheetKind === 'editFromHere' && this.editFromFacts !== null) {
       EditFromHereSheet({

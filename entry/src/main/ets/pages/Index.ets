@@ -94,6 +94,8 @@ import { McpServerPage } from './McpServerPage';
 import { HostsView } from './HostsView';
 import { NewBotPage } from './NewBotPage';
 import { NewRoutinePage } from './NewRoutinePage';
+import { SubSessionsPage } from '../components/SubagentViews';
+import { NewSubSessionPage } from './NewSubSessionPage';
 import { NewSessionPage } from './NewSessionPage';
 import { OverviewDetailPage } from './OverviewDetailPage';
 import { OverviewPage } from './OverviewPage';
@@ -117,6 +119,8 @@ type NavRouteKind =
   | 'project'
   | 'noProject'
   | 'session'
+  | 'subSessions'
+  | 'newSubSession'
   | 'bots_list'
   | 'bot'
   | 'bot_hub'
@@ -293,7 +297,7 @@ struct Index {
     const revealed = nextStack.length > 0 ? nextStack[nextStack.length - 1] : undefined;
 
     if (popped.kind === 'session') {
-      if (revealed !== undefined && revealed.kind === 'session' && revealed.sessionId !== undefined) {
+      if (revealed !== undefined && (revealed.kind === 'session' || revealed.kind === 'subSessions') && revealed.sessionId !== undefined) {
         void this.store.openSession(revealed.sessionId);
       } else if (revealed !== undefined && revealed.kind === 'bot_chat' &&
         revealed.hostId !== undefined && revealed.botId !== undefined) {
@@ -654,10 +658,14 @@ struct Index {
     this.openBot(hostId, botId);
   }
 
+  private openSubSessionPage(sessionId: string, kind: 'subSessions' | 'newSubSession'): void {
+    this.pushRoute({ id: this.nextRouteId(), kind, sessionId });
+  }
+
   private openSessionInStack(fullSessionId: string, entryId: string = ''): void {
     if (fullSessionId.length === 0) return;
     void this.store.openSession(fullSessionId);
-    if (!this.isSplitLayout()) {
+    if (!this.isSplitLayout() || this.topRoute()?.kind === 'subSessions') {
       this.pushRoute({ id: this.nextRouteId(), kind: 'session', sessionId: fullSessionId, entryId });
     }
   }
@@ -998,6 +1006,24 @@ struct Index {
         palette: this.palette(),
         strings: this.strings(),
         onBack: (): void => { this.popRoute(); },
+      });
+    } else if (route.kind === 'subSessions') {
+      SubSessionsPage({
+        store: this.store, sessionId: route.sessionId!, palette: this.palette(),
+        strings: this.strings(), isDark: this.isDark(),
+        onBack: (): void => { this.popRoute(); },
+        onCreate: (): void => this.openSubSessionPage(route.sessionId!, 'newSubSession'),
+        onSelectSession: (id: string): void => this.openSessionInStack(id),
+      });
+    } else if (route.kind === 'newSubSession') {
+      NewSubSessionPage({
+        store: this.store, parentId: route.sessionId!, palette: this.palette(),
+        strings: this.strings(), isDark: this.isDark(), topInset: this.topInset,
+        onBack: (): void => { this.popRoute(); },
+        onCreated: (id: string): void => {
+          this.popRoute();
+          this.openSessionInStack(id);
+        },
       });
     } else if (route.kind === 'create') {
       NewSessionPage({
@@ -1528,6 +1554,7 @@ struct Index {
       });
     } else if (route.kind === 'session' && this.store.activeSessionId !== null) {
       SessionDetailPage({
+        onSubSessions: (id: string, page: 'subSessions' | 'newSubSession'): void => this.openSubSessionPage(id, page),
         store: this.store,
         sessionId: this.store.activeSessionId,
         searchEntryId: route.entryId ?? '',
@@ -1608,6 +1635,7 @@ struct Index {
                 });
               } else if (this.store.activeSessionId !== null) {
                 SessionDetailPage({
+                  onSubSessions: (id: string, page: 'subSessions' | 'newSubSession'): void => this.openSubSessionPage(id, page),
                   store: this.store,
                   sessionId: this.store.activeSessionId,
                   searchEntryId: this.topRoute()?.entryId ?? '',

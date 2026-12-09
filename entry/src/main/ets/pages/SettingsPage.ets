@@ -48,6 +48,20 @@ interface ReleaseNoteEntry {
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
   {
+    version: '0.1.12',
+    date: '2026-12',
+    itemsEn: [
+      'Open the sub-session list from a session and start a child on the same computer, project and branch by sending its first message.',
+      'Subagent icons now match the desktop app. Fixed a home screen crash when the last pending request disappears.',
+      'Page backgrounds now extend behind the bottom navigation bar.',
+    ],
+    itemsZh: [
+      '从会话中打开子会话列表，发送第一条消息即可在同一台电脑、同一项目和分支上创建子会话。',
+      '子智能体图标已与桌面端对齐，修复了最后一条待处理请求消失时首页崩溃的问题。',
+      '页面背景现在延伸至底部导航栏下方。',
+    ],
+  },
+  {
     version: '0.1.11',
     date: '2026-12',
     itemsEn: [

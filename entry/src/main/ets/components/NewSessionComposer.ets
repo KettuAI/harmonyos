@@ -7,7 +7,7 @@
 import { camera } from '@kit.CameraKit';
 import type { BotGrantLevel, ConfigChoice, SessionCommand, SessionConfig } from '@kettu/kit';
 import { activeSpeed, isBooleanOption, shownEffortName, ultracodeOn } from '@kettu/kit';
-import type { HostSummary } from '@kettu/kit';
+import type { HostSummary, SessionSummary } from '@kettu/kit';
 import type { LiveAgent, LiveProject } from '../state/LiveSessions';
 import type { DraftTile } from '../state/AttachmentDraft';
 import type { AttachmentSource } from '../state/AttachmentPicker';
@@ -16,6 +16,8 @@ import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
+import { HostIcon } from './HostIcon';
+import { ConnectionMark } from './ConnectionMark';
 import { TurnDots } from './TurnDots';
 import { DashedFolder, OnlineMark, TrayItem } from './ComposerParts';
 import { ProjectIconMark } from './ProjectIconMark';
@@ -62,6 +64,8 @@ export struct NewSessionComposer {
   @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   editor: TextAreaController = new TextAreaController();
   @Prop text: string = '';
+  @Prop parent: SessionSummary | undefined = undefined;
+  @Prop returnToSend: boolean = false;
   @Prop items: DraftTile[] = [];
   @Prop canAttach: boolean = false;
   @Prop enabledState: boolean = false;
@@ -119,15 +123,18 @@ export struct NewSessionComposer {
             onRemoveAttachment: (key: string): void => this.onRemoveAttachment(key),
           });
         }
-        TextArea({ placeholder: this.strings.nsDescribeTask, text: this.text, controller: this.editor })
+        TextArea({ placeholder: this.parent === undefined ? this.strings.nsDescribeTask :
+          (this.strings.language === 'zh-CN' ? '要它做什么？' : 'What should it do?'), text: this.text, controller: this.editor })
           .fontSize(scaledFont(16, this.textSizeIndex))
           .fontColor(this.palette.ink)
           .placeholderColor(this.palette.faint)
           .backgroundColor(Color.Transparent)
+          .enterKeyType(this.returnToSend ? EnterKeyType.Send : EnterKeyType.NEW_LINE)
           .constraintSize({ minHeight: 53, maxHeight: 160 })
           .width('100%')
           .padding({ left: 14, right: 14, bottom: 2 })
           .onTouch((event: TouchEvent): void => event.stopPropagation())
+          .onSubmit((): void => { if (this.returnToSend && this.canStart()) this.onSend(); })
           .onChange((value: string): void => this.onText(value));
         Row({ space: 4 }) {
           this.AttachButton();
@@ -194,75 +201,34 @@ export struct NewSessionComposer {
       .clip(true);
 
       // The tray's row: the computer, the project and where the session works.
-      Row({ space: 14 }) {
-        Row() {
-          TrayItem({
-            title: this.host?.name ?? this.strings.nsNoComputer,
-            icon: this.host?.platform === 'win32' ? 'windows' : 'computer',
-            picks: true,
-            palette: this.palette,
-            textSizeIndex: this.textSizeIndex,
-            enabledState: this.hostsCount > 0,
-            onTap: (): void => this.onCardToggle('computer'),
-          });
-        }
-        .onAreaChange((_old: Area, next: Area): void => {
-          this.trayItemY = Number(next.globalPosition.y);
-          this.measure();
-        });
-        Row({ space: 6 }) {
-          ProjectIconMark({
-            icon: this.noProject || this.project === undefined ? undefined : this.project.icon,
-            markSize: 15,
-            fallbackKind: this.noProject || this.project === undefined ? 'dashed' : 'folder',
-            repo: this.project !== undefined && (this.project.isRepository === true ||
-              (this.project.repositories !== undefined && this.project.repositories.length > 0)),
-            defaultIconTint: this.palette.ink3,
-            palette: this.palette,
-          });
-          Text(this.noProject || this.project === undefined ? this.strings.nsNoProject : this.project.name)
-            .fontSize(scaledFont(12.5, this.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink2)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis });
-          KettuIcon({ icon: 'chevron-down', iconSize: 11, tint: this.palette.faint });
-        }
-        .layoutWeight(1)
-        .opacity(this.host === undefined ? 0.45 : 1)
-        .onClick((): void => {
-          if (this.host !== undefined) this.onCardToggle('project');
-        });
+      if (this.parent !== undefined) {
         Row({ space: 5 }) {
-          KettuIcon({
-            icon: 'branch',
-            iconSize: 13,
-            tint: this.worktreeActive ? this.palette.control : this.palette.ink3,
-          });
-          Text(this.worktreeLabel.length > 0 ? this.worktreeLabel : this.strings.nsLocal)
-            .fontSize(scaledFont(12.5, this.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.worktreeActive ? this.palette.control : this.palette.ink2)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .constraintSize({ maxWidth: 108 });
-          if (this.canPickWorktree) {
-            KettuIcon({
-              icon: 'chevron-down',
-              iconSize: 11,
-              tint: this.worktreeActive ? this.palette.control : this.palette.faint,
-            });
+          Stack({ alignContent: Alignment.TopEnd }) {
+            HostIcon({ platform: this.host?.platform ?? '', iconSize: 14, tint: this.palette.ink3 });
+            ConnectionMark({ signal: this.host?.signal ?? (this.host && this.host.connection !== 'offline' ? 'connected' : 'offline'),
+              palette: this.palette, dotSize: 5 }).offset({ x: 3, y: -3 });
+          }.margin({ right: 3 });
+          Text(this.host?.name ?? this.parent.hostName)
+            .fontSize(scaledFont(12.5, this.textSizeIndex)).fontColor(this.palette.ink3)
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: '28%' });
+          Text('/').fontSize(13).fontColor(this.palette.faint);
+          ProjectIconMark({ icon: this.project?.icon, markSize: 15, fallbackKind: this.parent.scratch ? 'dashed' : 'folder',
+            defaultIconTint: this.palette.iconInk, palette: this.palette });
+          Text(this.parent.scratch ? this.strings.nsNoProject : this.parent.projectName)
+            .fontSize(scaledFont(12.5, this.textSizeIndex)).fontColor(this.palette.ink2)
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: '25%' });
+          if (this.parent.branch) {
+            KettuIcon({ icon: 'branch', iconSize: 13, tint: this.palette.ink3 });
+            Text(this.parent.branch)
+              .fontSize(scaledFont(12.5, this.textSizeIndex)).fontColor(this.palette.ink2)
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).ellipsisMode(EllipsisMode.CENTER)
+              .layoutWeight(1).textAlign(TextAlign.End);
           }
         }
-        .opacity(this.canPickWorktree ? 1 : 0.65)
-        .onClick((): void => {
-          if (this.canPickWorktree) this.onTapWorktree();
-        });
+        .width('100%').constraintSize({ minHeight: 34 }).padding({ left: 16, right: 16 });
+      } else {
+        this.LocationPickerRow();
       }
-      .width('100%')
-      .constraintSize({ minHeight: 34 })
-      .padding({ left: 18, right: 18 })
-      .alignItems(VerticalAlign.Center);
     }
     .width('100%')
     .padding({ left: 8, right: 8, bottom: 2 })
@@ -276,6 +242,79 @@ export struct NewSessionComposer {
   }
 
   // MARK: The controls
+
+  @Builder
+  private LocationPickerRow() {
+    Row({ space: 14 }) {
+      Row() {
+        TrayItem({
+          title: this.host?.name ?? this.strings.nsNoComputer,
+          icon: this.host?.platform === 'win32' ? 'windows' : 'computer',
+          picks: true,
+          palette: this.palette,
+          textSizeIndex: this.textSizeIndex,
+          enabledState: this.hostsCount > 0,
+          onTap: (): void => this.onCardToggle('computer'),
+        });
+      }
+      .onAreaChange((_old: Area, next: Area): void => {
+        this.trayItemY = Number(next.globalPosition.y);
+        this.measure();
+      });
+      Row({ space: 6 }) {
+        ProjectIconMark({
+          icon: this.noProject || this.project === undefined ? undefined : this.project.icon,
+          markSize: 15,
+          fallbackKind: this.noProject || this.project === undefined ? 'dashed' : 'folder',
+          repo: this.project !== undefined && (this.project.isRepository === true ||
+            (this.project.repositories !== undefined && this.project.repositories.length > 0)),
+          defaultIconTint: this.palette.ink3,
+          palette: this.palette,
+        });
+        Text(this.noProject || this.project === undefined ? this.strings.nsNoProject : this.project.name)
+          .fontSize(scaledFont(12.5, this.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink2)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis });
+        KettuIcon({ icon: 'chevron-down', iconSize: 11, tint: this.palette.faint });
+      }
+      .layoutWeight(1)
+      .opacity(this.host === undefined ? 0.45 : 1)
+      .onClick((): void => {
+        if (this.host !== undefined) this.onCardToggle('project');
+      });
+      Row({ space: 5 }) {
+        KettuIcon({
+          icon: 'branch',
+          iconSize: 13,
+          tint: this.worktreeActive ? this.palette.control : this.palette.ink3,
+        });
+        Text(this.worktreeLabel.length > 0 ? this.worktreeLabel : this.strings.nsLocal)
+          .fontSize(scaledFont(12.5, this.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.worktreeActive ? this.palette.control : this.palette.ink2)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({ maxWidth: 108 });
+        if (this.canPickWorktree) {
+          KettuIcon({
+            icon: 'chevron-down',
+            iconSize: 11,
+            tint: this.worktreeActive ? this.palette.control : this.palette.faint,
+          });
+        }
+      }
+      .opacity(this.canPickWorktree ? 1 : 0.65)
+      .onClick((): void => {
+        if (this.canPickWorktree) this.onTapWorktree();
+      });
+    }
+    .width('100%')
+    .constraintSize({ minHeight: 34 })
+    .padding({ left: 18, right: 18 })
+    .alignItems(VerticalAlign.Center);
+  }
 
   @Builder
   private AttachButton() {

@@ -5189,17 +5189,8 @@ export class AppStore {
     }
   }
 
-  private attachmentBox(id: string, hostId: string): AttachmentDraft {
-    const existing = this.attachmentDrafts.get(id);
-    if (existing?.hostId === hostId) return existing;
-    const state = this.loadDraft(id);
-    if (existing) {
-      for (const tile of existing.items) existing.remove(tile.key);
-    } else if (state.attachmentHost && state.attachmentHost !== hostId) {
-      for (const record of state.attachments ?? []) this.discardAttachment(state.attachmentHost, record.id);
-    }
-    const saved = state.attachmentHost === undefined || state.attachmentHost === hostId ? state.attachments ?? [] : [];
-    const box: AttachmentDraft = new AttachmentDraft(hostId, saved, {
+  makeAttachmentDraft(hostId: string, saved: AttachmentRecord[], changed: () => void): AttachmentDraft {
+    return new AttachmentDraft(hostId, saved, {
       add: async (name: string, data: UploadData): Promise<AttachmentRecord> => {
         const client = this.clientFor(hostId);
         const result = await client.call(client.wire.addAttachment(name, data.mimeType, data.thumb), data.bytes);
@@ -5213,7 +5204,20 @@ export class AppStore {
         if (result.heldAttachments === undefined) throw new Error('Invalid held attachments');
         return result.heldAttachments;
       },
-    }, (): void => {
+    }, changed);
+  }
+
+  private attachmentBox(id: string, hostId: string): AttachmentDraft {
+    const existing = this.attachmentDrafts.get(id);
+    if (existing?.hostId === hostId) return existing;
+    const state = this.loadDraft(id);
+    if (existing) {
+      for (const tile of existing.items) existing.remove(tile.key);
+    } else if (state.attachmentHost && state.attachmentHost !== hostId) {
+      for (const record of state.attachments ?? []) this.discardAttachment(state.attachmentHost, record.id);
+    }
+    const saved = state.attachmentHost === undefined || state.attachmentHost === hostId ? state.attachments ?? [] : [];
+    const box: AttachmentDraft = this.makeAttachmentDraft(hostId, saved, (): void => {
       if (this.attachmentDrafts.get(id) !== box) return;
       if (id === this.activeSessionId) this.activeTiles = box.items;
       if (id === NEW_SESSION_DRAFT) this.newTiles = box.items;
@@ -5241,10 +5245,15 @@ export class AppStore {
     language: AppLanguage): Promise<void> {
     if (!this.canUpload(hostId)) return;
     const box = this.attachmentBox(id, hostId);
+    await this.pickDraftFiles(box, source, context, language, (): boolean => this.attachmentDrafts.get(id) === box);
+  }
+
+  async pickDraftFiles(box: AttachmentDraft, source: AttachmentSource, context: common.UIAbilityContext,
+    language: AppLanguage, current: () => boolean): Promise<void> {
     if (box.room === 0) return;
     const uris = await pickAttachments(source, box.room, context);
     try {
-      if (this.attachmentDrafts.get(id) !== box) return;
+      if (!current()) return;
       await Promise.all(uris.slice(0, box.room).map((uri: string): Promise<void> => {
         const name = source === 'files' ? attachmentName(uri) : box.nextName(language === 'en' ? 'Image' : '图片');
         return box.add({ key: util.generateRandomUUID(), name }, (): Promise<UploadData> => prepareAttachment(uri, source));
@@ -6262,20 +6271,16 @@ export class AppStore {
     }
   }
 
-  async createSubSession(parentFullId: string, agentId: string,
-    options: Record<string, string | boolean> = {}, promptText?: string): Promise<string> {
-    const slash = parentFullId.indexOf('/');
-    if (slash <= 0) throw new Error('Invalid parent session');
-    const hostId = parentFullId.substring(0, slash);
-    const rawParentId = parentFullId.substring(slash + 1);
-    const client = this.clients.get(hostId);
-    if (!client) throw new Error('Host is offline');
+  async createSubSession(parentFullId: string, agentId: string, options: Record<string, string | boolean>,
+    promptText: string, attachments: AttachmentRecord[]): Promise<string> {
     const parent = this.findSession(parentFullId);
-    const projectPath = parent?.projectPath && parent.projectPath.length > 0 ? parent.projectPath : null;
-    const response = await client.call(
-      client.wire.createSession(agentId, projectPath, options, promptText, undefined, [], rawParentId));
+    if (!parent) throw new Error('Parent session unavailable');
+    if (!promptText.trim() && attachments.length === 0) throw new Error('Missing first message');
+    const client = this.clientFor(parent.hostId);
+    const response = await client.call(client.wire.createSession(agentId, parent.projectPath || null, options,
+      promptText.trim(), undefined, attachments, rawSessionIdOf(parent.id, parent.hostId)));
     if (!response.summary) throw new Error('Missing session');
-    return hostId + '/' + response.summary.id;
+    return parent.hostId + '/' + response.summary.id;
   }
 
   async findInSession(fullSessionId: string, query: string): Promise<SessionFindResult | null> {

@@ -167,60 +167,62 @@ export struct RequestBar {
     if (this.items().length > 0) {
       Stack({ alignContent: Alignment.Center }) {
         if (this.items().length === 1) {
-          Row({ space: 10 }) {
-            NeedSourceMark({
-              store: this.store,
-              item: this.items()[0],
-              markSize: 32,
-              palette: this.palette,
-              isDark: this.isDark,
-              showAskDot: true,
-              ringColor: this.palette.card,
-            });
+          Repeat<NeedItem>(this.items()).each((row: RepeatItem<NeedItem>) => {
+            Row({ space: 10 }) {
+              NeedSourceMark({
+                store: this.store,
+                item: row.item,
+                markSize: 32,
+                palette: this.palette,
+                isDark: this.isDark,
+                showAskDot: true,
+                ringColor: this.palette.card,
+              });
 
-            Column({ space: 2 }) {
-              Row({ space: 6 }) {
-                Text(this.singleDisplayName(this.items()[0]))
-                  .fontSize(scaledFont(13.5, this.textSizeIndex))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.ink)
+              Column({ space: 2 }) {
+                Row({ space: 6 }) {
+                  Text(this.singleDisplayName(row.item))
+                    .fontSize(scaledFont(13.5, this.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.ink)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .layoutWeight(1);
+
+                  if (this.singleOutsideFilter(row.item)) {
+                    Row({ space: 3 }) {
+                      HostIcon({
+                        platform: row.item.hostPlatform,
+                        iconSize: 11,
+                        tint: this.palette.ink3,
+                      });
+                      Text(row.item.hostName)
+                        .fontSize(scaledFont(11, this.textSizeIndex))
+                        .fontColor(this.palette.ink3)
+                        .maxLines(1);
+                    }
+                    .alignItems(VerticalAlign.Center);
+                  }
+                }
+                .width('100%')
+                .alignItems(VerticalAlign.Center);
+
+                Text(this.singleSummary(row.item))
+                  .fontSize(scaledFont(12.5, this.textSizeIndex))
+                  .fontColor(this.palette.att)
                   .maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .layoutWeight(1);
-
-                if (this.singleOutsideFilter(this.items()[0])) {
-                  Row({ space: 3 }) {
-                    HostIcon({
-                      platform: this.items()[0].hostPlatform,
-                      iconSize: 11,
-                      tint: this.palette.ink3,
-                    });
-                    Text(this.items()[0].hostName)
-                      .fontSize(scaledFont(11, this.textSizeIndex))
-                      .fontColor(this.palette.ink3)
-                      .maxLines(1);
-                  }
-                  .alignItems(VerticalAlign.Center);
-                }
+                  .width('100%');
               }
-              .width('100%')
-              .alignItems(VerticalAlign.Center);
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1);
 
-              Text(this.singleSummary(this.items()[0]))
-                .fontSize(scaledFont(12.5, this.textSizeIndex))
-                .fontColor(this.palette.att)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .width('100%');
+              KettuIcon({ icon: 'chevron-up', iconSize: 15, tint: this.palette.att });
             }
-            .alignItems(HorizontalAlign.Start)
-            .layoutWeight(1);
-
-            KettuIcon({ icon: 'chevron-up', iconSize: 15, tint: this.palette.att });
-          }
-          .width('100%')
-          .padding({ left: 12, right: 14, top: 10, bottom: 10 })
-          .alignItems(VerticalAlign.Center);
+            .width('100%')
+            .padding({ left: 12, right: 14, top: 10, bottom: 10 })
+            .alignItems(VerticalAlign.Center);
+          }).key((item: NeedItem): string => item.id);
         } else {
           Row({ space: 10 }) {
             // Up to 3 overlapping source marks + fox-orange AskDot

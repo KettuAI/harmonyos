@@ -41,7 +41,8 @@ import { KettuIcon } from './KettuIcon';
 import { UsageFormat } from './UsageFormat';
 
 export type SessionBarMenuKind = 'none' | 'session' | 'panel' | 'viewers';
-export type SessionPanelKind = 'files' | 'changes' | 'artifacts' | 'surfaces' | 'board' | 'subSessions' | 'requests';
+export type SessionSheetPanelKind = 'files' | 'changes' | 'artifacts' | 'surfaces' | 'board' | 'requests';
+export type SessionPanelKind = SessionSheetPanelKind | 'subSessions';
 
 export function prStateColor(state: string | undefined, isDark: boolean): string {
   return pullRequestColor(state, isDark);

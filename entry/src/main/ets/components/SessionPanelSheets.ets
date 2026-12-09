@@ -1,6 +1,5 @@
 // Interactive sheets opened from the session bar's panel menu (`...`) and title menu:
-// - SessionPanelSheet: Files, Changes, Artifacts, Terminals & Devices, Board, Sub-sessions, Requests.
-// - NewSubSessionSheet: Creates a sub-session under the current session.
+// - SessionPanelSheet: Files, Changes, Artifacts, Terminals & Devices, Board, Requests.
 // - PullRequestPreviewSheet: Displays GitHub PR status, checks, diff size, and link actions.
 
 import { common } from '@kit.AbilityKit';
@@ -25,7 +24,6 @@ import {
   rawSessionIdOf,
   sessionFolderOf,
   sessionNeedsAnswer,
-  subSessionListOf,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type {
@@ -35,7 +33,6 @@ import type {
   HostFileContent,
   HostMobileDevice,
   HostTerminalInfo,
-  LiveAgent,
   ModelRequestsOverviewData,
   ModelRequestsPageData,
   ModelRequestSummaryItem,
@@ -46,14 +43,13 @@ import { TurnDots } from './TurnDots';
 import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
-import { agentMarkMedia } from './AgentMark';
 import { ArtifactPreview } from './ArtifactPreview';
 import { ChangesPage } from './ChangesPage';
 import { DiffBlock } from './DiffBlock';
 import { FilesPage } from './FilesPage';
 import { KettuIcon } from './KettuIcon';
 import { prStateColor } from './SessionBarMenus';
-import type { SessionPanelKind } from './SessionBarMenus';
+import type { SessionSheetPanelKind } from './SessionBarMenus';
 import { SiteIconBadge } from './SiteIconBadge';
 import { UsageFormat } from './UsageFormat';
 import { ArtifactViewerPage } from '../pages/ArtifactViewerPage';
@@ -94,7 +90,7 @@ function buildUnifiedDiff(result: GitFileDiffResult): DiffFile {
 @Component
 export struct SessionPanelSheet {
   @ObjectLink store: AppStore;
-  @Prop panel: SessionPanelKind = 'files';
+  @Prop panel: SessionSheetPanelKind = 'files';
   @Prop sessionId: string = '';
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
@@ -138,7 +134,6 @@ export struct SessionPanelSheet {
 
   onClose: () => void = () => {};
   onOpenSession: (fullSessionId: string) => void = () => {};
-  onNewSubSession: () => void = () => {};
   onHandoffToComposer?: (prompt: string) => void;
 
   aboutToAppear(): void {
@@ -172,7 +167,6 @@ export struct SessionPanelSheet {
       case 'artifacts': return copy.panelArtifacts;
       case 'surfaces': return copy.panelSurfaces;
       case 'board': return copy.panelBoard;
-      case 'subSessions': return copy.panelSubSessions;
       case 'requests': return copy.panelRequests;
     }
   }
@@ -371,22 +365,7 @@ export struct SessionPanelSheet {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1);
 
-        if (this.panel === 'subSessions' && !this.hasSubView()) {
-          Row() {
-            KettuIcon({ icon: 'plus', iconSize: 18, tint: this.palette.control });
-          }
-          .width(34)
-          .height(34)
-          .justifyContent(FlexAlign.Center)
-          .borderRadius(17)
-          .backgroundColor(this.palette.subtle)
-          .onClick((): void => {
-            this.onClose();
-            this.onNewSubSession();
-          });
-        }
-
-        if (!this.hasSubView() && this.panel !== 'subSessions' && this.panel !== 'board') {
+        if (!this.hasSubView() && this.panel !== 'board') {
           Row() {
             KettuIcon({ icon: 'refresh', iconSize: 16, tint: this.palette.ink2 });
           }
@@ -475,8 +454,6 @@ export struct SessionPanelSheet {
         this.SurfacesBody();
       } else if (this.panel === 'board') {
         this.BoardBody();
-      } else if (this.panel === 'subSessions') {
-        this.SubSessionsBody();
       } else if (this.panel === 'requests') {
         this.RequestsBody();
       }
@@ -980,6 +957,7 @@ export struct SessionPanelSheet {
               .fontColor(this.palette.ink3);
             ForEach(directSubagentsOf(this.hostSessions(), this.sessionId), (sub: SessionSummary) => {
               Row({ space: 10 }) {
+                KettuIcon({ icon: 'subagent', iconSize: 17, tint: this.palette.iconInk });
                 Circle()
                   .width(8)
                   .height(8)
@@ -1065,76 +1043,6 @@ export struct SessionPanelSheet {
       .layoutWeight(1)
       .width('100%');
     }
-  }
-
-  // MARK: Sub-sessions
-
-  @Builder
-  private SubSessionsBody() {
-    Scroll() {
-      Column({ space: 10 }) {
-        if (subSessionListOf(this.hostSessions(), this.sessionId).length === 0) {
-          Column({ space: 12 }) {
-            Text(this.zh() ? '还没有子会话' : 'No sub-sessions yet')
-              .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-              .fontColor(this.palette.ink3);
-            Button(sessionStrings(this.strings.language).newSubSession)
-              .height(40)
-              .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.onFill)
-              .backgroundColor(this.palette.inkFill)
-              .borderRadius(12)
-              .padding({ left: 18, right: 18 })
-              .onClick((): void => {
-                this.onClose();
-                this.onNewSubSession();
-              });
-          }
-          .width('100%')
-          .padding({ top: 48 })
-          .alignItems(HorizontalAlign.Center);
-        } else {
-          ForEach(subSessionListOf(this.hostSessions(), this.sessionId), (sub: SessionSummary) => {
-            Row({ space: 10 }) {
-              Circle()
-                .width(8)
-                .height(8)
-                .fill(sessionNeedsAnswer(sub) ? this.palette.attDot :
-                  isSessionRunning(sub) ? this.palette.fox : this.palette.faint);
-              Column({ space: 2 }) {
-                Text(sub.title)
-                  .fontSize(scaledFont(15, this.store.textSizeIndex))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.ink)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis });
-                Text([sub.agentName, sub.model].filter((p: string): boolean => p.length > 0).join(' · '))
-                  .fontSize(scaledFont(12, this.store.textSizeIndex))
-                  .fontColor(this.palette.ink3)
-                  .maxLines(1);
-              }
-              .alignItems(HorizontalAlign.Start)
-              .layoutWeight(1);
-              KettuIcon({ icon: 'chevron-right', iconSize: 15, tint: this.palette.faint });
-            }
-            .width('100%')
-            .padding(12)
-            .borderRadius(12)
-            .backgroundColor(this.palette.subtle)
-            .onClick((): void => {
-              this.onClose();
-              this.onOpenSession(sub.id);
-            });
-          }, (sub: SessionSummary): string => `${sub.id}:${sub.updatedAt}:${sub.status}`);
-        }
-      }
-      .width('100%')
-      .alignItems(HorizontalAlign.Start)
-      .padding(16);
-    }
-    .layoutWeight(1)
-    .width('100%');
   }
 
   // MARK: Model Requests
@@ -1279,165 +1187,6 @@ export struct SessionPanelSheet {
     }
     .layoutWeight(1)
     .width('100%');
-  }
-}
-
-@Component
-export struct NewSubSessionSheet {
-  @ObjectLink store: AppStore;
-  @Prop parentSessionId: string = '';
-  @Prop palette: ThemePalette;
-  @Prop strings: KettuStrings;
-  @Prop isDark: boolean = false;
-  @State private agents: LiveAgent[] = [];
-  @State private pickedAgentId: string = '';
-  @State private promptText: string = '';
-  @State private busy: boolean = false;
-  @State private errorText: string = '';
-  onClose: () => void = () => {};
-  onCreated: (fullSessionId: string) => void = () => {};
-
-  aboutToAppear(): void {
-    void this.loadAgents();
-  }
-
-  private hostId(): string {
-    const slash = this.parentSessionId.indexOf('/');
-    return slash > 0 ? this.parentSessionId.substring(0, slash) : (this.store.activeSummary?.hostId ?? '');
-  }
-
-  private async loadAgents(): Promise<void> {
-    const hId = this.hostId();
-    const cached = this.store.hostAgentsByHost[hId] ?? [];
-    if (cached.length > 0) {
-      this.agents = cached;
-    } else {
-      try {
-        this.agents = await this.store.availableAgents(hId);
-      } catch {
-        this.agents = [];
-      }
-    }
-    const defaultId = this.store.activeSummary?.agentId ?? '';
-    if (this.agents.some((a: LiveAgent): boolean => a.id === defaultId)) {
-      this.pickedAgentId = defaultId;
-    } else if (this.agents.length > 0) {
-      this.pickedAgentId = this.agents[0].id;
-    } else {
-      this.pickedAgentId = defaultId;
-    }
-  }
-
-  private async submit(): Promise<void> {
-    if (this.busy || this.pickedAgentId.length === 0) return;
-    this.busy = true;
-    this.errorText = '';
-    try {
-      const created = await this.store.createSubSession(
-        this.parentSessionId, this.pickedAgentId, {}, this.promptText.trim());
-      this.onClose();
-      this.onCreated(created);
-    } catch (error) {
-      this.errorText = error instanceof Error ? error.message : String(error);
-    } finally {
-      this.busy = false;
-    }
-  }
-
-  build() {
-    Column({ space: 14 }) {
-      Row({ space: 10 }) {
-        Text(sessionStrings(this.strings.language).newSubSession)
-          .fontSize(scaledFont(18, this.store.textSizeIndex))
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-          .layoutWeight(1);
-        Row() {
-          KettuIcon({ icon: 'close', iconSize: 16, tint: this.palette.ink3 });
-        }
-        .width(32)
-        .height(32)
-        .justifyContent(FlexAlign.Center)
-        .borderRadius(16)
-        .backgroundColor(this.palette.subtle)
-        .onClick((): void => this.onClose());
-      }
-      .width('100%')
-      .padding({ top: 18 });
-
-      if (this.agents.length > 0) {
-        Scroll() {
-          Row({ space: 8 }) {
-            ForEach(this.agents, (agent: LiveAgent) => {
-              Row({ space: 6 }) {
-                if (agentMarkMedia(agent.id, this.isDark) !== null) {
-                  Image(agentMarkMedia(agent.id, this.isDark) as Resource)
-                    .width(16)
-                    .height(16)
-                    .objectFit(ImageFit.Contain);
-                }
-                Text(agent.name)
-                  .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-                  .fontWeight(this.pickedAgentId === agent.id ? FontWeight.Medium : FontWeight.Regular)
-                  .fontColor(this.pickedAgentId === agent.id ? this.palette.ink : this.palette.ink2);
-              }
-              .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-              .borderRadius(12)
-              .backgroundColor(this.pickedAgentId === agent.id ? this.palette.selected : this.palette.subtle)
-              .border({
-                width: 0.5,
-                color: this.pickedAgentId === agent.id ? this.palette.control : this.palette.lineSubtle,
-              })
-              .onClick((): void => { this.pickedAgentId = agent.id; });
-            }, (agent: LiveAgent): string => agent.id);
-          }
-        }
-        .scrollable(ScrollDirection.Horizontal)
-        .scrollBar(BarState.Off)
-        .width('100%');
-      }
-
-      TextArea({
-        text: this.promptText,
-        placeholder: this.strings.language === 'zh-CN' ? '输入第一条消息（可选）…' : 'First message (optional)…',
-      })
-        .fontSize(scaledFont(15, this.store.textSizeIndex))
-        .fontColor(this.palette.ink)
-        .placeholderColor(this.palette.faint)
-        .backgroundColor(this.palette.subtle)
-        .borderRadius(14)
-        .padding(12)
-        .width('100%')
-        .height(120)
-        .onChange((val: string): void => { this.promptText = val; });
-
-      if (this.errorText.length > 0) {
-        Text(this.errorText)
-          .fontSize(scaledFont(13, this.store.textSizeIndex))
-          .fontColor(this.palette.dangerStrong)
-          .width('100%');
-      }
-
-      Button() {
-        Row({ space: 8 }) {
-          if (this.busy) { TurnDots({ phase: 'chase', color: this.palette.onFill, dotGridSize: 15 }); }
-          Text(sessionStrings(this.strings.language).newSubSession)
-            .fontSize(scaledFont(15.5, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.onFill);
-        }
-      }
-      .width('100%')
-      .height(46)
-      .backgroundColor(this.palette.inkFill)
-      .borderRadius(14)
-      .enabled(!this.busy && this.pickedAgentId.length > 0)
-      .opacity(!this.busy && this.pickedAgentId.length > 0 ? 1 : 0.45)
-      .onClick((): void => { void this.submit(); });
-    }
-    .width('100%')
-    .padding({ left: 20, right: 20, bottom: 20 })
-    .backgroundColor(this.palette.card);
   }
 }
 
