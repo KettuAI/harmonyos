@@ -2443,6 +2443,7 @@ export class LiveSessions {
     sourceHostId?: string,
     attachments: AttachmentRecord[] = [],
     refs: ContentRefItem[] = [],
+    start?: BotChatStart,
   ): LiveSessionRequest {
     const params: WireObject = { botId: identifier(botId), text: textValue };
     if (attachments.length > 0 || refs.length > 0) {
@@ -2450,6 +2451,7 @@ export class LiveSessions {
     }
     if (sourceSessionId !== undefined) params.sourceSessionId = sourceSessionId;
     if (sourceHostId !== undefined) params.sourceHostId = sourceHostId;
+    if (start !== undefined) params.start = encodeBotChatStart(start);
     return this.request('bots.sendMain', params);
   }
   setBotPaused(botId: string, paused: boolean): LiveSessionRequest {
@@ -2507,11 +2509,13 @@ export class LiveSessions {
     projectMode?: BotHostProjectMode,
     projectPaths?: string[],
     level?: BotGrantLevel,
+    registerProject?: boolean,
   ): LiveSessionRequest {
     const params: WireObject = { sessionId: identifier(sessionId), entryId: identifier(entryId), decision };
     if (projectMode !== undefined) params.projectMode = projectMode;
     if (projectPaths !== undefined) params.projectPaths = projectPaths;
     if (level !== undefined) params.level = level;
+    if (registerProject === true) params.registerProject = true;
     return this.request('sessions.answerBotTargetAccess', params);
   }
   answerBotSshAccess(

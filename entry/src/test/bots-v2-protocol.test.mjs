@@ -637,3 +637,249 @@ test('AppStore coordinates BotScreens visibility, optimistic unread clearing, an
   store.upsertBot(parseBotView(sampleBotWire({ unread: true }), 'h1'));
   assert.equal(store.bots[0].unread, true);
 });
+
+test('BotProtocol & LiveSessions support webhook auth modes, MCP tool grants, registerProject, and sendMain start', () => {
+  // Webhook auth mode decoding (defaults to signature for older hosts / unknown values) and explicit header clearing
+  const bot = parseBotView(sampleBotWire({
+    grants: [
+      { kind: 'project', hostId: null, hostName: 'Mac', path: '/repo', name: 'repo', level: 'commands' },
+      { kind: 'mcp_tool', server: 'github', tool: 'create_issue', grantedAt: 4200 },
+    ],
+    webhooks: [
+      { id: 'wh-legacy', name: 'Legacy', instruction: 'Run', maxLevel: 'read', enabled: true, createdAt: 1, secretAt: 1 },
+      { id: 'wh-unknown', name: 'Future', instruction: 'Run', maxLevel: 'read', enabled: true, authMode: 'mtls', createdAt: 2, secretAt: 2 },
+      { id: 'wh-token', name: 'CI', instruction: 'Build', maxLevel: 'write', enabled: true, authMode: 'token', authHeader: 'X-Custom-Token', createdAt: 3, secretAt: 3 },
+      { id: 'wh-none', name: 'Public', instruction: 'Ping', maxLevel: 'read', enabled: true, authMode: 'none', createdAt: 4, secretAt: 4 },
+    ],
+    grantAsks: [
+      { sessionId: 's-main', entryId: 'e-reg', projectName: 'docs', hostName: 'Mac', level: 'write', expiresAt: 9999, registerProjectOnly: true },
+    ],
+  }), 'h1');
+
+  assert.equal(bot.webhooks[0].authMode, 'signature');
+  assert.equal(bot.webhooks[0].authHeader, undefined);
+  assert.equal(bot.webhooks[1].authMode, 'signature');
+  assert.equal(bot.webhooks[2].authMode, 'token');
+  assert.equal(bot.webhooks[2].authHeader, 'x-custom-token');
+  assert.equal(bot.webhooks[3].authMode, 'none');
+
+  assert.equal(bot.grants.length, 2);
+  assert.equal(bot.grants[1].kind, 'mcp_tool');
+  assert.equal(bot.grants[1].server, 'github');
+  assert.equal(bot.grants[1].tool, 'create_issue');
+  assert.equal(bot.grants[1].grantedAt, 4200);
+  assert.equal(bot.grantAsks[0].registerProjectOnly, true);
+
+  const encodedGrants = encodeBotChanges({ grants: bot.grants });
+  assert.equal(encodedGrants.grants.length, 2);
+  assert.deepEqual(encodedGrants.grants[1], {
+    kind: 'mcp_tool',
+    server: 'github',
+    tool: 'create_issue',
+    grantedAt: 4200,
+  });
+
+  const whTokenEncoded = encodeBotWebhookInput({
+    name: 'CI',
+    authMode: 'token',
+    hasAuthHeader: true,
+    authHeader: '  X-Deploy-Key ',
+  });
+  assert.equal(whTokenEncoded.authMode, 'token');
+  assert.equal(whTokenEncoded.authHeader, 'x-deploy-key');
+
+  const whClearHeader = encodeBotWebhookInput({
+    authMode: 'token',
+    hasAuthHeader: true,
+    authHeader: null,
+  });
+  assert.equal(whClearHeader.authMode, 'token');
+  assert.equal(whClearHeader.authHeader, null);
+
+  // LiveSessions: bot_target_access registerProjectOnly & outcome.promotedProject + registerProject RPC param (#4405)
+  const wire = new LiveSessions('h1', 'Mac');
+  const [watchReq, openReq] = wire.openSession('s-main');
+  wire.receive({ type: 'response', id: watchReq.id, result: null });
+  const openUpdate = wire.receive({
+    type: 'response',
+    id: openReq.id,
+    result: {
+      session: { id: 's-main', agentId: 'claude-code', status: 'ready', updatedAt: 10 },
+      seq: 1,
+      entries: [
+        {
+          kind: 'bot_target_access', id: 'e-reg', botId: 'bot-dev', botName: 'Dev', botHandle: 'dev',
+          hostId: null, hostName: 'Mac', platform: 'darwin', online: true, alreadyAuthorizedHost: true,
+          requestedProjectPath: '/Users/me/notes', requestedProjectName: 'notes', requestedFolder: true,
+          registerProjectOnly: true,
+          availableProjects: [], existingProjects: [], reason: 'Register notes as a project',
+          level: 'write', expiresAt: 99999,
+        },
+        {
+          kind: 'bot_target_access', id: 'e-done', botId: 'bot-dev', botName: 'Dev', botHandle: 'dev',
+          hostId: null, hostName: 'Mac', platform: 'darwin', online: true, alreadyAuthorizedHost: true,
+          requestedProjectPath: '/Users/me/notes', requestedProjectName: 'notes', requestedFolder: true,
+          availableProjects: [], existingProjects: [], reason: 'Promote folder',
+          level: 'write', expiresAt: 99999,
+          outcome: { decision: 'allow_permanent', promotedProject: true, level: 'write' },
+        },
+      ],
+    },
+  });
+  const regEntry = openUpdate.thread.entries[0].botTargetAccess;
+  const doneEntry = openUpdate.thread.entries[1].botTargetAccess;
+  assert.equal(regEntry.registerProjectOnly, true);
+  assert.equal(doneEntry.outcome.promotedProject, true);
+
+  const reqWithRegister = wire.answerBotTargetAccess('s-main', 'e-reg', 'allow_permanent', 'selected_projects', ['/Users/me/notes'], 'write', true);
+  assert.equal(reqWithRegister.method, 'sessions.answerBotTargetAccess');
+  assert.equal(reqWithRegister.params.registerProject, true);
+
+  const reqWithoutRegister = wire.answerBotTargetAccess('s-main', 'e-reg', 'allow_once');
+  assert.equal(reqWithoutRegister.params.registerProject, undefined);
+
+  // LiveSessions: bots.sendMain with optional start (#4807)
+  const mainWithStart = wire.sendBotMain('bot-dev', 'Start task', undefined, undefined, [], [], {
+    agentId: 'antigravity',
+    model: 'gemini-4-neon',
+    effort: 'xhigh',
+    mode: 'auto',
+  });
+  assert.equal(mainWithStart.method, 'bots.sendMain');
+  assert.deepEqual(mainWithStart.params.start, {
+    agentId: 'antigravity',
+    model: 'gemini-4-neon',
+    effort: 'xhigh',
+    mode: 'auto',
+  });
+
+  const mainNoStart = wire.sendBotMain('bot-dev', 'Hello');
+  assert.equal(mainNoStart.params.start, undefined);
+
+  // extractPendingAsk detects Bot MCP option & registerProjectOnly headline
+  const mcpAsk = extractPendingAsk('h1', 's-work', {
+    sessionId: 's-work',
+    hostId: 'h1',
+    fullSessionId: 'h1/s-work',
+    seq: 1,
+    hasOlder: false,
+    entries: [
+      {
+        id: 'p-1',
+        kind: 'permission',
+        createdAt: 1,
+        permission: {
+          requestId: 'req-mcp',
+          sessionId: 's-work',
+          actionKind: 'mcp',
+          title: 'github / create_issue',
+          summary: 'Create issue',
+          options: [
+            { optionId: kit.KETTU_ALLOW_BOT_MCP_OPTION_ID, label: 'Always allow for this Bot', kind: 'allow_always', tone: 'primary' },
+            { optionId: 'once', label: 'Allow once', kind: 'allow_once', tone: 'primary' },
+            { optionId: 'deny', label: 'Deny', kind: 'reject_once', tone: 'danger' },
+          ],
+        },
+      },
+    ],
+  });
+  assert.equal(mcpAsk?.approveOptionId, 'once');
+  assert.equal(mcpAsk?.botMcpOptionId, kit.KETTU_ALLOW_BOT_MCP_OPTION_ID);
+  assert.equal(mcpAsk?.declineOptionId, 'deny');
+
+  const regAsk = extractPendingAsk('h1', 's-main', openUpdate.thread);
+  assert.equal(regAsk?.kind, 'bot_target_access');
+  assert.equal(regAsk?.botTargetAccess?.registerProjectOnly, true);
+  assert.match(regAsk?.headline ?? '', /Register/i);
+});
+
+test('AppStore handles bot_work direct approval and transparent restricted fallback (#4795)', async () => {
+  const source = stripTypeScriptTypes(readFileSync(new URL('../main/ets/state/AppStore.ets', import.meta.url), 'utf8')
+    .replace(/^@Observed\r?\n/gm, ''))
+    .replace(/^import[\s\S]*?;\r?\n/gm, '').replace(/^export /gm, '');
+  const factory = new Function(...Object.keys(kit), 'HostSessions', 'AttachmentDraft', 'restoredTile', 'withSessionChanges', 'withThread',
+    'buildGlobalNeedItems', 'isSessionPending', 'pendingAskReadKey', 'showAppToast', 'askLinkConfirmation', 'writeAppearancePref',
+    'APPEARANCE_KEY_HOST_FILTER', 'APPEARANCE_KEY_HOME_BOT_ORDER',
+    'util', 'readDraft', 'writeDraft', source + '\nreturn AppStore;');
+  const Store = factory(...Object.values(kit), HostSessions, AttachmentDraft, restoredTile, withSessionChanges, withThread,
+    buildGlobalNeedItems, isSessionPending, pendingAskReadKey, () => {}, () => true, () => {},
+    'hostFilter', 'homeBotOrder',
+    { generateRandomUUID: randomUUID }, () => ({ text: '', held: [] }), async () => {});
+  const store = new Store();
+  const wire = new LiveSessions('h1', 'Mac');
+  const calls = [];
+  let rejectFallback = false;
+  store.hosts = [{ id: 'h1', name: 'Mac', connection: 'direct', signal: 'connected' }];
+  store.clients.set('h1', {
+    wire,
+    close() { wire.reset(); },
+    async call(req) {
+      calls.push(req);
+      if (req.method === 'permissions.respond' && req.params.sessionId === 's-work') {
+        const err = new Error('restricted');
+        err.code = 'restricted';
+        throw err;
+      }
+      if (rejectFallback && req.method === 'permissions.respond' && req.params.sessionId === 's-main') {
+        const err = new Error('restricted');
+        err.code = 'restricted';
+        throw err;
+      }
+      return wire.receive({ type: 'response', id: req.id, result: null });
+    },
+  });
+  store.bots = [parseBotView(sampleBotWire({ id: 'bot-dev', mainSessionId: 's-main' }), 'h1')];
+  store.botRequests = [
+    {
+      id: 'req-1', hostId: 'h1', botId: 'bot-dev', title: 'Fix CI', prompt: '',
+      source: { kind: 'main', sessionId: 's-main' },
+      targetHostId: null, targetHostName: 'Mac', targetPlatform: 'darwin',
+      projectPath: '/repo', projectName: 'repo', agentId: 'claude-code',
+      scope: { level: 'commands', web: false }, worktree: false,
+      sessionId: 's-work', status: 'waiting_user', createdAt: 1, updatedAt: 2,
+    },
+  ];
+  store.sessions = [
+    {
+      id: 'h1/s-work', hostId: 'h1', agentId: 'claude-code', agentName: 'Claude',
+      title: 'Fix CI', projectPath: '/repo', projectName: 'repo', origin: 'bot_work',
+      bot: { botId: 'bot-dev', role: 'work', homeHostId: 'h1', requestId: 'req-1' },
+      phase: 'needs_you', status: 'running', updatedAt: 2, unread: false, pendingRequestCount: 1,
+    },
+  ];
+  store.threads['h1/s-work'] = {
+    sessionId: 's-work',
+    hostId: 'h1',
+    fullSessionId: 'h1/s-work',
+    seq: 1,
+    hasOlder: false,
+    entries: [
+      {
+        id: 'perm-1',
+        kind: 'permission',
+        createdAt: 1,
+        permission: {
+          requestId: 'p-1',
+          sessionId: 's-work',
+          actionKind: 'execute',
+          title: 'Run tests',
+          summary: 'npm test',
+          options: [{ optionId: 'allow', label: 'Allow', kind: 'allow_once', tone: 'primary' }],
+        },
+      },
+    ],
+  };
+
+  // Scenario A: older host rejects direct on bot_work with code='restricted' -> transparently retries on Bot main chat
+  await store.resolvePermission('h1/s-work', 'p-1', 'allow');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].method, 'permissions.respond');
+  assert.equal(calls[0].params.sessionId, 's-work');
+  assert.equal(calls[1].method, 'permissions.respond');
+  assert.equal(calls[1].params.sessionId, 's-main');
+
+  // Scenario B: fallback also restricted -> marks session restricted so UI renders fallback banner
+  rejectFallback = true;
+  await store.resolvePermission('h1/s-work', 'p-1', 'allow');
+  assert.equal(store.isBotWorkDirectRestricted('h1/s-work'), true);
+});

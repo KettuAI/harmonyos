@@ -141,7 +141,7 @@ export struct BotPanelPage {
           .height(36)
           .backgroundColor(this.palette.card)
           .border({ width: 0.5, color: this.palette.line })
-          .onClick((): void => this.onOpenSettings(this.hostId, this.botId, 'role'));
+          .onClick((): void => this.onOpenSettings(this.hostId, this.botId, 'brain'));
         }
       }
       .width('100%')

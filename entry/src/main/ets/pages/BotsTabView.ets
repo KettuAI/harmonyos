@@ -148,7 +148,7 @@ export struct BotsTabView {
   }
 
   private openEditBot(bot: BotView): void {
-    this.onOpenBotSettings(bot.hostId, bot.id, 'role');
+    this.onOpenBotSettings(bot.hostId, bot.id, 'brain');
   }
 
   private async doRefresh(): Promise<void> {
@@ -544,7 +544,7 @@ export struct BotsTabView {
                     ownerTab: 1,
                     onOpen: (): void => this.onOpenBot(bot.hostId, bot.id),
                     onEdit: (): void => this.openEditBot(bot),
-                    onEditProjects: (): void => this.onOpenBotSettings(bot.hostId, bot.id, 'resources'),
+                    onEditProjects: (): void => this.onOpenBotSettings(bot.hostId, bot.id, 'access'),
                   });
                 }
               }
@@ -583,7 +583,7 @@ export struct BotsTabView {
                       ownerTab: 1,
                       onOpen: (): void => this.onOpenBot(bot.hostId, bot.id),
                       onEdit: (): void => this.openEditBot(bot),
-                      onEditProjects: (): void => this.onOpenBotSettings(bot.hostId, bot.id, 'resources'),
+                      onEditProjects: (): void => this.onOpenBotSettings(bot.hostId, bot.id, 'access'),
                     });
                   }
                 }
@@ -626,7 +626,7 @@ export struct BotsTabView {
                     ownerTab: 1,
                     onOpen: (): void => this.onOpenBot(bot.hostId, bot.id),
                     onEdit: (): void => this.openEditBot(bot),
-                    onEditProjects: (): void => this.onOpenBotSettings(bot.hostId, bot.id, 'resources'),
+                    onEditProjects: (): void => this.onOpenBotSettings(bot.hostId, bot.id, 'access'),
                   });
                 }
               }

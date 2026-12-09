@@ -9,6 +9,8 @@ import {
   isNewMarketListing,
   isNewMarketVersion,
   isValidPublisherHandle,
+  KETTU_ALLOW_BOT_MCP_OPTION_ID,
+  KETTU_ALLOW_SESSION_OPTION_ID,
   mcpChangeTurnsOn,
   parseMarkdown,
   permissionAllows,
@@ -269,6 +271,11 @@ export struct RequestDock {
         const e = req.entry?.botTargetAccess;
         if (e === undefined) return '';
         const target = e.requestedProjectName ?? e.hostName;
+        if (e.registerProjectOnly === true) {
+          return botV2Strings(this.lang).wantsRegisterProject
+            .replace('{bot}', e.botName)
+            .replace('{target}', target);
+        }
         return this.lang === 'zh-CN' ? `放行 ${e.botName} 访问 ${target}` : `Allow ${e.botName} access to ${target}`;
       }
       case 'bot_ssh_access': {
@@ -363,9 +370,20 @@ export struct RequestDock {
     }
   }
 
+  private permissionOptionLabel(opt: PermissionOption): string {
+    const s = requestStrings(this.lang);
+    if (opt.optionId === KETTU_ALLOW_BOT_MCP_OPTION_ID) return s.alwaysAllowForBot;
+    if (opt.optionId === KETTU_ALLOW_SESSION_OPTION_ID) return s.allowForSession;
+    if (opt.kind === 'allow_once') return s.allowOnce;
+    if (opt.kind === 'allow_always') return s.alwaysAllow;
+    if (opt.kind === 'reject_once') return s.deny;
+    return opt.label;
+  }
+
   private standardActions(req: OpenRequest): DockActionSpec[] {
     const s = requestStrings(this.lang);
     const bs = botStrings(this.lang);
+    const bv2 = botV2Strings(this.lang);
     const main = (id: string, label: string, dangerMain: boolean = false): DockActionSpec =>
       ({ id, label, icon: 'check', role: 'main', dangerMain });
     const decline = (id: string, label: string): DockActionSpec =>
@@ -384,7 +402,13 @@ export struct RequestDock {
         const denyOpt = opts.find((o: PermissionOption): boolean => o.kind === 'reject_once') ??
           opts.find((o: PermissionOption): boolean => !permissionAllows(o.kind));
         const onceOpt = opts.find((o: PermissionOption): boolean => o.kind === 'allow_once');
-        const alwaysOpt = destructive ? undefined : opts.find((o: PermissionOption): boolean => o.kind === 'allow_always');
+        const botMcpOpt = destructive
+          ? undefined
+          : opts.find((o: PermissionOption): boolean => o.optionId === KETTU_ALLOW_BOT_MCP_OPTION_ID);
+        const alwaysOpt = destructive
+          ? undefined
+          : opts.find((o: PermissionOption): boolean =>
+              o.kind === 'allow_always' && o.optionId !== KETTU_ALLOW_BOT_MCP_OPTION_ID) ?? botMcpOpt;
         const shown = new Set<string>();
         const out: DockActionSpec[] = [];
         const first = onceOpt ?? alwaysOpt;
@@ -392,8 +416,8 @@ export struct RequestDock {
           shown.add(first.optionId);
           out.push({
             id: first.optionId,
-            label: first === onceOpt ? s.allowOnce : s.alwaysAllow,
-            icon: 'check',
+            label: this.permissionOptionLabel(first),
+            icon: first.optionId === KETTU_ALLOW_BOT_MCP_OPTION_ID ? 'bot' : 'check',
             role: 'main',
             destructiveOutline: destructive && first === onceOpt,
           });
@@ -402,18 +426,36 @@ export struct RequestDock {
           shown.add(denyOpt.optionId);
           out.push(decline(denyOpt.optionId, s.deny));
         }
-        if (alwaysOpt !== undefined && onceOpt !== undefined) {
+        if (alwaysOpt !== undefined && onceOpt !== undefined && !shown.has(alwaysOpt.optionId)) {
           shown.add(alwaysOpt.optionId);
-          out.push(more(alwaysOpt.optionId, s.alwaysAllow));
+          out.push({
+            id: alwaysOpt.optionId,
+            label: this.permissionOptionLabel(alwaysOpt),
+            icon: alwaysOpt.optionId === KETTU_ALLOW_BOT_MCP_OPTION_ID ? 'bot' : 'check-double',
+            role: 'more',
+            tint: alwaysOpt.optionId === KETTU_ALLOW_BOT_MCP_OPTION_ID ? this.palette.control : this.palette.ok,
+          });
+        }
+        if (botMcpOpt !== undefined && !shown.has(botMcpOpt.optionId)) {
+          shown.add(botMcpOpt.optionId);
+          out.push({
+            id: botMcpOpt.optionId,
+            label: this.permissionOptionLabel(botMcpOpt),
+            icon: 'bot',
+            role: 'extra',
+            tint: this.palette.control,
+          });
         }
         for (let i = 0; i < opts.length; i++) {
           if (!shown.has(opts[i].optionId)) {
             out.push({
               id: opts[i].optionId,
-              label: opts[i].label,
-              icon: permissionAllows(opts[i].kind) ? 'check' : 'close',
+              label: this.permissionOptionLabel(opts[i]),
+              icon: opts[i].optionId === KETTU_ALLOW_BOT_MCP_OPTION_ID
+                ? 'bot'
+                : (permissionAllows(opts[i].kind) ? 'check' : 'close'),
               role: 'extra',
-              tint: this.palette.ink3,
+              tint: opts[i].optionId === KETTU_ALLOW_BOT_MCP_OPTION_ID ? this.palette.control : this.palette.ink3,
             });
           }
         }
@@ -444,12 +486,35 @@ export struct RequestDock {
           : (e?.action === 'update' ? bs.updateAction : (e?.action === 'delete' ? bs.deleteAction : bs.saveRoleAction));
         return [main('confirm', act, e?.action === 'delete'), decline('decline', bs.dontAction)];
       }
-      case 'bot_target_access':
-        return [
+      case 'bot_target_access': {
+        const e = req.entry?.botTargetAccess;
+        if (e?.registerProjectOnly === true) {
+          return [
+            { id: 'allow_permanent_register', label: bv2.addAsProjectAndAllow, icon: 'folder', role: 'main' },
+            decline('decline', s.deny),
+          ];
+        }
+        const canPromoteProject = e !== undefined &&
+          e.requestedFolder === true &&
+          e.hostId === null &&
+          e.requestedProjectPath !== undefined &&
+          e.requestedProjectPath.length > 0;
+        const actions: DockActionSpec[] = [
           main('allow_once', s.allowOnce),
           decline('decline', s.deny),
-          more('allow_permanent', s.alwaysAllow),
+          more('allow_permanent', canPromoteProject ? bv2.allowFolderPermanent : s.alwaysAllow),
         ];
+        if (canPromoteProject) {
+          actions.push({
+            id: 'allow_permanent_register',
+            label: bv2.addAsProjectAndAllow,
+            icon: 'folder',
+            role: 'extra',
+            tint: this.palette.control,
+          });
+        }
+        return actions;
+      }
       case 'bot_ssh_access':
         return [
           main('allow_once', s.allowOnce),
@@ -541,17 +606,25 @@ export struct RequestDock {
           break;
         case 'bot_target_access': {
           const e = req.entry?.botTargetAccess;
-          const decision: BotTargetAccessDecision = actionId === 'allow_permanent' ? 'allow_permanent'
-            : (actionId === 'allow_once' ? 'allow_once' : 'decline');
-          const paths: string[] | undefined = e?.requestedProjectPath !== undefined ? [e.requestedProjectPath] : undefined;
-          const projectMode: BotHostProjectMode | undefined = paths !== undefined ? 'selected_projects' : undefined;
+          const registerProject = actionId === 'allow_permanent_register' ? true : undefined;
+          const decision: BotTargetAccessDecision =
+            (actionId === 'allow_permanent' || actionId === 'allow_permanent_register')
+              ? 'allow_permanent'
+              : (actionId === 'allow_once' ? 'allow_once' : 'decline');
+          const paths: string[] | undefined = decision === 'decline'
+            ? undefined
+            : (e?.requestedProjectPath !== undefined ? [e.requestedProjectPath] : undefined);
+          const projectMode: BotHostProjectMode | undefined = decision === 'decline'
+            ? undefined
+            : (paths !== undefined ? 'selected_projects' : 'all_projects');
           await this.store.answerBotTargetAccess(
             this.sessionId,
             req.entryId,
             decision,
             projectMode,
             paths,
-            e?.level,
+            decision === 'decline' ? undefined : (e?.level ?? 'read'),
+            registerProject,
           );
           break;
         }
@@ -1298,16 +1371,37 @@ export struct RequestDock {
               }
 
               ForEach(this.extraActions(this.current()!), (act: DockActionSpec) => {
-                Button(act.label)
-                  .width('100%')
-                  .height(36)
-                  .fontSize(scaledFont(13, this.textSizeIndex))
-                  .fontColor(this.palette.ink)
-                  .backgroundColor(this.palette.card)
-                  .border({ width: 0.5, color: this.palette.line })
-                  .borderRadius(11)
-                  .enabled(this.online && !this.busy)
-                  .onClick((): void => { void this.runAction(this.current()!, act.id); });
+                Button() {
+                  Row({ space: 6 }) {
+                    if (act.icon.length > 0) {
+                      KettuIcon({
+                        icon: act.icon,
+                        iconSize: 14,
+                        tint: act.tint ?? this.palette.ink2,
+                      });
+                    }
+                    Text(act.label)
+                      .fontSize(scaledFont(13, this.textSizeIndex))
+                      .fontWeight(act.id === KETTU_ALLOW_BOT_MCP_OPTION_ID || act.id === 'allow_permanent_register'
+                        ? FontWeight.Medium : FontWeight.Normal)
+                      .fontColor(act.id === KETTU_ALLOW_BOT_MCP_OPTION_ID || act.id === 'allow_permanent_register'
+                        ? this.palette.control : this.palette.ink)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis });
+                  }
+                }
+                .width('100%')
+                .height(36)
+                .backgroundColor(act.id === KETTU_ALLOW_BOT_MCP_OPTION_ID || act.id === 'allow_permanent_register'
+                  ? this.palette.controlTint : this.palette.card)
+                .border({
+                  width: 0.5,
+                  color: act.id === KETTU_ALLOW_BOT_MCP_OPTION_ID || act.id === 'allow_permanent_register'
+                    ? this.palette.control : this.palette.line,
+                })
+                .borderRadius(11)
+                .enabled(this.online && !this.busy)
+                .onClick((): void => { void this.runAction(this.current()!, act.id); });
               }, (act: DockActionSpec): string => `${this.current()!.id}-ex-${act.id}`);
             }
             .width('100%');

@@ -27,6 +27,7 @@ export * from './model/BotModels';
 export * from './model/BotModelsV2';
 export * from './model/BotScreens';
 export * from './model/BotTaskHelpers';
+export * from './model/BotWorkApproval';
 export * from './model/BotFigures';
 export * from './model/MemoryModels';
 export * from './model/SessionSubagents';

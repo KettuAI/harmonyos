@@ -63,6 +63,7 @@ import type {
   BotGrant,
   BotGrantAsk,
   BotGrantLevel,
+  BotGrantMcpTool,
   BotGrantSshAsk,
   BotHandoffDispatchRef,
   BotHandoffEntry,
@@ -105,6 +106,7 @@ import type {
   BotView,
   BotWebhook,
   BotWebhookAnswerStatus,
+  BotWebhookAuthMode,
   BotWebhookCallbackState,
   BotWebhookCause,
   BotWebhookDelivery,
@@ -131,7 +133,11 @@ import type {
   SshVaultSnapshot,
   ToolKind,
 } from '../../../../../kettu_kit/src/main/ets/index';
-import { parsePermissionRisk } from '../../../../../kettu_kit/src/main/ets/index';
+import {
+  cleanBotWebhookAuthHeader,
+  isBotWebhookAuthMode,
+  parsePermissionRisk,
+} from '../../../../../kettu_kit/src/main/ets/index';
 
 function isBotAvatarPalette(value: string): value is BotAvatarPalette {
   return value === 'fox' || value === 'slate' || value === 'sage' || value === 'indigo' ||
@@ -438,6 +444,19 @@ export function parseBotGrant(value: unknown): BotGrant | undefined {
       level: parseSshGrantLevel(raw.level, 'read'),
     };
   }
+  if (kind === 'mcp_tool') {
+    const server = str(raw.server).trim();
+    const tool = str(raw.tool).trim();
+    if (server.length === 0 || tool.length === 0) return undefined;
+    const rawGrantedAt = optNum(raw.grantedAt);
+    const grant: BotGrantMcpTool = {
+      kind: 'mcp_tool',
+      server,
+      tool,
+      grantedAt: rawGrantedAt !== undefined && rawGrantedAt >= 0 ? Math.round(rawGrantedAt) : undefined,
+    };
+    return grant;
+  }
   return undefined;
 }
 
@@ -682,6 +701,7 @@ function parseBotGrantAsk(value: unknown): BotGrantAsk | undefined {
     hostName: str(raw.hostName),
     level: parseGrantLevel(raw.level, 'read'),
     expiresAt: num(raw.expiresAt, 0),
+    registerProjectOnly: optBool(raw.registerProjectOnly),
     ssh,
   };
 }
@@ -894,6 +914,10 @@ function parseBotWebhook(value: unknown): BotWebhook | undefined {
   const id = str(raw.id);
   if (id.length === 0) return undefined;
   const maxLevel: BotGrantLevel = parseGrantLevel(raw.maxLevel, 'read');
+  const rawAuthMode = optStr(raw.authMode);
+  const authMode: BotWebhookAuthMode =
+    rawAuthMode !== undefined && isBotWebhookAuthMode(rawAuthMode) ? rawAuthMode : 'signature';
+  const authHeader = cleanBotWebhookAuthHeader(optStr(raw.authHeader));
   const createdAt = num(raw.createdAt, 0);
   return {
     id,
@@ -902,6 +926,8 @@ function parseBotWebhook(value: unknown): BotWebhook | undefined {
     maxLevel,
     callbackUrl: optStr(raw.callbackUrl),
     enabled: bool(raw.enabled, true),
+    authMode,
+    authHeader,
     project: parseBotChannelProject(raw.project),
     createdAt,
     secretAt: num(raw.secretAt, createdAt),
@@ -1796,6 +1822,7 @@ export function parseBotTargetAccessEntry(raw: WireObj): BotTargetAccessEntry | 
         projectMode,
         projectPaths: strArray(rawOutcome.projectPaths),
         level: optGrantLevel(rawOutcome.level),
+        promotedProject: optBool(rawOutcome.promotedProject),
       };
     } else if (decision === 'decline') {
       outcome = { kind: 'declined' };
@@ -1818,6 +1845,7 @@ export function parseBotTargetAccessEntry(raw: WireObj): BotTargetAccessEntry | 
     requestedProjectPath: optStr(raw.requestedProjectPath),
     requestedProjectName: optStr(raw.requestedProjectName),
     requestedFolder: optBool(raw.requestedFolder),
+    registerProjectOnly: optBool(raw.registerProjectOnly),
     availableProjects,
     existingProjects: strArray(raw.existingProjects),
     reason: str(raw.reason),
@@ -2164,6 +2192,11 @@ export function encodeBotGrant(grant: BotGrant): WireObj {
     if (grant.hostName !== undefined) obj.hostName = grant.hostName;
     return obj;
   }
+  if (grant.kind === 'mcp_tool') {
+    const obj: WireObj = { kind: 'mcp_tool', server: grant.server, tool: grant.tool };
+    if (grant.grantedAt !== undefined) obj.grantedAt = grant.grantedAt;
+    return obj;
+  }
   const obj: WireObj = { kind: 'ssh', serverId: grant.serverId, level: grant.level };
   if (grant.name !== undefined) obj.name = grant.name;
   return obj;
@@ -2390,6 +2423,17 @@ export function encodeBotWebhookInput(input: BotWebhookInput): WireObj {
     obj.callbackUrl = input.callbackUrl;
   }
   if (input.enabled !== undefined) obj.enabled = input.enabled;
+  if (input.authMode !== undefined) obj.authMode = input.authMode;
+  if (input.hasAuthHeader === true) {
+    obj.authHeader = input.authHeader !== undefined && input.authHeader !== null
+      ? (cleanBotWebhookAuthHeader(input.authHeader) ?? null)
+      : null;
+  } else if (input.authHeader === null) {
+    obj.authHeader = null;
+  } else if (input.authHeader !== undefined) {
+    const cleaned = cleanBotWebhookAuthHeader(input.authHeader);
+    if (cleaned !== undefined) obj.authHeader = cleaned;
+  }
   if (input.hasProject === true) {
     obj.project = input.project !== undefined && input.project !== null ? encodeBotChannelProject(input.project) : null;
   } else if (input.project !== undefined && input.project !== null) {
