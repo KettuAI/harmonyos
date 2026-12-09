@@ -1399,7 +1399,9 @@ export struct BotTasksView {
                 Column({ space: 2 }) {
                   Text(ask.ssh !== undefined
                     ? `${botV2Strings(this.lang).sshAccessAskTitle}: ${ask.ssh.alias}`
-                    : (ask.projectName ?? ask.hostName))
+                    : (ask.registerProjectOnly === true
+                      ? `${botV2Strings(this.lang).registerProjectAskTitle}: ${ask.projectName ?? ask.hostName}`
+                      : (ask.projectName ?? ask.hostName)))
                     .fontSize(scaledFont(14, this.store.textSizeIndex))
                     .fontWeight(FontWeight.Medium)
                     .fontColor(this.palette.ink)

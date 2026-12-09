@@ -338,14 +338,17 @@ export struct BotChatPage {
         effort: this.pickedEffort.length > 0 && this.effortConfig() !== undefined ? this.pickedEffort : undefined,
         mode: this.pickedMode.length > 0 ? this.pickedMode : undefined,
       };
-      const res = await this.store.sendBotChat(
-        this.hostId,
-        bot.id,
-        this.effectiveChatId(),
-        trimmed,
-        [],
-        start,
-      );
+      const useMainRpc = (bot.chats === undefined || bot.chats.length === 0) && this.effectiveChatId() === 'main';
+      const res = useMainRpc
+        ? await this.store.sendBotMain(this.hostId, bot.id, trimmed, [], start)
+        : await this.store.sendBotChat(
+          this.hostId,
+          bot.id,
+          this.effectiveChatId(),
+          trimmed,
+          [],
+          start,
+        );
       this.activeSessionId = res.sessionId;
       if (this.screenId.length > 0 && res.sessionId !== this.lastTrackedSessionId) {
         this.store.botAppear(this.hostId, this.screenId, bot.id, res.sessionId);
@@ -512,10 +515,10 @@ export struct BotChatPage {
             const b = this.liveBot();
             if (b !== undefined) void this.store.setBotPaused(this.hostId, b.id, !b.paused).catch(() => {});
           });
-        MenuItem({ content: botV2Strings(this.lang()).resources })
-          .onClick((): void => this.onOpenSettings(this.hostId, this.botId, 'resources'));
+        MenuItem({ content: botV2Strings(this.lang()).accessTab })
+          .onClick((): void => this.onOpenSettings(this.hostId, this.botId, 'access'));
         MenuItem({ content: botV2Strings(this.lang()).botSettings })
-          .onClick((): void => this.onOpenSettings(this.hostId, this.botId, 'role'));
+          .onClick((): void => this.onOpenSettings(this.hostId, this.botId, 'brain'));
       }
     }
   }
@@ -547,7 +550,7 @@ export struct BotChatPage {
           .onClick((): void => this.onOpenSettings(
             this.hostId,
             this.botId,
-            this.isOutsideGroupCapped() ? 'entries' : 'resources',
+            this.isOutsideGroupCapped() ? 'triggers' : 'access',
           ));
       }
     }
@@ -1114,7 +1117,7 @@ export struct BotChatPage {
                   onModeFooterAction: (): void => this.onOpenSettings(
                     this.hostId,
                     this.botId,
-                    this.isOutsideGroupCapped() ? 'entries' : 'resources',
+                    this.isOutsideGroupCapped() ? 'triggers' : 'access',
                   ),
                   onOpenBotMemory: (): void => this.onOpenPanel(this.hostId, this.botId, 'memory'),
                   onOpenBotTasks: (hId: string, bId: string): void => this.onOpenPanel(hId, bId, 'tasks'),

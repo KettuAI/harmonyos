@@ -565,7 +565,9 @@ export struct NewBotPage {
                 ForEach(this.grants, (g: BotGrant) => {
                   Row({ space: 8 }) {
                     KettuIcon({
-                      icon: g.kind === 'ssh' ? 'terminal' : (g.kind === 'computer' ? 'computer' : 'folder'),
+                      icon: g.kind === 'mcp_tool'
+                        ? 'mcp'
+                        : (g.kind === 'ssh' ? 'terminal' : (g.kind === 'computer' ? 'computer' : 'folder')),
                       iconSize: 14,
                       tint: this.palette.ink2,
                     });
@@ -575,7 +577,15 @@ export struct NewBotPage {
                       .maxLines(1)
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
                       .layoutWeight(1);
-                    if (g.kind === 'ssh') {
+                    if (g.kind === 'mcp_tool') {
+                      Text(botV2Strings(this.lang()).alwaysAllowedBadge)
+                        .fontSize(scaledFont(10.5, this.store.textSizeIndex))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.control)
+                        .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                        .backgroundColor(this.palette.controlTint)
+                        .borderRadius(999);
+                    } else if (g.kind === 'ssh') {
                       BotSshLevelPill({
                         level: g.level,
                         palette: this.palette,

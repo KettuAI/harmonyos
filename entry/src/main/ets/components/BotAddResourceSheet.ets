@@ -8,6 +8,7 @@ import {
   BOT_GRANT_LEVELS,
   BOT_SSH_GRANT_LEVELS,
   botGrantId,
+  botGrantIsFullAccess,
   managedSshServerEndpoint,
 } from '@kettu/kit';
 import type {
@@ -184,8 +185,7 @@ export struct BotAddResourceSheet {
 
   private commitSelection(): void {
     if (this.selectedGrants.length === 0) return;
-    const hasFull = this.selectedGrants.some((g: BotGrant): boolean =>
-      g.kind !== 'ssh' && g.level === 'full');
+    const hasFull = this.selectedGrants.some((g: BotGrant): boolean => botGrantIsFullAccess(g));
     if (hasFull) {
       const s = botV2Strings(this.lang);
       this.getUIContext().showAlertDialog({

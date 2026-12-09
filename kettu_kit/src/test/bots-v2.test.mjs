@@ -4,10 +4,15 @@ import {
   BOT_AVATAR_PRESETS,
   BOT_EXAMPLE_SPECS,
   BOT_IDLE_THRESHOLD_MS,
+  BOT_SETTINGS_TABS,
+  BOT_WEBHOOK_AUTH_HEADER_MAX_CHARS,
+  BOT_WEBHOOK_AUTH_MODES,
   BotPermissionMode,
   BotScreenClaims,
   BotScreens,
   ConversationRows,
+  KETTU_ALLOW_BOT_MCP_OPTION_ID,
+  KETTU_ALLOW_SESSION_OPTION_ID,
   activeSshServers,
   allBotChats,
   botAvatarPreset,
@@ -24,6 +29,7 @@ import {
   botGrantDisplayName,
   botGrantId,
   botGrantIsFullAccess,
+  botGrantKey,
   botGrantLevelsUpTo,
   botMemoryScope,
   botNotDoneBuckets,
@@ -31,10 +37,12 @@ import {
   botRequestNotDoneCategory,
   botRequestOneLineError,
   buildBotTaskSections,
+  cleanBotWebhookAuthHeader,
   defaultBotChat,
   dockOpenRequests,
   effectiveBotChatLevel,
   effectiveBotGrants,
+  findBotWorkRequest,
   globalMemoryScope,
   groupBotRequestAttempts,
   groupDoneBotRequestsByChat,
@@ -43,19 +51,31 @@ import {
   isBotChatOutsideGroup,
   isBotDefaultChat,
   isBotIdleEligible,
+  isBotMcpToolGrant,
+  isBotPlaceGrant,
+  isBotWebhookAuthMode,
+  isBotWorkHostRestrictedRequest,
   isProposedMemoryEntry,
+  isValidBotWebhookAuthHeaderInput,
   managedSshServerEndpoint,
+  mcpToolGrantsOf,
   memoryEntryChangedSinceWritten,
   memoryImportScanCount,
   memoryScopeBotId,
   memoryScopeProject,
   mergeBotGrants,
+  normalizeBotSettingsTab,
   openRequestFromEntry,
   parseMemoryRefusal,
   pluginSettingDescription,
   pluginSettingTitle,
+  preservingMcpToolGrants,
   projectMemoryScope,
+  removeBotMcpToolGrant,
   resolveBotAvatarPreset,
+  resolveBotWorkApprovalRoute,
+  resolveBotWorkExecutionLevel,
+  shouldFallbackFromBotWorkDirectError,
   utcStartOfDayMs,
   waitingOpenRequests,
   withBotUnread,
@@ -693,4 +713,166 @@ test('ConversationRows folds direct bot/project memory writes into WorkLine whil
   assert.ok(rows.find(r => !r.work && r.id === 'm-glob-prop'), 'global memory proposal stays standalone');
   assert.ok(rows.find(r => !r.work && r.id === 'm-bot-prop'), 'external-channel bot memory proposal stays standalone');
   assert.ok(rows.find(r => !r.work && r.id === 'm-glob-accepted'), 'accepted global proposal stays standalone');
+});
+
+// MARK: - Bot v3 Parity Tests (tabs, webhook auth, MCP tool grants, bot_work direct approval)
+
+test('normalizes Bot v3 and legacy 5-tab settings ids cleanly', () => {
+  assert.deepEqual(BOT_SETTINGS_TABS, ['brain', 'access', 'triggers', 'system']);
+  assert.equal(normalizeBotSettingsTab('brain'), 'brain');
+  assert.equal(normalizeBotSettingsTab('access'), 'access');
+  assert.equal(normalizeBotSettingsTab('triggers'), 'triggers');
+  assert.equal(normalizeBotSettingsTab('system'), 'system');
+  // Legacy 5-tab mappings
+  assert.equal(normalizeBotSettingsTab('role'), 'brain');
+  assert.equal(normalizeBotSettingsTab('resources'), 'access');
+  assert.equal(normalizeBotSettingsTab('collab'), 'triggers');
+  assert.equal(normalizeBotSettingsTab('entries'), 'triggers');
+  assert.equal(normalizeBotSettingsTab('advanced'), 'system');
+  // Case/whitespace tolerance and unknown fallback
+  assert.equal(normalizeBotSettingsTab('  RESOURCES '), 'access');
+  assert.equal(normalizeBotSettingsTab(undefined), 'brain');
+  assert.equal(normalizeBotSettingsTab('unknown'), 'brain');
+});
+
+test('validates and normalizes webhook auth modes and custom header names (#4808)', () => {
+  assert.deepEqual(BOT_WEBHOOK_AUTH_MODES, ['signature', 'token', 'none']);
+  assert.equal(isBotWebhookAuthMode('signature'), true);
+  assert.equal(isBotWebhookAuthMode('token'), true);
+  assert.equal(isBotWebhookAuthMode('none'), true);
+  assert.equal(isBotWebhookAuthMode('oauth'), false);
+
+  assert.equal(cleanBotWebhookAuthHeader('  X-Webhook-Token  '), 'x-webhook-token');
+  assert.equal(cleanBotWebhookAuthHeader(''), undefined);
+  assert.equal(cleanBotWebhookAuthHeader('   '), undefined);
+  assert.equal(cleanBotWebhookAuthHeader('X_Invalid_Underscore'), undefined);
+  assert.equal(cleanBotWebhookAuthHeader('X-Bad:Header'), undefined);
+  assert.equal(cleanBotWebhookAuthHeader('X-Has Space'), undefined);
+
+  const maxLenHeader = 'X-' + 'a'.repeat(BOT_WEBHOOK_AUTH_HEADER_MAX_CHARS - 2);
+  assert.equal(cleanBotWebhookAuthHeader(maxLenHeader), maxLenHeader.toLowerCase());
+  assert.equal(cleanBotWebhookAuthHeader(maxLenHeader + 'b'), undefined);
+
+  assert.equal(isValidBotWebhookAuthHeaderInput(''), true);
+  assert.equal(isValidBotWebhookAuthHeaderInput('   '), true);
+  assert.equal(isValidBotWebhookAuthHeaderInput('X-Api-Key-1'), true);
+  assert.equal(isValidBotWebhookAuthHeaderInput('bad header'), false);
+  assert.equal(isValidBotWebhookAuthHeaderInput(maxLenHeader + 'b'), false);
+});
+
+test('preserves and revokes Bot-scoped MCP tool grants across place grant edits (#4605)', () => {
+  assert.equal(KETTU_ALLOW_BOT_MCP_OPTION_ID, '__kettu_allow_bot_mcp__');
+  assert.equal(KETTU_ALLOW_SESSION_OPTION_ID, '__kettu_allow_session__');
+
+  const projectGrant = { kind: 'project', hostId: null, hostName: 'Mac', path: '/repo', name: 'repo', level: 'commands' };
+  const sshGrant = { kind: 'ssh', serverId: 'srv-1', name: 'prod', level: 'read' };
+  const mcpA = { kind: 'mcp_tool', server: 'github', tool: 'create_issue', grantedAt: 100 };
+  const mcpB = { kind: 'mcp_tool', server: 'linear', tool: 'list_issues', grantedAt: 200 };
+  const existing = [projectGrant, mcpA, sshGrant, mcpB];
+
+  assert.equal(isBotPlaceGrant(projectGrant), true);
+  assert.equal(isBotPlaceGrant(sshGrant), false);
+  assert.equal(isBotPlaceGrant(mcpA), false);
+  assert.equal(isBotMcpToolGrant(mcpA), true);
+  assert.equal(isBotMcpToolGrant(projectGrant), false);
+  assert.equal(botGrantIsFullAccess(mcpA), false);
+  assert.equal(botGrantId(mcpA), 'mcp_tool:github\0create_issue');
+  assert.equal(botGrantKey(mcpA), 'mcp_tool:github\0create_issue-100');
+  assert.equal(botGrantDisplayName(mcpA), 'github / create_issue');
+  assert.deepEqual(mcpToolGrantsOf(existing), [mcpA, mcpB]);
+
+  // Editing only place/SSH grants must preserve all existing mcp_tool grants without duplicates.
+  const editedPlaces = [{ ...projectGrant, level: 'write' }];
+  const preserved = preservingMcpToolGrants(editedPlaces, existing);
+  assert.equal(preserved.length, 3);
+  assert.equal(preserved[0].level, 'write');
+  assert.deepEqual(mcpToolGrantsOf(preserved), [mcpA, mcpB]);
+
+  // Merging new place grants must not drop mcp_tool grants.
+  const merged = mergeBotGrants(existing, [{ kind: 'folder', hostId: null, path: '/docs', name: 'docs', level: 'read' }]);
+  assert.deepEqual(mcpToolGrantsOf(merged), [mcpA, mcpB]);
+
+  // Revoking one MCP tool grant leaves the other intact.
+  const afterRevoke = removeBotMcpToolGrant(existing, 'github', 'create_issue');
+  assert.equal(afterRevoke.length, 3);
+  assert.deepEqual(mcpToolGrantsOf(afterRevoke), [mcpB]);
+});
+
+test('resolves bot_work direct approval routing, restricted fallback, and execution level (#4795, #4023)', () => {
+  assert.equal(isBotWorkHostRestrictedRequest('permission'), true);
+  assert.equal(isBotWorkHostRestrictedRequest('questions'), true);
+  assert.equal(isBotWorkHostRestrictedRequest('plan'), true);
+  assert.equal(isBotWorkHostRestrictedRequest('mcp_ask'), true);
+  assert.equal(isBotWorkHostRestrictedRequest('bot_target_access'), false);
+
+  assert.equal(shouldFallbackFromBotWorkDirectError('restricted'), true);
+  assert.equal(shouldFallbackFromBotWorkDirectError('not_found'), false);
+  assert.equal(shouldFallbackFromBotWorkDirectError(undefined), false);
+
+  const req = makeRequest({
+    id: 'req-1',
+    botId: 'bot-dev',
+    hostId: 'h1',
+    targetHostId: 'h2',
+    sessionId: 's-work',
+    status: 'waiting_user',
+    level: 'commands',
+    source: { kind: 'main', sessionId: 's-chat' },
+  });
+
+  const found = findBotWorkRequest([req], 's-work');
+  assert.equal(found?.id, 'req-1');
+  assert.equal(resolveBotWorkExecutionLevel('claude-code', req), 'commands');
+  assert.equal(resolveBotWorkExecutionLevel('claude-code', makeRequest({ level: undefined, scope: { level: 'edit', web: false } })), 'write');
+  assert.equal(resolveBotWorkExecutionLevel('claude-code', undefined, [{ id: 'mode', name: 'Mode', category: 'mode', value: 'bypassPermissions', choices: [] }]), 'full');
+
+  // Default route tries direct in-place response first with transparent fallback (#4795)
+  const direct = resolveBotWorkApprovalRoute({
+    isBotWorkSession: true,
+    requestKind: 'permission',
+    workHostId: 'h1',
+    workSessionId: 's-work',
+    workRequest: req,
+    botHomeHostId: 'h1',
+    botHomeHostOnline: true,
+    botMainSessionId: 's-main',
+    directRestrictedByHost: false,
+  });
+  assert.equal(direct.kind, 'direct');
+  assert.equal(direct.targetHostId, 'h1');
+  assert.equal(direct.targetSessionId, 's-work');
+  assert.equal(direct.fallbackHostId, 'h1');
+  assert.equal(direct.fallbackSessionId, 's-main');
+
+  // Cross-host escalated request routes directly to the escalated session on home host
+  const crossHost = resolveBotWorkApprovalRoute({
+    isBotWorkSession: true,
+    requestKind: 'permission',
+    workHostId: 'h2',
+    workSessionId: 's-work',
+    workRequest: makeRequest({ ...req, escalatedSessionId: 's-esc' }),
+    botHomeHostId: 'h1',
+    botHomeHostOnline: true,
+    botMainSessionId: 's-main',
+    directRestrictedByHost: false,
+  });
+  assert.equal(crossHost.kind, 'direct');
+  assert.equal(crossHost.targetHostId, 'h1');
+  assert.equal(crossHost.targetSessionId, 's-esc');
+
+  // When an older host refuses direct approval with restricted, route shows fallback banner
+  const banner = resolveBotWorkApprovalRoute({
+    isBotWorkSession: true,
+    requestKind: 'permission',
+    workHostId: 'h1',
+    workSessionId: 's-work',
+    workRequest: req,
+    botHomeHostId: 'h1',
+    botHomeHostOnline: true,
+    botMainSessionId: 's-main',
+    directRestrictedByHost: true,
+  });
+  assert.equal(banner.kind, 'fallback_banner');
+  assert.equal(banner.targetHostId, 'h1');
+  assert.equal(banner.targetSessionId, 's-main');
 });

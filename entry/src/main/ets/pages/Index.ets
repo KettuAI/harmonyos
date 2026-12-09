@@ -593,7 +593,7 @@ struct Index {
     });
   }
 
-  private openBotSettings(hostId: string, botId: string, settingsTab: BotSettingsTab = 'role'): void {
+  private openBotSettings(hostId: string, botId: string, settingsTab: BotSettingsTab = 'brain'): void {
     this.pushRoute({
       id: this.nextRouteId(),
       kind: 'bot_settings',
@@ -645,7 +645,7 @@ struct Index {
       return;
     }
     if (action === 'settings') {
-      this.openBotSettings(hostId, botId, 'role');
+      this.openBotSettings(hostId, botId, 'brain');
       return;
     }
     if (this.store.isHostConnected(hostId)) {
@@ -1465,7 +1465,7 @@ struct Index {
         store: this.store,
         hostId: route.hostId ?? '',
         botId: route.botId,
-        initialTab: route.settingsTab ?? 'role',
+        initialTab: route.settingsTab ?? 'brain',
         palette: this.palette(),
         strings: this.strings(),
         isDark: this.isDark(),
@@ -1483,6 +1483,10 @@ struct Index {
         },
         onOpenChannel: (hId: string, bId: string, cKey: string): void => this.openBotChannelEntry(hId, bId, cKey),
         onOpenWebhook: (hId: string, bId: string, wId: string): void => this.openBotWebhook(hId, bId, wId),
+        onOpenPanel: (hId: string, bId: string, tab: BotPanelTab): void => this.openBotPanel(hId, bId, tab),
+        onOpenChat: (hId: string, bId: string, cId: string): void => this.openBotChat(hId, bId, cId),
+        onOpenSession: (fid: string): void => this.openSessionInStack(fid),
+        onOpenRoutine: (hId: string, rId: string): void => this.openRoutine(hId, rId),
       });
     } else if (route.kind === 'bot_channel_entry' && route.botId !== undefined && route.channelKey !== undefined) {
       BotChannelEntryPage({

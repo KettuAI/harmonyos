@@ -7,6 +7,7 @@ export interface RequestStrings {
   // Common dock & card actions
   allowOnce: string;
   alwaysAllow: string;
+  alwaysAllowForBot: string;
   allowForSession: string;
   deny: string;
   dontAllow: string;
@@ -336,6 +337,7 @@ export interface RequestStrings {
 const EN: RequestStrings = {
   allowOnce: 'Allow once',
   alwaysAllow: 'Always allow',
+  alwaysAllowForBot: 'Always allow for this Bot',
   allowForSession: 'Allow for this session',
   deny: 'Deny',
   dontAllow: "Don't allow",
@@ -647,6 +649,7 @@ const EN: RequestStrings = {
 const ZH: RequestStrings = {
   allowOnce: '仅允许一次',
   alwaysAllow: '始终允许',
+  alwaysAllowForBot: '为此 Bot 始终允许',
   allowForSession: '本次会话允许',
   deny: '拒绝',
   dontAllow: '不允许',
