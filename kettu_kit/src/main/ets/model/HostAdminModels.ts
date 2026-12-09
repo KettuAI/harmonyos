@@ -9,6 +9,7 @@ import { parseHttpOrigin, RELAY_URL, trustedRelay } from '../protocol/Relay';
 import { isValidPin, pinnedTarget } from '../protocol/RelayPin';
 import type { PluginSetting } from './BotModelsV2';
 import type { ComputerUseAllowedApp } from './ComputerUseState';
+import type { RemoteInboxSettings } from './RemoteFilesSyncModels';
 
 export type HostKind = 'desktop' | 'daemon' | 'other';
 
@@ -27,6 +28,8 @@ export interface HostDetails {
   computerUse?: boolean;
   account?: HostAccountInfo;
   sharing?: boolean;
+  remoteDataControl?: boolean;
+  configSync?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -238,6 +241,9 @@ export interface HostSettingsRemote {
   ownRelayPin?: string;
   ownRelayAccessKeySet?: boolean;
   ownRelayInsecure?: boolean;
+  allowUserForwards?: boolean;
+  allowLanForwards?: boolean;
+  inbox?: RemoteInboxSettings;
 }
 
 export interface HostSettingsIdleSessions {
@@ -327,6 +333,9 @@ export interface HostSettingsRemotePatch {
   relay?: boolean;
   direct?: boolean;
   lan?: boolean;
+  allowUserForwards?: boolean;
+  allowLanForwards?: boolean;
+  inboxRequireConfirm?: boolean;
 }
 
 export interface HostSettingsIdleSessionsPatch {

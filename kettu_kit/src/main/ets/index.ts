@@ -71,6 +71,7 @@ export * from './model/HostLoadModels';
 export * from './model/UpdatesModels';
 export * from './model/HostFolderPath';
 export * from './model/HostAdminModels';
+export * from './model/RemoteFilesSyncModels';
 export * from './model/SiteIcon';
 export * from './model/LocalFileLink';
 export * from './model/MediaReferences';
