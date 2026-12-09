@@ -24,6 +24,7 @@ import { ModelMenuCard } from './ModelMenuCard';
 import type { MenuStrings } from './ModelMenuCard';
 import { AttachmentTray } from './AttachmentTray';
 import { attachmentsReady } from '../state/AttachmentDraft';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 export type ComposerCardKind = 'none' | 'mode' | 'model' | 'computer' | 'project' | 'commands';
 
@@ -58,6 +59,7 @@ struct SendFace {
 
 @Component
 export struct NewSessionComposer {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   editor: TextAreaController = new TextAreaController();
   @Prop text: string = '';
   @Prop items: DraftTile[] = [];
@@ -264,6 +266,7 @@ export struct NewSessionComposer {
     }
     .width('100%')
     .padding({ left: 8, right: 8, bottom: 2 })
+    .margin({ bottom: this.bottomInset })
     .borderRadius(30)
     .backgroundColor(this.palette.tray)
     .onAreaChange((_old: Area, next: Area): void => {

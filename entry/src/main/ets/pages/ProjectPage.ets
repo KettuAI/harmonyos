@@ -41,6 +41,7 @@ import { ProjectIconPickerSheet } from '../components/ProjectIconPickerSheet';
 import { openRequestHeadline } from '../components/RequestCopy';
 import { rowDustCoordinator } from '../components/RowDustOverlay';
 import { TurnDots } from '../components/TurnDots';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 function shortPathTail(path: string): string {
   const clean = path.replace(/[\\/]+$/, '');
@@ -58,6 +59,7 @@ export struct ProjectPage {
   @Prop strings: KettuStrings;
   @Prop isDark: boolean = false;
   @Prop topInset: number = 0;
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   onBack: () => void = () => {};
   onSelectSession: (sessionId: string) => void = () => {};
   onNewSession: (hostId: string, projectPath: string | null) => void = () => {};
@@ -584,7 +586,7 @@ export struct ProjectPage {
         }, (s: SessionSummary): string => s.id);
       }
       .width('100%')
-      .padding({ left: 16, right: 16, bottom: 26 })
+      .padding({ left: 16, right: 16, bottom: 26 + this.bottomInset })
       .backgroundColor(this.palette.card)
       .borderRadius({ topLeft: 24, topRight: 24 })
       .border({ width: { top: 0.5 }, color: this.palette.line });
@@ -969,7 +971,7 @@ export struct ProjectPage {
 
           // Safe bottom room for floating ProjectNewSessionBar
           ListItem() {
-            Column().width('100%').height(96);
+            Column().width('100%').height(96 + this.bottomInset);
           }
         }
         .width('100%')
@@ -1036,7 +1038,7 @@ export struct ProjectPage {
         .onClick((): void => this.onNewSession(this.hostId, this.activePath));
       }
       .width('100%')
-      .padding({ left: 14, right: 14, bottom: 16 });
+      .padding({ left: 14, right: 14, bottom: 16 + this.bottomInset });
 
       if (this.showIconPicker && this.activePath !== null) {
         ProjectIconPickerSheet({

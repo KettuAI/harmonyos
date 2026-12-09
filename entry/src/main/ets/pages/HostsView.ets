@@ -37,6 +37,7 @@ import { HostLoadLine } from '../components/HostLoadParts';
 import { KettuIcon } from '../components/KettuIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { RemoteAccessPage } from './RemoteAccessPage';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 interface HostRowStats {
   running: number;
@@ -565,6 +566,7 @@ struct ComputerRowItem {
 
 @Component
 export struct HostsView {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @StorageLink(RELAY_REGION_STATE_KEY) regions: RelayRegionSnapshot = emptyRelaySnapshot();
   @ObjectLink store: AppStore;
   @Prop palette: ThemePalette;
@@ -1511,7 +1513,7 @@ export struct HostsView {
             .width('100%');
           }
           .width('100%')
-          .padding({ left: 16, right: 16, top: 14, bottom: 36 });
+          .padding({ left: 16, right: 16, top: 14, bottom: 36 + this.bottomInset });
         }
         .layoutWeight(1)
         .width('100%')

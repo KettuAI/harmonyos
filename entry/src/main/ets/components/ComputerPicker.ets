@@ -10,6 +10,7 @@ import { scaledFont } from '../theme/Typography';
 import { ConnectionMark } from './ConnectionMark';
 import { HostIcon } from './HostIcon';
 import { KettuIcon } from './KettuIcon';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 export function hostNeedsKettuUpdate(host: HostSummary): boolean {
   return host.connectionReason === 'update_host';
@@ -215,6 +216,7 @@ export struct ComputerScopeCapsule {
 /** Full modal computer picker sheet opened by tapping ComputerScopeCapsule. */
 @Component
 export struct ComputerPickerSheet {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
@@ -478,7 +480,7 @@ export struct ComputerPickerSheet {
           });
         }
         .width('100%')
-        .padding({ left: 16, right: 16, top: 10, bottom: 24 })
+        .padding({ left: 16, right: 16, top: 10, bottom: 24 + this.bottomInset })
         .border({ width: { top: 0.5 }, color: this.palette.line });
       }
       .width('100%')

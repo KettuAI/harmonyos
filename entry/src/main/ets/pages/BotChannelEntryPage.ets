@@ -49,6 +49,7 @@ import { BotPluginIconTile } from '../components/BotBadges';
 import { copyPlainText } from '../components/BotV2Parts';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 @Component
 export struct BotChannelEntryPage {
@@ -60,6 +61,7 @@ export struct BotChannelEntryPage {
   @Prop strings: KettuStrings;
   @Prop isDark: boolean = false;
   @Prop topInset: number = 0;
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
 
   onBack: () => void = () => {};
 
@@ -387,7 +389,7 @@ export struct BotChannelEntryPage {
               .onClick((): void => { void this.submitConnect(); });
             }
             .width('100%')
-            .padding({ left: 18, right: 18, bottom: 26 });
+            .padding({ left: 18, right: 18, bottom: 26 + this.bottomInset });
           }
           .scrollBar(BarState.Off)
           .constraintSize({ maxHeight: 480 });
@@ -816,7 +818,7 @@ export struct BotChannelEntryPage {
           }
 
           ListItem() {
-            Column().height(28);
+            Column().height(28 + this.bottomInset);
           }
         }
         .layoutWeight(1)

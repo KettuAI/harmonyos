@@ -13,9 +13,11 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { HostDiagnosticsSection } from '../components/HostDiagnosticsSection';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { showAppToast } from '../components/ToastOverlay';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 @Component
 export struct HostDiagnosticsPage {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string = '';
   @Prop palette: ThemePalette;
@@ -250,7 +252,7 @@ export struct HostDiagnosticsPage {
           .alignItems(HorizontalAlign.Start)
           .width('100%');
         }
-        .padding({ left: 16, right: 16, top: 12, bottom: 32 })
+        .padding({ left: 16, right: 16, top: 12, bottom: 32 + this.bottomInset })
         .width('100%');
       }
       .layoutWeight(1)

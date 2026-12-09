@@ -23,7 +23,7 @@ import { relayRegions, RELAY_REGION_STATE_KEY, RelayRegionSnapshot, emptyRelaySn
 import { SECURITY_LOCK_STATE_KEY, SecurityLockSnapshot, emptySecuritySnapshot } from '../state/SecurityLockStore';
 import { ConnectionSettings } from './ConnectionSettings';
 import { SecuritySettings } from './SecuritySettings';
-import { SYSTEM_FONT_SCALE_KEY } from '../entryability/EntryAbility';
+import { BOTTOM_INSET_KEY, SYSTEM_FONT_SCALE_KEY } from '../entryability/EntryAbility';
 import type { ThemePalette } from '../theme/Palette';
 import { PageTitleBar } from '../components/PageTitleBar';
 import type { KettuStrings } from '../theme/Strings';
@@ -186,6 +186,7 @@ export struct SettingsPage {
   @StorageLink(SYSTEM_FONT_SCALE_KEY) systemFontScale: number = 1;
   @StorageLink(RELAY_REGION_STATE_KEY) relaySnapshot: RelayRegionSnapshot = emptyRelaySnapshot();
   @StorageLink(SECURITY_LOCK_STATE_KEY) security: SecurityLockSnapshot = emptySecuritySnapshot();
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop palette: ThemePalette;
   @Prop isDark: boolean = false;
@@ -398,7 +399,7 @@ export struct SettingsPage {
                 this.ConnectionContent();
               }
               .width('100%')
-              .padding({ left: 16, right: 16, top: 14, bottom: 36 });
+              .padding({ left: 16, right: 16, top: 14, bottom: 36 + this.bottomInset });
             }
             .layoutWeight(1)
             .width('100%')
@@ -437,7 +438,7 @@ export struct SettingsPage {
               }
             }
             .width('100%')
-            .padding({ left: 16, right: 16, top: 14, bottom: 36 });
+            .padding({ left: 16, right: 16, top: 14, bottom: 36 + this.bottomInset });
           }
           .layoutWeight(1)
           .width('100%')

@@ -7,9 +7,11 @@ import type { AppLanguage } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 @Component
 export struct ArchivedBar {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @Prop online: boolean = true;
   @Prop busy: boolean = false;
   @Prop palette: ThemePalette;
@@ -81,6 +83,6 @@ export struct ArchivedBar {
     })
     .border({ width: 0.5, color: this.palette.line })
     .shadow({ radius: 14, color: this.isDark ? '#44000000' : '#16000000', offsetY: 4 })
-    .margin({ left: 12, right: 12, bottom: 12 });
+    .margin({ left: 12, right: 12, bottom: 12 + this.bottomInset });
   }
 }

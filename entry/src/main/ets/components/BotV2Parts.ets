@@ -40,6 +40,7 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { showAppToast } from './ToastOverlay';
 import { TurnDots } from './TurnDots';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 /** Copies plain text to the HarmonyOS pasteboard and optionally shows a toast. */
 export function copyPlainText(text: string, toastMessage: string = ''): void {
@@ -502,6 +503,7 @@ export struct BotDeliveryDetailBlock {
 /** Modal sheet listing external channel/webhook calls turned away while the Bot was paused. */
 @Component
 export struct BotPausedCallsSheet {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @Prop bot: BotView;
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
@@ -605,7 +607,7 @@ export struct BotPausedCallsSheet {
       .width('100%')
       .backgroundColor(this.palette.card)
       .borderRadius({ topLeft: 22, topRight: 22 })
-      .padding({ bottom: 20 });
+      .padding({ bottom: 20 + this.bottomInset });
     }
     .width('100%')
     .height('100%');

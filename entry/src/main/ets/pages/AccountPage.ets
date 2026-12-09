@@ -18,10 +18,12 @@ import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 @Component
 export struct AccountPage {
   @StorageLink(ACCOUNT_STATE_KEY) @Watch('onAccountChange') account: AccountViewState = initialAccountState();
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop palette: ThemePalette;
   @Prop isDark: boolean = false;
@@ -467,7 +469,8 @@ export struct AccountPage {
       }
       .width('100%')
       .height('100%')
-      .padding({ left: 16, right: 16, top: 6, bottom: 36 })
+      .padding({ left: 16, right: 16, top: 6 })
+      .contentEndOffset(36 + this.bottomInset)
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Spring);
     }

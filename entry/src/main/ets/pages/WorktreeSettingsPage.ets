@@ -12,6 +12,7 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from '../components/KettuIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { TurnDots } from '../components/TurnDots';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 @Component
 export struct WorktreeSettingsPage {
@@ -23,6 +24,7 @@ export struct WorktreeSettingsPage {
   @Prop lang: AppLanguage = 'en';
   @Prop isDark: boolean = false;
   @Prop topInset: number = 0;
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @State loading: boolean = true;
   @State saving: boolean = false;
   @State branchTemplate: string = DEFAULT_WORKTREE_BRANCH_TEMPLATE;
@@ -299,7 +301,7 @@ export struct WorktreeSettingsPage {
             .onClick((): void => { void this.save(); });
           }
           .width('100%')
-          .padding({ left: 16, right: 16, top: 12, bottom: 32 });
+          .padding({ left: 16, right: 16, top: 12, bottom: 32 + this.bottomInset });
         }
         .layoutWeight(1)
         .scrollBar(BarState.Off)

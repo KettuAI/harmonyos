@@ -23,6 +23,7 @@ import { routineCopy } from '../theme/RoutineStrings';
 import { stringsFor } from '../theme/Strings';
 import type { AppLanguage } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { BotChannelReplyCard, BotDeliveryCard, BotWorkRequestCard } from './BotThreadCardsV2';
 import { ElicitationCard } from './ElicitationCards';
 import { HostIcon } from './HostIcon';
@@ -53,6 +54,7 @@ export struct RequestSheet {
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
   @Prop isDark: boolean = false;
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @Prop initialItemId: string = '';
   @Prop scopeHostId: string | null = null;
   @Prop inboxFilter: InboxNeedFilter = 'all';
@@ -463,7 +465,7 @@ export struct RequestSheet {
             .fontColor(this.palette.ink);
         }
         .width('100%')
-        .padding({ top: 28, bottom: 36 })
+        .padding({ top: 28, bottom: 36 + this.bottomInset })
         .backgroundColor(this.palette.card)
         .borderRadius({ topLeft: 24, topRight: 24 })
         .onAppear((): void => {
@@ -604,7 +606,7 @@ export struct RequestSheet {
             });
           }
           .width('100%')
-          .padding({ left: 16, right: 16, top: 8, bottom: 24 })
+          .padding({ left: 16, right: 16, top: 8, bottom: 24 + this.bottomInset })
           .border({ width: { top: 0.5 }, color: this.palette.line });
         }
         .width('100%')

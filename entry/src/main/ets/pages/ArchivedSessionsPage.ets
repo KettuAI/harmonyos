@@ -33,6 +33,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { ProjectIconMark } from '../components/ProjectIconMark';
 import { rowDustCoordinator } from '../components/RowDustOverlay';
 import type { DustDissolvePiece } from '../components/RowDustOverlay';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 interface DeleteConfirmTarget {
   sessions: SessionSummary[];
@@ -52,6 +53,7 @@ function formatArchivedClock(ts: number | undefined, lang: AppLanguage): string 
 
 @Component
 export struct ArchivedSessionsPage {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop initialHostId: string | null = null;
   @Prop initialProjectPath: string | null = null;
@@ -770,7 +772,7 @@ export struct ArchivedSessionsPage {
           }
 
           ListItem() {
-            Column().width('100%').height(this.selecting ? 96 : 32);
+            Column().width('100%').height((this.selecting ? 96 : 32) + this.bottomInset);
           }
         }
         .width('100%')
@@ -835,7 +837,7 @@ export struct ArchivedSessionsPage {
           .shadow({ radius: 16, color: this.isDark ? '#44000000' : '#1A000000', offsetY: 5 });
         }
         .width('100%')
-        .padding({ left: 14, right: 14, bottom: 16 });
+        .padding({ left: 14, right: 14, bottom: 16 + this.bottomInset });
       }
 
       if (this.deleteTarget !== null) {

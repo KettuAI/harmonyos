@@ -7,6 +7,7 @@ import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 export const LINK_CONFIRM_KEY: string = 'kettu.pendingLinkUrl';
 
@@ -99,6 +100,7 @@ export function dismissLinkConfirmation(): void {
 @Component
 export struct LinkConfirmationOverlay {
   @StorageLink(LINK_CONFIRM_KEY) pendingUrl: string = '';
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @Prop palette: ThemePalette;
   @Prop language: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
@@ -199,7 +201,7 @@ export struct LinkConfirmationOverlay {
       .margin({ top: 16 });
     }
     .width('100%')
-    .padding({ left: 18, right: 18, top: 20, bottom: 22 })
+    .padding({ left: 18, right: 18, top: 20, bottom: 22 + this.bottomInset })
     .backgroundColor(this.palette.card)
     .borderRadius({ topLeft: 24, topRight: 24 })
     .border({ width: { top: 0.5 }, color: this.palette.line })

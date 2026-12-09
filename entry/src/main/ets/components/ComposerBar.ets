@@ -77,6 +77,7 @@ import { isFullAccessMode, modeIconOf } from './ModeMenuCard';
 import type { ComposerCardKind, ComposerGeometry } from './NewSessionComposer';
 import { TurnDots } from './TurnDots';
 import { UsageFormat } from './UsageFormat';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 const KEYCODE_TAB = 2049;
 const KEYCODE_ENTER = 2054;
@@ -90,6 +91,7 @@ interface SuggestionTouch {
 
 @Component
 export struct ComposerBar {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   editor: TextAreaController = new TextAreaController();
   @Prop session: SessionSummary;
   @Prop thread: SessionThread;
@@ -1206,6 +1208,7 @@ export struct ComposerBar {
       });
     }
     .width('100%')
+    .padding({ bottom: this.bottomInset })
     .backgroundColor(this.palette.app);
   }
 

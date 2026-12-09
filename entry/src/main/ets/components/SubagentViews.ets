@@ -23,6 +23,7 @@ import { KettuType, scaledFont } from '../theme/Typography';
 import { AgentBubble } from './AgentMark';
 import { ContextPie } from './ContextMarks';
 import { KettuIcon } from './KettuIcon';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 function qualifyChildId(hostId: string, rawSessionId: string): string {
   if (rawSessionId.length === 0) return '';
@@ -230,6 +231,7 @@ export struct ThreadSubagentCard {
 
 @Component
 export struct SubagentBar {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @Prop session: SessionSummary | undefined = undefined;
   @Prop parentTitle: string = '';
   @Prop @Watch('syncTimer') thread: SessionThread = { sessionId: '', entries: [], queuedMessages: [] };
@@ -385,7 +387,7 @@ export struct SubagentBar {
     }
     .width('100%')
     .padding({ left: 14, right: 14, top: 10, bottom: 10 })
-    .margin({ left: 12, right: 12, bottom: 10 })
+    .margin({ left: 12, right: 12, bottom: 10 + this.bottomInset })
     .borderRadius(20)
     .backgroundColor(this.palette.card)
     .border({ width: 0.5, color: this.palette.line });

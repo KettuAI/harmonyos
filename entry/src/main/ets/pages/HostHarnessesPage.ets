@@ -12,9 +12,11 @@ import { HarnessLogSheet } from '../components/AgentKeySheet';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { showAppToast } from '../components/ToastOverlay';
 import { TurnDots } from '../components/TurnDots';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 @Component
 export struct HostHarnessesPage {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string = '';
   @Prop palette: ThemePalette;
@@ -189,7 +191,7 @@ export struct HostHarnessesPage {
             .border({ width: 0.5, color: this.palette.line }).width('100%');
           }, (agent: RichAgentStatus): string => `${agent.id}:${agent.available}:${agent.updateAvailable}:${agent.task?.status ?? ''}`);
         }
-        .padding({ left: 16, right: 16, top: 12, bottom: 32 })
+        .padding({ left: 16, right: 16, top: 12, bottom: 32 + this.bottomInset })
         .width('100%');
       }
       .layoutWeight(1)

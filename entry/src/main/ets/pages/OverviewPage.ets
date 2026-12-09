@@ -4,6 +4,7 @@
 // Flow (status filter chips + report cards), and Timeline (last two hours on a shared clock).
 
 import { ComponentContent } from '@kit.ArkUI';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import type { HdsNavigationMenuContentOptions } from '@kit.UIDesignKit';
 import {
   buildHomeGroups,
@@ -123,6 +124,7 @@ function glassBlurOptions(dark: boolean, fallback: string): BackgroundBlurStyleO
 
 @Component
 export struct OverviewPage {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
@@ -1138,7 +1140,7 @@ export struct OverviewPage {
       .width('100%')
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Spring)
-      .contentEndOffset(CAPSULE_SPACE);
+      .contentEndOffset(CAPSULE_SPACE + this.bottomInset);
     }
     .layoutWeight(1)
     .width('100%');
@@ -1297,7 +1299,7 @@ export struct OverviewPage {
       .shadow({ radius: 14, color: this.isDark ? '#44000000' : '#1A000000', offsetY: 4 });
     }
     .width('100%')
-    .padding({ left: 14, right: 14, bottom: 14 });
+    .padding({ left: 14, right: 14, bottom: 14 + this.bottomInset });
   }
 
   // ---------------------------------------------------------------------------
@@ -1328,7 +1330,7 @@ export struct OverviewPage {
       .width('100%')
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Spring)
-      .contentEndOffset(CAPSULE_SPACE);
+      .contentEndOffset(CAPSULE_SPACE + this.bottomInset);
     }
     .layoutWeight(1)
     .width('100%');
@@ -1410,7 +1412,7 @@ export struct OverviewPage {
       .width('100%')
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Spring)
-      .contentEndOffset(CAPSULE_SPACE);
+      .contentEndOffset(CAPSULE_SPACE + this.bottomInset);
     }
     .layoutWeight(1)
     .width('100%');
@@ -1647,7 +1649,7 @@ export struct OverviewPage {
     .layoutWeight(1)
     .width('100%')
     .justifyContent(FlexAlign.Center)
-    .padding({ left: 32, right: 32, bottom: 84 });
+    .padding({ left: 32, right: 32, bottom: 84 + this.bottomInset });
   }
 
   @Builder
@@ -1662,7 +1664,7 @@ export struct OverviewPage {
     .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, glassBlurOptions(this.isDark, this.palette.tray))
     .border({ width: 0.5, color: this.palette.line })
     .shadow({ radius: 12, color: this.isDark ? '#44000000' : '#14000000', offsetY: 2 })
-    .margin({ bottom: 14 });
+    .margin({ bottom: 14 + this.bottomInset });
   }
 
   @Builder

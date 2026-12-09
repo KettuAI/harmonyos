@@ -24,9 +24,11 @@ import { MarketplaceStrings, marketplaceStrings } from '../theme/MarketplaceStri
 import { DARK_PALETTE, ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 @Component
 export struct MarketplaceSkillPage {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string = '';
   @Prop hostName: string = '';
@@ -274,7 +276,7 @@ export struct MarketplaceSkillPage {
             this.SkillBody(this.skill);
           }
           .width('100%')
-          .padding({ left: 16, right: 16, top: 4, bottom: 32 });
+          .padding({ left: 16, right: 16, top: 4, bottom: 32 + this.bottomInset });
         }
         .layoutWeight(1)
         .scrollBar(BarState.Off);

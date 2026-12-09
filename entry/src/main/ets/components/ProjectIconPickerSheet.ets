@@ -30,9 +30,11 @@ import { KettuSegmented } from './ComposerParts';
 import { KettuIcon } from './KettuIcon';
 import { ProjectTile, projectIconColorHex } from './ProjectIconMark';
 import { TurnDots } from './TurnDots';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 @Component
 export struct ProjectIconPickerSheet {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string = '';
   @Prop projectPath: string = '';
@@ -526,7 +528,7 @@ export struct ProjectIconPickerSheet {
           });
         }
         .width('100%')
-        .padding({ left: 18, right: 18, top: 10, bottom: 24 })
+        .padding({ left: 18, right: 18, top: 10, bottom: 24 + this.bottomInset })
         .border({ width: { top: 0.5 }, color: this.palette.line });
       }
       .width('100%')

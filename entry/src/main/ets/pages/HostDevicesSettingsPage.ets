@@ -8,9 +8,11 @@ import { terminalDevicesCopy } from '../theme/TerminalDevicesStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 @Component
 export struct HostDevicesSettingsPage {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string = '';
   @Prop palette: ThemePalette;
@@ -108,7 +110,7 @@ export struct HostDevicesSettingsPage {
                 .width('100%').padding(12).borderRadius(12).backgroundColor(this.palette.subtle);
               }, (id: string): string => id);
             }
-          }.padding(16);
+          }.padding({ left: 16, right: 16, top: 16, bottom: 16 + this.bottomInset });
         }.layoutWeight(1).width('100%');
       }
     }

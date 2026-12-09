@@ -11,9 +11,11 @@ import { scaledFont } from '../theme/Typography';
 import { BotAvatarView } from './BotAvatarView';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 @Component
 export struct ProjectBotsAtWorkSheet {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop projectName: string;
   @Prop workSessions: SessionSummary[] = [];
@@ -173,7 +175,7 @@ export struct ProjectBotsAtWorkSheet {
             }, (s: SessionSummary): string => `pbw-${s.id}-${s.updatedAt}`);
           }
           .width('100%')
-          .padding({ left: 16, right: 16, bottom: 26 });
+          .padding({ left: 16, right: 16, bottom: 26 + this.bottomInset });
         }
         .scrollBar(BarState.Off)
         .constraintSize({ maxHeight: 440 });

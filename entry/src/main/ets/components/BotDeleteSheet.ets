@@ -12,9 +12,11 @@ import { scaledFont } from '../theme/Typography';
 import { saveBotExportZip } from './BotV2Parts';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 @Component
 export struct BotDeleteSheet {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string;
   @Prop bot: BotView;
@@ -218,7 +220,7 @@ export struct BotDeleteSheet {
             .onClick((): void => { void this.performDelete(); });
           }
           .width('100%')
-          .padding({ left: 16, right: 16, bottom: 26 });
+          .padding({ left: 16, right: 16, bottom: 26 + this.bottomInset });
         }
         .scrollBar(BarState.Off)
         .constraintSize({ maxHeight: 500 });

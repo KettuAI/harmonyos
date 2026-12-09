@@ -95,6 +95,7 @@ import {
 } from '../components/BotV2Parts';
 import { KettuIcon } from '../components/KettuIcon';
 import { BotNewWebhookSheet, BotWebhookSecretSheet } from './BotWebhookDetailPage';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 type BotLimitField = 'concurrent' | 'daily' | 'time' | 'rounds';
 const CONCURRENT_LIMIT_CHOICES: number[] = [1, 2, 3, 4, 5, 6, 8, 10];
@@ -112,6 +113,7 @@ export struct BotSettingsPage {
   @Prop strings: KettuStrings;
   @Prop isDark: boolean = false;
   @Prop topInset: number = 0;
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
 
   onBack: () => void = () => {};
   onDeleted: () => void = () => {};
@@ -1170,7 +1172,7 @@ export struct BotSettingsPage {
         });
       }
 
-      ListItem() { Column().height(28); }
+      ListItem() { Column().height(28 + this.bottomInset); }
     }
     .layoutWeight(1)
     .width('100%')
@@ -1451,7 +1453,7 @@ export struct BotSettingsPage {
         .onClick((): void => this.onOpenPanel(this.hostId, bot.id, 'space'));
       }
 
-      ListItem() { Column().height(28); }
+      ListItem() { Column().height(28 + this.bottomInset); }
     }
     .layoutWeight(1)
     .width('100%')
@@ -1853,7 +1855,7 @@ export struct BotSettingsPage {
         }
       }
 
-      ListItem() { Column().height(28); }
+      ListItem() { Column().height(28 + this.bottomInset); }
     }
     .layoutWeight(1)
     .width('100%')
@@ -2081,7 +2083,7 @@ export struct BotSettingsPage {
           .onClick((): void => { this.deleteSheetOpen = true; });
       }
 
-      ListItem() { Column().height(28); }
+      ListItem() { Column().height(28 + this.bottomInset); }
     }
     .layoutWeight(1)
     .width('100%')

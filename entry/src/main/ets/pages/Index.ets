@@ -264,10 +264,6 @@ struct Index {
     return this.navStack[this.navStack.length - 1];
   }
 
-  private isPhoneShell(): boolean {
-    return !this.isSplitLayout() && this.navStack.length === 0 && !this.store.showsOnboarding;
-  }
-
   private nextRouteId(): number {
     return this.routeSeq++;
   }
@@ -824,18 +820,20 @@ struct Index {
 
   // Room the tab pages keep clear below their last row for the floating dock.
   private dockSpace(): number {
-    return DOCK_HEIGHT + (this.isPhoneShell() ? this.bottomInset : 0) + 28;
+    return DOCK_HEIGHT + this.bottomInset + 28;
   }
 
   private requestBarBottomMargin(): number {
-    return DOCK_HEIGHT + (this.isPhoneShell() ? this.bottomInset : 0) + 20;
+    return DOCK_HEIGHT + this.bottomInset + 20;
   }
 
   private toastBottomOffset(): number {
     const top = this.topRoute();
-    if (top?.kind === 'session' || top?.kind === 'bot' || top?.kind === 'bot_chat' || top?.kind === 'bot_hub') return 116;
-    if (top === undefined) return 90 + this.store.requestBarHeight;
-    return 90;
+    if (top?.kind === 'session' || top?.kind === 'bot' || top?.kind === 'bot_chat' || top?.kind === 'bot_hub') {
+      return 116 + this.bottomInset;
+    }
+    if (top === undefined) return 90 + this.store.requestBarHeight + this.bottomInset;
+    return 90 + this.bottomInset;
   }
 
   private accountInitial(): string {
@@ -1702,7 +1700,7 @@ struct Index {
               store: this.store,
               palette: this.palette(),
               strings: this.strings(),
-              bottomInset: this.store.showsOnboarding ? this.bottomInset : 0,
+              bottomInset: this.bottomInset,
             });
           }
           .width('100%')
@@ -1723,7 +1721,7 @@ struct Index {
       }
       .width('100%')
       .height('100%')
-      .padding(this.store.showsOnboarding ? 0 : { top: this.topInset, bottom: this.isPhoneShell() ? 0 : this.bottomInset })
+      .padding(this.store.showsOnboarding ? 0 : { top: this.topInset })
       .backgroundColor(this.palette().app)
       .onAreaChange((_oldArea, newArea) => {
         if (typeof newArea.width === 'number') {
@@ -1893,7 +1891,7 @@ struct Index {
           .barOverlap(true)
           .barHeight(DOCK_HEIGHT)
           .barFloatingStyle({
-            barBottomMargin: (this.isPhoneShell() ? this.bottomInset : 0) + 12,
+            barBottomMargin: this.bottomInset + 12,
             gradientMask: { maskColor: this.palette().app },
             systemMaterialEffect: GLASS_MATERIAL,
             miniBar: {
