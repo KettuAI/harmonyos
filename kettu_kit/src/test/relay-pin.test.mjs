@@ -167,9 +167,11 @@ test('HarmonyRelayTransport preserves 4403 close code after error event and hono
 
   // Error right before close(4403) after open must reject with HostClosedError('forbidden'), not generic error.
   const listeners = new Map();
+  const detached = [];
   let closedCount = 0;
   const ws = {
     on(event, fn) { listeners.set(event, fn); },
+    off(event) { detached.push(event); },
     async connect() { return true; },
     async send() { return true; },
     close(_opts, cb) { closedCount++; cb?.(null); },
@@ -199,7 +201,9 @@ test('HarmonyRelayTransport preserves 4403 close code after error event and hono
   await winJoin;
   controller.abort();
   assert.equal(winClosed, 0);
-  assert.ok(closedCount >= 1);
+  // Once the close event fires, the native socket is already closed so ws.close() must not be invoked again.
+  assert.equal(closedCount, 0);
+  assert.deepEqual(detached.sort(), ['close', 'error', 'message', 'open']);
 });
 
 test('PinnedSocket serializes concurrent writes in submission order', async () => {
