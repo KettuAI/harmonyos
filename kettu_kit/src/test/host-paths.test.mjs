@@ -1,8 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
-import { currentCryptoPrimitives, encodeBase64Url, EncryptedChannel, HostClosedError, HostConnection, HostLink, NoiseHandshake, RELAY_URL } from '../main/ets/index.ts';
-import { PathTimes } from '../main/ets/protocol/PathTimes.ts';
+import {
+  currentCryptoPrimitives, DEFAULT_HOST_KEEPALIVE_TIMINGS, DIRECT_WAITING_ANSWER_MS, DIRECT_WAITING_QUIET_MS,
+  effectiveRtt, encodeBase64Url, EncryptedChannel, FAILURE_BASE_PENALTY_MS, FAILURE_WINDOW_MS, failurePenalty,
+  HostClosedError, HostConnection, HostLink, IDLE_KEEPALIVE_ANSWER_MS, IDLE_KEEPALIVE_QUIET_MS,
+  JITTER_THRESHOLD_MS, JITTER_WEIGHT, jitterPenalty, MAX_FAILURE_DOUBLINGS, MAX_JITTER_PENALTY_MS,
+  MIN_MOVE_GAIN, MOVE_RATIO, NO_RELAY_MARGIN, NoiseHandshake, PathTimes, rankPaths, RECENT_DROP_COOLDOWN_MS,
+  RELAY_URL, RELAY_WAITING_ANSWER_MS, RELAY_WAITING_EARLY_COMPARE_MS, RELAY_WAITING_QUIET_MS,
+  REPEATED_FAILURE_COOLDOWN_MS, shouldMove, SWEET_SPOT_RTT_MS, SWEET_SPOT_SLOPE,
+} from '../main/ets/index.ts';
 
 async function until(predicate) {
   for (let i = 0; i < 2000; i++) {
@@ -86,7 +93,8 @@ async function fixture(t, config = {}) {
         if (f.standby === round) f.standby = null;
         await welcome({ received: message.received });
       } else if (message.type === 'ping') {
-        await round.send({ type: 'pong' });
+        if (f.onPing) await f.onPing(round);
+        else await round.send({ type: 'pong' });
       } else if (message.type === 'request') {
         round.requests.push(message);
         if (f.current === round && !f.skipRequest?.(round, message)) {
@@ -143,6 +151,7 @@ async function fixture(t, config = {}) {
       f.available = f.available.filter(item => item !== origin).concat(f.available.includes(origin) ? [origin] : []);
       link.relayDrained(origin);
     },
+    ...(config.linkOptions ?? {}),
   }, {
     onState: state => f.states.push(state),
     onConnected: (host, resumed) => f.connected.push({ host, resumed }),
@@ -189,7 +198,8 @@ test('manual relay changes hold new requests and replay each late event once', a
 });
 
 test('network recovery moves to faster LAN, keeps the relay and promotes it without redial', async t => {
-  const f = await fixture(t, { handshakeDelay: { [RELAY_URL]: 100 } });
+  // networkChanged() sends a 0ms local pong alongside the 200ms handshake -> median 100ms (score 35 >= 25 gain over LAN).
+  const f = await fixture(t, { handshakeDelay: { [RELAY_URL]: 200 } });
   const relay = f.current;
   f.direct = true;
   const pending = f.request(8);
@@ -246,24 +256,126 @@ test('a host without resume keeps its healthy session when the relay preference 
   await pending;
 });
 
-test('path rankings use the median, direct margin, failure window and move threshold', t => {
-  t.mock.timers.enable({ apis: ['Date'], now: 1000000 });
-  const times = new PathTimes();
-  for (const ms of [90, 100, 110, 100, 1000]) times.sample('relay a', ms);
-  times.sample('direct b', 110);
-  assert.equal(times.rtt('relay a'), 100);
-  assert.ok(times.score('direct b') < times.score('relay a'));
-  assert.equal(times.shouldMove('relay a', 'direct b', false), false);
-  times.sample('relay c', 70);
-  assert.equal(times.shouldMove('relay a', 'relay c', false), true);
-  times.failed('relay c');
-  assert.equal(times.score('relay c'), 140);
-  t.mock.timers.tick(600001);
-  assert.equal(times.score('relay c'), 70);
+test('composite stability scoring applies 150ms sweet spot, jitter, fixed-step failures, cooldowns, and hysteresis', () => {
+  assert.equal(SWEET_SPOT_RTT_MS, 150);
+  assert.equal(SWEET_SPOT_SLOPE, 0.35);
+  assert.equal(effectiveRtt(0), 0);
+  assert.ok(Math.abs(effectiveRtt(35) - 12.25) < 1e-6);
+  assert.ok(Math.abs(effectiveRtt(100) - 35) < 1e-6);
+  assert.ok(Math.abs(effectiveRtt(150) - 52.5) < 1e-6);
+  assert.ok(Math.abs(effectiveRtt(151) - 53.5) < 1e-6);
+  assert.ok(Math.abs(effectiveRtt(250) - 152.5) < 1e-6);
+
+  assert.equal(JITTER_THRESHOLD_MS, 80);
+  assert.equal(JITTER_WEIGHT, 0.5);
+  assert.equal(MAX_JITTER_PENALTY_MS, 300);
+  assert.equal(jitterPenalty([]), 0);
+  assert.equal(jitterPenalty([40]), 0);
+  assert.equal(jitterPenalty([20, 30, 30, 40, 110]), 0);
+  assert.ok(Math.abs(jitterPenalty([20, 30, 30, 40, 190]) - 40) < 1e-6);
+  assert.equal(jitterPenalty([20, 20, 20, 20, 900]), 300);
+
+  assert.equal(FAILURE_BASE_PENALTY_MS, 120);
+  assert.equal(MAX_FAILURE_DOUBLINGS, 3);
+  assert.equal(failurePenalty(0), 0);
+  assert.equal(failurePenalty(1), 120);
+  assert.equal(failurePenalty(2), 240);
+  assert.equal(failurePenalty(3), 480);
+  assert.equal(failurePenalty(4), 480);
+
+  // Cooldown lifecycle: 90s single drop, 15m repeated failure (>= 2 within 10m), retained past 10m window.
+  let clock = 1000000;
+  const times = new PathTimes(() => clock);
+  assert.equal(times.recentFailureCount('relay sh'), 0);
+  assert.equal(times.isCoolingDown('relay sh'), false);
+  assert.equal(times.isRepeatedFailureCoolingDown('relay sh'), false);
+
+  times.failed('relay sh');
+  assert.equal(times.recentFailureCount('relay sh'), 1);
+  assert.equal(times.isCoolingDown('relay sh'), true);
+  assert.equal(times.isRepeatedFailureCoolingDown('relay sh'), false);
+  clock += RECENT_DROP_COOLDOWN_MS - 1;
+  assert.equal(times.isCoolingDown('relay sh'), true);
+  clock += 1;
+  assert.equal(times.isCoolingDown('relay sh'), false);
+  assert.equal(times.recentFailureCount('relay sh'), 1);
+
+  // Second failure 8m later starts full 15m cooldown.
+  clock = 1000000 + 8 * 60000;
+  times.failed('relay sh');
+  assert.equal(times.recentFailureCount('relay sh'), 2);
+  assert.equal(times.isCoolingDown('relay sh'), true);
+  assert.equal(times.isRepeatedFailureCoolingDown('relay sh'), true);
+
+  // 12m after second failure: 10m window expired (count === 0), 15m cooldown stays active.
+  clock += 12 * 60000;
+  assert.equal(times.recentFailureCount('relay sh'), 0);
+  assert.equal(times.isRepeatedFailureCoolingDown('relay sh'), true);
+  assert.equal(times.isCoolingDown('relay sh'), true);
+
+  // Exactly 15m after second failure: cooldown expires.
+  clock = 1000000 + 8 * 60000 + REPEATED_FAILURE_COOLDOWN_MS;
+  assert.equal(times.isRepeatedFailureCoolingDown('relay sh'), false);
+  assert.equal(times.isCoolingDown('relay sh'), false);
+
+  // Failures > 10m apart only trigger the 90s cooldown, not 15m repeated cooldown.
+  times.failed('relay bj');
+  clock += FAILURE_WINDOW_MS + 1000;
+  times.failed('relay bj');
+  assert.equal(times.recentFailureCount('relay bj'), 1);
+  assert.equal(times.isRepeatedFailureCoolingDown('relay bj'), false);
+  assert.equal(times.isCoolingDown('relay bj'), true);
+  clock += RECENT_DROP_COOLDOWN_MS;
+  assert.equal(times.isCoolingDown('relay bj'), false);
+
+  // Composite score: penaltyMs, jitter, failures, direct margin, and MIN_MOVE_GAIN hysteresis.
+  assert.equal(NO_RELAY_MARGIN, 1.2);
+  assert.equal(MOVE_RATIO, 0.7);
+  assert.equal(MIN_MOVE_GAIN, 25);
+  for (const ms of [35, 35, 35, 35, 35]) times.sample('relay hot', ms);
+  for (const ms of [140, 140, 140, 140, 140]) times.sample('relay overseas', ms);
+  for (const ms of [30, 30, 30, 30, 210]) times.sample('relay jittery', ms);
+  times.sample('direct lan', 100);
+
+  const hot = { key: 'relay hot', relay: true };
+  const hotLoaded = { key: 'relay hot', relay: true, penaltyMs: 150 };
+  const overseas = { key: 'relay overseas', relay: true };
+  const jittery = { key: 'relay jittery', relay: true };
+  const lan = { key: 'direct lan', relay: false, penaltyMs: 400 };
+
+  assert.ok(Math.abs(times.score(hot) - 12.25) < 1e-6);
+  assert.ok(Math.abs(times.score(hotLoaded) - 162.25) < 1e-6);
+  assert.ok(Math.abs(times.score(overseas) - 49) < 1e-6);
+  assert.ok(Math.abs(times.score(jittery) - 60.5) < 1e-6);
+  assert.ok(Math.abs(times.score(lan) - (effectiveRtt(100) / NO_RELAY_MARGIN)) < 1e-6);
+
+  // Single failure on 35ms hot relay (+120 => 132.25) pushes it behind healthy 140ms overseas (49.0).
+  times.failed('relay hot');
+  assert.deepEqual(rankPaths([hot, overseas], times).map(p => p.key), ['relay overseas', 'relay hot']);
+  assert.equal(shouldMove(hot, overseas, times, false), true);
+
+  // After failure window expires, penaltyMs=150 still moves off hot onto healthy overseas.
+  clock += FAILURE_WINDOW_MS + 1;
+  assert.equal(shouldMove(hotLoaded, overseas, times, false), true);
+
+  // Hysteresis requires BOTH toScore <= fromScore * 0.7 AND (fromScore - toScore) >= 25.
+  times.sample('relay a', 100); // 35.0
+  times.sample('relay b', 40); // 14.0 -> ratio 0.4 <= 0.7, gain 21 < 25 -> do NOT move
+  times.sample('relay c', 10); // 3.5 -> ratio 0.1 <= 0.7, gain 31.5 >= 25 -> move
+  const a = { key: 'relay a', relay: true };
+  const b = { key: 'relay b', relay: true };
+  const c = { key: 'relay c', relay: true };
+  const unknown = { key: 'relay unknown', relay: true };
+  assert.equal(shouldMove(a, a, times, true), false);
+  assert.equal(shouldMove(a, b, times, false), false);
+  assert.equal(shouldMove(a, b, times, true), true);
+  assert.equal(shouldMove(a, c, times, false), true);
+  assert.equal(shouldMove(a, unknown, times, false), false);
+  assert.equal(shouldMove(unknown, b, times, false), true);
 });
 
 test('failed welcome on a relay-to-direct move reclaims the old connection and replays its frozen cursor', async t => {
-  const f = await fixture(t, { handshakeDelay: { [RELAY_URL]: 100 } });
+  const f = await fixture(t, { handshakeDelay: { [RELAY_URL]: 200 } });
   const old = f.current;
   const greeting = gate();
   f.direct = true;
@@ -316,7 +428,7 @@ test('a reclaimed connection closed just after welcome goes through reconnect be
     this.disconnect(new Error('Reclaim path lost'));
     return host;
   };
-  const f = await fixture(t, { handshakeDelay: { [RELAY_URL]: 100 } });
+  const f = await fixture(t, { handshakeDelay: { [RELAY_URL]: 200 } });
   const old = f.current;
   f.direct = true;
   f.beforeWelcome = async round => {
@@ -1129,4 +1241,319 @@ test('HostLink.relayChanged immediately disconnects official bare-IP relays on s
   lan.disableOfficial();
   assert.equal(directRound.closed, false);
   assert.equal(standbyRound.closed, true);
+});
+
+test('default keepalive timings preserve direct 2s+3s, idle 10s+5s, and two-tier relay 3s/5s/9s', () => {
+  assert.equal(IDLE_KEEPALIVE_QUIET_MS, 10000);
+  assert.equal(IDLE_KEEPALIVE_ANSWER_MS, 5000);
+  assert.equal(DIRECT_WAITING_QUIET_MS, 2000);
+  assert.equal(DIRECT_WAITING_ANSWER_MS, 3000);
+  assert.equal(RELAY_WAITING_QUIET_MS, 3000);
+  assert.equal(RELAY_WAITING_EARLY_COMPARE_MS, 2000);
+  assert.equal(RELAY_WAITING_ANSWER_MS, 6000);
+  assert.deepEqual(DEFAULT_HOST_KEEPALIVE_TIMINGS, {
+    quietMs: 10000,
+    answerMs: 5000,
+    waitingQuietMs: 2000,
+    waitingAnswerMs: 3000,
+    relayWaitingQuietMs: 3000,
+    relayWaitingEarlyCompareMs: 2000,
+    relayWaitingAnswerMs: 6000,
+  });
+});
+
+test('dropping an active low-RTT relay puts it in 90s cooldown, reports onRelayFailed, and reconnects to healthy alternate first', async t => {
+  const hk = 'https://hk.relay.kettu.sh';
+  const failedOrigins = [];
+  const f = await fixture(t, {
+    available: [hk, RELAY_URL],
+    handshakeDelay: { [hk]: 10, [RELAY_URL]: 80 },
+    linkOptions: {
+      onRelayFailed: origin => failedOrigins.push(origin),
+    },
+  });
+  assert.equal(f.current.path, hk);
+  const dialsBefore = f.dials.length;
+  f.current.drop();
+  await until(() => f.connected.length === 2);
+  assert.equal(failedOrigins.includes(hk), true);
+  assert.equal(f.dials.slice(dialsBefore).find(item => item.origin)?.origin, RELAY_URL);
+  assert.equal(f.current.path, RELAY_URL);
+});
+
+test('injecting penaltyMs in comparePaths smoothly moves off penalized low-RTT relay onto healthy higher-RTT cross-region relay', async t => {
+  const hk = 'https://hk.relay.kettu.sh';
+  let hkPenalty = 0;
+  const f = await fixture(t, {
+    available: [hk, RELAY_URL],
+    handshakeDelay: { [hk]: 15, [RELAY_URL]: 120 },
+    linkOptions: {
+      getRelayPenalty: origin => (origin === hk ? hkPenalty : 0),
+    },
+  });
+  assert.equal(f.current.path, hk);
+  const statesBefore = f.states.slice();
+  hkPenalty = 200;
+  f.link.relayChanged();
+  await until(() => f.connected.length === 2);
+  assert.equal(f.current.path, RELAY_URL);
+  assert.equal(f.states.slice(statesBefore.length).includes('reconnecting'), false);
+});
+
+test('two-tier relay keepalive runs non-destructive early compare at 3s+2s and rescues stalled request without drop', async t => {
+  const hk = 'https://hk.relay.kettu.sh';
+  const failedOrigins = [];
+  let pingsOnHk = 0;
+  const f = await fixture(t, {
+    available: [hk, RELAY_URL],
+    handshakeDelay: { [hk]: 10, [RELAY_URL]: 60 },
+    onPing: async round => {
+      if (round.path === hk) {
+        pingsOnHk++;
+        return; // Simulate blackholed relay socket
+      }
+      await round.send({ type: 'pong' });
+    },
+    linkOptions: {
+      onRelayFailed: origin => failedOrigins.push(origin),
+      keepaliveTimings: {
+        quietMs: 60000,
+        answerMs: 60000,
+        relayWaitingQuietMs: 60,
+        relayWaitingEarlyCompareMs: 50,
+        relayWaitingAnswerMs: 1500,
+      },
+    },
+  });
+  assert.equal(f.current.path, hk);
+  const hkRound = f.current;
+  // Silence hk by dropping incoming request processing (host never reads or answers request 1 on hk).
+  f.skipRequest = round => round === hkRound;
+  const pending = f.request(101);
+  await until(() => pingsOnHk >= 1);
+  // Early compare fires at ~110ms (well before 1560ms hard drop), smoothly switches to RELAY_URL and replays request.
+  await until(() => f.connected.length === 2 && f.current.path === RELAY_URL && f.read.length === 1);
+  assert.equal(f.states.includes('reconnecting'), false);
+  assert.equal(failedOrigins.includes(hk), true);
+  await f.publish({ type: 'response', id: f.read[0].id, result: 'rescued' });
+  await pending;
+  assert.equal(f.received.at(-1).id, 101);
+  assert.equal(f.received.at(-1).result, 'rescued');
+});
+
+test('traffic arriving between relay early compare and answer deadline cancels hard disconnect on the same socket', async t => {
+  let pings = 0;
+  const f = await fixture(t, {
+    available: [RELAY_URL],
+    onPing: async round => {
+      pings++;
+      setTimeout(() => {
+        if (!round.closed) void round.send({ type: 'pong' });
+      }, 150);
+    },
+    linkOptions: {
+      keepaliveTimings: {
+        quietMs: 60000,
+        answerMs: 60000,
+        relayWaitingQuietMs: 60,
+        relayWaitingEarlyCompareMs: 50,
+        relayWaitingAnswerMs: 400,
+      },
+    },
+  });
+  const initialRound = f.current;
+  const pending = f.request(202);
+  await until(() => pings >= 1);
+  // Wait past early compare (50ms) and pong arrival (150ms), and past original 400ms deadline.
+  await delay(500);
+  assert.equal(initialRound.closed, false);
+  assert.equal(f.rounds.length, 1);
+  assert.equal(f.states.includes('reconnecting'), false);
+  await f.publish({ type: 'response', id: 1, result: 'ok' });
+  await pending;
+});
+
+test('stalled relay request hard disconnects after relayWaitingQuiet + relayWaitingAnswer and reports failure', async t => {
+  const failedOrigins = [];
+  let silenceCurrent = false;
+  const f = await fixture(t, {
+    available: [RELAY_URL],
+    onPing: async round => {
+      if (silenceCurrent) return;
+      await round.send({ type: 'pong' });
+    },
+    linkOptions: {
+      onRelayFailed: origin => failedOrigins.push(origin),
+      keepaliveTimings: {
+        quietMs: 60000,
+        answerMs: 60000,
+        waitingQuietMs: 20,
+        waitingAnswerMs: 20,
+        relayWaitingQuietMs: 60,
+        relayWaitingEarlyCompareMs: 50,
+        relayWaitingAnswerMs: 220,
+      },
+    },
+  });
+  const first = f.current;
+  silenceCurrent = true;
+  const started = Date.now();
+  const pending = f.request(303).catch(() => {});
+  await until(() => first.closed);
+  const elapsed = Date.now() - started;
+  // Must use relay timings (~280ms total), NOT direct 40ms or early-compare 110ms.
+  assert.ok(elapsed >= 230, `Expected relay hard disconnect >= 230ms, got ${elapsed}ms`);
+  assert.equal(failedOrigins.includes(RELAY_URL), true);
+  silenceCurrent = false;
+  await until(() => f.connected.length === 2);
+  f.link.close();
+  await pending;
+});
+
+test('direct path waiting keepalive stays at direct 2s+3s without triggering early compare', async t => {
+  let silenceDirect = false;
+  let pings = 0;
+  const f = await fixture(t, {
+    direct: true,
+    available: [],
+    onPing: async round => {
+      pings++;
+      if (silenceDirect) return;
+      await round.send({ type: 'pong' });
+    },
+    linkOptions: {
+      keepaliveTimings: {
+        quietMs: 60000,
+        answerMs: 60000,
+        waitingQuietMs: 40,
+        waitingAnswerMs: 60,
+        relayWaitingQuietMs: 400,
+        relayWaitingEarlyCompareMs: 200,
+        relayWaitingAnswerMs: 800,
+      },
+    },
+  });
+  assert.equal(f.current.path, 'direct');
+  const first = f.current;
+  silenceDirect = true;
+  const started = Date.now();
+  const pending = f.request(404).catch(() => {});
+  await until(() => first.closed);
+  const elapsed = Date.now() - started;
+  assert.equal(pings >= 1, true);
+  assert.ok(elapsed >= 80 && elapsed < 350, `Expected direct hard disconnect ~100ms, got ${elapsed}ms`);
+  f.link.close();
+  await pending;
+});
+
+test('welcome timeout and unreachable relay dials report failure to PathTimes and callbacks without double-counting', async t => {
+  const crypto = currentCryptoPrimitives();
+  const hostKey = await crypto.generateX25519KeyPair();
+  const key = await crypto.generateX25519KeyPair();
+  const id = encodeBase64Url(hostKey.publicKey);
+  const hk = 'https://hk.relay.kettu.sh';
+  const ownOrigin = 'https://own.example:7443';
+  const hostRelay = { id: 'aaaaaaaaaaaaaaaaaaaaaaaaaa', urls: [RELAY_URL, hk], own: { url: ownOrigin } };
+  const attempted = [];
+  const failed = [];
+  let connectedOrigin = null;
+
+  const link = new HostLink({
+    async dialDirect() { throw new Error('no LAN'); },
+    async dialRelay(origin) {
+      if (origin === hk || origin === ownOrigin) {
+        throw new Error('Relay unreachable');
+      }
+      const handshake = await NoiseHandshake.create({ role: 'responder', pattern: 'IK', staticKey: hostKey });
+      let frameHandler;
+      let channel;
+      return {
+        onFrame(handler) { frameHandler = handler; },
+        onClose() {},
+        close() {},
+        async send(frame) {
+          if (!handshake.finished) {
+            await handshake.readMessage(frame);
+            const reply = await handshake.writeMessage();
+            channel = new EncryptedChannel(await handshake.split(), {
+              write(bytes) { frameHandler(bytes); },
+              message(msg) {
+                if (msg.kind === 'json' && msg.value.type === 'hello') {
+                  void channel.send({
+                    kind: 'json',
+                    value: {
+                      type: 'welcome', protocol: 4, features: ['standby'], resume: 'tok',
+                      host: { name: 'Desktop', platform: 'linux', version: '1' }, device: { id: 'phone' },
+                      addresses: [], relay: hostRelay,
+                    },
+                  });
+                }
+              },
+              end() {},
+            });
+            frameHandler(reply);
+          } else {
+            await channel.receive(frame);
+          }
+        },
+      };
+    },
+  }, {
+    appVersion: '1', osVersion: 'HarmonyOS', device: { name: 'Phone', model: 'Test' },
+    isOfficialRelayAllowed: () => true,
+    prepareRelayToken: async () => 'scoped-token',
+    resolveRelayTargets: () => [
+      { origin: hk, pin: null, sendsToken: true, penaltyMs: 0 },
+      { origin: ownOrigin, pin: null, sendsToken: false, penaltyMs: 0 },
+      { origin: RELAY_URL, pin: null, sendsToken: true, penaltyMs: 0 },
+    ],
+    onRelayAttempted: (origin, outcome) => attempted.push([origin, outcome]),
+    onRelayFailed: origin => failed.push(origin),
+  }, {
+    onState() {},
+    onReceive() {},
+    onConnected(host) { connectedOrigin = host.lastRelay; },
+  });
+  t.after(() => link.close());
+  link.start({ id, hostKey: id, name: 'Desktop', platform: 'linux', version: '1', route: 'relay',
+    addresses: [], relay: hostRelay }, key);
+  await until(() => connectedOrigin === RELAY_URL);
+
+  // Official hk unreachable goes through onRelayAttempted (NOT double-counted in onRelayFailed);
+  // own unreachable goes through onRelayFailed (NOT onRelayAttempted); both are recorded in PathTimes.
+  assert.deepEqual(attempted, [[hk, 'unreachable'], [RELAY_URL, 'joined']]);
+  assert.deepEqual(failed, [ownOrigin]);
+  assert.equal(link.times.isCoolingDown(`relay ${hk}`), true);
+  assert.equal(link.times.isCoolingDown(`relay ${ownOrigin}`), true);
+  assert.equal(link.times.isCoolingDown(`relay ${RELAY_URL}`), false);
+});
+
+test('welcome timeout during reconnect records failure cooldown and steers next retry to healthy alternate', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 100000 });
+  const hk = 'https://hk.relay.kettu.sh';
+  const failedOrigins = [];
+  const heldWelcome = gate();
+  let stallHkWelcome = false;
+  const f = await fixture(t, {
+    available: [hk, RELAY_URL],
+    beforeHello: async round => {
+      if (stallHkWelcome && round.path === hk) await heldWelcome.promise;
+    },
+    linkOptions: {
+      onRelayFailed: origin => failedOrigins.push(origin),
+    },
+  });
+  assert.equal(f.current.path, hk);
+  const first = f.current;
+  stallHkWelcome = true;
+  f.available = [hk];
+  first.drop();
+  t.mock.timers.tick(0);
+  await until(() => f.rounds.some(r => r !== first && r.path === hk && r.hello));
+  // Advance past 10s welcome timeout; second failure within 10m enters 15m repeated-failure cooldown.
+  t.mock.timers.tick(10001);
+  await until(() => failedOrigins.filter(origin => origin === hk).length >= 2);
+  assert.equal(f.link.times.isRepeatedFailureCoolingDown(`relay ${hk}`), true);
+  heldWelcome.resolve();
+  f.link.close();
 });

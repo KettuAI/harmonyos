@@ -9,14 +9,15 @@ import { http } from '@kit.NetworkKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { systemDateTime } from '@kit.BasicServicesKit';
 import {
-  AccountHostRelay, COLD_START_REGIONS, decodeBase64Url, fastestRegions, HostLegRegion, HostRelay,
-  HostRelayRoutePreference, isIpHost, isOwnRelay, ListedRegion, localizedRegionName, MAX_FORWARDED_SIGNED_LISTS,
-  measureRoundTrips, parseRelayPreference, ownRelayEndpoint, OwnRelayEndpoint, parseHttpOrigin, parseRelayInfo,
-  parseRelayOwnMessage, RelayAttempt, RelayEndpoint, RelayOwnEndpoint, parseRegionCache, parseRelayRegionsMessage,
-  parseSignedRegionList, rankedEndpoints, REGIONS_FEATURE, RELAY_TOKENS_FEATURE, relayRegionLabel, ResolveRelayOptions,
-  trustedRelay, RegionList, RegionListCache, REGION_TIMING, regionListRegionById, regionListRegionByOrigin,
-  REGIONS_PATH, PING_PATH, RelayPreference, relayPreferenceRaw, RelayRegionsMessage, relayHostId, RELAY_URL,
-  serializeRegionCache, SignedRegionList, verifySignedRegionList,
+  AccountHostRelay, COLD_START_REGIONS, decodeBase64Url, effectiveRtt, failurePenalty, fastestRegions, HostLegRegion,
+  HostRelay, HostRelayRoutePreference, isIpHost, isOwnRelay, ListedRegion, localizedRegionName,
+  MAX_FORWARDED_SIGNED_LISTS, measureRoundTrips, parseRelayPreference, ownRelayEndpoint, OwnRelayEndpoint,
+  parseHttpOrigin, parseRelayInfo, parseRelayOwnMessage, PathTimes, PREFERRED_REGIONS, RelayAttempt, RelayEndpoint,
+  RelayOwnEndpoint, parseRegionCache, parseRelayRegionsMessage, parseSignedRegionList, rankedEndpoints,
+  REGIONS_FEATURE, RELAY_TOKENS_FEATURE, relayRegionLabel, ResolveRelayOptions, trustedRelay, RegionList,
+  RegionListCache, REGION_TIMING, regionListRegionById, regionListRegionByOrigin, REGIONS_PATH, PING_PATH,
+  RelayPreference, relayPreferenceRaw, RelayRegionsMessage, relayHostId, RELAY_URL, serializeRegionCache,
+  SignedRegionList, verifySignedRegionList,
 } from '@kettu/kit';
 import { pinnedHttpGet, pinnedPing } from '@kettu/kit';
 import { accountSession } from './AccountState';
@@ -91,7 +92,9 @@ interface DiscoveryCandidate {
 
 interface MirrorCandidate {
   region: ListedRegion;
-  rtt: number | null;
+  tier: number;
+  score: number | null;
+  unknownPenalty: number;
   order: number;
 }
 
@@ -146,6 +149,7 @@ class RelayRegionStore {
   private etag: string | null = null;
   private times: Map<string, MeasuredTime> = new Map();
   private drainedUntil: Map<string, number> = new Map();
+  private readonly failureTracker: PathTimes = new PathTimes((): number => this.now());
   private legsByHost: Map<string, HostLegRegion[]> = new Map();
   private hostSerials: Map<string, number> = new Map();
   private hostMessages: Map<string, number> = new Map();
@@ -407,7 +411,10 @@ class RelayRegionStore {
     const routePref: HostRelayRoutePreference = routePreference ?? this.hostRoutePreferences.get(hostId) ?? 'auto';
     const own = ownRelayEndpoint(resolvedRelay, RELAY_URL);
     if (routePref === 'own') {
-      return own !== null ? own.url : null;
+      if (own === null || this.isDrained(own.url) || this.isCoolingDown(own.url)) {
+        return null;
+      }
+      return own.url;
     }
     if (this.preference.kind === 'auto') {
       return null;
@@ -416,7 +423,11 @@ class RelayRegionStore {
       return null;
     }
     if (this.preference.kind === 'own') {
-      return own !== null && own.url === this.preference.origin ? own.url : null;
+      if (own === null || own.url !== this.preference.origin ||
+        this.isDrained(own.url) || this.isCoolingDown(own.url)) {
+        return null;
+      }
+      return own.url;
     }
     if (!this.officialActive() || isOwnRelay(resolvedRelay, RELAY_URL)) {
       return null;
@@ -428,7 +439,7 @@ class RelayRegionStore {
         continue;
       }
       if (this.matchesPreference(origin, resolvedRelay)) {
-        return origin;
+        return this.isDrained(origin) || this.isCoolingDown(origin) ? null : origin;
       }
     }
     return null;
@@ -466,16 +477,91 @@ class RelayRegionStore {
     return null;
   }
 
+  private normalizeOrigin(origin: string): string {
+    return parseHttpOrigin(origin)?.origin ?? origin;
+  }
+
+  /** Whether `origin` is a verified official Kettu relay (domain-trusted or SPKI-pinned). */
+  isOfficialOrigin(origin: string): boolean {
+    const normalized = this.normalizeOrigin(origin);
+    if (normalized === RELAY_URL || trustedRelay(normalized, RELAY_URL)) {
+      return true;
+    }
+    return this.officialPinOf(normalized) !== null;
+  }
+
+  private verifiedRegion(origin: string): ListedRegion | null {
+    const normalized = this.normalizeOrigin(origin);
+    const knownEntry = this.known.get(normalized);
+    if (knownEntry !== undefined && knownEntry.serial >= this.serial) {
+      return knownEntry.region;
+    }
+    const list = this.list;
+    if (list !== null && list.serial >= this.serial) {
+      const listed = regionListRegionByOrigin(list, normalized);
+      if (listed !== null) {
+        return listed;
+      }
+    }
+    return this.forwardedRegionByOrigin(normalized);
+  }
+
+  private withLatestRegionPenalty(region: ListedRegion): ListedRegion {
+    const latest = this.verifiedRegion(region.origin);
+    const nextPenalty = latest !== null ? latest.penaltyMs : region.penaltyMs;
+    if (nextPenalty === region.penaltyMs) {
+      return region;
+    }
+    return {
+      id: region.id,
+      name: region.name,
+      names: region.names,
+      origin: region.origin,
+      pin: region.pin,
+      state: region.state,
+      penaltyMs: nextPenalty,
+    };
+  }
+
+  private withLatestPenalty(legs: HostLegRegion[]): HostLegRegion[] {
+    return legs.map((leg: HostLegRegion): HostLegRegion => {
+      const updated = this.withLatestRegionPenalty(leg.region);
+      return updated === leg.region ? leg : { region: updated, hostRtt: leg.hostRtt };
+    });
+  }
+
   /** A relay reported it drains: try it last for a while; only official drains reread the official list. */
   noteDrain(origin: string, official: boolean = true): void {
-    this.drainedUntil.set(origin, this.now() + REGION_TIMING.drained);
+    const normalized = this.normalizeOrigin(origin);
+    this.drainedUntil.set(normalized, this.now() + REGION_TIMING.drained);
     if (official) {
       this.failed();
+    } else {
+      this.failed(normalized);
     }
   }
 
-  /** A failed dial asks for a fresh list, with the same retry gap as iOS. */
-  failed(): void {
+  /**
+   * Without an origin, asks for a fresh signed list respecting the 30s retry gap.
+   * With an origin, records a drop/timeout/dial failure, updating 90s single-drop and
+   * 15m repeated-failure cooldowns and notifying listeners when `relay.prefer` changes.
+   */
+  failed(origin?: string): void {
+    if (origin !== undefined && origin.length > 0) {
+      const normalized = this.normalizeOrigin(origin);
+      const official = this.isOfficialOrigin(normalized);
+      const wasRepeated = official ? this.isRepeatedFailureCoolingDown(normalized) : false;
+      const preferBefore = official ? JSON.stringify(this.preferredRegions()) : '';
+      this.failureTracker.failed(normalized);
+      if (official) {
+        const nowRepeated = this.isRepeatedFailureCoolingDown(normalized);
+        const preferAfter = JSON.stringify(this.preferredRegions());
+        if ((!wasRepeated && nowRepeated) || preferBefore !== preferAfter) {
+          this.publish();
+        }
+      }
+      return;
+    }
     this.lastListSuccess = null;
     if (this.officialActive() && this.foreground && this.refreshing === null &&
       (this.lastListAttempt === null || this.now() - this.lastListAttempt >= REGION_TIMING.retryGap)) {
@@ -483,9 +569,43 @@ class RelayRegionStore {
     }
   }
 
-  /** A relay dial try ended: an unreachable official relay refreshes the region list (iOS dialed). */
-  dialed(_origin: string, attempt: RelayAttempt): void {
+  /** Number of failures recorded for `origin` within the 10-minute failure window. */
+  recentFailureCount(origin: string): number {
+    return this.failureTracker.recentFailureCount(this.normalizeOrigin(origin));
+  }
+
+  /** Whether `origin` is currently in 90s single-drop or 15m repeated-failure cooldown. */
+  isCoolingDown(origin: string): boolean {
+    return this.failureTracker.isCoolingDown(this.normalizeOrigin(origin));
+  }
+
+  /** Whether `origin` is currently in 15m repeated-failure cooldown. */
+  isRepeatedFailureCoolingDown(origin: string): boolean {
+    return this.failureTracker.isRepeatedFailureCoolingDown(this.normalizeOrigin(origin));
+  }
+
+  /** Whether `origin` is currently marked as draining. */
+  isDrained(origin: string): boolean {
+    return (this.drainedUntil.get(this.normalizeOrigin(origin)) ?? 0) > this.now();
+  }
+
+  /** Server-reported load penalty in milliseconds for an official region, or 0 for own/unknown relays. */
+  regionPenalty(origin: string): number {
+    const normalized = this.normalizeOrigin(origin);
+    if (!this.isOfficialOrigin(normalized)) {
+      return 0;
+    }
+    const region = this.verifiedRegion(normalized);
+    if (region === null || !Number.isFinite(region.penaltyMs) || region.penaltyMs <= 0) {
+      return 0;
+    }
+    return region.penaltyMs;
+  }
+
+  /** A relay dial try ended: an unreachable official relay records cooldown and refreshes the list. */
+  dialed(origin: string, attempt: RelayAttempt): void {
     if (attempt === 'unreachable') {
+      this.failed(origin);
       this.failed();
     }
   }
@@ -719,7 +839,10 @@ class RelayRegionStore {
       main: RELAY_URL,
       hasRelayToken: accountSession.hasRelayToken,
       relayTokensFeature: this.relayTokensFeature,
-      isDrained: (origin: string): boolean => (this.drainedUntil.get(origin) ?? 0) > this.now(),
+      isDrained: (origin: string): boolean => this.isDrained(origin),
+      isCoolingDown: (origin: string): boolean => this.isCoolingDown(origin),
+      recentFailures: (origin: string): number => this.recentFailureCount(origin),
+      regionPenalty: (origin: string): number => this.regionPenalty(origin),
       includeOfficial,
       own,
       ownDeviceRtt: own === null ? null : this.ownTimes.get(own.url)?.rtt ?? null,
@@ -762,25 +885,37 @@ class RelayRegionStore {
         return;
       }
       if (!out.some((existing: ListedRegion): boolean => existing.origin === region.origin)) {
-        out.push(region);
+        out.push(this.withLatestRegionPenalty(region));
       }
     };
     if (this.preference.kind === 'official' && this.preference.id !== 'main') {
-      pushUnique(regionListRegionById(list, this.preference.id));
+      const chosen = regionListRegionById(list, this.preference.id);
+      if (chosen !== null && !this.isDrained(chosen.origin) && !this.isCoolingDown(chosen.origin)) {
+        pushUnique(chosen);
+      }
     }
     const regionalList: RegionList = {
       serial: list.serial,
-      regions: list.regions.filter((region: ListedRegion): boolean => region.origin !== RELAY_URL),
+      regions: list.regions
+        .filter((region: ListedRegion): boolean => region.origin !== RELAY_URL)
+        .map((region: ListedRegion): ListedRegion => this.withLatestRegionPenalty(region)),
     };
     const fastestIds = fastestRegions(
       regionalList,
       (region: ListedRegion): number | null => this.times.get(region.origin)?.rtt ?? null,
-      COLD_START_REGIONS
+      COLD_START_REGIONS,
+      (region: ListedRegion): boolean => this.isDrained(region.origin) || this.isCoolingDown(region.origin)
     );
     for (let i = 0; i < fastestIds.length; i++) {
       pushUnique(regionListRegionById(list, fastestIds[i]));
     }
     if (fastestIds.length === 0) {
+      for (let i = 0; i < regionalList.regions.length && out.length < COLD_START_REGIONS; i++) {
+        const candidate = regionalList.regions[i];
+        if (!this.isDrained(candidate.origin) && !this.isCoolingDown(candidate.origin)) {
+          pushUnique(candidate);
+        }
+      }
       for (let i = 0; i < regionalList.regions.length && out.length < COLD_START_REGIONS; i++) {
         pushUnique(regionalList.regions[i]);
       }
@@ -788,7 +923,7 @@ class RelayRegionStore {
     return out;
   }
 
-  /** Ranked RelayEndpoint targets (origin, verified pin, sendsToken), mirroring iOS rankedEndpoints. */
+  /** Ranked RelayEndpoint targets (origin, verified pin, sendsToken, penaltyMs), mirroring iOS rankedEndpoints. */
   resolveTargets(relay: HostRelay, options?: ResolveRelayOptions): RelayEndpoint[] {
     const own = ownRelayEndpoint(relay, RELAY_URL);
     const routePref = options?.routePreference ??
@@ -796,13 +931,14 @@ class RelayRegionStore {
     const origins = this.resolveEndpoints(relay, options?.lastRelay, options?.excluding, options?.includeOfficial, routePref);
     return origins.map((origin: string): RelayEndpoint => {
       if (own !== null && origin === own.url) {
-        return { origin, pin: own.pin ?? null, sendsToken: false };
+        return { origin, pin: own.pin ?? null, sendsToken: false, penaltyMs: 0 };
       }
-      return { origin, pin: this.officialPinOf(origin), sendsToken: true };
+      return { origin, pin: this.officialPinOf(origin), sendsToken: true, penaltyMs: this.regionPenalty(origin) };
     });
   }
 
-  /** The regions `relay.prefer` reports: the fastest two active regional nodes, manual non-main choice first. */
+  /** The regions `relay.prefer` reports: best active regional nodes by effectiveRtt + penaltyMs,
+   * excluding regions in 15m repeated-failure cooldown unless all are cooling down. */
   preferredRegions(): string[] {
     const list = this.list;
     if (list === null) {
@@ -810,16 +946,22 @@ class RelayRegionStore {
     }
     const regionalList: RegionList = {
       serial: list.serial,
-      regions: list.regions.filter((region: ListedRegion): boolean =>
-        region.origin !== RELAY_URL && region.id !== 'main'),
+      regions: list.regions
+        .filter((region: ListedRegion): boolean => region.origin !== RELAY_URL && region.id !== 'main')
+        .map((region: ListedRegion): ListedRegion => this.withLatestRegionPenalty(region)),
     };
-    const fastest = fastestRegions(regionalList, (region: ListedRegion): number | null =>
-      this.times.get(region.origin)?.rtt ?? null);
+    const fastest = fastestRegions(
+      regionalList,
+      (region: ListedRegion): number | null => this.times.get(region.origin)?.rtt ?? null,
+      PREFERRED_REGIONS,
+      (region: ListedRegion): boolean => this.isRepeatedFailureCoolingDown(region.origin)
+    );
     if (this.preference.kind === 'official' && this.preference.id !== 'main') {
       const chosen = regionListRegionById(list, this.preference.id);
-      if (chosen !== null && chosen.state === 'active' && chosen.origin !== RELAY_URL && chosen.id !== 'main') {
+      if (chosen !== null && chosen.state === 'active' && chosen.origin !== RELAY_URL && chosen.id !== 'main' &&
+        !this.isRepeatedFailureCoolingDown(chosen.origin)) {
         const rest = fastest.filter((entry: string): boolean => entry !== chosen.id);
-        return [chosen.id].concat(rest).slice(0, 2);
+        return [chosen.id].concat(rest).slice(0, PREFERRED_REGIONS);
       }
     }
     return fastest;
@@ -1055,7 +1197,7 @@ class RelayRegionStore {
       return null;
     }
     if ((this.hostSerials.get(relayHostId) ?? -1) >= this.serial) {
-      return legs;
+      return this.withLatestPenalty(legs);
     }
     const list = this.list;
     const localValid = list !== null && list.serial >= this.serial;
@@ -1064,7 +1206,7 @@ class RelayRegionStore {
       const region = (localValid ? regionListRegionById(list, leg.region.id) : null) ??
         this.forwardedRegionById(leg.region.id);
       if (region !== null && region.state === 'active') {
-        current.push({ region, hostRtt: leg.hostRtt });
+        current.push({ region: this.withLatestRegionPenalty(region), hostRtt: leg.hostRtt });
       }
     }
     return current;
@@ -1152,7 +1294,13 @@ class RelayRegionStore {
         return;
       }
       seenOrigins.add(region.origin);
-      mirrors.push({ region, rtt: this.times.get(region.origin)?.rtt ?? null, order: mirrors.length });
+      const updated = this.withLatestRegionPenalty(region);
+      const penalty = Number.isFinite(updated.penaltyMs) && updated.penaltyMs > 0 ? updated.penaltyMs : 0;
+      const failPenalty = failurePenalty(this.recentFailureCount(updated.origin));
+      const rtt = this.times.get(updated.origin)?.rtt ?? null;
+      const score = rtt !== null ? effectiveRtt(rtt) + penalty + failPenalty : null;
+      const tier = this.isDrained(updated.origin) ? 2 : this.isCoolingDown(updated.origin) ? 1 : 0;
+      mirrors.push({ region: updated, tier, score, unknownPenalty: penalty + failPenalty, order: mirrors.length });
     };
     const list = this.list;
     if (list !== null) {
@@ -1171,14 +1319,20 @@ class RelayRegionStore {
       }
     }
     mirrors.sort((a: MirrorCandidate, b: MirrorCandidate): number => {
-      if (a.rtt !== null && b.rtt !== null && a.rtt !== b.rtt) {
-        return a.rtt - b.rtt;
+      if (a.tier !== b.tier) {
+        return a.tier - b.tier;
       }
-      if (a.rtt === null && b.rtt !== null) {
+      if (a.score !== null && b.score !== null && a.score !== b.score) {
+        return a.score - b.score;
+      }
+      if (a.score === null && b.score !== null) {
         return 1;
       }
-      if (a.rtt !== null && b.rtt === null) {
+      if (a.score !== null && b.score === null) {
         return -1;
+      }
+      if (a.unknownPenalty !== b.unknownPenalty) {
+        return a.unknownPenalty - b.unknownPenalty;
       }
       return a.order - b.order;
     });
