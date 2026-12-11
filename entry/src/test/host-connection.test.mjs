@@ -266,7 +266,8 @@ function storeFixture() {
     dialed(origin, attempt) { notices.push(['dialed', origin, attempt]); },
     async registerOwnRelays(relays) { notices.push(['own', relays]); },
     async adoptHostOwn(id, raw) { notices.push(['hostOwn', id, raw]); },
-    failed() { notices.push(['failed']); },
+    failed(origin) { notices.push(origin === undefined ? ['failed'] : ['failed', origin]); },
+    regionPenalty(origin) { return f.penalties?.[origin] ?? 0; },
   };
   const f = { account, regions, saved, pairings, links, notices, appVersion: '0.1.7',
     key: async () => ({ publicKey: new Uint8Array(32), privateKey: new Uint8Array(32) }) };
@@ -553,6 +554,11 @@ test('accountChanged wakes relayRegions, empty relay.prefer is suppressed, and r
   assert.equal(link.options.isOfficialRelayAllowed(), true);
   link.options.onRelayAttempted('https://hk.relay.kettu.sh', 'unreachable');
   assert.deepEqual(f.notices.at(-1), ['dialed', 'https://hk.relay.kettu.sh', 'unreachable']);
+  f.penalties = { 'https://hk.relay.kettu.sh': 180 };
+  assert.equal(link.options.getRelayPenalty('https://hk.relay.kettu.sh'), 180);
+  assert.equal(link.options.getRelayPenalty('https://own.example'), 0);
+  link.options.onRelayFailed('https://hk.relay.kettu.sh');
+  assert.deepEqual(f.notices.at(-1), ['failed', 'https://hk.relay.kettu.sh']);
 
   // Empty preferredRegions must not send relay.prefer or poison preferSent cache.
   f.regions.preferredRegions = () => [];

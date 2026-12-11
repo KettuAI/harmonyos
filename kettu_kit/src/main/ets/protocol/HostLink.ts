@@ -4,7 +4,8 @@ import type { ChannelCompression } from './Channel';
 import { ChannelMessageTooLarge } from './Channel';
 import { HostClosedError, HostConnection, HostUploadError, parseHostAddresses } from './HostConnection';
 import type { HostRoute, LiveHostOptions, PairedHost, PrepareRelayOptions } from './HostConnection';
-import { PathTimes } from './PathTimes';
+import { PathTimes, rankPaths, shouldMove, SLOW_COMPARE_GAP_MS } from './PathTimes';
+import type { PathRef } from './PathTimes';
 import { isOwnRelay, parseHostRelay, RELAY_URL } from './Relay';
 import { ownRelayEndpoint, parseRelayOwnMessage } from './RelayRegions';
 import type { HostRelay, HostRelayRoutePreference, ResumeRequest } from './ProtocolTypes';
@@ -66,6 +67,8 @@ export class HostLink {
   private joinTimer: ReturnType<typeof setTimeout> | undefined;
   private lastComparison: number = 0;
   private drainingPath: string | undefined;
+  private earlyCompareLink: HostConnection | null = null;
+  private localDisconnect: HostConnection | null = null;
   signal: HostSignal = 'connecting';
 
   constructor(dialer: TransportDialer, options: LiveHostOptions, callbacks: HostLinkCallbacks,
@@ -231,12 +234,14 @@ export class HostLink {
         // Immediately sever a disallowed official relay (sign-out or official relay switch off)
         // while preserving direct LAN and owner-hosted relay connections.
         if (officialBlocked && isOfficialConnection) {
+          this.localDisconnect = current;
           current.disconnect(new Error('Official relay disabled'));
           return;
         }
         if (current.resumeCursor !== undefined) {
           this.compareSoon();
         } else {
+          this.localDisconnect = current;
           current.disconnect(new Error('Relay is no longer allowed'));
         }
         return;
@@ -261,15 +266,21 @@ export class HostLink {
       return null;
     }
     const own = ownRelayEndpoint(relay, RELAY_URL);
-    if (host.relayPreference === 'own') {
-      return own !== null ? own.url : null;
-    }
     if (this.options.getPreferredRelayOrigin !== undefined) {
       const resolved = this.options.getPreferredRelayOrigin(relay, host.id, host.relayPreference);
       if (host.relayPreference === 'official' && own !== null && resolved === own.url) {
         return null;
       }
+      if (resolved !== null && this.times.isCoolingDown(`relay ${resolved}`)) {
+        return null;
+      }
       return resolved;
+    }
+    if (host.relayPreference === 'own') {
+      if (own === null || this.times.isCoolingDown(`relay ${own.url}`)) {
+        return null;
+      }
+      return own.url;
     }
     if (this.options.hasRelayPreference?.() === true && this.options.matchesRelayPreference !== undefined) {
       const matchPref = this.options.matchesRelayPreference;
@@ -306,7 +317,7 @@ export class HostLink {
           continue;
         }
         if (matchPref(origin, relay)) {
-          return origin;
+          return this.times.isCoolingDown(`relay ${origin}`) ? null : origin;
         }
       }
     }
@@ -347,6 +358,7 @@ export class HostLink {
     const current = this.connection;
     if (!this.welcomed || current?.pathKey !== path) return;
     if (current.resumeCursor === undefined) {
+      this.localDisconnect = current;
       current.disconnect(new Error('Relay region is draining'));
       return;
     }
@@ -410,6 +422,27 @@ export class HostLink {
     }).catch((error: Error): void => link.disconnect(error));
   }
 
+  private recordPathFailure(pathKey: string, origin?: string): void {
+    if (pathKey.length === 0) {
+      return;
+    }
+    this.times.failed(pathKey);
+    const relayOrigin = origin ?? (pathKey.startsWith('relay ') ? pathKey.slice(6) : undefined);
+    if (relayOrigin !== undefined && relayOrigin.length > 0 && !this.stopped) {
+      this.options.onRelayFailed?.(relayOrigin);
+    }
+  }
+
+  private makePathRef(link: HostConnection): PathRef {
+    const relay = link.pathKey.startsWith('relay ');
+    const origin = link.origin ?? (relay ? link.pathKey.slice(6) : undefined);
+    const rawPenalty = relay && !link.isOwnRelay && origin !== undefined
+      ? (this.options.getRelayPenalty?.(origin) ?? 0)
+      : 0;
+    const penaltyMs = Number.isFinite(rawPenalty) && rawPenalty > 0 ? rawPenalty : 0;
+    return { key: link.pathKey, relay, penaltyMs };
+  }
+
   private makeConnection(): HostConnection {
     const link = new HostConnection(this.dialer, this.options, {
       onReceive: (raw: string): void => {
@@ -425,10 +458,25 @@ export class HostLink {
       onVerificationCode: (): void => {},
       onRoundTrip: (ms: number): void => {
         if (this.times.sample(link.pathKey, ms) && this.connection === link) {
-          this.compareSoon(Math.max(0, this.lastComparison + 120000 - Date.now()));
+          this.compareSoon(Math.max(0, this.lastComparison + SLOW_COMPARE_GAP_MS - Date.now()));
         }
       },
-    }, this.compression);
+      onEarlyCompare: (): void => {
+        if (this.connection === link && this.welcomed && !this.stopped) {
+          this.earlyCompareLink = link;
+          this.compareSoon(0);
+        }
+      },
+      onRelayDialUnreachable: (origin: string, sendsToken: boolean): void => {
+        this.times.failed(`relay ${origin}`);
+        if (!this.stopped && (!sendsToken || this.options.onRelayAttempted === undefined)) {
+          this.options.onRelayFailed?.(origin);
+        }
+      },
+      onPathFailed: (pathKey: string, origin?: string): void => {
+        this.recordPathFailure(pathKey, origin);
+      },
+    }, this.compression, this.times);
     return link;
   }
 
@@ -468,8 +516,9 @@ export class HostLink {
   }
 
   private compareSoon(delay: number = 0): void {
-    if (this.stopped || (!this.foreground &&
-      (this.drainingPath === undefined || this.connection?.pathKey !== this.drainingPath))) return;
+    const isDraining = this.drainingPath !== undefined && this.connection?.pathKey === this.drainingPath;
+    const isEarly = this.earlyCompareLink !== null && this.earlyCompareLink === this.connection;
+    if (this.stopped || (!this.foreground && !isDraining && !isEarly)) return;
     if (this.comparing || this.moving || this.sending !== null) {
       this.comparePending = true;
       return;
@@ -539,11 +588,15 @@ export class HostLink {
     const current = this.connection;
     const host = this.host;
     const draining = current !== null && current.pathKey === this.drainingPath;
-    if ((!this.foreground && !draining) || !this.welcomed || current === null || host === null || this.key === null ||
-      current.resumeCursor === undefined) return;
+    const isEarlyCompare = current !== null && this.earlyCompareLink === current && current.isPingPending;
+    if ((!this.foreground && !draining && !isEarlyCompare) || !this.welcomed || current === null || host === null ||
+      this.key === null || current.resumeCursor === undefined) return;
     if (this.moving || this.comparing || this.sending !== null) {
       this.comparePending = true;
       return;
+    }
+    if (this.earlyCompareLink === current) {
+      this.earlyCompareLink = null;
     }
     this.comparePending = false;
     this.comparing = true;
@@ -560,16 +613,18 @@ export class HostLink {
         currentOrigin !== undefined && this.isRelayOriginAllowed(currentOrigin, host.relay))
       : directRoutes.some((route: HostRoute): boolean => route.key === current.pathKey);
     const failing = draining || !allowed;
+    const suspect = failing || isEarlyCompare;
     const own = host.relay !== undefined ? ownRelayEndpoint(host.relay, RELAY_URL) : null;
-    const preferredOrigin = this.preferredOriginForHost(host);
+    const preferredOrigin = suspect ? null : this.preferredOriginForHost(host);
     const hasScopedPreference = preferredOrigin !== null;
     const preferred = (link: HostConnection): boolean =>
       preferredOrigin !== null && link.pathKey === `relay ${preferredOrigin}`;
-    const locked = !failing && preferred(current);
+    const locked = !suspect && preferred(current);
     const officialAvailable = this.hasOfficialRelay(host);
-    const onUnwantedOwn = host.route === 'relay' && !failing &&
-      host.relayPreference === 'official' && own !== null &&
-      currentOrigin === own.url && officialAvailable;
+    const onUnwantedOwn = host.route === 'relay' && !suspect &&
+      host.relayPreference === 'official' &&
+      (current.isOwnRelay || (own !== null && currentOrigin === own.url)) &&
+      officialAvailable;
     const kept = this.standby;
     if (kept !== null) {
       const keptOrigin = kept.pathKey.startsWith('relay ') ? kept.pathKey.slice(6) : undefined;
@@ -591,10 +646,10 @@ export class HostLink {
       if (this.standby?.pathKey.startsWith('relay ')) {
         excludeOrigins.add(this.standby.pathKey.slice(6));
       }
-      if (host.relayPreference === 'official' && own !== null && officialAvailable) {
+      if (!suspect && host.relayPreference === 'official' && own !== null && officialAvailable) {
         excludeOrigins.add(own.url);
       }
-      const preferredOnly = host.route === 'relay' && !failing && hasScopedPreference;
+      const preferredOnly = host.route === 'relay' && !suspect && hasScopedPreference;
       probes.push(this.probeRelay(host, {
         excluding: currentOrigin,
         excludeOrigins: excludeOrigins.size > 0 ? excludeOrigins : undefined,
@@ -607,23 +662,45 @@ export class HostLink {
     const opened: HostConnection[] = [];
     for (const link of probed) { if (link !== null) opened.push(link); }
     if (generation === this.pathGeneration) this.comparing = false;
-    if (generation !== this.pathGeneration || this.connection !== current || (!this.foreground && !draining) || this.moving ||
-      this.sending !== null) {
+    if (generation !== this.pathGeneration || this.connection !== current ||
+      (!this.foreground && !draining && !isEarlyCompare) || this.moving || this.sending !== null) {
       for (const link of opened) { this.candidates.delete(link); link.disconnect(); }
       if (this.sending !== null) this.comparePending = true;
       return;
     }
+    const effectiveFailing = failing || (isEarlyCompare && current.isPingPending);
     const paths = [current].concat(opened);
     if (this.standby?.isStandby) paths.push(this.standby);
-    paths.sort((a: HostConnection, b: HostConnection): number => this.times.score(a.pathKey) - this.times.score(b.pathKey));
-    const best = paths.find((link: HostConnection): boolean => !failing || link !== current);
-    let target = best !== undefined && this.times.shouldMove(current.pathKey, best.pathKey, failing) ? best : undefined;
-    if (host.route === 'relay' && !failing && hasScopedPreference) {
-      target = paths.find((link: HostConnection): boolean => link !== current && preferred(link)) ??
-        (target?.pathKey.startsWith('direct ') ? target : undefined);
-    } else if (onUnwantedOwn) {
-      target = paths.find((link: HostConnection): boolean => link !== current &&
-        (link.pathKey.startsWith('direct ') || (link.pathKey.startsWith('relay ') && link.pathKey !== `relay ${own?.url}`)));
+    const linkByKey: Map<string, HostConnection> = new Map();
+    const refs: PathRef[] = [];
+    for (let i = 0; i < paths.length; i++) {
+      const candidate = paths[i];
+      const ref = this.makePathRef(candidate);
+      refs.push(ref);
+      if (!linkByKey.has(ref.key)) {
+        linkByKey.set(ref.key, candidate);
+      }
+    }
+    const currentRef = refs[0];
+    const rankedRefs = rankPaths(refs, this.times);
+    const bestRef = effectiveFailing
+      ? rankedRefs.find((ref: PathRef): boolean => ref.key !== currentRef.key)
+      : rankedRefs[0];
+    const moveTarget = bestRef !== undefined && shouldMove(currentRef, bestRef, this.times, effectiveFailing)
+      ? linkByKey.get(bestRef.key)
+      : undefined;
+    let target: HostConnection | undefined = moveTarget;
+    if (moveTarget !== undefined && !moveTarget.pathKey.startsWith('relay ')) {
+      target = moveTarget;
+    } else if (host.route === 'relay' && !effectiveFailing && hasScopedPreference) {
+      target = paths.find((link: HostConnection): boolean => link !== current && preferred(link));
+    } else if (!effectiveFailing && onUnwantedOwn) {
+      const allowedRef = rankedRefs.find((ref: PathRef): boolean => {
+        if (ref.key === currentRef.key) return false;
+        const candidate = linkByKey.get(ref.key);
+        return !ref.relay || (candidate?.isOwnRelay !== true && ref.key !== `relay ${own?.url}`);
+      });
+      target = allowedRef !== undefined ? linkByKey.get(allowedRef.key) : undefined;
     }
     for (const link of opened) {
       if (link === target) continue;
@@ -631,7 +708,11 @@ export class HostLink {
       link.disconnect();
     }
     const moved = target !== undefined && await this.move(current, target, target === this.standby);
+    if (moved && !failing && effectiveFailing) {
+      this.recordPathFailure(current.pathKey, currentOrigin);
+    }
     if (!moved && failing && this.connection === current) {
+      this.localDisconnect = current;
       current.disconnect(new Error(draining ? 'Relay region is draining' : 'Path is no longer allowed'));
     }
     this.joinSoon(0);
@@ -671,7 +752,7 @@ export class HostLink {
       if (this.standby !== from) from.disconnect();
       return true;
     } catch {
-      this.times.failed(target.pathKey);
+      this.recordPathFailure(target.pathKey, target.origin);
       this.candidates.delete(target);
       target.disconnect();
       if (generation !== this.pathGeneration || this.connection !== from) return false;
@@ -766,7 +847,7 @@ export class HostLink {
             return;
           }
         } catch {
-          this.times.failed(candidate.pathKey);
+          this.recordPathFailure(candidate.pathKey, candidate.origin);
         } finally {
           this.candidates.delete(candidate);
           if (this.standby !== candidate) {
@@ -788,6 +869,7 @@ export class HostLink {
   private cancelPaths(): void {
     this.pathGeneration++;
     this.drainingPath = undefined;
+    this.earlyCompareLink = null;
     clearTimeout(this.compareTimer);
     clearTimeout(this.joinTimer);
     this.compareTimer = undefined;
@@ -903,10 +985,16 @@ export class HostLink {
 
   private dropped(link: HostConnection, error: Error): void {
     if (this.connection !== link) return;
+    const wasLocalDisconnect = this.localDisconnect === link;
+    if (wasLocalDisconnect) {
+      this.localDisconnect = null;
+    }
+    if (!wasLocalDisconnect && !this.stopped && !(error instanceof HostClosedError) && link.pathKey.length > 0) {
+      this.recordPathFailure(link.pathKey, link.origin);
+    }
     const standby = this.standby;
     if (this.welcomed && standby?.isStandby && link.resumeCursor !== undefined &&
       !(error instanceof HostClosedError)) {
-      this.times.failed(link.pathKey);
       this.standby = null;
       void this.move(link, standby, true);
       return;

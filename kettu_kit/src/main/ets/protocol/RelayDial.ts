@@ -29,6 +29,8 @@ export interface RelayEndpoint {
   pin: string | null;
   /** Whether Kettu account credentials may be sent; always false for owner-hosted relays. */
   sendsToken: boolean;
+  /** Optional server-reported load penalty in milliseconds (0..60_000, default 0). */
+  penaltyMs?: number;
 }
 
 /** How one relay's try ended, mirroring iOS RelayAttempt. */
