@@ -1297,7 +1297,39 @@ export function countYourPageNeedsYou(published: MarketplacePublishedResult | nu
   return total;
 }
 
-/** Computes a single uppercase avatar initial from display name, handle, or email. */
+/** 按「显示名称 → 邮箱前缀 → @handle」优先级解析市场右上角账号友好展示名称，首帧即稳。 */
+export function resolveMarketplaceAvatarDisplayName(
+  hostAccountName: string | null | undefined,
+  localAccountName: string | null | undefined,
+  hostEmail: string | null | undefined,
+  localEmail: string | null | undefined,
+  publisherHandle: string | null | undefined,
+): string {
+  const names: (string | null | undefined)[] = [hostAccountName, localAccountName];
+  for (let i = 0; i < names.length; i++) {
+    const raw = names[i];
+    if (raw === null || raw === undefined) continue;
+    const trimmed = raw.trim();
+    if (trimmed.length > 0) return trimmed;
+  }
+  const emails: (string | null | undefined)[] = [hostEmail, localEmail];
+  for (let i = 0; i < emails.length; i++) {
+    const raw = emails[i];
+    if (raw === null || raw === undefined) continue;
+    const trimmed = raw.trim();
+    if (trimmed.length === 0) continue;
+    const at = trimmed.indexOf('@');
+    const prefix = at > 0 ? trimmed.substring(0, at).trim() : trimmed;
+    if (prefix.length > 0) return prefix;
+  }
+  if (publisherHandle !== null && publisherHandle !== undefined) {
+    const handle = publisherHandle.trim().replace(/^@/, '');
+    if (handle.length > 0) return `@${handle}`;
+  }
+  return '';
+}
+
+/** 根据显示名称、handle 或邮箱提取单个大写头像首字母。 */
 export function computeAvatarInitial(
   name: string | null | undefined,
   handle: string | null | undefined,

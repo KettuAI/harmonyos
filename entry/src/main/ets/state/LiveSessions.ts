@@ -2443,6 +2443,7 @@ export class LiveSessions {
     sourceHostId?: string,
     attachments: AttachmentRecord[] = [],
     refs: ContentRefItem[] = [],
+    start?: BotChatStart,
   ): LiveSessionRequest {
     const params: WireObject = { botId: identifier(botId), text: textValue };
     if (attachments.length > 0 || refs.length > 0) {
@@ -2450,6 +2451,7 @@ export class LiveSessions {
     }
     if (sourceSessionId !== undefined) params.sourceSessionId = sourceSessionId;
     if (sourceHostId !== undefined) params.sourceHostId = sourceHostId;
+    if (start !== undefined) params.start = encodeBotChatStart(start);
     return this.request('bots.sendMain', params);
   }
   setBotPaused(botId: string, paused: boolean): LiveSessionRequest {
@@ -2507,11 +2509,13 @@ export class LiveSessions {
     projectMode?: BotHostProjectMode,
     projectPaths?: string[],
     level?: BotGrantLevel,
+    registerProject?: boolean,
   ): LiveSessionRequest {
     const params: WireObject = { sessionId: identifier(sessionId), entryId: identifier(entryId), decision };
     if (projectMode !== undefined) params.projectMode = projectMode;
     if (projectPaths !== undefined) params.projectPaths = projectPaths;
     if (level !== undefined) params.level = level;
+    if (registerProject === true) params.registerProject = true;
     return this.request('sessions.answerBotTargetAccess', params);
   }
   answerBotSshAccess(
@@ -2900,6 +2904,99 @@ export class LiveSessions {
 
   readFile(projectPath: string, path: string): LiveSessionRequest {
     return this.request('files.read', { projectPath, path });
+  }
+
+  readRawFile(path: string, projectPath?: string, offset: number = 0, length: number = 2 * 1024 * 1024): LiveSessionRequest {
+    const params: WireObject = { path, offset, length };
+    if (projectPath !== undefined && projectPath.length > 0) params.projectPath = projectPath;
+    return this.request('file.read', params);
+  }
+
+  archiveFiles(paths: string[], projectPath?: string, filename?: string): LiveSessionRequest {
+    const params: WireObject = { paths };
+    if (projectPath !== undefined && projectPath.length > 0) params.projectPath = projectPath;
+    if (filename !== undefined && filename.length > 0) params.filename = filename;
+    return this.request('file.archive', params);
+  }
+
+  fsRoots(): LiveSessionRequest {
+    return this.request('fs.roots', {});
+  }
+
+  fsListDir(path: string, includeHidden: boolean = false): LiveSessionRequest {
+    return this.request('fs.listDir', { path, includeHidden });
+  }
+
+  fsRead(path: string): LiveSessionRequest {
+    return this.request('fs.read', { path });
+  }
+
+  fsWrite(path: string, text: string, expectedVersion?: string): LiveSessionRequest {
+    const params: WireObject = { path, text };
+    if (expectedVersion !== undefined) params.expectedVersion = expectedVersion;
+    return this.request('fs.write', params);
+  }
+
+  fsMkdir(path: string): LiveSessionRequest {
+    return this.request('fs.mkdir', { path });
+  }
+
+  fsRename(from: string, to: string): LiveSessionRequest {
+    return this.request('fs.rename', { from, to });
+  }
+
+  fsDelete(path: string, trash: boolean = true): LiveSessionRequest {
+    return this.request('fs.delete', { path, trash });
+  }
+
+  forwardsStatus(): LiveSessionRequest {
+    return this.request('forwards.status', {});
+  }
+
+  forwardsDiscover(): LiveSessionRequest {
+    return this.request('forwards.discover', {});
+  }
+
+  forwardsCloseAll(): LiveSessionRequest {
+    return this.request('forwards.closeAll', {});
+  }
+
+  inboxStatus(): LiveSessionRequest {
+    return this.request('inbox.status', {});
+  }
+
+  syncState(): LiveSessionRequest {
+    return this.request('sync.state', {});
+  }
+
+  syncSetEnabled(enabled: boolean): LiveSessionRequest {
+    return this.request('sync.setEnabled', { enabled });
+  }
+
+  syncSetDomains(domains: string[]): LiveSessionRequest {
+    return this.request('sync.setDomains', { domains });
+  }
+
+  syncSetBackend(backend: string): LiveSessionRequest {
+    return this.request('sync.setBackend', { backend });
+  }
+
+  syncSetAutoTrustPairedKeyHandoff(enabled: boolean): LiveSessionRequest {
+    return this.request('sync.setAutoTrustPairedKeyHandoff', { enabled });
+  }
+
+  syncSetRequireExecutableGate(enabled: boolean): LiveSessionRequest {
+    return this.request('sync.setRequireExecutableGate', { enabled });
+  }
+
+  syncTrigger(): LiveSessionRequest {
+    return this.request('sync.trigger', {});
+  }
+
+  syncRequestKeyHandoff(peerDeviceId?: string): LiveSessionRequest {
+    const params: WireObject = {};
+    if (peerDeviceId !== undefined && peerDeviceId.length > 0) params.peerDeviceId = peerDeviceId;
+    return this.request('sync.requestKeyHandoff', params);
   }
 
   listTerminals(projectPath?: string): LiveSessionRequest {

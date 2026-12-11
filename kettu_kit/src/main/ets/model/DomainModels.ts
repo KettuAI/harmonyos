@@ -400,6 +400,12 @@ export interface DiffFile {
   lines: DiffLine[];
 }
 
+/** Kettu-synthesized option id for session-scoped "Always allow in this session". */
+export const KETTU_ALLOW_SESSION_OPTION_ID: string = '__kettu_allow_session__';
+
+/** Kettu-synthesized option id for Bot-scoped persistent MCP tool authorization ("Always allow for this Bot"). */
+export const KETTU_ALLOW_BOT_MCP_OPTION_ID: string = '__kettu_allow_bot_mcp__';
+
 export interface PermissionOption {
   optionId: string;
   label: string;

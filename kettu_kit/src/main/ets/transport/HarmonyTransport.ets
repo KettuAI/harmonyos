@@ -19,8 +19,9 @@ async function socketAddress(host: string, port: number): Promise<socket.NetAddr
     return { address, port, family: address.includes(':') ? 2 : 1 };
   }
   const addresses = await connection.getAddressesByName(host);
-  if (addresses.length === 0) throw new Error('No address for host');
-  return { address: addresses[0].address, port, family: addresses[0].family };
+  if (!addresses || addresses.length === 0) throw new Error('No address for host');
+  const first = addresses[0];
+  return { address: first.address, port, family: first.family ?? (first.address.includes(':') ? 2 : 1) };
 }
 
 abstract class BufferedTransport implements FrameTransport {
@@ -82,6 +83,7 @@ abstract class BufferedTransport implements FrameTransport {
 class PinnedSocket {
   private readonly tls: socket.TLSSocket = socket.constructTLSSocketInstance();
   private released: boolean = false;
+  private listenersAttached: boolean = false;
   private queue: Uint8Array = new Uint8Array(0);
   private readers: ((chunk: Uint8Array) => void)[] = [];
   private closed: boolean = false;
@@ -130,14 +132,17 @@ class PinnedSocket {
       await tls.bind({ address: ipv6 ? '::' : '0.0.0.0', family: ipv6 ? 2 : 1, port: 0 });
       if (this.closed) throw new Error('pinned TLS closed');
       // bind creates the native socket that owns these listeners.
+      this.listenersAttached = true;
       tls.on('message', (info: socket.SocketMessageInfo): void => {
-        this.push(new Uint8Array(info.message));
+        if (info?.message !== undefined) {
+          this.push(new Uint8Array(info.message));
+        }
       });
       tls.on('close', (): void => {
         this.die(null);
       });
       tls.on('error', (err: BusinessError): void => {
-        hilog.warn(0x0000, 'Kettu', 'pinned TLS error %{public}d %{public}s', err.code ?? -1, err.message ?? '');
+        hilog.warn(0x0000, 'Kettu', 'pinned TLS error %{public}d %{public}s', err?.code ?? -1, err?.message ?? '');
         this.die(new Error('pinned TLS failed'));
       });
       const connectOptions: socket.TLSConnectOptions = {
@@ -220,11 +225,45 @@ class PinnedSocket {
     return next;
   }
 
+  private detachListeners(): void {
+    if (!this.listenersAttached) {
+      return;
+    }
+    this.listenersAttached = false;
+    try {
+      this.tls.off('message');
+    } catch {
+      // Ignore teardown errors if the native socket is already gone.
+    }
+    try {
+      this.tls.off('close');
+    } catch {
+      // Ignore teardown errors if the native socket is already gone.
+    }
+    try {
+      this.tls.off('error');
+    } catch {
+      // Ignore teardown errors if the native socket is already gone.
+    }
+  }
+
   close(): void {
-    if (this.released) return;
+    if (this.released) {
+      return;
+    }
     this.released = true;
     this.die(null);
-    this.tls.close(() => {});
+    this.detachListeners();
+    try {
+      this.tls.close((err: BusinessError): void => {
+        if (err) {
+          hilog.warn(0x0000, 'Kettu', 'pinned TLS close failed (code %{public}d)', err.code ?? -1);
+        }
+      });
+    } catch (error) {
+      const detail = error as BusinessError;
+      hilog.warn(0x0000, 'Kettu', 'pinned TLS close threw (code %{public}d)', detail?.code ?? -1);
+    }
   }
 }
 
@@ -476,6 +515,7 @@ class PinnedRelayTransport extends BufferedTransport {
   private drainHandler: ((origin: string) => void) | null = null;
   private origin: string = '';
   private upgraded: boolean = false;
+  private closed: boolean = false;
 
   private constructor(stream: PinnedSocket, target: PinnedTarget) {
     super();
@@ -629,6 +669,9 @@ class PinnedRelayTransport extends BufferedTransport {
   }
 
   async send(frame: Uint8Array): Promise<void> {
+    if (this.closed) {
+      throw new Error('Pinned relay closed');
+    }
     if (frame.length === 0 || frame.length > 65535) {
       throw new Error('Invalid Noise frame size');
     }
@@ -636,6 +679,10 @@ class PinnedRelayTransport extends BufferedTransport {
   }
 
   close(code?: number, _reason?: string): void {
+    if (this.closed) {
+      return;
+    }
+    this.closed = true;
     try {
       const payload = new Uint8Array(2);
       payload[0] = ((code ?? 1000) >>> 8) & 0xff;
@@ -652,6 +699,10 @@ class HarmonyRelayTransport extends BufferedTransport {
   private readonly ws: webSocket.WebSocket = webSocket.createWebSocket();
   private drainHandler: ((origin: string) => void) | null = null;
   private origin: string = '';
+  private opened: boolean = false;
+  private closed: boolean = false;
+  private socketClosed: boolean = false;
+  private listenersAttached: boolean = false;
 
   join(
     relayOrigin: string,
@@ -662,6 +713,7 @@ class HarmonyRelayTransport extends BufferedTransport {
   ): Promise<FrameTransport> {
     const signal = options?.signal;
     if (signal?.aborted) {
+      this.closed = true;
       return Promise.reject(new Error('Relay dial cancelled'));
     }
     const timeoutMs = options?.timeoutMs ?? 10000;
@@ -704,15 +756,36 @@ class HarmonyRelayTransport extends BufferedTransport {
       if (signal !== undefined) {
         unsubCancel = signal.onCancel((): void => fail('Relay dial cancelled'));
       }
-      ws.on('open', () => {
+      this.listenersAttached = true;
+      ws.on('open', (err: BusinessError): void => {
+        if (err) {
+          if (!settled) {
+            this.ended(1006);
+            fail('Relay connection failed');
+          }
+          return;
+        }
+        if (this.closed) {
+          this.opened = true;
+          this.closeNative(1000, '');
+          return;
+        }
         opened = true;
+        this.opened = true;
         const safeToken = trustedRelay(relayOrigin, RELAY_URL) ? token : null;
-        ws.send(JSON.stringify(connectMessage(safeToken))).then((sent: boolean): void => {
-          if (!sent) fail('Relay connect message failed', undefined, true);
-        }).catch((): void => fail('Relay connect message failed', undefined, true));
+        try {
+          ws.send(JSON.stringify(connectMessage(safeToken))).then((sent: boolean): void => {
+            if (!sent) fail('Relay connect message failed', undefined, true);
+          }).catch((): void => fail('Relay connect message failed', undefined, true));
+        } catch {
+          fail('Relay connect message failed', undefined, true);
+        }
       });
       // A second Network Kit listener for the same event can replace the first on device.
-      ws.on('message', (_err, data) => {
+      ws.on('message', (err: BusinessError, data: string | ArrayBuffer): void => {
+        if (err || this.closed) {
+          return;
+        }
         if (data instanceof ArrayBuffer) {
           if (settled) this.received(new Uint8Array(data));
         } else if (typeof data === 'string') {
@@ -726,6 +799,7 @@ class HarmonyRelayTransport extends BufferedTransport {
           try {
             const parsed = JSON.parse(data) as Record<string, Object>;
             if (parsed['type'] === 'joined') {
+              this.opened = true;
               settled = true;
               cleanup();
               resolve(this);
@@ -735,7 +809,10 @@ class HarmonyRelayTransport extends BufferedTransport {
           }
         }
       });
-      ws.on('error', () => {
+      ws.on('error', (): void => {
+        if (this.closed) {
+          return;
+        }
         if (settled) {
           this.ended(1006);
           return;
@@ -754,57 +831,144 @@ class HarmonyRelayTransport extends BufferedTransport {
           }, 50);
         }
       });
-      ws.on('close', (_err, res) => {
+      ws.on('close', (_err: BusinessError, res: webSocket.CloseResult): void => {
         if (errorTimer !== -1) {
           clearTimeout(errorTimer);
           errorTimer = -1;
         }
-        this.ended(res.code);
-        fail(`Relay closed before join (${res.code})`, res.code, opened);
+        this.socketClosed = true;
+        this.detachListeners();
+        // NetworkKit AsyncCallback<CloseResult> may deliver undefined res when _err is non-null.
+        const code: number = res?.code ?? 1006;
+        this.ended(code);
+        fail(`Relay closed before join (${code})`, code, opened);
       });
-      ws.connect(url).then((connected: boolean): void => {
-        if (!connected) fail('Relay connection failed');
-      }).catch((): void => fail('Relay connection failed'));
+      try {
+        ws.connect(url).then((connected: boolean): void => {
+          if (!connected) fail('Relay connection failed');
+        }).catch((): void => fail('Relay connection failed'));
+      } catch {
+        fail('Relay connection failed');
+      }
     });
   }
 
   /** @throws If Network Kit cannot send the frame. */
   async send(frame: Uint8Array): Promise<void> {
+    if (this.closed || this.socketClosed) throw new Error('WebSocket closed');
     if (frame.length === 0 || frame.length > 65535) throw new Error('Invalid Noise frame size');
     const buffer = frame.buffer.slice(frame.byteOffset, frame.byteOffset + frame.byteLength);
     if (!await this.ws.send(buffer)) throw new Error('WebSocket send failed');
   }
 
+  private detachListeners(): void {
+    if (!this.listenersAttached) {
+      return;
+    }
+    this.listenersAttached = false;
+    try {
+      this.ws.off('open');
+    } catch {
+      // Ignore teardown errors if the native socket is already gone.
+    }
+    try {
+      this.ws.off('message');
+    } catch {
+      // Ignore teardown errors if the native socket is already gone.
+    }
+    try {
+      this.ws.off('error');
+    } catch {
+      // Ignore teardown errors if the native socket is already gone.
+    }
+    try {
+      this.ws.off('close');
+    } catch {
+      // Ignore teardown errors if the native socket is already gone.
+    }
+  }
+
+  private closeNative(code: number, reason: string): void {
+    if (this.socketClosed) {
+      return;
+    }
+    this.socketClosed = true;
+    try {
+      this.ws.close({ code, reason }, (err: BusinessError): void => {
+        if (err) {
+          hilog.warn(0x0000, 'Kettu', 'WebSocket close failed (code %{public}d)', err.code ?? -1);
+        }
+      });
+    } catch (error) {
+      const detail = error as BusinessError;
+      hilog.warn(0x0000, 'Kettu', 'WebSocket close threw (code %{public}d)', detail?.code ?? -1);
+    }
+  }
+
   close(code?: number, reason?: string): void {
-    this.ws.close({ code: code ?? 1000, reason: reason ?? '' }, (err) => {
-      if (err) {
-        hilog.warn(0x0000, 'Kettu', 'WebSocket close failed (code %{public}d)', err.code);
-      }
-    });
+    if (this.closed) {
+      return;
+    }
+    this.closed = true;
+    const shouldCloseNative = this.opened && !this.socketClosed;
+    this.detachListeners();
+    if (!shouldCloseNative) {
+      return;
+    }
+    this.closeNative(code ?? 1000, reason ?? '');
   }
 }
 
 class HarmonyDirectTcpTransport extends BufferedTransport {
   private readonly tcp: socket.TCPSocket;
   private buffer: Uint8Array = new Uint8Array(0);
+  private bound: boolean = false;
+  private closed: boolean = false;
+  private nativeClosed: boolean = false;
+  private listenersAttached: boolean = false;
 
   constructor(tcp: socket.TCPSocket) {
     super();
     this.tcp = tcp;
-    this.tcp.on('message', (info: socket.SocketMessageInfo) => {
+  }
+
+  get isClosed(): boolean {
+    return this.closed;
+  }
+
+  /** Registers socket listeners only after bind creates the native socket handle. */
+  attachAfterBind(): boolean {
+    this.bound = true;
+    if (this.closed) {
+      this.closeNative();
+      return false;
+    }
+    this.listenersAttached = true;
+    this.tcp.on('message', (info: socket.SocketMessageInfo): void => {
+      if (this.closed || info?.message === undefined) {
+        return;
+      }
       this.appendBytes(new Uint8Array(info.message));
     });
-    this.tcp.on('close', () => {
+    this.tcp.on('close', (): void => {
+      if (this.closed) {
+        return;
+      }
       this.ended(1000);
     });
     this.tcp.on('error', (err: BusinessError): void => {
-      hilog.warn(0x0000, 'Kettu', 'TCP error %{public}d %{public}s', err.code ?? -1, err.message ?? '');
+      if (this.closed) {
+        return;
+      }
+      hilog.warn(0x0000, 'Kettu', 'TCP error %{public}d %{public}s', err?.code ?? -1, err?.message ?? '');
       this.ended(1006);
     });
+    return true;
   }
 
   /** @throws If Network Kit cannot send the frame. */
   async send(frame: Uint8Array): Promise<void> {
+    if (this.closed) throw new Error('TCP socket closed');
     if (frame.length === 0 || frame.length > 65535) throw new Error('Invalid Noise frame size');
     // Direct TCP uses a 2-byte big-endian length prefix per Noise message.
     const framed = new Uint8Array(2 + frame.length);
@@ -814,12 +978,54 @@ class HarmonyDirectTcpTransport extends BufferedTransport {
     await this.tcp.send({ data: framed.buffer });
   }
 
+  private detachListeners(): void {
+    if (!this.listenersAttached) {
+      return;
+    }
+    this.listenersAttached = false;
+    try {
+      this.tcp.off('message');
+    } catch {
+      // Ignore teardown errors if the native socket is already gone.
+    }
+    try {
+      this.tcp.off('close');
+    } catch {
+      // Ignore teardown errors if the native socket is already gone.
+    }
+    try {
+      this.tcp.off('error');
+    } catch {
+      // Ignore teardown errors if the native socket is already gone.
+    }
+  }
+
+  private closeNative(): void {
+    if (this.nativeClosed) {
+      return;
+    }
+    this.nativeClosed = true;
+    try {
+      this.tcp.close((err: BusinessError): void => {
+        if (err) {
+          hilog.warn(0x0000, 'Kettu', 'TCP close failed (code %{public}d)', err.code ?? -1);
+        }
+      });
+    } catch (error) {
+      const detail = error as BusinessError;
+      hilog.warn(0x0000, 'Kettu', 'TCP close threw (code %{public}d)', detail?.code ?? -1);
+    }
+  }
+
   close(_code?: number, _reason?: string): void {
-    this.tcp.close((err) => {
-      if (err) {
-        hilog.warn(0x0000, 'Kettu', 'TCP close failed (code %{public}d)', err.code);
-      }
-    });
+    if (this.closed) {
+      return;
+    }
+    this.closed = true;
+    this.detachListeners();
+    if (this.bound) {
+      this.closeNative();
+    }
   }
 
   private appendBytes(chunk: Uint8Array): void {
@@ -855,17 +1061,25 @@ export class HarmonyTransportDialer implements TransportDialer {
       ? signal.onCancel((): void => transport.close()) : null;
     try {
       const address = await socketAddress(host, port);
-      if (signal?.aborted) {
+      if (signal?.aborted || transport.isClosed) {
+        throw new Error('Direct connection cancelled');
+      }
+      const ipv6 = address.family === 2;
+      await tcp.bind({ address: ipv6 ? '::' : '0.0.0.0', family: ipv6 ? 2 : 1, port: 0 });
+      if (!transport.attachAfterBind() || signal?.aborted) {
         throw new Error('Direct connection cancelled');
       }
       await tcp.connect({
         address,
         timeout: options?.timeoutMs ?? 6000,
       });
-      if (signal?.aborted) {
+      if (signal?.aborted || transport.isClosed) {
         throw new Error('Direct connection cancelled');
       }
       await tcp.setExtraOptions({ keepAlive: true, TCPNoDelay: true });
+      if (signal?.aborted || transport.isClosed) {
+        throw new Error('Direct connection cancelled');
+      }
       if (unsub !== null) {
         unsub();
         unsub = null;

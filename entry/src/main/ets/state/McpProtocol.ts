@@ -16,6 +16,7 @@ import type {
   McpInstanceInfo,
   McpLibraryServer,
   McpMarketConnection,
+  McpOpenConnectResult,
   McpProjectsScope,
   McpRunConfig,
   McpServerInsight,
@@ -181,6 +182,7 @@ export function parseMcpLibraryServer(raw: unknown): McpLibraryServer | null {
     }
   }
   const agents: 'all' | string[] = o.agents === 'all' ? 'all' : (Array.isArray(o.agents) ? strArr(o.agents) : 'all');
+  const terminal: boolean | undefined = typeof o.terminal === 'boolean' ? o.terminal : undefined;
   return {
     id,
     name,
@@ -195,6 +197,7 @@ export function parseMcpLibraryServer(raw: unknown): McpLibraryServer | null {
     toolsOff: strArr(o.toolsOff),
     projects,
     importedFrom,
+    terminal,
     raw: o as Object,
   };
 }
@@ -258,6 +261,10 @@ export function encodeMcpLibraryServerForPut(server: McpLibraryServer): Object {
   if (server.projects !== undefined) base.projects = { mode: server.projects.mode, paths: server.projects.paths };
   else delete base.projects;
 
+  // 仅当显式设置布尔值时写出 terminal，缺省则省略以兼容 < v0.1.57 老宿主
+  if (typeof server.terminal === 'boolean') base.terminal = server.terminal;
+  else delete base.terminal;
+
   return base as Object;
 }
 
@@ -297,6 +304,19 @@ export function buildLegacyMcpFullPatchParams(servers: McpLibraryServer[]): Obje
 
 export function buildMcpServerIdParams(serverId: string): Object {
   return { serverId };
+}
+
+/** 构造 `market.connect` 请求参数，按需携带 `openOnHost` 指示宿主在本机浏览器打开 OAuth 登录页。 */
+export function buildMcpConnectParams(serverId: string, openOnHost?: boolean): Object {
+  if (typeof openOnHost === 'boolean') {
+    return { serverId, openOnHost };
+  }
+  return { serverId };
+}
+
+/** 构造 `market.openConnect` 请求参数，按活跃 `loginId` 重新在宿主浏览器打开 OAuth 页面。 */
+export function buildMcpOpenConnectParams(loginId: string): Object {
+  return { loginId };
 }
 
 export function buildMcpLoginIdParams(loginId: string): Object {
@@ -394,6 +414,7 @@ export function parseMcpConnectStart(raw: unknown): McpConnectStart | null {
   const loginId = str(o.loginId);
   const rk = str(o.kind);
   const kind: 'browser' | 'device' | 'open' = rk === 'browser' || rk === 'device' ? rk : 'open';
+  const openedOnHost: boolean | undefined = typeof o.openedOnHost === 'boolean' ? o.openedOnHost : undefined;
   return {
     loginId,
     kind,
@@ -401,7 +422,14 @@ export function parseMcpConnectStart(raw: unknown): McpConnectStart | null {
     userCode: optStr(o.userCode),
     verificationUri: optStr(o.verificationUri),
     expiresAt: optNum(o.expiresAt),
+    openedOnHost,
   };
+}
+
+/** 解析 `market.openConnect` 返回的 `{ opened: boolean }` 载荷。 */
+export function parseMcpOpenConnectResult(raw: unknown): McpOpenConnectResult {
+  const o = obj(raw);
+  return { opened: o?.opened === true };
 }
 
 // MARK: - Discovery, Import & Add

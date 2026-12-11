@@ -50,6 +50,15 @@ export interface McpStrings {
 
   // OAuth Connect sheet
   connectTitle: string;
+  connectContinueOnHost: string;
+  connectBrowserPromptBody: string;
+  connectWaitingTitle: string;
+  connectWaitingOpenedBody: string;
+  connectWaitingManualBody: string;
+  connectOpenAgain: string;
+  connectCopySignInLink: string;
+  connectReopenedToast: string;
+  connectFallbackCopiedToast: string;
   connectBrowserBody: string;
   connectDeviceBody: string;
   openSignInPage: string;
@@ -170,6 +179,8 @@ export interface McpStrings {
   terminalRemovedHeading: string;
   terminalResolveAction: string;
   terminalBackupsAction: string;
+  terminalManageEmpty: string;
+  terminalManageBack: string;
 
   // McpChange target labels
   targetServer: string;
@@ -225,6 +236,15 @@ const EN: McpStrings = {
   copied: 'Copied',
 
   connectTitle: 'Sign in to {name}',
+  connectContinueOnHost: 'Continue on {host}',
+  connectBrowserPromptBody: 'Sign-in opens in the browser on {host}. This screen updates automatically once you finish.',
+  connectWaitingTitle: 'Finish on {host}',
+  connectWaitingOpenedBody: '{domain} opened on {host}. Complete sign-in there and this screen will update automatically.',
+  connectWaitingManualBody: "Couldn't open {domain} automatically on {host}. Copy the sign-in link and open it in a browser on {host}.",
+  connectOpenAgain: 'Open {domain} again',
+  connectCopySignInLink: 'Copy sign-in link',
+  connectReopenedToast: 'Opened {domain} on {host}',
+  connectFallbackCopiedToast: "Couldn't open automatically on {host}. Sign-in link copied.",
   connectBrowserBody: 'Finish signing in using your browser, then return here.',
   connectDeviceBody: 'Enter the code below on the verification page to finish signing in.',
   openSignInPage: 'Open sign-in page',
@@ -337,6 +357,8 @@ const EN: McpStrings = {
   terminalRemovedHeading: 'Will remove Kettu entries',
   terminalResolveAction: 'Resolve',
   terminalBackupsAction: 'Backups',
+  terminalManageEmpty: 'No terminal apps detected on this computer.',
+  terminalManageBack: 'Back',
 
   targetServer: 'server',
   targetAgent: 'for {name}',
@@ -391,6 +413,15 @@ const ZH: McpStrings = {
   copied: '已复制',
 
   connectTitle: '登录 {name}',
+  connectContinueOnHost: '在 {host} 上继续',
+  connectBrowserPromptBody: '将在 {host} 的浏览器中打开登录页；完成登录后此处会自动连接。',
+  connectWaitingTitle: '请在 {host} 上完成登录',
+  connectWaitingOpenedBody: '已在 {host} 上打开 {domain}。完成登录后此页面会自动更新。',
+  connectWaitingManualBody: '无法在 {host} 上自动打开 {domain}。请复制登录链接，在 {host} 的浏览器中打开完成登录。',
+  connectOpenAgain: '重新打开 {domain}',
+  connectCopySignInLink: '复制登录链接',
+  connectReopenedToast: '已在 {host} 上重新打开 {domain}',
+  connectFallbackCopiedToast: '无法在 {host} 上自动打开浏览器，已复制登录链接。',
   connectBrowserBody: '请在浏览器中完成登录，然后返回此页面。',
   connectDeviceBody: '请在验证页面输入下方验证码以完成登录。',
   openSignInPage: '打开登录页面',
@@ -503,6 +534,8 @@ const ZH: McpStrings = {
   terminalRemovedHeading: '将移除 Kettu 配置项',
   terminalResolveAction: '处理',
   terminalBackupsAction: '备份',
+  terminalManageEmpty: '此电脑上暂未检测到可同步的终端或应用。',
+  terminalManageBack: '返回',
 
   targetServer: '服务器',
   targetAgent: '对 {name}',

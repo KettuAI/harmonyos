@@ -1,18 +1,8 @@
-// Redesigned Marketplace home page for HarmonyOS:
-// - Two primary spaces (Discover & Installed) backed by HarmonyOS SegmentButton
-// - Top-bar account avatar entry to MarketplaceYouPage (with orange dot when Needs You > 0)
-// - Full Discover space (use-based sections, search with counts, Workflows explainer, D2 single trust signal)
-// - Full Installed space (+ 4-item menu, Needs attention without left accent stripes, Updates + Update all,
-//   unified More in agents importer, 4 kind groups with Kettu blue Toggle, Built into Kettu, harness read-only plugins)
-// - Full navigation into MarketplaceItemPage, MarketplacePluginPage, MarketplaceSkillPage,
-//   McpServerPage, WorkflowDetailPage, MarketplaceYouPage, and MarketplacePublisherPage.
+// 鸿蒙端市场主页：
+// - 发现 / 已安装双空间由带前缘领先拉伸与横拖手势的滑动胶囊切换，跨空间归顶并播放微模糊上浮过渡；
+// - 顶栏右上角头像胶囊优先基于账号显示名称生成（有待办时带橙点）并平滑进入个人主页；
+// - 完整支持 Discover / Installed / 详情页 / 发布管理与系统减弱动态效果偏好。
 
-import {
-  ItemRestriction,
-  SegmentButton,
-  SegmentButtonOptions,
-  SegmentButtonTextItem,
-} from '@kit.ArkUI';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import {
   MARKETPLACE_CATEGORIES,
@@ -40,6 +30,7 @@ import {
   parseMarketplaceSkillsCatalog,
   parseSkillUpdatesResult,
   resolveDiscoverTrustSignal,
+  resolveMarketplaceAvatarDisplayName,
   resolveMarketplaceHostId,
   resolveMarketplaceLocalizedText,
 } from '@kettu/kit';
@@ -132,8 +123,8 @@ function emptyInstalledSummary(): MarketplaceInstalledSummary {
 export struct SearchMarketplace {
   @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
-  @Prop @Watch('refreshSegmentOptions') palette: ThemePalette;
-  @Prop @Watch('refreshSegmentOptions') strings: KettuStrings;
+  @Prop palette: ThemePalette;
+  @Prop strings: KettuStrings;
   hostId: string = '';
   initialSpace: MarketplaceSpace = 'discover';
   initialCategory: MarketplaceCategory = 'all';
@@ -143,13 +134,17 @@ export struct SearchMarketplace {
   onStartNewSession: (hostId: string, prompt: string, projectPath?: string) => void = () => {};
   onOpenSignIn: () => void = () => {};
 
-  // Navigation & space state
+  // 导航与双空间状态（滑动胶囊左右边距独立差速拉伸，避免整对象重建闪烁）
   @State private activeHostId: string = '';
   @State private primarySpace: MarketplacePrimarySpace = 'discover';
-  @State private segSelected: number[] = [0];
-  @State private segOptions: SegmentButtonOptions = SegmentButtonOptions.tab({
-    buttons: [{ text: 'Discover' }, { text: 'Installed' }] as ItemRestriction<SegmentButtonTextItem>,
-  });
+  @State private segTrackWidthVp: number = 0;
+  @State private segPillLeftVp: number = 0;
+  @State private segPillRightVp: number = 0;
+  @State private segPillReady: boolean = false;
+  @State private segMoveDir: string = 'none';
+  @State private segAnimate: boolean = false;
+  @State private segPressed: boolean = false;
+  @State private spaceReveal: number = 1;
   @State private discoverCategory: MarketplaceCategory = 'all';
   @State private installedCategory: MarketplaceCategory = 'all';
   @State private query: string = '';
@@ -211,28 +206,27 @@ export struct SearchMarketplace {
   private readonly categoryItems: MarketplaceCategory[] = MARKETPLACE_CATEGORIES.slice();
   private readonly primarySpaceItems: MarketplacePrimarySpace[] = MARKETPLACE_PRIMARY_SPACES.slice();
   private readonly installedKindOrder: MarketplaceItemKind[] = ['plugin', 'skill', 'mcp', 'workflow'];
+  private discoverScroller: Scroller = new Scroller();
+  private installedScroller: Scroller = new Scroller();
   private hostGeneration: number = 0;
   private discoverGeneration: number = 0;
   private searchGeneration: number = 0;
   private searchTimerId: number = -1;
+  private revealTimerId: number = -1;
   private unsubHostEvents: HostEventUnsubscribe | null = null;
 
   aboutToAppear(): void {
     this.activeHostId = resolveMarketplaceHostId(this.store.hosts, this.hostId);
     if (this.initialSpace === 'installed') {
       this.primarySpace = 'installed';
-      this.segSelected = [1];
       this.installedCategory = this.initialCategory;
     } else if (this.initialSpace === 'published') {
       this.primarySpace = 'discover';
-      this.segSelected = [0];
       this.youPageOpen = true;
     } else {
       this.primarySpace = 'discover';
-      this.segSelected = [0];
       this.discoverCategory = this.initialCategory;
     }
-    this.refreshSegmentOptions();
 
     this.unsubHostEvents = this.store.onHostEvent((hId: string, ev: HostWireEvent): void => {
       if (hId !== this.effectiveHostId()) return;
@@ -257,6 +251,7 @@ export struct SearchMarketplace {
     this.discoverGeneration++;
     this.searchGeneration++;
     this.clearSearchTimer();
+    this.clearRevealTimer();
     if (this.unsubHostEvents !== null) {
       this.unsubHostEvents();
       this.unsubHostEvents = null;
@@ -270,6 +265,13 @@ export struct SearchMarketplace {
     }
   }
 
+  private clearRevealTimer(): void {
+    if (this.revealTimerId >= 0) {
+      clearTimeout(this.revealTimerId);
+      this.revealTimerId = -1;
+    }
+  }
+
   private isDark(): boolean {
     return this.palette.app === DARK_PALETTE.app;
   }
@@ -278,30 +280,74 @@ export struct SearchMarketplace {
     return marketplaceStrings(this.strings.language);
   }
 
-  private refreshSegmentOptions(): void {
+  private installedSegmentLabel(): string {
     const ms = this.ms();
     const count = this.installedSummary.problemCount;
-    const installedLabel = count > 0 ? `${ms.spaceInstalled} (${count})` : ms.spaceInstalled;
-    this.segOptions = SegmentButtonOptions.tab({
-      buttons: [
-        { text: ms.spaceDiscover },
-        { text: installedLabel },
-      ] as ItemRestriction<SegmentButtonTextItem>,
-      backgroundColor: this.palette.subtle,
-      selectedBackgroundColor: this.palette.card,
-      fontColor: this.palette.ink2,
-      selectedFontColor: this.palette.ink,
-      fontSize: scaledFont(14, this.store.textSizeIndex),
-      selectedFontSize: scaledFont(14, this.store.textSizeIndex),
-      fontWeight: FontWeight.Medium,
-      selectedFontWeight: FontWeight.Medium,
-    });
+    return count > 0 ? `${ms.spaceInstalled} (${count})` : ms.spaceInstalled;
   }
 
+  /** 按移动方向返回左边缘动画时长：向左时前缘 155ms，向右时后缘 225ms。 */
+  private segLeftDuration(): number {
+    if (!this.segAnimate || this.store.reduceMotion) return 0;
+    return this.segMoveDir === 'left' ? 155 : (this.segMoveDir === 'right' ? 225 : 190);
+  }
+
+  /** 按移动方向返回右边缘动画时长：向右时前缘 155ms，向左时后缘 225ms。 */
+  private segRightDuration(): number {
+    if (!this.segAnimate || this.store.reduceMotion) return 0;
+    return this.segMoveDir === 'right' ? 155 : (this.segMoveDir === 'left' ? 225 : 190);
+  }
+
+  /** 将滑动胶囊同步到当前空间对应槽位；尺寸变化时无动画对齐，切空间时前缘领先拉伸。 */
+  private syncSegmentPill(animated: boolean): void {
+    if (this.segTrackWidthVp <= 0) return;
+    const half = this.segTrackWidthVp / 2;
+    const targetLeft = this.primarySpace === 'installed' ? half : 0;
+    const targetRight = this.primarySpace === 'installed' ? 0 : half;
+    if (!this.segPillReady || !animated || this.store.reduceMotion) {
+      this.segAnimate = false;
+      this.segMoveDir = 'none';
+      this.segPillLeftVp = targetLeft;
+      this.segPillRightVp = targetRight;
+      this.segPillReady = true;
+      return;
+    }
+    if (Math.abs(targetLeft - this.segPillLeftVp) > 0.5) {
+      this.segMoveDir = targetLeft > this.segPillLeftVp ? 'right' : 'left';
+    } else {
+      this.segMoveDir = 'none';
+    }
+    this.segAnimate = true;
+    this.segPillLeftVp = targetLeft;
+    this.segPillRightVp = targetRight;
+  }
+
+  /** 跨空间切换：同步滑块拉伸、归顶滚动容器，并播放 200ms 微模糊上浮过渡。 */
   private selectPrimarySpace(next: MarketplacePrimarySpace): void {
     if (this.primarySpace === next) return;
     this.primarySpace = next;
-    this.segSelected = [next === 'installed' ? 1 : 0];
+    this.syncSegmentPill(true);
+    if (next === 'discover') {
+      this.discoverScroller.scrollEdge(Edge.Top);
+    } else {
+      this.installedScroller.scrollEdge(Edge.Top);
+    }
+    this.triggerSpaceReveal();
+  }
+
+  private triggerSpaceReveal(): void {
+    this.clearRevealTimer();
+    if (this.store.reduceMotion) {
+      this.spaceReveal = 1;
+      return;
+    }
+    this.spaceReveal = 0;
+    this.revealTimerId = setTimeout((): void => {
+      this.revealTimerId = -1;
+      this.getUIContext().animateTo({ duration: 200, curve: Curve.EaseOut }, (): void => {
+        this.spaceReveal = 1;
+      });
+    }, 16);
   }
 
   private effectiveHostId(): string {
@@ -332,13 +378,24 @@ export struct SearchMarketplace {
     return isMarketplaceHostOnline(this.currentHost());
   }
 
-  private avatarInitial(): string {
+  private avatarDisplayName(): string {
     if (!this.discoverSignedIn && this.publishedResult !== null && !this.publishedResult.signedIn) {
       return '';
     }
-    const pubHandle = this.publishedResult?.publisherHandle ?? null;
     const profile = accountSession.state.reading?.account;
-    return computeAvatarInitial(profile?.name ?? null, pubHandle, profile?.email ?? null);
+    return resolveMarketplaceAvatarDisplayName(
+      this.publishedResult?.accountName ?? null,
+      profile?.name ?? null,
+      this.publishedResult?.accountEmail ?? null,
+      profile?.email ?? null,
+      this.publishedResult?.publisherHandle ?? null,
+    );
+  }
+
+  private avatarInitial(): string {
+    const displayName = this.avatarDisplayName();
+    if (displayName.length === 0) return '';
+    return computeAvatarInitial(displayName, null, null);
   }
 
   private youNeedsAttentionCount(): number {
@@ -425,7 +482,6 @@ export struct SearchMarketplace {
     this.agentOwnPlugins = [];
     this.skillUpdates = {};
     this.publishedResult = null;
-    this.refreshSegmentOptions();
 
     if (targetHostId.length === 0 || !this.isCurrentHostOnline()) {
       this.discoverLoading = false;
@@ -626,7 +682,6 @@ export struct SearchMarketplace {
       this.agentOwnPlugins = parseAgentOwnPlugins(results[10]);
       this.skillUpdates = parseSkillUpdatesResult(results[11]);
       this.recomputeDiscoverItems();
-      this.refreshSegmentOptions();
     } finally {
       if (expectedHostGen === this.hostGeneration) {
         this.installedLoading = false;
@@ -757,6 +812,7 @@ export struct SearchMarketplace {
           toolsOff: existing.toolsOff,
           projects: existing.projects,
           importedFrom: existing.importedFrom,
+          terminal: existing.terminal,
           raw: existing.raw,
         };
         await this.store.putMcpLibraryServers(hId, [updated]);
@@ -1055,10 +1111,15 @@ export struct SearchMarketplace {
           .width(40)
           .height(40)
           .backgroundColor(this.palette.card)
+          .transition(
+            TransitionEffect.OPACITY
+              .combine(TransitionEffect.scale({ x: 0.9, y: 0.9 }))
+              .animation({ duration: this.store.reduceMotion ? 0 : 180, curve: Curve.EaseOut }),
+          )
           .bindMenu(this.InstalledAddMenu);
         }
 
-        // Account avatar button -> Your Page (with orange dot when Needs You > 0)
+        // 右上角账号头像入口（优先使用账号显示名称，有待办时带橙点）
         Stack({ alignContent: Alignment.TopEnd }) {
           Stack({ alignContent: Alignment.Center }) {
             if (this.avatarInitial().length > 0) {
@@ -1074,6 +1135,11 @@ export struct SearchMarketplace {
           .height(40)
           .borderRadius(20)
           .backgroundColor(this.avatarInitial().length > 0 ? this.palette.control : this.palette.card)
+          .accessibilityText(
+            this.avatarDisplayName().length > 0
+              ? `${this.ms().youPageTitle}, ${this.avatarDisplayName()}`
+              : this.ms().youPageTitle,
+          )
           .onClick((): void => {
             this.youPageOpen = true;
             void this.loadPublished(this.hostGeneration);
@@ -1102,16 +1168,107 @@ export struct SearchMarketplace {
   @Builder
   private SpaceSegmentBar() {
     Row() {
-      WithTheme({ colorMode: this.isDark() ? ThemeColorMode.DARK : ThemeColorMode.LIGHT }) {
-        SegmentButton({
-          options: this.segOptions,
-          selectedIndexes: $segSelected,
-          onItemClicked: (index: number): void => {
-            const nextSpace = this.primarySpaceItems[index] ?? 'discover';
-            this.selectPrimarySpace(nextSpace);
-          },
-        });
+      Stack({ alignContent: Alignment.Start }) {
+        // 独立滑动指示胶囊：左右两层分别挂载 155ms / 225ms 差速动画，实现前缘领先拉伸
+        if (this.segPillReady && this.segTrackWidthVp > 0) {
+          Row() {
+            Row() {
+              Column()
+                .width('100%')
+                .height(32)
+                .borderRadius(9)
+                .backgroundColor(this.palette.card)
+                .shadow({
+                  radius: 4,
+                  color: this.isDark() ? '#40000000' : '#14000000',
+                  offsetY: 1,
+                })
+                .scale({
+                  x: this.segPressed && !this.store.reduceMotion ? 0.965 : 1,
+                  y: this.segPressed && !this.store.reduceMotion ? 0.965 : 1,
+                })
+                .animation({
+                  duration: this.store.reduceMotion ? 0 : 130,
+                  curve: Curve.EaseOut,
+                });
+            }
+            .width('100%')
+            .padding({ right: this.segPillRightVp })
+            .animation({ duration: this.segRightDuration(), curve: Curve.EaseOut });
+          }
+          .width('100%')
+          .padding({ left: this.segPillLeftVp })
+          .animation({ duration: this.segLeftDuration(), curve: Curve.EaseOut })
+          .hitTestBehavior(HitTestMode.None);
+        }
+
+        Row({ space: 0 }) {
+          ForEach(this.primarySpaceItems, (sp: MarketplacePrimarySpace) => {
+            Row() {
+              Text(sp === 'discover' ? this.ms().spaceDiscover : this.installedSegmentLabel())
+                .fontSize(scaledFont(14, this.store.textSizeIndex))
+                .fontWeight(this.primarySpace === sp ? FontWeight.Medium : FontWeight.Regular)
+                .fontColor(this.primarySpace === sp ? this.palette.ink : this.palette.ink2)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis });
+            }
+            .layoutWeight(1)
+            .height(32)
+            .borderRadius(9)
+            .backgroundColor(!this.segPillReady && this.primarySpace === sp ? this.palette.card : Color.Transparent)
+            .justifyContent(FlexAlign.Center)
+            .alignItems(VerticalAlign.Center)
+            .onClick((): void => {
+              this.selectPrimarySpace(sp);
+            });
+          }, (sp: MarketplacePrimarySpace): string => sp);
+        }
+        .width('100%')
+        .height(32);
       }
+      .width('100%')
+      .height(36)
+      .padding(2)
+      .borderRadius(11)
+      .backgroundColor(this.palette.subtle)
+      .onAreaChange((_old: Area, next: Area): void => {
+        const innerWidth = Math.max(0, Number(next.width) - 4);
+        if (innerWidth > 0 && Math.abs(innerWidth - this.segTrackWidthVp) > 0.5) {
+          this.segTrackWidthVp = innerWidth;
+          this.syncSegmentPill(false);
+        }
+      })
+      .onTouch((event: TouchEvent): void => {
+        if (event.type === TouchType.Down) {
+          this.segPressed = true;
+        } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+          this.segPressed = false;
+        }
+      })
+      .gesture(
+        PanGesture({ direction: PanDirection.Horizontal, distance: 8 })
+          .onActionStart((event: GestureEvent): void => {
+            this.segPressed = true;
+            if (this.segTrackWidthVp > 0 && event.fingerList.length > 0) {
+              const next: MarketplacePrimarySpace =
+                event.fingerList[0].localX >= this.segTrackWidthVp / 2 ? 'installed' : 'discover';
+              this.selectPrimarySpace(next);
+            }
+          })
+          .onActionUpdate((event: GestureEvent): void => {
+            if (this.segTrackWidthVp > 0 && event.fingerList.length > 0) {
+              const next: MarketplacePrimarySpace =
+                event.fingerList[0].localX >= this.segTrackWidthVp / 2 ? 'installed' : 'discover';
+              this.selectPrimarySpace(next);
+            }
+          })
+          .onActionEnd((): void => {
+            this.segPressed = false;
+          })
+          .onActionCancel((): void => {
+            this.segPressed = false;
+          }),
+      );
     }
     .width('100%')
     .padding({ left: 16, right: 16, top: 4, bottom: 10 });
@@ -1349,7 +1506,7 @@ export struct SearchMarketplace {
         .alignItems(HorizontalAlign.Center)
         .layoutWeight(1);
       } else {
-        Scroll() {
+        Scroll(this.discoverScroller) {
           Column({ space: 18 }) {
             if (!this.discoverSignedIn) {
               Row({ space: 10 }) {
@@ -1678,7 +1835,7 @@ export struct SearchMarketplace {
         .alignItems(HorizontalAlign.Center)
         .layoutWeight(1);
       } else {
-        Scroll() {
+        Scroll(this.installedScroller) {
           Column({ space: 16 }) {
             // 1. Needs attention card (no left accent stripe)
             if (this.problemItems().length > 0 && this.installedCategory === 'all') {
@@ -2248,6 +2405,9 @@ export struct SearchMarketplace {
       hostId: this.effectiveHostId(),
       serverId: this.connectServerId,
       serverName: this.connectServerName,
+      serverUrl: this.libraryServerById(this.connectServerId)?.spec.url ??
+        this.libraryServerById(this.connectServerId)?.site ?? '',
+      oauthFlow: this.libraryServerById(this.connectServerId)?.spec.oauthFlow ?? '',
       palette: this.palette,
       lang: this.strings.language,
       textSizeIndex: this.store.textSizeIndex,
@@ -2385,11 +2545,18 @@ export struct SearchMarketplace {
             .layoutWeight(1);
           } else {
             this.SpaceSegmentBar();
-            if (this.primarySpace === 'discover') {
-              this.DiscoverSpaceBody();
-            } else {
-              this.InstalledSpaceBody();
+            Column({ space: 0 }) {
+              if (this.primarySpace === 'discover') {
+                this.DiscoverSpaceBody();
+              } else {
+                this.InstalledSpaceBody();
+              }
             }
+            .width('100%')
+            .layoutWeight(1)
+            .opacity(this.spaceReveal)
+            .translate({ y: (1 - this.spaceReveal) * 4 })
+            .blur(this.spaceReveal < 0.999 && !this.store.reduceMotion ? (1 - this.spaceReveal) * 2 : 0);
           }
         }
         .width('100%')

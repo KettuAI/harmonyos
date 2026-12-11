@@ -48,6 +48,20 @@ interface ReleaseNoteEntry {
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
   {
+    version: '0.1.13',
+    date: '2026-12',
+    itemsEn: [
+      'Added remote file downloads, host file browser, port tunnels, and Cloud & Sync settings.',
+      'Brought Bot v3 navigation, webhook auth modes, MCP tool grants, and Bot work approvals to parity with Desktop.',
+      'Added Marketplace per-server terminal switch, host browser OAuth sign-in, smoother space switching, and hardened socket/WebSocket close handling.',
+    ],
+    itemsZh: [
+      '新增远端文件下载、宿主机文件浏览、端口隧道与云同步设置。',
+      'Bot v3 全面对齐桌面端，支持新版导航、Webhook 多种认证方式、MCP 工具授权与 Bot 工作审批。',
+      '市场新增按服务终端开关、宿主机浏览器 OAuth 登录并优化空间切换动效，同时加固了 Socket 与 WebSocket 断连处理。',
+    ],
+  },
+  {
     version: '0.1.12',
     date: '2026-12',
     itemsEn: [

@@ -23,15 +23,17 @@ import type {
   BotRequest,
   BotRequestStatus,
   BotResolvedChatInfo,
+  BotSettingsTab,
   BotSshGrantLevel,
   BotView,
+  BotWebhookAuthMode,
   BotWebhookCause,
 } from '@kettu/kit';
 import type { ThemePalette } from './Palette';
 import type { AppLanguage } from './Strings';
 
 export type BotPanelTab = 'tasks' | 'memory' | 'space';
-export type BotSettingsTab = 'role' | 'resources' | 'collab' | 'entries' | 'advanced';
+export type { BotSettingsTab };
 
 export interface BotTone {
   ink: string;
@@ -703,6 +705,60 @@ export interface BotV2Strings {
   keepAction: string;
   pauseAction: string;
   idleDeleteConfirmBody: string;
+  // Bot v3 tabs & overview header
+  brainTab: string;
+  accessTab: string;
+  triggersTab: string;
+  systemTab: string;
+  workspaceTitle: string;
+  botMemoryTitle: string;
+  memoriesCount: string;
+  proposalsToReview: string;
+  privateFilesHint: string;
+  allClearLabel: string;
+  waitingCountLabel: string;
+  runningCountLabel: string;
+  queuedCountLabel: string;
+  // Bot v3 Settings sections
+  memorySummaryHeader: string;
+  viewAllMemories: string;
+  pendingProposalsBadge: string;
+  pendingAccessHeader: string;
+  mcpToolGrantsHeader: string;
+  noMcpToolGrants: string;
+  revokeAction: string;
+  workspaceQuickSubtitle: string;
+  directChatsHeader: string;
+  noDirectChats: string;
+  botRoutinesHeader: string;
+  privateModeActiveNote: string;
+  // Webhook flexible auth (#4808)
+  webhookAuthLabel: string;
+  webhookAuthSignature: string;
+  webhookAuthToken: string;
+  webhookAuthNone: string;
+  webhookAuthBadgeSignature: string;
+  webhookAuthBadgeToken: string;
+  webhookAuthBadgeNone: string;
+  webhookAuthHeaderLabel: string;
+  webhookAuthHeaderPlaceholder: string;
+  webhookAuthHeaderInvalid: string;
+  webhookAuthTokenHelp: string;
+  webhookAuthNoneWarning: string;
+  webhookTokenSecretLabel: string;
+  // bot_target_access project registration (#4405)
+  wantsRegisterProject: string;
+  addAsProjectAndAllow: string;
+  allowFolderPermanent: string;
+  promotedTargetProject: string;
+  registerProjectAskTitle: string;
+  // bot_work Watch-only & restricted fallback (#4795, #4023)
+  watchOnlyManagedBy: string;
+  botWorkRestrictedBanner: string;
+  answerInBotChat: string;
+  // Bot-scoped MCP tool grants (#4605)
+  alwaysAllowForBot: string;
+  alwaysAllowedBadge: string;
   openNamedBotAction: string;
   idleBannerOne: string;
   idleBannerMany: string;
@@ -932,9 +988,9 @@ const EN_BOT_V2: BotV2Strings = {
   noResources: 'No resources',
   grantedCount: '{n} granted',
   outsideGroupModeFooter: 'Outside group chats are capped at {level}; higher modes are locked.',
-  botChatModeFooter: 'Applies to this Bot’s chat in its own space; work sessions dispatched to projects stay within Resources.',
-  settingsEntriesLink: 'Settings › Entries',
-  settingsResourcesLink: 'Settings › Resources',
+  botChatModeFooter: 'Applies to this Bot’s chat in its own space; work sessions dispatched to projects stay within Settings › Access.',
+  settingsEntriesLink: 'Settings › Triggers',
+  settingsResourcesLink: 'Settings › Access',
   permissionMode: 'Permission mode',
 
   dispatchedOneTask: 'Dispatched 1 task',
@@ -976,7 +1032,7 @@ const EN_BOT_V2: BotV2Strings = {
   declinedLabel: 'Declined',
   cancelledLabel: 'Cancelled',
   withdrawnLabel: 'Withdrawn',
-  managedByReadOnly: 'Managed by {name} · Read-only',
+  managedByReadOnly: 'Watch-only · Managed by {name}',
   stopAction: 'Stop',
   tellBot: 'Tell {name}',
   copyAsMine: 'Copy as mine',
@@ -1032,7 +1088,7 @@ const EN_BOT_V2: BotV2Strings = {
   sharedAppOff: 'Shared app · Off',
   webhooksSection: 'Webhooks ({n})',
   newWebhookButton: 'New webhook…',
-  privateNoWebhooksFooter: 'Private Bots do not accept webhooks. Turn off Private Bot under Collab to add one.',
+  privateNoWebhooksFooter: 'Private Bots do not accept webhooks. Turn off Private Bot below to add one.',
   signInForWebhooksFooter: 'Sign in to a Kettu account on {host} to receive external webhook calls.',
   offBadge: 'Off',
   guardrailsAndLimits: 'Optional limits',
@@ -1349,6 +1405,54 @@ const EN_BOT_V2: BotV2Strings = {
   keepAction: 'Keep',
   pauseAction: 'Pause',
   idleDeleteConfirmBody: 'Deletes this idle Bot while keeping its historical sessions.',
+  brainTab: 'Brain',
+  accessTab: 'Access',
+  triggersTab: 'Triggers',
+  systemTab: 'System',
+  workspaceTitle: 'Workspace',
+  botMemoryTitle: 'Bot memory',
+  memoriesCount: '{n} memories',
+  proposalsToReview: '{n} to review',
+  privateFilesHint: 'Private files',
+  allClearLabel: 'All clear',
+  waitingCountLabel: '{n} waiting',
+  runningCountLabel: '{n} running',
+  queuedCountLabel: '{n} queued',
+  memorySummaryHeader: 'Bot memory',
+  viewAllMemories: 'View all memories',
+  pendingProposalsBadge: '{n} pending',
+  pendingAccessHeader: 'Pending access requests',
+  mcpToolGrantsHeader: 'MCP tool grants',
+  noMcpToolGrants: 'No Bot-scoped MCP tool grants yet. Choose “Always allow for this Bot” on an MCP permission prompt to add one.',
+  revokeAction: 'Revoke',
+  workspaceQuickSubtitle: 'Notes, uploads, and temporary files',
+  directChatsHeader: 'Direct chats',
+  noDirectChats: 'No active chats yet.',
+  botRoutinesHeader: 'Routines',
+  privateModeActiveNote: 'Private mode is on: webhooks and cross-Bot handoffs are blocked unless listed in exceptions.',
+  webhookAuthLabel: 'Authentication',
+  webhookAuthSignature: 'HMAC signature',
+  webhookAuthToken: 'Static token',
+  webhookAuthNone: 'No auth (URL only)',
+  webhookAuthBadgeSignature: 'HMAC',
+  webhookAuthBadgeToken: 'Token',
+  webhookAuthBadgeNone: 'No auth',
+  webhookAuthHeaderLabel: 'Custom header (optional)',
+  webhookAuthHeaderPlaceholder: 'e.g. X-Webhook-Token',
+  webhookAuthHeaderInvalid: 'Use letters, digits, and hyphens only (max 64 characters).',
+  webhookAuthTokenHelp: 'Checks your custom header (if set), built-in platform headers, Authorization: Bearer, and ?token= or ?secret= query parameters.',
+  webhookAuthNoneWarning: 'No authentication: anyone with this URL can trigger this Bot.',
+  webhookTokenSecretLabel: 'Static token',
+  wantsRegisterProject: '{bot} wants to register {target} as a project',
+  addAsProjectAndAllow: 'Add as project & allow',
+  allowFolderPermanent: 'Allow folder',
+  promotedTargetProject: 'Added {target} as a project and granted {level}',
+  registerProjectAskTitle: 'Register project',
+  watchOnlyManagedBy: 'Watch-only · Managed by {name}',
+  botWorkRestrictedBanner: 'This computer requires approving this request in the Bot’s chat.',
+  answerInBotChat: 'Answer in Bot chat',
+  alwaysAllowForBot: 'Always allow for this Bot',
+  alwaysAllowedBadge: 'Always allow',
   openNamedBotAction: 'Open {name}',
   idleBannerOne: '{name} has been idle for 30+ days',
   idleBannerMany: '{n} Bots have been idle for 30+ days',
@@ -1578,9 +1682,9 @@ const ZH_BOT_V2: BotV2Strings = {
   noResources: '暂无授权资源',
   grantedCount: '已授权 {n} 项',
   outsideGroupModeFooter: '外部群聊上限为「{level}」，更高权限模式已锁定。',
-  botChatModeFooter: '作用于 Bot 在其空间内的当前对话；派发到项目的工作会话仍受「资源」授权约束。',
+  botChatModeFooter: '作用于 Bot 在其空间内的当前对话；派发到项目的工作会话仍受「设置 › 授权」约束。',
   settingsEntriesLink: '设置 › 入口',
-  settingsResourcesLink: '设置 › 资源',
+  settingsResourcesLink: '设置 › 授权',
   permissionMode: '权限模式',
 
   dispatchedOneTask: '已派发 1 个任务',
@@ -1622,7 +1726,7 @@ const ZH_BOT_V2: BotV2Strings = {
   declinedLabel: '已拒绝',
   cancelledLabel: '已取消',
   withdrawnLabel: '已撤回',
-  managedByReadOnly: '由 {name} 托管 · 只读',
+  managedByReadOnly: '仅可查看 · 由 {name} 托管',
   stopAction: '停止',
   tellBot: '告诉 {name}',
   copyAsMine: '复制为我的会话',
@@ -1678,7 +1782,7 @@ const ZH_BOT_V2: BotV2Strings = {
   sharedAppOff: '共享应用 · 已关闭',
   webhooksSection: 'Webhooks（{n}）',
   newWebhookButton: '新建 Webhook…',
-  privateNoWebhooksFooter: '私密 Bot 不接收 Webhook。可在「协作」中关闭私密开关后再添加。',
+  privateNoWebhooksFooter: '私密 Bot 不接收 Webhook。可在下方关闭私密开关后再添加。',
   signInForWebhooksFooter: '在 {host} 上登录 Kettu 账号后即可获得可公网访问的 Webhook 地址。',
   offBadge: '已关',
   guardrailsAndLimits: '可选限额',
@@ -1995,6 +2099,54 @@ const ZH_BOT_V2: BotV2Strings = {
   keepAction: '保留',
   pauseAction: '暂停',
   idleDeleteConfirmBody: '删除该闲置 Bot，同时保留其历史会话记录。',
+  brainTab: '大脑',
+  accessTab: '授权',
+  triggersTab: '入口',
+  systemTab: '系统',
+  workspaceTitle: '工作空间',
+  botMemoryTitle: 'Bot 记忆',
+  memoriesCount: '{n} 条记忆',
+  proposalsToReview: '{n} 条待审',
+  privateFilesHint: '私有文件',
+  allClearLabel: '全部空闲',
+  waitingCountLabel: '{n} 项待处理',
+  runningCountLabel: '{n} 项运行中',
+  queuedCountLabel: '{n} 项排队中',
+  memorySummaryHeader: 'Bot 记忆',
+  viewAllMemories: '查看全部记忆',
+  pendingProposalsBadge: '{n} 条待审',
+  pendingAccessHeader: '待审批的授权请求',
+  mcpToolGrantsHeader: 'MCP 工具授权',
+  noMcpToolGrants: '暂无 Bot 级 MCP 工具授权。在 MCP 权限审批时选择「为此 Bot 始终允许」即可添加。',
+  revokeAction: '撤销',
+  workspaceQuickSubtitle: '笔记、上传文件与临时产物',
+  directChatsHeader: '直连对话',
+  noDirectChats: '暂无活跃对话。',
+  botRoutinesHeader: '例行任务',
+  privateModeActiveNote: '私密模式已开启：外部 Webhook 与其他 Bot 交办将被拦截，例外列表中的 Bot 除外。',
+  webhookAuthLabel: '鉴权方式',
+  webhookAuthSignature: 'HMAC 签名',
+  webhookAuthToken: '静态 Token',
+  webhookAuthNone: '无鉴权（仅凭 URL）',
+  webhookAuthBadgeSignature: 'HMAC',
+  webhookAuthBadgeToken: 'Token',
+  webhookAuthBadgeNone: '无鉴权',
+  webhookAuthHeaderLabel: '自定义请求头（可选）',
+  webhookAuthHeaderPlaceholder: '例如 X-Webhook-Token',
+  webhookAuthHeaderInvalid: '仅允许字母、数字与连字符（最多 64 位）。',
+  webhookAuthTokenHelp: '支持自定义请求头（若填写）、内置平台头、Authorization: Bearer 以及 ?token= / ?secret= 查询参数。',
+  webhookAuthNoneWarning: '未启用鉴权：任何拿到此 URL 的人都可以触发该 Bot。',
+  webhookTokenSecretLabel: '静态 Token',
+  wantsRegisterProject: '{bot} 请求将 {target} 注册为项目',
+  addAsProjectAndAllow: '添加为项目并允许',
+  allowFolderPermanent: '允许文件夹',
+  promotedTargetProject: '已将 {target} 添加为项目并授予 {level} 权限',
+  registerProjectAskTitle: '注册为项目',
+  watchOnlyManagedBy: '仅可查看 · 由 {name} 托管',
+  botWorkRestrictedBanner: '当前电脑需要在 Bot 对话中完成此审批。',
+  answerInBotChat: '前往 Bot 对话审批',
+  alwaysAllowForBot: '为此 Bot 始终允许',
+  alwaysAllowedBadge: '始终允许',
   openNamedBotAction: '打开 {name}',
   idleBannerOne: '{name} 已闲置超过 30 天',
   idleBannerMany: '{n} 个 Bot 已闲置超过 30 天',
@@ -2286,6 +2438,20 @@ export function botExampleRoleMarkdown(id: string, lang: AppLanguage): string {
     default:
       return '';
   }
+}
+
+export function webhookAuthModeLabel(mode: BotWebhookAuthMode, lang: AppLanguage): string {
+  const s = botV2Strings(lang);
+  if (mode === 'token') return s.webhookAuthToken;
+  if (mode === 'none') return s.webhookAuthNone;
+  return s.webhookAuthSignature;
+}
+
+export function webhookAuthModeBadge(mode: BotWebhookAuthMode, lang: AppLanguage): string {
+  const s = botV2Strings(lang);
+  if (mode === 'token') return s.webhookAuthBadgeToken;
+  if (mode === 'none') return s.webhookAuthBadgeNone;
+  return s.webhookAuthBadgeSignature;
 }
 
 export function webhookCauseText(

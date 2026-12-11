@@ -4,6 +4,7 @@
 import {
   botDeliveryAwaitsAction,
   botWorkRequestWaits,
+  KETTU_ALLOW_BOT_MCP_OPTION_ID,
 } from '../../../../../kettu_kit/src/main/ets/index';
 import type {
   BotChangeEntry,
@@ -78,6 +79,7 @@ export interface PendingBotAsk {
   requestId: string;
   approveOptionId?: string;
   approveLabel?: string;
+  botMcpOptionId?: string;
   declineOptionId?: string;
   declineLabel?: string;
   botChange?: BotChangeEntry;
@@ -99,8 +101,10 @@ export function extractPendingAsk(
     const entry = thread.entries[i];
     if (entry.kind === 'permission' && entry.permission !== undefined && entry.permission.resolvedOptionId === undefined) {
       const perm: PermissionRequest = entry.permission;
-      const approve = perm.options.find((o): boolean => o.tone === 'primary') ??
+      const approve = perm.options.find((o): boolean => o.kind === 'allow_once') ??
+        perm.options.find((o): boolean => o.tone === 'primary') ??
         perm.options.find((o): boolean => o.tone !== 'danger');
+      const botMcp = perm.options.find((o): boolean => o.optionId === KETTU_ALLOW_BOT_MCP_OPTION_ID);
       const decline = perm.options.find((o): boolean => o.tone === 'danger');
       const detail = perm.command ?? perm.filePath ?? perm.summary;
       const headline = detail.length > 0 ? `${perm.title}: ${detail}` : perm.title;
@@ -113,6 +117,7 @@ export function extractPendingAsk(
         requestId: perm.requestId,
         approveOptionId: approve?.optionId,
         approveLabel: approve?.label,
+        botMcpOptionId: botMcp?.optionId,
         declineOptionId: decline?.optionId,
         declineLabel: decline?.label,
       };
@@ -136,12 +141,15 @@ export function extractPendingAsk(
       entry.botTargetAccess.outcome === undefined) {
       const ta = entry.botTargetAccess;
       const target = ta.requestedProjectName ?? ta.hostName;
+      const headline = ta.registerProjectOnly === true
+        ? (target.length > 0 ? `Register ${target} as project` : 'Register folder as project')
+        : (target.length > 0 ? `Allow ${ta.botName} access to ${target}` : `Allow ${ta.botName} target access`);
       return {
         kind: 'bot_target_access',
         hostId,
         sessionId,
         fullSessionId,
-        headline: target.length > 0 ? `Allow ${ta.botName} access to ${target}` : `Allow ${ta.botName} target access`,
+        headline,
         requestId: ta.id,
         botTargetAccess: ta,
       };
@@ -177,8 +185,10 @@ export function extractPendingAsk(
       botWorkRequestWaits(entry.botWorkRequest)) {
       const wr = entry.botWorkRequest;
       const perm = wr.permission!;
-      const approve = perm.options.find((o): boolean => o.tone === 'primary') ??
+      const approve = perm.options.find((o): boolean => o.kind === 'allow_once') ??
+        perm.options.find((o): boolean => o.tone === 'primary') ??
         perm.options.find((o): boolean => o.tone !== 'danger');
+      const botMcp = perm.options.find((o): boolean => o.optionId === KETTU_ALLOW_BOT_MCP_OPTION_ID);
       const decline = perm.options.find((o): boolean => o.tone === 'danger');
       return {
         kind: 'bot_work_request',
@@ -189,6 +199,7 @@ export function extractPendingAsk(
         requestId: perm.requestId,
         approveOptionId: approve?.optionId,
         approveLabel: approve?.label,
+        botMcpOptionId: botMcp?.optionId,
         declineOptionId: decline?.optionId,
         declineLabel: decline?.label,
         botWorkRequest: wr,

@@ -44,11 +44,15 @@ import {
   BotView,
   BotWebhookInput,
   BotWebhookSecretResult,
+  BotWorkApprovalRoute,
+  BotWorkApprovalRouteInput,
   BotWorkspaceEntry,
   BotWorkspaceFileContent,
   BotWorkspaceList,
+  defaultBotChat,
   emptyBotSpaceList,
   emptySshVaultSnapshot,
+  findBotWorkRequest,
   hostBotsShowOrigamiSupport,
   hostSupportsOrigamiBotAvatars,
   isInvalidBotAvatarError,
@@ -60,6 +64,8 @@ import {
   MemoryImportSource,
   MemoryOverview,
   MemoryScope,
+  resolveBotWorkApprovalRoute,
+  shouldFallbackFromBotWorkDirectError,
   SshAccessDecision,
   SshAccessLease,
   SshExecDecision,
@@ -144,6 +150,7 @@ import {
   moveSequence,
   NoProject,
   OpenRequest,
+  OpenRequestKind,
   orderedBySequence,
   OutlineEntry,
   OwnRelayCheck,
@@ -216,6 +223,7 @@ import {
   McpInstanceInfo,
   McpLibraryServer,
   McpMarketConnection,
+  McpOpenConnectResult,
   McpServerInsight,
   McpServerLog,
   McpStatusResult,
@@ -235,6 +243,7 @@ import {
   MobileDeviceScreen,
   TerminalInfoFull,
   isRunActive,
+  isUnsupportedTerminalSettingError,
   NewWorktree,
   RemoteSettingsPatch,
   ReportContext,
@@ -372,7 +381,7 @@ import type {
   AccountAttachResult, AgentStartOptions, ArtifactContent, ArtifactFile, PublishedArtifactMark, AttachmentRecord,
   ConversationSearch, FileSearchResult, GitChangedFile, GitFileDiffResult, GitPullRequestDetail, HostFileContent,
   HostFileList, HostFolderListing, HostMobileDevice, HostTerminalInfo, HostWireEvent, LiveAgent, LiveAgentStatus, LiveProject, LiveSessionRequest,
-  LiveSessionUpdate, ModelRequestsOverviewData, ModelRequestsPageData, PluginMentionSearchResult, PluginRefSource,
+  LiveSessions, LiveSessionUpdate, ModelRequestsOverviewData, ModelRequestsPageData, PluginMentionSearchResult, PluginRefSource,
   ProjectUpdatePatch, RewoundContentResult, SearchRoutine, SessionFindResult, TaskOutputResult, TaskUpdatePatch,
 } from './LiveSessions';
 import {
@@ -471,11 +480,13 @@ import {
   buildMarketplaceSetKeysParams,
   buildMcpAddParams,
   buildMcpCallsParams,
+  buildMcpConnectParams,
   buildMcpEditPutParams,
   buildMcpEditRemoveParams,
   buildMcpImportChoicesParams,
   buildMcpLoginIdParams,
   buildMcpNoticeParams,
+  buildMcpOpenConnectParams,
   buildMcpPreviewParams,
   buildMcpServerIdParams,
   buildMcpStopInstanceParams,
@@ -494,6 +505,7 @@ import {
   parseMcpKeysMap,
   parseMcpLibraryServersFromSettings,
   parseMcpLogs,
+  parseMcpOpenConnectResult,
   parseMcpPreviewRows,
   parseMcpStatus,
   parseMcpTerminalBackups,
@@ -758,6 +770,8 @@ export class AppStore {
   botMemoryProposalsByKey: Record<string, BotMemoryProposal[]> = {};
   botAvatars: Record<string, string> = {};
   botPendingAsks: Record<string, PendingBotAsk> = {};
+  /** Tracks `bot_work` sessions whose host rejected direct in-place approvals with `restricted`. */
+  botWorkRestrictedSessions: Record<string, boolean> = {};
   agentOptionsByHost: Record<string, AgentStartOptions[]> = {};
   hostAgentsByHost: Record<string, LiveAgent[]> = {};
   allAgentsByHost: Record<string, LiveAgentStatus[]> = {};
@@ -3660,9 +3674,18 @@ export class AppStore {
     return res.botChanged;
   }
 
-  async sendBotMain(hostId: string, botId: string, textValue: string): Promise<BotSendMainResult> {
+  async sendBotMain(
+    hostId: string,
+    botId: string,
+    textValue: string,
+    attachments: AttachmentRecord[] = [],
+    start?: BotChatStart,
+    refs: ContentRefItem[] = [],
+  ): Promise<BotSendMainResult> {
     const client = this.requireBotClient(hostId);
-    const res = await client.call(client.wire.sendBotMain(botId, textValue));
+    const res = await client.call(
+      client.wire.sendBotMain(botId, textValue, undefined, undefined, attachments, refs, start),
+    );
     if (res.botSendMain === undefined) throw new Error('Missing sendMain response');
     this.upsertBot(res.botSendMain.bot);
     return res.botSendMain;
@@ -3734,11 +3757,20 @@ export class AppStore {
     projectMode?: BotHostProjectMode,
     projectPaths?: string[],
     level?: BotGrantLevel,
+    registerProject?: boolean,
   ): Promise<void> {
     const target = this.target(fullSessionId);
     if (target === undefined) throw new Error('Host is offline');
     await target.client.call(
-      target.client.wire.answerBotTargetAccess(target.id, entryId, decision, projectMode, projectPaths, level),
+      target.client.wire.answerBotTargetAccess(
+        target.id,
+        entryId,
+        decision,
+        projectMode,
+        projectPaths,
+        level,
+        registerProject,
+      ),
     );
   }
 
@@ -4469,11 +4501,20 @@ export class AppStore {
     this.botPendingAsks = next;
   }
 
-  async answerPendingBotAsk(ask: PendingBotAsk, approve: boolean): Promise<void> {
-    if (ask.kind === 'permission') {
-      const optionId = approve ? ask.approveOptionId : ask.declineOptionId;
+  async answerPendingBotAsk(ask: PendingBotAsk, approve: boolean, overrideOptionId?: string): Promise<void> {
+    if (ask.kind === 'permission' || ask.kind === 'bot_work_request') {
+      const optionId = overrideOptionId !== undefined && overrideOptionId.length > 0
+        ? overrideOptionId
+        : (approve ? ask.approveOptionId : ask.declineOptionId);
       if (optionId === undefined) return;
-      await this.resolvePermission(ask.fullSessionId, ask.requestId, optionId);
+      let targetFullSessionId = ask.fullSessionId;
+      if (ask.kind === 'bot_work_request' && ask.botWorkRequest !== undefined) {
+        const wr = ask.botWorkRequest;
+        const rawHost = wr.workHostId;
+        const wHost = rawHost !== null && rawHost !== undefined && rawHost.length > 0 ? rawHost : ask.hostId;
+        targetFullSessionId = `${wHost}/${wr.workSessionId}`;
+      }
+      await this.resolvePermission(targetFullSessionId, ask.requestId, optionId);
       this.clearPendingBotAsk(ask.fullSessionId);
     } else if (ask.kind === 'bot_change') {
       await this.answerBotChange(
@@ -4481,6 +4522,28 @@ export class AppStore {
         ask.requestId,
         approve ? 'confirm' : 'decline',
         ask.botChange?.bot.keepSessions,
+      );
+      this.clearPendingBotAsk(ask.fullSessionId);
+    } else if (ask.kind === 'bot_target_access' && ask.botTargetAccess !== undefined) {
+      const ta = ask.botTargetAccess;
+      const registerOnly = ta.registerProjectOnly === true;
+      const decision: BotTargetAccessDecision = approve
+        ? (registerOnly ? 'allow_permanent' : 'allow_once')
+        : 'decline';
+      const paths: string[] | undefined = approve && ta.requestedProjectPath !== undefined
+        ? [ta.requestedProjectPath]
+        : undefined;
+      const mode: BotHostProjectMode | undefined = approve
+        ? (paths !== undefined ? 'selected_projects' : 'all_projects')
+        : undefined;
+      await this.answerBotTargetAccess(
+        ask.fullSessionId,
+        ask.requestId,
+        decision,
+        mode,
+        paths,
+        approve ? (ta.level ?? 'read') : undefined,
+        approve && registerOnly ? true : undefined,
       );
       this.clearPendingBotAsk(ask.fullSessionId);
     }
@@ -4655,9 +4718,128 @@ export class AppStore {
     }
   }
 
+  isBotWorkDirectRestricted(fullSessionId: string): boolean {
+    return this.botWorkRestrictedSessions[fullSessionId] === true;
+  }
+
+  private markBotWorkDirectRestricted(fullSessionId: string): void {
+    if (this.botWorkRestrictedSessions[fullSessionId] === true) return;
+    const next: Record<string, boolean> = {};
+    const keys = Object.keys(this.botWorkRestrictedSessions);
+    for (let i = 0; i < keys.length; i++) {
+      next[keys[i]] = this.botWorkRestrictedSessions[keys[i]];
+    }
+    next[fullSessionId] = true;
+    this.botWorkRestrictedSessions = next;
+  }
+
+  private clearBotWorkDirectRestricted(fullSessionId: string): void {
+    if (this.botWorkRestrictedSessions[fullSessionId] !== true) return;
+    const next: Record<string, boolean> = {};
+    const keys = Object.keys(this.botWorkRestrictedSessions);
+    for (let i = 0; i < keys.length; i++) {
+      if (keys[i] !== fullSessionId) next[keys[i]] = this.botWorkRestrictedSessions[keys[i]];
+    }
+    this.botWorkRestrictedSessions = next;
+  }
+
+  botWorkApprovalRouteFor(fullSessionId: string, requestKind: OpenRequestKind): BotWorkApprovalRoute | undefined {
+    const slash = fullSessionId.indexOf('/');
+    if (slash <= 0) return undefined;
+    const workHostId = fullSessionId.substring(0, slash);
+    const workSessionId = fullSessionId.substring(slash + 1);
+    const summary = this.findSession(fullSessionId);
+    const thread = this.getThread(fullSessionId);
+    const isBotWork = summary?.origin === 'bot_work' || thread.origin === 'bot_work' || summary?.bot?.role === 'work';
+    const botRef = summary?.bot;
+    const botHomeHostId = botRef?.homeHostId !== undefined && botRef.homeHostId.length > 0
+      ? botRef.homeHostId : workHostId;
+    const bot = botRef?.botId !== undefined && botRef.botId.length > 0
+      ? this.botById(botHomeHostId, botRef.botId)
+      : undefined;
+    const hostRequests = bot !== undefined
+      ? this.requestsForBot(botHomeHostId, bot.id)
+      : this.botRequests.filter((r: BotRequest): boolean => r.hostId === botHomeHostId);
+    const workReq = findBotWorkRequest(hostRequests, workSessionId, botRef?.requestId);
+    const resolvedBot = bot ?? (workReq !== undefined ? this.botById(workReq.hostId, workReq.botId) : undefined);
+    const resolvedHomeHostId = resolvedBot !== undefined ? resolvedBot.hostId : botHomeHostId;
+    const botMainSessionId = resolvedBot !== undefined
+      ? (defaultBotChat(resolvedBot)?.sessionId ?? resolvedBot.mainSessionId)
+      : undefined;
+    const routeInput: BotWorkApprovalRouteInput = {
+      isBotWorkSession: isBotWork,
+      requestKind,
+      workHostId,
+      workSessionId,
+      workRequest: workReq,
+      botHomeHostId: resolvedHomeHostId,
+      botHomeHostOnline: this.hostOnline(resolvedHomeHostId),
+      botMainSessionId,
+      directRestrictedByHost: this.isBotWorkDirectRestricted(fullSessionId),
+    };
+    return resolveBotWorkApprovalRoute(routeInput);
+  }
+
+  private async callSessionApprovalWithBotWorkFallback(
+    sessionId: string,
+    requestKind: OpenRequestKind,
+    buildRequest: (wire: LiveSessions, rawSessionId: string) => LiveSessionRequest,
+  ): Promise<string | undefined> {
+    const route = this.botWorkApprovalRouteFor(sessionId, requestKind);
+    const primaryFullId = route !== undefined && route.kind === 'direct'
+      ? `${route.targetHostId}/${route.targetSessionId}`
+      : sessionId;
+    const primaryTarget = this.target(primaryFullId) ?? this.target(sessionId);
+    const slash = primaryFullId.indexOf('/');
+    const primaryHostId = slash > 0 ? primaryFullId.substring(0, slash) : '';
+    if (primaryTarget === undefined || (primaryHostId.length > 0 && !this.hostOnline(primaryHostId))) {
+      return 'Computer is offline';
+    }
+    this.clearIssue(sessionId);
+    try {
+      await primaryTarget.client.call(buildRequest(primaryTarget.client.wire, primaryTarget.id));
+      this.clearBotWorkDirectRestricted(sessionId);
+      return undefined;
+    } catch (error) {
+      const code = (error as HostCallError)?.code;
+      if (code === 'not_found') return undefined;
+      if (shouldFallbackFromBotWorkDirectError(code)) {
+        if (route !== undefined &&
+          route.fallbackHostId !== undefined &&
+          route.fallbackSessionId !== undefined &&
+          route.fallbackSessionId.length > 0) {
+          const fallbackFullId = `${route.fallbackHostId}/${route.fallbackSessionId}`;
+          const fallbackTarget = this.target(fallbackFullId);
+          if (fallbackTarget !== undefined && this.hostOnline(route.fallbackHostId)) {
+            try {
+              await fallbackTarget.client.call(buildRequest(fallbackTarget.client.wire, fallbackTarget.id));
+              return undefined;
+            } catch (fallbackErr) {
+              const fbCode = (fallbackErr as HostCallError)?.code;
+              if (fbCode === 'not_found') return undefined;
+              if (shouldFallbackFromBotWorkDirectError(fbCode)) {
+                this.markBotWorkDirectRestricted(sessionId);
+              }
+              this.issue(sessionId, 'action');
+              const fbMsg = (fallbackErr as Error)?.message;
+              return fbMsg !== undefined && fbMsg.length > 0 ? fbMsg : 'Request failed';
+            }
+          }
+        }
+        this.markBotWorkDirectRestricted(sessionId);
+      }
+      this.issue(sessionId, 'action');
+      const msg = (error as Error)?.message;
+      return msg !== undefined && msg.length > 0 ? msg : 'Request failed';
+    }
+  }
+
   async resolvePermission(sessionId: string, requestId: string, optionId: string, note?: string): Promise<void> {
-    const target = this.target(sessionId);
-    if (target !== undefined) await this.callSessionRequest(sessionId, target, target.client.wire.respond(target.id, requestId, optionId, note));
+    await this.callSessionApprovalWithBotWorkFallback(
+      sessionId,
+      'permission',
+      (wire: LiveSessions, rawSid: string): LiveSessionRequest => wire.respond(rawSid, requestId, optionId, note),
+    );
   }
 
   /** Sends a permission response and returns the failure reason when the host rejects or is offline. */
@@ -4667,35 +4849,27 @@ export class AppStore {
     optionId: string,
     note?: string,
   ): Promise<string | undefined> {
-    const target = this.target(sessionId);
-    const slash = sessionId.indexOf('/');
-    const hostId = slash > 0 ? sessionId.substring(0, slash) : '';
-    if (target === undefined || (hostId.length > 0 && !this.hostOnline(hostId))) {
-      return 'Computer is offline';
-    }
-    this.clearIssue(sessionId);
-    try {
-      await target.client.call(target.client.wire.respond(target.id, requestId, optionId, note));
-      return undefined;
-    } catch (error) {
-      const code = (error as HostCallError)?.code;
-      if (code === 'not_found') return undefined;
-      this.issue(sessionId, 'action');
-      const msg = (error as Error)?.message;
-      return msg !== undefined && msg.length > 0 ? msg : 'Request failed';
-    }
+    return this.callSessionApprovalWithBotWorkFallback(
+      sessionId,
+      'permission',
+      (wire: LiveSessions, rawSid: string): LiveSessionRequest => wire.respond(rawSid, requestId, optionId, note),
+    );
   }
 
   async submitQuestion(sessionId: string, requestId: string, answers: QuestionAnswer[]): Promise<void> {
-    const target = this.target(sessionId);
-    if (target !== undefined) await this.callSessionRequest(sessionId, target, target.client.wire.answer(target.id, requestId, answers));
+    await this.callSessionApprovalWithBotWorkFallback(
+      sessionId,
+      'questions',
+      (wire: LiveSessions, rawSid: string): LiveSessionRequest => wire.answer(rawSid, requestId, answers),
+    );
   }
 
   async submitElicitationForm(sessionId: string, requestId: string, values: Record<string, ElicitationFormValue>): Promise<void> {
-    const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.respondWithValues(target.id, requestId, values));
-    }
+    await this.callSessionApprovalWithBotWorkFallback(
+      sessionId,
+      'mcp_ask',
+      (wire: LiveSessions, rawSid: string): LiveSessionRequest => wire.respondWithValues(rawSid, requestId, values),
+    );
   }
 
   async answerDeviceAccess(sessionId: string, entryId: string, decision: DeviceAccessChoice): Promise<void> {
@@ -9029,7 +9203,10 @@ export class AppStore {
       await this.requestHost(hostId, 'settings.update', buildMcpEditPutParams(servers));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (!msg.includes('marketplace.mcpEdit')) throw (err instanceof Error ? err : new Error(msg));
+      // 若老宿主拒绝单服务器 terminal 字段，直接上抛错误，不走全量覆写以免损坏配置
+      if (isUnsupportedTerminalSettingError(msg) || !msg.includes('marketplace.mcpEdit')) {
+        throw (err instanceof Error ? err : new Error(msg));
+      }
       const existing = await this.fetchMcpLibraryServers(hostId);
       const merged: McpLibraryServer[] = existing.slice();
       for (let i = 0; i < servers.length; i++) {
@@ -9188,9 +9365,20 @@ export class AppStore {
     return parseMcpConnectionsMap(raw);
   }
 
-  async connectMcp(hostId: string, serverId: string): Promise<McpConnectStart | null> {
-    const raw = await this.requestHost(hostId, 'market.connect', buildMcpServerIdParams(serverId));
+  async connectMcp(hostId: string, serverId: string, openOnHost?: boolean): Promise<McpConnectStart | null> {
+    const raw = await this.requestHost(hostId, 'market.connect', buildMcpConnectParams(serverId, openOnHost));
     return parseMcpConnectStart(raw);
+  }
+
+  /** 启动 MCP OAuth 连接，默认请求宿主直接在电脑浏览器中打开授权页。 */
+  async marketConnect(hostId: string, serverId: string, openOnHost: boolean = true): Promise<McpConnectStart | null> {
+    return this.connectMcp(hostId, serverId, openOnHost);
+  }
+
+  /** 按活跃 loginId 请求宿主重新在电脑浏览器中打开该次 OAuth 授权页。 */
+  async marketOpenConnect(hostId: string, loginId: string): Promise<McpOpenConnectResult> {
+    const raw = await this.requestHost(hostId, 'market.openConnect', buildMcpOpenConnectParams(loginId));
+    return parseMcpOpenConnectResult(raw);
   }
 
   async cancelConnectMcp(hostId: string, loginId: string): Promise<void> {
