@@ -564,7 +564,7 @@ export struct BotChangeCard {
   }
 
   private grantLabel(g: BotGrant): string {
-    if (g.kind === 'ssh') return botGrantDisplayName(g);
+    if (g.kind === 'ssh' || g.kind === 'mcp_tool') return botGrantDisplayName(g);
     const hostName = g.hostId !== null ? (this.store.hostById(g.hostId)?.name ?? g.hostName ?? g.hostId)
       : (this.store.hostById(this.hostId)?.name ?? this.hostId);
     if (g.kind === 'computer') return hostName;
@@ -781,7 +781,9 @@ export struct BotChangeCard {
               ForEach(this.entry.bot.grants, (g: BotGrant, idx: number) => {
                 Row({ space: 6 }) {
                   KettuIcon({
-                    icon: g.kind === 'ssh' ? 'terminal' : (g.kind === 'computer' ? 'computer' : 'folder'),
+                    icon: g.kind === 'mcp_tool'
+                      ? 'mcp'
+                      : (g.kind === 'ssh' ? 'terminal' : (g.kind === 'computer' ? 'computer' : 'folder')),
                     iconSize: 12,
                     tint: this.isWiderGrant(idx) ? this.palette.warning : this.palette.ink3,
                   });
@@ -800,7 +802,15 @@ export struct BotChangeCard {
                       .backgroundColor(this.palette.warningTint)
                       .borderRadius(999);
                   }
-                  if (g.kind === 'ssh') {
+                  if (g.kind === 'mcp_tool') {
+                    Text(botV2Strings(this.lang).alwaysAllowedBadge)
+                      .fontSize(scaledFont(10.5, this.store.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.control)
+                      .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                      .backgroundColor(this.palette.controlTint)
+                      .borderRadius(999);
+                  } else if (g.kind === 'ssh') {
                     BotSshLevelPill({
                       level: g.level,
                       palette: this.palette,

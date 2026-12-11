@@ -81,6 +81,33 @@ export function pluginSettingOptionTitle(option: PluginSettingOption, locale: st
   return pickPluginLocalizedText(option.titles, option.title, locale);
 }
 
+// MARK: - Bot v3 Settings Tabs & Legacy Compatibility
+
+export type BotSettingsTab = 'brain' | 'access' | 'triggers' | 'system';
+
+export const BOT_SETTINGS_TABS: BotSettingsTab[] = ['brain', 'access', 'triggers', 'system'];
+
+/** Maps both Bot v3 tab ids and legacy v2 tab ids (role/resources/collab/entries/advanced) cleanly. */
+export function normalizeBotSettingsTab(raw: string | undefined): BotSettingsTab {
+  switch ((raw ?? '').trim().toLowerCase()) {
+    case 'brain':
+    case 'role':
+      return 'brain';
+    case 'access':
+    case 'resources':
+      return 'access';
+    case 'triggers':
+    case 'collab':
+    case 'entries':
+      return 'triggers';
+    case 'system':
+    case 'advanced':
+      return 'system';
+    default:
+      return 'brain';
+  }
+}
+
 // MARK: - Unified Resource Grants & Managed SSH
 
 export type BotGrantLevel = 'read' | 'write' | 'commands' | 'full';
@@ -179,7 +206,24 @@ export interface BotGrantSsh {
   level: BotSshGrantLevel;
 }
 
-export type BotGrant = BotGrantProject | BotGrantFolder | BotGrantComputer | BotGrantSsh;
+export interface BotGrantMcpTool {
+  kind: 'mcp_tool';
+  server: string;
+  tool: string;
+  grantedAt?: number;
+}
+
+export type BotPlaceGrant = BotGrantProject | BotGrantFolder | BotGrantComputer;
+
+export type BotGrant = BotGrantProject | BotGrantFolder | BotGrantComputer | BotGrantSsh | BotGrantMcpTool;
+
+export function isBotPlaceGrant(grant: BotGrant): grant is BotPlaceGrant {
+  return grant.kind === 'project' || grant.kind === 'folder' || grant.kind === 'computer';
+}
+
+export function isBotMcpToolGrant(grant: BotGrant): grant is BotGrantMcpTool {
+  return grant.kind === 'mcp_tool';
+}
 
 export function botGrantId(grant: BotGrant): string {
   switch (grant.kind) {
@@ -187,6 +231,7 @@ export function botGrantId(grant: BotGrant): string {
     case 'folder': return `folder:${grant.hostId ?? '__self__'}:${grant.path}`;
     case 'computer': return `computer:${grant.hostId ?? '__self__'}`;
     case 'ssh': return `ssh:${grant.serverId}`;
+    case 'mcp_tool': return `mcp_tool:${grant.server}\0${grant.tool}`;
   }
 }
 
@@ -207,12 +252,15 @@ export function botGrantDisplayName(grant: BotGrant): string {
     if (grant.hostName !== undefined && grant.hostName.length > 0) return grant.hostName;
     return grant.hostId ?? '';
   }
+  if (grant.kind === 'mcp_tool') {
+    return grant.server.length > 0 ? `${grant.server} / ${grant.tool}` : grant.tool;
+  }
   if (grant.name !== undefined && grant.name.length > 0) return grant.name;
   return grant.serverId;
 }
 
 export function botGrantIsFullAccess(grant: BotGrant): boolean {
-  if (grant.kind === 'ssh') return false;
+  if (grant.kind === 'ssh' || grant.kind === 'mcp_tool') return false;
   return grant.level === 'full';
 }
 
@@ -263,6 +311,61 @@ export function mergeBotGrants(current: BotGrant[], added: BotGrant[]): BotGrant
     }
   }
   return result;
+}
+
+/** Extracts persistent Bot-scoped MCP tool grants in stored order. */
+export function mcpToolGrantsOf(grants: BotGrant[]): BotGrantMcpTool[] {
+  const out: BotGrantMcpTool[] = [];
+  for (let i = 0; i < grants.length; i++) {
+    const g = grants[i];
+    if (g.kind === 'mcp_tool') out.push(g);
+  }
+  return out;
+}
+
+/** Ensures all existing MCP tool grants are preserved when updating place/SSH grants. */
+export function preservingMcpToolGrants(nextGrants: BotGrant[], existing: BotGrant[]): BotGrant[] {
+  const result: BotGrant[] = [];
+  const seen: Set<string> = new Set();
+  for (let i = 0; i < nextGrants.length; i++) {
+    const g = nextGrants[i];
+    const id = botGrantId(g);
+    if (!seen.has(id)) {
+      seen.add(id);
+      result.push(g);
+    }
+  }
+  for (let i = 0; i < existing.length; i++) {
+    const g = existing[i];
+    if (g.kind !== 'mcp_tool') continue;
+    const id = botGrantId(g);
+    if (!seen.has(id)) {
+      seen.add(id);
+      result.push(g);
+    }
+  }
+  return result;
+}
+
+/** Removes the matching Bot-scoped MCP tool grant while keeping every other grant intact. */
+export function removeBotMcpToolGrant(grants: BotGrant[], server: string, tool: string): BotGrant[] {
+  const wantServer = server.trim();
+  const wantTool = tool.trim();
+  const out: BotGrant[] = [];
+  for (let i = 0; i < grants.length; i++) {
+    const g = grants[i];
+    if (g.kind === 'mcp_tool' && g.server === wantServer && g.tool === wantTool) continue;
+    out.push(g);
+  }
+  return out;
+}
+
+/** Returns a stable UI render key covering id and current level for any BotGrant variant. */
+export function botGrantKey(grant: BotGrant): string {
+  if (grant.kind === 'mcp_tool') {
+    return `${botGrantId(grant)}-${grant.grantedAt ?? 0}`;
+  }
+  return `${botGrantId(grant)}-${grant.level}`;
 }
 
 export type ManagedSshServerTier = 'standard' | 'production';
@@ -554,6 +657,7 @@ export interface BotGrantAsk {
   hostName: string;
   level: BotGrantLevel;
   expiresAt: number;
+  registerProjectOnly?: boolean;
   ssh?: BotGrantSshAsk;
 }
 
@@ -743,6 +847,30 @@ export interface BotChannelConnectionView {
 
 // MARK: - Webhooks
 
+export type BotWebhookAuthMode = 'signature' | 'token' | 'none';
+
+export const BOT_WEBHOOK_AUTH_MODES: BotWebhookAuthMode[] = ['signature', 'token', 'none'];
+
+export const BOT_WEBHOOK_AUTH_HEADER_MAX_CHARS: number = 64;
+
+export function isBotWebhookAuthMode(value: string): value is BotWebhookAuthMode {
+  return value === 'signature' || value === 'token' || value === 'none';
+}
+
+/** Lower-cased valid custom webhook static-token HTTP header name, or undefined when empty or invalid. */
+export function cleanBotWebhookAuthHeader(raw: string | undefined | null): string | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  const trimmed = raw.trim().toLowerCase();
+  if (trimmed.length === 0 || trimmed.length > BOT_WEBHOOK_AUTH_HEADER_MAX_CHARS) return undefined;
+  return /^[a-z0-9-]+$/.test(trimmed) ? trimmed : undefined;
+}
+
+/** True when `raw` is blank (use built-in headers) or a valid custom webhook auth header name. */
+export function isValidBotWebhookAuthHeaderInput(raw: string): boolean {
+  const trimmed = raw.trim();
+  return trimmed.length === 0 || cleanBotWebhookAuthHeader(trimmed) !== undefined;
+}
+
 export interface BotWebhook {
   id: string;
   name: string;
@@ -750,6 +878,8 @@ export interface BotWebhook {
   maxLevel: BotGrantLevel;
   callbackUrl?: string;
   enabled: boolean;
+  authMode: BotWebhookAuthMode;
+  authHeader?: string;
   project?: BotChannelProject;
   createdAt: number;
   secretAt: number;
@@ -762,6 +892,9 @@ export interface BotWebhookInput {
   hasCallbackUrl?: boolean;
   callbackUrl?: string | null;
   enabled?: boolean;
+  authMode?: BotWebhookAuthMode;
+  hasAuthHeader?: boolean;
+  authHeader?: string | null;
   hasProject?: boolean;
   project?: BotChannelProject | null;
 }
@@ -892,6 +1025,7 @@ export interface BotTargetAccessOutcome {
   projectMode?: BotHostProjectMode;
   projectPaths?: string[];
   level?: BotGrantLevel;
+  promotedProject?: boolean;
 }
 
 export interface BotTargetAccessProjectItem {
@@ -912,6 +1046,7 @@ export interface BotTargetAccessEntry {
   requestedProjectPath?: string;
   requestedProjectName?: string;
   requestedFolder?: boolean;
+  registerProjectOnly?: boolean;
   availableProjects: BotTargetAccessProjectItem[];
   existingProjects: string[];
   reason: string;

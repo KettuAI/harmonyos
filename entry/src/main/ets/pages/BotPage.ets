@@ -1,6 +1,5 @@
-// Plan C Bot Multi-Chat Hub with 3 compact Plan A metric tiles (Tasks / Memory / Space) —
-// 1:1 port of Kettu for iOS BotPage.swift (PRs #130, #131, #134, #142),
-// isomorphic to ProjectPage.ets.
+// Bot v3 Multi-Chat Hub with 2 dynamic work tiles (Tasks / Workspace) + dedicated Bot memory row —
+// aligned with Kettu for iOS BotPage.swift (ios#151) & Android BotPageScreen.kt (#193).
 
 import {
   allBotChats,
@@ -29,6 +28,7 @@ import { botStrings } from '../theme/BotStrings';
 import {
   botChatDisplayTitle,
   botV2Strings,
+  byteSizeText,
   shortRowTimeText,
 } from '../theme/BotV2Strings';
 import type { BotPanelTab, BotSettingsTab } from '../theme/BotV2Strings';
@@ -64,6 +64,8 @@ export struct BotPage {
   @State archivedExpanded: boolean = false;
   @State memoryCount: number = 0;
   @State spaceFileCount: number = 0;
+  @State spaceTotalBytes: number = 0;
+  @State spaceLoaded: boolean = false;
   @State creatingChat: boolean = false;
   @State pausedCallsOpen: boolean = false;
   @State quickDispatchOpen: boolean = false;
@@ -110,6 +112,8 @@ export struct BotPage {
     try {
       const space = await this.store.botSpaceList(this.hostId, this.botId);
       this.spaceFileCount = botSpaceTotalFileCount(space);
+      this.spaceTotalBytes = space.totalBytes;
+      this.spaceLoaded = true;
     } catch { /* ignore */ }
   }
 
@@ -158,6 +162,22 @@ export struct BotPage {
   private waitingTaskCount(): number {
     const bot = this.liveBot();
     return bot !== undefined ? botTotalWaitingCount(bot) : 0;
+  }
+
+  private queuedTaskCount(): number {
+    let n = 0;
+    const reqs = this.botRequests();
+    for (let i = 0; i < reqs.length; i++) {
+      if (reqs[i].status === 'queued' || reqs[i].status === 'received' || reqs[i].status === 'waiting_host') {
+        n++;
+      }
+    }
+    return n;
+  }
+
+  private hasSettingsAttention(): boolean {
+    if (this.proposals().length > 0) return true;
+    return (this.liveBot()?.grantAsks?.length ?? 0) > 0;
   }
 
   private sessionForChat(chat: BotChat): SessionSummary | undefined {
@@ -419,7 +439,7 @@ export struct BotPage {
       }
       MenuItemGroup() {
         MenuItem({ content: botV2Strings(this.lang()).botSettings })
-          .onClick((): void => this.onOpenSettings(this.hostId, this.botId, 'role'));
+          .onClick((): void => this.onOpenSettings(this.hostId, this.botId, 'brain'));
       }
     }
   }
@@ -492,141 +512,194 @@ export struct BotPage {
   }
 
   @Builder
-  private MetricTiles(bot: BotView) {
-    Row({ space: 8 }) {
-      // Tasks tile
-      Column({ space: 6 }) {
-        Row({ space: 5 }) {
-          KettuIcon({
-            icon: 'task-daily',
-            iconSize: 14,
-            tint: this.waitingTaskCount() > 0
-              ? this.palette.att
-              : (this.runningTaskCount() > 0 ? this.palette.online : this.palette.ink3),
-          });
-          Text(botV2Strings(this.lang()).tasks)
-            .fontSize(scaledFont(12, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink2)
-            .maxLines(1);
-        }
-        .alignItems(VerticalAlign.Center);
+  private OverviewHeader(bot: BotView) {
+    Column({ space: 8 }) {
+      // 2 dynamic work tiles: Tasks + Workspace
+      Row({ space: 10 }) {
+        // Tasks tile
+        Column({ space: 8 }) {
+          Row() {
+            Stack({ alignContent: Alignment.Center }) {
+              KettuIcon({
+                icon: 'task-daily',
+                iconSize: 15,
+                tint: this.waitingTaskCount() > 0
+                  ? this.palette.att
+                  : (this.runningTaskCount() > 0 ? this.palette.online : this.palette.ink2),
+              });
+            }
+            .width(30)
+            .height(30)
+            .borderRadius(9)
+            .backgroundColor(this.waitingTaskCount() > 0
+              ? this.palette.attTint
+              : (this.runningTaskCount() > 0 ? this.palette.successTint : this.palette.subtle));
 
-        Row({ space: 5 }) {
-          if (this.waitingTaskCount() > 0) {
-            Text(String(this.waitingTaskCount()))
-              .fontSize(scaledFont(17, this.store.textSizeIndex))
+            Blank();
+
+            Text(String(this.waitingTaskCount() > 0
+              ? this.waitingTaskCount()
+              : (this.runningTaskCount() > 0 ? this.runningTaskCount() : this.botRequests().length)))
+              .fontSize(scaledFont(20, this.store.textSizeIndex))
               .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.att);
-            Text(botV2Strings(this.lang()).waitingTag)
-              .fontSize(scaledFont(10.5, this.store.textSizeIndex))
+              .fontColor(this.waitingTaskCount() > 0 ? this.palette.att : this.palette.ink);
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center);
+
+          Column({ space: 2 }) {
+            Text(botV2Strings(this.lang()).tasks)
+              .fontSize(scaledFont(13.5, this.store.textSizeIndex))
               .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.att)
+              .fontColor(this.palette.ink)
+              .maxLines(1);
+
+            Row({ space: 5 }) {
+              if (this.waitingTaskCount() > 0) {
+                Text(botV2Strings(this.lang()).waitingCountLabel.replace('{n}', String(this.waitingTaskCount())))
+                  .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.att)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis });
+              } else if (this.runningTaskCount() > 0) {
+                TurnDots({
+                  phase: 'chase',
+                  color: this.palette.online,
+                  dotGridSize: 9,
+                  reduceMotion: this.store.reduceMotion,
+                });
+                Text(botV2Strings(this.lang()).runningCountLabel.replace('{n}', String(this.runningTaskCount())))
+                  .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.online)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis });
+              } else if (this.queuedTaskCount() > 0) {
+                Text(botV2Strings(this.lang()).queuedCountLabel.replace('{n}', String(this.queuedTaskCount())))
+                  .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+                  .fontColor(this.palette.info)
+                  .maxLines(1);
+              } else {
+                Text(botV2Strings(this.lang()).allClearLabel)
+                  .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+                  .fontColor(this.palette.ink3)
+                  .maxLines(1);
+              }
+            }
+            .alignItems(VerticalAlign.Center);
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start);
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+        .padding({ left: 12, right: 12, top: 11, bottom: 11 })
+        .backgroundColor(this.palette.card)
+        .borderRadius(15)
+        .border({
+          width: this.waitingTaskCount() > 0 ? 1 : 0.5,
+          color: this.waitingTaskCount() > 0 ? this.palette.attRing : this.palette.line,
+        })
+        .onClick((): void => this.onOpenPanel(this.hostId, bot.id, 'tasks'));
+
+        // Workspace tile
+        Column({ space: 8 }) {
+          Row() {
+            Stack({ alignContent: Alignment.Center }) {
+              KettuIcon({ icon: 'folder', iconSize: 15, tint: this.palette.ink2 });
+            }
+            .width(30)
+            .height(30)
+            .borderRadius(9)
+            .backgroundColor(this.palette.subtle);
+
+            Blank();
+
+            Text(this.spaceLoaded ? String(this.spaceFileCount) : '—')
+              .fontSize(scaledFont(20, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.ink);
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center);
+
+          Column({ space: 2 }) {
+            Text(botV2Strings(this.lang()).workspaceTitle)
+              .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink)
+              .maxLines(1);
+
+            Text(this.spaceTotalBytes > 0
+              ? byteSizeText(this.spaceTotalBytes)
+              : botV2Strings(this.lang()).privateFilesHint)
+              .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+              .fontColor(this.palette.ink3)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis });
-          } else if (this.runningTaskCount() > 0) {
-            Text(String(this.runningTaskCount()))
-              .fontSize(scaledFont(17, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.ink);
-            TurnDots({
-              phase: 'chase',
-              color: this.palette.online,
-              dotGridSize: 10,
-              reduceMotion: this.store.reduceMotion,
-            });
-          } else {
-            Text(String(this.botRequests().length))
-              .fontSize(scaledFont(17, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.ink);
-            Text(botV2Strings(this.lang()).idleTag)
-              .fontSize(scaledFont(11, this.store.textSizeIndex))
-              .fontColor(this.palette.ink3)
-              .maxLines(1);
           }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start);
         }
-        .alignItems(VerticalAlign.Center);
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+        .padding({ left: 12, right: 12, top: 11, bottom: 11 })
+        .backgroundColor(this.palette.card)
+        .borderRadius(15)
+        .border({ width: 0.5, color: this.palette.line })
+        .onClick((): void => this.onOpenPanel(this.hostId, bot.id, 'space'));
       }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-      .padding({ left: 11, right: 11, top: 10, bottom: 10 })
-      .backgroundColor(this.palette.card)
-      .borderRadius(14)
-      .border({
-        width: this.waitingTaskCount() > 0 ? 1 : 0.5,
-        color: this.waitingTaskCount() > 0 ? this.palette.attRing : this.palette.line,
-      })
-      .onClick((): void => this.onOpenPanel(this.hostId, bot.id, 'tasks'));
+      .width('100%');
 
-      // Memory tile
-      Column({ space: 6 }) {
-        Row({ space: 5 }) {
+      // Dedicated clean single-row Bot memory entry
+      Row({ space: 10 }) {
+        Stack({ alignContent: Alignment.Center }) {
           KettuIcon({
             icon: 'brain',
-            iconSize: 14,
-            tint: this.proposals().length > 0 ? this.palette.att : this.palette.ink3,
+            iconSize: 15,
+            tint: this.proposals().length > 0 ? this.palette.att : this.palette.ink2,
           });
-          Text(botV2Strings(this.lang()).memory)
-            .fontSize(scaledFont(12, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink2)
-            .maxLines(1);
         }
-        .alignItems(VerticalAlign.Center);
+        .width(30)
+        .height(30)
+        .borderRadius(9)
+        .backgroundColor(this.proposals().length > 0 ? this.palette.attTint : this.palette.subtle);
 
-        Row({ space: 5 }) {
-          Text(String(Math.max(this.memoryCount, bot.memoryCount)))
-            .fontSize(scaledFont(17, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Bold)
+        Column({ space: 1 }) {
+          Text(botV2Strings(this.lang()).botMemoryTitle)
+            .fontSize(scaledFont(14, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.ink);
-          if (this.proposals().length > 0) {
-            Text(`+${this.proposals().length}`)
-              .fontSize(scaledFont(10.5, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.att)
-              .padding({ left: 5, right: 5, top: 1, bottom: 1 })
-              .backgroundColor(this.palette.attTint)
-              .borderRadius(999);
-          }
+          Text(botV2Strings(this.lang()).memoriesCount.replace('{n}', String(Math.max(this.memoryCount, bot.memoryCount))))
+            .fontSize(scaledFont(12, this.store.textSizeIndex))
+            .fontColor(this.palette.ink3);
         }
-        .alignItems(VerticalAlign.Center);
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start);
+
+        if (this.proposals().length > 0) {
+          Text(botV2Strings(this.lang()).proposalsToReview.replace('{n}', String(this.proposals().length)))
+            .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.att)
+            .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+            .backgroundColor(this.palette.attTint)
+            .borderRadius(999);
+        }
+
+        KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint });
       }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-      .padding({ left: 11, right: 11, top: 10, bottom: 10 })
+      .width('100%')
+      .padding({ left: 12, right: 12, top: 10, bottom: 10 })
       .backgroundColor(this.palette.card)
       .borderRadius(14)
       .border({
         width: this.proposals().length > 0 ? 1 : 0.5,
         color: this.proposals().length > 0 ? this.palette.attRing : this.palette.line,
       })
+      .alignItems(VerticalAlign.Center)
       .onClick((): void => this.onOpenPanel(this.hostId, bot.id, 'memory'));
-
-      // Space tile
-      Column({ space: 6 }) {
-        Row({ space: 5 }) {
-          KettuIcon({ icon: 'folder', iconSize: 14, tint: this.palette.ink3 });
-          Text(botV2Strings(this.lang()).space)
-            .fontSize(scaledFont(12, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink2)
-            .maxLines(1);
-        }
-        .alignItems(VerticalAlign.Center);
-
-        Text(String(this.spaceFileCount))
-          .fontSize(scaledFont(17, this.store.textSizeIndex))
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink);
-      }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-      .padding({ left: 11, right: 11, top: 10, bottom: 10 })
-      .backgroundColor(this.palette.card)
-      .borderRadius(14)
-      .border({ width: 0.5, color: this.palette.line })
-      .onClick((): void => this.onOpenPanel(this.hostId, bot.id, 'space'));
     }
     .width('100%');
   }
@@ -888,24 +961,38 @@ export struct BotPage {
             .alignItems(VerticalAlign.Center);
 
             // Trailing Settings gear + ... menu
-            Stack({ alignContent: Alignment.Center }) {
-              Column()
-                .width(36)
-                .height(36)
-                .borderRadius(18)
-                .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
-                  policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-                  colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-                  inactiveColor: this.palette.card,
-                });
-              KettuIcon({ icon: 'settings', iconSize: 17, tint: this.palette.ink });
+            Stack({ alignContent: Alignment.TopEnd }) {
+              Stack({ alignContent: Alignment.Center }) {
+                Column()
+                  .width(36)
+                  .height(36)
+                  .borderRadius(18)
+                  .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
+                    policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+                    colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+                    inactiveColor: this.palette.card,
+                  });
+                KettuIcon({ icon: 'settings', iconSize: 17, tint: this.palette.ink });
+              }
+              .width(36)
+              .height(36)
+              .borderRadius(18)
+              .border({ width: 0.5, color: this.glassBorder() })
+              .shadow(this.glassShadow());
+
+              if (this.hasSettingsAttention()) {
+                Column()
+                  .width(8)
+                  .height(8)
+                  .borderRadius(4)
+                  .backgroundColor(this.palette.attDot)
+                  .border({ width: 1.5, color: this.palette.desk })
+                  .margin({ top: 1, right: 1 });
+              }
             }
             .width(36)
             .height(36)
-            .borderRadius(18)
-            .border({ width: 0.5, color: this.glassBorder() })
-            .shadow(this.glassShadow())
-            .onClick((): void => this.onOpenSettings(this.hostId, this.botId, 'role'));
+            .onClick((): void => this.onOpenSettings(this.hostId, this.botId, 'brain'));
 
             Stack({ alignContent: Alignment.Center }) {
               Column()
@@ -1015,9 +1102,9 @@ export struct BotPage {
               }
             }
 
-            // 3 compact Plan A metric tiles
+            // Bot v3 overview header: Tasks + Workspace tiles & Bot memory row
             ListItem() {
-              this.MetricTiles(this.liveBot()!);
+              this.OverviewHeader(this.liveBot()!);
             }
 
             // Search bar (when multiple chats or query active)

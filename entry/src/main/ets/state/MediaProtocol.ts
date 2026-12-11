@@ -41,7 +41,7 @@ function optInt(v: unknown): number | undefined {
 
 export interface MediaFileMeta {
   name: string;
-  kind: MediaKind | 'other';
+  kind: MediaKind | 'document' | 'other';
   mimeType: string;
   size: number;
   width?: number;
@@ -104,8 +104,10 @@ export function parseMediaFileMeta(raw: unknown): MediaFileMeta | undefined {
   const o = obj(raw);
   if (o === undefined) return undefined;
   const rawKind = str(o.kind);
-  const kind: MediaKind | 'other' =
-    rawKind === 'image' || rawKind === 'video' || rawKind === 'audio' ? rawKind : 'other';
+  const kind: MediaKind | 'document' | 'other' =
+    rawKind === 'image' || rawKind === 'video' || rawKind === 'audio' || rawKind === 'document'
+      ? rawKind
+      : 'other';
   const meta: MediaFileMeta = {
     name: str(o.name),
     kind,

@@ -1,7 +1,15 @@
 // Inline tool permission approval card and collapsed AnsweredLine,
 // ported from Kettu for iOS RequestCards.swift.
 
-import { isDestructivePermission, parseMarkdown, permissionAllows, permissionRiskOf, permissionSubject } from '@kettu/kit';
+import {
+  isDestructivePermission,
+  KETTU_ALLOW_BOT_MCP_OPTION_ID,
+  KETTU_ALLOW_SESSION_OPTION_ID,
+  parseMarkdown,
+  permissionAllows,
+  permissionRiskOf,
+  permissionSubject,
+} from '@kettu/kit';
 import type { DiffFile, PermissionOption, PermissionRequest, PermissionRisk } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
@@ -143,6 +151,8 @@ export struct ApprovalCard {
 
   private optionLabel(opt: PermissionOption): string {
     const s = requestStrings(this.strings.language);
+    if (opt.optionId === KETTU_ALLOW_BOT_MCP_OPTION_ID) return s.alwaysAllowForBot;
+    if (opt.optionId === KETTU_ALLOW_SESSION_OPTION_ID) return s.allowForSession;
     if (opt.kind === 'allow_once') return s.allowOnce;
     if (opt.kind === 'allow_always') return s.alwaysAllow;
     if (opt.kind === 'reject_once') return s.deny;
@@ -174,6 +184,8 @@ export struct ApprovalCard {
     if (this.request.resultKind === 'cancelled') prefix = s.cancelled;
     else if (this.request.resultKind === 'withdrawn') prefix = s.withdrawn;
     else if (!this.settledAllowed()) prefix = s.denied;
+    else if (this.request.resolvedOptionId === KETTU_ALLOW_BOT_MCP_OPTION_ID) prefix = s.alwaysAllowForBot;
+    else if (this.request.resolvedOptionId === KETTU_ALLOW_SESSION_OPTION_ID) prefix = s.allowForSession;
     else if (this.request.resultKind === 'allow_always') prefix = s.alwaysAllow;
     else if (this.request.resultLabel !== undefined && this.request.resultLabel.length > 0) prefix = this.request.resultLabel;
     const subj = this.subjectText();
@@ -435,6 +447,24 @@ export struct ApprovalCard {
                     .padding({ left: 13, right: 13 })
                     .margin({ right: 8, bottom: 6 })
                     .onClick((): void => { void this.respond(option); });
+                } else if (option.optionId === KETTU_ALLOW_BOT_MCP_OPTION_ID) {
+                  Button() {
+                    Row({ space: 5 }) {
+                      KettuIcon({ icon: 'bot', iconSize: 14, tint: this.palette.control });
+                      Text(this.optionLabel(option))
+                        .fontSize(scaledFont(13.5, this.textSizeIndex))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.control);
+                    }
+                  }
+                  .backgroundColor(this.palette.controlTint)
+                  .border({ width: 0.5, color: this.palette.control })
+                  .borderRadius(10)
+                  .height(36)
+                  .enabled(this.online && !this.submitting)
+                  .padding({ left: 12, right: 12 })
+                  .margin({ right: 8, bottom: 6 })
+                  .onClick((): void => { void this.respond(option); });
                 } else {
                   Button(this.optionLabel(option))
                     .fontSize(scaledFont(13.5, this.textSizeIndex))

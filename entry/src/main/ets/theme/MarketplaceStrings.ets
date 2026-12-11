@@ -143,7 +143,11 @@ export interface MarketplaceStrings {
   installSheetOpenVerification: string;
   installSheetWaitingTitle: string;
   installSheetWaitingBody: string;
+  installSheetWaitingManualBody: string;
   installSheetOpenAgain: string;
+  installSheetCopySignInLink: string;
+  installSheetReopenedToast: string;
+  installSheetFallbackCopiedToast: string;
   installSheetCancelInstall: string;
   installSheetReadyTitle: string;
   installSheetReadyBody: string;
@@ -192,6 +196,10 @@ export interface MarketplaceStrings {
   // Installed item pages (PR 2)
   installedAlsoInTerminal: string;
   installedAlsoInTerminalSub: string;
+  installedAlsoInTerminalActive: string;
+  installedAlsoInTerminalSetup: string;
+  installedManageTerminals: string;
+  installedTerminalUnsupportedHost: string;
   installedAccountSection: string;
   installedSignedIn: string;
   installedReconnect: string;
@@ -504,9 +512,13 @@ const EN: MarketplaceStrings = {
   installSheetDeviceBody: 'Copy this code and open the verification page to authorize {name}.',
   installSheetCopyCode: 'Copy code',
   installSheetOpenVerification: 'Open verification page',
-  installSheetWaitingTitle: 'Finish signing in on {host}',
-  installSheetWaitingBody: 'A browser tab opened on {host}. Complete sign-in there and Kettu will finish setup automatically.',
+  installSheetWaitingTitle: 'Finish on {host}',
+  installSheetWaitingBody: '{domain} opened on {host}. Complete sign-in there and Kettu will finish setup automatically.',
+  installSheetWaitingManualBody: "Couldn't open {domain} automatically on {host}. Copy the sign-in link and open it in a browser on {host}.",
   installSheetOpenAgain: 'Open {domain} again',
+  installSheetCopySignInLink: 'Copy sign-in link',
+  installSheetReopenedToast: 'Opened {domain} on {host}',
+  installSheetFallbackCopiedToast: "Couldn't open automatically on {host}. Sign-in link copied.",
   installSheetCancelInstall: 'Cancel install',
   installSheetReadyTitle: '{name} is ready on {host}',
   installSheetReadyBody: 'Your selected agents on {host} can now use {name}.',
@@ -553,6 +565,10 @@ const EN: MarketplaceStrings = {
   installedAddImport: 'Import what your agents set up',
   installedAlsoInTerminal: 'Also in the terminal',
   installedAlsoInTerminalSub: 'Sync into your terminal agents on {host}',
+  installedAlsoInTerminalActive: "{agents} use Kettu's copy when you run them yourself",
+  installedAlsoInTerminalSetup: "Turn on to choose which terminal apps use Kettu's copy",
+  installedManageTerminals: 'Manage terminals',
+  installedTerminalUnsupportedHost: 'Update Kettu on {host} to toggle terminal sync per server.',
   installedAccountSection: 'Account',
   installedSignedIn: 'Signed in',
   installedReconnect: 'Reconnect',
@@ -862,8 +878,12 @@ const ZH: MarketplaceStrings = {
   installSheetCopyCode: '复制验证码',
   installSheetOpenVerification: '打开验证页面',
   installSheetWaitingTitle: '请在 {host} 上完成登录',
-  installSheetWaitingBody: '已在 {host} 打开浏览器标签页。完成授权后 Kettu 会自动完成配置。',
+  installSheetWaitingBody: '已在 {host} 上打开 {domain}。完成登录后此处会自动完成配置。',
+  installSheetWaitingManualBody: '无法在 {host} 上自动打开 {domain}。请复制登录链接，在 {host} 的浏览器中打开完成登录。',
   installSheetOpenAgain: '重新打开 {domain}',
+  installSheetCopySignInLink: '复制登录链接',
+  installSheetReopenedToast: '已在 {host} 上重新打开 {domain}',
+  installSheetFallbackCopiedToast: '无法在 {host} 上自动打开浏览器，已复制登录链接。',
   installSheetCancelInstall: '取消安装',
   installSheetReadyTitle: '{name} 已在 {host} 就绪',
   installSheetReadyBody: '{host} 上已选中的智能体立即可使用 {name}。',
@@ -908,8 +928,12 @@ const ZH: MarketplaceStrings = {
   installedAddGitHub: '从 GitHub 仓库添加',
   installedAddFolder: '从 {host} 上的文件夹添加',
   installedAddImport: '导入智能体已配置项',
-  installedAlsoInTerminal: '同时同步到终端',
+  installedAlsoInTerminal: '同时在终端中使用',
   installedAlsoInTerminalSub: '写入 {host} 上终端智能体的配置',
+  installedAlsoInTerminalActive: '你在终端直接运行 {agents} 时，也会复用 Kettu 的这份配置',
+  installedAlsoInTerminalSetup: '开启后可选择让哪些终端与应用复用 Kettu 的配置',
+  installedManageTerminals: '管理终端同步',
+  installedTerminalUnsupportedHost: '请升级 {host} 上的 Kettu，以按单个服务器控制终端同步。',
   installedAccountSection: '账号连接',
   installedSignedIn: '已登录',
   installedReconnect: '重新连接',

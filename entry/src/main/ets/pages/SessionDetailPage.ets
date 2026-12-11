@@ -16,20 +16,24 @@ import type {
   ThreadEntry,
 } from '@kettu/kit';
 import {
+  botChatForSessionId,
   buildMediaViewerList,
   canonicalMediaFileKey,
   classifyLocalFileLink,
   computeEditFromFacts,
+  defaultBotChat,
   dockOpenRequests,
   editableEntryIds,
   extractMediaReferencesFromMarkdown,
   findInLoadedEntries,
   isBooleanOption,
+  isBotWorkHostRestrictedRequest,
   mediaBlobSourceKey,
   mediaCarriedSourceKey,
   mediaFileSourceKey,
   needsRewindConfirmation,
   rawSessionIdOf,
+  waitingOpenRequests,
 } from '@kettu/kit';
 import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
@@ -45,6 +49,7 @@ import { sessionStrings } from '../theme/SessionStrings';
 import { projectStrings } from '../theme/ProjectStrings';
 import { requestStrings } from '../theme/RequestStrings';
 import { scaledFont } from '../theme/Typography';
+import { botV2Strings } from '../theme/BotV2Strings';
 import type { NewBotPrefill } from '../theme/BotV2Strings';
 import { ArchivedBar } from '../components/ArchivedBar';
 import { BotWorkReadOnlyBar } from '../components/BotThreadCardsV2';
@@ -817,11 +822,53 @@ export struct SessionDetailPage {
     return (this.store.activeThread.origin ?? this.store.activeSummary?.origin) === 'subagent';
   }
 
-  private pendingDockRequests(): OpenRequest[] {
-    return dockOpenRequests(
+  private isBotWorkDirectRestricted(): boolean {
+    return this.isBotWorkSession() && this.store.isBotWorkDirectRestricted(this.sessionId);
+  }
+
+  private hasBotWorkRestrictedPending(): boolean {
+    if (!this.isBotWorkDirectRestricted()) return false;
+    const all = waitingOpenRequests(
       this.store.activeThread.entries,
       this.store.workflowSuggestionsFor(this.sessionId),
     );
+    for (let i = 0; i < all.length; i++) {
+      if (isBotWorkHostRestrictedRequest(all[i].kind)) return true;
+    }
+    return false;
+  }
+
+  private openBotWorkFallbackChat(): void {
+    const botRef = this.store.activeSummary?.bot;
+    if (botRef === undefined || botRef.botId.length === 0) return;
+    const homeHostId = botRef.homeHostId !== undefined && botRef.homeHostId.length > 0
+      ? botRef.homeHostId : this.resolvedHostId();
+    const bot = this.store.botById(homeHostId, botRef.botId);
+    let chatId = 'main';
+    if (bot !== undefined) {
+      if (botRef.requestId !== undefined && botRef.requestId.length > 0) {
+        const req = this.store.requestsForBot(homeHostId, bot.id)
+          .find((r): boolean => r.id === botRef.requestId);
+        const sourceSid = req?.escalatedSessionId ?? req?.source.sessionId;
+        if (sourceSid !== undefined && sourceSid.length > 0) {
+          const matched = botChatForSessionId(bot, sourceSid);
+          if (matched !== undefined && !matched.archived) chatId = matched.id;
+        }
+      }
+      if (chatId === 'main') {
+        chatId = defaultBotChat(bot)?.id ?? 'main';
+      }
+    }
+    this.onOpenBotChat(homeHostId, botRef.botId, chatId);
+  }
+
+  private pendingDockRequests(): OpenRequest[] {
+    const reqs = dockOpenRequests(
+      this.store.activeThread.entries,
+      this.store.workflowSuggestionsFor(this.sessionId),
+    );
+    if (!this.isBotWorkDirectRestricted()) return reqs;
+    return reqs.filter((r: OpenRequest): boolean => !isBotWorkHostRestrictedRequest(r.kind));
   }
 
   private dockSignature(): string {
@@ -1484,26 +1531,66 @@ export struct SessionDetailPage {
               lang: this.strings.language,
               textSizeIndex: this.store.textSizeIndex,
               isDark: this.isDark,
+              hideReplyInstead: this.isBotWorkSession(),
               onReplyInstead: (): void => { this.suppressedDockSignature = this.dockSignature(); },
             });
           }
           .width('100%')
           .padding({ left: 10, right: 10, top: 4, bottom: 10 + this.bottomInset });
         } else if (this.isBotWorkSession()) {
-          BotWorkReadOnlyBar({
-            store: this.store,
-            sessionId: this.sessionId,
-            summary: this.store.activeSummary,
-            thread: this.store.activeThread,
-            online: this.store.isLive(this.sessionId),
-            palette: this.palette,
-            lang: this.strings.language,
-            isDark: this.isDark,
-            onStop: (): void => { void this.store.sessionAction(this.sessionId, 'cancel'); },
-            onTellBot: (hId: string, bId: string, cId: string, quote: string): void =>
-              this.onOpenBotChat(hId, bId, cId, quote),
-            onOpenSession: (fid: string): void => this.onOpenSession(fid),
-          });
+          Column({ space: 0 }) {
+            if (this.hasBotWorkRestrictedPending()) {
+              Column() {
+                Row({ space: 9 }) {
+                  Column()
+                    .width(7)
+                    .height(7)
+                    .borderRadius(3.5)
+                    .backgroundColor(this.palette.attDot);
+                  Text(botV2Strings(this.strings.language).botWorkRestrictedBanner)
+                    .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink)
+                    .layoutWeight(1)
+                    .maxLines(2);
+                  if (this.store.activeSummary?.bot?.botId !== undefined &&
+                    this.store.activeSummary.bot.botId.length > 0) {
+                    Button(botV2Strings(this.strings.language).answerInBotChat, { type: ButtonType.Normal })
+                      .height(32)
+                      .padding({ left: 10, right: 10 })
+                      .fontSize(scaledFont(12, this.store.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.primaryInk)
+                      .backgroundColor(this.palette.primaryBg)
+                      .borderRadius(10)
+                      .onClick((): void => this.openBotWorkFallbackChat());
+                  }
+                }
+                .width('100%')
+                .padding({ left: 12, right: 12, top: 9, bottom: 9 })
+                .backgroundColor(this.palette.attTint)
+                .borderRadius(14)
+                .border({ width: 0.8, color: this.palette.attRing })
+                .alignItems(VerticalAlign.Center);
+              }
+              .width('100%')
+              .padding({ left: 12, right: 12, bottom: 4 });
+            }
+            BotWorkReadOnlyBar({
+              store: this.store,
+              sessionId: this.sessionId,
+              summary: this.store.activeSummary,
+              thread: this.store.activeThread,
+              online: this.store.isLive(this.sessionId),
+              palette: this.palette,
+              lang: this.strings.language,
+              isDark: this.isDark,
+              onStop: (): void => { void this.store.sessionAction(this.sessionId, 'cancel'); },
+              onTellBot: (hId: string, bId: string, cId: string, quote: string): void =>
+                this.onOpenBotChat(hId, bId, cId, quote),
+              onOpenSession: (fid: string): void => this.onOpenSession(fid),
+            });
+          }
+          .width('100%');
         } else if (!this.hideComposer && this.store.activeSummary !== undefined) {
           if (this.isReplyingInstead()) {
             Row({ space: 6 }) {

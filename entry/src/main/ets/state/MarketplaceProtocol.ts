@@ -270,6 +270,7 @@ export function buildNewMcpServerEntry(
   version: string | null,
   specRaw: Object,
   agents: 'all' | string[],
+  terminal?: boolean,
 ): Object {
   const out: WireObject = {
     id,
@@ -281,6 +282,9 @@ export function buildNewMcpServerEntry(
     agents,
     on: true,
   };
+  if (typeof terminal === 'boolean') {
+    out.terminal = terminal;
+  }
   return out as Object;
 }
 

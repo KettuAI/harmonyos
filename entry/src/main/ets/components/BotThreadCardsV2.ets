@@ -18,9 +18,13 @@ import {
   botTargetAccessRequestedLevel,
   botWorkRequestWaits,
   defaultBotChat,
+  findBotWorkRequest,
   isDestructivePermission,
+  KETTU_ALLOW_BOT_MCP_OPTION_ID,
+  KETTU_ALLOW_SESSION_OPTION_ID,
   permissionAllows,
   permissionRiskOf,
+  resolveBotWorkExecutionLevel,
 } from '@kettu/kit';
 import type {
   BotChannelReplyEntry,
@@ -488,6 +492,18 @@ export struct BotTargetAccessCard {
     return s.project;
   }
 
+  private isRegisterProjectOnly(): boolean {
+    return this.entry.registerProjectOnly === true;
+  }
+
+  private canPromoteProject(): boolean {
+    return this.entry.requestedFolder === true &&
+      this.entry.hostId === null &&
+      this.entry.requestedProjectPath !== undefined &&
+      this.entry.requestedProjectPath.length > 0 &&
+      !this.isRegisterProjectOnly();
+  }
+
   private settledText(): string {
     const s = botV2Strings(this.lang);
     const target = this.entry.requestedProjectName ?? this.entry.hostName;
@@ -495,6 +511,9 @@ export struct BotTargetAccessCard {
     if (out === undefined) return '';
     if (out.kind === 'allowed') {
       const lvl = grantLevelShort(out.level ?? botTargetAccessRequestedLevel(this.entry), this.lang);
+      if (out.permanent === true && out.promotedProject === true) {
+        return s.promotedTargetProject.replace('{target}', target).replace('{level}', lvl);
+      }
       return (out.permanent === true ? s.addedTargetGrant : s.allowedTargetOnce)
         .replace('{target}', target)
         .replace('{level}', lvl);
@@ -504,7 +523,7 @@ export struct BotTargetAccessCard {
     return s.endedTargetAccess.replace('{target}', target);
   }
 
-  private async submit(decision: BotTargetAccessDecision): Promise<void> {
+  private async submit(decision: BotTargetAccessDecision, registerProject: boolean = false): Promise<void> {
     if (this.busy || !this.online) return;
     this.busy = true;
     this.actionError = '';
@@ -522,6 +541,7 @@ export struct BotTargetAccessCard {
         mode,
         paths,
         decision === 'decline' ? undefined : this.chosenLevel,
+        decision !== 'decline' && registerProject ? true : undefined,
       );
     } catch (error) {
       this.actionError = (error as Error).message;
@@ -561,7 +581,9 @@ export struct BotTargetAccessCard {
             tint: this.palette.att,
           });
           Column({ space: 2 }) {
-            Text(botV2Strings(this.lang).asksForTarget
+            Text((this.isRegisterProjectOnly()
+              ? botV2Strings(this.lang).wantsRegisterProject
+              : botV2Strings(this.lang).asksForTarget)
               .replace('{bot}', this.entry.botName)
               .replace('{target}', this.targetLabel()))
               .fontSize(scaledFont(14.5, this.store.textSizeIndex))
@@ -617,38 +639,84 @@ export struct BotTargetAccessCard {
             .bindMenu(this.LevelMenu);
           }
 
-          Row({ space: 8 }) {
-            Button(botV2Strings(this.lang).justThisOnce)
-              .layoutWeight(1)
+          if (this.isRegisterProjectOnly()) {
+            Row({ space: 8 }) {
+              Button(botV2Strings(this.lang).addAsProjectAndAllow)
+                .layoutWeight(1)
+                .height(36)
+                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.primaryInk)
+                .backgroundColor(this.palette.primaryBg)
+                .borderRadius(10)
+                .enabled(!this.busy && this.online)
+                .onClick((): void => { void this.submit('allow_permanent', true); });
+              Button(botV2Strings(this.lang).deny)
+                .height(36)
+                .padding({ left: 14, right: 14 })
+                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                .fontColor(this.palette.ink2)
+                .backgroundColor(this.palette.subtle)
+                .borderRadius(10)
+                .enabled(!this.busy && this.online)
+                .onClick((): void => { void this.submit('decline'); });
+            }
+            .width('100%');
+          } else {
+            Row({ space: 8 }) {
+              Button(botV2Strings(this.lang).justThisOnce)
+                .layoutWeight(1)
+                .height(36)
+                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.primaryInk)
+                .backgroundColor(this.palette.primaryBg)
+                .borderRadius(10)
+                .enabled(!this.busy && this.online)
+                .onClick((): void => { void this.submit('allow_once'); });
+              Button(this.canPromoteProject()
+                ? botV2Strings(this.lang).allowFolderPermanent
+                : botV2Strings(this.lang).addToGrants)
+                .layoutWeight(1)
+                .height(36)
+                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink)
+                .backgroundColor(this.palette.subtle)
+                .borderRadius(10)
+                .enabled(!this.busy && this.online)
+                .onClick((): void => { void this.submit('allow_permanent'); });
+              Button(botV2Strings(this.lang).deny)
+                .height(36)
+                .padding({ left: 12, right: 12 })
+                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                .fontColor(this.palette.ink2)
+                .backgroundColor(this.palette.subtle)
+                .borderRadius(10)
+                .enabled(!this.busy && this.online)
+                .onClick((): void => { void this.submit('decline'); });
+            }
+            .width('100%');
+
+            if (this.canPromoteProject()) {
+              Button() {
+                Row({ space: 6 }) {
+                  KettuIcon({ icon: 'folder', iconSize: 13, tint: this.palette.control });
+                  Text(botV2Strings(this.lang).addAsProjectAndAllow)
+                    .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.control);
+                }
+              }
+              .width('100%')
               .height(36)
-              .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.primaryInk)
-              .backgroundColor(this.palette.primaryBg)
+              .backgroundColor(this.palette.controlTint)
+              .border({ width: 0.5, color: this.palette.control })
               .borderRadius(10)
               .enabled(!this.busy && this.online)
-              .onClick((): void => { void this.submit('allow_once'); });
-            Button(botV2Strings(this.lang).addToGrants)
-              .layoutWeight(1)
-              .height(36)
-              .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink)
-              .backgroundColor(this.palette.subtle)
-              .borderRadius(10)
-              .enabled(!this.busy && this.online)
-              .onClick((): void => { void this.submit('allow_permanent'); });
-            Button(botV2Strings(this.lang).deny)
-              .height(36)
-              .padding({ left: 12, right: 12 })
-              .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-              .fontColor(this.palette.ink2)
-              .backgroundColor(this.palette.subtle)
-              .borderRadius(10)
-              .enabled(!this.busy && this.online)
-              .onClick((): void => { void this.submit('decline'); });
+              .onClick((): void => { void this.submit('allow_permanent', true); });
+            }
           }
-          .width('100%');
         }
       }
       .width('100%')
@@ -1113,12 +1181,27 @@ export struct BotWorkRequestCard {
     return '';
   }
 
+  private workOptionLabel(opt: PermissionOption): string {
+    const rs = requestStrings(this.lang);
+    if (opt.optionId === KETTU_ALLOW_BOT_MCP_OPTION_ID) return rs.alwaysAllowForBot;
+    if (opt.optionId === KETTU_ALLOW_SESSION_OPTION_ID) return rs.allowForSession;
+    return opt.label;
+  }
+
   private visibleWorkOptions(): PermissionOption[] {
     const opts = this.entry.permission?.options ?? [];
-    if (this.isDestructiveWorkPermission()) {
-      return opts.filter((o: PermissionOption): boolean => o.kind !== 'allow_always').slice(0, 3);
-    }
-    return opts.slice(0, 3);
+    const filtered = this.isDestructiveWorkPermission()
+      ? opts.filter((o: PermissionOption): boolean => o.kind !== 'allow_always')
+      : opts;
+    return filtered
+      .filter((o: PermissionOption): boolean => o.optionId !== KETTU_ALLOW_BOT_MCP_OPTION_ID)
+      .slice(0, 3);
+  }
+
+  private botMcpWorkOption(): PermissionOption | undefined {
+    if (this.isDestructiveWorkPermission()) return undefined;
+    const opts = this.entry.permission?.options ?? [];
+    return opts.find((o: PermissionOption): boolean => o.optionId === KETTU_ALLOW_BOT_MCP_OPTION_ID);
   }
 
   private workHostId(): string {
@@ -1232,49 +1315,76 @@ export struct BotWorkRequestCard {
       }
 
       if (botWorkRequestWaits(this.entry) && this.entry.permission !== undefined) {
-        Row({ space: 8 }) {
-          ForEach(this.visibleWorkOptions(), (opt: PermissionOption) => {
-            if (this.isDestructiveWorkPermission() && opt.kind === 'allow_once') {
-              Button(opt.label)
-                .layoutWeight(1)
-                .height(36)
-                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.danger)
-                .backgroundColor(this.palette.card)
-                .border({ width: 0.5, color: this.palette.line })
-                .stateStyles({
-                  normal: {
-                    .backgroundColor(this.palette.card)
-                  },
-                  pressed: {
-                    .backgroundColor(this.palette.dangerTint)
-                  },
-                })
-                .borderRadius(10)
-                .enabled(!this.busy && this.store.isHostConnected(this.workHostId()))
-                .onClick((): void => {
-                  if (this.entry.permission !== undefined) {
-                    void this.respond(this.entry.permission.requestId, opt.optionId);
-                  }
-                });
-            } else {
-              Button(opt.label)
-                .layoutWeight(1)
-                .height(36)
-                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                .fontWeight(FontWeight.Medium)
-                .fontColor(opt.tone === 'primary' ? this.palette.primaryInk : (opt.tone === 'danger' ? this.palette.danger : this.palette.ink))
-                .backgroundColor(opt.tone === 'primary' ? this.palette.primaryBg : (opt.tone === 'danger' ? this.palette.dangerTint : this.palette.subtle))
-                .borderRadius(10)
-                .enabled(!this.busy && this.store.isHostConnected(this.workHostId()))
-                .onClick((): void => {
-                  if (this.entry.permission !== undefined) {
-                    void this.respond(this.entry.permission.requestId, opt.optionId);
-                  }
-                });
+        Column({ space: 7 }) {
+          Row({ space: 8 }) {
+            ForEach(this.visibleWorkOptions(), (opt: PermissionOption) => {
+              if (this.isDestructiveWorkPermission() && opt.kind === 'allow_once') {
+                Button(this.workOptionLabel(opt))
+                  .layoutWeight(1)
+                  .height(36)
+                  .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.danger)
+                  .backgroundColor(this.palette.card)
+                  .border({ width: 0.5, color: this.palette.line })
+                  .stateStyles({
+                    normal: {
+                      .backgroundColor(this.palette.card)
+                    },
+                    pressed: {
+                      .backgroundColor(this.palette.dangerTint)
+                    },
+                  })
+                  .borderRadius(10)
+                  .enabled(!this.busy && this.store.isHostConnected(this.workHostId()))
+                  .onClick((): void => {
+                    if (this.entry.permission !== undefined) {
+                      void this.respond(this.entry.permission.requestId, opt.optionId);
+                    }
+                  });
+              } else {
+                Button(this.workOptionLabel(opt))
+                  .layoutWeight(1)
+                  .height(36)
+                  .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(opt.tone === 'primary' ? this.palette.primaryInk : (opt.tone === 'danger' ? this.palette.danger : this.palette.ink))
+                  .backgroundColor(opt.tone === 'primary' ? this.palette.primaryBg : (opt.tone === 'danger' ? this.palette.dangerTint : this.palette.subtle))
+                  .borderRadius(10)
+                  .enabled(!this.busy && this.store.isHostConnected(this.workHostId()))
+                  .onClick((): void => {
+                    if (this.entry.permission !== undefined) {
+                      void this.respond(this.entry.permission.requestId, opt.optionId);
+                    }
+                  });
+              }
+            }, (opt: PermissionOption): string => `${opt.optionId}:${this.isDestructiveWorkPermission() ? 1 : 0}`);
+          }
+          .width('100%');
+
+          if (this.botMcpWorkOption() !== undefined) {
+            Button() {
+              Row({ space: 6 }) {
+                KettuIcon({ icon: 'bot', iconSize: 13.5, tint: this.palette.control });
+                Text(this.workOptionLabel(this.botMcpWorkOption()!))
+                  .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.control);
+              }
             }
-          }, (opt: PermissionOption): string => `${opt.optionId}:${this.isDestructiveWorkPermission() ? 1 : 0}`);
+            .width('100%')
+            .height(36)
+            .backgroundColor(this.palette.controlTint)
+            .border({ width: 0.5, color: this.palette.control })
+            .borderRadius(10)
+            .enabled(!this.busy && this.store.isHostConnected(this.workHostId()))
+            .onClick((): void => {
+              const mcpOpt = this.botMcpWorkOption();
+              if (this.entry.permission !== undefined && mcpOpt !== undefined) {
+                void this.respond(this.entry.permission.requestId, mcpOpt.optionId);
+              }
+            });
+          }
         }
         .width('100%');
       } else if (this.entry.permissionResult !== undefined) {
@@ -1353,6 +1463,16 @@ export struct BotWorkReadOnlyBar {
     return st === 'running' || st === 'awaiting_permission' || this.summary?.phase === 'running';
   }
 
+  private executionLevel(): BotGrantLevel | undefined {
+    const bid = this.botRef()?.botId;
+    const reqs: BotRequest[] = bid !== undefined && bid.length > 0
+      ? this.store.requestsForBot(this.homeHostId(), bid)
+      : this.store.botRequests.filter((r: BotRequest): boolean => r.hostId === this.homeHostId());
+    const matchedReq = findBotWorkRequest(reqs, this.rawSessionId(), this.botRef()?.requestId);
+    const agentId = this.summary?.agentId ?? this.thread.agentId ?? '';
+    return resolveBotWorkExecutionLevel(agentId, matchedReq, this.thread.config);
+  }
+
   private resolveSourceChatId(botId: string): string {
     const b = this.store.botById(this.homeHostId(), botId);
     if (b === undefined) return 'main';
@@ -1425,13 +1545,22 @@ export struct BotWorkReadOnlyBar {
           } else {
             KettuIcon({ icon: 'bot', iconSize: 16, tint: this.palette.ink2 });
           }
-          Text(botV2Strings(this.lang).managedByReadOnly.replace('{name}', this.botName()))
+          Text(botV2Strings(this.lang).watchOnlyManagedBy.replace('{name}', this.botName()))
             .fontSize(scaledFont(13, this.store.textSizeIndex))
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.ink2)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1);
+          if (this.executionLevel() !== undefined) {
+            BotGrantLevelPill({
+              level: this.executionLevel()!,
+              compact: true,
+              palette: this.palette,
+              lang: this.lang,
+              textSizeIndex: this.store.textSizeIndex,
+            });
+          }
           if (this.isRunning()) {
             TurnDots({
               phase: 'chase',

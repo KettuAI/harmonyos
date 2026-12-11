@@ -160,6 +160,8 @@ export function parseHostDetails(raw: unknown): HostDetails | undefined {
     computerUse: optBool(o.computerUse),
     account: email !== undefined ? { email } : undefined,
     sharing: optBool(o.sharing),
+    remoteDataControl: optBool(o.remoteDataControl),
+    configSync: optBool(o.configSync),
   };
 }
 
@@ -270,6 +272,12 @@ export function parseHostSettings(raw: unknown): HostSettings | undefined {
       ownRelayPin: optStr(rem.ownRelayPin) ?? optStr(obj(rem.ownRelay)?.pin),
       ownRelayAccessKeySet: optBool(rem.ownRelayAccessKeySet),
       ownRelayInsecure: optBool(rem.ownRelayInsecure),
+      allowUserForwards: optBool(rem.allowUserForwards),
+      allowLanForwards: optBool(rem.allowLanForwards),
+      inbox: obj(rem.inbox) !== undefined ? {
+        dir: optStr(obj(rem.inbox)?.dir),
+        requireConfirm: bool(obj(rem.inbox)?.requireConfirm, false),
+      } : undefined,
     },
     idleSessions: idle !== undefined ? {
       enabled: bool(idle.enabled, true),
@@ -341,6 +349,9 @@ export function encodeHostSettingsPatch(patch: HostSettingsPatch): WireObject {
     if (patch.remote.relay !== undefined) r.relay = patch.remote.relay;
     if (patch.remote.direct !== undefined) r.direct = patch.remote.direct;
     if (patch.remote.lan !== undefined) r.lan = patch.remote.lan;
+    if (patch.remote.allowUserForwards !== undefined) r.allowUserForwards = patch.remote.allowUserForwards;
+    if (patch.remote.allowLanForwards !== undefined) r.allowLanForwards = patch.remote.allowLanForwards;
+    if (patch.remote.inboxRequireConfirm !== undefined) r.inbox = { requireConfirm: patch.remote.inboxRequireConfirm };
     out.remote = r;
   }
   if (patch.idleSessions !== undefined) {

@@ -11,6 +11,7 @@ Kettu for HarmonyOS is the native ArkTS & ArkUI mobile companion for [Kettu](htt
   - `entry/`: Native ArkUI Stage-model application (`sh.kettu.harmonyos`), theme tokens aligned with Kettu for iOS, bilingual UI strings, and core mobile views.
 - **Build & test**: See [docs/development.md](./docs/development.md) for DevEco Studio 6.1.0+ setup, HarmonyOS CLI (`hvigorw`/`ohpm`), and `kettu_kit` verification, and [docs/architecture.md](./docs/architecture.md) for the iOS-to-HarmonyOS module map.
 - **Core protocol verification**: Run `npm test --prefix kettu_kit` after any protocol, crypto, relay, pairing, push, highlighting, or state reducer changes.
+- **Test scope**: Keep tests focused on core boundaries only: Noise/encryption, protocol vectors, relay/direct transport, pairing/discovery, account OAuth/storage, security lock, sanitizer, and core state machines. Do not add unit tests for UI layout, animations, icons, search scroll, usage dashboards, or presentation helpers.
 
 ## Conventions
 
