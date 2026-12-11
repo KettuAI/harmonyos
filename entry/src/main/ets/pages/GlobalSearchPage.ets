@@ -13,6 +13,7 @@ import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
 import type { YouSubPage } from './SettingsPage';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 PersistentStorage.persistProp('globalSearch.history', '[]');
 const scopes: string[] = ['all', 'sessions', 'conversations', 'artifacts', 'routines', 'projects', 'settings'];
@@ -48,6 +49,7 @@ struct SearchHeading {
 
 @Component
 export struct GlobalSearchPage {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink @Watch('refreshCatalog') store: AppStore;
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
@@ -462,7 +464,7 @@ export struct GlobalSearchPage {
           if (this.project) { SearchHeading({ label: this.project.name, tint: this.palette.ink3 }); }
           if (this.query.trim() === '' && this.scope === 'all') { this.Start(); }
           else { this.Results(); }
-        }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 18, right: 18, bottom: 24 });
+        }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 18, right: 18, bottom: 24 + this.bottomInset });
       }.layoutWeight(1).width('100%').align(Alignment.Top);
     }.width('100%').height('100%').backgroundColor(this.palette.app)
     .bindSheet($$this.detail, this.Detail, { height: SheetSize.LARGE, showClose: true });

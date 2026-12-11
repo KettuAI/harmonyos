@@ -35,6 +35,7 @@ import { MarketplaceStrings, marketplaceStrings } from '../theme/MarketplaceStri
 import { DARK_PALETTE, ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 interface ItemFactCell {
   label: string;
@@ -52,6 +53,7 @@ function copyLinkText(text: string): void {
 
 @Component
 export struct MarketplaceItemPage {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop item: MarketplaceDiscoverItem;
   @Prop hostId: string = '';
@@ -1063,7 +1065,7 @@ export struct MarketplaceItemPage {
             .alignItems(HorizontalAlign.Start);
           }
           .width('100%')
-          .padding({ left: 16, right: 16, top: 4, bottom: 32 });
+          .padding({ left: 16, right: 16, top: 4, bottom: 32 + this.bottomInset });
         }
         .layoutWeight(1)
         .scrollBar(BarState.Off);

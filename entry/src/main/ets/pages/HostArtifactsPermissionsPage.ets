@@ -10,9 +10,11 @@ import { artifactCopy } from '../theme/ArtifactStrings';
 import { scaledFont } from '../theme/Typography';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 @Component
 export struct HostArtifactsPermissionsPage {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string = '';
   @Prop palette: ThemePalette;
@@ -119,7 +121,7 @@ export struct HostArtifactsPermissionsPage {
               .width('100%').padding(12).borderRadius(12).backgroundColor(this.palette.subtle)
               .alignItems(VerticalAlign.Center);
             }, (c: ArtifactConsent): string => c.artifactId);
-          }.padding(16);
+          }.padding({ left: 16, right: 16, top: 16, bottom: 16 + this.bottomInset });
         }.layoutWeight(1).width('100%');
       }
     }

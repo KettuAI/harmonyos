@@ -37,6 +37,7 @@ import { HostLoadLine } from '../components/HostLoadParts';
 import { KettuIcon } from '../components/KettuIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { RemoteAccessPage } from './RemoteAccessPage';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 interface HostRowStats {
   running: number;
@@ -268,7 +269,31 @@ struct DetailFigureCellItem {
 }
 
 @Component
+struct HostLoadLineRow {
+  @ObjectLink store: AppStore;
+  @Prop hostId: string = '';
+  @Prop palette: ThemePalette;
+  @Prop language: 'en' | 'zh-CN' = 'en';
+
+  build() {
+    if (this.store.hostLoadRevision >= 0 && this.store.hostLoadByHost[this.hostId] !== undefined) {
+      Row() {
+        HostLoadLine({
+          load: this.store.hostLoadByHost[this.hostId].load,
+          palette: this.palette,
+          language: this.language,
+          textSizeIndex: this.store.textSizeIndex,
+        });
+      }
+      .padding({ left: 66, right: 14, bottom: 10 })
+      .width('100%');
+    }
+  }
+}
+
+@Component
 struct ComputerRowItem {
+  @ObjectLink store: AppStore;
   @Prop host: HostSummary;
   @Prop runningCount: number = 0;
   @Prop needsYouCount: number = 0;
@@ -284,8 +309,12 @@ struct ComputerRowItem {
   onRetry: () => void = () => {};
   onRequestRemove: () => void = () => {};
 
+  private liveHost(): HostSummary {
+    return this.store.hostById(this.host.id) ?? this.host;
+  }
+
   private signal(): HostSignal {
-    return resolveSignal(this.host);
+    return resolveSignal(this.liveHost());
   }
 
   private isAway(): boolean {
@@ -297,7 +326,7 @@ struct ComputerRowItem {
   }
 
   private isConnected(): boolean {
-    return this.host.connection !== 'offline';
+    return this.liveHost().connection !== 'offline';
   }
 
   private savedSessionsText(): string {
@@ -360,8 +389,8 @@ struct ComputerRowItem {
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1);
 
-          if (this.isConnected() && this.host.latencyMs !== null) {
-            Text(`${this.host.latencyMs} ms`)
+          if (this.isConnected() && this.liveHost().latencyMs !== null) {
+            Text(`${this.liveHost().latencyMs} ms`)
               .fontSize(scaledFont(11.5, this.textSizeIndex))
               .fontFamily(MONO_FONT_FAMILY)
               .fontColor(this.palette.ink3)
@@ -373,8 +402,8 @@ struct ComputerRowItem {
           Button() {
             KettuIcon({ icon: 'more', iconSize: 18, tint: this.palette.faint });
           }
-          .width(28)
-          .height(24)
+          .width(36)
+          .height(32)
           .backgroundColor(Color.Transparent)
           .accessibilityText(sessionStrings(this.strings.language).more)
           .bindMenu(this.RowMenu);
@@ -469,19 +498,19 @@ struct ComputerRowItem {
         }
 
         // Row 5: Live CPU & memory mini-bars when host load is available
-        if (this.isConnected() && this.host.cpuPercent !== undefined && this.host.memoryPercent !== undefined) {
+        if (this.isConnected() && this.liveHost().cpuPercent !== undefined && this.liveHost().memoryPercent !== undefined) {
           Row({ space: 14 }) {
             LoadMeterItem({
               label: 'CPU',
-              percent: this.host.cpuPercent,
+              percent: this.liveHost().cpuPercent!,
               fillColor: this.palette.primaryInk,
               textSizeIndex: this.textSizeIndex,
               palette: this.palette,
             });
             LoadMeterItem({
               label: this.strings.hostsMemLabel,
-              percent: this.host.memoryPercent,
-              fillColor: this.memoryBarColor(this.host.memoryPercent),
+              percent: this.liveHost().memoryPercent!,
+              fillColor: this.memoryBarColor(this.liveHost().memoryPercent!),
               textSizeIndex: this.textSizeIndex,
               palette: this.palette,
             });
@@ -537,6 +566,7 @@ struct ComputerRowItem {
 
 @Component
 export struct HostsView {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @StorageLink(RELAY_REGION_STATE_KEY) regions: RelayRegionSnapshot = emptyRelaySnapshot();
   @ObjectLink store: AppStore;
   @Prop palette: ThemePalette;
@@ -620,7 +650,7 @@ export struct HostsView {
   private hostKey(host: HostSummary): string {
     const stats = computeHostStats(this.store, host.id);
     const caps = this.store.hostRelayCapabilities(host.id);
-    return `${host.id}/${host.name}/${host.connection}/${host.signal ?? ''}/${host.connectionReason ?? ''}/${host.latencyMs ?? ''}/${host.relayOrigin ?? ''}/${host.relayRegion ?? ''}/${host.relayIsOwn === true ? 1 : 0}/${host.relayPreference ?? 'auto'}/${caps.hasOfficial}/${caps.hasOwn}/${caps.ownOrigin ?? ''}/${host.cpuPercent ?? ''}/${host.memoryPercent ?? ''}/${stats.running}/${stats.needsYou}/${stats.projects}/${stats.totalSessions}/${this.strings.language}`;
+    return `${host.id}/${host.name}/${host.connection}/${host.signal ?? ''}/${host.connectionReason ?? ''}/${host.relayOrigin ?? ''}/${host.relayRegion ?? ''}/${host.relayIsOwn === true ? 1 : 0}/${host.relayPreference ?? 'auto'}/${caps.hasOfficial}/${caps.hasOwn}/${caps.ownOrigin ?? ''}/${stats.running}/${stats.needsYou}/${stats.projects}/${stats.totalSessions}/${this.strings.language}`;
   }
 
   private routeBadgeForHost(host: HostSummary): string {
@@ -1350,6 +1380,7 @@ export struct HostsView {
                         .margin({ left: 66 });
                     }
                     ComputerRowItem({
+                      store: this.store,
                       host: host,
                       runningCount: computeHostStats(this.store, host.id).running,
                       needsYouCount: computeHostStats(this.store, host.id).needsYou,
@@ -1371,19 +1402,13 @@ export struct HostsView {
                         this.askRemove(host);
                       },
                     });
-                    if (this.store.hostLoadRevision >= 0 && this.store.hostLoadByHost[host.id] !== undefined) {
-                      Row() {
-                        HostLoadLine({
-                          load: this.store.hostLoadByHost[host.id].load,
-                          palette: this.palette,
-                          language: this.strings.language,
-                          textSizeIndex: this.store.textSizeIndex,
-                        });
-                      }
-                      .padding({ left: 66, right: 14, bottom: 10 })
-                      .width('100%');
-                    }
-                  }, (host: HostSummary) => `${this.hostKey(host)}:${this.store.hostLoadRevision}`);
+                    HostLoadLineRow({
+                      store: this.store,
+                      hostId: host.id,
+                      palette: this.palette,
+                      language: this.strings.language,
+                    });
+                  }, (host: HostSummary) => this.hostKey(host));
                 }
                 .groupCard();
               }
@@ -1408,6 +1433,7 @@ export struct HostsView {
                         .margin({ left: 66 });
                     }
                     ComputerRowItem({
+                      store: this.store,
                       host: host,
                       runningCount: computeHostStats(this.store, host.id).running,
                       needsYouCount: computeHostStats(this.store, host.id).needsYou,
@@ -1487,7 +1513,7 @@ export struct HostsView {
             .width('100%');
           }
           .width('100%')
-          .padding({ left: 16, right: 16, top: 14, bottom: 36 });
+          .padding({ left: 16, right: 16, top: 14, bottom: 36 + this.bottomInset });
         }
         .layoutWeight(1)
         .width('100%')

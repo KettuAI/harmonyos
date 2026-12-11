@@ -70,15 +70,16 @@ import { RemoveWorktreeSheet } from '../components/RemoveWorktreeSheet';
 import { RequestDock } from '../components/RequestDock';
 import { RunStatusLine } from '../components/RunStatusLine';
 import { SessionBarMenuLayer } from '../components/SessionBarMenus';
-import type { SessionBarMenuKind, SessionPanelKind } from '../components/SessionBarMenus';
+import type { SessionBarMenuKind, SessionPanelKind, SessionSheetPanelKind } from '../components/SessionBarMenus';
 import { SessionHeader } from '../components/SessionHeader';
-import { NewSubSessionSheet, PullRequestPreviewSheet, SessionPanelSheet } from '../components/SessionPanelSheets';
+import { PullRequestPreviewSheet, SessionPanelSheet } from '../components/SessionPanelSheets';
 import { SideChatSheet } from '../components/SideChatSheet';
 import { SubagentBar } from '../components/SubagentViews';
 import { StoreThreadEntryView, ThreadEntryView } from '../components/ThreadEntryView';
 import { WorkLine } from '../components/WorkLine';
 import { AudioClipView, LocalFilePreviewSheet, MediaViewerSheet } from '../components/MediaViewerSheet';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 type ActiveSheetKind =
   | 'none'
@@ -86,7 +87,6 @@ type ActiveSheetKind =
   | 'sideChat'
   | 'removeWorktree'
   | 'panel'
-  | 'newSubSession'
   | 'pr'
   | 'editFromHere'
   | 'media'
@@ -107,6 +107,7 @@ export struct SessionDetailPage {
   @Prop hideComposer: boolean = false;
   @Prop isDark: boolean = false;
   @Prop topInset: number = 0;
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @Prop botChatCeiling: BotGrantLevel | '' = '';
   @Prop modeFooterNote: string = '';
   @Prop modeFooterActionTitle: string = '';
@@ -129,7 +130,7 @@ export struct SessionDetailPage {
   @State findTargetEntryId: string = '';
   @State sheetOpen: boolean = false;
   @State activeSheetKind: ActiveSheetKind = 'none';
-  @State activePanel: SessionPanelKind = 'files';
+  @State activePanel: SessionSheetPanelKind = 'files';
   @State activePrUrl: string = '';
   @State mediaViewerItems: MediaItem[] = [];
   @State mediaViewerInitialKey: string = '';
@@ -172,6 +173,7 @@ export struct SessionDetailPage {
 
   onBack: () => void = () => {};
   onOpenUsage: (hostId: string) => void = () => {};
+  onSubSessions: (sessionId: string, page: 'subSessions' | 'newSubSession') => void = () => {};
   onOpenSession: (fullSessionId: string) => void = () => {};
   onOpenBot: (hostId: string, botId: string) => void = () => {};
   onOpenBotChat: (hostId: string, botId: string, chatId: string, draftQuote?: string) => void = () => {};
@@ -636,6 +638,11 @@ export struct SessionDetailPage {
     const hId = this.resolvedHostId();
     if (hId.length > 0) {
       AppStorage.setOrCreate(`kettu.lastPanel.${hId}`, panel);
+    }
+    if (panel === 'subSessions') {
+      this.closeBarMenu();
+      this.onSubSessions(this.sessionId, 'subSessions');
+      return;
     }
     if (panel === 'changes') {
       this.seenChangesKey = this.currentChangesSignature();
@@ -1457,7 +1464,6 @@ export struct SessionDetailPage {
             palette: this.palette,
             strings: this.strings,
             textSizeIndex: this.store.textSizeIndex,
-            isDark: this.isDark,
             onStop: (): void => { void this.store.sessionAction(this.sessionId, 'cancel'); },
             onOpenInfo: (): void => this.openSheet('info'),
           });
@@ -1470,7 +1476,9 @@ export struct SessionDetailPage {
             Text(sessionStrings(this.strings.language).signInOnHost.replace('{host}', this.store.activeSummary.hostName)
               .replace('{agent}', this.store.activeSummary.agentName))
               .fontSize(scaledFont(14, this.store.textSizeIndex)).fontColor(this.palette.ink);
-          }.width('100%').alignItems(HorizontalAlign.Start).padding(16).backgroundColor(this.palette.card);
+          }.width('100%').alignItems(HorizontalAlign.Start)
+            .padding({ left: 16, right: 16, top: 16, bottom: 16 + this.bottomInset })
+            .backgroundColor(this.palette.card);
         } else if (this.store.activeSummary !== undefined && this.store.activeSummary.archivedAt !== undefined) {
           ArchivedBar({
             online: this.store.isHostConnected(this.store.activeSummary.hostId),
@@ -1504,10 +1512,10 @@ export struct SessionDetailPage {
           });
         } else if (this.store.activeSummary && this.store.activeHost?.signal === 'offline') {
           Text(sessionStrings(this.strings.language).away.replace('{host}', this.store.activeSummary.hostName))
-            .width('100%').padding(16).fontColor(this.palette.ink3).fontSize(scaledFont(14, this.store.textSizeIndex));
+            .width('100%').padding({ left: 16, right: 16, top: 16, bottom: 16 + this.bottomInset }).fontColor(this.palette.ink3).fontSize(scaledFont(14, this.store.textSizeIndex));
         } else if (this.store.activeThread.heldOutside) {
           Text(sessionStrings(this.strings.language).terminalHeld)
-            .width('100%').padding(16).fontColor(this.palette.ink3).fontSize(scaledFont(14, this.store.textSizeIndex));
+            .width('100%').padding({ left: 16, right: 16, top: 16, bottom: 16 + this.bottomInset }).fontColor(this.palette.ink3).fontSize(scaledFont(14, this.store.textSizeIndex));
         } else if (this.shouldShowRequestDock()) {
           Column() {
             RequestDock({
@@ -1528,7 +1536,7 @@ export struct SessionDetailPage {
             });
           }
           .width('100%')
-          .padding({ left: 10, right: 10, top: 4, bottom: 10 });
+          .padding({ left: 10, right: 10, top: 4, bottom: 10 + this.bottomInset });
         } else if (this.isBotWorkSession()) {
           Column({ space: 0 }) {
             if (this.hasBotWorkRestrictedPending()) {
@@ -1688,7 +1696,7 @@ export struct SessionDetailPage {
         SessionBarMenuLayer({
           menu: this.barMenu,
           topOffset: this.headerBarHeight + 2,
-          bottomClearance: this.hideComposer ? 24 : 136,
+          bottomClearance: (this.hideComposer ? 24 : 136) + this.bottomInset,
           sessionId: this.sessionId,
           summary: this.store.activeSummary,
           thread: this.store.activeThread,
@@ -1725,7 +1733,7 @@ export struct SessionDetailPage {
             void this.store.pinSession(this.sessionId, nextPinned);
           },
           onFork: (): void => { void this.handleFork(); },
-          onNewSubSession: (): void => this.openSheet('newSubSession'),
+          onNewSubSession: (): void => this.onSubSessions(this.sessionId, 'newSubSession'),
           onToggleUnread: (): void => {
             const nextUnread = this.store.activeSummary?.unread !== true;
             void this.store.markSessionUnread(this.sessionId, nextUnread);
@@ -1883,18 +1891,7 @@ export struct SessionDetailPage {
         isDark: this.isDark,
         onClose: (): void => { this.sheetOpen = false; },
         onOpenSession: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
-        onNewSubSession: (): void => this.openSheet('newSubSession'),
         onHandoffToComposer: (prompt: string): void => this.handoffPromptToComposer(prompt),
-      });
-    } else if (this.activeSheetKind === 'newSubSession') {
-      NewSubSessionSheet({
-        store: this.store,
-        parentSessionId: this.sessionId,
-        palette: this.palette,
-        strings: this.strings,
-        isDark: this.isDark,
-        onClose: (): void => { this.sheetOpen = false; },
-        onCreated: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
       });
     } else if (this.activeSheetKind === 'editFromHere' && this.editFromFacts !== null) {
       EditFromHereSheet({

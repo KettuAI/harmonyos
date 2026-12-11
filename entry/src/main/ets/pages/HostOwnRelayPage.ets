@@ -19,9 +19,11 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from '../components/KettuIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { showAppToast } from '../components/ToastOverlay';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 @Component
 export struct HostOwnRelayPage {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string = '';
   @Prop palette: ThemePalette;
@@ -265,7 +267,7 @@ export struct HostOwnRelayPage {
               Button(this.saving ? hostAdminStrings(this.strings.language).loading : hostAdminStrings(this.strings.language).ownRelaySaveAction)
                 .height(42).borderRadius(12).layoutWeight(1)
                 .fontSize(scaledFont(14, this.store.textSizeIndex)).fontWeight(600)
-                .fontColor(this.palette.primaryInk)
+                .fontColor('#FFFFFF')
                 .backgroundColor(this.validUrl() ? this.palette.control : this.palette.disabled)
                 .enabled(this.validUrl() && !this.saving)
                 .onClick((): void => { void this.saveOwnRelay(); });
@@ -283,7 +285,7 @@ export struct HostOwnRelayPage {
               .onClick((): void => { void this.removeOwnRelay(); });
           }
         }
-        .padding({ left: 16, right: 16, top: 12, bottom: 32 })
+        .padding({ left: 16, right: 16, top: 12, bottom: 32 + this.bottomInset })
         .width('100%');
       }
       .layoutWeight(1)

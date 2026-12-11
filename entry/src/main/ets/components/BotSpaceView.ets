@@ -23,9 +23,11 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BotDetailEmptyStage, copyPlainText } from './BotV2Parts';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 @Component
 export struct BotSpaceView {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string;
   @Prop bot: BotView;
@@ -316,7 +318,7 @@ export struct BotSpaceView {
               }
             }
             .width('100%')
-            .padding({ left: 18, right: 18, bottom: 26 });
+            .padding({ left: 18, right: 18, bottom: 26 + this.bottomInset });
           }
           .scrollBar(BarState.Off)
           .constraintSize({ maxHeight: 460 });
@@ -438,7 +440,7 @@ export struct BotSpaceView {
         }
 
         ListItem() {
-          Column().height(28);
+          Column().height(28 + this.bottomInset);
         }
       }
       .width('100%')

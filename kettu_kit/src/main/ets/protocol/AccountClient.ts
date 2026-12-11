@@ -159,17 +159,36 @@ function validUsage(usage: AccountUsage | null | undefined): boolean {
   return usage !== null && typeof usage === 'object' && count(usage.devices) && count(usage.storageBytes);
 }
 
+export function resolveAccountAvatarUrl(raw: string | null | undefined, origin: string = ACCOUNT_ORIGIN): string | null {
+  if (typeof raw !== 'string') {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  if (trimmed.startsWith('https://') || trimmed.startsWith('http://')) {
+    return trimmed;
+  }
+  if (trimmed.startsWith('/')) {
+    const base = origin.endsWith('/') ? origin.slice(0, origin.length - 1) : origin;
+    return base + trimmed;
+  }
+  return null;
+}
+
 export function validAccount(reading: AccountReading): boolean {
   return reading !== null && typeof reading === 'object' &&
     reading.account !== null && typeof reading.account === 'object' &&
     nonempty(reading.account.id) && nonempty(reading.account.email) &&
     (reading.account.name === undefined || reading.account.name === null || typeof reading.account.name === 'string') &&
+    (reading.account.avatarUrl === undefined || reading.account.avatarUrl === null || typeof reading.account.avatarUrl === 'string') &&
     reading.subscription !== null && typeof reading.subscription === 'object' && nonempty(reading.subscription.status) &&
     (reading.plan === undefined || reading.plan === null || validPlan(reading.plan)) &&
     (reading.usage === undefined || reading.usage === null || validUsage(reading.usage));
 }
 
-const CLIENT_KINDS: string[] = ['desktop', 'daemon', 'ios', 'web', 'harmonyos'];
+const CLIENT_KINDS: string[] = ['desktop', 'daemon', 'ios', 'android', 'harmonyos', 'web'];
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})$/;
 
 /** An ISO 8601 time as the service writes it, in unix milliseconds; null when it is not one. */
@@ -311,7 +330,7 @@ export class AccountService {
       id: result.account.id,
       email: result.account.email,
       name: result.account.name ?? null,
-      avatarUrl: result.account.avatarUrl ?? null,
+      avatarUrl: resolveAccountAvatarUrl(result.account.avatarUrl),
     };
     return {
       familyId: result.familyId ?? '',
@@ -333,7 +352,17 @@ export class AccountService {
       throw new AccountError('service');
     }
     // Keep only fields consumed by the app in secure persistence and UI state.
-    const profile: AccountProfile = { id: reading.account.id, email: reading.account.email, name: reading.account.name };
+    const normalizedName: string | null | undefined =
+      typeof reading.account.name === 'string'
+        ? (reading.account.name.length > 0 ? reading.account.name : null)
+        : reading.account.name;
+    const profile: AccountProfile = { id: reading.account.id, email: reading.account.email, name: normalizedName };
+    const resolvedAvatar = resolveAccountAvatarUrl(reading.account.avatarUrl);
+    if (resolvedAvatar !== null) {
+      profile.avatarUrl = resolvedAvatar;
+    } else if (reading.account.avatarUrl === null) {
+      profile.avatarUrl = null;
+    }
     const plan: AccountPlan | null = reading.plan ? {
       id: reading.plan.id, name: reading.plan.name,
       maxDevices: reading.plan.maxDevices, storageBytes: reading.plan.storageBytes,

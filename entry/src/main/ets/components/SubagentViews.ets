@@ -1,7 +1,7 @@
 // Sub-agent and child sub-session UI components ported from Kettu for iOS:
 // - ThreadSubagentCard (`EntryViews.swift` SubagentCard / `SubSessions.swift` StartedSessionCard)
 // - SubagentBar (`SubagentBar.swift` read-only footer with elapsed clock, tool count & Stop/Context)
-// - SubSessionsSheet (`SubSessionsPage.swift` grouped Needs you / Running / Done sheet)
+// - SubSessionsPage (`SubSessionsPage.swift` grouped Needs you / Running / Done sheet)
 
 import {
   elapsed,
@@ -21,8 +21,10 @@ import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { KettuType, scaledFont } from '../theme/Typography';
 import { AgentBubble } from './AgentMark';
+import { PageTitleBar } from './PageTitleBar';
 import { ContextPie } from './ContextMarks';
 import { KettuIcon } from './KettuIcon';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 function qualifyChildId(hostId: string, rawSessionId: string): string {
   if (rawSessionId.length === 0) return '';
@@ -116,7 +118,7 @@ export struct ThreadSubagentCard {
       } else {
         Stack() {
           KettuIcon({
-            icon: this.isStartedSession(this.liveSummary()) ? 'chat' : 'bot',
+            icon: this.isStartedSession(this.liveSummary()) ? 'chat' : 'subagent',
             iconSize: 16,
             tint: this.palette.iconInk,
           });
@@ -230,6 +232,7 @@ export struct ThreadSubagentCard {
 
 @Component
 export struct SubagentBar {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @Prop session: SessionSummary | undefined = undefined;
   @Prop parentTitle: string = '';
   @Prop @Watch('syncTimer') thread: SessionThread = { sessionId: '', entries: [], queuedMessages: [] };
@@ -237,7 +240,6 @@ export struct SubagentBar {
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
   @Prop textSizeIndex: number = 2;
-  @Prop isDark: boolean = false;
   @State private nowMs: number = Date.now();
   private tickTimer: number = -1;
   onStop: () => void = () => {};
@@ -314,24 +316,13 @@ export struct SubagentBar {
 
   build() {
     Row({ space: 10 }) {
-      if (this.session !== undefined) {
-        AgentBubble({
-          agentId: this.session.agentId,
-          agentName: this.session.agentName,
-          isDark: this.isDark,
-          bubbleColor: this.palette.subtle,
-          ink: this.palette.ink,
-          bubbleSize: 32,
-        });
-      } else {
-        Stack() {
-          KettuIcon({ icon: 'bot', iconSize: 18, tint: this.palette.iconInk });
-        }
-        .width(32)
-        .height(32)
-        .borderRadius(16)
-        .backgroundColor(this.palette.subtle);
+      Stack() {
+        KettuIcon({ icon: 'subagent', iconSize: 18, tint: this.palette.iconInk });
       }
+      .width(32)
+      .height(32)
+      .borderRadius(16)
+      .backgroundColor(this.palette.subtle);
 
       Column({ space: 2 }) {
         Text(this.titleLine())
@@ -385,7 +376,7 @@ export struct SubagentBar {
     }
     .width('100%')
     .padding({ left: 14, right: 14, top: 10, bottom: 10 })
-    .margin({ left: 12, right: 12, bottom: 10 })
+    .margin({ left: 12, right: 12, bottom: 10 + this.bottomInset })
     .borderRadius(20)
     .backgroundColor(this.palette.card)
     .border({ width: 0.5, color: this.palette.line });
@@ -393,14 +384,15 @@ export struct SubagentBar {
 }
 
 @Component
-export struct SubSessionsSheet {
+export struct SubSessionsPage {
   @ObjectLink store: AppStore;
   @Prop sessionId: string = '';
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
   @Prop isDark: boolean = false;
   onSelectSession: (fullSessionId: string) => void = () => {};
-  onClose: () => void = () => {};
+  onBack: () => void = () => {};
+  onCreate: () => void = () => {};
 
   private allChildren(): SessionSummary[] {
     return this.store.subSessionsOf(this.sessionId);
@@ -459,7 +451,7 @@ export struct SubSessionsSheet {
       Stack({ alignContent: Alignment.TopEnd }) {
         if (summary.origin === 'subagent') {
           Stack() {
-            KettuIcon({ icon: 'bot', iconSize: 17, tint: this.palette.iconInk });
+            KettuIcon({ icon: 'subagent', iconSize: 17, tint: this.palette.iconInk });
           }
           .width(34)
           .height(34)
@@ -540,56 +532,44 @@ export struct SubSessionsSheet {
       },
     })
     .onClick((): void => {
-      this.onClose();
       this.onSelectSession(summary.id);
     });
   }
 
   build() {
     Column() {
-      Row({ space: 8 }) {
-        Column({ space: 2 }) {
-          Text(sessionStrings(this.strings.language).subSessionsTitle)
-            .fontSize(scaledFont(18, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink);
-          if (this.subtitleSummary().length > 0) {
-            Text(this.subtitleSummary())
-              .fontSize(scaledFont(13, this.store.textSizeIndex))
-              .fontColor(this.palette.ink3);
-          }
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start);
-
-        Button() {
-          KettuIcon({ icon: 'close', iconSize: 18, tint: this.palette.ink2 });
-        }
-        .type(ButtonType.Circle)
-        .width(34)
-        .height(34)
-        .backgroundColor(this.palette.subtle)
-        .onClick((): void => this.onClose());
-      }
-      .width('100%')
-      .padding({ left: 20, right: 16, top: 16, bottom: 12 });
-
-      Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
+      PageTitleBar({
+        title: sessionStrings(this.strings.language).subSessionsTitle, subtitle: this.subtitleSummary(),
+        backLabel: this.strings.back, palette: this.palette, isDark: this.isDark, textStep: this.store.textSizeIndex,
+        menu: { value: [{ content: { icon: $r('sys.symbol.plus'),
+          label: sessionStrings(this.strings.language).newSubSession, action: () => this.onCreate() } }] },
+        onBack: (): void => this.onBack(),
+      });
 
       if (this.allChildren().length === 0) {
         Column({ space: 8 }) {
-          KettuIcon({ icon: 'bot', iconSize: 28, tint: this.palette.faint });
+          KettuIcon({ icon: 'subsession', iconSize: 30, tint: this.palette.ink3 });
           Text(sessionStrings(this.strings.language).subSessionsEmpty)
             .fontSize(scaledFont(16, this.store.textSizeIndex))
             .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink2);
+            .fontColor(this.palette.ink);
           Text(sessionStrings(this.strings.language).subSessionsEmptyDetail)
             .fontSize(scaledFont(13.5, this.store.textSizeIndex))
             .fontColor(this.palette.ink3)
             .textAlign(TextAlign.Center);
+          Button(sessionStrings(this.strings.language).newSubSession)
+            .type(ButtonType.Normal)
+            .height(30)
+            .padding({ left: 12, right: 12 })
+            .backgroundColor(this.palette.subtle)
+            .border({ width: 0.5, color: this.palette.line, radius: 9 })
+            .fontColor(this.palette.ink)
+            .fontSize(scaledFont(14, this.store.textSizeIndex))
+            .margin({ top: 6 })
+            .onClick((): void => this.onCreate());
         }
         .width('100%')
-        .padding({ left: 32, right: 32, top: 48, bottom: 48 })
+        .padding({ left: 36, right: 36, top: 70, bottom: 24 })
         .alignItems(HorizontalAlign.Center);
       } else {
         Scroll() {
@@ -657,6 +637,6 @@ export struct SubSessionsSheet {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(this.palette.card);
+    .backgroundColor(this.palette.app);
   }
 }

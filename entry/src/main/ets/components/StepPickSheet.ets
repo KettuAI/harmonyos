@@ -214,7 +214,7 @@ export struct StepPickSheet {
                             .fontWeight(this.selectedAgentId === ag.id && this.selectedModel === mc.value
                               ? 600 : 500)
                             .fontColor(this.selectedAgentId === ag.id && this.selectedModel === mc.value
-                              ? this.palette.primaryInk
+                              ? '#FFFFFF'
                               : this.palette.ink2)
                             .padding({ left: 10, right: 10, top: 6, bottom: 6 })
                             .margin({ right: 6, bottom: 6 })

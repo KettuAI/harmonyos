@@ -28,9 +28,11 @@ import { KettuIcon } from '../components/KettuIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { showAppToast } from '../components/ToastOverlay';
 import { TurnDots } from '../components/TurnDots';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 @Component
 export struct HostRemoteActivityPage {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string = '';
   @Prop palette: ThemePalette;
@@ -203,7 +205,7 @@ export struct HostRemoteActivityPage {
                   Button(hostAdminStrings(this.strings.language).remoteCopyPairingLink)
                     .height(36).borderRadius(10).layoutWeight(1)
                     .fontSize(scaledFont(13, this.store.textSizeIndex)).fontWeight(600)
-                    .fontColor(this.palette.primaryInk).backgroundColor(this.palette.control)
+                    .fontColor('#FFFFFF').backgroundColor(this.palette.control)
                     .onClick((): void => this.copyValue(this.pairingLink!.url));
                   Button(hostAdminStrings(this.strings.language).remoteClosePairing)
                     .height(36).padding({ left: 12, right: 12 }).borderRadius(10)
@@ -215,7 +217,7 @@ export struct HostRemoteActivityPage {
                 Button(hostAdminStrings(this.strings.language).remotePairNewDevice)
                   .width('100%').height(42).borderRadius(12)
                   .fontSize(scaledFont(14.5, this.store.textSizeIndex)).fontWeight(600)
-                  .fontColor(this.palette.primaryInk).backgroundColor(this.palette.control)
+                  .fontColor('#FFFFFF').backgroundColor(this.palette.control)
                   .enabled(!this.busy)
                   .onClick((): void => { void this.togglePairing(); });
               }
@@ -242,7 +244,7 @@ export struct HostRemoteActivityPage {
                       Button(hostAdminStrings(this.strings.language).remoteApprove)
                         .height(34).borderRadius(10).layoutWeight(1)
                         .fontSize(scaledFont(13, this.store.textSizeIndex)).fontWeight(600)
-                        .fontColor(this.palette.primaryInk).backgroundColor(this.palette.success)
+                        .fontColor('#FFFFFF').backgroundColor(this.palette.success)
                         .onClick((): void => { void this.store.answerHostPairing(this.hostId, req.id, true); });
                       Button(hostAdminStrings(this.strings.language).remoteDeny)
                         .height(34).borderRadius(10).layoutWeight(1)
@@ -317,7 +319,7 @@ export struct HostRemoteActivityPage {
                             Button(hostAdminStrings(this.strings.language).save)
                               .height(34).padding({ left: 10, right: 10 }).borderRadius(8)
                               .fontSize(scaledFont(12, this.store.textSizeIndex))
-                              .fontColor(this.palette.primaryInk).backgroundColor(this.palette.control)
+                              .fontColor('#FFFFFF').backgroundColor(this.palette.control)
                               .onClick((): void => {
                                 const name = this.renameDeviceDraft.trim();
                                 this.renamingDeviceId = '';
@@ -513,7 +515,7 @@ export struct HostRemoteActivityPage {
                     .onClick((): void => { this.confirmReset = false; });
                   Button(hostAdminStrings(this.strings.language).remoteResetAction)
                     .height(36).borderRadius(10).layoutWeight(1)
-                    .fontColor(this.palette.primaryInk).backgroundColor(this.palette.dangerStrong)
+                    .fontColor('#FFFFFF').backgroundColor(this.palette.dangerStrong)
                     .onClick((): void => {
                       this.confirmReset = false;
                       void this.store.resetHostRemote(this.hostId);
@@ -532,7 +534,7 @@ export struct HostRemoteActivityPage {
             }
           }
         }
-        .padding({ left: 16, right: 16, top: 12, bottom: 32 })
+        .padding({ left: 16, right: 16, top: 12, bottom: 32 + this.bottomInset })
         .width('100%');
       }
       .layoutWeight(1)

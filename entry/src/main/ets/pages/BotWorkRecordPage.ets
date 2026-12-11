@@ -18,6 +18,7 @@ import { BotSourceBadge } from '../components/BotBadges';
 import { BotTaskDetailSheet } from '../components/BotTasksView';
 import { BotDetailEmptyStage } from '../components/BotV2Parts';
 import { KettuIcon } from '../components/KettuIcon';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 type RecordSourceFilter = 'all' | 'you' | 'channel' | 'webhook' | 'routine';
 type RecordResultFilter = 'all' | 'delivered' | 'not_done' | 'active';
@@ -31,6 +32,7 @@ export struct BotWorkRecordPage {
   @Prop strings: KettuStrings;
   @Prop isDark: boolean = false;
   @Prop topInset: number = 0;
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
 
   onBack: () => void = () => {};
   onOpenSession: (fullSessionId: string) => void = () => {};
@@ -280,7 +282,7 @@ export struct BotWorkRecordPage {
           }
 
           ListItem() {
-            Column().height(24);
+            Column().height(24 + this.bottomInset);
           }
         }
         .layoutWeight(1)

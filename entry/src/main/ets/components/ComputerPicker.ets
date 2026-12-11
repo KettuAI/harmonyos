@@ -10,6 +10,7 @@ import { scaledFont } from '../theme/Typography';
 import { ConnectionMark } from './ConnectionMark';
 import { HostIcon } from './HostIcon';
 import { KettuIcon } from './KettuIcon';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 export function hostNeedsKettuUpdate(host: HostSummary): boolean {
   return host.connectionReason === 'update_host';
@@ -166,53 +167,45 @@ export struct ComputerScopeCapsule {
   }
 
   build() {
-    Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .borderRadius(999)
-        .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
-          policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-          colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-          inactiveColor: this.palette.card,
+    Row({ space: 6 }) {
+      if (this.selectedHost() === undefined) {
+        KettuIcon({ icon: 'layers', iconSize: 14, tint: this.palette.ink2 });
+        Text(projectStrings(this.lang).all)
+          .fontSize(scaledFont(13.5, this.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink)
+          .maxLines(1);
+      } else {
+        HostIcon({
+          platform: this.selectedHost()!.platform,
+          iconSize: 13,
+          tint: this.palette.ink2,
         });
-
-      Row({ space: 6 }) {
-        if (this.selectedHost() === undefined) {
-          KettuIcon({ icon: 'layers', iconSize: 14, tint: this.palette.ink2 });
-          Text(projectStrings(this.lang).all)
-            .fontSize(scaledFont(13.5, this.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink)
-            .maxLines(1);
-        } else {
-          HostIcon({
-            platform: this.selectedHost()!.platform,
-            iconSize: 13,
-            tint: this.palette.ink2,
-          });
-          Text(this.selectedHost()!.name)
-            .fontSize(scaledFont(13.5, this.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .constraintSize({ maxWidth: 132 });
-          ComputerDot({
-            host: this.selectedHost()!,
-            palette: this.palette,
-            dotSize: 6.5,
-          });
-        }
-        KettuIcon({ icon: 'chevron-down', iconSize: 11, tint: this.palette.ink3 });
+        Text(this.selectedHost()!.name)
+          .fontSize(scaledFont(13.5, this.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({ maxWidth: 132 });
+        ComputerDot({
+          host: this.selectedHost()!,
+          palette: this.palette,
+          dotSize: 6.5,
+        });
       }
-      .padding({ left: 11, right: 10 })
-      .height(34)
-      .alignItems(VerticalAlign.Center);
+      KettuIcon({ icon: 'chevron-down', iconSize: 11, tint: this.palette.ink3 });
     }
+    .padding({ left: 11, right: 10 })
     .height(34)
+    .alignItems(VerticalAlign.Center)
     .borderRadius(999)
     .clip(true)
+    .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
+      policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+      colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+      inactiveColor: this.palette.card,
+    })
     .border({ width: 0.5, color: this.isDark ? '#30FFFFFF' : this.palette.line })
     .shadow({ radius: 8, color: this.isDark ? '#38000000' : '#14000000', offsetY: 2 })
     .onClick((): void => this.onOpenSheet())
@@ -223,6 +216,7 @@ export struct ComputerScopeCapsule {
 /** Full modal computer picker sheet opened by tapping ComputerScopeCapsule. */
 @Component
 export struct ComputerPickerSheet {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
@@ -354,61 +348,70 @@ export struct ComputerPickerSheet {
 
             // Each paired computer
             ForEach(this.store.hosts, (host: HostSummary) => {
-              Row({ space: 12 }) {
-                Stack({ alignContent: Alignment.Center }) {
-                  HostIcon({
-                    platform: host.platform,
-                    iconSize: 18,
-                    tint: this.store.isHostConnected(host.id) ? this.palette.ink : this.palette.ink3,
-                  });
-                }
-                .width(38)
-                .height(38)
-                .borderRadius(11)
-                .backgroundColor(this.palette.subtle);
-
-                Column({ space: 2 }) {
-                  Row({ space: 7 }) {
-                    Text(host.name)
-                      .fontSize(scaledFont(15, this.textSizeIndex))
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor(this.palette.ink)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .flexShrink(1);
-                    ComputerDot({ host, palette: this.palette, dotSize: 7 });
+              Row({ space: 8 }) {
+                Row({ space: 12 }) {
+                  Stack({ alignContent: Alignment.Center }) {
+                    HostIcon({
+                      platform: host.platform,
+                      iconSize: 18,
+                      tint: this.store.isHostConnected(host.id) ? this.palette.ink : this.palette.ink3,
+                    });
                   }
-                  .alignItems(VerticalAlign.Center);
+                  .width(38)
+                  .height(38)
+                  .borderRadius(11)
+                  .backgroundColor(this.palette.subtle);
 
-                  Row({ space: 6 }) {
-                    Text(this.hostReachSubtitle(host))
-                      .fontSize(scaledFont(12.5, this.textSizeIndex))
-                      .fontColor(hostNeedsKettuUpdate(host) ? this.palette.limitWarn : this.palette.ink3)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .flexShrink(1);
-                    if (this.needsCountFor(host.id) > 0) {
-                      Text(projectStrings(this.lang).needsYouCount.replace('{n}', String(this.needsCountFor(host.id))))
-                        .fontSize(scaledFont(12, this.textSizeIndex))
+                  Column({ space: 2 }) {
+                    Row({ space: 7 }) {
+                      Text(host.name)
+                        .fontSize(scaledFont(15, this.textSizeIndex))
                         .fontWeight(FontWeight.Medium)
-                        .fontColor(this.palette.att);
+                        .fontColor(this.palette.ink)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .flexShrink(1);
+                      ComputerDot({ host, palette: this.palette, dotSize: 7 });
                     }
-                  }
-                  .width('100%')
-                  .alignItems(VerticalAlign.Center);
-                }
-                .alignItems(HorizontalAlign.Start)
-                .layoutWeight(1);
+                    .alignItems(VerticalAlign.Center);
 
-                if (this.store.selectedHostId === host.id) {
-                  KettuIcon({ icon: 'check', iconSize: 16, tint: this.palette.control });
+                    Row({ space: 6 }) {
+                      Text(this.hostReachSubtitle(host))
+                        .fontSize(scaledFont(12.5, this.textSizeIndex))
+                        .fontColor(hostNeedsKettuUpdate(host) ? this.palette.limitWarn : this.palette.ink3)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .flexShrink(1);
+                      if (this.needsCountFor(host.id) > 0) {
+                        Text(projectStrings(this.lang).needsYouCount.replace('{n}', String(this.needsCountFor(host.id))))
+                          .fontSize(scaledFont(12, this.textSizeIndex))
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(this.palette.att);
+                      }
+                    }
+                    .width('100%')
+                    .alignItems(VerticalAlign.Center);
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1);
+
+                  if (this.store.selectedHostId === host.id) {
+                    KettuIcon({ icon: 'check', iconSize: 16, tint: this.palette.control });
+                  }
                 }
+                .layoutWeight(1)
+                .alignItems(VerticalAlign.Center)
+                .onClick((): void => {
+                  this.onPickHost(host.id);
+                  this.onDismiss();
+                });
+
                 Stack({ alignContent: Alignment.Center }) {
-                  KettuIcon({ icon: 'settings', iconSize: 15, tint: this.palette.ink3 });
+                  KettuIcon({ icon: 'settings', iconSize: 16, tint: this.palette.ink3 });
                 }
-                .width(30)
-                .height(30)
-                .borderRadius(15)
+                .width(36)
+                .height(36)
+                .borderRadius(18)
                 .backgroundColor(this.palette.card)
                 .onClick((): void => {
                   this.onDismiss();
@@ -416,14 +419,10 @@ export struct ComputerPickerSheet {
                 });
               }
               .width('100%')
-              .padding({ left: 12, right: 14, top: 10, bottom: 10 })
+              .padding({ left: 12, right: 10, top: 10, bottom: 10 })
               .borderRadius(14)
               .backgroundColor(this.store.selectedHostId === host.id ? this.palette.selected : this.palette.subtle)
-              .opacity(this.store.isHostConnected(host.id) || this.store.selectedHostId === host.id ? 1 : 0.65)
-              .onClick((): void => {
-                this.onPickHost(host.id);
-                this.onDismiss();
-              });
+              .opacity(this.store.isHostConnected(host.id) || this.store.selectedHostId === host.id ? 1 : 0.65);
             }, (host: HostSummary): string =>
               `${host.id}:${host.name}:${host.signal ?? ''}:${host.connection}:${host.relayOrigin ?? ''}:${host.relayRegion ?? ''}:${host.relayIsOwn === true ? 1 : 0}:${host.relayPreference ?? 'auto'}`);
 
@@ -481,14 +480,15 @@ export struct ComputerPickerSheet {
           });
         }
         .width('100%')
-        .padding({ left: 16, right: 16, top: 10, bottom: 24 })
+        .padding({ left: 16, right: 16, top: 10, bottom: 24 + this.bottomInset })
         .border({ width: { top: 0.5 }, color: this.palette.line });
       }
       .width('100%')
       .backgroundColor(this.palette.card)
       .borderRadius({ topLeft: 24, topRight: 24 })
       .border({ width: { top: 0.5 }, color: this.palette.line })
-      .shadow({ radius: 28, color: '#33000000', offsetY: -6 });
+      .shadow({ radius: 28, color: '#33000000', offsetY: -6 })
+      .onClick((): void => {});
     }
     .width('100%')
     .height('100%');

@@ -38,6 +38,7 @@ import type {
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import {
   botChatDisplayTitle,
   botV2Strings,
@@ -67,6 +68,7 @@ import { TurnDots } from './TurnDots';
 
 @Component
 export struct BotTaskDetailSheet {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string;
   @Prop request: BotRequest;
@@ -420,7 +422,7 @@ export struct BotTaskDetailSheet {
             .padding({ top: 4 });
           }
           .width('100%')
-          .padding({ left: 18, right: 18, bottom: 24 });
+          .padding({ left: 18, right: 18, bottom: 24 + this.bottomInset });
         }
         .scrollBar(BarState.Off)
         .constraintSize({ maxHeight: 540 });
@@ -450,6 +452,7 @@ export struct BotTaskDetailSheet {
 
 @Component
 export struct BotMoveRequestSheet {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string;
   @Prop request: BotRequest;
@@ -548,7 +551,7 @@ export struct BotMoveRequestSheet {
           }, (t: BotHostTarget): string => `mh-${t.hostId ?? 'self'}`);
         }
         .width('100%')
-        .padding({ left: 16, right: 16, bottom: 26 });
+        .padding({ left: 16, right: 16, bottom: 26 + this.bottomInset });
       }
       .width('100%')
       .backgroundColor(this.palette.card)
@@ -564,6 +567,7 @@ export struct BotMoveRequestSheet {
 
 @Component
 struct BotNotDoneSheet {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string;
   @Prop requests: BotRequest[] = [];
@@ -688,7 +692,7 @@ struct BotNotDoneSheet {
             }, (req: BotRequest): string => `nd-${req.id}-${req.updatedAt}`);
           }
           .width('100%')
-          .padding({ left: 16, right: 16, bottom: 26 });
+          .padding({ left: 16, right: 16, bottom: 26 + this.bottomInset });
         }
         .scrollBar(BarState.Off)
         .constraintSize({ maxHeight: 460 });
@@ -707,6 +711,7 @@ struct BotNotDoneSheet {
 
 @Component
 struct BotDoneIssuesSheet {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string;
   @Prop bot: BotView;
@@ -872,7 +877,7 @@ struct BotDoneIssuesSheet {
             }
           }
           .width('100%')
-          .padding({ left: 16, right: 16, bottom: 26 });
+          .padding({ left: 16, right: 16, bottom: 26 + this.bottomInset });
         }
         .scrollBar(BarState.Off)
         .constraintSize({ maxHeight: 480 });
@@ -927,6 +932,7 @@ struct BotDoneIssuesSheet {
 
 @Component
 export struct BotTasksView {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string;
   @Prop bot: BotView;
@@ -1335,7 +1341,7 @@ export struct BotTasksView {
         .shadow({ radius: 14, color: this.isDark ? '#44000000' : '#18000000', offsetY: 4 });
       }
       .width('100%')
-      .padding({ left: 14, right: 14, bottom: 14 });
+      .padding({ left: 14, right: 14, bottom: 14 + this.bottomInset });
     } else if (this.sections().notDone.length > 1) {
       Column() {
         Row({ space: 9 }) {
@@ -1369,7 +1375,7 @@ export struct BotTasksView {
         .onClick((): void => { this.notDoneSheetOpen = true; });
       }
       .width('100%')
-      .padding({ left: 14, right: 14, bottom: 14 });
+      .padding({ left: 14, right: 14, bottom: 14 + this.bottomInset });
     }
   }
 
@@ -1627,7 +1633,7 @@ export struct BotTasksView {
         }
 
         ListItem() {
-          Column().height(this.sections().notDone.length > 0 ? 112 : 28);
+          Column().height((this.sections().notDone.length > 0 ? 112 : 28) + this.bottomInset);
         }
       }
       .width('100%')

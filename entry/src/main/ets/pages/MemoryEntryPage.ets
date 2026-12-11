@@ -14,9 +14,11 @@ import { hostAdminStrings } from '../theme/HostAdminStrings';
 import { scaledFont } from '../theme/Typography';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { showAppToast } from '../components/ToastOverlay';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 @Component
 export struct MemoryEntryPage {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string = '';
   @Prop scope: MemoryScope;
@@ -161,7 +163,7 @@ export struct MemoryEntryPage {
           Button(this.saving ? hostAdminStrings(this.strings.language).loading : hostAdminStrings(this.strings.language).save)
             .width('100%').height(46).borderRadius(14)
             .fontSize(scaledFont(15, this.store.textSizeIndex)).fontWeight(600)
-            .fontColor(this.palette.primaryInk)
+            .fontColor('#FFFFFF')
             .backgroundColor(this.canSave() ? this.palette.control : this.palette.disabled)
             .enabled(this.canSave())
             .onClick((): void => { void this.saveEntry(); });
@@ -178,7 +180,7 @@ export struct MemoryEntryPage {
                     .onClick((): void => { this.confirmMoveGlobal = false; });
                   Button(hostAdminStrings(this.strings.language).memoryMoveToGlobal)
                     .height(36).borderRadius(10).layoutWeight(1)
-                    .fontColor(this.palette.primaryInk).backgroundColor(this.palette.control)
+                    .fontColor('#FFFFFF').backgroundColor(this.palette.control)
                     .onClick((): void => { void this.moveToGlobal(); });
                 }
               }
@@ -202,7 +204,7 @@ export struct MemoryEntryPage {
                   .onClick((): void => { this.confirmDelete = false; });
                 Button(hostAdminStrings(this.strings.language).delete)
                   .height(40).borderRadius(12).layoutWeight(1)
-                  .fontColor(this.palette.primaryInk).backgroundColor(this.palette.dangerStrong)
+                  .fontColor('#FFFFFF').backgroundColor(this.palette.dangerStrong)
                   .onClick((): void => { void this.deleteEntry(); });
               }.width('100%');
             } else {
@@ -214,7 +216,7 @@ export struct MemoryEntryPage {
             }
           }
         }
-        .padding({ left: 16, right: 16, top: 12, bottom: 32 })
+        .padding({ left: 16, right: 16, top: 12, bottom: 32 + this.bottomInset })
         .width('100%');
       }
       .layoutWeight(1)

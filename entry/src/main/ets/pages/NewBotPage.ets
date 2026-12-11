@@ -49,6 +49,7 @@ import { BotAvatarView } from '../components/BotAvatarView';
 import { BotGrantLevelPill, BotSshLevelPill } from '../components/BotV2Parts';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 @Component
 export struct NewBotPage {
@@ -59,6 +60,7 @@ export struct NewBotPage {
   @Prop strings: KettuStrings;
   @Prop isDark: boolean = false;
   @Prop topInset: number = 0;
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
 
   onBack: () => void = () => {};
   onCreated: (hostId: string, botId: string) => void = () => {};
@@ -679,7 +681,7 @@ export struct NewBotPage {
             .onClick((): void => { void this.submitCreate(); });
           }
 
-          ListItem() { Column().height(28); }
+          ListItem() { Column().height(28 + this.bottomInset); }
         }
         .layoutWeight(1)
         .width('100%')

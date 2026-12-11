@@ -8,6 +8,7 @@ import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
+import { AccountAvatar } from './AccountParts';
 import { ComputerScopeCapsule } from './ComputerPicker';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
@@ -117,91 +118,76 @@ export struct TabTopBar {
   }
 
   build() {
-    Stack({ alignContent: Alignment.Bottom }) {
-      // Scroll-reactive Liquid Glass backdrop (transparent at scroll top, frosted when scrolled)
-      if (this.scrolled) {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
-            policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-            colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-            inactiveColor: this.palette.app,
-          })
-          .border({ width: { bottom: 0.5 }, color: this.palette.line })
-          .animation({ duration: this.store.reduceMotion ? 0 : 180, curve: Curve.EaseOut });
-      }
-
-      Row({ space: 9 }) {
-        // Account Avatar circle
-        Stack({ alignContent: Alignment.Center }) {
-          if (this.accountAvatarUrl.length > 0) {
-            Image(this.accountAvatarUrl)
-              .width(36)
-              .height(36)
-              .borderRadius(18)
-              .objectFit(ImageFit.Cover);
-          } else if (this.accountInitial.length > 0) {
-            Text(this.accountInitial)
-              .fontSize(scaledFont(15, this.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor('#FFFFFF');
-          } else {
-            KettuIcon({ icon: 'user', iconSize: 17, tint: this.palette.ink2 });
-          }
-        }
-        .width(36)
-        .height(36)
-        .borderRadius(18)
-        .clip(true)
-        .backgroundColor(this.accountInitial.length > 0 ? this.palette.control : this.palette.subtle)
-        .border({ width: 0.5, color: this.glassBorder() })
-        .shadow(this.glassShadow())
-        .onClick((): void => this.onOpenSettings());
-
-        // Computer Scope Capsule beside Account avatar
-        ComputerScopeCapsule({
-          store: this.store,
-          palette: this.palette,
-          lang: this.lang,
-          textSizeIndex: this.textSizeIndex,
-          isDark: this.isDark,
-          onOpenSheet: (): void => this.onOpenComputerSheet(),
-          onPickHost: (id: string | null): void => this.onPickHost(id),
-          onAddComputer: (): void => this.onAddComputer(),
-          onManageComputers: (): void => this.onManageComputers(),
-        });
-
-        Blank();
-
-        // Tab-specific trailing glass action buttons (0: Sessions, 1: Artifacts, 2: Routines, 3: Usage)
-        if (this.currentTab === 0) {
-          this.RoundGlassButton(
-            'overview',
-            this.overviewBadge().label,
-            this.overviewBadge().kind === 'waiting',
-            (): void => this.onOpenOverview(),
-          );
-          this.RoundGlassButton('search', '', false, (): void => this.onOpenSearch());
-        } else if (this.currentTab === 1) {
-          this.RoundGlassButton('search', '', false, (): void => this.onOpenSearch());
-        } else if (this.currentTab === 2) {
-          this.RoundGlassButton('plus', '', false, (): void => this.onNewRoutine());
-          this.RoundGlassButton('search', '', false, (): void => this.onOpenSearch());
+    Row({ space: 9 }) {
+      // Account Avatar circle
+      Stack({ alignContent: Alignment.Center }) {
+        if (this.accountInitial.length > 0 || this.accountAvatarUrl.length > 0) {
+          AccountAvatar({
+            name: this.accountInitial,
+            url: this.accountAvatarUrl,
+            avatarSize: 36,
+          });
         } else {
-          this.RoundGlassButton('refresh', '', false, (): void => this.onRefreshUsage(), this.usageBusy);
-          this.RoundGlassButton('search', '', false, (): void => this.onOpenSearch());
+          KettuIcon({ icon: 'user', iconSize: 17, tint: this.palette.ink2 });
         }
       }
-      .width('100%')
-      .padding({
-        left: 16,
-        right: 16,
-        top: this.topInset + 8,
-        bottom: 10,
-      })
-      .alignItems(VerticalAlign.Center);
+      .width(36)
+      .height(36)
+      .borderRadius(18)
+      .clip(true)
+      .backgroundColor(this.palette.subtle)
+      .border({ width: 0.5, color: this.glassBorder() })
+      .shadow(this.glassShadow())
+      .onClick((): void => this.onOpenSettings());
+
+      // Computer Scope Capsule beside Account avatar
+      ComputerScopeCapsule({
+        store: this.store,
+        palette: this.palette,
+        lang: this.lang,
+        textSizeIndex: this.textSizeIndex,
+        isDark: this.isDark,
+        onOpenSheet: (): void => this.onOpenComputerSheet(),
+        onPickHost: (id: string | null): void => this.onPickHost(id),
+        onAddComputer: (): void => this.onAddComputer(),
+        onManageComputers: (): void => this.onManageComputers(),
+      });
+
+      Blank();
+
+      // Tab-specific trailing glass action buttons (0: Sessions, 1: Artifacts, 2: Routines, 3: Usage)
+      if (this.currentTab === 0) {
+        this.RoundGlassButton(
+          'overview',
+          this.overviewBadge().label,
+          this.overviewBadge().kind === 'waiting',
+          (): void => this.onOpenOverview(),
+        );
+        this.RoundGlassButton('search', '', false, (): void => this.onOpenSearch());
+      } else if (this.currentTab === 1) {
+        this.RoundGlassButton('search', '', false, (): void => this.onOpenSearch());
+      } else if (this.currentTab === 2) {
+        this.RoundGlassButton('plus', '', false, (): void => this.onNewRoutine());
+        this.RoundGlassButton('search', '', false, (): void => this.onOpenSearch());
+      } else {
+        this.RoundGlassButton('refresh', '', false, (): void => this.onRefreshUsage(), this.usageBusy);
+        this.RoundGlassButton('search', '', false, (): void => this.onOpenSearch());
+      }
     }
-    .width('100%');
+    .width('100%')
+    .padding({
+      left: 16,
+      right: 16,
+      top: this.topInset + 8,
+      bottom: 10,
+    })
+    .alignItems(VerticalAlign.Center)
+    .backgroundBlurStyle(this.scrolled ? BlurStyle.COMPONENT_ULTRA_THICK : BlurStyle.NONE, {
+      policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+      colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+      inactiveColor: this.palette.app,
+    })
+    .border({ width: { bottom: this.scrolled ? 0.5 : 0 }, color: this.palette.line })
+    .animation({ duration: this.store.reduceMotion ? 0 : 180, curve: Curve.EaseOut });
   }
 }

@@ -27,9 +27,11 @@ import { MemoryImportSheet } from '../components/MemoryImportSheet';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { TurnDots } from '../components/TurnDots';
 import { MemoryEntryPage } from './MemoryEntryPage';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 @Component
 export struct HostMemoryPage {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string = '';
   @Prop palette: ThemePalette;
@@ -133,7 +135,7 @@ export struct HostMemoryPage {
       .padding({ left: 12, right: 12 })
       .fontSize(scaledFont(13, this.store.textSizeIndex))
       .fontWeight(this.activeTab === tab ? 600 : FontWeight.Normal)
-      .fontColor(this.activeTab === tab ? this.palette.primaryInk : this.palette.ink2)
+      .fontColor(this.activeTab === tab ? '#FFFFFF' : this.palette.ink2)
       .backgroundColor(this.activeTab === tab ? this.palette.control : this.palette.subtle)
       .borderRadius(16)
       .onClick((): void => {
@@ -269,7 +271,7 @@ export struct HostMemoryPage {
               Button(`+ ${hostAdminStrings(this.strings.language).add}`)
                 .height(38).padding({ left: 12, right: 12 }).borderRadius(12)
                 .fontSize(scaledFont(13.5, this.store.textSizeIndex)).fontWeight(600)
-                .fontColor(this.palette.primaryInk).backgroundColor(this.palette.control)
+                .fontColor('#FFFFFF').backgroundColor(this.palette.control)
                 .onClick((): void => { this.creatingNew = true; });
             }
             .width('100%');
@@ -325,7 +327,7 @@ export struct HostMemoryPage {
               .width('100%');
             }
           }
-          .padding({ left: 16, right: 16, top: 12, bottom: 32 })
+          .padding({ left: 16, right: 16, top: 12, bottom: 32 + this.bottomInset })
           .width('100%');
         }
         .layoutWeight(1)

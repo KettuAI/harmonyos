@@ -3,6 +3,7 @@
 // - 顶栏右上角头像胶囊优先基于账号显示名称生成（有待办时带橙点）并平滑进入个人主页；
 // - 完整支持 Discover / Installed / 详情页 / 发布管理与系统减弱动态效果偏好。
 
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import {
   MARKETPLACE_CATEGORIES,
   MARKETPLACE_PRIMARY_SPACES,
@@ -120,6 +121,7 @@ function emptyInstalledSummary(): MarketplaceInstalledSummary {
 
 @Component
 export struct SearchMarketplace {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
@@ -1666,7 +1668,7 @@ export struct SearchMarketplace {
             }
           }
           .width('100%')
-          .padding({ left: 16, right: 16, bottom: 32 });
+          .padding({ left: 16, right: 16, bottom: 32 + this.bottomInset });
         }
         .layoutWeight(1)
         .scrollBar(BarState.Off);
@@ -2127,7 +2129,7 @@ export struct SearchMarketplace {
             }
           }
           .width('100%')
-          .padding({ left: 16, right: 16, bottom: 32 });
+          .padding({ left: 16, right: 16, bottom: 32 + this.bottomInset });
         }
         .layoutWeight(1)
         .scrollBar(BarState.Off);
@@ -2185,7 +2187,7 @@ export struct SearchMarketplace {
         .borderRadius(20)
         .backgroundColor(this.palette.card)
         .clip(true)
-        .margin({ left: 16, right: 16, top: 6, bottom: 32 });
+        .margin({ left: 16, right: 16, top: 6, bottom: 32 + this.bottomInset });
       }
       .layoutWeight(1)
       .scrollBar(BarState.Off);

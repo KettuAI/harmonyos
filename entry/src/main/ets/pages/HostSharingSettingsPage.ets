@@ -25,9 +25,11 @@ import { KettuIcon } from '../components/KettuIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { showAppToast } from '../components/ToastOverlay';
 import { TurnDots } from '../components/TurnDots';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 @Component
 export struct HostSharingSettingsPage {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string = '';
   @Prop palette: ThemePalette;
@@ -223,14 +225,14 @@ export struct HostSharingSettingsPage {
                       Button(choice.subdomain ? `${choice.name} (${choice.subdomain})` : choice.name)
                         .width('100%').height(38).borderRadius(10)
                         .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-                        .fontColor(this.palette.primaryInk).backgroundColor(this.palette.control)
+                        .fontColor('#FFFFFF').backgroundColor(this.palette.control)
                         .onClick((): void => { void this.connectCf(choice.id); });
                     }, (choice: CloudflareAccountChoice): string => choice.id);
                   } else {
                     Button(this.busy ? hostAdminStrings(this.strings.language).loading : hostAdminStrings(this.strings.language).sharingCloudflareConnect)
                       .width('100%').height(40).borderRadius(12)
                       .fontSize(scaledFont(14, this.store.textSizeIndex)).fontWeight(600)
-                      .fontColor(this.palette.primaryInk)
+                      .fontColor('#FFFFFF')
                       .backgroundColor(isCloudflareToken(this.cfToken.trim()) ? this.palette.control : this.palette.disabled)
                       .enabled(isCloudflareToken(this.cfToken.trim()) && !this.busy)
                       .onClick((): void => { void this.connectCf(); });
@@ -295,7 +297,7 @@ export struct HostSharingSettingsPage {
             Text(this.errorText).fontSize(scaledFont(14, this.store.textSizeIndex)).fontColor(this.palette.ink2).width('100%');
           }
         }
-        .padding({ left: 16, right: 16, top: 12, bottom: 32 })
+        .padding({ left: 16, right: 16, top: 12, bottom: 32 + this.bottomInset })
         .width('100%');
       }
       .layoutWeight(1)

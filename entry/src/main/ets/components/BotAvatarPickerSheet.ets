@@ -24,6 +24,7 @@ import { scaledFont } from '../theme/Typography';
 import { BotAvatarView } from './BotAvatarView';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 type AvatarPickerTab = 'animal' | 'monogram' | 'photo';
 
@@ -43,6 +44,7 @@ function paletteSwatchColor(pal: BotAvatarPalette): string {
 
 @Component
 export struct BotAvatarPickerSheet {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string;
   @Prop botId: string = '';
@@ -392,7 +394,7 @@ export struct BotAvatarPickerSheet {
             .onClick((): void => { void this.applyChoice(); });
           }
           .width('100%')
-          .padding({ left: 18, right: 18, bottom: 26 });
+          .padding({ left: 18, right: 18, bottom: 26 + this.bottomInset });
         }
         .scrollBar(BarState.Off)
         .constraintSize({ maxHeight: 420 });

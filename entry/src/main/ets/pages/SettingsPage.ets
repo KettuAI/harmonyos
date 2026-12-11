@@ -11,14 +11,19 @@ import type { AppStore, LanguagePreference, ThemePreference } from '../state/App
 import { ACCOUNT_STATE_KEY, accountMessage, accountSession, confirmAccountSignOut, openAccountDevices,
   refreshAccount, signInAccount } from '../state/AccountState';
 import { getAppVersionCode, getAppVersionName } from '../state/AppVersion';
-import { AccountViewState, initialAccountState } from '@kettu/kit';
+import {
+  accountDisplayName, accountHasDistinctName, AccountLimitSummary, AccountViewState,
+  computeAccountLimits, initialAccountState,
+} from '@kettu/kit';
+import { AccountAvatar, AccountLimitBar, AccountPill } from '../components/AccountParts';
+import { AccountPage } from './AccountPage';
 import { artifactCacheRoot, deviceCache, folderSize, linkIconCacheRoot, removeFolder } from '../state/DeviceCacheStore';
 import { formatBytes } from '../state/DeviceCache';
 import { relayRegions, RELAY_REGION_STATE_KEY, RelayRegionSnapshot, emptyRelaySnapshot } from '../state/RelayRegionStore';
 import { SECURITY_LOCK_STATE_KEY, SecurityLockSnapshot, emptySecuritySnapshot } from '../state/SecurityLockStore';
 import { ConnectionSettings } from './ConnectionSettings';
 import { SecuritySettings } from './SecuritySettings';
-import { SYSTEM_FONT_SCALE_KEY } from '../entryability/EntryAbility';
+import { BOTTOM_INSET_KEY, SYSTEM_FONT_SCALE_KEY } from '../entryability/EntryAbility';
 import type { ThemePalette } from '../theme/Palette';
 import { PageTitleBar } from '../components/PageTitleBar';
 import type { KettuStrings } from '../theme/Strings';
@@ -32,7 +37,7 @@ import { showAppToast } from '../components/ToastOverlay';
 import type { PlanLimitDisplayMode } from '../state/UsageLimitsModel';
 
 export type YouSubPage =
-  'none' | 'appearance' | 'language' | 'about' | 'storage' | 'help' | 'connection' | 'security' | 'input' | 'whatsNew';
+  'none' | 'account' | 'appearance' | 'language' | 'about' | 'storage' | 'help' | 'connection' | 'security' | 'input' | 'whatsNew';
 
 interface ReleaseNoteEntry {
   version: string;
@@ -42,6 +47,48 @@ interface ReleaseNoteEntry {
 }
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
+  {
+    version: '0.1.13',
+    date: '2026-12',
+    itemsEn: [
+      'Added remote file downloads, host file browser, port tunnels, and Cloud & Sync settings.',
+      'Brought Bot v3 navigation, webhook auth modes, MCP tool grants, and Bot work approvals to parity with Desktop.',
+      'Added Marketplace per-server terminal switch, host browser OAuth sign-in, smoother space switching, and hardened socket/WebSocket close handling.',
+    ],
+    itemsZh: [
+      '新增远端文件下载、宿主机文件浏览、端口隧道与云同步设置。',
+      'Bot v3 全面对齐桌面端，支持新版导航、Webhook 多种认证方式、MCP 工具授权与 Bot 工作审批。',
+      '市场新增按服务终端开关、宿主机浏览器 OAuth 登录并优化空间切换动效，同时加固了 Socket 与 WebSocket 断连处理。',
+    ],
+  },
+  {
+    version: '0.1.12',
+    date: '2026-12',
+    itemsEn: [
+      'Open the sub-session list from a session and start a child on the same computer, project and branch by sending its first message.',
+      'Subagent icons now match the desktop app. Fixed a home screen crash when the last pending request disappears.',
+      'Page backgrounds now extend behind the bottom navigation bar.',
+    ],
+    itemsZh: [
+      '从会话中打开子会话列表，发送第一条消息即可在同一台电脑、同一项目和分支上创建子会话。',
+      '子智能体图标已与桌面端对齐，修复了最后一条待处理请求消失时首页崩溃的问题。',
+      '页面背景现在延伸至底部导航栏下方。',
+    ],
+  },
+  {
+    version: '0.1.11',
+    date: '2026-12',
+    itemsEn: [
+      'Replicated the iOS You account card and dedicated Account detail view with profile info, plan badge, credit/relay usage, and account management.',
+      'Fixed Liquid Glass floating bar and capsule sizing across ProjectPage, TabTopBar, and detail views so overlays no longer block headers or push actions off-screen.',
+      'Stabilized HostsView live load updates and overflow menu interactions, separated host selection from settings gear in ComputerPicker, and improved solid button text contrast across 31 views.',
+    ],
+    itemsZh: [
+      '复刻 iOS 版「你」账号卡片与独立账号详情页，完整呈现个人资料、套餐徽章、额度/中继用量与账号管理入口。',
+      '修复项目页、顶部导航栏与详情页的液态玻璃浮层与胶囊尺寸异常，避免遮挡标题或挤出操作按钮。',
+      '优化电脑列表实时负载刷新与更多菜单交互，拆分电脑选择器中的选中行与设置齿轮点击区，并统一提升 31 个页面的实心按钮文字对比度。',
+    ],
+  },
   {
     version: '0.1.10',
     date: '2026-12',
@@ -167,6 +214,7 @@ export struct SettingsPage {
   @StorageLink(SYSTEM_FONT_SCALE_KEY) systemFontScale: number = 1;
   @StorageLink(RELAY_REGION_STATE_KEY) relaySnapshot: RelayRegionSnapshot = emptyRelaySnapshot();
   @StorageLink(SECURITY_LOCK_STATE_KEY) security: SecurityLockSnapshot = emptySecuritySnapshot();
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop palette: ThemePalette;
   @Prop isDark: boolean = false;
@@ -205,6 +253,9 @@ export struct SettingsPage {
   }
 
   private title(): string {
+    if (this.subPage === 'account') {
+      return this.strings.accountTitle;
+    }
     if (this.subPage === 'appearance') {
       return this.strings.settingsAppearance;
     }
@@ -356,7 +407,19 @@ export struct SettingsPage {
           palette: this.palette, isDark: this.isDark, textStep: this.store.textSizeIndex,
           onBack: () => this.handleBack(),
         });
-        if (this.subPage === 'connection') {
+        if (this.subPage === 'account') {
+          AccountPage({
+            store: this.store,
+            palette: this.palette,
+            isDark: this.isDark,
+            strings: this.strings,
+            onDismiss: (): void => {
+              if (this.subPage === 'account') {
+                this.subPage = 'none';
+              }
+            },
+          });
+        } else if (this.subPage === 'connection') {
           // The connection page pulls to refresh, which runs a full speed test.
           Refresh({ refreshing: $$this.refreshingConnection }) {
             Scroll() {
@@ -364,7 +427,7 @@ export struct SettingsPage {
                 this.ConnectionContent();
               }
               .width('100%')
-              .padding({ left: 16, right: 16, top: 14, bottom: 36 });
+              .padding({ left: 16, right: 16, top: 14, bottom: 36 + this.bottomInset });
             }
             .layoutWeight(1)
             .width('100%')
@@ -403,7 +466,7 @@ export struct SettingsPage {
               }
             }
             .width('100%')
-            .padding({ left: 16, right: 16, top: 14, bottom: 36 });
+            .padding({ left: 16, right: 16, top: 14, bottom: 36 + this.bottomInset });
           }
           .layoutWeight(1)
           .width('100%')
@@ -518,6 +581,35 @@ export struct SettingsPage {
       .groupCard();
     }
     .width('100%');
+
+    if (this.account.status === 'signedIn') {
+      Column() {
+        Row() {
+          Text(this.strings.accountSignOut)
+            .fontSize(scaledFont(16, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.dangerStrong)
+            .textAlign(TextAlign.Center)
+            .width('100%');
+        }
+        .width('100%')
+        .padding({ left: 14, right: 14, top: 14, bottom: 14 })
+        .stateStyles({
+          pressed: {
+            .backgroundColor(this.palette.hover)
+          },
+          normal: {
+            .backgroundColor(Color.Transparent)
+          },
+        })
+        .onClick(() => {
+          void confirmAccountSignOut(this.getUIContext(), this.isZh()).catch(() => {
+            this.toast(this.isZh() ? '无法弹出退出确认框，请重试' : 'Could not open sign-out confirmation');
+          });
+        });
+      }
+      .groupCard();
+    }
   }
 
   @Builder
@@ -1194,116 +1286,197 @@ export struct SettingsPage {
     ];
   }
 
-  @Builder
-  private SignInCard() {
-    Column({ space: 12 }) {
-      Row({ space: 12 }) {
-        Image($r('app.media.startIcon'))
-          .width(48)
-          .height(48)
-          .borderRadius(12);
-        Column({ space: 3 }) {
-          Row({ space: 8 }) {
-            Text(this.account.reading?.account.name || this.account.reading?.account.email || this.strings.youSignInTitle)
-              .fontSize(scaledFont(18, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .layoutWeight(1)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .fontColor(this.palette.ink);
-            Text(this.account.reading?.plan?.name || this.account.reading?.subscription.status || this.strings.youLocalMode)
-              .fontSize(scaledFont(11.5, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.info)
-              .backgroundColor(this.palette.infoTint)
-              .padding({ left: 7, right: 7, top: 2, bottom: 2 })
-              .borderRadius(6);
-          }
-          Text(this.account.reading?.account.email || this.strings.youSignInBody)
-            .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-            .fontColor(this.palette.ink3);
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start);
-      }
-      .width('100%');
-
-      if (this.account.reading?.usage) {
-        Text(this.accountUsage())
-          .fontSize(scaledFont(KettuType.facts.size, this.store.textSizeIndex))
-          .fontColor(this.palette.ink2)
-          .width('100%');
-      }
-      if (accountMessage(this.account, this.isZh()).length > 0) {
-        Text(accountMessage(this.account, this.isZh()))
-          .fontSize(scaledFont(KettuType.facts.size, this.store.textSizeIndex))
-          .fontColor(this.account.error.length > 0 ? this.palette.dangerStrong : this.palette.ink2)
-          .width('100%');
-      }
-      KettuButton({
-        text: this.account.status === 'signedIn' ? (this.isZh() ? '退出登录' : 'Sign out') :
-          this.account.status === 'signingIn' ? this.strings.actionCancel : this.strings.youSignInButton,
-        icon: 'user',
-        palette: this.palette,
-        textSizeIndex: this.store.textSizeIndex,
-        onTap: () => {
-          if (this.account.status === 'signedIn') {
-            void confirmAccountSignOut(this.getUIContext(), this.isZh()).catch(() => {
-              this.toast(this.isZh() ? '无法弹出退出确认框，请重试' : 'Could not open sign-out confirmation');
-            });
-          } else if (this.account.status === 'signingIn') {
-            accountSession.cancel();
-          } else {
-            void signInAccount(this.getUIContext().getHostContext(), this.isZh() ? 'zh-CN' : 'en', this.store.chosenDeviceName);
-          }
-        },
-      });
-      if (this.account.status === 'signedIn') {
-        KettuButton({
-          text: this.isZh() ? '刷新账号' : 'Refresh account',
-          buttonStyle: 'subtle', palette: this.palette, textSizeIndex: this.store.textSizeIndex,
-          enabledState: !this.account.busy,
-          onTap: () => {
-            void refreshAccount(this.isZh() ? 'zh-CN' : 'en');
-          },
-        });
-      }
-      if (this.account.error === 'storage') {
-        KettuButton({
-          text: this.isZh() ? '清除本机登录信息' : 'Clear saved sign-in',
-          buttonStyle: 'subtle', palette: this.palette, textSizeIndex: this.store.textSizeIndex,
-          onTap: () => { void accountSession.signOut(); },
-        });
-      }
-      if (this.account.error === 'device_limit' || this.account.error === 'revocation') {
-        KettuButton({
-          text: this.isZh() ? '在 kettu.sh 管理设备' : 'Manage devices on kettu.sh',
-          buttonStyle: 'subtle', palette: this.palette, textSizeIndex: this.store.textSizeIndex,
-          onTap: () => {
-            void openAccountDevices(this.getUIContext().getHostContext(), this.isZh())
-              .catch(() => this.toast(this.isZh() ? '无法打开账号网页' : 'Could not open the account page'));
-          },
-        });
-      }
-    }
-    .width('100%')
-    .padding(14)
-    .borderRadius(16)
-    .backgroundColor(this.palette.card)
-    .border({ width: 0.5, color: this.palette.line });
+  private accountLimits(): AccountLimitSummary | null {
+    return computeAccountLimits(this.account.reading?.plan, this.account.reading?.usage, this.isZh());
   }
 
-  private accountUsage(): string {
-    const usage = this.account.reading?.usage;
-    const plan = this.account.reading?.plan;
-    if (!usage) {
-      return '';
+  @Builder
+  private SignInCard() {
+    if (this.account.status === 'signedIn' && this.account.reading !== null) {
+      Column({ space: 14 }) {
+        Row({ space: 12 }) {
+          AccountAvatar({
+            name: accountDisplayName(this.account.reading.account),
+            url: this.account.reading.account.avatarUrl ?? '',
+            avatarSize: 56,
+          });
+          Column({ space: 2 }) {
+            Row({ space: 8 }) {
+              Text(accountDisplayName(this.account.reading.account))
+                .fontSize(scaledFont(18, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Bold)
+                .fontColor(this.palette.ink)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .constraintSize({ maxWidth: this.account.reading.plan ? '72%' : '100%' });
+              if (this.account.reading.plan !== null && this.account.reading.plan !== undefined) {
+                AccountPill({
+                  label: this.account.reading.plan.name,
+                  palette: this.palette,
+                  textSizeIndex: this.store.textSizeIndex,
+                });
+              }
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center);
+
+            if (accountHasDistinctName(this.account.reading.account)) {
+              Text(this.account.reading.account.email)
+                .fontSize(scaledFont(14, this.store.textSizeIndex))
+                .fontColor(this.palette.ink3)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis });
+            }
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start);
+
+          KettuIcon({ icon: 'chevron-right', iconSize: 16, tint: this.palette.faint });
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center);
+
+        if (this.accountLimits() !== null) {
+          Row({ space: 16 }) {
+            Column() {
+              AccountLimitBar({
+                title: this.strings.accountDevicesLimit,
+                value: this.accountLimits()!.devicesCount,
+                fraction: this.accountLimits()!.devicesFraction,
+                tone: this.accountLimits()!.devicesTone,
+                large: false,
+                palette: this.palette,
+                textSizeIndex: this.store.textSizeIndex,
+              });
+            }
+            .layoutWeight(1);
+
+            Column() {
+              AccountLimitBar({
+                title: this.strings.accountCloudStorageLimit,
+                value: this.accountLimits()!.storageText,
+                fraction: this.accountLimits()!.storageFraction,
+                tone: this.accountLimits()!.storageTone,
+                large: false,
+                palette: this.palette,
+                textSizeIndex: this.store.textSizeIndex,
+              });
+            }
+            .layoutWeight(1);
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Top);
+        }
+
+        if (this.account.error.length > 0 && accountMessage(this.account, this.isZh()).length > 0) {
+          Text(accountMessage(this.account, this.isZh()))
+            .fontSize(scaledFont(KettuType.facts.size, this.store.textSizeIndex))
+            .fontColor(this.palette.dangerStrong)
+            .width('100%');
+        }
+        if (this.account.error === 'storage') {
+          KettuButton({
+            text: this.isZh() ? '清除本机登录信息' : 'Clear saved sign-in',
+            buttonStyle: 'subtle', palette: this.palette, textSizeIndex: this.store.textSizeIndex,
+            onTap: () => { void accountSession.signOut(); },
+          });
+        }
+      }
+      .width('100%')
+      .padding(14)
+      .borderRadius(16)
+      .backgroundColor(this.palette.card)
+      .border({ width: 0.5, color: this.palette.line })
+      .stateStyles({
+        pressed: {
+          .backgroundColor(this.palette.hover)
+        },
+        normal: {
+          .backgroundColor(this.palette.card)
+        },
+      })
+      .onClick(() => {
+        this.subPage = 'account';
+      });
+    } else {
+      Column({ space: 12 }) {
+        Row({ space: 12 }) {
+          Image($r('app.media.startIcon'))
+            .width(52)
+            .height(52)
+            .borderRadius(13);
+          Column({ space: 2 }) {
+            Text(this.strings.youSignInTitle)
+              .fontSize(scaledFont(18, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.ink)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
+            Text(this.strings.youSignInBody)
+              .fontSize(scaledFont(14, this.store.textSizeIndex))
+              .lineHeight(scaledFont(19.5, this.store.textSizeIndex))
+              .fontColor(this.palette.ink3);
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start);
+
+          KettuIcon({ icon: 'chevron-right', iconSize: 16, tint: this.palette.faint });
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center);
+
+        if (accountMessage(this.account, this.isZh()).length > 0) {
+          Text(accountMessage(this.account, this.isZh()))
+            .fontSize(scaledFont(KettuType.facts.size, this.store.textSizeIndex))
+            .fontColor(this.account.error.length > 0 ? this.palette.dangerStrong : this.palette.ink2)
+            .width('100%');
+        }
+        if (this.account.status === 'signingIn') {
+          KettuButton({
+            text: this.strings.actionCancel,
+            buttonStyle: 'subtle', palette: this.palette, textSizeIndex: this.store.textSizeIndex,
+            onTap: () => {
+              accountSession.cancel();
+            },
+          });
+        }
+        if (this.account.error === 'storage') {
+          KettuButton({
+            text: this.isZh() ? '清除本机登录信息' : 'Clear saved sign-in',
+            buttonStyle: 'subtle', palette: this.palette, textSizeIndex: this.store.textSizeIndex,
+            onTap: () => { void accountSession.signOut(); },
+          });
+        }
+        if (this.account.error === 'device_limit' || this.account.error === 'revocation') {
+          KettuButton({
+            text: this.isZh() ? '在 kettu.sh 管理设备' : 'Manage devices on kettu.sh',
+            buttonStyle: 'subtle', palette: this.palette, textSizeIndex: this.store.textSizeIndex,
+            onTap: () => {
+              void openAccountDevices(this.getUIContext().getHostContext(), this.isZh())
+                .catch(() => this.toast(this.isZh() ? '无法打开账号网页' : 'Could not open the account page'));
+            },
+          });
+        }
+      }
+      .width('100%')
+      .padding(14)
+      .borderRadius(16)
+      .backgroundColor(this.palette.card)
+      .border({ width: 0.5, color: this.palette.line })
+      .stateStyles({
+        pressed: {
+          .backgroundColor(this.palette.hover)
+        },
+        normal: {
+          .backgroundColor(this.palette.card)
+        },
+      })
+      .onClick(() => {
+        if (this.account.status !== 'signingIn') {
+          void signInAccount(this.getUIContext().getHostContext(), this.isZh() ? 'zh-CN' : 'en', this.store.chosenDeviceName);
+        }
+      });
     }
-    const devices = plan ? `${usage.devices} / ${plan.maxDevices}` : `${usage.devices}`;
-    const storage = (usage.storageBytes / (1024 * 1024)).toFixed(1);
-    const limit = plan ? ` / ${(plan.storageBytes / (1024 * 1024)).toFixed(1)}` : '';
-    return this.isZh() ? `设备 ${devices} · 存储 ${storage}${limit} MiB` :
-      `Devices ${devices} · Storage ${storage}${limit} MiB`;
   }
 
   // GitHub star card with a soft fox-orange radial glow, as YouGitHubStarCard.

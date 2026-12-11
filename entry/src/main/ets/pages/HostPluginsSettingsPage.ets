@@ -23,9 +23,11 @@ import { KettuIcon } from '../components/KettuIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { showAppToast } from '../components/ToastOverlay';
 import { TurnDots } from '../components/TurnDots';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 @Component
 export struct HostPluginsSettingsPage {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string = '';
   @Prop palette: ThemePalette;
@@ -125,7 +127,7 @@ export struct HostPluginsSettingsPage {
                   .height(28).padding({ left: 10, right: 10 }).borderRadius(14)
                   .fontSize(scaledFont(12, this.store.textSizeIndex))
                   .fontColor((plugin.values[setting.key]?.textValue ?? setting.defaultText) === opt.value
-                    ? this.palette.primaryInk : this.palette.ink2)
+                    ? '#FFFFFF' : this.palette.ink2)
                   .backgroundColor((plugin.values[setting.key]?.textValue ?? setting.defaultText) === opt.value
                     ? this.palette.control : this.palette.subtle)
                   .onClick((): void => {
@@ -159,7 +161,7 @@ export struct HostPluginsSettingsPage {
             Button(hostAdminStrings(this.strings.language).save)
               .height(36).padding({ left: 10, right: 10 }).borderRadius(10)
               .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-              .fontColor(this.palette.primaryInk).backgroundColor(this.palette.control)
+              .fontColor('#FFFFFF').backgroundColor(this.palette.control)
               .onClick((): void => {
                 const v = (this.secretDrafts[this.draftKey(plugin.id, setting.key)] ?? '').trim();
                 if (v.length === 0) return;
@@ -187,7 +189,7 @@ export struct HostPluginsSettingsPage {
             Button(hostAdminStrings(this.strings.language).save)
               .height(36).padding({ left: 10, right: 10 }).borderRadius(10)
               .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-              .fontColor(this.palette.primaryInk).backgroundColor(this.palette.control)
+              .fontColor('#FFFFFF').backgroundColor(this.palette.control)
               .onClick((): void => {
                 const v = this.textDrafts[this.draftKey(plugin.id, setting.key)] ??
                   plugin.values[setting.key]?.textValue ?? '';
@@ -273,7 +275,7 @@ export struct HostPluginsSettingsPage {
                       Button(hostAdminStrings(this.strings.language).pluginsApplyUpdate)
                         .height(32).padding({ left: 12, right: 12 }).borderRadius(12)
                         .fontSize(scaledFont(12.5, this.store.textSizeIndex)).fontWeight(600)
-                        .fontColor(this.palette.primaryInk).backgroundColor(this.palette.control)
+                        .fontColor('#FFFFFF').backgroundColor(this.palette.control)
                         .onClick((): void => { void this.store.applyHostPluginUpdate(this.hostId, plugin.id); });
                       Button(hostAdminStrings(this.strings.language).pluginsDeclineUpdate)
                         .height(32).padding({ left: 12, right: 12 }).borderRadius(12)
@@ -330,7 +332,7 @@ export struct HostPluginsSettingsPage {
                       Button(hostAdminStrings(this.strings.language).pluginsUninstall)
                         .height(34).padding({ left: 10, right: 10 }).borderRadius(10)
                         .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                        .fontColor(this.palette.primaryInk).backgroundColor(this.palette.dangerStrong)
+                        .fontColor('#FFFFFF').backgroundColor(this.palette.dangerStrong)
                         .onClick((): void => {
                           this.confirmUninstallId = '';
                           void this.store.uninstallHostPlugin(this.hostId, plugin.id);
@@ -350,7 +352,7 @@ export struct HostPluginsSettingsPage {
             }, (plugin: InstalledKettuPlugin): string => `${plugin.id}:${plugin.enabled}:${plugin.held?.revision ?? ''}:${plugin.secretsSet.length}`);
           }
         }
-        .padding({ left: 16, right: 16, top: 12, bottom: 32 })
+        .padding({ left: 16, right: 16, top: 12, bottom: 32 + this.bottomInset })
         .width('100%');
       }
       .layoutWeight(1)

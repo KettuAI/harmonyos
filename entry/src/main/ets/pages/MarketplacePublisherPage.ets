@@ -29,6 +29,7 @@ import {
 import { DARK_PALETTE, ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 function copyPublisherUrl(text: string): void {
   try {
@@ -41,6 +42,7 @@ function copyPublisherUrl(text: string): void {
 
 @Component
 export struct MarketplacePublisherPage {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string = '';
   @Prop publisherHandle: string = '';
@@ -278,7 +280,7 @@ export struct MarketplacePublisherPage {
           }
         }
         .width('100%')
-        .padding({ left: 16, right: 16, top: 4, bottom: 32 });
+        .padding({ left: 16, right: 16, top: 4, bottom: 32 + this.bottomInset });
       }
       .layoutWeight(1)
       .scrollBar(BarState.Off);

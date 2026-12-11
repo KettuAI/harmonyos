@@ -36,11 +36,13 @@ import {
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 type ResourcePickerTab = 'local' | 'ssh';
 
 @Component
 export struct BotAddResourceSheet {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string;
   @Prop existingGrants: BotGrant[] = [];
@@ -557,7 +559,7 @@ export struct BotAddResourceSheet {
             .onClick((): void => this.commitSelection());
         }
         .width('100%')
-        .padding({ left: 16, right: 16, bottom: 26 });
+        .padding({ left: 16, right: 16, bottom: 26 + this.bottomInset });
       }
       .width('100%')
       .backgroundColor(this.palette.card)

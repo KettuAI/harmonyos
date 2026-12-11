@@ -50,6 +50,7 @@ import { mcpStrings, McpStrings } from '../theme/McpStrings';
 import { DARK_PALETTE, ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 type InspectorTab = 'overview' | 'tools' | 'calls' | 'logs' | 'settings';
 type ToolFilter = 'all' | 'on' | 'off' | 'held';
@@ -102,6 +103,7 @@ function cloneServer(s: McpLibraryServer): McpLibraryServer {
 
 @Component
 export struct McpServerPage {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string = '';
   @Prop serverId: string = '';
@@ -1940,7 +1942,7 @@ export struct McpServerPage {
             }
           }
           .width('100%')
-          .padding({ left: 16, right: 16, top: 4, bottom: 32 });
+          .padding({ left: 16, right: 16, top: 4, bottom: 32 + this.bottomInset });
         }
         .width('100%')
         .layoutWeight(1)

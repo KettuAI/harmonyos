@@ -206,6 +206,9 @@ export struct SessionHeader {
               .onBlur((): void => this.onFinishRename());
           } else {
             Row({ space: 5 }) {
+              if (this.isSubAgent) {
+                KettuIcon({ icon: 'subagent', iconSize: 16, tint: this.palette.ink2 });
+              }
               Text(this.resolvedTitle())
                 .fontSize(scaledFont(15.5, this.textSizeIndex))
                 .fontWeight(FontWeight.Medium)

@@ -89,7 +89,7 @@ export struct HostDiagnosticsBanners {
             .padding({ left: 12, right: 12 })
             .fontSize(scaledFont(12.5, this.textSizeIndex))
             .fontWeight(600)
-            .fontColor(this.palette.primaryInk)
+            .fontColor('#FFFFFF')
             .backgroundColor(this.palette.fox)
             .borderRadius(16)
             .enabled(!this.stopping)
@@ -341,7 +341,7 @@ export struct HostDiagnosticsSection {
                   .onClick((): void => { this.confirmDeleteVerbose = false; });
                 Button(hostAdminStrings(this.language).deleteRecords)
                   .height(32).fontSize(scaledFont(13, this.textSizeIndex))
-                  .fontColor(this.palette.primaryInk).backgroundColor(this.palette.dangerStrong).borderRadius(10)
+                  .fontColor('#FFFFFF').backgroundColor(this.palette.dangerStrong).borderRadius(10)
                   .onClick((): void => { void this.deleteVerbose(); });
               }
             }
@@ -429,7 +429,7 @@ export struct HostDiagnosticsSection {
                     .onClick((): void => { this.confirmRestartNormally = false; });
                   Button(hostAdminStrings(this.language).restartNormally)
                     .height(32).fontSize(scaledFont(13, this.textSizeIndex))
-                    .fontColor(this.palette.primaryInk).backgroundColor(this.palette.control).borderRadius(10)
+                    .fontColor('#FFFFFF').backgroundColor(this.palette.control).borderRadius(10)
                     .onClick((): void => { void this.restartNormally(); });
                 }
               }
@@ -440,7 +440,7 @@ export struct HostDiagnosticsSection {
                 .height(34)
                 .fontSize(scaledFont(13.5, this.textSizeIndex))
                 .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.primaryInk)
+                .fontColor('#FFFFFF')
                 .backgroundColor(this.palette.control)
                 .borderRadius(10)
                 .enabled(!this.busy)

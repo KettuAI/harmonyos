@@ -27,6 +27,7 @@ import { HostMarkTile, platformDisplayName } from '../components/HostIcon';
 import { KettuIcon } from '../components/KettuIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { TurnDots } from '../components/TurnDots';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 function friendlyDeviceOs(platform: string, kind: string): string {
   const clean = platformDisplayName(platform);
@@ -57,6 +58,7 @@ function isPolicyReadOnlyError(error: Object): boolean {
 
 @Component
 export struct RemoteAccessPage {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string = '';
   @Prop palette: ThemePalette;
@@ -920,7 +922,7 @@ export struct RemoteAccessPage {
             .width('100%');
           }
           .width('100%')
-          .padding({ left: 16, right: 16, top: 14, bottom: 36 });
+          .padding({ left: 16, right: 16, top: 14, bottom: 36 + this.bottomInset });
         }
         .layoutWeight(1)
         .width('100%')

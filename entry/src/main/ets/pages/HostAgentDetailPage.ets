@@ -26,9 +26,11 @@ import { KettuIcon } from '../components/KettuIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { showAppToast } from '../components/ToastOverlay';
 import { TurnDots } from '../components/TurnDots';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 @Component
 export struct HostAgentDetailPage {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string = '';
   @Prop agentId: string = '';
@@ -388,7 +390,7 @@ export struct HostAgentDetailPage {
               Button(this.busy ? hostAdminStrings(this.strings.language).loading : hostAdminStrings(this.strings.language).save)
                 .width('100%').height(40).borderRadius(12)
                 .fontSize(scaledFont(14, this.store.textSizeIndex)).fontWeight(600)
-                .fontColor(this.palette.primaryInk).backgroundColor(this.palette.control)
+                .fontColor('#FFFFFF').backgroundColor(this.palette.control)
                 .enabled(this.online() && !this.busy)
                 .onClick((): void => { void this.saveMeta(); });
             }
@@ -491,7 +493,7 @@ export struct HostAgentDetailPage {
                   Button(hostAdminStrings(this.strings.language).agentSetApiKey)
                     .height(32).padding({ left: 10, right: 10 }).borderRadius(12)
                     .fontSize(scaledFont(12.5, this.store.textSizeIndex)).fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.primaryInk).backgroundColor(this.palette.control)
+                    .fontColor('#FFFFFF').backgroundColor(this.palette.control)
                     .onClick((): void => {
                       this.keyTargetProviderId = '';
                       this.keyTargetTitle = `${this.agent()!.name} · ${hostAdminStrings(this.strings.language).agentApiKeySection}`;
@@ -587,7 +589,7 @@ export struct HostAgentDetailPage {
                         Button(`${pct}%`)
                           .height(28).padding({ left: 9, right: 9 }).borderRadius(14)
                           .fontSize(scaledFont(12, this.store.textSizeIndex))
-                          .fontColor(this.claudeSettings?.autoCompactPercent === pct ? this.palette.primaryInk : this.palette.ink2)
+                          .fontColor(this.claudeSettings?.autoCompactPercent === pct ? '#FFFFFF' : this.palette.ink2)
                           .backgroundColor(this.claudeSettings?.autoCompactPercent === pct ? this.palette.control : this.palette.subtle)
                           .onClick((): void => {
                             void this.store.setHostAutoCompact(this.hostId, true, this.agentId, pct);
@@ -620,14 +622,14 @@ export struct HostAgentDetailPage {
                 Button(hostAdminStrings(this.strings.language).agentInstallAction)
                   .width('100%').height(42).borderRadius(12)
                   .fontSize(scaledFont(14.5, this.store.textSizeIndex)).fontWeight(600)
-                  .fontColor(this.palette.primaryInk).backgroundColor(this.palette.control)
+                  .fontColor('#FFFFFF').backgroundColor(this.palette.control)
                   .onClick((): void => { void this.store.installHostAgentMethod(this.hostId, this.agentId); });
               } else if (this.agent()!.updateAvailable) {
                 Row({ space: 8 }) {
                   Button(hostAdminStrings(this.strings.language).agentUpdateAction)
                     .height(40).borderRadius(12).layoutWeight(1)
                     .fontSize(scaledFont(14, this.store.textSizeIndex)).fontWeight(600)
-                    .fontColor(this.palette.primaryInk).backgroundColor(this.palette.control)
+                    .fontColor('#FFFFFF').backgroundColor(this.palette.control)
                     .onClick((): void => { void this.store.updateHostAgent(this.hostId, this.agentId); });
                   if (this.agent()!.latestVersion !== undefined) {
                     Button(hostAdminStrings(this.strings.language).agentSkipUpdate)
@@ -648,7 +650,7 @@ export struct HostAgentDetailPage {
                       .onClick((): void => { this.confirmRemove = false; });
                     Button(this.agent()!.custom ? hostAdminStrings(this.strings.language).remove : hostAdminStrings(this.strings.language).agentUninstallAction)
                       .height(38).borderRadius(10).layoutWeight(1)
-                      .fontColor(this.palette.primaryInk).backgroundColor(this.palette.dangerStrong)
+                      .fontColor('#FFFFFF').backgroundColor(this.palette.dangerStrong)
                       .onClick((): void => {
                         if (this.agent()!.custom) {
                           void this.store.removeHostCustomAgent(this.hostId, this.agentId).then((): void => this.onBack());
@@ -672,7 +674,7 @@ export struct HostAgentDetailPage {
             .width('100%');
           }
         }
-        .padding({ left: 16, right: 16, top: 12, bottom: 32 })
+        .padding({ left: 16, right: 16, top: 12, bottom: 32 + this.bottomInset })
         .width('100%');
       }
       .layoutWeight(1)

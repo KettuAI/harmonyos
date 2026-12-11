@@ -308,7 +308,7 @@ export struct ScheduleEditor {
                       Text(weekdaySingleLabel(day, this.lang))
                         .fontSize(13)
                         .fontWeight(600)
-                        .fontColor(this.weekDays.includes(day) ? this.palette.primaryInk : this.palette.ink2);
+                        .fontColor(this.weekDays.includes(day) ? '#FFFFFF' : this.palette.ink2);
                     }
                     .height(36)
                     .layoutWeight(1)
@@ -394,7 +394,7 @@ export struct ScheduleEditor {
                 Text(this.unitLabel(u as IntervalUnit))
                   .fontSize(13)
                   .fontWeight(this.everyUnit === u ? 600 : 500)
-                  .fontColor(this.everyUnit === u ? this.palette.primaryInk : this.palette.ink2)
+                  .fontColor(this.everyUnit === u ? '#FFFFFF' : this.palette.ink2)
                   .textAlign(TextAlign.Center)
                   .padding({ top: 7, bottom: 7 })
                   .borderRadius(9)

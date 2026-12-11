@@ -39,6 +39,7 @@ import { BotQuickDispatchSheet } from '../components/BotQuickDispatchSheet';
 import { BotPausedCallsSheet } from '../components/BotV2Parts';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 let botHubScreenSeq: number = 0;
 
@@ -52,6 +53,7 @@ export struct BotPage {
   @Prop showBackButton: boolean = true;
   @Prop isDark: boolean = false;
   @Prop topInset: number = 0;
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
 
   onBack: () => void = () => {};
   onOpenChat: (hostId: string, botId: string, chatId: string, draftQuote?: string) => void = () => {};
@@ -1226,7 +1228,7 @@ export struct BotPage {
 
             // Bottom spacing for floating bottom bar
             ListItem() {
-              Column().height(86);
+              Column().height(86 + this.bottomInset);
             }
           }
           .layoutWeight(1)
@@ -1293,7 +1295,7 @@ export struct BotPage {
           .onClick((): void => { void this.startNewChat(); });
         }
         .width('100%')
-        .padding({ left: 14, right: 14, bottom: 16 });
+        .padding({ left: 14, right: 14, bottom: 16 + this.bottomInset });
       }
 
       if (this.pausedCallsOpen && this.liveBot() !== undefined) {

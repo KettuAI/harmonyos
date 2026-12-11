@@ -114,21 +114,16 @@ export struct TaskDock {
 
   build() {
     if (this.current() !== undefined) {
-      Stack({ alignContent: Alignment.Center }) {
-        Column()
-          .width('100%')
-          .height('100%')
-          .borderRadius(18)
-          .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
-            policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-            colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-            inactiveColor: this.palette.card,
-          });
-
+      Column() {
         this.DockContent(this.current()!);
       }
       .width('100%')
       .borderRadius(18)
+      .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
+        policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+        colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+        inactiveColor: this.palette.card,
+      })
       .border({ width: 0.75, color: this.isDark ? '#30FFFFFF' : this.palette.attRing })
       .shadow({ radius: 14, color: this.isDark ? '#44000000' : '#1A000000', offsetY: 4 })
       .clip(true);
@@ -246,14 +241,14 @@ export struct TaskDock {
           Button({ type: ButtonType.Normal }) {
             Row({ space: 6 }) {
               if (this.busy) {
-                TurnDots({ phase: 'chase', color: this.palette.primaryInk, dotGridSize: 12 });
+                TurnDots({ phase: 'chase', color: '#FFFFFF', dotGridSize: 12 });
               } else {
-                KettuIcon({ icon: 'check', iconSize: 14, tint: this.palette.primaryInk });
+                KettuIcon({ icon: 'check', iconSize: 14, tint: '#FFFFFF' });
               }
               Text(workflowCopy(this.lang).reviewApprove)
                 .fontSize(13.5)
                 .fontWeight(600)
-                .fontColor(this.palette.primaryInk);
+                .fontColor('#FFFFFF');
             }
           }
           .height(38)
@@ -296,7 +291,7 @@ export struct TaskDock {
                   Text(oc.name)
                     .fontSize(13.5)
                     .fontWeight(idx === 0 ? 600 : 500)
-                    .fontColor(idx === 0 ? this.palette.primaryInk : this.palette.ink);
+                    .fontColor(idx === 0 ? '#FFFFFF' : this.palette.ink);
                 }
                 .height(36)
                 .padding({ left: 14, right: 14 })
@@ -319,7 +314,7 @@ export struct TaskDock {
             Text(workflowCopy(this.lang).personRespond)
               .fontSize(13.5)
               .fontWeight(600)
-              .fontColor(this.palette.primaryInk);
+              .fontColor('#FFFFFF');
           }
           .height(38)
           .width('100%')
@@ -338,11 +333,11 @@ export struct TaskDock {
           .fontColor(this.palette.ink2);
         Button({ type: ButtonType.Normal }) {
           Row({ space: 6 }) {
-            KettuIcon({ icon: 'arrow-right', iconSize: 14, tint: this.palette.primaryInk });
+            KettuIcon({ icon: 'arrow-right', iconSize: 14, tint: '#FFFFFF' });
             Text(workflowCopy(this.lang).askingOpenSession)
               .fontSize(13.5)
               .fontWeight(600)
-              .fontColor(this.palette.primaryInk);
+              .fontColor('#FFFFFF');
           }
         }
         .height(38)
@@ -374,11 +369,11 @@ export struct TaskDock {
 
         Button({ type: ButtonType.Normal }) {
           Row({ space: 6 }) {
-            KettuIcon({ icon: 'refresh', iconSize: 14, tint: this.palette.primaryInk });
+            KettuIcon({ icon: 'refresh', iconSize: 14, tint: '#FFFFFF' });
             Text(workflowCopy(this.lang).blockedRetry)
               .fontSize(13.5)
               .fontWeight(600)
-              .fontColor(this.palette.primaryInk);
+              .fontColor('#FFFFFF');
           }
         }
         .height(38)
@@ -415,7 +410,7 @@ export struct TaskDock {
             Text(workflowCopy(this.lang).stuckRetry)
               .fontSize(13.5)
               .fontWeight(600)
-              .fontColor(this.palette.primaryInk);
+              .fontColor('#FFFFFF');
           }
           .height(38)
           .layoutWeight(1.3)
@@ -437,7 +432,7 @@ export struct TaskDock {
           Text(workflowCopy(this.lang).endMergeOpen)
             .fontSize(13.5)
             .fontWeight(600)
-            .fontColor(this.palette.primaryInk);
+            .fontColor('#FFFFFF');
         }
         .height(38)
         .width('100%')

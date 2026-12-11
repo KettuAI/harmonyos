@@ -94,6 +94,8 @@ import { McpServerPage } from './McpServerPage';
 import { HostsView } from './HostsView';
 import { NewBotPage } from './NewBotPage';
 import { NewRoutinePage } from './NewRoutinePage';
+import { SubSessionsPage } from '../components/SubagentViews';
+import { NewSubSessionPage } from './NewSubSessionPage';
 import { NewSessionPage } from './NewSessionPage';
 import { OverviewDetailPage } from './OverviewDetailPage';
 import { OverviewPage } from './OverviewPage';
@@ -117,6 +119,8 @@ type NavRouteKind =
   | 'project'
   | 'noProject'
   | 'session'
+  | 'subSessions'
+  | 'newSubSession'
   | 'bots_list'
   | 'bot'
   | 'bot_hub'
@@ -264,10 +268,6 @@ struct Index {
     return this.navStack[this.navStack.length - 1];
   }
 
-  private isPhoneShell(): boolean {
-    return !this.isSplitLayout() && this.navStack.length === 0 && !this.store.showsOnboarding;
-  }
-
   private nextRouteId(): number {
     return this.routeSeq++;
   }
@@ -297,7 +297,7 @@ struct Index {
     const revealed = nextStack.length > 0 ? nextStack[nextStack.length - 1] : undefined;
 
     if (popped.kind === 'session') {
-      if (revealed !== undefined && revealed.kind === 'session' && revealed.sessionId !== undefined) {
+      if (revealed !== undefined && (revealed.kind === 'session' || revealed.kind === 'subSessions') && revealed.sessionId !== undefined) {
         void this.store.openSession(revealed.sessionId);
       } else if (revealed !== undefined && revealed.kind === 'bot_chat' &&
         revealed.hostId !== undefined && revealed.botId !== undefined) {
@@ -658,10 +658,14 @@ struct Index {
     this.openBot(hostId, botId);
   }
 
+  private openSubSessionPage(sessionId: string, kind: 'subSessions' | 'newSubSession'): void {
+    this.pushRoute({ id: this.nextRouteId(), kind, sessionId });
+  }
+
   private openSessionInStack(fullSessionId: string, entryId: string = ''): void {
     if (fullSessionId.length === 0) return;
     void this.store.openSession(fullSessionId);
-    if (!this.isSplitLayout()) {
+    if (!this.isSplitLayout() || this.topRoute()?.kind === 'subSessions') {
       this.pushRoute({ id: this.nextRouteId(), kind: 'session', sessionId: fullSessionId, entryId });
     }
   }
@@ -824,18 +828,20 @@ struct Index {
 
   // Room the tab pages keep clear below their last row for the floating dock.
   private dockSpace(): number {
-    return DOCK_HEIGHT + (this.isPhoneShell() ? this.bottomInset : 0) + 28;
+    return DOCK_HEIGHT + this.bottomInset + 28;
   }
 
   private requestBarBottomMargin(): number {
-    return DOCK_HEIGHT + (this.isPhoneShell() ? this.bottomInset : 0) + 20;
+    return DOCK_HEIGHT + this.bottomInset + 20;
   }
 
   private toastBottomOffset(): number {
     const top = this.topRoute();
-    if (top?.kind === 'session' || top?.kind === 'bot' || top?.kind === 'bot_chat' || top?.kind === 'bot_hub') return 116;
-    if (top === undefined) return 90 + this.store.requestBarHeight;
-    return 90;
+    if (top?.kind === 'session' || top?.kind === 'bot' || top?.kind === 'bot_chat' || top?.kind === 'bot_hub') {
+      return 116 + this.bottomInset;
+    }
+    if (top === undefined) return 90 + this.store.requestBarHeight + this.bottomInset;
+    return 90 + this.bottomInset;
   }
 
   private accountInitial(): string {
@@ -1000,6 +1006,24 @@ struct Index {
         palette: this.palette(),
         strings: this.strings(),
         onBack: (): void => { this.popRoute(); },
+      });
+    } else if (route.kind === 'subSessions') {
+      SubSessionsPage({
+        store: this.store, sessionId: route.sessionId!, palette: this.palette(),
+        strings: this.strings(), isDark: this.isDark(),
+        onBack: (): void => { this.popRoute(); },
+        onCreate: (): void => this.openSubSessionPage(route.sessionId!, 'newSubSession'),
+        onSelectSession: (id: string): void => this.openSessionInStack(id),
+      });
+    } else if (route.kind === 'newSubSession') {
+      NewSubSessionPage({
+        store: this.store, parentId: route.sessionId!, palette: this.palette(),
+        strings: this.strings(), isDark: this.isDark(), topInset: this.topInset,
+        onBack: (): void => { this.popRoute(); },
+        onCreated: (id: string): void => {
+          this.popRoute();
+          this.openSessionInStack(id);
+        },
       });
     } else if (route.kind === 'create') {
       NewSessionPage({
@@ -1530,6 +1554,7 @@ struct Index {
       });
     } else if (route.kind === 'session' && this.store.activeSessionId !== null) {
       SessionDetailPage({
+        onSubSessions: (id: string, page: 'subSessions' | 'newSubSession'): void => this.openSubSessionPage(id, page),
         store: this.store,
         sessionId: this.store.activeSessionId,
         searchEntryId: route.entryId ?? '',
@@ -1610,6 +1635,7 @@ struct Index {
                 });
               } else if (this.store.activeSessionId !== null) {
                 SessionDetailPage({
+                  onSubSessions: (id: string, page: 'subSessions' | 'newSubSession'): void => this.openSubSessionPage(id, page),
                   store: this.store,
                   sessionId: this.store.activeSessionId,
                   searchEntryId: this.topRoute()?.entryId ?? '',
@@ -1702,7 +1728,7 @@ struct Index {
               store: this.store,
               palette: this.palette(),
               strings: this.strings(),
-              bottomInset: this.store.showsOnboarding ? this.bottomInset : 0,
+              bottomInset: this.bottomInset,
             });
           }
           .width('100%')
@@ -1723,7 +1749,7 @@ struct Index {
       }
       .width('100%')
       .height('100%')
-      .padding(this.store.showsOnboarding ? 0 : { top: this.topInset, bottom: this.isPhoneShell() ? 0 : this.bottomInset })
+      .padding(this.store.showsOnboarding ? 0 : { top: this.topInset })
       .backgroundColor(this.palette().app)
       .onAreaChange((_oldArea, newArea) => {
         if (typeof newArea.width === 'number') {
@@ -1893,7 +1919,7 @@ struct Index {
           .barOverlap(true)
           .barHeight(DOCK_HEIGHT)
           .barFloatingStyle({
-            barBottomMargin: (this.isPhoneShell() ? this.bottomInset : 0) + 12,
+            barBottomMargin: this.bottomInset + 12,
             gradientMask: { maskColor: this.palette().app },
             systemMaterialEffect: GLASS_MATERIAL,
             miniBar: {

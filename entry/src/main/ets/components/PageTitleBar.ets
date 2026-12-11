@@ -13,6 +13,7 @@ export const GLASS_MATERIAL: SystemMaterialParams = {
 @Component
 export struct PageTitleBar {
   @Prop title: string;
+  @Prop subtitle: string = '';
   @Prop backLabel: string;
   @Prop palette: ThemePalette;
   @Prop isDark: boolean;
@@ -41,13 +42,22 @@ export struct PageTitleBar {
             style: { systemMaterialEffect: GLASS_MATERIAL },
           });
         // Keep the app's text-size preference and leave both native buttons reachable.
-        Text(this.title)
-          .fontSize(scaledFont(17, this.textStep))
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.ink)
-          .textAlign(TextAlign.Center)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Column() {
+          Text(this.title)
+            .fontSize(scaledFont(17, this.textStep))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink)
+            .textAlign(TextAlign.Center)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis });
+          if (this.subtitle.length > 0) {
+            Text(this.subtitle)
+              .fontSize(scaledFont(12, this.textStep))
+              .fontColor(this.palette.ink3)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
+          }
+        }
           .margin({ left: 64, right: 64 })
           .hitTestBehavior(HitTestMode.None);
       }

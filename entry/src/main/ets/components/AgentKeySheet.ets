@@ -89,7 +89,7 @@ export struct AgentKeySheet {
         .borderRadius(14)
         .fontSize(scaledFont(15, this.textSizeIndex))
         .fontWeight(600)
-        .fontColor(this.palette.primaryInk)
+        .fontColor('#FFFFFF')
         .backgroundColor(this.draft.trim().length > 0 ? this.palette.control : this.palette.disabled)
         .enabled(this.draft.trim().length > 0 && !this.saving)
         .onClick((): void => { void this.submit(); });
@@ -265,7 +265,7 @@ export struct AddCustomAgentSheet {
       Button(this.saving ? hostAdminStrings(this.language).loading : hostAdminStrings(this.language).add)
         .width('100%').height(44).borderRadius(14)
         .fontSize(scaledFont(15, this.textSizeIndex)).fontWeight(600)
-        .fontColor(this.palette.primaryInk)
+        .fontColor('#FFFFFF')
         .backgroundColor(this.name.trim().length > 0 && this.command.trim().length > 0 ? this.palette.control : this.palette.disabled)
         .enabled(this.name.trim().length > 0 && this.command.trim().length > 0 && !this.saving)
         .onClick((): void => { void this.submit(); });

@@ -13,6 +13,7 @@ import { scaledFont } from '../theme/Typography';
 import { agentMarkMedia } from './AgentMark';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 function formatCacheRemaining(expiresAtMs: number | undefined, lang: AppLanguage): string {
   if (expiresAtMs === undefined || expiresAtMs <= Date.now()) return '';
@@ -34,6 +35,7 @@ function formatImportDate(item: ImportableSession, lang: AppLanguage): string {
 
 @Component
 export struct ImportSessionsSheet {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string = '';
   @Prop projectPath: string = '';
@@ -462,7 +464,7 @@ export struct ImportSessionsSheet {
             .onClick((): void => { void this.runImport(); });
           }
           .width('100%')
-          .padding({ left: 16, right: 16, top: 10, bottom: 24 })
+          .padding({ left: 16, right: 16, top: 10, bottom: 24 + this.bottomInset })
           .border({ width: { top: 0.5 }, color: this.palette.line });
         }
       }

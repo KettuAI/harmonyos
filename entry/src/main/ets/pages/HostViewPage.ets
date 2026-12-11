@@ -42,6 +42,7 @@ import { ProjectIconMark } from '../components/ProjectIconMark';
 import { ProjectIconPickerSheet } from '../components/ProjectIconPickerSheet';
 import { showAppToast } from '../components/ToastOverlay';
 import { TurnDots } from '../components/TurnDots';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 export type HostManageDestination =
   | 'general'
@@ -65,6 +66,7 @@ export type HostManageDestination =
 @Component
 export struct HostViewPage {
   @StorageLink(RELAY_REGION_STATE_KEY) regions: RelayRegionSnapshot = emptyRelaySnapshot();
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string = '';
   @Prop palette: ThemePalette;
@@ -240,7 +242,7 @@ export struct HostViewPage {
       .padding({ left: 12, right: 12 })
       .fontSize(scaledFont(12.5, this.store.textSizeIndex))
       .fontWeight(active ? 600 : FontWeight.Normal)
-      .fontColor(active ? this.palette.primaryInk : this.palette.ink2)
+      .fontColor(active ? '#FFFFFF' : this.palette.ink2)
       .backgroundColor(active ? this.palette.control : this.palette.subtle)
       .borderRadius(15)
       .onClick((): void => this.store.setHostRelayPreference(this.hostId, pref));
@@ -282,7 +284,7 @@ export struct HostViewPage {
         .borderRadius(14)
         .fontSize(scaledFont(15, this.store.textSizeIndex))
         .fontWeight(600)
-        .fontColor(this.palette.primaryInk)
+        .fontColor('#FFFFFF')
         .backgroundColor(normalizedDeviceName(this.renameDraft) !== null ? this.palette.control : this.palette.disabled)
         .enabled(normalizedDeviceName(this.renameDraft) !== null && !this.renameSaving)
         .onClick((): void => { void this.submitRename(); });
@@ -697,7 +699,7 @@ export struct HostViewPage {
                       .onClick((): void => { this.confirmRemoveHost = false; });
                     Button(hostAdminStrings(this.strings.language).remove)
                       .height(36).borderRadius(10).layoutWeight(1)
-                      .fontColor(this.palette.primaryInk).backgroundColor(this.palette.dangerStrong)
+                      .fontColor('#FFFFFF').backgroundColor(this.palette.dangerStrong)
                       .onClick((): void => {
                         this.store.removeHost(this.hostId);
                         this.onBack();
@@ -725,7 +727,7 @@ export struct HostViewPage {
             .width('100%');
           }
         }
-        .padding({ left: 16, right: 16, top: 12, bottom: 32 })
+        .padding({ left: 16, right: 16, top: 12, bottom: 32 + this.bottomInset })
         .width('100%');
       }
       .layoutWeight(1)

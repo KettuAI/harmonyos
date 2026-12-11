@@ -27,9 +27,11 @@ import { scaledFont } from '../theme/Typography';
 import { BotDetailEmptyStage, copyPlainText } from './BotV2Parts';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 @Component
 export struct BotMemoryView {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string;
   @Prop bot: BotView;
@@ -341,7 +343,7 @@ export struct BotMemoryView {
               .padding({ top: 4 });
             }
             .width('100%')
-            .padding({ left: 18, right: 18, bottom: 26 });
+            .padding({ left: 18, right: 18, bottom: 26 + this.bottomInset });
           }
           .scrollBar(BarState.Off)
           .constraintSize({ maxHeight: 480 });
@@ -580,7 +582,7 @@ export struct BotMemoryView {
             .onClick((): void => this.onOpenHostMemory(this.hostId));
           }
           .alignItems(HorizontalAlign.Start)
-          .padding({ left: 6, right: 6, top: 10, bottom: 28 })
+          .padding({ left: 6, right: 6, top: 10, bottom: 28 + this.bottomInset })
           .width('100%');
         }
       }

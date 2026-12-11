@@ -14,9 +14,11 @@ import { hostAdminStrings } from '../theme/HostAdminStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { showAppToast } from '../components/ToastOverlay';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 @Component
 export struct HostGeneralSettingsPage {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string = '';
   @Prop palette: ThemePalette;
@@ -170,7 +172,7 @@ export struct HostGeneralSettingsPage {
                       Button(choice.name)
                         .height(30).padding({ left: 12, right: 12 }).borderRadius(15)
                         .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                        .fontColor(this.settings()?.general.lightModel?.agent === choice.id ? this.palette.primaryInk : this.palette.ink2)
+                        .fontColor(this.settings()?.general.lightModel?.agent === choice.id ? '#FFFFFF' : this.palette.ink2)
                         .backgroundColor(this.settings()?.general.lightModel?.agent === choice.id ? this.palette.control : this.palette.card)
                         .onClick((): void => {
                           void this.store.updateHostSettingsPatch(this.hostId, {
@@ -242,7 +244,7 @@ export struct HostGeneralSettingsPage {
               Button(this.saving ? hostAdminStrings(this.strings.language).loading : hostAdminStrings(this.strings.language).save)
                 .width('100%').height(42).borderRadius(12)
                 .fontSize(scaledFont(14.5, this.store.textSizeIndex)).fontWeight(600)
-                .fontColor(this.palette.primaryInk).backgroundColor(this.palette.control)
+                .fontColor('#FFFFFF').backgroundColor(this.palette.control)
                 .enabled(!this.saving)
                 .onClick((): void => { void this.saveTextFields(); });
             }
@@ -250,7 +252,7 @@ export struct HostGeneralSettingsPage {
             .border({ width: 0.5, color: this.palette.line }).width('100%');
           }
         }
-        .padding({ left: 16, right: 16, top: 12, bottom: 32 })
+        .padding({ left: 16, right: 16, top: 12, bottom: 32 + this.bottomInset })
         .width('100%');
       }
       .layoutWeight(1)
