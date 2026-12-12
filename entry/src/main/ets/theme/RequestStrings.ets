@@ -258,6 +258,11 @@ export interface RequestStrings {
   surfaceReadOnly: string;
   surfaceReadWrite: string;
   surfaceRenameNote: string;
+  surfaceRenameTitle: string;
+  surfaceRenameAction: string;
+  surfaceKeepNameAction: string;
+  surfaceRenamedLine: string;
+  surfaceKeptNameLine: string;
   surfaceAllowedLine: string;
   surfaceDeniedLine: string;
   surfaceRevokedLine: string;
@@ -332,6 +337,37 @@ export interface RequestStrings {
   genUiDismissed: string;
   genUiExpired: string;
   genUiSubmitAction: string;
+  genUiUnsupportedBlock: string;
+  genUiWaitingForInput: string;
+
+  // Visual Decision Cards
+  kindDecision: string;
+  decisionOptionsCount: string;
+  decisionEnlargeCompare: string;
+  decisionCompare: string;
+  decisionModeSwipe: string;
+  decisionModeSide: string;
+  decisionModeFlip: string;
+  decisionCurrent: string;
+  decisionPickAndGo: string;
+  decisionNoneOfThese: string;
+  decisionAskAnother: string;
+  decisionNotePlaceholder: string;
+  decisionOpenInArtifact: string;
+  decisionPickedLine: string;
+  decisionNoneLine: string;
+  decisionAnotherLine: string;
+  decisionWithdrawnLine: string;
+  decisionExpiredLine: string;
+  decisionUndoToast: string;
+  decisionUndoUnavailable: string;
+  decisionPreviewFallback: string;
+  decisionTapToFlip: string;
+  decisionDragToCompare: string;
+  decisionComparePair: string;
+
+  // Bot grant downgrade
+  botGrantLevelLabel: string;
 }
 
 const EN: RequestStrings = {
@@ -575,6 +611,11 @@ const EN: RequestStrings = {
   surfaceReadOnly: 'Read-only access while in Plan mode.',
   surfaceReadWrite: 'Allows reading and interacting with this session surface.',
   surfaceRenameNote: 'Also renames terminal to "{name}".',
+  surfaceRenameTitle: 'Rename terminal {old} to {name}',
+  surfaceRenameAction: 'Rename',
+  surfaceKeepNameAction: 'Keep the name',
+  surfaceRenamedLine: 'Renamed terminal to {name}',
+  surfaceKeptNameLine: 'Kept the name {old}',
   surfaceAllowedLine: 'Allowed access to {name}',
   surfaceDeniedLine: 'Denied access to {name}',
   surfaceRevokedLine: 'Revoked access to {name}',
@@ -644,6 +685,35 @@ const EN: RequestStrings = {
   genUiDismissed: 'Dismissed',
   genUiExpired: 'Expired',
   genUiSubmitAction: 'Submit',
+  genUiUnsupportedBlock: 'Unsupported block ({type})',
+  genUiWaitingForInput: 'Waiting for input',
+
+  kindDecision: 'Decision',
+  decisionOptionsCount: '{n} options',
+  decisionEnlargeCompare: 'Enlarge to compare',
+  decisionCompare: 'Compare',
+  decisionModeSwipe: 'Swipe',
+  decisionModeSide: 'Side by side',
+  decisionModeFlip: 'Flip',
+  decisionCurrent: 'Current',
+  decisionPickAndGo: 'Pick {label} and go',
+  decisionNoneOfThese: 'None of these',
+  decisionAskAnother: 'Ask for another version',
+  decisionNotePlaceholder: 'Add a note (optional)…',
+  decisionOpenInArtifact: 'Open in artifact',
+  decisionPickedLine: 'Picked {label}',
+  decisionNoneLine: 'Chose none of these',
+  decisionAnotherLine: 'Asked for another version',
+  decisionWithdrawnLine: 'Decision withdrawn',
+  decisionExpiredLine: 'Decision expired',
+  decisionUndoToast: 'Decision undone',
+  decisionUndoUnavailable: 'Already sent to the agent',
+  decisionPreviewFallback: 'Preview unavailable',
+  decisionTapToFlip: 'Tap preview to flip',
+  decisionDragToCompare: 'Drag handle to compare',
+  decisionComparePair: '{left} vs {right}',
+
+  botGrantLevelLabel: 'Grant level',
 };
 
 const ZH: RequestStrings = {
@@ -887,6 +957,11 @@ const ZH: RequestStrings = {
   surfaceReadOnly: '计划模式下仅允许只读访问。',
   surfaceReadWrite: '允许代理读取并操作此窗口。',
   surfaceRenameNote: '同时将终端重命名为「{name}」。',
+  surfaceRenameTitle: '将终端 {old} 重命名为 {name}',
+  surfaceRenameAction: '重命名',
+  surfaceKeepNameAction: '保留原名',
+  surfaceRenamedLine: '已将终端重命名为 {name}',
+  surfaceKeptNameLine: '已保留原名 {old}',
   surfaceAllowedLine: '已允许访问 {name}',
   surfaceDeniedLine: '已拒绝访问 {name}',
   surfaceRevokedLine: '已收回 {name} 的访问权限',
@@ -956,6 +1031,35 @@ const ZH: RequestStrings = {
   genUiDismissed: '已关闭',
   genUiExpired: '已过期',
   genUiSubmitAction: '提交',
+  genUiUnsupportedBlock: '不支持的块类型（{type}）',
+  genUiWaitingForInput: '等待输入',
+
+  kindDecision: '方案选择',
+  decisionOptionsCount: '{n} 个方案',
+  decisionEnlargeCompare: '放大对比',
+  decisionCompare: '对比',
+  decisionModeSwipe: '滑动对比',
+  decisionModeSide: '并排对比',
+  decisionModeFlip: '切换对比',
+  decisionCurrent: '当前',
+  decisionPickAndGo: '选择 {label} 并继续',
+  decisionNoneOfThese: '都不是',
+  decisionAskAnother: '再来一版',
+  decisionNotePlaceholder: '补充说明（可选）…',
+  decisionOpenInArtifact: '在产物中打开',
+  decisionPickedLine: '已选择 {label}',
+  decisionNoneLine: '未选择任何方案',
+  decisionAnotherLine: '已要求重新生成',
+  decisionWithdrawnLine: '方案选择已撤回',
+  decisionExpiredLine: '方案选择已过期',
+  decisionUndoToast: '已撤销选择',
+  decisionUndoUnavailable: '已发送给智能体，无法撤销',
+  decisionPreviewFallback: '暂无法预览',
+  decisionTapToFlip: '点击画面切换对比',
+  decisionDragToCompare: '左右拖动滑块对比',
+  decisionComparePair: '{left} 对比 {right}',
+
+  botGrantLevelLabel: '授权级别',
 };
 
 export function requestStrings(lang: AppLanguage): RequestStrings {

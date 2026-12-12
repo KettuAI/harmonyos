@@ -171,7 +171,7 @@ export struct DeviceAccessCard {
       .width('100%')
       .backgroundColor(this.palette.card)
       .borderRadius(16)
-      .border({ width: 0.5, color: this.palette.line });
+      .border({ width: 1, color: this.palette.attRing });
     }
   }
 }
@@ -204,8 +204,17 @@ export struct SurfaceAccessCard {
     try { await this.onRevokeTerminal(this.entry.targetId); } finally { this.busy = false; }
   }
 
+  private isTerminalRename(): boolean {
+    return this.entry.surface === 'terminal' && this.entry.rename !== undefined && this.entry.rename.length > 0;
+  }
+
   private titleText(): string {
     const s = requestStrings(this.lang);
+    if (this.isTerminalRename()) {
+      return s.surfaceRenameTitle
+        .replace('{name}', this.entry.targetName)
+        .replace('{rename}', this.entry.rename ?? '');
+    }
     return (this.entry.surface === 'terminal' ? s.useTerminalTitle : s.useTabTitle)
       .replace('{name}', this.entry.targetName);
   }
@@ -213,6 +222,13 @@ export struct SurfaceAccessCard {
   private settledText(): string {
     const s = requestStrings(this.lang);
     const name = this.entry.targetName;
+    if (this.isTerminalRename()) {
+      if (this.entry.decision === 'allow') {
+        return s.surfaceRenamedLine.replace('{rename}', this.entry.rename ?? name);
+      }
+      if (this.entry.decision === 'timeout') return `${s.timedOut} · ${name}`;
+      return s.surfaceKeptNameLine.replace('{name}', name);
+    }
     if (this.entry.revoked === true) return s.surfaceRevokedLine.replace('{name}', name);
     if (this.entry.decision === 'allow') return s.surfaceAllowedLine.replace('{name}', name);
     if (this.entry.decision === 'timeout') return `${s.timedOut} · ${name}`;
@@ -220,7 +236,7 @@ export struct SurfaceAccessCard {
   }
 
   private canRevoke(): boolean {
-    return this.entry.surface === 'terminal' && this.entry.decision === 'allow' &&
+    return !this.isTerminalRename() && this.entry.surface === 'terminal' && this.entry.decision === 'allow' &&
       this.entry.revoked !== true && this.running && this.online;
   }
 
@@ -250,12 +266,14 @@ export struct SurfaceAccessCard {
             textSizeIndex: this.textSizeIndex,
             isDark: this.isDark,
           });
-          Text(this.entry.readOnly === true
-            ? requestStrings(this.lang).surfaceReadOnly
-            : requestStrings(this.lang).surfaceReadWrite)
-            .fontSize(scaledFont(13.5, this.textSizeIndex))
-            .fontColor(this.palette.ink2)
-            .width('100%');
+          if (!this.isTerminalRename()) {
+            Text(this.entry.readOnly === true
+              ? requestStrings(this.lang).surfaceReadOnly
+              : requestStrings(this.lang).surfaceReadWrite)
+              .fontSize(scaledFont(13.5, this.textSizeIndex))
+              .fontColor(this.palette.ink2)
+              .width('100%');
+          }
           if (this.entry.rename !== undefined && this.entry.rename.length > 0) {
             Text(requestStrings(this.lang).surfaceRenameNote.replace('{name}', this.entry.rename))
               .fontSize(scaledFont(12.5, this.textSizeIndex))
@@ -269,16 +287,20 @@ export struct SurfaceAccessCard {
         if (!this.answersInDock) {
           Divider().color(this.palette.line).strokeWidth(0.5);
           Row({ space: 8 }) {
-            Button(requestStrings(this.lang).dontAllow)
+            Button(this.isTerminalRename()
+              ? requestStrings(this.lang).surfaceKeepNameAction
+              : requestStrings(this.lang).dontAllow)
               .layoutWeight(1)
               .height(38)
               .fontSize(scaledFont(13.5, this.textSizeIndex))
-              .fontColor(this.palette.danger)
-              .backgroundColor(this.palette.dangerTint)
+              .fontColor(this.isTerminalRename() ? this.palette.ink : this.palette.danger)
+              .backgroundColor(this.isTerminalRename() ? this.palette.subtle : this.palette.dangerTint)
               .borderRadius(10)
               .enabled(this.online && !this.busy)
               .onClick((): void => { void this.submit('deny'); });
-            Button(requestStrings(this.lang).allowForSession)
+            Button(this.isTerminalRename()
+              ? requestStrings(this.lang).surfaceRenameAction
+              : requestStrings(this.lang).allowForSession)
               .layoutWeight(1)
               .height(38)
               .fontSize(scaledFont(13.5, this.textSizeIndex))
@@ -304,7 +326,7 @@ export struct SurfaceAccessCard {
       .width('100%')
       .backgroundColor(this.palette.card)
       .borderRadius(16)
-      .border({ width: 0.5, color: this.palette.line });
+      .border({ width: 1, color: this.palette.attRing });
     }
   }
 }
@@ -534,7 +556,7 @@ export struct HostRequestCard {
       .width('100%')
       .backgroundColor(this.palette.card)
       .borderRadius(16)
-      .border({ width: 0.5, color: this.palette.line });
+      .border({ width: 1, color: this.palette.attRing });
     }
   }
 }
@@ -647,7 +669,7 @@ export struct ControlAskCard {
       .width('100%')
       .backgroundColor(this.palette.card)
       .borderRadius(16)
-      .border({ width: 0.5, color: this.palette.line });
+      .border({ width: 1, color: this.palette.attRing });
     }
   }
 }

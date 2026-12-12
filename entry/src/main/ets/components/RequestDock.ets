@@ -4,6 +4,9 @@
 // ported from Kettu for iOS RequestDock.swift, RequestChoices.swift, McpDocks.swift, and SheetParts.swift.
 
 import {
+  botGrantLevelsUpTo,
+  botTargetAccessRequestedLevel,
+  decisionEntryOf,
   extractPlanSteps,
   isDestructivePermission,
   isNewMarketListing,
@@ -23,10 +26,13 @@ import {
 } from '@kettu/kit';
 import type {
   BotChangeEntry,
+  BotGrantLevel,
   BotHostProjectMode,
   BotSshAccessDecision,
   BotTargetAccessDecision,
   ControlAskEntry,
+  DecisionAnswerKind,
+  DecisionEntry,
   DeviceAccessEntry,
   HostRequestEntry,
   MarketPublishEntry,
@@ -56,11 +62,12 @@ import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
-import { botV2Strings } from '../theme/BotV2Strings';
+import { botV2Strings, grantLevelTitle } from '../theme/BotV2Strings';
 import { requestStrings } from '../theme/RequestStrings';
 import { routineChangeActionHeading } from '../theme/RoutineStrings';
 import { sshExecHeading, sshSessionStrings } from '../theme/SshSessionStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { DecisionDock, submitDecisionAnswer } from './DecisionCards';
 import { DiffBlock } from './DiffBlock';
 import { KettuIcon } from './KettuIcon';
 import { MarkdownText } from './MarkdownText';
@@ -105,11 +112,14 @@ export struct RequestDock {
   @State pubVisibility: MarketPublishVisibility = 'public';
   @State pubHandle: string = '';
   @State pubNotes: string = '';
+  // Bot target access downgrade level state
+  @State botGrantLevel: BotGrantLevel = 'read';
   private lastRequestId: string = '';
   @Prop hideReplyInstead: boolean = false;
   @Prop inSheet: boolean = false;
   onReplyInstead: () => void = () => {};
   onAnswered: () => void = () => {};
+  onOpenDecisionCompare: (entry: DecisionEntry, selectedOptionId: string) => void = () => {};
 
   aboutToAppear(): void {
     this.syncActiveRequestState();
@@ -148,6 +158,9 @@ export struct RequestDock {
       this.pubVisibility = pub.visibility;
       this.pubHandle = pub.suggestedPublisher ?? '';
       this.pubNotes = pub.notes ?? '';
+    }
+    if (req.kind === 'bot_target_access' && req.entry?.botTargetAccess !== undefined) {
+      this.botGrantLevel = botTargetAccessRequestedLevel(req.entry.botTargetAccess);
     }
   }
 
@@ -204,6 +217,7 @@ export struct RequestDock {
       case 'report': return 'bug';
       case 'suggestion': return 'flowchart';
       case 'routine_change': return req.entry?.routineChange?.action === 'delete' ? 'trash' : 'routines';
+      case 'decision': return 'layers';
       default: return 'sparkles';
     }
   }
@@ -240,6 +254,9 @@ export struct RequestDock {
       case 'surface': {
         const e: SurfaceAccessEntry | undefined = req.entry?.surfaceAccess;
         if (e === undefined) return '';
+        if (e.surface === 'terminal' && e.rename !== undefined && e.rename.length > 0) {
+          return s.surfaceRenameTitle.replace('{name}', e.targetName).replace('{rename}', e.rename);
+        }
         return (e.surface === 'terminal' ? s.useTerminalTitle : s.useTabTitle).replace('{name}', e.targetName);
       }
       case 'device': {
@@ -366,6 +383,12 @@ export struct RequestDock {
         const verb = routineChangeActionHeading(e.action, this.lang);
         return e.routine.name.length > 0 ? `${verb} · ${e.routine.name}` : verb;
       }
+      case 'decision': {
+        const dec = req.entry !== undefined ? decisionEntryOf(req.entry) : undefined;
+        return dec !== undefined && dec.title.length > 0
+          ? dec.title
+          : (this.lang === 'zh-CN' ? '请你决定' : 'Choose an option');
+      }
       default: return '';
     }
   }
@@ -471,7 +494,13 @@ export struct RequestDock {
         return out;
       }
       case 'settings': return [main('change', s.settingsChangeAction), decline('keep', s.settingsKeepAction)];
-      case 'surface': return [main('allow', s.allowForSession), decline('deny', s.dontAllow)];
+      case 'surface': {
+        const se = req.entry?.surfaceAccess;
+        if (se !== undefined && se.surface === 'terminal' && se.rename !== undefined && se.rename.length > 0) {
+          return [main('allow', s.surfaceRenameAction), decline('deny', s.surfaceKeepNameAction)];
+        }
+        return [main('allow', s.allowForSession), decline('deny', s.dontAllow)];
+      }
       case 'device': return [main('session', s.allowForSession), decline('deny', s.dontAllow), more('always', s.alwaysAllow)];
       case 'project_mcp': return [main('use', s.useAction), decline('skip', s.dontUseAction), more('all', s.useAllAction)];
       case 'mcp_change': {
@@ -623,7 +652,7 @@ export struct RequestDock {
             decision,
             projectMode,
             paths,
-            decision === 'decline' ? undefined : (e?.level ?? 'read'),
+            decision === 'decline' ? undefined : this.botGrantLevel,
             registerProject,
           );
           break;
@@ -804,6 +833,37 @@ export struct RequestDock {
     } finally {
       this.busy = false;
     }
+  }
+
+  private async submitDecision(
+    req: OpenRequest,
+    kind: DecisionAnswerKind,
+    optionId?: string,
+    note?: string,
+  ): Promise<void> {
+    if (!this.online || this.busy) return;
+    this.busy = true;
+    this.dockError = '';
+    try {
+      await submitDecisionAnswer(this.store, this.hostId, this.sessionId, req.entryId, kind, optionId, note);
+      this.onAnswered();
+    } catch (err) {
+      this.dockError = (err as Error).message;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private currentDecisionEntry(): DecisionEntry | undefined {
+    const req = this.current();
+    if (req === undefined || req.kind !== 'decision' || req.entry === undefined) return undefined;
+    return decisionEntryOf(req.entry);
+  }
+
+  private botTargetGrantLevels(): BotGrantLevel[] {
+    const e = this.current()?.entry?.botTargetAccess;
+    if (e === undefined) return [];
+    return botGrantLevelsUpTo(botTargetAccessRequestedLevel(e));
   }
 
   private secondaryActions(req: OpenRequest): DockActionSpec[] {
@@ -1244,6 +1304,24 @@ export struct RequestDock {
               void this.submitSshExec(this.current()!, decision, canary, canaryAlias);
             },
           });
+        } else if (this.current()!.kind === 'decision' && this.currentDecisionEntry() !== undefined) {
+          DecisionDock({
+            store: this.store,
+            hostId: this.hostId,
+            fullSessionId: this.sessionId,
+            entry: this.currentDecisionEntry()!,
+            online: this.online,
+            busy: this.busy,
+            palette: this.palette,
+            lang: this.lang,
+            textSizeIndex: this.textSizeIndex,
+            onOpenCompare: (decEntry: DecisionEntry, selectedOptionId: string): void => {
+              this.onOpenDecisionCompare(decEntry, selectedOptionId);
+            },
+            onSubmitDecision: (kind: DecisionAnswerKind, optionId?: string, note?: string): void => {
+              void this.submitDecision(this.current()!, kind, optionId, note);
+            },
+          });
         } else if (this.current()!.kind === 'ssh_rollout' && this.current()!.entry?.sshExec !== undefined) {
           SshRolloutDock({
             entry: this.current()!.entry!.sshExec!,
@@ -1271,6 +1349,34 @@ export struct RequestDock {
               lang: this.lang,
               textSizeIndex: this.textSizeIndex,
             });
+          } else if (this.current()!.kind === 'bot_target_access' && this.botTargetGrantLevels().length > 1) {
+            Column({ space: 5 }) {
+              Text(requestStrings(this.lang).botGrantLevelLabel)
+                .fontSize(scaledFont(11.5, this.textSizeIndex))
+                .fontColor(this.palette.ink3)
+                .alignSelf(ItemAlign.Start);
+              Row({ space: 4 }) {
+                ForEach(this.botTargetGrantLevels(), (lvl: BotGrantLevel) => {
+                  Text(grantLevelTitle(lvl, this.lang))
+                    .layoutWeight(1)
+                    .textAlign(TextAlign.Center)
+                    .fontSize(scaledFont(12, this.textSizeIndex))
+                    .fontWeight(this.botGrantLevel === lvl ? FontWeight.Medium : FontWeight.Normal)
+                    .fontColor(this.botGrantLevel === lvl ? this.palette.ink : this.palette.ink3)
+                    .padding({ top: 5, bottom: 5, left: 4, right: 4 })
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .borderRadius(8)
+                    .backgroundColor(this.botGrantLevel === lvl ? this.palette.card : Color.Transparent)
+                    .onClick((): void => { this.botGrantLevel = lvl; });
+                }, (lvl: BotGrantLevel): string => lvl);
+              }
+              .width('100%')
+              .padding(3)
+              .borderRadius(10)
+              .backgroundColor(this.palette.subtle);
+            }
+            .width('100%');
           }
 
           // Standard DockActions (primary bar + secondary row + extra options)
