@@ -120,11 +120,14 @@ export function computeAccountLimits(
   if (plan === null || plan === undefined || usage === null || usage === undefined) {
     return null;
   }
-  const devicesFraction = usage.devices / Math.max(plan.maxDevices, 1);
+  const devicesFraction = plan.maxDevices === null
+    ? (usage.devices > 0 ? 0.12 : 0)
+    : usage.devices / Math.max(plan.maxDevices, 1);
   const storageFraction = usage.storageBytes / Math.max(plan.storageBytes, 1);
+  const maxDevicesLabel = plan.maxDevices === null ? '∞' : `${plan.maxDevices}`;
   const devicesCount = zh
-    ? `${usage.devices} / ${plan.maxDevices}`
-    : `${usage.devices} of ${plan.maxDevices}`;
+    ? `${usage.devices} / ${maxDevicesLabel}`
+    : `${usage.devices} of ${maxDevicesLabel}`;
   return {
     devicesCount,
     devicesFraction,

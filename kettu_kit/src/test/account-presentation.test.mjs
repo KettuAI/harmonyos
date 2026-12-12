@@ -46,6 +46,22 @@ test('AccountService.me preserves resolved avatarUrl and normalizes empty name',
   assert.equal(accountHasDistinctName(reading.account), true);
   assert.equal(accountInitialLetter(accountDisplayName(reading.account)), 'Z');
 
+  const unlimitedService = new AccountService({
+    async request() {
+      return {
+        status: 200,
+        body: JSON.stringify({
+          account: { id: 'u3', email: 'inf@example.com', name: 'Inf', avatarUrl: null },
+          subscription: { status: 'none' },
+          plan: { id: 'free', name: 'Free', maxDevices: null, storageBytes: 1024 * 1024 * 1024 },
+          usage: { devices: 12, storageBytes: 0 },
+        }),
+      };
+    },
+  });
+  const unlimitedReading = await unlimitedService.me('tok', 'zh-CN');
+  assert.equal(unlimitedReading.plan?.maxDevices, null);
+
   const emptyNameService = new AccountService({
     async request() {
       return {
@@ -87,6 +103,15 @@ test('computeAccountLimits formats Devices and Cloud storage matching iOS screen
   assert.equal(accountLimitTone(0.9), 'warn');
   assert.equal(accountLimitTone(1.0), 'bad');
   assert.equal(computeAccountLimits(null, usage, true), null);
+
+  const unlimitedPlan = { id: 'free', name: 'Free', maxDevices: null, storageBytes: 1024 * 1024 * 1024 };
+  const zhUnlimited = computeAccountLimits(unlimitedPlan, usage, true);
+  assert.ok(zhUnlimited !== null);
+  assert.equal(zhUnlimited.devicesCount, '8 / ∞');
+  assert.equal(zhUnlimited.devicesTone, 'ok');
+  const enUnlimited = computeAccountLimits(unlimitedPlan, usage, false);
+  assert.ok(enUnlimited !== null);
+  assert.equal(enUnlimited.devicesCount, '8 of ∞');
 });
 
 test('parseListedClient accepts android kind and formats Kettu lines & platform names', () => {
