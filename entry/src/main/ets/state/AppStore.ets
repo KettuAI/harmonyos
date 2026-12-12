@@ -7389,6 +7389,10 @@ export class AppStore {
         relayRegions.resolveTargets(relay, opts),
       onRelayAttempted: (origin: string, attempt: RelayAttempt): void =>
         relayRegions.dialed(origin, attempt),
+      onRelayFailed: (origin: string): void => {
+        relayRegions.failed(origin);
+      },
+      getRelayPenalty: (origin: string): number => relayRegions.regionPenalty(origin),
       resolveRelayEndpoints: (relay) => {
         const own = ownRelayEndpoint(relay, RELAY_URL);
         return accountSession.state.status === 'signedIn'
@@ -7520,16 +7524,22 @@ export class AppStore {
     if (relayRegions.onStateChange === null) {
       let relayOn = relayRegions.relayOn;
       let preference = relayPreferenceRaw(relayRegions.preferring);
+      let signedPayload = relayRegions.signedList()?.payload ?? '';
       relayRegions.onStateChange = (): void => {
         const nextPreference = relayPreferenceRaw(relayRegions.preferring);
         const preferenceChanged = nextPreference !== preference;
         preference = nextPreference;
+        const nextSignedPayload = relayRegions.signedList()?.payload ?? '';
+        const listChanged = nextSignedPayload.length > 0 && nextSignedPayload !== signedPayload;
+        signedPayload = nextSignedPayload;
         if (relayOn !== relayRegions.relayOn) {
           relayOn = relayRegions.relayOn;
           for (const link of this.connections.values()) link.relayChanged();
           void this.refreshDevices();
         } else if (preferenceChanged) {
           for (const link of this.connections.values()) link.relayChanged();
+        } else if (listChanged) {
+          for (const link of this.connections.values()) link.relayRegionsChanged();
         }
         for (const id of Array.from(this.connections.keys())) {
           void this.syncRelayPrefer(id);

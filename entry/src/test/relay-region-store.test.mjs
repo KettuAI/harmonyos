@@ -11,7 +11,7 @@ const factory = new Function(...Object.keys(kit), 'http', 'fileIo', 'preferences
   stripTypeScriptTypes(source) + '\nreturn { store: relayRegions, relayRowsForDisplay };');
 const main = kit.RELAY_URL;
 const region = (id, overrides = {}) => ({
-  id, origin: `https://${id}.relay.kettu.sh`, name: id, names: {}, pin: null, state: 'active', ...overrides,
+  id, origin: `https://${id}.relay.kettu.sh`, name: id, names: {}, pin: null, state: 'active', penaltyMs: 0, ...overrides,
 });
 const deferred = () => {
   let resolve;
@@ -1158,8 +1158,8 @@ test('cold-start QR pairing resolveTargets races top 3 fastest active official r
   assert.equal(origins.includes(us1.origin), false);
   assert.equal(origins.includes(main), true);
   assert.equal(origins.includes(own.url), true);
-  assert.deepEqual(targets[0], { origin: cn1.origin, pin: 'pin-cn1', sendsToken: true });
-  assert.deepEqual(targets.find(t => t.origin === own.url), { origin: own.url, pin: 'own-pin', sendsToken: false });
+  assert.deepEqual(targets[0], { origin: cn1.origin, pin: 'pin-cn1', sendsToken: true, penaltyMs: 0 });
+  assert.deepEqual(targets.find(t => t.origin === own.url), { origin: own.url, pin: 'own-pin', sendsToken: false, penaltyMs: 0 });
 });
 
 test('/v1/regions refresh falls back to cached active regional mirrors (including SPKI-pinned nodes) and verifies signatures', async () => {
@@ -1346,4 +1346,97 @@ test('ConnectionSettings reachLabel uses host.relayIsOwn and host-scoped ownOrig
   };
   assert.equal(view.reachLabel(ownHostA), 'Own relay');
   assert.notEqual(view.hostKey(officialHostB), view.hostKey(ownHostA));
+});
+
+test('RelayRegionStore tracks 90s/15m failure cooldowns, 3-tier ordering, penaltyMs updates, and relay.prefer exclusion', async () => {
+  const f = setup();
+  const hk = region('hk-1');
+  const sh = region('sh-1');
+  const sg = region('sg-1');
+  const primary = region('primary', { origin: main });
+  f.answer = f.signed(1, [hk, sh, sg, primary]);
+  const rttByOrigin = { [hk.origin]: 10, [sh.origin]: 20, [sg.origin]: 90, [main]: 120 };
+  f.store.ping = async origin => rttByOrigin[origin] ?? null;
+  await f.start();
+  const hostId = 'host-stability';
+  const relay = { id: hostId, urls: [main] };
+  await f.store.adoptHostRegions(hostId, f.message(f.answer, [
+    { id: 'hk-1', rtt: 10 }, // total 20 -> effective 7.0
+    { id: 'sh-1', rtt: 20 }, // total 40 -> effective 14.0
+    { id: 'sg-1', rtt: 30 }, // total 120 -> effective 42.0
+    { id: 'primary', rtt: 20 }, // total 140 -> effective 49.0
+  ]));
+
+  assert.deepEqual(f.store.resolveEndpoints(relay), [hk.origin, sh.origin, sg.origin, main]);
+  assert.deepEqual(f.store.preferredRegions(), ['hk-1', 'sh-1']);
+
+  let stateChanges = 0;
+  f.store.onStateChange = () => { stateChanges++; };
+
+  // Manual choice prioritizes hk-1 while healthy.
+  f.store.setPreference({ kind: 'official', id: 'hk-1' });
+  assert.equal(f.store.preferredRelayOriginForHost(hostId, relay), hk.origin);
+  assert.equal(f.store.resolveEndpoints(relay)[0], hk.origin);
+
+  // Single failure on hk-1 activates 90s drop cooldown: moves behind healthy nodes (tier 1),
+  // suspends manual preference & preferredRelayOriginForHost, but keeps hk-1 in relay.prefer.
+  const changesBeforeFirst = stateChanges;
+  f.store.failed(hk.origin);
+  assert.equal(f.store.recentFailureCount(hk.origin), 1);
+  assert.equal(f.store.isCoolingDown(hk.origin), true);
+  assert.equal(f.store.isRepeatedFailureCoolingDown(hk.origin), false);
+  assert.equal(f.store.preferredRelayOriginForHost(hostId, relay), null);
+  assert.deepEqual(f.store.resolveEndpoints(relay), [sh.origin, sg.origin, main, hk.origin]);
+  assert.deepEqual(f.store.preferredRegions(), ['hk-1', 'sh-1']);
+  assert.equal(stateChanges, changesBeforeFirst);
+
+  // Draining sh-1 places it behind cooling-down hk-1 (tier 2 > tier 1 > tier 0).
+  f.store.noteDrain(sh.origin, true);
+  assert.equal(f.store.isDrained(sh.origin), true);
+  assert.deepEqual(f.store.resolveEndpoints(relay), [sg.origin, main, hk.origin, sh.origin]);
+
+  // Second failure on hk-1 within 10m enters 15m repeated-failure cooldown, excludes hk-1 from
+  // preferredRegions (even though user selected hk-1), and triggers onStateChange to push relay.prefer!
+  f.now += 60000;
+  const changesBeforeSecond = stateChanges;
+  f.store.failed(hk.origin);
+  assert.equal(f.store.recentFailureCount(hk.origin), 2);
+  assert.equal(f.store.isRepeatedFailureCoolingDown(hk.origin), true);
+  assert.deepEqual(f.store.preferredRegions(), ['sh-1', 'sg-1']);
+  assert.ok(stateChanges > changesBeforeSecond, 'Entering repeated-failure cooldown must notify onStateChange');
+
+  // 12m after second failure: 10m window expired (recentFailureCount === 0), 15m cooldown stays active.
+  f.now += 12 * 60000;
+  assert.equal(f.store.recentFailureCount(hk.origin), 0);
+  assert.equal(f.store.isRepeatedFailureCoolingDown(hk.origin), true);
+  assert.equal(f.store.isCoolingDown(hk.origin), true);
+  assert.deepEqual(f.store.preferredRegions(), ['sh-1', 'sg-1']);
+
+  // After 15m total (plus wall-clock jump check): hk-1 recovers in preferredRegions and ranking.
+  f.wall -= 10 * 3600 * 1000;
+  f.now += 3 * 60000;
+  assert.equal(f.store.isRepeatedFailureCoolingDown(hk.origin), false);
+  assert.equal(f.store.isCoolingDown(hk.origin), false);
+  assert.deepEqual(f.store.preferredRegions(), ['hk-1', 'sh-1']);
+  assert.equal(f.store.preferredRelayOriginForHost(hostId, relay), hk.origin);
+
+  // Refreshing signed list with penaltyMs=200 on hk-1 pushes hk-1 behind healthy sh-1/sg-1/main,
+  // propagates penaltyMs through regionPenalty(), hostLegs(), resolveTargets(), and preferredRegions().
+  f.store.setPreference({ kind: 'auto' });
+  const loadedHk = region('hk-1', { penaltyMs: 200 });
+  f.answer = f.signed(2, [loadedHk, sh, sg, primary]);
+  f.etag = '"v2"';
+  await f.store.refreshList();
+  assert.equal(f.store.regionPenalty(hk.origin), 200);
+  assert.equal(f.store.regionPenalty('https://own.example'), 0);
+  assert.equal(f.store.hostLegs(hostId).find(l => l.region.id === 'hk-1').region.penaltyMs, 200);
+  assert.deepEqual(f.store.resolveEndpoints(relay), [sh.origin, sg.origin, main, hk.origin]);
+  assert.equal(f.store.resolveTargets(relay).find(t => t.origin === hk.origin).penaltyMs, 200);
+  assert.deepEqual(f.store.preferredRegions(), ['sh-1', 'sg-1']);
+
+  // dialed(..., 'unreachable') records failure cooldown on the unreachable origin.
+  assert.equal(f.store.isCoolingDown(sg.origin), false);
+  f.store.dialed(sg.origin, 'unreachable');
+  assert.equal(f.store.isCoolingDown(sg.origin), true);
+  assert.equal(f.store.recentFailureCount(sg.origin), 1);
 });

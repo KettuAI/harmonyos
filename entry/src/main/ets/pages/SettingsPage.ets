@@ -48,6 +48,16 @@ interface ReleaseNoteEntry {
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
   {
+    version: '0.1.14',
+    date: '2026-12',
+    itemsEn: [
+      'Remote connections pick steadier relay paths, back off from failing regions for a while, and keep busy requests alive longer.',
+    ],
+    itemsZh: [
+      '远程连接会选更稳定的中继线路，连续出错的区域会暂时避开，请求进行中保活时间更长。',
+    ],
+  },
+  {
     version: '0.1.13',
     date: '2026-12',
     itemsEn: [

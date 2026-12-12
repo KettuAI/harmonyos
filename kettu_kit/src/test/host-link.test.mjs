@@ -271,7 +271,7 @@ test('late relay candidates receive a full connection window', async t => {
   const f = await fixture(t);
   f.link.close();
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 100000 });
-  const urls = Array.from({ length: 8 }, (_, index) => `https://relay-${index}.example`);
+  const urls = Array.from({ length: 8 }, (_, index) => `https://relay-${index}.relay.kettu.sh`);
   const attempted = [];
   let connected = false;
   const link = new HostLink({
