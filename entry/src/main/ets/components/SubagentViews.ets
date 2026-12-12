@@ -24,6 +24,7 @@ import { AgentBubble } from './AgentMark';
 import { PageTitleBar } from './PageTitleBar';
 import { ContextPie } from './ContextMarks';
 import { KettuIcon } from './KettuIcon';
+import { TurnDots } from './TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 function qualifyChildId(hostId: string, rawSessionId: string): string {
@@ -118,7 +119,7 @@ export struct ThreadSubagentCard {
       } else {
         Stack() {
           KettuIcon({
-            icon: this.isStartedSession(this.liveSummary()) ? 'chat' : 'subagent',
+            icon: this.isStartedSession(this.liveSummary()) ? 'chat' : 'bot',
             iconSize: 16,
             tint: this.palette.iconInk,
           });
@@ -155,11 +156,12 @@ export struct ThreadSubagentCard {
             .borderRadius(6)
             .backgroundColor(this.palette.attTint);
           } else if (this.liveSummary() !== undefined && isSubSessionRunning(this.liveSummary()!)) {
-            Column()
-              .width(7)
-              .height(7)
-              .borderRadius(3.5)
-              .backgroundColor(this.palette.fox);
+            TurnDots({
+              phase: 'chase',
+              color: this.palette.fox,
+              dotGridSize: 11,
+              reduceMotion: this.store.reduceMotion,
+            });
             Text(sessionStrings(this.strings.language).subagentRunning)
               .fontSize(scaledFont(13, this.textSizeIndex))
               .fontColor(this.palette.threadMuted);
@@ -317,7 +319,7 @@ export struct SubagentBar {
   build() {
     Row({ space: 10 }) {
       Stack() {
-        KettuIcon({ icon: 'subagent', iconSize: 18, tint: this.palette.iconInk });
+        KettuIcon({ icon: 'bot', iconSize: 17, tint: this.palette.iconInk });
       }
       .width(32)
       .height(32)
@@ -451,7 +453,7 @@ export struct SubSessionsPage {
       Stack({ alignContent: Alignment.TopEnd }) {
         if (summary.origin === 'subagent') {
           Stack() {
-            KettuIcon({ icon: 'subagent', iconSize: 17, tint: this.palette.iconInk });
+            KettuIcon({ icon: 'bot', iconSize: 17, tint: this.palette.iconInk });
           }
           .width(34)
           .height(34)
@@ -504,7 +506,12 @@ export struct SubSessionsPage {
             .fontSize(scaledFont(12, this.store.textSizeIndex))
             .fontColor(this.palette.att);
         } else if (isSubSessionRunning(summary)) {
-          Column().width(6).height(6).borderRadius(3).backgroundColor(this.palette.fox);
+          TurnDots({
+            phase: 'chase',
+            color: this.palette.fox,
+            dotGridSize: 11,
+            reduceMotion: this.store.reduceMotion,
+          });
           Text(this.rowDuration(summary) || sessionStrings(this.strings.language).subagentRunning)
             .fontSize(scaledFont(12.5, this.store.textSizeIndex))
             .fontColor(this.palette.ink3);

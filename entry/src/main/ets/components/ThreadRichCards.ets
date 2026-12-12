@@ -23,13 +23,16 @@ import type {
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
+import { sessionStrings } from '../theme/SessionStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { askLinkConfirmation } from './LinkConfirmationSheet';
 import { MarkdownText } from './MarkdownText';
 import { AudioClipView } from './MediaViewerSheet';
 import { SiteIconBadge } from './SiteIconBadge';
+import { InlineVideoCard } from './ThreadMediaCards';
 import { showAppToast } from './ToastOverlay';
+import { TurnDots } from './TurnDots';
 
 function daysLeftInTrash(deletedAt: number | undefined): number {
   if (deletedAt === undefined || deletedAt <= 0) return 30;
@@ -149,9 +152,45 @@ export struct ThreadArtifactCard {
     };
   }
 
+  private isWritingNow(): boolean {
+    return this.liveArtifact()?.writing === true;
+  }
+
+  private artifactKind(): string {
+    return this.liveArtifact()?.kind ?? this.deletedArtifact()?.kind ?? 'page';
+  }
+
+  private artifactKindBadge(): string {
+    const k = this.artifactKind();
+    if (k === 'document') return this.zh() ? '文档' : 'Document';
+    if (k === 'slides') return this.zh() ? '幻灯片' : 'Slides';
+    if (k === 'canvas') return this.zh() ? '画布' : 'Canvas';
+    return this.zh() ? '页面' : 'Page';
+  }
+
+  @Builder
+  private ArtifactContextMenu() {
+    Menu() {
+      if (this.standing() === 'live') {
+        MenuItem({ content: this.zh() ? '打开' : 'Open' })
+          .onClick((): void => this.onOpenArtifact(this.synthSummary()));
+        MenuItem({ content: sessionStrings(this.language).artifactShare })
+          .onClick((): void => {
+            const title = this.liveArtifact()?.title ?? this.entry.title;
+            const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, title);
+            void pasteboard.getSystemPasteboard().setData(data);
+            showAppToast(this.zh() ? '已复制产物标题' : 'Copied artifact title');
+          });
+      } else if (this.standing() === 'deleted') {
+        MenuItem({ content: sessionStrings(this.language).artifactRestore })
+          .onClick((): void => { void this.handleRestore(); });
+      }
+    }
+  }
+
   build() {
     Row({ space: 12 }) {
-      // 74 x 54 miniature artifact preview tile (tilted stacked card for update/restore)
+      // 74 x 54 miniature artifact preview tile (typed geometry for page / canvas / document / slides)
       Stack({ alignContent: Alignment.Center }) {
         if (this.entry.action === 'update' || this.entry.action === 'restore') {
           Column()
@@ -162,23 +201,71 @@ export struct ThreadArtifactCard {
             .border({ width: 0.5, color: this.palette.line })
             .rotate({ angle: -5 });
         }
-        Column({ space: 4 }) {
-          Row()
-            .width('55%')
-            .height(5)
-            .borderRadius(3)
-            .backgroundColor(artifactAccentColor(this.liveArtifact()?.kind ?? this.deletedArtifact()?.kind ?? 'page', this.isDark));
-          Row().width('90%').height(3.5).borderRadius(2).backgroundColor(this.palette.lineStrong);
-          Row().width('70%').height(3.5).borderRadius(2).backgroundColor(this.palette.line);
+        if (this.artifactKind() === 'canvas') {
+          Row({ space: 4 }) {
+            Column()
+              .width(22)
+              .height(26)
+              .borderRadius(4)
+              .backgroundColor(this.palette.card)
+              .border({ width: 0.6, color: artifactAccentColor('canvas', this.isDark) });
+            Column({ space: 3 }) {
+              Column().width(22).height(11).borderRadius(3).backgroundColor(this.palette.card)
+                .border({ width: 0.5, color: this.palette.line });
+              Column().width(22).height(11).borderRadius(3).backgroundColor(this.palette.card)
+                .border({ width: 0.5, color: this.palette.line });
+            }
+          }
+          .width(58)
+          .height(42)
+          .padding(4)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(VerticalAlign.Center)
+          .borderRadius(6)
+          .backgroundColor(this.palette.subtle)
+          .border({ width: 0.6, color: this.palette.line });
+        } else if (this.artifactKind() === 'slides') {
+          Column({ space: 4 }) {
+            Row()
+              .width('70%')
+              .height(6)
+              .borderRadius(3)
+              .backgroundColor(artifactAccentColor('slides', this.isDark));
+            Row({ space: 4 }) {
+              Column().width(20).height(14).borderRadius(3).backgroundColor(this.palette.subtle);
+              Column({ space: 3 }) {
+                Row().width(18).height(3).borderRadius(1.5).backgroundColor(this.palette.lineStrong);
+                Row().width(14).height(3).borderRadius(1.5).backgroundColor(this.palette.line);
+              }.alignItems(HorizontalAlign.Start);
+            }
+          }
+          .width(58)
+          .height(42)
+          .padding(6)
+          .alignItems(HorizontalAlign.Start)
+          .justifyContent(FlexAlign.Center)
+          .borderRadius(6)
+          .backgroundColor(this.palette.card)
+          .border({ width: 0.6, color: this.palette.line });
+        } else {
+          Column({ space: 4 }) {
+            Row()
+              .width(this.artifactKind() === 'document' ? '68%' : '55%')
+              .height(5)
+              .borderRadius(3)
+              .backgroundColor(artifactAccentColor(this.artifactKind(), this.isDark));
+            Row().width('90%').height(3.5).borderRadius(2).backgroundColor(this.palette.lineStrong);
+            Row().width(this.artifactKind() === 'document' ? '82%' : '70%').height(3.5).borderRadius(2).backgroundColor(this.palette.line);
+          }
+          .width(58)
+          .height(42)
+          .padding(7)
+          .alignItems(HorizontalAlign.Start)
+          .justifyContent(FlexAlign.Center)
+          .borderRadius(6)
+          .backgroundColor(this.palette.card)
+          .border({ width: 0.6, color: this.palette.line });
         }
-        .width(58)
-        .height(42)
-        .padding(7)
-        .alignItems(HorizontalAlign.Start)
-        .justifyContent(FlexAlign.Center)
-        .borderRadius(6)
-        .backgroundColor(this.palette.card)
-        .border({ width: 0.6, color: this.palette.line });
       }
       .width(74)
       .height(54)
@@ -187,17 +274,41 @@ export struct ThreadArtifactCard {
       .opacity(this.standing() === 'live' ? 1 : 0.55);
 
       Column({ space: 3 }) {
-        Text(this.liveArtifact()?.title ?? this.deletedArtifact()?.title ?? this.entry.title)
-          .fontSize(scaledFont(14.5, this.textSizeIndex))
-          .fontWeight(600)
-          .fontColor(this.standing() === 'live' ? this.palette.ink : this.palette.ink3)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis });
-        Text(this.subtitle())
-          .fontSize(scaledFont(12, this.textSizeIndex))
-          .fontColor(this.palette.ink3)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis });
+        Row({ space: 6 }) {
+          Text(this.liveArtifact()?.title ?? this.deletedArtifact()?.title ?? this.entry.title)
+            .fontSize(scaledFont(14.5, this.textSizeIndex))
+            .fontWeight(600)
+            .fontColor(this.standing() === 'live' ? this.palette.ink : this.palette.ink3)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1);
+          Text(this.artifactKindBadge())
+            .fontSize(scaledFont(10.5, this.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(artifactAccentColor(this.artifactKind(), this.isDark))
+            .padding({ left: 6, right: 6, top: 1.5, bottom: 1.5 })
+            .borderRadius(999)
+            .backgroundColor(this.palette.subtle);
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center);
+
+        if (this.isWritingNow()) {
+          Row({ space: 6 }) {
+            TurnDots({ phase: 'write', color: this.palette.control, dotGridSize: 12, reduceMotion: this.store.reduceMotion });
+            Text(sessionStrings(this.language).artifactWriting)
+              .fontSize(scaledFont(12, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.control);
+          }
+          .alignItems(VerticalAlign.Center);
+        } else {
+          Text(this.subtitle())
+            .fontSize(scaledFont(12, this.textSizeIndex))
+            .fontColor(this.palette.ink3)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis });
+        }
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1);
@@ -227,8 +338,12 @@ export struct ThreadArtifactCard {
     .padding(10)
     .borderRadius(14)
     .backgroundColor(this.palette.card)
-    .border({ width: 0.6, color: this.palette.line })
+    .border({
+      width: this.isWritingNow() ? 1.2 : 0.6,
+      color: this.isWritingNow() ? this.palette.control : this.palette.line,
+    })
     .alignItems(VerticalAlign.Center)
+    .bindContextMenu(this.ArtifactContextMenu(), ResponseType.LongPress)
     .onClick((): void => {
       if (this.standing() !== 'erased') {
         this.onOpenArtifact(this.synthSummary());
@@ -629,34 +744,21 @@ export struct ThreadCarriedRefsView {
             zh: this.zh(),
           });
         } else if (ref.kind === 'video') {
-          Row({ space: 10 }) {
-            Stack({ alignContent: Alignment.Center }) {
-              KettuIcon({ icon: 'play', iconSize: 18, tint: '#FFFFFF' });
-            }
-            .width(42)
-            .height(42)
-            .borderRadius(21)
-            .backgroundColor('#B3000000');
-            Column({ space: 2 }) {
-              Text(ref.name ?? (this.zh() ? '视频' : 'Video'))
-                .fontSize(scaledFont(13.5, this.textSizeIndex))
-                .fontWeight(FontWeight.Medium)
-                .fontColor('#EAEAEA')
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis });
-              Text(this.zh() ? '点击全屏播放' : 'Tap to play')
-                .fontSize(11.5)
-                .fontColor('#979797');
-            }
-            .alignItems(HorizontalAlign.Start)
-            .layoutWeight(1);
-          }
-          .width(240)
-          .padding(12)
-          .borderRadius(12)
-          .backgroundColor('#16161A')
-          .alignItems(VerticalAlign.Center)
-          .onClick((): void => this.onOpenMedia(this.buildCarriedMediaItem(ref)));
+          InlineVideoCard({
+            store: this.store,
+            hostId: this.hostId,
+            sessionId: this.sessionId,
+            projectPath: this.projectPath,
+            cacheKey: ref.key,
+            displayName: ref.name ?? (this.zh() ? '视频' : 'Video'),
+            mimeType: ref.mimeType ?? 'video/mp4',
+            inlineData: ref.data ?? '',
+            fileSize: ref.size ?? 0,
+            palette: this.palette,
+            lang: this.language,
+            textSizeIndex: this.textSizeIndex,
+            onOpenFullscreen: (): void => this.onOpenMedia(this.buildCarriedMediaItem(ref)),
+          });
         } else if (ref.kind === 'terminal' || ref.kind === 'device' || ref.kind === 'page' || ref.kind === 'plugin') {
           Row({ space: 6 }) {
             KettuIcon({
