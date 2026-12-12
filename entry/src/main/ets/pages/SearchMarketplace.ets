@@ -14,9 +14,11 @@ import {
   computeDiscoverSearchCounts,
   countYourPageNeedsYou,
   filterDiscoverItems,
+  filterInstalledItems,
   formatCompactInstalls,
   formatDiscoverPublisherName,
   formatItemKindFull,
+  formatTerminalNameList,
   isDiscoveryRowListedAsFound,
   isMarketplaceHostOnline,
   isVerifiedDiscoverItem,
@@ -33,6 +35,7 @@ import {
   resolveMarketplaceAvatarDisplayName,
   resolveMarketplaceHostId,
   resolveMarketplaceLocalizedText,
+  terminalTargetDisplayName,
 } from '@kettu/kit';
 import type {
   DiscoverSearchCounts,
@@ -148,6 +151,7 @@ export struct SearchMarketplace {
   @State private discoverCategory: MarketplaceCategory = 'all';
   @State private installedCategory: MarketplaceCategory = 'all';
   @State private query: string = '';
+  @State private installedQuery: string = '';
 
   // Sub-pages layered cleanly over the primary view
   @State private selectedDiscoverItem: MarketplaceDiscoverItem | null = null;
@@ -322,32 +326,17 @@ export struct SearchMarketplace {
     this.segPillRightVp = targetRight;
   }
 
-  /** 跨空间切换：同步滑块拉伸、归顶滚动容器，并播放 200ms 微模糊上浮过渡。 */
+  /** Smooth space switching: updates the sliding segment pill while keeping both spaces mounted. */
   private selectPrimarySpace(next: MarketplacePrimarySpace): void {
     if (this.primarySpace === next) return;
     this.primarySpace = next;
     this.syncSegmentPill(true);
-    if (next === 'discover') {
-      this.discoverScroller.scrollEdge(Edge.Top);
-    } else {
-      this.installedScroller.scrollEdge(Edge.Top);
-    }
-    this.triggerSpaceReveal();
+    this.spaceReveal = 1;
   }
 
   private triggerSpaceReveal(): void {
     this.clearRevealTimer();
-    if (this.store.reduceMotion) {
-      this.spaceReveal = 1;
-      return;
-    }
-    this.spaceReveal = 0;
-    this.revealTimerId = setTimeout((): void => {
-      this.revealTimerId = -1;
-      this.getUIContext().animateTo({ duration: 200, curve: Curve.EaseOut }, (): void => {
-        this.spaceReveal = 1;
-      });
-    }, 16);
+    this.spaceReveal = 1;
   }
 
   private effectiveHostId(): string {
@@ -406,6 +395,62 @@ export struct SearchMarketplace {
     return this.mcpDiscovery.servers.filter((row: McpDiscoveryRowFull): boolean => isDiscoveryRowListedAsFound(row));
   }
 
+  private discoveredExternalAgentNames(): string[] {
+    const names: string[] = [];
+    const seen = new Set<string>();
+    const mcpRows = this.foundElsewhereMcpRows();
+    for (let i = 0; i < mcpRows.length; i++) {
+      const srcs = mcpRows[i].sources;
+      for (let j = 0; j < srcs.length; j++) {
+        const raw = (srcs[j].app ?? srcs[j].agentId ?? '').trim();
+        if (raw.length === 0) continue;
+        const label = terminalTargetDisplayName(raw);
+        if (!seen.has(label)) {
+          seen.add(label);
+          names.push(label);
+        }
+      }
+    }
+    for (let i = 0; i < this.externalSkills.length; i++) {
+      const raw = this.externalSkills[i].agentId.trim();
+      if (raw.length === 0) continue;
+      const label = terminalTargetDisplayName(raw);
+      if (!seen.has(label)) {
+        seen.add(label);
+        names.push(label);
+      }
+    }
+    return names;
+  }
+
+  private moreInAgentsHeading(): string {
+    const total = this.totalMoreInAgentsCount();
+    const agents = this.discoveredExternalAgentNames();
+    if (agents.length === 0) {
+      return this.ms().installedMoreOnHostTitle
+        .replace('{n}', String(total))
+        .replace('{host}', this.currentHostName());
+    }
+    return this.ms().installedMoreInAgentsTitle
+      .replace('{n}', String(total))
+      .replace('{agents}', formatTerminalNameList(agents, this.strings.language));
+  }
+
+  private updatesSummaryHeadline(): string {
+    const count = this.updatableItems().length;
+    if (count === 1) return this.ms().installedUpdatesCountOne;
+    return this.ms().installedUpdatesCountMany.replace('{n}', String(count));
+  }
+
+  private updatesSummaryNames(): string {
+    const list = this.updatableItems();
+    const names: string[] = [];
+    for (let i = 0; i < list.length; i++) {
+      names.push(list[i].name);
+    }
+    return formatTerminalNameList(names, this.strings.language);
+  }
+
   private totalMoreInAgentsCount(): number {
     return this.foundElsewhereMcpRows().length + this.externalSkills.length;
   }
@@ -452,6 +497,7 @@ export struct SearchMarketplace {
     if (newHostId === this.activeHostId) return;
     this.activeHostId = newHostId;
     this.query = '';
+    this.installedQuery = '';
     this.remoteSearchItems = [];
     this.clearSearchTimer();
     void this.reloadAllSpaces();
@@ -648,9 +694,9 @@ export struct SearchMarketplace {
       const results = await Promise.all([
         this.safeRequestHost(targetHostId, 'settings.get', null),
         this.safeRequestHost(targetHostId, 'mcp.status', null),
-        this.safeRequestHost(targetHostId, 'market.checks', null),
+        this.safeRequestHost(targetHostId, 'market.mcpChecks', null),
         this.safeRequestHost(targetHostId, 'market.connections', null),
-        this.safeRequestHost(targetHostId, 'market.toolChanges', null),
+        this.safeRequestHost(targetHostId, 'market.mcpToolChanges', null),
         this.safeRequestHost(targetHostId, 'market.discoverMcp', null),
         this.safeRequestHost(targetHostId, 'plugins.list', null),
         this.safeRequestHost(targetHostId, 'market.skills', skillsParams),
@@ -882,6 +928,7 @@ export struct SearchMarketplace {
     const ms = this.ms();
     if (item.status === 'needs_sign_in') return ms.installedActionSignIn;
     if (item.status === 'needs_review') return ms.installedActionReview;
+    if (item.kind === 'plugin' && item.status === 'update_available') return ms.installedActionReview;
     if (item.status === 'needs_setup') return ms.installedActionConfigure;
     return ms.installedActionFix;
   }
@@ -943,8 +990,18 @@ export struct SearchMarketplace {
     );
   }
 
+  private filteredUserInstalledItems(): MarketplaceInstalledItem[] {
+    const base = this.userInstalledItems();
+    if (this.installedQuery.trim().length === 0) return base;
+    return filterInstalledItems(base, 'all', this.installedQuery, this.strings.language);
+  }
+
+  private isInstalledSearchActive(): boolean {
+    return this.installedQuery.trim().length > 0;
+  }
+
   private installedCountForCategory(cat: MarketplaceCategory): number {
-    const all = this.userInstalledItems();
+    const all = this.filteredUserInstalledItems();
     if (cat === 'all') return all.length;
     let n = 0;
     for (let i = 0; i < all.length; i++) {
@@ -955,7 +1012,7 @@ export struct SearchMarketplace {
 
   private installedItemsOfKind(kind: MarketplaceItemKind): MarketplaceInstalledItem[] {
     if (this.installedCategory !== 'all' && this.installedCategory !== kind) return [];
-    return this.userInstalledItems().filter((it: MarketplaceInstalledItem): boolean => it.kind === kind);
+    return this.filteredUserInstalledItems().filter((it: MarketplaceInstalledItem): boolean => it.kind === kind);
   }
 
   private builtInMcpToolCount(): number {
@@ -1271,7 +1328,8 @@ export struct SearchMarketplace {
       );
     }
     .width('100%')
-    .padding({ left: 16, right: 16, top: 4, bottom: 10 });
+    .padding({ left: 16, right: 16, top: 4, bottom: 10 })
+    .border({ width: { bottom: 0.5 }, color: this.palette.lineSubtle });
   }
 
   // MARK: - Discover Space
@@ -1403,14 +1461,23 @@ export struct SearchMarketplace {
     Column({ space: 8 }) {
       Row({ space: 8 }) {
         Column({ space: 2 }) {
-          Text(discoverSectionTitle(section.id, this.ms()))
-            .fontSize(scaledFont(17, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink);
+          Row({ space: 6 }) {
+            Text(discoverSectionTitle(section.id, this.ms()))
+              .fontSize(scaledFont(17, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.ink);
+            if (section.id !== 'featured' && section.totalCount > 0) {
+              Text(String(section.totalCount))
+                .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink3);
+            }
+          }
+          .alignItems(VerticalAlign.Center);
           Text(discoverSectionSubtitle(section.id, this.ms()))
             .fontSize(scaledFont(12.5, this.store.textSizeIndex))
             .fontColor(this.palette.ink3)
-            .maxLines(1)
+            .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis });
         }
         .alignItems(HorizontalAlign.Start)
@@ -1461,13 +1528,18 @@ export struct SearchMarketplace {
   @Builder
   private DiscoverSpaceBody() {
     Column({ space: 0 }) {
-      Search({ value: this.query, placeholder: this.ms().searchDiscoverPlaceholder })
+      Search({
+        value: this.query,
+        placeholder: this.discoverCategory === 'workflow'
+          ? this.ms().searchWorkflowsPlaceholder
+          : this.ms().searchDiscoverPlaceholder,
+      })
         .height(40)
         .backgroundColor(this.palette.card)
         .placeholderColor(this.palette.faint)
         .fontColor(this.palette.ink)
         .searchIcon({ color: this.palette.ink3 })
-        .margin({ left: 16, right: 16, bottom: 10 })
+        .margin({ left: 16, right: 16, top: 10, bottom: 10 })
         .onChange((val: string): void => {
           this.query = val;
           this.scheduleRemoteSearch(val);
@@ -1508,21 +1580,6 @@ export struct SearchMarketplace {
       } else {
         Scroll(this.discoverScroller) {
           Column({ space: 18 }) {
-            if (!this.discoverSignedIn) {
-              Row({ space: 10 }) {
-                KettuIcon({ icon: 'info', iconSize: 16, tint: this.palette.control });
-                Text(this.ms().publicReadOnlyBanner)
-                  .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                  .fontColor(this.palette.ink2)
-                  .layoutWeight(1)
-                  .lineHeight(18);
-              }
-              .width('100%')
-              .padding(12)
-              .borderRadius(16)
-              .backgroundColor(this.palette.card);
-            }
-
             if (this.isSearchActive()) {
               Row({ space: 8 }) {
                 Text(this.searchResultItems().length === 1
@@ -1798,6 +1855,17 @@ export struct SearchMarketplace {
   @Builder
   private InstalledSpaceBody() {
     Column({ space: 0 }) {
+      Search({ value: this.installedQuery, placeholder: this.ms().searchInstalledPlaceholder })
+        .height(40)
+        .backgroundColor(this.palette.card)
+        .placeholderColor(this.palette.faint)
+        .fontColor(this.palette.ink)
+        .searchIcon({ color: this.palette.ink3 })
+        .margin({ left: 16, right: 16, top: 10, bottom: 10 })
+        .onChange((val: string): void => {
+          this.installedQuery = val;
+        });
+
       // Kind filter pills with real counts
       Scroll() {
         Row({ space: 8 }) {
@@ -1837,14 +1905,19 @@ export struct SearchMarketplace {
       } else {
         Scroll(this.installedScroller) {
           Column({ space: 16 }) {
-            // 1. Needs attention card (no left accent stripe)
-            if (this.problemItems().length > 0 && this.installedCategory === 'all') {
+            // 1. Needs attention card (amber header with count, no left accent stripe)
+            if (!this.isInstalledSearchActive() && this.problemItems().length > 0 && this.installedCategory === 'all') {
               Column({ space: 6 }) {
-                Text(this.ms().installedNeedsAttentionTitle)
-                  .fontSize(scaledFont(13, this.store.textSizeIndex))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.ink3)
-                  .padding({ left: 4 });
+                Row({ space: 6 }) {
+                  KettuIcon({ icon: 'alert', iconSize: 13, tint: this.palette.att });
+                  Text(`${this.ms().installedNeedsAttentionTitle} · ${this.problemItems().length}`)
+                    .fontSize(scaledFont(13, this.store.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.att);
+                }
+                .padding({ left: 4 })
+                .alignItems(VerticalAlign.Center);
+
                 Column({ space: 0 }) {
                   ForEach(
                     this.problemItems(),
@@ -1870,138 +1943,144 @@ export struct SearchMarketplace {
               .alignItems(HorizontalAlign.Start);
             }
 
-            // 2. Updates card with Update all
-            if (this.updatableItems().length > 0 && this.installedCategory === 'all') {
-              Column({ space: 6 }) {
-                Row() {
-                  Text(`${this.ms().installedUpdatesTitle} (${this.updatableItems().length})`)
-                    .fontSize(scaledFont(13, this.store.textSizeIndex))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.ink3)
+            // 2. Unified summary card: Updates + "N more in <agents>" (matching g10-market & iOS PR #222)
+            if (!this.isInstalledSearchActive() && this.installedCategory === 'all' &&
+              (this.updatableItems().length > 0 || this.totalMoreInAgentsCount() > 0)) {
+              Column({ space: 0 }) {
+                if (this.updatableItems().length > 0) {
+                  Row({ space: 12 }) {
+                    Stack({ alignContent: Alignment.Center }) {
+                      KettuIcon({ icon: 'download', iconSize: 15, tint: this.palette.control });
+                    }
+                    .width(30)
+                    .height(30)
+                    .borderRadius(15)
+                    .backgroundColor(this.palette.controlTint);
+
+                    Column({ space: 2 }) {
+                      Text(this.updatesSummaryHeadline())
+                        .fontSize(scaledFont(15, this.store.textSizeIndex))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.ink);
+                      Text(this.updatesSummaryNames())
+                        .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                        .fontColor(this.palette.ink3)
+                        .maxLines(2)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis });
+                    }
+                    .alignItems(HorizontalAlign.Start)
                     .layoutWeight(1);
-                  Text(this.updatingAll ? this.ms().installedUpdatingAll : this.ms().installedUpdateAll)
-                    .fontSize(scaledFont(13, this.store.textSizeIndex))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.control)
-                    .onClick((): void => {
-                      void this.runUpdateAll();
-                    });
-                }
-                .width('100%')
-                .padding({ left: 4, right: 4 });
 
-                Column({ space: 0 }) {
-                  ForEach(this.updatableItems(), (item: MarketplaceInstalledItem, idx: number) => {
-                    if (idx > 0) {
-                      Column().width('100%').height(0.5).backgroundColor(this.palette.lineSubtle).margin({ left: 66 });
-                    }
-                    Row({ space: 12 }) {
-                      MarketItemTile({
-                        kind: item.kind,
-                        iconDataUrl: item.iconDataUrl ?? '',
-                        title: item.name,
-                        tileSize: 38,
-                        palette: this.palette,
+                    Button(this.updatingAll ? this.ms().installedUpdatingAll : this.ms().installedUpdateAll)
+                      .type(ButtonType.Capsule)
+                      .height(30)
+                      .padding({ left: 14, right: 14 })
+                      .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.control)
+                      .backgroundColor(this.palette.controlTint)
+                      .enabled(!this.updatingAll)
+                      .onClick((): void => {
+                        void this.runUpdateAll();
                       });
-                      Column({ space: 2 }) {
-                        Text(item.name)
-                          .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-                          .fontWeight(FontWeight.Medium)
-                          .fontColor(this.palette.ink);
-                        Text(item.updateVersion ?? this.skillUpdates[item.id]?.latest ?? this.ms().installedStatusUpdateAvailable)
-                          .fontSize(scaledFont(12, this.store.textSizeIndex))
-                          .fontColor(this.palette.control);
-                      }
-                      .alignItems(HorizontalAlign.Start)
-                      .layoutWeight(1);
-                      KettuIcon({ icon: 'chevron-right', iconSize: 15, tint: this.palette.ink3 });
-                    }
+                  }
+                  .width('100%')
+                  .padding({ left: 14, right: 14, top: 13, bottom: 13 })
+                  .alignItems(VerticalAlign.Center);
+                }
+
+                if (this.updatableItems().length > 0 && this.totalMoreInAgentsCount() > 0) {
+                  Column()
                     .width('100%')
-                    .padding({ left: 14, right: 14, top: 11, bottom: 11 })
-                    .onClick((): void => this.openInstalledItemPage(item));
-                  }, (item: MarketplaceInstalledItem): string => `upd-${item.kind}-${item.id}`);
+                    .height(0.5)
+                    .backgroundColor(this.palette.lineSubtle)
+                    .margin({ left: 56 });
                 }
-                .width('100%')
-                .borderRadius(20)
-                .backgroundColor(this.palette.card)
-                .clip(true);
+
+                if (this.totalMoreInAgentsCount() > 0) {
+                  Row({ space: 12 }) {
+                    Stack({ alignContent: Alignment.Center }) {
+                      KettuIcon({ icon: 'search', iconSize: 15, tint: this.palette.control });
+                    }
+                    .width(30)
+                    .height(30)
+                    .borderRadius(15)
+                    .backgroundColor(this.palette.controlTint);
+
+                    Column({ space: 2 }) {
+                      Text(this.moreInAgentsHeading())
+                        .fontSize(scaledFont(15, this.store.textSizeIndex))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.ink);
+                      Text(this.ms().installedMoreInAgentsSub)
+                        .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                        .fontColor(this.palette.ink3)
+                        .lineHeight(17);
+                    }
+                    .alignItems(HorizontalAlign.Start)
+                    .layoutWeight(1);
+
+                    Button(this.ms().installedMoreInAgentsReview)
+                      .type(ButtonType.Capsule)
+                      .height(30)
+                      .padding({ left: 14, right: 14 })
+                      .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.control)
+                      .backgroundColor(this.palette.controlTint)
+                      .onClick((): void => {
+                        this.importAllOpen = true;
+                      });
+                  }
+                  .width('100%')
+                  .padding({ left: 14, right: 14, top: 13, bottom: 13 })
+                  .alignItems(VerticalAlign.Center);
+                }
               }
               .width('100%')
-              .alignItems(HorizontalAlign.Start);
-            }
-
-            // 3. Unified "N more in <host>" external MCP + Skills card
-            if (this.totalMoreInAgentsCount() > 0 && this.installedCategory === 'all') {
-              Row({ space: 12 }) {
-                Stack({ alignContent: Alignment.Center }) {
-                  KettuIcon({ icon: 'download', iconSize: 17, tint: this.palette.control });
-                }
-                .width(36)
-                .height(36)
-                .borderRadius(10)
-                .backgroundColor(this.palette.controlTint);
-
-                Text(this.ms().installedMoreInAgentsTitle
-                  .replace('{n}', String(this.totalMoreInAgentsCount()))
-                  .replace('{agents}', this.currentHostName()))
-                  .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.ink)
-                  .layoutWeight(1);
-
-                Button(this.ms().installedMoreInAgentsReview)
-                  .type(ButtonType.Capsule)
-                  .height(30)
-                  .padding({ left: 14, right: 14 })
-                  .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.control)
-                  .backgroundColor(this.palette.controlTint)
-                  .onClick((): void => {
-                    this.importAllOpen = true;
-                  });
-              }
-              .width('100%')
-              .padding(14)
               .borderRadius(20)
               .backgroundColor(this.palette.card)
-              .alignItems(VerticalAlign.Center);
+              .clip(true);
             }
 
             // 4. Empty state vs 4 kind-grouped cards
             if (this.installedCountForCategory(this.installedCategory) === 0) {
               Column({ space: 12 }) {
-                KettuIcon({ icon: 'marketplace', iconSize: 30, tint: this.palette.faint });
-                Text(this.installedCategory === 'all'
-                  ? this.ms().installedEmptyTitle.replace('{host}', this.currentHostName())
-                  : this.ms().installedEmptyCategory)
+                KettuIcon({ icon: this.isInstalledSearchActive() ? 'search' : 'marketplace', iconSize: 30, tint: this.palette.faint });
+                Text(this.isInstalledSearchActive()
+                  ? this.ms().installedNoMatches
+                  : (this.installedCategory === 'all'
+                    ? this.ms().installedEmptyTitle.replace('{host}', this.currentHostName())
+                    : this.ms().installedEmptyCategory))
                   .fontSize(scaledFont(15.5, this.store.textSizeIndex))
                   .fontWeight(FontWeight.Medium)
                   .fontColor(this.palette.ink2)
                   .textAlign(TextAlign.Center);
 
-                Button(this.ms().installedEmptyBrowseCta)
-                  .type(ButtonType.Capsule)
-                  .height(38)
-                  .padding({ left: 22, right: 22 })
-                  .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor('#FFFFFF')
-                  .backgroundColor(this.palette.control)
-                  .onClick((): void => this.selectPrimarySpace('discover'));
-
-                if (this.totalMoreInAgentsCount() > 0) {
-                  Button(this.ms().installedEmptyImportCta)
+                if (!this.isInstalledSearchActive()) {
+                  Button(this.ms().installedEmptyBrowseCta)
                     .type(ButtonType.Capsule)
                     .height(38)
                     .padding({ left: 22, right: 22 })
-                    .fontSize(scaledFont(14, this.store.textSizeIndex))
+                    .fontSize(scaledFont(14.5, this.store.textSizeIndex))
                     .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.control)
-                    .backgroundColor(this.palette.card)
-                    .onClick((): void => {
-                      this.importAllOpen = true;
-                    });
+                    .fontColor('#FFFFFF')
+                    .backgroundColor(this.palette.control)
+                    .onClick((): void => this.selectPrimarySpace('discover'));
+
+                  if (this.totalMoreInAgentsCount() > 0) {
+                    Button(this.ms().installedEmptyImportCta)
+                      .type(ButtonType.Capsule)
+                      .height(38)
+                      .padding({ left: 22, right: 22 })
+                      .fontSize(scaledFont(14, this.store.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.control)
+                      .backgroundColor(this.palette.card)
+                      .onClick((): void => {
+                        this.importAllOpen = true;
+                      });
+                  }
                 }
               }
               .width('100%')
@@ -2545,18 +2624,24 @@ export struct SearchMarketplace {
             .layoutWeight(1);
           } else {
             this.SpaceSegmentBar();
-            Column({ space: 0 }) {
-              if (this.primarySpace === 'discover') {
+            // Keep both spaces mounted in a Stack to avoid unmount/remount flicker and preserve scroll positions.
+            Stack({ alignContent: Alignment.TopStart }) {
+              Column({ space: 0 }) {
                 this.DiscoverSpaceBody();
-              } else {
+              }
+              .width('100%')
+              .height('100%')
+              .visibility(this.primarySpace === 'discover' ? Visibility.Visible : Visibility.None);
+
+              Column({ space: 0 }) {
                 this.InstalledSpaceBody();
               }
+              .width('100%')
+              .height('100%')
+              .visibility(this.primarySpace === 'installed' ? Visibility.Visible : Visibility.None);
             }
             .width('100%')
-            .layoutWeight(1)
-            .opacity(this.spaceReveal)
-            .translate({ y: (1 - this.spaceReveal) * 4 })
-            .blur(this.spaceReveal < 0.999 && !this.store.reduceMotion ? (1 - this.spaceReveal) * 2 : 0);
+            .layoutWeight(1);
           }
         }
         .width('100%')

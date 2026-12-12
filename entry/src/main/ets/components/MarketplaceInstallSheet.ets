@@ -87,6 +87,9 @@ export struct MarketplaceInstallSheet {
   @State private connectInfo: McpConnectStart | null = null;
   @State private hostOpenUnavailable: boolean = false;
   @State private reopeningOnHost: boolean = false;
+  @State private copiedSignInLink: boolean = false;
+  @State private copiedTryPrompt: boolean = false;
+  @State private deviceNowMs: number = Date.now();
 
   // Plugin consent state
   @State private pluginPlan: InspectedPluginPlan | null = null;
@@ -97,6 +100,7 @@ export struct MarketplaceInstallSheet {
   private unsubHostEvents: HostEventUnsubscribe | null = null;
   private finishedCleanly: boolean = false;
   private prepareGen: number = 0;
+  private deviceTimerId: number = -1;
 
   aboutToAppear(): void {
     this.selectedHostId = this.initialHostId;
@@ -132,6 +136,7 @@ export struct MarketplaceInstallSheet {
 
   aboutToDisappear(): void {
     this.prepareGen++;
+    this.clearDeviceTimer();
     if (this.unsubHostEvents !== null) {
       this.unsubHostEvents();
       this.unsubHostEvents = null;
@@ -139,6 +144,35 @@ export struct MarketplaceInstallSheet {
     if (!this.finishedCleanly) {
       this.cleanupPendingWork();
     }
+  }
+
+  private clearDeviceTimer(): void {
+    if (this.deviceTimerId >= 0) {
+      clearInterval(this.deviceTimerId);
+      this.deviceTimerId = -1;
+    }
+  }
+
+  private startDeviceCountdown(): void {
+    this.clearDeviceTimer();
+    this.deviceNowMs = Date.now();
+    this.deviceTimerId = setInterval((): void => {
+      this.deviceNowMs = Date.now();
+    }, 30000);
+  }
+
+  private deviceExpiryText(): string {
+    const expiresAt = this.connectInfo?.expiresAt ?? 0;
+    if (expiresAt <= 0) return '';
+    const remainingMin = Math.ceil((expiresAt - this.deviceNowMs) / 60000);
+    if (remainingMin <= 0) return this.ms().installSheetCodeExpired;
+    if (remainingMin === 1) return this.ms().installSheetCodeExpiresInOne;
+    return this.ms().installSheetCodeExpiresInMany.replace('{n}', String(remainingMin));
+  }
+
+  private isDeviceCodeExpired(): boolean {
+    const expiresAt = this.connectInfo?.expiresAt ?? 0;
+    return expiresAt > 0 && expiresAt <= this.deviceNowMs;
   }
 
   private ms(): MarketplaceStrings {
@@ -238,6 +272,7 @@ export struct MarketplaceInstallSheet {
     const url = this.connectInfo?.url ?? '';
     if (url.length === 0) return;
     copyToPasteboard(url);
+    this.copiedSignInLink = true;
     this.store.showToast(this.ms().actionCopied);
   }
 
@@ -474,13 +509,16 @@ export struct MarketplaceInstallSheet {
       const oauthFlow = this.effectiveOauthFlow();
       if (oauthFlow !== null) {
         this.hostOpenUnavailable = false;
-        const connect = await this.store.marketConnect(this.selectedHostId, serverId, true);
+        this.copiedSignInLink = false;
+        const openOnHost = oauthFlow !== 'device';
+        const connect = await this.store.marketConnect(this.selectedHostId, serverId, openOnHost);
         this.connectInfo = connect;
         if (connect !== null && connect.kind === 'open') {
           this.finishedCleanly = true;
           this.stage = 'ready';
           this.onInstalled(this.selectedHostId);
         } else if (connect !== null && connect.kind === 'device') {
+          this.startDeviceCountdown();
           this.stage = 'device';
         } else {
           this.stage = 'waiting';
@@ -569,20 +607,26 @@ export struct MarketplaceInstallSheet {
     return `Use ${title} to help me with my current task.`;
   }
 
+  private sheetHeaderTitle(): string {
+    if (this.stage === 'ready') return this.ms().installSheetInstalledHeader;
+    if (this.stage === 'waiting' || this.stage === 'device') {
+      return this.effectiveOauthFlow() !== null
+        ? this.ms().installSheetSignInTitle.replace('{name}', this.displayTitle())
+        : this.ms().installSheetTitlePrefix.replace('{name}', this.displayTitle());
+    }
+    return this.ms().installSheetTitlePrefix.replace('{name}', this.displayTitle());
+  }
+
   @Builder
-  private SheetHeader(showTitle: boolean) {
+  private SheetHeader() {
     Row({ space: 10 }) {
-      if (showTitle) {
-        Text(this.ms().installSheetTitlePrefix.replace('{name}', this.displayTitle()))
-          .fontSize(scaledFont(20, this.textSizeIndex))
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1);
-      } else {
-        Blank();
-      }
+      Text(this.sheetHeaderTitle())
+        .fontSize(scaledFont(20, this.textSizeIndex))
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.palette.ink)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1);
       Button({ type: ButtonType.Circle }) {
         KettuIcon({ icon: 'close', iconSize: 16, tint: this.palette.ink2 });
       }
@@ -1134,7 +1178,7 @@ export struct MarketplaceInstallSheet {
 
   build() {
     Column({ space: 0 }) {
-      this.SheetHeader(this.stage === 'form' || this.stage === 'loading');
+      this.SheetHeader();
 
       if (this.stage === 'loading') {
         Column({ space: 12 }) {
@@ -1193,27 +1237,27 @@ export struct MarketplaceInstallSheet {
                 void this.reopenBrowserAuth();
               });
             if ((this.connectInfo?.url ?? '').length > 0) {
-              Button(this.ms().installSheetCopySignInLink)
+              Button(this.copiedSignInLink ? this.ms().installSheetCopiedSignInLink : this.ms().installSheetCopySignInLink)
                 .type(ButtonType.Capsule)
                 .width('100%')
                 .height(40)
                 .fontSize(scaledFont(15, this.textSizeIndex))
                 .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.control)
+                .fontColor(this.copiedSignInLink ? this.palette.success : this.palette.control)
                 .backgroundColor(this.palette.subtle)
                 .onClick((): void => {
                   this.copySignInLink();
                 });
             }
           } else if ((this.connectInfo?.url ?? '').length > 0) {
-            Button(this.ms().installSheetCopySignInLink)
+            Button(this.copiedSignInLink ? this.ms().installSheetCopiedSignInLink : this.ms().installSheetCopySignInLink)
               .type(ButtonType.Capsule)
               .width('100%')
               .height(40)
               .fontSize(scaledFont(15, this.textSizeIndex))
               .fontWeight(FontWeight.Medium)
               .fontColor('#FFFFFF')
-              .backgroundColor(this.palette.control)
+              .backgroundColor(this.copiedSignInLink ? this.palette.success : this.palette.control)
               .onClick((): void => {
                 this.copySignInLink();
               });
@@ -1274,6 +1318,12 @@ export struct MarketplaceInstallSheet {
             });
           }
           TurnDots({ color: this.palette.control });
+          if (this.deviceExpiryText().length > 0) {
+            Text(this.deviceExpiryText())
+              .fontSize(scaledFont(12.5, this.textSizeIndex))
+              .fontColor(this.isDeviceCodeExpired() ? this.palette.warning : this.palette.ink3)
+              .textAlign(TextAlign.Center);
+          }
         }
         .width('100%')
         .padding({ left: 24, right: 24, top: 12, bottom: 20 })
@@ -1350,6 +1400,54 @@ export struct MarketplaceInstallSheet {
             .fontColor(this.palette.ink2)
             .textAlign(TextAlign.Center)
             .lineHeight(20);
+
+          // Try it prompt card (matching g10-market Ready hi-fi & iOS PR #222)
+          Column({ space: 10 }) {
+            Row({ space: 8 }) {
+              Text(this.ms().installSheetTryItLabel.toUpperCase())
+                .fontSize(scaledFont(11.5, this.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .letterSpacing(0.4)
+                .fontColor(this.palette.ink3)
+                .layoutWeight(1);
+
+              Row({ space: 4 }) {
+                KettuIcon({
+                  icon: this.copiedTryPrompt ? 'check' : 'copy',
+                  iconSize: 12,
+                  tint: this.copiedTryPrompt ? this.palette.success : this.palette.control,
+                });
+                Text(this.copiedTryPrompt ? this.ms().actionCopied : this.ms().actionCopy)
+                  .fontSize(scaledFont(12.5, this.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.copiedTryPrompt ? this.palette.success : this.palette.control);
+              }
+              .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+              .borderRadius(999)
+              .backgroundColor(this.palette.subtle)
+              .alignItems(VerticalAlign.Center)
+              .onClick((): void => {
+                copyToPasteboard(this.starterPrompt());
+                this.copiedTryPrompt = true;
+                this.store.showToast(this.ms().actionCopied);
+              });
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center);
+
+            Text(`“${this.starterPrompt()}”`)
+              .fontSize(scaledFont(14.5, this.textSizeIndex))
+              .fontColor(this.palette.ink)
+              .lineHeight(20)
+              .width('100%');
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+          .padding(14)
+          .borderRadius(16)
+          .backgroundColor(this.palette.card)
+          .border({ width: 0.5, color: this.palette.line })
+          .margin({ top: 6 });
         }
         .width('100%')
         .padding({ left: 24, right: 24, top: 28, bottom: 24 })
