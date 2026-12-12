@@ -25,8 +25,12 @@ function numeric(value: unknown): number {
 
 function count(value: unknown): number {
   const result = numeric(value);
-  if (!Number.isInteger(result) || result < 0) throw new Error('Invalid usage count');
-  return result;
+  if (result < 0) throw new Error('Invalid usage count');
+  if (!Number.isInteger(result)) {
+    // Preserve integer precision safely for large 64-bit token counts serialized over JSON.
+    return Math.min(Number.MAX_SAFE_INTEGER, Math.round(result));
+  }
+  return Math.min(Number.MAX_SAFE_INTEGER, result);
 }
 
 function optionalNumber(value: unknown): number | null { return value == null ? null : numeric(value); }

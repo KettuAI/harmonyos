@@ -19,6 +19,7 @@ import type { AppStore } from '../state/AppStore';
 import { pickAttachments, prepareAttachment } from '../state/AttachmentPicker';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
+import { botPresetShortLabel } from '../theme/BotStrings';
 import { botV2Strings } from '../theme/BotV2Strings';
 import { scaledFont } from '../theme/Typography';
 import { BotAvatarView } from './BotAvatarView';
@@ -210,23 +211,30 @@ export struct BotAvatarPickerSheet {
           .backgroundColor(this.palette.faint)
           .margin({ top: 10 });
 
-        Row() {
-          Text(botV2Strings(this.lang).avatarPickerTitle)
+        Row({ space: 8 }) {
+          Text(botV2Strings(this.lang).cancel)
+            .fontSize(scaledFont(14, this.store.textSizeIndex))
+            .fontColor(this.palette.ink2)
+            .onClick((): void => { if (!this.uploading) this.onDismiss(); });
+          Text(botV2Strings(this.lang).botAvatarTitle)
             .fontSize(scaledFont(16.5, this.store.textSizeIndex))
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.ink)
+            .textAlign(TextAlign.Center)
             .layoutWeight(1);
-          Stack({ alignContent: Alignment.Center }) {
-            KettuIcon({ icon: 'close', iconSize: 14, tint: this.palette.ink2 });
+          if (this.uploading) {
+            TurnDots({ phase: 'chase', color: this.palette.control, dotGridSize: 13, reduceMotion: this.store.reduceMotion });
+          } else {
+            Text(botV2Strings(this.lang).done)
+              .fontSize(scaledFont(14, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.control)
+              .onClick((): void => { void this.applyChoice(); });
           }
-          .width(30)
-          .height(30)
-          .borderRadius(15)
-          .backgroundColor(this.palette.subtle)
-          .onClick((): void => { if (!this.uploading) this.onDismiss(); });
         }
         .width('100%')
-        .padding({ left: 18, right: 16 });
+        .padding({ left: 18, right: 18 })
+        .alignItems(VerticalAlign.Center);
 
         // Live preview
         Row() {
@@ -245,13 +253,13 @@ export struct BotAvatarPickerSheet {
         .justifyContent(FlexAlign.Center)
         .padding({ top: 4, bottom: 4 });
 
-        // Mode segmented bar
+        // Mode segmented bar: Origami / Letters / Photo
         Row({ space: 4 }) {
           ForEach(['animal', 'monogram', 'photo'] as AvatarPickerTab[], (tab: AvatarPickerTab) => {
             Text(tab === 'animal'
               ? botV2Strings(this.lang).avatarTabAnimal
               : (tab === 'monogram'
-                ? botV2Strings(this.lang).avatarTabMonogram
+                ? botV2Strings(this.lang).avatarTabLetters
                 : botV2Strings(this.lang).avatarTabPhoto))
               .layoutWeight(1)
               .textAlign(TextAlign.Center)
@@ -279,19 +287,25 @@ export struct BotAvatarPickerSheet {
               Grid() {
                 ForEach(BOT_AVATAR_PRESETS, (preset: BotAvatarPreset) => {
                   GridItem() {
-                    Stack({ alignContent: Alignment.Center }) {
+                    Column({ space: 3 }) {
                       BotAvatarView({
                         avatar: { kind: 'preset', preset, palette: this.selectedPalette },
-                        avatarSize: 44,
+                        avatarSize: 40,
                         fallbackName: preset,
                         palette: this.palette,
                         isDark: this.isDark,
                         quiet: true,
                         reduceMotion: true,
                       });
+                      Text(botPresetShortLabel(preset, this.lang))
+                        .fontSize(scaledFont(10.5, this.store.textSizeIndex))
+                        .fontColor(this.selectedPreset === preset ? this.palette.ink : this.palette.ink3)
+                        .maxLines(1);
                     }
                     .width('100%')
-                    .height(56)
+                    .height(68)
+                    .justifyContent(FlexAlign.Center)
+                    .alignItems(HorizontalAlign.Center)
                     .borderRadius(14)
                     .backgroundColor(this.selectedPreset === preset ? this.palette.controlTint : this.palette.subtle)
                     .border({
@@ -300,7 +314,6 @@ export struct BotAvatarPickerSheet {
                     })
                     .onClick((): void => {
                       this.selectedPreset = preset;
-                      this.selectedPalette = defaultBotPalette(preset);
                     });
                   }
                 }, (preset: BotAvatarPreset): string => `${preset}-${this.selectedPalette}`);
@@ -309,7 +322,7 @@ export struct BotAvatarPickerSheet {
               .columnsGap(8)
               .rowsGap(8)
               .width('100%')
-              .height(186);
+              .height(222);
 
               this.PaletteStrip();
             } else if (this.activeTab === 'monogram') {

@@ -7,6 +7,7 @@ import {
   inboxNeedCategoryOf,
 } from '@kettu/kit';
 import type {
+  DecisionEntry,
   ElicitationFormValue,
   GenUiStateMap,
   InboxNeedFilter,
@@ -25,6 +26,7 @@ import type { AppLanguage } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { BotChannelReplyCard, BotDeliveryCard, BotWorkRequestCard } from './BotThreadCardsV2';
+import { DecisionCompareSheet } from './DecisionCards';
 import { ElicitationCard } from './ElicitationCards';
 import { HostIcon } from './HostIcon';
 import { KettuIcon } from './KettuIcon';
@@ -60,6 +62,10 @@ export struct RequestSheet {
   @Prop inboxFilter: InboxNeedFilter = 'all';
   @State activeIndex: number = 0;
   @State justSaidExpanded: boolean = false;
+  @State compareDecision: DecisionEntry | null = null;
+  @State compareInitialOptionId: string = '';
+  @State compareHostId: string = '';
+  @State compareSessionId: string = '';
   onDismiss: () => void = () => {};
   onOpenItem: (item: NeedItem) => void = () => {};
   onOpenSession: (sessionId: string) => void = () => {};
@@ -250,6 +256,12 @@ export struct RequestSheet {
           hideReplyInstead: true,
           inSheet: true,
           onAnswered: (): void => this.handleAnswered(item),
+          onOpenDecisionCompare: (decEntry: DecisionEntry, selectedOptionId: string): void => {
+            this.compareDecision = decEntry;
+            this.compareInitialOptionId = selectedOptionId;
+            this.compareHostId = item.hostId;
+            this.compareSessionId = item.sessionId ?? '';
+          },
         });
       } else if (req.kind === 'questions' && req.entry?.question !== undefined && item.sessionId !== undefined) {
         QuestionCard({
@@ -622,6 +634,31 @@ export struct RequestSheet {
               else if (event.offsetX > 32) this.step(-1);
             }),
         );
+      }
+
+      if (this.compareDecision !== null) {
+        DecisionCompareSheet({
+          store: this.store,
+          hostId: this.compareHostId,
+          fullSessionId: this.compareSessionId,
+          entry: this.compareDecision,
+          initialOptionId: this.compareInitialOptionId,
+          online: this.current()?.hostOnline ?? true,
+          palette: this.palette,
+          lang: this.lang,
+          textSizeIndex: this.textSizeIndex,
+          isDark: this.isDark,
+          onDismiss: (): void => {
+            this.compareDecision = null;
+          },
+          onAnswered: (): void => {
+            const cur = this.current();
+            this.compareDecision = null;
+            if (cur !== undefined) {
+              this.handleAnswered(cur);
+            }
+          },
+        });
       }
     }
     .width('100%')

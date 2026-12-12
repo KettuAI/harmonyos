@@ -4,10 +4,18 @@ import { emptyParts, partsTotal } from '../state/UsageTypes';
 import type { DayRange, UsageMetric, UsagePage, UsageScope } from '../state/UsageTypes';
 import { UsageBarChart, UsageDonut, UsageHeatmap, usageChartColors } from './UsageCharts';
 import { UsageFormat, usageText } from './UsageFormat';
+import { KettuIcon } from './KettuIcon';
 import { usageActivity, usageBreakdown, usageBusiestHours, usageDayTotals, usageFigures,
   usageHourValues, usageKind, usageSeries, usageTrend } from './UsageStats';
 import type { UsageActivity, UsageBreakdownRow, UsageDayTotal, UsageFigures, UsageGrouping,
   UsageKind, UsageTrend, UsageTrendBar } from './UsageStats';
+
+interface UsagePickedAgentShare {
+  id: string;
+  name: string;
+  share: string;
+  color: string;
+}
 
 interface UsageTokenPart { name: string; value: number; color: string; }
 
@@ -193,16 +201,24 @@ export struct UsageDashboard {
     const requests = this.page.scope === 'kettu' ? parts.turns : parts.requests;
     const requestKind: UsageKind = this.page.scope === 'kettu' ? 'turns' : 'requests';
     const cost = parts.cost === null ? '' : ` · ${UsageFormat.usd(parts.cost)}`;
-    return `${label} · ${UsageFormat.count(partsTotal(parts),
+    return `${label} · ${UsageFormat.figure(partsTotal(parts),
       this.language)} ${this.text('tokens', 'Token')}${cost} · ${UsageFormat.whole(requests, this.language)} ${UsageFormat.metric(requestKind, this.language)}`;
   }
-  private pickedShares(): string {
+  private pickedAgentShares(): UsagePickedAgentShare[] {
     const bar = this.picked();
-    if (!bar) { return ''; }
+    if (!bar) { return []; }
     const used = this.shownSeries().filter((id: string): boolean => (bar.byAgent.get(id) ?? 0) > 0);
     used.sort((a: string, b: string): number => (bar.byAgent.get(b) ?? 0) - (bar.byAgent.get(a) ?? 0));
     const total = used.reduce((sum: number, id: string): number => sum + (bar.byAgent.get(id) ?? 0), 0);
-    return used.map((id: string): string => `${this.agentName(id)} ${UsageFormat.share((bar.byAgent.get(id) ?? 0) / total)}`).join(' · ');
+    if (total <= 0) return [];
+    return used.map((id: string): UsagePickedAgentShare => {
+      return {
+        id,
+        name: this.agentName(id),
+        share: UsageFormat.share((bar.byAgent.get(id) ?? 0) / total),
+        color: this.agentColor(id),
+      };
+    });
   }
   private tokenParts(): UsageTokenPart[] {
     const parts = this.facts.parts;
@@ -263,14 +279,14 @@ export struct UsageDashboard {
         UsageStat({ value: this.metric === 'cost' && !this.facts.priced ? this.text('No price', '无价格') : this.figure(this.facts.total),
           label: UsageFormat.metric(this.kind(), this.language), note: this.rangeName(), palette: this.palette,
           textSizeIndex: this.textSizeIndex }).layoutWeight(1);
-        UsageStat({ value: this.averages.average === undefined ? '—' : this.figure(this.averages.average),
+        UsageStat({ value: (this.metric === 'cost' && !this.facts.priced) || this.averages.average === undefined ? '—' : this.figure(this.averages.average),
           label: this.page.hours ? this.text('Per active hour', '每个活跃小时') : this.text('Per active day', '每个活跃日'),
           note: this.page.hours ? this.text(`${this.averages.activeDays} active hours`, `${this.averages.activeDays} 个活跃小时`) :
             this.text(`${this.averages.activeDays} active days`, `${this.averages.activeDays} 天有用量`),
           palette: this.palette, textSizeIndex: this.textSizeIndex }).layoutWeight(1);
       }.width('100%');
       Row({ space: 12 }) {
-        UsageStat({ value: this.averages.peak ? this.figure(this.averages.peak.total) : '—',
+        UsageStat({ value: (this.metric === 'cost' && !this.facts.priced) || !this.averages.peak ? '—' : this.figure(this.averages.peak.total),
           label: this.page.hours ? this.text('Busiest hour', '用量最多的一小时') : this.text('Busiest day', '用量最多的一天'),
           note: this.averages.peak ? (this.page.hours ? UsageFormat.hourSpan(new Date(this.averages.peak.day).getHours(), this.language) :
             UsageFormat.weekdayDay(this.averages.peak.day, this.language)) : '—',
@@ -314,14 +330,43 @@ export struct UsageDashboard {
         this.trend.unit === 'day' ? this.text('By day', '按天') : this.trend.unit === 'week' ? this.text('By week', '按周') :
           this.text('By month', '按月')} · ${this.rangeName()}`, palette: this.palette, textSizeIndex: this.textSizeIndex });
       if (this.picked()) {
-        Column({ space: 4 }) {
-          Text(this.pickedLabel()).fontSize(scaledFont(12.5, this.textSizeIndex)).fontColor(this.palette.ink2);
-          if (this.pickedShares() !== '') {
-            Text(this.pickedShares()).fontSize(scaledFont(12.5, this.textSizeIndex)).fontColor(this.palette.ink2);
+        Row({ space: 8 }) {
+          Column({ space: 5 }) {
+            Text(this.pickedLabel()).fontSize(scaledFont(12.5, this.textSizeIndex)).fontColor(this.palette.ink);
+            if (this.pickedAgentShares().length > 0) {
+              Flex({ wrap: FlexWrap.Wrap }) {
+                ForEach(this.pickedAgentShares(), (item: UsagePickedAgentShare) => {
+                  Row({ space: 4 }) {
+                    Rect().width(7).height(7).radius(2).fill(item.color);
+                    Text(`${item.name} ${item.share}`)
+                      .fontSize(scaledFont(12, this.textSizeIndex))
+                      .fontColor(this.palette.ink2);
+                  }
+                  .margin({ right: 10, bottom: 2 })
+                  .alignItems(VerticalAlign.Center);
+                }, (item: UsagePickedAgentShare): string => item.id);
+              }
+              .width('100%');
+            }
           }
-        }.alignItems(HorizontalAlign.Start).width('100%').padding({ left: 9, right: 9, top: 7, bottom: 7 })
-          .backgroundColor(this.palette.subtle).borderRadius(9)
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1);
+
+          Stack({ alignContent: Alignment.Center }) {
+            KettuIcon({ icon: 'close', iconSize: 12, tint: this.palette.ink3 });
+          }
+          .width(24)
+          .height(24)
+          .borderRadius(12)
+          .backgroundColor(this.palette.card)
           .onClick((): void => { this.selected = -1; });
+        }
+        .alignItems(VerticalAlign.Top)
+        .width('100%')
+        .padding({ left: 10, right: 8, top: 8, bottom: 8 })
+        .backgroundColor(this.palette.subtle)
+        .borderRadius(10)
+        .border({ width: 0.5, color: this.palette.line });
       }
       UsageBarChart({ bars: this.trend.bars, series: this.shownSeries(),
         colors: this.shownSeries().map((id: string): string => this.agentColor(id)), palette: this.palette,

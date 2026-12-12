@@ -8,6 +8,7 @@ export function usageText(language: string, english: string, chinese: string): s
 
 export class UsageFormat {
   static count(value: number, language: string = 'en', significant: boolean = false): string {
+    if (!Number.isFinite(value)) return '0';
     const chinese = language.startsWith('zh');
     const units: string[] = chinese ? ['', '万', '亿', '万亿'] : ['', 'K', 'M', 'B', 'T'];
     const base = chinese ? 10000 : 1000;
@@ -27,21 +28,35 @@ export class UsageFormat {
   static figure(value: number, language: string = 'en'): string { return UsageFormat.count(value, language, true); }
 
   static whole(value: number, language: string = 'en'): string {
+    if (!Number.isFinite(value)) return '0';
     return Math.abs(value) >= 100000 ? UsageFormat.count(value, language) :
       Math.round(value).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   }
 
   static usd(value: number): string {
+    if (!Number.isFinite(value)) return '$0.00';
     const fixed = value.toFixed(value < 100 ? 2 : 0).split('.');
     return '$' + fixed[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (fixed.length > 1 ? '.' + fixed[1] : '');
   }
 
+  static axisUsd(value: number): string {
+    if (!Number.isFinite(value)) return '$0';
+    const isWhole = Math.abs(value - Math.round(value)) < 0.001;
+    const fixed = value.toFixed(isWhole || value >= 100 ? 0 : (value < 10 ? 2 : 1)).split('.');
+    return '$' + fixed[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (fixed.length > 1 ? '.' + fixed[1] : '');
+  }
+
   static share(value: number): string {
+    if (!Number.isFinite(value)) return '0%';
     return value > 0 && value < 0.005 ? '<1%' : `${Math.round(value * 100)}%`;
   }
 
   static value(value: number, kind: UsageKind, language: string = 'en'): string {
     return kind === 'cost' ? UsageFormat.usd(value) : UsageFormat.count(value, language);
+  }
+
+  static axisValue(value: number, kind: UsageKind, language: string = 'en'): string {
+    return kind === 'cost' ? UsageFormat.axisUsd(value) : UsageFormat.count(value, language);
   }
 
   static metric(kind: UsageKind, language: string): string {

@@ -328,7 +328,7 @@ export function buildMcpTargetParams(target: string): Object {
 }
 
 export function buildMcpNoticeParams(notice: string): Object {
-  return { notice };
+  return { id: notice };
 }
 
 export function buildMcpPreviewParams(text: string): Object {
@@ -340,7 +340,10 @@ export function buildMcpAddParams(text: string, choices: McpImportChoice[]): Obj
   return { text, choices: base.choices };
 }
 
-export function buildMcpStopInstanceParams(instanceId: string): Object {
+export function buildMcpStopInstanceParams(instanceId: string, serverId?: string): Object {
+  if (serverId !== undefined && serverId.length > 0) {
+    return { serverId, instance: instanceId };
+  }
   return { id: instanceId };
 }
 
@@ -472,14 +475,14 @@ export function parseMcpDiscoveryRow(raw: unknown): McpDiscoveryRowFull | null {
 export function parseMcpDiscoveryResult(raw: unknown): McpDiscoveryResult {
   const o = obj(raw);
   const servers: McpDiscoveryRowFull[] = [];
-  if (Array.isArray(o?.servers)) {
+  if (o !== undefined && Array.isArray(o.servers)) {
     for (let i = 0; i < o.servers.length; i++) {
       const row = parseMcpDiscoveryRow(o.servers[i]);
       if (row !== null) servers.push(row);
     }
   }
   const errors: McpDiscoveryFileError[] = [];
-  if (Array.isArray(o?.errors)) {
+  if (o !== undefined && Array.isArray(o.errors)) {
     for (let i = 0; i < o.errors.length; i++) {
       const e = obj(o.errors[i]);
       if (e === undefined) continue;
@@ -605,7 +608,7 @@ export function buildMcpCallsParams(
 
 export function parseMcpCallsResponse(raw: unknown): McpCallRecord[] {
   const o = obj(raw);
-  const arr = Array.isArray(o?.calls) ? o.calls : (Array.isArray(raw) ? raw : []);
+  const arr = (o !== undefined && Array.isArray(o.calls)) ? o.calls : (Array.isArray(raw) ? raw : []);
   const out: McpCallRecord[] = [];
   for (let i = 0; i < arr.length; i++) {
     const c = obj(arr[i]);
@@ -862,7 +865,7 @@ export function parseMcpTerminalBackups(raw: unknown): McpTerminalBackup[] {
 export function parseMcpStatus(raw: unknown): McpStatusResult {
   const o = obj(raw);
   const servers: McpStatusServer[] = [];
-  if (Array.isArray(o?.servers)) {
+  if (o !== undefined && Array.isArray(o.servers)) {
     for (let i = 0; i < o.servers.length; i++) {
       const s = obj(o.servers[i]);
       if (s === undefined) continue;
@@ -884,7 +887,7 @@ export function parseMcpStatus(raw: unknown): McpStatusResult {
     }
   }
   const places: McpStatusPlace[] = [];
-  if (Array.isArray(o?.places)) {
+  if (o !== undefined && Array.isArray(o.places)) {
     for (let i = 0; i < o.places.length; i++) {
       const p = obj(o.places[i]);
       if (p === undefined) continue;

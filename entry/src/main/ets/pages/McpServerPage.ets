@@ -44,7 +44,7 @@ import { McpToolReviewSheet } from '../components/McpToolReviewSheet';
 import { TurnDots } from '../components/TurnDots';
 import type { AppStore, HostEventUnsubscribe } from '../state/AppStore';
 import type { HostWireEvent, LiveAgent } from '../state/LiveSessions';
-import { parseMarketWireEvent } from '../state/McpProtocol';
+import { buildMcpStopInstanceParams, parseMarketWireEvent } from '../state/McpProtocol';
 import { MarketplaceStrings, marketplaceStrings } from '../theme/MarketplaceStrings';
 import { mcpStrings, McpStrings } from '../theme/McpStrings';
 import { DARK_PALETTE, ThemePalette } from '../theme/Palette';
@@ -170,6 +170,9 @@ export struct McpServerPage {
     this.alive = true;
     this.unsubEvents = this.store.onHostEvent((hId: string, ev: HostWireEvent): void => {
       if (!this.alive || hId !== this.hostId) return;
+      if (ev.type === 'market.terminalChanged' || ev.type === 'settings.changed') {
+        void this.refreshTerminalRows();
+      }
       const parsed = parseMarketWireEvent(ev.type, ev.raw);
       if (parsed === null) return;
       if (parsed.kind === 'market.mcpCheckChanged' && parsed.serverId === this.serverId) {
@@ -294,6 +297,15 @@ export struct McpServerPage {
     try {
       const map = await this.store.fetchMcpKeys(this.hostId);
       if (this.alive) this.configuredKeys = map[this.serverId] ?? [];
+    } catch {
+      // Ignore transient refresh failure.
+    }
+  }
+
+  private async refreshTerminalRows(): Promise<void> {
+    try {
+      const rows = await this.store.fetchMcpTerminalRows(this.hostId);
+      if (this.alive) this.terminalRows = rows;
     } catch {
       // Ignore transient refresh failure.
     }
@@ -524,7 +536,7 @@ export struct McpServerPage {
 
   private async stopInstance(instanceId: string): Promise<void> {
     try {
-      await this.store.stopMcpInstance(this.hostId, instanceId);
+      await this.store.requestHost(this.hostId, 'market.mcpStop', buildMcpStopInstanceParams(instanceId, this.serverId));
       const list = await this.store.fetchMcpInstances(this.hostId, this.serverId);
       if (this.alive) this.instances = list;
     } catch (err) {
@@ -1457,6 +1469,7 @@ export struct McpServerPage {
                 .onClick((): void => { this.reviewSheetOpen = true; });
             } else {
               Toggle({ type: ToggleType.Switch, isOn: srv.toolsOff.indexOf(tool.name) < 0 })
+                .selectedColor(this.palette.switchOn)
                 .onChange((_isOn: boolean): void => this.toggleTool(tool.name));
             }
           }
@@ -1661,6 +1674,7 @@ export struct McpServerPage {
           .fontColor(this.palette.ink)
           .layoutWeight(1);
         Toggle({ type: ToggleType.Switch, isOn: srv.on })
+          .selectedColor(this.palette.switchOn)
           .onChange((isOn: boolean): void => this.toggleServerOn(isOn));
       }
       .width('100%')

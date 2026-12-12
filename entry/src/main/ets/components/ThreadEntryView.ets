@@ -1,8 +1,14 @@
 import { pasteboard } from '@kit.BasicServicesKit';
 import {
   canonicalMediaFileKey,
+  decisionEntryOf,
+  isKettuDividerEvent,
+  kettuEventOf,
   mediaCarriedSourceKey,
+  stepCheckDataOf,
   stepTime,
+  swarmReceiptOf,
+  unknownEntryKindOf,
 } from '@kettu/kit';
 import type {
   ArtifactSummary,
@@ -10,6 +16,7 @@ import type {
   ComputerAppChoice,
   ControlAskAnswer,
   ConversationRow,
+  DecisionEntry,
   DeviceAccessChoice,
   ElicitationFormValue,
   GenUiStateMap,
@@ -26,6 +33,7 @@ import type {
   SettingsChangeDecision,
   SiteAccessChoice,
   SurfaceAccessChoice,
+  SwarmSnapshotLite,
   WorkflowSuggestionItem,
   WorkflowSuggestionReply,
 } from '@kettu/kit';
@@ -51,6 +59,7 @@ import {
   BotWorkRequestCard,
 } from './BotThreadCardsV2';
 import { ChangesCard } from './ChangesCard';
+import { DecisionThreadCard } from './DecisionCards';
 import { ElicitationCard } from './ElicitationCards';
 import { MarkdownText } from './MarkdownText';
 import { PlanApprovalCard } from './PlanApprovalCard';
@@ -67,6 +76,13 @@ import {
   SettingsChangeCard,
 } from './SystemRequestCards';
 import { TakeoverLine } from './TakeoverLine';
+import {
+  KettuDividerRow,
+  StepCheckCard,
+  SwarmReceiptCard,
+  TurnFooter,
+  UnknownEntryCard,
+} from './ThreadParityCards';
 import {
   ThreadArtifactCard,
   ThreadCarriedRefsView,
@@ -87,6 +103,9 @@ export struct ThreadEntryView {
   @Prop textSizeIndex: number = 2;
   @Prop isDark: boolean = false;
   @Prop canEdit: boolean = false;
+  @Prop canFork: boolean = false;
+  @Prop online: boolean = true;
+  @Prop hostName: string = '';
   @Prop takeoverAgentName: string = '';
   @Prop sessionId: string = '';
   @Prop hostId: string = '';
@@ -95,6 +114,7 @@ export struct ThreadEntryView {
   @Prop blobUrls: Record<string, string> = {};
   @Prop blobsRevision: number = 0;
   onEditFromHere: (entryId: string) => void = () => {};
+  onForkFromEntry: (entryId: string) => void = () => {};
   onEnsureBlob: (hash: string) => void = () => {};
   onOpenLocalLink?: (rawTarget: string) => void;
   onOpenMedia?: (item: MediaItem) => void;
@@ -258,7 +278,26 @@ export struct ThreadEntryView {
 
   build() {
     Column({ space: 5 }) {
-      if (this.row.entries[0].kind === 'session_message' ||
+      if (this.row.entries[0].kind === 'user' && isKettuDividerEvent(kettuEventOf(this.row.entries[0]))) {
+        KettuDividerRow({
+          event: kettuEventOf(this.row.entries[0])!,
+          fallbackText: this.row.entries[0].text ?? '',
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+        });
+      } else if (this.row.entries[0].kind === 'tool' && stepCheckDataOf(this.row.entries[0]) !== undefined) {
+        StepCheckCard({
+          toolTitle: this.row.entries[0].tool?.name ?? 'report_step',
+          checkData: stepCheckDataOf(this.row.entries[0])!,
+          durationLabel: this.row.entries[0].tool?.durationMs !== undefined
+            ? stepTime(this.row.entries[0].tool.durationMs, this.strings.language === 'zh-CN')
+            : '',
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+        });
+      } else if (this.row.entries[0].kind === 'session_message' ||
         (this.row.entries[0].kind === 'user' &&
           (this.row.entries[0].fromSessionId !== undefined || this.row.entries[0].fromSessionEnded !== undefined ||
             this.row.entries[0].kettu === true || this.isSubagentSession))) {
@@ -335,7 +374,17 @@ export struct ThreadEntryView {
           isDark: this.isDark,
         });
       } else if (this.row.entries[0].kind === 'turn_end') {
-        Text(this.stopLabel()).fontColor(this.palette.threadFaint).fontSize(scaledFont(12, this.textSizeIndex));
+        TurnFooter({
+          label: this.stopLabel(),
+          replyMarkdown: this.row.replyMarkdown ?? '',
+          replyEntryId: this.row.replyEntryId ?? this.row.entries[0].id,
+          canFork: this.canFork,
+          online: this.online,
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+          onFork: (entryId: string): void => this.onForkFromEntry(entryId),
+        });
       } else if (this.row.entries[0].kind === 'compaction') {
         Text(sessionStrings(this.strings.language).compacted).fontColor(this.palette.threadMuted)
           .fontSize(scaledFont(12, this.textSizeIndex)).padding({ left: 10, right: 10, top: 5, bottom: 5 })
@@ -348,14 +397,21 @@ export struct ThreadEntryView {
               .fontColor(this.palette.threadMuted).fontSize(scaledFont(13, this.textSizeIndex));
           }.width('100%').alignItems(HorizontalAlign.Start).padding(10).borderRadius(10).backgroundColor(this.palette.subtle);
         }, (_result: QuestionResult, index: number): string => String(index));
-      } else if (this.row.entries[0].kind === 'notice' || this.row.entries[0].kind === 'unsupported') {
-        Text(this.row.entries[0].kind === 'notice' ? this.row.entries[0].text : sessionStrings(this.strings.language).unsupported)
+      } else if (this.row.entries[0].kind === 'notice') {
+        Text(this.row.entries[0].text ?? '')
           .fontSize(scaledFont(13.5, this.textSizeIndex))
           .fontColor(this.row.entries[0].severity === 'error' ? this.palette.danger :
             this.row.entries[0].severity === 'warning' ? this.palette.warning : this.palette.ink2)
           .padding(10).width('100%').borderRadius(10)
-          .backgroundColor(this.row.entries[0].severity === 'error' ? this.palette.dangerTint : this.palette.subtle)
-          .border({ width: this.row.entries[0].kind === 'unsupported' ? 0.5 : 0, style: BorderStyle.Dashed, color: this.palette.lineStrong });
+          .backgroundColor(this.row.entries[0].severity === 'error' ? this.palette.dangerTint : this.palette.subtle);
+      } else if (this.row.entries[0].kind === 'unsupported') {
+        UnknownEntryCard({
+          hostName: this.hostName,
+          rawKind: unknownEntryKindOf(this.row.entries[0]) ?? '',
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+        });
       }
     }.id(this.anchorId).width('100%').alignItems(HorizontalAlign.Start);
   }
@@ -379,6 +435,7 @@ export struct StoreThreadEntryView {
   @Prop textSizeIndex: number = 2;
   @Prop online: boolean = true;
   @Prop isDark: boolean = false;
+  @Prop swarmSummary: SwarmSnapshotLite | undefined = undefined;
   onResolvePermission: (requestId: string, optionId: string, note?: string) => Promise<void> = async () => {};
   onSubmitQuestion: (requestId: string, answers: QuestionAnswer[]) => Promise<void> = async () => {};
   onOpenSession: (fullSessionId: string) => void = () => {};
@@ -391,6 +448,8 @@ export struct StoreThreadEntryView {
   onOpenArtifact?: (artifact: ArtifactSummary) => void;
   onOpenMedia?: (item: MediaItem) => void;
   onOpenMcpServer?: (hostId: string, serverId: string) => void;
+  onOpenDecisionCompare?: (entry: DecisionEntry, selectedOptionId: string) => void;
+  onOpenSwarm?: () => void;
 
   private workflowSuggestionFor(cardId: string): WorkflowSuggestionItem | undefined {
     const list = this.store.workflowSuggestionsFor(this.sessionId);
@@ -647,6 +706,7 @@ export struct StoreThreadEntryView {
         this.workflowSuggestionFor(this.row.entries[0].workflowSuggestionId) !== undefined) {
         WorkflowSuggestionCard({
           card: this.workflowSuggestionFor(this.row.entries[0].workflowSuggestionId)!,
+          agentName: this.agentName,
           online: this.online,
           answersInDock: this.answersInDock,
           palette: this.palette,
@@ -801,6 +861,7 @@ export struct StoreThreadEntryView {
           entry: this.row.entries[0].routineChange,
           palette: this.palette,
           lang: this.strings.language,
+          answersInDock: this.answersInDock,
           onOpenRoutine: this.onOpenRoutine,
         });
       } else if (this.row.entries[0].kind === 'task_delivery' && this.row.entries[0].taskDelivery !== undefined) {
@@ -853,6 +914,46 @@ export struct StoreThreadEntryView {
           textSizeIndex: this.textSizeIndex,
           isDark: this.isDark,
           onOpenSession: (fid: string): void => this.onOpenSession(fid),
+        });
+      } else if (this.row.entries[0].kind === 'unsupported' && decisionEntryOf(this.row.entries[0]) !== undefined) {
+        DecisionThreadCard({
+          store: this.store,
+          hostId: this.hostId,
+          fullSessionId: this.sessionId,
+          agentId: this.agentId,
+          agentName: this.agentName,
+          entry: decisionEntryOf(this.row.entries[0])!,
+          online: this.online,
+          answersInDock: this.answersInDock,
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+          isDark: this.isDark,
+          onOpenCompare: (dec: DecisionEntry, selectedId: string): void => {
+            if (this.onOpenDecisionCompare !== undefined) {
+              this.onOpenDecisionCompare(dec, selectedId);
+            }
+          },
+        });
+      } else if (this.row.entries[0].kind === 'unsupported' && swarmReceiptOf(this.row.entries[0]) !== undefined) {
+        SwarmReceiptCard({
+          receipt: swarmReceiptOf(this.row.entries[0]),
+          swarm: this.swarmSummary,
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+          reduceMotion: this.store.reduceMotion,
+          onOpenSwarm: (): void => {
+            if (this.onOpenSwarm !== undefined) this.onOpenSwarm();
+          },
+        });
+      } else if (this.row.entries[0].kind === 'unsupported') {
+        UnknownEntryCard({
+          hostName: this.hostName,
+          rawKind: unknownEntryKindOf(this.row.entries[0]) ?? '',
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
         });
       }
     }.id(this.anchorId).width('100%').alignItems(HorizontalAlign.Start);

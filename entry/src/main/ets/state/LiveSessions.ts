@@ -35,8 +35,10 @@ import type {
   WorktreeFailure, WorktreeInspection,
 } from '../../../../../kettu_kit/src/main/ets/index';
 import {
-  DEFAULT_WORKTREE_BRANCH_TEMPLATE, encodeProjectIcon, parsePermissionRisk, parseProjectIcon,
-  parseSessionBrowserTabs, parseSshBuiltInTool,
+  DEFAULT_WORKTREE_BRANCH_TEMPLATE, decisionEntryRevisionMarker, encodeProjectIcon, parsePermissionRisk, parseProjectIcon,
+  parseSessionBrowserTabs, parseSshBuiltInTool, registerDecisionEntry, registerKettuEvent, registerSessionContinuesAt,
+  registerSessionSwarm, registerStepCheckData, registerSwarmReceiptEntry, registerUnknownEntryKind,
+  stepCheckKindOfTitle, swarmReceiptRevisionMarker, unknownEntryMarker,
 } from '../../../../../kettu_kit/src/main/ets/index';
 import {
   MAX_DISCOVERY_DEVICE_NAME_LENGTH,
@@ -49,11 +51,12 @@ import {
 } from './DiscoveryProtocol';
 import {
   encodeElicitationValues, extractWorkflowSuggestionId, parseAnsweredFields, parseAskedElicitation,
-  parseControlAskEntry, parseControlNoteEntry, parseDeviceAccessEntry, parseFromDevice, parseGenUiEntry,
-  parseHostRequestEntry, parseMarketPublishEntry, parseMcpChangeEntry, parseMemoryWriteEntry, parsePendingElicitation,
-  parsePluginDenialEntry, parseProblemReportEntry, parseProjectHooksEntry, parseProjectMcpEntry,
-  parseSettingsChangeEntry, parseSshAccessEntry, parseSshAccessLeases, parseSshAlertEntry, parseSshExecEntry,
-  parseSurfaceAccessEntry, parseWorkflowSuggestion,
+  parseControlAskEntry, parseControlNoteEntry, parseDecisionEntry, parseDeviceAccessEntry, parseFromDevice,
+  parseFromKettuEvent, parseGenUiEntry, parseHostRequestEntry, parseMarketPublishEntry, parseMcpChangeEntry,
+  parseMemoryWriteEntry, parsePendingElicitation, parsePluginDenialEntry, parseProblemReportEntry,
+  parseProjectHooksEntry, parseProjectMcpEntry, parseSettingsChangeEntry, parseSshAccessEntry, parseSshAccessLeases,
+  parseSshAlertEntry, parseSshExecEntry, parseStepCheckFromRawTool, parseSurfaceAccessEntry, parseSwarmReceiptEntry,
+  parseSwarmSnapshotLite, parseWorkflowSuggestion,
 } from './RequestProtocol';
 import {
   encodeStepPick, encodeTaskStart, parseArtifactCommentThreads, parseBranchList, parsePullRequestRef,
@@ -1388,7 +1391,7 @@ function imageSources(value: unknown): string[] {
       if (thumb.length <= 12000100 && /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(thumb)) images.push(thumb);
       continue;
     }
-    if ((ref?.kind ?? ref?.type) !== 'image') continue;
+    if (ref === undefined || (ref.kind ?? ref.type) !== 'image') continue;
     const mime = text(ref.mimeType);
     const data = text(ref.data);
     if (['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(mime) && data.length > 0 &&
@@ -1552,7 +1555,7 @@ function parseAccountAttachResult(value: unknown): AccountAttachResult {
 
 function parsePluginRefs(value: unknown): PluginRefSource[] {
   const raw = optionalObject(value);
-  const list = Array.isArray(raw?.plugins) ? raw.plugins : Array.isArray(value) ? value : [];
+  const list = raw !== undefined && Array.isArray(raw.plugins) ? raw.plugins : Array.isArray(value) ? value : [];
   const sources: PluginRefSource[] = [];
   for (const item of list) {
     const row = optionalObject(item);
@@ -1631,11 +1634,16 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
     const fromSessionReport = fromObj?.report === true ? true : undefined;
     const fromSessionEnded = parseFromSessionEnded(fromObj);
     const blobs = imageBlobRefs(raw.content);
+    const bodyText = contentText(raw.content);
+    const kettuEv = parseFromKettuEvent(raw, bodyText);
+    if (kettuEv !== undefined) {
+      registerKettuEvent(id, kettuEv);
+    }
     return {
       id,
       kind: raw.kind === 'session_message' ? 'session_message' : 'user',
       createdAt,
-      text: contentText(raw.content),
+      text: bodyText,
       steered: raw.steered === true,
       fromSessionId,
       fromSessionTitle,
@@ -1693,7 +1701,7 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
       const resolvedOptionId = raw.permissionResult != null
         ? text(answered?.optionId) || text(raw.permissionResult) || (resultKind ?? 'answered')
         : undefined;
-      if (Array.isArray(answered?.questions)) {
+      if (answered !== undefined && Array.isArray(answered.questions)) {
         const results = answered.questions.map((value: unknown): QuestionResult => {
           const item = object(value);
           return { question: text(item.question), answer: typeof item.answer === 'string' ? item.answer : undefined,
@@ -1828,11 +1836,25 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
     const digested = (input.length === 0 && rawInputDigest !== undefined) || contentDigests.length > 0;
     const toolBlobs = imageBlobRefs(raw.content);
     const toolCarried = parseCarriedContentRefs(raw.content, sessionId, id);
+    const toolTitle = text(raw.title);
+    const stepCheckKind = (toolStatus === 'done' || toolStatus === 'error')
+      ? stepCheckKindOfTitle(toolTitle)
+      : undefined;
+    if (stepCheckKind !== undefined) {
+      const checkData = parseStepCheckFromRawTool(
+        stepCheckKind,
+        toolStatus === 'error',
+        input,
+        raw.structured ?? raw.structuredContent,
+        output,
+      );
+      registerStepCheckData(id, checkData);
+    }
     return {
       id, kind: 'tool', createdAt,
       workflowSuggestionId,
       tool: {
-        id, name: text(raw.title), summary: text(raw.description),
+        id, name: toolTitle, summary: text(raw.description),
         status: toolStatus,
         category, target, rawInput: input, output, diffs: detail,
         locations: locationPaths.length > 0 ? locationPaths : undefined,
@@ -2017,17 +2039,30 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
     }
     return null;
   }
+  if (raw.kind === 'decision') {
+    const decision = parseDecisionEntry(raw);
+    if (decision !== undefined) {
+      registerDecisionEntry(id, decision);
+      return { id, kind: 'unsupported', createdAt, text: decisionEntryRevisionMarker(decision) };
+    }
+  }
+  if (raw.kind === 'swarm_receipt') {
+    const receipt = parseSwarmReceiptEntry(raw);
+    if (receipt !== undefined) {
+      registerSwarmReceiptEntry(id, receipt);
+      return { id, kind: 'unsupported', createdAt, text: swarmReceiptRevisionMarker(receipt) };
+    }
+  }
   if (raw.kind === 'ref') {
     const carriedRefs = parseCarriedContentRefs([raw], sessionId, id);
     if (carriedRefs.length > 0) {
       return { id, kind: 'ref', createdAt, carriedRefs };
     }
   }
-  if (['workflow', 'task', 'bot', 'bot_work', 'ui', 'genui', 'browser_origin',
-    'computer_app', 'computer_setup', 'device_access', 'project_mcp', 'project_hooks',
-    'mcp_change', 'control_ask', 'control_note', 'settings_change', 'surface_access',
-    'problem_report', 'market_publish', 'plugin_denial'].includes(text(raw.kind))) {
-    return { id, kind: 'unsupported', createdAt, text: text(raw.kind) };
+  const unknownKind = text(raw.kind);
+  if (unknownKind.length > 0) {
+    registerUnknownEntryKind(id, unknownKind);
+    return { id, kind: 'unsupported', createdAt, text: unknownEntryMarker(unknownKind) };
   }
   return null;
 }
@@ -4417,7 +4452,7 @@ export class LiveSessions {
     if (request.method === 'sessions.outline') {
       const raw = optionalObject(result);
       const list: OutlineEntry[] = [];
-      for (const item of Array.isArray(raw?.entries) ? raw.entries : []) {
+      for (const item of raw !== undefined && Array.isArray(raw.entries) ? raw.entries : []) {
         const row = optionalObject(item);
         if (row === undefined) continue;
         const entryId = text(row.entryId) || text(row.id);
@@ -4435,7 +4470,7 @@ export class LiveSessions {
     if (request.method === 'files.search') {
       const raw = optionalObject(result);
       const matches: FileSearchMatch[] = [];
-      for (const item of Array.isArray(raw?.matches) ? raw.matches : []) {
+      for (const item of raw !== undefined && Array.isArray(raw.matches) ? raw.matches : []) {
         const row = optionalObject(item);
         if (row === undefined) continue;
         const p = text(row.path);
@@ -4644,7 +4679,7 @@ export class LiveSessions {
     }
     if (request.method === 'bots.archiveRequests' || request.method === 'bots.unarchiveRequests') {
       const raw = optionalObject(result);
-      const items = Array.isArray(raw?.requests) ? raw.requests : (Array.isArray(result) ? result : []);
+      const items = raw !== undefined && Array.isArray(raw.requests) ? raw.requests : (Array.isArray(result) ? result : []);
       const requests: BotRequest[] = [];
       for (const item of items) {
         const parsed = parseBotRequest(item, this.hostId);
@@ -5140,7 +5175,7 @@ export class LiveSessions {
     if (request.method === 'sessions.page') {
       const sessionId = identifier(request.params?.sessionId);
       const current = this.threads.get(sessionId);
-      if (current === undefined || current.older !== request.params?.before) return {};
+      if (current === undefined || current.older === undefined || current.older !== request.params?.before) return {};
       const resultPage = object(result);
       const older = resultPage.older == null ? undefined : sequence(resultPage.older);
       if (older !== undefined && older >= current.older) throw new Error('History cursor did not advance');
@@ -5176,6 +5211,21 @@ export class LiveSessions {
 
   private mapThread(raw: WireThread): SessionThread {
     const sessionId = identifier(raw.session.id);
+    const fullSessionId = `${this.hostId}/${sessionId}`;
+    if (raw.session.swarm !== undefined) {
+      const parsedSwarm = parseSwarmSnapshotLite(raw.session.swarm);
+      registerSessionSwarm(sessionId, parsedSwarm);
+      registerSessionSwarm(fullSessionId, parsedSwarm);
+    }
+    const rawLastTurn = optionalObject(raw.session.lastTurn);
+    const continuesAt = optionalNumber(rawLastTurn?.continuesAt);
+    if (continuesAt !== undefined) {
+      registerSessionContinuesAt(sessionId, continuesAt);
+      registerSessionContinuesAt(fullSessionId, continuesAt);
+    } else if (raw.session.lastTurn !== undefined) {
+      registerSessionContinuesAt(sessionId, null);
+      registerSessionContinuesAt(fullSessionId, null);
+    }
     const queue = this.optimistic.get(sessionId);
     const entries: ThreadEntry[] = [];
     let plan = raw.plan === undefined ? undefined : planSteps(raw.plan.items);
@@ -5415,6 +5465,21 @@ export class LiveSessions {
     const worktree = mapSessionWorktree(raw.worktree);
     const lastTurn = mapLastTurn(raw.lastTurn);
     const lastTurnReason = lastTurn?.reason;
+    const rawLastTurn = optionalObject(raw.lastTurn);
+    const continuesAt = optionalNumber(rawLastTurn?.continuesAt);
+    const fullSummaryId = `${this.hostId}/${id}`;
+    if (continuesAt !== undefined) {
+      registerSessionContinuesAt(id, continuesAt);
+      registerSessionContinuesAt(fullSummaryId, continuesAt);
+    } else if (raw.lastTurn !== undefined) {
+      registerSessionContinuesAt(id, null);
+      registerSessionContinuesAt(fullSummaryId, null);
+    }
+    if (raw.swarm !== undefined) {
+      const parsedSwarm = parseSwarmSnapshotLite(raw.swarm);
+      registerSessionSwarm(id, parsedSwarm);
+      registerSessionSwarm(fullSummaryId, parsedSwarm);
+    }
     const plan = mapPlanProgress(raw.plan);
     const mcpChanged = mapMcpChanged(raw.mcpChanged);
     return {
@@ -5529,7 +5594,7 @@ function mapNoProject(value: unknown): NoProject | undefined {
 function mapWorktreeSettings(value: unknown): ProjectWorktreeSettings {
   const obj = optionalObject(value);
   const branchTemplate = text(obj?.branchTemplate).trim() || DEFAULT_WORKTREE_BRANCH_TEMPLATE;
-  const copy = Array.isArray(obj?.copy)
+  const copy = obj !== undefined && Array.isArray(obj.copy)
     ? obj.copy.filter((s: unknown): s is string => typeof s === 'string' && s.length > 0)
     : [];
   const rawSetup = text(obj?.setup).trim();

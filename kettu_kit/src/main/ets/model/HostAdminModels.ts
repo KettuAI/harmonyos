@@ -170,6 +170,7 @@ export interface HostSettingsGeneral {
   showAgentInList: boolean;
   lightModel?: HostLightModelConfig;
   promptSuggestions?: boolean;
+  sessionTitles?: boolean;
 }
 
 export interface HostSettingsHarness {
@@ -233,6 +234,12 @@ export interface HostSettingsRemote {
   directAddresses: string[];
   directPort: number;
   lan: boolean;
+  /** Whether this host allows paired devices to open remote interactive terminals. */
+  terminal?: boolean;
+  /** Whether the host prevents idle sleep while remote access is active. */
+  preventSleep?: boolean;
+  /** Computer display name advertised to paired devices. */
+  name?: string;
   /** 是否允许同账号或持有自建中继密钥的设备发现此主机。 */
   discoverable?: boolean;
   /** 是否启用已配置的自建中继。 */
@@ -299,6 +306,7 @@ export interface HostSettingsGeneralPatch {
   showAgentInList?: boolean;
   lightModel?: HostLightModelConfig | null;
   promptSuggestions?: boolean;
+  sessionTitles?: boolean;
 }
 
 export interface HostSettingsProxyPatch {
@@ -333,6 +341,13 @@ export interface HostSettingsRemotePatch {
   relay?: boolean;
   direct?: boolean;
   lan?: boolean;
+  terminal?: boolean;
+  preventSleep?: boolean;
+  discoverable?: boolean;
+  ownRelayEnabled?: boolean;
+  directPort?: number;
+  directAddresses?: string[];
+  name?: string;
   allowUserForwards?: boolean;
   allowLanForwards?: boolean;
   inboxRequireConfirm?: boolean;
@@ -1186,4 +1201,679 @@ export function cloneNotificationChoices(src: HostNotificationChoices): HostNoti
     tasks: src.tasks,
     device: src.device,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Owner-Editable Remote Access Disconnect Safety Guard (D2)
+// ---------------------------------------------------------------------------
+
+export type RemoteDisconnectAction =
+  | 'disable_remote'
+  | 'disable_official_relay'
+  | 'disable_own_relay'
+  | 'disable_direct'
+  | 'change_direct_port'
+  | 'reset_remote'
+  | 'remove_this_device';
+
+export type RemoteDisconnectReasonKey =
+  | 'none'
+  | 'disable_remote'
+  | 'disable_active_relay'
+  | 'disable_active_own_relay'
+  | 'disable_active_direct'
+  | 'change_active_port'
+  | 'reset_remote'
+  | 'remove_this_device';
+
+export interface RemoteDisconnectContext {
+  /** Active transport currently used by this phone: 'direct' | 'relay' | 'own-relay' | 'unknown'. */
+  activeRoute: string;
+  relayEnabled: boolean;
+  ownRelayEnabled: boolean;
+  directEnabled: boolean;
+}
+
+export interface RemoteDisconnectGuard {
+  requiresConfirm: boolean;
+  willDisconnectNow: boolean;
+  severe: boolean;
+  reasonKey: RemoteDisconnectReasonKey;
+}
+
+/**
+ * Evaluates whether changing a host's remote access configuration from this phone
+ * could drop the active connection or lock out this phone until changed at the computer.
+ */
+export function evaluateRemoteDisconnectGuard(
+  action: RemoteDisconnectAction,
+  ctx: RemoteDisconnectContext,
+): RemoteDisconnectGuard {
+  if (action === 'disable_remote') {
+    return { requiresConfirm: true, willDisconnectNow: true, severe: true, reasonKey: 'disable_remote' };
+  }
+  if (action === 'reset_remote') {
+    return { requiresConfirm: true, willDisconnectNow: true, severe: true, reasonKey: 'reset_remote' };
+  }
+  if (action === 'remove_this_device') {
+    return { requiresConfirm: true, willDisconnectNow: true, severe: true, reasonKey: 'remove_this_device' };
+  }
+  if (action === 'disable_official_relay') {
+    const active = ctx.activeRoute === 'relay';
+    const noFallback = !ctx.directEnabled && !ctx.ownRelayEnabled;
+    if (active || noFallback) {
+      return {
+        requiresConfirm: true,
+        willDisconnectNow: active,
+        severe: noFallback,
+        reasonKey: 'disable_active_relay',
+      };
+    }
+    return { requiresConfirm: false, willDisconnectNow: false, severe: false, reasonKey: 'none' };
+  }
+  if (action === 'disable_own_relay') {
+    const active = ctx.activeRoute === 'own-relay';
+    const noFallback = !ctx.directEnabled && !ctx.relayEnabled;
+    if (active || noFallback) {
+      return {
+        requiresConfirm: true,
+        willDisconnectNow: active,
+        severe: noFallback,
+        reasonKey: 'disable_active_own_relay',
+      };
+    }
+    return { requiresConfirm: false, willDisconnectNow: false, severe: false, reasonKey: 'none' };
+  }
+  if (action === 'disable_direct') {
+    const active = ctx.activeRoute === 'direct';
+    const noFallback = !ctx.relayEnabled && !ctx.ownRelayEnabled;
+    if (active || noFallback) {
+      return {
+        requiresConfirm: true,
+        willDisconnectNow: active,
+        severe: noFallback,
+        reasonKey: 'disable_active_direct',
+      };
+    }
+    return { requiresConfirm: false, willDisconnectNow: false, severe: false, reasonKey: 'none' };
+  }
+  if (action === 'change_direct_port') {
+    if (ctx.activeRoute === 'direct') {
+      return {
+        requiresConfirm: true,
+        willDisconnectNow: true,
+        severe: !ctx.relayEnabled && !ctx.ownRelayEnabled,
+        reasonKey: 'change_active_port',
+      };
+    }
+    return { requiresConfirm: false, willDisconnectNow: false, severe: false, reasonKey: 'none' };
+  }
+  return { requiresConfirm: false, willDisconnectNow: false, severe: false, reasonKey: 'none' };
+}
+
+// ---------------------------------------------------------------------------
+// Model Providers (`ProviderTypes.swift`, `providers.*`, `agentProviders.listAll`)
+// One-way principle: providers manage endpoints/keys/models only; agents pick providers.
+// ---------------------------------------------------------------------------
+
+export type ProviderCategory = 'builtin' | 'aggregator' | 'local' | 'custom';
+
+export interface ProviderEndpoints {
+  anthropic?: string;
+  openaiChat?: string;
+  openaiResponses?: string;
+}
+
+export interface ProviderPricing {
+  input?: number;
+  output?: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+  currency?: string;
+}
+
+export interface ProviderCapabilities {
+  vision?: boolean;
+  reasoning?: boolean;
+  tools?: boolean;
+  caching?: boolean;
+}
+
+export interface ProviderModel {
+  id: string;
+  name?: string;
+  enabled: boolean;
+  contextWindow?: number;
+  maxOutput?: number;
+  pricing?: ProviderPricing;
+  capabilities?: ProviderCapabilities;
+  custom?: boolean;
+}
+
+export interface ProviderBalance {
+  amount?: number;
+  currency?: string;
+  total?: number;
+  used?: number;
+  remaining?: number;
+  updatedAt?: number;
+  error?: string;
+}
+
+export interface ProviderPreset {
+  id: string;
+  name: string;
+  category: ProviderCategory;
+  website?: string;
+  apiKeyUrl?: string;
+  description?: string;
+  endpoints: ProviderEndpoints;
+  defaultModels: ProviderModel[];
+  supportsBalance?: boolean;
+  supportsModelSync?: boolean;
+  envVars: string[];
+}
+
+export interface HostModelProvider {
+  id: string;
+  name: string;
+  presetId?: string;
+  category: ProviderCategory;
+  enabled: boolean;
+  hasKey: boolean;
+  keyHint?: string;
+  endpoints: ProviderEndpoints;
+  models: ProviderModel[];
+  followPresetUpdates?: boolean;
+  balance?: ProviderBalance;
+  createdAt?: number;
+  updatedAt?: number;
+  note?: string;
+}
+
+export interface ProviderTestResult {
+  ok: boolean;
+  latencyMs?: number;
+  error?: string;
+  model?: string;
+  endpoint?: string;
+  statusCode?: number;
+}
+
+export interface ProviderSyncModelsResult {
+  added: ProviderModel[];
+  removed: string[];
+  updated: ProviderModel[];
+  unchangedCount: number;
+  error?: string;
+}
+
+export interface DiscoveredConfigProvider {
+  id: string;
+  name: string;
+  source: string;
+  endpoint?: string;
+  hasKey: boolean;
+  keyHint?: string;
+  presetId?: string;
+  models: string[];
+  alreadyImported?: boolean;
+}
+
+export interface AgentProviderBinding {
+  agentId: string;
+  agentName: string;
+  providerIds: string[];
+  defaultProviderId?: string;
+}
+
+export const PROVIDER_CONTEXT_PRESETS: number[] = [32000, 64000, 128000, 200000, 1000000];
+
+export function formatProviderContextTokens(tokens?: number): string {
+  if (tokens === undefined || !Number.isFinite(tokens) || tokens <= 0) return '';
+  if (tokens >= 1000000) {
+    const m = tokens / 1000000;
+    return Math.round(m) === m ? `${Math.round(m)}M` : `${m.toFixed(1)}M`;
+  }
+  if (tokens >= 1000) {
+    const k = Math.round(tokens / 1000);
+    return `${k}K`;
+  }
+  return `${Math.round(tokens)}`;
+}
+
+export function formatProviderMoney(amount: number, currency?: string): string {
+  if (!Number.isFinite(amount)) return '';
+  const code = (currency ?? 'USD').toUpperCase();
+  const sym = code === 'CNY' || code === 'RMB' ? '¥' : code === 'EUR' ? '€' : '$';
+  const abs = Math.abs(amount);
+  const formatted = abs >= 100 ? abs.toFixed(0) : abs >= 10 ? abs.toFixed(2) : abs.toFixed(2);
+  return amount < 0 ? `-${sym}${formatted}` : `${sym}${formatted}`;
+}
+
+export function formatProviderCompactPrice(pricing?: ProviderPricing): string {
+  if (pricing === undefined) return '';
+  if (pricing.input === undefined && pricing.output === undefined) return '';
+  const cur = pricing.currency;
+  const iStr = pricing.input !== undefined ? formatProviderMoney(pricing.input, cur) : '–';
+  const oStr = pricing.output !== undefined ? formatProviderMoney(pricing.output, cur) : '–';
+  return `${iStr} / ${oStr}`;
+}
+
+export function formatProviderBalance(balance?: ProviderBalance): string {
+  if (balance === undefined) return '';
+  const value = balance.remaining !== undefined ? balance.remaining : balance.amount;
+  if (value === undefined || !Number.isFinite(value)) return '';
+  return formatProviderMoney(value, balance.currency);
+}
+
+export function providerEnabledModelCount(provider: HostModelProvider): number {
+  let count = 0;
+  for (let i = 0; i < provider.models.length; i++) {
+    if (provider.models[i].enabled) count++;
+  }
+  return count;
+}
+
+export function providerEndpointsSummary(endpoints: ProviderEndpoints): string[] {
+  const out: string[] = [];
+  if (endpoints.anthropic !== undefined && endpoints.anthropic.trim().length > 0) {
+    out.push(`Anthropic: ${endpoints.anthropic.trim()}`);
+  }
+  if (endpoints.openaiChat !== undefined && endpoints.openaiChat.trim().length > 0) {
+    out.push(`Chat: ${endpoints.openaiChat.trim()}`);
+  }
+  if (endpoints.openaiResponses !== undefined && endpoints.openaiResponses.trim().length > 0) {
+    out.push(`Responses: ${endpoints.openaiResponses.trim()}`);
+  }
+  return out;
+}
+
+/**
+ * One-way read-only reverse lookup: returns agents that selected this model provider.
+ * Model providers never assign agents; agents choose their own model providers.
+ */
+export function agentsUsingProvider(
+  providerId: string,
+  bindings: AgentProviderBinding[],
+): AgentProviderBinding[] {
+  const out: AgentProviderBinding[] = [];
+  for (let i = 0; i < bindings.length; i++) {
+    const b = bindings[i];
+    if (b.providerIds.includes(providerId) || b.defaultProviderId === providerId) {
+      out.push(b);
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Dynamic Themes Engine (`ThemeTypes.swift`, `themes.*`)
+// ---------------------------------------------------------------------------
+
+export const KETTU_THEME_BUILTIN_ID: string = 'kettu';
+export const KETTU_THEME_MAX_BYTES: number = 131072;
+
+export interface ThemeColorRGBA {
+  r: number;
+  g: number;
+  b: number;
+  a: number;
+}
+
+export interface KettuThemeDefinition {
+  id: string;
+  name: string;
+  author?: string;
+  description?: string;
+  version?: string;
+  light: Record<string, string>;
+  dark: Record<string, string>;
+}
+
+export interface InstalledTheme {
+  id: string;
+  name: string;
+  author?: string;
+  description?: string;
+  version?: string;
+  source: string;
+  builtin: boolean;
+  catalogId?: string;
+  updateAvailable?: boolean;
+  installedAt?: number;
+  theme: KettuThemeDefinition;
+}
+
+export interface HostThemes {
+  activeId?: string;
+  themes: InstalledTheme[];
+}
+
+export interface CatalogTheme {
+  id: string;
+  name: string;
+  author?: string;
+  description?: string;
+  version?: string;
+  downloads?: number;
+  tags: string[];
+  light: Record<string, string>;
+  dark: Record<string, string>;
+  installed?: boolean;
+  updateAvailable?: boolean;
+}
+
+export interface ThemeCatalogState {
+  themes: CatalogTheme[];
+  updatedAt?: number;
+  offline?: boolean;
+  error?: string;
+}
+
+export interface ThemeInstallResponse {
+  ok: boolean;
+  theme?: InstalledTheme;
+  conflict?: boolean;
+  conflictToken?: string;
+  existingName?: string;
+  error?: string;
+}
+
+export interface ThemeFallbackRule {
+  token: string;
+  fallback: string;
+}
+
+/** Desktop & iOS token inheritance table for partial Kettu themes. */
+export const KETTU_THEME_FALLBACKS: ThemeFallbackRule[] = [
+  { token: 'primary-foreground', fallback: 'bg-surface' },
+  { token: 'bg-raised', fallback: 'bg-surface' },
+  { token: 'track', fallback: 'border-default' },
+  { token: 'control-on', fallback: 'attention' },
+  { token: 'switch-on', fallback: 'control-on' },
+  { token: 'send', fallback: 'control-on' },
+  { token: 'code-success', fallback: 'success' },
+  { token: 'code-danger', fallback: 'danger' },
+  { token: 'code-inline', fallback: 'text-primary' },
+];
+
+function clampUnit(v: number): number {
+  if (!Number.isFinite(v)) return 0;
+  if (v < 0) return 0;
+  if (v > 1) return 1;
+  return v;
+}
+
+function clampByte(v: number): number {
+  if (!Number.isFinite(v)) return 0;
+  const r = Math.round(v);
+  if (r < 0) return 0;
+  if (r > 255) return 255;
+  return r;
+}
+
+function parseCssAlpha(raw: string | undefined): number {
+  if (raw === undefined) return 1;
+  const t = raw.trim();
+  if (t.length === 0) return 1;
+  if (t.endsWith('%')) {
+    const pct = Number(t.slice(0, t.length - 1));
+    return Number.isFinite(pct) ? clampUnit(pct / 100) : 1;
+  }
+  const n = Number(t);
+  return Number.isFinite(n) ? clampUnit(n) : 1;
+}
+
+function parseRgbChannel(raw: string): number | undefined {
+  const t = raw.trim();
+  if (t.length === 0) return undefined;
+  if (t.endsWith('%')) {
+    const pct = Number(t.slice(0, t.length - 1));
+    if (!Number.isFinite(pct)) return undefined;
+    return clampByte((pct / 100) * 255);
+  }
+  const n = Number(t);
+  if (!Number.isFinite(n)) return undefined;
+  return clampByte(n);
+}
+
+function parseCssAngleDeg(raw: string): number | undefined {
+  const t = raw.trim().toLowerCase();
+  if (t.length === 0) return undefined;
+  if (t.endsWith('deg')) {
+    const n = Number(t.slice(0, t.length - 3));
+    return Number.isFinite(n) ? n : undefined;
+  }
+  if (t.endsWith('turn')) {
+    const n = Number(t.slice(0, t.length - 4));
+    return Number.isFinite(n) ? n * 360 : undefined;
+  }
+  if (t.endsWith('rad')) {
+    const n = Number(t.slice(0, t.length - 3));
+    return Number.isFinite(n) ? (n * 180) / Math.PI : undefined;
+  }
+  if (t.endsWith('grad')) {
+    const n = Number(t.slice(0, t.length - 4));
+    return Number.isFinite(n) ? n * 0.9 : undefined;
+  }
+  const n = Number(t);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+function parsePercentOrUnit(raw: string, unitMax: number): number | undefined {
+  const t = raw.trim();
+  if (t.length === 0) return undefined;
+  if (t.endsWith('%')) {
+    const n = Number(t.slice(0, t.length - 1));
+    return Number.isFinite(n) ? (n / 100) * unitMax : undefined;
+  }
+  const n = Number(t);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+function linearSrgbToByte(c: number): number {
+  const clamped = clampUnit(c);
+  const gamma = clamped <= 0.0031308
+    ? 12.92 * clamped
+    : 1.055 * Math.pow(clamped, 1 / 2.4) - 0.055;
+  return clampByte(gamma * 255);
+}
+
+function oklabToRgba(L: number, a: number, b: number, alpha: number): ThemeColorRGBA {
+  const lPrime = L + 0.3963377774 * a + 0.2158037573 * b;
+  const mPrime = L - 0.1055613458 * a - 0.0638541728 * b;
+  const sPrime = L - 0.0894841775 * a - 1.2914855480 * b;
+  const l = lPrime * lPrime * lPrime;
+  const m = mPrime * mPrime * mPrime;
+  const s = sPrime * sPrime * sPrime;
+  const rLin = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+  const gLin = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+  const bLin = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+  return {
+    r: linearSrgbToByte(rLin),
+    g: linearSrgbToByte(gLin),
+    b: linearSrgbToByte(bLin),
+    a: clampUnit(alpha),
+  };
+}
+
+function splitCssFnArgs(inner: string): { parts: string[]; alpha?: string } {
+  const slashIdx = inner.indexOf('/');
+  const mainPart = slashIdx >= 0 ? inner.slice(0, slashIdx).trim() : inner.trim();
+  const alphaPart = slashIdx >= 0 ? inner.slice(slashIdx + 1).trim() : undefined;
+  const rawTokens = mainPart.includes(',')
+    ? mainPart.split(',')
+    : mainPart.split(/\s+/);
+  const parts: string[] = [];
+  for (let i = 0; i < rawTokens.length; i++) {
+    const tok = rawTokens[i].trim();
+    if (tok.length > 0) parts.push(tok);
+  }
+  if (alphaPart !== undefined) {
+    return { parts, alpha: alphaPart };
+  }
+  if (parts.length === 4) {
+    return { parts: parts.slice(0, 3), alpha: parts[3] };
+  }
+  return { parts };
+}
+
+/**
+ * Parses a CSS color value (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`,
+ * `hsl()`, `hsla()`, `oklch()`, `oklab()`, `transparent`) into RGBA channels.
+ */
+export function parseThemeColorRgba(raw: string): ThemeColorRGBA | undefined {
+  const trimmed = raw.trim().toLowerCase();
+  if (trimmed.length === 0) return undefined;
+  if (trimmed === 'transparent') {
+    return { r: 0, g: 0, b: 0, a: 0 };
+  }
+  if (trimmed.startsWith('#')) {
+    const hex = trimmed.slice(1);
+    if (!/^[0-9a-f]+$/.test(hex)) return undefined;
+    if (hex.length === 3 || hex.length === 4) {
+      const r = parseInt(hex[0] + hex[0], 16);
+      const g = parseInt(hex[1] + hex[1], 16);
+      const b = parseInt(hex[2] + hex[2], 16);
+      const a = hex.length === 4 ? parseInt(hex[3] + hex[3], 16) / 255 : 1;
+      return { r, g, b, a };
+    }
+    if (hex.length === 6 || hex.length === 8) {
+      const r = parseInt(hex.slice(0, 2), 16);
+      const g = parseInt(hex.slice(2, 4), 16);
+      const b = parseInt(hex.slice(4, 6), 16);
+      const a = hex.length === 8 ? parseInt(hex.slice(6, 8), 16) / 255 : 1;
+      return { r, g, b, a };
+    }
+    return undefined;
+  }
+
+  const fnMatch = /^([a-z]+)\((.+)\)$/.exec(trimmed);
+  if (fnMatch === null) return undefined;
+  const fnName = fnMatch[1];
+  const split = splitCssFnArgs(fnMatch[2]);
+  if (split.parts.length !== 3) return undefined;
+  const alpha = parseCssAlpha(split.alpha);
+
+  if (fnName === 'rgb' || fnName === 'rgba') {
+    const r = parseRgbChannel(split.parts[0]);
+    const g = parseRgbChannel(split.parts[1]);
+    const b = parseRgbChannel(split.parts[2]);
+    if (r === undefined || g === undefined || b === undefined) return undefined;
+    return { r, g, b, a: alpha };
+  }
+
+  if (fnName === 'hsl' || fnName === 'hsla') {
+    const hRaw = parseCssAngleDeg(split.parts[0]);
+    const sRaw = parsePercentOrUnit(split.parts[1], 1);
+    const lRaw = parsePercentOrUnit(split.parts[2], 1);
+    if (hRaw === undefined || sRaw === undefined || lRaw === undefined) return undefined;
+    const h = ((hRaw % 360) + 360) % 360;
+    const s = clampUnit(sRaw > 1 ? sRaw / 100 : sRaw);
+    const l = clampUnit(lRaw > 1 ? lRaw / 100 : lRaw);
+    const c = (1 - Math.abs(2 * l - 1)) * s;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = l - c / 2;
+    let rp = 0;
+    let gp = 0;
+    let bp = 0;
+    if (h < 60) { rp = c; gp = x; }
+    else if (h < 120) { rp = x; gp = c; }
+    else if (h < 180) { gp = c; bp = x; }
+    else if (h < 240) { gp = x; bp = c; }
+    else if (h < 300) { rp = x; bp = c; }
+    else { rp = c; bp = x; }
+    return {
+      r: clampByte((rp + m) * 255),
+      g: clampByte((gp + m) * 255),
+      b: clampByte((bp + m) * 255),
+      a: alpha,
+    };
+  }
+
+  if (fnName === 'oklab') {
+    const L = parsePercentOrUnit(split.parts[0], 1);
+    const a = parsePercentOrUnit(split.parts[1], 0.4);
+    const b = parsePercentOrUnit(split.parts[2], 0.4);
+    if (L === undefined || a === undefined || b === undefined) return undefined;
+    return oklabToRgba(L, a, b, alpha);
+  }
+
+  if (fnName === 'oklch') {
+    const L = parsePercentOrUnit(split.parts[0], 1);
+    const C = parsePercentOrUnit(split.parts[1], 0.4);
+    const H = parseCssAngleDeg(split.parts[2]);
+    if (L === undefined || C === undefined || H === undefined) return undefined;
+    const hRad = (H * Math.PI) / 180;
+    const a = C * Math.cos(hRad);
+    const b = C * Math.sin(hRad);
+    return oklabToRgba(L, a, b, alpha);
+  }
+
+  return undefined;
+}
+
+function byteToHex(b: number): string {
+  const clamped = clampByte(b);
+  const s = clamped.toString(16).toUpperCase();
+  return s.length === 1 ? `0${s}` : s;
+}
+
+/** Formats an RGBA color as ArkUI hex (`#RRGGBB` when opaque, `#AARRGGBB` when translucent). */
+export function rgbaToArkHex(c: ThemeColorRGBA): string {
+  const rgb = `${byteToHex(c.r)}${byteToHex(c.g)}${byteToHex(c.b)}`;
+  if (c.a >= 0.998) return `#${rgb}`;
+  const aa = byteToHex(c.a * 255);
+  return `#${aa}${rgb}`;
+}
+
+/** Formats an RGBA color multiplied by an extra opacity factor as ArkUI `#AARRGGBB`. */
+export function rgbaWithAlphaToArkHex(c: ThemeColorRGBA, alphaFactor: number): string {
+  return rgbaToArkHex({ r: c.r, g: c.g, b: c.b, a: clampUnit(c.a * alphaFactor) });
+}
+
+function findThemeFallback(token: string): string | undefined {
+  for (let i = 0; i < KETTU_THEME_FALLBACKS.length; i++) {
+    if (KETTU_THEME_FALLBACKS[i].token === token) {
+      return KETTU_THEME_FALLBACKS[i].fallback;
+    }
+  }
+  return undefined;
+}
+
+/** Resolves a theme token from a variant's raw token map following Kettu fallback rules. */
+export function resolveThemeColorToken(
+  tokens: Record<string, string>,
+  token: string,
+): ThemeColorRGBA | undefined {
+  let cursor: string | undefined = token;
+  for (let depth = 0; depth < 6 && cursor !== undefined; depth++) {
+    const raw = tokens[cursor];
+    if (raw !== undefined && raw.trim().length > 0) {
+      const parsed = parseThemeColorRgba(raw);
+      if (parsed !== undefined) return parsed;
+    }
+    cursor = findThemeFallback(cursor);
+  }
+  return undefined;
+}
+
+/** Normalizes every known token in a theme variant (plus fallbacks) into ArkUI hex strings. */
+export function resolveThemeVariantHexMap(tokens: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  const keys = Object.keys(tokens);
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    const parsed = resolveThemeColorToken(tokens, k);
+    if (parsed !== undefined) out[k] = rgbaToArkHex(parsed);
+  }
+  for (let i = 0; i < KETTU_THEME_FALLBACKS.length; i++) {
+    const tok = KETTU_THEME_FALLBACKS[i].token;
+    if (out[tok] === undefined) {
+      const parsed = resolveThemeColorToken(tokens, tok);
+      if (parsed !== undefined) out[tok] = rgbaToArkHex(parsed);
+    }
+  }
+  return out;
 }

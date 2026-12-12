@@ -71,6 +71,7 @@ export interface BeforeInstallFact {
   icon: string;
   title: string;
   subtitle: string;
+  chips?: string[];
 }
 
 /** Parsed MCP spec input field from a catalog server or community listing. */
@@ -691,8 +692,9 @@ export function buildBeforeYouInstallFacts(
       facts.push({
         id: 'tools',
         icon: 'shield-check',
-        title: zh ? '声明了自动允许的工具' : 'Declares pre-approved tools',
+        title: zh ? '使用智能体工具' : 'Uses agent tools',
         subtitle: item.allowedTools.join(', '),
+        chips: item.allowedTools.slice(),
       });
     } else {
       facts.push({
@@ -780,17 +782,21 @@ export function buildBeforeYouInstallFacts(
   const specRec = recOf(specRaw);
   const specType = specRec !== null ? strOf(specRec['type']).toLowerCase() : (item.specType ?? '');
   const url = specRec !== null ? optStrOf(specRec['url']) : item.runsHint;
-  const domain = extractDomainLabel(url);
+  const endpointDomain = extractDomainLabel(url);
+  const websiteCandidate = detail?.serverWebsite ?? item.websiteUrl ?? null;
+  const signInSite = extractDomainLabel(websiteCandidate).length > 0
+    ? extractDomainLabel(websiteCandidate)
+    : endpointDomain;
 
   if (oauthFlow === 'browser') {
     facts.push({
       id: 'oauth_browser',
-      icon: 'external',
-      title: zh ? `需要在 ${computer} 上登录 ${item.name}` : `You sign in to ${item.name} on ${computer}`,
-      subtitle: domain.length > 0
+      icon: 'key',
+      title: zh ? `在 ${computer} 上登录 ${item.name}` : `You sign in to ${item.name} on ${computer}`,
+      subtitle: signInSite.length > 0
         ? (zh
-          ? `将在 ${computer} 的浏览器打开 ${domain}。Kettu 负责保管凭据，智能体不会看到。`
-          : `${domain} opens in the browser there. Kettu keeps the sign-in; agents never see it.`)
+          ? `将在 ${computer} 的浏览器打开 ${signInSite}。Kettu 负责保管凭据，智能体不会看到。`
+          : `${signInSite} opens in the browser there. Kettu keeps the sign-in; agents never see it.`)
         : (zh
           ? `将在 ${computer} 的浏览器完成登录。Kettu 负责保管凭据，智能体不会看到。`
           : `Sign-in opens in the browser there. Kettu keeps the sign-in; agents never see it.`),
@@ -798,11 +804,15 @@ export function buildBeforeYouInstallFacts(
   } else if (oauthFlow === 'device') {
     facts.push({
       id: 'oauth_device',
-      icon: 'phone',
+      icon: 'key',
       title: zh ? `通过验证码登录 ${item.name}` : `You sign in to ${item.name} with a code`,
-      subtitle: zh
-        ? '在手机上即可输入验证码完成授权；Kettu 保管令牌，智能体不会看到。'
-        : 'You can finish this on your phone. Kettu keeps the sign-in; agents never see it.',
+      subtitle: signInSite.length > 0
+        ? (zh
+          ? `在 ${signInSite} 输入简短验证码。Kettu 负责保管凭据，智能体不会看到。`
+          : `Enter a short code at ${signInSite}. Kettu keeps the sign-in; agents never see it.`)
+        : (zh
+          ? '在手机上即可输入验证码完成授权；Kettu 保管令牌，智能体不会看到。'
+          : 'Enter a short code to sign in. Kettu keeps the sign-in; agents never see it.'),
     });
   } else if (inputs.length > 0) {
     facts.push({
@@ -827,8 +837,10 @@ export function buildBeforeYouInstallFacts(
       id: 'remote',
       icon: 'globe',
       title: zh ? '不在本机运行进程' : 'Nothing runs on your computer',
-      subtitle: domain.length > 0
-        ? (zh ? `智能体通过 Kettu 访问 ${domain}。` : `Agents reach ${domain} through Kettu.`)
+      subtitle: endpointDomain.length > 0
+        ? (zh
+          ? `智能体通过 Kettu 访问 ${item.name}（${endpointDomain}）。`
+          : `Agents reach ${item.name} through Kettu, at ${endpointDomain}.`)
         : (zh ? '智能体通过 Kettu 代理访问远程服务。' : 'Agents reach the remote server through Kettu.'),
     });
   } else if (detail !== null && detail.hasBundle) {

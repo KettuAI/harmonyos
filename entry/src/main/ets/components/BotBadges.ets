@@ -18,11 +18,15 @@ import type {
   BotRequestStatus,
   BotSessionRef,
   BotView,
+  ConfigChoice,
   PermissionScope,
 } from '@kettu/kit';
+import type { AppStore } from '../state/AppStore';
+import type { AgentStartOptions } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { botPlural, botRequestStatusLabel, botStrings } from '../theme/BotStrings';
+import { botV2Strings } from '../theme/BotV2Strings';
 import { scaledFont } from '../theme/Typography';
 import { BotAvatarView } from './BotAvatarView';
 import { KettuIcon } from './KettuIcon';
@@ -232,6 +236,87 @@ export function botHeaderSubtitle(
     return { text: `${bot.activeCount} ${activeWord} · ${hostName}`, attention: false };
   }
   return { text: `${hostName} · ${botProjectsChipLabel(bot, lang)}`, attention: false };
+}
+
+/** Extracts a concise single-sentence description from ROLE.md or bot.description for A·V headers. */
+export function botRoleFirstSentence(bot: BotView): string {
+  const desc = bot.description.trim();
+  if (desc.length > 0) return desc;
+  const raw = bot.roleMarkdown.trim();
+  if (raw.length === 0) return '';
+  const lines = raw.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i].trim();
+    if (line.length === 0) continue;
+    if (line.startsWith('#')) continue;
+    if (line.startsWith('- ') || line.startsWith('* ')) {
+      line = line.substring(2).trim();
+    }
+    if (line.length === 0) continue;
+    // Strip simple markdown emphasis/code ticks
+    const clean = line.replace(/[`*_]/g, '').trim();
+    if (clean.length === 0) continue;
+    const stopIdx = clean.search(/[.!?。！？](\s|$)/);
+    if (stopIdx > 0 && stopIdx < 140) {
+      return clean.substring(0, stopIdx + 1);
+    }
+    return clean.length > 140 ? `${clean.substring(0, 139)}…` : clean;
+  }
+  return '';
+}
+
+export function botHasDeliveryRules(roleMarkdown: string): boolean {
+  const lower = roleMarkdown.toLowerCase();
+  return /^#+\s*(delivery|交付)/m.test(lower) || lower.includes('delivery rules') || roleMarkdown.includes('交付规则');
+}
+
+export type BotStatusKind = 'offline' | 'paused' | 'waiting' | 'working' | 'idle';
+
+export interface BotAVStatusInfo {
+  kind: BotStatusKind;
+  text: string;
+}
+
+export function botStatusSubtitle(
+  bot: BotView,
+  hostName: string,
+  online: boolean,
+  waitingCount: number,
+  activeCount: number,
+  lang: AppLanguage,
+): BotAVStatusInfo {
+  const s = botV2Strings(lang);
+  if (!online) {
+    return { kind: 'offline', text: `${s.statusOffline} · ${hostName}` };
+  }
+  if (bot.paused) {
+    return { kind: 'paused', text: `${s.statusPaused} · ${hostName}` };
+  }
+  if (waitingCount > 0) {
+    return {
+      kind: 'waiting',
+      text: `${s.statusWaitingOn.replace('{n}', String(waitingCount))} · ${hostName}`,
+    };
+  }
+  if (activeCount > 0 || bot.status === 'running') {
+    const n = Math.max(1, activeCount);
+    return {
+      kind: 'working',
+      text: `${s.statusWorkingOn.replace('{n}', String(n))} · ${hostName}`,
+    };
+  }
+  return { kind: 'idle', text: `${s.statusIdle} · ${hostName}` };
+}
+
+export function botModelDisplayName(bot: BotView, store: AppStore, hostId: string): string {
+  if (bot.model !== undefined && bot.model.length > 0) {
+    const opt = (store.agentOptionsByHost[hostId] ?? [])
+      .find((o: AgentStartOptions): boolean => o.agentId === bot.agentId);
+    const choice = opt?.config.find((c): boolean => c.category === 'model')
+      ?.choices.find((c: ConfigChoice): boolean => c.value === bot.model);
+    return choice !== undefined ? choice.name : bot.model;
+  }
+  return store.agentNameForHost(hostId, bot.agentId);
 }
 
 @Component

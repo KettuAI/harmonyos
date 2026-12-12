@@ -67,6 +67,52 @@ export interface ArtifactCopy {
   exportSaved: string;
   exportFailed: string;
   conflictRestore: string;
+  // Sort, layout, filter, multi-select, menus, and permanent delete (g9-pages hi-fi parity)
+  sortTitle: string;
+  layoutTitle: string;
+  sortRecentlyOpened: string;
+  sortRecentlyUpdated: string;
+  sortName: string;
+  layoutFlat: string;
+  layoutByProject: string;
+  filterAgent: string;
+  anyAgent: string;
+  filterProject: string;
+  allProjects: string;
+  clearFilters: string;
+  select: string;
+  done: string;
+  selectAll: string;
+  deselectAll: string;
+  selectGroup: string;
+  deselectGroup: string;
+  showSource: string;
+  rename: string;
+  renameArtifact: string;
+  renamePlaceholder: string;
+  openItsSession: string;
+  reload: string;
+  open: string;
+  deletePermanently: string;
+  deletePermanentlyAction: string;
+  deletePermanentlyBody: string;
+  copiedLink: string;
+  copyPath: string;
+  copiedPath: string;
+  nothingInRecentlyDeleted: string;
+  artifactRestored: string;
+  undo: string;
+  writing: string;
+  noMatchingArtifacts: string;
+  couldNotLoadRetry: string;
+  save: string;
+  cancel: string;
+  deleteAction: string;
+  titleRangeError: string;
+  deletedPermanentlyToast: string;
+  couldNotCompleteChange: string;
+  shareEllipsis: string;
+  deleteSelectedBody: string;
 }
 
 const EN: ArtifactCopy = {
@@ -89,9 +135,9 @@ const EN: ArtifactCopy = {
   tapVersionHint: 'Tap a version to preview it above.',
   youLabel: 'You',
   desktopView: 'Desktop view',
-  exportWord: 'Export as Word (.docx)…',
-  exportMarkdown: 'Export as Markdown (.md)…',
-  exportPowerPoint: 'Export as PowerPoint (.pptx)…',
+  exportWord: 'Export as Word…',
+  exportMarkdown: 'Export as Markdown…',
+  exportPowerPoint: 'Export as PowerPoint…',
   exportPdf: 'Export as PDF…',
   share: 'Share',
   published: 'Published',
@@ -130,9 +176,54 @@ const EN: ArtifactCopy = {
   createCanvasPrompt: 'Make a canvas artifact: ',
   noArtifactsYet: 'No artifacts yet',
   newSession: 'New session',
-  exportSaved: 'Export saved to cache',
+  exportSaved: 'Exported',
   exportFailed: 'Could not export artifact',
   conflictRestore: 'A newer version was written first. Refresh and try again.',
+  sortTitle: 'Sort',
+  layoutTitle: 'Layout',
+  sortRecentlyOpened: 'Recently opened',
+  sortRecentlyUpdated: 'Recently updated',
+  sortName: 'Name',
+  layoutFlat: 'Flat',
+  layoutByProject: 'By project',
+  filterAgent: 'Agent',
+  anyAgent: 'Any agent',
+  filterProject: 'Project',
+  allProjects: 'All projects',
+  clearFilters: 'Clear filters',
+  select: 'Select',
+  done: 'Done',
+  selectAll: 'Select all',
+  deselectAll: 'Deselect all',
+  selectGroup: 'Select group',
+  deselectGroup: 'Deselect group',
+  showSource: 'Show source',
+  rename: 'Rename…',
+  renameArtifact: 'Rename artifact',
+  renamePlaceholder: 'Title',
+  openItsSession: 'Open its session',
+  reload: 'Reload',
+  open: 'Open',
+  deletePermanently: 'Delete permanently…',
+  deletePermanentlyAction: 'Delete permanently',
+  deletePermanentlyBody: 'This removes the artifact and all its versions immediately and cannot be undone.',
+  copiedLink: 'Copied link',
+  copyPath: 'Copy path',
+  copiedPath: 'Copied path',
+  nothingInRecentlyDeleted: 'Nothing in Recently deleted',
+  artifactRestored: 'Artifact restored',
+  undo: 'Undo',
+  writing: 'Writing…',
+  noMatchingArtifacts: 'No matching artifacts',
+  couldNotLoadRetry: 'Could not load · Retry',
+  save: 'Save',
+  cancel: 'Cancel',
+  deleteAction: 'Delete',
+  titleRangeError: 'Use a title of 1 to 120 characters.',
+  deletedPermanentlyToast: 'Deleted permanently',
+  couldNotCompleteChange: 'The computer could not complete the change',
+  shareEllipsis: 'Share…',
+  deleteSelectedBody: 'They move to Recently deleted and stay there for 30 days before being removed for good.',
 };
 
 const ZH: ArtifactCopy = {
@@ -155,9 +246,9 @@ const ZH: ArtifactCopy = {
   tapVersionHint: '点击任意版本可在上方预览。',
   youLabel: '你',
   desktopView: '桌面视图',
-  exportWord: '导出为 Word (.docx)…',
-  exportMarkdown: '导出为 Markdown (.md)…',
-  exportPowerPoint: '导出为 PowerPoint (.pptx)…',
+  exportWord: '导出为 Word…',
+  exportMarkdown: '导出为 Markdown…',
+  exportPowerPoint: '导出为 PowerPoint…',
   exportPdf: '导出为 PDF…',
   share: '分享',
   published: '已发布',
@@ -196,11 +287,88 @@ const ZH: ArtifactCopy = {
   createCanvasPrompt: '制作一个多页画布产物：',
   noArtifactsYet: '暂无产物',
   newSession: '新建会话',
-  exportSaved: '已导出并保存',
+  exportSaved: '已导出',
   exportFailed: '导出失败',
   conflictRestore: '已有更新版本写入，请刷新后重试。',
+  sortTitle: '排序',
+  layoutTitle: '布局',
+  sortRecentlyOpened: '最近打开',
+  sortRecentlyUpdated: '最近更新',
+  sortName: '名称',
+  layoutFlat: '平铺',
+  layoutByProject: '按项目分组',
+  filterAgent: '智能体',
+  anyAgent: '全部智能体',
+  filterProject: '项目',
+  allProjects: '全部项目',
+  clearFilters: '清除筛选',
+  select: '选择',
+  done: '完成',
+  selectAll: '全选',
+  deselectAll: '取消全选',
+  selectGroup: '全选本组',
+  deselectGroup: '取消本组',
+  showSource: '查看源码',
+  rename: '重命名…',
+  renameArtifact: '重命名产物',
+  renamePlaceholder: '标题',
+  openItsSession: '打开所属会话',
+  reload: '重新加载',
+  open: '打开',
+  deletePermanently: '永久删除…',
+  deletePermanentlyAction: '永久删除',
+  deletePermanentlyBody: '将立即删除此产物及其全部历史版本，且无法撤销。',
+  copiedLink: '已复制链接',
+  copyPath: '复制路径',
+  copiedPath: '已复制路径',
+  nothingInRecentlyDeleted: '最近删除为空',
+  artifactRestored: '已恢复产物',
+  undo: '撤销',
+  writing: '写入中…',
+  noMatchingArtifacts: '没有匹配的产物',
+  couldNotLoadRetry: '读取失败 · 重试',
+  save: '保存',
+  cancel: '取消',
+  deleteAction: '删除',
+  titleRangeError: '标题需为 1 到 120 个字符。',
+  deletedPermanentlyToast: '已永久删除',
+  couldNotCompleteChange: '电脑未能完成操作',
+  shareEllipsis: '分享…',
+  deleteSelectedBody: '它们将移至最近删除并保留 30 天，之后将被永久移除。',
 };
 
 export function artifactCopy(language: AppLanguage): ArtifactCopy {
   return language === 'zh-CN' ? ZH : EN;
+}
+
+export function artifactSelectedCountLabel(count: number, language: AppLanguage): string {
+  return language === 'zh-CN' ? `已选 ${count} 项` : `${count} selected`;
+}
+
+export function artifactDeleteSelectedTitle(count: number, language: AppLanguage): string {
+  if (language === 'zh-CN') return `删除 ${count} 个产物？`;
+  return count === 1 ? 'Delete 1 artifact?' : `Delete ${count} artifacts?`;
+}
+
+export function artifactDeleteSelectedPublishedBody(publishedCount: number, language: AppLanguage): string {
+  if (language === 'zh-CN') {
+    return `它们将移至最近删除并保留 30 天。其中 ${publishedCount} 个已发布链接在删除期间将失效。`;
+  }
+  const linkPhrase = publishedCount === 1 ? '1 published link' : `${publishedCount} published links`;
+  return `They move to Recently deleted for 30 days. ${linkPhrase} will stop working while deleted.`;
+}
+
+export function artifactDeletePermanentTitle(title: string, language: AppLanguage): string {
+  return language === 'zh-CN' ? `永久删除“${title}”？` : `Delete “${title}” permanently?`;
+}
+
+export function artifactMovedToTrashMessage(title: string, language: AppLanguage): string {
+  return language === 'zh-CN'
+    ? `已将“${title}”移至最近删除`
+    : `Moved “${title}” to Recently deleted`;
+}
+
+export function artifactMovedManyToTrashMessage(count: number, language: AppLanguage): string {
+  if (language === 'zh-CN') return `已将 ${count} 个产物移至最近删除`;
+  return count === 1 ? 'Moved 1 artifact to Recently deleted' : `Moved ${count} artifacts to Recently deleted`;
 }

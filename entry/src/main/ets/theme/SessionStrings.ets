@@ -265,6 +265,102 @@ interface SessionStrings {
   limitTabSwitch: string;
   saveLocallyOnly: string;
   reportSaveLocalNote: string;
+  // Reply footer (v22) & Fork choice
+  copyReply: string;
+  copiedReply: string;
+  forkFromHere: string;
+  forkTitle: string;
+  forkInNewWorktree: string;
+  forkNewWorktreeDesc: string;
+  forkInSameWorktree: string;
+  forkSameWorktreeDesc: string;
+  forkingSession: string;
+  // Title menu sheets (Outline, Branches, Export, Delegate)
+  outlineAction: string;
+  outlineSearchPlaceholder: string;
+  outlineEmpty: string;
+  outlineCopied: string;
+  branchesAction: string;
+  branchesTitle: string;
+  branchesEmpty: string;
+  branchesCurrent: string;
+  branchesRunningDisabled: string;
+  branchesTurnOne: string;
+  branchesTurnMany: string;
+  branchesSwitchFailed: string;
+  exportAction: string;
+  exportTitle: string;
+  exportMarkdown: string;
+  exportJson: string;
+  exportMessagesCount: string;
+  exportExcludedNote: string;
+  exportCopyAction: string;
+  exportSaveAction: string;
+  exportCopiedToast: string;
+  exportSavedToast: string;
+  delegateAction: string;
+  delegateTitle: string;
+  delegateComputerLabel: string;
+  delegateProjectLabel: string;
+  delegateAgentLabel: string;
+  delegateWorktreeLabel: string;
+  delegateContextLabel: string;
+  delegateContextPlaceholder: string;
+  delegateSendAction: string;
+  delegateOfflineHost: string;
+  delegateNoAgents: string;
+  delegateNoOtherHost: string;
+  delegateStartedToast: string;
+  // Cache expired summarize toggle
+  cacheSummarizeFirst: string;
+  cacheSummarizeHint: string;
+  // Rate limit card
+  rateLimitContinuesAt: string;
+  rateLimitDontContinue: string;
+  rateLimitUseReset: string;
+  rateLimitUseResetConfirmTitle: string;
+  rateLimitUseResetConfirmBody: string;
+  rateLimitUseResetConfirmAction: string;
+  rateLimitResetApplied: string;
+  // Offline bar
+  awayContinueOnAnother: string;
+  awaySince: string;
+  // Thread parity (Show all, Unknown entry, Kettu divider, Swarm receipt, Computer use, Glass pills, Media, Artifacts, StepCheck)
+  showAllOutput: string;
+  earlierLines: string;
+  unknownEntryTitle: string;
+  unknownEntryBody: string;
+  kettuResumedTitle: string;
+  kettuRetriedTitle: string;
+  kettuFileReopenedTitle: string;
+  kettuFileAllowedTitle: string;
+  kettuSentToAgent: string;
+  kettuShowAllGiven: string;
+  swarmOpenAction: string;
+  swarmDoneCount: string;
+  swarmQuotaPaused: string;
+  swarmBoardPosts: string;
+  swarmWorking: string;
+  computerUseLiveBanner: string;
+  computerUseOpen: string;
+  alsoOpenOnCount: string;
+  kettuOnHarmony: string;
+  botWorkHeaderLabel: string;
+  artifactWriting: string;
+  artifactRestore: string;
+  artifactShare: string;
+  audioUnsupportedFormat: string;
+  imageUnsupportedFormat: string;
+  videoSaveAction: string;
+  videoFullscreen: string;
+  videoExitFullscreen: string;
+  mediaSavedToast: string;
+  stepCheckAccepted: string;
+  stepCheckRefused: string;
+  stepCheckWhatKettuSaid: string;
+  stepCheckHide: string;
+  stepCheckReportTitle: string;
+  stepCheckPickTitle: string;
 }
 
 const EN: SessionStrings = {
@@ -433,6 +529,96 @@ const EN: SessionStrings = {
   limitTabSwitch: 'Switch…',
   saveLocallyOnly: 'Save on {host}',
   reportSaveLocalNote: 'Kettu Cloud is turned off on {host}. This report will be saved locally without uploading.',
+  copyReply: 'Copy',
+  copiedReply: 'Copied',
+  forkFromHere: 'Fork',
+  forkTitle: 'Fork session',
+  forkInNewWorktree: 'Fork in a new worktree',
+  forkNewWorktreeDesc: 'Creates a separate Git branch and folder for the forked conversation.',
+  forkInSameWorktree: 'Fork in the same worktree',
+  forkSameWorktreeDesc: 'Continues in the current working directory with the history up to here.',
+  forkingSession: 'Forking…',
+  outlineAction: 'Outline',
+  outlineSearchPlaceholder: 'Search messages…',
+  outlineEmpty: 'No messages yet',
+  outlineCopied: 'Copied prompt',
+  branchesAction: 'Branches',
+  branchesTitle: 'Branches',
+  branchesEmpty: 'This conversation has a single branch.',
+  branchesCurrent: 'Current',
+  branchesRunningDisabled: 'Wait for the current turn to finish before switching branches.',
+  branchesTurnOne: '1 turn',
+  branchesTurnMany: '{count} turns',
+  branchesSwitchFailed: 'Could not switch branch.',
+  exportAction: 'Export conversation…',
+  exportTitle: 'Export conversation',
+  exportMarkdown: 'Markdown',
+  exportJson: 'JSON',
+  exportMessagesCount: '{count} messages',
+  exportExcludedNote: 'Tool outputs, thoughts, and binary attachments are excluded.',
+  exportCopyAction: 'Copy',
+  exportSaveAction: 'Save file',
+  exportCopiedToast: 'Conversation copied',
+  exportSavedToast: 'Saved to {path}',
+  delegateAction: 'Continue on another computer…',
+  delegateTitle: 'Continue on another computer',
+  delegateComputerLabel: 'Computer',
+  delegateProjectLabel: 'Project',
+  delegateAgentLabel: 'Agent',
+  delegateWorktreeLabel: 'Separate Git worktree',
+  delegateContextLabel: 'Carried context',
+  delegateContextPlaceholder: 'What the next agent should continue working on…',
+  delegateSendAction: 'Continue there',
+  delegateOfflineHost: 'Offline',
+  delegateNoAgents: 'No eligible agents on this computer.',
+  delegateNoOtherHost: 'No other paired computers available.',
+  delegateStartedToast: 'Started on {host}',
+  cacheSummarizeFirst: 'Summarize first',
+  cacheSummarizeHint: 'Compacts context before your next message to avoid re-reading a cold cache.',
+  rateLimitContinuesAt: 'Continues at {time}',
+  rateLimitDontContinue: "Don't continue",
+  rateLimitUseReset: 'Use a reset…',
+  rateLimitUseResetConfirmTitle: 'Use a usage reset?',
+  rateLimitUseResetConfirmBody: 'This spends one reset credit for {agent} to clear the current limit window.',
+  rateLimitUseResetConfirmAction: 'Use reset',
+  rateLimitResetApplied: 'Usage reset applied',
+  awayContinueOnAnother: 'Continue on another computer…',
+  awaySince: 'Offline since {time}',
+  showAllOutput: 'Show all',
+  earlierLines: '{count} earlier lines',
+  unknownEntryTitle: 'Shown only on {host}',
+  unknownEntryBody: "This app can't show this entry. Open the session on {host} to see it.",
+  kettuResumedTitle: 'Kettu resumed this session',
+  kettuRetriedTitle: 'Kettu retried after an error',
+  kettuFileReopenedTitle: 'Reopened after file access changed',
+  kettuFileAllowedTitle: 'File access granted',
+  kettuSentToAgent: 'Sent to the agent',
+  kettuShowAllGiven: 'Show all it was given',
+  swarmOpenAction: 'Open Swarm',
+  swarmDoneCount: '{done}/{total} done',
+  swarmQuotaPaused: 'Quota paused',
+  swarmBoardPosts: '{count} board posts',
+  swarmWorking: '{count} working',
+  computerUseLiveBanner: 'Watch it live and take over',
+  computerUseOpen: 'Open',
+  alsoOpenOnCount: 'Also open on {count} other',
+  kettuOnHarmony: 'Kettu on HarmonyOS',
+  botWorkHeaderLabel: 'Bot work session',
+  artifactWriting: 'Writing…',
+  artifactRestore: 'Restore',
+  artifactShare: 'Share…',
+  audioUnsupportedFormat: "This sound's format can't be played here.",
+  imageUnsupportedFormat: "This picture can't be shown here.",
+  videoSaveAction: 'Save',
+  videoFullscreen: 'Fullscreen',
+  videoExitFullscreen: 'Exit fullscreen',
+  mediaSavedToast: 'Saved to {path}',
+  stepCheckAccepted: 'Accepted',
+  stepCheckRefused: 'Refused',
+  stepCheckWhatKettuSaid: 'What Kettu said',
+  stepCheckHide: 'Hide',
+  stepCheckReportTitle: 'Report',
+  stepCheckPickTitle: 'Pick',
 };
 
 const ZH: SessionStrings = {
@@ -600,6 +786,96 @@ const ZH: SessionStrings = {
   limitTabSwitch: '切换…',
   saveLocallyOnly: '仅保存到 {host}',
   reportSaveLocalNote: '{host} 已关闭 Kettu 云服务，此报告只会保存在本机，不会上传。',
+  copyReply: '复制',
+  copiedReply: '已复制',
+  forkFromHere: '分叉',
+  forkTitle: '分叉会话',
+  forkInNewWorktree: '在新工作树中分叉',
+  forkNewWorktreeDesc: '为分叉后的会话创建独立的 Git 分支与工作目录。',
+  forkInSameWorktree: '在当前工作树中分叉',
+  forkSameWorktreeDesc: '保留到此处的对话历史，在当前工作目录继续。',
+  forkingSession: '正在分叉…',
+  outlineAction: '大纲',
+  outlineSearchPlaceholder: '搜索消息…',
+  outlineEmpty: '暂无消息',
+  outlineCopied: '已复制消息',
+  branchesAction: '分支',
+  branchesTitle: '对话分支',
+  branchesEmpty: '当前会话只有一条主线分支。',
+  branchesCurrent: '当前',
+  branchesRunningDisabled: '请等待当前轮次结束后再切换分支。',
+  branchesTurnOne: '1 轮',
+  branchesTurnMany: '{count} 轮',
+  branchesSwitchFailed: '切换分支失败。',
+  exportAction: '导出会话…',
+  exportTitle: '导出会话',
+  exportMarkdown: 'Markdown',
+  exportJson: 'JSON',
+  exportMessagesCount: '{count} 条消息',
+  exportExcludedNote: '工具输出、思考过程和二进制附件不包含在导出内容中。',
+  exportCopyAction: '复制',
+  exportSaveAction: '保存文件',
+  exportCopiedToast: '已复制会话内容',
+  exportSavedToast: '已保存到 {path}',
+  delegateAction: '在另一台电脑继续…',
+  delegateTitle: '在另一台电脑继续',
+  delegateComputerLabel: '电脑',
+  delegateProjectLabel: '项目',
+  delegateAgentLabel: '智能体',
+  delegateWorktreeLabel: '使用独立 Git 工作树',
+  delegateContextLabel: '携带的上下文',
+  delegateContextPlaceholder: '交代下一个智能体需要继续完成的任务…',
+  delegateSendAction: '在那里继续',
+  delegateOfflineHost: '离线',
+  delegateNoAgents: '这台电脑上没有可用的智能体。',
+  delegateNoOtherHost: '没有其他已配对的电脑。',
+  delegateStartedToast: '已在 {host} 上启动',
+  cacheSummarizeFirst: '先总结前文',
+  cacheSummarizeHint: '发送前先压缩上下文，避免重新读取已冷却的缓存。',
+  rateLimitContinuesAt: '将在 {time} 自动继续',
+  rateLimitDontContinue: '取消自动继续',
+  rateLimitUseReset: '使用额度重置…',
+  rateLimitUseResetConfirmTitle: '使用一次额度重置？',
+  rateLimitUseResetConfirmBody: '将消耗 {agent} 的一次额度重置机会以清除当前限流窗口。',
+  rateLimitUseResetConfirmAction: '使用重置',
+  rateLimitResetApplied: '已应用额度重置',
+  awayContinueOnAnother: '在另一台电脑继续…',
+  awaySince: '离线于 {time}',
+  showAllOutput: '显示全部',
+  earlierLines: '更早的 {count} 行',
+  unknownEntryTitle: '仅在 {host} 上显示',
+  unknownEntryBody: '当前应用暂不支持显示此条目，请在 {host} 上打开此会话查看。',
+  kettuResumedTitle: 'Kettu 已恢复此会话',
+  kettuRetriedTitle: 'Kettu 在出错后自动重试',
+  kettuFileReopenedTitle: '文件权限更新后已重新打开',
+  kettuFileAllowedTitle: '已授予文件访问权限',
+  kettuSentToAgent: '发送给智能体的内容',
+  kettuShowAllGiven: '查看全部上下文',
+  swarmOpenAction: '打开 Swarm',
+  swarmDoneCount: '已完成 {done}/{total}',
+  swarmQuotaPaused: '额度已暂停',
+  swarmBoardPosts: '{count} 条看板消息',
+  swarmWorking: '{count} 个运行中',
+  computerUseLiveBanner: '实时观看并接管桌面',
+  computerUseOpen: '打开',
+  alsoOpenOnCount: '另在 {count} 台设备打开',
+  kettuOnHarmony: '鸿蒙版 Kettu',
+  botWorkHeaderLabel: 'Bot 工作会话',
+  artifactWriting: '正在写入…',
+  artifactRestore: '恢复',
+  artifactShare: '分享…',
+  audioUnsupportedFormat: '当前设备无法播放此音频格式。',
+  imageUnsupportedFormat: '当前设备无法显示此图片。',
+  videoSaveAction: '保存',
+  videoFullscreen: '全屏',
+  videoExitFullscreen: '退出全屏',
+  mediaSavedToast: '已保存到 {path}',
+  stepCheckAccepted: '已通过',
+  stepCheckRefused: '未通过',
+  stepCheckWhatKettuSaid: 'Kettu 的回复',
+  stepCheckHide: '收起',
+  stepCheckReportTitle: '汇报',
+  stepCheckPickTitle: '指派',
 };
 
 export function sessionStrings(language: AppLanguage): SessionStrings {

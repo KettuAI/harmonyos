@@ -2,6 +2,20 @@
 // ported 1:1 from Kettu for iOS SessionBrowserTabs.swift.
 
 export type BrowserTabOpener = 'agent' | 'user' | 'other';
+export type BrowserTabControl = 'idle' | 'agent' | 'asks' | 'you' | 'other';
+
+export interface BrowserTabAskPrompt {
+  entryId?: string;
+  title: string;
+  reason?: string;
+}
+
+export interface BrowserTabViewport {
+  name?: string;
+  width: number;
+  height: number;
+  mobile?: boolean;
+}
 
 export interface SessionBrowserTab {
   id: string;
@@ -10,6 +24,65 @@ export interface SessionBrowserTab {
   active: boolean;
   by: BrowserTabOpener;
   allowed: boolean;
+  released?: boolean;
+  control?: BrowserTabControl;
+  asks?: BrowserTabAskPrompt;
+  viewport?: BrowserTabViewport;
+  canGoBack?: boolean;
+  canGoForward?: boolean;
+  loading?: boolean;
+}
+
+export type BrowserPageSizePreset = 'desktop' | 'tablet' | 'phone';
+
+export interface BrowserPageSizeSpec {
+  preset: BrowserPageSizePreset;
+  width: number;
+  height: number;
+  dimensionsText: string;
+}
+
+export const BROWSER_PAGE_SIZES: BrowserPageSizeSpec[] = [
+  { preset: 'desktop', width: 1280, height: 800, dimensionsText: '1280 × 800' },
+  { preset: 'tablet', width: 768, height: 1024, dimensionsText: '768 × 1024' },
+  { preset: 'phone', width: 390, height: 844, dimensionsText: '390 × 844' },
+];
+
+export function browserPageSizeSpec(preset: BrowserPageSizePreset): BrowserPageSizeSpec {
+  if (preset === 'tablet') return BROWSER_PAGE_SIZES[1];
+  if (preset === 'phone') return BROWSER_PAGE_SIZES[2];
+  return BROWSER_PAGE_SIZES[0];
+}
+
+export interface BrowserViewportFit {
+  width: number;
+  height: number;
+  scale: number;
+  percent: number;
+}
+
+/** Computes uniform down-scaling (never upscaling) of a fixed browser viewport inside a stage container. */
+export function computeBrowserViewportFit(
+  viewportWidth: number,
+  viewportHeight: number,
+  containerWidth: number,
+  containerHeight: number,
+): BrowserViewportFit {
+  if (viewportWidth <= 0 || viewportHeight <= 0 || containerWidth <= 0 || containerHeight <= 0) {
+    return {
+      width: Math.max(1, containerWidth),
+      height: Math.max(1, containerHeight),
+      scale: 1,
+      percent: 100,
+    };
+  }
+  const scale = Math.min(1, Math.min(containerWidth / viewportWidth, containerHeight / viewportHeight));
+  return {
+    width: Math.max(1, Math.round(viewportWidth * scale)),
+    height: Math.max(1, Math.round(viewportHeight * scale)),
+    scale,
+    percent: Math.max(1, Math.round(scale * 100)),
+  };
 }
 
 export function browserTabDisplayName(tab: SessionBrowserTab): string {
@@ -85,6 +158,33 @@ export function browserTabMatches(tab: SessionBrowserTab, query: string): boolea
   return haystack.includes(needle);
 }
 
+function parseBrowserTabControl(raw: unknown): BrowserTabControl | undefined {
+  if (typeof raw !== 'string' || raw.length === 0) return undefined;
+  if (raw === 'idle' || raw === 'agent' || raw === 'asks' || raw === 'you') return raw;
+  return 'other';
+}
+
+function parseBrowserTabAskPrompt(raw: unknown): BrowserTabAskPrompt | undefined {
+  if (raw === null || raw === undefined || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const rec = raw as Record<string, unknown>;
+  const title = typeof rec['title'] === 'string' ? rec['title'] : '';
+  if (title.length === 0) return undefined;
+  const entryId = typeof rec['entryId'] === 'string' && rec['entryId'].length > 0 ? rec['entryId'] : undefined;
+  const reason = typeof rec['reason'] === 'string' && rec['reason'].length > 0 ? rec['reason'] : undefined;
+  return { entryId, title, reason };
+}
+
+function parseBrowserTabViewport(raw: unknown): BrowserTabViewport | undefined {
+  if (raw === null || raw === undefined || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const rec = raw as Record<string, unknown>;
+  const width = typeof rec['width'] === 'number' && Number.isFinite(rec['width']) ? Math.round(rec['width']) : 0;
+  const height = typeof rec['height'] === 'number' && Number.isFinite(rec['height']) ? Math.round(rec['height']) : 0;
+  if (width <= 0 || height <= 0) return undefined;
+  const name = typeof rec['name'] === 'string' && rec['name'].length > 0 ? rec['name'] : undefined;
+  const mobile = typeof rec['mobile'] === 'boolean' ? rec['mobile'] : undefined;
+  return { name, width, height, mobile };
+}
+
 /** Parses raw JSON array items from `browser.tabs` RPC or live event into typed tabs. */
 export function parseSessionBrowserTabs(rawList: unknown): SessionBrowserTab[] {
   if (!Array.isArray(rawList)) return [];
@@ -100,7 +200,18 @@ export function parseSessionBrowserTabs(rawList: unknown): SessionBrowserTab[] {
     const rawBy = rec['by'];
     const by: BrowserTabOpener = rawBy === 'agent' ? 'agent' : rawBy === 'user' ? 'user' : 'other';
     const allowed = rec['allowed'] !== false;
-    tabs.push({ id, url: rawUrl, title: rawTitle, active, by, allowed });
+    const tab: SessionBrowserTab = { id, url: rawUrl, title: rawTitle, active, by, allowed };
+    if (rec['released'] === true) tab.released = true;
+    const control = parseBrowserTabControl(rec['control']);
+    if (control !== undefined) tab.control = control;
+    const asks = parseBrowserTabAskPrompt(rec['asks']);
+    if (asks !== undefined) tab.asks = asks;
+    const viewport = parseBrowserTabViewport(rec['viewport']);
+    if (viewport !== undefined) tab.viewport = viewport;
+    if (typeof rec['canGoBack'] === 'boolean') tab.canGoBack = rec['canGoBack'];
+    if (typeof rec['canGoForward'] === 'boolean') tab.canGoForward = rec['canGoForward'];
+    if (typeof rec['loading'] === 'boolean') tab.loading = rec['loading'];
+    tabs.push(tab);
   }
   return tabs;
 }

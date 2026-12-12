@@ -158,17 +158,19 @@ export interface EvaluateRelayDisableInput {
   devices: ReadonlyArray<RemotePairedDevice>;
 }
 
-function asObject(value: unknown): Record<string, unknown> | null {
+type JsonLikeValue = Object | string | number | boolean | null | undefined;
+
+function asObject(value: JsonLikeValue): Record<string, JsonLikeValue> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? value as Record<string, unknown>
+    ? value as Record<string, JsonLikeValue>
     : null;
 }
 
-function asString(value: unknown): string {
+function asString(value: JsonLikeValue): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-function asFiniteRtt(value: unknown): number | null {
+function asFiniteRtt(value: JsonLikeValue): number | null {
   if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
     return Math.round(value);
   }
@@ -361,10 +363,15 @@ export function officialPreferenceSummary(
   return automaticLabel;
 }
 
+export interface HostLiveRelayStatus {
+  ownOrigin: string | null;
+  usesOfficial: boolean;
+}
+
 /** Detects whether a paired host supports official relay, own relay, or both. */
 export function deriveHostRelayCapabilities(
   relay: HostRelay | undefined,
-  liveStatus: { ownOrigin: string | null; usesOfficial: boolean } | null,
+  liveStatus: HostLiveRelayStatus | null,
 ): HostRelayCapabilities {
   let ownOrigin: string | null = liveStatus?.ownOrigin ?? null;
   let ownPinned = false;
@@ -515,6 +522,61 @@ export function formatHostRouteDisplay(
   return { kind: 'offline', badge: copy.offline, regionName: null, dualRelay };
 }
 
+/**
+ * Returns the unified mobile connection copy (`Local network` / `局域网`,
+ * `Official relay · <Region>` / `官方中继 · <地区>`, `Update Kettu to connect` / `更新 Kettu 以连接`).
+ */
+export function unifiedHostRouteCopy(language: string): HostRouteCopy {
+  const zh = normalizeLanguageTag(language) === 'zh-cn';
+  if (zh) {
+    return {
+      language: 'zh-CN',
+      direct: '局域网',
+      officialBadge: '官方中继',
+      officialRegionBadge: '官方中继 · %s',
+      ownBadge: '自建中继',
+      mainRelay: '主线路',
+      connecting: '连接中…',
+      reconnecting: '正在重连…',
+      offline: '离线',
+      unreachable: '无法访问',
+      removed: '已移除',
+      updateClient: '更新 Kettu 以连接',
+      updateHost: '更新 Kettu 以连接',
+      otherAccount: '已登录其他账号',
+      lanHost: '局域网',
+    };
+  }
+  return {
+    language: 'en',
+    direct: 'Local network',
+    officialBadge: 'Official relay',
+    officialRegionBadge: 'Official relay · %s',
+    ownBadge: 'Your relay',
+    mainRelay: 'Main',
+    connecting: 'Connecting…',
+    reconnecting: 'Reconnecting…',
+    offline: 'Offline',
+    unreachable: 'Unreachable',
+    removed: 'Removed',
+    updateClient: 'Update Kettu to connect',
+    updateHost: 'Update Kettu to connect',
+    otherAccount: 'Signed into another account',
+    lanHost: 'Local network',
+  };
+}
+
+/** Convenience formatter applying unified mobile connection wording for a paired host. */
+export function formatUnifiedHostConnection(
+  host: HostSummary,
+  officialRows: ReadonlyArray<OfficialRegionRowLike>,
+  ownRows: ReadonlyArray<OfficialRegionRowLike>,
+  caps: HostRelayCapabilities,
+  language: string,
+): HostRouteDisplay {
+  return formatHostRouteDisplay(host, officialRows, ownRows, caps, unifiedHostRouteCopy(language));
+}
+
 function ownRelayDisplayLabel(rawUrl: string): string {
   const parsed = parseHttpOrigin(rawUrl);
   if (parsed !== null) {
@@ -598,9 +660,9 @@ export function parseRemoteStatus(
   const directState = asString(direct?.['state']) || 'off';
   const directAddresses: string[] = [];
   if (direct !== null && Array.isArray(direct['addresses'])) {
-    const rawAddresses = direct['addresses'] as unknown[];
+    const rawAddresses = direct['addresses'] as JsonLikeValue[];
     for (let i = 0; i < rawAddresses.length; i++) {
-      const rawEntry = rawAddresses[i];
+      const rawEntry: JsonLikeValue = rawAddresses[i];
       if (typeof rawEntry === 'string') {
         const trimmed = rawEntry.trim();
         if (trimmed.length > 0) {
@@ -610,7 +672,7 @@ export function parseRemoteStatus(
       }
       const entry = asObject(rawEntry);
       const host = asString(entry?.['host']);
-      const port = entry?.['port'];
+      const port: JsonLikeValue = entry?.['port'];
       if (host.length > 0) {
         directAddresses.push(typeof port === 'number' && Number.isFinite(port) ? `${host}:${port}` : host);
       }
@@ -619,7 +681,7 @@ export function parseRemoteStatus(
 
   const onlineIds: string[] = [];
   if (Array.isArray(obj['online'])) {
-    const list = obj['online'] as unknown[];
+    const list = obj['online'] as JsonLikeValue[];
     for (let i = 0; i < list.length; i++) {
       const id = asString(list[i]);
       if (id.length > 0 && !onlineIds.includes(id)) {
@@ -631,7 +693,7 @@ export function parseRemoteStatus(
 
   const devices: RemotePairedDevice[] = [];
   if (Array.isArray(obj['devices'])) {
-    const list = obj['devices'] as unknown[];
+    const list = obj['devices'] as JsonLikeValue[];
     for (let i = 0; i < list.length; i++) {
       const item = asObject(list[i]);
       if (item === null) {
@@ -649,11 +711,11 @@ export function parseRemoteStatus(
         online: onlineSet.has(id) || item['online'] === true,
         isCurrent: currentDeviceId.length > 0 && id === currentDeviceId,
       };
-      const addedAt = item['addedAt'];
+      const addedAt: JsonLikeValue = item['addedAt'];
       if (typeof addedAt === 'number' && Number.isFinite(addedAt)) {
         device.addedAt = addedAt;
       }
-      const lastSeenAt = item['lastSeenAt'];
+      const lastSeenAt: JsonLikeValue = item['lastSeenAt'];
       if (typeof lastSeenAt === 'number' && Number.isFinite(lastSeenAt)) {
         device.lastSeenAt = lastSeenAt;
       }
@@ -663,16 +725,16 @@ export function parseRemoteStatus(
 
   const relayObj = asObject(obj['relay']);
   const rawRelayState = asString(relayObj?.['state']) || 'off';
-  const rawAvailable = relayObj !== null && Array.isArray(relayObj['available'])
-    ? relayObj['available'] as unknown[]
+  const rawAvailable: JsonLikeValue[] = relayObj !== null && Array.isArray(relayObj['available'])
+    ? relayObj['available'] as JsonLikeValue[]
     : [];
-  const rawRelays = relayObj !== null && Array.isArray(relayObj['relays'])
-    ? relayObj['relays'] as unknown[]
+  const rawRelays: JsonLikeValue[] = relayObj !== null && Array.isArray(relayObj['relays'])
+    ? relayObj['relays'] as JsonLikeValue[]
     : [];
-  const rawLegacyRegions = relayObj !== null && Array.isArray(relayObj['regions'])
-    ? relayObj['regions'] as unknown[]
+  const rawLegacyRegions: JsonLikeValue[] = relayObj !== null && Array.isArray(relayObj['regions'])
+    ? relayObj['regions'] as JsonLikeValue[]
     : [];
-  const regionList: unknown[] = rawAvailable.length > 0
+  const regionList: JsonLikeValue[] = rawAvailable.length > 0
     ? rawAvailable
     : (rawRelays.length > 0 ? rawRelays : rawLegacyRegions);
   const officialRegions: RemoteOfficialRegionItem[] = [];
@@ -689,7 +751,7 @@ export function parseRemoteStatus(
     if (rawNamesObj !== null) {
       const keys = Object.keys(rawNamesObj);
       for (let k = 0; k < keys.length; k++) {
-        const val = rawNamesObj[keys[k]];
+        const val: JsonLikeValue = rawNamesObj[keys[k]];
         if (typeof val === 'string' && val.trim().length > 0) {
           names[keys[k]] = val.trim();
         }

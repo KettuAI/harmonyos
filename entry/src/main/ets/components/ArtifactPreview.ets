@@ -200,10 +200,10 @@ export struct ArtifactPreview {
             .width('100%').height('100%').javaScriptAccess(true).javaScriptOnDocumentStart([{ script: NO_PEERS, scriptRules: ['*'] }])
             .fileAccess(false).geolocationAccess(false).databaseAccess(false)
             .domStorageAccess(false).multiWindowAccess(false).blockNetwork(true)
-            .onLoadIntercept(event => event.data.getRequestUrl() !== this.home && (event.data.isMainFrame() || !this.fileFor(event.data.getRequestUrl())))
-            .onInterceptRequest(event => this.intercept(event.request.getRequestUrl()))
-            .onPageEnd(event => { if (event.url === this.home) this.finished(); })
-            .onErrorReceive(event => {
+            .onLoadIntercept((event: OnLoadInterceptEvent): boolean => event.data.getRequestUrl() !== this.home && (event.data.isMainFrame() || !this.fileFor(event.data.getRequestUrl())))
+            .onInterceptRequest((event: OnInterceptRequestEvent): WebResourceResponse => this.intercept(event.request.getRequestUrl()))
+            .onPageEnd((event: OnPageEndEvent): void => { if (event.url === this.home) this.finished(); })
+            .onErrorReceive((event: OnErrorReceiveEvent): void => {
               if (event.request.isMainFrame()) { this.failed = true; this.releaseSlot(); }
             });
         }

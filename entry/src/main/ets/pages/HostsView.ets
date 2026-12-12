@@ -14,6 +14,7 @@ import {
   effectiveHostRelayPreference,
   formatHostRouteDisplay,
   isDualRelayHost,
+  normalizedDeviceName,
   RELAY_URL,
   safeOfficialRegionName,
   sanitizeOfficialRegionLabel,
@@ -26,6 +27,7 @@ import {
   RelayRegionSnapshot,
 } from '../state/RelayRegionStore';
 import type { ThemePalette } from '../theme/Palette';
+import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
 import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { KettuType, MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
@@ -230,7 +232,7 @@ struct DetailInfoRowItem {
       Blank();
       Text(this.value)
         .fontSize(scaledFont(14.5, this.textSizeIndex))
-        .fontFamily(this.mono ? MONO_FONT_FAMILY : undefined)
+        .fontFamily(this.mono ? MONO_FONT_FAMILY : '')
         .fontColor(this.palette.ink2)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -1555,5 +1557,149 @@ export struct HostsView {
     .height('100%')
     .backgroundColor(this.palette.desk);
     }
+  }
+}
+
+/**
+ * Post-pairing "Name this computer & notifications" setup sheet (`g11-computers`).
+ * Exported for direct presentation from Pairing / Integration flows after adding a new computer.
+ */
+@Component
+export struct HostAddedSetupSheet {
+  @ObjectLink store: AppStore;
+  @Prop hostId: string = '';
+  @Prop palette: ThemePalette;
+  @Prop strings: KettuStrings;
+  onDismiss: () => void = () => {};
+
+  @State nameDraft: string = '';
+  @State notifyPermission: boolean = true;
+  @State notifyTurnEnded: boolean = true;
+  @State notifyErrors: boolean = true;
+  @State saving: boolean = false;
+
+  aboutToAppear(): void {
+    this.nameDraft = this.store.hostById(this.hostId)?.name ?? '';
+  }
+
+  private async finish(): Promise<void> {
+    if (this.saving) return;
+    this.saving = true;
+    try {
+      const clean = normalizedDeviceName(this.nameDraft);
+      const current = this.store.hostById(this.hostId)?.name ?? '';
+      if (clean !== null && clean !== current) {
+        await this.store.renameHost(this.hostId, clean).catch((): void => {});
+      }
+      await this.store.updateHostNotifications(this.hostId, {
+        permission: this.notifyPermission,
+        turnEnded: this.notifyTurnEnded,
+        errors: this.notifyErrors,
+      }).catch((): void => {});
+      this.onDismiss();
+    } finally {
+      this.saving = false;
+    }
+  }
+
+  build() {
+    Column({ space: 14 }) {
+      Row({ space: 10 }) {
+        HostMarkTile({
+          platform: this.store.hostById(this.hostId)?.platform ?? '',
+          palette: this.palette,
+          tileSize: 38,
+          tileRadius: 10,
+          iconSize: 19,
+        });
+        Text(providersThemesStrings(this.strings.language).hostAddedTitle)
+          .fontSize(scaledFont(17, this.store.textSizeIndex))
+          .fontWeight(600)
+          .fontColor(this.palette.ink)
+          .layoutWeight(1);
+      }
+      .width('100%');
+
+      TextInput({
+        text: this.nameDraft,
+        placeholder: providersThemesStrings(this.strings.language).hostAddedNamePlaceholder,
+      })
+        .height(44)
+        .borderRadius(12)
+        .backgroundColor(this.palette.card)
+        .border({ width: 0.75, color: this.palette.line })
+        .fontSize(scaledFont(15, this.store.textSizeIndex))
+        .fontColor(this.palette.ink)
+        .onChange((val: string): void => { this.nameDraft = val; });
+
+      Column({ space: 6 }) {
+        Text(providersThemesStrings(this.strings.language).hostAddedNotifySection)
+          .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink3)
+          .padding({ left: 4 });
+
+        Column() {
+          Row() {
+            Text(this.strings.language === 'zh-CN' ? '审批请求' : 'Approval requests')
+              .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+              .fontColor(this.palette.ink)
+              .layoutWeight(1);
+            Toggle({ type: ToggleType.Switch, isOn: this.notifyPermission })
+              .selectedColor(this.palette.switchOn)
+              .onChange((v: boolean): void => { this.notifyPermission = v; });
+          }
+          .padding({ left: 14, right: 14, top: 8, bottom: 8 }).width('100%');
+
+          Divider().color(this.palette.lineSubtle).margin({ left: 14 });
+
+          Row() {
+            Text(this.strings.language === 'zh-CN' ? '回合完成' : 'Turn finished')
+              .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+              .fontColor(this.palette.ink)
+              .layoutWeight(1);
+            Toggle({ type: ToggleType.Switch, isOn: this.notifyTurnEnded })
+              .selectedColor(this.palette.switchOn)
+              .onChange((v: boolean): void => { this.notifyTurnEnded = v; });
+          }
+          .padding({ left: 14, right: 14, top: 8, bottom: 8 }).width('100%');
+
+          Divider().color(this.palette.lineSubtle).margin({ left: 14 });
+
+          Row() {
+            Text(this.strings.language === 'zh-CN' ? '错误与异常' : 'Errors')
+              .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+              .fontColor(this.palette.ink)
+              .layoutWeight(1);
+            Toggle({ type: ToggleType.Switch, isOn: this.notifyErrors })
+              .selectedColor(this.palette.switchOn)
+              .onChange((v: boolean): void => { this.notifyErrors = v; });
+          }
+          .padding({ left: 14, right: 14, top: 8, bottom: 8 }).width('100%');
+        }
+        .borderRadius(14)
+        .backgroundColor(this.palette.card)
+        .border({ width: 0.5, color: this.palette.line })
+        .width('100%');
+      }
+      .alignItems(HorizontalAlign.Start)
+      .width('100%');
+
+      Button(this.saving
+        ? providersThemesStrings(this.strings.language).loading
+        : providersThemesStrings(this.strings.language).hostAddedDone)
+        .width('100%')
+        .height(44)
+        .borderRadius(14)
+        .fontSize(scaledFont(15, this.store.textSizeIndex))
+        .fontWeight(600)
+        .fontColor('#FFFFFF')
+        .backgroundColor(this.palette.control)
+        .enabled(!this.saving)
+        .onClick((): void => { void this.finish(); });
+    }
+    .padding(16)
+    .backgroundColor(this.palette.desk)
+    .width('100%');
   }
 }

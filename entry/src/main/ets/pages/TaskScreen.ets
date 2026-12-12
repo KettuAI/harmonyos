@@ -527,6 +527,13 @@ export struct TaskScreen {
               await this.store.updateTask(this.hostId, this.taskId, { pinned });
             });
           });
+        MenuItem({ content: this.summary()!.unread ? workflowCopy(this.lang).markRead : workflowCopy(this.lang).markUnread })
+          .onClick((): void => {
+            const nextUnread = !this.summary()!.unread;
+            void this.runAction(async (): Promise<void> => {
+              await this.store.updateTask(this.hostId, this.taskId, { unread: nextUnread });
+            });
+          });
         MenuItem({ content: workflowCopy(this.lang).renameTask })
           .onClick((): void => {
             this.renameDraft = this.taskTitle();
@@ -539,19 +546,12 @@ export struct TaskScreen {
               await this.store.updateTask(this.hostId, this.taskId, { archived });
             });
           });
-        MenuItem({ content: workflowCopy(this.lang).saveWorkflow })
-          .onClick((): void => {
-            void this.runAction(async (): Promise<void> => {
-              await this.store.saveTaskWorkflow(this.hostId, this.taskId);
-              this.store.showToast(workflowCopy(this.lang).workflowSaved, '', undefined, 'check');
-            });
-          });
         if (this.isTaskActive() && this.hostOnline()) {
           MenuItem({ content: workflowCopy(this.lang).cancelTask })
             .contentFontColor(this.palette.warning)
             .onClick((): void => { this.confirmAction = 'cancel'; });
         }
-        if (this.hostOnline()) {
+        if (!this.isTaskActive() && this.hostOnline()) {
           MenuItem({ content: workflowCopy(this.lang).deleteTask })
             .contentFontColor(this.palette.danger)
             .onClick((): void => { this.confirmAction = 'delete'; });

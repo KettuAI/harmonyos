@@ -6,21 +6,32 @@
 // - Local network direct status & paired devices list with revoke confirmation
 
 import {
+  DiscoveredLoopbackPort,
   evaluateRelayDisableWarning,
+  evaluateRemoteDisconnectGuard,
   HostDiscoverableStatus,
+  HostSettings,
+  HostSettingsRemote,
+  HostSettingsRemotePatch,
   HostSummary,
   RelayDisableTarget,
   RelayDisableWarning,
   RemoteAccessSettingsData,
   RemoteAccessStatusData,
+  RemoteDisconnectAction,
+  RemoteDisconnectContext,
+  RemoteDisconnectGuard,
   RemoteOfficialRegionItem,
   RemotePairedDevice,
   RemoteSettingsPatch,
   resolveHostDiscoverableStatus,
+  UserForwardsStatus,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import { HostCallError } from '../state/HostSessions';
+import { parseDiscoveredPorts, parseUserForwardsStatus } from '../state/RemoteFilesSyncProtocol';
 import type { ThemePalette } from '../theme/Palette';
+import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
 import type { KettuStrings } from '../theme/Strings';
 import { KettuType, MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { HostMarkTile, platformDisplayName } from '../components/HostIcon';
@@ -77,6 +88,14 @@ export struct RemoteAccessPage {
   @State hostNameDraft: string = '';
   @State savingHostName: boolean = false;
   @State pendingDisableWarning: RelayDisableWarning | null = null;
+  @State pendingDisconnectGuard: RemoteDisconnectGuard | null = null;
+  @State pendingDisconnectAction: RemoteDisconnectAction | null = null;
+  @State pendingPortValue: number | null = null;
+  @State directPortDraft: string = '';
+  @State directPortError: string = '';
+  @State forwardsStatus: UserForwardsStatus | null = null;
+  @State scannedPorts: DiscoveredLoopbackPort[] = [];
+  @State scanningPorts: boolean = false;
   @State revokeTarget: RemotePairedDevice | null = null;
   @State revoking: boolean = false;
 
@@ -166,12 +185,156 @@ export struct RemoteAccessPage {
     return this.strings.raDiscoverableDisabledNote;
   }
 
+  private hostSettings(): HostSettings | undefined {
+    const _rev = this.store.hostAdminRevision;
+    void _rev;
+    return this.store.hostSettingsByHost[this.hostId];
+  }
+
+  private remoteSettingsFull(): HostSettingsRemote | undefined {
+    return this.hostSettings()?.remote;
+  }
+
+  private activeRouteKind(): string {
+    const h = this.host();
+    if (h === undefined) return 'unknown';
+    if (h.connection === 'direct') return 'direct';
+    if (h.connection === 'relay') {
+      return h.relayIsOwn === true ? 'own-relay' : 'relay';
+    }
+    return 'unknown';
+  }
+
+  private disconnectContext(): RemoteDisconnectContext {
+    return {
+      activeRoute: this.activeRouteKind(),
+      relayEnabled: this.isOfficialEnabled(),
+      ownRelayEnabled: this.isOwnConfigured() && this.isOwnEnabled(),
+      directEnabled: this.remoteSettingsFull()?.direct ?? true,
+    };
+  }
+
+  private guardReasonBody(guard: RemoteDisconnectGuard): string {
+    const copy = providersThemesStrings(this.strings.language);
+    switch (guard.reasonKey) {
+      case 'disable_remote': return copy.remoteGuardDisableRemote;
+      case 'disable_active_relay': return copy.remoteGuardDisableRelay;
+      case 'disable_active_own_relay': return copy.remoteGuardDisableOwnRelay;
+      case 'disable_active_direct': return copy.remoteGuardDisableDirect;
+      case 'change_active_port': return copy.remoteGuardChangePort;
+      case 'reset_remote': return copy.remoteGuardReset;
+      case 'remove_this_device': return copy.remoteGuardRemoveThisDevice;
+      default: return copy.remoteGuardTitle;
+    }
+  }
+
+  private requestGuardedAction(action: RemoteDisconnectAction, portValue: number | null = null): void {
+    const guard = evaluateRemoteDisconnectGuard(action, this.disconnectContext());
+    if (guard.requiresConfirm) {
+      this.pendingDisconnectGuard = guard;
+      this.pendingDisconnectAction = action;
+      this.pendingPortValue = portValue;
+      return;
+    }
+    void this.executeGuardedAction(action, portValue);
+  }
+
+  private async executeGuardedAction(action: RemoteDisconnectAction, portValue: number | null): Promise<void> {
+    if (action === 'disable_remote') {
+      const p: RemoteSettingsPatch = { enabled: false };
+      await this.applyRemotePatch(p);
+      return;
+    }
+    if (action === 'disable_official_relay') {
+      const p: RemoteSettingsPatch = { relay: false };
+      await this.applyRemotePatch(p);
+      return;
+    }
+    if (action === 'disable_own_relay') {
+      const p: RemoteSettingsPatch = { ownRelayEnabled: false };
+      await this.applyRemotePatch(p);
+      return;
+    }
+    if (action === 'disable_direct') {
+      await this.applyHostRemotePatch({ direct: false });
+      return;
+    }
+    if (action === 'change_direct_port' && portValue !== null) {
+      await this.applyHostRemotePatch({ directPort: portValue });
+      return;
+    }
+    if (action === 'reset_remote') {
+      this.savingToggle = true;
+      try {
+        await this.store.requestHost(this.hostId, 'remote.reset', null);
+        this.onBack();
+      } catch (error) {
+        this.errorNotice = error instanceof Error && error.message.length > 0
+          ? error.message
+          : this.strings.raActionFailed;
+      } finally {
+        this.savingToggle = false;
+      }
+    }
+  }
+
+  private async applyHostRemotePatch(patch: HostSettingsRemotePatch): Promise<void> {
+    this.savingToggle = true;
+    this.errorNotice = '';
+    this.infoNotice = '';
+    try {
+      await this.store.updateHostSettingsPatch(this.hostId, { remote: patch });
+      await this.refresh();
+    } catch (error) {
+      if (isPolicyReadOnlyError(error as Object)) {
+        this.infoNotice = this.strings.raHostReadOnlyNote;
+      } else {
+        this.errorNotice = error instanceof Error && error.message.length > 0
+          ? error.message
+          : this.strings.raActionFailed;
+      }
+    } finally {
+      this.savingToggle = false;
+    }
+  }
+
+  private async scanLoopbackPorts(): Promise<void> {
+    if (this.scanningPorts) return;
+    this.scanningPorts = true;
+    try {
+      const raw = await this.store.requestHost(this.hostId, 'forwards.listPorts', null);
+      this.scannedPorts = parseDiscoveredPorts(raw);
+    } catch {
+      this.scannedPorts = [];
+    } finally {
+      this.scanningPorts = false;
+    }
+  }
+
+  private async disconnectAllForwards(): Promise<void> {
+    try {
+      await this.store.requestHost(this.hostId, 'forwards.disconnectAll', null);
+      await this.refresh();
+    } catch {
+      this.errorNotice = this.strings.raActionFailed;
+    }
+  }
+
   private async refresh(): Promise<void> {
     if (this.loading) return;
     this.loading = true;
     this.errorNotice = '';
     try {
       await this.store.loadHostRemoteAccess(this.hostId);
+      await this.store.loadHostAdminCore(this.hostId).catch((): void => {});
+      const portVal = this.remoteSettingsFull()?.directPort ?? 0;
+      this.directPortDraft = portVal > 0 ? String(portVal) : '';
+      try {
+        const fwdRaw = await this.store.requestHost(this.hostId, 'forwards.status', null);
+        this.forwardsStatus = parseUserForwardsStatus(fwdRaw);
+      } catch {
+        // Optional RPC on older hosts.
+      }
     } catch {
       this.errorNotice = this.strings.raLoadFailed;
     } finally {
@@ -218,10 +381,10 @@ export struct RemoteAccessPage {
       this.pendingDisableWarning = warning;
       return;
     }
-    const patch: RemoteSettingsPatch = target === 'official'
-      ? { relay: false }
-      : { ownRelayEnabled: false };
-    void this.applyRemotePatch(patch);
+    const guardAction: RemoteDisconnectAction = target === 'official'
+      ? 'disable_official_relay'
+      : 'disable_own_relay';
+    this.requestGuardedAction(guardAction);
   }
 
   private confirmRelayDisable(): void {
@@ -502,8 +665,12 @@ export struct RemoteAccessPage {
                       .enabled(!this.savingToggle)
                       .onChange((on: boolean) => {
                         if (on !== this.isRemoteEnabled()) {
-                          const enabledPatch: RemoteSettingsPatch = { enabled: on };
-                          void this.applyRemotePatch(enabledPatch);
+                          if (!on) {
+                            this.requestGuardedAction('disable_remote');
+                          } else {
+                            const enabledPatch: RemoteSettingsPatch = { enabled: true };
+                            void this.applyRemotePatch(enabledPatch);
+                          }
                         }
                       });
                   }
@@ -553,10 +720,21 @@ export struct RemoteAccessPage {
                     .borderRadius(4)
                     .backgroundColor(this.officialStatusDotColor());
                   Column({ space: 2 }) {
-                    Text(this.strings.raOfficialRelayTitle)
-                      .fontSize(scaledFont(15.5, this.store.textSizeIndex))
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor(this.palette.ink);
+                    Row({ space: 6 }) {
+                      Text(this.strings.raOfficialRelayTitle)
+                        .fontSize(scaledFont(15.5, this.store.textSizeIndex))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.ink);
+                      if (this.activeRouteKind() === 'relay') {
+                        Text(providersThemesStrings(this.strings.language).remoteUsedByThisDevice)
+                          .fontSize(scaledFont(10.5, this.store.textSizeIndex))
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(this.palette.control)
+                          .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                          .borderRadius(999)
+                          .backgroundColor(this.palette.primaryBg);
+                      }
+                    }
                     Text(this.strings.raOfficialAutoNote)
                       .fontSize(scaledFont(12.5, this.store.textSizeIndex))
                       .fontColor(this.palette.ink3)
@@ -649,7 +827,7 @@ export struct RemoteAccessPage {
                               .layoutWeight(1);
                             Text(this.regionStatusLabel(region))
                               .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                              .fontFamily(region.rtt !== null ? MONO_FONT_FAMILY : undefined)
+                              .fontFamily(region.rtt !== null ? MONO_FONT_FAMILY : '')
                               .fontColor(this.palette.ink3);
                           }
                           .width('100%')
@@ -678,6 +856,15 @@ export struct RemoteAccessPage {
                           .fontSize(scaledFont(15.5, this.store.textSizeIndex))
                           .fontWeight(FontWeight.Medium)
                           .fontColor(this.palette.ink);
+                        if (this.activeRouteKind() === 'own-relay') {
+                          Text(providersThemesStrings(this.strings.language).remoteUsedByThisDevice)
+                            .fontSize(scaledFont(10.5, this.store.textSizeIndex))
+                            .fontWeight(FontWeight.Medium)
+                            .fontColor(this.palette.control)
+                            .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                            .borderRadius(999)
+                            .backgroundColor(this.palette.primaryBg);
+                        }
                         if (this.status()?.ownRelay.pinned === true) {
                           Text(this.strings.raOwnCertPinned)
                             .fontSize(scaledFont(11, this.store.textSizeIndex))
@@ -696,7 +883,7 @@ export struct RemoteAccessPage {
                             ? ` · ${this.status()!.ownRelay.rtt} ms` : ''))
                         : this.strings.raOwnNotConfigured)
                         .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                        .fontFamily(this.isOwnConfigured() ? MONO_FONT_FAMILY : undefined)
+                        .fontFamily(this.isOwnConfigured() ? MONO_FONT_FAMILY : '')
                         .fontColor(this.palette.ink3)
                         .maxLines(1)
                         .textOverflow({ overflow: TextOverflow.Ellipsis });
@@ -759,7 +946,7 @@ export struct RemoteAccessPage {
 
                 Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
 
-                // 只读展示远端主机可发现性（discoverable）：远程访问开启且任一中继开启时生效。
+                // Read-only discoverable indicator (can only be changed locally on the host computer)
                 Column({ space: 4 }) {
                   Row({ space: 12 }) {
                     Column()
@@ -793,25 +980,160 @@ export struct RemoteAccessPage {
                 }
                 .width('100%')
                 .padding({ left: 14, right: 14, top: 13, bottom: 13 });
+
+                Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
+
+                Row({ space: 12 }) {
+                  Column({ space: 2 }) {
+                    Text(providersThemesStrings(this.strings.language).remoteAllowTerminal)
+                      .fontSize(scaledFont(15, this.store.textSizeIndex))
+                      .fontColor(this.palette.ink);
+                    Text(providersThemesStrings(this.strings.language).remoteAllowTerminalSub)
+                      .fontSize(scaledFont(12, this.store.textSizeIndex))
+                      .fontColor(this.palette.ink3);
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1);
+                  Toggle({ type: ToggleType.Switch, isOn: this.remoteSettingsFull()?.terminal !== false })
+                    .selectedColor(this.palette.switchOn)
+                    .enabled(!this.savingToggle)
+                    .onChange((on: boolean) => {
+                      if (on !== (this.remoteSettingsFull()?.terminal !== false)) {
+                        void this.applyHostRemotePatch({ terminal: on });
+                      }
+                    });
+                }
+                .width('100%')
+                .padding({ left: 14, right: 14, top: 12, bottom: 12 });
+
+                Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
+
+                Row({ space: 12 }) {
+                  Column({ space: 2 }) {
+                    Text(providersThemesStrings(this.strings.language).remotePreventSleep)
+                      .fontSize(scaledFont(15, this.store.textSizeIndex))
+                      .fontColor(this.palette.ink);
+                    Text(providersThemesStrings(this.strings.language).remotePreventSleepSub)
+                      .fontSize(scaledFont(12, this.store.textSizeIndex))
+                      .fontColor(this.palette.ink3);
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1);
+                  Toggle({ type: ToggleType.Switch, isOn: this.remoteSettingsFull()?.preventSleep === true })
+                    .selectedColor(this.palette.switchOn)
+                    .enabled(!this.savingToggle)
+                    .onChange((on: boolean) => {
+                      if (on !== (this.remoteSettingsFull()?.preventSleep === true)) {
+                        void this.applyHostRemotePatch({ preventSleep: on });
+                      }
+                    });
+                }
+                .width('100%')
+                .padding({ left: 14, right: 14, top: 12, bottom: 12 });
               }
               .groupCard();
             }
             .width('100%');
 
-            // Local network direct status section
+            // Owner-editable Local network direct connections section (D2)
             Column({ space: 0 }) {
-              this.SectionTitle(this.strings.raDirectSection);
-              Column({ space: 6 }) {
-                Row({ space: 12 }) {
-                  Text(this.strings.raDirectLabel)
-                    .fontSize(scaledFont(15.5, this.store.textSizeIndex))
+              this.SectionTitle(providersThemesStrings(this.strings.language).remoteDirectSection);
+              Column({ space: 10 }) {
+                Row({ space: 10 }) {
+                  Row({ space: 6 }) {
+                    Text(providersThemesStrings(this.strings.language).remoteDirectToggle)
+                      .fontSize(scaledFont(15.5, this.store.textSizeIndex))
+                      .fontColor(this.palette.ink);
+                    if (this.activeRouteKind() === 'direct') {
+                      Text(providersThemesStrings(this.strings.language).remoteUsedByThisDevice)
+                        .fontSize(scaledFont(10.5, this.store.textSizeIndex))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.control)
+                        .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                        .borderRadius(999)
+                        .backgroundColor(this.palette.primaryBg);
+                    }
+                  }
+                  .layoutWeight(1);
+
+                  Toggle({ type: ToggleType.Switch, isOn: this.remoteSettingsFull()?.direct !== false })
+                    .selectedColor(this.palette.switchOn)
+                    .enabled(!this.savingToggle)
+                    .onChange((on: boolean) => {
+                      const cur = this.remoteSettingsFull()?.direct !== false;
+                      if (on !== cur) {
+                        if (!on) this.requestGuardedAction('disable_direct');
+                        else void this.applyHostRemotePatch({ direct: true });
+                      }
+                    });
+                }
+                .width('100%');
+
+                Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
+
+                Row({ space: 10 }) {
+                  Text(providersThemesStrings(this.strings.language).remoteLanWebToggle)
+                    .fontSize(scaledFont(15, this.store.textSizeIndex))
                     .fontColor(this.palette.ink)
                     .layoutWeight(1);
-                  Text((this.status()?.directState === 'listening' || this.status()?.directState === 'running' ||
-                    (this.status()?.directAddresses.length ?? 0) > 0)
-                    ? this.strings.raDirectActive : this.strings.raDirectInactive)
-                    .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-                    .fontColor((this.status()?.directAddresses.length ?? 0) > 0 ? this.palette.success : this.palette.ink3);
+                  Toggle({ type: ToggleType.Switch, isOn: this.remoteSettingsFull()?.lan === true })
+                    .selectedColor(this.palette.switchOn)
+                    .enabled(!this.savingToggle)
+                    .onChange((on: boolean) => {
+                      if (on !== (this.remoteSettingsFull()?.lan === true)) {
+                        void this.applyHostRemotePatch({ lan: on });
+                      }
+                    });
+                }
+                .width('100%');
+
+                Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
+
+                // Editable TCP Port (1024-65535 or 0 auto) with disconnect guard when direct
+                Column({ space: 6 }) {
+                  Text(providersThemesStrings(this.strings.language).remoteDirectPortLabel)
+                    .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink3)
+                    .width('100%');
+                  Row({ space: 8 }) {
+                    TextInput({ text: this.directPortDraft, placeholder: '0 (auto)' })
+                      .type(InputType.Number)
+                      .height(38)
+                      .layoutWeight(1)
+                      .fontFamily(MONO_FONT_FAMILY)
+                      .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                      .fontColor(this.palette.ink)
+                      .backgroundColor(this.palette.subtle)
+                      .borderRadius(10)
+                      .onChange((v: string) => {
+                        this.directPortDraft = v;
+                        this.directPortError = '';
+                      });
+                    Button(providersThemesStrings(this.strings.language).save)
+                      .height(38)
+                      .padding({ left: 14, right: 14 })
+                      .borderRadius(10)
+                      .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                      .fontColor('#FFFFFF')
+                      .backgroundColor(this.palette.control)
+                      .onClick(() => {
+                        const raw = this.directPortDraft.trim();
+                        const numVal = raw.length === 0 ? 0 : Number(raw);
+                        if (!Number.isFinite(numVal) || (numVal !== 0 && (numVal < 1024 || numVal > 65535))) {
+                          this.directPortError = providersThemesStrings(this.strings.language).remoteDirectPortInvalid;
+                          return;
+                        }
+                        this.directPortError = '';
+                        this.requestGuardedAction('change_direct_port', Math.round(numVal));
+                      });
+                  }
+                  .width('100%');
+                  if (this.directPortError.length > 0) {
+                    Text(this.directPortError)
+                      .fontSize(scaledFont(12, this.store.textSizeIndex))
+                      .fontColor(this.palette.danger)
+                      .width('100%');
+                  }
                 }
                 .width('100%');
 
@@ -821,6 +1143,116 @@ export struct RemoteAccessPage {
                     .fontFamily(MONO_FONT_FAMILY)
                     .fontColor(this.palette.ink3)
                     .width('100%');
+                }
+              }
+              .width('100%')
+              .padding({ left: 14, right: 14, top: 13, bottom: 13 })
+              .groupCard();
+            }
+            .width('100%');
+
+            // Port Tunnels & File Inbox owner-editable section (D2)
+            Column({ space: 0 }) {
+              this.SectionTitle(providersThemesStrings(this.strings.language).remoteForwardsSection);
+              Column({ space: 10 }) {
+                Row() {
+                  Text(providersThemesStrings(this.strings.language).remoteAllowForwards)
+                    .fontSize(scaledFont(15, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink)
+                    .layoutWeight(1);
+                  Toggle({
+                    type: ToggleType.Switch,
+                    isOn: this.remoteSettingsFull()?.allowUserForwards ?? this.forwardsStatus?.allowUserForwards ?? true,
+                  })
+                    .selectedColor(this.palette.switchOn)
+                    .enabled(!this.savingToggle)
+                    .onChange((on: boolean) => {
+                      void this.applyHostRemotePatch({ allowUserForwards: on });
+                    });
+                }
+                .width('100%');
+
+                Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
+
+                Row() {
+                  Text(providersThemesStrings(this.strings.language).remoteAllowLanForwards)
+                    .fontSize(scaledFont(15, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink)
+                    .layoutWeight(1);
+                  Toggle({
+                    type: ToggleType.Switch,
+                    isOn: this.remoteSettingsFull()?.allowLanForwards ?? this.forwardsStatus?.allowLanForwards ?? false,
+                  })
+                    .selectedColor(this.palette.switchOn)
+                    .enabled(!this.savingToggle)
+                    .onChange((on: boolean) => {
+                      void this.applyHostRemotePatch({ allowLanForwards: on });
+                    });
+                }
+                .width('100%');
+
+                Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
+
+                Row() {
+                  Text(providersThemesStrings(this.strings.language).remoteInboxRequireConfirm)
+                    .fontSize(scaledFont(15, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink)
+                    .layoutWeight(1);
+                  Toggle({
+                    type: ToggleType.Switch,
+                    isOn: this.remoteSettingsFull()?.inbox?.requireConfirm === true,
+                  })
+                    .selectedColor(this.palette.switchOn)
+                    .enabled(!this.savingToggle)
+                    .onChange((on: boolean) => {
+                      void this.applyHostRemotePatch({ inboxRequireConfirm: on });
+                    });
+                }
+                .width('100%');
+
+                Row({ space: 8 }) {
+                  Button() {
+                    if (this.scanningPorts) {
+                      TurnDots({ phase: 'search', color: this.palette.control, dotGridSize: 13 });
+                    } else {
+                      Text(providersThemesStrings(this.strings.language).remoteScanPorts)
+                        .fontSize(scaledFont(13, this.store.textSizeIndex))
+                        .fontColor(this.palette.control);
+                    }
+                  }
+                  .height(34)
+                  .padding({ left: 12, right: 12 })
+                  .borderRadius(999)
+                  .backgroundColor(this.palette.primaryBg)
+                  .onClick(() => { void this.scanLoopbackPorts(); });
+
+                  if ((this.forwardsStatus?.active.length ?? 0) > 0) {
+                    Button(providersThemesStrings(this.strings.language).remoteDisconnectAll)
+                      .height(34)
+                      .padding({ left: 12, right: 12 })
+                      .borderRadius(999)
+                      .fontSize(scaledFont(13, this.store.textSizeIndex))
+                      .fontColor(this.palette.danger)
+                      .backgroundColor(this.palette.dangerTint)
+                      .onClick(() => { void this.disconnectAllForwards(); });
+                  }
+                }
+                .width('100%');
+
+                if (this.scannedPorts.length > 0) {
+                  Flex({ wrap: FlexWrap.Wrap }) {
+                    ForEach(this.scannedPorts, (p: DiscoveredLoopbackPort) => {
+                      Text(`${p.host}:${p.port}${p.label !== undefined ? ` (${p.label})` : ''}`)
+                        .fontSize(scaledFont(12, this.store.textSizeIndex))
+                        .fontFamily(MONO_FONT_FAMILY)
+                        .fontColor(this.palette.ink2)
+                        .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+                        .borderRadius(8)
+                        .backgroundColor(this.palette.subtle)
+                        .margin({ right: 6, bottom: 6 });
+                    }, (p: DiscoveredLoopbackPort) => `${p.host}:${p.port}`);
+                  }
+                  .width('100%');
                 }
               }
               .width('100%')
@@ -920,6 +1352,20 @@ export struct RemoteAccessPage {
                 .width('100%');
             }
             .width('100%');
+
+            // Destructive Reset Remote Access (guarded with D2 disconnect safety confirmation)
+            Button(providersThemesStrings(this.strings.language).remoteResetBtn)
+              .width('100%')
+              .height(44)
+              .borderRadius(14)
+              .fontSize(scaledFont(15, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.dangerStrong)
+              .backgroundColor(this.palette.dangerTint)
+              .border({ width: 0.5, color: this.palette.dangerBorder })
+              .onClick(() => {
+                this.requestGuardedAction('reset_remote');
+              });
           }
           .width('100%')
           .padding({ left: 16, right: 16, top: 14, bottom: 36 + this.bottomInset });
@@ -937,6 +1383,10 @@ export struct RemoteAccessPage {
         this.RelayDisableWarningDialog(this.pendingDisableWarning);
       }
 
+      if (this.pendingDisconnectGuard !== null && this.pendingDisconnectAction !== null) {
+        this.DisconnectGuardDialog(this.pendingDisconnectGuard, this.pendingDisconnectAction);
+      }
+
       if (this.revokeTarget !== null) {
         this.RevokeConfirmDialog(this.revokeTarget);
       }
@@ -948,6 +1398,79 @@ export struct RemoteAccessPage {
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.desk);
+  }
+
+  @Builder
+  private DisconnectGuardDialog(guard: RemoteDisconnectGuard, action: RemoteDisconnectAction) {
+    Stack() {
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor(this.palette.scrim)
+        .onClick(() => {
+          this.pendingDisconnectGuard = null;
+          this.pendingDisconnectAction = null;
+          this.pendingPortValue = null;
+        });
+
+      Column({ space: 12 }) {
+        Row({ space: 8 }) {
+          KettuIcon({ icon: 'alert', iconSize: 20, tint: guard.severe ? this.palette.dangerStrong : this.palette.warning });
+          Text(providersThemesStrings(this.strings.language).remoteGuardTitle)
+            .fontSize(scaledFont(17, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.palette.ink)
+            .layoutWeight(1);
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center);
+
+        Text(this.guardReasonBody(guard))
+          .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+          .lineHeight(scaledFont(20, this.store.textSizeIndex))
+          .fontColor(this.palette.ink2)
+          .width('100%');
+
+        Row({ space: 6 }) {
+          Blank();
+          Text(this.strings.actionCancel)
+            .fontSize(scaledFont(15, this.store.textSizeIndex))
+            .fontColor(this.palette.ink2)
+            .padding({ left: 14, right: 14, top: 9, bottom: 9 })
+            .borderRadius(10)
+            .onClick(() => {
+              this.pendingDisconnectGuard = null;
+              this.pendingDisconnectAction = null;
+              this.pendingPortValue = null;
+            });
+          Text(providersThemesStrings(this.strings.language).remoteGuardConfirmBtn)
+            .fontSize(scaledFont(15, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.dangerStrong)
+            .padding({ left: 14, right: 10, top: 9, bottom: 9 })
+            .borderRadius(10)
+            .onClick(() => {
+              const chosen = action;
+              const portVal = this.pendingPortValue;
+              this.pendingDisconnectGuard = null;
+              this.pendingDisconnectAction = null;
+              this.pendingPortValue = null;
+              void this.executeGuardedAction(chosen, portVal);
+            });
+        }
+        .width('100%');
+      }
+      .width('88%')
+      .constraintSize({ maxWidth: 360 })
+      .padding({ left: 20, right: 20, top: 20, bottom: 14 })
+      .borderRadius(24)
+      .backgroundColor(this.palette.card)
+      .border({ width: 0.5, color: this.palette.line })
+      .shadow({ radius: 24, color: '#33000000', offsetY: 8 })
+      .onClick(() => {});
+    }
+    .width('100%')
+    .height('100%');
   }
 
   @Builder

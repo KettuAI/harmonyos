@@ -182,24 +182,46 @@ export struct TaskDock {
       // Kind-specific body & actions
       if (item.kind === 'review') {
         if (this.reviewDocFor(item) !== undefined) {
-          Row({ space: 8 }) {
-            KettuIcon({ icon: 'doc', iconSize: 15, tint: this.palette.control });
-            Text(`${this.reviewDocFor(item)!.title} (v${this.reviewDocFor(item)!.version})`)
-              .fontSize(13)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.control)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .layoutWeight(1);
-            Text(workflowCopy(this.lang).reviewOpenDocument)
-              .fontSize(12)
-              .fontWeight(600)
-              .fontColor(this.palette.control);
+          Row({ space: 10 }) {
+            KettuIcon({ icon: 'doc', iconSize: 17, tint: this.palette.ink2 });
+            Column({ space: 2 }) {
+              Text(this.reviewDocFor(item)!.title)
+                .fontSize(14)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis });
+              Row({ space: 0 }) {
+                Text(workflowCopy(this.lang).reviewVersionOnly
+                  .replace('{v}', String(this.reviewDocFor(item)!.version)))
+                  .fontSize(12)
+                  .fontColor(this.palette.ink3);
+                if (this.reviewDocFor(item)!.version > 1) {
+                  Text(' · ')
+                    .fontSize(12)
+                    .fontColor(this.palette.ink3);
+                  Text(this.lang === 'zh-CN'
+                    ? `与第 ${this.reviewDocFor(item)!.version - 1} 版对比`
+                    : `Compare with version ${this.reviewDocFor(item)!.version - 1}`)
+                    .fontSize(12)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.control)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis });
+                }
+              }
+              .alignItems(VerticalAlign.Center);
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1);
+            KettuIcon({ icon: 'chevron-right', iconSize: 14, tint: this.palette.ink3 });
           }
           .width('100%')
-          .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-          .borderRadius(10)
-          .backgroundColor(this.palette.controlTint)
+          .padding({ left: 11, right: 10, top: 9, bottom: 9 })
+          .borderRadius(12)
+          .backgroundColor(this.palette.subtle)
+          .border({ width: 0.5, color: this.palette.lineSubtle })
+          .alignItems(VerticalAlign.Center)
           .onClick((): void => {
             const doc = this.reviewDocFor(item);
             if (this.onOpenDocument !== undefined && doc !== undefined) {

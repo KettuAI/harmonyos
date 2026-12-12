@@ -1262,7 +1262,7 @@ export function parseBotView(value: unknown, hostId: string): BotView | undefine
     id,
     hostId,
     name,
-    handle: str(raw.handle),
+    handle: str(raw.handle).replace(/^@+/, ''),
     description: str(raw.description),
     avatar: parseBotAvatar(raw.avatar),
     agentId: str(raw.agentId, 'claude-code'),

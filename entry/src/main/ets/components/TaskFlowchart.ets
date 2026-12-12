@@ -241,13 +241,26 @@ export struct TaskFlowchart {
     return this.palette.card;
   }
 
-  private stepActorText(facts: TaskStepFacts): string {
+  private edgeOutcomeLabel(edge: TaskFlowEdge): string {
+    if (edge.outcomes.length === 0) return '';
+    // Omit boilerplate single default outcome labels unless it's a back-loop or branch decision.
+    if (!edge.back && edge.outcomes.length === 1 && edge.outcomes[0].toLowerCase() === 'done') {
+      const wf = this.taskView.fullWorkflow;
+      if (wf !== undefined) {
+        const src = wf.steps.find((s: WorkflowStep): boolean => s.id === edge.from);
+        if (src !== undefined && src.outcomes.length <= 1) return '';
+      }
+    }
+    return edge.outcomes.join(' / ');
+  }
+
+  private stepActorText(facts: TaskStepFacts, narrow: boolean = false): string {
     if (facts.step.by === 'you') {
       return this.lang === 'zh-CN' ? '由你处理' : 'You';
     }
     if (facts.pick !== undefined) {
       const name = this.store.agentDisplayName(this.hostId, facts.pick.agentId);
-      if (facts.pick.model !== null && facts.pick.model.length > 0) {
+      if (!narrow && facts.pick.model !== null && facts.pick.model.length > 0) {
         return `${name} · ${facts.pick.model}`;
       }
       return name;
@@ -294,6 +307,25 @@ export struct TaskFlowchart {
               this.canvasReady = true;
               this.redrawCanvas();
             });
+
+          // Outcome labels positioned along branch / back-loop arrows
+          ForEach(
+            this.layout().edges.filter((e: TaskFlowEdge): boolean => this.edgeOutcomeLabel(e).length > 0),
+            (edge: TaskFlowEdge) => {
+              Text(this.edgeOutcomeLabel(edge))
+                .fontSize(10.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.isEdgeTaken(edge)
+                  ? (edge.back ? this.palette.fox : this.palette.control)
+                  : this.palette.ink3)
+                .padding({ left: 5, right: 5, top: 1, bottom: 1 })
+                .borderRadius(5)
+                .backgroundColor(this.palette.desk)
+                .maxLines(1)
+                .position({ x: Math.max(4, edge.label.x - 28), y: Math.max(4, edge.label.y - 9) });
+            },
+            (edge: TaskFlowEdge): string => `lbl:${edge.id}`,
+          );
 
           // Positioned step cards
           ForEach(
@@ -456,7 +488,7 @@ export struct TaskFlowchart {
       .alignItems(VerticalAlign.Center);
 
       Row({ space: 6 }) {
-        Text(this.actorOf(node.id))
+        Text(this.actorOf(node.id, node.width <= 190))
           .fontSize(11.5)
           .fontColor(this.palette.ink3)
           .maxLines(1)
@@ -562,9 +594,9 @@ export struct TaskFlowchart {
     return f?.round?.n ?? 0;
   }
 
-  private actorOf(stepId: string): string {
+  private actorOf(stepId: string, narrow: boolean = false): string {
     const f = computeTaskStepFacts(this.taskView, stepId);
-    return f !== undefined ? this.stepActorText(f) : '';
+    return f !== undefined ? this.stepActorText(f, narrow) : '';
   }
 
   private durationOf(stepId: string): string {
