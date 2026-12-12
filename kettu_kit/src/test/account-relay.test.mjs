@@ -41,6 +41,7 @@ import {
   pairCode,
   parseListedClient,
   parseRegionCache,
+  parseRegionListPayload,
   parseRelayOwnMessage,
   parseRelayPreference,
   parseRelayRegionsMessage,
@@ -67,10 +68,39 @@ test('the shared signed region list verifies, parses and keeps pin and probe rul
   assert.ok(list !== null);
   assert.equal(list.serial, vectors.regions.list.serial);
   assert.deepEqual(
-    list.regions.map((region) => [region.id, region.origin, region.pin ?? null, region.state]),
-    vectors.regions.list.regions.map((region) => [region.id, region.url, region.pin, region.state]));
+    list.regions.map((region) => [region.id, region.origin, region.pin ?? null, region.state, region.penaltyMs]),
+    vectors.regions.list.regions.map((region) => [region.id, region.url, region.pin, region.state, 0]));
   // The test key is not a production key: the built-in set refuses the same list.
   assert.equal(await verifySignedRegionList(signed, MAIN), null);
+});
+
+test('parseRegionListPayload parses optional penaltyMs (0..60000), defaults omitted to 0, and rejects invalid values', () => {
+  const parsed = parseRegionListPayload({
+    v: 1,
+    serial: 10,
+    issuedAt: 1000,
+    regions: [
+      { id: 'default-zero', name: 'Default', url: 'https://a.relay.kettu.sh', state: 'active' },
+      { id: 'zero', name: 'Zero', url: 'https://b.relay.kettu.sh', state: 'active', penaltyMs: 0 },
+      { id: 'loaded', name: 'Loaded', url: 'https://c.relay.kettu.sh', state: 'active', penaltyMs: 250 },
+      { id: 'max', name: 'Max', url: 'https://d.relay.kettu.sh', state: 'active', penaltyMs: 60000 },
+      { id: 'neg', name: 'Neg', url: 'https://e.relay.kettu.sh', state: 'active', penaltyMs: -1 },
+      { id: 'too-big', name: 'TooBig', url: 'https://f.relay.kettu.sh', state: 'active', penaltyMs: 60001 },
+      { id: 'float', name: 'Float', url: 'https://g.relay.kettu.sh', state: 'active', penaltyMs: 12.5 },
+      { id: 'str', name: 'Str', url: 'https://h.relay.kettu.sh', state: 'active', penaltyMs: '100' },
+      { id: 'null-pen', name: 'Null', url: 'https://i.relay.kettu.sh', state: 'active', penaltyMs: null },
+      { id: 'bool-pen', name: 'Bool', url: 'https://j.relay.kettu.sh', state: 'active', penaltyMs: true },
+    ],
+  }, MAIN);
+  assert.ok(parsed !== null);
+  assert.deepEqual(
+    parsed.regions.map((region) => [region.id, region.penaltyMs]),
+    [
+      ['default-zero', 0],
+      ['zero', 0],
+      ['loaded', 250],
+      ['max', 60000],
+    ]);
 });
 
 test('lower serials still verify; adoption order is the caller rule, refused vectors never verify', async () => {
@@ -179,10 +209,10 @@ test('region cache roundtrips and rejects corrupt persistence', () => {
 
 function fixtureRegions() {
   return {
-    hk: { id: 'hk-1', name: 'Hong Kong', names: {}, origin: 'https://hk.relay.kettu.sh', pin: null, state: 'active' },
-    sh: { id: 'sh-1', name: 'Shanghai', names: {}, origin: 'https://sh.relay.kettu.sh', pin: null, state: 'active' },
-    tyo: { id: 'tyo-2', name: 'Tokyo', names: {}, origin: 'https://tyo.relay.kettu.sh', pin: null, state: 'probe' },
-    main: { id: 'main', name: 'Global', names: {}, origin: MAIN, pin: null, state: 'active' },
+    hk: { id: 'hk-1', name: 'Hong Kong', names: {}, origin: 'https://hk.relay.kettu.sh', pin: null, state: 'active', penaltyMs: 0 },
+    sh: { id: 'sh-1', name: 'Shanghai', names: {}, origin: 'https://sh.relay.kettu.sh', pin: null, state: 'active', penaltyMs: 0 },
+    tyo: { id: 'tyo-2', name: 'Tokyo', names: {}, origin: 'https://tyo.relay.kettu.sh', pin: null, state: 'probe', penaltyMs: 0 },
+    main: { id: 'main', name: 'Global', names: {}, origin: MAIN, pin: null, state: 'active', penaltyMs: 0 },
   };
 }
 
@@ -206,6 +236,40 @@ test('fastestRegions takes the two fastest active regions only', () => {
   const times = { [hk.origin]: 30, [sh.origin]: 20, [main.origin]: 10, [tyo.origin]: 1 };
   assert.deepEqual(fastestRegions(list, (region) => times[region.origin] ?? null), ['main', 'sh-1']);
   assert.deepEqual(fastestRegions(list, () => null), []);
+});
+
+test('rankRegions and fastestRegions apply effectiveRtt, penaltyMs, failurePenalty, and repeated cooldown exclusion', () => {
+  const sh = { id: 'sh-1', name: 'Shanghai', names: {}, origin: 'https://sh.relay.kettu.sh', pin: null, state: 'active', penaltyMs: 150 };
+  const hk = { id: 'hk-1', name: 'Hong Kong', names: {}, origin: 'https://hk.relay.kettu.sh', pin: null, state: 'active', penaltyMs: 0 };
+  const main = { id: 'main', name: 'Global', names: {}, origin: MAIN, pin: null, state: 'active', penaltyMs: 0 };
+  const list = { serial: 1, regions: [sh, hk, main] };
+  const device = { [sh.origin]: 20, [hk.origin]: 40, [main.origin]: 140 };
+
+  // sh-1: effectiveRtt(20)+150 = 157.0 > hk-1 (14.0) and main (49.0).
+  assert.deepEqual(fastestRegions(list, (region) => device[region.origin] ?? null), ['hk-1', 'main']);
+
+  // Excluding hk-1 in repeated-failure cooldown selects ['main', 'sh-1'].
+  assert.deepEqual(
+    fastestRegions(list, (region) => device[region.origin] ?? null, 2, (region) => region.id === 'hk-1'),
+    ['main', 'sh-1']);
+
+  // Falling back when all measured active regions are cooling down still orders by composite score.
+  assert.deepEqual(
+    fastestRegions(list, (region) => device[region.origin] ?? null, 2, () => true),
+    ['hk-1', 'main']);
+
+  // rankRegions scores whole path by effectiveRtt + penaltyMs + failurePenalty.
+  const legs = [
+    { region: sh, hostRtt: 10 }, // total 30 -> 10.5 + 150 = 160.5
+    { region: hk, hostRtt: 10 }, // total 50 -> 17.5 (+240 if 2 fails = 257.5)
+    { region: main, hostRtt: 20 }, // total 160 -> 52.5 + 10 = 62.5
+  ];
+  assert.deepEqual(
+    rankRegions(legs, (region) => device[region.origin] ?? null).map((r) => r.id),
+    ['hk-1', 'main', 'sh-1']);
+  assert.deepEqual(
+    rankRegions(legs, (region) => device[region.origin] ?? null, (region) => (region.id === 'hk-1' ? 2 : 0)).map((r) => r.id),
+    ['main', 'sh-1', 'hk-1']);
 });
 
 function rankedInput(overrides = {}) {
@@ -250,6 +314,43 @@ test('rankedEndpoints orders by whole path, pushes drained last and hoists the s
     preference: { kind: 'official', id: 'main' },
   });
   assert.equal(rankedEndpoints(chosenMain)[0], MAIN);
+});
+
+test('rankedEndpoints orders healthy -> cooling-down -> draining by composite score and gates manual preference on health', () => {
+  const { hk, sh } = fixtureRegions();
+  const times = { [hk.origin]: 10, [sh.origin]: 40, [MAIN]: 110 };
+  const base = rankedInput({
+    deviceRtt: (origin) => times[origin] ?? null,
+    hostRegions: [
+      { region: { ...hk, penaltyMs: 0 }, hostRtt: 10 }, // total 20 -> 7.0
+      { region: { ...sh, penaltyMs: 150 }, hostRtt: 10 }, // total 50 -> 17.5 + 150 = 167.5
+      { region: { id: 'main', name: 'Global', names: {}, origin: MAIN, pin: null, state: 'active', penaltyMs: 0 }, hostRtt: 20 }, // total 130 -> 45.5
+    ],
+  });
+  // Loaded sh-1 (167.5) ranks behind higher-RTT healthy main (45.5).
+  assert.deepEqual(rankedEndpoints(base), [hk.origin, MAIN, sh.origin]);
+
+  // Cooling down hk-1 puts it behind healthy nodes (tier 1), ahead of draining main (tier 2),
+  // and suspends manual preference for cooling-down hk-1.
+  const tiers = rankedInput({
+    ...base,
+    preference: { kind: 'official', id: 'hk-1' },
+    isCoolingDown: (origin) => origin === hk.origin,
+    isDrained: (origin) => origin === MAIN,
+  });
+  assert.deepEqual(rankedEndpoints(tiers), [sh.origin, hk.origin, MAIN]);
+
+  // Per-host own preference is also suspended while own is cooling down.
+  const ownUrl = 'https://own.example';
+  const ownCooling = rankedInput({
+    ...base,
+    own: { url: ownUrl },
+    ownDeviceRtt: 5,
+    ownHostRtt: 5,
+    routePreference: 'own',
+    isCoolingDown: (origin) => origin === ownUrl,
+  });
+  assert.deepEqual(rankedEndpoints(ownCooling), [hk.origin, MAIN, sh.origin, ownUrl]);
 });
 
 test('rankedEndpoints falls back to host urls, gates tokens and keeps pinned regions', () => {

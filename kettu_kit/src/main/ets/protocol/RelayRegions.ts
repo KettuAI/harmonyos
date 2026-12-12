@@ -2,6 +2,7 @@
 // messages `relay.regions` / `relay.prefer` / `relay.own`, as Kettu's hosts define them.
 
 import { concatBytes, decodeBase64Url, utf8Decode, utf8Encode } from '../crypto/BaseEncoding';
+import { effectiveRtt, failurePenalty } from './PathTimes';
 import { verifyRelaySignature } from './Relay';
 import { parseHttpOrigin, trustedRelay } from './Relay';
 import type { HostRelay, HostRelayRoutePreference, OwnRelayEndpoint } from './ProtocolTypes';
@@ -73,6 +74,8 @@ export interface ListedRegion {
   /** The base64url SHA-256 of its certificate SPKI, for a region at an IP address. */
   pin: string | null;
   state: 'active' | 'probe';
+  /** Server-reported load penalty in milliseconds (0..60_000, default 0 when omitted). */
+  penaltyMs: number;
 }
 
 /** A list that verified. */
@@ -242,11 +245,20 @@ function parseListedRegion(value: unknown, main: string): ListedRegion | null {
     }
     pin = given;
   }
+  let penaltyMs = 0;
+  if (rec['penaltyMs'] !== undefined) {
+    const rawPenalty = rec['penaltyMs'];
+    if (typeof rawPenalty !== 'number' || !Number.isSafeInteger(rawPenalty) ||
+      rawPenalty < 0 || rawPenalty > MAX_REGION_RTT) {
+      return null;
+    }
+    penaltyMs = rawPenalty;
+  }
   const origin = regionOrigin(url, pin, main);
   if (origin === null) {
     return null;
   }
-  return { id, name, names, origin, pin, state };
+  return { id, name, names, origin, pin, state, penaltyMs };
 }
 
 /** Whether a URL's host is an IPv4 or a bracketed IPv6 literal. */
@@ -357,43 +369,95 @@ export function ownRelayEndpoint(relay: HostRelay, main: string): OwnRelayEndpoi
 export interface HostLegRegion {
   region: ListedRegion;
   hostRtt: number | null;
+  /** Optional load penalty override in milliseconds; defaults to `region.penaltyMs`. */
+  penaltyMs?: number;
+}
+
+interface RankedLegEntry {
+  region: ListedRegion;
+  fullScore: number | null;
+  deviceScore: number | null;
+  unknownPenalty: number;
+  order: number;
+}
+
+interface MeasuredFastestEntry {
+  id: string;
+  score: number;
+  coolingDown: boolean;
+  order: number;
+}
+
+interface ScoredEndpointEntry {
+  origin: string;
+  tier: number;
+  fullScore: number | null;
+  deviceScore: number | null;
+  unknownPenalty: number;
+  order: number;
+}
+
+function safePenaltyMs(value: number | undefined): number {
+  return value !== undefined && Number.isFinite(value) && value > 0 ? value : 0;
 }
 
 /**
- * The host's regions in the order to try them: by this device's leg plus the host's, those
- * with either unknown after those with both, in the host's order. Stable for equal keys.
+ * The host's regions in the order to try them: by composite stability score (sweet-spot
+ * compressed whole-path RTT + load penalty + failure penalty), falling back to device-leg
+ * composite score when the host leg is unknown, then penalty, then the host's order.
  */
 export function rankRegions(
   regions: HostLegRegion[],
-  deviceRtt: (region: ListedRegion) => number | null
+  deviceRtt: (region: ListedRegion) => number | null,
+  failures?: (region: ListedRegion) => number
 ): ListedRegion[] {
-  const whole = regions.map((leg, order) => {
+  const whole: RankedLegEntry[] = regions.map((leg: HostLegRegion, order: number): RankedLegEntry => {
     const device = deviceRtt(leg.region);
-    const full = device !== null && leg.hostRtt !== null ? device + leg.hostRtt : null;
-    return { region: leg.region, rtt: full, order };
+    const total = device !== null && leg.hostRtt !== null ? device + leg.hostRtt : null;
+    const penalty = safePenaltyMs(leg.penaltyMs !== undefined ? leg.penaltyMs : leg.region.penaltyMs);
+    const failPenalty = failures !== undefined ? failurePenalty(failures(leg.region)) : 0;
+    const fullScore = total !== null ? effectiveRtt(total) + penalty + failPenalty : null;
+    const deviceScore = device !== null ? effectiveRtt(device) + penalty + failPenalty : null;
+    return { region: leg.region, fullScore, deviceScore, unknownPenalty: penalty + failPenalty, order };
   });
-  whole.sort((a, b) => {
-    if (a.rtt !== null && b.rtt !== null && a.rtt !== b.rtt) {
-      return a.rtt - b.rtt;
+  whole.sort((a: RankedLegEntry, b: RankedLegEntry): number => {
+    if (a.fullScore !== null && b.fullScore !== null && a.fullScore !== b.fullScore) {
+      return a.fullScore - b.fullScore;
     }
-    if (a.rtt === null && b.rtt !== null) {
+    if (a.fullScore === null && b.fullScore !== null) {
       return 1;
     }
-    if (a.rtt !== null && b.rtt === null) {
+    if (a.fullScore !== null && b.fullScore === null) {
       return -1;
+    }
+    if (a.deviceScore !== null && b.deviceScore !== null && a.deviceScore !== b.deviceScore) {
+      return a.deviceScore - b.deviceScore;
+    }
+    if (a.deviceScore === null && b.deviceScore !== null) {
+      return 1;
+    }
+    if (a.deviceScore !== null && b.deviceScore === null) {
+      return -1;
+    }
+    if (a.unknownPenalty !== b.unknownPenalty) {
+      return a.unknownPenalty - b.unknownPenalty;
     }
     return a.order - b.order;
   });
-  return whole.map((entry) => entry.region);
+  return whole.map((entry: RankedLegEntry): ListedRegion => entry.region);
 }
 
-/** This device's fastest active regions by its own round trip, fastest first. */
+/**
+ * This device's best active regions by `effectiveRtt(deviceRtt) + penaltyMs`, excluding regions
+ * currently in repeated-failure cooldown unless all measured active regions are cooling down.
+ */
 export function fastestRegions(
   list: RegionList,
   deviceRtt: (region: ListedRegion) => number | null,
-  limit: number = PREFERRED_REGIONS
+  limit: number = PREFERRED_REGIONS,
+  isCoolingDown?: (region: ListedRegion) => boolean
 ): string[] {
-  const measured: ({ id: string; rtt: number; order: number })[] = [];
+  const measured: MeasuredFastestEntry[] = [];
   for (let i = 0; i < list.regions.length; i++) {
     const region = list.regions[i];
     if (region.state !== 'active') {
@@ -401,11 +465,16 @@ export function fastestRegions(
     }
     const rtt = deviceRtt(region);
     if (rtt !== null) {
-      measured.push({ id: region.id, rtt, order: measured.length });
+      const score = effectiveRtt(rtt) + safePenaltyMs(region.penaltyMs);
+      const coolingDown = isCoolingDown !== undefined ? isCoolingDown(region) : false;
+      measured.push({ id: region.id, score, coolingDown, order: measured.length });
     }
   }
-  measured.sort((a, b) => a.rtt !== b.rtt ? a.rtt - b.rtt : a.order - b.order);
-  return measured.slice(0, limit).map((entry) => entry.id);
+  const healthy = measured.filter((entry: MeasuredFastestEntry): boolean => !entry.coolingDown);
+  const pool = healthy.length > 0 ? healthy : measured;
+  pool.sort((a: MeasuredFastestEntry, b: MeasuredFastestEntry): number =>
+    a.score !== b.score ? a.score - b.score : a.order - b.order);
+  return pool.slice(0, limit).map((entry: MeasuredFastestEntry): string => entry.id);
 }
 
 /** A `relay.regions` message of a host: its signed list and its legs to its regions, at most 8. */
@@ -522,6 +591,12 @@ export interface RankedEndpointsInput {
   relayTokensFeature: boolean | null;
   /** Origins currently draining: tried last. */
   isDrained: (origin: string) => boolean;
+  /** Origins currently in 90s drop cooldown or 15m repeated-failure cooldown: tried after healthy. */
+  isCoolingDown?: (origin: string) => boolean;
+  /** Recent failure count within FAILURE_WINDOW_MS for an origin, used in composite scoring. */
+  recentFailures?: (origin: string) => number;
+  /** Server-reported load penalty in ms for an official origin (0 for own/unknown). */
+  regionPenalty?: (origin: string) => number;
   /** Whether official relays may be dialed at all. */
   includeOfficial: boolean;
   preference: RelayPreference;
@@ -563,8 +638,14 @@ export function rankedEndpoints(input: RankedEndpointsInput): string[] {
   const official: string[] = [];
   const unmeasuredColdStart: string[] = [];
   if (input.includeOfficial && input.hostRegions !== null && input.hasRelayToken) {
-    const ranked = rankRegions(input.hostRegions.filter((leg) => leg.region.state === 'active'),
-      (region) => input.deviceRtt(region.origin));
+    const recentFailures = input.recentFailures;
+    const ranked = rankRegions(
+      input.hostRegions.filter((leg: HostLegRegion): boolean => leg.region.state === 'active'),
+      (region: ListedRegion): number | null => input.deviceRtt(region.origin),
+      recentFailures !== undefined
+        ? (region: ListedRegion): number => recentFailures(region.origin)
+        : undefined
+    );
     for (const region of ranked) {
       if (region.origin !== input.excluding && !official.includes(region.origin)) {
         official.push(region.origin);
@@ -628,7 +709,44 @@ export function rankedEndpoints(input: RankedEndpointsInput): string[] {
   if (official.length === 0) {
     return official;
   }
-  const ordered = official.map((origin, order) => {
+  const tierOf = (origin: string): number => {
+    if (input.isDrained(origin)) {
+      return 2;
+    }
+    if (input.isCoolingDown !== undefined && input.isCoolingDown(origin)) {
+      return 1;
+    }
+    return 0;
+  };
+  const penaltyOf = (origin: string, isOwn: boolean): number => {
+    if (isOwn) {
+      return 0;
+    }
+    if (input.regionPenalty !== undefined) {
+      return safePenaltyMs(input.regionPenalty(origin));
+    }
+    if (input.hostRegions !== null) {
+      for (let i = 0; i < input.hostRegions.length; i++) {
+        const leg = input.hostRegions[i];
+        if (leg.region.origin === origin) {
+          return safePenaltyMs(leg.penaltyMs !== undefined ? leg.penaltyMs : leg.region.penaltyMs);
+        }
+      }
+    }
+    if (input.lastRelayRegion !== undefined && input.lastRelayRegion !== null &&
+      input.lastRelayRegion.origin === origin) {
+      return safePenaltyMs(input.lastRelayRegion.penaltyMs);
+    }
+    if (input.coldStartRegions !== undefined) {
+      for (let i = 0; i < input.coldStartRegions.length; i++) {
+        if (input.coldStartRegions[i].origin === origin) {
+          return safePenaltyMs(input.coldStartRegions[i].penaltyMs);
+        }
+      }
+    }
+    return 0;
+  };
+  const scored: ScoredEndpointEntry[] = official.map((origin: string, order: number): ScoredEndpointEntry => {
     const isOwn = input.own?.url === origin;
     const device = isOwn ? input.ownDeviceRtt ?? null : input.deviceRtt(origin);
     let hostLeg: number | null = isOwn ? input.ownHostRtt ?? null : null;
@@ -641,39 +759,67 @@ export function rankedEndpoints(input: RankedEndpointsInput): string[] {
       }
     }
     const full = device !== null && hostLeg !== null ? device + hostLeg : null;
-    return { origin, full, device, order };
-  }).sort((a, b) => {
-    const aDrained = input.isDrained(a.origin);
-    const bDrained = input.isDrained(b.origin);
-    if (aDrained !== bDrained) {
-      return aDrained ? 1 : -1;
+    const penalty = penaltyOf(origin, isOwn);
+    const failPenalty = input.recentFailures !== undefined ? failurePenalty(input.recentFailures(origin)) : 0;
+    const fullScore = full !== null ? effectiveRtt(full) + penalty + failPenalty : null;
+    const deviceScore = device !== null ? effectiveRtt(device) + penalty + failPenalty : null;
+    return {
+      origin,
+      tier: tierOf(origin),
+      fullScore,
+      deviceScore,
+      unknownPenalty: penalty + failPenalty,
+      order,
+    };
+  });
+  scored.sort((a: ScoredEndpointEntry, b: ScoredEndpointEntry): number => {
+    if (a.tier !== b.tier) {
+      return a.tier - b.tier;
     }
-    if (a.full !== null && b.full !== null && a.full !== b.full) {
-      return a.full - b.full;
+    if (a.fullScore !== null && b.fullScore !== null && a.fullScore !== b.fullScore) {
+      return a.fullScore - b.fullScore;
     }
-    if (a.full === null && b.full !== null) {
+    if (a.fullScore === null && b.fullScore !== null) {
       return 1;
     }
-    if (a.full !== null && b.full === null) {
+    if (a.fullScore !== null && b.fullScore === null) {
       return -1;
     }
-    if (a.device !== null && b.device !== null && a.device !== b.device) {
-      return a.device - b.device;
+    if (a.deviceScore !== null && b.deviceScore !== null && a.deviceScore !== b.deviceScore) {
+      return a.deviceScore - b.deviceScore;
     }
-    if (a.device === null && b.device !== null) {
+    if (a.deviceScore === null && b.deviceScore !== null) {
       return 1;
     }
-    if (a.device !== null && b.device === null) {
+    if (a.deviceScore !== null && b.deviceScore === null) {
       return -1;
+    }
+    if (a.unknownPenalty !== b.unknownPenalty) {
+      return a.unknownPenalty - b.unknownPenalty;
     }
     return a.order - b.order;
-  }).map((entry) => entry.origin);
+  });
+  const ordered = scored.map((entry: ScoredEndpointEntry): string => entry.origin);
   const routePref: HostRelayRoutePreference = input.routePreference ?? 'auto';
   if (routePref === 'own') {
     if (input.own !== undefined && input.own !== null) {
       const ownIndex = ordered.indexOf(input.own.url);
       if (ownIndex >= 0) {
-        ordered.unshift(ordered.splice(ownIndex, 1)[0]);
+        const ownTier = tierOf(input.own.url);
+        if (ownTier === 0) {
+          ordered.unshift(ordered.splice(ownIndex, 1)[0]);
+          return ordered;
+        }
+        if (ownTier === 1) {
+          const chosen = ordered.splice(ownIndex, 1)[0];
+          const firstNonHealthy = ordered.findIndex((origin: string): boolean => tierOf(origin) > 0);
+          if (firstNonHealthy < 0) {
+            ordered.push(chosen);
+          } else {
+            ordered.splice(firstNonHealthy, 0, chosen);
+          }
+          return ordered;
+        }
         return ordered;
       }
     }
@@ -693,22 +839,23 @@ export function rankedEndpoints(input: RankedEndpointsInput): string[] {
       return ordered;
     }
     const index = ordered.indexOf(input.preference.origin);
-    if (index >= 0 && input.own?.url === input.preference.origin) {
+    if (index >= 0 && input.own?.url === input.preference.origin && tierOf(input.preference.origin) === 0) {
       ordered.unshift(ordered.splice(index, 1)[0]);
     }
     return ordered;
   }
   const targetId = input.preference.id;
   const targetOrigin = input.officialOrigin(targetId);
-  const index = ordered.findIndex((origin) => origin !== input.own?.url && targetOrigin !== null && origin === targetOrigin);
+  const index = ordered.findIndex((origin: string): boolean =>
+    origin !== input.own?.url && targetOrigin !== null && origin === targetOrigin && tierOf(origin) === 0);
   if (index >= 0) {
     const chosen = ordered.splice(index, 1)[0];
     ordered.unshift(chosen);
     return ordered;
   }
   const mainHostname = parseHttpOrigin(input.main)?.hostname;
-  const regionIndex = ordered.findIndex((origin) => {
-    if (origin === input.own?.url) {
+  const regionIndex = ordered.findIndex((origin: string): boolean => {
+    if (origin === input.own?.url || tierOf(origin) !== 0) {
       return false;
     }
     if (targetId === 'main' && origin === input.main) {

@@ -14,6 +14,7 @@ import type {
   AckMessage, DeviceDescriptor, DirectAddress, HostRelay, HostRelayRoutePreference, PaceMessage, ResumeRequest,
 } from './ProtocolTypes';
 import { parseHostRelayRoutePreference } from './ProtocolTypes';
+import { failurePenalty, PathTimes } from './PathTimes';
 import { isOwnRelay, parseHostRelay, RELAY_STAGGER_MS, RELAY_URL, relayOriginsForHost, trustedRelay } from './Relay';
 import { dialRelays, HostClosedError, RelayDialCancelledError } from './RelayDial';
 import type { RelayAttempt, RelayEndpoint } from './RelayDial';
@@ -22,6 +23,51 @@ import { CancelController } from '../transport/Transport';
 import type { CancelSignal, FrameTransport, TransportDialer } from '../transport/Transport';
 
 export { HostClosedError } from './RelayDial';
+
+/** Idle keepalive quiet interval before sending a ping (10s). */
+export const IDLE_KEEPALIVE_QUIET_MS = 10000;
+/** Idle keepalive answer timeout after a ping before disconnecting (5s). */
+export const IDLE_KEEPALIVE_ANSWER_MS = 5000;
+/** Direct path waiting-for-request-answer quiet interval before ping (2s). */
+export const DIRECT_WAITING_QUIET_MS = 2000;
+/** Direct path waiting-for-request-answer answer timeout after ping (3s; 5s total). */
+export const DIRECT_WAITING_ANSWER_MS = 3000;
+/** Relay waiting-for-request-answer quiet interval before ping (3s). */
+export const RELAY_WAITING_QUIET_MS = 3000;
+/** Relay waiting-for-request-answer delay after ping before non-destructive early compare (+2s; 5s total). */
+export const RELAY_WAITING_EARLY_COMPARE_MS = 2000;
+/** Relay waiting-for-request-answer answer timeout after ping before hard disconnect (+6s; 9s total). */
+export const RELAY_WAITING_ANSWER_MS = 6000;
+
+export interface HostKeepaliveTimings {
+  quietMs: number;
+  answerMs: number;
+  waitingQuietMs: number;
+  waitingAnswerMs: number;
+  relayWaitingQuietMs: number;
+  relayWaitingEarlyCompareMs: number;
+  relayWaitingAnswerMs: number;
+}
+
+export interface HostKeepaliveOverrides {
+  quietMs?: number;
+  answerMs?: number;
+  waitingQuietMs?: number;
+  waitingAnswerMs?: number;
+  relayWaitingQuietMs?: number;
+  relayWaitingEarlyCompareMs?: number;
+  relayWaitingAnswerMs?: number;
+}
+
+export const DEFAULT_HOST_KEEPALIVE_TIMINGS: HostKeepaliveTimings = {
+  quietMs: IDLE_KEEPALIVE_QUIET_MS,
+  answerMs: IDLE_KEEPALIVE_ANSWER_MS,
+  waitingQuietMs: DIRECT_WAITING_QUIET_MS,
+  waitingAnswerMs: DIRECT_WAITING_ANSWER_MS,
+  relayWaitingQuietMs: RELAY_WAITING_QUIET_MS,
+  relayWaitingEarlyCompareMs: RELAY_WAITING_EARLY_COMPARE_MS,
+  relayWaitingAnswerMs: RELAY_WAITING_ANSWER_MS,
+};
 
 export interface ResolveRelayOptions {
   includeOfficial: boolean;
@@ -91,6 +137,12 @@ export interface LiveHostOptions {
   isOfficialRelayAllowed?: () => boolean;
   /** Reports each official relay dial attempt outcome (iOS RelayRegionService.dialed). */
   onRelayAttempted?: (origin: string, attempt: RelayAttempt) => void;
+  /** Reports a relay drop, keepalive timeout, welcome/handshake timeout, or failed move/probe. */
+  onRelayFailed?: (origin: string) => void;
+  /** Server-reported load penalty in milliseconds for an official relay origin (0 for own/unknown). */
+  getRelayPenalty?: (origin: string) => number;
+  /** Optional keepalive timing overrides; omitted fields default to DEFAULT_HOST_KEEPALIVE_TIMINGS. */
+  keepaliveTimings?: HostKeepaliveOverrides;
   /** A relay region reports it drains: the session should move off it. `official` is false for own relays. */
   onRelayDrain?: (origin: string, official?: boolean) => void;
   /** Extra channel features this client implements, appended to the hello's feature list
@@ -103,6 +155,12 @@ export interface LiveHostCallbacks {
   onDisconnect: (error: Error) => void;
   onVerificationCode: (code: string) => void;
   onRoundTrip?: (ms: number) => void;
+  /** Called once per waiting-request relay ping after relayWaitingEarlyCompareMs without dropping the socket. */
+  onEarlyCompare?: () => void;
+  /** Reports an unreachable relay dial attempt during staggered dialing. */
+  onRelayDialUnreachable?: (origin: string, sendsToken: boolean) => void;
+  /** Reports a handshake failure on an already-joined relay route before greeting. */
+  onPathFailed?: (pathKey: string, origin?: string) => void;
 }
 
 interface ConnectionOptions {
@@ -149,6 +207,20 @@ interface AuthenticatedRoute {
 interface JoinedRoute {
   route: HostRoute;
   transport: FrameTransport;
+}
+
+interface FallbackEndpointEntry {
+  endpoint: RelayEndpoint;
+  cooling: boolean;
+  penalty: number;
+  order: number;
+}
+
+interface FallbackRouteEntry {
+  route: HostRoute;
+  cooling: boolean;
+  penalty: number;
+  order: number;
 }
 
 class FrameReader {
@@ -293,12 +365,15 @@ export class HostConnection {
   private rejectRoutes: ((error: Error) => void) | null = null;
   private dialCancel: CancelController = new CancelController();
   private heartbeat: ReturnType<typeof setTimeout> | undefined;
+  private earlyCompareTimer: ReturnType<typeof setTimeout> | undefined;
   private ackTimer: ReturnType<typeof setTimeout> | undefined;
   private foreground: boolean = true;
   private waiting: boolean = false;
+  private waitingSince: number = 0;
   private lastRead: number = 0;
   private pingAt: number = 0;
   private pingSending: boolean = false;
+  private pingEarlyCompared: boolean = false;
   private protocol: number = 1;
   private received: number = 0;
   private unacked: number = 0;
@@ -337,17 +412,31 @@ export class HostConnection {
   private readonly options: LiveHostOptions;
   private readonly callbacks: LiveHostCallbacks;
   private readonly compression?: ChannelCompression;
+  private readonly pathTimes?: PathTimes;
+  private readonly keepaliveTimings: HostKeepaliveTimings;
 
   constructor(
     dialer: TransportDialer,
     options: LiveHostOptions,
     callbacks: LiveHostCallbacks,
     compression?: ChannelCompression,
+    pathTimes?: PathTimes,
   ) {
     this.dialer = dialer;
     this.options = options;
     this.callbacks = callbacks;
     this.compression = compression;
+    this.pathTimes = pathTimes;
+    const custom = options.keepaliveTimings;
+    this.keepaliveTimings = {
+      quietMs: custom?.quietMs ?? DEFAULT_HOST_KEEPALIVE_TIMINGS.quietMs,
+      answerMs: custom?.answerMs ?? DEFAULT_HOST_KEEPALIVE_TIMINGS.answerMs,
+      waitingQuietMs: custom?.waitingQuietMs ?? DEFAULT_HOST_KEEPALIVE_TIMINGS.waitingQuietMs,
+      waitingAnswerMs: custom?.waitingAnswerMs ?? DEFAULT_HOST_KEEPALIVE_TIMINGS.waitingAnswerMs,
+      relayWaitingQuietMs: custom?.relayWaitingQuietMs ?? DEFAULT_HOST_KEEPALIVE_TIMINGS.relayWaitingQuietMs,
+      relayWaitingEarlyCompareMs: custom?.relayWaitingEarlyCompareMs ?? DEFAULT_HOST_KEEPALIVE_TIMINGS.relayWaitingEarlyCompareMs,
+      relayWaitingAnswerMs: custom?.relayWaitingAnswerMs ?? DEFAULT_HOST_KEEPALIVE_TIMINGS.relayWaitingAnswerMs,
+    };
     this.downloads = new HostDownloads(
       (raw: string): void => this.callbacks.onReceive(raw),
       (stream: number): void => { void this.control({ type: 'stream.cancel', stream }); },
@@ -416,12 +505,16 @@ export class HostConnection {
   get supportsStandby(): boolean { return this.standbySupported; }
   get isStandby(): boolean { return this.standing && this.ended === null; }
   get isOwnRelay(): boolean { return this.routeKind === 'relay' && this.routeSendsToken === false; }
+  get isPingPending(): boolean { return this.pingAt !== 0 && !this.pingSending; }
   get failure(): Error | null { return this.ended; }
 
   /** Freeze the delivery cursor before a resume hello can move the host's outbox. */
   hold(): void {
     this.held = true;
     clearTimeout(this.heartbeat);
+    this.heartbeat = undefined;
+    clearTimeout(this.earlyCompareTimer);
+    this.earlyCompareTimer = undefined;
     clearTimeout(this.ackTimer);
     this.ackTimer = undefined;
   }
@@ -436,6 +529,12 @@ export class HostConnection {
     this.resumeRead?.();
     this.resumeRead = null;
     this.pingAt = 0;
+    this.pingEarlyCompared = false;
+    clearTimeout(this.earlyCompareTimer);
+    this.earlyCompareTimer = undefined;
+    if (this.lastRead === 0) {
+      this.lastRead = Date.now();
+    }
     this.scheduleHeartbeat();
   }
 
@@ -468,6 +567,11 @@ export class HostConnection {
   setWaiting(waiting: boolean): void {
     if (this.waiting === waiting) return;
     this.waiting = waiting;
+    if (!waiting) {
+      this.waitingSince = 0;
+    } else if (this.uploading === 0 && this.waitingSince === 0) {
+      this.waitingSince = Date.now();
+    }
     this.scheduleHeartbeat();
   }
 
@@ -480,6 +584,9 @@ export class HostConnection {
       return;
     }
     this.pingAt = 0;
+    this.pingEarlyCompared = false;
+    clearTimeout(this.earlyCompareTimer);
+    this.earlyCompareTimer = undefined;
     if (this.protocol >= RESUME_VERSION) {
       const pace: PaceMessage = { type: 'pace', ms: foreground ? 0 : 1000 };
       void this.control(pace);
@@ -489,7 +596,16 @@ export class HostConnection {
 
   probe(): void {
     if (!this.online || !this.foreground || this.protocol < 3) return;
-    if (this.pingAt === 0 && !this.pingSending) void this.ping(3000);
+    const quickLimit = this.keepaliveTimings.waitingAnswerMs;
+    if (this.pingAt === 0 && !this.pingSending) {
+      void this.ping(quickLimit, null);
+    } else if (this.pingAt !== 0 && !this.pingSending) {
+      clearTimeout(this.earlyCompareTimer);
+      this.earlyCompareTimer = undefined;
+      const remaining = Math.max(0, this.pingAt + quickLimit - Date.now());
+      clearTimeout(this.heartbeat);
+      this.heartbeat = setTimeout((): void => this.disconnect(new Error('Host heartbeat timed out')), remaining);
+    }
   }
 
   confirmPairing(matches: boolean): void {
@@ -539,6 +655,7 @@ export class HostConnection {
     const pending: HostUpload = { request: value.id, cancelled: false };
     this.uploads.set(stream, pending);
     this.uploading++;
+    this.waitingSince = 0;
     this.scheduleHeartbeat();
     try {
       await this.channel.send({ kind: 'json', value: { type: 'stream.open', stream, size: upload.length } });
@@ -557,6 +674,9 @@ export class HostConnection {
       throw error;
     } finally {
       this.uploading--;
+      if (this.uploading === 0 && this.waiting && this.waitingSince === 0) {
+        this.waitingSince = Date.now();
+      }
       this.scheduleHeartbeat();
     }
   }
@@ -574,7 +694,14 @@ export class HostConnection {
     this.downloads.close();
     this.uploads.clear();
     clearTimeout(this.heartbeat);
+    this.heartbeat = undefined;
+    clearTimeout(this.earlyCompareTimer);
+    this.earlyCompareTimer = undefined;
+    this.pingAt = 0;
+    this.pingEarlyCompared = false;
+    this.waitingSince = 0;
     clearTimeout(this.ackTimer);
+    this.ackTimer = undefined;
     for (const timer of this.routeTimers) clearTimeout(timer);
     this.routeTimers = [];
     this.dialCancel.abort();
@@ -756,6 +883,8 @@ export class HostConnection {
         throw new Error('Signed out of Kettu account');
       }
 
+      const sortFallback = (list: RelayEndpoint[]): RelayEndpoint[] => this.sortFallbackEndpoints(list);
+
       const buildTargets = (includeOfficial: boolean): RelayEndpoint[] => {
         const out: RelayEndpoint[] = [];
         if (this.options.resolveRelayTargets !== undefined) {
@@ -771,33 +900,65 @@ export class HostConnection {
             if (excluded(item.origin)) continue;
             if (own !== null && item.origin === own.url) {
               if (!out.some((e: RelayEndpoint): boolean => e.origin === item.origin)) {
-                out.push({ origin: item.origin, pin: own.pin ?? null, sendsToken: false });
+                out.push({ origin: item.origin, pin: own.pin ?? null, sendsToken: false, penaltyMs: 0 });
               }
               continue;
             }
             if (item.sendsToken && includeOfficial && isOfficialOrigin(item.origin)) {
               if (!out.some((e: RelayEndpoint): boolean => e.origin === item.origin)) {
                 const verifiedPin = this.options.getRelayPin?.(item.origin) ?? null;
-                out.push({ origin: item.origin, pin: verifiedPin, sendsToken: true });
+                const penaltyMs = item.penaltyMs !== undefined
+                  ? item.penaltyMs
+                  : (this.options.getRelayPenalty?.(item.origin) ?? 0);
+                out.push({ origin: item.origin, pin: verifiedPin, sendsToken: true, penaltyMs });
               }
             }
           }
-        } else {
-          const officialUrls = includeOfficial ? relayOriginsForHost(relay, RELAY_URL, endpoint.lastRelay) : [];
-          if (endpoint.relayPreference === 'own' && own !== null && !excluded(own.url)) {
-            out.push({ origin: own.url, pin: own.pin ?? null, sendsToken: false });
-          }
-          for (let i = 0; i < officialUrls.length; i++) {
-            const origin = officialUrls[i];
-            if (!excluded(origin) && !out.some((e: RelayEndpoint): boolean => e.origin === origin)) {
-              out.push({ origin, pin: null, sendsToken: true });
-            }
-          }
-          if (own !== null && !excluded(own.url) && !out.some((e: RelayEndpoint): boolean => e.origin === own.url)) {
-            out.push({ origin: own.url, pin: own.pin ?? null, sendsToken: false });
+          return out;
+        }
+        const officialUrls = includeOfficial ? relayOriginsForHost(relay, RELAY_URL, endpoint.lastRelay) : [];
+        const officialEndpoints: RelayEndpoint[] = [];
+        for (let i = 0; i < officialUrls.length; i++) {
+          const origin = officialUrls[i];
+          if (!excluded(origin) && !officialEndpoints.some((e: RelayEndpoint): boolean => e.origin === origin)) {
+            officialEndpoints.push({
+              origin,
+              pin: null,
+              sendsToken: true,
+              penaltyMs: this.options.getRelayPenalty?.(origin) ?? 0,
+            });
           }
         }
-        return out;
+        const sortedOfficial = sortFallback(officialEndpoints);
+        const ownEp: RelayEndpoint | null = own !== null && !excluded(own.url)
+          ? { origin: own.url, pin: own.pin ?? null, sendsToken: false, penaltyMs: 0 }
+          : null;
+        if (endpoint.relayPreference === 'own') {
+          if (ownEp !== null) {
+            const other = sortedOfficial.filter((e: RelayEndpoint): boolean => e.origin !== ownEp.origin);
+            if (!(this.pathTimes?.isCoolingDown(`relay ${ownEp.origin}`) ?? false)) {
+              return [ownEp].concat(other);
+            }
+            const healthyOfficial = other.filter((e: RelayEndpoint): boolean =>
+              !(this.pathTimes?.isCoolingDown(`relay ${e.origin}`) ?? false));
+            const restOfficial = other.filter((e: RelayEndpoint): boolean =>
+              this.pathTimes?.isCoolingDown(`relay ${e.origin}`) ?? false);
+            return healthyOfficial.concat([ownEp], restOfficial);
+          }
+          return sortedOfficial;
+        }
+        if (endpoint.relayPreference === 'official') {
+          const combined = sortedOfficial.slice();
+          if (ownEp !== null && !combined.some((e: RelayEndpoint): boolean => e.origin === ownEp.origin)) {
+            combined.push(ownEp);
+          }
+          return combined;
+        }
+        const combined = sortedOfficial.slice();
+        if (ownEp !== null && !combined.some((e: RelayEndpoint): boolean => e.origin === ownEp.origin)) {
+          combined.push(ownEp);
+        }
+        return sortFallback(combined);
       };
 
       const filterPreferred = (list: RelayEndpoint[]): RelayEndpoint[] => {
@@ -840,6 +1001,9 @@ export class HostConnection {
               },
             ),
           attempted: (origin: string, attempt: RelayAttempt, target: RelayEndpoint): void => {
+            if (attempt === 'unreachable') {
+              this.callbacks.onRelayDialUnreachable?.(origin, target.sendsToken);
+            }
             if (target.sendsToken) {
               this.options.onRelayAttempted?.(origin, attempt);
             }
@@ -899,7 +1063,59 @@ export class HostConnection {
     if (relayRoutes.length === 0) {
       return null;
     }
+    if (options.preferredOnly !== true && relayRoutes.length > 1 && this.pathTimes !== undefined) {
+      relayRoutes = this.sortFallbackRoutes(relayRoutes);
+    }
     return this.dialLegacyRelays(relayRoutes, options.timeoutMs, signal);
+  }
+
+  private sortFallbackEndpoints(list: RelayEndpoint[]): RelayEndpoint[] {
+    if (this.pathTimes === undefined || list.length <= 1) {
+      return list;
+    }
+    const times = this.pathTimes;
+    const entries: FallbackEndpointEntry[] = list.map((endpoint: RelayEndpoint, order: number): FallbackEndpointEntry => {
+      const key = `relay ${endpoint.origin}`;
+      return {
+        endpoint,
+        cooling: times.isCoolingDown(key),
+        penalty: failurePenalty(times.recentFailureCount(key)),
+        order,
+      };
+    });
+    entries.sort((a: FallbackEndpointEntry, b: FallbackEndpointEntry): number => {
+      if (a.cooling !== b.cooling) {
+        return a.cooling ? 1 : -1;
+      }
+      if (a.penalty !== b.penalty) {
+        return a.penalty - b.penalty;
+      }
+      return a.order - b.order;
+    });
+    return entries.map((entry: FallbackEndpointEntry): RelayEndpoint => entry.endpoint);
+  }
+
+  private sortFallbackRoutes(list: HostRoute[]): HostRoute[] {
+    if (this.pathTimes === undefined || list.length <= 1) {
+      return list;
+    }
+    const times = this.pathTimes;
+    const entries: FallbackRouteEntry[] = list.map((route: HostRoute, order: number): FallbackRouteEntry => ({
+      route,
+      cooling: times.isCoolingDown(route.key),
+      penalty: failurePenalty(times.recentFailureCount(route.key)),
+      order,
+    }));
+    entries.sort((a: FallbackRouteEntry, b: FallbackRouteEntry): number => {
+      if (a.cooling !== b.cooling) {
+        return a.cooling ? 1 : -1;
+      }
+      if (a.penalty !== b.penalty) {
+        return a.penalty - b.penalty;
+      }
+      return a.order - b.order;
+    });
+    return entries.map((entry: FallbackRouteEntry): HostRoute => entry.route);
   }
 
   /** Staggered relay dial over legacy HostRoute[] (immediate failover on error, 2s stagger on pending). */
@@ -928,6 +1144,9 @@ export class HostConnection {
         return route.dial(attemptSignal, timeoutMs);
       },
       attempted: (origin: string, attempt: RelayAttempt, endpoint: RelayEndpoint): void => {
+        if (attempt === 'unreachable') {
+          this.callbacks.onRelayDialUnreachable?.(origin, endpoint.sendsToken);
+        }
         if (endpoint.sendsToken) {
           this.options.onRelayAttempted?.(origin, attempt);
         }
@@ -1181,6 +1400,10 @@ export class HostConnection {
       this.candidates.delete(reader);
       const failure = error instanceof Error ? error : new Error('Host handshake failed');
       reader.end(failure);
+      if (joined !== undefined && route.kind === 'relay' && this.ended === null &&
+        this.reader === null && !signal?.aborted) {
+        this.callbacks.onPathFailed?.(route.key, route.origin);
+      }
       throw failure;
     }
   }
@@ -1205,6 +1428,8 @@ export class HostConnection {
   private receive(message: ChannelMessage, endpoint: PairedHost): void | Promise<void> {
     if (this.held) { this.heldMessage = message; return; }
     if (message.kind === 'bytes') {
+      this.clearPendingPing(false);
+      this.scheduleHeartbeat();
       if (!this.online || this.aside || this.promoting) return;
       this.downloads.append(message.stream, message.data);
       this.countReceived();
@@ -1218,16 +1443,17 @@ export class HostConnection {
       return;
     }
     if (value.type === 'ping') {
+      this.clearPendingPing(false);
+      this.scheduleHeartbeat();
       void this.control({ type: 'pong' });
       return;
     }
     if (value.type === 'pong') {
-      if (this.pingAt !== 0) this.callbacks.onRoundTrip?.(Date.now() - this.pingAt);
-      this.pingAt = 0;
+      this.clearPendingPing(true);
       this.scheduleHeartbeat();
       return;
     }
-    this.pingAt = 0;
+    this.clearPendingPing(false);
     this.scheduleHeartbeat();
     if (this.aside) {
       if (value.type === 'standby') {
@@ -1350,6 +1576,9 @@ export class HostConnection {
   private finishWelcome(): void {
     if (this.ended !== null || this.welcome === null || (this.pairing && !this.compared) || this.online) return;
     this.online = true;
+    if (this.lastRead === 0) {
+      this.lastRead = Date.now();
+    }
     if (this.holdAfterWelcome) this.hold();
     this.scheduleHeartbeat();
     this.resolveWelcome?.(this.welcome);
@@ -1357,18 +1586,59 @@ export class HostConnection {
     this.rejectWelcome = null;
   }
 
+  private clearPendingPing(reportRoundTrip: boolean): void {
+    const sentAt = this.pingAt;
+    if (sentAt !== 0) {
+      this.pingAt = 0;
+      this.pingEarlyCompared = false;
+      clearTimeout(this.earlyCompareTimer);
+      this.earlyCompareTimer = undefined;
+      clearTimeout(this.heartbeat);
+      this.heartbeat = undefined;
+      if (reportRoundTrip) {
+        this.callbacks.onRoundTrip?.(Date.now() - sentAt);
+      }
+    }
+  }
+
+  private nextPingAt(awaitsAnswer: boolean): number {
+    const idleAt = this.lastRead + this.keepaliveTimings.quietMs;
+    if (!awaitsAnswer) {
+      return idleAt;
+    }
+    const waitQuiet = this.routeKind === 'relay'
+      ? this.keepaliveTimings.relayWaitingQuietMs
+      : this.keepaliveTimings.waitingQuietMs;
+    const base = this.waitingSince !== 0 ? Math.max(this.lastRead, this.waitingSince) : this.lastRead;
+    return Math.min(idleAt, base + waitQuiet);
+  }
+
   private scheduleHeartbeat(): void {
     if (this.pingAt !== 0 || this.pingSending) return;
     clearTimeout(this.heartbeat);
+    this.heartbeat = undefined;
+    clearTimeout(this.earlyCompareTimer);
+    this.earlyCompareTimer = undefined;
     if (!this.online || !this.foreground || this.held || this.protocol < 3) return;
     const awaitsAnswer = this.waiting && this.uploading === 0;
-    const idle = awaitsAnswer ? 2000 : 10000;
-    this.heartbeat = setTimeout((): void => { void this.ping(awaitsAnswer ? 3000 : 5000); },
-      Math.max(0, this.lastRead + idle - Date.now()));
+    const dueAt = this.nextPingAt(awaitsAnswer);
+    this.heartbeat = setTimeout((): void => {
+      const stillWaiting = this.waiting && this.uploading === 0;
+      const isRelay = this.routeKind === 'relay';
+      const answerMs = stillWaiting
+        ? (isRelay ? this.keepaliveTimings.relayWaitingAnswerMs : this.keepaliveTimings.waitingAnswerMs)
+        : this.keepaliveTimings.answerMs;
+      const earlyMs = stillWaiting && isRelay ? this.keepaliveTimings.relayWaitingEarlyCompareMs : null;
+      void this.ping(answerMs, earlyMs);
+    }, Math.max(0, dueAt - Date.now()));
   }
 
-  private async ping(timeout: number): Promise<void> {
+  private async ping(timeout: number, earlyCompareMs: number | null = null): Promise<void> {
     clearTimeout(this.heartbeat);
+    this.heartbeat = undefined;
+    clearTimeout(this.earlyCompareTimer);
+    this.earlyCompareTimer = undefined;
+    this.pingEarlyCompared = false;
     this.pingSending = true;
     this.pingAt = Date.now();
     try {
@@ -1376,13 +1646,28 @@ export class HostConnection {
     } finally {
       this.pingSending = false;
     }
-    if (!this.online || !this.foreground) return;
+    if (!this.online || !this.foreground || this.held || this.ended !== null) return;
     if (this.pingAt === 0) {
       this.scheduleHeartbeat();
       return;
     }
     this.pingAt = Date.now();
-    this.heartbeat = setTimeout((): void => this.disconnect(new Error('Host heartbeat timed out')), timeout);
+    if (earlyCompareMs !== null && earlyCompareMs > 0 && earlyCompareMs < timeout) {
+      this.earlyCompareTimer = setTimeout((): void => {
+        this.earlyCompareTimer = undefined;
+        if (!this.online || !this.foreground || this.held || this.ended !== null ||
+          this.pingAt === 0 || this.pingEarlyCompared) {
+          return;
+        }
+        this.pingEarlyCompared = true;
+        this.callbacks.onEarlyCompare?.();
+      }, earlyCompareMs);
+    }
+    this.heartbeat = setTimeout((): void => {
+      clearTimeout(this.earlyCompareTimer);
+      this.earlyCompareTimer = undefined;
+      this.disconnect(new Error('Host heartbeat timed out'));
+    }, timeout);
   }
 
   private async control(value: object): Promise<void> {

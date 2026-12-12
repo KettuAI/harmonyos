@@ -16,6 +16,7 @@ export * from './protocol/RelayPin';
 export * from './protocol/AccountPairing';
 export * from './protocol/Push';
 export * from './protocol/Channel';
+export * from './protocol/PathTimes';
 export * from './protocol/HostConnection';
 export * from './protocol/HostLink';
 export * from './transport/Transport';
