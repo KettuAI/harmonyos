@@ -6,9 +6,10 @@
 // - Git default branch & worktree directory
 // - Usage alerts, Cloud features, Workflows toggles
 
-import type { HostSettings, IdleReleaseState, LightAgentChoice } from '@kettu/kit';
+import type { HostSettings, IdleReleaseState, LightAgentChoice, RichAgentStatus } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
+import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
 import type { KettuStrings } from '../theme/Strings';
 import { hostAdminStrings } from '../theme/HostAdminStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
@@ -57,6 +58,17 @@ export struct HostGeneralSettingsPage {
     const _rev = this.store.hostAdminRevision;
     void _rev;
     return this.store.hostSettingsByHost[this.hostId];
+  }
+
+  private enabledAgents(): RichAgentStatus[] {
+    const _rev = this.store.hostAdminRevision;
+    void _rev;
+    const all = this.store.hostRichAgentsByHost[this.hostId] ?? [];
+    const out: RichAgentStatus[] = [];
+    for (let i = 0; i < all.length; i++) {
+      if (all[i].enabled) out.push(all[i]);
+    }
+    return out;
   }
 
   private async saveTextFields(): Promise<void> {
@@ -115,6 +127,24 @@ export struct HostGeneralSettingsPage {
 
               Divider().color(this.palette.lineSubtle).margin({ left: 14 });
 
+              Row({ space: 10 }) {
+                Column({ space: 2 }) {
+                  Text(providersThemesStrings(this.strings.language).sessionTitlesLabel)
+                    .fontSize(scaledFont(15, this.store.textSizeIndex)).fontColor(this.palette.ink);
+                  Text(providersThemesStrings(this.strings.language).sessionTitlesSub)
+                    .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
+                }.alignItems(HorizontalAlign.Start).layoutWeight(1);
+                Toggle({ type: ToggleType.Switch, isOn: this.settings()!.general.sessionTitles !== false })
+                  .selectedColor(this.palette.switchOn)
+                  .onChange((isOn: boolean): void => {
+                    if (isOn !== (this.settings()!.general.sessionTitles !== false)) {
+                      void this.store.updateHostSettingsPatch(this.hostId, { general: { sessionTitles: isOn } });
+                    }
+                  });
+              }.padding({ left: 14, right: 14, top: 10, bottom: 10 }).width('100%');
+
+              Divider().color(this.palette.lineSubtle).margin({ left: 14 });
+
               Row() {
                 Text(hostAdminStrings(this.strings.language).generalUsageAlerts)
                   .fontSize(scaledFont(15, this.store.textSizeIndex)).fontColor(this.palette.ink).layoutWeight(1);
@@ -159,6 +189,40 @@ export struct HostGeneralSettingsPage {
             }
             .borderRadius(14).backgroundColor(this.palette.card)
             .border({ width: 0.5, color: this.palette.line }).width('100%');
+
+            // Default agent picker (Ask each time / enabled agents)
+            Column({ space: 8 }) {
+              Text(providersThemesStrings(this.strings.language).defaultAgentLabel)
+                .fontSize(scaledFont(12.5, this.store.textSizeIndex)).fontWeight(600)
+                .fontColor(this.palette.ink3).padding({ left: 4 });
+              Scroll() {
+                Row({ space: 8 }) {
+                  Button(providersThemesStrings(this.strings.language).askEachTimeLabel)
+                    .height(32).padding({ left: 12, right: 12 }).borderRadius(16)
+                    .fontSize(scaledFont(13, this.store.textSizeIndex))
+                    .fontColor((this.settings()?.general.defaultAgent ?? '').length === 0 ? '#FFFFFF' : this.palette.ink2)
+                    .backgroundColor((this.settings()?.general.defaultAgent ?? '').length === 0 ? this.palette.control : this.palette.card)
+                    .border({ width: 0.5, color: this.palette.line })
+                    .onClick((): void => {
+                      void this.store.updateHostSettingsPatch(this.hostId, { general: { defaultAgent: '' } });
+                    });
+                  ForEach(this.enabledAgents(), (agent: RichAgentStatus) => {
+                    Button(agent.name)
+                      .height(32).padding({ left: 12, right: 12 }).borderRadius(16)
+                      .fontSize(scaledFont(13, this.store.textSizeIndex))
+                      .fontColor(this.settings()?.general.defaultAgent === agent.id ? '#FFFFFF' : this.palette.ink2)
+                      .backgroundColor(this.settings()?.general.defaultAgent === agent.id ? this.palette.control : this.palette.card)
+                      .border({ width: 0.5, color: this.palette.line })
+                      .onClick((): void => {
+                        void this.store.updateHostSettingsPatch(this.hostId, { general: { defaultAgent: agent.id } });
+                      });
+                  }, (agent: RichAgentStatus): string => `def-agent-${agent.id}`);
+                }
+              }
+              .scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%');
+              Text(providersThemesStrings(this.strings.language).defaultAgentFooter)
+                .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3).padding({ left: 4 });
+            }.alignItems(HorizontalAlign.Start).width('100%');
 
             // Light model picker if offered
             if (this.lightAgents.length > 0) {

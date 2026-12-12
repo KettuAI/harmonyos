@@ -19,6 +19,7 @@ import type {
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
+import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
 import type { KettuStrings } from '../theme/Strings';
 import { hostAdminStrings } from '../theme/HostAdminStrings';
 import { scaledFont } from '../theme/Typography';
@@ -230,7 +231,7 @@ export struct HostMemoryPage {
                     Button(`${proj.name} (${proj.count})`)
                       .height(28).padding({ left: 10, right: 10 }).borderRadius(14)
                       .fontSize(scaledFont(12, this.store.textSizeIndex))
-                      .fontColor(this.selectedProjectPath === proj.path ? this.palette.primaryInk : this.palette.ink2)
+                      .fontColor(this.selectedProjectPath === proj.path ? this.palette.onFill : this.palette.ink2)
                       .backgroundColor(this.selectedProjectPath === proj.path ? this.palette.inkFill : this.palette.subtle)
                       .onClick((): void => {
                         this.selectedProjectPath = proj.path;
@@ -247,7 +248,7 @@ export struct HostMemoryPage {
                     Button(bot.name)
                       .height(28).padding({ left: 10, right: 10 }).borderRadius(14)
                       .fontSize(scaledFont(12, this.store.textSizeIndex))
-                      .fontColor(this.selectedBotId === bot.id ? this.palette.primaryInk : this.palette.ink2)
+                      .fontColor(this.selectedBotId === bot.id ? this.palette.onFill : this.palette.ink2)
                       .backgroundColor(this.selectedBotId === bot.id ? this.palette.inkFill : this.palette.subtle)
                       .onClick((): void => {
                         this.selectedBotId = bot.id;
@@ -326,6 +327,12 @@ export struct HostMemoryPage {
               .border({ width: 0.5, color: this.palette.line })
               .width('100%');
             }
+
+            Text(providersThemesStrings(this.strings.language).memoryCloudSyncFooter)
+              .fontSize(scaledFont(12, this.store.textSizeIndex))
+              .fontColor(this.palette.ink3)
+              .padding({ left: 4, right: 4 })
+              .width('100%');
           }
           .padding({ left: 16, right: 16, top: 12, bottom: 32 + this.bottomInset })
           .width('100%');

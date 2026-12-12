@@ -6,11 +6,13 @@
 // - Honors host.cloudEnabled: submits via host.submitReport when cloud is enabled,
 //   or keeps local bundle only when cloud is disabled.
 
+import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { formatDiskBytes } from '@kettu/kit';
 import type {
   DeviceReport,
   DeviceReportFile,
+  HostSummary,
   RecordedSpan,
   ReportExtra,
   ReportRange,
@@ -18,10 +20,13 @@ import type {
   SubmittedReport,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { attachmentName, pickAttachments } from '../state/AttachmentPicker';
 import type { ThemePalette } from '../theme/Palette';
+import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
 import type { KettuStrings } from '../theme/Strings';
 import { hostAdminStrings } from '../theme/HostAdminStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { HostIcon } from '../components/HostIcon';
 import { KettuIcon } from '../components/KettuIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { showAppToast } from '../components/ToastOverlay';
@@ -51,11 +56,63 @@ export struct HostReportPage {
   @State builtReport: DeviceReport | null = null;
   @State submitted: SubmittedReport | null = null;
   @State errorText: string = '';
+  @State selectedHostId: string = '';
+  @State screenshotUris: string[] = [];
 
   aboutToAppear(): void {
     if (this.hasRecordedSpan()) {
       this.rangeKind = 'span';
     }
+    if (this.hostId.length > 0) {
+      this.selectedHostId = this.hostId;
+    } else if (this.store.hosts.length > 0) {
+      for (let i = 0; i < this.store.hosts.length; i++) {
+        if (this.store.isHostConnected(this.store.hosts[i].id)) {
+          this.selectedHostId = this.store.hosts[i].id;
+          break;
+        }
+      }
+      if (this.selectedHostId.length === 0) {
+        this.selectedHostId = this.store.hosts[0].id;
+      }
+    }
+  }
+
+  private effectiveHostId(): string {
+    return this.hostId.length > 0 ? this.hostId : this.selectedHostId;
+  }
+
+  private async pickScreenshots(): Promise<void> {
+    const remaining = 4 - this.screenshotUris.length;
+    if (remaining <= 0) return;
+    try {
+      const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      const picked = await pickAttachments('photos', remaining, ctx);
+      if (picked.length === 0) return;
+      const next = this.screenshotUris.slice();
+      for (let i = 0; i < picked.length && next.length < 4; i++) {
+        if (!next.includes(picked[i])) next.push(picked[i]);
+      }
+      this.screenshotUris = next;
+    } catch {
+      // Ignore user cancel or picker error.
+    }
+  }
+
+  private removeScreenshot(uri: string): void {
+    this.screenshotUris = this.screenshotUris.filter((u: string): boolean => u !== uri);
+  }
+
+  private copyDiagnosticSummary(): void {
+    const host = this.effectiveHostId().length > 0 ? this.store.hostById(this.effectiveHostId()) : undefined;
+    const lines: string[] = [
+      'Kettu HarmonyOS Problem Report',
+      `Description: ${this.description.trim()}`,
+      `Range: ${this.rangeKind}`,
+      `Screenshots attached: ${this.screenshotUris.length}`,
+      host !== undefined ? `Computer: ${host.name} (${host.platform} v${host.version})` : 'Computer: none',
+    ];
+    this.copyText(lines.join('\n'));
   }
 
   private hasRecordedSpan(): boolean {
@@ -63,7 +120,9 @@ export struct HostReportPage {
   }
 
   private cloudEnabled(): boolean {
-    return this.store.cloudEnabledByHost[this.hostId] !== false;
+    const id = this.effectiveHostId();
+    if (id.length === 0) return false;
+    return this.store.cloudEnabledByHost[id] !== false;
   }
 
   private selectedRange(): ReportRange {
@@ -85,13 +144,21 @@ export struct HostReportPage {
 
   private async buildBundle(): Promise<void> {
     if (this.building || this.description.trim().length === 0) return;
+    const targetId = this.effectiveHostId();
+    if (targetId.length === 0) {
+      this.copyDiagnosticSummary();
+      return;
+    }
     this.building = true;
     this.errorText = '';
     this.builtReport = null;
     try {
+      const noteWithShots = this.screenshotUris.length > 0
+        ? `${this.description.trim()}\n\n[Screenshots attached on phone: ${this.screenshotUris.map((u: string): string => attachmentName(u)).join(', ')}]`
+        : this.description.trim();
       this.builtReport = await this.store.buildHostProblemReport(
-        this.hostId,
-        this.description.trim(),
+        targetId,
+        noteWithShots,
         this.selectedRange(),
         this.selectedExtras(),
       );
@@ -108,7 +175,7 @@ export struct HostReportPage {
     this.sending = true;
     this.errorText = '';
     try {
-      this.submitted = await this.store.submitHostProblemReport(this.hostId, this.builtReport.ref);
+      this.submitted = await this.store.submitHostProblemReport(this.effectiveHostId(), this.builtReport.ref);
     } catch (err) {
       this.errorText = err instanceof Error ? err.message : 'Failed to send report';
     } finally {
@@ -222,6 +289,45 @@ export struct HostReportPage {
               .width('100%');
             }
 
+            // Optional computer selector when opened from phone Help › Report a problem
+            if (this.hostId.length === 0 && this.store.hosts.length > 0) {
+              Column({ space: 6 }) {
+                Text(this.strings.navHosts)
+                  .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                  .fontWeight(600)
+                  .fontColor(this.palette.ink3)
+                  .padding({ left: 4 });
+                Scroll() {
+                  Row({ space: 8 }) {
+                    ForEach(this.store.hosts, (h: HostSummary) => {
+                      Row({ space: 6 }) {
+                        HostIcon({
+                          platform: h.platform,
+                          iconSize: 14,
+                          tint: this.selectedHostId === h.id ? '#FFFFFF' : this.palette.ink2,
+                        });
+                        Text(h.name)
+                          .fontSize(scaledFont(13, this.store.textSizeIndex))
+                          .fontColor(this.selectedHostId === h.id ? '#FFFFFF' : this.palette.ink);
+                      }
+                      .height(32)
+                      .padding({ left: 10, right: 12 })
+                      .borderRadius(16)
+                      .backgroundColor(this.selectedHostId === h.id ? this.palette.control : this.palette.card)
+                      .border({ width: 0.5, color: this.palette.line })
+                      .onClick((): void => {
+                        this.selectedHostId = h.id;
+                        this.builtReport = null;
+                      });
+                    }, (h: HostSummary): string => h.id);
+                  }
+                }
+                .scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%');
+              }
+              .alignItems(HorizontalAlign.Start)
+              .width('100%');
+            }
+
             // Description input
             Column({ space: 6 }) {
               Text(hostAdminStrings(this.strings.language).reportDescriptionLabel)
@@ -245,6 +351,66 @@ export struct HostReportPage {
                   this.description = val;
                   this.builtReport = null;
                 });
+            }
+            .alignItems(HorizontalAlign.Start)
+            .width('100%');
+
+            // Screenshots (up to 4)
+            Column({ space: 8 }) {
+              Row() {
+                Text(providersThemesStrings(this.strings.language).reportScreenshotsSection)
+                  .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                  .fontWeight(600)
+                  .fontColor(this.palette.ink3)
+                  .padding({ left: 4 });
+                Blank();
+                Text(providersThemesStrings(this.strings.language).reportScreenshotLimit
+                  .replace('{n}', `${this.screenshotUris.length}`))
+                  .fontSize(scaledFont(12, this.store.textSizeIndex))
+                  .fontColor(this.palette.ink3);
+              }
+              .width('100%');
+
+              Row({ space: 10 }) {
+                ForEach(this.screenshotUris, (uri: string) => {
+                  Stack({ alignContent: Alignment.TopEnd }) {
+                    Image(uri)
+                      .width(68)
+                      .height(68)
+                      .objectFit(ImageFit.Cover)
+                      .borderRadius(12)
+                      .border({ width: 0.5, color: this.palette.line });
+                    Button({ type: ButtonType.Circle }) {
+                      KettuIcon({ icon: 'close', iconSize: 10, tint: '#FFFFFF' });
+                    }
+                    .width(20)
+                    .height(20)
+                    .backgroundColor('#B3000000')
+                    .margin({ top: 4, right: 4 })
+                    .onClick((): void => this.removeScreenshot(uri));
+                  }
+                  .width(68)
+                  .height(68);
+                }, (uri: string): string => uri);
+
+                if (this.screenshotUris.length < 4) {
+                  Column({ space: 4 }) {
+                    KettuIcon({ icon: 'plus', iconSize: 18, tint: this.palette.control });
+                    Text(providersThemesStrings(this.strings.language).add)
+                      .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+                      .fontColor(this.palette.control);
+                  }
+                  .width(68)
+                  .height(68)
+                  .justifyContent(FlexAlign.Center)
+                  .alignItems(HorizontalAlign.Center)
+                  .borderRadius(12)
+                  .backgroundColor(this.palette.card)
+                  .border({ width: 1, style: BorderStyle.Dashed, color: this.palette.lineStrong })
+                  .onClick((): void => { void this.pickScreenshots(); });
+                }
+              }
+              .width('100%');
             }
             .alignItems(HorizontalAlign.Start)
             .width('100%');
@@ -312,11 +478,13 @@ export struct HostReportPage {
 
             if (this.builtReport === null) {
               Button(this.building ? hostAdminStrings(this.strings.language).loading
-                : (this.cloudEnabled() ? hostAdminStrings(this.strings.language).reportBuildAction
-                  : hostAdminStrings(this.strings.language).reportSaveLocalAction))
+                : (this.effectiveHostId().length === 0
+                  ? providersThemesStrings(this.strings.language).reportShareSummary
+                  : this.cloudEnabled() ? hostAdminStrings(this.strings.language).reportBuildAction
+                    : hostAdminStrings(this.strings.language).reportSaveLocalAction))
                 .width('100%').height(46).borderRadius(14)
                 .fontSize(scaledFont(15, this.store.textSizeIndex)).fontWeight(600)
-                .fontColor(this.palette.primaryInk)
+                .fontColor('#FFFFFF')
                 .backgroundColor(this.description.trim().length > 0 ? this.palette.control : this.palette.disabled)
                 .enabled(this.description.trim().length > 0 && !this.building)
                 .onClick((): void => { void this.buildBundle(); });
