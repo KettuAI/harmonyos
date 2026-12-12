@@ -232,43 +232,50 @@ export struct BotAVSegmentedBar {
     return 0;
   }
 
-  build() {
-    Row({ space: 3 }) {
-      ForEach(['tasks', 'memory', 'space'] as BotPanelTab[], (tab: BotPanelTab) => {
-        Row({ space: 5 }) {
-          Text(this.labelFor(tab))
-            .fontSize(scaledFont(13, this.textSizeIndex))
-            .fontWeight(this.selected === tab ? FontWeight.Medium : FontWeight.Normal)
-            .fontColor(this.selected === tab ? this.palette.ink : this.palette.ink3)
-            .maxLines(1);
+  @Builder
+  private SegmentItem(tab: BotPanelTab) {
+    Row({ space: 5 }) {
+      Text(this.labelFor(tab))
+        .fontSize(scaledFont(13, this.textSizeIndex))
+        .fontWeight(this.selected === tab ? FontWeight.Medium : FontWeight.Normal)
+        .fontColor(this.selected === tab ? this.palette.ink : this.palette.ink3)
+        .maxLines(1);
 
-          if (this.badgeCountFor(tab) > 0) {
-            Text(String(this.badgeCountFor(tab)))
-              .fontSize(scaledFont(10.5, this.textSizeIndex))
-              .fontWeight(FontWeight.Bold)
-              .fontColor('#FFFFFF')
-              .padding({ left: 5, right: 5 })
-              .constraintSize({ minWidth: 17, minHeight: 17 })
-              .textAlign(TextAlign.Center)
-              .backgroundColor(this.palette.fox)
-              .borderRadius(999);
-          }
-        }
-        .layoutWeight(1)
-        .height(34)
-        .justifyContent(FlexAlign.Center)
-        .alignItems(VerticalAlign.Center)
-        .backgroundColor(this.selected === tab ? this.palette.card : Color.Transparent)
-        .borderRadius(10)
-        .border({
-          width: this.selected === tab ? 0.5 : 0,
-          color: this.selected === tab ? this.palette.lineSubtle : Color.Transparent,
-        })
-        .shadow(this.selected === tab
-          ? { radius: 4, color: '#14000000', offsetY: 1 }
-          : { radius: 0, color: '#00000000', offsetY: 0 })
-        .onClick((): void => this.onSelect(tab));
-      }, (tab: BotPanelTab): string => `seg-${tab}-${this.selected === tab ? 'on' : 'off'}-${this.badgeCountFor(tab)}`);
+      if (this.badgeCountFor(tab) > 0) {
+        Text(String(this.badgeCountFor(tab)))
+          .fontSize(scaledFont(10.5, this.textSizeIndex))
+          .fontWeight(FontWeight.Bold)
+          .fontColor('#FFFFFF')
+          .padding({ left: 5, right: 5 })
+          .constraintSize({ minWidth: 17, minHeight: 17 })
+          .textAlign(TextAlign.Center)
+          .backgroundColor(this.palette.fox)
+          .borderRadius(999);
+      }
+    }
+    .layoutWeight(1)
+    .height(34)
+    .justifyContent(FlexAlign.Center)
+    .alignItems(VerticalAlign.Center)
+    .backgroundColor(this.selected === tab ? this.palette.card : Color.Transparent)
+    .borderRadius(10)
+    .border({
+      width: this.selected === tab ? 0.5 : 0,
+      color: this.selected === tab ? this.palette.lineSubtle : Color.Transparent,
+    })
+    .shadow(this.selected === tab
+      ? { radius: 4, color: '#14000000', offsetY: 1 }
+      : { radius: 0, color: '#00000000', offsetY: 0 })
+    .onClick((): void => this.onSelect(tab));
+  }
+
+  build() {
+    // Render the 3 fixed tabs as explicit static children so ArkUI V1 updates selection
+    // and badge styles in-place instead of tearing down and recreating Row nodes on switch.
+    Row({ space: 3 }) {
+      this.SegmentItem('tasks');
+      this.SegmentItem('memory');
+      this.SegmentItem('space');
     }
     .width('100%')
     .padding(3)
