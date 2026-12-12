@@ -849,8 +849,8 @@ export struct GenUiCard {
                   this.webController.loadData(this.entry.html ?? '', 'text/html', 'UTF-8', 'https://genui.invalid/', '');
                 } catch { /* ignore */ }
               })
-              .onInterceptRequest((event): WebResourceResponse | null => {
-                const url = event?.request?.getRequestUrl() ?? '';
+              .onInterceptRequest((event: OnInterceptRequestEvent): WebResourceResponse => {
+                const url = event.request.getRequestUrl();
                 if (url === 'about:blank' || url.startsWith('https://genui.invalid/')) {
                   const res = new WebResourceResponse();
                   res.setResponseHeader([{ headerKey: 'Content-Security-Policy', headerValue: GENUI_CSP }]);

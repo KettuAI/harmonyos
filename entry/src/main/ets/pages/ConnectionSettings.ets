@@ -608,7 +608,7 @@ export struct ConnectionSettings {
           .backgroundColor(this.nodeState(row) === 'inUse' ? this.palette.online : this.palette.faint);
         Text(this.nodeStateLabel(row))
           .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-          .fontFamily(row.rtt !== null ? MONO_FONT_FAMILY : undefined)
+          .fontFamily(row.rtt !== null ? MONO_FONT_FAMILY : '')
           .fontColor(this.palette.ink2)
           .maxLines(1);
       }

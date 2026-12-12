@@ -911,7 +911,7 @@ export struct ArtifactViewerPage {
             .domStorageAccess(false)
             .multiWindowAccess(false)
             .blockNetwork(!this.allowCdns)
-            .onLoadIntercept((event): boolean => {
+            .onLoadIntercept((event: OnLoadInterceptEvent): boolean => {
               const reqUrl = event.data.getRequestUrl();
               if (reqUrl.split('?')[0] === this.homeUrl || this.fileForUrl(reqUrl) !== undefined) return false;
               if (event.data.isMainFrame() && /^https?:\/\//i.test(reqUrl)) {
@@ -920,8 +920,8 @@ export struct ArtifactViewerPage {
               }
               return event.data.isMainFrame();
             })
-            .onInterceptRequest((event): WebResourceResponse => this.interceptPageRequest(event.request.getRequestUrl().split('?')[0]))
-            .onPageEnd((event): void => {
+            .onInterceptRequest((event: OnInterceptRequestEvent): WebResourceResponse => this.interceptPageRequest(event.request.getRequestUrl().split('?')[0]))
+            .onPageEnd((event: OnPageEndEvent): void => {
               if (event.url.split('?')[0] === this.homeUrl) this.attachRuntimePort();
             });
         }

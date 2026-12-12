@@ -257,7 +257,7 @@ export struct CloudSyncPage {
     Column({ space: 14 }) {
       Text(providersThemesStrings(this.lang).syncExecutableReviewTitle)
         .fontSize(scaledFont(17, this.textScaleIndex))
-        .fontWeight(FontWeight.SemiBold)
+        .fontWeight(600)
         .fontColor(this.palette.ink)
         .width('100%')
 
@@ -361,7 +361,7 @@ export struct CloudSyncPage {
       if (this.syncState !== null && syncActiveHandoff(this.syncState) !== undefined) {
         Text(providersThemesStrings(this.lang).syncSasTitle)
           .fontSize(scaledFont(17, this.textScaleIndex))
-          .fontWeight(FontWeight.SemiBold)
+          .fontWeight(600)
           .fontColor(this.palette.ink)
           .width('100%')
 
@@ -439,7 +439,7 @@ export struct CloudSyncPage {
         Column({ space: 2 }) {
           Text(providersThemesStrings(this.lang).syncTitle)
             .fontSize(scaledFont(17, this.textScaleIndex))
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink)
           if (this.host() !== undefined) {
             Row({ space: 5 }) {
@@ -499,7 +499,7 @@ export struct CloudSyncPage {
                 Column({ space: 2 }) {
                   Text(providersThemesStrings(this.lang).syncStatusCardTitle)
                     .fontSize(scaledFont(15.5, this.textScaleIndex))
-                    .fontWeight(FontWeight.SemiBold)
+                    .fontWeight(600)
                     .fontColor(this.palette.ink)
                   if (this.syncState.error !== undefined && this.syncState.error.length > 0) {
                     Text(this.syncState.error)
@@ -583,7 +583,7 @@ export struct CloudSyncPage {
                     Column({ space: 2 }) {
                       Text(providersThemesStrings(this.lang).syncSasTitle)
                         .fontSize(scaledFont(14.5, this.textScaleIndex))
-                        .fontWeight(FontWeight.SemiBold)
+                        .fontWeight(600)
                         .fontColor(this.palette.ink)
                       Text((syncActiveHandoff(this.syncState) as HostSyncKeyHandoffRequest).fromDeviceName)
                         .fontSize(scaledFont(12.5, this.textScaleIndex))
@@ -611,7 +611,7 @@ export struct CloudSyncPage {
                     Column({ space: 2 }) {
                       Text(`${providersThemesStrings(this.lang).syncExecutableReviewTitle} (${syncPendingApprovals(this.syncState).length})`)
                         .fontSize(scaledFont(14.5, this.textScaleIndex))
-                        .fontWeight(FontWeight.SemiBold)
+                        .fontWeight(600)
                         .fontColor(this.palette.ink)
                       Text(providersThemesStrings(this.lang).syncExecutableReviewBody)
                         .fontSize(scaledFont(12.5, this.textScaleIndex))
@@ -633,7 +633,7 @@ export struct CloudSyncPage {
                   Column({ space: 4 }) {
                     Text(providersThemesStrings(this.lang).syncConflictsTitle)
                       .fontSize(scaledFont(14, this.textScaleIndex))
-                      .fontWeight(FontWeight.SemiBold)
+                      .fontWeight(600)
                       .fontColor(this.palette.warning)
                     Text(providersThemesStrings(this.lang).syncConflictsBody
                       .replace('{n}', `${this.syncState.conflicts.length}`))
@@ -661,7 +661,7 @@ export struct CloudSyncPage {
             Column({ space: 10 }) {
               Text(providersThemesStrings(this.lang).syncVaultSection)
                 .fontSize(scaledFont(13.5, this.textScaleIndex))
-                .fontWeight(FontWeight.SemiBold)
+                .fontWeight(600)
                 .fontColor(this.palette.ink)
                 .width('100%')
 

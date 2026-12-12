@@ -827,7 +827,7 @@ export struct RemoteAccessPage {
                               .layoutWeight(1);
                             Text(this.regionStatusLabel(region))
                               .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                              .fontFamily(region.rtt !== null ? MONO_FONT_FAMILY : undefined)
+                              .fontFamily(region.rtt !== null ? MONO_FONT_FAMILY : '')
                               .fontColor(this.palette.ink3);
                           }
                           .width('100%')
@@ -883,7 +883,7 @@ export struct RemoteAccessPage {
                             ? ` · ${this.status()!.ownRelay.rtt} ms` : ''))
                         : this.strings.raOwnNotConfigured)
                         .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                        .fontFamily(this.isOwnConfigured() ? MONO_FONT_FAMILY : undefined)
+                        .fontFamily(this.isOwnConfigured() ? MONO_FONT_FAMILY : '')
                         .fontColor(this.palette.ink3)
                         .maxLines(1)
                         .textOverflow({ overflow: TextOverflow.Ellipsis });

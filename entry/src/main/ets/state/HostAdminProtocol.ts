@@ -769,9 +769,10 @@ export function parseSharingStatus(raw: unknown): SharingStatus {
   }
 
   const blocked: SharingAutoBlocked[] = [];
-  if (Array.isArray(autoObj?.blocked)) {
-    for (let i = 0; i < (autoObj.blocked as unknown[]).length; i++) {
-      const b = obj((autoObj.blocked as unknown[])[i]);
+  if (autoObj !== undefined && Array.isArray(autoObj.blocked)) {
+    const rawBlocked = autoObj.blocked as unknown[];
+    for (let i = 0; i < rawBlocked.length; i++) {
+      const b = obj(rawBlocked[i]);
       if (b === undefined) continue;
       const id = optStr(b.id);
       if (id !== undefined) blocked.push({ id, reason: str(b.reason) || 'blocked' });

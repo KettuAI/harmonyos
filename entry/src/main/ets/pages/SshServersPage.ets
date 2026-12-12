@@ -407,7 +407,7 @@ export struct SshServersPage {
     Column({ space: 14 }) {
       Text(providersThemesStrings(this.lang).sshVerifySheetTitle)
         .fontSize(scaledFont(17, this.textScaleIndex))
-        .fontWeight(FontWeight.SemiBold)
+        .fontWeight(600)
         .fontColor(this.palette.ink)
         .width('100%')
 
@@ -418,7 +418,7 @@ export struct SshServersPage {
               Row({ space: 8 }) {
                 Text(pr.alias)
                   .fontSize(scaledFont(15, this.textScaleIndex))
-                  .fontWeight(FontWeight.SemiBold)
+                  .fontWeight(600)
                   .fontColor(this.palette.ink)
                   .layoutWeight(1)
                 Text(pr.status === 'matched'
@@ -573,7 +573,7 @@ export struct SshServersPage {
         ? providersThemesStrings(this.lang).sshEditCredential
         : providersThemesStrings(this.lang).sshAddCredential)
         .fontSize(scaledFont(17, this.textScaleIndex))
-        .fontWeight(FontWeight.SemiBold)
+        .fontWeight(600)
         .fontColor(this.palette.ink)
         .width('100%')
 
@@ -744,7 +744,7 @@ export struct SshServersPage {
               Column({ space: 2 }) {
                 Text(providersThemesStrings(this.lang).sshMismatchBannerTitle)
                   .fontSize(scaledFont(14, this.textScaleIndex))
-                  .fontWeight(FontWeight.SemiBold)
+                  .fontWeight(600)
                   .fontColor(this.palette.danger)
                 Text(providersThemesStrings(this.lang).sshMismatchBannerBody
                   .replace('{n}', `${this.vault.mismatchServerIds.length}`))
@@ -1210,7 +1210,7 @@ export struct SshServersPage {
           Column({ space: 10 }) {
             Text(providersThemesStrings(this.lang).sshHostKeySection)
               .fontSize(scaledFont(13.5, this.textScaleIndex))
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.ink)
               .width('100%')
 
@@ -1411,7 +1411,7 @@ export struct SshServersPage {
                 Row() {
                   Text(rec.action)
                     .fontSize(scaledFont(12, this.textScaleIndex))
-                    .fontWeight(FontWeight.SemiBold)
+                    .fontWeight(600)
                     .fontColor(rec.action === 'host_key_mismatch' ? this.palette.danger : this.palette.control)
                   if (rec.serverAlias !== undefined) {
                     Text(` · ${rec.serverAlias}`)
@@ -1489,7 +1489,7 @@ export struct SshServersPage {
                   ? providersThemesStrings(this.lang).sshServerDetailTitle
                   : providersThemesStrings(this.lang).sshTitle)
               .fontSize(scaledFont(17, this.textScaleIndex))
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.ink)
             if (this.host() !== undefined) {
               Row({ space: 5 }) {
@@ -1591,7 +1591,7 @@ export struct SshServersPage {
         Column({ space: 14 }) {
           Text(providersThemesStrings(this.lang).sshDeleteServerConfirm.replace('{name}', this.srvAlias || this.srvHost))
             .fontSize(scaledFont(15.5, this.textScaleIndex))
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink)
           Row({ space: 10 }) {
             Button(providersThemesStrings(this.lang).cancel)

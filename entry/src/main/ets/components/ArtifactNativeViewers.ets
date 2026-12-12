@@ -636,12 +636,12 @@ struct CanvasFrameWebView {
           .zoomAccess(false)
           .hitTestBehavior(HitTestMode.None)
           .backgroundColor(Color.Transparent)
-          .onLoadIntercept((event): boolean => {
+          .onLoadIntercept((event: OnLoadInterceptEvent): boolean => {
             const reqUrl = event.data.getRequestUrl();
             if (reqUrl === this.frameUrl) return false;
             return event.data.isMainFrame();
           })
-          .onInterceptRequest((event): WebResourceResponse =>
+          .onInterceptRequest((event: OnInterceptRequestEvent): WebResourceResponse =>
             this.interceptRequest(event.request.getRequestUrl()),
           );
       } else if (this.failed) {
@@ -965,12 +965,12 @@ export struct ArtifactCanvasViewer {
                 .onDisAppear((): void => {
                   this.focusWebAttached = false;
                 })
-                .onLoadIntercept((event): boolean => {
+                .onLoadIntercept((event: OnLoadInterceptEvent): boolean => {
                   const reqUrl = event.data.getRequestUrl();
                   if (reqUrl === this.focusUrl || this.focusFileForUrl(reqUrl) !== undefined) return false;
                   return event.data.isMainFrame();
                 })
-                .onInterceptRequest((event): WebResourceResponse =>
+                .onInterceptRequest((event: OnInterceptRequestEvent): WebResourceResponse =>
                   this.interceptFocusRequest(event.request.getRequestUrl()),
                 );
             } else {

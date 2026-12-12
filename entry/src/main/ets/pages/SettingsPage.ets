@@ -1820,7 +1820,7 @@ export struct SettingsPage {
               this.selectedThemeId === KETTU_THEME_BUILTIN_ID);
             Text(providersThemesStrings(this.strings.language).themeBuiltinName)
               .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-              .fontWeight(this.selectedThemeId === KETTU_THEME_BUILTIN_ID ? FontWeight.SemiBold : FontWeight.Normal)
+              .fontWeight(this.selectedThemeId === KETTU_THEME_BUILTIN_ID ? 600 : FontWeight.Normal)
               .fontColor(this.livePalette().ink)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis });
@@ -1839,7 +1839,7 @@ export struct SettingsPage {
               );
               Text(inst.name)
                 .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                .fontWeight(this.selectedThemeId === inst.id ? FontWeight.SemiBold : FontWeight.Normal)
+                .fontWeight(this.selectedThemeId === inst.id ? 600 : FontWeight.Normal)
                 .fontColor(this.livePalette().ink)
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis });
@@ -1912,7 +1912,7 @@ export struct SettingsPage {
               .height(36)
               .borderRadius(10)
               .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-              .fontFamily(readingFontFamily(choice).length > 0 ? readingFontFamily(choice) : undefined)
+              .fontFamily(readingFontFamily(choice))
               .fontColor(this.readingFont === choice ? '#FFFFFF' : this.livePalette().ink)
               .backgroundColor(this.readingFont === choice ? this.livePalette().control : this.livePalette().subtle)
               .onClick((): void => this.selectReadingFont(choice));
@@ -1922,7 +1922,7 @@ export struct SettingsPage {
 
         Text(this.strings.textSizeSampleReply)
           .fontSize(scaledFont(14, this.store.textSizeIndex))
-          .fontFamily(readingFontFamily(this.readingFont).length > 0 ? readingFontFamily(this.readingFont) : undefined)
+          .fontFamily(readingFontFamily(this.readingFont))
           .fontColor(this.livePalette().ink2)
           .width('100%')
           .padding(10)
@@ -1969,7 +1969,7 @@ export struct SettingsPage {
       this.GroupHeader(providersThemesStrings(this.strings.language).youNotificationsComputersSection);
       Column() {
         if (this.store.hosts.length === 0) {
-          Text(this.strings.hostsEmptyTitle)
+          Text(this.isZh() ? '还没有已配对的电脑' : 'No paired computers yet')
             .fontSize(scaledFont(14, this.store.textSizeIndex))
             .fontColor(this.livePalette().ink3)
             .padding(14)
@@ -2067,7 +2067,7 @@ export struct SettingsPage {
 
                   Text(this.isZh() ? opt.nameZh : opt.nameEn)
                     .fontSize(scaledFont(12, this.store.textSizeIndex))
-                    .fontWeight(this.selectedAppIconId === opt.id ? FontWeight.SemiBold : FontWeight.Normal)
+                    .fontWeight(this.selectedAppIconId === opt.id ? 600 : FontWeight.Normal)
                     .fontColor(this.livePalette().ink)
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis });

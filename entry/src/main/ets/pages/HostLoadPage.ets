@@ -144,7 +144,7 @@ export struct HostLoadPage {
                   .height(32)
                   .borderRadius(999)
                   .fontSize(scaledFont(13, this.store.textSizeIndex))
-                  .fontWeight(this.selectedWindow === win ? FontWeight.SemiBold : FontWeight.Normal)
+                  .fontWeight(this.selectedWindow === win ? 600 : FontWeight.Normal)
                   .fontColor(this.selectedWindow === win ? '#FFFFFF' : this.palette.ink2)
                   .backgroundColor(this.selectedWindow === win ? this.palette.control : this.palette.card)
                   .border({ width: 0.5, color: this.selectedWindow === win ? this.palette.control : this.palette.line })

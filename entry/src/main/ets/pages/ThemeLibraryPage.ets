@@ -405,7 +405,7 @@ export struct ThemeLibraryPage {
           Column({ space: 3 }) {
             Text(this.previewTarget.name)
               .fontSize(scaledFont(18, this.textScaleIndex))
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.activePalette().ink)
             if (this.previewTarget.author !== undefined || this.previewTarget.version !== undefined) {
               Text([this.previewTarget.author ?? '', this.previewTarget.version !== undefined ? `v${this.previewTarget.version}` : '']
@@ -509,7 +509,7 @@ export struct ThemeLibraryPage {
       Row() {
         Text(providersThemesStrings(this.lang).themeImportTitle)
           .fontSize(scaledFont(17, this.textScaleIndex))
-          .fontWeight(FontWeight.SemiBold)
+          .fontWeight(600)
           .fontColor(this.activePalette().ink)
           .layoutWeight(1)
         Button({ type: ButtonType.Circle }) {
@@ -609,7 +609,7 @@ export struct ThemeLibraryPage {
 
           Text(providersThemesStrings(this.lang).themeLibraryTitle)
             .fontSize(scaledFont(17, this.textScaleIndex))
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.activePalette().ink)
             .layoutWeight(1)
 
@@ -720,7 +720,7 @@ export struct ThemeLibraryPage {
                 KettuIcon({ icon: 'paint', iconSize: 28, tint: this.activePalette().ink3 })
                 Text(providersThemesStrings(this.lang).themeOfflineTitle)
                   .fontSize(scaledFont(15.5, this.textScaleIndex))
-                  .fontWeight(FontWeight.SemiBold)
+                  .fontWeight(600)
                   .fontColor(this.activePalette().ink)
                 Text(providersThemesStrings(this.lang).themeOfflineBody)
                   .fontSize(scaledFont(13.5, this.textScaleIndex))
@@ -979,7 +979,7 @@ export struct ThemeLibraryPage {
         Column({ space: 14 }) {
           Text(providersThemesStrings(this.lang).themeConflictTitle)
             .fontSize(scaledFont(16.5, this.textScaleIndex))
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.activePalette().ink)
           Text(providersThemesStrings(this.lang).themeConflictBody.replace('{name}', this.conflictExistingName))
             .fontSize(scaledFont(14, this.textScaleIndex))

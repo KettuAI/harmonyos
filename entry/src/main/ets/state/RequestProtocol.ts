@@ -945,7 +945,7 @@ export function parseWorkflowSuggestion(value: unknown): WorkflowSuggestionItem 
   const workflowName = asString(wfObj?.name) || asString(obj.title) || id;
   const workflowDescription = asOptionalString(wfObj?.description);
   const steps: WorkflowSuggestionStepPreview[] = [];
-  if (Array.isArray(wfObj?.steps)) {
+  if (wfObj !== undefined && Array.isArray(wfObj.steps)) {
     for (let i = 0; i < wfObj.steps.length; i++) {
       const st = asObject(wfObj.steps[i]);
       if (st === undefined) continue;
@@ -1204,7 +1204,7 @@ export function parseGenUiEntry(raw: WireObject): GenUiEntry | undefined {
 
   const specObj = asObject(raw.spec);
   let specBody: GenUiNode[] | undefined;
-  if (Array.isArray(specObj?.body)) {
+  if (specObj !== undefined && Array.isArray(specObj.body)) {
     specBody = [];
     for (let i = 0; i < specObj.body.length; i++) {
       const node = parseGenUiNode(specObj.body[i]);
@@ -1213,7 +1213,7 @@ export function parseGenUiEntry(raw: WireObject): GenUiEntry | undefined {
   }
   const footerObj = asObject(specObj?.footer);
   let specFooterActions: GenUiFooterAction[] | undefined;
-  if (Array.isArray(footerObj?.actions)) {
+  if (footerObj !== undefined && Array.isArray(footerObj.actions)) {
     specFooterActions = [];
     for (let i = 0; i < footerObj.actions.length; i++) {
       const a = asObject(footerObj.actions[i]);

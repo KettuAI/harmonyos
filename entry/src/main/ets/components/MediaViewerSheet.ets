@@ -1025,7 +1025,7 @@ export struct LocalFilePreviewSheet {
                 Text(blk.code ?? blk.spans.map((s: MarkdownSpan): string => s.text).join(''))
                   .fontSize(blk.kind === 'heading' ? (blk.level === 1 ? 20 : 17) : 14.5)
                   .fontWeight(blk.kind === 'heading' ? 600 : FontWeight.Normal)
-                  .fontFamily(blk.kind === 'code' ? MONO_FONT_FAMILY : undefined)
+                  .fontFamily(blk.kind === 'code' ? MONO_FONT_FAMILY : '')
                   .fontColor(this.palette.ink)
                   .padding(blk.kind === 'code' ? 10 : 0)
                   .backgroundColor(blk.kind === 'code' ? this.palette.codeBlock : Color.Transparent)

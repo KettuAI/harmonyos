@@ -1391,7 +1391,7 @@ function imageSources(value: unknown): string[] {
       if (thumb.length <= 12000100 && /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(thumb)) images.push(thumb);
       continue;
     }
-    if ((ref?.kind ?? ref?.type) !== 'image') continue;
+    if (ref === undefined || (ref.kind ?? ref.type) !== 'image') continue;
     const mime = text(ref.mimeType);
     const data = text(ref.data);
     if (['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(mime) && data.length > 0 &&
@@ -1555,7 +1555,7 @@ function parseAccountAttachResult(value: unknown): AccountAttachResult {
 
 function parsePluginRefs(value: unknown): PluginRefSource[] {
   const raw = optionalObject(value);
-  const list = Array.isArray(raw?.plugins) ? raw.plugins : Array.isArray(value) ? value : [];
+  const list = raw !== undefined && Array.isArray(raw.plugins) ? raw.plugins : Array.isArray(value) ? value : [];
   const sources: PluginRefSource[] = [];
   for (const item of list) {
     const row = optionalObject(item);
@@ -1701,7 +1701,7 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
       const resolvedOptionId = raw.permissionResult != null
         ? text(answered?.optionId) || text(raw.permissionResult) || (resultKind ?? 'answered')
         : undefined;
-      if (Array.isArray(answered?.questions)) {
+      if (answered !== undefined && Array.isArray(answered.questions)) {
         const results = answered.questions.map((value: unknown): QuestionResult => {
           const item = object(value);
           return { question: text(item.question), answer: typeof item.answer === 'string' ? item.answer : undefined,
@@ -4452,7 +4452,7 @@ export class LiveSessions {
     if (request.method === 'sessions.outline') {
       const raw = optionalObject(result);
       const list: OutlineEntry[] = [];
-      for (const item of Array.isArray(raw?.entries) ? raw.entries : []) {
+      for (const item of raw !== undefined && Array.isArray(raw.entries) ? raw.entries : []) {
         const row = optionalObject(item);
         if (row === undefined) continue;
         const entryId = text(row.entryId) || text(row.id);
@@ -4470,7 +4470,7 @@ export class LiveSessions {
     if (request.method === 'files.search') {
       const raw = optionalObject(result);
       const matches: FileSearchMatch[] = [];
-      for (const item of Array.isArray(raw?.matches) ? raw.matches : []) {
+      for (const item of raw !== undefined && Array.isArray(raw.matches) ? raw.matches : []) {
         const row = optionalObject(item);
         if (row === undefined) continue;
         const p = text(row.path);
@@ -4679,7 +4679,7 @@ export class LiveSessions {
     }
     if (request.method === 'bots.archiveRequests' || request.method === 'bots.unarchiveRequests') {
       const raw = optionalObject(result);
-      const items = Array.isArray(raw?.requests) ? raw.requests : (Array.isArray(result) ? result : []);
+      const items = raw !== undefined && Array.isArray(raw.requests) ? raw.requests : (Array.isArray(result) ? result : []);
       const requests: BotRequest[] = [];
       for (const item of items) {
         const parsed = parseBotRequest(item, this.hostId);
@@ -5175,7 +5175,7 @@ export class LiveSessions {
     if (request.method === 'sessions.page') {
       const sessionId = identifier(request.params?.sessionId);
       const current = this.threads.get(sessionId);
-      if (current === undefined || current.older !== request.params?.before) return {};
+      if (current === undefined || current.older === undefined || current.older !== request.params?.before) return {};
       const resultPage = object(result);
       const older = resultPage.older == null ? undefined : sequence(resultPage.older);
       if (older !== undefined && older >= current.older) throw new Error('History cursor did not advance');
@@ -5594,7 +5594,7 @@ function mapNoProject(value: unknown): NoProject | undefined {
 function mapWorktreeSettings(value: unknown): ProjectWorktreeSettings {
   const obj = optionalObject(value);
   const branchTemplate = text(obj?.branchTemplate).trim() || DEFAULT_WORKTREE_BRANCH_TEMPLATE;
-  const copy = Array.isArray(obj?.copy)
+  const copy = obj !== undefined && Array.isArray(obj.copy)
     ? obj.copy.filter((s: unknown): s is string => typeof s === 'string' && s.length > 0)
     : [];
   const rawSetup = text(obj?.setup).trim();

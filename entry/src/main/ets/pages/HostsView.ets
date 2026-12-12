@@ -232,7 +232,7 @@ struct DetailInfoRowItem {
       Blank();
       Text(this.value)
         .fontSize(scaledFont(14.5, this.textSizeIndex))
-        .fontFamily(this.mono ? MONO_FONT_FAMILY : undefined)
+        .fontFamily(this.mono ? MONO_FONT_FAMILY : '')
         .fontColor(this.palette.ink2)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -1614,7 +1614,7 @@ export struct HostAddedSetupSheet {
         });
         Text(providersThemesStrings(this.strings.language).hostAddedTitle)
           .fontSize(scaledFont(17, this.store.textSizeIndex))
-          .fontWeight(FontWeight.SemiBold)
+          .fontWeight(600)
           .fontColor(this.palette.ink)
           .layoutWeight(1);
       }
@@ -1692,7 +1692,7 @@ export struct HostAddedSetupSheet {
         .height(44)
         .borderRadius(14)
         .fontSize(scaledFont(15, this.store.textSizeIndex))
-        .fontWeight(FontWeight.SemiBold)
+        .fontWeight(600)
         .fontColor('#FFFFFF')
         .backgroundColor(this.palette.control)
         .enabled(!this.saving)

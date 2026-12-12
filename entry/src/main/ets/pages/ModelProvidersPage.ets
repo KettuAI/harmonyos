@@ -494,7 +494,7 @@ export struct ModelProvidersPage {
     Column({ space: 14 }) {
       Text(providersThemesStrings(this.lang).providersSyncDiffTitle)
         .fontSize(scaledFont(17, this.textScaleIndex))
-        .fontWeight(FontWeight.SemiBold)
+        .fontWeight(600)
         .fontColor(this.palette.ink)
         .width('100%')
 
@@ -571,7 +571,7 @@ export struct ModelProvidersPage {
     Column({ space: 14 }) {
       Text(providersThemesStrings(this.lang).providersAddModel)
         .fontSize(scaledFont(17, this.textScaleIndex))
-        .fontWeight(FontWeight.SemiBold)
+        .fontWeight(600)
         .fontColor(this.palette.ink)
         .width('100%')
 
@@ -642,7 +642,7 @@ export struct ModelProvidersPage {
     Column({ space: 14 }) {
       Text(providersThemesStrings(this.lang).providersContextTitle)
         .fontSize(scaledFont(17, this.textScaleIndex))
-        .fontWeight(FontWeight.SemiBold)
+        .fontWeight(600)
         .fontColor(this.palette.ink)
         .width('100%')
 
@@ -776,7 +776,7 @@ export struct ModelProvidersPage {
               KettuIcon({ icon: 'plug', iconSize: 28, tint: this.palette.ink3 })
               Text(providersThemesStrings(this.lang).providersEmptyTitle)
                 .fontSize(scaledFont(15.5, this.textScaleIndex))
-                .fontWeight(FontWeight.SemiBold)
+                .fontWeight(600)
                 .fontColor(this.palette.ink)
               Text(providersThemesStrings(this.lang).providersEmptyBody)
                 .fontSize(scaledFont(13.5, this.textScaleIndex))
@@ -937,12 +937,12 @@ export struct ModelProvidersPage {
           Row() {
             Text(providersThemesStrings(this.lang).providersApiKeySection)
               .fontSize(scaledFont(13.5, this.textScaleIndex))
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.ink)
               .layoutWeight(1)
             Text(p.hasKey ? (p.keyHint ?? providersThemesStrings(this.lang).providersKeySet) : providersThemesStrings(this.lang).providersKeyMissing)
               .fontSize(scaledFont(12.5, this.textScaleIndex))
-              .fontFamily(p.keyHint !== undefined ? MONO_FONT_FAMILY : undefined)
+              .fontFamily(p.keyHint !== undefined ? MONO_FONT_FAMILY : '')
               .fontColor(p.hasKey ? this.palette.success : this.palette.warning)
           }
           .width('100%')
@@ -996,7 +996,7 @@ export struct ModelProvidersPage {
         Column({ space: 10 }) {
           Text(providersThemesStrings(this.lang).providersEndpointsSection)
             .fontSize(scaledFont(13.5, this.textScaleIndex))
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink)
             .width('100%')
 
@@ -1072,7 +1072,7 @@ export struct ModelProvidersPage {
                 .fontColor(this.palette.ink3)
               Text(formatProviderBalance(p.balance) || p.balance.error || '–')
                 .fontSize(scaledFont(17, this.textScaleIndex))
-                .fontWeight(FontWeight.SemiBold)
+                .fontWeight(600)
                 .fontColor(this.palette.ink)
             }
             .alignItems(HorizontalAlign.Start)
@@ -1105,7 +1105,7 @@ export struct ModelProvidersPage {
           Row({ space: 8 }) {
             Text(providersThemesStrings(this.lang).providersModelsSection)
               .fontSize(scaledFont(13.5, this.textScaleIndex))
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.ink)
               .layoutWeight(1)
 
@@ -1272,17 +1272,17 @@ export struct ModelProvidersPage {
         Row({ space: 6 }) {
           Text(`1 · ${providersThemesStrings(this.lang).providersWizardStep1}`)
             .fontSize(scaledFont(12, this.textScaleIndex))
-            .fontWeight(this.wizardStep === 1 ? FontWeight.SemiBold : FontWeight.Normal)
+            .fontWeight(this.wizardStep === 1 ? 600 : FontWeight.Normal)
             .fontColor(this.wizardStep === 1 ? this.palette.control : this.palette.ink3)
           Text('›').fontColor(this.palette.ink3)
           Text(`2 · ${providersThemesStrings(this.lang).providersWizardStep2}`)
             .fontSize(scaledFont(12, this.textScaleIndex))
-            .fontWeight(this.wizardStep === 2 ? FontWeight.SemiBold : FontWeight.Normal)
+            .fontWeight(this.wizardStep === 2 ? 600 : FontWeight.Normal)
             .fontColor(this.wizardStep === 2 ? this.palette.control : this.palette.ink3)
           Text('›').fontColor(this.palette.ink3)
           Text(`3 · ${providersThemesStrings(this.lang).providersWizardStep3}`)
             .fontSize(scaledFont(12, this.textScaleIndex))
-            .fontWeight(this.wizardStep === 3 ? FontWeight.SemiBold : FontWeight.Normal)
+            .fontWeight(this.wizardStep === 3 ? 600 : FontWeight.Normal)
             .fontColor(this.wizardStep === 3 ? this.palette.control : this.palette.ink3)
         }
         .width('100%')
@@ -1572,7 +1572,7 @@ export struct ModelProvidersPage {
                 ? (this.selectedProvider() as HostModelProvider).name
                 : providersThemesStrings(this.lang).providersTitle)
               .fontSize(scaledFont(17, this.textScaleIndex))
-              .fontWeight(FontWeight.SemiBold)
+              .fontWeight(600)
               .fontColor(this.palette.ink)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -1681,7 +1681,7 @@ export struct ModelProvidersPage {
         Column({ space: 14 }) {
           Text(providersThemesStrings(this.lang).providersRemoveConfirmTitle)
             .fontSize(scaledFont(16.5, this.textScaleIndex))
-            .fontWeight(FontWeight.SemiBold)
+            .fontWeight(600)
             .fontColor(this.palette.ink)
           Text(providersThemesStrings(this.lang).providersRemoveConfirmBody
             .replace('{name}', (this.selectedProvider() as HostModelProvider).name))
