@@ -2072,7 +2072,9 @@ function configOptions(value: unknown): SessionConfig[] {
     const option = object(value);
     return { id: identifier(option.id), category: text(option.category), name: text(option.name),
       description: text(option.description) || undefined, type: text(option.type) || undefined,
-      idleOnly: option.idleOnly === true, value: typeof option.value === 'boolean' ? option.value : text(option.value),
+      idleOnly: option.idleOnly === true,
+      defaultValue: typeof option.defaultValue === 'boolean' ? option.defaultValue : option.defaultValue === null ? null : undefined,
+      value: typeof option.value === 'boolean' ? option.value : text(option.value),
       choices: array(option.choices ?? []).map((choice: unknown): ConfigChoice => {
         const item = object(choice);
         return { value: text(item.value), name: text(item.name), group: text(item.group) || undefined,
