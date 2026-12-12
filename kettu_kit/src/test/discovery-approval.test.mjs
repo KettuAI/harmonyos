@@ -542,3 +542,37 @@ test('PairingRequestQueue supports dismiss/reopen retention without declining un
   assert.equal(queue.isDismissed(firstKey), false);
   assert.equal(queue.isFrontDismissed(), false);
 });
+
+test('PairingRequestQueue builds notification summary and countdown seconds accurately', async () => {
+  const queue = new PairingRequestQueue();
+  const now = 2_000_000;
+  const hostA = { hostId: 'host-a', hostName: 'MacBook Pro', platform: 'darwin' };
+
+  assert.equal(queue.summaryForNotification(now), null);
+  assert.equal(queue.remainingSeconds(undefined, now), 0);
+
+  await queue.applyEvent(
+    hostA,
+    makeConfirmEvent({
+      requestId: 21,
+      request: {
+        code: '482913',
+        startedAt: now,
+        expiresAt: now + 95_400,
+        device: { name: 'MatePad Pro', model: 'MatePad Pro 13.2', kind: 'tablet', platform: 'harmonyos', known: false },
+      },
+    }),
+    now,
+  );
+
+  const summary = queue.summaryForNotification(now);
+  assert.ok(summary !== null);
+  assert.equal(summary.deviceName, 'MatePad Pro');
+  assert.equal(summary.code, '482913');
+  assert.equal(summary.ready, true);
+  assert.equal(summary.hostCount, 1);
+  assert.equal(summary.primaryHostName, 'MacBook Pro');
+  assert.equal(summary.totalPendingCards, 1);
+  assert.equal(queue.remainingSeconds(summary.cardKey, now), 96);
+  assert.equal(queue.remainingSeconds(summary.cardKey, now + 100_000), 0);
+});
