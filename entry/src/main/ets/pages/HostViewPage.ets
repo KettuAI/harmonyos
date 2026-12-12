@@ -31,6 +31,7 @@ import {
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { hostAdminStrings } from '../theme/HostAdminStrings';
+import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { HostDiagnosticsBanners } from '../components/HostDiagnosticsSection';
 import { HostFolderBrowser } from '../components/HostFolderBrowser';
@@ -43,6 +44,10 @@ import { ProjectIconPickerSheet } from '../components/ProjectIconPickerSheet';
 import { showAppToast } from '../components/ToastOverlay';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { ModelProvidersPage } from './ModelProvidersPage';
+import { SshServersPage } from './SshServersPage';
+import { CloudSyncPage } from './CloudSyncPage';
+import { RemoteAccessPage } from './RemoteAccessPage';
 
 export type HostManageDestination =
   | 'general'
@@ -82,6 +87,8 @@ export struct HostViewPage {
   @State showFolderBrowser: boolean = false;
   @State iconPickerProject: Project | null = null;
   @State confirmRemoveHost: boolean = false;
+  @State projectQuery: string = '';
+  @State activeSubPage: '' | 'providers' | 'ssh' | 'sync' | 'remoteAccess' = '';
 
   aboutToAppear(): void {
     void this.store.loadHostAdminCore(this.hostId);
@@ -117,6 +124,31 @@ export struct HostViewPage {
 
   private projects(): Project[] {
     return this.store.hostProjectsByHost[this.hostId] ?? [];
+  }
+
+  private filteredProjects(): Project[] {
+    const all = this.projects();
+    const q = this.projectQuery.trim().toLowerCase();
+    if (q.length === 0) return all;
+    const out: Project[] = [];
+    for (let i = 0; i < all.length; i++) {
+      const p = all[i];
+      if (p.name.toLowerCase().includes(q) || p.path.toLowerCase().includes(q)) {
+        out.push(p);
+      }
+    }
+    return out;
+  }
+
+  private projectSessionCount(projectPath: string): number {
+    let count = 0;
+    for (let i = 0; i < this.store.sessions.length; i++) {
+      const s = this.store.sessions[i];
+      if (s.hostId === this.hostId && s.archivedAt === undefined && s.projectPath === projectPath) {
+        count++;
+      }
+    }
+    return count;
   }
 
   private richAgents(): RichAgentStatus[] {
@@ -162,7 +194,7 @@ export struct HostViewPage {
     const sig = this.store.hostSignal(h);
     if (sig === 'connected') {
       if (h.connection === 'direct') {
-        return s.hostDirectRoute;
+        return providersThemesStrings(this.strings.language).localNetworkLabel;
       }
       if (h.connection === 'relay') {
         if (h.relayIsOwn === true) {
@@ -209,6 +241,35 @@ export struct HostViewPage {
     .backgroundColor(this.palette.card)
     .border({ width: 0.5, color: this.palette.line })
     .layoutWeight(1);
+  }
+
+  @Builder
+  private SubPageRow(
+    icon: string,
+    label: string,
+    sub: 'providers' | 'ssh' | 'sync' | 'remoteAccess',
+    badge: string = '',
+  ) {
+    Row({ space: 12 }) {
+      KettuIcon({ icon, iconSize: 18, tint: this.palette.ink2 });
+      Text(label)
+        .fontSize(scaledFont(15, this.store.textSizeIndex))
+        .fontColor(this.palette.ink)
+        .layoutWeight(1);
+      if (badge.length > 0) {
+        Text(badge)
+          .fontSize(scaledFont(12, this.store.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.control)
+          .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+          .borderRadius(10)
+          .backgroundColor(this.palette.controlTint);
+      }
+      KettuIcon({ icon: 'chevron-right', iconSize: 14, tint: this.palette.ink3 });
+    }
+    .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+    .width('100%')
+    .onClick((): void => { this.activeSubPage = sub; });
   }
 
   @Builder
@@ -331,6 +392,50 @@ export struct HostViewPage {
   }
 
   build() {
+    if (this.activeSubPage === 'providers') {
+      ModelProvidersPage({
+        store: this.store,
+        hostId: this.hostId,
+        palette: this.palette,
+        lang: this.strings.language,
+        isDark: this.isDark,
+        textScaleIndex: this.store.textSizeIndex,
+        onBack: (): void => { this.activeSubPage = ''; },
+        onOpenAgent: (agentId: string): void => {
+          this.activeSubPage = '';
+          this.onOpenAgent(agentId);
+        },
+      });
+    } else if (this.activeSubPage === 'ssh') {
+      SshServersPage({
+        store: this.store,
+        hostId: this.hostId,
+        palette: this.palette,
+        lang: this.strings.language,
+        isDark: this.isDark,
+        textScaleIndex: this.store.textSizeIndex,
+        onBack: (): void => { this.activeSubPage = ''; },
+      });
+    } else if (this.activeSubPage === 'sync') {
+      CloudSyncPage({
+        store: this.store,
+        hostId: this.hostId,
+        palette: this.palette,
+        lang: this.strings.language,
+        isDark: this.isDark,
+        textScaleIndex: this.store.textSizeIndex,
+        onBack: (): void => { this.activeSubPage = ''; },
+      });
+    } else if (this.activeSubPage === 'remoteAccess') {
+      RemoteAccessPage({
+        store: this.store,
+        hostId: this.hostId,
+        palette: this.palette,
+        isDark: this.isDark,
+        strings: this.strings,
+        onBack: (): void => { this.activeSubPage = ''; },
+      });
+    } else {
     Column() {
       PageTitleBar({
         title: this.host()?.name ?? hostAdminStrings(this.strings.language).hostOverviewTitle,
@@ -338,6 +443,38 @@ export struct HostViewPage {
         palette: this.palette,
         isDark: this.isDark,
         textStep: this.store.textSizeIndex,
+        menu: {
+          value: [
+            {
+              content: {
+                icon: $r('sys.symbol.pencil_line'),
+                label: hostAdminStrings(this.strings.language).renameHost,
+                action: () => {
+                  this.renameDraft = this.host()?.name ?? '';
+                  this.showRenameSheet = true;
+                },
+              },
+            },
+            {
+              content: {
+                icon: $r('sys.symbol.arrow_clockwise'),
+                label: this.strings.connReconnect,
+                action: () => {
+                  void this.store.reconnectHost(this.hostId);
+                },
+              },
+            },
+            {
+              content: {
+                icon: $r('sys.symbol.trash'),
+                label: hostAdminStrings(this.strings.language).hostRemoveComputer,
+                action: () => {
+                  this.confirmRemoveHost = true;
+                },
+              },
+            },
+          ],
+        },
         onBack: (): void => this.onBack(),
       });
 
@@ -417,10 +554,22 @@ export struct HostViewPage {
             if (this.online() && this.store.isHostLoadSupported(this.hostId)) {
               Row({ space: 10 }) {
                 Column({ space: 4 }) {
-                  Text(hostAdminStrings(this.strings.language).hostSectionLoad)
-                    .fontSize(scaledFont(14, this.store.textSizeIndex))
-                    .fontWeight(600)
-                    .fontColor(this.palette.ink);
+                  Row({ space: 6 }) {
+                    Text(hostAdminStrings(this.strings.language).hostSectionLoad)
+                      .fontSize(scaledFont(14, this.store.textSizeIndex))
+                      .fontWeight(600)
+                      .fontColor(this.palette.ink);
+                    Row({ space: 4 }) {
+                      Column().width(6).height(6).borderRadius(3).backgroundColor(this.palette.online);
+                      Text(providersThemesStrings(this.strings.language).liveBadge)
+                        .fontSize(scaledFont(11, this.store.textSizeIndex))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.success);
+                    }
+                    .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                    .borderRadius(999)
+                    .backgroundColor(this.palette.successTint);
+                  }
                   if (this.loadState() !== undefined) {
                     HostLoadLine({
                       load: this.loadState()!.load,
@@ -530,7 +679,7 @@ export struct HostViewPage {
                   .padding({ left: 4 });
                 Blank();
                 if (this.online()) {
-                  Text(`+ ${hostAdminStrings(this.strings.language).hostAddProject}`)
+                  Text(`+ ${providersThemesStrings(this.strings.language).openProjectLabel}`)
                     .fontSize(scaledFont(12.5, this.store.textSizeIndex))
                     .fontWeight(FontWeight.Medium)
                     .fontColor(this.palette.control)
@@ -539,14 +688,41 @@ export struct HostViewPage {
               }
               .width('100%');
 
+              if (this.projects().length > 3) {
+                Row({ space: 8 }) {
+                  KettuIcon({ icon: 'search', iconSize: 14, tint: this.palette.ink3 });
+                  TextInput({
+                    text: this.projectQuery,
+                    placeholder: providersThemesStrings(this.strings.language).filterProjectsPlaceholder,
+                  })
+                    .layoutWeight(1)
+                    .backgroundColor(Color.Transparent)
+                    .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink)
+                    .placeholderColor(this.palette.faint)
+                    .padding(0)
+                    .onChange((val: string): void => { this.projectQuery = val; });
+                  if (this.projectQuery.length > 0) {
+                    KettuIcon({ icon: 'close', iconSize: 13, tint: this.palette.ink3 })
+                      .onClick((): void => { this.projectQuery = ''; });
+                  }
+                }
+                .width('100%')
+                .height(36)
+                .padding({ left: 12, right: 10 })
+                .borderRadius(10)
+                .backgroundColor(this.palette.card)
+                .border({ width: 0.5, color: this.palette.line });
+              }
+
               Column() {
-                if (this.projects().length === 0) {
+                if (this.filteredProjects().length === 0) {
                   Text(hostAdminStrings(this.strings.language).hostNoProjects)
                     .fontSize(scaledFont(13.5, this.store.textSizeIndex))
                     .fontColor(this.palette.ink3)
                     .padding(14);
                 } else {
-                  ForEach(this.projects(), (project: Project, idx: number) => {
+                  ForEach(this.filteredProjects(), (project: Project, idx: number) => {
                     Column() {
                       if (idx > 0) {
                         Divider().color(this.palette.lineSubtle).margin({ left: 14 });
@@ -567,11 +743,21 @@ export struct HostViewPage {
                         });
 
                         Column({ space: 2 }) {
-                          Text(project.name)
-                            .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-                            .fontWeight(FontWeight.Medium)
-                            .fontColor(this.palette.ink)
-                            .maxLines(1);
+                          Row({ space: 6 }) {
+                            Text(project.name)
+                              .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+                              .fontWeight(FontWeight.Medium)
+                              .fontColor(this.palette.ink)
+                              .maxLines(1);
+                            if (this.projectSessionCount(project.path) > 0) {
+                              Text(`${this.projectSessionCount(project.path)}`)
+                                .fontSize(scaledFont(11, this.store.textSizeIndex))
+                                .fontColor(this.palette.ink3)
+                                .padding({ left: 6, right: 6, top: 1, bottom: 1 })
+                                .borderRadius(999)
+                                .backgroundColor(this.palette.subtle);
+                            }
+                          }
                           Text(project.path)
                             .fontSize(scaledFont(11.5, this.store.textSizeIndex))
                             .fontFamily(MONO_FONT_FAMILY)
@@ -602,7 +788,33 @@ export struct HostViewPage {
             }
             .width('100%');
 
-            // Manage hub section
+            // On this computer (g11-computers hi-fi IA: Model Providers, SSH Servers, Cloud Sync, Memory, Remote Access)
+            Column({ space: 8 }) {
+              Text(providersThemesStrings(this.strings.language).onThisComputerSection)
+                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                .fontWeight(600)
+                .fontColor(this.palette.ink3)
+                .padding({ left: 4 });
+
+              Column() {
+                this.SubPageRow('plug', providersThemesStrings(this.strings.language).providersTitle, 'providers');
+                Divider().color(this.palette.lineSubtle).margin({ left: 44 });
+                this.SubPageRow('server', providersThemesStrings(this.strings.language).sshTitle, 'ssh');
+                Divider().color(this.palette.lineSubtle).margin({ left: 44 });
+                this.SubPageRow('cloud', providersThemesStrings(this.strings.language).syncTitle, 'sync');
+                Divider().color(this.palette.lineSubtle).margin({ left: 44 });
+                this.ManageRow('brain', hostAdminStrings(this.strings.language).hostManageMemory, 'memory');
+                Divider().color(this.palette.lineSubtle).margin({ left: 44 });
+                this.SubPageRow('shield', providersThemesStrings(this.strings.language).remoteAccessTitle, 'remoteAccess');
+              }
+              .borderRadius(14)
+              .backgroundColor(this.palette.card)
+              .border({ width: 0.5, color: this.palette.line })
+              .width('100%');
+            }
+            .width('100%');
+
+            // Manage hub section (Settings index)
             Column({ space: 8 }) {
               Text(hostAdminStrings(this.strings.language).hostSectionManage)
                 .fontSize(scaledFont(12.5, this.store.textSizeIndex))
@@ -617,23 +829,19 @@ export struct HostViewPage {
                 Divider().color(this.palette.lineSubtle).margin({ left: 44 });
                 this.ManageRow('wrench', hostAdminStrings(this.strings.language).hostManageHarnesses, 'harnesses');
                 Divider().color(this.palette.lineSubtle).margin({ left: 44 });
-                this.ManageRow('brain', hostAdminStrings(this.strings.language).hostManageMemory, 'memory');
-                Divider().color(this.palette.lineSubtle).margin({ left: 44 });
                 this.ManageRow('computer', hostAdminStrings(this.strings.language).hostManageComputerUse, 'computerUse');
                 Divider().color(this.palette.lineSubtle).margin({ left: 44 });
-                this.ManageRow('bug', hostAdminStrings(this.strings.language).hostManageDiagnostics, 'diagnostics');
+                this.ManageRow('bell', hostAdminStrings(this.strings.language).hostManageNotifications, 'notifications');
                 Divider().color(this.palette.lineSubtle).margin({ left: 44 });
                 this.ManageRow('globe', hostAdminStrings(this.strings.language).hostManageSharing, 'sharing');
                 Divider().color(this.palette.lineSubtle).margin({ left: 44 });
-                this.ManageRow('shield', hostAdminStrings(this.strings.language).hostManageRemote, 'remote');
-                Divider().color(this.palette.lineSubtle).margin({ left: 44 });
                 this.ManageRow('relay', hostAdminStrings(this.strings.language).hostManageOwnRelay, 'ownRelay');
-                Divider().color(this.palette.lineSubtle).margin({ left: 44 });
-                this.ManageRow('download', hostAdminStrings(this.strings.language).hostManageUpdates, 'updates', this.updateBadgeText());
                 Divider().color(this.palette.lineSubtle).margin({ left: 44 });
                 this.ManageRow('apps', hostAdminStrings(this.strings.language).hostManagePlugins, 'plugins');
                 Divider().color(this.palette.lineSubtle).margin({ left: 44 });
-                this.ManageRow('bell', hostAdminStrings(this.strings.language).hostManageNotifications, 'notifications');
+                this.ManageRow('download', hostAdminStrings(this.strings.language).hostManageUpdates, 'updates', this.updateBadgeText());
+                Divider().color(this.palette.lineSubtle).margin({ left: 44 });
+                this.ManageRow('bug', hostAdminStrings(this.strings.language).hostManageDiagnostics, 'diagnostics');
                 Divider().color(this.palette.lineSubtle).margin({ left: 44 });
                 this.ManageRow(
                   'lock',
@@ -754,5 +962,6 @@ export struct HostViewPage {
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.desk);
+    }
   }
 }

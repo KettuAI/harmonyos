@@ -219,6 +219,7 @@ export function parseHostSettings(raw: unknown): HostSettings | undefined {
         ? { agent: optStr(lightObj.agent), model: optStr(lightObj.model) }
         : undefined,
       promptSuggestions: optBool(gen.promptSuggestions),
+      sessionTitles: optBool(gen.sessionTitles),
     },
     harness: {
       disabled: strArray(har.disabled),
@@ -266,6 +267,9 @@ export function parseHostSettings(raw: unknown): HostSettings | undefined {
       directAddresses: strArray(rem.directAddresses),
       directPort: Math.round(num(rem.directPort, 0)),
       lan: bool(rem.lan, true),
+      terminal: optBool(rem.terminal),
+      preventSleep: optBool(rem.preventSleep),
+      name: optStr(rem.name),
       discoverable: optBool(rem.discoverable),
       ownRelayEnabled: optBool(rem.ownRelayEnabled),
       ownRelay: optStr(rem.ownRelay) ?? optStr(obj(rem.ownRelay)?.url),
@@ -309,6 +313,7 @@ export function encodeHostSettingsPatch(patch: HostSettingsPatch): WireObject {
     if (patch.general.showAgentInList !== undefined) g.showAgentInList = patch.general.showAgentInList;
     if (patch.general.lightModel !== undefined) g.lightModel = patch.general.lightModel;
     if (patch.general.promptSuggestions !== undefined) g.promptSuggestions = patch.general.promptSuggestions;
+    if (patch.general.sessionTitles !== undefined) g.sessionTitles = patch.general.sessionTitles;
     out.general = g;
   }
   if (patch.proxy !== undefined) {
@@ -349,6 +354,13 @@ export function encodeHostSettingsPatch(patch: HostSettingsPatch): WireObject {
     if (patch.remote.relay !== undefined) r.relay = patch.remote.relay;
     if (patch.remote.direct !== undefined) r.direct = patch.remote.direct;
     if (patch.remote.lan !== undefined) r.lan = patch.remote.lan;
+    if (patch.remote.terminal !== undefined) r.terminal = patch.remote.terminal;
+    if (patch.remote.preventSleep !== undefined) r.preventSleep = patch.remote.preventSleep;
+    if (patch.remote.discoverable !== undefined) r.discoverable = patch.remote.discoverable;
+    if (patch.remote.ownRelayEnabled !== undefined) r.ownRelayEnabled = patch.remote.ownRelayEnabled;
+    if (patch.remote.directPort !== undefined) r.directPort = patch.remote.directPort;
+    if (patch.remote.directAddresses !== undefined) r.directAddresses = patch.remote.directAddresses;
+    if (patch.remote.name !== undefined) r.name = patch.remote.name;
     if (patch.remote.allowUserForwards !== undefined) r.allowUserForwards = patch.remote.allowUserForwards;
     if (patch.remote.allowLanForwards !== undefined) r.allowLanForwards = patch.remote.allowLanForwards;
     if (patch.remote.inboxRequireConfirm !== undefined) r.inbox = { requireConfirm: patch.remote.inboxRequireConfirm };

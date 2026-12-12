@@ -58,10 +58,52 @@ export interface HostSyncOnlinePeer {
   platform: string;
 }
 
+export interface HostSyncDomainInfo {
+  key: string;
+  enabled: boolean;
+  core: boolean;
+  count?: number;
+  bytes?: number;
+  lastSyncedAt?: number;
+}
+
+export interface HostSyncPendingApproval {
+  id: string;
+  domain: string;
+  kind: string;
+  name: string;
+  summary?: string;
+  command?: string;
+  args?: string[];
+  sourceDevice?: string;
+  updatedAt?: number;
+}
+
+export interface HostSyncConflict {
+  id: string;
+  domain: string;
+  path: string;
+  localUpdatedAt?: number;
+  remoteUpdatedAt?: number;
+  summary?: string;
+}
+
+export interface HostSyncKeyHandoffRequest {
+  id: string;
+  fromDeviceId: string;
+  fromDeviceName: string;
+  fromPlatform?: string;
+  sasCode: string;
+  requestedAt: number;
+  expiresAt?: number;
+  status?: string;
+}
+
 export interface HostConfigSyncState {
   status: string;
   enabled: boolean;
   hasKey: boolean;
+  keyInitialized?: boolean;
   keyFingerprint?: string;
   backend: string;
   domains: string[];
@@ -74,6 +116,61 @@ export interface HostConfigSyncState {
   error?: string;
   backends: HostSyncBackendOption[];
   onlinePeers: HostSyncOnlinePeer[];
+  vaultGeneration?: number;
+  objectCount?: number;
+  syncedDomainCount?: number;
+  relayPushEnabled?: boolean;
+  plan?: string;
+  cloudOff?: boolean;
+  coreDomains?: HostSyncDomainInfo[];
+  optionalDomains?: HostSyncDomainInfo[];
+  pendingApprovals?: HostSyncPendingApproval[];
+  conflicts?: HostSyncConflict[];
+  handoff?: HostSyncKeyHandoffRequest;
+}
+
+export const SYNC_CORE_DOMAIN_KEYS: string[] = [
+  'settings',
+  'agents',
+  'providers',
+  'mcp',
+  'workflows',
+  'skills',
+  'roles',
+  'themes',
+  'bots',
+  'memory',
+];
+
+export const SYNC_OPTIONAL_DOMAIN_KEYS: string[] = [
+  'sshVault',
+  'secrets',
+  'sessions',
+];
+
+export function syncPendingApprovals(state: HostConfigSyncState): HostSyncPendingApproval[] {
+  return state.pendingApprovals !== undefined ? state.pendingApprovals : [];
+}
+
+export function syncActiveHandoff(state: HostConfigSyncState): HostSyncKeyHandoffRequest | undefined {
+  const h = state.handoff;
+  if (h === undefined) return undefined;
+  if (h.status === 'approved' || h.status === 'rejected' || h.status === 'expired') return undefined;
+  return h;
+}
+
+export function syncPendingAttentionCount(state: HostConfigSyncState): number {
+  const approvals = syncPendingApprovals(state).length;
+  const conflicts = state.conflicts !== undefined ? state.conflicts.length : 0;
+  const handoff = syncActiveHandoff(state) !== undefined ? 1 : 0;
+  return approvals + conflicts + handoff;
+}
+
+export function syncFullCommandLine(item: HostSyncPendingApproval): string {
+  const cmd = item.command !== undefined ? item.command.trim() : '';
+  const args = item.args !== undefined ? item.args : [];
+  if (cmd.length === 0) return item.summary ?? item.name;
+  return args.length > 0 ? `${cmd} ${args.join(' ')}` : cmd;
 }
 
 export interface RawFileRead {

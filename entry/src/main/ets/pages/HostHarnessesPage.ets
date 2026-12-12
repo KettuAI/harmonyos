@@ -2,13 +2,14 @@
 // - Host shell / Node / npm / git environment info + Reload shell PATH
 // - Per-harness CLI & package versions, Install / Reinstall / Update CLI / Update Package / Task Log
 
-import type { HostEnvironmentInfo, RichAgentStatus } from '@kettu/kit';
+import type { AgentInstallMethod, HostEnvironmentInfo, RichAgentStatus } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { hostAdminStrings } from '../theme/HostAdminStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { HarnessLogSheet } from '../components/AgentKeySheet';
+import { HostIcon } from '../components/HostIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { showAppToast } from '../components/ToastOverlay';
 import { TurnDots } from '../components/TurnDots';
@@ -78,6 +79,13 @@ export struct HostHarnessesPage {
         onCancelTask: (): void => {
           void this.store.cancelHostAgentTask(this.hostId, this.logAgentId);
         },
+        onRetry: (): void => {
+          const ag = this.logAgent();
+          if (ag !== undefined) {
+            if (!ag.available) void this.store.installHostAgentMethod(this.hostId, ag.id);
+            else void this.store.updateHostAgent(this.hostId, ag.id);
+          }
+        },
         onClose: (): void => { this.logAgentId = ''; },
       });
     }
@@ -98,6 +106,14 @@ export struct HostHarnessesPage {
         Column({ space: 16 }) {
           // Host Environment Card
           Column({ space: 10 }) {
+            if (this.store.hostById(this.hostId) !== undefined) {
+              Row({ space: 6 }) {
+                HostIcon({ platform: this.store.hostById(this.hostId)!.platform, iconSize: 14, tint: this.palette.ink3 });
+                Text(this.store.hostById(this.hostId)!.name)
+                  .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                  .fontColor(this.palette.ink3);
+              }.width('100%');
+            }
             Row() {
               Text(hostAdminStrings(this.strings.language).agentEnvironmentTitle)
                 .fontSize(scaledFont(13.5, this.store.textSizeIndex)).fontWeight(600).fontColor(this.palette.ink);
@@ -133,6 +149,22 @@ export struct HostHarnessesPage {
           // Harnesses list
           ForEach(this.agents(), (agent: RichAgentStatus) => {
             Column({ space: 8 }) {
+              if (!agent.available && agent.installMethods.length > 1) {
+                Flex({ wrap: FlexWrap.Wrap }) {
+                  ForEach(agent.installMethods, (method: AgentInstallMethod) => {
+                    Button(method.label)
+                      .height(28).padding({ left: 10, right: 10 }).borderRadius(12)
+                      .margin({ right: 6, bottom: 4 })
+                      .fontSize(scaledFont(12, this.store.textSizeIndex))
+                      .fontColor(method.recommended === true ? this.palette.control : this.palette.ink2)
+                      .backgroundColor(method.recommended === true ? this.palette.controlTint : this.palette.subtle)
+                      .onClick((): void => {
+                        void this.store.installHostAgentMethod(this.hostId, agent.id, method.id);
+                      });
+                  }, (method: AgentInstallMethod): string => method.id);
+                }.width('100%');
+              }
+
               Row({ space: 8 }) {
                 Column({ space: 2 }) {
                   Text(agent.name).fontSize(scaledFont(15, this.store.textSizeIndex)).fontWeight(600).fontColor(this.palette.ink);
@@ -149,6 +181,22 @@ export struct HostHarnessesPage {
                   TurnDots({ phase: 'chase', color: this.palette.control, dotGridSize: 16 });
                 }
               }.width('100%');
+
+              if (!agent.available && agent.installMethods.length > 1) {
+                Flex({ wrap: FlexWrap.Wrap }) {
+                  ForEach(agent.installMethods, (method: AgentInstallMethod) => {
+                    Button(method.label)
+                      .height(28).padding({ left: 10, right: 10 }).borderRadius(12)
+                      .margin({ right: 6, bottom: 4 })
+                      .fontSize(scaledFont(12, this.store.textSizeIndex))
+                      .fontColor(method.recommended === true ? this.palette.control : this.palette.ink2)
+                      .backgroundColor(method.recommended === true ? this.palette.controlTint : this.palette.subtle)
+                      .onClick((): void => {
+                        void this.store.installHostAgentMethod(this.hostId, agent.id, method.id);
+                      });
+                  }, (method: AgentInstallMethod): string => method.id);
+                }.width('100%');
+              }
 
               Row({ space: 8 }) {
                 if (!agent.available) {

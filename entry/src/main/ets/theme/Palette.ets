@@ -7,6 +7,14 @@
 // - Red: failures & destructive actions
 // - Violet: Auto permission mode
 
+import type { CatalogTheme, InstalledTheme, ThemeColorRGBA } from '@kettu/kit';
+import {
+  KETTU_THEME_BUILTIN_ID,
+  resolveThemeColorToken,
+  rgbaToArkHex,
+  rgbaWithAlphaToArkHex,
+} from '@kettu/kit';
+
 export interface ThemePalette {
   // Grounds
   app: string;
@@ -288,6 +296,242 @@ export const DARK_PALETTE: ThemePalette = {
   usageRed: '#E5605A',
 };
 
+export interface PaletteThemeOverrides {
+  themeId: string;
+  themeName: string;
+  light: Record<string, string>;
+  dark: Record<string, string>;
+}
+
+export interface ThemePreviewColors {
+  app: string;
+  card: string;
+  ink: string;
+  ink2: string;
+  accent: string;
+  fox: string;
+  line: string;
+}
+
+let activeThemeOverrides: PaletteThemeOverrides | null = null;
+let cachedLightPalette: ThemePalette | null = null;
+let cachedDarkPalette: ThemePalette | null = null;
+
+export function applyPaletteThemeOverrides(overrides: PaletteThemeOverrides | null): void {
+  activeThemeOverrides = overrides;
+  cachedLightPalette = null;
+  cachedDarkPalette = null;
+}
+
+export function clearPaletteThemeOverrides(): void {
+  applyPaletteThemeOverrides(null);
+}
+
+export function hasActivePaletteOverrides(): boolean {
+  return activeThemeOverrides !== null && activeThemeOverrides.themeId !== KETTU_THEME_BUILTIN_ID;
+}
+
+export function activePaletteThemeId(): string {
+  return activeThemeOverrides !== null ? activeThemeOverrides.themeId : KETTU_THEME_BUILTIN_ID;
+}
+
+export function activePaletteThemeName(): string {
+  return activeThemeOverrides !== null ? activeThemeOverrides.themeName : 'Kettu';
+}
+
+function tokHex(tokens: Record<string, string>, key: string, fallback: string): string {
+  const c = resolveThemeColorToken(tokens, key);
+  return c !== undefined ? rgbaToArkHex(c) : fallback;
+}
+
+function tokAlphaHex(
+  tokens: Record<string, string>,
+  key: string,
+  alpha: number,
+  fallback: string,
+): string {
+  const c: ThemeColorRGBA | undefined = resolveThemeColorToken(tokens, key);
+  return c !== undefined ? rgbaWithAlphaToArkHex(c, alpha) : fallback;
+}
+
+function buildOverriddenPalette(base: ThemePalette, tokens: Record<string, string>, dark: boolean): ThemePalette {
+  const app = tokHex(tokens, 'bg-app', base.app);
+  const desk = tokHex(tokens, 'bg-desk', tokHex(tokens, 'bg-app', base.desk));
+  const card = tokHex(tokens, 'bg-surface', base.card);
+  const subtle = tokHex(tokens, 'bg-subtle', base.subtle);
+  const raised = tokHex(tokens, 'bg-raised', card !== base.card ? card : base.raised);
+  const ink = tokHex(tokens, 'text-primary', base.ink);
+  const ink2 = tokHex(tokens, 'text-secondary', base.ink2);
+  const ink3 = tokHex(tokens, 'text-muted', base.ink3);
+  const line = tokHex(tokens, 'border-default', base.line);
+  const lineSubtle = tokHex(tokens, 'border-subtle', tokAlphaHex(tokens, 'border-default', 0.65, base.lineSubtle));
+  const lineStrong = tokHex(tokens, 'border-strong', tokAlphaHex(tokens, 'border-default', 1.35, base.lineStrong));
+  const control = tokHex(tokens, 'control-on', base.control);
+  const switchOn = tokHex(tokens, 'switch-on', control !== base.control ? control : base.switchOn);
+  const track = tokHex(tokens, 'track', base.track);
+  const fox = tokHex(tokens, 'attention', base.fox);
+  const success = tokHex(tokens, 'success', base.success);
+  const warning = tokHex(tokens, 'warning', base.warning);
+  const danger = tokHex(tokens, 'danger', base.danger);
+  const violet = tokHex(tokens, 'violet', base.violet);
+  const added = tokHex(tokens, 'code-success', base.added);
+  const removed = tokHex(tokens, 'code-danger', base.removed);
+  const codeInline = tokHex(tokens, 'code-inline', base.codeInline);
+  const onFill = tokHex(tokens, 'primary-foreground', base.onFill);
+
+  const tintAlpha = dark ? 0.18 : 0.12;
+  const strongTintAlpha = dark ? 0.24 : 0.15;
+
+  return {
+    app,
+    desk,
+    card,
+    subtle,
+    raised,
+    hover: tokHex(tokens, 'bg-hover', base.hover),
+    selected: tokHex(tokens, 'bg-selected', base.selected),
+    codeBlock: tokHex(tokens, 'bg-code', subtle),
+    planPaper: tokHex(tokens, 'bg-plan', card),
+    tray: tokHex(tokens, 'bg-tray', subtle),
+    composerCard: card,
+    scrim: base.scrim,
+
+    ink,
+    ink2,
+    ink3,
+    faint: tokAlphaHex(tokens, 'text-muted', 0.78, base.faint),
+    disabled: tokAlphaHex(tokens, 'text-muted', 0.52, base.disabled),
+    iconInk: ink2,
+    prose: tokAlphaHex(tokens, 'text-primary', 0.88, base.prose),
+    threadInk: tokAlphaHex(tokens, 'text-primary', 0.92, base.threadInk),
+    threadText: tokAlphaHex(tokens, 'text-primary', 0.76, base.threadText),
+    threadMuted: tokAlphaHex(tokens, 'text-secondary', 0.85, base.threadMuted),
+    threadFaint: tokAlphaHex(tokens, 'text-muted', 0.8, base.threadFaint),
+    threadRail: tokAlphaHex(tokens, 'control-on', 0.65, base.threadRail),
+    line,
+    lineSubtle,
+    lineStrong,
+    folder: base.folder,
+    projectIconRed: base.projectIconRed,
+    projectIconOrange: base.projectIconOrange,
+    projectIconYellow: base.projectIconYellow,
+    projectIconGreen: base.projectIconGreen,
+    projectIconBlue: base.projectIconBlue,
+    projectIconPurple: base.projectIconPurple,
+    projectIconPink: base.projectIconPink,
+    projectIconSlate: base.projectIconSlate,
+    searchMark: base.searchMark,
+
+    inkFill: ink !== base.ink ? ink : base.inkFill,
+    onFill,
+    toast: dark ? raised : ink,
+    toastInk: dark ? ink : card,
+
+    control,
+    controlTint: tokAlphaHex(tokens, 'control-on', tintAlpha, base.controlTint),
+    primaryBg: tokAlphaHex(tokens, 'control-on', strongTintAlpha, base.primaryBg),
+    primaryInk: control !== base.control ? control : base.primaryInk,
+    switchOn,
+    track,
+
+    fox,
+    att: fox,
+    attDot: fox,
+    attTint: tokAlphaHex(tokens, 'attention', tintAlpha, base.attTint),
+    attRing: tokAlphaHex(tokens, 'attention', 0.32, base.attRing),
+
+    success,
+    ok: success,
+    successTint: tokAlphaHex(tokens, 'success', tintAlpha, base.successTint),
+    successEdge: tokAlphaHex(tokens, 'success', 0.25, base.successEdge),
+    online: success !== base.success ? success : base.online,
+    warning,
+    warningTint: tokAlphaHex(tokens, 'warning', tintAlpha, base.warningTint),
+    danger,
+    dangerStrong: danger,
+    dangerTint: tokAlphaHex(tokens, 'danger', tintAlpha, base.dangerTint),
+    dangerBorder: tokAlphaHex(tokens, 'danger', 0.28, base.dangerBorder),
+    violet,
+    violetTint: tokAlphaHex(tokens, 'violet', tintAlpha, base.violetTint),
+    info: ink2,
+    infoTint: subtle,
+
+    codeInlineBg: tokAlphaHex(tokens, 'code-inline', 0.14, base.codeInlineBg),
+    codeInline,
+    added,
+    removed,
+    diffAdd: tokAlphaHex(tokens, 'code-success', 0.14, base.diffAdd),
+    diffDel: tokAlphaHex(tokens, 'code-danger', 0.14, base.diffDel),
+
+    limitOk: control !== base.control ? control : base.limitOk,
+    limitWarn: warning !== base.warning ? warning : base.limitWarn,
+    limitBad: danger !== base.danger ? danger : base.limitBad,
+    ringTrack: line,
+    usageGreen: success !== base.success ? success : base.usageGreen,
+    usageBlue: control !== base.control ? control : base.usageBlue,
+    usageOrange: fox !== base.fox ? fox : base.usageOrange,
+    usageRed: danger !== base.danger ? danger : base.usageRed,
+  };
+}
+
 export function resolvePalette(dark: boolean): ThemePalette {
-  return dark ? DARK_PALETTE : LIGHT_PALETTE;
+  if (activeThemeOverrides === null) {
+    return dark ? DARK_PALETTE : LIGHT_PALETTE;
+  }
+  if (dark) {
+    if (cachedDarkPalette === null) {
+      cachedDarkPalette = buildOverriddenPalette(DARK_PALETTE, activeThemeOverrides.dark, true);
+    }
+    return cachedDarkPalette;
+  }
+  if (cachedLightPalette === null) {
+    cachedLightPalette = buildOverriddenPalette(LIGHT_PALETTE, activeThemeOverrides.light, false);
+  }
+  return cachedLightPalette;
+}
+
+export function kettuThemePreview(dark: boolean): ThemePreviewColors {
+  const base = dark ? DARK_PALETTE : LIGHT_PALETTE;
+  return {
+    app: base.desk,
+    card: base.card,
+    ink: base.ink,
+    ink2: base.ink2,
+    accent: base.control,
+    fox: base.fox,
+    line: base.line,
+  };
+}
+
+export function resolveThemePreviewColors(
+  tokens: Record<string, string>,
+  dark: boolean,
+): ThemePreviewColors {
+  const base = dark ? DARK_PALETTE : LIGHT_PALETTE;
+  return {
+    app: tokHex(tokens, 'bg-app', base.desk),
+    card: tokHex(tokens, 'bg-surface', base.card),
+    ink: tokHex(tokens, 'text-primary', base.ink),
+    ink2: tokHex(tokens, 'text-secondary', base.ink2),
+    accent: tokHex(tokens, 'control-on', base.control),
+    fox: tokHex(tokens, 'attention', base.fox),
+    line: tokHex(tokens, 'border-default', base.line),
+  };
+}
+
+export function resolveInstalledThemePreview(
+  theme: InstalledTheme,
+  dark: boolean,
+): ThemePreviewColors {
+  if (theme.builtin || theme.id === KETTU_THEME_BUILTIN_ID) {
+    return kettuThemePreview(dark);
+  }
+  return resolveThemePreviewColors(dark ? theme.theme.dark : theme.theme.light, dark);
+}
+
+export function resolveCatalogThemePreview(
+  theme: CatalogTheme,
+  dark: boolean,
+): ThemePreviewColors {
+  return resolveThemePreviewColors(dark ? theme.dark : theme.light, dark);
 }

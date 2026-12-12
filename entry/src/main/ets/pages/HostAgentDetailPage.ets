@@ -18,6 +18,7 @@ import type {
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
+import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
 import type { KettuStrings } from '../theme/Strings';
 import { hostAdminStrings } from '../theme/HostAdminStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
@@ -250,6 +251,13 @@ export struct HostAgentDetailPage {
         onCancelTask: (): void => {
           void this.store.cancelHostAgentTask(this.hostId, this.agentId);
         },
+        onRetry: (): void => {
+          const ag = this.agent();
+          if (ag !== undefined) {
+            if (!ag.available) void this.store.installHostAgentMethod(this.hostId, ag.id);
+            else void this.store.updateHostAgent(this.hostId, ag.id);
+          }
+        },
         onClose: (): void => { this.showLogSheet = false; },
       });
     }
@@ -283,6 +291,21 @@ export struct HostAgentDetailPage {
             .width('100%')
             .alignItems(HorizontalAlign.Start);
           } else {
+            // Expired sign-in warning banner
+            if (this.agent()!.account?.needsLogin === true) {
+              Row({ space: 8 }) {
+                KettuIcon({ icon: 'alert', iconSize: 16, tint: this.palette.warning });
+                Text(providersThemesStrings(this.strings.language).agentExpiredBanner)
+                  .fontSize(scaledFont(13, this.store.textSizeIndex))
+                  .fontColor(this.palette.ink)
+                  .layoutWeight(1);
+              }
+              .padding(12)
+              .borderRadius(12)
+              .backgroundColor(this.palette.warningTint)
+              .width('100%');
+            }
+
             // Enable + Color + Name + Binary + Defaults
             Column({ space: 12 }) {
               Row() {
@@ -325,7 +348,7 @@ export struct HostAgentDetailPage {
                     : hostAdminStrings(this.strings.language).save)
                     .height(40).padding({ left: 14, right: 14 }).borderRadius(10)
                     .fontSize(scaledFont(13.5, this.store.textSizeIndex)).fontWeight(600)
-                    .fontColor(this.canSaveName() ? this.palette.primaryInk : this.palette.ink3)
+                    .fontColor(this.canSaveName() ? '#FFFFFF' : this.palette.ink3)
                     .backgroundColor(this.canSaveName() ? this.palette.control : this.palette.subtle)
                     .enabled(this.canSaveName())
                     .onClick((): void => { void this.submitRename(); });
@@ -367,25 +390,40 @@ export struct HostAgentDetailPage {
                   .onChange((v: string): void => { this.binaryDraft = v; });
               }.alignItems(HorizontalAlign.Start).width('100%');
 
-              Row({ space: 8 }) {
-                Column({ space: 4 }) {
-                  Text(hostAdminStrings(this.strings.language).agentDefaultMode)
-                    .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
-                  TextInput({ text: this.defaultModeDraft, placeholder: 'default' })
-                    .height(38).borderRadius(10).backgroundColor(this.palette.subtle)
-                    .fontSize(scaledFont(13.5, this.store.textSizeIndex)).fontColor(this.palette.ink)
-                    .onChange((v: string): void => { this.defaultModeDraft = v; });
-                }.alignItems(HorizontalAlign.Start).layoutWeight(1);
+              Column({ space: 6 }) {
+                Text(providersThemesStrings(this.strings.language).agentModePickerLabel)
+                  .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
+                Flex({ wrap: FlexWrap.Wrap }) {
+                  ForEach(['default', 'plan', 'auto', 'full'], (modeOpt: string) => {
+                    Button(modeOpt === 'default'
+                      ? (this.strings.language === 'zh-CN' ? '默认' : 'Default')
+                      : modeOpt === 'plan'
+                        ? (this.strings.language === 'zh-CN' ? '计划' : 'Plan')
+                        : modeOpt === 'auto'
+                          ? (this.strings.language === 'zh-CN' ? '自动' : 'Auto')
+                          : (this.strings.language === 'zh-CN' ? '完全权限' : 'Full'))
+                      .height(30).padding({ left: 12, right: 12 }).borderRadius(15)
+                      .margin({ right: 6, bottom: 6 })
+                      .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                      .fontColor((this.defaultModeDraft || 'default') === modeOpt ? '#FFFFFF' : this.palette.ink2)
+                      .backgroundColor((this.defaultModeDraft || 'default') === modeOpt
+                        ? (modeOpt === 'auto' ? this.palette.violet : this.palette.control)
+                        : this.palette.subtle)
+                      .onClick((): void => {
+                        this.defaultModeDraft = modeOpt === 'default' ? '' : modeOpt;
+                      });
+                  }, (modeOpt: string): string => modeOpt);
+                }.width('100%');
+              }.alignItems(HorizontalAlign.Start).width('100%');
 
-                Column({ space: 4 }) {
-                  Text(hostAdminStrings(this.strings.language).agentDefaultModel)
-                    .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
-                  TextInput({ text: this.defaultModelDraft, placeholder: 'auto' })
-                    .height(38).borderRadius(10).backgroundColor(this.palette.subtle)
-                    .fontSize(scaledFont(13.5, this.store.textSizeIndex)).fontColor(this.palette.ink)
-                    .onChange((v: string): void => { this.defaultModelDraft = v; });
-                }.alignItems(HorizontalAlign.Start).layoutWeight(1);
-              }.width('100%');
+              Column({ space: 4 }) {
+                Text(hostAdminStrings(this.strings.language).agentDefaultModel)
+                  .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
+                TextInput({ text: this.defaultModelDraft, placeholder: 'auto' })
+                  .height(38).borderRadius(10).backgroundColor(this.palette.subtle)
+                  .fontSize(scaledFont(13.5, this.store.textSizeIndex)).fontColor(this.palette.ink)
+                  .onChange((v: string): void => { this.defaultModelDraft = v; });
+              }.alignItems(HorizontalAlign.Start).width('100%');
 
               Button(this.busy ? hostAdminStrings(this.strings.language).loading : hostAdminStrings(this.strings.language).save)
                 .width('100%').height(40).borderRadius(12)
