@@ -1,17 +1,21 @@
-// Shared top navigation bar across all 4 tab roots (Sessions, Bots, Artifacts, Usage),
+// Shared top navigation bar across all 4 tab roots (Sessions, Artifacts, Routines, Usage),
 // ported 1:1 from Kettu for iOS TabTopBar.swift: Account Avatar, ComputerScopeCapsule,
 // tab-specific Liquid Glass round action buttons, and scroll-reactive blur transition.
+// Also supports optional tablet/foldable sidebar toggle & inline New Session button for AdaptiveShellLayout.
 
 import { resolveOverviewBadge } from '@kettu/kit';
 import type { OverviewBadgeState } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
-import { scaledFont } from '../theme/Typography';
+import { systemTabletStrings } from '../theme/SystemTabletStrings';
 import { AccountAvatar } from './AccountParts';
 import { ComputerScopeCapsule } from './ComputerPicker';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+
+/** Canonical height of TabTopBar excluding any external top safe-area inset. */
+export const TAB_TOP_BAR_HEIGHT_VP: number = 54;
 
 @Component
 export struct TabTopBar {
@@ -23,11 +27,16 @@ export struct TabTopBar {
   @Prop overviewCount: number = 0;
   @Prop overviewReadyCount: number = 0;
   @Prop usageBusy: boolean = false;
+  /** Caller passes 0 when root container already pads status bar topInset (single-applied contract). */
   @Prop topInset: number = 0;
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
   @Prop isDark: boolean = false;
+  /** Compact density for 320 vp tablet sidebar header (g14-tablet). */
+  @Prop compact: boolean = false;
+  @Prop showSidebarToggle: boolean = false;
+  @Prop showNewSessionButton: boolean = false;
   onOpenSettings: () => void = () => {};
   onOpenComputerSheet: () => void = () => {};
   onPickHost: (hostId: string | null) => void = () => {};
@@ -38,6 +47,12 @@ export struct TabTopBar {
   onNewBot: () => void = () => {};
   onNewRoutine: () => void = () => {};
   onRefreshUsage: () => void = () => {};
+  onToggleSidebar: () => void = () => {};
+  onNewSession: () => void = () => {};
+
+  private buttonSize(): number {
+    return this.compact ? 32 : 36;
+  }
 
   private glassBorder(): string {
     return this.isDark ? '#30FFFFFF' : this.palette.line;
@@ -58,12 +73,15 @@ export struct TabTopBar {
     badgeWaiting: boolean,
     onTap: () => void,
     busy: boolean = false,
+    accessibilityLabel: string = '',
   ) {
     Stack({ alignContent: Alignment.Center }) {
+      // Inner blurred circle uses clip(true) without backgroundColor per docs/architecture.md#liquid-glass-material.
       Column()
-        .width(36)
-        .height(36)
-        .borderRadius(18)
+        .width(this.buttonSize())
+        .height(this.buttonSize())
+        .borderRadius(this.buttonSize() / 2)
+        .clip(true)
         .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
           policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
           colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
@@ -78,7 +96,7 @@ export struct TabTopBar {
           reduceMotion: this.store.reduceMotion,
         });
       } else {
-        KettuIcon({ icon, iconSize: 17, tint: this.palette.ink2 });
+        KettuIcon({ icon, iconSize: this.compact ? 16 : 17, tint: this.palette.ink2 });
       }
 
       if (badgeLabel.length > 0 && badgeWaiting) {
@@ -92,7 +110,7 @@ export struct TabTopBar {
           .textAlign(TextAlign.Center)
           .borderRadius(999)
           .backgroundColor(this.palette.attDot)
-          .position({ x: 22, y: -2 });
+          .position({ x: this.buttonSize() - 14, y: -2 });
       } else if (badgeLabel.length > 0) {
         Text(badgeLabel)
           .fontSize(10)
@@ -105,39 +123,52 @@ export struct TabTopBar {
           .borderRadius(999)
           .backgroundColor(this.isDark ? this.palette.raised : this.palette.subtle)
           .border({ width: 0.5, color: this.palette.lineStrong })
-          .position({ x: 22, y: -2 });
+          .position({ x: this.buttonSize() - 14, y: -2 });
       }
     }
-    .width(36)
-    .height(36)
-    .borderRadius(18)
+    .width(this.buttonSize())
+    .height(this.buttonSize())
+    .borderRadius(this.buttonSize() / 2)
     .clip(false)
     .border({ width: 0.5, color: this.glassBorder() })
     .shadow(this.glassShadow())
+    .accessibilityText(accessibilityLabel)
     .onClick((): void => onTap());
   }
 
   build() {
-    Row({ space: 9 }) {
+    Row({ space: this.compact ? 7 : 9 }) {
+      if (this.showSidebarToggle) {
+        this.RoundGlassButton(
+          'menu',
+          '',
+          false,
+          (): void => this.onToggleSidebar(),
+          false,
+          systemTabletStrings(this.lang).shellToggleSidebar,
+        );
+      }
+
       // Account Avatar circle
       Stack({ alignContent: Alignment.Center }) {
         if (this.accountInitial.length > 0 || this.accountAvatarUrl.length > 0) {
           AccountAvatar({
             name: this.accountInitial,
             url: this.accountAvatarUrl,
-            avatarSize: 36,
+            avatarSize: this.buttonSize(),
           });
         } else {
-          KettuIcon({ icon: 'user', iconSize: 17, tint: this.palette.ink2 });
+          KettuIcon({ icon: 'user', iconSize: this.compact ? 16 : 17, tint: this.palette.ink2 });
         }
       }
-      .width(36)
-      .height(36)
-      .borderRadius(18)
+      .width(this.buttonSize())
+      .height(this.buttonSize())
+      .borderRadius(this.buttonSize() / 2)
       .clip(true)
       .backgroundColor(this.palette.subtle)
       .border({ width: 0.5, color: this.glassBorder() })
       .shadow(this.glassShadow())
+      .accessibilityText(systemTabletStrings(this.lang).shellYou)
       .onClick((): void => this.onOpenSettings());
 
       // Computer Scope Capsule beside Account avatar
@@ -162,24 +193,72 @@ export struct TabTopBar {
           this.overviewBadge().label,
           this.overviewBadge().kind === 'waiting',
           (): void => this.onOpenOverview(),
+          false,
+          systemTabletStrings(this.lang).shellOverview,
         );
-        this.RoundGlassButton('search', '', false, (): void => this.onOpenSearch());
+        this.RoundGlassButton(
+          'search',
+          '',
+          false,
+          (): void => this.onOpenSearch(),
+          false,
+          systemTabletStrings(this.lang).shellSearch,
+        );
       } else if (this.currentTab === 1) {
-        this.RoundGlassButton('search', '', false, (): void => this.onOpenSearch());
+        this.RoundGlassButton(
+          'search',
+          '',
+          false,
+          (): void => this.onOpenSearch(),
+          false,
+          systemTabletStrings(this.lang).shellSearch,
+        );
       } else if (this.currentTab === 2) {
-        this.RoundGlassButton('plus', '', false, (): void => this.onNewRoutine());
-        this.RoundGlassButton('search', '', false, (): void => this.onOpenSearch());
+        this.RoundGlassButton(
+          'plus',
+          '',
+          false,
+          (): void => this.onNewRoutine(),
+          false,
+          systemTabletStrings(this.lang).shellNewSession,
+        );
+        this.RoundGlassButton(
+          'search',
+          '',
+          false,
+          (): void => this.onOpenSearch(),
+          false,
+          systemTabletStrings(this.lang).shellSearch,
+        );
       } else {
         this.RoundGlassButton('refresh', '', false, (): void => this.onRefreshUsage(), this.usageBusy);
-        this.RoundGlassButton('search', '', false, (): void => this.onOpenSearch());
+        this.RoundGlassButton(
+          'search',
+          '',
+          false,
+          (): void => this.onOpenSearch(),
+          false,
+          systemTabletStrings(this.lang).shellSearch,
+        );
+      }
+
+      if (this.showNewSessionButton) {
+        this.RoundGlassButton(
+          'plus',
+          '',
+          false,
+          (): void => this.onNewSession(),
+          false,
+          systemTabletStrings(this.lang).shellNewSession,
+        );
       }
     }
     .width('100%')
     .padding({
-      left: 16,
-      right: 16,
-      top: this.topInset + 8,
-      bottom: 10,
+      left: this.compact ? 12 : 16,
+      right: this.compact ? 12 : 16,
+      top: Math.max(0, this.topInset) + (this.compact ? 6 : 8),
+      bottom: this.compact ? 8 : 10,
     })
     .alignItems(VerticalAlign.Center)
     .backgroundBlurStyle(this.scrolled ? BlurStyle.COMPONENT_ULTRA_THICK : BlurStyle.NONE, {
