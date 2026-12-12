@@ -126,7 +126,7 @@ export struct SwarmLiveDock {
 
         Column({ space: 2 }) {
           Row({ space: 6 }) {
-            Text(`${this.copy().swarmDockPrefix} · ${this.badge()!.title || this.copy().swarmTitle}`)
+            Text(this.copy().swarmDockPrefix.replace('{title}', this.badge()!.title || this.copy().swarmTitle))
               .fontSize(13)
               .fontWeight(600)
               .fontColor(this.palette.ink)

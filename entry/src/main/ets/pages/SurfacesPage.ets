@@ -709,11 +709,11 @@ export struct SurfacesPage {
         .width('100%')
         .backgroundColor(this.palette.desk);
       }
+      Column().width(0).height(0).bindSheet($$this.addSheetOpen, this.AddSurfaceSheet, { height: SheetSize.MEDIUM, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.renameSheetOpen, this.RenameSheet, { height: SheetSize.FIT_CONTENT, showClose: false });
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(this.palette.app)
-    .bindSheet($$this.addSheetOpen, this.AddSurfaceSheet, { height: SheetSize.MEDIUM, showClose: false })
-    .bindSheet($$this.renameSheetOpen, this.RenameSheet, { height: SheetSize.FIT_CONTENT, showClose: false });
+    .backgroundColor(this.palette.app);
   }
 }

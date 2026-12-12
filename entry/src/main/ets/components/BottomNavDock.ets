@@ -69,23 +69,23 @@ export function computeDockBottomOffset(
 
 /**
  * Safe `barBottomMargin` for `HdsTabs.barFloatingStyle` in `Index.ets` (fixes harmonyos#121).
- * `HdsTabs` already avoids `TYPE_NAVIGATION_INDICATOR` internally, so passing `bottomInset + 12`
- * doubled the indicator height. Return 4 vp when a bottom avoid area exists (or 12 vp on zero-inset
- * displays) so the floating HDS tab bar rests directly above the gesture indicator.
+ * On edge-to-edge full-screen windows (`setWindowLayoutFullScreen(true)`), `HdsTabs` positions
+ * the floating bar relative to the bottom of the `HdsTabs` viewport and requires a `vp` length.
+ * Returning `computeDockBottomOffset(...) - 4` (clamped >= 16 vp on gesture phones -> ~20 vp,
+ * or `systemBottomInset + 10` on 3-button nav) keeps the floating Liquid Glass dock cleanly
+ * above the gesture indicator pill without floating too high or colliding with it.
  */
 export function computeHdsTabBarBottomMargin(
   bottomInset: number,
   systemBottomInset: number = 0,
+  navIndicatorInset: number = 0,
 ): number {
   const safeSys = Number.isFinite(systemBottomInset) && systemBottomInset > 0 ? systemBottomInset : 0;
-  const safeBottom = Number.isFinite(bottomInset) && bottomInset > 0 ? bottomInset : 0;
   if (safeSys > 0) {
-    return 8;
+    return Math.round(safeSys + 10);
   }
-  if (safeBottom > 0) {
-    return 4;
-  }
-  return 12;
+  const offset = computeDockBottomOffset(bottomInset, systemBottomInset, navIndicatorInset);
+  return Math.max(16, offset - 4);
 }
 
 /** Bottom margin for the floating `RequestBar` positioned directly above the bottom dock. */
@@ -94,7 +94,7 @@ export function computeRequestBarBottomOffset(
   systemBottomInset: number = 0,
   navIndicatorInset: number = 0,
 ): number {
-  return BOTTOM_DOCK_HEIGHT + computeDockBottomOffset(bottomInset, systemBottomInset, navIndicatorInset) + 12;
+  return BOTTOM_DOCK_HEIGHT + computeHdsTabBarBottomMargin(bottomInset, systemBottomInset, navIndicatorInset) + 10;
 }
 
 /** Scrollable content bottom clearance so list items never hide under the dock or RequestBar. */
@@ -105,7 +105,7 @@ export function computeDockContentClearance(
   navIndicatorInset: number = 0,
 ): number {
   const extraReq = Number.isFinite(requestBarHeight) && requestBarHeight > 0 ? requestBarHeight : 0;
-  return BOTTOM_DOCK_HEIGHT + computeDockBottomOffset(bottomInset, systemBottomInset, navIndicatorInset) + 20 + extraReq;
+  return BOTTOM_DOCK_HEIGHT + computeHdsTabBarBottomMargin(bottomInset, systemBottomInset, navIndicatorInset) + 20 + extraReq;
 }
 
 @Component

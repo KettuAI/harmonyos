@@ -962,11 +962,11 @@ export struct ArtifactViewerPage {
       if (this.renaming) {
         this.RenameModal();
       }
+      Column().width(0).height(0).bindSheet($$this.commentsOpen, this.CommentsSheetBuilder, { height: SheetSize.MEDIUM, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.versionsOpen, this.VersionsSheetBuilder, { height: SheetSize.MEDIUM, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.shareOpen, this.ShareSheetBuilder, { height: SheetSize.LARGE, showClose: false });
     }
     .width('100%')
-    .height('100%')
-    .bindSheet($$this.commentsOpen, this.CommentsSheetBuilder, { height: SheetSize.MEDIUM, showClose: false })
-    .bindSheet($$this.versionsOpen, this.VersionsSheetBuilder, { height: SheetSize.MEDIUM, showClose: false })
-    .bindSheet($$this.shareOpen, this.ShareSheetBuilder, { height: SheetSize.LARGE, showClose: false });
+    .height('100%');
   }
 }

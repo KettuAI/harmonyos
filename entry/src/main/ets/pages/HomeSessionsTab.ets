@@ -1288,110 +1288,113 @@ export struct HomeSessionsTab {
 
   @Builder
   private ProjectCardRow(item: HomeProjectRowModel, showHostPill: boolean) {
-    Row({ space: 12 }) {
-      Stack({ alignContent: Alignment.TopEnd }) {
-        ProjectTile({
-          icon: item.project?.icon,
-          isNoProject: item.project === undefined,
-          repo: item.project !== undefined && (item.project.isRepository || (item.project.repositories !== undefined && item.project.repositories.length > 0)),
-          tileSize: 40,
-          groundColor: this.palette.card,
-          palette: this.palette,
-          reduceMotion: this.store.reduceMotion,
-        });
+    Column() {
+      Row({ space: 12 }) {
+        Stack({ alignContent: Alignment.TopEnd }) {
+          ProjectTile({
+            icon: item.project?.icon,
+            isNoProject: item.project === undefined,
+            repo: item.project !== undefined && (item.project.isRepository || (item.project.repositories !== undefined && item.project.repositories.length > 0)),
+            tileSize: 40,
+            groundColor: this.palette.card,
+            palette: this.palette,
+            reduceMotion: this.store.reduceMotion,
+          });
 
-        if (item.line.kind === 'waiting') {
-          AskDot({
-            palette: this.palette,
-            ringColor: this.palette.card,
-            dotSize: 10,
-            reduceMotion: this.store.reduceMotion,
-          })
-            .offset({ x: 3, y: -3 });
-        } else if (item.line.kind === 'running') {
-          RunningCornerBadge({
-            palette: this.palette,
-            ringColor: this.palette.card,
-            reduceMotion: this.store.reduceMotion,
-          })
-            .offset({ x: 4, y: 26 });
-        } else if (item.hasUnread) {
-          Column()
-            .width(9)
-            .height(9)
-            .borderRadius(4.5)
-            .backgroundColor(this.palette.control)
-            .border({ width: 1.5, color: this.palette.card })
-            .offset({ x: 2, y: -2 });
+          if (item.line.kind === 'waiting') {
+            AskDot({
+              palette: this.palette,
+              ringColor: this.palette.card,
+              dotSize: 10,
+              reduceMotion: this.store.reduceMotion,
+            })
+              .offset({ x: 3, y: -3 });
+          } else if (item.line.kind === 'running') {
+            RunningCornerBadge({
+              palette: this.palette,
+              ringColor: this.palette.card,
+              reduceMotion: this.store.reduceMotion,
+            })
+              .offset({ x: 4, y: 26 });
+          } else if (item.hasUnread) {
+            Column()
+              .width(9)
+              .height(9)
+              .borderRadius(4.5)
+              .backgroundColor(this.palette.control)
+              .border({ width: 1.5, color: this.palette.card })
+              .offset({ x: 2, y: -2 });
+          }
         }
-      }
-      .width(40)
-      .height(40);
+        .width(40)
+        .height(40);
 
-      Column({ space: 3 }) {
-        Row({ space: 6 }) {
-          Text(item.project !== undefined ? item.project.name : projectStrings(this.lang()).noProject)
-            .fontSize(scaledFont(15.5, this.store.textSizeIndex))
-            .fontWeight(item.hasUnread || item.line.kind === 'waiting' ? FontWeight.Medium : FontWeight.Normal)
-            .fontColor(this.palette.ink)
+        Column({ space: 3 }) {
+          Row({ space: 6 }) {
+            Text(item.project !== undefined ? item.project.name : projectStrings(this.lang()).noProject)
+              .fontSize(scaledFont(15.5, this.store.textSizeIndex))
+              .fontWeight(item.hasUnread || item.line.kind === 'waiting' ? FontWeight.Medium : FontWeight.Normal)
+              .fontColor(this.palette.ink)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1);
+
+            if (item.project !== undefined && item.project.pinnedAt !== undefined) {
+              KettuIcon({ icon: 'pin', iconSize: 12, tint: this.palette.faint });
+            }
+
+            if (showHostPill) {
+              Row({ space: 3 }) {
+                HostIcon({
+                  platform: this.store.hostById(item.hostId)?.platform ?? 'linux',
+                  iconSize: 10.5,
+                  tint: this.palette.ink3,
+                });
+                Text(item.hostName)
+                  .fontSize(scaledFont(11, this.store.textSizeIndex))
+                  .fontColor(this.palette.ink3)
+                  .maxLines(1)
+                  .constraintSize({ maxWidth: 80 })
+                  .textOverflow({ overflow: TextOverflow.Ellipsis });
+              }
+              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+              .borderRadius(999)
+              .backgroundColor(this.palette.subtle);
+            }
+
+            if (item.updatedAt > 0) {
+              Text(formatRelativeClock(item.updatedAt, this.strings))
+                .fontSize(scaledFont(12, this.store.textSizeIndex))
+                .fontColor(this.palette.ink3)
+                .maxLines(1);
+            }
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center);
+
+          Text(this.projectLineText(item))
+            .fontSize(scaledFont(13, this.store.textSizeIndex))
+            .fontColor(this.projectLineColor(item))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1);
-
-          if (item.project !== undefined && item.project.pinnedAt !== undefined) {
-            KettuIcon({ icon: 'pin', iconSize: 12, tint: this.palette.faint });
-          }
-
-          if (showHostPill) {
-            Row({ space: 3 }) {
-              HostIcon({
-                platform: this.store.hostById(item.hostId)?.platform ?? 'linux',
-                iconSize: 10.5,
-                tint: this.palette.ink3,
-              });
-              Text(item.hostName)
-                .fontSize(scaledFont(11, this.store.textSizeIndex))
-                .fontColor(this.palette.ink3)
-                .maxLines(1)
-                .constraintSize({ maxWidth: 80 })
-                .textOverflow({ overflow: TextOverflow.Ellipsis });
-            }
-            .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-            .borderRadius(999)
-            .backgroundColor(this.palette.subtle);
-          }
-
-          if (item.updatedAt > 0) {
-            Text(formatRelativeClock(item.updatedAt, this.strings))
-              .fontSize(scaledFont(12, this.store.textSizeIndex))
-              .fontColor(this.palette.ink3)
-              .maxLines(1);
-          }
+            .width('100%');
         }
-        .width('100%')
-        .alignItems(VerticalAlign.Center);
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start);
 
-        Text(this.projectLineText(item))
-          .fontSize(scaledFont(13, this.store.textSizeIndex))
-          .fontColor(this.projectLineColor(item))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%');
+        KettuIcon({ icon: 'chevron-right', iconSize: 13, tint: this.palette.faint });
       }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start);
-
-      KettuIcon({ icon: 'chevron-right', iconSize: 13, tint: this.palette.faint });
+      .width('100%')
+      .padding({ left: 12, right: 12, top: 11, bottom: 11 })
+      .borderRadius(16)
+      .backgroundColor(this.palette.card)
+      .border({ width: 0.5, color: this.palette.lineSubtle })
+      .opacity(this.store.isHostConnected(item.hostId) ? 1 : 0.65)
+      .onClick((): void => this.onOpenProject(item.hostId, item.project !== undefined ? item.project.path : null))
+      .bindContextMenu(this.ProjectContextMenu(item, false), ResponseType.LongPress);
     }
     .width('100%')
-    .padding({ left: 12, right: 12, top: 11, bottom: 11 })
-    .borderRadius(16)
-    .backgroundColor(this.palette.card)
-    .border({ width: 0.5, color: this.palette.lineSubtle })
-    .opacity(this.store.isHostConnected(item.hostId) ? 1 : 0.65)
-    .margin({ left: 16, right: 16 })
-    .onClick((): void => this.onOpenProject(item.hostId, item.project !== undefined ? item.project.path : null))
-    .bindContextMenu(this.ProjectContextMenu(item, false), ResponseType.LongPress);
+    .padding({ left: 16, right: 16 });
   }
 
   @Builder
@@ -1920,30 +1923,33 @@ export struct HomeSessionsTab {
         // Single-host offline banner
         if (this.showOfflineBanner() && this.scopedHost() !== undefined) {
           ListItem() {
-            Row({ space: 10 }) {
-              KettuIcon({ icon: 'wifi-off', iconSize: 16, tint: this.palette.warning });
-              Text(projectStrings(this.lang()).offlineSyncedBanner)
-                .fontSize(scaledFont(13, this.store.textSizeIndex))
-                .fontColor(this.palette.ink2)
-                .layoutWeight(1);
-              Button(projectStrings(this.lang()).retry, { type: ButtonType.Normal })
-                .fontSize(scaledFont(13, this.store.textSizeIndex))
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.ink)
-                .backgroundColor(this.palette.card)
-                .borderRadius(10)
-                .height(30)
-                .padding({ left: 12, right: 12 })
-                .onClick((): void => {
-                  void this.store.reconnect(this.scopedHost()!.id);
-                });
+            Column() {
+              Row({ space: 10 }) {
+                KettuIcon({ icon: 'wifi-off', iconSize: 16, tint: this.palette.warning });
+                Text(projectStrings(this.lang()).offlineSyncedBanner)
+                  .fontSize(scaledFont(13, this.store.textSizeIndex))
+                  .fontColor(this.palette.ink2)
+                  .layoutWeight(1);
+                Button(projectStrings(this.lang()).retry, { type: ButtonType.Normal })
+                  .fontSize(scaledFont(13, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink)
+                  .backgroundColor(this.palette.card)
+                  .borderRadius(10)
+                  .height(30)
+                  .padding({ left: 12, right: 12 })
+                  .onClick((): void => {
+                    void this.store.reconnect(this.scopedHost()!.id);
+                  });
+              }
+              .width('100%')
+              .padding({ left: 14, right: 12, top: 10, bottom: 10 })
+              .borderRadius(14)
+              .backgroundColor(this.palette.subtle)
+              .alignItems(VerticalAlign.Center);
             }
             .width('100%')
-            .padding({ left: 14, right: 12, top: 10, bottom: 10 })
-            .borderRadius(14)
-            .backgroundColor(this.palette.subtle)
-            .margin({ left: 16, right: 16, bottom: this.isTreeMode() ? 8 : 0 })
-            .alignItems(VerticalAlign.Center);
+            .padding({ left: 16, right: 16, bottom: this.isTreeMode() ? 8 : 0 });
           }
         }
 

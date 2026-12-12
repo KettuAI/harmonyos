@@ -42,6 +42,23 @@ export struct PageTitleBar {
     return $r('sys.symbol.chevron_backward');
   }
 
+  private trailingActionCount(): number {
+    const items = this.menu?.value;
+    return Array.isArray(items) ? items.length : 0;
+  }
+
+  private titleLeftMargin(): number {
+    return this.showBackButton ? 60 : 16;
+  }
+
+  private titleRightMargin(): number {
+    const count = this.trailingActionCount();
+    if (count >= 3) return 156;
+    if (count === 2) return 112;
+    if (count === 1) return 64;
+    return this.showBackButton ? 60 : 16;
+  }
+
   build() {
     WithTheme({ colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT }) {
       Column() {
@@ -66,23 +83,28 @@ export struct PageTitleBar {
               style: { systemMaterialEffect: GLASS_MATERIAL },
             });
           // Keep the app's text-size preference and leave both native glass buttons reachable.
-          Column() {
-            Text(this.title)
-              .fontSize(scaledFont(17, this.textStep))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink)
-              .textAlign(TextAlign.Center)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis });
-            if (this.subtitle.length > 0) {
-              Text(this.subtitle)
-                .fontSize(scaledFont(12, this.textStep))
-                .fontColor(this.palette.ink3)
+          Row() {
+            Column() {
+              Text(this.title)
+                .fontSize(scaledFont(17, this.textStep))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink)
+                .textAlign(this.trailingActionCount() >= 2 ? TextAlign.Start : TextAlign.Center)
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis });
+              if (this.subtitle.length > 0) {
+                Text(this.subtitle)
+                  .fontSize(scaledFont(12, this.textStep))
+                  .fontColor(this.palette.ink3)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis });
+              }
             }
+            .width('100%')
+            .alignItems(this.trailingActionCount() >= 2 ? HorizontalAlign.Start : HorizontalAlign.Center);
           }
-          .margin({ left: 64, right: 64 })
+          .width('100%')
+          .padding({ left: this.titleLeftMargin(), right: this.titleRightMargin() })
           .hitTestBehavior(HitTestMode.None);
         }
         .width('100%');

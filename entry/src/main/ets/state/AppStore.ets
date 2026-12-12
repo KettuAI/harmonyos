@@ -561,6 +561,7 @@ import type { UsageLimitsFeedState, UsageLimitsSpendCode } from './UsageLimitsFe
 import type { UsageLimitsCards, UsageLimitsHost } from './UsageLimitsModel';
 import { UsageCalendar } from './UsageCalendar';
 import type { UsageHost, UsageRange, UsageScope, UsageState } from './UsageTypes';
+import { createDemoPairedHosts, DemoHostResponder } from './DemoHostResponder';
 import { i18n } from '@kit.LocalizationKit';
 
 export type HostEventListener = (hostId: string, event: HostWireEvent) => void;
@@ -986,6 +987,8 @@ export class AppStore {
   private savedHosts: Map<string, PairedHost> = new Map();
   private connections: Map<string, LiveHost> = new Map();
   private clients: Map<string, HostSessions> = new Map();
+  private demoHosts: Set<string> = new Set();
+  private demoResponders: Map<string, DemoHostResponder> = new Map();
   private usageFeed: UsageFeed | null = null;
   private usageLimitsFeed: UsageLimitsFeed | null = null;
   private usageHostId: string | undefined;
@@ -5205,7 +5208,7 @@ export class AppStore {
   }
 
   canUpload(hostId: string): boolean {
-    return this.connections.get(hostId)?.carriesBytes === true && this.hostOnline(hostId);
+    return (this.demoHosts.has(hostId) || this.connections.get(hostId)?.carriesBytes === true) && this.hostOnline(hostId);
   }
 
   private clientFor(hostId: string): HostSessions {
@@ -7950,7 +7953,79 @@ export class AppStore {
   }
 
   isHostLoadSupported(hostId: string): boolean {
-    return this.connections.get(hostId)?.loadSupported === true;
+    return this.demoHosts.has(hostId) || this.connections.get(hostId)?.loadSupported === true;
+  }
+
+  /**
+   * Debug-only helper that mounts in-memory fixture hosts through the real HostSessions wire pipeline.
+   * Never invoked unless BuildProfile.DEBUG && want.parameters['kettu_demo'] === true.
+   */
+  loadDemoHosts(): void {
+    const seeds = createDemoPairedHosts();
+    this.onboardingFinished = true;
+    this.hostStorageError = false;
+    for (let i = 0; i < seeds.length; i++) {
+      const seed = seeds[i];
+      const host: PairedHost = {
+        id: seed.id,
+        hostKey: seed.hostKey,
+        name: seed.name,
+        platform: seed.platform,
+        version: seed.version,
+        route: seed.route,
+        addresses: seed.addresses,
+        relay: seed.relay,
+      };
+      if (this.demoHosts.has(host.id) && this.clients.has(host.id)) {
+        continue;
+      }
+      const responder = new DemoHostResponder(host.id);
+      this.demoHosts.add(host.id);
+      this.demoResponders.set(host.id, responder);
+      this.savedHosts.set(host.id, host);
+      const client = new HostSessions(
+        host.id,
+        host.name,
+        async (raw: string, _upload?: Uint8Array): Promise<void> => {
+          const reply = responder.handle(raw);
+          if (reply !== null) {
+            setTimeout((): void => {
+              const activeClient = this.clients.get(host.id);
+              if (activeClient !== client) return;
+              try {
+                const parsed = JSON.parse(reply) as Record<string, Object>;
+                if (this.usageFeed?.receive(host.id, parsed)) return;
+                this.usageLimitsFeed?.receive(host.id, parsed);
+                activeClient.receive(parsed);
+              } catch {
+                // Ignore malformed demo payload.
+              }
+            }, 0);
+          }
+        },
+        (update: LiveSessionUpdate): void => this.receiveUpdate(host.id, update),
+      );
+      this.clients.set(host.id, client);
+      this.connected(host, false, 'demo-harmony-phone');
+    }
+  }
+
+  /** Debug-only reset to inspect onboarding flows on an emulator even after demo hosts loaded. */
+  resetForDemoOnboarding(): void {
+    for (const id of Array.from(this.demoHosts)) {
+      this.clients.get(id)?.close();
+      this.clients.delete(id);
+      this.savedHosts.delete(id);
+      this.demoResponders.delete(id);
+    }
+    this.demoHosts.clear();
+    this.hosts = [];
+    this.sessions = [];
+    this.bots = [];
+    this.artifacts = [];
+    this.routines = [];
+    this.onboardingFinished = false;
+    this.onboardingStep = 'welcome';
   }
 
   hostDetails(hostId: string): HostDetails | undefined {

@@ -880,13 +880,13 @@ export struct ChangesPage {
         // Sticky NextStepDock
         this.NextStepDock(this.status);
       }
+      Column().width(0).height(0).bindSheet($$this.commitSheetOpen, this.CommitSheetBuilder, { height: SheetSize.LARGE, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.prSheetOpen, this.CreatePrSheetBuilder, { height: SheetSize.LARGE, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.prInspectOpen, this.PrInspectSheetBuilder, { height: SheetSize.LARGE, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.branchSheetOpen, this.BranchSheetBuilder, { height: SheetSize.LARGE, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.publishRepoOpen, this.PublishRepoSheetBuilder, { height: SheetSize.MEDIUM, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.discardConfirmOpen, this.DiscardConfirmSheet, { height: SheetSize.MEDIUM, showClose: false });
     }
-    .width('100%').height('100%')
-    .bindSheet($$this.commitSheetOpen, this.CommitSheetBuilder, { height: SheetSize.LARGE, showClose: false })
-    .bindSheet($$this.prSheetOpen, this.CreatePrSheetBuilder, { height: SheetSize.LARGE, showClose: false })
-    .bindSheet($$this.prInspectOpen, this.PrInspectSheetBuilder, { height: SheetSize.LARGE, showClose: false })
-    .bindSheet($$this.branchSheetOpen, this.BranchSheetBuilder, { height: SheetSize.LARGE, showClose: false })
-    .bindSheet($$this.publishRepoOpen, this.PublishRepoSheetBuilder, { height: SheetSize.MEDIUM, showClose: false })
-    .bindSheet($$this.discardConfirmOpen, this.DiscardConfirmSheet, { height: SheetSize.MEDIUM, showClose: false });
+    .width('100%').height('100%');
   }
 }

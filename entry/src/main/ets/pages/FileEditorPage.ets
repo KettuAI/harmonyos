@@ -807,12 +807,12 @@ export struct FileEditorPage {
         inactiveColor: this.palette.card,
       })
       .border({ width: { top: 0.5 }, color: this.palette.line });
+      Column().width(0).height(0).bindSheet($$this.unsavedConfirmOpen, this.UnsavedConfirmSheet, { height: SheetSize.FIT_CONTENT, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.conflictConfirmOpen, this.SaveConflictSheet, { height: SheetSize.FIT_CONTENT, showClose: false });
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(this.palette.app)
-    .bindSheet($$this.unsavedConfirmOpen, this.UnsavedConfirmSheet, { height: SheetSize.FIT_CONTENT, showClose: false })
-    .bindSheet($$this.conflictConfirmOpen, this.SaveConflictSheet, { height: SheetSize.FIT_CONTENT, showClose: false });
+    .backgroundColor(this.palette.app);
   }
 }
 

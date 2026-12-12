@@ -82,6 +82,7 @@ export struct WelcomeView {
   @Prop isDark: boolean = false;
   @Prop topInset: number = 0;
   @Prop bottomInset: number = 0;
+  @Prop @Watch('applyInitialStep') initialStep: string = '';
 
   @State stageWidth: number = 360;
   @State viewportHeight: number = 840;
@@ -95,8 +96,23 @@ export struct WelcomeView {
 
   aboutToAppear(): void {
     this.accountChanged();
+    this.applyInitialStep();
     void this.store.refreshOwnRelayDevices();
     void notificationController.refreshPermission();
+  }
+
+  private applyInitialStep(): void {
+    if (this.initialStep === 'notifications') {
+      this.chosenWay = 'account';
+      this.stepStack = ['welcome', 'choose', 'computers', 'notifications'];
+      this.store.onboardingStep = 'pair';
+    } else if (this.initialStep === 'choose') {
+      this.stepStack = ['welcome', 'choose'];
+      this.store.onboardingStep = 'pair';
+    } else if (this.initialStep === 'welcome') {
+      this.stepStack = ['welcome'];
+      this.store.onboardingStep = 'welcome';
+    }
   }
 
   private currentStep(): WelcomeStageStep {

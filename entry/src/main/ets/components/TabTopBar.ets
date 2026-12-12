@@ -136,8 +136,67 @@ export struct TabTopBar {
     .onClick((): void => onTap());
   }
 
+  @Builder
+  private OverviewGlassButton() {
+    // Reads overviewCount/overviewReadyCount directly inside the builder so ArkUI V1 tracks
+    // dynamic badge updates cleanly (primitive @Builder parameters do not trigger re-renders).
+    Stack({ alignContent: Alignment.TopEnd }) {
+      Stack({ alignContent: Alignment.Center }) {
+        Column()
+          .width(this.buttonSize())
+          .height(this.buttonSize())
+          .borderRadius(this.buttonSize() / 2)
+          .clip(true)
+          .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
+            policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+            colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+            inactiveColor: this.palette.card,
+          });
+        KettuIcon({ icon: 'overview', iconSize: this.compact ? 16 : 17, tint: this.palette.ink2 });
+      }
+      .width(this.buttonSize())
+      .height(this.buttonSize())
+      .borderRadius(this.buttonSize() / 2)
+      .border({ width: 0.5, color: this.glassBorder() })
+      .shadow(this.glassShadow());
+
+      if (this.overviewBadge().label.length > 0 && this.overviewBadge().kind === 'waiting') {
+        Text(this.overviewBadge().label)
+          .fontSize(10)
+          .fontWeight(FontWeight.Bold)
+          .fontColor('#FFFFFF')
+          .padding({ left: 4.5, right: 4.5 })
+          .height(16)
+          .constraintSize({ minWidth: 16 })
+          .textAlign(TextAlign.Center)
+          .borderRadius(999)
+          .backgroundColor(this.palette.attDot)
+          .border({ width: 1.5, color: this.palette.app })
+          .offset({ x: 4, y: -4 });
+      } else if (this.overviewBadge().label.length > 0) {
+        Text(this.overviewBadge().label)
+          .fontSize(10)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink2)
+          .padding({ left: 4.5, right: 4.5 })
+          .height(16)
+          .constraintSize({ minWidth: 16 })
+          .textAlign(TextAlign.Center)
+          .borderRadius(999)
+          .backgroundColor(this.isDark ? this.palette.raised : this.palette.subtle)
+          .border({ width: 0.5, color: this.palette.lineStrong })
+          .offset({ x: 4, y: -4 });
+      }
+    }
+    .width(this.buttonSize())
+    .height(this.buttonSize())
+    .clip(false)
+    .accessibilityText(systemTabletStrings(this.lang).shellOverview)
+    .onClick((): void => this.onOpenOverview());
+  }
+
   build() {
-    Row({ space: this.compact ? 7 : 9 }) {
+    Row({ space: this.compact ? 8 : 11 }) {
       if (this.showSidebarToggle) {
         this.RoundGlassButton(
           'menu',
@@ -188,14 +247,7 @@ export struct TabTopBar {
 
       // Tab-specific trailing glass action buttons (0: Sessions, 1: Artifacts, 2: Routines, 3: Usage)
       if (this.currentTab === 0) {
-        this.RoundGlassButton(
-          'overview',
-          this.overviewBadge().label,
-          this.overviewBadge().kind === 'waiting',
-          (): void => this.onOpenOverview(),
-          false,
-          systemTabletStrings(this.lang).shellOverview,
-        );
+        this.OverviewGlassButton();
         this.RoundGlassButton(
           'search',
           '',

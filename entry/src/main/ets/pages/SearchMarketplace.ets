@@ -1368,24 +1368,27 @@ export struct SearchMarketplace {
               .fontSize(scaledFont(12, this.store.textSizeIndex))
               .fontColor(this.palette.ink3)
               .maxLines(1)
+              .constraintSize({ maxWidth: '48%' })
               .textOverflow({ overflow: TextOverflow.Ellipsis });
           }
           if (isVerifiedDiscoverItem(item)) {
             VerifiedBadge({ badgeSize: 12, fillColor: this.palette.control });
           }
-          if (!kindFiltered) {
-            Text(`· ${formatItemKindFull(item.kind, this.strings.language)}`)
+          if (!kindFiltered || (resolveDiscoverTrustSignal(item).kind === 'installs' && item.installs !== null)) {
+            Text(
+              (!kindFiltered ? `· ${formatItemKindFull(item.kind, this.strings.language)}` : '') +
+              (resolveDiscoverTrustSignal(item).kind === 'installs' && item.installs !== null
+                ? `${!kindFiltered ? ' ' : ''}· ${formatCompactInstalls(item.installs, this.strings.language)}`
+                : ''),
+            )
               .fontSize(scaledFont(12, this.store.textSizeIndex))
               .fontColor(this.palette.ink3)
-              .maxLines(1);
-          }
-          if (resolveDiscoverTrustSignal(item).kind === 'installs' && item.installs !== null) {
-            Text(`· ${formatCompactInstalls(item.installs, this.strings.language)}`)
-              .fontSize(scaledFont(12, this.store.textSizeIndex))
-              .fontColor(this.palette.ink3)
-              .maxLines(1);
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1);
           }
         }
+        .width('100%')
         .alignItems(VerticalAlign.Center);
       }
       .alignItems(HorizontalAlign.Start)

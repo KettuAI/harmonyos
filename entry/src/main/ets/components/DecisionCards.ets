@@ -151,21 +151,17 @@ export struct DecisionPreviewView {
           .onAppear((): void => this.ensureBlob());
         }
       } else if (this.preview.kind === 'html' && this.preview.html !== undefined && this.preview.html.length > 0) {
-        Web({ src: '', controller: this.webController })
+        Web({
+          src: `data:text/html;charset=utf-8,${encodeURIComponent(this.preview.html)}`,
+          controller: this.webController,
+        })
           .javaScriptAccess(false)
           .domStorageAccess(false)
           .fileAccess(false)
+          .blockNetwork(true)
           .width('100%')
           .height('100%')
-          .hitTestBehavior(HitTestMode.None)
-          .onControllerAttached((): void => {
-            if (!this.htmlReady && this.preview.html !== undefined) {
-              this.htmlReady = true;
-              try {
-                this.webController.loadData(this.preview.html, 'text/html', 'UTF-8');
-              } catch { /* Fallback tile shown on error. */ }
-            }
-          });
+          .hitTestBehavior(HitTestMode.None);
       } else if (this.preview.kind === 'artifact') {
         Column({ space: 6 }) {
           Stack({ alignContent: Alignment.Center }) {
@@ -1243,7 +1239,7 @@ export struct DecisionCompareSheet {
         }
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: this.topInset + 10, bottom: 10 })
+      .padding({ left: 16, right: 16, top: 10, bottom: 10 })
       .alignItems(VerticalAlign.Center);
 
       // Mode segmented bar

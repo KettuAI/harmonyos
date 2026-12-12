@@ -819,20 +819,25 @@ export struct ModelProvidersPage {
                       }
                     }
 
-                    Row({ space: 8 }) {
+                    Column({ space: 2 }) {
                       Text(p.hasKey
                         ? (p.keyHint !== undefined ? `${providersThemesStrings(this.lang).providersKeySet} (${p.keyHint})` : providersThemesStrings(this.lang).providersKeySet)
                         : providersThemesStrings(this.lang).providersKeyMissing)
-                        .fontSize(scaledFont(12.5, this.textScaleIndex))
+                        .fontSize(scaledFont(12, this.textScaleIndex))
                         .fontColor(p.hasKey ? this.palette.success : this.palette.warning)
-                      Text('·')
-                        .fontSize(scaledFont(12.5, this.textScaleIndex))
-                        .fontColor(this.palette.ink3)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .width('100%')
                       Text(providersThemesStrings(this.lang).providersEnabledModels
                         .replace('{n}', `${providerEnabledModelCount(p)}`))
-                        .fontSize(scaledFont(12.5, this.textScaleIndex))
+                        .fontSize(scaledFont(12, this.textScaleIndex))
                         .fontColor(this.palette.ink3)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .width('100%')
                     }
+                    .width('100%')
+                    .alignItems(HorizontalAlign.Start)
                   }
                   .alignItems(HorizontalAlign.Start)
                   .layoutWeight(1)
@@ -864,6 +869,7 @@ export struct ModelProvidersPage {
       .padding({ left: 16, right: 16, top: 6, bottom: Math.max(28, this.bottomInset + 20) })
     }
     .layoutWeight(1)
+    .align(Alignment.TopStart)
     .scrollBar(BarState.Off)
   }
 
@@ -1261,6 +1267,7 @@ export struct ModelProvidersPage {
       .padding({ left: 16, right: 16, top: 6, bottom: Math.max(28, this.bottomInset + 20) })
     }
     .layoutWeight(1)
+    .align(Alignment.TopStart)
     .scrollBar(BarState.Off)
   }
 
@@ -1638,7 +1645,7 @@ export struct ModelProvidersPage {
           }
         }
         .width('100%')
-        .padding({ left: 16, right: 16, top: Math.max(12, this.topInset + 8), bottom: 10 })
+        .padding({ left: 16, right: 16, top: 8, bottom: 10 })
 
         if (this.viewMode === 'list') {
           this.ListBody()

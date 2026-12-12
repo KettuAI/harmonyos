@@ -855,10 +855,10 @@ export struct ArtifactsTabView {
       if (this.confirmingBatchDelete) {
         this.BatchDeleteConfirmModal();
       }
+      Column().width(0).height(0).bindSheet($$this.viewing, this.Detail, { height: SheetSize.LARGE, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.recentlyDeletedOpen, this.RecentlyDeletedSheet, { height: SheetSize.LARGE, showClose: false });
     }
-    .width('100%').height('100%')
-    .bindSheet($$this.viewing, this.Detail, { height: SheetSize.LARGE, showClose: false })
-    .bindSheet($$this.recentlyDeletedOpen, this.RecentlyDeletedSheet, { height: SheetSize.LARGE, showClose: false });
+    .width('100%').height('100%');
   }
 
   private heading(): string {

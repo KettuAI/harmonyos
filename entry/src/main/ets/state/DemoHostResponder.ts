@@ -1,0 +1,2294 @@
+// Debug-only in-memory fixture host responder for emulator walkthroughs and UI verification.
+// Gated strictly behind `BuildProfile.DEBUG && want.parameters['kettu_demo'] === true` in EntryAbility.
+
+export const DEMO_MAC_HOST_ID: string = 'demo-mac-studio';
+export const DEMO_LINUX_HOST_ID: string = 'demo-hk-build';
+export const DEMO_PROJECT_MAIN: string = '/Users/amigoer/DevProjects/KettuAI';
+export const DEMO_PROJECT_HARMONY: string = '/Users/amigoer/DevProjects/kettu-harmonyos';
+export const DEMO_PROJECT_RELAY: string = '/Users/amigoer/DevProjects/relay-edge';
+export const DEMO_PROJECT_CLOUD: string = '/srv/kettu/cloud-api';
+export const DEMO_PROJECT_CI: string = '/srv/kettu/ci-runners';
+export const DEMO_HERO_SESSION_RAW_ID: string = 'sess-hifi-polish';
+export const DEMO_HERO_SESSION_ID: string = `${DEMO_MAC_HOST_ID}/${DEMO_HERO_SESSION_RAW_ID}`;
+export const DEMO_BOT_PRIMARY_ID: string = 'bot-fox-ops';
+
+type JsonObj = Record<string, unknown>;
+
+interface DemoRpcEnvelope {
+  id: number;
+  method: string;
+  params: JsonObj;
+}
+
+const DEMO_SOURCE_FILE_BOTTOM_DOCK: string = [
+  '// Floating Liquid Glass bottom navigation dock for phones & folded screens.',
+  'import {',
+  '  BOTTOM_INSET_KEY,',
+  '  NAV_INDICATOR_INSET_KEY,',
+  '  SYSTEM_BOTTOM_INSET_KEY,',
+  "} from '../entryability/EntryAbility';",
+  "import type { ThemePalette } from '../theme/Palette';",
+  "import type { KettuStrings } from '../theme/Strings';",
+  '',
+  'export const BOTTOM_DOCK_HEIGHT: number = 56;',
+  'export const BOTTOM_DOCK_FAB_SIZE: number = 56;',
+  'export const BOTTOM_DOCK_HORIZONTAL_MARGIN: number = 16;',
+  '',
+  'export function computeDockBottomOffset(',
+  '  bottomInset: number,',
+  '  systemBottomInset: number = 0,',
+  '  navIndicatorInset: number = 0,',
+  '): number {',
+  '  const safeSys = Number.isFinite(systemBottomInset) && systemBottomInset > 0 ? systemBottomInset : 0;',
+  '  const safeNav = Number.isFinite(navIndicatorInset) && navIndicatorInset > 0 ? navIndicatorInset : 0;',
+  '  if (safeSys > 0) {',
+  '    return Math.round(safeSys + 10);',
+  '  }',
+  '  if (safeNav > 0) {',
+  '    return Math.max(16, Math.round(safeNav - 4));',
+  '  }',
+  '  return Math.max(16, Math.round(bottomInset > 0 ? bottomInset - 4 : 16));',
+  '}',
+  '',
+  'export function computeHdsTabBarBottomMargin(',
+  '  bottomInset: number,',
+  '  systemBottomInset: number = 0,',
+  '): number {',
+  '  if (systemBottomInset > 0) return 8;',
+  '  if (bottomInset > 0) return 4;',
+  '  return 12;',
+  '}',
+].join('\n');
+
+const DEMO_DECISION_HTML_A: string = [
+  '<!doctype html><html><body style="margin:0;padding:18px;font-family:-apple-system,sans-serif;background:#F7F8FA;color:#111827;">',
+  '<div style="font-size:12px;font-weight:700;color:#2A78D6;text-transform:uppercase;letter-spacing:0.06em;">Option A · Recommended</div>',
+  '<div style="font-size:17px;font-weight:700;margin:6px 0 12px;">Floating Liquid Glass Dock (24 vp)</div>',
+  '<div style="height:120px;border-radius:16px;background:linear-gradient(180deg,#FFFFFF,#EEF2F7);border:1px solid #E5E7EB;position:relative;overflow:hidden;">',
+  '<div style="position:absolute;left:16px;right:72px;bottom:14px;height:40px;border-radius:20px;background:rgba(255,255,255,0.88);border:1px solid #D1D5DB;display:flex;align-items:center;justify-content:space-around;font-size:12px;font-weight:600;box-shadow:0 4px 12px rgba(0,0,0,0.08);">',
+  '<span style="color:#111827;background:#FFFFFF;padding:5px 10px;border-radius:14px;">Sessions</span><span style="color:#6B7280;">Artifacts</span><span style="color:#6B7280;">Usage</span></div>',
+  '<div style="position:absolute;right:16px;bottom:14px;width:40px;height:40px;border-radius:20px;background:#FFFFFF;border:1px solid #D1D5DB;display:flex;align-items:center;justify-content:center;font-weight:700;box-shadow:0 4px 12px rgba(0,0,0,0.08);">✎</div>',
+  '</div><p style="font-size:12px;color:#4B5563;margin:10px 0 0;">Single-applied inset above gesture pill, matching iOS 24 pt & Android 26 dp.</p></body></html>',
+].join('');
+
+const DEMO_DECISION_HTML_B: string = [
+  '<!doctype html><html><body style="margin:0;padding:18px;font-family:-apple-system,sans-serif;background:#F7F8FA;color:#111827;">',
+  '<div style="font-size:12px;font-weight:700;color:#6B7280;text-transform:uppercase;letter-spacing:0.06em;">Option B · Compact</div>',
+  '<div style="font-size:17px;font-weight:700;margin:6px 0 12px;">Edge-Anchored Classic Bar (0 vp)</div>',
+  '<div style="height:120px;border-radius:16px;background:linear-gradient(180deg,#FFFFFF,#EEF2F7);border:1px solid #E5E7EB;position:relative;overflow:hidden;">',
+  '<div style="position:absolute;left:0;right:0;bottom:0;height:44px;background:#FFFFFF;border-top:1px solid #E5E7EB;display:flex;align-items:center;justify-content:space-around;font-size:12px;font-weight:600;">',
+  '<span style="color:#2A78D6;">Sessions</span><span style="color:#6B7280;">Artifacts</span><span style="color:#6B7280;">Routines</span><span style="color:#6B7280;">Usage</span></div>',
+  '</div><p style="font-size:12px;color:#4B5563;margin:10px 0 0;">Full-bleed classic bar without floating glass separation or detached compose CTA.</p></body></html>',
+].join('');
+
+const DEMO_ARTIFACT_HTML: string = [
+  '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
+  '<style>body{font-family:-apple-system,sans-serif;margin:0;padding:20px;background:#F9FAFB;color:#111827}',
+  '.card{background:#FFF;border:1px solid #E5E7EB;border-radius:14px;padding:16px;margin-bottom:12px}',
+  '.kpi{display:flex;gap:12px}.kpi>div{flex:1;background:#F3F4F6;border-radius:10px;padding:12px}',
+  '.v{font-size:22px;font-weight:700;color:#2A78D6}.l{font-size:12px;color:#6B7280}</style></head><body>',
+  '<h2 style="margin:0 0 12px;">HarmonyOS Hi-Fi Verification Report</h2>',
+  '<div class="card"><div class="kpi"><div><div class="v">465/465</div><div class="l">kettu_kit Tests</div></div>',
+  '<div><div class="v">413</div><div class="l">ArkTS Modules</div></div>',
+  '<div><div class="v">0</div><div class="l">Runtime Crashes</div></div></div></div>',
+  '<div class="card"><strong>Build Status</strong><p style="color:#4B5563;font-size:14px;">Signed-free debug HAP assembled cleanly via hvigorw on HarmonyOS NEXT API 23.</p></div>',
+  '</body></html>',
+].join('');
+
+export interface DemoPairedHostSeed {
+  id: string;
+  hostKey: string;
+  name: string;
+  platform: string;
+  version: string;
+  route: 'direct' | 'relay';
+  addresses: Array<{ host: string; port: number }>;
+  relay: {
+    id: string;
+    urls: string[];
+    own?: { url: string; pin?: string };
+  };
+}
+
+export function createDemoPairedHosts(): DemoPairedHostSeed[] {
+  const macHost: DemoPairedHostSeed = {
+    id: DEMO_MAC_HOST_ID,
+    hostKey: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    name: 'Amigoer Mac Studio',
+    platform: 'darwin',
+    version: '0.1.24',
+    route: 'direct',
+    addresses: [{ host: '192.168.1.42', port: 9876 }],
+    relay: {
+      id: 'demo-mac-relay',
+      urls: ['https://relay.kettu.sh'],
+    },
+  };
+  const linuxHost: DemoPairedHostSeed = {
+    id: DEMO_LINUX_HOST_ID,
+    hostKey: 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',
+    name: 'HK Build Server',
+    platform: 'linux',
+    version: '0.1.24',
+    route: 'relay',
+    addresses: [{ host: '10.20.0.14', port: 9876 }],
+    relay: {
+      id: 'demo-hk-relay',
+      urls: ['https://relay.kettu.sh'],
+      own: { url: 'https://relay.amigoer.dev', pin: 'sha256/kettuDemoPin01' },
+    },
+  };
+  return [macHost, linuxHost];
+}
+
+function parseEnvelope(rawJson: string): DemoRpcEnvelope | null {
+  try {
+    const parsed = JSON.parse(rawJson) as JsonObj;
+    const id = typeof parsed['id'] === 'number' ? Math.round(parsed['id'] as number) : 0;
+    const method = typeof parsed['method'] === 'string' ? (parsed['method'] as string) : '';
+    const paramsVal = parsed['params'];
+    const params: JsonObj =
+      paramsVal !== null && typeof paramsVal === 'object' && !Array.isArray(paramsVal)
+        ? (paramsVal as JsonObj)
+        : {};
+    if (id <= 0 || method.length === 0) return null;
+    return { id, method, params };
+  } catch {
+    return null;
+  }
+}
+
+function okResponse(id: number, result: unknown): string {
+  return JSON.stringify({ type: 'response', id, result });
+}
+
+export class DemoHostResponder {
+  private readonly hostId: string;
+  private readonly isMac: boolean;
+  private readonly baseNow: number;
+  private decisionAnswer: JsonObj | null = null;
+  private decisionStatus: string = 'waiting';
+  private activeThemeId: string = 'kettu-default';
+  private installedThemes: JsonObj[];
+  private routinesState: JsonObj[];
+  private syncEnabled: boolean = true;
+  private syncLastAt: number;
+  private fileTexts: Record<string, string> = {};
+
+  constructor(hostId: string) {
+    this.hostId = hostId;
+    this.isMac = hostId === DEMO_MAC_HOST_ID;
+    this.baseNow = Date.now();
+    this.syncLastAt = this.baseNow - 120000;
+    this.fileTexts['entry/src/main/ets/components/BottomNavDock.ets'] = DEMO_SOURCE_FILE_BOTTOM_DOCK;
+    this.installedThemes = this.buildInitialThemes();
+    this.routinesState = this.buildInitialRoutines();
+  }
+
+  handle(rawJson: string): string | null {
+    const env = parseEnvelope(rawJson);
+    if (env === null) return null;
+    const result = this.dispatch(env.method, env.params);
+    return okResponse(env.id, result);
+  }
+
+  private dispatch(method: string, params: JsonObj): unknown {
+    switch (method) {
+      case 'host.info':
+        return this.hostInfo();
+      case 'settings.get':
+        return this.hostSettings();
+      case 'settings.update':
+        return this.hostSettings();
+      case 'remote.status':
+        return this.remoteStatus();
+      case 'remote.overview':
+        return this.remoteOverview();
+      case 'remote.activity':
+        return this.remoteActivity();
+      case 'remote.pairingLink':
+        return { url: 'https://kettu.sh/pair#demo-harmonyos', shortCode: '482-917', expiresAt: this.baseNow + 300000 };
+      case 'remote.pendingDiscovery':
+        return null;
+      case 'remote.probeRegions':
+        return { regions: this.relayRegionsList() };
+      case 'forwards.status':
+        return this.forwardsStatus();
+      case 'forwards.discover':
+        return {
+          ports: [
+            { port: 3000, host: '127.0.0.1', label: 'Next.js Dev Server' },
+            { port: 5173, host: '127.0.0.1', label: 'Vite Preview' },
+            { port: 8080, host: '127.0.0.1', label: 'Relay Gateway' },
+          ],
+        };
+      case 'host.load.get':
+      case 'host.load.watch':
+        return this.hostLoad();
+      case 'host.load.unwatch':
+        return { ok: true };
+      case 'updates.status':
+        return {
+          state: 'upToDate',
+          currentVersion: '0.1.24',
+          checkedAt: this.baseNow - 180000,
+          autoCheck: true,
+        };
+      case 'diagnostics.status':
+        return { verbose: false, recording: false, logBytes: 412600 };
+      case 'computer.status':
+        return {
+          enabled: this.isMac,
+          permission: this.isMac ? 'granted' : 'unsupported',
+          active: false,
+          allowedApps: [
+            { id: 'com.apple.Safari', name: 'Safari', allowed: true },
+            { id: 'com.huawei.deveco', name: 'DevEco Studio', allowed: true },
+          ],
+        };
+      case 'sharing.status':
+        return {
+          enabled: true,
+          target: 'kettu',
+          published: [
+            { id: 'art-hifi-report', title: 'HarmonyOS Hi-Fi Verification Report', access: 'public', url: 'https://kettu.sh/s/hifi-report', visitors: 42 },
+          ],
+        };
+      case 'plugins.list':
+        return this.installedPlugins();
+      case 'notifications.get':
+        return {
+          enabled: true,
+          approval: true,
+          question: true,
+          finished: true,
+          error: true,
+          usage: { enabled: true, alert: true },
+        };
+      case 'sessions.idleRelease':
+        return { enabled: true, minutes: 30, rules: [] };
+      case 'agents.list':
+        return this.agentsList();
+      case 'agents.options':
+        return this.agentsOptions();
+      case 'agents.check':
+        return this.agentsList();
+      case 'agents.environment':
+        return {
+          platform: this.isMac ? 'darwin' : 'linux',
+          arch: 'arm64',
+          shell: '/bin/zsh',
+          nodeVersion: '22.14.0',
+          gitVersion: '2.47.1',
+          homeDir: this.isMac ? '/Users/amigoer' : '/home/builder',
+        };
+      case 'agents.detectedPrograms':
+        return { programs: ['git', 'node', 'npm', 'hvigorw', 'hdc', 'python3'] };
+      case 'agents.lightAgents':
+        return [{ id: 'claude-code', name: 'Claude Code' }, { id: 'codex', name: 'Codex' }];
+      case 'agents.claudeSettings':
+        return { effort: 'high', autoCompact: true };
+      case 'agents.autoCompact':
+        return { enabled: true, thresholdPercent: 85 };
+      case 'agents.refreshAccount':
+        return { ok: true };
+      case 'projects.list':
+        return this.projectsList();
+      case 'projects.noProject':
+        return { count: this.isMac ? 1 : 0 };
+      case 'sessions.list':
+        return this.sessionsList();
+      case 'sessions.archived':
+        return [];
+      case 'sessions.subagents':
+        return this.subSessionsList();
+      case 'sessions.requests':
+        return this.sessionRequests(String(params['sessionId'] ?? ''));
+      case 'sessions.open':
+      case 'sessions.snapshot':
+        return this.sessionSnapshot(String(params['sessionId'] ?? DEMO_HERO_SESSION_RAW_ID));
+      case 'sessions.send':
+      case 'sessions.queue':
+      case 'sessions.config':
+      case 'sessions.read':
+        return { ok: true };
+      case 'sessions.outline':
+        return {
+          entries: [
+            { id: 'e-u1', title: 'Audit HarmonyOS bottom dock inset (#121) & Decision UI', kind: 'user', at: this.baseNow - 600000 },
+            { id: 'e-a1', title: 'Resolved HdsTabs double-inset & built visual decision card', kind: 'agent', at: this.baseNow - 520000 },
+            { id: 'e-dec1', title: 'Choose floating dock geometry for HarmonyOS phones', kind: 'decision', at: this.baseNow - 480000 },
+          ],
+        };
+      case 'sessions.viewers':
+        return { viewers: [{ id: 'demo-mac-ui', name: 'Amigoer Mac Studio', kind: 'desktop' }] };
+      case 'sessions.modelRequestsOverview':
+        return { source: 'live', requests: 14, costUsd: 0.42, input: 184200, cacheRead: 162100, cacheWrite: 18400, output: 11840 };
+      case 'sessions.modelRequests':
+        return { source: 'live', turns: [] };
+      case 'decisions.answer':
+        return this.answerDecision(params);
+      case 'decisions.undo':
+        this.decisionAnswer = null;
+        this.decisionStatus = 'waiting';
+        return { undone: true };
+      case 'bots.list':
+        return this.botsList();
+      case 'bots.get':
+        return this.botById(String(params['botId'] ?? DEMO_BOT_PRIMARY_ID));
+      case 'bots.channelsList':
+        return this.botChannelsList();
+      case 'bots.listTargets':
+        return this.botTargetsList();
+      case 'bots.memoryProposals':
+        return this.botMemoryProposals();
+      case 'bots.spaceList':
+        return this.botSpaceList();
+      case 'bots.workspaceList':
+        return this.botWorkspaceList();
+      case 'bots.workspaceRead':
+        return {
+          path: String(params['path'] ?? 'checklist.md'),
+          text: '# Release Gate Checklist\n- [x] kettu_kit 465/465 passed\n- [x] hvigorw assembleHap succeeded\n- [x] Verify Huawei_Phone Light/Dark ZH/EN\n',
+          size: 142,
+        };
+      case 'bots.routines':
+        return { routines: this.routinesState.slice(0, 2) };
+      case 'artifacts.list':
+        return params['deleted'] === true ? [] : this.artifactsList();
+      case 'artifacts.read':
+        return this.readArtifact(String(params['id'] ?? 'art-hifi-report'));
+      case 'artifacts.versions':
+        return [
+          { version: 3, note: 'Added real emulator screenshots & #121 inset verification', createdAt: this.baseNow - 900000 },
+          { version: 2, note: 'Updated ArkTS 1.1 build metrics', createdAt: this.baseNow - 7200000 },
+          { version: 1, note: 'Initial HarmonyOS Hi-Fi verification draft', createdAt: this.baseNow - 86400000 },
+        ];
+      case 'artifacts.comments':
+        return [];
+      case 'artifacts.consents':
+        return [];
+      case 'routines.list':
+        return { problem: null, routines: this.routinesState };
+      case 'routines.runs':
+        return {
+          runs: [
+            { id: 'run-1', routineId: String(params['routineId'] ?? 'rt-daily-pr'), status: 'completed', startedAt: this.baseNow - 3600000, endedAt: this.baseNow - 3542000, summary: 'Reviewed 6 PRs, zero blockers' },
+            { id: 'run-2', routineId: String(params['routineId'] ?? 'rt-daily-pr'), status: 'completed', startedAt: this.baseNow - 90000000, endedAt: this.baseNow - 89910000, summary: 'Reviewed 4 PRs, flagged 1 lint warning' },
+          ],
+          hasMore: false,
+        };
+      case 'routines.update':
+        return this.updateRoutine(params);
+      case 'workflows.list':
+        return this.workflowsList();
+      case 'workflows.suggestions':
+        return [];
+      case 'tasks.list':
+        return this.tasksList();
+      case 'usage.summary':
+        return this.usageSummary(params);
+      case 'usage.total':
+        return this.usageTotal();
+      case 'usage.status':
+        return this.usageStatus();
+      case 'usage.sync':
+        return { ok: true };
+      case 'files.list':
+        return this.filesList();
+      case 'files.read':
+        return this.filesRead(String(params['path'] ?? 'entry/src/main/ets/components/BottomNavDock.ets'));
+      case 'files.write': {
+        const p = String(params['path'] ?? '');
+        const txt = typeof params['text'] === 'string' ? (params['text'] as string) : '';
+        if (p.length > 0) this.fileTexts[p] = txt;
+        return { path: p, version: 'v2', size: txt.length };
+      }
+      case 'files.search':
+        return {
+          matches: [
+            { path: 'entry/src/main/ets/components/BottomNavDock.ets', line: 14, text: 'export function computeDockBottomOffset(' },
+            { path: 'entry/src/main/ets/pages/Index.ets', line: 3069, text: 'barBottomMargin: this.hdsTabBarBottomMargin(),' },
+          ],
+          truncated: false,
+        };
+      case 'git.status':
+        return {
+          isRepo: true,
+          branch: 'feat/harmony-full-hifi-sync',
+          ahead: 2,
+          behind: 0,
+          staged: 3,
+          unstaged: 2,
+          untracked: 1,
+          clean: false,
+          hasRemote: true,
+          remoteUrl: 'https://github.com/KettuAI/harmonyos.git',
+        };
+      case 'git.changes':
+        return [
+          { path: 'entry/src/main/ets/components/BottomNavDock.ets', status: 'modified', insertions: 28, deletions: 6 },
+          { path: 'entry/src/main/ets/components/TabTopBar.ets', status: 'modified', insertions: 14, deletions: 4 },
+          { path: 'entry/src/main/ets/pages/Index.ets', status: 'modified', insertions: 42, deletions: 11 },
+          { path: 'entry/src/main/ets/pages/SessionDetailPage.ets', status: 'modified', insertions: 19, deletions: 5 },
+        ];
+      case 'git.diff':
+        return {
+          path: String(params['path'] ?? 'entry/src/main/ets/components/BottomNavDock.ets'),
+          oldText: 'barBottomMargin: this.bottomInset + 12,',
+          newText: 'barBottomMargin: this.hdsTabBarBottomMargin(),',
+          binary: false,
+          tooLarge: false,
+        };
+      case 'git.branches':
+        return {
+          current: 'feat/harmony-full-hifi-sync',
+          branches: ['main', 'feat/harmony-full-hifi-sync', 'fix/bottom-dock-inset', 'feat/theme-library'],
+        };
+      case 'git.currentPullRequest':
+        return {
+          url: 'https://github.com/KettuAI/harmonyos/pull/248',
+          owner: 'KettuAI',
+          repo: 'harmonyos',
+          number: 248,
+          title: 'feat: HarmonyOS NEXT Hi-Fi Sync & Real Emulator Polish',
+          state: 'OPEN',
+          head: 'feat/harmony-full-hifi-sync',
+          base: 'main',
+          checksState: 'SUCCESS',
+          checksPassed: 6,
+          checksFailed: 0,
+          checksPending: 0,
+          additions: 412,
+          deletions: 88,
+          changedFiles: 14,
+          authorLogin: 'amigoer',
+        };
+      case 'git.tools':
+        return { git: true, gh: true, ghAuthenticated: true };
+      case 'terminals.list':
+        return [
+          { id: 'term-1', projectPath: DEMO_PROJECT_HARMONY, shell: '/bin/zsh', title: 'hvigorw assembleHap', busy: false, exitCode: 0, sessionId: DEMO_HERO_SESSION_RAW_ID },
+          { id: 'term-2', projectPath: DEMO_PROJECT_MAIN, shell: '/bin/zsh', title: 'hdc hilog watcher', busy: true, sessionId: DEMO_HERO_SESSION_RAW_ID },
+        ];
+      case 'terminals.attach':
+        return { cols: 80, rows: 24, replay: '$ hvigorw assembleHap --mode module\n> hvigor BUILD SUCCESSFUL in 56s\n$ hdc install -r entry-default-unsigned.hap\ninstall bundle successfully.\n$ ' };
+      case 'browser.tabs':
+        return [
+          { id: 'tab-1', title: 'Kettu Hi-Fi Preview · localhost:3000', url: 'http://localhost:3000/harmonyos', active: true },
+          { id: 'tab-2', title: 'HarmonyOS ArkUI Docs', url: 'https://developer.huawei.com/consumer/cn/doc/', active: false },
+        ];
+      case 'devices.list':
+        return [
+          { id: 'emu-phone-1', name: 'Huawei Mate 90 Pro (Emulator)', platform: 'harmonyos', state: 'connected', kind: 'emulator', sessionId: DEMO_HERO_SESSION_RAW_ID },
+          { id: 'emu-fold-1', name: 'Huawei Mate X8 (Foldable)', platform: 'harmonyos', state: 'available', kind: 'emulator' },
+        ];
+      case 'devices.environment':
+        return { adb: true, hdc: true, simctl: true };
+      case 'devices.allowed':
+        return { allowed: true };
+      case 'providers.list':
+        return this.providersList();
+      case 'providers.presets':
+        return this.providerPresets();
+      case 'providers.discover':
+        return [
+          { id: 'disc-deepseek', name: 'DeepSeek (from ~/.env)', category: 'builtin', baseUrl: 'https://api.deepseek.com', alreadyImported: false },
+        ];
+      case 'agentProviders.listAll':
+        return this.agentProviderBindings();
+      case 'providers.test':
+        return { ok: true, latencyMs: 142, modelCount: 4 };
+      case 'providers.refreshBalance':
+        return { amount: 42.8, remaining: 42.8, total: 100.0, used: 57.2, currency: 'USD', updatedAt: this.baseNow };
+      case 'sshVault.get':
+        return this.sshVaultSnapshot();
+      case 'ssh.listLeases':
+        return this.sshLeases();
+      case 'ssh.listForwards':
+        return [];
+      case 'sshVault.queryAudit':
+        return { records: [], hasMore: false };
+      case 'sync.status':
+        return this.cloudSyncState();
+      case 'sync.now':
+        this.syncLastAt = Date.now();
+        return this.cloudSyncState();
+      case 'sync.setEnabled':
+        this.syncEnabled = params['enabled'] !== false;
+        return this.cloudSyncState();
+      case 'themes.get':
+        return { activeId: this.activeThemeId, themes: this.installedThemes };
+      case 'themes.catalog':
+        return { themes: this.catalogThemes(), updatedAt: this.baseNow };
+      case 'themes.installCatalog':
+        return { ok: true, theme: this.installedThemes[1] };
+      case 'market.community':
+        return this.marketCommunity();
+      case 'market.skills':
+        return this.marketSkills();
+      case 'market.catalog':
+        return this.marketCatalog();
+      case 'market.mcpChecks':
+        return { 'mcp-kettu': { ok: true, toolCount: 18, checkedAt: this.baseNow }, 'mcp-github': { ok: true, toolCount: 24, checkedAt: this.baseNow } };
+      case 'market.connections':
+        return { 'mcp-kettu': { state: 'connected' }, 'mcp-github': { state: 'connected' } };
+      case 'market.mcpToolChanges':
+        return [];
+      case 'market.discoverMcp':
+        return { rows: [] };
+      case 'market.communityInstalled':
+        return { items: [] };
+      case 'market.ownPlugins':
+        return { plugins: [] };
+      case 'market.checkSkillUpdates':
+        return { updates: [] };
+      case 'market.published':
+        return { items: [] };
+      case 'market.builtinSkills':
+        return { skills: [], disabled: [] };
+      case 'memory.overview':
+        return { total: 18, globalCount: 6, projectCount: 9, botCount: 3 };
+      case 'memory.list':
+        return this.memoryEntries();
+      case 'star.status':
+        return { starred: true, starCount: 12840 };
+      default:
+        return {};
+    }
+  }
+
+  private hostInfo(): JsonObj {
+    return {
+      name: this.isMac ? 'Amigoer Mac Studio' : 'HK Build Server',
+      system: this.isMac ? 'macOS 15.4' : 'Ubuntu 24.04 LTS',
+      platform: this.isMac ? 'darwin' : 'linux',
+      arch: 'arm64',
+      version: '0.1.24',
+      kind: this.isMac ? 'desktop' : 'daemon',
+      deviceId: this.isMac ? 'mac-studio-01' : 'hk-build-02',
+      cloudEnabled: true,
+      computerUse: this.isMac,
+      account: { email: 'amigoer@kettu.sh' },
+      sharing: true,
+      remoteDataControl: true,
+      configSync: true,
+    };
+  }
+
+  private hostSettings(): JsonObj {
+    return {
+      general: {
+        promptSuggestions: true,
+        lightModel: { agentId: 'claude-code', model: 'claude-haiku-4-5' },
+      },
+      remote: {
+        enabled: true,
+        name: this.isMac ? 'Amigoer Mac Studio' : 'HK Build Server',
+        officialRelay: true,
+        ownRelay: !this.isMac,
+        ownRelayUrl: !this.isMac ? 'https://relay.amigoer.dev' : '',
+        directPort: 9876,
+        discoverable: true,
+      },
+      harness: { defaultAgent: 'claude-code' },
+      proxy: { enabled: false },
+      terminal: { shell: '/bin/zsh' },
+      git: { autoFetch: true },
+    };
+  }
+
+  private relayRegionsList(): JsonObj[] {
+    return [
+      { id: 'main', name: 'Global Auto', names: { 'zh-CN': '全球智能路由', en: 'Global Auto' }, url: 'https://relay.kettu.sh', state: 'connected', latencyMs: 18 },
+      { id: 'ap-east', name: 'Hong Kong', names: { 'zh-CN': '中国香港', en: 'Hong Kong' }, url: 'https://hk.relay.kettu.sh', state: 'connected', latencyMs: 14 },
+      { id: 'ap-northeast', name: 'Tokyo', names: { 'zh-CN': '东京', en: 'Tokyo' }, url: 'https://tyo.relay.kettu.sh', state: 'ready', latencyMs: 42 },
+      { id: 'us-west', name: 'San Jose', names: { 'zh-CN': '圣何塞', en: 'San Jose' }, url: 'https://sjc.relay.kettu.sh', state: 'ready', latencyMs: 128 },
+    ];
+  }
+
+  private remoteStatus(): JsonObj {
+    return {
+      state: 'running',
+      hostName: this.isMac ? 'Amigoer Mac Studio' : 'HK Build Server',
+      systemName: this.isMac ? 'macOS 15.4' : 'Ubuntu 24.04',
+      service: this.isMac ? false : { kind: 'daemon' },
+      direct: {
+        state: this.isMac ? 'listening' : 'ready',
+        port: 9876,
+        addresses: this.isMac ? ['192.168.1.42:9876'] : ['10.20.0.14:9876'],
+      },
+      relay: {
+        state: 'connected',
+        available: this.relayRegionsList(),
+        own: this.isMac
+          ? { state: 'off', url: '' }
+          : { state: 'connected', url: 'https://relay.amigoer.dev', pinned: true, keyTail: '9F4A' },
+      },
+      online: ['demo-harmony-phone', 'mac-client-01'],
+      devices: [
+        { id: 'demo-harmony-phone', name: 'HUAWEI Mate 90 Pro', platform: 'harmonyos', kind: 'harmonyos', online: true, addedAt: this.baseNow - 864000000, lastSeenAt: this.baseNow },
+        { id: 'ios-iphone-16', name: 'iPhone 16 Pro', platform: 'ios', kind: 'ios', online: false, addedAt: this.baseNow - 1728000000, lastSeenAt: this.baseNow - 5400000 },
+        { id: 'android-pixel-8', name: 'Pixel 8 Pro', platform: 'android', kind: 'android', online: false, addedAt: this.baseNow - 2592000000, lastSeenAt: this.baseNow - 14400000 },
+      ],
+    };
+  }
+
+  private remoteOverview(): JsonObj {
+    return {
+      status: this.remoteStatus(),
+      activeSessions: this.isMac ? 4 : 2,
+      activeClients: 1,
+    };
+  }
+
+  private remoteActivity(): JsonObj[] {
+    return [
+      { id: 'act-1', deviceName: 'HUAWEI Mate 90 Pro', platform: 'harmonyos', action: 'connected', route: this.isMac ? 'lan' : 'relay', at: this.baseNow - 60000 },
+      { id: 'act-2', deviceName: 'iPhone 16 Pro', platform: 'ios', action: 'approved_tool', route: 'relay', at: this.baseNow - 5400000 },
+    ];
+  }
+
+  private forwardsStatus(): JsonObj {
+    return {
+      allowUserForwards: true,
+      allowLanForwards: false,
+      active: [
+        { tunnelId: 'tun-3000', peerId: 'demo-harmony-phone', deviceName: 'HUAWEI Mate 90 Pro', targetHost: '127.0.0.1', targetPort: 3000, openedAt: this.baseNow - 300000, bytesIn: 482100, bytesOut: 91200 },
+      ],
+    };
+  }
+
+  private hostLoad(): JsonObj {
+    return {
+      at: Date.now(),
+      cpuPercent: this.isMac ? 28.4 : 41.2,
+      memory: {
+        usedBytes: this.isMac ? 41800000000 : 12400000000,
+        totalBytes: this.isMac ? 68719476736 : 34359738368,
+        usedPercent: this.isMac ? 60.8 : 36.1,
+      },
+      disk: {
+        usedBytes: 420000000000,
+        totalBytes: 1000000000000,
+        usedPercent: 42.0,
+      },
+      network: { rxBytesPerSec: 184000, txBytesPerSec: 62000 },
+      io: { readBytesPerSec: 4200000, writeBytesPerSec: 1100000 },
+      uptimeSec: this.isMac ? 412800 : 1984200,
+      loadAvg: this.isMac ? [2.14, 1.88, 1.65] : [1.42, 1.35, 1.28],
+    };
+  }
+
+  private installedPlugins(): JsonObj[] {
+    return [
+      { id: 'kettu-figma', name: 'Figma Bridge', version: '1.4.2', enabled: true, description: 'Inspect design frames & tokens directly from sessions' },
+      { id: 'kettu-github', name: 'GitHub Workflows', version: '2.1.0', enabled: true, description: 'Review PR checks, comments, and CI logs' },
+    ];
+  }
+
+  private agentsList(): JsonObj[] {
+    const now = this.baseNow;
+    return [
+      {
+        id: 'claude-code',
+        name: 'Claude Code',
+        state: 'ready',
+        registered: true,
+        cliInstalled: true,
+        forkSession: true,
+        version: '2.1.8',
+        capabilities: { rewind: true, reports: true, forkSession: true },
+        account: { kind: 'account', label: 'Claude Max', email: 'amigoer@kettu.sh', tier: '5x' },
+        limits: [
+          { window: 'five_hour', label: '5-hour', usedPercent: 38, resetsAt: now + 8400000, state: 'ok', observedAt: now },
+          { window: 'seven_day', label: 'Weekly', usedPercent: 62, resetsAt: now + 241200000, state: 'ok', observedAt: now },
+        ],
+        balances: [
+          { label: 'Extra usage', amount: 14.5, currency: 'USD' },
+        ],
+      },
+      {
+        id: 'codex',
+        name: 'Codex',
+        state: 'ready',
+        registered: true,
+        cliInstalled: true,
+        version: '0.14.2',
+        capabilities: { rewind: true, reports: true },
+        account: { kind: 'account', label: 'ChatGPT Pro', email: 'amigoer@kettu.sh', tier: 'Pro' },
+        limits: [
+          { window: 'five_hour', label: '5-hour', usedPercent: 24, resetsAt: now + 11200000, state: 'ok', observedAt: now },
+          { window: 'seven_day', label: 'Weekly', usedPercent: 41, resetsAt: now + 388800000, state: 'ok', observedAt: now },
+        ],
+        balances: [],
+      },
+      {
+        id: 'gemini',
+        name: 'Gemini CLI',
+        state: 'ready',
+        registered: true,
+        cliInstalled: true,
+        version: '0.9.6',
+        capabilities: { rewind: false, reports: true },
+        account: { kind: 'account', label: 'Google AI Ultra', email: 'amigoer@kettu.sh', tier: 'Ultra' },
+        limits: [
+          { window: 'daily', label: 'Daily', usedPercent: 19, resetsAt: now + 28800000, state: 'ok', observedAt: now },
+        ],
+        balances: [],
+      },
+      {
+        id: 'opencode',
+        name: 'OpenCode',
+        state: 'ready',
+        registered: true,
+        cliInstalled: true,
+        version: '0.4.1',
+        capabilities: { rewind: true },
+        limits: [],
+        balances: [],
+      },
+    ];
+  }
+
+  private agentsOptions(): JsonObj[] {
+    return [
+      {
+        agentId: 'claude-code',
+        config: [
+          {
+            id: 'model',
+            name: 'Model',
+            category: 'model',
+            type: 'select',
+            value: 'claude-opus-4-6',
+            choices: [
+              { value: 'claude-opus-4-6', name: 'Claude Opus 4.6', description: 'Deepest reasoning & architecture' },
+              { value: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6', description: 'Fast everyday coding' },
+              { value: 'claude-haiku-4-5', name: 'Claude Haiku 4.5', description: 'Quick searches & edits' },
+            ],
+          },
+          {
+            id: 'mode',
+            name: 'Permission mode',
+            category: 'mode',
+            type: 'select',
+            value: 'acceptEdits',
+            choices: [
+              { value: 'default', name: 'Ask before edits' },
+              { value: 'acceptEdits', name: 'Accept edits' },
+              { value: 'plan', name: 'Plan mode' },
+            ],
+          },
+        ],
+      },
+      {
+        agentId: 'codex',
+        config: [
+          {
+            id: 'model',
+            name: 'Model',
+            category: 'model',
+            type: 'select',
+            value: 'gpt-5.3-codex',
+            choices: [
+              { value: 'gpt-5.3-codex', name: 'GPT-5.3 Codex', description: 'High-throughput engineering' },
+              { value: 'o4-mini', name: 'o4-mini', description: 'Rapid verification' },
+            ],
+          },
+        ],
+      },
+      {
+        agentId: 'gemini',
+        config: [
+          {
+            id: 'model',
+            name: 'Model',
+            category: 'model',
+            type: 'select',
+            value: 'gemini-3-pro',
+            choices: [
+              { value: 'gemini-3-pro', name: 'Gemini 3 Pro', description: 'Large-context codebase reasoning' },
+            ],
+          },
+        ],
+      },
+    ];
+  }
+
+  private projectsList(): JsonObj[] {
+    const now = this.baseNow;
+    if (this.isMac) {
+      return [
+        {
+          name: 'kettu-harmonyos',
+          path: DEMO_PROJECT_HARMONY,
+          folders: [DEMO_PROJECT_HARMONY],
+          isRepository: true,
+          lastOpenedAt: now - 45000,
+          pinnedAt: now - 86400000,
+          order: 0,
+          icon: { kind: 'icon', value: 'smartphone', color: 'blue' },
+        },
+        {
+          name: 'KettuAI',
+          path: DEMO_PROJECT_MAIN,
+          folders: [DEMO_PROJECT_MAIN],
+          isRepository: true,
+          lastOpenedAt: now - 180000,
+          pinnedAt: now - 172800000,
+          order: 1,
+          icon: { kind: 'icon', value: 'layers', color: 'orange' },
+        },
+        {
+          name: 'relay-edge',
+          path: DEMO_PROJECT_RELAY,
+          folders: [DEMO_PROJECT_RELAY],
+          isRepository: true,
+          lastOpenedAt: now - 3200000,
+          order: 2,
+          icon: { kind: 'icon', value: 'globe', color: 'purple' },
+        },
+      ];
+    }
+    return [
+      {
+        name: 'cloud-api',
+        path: DEMO_PROJECT_CLOUD,
+        folders: [DEMO_PROJECT_CLOUD],
+        isRepository: true,
+        lastOpenedAt: now - 95000,
+        pinnedAt: now - 86400000,
+        order: 0,
+        icon: { kind: 'icon', value: 'cloud', color: 'green' },
+      },
+      {
+        name: 'ci-runners',
+        path: DEMO_PROJECT_CI,
+        folders: [DEMO_PROJECT_CI],
+        isRepository: true,
+        lastOpenedAt: now - 3900000,
+        order: 1,
+        icon: { kind: 'icon', value: 'terminal', color: 'slate' },
+      },
+    ];
+  }
+
+  private sessionsList(): JsonObj[] {
+    const now = this.baseNow;
+    if (this.isMac) {
+      // 10 sessions on Mac Studio (9 awaiting_permission + 1 running; combined with 5 awaiting on HK -> 14 Overview badge!)
+      return [
+        {
+          id: DEMO_HERO_SESSION_RAW_ID,
+          title: 'HarmonyOS Hi-Fi Sync & #121 Bottom Dock Polish',
+          agentId: 'claude-code',
+          model: 'claude-opus-4-6',
+          projectPath: DEMO_PROJECT_HARMONY,
+          branch: 'feat/harmony-full-hifi-sync',
+          status: 'awaiting_permission',
+          permissionCount: 1,
+          attention: 'permission',
+          pinnedAt: now - 3600000,
+          createdAt: now - 3600000,
+          updatedAt: now - 45000,
+          worktree: { path: DEMO_PROJECT_HARMONY, branch: 'feat/harmony-full-hifi-sync', base: 'main', baseOid: 'c51aea3', state: 'active' },
+          prs: [{ url: 'https://github.com/KettuAI/harmonyos/pull/248', owner: 'KettuAI', repo: 'harmonyos', number: 248, state: 'OPEN', failing: false }],
+          swarm: this.swarmSnapshot(),
+        },
+        {
+          id: 'sess-arkts-build',
+          title: 'Verify Mate X8 foldable split layout & zero double-Home',
+          agentId: 'codex',
+          model: 'gpt-5.3-codex',
+          projectPath: DEMO_PROJECT_HARMONY,
+          branch: 'feat/harmony-full-hifi-sync',
+          status: 'running',
+          turnStartedAt: now - 22000,
+          createdAt: now - 1800000,
+          updatedAt: now - 12000,
+        },
+        {
+          id: 'sess-usage-ranges',
+          title: 'Fix Usage 6-range bar single-line layout & Plan Limits cards',
+          agentId: 'claude-code',
+          model: 'claude-sonnet-4-6',
+          projectPath: DEMO_PROJECT_HARMONY,
+          status: 'awaiting_permission',
+          permissionCount: 1,
+          attention: 'permission',
+          createdAt: now - 7200000,
+          updatedAt: now - 420000,
+        },
+        {
+          id: 'sess-theme-engine',
+          title: 'Dynamic Theme Library live palette switching',
+          agentId: 'gemini',
+          model: 'gemini-3-pro',
+          projectPath: DEMO_PROJECT_HARMONY,
+          status: 'awaiting_permission',
+          permissionCount: 1,
+          attention: 'permission',
+          createdAt: now - 10800000,
+          updatedAt: now - 960000,
+        },
+        {
+          id: 'sess-kettu-proto',
+          title: 'Cross-platform Noise_IK test vector parity check',
+          agentId: 'claude-code',
+          model: 'claude-opus-4-6',
+          projectPath: DEMO_PROJECT_MAIN,
+          branch: 'main',
+          status: 'awaiting_permission',
+          permissionCount: 1,
+          attention: 'permission',
+          createdAt: now - 5400000,
+          updatedAt: now - 180000,
+        },
+        {
+          id: 'sess-kettu-bot',
+          title: 'Bot A·V Profile & 8-section single-page Settings',
+          agentId: 'codex',
+          model: 'gpt-5.3-codex',
+          projectPath: DEMO_PROJECT_MAIN,
+          status: 'awaiting_permission',
+          permissionCount: 1,
+          attention: 'permission',
+          createdAt: now - 14400000,
+          updatedAt: now - 1500000,
+        },
+        {
+          id: 'sess-kettu-ssh',
+          title: 'Managed SSH Vault lease revocation & audit export',
+          agentId: 'claude-code',
+          model: 'claude-sonnet-4-6',
+          projectPath: DEMO_PROJECT_MAIN,
+          status: 'awaiting_permission',
+          permissionCount: 1,
+          attention: 'permission',
+          createdAt: now - 21600000,
+          updatedAt: now - 2100000,
+        },
+        {
+          id: 'sess-relay-pin',
+          title: 'Cert-pinned official relay health probe in AP-East',
+          agentId: 'gemini',
+          model: 'gemini-3-pro',
+          projectPath: DEMO_PROJECT_RELAY,
+          branch: 'feat/ap-east-pin',
+          status: 'awaiting_permission',
+          permissionCount: 1,
+          attention: 'permission',
+          createdAt: now - 28800000,
+          updatedAt: now - 3200000,
+        },
+        {
+          id: 'sess-relay-d2',
+          title: 'Remote Access D2 automatic region sanitization',
+          agentId: 'opencode',
+          projectPath: DEMO_PROJECT_RELAY,
+          status: 'awaiting_permission',
+          permissionCount: 1,
+          attention: 'permission',
+          createdAt: now - 36000000,
+          updatedAt: now - 4800000,
+        },
+        {
+          id: 'sess-scratch-notes',
+          title: 'Release notes draft for v0.1.24 HarmonyOS NEXT',
+          agentId: 'claude-code',
+          scratch: true,
+          projectPath: '',
+          status: 'awaiting_permission',
+          permissionCount: 1,
+          attention: 'permission',
+          createdAt: now - 43200000,
+          updatedAt: now - 6400000,
+        },
+      ];
+    }
+
+    // 5 sessions on HK Build Server (4 awaiting_permission + 1 unread ready -> total 13 + 1 bot = 14!)
+    return [
+      {
+        id: 'sess-hk-deploy',
+        title: 'Roll out E2EE Cloud Sync vault migration to HK cluster',
+        agentId: 'claude-code',
+        model: 'claude-opus-4-6',
+        projectPath: DEMO_PROJECT_CLOUD,
+        branch: 'release/v0.24',
+        status: 'awaiting_permission',
+        permissionCount: 1,
+        attention: 'permission',
+        createdAt: now - 4200000,
+        updatedAt: now - 95000,
+      },
+      {
+        id: 'sess-hk-quota',
+        title: 'Tune rate limiter burst window for relay handshakes',
+        agentId: 'codex',
+        model: 'gpt-5.3-codex',
+        projectPath: DEMO_PROJECT_CLOUD,
+        status: 'awaiting_permission',
+        permissionCount: 1,
+        attention: 'permission',
+        createdAt: now - 16000000,
+        updatedAt: now - 2400000,
+      },
+      {
+        id: 'sess-hk-ci-hap',
+        title: 'Cache ohpm & hvigor layers on arm64 CI runners',
+        agentId: 'gemini',
+        model: 'gemini-3-pro',
+        projectPath: DEMO_PROJECT_CI,
+        branch: 'main',
+        status: 'awaiting_permission',
+        permissionCount: 1,
+        attention: 'permission',
+        createdAt: now - 26000000,
+        updatedAt: now - 3900000,
+      },
+      {
+        id: 'sess-hk-ci-sign',
+        title: 'Verify unsigned HAP artifact checksums on release tag',
+        agentId: 'claude-code',
+        model: 'claude-sonnet-4-6',
+        projectPath: DEMO_PROJECT_CI,
+        status: 'awaiting_permission',
+        permissionCount: 1,
+        attention: 'permission',
+        createdAt: now - 38000000,
+        updatedAt: now - 7100000,
+      },
+      {
+        id: 'sess-hk-bench',
+        title: 'Nightly memory & throughput benchmark suite',
+        agentId: 'codex',
+        projectPath: DEMO_PROJECT_CI,
+        status: 'awaiting_permission',
+        permissionCount: 1,
+        attention: 'permission',
+        createdAt: now - 52000000,
+        updatedAt: now - 9500000,
+      },
+    ];
+  }
+
+  private subSessionsList(): JsonObj[] {
+    if (!this.isMac) return [];
+    const now = this.baseNow;
+    return [
+      {
+        id: 'sess-sub-ui-polish',
+        parentSessionId: DEMO_HERO_SESSION_RAW_ID,
+        title: 'ui-polish · BottomNavDock & TabTopBar inset check',
+        agentId: 'claude-code',
+        agentName: 'Claude Code',
+        projectPath: DEMO_PROJECT_HARMONY,
+        status: 'running',
+        createdAt: now - 500000,
+        updatedAt: now - 8000,
+        subagent: {
+          parentSessionId: DEMO_HERO_SESSION_RAW_ID,
+          role: 'worker',
+          swarmMember: {
+            coordinatorSessionId: DEMO_HERO_SESSION_RAW_ID,
+            name: 'ui-polish',
+            role: 'worker',
+            model: 'claude-sonnet-4-6',
+            workspaceMode: 'share',
+            killed: false,
+            directPromptable: true,
+          },
+        },
+      },
+    ];
+  }
+
+  private swarmSnapshot(): JsonObj {
+    return {
+      swarmId: 'swarm-hifi-2026',
+      title: 'HarmonyOS Hi-Fi Sync',
+      status: 'active',
+      createdAt: new Date(this.baseNow - 900000).toISOString(),
+      source: 'disk',
+      channels: ['general', 'ui-audit', 'build'],
+      overview: {
+        goal: 'Ship 1:1 Hi-Fi parity across phone, Mate X8 foldable, and MatePad Pro 13',
+        doneCount: 5,
+        totalCount: 7,
+        streams: [
+          { id: 'ws-1', title: 'Navigation Dock & TopBar (#121)', goal: 'Single-applied gesture insets & clean 2-digit badge', members: ['coordinator', 'ui-polish'], doneCount: 2, totalCount: 2, status: 'done' },
+          { id: 'ws-2', title: 'Session Thread & Decision Cards', goal: 'Inline Visual Decision card + Compare modal + Swarm dock', members: ['ui-polish', 'theme-sync'], doneCount: 2, totalCount: 3, status: 'active' },
+          { id: 'ws-3', title: 'Foldable & Tablet Split Verification', goal: 'Verify zero double-Home on Mate X8 & MatePad Pro 13', members: ['qa-verifier'], doneCount: 1, totalCount: 2, status: 'active' },
+        ],
+      },
+      members: [
+        { name: 'coordinator', conversationId: DEMO_HERO_SESSION_RAW_ID, sessionId: DEMO_HERO_SESSION_RAW_ID, role: 'coordinator', state: 'working', model: 'claude-opus-4-6', workspaceMode: 'inherit', channels: ['general', 'ui-audit', 'build'], lastReadSeq: 6, lastPostSeq: 6, summary: 'Orchestrating visual polish & emulator capture' },
+        { name: 'ui-polish', conversationId: 'sess-sub-ui-polish', sessionId: 'sess-sub-ui-polish', role: 'worker', state: 'working', model: 'claude-sonnet-4-6', workspaceMode: 'share', channels: ['general', 'ui-audit'], lastReadSeq: 6, lastPostSeq: 5, summary: 'Refining BottomNavDock & 13-Tile Workbench labels' },
+        { name: 'theme-sync', conversationId: 'sess-sub-theme', role: 'worker', state: 'waiting', model: 'gemini-3-pro', workspaceMode: 'share', channels: ['general', 'ui-audit'], lastReadSeq: 5, lastPostSeq: 4, summary: 'Dynamic Theme Library dark-mode contrast checks complete' },
+        { name: 'qa-verifier', conversationId: 'sess-sub-qa', role: 'verifier', state: 'waiting', model: 'gpt-5.3-codex', workspaceMode: 'inherit', channels: ['general', 'build'], lastReadSeq: 6, lastPostSeq: 3, summary: 'kettu_kit 465/465 green, hvigorw assembleHap clean' },
+      ],
+      posts: [
+        { seq: 1, agent: 'coordinator', text: '@all Starting HarmonyOS NEXT real emulator audit. @ui-polish owns #121 dock & TabTopBar; @theme-sync owns Dynamic Theme contrast; @qa-verifier owns HAP build & tests.', time: '19:32', kind: 'brief', channel: 'general', mentions: ['all', 'ui-polish', 'theme-sync', 'qa-verifier'], refs: [] },
+        { seq: 2, agent: 'qa-verifier', text: 'kettu_kit 465/465 passed and `hvigorw assembleHap` produced `entry-default-unsigned.hap` (46 MB) cleanly.', time: '19:35', kind: 'done', channel: 'build', mentions: ['coordinator'], refs: [1] },
+        { seq: 3, agent: 'theme-sync', text: 'Verified Nordic Frost, Matcha Paper, and Obsidian Ember palettes across Light/Dark modes with WCAG AA contrast.', time: '19:38', kind: 'done', channel: 'ui-audit', mentions: ['coordinator'], refs: [1] },
+        { seq: 4, agent: 'ui-polish', text: 'Fixed `HdsTabs.barBottomMargin` double-inset (#121) and added visual decision card options for dock geometry. @coordinator ready for comparison review.', time: '19:41', kind: 'normal', channel: 'ui-audit', mentions: ['coordinator'], refs: [1, 2] },
+        { seq: 5, agent: 'ui-polish', text: 'Confirmed all 13 Workbench tiles and 6 Usage range tabs fit single-line in ZH & EN without truncation.', time: '19:43', kind: 'done', channel: 'ui-audit', mentions: [], refs: [4] },
+        { seq: 6, agent: 'coordinator', text: '@ui-polish @qa-verifier Great work! Next up: inspect real Huawei_Phone & Mate X8 screenshots and verify zero overlaps.', time: '19:45', kind: 'normal', channel: 'general', mentions: ['ui-polish', 'qa-verifier'], refs: [4, 5] },
+      ],
+    };
+  }
+
+  private sessionRequests(rawSessionId: string): JsonObj {
+    const now = this.baseNow;
+    if (this.isMac && rawSessionId === DEMO_HERO_SESSION_RAW_ID) {
+      return {
+        entries: [
+          {
+            id: 'req-perm-hap',
+            kind: 'tool',
+            at: now - 45000,
+            title: 'Bash',
+            toolKind: 'execute',
+            status: 'pending',
+            rawInput: JSON.stringify({ command: 'hvigorw assembleHap --mode module -p module=entry@default' }),
+            permission: {
+              requestId: 'perm-hap-1',
+              risk: 'low',
+              options: [
+                { optionId: 'allow_once', name: 'Allow once', kind: 'allow_once' },
+                { optionId: 'allow_always', name: 'Always allow', kind: 'allow_always' },
+                { optionId: 'reject_once', name: 'Deny', kind: 'reject_once' },
+              ],
+            },
+          },
+        ],
+        askedAt: { 'req-perm-hap': now - 45000 },
+        suggestions: [],
+      };
+    }
+    if (this.isMac && rawSessionId === 'sess-kettu-proto') {
+      return {
+        entries: [
+          {
+            id: 'req-perm-test',
+            kind: 'tool',
+            at: now - 180000,
+            title: 'Bash',
+            toolKind: 'execute',
+            status: 'pending',
+            rawInput: JSON.stringify({ command: 'npm test --prefix kettu_kit' }),
+            permission: {
+              requestId: 'perm-test-1',
+              risk: 'low',
+              options: [
+                { optionId: 'allow_once', name: 'Allow once', kind: 'allow_once' },
+                { optionId: 'reject_once', name: 'Deny', kind: 'reject_once' },
+              ],
+            },
+          },
+        ],
+        askedAt: { 'req-perm-test': now - 180000 },
+        suggestions: [],
+      };
+    }
+    if (!this.isMac && rawSessionId === 'sess-hk-deploy') {
+      return {
+        entries: [
+          {
+            id: 'req-perm-ssh',
+            kind: 'tool',
+            at: now - 95000,
+            title: 'Bash',
+            toolKind: 'execute',
+            status: 'pending',
+            rawInput: JSON.stringify({ command: 'ssh prod-sg-01 "kettu-sync migrate --dry-run"' }),
+            permission: {
+              requestId: 'perm-ssh-1',
+              risk: 'medium',
+              options: [
+                { optionId: 'allow_once', name: 'Allow once', kind: 'allow_once' },
+                { optionId: 'reject_once', name: 'Deny', kind: 'reject_once' },
+              ],
+            },
+          },
+        ],
+        askedAt: { 'req-perm-ssh': now - 95000 },
+        suggestions: [],
+      };
+    }
+    return { entries: [], askedAt: {}, suggestions: [] };
+  }
+
+  private sessionSnapshot(rawSessionId: string): JsonObj {
+    const now = this.baseNow;
+    const isHero = this.isMac && rawSessionId === DEMO_HERO_SESSION_RAW_ID;
+    const isCleanReply = this.isMac && rawSessionId === 'sess-usage-ranges';
+    const summaryTitle = isHero
+      ? 'HarmonyOS Hi-Fi Sync & #121 Bottom Dock Polish'
+      : (isCleanReply ? 'Fix Usage 6-range bar & Plan Limits cards' : `Roll out E2EE Cloud Sync vault migration`);
+
+    const entries: JsonObj[] = [
+      {
+        id: 'e-u1',
+        kind: 'user',
+        at: now - 600000,
+        content: [{ type: 'text', text: isCleanReply
+          ? 'Verify the 6-range Usage bar fits single-line in ZH & EN and check the Plan Limits cards.'
+          : 'Audit HarmonyOS bottom dock inset (#121), verify the 2-digit Overview badge, and give me a side-by-side visual decision for the dock geometry.' }],
+      },
+      {
+        id: 'e-t1',
+        kind: 'tool',
+        at: now - 580000,
+        title: 'Read',
+        toolKind: 'read',
+        status: 'completed',
+        rawInput: JSON.stringify({ file_path: 'entry/src/main/ets/components/BottomNavDock.ets' }),
+        locations: [{ path: 'entry/src/main/ets/components/BottomNavDock.ets' }],
+        content: [{ type: 'text', text: 'Read 291 lines from BottomNavDock.ets' }],
+      },
+      {
+        id: 'e-t2',
+        kind: 'tool',
+        at: now - 555000,
+        title: 'Edit',
+        toolKind: 'edit',
+        status: 'completed',
+        rawInput: JSON.stringify({ file_path: 'entry/src/main/ets/components/BottomNavDock.ets' }),
+        locations: [{ path: 'entry/src/main/ets/components/BottomNavDock.ets' }],
+        content: [
+          {
+            type: 'diff',
+            path: 'entry/src/main/ets/components/BottomNavDock.ets',
+            oldText: 'barBottomMargin: this.bottomInset + 12,',
+            newText: 'barBottomMargin: computeHdsTabBarBottomMargin(this.bottomInset, this.systemBottomInset),',
+          },
+        ],
+      },
+      {
+        id: 'e-a1',
+        kind: 'agent',
+        at: now - 520000,
+        durationMs: 14200,
+        markdown: [
+          'Fixed the double-applied bottom safe-area inset in `BottomNavDock.ets` (`#121`) and aligned the Liquid Glass chrome across phones and foldables.',
+          '',
+          '| Surface | Bottom Inset | Status |',
+          '| :--- | :--- | :--- |',
+          '| Gesture pill (phone) | `20 vp` on HdsTabs | Verified |',
+          '| Floating `RequestBar` | `dock + 10 vp` | Zero overlap |',
+          '| Mate X8 / MatePad Pro | Docked 320 vp rail | Zero double-Home |',
+          '',
+          '```ts',
+          'export function computeHdsTabBarBottomMargin(bottomInset: number, sysBottom: number): number {',
+          '  if (sysBottom > 0) return Math.round(sysBottom + 10);',
+          '  return Math.max(16, computeDockBottomOffset(bottomInset, sysBottom) - 4);',
+          '}',
+          '```',
+        ].join('\n'),
+      },
+      {
+        id: 'e-te1',
+        kind: 'turn_end',
+        at: now - 519000,
+        stopReason: 'end_turn',
+        durationMs: 14200,
+      },
+    ];
+    if (!isCleanReply) {
+      entries.push({
+        id: 'e-dec1',
+        kind: 'decision',
+        at: now - 480000,
+        updatedAt: now - 480000,
+        title: 'Bottom Navigation Dock Geometry',
+        prompt: 'Compare the floating Liquid Glass capsule against a classic full-width edge bar before shipping.',
+        compare: 'side',
+        status: this.decisionStatus,
+        answer: this.decisionAnswer ?? undefined,
+        options: [
+          {
+            id: 'opt-glass',
+            label: 'Liquid Glass Pill',
+            summary: '20 vp floating capsule + detached New Session circle with backdrop blur',
+            then: 'Keep single-applied HdsTabs margin & sync with iOS / Android hi-fi',
+            role: 'Recommended',
+            recommended: true,
+            preview: { kind: 'html', html: DEMO_DECISION_HTML_A },
+          },
+          {
+            id: 'opt-edge',
+            label: 'Classic Edge Bar',
+            summary: 'Full-width solid bar anchored to the screen bottom edge',
+            then: 'Flatten dock container and remove detached compose circle',
+            preview: { kind: 'html', html: DEMO_DECISION_HTML_B },
+          },
+        ],
+      });
+    }
+
+    return {
+      seq: 12,
+      older: 0,
+      plan: {
+        entries: [
+          { content: 'Fix HdsTabs bottom nav bar double-inset (#121)', status: 'completed' },
+          { content: 'Verify 13-Tile Workbench & Usage 6-range tabs in ZH/EN', status: 'completed' },
+          { content: 'Review visual decision card & Mate X8 wide split layout', status: 'in_progress' },
+        ],
+      },
+      session: {
+        id: rawSessionId,
+        title: summaryTitle,
+        agentId: 'claude-code',
+        agentName: 'Claude Code',
+        model: 'claude-opus-4-6',
+        projectPath: this.isMac ? DEMO_PROJECT_HARMONY : DEMO_PROJECT_CLOUD,
+        projectName: this.isMac ? 'kettu-harmonyos' : 'cloud-api',
+        status: 'idle',
+        createdAt: now - 3600000,
+        updatedAt: now - 45000,
+        suggestion: 'Run assembleHap and verify Mate X8 wide split layout',
+        config: this.agentsOptions()[0]['config'],
+        usage: {
+          used: 64200,
+          size: 200000,
+          cost: { amount: 0.42, currency: 'USD' },
+          tokens: { input: 184200, output: 11840, cacheRead: 162100, cacheWrite: 18400 },
+          cache: { lastRequestAt: now - 520000, ttl: 300000 },
+        },
+        outputSpeed: {
+          last: { tokens: 428, ms: 5760, approx: false, firstTokenMs: 410 },
+          recent: [{ rate: 68, approx: false }, { rate: 74, approx: false }, { rate: 76, approx: false }],
+          turn: { tokens: 1240, ms: 16750, requests: 3, approx: 0 },
+          session: { tokens: 11840, ms: 160000, requests: 14, approx: 0 },
+        },
+        worktree: { path: DEMO_PROJECT_HARMONY, branch: 'feat/harmony-full-hifi-sync', base: 'main', baseOid: 'c51aea3', state: 'active' },
+        pullRequests: [{ url: 'https://github.com/KettuAI/harmonyos/pull/248', owner: 'KettuAI', repo: 'harmonyos', number: 248, state: 'OPEN', failing: false }],
+        swarm: isHero ? this.swarmSnapshot() : undefined,
+      },
+      entries,
+    };
+  }
+
+  private answerDecision(params: JsonObj): JsonObj {
+    const kind = String(params['kind'] ?? 'pick');
+    const optionId = typeof params['optionId'] === 'string' ? (params['optionId'] as string) : undefined;
+    const note = typeof params['note'] === 'string' ? (params['note'] as string) : undefined;
+    const now = Date.now();
+    this.decisionStatus = 'answered';
+    this.decisionAnswer = {
+      kind,
+      optionId,
+      note,
+      at: now,
+      undoUntil: now + 30000,
+      device: { id: 'demo-harmony-phone', name: 'HUAWEI Mate 90 Pro' },
+    };
+    return { answeredAt: now, undoUntil: now + 30000 };
+  }
+
+  private botsList(): JsonObj {
+    const now = this.baseNow;
+    if (this.isMac) {
+      return {
+        bots: [
+          {
+            id: DEMO_BOT_PRIMARY_ID,
+            name: 'Kettu Ops',
+            handle: 'kettu-ops',
+            description: 'Coordinates PR checks, HAP builds, and visual QA across Apple & Huawei devices',
+            avatar: { kind: 'preset', preset: 'fox', palette: 'fox' },
+            agentId: 'claude-code',
+            model: 'claude-opus-4-6',
+            effort: 'high',
+            status: 'working',
+            paused: false,
+            activeCount: 2,
+            needsYouCount: 1,
+            todayCount: 9,
+            memoryCount: 14,
+            unread: true,
+            createdAt: now - 864000000,
+            updatedAt: now - 30000,
+            lastActivityAt: now - 30000,
+            roleMarkdown: 'You monitor HarmonyOS & Android builds, verify UI snapshots, and report regressions concisely.',
+            scope: { level: 'edit', web: true },
+            limits: { maxConcurrent: 4, maxDaily: 40, timeLimitMinutes: 20, maxUnattendedRounds: 6 },
+            mainSessionId: 'bot-sess-ops-main',
+            defaultChatId: 'chat-ops-main',
+            chats: [
+              { id: 'chat-ops-main', title: 'Main coordination', kind: 'main', sessionId: 'bot-sess-ops-main', updatedAt: now - 30000, unread: true },
+              { id: 'chat-ops-release', title: 'v0.1.24 Release Gate', kind: 'thread', sessionId: 'bot-sess-ops-rel', updatedAt: now - 3600000, unread: false },
+            ],
+            notify: { needsYou: true, finished: true, digest: 'daily' },
+            authorizedHosts: [
+              { hostId: DEMO_MAC_HOST_ID, name: 'Amigoer Mac Studio', projectMode: 'selected', projects: [{ path: DEMO_PROJECT_HARMONY, name: 'kettu-harmonyos' }] },
+            ],
+            webhooks: [
+              { id: 'wh-github-ci', name: 'GitHub Actions CI', enabled: true, authMode: 'hmac', lastDeliveryAt: now - 420000 },
+            ],
+          },
+          {
+            id: 'bot-design-critic',
+            name: 'Pixel Auditor',
+            handle: 'pixel-auditor',
+            description: 'Audits typography, safe-area insets, and bilingual truncation across screenshots',
+            avatar: { kind: 'preset', preset: 'owl', palette: 'indigo' },
+            agentId: 'gemini',
+            model: 'gemini-3-pro',
+            status: 'idle',
+            paused: false,
+            activeCount: 0,
+            needsYouCount: 0,
+            todayCount: 5,
+            memoryCount: 8,
+            unread: true,
+            createdAt: now - 604800000,
+            updatedAt: now - 900000,
+            lastActivityAt: now - 900000,
+            roleMarkdown: 'Inspect rendered mobile screenshots for spacing, alignment, and contrast.',
+            scope: { level: 'read', web: false },
+            limits: { maxConcurrent: 2, maxDaily: 25, timeLimitMinutes: 15, maxUnattendedRounds: 4 },
+            mainSessionId: 'bot-sess-pixel-main',
+            defaultChatId: 'chat-pixel-main',
+            chats: [{ id: 'chat-pixel-main', title: 'UI Audits', kind: 'main', sessionId: 'bot-sess-pixel-main', updatedAt: now - 900000, unread: true }],
+          },
+        ],
+        requests: [
+          {
+            id: 'breq-1',
+            botId: DEMO_BOT_PRIMARY_ID,
+            title: 'Verify Mate X8 unfolded sidebar & empty detail state',
+            status: 'running',
+            source: 'chat',
+            sessionId: DEMO_HERO_SESSION_RAW_ID,
+            createdAt: now - 600000,
+            updatedAt: now - 30000,
+          },
+          {
+            id: 'breq-2',
+            botId: DEMO_BOT_PRIMARY_ID,
+            title: 'Confirm kettu_kit 465/465 protocol vector tests',
+            status: 'done',
+            source: 'webhook',
+            createdAt: now - 3600000,
+            updatedAt: now - 3200000,
+          },
+        ],
+      };
+    }
+    return {
+      bots: [
+        {
+          id: 'bot-hk-sentinel',
+          name: 'Relay Sentinel',
+          handle: 'relay-sentinel',
+          description: 'Watches AP-East relay latency, TLS pins, and SSH vault leases on HK Build Server',
+          avatar: { kind: 'preset', preset: 'compass', palette: 'sage' },
+          agentId: 'codex',
+          model: 'gpt-5.3-codex',
+          status: 'idle',
+          paused: false,
+          activeCount: 0,
+          needsYouCount: 0,
+          todayCount: 4,
+          memoryCount: 6,
+          unread: false,
+          createdAt: now - 432000000,
+          updatedAt: now - 1800000,
+          lastActivityAt: now - 1800000,
+          roleMarkdown: 'Watch relay latency and notify on anomalies.',
+          scope: { level: 'read', web: false },
+          limits: { maxConcurrent: 2, maxDaily: 30, timeLimitMinutes: 10, maxUnattendedRounds: 3 },
+          mainSessionId: 'bot-sess-sentinel',
+          defaultChatId: 'chat-sentinel',
+          chats: [{ id: 'chat-sentinel', title: 'Health Watch', kind: 'main', sessionId: 'bot-sess-sentinel', updatedAt: now - 1800000, unread: false }],
+        },
+      ],
+      requests: [],
+    };
+  }
+
+  private botById(botId: string): JsonObj {
+    const list = this.botsList()['bots'] as JsonObj[];
+    for (let i = 0; i < list.length; i++) {
+      if (String(list[i]['id']) === botId) return { bot: list[i] };
+    }
+    return { bot: list[0] };
+  }
+
+  private botChannelsList(): JsonObj {
+    return {
+      channels: [
+        { key: 'plugin:telegram', name: 'Telegram', state: 'connected', identity: '@kettu_ops_bot' },
+        { key: 'plugin:slack', name: 'Slack', state: 'connected', identity: '#harmony-release' },
+      ],
+    };
+  }
+
+  private botTargetsList(): JsonObj {
+    return {
+      targets: [
+        { hostId: DEMO_MAC_HOST_ID, name: 'Amigoer Mac Studio', platform: 'darwin', online: true, projects: [{ path: DEMO_PROJECT_HARMONY, name: 'kettu-harmonyos' }] },
+        { hostId: DEMO_LINUX_HOST_ID, name: 'HK Build Server', platform: 'linux', online: true, projects: [{ path: DEMO_PROJECT_CLOUD, name: 'cloud-api' }] },
+      ],
+    };
+  }
+
+  private botMemoryProposals(): JsonObj {
+    return {
+      proposals: [
+        {
+          id: 'mp-1',
+          title: 'Always verify HdsTabs single-applied bottom inset',
+          description: 'Avoid double-applying bottomInset when HdsTabs.barFloatingStyle is active',
+          body: 'HdsTabs internally avoids TYPE_NAVIGATION_INDICATOR; keep barBottomMargin at 4 vp on gesture phones.',
+          createdAt: this.baseNow - 1200000,
+        },
+      ],
+    };
+  }
+
+  private botSpaceList(): JsonObj {
+    return {
+      entries: [
+        { name: 'release-checklist.md', path: 'release-checklist.md', kind: 'file', size: 1840, updatedAt: this.baseNow - 600000 },
+        { name: 'emulator-shots', path: 'emulator-shots', kind: 'folder', size: 0, updatedAt: this.baseNow - 300000 },
+      ],
+    };
+  }
+
+  private botWorkspaceList(): JsonObj {
+    return {
+      entries: [
+        { name: 'checklist.md', path: 'checklist.md', kind: 'file', size: 142, updatedAt: this.baseNow - 300000 },
+        { name: 'hifi-notes.md', path: 'hifi-notes.md', kind: 'file', size: 924, updatedAt: this.baseNow - 900000 },
+      ],
+    };
+  }
+
+  private artifactsList(): JsonObj[] {
+    const now = this.baseNow;
+    if (!this.isMac) {
+      return [
+        {
+          id: 'art-relay-bench',
+          title: 'AP-East Relay Latency Benchmark',
+          type: 'page',
+          project: 'cloud-api',
+          version: 2,
+          sessionId: 'sess-hk-bench',
+          pages: 1,
+          size: 4820,
+          updatedAt: now - 3600000,
+        },
+      ];
+    }
+    return [
+      {
+        id: 'art-hifi-report',
+        title: 'HarmonyOS Hi-Fi Verification Report',
+        type: 'page',
+        project: 'kettu-harmonyos',
+        version: 3,
+        sessionId: DEMO_HERO_SESSION_RAW_ID,
+        pages: 1,
+        size: 6120,
+        updatedAt: now - 900000,
+      },
+      {
+        id: 'art-arch-spec',
+        title: 'Adaptive Split-View Architecture Spec',
+        type: 'document',
+        project: 'kettu-harmonyos',
+        version: 2,
+        sessionId: 'sess-arkts-build',
+        pages: 1,
+        size: 3910,
+        updatedAt: now - 7200000,
+      },
+      {
+        id: 'art-release-deck',
+        title: 'Kettu v0.1.24 Cross-Platform Deck',
+        type: 'slides',
+        project: 'KettuAI',
+        version: 1,
+        sessionId: 'sess-kettu-proto',
+        pages: 12,
+        size: 12400,
+        updatedAt: now - 43200000,
+      },
+      {
+        id: 'art-theme-tokens',
+        title: 'Dynamic Theme Palette Canvas',
+        type: 'page',
+        project: 'kettu-harmonyos',
+        version: 4,
+        sessionId: 'sess-theme-engine',
+        canvas: true,
+        pages: 4,
+        size: 8280,
+        updatedAt: now - 18000000,
+      },
+    ];
+  }
+
+  private readArtifact(id: string): JsonObj {
+    return {
+      id,
+      title: 'HarmonyOS Hi-Fi Verification Report',
+      version: 3,
+      html: DEMO_ARTIFACT_HTML,
+      files: [{ path: 'index.html', type: 'text/html', size: DEMO_ARTIFACT_HTML.length }],
+    };
+  }
+
+  private buildInitialRoutines(): JsonObj[] {
+    const now = this.baseNow;
+    if (!this.isMac) {
+      return [
+        {
+          id: 'rt-hk-cve',
+          name: 'Dependency & CVE Security Scan',
+          prompt: 'Audit npm and cargo dependencies on HK cluster and summarize critical CVEs.',
+          agentId: 'codex',
+          projectPath: DEMO_PROJECT_CLOUD,
+          enabled: true,
+          trigger: { kind: 'schedule', schedule: { kind: 'weekly', days: [0, 1, 2, 3, 4, 5, 6], time: '03:00' } },
+          scope: { level: 'read', web: false },
+          lastRun: { id: 'run-hk-1', routineId: 'rt-hk-cve', status: 'succeeded', trigger: 'schedule', startedAt: now - 28800000, endedAt: now - 28740000, summary: 'Zero critical CVEs found across 42 packages' },
+          nextRunAt: now + 57600000,
+          createdAt: now - 604800000,
+          updatedAt: now - 28800000,
+        },
+      ];
+    }
+    return [
+      {
+        id: 'rt-daily-pr',
+        name: 'Morning PR & CI Digest',
+        prompt: 'Summarize open pull requests, failing checks, and review blockers across KettuAI.',
+        agentId: 'claude-code',
+        projectPath: DEMO_PROJECT_MAIN,
+        enabled: true,
+        trigger: { kind: 'schedule', schedule: { kind: 'weekly', days: [1, 2, 3, 4, 5], time: '09:30' } },
+        scope: { level: 'read', web: true },
+        lastRun: { id: 'run-pr-1', routineId: 'rt-daily-pr', status: 'succeeded', trigger: 'schedule', startedAt: now - 3600000, endedAt: now - 3542000, summary: 'Reviewed 6 PRs, zero blockers' },
+        nextRunAt: now + 82800000,
+        createdAt: now - 1209600000,
+        updatedAt: now - 3600000,
+      },
+      {
+        id: 'rt-nightly-hap',
+        name: 'Nightly HarmonyOS HAP Build & Test',
+        prompt: 'Run npm test --prefix kettu_kit and hvigorw assembleHap, report any ArkTS warnings.',
+        agentId: 'codex',
+        projectPath: DEMO_PROJECT_HARMONY,
+        enabled: true,
+        trigger: { kind: 'schedule', schedule: { kind: 'weekly', days: [0, 1, 2, 3, 4, 5, 6], time: '02:00' } },
+        scope: { level: 'commands', web: false },
+        lastRun: { id: 'run-hap-1', routineId: 'rt-nightly-hap', status: 'succeeded', trigger: 'schedule', startedAt: now - 43200000, endedAt: now - 43120000, summary: '465/465 passed · entry-default-unsigned.hap built in 25s' },
+        nextRunAt: now + 43200000,
+        createdAt: now - 864000000,
+        updatedAt: now - 43200000,
+      },
+      {
+        id: 'rt-weekly-usage',
+        name: 'Weekly Token & Cost Review',
+        prompt: 'Compare weekly spend by model and suggest prompt caching improvements.',
+        agentId: 'gemini',
+        projectPath: DEMO_PROJECT_MAIN,
+        enabled: false,
+        trigger: { kind: 'schedule', schedule: { kind: 'weekly', days: [5], time: '18:00' } },
+        scope: { level: 'read', web: false },
+        lastRun: { id: 'run-use-1', routineId: 'rt-weekly-usage', status: 'succeeded', trigger: 'schedule', startedAt: now - 345600000, endedAt: now - 345520000, summary: 'Prompt cache hit rate improved to 88%' },
+        nextRunAt: now + 259200000,
+        createdAt: now - 1728000000,
+        updatedAt: now - 345600000,
+      },
+    ];
+  }
+
+  private updateRoutine(params: JsonObj): JsonObj {
+    const id = String(params['id'] ?? params['routineId'] ?? '');
+    const changes = (params['changes'] as JsonObj | undefined) ?? params;
+    for (let i = 0; i < this.routinesState.length; i++) {
+      if (String(this.routinesState[i]['id']) === id) {
+        if (typeof changes['enabled'] === 'boolean') {
+          this.routinesState[i]['enabled'] = changes['enabled'];
+        }
+        return this.routinesState[i];
+      }
+    }
+    return this.routinesState[0] ?? {};
+  }
+
+  private workflowsList(): JsonObj[] {
+    if (!this.isMac) return [];
+    return [
+      {
+        id: 'wf-hifi-gate',
+        name: 'HarmonyOS Hi-Fi Release Gate',
+        description: 'Run kettu_kit tests, assemble HAP, capture phone & foldable screens, and audit layout',
+        enabled: true,
+        steps: [
+          { id: 's1', title: 'Run protocol test suite', agentId: 'codex' },
+          { id: 's2', title: 'Build HarmonyOS HAP', agentId: 'claude-code' },
+          { id: 's3', title: 'Visual polish audit', agentId: 'gemini' },
+        ],
+      },
+      {
+        id: 'wf-security-audit',
+        name: 'Noise & E2EE Security Review',
+        description: 'Verify Noise_IK vectors, certificate pins, and Asset Store key handling',
+        enabled: true,
+        steps: [
+          { id: 's1', title: 'Check test vectors', agentId: 'claude-code' },
+          { id: 's2', title: 'Audit storage boundaries', agentId: 'codex' },
+        ],
+      },
+    ];
+  }
+
+  private tasksList(): JsonObj[] {
+    if (!this.isMac) return [];
+    const now = this.baseNow;
+    return [
+      {
+        id: 'task-hifi-ship',
+        title: 'Ship HarmonyOS NEXT Hi-Fi Sync',
+        workflowId: 'wf-hifi-gate',
+        workflowName: 'HarmonyOS Hi-Fi Release Gate',
+        projectPath: DEMO_PROJECT_HARMONY,
+        status: 'running',
+        stepIndex: 2,
+        stepCount: 3,
+        createdAt: now - 7200000,
+        updatedAt: now - 120000,
+      },
+    ];
+  }
+
+  private usageSummary(params: JsonObj): JsonObj {
+    const rawStarts = Array.isArray(params['dayStarts']) ? (params['dayStarts'] as unknown[]) : [];
+    const dayCount = rawStarts.length > 0 ? rawStarts.length : 30;
+    const days: JsonObj[] = [];
+    const agents = this.isMac ? ['claude-code', 'codex', 'gemini'] : ['claude-code', 'codex'];
+    const mult = this.isMac ? 1.0 : 0.45;
+
+    for (let d = 0; d < dayCount; d++) {
+      const wave = 0.55 + 0.45 * Math.abs(Math.sin((d + 3) * 0.65));
+      for (let a = 0; a < agents.length; a++) {
+        const weight = a === 0 ? 1.0 : a === 1 ? 0.58 : 0.34;
+        const input = Math.round(42000 * wave * weight * mult);
+        const output = Math.round(9800 * wave * weight * mult);
+        const cacheRead = Math.round(135000 * wave * weight * mult);
+        const cacheWrite = Math.round(16000 * wave * weight * mult);
+        const reasoning = a === 1 ? Math.round(4200 * wave * mult) : Math.round(1800 * wave * weight * mult);
+        const cost = Number(((input * 0.000003 + output * 0.000015 + cacheRead * 0.0000003) * 1.1).toFixed(4));
+        days.push({
+          day: d,
+          agentId: agents[a],
+          input,
+          output,
+          reasoning,
+          cacheRead,
+          cacheWrite,
+          requests: Math.max(2, Math.round(18 * wave * weight)),
+          turns: Math.max(1, Math.round(6 * wave * weight)),
+          cost,
+          unpricedTokens: 0,
+          cacheSaved: Number((cacheRead * 0.0000027).toFixed(4)),
+        });
+      }
+    }
+
+    const clock: JsonObj[] = [];
+    for (let h = 8; h <= 23; h++) {
+      const peak = h >= 10 && h <= 21 ? 1.0 : 0.4;
+      clock.push({
+        hour: h,
+        agentId: 'claude-code',
+        input: Math.round(18000 * peak * mult),
+        output: Math.round(4200 * peak * mult),
+        reasoning: Math.round(900 * peak * mult),
+        cacheRead: Math.round(64000 * peak * mult),
+        cacheWrite: Math.round(6200 * peak * mult),
+        requests: Math.round(9 * peak),
+        turns: Math.round(3 * peak),
+        cost: Number((0.18 * peak * mult).toFixed(3)),
+        unpricedTokens: 0,
+        cacheSaved: Number((0.14 * peak * mult).toFixed(3)),
+      });
+    }
+
+    const models: JsonObj[] = [
+      { model: 'claude-opus-4-6', agentId: 'claude-code', input: Math.round(640000 * mult), output: Math.round(142000 * mult), reasoning: Math.round(38000 * mult), cacheRead: Math.round(2180000 * mult), cacheWrite: Math.round(240000 * mult), requests: 214, turns: 74, cost: Number((14.82 * mult).toFixed(2)), unpricedTokens: 0, cacheSaved: Number((6.45 * mult).toFixed(2)) },
+      { model: 'claude-sonnet-4-6', agentId: 'claude-code', input: Math.round(420000 * mult), output: Math.round(96000 * mult), reasoning: Math.round(12000 * mult), cacheRead: Math.round(1420000 * mult), cacheWrite: Math.round(150000 * mult), requests: 168, turns: 61, cost: Number((6.24 * mult).toFixed(2)), unpricedTokens: 0, cacheSaved: Number((3.82 * mult).toFixed(2)) },
+      { model: 'gpt-5.3-codex', agentId: 'codex', input: Math.round(510000 * mult), output: Math.round(118000 * mult), reasoning: Math.round(64000 * mult), cacheRead: Math.round(1120000 * mult), cacheWrite: Math.round(80000 * mult), requests: 142, turns: 52, cost: Number((5.96 * mult).toFixed(2)), unpricedTokens: 0, cacheSaved: Number((2.41 * mult).toFixed(2)) },
+      { model: 'gemini-3-pro', agentId: 'gemini', input: Math.round(290000 * mult), output: Math.round(62000 * mult), reasoning: Math.round(18000 * mult), cacheRead: Math.round(680000 * mult), cacheWrite: Math.round(45000 * mult), requests: 78, turns: 29, cost: Number((2.18 * mult).toFixed(2)), unpricedTokens: 0, cacheSaved: Number((1.12 * mult).toFixed(2)) },
+    ];
+
+    const projects: JsonObj[] = this.isMac
+      ? [
+          { project: DEMO_PROJECT_HARMONY, scratch: false, agentId: 'claude-code', input: 680000, output: 158000, reasoning: 32000, cacheRead: 2240000, cacheWrite: 245000, requests: 234, turns: 82, cost: 13.45, unpricedTokens: 0, cacheSaved: 6.12 },
+          { project: DEMO_PROJECT_MAIN, scratch: false, agentId: 'codex', input: 520000, output: 112000, reasoning: 44000, cacheRead: 1380000, cacheWrite: 120000, requests: 164, turns: 58, cost: 7.86, unpricedTokens: 0, cacheSaved: 3.45 },
+          { project: DEMO_PROJECT_RELAY, scratch: false, agentId: 'gemini', input: 240000, output: 54000, reasoning: 16000, cacheRead: 590000, cacheWrite: 42000, requests: 72, turns: 26, cost: 2.14, unpricedTokens: 0, cacheSaved: 1.08 },
+        ]
+      : [
+          { project: DEMO_PROJECT_CLOUD, scratch: false, agentId: 'claude-code', input: 310000, output: 68000, reasoning: 14000, cacheRead: 980000, cacheWrite: 92000, requests: 98, turns: 34, cost: 5.42, unpricedTokens: 0, cacheSaved: 2.38 },
+        ];
+
+    return {
+      days,
+      clock,
+      models,
+      projects,
+      sources: { 'claude-code': 'logs', codex: 'logs', gemini: 'logs' },
+      first: this.baseNow - 90 * 86400000,
+      agents,
+      pricesAsOf: '2026-12-01',
+    };
+  }
+
+  private usageTotal(): JsonObj {
+    if (this.isMac) {
+      return {
+        total: 1482600,
+        byAgent: { 'claude-code': 842400, codex: 418200, gemini: 222000 },
+        requests: 94,
+        turns: 31,
+        cost: 4.86,
+        unpricedTokens: 0,
+        cacheSaved: 2.94,
+      };
+    }
+    return {
+      total: 426400,
+      byAgent: { 'claude-code': 284000, codex: 142400 },
+      requests: 32,
+      turns: 11,
+      cost: 1.42,
+      unpricedTokens: 0,
+      cacheSaved: 0.88,
+    };
+  }
+
+  private usageStatus(): JsonObj {
+    return {
+      fromComputer: true,
+      unavailable: false,
+      recordSince: this.baseNow - 90 * 86400000,
+      scanning: null,
+      logs: [
+        { agentId: 'claude-code', locations: ['~/.claude/projects'], found: true, rows: 1420, first: this.baseNow - 90 * 86400000, last: this.baseNow - 60000, syncedAt: this.baseNow - 60000, error: null },
+        { agentId: 'codex', locations: ['~/.codex/sessions'], found: true, rows: 680, first: this.baseNow - 60 * 86400000, last: this.baseNow - 120000, syncedAt: this.baseNow - 60000, error: null },
+      ],
+    };
+  }
+
+  private filesList(): JsonObj {
+    return {
+      paths: [
+        'entry/src/main/ets/components/BottomNavDock.ets',
+        'entry/src/main/ets/components/TabTopBar.ets',
+        'entry/src/main/ets/components/AdaptiveShellLayout.ets',
+        'entry/src/main/ets/pages/Index.ets',
+        'entry/src/main/ets/pages/HomeSessionsTab.ets',
+        'entry/src/main/ets/pages/SessionDetailPage.ets',
+        'entry/src/main/ets/pages/UsageTabView.ets',
+        'entry/src/main/ets/theme/Palette.ets',
+        'build-profile.json5',
+        'AGENTS.md',
+      ],
+      truncated: false,
+    };
+  }
+
+  private filesRead(path: string): JsonObj {
+    const text = this.fileTexts[path] ?? DEMO_SOURCE_FILE_BOTTOM_DOCK;
+    return {
+      kind: 'text',
+      path,
+      size: text.length,
+      text,
+      version: 'v1',
+      editable: true,
+    };
+  }
+
+  private providersList(): JsonObj[] {
+    return [
+      {
+        id: 'prov-anthropic',
+        name: 'Anthropic Direct',
+        presetId: 'anthropic',
+        category: 'builtin',
+        enabled: true,
+        hasKey: true,
+        keyHint: 'sk-ant-•••94A2',
+        endpoints: { anthropic: 'https://api.anthropic.com' },
+        balance: { amount: 42.8, remaining: 42.8, total: 100.0, used: 57.2, currency: 'USD', updatedAt: this.baseNow - 300000 },
+        models: [
+          { id: 'claude-opus-4-6', name: 'Claude Opus 4.6', enabled: true, contextWindow: 200000, maxOutput: 32000, pricing: { input: 15, output: 75, currency: 'USD' }, capabilities: { vision: true, reasoning: true, tools: true, caching: true } },
+          { id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6', enabled: true, contextWindow: 200000, maxOutput: 16000, pricing: { input: 3, output: 15, currency: 'USD' }, capabilities: { vision: true, reasoning: true, tools: true, caching: true } },
+        ],
+      },
+      {
+        id: 'prov-openai',
+        name: 'OpenAI',
+        presetId: 'openai',
+        category: 'builtin',
+        enabled: true,
+        hasKey: true,
+        keyHint: 'sk-proj-•••3C1F',
+        endpoints: { openaiChat: 'https://api.openai.com/v1', openaiResponses: 'https://api.openai.com/v1/responses' },
+        balance: { amount: 28.4, remaining: 28.4, total: 50.0, used: 21.6, currency: 'USD', updatedAt: this.baseNow - 600000 },
+        models: [
+          { id: 'gpt-5.3-codex', name: 'GPT-5.3 Codex', enabled: true, contextWindow: 256000, maxOutput: 32000, pricing: { input: 2.5, output: 10, currency: 'USD' }, capabilities: { vision: true, reasoning: true, tools: true, caching: true } },
+        ],
+      },
+      {
+        id: 'prov-openrouter',
+        name: 'OpenRouter Gateway',
+        presetId: 'openrouter',
+        category: 'aggregator',
+        enabled: true,
+        hasKey: true,
+        keyHint: 'sk-or-•••7E8B',
+        endpoints: { openaiChat: 'https://openrouter.ai/api/v1' },
+        balance: { amount: 18.9, remaining: 18.9, currency: 'USD', updatedAt: this.baseNow - 900000 },
+        models: [
+          { id: 'google/gemini-3-pro', name: 'Gemini 3 Pro', enabled: true, contextWindow: 1000000, pricing: { input: 1.25, output: 5, currency: 'USD' }, capabilities: { vision: true, reasoning: true, tools: true } },
+          { id: 'deepseek/deepseek-r2', name: 'DeepSeek R2', enabled: true, contextWindow: 128000, pricing: { input: 0.55, output: 2.19, currency: 'USD' }, capabilities: { reasoning: true, tools: true } },
+        ],
+      },
+      {
+        id: 'prov-ollama',
+        name: 'Local Ollama (M4 Max)',
+        presetId: 'ollama',
+        category: 'local',
+        enabled: true,
+        hasKey: false,
+        endpoints: { openaiChat: 'http://127.0.0.1:11434/v1' },
+        models: [
+          { id: 'qwen3-coder:32b', name: 'Qwen3 Coder 32B', enabled: true, contextWindow: 128000, capabilities: { tools: true } },
+        ],
+      },
+    ];
+  }
+
+  private providerPresets(): JsonObj[] {
+    return [
+      { id: 'anthropic', name: 'Anthropic', category: 'builtin', endpoints: { anthropic: 'https://api.anthropic.com' } },
+      { id: 'openai', name: 'OpenAI', category: 'builtin', endpoints: { openaiChat: 'https://api.openai.com/v1' } },
+      { id: 'openrouter', name: 'OpenRouter', category: 'aggregator', endpoints: { openaiChat: 'https://openrouter.ai/api/v1' } },
+      { id: 'ollama', name: 'Ollama', category: 'local', endpoints: { openaiChat: 'http://127.0.0.1:11434/v1' } },
+    ];
+  }
+
+  private agentProviderBindings(): JsonObj[] {
+    return [
+      { agentId: 'claude-code', agentName: 'Claude Code', providerIds: ['prov-anthropic', 'prov-openrouter'] },
+      { agentId: 'codex', agentName: 'Codex', providerIds: ['prov-openai'] },
+      { agentId: 'opencode', agentName: 'OpenCode', providerIds: ['prov-openrouter', 'prov-ollama'] },
+    ];
+  }
+
+  private sshVaultSnapshot(): JsonObj {
+    const now = this.baseNow;
+    return {
+      enabled: true,
+      activeLeasesCount: 1,
+      servers: [
+        {
+          id: 'ssh-prod-sg',
+          alias: 'prod-sg-01',
+          host: '10.88.12.4',
+          port: 22,
+          username: 'deploy',
+          tier: 'production',
+          credentialId: 'cred-ed25519',
+          group: 'Production',
+          tags: ['relay', 'ap-southeast'],
+          note: 'Primary Singapore relay edge node',
+          hostKey: { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:k8vQ2xM9pR4tW7nL1cB6yH3jD5fS8gA0eZ', verifiedAt: now - 864000000 },
+          lastVerifiedAt: now - 1800000,
+          createdAt: now - 2592000000,
+          updatedAt: now - 1800000,
+        },
+        {
+          id: 'ssh-stage-hk',
+          alias: 'staging-hk-02',
+          host: '10.20.0.14',
+          port: 2222,
+          username: 'builder',
+          tier: 'standard',
+          credentialId: 'cred-ed25519',
+          group: 'Staging',
+          tags: ['ci', 'arm64'],
+          note: 'HarmonyOS & Android build runner',
+          hostKey: { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:mN4pL9rK2wQ7xV3bC6zF1hJ8tY5dG0sA2e', verifiedAt: now - 432000000 },
+          lastVerifiedAt: now - 3600000,
+          createdAt: now - 1728000000,
+          updatedAt: now - 3600000,
+        },
+        {
+          id: 'ssh-gpu-04',
+          alias: 'gpu-eval-04',
+          host: '192.168.8.40',
+          port: 22,
+          username: 'mlops',
+          tier: 'standard',
+          credentialId: 'cred-1p',
+          group: 'Lab',
+          tags: ['cuda', 'local'],
+          note: 'Local inference & benchmark server',
+          createdAt: now - 864000000,
+          updatedAt: now - 86400000,
+        },
+      ],
+      credentials: [
+        { id: 'cred-ed25519', label: 'Kettu Infra Ed25519', authType: 'key', hasSecret: true, createdAt: now - 2592000000, updatedAt: now - 2592000000 },
+        { id: 'cred-1p', label: '1Password SSH Agent', authType: 'agent', agentProvider: '1password', hasSecret: true, createdAt: now - 864000000, updatedAt: now - 864000000 },
+      ],
+    };
+  }
+
+  private sshLeases(): JsonObj[] {
+    const now = this.baseNow;
+    return [
+      {
+        id: 'lease-sg-1',
+        sessionId: DEMO_HERO_SESSION_RAW_ID,
+        agentName: 'Claude Code',
+        serverIds: ['ssh-prod-sg'],
+        serverAliases: ['prod-sg-01'],
+        tier: 'production',
+        level: 'exec',
+        createdAt: now - 300000,
+        expiresAt: now + 1500000,
+        approvedByDevice: 'HUAWEI Mate 90 Pro',
+      },
+    ];
+  }
+
+  private cloudSyncState(): JsonObj {
+    return {
+      status: this.syncEnabled ? 'synced' : 'disabled',
+      enabled: this.syncEnabled,
+      hasKey: true,
+      keyInitialized: true,
+      keyFingerprint: 'KTTU-7F4A-91C2-E80B-3D61',
+      backend: 'cloud',
+      domains: ['settings', 'providers', 'mcp', 'skills', 'workflows', 'routines', 'bots', 'themes', 'ssh', 'projects', 'memory', 'snippets', 'shortcuts'],
+      syncedDomainCount: 13,
+      lastSyncedAt: this.syncLastAt,
+      pendingChanges: 0,
+      usedBytes: 5033164,
+      quotaBytes: 52428800,
+      autoTrustPairedKeyHandoff: true,
+      requireExecutableGate: true,
+      vaultGeneration: 14,
+      objectCount: 68,
+      relayPushEnabled: true,
+      plan: 'Pro',
+      backends: [
+        { id: 'cloud', label: 'Kettu Cloud Vault', kind: 'cloud', available: true, detail: 'End-to-end encrypted' },
+        { id: 'icloud', label: 'Own S3 / WebDAV', kind: 'custom', available: true, detail: 'Self-hosted encrypted sync' },
+      ],
+      onlinePeers: [
+        { deviceId: 'mac-studio-01', name: 'Amigoer Mac Studio', platform: 'darwin' },
+        { deviceId: 'hk-build-02', name: 'HK Build Server', platform: 'linux' },
+      ],
+    };
+  }
+
+  private buildInitialThemes(): JsonObj[] {
+    return [
+      {
+        id: 'kettu-default',
+        name: 'Kettu Default',
+        author: 'Kettu',
+        description: 'Warm ink paper & crisp obsidian surfaces',
+        version: '1.0.0',
+        source: 'builtin',
+        builtin: true,
+        light: {},
+        dark: {},
+      },
+      {
+        id: 'nordic-frost',
+        name: 'Nordic Frost',
+        author: 'Kettu Studio',
+        description: 'Cool slate frost with arctic sapphire accents',
+        version: '1.2.0',
+        source: 'catalog',
+        builtin: false,
+        catalogId: 'nordic-frost',
+        light: {
+          'bg-app': '#EDF4FA',
+          'bg-desk': '#E3EEF7',
+          'bg-surface': '#FFFFFF',
+          'bg-subtle': '#DAE6F2',
+          'control-on': '#1B66D6',
+          'attention': '#E06224',
+          'text-primary': '#0E1C2E',
+          'text-secondary': '#3B526B',
+          'text-muted': '#677E96',
+          'border-default': '#C5D6E8',
+        },
+        dark: {
+          'bg-app': '#0B131F',
+          'bg-desk': '#0F1929',
+          'bg-surface': '#132033',
+          'bg-subtle': '#1C2E45',
+          'control-on': '#52A5FF',
+          'attention': '#F57A3D',
+          'text-primary': '#EBF3FC',
+          'text-secondary': '#A7BED6',
+          'text-muted': '#708AA6',
+          'border-default': '#243954',
+        },
+      },
+      {
+        id: 'matcha-paper',
+        name: 'Matcha Paper',
+        author: 'Kettu Studio',
+        description: 'Organic matcha tint & botanical forest contrast',
+        version: '1.1.0',
+        source: 'catalog',
+        builtin: false,
+        catalogId: 'matcha-paper',
+        light: {
+          'bg-app': '#F1F6EE',
+          'bg-desk': '#E6EFE2',
+          'bg-surface': '#FCFDFB',
+          'bg-subtle': '#DCE7D7',
+          'control-on': '#2B7A57',
+          'attention': '#D96B27',
+          'text-primary': '#16241B',
+          'text-secondary': '#40594A',
+          'text-muted': '#6C8475',
+          'border-default': '#CAD9C8',
+        },
+        dark: {
+          'bg-app': '#0F1712',
+          'bg-desk': '#131D17',
+          'bg-surface': '#17241C',
+          'bg-subtle': '#213328',
+          'control-on': '#4CC48F',
+          'attention': '#F0843E',
+          'text-primary': '#ECF5EE',
+          'text-secondary': '#ADC4B5',
+          'text-muted': '#779382',
+          'border-default': '#2A4033',
+        },
+      },
+    ];
+  }
+
+  private catalogThemes(): JsonObj[] {
+    return [
+      {
+        id: 'nordic-frost',
+        name: 'Nordic Frost',
+        author: 'Kettu Studio',
+        description: 'Cool slate frost with arctic sapphire accents',
+        version: '1.2.0',
+        downloads: 4820,
+        tags: ['cool', 'blue', 'minimal'],
+        installed: true,
+        light: this.installedThemes[1]['light'],
+        dark: this.installedThemes[1]['dark'],
+      },
+      {
+        id: 'matcha-paper',
+        name: 'Matcha Paper',
+        author: 'Kettu Studio',
+        description: 'Organic matcha tint & botanical forest contrast',
+        version: '1.1.0',
+        downloads: 3410,
+        tags: ['green', 'paper', 'calm'],
+        installed: true,
+        light: this.installedThemes[2]['light'],
+        dark: this.installedThemes[2]['dark'],
+      },
+      {
+        id: 'obsidian-ember',
+        name: 'Obsidian Ember',
+        author: 'FoxLab',
+        description: 'Warm amber fox glow over deep carbon obsidian',
+        version: '1.0.4',
+        downloads: 6190,
+        tags: ['warm', 'fox', 'high-contrast'],
+        installed: false,
+        light: {
+          'bg-app': '#FAF4EE',
+          'bg-desk': '#F2E9DF',
+          'bg-surface': '#FFFFFF',
+          'bg-subtle': '#E9DDD0',
+          'control-on': '#D65A22',
+          'attention': '#C94414',
+          'text-primary': '#1E1611',
+          'text-secondary': '#59463B',
+          'text-muted': '#877265',
+          'border-default': '#DFCDBE',
+        },
+        dark: {
+          'bg-app': '#14100E',
+          'bg-desk': '#191411',
+          'bg-surface': '#211A16',
+          'bg-subtle': '#2C231D',
+          'control-on': '#F27B3F',
+          'attention': '#FF914D',
+          'text-primary': '#F8F1EA',
+          'text-secondary': '#C9B5A5',
+          'text-muted': '#8E796B',
+          'border-default': '#382C25',
+        },
+      },
+    ];
+  }
+
+  private marketCommunity(): JsonObj {
+    return {
+      items: [
+        { id: 'mkt-1', kind: 'skill', name: 'ArkTS Strict Reviewer', author: 'Kettu Official', summary: 'Checks ArkTS 1.1 strict mode, safe-area insets, and Liquid Glass parity', installs: 2840, verified: true, tags: ['harmonyos', 'arkts'] },
+        { id: 'mkt-2', kind: 'mcp', name: 'GitHub PR Inspector', author: 'Kettu Official', summary: 'Inspect pull requests, diff hunks, and GitHub Actions logs inline', installs: 9420, verified: true, tags: ['git', 'ci'] },
+        { id: 'mkt-3', kind: 'workflow', name: 'Mobile Visual Polish Pipeline', author: 'DesignOps', summary: 'Capture multi-screen emulator walkthroughs and audit layout regressions', installs: 1960, verified: true, tags: ['qa', 'mobile'] },
+        { id: 'mkt-4', kind: 'skill', name: 'E2EE Noise Protocol Auditor', author: 'SecurityLab', summary: 'Validate Noise_IK handshakes, cert pins, and key storage lifecycles', installs: 1520, verified: true, tags: ['security', 'crypto'] },
+      ],
+      total: 4,
+    };
+  }
+
+  private marketSkills(): JsonObj {
+    return {
+      skills: [
+        { id: 'skill-arkts', name: 'ArkTS Strict Reviewer', description: 'Enforce ArkTS 1.1 types & HarmonyOS UI conventions', enabled: true, source: 'community' },
+        { id: 'skill-hifi', name: 'Liquid Glass Hi-Fi Guide', description: 'Align spacing, backdrop blur, and bilingual copy', enabled: true, source: 'builtin' },
+      ],
+    };
+  }
+
+  private marketCatalog(): JsonObj {
+    return {
+      items: [
+        { id: 'cat-mcp-kettu', kind: 'mcp', name: 'Kettu Workspace MCP', description: 'Artifacts, browser, devices, and terminals bridge', installed: true },
+        { id: 'cat-mcp-postgres', kind: 'mcp', name: 'PostgreSQL Read-Only', description: 'Inspect schemas and run read-only EXPLAIN queries', installed: false },
+      ],
+    };
+  }
+
+  private memoryEntries(): JsonObj[] {
+    return [
+      { id: 'mem-1', scope: 'project', title: 'One-way Model Provider Architecture', description: 'Providers only manage endpoints/keys/models; agents choose providers', updatedAt: this.baseNow - 86400000 },
+      { id: 'mem-2', scope: 'project', title: 'HdsTabs Single-Applied Bottom Inset (#121)', description: 'Pass 4 vp barBottomMargin on gesture phones to prevent double-inset floating', updatedAt: this.baseNow - 3600000 },
+      { id: 'mem-3', scope: 'global', title: 'Conventional Commits in English', description: 'Keep commit messages and code comments in English', updatedAt: this.baseNow - 172800000 },
+    ];
+  }
+}

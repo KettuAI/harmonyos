@@ -1060,6 +1060,7 @@ export struct SshServersPage {
       .padding({ left: 16, right: 16, top: 6, bottom: Math.max(28, this.bottomInset + 20) })
     }
     .layoutWeight(1)
+    .align(Alignment.TopStart)
     .scrollBar(BarState.Off)
   }
 
@@ -1285,6 +1286,7 @@ export struct SshServersPage {
       .padding({ left: 16, right: 16, top: 6, bottom: Math.max(28, this.bottomInset + 20) })
     }
     .layoutWeight(1)
+    .align(Alignment.TopStart)
     .scrollBar(BarState.Off)
   }
 
@@ -1332,6 +1334,7 @@ export struct SshServersPage {
       .padding({ left: 16, right: 16, top: 6, bottom: Math.max(28, this.bottomInset + 20) })
     }
     .layoutWeight(1)
+    .align(Alignment.TopStart)
     .scrollBar(BarState.Off)
   }
 
@@ -1552,7 +1555,7 @@ export struct SshServersPage {
           }
         }
         .width('100%')
-        .padding({ left: 16, right: 16, top: Math.max(12, this.topInset + 8), bottom: 10 })
+        .padding({ left: 16, right: 16, top: 8, bottom: 10 })
 
         if (this.viewMode === 'main') {
           this.MainBody()

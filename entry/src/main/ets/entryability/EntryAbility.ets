@@ -9,6 +9,7 @@ import { display, window } from '@kit.ArkUI';
 import { i18n } from '@kit.LocalizationKit';
 import { connection } from '@kit.NetworkKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import BuildProfile from 'BuildProfile';
 import {
   parseExternalDeepLink,
   registerHarmonyCrypto,
@@ -44,6 +45,17 @@ export const APP_INACTIVE_PRIVACY_KEY = 'kettu_app_inactive_privacy';
 export const MAIN_WINDOW_KEY = 'kettu_main_window';
 export const HOST_FOREGROUND_KEY = 'kettu_host_foreground';
 export const HOST_NETWORK_KEY = 'kettu_host_network';
+export const DEMO_LAUNCH_KEY = 'kettu_demo_launch';
+
+export interface DemoLaunchConfig {
+  seq: number;
+  enabled: boolean;
+  lang?: string;
+  theme?: string;
+  onboarding?: string;
+  route?: string;
+  themeId?: string;
+}
 
 export type FoldPostureName = 'unknown' | 'expanded' | 'folded' | 'half_folded';
 
@@ -56,6 +68,7 @@ export default class EntryAbility extends UIAbility {
   private network: connection.NetConnection | undefined;
   private mainWindow: window.Window | undefined;
   private deepLinkSeq: number = 0;
+  private demoSeq: number = 0;
   private foldListenerRegistered: boolean = false;
   private readonly onFoldStatusChange = (status: display.FoldStatus): void => {
     this.publishFoldStatus(status);
@@ -82,11 +95,13 @@ export default class EntryAbility extends UIAbility {
     this.syncColorMode(this.context.config);
     this.syncFontScale(this.context.config);
     this.syncLanguage();
+    this.captureDemoLaunch(want);
     this.captureIncomingWant(want);
   }
 
   onNewWant(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     this.completeSignInFrom(want);
+    this.captureDemoLaunch(want);
     this.captureIncomingWant(want);
   }
 
@@ -324,6 +339,32 @@ export default class EntryAbility extends UIAbility {
       }
     }
     return out;
+  }
+
+  private captureDemoLaunch(want: Want): void {
+    if (!BuildProfile.DEBUG) {
+      return;
+    }
+    const params = want.parameters;
+    if (params === undefined) {
+      return;
+    }
+    const rawFlag = params['kettu_demo'];
+    const enabled = rawFlag === true || rawFlag === 'true' || rawFlag === 1;
+    if (!enabled) {
+      return;
+    }
+    this.demoSeq += 1;
+    const cfg: DemoLaunchConfig = {
+      seq: this.demoSeq,
+      enabled: true,
+      lang: typeof params['kettu_demo_lang'] === 'string' ? (params['kettu_demo_lang'] as string) : undefined,
+      theme: typeof params['kettu_demo_theme'] === 'string' ? (params['kettu_demo_theme'] as string) : undefined,
+      onboarding: typeof params['kettu_demo_onboarding'] === 'string' ? (params['kettu_demo_onboarding'] as string) : undefined,
+      route: typeof params['kettu_demo_route'] === 'string' ? (params['kettu_demo_route'] as string) : undefined,
+      themeId: typeof params['kettu_demo_theme_id'] === 'string' ? (params['kettu_demo_theme_id'] as string) : undefined,
+    };
+    AppStorage.setOrCreate<string>(DEMO_LAUNCH_KEY, JSON.stringify(cfg));
   }
 
   /**

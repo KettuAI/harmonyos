@@ -644,7 +644,7 @@ export struct ThemeLibraryPage {
           }
         }
         .width('100%')
-        .padding({ left: 16, right: 16, top: Math.max(12, this.topInset + 8), bottom: 10 })
+        .padding({ left: 16, right: 16, top: 8, bottom: 10 })
 
         Scroll() {
           Column({ space: 14 }) {
@@ -949,6 +949,7 @@ export struct ThemeLibraryPage {
           .padding({ left: 16, right: 16, top: 4, bottom: Math.max(28, this.bottomInset + 20) })
         }
         .layoutWeight(1)
+        .align(Alignment.TopStart)
         .scrollBar(BarState.Off)
       }
       .width('100%')

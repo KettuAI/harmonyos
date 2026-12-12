@@ -661,9 +661,9 @@ export struct TerminalPage {
           onSendBytes: (data: string): void => this.sendInput(data),
         });
       }
+      Column().width(0).height(0).bindSheet($$this.renaming, this.RenameSheetBuilder, { height: SheetSize.MEDIUM, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.killConfirmOpen, this.KillConfirmBuilder, { height: SheetSize.MEDIUM, showClose: false });
     }
-    .width('100%').height('100%').backgroundColor(TERMINAL_BG)
-    .bindSheet($$this.renaming, this.RenameSheetBuilder, { height: SheetSize.MEDIUM, showClose: false })
-    .bindSheet($$this.killConfirmOpen, this.KillConfirmBuilder, { height: SheetSize.MEDIUM, showClose: false });
+    .width('100%').height('100%').backgroundColor(TERMINAL_BG);
   }
 }

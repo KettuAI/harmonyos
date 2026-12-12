@@ -369,7 +369,8 @@ export struct TabletNavigationRail {
           .padding({ top: 4, bottom: 4 })
           .alignItems(HorizontalAlign.Center)
           .onClick((): void => this.onSelectTab(sec.index));
-        }, (sec: RailSectionSpec): string => `rail-${sec.index}-${this.currentTab === sec.index ? '1' : '0'}`);
+        }, (sec: RailSectionSpec): string =>
+          `rail-${sec.index}-${sec.label}-${this.currentTab === sec.index ? '1' : '0'}-${this.isDark ? 'd' : 'l'}-${this.textSizeIndex}`);
       }
       .width('100%')
       .margin({ top: 8 });
@@ -1162,18 +1163,31 @@ export struct AdaptiveShellLayout {
 
         // Compact-split floating trailing Workbench card above the composer (g14-tablet/portrait.html)
         if (this.showsFloatingColumn3()) {
-          Row() {
-            Blank();
+          Stack({ alignContent: Alignment.TopEnd }) {
+            Column()
+              .width('100%')
+              .height('100%')
+              .backgroundColor(this.isDark ? '#38000000' : '#18000000')
+              .onClick((): void => this.onToggleWorkbench());
+
             Column() {
-              this.workbenchContent();
+              Column() {
+                this.workbenchContent();
+              }
+              .width(this.metrics().workbenchWidthVp)
+              .height('100%')
+              .borderRadius(20)
+              .clip(true)
+              .backgroundColor(this.palette.desk)
+              .border({ width: 0.5, color: this.isDark ? '#30FFFFFF' : this.palette.line })
+              .shadow({ radius: 28, color: this.isDark ? '#5A000000' : '#26000000', offsetY: 10 });
             }
-            .width(this.metrics().workbenchWidthVp)
             .height('100%')
-            .padding({ top: 56, bottom: 108, right: 12 });
+            .padding({ top: 56, bottom: 96, right: 12 })
+            .hitTestBehavior(HitTestMode.Transparent);
           }
           .width('100%')
-          .height('100%')
-          .hitTestBehavior(HitTestMode.Transparent);
+          .height('100%');
         }
       }
 

@@ -37,6 +37,7 @@ import type {
 import { ACCOUNT_STATE_KEY } from '../state/AccountState';
 import {
   BOTTOM_INSET_KEY,
+  DEMO_LAUNCH_KEY,
   FOLD_STATUS_KEY,
   HOST_FOREGROUND_KEY,
   HOST_NETWORK_KEY,
@@ -53,7 +54,13 @@ import {
   WINDOW_HEIGHT_KEY,
   WINDOW_WIDTH_KEY,
 } from '../entryability/EntryAbility';
-import type { FoldPostureName, PendingDeepLinkEnvelope } from '../entryability/EntryAbility';
+import type { DemoLaunchConfig, FoldPostureName, PendingDeepLinkEnvelope } from '../entryability/EntryAbility';
+import {
+  DEMO_BOT_PRIMARY_ID,
+  DEMO_HERO_SESSION_ID,
+  DEMO_MAC_HOST_ID,
+  DEMO_PROJECT_HARMONY,
+} from '../state/DemoHostResponder';
 import { AppStore, resolveLanguage } from '../state/AppStore';
 import { deviceCache } from '../state/DeviceCacheStore';
 import { notificationController } from '../state/NotificationController';
@@ -300,8 +307,10 @@ struct Index {
   @StorageLink(PENDING_PAIRING_LINK_KEY) @Watch('consumePairingLink') pendingPairingLink: string = '';
   @StorageLink(PENDING_DEEP_LINK_KEY) @Watch('consumeDeepLink') pendingDeepLink: string = '';
   @StorageLink(PENDING_NOTIFICATION_ACTION_KEY) @Watch('consumeNotificationAction') pendingNotificationAction: string = '';
+  @StorageLink(DEMO_LAUNCH_KEY) @Watch('applyDemoLaunch') demoLaunchJson: string = '';
   @StorageLink(SECURITY_LOCK_STATE_KEY) @Watch('onSecurityChange') security: SecurityLockSnapshot = emptySecuritySnapshot();
   @State @Watch('syncStatusBar') store: AppStore = new AppStore();
+  @State demoOnboardingStep: string = '';
   // Animated launch splash covering the live app beneath until it flies out.
   @State @Watch('syncActiveMainTab') splashActive: boolean = true;
   @State shellReady: boolean = false;
@@ -1134,7 +1143,7 @@ struct Index {
   }
 
   private hdsTabBarBottomMargin(): number {
-    return computeHdsTabBarBottomMargin(this.bottomInset, this.systemBottomInset);
+    return computeHdsTabBarBottomMargin(this.bottomInset, this.systemBottomInset, this.navIndicatorInset);
   }
 
   private toastBottomOffset(): number {
@@ -1187,6 +1196,7 @@ struct Index {
     this.syncHostNetwork();
     this.syncHostAccount();
     this.store.restoreHosts();
+    this.applyDemoLaunch();
     this.consumePairingLink();
     this.consumeDeepLink();
     this.consumeNotificationAction();
@@ -1225,6 +1235,157 @@ struct Index {
       this.consumePairingLink();
       this.consumeDeepLink();
       this.consumeNotificationAction();
+    }
+  }
+
+  private lastDemoSeq: number = 0;
+
+  applyDemoLaunch(): void {
+    if (this.demoLaunchJson.length === 0) return;
+    let cfg: DemoLaunchConfig | null = null;
+    try {
+      cfg = JSON.parse(this.demoLaunchJson) as DemoLaunchConfig;
+    } catch {
+      return;
+    }
+    if (cfg === null || !cfg.enabled || cfg.seq === this.lastDemoSeq) return;
+    this.lastDemoSeq = cfg.seq;
+    this.splashActive = false;
+    this.shellReady = true;
+
+    if (cfg.lang === 'zh-CN' || cfg.lang === 'en') {
+      this.store.setLanguagePreference(cfg.lang);
+    }
+    if (cfg.theme === 'light' || cfg.theme === 'dark') {
+      this.store.setThemePreference(cfg.theme);
+    }
+    if (cfg.onboarding !== undefined && cfg.onboarding.length > 0) {
+      this.clearRoutes();
+      this.store.resetForDemoOnboarding();
+      this.demoOnboardingStep = cfg.onboarding;
+      this.syncStatusBar();
+      return;
+    }
+
+    this.demoOnboardingStep = '';
+    this.store.loadDemoHosts();
+    const targetRoute = cfg.route ?? '';
+    const targetThemeId = cfg.themeId ?? '';
+
+    if (targetThemeId.length > 0) {
+      setTimeout((): void => {
+        themeStore.selectTheme(targetThemeId);
+        this.syncStatusBar();
+      }, 150);
+    }
+    if (targetRoute.length > 0) {
+      setTimeout((): void => {
+        this.navigateToDemoRoute(targetRoute);
+      }, 220);
+    }
+    this.syncStatusBar();
+  }
+
+  private navigateToDemoRoute(route: string): void {
+    this.clearRoutes();
+    if (route === 'home') {
+      this.switchToTab(0);
+      return;
+    }
+    if (route === 'artifacts') {
+      this.switchToTab(1);
+      return;
+    }
+    if (route === 'routines') {
+      this.switchToTab(2);
+      return;
+    }
+    if (route === 'usage') {
+      this.switchToTab(3);
+      return;
+    }
+    if (route === 'new_session') {
+      this.openNewSession(DEMO_MAC_HOST_ID, DEMO_PROJECT_HARMONY);
+      return;
+    }
+    if (route === 'session') {
+      this.openSessionInStack(DEMO_HERO_SESSION_ID);
+      return;
+    }
+    if (route === 'session_reply') {
+      this.openSessionInStack(`${DEMO_MAC_HOST_ID}/sess-usage-ranges`);
+      return;
+    }
+    if (route === 'workbench') {
+      this.openSessionInStack(DEMO_HERO_SESSION_ID);
+      setTimeout((): void => this.openSessionWorkbenchTarget(null), 260);
+      return;
+    }
+    if (route === 'swarm') {
+      this.openSessionInStack(DEMO_HERO_SESSION_ID);
+      setTimeout((): void => this.openSessionWorkbenchTarget({ kind: 'swarm' }), 260);
+      return;
+    }
+    if (route === 'files') {
+      this.openSessionInStack(DEMO_HERO_SESSION_ID);
+      setTimeout((): void => this.openSessionWorkbenchTarget({ kind: 'files' }), 260);
+      return;
+    }
+    if (route === 'bot') {
+      this.openBot(DEMO_MAC_HOST_ID, DEMO_BOT_PRIMARY_ID);
+      return;
+    }
+    if (route === 'bot_panel') {
+      this.openBotPanel(DEMO_MAC_HOST_ID, DEMO_BOT_PRIMARY_ID, 'tasks');
+      return;
+    }
+    if (route === 'bot_settings') {
+      this.openBotSettings(DEMO_MAC_HOST_ID, DEMO_BOT_PRIMARY_ID, 'brain');
+      return;
+    }
+    if (route === 'market') {
+      this.pushRoute({ id: this.nextRouteId(), kind: 'market', hostId: DEMO_MAC_HOST_ID });
+      return;
+    }
+    if (route === 'hosts') {
+      this.openHosts();
+      return;
+    }
+    if (route === 'host_view') {
+      this.openHostView(DEMO_MAC_HOST_ID);
+      return;
+    }
+    if (route === 'remote_access') {
+      this.openHostManage(DEMO_MAC_HOST_ID, 'remoteAccess');
+      return;
+    }
+    if (route === 'providers') {
+      this.openHostManage(DEMO_MAC_HOST_ID, 'providers');
+      return;
+    }
+    if (route === 'ssh') {
+      this.openHostManage(DEMO_MAC_HOST_ID, 'ssh');
+      return;
+    }
+    if (route === 'sync') {
+      this.openHostManage(DEMO_MAC_HOST_ID, 'sync');
+      return;
+    }
+    if (route === 'settings') {
+      this.openSettings('none');
+      return;
+    }
+    if (route === 'appearance') {
+      this.openSettings('appearance');
+      return;
+    }
+    if (route === 'theme_library') {
+      this.openSettings('themeLibrary');
+      return;
+    }
+    if (route === 'overview') {
+      this.pushRoute({ id: this.nextRouteId(), kind: 'overview' });
+      return;
     }
   }
 
@@ -2279,6 +2440,7 @@ struct Index {
             isDark: this.isDark(),
             topInset: this.topInset,
             bottomInset: this.bottomInset,
+            initialStep: this.demoOnboardingStep,
           });
         } else if (!this.shellReady) {
           Column()
@@ -2976,7 +3138,7 @@ struct Index {
                 strings: this.strings(),
                 isDark: this.isDark(),
                 topSpace: TAB_TOP_BAR_HEIGHT,
-                bottomSpace: this.dockSpace(),
+                bottomSpace: this.dockSpace(true),
                 scopeHostId: this.store.selectedHostId ?? '',
                 onSelectSession: (sessionId: string): void => this.openSessionInStack(sessionId),
                 onOpenTask: (hostId: string, taskId: string): void => this.openTask(hostId, taskId),
@@ -3066,12 +3228,12 @@ struct Index {
           .barOverlap(true)
           .barHeight(DOCK_HEIGHT)
           .barFloatingStyle({
-            barBottomMargin: this.hdsTabBarBottomMargin(),
+            barBottomMargin: `${this.hdsTabBarBottomMargin()}vp`,
             gradientMask: { maskColor: this.palette().app },
             systemMaterialEffect: GLASS_MATERIAL,
             miniBar: {
               miniBarBuilder: () => this.ComposeButton(),
-              miniBarWidth: { smallWidth: DOCK_HEIGHT, mediumWidth: DOCK_HEIGHT, largeWidth: DOCK_HEIGHT },
+              miniBarWidth: { smallWidth: `${DOCK_HEIGHT}vp`, mediumWidth: `${DOCK_HEIGHT}vp`, largeWidth: `${DOCK_HEIGHT}vp` },
               onBarStyleChange: (_miniStyle: HdsBarStyle, tabStyle: HdsBarStyle) => {
                 this.dockExpanded = tabStyle === HdsBarStyle.EXPAND;
               },
