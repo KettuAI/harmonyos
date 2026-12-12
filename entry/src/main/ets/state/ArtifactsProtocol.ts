@@ -43,6 +43,10 @@ export function buildArtifactIdParams(id: string): Object {
   return { id };
 }
 
+export function buildArtifactDeleteParams(id: string, permanently: boolean): Object {
+  return permanently ? { id, permanently: true } : { id };
+}
+
 export function buildArtifactRestoreVersionParams(id: string, version: number, baseVersion: number): Object {
   return { id, version, baseVersion };
 }
@@ -322,7 +326,7 @@ export function parseArtifactActivityEvent(raw: unknown): ArtifactActivityEvent 
   const id = str(o?.id);
   if (id.length === 0) return null;
   const sessions: ArtifactSessionActivity[] = [];
-  if (Array.isArray(o?.sessions)) {
+  if (o !== undefined && Array.isArray(o.sessions)) {
     for (let i = 0; i < o.sessions.length; i++) {
       const s = obj(o.sessions[i]);
       if (s === undefined) continue;

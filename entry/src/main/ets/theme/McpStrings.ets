@@ -69,10 +69,15 @@ export interface McpStrings {
   // Tool-Diff Review sheet
   toolReviewTitle: string;
   toolReviewSubtitle: string;
+  toolReviewPreselectHint: string;
   toolReviewEmpty: string;
   toolAddedBadge: string;
   toolChangedBadge: string;
   toolRemovedBadge: string;
+  toolTagReadOnly: string;
+  toolTagChanges: string;
+  toolTagDeletes: string;
+  toolRemovedNote: string;
   sectionDescription: string;
   sectionParameters: string;
   selectAll: string;
@@ -157,6 +162,9 @@ export interface McpStrings {
   // Terminal & Apps Sync
   terminalSyncTitle: string;
   terminalSyncSubtitle: string;
+  terminalSummaryCount: string;
+  terminalCopyPath: string;
+  terminalBackedUpAt: string;
   terminalSharedCount: string;
   terminalOwnCount: string;
   terminalDriftCount: string;
@@ -254,10 +262,15 @@ const EN: McpStrings = {
 
   toolReviewTitle: 'Review tool changes',
   toolReviewSubtitle: 'Select each changed or added tool you trust before exposing it to agents.',
+  toolReviewPreselectHint: 'Safe tools without risk tags are preselected; review tools that change or delete data before accepting.',
   toolReviewEmpty: 'No pending tool changes for this server.',
-  toolAddedBadge: 'Added',
+  toolAddedBadge: 'New',
   toolChangedBadge: 'Changed',
   toolRemovedBadge: 'Removed',
+  toolTagReadOnly: 'Read-only',
+  toolTagChanges: 'Changes things',
+  toolTagDeletes: 'Deletes',
+  toolRemovedNote: 'Gone from the server; nothing to accept.',
   sectionDescription: 'DESCRIPTION',
   sectionParameters: 'PARAMETERS',
   selectAll: 'Select all',
@@ -335,6 +348,9 @@ const EN: McpStrings = {
 
   terminalSyncTitle: 'Terminal & desktop apps',
   terminalSyncSubtitle: 'Share Kettu\'s MCP servers with CLI tools and desktop editors.',
+  terminalSummaryCount: "{active} of {total} use Kettu's servers",
+  terminalCopyPath: 'Copy path',
+  terminalBackedUpAt: 'Last backup {time}',
   terminalSharedCount: '{n} shared',
   terminalOwnCount: '{n} own',
   terminalDriftCount: '{n} changed outside Kettu',
@@ -431,10 +447,15 @@ const ZH: McpStrings = {
 
   toolReviewTitle: '审查工具变更',
   toolReviewSubtitle: '请先勾选并确认你信任的新增或变更工具，再向智能体开放。',
+  toolReviewPreselectHint: '已预先勾选无风险标签的工具；涉及修改或删除数据的工具请核对后手动勾选。',
   toolReviewEmpty: '该服务器暂无待审查的工具变更。',
   toolAddedBadge: '新增',
   toolChangedBadge: '变更',
   toolRemovedBadge: '已移除',
+  toolTagReadOnly: '只读',
+  toolTagChanges: '修改数据',
+  toolTagDeletes: '删除数据',
+  toolRemovedNote: '该工具已从服务器移除，无需接受。',
   sectionDescription: '描述',
   sectionParameters: '参数',
   selectAll: '全选',
@@ -512,6 +533,9 @@ const ZH: McpStrings = {
 
   terminalSyncTitle: '终端与桌面应用',
   terminalSyncSubtitle: '将 Kettu 中的 MCP 服务器共享给命令行工具与桌面编辑器。',
+  terminalSummaryCount: '{active} / {total} 个正在使用 Kettu 服务器',
+  terminalCopyPath: '复制路径',
+  terminalBackedUpAt: '上次备份 {time}',
   terminalSharedCount: '已共享 {n} 项',
   terminalOwnCount: '自带 {n} 项',
   terminalDriftCount: '{n} 项在外部被修改',

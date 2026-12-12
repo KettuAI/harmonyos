@@ -544,3 +544,42 @@ export function isUnknownMethodError(message: string): boolean {
 export function isNotFoundRpcError(message: string): boolean {
   return /not_found/i.test(message) || /\bnot found\b/i.test(message);
 }
+
+const SAFE_MCP_TOOL_TAGS: ReadonlyArray<string> = [
+  'read-only',
+  'readonly',
+  'safe',
+  'idempotent',
+];
+
+/** Returns true if any tag marks the tool as risky (e.g. changes, deletes, write, destructive, exec). */
+export function hasRiskToolTags(tags: ReadonlyArray<string>): boolean {
+  for (let i = 0; i < tags.length; i++) {
+    const normalized = tags[i].trim().toLowerCase();
+    if (normalized.length === 0) continue;
+    if (SAFE_MCP_TOOL_TAGS.indexOf(normalized) < 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Returns added/changed tool names that carry no risk tags so tool-change review can preselect
+ * safe tools while leaving tools that modify or delete data unchecked for explicit confirmation.
+ */
+export function preselectSafeChangedTools(
+  diffs: ReadonlyArray<McpToolDiff>,
+  tagsByTool: Record<string, ReadonlyArray<string>>,
+): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < diffs.length; i++) {
+    const diff = diffs[i];
+    if (diff.kind === 'removed') continue;
+    const tags = tagsByTool[diff.name] ?? [];
+    if (!hasRiskToolTags(tags)) {
+      out.push(diff.name);
+    }
+  }
+  return out;
+}

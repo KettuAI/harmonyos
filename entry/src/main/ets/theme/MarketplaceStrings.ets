@@ -16,6 +16,7 @@ export interface MarketplaceStrings {
   spaceInstalled: string;
   spacePublished: string;
   searchDiscoverPlaceholder: string;
+  searchWorkflowsPlaceholder: string;
   searchInstalledPlaceholder: string;
   searchPublishedPlaceholder: string;
   catAll: string;
@@ -59,6 +60,8 @@ export interface MarketplaceStrings {
   searchResultCountMany: string;
   // Actions & states
   actionInstall: string;
+  actionInstallAndApprove: string;
+  actionAddWithoutApproving: string;
   actionConnect: string;
   actionSetup: string;
   actionInstalled: string;
@@ -126,6 +129,8 @@ export interface MarketplaceStrings {
   itemWorkflowStepAgent: string;
   // Install sheet
   installSheetTitlePrefix: string;
+  installSheetSignInTitle: string;
+  installSheetInstalledHeader: string;
   installSheetWhoCanUse: string;
   installSheetAllAgents: string;
   installSheetAllAgentsSub: string;
@@ -146,6 +151,11 @@ export interface MarketplaceStrings {
   installSheetWaitingManualBody: string;
   installSheetOpenAgain: string;
   installSheetCopySignInLink: string;
+  installSheetCopiedSignInLink: string;
+  installSheetCodeExpiresInOne: string;
+  installSheetCodeExpiresInMany: string;
+  installSheetCodeExpired: string;
+  installSheetTryItLabel: string;
   installSheetReopenedToast: string;
   installSheetFallbackCopiedToast: string;
   installSheetCancelInstall: string;
@@ -170,9 +180,14 @@ export interface MarketplaceStrings {
   installedEmptyImportCta: string;
   installedNeedsAttentionTitle: string;
   installedUpdatesTitle: string;
+  installedUpdatesCountOne: string;
+  installedUpdatesCountMany: string;
   installedUpdateAll: string;
   installedMoreInAgentsTitle: string;
+  installedMoreOnHostTitle: string;
+  installedMoreInAgentsSub: string;
   installedMoreInAgentsReview: string;
+  installedNoMatches: string;
   installedBuiltInTitle: string;
   installedBuiltInSub: string;
   installedBuiltInBadge: string;
@@ -225,6 +240,9 @@ export interface MarketplaceStrings {
   youReviewAndPublish: string;
   youDiscardDraft: string;
   youSignInAction: string;
+  youSignedOutTitle: string;
+  youSignedOutHostBody: string;
+  youCheckSignInStatus: string;
   publishedSignInTitle: string;
   publishedSignInBody: string;
   publishedBenefitPublic: string;
@@ -320,6 +338,7 @@ export interface MarketplaceStrings {
   manageVisUnlisted: string;
   manageVisUnlistedSub: string;
   manageEditDetails: string;
+  manageUnlistAction: string;
   manageFieldName: string;
   manageFieldDesc: string;
   manageFieldAbout: string;
@@ -352,12 +371,15 @@ export interface MarketplaceStrings {
   publishEveryoneSub: string;
   publishOnlyYou: string;
   publishOnlyYouSub: string;
+  publishUnlisted: string;
+  publishUnlistedSub: string;
   publishHandleLabel: string;
   publishSubmitCta: string;
   publishPublishing: string;
   publishDoneTitle: string;
   publishDoneBodyPublic: string;
   publishDoneBodyPrivate: string;
+  publishDoneBodyUnlisted: string;
   publishBack: string;
   publisherListingsCount: string;
   // Legacy / detail labels kept for compatibility
@@ -392,7 +414,8 @@ const EN: MarketplaceStrings = {
   spaceInstalled: 'Installed',
   spacePublished: 'Published',
   searchDiscoverPlaceholder: 'Search the Marketplace',
-  searchInstalledPlaceholder: 'Filter installed capabilities',
+  searchWorkflowsPlaceholder: 'Search workflows',
+  searchInstalledPlaceholder: "Search what's installed",
   searchPublishedPlaceholder: 'Search your listings',
   catAll: 'All',
   catPlugins: 'Plugins',
@@ -411,19 +434,19 @@ const EN: MarketplaceStrings = {
   loadMore: 'Load more',
   seeAll: 'See all',
   secFeaturedTitle: 'Featured',
-  secFeaturedSub: 'Highlights across MCP servers, plugins, skills, and workflows',
+  secFeaturedSub: 'Picked by the Kettu team this week',
   secDevelopmentTitle: 'Development',
-  secDevelopmentSub: 'Code review, issues, builds, and repositories',
+  secDevelopmentSub: 'Code, pull requests, issues, and testing',
   secDesignTitle: 'Design',
-  secDesignSub: 'Design files, tokens, and interface handoff',
+  secDesignSub: 'Interfaces, prototypes, and visual assets',
   secDocumentsTitle: 'Documents and data',
-  secDocumentsSub: 'Notes, wikis, spreadsheets, and databases',
+  secDocumentsSub: 'Docs, spreadsheets, databases, and notes',
   secBotsTitle: 'Bots and alerts',
-  secBotsSub: 'Messaging channels, notifications, and automations',
+  secBotsSub: 'Reach your Bots from the chat apps you already use',
   secFromKettuTitle: 'From Kettu',
   secFromKettuSub: 'Official multi-step playbooks maintained by Kettu',
   secCommunityTitle: 'From the community',
-  secCommunitySub: 'Published by developers and teams on Kettu',
+  secCommunitySub: 'Published by people who use Kettu',
   secMoreTitle: 'More',
   secMoreSub: 'Additional capabilities from the catalog',
   workflowsExplainerTitle: 'Run tasks in clear steps',
@@ -433,6 +456,8 @@ const EN: MarketplaceStrings = {
   searchResultCountOne: '1 result',
   searchResultCountMany: '{n} results',
   actionInstall: 'Install',
+  actionInstallAndApprove: 'Install & approve',
+  actionAddWithoutApproving: 'Add without approving',
   actionConnect: 'Connect',
   actionSetup: 'Set up',
   actionInstalled: 'Installed',
@@ -497,6 +522,8 @@ const EN: MarketplaceStrings = {
   itemWorkflowStepFreshAgent: 'Fresh agent',
   itemWorkflowStepAgent: 'Agent step',
   installSheetTitlePrefix: 'Install {name}',
+  installSheetSignInTitle: 'Sign in to {name}',
+  installSheetInstalledHeader: 'Installed',
   installSheetWhoCanUse: 'Who can use it',
   installSheetAllAgents: 'All agents',
   installSheetAllAgentsSub: 'Every agent on {host} can use it',
@@ -517,6 +544,11 @@ const EN: MarketplaceStrings = {
   installSheetWaitingManualBody: "Couldn't open {domain} automatically on {host}. Copy the sign-in link and open it in a browser on {host}.",
   installSheetOpenAgain: 'Open {domain} again',
   installSheetCopySignInLink: 'Copy sign-in link',
+  installSheetCopiedSignInLink: 'Copied sign-in link',
+  installSheetCodeExpiresInOne: 'Code expires in 1 minute',
+  installSheetCodeExpiresInMany: 'Code expires in {n} minutes',
+  installSheetCodeExpired: 'Code expired',
+  installSheetTryItLabel: 'Try it',
   installSheetReopenedToast: 'Opened {domain} on {host}',
   installSheetFallbackCopiedToast: "Couldn't open automatically on {host}. Sign-in link copied.",
   installSheetCancelInstall: 'Cancel install',
@@ -540,9 +572,14 @@ const EN: MarketplaceStrings = {
   installedEmptyImportCta: 'Import from your agents',
   installedNeedsAttentionTitle: 'Needs attention',
   installedUpdatesTitle: 'Updates',
+  installedUpdatesCountOne: '1 update',
+  installedUpdatesCountMany: '{n} updates',
   installedUpdateAll: 'Update all',
   installedMoreInAgentsTitle: '{n} more in {agents}',
+  installedMoreOnHostTitle: '{n} more found on {host}',
+  installedMoreInAgentsSub: "They set these up themselves, so your other agents can't use them yet.",
   installedMoreInAgentsReview: 'Review',
+  installedNoMatches: 'No installed items match your filter.',
   installedBuiltInTitle: 'Built into Kettu',
   installedBuiltInSub: 'Built-in MCP tools and Kettu skills',
   installedBuiltInBadge: 'Built-in',
@@ -593,6 +630,9 @@ const EN: MarketplaceStrings = {
   youReviewAndPublish: 'Review and publish',
   youDiscardDraft: 'Discard draft',
   youSignInAction: 'Sign in',
+  youSignedOutTitle: 'Share what you make with Kettu',
+  youSignedOutHostBody: "You don't need an account to browse or install. Sign in to Kettu on {host} to publish your own skills, plugins, MCP servers, or workflows.",
+  youCheckSignInStatus: 'Check sign-in status',
   publishedSignInTitle: 'Publish to Kettu Marketplace',
   publishedSignInBody: 'Sign in to Kettu to publish plugins, skills, MCP servers, and workflows, and sync private items across your computers.',
   publishedBenefitPublic: 'Public listings are free and do not count toward cloud storage.',
@@ -686,6 +726,7 @@ const EN: MarketplaceStrings = {
   manageVisUnlisted: 'Unlisted',
   manageVisUnlistedSub: 'Hidden from Discover; reachable by direct link',
   manageEditDetails: 'Edit details',
+  manageUnlistAction: 'Unlist',
   manageFieldName: 'Name',
   manageFieldDesc: 'One-line description',
   manageFieldAbout: 'About',
@@ -718,12 +759,15 @@ const EN: MarketplaceStrings = {
   publishEveryoneSub: 'Free public listing after safety review',
   publishOnlyYou: 'Only you',
   publishOnlyYouSub: 'Private sync across your own computers',
+  publishUnlisted: 'Unlisted',
+  publishUnlistedSub: 'Hidden from Discover; anyone with the link can install',
   publishHandleLabel: 'Publisher handle',
   publishSubmitCta: 'Publish',
   publishPublishing: 'Publishing…',
   publishDoneTitle: 'Submitted to Marketplace',
   publishDoneBodyPublic: 'Your listing has been submitted. Public versions go through safety review before appearing in Discover.',
   publishDoneBodyPrivate: 'Your private listing is now live across your signed-in computers.',
+  publishDoneBodyUnlisted: 'Your listing is live as unlisted and reachable by direct link.',
   publishBack: 'Back',
   publisherListingsCount: '{n} listings',
   detailAuthor: 'Publisher',
@@ -757,7 +801,8 @@ const ZH: MarketplaceStrings = {
   spaceInstalled: '已安装',
   spacePublished: '已发布',
   searchDiscoverPlaceholder: '搜索 Marketplace',
-  searchInstalledPlaceholder: '筛选已安装能力',
+  searchWorkflowsPlaceholder: '搜索工作流',
+  searchInstalledPlaceholder: '搜索已安装项',
   searchPublishedPlaceholder: '搜索你的发布条目',
   catAll: '全部',
   catPlugins: '插件',
@@ -776,19 +821,19 @@ const ZH: MarketplaceStrings = {
   loadMore: '加载更多',
   seeAll: '查看全部',
   secFeaturedTitle: '精选推荐',
-  secFeaturedSub: '精选 MCP 服务器、插件、Skills 与 Workflows',
+  secFeaturedSub: 'Kettu 团队本周精选',
   secDevelopmentTitle: '开发与代码',
-  secDevelopmentSub: '代码审查、工单、构建与仓库协作',
+  secDevelopmentSub: '代码、拉取请求、工单与测试',
   secDesignTitle: '设计协作',
-  secDesignSub: '设计稿、设计规范与界面交付',
+  secDesignSub: '界面、原型与视觉资产',
   secDocumentsTitle: '文档与数据',
-  secDocumentsSub: '笔记、知识库、表格与数据库',
+  secDocumentsSub: '文档、表格、数据库与笔记',
   secBotsTitle: '机器人与通知',
-  secBotsSub: '消息渠道、告警通知与自动化',
+  secBotsSub: '通过常用聊天应用随时联系你的机器人',
   secFromKettuTitle: '来自 Kettu 官方',
   secFromKettuSub: '由 Kettu 维护的多步骤官方工作流',
   secCommunityTitle: '来自社区',
-  secCommunitySub: '由开发者和团队发布到 Kettu 社区',
+  secCommunitySub: '由 Kettu 用户与社区开发者发布',
   secMoreTitle: '更多能力',
   secMoreSub: '目录中的其他扩展能力',
   workflowsExplainerTitle: '按清晰步骤推进任务',
@@ -798,6 +843,8 @@ const ZH: MarketplaceStrings = {
   searchResultCountOne: '1 条结果',
   searchResultCountMany: '{n} 条结果',
   actionInstall: '安装',
+  actionInstallAndApprove: '安装并批准',
+  actionAddWithoutApproving: '仅添加（暂不批准）',
   actionConnect: '连接',
   actionSetup: '配置',
   actionInstalled: '已安装',
@@ -862,6 +909,8 @@ const ZH: MarketplaceStrings = {
   itemWorkflowStepFreshAgent: '独立智能体',
   itemWorkflowStepAgent: '智能体执行',
   installSheetTitlePrefix: '安装 {name}',
+  installSheetSignInTitle: '登录 {name}',
+  installSheetInstalledHeader: '已安装',
   installSheetWhoCanUse: '哪些智能体可用',
   installSheetAllAgents: '所有智能体',
   installSheetAllAgentsSub: '{host} 上的所有智能体均可使用',
@@ -882,6 +931,11 @@ const ZH: MarketplaceStrings = {
   installSheetWaitingManualBody: '无法在 {host} 上自动打开 {domain}。请复制登录链接，在 {host} 的浏览器中打开完成登录。',
   installSheetOpenAgain: '重新打开 {domain}',
   installSheetCopySignInLink: '复制登录链接',
+  installSheetCopiedSignInLink: '已复制登录链接',
+  installSheetCodeExpiresInOne: '验证码 1 分钟后过期',
+  installSheetCodeExpiresInMany: '验证码 {n} 分钟后过期',
+  installSheetCodeExpired: '验证码已过期',
+  installSheetTryItLabel: '试一试',
   installSheetReopenedToast: '已在 {host} 上重新打开 {domain}',
   installSheetFallbackCopiedToast: '无法在 {host} 上自动打开浏览器，已复制登录链接。',
   installSheetCancelInstall: '取消安装',
@@ -905,9 +959,14 @@ const ZH: MarketplaceStrings = {
   installedEmptyImportCta: '从现有智能体导入',
   installedNeedsAttentionTitle: '需要处理',
   installedUpdatesTitle: '有可用更新',
+  installedUpdatesCountOne: '1 项更新',
+  installedUpdatesCountMany: '{n} 项更新',
   installedUpdateAll: '全部更新',
   installedMoreInAgentsTitle: '在 {agents} 中另有 {n} 项',
+  installedMoreOnHostTitle: '在 {host} 上另有 {n} 项',
+  installedMoreInAgentsSub: '由这些智能体单独配置，其他智能体暂时无法使用。',
   installedMoreInAgentsReview: '查看导入',
+  installedNoMatches: '没有符合筛选条件的已安装项。',
   installedBuiltInTitle: 'Kettu 内置能力',
   installedBuiltInSub: '内置 MCP 工具与 Kettu 官方技能',
   installedBuiltInBadge: '内置',
@@ -958,6 +1017,9 @@ const ZH: MarketplaceStrings = {
   youReviewAndPublish: '检查并发布',
   youDiscardDraft: '丢弃草稿',
   youSignInAction: '登录',
+  youSignedOutTitle: '分享你在 Kettu 中打造的能力',
+  youSignedOutHostBody: '浏览和安装无需登录。在 {host} 上登录 Kettu 账号后，即可发布自己的 Skills、插件、MCP 服务器或工作流。',
+  youCheckSignInStatus: '检查登录状态',
   publishedSignInTitle: '发布到 Kettu Marketplace',
   publishedSignInBody: '登录 Kettu 账号即可发布插件、Skills、MCP 服务器与工作流，并在多台电脑间同步私有条目。',
   publishedBenefitPublic: '公开条目免费发布，不占用个人云端存储额度。',
@@ -1051,6 +1113,7 @@ const ZH: MarketplaceStrings = {
   manageVisUnlisted: '不公开列出',
   manageVisUnlistedSub: '不在发现页展示，仅通过链接访问',
   manageEditDetails: '编辑资料',
+  manageUnlistAction: '设为不公开列出',
   manageFieldName: '名称',
   manageFieldDesc: '一句话简介',
   manageFieldAbout: '详细介绍',
@@ -1083,12 +1146,15 @@ const ZH: MarketplaceStrings = {
   publishEveryoneSub: '免费公开发布，通过安全审核后上线发现页',
   publishOnlyYou: '仅自己',
   publishOnlyYouSub: '仅在你自己的电脑间安全同步',
+  publishUnlisted: '不公开列出',
+  publishUnlistedSub: '不在发现页展示，任何拿到链接的人可安装',
   publishHandleLabel: '发布者标识',
   publishSubmitCta: '确认发布',
   publishPublishing: '发布中…',
   publishDoneTitle: '已提交至 Marketplace',
   publishDoneBodyPublic: '条目已提交，公开版本将在安全审核通过后展示在发现页。',
   publishDoneBodyPrivate: '私有条目已生效，现可在你登录的电脑间同步。',
+  publishDoneBodyUnlisted: '条目已发布为不公开列出，可通过直接链接访问。',
   publishBack: '上一步',
   publisherListingsCount: '共 {n} 个公开条目',
   detailAuthor: '发布者',

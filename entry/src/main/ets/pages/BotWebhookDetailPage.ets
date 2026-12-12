@@ -274,6 +274,11 @@ export struct BotNewWebhookSheet {
               .constraintSize({ minHeight: 84, maxHeight: 160 })
               .onChange((v: string): void => { this.instruction = v; });
 
+            Text(botV2Strings(this.lang).webhookUntrustedPayloadNote)
+              .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+              .fontColor(this.palette.ink3)
+              .width('100%');
+
             Column({ space: 5 }) {
               Text(botV2Strings(this.lang).permissionLevelLabel)
                 .fontSize(scaledFont(12, this.store.textSizeIndex))
@@ -653,7 +658,7 @@ export struct BotWebhookDetailPage {
                     .fontColor(this.palette.ink)
                     .layoutWeight(1);
                   Toggle({ type: ToggleType.Switch, isOn: this.webhook()!.enabled })
-                    .selectedColor(this.palette.control)
+                    .selectedColor(this.palette.switchOn)
                     .enabled(this.online())
                     .onChange((val: boolean): void => {
                       void this.store.updateBotWebhook(this.hostId, this.botId, this.webhookId, { enabled: val }).catch(() => {});
@@ -738,6 +743,11 @@ export struct BotWebhookDetailPage {
                   .borderRadius(11)
                   .constraintSize({ minHeight: 84, maxHeight: 160 })
                   .onChange((v: string): void => { this.instructionDraft = v; });
+
+                Text(botV2Strings(this.lang()).webhookUntrustedPayloadNote)
+                  .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+                  .fontColor(this.palette.ink3)
+                  .width('100%');
 
                 Row({ space: 6 }) {
                   ForEach(BOT_GRANT_LEVELS, (lvl: BotGrantLevel) => {

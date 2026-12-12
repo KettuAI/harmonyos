@@ -52,18 +52,24 @@ import { TurnDots } from './TurnDots';
 export struct ArtifactDocumentViewer {
   @ObjectLink store: AppStore;
   @Prop art: ArtifactSummary;
-  @Prop version: number = 1;
+  @Prop @Watch('onVersionChanged') version: number = 1;
   @Prop palette: ThemePalette;
   @Prop language: AppLanguage = 'en';
   @Prop isDark: boolean = false;
+  @Prop showSource: boolean = false;
   @State private loading: boolean = true;
   @State private errorText: string = '';
+  @State private rawSource: string = '';
   @State private titleHeading: string = '';
   @State private blocks: MarkdownBlock[] = [];
   private scroller: Scroller = new Scroller();
   onScrollDelta?: (delta: number) => void;
 
   aboutToAppear(): void {
+    void this.loadDoc();
+  }
+
+  onVersionChanged(): void {
     void this.loadDoc();
   }
 
@@ -85,6 +91,7 @@ export struct ArtifactDocumentViewer {
       };
       const bytes = await this.store.readArtifactFile(targetArt, 'document.md');
       const source = utf8Decode(bytes);
+      this.rawSource = source;
       const parsed = parseMarkdown(source);
       if (parsed.length > 0 && parsed[0].kind === 'heading' && parsed[0].level === 1) {
         this.titleHeading = parsed[0].spans.map((s: MarkdownSpan): string => s.text).join('');
@@ -118,26 +125,35 @@ export struct ArtifactDocumentViewer {
       Scroll(this.scroller) {
         Column() {
           Column({ space: 12 }) {
-            if (this.titleHeading.length > 0) {
-              Text(this.titleHeading)
-                .fontSize(scaledFont(23, this.store.textSizeIndex))
-                .fontFamily(SERIF_FONT_FAMILY)
-                .fontWeight(600)
+            if (this.showSource) {
+              Text(this.rawSource)
+                .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                .fontFamily(MONO_FONT_FAMILY)
                 .fontColor(this.palette.ink)
+                .copyOption(CopyOptions.LocalDevice)
                 .width('100%');
-              Text(this.byline())
-                .fontSize(12)
-                .fontColor(this.palette.ink3)
-                .width('100%')
-                .margin({ bottom: 6 });
+            } else {
+              if (this.titleHeading.length > 0) {
+                Text(this.titleHeading)
+                  .fontSize(scaledFont(23, this.store.textSizeIndex))
+                  .fontFamily(SERIF_FONT_FAMILY)
+                  .fontWeight(600)
+                  .fontColor(this.palette.ink)
+                  .width('100%');
+                Text(this.byline())
+                  .fontSize(12)
+                  .fontColor(this.palette.ink3)
+                  .width('100%')
+                  .margin({ bottom: 6 });
+              }
+              MarkdownText({
+                blocks: this.blocks,
+                palette: this.palette,
+                language: this.language,
+                textSizeIndex: this.store.textSizeIndex,
+                isDark: this.isDark,
+              });
             }
-            MarkdownText({
-              blocks: this.blocks,
-              palette: this.palette,
-              language: this.language,
-              textSizeIndex: this.store.textSizeIndex,
-              isDark: this.isDark,
-            });
           }
           .width('100%')
           .constraintSize({ maxWidth: 672 })
@@ -167,7 +183,7 @@ export struct ArtifactDocumentViewer {
 export struct ArtifactSlidesViewer {
   @ObjectLink store: AppStore;
   @Prop art: ArtifactSummary;
-  @Prop version: number = 1;
+  @Prop @Watch('onVersionChanged') version: number = 1;
   @Prop palette: ThemePalette;
   @Prop language: AppLanguage = 'en';
   @State private loading: boolean = true;
@@ -178,6 +194,10 @@ export struct ArtifactSlidesViewer {
   private swiperController: SwiperController = new SwiperController();
 
   aboutToAppear(): void {
+    void this.loadDeck();
+  }
+
+  onVersionChanged(): void {
     void this.loadDeck();
   }
 
@@ -647,7 +667,7 @@ struct CanvasFrameWebView {
 export struct ArtifactCanvasViewer {
   @ObjectLink store: AppStore;
   @Prop art: ArtifactSummary;
-  @Prop version: number = 1;
+  @Prop @Watch('onVersionChanged') version: number = 1;
   @Prop content: ArtifactContent;
   @Prop palette: ThemePalette;
   @Prop language: AppLanguage = 'en';
@@ -674,6 +694,10 @@ export struct ArtifactCanvasViewer {
   private focusLoadGen: number = 0;
 
   aboutToAppear(): void {
+    void this.loadCanvas();
+  }
+
+  onVersionChanged(): void {
     void this.loadCanvas();
   }
 

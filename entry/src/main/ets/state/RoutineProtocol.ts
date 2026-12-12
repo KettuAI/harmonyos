@@ -352,6 +352,14 @@ export function parseRoutineRunPage(value: unknown): RoutineRunPage {
   return older !== undefined ? { runs, older } : { runs };
 }
 
+export function buildRoutineRunsParams(routineId: string, before?: number): Object {
+  const out: WireObj = { id: routineId };
+  if (before !== undefined && Number.isFinite(before)) {
+    out.before = Math.trunc(before);
+  }
+  return out;
+}
+
 export function encodeRoutineDraft(draft: RoutineDraft): WireObj {
   return {
     name: draft.name,

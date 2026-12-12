@@ -7,10 +7,10 @@
 // - Recently Deleted restore banner & Desktop view toggle.
 
 import { common } from '@kit.AbilityKit';
-import { fileIo } from '@kit.CoreFileKit';
 import { webview } from '@kit.ArkWeb';
 import { util } from '@kit.ArkTS';
 import {
+  ARTIFACT_TITLE_MAX_CHARS,
   artifactDaysLeftInTrash,
   buildArtifactCsp,
   buildArtifactFrameUrl,
@@ -25,24 +25,32 @@ import {
 import type {
   ArtifactCommentThreadFull,
   ArtifactConsentAsk,
-  ArtifactExportFile,
   ArtifactExportFormat,
   ArtifactSummary,
+  PublishedArtifact,
 } from '@kettu/kit';
 import type { AppStore, HostEventUnsubscribe } from '../state/AppStore';
-import { linkIconCacheRoot } from '../state/DeviceCacheStore';
 import {
   parseArtifactConsentAsk,
   parseArtifactConsentSettledEvent,
   parseArtifactRuntimeEvent,
   parseArtifactVersionEvent,
 } from '../state/ArtifactsProtocol';
-import { decodeFlexibleBase64 } from '../state/MediaProtocol';
 import type { ArtifactContent, ArtifactFile, HostWireEvent } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
-import { artifactCopy } from '../theme/ArtifactStrings';
+import {
+  artifactCopy,
+  artifactMovedToTrashMessage,
+} from '../theme/ArtifactStrings';
 import { scaledFont } from '../theme/Typography';
+import {
+  cachedPublishedArtifact,
+  copyPublishedArtifactLink,
+  exportArtifactToDevice,
+  openPublishedArtifactInBrowser,
+  resolvePublishedArtifact,
+} from '../components/ArtifactExportHelper';
 import {
   ArtifactCanvasViewer,
   ArtifactDocumentViewer,
@@ -91,6 +99,7 @@ export struct ArtifactViewerPage {
   @Prop palette: ThemePalette;
   @Prop language: AppLanguage = 'en';
   @Prop isDark: boolean = false;
+  @Prop initialSheet: string = '';
   @State private loading: boolean = true;
   @State private errorText: string = '';
   @State private headVersion: number = 1;
@@ -98,6 +107,11 @@ export struct ArtifactViewerPage {
   @State private content: ArtifactContent | null = null;
   @State private preparedHtml: string = '';
   @State private desktopView: boolean = false;
+  @State private showDocumentSource: boolean = false;
+  @State private localTitle: string = '';
+  @State private publishedEntry: PublishedArtifact | undefined = undefined;
+  @State private renaming: boolean = false;
+  @State private renameInput: string = '';
   @State private allowCdns: boolean = true;
   @State private blockedUrl: string = '';
   @State private openCommentsCount: number = 0;
@@ -107,6 +121,7 @@ export struct ArtifactViewerPage {
   @State private consentQueue: ArtifactConsentAsk[] = [];
   @State private consentBusy: boolean = false;
   @State private exporting: boolean = false;
+  @State private reloadTick: number = 0;
   private controller: webview.WebviewController = new webview.WebviewController();
   private originPrefix: string = util.generateRandomUUID().replace(/-/g, '').slice(0, 8);
   private rootUrl: string = 'https://' + util.generateRandomUUID() + '.artifact.invalid/';
@@ -117,12 +132,20 @@ export struct ArtifactViewerPage {
   private runtimeSource: string = '';
   private loadGen: number = 0;
   onClose: () => void = () => {};
+  onOpenSession: (sessionId: string) => void = () => {};
 
   aboutToAppear(): void {
     this.headVersion = this.art.version;
     this.shownVersion = this.art.version;
+    this.localTitle = this.art.title;
+    this.publishedEntry = cachedPublishedArtifact(this.store, this.art.hostId, this.art.id);
     this.homeUrl = `${this.rootUrl}_kettu/v/${this.shownVersion}/index.html`;
     this.loadRuntimeSource();
+    if (!this.inTrash) {
+      if (this.initialSheet === 'share') this.shareOpen = true;
+      else if (this.initialSheet === 'versions') this.versionsOpen = true;
+      else if (this.initialSheet === 'comments') this.commentsOpen = true;
+    }
     void this.store.watchArtifact(this.art.hostId, this.art.id);
     this.unsubEvents = this.store.onHostEvent((hId: string, ev: HostWireEvent): void => {
       if (hId !== this.art.hostId) return;
@@ -130,6 +153,7 @@ export struct ArtifactViewerPage {
     });
     void this.loadContent();
     void this.refreshCommentCount();
+    void this.refreshPublished();
   }
 
   aboutToDisappear(): void {
@@ -200,6 +224,59 @@ export struct ArtifactViewerPage {
           void this.loadContent();
         }
       }
+    } else if (ev.type === 'sharing.changed') {
+      void this.refreshPublished();
+    } else if (ev.type === 'artifacts.changed') {
+      const updated = this.store.artifacts.find((a: ArtifactSummary): boolean => a.hostId === this.art.hostId && a.id === this.art.id);
+      if (updated !== undefined && updated.title.length > 0) {
+        this.localTitle = updated.title;
+      }
+    }
+  }
+
+  private async refreshPublished(): Promise<void> {
+    if (this.inTrash) return;
+    if (!this.store.isHostCloudEnabled(this.art.hostId)) {
+      this.publishedEntry = undefined;
+      return;
+    }
+    this.publishedEntry = await resolvePublishedArtifact(this.store, this.art.hostId, this.art.id);
+  }
+
+  private displayTitle(): string {
+    if (this.localTitle.length > 0) return this.localTitle;
+    return this.content?.title ?? this.art.title;
+  }
+
+  private accessLabel(access: string): string {
+    if (access === 'private') return this.copy().accessPrivate;
+    if (access === 'code') return this.copy().accessCode;
+    return this.copy().accessPublic;
+  }
+
+  private accessIcon(access: string): string {
+    if (access === 'private') return 'user';
+    if (access === 'code') return 'lock';
+    return 'globe';
+  }
+
+  private hasOwnerSession(): boolean {
+    if (this.art.sessionId.length === 0) return false;
+    return this.store.findSession(`${this.art.hostId}/${this.art.sessionId}`) !== undefined;
+  }
+
+  private async submitRename(): Promise<void> {
+    const trimmed = this.renameInput.trim();
+    if (trimmed.length === 0 || trimmed.length > ARTIFACT_TITLE_MAX_CHARS) {
+      this.store.showToast(this.copy().titleRangeError);
+      return;
+    }
+    this.renaming = false;
+    try {
+      await this.store.changeArtifact(this.art, 'rename', trimmed);
+      this.localTitle = trimmed;
+    } catch (err) {
+      this.store.showToast(err instanceof Error ? err.message : this.copy().couldNotCompleteChange);
     }
   }
 
@@ -235,6 +312,9 @@ export struct ArtifactViewerPage {
       const loaded = await this.store.readArtifact(targetArt);
       if (gen !== this.loadGen) return;
       this.content = loaded;
+      if (loaded.title !== undefined && loaded.title.length > 0) {
+        this.localTitle = loaded.title;
+      }
       if (loaded.version !== undefined && loaded.version > this.headVersion) {
         this.headVersion = loaded.version;
       }
@@ -249,6 +329,7 @@ export struct ArtifactViewerPage {
           this.allowCdns,
           this.desktopView,
         );
+        this.reloadTick++;
       }
     } catch (err) {
       if (gen === this.loadGen) {
@@ -405,34 +486,20 @@ export struct ArtifactViewerPage {
     if (this.exporting) return;
     this.exporting = true;
     try {
-      const root = linkIconCacheRoot();
-      const exportDir = root.replace(/\/link-icons\/?$/, '') + '/exports';
-      try {
-        if (!fileIo.accessSync(exportDir)) fileIo.mkdirSync(exportDir);
-      } catch {
-        try { fileIo.mkdirSync(exportDir); } catch { /* ignore */ }
-      }
-      const safeTitle = this.art.title.replace(/[\\/:*?"<>|]/g, '-').slice(0, 60) || 'artifact';
-      if (format === 'pdf') {
-        const b64 = await this.store.printArtifactPdf(this.art.hostId, this.art.id, this.shownVersion);
-        if (b64 === null) throw new Error(this.copy().exportFailed);
-        const bytes = decodeFlexibleBase64(b64);
-        if (bytes === null) throw new Error(this.copy().exportFailed);
-        const outPath = `${exportDir}/${safeTitle}-v${this.shownVersion}.pdf`;
-        const f = fileIo.openSync(outPath, fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.READ_WRITE);
-        try { fileIo.writeSync(f.fd, bytes.buffer as ArrayBuffer); } finally { fileIo.closeSync(f); }
-        this.store.showToast(`${this.copy().exportSaved}: ${safeTitle}.pdf`);
-      } else {
-        const exported = await this.store.exportArtifact(this.art.hostId, this.art.id, this.shownVersion, format);
-        if (exported === null || exported.files.length === 0) throw new Error(this.copy().exportFailed);
-        const picked = exported.files.find((f: ArtifactExportFile): boolean => f.path.endsWith('.' + format)) ?? exported.files[0];
-        const bytes = decodeFlexibleBase64(picked.bytesBase64);
-        if (bytes === null) throw new Error(this.copy().exportFailed);
-        const outPath = `${exportDir}/${safeTitle}-v${this.shownVersion}.${format}`;
-        const f = fileIo.openSync(outPath, fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.READ_WRITE);
-        try { fileIo.writeSync(f.fd, bytes.buffer as ArrayBuffer); } finally { fileIo.closeSync(f); }
-        this.store.showToast(`${this.copy().exportSaved}: ${safeTitle}.${format}`);
-      }
+      const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+      const targetArt: ArtifactSummary = {
+        id: this.art.id,
+        title: this.displayTitle(),
+        hostId: this.art.hostId,
+        hostName: this.art.hostName,
+        kind: this.art.kind,
+        version: this.shownVersion,
+        project: this.art.project,
+        sessionId: this.art.sessionId,
+        writing: this.art.writing,
+        updatedAt: this.art.updatedAt,
+      };
+      await exportArtifactToDevice(this.store, ctx, targetArt, this.shownVersion, format, this.language);
     } catch (err) {
       this.store.showToast(err instanceof Error ? err.message : this.copy().exportFailed);
     } finally {
@@ -455,12 +522,13 @@ export struct ArtifactViewerPage {
 
   private moreMenu(): MenuElement[] {
     const items: MenuElement[] = [];
+    const copy = this.copy();
     if (this.inTrash) {
       items.push({
-        value: this.copy().restore,
+        value: copy.restore,
         action: (): void => {
           void this.store.changeArtifact(this.art, 'undelete').then((): void => {
-            this.store.showToast(this.zh() ? '已恢复产物' : 'Artifact restored');
+            this.store.showToast(copy.artifactRestored);
             this.onClose();
           });
         },
@@ -469,7 +537,7 @@ export struct ArtifactViewerPage {
     }
     if (this.art.kind === 'page' && !this.isCanvasArtifact()) {
       items.push({
-        value: (this.desktopView ? '✓ ' : '') + this.copy().desktopView,
+        value: (this.desktopView ? '✓ ' : '') + copy.desktopView,
         action: (): void => {
           this.desktopView = !this.desktopView;
           void this.loadContent();
@@ -477,22 +545,67 @@ export struct ArtifactViewerPage {
       });
     }
     if (this.art.kind === 'document') {
-      items.push({ value: this.copy().exportWord, action: (): void => { void this.handleExport('docx'); } });
-      items.push({ value: this.copy().exportMarkdown, action: (): void => { void this.handleExport('md'); } });
-    } else if (this.art.kind === 'slides') {
-      items.push({ value: this.copy().exportPowerPoint, action: (): void => { void this.handleExport('pptx'); } });
-      items.push({ value: this.copy().exportPdf, action: (): void => { void this.handleExport('pdf'); } });
-    } else {
-      items.push({ value: this.copy().exportPdf, action: (): void => { void this.handleExport('pdf'); } });
+      items.push({
+        value: (this.showDocumentSource ? '✓ ' : '') + copy.showSource,
+        action: (): void => {
+          this.showDocumentSource = !this.showDocumentSource;
+        },
+      });
     }
-    items.push({ value: this.copy().share, action: (): void => { this.shareOpen = true; } });
+    if (this.publishedEntry !== undefined) {
+      const pub = this.publishedEntry;
+      items.push({
+        value: copy.openInBrowser,
+        action: (): void => { void openPublishedArtifactInBrowser(this.store, this.art, pub); },
+      });
+      items.push({
+        value: copy.copyLink,
+        action: (): void => { void copyPublishedArtifactLink(this.store, this.art, this.language, pub); },
+      });
+    }
+    if (this.store.isHostCloudEnabled(this.art.hostId)) {
+      items.push({ value: copy.shareEllipsis, action: (): void => { this.shareOpen = true; } });
+    }
+    items.push({ value: copy.versionHistory, action: (): void => { this.versionsOpen = true; } });
+    if (this.art.kind === 'document') {
+      items.push({ value: copy.exportWord, action: (): void => { void this.handleExport('docx'); } });
+      items.push({ value: copy.exportMarkdown, action: (): void => { void this.handleExport('md'); } });
+    } else if (this.art.kind === 'slides') {
+      items.push({ value: copy.exportPowerPoint, action: (): void => { void this.handleExport('pptx'); } });
+    } else {
+      items.push({ value: copy.exportPdf, action: (): void => { void this.handleExport('pdf'); } });
+    }
     items.push({
-      value: this.copy().moveToTrash,
+      value: copy.rename,
       action: (): void => {
+        this.renameInput = this.displayTitle();
+        this.renaming = true;
+      },
+    });
+    if (this.hasOwnerSession()) {
+      items.push({
+        value: copy.openItsSession,
+        action: (): void => {
+          const fullSid = `${this.art.hostId}/${this.art.sessionId}`;
+          this.onClose();
+          this.onOpenSession(fullSid);
+        },
+      });
+    }
+    items.push({
+      value: copy.reload,
+      action: (): void => {
+        void this.loadContent();
+      },
+    });
+    items.push({
+      value: copy.moveToTrash,
+      action: (): void => {
+        const title = this.displayTitle();
         void this.store.changeArtifact(this.art, 'delete').then((): void => {
           this.store.showToast(
-            this.zh() ? `已移至最近删除` : `Moved “${this.art.title}” to Recently deleted`,
-            this.zh() ? '撤销' : 'Undo',
+            artifactMovedToTrashMessage(title, this.language),
+            copy.undo,
             (): void => { void this.store.changeArtifact(this.art, 'undelete'); },
           );
           this.onClose();
@@ -548,79 +661,162 @@ export struct ArtifactViewerPage {
       headVersion: this.headVersion,
       palette: this.palette,
       language: this.language,
-      onClose: (): void => { this.shareOpen = false; },
+      onClose: (): void => {
+        this.shareOpen = false;
+        void this.refreshPublished();
+      },
     });
   }
 
-  build() {
-    Column({ space: 0 }) {
-      // Top navigation bar
-      Row({ space: 10 }) {
-        Row() { KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink }); }
-          .width(36).height(36).borderRadius(18).backgroundColor(this.palette.subtle)
-          .justifyContent(FlexAlign.Center).onClick((): void => this.onClose());
+  @Builder
+  private RenameModal() {
+    Stack({ alignContent: Alignment.Center }) {
+      Column()
+        .width('100%').height('100%')
+        .backgroundColor(this.palette.scrim)
+        .onClick((): void => { this.renaming = false; });
 
-        Column({ space: 2 }) {
-          Row({ space: 5 }) {
-            Text(this.content?.title ?? this.art.title)
-              .fontSize(scaledFont(16, this.store.textSizeIndex)).fontWeight(600).fontColor(this.palette.ink)
-              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
-            Stack({ alignContent: Alignment.Center }) {
-              KettuIcon({ icon: 'chevron-down', iconSize: 11, tint: this.palette.ink2 });
-            }.width(18).height(18).borderRadius(9).backgroundColor(this.palette.subtle);
-          }
-          Text(this.shownVersion < this.headVersion
-            ? `v${this.shownVersion} / v${this.headVersion} · ${this.art.hostName}`
-            : `v${this.shownVersion} · ${this.art.hostName}`)
-            .fontSize(11.5).fontColor(this.palette.ink3).maxLines(1);
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-        .onClick((): void => { this.versionsOpen = true; });
-
-        if (!this.inTrash) {
-          Stack({ alignContent: Alignment.TopEnd }) {
-            Row() { KettuIcon({ icon: 'chat', iconSize: 17, tint: this.palette.ink }); }
-              .width(36).height(36).borderRadius(18).backgroundColor(this.palette.subtle)
-              .justifyContent(FlexAlign.Center);
-            if (this.openCommentsCount > 0) {
-              Text(`${this.openCommentsCount}`)
-                .fontSize(10).fontWeight(600).fontColor('#FFFFFF')
-                .padding({ left: 5, right: 5, top: 1, bottom: 1 })
-                .borderRadius(999).backgroundColor(this.palette.control);
-            }
-          }
-          .onClick((): void => { this.commentsOpen = true; });
-        }
-
-        Row() { Text('•••').fontSize(14).fontWeight(600).fontColor(this.palette.ink); }
-          .width(36).height(36).borderRadius(18).backgroundColor(this.palette.subtle)
-          .justifyContent(FlexAlign.Center)
-          .bindMenu(this.moreMenu());
-      }
-      .width('100%')
-      .padding({ left: 14, right: 14, top: 12, bottom: 10 })
-      .backgroundColor(this.palette.app)
-      .alignItems(VerticalAlign.Center);
-
-      Divider().color(this.palette.lineSubtle);
-
-      // Trash banner
-      if (this.inTrash) {
+      Column({ space: 14 }) {
+        Text(this.copy().renameArtifact)
+          .fontSize(16.5).fontWeight(600).fontColor(this.palette.ink);
+        TextInput({ text: this.renameInput, placeholder: this.copy().renamePlaceholder })
+          .fontSize(15).fontColor(this.palette.ink).placeholderColor(this.palette.faint)
+          .backgroundColor(this.palette.subtle).borderRadius(10)
+          .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+          .onChange((val: string): void => { this.renameInput = val; });
         Row({ space: 10 }) {
-          Text(`${this.copy().deletedNotice} · ${artifactDaysLeftInTrash(this.art.deletedAt)} ${this.zh() ? '天后清除' : 'days left'}`)
-            .fontSize(13).fontColor(this.palette.warning).layoutWeight(1);
-          Button(this.copy().restore)
-            .height(30).fontSize(12.5).fontColor(this.palette.onFill).backgroundColor(this.palette.control).borderRadius(10)
-            .onClick((): void => {
-              void this.store.changeArtifact(this.art, 'undelete').then((): void => {
-                this.store.showToast(this.zh() ? '已恢复产物' : 'Artifact restored');
-                this.onClose();
-              });
-            });
-        }
-        .width('100%').padding({ left: 14, right: 14, top: 8, bottom: 8 }).backgroundColor(this.palette.warningTint);
+          Button({ type: ButtonType.Normal }) {
+            Text(this.copy().cancel).fontSize(14).fontColor(this.palette.ink);
+          }
+          .height(38).layoutWeight(1).borderRadius(10).backgroundColor(this.palette.subtle)
+          .onClick((): void => { this.renaming = false; });
+
+          Button({ type: ButtonType.Normal }) {
+            Text(this.copy().save).fontSize(14).fontWeight(600).fontColor('#FFFFFF');
+          }
+          .height(38).layoutWeight(1).borderRadius(10)
+          .backgroundColor(this.renameInput.trim().length > 0 ? this.palette.control : this.palette.disabled)
+          .enabled(this.renameInput.trim().length > 0)
+          .onClick((): void => { void this.submitRename(); });
+        }.width('100%');
       }
+      .width('86%').padding(18).borderRadius(16)
+      .backgroundColor(this.palette.card)
+      .border({ width: 0.5, color: this.palette.line })
+      .alignItems(HorizontalAlign.Start);
+    }
+    .width('100%').height('100%');
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      Column({ space: 0 }) {
+        // Top navigation bar with Liquid Glass chrome buttons
+        Row({ space: 10 }) {
+          Row() { KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink }); }
+            .width(36).height(36).borderRadius(18)
+            .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
+              policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+              colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+              inactiveColor: this.palette.subtle,
+            })
+            .border({ width: 0.5, color: this.isDark ? '#28FFFFFF' : this.palette.line })
+            .clip(true)
+            .justifyContent(FlexAlign.Center).onClick((): void => this.onClose());
+
+          Column({ space: 2 }) {
+            Row({ space: 5 }) {
+              Text(this.displayTitle())
+                .fontSize(scaledFont(16, this.store.textSizeIndex)).fontWeight(600).fontColor(this.palette.ink)
+                .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
+              Stack({ alignContent: Alignment.Center }) {
+                KettuIcon({ icon: 'chevron-down', iconSize: 11, tint: this.palette.ink2 });
+              }.width(18).height(18).borderRadius(9).backgroundColor(this.palette.subtle);
+            }
+            Text(this.shownVersion < this.headVersion
+              ? `v${this.shownVersion} / v${this.headVersion} · ${this.art.hostName}`
+              : `v${this.shownVersion} · ${this.art.hostName}`)
+              .fontSize(11.5).fontColor(this.palette.ink3).maxLines(1);
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+          .onClick((): void => { this.versionsOpen = true; });
+
+          if (!this.inTrash) {
+            Stack({ alignContent: Alignment.TopEnd }) {
+              Row() { KettuIcon({ icon: 'chat', iconSize: 17, tint: this.palette.ink }); }
+                .width(36).height(36).borderRadius(18)
+                .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
+                  policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+                  colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+                  inactiveColor: this.palette.subtle,
+                })
+                .border({ width: 0.5, color: this.isDark ? '#28FFFFFF' : this.palette.line })
+                .clip(true)
+                .justifyContent(FlexAlign.Center);
+              if (this.openCommentsCount > 0) {
+                Text(`${this.openCommentsCount}`)
+                  .fontSize(10).fontWeight(600).fontColor('#FFFFFF')
+                  .padding({ left: 5, right: 5, top: 1, bottom: 1 })
+                  .borderRadius(999).backgroundColor(this.palette.control);
+              }
+            }
+            .onClick((): void => { this.commentsOpen = true; });
+          }
+
+          Row() { KettuIcon({ icon: 'more', iconSize: 18, tint: this.palette.ink }); }
+            .width(36).height(36).borderRadius(18)
+            .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
+              policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+              colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+              inactiveColor: this.palette.subtle,
+            })
+            .border({ width: 0.5, color: this.isDark ? '#28FFFFFF' : this.palette.line })
+            .clip(true)
+            .justifyContent(FlexAlign.Center)
+            .bindMenu(this.moreMenu());
+        }
+        .width('100%')
+        .padding({ left: 14, right: 14, top: 12, bottom: 10 })
+        .backgroundColor(this.palette.app)
+        .alignItems(VerticalAlign.Center);
+
+        Divider().color(this.palette.lineSubtle);
+
+        // Trash floating Liquid Glass capsule banner
+        if (this.inTrash) {
+          Row() {
+            Row({ space: 10 }) {
+              Text(`${this.copy().deletedNotice} · ${artifactDaysLeftInTrash(this.art.deletedAt)} ${this.zh() ? '天后清除' : 'days left'}`)
+                .fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.ink).maxLines(1);
+              Button({ type: ButtonType.Normal }) {
+                Row({ space: 4 }) {
+                  KettuIcon({ icon: 'undo', iconSize: 13, tint: this.palette.ink });
+                  Text(this.copy().restore).fontSize(12.5).fontWeight(FontWeight.Medium).fontColor(this.palette.ink);
+                }
+              }
+              .height(30).padding({ left: 10, right: 12 }).borderRadius(15)
+              .backgroundColor(this.palette.subtle)
+              .onClick((): void => {
+                void this.store.changeArtifact(this.art, 'undelete').then((): void => {
+                  this.store.showToast(this.copy().artifactRestored);
+                  this.onClose();
+                });
+              });
+            }
+            .padding({ left: 14, right: 6, top: 5, bottom: 5 })
+            .borderRadius(999)
+            .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
+              policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+              colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+              inactiveColor: this.palette.card,
+            })
+            .border({ width: 0.5, color: this.isDark ? '#28FFFFFF' : this.palette.line })
+            .clip(true);
+          }
+          .width('100%').justifyContent(FlexAlign.Center)
+          .padding({ left: 14, right: 14, top: 8, bottom: 8 });
+        }
 
       // Blocked navigation banner
       if (this.blockedUrl.length > 0) {
@@ -666,9 +862,9 @@ export struct ArtifactViewerPage {
       }
 
       // Main viewer body
-      Stack({ alignContent: Alignment.Center }) {
+      Stack({ alignContent: Alignment.Bottom }) {
         if (this.loading) {
-          Column() { TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 22 }); }
+          Column() { TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 22, reduceMotion: this.store.reduceMotion }); }
             .width('100%').height('100%').justifyContent(FlexAlign.Center);
         } else if (this.errorText.length > 0 || this.content === null) {
           Column({ space: 10 }) {
@@ -684,6 +880,7 @@ export struct ArtifactViewerPage {
             palette: this.palette,
             language: this.language,
             isDark: this.isDark,
+            showSource: this.showDocumentSource,
           });
         } else if (this.art.kind === 'slides') {
           ArtifactSlidesViewer({
@@ -704,7 +901,7 @@ export struct ArtifactViewerPage {
             isDark: this.isDark,
           });
         } else {
-          Web({ src: this.homeUrl, controller: this.controller, incognitoMode: true })
+          Web({ src: `${this.homeUrl}?r=${this.reloadTick}`, controller: this.controller, incognitoMode: true })
             .width('100%').height('100%')
             .javaScriptAccess(true)
             .javaScriptOnDocumentStart([{ script: NO_PEERS_SCRIPT, scriptRules: ['*'] }])
@@ -716,25 +913,58 @@ export struct ArtifactViewerPage {
             .blockNetwork(!this.allowCdns)
             .onLoadIntercept((event): boolean => {
               const reqUrl = event.data.getRequestUrl();
-              if (reqUrl === this.homeUrl || this.fileForUrl(reqUrl) !== undefined) return false;
+              if (reqUrl.split('?')[0] === this.homeUrl || this.fileForUrl(reqUrl) !== undefined) return false;
               if (event.data.isMainFrame() && /^https?:\/\//i.test(reqUrl)) {
                 this.blockedUrl = reqUrl;
                 return true;
               }
               return event.data.isMainFrame();
             })
-            .onInterceptRequest((event): WebResourceResponse => this.interceptPageRequest(event.request.getRequestUrl()))
+            .onInterceptRequest((event): WebResourceResponse => this.interceptPageRequest(event.request.getRequestUrl().split('?')[0]))
             .onPageEnd((event): void => {
-              if (event.url === this.homeUrl) this.attachRuntimePort();
+              if (event.url.split('?')[0] === this.homeUrl) this.attachRuntimePort();
             });
+        }
+
+        // Bottom floating Liquid Glass Published / Share pill for page & document artifacts
+        if (!this.loading && this.errorText.length === 0 && !this.inTrash &&
+          this.store.isHostCloudEnabled(this.art.hostId) &&
+          !this.isCanvasArtifact() && this.art.kind !== 'slides') {
+          Row({ space: 6 }) {
+            if (this.publishedEntry !== undefined) {
+              KettuIcon({ icon: this.accessIcon(this.publishedEntry.access), iconSize: 14, tint: this.palette.ink });
+              Text(this.copy().published).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.ink);
+              Text(`· ${this.accessLabel(this.publishedEntry.access)}`).fontSize(13).fontColor(this.palette.ink3);
+            } else {
+              KettuIcon({ icon: 'external', iconSize: 14, tint: this.palette.ink });
+              Text(this.copy().share).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.ink);
+            }
+          }
+          .height(34).padding({ left: 14, right: 14 }).borderRadius(17)
+          .margin({ bottom: 14 })
+          .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
+            policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+            colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+            inactiveColor: this.palette.card,
+          })
+          .border({ width: 0.5, color: this.isDark ? '#28FFFFFF' : this.palette.line })
+          .clip(true)
+          .onClick((): void => { this.shareOpen = true; });
         }
       }
       .layoutWeight(1)
       .width('100%');
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.palette.app);
+
+      if (this.renaming) {
+        this.RenameModal();
+      }
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(this.palette.app)
     .bindSheet($$this.commentsOpen, this.CommentsSheetBuilder, { height: SheetSize.MEDIUM, showClose: false })
     .bindSheet($$this.versionsOpen, this.VersionsSheetBuilder, { height: SheetSize.MEDIUM, showClose: false })
     .bindSheet($$this.shareOpen, this.ShareSheetBuilder, { height: SheetSize.LARGE, showClose: false });

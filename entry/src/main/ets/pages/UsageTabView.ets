@@ -62,6 +62,7 @@ export struct UsageTabView {
   }
 
   private async refresh(): Promise<void> {
+    if (!(this.store.usage?.hosts.some((h: UsageHostState): boolean => h.online) ?? false)) return;
     this.onBusy(true);
     try {
       await Promise.all([this.store.refreshUsage(), this.store.refreshUsageLimits()]);
@@ -124,16 +125,17 @@ export struct UsageTabView {
   private font(base: number): number { return scaledFont(base, this.store.textSizeIndex); }
 
   private title(state: UsageState): string {
+    if (!state.hosts.some((host: UsageHostState): boolean => host.online)) {
+      return this.t('No computer is online', '没有电脑在线');
+    }
     let tokens = 0;
     let hasTotal = false;
     for (const host of state.hosts) {
+      if (!host.online) continue;
       const read = state.today[host.id];
       if (read !== undefined) { tokens += read.total; hasTotal = true; }
     }
     if (!hasTotal) {
-      if (!state.hosts.some((host: UsageHostState): boolean => host.online)) {
-        return this.t('No computer is online', '没有电脑在线');
-      }
       if (state.loading) return this.t("Reading today's usage…", '正在读取今天的用量…');
       return this.t("Today's usage is unavailable", '暂时无法读取今天的用量');
     }
@@ -192,9 +194,17 @@ export struct UsageTabView {
   }
 
   private allHostsValue(state: UsageState): string {
-    const values = Object.keys(state.today);
-    const sum = values.reduce((total: number, key: string) => total + state.today[key].total, 0);
-    return values.length ? UsageFormat.count(sum, this.strings.language) : '—';
+    let sum = 0;
+    let count = 0;
+    for (const host of this.store.hosts) {
+      const online = host.signal ? host.signal === 'connected' : host.connection !== 'offline';
+      const read = state.today[host.id];
+      if (online && read !== undefined) {
+        sum += read.total;
+        count += 1;
+      }
+    }
+    return count > 0 ? UsageFormat.count(sum, this.strings.language) : '—';
   }
 
   private allAgentsValue(page: UsagePage | null): string {
@@ -219,9 +229,17 @@ export struct UsageTabView {
 
   private rangeLabel(page: UsagePage): string {
     const range = this.selection.range;
-    if (range.kind === 'custom') return UsageFormat.range(page.range, this.strings.language);
+    if (range.kind === 'custom') {
+      const yesterday = page.calendar.add(-1, page.today);
+      if (page.calendar.isOneDay(page.range) && page.range.from === yesterday) {
+        return this.t('Yesterday', '昨天');
+      }
+      return UsageFormat.range(page.range, this.strings.language);
+    }
     if (range.kind === 'all') return this.t('All time', '所有时间');
-    return range.days === 1 ? this.t('Today', '今天') : this.t('Last ' + range.days + ' days', '最近 ' + range.days + ' 天');
+    if (range.days === 1) return this.t('Today', '今天');
+    if (range.days === 365) return this.t('A year', '一年');
+    return this.t('Last ' + range.days + ' days', '最近 ' + range.days + ' 天');
   }
 
   private agentNames(): Record<string, string> {
@@ -283,6 +301,8 @@ export struct UsageTabView {
     UsageLimitsAccountPage({ card: this.card(this.accountKey), title: this.cardTitle(this.accountKey), palette: this.palette,
       language: this.strings.language, textSizeIndex: this.store.textSizeIndex, isDark: this.palette.app === '#141416',
       displayMode: this.store.planLimitDisplayMode,
+      hostsCount: this.store.hosts.length,
+      onDisplayModeChange: (mode: PlanLimitDisplayMode): void => this.store.setPlanLimitDisplayMode(mode),
       today: this.cardToday(), refreshing: this.accountBusy, refreshFailed: this.accountRefreshFailed,
       onBack: () => { this.accountOpen = false; }, onRefresh: () => { void this.refreshAccount(); },
       onOpenUsage: (host: string, agent: string) => {
@@ -496,12 +516,14 @@ export struct UsageTabView {
         palette: this.palette, language: this.strings.language, textSizeIndex: this.store.textSizeIndex,
         spendReset: (host: string, agent: string, credit: string, request: string) =>
           this.store.spendUsageReset(host, agent, credit, request),
+        refreshAfterReset: async (card: UsageLimitsCard): Promise<void> => {
+          await refreshUsageLimits(card, (host: string, agent: string) => this.store.refreshUsageLimit(host, agent));
+        },
         onBusyChange: (busy: boolean) => { this.resetBusy = busy; },
         onCancel: () => { this.resetOpen = false; },
-        onSpent: (card: UsageLimitsCard) => {
+        onSpent: () => {
           this.resetOpen = false;
-          this.getUIContext().getPromptAction().showToast({ message: this.t('Used one reset.', '已使用一次重置。') });
-          void refreshUsageLimits(card, (host: string, agent: string) => this.store.refreshUsageLimit(host, agent));
+          this.getUIContext().getPromptAction().showToast({ message: this.t('Reset applied.', '已应用额度重置。') });
         },
       });
     } else {
@@ -653,6 +675,6 @@ struct UsagePlanHeadline {
       });
       Text(this.period()).fontSize(scaledFont(15, this.textSizeIndex)).fontColor(this.palette.ink).fontWeight(500);
     }.width('100%').padding({ left: 4, top: 6 }).accessibilityGroup(true)
-      .accessibilityText(usageLimitsFullestLine(this.fullest, this.language))
+      .accessibilityText(usageLimitsFullestLine(this.fullest, this.language, this.displayMode))
   }
 }

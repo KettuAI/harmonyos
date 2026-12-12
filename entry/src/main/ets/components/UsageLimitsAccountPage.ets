@@ -1,7 +1,7 @@
 import { formattedPlanPercent, shownPlanPercent, usageLimitsScope, usageLimitsSpendable, usageLimitsWindows } from '../state/UsageLimitsModel';
 import type { PlanLimitDisplayMode, UsageLimitsBalance, UsageLimitsCard, UsageLimitsCardWindow, UsageLimitsPlace } from '../state/UsageLimitsModel';
 import { usageLimitsBalanceTotals, usageLimitsDate, usageLimitsDuration, usageLimitsMoney,
-  usageLimitsResetError, usageLimitsText, usageLimitsWindowName } from '../state/UsageLimitsFormat';
+  usageLimitsReadAt, usageLimitsResetError, usageLimitsText, usageLimitsWindowName } from '../state/UsageLimitsFormat';
 import type { ThemePalette } from '../theme/Palette';
 import { scaledFont } from '../theme/Typography';
 import { PageTitleBar } from './PageTitleBar';
@@ -18,10 +18,12 @@ export struct UsageLimitsAccountPage {
   @Prop isDark: boolean = false;
   @Prop textSizeIndex: number = 2;
   @Prop displayMode: PlanLimitDisplayMode = 'used';
+  @Prop hostsCount: number = 1;
   @Prop today: number | null = null;
   @Prop refreshing: boolean = false;
   @Prop refreshFailed: boolean = false;
   @State private windows: UsageLimitsCardWindow[] = [];
+  onDisplayModeChange: (mode: PlanLimitDisplayMode) => void = () => {};
   onRefresh: () => void = () => {};
   onBack: () => void = () => {};
   onOpenUsage: (hostId: string, agentId: string) => void = () => {};
@@ -39,9 +41,9 @@ export struct UsageLimitsAccountPage {
 
   private readLine(): string {
     if (this.card?.readAt === null || this.card?.readAt === undefined) return '';
-    const date = usageLimitsDate(this.card.readAt, this.language);
+    const date = usageLimitsReadAt(this.card.readAt, this.now, this.language);
     const host = this.card.places.find(place => place.hostId === this.card?.readOn);
-    if (this.card.places.length > 1 && host) {
+    if (this.hostsCount > 1 && host) {
       return usageLimitsText(this.language, `Read ${date} on ${host.hostName}`, `${date} 由 ${host.hostName} 读取`);
     }
     return usageLimitsText(this.language, `Read ${date}`, `读取于 ${date}`);
@@ -111,12 +113,41 @@ export struct UsageLimitsAccountPage {
                 }.layoutWeight(1);
               }.width('100%').padding({ top: 4, bottom: 4 });
               Row({ space: 8 }) {
-                Text(usageLimitsText(this.language, 'Windows', '用量窗口')).fontSize(scaledFont(14, this.textSizeIndex))
-                  .fontWeight(FontWeight.Medium).fontColor(this.palette.ink);
-                Blank();
-                Text(this.readLine()).fontSize(scaledFont(11, this.textSizeIndex)).fontColor(this.palette.ink3)
-                  .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis });
-              }.width('100%');
+                Column({ space: 1 }) {
+                  Text(usageLimitsText(this.language, 'Windows', '用量窗口')).fontSize(scaledFont(14, this.textSizeIndex))
+                    .fontWeight(FontWeight.Medium).fontColor(this.palette.ink);
+                  if (this.readLine().length > 0) {
+                    Text(this.readLine()).fontSize(scaledFont(11, this.textSizeIndex)).fontColor(this.palette.ink3)
+                      .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
+                  }
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1);
+
+                Row({ space: 2 }) {
+                  Button(usageLimitsText(this.language, 'Used', '已用'), { type: ButtonType.Normal })
+                    .fontSize(scaledFont(12, this.textSizeIndex))
+                    .fontWeight(this.displayMode === 'used' ? FontWeight.Medium : FontWeight.Normal)
+                    .fontColor(this.displayMode === 'used' ? this.palette.ink : this.palette.ink3)
+                    .backgroundColor(this.displayMode === 'used' ? this.palette.card : Color.Transparent)
+                    .borderRadius(8)
+                    .height(26)
+                    .padding({ left: 10, right: 10 })
+                    .onClick((): void => this.onDisplayModeChange('used'));
+                  Button(usageLimitsText(this.language, 'Left', '剩余'), { type: ButtonType.Normal })
+                    .fontSize(scaledFont(12, this.textSizeIndex))
+                    .fontWeight(this.displayMode === 'left' ? FontWeight.Medium : FontWeight.Normal)
+                    .fontColor(this.displayMode === 'left' ? this.palette.ink : this.palette.ink3)
+                    .backgroundColor(this.displayMode === 'left' ? this.palette.card : Color.Transparent)
+                    .borderRadius(8)
+                    .height(26)
+                    .padding({ left: 10, right: 10 })
+                    .onClick((): void => this.onDisplayModeChange('left'));
+                }
+                .padding(2)
+                .borderRadius(10)
+                .backgroundColor(this.palette.subtle);
+              }.width('100%').alignItems(VerticalAlign.Center);
               Column() {
                 ForEach(this.windows, (window: UsageLimitsCardWindow, index: number) => {
                   Column({ space: 7 }) {
@@ -164,9 +195,13 @@ export struct UsageLimitsAccountPage {
             }
             Text(this.refreshFailed || this.card.state === 'failed' ? usageLimitsText(this.language,
               "The plan usage couldn't be read. The figures above are the last ones read.", '无法读取计划用量。上方显示的是上次读取的结果。') :
-              usageLimitsText(this.language,
-                'At 100%, sessions on this account wait for the window to reset; you can switch one to another agent and carry on. Routines pause before then and run after it.',
-                '达到 100% 后，该账号的会话会等待窗口重置；你也可以切换到其他智能体继续。例行任务会提前暂停，并在重置后运行。'))
+              this.displayMode === 'left' ?
+                usageLimitsText(this.language,
+                  'At 0% left, sessions on this account wait for the window to reset; you can switch one to another agent and carry on. Routines pause before then and run after it.',
+                  '剩余 0% 后，该账号的会话会等待窗口重置；你也可以切换到其他智能体继续。例行任务会提前暂停，并在重置后运行。') :
+                usageLimitsText(this.language,
+                  'At 100%, sessions on this account wait for the window to reset; you can switch one to another agent and carry on. Routines pause before then and run after it.',
+                  '达到 100% 后，该账号的会话会等待窗口重置；你也可以切换到其他智能体继续。例行任务会提前暂停，并在重置后运行。'))
               .fontSize(scaledFont(13, this.textSizeIndex)).fontColor(this.palette.ink3).padding({ left: 4, right: 4 });
             Text(usageLimitsText(this.language, 'Used on', '用在'))
               .fontSize(scaledFont(14, this.textSizeIndex)).fontWeight(FontWeight.Medium).fontColor(this.palette.ink);

@@ -729,7 +729,7 @@ export struct BotChannelEntryPage {
                   .fontColor(this.palette.ink)
                   .layoutWeight(1);
                 Toggle({ type: ToggleType.Switch, isOn: this.binding()?.enabled === true })
-                  .selectedColor(this.palette.control)
+                  .selectedColor(this.palette.switchOn)
                   .enabled(this.online())
                   .onChange((val: boolean): void => { void this.patchBinding({ enabled: val }); });
               }
@@ -786,6 +786,35 @@ export struct BotChannelEntryPage {
                       .borderRadius(9)
                       .onClick((): void => { void this.patchBinding({ replyMode: mode }); });
                   }, (mode: string): string => `rm-${mode}`);
+                }
+                .width('100%');
+              }
+              .width('100%')
+              .padding(14);
+
+              Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
+
+              // Reply length (A short summary / In full)
+              Column({ space: 8 }) {
+                Text(botV2Strings(this.lang()).replyLengthLabel)
+                  .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                  .fontColor(this.palette.ink)
+                  .width('100%');
+                Row({ space: 6 }) {
+                  ForEach(['summary', 'full'] as string[], (len: string) => {
+                    Text(len === 'full'
+                      ? botV2Strings(this.lang()).replyLengthFull
+                      : botV2Strings(this.lang()).replyLengthSummary)
+                      .layoutWeight(1)
+                      .textAlign(TextAlign.Center)
+                      .fontSize(scaledFont(12, this.store.textSizeIndex))
+                      .fontWeight((this.binding()?.replyLength ?? 'summary') === len ? FontWeight.Medium : FontWeight.Normal)
+                      .fontColor((this.binding()?.replyLength ?? 'summary') === len ? this.palette.primaryInk : this.palette.ink2)
+                      .padding({ top: 6, bottom: 6 })
+                      .backgroundColor((this.binding()?.replyLength ?? 'summary') === len ? this.palette.primaryBg : this.palette.subtle)
+                      .borderRadius(9)
+                      .onClick((): void => { void this.patchBinding({ replyLength: len }); });
+                  }, (len: string): string => `rl-${len}`);
                 }
                 .width('100%');
               }
