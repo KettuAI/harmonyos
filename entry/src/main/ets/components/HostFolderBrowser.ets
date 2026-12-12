@@ -14,6 +14,7 @@ import {
   hostFolderShortcuts,
   isDrivesSentinel,
   isMountedVolumePath,
+  isValidNewFolderName,
   normalizeHostFolderForComparison,
 } from '@kettu/kit';
 import type { HostFolderCrumb, HostFolderPlatform, HostFolderShortcut } from '@kettu/kit';
@@ -23,10 +24,16 @@ import { HostCallError } from '../state/HostSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { hostAdminStrings } from '../theme/HostAdminStrings';
+import { homeNewSessionStrings } from '../theme/HomeNewSessionStrings';
+import { projectStrings } from '../theme/ProjectStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 import { ProjectFolderMark } from './ComposerParts';
+
+interface FsMkdirParams {
+  path: string;
+}
 
 @Component
 export struct HostFolderBrowser {
@@ -39,6 +46,7 @@ export struct HostFolderBrowser {
   @Prop textStep: number;
   @Prop pickPathOnly: boolean = false;
   @Prop actionLabel: string = '';
+  @Prop noteText: string = '';
   onClose: () => void = () => {};
   onAdded: (hostId: string, project: LiveProject) => void = () => {};
   onPickPath: (path: string) => void = () => {};
@@ -54,6 +62,10 @@ export struct HostFolderBrowser {
   @State private readable: boolean = false;
   @State private failure: string = '';
   @State private drivesSupported: boolean = true;
+  @State private newFolderOpen: boolean = false;
+  @State private newFolderName: string = '';
+  @State private creatingFolder: boolean = false;
+  @State private newFolderError: string = '';
   private generation: number = 0;
 
   aboutToAppear(): void {
@@ -179,6 +191,32 @@ export struct HostFolderBrowser {
     return normalizeHostFolderForComparison(sc.path, plat) === normalizeHostFolderForComparison(this.path, plat);
   }
 
+  private async createFolder(): Promise<void> {
+    if (this.creatingFolder || !this.readable || isDrivesSentinel(this.path)) return;
+    const trimmed = this.newFolderName.trim();
+    const hs = homeNewSessionStrings(this.strings.language);
+    if (!isValidNewFolderName(trimmed)) {
+      this.newFolderError = hs.invalidFolderName;
+      return;
+    }
+    const createdPath = hostFolderJoin(this.path, trimmed);
+    const params: FsMkdirParams = { path: createdPath };
+    this.creatingFolder = true;
+    this.newFolderError = '';
+    try {
+      await this.store.requestHost(this.hostId, 'fs.mkdir', params);
+      this.newFolderOpen = false;
+      this.newFolderName = '';
+      await this.load(this.path);
+      this.picked = createdPath;
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      this.newFolderError = msg.length > 0 ? msg : hs.couldNotCreateFolder;
+    } finally {
+      this.creatingFolder = false;
+    }
+  }
+
   private async openFolder(): Promise<void> {
     if (!this.readable || this.opening) return;
     const chosen = this.picked || this.path;
@@ -245,47 +283,69 @@ export struct HostFolderBrowser {
   }
 
   build() {
-    Column({ space: 10 }) {
-      // Top navigation bar
-      Row({ space: 8 }) {
-        Button({ type: ButtonType.Circle }) {
-          KettuIcon({ icon: 'close', iconSize: 18, tint: this.palette.ink });
-        }
-        .width(40).height(40).backgroundColor(this.palette.card)
-        .accessibilityText(this.strings.nsFolderClose)
-        .onClick(this.onClose);
+    Stack({ alignContent: Alignment.Center }) {
+      Column({ space: 10 }) {
+        // Top navigation bar
+        Row({ space: 8 }) {
+          Button({ type: ButtonType.Circle }) {
+            KettuIcon({ icon: 'close', iconSize: 18, tint: this.palette.ink });
+          }
+          .width(40).height(40).backgroundColor(this.palette.card)
+          .accessibilityText(this.strings.nsFolderClose)
+          .onClick(this.onClose);
 
-        Column({ space: 2 }) {
-          Text(isDrivesSentinel(this.path) ? hostAdminStrings(this.strings.language).folderThisPc
-            : (this.path === this.home || this.path === '~' ? this.strings.nsFolderHome
-              : (this.path.split(this.windows ? '\\' : '/').pop() || this.path)))
-            .fontWeight(600)
-            .fontSize(scaledFont(16.5, this.textStep))
-            .fontColor(this.palette.ink)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis });
-          Text(isDrivesSentinel(this.path) ? this.hostName : (this.path === this.home ? '~' : this.path))
-            .fontSize(scaledFont(11.5, this.textStep))
-            .fontFamily(MONO_FONT_FAMILY)
+          Column({ space: 2 }) {
+            Text(isDrivesSentinel(this.path) ? hostAdminStrings(this.strings.language).folderThisPc
+              : (this.path === this.home || this.path === '~' ? this.strings.nsFolderHome
+                : (this.path.split(this.windows ? '\\' : '/').pop() || this.path)))
+              .fontWeight(600)
+              .fontSize(scaledFont(16.5, this.textStep))
+              .fontColor(this.palette.ink)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
+            Text(isDrivesSentinel(this.path) ? this.hostName : (this.path === this.home ? '~' : this.path))
+              .fontSize(scaledFont(11.5, this.textStep))
+              .fontFamily(MONO_FONT_FAMILY)
+              .fontColor(this.palette.ink3)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1);
+
+          if (this.readable && !isDrivesSentinel(this.path)) {
+            Button({ type: ButtonType.Circle }) {
+              KettuIcon({ icon: 'plus', iconSize: 18, tint: this.palette.ink });
+            }
+            .width(40).height(40).backgroundColor(this.palette.card)
+            .enabled(!this.opening && !this.reading)
+            .accessibilityText(homeNewSessionStrings(this.strings.language).newFolder)
+            .onClick((): void => {
+              this.newFolderName = '';
+              this.newFolderError = '';
+              this.newFolderOpen = true;
+            });
+          }
+
+          Button({ type: ButtonType.Circle }) {
+            KettuIcon({ icon: 'chevron-up', iconSize: 18, tint: this.palette.ink });
+          }
+          .width(40).height(40).backgroundColor(this.palette.card)
+          .enabled(this.parent() !== undefined && !this.opening)
+          .accessibilityText(this.strings.nsFolderUp)
+          .onClick((): void => {
+            const p = this.parent();
+            if (p !== undefined) void this.load(p);
+          });
+        }
+        .width('100%');
+
+        if (this.noteText.length > 0) {
+          Text(this.noteText)
+            .fontSize(scaledFont(12.5, this.textStep))
             .fontColor(this.palette.ink3)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis });
+            .width('100%');
         }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1);
-
-        Button({ type: ButtonType.Circle }) {
-          KettuIcon({ icon: 'chevron-up', iconSize: 18, tint: this.palette.ink });
-        }
-        .width(40).height(40).backgroundColor(this.palette.card)
-        .enabled(this.parent() !== undefined && !this.opening)
-        .accessibilityText(this.strings.nsFolderUp)
-        .onClick((): void => {
-          const p = this.parent();
-          if (p !== undefined) void this.load(p);
-        });
-      }
-      .width('100%');
 
       // Platform-aware volume & root shortcut pills
       Scroll() {
@@ -399,19 +459,121 @@ export struct HostFolderBrowser {
           .fontColor(this.palette.ink2);
       }
 
-      Button(this.actionLabel.length > 0 ? this.actionLabel : this.strings.nsFolderOpen, { type: ButtonType.Normal })
+        Button(this.actionLabel.length > 0 ? this.actionLabel : this.strings.nsFolderOpen, { type: ButtonType.Normal })
+          .width('100%')
+          .height(46)
+          .borderRadius(14)
+          .backgroundColor(this.readable && !this.opening ? this.palette.primaryBg : this.palette.disabled)
+          .fontColor(this.palette.primaryInk)
+          .fontWeight(600)
+          .enabled(this.readable && !this.opening)
+          .onClick((): void => { void this.openFolder(); });
+      }
+      .width('100%')
+      .height('100%')
+      .padding(16)
+      .backgroundColor(this.palette.desk);
+
+      // New Folder modal dialog (`fs.mkdir`)
+      if (this.newFolderOpen) {
+        Stack({ alignContent: Alignment.Center }) {
+          Column()
+            .width('100%')
+            .height('100%')
+            .backgroundColor('#55000000')
+            .onClick((): void => {
+              if (!this.creatingFolder) this.newFolderOpen = false;
+            });
+
+          Column({ space: 12 }) {
+            Text(homeNewSessionStrings(this.strings.language).newFolder)
+              .fontSize(scaledFont(17, this.textStep))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink)
+              .width('100%');
+
+            Text(homeNewSessionStrings(this.strings.language).createsFolderIn.replace('{path}', this.path === this.home ? '~' : this.path))
+              .fontSize(scaledFont(12.5, this.textStep))
+              .fontFamily(MONO_FONT_FAMILY)
+              .fontColor(this.palette.ink3)
+              .maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%');
+
+            TextInput({
+              text: this.newFolderName,
+              placeholder: homeNewSessionStrings(this.strings.language).folderNamePlaceholder,
+            })
+              .fontSize(scaledFont(15, this.textStep))
+              .fontColor(this.palette.ink)
+              .placeholderColor(this.palette.faint)
+              .backgroundColor(this.palette.subtle)
+              .borderRadius(12)
+              .height(42)
+              .padding({ left: 12, right: 12 })
+              .onChange((val: string): void => {
+                this.newFolderName = val;
+                this.newFolderError = '';
+              })
+              .onSubmit((): void => { void this.createFolder(); });
+
+            if (this.newFolderError.length > 0) {
+              Text(this.newFolderError)
+                .fontSize(scaledFont(12.5, this.textStep))
+                .fontColor(this.palette.dangerStrong)
+                .width('100%');
+            }
+
+            Row({ space: 10 }) {
+              Button(projectStrings(this.strings.language).cancel, { type: ButtonType.Normal })
+                .fontSize(scaledFont(14.5, this.textStep))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink)
+                .backgroundColor(this.palette.subtle)
+                .borderRadius(12)
+                .height(42)
+                .layoutWeight(1)
+                .enabled(!this.creatingFolder)
+                .onClick((): void => { this.newFolderOpen = false; });
+
+              Button({ type: ButtonType.Normal }) {
+                Row({ space: 6 }) {
+                  if (this.creatingFolder) {
+                    TurnDots({
+                      phase: 'chase',
+                      color: '#FFFFFF',
+                      dotGridSize: 11,
+                      reduceMotion: this.store.reduceMotion,
+                    });
+                  }
+                  Text(homeNewSessionStrings(this.strings.language).createAction)
+                    .fontSize(scaledFont(14.5, this.textStep))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor('#FFFFFF');
+                }
+              }
+              .backgroundColor(isValidNewFolderName(this.newFolderName) && !this.creatingFolder
+                ? this.palette.control : this.palette.disabled)
+              .borderRadius(12)
+              .height(42)
+              .layoutWeight(1)
+              .enabled(isValidNewFolderName(this.newFolderName) && !this.creatingFolder)
+              .onClick((): void => { void this.createFolder(); });
+            }
+            .width('100%');
+          }
+          .width('86%')
+          .padding(18)
+          .borderRadius(20)
+          .backgroundColor(this.palette.card)
+          .border({ width: 0.5, color: this.palette.line })
+          .shadow({ radius: 24, color: '#44000000', offsetY: 6 });
+        }
         .width('100%')
-        .height(46)
-        .borderRadius(14)
-        .backgroundColor(this.readable && !this.opening ? this.palette.primaryBg : this.palette.disabled)
-        .fontColor(this.palette.primaryInk)
-        .fontWeight(600)
-        .enabled(this.readable && !this.opening)
-        .onClick((): void => { void this.openFolder(); });
+        .height('100%');
+      }
     }
     .width('100%')
-    .height('100%')
-    .padding(16)
-    .backgroundColor(this.palette.desk);
+    .height('100%');
   }
 }

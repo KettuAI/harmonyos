@@ -252,7 +252,7 @@ export struct WorktreeSettingsPage {
               .layoutWeight(1);
 
               Toggle({ type: ToggleType.Switch, isOn: this.waitForSetup })
-                .selectedColor(this.palette.control)
+                .selectedColor(this.palette.switchOn)
                 .enabled(this.terminalAllowed() && this.hostOnline())
                 .onChange((on: boolean): void => {
                   this.waitForSetup = on;

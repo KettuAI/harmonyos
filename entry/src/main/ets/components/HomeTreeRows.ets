@@ -1,10 +1,14 @@
 // Expandable workflow task and session tree rows, ported 1:1 from Kettu for iOS
 // TaskRows.swift, TreeRows.swift, and HomeRows.swift.
 
+import { pasteboard } from '@kit.BasicServicesKit';
+import { common } from '@kit.AbilityKit';
 import {
   computeStepDurationMs,
   latestStepNeed,
   latestStepRound,
+  rawSessionIdOf,
+  resumeCommandOf,
   startedTaskSteps,
   workflowLocaleName,
   workflowStepName,
@@ -13,19 +17,24 @@ import type {
   HomeChild,
   HomeNode,
   PullRequestRef,
+  RunningWork,
   SessionSummary,
   TaskStepSummary,
   TaskSummary,
   TaskViewSummary,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { homeNewSessionStrings } from '../theme/HomeNewSessionStrings';
 import type { ThemePalette } from '../theme/Palette';
-import type { KettuStrings } from '../theme/Strings';
-import { KettuType, scaledFont } from '../theme/Typography';
+import { projectStrings } from '../theme/ProjectStrings';
+import type { AppLanguage, KettuStrings } from '../theme/Strings';
+import { KettuType, MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { AgentBubble } from './AgentMark';
 import { KettuIcon } from './KettuIcon';
 import { ProjectIconMark } from './ProjectIconMark';
 import { TaskMark } from './TaskRing';
+import { TurnDots } from './TurnDots';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 // Tree layout metrics (vp) aligned with iOS TreeMetrics and HarmonyOS row padding.
 const PARENT_LEAD_PAD: number = 22;
@@ -339,16 +348,19 @@ export struct HomeTreeChildRow {
             .border({ width: 1.5, color: this.palette.app })
             .position({ x: CHILD_MARK_SIZE - 6, y: -2 });
         } else if (resolveChildState(this.child, this.node, this.taskView(), this.strings).kind === 'running') {
-          Row({ space: 1.5 }) {
-            Column().width(2.5).height(2.5).borderRadius(1.25).backgroundColor(this.palette.fox);
-            Column().width(2.5).height(2.5).borderRadius(1.25).backgroundColor(this.palette.fox);
-            Column().width(2.5).height(2.5).borderRadius(1.25).backgroundColor(this.palette.fox);
+          Row() {
+            TurnDots({
+              phase: 'chase',
+              color: this.palette.fox,
+              dotGridSize: 8,
+              reduceMotion: this.store.reduceMotion,
+            });
           }
           .padding({ left: 3, right: 3, top: 2, bottom: 2 })
           .borderRadius(999)
           .backgroundColor(this.palette.card)
           .border({ width: 0.5, color: this.palette.line })
-          .position({ x: CHILD_MARK_SIZE - 12, y: CHILD_MARK_SIZE - 8 });
+          .position({ x: CHILD_MARK_SIZE - 12, y: CHILD_MARK_SIZE - 9 });
         }
       }
       .width(CHILD_MARK_SIZE)
@@ -734,7 +746,7 @@ export struct HomeTaskNodeCard {
             .height(PARENT_BUBBLE_SIZE)
             .margin({ left: 3, top: PARENT_TOP_PAD })
             .rotate({ angle: this.isOpen() ? 90 : 0 })
-            .animation(this.store.reduceMotion ? undefined : { duration: 240, curve: Curve.EaseOut });
+            .animation({ duration: this.store.reduceMotion ? 0 : 240, curve: Curve.EaseOut });
           }
           .width(56)
           .height(52)
@@ -872,12 +884,15 @@ export struct HomeSessionNodeCard {
                 .border({ width: 2, color: this.palette.app })
                 .offset({ x: 2, y: 2 });
             } else if (this.session().phase === 'running' || (this.store.subSessionStats(this.session().id)?.running ?? 0) > 0) {
-              Row({ space: 2 }) {
-                Column().width(3).height(3).borderRadius(1.5).backgroundColor(this.palette.fox);
-                Column().width(3).height(3).borderRadius(1.5).backgroundColor(this.palette.fox);
-                Column().width(3).height(3).borderRadius(1.5).backgroundColor(this.palette.fox);
+              Row() {
+                TurnDots({
+                  phase: 'chase',
+                  color: this.palette.fox,
+                  dotGridSize: 9,
+                  reduceMotion: this.store.reduceMotion,
+                });
               }
-              .padding({ left: 4, right: 4, top: 3, bottom: 3 })
+              .padding({ left: 3.5, right: 3.5, top: 2.5, bottom: 2.5 })
               .borderRadius(999)
               .backgroundColor(this.palette.card)
               .border({ width: 0.5, color: this.palette.line })
@@ -908,6 +923,12 @@ export struct HomeSessionNodeCard {
                 .padding({ left: 5, right: 6, top: 2, bottom: 2 })
                 .borderRadius(999)
                 .backgroundColor(this.palette.subtle);
+              }
+              if (this.session().worktree !== undefined) {
+                KettuIcon({ icon: 'git-fork', iconSize: 12.5, tint: this.palette.control });
+              }
+              if (this.store.isSessionMuted(this.session().id)) {
+                KettuIcon({ icon: 'bell-off', iconSize: 12.5, tint: this.palette.faint });
               }
               if (this.session().pinned === true) {
                 KettuIcon({ icon: 'pin', iconSize: 12, tint: this.palette.faint });
@@ -1034,7 +1055,7 @@ export struct HomeSessionNodeCard {
             .height(PARENT_BUBBLE_SIZE)
             .margin({ left: 3, top: PARENT_TOP_PAD })
             .rotate({ angle: this.isOpen() ? 90 : 0 })
-            .animation(this.store.reduceMotion ? undefined : { duration: 240, curve: Curve.EaseOut });
+            .animation({ duration: this.store.reduceMotion ? 0 : 240, curve: Curve.EaseOut });
           }
           .width(56)
           .height(52)
@@ -1078,5 +1099,457 @@ export struct HomeSessionNodeCard {
       }
     }
     .width('100%');
+  }
+}
+
+// MARK: - Shared Session Actions, Rename Modal & Archive-with-Children Sheet (1:1 with iOS HomeMenu.swift)
+
+interface ArchiveOnlyWireParams {
+  sessionId: string;
+  subSessions: boolean;
+}
+
+/** Copies a session's CLI resume command to the system clipboard and shows a subtle toast. */
+export function copyResumeCommandToClipboard(
+  summary: SessionSummary,
+  store: AppStore,
+  lang: AppLanguage,
+): void {
+  const cmd = resumeCommandOf(summary);
+  if (cmd === null || cmd.length === 0) return;
+  try {
+    const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, cmd);
+    void pasteboard.getSystemPasteboard().setData(data);
+    store.showToast(homeNewSessionStrings(lang).copiedResumeToast, '', undefined, 'check-circle');
+  } catch {
+    // Ignore pasteboard permission failures.
+  }
+}
+
+/** Opens a pull request URL in the system browser. */
+export function openPullRequestLink(hostContext: common.UIAbilityContext | undefined, url: string): void {
+  if (hostContext === undefined || url.length === 0) return;
+  void hostContext.openLink(url, { appLinkingOnly: false }).catch((): void => {});
+}
+
+/** Returns primary pull request URL and number for a session, if any. */
+export function primaryPullRequestOf(summary: SessionSummary): PullRequestRef | undefined {
+  if (summary.pr !== undefined && summary.pr.url.length > 0) {
+    return summary.pr;
+  }
+  if (summary.prs !== undefined && summary.prs.length > 0 && summary.prs[0].url.length > 0) {
+    const p = summary.prs[0];
+    return {
+      url: p.url,
+      number: p.number,
+      state: p.state,
+    };
+  }
+  return undefined;
+}
+
+/**
+ * Collects unarchived user-started sub-sessions descending from `parentFullId` (oldest first),
+ * matching iOS `HostModel.subSessions(of:)`.
+ */
+export function userSubSessionsOf(store: AppStore, parentFullId: string): SessionSummary[] {
+  const rawParent = rawSessionIdOf(parentFullId);
+  const hostId = parentFullId.includes('/') ? parentFullId.slice(0, parentFullId.indexOf('/')) : '';
+  const all = store.sessions.concat(store.subSessions);
+  const out: SessionSummary[] = [];
+  const queue: string[] = [rawParent];
+  const seen = new Set<string>([rawParent]);
+  while (queue.length > 0) {
+    const current = queue.shift() as string;
+    const kids: SessionSummary[] = [];
+    for (let i = 0; i < all.length; i++) {
+      const s = all[i];
+      if (s.archivedAt !== undefined) continue;
+      if (hostId.length > 0 && s.hostId !== hostId) continue;
+      if (s.parentId !== undefined && rawSessionIdOf(s.parentId) === current) {
+        kids.push(s);
+      }
+    }
+    kids.sort((a: SessionSummary, b: SessionSummary): number => {
+      const ca = a.createdAt ?? a.updatedAt;
+      const cb = b.createdAt ?? b.updatedAt;
+      if (ca !== cb) return ca - cb;
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    });
+    for (let i = 0; i < kids.length; i++) {
+      const kid = kids[i];
+      const kidRaw = rawSessionIdOf(kid.id);
+      if (seen.has(kidRaw)) continue;
+      seen.add(kidRaw);
+      if (kid.origin === undefined || kid.origin === 'user') {
+        out.push(kid);
+      }
+      queue.push(kidRaw);
+    }
+  }
+  return out;
+}
+
+/** Archives only this session while leaving sub-sessions in the list (`sessions.archive` with `subSessions: false`). */
+export async function archiveSessionOnly(store: AppStore, fullSessionId: string): Promise<boolean> {
+  const slash = fullSessionId.indexOf('/');
+  if (slash <= 0) return store.archiveSession(fullSessionId);
+  const hostId = fullSessionId.slice(0, slash);
+  const rawId = fullSessionId.slice(slash + 1);
+  if (!store.isHostConnected(hostId)) return false;
+  const params: ArchiveOnlyWireParams = { sessionId: rawId, subSessions: false };
+  try {
+    await store.requestHost(hostId, 'sessions.archive', params);
+    return true;
+  } catch {
+    return store.archiveSession(fullSessionId);
+  }
+}
+
+export interface ArchiveChildrenAsk {
+  hostId: string;
+  summary: SessionSummary;
+  kids: SessionSummary[];
+}
+
+/** Reusable modal dialog for renaming a session. */
+@Component
+export struct RenameSessionModal {
+  @ObjectLink store: AppStore;
+  @Prop summary: SessionSummary;
+  @Prop palette: ThemePalette;
+  @Prop lang: AppLanguage = 'en';
+  @Prop textSizeIndex: number = 2;
+  onDismiss: () => void = () => {};
+
+  @State private titleDraft: string = '';
+  @State private saving: boolean = false;
+
+  aboutToAppear(): void {
+    this.titleDraft = this.summary.rawTitle ?? this.summary.title;
+  }
+
+  private async submit(): Promise<void> {
+    if (this.saving) return;
+    this.saving = true;
+    const trimmed = this.titleDraft.trim();
+    try {
+      await this.store.renameSession(this.summary.id, trimmed);
+    } finally {
+      this.saving = false;
+      this.onDismiss();
+    }
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.Center }) {
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor('#55000000')
+        .onClick((): void => {
+          if (!this.saving) this.onDismiss();
+        });
+
+      Column({ space: 12 }) {
+        Text(homeNewSessionStrings(this.lang).renameSessionTitle)
+          .fontSize(scaledFont(17, this.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink)
+          .width('100%');
+
+        TextInput({
+          text: this.titleDraft,
+          placeholder: homeNewSessionStrings(this.lang).renamePlaceholder,
+        })
+          .fontSize(scaledFont(15, this.textSizeIndex))
+          .fontColor(this.palette.ink)
+          .placeholderColor(this.palette.faint)
+          .backgroundColor(this.palette.subtle)
+          .borderRadius(12)
+          .height(42)
+          .padding({ left: 12, right: 12 })
+          .onChange((val: string): void => { this.titleDraft = val; })
+          .onSubmit((): void => { void this.submit(); });
+
+        Row({ space: 10 }) {
+          Button(projectStrings(this.lang).cancel, { type: ButtonType.Normal })
+            .fontSize(scaledFont(14.5, this.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink)
+            .backgroundColor(this.palette.subtle)
+            .borderRadius(12)
+            .height(42)
+            .layoutWeight(1)
+            .enabled(!this.saving)
+            .onClick((): void => this.onDismiss());
+
+          Button({ type: ButtonType.Normal }) {
+            Row({ space: 6 }) {
+              if (this.saving) {
+                TurnDots({
+                  phase: 'chase',
+                  color: '#FFFFFF',
+                  dotGridSize: 11,
+                  reduceMotion: this.store.reduceMotion,
+                });
+              }
+              Text(homeNewSessionStrings(this.lang).renameAction)
+                .fontSize(scaledFont(14.5, this.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor('#FFFFFF');
+            }
+          }
+          .backgroundColor(this.palette.control)
+          .borderRadius(12)
+          .height(42)
+          .layoutWeight(1)
+          .enabled(!this.saving)
+          .onClick((): void => { void this.submit(); });
+        }
+        .width('100%');
+      }
+      .width('86%')
+      .padding(18)
+      .borderRadius(20)
+      .backgroundColor(this.palette.card)
+      .border({ width: 0.5, color: this.palette.line })
+      .shadow({ radius: 24, color: '#44000000', offsetY: 6 });
+    }
+    .width('100%')
+    .height('100%');
+  }
+}
+
+/**
+ * Confirmation sheet before archiving a session whose sub-sessions are running,
+ * ported 1:1 from Kettu for iOS ArchiveSheet in HomeMenu.swift.
+ */
+@Component
+export struct ArchiveWithChildrenSheet {
+  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
+  @ObjectLink store: AppStore;
+  @Prop ask: ArchiveChildrenAsk;
+  @Prop palette: ThemePalette;
+  @Prop strings: KettuStrings;
+  @Prop isDark: boolean = false;
+  onDismiss: () => void = () => {};
+
+  @State private workByRawId: Record<string, RunningWork> = {};
+  @State private busy: boolean = false;
+
+  aboutToAppear(): void {
+    void this.loadRunningWork();
+  }
+
+  private lang(): AppLanguage {
+    return this.strings.language;
+  }
+
+  private async loadRunningWork(): Promise<void> {
+    const ids = this.ask.kids.map((k: SessionSummary): string => k.id);
+    if (ids.length === 0) return;
+    const found = await this.store.fetchRunningWork(this.ask.hostId, ids);
+    const next: Record<string, RunningWork> = {};
+    for (let i = 0; i < found.length; i++) {
+      next[rawSessionIdOf(found[i].sessionId)] = found[i];
+    }
+    this.workByRawId = next;
+  }
+
+  private kidStatusText(kid: SessionSummary): string {
+    const hs = homeNewSessionStrings(this.lang());
+    const w = this.workByRawId[rawSessionIdOf(kid.id)];
+    if (w !== undefined && w.commands.length > 0) {
+      return hs.runningCommandPrefix.replace('{cmd}', w.commands[0]);
+    }
+    if (kid.phase === 'running' || (w !== undefined && w.turn)) {
+      return hs.runningSimple;
+    }
+    if (Date.now() - kid.updatedAt < 60000) {
+      return hs.idleSimple;
+    }
+    return hs.idleFinishedAgo.replace('{ago}', formatShortRelative(kid.updatedAt, Date.now(), this.strings));
+  }
+
+  private kidHasCommand(kid: SessionSummary): boolean {
+    const w = this.workByRawId[rawSessionIdOf(kid.id)];
+    return w !== undefined && w.commands.length > 0;
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.Bottom }) {
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor('#55000000')
+        .onClick((): void => {
+          if (!this.busy) this.onDismiss();
+        });
+
+      Column({ space: 0 }) {
+        Column()
+          .width(36)
+          .height(4)
+          .borderRadius(2)
+          .backgroundColor(this.palette.faint)
+          .margin({ top: 10, bottom: 14 });
+
+        Text(homeNewSessionStrings(this.lang()).archiveConfirmTitle.replace('{title}', this.ask.summary.title))
+          .fontSize(scaledFont(19, this.store.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink)
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+          .padding({ left: 20, right: 20 });
+
+        Text(this.ask.kids.length === 1
+          ? homeNewSessionStrings(this.lang()).archiveHasSubSessionsOne
+          : homeNewSessionStrings(this.lang()).archiveHasSubSessionsMany.replace('{n}', String(this.ask.kids.length)))
+          .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+          .fontColor(this.palette.ink2)
+          .width('100%')
+          .padding({ left: 20, right: 20, top: 10, bottom: 8 });
+
+        Scroll() {
+          Column({ space: 0 }) {
+            ForEach(this.ask.kids, (kid: SessionSummary, idx: number) => {
+              Column() {
+                if (idx > 0) Divider().color(this.palette.lineSubtle).margin({ left: 36 });
+                Row({ space: 10 }) {
+                  Stack({ alignContent: Alignment.BottomEnd }) {
+                    AgentBubble({
+                      agentId: kid.agentId,
+                      agentName: kid.agentName,
+                      isDark: this.isDark,
+                      bubbleColor: this.palette.card,
+                      ink: this.palette.ink,
+                      bubbleSize: 26,
+                    });
+                    if (kid.phase === 'running') {
+                      Row() {
+                        TurnDots({
+                          phase: 'chase',
+                          color: this.palette.fox,
+                          dotGridSize: 8,
+                          reduceMotion: this.store.reduceMotion,
+                        });
+                      }
+                      .padding({ left: 2.5, right: 2.5, top: 2, bottom: 2 })
+                      .borderRadius(999)
+                      .backgroundColor(this.palette.card)
+                      .border({ width: 0.5, color: this.palette.line })
+                      .offset({ x: 5, y: 3 });
+                    }
+                  }
+                  .width(26)
+                  .height(26);
+
+                  Column({ space: 2 }) {
+                    Text(kid.title)
+                      .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+                      .fontColor(this.palette.ink)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis });
+                    Text(this.kidStatusText(kid))
+                      .fontSize(scaledFont(12, this.store.textSizeIndex))
+                      .fontFamily(this.kidHasCommand(kid) ? MONO_FONT_FAMILY : '')
+                      .fontColor(this.palette.ink3)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis });
+                  }
+                  .layoutWeight(1)
+                  .alignItems(HorizontalAlign.Start);
+                }
+                .width('100%')
+                .constraintSize({ minHeight: 50 })
+                .padding({ left: 12, right: 12, top: 6, bottom: 6 });
+              }
+              .width('100%');
+            }, (kid: SessionSummary): string => `${kid.id}:${kid.phase}:${kid.updatedAt}`);
+          }
+          .width('100%')
+          .borderRadius(14)
+          .backgroundColor(this.palette.subtle)
+          .clip(true);
+        }
+        .scrollBar(BarState.Off)
+        .constraintSize({ maxHeight: 200 })
+        .padding({ left: 20, right: 20 });
+
+        // Warning banner
+        Row({ space: 8 }) {
+          KettuIcon({ icon: 'alert', iconSize: 15, tint: this.palette.warning });
+          Text(homeNewSessionStrings(this.lang()).archiveStopsSubSessionsWarn)
+            .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+            .lineHeight(18)
+            .fontColor(this.palette.ink2)
+            .layoutWeight(1);
+        }
+        .width('100%')
+        .padding(12)
+        .borderRadius(12)
+        .backgroundColor(this.palette.warningTint)
+        .margin({ left: 20, right: 20, top: 12 });
+
+        // Action buttons: Archive only this | Stop and archive all | Cancel
+        Column({ space: 8 }) {
+          Button(homeNewSessionStrings(this.lang()).archiveOnlyThisShort, { type: ButtonType.Normal })
+            .width('100%')
+            .height(44)
+            .borderRadius(13)
+            .fontSize(scaledFont(15, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink)
+            .backgroundColor(this.palette.subtle)
+            .enabled(!this.busy)
+            .onClick((): void => {
+              this.busy = true;
+              void archiveSessionOnly(this.store, this.ask.summary.id).finally((): void => {
+                this.busy = false;
+                this.onDismiss();
+              });
+            });
+
+          Button(homeNewSessionStrings(this.lang()).stopAndArchiveAll, { type: ButtonType.Normal })
+            .width('100%')
+            .height(44)
+            .borderRadius(13)
+            .fontSize(scaledFont(15, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor('#FFFFFF')
+            .backgroundColor(this.palette.dangerStrong)
+            .enabled(!this.busy)
+            .onClick((): void => {
+              this.busy = true;
+              void this.store.archiveSession(this.ask.summary.id).finally((): void => {
+                this.busy = false;
+                this.onDismiss();
+              });
+            });
+
+          Button(projectStrings(this.lang()).cancel, { type: ButtonType.Normal })
+            .width('100%')
+            .height(42)
+            .borderRadius(13)
+            .fontSize(scaledFont(15, this.store.textSizeIndex))
+            .fontColor(this.palette.ink2)
+            .backgroundColor(Color.Transparent)
+            .enabled(!this.busy)
+            .onClick((): void => this.onDismiss());
+        }
+        .width('100%')
+        .padding({ left: 18, right: 18, top: 14, bottom: 20 + this.bottomInset });
+      }
+      .width('100%')
+      .backgroundColor(this.palette.card)
+      .borderRadius({ topLeft: 24, topRight: 24 })
+      .border({ width: { top: 0.5 }, color: this.palette.line })
+      .shadow({ radius: 28, color: '#33000000', offsetY: -6 })
+      .onClick((): void => {});
+    }
+    .width('100%')
+    .height('100%');
   }
 }

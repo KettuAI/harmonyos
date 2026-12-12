@@ -9,6 +9,7 @@ import { ConversationLookup } from '../state/ConversationLookup';
 import type { ConversationSearch, SearchHit, SearchRoutine } from '../state/LiveSessions';
 import { conversationQueryReady, highlightSearch, SearchCatalog } from '../state/SearchCatalog';
 import type { SearchGroups, SearchPart } from '../state/SearchCatalog';
+import { homeNewSessionStrings } from '../theme/HomeNewSessionStrings';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
@@ -316,7 +317,20 @@ export struct GlobalSearchPage {
     }
     this.Action('user', this.word('你', 'You'), () => this.onSettings('none'));
     if (this.recents().length) {
-      SearchHeading({ label: this.word('最近搜索', 'Recent searches'), tint: this.palette.ink3 });
+      Row() {
+        SearchHeading({ label: this.word('最近搜索', 'Recent searches'), tint: this.palette.ink3 })
+          .layoutWeight(1);
+        Text(homeNewSessionStrings(this.strings.language).clearRecent)
+          .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.control)
+          .padding({ left: 8, right: 4, top: 14, bottom: 6 })
+          .onClick((): void => {
+            this.history = '[]';
+          });
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Bottom);
       ForEach(this.recents(), (q: string) => {
         this.Action('activity', q, () => this.change(q));
       }, (q: string) => q);
@@ -445,8 +459,14 @@ export struct GlobalSearchPage {
           .onAppear(() => { this.getUIContext().getFocusController().requestFocus('global-search'); })
           .onChange((v: string) => this.change(v)).onSubmit(() => this.remember());
         Text(this.word('取消', 'Cancel')).fontColor(this.palette.ink).fontSize(15)
-          .padding({ left: 15, right: 15 }).height(40).borderRadius(20)
-          .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR).onClick(this.onCancel);
+          .padding({ left: 15, right: 15 }).height(40).borderRadius(20).clip(true)
+          .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
+            policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+            colorMode: this.dark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+            inactiveColor: this.palette.card,
+          })
+          .border({ width: 0.5, color: this.dark ? '#30FFFFFF' : this.palette.line })
+          .onClick(this.onCancel);
       }.width('100%').padding({ left: 14, right: 14, top: 8, bottom: 9 });
       Scroll() {
         Row({ space: 7 }) {
