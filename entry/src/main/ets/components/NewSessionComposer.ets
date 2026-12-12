@@ -5,19 +5,31 @@
 // computer and project menus in cards right at their buttons, as on iOS.
 
 import { camera } from '@kit.CameraKit';
-import type { BotGrantLevel, ConfigChoice, SessionCommand, SessionConfig } from '@kettu/kit';
-import { activeSpeed, isBooleanOption, shownEffortName, ultracodeOn } from '@kettu/kit';
+import type { BotGrantLevel, ConfigChoice, MentionQuery, SessionCommand, SessionConfig } from '@kettu/kit';
+import {
+  activeSpeed,
+  filterSlashCommands,
+  insertMentionSign,
+  isBooleanOption,
+  mentionQueryAt,
+  replaceMentionQuery,
+  shownEffortName,
+  ultracodeOn,
+} from '@kettu/kit';
 import type { HostSummary, SessionSummary } from '@kettu/kit';
 import type { LiveAgent, LiveProject } from '../state/LiveSessions';
 import type { DraftTile } from '../state/AttachmentDraft';
 import type { AttachmentSource } from '../state/AttachmentPicker';
+import { homeNewSessionStrings } from '../theme/HomeNewSessionStrings';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
-import { scaledFont } from '../theme/Typography';
+import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { HostIcon } from './HostIcon';
 import { ConnectionMark } from './ConnectionMark';
+import { MentionList } from './MentionList';
+import type { MentionPickPayload, PluginMentionGroupResult } from './MentionList';
 import { TurnDots } from './TurnDots';
 import { DashedFolder, OnlineMark, TrayItem } from './ComposerParts';
 import { ProjectIconMark } from './ProjectIconMark';
@@ -87,16 +99,91 @@ export struct NewSessionComposer {
   @Prop canPickWorktree: boolean = false;
   @Prop workflowName: string = '';
   @Prop hasWorkflows: boolean = false;
+  /** When true (v21 block layout), hides the bottom Computer/Project/Local tray row. */
+  @Prop hideLocationRow: boolean = false;
+  @Prop commands: SessionCommand[] = [];
+  @Prop mentionFiles: string[] = [];
+  @Prop mentionPluginGroups: PluginMentionGroupResult[] = [];
+  @Prop mentionSearching: boolean = false;
   onText: (text: string) => void = () => {};
   onRemoveAttachment: (key: string) => void = () => {};
   onSend: () => void = () => {};
   onCardToggle: (kind: ComposerCardKind) => void = () => {};
   onTapWorktree: () => void = () => {};
   onTapWorkflow: () => void = () => {};
+  onMentionQuery: (query: string | null) => void = () => {};
+  onPickMention: (payload: MentionPickPayload) => void = () => {};
   onGeometry: (geometry: ComposerGeometry) => void = () => {};
+  @State private caret: number = 0;
+  @State private activeMention: MentionQuery | null = null;
   private controlsY: number = 0;
   private trayItemY: number = 0;
   private composerY: number = 0;
+
+  private updateMentionDetection(value: string, caretPos: number): void {
+    const found = mentionQueryAt(value, caretPos);
+    const prevQuery = this.activeMention?.query ?? null;
+    const nextQuery = found !== null ? found.query : null;
+    this.activeMention = found;
+    if (prevQuery !== nextQuery) {
+      this.onMentionQuery(nextQuery);
+    }
+  }
+
+  private matchingSlashCommands(): SessionCommand[] {
+    if (this.activeMention !== null || this.commands.length === 0) return [];
+    return filterSlashCommands(this.text, this.commands).slice(0, 8);
+  }
+
+  private handleMentionPick(payload: MentionPickPayload): void {
+    const active = this.activeMention;
+    if (active === null) return;
+    const replaced = replaceMentionQuery(this.text, active, payload.replacement);
+    this.activeMention = null;
+    this.onMentionQuery(null);
+    this.onText(replaced.text);
+    this.caret = replaced.caret;
+    this.onPickMention(payload);
+    setTimeout((): void => this.editor.caretPosition(replaced.caret), 0);
+  }
+
+  @Builder
+  private SlashPopup() {
+    Column({ space: 2 }) {
+      ForEach(this.matchingSlashCommands(), (cmd: SessionCommand) => {
+        Row({ space: 8 }) {
+          Text(`/${cmd.name}`)
+            .fontSize(scaledFont(13.5, this.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontFamily(MONO_FONT_FAMILY)
+            .fontColor(this.palette.ink);
+          if (cmd.description.length > 0) {
+            Text(cmd.description)
+              .fontSize(scaledFont(12.5, this.textSizeIndex))
+              .fontColor(this.palette.ink3)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1);
+          }
+        }
+        .width('100%')
+        .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+        .borderRadius(10)
+        .onClick((): void => {
+          const filled = `/${cmd.name} `;
+          this.onText(filled);
+          this.caret = filled.length;
+          setTimeout((): void => this.editor.caretPosition(filled.length), 0);
+        });
+      }, (cmd: SessionCommand): string => cmd.name);
+    }
+    .width('100%')
+    .padding(4)
+    .borderRadius(16)
+    .backgroundColor(this.palette.card)
+    .border({ width: 0.5, color: this.palette.line })
+    .shadow({ radius: 14, color: '#20000000', offsetY: -3 });
+  }
 
   private modeOption(): SessionConfig | undefined {
     return this.config.find((option: SessionConfig): boolean => option.category === 'mode' && !isBooleanOption(option));
@@ -115,27 +202,64 @@ export struct NewSessionComposer {
   }
 
   build() {
-    Column() {
-      Column({ space: 0 }) {
-        if (this.items.length > 0) {
-          AttachmentTray({
-            items: this.items, palette: this.palette, strings: this.strings, textSizeIndex: this.textSizeIndex,
-            onRemoveAttachment: (key: string): void => this.onRemoveAttachment(key),
+    Column({ space: 0 }) {
+      // Inline `@` mention autocomplete popup
+      if (this.activeMention !== null) {
+        Column() {
+          MentionList({
+            query: this.activeMention.query,
+            files: this.mentionFiles,
+            browserTabs: [],
+            terminals: [],
+            devices: [],
+            pluginGroups: this.mentionPluginGroups,
+            searching: this.mentionSearching,
+            palette: this.palette,
+            language: this.strings.language,
+            textSizeIndex: this.textSizeIndex,
+            onPick: (payload: MentionPickPayload): void => this.handleMentionPick(payload),
           });
         }
-        TextArea({ placeholder: this.parent === undefined ? this.strings.nsDescribeTask :
-          (this.strings.language === 'zh-CN' ? '要它做什么？' : 'What should it do?'), text: this.text, controller: this.editor })
-          .fontSize(scaledFont(16, this.textSizeIndex))
-          .fontColor(this.palette.ink)
-          .placeholderColor(this.palette.faint)
-          .backgroundColor(Color.Transparent)
-          .enterKeyType(this.returnToSend ? EnterKeyType.Send : EnterKeyType.NEW_LINE)
-          .constraintSize({ minHeight: 53, maxHeight: 160 })
-          .width('100%')
-          .padding({ left: 14, right: 14, bottom: 2 })
-          .onTouch((event: TouchEvent): void => event.stopPropagation())
-          .onSubmit((): void => { if (this.returnToSend && this.canStart()) this.onSend(); })
-          .onChange((value: string): void => this.onText(value));
+        .width('100%')
+        .padding({ left: 10, right: 10, bottom: 6 });
+      } else if (this.matchingSlashCommands().length > 0) {
+        Column() {
+          this.SlashPopup();
+        }
+        .width('100%')
+        .padding({ left: 10, right: 10, bottom: 6 });
+      }
+
+      Column() {
+        Column({ space: 0 }) {
+          if (this.items.length > 0) {
+            AttachmentTray({
+              items: this.items, palette: this.palette, strings: this.strings, textSizeIndex: this.textSizeIndex,
+              onRemoveAttachment: (key: string): void => this.onRemoveAttachment(key),
+            });
+          }
+          TextArea({ placeholder: this.parent === undefined ? this.strings.nsDescribeTask :
+            (this.strings.language === 'zh-CN' ? '要它做什么？' : 'What should it do?'), text: this.text, controller: this.editor })
+            .fontSize(scaledFont(16, this.textSizeIndex))
+            .fontColor(this.palette.ink)
+            .placeholderColor(this.palette.faint)
+            .backgroundColor(Color.Transparent)
+            .enterKeyType(this.returnToSend ? EnterKeyType.Send : EnterKeyType.NEW_LINE)
+            .constraintSize({ minHeight: 53, maxHeight: 160 })
+            .width('100%')
+            .padding({ left: 14, right: 14, bottom: 2 })
+            .onTouch((event: TouchEvent): void => event.stopPropagation())
+            .onTextSelectionChange((_start: number, end: number): void => {
+              this.caret = end;
+              this.updateMentionDetection(this.text, end);
+            })
+            .onSubmit((): void => { if (this.returnToSend && this.canStart()) this.onSend(); })
+            .onChange((value: string): void => {
+              this.onText(value);
+              const nextCaret = value.length;
+              this.caret = nextCaret;
+              this.updateMentionDetection(value, nextCaret);
+            });
         Row({ space: 4 }) {
           this.AttachButton();
           if (this.workflowName.length > 0) {
@@ -200,7 +324,7 @@ export struct NewSessionComposer {
       .shadow({ radius: 6, color: '#12000000', offsetY: 2 })
       .clip(true);
 
-      // The tray's row: the computer, the project and where the session works.
+      // The tray's row: hidden in v21 block layout; preserved for NewSubSessionPage and legacy mode.
       if (this.parent !== undefined) {
         Row({ space: 5 }) {
           Stack({ alignContent: Alignment.TopEnd }) {
@@ -226,19 +350,21 @@ export struct NewSessionComposer {
           }
         }
         .width('100%').constraintSize({ minHeight: 34 }).padding({ left: 16, right: 16 });
-      } else {
+      } else if (!this.hideLocationRow) {
         this.LocationPickerRow();
       }
+      }
+      .width('100%')
+      .padding({ left: 8, right: 8, bottom: this.hideLocationRow ? 6 : 2 })
+      .margin({ bottom: this.bottomInset })
+      .borderRadius(30)
+      .backgroundColor(this.palette.tray)
+      .onAreaChange((_old: Area, next: Area): void => {
+        this.composerY = Number(next.globalPosition.y);
+        this.measure();
+      });
     }
-    .width('100%')
-    .padding({ left: 8, right: 8, bottom: 2 })
-    .margin({ bottom: this.bottomInset })
-    .borderRadius(30)
-    .backgroundColor(this.palette.tray)
-    .onAreaChange((_old: Area, next: Area): void => {
-      this.composerY = Number(next.globalPosition.y);
-      this.measure();
-    });
+    .width('100%');
   }
 
   // MARK: The controls
@@ -482,6 +608,8 @@ export struct ComposerMenuLayer {
   onChooseAgent: (agentId: string) => void = () => {};
   onPickCommand: (command: SessionCommand) => void = () => {};
   onPickAttachment: (source: AttachmentSource) => void = () => {};
+  onInsertMention?: () => void;
+  onInsertSlash?: () => void;
   onClose: () => void = () => {};
   @State overlayGlobalY: number = 0;
   @State overlayHeight: number = 0;
@@ -639,6 +767,43 @@ export struct ComposerMenuLayer {
             this.AttachmentRow('photos', sessionStrings(this.strings.language).photos, 'artifacts');
             this.AttachmentRow('camera', sessionStrings(this.strings.language).camera, 'camera');
             this.AttachmentRow('files', sessionStrings(this.strings.language).files, 'folder');
+            if (this.onInsertMention !== undefined || this.onInsertSlash !== undefined) {
+              Divider().color(this.palette.line).margin({ top: 6, bottom: 6 });
+              if (this.onInsertMention !== undefined) {
+                Row({ space: 11 }) {
+                  KettuIcon({ icon: 'at', iconSize: 18, tint: this.palette.iconInk });
+                  Text(homeNewSessionStrings(this.strings.language).mentionAction)
+                    .fontSize(scaledFont(16, this.textSizeIndex))
+                    .fontColor(this.palette.ink)
+                    .layoutWeight(1);
+                }
+                .width('100%')
+                .constraintSize({ minHeight: 44 })
+                .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+                .borderRadius(12)
+                .onClick((): void => {
+                  this.onClose();
+                  if (this.onInsertMention !== undefined) this.onInsertMention();
+                });
+              }
+              if (this.onInsertSlash !== undefined) {
+                Row({ space: 11 }) {
+                  KettuIcon({ icon: 'terminal', iconSize: 18, tint: this.palette.iconInk });
+                  Text(homeNewSessionStrings(this.strings.language).slashCommandsAction)
+                    .fontSize(scaledFont(16, this.textSizeIndex))
+                    .fontColor(this.palette.ink)
+                    .layoutWeight(1);
+                }
+                .width('100%')
+                .constraintSize({ minHeight: 44 })
+                .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+                .borderRadius(12)
+                .onClick((): void => {
+                  this.onClose();
+                  if (this.onInsertSlash !== undefined) this.onInsertSlash();
+                });
+              }
+            }
             Divider().color(this.palette.line).margin({ top: 6, bottom: 6 });
             if (this.commands.length === 0) {
               Text(sessionStrings(this.strings.language).noCommands)

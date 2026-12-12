@@ -4,6 +4,7 @@
 import type { HostSignal, HostSummary } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
+import { homeNewSessionStrings } from '../theme/HomeNewSessionStrings';
 import { projectStrings } from '../theme/ProjectStrings';
 import type { AppLanguage } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
@@ -31,7 +32,7 @@ function formatOfflineDuration(sinceMs: number | undefined, lang: AppLanguage, n
   return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 
-/** Live reach subtitle matching iOS ComputerLines ("Same network", "Kettu relay · Region", "Your relay", etc.). */
+/** Live reach subtitle matching unified hi-fi wording ("Local network", "Official relay · Region", "Your relay", "Update Kettu to connect"). */
 export function pickerConnectionText(
   host: HostSummary,
   offlineSince: number | undefined,
@@ -266,6 +267,85 @@ export struct ComputerPickerSheet {
     return reach;
   }
 
+  @Builder
+  private HostPickerRow(host: HostSummary) {
+    Row({ space: 8 }) {
+      Row({ space: 12 }) {
+        Stack({ alignContent: Alignment.Center }) {
+          HostIcon({
+            platform: host.platform,
+            iconSize: 18,
+            tint: this.store.isHostConnected(host.id) ? this.palette.ink : this.palette.ink3,
+          });
+        }
+        .width(38)
+        .height(38)
+        .borderRadius(11)
+        .backgroundColor(this.palette.subtle);
+
+        Column({ space: 2 }) {
+          Row({ space: 7 }) {
+            Text(host.name)
+              .fontSize(scaledFont(15, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .flexShrink(1);
+            ComputerDot({ host, palette: this.palette, dotSize: 7 });
+          }
+          .alignItems(VerticalAlign.Center);
+
+          Row({ space: 6 }) {
+            Text(this.hostReachSubtitle(host))
+              .fontSize(scaledFont(12.5, this.textSizeIndex))
+              .fontColor(hostNeedsKettuUpdate(host) ? this.palette.limitWarn : this.palette.ink3)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .flexShrink(1);
+            if (this.needsCountFor(host.id) > 0) {
+              Text(projectStrings(this.lang).needsYouCount.replace('{n}', String(this.needsCountFor(host.id))))
+                .fontSize(scaledFont(12, this.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.att);
+            }
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center);
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1);
+
+        if (this.store.selectedHostId === host.id) {
+          KettuIcon({ icon: 'check', iconSize: 16, tint: this.palette.control });
+        }
+      }
+      .layoutWeight(1)
+      .alignItems(VerticalAlign.Center)
+      .onClick((): void => {
+        this.onPickHost(host.id);
+        this.onDismiss();
+      });
+
+      Stack({ alignContent: Alignment.Center }) {
+        KettuIcon({ icon: 'settings', iconSize: 16, tint: this.palette.ink3 });
+      }
+      .width(36)
+      .height(36)
+      .borderRadius(18)
+      .backgroundColor(this.palette.card)
+      .onClick((): void => {
+        this.onDismiss();
+        this.onOpenHost(host.id);
+      });
+    }
+    .width('100%')
+    .padding({ left: 12, right: 10, top: 10, bottom: 10 })
+    .borderRadius(14)
+    .backgroundColor(this.store.selectedHostId === host.id ? this.palette.selected : this.palette.subtle)
+    .opacity(this.store.isHostConnected(host.id) || this.store.selectedHostId === host.id ? 1 : 0.65);
+  }
+
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
       Column()
@@ -282,12 +362,24 @@ export struct ComputerPickerSheet {
           .backgroundColor(this.palette.faint)
           .margin({ top: 10, bottom: 10 });
 
-        Row() {
+        Row({ space: 8 }) {
           Text(projectStrings(this.lang).computersTitle)
             .fontSize(scaledFont(17, this.textSizeIndex))
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.ink)
             .layoutWeight(1);
+          Stack({ alignContent: Alignment.Center }) {
+            KettuIcon({ icon: 'plus', iconSize: 16, tint: this.palette.ink2 });
+          }
+          .width(30)
+          .height(30)
+          .borderRadius(15)
+          .backgroundColor(this.palette.subtle)
+          .accessibilityText(projectStrings(this.lang).addComputer)
+          .onClick((): void => {
+            this.onDismiss();
+            this.onAddComputer();
+          });
           Stack({ alignContent: Alignment.Center }) {
             KettuIcon({ icon: 'close', iconSize: 15, tint: this.palette.ink2 });
           }
@@ -301,9 +393,9 @@ export struct ComputerPickerSheet {
         .padding({ left: 20, right: 16, bottom: 12 })
         .alignItems(VerticalAlign.Center);
 
-        Scroll() {
-          Column({ space: 6 }) {
-            // "All" row
+        List({ space: 6 }) {
+          // Fixed "All" row (never reordered)
+          ListItem() {
             Row({ space: 12 }) {
               Stack({ alignContent: Alignment.Center }) {
                 KettuIcon({ icon: 'layers', iconSize: 18, tint: this.palette.ink2 });
@@ -345,99 +437,51 @@ export struct ComputerPickerSheet {
               this.onPickHost(null);
               this.onDismiss();
             });
+          }
 
-            // Each paired computer
+          // Paired computers: direct hold-and-drag reorder in place when more than one host is paired
+          if (this.store.hosts.length > 1) {
             ForEach(this.store.hosts, (host: HostSummary) => {
-              Row({ space: 8 }) {
-                Row({ space: 12 }) {
-                  Stack({ alignContent: Alignment.Center }) {
-                    HostIcon({
-                      platform: host.platform,
-                      iconSize: 18,
-                      tint: this.store.isHostConnected(host.id) ? this.palette.ink : this.palette.ink3,
-                    });
-                  }
-                  .width(38)
-                  .height(38)
-                  .borderRadius(11)
-                  .backgroundColor(this.palette.subtle);
-
-                  Column({ space: 2 }) {
-                    Row({ space: 7 }) {
-                      Text(host.name)
-                        .fontSize(scaledFont(15, this.textSizeIndex))
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor(this.palette.ink)
-                        .maxLines(1)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
-                        .flexShrink(1);
-                      ComputerDot({ host, palette: this.palette, dotSize: 7 });
-                    }
-                    .alignItems(VerticalAlign.Center);
-
-                    Row({ space: 6 }) {
-                      Text(this.hostReachSubtitle(host))
-                        .fontSize(scaledFont(12.5, this.textSizeIndex))
-                        .fontColor(hostNeedsKettuUpdate(host) ? this.palette.limitWarn : this.palette.ink3)
-                        .maxLines(1)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
-                        .flexShrink(1);
-                      if (this.needsCountFor(host.id) > 0) {
-                        Text(projectStrings(this.lang).needsYouCount.replace('{n}', String(this.needsCountFor(host.id))))
-                          .fontSize(scaledFont(12, this.textSizeIndex))
-                          .fontWeight(FontWeight.Medium)
-                          .fontColor(this.palette.att);
-                      }
-                    }
-                    .width('100%')
-                    .alignItems(VerticalAlign.Center);
-                  }
-                  .alignItems(HorizontalAlign.Start)
-                  .layoutWeight(1);
-
-                  if (this.store.selectedHostId === host.id) {
-                    KettuIcon({ icon: 'check', iconSize: 16, tint: this.palette.control });
-                  }
-                }
-                .layoutWeight(1)
-                .alignItems(VerticalAlign.Center)
-                .onClick((): void => {
-                  this.onPickHost(host.id);
-                  this.onDismiss();
-                });
-
-                Stack({ alignContent: Alignment.Center }) {
-                  KettuIcon({ icon: 'settings', iconSize: 16, tint: this.palette.ink3 });
-                }
-                .width(36)
-                .height(36)
-                .borderRadius(18)
-                .backgroundColor(this.palette.card)
-                .onClick((): void => {
-                  this.onDismiss();
-                  this.onOpenHost(host.id);
-                });
+              ListItem() {
+                this.HostPickerRow(host);
               }
-              .width('100%')
-              .padding({ left: 12, right: 10, top: 10, bottom: 10 })
-              .borderRadius(14)
-              .backgroundColor(this.store.selectedHostId === host.id ? this.palette.selected : this.palette.subtle)
-              .opacity(this.store.isHostConnected(host.id) || this.store.selectedHostId === host.id ? 1 : 0.65);
+            }, (host: HostSummary): string =>
+              `${host.id}:${host.name}:${host.signal ?? ''}:${host.connection}:${host.relayOrigin ?? ''}:${host.relayRegion ?? ''}:${host.relayIsOwn === true ? 1 : 0}:${host.relayPreference ?? 'auto'}`)
+              .onMove((from: number, to: number): void => {
+                this.store.moveHosts(from, to);
+              });
+          } else {
+            ForEach(this.store.hosts, (host: HostSummary) => {
+              ListItem() {
+                this.HostPickerRow(host);
+              }
             }, (host: HostSummary): string =>
               `${host.id}:${host.name}:${host.signal ?? ''}:${host.connection}:${host.relayOrigin ?? ''}:${host.relayRegion ?? ''}:${host.relayIsOwn === true ? 1 : 0}:${host.relayPreference ?? 'auto'}`);
-
-            Text(this.store.hosts.length > 1
-              ? projectStrings(this.lang).pickerFooterMulti
-              : projectStrings(this.lang).pickerFooterSingle)
-              .fontSize(scaledFont(12, this.textSizeIndex))
-              .fontColor(this.palette.ink3)
-              .width('100%')
-              .padding({ left: 4, right: 4, top: 6, bottom: 4 });
           }
-          .width('100%')
-          .padding({ left: 16, right: 16, bottom: 12 });
+
+          // Fixed footer explanatory text
+          ListItem() {
+            Column({ space: 3 }) {
+              Text(this.store.hosts.length > 1
+                ? projectStrings(this.lang).pickerFooterMulti
+                : projectStrings(this.lang).pickerFooterSingle)
+                .fontSize(scaledFont(12, this.textSizeIndex))
+                .fontColor(this.palette.ink3)
+                .width('100%');
+              if (this.store.hosts.length > 1) {
+                Text(homeNewSessionStrings(this.lang).holdDragHint)
+                  .fontSize(scaledFont(11.5, this.textSizeIndex))
+                  .fontColor(this.palette.faint)
+                  .width('100%');
+              }
+            }
+            .width('100%')
+            .padding({ left: 4, right: 4, top: 6, bottom: 4 });
+          }
         }
         .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring)
+        .padding({ left: 16, right: 16, bottom: 12 })
         .constraintSize({ maxHeight: 360 })
         .width('100%');
 
