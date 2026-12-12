@@ -52,18 +52,33 @@ export interface UsageActivity {
 }
 export interface UsageBusyHours { from: number; share: number; }
 
+function safeIntAdd(a: number, b: number): number {
+  const left = Number.isFinite(a) && a > 0 ? a : 0;
+  const right = Number.isFinite(b) && b > 0 ? b : 0;
+  const next = left + right;
+  if (!Number.isFinite(next)) return Number.MAX_SAFE_INTEGER;
+  return Math.min(Number.MAX_SAFE_INTEGER, next);
+}
+
+function safeFloatAdd(a: number, b: number): number {
+  const left = Number.isFinite(a) ? a : 0;
+  const right = Number.isFinite(b) ? b : 0;
+  const next = left + right;
+  return Number.isFinite(next) ? next : left;
+}
+
 export function addUsageParts(sum: TokenParts, parts: TokenParts): void {
-  sum.input += parts.input;
-  sum.output += parts.output;
-  sum.reasoning += parts.reasoning;
-  sum.cacheRead += parts.cacheRead;
-  sum.cacheWrite += parts.cacheWrite;
-  sum.requests += parts.requests;
-  sum.turns += parts.turns;
-  sum.unpricedTokens += parts.unpricedTokens;
-  sum.cacheSaved += parts.cacheSaved;
-  if (parts.cost !== null) {
-    sum.cost = (sum.cost ?? 0) + parts.cost;
+  sum.input = safeIntAdd(sum.input, parts.input);
+  sum.output = safeIntAdd(sum.output, parts.output);
+  sum.reasoning = safeIntAdd(sum.reasoning, parts.reasoning);
+  sum.cacheRead = safeIntAdd(sum.cacheRead, parts.cacheRead);
+  sum.cacheWrite = safeIntAdd(sum.cacheWrite, parts.cacheWrite);
+  sum.requests = safeIntAdd(sum.requests, parts.requests);
+  sum.turns = safeIntAdd(sum.turns, parts.turns);
+  sum.unpricedTokens = safeIntAdd(sum.unpricedTokens, parts.unpricedTokens);
+  sum.cacheSaved = safeFloatAdd(sum.cacheSaved, parts.cacheSaved);
+  if (parts.cost !== null && Number.isFinite(parts.cost)) {
+    sum.cost = safeFloatAdd(sum.cost ?? 0, parts.cost);
   }
 }
 

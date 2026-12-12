@@ -1,13 +1,17 @@
 // External web link confirmation modal ported 1:1 from Kettu for iOS LinkConfirmation.swift.
 // Displays the registrable site prominently, highlights the real host in bold inside the full URL,
-// and warns when userinfo before `@` makes the URL look like a different host.
+// warns when userinfo before `@` makes the URL look like a different host, supports one-tap copy,
+// and adapts to a centered dialog on foldable/tablet viewports (>= 600 vp).
 
 import { common } from '@kit.AbilityKit';
+import { pasteboard } from '@kit.BasicServicesKit';
+import { COMPACT_SPLIT_MIN_VP } from '@kettu/kit';
+import { BOTTOM_INSET_KEY, WINDOW_WIDTH_KEY } from '../entryability/EntryAbility';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
+import { systemTabletStrings, SystemTabletStrings } from '../theme/SystemTabletStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
-import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 export const LINK_CONFIRM_KEY: string = 'kettu.pendingLinkUrl';
 
@@ -101,19 +105,39 @@ export function dismissLinkConfirmation(): void {
 export struct LinkConfirmationOverlay {
   @StorageLink(LINK_CONFIRM_KEY) pendingUrl: string = '';
   @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
+  @StorageProp(WINDOW_WIDTH_KEY) windowWidthVp: number = 390;
   @Prop palette: ThemePalette;
   @Prop language: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
+  @State copied: boolean = false;
 
-  private isZh(): boolean {
-    return this.language === 'zh-CN';
+  private st(): SystemTabletStrings {
+    return systemTabletStrings(this.language);
+  }
+
+  private isWideDialog(): boolean {
+    return this.windowWidthVp >= COMPACT_SPLIT_MIN_VP;
   }
 
   private openConfirmed(url: string): void {
+    this.copied = false;
     dismissLinkConfirmation();
     const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
     if (ctx !== undefined) {
       void ctx.openLink(url).catch((): void => {});
+    }
+  }
+
+  private copyUrl(url: string): void {
+    try {
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, url);
+      void pasteboard.getSystemPasteboard().setData(data);
+      this.copied = true;
+      setTimeout((): void => {
+        this.copied = false;
+      }, 1800);
+    } catch {
+      // Ignore pasteboard errors.
     }
   }
 
@@ -131,17 +155,31 @@ export struct LinkConfirmationOverlay {
 
         Column({ space: 2 }) {
           Text(info.site)
-            .fontSize(scaledFont(20, this.textSizeIndex))
+            .fontSize(scaledFont(19, this.textSizeIndex))
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.ink)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis });
-          Text(this.isZh() ? '打开此链接？' : 'Open this link?')
+          Text(this.st().linkConfirmTitle)
             .fontSize(scaledFont(13, this.textSizeIndex))
             .fontColor(this.palette.ink3);
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1);
+
+        Stack({ alignContent: Alignment.Center }) {
+          KettuIcon({
+            icon: this.copied ? 'check' : 'copy',
+            iconSize: 16,
+            tint: this.copied ? this.palette.ok : this.palette.ink2,
+          });
+        }
+        .width(34)
+        .height(34)
+        .borderRadius(17)
+        .backgroundColor(this.copied ? this.palette.successTint : this.palette.subtle)
+        .accessibilityText(this.copied ? this.st().linkCopied : this.st().linkCopyUrl)
+        .onClick((): void => this.copyUrl(info.url));
       }
       .width('100%')
       .alignItems(VerticalAlign.Center);
@@ -164,9 +202,11 @@ export struct LinkConfirmationOverlay {
       if (info.lookalike.length > 0) {
         Row({ space: 8 }) {
           KettuIcon({ icon: 'alert', iconSize: 14, tint: this.palette.warning });
-          Text(this.isZh()
-            ? `此链接实际前往 ${info.site}，而非 ${info.lookalike}。`
-            : `This link goes to ${info.site}, not ${info.lookalike}.`)
+          Text(
+            this.st().linkLookalikeWarning
+              .replace('{site}', info.site)
+              .replace('{lookalike}', info.lookalike),
+          )
             .fontSize(scaledFont(13, this.textSizeIndex))
             .fontColor(this.palette.warning)
             .layoutWeight(1);
@@ -177,7 +217,7 @@ export struct LinkConfirmationOverlay {
       }
 
       Row({ space: 10 }) {
-        Button(this.isZh() ? '取消' : 'Cancel', { type: ButtonType.Normal })
+        Button(this.st().linkCancelAction, { type: ButtonType.Normal })
           .fontSize(scaledFont(15, this.textSizeIndex))
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.ink)
@@ -185,9 +225,12 @@ export struct LinkConfirmationOverlay {
           .borderRadius(14)
           .height(46)
           .layoutWeight(1)
-          .onClick((): void => dismissLinkConfirmation());
+          .onClick((): void => {
+            this.copied = false;
+            dismissLinkConfirmation();
+          });
 
-        Button(this.isZh() ? '打开' : 'Open', { type: ButtonType.Normal })
+        Button(this.st().linkOpenAction, { type: ButtonType.Normal })
           .fontSize(scaledFont(15, this.textSizeIndex))
           .fontWeight(FontWeight.Medium)
           .fontColor('#FFFFFF')
@@ -201,21 +244,31 @@ export struct LinkConfirmationOverlay {
       .margin({ top: 16 });
     }
     .width('100%')
-    .padding({ left: 18, right: 18, top: 20, bottom: 22 + this.bottomInset })
+    .constraintSize({ maxWidth: this.isWideDialog() ? 460 : '100%' })
+    .margin(this.isWideDialog() ? { left: 24, right: 24 } : 0)
+    .padding({
+      left: 18,
+      right: 18,
+      top: 20,
+      bottom: this.isWideDialog() ? 20 : 22 + this.bottomInset,
+    })
     .backgroundColor(this.palette.card)
-    .borderRadius({ topLeft: 24, topRight: 24 })
-    .border({ width: { top: 0.5 }, color: this.palette.line })
-    .shadow({ radius: 24, color: '#33000000', offsetY: -4 });
+    .borderRadius(this.isWideDialog() ? 22 : { topLeft: 24, topRight: 24 })
+    .border({ width: 0.5, color: this.palette.line })
+    .shadow({ radius: 24, color: '#33000000', offsetY: this.isWideDialog() ? 8 : -4 });
   }
 
   build() {
     if (this.pendingUrl.length > 0 && parseLinkConfirmation(this.pendingUrl).valid) {
-      Stack({ alignContent: Alignment.Bottom }) {
+      Stack({ alignContent: this.isWideDialog() ? Alignment.Center : Alignment.Bottom }) {
         Column()
           .width('100%')
           .height('100%')
           .backgroundColor('#55000000')
-          .onClick((): void => dismissLinkConfirmation());
+          .onClick((): void => {
+            this.copied = false;
+            dismissLinkConfirmation();
+          });
         this.Card(parseLinkConfirmation(this.pendingUrl));
       }
       .width('100%')

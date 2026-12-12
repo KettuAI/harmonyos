@@ -1,0 +1,966 @@
+// Thread & Session parity views matching Kettu for iOS PR #222 & mobile-full-hifi (g3-session, g4-thread, g7-flow):
+// - TurnFooter (v22: Copy & Fork on the LEFT BEFORE "Worked for <duration>")
+// - KettuDividerRow (Kettu resume / retry / file-access divider with expandable carried text)
+// - SwarmReceiptCard & SwarmLiveDockSlot ("Open Swarm" button + member roster + progress)
+// - UnknownEntryCard ("Shown only on <host>")
+// - StepCheckCard (report_step / pick_step_agents check card, NO colored left stripe)
+// - ComputerUseLiveBanner ("Watch it live and take over · Open ›")
+// - AlsoOpenOnCapsule & BotWorkHeaderPill (Liquid Glass pills below session header)
+// - AwayBar (offline banner with timestamp + "Continue on another computer…")
+
+import { pasteboard } from '@kit.BasicServicesKit';
+import {
+  elapsed,
+  formatToolShortName,
+} from '@kettu/kit';
+import type {
+  FromKettuEvent,
+  SessionViewer,
+  StepCheckData,
+  StepCheckLine,
+  StepCheckPickItem,
+  SwarmMemberLite,
+  SwarmReceiptEntry,
+  SwarmSnapshotLite,
+} from '@kettu/kit';
+import type { ThemePalette } from '../theme/Palette';
+import { sessionStrings } from '../theme/SessionStrings';
+import type { AppLanguage } from '../theme/Strings';
+import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { KettuIcon } from './KettuIcon';
+import { showAppToast } from './ToastOverlay';
+import { TurnDots } from './TurnDots';
+
+function formatShortClock(epochMs: number): string {
+  const dt = new Date(epochMs);
+  const h = dt.getHours();
+  const m = dt.getMinutes();
+  return `${h < 10 ? '0' : ''}${h}:${m < 10 ? '0' : ''}${m}`;
+}
+
+function copyTextToClipboard(text: string): void {
+  try {
+    const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
+    void pasteboard.getSystemPasteboard().setData(data);
+  } catch { /* Ignore clipboard errors on unsupported environments. */ }
+}
+
+// ============================================================================
+// 1. TurnFooter (v22): [Copy] [Fork] on the LEFT, BEFORE "Worked for <duration>"
+// ============================================================================
+
+@Component
+export struct TurnFooter {
+  @Prop label: string = '';
+  @Prop replyMarkdown: string = '';
+  @Prop replyEntryId: string = '';
+  @Prop canFork: boolean = false;
+  @Prop online: boolean = true;
+  @Prop palette: ThemePalette;
+  @Prop lang: AppLanguage = 'en';
+  @Prop textSizeIndex: number = 2;
+  onFork: (entryId: string) => void = () => {};
+
+  @State private justCopied: boolean = false;
+  private copiedTimer: number = -1;
+
+  aboutToDisappear(): void {
+    clearTimeout(this.copiedTimer);
+    this.copiedTimer = -1;
+  }
+
+  private handleCopy(): void {
+    if (this.replyMarkdown.length === 0) return;
+    copyTextToClipboard(this.replyMarkdown);
+    this.justCopied = true;
+    clearTimeout(this.copiedTimer);
+    this.copiedTimer = setTimeout((): void => {
+      this.justCopied = false;
+    }, 1500);
+    showAppToast(sessionStrings(this.lang).copiedReply, '', undefined, 'check', 1.8);
+  }
+
+  build() {
+    Row({ space: 6 }) {
+      if (this.replyMarkdown.length > 0) {
+        Row({ space: 4 }) {
+          KettuIcon({
+            icon: this.justCopied ? 'check' : 'copy',
+            iconSize: 13.5,
+            tint: this.justCopied ? this.palette.ok : this.palette.threadMuted,
+          });
+          Text(this.justCopied ? sessionStrings(this.lang).copiedReply : sessionStrings(this.lang).copyReply)
+            .fontSize(scaledFont(12, this.textSizeIndex))
+            .fontColor(this.justCopied ? this.palette.ok : this.palette.threadMuted);
+        }
+        .height(26)
+        .padding({ left: 7, right: 8 })
+        .borderRadius(8)
+        .stateStyles({
+          pressed: {
+            .backgroundColor(this.palette.hover)
+          },
+        })
+        .onClick((): void => this.handleCopy());
+      }
+
+      if (this.canFork && this.replyEntryId.length > 0) {
+        Row({ space: 4 }) {
+          KettuIcon({
+            icon: 'git-fork',
+            iconSize: 13.5,
+            tint: this.palette.threadMuted,
+          });
+          Text(sessionStrings(this.lang).forkFromHere)
+            .fontSize(scaledFont(12, this.textSizeIndex))
+            .fontColor(this.palette.threadMuted);
+        }
+        .height(26)
+        .padding({ left: 7, right: 8 })
+        .borderRadius(8)
+        .opacity(this.online ? 1 : 0.45)
+        .enabled(this.online)
+        .stateStyles({
+          pressed: {
+            .backgroundColor(this.palette.hover)
+          },
+        })
+        .onClick((): void => {
+          if (this.online) this.onFork(this.replyEntryId);
+        });
+      }
+
+      if (this.label.length > 0) {
+        if (this.replyMarkdown.length > 0 || (this.canFork && this.replyEntryId.length > 0)) {
+          Text('·')
+            .fontSize(scaledFont(12, this.textSizeIndex))
+            .fontColor(this.palette.threadFaint);
+        }
+        Text(this.label)
+          .fontSize(scaledFont(12.5, this.textSizeIndex))
+          .fontColor(this.palette.threadFaint)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis });
+      }
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Center)
+    .padding({ top: 2, bottom: 2 });
+  }
+}
+
+// ============================================================================
+// 2. KettuDividerRow: Kettu resume / retry / file-access event divider
+// ============================================================================
+
+@Component
+export struct KettuDividerRow {
+  @Prop event: FromKettuEvent;
+  @Prop fallbackText: string = '';
+  @Prop palette: ThemePalette;
+  @Prop lang: AppLanguage = 'en';
+  @Prop textSizeIndex: number = 2;
+
+  @State private expanded: boolean = false;
+  @State private showAll: boolean = false;
+
+  private titleText(): string {
+    const s = sessionStrings(this.lang);
+    if (this.event.kind === 'retried') return s.kettuRetriedTitle;
+    if (this.event.kind === 'file_access_reopened') return s.kettuFileReopenedTitle;
+    if (this.event.kind === 'file_access_allowed') return s.kettuFileAllowedTitle;
+    return s.kettuResumedTitle;
+  }
+
+  private bodyText(): string {
+    const raw = (this.event.carriedText ?? this.fallbackText).trim();
+    return raw;
+  }
+
+  private displayBody(): string {
+    const body = this.bodyText();
+    if (this.showAll || body.length <= 360) return body;
+    return body.substring(0, 360) + '…';
+  }
+
+  build() {
+    Column({ space: 6 }) {
+      Row({ space: 8 }) {
+        Divider().layoutWeight(1).color(this.palette.line).strokeWidth(0.5);
+        Row({ space: 5 }) {
+          KettuIcon({
+            icon: this.event.kind === 'retried' ? 'refresh' : 'info',
+            iconSize: 12,
+            tint: this.palette.threadMuted,
+          });
+          Text(this.titleText())
+            .fontSize(scaledFont(12, this.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.threadMuted);
+        }
+        Divider().layoutWeight(1).color(this.palette.line).strokeWidth(0.5);
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center);
+
+      if (this.event.reason !== undefined && this.event.reason.length > 0) {
+        Text(this.event.reason)
+          .fontSize(scaledFont(12, this.textSizeIndex))
+          .fontColor(this.palette.threadFaint)
+          .width('100%')
+          .textAlign(TextAlign.Center);
+      }
+
+      if (this.bodyText().length > 0) {
+        Row({ space: 4 }) {
+          Text(sessionStrings(this.lang).kettuSentToAgent)
+            .fontSize(scaledFont(12, this.textSizeIndex))
+            .fontColor(this.palette.threadMuted);
+          KettuIcon({
+            icon: this.expanded ? 'chevron-up' : 'chevron-down',
+            iconSize: 12,
+            tint: this.palette.threadFaint,
+          });
+        }
+        .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+        .borderRadius(8)
+        .onClick((): void => { this.expanded = !this.expanded; });
+
+        if (this.expanded) {
+          Column({ space: 6 }) {
+            Text(this.displayBody())
+              .fontSize(scaledFont(12, this.textSizeIndex))
+              .fontFamily(MONO_FONT_FAMILY)
+              .lineHeight(scaledFont(17.5, this.textSizeIndex))
+              .fontColor(this.palette.threadText)
+              .width('100%');
+
+            if (this.bodyText().length > 360) {
+              Text(this.showAll
+                ? sessionStrings(this.lang).showLess
+                : sessionStrings(this.lang).kettuShowAllGiven)
+                .fontSize(scaledFont(12, this.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.control)
+                .onClick((): void => { this.showAll = !this.showAll; });
+            }
+          }
+          .width('100%')
+          .padding(10)
+          .borderRadius(11)
+          .backgroundColor(this.palette.subtle)
+          .border({ width: 0.5, color: this.palette.lineSubtle })
+          .alignItems(HorizontalAlign.Start);
+        }
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Center)
+    .padding({ top: 4, bottom: 4 });
+  }
+}
+
+// ============================================================================
+// 3. SwarmReceiptCard & SwarmLiveDockSlot
+// ============================================================================
+
+@Component
+export struct SwarmReceiptCard {
+  @Prop receipt: SwarmReceiptEntry | undefined = undefined;
+  @Prop swarm: SwarmSnapshotLite | undefined = undefined;
+  @Prop palette: ThemePalette;
+  @Prop lang: AppLanguage = 'en';
+  @Prop textSizeIndex: number = 2;
+  @Prop reduceMotion: boolean = false;
+  onOpenSwarm: () => void = () => {};
+
+  private titleText(): string {
+    const t = this.swarm?.title || this.receipt?.title || '';
+    return t.length > 0 ? t : 'Swarm';
+  }
+
+  private members(): SwarmMemberLite[] {
+    if (this.swarm !== undefined && this.swarm.members.length > 0) return this.swarm.members;
+    return this.receipt?.members ?? [];
+  }
+
+  private doneCount(): number {
+    return this.swarm !== undefined ? this.swarm.doneCount : (this.receipt?.doneCount ?? 0);
+  }
+
+  private totalCount(): number {
+    return this.swarm !== undefined ? this.swarm.totalCount : (this.receipt?.memberCount ?? this.members().length);
+  }
+
+  private boardPosts(): number {
+    return this.swarm !== undefined ? this.swarm.boardPostCount : (this.receipt?.boardPostCount ?? 0);
+  }
+
+  private isActive(): boolean {
+    const status = this.swarm?.status ?? this.receipt?.status ?? 'active';
+    return status === 'active';
+  }
+
+  private progressRatio(): number {
+    const total = this.totalCount();
+    if (total <= 0) return 0;
+    return Math.min(1, Math.max(0, this.doneCount() / total));
+  }
+
+  private memberDotColor(member: SwarmMemberLite): string {
+    if (member.state === 'working') return this.palette.fox;
+    if (member.state === 'done') return this.palette.ok;
+    if (member.state === 'quota_paused') return this.palette.warning;
+    if (member.state === 'killed' || member.state === 'stopped') return this.palette.threadFaint;
+    return this.palette.control;
+  }
+
+  build() {
+    Column({ space: 10 }) {
+      // Header: Swarm icon + title + done pill + Open Swarm CTA
+      Row({ space: 8 }) {
+        Stack({ alignContent: Alignment.Center }) {
+          if (this.isActive()) {
+            TurnDots({ phase: 'chase', color: this.palette.fox, dotGridSize: 13, reduceMotion: this.reduceMotion });
+          } else {
+            KettuIcon({ icon: 'users', iconSize: 15, tint: this.palette.ok });
+          }
+        }
+        .width(28)
+        .height(28)
+        .borderRadius(9)
+        .backgroundColor(this.isActive() ? this.palette.attTint : this.palette.successTint);
+
+        Column({ space: 2 }) {
+          Text(this.titleText())
+            .fontSize(scaledFont(14.5, this.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis });
+          Text(sessionStrings(this.lang).swarmDoneCount
+            .replace('{done}', String(this.doneCount()))
+            .replace('{total}', String(this.totalCount())))
+            .fontSize(scaledFont(12, this.textSizeIndex))
+            .fontColor(this.palette.ink3);
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start);
+
+        Button({ type: ButtonType.Normal }) {
+          Row({ space: 4 }) {
+            Text(sessionStrings(this.lang).swarmOpenAction)
+              .fontSize(scaledFont(12.5, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.control);
+            KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.control });
+          }
+        }
+        .height(30)
+        .padding({ left: 10, right: 8 })
+        .borderRadius(999)
+        .backgroundColor(this.palette.controlTint)
+        .onClick((): void => this.onOpenSwarm());
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center);
+
+      // Progress track
+      if (this.totalCount() > 0) {
+        Stack({ alignContent: Alignment.Start }) {
+          Column()
+            .width('100%')
+            .height(4)
+            .borderRadius(2)
+            .backgroundColor(this.palette.subtle);
+          Column()
+            .width(`${Math.round(this.progressRatio() * 100)}%`)
+            .height(4)
+            .borderRadius(2)
+            .backgroundColor(this.isActive() ? this.palette.fox : this.palette.ok);
+        }
+        .width('100%')
+        .height(4);
+      }
+
+      // Member roster (up to 6 visible)
+      if (this.members().length > 0) {
+        Column({ space: 6 }) {
+          ForEach(this.members().slice(0, 6), (m: SwarmMemberLite) => {
+            Row({ space: 8 }) {
+              Column()
+                .width(7)
+                .height(7)
+                .borderRadius(3.5)
+                .backgroundColor(this.memberDotColor(m));
+              Text(`@${m.name}`)
+                .fontSize(scaledFont(13, this.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink)
+                .maxLines(1);
+              Text(m.model !== undefined && m.model.length > 0 ? `${m.model} · ${m.role}` : m.role)
+                .fontSize(scaledFont(12, this.textSizeIndex))
+                .fontColor(this.palette.ink3)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .layoutWeight(1);
+              if (m.state === 'quota_paused') {
+                Text(sessionStrings(this.lang).swarmQuotaPaused)
+                  .fontSize(scaledFont(10.5, this.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.warning)
+                  .padding({ left: 6, right: 6, top: 1.5, bottom: 1.5 })
+                  .borderRadius(999)
+                  .backgroundColor(this.palette.warningTint);
+              }
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center);
+          }, (m: SwarmMemberLite): string => `${m.name}:${m.state}`);
+        }
+        .width('100%');
+      }
+
+      if (this.boardPosts() > 0) {
+        Row({ space: 5 }) {
+          KettuIcon({ icon: 'chat', iconSize: 12, tint: this.palette.ink3 });
+          Text(sessionStrings(this.lang).swarmBoardPosts.replace('{count}', String(this.boardPosts())))
+            .fontSize(scaledFont(12, this.textSizeIndex))
+            .fontColor(this.palette.ink3);
+        }
+        .alignItems(VerticalAlign.Center);
+      }
+    }
+    .width('100%')
+    .padding(13)
+    .borderRadius(16)
+    .backgroundColor(this.palette.card)
+    .border({
+      width: this.isActive() ? 1 : 0.5,
+      color: this.isActive() ? this.palette.attRing : this.palette.line,
+    })
+    .onClick((): void => this.onOpenSwarm());
+  }
+}
+
+@Component
+export struct SwarmLiveDockSlot {
+  @Prop swarm: SwarmSnapshotLite;
+  @Prop palette: ThemePalette;
+  @Prop lang: AppLanguage = 'en';
+  @Prop textSizeIndex: number = 2;
+  @Prop isDark: boolean = false;
+  @Prop reduceMotion: boolean = false;
+  onOpenSwarm: () => void = () => {};
+
+  private workingCount(): number {
+    let n = 0;
+    for (let i = 0; i < this.swarm.members.length; i++) {
+      if (this.swarm.members[i].state === 'working') n++;
+    }
+    return n;
+  }
+
+  build() {
+    Row({ space: 8 }) {
+      TurnDots({ phase: 'chase', color: this.palette.fox, dotGridSize: 13, reduceMotion: this.reduceMotion });
+      Text(this.swarm.title.length > 0 ? this.swarm.title : 'Swarm')
+        .fontSize(scaledFont(13.5, this.textSizeIndex))
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.palette.ink)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1);
+      Text(this.workingCount() > 0
+        ? sessionStrings(this.lang).swarmWorking.replace('{count}', String(this.workingCount()))
+        : sessionStrings(this.lang).swarmDoneCount
+            .replace('{done}', String(this.swarm.doneCount))
+            .replace('{total}', String(this.swarm.totalCount)))
+        .fontSize(scaledFont(12, this.textSizeIndex))
+        .fontColor(this.palette.ink3);
+      Text(sessionStrings(this.lang).swarmOpenAction)
+        .fontSize(scaledFont(12.5, this.textSizeIndex))
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.palette.control);
+      KettuIcon({ icon: 'chevron-right', iconSize: 13, tint: this.palette.control });
+    }
+    .width('100%')
+    .padding({ left: 13, right: 12, top: 9, bottom: 9 })
+    .borderRadius(16)
+    .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
+      policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+      colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+      inactiveColor: this.palette.card,
+    })
+    .border({ width: 0.75, color: this.isDark ? '#30FFFFFF' : this.palette.attRing })
+    .clip(true)
+    .onClick((): void => this.onOpenSwarm());
+  }
+}
+
+// ============================================================================
+// 4. UnknownEntryCard: dashed forward-compatibility entry card
+// ============================================================================
+
+@Component
+export struct UnknownEntryCard {
+  @Prop hostName: string = '';
+  @Prop rawKind: string = '';
+  @Prop palette: ThemePalette;
+  @Prop lang: AppLanguage = 'en';
+  @Prop textSizeIndex: number = 2;
+
+  private hostLabel(): string {
+    return this.hostName.length > 0 ? this.hostName : (this.lang === 'zh-CN' ? '电脑' : 'your computer');
+  }
+
+  build() {
+    Row({ space: 10 }) {
+      KettuIcon({ icon: 'computer', iconSize: 16, tint: this.palette.threadMuted });
+      Column({ space: 2 }) {
+        Text(sessionStrings(this.lang).unknownEntryTitle.replace('{host}', this.hostLabel()))
+          .fontSize(scaledFont(13.5, this.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.threadText);
+        Text(sessionStrings(this.lang).unknownEntryBody.replace('{host}', this.hostLabel()))
+          .fontSize(scaledFont(12.5, this.textSizeIndex))
+          .fontColor(this.palette.threadMuted);
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start);
+    }
+    .width('100%')
+    .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+    .borderRadius(13)
+    .border({ width: 1, style: BorderStyle.Dashed, color: this.palette.line })
+    .alignItems(VerticalAlign.Top);
+  }
+}
+
+// ============================================================================
+// 5. StepCheckCard: workflow report_step / pick_step_agents (NO left stripe!)
+// ============================================================================
+
+@Component
+export struct StepCheckCard {
+  @Prop toolTitle: string = '';
+  @Prop checkData: StepCheckData;
+  @Prop durationLabel: string = '';
+  @Prop palette: ThemePalette;
+  @Prop lang: AppLanguage = 'en';
+  @Prop textSizeIndex: number = 2;
+
+  @State private open: boolean = true;
+  @State private showAnswer: boolean = false;
+
+  private cardTitle(): string {
+    const s = sessionStrings(this.lang);
+    if (this.checkData.kind === 'report') {
+      return this.checkData.outcome !== undefined && this.checkData.outcome.length > 0
+        ? `${s.stepCheckReportTitle} · ${this.checkData.outcome}`
+        : s.stepCheckReportTitle;
+    }
+    const steps: string[] = [];
+    for (let i = 0; i < this.checkData.picks.length; i++) {
+      const st = this.checkData.picks[i].step;
+      if (!steps.includes(st)) steps.push(st);
+    }
+    return steps.length > 0 ? `${s.stepCheckPickTitle} · ${steps.join(', ')}` : s.stepCheckPickTitle;
+  }
+
+  private lineLabel(line: StepCheckLine): string {
+    if (!line.ok && line.detail !== undefined && line.detail.length > 0) return line.detail;
+    const zh = this.lang === 'zh-CN';
+    switch (line.check) {
+      case 'outcome':
+        return zh ? '汇报了此步骤定义的有效结果' : 'Reported one of this step’s outcomes';
+      case 'note':
+        return zh ? '已附带交接说明' : 'The note it hands in is there';
+      case 'document':
+        return zh ? '已在本步骤内完成交付文档' : 'Wrote the document it hands in during this step';
+      case 'committed':
+        return zh ? '代码改动已提交' : 'Its changes are committed';
+      case 'merged':
+        return zh ? '合并结果已提交' : 'The merge is committed';
+      case 'picks':
+        return zh ? '步骤指派检查通过' : 'Its picks hold';
+      case 'agent':
+        return zh ? '目标智能体可用' : 'Agent is available';
+      case 'allowed':
+        return zh ? '自动分配允许选择该智能体' : 'Auto can pick this agent';
+      case 'model':
+        return zh ? '所选模型在可用列表中' : 'Model is available';
+      case 'effort':
+        return zh ? '所选推理强度有效' : 'Effort level is supported';
+      case 'tools':
+        return zh ? '步骤所需工具可授权' : 'Step tools can be handed to it';
+      case 'limit':
+        return zh ? '套餐额度未用尽' : 'Plan limit is not used up';
+      case 'review':
+        return zh ? '不会自己审查自己的工作' : 'Does not review its own work';
+      default:
+        return line.detail ?? line.check;
+    }
+  }
+
+  private nextLabel(): string {
+    const next = this.checkData.next;
+    const zh = this.lang === 'zh-CN';
+    if (next === undefined) return '';
+    const joined = next.steps.join(', ');
+    switch (next.kind) {
+      case 'review': return zh ? '现在等待你的审查。' : 'Now waits for your review.';
+      case 'pick': return zh ? `下一步将分配：${joined}。` : `Next, picks who does ${joined}.`;
+      case 'start': return zh ? `即将开始：${joined}。` : `${joined} starts next.`;
+      case 'wait': return zh ? `${joined} 等待其他分支完成。` : `${joined} waits for the other branches.`;
+      case 'person': return zh ? `${joined} 等待你处理。` : `${joined} waits for you.`;
+      case 'end':
+        return next.end === 'dropped'
+          ? (zh ? '任务结束（不再继续）。' : 'The task ends as not worth doing.')
+          : (zh ? '任务已完成。' : 'The task is done.');
+      case 'retry': return zh ? '将修正后重新汇报。' : 'Fixes this and reports again.';
+      case 'stuck': return zh ? '多次未通过，任务等待你介入。' : 'Refused too often: the task waits for you.';
+      default: return '';
+    }
+  }
+
+  build() {
+    Column({ space: 4 }) {
+      // Collapsible tool header row
+      Row({ space: 7 }) {
+        KettuIcon({
+          icon: this.open ? 'chevron-down' : 'chevron-right',
+          iconSize: 13,
+          tint: this.open ? this.palette.threadMuted : this.palette.threadFaint,
+        });
+        KettuIcon({
+          icon: this.checkData.kind === 'report' ? 'flowchart' : 'users',
+          iconSize: 14,
+          tint: this.palette.threadMuted,
+        });
+        Text(formatToolShortName(this.toolTitle, this.lang).name)
+          .fontSize(scaledFont(14, this.textSizeIndex))
+          .fontColor(this.palette.threadText)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1);
+        if (this.durationLabel.length > 0) {
+          Text(this.durationLabel)
+            .fontSize(scaledFont(12, this.textSizeIndex))
+            .fontColor(this.palette.threadFaint);
+        }
+      }
+      .width('100%')
+      .constraintSize({ minHeight: 30 })
+      .alignItems(VerticalAlign.Center)
+      .onClick((): void => { this.open = !this.open; });
+
+      if (this.open) {
+        // Card with red border for refused, neutral border for accepted (ZERO colored left stripe!)
+        Column({ space: 7 }) {
+          Row({ space: 8 }) {
+            Text(this.cardTitle())
+              .fontSize(scaledFont(14, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.threadInk)
+              .maxLines(2)
+              .layoutWeight(1);
+            Text(this.checkData.accepted
+              ? sessionStrings(this.lang).stepCheckAccepted
+              : sessionStrings(this.lang).stepCheckRefused)
+              .fontSize(scaledFont(11, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.checkData.accepted ? this.palette.ok : this.palette.dangerStrong)
+              .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+              .borderRadius(999)
+              .backgroundColor(this.checkData.accepted ? this.palette.successTint : this.palette.dangerTint);
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center);
+
+          if (this.checkData.picks.length > 0) {
+            ForEach(this.checkData.picks, (item: StepCheckPickItem, idx: number) => {
+              Column({ space: 4 }) {
+                Text(`${item.agentId}${item.model !== undefined ? ` · ${item.model}` : ''}${item.effort !== undefined ? ` · ${item.effort}` : ''} · ${item.step}`)
+                  .fontSize(scaledFont(13, this.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.threadInk);
+                if (item.reason !== undefined && item.reason.length > 0) {
+                  Text(item.reason)
+                    .fontSize(scaledFont(12.5, this.textSizeIndex))
+                    .fontColor(this.palette.threadMuted)
+                    .padding({ left: 8 })
+                    .border({ width: { left: 2 }, color: this.palette.line });
+                }
+                ForEach(item.lines, (ln: StepCheckLine, lIdx: number) => {
+                  this.CheckLineRow(ln);
+                }, (_ln: StepCheckLine, lIdx: number): string => `p:${idx}:${lIdx}`);
+              }
+              .width('100%')
+              .alignItems(HorizontalAlign.Start);
+            }, (item: StepCheckPickItem, idx: number): string => `pick:${idx}:${item.step}`);
+          }
+
+          if (this.checkData.lines.length > 0) {
+            Column({ space: 4 }) {
+              ForEach(this.checkData.lines, (ln: StepCheckLine, idx: number) => {
+                this.CheckLineRow(ln);
+              }, (_ln: StepCheckLine, idx: number): string => `line:${idx}`);
+            }
+            .width('100%');
+          }
+
+          if (this.nextLabel().length > 0) {
+            Text(this.nextLabel())
+              .fontSize(scaledFont(13.5, this.textSizeIndex))
+              .fontColor(this.palette.threadInk)
+              .padding({ top: 2 });
+          }
+
+          if (this.checkData.answer.length > 0) {
+            Row({ space: 4 }) {
+              Text(this.showAnswer
+                ? sessionStrings(this.lang).stepCheckHide
+                : sessionStrings(this.lang).stepCheckWhatKettuSaid)
+                .fontSize(scaledFont(12, this.textSizeIndex))
+                .fontColor(this.palette.threadMuted);
+              KettuIcon({
+                icon: this.showAnswer ? 'chevron-up' : 'chevron-down',
+                iconSize: 12,
+                tint: this.palette.threadMuted,
+              });
+            }
+            .padding({ top: 2 })
+            .onClick((): void => { this.showAnswer = !this.showAnswer; });
+
+            if (this.showAnswer) {
+              Text(this.checkData.answer)
+                .fontSize(scaledFont(12, this.textSizeIndex))
+                .fontFamily(MONO_FONT_FAMILY)
+                .fontColor(this.palette.threadText)
+                .width('100%')
+                .padding(10)
+                .borderRadius(10)
+                .backgroundColor(this.palette.codeBlock);
+            }
+          }
+        }
+        .width('100%')
+        .padding({ left: 13, right: 13, top: 10, bottom: 11 })
+        .borderRadius(14)
+        .backgroundColor(this.palette.card)
+        .border({
+          width: this.checkData.accepted ? 0.5 : 1,
+          color: this.checkData.accepted ? this.palette.line : this.palette.dangerBorder,
+        })
+        .alignItems(HorizontalAlign.Start);
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start);
+  }
+
+  @Builder
+  private CheckLineRow(line: StepCheckLine) {
+    Row({ space: 7 }) {
+      KettuIcon({
+        icon: line.ok ? 'check' : 'close',
+        iconSize: 13,
+        tint: line.ok ? this.palette.ok : this.palette.dangerStrong,
+      });
+      Text(this.lineLabel(line))
+        .fontSize(scaledFont(13, this.textSizeIndex))
+        .fontColor(line.ok ? this.palette.threadText : this.palette.threadInk)
+        .layoutWeight(1);
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Top);
+  }
+}
+
+// ============================================================================
+// 6. ComputerUseLiveBanner: "Watch it live and take over · Open ›"
+// ============================================================================
+
+@Component
+export struct ComputerUseLiveBanner {
+  @Prop palette: ThemePalette;
+  @Prop lang: AppLanguage = 'en';
+  @Prop textSizeIndex: number = 2;
+  @Prop isDark: boolean = false;
+  onOpen: () => void = () => {};
+
+  build() {
+    Row({ space: 8 }) {
+      KettuIcon({ icon: 'computer', iconSize: 15, tint: this.palette.control });
+      Text(sessionStrings(this.lang).computerUseLiveBanner)
+        .fontSize(scaledFont(13, this.textSizeIndex))
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.palette.ink)
+        .layoutWeight(1);
+      Text(sessionStrings(this.lang).computerUseOpen)
+        .fontSize(scaledFont(13, this.textSizeIndex))
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.palette.control);
+      KettuIcon({ icon: 'chevron-right', iconSize: 13, tint: this.palette.control });
+    }
+    .width('100%')
+    .padding({ left: 13, right: 11, top: 9, bottom: 9 })
+    .borderRadius(14)
+    .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
+      policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+      colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+      inactiveColor: this.palette.card,
+    })
+    .border({ width: 0.75, color: this.isDark ? '#30FFFFFF' : this.palette.line })
+    .clip(true)
+    .onClick((): void => this.onOpen());
+  }
+}
+
+// ============================================================================
+// 7. AlsoOpenOnCapsule & BotWorkHeaderPill (Liquid Glass pills below header)
+// ============================================================================
+
+@Component
+export struct AlsoOpenOnCapsule {
+  @Prop viewers: SessionViewer[] = [];
+  @Prop palette: ThemePalette;
+  @Prop lang: AppLanguage = 'en';
+  @Prop textSizeIndex: number = 2;
+  @Prop isDark: boolean = false;
+  onTap: () => void = () => {};
+
+  private label(): string {
+    const count = this.viewers.length;
+    const first = count === 1 ? this.viewers[0] : undefined;
+    const firstName = first?.name ?? '';
+    if (count === 1 && firstName.length > 0) {
+      return this.lang === 'zh-CN'
+        ? `另在 ${firstName} 打开`
+        : `Also open on ${firstName}`;
+    }
+    return sessionStrings(this.lang).alsoOpenOnCount.replace('{count}', String(count));
+  }
+
+  build() {
+    if (this.viewers.length > 0) {
+      Row({ space: 6 }) {
+        Column()
+          .width(7)
+          .height(7)
+          .borderRadius(3.5)
+          .backgroundColor(this.palette.online);
+        Text(this.label())
+          .fontSize(scaledFont(12, this.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink2)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis });
+        KettuIcon({ icon: 'chevron-down', iconSize: 11, tint: this.palette.ink3 });
+      }
+      .padding({ left: 10, right: 9, top: 5, bottom: 5 })
+      .borderRadius(999)
+      .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
+        policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+        colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+        inactiveColor: this.palette.card,
+      })
+      .border({ width: 0.5, color: this.isDark ? '#28FFFFFF' : this.palette.line })
+      .clip(true)
+      .onClick((): void => this.onTap());
+    }
+  }
+}
+
+@Component
+export struct BotWorkHeaderPill {
+  @Prop botName: string = '';
+  @Prop palette: ThemePalette;
+  @Prop lang: AppLanguage = 'en';
+  @Prop textSizeIndex: number = 2;
+  @Prop isDark: boolean = false;
+  onTap: () => void = () => {};
+
+  build() {
+    Row({ space: 6 }) {
+      KettuIcon({ icon: 'bot', iconSize: 13, tint: this.palette.control });
+      Text(this.botName.length > 0 ? this.botName : sessionStrings(this.lang).botWorkHeaderLabel)
+        .fontSize(scaledFont(12, this.textSizeIndex))
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.palette.control)
+        .maxLines(1);
+      KettuIcon({ icon: 'chevron-right', iconSize: 11, tint: this.palette.control });
+    }
+    .padding({ left: 10, right: 8, top: 5, bottom: 5 })
+    .borderRadius(999)
+    .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
+      policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+      colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+      inactiveColor: this.palette.card,
+    })
+    .border({ width: 0.5, color: this.isDark ? '#28FFFFFF' : this.palette.line })
+    .clip(true)
+    .onClick((): void => this.onTap());
+  }
+}
+
+// ============================================================================
+// 8. AwayBar: Offline bar with offline timestamp & Continue on another computer
+// ============================================================================
+
+@Component
+export struct AwayBar {
+  @Prop hostName: string = '';
+  @Prop offlineSince: number = 0;
+  @Prop hasOtherHost: boolean = false;
+  @Prop palette: ThemePalette;
+  @Prop lang: AppLanguage = 'en';
+  @Prop textSizeIndex: number = 2;
+  onContinueElsewhere: () => void = () => {};
+
+  build() {
+    Column({ space: 8 }) {
+      Row({ space: 8 }) {
+        KettuIcon({ icon: 'wifi-off', iconSize: 16, tint: this.palette.warning });
+        Column({ space: 2 }) {
+          Text(sessionStrings(this.lang).away.replace('{host}', this.hostName))
+            .fontSize(scaledFont(13.5, this.textSizeIndex))
+            .fontColor(this.palette.ink2);
+          if (this.offlineSince > 0) {
+            Text(sessionStrings(this.lang).awaySince.replace('{time}', formatShortClock(this.offlineSince)))
+              .fontSize(scaledFont(12, this.textSizeIndex))
+              .fontColor(this.palette.ink3);
+          }
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start);
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Top);
+
+      if (this.hasOtherHost) {
+        Button({ type: ButtonType.Normal }) {
+          Row({ space: 6 }) {
+            KettuIcon({ icon: 'computer', iconSize: 14, tint: this.palette.control });
+            Text(sessionStrings(this.lang).awayContinueOnAnother)
+              .fontSize(scaledFont(13, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.control);
+          }
+        }
+        .height(34)
+        .padding({ left: 12, right: 12 })
+        .borderRadius(10)
+        .backgroundColor(this.palette.controlTint)
+        .onClick((): void => this.onContinueElsewhere());
+      }
+    }
+    .width('100%')
+    .padding(12)
+    .borderRadius(14)
+    .backgroundColor(this.palette.card)
+    .border({ width: 0.75, color: this.palette.line })
+    .alignItems(HorizontalAlign.Start);
+  }
+}

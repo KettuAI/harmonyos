@@ -1,6 +1,7 @@
 // MCP Terminal & Desktop Apps Sync sheet (1:1 port of Kettu for iOS McpTerminal.swift).
 // Supports Turn On (plan + file diff preview), Turn Off (restore plan), Drift Resolution, and Backups Restore.
 
+import { pasteboard } from '@kit.BasicServicesKit';
 import { mcpTerminalSwitchDisabled, terminalTargetDisplayName } from '@kettu/kit';
 import type {
   McpTerminalBackup,
@@ -25,6 +26,15 @@ export type McpTerminalSheetMode = 'manage' | 'on' | 'off' | 'drift' | 'restore'
 interface DriftChoiceItem {
   name: string;
   choice: 'file' | 'kettu';
+}
+
+function copyTerminalPath(text: string): void {
+  try {
+    const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
+    pasteboard.getSystemPasteboard().setDataSync(data);
+  } catch {
+    // Best-effort clipboard write.
+  }
 }
 
 @Component
@@ -212,6 +222,14 @@ export struct McpTerminalSheet {
     return parts.join(' · ');
   }
 
+  private activeTerminalCount(): number {
+    let count = 0;
+    for (let i = 0; i < this.rows.length; i++) {
+      if (this.rows[i].on) count++;
+    }
+    return count;
+  }
+
   @Builder
   private ManageBody() {
     Column({ space: 10 }) {
@@ -220,6 +238,17 @@ export struct McpTerminalSheet {
         .fontColor(this.palette.ink2)
         .width('100%')
         .padding({ bottom: 2 });
+
+      if (this.rows.length > 0) {
+        Text(this.ms().terminalSummaryCount
+          .replace('{active}', String(this.activeTerminalCount()))
+          .replace('{total}', String(this.rows.length)))
+          .fontSize(scaledFont(12.5, this.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink3)
+          .width('100%')
+          .padding({ left: 2, bottom: 2 });
+      }
 
       if (this.rows.length === 0) {
         Text(this.ms().terminalManageEmpty)
@@ -244,6 +273,11 @@ export struct McpTerminalSheet {
                     .maxLines(2)
                     .textOverflow({ overflow: TextOverflow.Ellipsis });
                 }
+                if (row.backedUpAt !== undefined && row.backedUpAt > 0) {
+                  Text(this.ms().terminalBackedUpAt.replace('{time}', this.formatTimestamp(row.backedUpAt)))
+                    .fontSize(scaledFont(11.5, this.textSizeIndex))
+                    .fontColor(this.palette.ink3);
+                }
                 if (row.changed > 0) {
                   Text(this.ms().terminalDriftCount.replace('{n}', String(row.changed)))
                     .fontSize(scaledFont(12, this.textSizeIndex))
@@ -265,7 +299,7 @@ export struct McpTerminalSheet {
             .width('100%')
             .alignItems(VerticalAlign.Center);
 
-            if (row.changed > 0 || row.backedUpAt !== undefined || row.on) {
+            if (row.changed > 0 || row.backedUpAt !== undefined || row.on || row.file.length > 0) {
               Row({ space: 8 }) {
                 if (row.changed > 0) {
                   Button(this.ms().terminalResolveAction)
@@ -291,6 +325,20 @@ export struct McpTerminalSheet {
                     .backgroundColor(this.palette.subtle)
                     .onClick((): void => {
                       this.openTargetMode(row.target, 'restore');
+                    });
+                }
+                if (row.file.length > 0) {
+                  Button(this.ms().terminalCopyPath)
+                    .type(ButtonType.Capsule)
+                    .height(30)
+                    .padding({ left: 12, right: 12 })
+                    .fontSize(scaledFont(12.5, this.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.ink2)
+                    .backgroundColor(this.palette.subtle)
+                    .onClick((): void => {
+                      copyTerminalPath(row.file);
+                      this.store.showToast(this.ms().copied);
                     });
                 }
               }
@@ -667,6 +715,6 @@ export struct McpTerminalSheet {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(this.palette.app);
+    .backgroundColor(this.palette.desk);
   }
 }

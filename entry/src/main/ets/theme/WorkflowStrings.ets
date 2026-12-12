@@ -94,6 +94,13 @@ export interface WorkflowCopy {
   documentOpenComments: string;
   documentDiffTitle: string;
   documentNoChanges: string;
+  reviewVersionCompare: string;
+  reviewVersionOnly: string;
+  commentsSendOne: string;
+  commentsSendMany: string;
+  writtenByAgent: string;
+  youPrefix: string;
+  sentBackLabel: string;
   // Step pick sheet
   pickStepTitle: string;
   pickAuto: string;
@@ -275,6 +282,13 @@ const EN_WORKFLOW: WorkflowCopy = {
   documentOpenComments: 'Open',
   documentDiffTitle: 'Version changes',
   documentNoChanges: 'No line changes between these versions.',
+  reviewVersionCompare: 'Version {v} · Compare with version {prev}',
+  reviewVersionOnly: 'Version {v}',
+  commentsSendOne: 'Send 1 open comment to',
+  commentsSendMany: 'Send {n} open comments to',
+  writtenByAgent: 'Written by {agent}',
+  youPrefix: 'You',
+  sentBackLabel: 'Sent back',
   pickStepTitle: 'Choose agent',
   pickAuto: 'Auto',
   pickAutoDetail: 'Let Kettu pick the best available agent and model for this step.',
@@ -450,6 +464,13 @@ const ZH_WORKFLOW: WorkflowCopy = {
   documentOpenComments: '未解决',
   documentDiffTitle: '版本对比',
   documentNoChanges: '两个版本之间没有行级差异。',
+  reviewVersionCompare: '第 {v} 版 · 与第 {prev} 版对比',
+  reviewVersionOnly: '第 {v} 版',
+  commentsSendOne: '将 1 条未解决评论发送给',
+  commentsSendMany: '将 {n} 条未解决评论发送给',
+  writtenByAgent: '由 {agent} 编写',
+  youPrefix: '你',
+  sentBackLabel: '已打回',
   pickStepTitle: '选择执行 Agent',
   pickAuto: '自动分配',
   pickAutoDetail: '由 Kettu 为该步骤自动选择最合适的 Agent 与模型。',

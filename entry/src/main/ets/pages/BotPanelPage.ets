@@ -1,16 +1,19 @@
-// Unified deskForm BotPanelPage — 1:1 port of Kettu for iOS BotPanelView.swift (PRs #139, #142):
-// Single focused section per pushed route ('tasks' | 'memory' | 'space') with NO redundant top
-// segmented switcher, unified palette.desk ground, contextual trailing action + Settings gear,
-// and store.botAppear / store.botDisappear visibility sync.
+// Bot A·V Full Panel Page — 1:1 port of Kettu for iOS BotPanelView.swift (PR #222):
+// - Compact Bot identity header (22vp avatar + Bot name + live status subtitle).
+// - Pinned top BotAVSegmentedBar (Tasks | Memory | Files) with fox-orange attention badges.
+// - Contextual trailing Liquid Glass action (history -> Work record on Tasks, + on Memory, + on Files).
 
+import { botTotalWaitingCount } from '@kettu/kit';
 import type { BotView } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
-import { botV2Strings } from '../theme/BotV2Strings';
 import type { BotPanelTab, BotSettingsTab } from '../theme/BotV2Strings';
 import { scaledFont } from '../theme/Typography';
+import { BotAvatarView } from '../components/BotAvatarView';
+import { BotAVSegmentedBar } from '../components/BotAVComponents';
+import { botStatusSubtitle } from '../components/BotBadges';
 import { BotMemoryView } from '../components/BotMemoryView';
 import { BotSpaceView } from '../components/BotSpaceView';
 import { BotTasksView } from '../components/BotTasksView';
@@ -23,7 +26,7 @@ export struct BotPanelPage {
   @ObjectLink store: AppStore;
   @Prop hostId: string;
   @Prop botId: string;
-  @Prop tab: BotPanelTab = 'tasks';
+  @Prop @Watch('onTabPropChanged') tab: BotPanelTab = 'tasks';
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
   @Prop isDark: boolean = false;
@@ -36,6 +39,7 @@ export struct BotPanelPage {
   onOpenSettings: (hostId: string, botId: string, tab: BotSettingsTab) => void = () => {};
   onOpenHostMemory: (hostId: string) => void = () => {};
 
+  @State activeTab: BotPanelTab = 'tasks';
   @State memoryAddTrigger: number = 0;
   @State spaceUploadTrigger: number = 0;
   private screenId: string = '';
@@ -43,6 +47,7 @@ export struct BotPanelPage {
   aboutToAppear(): void {
     botPanelScreenSeq += 1;
     this.screenId = `bot-panel-${botPanelScreenSeq}`;
+    this.activeTab = this.tab;
     this.store.botAppear(this.hostId, this.screenId, this.botId);
   }
 
@@ -50,6 +55,10 @@ export struct BotPanelPage {
     if (this.screenId.length > 0) {
       this.store.botDisappear(this.hostId, this.screenId);
     }
+  }
+
+  onTabPropChanged(): void {
+    this.activeTab = this.tab;
   }
 
   private lang(): AppLanguage {
@@ -60,93 +69,202 @@ export struct BotPanelPage {
     return this.store.botById(this.hostId, this.botId);
   }
 
-  private sectionTitle(): string {
-    const s = botV2Strings(this.lang());
-    if (this.tab === 'memory') return s.memory;
-    if (this.tab === 'space') return s.space;
-    return s.tasks;
+  private hostName(): string {
+    return this.store.hostById(this.hostId)?.name ?? this.hostId;
+  }
+
+  private hostOnline(): boolean {
+    return this.store.isHostConnected(this.hostId);
+  }
+
+  private glassBorder(): string {
+    return this.isDark ? '#30FFFFFF' : this.palette.line;
+  }
+
+  private glassShadow(): ShadowOptions {
+    return { radius: 8, color: this.isDark ? '#38000000' : '#14000000', offsetY: 2 };
+  }
+
+  private waitingTasksCount(): number {
+    const bot = this.liveBot();
+    if (bot === undefined) return 0;
+    return Math.max(botTotalWaitingCount(bot), this.store.waitingBotWorkCount(bot.id));
+  }
+
+  private memoryProposalCount(): number {
+    return this.store.botMemoryProposalsFor(this.hostId, this.botId).length;
+  }
+
+  private statusLine(): string {
+    const bot = this.liveBot();
+    if (bot === undefined) return this.hostName();
+    return botStatusSubtitle(
+      bot,
+      this.hostName(),
+      this.hostOnline(),
+      this.waitingTasksCount(),
+      bot.activeCount,
+      this.lang(),
+    ).text;
   }
 
   build() {
     Column({ space: 0 }) {
-      // Single focused top bar (NO redundant segmented switcher!)
-      Row({ space: 10 }) {
-        Button() {
-          KettuIcon({ icon: 'back', iconSize: 19, tint: this.palette.ink });
+      // Top bar: Back + compact Bot identity + contextual action + Settings
+      Row({ space: 8 }) {
+        Stack({ alignContent: Alignment.Center }) {
+          Column()
+            .width(38)
+            .height(38)
+            .borderRadius(19)
+            .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
+              policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+              colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+              inactiveColor: this.palette.card,
+            });
+          KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
         }
-        .type(ButtonType.Circle)
         .width(38)
         .height(38)
-        .backgroundColor(this.palette.card)
-        .border({ width: 0.5, color: this.palette.line })
+        .borderRadius(19)
+        .border({ width: 0.5, color: this.glassBorder() })
+        .shadow(this.glassShadow())
         .onClick((): void => this.onBack());
 
-        Column({ space: 1 }) {
-          Text(this.sectionTitle())
-            .fontSize(scaledFont(16.5, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink)
-            .maxLines(1);
-          if (this.liveBot() !== undefined) {
-            Text(this.liveBot()!.name)
-              .fontSize(scaledFont(12, this.store.textSizeIndex))
-              .fontColor(this.palette.ink3)
-              .maxLines(1);
-          }
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start);
-
-        // Contextual trailing action
         if (this.liveBot() !== undefined) {
-          if (this.tab === 'tasks') {
-            Button() {
-              KettuIcon({ icon: 'doc', iconSize: 17, tint: this.palette.ink });
+          Row({ space: 8 }) {
+            BotAvatarView({
+              avatar: this.liveBot()!.avatar,
+              avatarSize: 22,
+              fallbackName: this.liveBot()!.name,
+              customImageUrl: this.store.botAvatars[`${this.hostId}/${this.liveBot()!.id}`] ?? '',
+              palette: this.palette,
+              isDark: this.isDark,
+              quiet: true,
+              reduceMotion: this.store.reduceMotion,
+            });
+            Column({ space: 1 }) {
+              Text(this.liveBot()!.name)
+                .fontSize(scaledFont(15.5, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis });
+              Text(this.statusLine())
+                .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+                .fontColor(this.palette.ink3)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis });
             }
-            .type(ButtonType.Circle)
+            .layoutWeight(1)
+            .alignItems(HorizontalAlign.Start);
+          }
+          .layoutWeight(1)
+          .alignItems(VerticalAlign.Center);
+
+          if (this.activeTab === 'tasks') {
+            Stack({ alignContent: Alignment.Center }) {
+              Column()
+                .width(36)
+                .height(36)
+                .borderRadius(18)
+                .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
+                  policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+                  colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+                  inactiveColor: this.palette.card,
+                });
+              KettuIcon({ icon: 'history', iconSize: 16, tint: this.palette.ink });
+            }
             .width(36)
             .height(36)
-            .backgroundColor(this.palette.card)
-            .border({ width: 0.5, color: this.palette.line })
+            .borderRadius(18)
+            .border({ width: 0.5, color: this.glassBorder() })
+            .shadow(this.glassShadow())
             .onClick((): void => this.onOpenWorkRecord(this.hostId, this.botId));
-          } else if (this.tab === 'memory') {
-            Button() {
-              KettuIcon({ icon: 'plus', iconSize: 18, tint: this.palette.ink });
+          } else if (this.activeTab === 'memory') {
+            Stack({ alignContent: Alignment.Center }) {
+              Column()
+                .width(36)
+                .height(36)
+                .borderRadius(18)
+                .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
+                  policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+                  colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+                  inactiveColor: this.palette.card,
+                });
+              KettuIcon({ icon: 'plus', iconSize: 17, tint: this.palette.ink });
             }
-            .type(ButtonType.Circle)
             .width(36)
             .height(36)
-            .backgroundColor(this.palette.card)
-            .border({ width: 0.5, color: this.palette.line })
-            .enabled(this.store.isHostConnected(this.hostId))
-            .onClick((): void => { this.memoryAddTrigger += 1; });
-          } else if (this.tab === 'space') {
-            Button() {
-              KettuIcon({ icon: 'upload', iconSize: 16, tint: this.palette.ink });
+            .borderRadius(18)
+            .border({ width: 0.5, color: this.glassBorder() })
+            .shadow(this.glassShadow())
+            .opacity(this.hostOnline() ? 1 : 0.45)
+            .onClick((): void => { if (this.hostOnline()) this.memoryAddTrigger += 1; });
+          } else {
+            Stack({ alignContent: Alignment.Center }) {
+              Column()
+                .width(36)
+                .height(36)
+                .borderRadius(18)
+                .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
+                  policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+                  colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+                  inactiveColor: this.palette.card,
+                });
+              KettuIcon({ icon: 'plus', iconSize: 17, tint: this.palette.ink });
             }
-            .type(ButtonType.Circle)
             .width(36)
             .height(36)
-            .backgroundColor(this.palette.card)
-            .border({ width: 0.5, color: this.palette.line })
-            .enabled(this.store.isHostConnected(this.hostId))
-            .onClick((): void => { this.spaceUploadTrigger += 1; });
+            .borderRadius(18)
+            .border({ width: 0.5, color: this.glassBorder() })
+            .shadow(this.glassShadow())
+            .opacity(this.hostOnline() ? 1 : 0.45)
+            .onClick((): void => { if (this.hostOnline()) this.spaceUploadTrigger += 1; });
           }
 
-          Button() {
-            KettuIcon({ icon: 'settings', iconSize: 17, tint: this.palette.ink });
+          Stack({ alignContent: Alignment.Center }) {
+            Column()
+              .width(36)
+              .height(36)
+              .borderRadius(18)
+              .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
+                policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+                colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+                inactiveColor: this.palette.card,
+              });
+            KettuIcon({ icon: 'settings', iconSize: 16, tint: this.palette.ink });
           }
-          .type(ButtonType.Circle)
           .width(36)
           .height(36)
-          .backgroundColor(this.palette.card)
-          .border({ width: 0.5, color: this.palette.line })
+          .borderRadius(18)
+          .border({ width: 0.5, color: this.glassBorder() })
+          .shadow(this.glassShadow())
           .onClick((): void => this.onOpenSettings(this.hostId, this.botId, 'brain'));
+        } else {
+          Blank();
         }
       }
       .width('100%')
       .padding({ left: 14, right: 14, top: Math.max(10, this.topInset + 6), bottom: 8 })
       .alignItems(VerticalAlign.Center);
+
+      // Pinned Tasks | Memory | Files segmented bar
+      if (this.liveBot() !== undefined) {
+        Column() {
+          BotAVSegmentedBar({
+            selected: this.activeTab,
+            tasksWaitingCount: this.waitingTasksCount(),
+            memoryProposalCount: this.memoryProposalCount(),
+            palette: this.palette,
+            lang: this.lang(),
+            textSizeIndex: this.store.textSizeIndex,
+            onSelect: (next: BotPanelTab): void => { this.activeTab = next; },
+          });
+        }
+        .width('100%')
+        .padding({ left: 14, right: 14, bottom: 6 });
+      }
 
       if (this.liveBot() === undefined) {
         Column({ space: 8 }) {
@@ -159,7 +277,7 @@ export struct BotPanelPage {
         .layoutWeight(1)
         .width('100%')
         .justifyContent(FlexAlign.Center);
-      } else if (this.tab === 'tasks') {
+      } else if (this.activeTab === 'tasks') {
         Column() {
           BotTasksView({
             store: this.store,
@@ -175,7 +293,7 @@ export struct BotPanelPage {
         }
         .layoutWeight(1)
         .width('100%');
-      } else if (this.tab === 'memory') {
+      } else if (this.activeTab === 'memory') {
         Column() {
           BotMemoryView({
             store: this.store,

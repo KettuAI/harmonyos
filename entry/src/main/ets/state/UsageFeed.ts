@@ -30,6 +30,42 @@ function sameChoice(a: UsageRange, b: UsageRange): boolean {
   return a.kind === b.kind && a.days === b.days && a.from === b.from && a.to === b.to;
 }
 
+/**
+ * Re-slices a cached UsagePage (whose `days` span at least the 53-week heatmap window) to a newly
+ * chosen range while the host is offline, preventing crashes or blank dashboards offline.
+ */
+export function offlineCachedPage(cached: UsagePage, range: UsageRange): UsagePage {
+  let effective: UsageRange = range;
+  if (range.kind === 'days' && (range.days ?? 1) === 1 && cached.hours === null) {
+    effective = { kind: 'days', days: 7 };
+  }
+  let targetRange: DayRange;
+  try {
+    targetRange = cached.calendar.range(effective, cached.today, cached.summary.first);
+  } catch {
+    targetRange = cached.range;
+  }
+  if (cached.starts.length >= 2) {
+    const earliest = cached.starts[0];
+    const latest = cached.starts[cached.starts.length - 1];
+    const clampedFrom = Math.max(earliest, Math.min(targetRange.from, latest));
+    const clampedTo = Math.max(clampedFrom, Math.min(targetRange.to, latest));
+    if (clampedTo > clampedFrom) {
+      targetRange = { from: clampedFrom, to: clampedTo };
+    }
+  }
+  return {
+    calendar: cached.calendar,
+    today: cached.today,
+    starts: cached.starts,
+    range: targetRange,
+    summary: cached.summary,
+    hours: targetRange.from === cached.range.from && targetRange.to === cached.range.to ? cached.hours : null,
+    clock: cached.clock,
+    scope: cached.scope,
+  };
+}
+
 function minimum(values: Array<number | null>): number | null {
   const found = values.filter((value: number | null): boolean => value !== null) as number[];
   return found.length === 0 ? null : Math.min(...found);
@@ -399,9 +435,24 @@ export class UsageFeed {
     for (const host of this.hosts) {
       const saved = this.saved.get(host.id) ?? [];
       let match = saved.find((item: SavedUsage): boolean => samePage(item.page, query));
-      if (!host.online && this.range.kind === 'custom') {
-        match = saved.slice().reverse().find((item: SavedUsage): boolean =>
-          item.page.scope === this.scope && sameChoice(item.choice, this.range)) ?? match;
+      if (!host.online && match === undefined) {
+        const byChoice = this.range.kind === 'custom'
+          ? saved.slice().reverse().find((item: SavedUsage): boolean =>
+            item.page.scope === this.scope && sameChoice(item.choice, this.range))
+          : undefined;
+        if (byChoice !== undefined) {
+          match = byChoice;
+        } else {
+          const fallback = saved.slice().reverse().find((item: SavedUsage): boolean => item.page.scope === this.scope)
+            ?? saved[saved.length - 1];
+          if (fallback !== undefined) {
+            match = {
+              page: offlineCachedPage(fallback.page, this.range),
+              choice: this.range,
+              readAt: fallback.readAt,
+            };
+          }
+        }
       }
       const last = saved[saved.length - 1];
       const status = this.statuses.get(host.id) ?? null;

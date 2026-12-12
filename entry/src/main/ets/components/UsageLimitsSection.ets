@@ -221,15 +221,15 @@ struct UsageLimitsCardView {
           }, (id: string): string => id);
         } else {
           ForEach(this.groupWindows(scope).map((window: UsageLimitsCardWindow): string => window.limit.window), (id: string) => {
-            Row({ space: 4 }) {
-              Text(this.windowName(id)).fontSize(scaledFont(12, this.textSizeIndex)).fontColor(this.palette.ink3)
+            Row({ space: 3 }) {
+              Text(this.windowName(id)).fontSize(scaledFont(11.5, this.textSizeIndex)).fontColor(this.palette.ink3)
                 .maxLines(1).flexShrink(0);
-              Text(this.percent(id)).fontSize(scaledFont(12.5, this.textSizeIndex)).fontFamily(MONO_FONT_FAMILY)
+              Text(this.percent(id)).fontSize(scaledFont(12, this.textSizeIndex)).fontFamily(MONO_FONT_FAMILY)
                 .fontWeight(FontWeight.Medium).fontColor(this.window(id)?.reached ? this.palette.dangerStrong : this.palette.ink)
                 .textAlign(TextAlign.End).maxLines(1).flexShrink(0);
               if (this.resetLine(id)) {
-                Text(this.resetLine(id)).fontSize(scaledFont(11.5, this.textSizeIndex)).fontFamily(MONO_FONT_FAMILY)
-                  .minFontSize(scaledFont(9, this.textSizeIndex)).maxFontSize(scaledFont(11.5, this.textSizeIndex))
+                Text(this.resetLine(id)).fontSize(scaledFont(10.5, this.textSizeIndex)).fontFamily(MONO_FONT_FAMILY)
+                  .minFontSize(scaledFont(8.5, this.textSizeIndex)).maxFontSize(scaledFont(10.5, this.textSizeIndex))
                   .fontColor(this.palette.ink3).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1);
               }
             }.width('100%').alignItems(VerticalAlign.Center).accessibilityGroup(true)

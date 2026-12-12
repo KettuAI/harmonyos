@@ -44,6 +44,8 @@ export struct ProjectIconPickerSheet {
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
+  /** When true, Save/Reset only returns the picked icon via onSaved without sending an immediate RPC. */
+  @Prop draftOnly: boolean = false;
   @State tab: string = 'icons';
   @State draft: ProjectIcon | undefined = undefined;
   @State selectedColor: ProjectIconColor | undefined = undefined;
@@ -119,10 +121,6 @@ export struct ProjectIconPickerSheet {
   private async submit(nextIcon: ProjectIcon | null): Promise<void> {
     if (this.saving) return;
     const ps = projectStrings(this.lang);
-    if (!this.hostOnline()) {
-      this.saveError = ps.computerOffline;
-      return;
-    }
     if (nextIcon !== null) {
       const check = validateProjectIcon(nextIcon);
       if (check.valid === false) {
@@ -130,6 +128,15 @@ export struct ProjectIconPickerSheet {
         this.saveError = invalid.error;
         return;
       }
+    }
+    if (this.draftOnly) {
+      this.onSaved(nextIcon ?? undefined);
+      this.onDismiss();
+      return;
+    }
+    if (!this.hostOnline()) {
+      this.saveError = ps.computerOffline;
+      return;
     }
     this.saving = true;
     this.saveError = '';
@@ -436,7 +443,7 @@ export struct ProjectIconPickerSheet {
         .width('100%')
         .padding({ left: 18, right: 18, bottom: 12 });
 
-        if (!this.hostOnline()) {
+        if (!this.draftOnly && !this.hostOnline()) {
           Row({ space: 8 }) {
             KettuIcon({ icon: 'alert', iconSize: 14, tint: this.palette.warning });
             Text(projectStrings(this.lang).computerOffline)
@@ -487,10 +494,12 @@ export struct ProjectIconPickerSheet {
               .borderRadius(14)
               .height(44)
               .padding({ left: 18, right: 18 })
-              .enabled(!this.saving && this.hostOnline())
-              .opacity(this.hostOnline() ? 1 : 0.45)
+              .enabled(!this.saving && (this.draftOnly || this.hostOnline()))
+              .opacity(this.draftOnly || this.hostOnline() ? 1 : 0.45)
               .onClick((): void => {
-                if (this.initialIcon !== undefined) {
+                if (this.draftOnly) {
+                  void this.submit(null);
+                } else if (this.initialIcon !== undefined) {
                   void this.submit(null);
                 } else {
                   this.draft = undefined;
@@ -521,8 +530,8 @@ export struct ProjectIconPickerSheet {
           .borderRadius(14)
           .height(44)
           .layoutWeight(1)
-          .enabled(!this.saving && this.hostOnline() && this.isDirty())
-          .opacity(!this.saving && this.hostOnline() && this.isDirty() ? 1 : 0.45)
+          .enabled(!this.saving && (this.draftOnly || this.hostOnline()) && this.isDirty())
+          .opacity(!this.saving && (this.draftOnly || this.hostOnline()) && this.isDirty() ? 1 : 0.45)
           .onClick((): void => {
             void this.submit(this.draft ?? null);
           });

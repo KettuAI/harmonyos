@@ -2,9 +2,11 @@
 // AudioClipView (36-bar seek waveform + AVPlayer + speed cycle), VideoPreviewView (media.read chunked),
 // and LocalFilePreviewSheet (line jump + Markdown Reading/Source toggle).
 
+import { common } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { media } from '@kit.MediaKit';
 import { pasteboard } from '@kit.BasicServicesKit';
+import { window } from '@kit.ArkUI';
 import {
   mediaDisplayName,
   mediaProbeOrder,
@@ -23,6 +25,7 @@ import type { HostFileContent } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
+import { saveMediaBytesToDevice } from './ThreadMediaCards';
 import { TurnDots } from './TurnDots';
 
 const VIEWER_BG: string = '#000000';
@@ -270,7 +273,7 @@ export struct AudioClipView {
       });
       p.on('error', (): void => {
         this.playing = false;
-        this.errorText = this.zh ? '音频格式不受支持' : 'Audio format not supported';
+        this.errorText = this.zh ? '当前设备无法播放此音频格式。' : "This sound's format can't be played here.";
       });
       const fdFile = fileIo.openSync(written, fileIo.OpenMode.READ_ONLY);
       p.url = `fd://${fdFile.fd}`;
@@ -416,6 +419,8 @@ export struct MediaViewerSheet {
   @State private zoomSeq: number = 0;
   @State private zoomKind: 'none' | 'in' | 'out' | 'fit' = 'none';
   @State private currentScale: number = 1.0;
+  @State private landscapeMode: boolean = false;
+  @State private savingMedia: boolean = false;
   private slotStates: Map<string, LoadedSlotState> = new Map();
   private alive: boolean = false;
   onClose: () => void = () => {};
@@ -430,6 +435,56 @@ export struct MediaViewerSheet {
 
   aboutToDisappear(): void {
     this.alive = false;
+    if (this.landscapeMode) {
+      void this.setLandscape(false);
+    }
+  }
+
+  private async setLandscape(on: boolean): Promise<void> {
+    this.landscapeMode = on;
+    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+    if (ctx === undefined) return;
+    try {
+      const win = await window.getLastWindow(ctx);
+      await win.setPreferredOrientation(
+        on ? window.Orientation.AUTO_ROTATION_LANDSCAPE : window.Orientation.AUTO_ROTATION_RESTRICTED,
+      );
+    } catch { /* Ignore orientation lock errors. */ }
+  }
+
+  private async saveActiveMedia(): Promise<void> {
+    const item = this.currentItem();
+    if (item === undefined || this.savingMedia) return;
+    const state = this.slotStateOf(item.sourceKey);
+    if (state.status !== 'ready') return;
+    this.savingMedia = true;
+    try {
+      const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+      let bytes: Uint8Array | null = null;
+      if (state.videoFilePath !== undefined && state.videoFilePath.length > 0) {
+        const f = fileIo.openSync(state.videoFilePath, fileIo.OpenMode.READ_ONLY);
+        try {
+          const st = fileIo.statSync(f.fd);
+          const buf = new ArrayBuffer(st.size);
+          fileIo.readSync(f.fd, buf);
+          bytes = new Uint8Array(buf);
+        } finally {
+          fileIo.closeSync(f);
+        }
+      } else if (state.dataUrl !== undefined) {
+        const comma = state.dataUrl.indexOf(',');
+        if (comma >= 0) {
+          bytes = decodeFlexibleBase64(state.dataUrl.substring(comma + 1));
+        }
+      }
+      if (bytes !== null && bytes.byteLength > 0) {
+        const fallbackName = item.mediaKind === 'video' ? 'video.mp4' : 'image.png';
+        const name = item.name.length > 0 ? item.name : fallbackName;
+        await saveMediaBytesToDevice(ctx, name, bytes, this.zh ? 'zh-CN' : 'en');
+      }
+    } catch { /* Ignore save failures. */ } finally {
+      this.savingMedia = false;
+    }
   }
 
   private visibleItems(): MediaItem[] {
@@ -709,6 +764,32 @@ export struct MediaViewerSheet {
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1);
 
+          if (this.currentItem()?.mediaKind === 'video') {
+            Row() {
+              KettuIcon({ icon: 'fit', iconSize: 16, tint: VIEWER_INK });
+            }
+            .width(36)
+            .height(36)
+            .borderRadius(18)
+            .backgroundColor(this.landscapeMode ? '#553C85E9' : '#28FFFFFF')
+            .justifyContent(FlexAlign.Center)
+            .onClick((): void => { void this.setLandscape(!this.landscapeMode); });
+          }
+
+          if (this.currentItem() !== undefined &&
+            this.slotStateOf((this.currentItem() as MediaItem).sourceKey).status === 'ready') {
+            Row() {
+              KettuIcon({ icon: 'upload', iconSize: 16, tint: VIEWER_INK });
+            }
+            .width(36)
+            .height(36)
+            .borderRadius(18)
+            .backgroundColor('#28FFFFFF')
+            .justifyContent(FlexAlign.Center)
+            .opacity(this.savingMedia ? 0.5 : 1)
+            .onClick((): void => { void this.saveActiveMedia(); });
+          }
+
           Row() {
             KettuIcon({ icon: 'close', iconSize: 18, tint: VIEWER_INK });
           }
@@ -944,7 +1025,7 @@ export struct LocalFilePreviewSheet {
                 Text(blk.code ?? blk.spans.map((s: MarkdownSpan): string => s.text).join(''))
                   .fontSize(blk.kind === 'heading' ? (blk.level === 1 ? 20 : 17) : 14.5)
                   .fontWeight(blk.kind === 'heading' ? 600 : FontWeight.Normal)
-                  .fontFamily(blk.kind === 'code' ? MONO_FONT_FAMILY : undefined)
+                  .fontFamily(blk.kind === 'code' ? MONO_FONT_FAMILY : '')
                   .fontColor(this.palette.ink)
                   .padding(blk.kind === 'code' ? 10 : 0)
                   .backgroundColor(blk.kind === 'code' ? this.palette.codeBlock : Color.Transparent)

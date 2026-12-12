@@ -4,6 +4,12 @@ interface UsageFilterStrings {
   today: string;
   sevenDays: string;
   thirtyDays: string;
+  shortToday: string;
+  short7d: string;
+  short30d: string;
+  short90d: string;
+  short1y: string;
+  shortAll: string;
   timeRange: string;
   filters: string;
   reset: string;
@@ -38,7 +44,9 @@ interface UsageFilterStrings {
 }
 
 const EN: UsageFilterStrings = {
-  today: 'Today', sevenDays: '7 days', thirtyDays: '30 days', timeRange: 'Time range',
+  today: 'Today', sevenDays: '7 days', thirtyDays: '30 days',
+  shortToday: 'Today', short7d: '7d', short30d: '30d', short90d: '90d', short1y: '1y', shortAll: 'All',
+  timeRange: 'Time range',
   filters: 'Filters', reset: 'Reset', close: 'Close', custom: 'Custom', start: 'Start', end: 'End',
   show: 'Show {range}', pickStart: 'Pick a start', dayCount: '{count} days',
   calendarNote: 'Days with a dot have usage. The first tap picks the start, the second the end.',
@@ -52,7 +60,9 @@ const EN: UsageFilterStrings = {
 };
 
 const ZH: UsageFilterStrings = {
-  today: '今天', sevenDays: '7 天', thirtyDays: '30 天', timeRange: '时间范围',
+  today: '今天', sevenDays: '7 天', thirtyDays: '30 天',
+  shortToday: '今天', short7d: '7天', short30d: '30天', short90d: '90天', short1y: '1年', shortAll: '全部',
+  timeRange: '时间范围',
   filters: '筛选', reset: '重置', close: '关闭', custom: '自定义', start: '开始', end: '结束',
   show: '显示 {range}', pickStart: '选择开始日期', dayCount: '{count} 天',
   calendarNote: '带圆点的日期有用量。第一次点击选择开始日期，第二次选择结束日期。',

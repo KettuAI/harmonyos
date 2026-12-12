@@ -130,6 +130,46 @@ export function mobileDeviceButtonsFor(platform: MobileDevicePlatform): MobileDe
   return ['home', 'lock', 'rotate', 'volumeDown', 'volumeUp', 'recents'];
 }
 
+export interface DeviceSetupStep {
+  id: string;
+  done: boolean;
+  hasAppleStepsLink: boolean;
+}
+
+export function isDeviceHostReady(
+  platform: MobileDevicePlatform,
+  env: MobileDeviceEnvironment | null,
+  problems: string[],
+): boolean {
+  if (platform === 'ios') {
+    return (env?.ios ?? true) && !problems.includes('xcode-missing');
+  }
+  return (env?.android ?? true) && !problems.includes('android-sdk-missing');
+}
+
+/** Builds the 7-step iOS or 2-step Android physical-device readiness checklist matching `g6-live/device-setup.html`. */
+export function buildDeviceSetupSteps(
+  platform: MobileDevicePlatform,
+  problems: string[],
+): DeviceSetupStep[] {
+  const set = new Set<string>(problems);
+  if (platform === 'ios') {
+    return [
+      { id: 'cable', done: !set.has('usb-required') && !set.has('offline'), hasAppleStepsLink: false },
+      { id: 'trust-computer', done: !set.has('not-paired'), hasAppleStepsLink: false },
+      { id: 'developer-mode', done: !set.has('developer-mode-off'), hasAppleStepsLink: false },
+      { id: 'ddi', done: !set.has('ddi-not-mounted'), hasAppleStepsLink: false },
+      { id: 'sign-runner', done: !set.has('runner-unsigned'), hasAppleStepsLink: false },
+      { id: 'trust-developer', done: !set.has('runner-untrusted'), hasAppleStepsLink: false },
+      { id: 'ui-automation', done: !set.has('ui-automation-off'), hasAppleStepsLink: true },
+    ];
+  }
+  return [
+    { id: 'cable', done: !set.has('usb-required') && !set.has('offline'), hasAppleStepsLink: false },
+    { id: 'usb-debugging', done: !set.has('usb-debugging-unauthorized'), hasAppleStepsLink: false },
+  ];
+}
+
 export function clampNormalizedCoord(v: number): number {
   if (!Number.isFinite(v)) return 0;
   return Math.max(0, Math.min(1, v));

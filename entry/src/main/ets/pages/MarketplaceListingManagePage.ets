@@ -3,6 +3,7 @@
 // visibility picker (Public / Only you / Unlisted), metadata editor, versions list
 // with file inspection and withdraw, publish new version, and delete confirmation.
 
+import { pasteboard } from '@kit.BasicServicesKit';
 import {
   buildFixListingPrompt,
   formatItemKindFull,
@@ -31,6 +32,15 @@ import { DARK_PALETTE, ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+
+function copyListingLink(text: string): void {
+  try {
+    const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
+    pasteboard.getSystemPasteboard().setDataSync(data);
+  } catch {
+    // Best-effort clipboard copy.
+  }
+}
 
 @Component
 export struct MarketplaceListingManagePage {
@@ -429,6 +439,39 @@ export struct MarketplaceListingManagePage {
     });
   }
 
+  private listingShareUrl(): string {
+    const slug = this.listing.slug.trim();
+    if (slug.length > 0) {
+      return `https://kettu.sh/marketplace/${slug}`;
+    }
+    return `https://kettu.sh/marketplace/${this.listing.id}`;
+  }
+
+  @Builder
+  private OverflowMenu() {
+    Menu() {
+      MenuItem({ content: this.ms().manageEditDetails })
+        .onClick((): void => {
+          this.editSheetOpen = true;
+        });
+      MenuItem({ content: this.ms().itemCopyLink })
+        .onClick((): void => {
+          copyListingLink(this.listingShareUrl());
+          this.store.showToast(this.ms().actionCopied);
+        });
+      if (this.listingVisibility !== 'unlisted') {
+        MenuItem({ content: this.ms().manageUnlistAction })
+          .onClick((): void => {
+            void this.updateVisibility('unlisted');
+          });
+      }
+      MenuItem({ content: this.ms().manageDeleteListing })
+        .onClick((): void => {
+          this.deleteConfirmOpen = true;
+        });
+    }
+  }
+
   build() {
     Column({ space: 0 }) {
       Row({ space: 10 }) {
@@ -449,14 +492,12 @@ export struct MarketplaceListingManagePage {
           .maxLines(1);
 
         Button({ type: ButtonType.Circle }) {
-          KettuIcon({ icon: 'edit', iconSize: 17, tint: this.palette.ink });
+          KettuIcon({ icon: 'more', iconSize: 18, tint: this.palette.ink });
         }
         .width(40)
         .height(40)
         .backgroundColor(this.palette.card)
-        .onClick((): void => {
-          this.editSheetOpen = true;
-        });
+        .bindMenu(this.OverflowMenu);
       }
       .width('100%')
       .height(56)

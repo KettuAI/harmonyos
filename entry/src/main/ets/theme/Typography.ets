@@ -43,6 +43,38 @@ export function systemScaleStepIndex(scale: number = systemFontScale): number {
 export const SERIF_FONT_FAMILY: string = 'Source Serif 4';
 export const MONO_FONT_FAMILY: string = 'JetBrains Mono';
 
+export type ReadingFontChoice = 'system' | 'serif' | 'mono';
+
+export const KETTU_READING_FONT_KEY: string = 'kettu.readingFont';
+
+let currentReadingFont: ReadingFontChoice = 'system';
+
+export function normalizeReadingFontChoice(raw: string): ReadingFontChoice {
+  if (raw === 'serif') return 'serif';
+  if (raw === 'mono') return 'mono';
+  return 'system';
+}
+
+export function setActiveReadingFont(choice: ReadingFontChoice): void {
+  currentReadingFont = choice;
+  try {
+    AppStorage.setOrCreate(KETTU_READING_FONT_KEY, choice);
+  } catch {
+    // Ignore when called outside UI ability context (e.g. unit tests).
+  }
+}
+
+export function activeReadingFont(): ReadingFontChoice {
+  return currentReadingFont;
+}
+
+export function readingFontFamily(choice?: ReadingFontChoice): string {
+  const effective = choice !== undefined ? choice : currentReadingFont;
+  if (effective === 'serif') return SERIF_FONT_FAMILY;
+  if (effective === 'mono') return MONO_FONT_FAMILY;
+  return '';
+}
+
 export interface KettuTextStyle {
   size: number;
   lineHeight: number;

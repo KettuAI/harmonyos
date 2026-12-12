@@ -12,6 +12,7 @@ import { botV2Strings } from '../theme/BotV2Strings';
 import { scaledFont } from '../theme/Typography';
 import { BotSourceBadge } from './BotBadges';
 import { KettuIcon } from './KettuIcon';
+import { TurnDots } from './TurnDots';
 
 @Component
 export struct BotNeedsApprovalCard {
@@ -536,6 +537,8 @@ export struct BotLiveWorkStrip {
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
+  @Prop reduceMotion: boolean = false;
+  @Prop activeCount: number = 0;
   onTap: () => void = () => {};
 
   private label(): string {
@@ -547,11 +550,12 @@ export struct BotLiveWorkStrip {
 
   build() {
     Row({ space: 7 }) {
-      Column()
-        .width(6.5)
-        .height(6.5)
-        .borderRadius(3.5)
-        .backgroundColor(this.palette.attDot);
+      TurnDots({
+        phase: 'chase',
+        color: this.palette.attDot,
+        dotGridSize: 11,
+        reduceMotion: this.reduceMotion,
+      });
       Text(this.label())
         .fontSize(scaledFont(12.5, this.textSizeIndex))
         .fontWeight(FontWeight.Medium)
@@ -559,6 +563,15 @@ export struct BotLiveWorkStrip {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1);
+      if (this.activeCount > 1) {
+        Text(`+${this.activeCount - 1}`)
+          .fontSize(scaledFont(11, this.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.att)
+          .padding({ left: 5, right: 5, top: 1, bottom: 1 })
+          .backgroundColor(this.palette.card)
+          .borderRadius(999);
+      }
       Row({ space: 2 }) {
         Text(botStrings(this.lang).view)
           .fontSize(scaledFont(12.5, this.textSizeIndex))

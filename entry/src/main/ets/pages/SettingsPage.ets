@@ -5,30 +5,68 @@
 import { common } from '@kit.AbilityKit';
 import { display, PathShape } from '@kit.ArkUI';
 import { deviceInfo, pasteboard } from '@kit.BasicServicesKit';
-import type { HostSummary } from '@kettu/kit';
-import { parseMarkdown } from '@kettu/kit';
+import type { HostSummary, InstalledTheme } from '@kettu/kit';
+import { KETTU_THEME_BUILTIN_ID, parseMarkdown } from '@kettu/kit';
 import type { AppStore, LanguagePreference, ThemePreference } from '../state/AppStore';
 import { ACCOUNT_STATE_KEY, accountMessage, accountSession, confirmAccountSignOut, openAccountDevices,
   refreshAccount, signInAccount } from '../state/AccountState';
+import {
+  APPEARANCE_KEY_APP_ICON,
+  APPEARANCE_KEY_READING_FONT,
+  loadStoredStringPref,
+  writeAppearancePref,
+} from '../state/AppearancePrefs';
 import { getAppVersionCode, getAppVersionName } from '../state/AppVersion';
 import {
   accountDisplayName, accountHasDistinctName, AccountLimitSummary, AccountViewState,
   computeAccountLimits, initialAccountState,
 } from '@kettu/kit';
 import { AccountAvatar, AccountLimitBar, AccountPill } from '../components/AccountParts';
+import { HostIcon } from '../components/HostIcon';
 import { AccountPage } from './AccountPage';
+import { HostNotificationsSettingsPage } from './HostNotificationsSettingsPage';
+import { HostReportPage } from './HostReportPage';
+import { ThemeLibraryPage } from './ThemeLibraryPage';
 import { artifactCacheRoot, deviceCache, folderSize, linkIconCacheRoot, removeFolder } from '../state/DeviceCacheStore';
 import { formatBytes } from '../state/DeviceCache';
 import { relayRegions, RELAY_REGION_STATE_KEY, RelayRegionSnapshot, emptyRelaySnapshot } from '../state/RelayRegionStore';
 import { SECURITY_LOCK_STATE_KEY, SecurityLockSnapshot, emptySecuritySnapshot } from '../state/SecurityLockStore';
+import {
+  THEME_REVISION_KEY,
+  THEME_SELECTED_ID_KEY,
+  THEME_SELECTED_NAME_KEY,
+  themeStore,
+} from '../state/ThemeStore';
 import { ConnectionSettings } from './ConnectionSettings';
 import { SecuritySettings } from './SecuritySettings';
 import { BOTTOM_INSET_KEY, SYSTEM_FONT_SCALE_KEY } from '../entryability/EntryAbility';
-import type { ThemePalette } from '../theme/Palette';
+import type { ThemePalette, ThemePreviewColors } from '../theme/Palette';
+import {
+  kettuThemePreview,
+  resolveInstalledThemePreview,
+  resolvePalette,
+} from '../theme/Palette';
+import {
+  APP_ICON_CATALOG,
+  AppIconOption,
+  HELP_FAQ_ITEMS,
+  HelpFaqItem,
+  providersThemesStrings,
+} from '../theme/ProvidersThemesStrings';
 import { PageTitleBar } from '../components/PageTitleBar';
 import type { KettuStrings } from '../theme/Strings';
 import { textSizeStepName } from '../theme/Strings';
-import { KettuType, MONO_FONT_FAMILY, scaledFont, systemScaleStepIndex, TEXT_SCALE_STEPS } from '../theme/Typography';
+import {
+  KettuType,
+  MONO_FONT_FAMILY,
+  normalizeReadingFontChoice,
+  ReadingFontChoice,
+  readingFontFamily,
+  scaledFont,
+  setActiveReadingFont,
+  systemScaleStepIndex,
+  TEXT_SCALE_STEPS,
+} from '../theme/Typography';
 import { KettuButton } from '../components/KettuControls';
 import { KettuIcon } from '../components/KettuIcon';
 import { MarkdownText } from '../components/MarkdownText';
@@ -37,7 +75,12 @@ import { showAppToast } from '../components/ToastOverlay';
 import type { PlanLimitDisplayMode } from '../state/UsageLimitsModel';
 
 export type YouSubPage =
-  'none' | 'account' | 'appearance' | 'language' | 'about' | 'storage' | 'help' | 'connection' | 'security' | 'input' | 'whatsNew';
+  'none' | 'account' | 'appearance' | 'language' | 'about' | 'storage' | 'help' | 'connection' | 'security' | 'input' | 'whatsNew'
+  | 'notifications' | 'themeLibrary' | 'appIcon' | 'report';
+
+type AppIconGroup = 'classic' | 'origami';
+const READING_FONT_CHOICES: ReadingFontChoice[] = ['system', 'serif', 'mono'];
+const APP_ICON_GROUPS: AppIconGroup[] = ['classic', 'origami'];
 
 interface ReleaseNoteEntry {
   version: string;
@@ -47,6 +90,20 @@ interface ReleaseNoteEntry {
 }
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
+  {
+    version: '0.1.15',
+    date: '2026-12',
+    itemsEn: [
+      'Aligned Home, block-based New Session, Visual Decision comparison, 13-tile Session Workbench, Swarm, monospace File Editor, Bots A·V profile & single-page settings, and 6-range Usage dashboard with Desktop, iOS, and Android.',
+      'Fixed the floating bottom navigation dock height and RequestBar scroll clearance (#121), added system notification setup and workspace controls (#64), and shipped dynamic Themes, Model Providers, Managed SSH, and Cloud Sync management.',
+      'Added adaptive wide/foldable split layout with localized navigation rail, slide-over sidebar drawer, and floating Workbench card.',
+    ],
+    itemsZh: [
+      '全面对齐桌面端、iOS 与 Android 完整高保真体验：首页与分块式新建会话、可视化方案对比、13 磁贴工作台、Swarm、等宽文件编辑器、Bot 资料与单页 8 分区设置及 6 档单行用量仪表盘。',
+      '修复悬浮底栏高度与 RequestBar 遮挡（#121），补齐系统通知引导与工作区管理（#64），新增动态主题库、模型供应商、托管 SSH 与云同步管理。',
+      '新增折叠屏/平板自适应分栏布局，支持中文导航轨、侧滑会话抽屉、零双首页空态与悬浮工作台卡片。',
+    ],
+  },
   {
     version: '0.1.14',
     date: '2026-12',
@@ -224,6 +281,9 @@ export struct SettingsPage {
   @StorageLink(SYSTEM_FONT_SCALE_KEY) systemFontScale: number = 1;
   @StorageLink(RELAY_REGION_STATE_KEY) relaySnapshot: RelayRegionSnapshot = emptyRelaySnapshot();
   @StorageLink(SECURITY_LOCK_STATE_KEY) security: SecurityLockSnapshot = emptySecuritySnapshot();
+  @StorageLink(THEME_REVISION_KEY) themeRev: number = 0;
+  @StorageLink(THEME_SELECTED_ID_KEY) selectedThemeId: string = KETTU_THEME_BUILTIN_ID;
+  @StorageLink(THEME_SELECTED_NAME_KEY) selectedThemeName: string = 'Kettu';
   @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop palette: ThemePalette;
@@ -250,12 +310,51 @@ export struct SettingsPage {
   @State refreshingConnection: boolean = false;
   // Measured vp width of a color mode preview, for the System one's diagonal clip path.
   @State previewWidth: number = 0;
+  @State installedThemes: InstalledTheme[] = [];
+  @State readingFont: ReadingFontChoice = 'system';
+  @State selectedAppIconId: string = 'classic-light';
+  @State notifHostId: string = '';
+  @State expandedFaqId: string = 'offline';
+  @State diagCopied: boolean = false;
 
   aboutToAppear(): void {
+    themeStore.initialize();
+    this.installedThemes = themeStore.installed.slice();
+    this.readingFont = normalizeReadingFontChoice(loadStoredStringPref(APPEARANCE_KEY_READING_FONT, 'system'));
+    this.selectedAppIconId = loadStoredStringPref(APPEARANCE_KEY_APP_ICON, 'classic-light') || 'classic-light';
+    void themeStore.refresh(this.store).then((): void => {
+      this.installedThemes = themeStore.installed.slice();
+    }).catch((): void => {});
     void refreshAccount(this.isZh() ? 'zh-CN' : 'en');
     this.measureStorage();
     this.sliderPos = this.store.textSizeFollowsSystem ?
       systemScaleStepIndex(this.systemFontScale) : this.store.textSizeIndex;
+  }
+
+  private livePalette(): ThemePalette {
+    if (this.themeRev >= 0) {
+      return resolvePalette(this.isDark);
+    }
+    return this.palette;
+  }
+
+  private selectedIconOption(): AppIconOption {
+    for (let i = 0; i < APP_ICON_CATALOG.length; i++) {
+      if (APP_ICON_CATALOG[i].id === this.selectedAppIconId) return APP_ICON_CATALOG[i];
+    }
+    return APP_ICON_CATALOG[0];
+  }
+
+  private selectReadingFont(choice: ReadingFontChoice): void {
+    this.readingFont = choice;
+    setActiveReadingFont(choice);
+    writeAppearancePref(APPEARANCE_KEY_READING_FONT, choice);
+  }
+
+  private selectAppIcon(icon: AppIconOption): void {
+    this.selectedAppIconId = icon.id;
+    writeAppearancePref(APPEARANCE_KEY_APP_ICON, icon.id);
+    this.toast(this.isZh() ? icon.nameZh : icon.nameEn);
   }
 
   private isZh(): boolean {
@@ -292,6 +391,18 @@ export struct SettingsPage {
     }
     if (this.subPage === 'whatsNew') {
       return this.strings.youWhatsNew;
+    }
+    if (this.subPage === 'notifications') {
+      return providersThemesStrings(this.strings.language).youNotificationsTitle;
+    }
+    if (this.subPage === 'themeLibrary') {
+      return providersThemesStrings(this.strings.language).themeLibraryTitle;
+    }
+    if (this.subPage === 'appIcon') {
+      return providersThemesStrings(this.strings.language).appIconTitle;
+    }
+    if (this.subPage === 'report') {
+      return providersThemesStrings(this.strings.language).reportProblemRow;
     }
     return this.strings.youTitle;
   }
@@ -382,6 +493,7 @@ export struct SettingsPage {
     lines.push(`OS: ${deviceInfo.osFullName} (API ${deviceInfo.sdkApiVersion})`);
     lines.push(`ABI: ${this.abi()}`);
     lines.push(`Language: ${this.store.languagePreference} | Appearance: ${this.appearanceKey()}`);
+    lines.push(`Theme: ${this.selectedThemeName} (${this.selectedThemeId}) | Reading font: ${this.readingFont}`);
     lines.push(`Local mode: ${this.account.status !== 'signedIn'} | Relay enabled: ${this.relaySnapshot.relayOn}`);
     lines.push(`Signed in: ${this.account.status === 'signedIn'}`);
     lines.push(`Paired computers: ${this.store.hosts.length}`);
@@ -393,7 +505,9 @@ export struct SettingsPage {
       const board = pasteboard.getSystemPasteboard();
       const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, this.diagnosticsSummary());
       board.setData(data).then(() => {
+        this.diagCopied = true;
         this.toast(this.strings.actionCopied);
+        setTimeout(() => { this.diagCopied = false; }, 1600);
       }).catch(() => {});
     } catch (e) {
       // Clipboard unavailable; nothing to copy.
@@ -402,6 +516,14 @@ export struct SettingsPage {
 
   // Back from a sub page first, then out of the screen. Index does the same for the system back.
   private handleBack(): void {
+    if (this.notifHostId.length > 0) {
+      this.notifHostId = '';
+      return;
+    }
+    if (this.subPage === 'themeLibrary' || this.subPage === 'appIcon') {
+      this.subPage = 'appearance';
+      return;
+    }
     if (this.subPage !== 'none') {
       this.subPage = 'none';
     } else {
@@ -410,17 +532,51 @@ export struct SettingsPage {
   }
 
   build() {
+    if (this.subPage === 'themeLibrary') {
+      ThemeLibraryPage({
+        store: this.store,
+        palette: this.livePalette(),
+        lang: this.strings.language,
+        isDark: this.isDark,
+        textScaleIndex: this.store.textSizeIndex,
+        onBack: (): void => {
+          this.installedThemes = themeStore.installed.slice();
+          this.subPage = 'appearance';
+        },
+        onThemeChanged: (): void => {
+          this.installedThemes = themeStore.installed.slice();
+        },
+      });
+    } else if (this.subPage === 'report') {
+      HostReportPage({
+        store: this.store,
+        hostId: '',
+        palette: this.livePalette(),
+        isDark: this.isDark,
+        strings: this.strings,
+        onBack: (): void => { this.subPage = 'none'; },
+      });
+    } else if (this.subPage === 'notifications' && this.notifHostId.length > 0) {
+      HostNotificationsSettingsPage({
+        store: this.store,
+        hostId: this.notifHostId,
+        palette: this.livePalette(),
+        isDark: this.isDark,
+        strings: this.strings,
+        onBack: (): void => { this.notifHostId = ''; },
+      });
+    } else {
     Stack() {
       Column() {
         PageTitleBar({
           title: this.title(), backLabel: this.strings.back,
-          palette: this.palette, isDark: this.isDark, textStep: this.store.textSizeIndex,
+          palette: this.livePalette(), isDark: this.isDark, textStep: this.store.textSizeIndex,
           onBack: () => this.handleBack(),
         });
         if (this.subPage === 'account') {
           AccountPage({
             store: this.store,
-            palette: this.palette,
+            palette: this.livePalette(),
             isDark: this.isDark,
             strings: this.strings,
             onDismiss: (): void => {
@@ -471,6 +627,10 @@ export struct SettingsPage {
                 this.InputContent();
               } else if (this.subPage === 'whatsNew') {
                 this.WhatsNewContent();
+              } else if (this.subPage === 'notifications') {
+                this.NotificationsContent();
+              } else if (this.subPage === 'appIcon') {
+                this.AppIconCatalogContent();
               } else {
                 this.YouContent();
               }
@@ -497,7 +657,8 @@ export struct SettingsPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(this.palette.desk);
+    .backgroundColor(this.livePalette().desk);
+    }
   }
 
   @Builder
@@ -580,6 +741,10 @@ export struct SettingsPage {
             this.subPage = 'help';
           });
           this.RowDivider();
+          this.ItemRow('bug', providersThemesStrings(this.strings.language).reportProblemRow, '', () => {
+            this.subPage = 'report';
+          });
+          this.RowDivider();
           this.ItemRow('sparkles', this.strings.youWhatsNew, getAppVersionName(), () => {
             this.subPage = 'whatsNew';
           });
@@ -627,16 +792,16 @@ export struct SettingsPage {
     ForEach(this.store.hosts, (host: HostSummary) => {
       Row({ space: 12 }) {
         Stack() {
-          KettuIcon({
-            icon: 'computer',
+          HostIcon({
+            platform: host.platform,
             iconSize: 20,
-            tint: host.connection === 'offline' ? this.palette.ink3 : this.palette.ink,
+            tint: host.connection === 'offline' ? this.livePalette().ink3 : this.livePalette().ink,
           });
         }
         .width(24);
         Text(host.name)
           .fontSize(scaledFont(16, this.store.textSizeIndex))
-          .fontColor(this.palette.ink)
+          .fontColor(this.livePalette().ink)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1);
@@ -644,13 +809,13 @@ export struct SettingsPage {
           .width(7)
           .height(7)
           .borderRadius(7 / 2)
-          .backgroundColor(host.connection === 'offline' ? this.palette.faint : this.palette.online);
+          .backgroundColor(host.connection === 'offline' ? this.livePalette().faint : this.livePalette().online);
         Text(host.connection === 'offline' ? this.strings.connectionOffline
-          : host.connection === 'relay' ? this.strings.youRelay : this.strings.connectionDirect)
+          : host.connection === 'relay' ? this.strings.youRelay : providersThemesStrings(this.strings.language).localNetworkLabel)
           .fontSize(scaledFont(KettuType.facts.size, this.store.textSizeIndex))
-          .fontColor(this.palette.ink2)
+          .fontColor(this.livePalette().ink2)
           .maxLines(1);
-        KettuIcon({ icon: 'chevron-right', iconSize: 16, tint: this.palette.faint });
+        KettuIcon({ icon: 'chevron-right', iconSize: 16, tint: this.livePalette().faint });
       }
       .width('100%')
       .padding({ left: 14, right: 14, top: 13, bottom: 13 })
@@ -692,9 +857,10 @@ export struct SettingsPage {
       this.editingDeviceName = true;
     });
     this.RowDivider();
-    this.ItemRow('bell', this.strings.youNotifications, this.strings.youOff, () => {
-      this.comingSoon();
-    });
+    this.ItemRow('bell', this.strings.youNotifications,
+      this.store.hosts.length > 0 ? `${this.store.hosts.length}` : '', () => {
+        this.subPage = 'notifications';
+      });
     this.RowDivider();
     this.ItemRow('appearance', this.strings.settingsAppearance, this.themeLabel(this.store.themePreference), () => {
       this.subPage = 'appearance';
@@ -951,7 +1117,50 @@ export struct SettingsPage {
 
   @Builder
   private HelpContent() {
+    // 5-item collapsible FAQ
     Column() {
+      this.GroupHeader(providersThemesStrings(this.strings.language).helpFaqSection);
+      Column() {
+        ForEach(HELP_FAQ_ITEMS, (faq: HelpFaqItem, idx: number) => {
+          if (idx > 0) {
+            this.RowDivider(14);
+          }
+          Column({ space: 6 }) {
+            Row({ space: 10 }) {
+              Text(this.isZh() ? faq.questionZh : faq.questionEn)
+                .fontSize(scaledFont(15, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.livePalette().ink)
+                .layoutWeight(1);
+              KettuIcon({
+                icon: this.expandedFaqId === faq.id ? 'chevron-up' : 'chevron-down',
+                iconSize: 14,
+                tint: this.livePalette().ink3,
+              });
+            }
+            .width('100%')
+            .onClick((): void => {
+              this.expandedFaqId = this.expandedFaqId === faq.id ? '' : faq.id;
+            });
+
+            if (this.expandedFaqId === faq.id) {
+              Text(this.isZh() ? faq.answerZh : faq.answerEn)
+                .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                .lineHeight(scaledFont(20, this.store.textSizeIndex))
+                .fontColor(this.livePalette().ink2)
+                .width('100%');
+            }
+          }
+          .width('100%')
+          .padding({ left: 14, right: 14, top: 12, bottom: 12 });
+        }, (faq: HelpFaqItem): string => faq.id);
+      }
+      .groupCard();
+    }
+    .width('100%');
+
+    Column() {
+      this.GroupHeader(providersThemesStrings(this.strings.language).helpDocsSection);
       Column() {
         this.CardRow('doc', this.strings.helpDocs, '', 'kettu.sh', 'external', () => {
           this.openExternal(KETTU_DOCS_URL);
@@ -966,19 +1175,19 @@ export struct SettingsPage {
     .width('100%');
 
     Column() {
+      this.GroupHeader(providersThemesStrings(this.strings.language).helpSupportSection);
       Column() {
         this.CardRow('bug', this.strings.youReport, '', '', 'chevron', () => {
-          this.openExternal(KETTU_GITHUB_ISSUES_URL);
+          this.subPage = 'report';
         });
         this.RowDivider();
         this.StarRow();
       }
       .groupCard();
-      // iOS centers this note under the group; left-aligned to match the screenshot.
       Text(this.strings.helpReportNote)
         .fontSize(scaledFont(12, this.store.textSizeIndex))
         .lineHeight(scaledFont(17, this.store.textSizeIndex))
-        .fontColor(this.palette.faint)
+        .fontColor(this.livePalette().faint)
         .padding({ left: 12, right: 12, top: 8 })
         .width('100%');
     }
@@ -1122,9 +1331,9 @@ export struct SettingsPage {
           .backgroundColor(this.palette.codeBlock)
           .border({ width: 0.5, color: this.palette.line });
         KettuButton({
-          text: this.strings.aboutCopyDiagnostics,
-          icon: 'copy',
-          palette: this.palette,
+          text: this.diagCopied ? providersThemesStrings(this.strings.language).copied : this.strings.aboutCopyDiagnostics,
+          icon: this.diagCopied ? 'check' : 'copy',
+          palette: this.livePalette(),
           textSizeIndex: this.store.textSizeIndex,
           onTap: () => {
             this.copyDiagnostics();
@@ -1558,7 +1767,135 @@ export struct SettingsPage {
   // ============================================================================
 
   @Builder
+  private ThemeTileSwatch(light: ThemePreviewColors, dark: ThemePreviewColors, active: boolean) {
+    Stack({ alignContent: Alignment.TopEnd }) {
+      Row() {
+        Column().width('50%').height('100%').backgroundColor(light.app)
+        Column().width('50%').height('100%').backgroundColor(dark.app)
+      }
+      .width('100%')
+      .height(52)
+      .borderRadius(12)
+      .clip(true)
+
+      Row({ space: 6 }) {
+        Column().width(14).height(14).borderRadius(7).backgroundColor(light.accent)
+        Column().width(14).height(14).borderRadius(7).backgroundColor(dark.fox)
+      }
+      .width('100%')
+      .height(52)
+      .justifyContent(FlexAlign.Center)
+      .alignItems(VerticalAlign.Center)
+
+      if (active) {
+        Stack() {
+          KettuIcon({ icon: 'check', iconSize: 10, tint: '#FFFFFF' });
+        }
+        .width(18)
+        .height(18)
+        .borderRadius(9)
+        .backgroundColor(this.livePalette().control)
+        .margin({ top: 5, right: 5 });
+      }
+    }
+    .width('100%')
+    .height(52)
+    .borderRadius(12)
+    .border({ width: active ? 2 : 0.5, color: active ? this.livePalette().control : this.livePalette().line });
+  }
+
+  @Builder
   private AppearanceContent() {
+    // 1. Dynamic Theme Grid (built-in Kettu + installed host themes + More themes library)
+    Column() {
+      Row() {
+        Text(providersThemesStrings(this.strings.language).themesSectionTitle)
+          .fontSize(scaledFont(KettuType.section.size + 0.5, this.store.textSizeIndex))
+          .fontColor(this.livePalette().ink3)
+          .layoutWeight(1);
+        if (this.selectedThemeId !== KETTU_THEME_BUILTIN_ID) {
+          Text(providersThemesStrings(this.strings.language).themeResetDefault)
+            .fontSize(scaledFont(KettuType.section.size, this.store.textSizeIndex))
+            .fontColor(this.livePalette().control)
+            .onClick((): void => {
+              themeStore.resetToDefault();
+              this.toast(providersThemesStrings(this.strings.language).themeResetDone);
+            });
+        }
+      }
+      .width('100%')
+      .padding({ left: 6, right: 6, bottom: 7 });
+
+      Column({ space: 10 }) {
+        Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
+          // Built-in Kettu tile
+          Column({ space: 6 }) {
+            this.ThemeTileSwatch(kettuThemePreview(false), kettuThemePreview(true),
+              this.selectedThemeId === KETTU_THEME_BUILTIN_ID);
+            Text(providersThemesStrings(this.strings.language).themeBuiltinName)
+              .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+              .fontWeight(this.selectedThemeId === KETTU_THEME_BUILTIN_ID ? 600 : FontWeight.Normal)
+              .fontColor(this.livePalette().ink)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
+          }
+          .width('31%')
+          .margin({ right: '3%', bottom: 10 })
+          .onClick((): void => { themeStore.resetToDefault(); });
+
+          // Installed themes from connected computer
+          ForEach(this.installedThemes, (inst: InstalledTheme) => {
+            Column({ space: 6 }) {
+              this.ThemeTileSwatch(
+                resolveInstalledThemePreview(inst, false),
+                resolveInstalledThemePreview(inst, true),
+                this.selectedThemeId === inst.id,
+              );
+              Text(inst.name)
+                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                .fontWeight(this.selectedThemeId === inst.id ? 600 : FontWeight.Normal)
+                .fontColor(this.livePalette().ink)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis });
+            }
+            .width('31%')
+            .margin({ right: '3%', bottom: 10 })
+            .onClick((): void => { themeStore.selectTheme(inst.id); });
+          }, (inst: InstalledTheme): string => inst.id);
+
+          // + More themes tile -> opens ThemeLibraryPage
+          Column({ space: 6 }) {
+            Column() {
+              KettuIcon({ icon: 'plus', iconSize: 20, tint: this.livePalette().control });
+            }
+            .width('100%')
+            .height(52)
+            .justifyContent(FlexAlign.Center)
+            .alignItems(HorizontalAlign.Center)
+            .borderRadius(12)
+            .backgroundColor(this.livePalette().primaryBg)
+            .border({ width: 0.75, style: BorderStyle.Dashed, color: this.livePalette().control });
+
+            Text(providersThemesStrings(this.strings.language).themeMoreButton)
+              .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.livePalette().control)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
+          }
+          .width('31%')
+          .margin({ bottom: 10 })
+          .onClick((): void => { this.subPage = 'themeLibrary'; });
+        }
+        .width('100%');
+      }
+      .width('100%')
+      .padding({ left: 12, right: 12, top: 12, bottom: 4 })
+      .groupCard();
+    }
+    .width('100%');
+
+    // 2. Color mode sketches (theme-aware!)
     Column() {
       this.GroupHeader(this.strings.youColorMode);
       Column() {
@@ -1571,6 +1908,44 @@ export struct SettingsPage {
         .padding({ left: 14, right: 14, top: 14, bottom: 12 });
       }
       .groupCard();
+    }
+    .width('100%');
+
+    // 3. Reading font preference
+    Column() {
+      this.GroupHeader(providersThemesStrings(this.strings.language).readingFontSection);
+      Column({ space: 10 }) {
+        Row({ space: 8 }) {
+          ForEach(READING_FONT_CHOICES, (choice: ReadingFontChoice) => {
+            Button(choice === 'system'
+              ? providersThemesStrings(this.strings.language).readingFontSystem
+              : choice === 'serif'
+                ? providersThemesStrings(this.strings.language).readingFontSerif
+                : providersThemesStrings(this.strings.language).readingFontMono)
+              .layoutWeight(1)
+              .height(36)
+              .borderRadius(10)
+              .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+              .fontFamily(readingFontFamily(choice))
+              .fontColor(this.readingFont === choice ? '#FFFFFF' : this.livePalette().ink)
+              .backgroundColor(this.readingFont === choice ? this.livePalette().control : this.livePalette().subtle)
+              .onClick((): void => this.selectReadingFont(choice));
+          }, (choice: ReadingFontChoice): string => choice);
+        }
+        .width('100%');
+
+        Text(this.strings.textSizeSampleReply)
+          .fontSize(scaledFont(14, this.store.textSizeIndex))
+          .fontFamily(readingFontFamily(this.readingFont))
+          .fontColor(this.livePalette().ink2)
+          .width('100%')
+          .padding(10)
+          .borderRadius(10)
+          .backgroundColor(this.livePalette().subtle);
+      }
+      .padding(12)
+      .groupCard();
+      this.GroupFooter(providersThemesStrings(this.strings.language).readingFontFooter);
     }
     .width('100%');
 
@@ -1599,6 +1974,133 @@ export struct SettingsPage {
       .groupCard();
     }
     .width('100%');
+  }
+
+  // Notifications hub (per-computer notification choices + visible Unmute inside each computer)
+  @Builder
+  private NotificationsContent() {
+    Column() {
+      this.GroupHeader(providersThemesStrings(this.strings.language).youNotificationsComputersSection);
+      Column() {
+        if (this.store.hosts.length === 0) {
+          Text(this.isZh() ? '还没有已配对的电脑' : 'No paired computers yet')
+            .fontSize(scaledFont(14, this.store.textSizeIndex))
+            .fontColor(this.livePalette().ink3)
+            .padding(14)
+            .width('100%');
+        } else {
+          ForEach(this.store.hosts, (host: HostSummary, idx: number) => {
+            if (idx > 0) {
+              this.RowDivider();
+            }
+            Row({ space: 12 }) {
+              Stack() {
+                HostIcon({
+                  platform: host.platform,
+                  iconSize: 20,
+                  tint: host.connection === 'offline' ? this.livePalette().ink3 : this.livePalette().ink,
+                });
+              }
+              .width(24);
+              Text(host.name)
+                .fontSize(scaledFont(16, this.store.textSizeIndex))
+                .fontColor(this.livePalette().ink)
+                .layoutWeight(1)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis });
+              Text(host.connection === 'offline' ? this.strings.connectionOffline : this.strings.youOn)
+                .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                .fontColor(this.livePalette().ink3);
+              KettuIcon({ icon: 'chevron-right', iconSize: 16, tint: this.livePalette().faint });
+            }
+            .width('100%')
+            .padding({ left: 14, right: 14, top: 13, bottom: 13 })
+            .onClick((): void => {
+              this.notifHostId = host.id;
+            });
+          }, (host: HostSummary): string => `notif-${host.id}`);
+        }
+      }
+      .groupCard();
+    }
+    .width('100%');
+  }
+
+  // 15-icon App Icon Catalog (Classic 6 + Origami 9)
+  @Builder
+  private AppIconCatalogContent() {
+    ForEach(APP_ICON_GROUPS, (groupKey: AppIconGroup) => {
+      Column() {
+        this.GroupHeader(groupKey === 'classic'
+          ? providersThemesStrings(this.strings.language).appIconClassicSection
+          : providersThemesStrings(this.strings.language).appIconOrigamiSection);
+        Column() {
+          Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
+            ForEach(APP_ICON_CATALOG.filter((opt: AppIconOption): boolean => opt.group === groupKey),
+              (opt: AppIconOption) => {
+                Column({ space: 6 }) {
+                  Stack({ alignContent: Alignment.TopEnd }) {
+                    Stack({ alignContent: Alignment.Center }) {
+                      Column()
+                        .width(56)
+                        .height(56)
+                        .borderRadius(14)
+                        .backgroundColor(opt.bgHex)
+                        .border({
+                          width: this.selectedAppIconId === opt.id ? 2 : 0.75,
+                          color: this.selectedAppIconId === opt.id ? this.livePalette().control : this.livePalette().line,
+                        });
+                      KettuIcon({
+                        icon: opt.group === 'origami' ? 'sparkles' : 'apps',
+                        iconSize: 24,
+                        tint: opt.markHex,
+                      });
+                      Column()
+                        .width(8)
+                        .height(8)
+                        .borderRadius(4)
+                        .backgroundColor(opt.accentHex)
+                        .position({ x: 38, y: 10 });
+                    }
+                    .width(56)
+                    .height(56);
+
+                    if (this.selectedAppIconId === opt.id) {
+                      Stack() {
+                        KettuIcon({ icon: 'check', iconSize: 10, tint: '#FFFFFF' });
+                      }
+                      .width(18)
+                      .height(18)
+                      .borderRadius(9)
+                      .backgroundColor(this.livePalette().control)
+                      .margin({ top: -4, right: -4 });
+                    }
+                  }
+                  .width(56)
+                  .height(56);
+
+                  Text(this.isZh() ? opt.nameZh : opt.nameEn)
+                    .fontSize(scaledFont(12, this.store.textSizeIndex))
+                    .fontWeight(this.selectedAppIconId === opt.id ? 600 : FontWeight.Normal)
+                    .fontColor(this.livePalette().ink)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis });
+                }
+                .width('33.3%')
+                .alignItems(HorizontalAlign.Center)
+                .padding({ top: 10, bottom: 10 })
+                .onClick((): void => this.selectAppIcon(opt));
+              }, (opt: AppIconOption): string => opt.id);
+          }
+          .width('100%');
+        }
+        .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+        .groupCard();
+      }
+      .width('100%');
+    }, (groupKey: string): string => groupKey);
+
+    this.GroupFooter(providersThemesStrings(this.strings.language).appIconHarmonyNote);
   }
 
   @Builder
@@ -1901,40 +2403,49 @@ export struct SettingsPage {
     .padding({ left: 14, right: 14, top: 13, bottom: 13 });
   }
 
-  // The current icon and name. Changing it is an AppGallery feature dev builds cannot use, so the
-  // row says so instead of opening a picker (there is no bundled alternate icon to switch to).
   @Builder
   private AppIconRow() {
     Row({ space: 12 }) {
       Stack() {
-        KettuIcon({ icon: 'apps', iconSize: 20, tint: this.palette.iconInk });
+        KettuIcon({ icon: 'apps', iconSize: 20, tint: this.livePalette().iconInk });
       }
       .width(24);
       Text(this.strings.youAppIcon)
         .fontSize(scaledFont(16, this.store.textSizeIndex))
-        .fontColor(this.palette.ink)
+        .fontColor(this.livePalette().ink)
         .layoutWeight(1);
-      Image($r('app.media.startIcon'))
-        .width(22)
-        .height(22)
-        .borderRadius(6);
-      Text('Kettu')
+      Stack({ alignContent: Alignment.Center }) {
+        Column()
+          .width(22)
+          .height(22)
+          .borderRadius(6)
+          .backgroundColor(this.selectedIconOption().bgHex)
+          .border({ width: 0.5, color: this.livePalette().line });
+        KettuIcon({
+          icon: this.selectedIconOption().group === 'origami' ? 'sparkles' : 'apps',
+          iconSize: 12,
+          tint: this.selectedIconOption().markHex,
+        });
+      }
+      .width(22)
+      .height(22);
+      Text(this.isZh() ? this.selectedIconOption().nameZh : this.selectedIconOption().nameEn)
         .fontSize(scaledFont(14, this.store.textSizeIndex))
-        .fontColor(this.palette.ink2);
-      KettuIcon({ icon: 'chevron-right', iconSize: 16, tint: this.palette.faint });
+        .fontColor(this.livePalette().ink2);
+      KettuIcon({ icon: 'chevron-right', iconSize: 16, tint: this.livePalette().faint });
     }
     .width('100%')
     .padding({ left: 14, right: 14, top: 13, bottom: 13 })
     .stateStyles({
       pressed: {
-        .backgroundColor(this.palette.hover)
+        .backgroundColor(this.livePalette().hover)
       },
       normal: {
         .backgroundColor(Color.Transparent)
       },
     })
     .onClick(() => {
-      this.toast(this.strings.appIconUnsupported);
+      this.subPage = 'appIcon';
     });
   }
 
@@ -2054,7 +2565,6 @@ export struct SettingsPage {
     return `M ${w} 0 L ${w} ${h} L 0 ${h} Z`;
   }
 
-  // One small Home in light or dark: top bar, greeting, three rows and the floating dock.
   @Builder
   private PhoneSketch(dark: boolean) {
     Stack({ alignContent: Alignment.Bottom }) {
@@ -2064,18 +2574,18 @@ export struct SettingsPage {
             .width(11)
             .height(11)
             .borderRadius(6)
-            .backgroundColor(dark ? '#E0FFFFFF' : '#C7000000');
+            .backgroundColor(resolvePalette(dark).ink);
           Row()
             .width(34)
             .height(11)
             .borderRadius(6)
-            .backgroundColor(dark ? '#2A2A2D' : '#EEEEF0');
+            .backgroundColor(resolvePalette(dark).subtle);
         }
         Row()
           .width('62%')
           .height(6)
           .borderRadius(3)
-          .backgroundColor(dark ? '#DBFFFFFF' : '#C7000000')
+          .backgroundColor(resolvePalette(dark).ink)
           .margin({ top: 10 });
         ForEach([0, 1, 2], (index: number) => {
           Row({ space: 5 }) {
@@ -2083,45 +2593,44 @@ export struct SettingsPage {
               .width(10)
               .height(10)
               .borderRadius(5)
-              .backgroundColor(index === 0 ? '#F2581B' : (dark ? '#2A2A2D' : '#EEEEF0'));
+              .backgroundColor(index === 0 ? resolvePalette(dark).fox : resolvePalette(dark).subtle);
             Column({ space: 4 }) {
               Row()
                 .width('100%')
                 .height(4)
                 .borderRadius(2)
-                .backgroundColor(dark ? '#2BFFFFFF' : '#21000000');
+                .backgroundColor(resolvePalette(dark).ink3);
               Row()
                 .width('100%')
                 .height(3)
                 .borderRadius(2)
-                .backgroundColor(dark ? '#2A2A2D' : '#EEEEF0');
+                .backgroundColor(resolvePalette(dark).subtle);
             }
             .width(index === 2 ? '52%' : '86%')
             .alignItems(HorizontalAlign.Start);
           }
           .width('100%')
           .margin({ top: 8 });
-        }, (index: number) => `${index}${dark ? 'd' : 'l'}`);
+        }, (index: number) => `${index}${dark ? 'd' : 'l'}:${this.themeRev}`);
       }
       .width('100%')
       .height('100%')
       .alignItems(HorizontalAlign.Start)
       .padding({ left: 10, right: 10, top: 11, bottom: 30 })
-      .backgroundColor(dark ? '#141416' : '#FFFFFF');
+      .backgroundColor(resolvePalette(dark).app);
 
       Row({ space: 9 }) {
         Row()
           .layoutWeight(1)
           .height(15)
           .borderRadius(8)
-          .backgroundColor(dark ? '#E6343438' : '#CCFFFFFF')
-          .border({ width: 0.5, color: dark ? '#24FFFFFF' : '#1A000000' });
+          .backgroundColor(resolvePalette(dark).card)
+          .border({ width: 0.5, color: resolvePalette(dark).line });
         Column()
           .width(15)
           .height(15)
           .borderRadius(8)
-          .backgroundColor(dark ? '#E6343438' : '#CCFFFFFF')
-          .border({ width: 0.5, color: dark ? '#24FFFFFF' : '#1A000000' });
+          .backgroundColor(resolvePalette(dark).control);
       }
       .width('100%')
       .padding({ left: 10, right: 10, bottom: 9 });

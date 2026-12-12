@@ -9,7 +9,6 @@
 import {
   BOT_DEFAULT_CHAT_LEVEL,
   BOT_EXAMPLE_SPECS,
-  BOT_GRANT_LEVELS,
   botGrantDisplayName,
   botGrantId,
   defaultBotAvatar,
@@ -46,6 +45,7 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BotAddResourceSheet } from '../components/BotAddResourceSheet';
 import { BotAvatarPickerSheet } from '../components/BotAvatarPickerSheet';
 import { BotAvatarView } from '../components/BotAvatarView';
+import { BotMiniTag } from '../components/BotBadges';
 import { BotGrantLevelPill, BotSshLevelPill } from '../components/BotV2Parts';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
@@ -65,6 +65,7 @@ export struct NewBotPage {
   onBack: () => void = () => {};
   onCreated: (hostId: string, botId: string) => void = () => {};
 
+  @State step: 'pick' | 'form' = 'pick';
   @State hostId: string = '';
   @State name: string = '';
   @State handle: string = '';
@@ -95,6 +96,7 @@ export struct NewBotPage {
     }
 
     if (this.prefill !== null) {
+      this.step = 'form';
       this.name = this.prefill.name;
       this.handle = this.prefill.handle;
       this.handleEditedManually = this.prefill.handle.length > 0;
@@ -151,7 +153,6 @@ export struct NewBotPage {
     this.description = botExampleDescription(spec.id, this.lang());
     this.avatar = spec.avatar;
     this.chatLevel = spec.defaultChatLevel;
-    // 显式拷贝示例模板的可选限额（默认全为 null）
     this.limits = {
       maxConcurrent: spec.limits.maxConcurrent,
       maxDaily: spec.limits.maxDaily,
@@ -159,6 +160,19 @@ export struct NewBotPage {
       maxUnattendedRounds: spec.limits.maxUnattendedRounds,
     };
     this.roleMarkdown = botExampleRoleMarkdown(spec.id, this.lang());
+    this.step = 'form';
+  }
+
+  private startBlank(): void {
+    this.name = '';
+    this.handle = '';
+    this.handleEditedManually = false;
+    this.description = '';
+    this.avatar = defaultBotAvatar();
+    this.chatLevel = BOT_DEFAULT_CHAT_LEVEL;
+    this.limits = standardBotLimits();
+    this.roleMarkdown = '';
+    this.step = 'form';
   }
 
   private agentOpt(): AgentStartOptions | undefined {
@@ -316,15 +330,31 @@ export struct NewBotPage {
       Column({ space: 0 }) {
         // Top bar
         Row({ space: 10 }) {
-          Button() {
-            KettuIcon({ icon: 'back', iconSize: 19, tint: this.palette.ink });
+          if (this.step === 'form' && this.prefill === null) {
+            Row({ space: 4 }) {
+              KettuIcon({ icon: 'back', iconSize: 16, tint: this.palette.ink });
+              Text(botV2Strings(this.lang()).templatesBackLabel)
+                .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink);
+            }
+            .height(36)
+            .padding({ left: 10, right: 12 })
+            .backgroundColor(this.palette.card)
+            .borderRadius(18)
+            .border({ width: 0.5, color: this.palette.line })
+            .onClick((): void => { this.step = 'pick'; });
+          } else {
+            Button() {
+              KettuIcon({ icon: 'back', iconSize: 19, tint: this.palette.ink });
+            }
+            .type(ButtonType.Circle)
+            .width(38)
+            .height(38)
+            .backgroundColor(this.palette.card)
+            .border({ width: 0.5, color: this.palette.line })
+            .onClick((): void => this.onBack());
           }
-          .type(ButtonType.Circle)
-          .width(38)
-          .height(38)
-          .backgroundColor(this.palette.card)
-          .border({ width: 0.5, color: this.palette.line })
-          .onClick((): void => this.onBack());
 
           Text(botStrings(this.lang()).newBot)
             .fontSize(scaledFont(16.5, this.store.textSizeIndex))
@@ -332,22 +362,140 @@ export struct NewBotPage {
             .fontColor(this.palette.ink)
             .layoutWeight(1);
 
-          Row({ space: 4 }) {
-            KettuIcon({ icon: 'sparkles', iconSize: 14, tint: this.palette.control });
-            Text(botV2Strings(this.lang()).examplesMenuTitle)
-              .fontSize(scaledFont(13, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.control);
+          if (this.step === 'form') {
+            Button({ type: ButtonType.Normal }) {
+              Row({ space: 5 }) {
+                if (this.creating) {
+                  TurnDots({ phase: 'chase', color: this.palette.primaryInk, dotGridSize: 12, reduceMotion: this.store.reduceMotion });
+                }
+                Text(botStrings(this.lang()).createAction)
+                  .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.primaryInk);
+              }
+            }
+            .height(34)
+            .padding({ left: 14, right: 14 })
+            .backgroundColor(this.palette.primaryBg)
+            .borderRadius(999)
+            .enabled(this.canCreate())
+            .opacity(this.canCreate() ? 1 : 0.45)
+            .onClick((): void => { void this.submitCreate(); });
           }
-          .padding({ left: 10, right: 10, top: 7, bottom: 7 })
-          .backgroundColor(this.palette.controlTint)
-          .borderRadius(999)
-          .bindMenu(this.ExamplesMenu);
         }
         .width('100%')
         .padding({ left: 14, right: 14, top: Math.max(10, this.topInset + 6), bottom: 8 })
         .alignItems(VerticalAlign.Center);
 
+        if (this.step === 'pick') {
+          // Step 1: Lives on + 3 Template cards + Start blank
+          List({ space: 10 }) {
+            ListItem() {
+              Row({ space: 8 }) {
+                KettuIcon({ icon: 'computer', iconSize: 16, tint: this.palette.ink2 });
+                Text(botV2Strings(this.lang()).livesOn)
+                  .fontSize(scaledFont(14, this.store.textSizeIndex))
+                  .fontColor(this.palette.ink)
+                  .layoutWeight(1);
+                Text(this.store.hostById(this.hostId)?.name ?? this.hostId)
+                  .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                  .fontColor(this.palette.ink3);
+                KettuIcon({ icon: 'chevron-down', iconSize: 12, tint: this.palette.faint });
+              }
+              .width('100%')
+              .padding({ left: 14, right: 14, top: 13, bottom: 13 })
+              .backgroundColor(this.palette.card)
+              .borderRadius(15)
+              .border({ width: 0.5, color: this.palette.line })
+              .bindMenu(this.HostMenu);
+            }
+
+            ListItem() {
+              Text(botStrings(this.lang()).startFromTemplate)
+                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink3)
+                .padding({ left: 4, top: 4 });
+            }
+
+            ForEach(BOT_EXAMPLE_SPECS, (spec: BotExampleSpec) => {
+              ListItem() {
+                Row({ space: 12 }) {
+                  BotAvatarView({
+                    avatar: spec.avatar,
+                    avatarSize: 44,
+                    fallbackName: botExampleTitle(spec.id, this.lang()),
+                    palette: this.palette,
+                    isDark: this.isDark,
+                    quiet: true,
+                    reduceMotion: this.store.reduceMotion,
+                  });
+                  Column({ space: 4 }) {
+                    Text(botExampleTitle(spec.id, this.lang()))
+                      .fontSize(scaledFont(15, this.store.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.ink);
+                    Text(botExampleDescription(spec.id, this.lang()))
+                      .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                      .fontColor(this.palette.ink3)
+                      .maxLines(2)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis });
+                    Row({ space: 6 }) {
+                      BotMiniTag({
+                        text: grantLevelShort(spec.defaultChatLevel, this.lang()),
+                        palette: this.palette,
+                        textSizeIndex: this.store.textSizeIndex,
+                      });
+                      BotMiniTag({
+                        text: `@${spec.defaultHandle}`,
+                        palette: this.palette,
+                        textSizeIndex: this.store.textSizeIndex,
+                      });
+                    }
+                    .margin({ top: 2 });
+                  }
+                  .layoutWeight(1)
+                  .alignItems(HorizontalAlign.Start);
+
+                  KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint });
+                }
+                .width('100%')
+                .padding(14)
+                .backgroundColor(this.palette.card)
+                .borderRadius(15)
+                .border({ width: 0.5, color: this.palette.line })
+                .alignItems(VerticalAlign.Center)
+                .onClick((): void => this.applyExample(spec));
+              }
+            }, (spec: BotExampleSpec): string => `tpl-${spec.id}`);
+
+            ListItem() {
+              Button({ type: ButtonType.Normal }) {
+                Row({ space: 6 }) {
+                  KettuIcon({ icon: 'plus', iconSize: 15, tint: this.palette.ink });
+                  Text(botV2Strings(this.lang()).startBlankAction)
+                    .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.ink);
+                }
+              }
+              .width('100%')
+              .height(46)
+              .backgroundColor(this.palette.card)
+              .borderRadius(14)
+              .border({ width: 0.5, color: this.palette.line })
+              .margin({ top: 4 })
+              .onClick((): void => this.startBlank());
+            }
+
+            ListItem() { Column().height(28 + this.bottomInset); }
+          }
+          .layoutWeight(1)
+          .width('100%')
+          .padding({ left: 14, right: 14 })
+          .scrollBar(BarState.Off)
+          .edgeEffect(EdgeEffect.Spring);
+        } else {
         List({ space: 10 }) {
           // Identity card
           ListItem() {
@@ -503,41 +651,6 @@ export struct NewBotPage {
             .border({ width: 0.5, color: this.palette.line });
           }
 
-          // Default chat level
-          ListItem() {
-            Column({ space: 8 }) {
-              Text(botV2Strings(this.lang()).defaultChatLevel)
-                .fontSize(scaledFont(14, this.store.textSizeIndex))
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.ink)
-                .width('100%');
-              Row({ space: 6 }) {
-                ForEach(BOT_GRANT_LEVELS, (lvl: BotGrantLevel) => {
-                  Text(grantLevelShort(lvl, this.lang()))
-                    .layoutWeight(1)
-                    .textAlign(TextAlign.Center)
-                    .fontSize(scaledFont(12, this.store.textSizeIndex))
-                    .fontWeight(this.chatLevel === lvl ? FontWeight.Medium : FontWeight.Normal)
-                    .fontColor(this.chatLevel === lvl
-                      ? (lvl === 'full' ? this.palette.dangerStrong : this.palette.primaryInk)
-                      : this.palette.ink2)
-                    .padding({ top: 7, bottom: 7 })
-                    .backgroundColor(this.chatLevel === lvl
-                      ? (lvl === 'full' ? this.palette.dangerTint : this.palette.primaryBg)
-                      : this.palette.subtle)
-                    .borderRadius(9)
-                    .onClick((): void => { this.chatLevel = lvl; });
-                }, (lvl: BotGrantLevel): string => `ncl-${lvl}`);
-              }
-              .width('100%');
-            }
-            .width('100%')
-            .padding(14)
-            .backgroundColor(this.palette.card)
-            .borderRadius(15)
-            .border({ width: 0.5, color: this.palette.line });
-          }
-
           // Initial resources
           ListItem() {
             Column({ space: 8 }) {
@@ -688,6 +801,7 @@ export struct NewBotPage {
         .padding({ left: 14, right: 14 })
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.Spring);
+        }
       }
       .width('100%')
       .height('100%');

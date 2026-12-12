@@ -204,3 +204,26 @@ export function resolveComputerUsePlatformDisplay(
   const none: ComputerUsePlatformDisplayNone = { kind: 'none' };
   return none;
 }
+
+// MARK: - Live Session Computer Use State (D4, `g6-live/computer*.html`)
+
+export interface SessionComputerUseState {
+  app?: string;
+  action?: string;
+  heldByYou: boolean;
+  windowTitle?: string;
+}
+
+export function parseSessionComputerUseState(raw: unknown): SessionComputerUseState | null {
+  if (raw === null || raw === undefined || typeof raw !== 'object' || Array.isArray(raw)) {
+    return null;
+  }
+  const rec = raw as Record<string, unknown>;
+  const app = typeof rec['app'] === 'string' && rec['app'].trim().length > 0 ? rec['app'].trim() : undefined;
+  const action = typeof rec['action'] === 'string' && rec['action'].trim().length > 0 ? rec['action'].trim() : undefined;
+  const windowTitle = typeof rec['windowTitle'] === 'string' && rec['windowTitle'].trim().length > 0
+    ? rec['windowTitle'].trim()
+    : (typeof rec['title'] === 'string' && rec['title'].trim().length > 0 ? rec['title'].trim() : undefined);
+  const heldByYou = rec['heldByYou'] === true || rec['by'] === 'you';
+  return { app, action, heldByYou, windowTitle };
+}

@@ -334,31 +334,44 @@ export struct MarketplaceYouPage {
           .alignItems(HorizontalAlign.Center)
           .layoutWeight(1);
         } else if (this.publishedResult === null || !this.publishedResult.signedIn) {
-          // Signed-out 3-card view (y5-signedout.png)
+          // Signed-out computer guide (matching g10-market/notes.html & iOS MarketYouPage.swift)
           Scroll() {
             Column({ space: 14 }) {
               Column({ space: 12 }) {
-                Text(this.ms().publishedSignInTitle)
+                Stack({ alignContent: Alignment.Center }) {
+                  KettuIcon({ icon: 'user', iconSize: 28, tint: this.palette.ink2 });
+                }
+                .width(68)
+                .height(68)
+                .borderRadius(34)
+                .backgroundColor(this.palette.subtle);
+
+                Text(this.ms().youSignedOutTitle)
                   .fontSize(scaledFont(20, this.textSizeIndex))
                   .fontWeight(FontWeight.Bold)
-                  .fontColor(this.palette.ink);
-                Text(this.ms().publishedSignInBody)
+                  .fontColor(this.palette.ink)
+                  .textAlign(TextAlign.Center);
+                Text(this.ms().youSignedOutHostBody.replace(
+                  '{host}',
+                  this.hostName.length > 0 ? this.hostName : (this.strings.language === 'zh-CN' ? '这台电脑' : 'your computer'),
+                ))
                   .fontSize(scaledFont(14, this.textSizeIndex))
                   .fontColor(this.palette.ink2)
+                  .textAlign(TextAlign.Center)
                   .lineHeight(20);
-                Button(this.ms().youSignInAction)
+                Button(this.ms().youCheckSignInStatus)
                   .type(ButtonType.Capsule)
                   .width('100%')
                   .height(42)
                   .fontSize(scaledFont(15, this.textSizeIndex))
                   .fontWeight(FontWeight.Medium)
-                  .fontColor('#FFFFFF')
-                  .backgroundColor(this.palette.control)
-                  .onClick((): void => this.onOpenSignIn());
+                  .fontColor(this.palette.ink)
+                  .backgroundColor(this.palette.subtle)
+                  .onClick((): void => this.onReload());
               }
               .width('100%')
-              .alignItems(HorizontalAlign.Start)
-              .padding(18)
+              .alignItems(HorizontalAlign.Center)
+              .padding({ left: 20, right: 20, top: 22, bottom: 20 })
               .borderRadius(20)
               .backgroundColor(this.palette.card);
 
@@ -740,6 +753,7 @@ export struct MarketplaceYouPage {
                       .width('100%')
                       .padding({ left: 14, right: 14, top: 12, bottom: 12 })
                       .alignItems(VerticalAlign.Center)
+                      .opacity(pub.visibility === 'unlisted' ? 0.72 : 1)
                       .onClick((): void => {
                         this.selectedListing = pub;
                       });

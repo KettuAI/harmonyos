@@ -508,7 +508,7 @@ export struct ApprovalCard {
       .width('100%')
       .backgroundColor(this.palette.card)
       .borderRadius(16)
-      .border({ width: 0.5, color: this.palette.line })
+      .border({ width: 1, color: this.isDestructive() ? this.palette.dangerBorder : this.palette.attRing })
       .bindSheet($$this.fullDiffOpen, this.FullDiffSheet, {
         height: SheetSize.LARGE,
         dragBar: true,

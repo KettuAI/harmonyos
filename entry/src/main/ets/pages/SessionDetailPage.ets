@@ -3,8 +3,10 @@ import type {
   BotGrantLevel,
   ContentRefItem,
   ConversationRow,
+  DecisionEntry,
   EditFromFacts,
   GitPanelStatus,
+  HostSummary,
   MediaItem,
   OpenRequest,
   OutlineEntry,
@@ -13,6 +15,8 @@ import type {
   SessionCommand,
   SessionConfig,
   SessionSummary,
+  SessionViewer,
+  SwarmSnapshotLite,
   ThreadEntry,
 } from '@kettu/kit';
 import {
@@ -21,11 +25,13 @@ import {
   canonicalMediaFileKey,
   classifyLocalFileLink,
   computeEditFromFacts,
+  decisionEntryOf,
   defaultBotChat,
   dockOpenRequests,
   editableEntryIds,
   extractMediaReferencesFromMarkdown,
   findInLoadedEntries,
+  findSwarmReceiptAnchor,
   isBooleanOption,
   isBotWorkHostRestrictedRequest,
   mediaBlobSourceKey,
@@ -33,6 +39,9 @@ import {
   mediaFileSourceKey,
   needsRewindConfirmation,
   rawSessionIdOf,
+  sessionContinuesAtOf,
+  sessionSwarmOf,
+  swarmReceiptOf,
   waitingOpenRequests,
 } from '@kettu/kit';
 import { common } from '@kit.AbilityKit';
@@ -55,9 +64,10 @@ import { ArchivedBar } from '../components/ArchivedBar';
 import { BotWorkReadOnlyBar } from '../components/BotThreadCardsV2';
 import { ComposerBar } from '../components/ComposerBar';
 import { ContextSheet } from '../components/ContextSheet';
+import { DecisionCompareSheet } from '../components/DecisionCards';
 import { EditFromHereSheet } from '../components/EditFromHereSheet';
 import { KettuIcon } from '../components/KettuIcon';
-import { agentAccountLabel, LimitReachedNotice, reachedPlanLimitForSession } from '../components/LimitReachedNotice';
+import { agentAccountLabel, reachedPlanLimitForSession } from '../components/LimitReachedNotice';
 import { flattenPluginSources } from '../components/MentionList';
 import type { PluginMentionGroupResult } from '../components/MentionList';
 import { OutlineScrubber } from '../components/OutlineScrubber';
@@ -73,9 +83,26 @@ import { SessionBarMenuLayer } from '../components/SessionBarMenus';
 import type { SessionBarMenuKind, SessionPanelKind, SessionSheetPanelKind } from '../components/SessionBarMenus';
 import { SessionHeader } from '../components/SessionHeader';
 import { PullRequestPreviewSheet, SessionPanelSheet } from '../components/SessionPanelSheets';
+import {
+  ForkChoiceSheet,
+  RateLimitCard,
+  SessionBranchesSheet,
+  SessionDelegateSheet,
+  SessionExportSheet,
+  SessionOutlineSheet,
+} from '../components/SessionSheets';
 import { SideChatSheet } from '../components/SideChatSheet';
 import { SubagentBar } from '../components/SubagentViews';
+import { SwarmLiveDock } from '../components/SwarmLiveDock';
 import { StoreThreadEntryView, ThreadEntryView } from '../components/ThreadEntryView';
+import {
+  AlsoOpenOnCapsule,
+  AwayBar,
+  BotWorkHeaderPill,
+  ComputerUseLiveBanner,
+  SwarmLiveDockSlot,
+  SwarmReceiptCard,
+} from '../components/ThreadParityCards';
 import { WorkLine } from '../components/WorkLine';
 import { AudioClipView, LocalFilePreviewSheet, MediaViewerSheet } from '../components/MediaViewerSheet';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
@@ -92,7 +119,11 @@ type ActiveSheetKind =
   | 'media'
   | 'audio'
   | 'localFile'
-  | 'artifact';
+  | 'artifact'
+  | 'outline'
+  | 'branches'
+  | 'export'
+  | 'delegate';
 
 @Component
 export struct SessionDetailPage {
@@ -103,6 +134,7 @@ export struct SessionDetailPage {
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
   @Prop showBackButton: boolean = true;
+  @Prop showPanelButton: boolean = true;
   @Prop hideHeader: boolean = false;
   @Prop hideComposer: boolean = false;
   @Prop isDark: boolean = false;
@@ -111,6 +143,12 @@ export struct SessionDetailPage {
   @Prop botChatCeiling: BotGrantLevel | '' = '';
   @Prop modeFooterNote: string = '';
   @Prop modeFooterActionTitle: string = '';
+  /** Optional swarm state injected by Integration (falls back to sessionSwarmOf sidecar). */
+  @Prop swarmSummary: SwarmSnapshotLite | undefined = undefined;
+  /** Set true when Integration mounts the live SwarmLiveDock above the composer. */
+  @Prop customSwarmDock: boolean = false;
+  /** Monotonic `<seq>:<action>` signal from Workbench / keyboard shortcuts. */
+  @Prop @Watch('onExternalActionChanged') externalActionSignal: string = '';
   @State followReplies: boolean = true;
   @State searching: boolean = false;
   @State searchRowId: string = '';
@@ -154,6 +192,11 @@ export struct SessionDetailPage {
   @State mentionFiles: string[] = [];
   @State pluginMentionGroups: PluginMentionGroupResult[] = [];
   @State mentionSearching: boolean = false;
+  @State forkChoiceOpen: boolean = false;
+  @State forkTargetEntryId: string = '';
+  @State compareDecision: DecisionEntry | null = null;
+  @State compareInitialOptionId: string = '';
+  @State continueCancelledLocally: boolean = false;
 
   private scroller: Scroller = new Scroller();
   private scrollTimer: number = -1;
@@ -186,6 +229,10 @@ export struct SessionDetailPage {
   onOpenMcpServer?: (hostId: string, serverId: string) => void;
   onManageMcp?: (hostId: string) => void;
   onModeFooterAction: () => void = () => {};
+  /** Integration hooks for H3 Workbench, Swarm panel, and Computer Use live panel. */
+  onOpenWorkbench?: (panel?: SessionPanelKind) => void;
+  onOpenSwarm?: () => void;
+  onOpenComputerPanel?: () => void;
 
   private isBotWorkSession(): boolean {
     return this.store.activeSummary?.origin === 'bot_work' || this.store.activeThread.origin === 'bot_work';
@@ -243,6 +290,11 @@ export struct SessionDetailPage {
     this.pluginMentionGroups = [];
     this.mentionSearching = false;
     this.mentionFilesFolder = '';
+    this.forkChoiceOpen = false;
+    this.forkTargetEntryId = '';
+    this.compareDecision = null;
+    this.compareInitialOptionId = '';
+    this.continueCancelledLocally = false;
     clearTimeout(this.findTimer);
     clearTimeout(this.mentionSearchTimer);
     this.store.ensureSessionLimits?.(this.sessionId);
@@ -639,6 +691,11 @@ export struct SessionDetailPage {
     if (hId.length > 0) {
       AppStorage.setOrCreate(`kettu.lastPanel.${hId}`, panel);
     }
+    if (this.onOpenWorkbench !== undefined) {
+      this.closeBarMenu();
+      this.onOpenWorkbench(panel);
+      return;
+    }
     if (panel === 'subSessions') {
       this.closeBarMenu();
       this.onSubSessions(this.sessionId, 'subSessions');
@@ -651,6 +708,165 @@ export struct SessionDetailPage {
     }
     this.activePanel = panel;
     this.openSheet('panel');
+  }
+
+  private openSwarmPanel(): void {
+    if (this.onOpenSwarm !== undefined) {
+      this.onOpenSwarm();
+      return;
+    }
+    if (this.onOpenWorkbench !== undefined) {
+      this.onOpenWorkbench('board');
+      return;
+    }
+    this.openPanel('board');
+  }
+
+  private openComputerPanel(): void {
+    if (this.onOpenComputerPanel !== undefined) {
+      this.onOpenComputerPanel();
+      return;
+    }
+    if (this.onOpenWorkbench !== undefined) {
+      this.onOpenWorkbench('surfaces');
+      return;
+    }
+    this.openPanel('surfaces');
+  }
+
+  onExternalActionChanged(): void {
+    const raw = this.externalActionSignal;
+    if (raw.length === 0) return;
+    const colon = raw.indexOf(':');
+    const action = colon >= 0 ? raw.slice(colon + 1) : raw;
+    if (action === 'sideChat') {
+      this.openSheet('sideChat');
+    } else if (action === 'outline') {
+      this.openSheet('outline');
+    } else if (action === 'findInSession') {
+      this.startFinding();
+    } else if (action === 'sessionInfo') {
+      this.openSheet('info');
+    } else if (action === 'focusComposer') {
+      try {
+        this.getUIContext().getFocusController().requestFocus('session-reply');
+      } catch {
+        // Ignore focus errors when composer is hidden or unmounted.
+      }
+    } else if (action === 'commands') {
+      this.toggleCard('commands');
+    }
+  }
+
+  private effectiveSwarm(): SwarmSnapshotLite | undefined {
+    return this.swarmSummary ?? sessionSwarmOf(this.sessionId);
+  }
+
+  private hasExplicitSwarmReceipt(): boolean {
+    const entries = this.store.activeThread.entries;
+    for (let i = 0; i < entries.length; i++) {
+      if (swarmReceiptOf(entries[i]) !== undefined) return true;
+    }
+    return false;
+  }
+
+  private syntheticSwarmAnchorId(): string {
+    if (this.effectiveSwarm() === undefined || this.hasExplicitSwarmReceipt()) return '';
+    return findSwarmReceiptAnchor(this.store.activeThread.entries) ?? '';
+  }
+
+  private rowContainsEntryId(row: ConversationRow, targetId: string): boolean {
+    if (targetId.length === 0) return false;
+    for (let i = 0; i < row.entries.length; i++) {
+      if (row.entries[i].id === targetId) return true;
+    }
+    return false;
+  }
+
+  private supportsNativeBranches(): boolean {
+    const id = this.resolvedAgentId().toLowerCase();
+    return id === 'pi' || id.startsWith('pi-') || id.startsWith('pi_');
+  }
+
+  private canForkSession(): boolean {
+    return this.store.canForkSession(this.resolvedHostId(), this.resolvedAgentId());
+  }
+
+  private hasGitProject(): boolean {
+    const summary = this.store.activeSummary;
+    if (summary === undefined) return false;
+    return this.store.projectIsRepo(summary.hostId, summary.projectPath);
+  }
+
+  private openForkFlow(entryId: string = ''): void {
+    this.closeBarMenu();
+    this.forkTargetEntryId = entryId;
+    this.forkChoiceOpen = true;
+  }
+
+  private otherViewers(): SessionViewer[] {
+    return this.store.viewersForSession(this.sessionId);
+  }
+
+  private showsBotWorkHeaderPill(): boolean {
+    return this.isBotWorkSession() && (this.store.activeSummary?.bot?.botId?.length ?? 0) > 0;
+  }
+
+  private showsAlsoOpenCapsule(): boolean {
+    return !this.finding &&
+      !planStripVisible(this.store.activeThread.plan ?? [], this.isThreadRunning()) &&
+      !this.showsBotWorkHeaderPill() &&
+      this.otherViewers().length > 0;
+  }
+
+  private activeBotName(): string {
+    const botRef = this.store.activeSummary?.bot;
+    if (botRef === undefined || botRef.botId.length === 0) return '';
+    const homeHostId = botRef.homeHostId !== undefined && botRef.homeHostId.length > 0
+      ? botRef.homeHostId : this.resolvedHostId();
+    return this.store.botById(homeHostId, botRef.botId)?.name ?? '';
+  }
+
+  private hasAnotherOnlineHost(): boolean {
+    const originHost = this.resolvedHostId();
+    const hosts: HostSummary[] = this.store.hosts;
+    for (let i = 0; i < hosts.length; i++) {
+      if (hosts[i].id !== originHost && this.store.isHostConnected(hosts[i].id)) return true;
+    }
+    return false;
+  }
+
+  private isComputerUseLive(): boolean {
+    if (!this.isThreadRunning() || !this.store.isLive(this.sessionId)) return false;
+    const entries = this.store.activeThread.entries;
+    const start = Math.max(0, entries.length - 12);
+    for (let i = entries.length - 1; i >= start; i--) {
+      const e = entries[i];
+      if (e.kind === 'tool' && e.tool !== undefined) {
+        const lower = e.tool.name.toLowerCase();
+        if (lower.includes('computer') || lower.includes('desktop_screenshot') || lower.includes('screen_click')) {
+          return true;
+        }
+      }
+      if (e.kind === 'control_ask' && e.controlAsk?.surface === 'computer' && e.controlAsk.outcome === undefined) {
+        return true;
+      }
+      if (e.kind === 'host_request' && e.hostRequest?.subjectKind === 'app' &&
+        (e.hostRequest.answer === 'session' || e.hostRequest.answer === 'always')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private openArtifactById(artifactId: string): void {
+    const hId = this.resolvedHostId();
+    const match = this.store.artifacts.find((a: ArtifactSummary): boolean => a.hostId === hId && a.id === artifactId);
+    if (match !== undefined) {
+      this.openArtifactViewer(match);
+    } else {
+      this.openPanel('artifacts');
+    }
   }
 
   private openLastPanel(): void {
@@ -1161,6 +1377,9 @@ export struct SessionDetailPage {
     const kind = entry.kind;
     if (kind === 'question') return entry.question !== undefined;
     if (kind === 'tool') return entry.workflowSuggestionId !== undefined;
+    if (kind === 'unsupported') {
+      return decisionEntryOf(entry) !== undefined || swarmReceiptOf(entry) !== undefined;
+    }
     return kind === 'permission' || kind === 'elicitation' || kind === 'device_access' ||
       kind === 'surface_access' || kind === 'host_request' || kind === 'control_ask' ||
       kind === 'project_mcp' || kind === 'project_hooks' || kind === 'mcp_change' ||
@@ -1192,10 +1411,12 @@ export struct SessionDetailPage {
             textSizeIndex: this.store.textSizeIndex,
             isDark: this.isDark,
             showBack: this.showBackButton,
+            showPanelButton: this.showPanelButton,
             displayTitle: this.store.activeSummary?.title ?? this.store.activeThread.title ?? '',
             isSubAgent: this.isSubAgentSession(),
             parentTitle: this.parentSessionSummary()?.title ?? '',
-            openOn: this.store.viewersForSession(this.sessionId).length + 1,
+            openOn: this.otherViewers().length + 1,
+            hideViewersInSubtitle: this.showsAlsoOpenCapsule(),
             waitingElsewhere: this.store.waitingElsewhereCount(this.sessionId),
             panelHasNew: this.panelHasNew(),
             renaming: this.renaming,
@@ -1207,7 +1428,13 @@ export struct SessionDetailPage {
             onBack: (): void => this.onBack(),
             onRetry: (): void => { void this.store.retrySession(this.sessionId); },
             onToggleSessionMenu: (): void => this.toggleBarMenu('session'),
-            onTogglePanelMenu: (): void => this.toggleBarMenu('panel'),
+            onTogglePanelMenu: (): void => {
+              if (this.onOpenWorkbench !== undefined) {
+                this.onOpenWorkbench();
+              } else {
+                this.toggleBarMenu('panel');
+              }
+            },
             onOpenLastPanel: (): void => this.openLastPanel(),
             onToggleViewersMenu: (): void => this.toggleBarMenu('viewers'),
             onRenameChange: (val: string): void => { this.renameDraft = val; },
@@ -1217,6 +1444,32 @@ export struct SessionDetailPage {
             onCloseFind: (): void => this.closeFinding(),
             onBarHeightChange: (h: number): void => { this.headerBarHeight = h; },
           });
+        }
+        if (!this.hideHeader && (this.showsBotWorkHeaderPill() || this.showsAlsoOpenCapsule())) {
+          Row({ space: 8 }) {
+            if (this.showsBotWorkHeaderPill()) {
+              BotWorkHeaderPill({
+                botName: this.activeBotName(),
+                palette: this.palette,
+                lang: this.strings.language,
+                textSizeIndex: this.store.textSizeIndex,
+                isDark: this.isDark,
+                onTap: (): void => this.openBotWorkFallbackChat(),
+              });
+            } else if (this.showsAlsoOpenCapsule()) {
+              AlsoOpenOnCapsule({
+                viewers: this.otherViewers(),
+                palette: this.palette,
+                lang: this.strings.language,
+                textSizeIndex: this.store.textSizeIndex,
+                isDark: this.isDark,
+                onTap: (): void => this.toggleBarMenu('viewers'),
+              });
+            }
+          }
+          .width('100%')
+          .justifyContent(FlexAlign.Center)
+          .padding({ top: 4, bottom: 2 });
         }
         if (this.store.activeSummary?.routine !== undefined) {
           Column() {
@@ -1311,6 +1564,12 @@ export struct SessionDetailPage {
                     onOpenArtifact: (art: ArtifactSummary): void => this.openArtifactViewer(art),
                     onOpenMedia: (item: MediaItem): void => this.openMediaItem(item),
                     onOpenMcpServer: this.onOpenMcpServer,
+                    swarmSummary: this.effectiveSwarm(),
+                    onOpenDecisionCompare: (decEntry: DecisionEntry, selectedOptionId: string): void => {
+                      this.compareDecision = decEntry;
+                      this.compareInitialOptionId = selectedOptionId;
+                    },
+                    onOpenSwarm: (): void => this.openSwarmPanel(),
                   });
                 } else {
                   ThreadEntryView({
@@ -1318,6 +1577,10 @@ export struct SessionDetailPage {
                     isDark: this.isDark,
                     sessionId: this.sessionId,
                     hostId: this.resolvedHostId(),
+                    hostName: this.resolvedHostName(),
+                    online: this.store.readySession === this.sessionId &&
+                      this.store.activeHost?.connection !== 'offline',
+                    canFork: this.canForkSession(),
                     blobUrls: this.store.sessionBlobsByKey,
                     blobsRevision: this.store.sessionBlobsRevision,
                     onEnsureBlob: (hash: string): void => this.store.ensureSessionBlob(this.sessionId, hash),
@@ -1326,6 +1589,7 @@ export struct SessionDetailPage {
                       ? this.store.agentNameForHost(this.resolvedHostId(), row.entries[0].takeover.agentId)
                       : '',
                     onEditFromHere: (entryId: string): void => this.startEditFromHere(entryId),
+                    onForkFromEntry: (entryId: string): void => this.openForkFlow(entryId),
                     onOpenSession: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
                     onOpenLocalLink: (rawPath: string): void => this.openLocalFileLink(rawPath),
                     onOpenMedia: (item: MediaItem): void => this.openMediaItem(item),
@@ -1337,7 +1601,31 @@ export struct SessionDetailPage {
                     searchTarget: this.searchRowId === row.id,
                   });
                 }
+                if (this.syntheticSwarmAnchorId().length > 0 &&
+                  this.rowContainsEntryId(row, this.syntheticSwarmAnchorId()) &&
+                  this.effectiveSwarm() !== undefined) {
+                  SwarmReceiptCard({
+                    swarm: this.effectiveSwarm(),
+                    palette: this.palette,
+                    lang: this.strings.language,
+                    textSizeIndex: this.store.textSizeIndex,
+                    reduceMotion: this.store.reduceMotion,
+                    onOpenSwarm: (): void => this.openSwarmPanel(),
+                  });
+                }
               }, (row: ConversationRow): string => `${row.id}:${row.revision}`);
+              if (this.effectiveSwarm() !== undefined &&
+                !this.hasExplicitSwarmReceipt() &&
+                this.syntheticSwarmAnchorId().length === 0) {
+                SwarmReceiptCard({
+                  swarm: this.effectiveSwarm(),
+                  palette: this.palette,
+                  lang: this.strings.language,
+                  textSizeIndex: this.store.textSizeIndex,
+                  reduceMotion: this.store.reduceMotion,
+                  onOpenSwarm: (): void => this.openSwarmPanel(),
+                });
+              }
               if (this.store.activeThread.status === 'running' || this.store.activeThread.status === 'awaiting_permission') {
                 RunStatusLine({
                   status: this.store.activeThread.status, entries: this.store.activeThread.entries,
@@ -1348,18 +1636,6 @@ export struct SessionDetailPage {
               if (this.store.activeThread.error) {
                 Text(this.store.activeThread.error).fontColor(this.palette.danger).fontSize(scaledFont(14, this.store.textSizeIndex))
                   .width('100%');
-              }
-              if (this.reachedPlanLimit() !== null) {
-                LimitReachedNotice({
-                  limit: this.reachedPlanLimit()!,
-                  agentName: this.resolvedAgentName(),
-                  accountLabel: this.activeAccountLabel(),
-                  palette: this.palette,
-                  language: this.strings.language,
-                  textSizeIndex: this.store.textSizeIndex,
-                  onSwitchAgent: (): void => this.toggleBarMenu('session'),
-                  onViewUsage: (): void => this.onOpenUsage(this.resolvedHostId()),
-                });
               }
             }.width('100%').alignItems(HorizontalAlign.Start)
               .padding({
@@ -1435,7 +1711,7 @@ export struct SessionDetailPage {
                   this.hasNewBelow = false;
                   this.toBottom();
                 });
-                if (this.hasNewBelow) {
+                if (this.hasNewBelow || this.pendingDockRequests().length > 0) {
                   Circle()
                     .width(9)
                     .height(9)
@@ -1448,6 +1724,48 @@ export struct SessionDetailPage {
             }.height('100%').hitTestBehavior(HitTestMode.Transparent);
           }
         }.width('100%').layoutWeight(1);
+        if (this.isComputerUseLive()) {
+          Column() {
+            ComputerUseLiveBanner({
+              palette: this.palette,
+              lang: this.strings.language,
+              textSizeIndex: this.store.textSizeIndex,
+              isDark: this.isDark,
+              onOpen: (): void => this.openComputerPanel(),
+            });
+          }
+          .width('100%')
+          .padding({ left: 12, right: 12, top: 4, bottom: 4 });
+        }
+        if (this.customSwarmDock) {
+          Column() {
+            SwarmLiveDock({
+              store: this.store,
+              sessionId: this.sessionId,
+              palette: this.palette,
+              language: this.strings.language,
+              isDark: this.isDark,
+              onOpenSwarm: (): void => this.openSwarmPanel(),
+            });
+          }
+          .width('100%')
+          .padding({ left: 12, right: 12 });
+        } else if (this.effectiveSwarm() !== undefined &&
+          this.effectiveSwarm()!.status === 'active') {
+          Column() {
+            SwarmLiveDockSlot({
+              swarm: this.effectiveSwarm()!,
+              palette: this.palette,
+              lang: this.strings.language,
+              textSizeIndex: this.store.textSizeIndex,
+              isDark: this.isDark,
+              reduceMotion: this.store.reduceMotion,
+              onOpenSwarm: (): void => this.openSwarmPanel(),
+            });
+          }
+          .width('100%')
+          .padding({ left: 12, right: 12, top: 4, bottom: 4 });
+        }
         if (this.store.sessionIssue.length > 0) {
           Text(this.store.sessionIssue === 'draft' ? sessionStrings(this.strings.language).draftFailed :
             this.store.sessionIssue === 'delivery' ? sessionStrings(this.strings.language).deliveryUnknown :
@@ -1511,8 +1829,19 @@ export struct SessionDetailPage {
             },
           });
         } else if (this.store.activeSummary && this.store.activeHost?.signal === 'offline') {
-          Text(sessionStrings(this.strings.language).away.replace('{host}', this.store.activeSummary.hostName))
-            .width('100%').padding({ left: 16, right: 16, top: 16, bottom: 16 + this.bottomInset }).fontColor(this.palette.ink3).fontSize(scaledFont(14, this.store.textSizeIndex));
+          Column() {
+            AwayBar({
+              hostName: this.store.activeSummary.hostName,
+              offlineSince: this.store.hostOfflineSince[this.resolvedHostId()] ?? 0,
+              hasOtherHost: this.hasAnotherOnlineHost(),
+              palette: this.palette,
+              lang: this.strings.language,
+              textSizeIndex: this.store.textSizeIndex,
+              onContinueElsewhere: (): void => this.openSheet('delegate'),
+            });
+          }
+          .width('100%')
+          .padding({ bottom: this.bottomInset });
         } else if (this.store.activeThread.heldOutside) {
           Text(sessionStrings(this.strings.language).terminalHeld)
             .width('100%').padding({ left: 16, right: 16, top: 16, bottom: 16 + this.bottomInset }).fontColor(this.palette.ink3).fontSize(scaledFont(14, this.store.textSizeIndex));
@@ -1533,6 +1862,10 @@ export struct SessionDetailPage {
               isDark: this.isDark,
               hideReplyInstead: this.isBotWorkSession(),
               onReplyInstead: (): void => { this.suppressedDockSignature = this.dockSignature(); },
+              onOpenDecisionCompare: (decEntry: DecisionEntry, selectedOptionId: string): void => {
+                this.compareDecision = decEntry;
+                this.compareInitialOptionId = selectedOptionId;
+              },
             });
           }
           .width('100%')
@@ -1592,6 +1925,28 @@ export struct SessionDetailPage {
           }
           .width('100%');
         } else if (!this.hideComposer && this.store.activeSummary !== undefined) {
+          if (this.reachedPlanLimit() !== null) {
+            Column() {
+              RateLimitCard({
+                store: this.store,
+                hostId: this.resolvedHostId(),
+                fullSessionId: this.sessionId,
+                agentId: this.resolvedAgentId(),
+                agentName: this.resolvedAgentName(),
+                accountLabel: this.activeAccountLabel(),
+                limit: this.reachedPlanLimit()!,
+                continuesAt: this.continueCancelledLocally ? 0 : (sessionContinuesAtOf(this.sessionId) ?? 0),
+                palette: this.palette,
+                lang: this.strings.language,
+                textSizeIndex: this.store.textSizeIndex,
+                onSwitchAgent: (): void => this.toggleBarMenu('session'),
+                onViewUsage: (): void => this.onOpenUsage(this.resolvedHostId()),
+                onContinueCancelled: (): void => { this.continueCancelledLocally = true; },
+              });
+            }
+            .width('100%')
+            .padding({ left: 12, right: 12, top: 4, bottom: 4 });
+          }
           if (this.isReplyingInstead()) {
             Row({ space: 6 }) {
               Column()
@@ -1681,6 +2036,10 @@ export struct SessionDetailPage {
             onResume: (): Promise<void> => this.store.sessionAction(this.sessionId, 'resumeQueue'),
             onCardToggle: (kind: ComposerCardKind): void => this.toggleCard(kind),
             onOpenInfo: (): void => this.openSheet('info'),
+            suppressLimitTab: this.reachedPlanLimit() !== null,
+            onCompactBeforeSend: async (): Promise<void> => {
+              await this.store.sendMessage(this.sessionId, '/compact', 'send');
+            },
             onGeometry: (geometry: ComposerGeometry): void => {
               this.geometry = geometry;
             },
@@ -1712,12 +2071,13 @@ export struct SessionDetailPage {
           projectArtifactsCount: this.projectArtifactsCount(),
           surfaceNames: this.store.surfaceNamesForSession(this.resolvedHostId(), this.sessionId),
           showSurfaces: this.showSurfacesRow(),
-          canFork: this.store.canForkSession(
-            this.resolvedHostId(), this.store.activeSummary?.agentId ?? this.store.activeThread.agentId ?? ''),
+          canFork: this.canForkSession(),
           canMute: this.store.canMuteHost(this.resolvedHostId()),
           isMuted: this.store.isSessionMuted(this.sessionId),
           hasBot: this.store.activeSummary?.bot?.botId !== undefined &&
             this.store.botById(this.resolvedHostId(), this.store.activeSummary.bot.botId) !== undefined,
+          outlineCount: this.outlineEntries.length,
+          supportsBranches: this.supportsNativeBranches(),
           palette: this.palette,
           strings: this.strings,
           textSizeIndex: this.store.textSizeIndex,
@@ -1725,6 +2085,10 @@ export struct SessionDetailPage {
           onClose: (): void => this.closeBarMenu(),
           onOpenPanel: (panel: SessionPanelKind): void => this.openPanel(panel),
           onOpenFind: (): void => this.startFinding(),
+          onOpenOutline: (): void => this.openSheet('outline'),
+          onOpenBranches: (): void => this.openSheet('branches'),
+          onOpenExport: (): void => this.openSheet('export'),
+          onOpenDelegate: (): void => this.openSheet('delegate'),
           onOpenSideChat: (): void => this.openSheet('sideChat'),
           onOpenInfo: (): void => this.openSheet('info'),
           onStartRename: (): void => this.startRename(),
@@ -1732,7 +2096,7 @@ export struct SessionDetailPage {
             const nextPinned = this.store.activeSummary?.pinned !== true;
             void this.store.pinSession(this.sessionId, nextPinned);
           },
-          onFork: (): void => { void this.handleFork(); },
+          onFork: (): void => this.openForkFlow(''),
           onNewSubSession: (): void => this.onSubSessions(this.sessionId, 'newSubSession'),
           onToggleUnread: (): void => {
             const nextUnread = this.store.activeSummary?.unread !== true;
@@ -1803,6 +2167,58 @@ export struct SessionDetailPage {
         },
         onClose: (): void => this.closeCard(),
       });
+
+      // Fork choice modal (new worktree vs same worktree)
+      if (this.forkChoiceOpen) {
+        ForkChoiceSheet({
+          store: this.store,
+          hostId: this.resolvedHostId(),
+          fullSessionId: this.sessionId,
+          entryId: this.forkTargetEntryId,
+          hasGitProject: this.hasGitProject(),
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.store.textSizeIndex,
+          onForked: (newFullId: string): void => {
+            this.forkChoiceOpen = false;
+            this.forkTargetEntryId = '';
+            this.onOpenSession(newFullId);
+          },
+          onDismiss: (): void => {
+            this.forkChoiceOpen = false;
+            this.forkTargetEntryId = '';
+          },
+        });
+      }
+
+      // Fullscreen visual decision comparison modal (Swipe / Side-by-side / Flip)
+      if (this.compareDecision !== null) {
+        DecisionCompareSheet({
+          store: this.store,
+          hostId: this.resolvedHostId(),
+          fullSessionId: this.sessionId,
+          entry: this.compareDecision,
+          initialOptionId: this.compareInitialOptionId,
+          online: this.store.isLive(this.sessionId),
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.store.textSizeIndex,
+          isDark: this.isDark,
+          onDismiss: (): void => {
+            this.compareDecision = null;
+            this.compareInitialOptionId = '';
+          },
+          onOpenArtifact: (artifactId: string): void => {
+            this.compareDecision = null;
+            this.compareInitialOptionId = '';
+            this.openArtifactById(artifactId);
+          },
+          onAnswered: (): void => {
+            this.compareDecision = null;
+            this.compareInitialOptionId = '';
+          },
+        });
+      }
 
       // Floating confirmation toast pill at top
       if (this.toastMessage.length > 0) {
@@ -1961,6 +2377,82 @@ export struct SessionDetailPage {
         zh: this.strings.language === 'zh-CN',
         palette: this.palette,
         onClose: (): void => { this.sheetOpen = false; },
+      });
+    } else if (this.activeSheetKind === 'outline') {
+      SessionOutlineSheet({
+        store: this.store,
+        hostId: this.resolvedHostId(),
+        fullSessionId: this.sessionId,
+        entries: this.store.activeThread.entries,
+        online: this.store.isLive(this.sessionId),
+        palette: this.palette,
+        lang: this.strings.language,
+        textSizeIndex: this.store.textSizeIndex,
+        onJumpToEntry: (entryId: string): void => {
+          this.sheetOpen = false;
+          this.activeSheetKind = 'none';
+          this.jumpToOutlineEntry(entryId);
+        },
+        onDismiss: (): void => {
+          this.sheetOpen = false;
+          this.activeSheetKind = 'none';
+        },
+      });
+    } else if (this.activeSheetKind === 'branches') {
+      SessionBranchesSheet({
+        store: this.store,
+        hostId: this.resolvedHostId(),
+        fullSessionId: this.sessionId,
+        running: this.isThreadRunning(),
+        online: this.store.isLive(this.sessionId),
+        palette: this.palette,
+        lang: this.strings.language,
+        textSizeIndex: this.store.textSizeIndex,
+        onSwitched: (): void => {
+          this.sheetOpen = false;
+          this.activeSheetKind = 'none';
+          void this.store.retrySession(this.sessionId);
+        },
+        onDismiss: (): void => {
+          this.sheetOpen = false;
+          this.activeSheetKind = 'none';
+        },
+      });
+    } else if (this.activeSheetKind === 'export') {
+      SessionExportSheet({
+        fullSessionId: this.sessionId,
+        title: this.store.activeSummary?.title ?? this.store.activeThread.title ?? '',
+        agentName: this.resolvedAgentName(),
+        hostName: this.resolvedHostName(),
+        projectName: this.store.activeSummary?.projectName ?? '',
+        entries: this.store.activeThread.entries,
+        palette: this.palette,
+        lang: this.strings.language,
+        textSizeIndex: this.store.textSizeIndex,
+        onDismiss: (): void => {
+          this.sheetOpen = false;
+          this.activeSheetKind = 'none';
+        },
+      });
+    } else if (this.activeSheetKind === 'delegate') {
+      SessionDelegateSheet({
+        store: this.store,
+        originHostId: this.resolvedHostId(),
+        originFullSessionId: this.sessionId,
+        summary: this.store.activeSummary,
+        thread: this.store.activeThread,
+        palette: this.palette,
+        lang: this.strings.language,
+        textSizeIndex: this.store.textSizeIndex,
+        onDelegated: (newFullId: string): void => {
+          this.sheetOpen = false;
+          this.activeSheetKind = 'none';
+          this.onOpenSession(newFullId);
+        },
+        onDismiss: (): void => {
+          this.sheetOpen = false;
+          this.activeSheetKind = 'none';
+        },
       });
     } else if (this.activeSheetKind === 'artifact' && this.viewingArtifact !== null) {
       ArtifactViewerPage({

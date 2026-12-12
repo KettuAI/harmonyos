@@ -3,13 +3,16 @@
 // - HarnessLogSheet: inspect live install/update task output lines & cancel
 // - AddCustomAgentSheet: register a custom CLI agent on the host
 
+import { pasteboard } from '@kit.BasicServicesKit';
 import { AGENT_DOT_COLORS } from '@kettu/kit';
 import type { AgentDotColor, AgentTaskInfo } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
+import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
 import type { AppLanguage } from '../theme/Strings';
 import { hostAdminStrings } from '../theme/HostAdminStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
+import { showAppToast } from './ToastOverlay';
 import { TurnDots } from './TurnDots';
 
 @Component
@@ -108,7 +111,22 @@ export struct HarnessLogSheet {
   @Prop language: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
   onCancelTask: () => void = () => {};
+  onRetry?: () => void;
   onClose: () => void = () => {};
+
+  private copyLog(): void {
+    const content = this.task.lines.join('\n').trim();
+    if (content.length === 0) return;
+    try {
+      const board = pasteboard.getSystemPasteboard();
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, content);
+      void board.setData(data).then((): void => {
+        showAppToast(hostAdminStrings(this.language).copied, '', undefined, 'copy');
+      }).catch((): void => {});
+    } catch {
+      // Ignore clipboard failure.
+    }
+  }
 
   build() {
     Column({ space: 12 }) {
@@ -158,17 +176,43 @@ export struct HarnessLogSheet {
       .borderRadius(12)
       .border({ width: 0.5, color: this.palette.line });
 
-      if (this.task.status === 'running') {
-        Button(hostAdminStrings(this.language).agentCancelTask)
-          .width('100%')
-          .height(42)
-          .borderRadius(12)
-          .fontSize(scaledFont(14, this.textSizeIndex))
-          .fontWeight(600)
-          .fontColor(this.palette.dangerStrong)
-          .backgroundColor(this.palette.dangerTint)
-          .onClick((): void => this.onCancelTask());
+      Row({ space: 10 }) {
+        if (this.task.lines.length > 0) {
+          Button(providersThemesStrings(this.language).harnessCopyLog)
+            .layoutWeight(1)
+            .height(42)
+            .borderRadius(12)
+            .fontSize(scaledFont(14, this.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink)
+            .backgroundColor(this.palette.subtle)
+            .onClick((): void => this.copyLog());
+        }
+        if (this.task.status === 'running') {
+          Button(hostAdminStrings(this.language).agentCancelTask)
+            .layoutWeight(1)
+            .height(42)
+            .borderRadius(12)
+            .fontSize(scaledFont(14, this.textSizeIndex))
+            .fontWeight(600)
+            .fontColor(this.palette.dangerStrong)
+            .backgroundColor(this.palette.dangerTint)
+            .onClick((): void => this.onCancelTask());
+        } else if (this.task.status === 'failed' && this.onRetry !== undefined) {
+          Button(providersThemesStrings(this.language).harnessRetryInstall)
+            .layoutWeight(1)
+            .height(42)
+            .borderRadius(12)
+            .fontSize(scaledFont(14, this.textSizeIndex))
+            .fontWeight(600)
+            .fontColor('#FFFFFF')
+            .backgroundColor(this.palette.control)
+            .onClick((): void => {
+              if (this.onRetry !== undefined) this.onRetry();
+            });
+        }
       }
+      .width('100%');
     }
     .padding(16)
     .backgroundColor(this.palette.desk)

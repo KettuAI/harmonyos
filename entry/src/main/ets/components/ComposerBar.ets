@@ -23,6 +23,7 @@ import {
   PromptSuggestionState,
   replaceMentionQuery,
   resolveHardwareReturnKey,
+  shortPermissionModeLabel,
   shownEffortName,
   ultracodeOn,
   waitingPermission,
@@ -152,6 +153,9 @@ export struct ComposerBar {
   onResume: () => Promise<void> = async () => {};
   onCardToggle: (kind: ComposerCardKind) => void = () => {};
   onOpenInfo: () => void = () => {};
+  @Prop suppressLimitTab: boolean = false;
+  @State private summarizeBeforeColdSend: boolean = false;
+  onCompactBeforeSend: () => Promise<void> = async () => {};
   onGeometry: (geometry: ComposerGeometry) => void = () => {};
 
   private suggestionState: PromptSuggestionState = new PromptSuggestionState();
@@ -183,6 +187,7 @@ export struct ComposerBar {
       this.pendingRefs = [];
       this.activeMentionQuery = null;
       this.dismissedCacheExpiry = -1;
+      this.summarizeBeforeColdSend = false;
     }
   }
 
@@ -479,6 +484,12 @@ export struct ComposerBar {
       } else if (control.action === 'sendQueued' && control.item !== undefined) {
         await this.onQueue(control.item, 'sendNow');
       } else {
+        if (this.shouldShowExpiredCachePop() && this.summarizeBeforeColdSend && this.online) {
+          this.summarizeBeforeColdSend = false;
+          try {
+            await this.onCompactBeforeSend();
+          } catch { /* Continue sending user prompt even if compact fails. */ }
+        }
         const sendMode: 'send' | 'now' | 'deny' =
           control.action === 'deny' ? 'deny' : control.action === 'steer' ? 'now' : 'send';
         const ok = await this.onSend(this.draft.text, sendMode, refsToSend);
@@ -665,32 +676,51 @@ export struct ComposerBar {
 
   @Builder
   private CacheExpiredPop() {
-    Row({ space: 10 }) {
-      KettuIcon({ icon: 'timer', iconSize: 15, tint: this.palette.warning });
-      Column({ space: 1 }) {
-        Text(sessionStrings(this.strings.language).cacheColdTitle)
-          .fontSize(scaledFont(12.5, this.textSizeIndex))
+    Column({ space: 7 }) {
+      Row({ space: 10 }) {
+        KettuIcon({ icon: 'timer', iconSize: 15, tint: this.palette.warning });
+        Column({ space: 1 }) {
+          Text(sessionStrings(this.strings.language).cacheColdTitle)
+            .fontSize(scaledFont(12.5, this.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink);
+          Text(sessionStrings(this.strings.language).cacheColdBody.replace(
+            '{tokens}',
+            UsageFormat.count(this.cacheSnapshot().cachedContextTokens, this.strings.language),
+          ))
+            .fontSize(scaledFont(11.5, this.textSizeIndex))
+            .fontColor(this.palette.ink3)
+            .maxLines(2);
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1);
+        Stack() {
+          KettuIcon({ icon: 'close', iconSize: 13, tint: this.palette.ink3 });
+        }
+        .width(24)
+        .height(24)
+        .onClick((): void => {
+          const exp = this.cacheSnapshot().expiry?.expiresAt;
+          if (exp !== undefined && exp !== null) this.dismissedCacheExpiry = exp;
+          this.summarizeBeforeColdSend = false;
+        });
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Top);
+
+      Row({ space: 8 }) {
+        KettuIcon({ icon: 'compact', iconSize: 13, tint: this.summarizeBeforeColdSend ? this.palette.control : this.palette.ink3 });
+        Text(sessionStrings(this.strings.language).cacheSummarizeFirst)
+          .fontSize(scaledFont(12, this.textSizeIndex))
           .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.ink);
-        Text(sessionStrings(this.strings.language).cacheColdBody.replace(
-          '{tokens}',
-          UsageFormat.count(this.cacheSnapshot().cachedContextTokens, this.strings.language),
-        ))
-          .fontSize(scaledFont(11.5, this.textSizeIndex))
-          .fontColor(this.palette.ink3)
-          .maxLines(2);
+          .fontColor(this.summarizeBeforeColdSend ? this.palette.control : this.palette.ink2)
+          .layoutWeight(1);
+        Toggle({ type: ToggleType.Switch, isOn: this.summarizeBeforeColdSend })
+          .selectedColor(this.palette.switchOn)
+          .onChange((isOn: boolean): void => { this.summarizeBeforeColdSend = isOn; });
       }
-      .alignItems(HorizontalAlign.Start)
-      .layoutWeight(1);
-      Stack() {
-        KettuIcon({ icon: 'close', iconSize: 13, tint: this.palette.ink3 });
-      }
-      .width(24)
-      .height(24)
-      .onClick((): void => {
-        const exp = this.cacheSnapshot().expiry?.expiresAt;
-        if (exp !== undefined && exp !== null) this.dismissedCacheExpiry = exp;
-      });
+      .width('100%')
+      .alignItems(VerticalAlign.Center);
     }
     .width('100%')
     .padding({ left: 12, right: 10, top: 8, bottom: 8 })
@@ -835,7 +865,7 @@ export struct ComposerBar {
         }
         .width('100%')
         .padding({ left: 16, right: 16 });
-      } else if (this.limitReached && !this.running() && this.online) {
+      } else if (this.limitReached && !this.running() && this.online && !this.suppressLimitTab) {
         Column() {
           this.LimitSwitchTab();
         }
@@ -1237,7 +1267,7 @@ export struct ComposerBar {
           iconSize: 18,
           tint: isFullAccessMode(this.modeChipValue(), this.modeChipName()) ? this.palette.dangerStrong : this.palette.ink,
         });
-        Text(this.modeChipName())
+        Text(shortPermissionModeLabel(this.modeChipValue(), this.modeChipName(), this.strings.language))
           .fontSize(14)
           .fontWeight(FontWeight.Medium)
           .fontColor(isFullAccessMode(this.modeChipValue(), this.modeChipName()) ? this.palette.dangerStrong : this.palette.ink)

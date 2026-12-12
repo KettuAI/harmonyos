@@ -87,7 +87,37 @@ import type {
   SshServerTier,
   SurfaceAccessAnswer,
   SurfaceAccessEntry,
+  DecisionAnswer,
+  DecisionAnswerKind,
+  DecisionAnswerResult,
+  DecisionCompareMode,
+  DecisionEntry,
+  DecisionFallbackImage,
+  DecisionOption,
+  DecisionOptionPreview,
+  DecisionStatus,
+  DecisionUndoResult,
+  DelegateAgentsResult,
+  DelegateModeOption,
+  DelegateTargetAgent,
+  DetailedOutlineEntry,
+  ForkWorktreeMode,
+  FromKettuEvent,
+  FromKettuEventKind,
+  RemoteDelegationRecord,
+  SessionBranchNode,
+  SessionBranchesResult,
+  StepCheckData,
+  StepCheckKind,
+  StepCheckLine,
+  StepCheckNext,
+  StepCheckNextKind,
+  StepCheckPickItem,
   SurfaceAccessKind,
+  SwarmMemberLite,
+  SwarmMemberStateLite,
+  SwarmReceiptEntry,
+  SwarmSnapshotLite,
   WorkflowSuggestionAnswer,
   WorkflowSuggestionItem,
   WorkflowSuggestionProgress,
@@ -915,7 +945,7 @@ export function parseWorkflowSuggestion(value: unknown): WorkflowSuggestionItem 
   const workflowName = asString(wfObj?.name) || asString(obj.title) || id;
   const workflowDescription = asOptionalString(wfObj?.description);
   const steps: WorkflowSuggestionStepPreview[] = [];
-  if (Array.isArray(wfObj?.steps)) {
+  if (wfObj !== undefined && Array.isArray(wfObj.steps)) {
     for (let i = 0; i < wfObj.steps.length; i++) {
       const st = asObject(wfObj.steps[i]);
       if (st === undefined) continue;
@@ -1174,7 +1204,7 @@ export function parseGenUiEntry(raw: WireObject): GenUiEntry | undefined {
 
   const specObj = asObject(raw.spec);
   let specBody: GenUiNode[] | undefined;
-  if (Array.isArray(specObj?.body)) {
+  if (specObj !== undefined && Array.isArray(specObj.body)) {
     specBody = [];
     for (let i = 0; i < specObj.body.length; i++) {
       const node = parseGenUiNode(specObj.body[i]);
@@ -1183,7 +1213,7 @@ export function parseGenUiEntry(raw: WireObject): GenUiEntry | undefined {
   }
   const footerObj = asObject(specObj?.footer);
   let specFooterActions: GenUiFooterAction[] | undefined;
-  if (Array.isArray(footerObj?.actions)) {
+  if (footerObj !== undefined && Array.isArray(footerObj.actions)) {
     specFooterActions = [];
     for (let i = 0; i < footerObj.actions.length; i++) {
       const a = asObject(footerObj.actions[i]);
@@ -1521,4 +1551,606 @@ export function parseSshAccessLeases(value: unknown): SshAccessLease[] {
     if (parsed !== undefined) leases.push(parsed);
   }
   return leases;
+}
+
+// MARK: Visual Decision Cards (`decision`, `decisions.answer`, `decisions.undo`)
+
+function parseDecisionCompareMode(value: unknown): DecisionCompareMode {
+  const s = asString(value);
+  if (s === 'side' || s === 'side_by_side') return 'side';
+  if (s === 'flip') return 'flip';
+  return 'swipe';
+}
+
+function parseDecisionStatus(value: unknown): DecisionStatus {
+  const s = asString(value);
+  if (s === 'waiting' || s === 'answered' || s === 'withdrawn' || s === 'expired') return s;
+  return 'waiting';
+}
+
+function parseDecisionAnswerKind(value: unknown): DecisionAnswerKind | undefined {
+  const s = asString(value);
+  if (s === 'pick' || s === 'revise' || s === 'none') return s;
+  return undefined;
+}
+
+function parseDecisionPreview(value: unknown): DecisionOptionPreview {
+  const obj = asObject(value);
+  if (obj === undefined) return { kind: 'none' };
+  const kind = asString(obj.kind);
+  if (kind === 'image') {
+    const blobId = asString(obj.blobId);
+    if (blobId.length === 0) return { kind: 'none' };
+    return {
+      kind: 'image',
+      blobId,
+      mime: asString(obj.mime) || asString(obj.mimeType) || 'image/png',
+      width: asInt(obj.width),
+      height: asInt(obj.height),
+      alt: asOptionalString(obj.alt),
+    };
+  }
+  if (kind === 'artifact') {
+    const artifactId = asString(obj.artifactId);
+    if (artifactId.length === 0) return { kind: 'none' };
+    return {
+      kind: 'artifact',
+      artifactId,
+      version: asInt(obj.version),
+      path: asOptionalString(obj.path) ?? asOptionalString(obj.page),
+    };
+  }
+  if (kind === 'html') {
+    const html = asString(obj.html);
+    if (html.length === 0) return { kind: 'none' };
+    return { kind: 'html', html };
+  }
+  return { kind: 'none' };
+}
+
+function parseDecisionAnswerDevice(value: unknown): FromDevice | undefined {
+  const obj = asObject(value);
+  if (obj === undefined) return undefined;
+  const id = asString(obj.clientId) || asString(obj.id);
+  const name = asString(obj.name);
+  if (id.length === 0 && name.length === 0) return undefined;
+  return { id, name: name.length > 0 ? name : id };
+}
+
+export function parseDecisionEntry(raw: WireObject): DecisionEntry | undefined {
+  const id = asString(raw.id);
+  if (id.length === 0) return undefined;
+  const options: DecisionOption[] = [];
+  if (Array.isArray(raw.options)) {
+    for (let i = 0; i < raw.options.length; i++) {
+      const o = asObject(raw.options[i]);
+      if (o === undefined) continue;
+      const optId = asString(o.id);
+      if (optId.length === 0) continue;
+      options.push({
+        id: optId,
+        label: asString(o.label) || optId,
+        summary: asString(o.summary),
+        then: asOptionalString(o.then),
+        role: asOptionalString(o.role),
+        recommended: o.recommended === true ? true : undefined,
+        preview: parseDecisionPreview(o.preview),
+      });
+    }
+  }
+  let answer: DecisionAnswer | undefined;
+  const rawAns = asObject(raw.answer);
+  if (rawAns !== undefined) {
+    const ansKind = parseDecisionAnswerKind(rawAns.kind);
+    if (ansKind !== undefined) {
+      answer = {
+        kind: ansKind,
+        optionId: asOptionalString(rawAns.optionId),
+        note: asOptionalString(rawAns.note),
+        at: asNumber(rawAns.at) ?? 0,
+        device: parseDecisionAnswerDevice(rawAns.device),
+        undoUntil: asNumber(rawAns.undoUntil),
+      };
+    }
+  }
+  const fallbackImages: DecisionFallbackImage[] = [];
+  if (Array.isArray(raw.fallbackImages)) {
+    for (let i = 0; i < raw.fallbackImages.length; i++) {
+      const img = asObject(raw.fallbackImages[i]);
+      if (img === undefined) continue;
+      const blobId = asString(img.blobId);
+      if (blobId.length === 0) continue;
+      fallbackImages.push({
+        blobId,
+        mime: asString(img.mime) || asString(img.mimeType) || 'image/png',
+        width: asInt(img.width),
+        height: asInt(img.height),
+        alt: asOptionalString(img.alt),
+      });
+    }
+  }
+  const createdAt = asNumber(raw.at) ?? asNumber(raw.createdAt) ?? 0;
+  const updatedAt = asNumber(raw.updatedAt) ?? createdAt;
+  return {
+    id,
+    title: asString(raw.title),
+    prompt: asOptionalString(raw.prompt),
+    compare: parseDecisionCompareMode(raw.compare),
+    options,
+    status: parseDecisionStatus(raw.status),
+    answer,
+    withdrawnReason: asOptionalString(raw.withdrawnReason),
+    fallbackImages: fallbackImages.length > 0 ? fallbackImages : undefined,
+    expiresAt: asNumber(raw.expiresAt),
+    createdAt,
+    updatedAt,
+  };
+}
+
+export function encodeDecisionAnswerParams(
+  sessionId: string,
+  entryId: string,
+  kind: DecisionAnswerKind,
+  optionId?: string,
+  note?: string,
+): WireObject {
+  const params: WireObject = {
+    sessionId,
+    entryId,
+    kind,
+  };
+  if (optionId !== undefined && optionId.length > 0) params.optionId = optionId;
+  if (note !== undefined && note.trim().length > 0) params.note = note.trim();
+  return params;
+}
+
+export function encodeDecisionUndoParams(sessionId: string, entryId: string): WireObject {
+  return { sessionId, entryId };
+}
+
+export function parseDecisionAnswerResult(value: unknown): DecisionAnswerResult {
+  const obj = asObject(value);
+  return {
+    answeredAt: asNumber(obj?.answeredAt) ?? Date.now(),
+    undoUntil: asNumber(obj?.undoUntil),
+  };
+}
+
+export function parseDecisionUndoResult(value: unknown): DecisionUndoResult {
+  const obj = asObject(value);
+  return {
+    dispatched: obj?.dispatched === true,
+  };
+}
+
+// MARK: Kettu Resume / Retry / File-Access Divider Event (`from.event` / `raw.event`)
+
+export function parseFromKettuEvent(raw: WireObject, carriedText?: string): FromKettuEvent | undefined {
+  const fromObj = asObject(raw.from);
+  const rawEvent = asString(fromObj?.event) || asString(raw.event);
+  if (rawEvent.length === 0) return undefined;
+  let kind: FromKettuEventKind = 'other';
+  if (rawEvent === 'resumed' || rawEvent === 'restart' || rawEvent === 'crash_recovery' ||
+    rawEvent === 'update_resume' || rawEvent === 'limit_resume') {
+    kind = 'resumed';
+  } else if (rawEvent === 'retried' || rawEvent === 'retry' || rawEvent === 'auto_retry') {
+    kind = 'retried';
+  } else if (rawEvent === 'file_access_reopened') {
+    kind = 'file_access_reopened';
+  } else if (rawEvent === 'file_access_allowed') {
+    kind = 'file_access_allowed';
+  } else if (rawEvent === 'work_asks') {
+    kind = 'work_asks';
+  } else if (rawEvent === 'decision_answer') {
+    kind = 'decision_answer';
+  } else if (rawEvent === 'decision_undo') {
+    kind = 'decision_undo';
+  }
+  return {
+    kind,
+    reason: asOptionalString(fromObj?.reason) ?? asOptionalString(raw.reason),
+    hostName: asOptionalString(fromObj?.hostName),
+    carriedText: carriedText !== undefined && carriedText.trim().length > 0 ? carriedText : undefined,
+    rawEvent,
+  };
+}
+
+// MARK: Swarm Snapshot & Receipt Entry
+
+function parseSwarmMemberState(value: unknown): SwarmMemberStateLite {
+  const s = asString(value);
+  if (s === 'working' || s === 'waiting' || s === 'stopped' || s === 'killed' || s === 'quota_paused' || s === 'done') {
+    return s;
+  }
+  if (s === 'running') return 'working';
+  if (s === 'idle' || s === 'sleeping') return 'waiting';
+  if (s === 'paused') return 'quota_paused';
+  return 'waiting';
+}
+
+function parseSwarmMembers(value: unknown): SwarmMemberLite[] {
+  if (!Array.isArray(value)) return [];
+  const members: SwarmMemberLite[] = [];
+  for (let i = 0; i < value.length; i++) {
+    const m = asObject(value[i]);
+    if (m === undefined) continue;
+    const name = asString(m.name) || asString(m.id);
+    if (name.length === 0) continue;
+    members.push({
+      name,
+      role: asString(m.role) || 'worker',
+      model: asOptionalString(m.model),
+      state: parseSwarmMemberState(m.state ?? m.status),
+      sessionId: asOptionalString(m.sessionId),
+      quotaReason: asOptionalString(m.quotaReason),
+    });
+  }
+  return members;
+}
+
+export function parseSwarmSnapshotLite(value: unknown): SwarmSnapshotLite | null {
+  const obj = asObject(value);
+  if (obj === undefined) return null;
+  const members = parseSwarmMembers(obj.members ?? obj.workers);
+  const id = asString(obj.id) || asString(obj.swarmId);
+  const title = asString(obj.title) || asString(obj.name);
+  if (id.length === 0 && title.length === 0 && members.length === 0) return null;
+  const rawStatus = asString(obj.status);
+  const status: 'active' | 'done' | 'stopped' =
+    rawStatus === 'done' || rawStatus === 'completed'
+      ? 'done'
+      : rawStatus === 'stopped' || rawStatus === 'ended'
+        ? 'stopped'
+        : 'active';
+  let doneCount = asInt(obj.doneCount);
+  let totalCount = asInt(obj.totalCount);
+  if (doneCount === undefined) {
+    doneCount = 0;
+    for (let i = 0; i < members.length; i++) {
+      if (members[i].state === 'done' || members[i].state === 'killed') doneCount++;
+    }
+  }
+  if (totalCount === undefined) totalCount = members.length;
+  const board = Array.isArray(obj.posts) ? obj.posts.length : (asInt(obj.boardPostCount) ?? asInt(obj.postCount) ?? 0);
+  return {
+    id: id || 'swarm',
+    title,
+    goal: asOptionalString(obj.goal),
+    status,
+    members,
+    doneCount,
+    totalCount,
+    boardPostCount: Math.max(0, board),
+    updatedAt: asNumber(obj.updatedAt) ?? Date.now(),
+  };
+}
+
+export function parseSwarmReceiptEntry(raw: WireObject): SwarmReceiptEntry | undefined {
+  const id = asString(raw.id);
+  if (id.length === 0) return undefined;
+  const nested = asObject(raw.swarm) ?? raw;
+  const snap = parseSwarmSnapshotLite(nested);
+  const members = snap !== null ? snap.members : parseSwarmMembers(raw.members);
+  const memberCount = asInt(raw.memberCount) ?? (snap !== null ? snap.totalCount : members.length);
+  const doneCount = asInt(raw.doneCount) ?? (snap !== null ? snap.doneCount : 0);
+  const rawStatus = asString(raw.status) || (snap !== null ? snap.status : 'active');
+  const status: 'active' | 'done' | 'stopped' =
+    rawStatus === 'done' || rawStatus === 'completed'
+      ? 'done'
+      : rawStatus === 'stopped' || rawStatus === 'ended'
+        ? 'stopped'
+        : 'active';
+  return {
+    id,
+    swarmId: asString(raw.swarmId) || snap?.id || id,
+    title: asString(raw.title) || snap?.title || '',
+    goal: asOptionalString(raw.goal) ?? snap?.goal,
+    status,
+    members,
+    doneCount: Math.max(0, doneCount),
+    memberCount: Math.max(0, memberCount),
+    boardPostCount: Math.max(0, asInt(raw.boardPostCount) ?? asInt(raw.postCount) ?? snap?.boardPostCount ?? 0),
+    updatedAt: asNumber(raw.updatedAt) ?? asNumber(raw.at) ?? Date.now(),
+  };
+}
+
+// MARK: Workflow Step Check Cards (`report_step` / `pick_step_agents`)
+
+function parseCheckLines(value: unknown): StepCheckLine[] {
+  if (!Array.isArray(value)) return [];
+  const out: StepCheckLine[] = [];
+  for (let i = 0; i < value.length; i++) {
+    const row = asObject(value[i]);
+    if (row === undefined) continue;
+    const check = asString(row.check);
+    if (check.length === 0) continue;
+    out.push({
+      check,
+      ok: row.ok === true,
+      detail: asOptionalString(row.detail),
+    });
+  }
+  return out;
+}
+
+function parseStepCheckNext(value: unknown): StepCheckNext | undefined {
+  const obj = asObject(value);
+  if (obj === undefined) return undefined;
+  const rawKind = asString(obj.kind);
+  if (rawKind.length === 0) return undefined;
+  const kind: StepCheckNextKind =
+    rawKind === 'review' || rawKind === 'pick' || rawKind === 'start' || rawKind === 'wait' ||
+    rawKind === 'person' || rawKind === 'end' || rawKind === 'retry' || rawKind === 'stuck'
+      ? rawKind
+      : 'unknown';
+  const rawEnd = asString(obj.end);
+  const end: 'done' | 'dropped' | undefined = rawEnd === 'done' || rawEnd === 'dropped' ? rawEnd : undefined;
+  return {
+    kind,
+    steps: asStringArray(obj.steps),
+    end,
+  };
+}
+
+export function parseStepCheckFromRawTool(
+  kind: StepCheckKind,
+  failed: boolean,
+  rawInputText: string,
+  structuredRaw: unknown,
+  answerText: string,
+): StepCheckData {
+  let inputObj: WireObject = {};
+  if (rawInputText.trim().startsWith('{')) {
+    try {
+      const parsed: unknown = JSON.parse(rawInputText);
+      const obj = asObject(parsed);
+      if (obj !== undefined) inputObj = obj;
+    } catch { /* Non-JSON rawInput falls back to empty object. */ }
+  }
+  const result = asObject(structuredRaw) ?? {};
+  const accepted = typeof result.accepted === 'boolean' ? result.accepted : !failed;
+  const next = parseStepCheckNext(result.next);
+  const answer = answerText.trim();
+
+  if (kind === 'report') {
+    const outcome = asOptionalString(inputObj.outcome);
+    let lines = parseCheckLines(result.checks).filter((l: StepCheckLine): boolean => !(l.ok && l.check === 'step_open'));
+    if (lines.length === 0 && answer.length > 0) {
+      const answerLines = answer.split('\n');
+      for (let i = 0; i < answerLines.length; i++) {
+        const line = answerLines[i].trim();
+        if (line.startsWith('- ')) {
+          lines.push({ check: 'detail', ok: false, detail: line.substring(2).trim() });
+        }
+      }
+    }
+    return { kind, accepted, outcome, lines, picks: [], next, answer };
+  }
+
+  const picks: StepCheckPickItem[] = [];
+  const checksByStep = new Map<string, StepCheckLine[]>();
+  if (Array.isArray(result.checks)) {
+    for (let i = 0; i < result.checks.length; i++) {
+      const item = asObject(result.checks[i]);
+      if (item === undefined) continue;
+      const step = asString(item.step);
+      if (step.length > 0) {
+        checksByStep.set(step, parseCheckLines(item.lines));
+      }
+    }
+  }
+  if (Array.isArray(inputObj.picks)) {
+    for (let i = 0; i < inputObj.picks.length; i++) {
+      const item = asObject(inputObj.picks[i]);
+      if (item === undefined) continue;
+      const step = asString(item.step);
+      const agentId = asString(item.agent);
+      if (step.length === 0 || agentId.length === 0) continue;
+      const stepLines = (checksByStep.get(step) ?? []).filter((l: StepCheckLine): boolean => !(l.ok && l.check === 'step'));
+      picks.push({
+        step,
+        agentId,
+        model: asOptionalString(item.model),
+        effort: asOptionalString(item.effort),
+        reason: asOptionalString(item.reason),
+        lines: stepLines,
+      });
+    }
+  }
+  const fallbackLines: StepCheckLine[] = [];
+  if (checksByStep.size === 0 && answer.length > 0) {
+    const answerLines = answer.split('\n');
+    for (let i = 0; i < answerLines.length; i++) {
+      const line = answerLines[i].trim();
+      if (line.startsWith('- ')) {
+        fallbackLines.push({ check: 'detail', ok: false, detail: line.substring(2).trim() });
+      }
+    }
+  }
+  return { kind, accepted, lines: fallbackLines, picks, next, answer };
+}
+
+// MARK: Session Sheets RPC Parsers & Encoders (Outline, Branches, Fork, Delegate, CancelContinue)
+
+export function parseDetailedOutlineEntries(value: unknown): DetailedOutlineEntry[] {
+  const obj = asObject(value);
+  const rawList: unknown[] = obj !== undefined && Array.isArray(obj.entries)
+    ? obj.entries
+    : (Array.isArray(value) ? value : []);
+  const out: DetailedOutlineEntry[] = [];
+  for (let i = 0; i < rawList.length; i++) {
+    const item = asObject(rawList[i]);
+    if (item === undefined) continue;
+    const entryId = asString(item.entryId) || asString(item.id);
+    if (entryId.length === 0) continue;
+    out.push({
+      pos: asInt(item.pos) ?? i,
+      entryId,
+      text: asString(item.text),
+      title: asOptionalString(item.title),
+      body: asOptionalString(item.body),
+      at: asNumber(item.at),
+    });
+  }
+  return out;
+}
+
+export function parseSessionBranchesResult(value: unknown): SessionBranchesResult {
+  const obj = asObject(value);
+  if (obj === undefined) {
+    return { branchCount: 0, hasBranches: false, nodes: [] };
+  }
+  const nodes: SessionBranchNode[] = [];
+  if (Array.isArray(obj.nodes)) {
+    for (let i = 0; i < obj.nodes.length; i++) {
+      const n = asObject(obj.nodes[i]);
+      if (n === undefined) continue;
+      const id = asString(n.id);
+      if (id.length === 0) continue;
+      nodes.push({
+        id,
+        parentId: asOptionalString(n.parentId),
+        label: asOptionalString(n.label),
+        preview: asString(n.preview),
+        previewRole: asString(n.previewRole) || 'user',
+        timestamp: asNumber(n.timestamp),
+        turnCount: Math.max(0, asInt(n.turnCount) ?? 0),
+        depth: Math.max(0, asInt(n.depth) ?? 0),
+        isLeaf: n.isLeaf === true,
+        isCurrent: n.isCurrent === true,
+        onActivePath: n.onActivePath === true,
+      });
+    }
+  }
+  return {
+    activeLeafId: asOptionalString(obj.activeLeafId),
+    branchCount: Math.max(0, asInt(obj.branchCount) ?? nodes.length),
+    hasBranches: obj.hasBranches === true || nodes.length > 1,
+    nodes,
+  };
+}
+
+export function parseDelegateAgentsResult(value: unknown): DelegateAgentsResult {
+  const obj = asObject(value);
+  if (obj === undefined) {
+    return { canDelegate: false, agents: [] };
+  }
+  const agents: DelegateTargetAgent[] = [];
+  if (Array.isArray(obj.agents)) {
+    for (let i = 0; i < obj.agents.length; i++) {
+      const a = asObject(obj.agents[i]);
+      if (a === undefined) continue;
+      const id = asString(a.id);
+      if (id.length === 0) continue;
+      const modes: DelegateModeOption[] = [];
+      if (Array.isArray(a.modes)) {
+        for (let j = 0; j < a.modes.length; j++) {
+          const m = asObject(a.modes[j]);
+          if (m === undefined) continue;
+          const mId = asString(m.id);
+          if (mId.length === 0) continue;
+          modes.push({
+            id: mId,
+            name: asString(m.name) || mId,
+            description: asOptionalString(m.description),
+          });
+        }
+      }
+      const inhObj = asObject(a.inheritedMode);
+      const inhId = asString(inhObj?.id);
+      agents.push({
+        id,
+        name: asString(a.name) || id,
+        harnessId: asString(a.harnessId),
+        harnessName: asString(a.harnessName),
+        isCurrent: a.isCurrent === true,
+        status: asString(a.status) || 'ready',
+        modes,
+        inheritedMode: inhId.length > 0 ? { id: inhId, name: asString(inhObj?.name) || inhId } : undefined,
+      });
+    }
+  }
+  return {
+    canDelegate: obj.canDelegate !== false && agents.length > 0,
+    reason: asOptionalString(obj.reason),
+    agents,
+  };
+}
+
+export function encodeForkSessionParams(
+  sessionId: string,
+  entryId?: string,
+  worktree?: ForkWorktreeMode,
+): WireObject {
+  const params: WireObject = { sessionId };
+  if (entryId !== undefined && entryId.length > 0) params.entryId = entryId;
+  if (worktree !== undefined) params.worktree = worktree;
+  return params;
+}
+
+export function encodeSwitchBranchParams(sessionId: string, branchId: string): WireObject {
+  return { sessionId, branchId };
+}
+
+export function encodeSessionIdParams(sessionId: string): WireObject {
+  return { sessionId };
+}
+
+export function extractSessionIdFromResult(raw: unknown): string {
+  const obj = asObject(raw);
+  if (obj === undefined) return '';
+  const direct = asString(obj.id);
+  if (direct.length > 0) return direct;
+  const sessionObj = asObject(obj.session);
+  return sessionObj !== undefined ? asString(sessionObj.id) : '';
+}
+
+export function encodeCancelContinueParams(sessionId: string): WireObject {
+  return { sessionId };
+}
+
+export function encodeDelegateSessionParams(
+  sessionId: string,
+  agentId: string,
+  promptText: string,
+  mode?: string,
+  title?: string,
+  language?: string,
+): WireObject {
+  const textPart: WireObject = { type: 'text', text: promptText };
+  const params: WireObject = {
+    sessionId,
+    agentId,
+    content: [textPart],
+  };
+  if (mode !== undefined && mode.length > 0) params.mode = mode;
+  if (title !== undefined && title.length > 0) params.title = title;
+  if (language !== undefined && language.length > 0) params.language = language;
+  return params;
+}
+
+export function encodeRemoteDelegationParams(record: RemoteDelegationRecord): WireObject {
+  const params: WireObject = {
+    sessionId: record.sessionId,
+    delegationId: record.delegationId,
+    phase: record.phase,
+    targetHostId: record.targetHostId ?? null,
+    targetHostName: record.targetHostName,
+    targetSessionId: record.targetSessionId,
+    targetProjectPath: record.targetProjectPath ?? null,
+    targetProjectName: record.targetProjectName ?? null,
+    targetAgentId: record.targetAgentId,
+    targetAgentName: record.targetAgentName,
+    targetTitle: record.targetTitle,
+  };
+  if (record.targetHostPlatform !== undefined && record.targetHostPlatform.length > 0) {
+    params.targetHostPlatform = record.targetHostPlatform;
+  }
+  if (record.promptPreview !== undefined && record.promptPreview.length > 0) {
+    params.promptPreview = record.promptPreview;
+  }
+  if (record.at !== undefined && record.at > 0) {
+    params.at = record.at;
+  }
+  return params;
 }

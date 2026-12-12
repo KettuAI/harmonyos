@@ -70,6 +70,19 @@ export interface PairingAnswerOutcome {
   errorMessage?: string;
 }
 
+/** Compact notification payload derived from the front pending discovery pairing request. */
+export interface PairingQueueNotificationSummary {
+  cardKey: string;
+  deviceName: string;
+  deviceModel: string;
+  code: string | null;
+  ready: boolean;
+  hostCount: number;
+  primaryHostName: string;
+  totalPendingCards: number;
+  expiresAt: number;
+}
+
 export type DiscoveryAnswerExecutor = (
   hostId: string,
   requestId: number,
@@ -234,6 +247,39 @@ export class PairingRequestQueue {
   /** Returns snapshots of all pending cards in display order. */
   all(): PendingPairingCard[] {
     return this.orderedCards().map((card: InternalCard): PendingPairingCard => snapshotCard(card));
+  }
+
+  /** Returns remaining whole seconds until `cardKey` (or front card) expires, clamped to >= 0. */
+  remainingSeconds(cardKey?: string, nowMs: number = Date.now()): number {
+    const card = cardKey !== undefined ? this.cards.get(cardKey) : this.orderedCards()[0];
+    if (card === undefined) {
+      return 0;
+    }
+    return Math.max(0, Math.ceil((card.expiresAt - nowMs) / 1000));
+  }
+
+  /**
+   * Builds a compact notification summary for the front pending pairing card so the local
+   * notification controller can alert the user about an incoming device pairing request.
+   */
+  summaryForNotification(nowMs: number = Date.now()): PairingQueueNotificationSummary | null {
+    this.pruneExpired(nowMs);
+    const current = this.front();
+    if (current === null) {
+      return null;
+    }
+    const primaryHostName = current.targets.length > 0 ? current.targets[0].hostName : '';
+    return {
+      cardKey: current.key,
+      deviceName: current.device.name,
+      deviceModel: current.device.model,
+      code: current.code,
+      ready: current.ready,
+      hostCount: current.targets.length,
+      primaryHostName,
+      totalPendingCards: this.cards.size,
+      expiresAt: current.expiresAt,
+    };
   }
 
   /** Returns the earliest expiration timestamp across all queued targets, or null when empty. */

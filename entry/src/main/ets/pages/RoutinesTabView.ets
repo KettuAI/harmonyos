@@ -18,7 +18,11 @@ import type {
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
-import { routineCopy } from '../theme/RoutineStrings';
+import {
+  routineCopy,
+  routineDeleteSessionsNote,
+  routineDeleteTitle,
+} from '../theme/RoutineStrings';
 import { KettuIcon } from '../components/KettuIcon';
 import { RoutineRow, RoutinesEmptyState } from '../components/RoutineRows';
 
@@ -35,6 +39,8 @@ export struct RoutinesTabView {
   onNewRoutine: (template?: RoutineExample) => void = () => {};
 
   @State refreshing: boolean = false;
+  @State pendingDelete: Routine | null = null;
+  @State deleting: boolean = false;
   private scroller: Scroller = new Scroller();
 
   private scopedRoutines(): Routine[] {
@@ -134,15 +140,91 @@ export struct RoutinesTabView {
     }
   }
 
-  private async handleDelete(routine: Routine): Promise<void> {
+  private async handleDuplicate(routine: Routine): Promise<void> {
     try {
-      await this.store.deleteRoutine(routine.hostId, routine.id);
+      await this.store.duplicateRoutine(routine.hostId, routine, routineCopy(this.lang).copySuffix);
     } catch (e) {
       this.store.showToast((e as Error).message, '', undefined, 'alert');
     }
   }
 
+  private async confirmDeleteRoutine(): Promise<void> {
+    const target = this.pendingDelete;
+    if (target === null || this.deleting) return;
+    this.deleting = true;
+    try {
+      await this.store.deleteRoutine(target.hostId, target.id);
+      this.pendingDelete = null;
+    } catch (e) {
+      this.store.showToast((e as Error).message, '', undefined, 'alert');
+    } finally {
+      this.deleting = false;
+    }
+  }
+
+  @Builder
+  private DeleteConfirmModal() {
+    if (this.pendingDelete !== null) {
+      Stack({ alignContent: Alignment.Center }) {
+        Column()
+          .width('100%')
+          .height('100%')
+          .backgroundColor(this.palette.scrim)
+          .onClick((): void => {
+            if (!this.deleting) this.pendingDelete = null;
+          });
+
+        Column({ space: 12 }) {
+          Text(routineDeleteTitle(this.pendingDelete.name, this.lang))
+            .fontSize(16.5)
+            .fontWeight(600)
+            .fontColor(this.palette.ink);
+          Text(routineDeleteSessionsNote(this.pendingDelete.sessions, this.lang))
+            .fontSize(13.5)
+            .lineHeight(19)
+            .fontColor(this.palette.ink2);
+          Row({ space: 10 }) {
+            Button({ type: ButtonType.Normal }) {
+              Text(routineCopy(this.lang).cancel)
+                .fontSize(14)
+                .fontColor(this.palette.ink);
+            }
+            .height(38)
+            .layoutWeight(1)
+            .borderRadius(10)
+            .backgroundColor(this.palette.subtle)
+            .enabled(!this.deleting)
+            .onClick((): void => { this.pendingDelete = null; });
+
+            Button({ type: ButtonType.Normal }) {
+              Text(this.deleting ? routineCopy(this.lang).deleting : routineCopy(this.lang).delete)
+                .fontSize(14)
+                .fontWeight(600)
+                .fontColor('#FFFFFF');
+            }
+            .height(38)
+            .layoutWeight(1)
+            .borderRadius(10)
+            .backgroundColor(this.palette.danger)
+            .enabled(!this.deleting)
+            .onClick((): void => { void this.confirmDeleteRoutine(); });
+          }
+          .width('100%')
+          .margin({ top: 4 });
+        }
+        .width('86%')
+        .padding(18)
+        .borderRadius(16)
+        .backgroundColor(this.palette.card)
+        .alignItems(HorizontalAlign.Start);
+      }
+      .width('100%')
+      .height('100%');
+    }
+  }
+
   build() {
+    Stack({ alignContent: Alignment.TopStart }) {
     Refresh({ refreshing: $$this.refreshing }) {
       Scroll(this.scroller) {
         Column({ space: 14 }) {
@@ -201,7 +283,8 @@ export struct RoutinesTabView {
                       onToggle: (r: Routine, en: boolean): void => { void this.handleToggle(r, en); },
                       onRunNow: (r: Routine): void => { void this.handleRunNow(r); },
                       onOpenActiveRun: (r: Routine): void => this.handleOpenActiveRun(r),
-                      onDelete: (r: Routine): void => { void this.handleDelete(r); },
+                      onDuplicate: (r: Routine): void => { void this.handleDuplicate(r); },
+                      onDelete: (r: Routine): void => { this.pendingDelete = r; },
                     });
                   },
                   (rt: Routine): string => `${rt.hostId}/${rt.id}:${rt.updatedAt}:${rt.state}:${rt.enabled}`,
@@ -235,7 +318,8 @@ export struct RoutinesTabView {
                       onToggle: (r: Routine, en: boolean): void => { void this.handleToggle(r, en); },
                       onRunNow: (r: Routine): void => { void this.handleRunNow(r); },
                       onOpenActiveRun: (r: Routine): void => this.handleOpenActiveRun(r),
-                      onDelete: (r: Routine): void => { void this.handleDelete(r); },
+                      onDuplicate: (r: Routine): void => { void this.handleDuplicate(r); },
+                      onDelete: (r: Routine): void => { this.pendingDelete = r; },
                     });
                   },
                   (rt: Routine): string => `${rt.hostId}/${rt.id}:${rt.updatedAt}:${rt.state}:${rt.enabled}`,
@@ -252,6 +336,7 @@ export struct RoutinesTabView {
       }
       .width('100%')
       .height('100%')
+      .align(Alignment.TopStart)
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Spring)
       .onDidScroll((_dx: number, dy: number): void => {
@@ -263,5 +348,12 @@ export struct RoutinesTabView {
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.desk);
+
+    if (this.pendingDelete !== null) {
+      this.DeleteConfirmModal();
+    }
+    }
+    .width('100%')
+    .height('100%');
   }
 }

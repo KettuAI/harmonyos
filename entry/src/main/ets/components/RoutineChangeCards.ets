@@ -29,6 +29,7 @@ import {
   routinePermissionLabel,
 } from '../theme/RoutineStrings';
 import { KettuIcon } from './KettuIcon';
+import { RequestWaitingFooter } from './RequestCardParts';
 import { TurnDots } from './TurnDots';
 
 interface RoutineDiffRow {
@@ -400,6 +401,7 @@ export struct RoutineChangeCard {
   @Prop entry: RoutineChangeEntry;
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
+  @Prop answersInDock: boolean = false;
   @State busy: boolean = false;
   @State errorText: string = '';
   onOpenRoutine?: (hostId: string, routineId: string) => void;
@@ -473,39 +475,47 @@ export struct RoutineChangeCard {
             .fontColor(this.palette.danger);
         }
 
-        Row({ space: 8 }) {
-          Button({ type: ButtonType.Normal }) {
-            Text(routineCopy(this.lang).rcDecline)
-              .fontSize(13)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink);
-          }
-          .height(36)
-          .layoutWeight(1)
-          .borderRadius(10)
-          .backgroundColor(this.palette.subtle)
-          .enabled(!this.busy)
-          .onClick((): void => { void this.submit('decline'); });
-
-          Button({ type: ButtonType.Normal }) {
-            Row({ space: 6 }) {
-              if (this.busy) {
-                TurnDots({ phase: 'chase', color: this.palette.primaryInk, dotGridSize: 12 });
-              }
-              Text(routineChangeConfirmLabel(this.entry.action, this.lang))
+        if (!this.answersInDock) {
+          Row({ space: 8 }) {
+            Button({ type: ButtonType.Normal }) {
+              Text(routineCopy(this.lang).rcDecline)
                 .fontSize(13)
-                .fontWeight(600)
-                .fontColor(this.palette.primaryInk);
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink);
             }
+            .height(36)
+            .layoutWeight(1)
+            .borderRadius(10)
+            .backgroundColor(this.palette.subtle)
+            .enabled(!this.busy)
+            .onClick((): void => { void this.submit('decline'); });
+
+            Button({ type: ButtonType.Normal }) {
+              Row({ space: 6 }) {
+                if (this.busy) {
+                  TurnDots({ phase: 'chase', color: this.palette.primaryInk, dotGridSize: 12 });
+                }
+                Text(routineChangeConfirmLabel(this.entry.action, this.lang))
+                  .fontSize(13)
+                  .fontWeight(600)
+                  .fontColor(this.palette.primaryInk);
+              }
+            }
+            .height(36)
+            .layoutWeight(1.4)
+            .borderRadius(10)
+            .backgroundColor(this.confirmButtonColor())
+            .enabled(!this.busy)
+            .onClick((): void => { void this.submit('confirm'); });
           }
-          .height(36)
-          .layoutWeight(1.4)
-          .borderRadius(10)
-          .backgroundColor(this.confirmButtonColor())
-          .enabled(!this.busy)
-          .onClick((): void => { void this.submit('confirm'); });
+          .width('100%');
+        } else {
+          RequestWaitingFooter({
+            palette: this.palette,
+            lang: this.lang,
+            textSizeIndex: this.store.textSizeIndex,
+          });
         }
-        .width('100%');
       }
       .width('100%')
       .padding(14)
@@ -515,7 +525,7 @@ export struct RoutineChangeCard {
         width: 1,
         color: this.entry.action === 'delete' || isFullAccessRoutine(this.entry.routine)
           ? this.palette.dangerBorder
-          : this.palette.line,
+          : this.palette.attRing,
       })
       .alignItems(HorizontalAlign.Start);
     }

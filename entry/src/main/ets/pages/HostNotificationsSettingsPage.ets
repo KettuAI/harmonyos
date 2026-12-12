@@ -15,9 +15,11 @@ import type {
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
+import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
 import type { KettuStrings } from '../theme/Strings';
 import { hostAdminStrings } from '../theme/HostAdminStrings';
 import { scaledFont } from '../theme/Typography';
+import { HostIcon } from '../components/HostIcon';
 import { KettuIcon } from '../components/KettuIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { TurnDots } from '../components/TurnDots';
@@ -113,6 +115,21 @@ export struct HostNotificationsSettingsPage {
 
       Scroll() {
         Column({ space: 16 }) {
+          if (this.store.hostById(this.hostId) !== undefined) {
+            Row({ space: 8 }) {
+              HostIcon({ platform: this.store.hostById(this.hostId)!.platform, iconSize: 16, tint: this.palette.ink2 });
+              Text(this.store.hostById(this.hostId)!.name)
+                .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink);
+            }
+            .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+            .borderRadius(12)
+            .backgroundColor(this.palette.card)
+            .border({ width: 0.5, color: this.palette.line })
+            .width('100%');
+          }
+
           if (this.loading) {
             Row() {
               TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 20 });
@@ -221,10 +238,11 @@ export struct HostNotificationsSettingsPage {
                         Text(this.sessionTitle(sid))
                           .fontSize(scaledFont(14, this.store.textSizeIndex)).fontColor(this.palette.ink)
                           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1);
-                        Button(hostAdminStrings(this.strings.language).notifUnmute)
-                          .height(28).padding({ left: 10, right: 10 }).borderRadius(12)
-                          .fontSize(scaledFont(12, this.store.textSizeIndex))
-                          .fontColor(this.palette.control).backgroundColor(this.palette.controlTint)
+                        Button(providersThemesStrings(this.strings.language).unmuteBtn)
+                          .height(30).padding({ left: 12, right: 12 }).borderRadius(15)
+                          .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(this.palette.control).backgroundColor(this.palette.primaryBg)
                           .onClick((): void => this.unmuteSession(sid));
                       }.padding({ left: 14, right: 14, top: 10, bottom: 10 }).width('100%');
                     }

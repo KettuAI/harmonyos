@@ -13,9 +13,10 @@ import { AccountAvatar, AccountLimitBar, AccountPill } from '../components/Accou
 import { HostIcon } from '../components/HostIcon';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
-import { ACCOUNT_STATE_KEY, accountSession, openAccountManage, refreshAccount } from '../state/AccountState';
+import { ACCOUNT_STATE_KEY, accountSession, openAccountManage, refreshAccount, signInAccount } from '../state/AccountState';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
+import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
 import type { KettuStrings } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
@@ -34,6 +35,7 @@ export struct AccountPage {
   @State private failed: boolean = false;
   @State private refreshing: boolean = false;
   @State private nowMs: number = Date.now();
+  @State private signingOutClientId: string = '';
   private alive: boolean = true;
 
   aboutToAppear(): void {
@@ -77,10 +79,13 @@ export struct AccountPage {
   }
 
   private async signOutRemoteClient(client: ListedClient): Promise<void> {
+    if (this.signingOutClientId.length > 0) return;
+    this.signingOutClientId = client.id;
     if (this.clients !== null) {
       this.clients = this.clients.filter((item: ListedClient): boolean => item.id !== client.id);
     }
     const ok = await accountSession.signOutClient(client.id);
+    this.signingOutClientId = '';
     if (!this.alive) {
       return;
     }
@@ -89,6 +94,58 @@ export struct AccountPage {
     }
     await this.loadClients();
     await refreshAccount(this.isZh() ? 'zh-CN' : 'en');
+  }
+
+  private confirmSignOutDevice(client: ListedClient): void {
+    const copy = providersThemesStrings(this.strings.language);
+    try {
+      this.getUIContext().showAlertDialog({
+        title: copy.accountSignOutDevice,
+        message: copy.accountSignOutDeviceConfirm.replace('{name}', client.name),
+        autoCancel: true,
+        primaryButton: {
+          value: copy.cancel,
+          action: (): void => {},
+        },
+        secondaryButton: {
+          value: copy.accountSignOutDevice,
+          fontColor: this.palette.dangerStrong,
+          action: (): void => {
+            void this.signOutRemoteClient(client);
+          },
+        },
+      });
+    } catch {
+      void this.signOutRemoteClient(client);
+    }
+  }
+
+  private confirmSwitchAccount(): void {
+    const copy = providersThemesStrings(this.strings.language);
+    const email = this.profile()?.email ?? '';
+    try {
+      this.getUIContext().showAlertDialog({
+        title: copy.accountSwitchConfirmTitle,
+        message: copy.accountSwitchConfirmBody.replace('{email}', email.length > 0 ? email : this.strings.accountTitle),
+        autoCancel: true,
+        primaryButton: {
+          value: copy.cancel,
+          action: (): void => {},
+        },
+        secondaryButton: {
+          value: copy.accountSwitchAccount,
+          fontColor: this.palette.control,
+          action: (): void => {
+            const ctx = this.getUIContext().getHostContext() as common.Context | undefined;
+            void accountSession.signOut().then((): Promise<void> => {
+              return signInAccount(ctx, this.isZh() ? 'zh-CN' : 'en', this.store.chosenDeviceName);
+            });
+          },
+        },
+      });
+    } catch {
+      // Dialog unavailable.
+    }
   }
 
   private showSignOutDeviceError(): void {
@@ -142,23 +199,12 @@ export struct AccountPage {
     return this.account.reading?.account ?? null;
   }
 
-  @Builder
-  private DeviceSwipeAction(client: ListedClient) {
-    Row({ space: 6 }) {
-      KettuIcon({ icon: 'logout', iconSize: 17, tint: '#FFFFFF' });
-      Text(this.strings.accountSignOut)
-        .fontSize(scaledFont(14, this.store.textSizeIndex))
-        .fontWeight(FontWeight.Medium)
-        .fontColor('#FFFFFF')
-        .maxLines(1);
-    }
-    .height('100%')
-    .padding({ left: 16, right: 16 })
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor(this.palette.dangerStrong)
-    .onClick((): void => {
-      void this.signOutRemoteClient(client);
-    });
+  private clientSubtitle(client: ListedClient): string {
+    const base = formatClientKettuLine(client, this.isZh());
+    if (client.current) return base;
+    const seen = formatClientLastSeen(client.lastUsedAt, this.nowMs, this.isZh());
+    if (seen.length === 0) return base;
+    return base.length > 0 ? `${base} · ${seen}` : seen;
   }
 
   @Builder
@@ -184,7 +230,7 @@ export struct AccountPage {
           .fontColor(this.palette.ink)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis });
-        Text(formatClientKettuLine(client, this.isZh()))
+        Text(this.clientSubtitle(client))
           .fontSize(scaledFont(13, this.store.textSizeIndex))
           .fontColor(this.palette.ink3)
           .maxLines(1)
@@ -199,18 +245,25 @@ export struct AccountPage {
           palette: this.palette,
           textSizeIndex: this.store.textSizeIndex,
         });
-      } else if (formatClientLastSeen(client.lastUsedAt, this.nowMs, this.isZh()).length > 0) {
-        Text(formatClientLastSeen(client.lastUsedAt, this.nowMs, this.isZh()))
-          .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-          .fontColor(this.palette.ink2)
-          .maxLines(1);
+      } else {
+        Button(providersThemesStrings(this.strings.language).accountSignOutDevice)
+          .height(30)
+          .padding({ left: 10, right: 10 })
+          .borderRadius(999)
+          .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.dangerStrong)
+          .backgroundColor(this.palette.dangerTint)
+          .enabled(this.signingOutClientId.length === 0)
+          .onClick((): void => {
+            this.confirmSignOutDevice(client);
+          });
       }
     }
     .width('100%')
     .padding({ left: 14, right: 14, top: 12, bottom: 12 })
     .backgroundColor(this.palette.card)
-    .alignItems(VerticalAlign.Center)
-    .accessibilityGroup(true);
+    .alignItems(VerticalAlign.Center);
   }
 
   build() {
@@ -351,19 +404,8 @@ export struct AccountPage {
         ListItemGroup() {
           if (this.clients !== null) {
             ForEach(this.clients, (client: ListedClient) => {
-              if (client.current) {
-                ListItem() {
-                  this.DeviceRowContent(client);
-                }
-              } else {
-                ListItem() {
-                  this.DeviceRowContent(client);
-                }
-                .swipeAction({
-                  end: {
-                    builder: (): void => { this.DeviceSwipeAction(client); },
-                  },
-                });
+              ListItem() {
+                this.DeviceRowContent(client);
               }
             }, (client: ListedClient): string => `${client.id}:${client.current}:${client.lastUsedAt ?? 0}:${client.name}`);
           } else if (this.failed) {
@@ -423,9 +465,32 @@ export struct AccountPage {
             .padding({ left: 6, right: 6, top: 8 });
         }
 
-        // 4. Delete account link section ("删除账号…").
+        // 4. Switch account + Delete account actions.
         ListItem() {
           Column({ space: 0 }) {
+            Row({ space: 12 }) {
+              Stack({ alignContent: Alignment.Center }) {
+                KettuIcon({ icon: 'swap', iconSize: 19, tint: this.palette.control });
+              }
+              .width(24)
+              .height(24);
+              Text(providersThemesStrings(this.strings.language).accountSwitchAccount)
+                .fontSize(scaledFont(16, this.store.textSizeIndex))
+                .fontColor(this.palette.control)
+                .layoutWeight(1)
+                .maxLines(1);
+              KettuIcon({ icon: 'chevron-right', iconSize: 14, tint: this.palette.faint });
+            }
+            .width('100%')
+            .padding({ left: 14, right: 14, top: 13, bottom: 13 })
+            .borderRadius(15)
+            .backgroundColor(this.palette.card)
+            .border({ width: 0.5, color: this.palette.line })
+            .margin({ bottom: 12 })
+            .onClick((): void => {
+              this.confirmSwitchAccount();
+            });
+
             Row({ space: 12 }) {
               Stack({ alignContent: Alignment.Center }) {
                 KettuIcon({ icon: 'trash', iconSize: 19, tint: this.palette.dangerStrong });

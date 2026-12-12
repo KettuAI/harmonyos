@@ -159,6 +159,7 @@ import {
   PairedHost,
   PairingAnswerOutcome,
   PairingHostMeta,
+  PairingQueueNotificationSummary,
   PairingRequestQueue,
   ParentSubSessionStats,
   parseHomeProjectLayout,
@@ -560,6 +561,7 @@ import type { UsageLimitsFeedState, UsageLimitsSpendCode } from './UsageLimitsFe
 import type { UsageLimitsCards, UsageLimitsHost } from './UsageLimitsModel';
 import { UsageCalendar } from './UsageCalendar';
 import type { UsageHost, UsageRange, UsageScope, UsageState } from './UsageTypes';
+import { createDemoPairedHosts, DemoHostResponder } from './DemoHostResponder';
 import { i18n } from '@kit.LocalizationKit';
 
 export type HostEventListener = (hostId: string, event: HostWireEvent) => void;
@@ -942,6 +944,7 @@ export class AppStore {
   frontPairingRequest: PendingPairingCard | null = null;
   pendingPairingCount: number = 0;
   pairingRequestDismissed: boolean = false;
+  newlyPairedHostId: string = '';
   remoteAccessStatusByHost: Record<string, RemoteAccessStatusData> = {};
   remoteAccessSettingsByHost: Record<string, RemoteAccessSettingsData> = {};
   remoteAccessRevision: number = 0;
@@ -984,6 +987,8 @@ export class AppStore {
   private savedHosts: Map<string, PairedHost> = new Map();
   private connections: Map<string, LiveHost> = new Map();
   private clients: Map<string, HostSessions> = new Map();
+  private demoHosts: Set<string> = new Set();
+  private demoResponders: Map<string, DemoHostResponder> = new Map();
   private usageFeed: UsageFeed | null = null;
   private usageLimitsFeed: UsageLimitsFeed | null = null;
   private usageHostId: string | undefined;
@@ -1031,6 +1036,47 @@ export class AppStore {
   private accountAttachInFlight: Set<string> = new Set();
   // Disk copy of host lists and recent threads, as Kettu for iOS DeviceCache. Null in tests.
   deviceCache: DeviceCache | null = null;
+  // Integration hooks registered by Index.ets (null in isolated unit tests).
+  onHostConnected: ((hostId: string) => void) | null = null;
+  onNotificationStateChanged: ((
+    items: NeedItem[],
+    pendingPairingCount: number,
+    pairingSummary: PairingQueueNotificationSummary | null,
+    foreground: boolean,
+    activeSessionId: string | null,
+  ) => void) | null = null;
+  private notifSyncTimer: number = -1;
+
+  dismissNewlyPairedSetup(): void {
+    this.newlyPairedHostId = '';
+  }
+
+  pairingNotificationSummary(): PairingQueueNotificationSummary | null {
+    return this.pairingQueue.summaryForNotification(Date.now());
+  }
+
+  syncNotificationsNow(): void {
+    clearTimeout(this.notifSyncTimer);
+    this.notifSyncTimer = -1;
+    const hook = this.onNotificationStateChanged;
+    if (hook === null) return;
+    hook(
+      this.globalNeedItems(),
+      this.pendingPairingCount,
+      this.pairingQueue.summaryForNotification(Date.now()),
+      this.foreground,
+      this.activeSessionId,
+    );
+  }
+
+  private scheduleNotificationSync(): void {
+    if (this.onNotificationStateChanged === null) return;
+    clearTimeout(this.notifSyncTimer);
+    this.notifSyncTimer = setTimeout((): void => {
+      this.notifSyncTimer = -1;
+      this.syncNotificationsNow();
+    }, 60);
+  }
 
   private usageHosts(): UsageHost[] {
     const selected = this.usageHostId ?? this.selectedHostId;
@@ -1513,10 +1559,12 @@ export class AppStore {
       void this.loadPendingAskForSession(s, readKey);
     }
     this.pendingAskNeedsDrain = remainingSkipped;
+    this.scheduleNotificationSync();
   }
 
   private setPendingAskState(fullSessionId: string, state: PendingSessionAskState): void {
     this.pendingAsksBySession = recordSet(this.pendingAsksBySession, fullSessionId, state);
+    this.scheduleNotificationSync();
   }
 
   private async loadPendingAskForSession(session: SessionSummary, readKey: string): Promise<void> {
@@ -5160,7 +5208,7 @@ export class AppStore {
   }
 
   canUpload(hostId: string): boolean {
-    return this.connections.get(hostId)?.carriesBytes === true && this.hostOnline(hostId);
+    return (this.demoHosts.has(hostId) || this.connections.get(hostId)?.carriesBytes === true) && this.hostOnline(hostId);
   }
 
   private clientFor(hostId: string): HostSessions {
@@ -5603,6 +5651,7 @@ export class AppStore {
       }
     }
     const active = this.activeSessionId;
+    this.scheduleNotificationSync();
     if (active === null) return;
     if (foreground) this.scheduleHeld(active);
     else if (this.draftTimers.has(active)) void this.persistDraft(active);
@@ -5634,6 +5683,8 @@ export class AppStore {
 
   closeConnections(): void {
     this.hostGeneration++;
+    clearTimeout(this.notifSyncTimer);
+    this.notifSyncTimer = -1;
     this.closeUsage();
     this.closePairingSheet();
     this.clearAllPairingRequests();
@@ -6042,6 +6093,7 @@ export class AppStore {
       void client.call(client.wire.unwatchSession(id.substring(hostId.length + 1))).catch(() => {});
       void client.call(client.wire.show([])).catch(() => {});
     }
+    this.scheduleNotificationSync();
   }
 
   async openSession(id: string): Promise<void> {
@@ -6058,6 +6110,7 @@ export class AppStore {
     if (this.activeSummary) this.restoreAttachments(id, this.activeSummary.hostId);
     this.countSessionOpen();
     this.scheduleHeld(id);
+    this.scheduleNotificationSync();
     if (this.signal(this.activeHost) === 'connected') await this.loadSession(id);
   }
 
@@ -6665,6 +6718,7 @@ export class AppStore {
         this.pruneExpiredPairingRequests();
       }, delay);
     }
+    this.scheduleNotificationSync();
   }
 
   /** Collapses the front approval sheet while keeping the pending request for banner reopen. */
@@ -6742,6 +6796,7 @@ export class AppStore {
       this.frontPairingRequest = null;
       this.pendingPairingCount = 0;
       this.pairingRequestDismissed = false;
+      this.scheduleNotificationSync();
     }
   }
 
@@ -6868,6 +6923,8 @@ export class AppStore {
       return;
     }
     if (hostGeneration !== this.hostGeneration) return;
+    const wasKnown = this.savedHosts.has(host.id);
+    const wasOnboarding = this.showsOnboarding;
     const existing = this.connections.get(host.id);
     this.connections.delete(host.id);
     existing?.disconnect();
@@ -6878,6 +6935,9 @@ export class AppStore {
     await this.reconnect(host.id);
     this.finishOnboarding();
     if (generation === this.pairingGeneration) this.closePairingSheet();
+    if (!wasKnown && !wasOnboarding) {
+      this.newlyPairedHostId = host.id;
+    }
     void this.refreshDevices();
   }
 
@@ -7360,6 +7420,7 @@ export class AppStore {
         this.showHost(host, signal, reason);
         if (signal === 'unreachable' || signal === 'offline') relayRegions.failed();
         if (this.activeSessionId?.startsWith(id + '/')) this.threadError = null;
+        this.scheduleNotificationSync();
       },
       onConnected: (host: PairedHost, resumed: boolean, deviceId: string): void => {
         if (this.connections.get(id) === link) this.connected(host, resumed, deviceId);
@@ -7471,6 +7532,8 @@ export class AppStore {
     if ((this.hostLoadWatchCounts.get(host.id) ?? 0) > 0 && this.connections.get(host.id)?.loadSupported === true) {
       void this.renewHostLoadLease(host.id);
     }
+    this.onHostConnected?.(host.id);
+    this.scheduleNotificationSync();
   }
 
   // The host's sessions as this device saved them while it was connected, shown until the live
@@ -7639,6 +7702,8 @@ export class AppStore {
       const host = await link.pair(resolvedLink);
       if (this.pendingPair !== link) { return false; }
       this.pendingPair = null;
+      const wasKnown = this.savedHosts.has(host.id);
+      const wasOnboarding = this.showsOnboarding;
       const existing = this.connections.get(host.id);
       this.connections.delete(host.id);
       existing?.disconnect();
@@ -7650,6 +7715,9 @@ export class AppStore {
       await this.reconnect(host.id);
       this.finishOnboarding();
       this.closePairingSheet();
+      if (!wasKnown && !wasOnboarding) {
+        this.newlyPairedHostId = host.id;
+      }
       return true;
     } catch {
       if (this.pendingPair === link) {
@@ -7885,7 +7953,79 @@ export class AppStore {
   }
 
   isHostLoadSupported(hostId: string): boolean {
-    return this.connections.get(hostId)?.loadSupported === true;
+    return this.demoHosts.has(hostId) || this.connections.get(hostId)?.loadSupported === true;
+  }
+
+  /**
+   * Debug-only helper that mounts in-memory fixture hosts through the real HostSessions wire pipeline.
+   * Never invoked unless BuildProfile.DEBUG && want.parameters['kettu_demo'] === true.
+   */
+  loadDemoHosts(): void {
+    const seeds = createDemoPairedHosts();
+    this.onboardingFinished = true;
+    this.hostStorageError = false;
+    for (let i = 0; i < seeds.length; i++) {
+      const seed = seeds[i];
+      const host: PairedHost = {
+        id: seed.id,
+        hostKey: seed.hostKey,
+        name: seed.name,
+        platform: seed.platform,
+        version: seed.version,
+        route: seed.route,
+        addresses: seed.addresses,
+        relay: seed.relay,
+      };
+      if (this.demoHosts.has(host.id) && this.clients.has(host.id)) {
+        continue;
+      }
+      const responder = new DemoHostResponder(host.id);
+      this.demoHosts.add(host.id);
+      this.demoResponders.set(host.id, responder);
+      this.savedHosts.set(host.id, host);
+      const client = new HostSessions(
+        host.id,
+        host.name,
+        async (raw: string, _upload?: Uint8Array): Promise<void> => {
+          const reply = responder.handle(raw);
+          if (reply !== null) {
+            setTimeout((): void => {
+              const activeClient = this.clients.get(host.id);
+              if (activeClient !== client) return;
+              try {
+                const parsed = JSON.parse(reply) as Record<string, Object>;
+                if (this.usageFeed?.receive(host.id, parsed)) return;
+                this.usageLimitsFeed?.receive(host.id, parsed);
+                activeClient.receive(parsed);
+              } catch {
+                // Ignore malformed demo payload.
+              }
+            }, 0);
+          }
+        },
+        (update: LiveSessionUpdate): void => this.receiveUpdate(host.id, update),
+      );
+      this.clients.set(host.id, client);
+      this.connected(host, false, 'demo-harmony-phone');
+    }
+  }
+
+  /** Debug-only reset to inspect onboarding flows on an emulator even after demo hosts loaded. */
+  resetForDemoOnboarding(): void {
+    for (const id of Array.from(this.demoHosts)) {
+      this.clients.get(id)?.close();
+      this.clients.delete(id);
+      this.savedHosts.delete(id);
+      this.demoResponders.delete(id);
+    }
+    this.demoHosts.clear();
+    this.hosts = [];
+    this.sessions = [];
+    this.bots = [];
+    this.artifacts = [];
+    this.routines = [];
+    this.onboardingFinished = false;
+    this.onboardingStep = 'welcome';
   }
 
   hostDetails(hostId: string): HostDetails | undefined {

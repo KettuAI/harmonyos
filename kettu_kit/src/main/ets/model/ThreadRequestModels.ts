@@ -774,3 +774,442 @@ export interface GenUiEntry {
   expiresAt?: number;
   height?: number;
 }
+
+// MARK: Visual Decision Cards (request_decision / decisions.answer / decisions.undo)
+
+export type DecisionCompareMode = 'swipe' | 'side' | 'flip';
+export type DecisionStatus = 'waiting' | 'answered' | 'withdrawn' | 'expired';
+export type DecisionAnswerKind = 'pick' | 'revise' | 'none';
+export type DecisionPreviewKind = 'artifact' | 'image' | 'html' | 'none';
+
+export interface DecisionFallbackImage {
+  blobId: string;
+  mime: string;
+  width?: number;
+  height?: number;
+  alt?: string;
+}
+
+export interface DecisionOptionPreview {
+  kind: DecisionPreviewKind;
+  artifactId?: string;
+  version?: number;
+  path?: string;
+  blobId?: string;
+  mime?: string;
+  alt?: string;
+  html?: string;
+  width?: number;
+  height?: number;
+}
+
+export interface DecisionOption {
+  id: string;
+  label: string;
+  summary: string;
+  then?: string;
+  role?: string;
+  recommended?: boolean;
+  preview: DecisionOptionPreview;
+}
+
+export interface DecisionAnswer {
+  kind: DecisionAnswerKind;
+  optionId?: string;
+  note?: string;
+  at: number;
+  device?: FromDevice;
+  undoUntil?: number;
+}
+
+export interface DecisionEntry {
+  id: string;
+  title: string;
+  prompt?: string;
+  compare: DecisionCompareMode;
+  options: DecisionOption[];
+  status: DecisionStatus;
+  answer?: DecisionAnswer;
+  withdrawnReason?: string;
+  fallbackImages?: DecisionFallbackImage[];
+  expiresAt?: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface DecisionAnswerResult {
+  answeredAt: number;
+  undoUntil?: number;
+}
+
+export interface DecisionUndoResult {
+  dispatched: boolean;
+}
+
+export function isCurrentDecisionOption(option: DecisionOption): boolean {
+  return option.role === 'current';
+}
+
+/** Orders decision options with any `role === 'current'` baseline first, preserving relative order otherwise. */
+export function orderedDecisionOptions(options: DecisionOption[]): DecisionOption[] {
+  const current: DecisionOption[] = [];
+  const rest: DecisionOption[] = [];
+  for (let i = 0; i < options.length; i++) {
+    if (isCurrentDecisionOption(options[i])) {
+      current.push(options[i]);
+    } else {
+      rest.push(options[i]);
+    }
+  }
+  return current.concat(rest);
+}
+
+/** Short badge letter for a non-current option (A, B, C, ...), or empty string for `current`. */
+export function decisionOptionLetter(option: DecisionOption, ordered: DecisionOption[]): string {
+  if (isCurrentDecisionOption(option)) return '';
+  let letterIdx = 0;
+  for (let i = 0; i < ordered.length; i++) {
+    if (isCurrentDecisionOption(ordered[i])) continue;
+    if (ordered[i].id === option.id) {
+      if (letterIdx < 26) {
+        return String.fromCharCode(65 + letterIdx);
+      }
+      return String(letterIdx + 1);
+    }
+    letterIdx++;
+  }
+  return '';
+}
+
+/** Concise badge label for an option: "Current" (or localized) when current, otherwise its letter or label. */
+export function decisionShortLabel(option: DecisionOption, ordered: DecisionOption[], zh: boolean = false): string {
+  if (isCurrentDecisionOption(option)) {
+    return option.label.trim().length > 0 ? option.label.trim() : (zh ? '当前' : 'Current');
+  }
+  const letter = decisionOptionLetter(option, ordered);
+  if (letter.length > 0) return letter;
+  return option.label;
+}
+
+/** Recommended option id, falling back to the first non-current option, or first option. */
+export function defaultDecisionOptionId(options: DecisionOption[]): string {
+  const ordered = orderedDecisionOptions(options);
+  for (let i = 0; i < ordered.length; i++) {
+    if (ordered[i].recommended === true) return ordered[i].id;
+  }
+  for (let i = 0; i < ordered.length; i++) {
+    if (!isCurrentDecisionOption(ordered[i])) return ordered[i].id;
+  }
+  return ordered.length > 0 ? ordered[0].id : '';
+}
+
+export function decisionOptionById(options: DecisionOption[], optionId?: string): DecisionOption | undefined {
+  if (optionId === undefined || optionId.length === 0) return undefined;
+  for (let i = 0; i < options.length; i++) {
+    if (options[i].id === optionId) return options[i];
+  }
+  return undefined;
+}
+
+export function decisionHasVisualPreviews(entry: DecisionEntry): boolean {
+  for (let i = 0; i < entry.options.length; i++) {
+    if (entry.options[i].preview.kind !== 'none') return true;
+  }
+  return entry.fallbackImages !== undefined && entry.fallbackImages.length > 0;
+}
+
+export function decisionCanUndo(entry: DecisionEntry, now: number = Date.now()): boolean {
+  if (entry.status !== 'answered') return false;
+  const until = entry.answer?.undoUntil;
+  if (until === undefined || until <= 0) return false;
+  return now < until;
+}
+
+export interface DecisionArtifactTarget {
+  artifactId: string;
+  version?: number;
+  path?: string;
+}
+
+export function decisionArtifactPreview(
+  entry: DecisionEntry,
+  preferredOptionId?: string,
+): DecisionArtifactTarget | undefined {
+  if (preferredOptionId !== undefined && preferredOptionId.length > 0) {
+    const preferred = decisionOptionById(entry.options, preferredOptionId);
+    if (preferred !== undefined && preferred.preview.kind === 'artifact' &&
+      preferred.preview.artifactId !== undefined && preferred.preview.artifactId.length > 0) {
+      return {
+        artifactId: preferred.preview.artifactId,
+        version: preferred.preview.version,
+        path: preferred.preview.path,
+      };
+    }
+  }
+  const ordered = orderedDecisionOptions(entry.options);
+  for (let i = 0; i < ordered.length; i++) {
+    const p = ordered[i].preview;
+    if (p.kind === 'artifact' && p.artifactId !== undefined && p.artifactId.length > 0) {
+      return { artifactId: p.artifactId, version: p.version, path: p.path };
+    }
+  }
+  return undefined;
+}
+
+// MARK: Kettu Resume / Retry / File-Access Dividers (FromKettuEvent)
+
+export type FromKettuEventKind =
+  | 'resumed'
+  | 'retried'
+  | 'file_access_reopened'
+  | 'file_access_allowed'
+  | 'work_asks'
+  | 'decision_answer'
+  | 'decision_undo'
+  | 'other';
+
+export interface FromKettuEvent {
+  kind: FromKettuEventKind;
+  reason?: string;
+  hostName?: string;
+  carriedText?: string;
+  rawEvent: string;
+}
+
+export function isKettuDividerEvent(event: FromKettuEvent | undefined): boolean {
+  if (event === undefined) return false;
+  return event.kind === 'resumed' || event.kind === 'retried' ||
+    event.kind === 'file_access_reopened' || event.kind === 'file_access_allowed';
+}
+
+// MARK: Swarm Receipt & Live Summary Models (for Session thread & Integration hook)
+
+export type SwarmMemberStateLite = 'working' | 'waiting' | 'stopped' | 'killed' | 'quota_paused' | 'done';
+
+export interface SwarmMemberLite {
+  name: string;
+  role: string;
+  model?: string;
+  state: SwarmMemberStateLite;
+  sessionId?: string;
+  quotaReason?: string;
+}
+
+export interface SwarmSnapshotLite {
+  id: string;
+  title: string;
+  goal?: string;
+  status: 'active' | 'done' | 'stopped';
+  members: SwarmMemberLite[];
+  doneCount: number;
+  totalCount: number;
+  boardPostCount: number;
+  updatedAt: number;
+}
+
+export interface SwarmReceiptEntry {
+  id: string;
+  swarmId: string;
+  title: string;
+  goal?: string;
+  status: 'active' | 'done' | 'stopped';
+  members: SwarmMemberLite[];
+  doneCount: number;
+  memberCount: number;
+  boardPostCount: number;
+  updatedAt: number;
+}
+
+// MARK: Workflow Step Check Cards (`report_step` / `pick_step_agents`)
+
+export type StepCheckKind = 'report' | 'pick';
+
+export interface StepCheckLine {
+  check: string;
+  ok: boolean;
+  detail?: string;
+}
+
+export interface StepCheckPickItem {
+  step: string;
+  agentId: string;
+  model?: string;
+  effort?: string;
+  reason?: string;
+  lines: StepCheckLine[];
+}
+
+export type StepCheckNextKind =
+  | 'review'
+  | 'pick'
+  | 'start'
+  | 'wait'
+  | 'person'
+  | 'end'
+  | 'retry'
+  | 'stuck'
+  | 'unknown';
+
+export interface StepCheckNext {
+  kind: StepCheckNextKind;
+  steps: string[];
+  end?: 'done' | 'dropped';
+}
+
+export interface StepCheckData {
+  kind: StepCheckKind;
+  accepted: boolean;
+  outcome?: string;
+  lines: StepCheckLine[];
+  picks: StepCheckPickItem[];
+  next?: StepCheckNext;
+  answer: string;
+}
+
+/** Normalizes `mcp__kettu__report_step` / `kettu: report_step` / `kettu_pick_step_agents` to its short tool name. */
+export function normalizeKettuToolName(title: string): string {
+  let name = title.trim();
+  if (name.startsWith('mcp__kettu__')) {
+    name = name.substring('mcp__kettu__'.length);
+  } else if (name.startsWith('kettu')) {
+    const rest = name.substring('kettu'.length);
+    const trimmed = rest.replace(/^ +/, '');
+    if (trimmed.startsWith(':') || trimmed.startsWith('：')) {
+      name = trimmed.substring(1).replace(/^ +/, '');
+    } else if (rest.startsWith('_') || rest.startsWith('.') || rest.startsWith('/')) {
+      name = rest.substring(1);
+    }
+  }
+  return name;
+}
+
+export function stepCheckKindOfTitle(title: string): StepCheckKind | undefined {
+  const short = normalizeKettuToolName(title);
+  if (short === 'report_step') return 'report';
+  if (short === 'pick_step_agents') return 'pick';
+  return undefined;
+}
+
+// MARK: Sidecar Metadata Registries (immune to ArkUI @Prop proxying, zero DomainModels.ts edits)
+
+export const KETTU_DECISION_MARKER: string = '__kettu_decision__';
+export const KETTU_SWARM_RECEIPT_MARKER: string = '__kettu_swarm_receipt__';
+export const KETTU_UNKNOWN_ENTRY_MARKER: string = '__kettu_unknown__';
+
+const MAX_REGISTRY_SIZE: number = 2048;
+
+const decisionRegistry: Map<string, DecisionEntry> = new Map();
+const swarmReceiptRegistry: Map<string, SwarmReceiptEntry> = new Map();
+const kettuEventRegistry: Map<string, FromKettuEvent> = new Map();
+const unknownEntryKindRegistry: Map<string, string> = new Map();
+const stepCheckRegistry: Map<string, StepCheckData> = new Map();
+const sessionSwarmRegistry: Map<string, SwarmSnapshotLite> = new Map();
+const sessionContinuesAtRegistry: Map<string, number> = new Map();
+
+function boundedSet<T>(map: Map<string, T>, key: string, value: T): void {
+  map.delete(key);
+  map.set(key, value);
+  if (map.size > MAX_REGISTRY_SIZE) {
+    for (const oldest of map.keys()) {
+      map.delete(oldest);
+      break;
+    }
+  }
+}
+
+export function decisionEntryRevisionMarker(decision: DecisionEntry): string {
+  const ans = decision.answer;
+  return `${KETTU_DECISION_MARKER}:${decision.status}:${decision.updatedAt}:${ans?.kind ?? ''}:${ans?.optionId ?? ''}`;
+}
+
+export function swarmReceiptRevisionMarker(receipt: SwarmReceiptEntry): string {
+  return `${KETTU_SWARM_RECEIPT_MARKER}:${receipt.swarmId}:${receipt.status}:${receipt.doneCount}:${receipt.memberCount}:${receipt.boardPostCount}`;
+}
+
+export function unknownEntryMarker(rawKind: string): string {
+  return `${KETTU_UNKNOWN_ENTRY_MARKER}:${rawKind}`;
+}
+
+export function registerDecisionEntry(entryId: string, decision: DecisionEntry): void {
+  boundedSet(decisionRegistry, entryId, decision);
+}
+
+export function decisionByEntryId(entryId: string, kind: string, text?: string): DecisionEntry | undefined {
+  if (kind !== 'unsupported') return undefined;
+  if (text === undefined || !text.startsWith(KETTU_DECISION_MARKER)) return undefined;
+  return decisionRegistry.get(entryId);
+}
+
+export function registerSwarmReceiptEntry(entryId: string, receipt: SwarmReceiptEntry): void {
+  boundedSet(swarmReceiptRegistry, entryId, receipt);
+}
+
+export function swarmReceiptByEntryId(entryId: string, kind: string, text?: string): SwarmReceiptEntry | undefined {
+  if (kind !== 'unsupported') return undefined;
+  if (text === undefined || !text.startsWith(KETTU_SWARM_RECEIPT_MARKER)) return undefined;
+  return swarmReceiptRegistry.get(entryId);
+}
+
+export function registerKettuEvent(entryId: string, event: FromKettuEvent): void {
+  boundedSet(kettuEventRegistry, entryId, event);
+}
+
+export function kettuEventByEntryId(entryId: string, kind: string): FromKettuEvent | undefined {
+  if (kind !== 'user') return undefined;
+  return kettuEventRegistry.get(entryId);
+}
+
+export function registerUnknownEntryKind(entryId: string, rawKind: string): void {
+  boundedSet(unknownEntryKindRegistry, entryId, rawKind);
+}
+
+export function unknownEntryKindByEntryId(entryId: string, kind: string, text?: string): string | undefined {
+  if (kind !== 'unsupported') return undefined;
+  if (text !== undefined && text.startsWith(KETTU_UNKNOWN_ENTRY_MARKER + ':')) {
+    return text.substring(KETTU_UNKNOWN_ENTRY_MARKER.length + 1);
+  }
+  return unknownEntryKindRegistry.get(entryId);
+}
+
+export function registerStepCheckData(entryId: string, data: StepCheckData): void {
+  boundedSet(stepCheckRegistry, entryId, data);
+}
+
+export function stepCheckByEntryId(entryId: string, kind: string): StepCheckData | undefined {
+  if (kind !== 'tool') return undefined;
+  return stepCheckRegistry.get(entryId);
+}
+
+export function registerSessionSwarm(sessionId: string, swarm: SwarmSnapshotLite | null): void {
+  if (swarm === null) {
+    sessionSwarmRegistry.delete(sessionId);
+  } else {
+    boundedSet(sessionSwarmRegistry, sessionId, swarm);
+  }
+}
+
+export function sessionSwarmOf(sessionId: string): SwarmSnapshotLite | undefined {
+  return sessionSwarmRegistry.get(sessionId);
+}
+
+export function registerSessionContinuesAt(sessionId: string, continuesAt: number | null): void {
+  if (continuesAt === null || continuesAt <= 0) {
+    sessionContinuesAtRegistry.delete(sessionId);
+  } else {
+    boundedSet(sessionContinuesAtRegistry, sessionId, continuesAt);
+  }
+}
+
+export function sessionContinuesAtOf(sessionId: string): number | undefined {
+  return sessionContinuesAtRegistry.get(sessionId);
+}
+
+export function clearThreadEntrySidecars(): void {
+  decisionRegistry.clear();
+  swarmReceiptRegistry.clear();
+  kettuEventRegistry.clear();
+  unknownEntryKindRegistry.clear();
+  stepCheckRegistry.clear();
+  sessionSwarmRegistry.clear();
+  sessionContinuesAtRegistry.clear();
+}

@@ -239,7 +239,7 @@ export struct ProblemReportCard {
       .width('100%')
       .backgroundColor(this.palette.card)
       .borderRadius(16)
-      .border({ width: 0.5, color: this.palette.line })
+      .border({ width: 1, color: this.palette.attRing })
       .bindSheet($$this.editOpen, this.EditReportSheet, {
         height: SheetSize.MEDIUM,
         dragBar: true,
@@ -638,7 +638,7 @@ export struct PublishCard {
       .width('100%')
       .backgroundColor(this.palette.card)
       .borderRadius(16)
-      .border({ width: 0.5, color: this.palette.line });
+      .border({ width: 1, color: this.palette.attRing });
     }
   }
 }

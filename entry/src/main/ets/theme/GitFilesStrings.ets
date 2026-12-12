@@ -93,6 +93,41 @@ export interface GitFilesCopy {
   cancel: string;
   create: string;
   save: string;
+  // File Preview & Editor (D3)
+  editAction: string;
+  readingView: string;
+  sourceView: string;
+  unsavedChanges: string;
+  saveChangesTitle: string;
+  saveChangesMessage: string;
+  dontSave: string;
+  conflictTitle: string;
+  conflictMessage: string;
+  reloadFromHost: string;
+  keepMine: string;
+  findPlaceholder: string;
+  replacePlaceholder: string;
+  replaceOne: string;
+  replaceAll: string;
+  matchCase: string;
+  wholeWord: string;
+  regex: string;
+  undo: string;
+  redo: string;
+  indent: string;
+  outdent: string;
+  findAndReplace: string;
+  readOnlyNonUtf8: string;
+  readOnlyTooLarge: string;
+  tooLargeSaveError: string;
+  fileEmpty: string;
+  fileSaved: string;
+  fileReloaded: string;
+  plainText: string;
+  changedSinceLastCommit: string;
+  expandCommitFiles: string;
+  collapseCommitFiles: string;
+  viewFullCommit: string;
 }
 
 const EN: GitFilesCopy = {
@@ -184,6 +219,40 @@ const EN: GitFilesCopy = {
   cancel: 'Cancel',
   create: 'Create',
   save: 'Save',
+  editAction: 'Edit',
+  readingView: 'Reading',
+  sourceView: 'Source',
+  unsavedChanges: 'Unsaved changes',
+  saveChangesTitle: 'Save changes to {file}?',
+  saveChangesMessage: "Your changes are lost if you don't save them.",
+  dontSave: "Don't save",
+  conflictTitle: '{file} changed',
+  conflictMessage: 'This file changed on {host} after you started editing. Reload shows the latest version and drops your edits. Keep mine saves yours over it.',
+  reloadFromHost: 'Reload',
+  keepMine: 'Keep mine',
+  findPlaceholder: 'Find',
+  replacePlaceholder: 'Replace',
+  replaceOne: 'Replace',
+  replaceAll: 'All',
+  matchCase: 'Match case',
+  wholeWord: 'Whole word',
+  regex: 'Regex',
+  undo: 'Undo',
+  redo: 'Redo',
+  indent: 'Indent',
+  outdent: 'Outdent',
+  findAndReplace: 'Find and replace',
+  readOnlyNonUtf8: 'Read-only · not valid UTF-8',
+  readOnlyTooLarge: 'Read-only · over 1 MB',
+  tooLargeSaveError: "This file is larger than 1 MB and can't be saved from here.",
+  fileEmpty: 'This file is empty.',
+  fileSaved: 'Saved',
+  fileReloaded: 'Reloaded latest version',
+  plainText: 'Plain text',
+  changedSinceLastCommit: '{count} lines changed since the last commit',
+  expandCommitFiles: 'Show files',
+  collapseCommitFiles: 'Hide files',
+  viewFullCommit: 'View commit',
 };
 
 const ZH: GitFilesCopy = {
@@ -275,6 +344,40 @@ const ZH: GitFilesCopy = {
   cancel: '取消',
   create: '创建',
   save: '保存',
+  editAction: '编辑',
+  readingView: '阅读',
+  sourceView: '源码',
+  unsavedChanges: '未保存的更改',
+  saveChangesTitle: '保存对 {file} 的更改？',
+  saveChangesMessage: '如果不保存，你的修改将会丢失。',
+  dontSave: '不保存',
+  conflictTitle: '{file} 已被修改',
+  conflictMessage: '你在编辑期间，{host} 上的此文件发生了变化。「重新载入」会显示最新版本并丢弃你的修改；「保留我的」会用你的内容覆盖它。',
+  reloadFromHost: '重新载入',
+  keepMine: '保留我的',
+  findPlaceholder: '查找',
+  replacePlaceholder: '替换',
+  replaceOne: '替换',
+  replaceAll: '全部',
+  matchCase: '区分大小写',
+  wholeWord: '全词匹配',
+  regex: '正则',
+  undo: '撤销',
+  redo: '重做',
+  indent: '增加缩进',
+  outdent: '减少缩进',
+  findAndReplace: '查找与替换',
+  readOnlyNonUtf8: '只读 · 非有效 UTF-8',
+  readOnlyTooLarge: '只读 · 超过 1 MB',
+  tooLargeSaveError: '此文件超过 1 MB，无法在这里直接保存。',
+  fileEmpty: '此文件为空。',
+  fileSaved: '已保存',
+  fileReloaded: '已重新载入最新版本',
+  plainText: '纯文本',
+  changedSinceLastCommit: '距上次提交改动 {count} 行',
+  expandCommitFiles: '展开文件',
+  collapseCommitFiles: '收起文件',
+  viewFullCommit: '查看提交',
 };
 
 export function gitFilesCopy(language: AppLanguage): GitFilesCopy {

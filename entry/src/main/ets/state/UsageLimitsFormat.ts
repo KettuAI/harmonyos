@@ -21,6 +21,19 @@ export function usageLimitsDate(at: number, language: string): string {
   });
 }
 
+/** Compact "Read at" timestamp: HH:mm today, or short date + HH:mm on earlier days. */
+export function usageLimitsReadAt(at: number, now: number, language: string): string {
+  const date = new Date(at);
+  const today = new Date(now);
+  const hhmm = `${date.getHours().toString().padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')}`;
+  if (date.getFullYear() === today.getFullYear() &&
+      date.getMonth() === today.getMonth() &&
+      date.getDate() === today.getDate()) {
+    return hhmm;
+  }
+  return usageLimitsDate(at, language);
+}
+
 /** Card clocks omit the day period, whose full form remains on the account page. */
 export function usageLimitsClock(at: number, language: string): string {
   const date = new Date(at);
