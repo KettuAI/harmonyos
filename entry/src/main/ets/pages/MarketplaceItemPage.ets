@@ -224,6 +224,32 @@ export struct MarketplaceItemPage {
     this.installSheetOpen = true;
   }
 
+  private async handleAddWorkflowWithoutApproving(): Promise<void> {
+    if (this.installingOneTap || this.isInstalledNow()) return;
+    this.installingOneTap = true;
+    try {
+      await this.store.addCommunityWorkflow(this.hostId, this.item.id, false);
+      this.justInstalled = true;
+      this.onInstalledChanged(this.hostId);
+      this.store.showToast(
+        this.ms().itemToastWorkflowInstalled
+          .replace('{name}', this.localizedTitle())
+          .replace('{host}', this.currentHostName()),
+      );
+    } catch (err) {
+      this.store.showToast(err instanceof Error ? err.message : String(err), '', undefined, 'alert');
+    } finally {
+      this.installingOneTap = false;
+    }
+  }
+
+  private primaryInstallButtonLabel(): string {
+    if (this.installingOneTap) return this.ms().actionInstalling;
+    if (this.isInstalledNow()) return `✓ ${this.ms().actionInstalled}`;
+    if (this.installMode() === 'one_tap_workflow') return this.ms().actionInstallAndApprove;
+    return this.ms().actionInstall;
+  }
+
   private shareLinkUrl(): string {
     if (this.item.source === 'community') {
       const handle = (this.detail?.handle ?? this.item.publisher).replace(/^@/, '');
@@ -330,6 +356,12 @@ export struct MarketplaceItemPage {
   @Builder
   private OverflowMenu() {
     Menu() {
+      if (!this.isInstalledNow() && this.installMode() === 'one_tap_workflow') {
+        MenuItem({ content: this.ms().actionAddWithoutApproving })
+          .onClick((): void => {
+            void this.handleAddWorkflowWithoutApproving();
+          });
+      }
       MenuItem({ content: this.ms().itemCopyLink })
         .onClick((): void => {
           copyLinkText(this.shareLinkUrl());
@@ -598,11 +630,7 @@ export struct MarketplaceItemPage {
 
               // Primary Install / Installed button
               Column({ space: 8 }) {
-                Button(
-                  this.installingOneTap
-                    ? this.ms().actionInstalling
-                    : (this.isInstalledNow() ? `✓ ${this.ms().actionInstalled}` : this.ms().actionInstall),
-                )
+                Button(this.primaryInstallButtonLabel())
                   .type(ButtonType.Capsule)
                   .width('100%')
                   .height(42)
@@ -699,15 +727,32 @@ export struct MarketplaceItemPage {
                       .borderRadius(8)
                       .backgroundColor(this.palette.controlTint);
 
-                      Column({ space: 2 }) {
+                      Column({ space: 4 }) {
                         Text(fact.title)
                           .fontSize(scaledFont(14.5, this.textSizeIndex))
                           .fontWeight(FontWeight.Medium)
                           .fontColor(this.palette.ink);
-                        Text(fact.subtitle)
-                          .fontSize(scaledFont(12.5, this.textSizeIndex))
-                          .fontColor(this.palette.ink3)
-                          .lineHeight(18);
+                        if (fact.chips !== undefined && fact.chips.length > 0) {
+                          Flex({ wrap: FlexWrap.Wrap }) {
+                            ForEach(fact.chips, (chip: string, ci: number) => {
+                              Text(chip)
+                                .fontSize(scaledFont(12, this.textSizeIndex))
+                                .fontFamily(MONO_FONT_FAMILY)
+                                .fontColor(this.palette.ink2)
+                                .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                                .borderRadius(8)
+                                .backgroundColor(this.palette.subtle)
+                                .margin({ right: 6, bottom: 6 });
+                            }, (chip: string, ci: number): string => `${fact.id}-chip-${chip}-${ci}`);
+                          }
+                          .width('100%')
+                          .margin({ top: 2 });
+                        } else {
+                          Text(fact.subtitle)
+                            .fontSize(scaledFont(12.5, this.textSizeIndex))
+                            .fontColor(this.palette.ink3)
+                            .lineHeight(18);
+                        }
                       }
                       .alignItems(HorizontalAlign.Start)
                       .layoutWeight(1);

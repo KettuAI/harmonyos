@@ -395,3 +395,193 @@ export function sshBuiltInToolTitle(tool: SshBuiltInToolName, isZh: boolean): st
     case 'ssh_exec': return 'Run SSH command';
   }
 }
+
+// ============================================================================
+// Managed SSH Vault administration models (`SshVaultTypes.swift`, `sshVault.*`, `ssh.*`)
+// ============================================================================
+
+export type SshAuthType = 'password' | 'key' | 'agent';
+export type SshAgentProvider = 'system' | '1password' | 'bitwarden' | 'custom';
+export type SshProbeStatus = 'matched' | 'unverified' | 'mismatch' | 'unreachable' | 'error';
+
+export interface SshHostKey {
+  algorithm: string;
+  fingerprint: string;
+  verifiedAt: number;
+}
+
+export interface SshCredentialMeta {
+  id: string;
+  label: string;
+  authType: SshAuthType;
+  agentProvider?: SshAgentProvider;
+  customAgentSocket?: string;
+  hasSecret: boolean;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt?: number;
+}
+
+export interface SshVaultServer {
+  id: string;
+  alias: string;
+  host: string;
+  port: number;
+  username: string;
+  tier: SshServerTier;
+  credentialId?: string;
+  jumpServerId?: string;
+  group?: string;
+  tags: string[];
+  note?: string;
+  hostKey?: SshHostKey;
+  lastVerifiedAt?: number;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt?: number;
+}
+
+export interface SshVaultFullSnapshot {
+  enabled: boolean;
+  servers: SshVaultServer[];
+  credentials: SshCredentialMeta[];
+  activeLeasesCount?: number;
+  mismatchServerIds: string[];
+}
+
+export interface SshServerUpsertInput {
+  id?: string;
+  alias: string;
+  host: string;
+  port: number;
+  username: string;
+  tier: SshServerTier;
+  credentialId?: string;
+  jumpServerId?: string;
+  group?: string;
+  tags?: string[];
+  note?: string;
+}
+
+export interface SshCredentialUpsertInput {
+  id?: string;
+  label: string;
+  authType: SshAuthType;
+  secret?: string;
+  passphrase?: string;
+  agentProvider?: SshAgentProvider;
+  customAgentSocket?: string;
+}
+
+export interface SshTrustHostKeyEntry {
+  serverId: string;
+  algorithm: string;
+  fingerprint: string;
+  replaceExisting?: boolean;
+}
+
+export interface SshAuditRecord {
+  id: string;
+  timestamp: number;
+  action: string;
+  serverId?: string;
+  serverAlias?: string;
+  sessionId?: string;
+  agentName?: string;
+  deviceName?: string;
+  command?: string;
+  path?: string;
+  exitCode?: number | null;
+  status?: string;
+  detail?: string;
+}
+
+export interface SshAuditQuery {
+  search?: string;
+  action?: string;
+  serverId?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface SshProbeResult {
+  serverId: string;
+  alias: string;
+  endpoint: string;
+  status: SshProbeStatus;
+  expectedAlgorithm?: string;
+  expectedFingerprint?: string;
+  receivedAlgorithm?: string;
+  receivedFingerprint?: string;
+  latencyMs?: number;
+  error?: string;
+}
+
+export interface SshPortForward {
+  id: string;
+  serverId: string;
+  serverAlias: string;
+  localHost: string;
+  localPort: number;
+  remoteHost: string;
+  remotePort: number;
+  openedAt: number;
+  bytesIn?: number;
+  bytesOut?: number;
+  sessionId?: string;
+}
+
+export function sshServerEndpoint(server: SshVaultServer): string {
+  const userPrefix = server.username.trim().length > 0 ? `${server.username.trim()}@` : '';
+  const portSuffix = server.port > 0 && server.port !== 22 ? `:${server.port}` : '';
+  return `${userPrefix}${server.host}${portSuffix}`;
+}
+
+export function activeSshVaultServers(servers: SshVaultServer[]): SshVaultServer[] {
+  const out: SshVaultServer[] = [];
+  for (let i = 0; i < servers.length; i++) {
+    if (servers[i].deletedAt === undefined || servers[i].deletedAt === 0) {
+      out.push(servers[i]);
+    }
+  }
+  return out;
+}
+
+export function activeSshVaultCredentials(credentials: SshCredentialMeta[]): SshCredentialMeta[] {
+  const out: SshCredentialMeta[] = [];
+  for (let i = 0; i < credentials.length; i++) {
+    if (credentials[i].deletedAt === undefined || credentials[i].deletedAt === 0) {
+      out.push(credentials[i]);
+    }
+  }
+  return out;
+}
+
+/**
+ * Security guard for SSH host-key verification:
+ * Returns true only when there is at least one trustable probe (`unverified` or `mismatch`)
+ * AND every `mismatch` probe has been explicitly acknowledged in `confirmedMismatchIds`.
+ */
+export function canTrustSshProbes(
+  probes: SshProbeResult[],
+  confirmedMismatchIds: string[],
+): boolean {
+  let trustableCount = 0;
+  for (let i = 0; i < probes.length; i++) {
+    const p = probes[i];
+    if (p.status === 'unverified') {
+      if (p.receivedFingerprint !== undefined && p.receivedFingerprint.length > 0) {
+        trustableCount++;
+      }
+    } else if (p.status === 'mismatch') {
+      if (p.receivedFingerprint === undefined || p.receivedFingerprint.length === 0) {
+        return false;
+      }
+      if (!confirmedMismatchIds.includes(p.serverId)) {
+        return false;
+      }
+      trustableCount++;
+    }
+  }
+  return trustableCount > 0;
+}

@@ -22,6 +22,7 @@ export struct UsageLimitsResetSheet {
   private confirmation: UsageLimitsCard | null = null;
   spendReset: (hostId: string, agentId: string, creditId: string, requestId: string) => Promise<string> =
     async () => { throw new Error('offline'); };
+  refreshAfterReset: (card: UsageLimitsCard) => Promise<void> = async () => {};
   onBusyChange: (busy: boolean) => void = () => {};
   onCancel: () => void = () => {};
   onSpent: (card: UsageLimitsCard) => void = () => {};
@@ -42,14 +43,21 @@ export struct UsageLimitsResetSheet {
     return [place?.harnessName ?? card.name, card.email ?? ''].filter(value => value.length > 0).join(' · ');
   }
 
+  private agentTitle(): string {
+    const card = this.snapshot();
+    const place = card.places.find(item => item.hostId === card.resets?.hostId && item.agentId === card.resets?.agentId);
+    return place?.harnessName ?? this.title;
+  }
+
   private lead(): string {
+    const name = this.agentTitle();
     const windows = usageLimitsWindows(this.snapshot().limits, Date.now()).sort((a, b) => b.percent - a.percent);
     if (windows.length === 0) return usageLimitsText(this.language,
-      `${this.title}’s usage windows start over now. This can’t be undone.`, `${this.title} 的用量窗口将立即重置。此操作无法撤销。`);
+      `${name}’s usage windows start over now. This can’t be undone.`, `${name} 的用量窗口将立即重置。此操作无法撤销。`);
     const names = windows.map(window => `${usageLimitsWindowName(window.limit, this.language)} (${window.reached ? 100 : window.percent}%)`);
     return usageLimitsText(this.language,
-      `${this.title}’s usage windows start over now. ${names.join(', ')} go back to 0%. This can’t be undone.`,
-      `${this.title} 的用量窗口将立即重置。${names.join('、')} 将归零。此操作无法撤销。`);
+      `${name}’s usage windows start over now. ${names.join(', ')} go back to 0%. This can’t be undone.`,
+      `${name} 的用量窗口将立即重置。${names.join('、')} 将归零。此操作无法撤销。`);
   }
 
   private expiry(credit: UsageLimitsCredit): string {
@@ -91,7 +99,13 @@ export struct UsageLimitsResetSheet {
     try {
       const code = await this.request.spend(target, this.spendReset);
       completed = code === 'reset';
-      if (!completed) this.failure = usageLimitsSpendError(code, this.title, this.language);
+      if (!completed) {
+        this.failure = usageLimitsSpendError(code, this.agentTitle(), this.language);
+      } else {
+        try {
+          await this.refreshAfterReset(card);
+        } catch { /* refresh is best-effort */ }
+      }
     } catch {
       this.failure = usageLimitsText(this.language, "Couldn't confirm the reset. Try again to check the same request.",
         '无法确认重置结果。请重试以查询同一请求。');
@@ -145,7 +159,7 @@ export struct UsageLimitsResetSheet {
           textSizeIndex: this.textSizeIndex, enabledState: !this.busy, onTap: () => this.onCancel() }).layoutWeight(1);
         KettuButton({ text: this.busy ? usageLimitsText(this.language, 'Using reset…', '正在重置…') :
           this.failure ? usageLimitsText(this.language, 'Try again', '重试') : usageLimitsText(this.language, 'Use reset', '使用重置'),
-          palette: this.palette, buttonStyle: 'danger', textSizeIndex: this.textSizeIndex,
+          palette: this.palette, buttonStyle: 'primary', textSizeIndex: this.textSizeIndex,
           enabledState: !this.busy && this.chosen.length > 0 && this.connected,
           onTap: (): void => { void this.confirm(); } }).layoutWeight(1);
       }.width('100%');

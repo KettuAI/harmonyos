@@ -22,6 +22,12 @@ export const APPEARANCE_KEY_HOME_BOT_ORDER: string = 'homeBotOrder';
 /** 首页项目展示模式持久化键（`drilldown` 两层项目列表 / `tree` 桌面同款展开树）。 */
 export const APPEARANCE_KEY_HOME_PROJECT_STYLE: string = 'homeProjectStyle';
 export const APPEARANCE_KEY_OVERVIEW_MODE: string = 'overviewMode';
+export const APPEARANCE_KEY_READING_FONT: string = 'readingFont';
+export const APPEARANCE_KEY_APP_ICON: string = 'appIcon';
+export const APPEARANCE_KEY_SELECTED_THEME_ID: string = 'selectedThemeId';
+export const APPEARANCE_KEY_CACHED_THEMES: string = 'cachedThemesJson';
+export const APPEARANCE_KEY_THEME_SOURCE_HOST: string = 'themeSourceHost';
+export const APPEARANCE_KEY_THEME_OVERRIDES: string = 'activeThemeOverridesJson';
 
 export interface AppearancePreferences {
   theme: string;

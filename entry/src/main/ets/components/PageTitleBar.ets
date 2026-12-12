@@ -1,3 +1,7 @@
+// Shared pushed-page title bar using HDS adaptive Liquid Glass chrome on API 23+,
+// with single-applied safe-area discipline (avoidLayoutSafeArea: false, enableComponentSafeArea: false)
+// so status/navigation insets are never double-counted across phones, foldables, and tablets.
+
 import {
   DividerShowType, HdsNavigation, HdsNavigationMenuContentOptions, HdsNavigationTitleMode,
   SystemMaterialParams, hdsMaterial,
@@ -10,6 +14,8 @@ export const GLASS_MATERIAL: SystemMaterialParams = {
   materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE,
 };
 
+export type PageTitleLeadingKind = 'back' | 'close' | 'sidebar';
+
 @Component
 export struct PageTitleBar {
   @Prop title: string;
@@ -19,50 +25,94 @@ export struct PageTitleBar {
   @Prop isDark: boolean;
   @Prop textStep: number;
   @Prop menu: HdsNavigationMenuContentOptions | undefined = undefined;
+  @Prop showBackButton: boolean = true;
+  @Prop leadingIcon: PageTitleLeadingKind = 'back';
+  @Prop showDivider: boolean = false;
+  /** Optional top safe-area inset when mounted outside an already top-padded root container. */
+  @Prop topInset: number = 0;
   onBack: () => void = () => {};
+
+  private resolvedBackSymbol(): Resource {
+    if (this.leadingIcon === 'close') {
+      return $r('sys.symbol.xmark');
+    }
+    if (this.leadingIcon === 'sidebar') {
+      return $r('sys.symbol.rectangle_split_2x1');
+    }
+    return $r('sys.symbol.chevron_backward');
+  }
+
+  private trailingActionCount(): number {
+    const items = this.menu?.value;
+    return Array.isArray(items) ? items.length : 0;
+  }
+
+  private titleLeftMargin(): number {
+    return this.showBackButton ? 60 : 16;
+  }
+
+  private titleRightMargin(): number {
+    const count = this.trailingActionCount();
+    if (count >= 3) return 156;
+    if (count === 2) return 112;
+    if (count === 1) return 64;
+    return this.showBackButton ? 60 : 16;
+  }
 
   build() {
     WithTheme({ colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT }) {
-      Stack() {
-        HdsNavigation() {}
-          .width('100%')
-          .height(56)
-          .mode(NavigationMode.Stack)
-          .titleMode(HdsNavigationTitleMode.MINI)
-          .hideBackButton(false)
-          .withTheme({ enableThemeColorMode: true })
-          .titleBar({
-            avoidLayoutSafeArea: false,
-            enableComponentSafeArea: false,
-            content: {
-              backIcon: { icon: $r('sys.symbol.chevron_backward'), label: this.backLabel, action: () => this.onBack() },
-              menu: this.menu,
-              divider: { showType: DividerShowType.OFF },
-            },
-            style: { systemMaterialEffect: GLASS_MATERIAL },
-          });
-        // Keep the app's text-size preference and leave both native buttons reachable.
-        Column() {
-          Text(this.title)
-            .fontSize(scaledFont(17, this.textStep))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink)
-            .textAlign(TextAlign.Center)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis });
-          if (this.subtitle.length > 0) {
-            Text(this.subtitle)
-              .fontSize(scaledFont(12, this.textStep))
-              .fontColor(this.palette.ink3)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis });
+      Column() {
+        Stack() {
+          HdsNavigation() {}
+            .width('100%')
+            .height(54)
+            .mode(NavigationMode.Stack)
+            .titleMode(HdsNavigationTitleMode.MINI)
+            .hideBackButton(!this.showBackButton)
+            .withTheme({ enableThemeColorMode: true })
+            .titleBar({
+              avoidLayoutSafeArea: false,
+              enableComponentSafeArea: false,
+              content: {
+                backIcon: this.showBackButton
+                  ? { icon: this.resolvedBackSymbol(), label: this.backLabel, action: () => this.onBack() }
+                  : undefined,
+                menu: this.menu,
+                divider: { showType: this.showDivider ? DividerShowType.ON : DividerShowType.OFF },
+              },
+              style: { systemMaterialEffect: GLASS_MATERIAL },
+            });
+          // Keep the app's text-size preference and leave both native glass buttons reachable.
+          Row() {
+            Column() {
+              Text(this.title)
+                .fontSize(scaledFont(17, this.textStep))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink)
+                .textAlign(this.trailingActionCount() >= 2 ? TextAlign.Start : TextAlign.Center)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis });
+              if (this.subtitle.length > 0) {
+                Text(this.subtitle)
+                  .fontSize(scaledFont(12, this.textStep))
+                  .fontColor(this.palette.ink3)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis });
+              }
+            }
+            .width('100%')
+            .alignItems(this.trailingActionCount() >= 2 ? HorizontalAlign.Start : HorizontalAlign.Center);
           }
-        }
-          .margin({ left: 64, right: 64 })
+          .width('100%')
+          .padding({ left: this.titleLeftMargin(), right: this.titleRightMargin() })
           .hitTestBehavior(HitTestMode.None);
+        }
+        .width('100%');
       }
       .width('100%')
-      .backgroundColor(this.palette.app);
+      .padding({ top: Math.max(0, this.topInset) })
+      .backgroundColor(this.palette.app)
+      .border({ width: { bottom: this.showDivider ? 0.5 : 0 }, color: this.palette.line });
     }
   }
 }

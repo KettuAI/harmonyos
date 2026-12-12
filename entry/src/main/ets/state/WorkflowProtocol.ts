@@ -222,8 +222,8 @@ export function parseStepPick(value: unknown): StepPick | undefined {
 export function encodeStepPick(pick: StepPick | null): WireObj | null {
   if (pick === null) return null;
   const obj: WireObj = { agentId: pick.agentId };
-  if (pick.model !== undefined && pick.model.length > 0) obj.model = pick.model;
-  if (pick.effort !== undefined && pick.effort.length > 0) obj.effort = pick.effort;
+  if (pick.model !== undefined && pick.model !== null && pick.model.length > 0) obj.model = pick.model;
+  if (pick.effort !== undefined && pick.effort !== null && pick.effort.length > 0) obj.effort = pick.effort;
   return obj;
 }
 

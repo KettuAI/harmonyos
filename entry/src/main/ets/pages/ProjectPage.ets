@@ -6,11 +6,13 @@
 // immediate pending-ask readouts, Dust-Dissolve delete, Archived sessions foot row, and floating Liquid Glass
 // ProjectNewSessionBar.
 
+import { common } from '@kit.AbilityKit';
 import {
   buildHomeGroups,
   groupProjectSessions,
   homeNodeMatchesQuery,
   homeNodeTitle,
+  resumeCommandOf,
   waitingPermissionCountElsewhere,
 } from '@kettu/kit';
 import type {
@@ -25,23 +27,46 @@ import type {
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { LiveAgent } from '../state/LiveSessions';
+import { homeNewSessionStrings } from '../theme/HomeNewSessionStrings';
 import type { ThemePalette } from '../theme/Palette';
 import { formatMonthHeading, projectStrings } from '../theme/ProjectStrings';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
 import { agentMarkMedia } from '../components/AgentMark';
 import { BotAvatarView } from '../components/BotAvatarView';
-import { HomeSessionNodeCard, HomeTaskNodeCard, homeNodeKey } from '../components/HomeTreeRows';
+import { EditProjectSheet } from '../components/EditProjectSheet';
+import {
+  ArchiveWithChildrenSheet,
+  HomeSessionNodeCard,
+  HomeTaskNodeCard,
+  RenameSessionModal,
+  archiveSessionOnly,
+  copyResumeCommandToClipboard,
+  homeNodeKey,
+  openPullRequestLink,
+  primaryPullRequestOf,
+  userSubSessionsOf,
+} from '../components/HomeTreeRows';
+import type { ArchiveChildrenAsk } from '../components/HomeTreeRows';
 import { HostIcon } from '../components/HostIcon';
 import { ImportSessionsSheet } from '../components/ImportSessionsSheet';
 import { KettuIcon } from '../components/KettuIcon';
 import { ProjectIconMark } from '../components/ProjectIconMark';
 import { ProjectBotsAtWorkSheet } from '../components/ProjectBotsAtWorkSheet';
-import { ProjectIconPickerSheet } from '../components/ProjectIconPickerSheet';
 import { openRequestHeadline } from '../components/RequestCopy';
 import { rowDustCoordinator } from '../components/RowDustOverlay';
 import { TurnDots } from '../components/TurnDots';
+import { NewSubSessionPage } from './NewSubSessionPage';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+
+interface ProjectPinWireParams {
+  path: string | null;
+  pinned: boolean;
+}
+
+interface ProjectArchiveWireParams {
+  path: string;
+}
 
 function shortPathTail(path: string): string {
   const clean = path.replace(/[\\/]+$/, '');
@@ -68,16 +93,23 @@ export struct ProjectPage {
   onOpenArchived: (hostId: string, projectPath: string | null) => void = () => {};
   onOpenBot: (hostId: string, botId: string) => void = () => {};
   onOpenTask?: (hostId: string, taskId: string) => void;
+  /** Optional integration hook for New sub-session; inline NewSubSessionPage overlay used as fallback. */
+  onOpenNewSubSession?: (parentFullSessionId: string) => void;
 
   /** Active path mutated IN-PLACE by the Plan D quick switcher without pushing onto the nav stack. */
   @State activePath: string | null = null;
   @State searchQuery: string = '';
-  @State showIconPicker: boolean = false;
+  @State showEditProject: boolean = false;
   @State showImportSheet: boolean = false;
   @State showBotsWorkingSheet: boolean = false;
+  @State showArchiveProjectConfirm: boolean = false;
+  @State archivingProject: boolean = false;
   @State showRemoveConfirm: boolean = false;
   @State removeRunningCount: number = 0;
   @State removingProject: boolean = false;
+  @State renameTarget: SessionSummary | null = null;
+  @State archiveChildrenAsk: ArchiveChildrenAsk | null = null;
+  @State subSessionParentId: string = '';
   @State private nowMs: number = Date.now();
   private scroller: ListScroller = new ListScroller();
   private tickTimer: number = -1;
@@ -361,10 +393,62 @@ export struct ProjectPage {
     }
   }
 
+  private async togglePinCurrentProject(): Promise<void> {
+    const project = this.currentProject();
+    if (project === undefined || !this.hostOnline()) return;
+    const params: ProjectPinWireParams = { path: project.path, pinned: project.pinnedAt === undefined };
+    try {
+      await this.store.requestHost(this.hostId, 'projects.pin', params);
+      await this.store.refreshHostProjects(this.hostId);
+    } catch {
+      // Ignore transient host errors.
+    }
+  }
+
+  private async toggleArchiveCurrentProject(): Promise<void> {
+    const project = this.currentProject();
+    if (project === undefined || !this.hostOnline() || this.archivingProject) return;
+    this.archivingProject = true;
+    const method = project.archivedAt !== undefined ? 'projects.unarchive' : 'projects.archive';
+    const params: ProjectArchiveWireParams = { path: project.path };
+    try {
+      await this.store.requestHost(this.hostId, method, params);
+      await this.store.refreshHostProjects(this.hostId);
+      this.showArchiveProjectConfirm = false;
+      if (method === 'projects.archive') {
+        this.onBack();
+      }
+    } finally {
+      this.archivingProject = false;
+    }
+  }
+
+  private uiContext(): common.UIAbilityContext | undefined {
+    try {
+      return this.getUIContext().getHostContext() as common.UIAbilityContext;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private openNewSubSessionFor(fullSessionId: string): void {
+    if (this.onOpenNewSubSession !== undefined) {
+      this.onOpenNewSubSession(fullSessionId);
+    } else {
+      this.subSessionParentId = fullSessionId;
+    }
+  }
+
   private async archiveNode(node: HomeNode): Promise<void> {
     if (node.kind === 'task' && node.task !== undefined) {
       await this.store.updateTask(node.hostId, node.task.id, { archived: true });
     } else if (node.session !== undefined) {
+      const kids = userSubSessionsOf(this.store, node.session.id);
+      const hasRunningKid = kids.some((k: SessionSummary): boolean => k.phase === 'running' || k.phase === 'needs_you');
+      if (kids.length > 0 && hasRunningKid) {
+        this.archiveChildrenAsk = { hostId: node.hostId, summary: node.session, kids };
+        return;
+      }
       await this.store.archiveSession(node.session.id);
     }
   }
@@ -411,10 +495,10 @@ export struct ProjectPage {
           .onClick((): void => this.switchProjectInPlace(p.path));
       }, (p: Project): string => p.path);
 
-      if (this.activePath !== null) {
+      if (this.activePath !== null && this.currentProject() !== undefined) {
         MenuItemGroup() {
-          MenuItem({ content: projectStrings(this.lang()).customizeIconAction })
-            .onClick((): void => { this.showIconPicker = true; });
+          MenuItem({ content: homeNewSessionStrings(this.lang()).editProjectEllipsis })
+            .onClick((): void => { this.showEditProject = true; });
         }
       }
     }
@@ -454,14 +538,35 @@ export struct ProjectPage {
 
       if (this.activePath !== null) {
         MenuItemGroup() {
+          if (this.currentProject() !== undefined) {
+            MenuItem({
+              content: this.currentProject()!.pinnedAt !== undefined
+                ? homeNewSessionStrings(this.lang()).unpinProject
+                : homeNewSessionStrings(this.lang()).pinProject,
+            })
+              .enabled(this.hostOnline())
+              .onClick((): void => { void this.togglePinCurrentProject(); });
+            MenuItem({ content: homeNewSessionStrings(this.lang()).editProjectEllipsis })
+              .onClick((): void => { this.showEditProject = true; });
+          }
           MenuItem({ content: projectStrings(this.lang()).importSessionsEllipsis })
+            .enabled(this.hostOnline())
             .onClick((): void => { this.showImportSheet = true; });
           MenuItem({ content: projectStrings(this.lang()).worktreeSettingsEllipsis })
             .onClick((): void => this.onOpenWorktreeSettings(this.hostId, this.activePath!, this.displayTitle()));
-          MenuItem({ content: projectStrings(this.lang()).customizeIconAction })
-            .onClick((): void => { this.showIconPicker = true; });
         }
         MenuItemGroup() {
+          if (this.currentProject() !== undefined) {
+            if (this.currentProject()!.archivedAt !== undefined) {
+              MenuItem({ content: homeNewSessionStrings(this.lang()).archiveProjectUnarchive })
+                .enabled(this.hostOnline())
+                .onClick((): void => { void this.toggleArchiveCurrentProject(); });
+            } else {
+              MenuItem({ content: homeNewSessionStrings(this.lang()).archiveProjectEllipsis })
+                .enabled(this.hostOnline())
+                .onClick((): void => { this.showArchiveProjectConfirm = true; });
+            }
+          }
           MenuItem({ content: projectStrings(this.lang()).removeProjectEllipsis })
             .onClick((): void => { void this.beginRemoveProject(); });
         }
@@ -472,21 +577,103 @@ export struct ProjectPage {
   @Builder
   private NodeContextMenu(node: HomeNode) {
     Menu() {
-      MenuItem({ content: node.pinnedAt !== undefined
-        ? (this.lang() === 'zh-CN' ? '取消置顶' : 'Unpin')
-        : (this.lang() === 'zh-CN' ? '置顶' : 'Pin') })
-        .onClick((): void => { void this.togglePinNode(node); });
+      if (node.session !== undefined && node.session.phase === 'running') {
+        MenuItemGroup() {
+          MenuItem({ content: homeNewSessionStrings(this.lang()).stopAction })
+            .onClick((): void => {
+              void this.store.sessionAction(node.session!.id, 'cancel');
+            });
+        }
+      }
 
-      MenuItem({ content: (node.session?.unread || node.task?.unread)
-        ? projectStrings(this.lang()).markAsRead
-        : (this.lang() === 'zh-CN' ? '标为未读' : 'Mark as unread') })
-        .onClick((): void => { void this.toggleUnreadNode(node); });
+      MenuItemGroup() {
+        if (node.session === undefined || node.session.parentId === undefined) {
+          MenuItem({
+            content: node.pinnedAt !== undefined
+              ? homeNewSessionStrings(this.lang()).unpinAction
+              : homeNewSessionStrings(this.lang()).pinAction,
+          })
+            .onClick((): void => { void this.togglePinNode(node); });
+        }
 
-      MenuItem({ content: this.lang() === 'zh-CN' ? '归档' : 'Archive' })
-        .onClick((): void => { void this.archiveNode(node); });
+        MenuItem({
+          content: (node.session?.unread || node.task?.unread)
+            ? homeNewSessionStrings(this.lang()).markAsReadAction
+            : homeNewSessionStrings(this.lang()).markAsUnreadAction,
+        })
+          .onClick((): void => { void this.toggleUnreadNode(node); });
 
-      MenuItem({ content: projectStrings(this.lang()).deleteAction })
-        .onClick((): void => this.dissolveNode(node));
+        if (node.session !== undefined) {
+          MenuItem({ content: homeNewSessionStrings(this.lang()).renameEllipsis })
+            .onClick((): void => { this.renameTarget = node.session!; });
+
+          if (this.store.canMuteHost(node.hostId)) {
+            MenuItem({
+              content: this.store.isSessionMuted(node.session.id)
+                ? homeNewSessionStrings(this.lang()).unmuteNotifications
+                : homeNewSessionStrings(this.lang()).muteNotifications,
+            })
+              .onClick((): void => {
+                const muted = this.store.isSessionMuted(node.session!.id);
+                void this.store.setSessionMuted(node.session!.id, !muted);
+              });
+          }
+        }
+      }
+
+      if (node.session !== undefined) {
+        MenuItemGroup() {
+          if (this.store.canForkSession(node.hostId, node.session.agentId)) {
+            MenuItem({ content: homeNewSessionStrings(this.lang()).forkAction })
+              .enabled(this.hostOnline())
+              .onClick((): void => {
+                void this.store.forkSession(node.session!.id).then((newId: string | null): void => {
+                  if (newId !== null) this.onSelectSession(newId);
+                });
+              });
+          }
+          MenuItem({ content: homeNewSessionStrings(this.lang()).newSubSessionAction })
+            .enabled(this.hostOnline())
+            .onClick((): void => this.openNewSubSessionFor(node.session!.id));
+        }
+
+        if (primaryPullRequestOf(node.session) !== undefined || resumeCommandOf(node.session) !== null) {
+          MenuItemGroup() {
+            if (primaryPullRequestOf(node.session) !== undefined) {
+              MenuItem({
+                content: homeNewSessionStrings(this.lang()).pullRequestNumber.replace(
+                  '{n}',
+                  String(primaryPullRequestOf(node.session!)!.number),
+                ),
+              })
+                .onClick((): void => {
+                  const pr = primaryPullRequestOf(node.session!);
+                  if (pr !== undefined) openPullRequestLink(this.uiContext(), pr.url);
+                });
+            }
+            if (resumeCommandOf(node.session) !== null) {
+              MenuItem({ content: homeNewSessionStrings(this.lang()).copyResumeCommand })
+                .onClick((): void => copyResumeCommandToClipboard(node.session!, this.store, this.lang()));
+            }
+          }
+        }
+      }
+
+      MenuItemGroup() {
+        if (node.session === undefined || node.session.parentId === undefined) {
+          if (node.session !== undefined && userSubSessionsOf(this.store, node.session.id).length > 0) {
+            MenuItem({ content: homeNewSessionStrings(this.lang()).archiveAllAction })
+              .onClick((): void => { void this.archiveNode(node); });
+            MenuItem({ content: homeNewSessionStrings(this.lang()).archiveOnlyThisAction })
+              .onClick((): void => { void archiveSessionOnly(this.store, node.session!.id); });
+          } else {
+            MenuItem({ content: homeNewSessionStrings(this.lang()).archiveAction })
+              .onClick((): void => { void this.archiveNode(node); });
+          }
+        }
+        MenuItem({ content: homeNewSessionStrings(this.lang()).deleteSessionEllipsis })
+          .onClick((): void => this.dissolveNode(node));
+      }
     }
   }
 
@@ -590,6 +777,69 @@ export struct ProjectPage {
       .backgroundColor(this.palette.card)
       .borderRadius({ topLeft: 24, topRight: 24 })
       .border({ width: { top: 0.5 }, color: this.palette.line });
+    }
+    .width('100%')
+    .height('100%');
+  }
+
+  @Builder
+  private ArchiveProjectConfirmModal() {
+    Stack({ alignContent: Alignment.Center }) {
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor('#55000000')
+        .onClick((): void => {
+          if (!this.archivingProject) this.showArchiveProjectConfirm = false;
+        });
+
+      Column({ space: 12 }) {
+        Text(homeNewSessionStrings(this.lang()).archiveProjectTitle.replace('{name}', this.displayTitle()))
+          .fontSize(scaledFont(17, this.store.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink)
+          .width('100%');
+        Text(homeNewSessionStrings(this.lang()).archiveProjectBody.replace('{host}', this.hostName()))
+          .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+          .fontColor(this.palette.ink2)
+          .width('100%');
+        Row({ space: 10 }) {
+          Button(projectStrings(this.lang()).cancel, { type: ButtonType.Normal })
+            .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+            .fontColor(this.palette.ink)
+            .backgroundColor(this.palette.subtle)
+            .borderRadius(13)
+            .height(42)
+            .layoutWeight(1)
+            .enabled(!this.archivingProject)
+            .onClick((): void => { this.showArchiveProjectConfirm = false; });
+
+          Button({ type: ButtonType.Normal }) {
+            Row({ space: 6 }) {
+              if (this.archivingProject) {
+                TurnDots({ phase: 'chase', color: '#FFFFFF', dotGridSize: 11, reduceMotion: this.store.reduceMotion });
+              }
+              Text(homeNewSessionStrings(this.lang()).archiveProjectAction)
+                .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor('#FFFFFF');
+            }
+          }
+          .backgroundColor(this.palette.control)
+          .borderRadius(13)
+          .height(42)
+          .layoutWeight(1)
+          .enabled(!this.archivingProject)
+          .onClick((): void => { void this.toggleArchiveCurrentProject(); });
+        }
+        .width('100%');
+      }
+      .width('86%')
+      .padding(18)
+      .borderRadius(20)
+      .backgroundColor(this.palette.card)
+      .border({ width: 0.5, color: this.palette.line })
+      .shadow({ radius: 24, color: '#44000000', offsetY: 6 });
     }
     .width('100%')
     .height('100%');
@@ -1040,18 +1290,58 @@ export struct ProjectPage {
       .width('100%')
       .padding({ left: 14, right: 14, bottom: 16 + this.bottomInset });
 
-      if (this.showIconPicker && this.activePath !== null) {
-        ProjectIconPickerSheet({
+      if (this.showEditProject && this.currentProject() !== undefined) {
+        EditProjectSheet({
           store: this.store,
           hostId: this.hostId,
-          projectPath: this.activePath,
-          projectName: this.displayTitle(),
-          initialIcon: this.currentProject()?.icon,
-          isRepo: this.store.projectIsRepo(this.hostId, this.activePath),
+          project: this.currentProject()!,
+          palette: this.palette,
+          strings: this.strings,
+          isDark: this.isDark,
+          onDismiss: (): void => { this.showEditProject = false; },
+          onRequestRemove: (): void => { void this.beginRemoveProject(); },
+        });
+      }
+
+      if (this.showArchiveProjectConfirm) {
+        this.ArchiveProjectConfirmModal();
+      }
+
+      if (this.renameTarget !== null) {
+        RenameSessionModal({
+          store: this.store,
+          summary: this.renameTarget,
           palette: this.palette,
           lang: this.lang(),
           textSizeIndex: this.store.textSizeIndex,
-          onDismiss: (): void => { this.showIconPicker = false; },
+          onDismiss: (): void => { this.renameTarget = null; },
+        });
+      }
+
+      if (this.archiveChildrenAsk !== null) {
+        ArchiveWithChildrenSheet({
+          store: this.store,
+          ask: this.archiveChildrenAsk,
+          palette: this.palette,
+          strings: this.strings,
+          isDark: this.isDark,
+          onDismiss: (): void => { this.archiveChildrenAsk = null; },
+        });
+      }
+
+      if (this.subSessionParentId.length > 0) {
+        NewSubSessionPage({
+          store: this.store,
+          parentId: this.subSessionParentId,
+          palette: this.palette,
+          strings: this.strings,
+          isDark: this.isDark,
+          topInset: this.topInset,
+          onBack: (): void => { this.subSessionParentId = ''; },
+          onCreated: (newId: string): void => {
+            this.subSessionParentId = '';
+            this.onSelectSession(newId);
+          },
         });
       }
 

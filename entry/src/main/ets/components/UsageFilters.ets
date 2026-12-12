@@ -10,6 +10,7 @@ import {
 } from './UsageFilterState';
 import { AgentBubble } from './AgentMark';
 import { KettuIcon } from './KettuIcon';
+import { UsageRangeBar, isUsageRangeBarPreset } from './UsageRangeBar';
 
 @Component
 export struct UsageFilters {
@@ -43,8 +44,7 @@ export struct UsageFilters {
   @State private filtering: boolean = false;
 
   private otherRange(): boolean {
-    const days = this.range.days ?? 1;
-    return this.range.kind !== 'days' || (days !== 1 && days !== 7 && days !== 30);
+    return !isUsageRangeBarPreset(this.range);
   }
 
   private count(): number {
@@ -85,33 +85,21 @@ export struct UsageFilters {
     });
   }
 
-  @Builder
-  private RangeButton(days: number) {
-    Button(days === 1 ? usageFilterStrings(this.language).today : days === 7 ?
-      usageFilterStrings(this.language).sevenDays : usageFilterStrings(this.language).thirtyDays,
-      { type: ButtonType.Normal })
-      .fontSize(scaledFont(13, this.textSizeIndex)).fontWeight(FontWeight.Medium)
-      .fontColor(this.range.kind === 'days' && (this.range.days ?? 1) === days ? this.palette.primaryInk : this.palette.ink2)
-      .backgroundColor(this.range.kind === 'days' && (this.range.days ?? 1) === days ? this.palette.card : Color.Transparent)
-      .borderRadius(9).layoutWeight(1).constraintSize({ minHeight: 40 })
-      .padding({ left: 4, right: 4 })
-      .accessibilitySelected(this.range.kind === 'days' && (this.range.days ?? 1) === days)
-      .onClick((): void => { this.onRangeChange({ kind: 'days', days: days }); });
-  }
-
   build() {
     Column({ space: 10 }) {
-      Row({ space: 8 }) {
-        Row({ space: 2 }) {
-          this.RangeButton(1);
-          this.RangeButton(7);
-          this.RangeButton(30);
-        }.layoutWeight(1).padding(3).borderRadius(12).backgroundColor(this.palette.subtle);
+      Row({ space: 6 }) {
+        UsageRangeBar({
+          palette: this.palette,
+          language: this.language,
+          textSizeIndex: this.textSizeIndex,
+          range: this.range,
+          onSelect: (next: UsageRange): void => this.onRangeChange(next),
+        }).layoutWeight(1);
 
         Button({ type: ButtonType.Normal }) {
           SymbolGlyph($r('sys.symbol.calendar'))
-            .fontSize(20).fontColor([this.otherRange() ? this.palette.primaryInk : this.palette.ink2]);
-        }.width(44).height(44).borderRadius(12)
+            .fontSize(19).fontColor([this.otherRange() ? this.palette.primaryInk : this.palette.ink2]);
+        }.width(40).height(40).borderRadius(12)
           .backgroundColor(this.otherRange() ? this.palette.primaryBg : this.palette.subtle)
           .accessibilityText(usageFilterStrings(this.language).timeRange)
           .accessibilitySelected(this.otherRange())
@@ -122,8 +110,8 @@ export struct UsageFilters {
 
         Stack({ alignContent: Alignment.TopEnd }) {
           Button({ type: ButtonType.Normal }) {
-            KettuIcon({ icon: 'filter', iconSize: 19, tint: this.palette.ink2 });
-          }.width(44).height(44).borderRadius(12).backgroundColor(this.palette.subtle)
+            KettuIcon({ icon: 'filter', iconSize: 18, tint: this.palette.ink2 });
+          }.width(40).height(40).borderRadius(12).backgroundColor(this.palette.subtle)
             .accessibilityText(usageFilterStrings(this.language).filters + (this.count() > 0 ?
               ', ' + usageFilterStrings(this.language).filterCount.replace('{count}', String(this.count())) : ''))
             .onClick((): void => { this.onOpenFilters(); this.filtering = true; });
@@ -134,11 +122,11 @@ export struct UsageFilters {
               .textAlign(TextAlign.Center).translate({ x: 3, y: -3 }).hitTestBehavior(HitTestMode.None)
               .accessibilityLevel('no');
           }
-        }.width(44).height(44)
+        }.width(40).height(40)
           .bindSheet($$this.filtering, this.FilterSheet, {
             height: SheetSize.LARGE, dragBar: false, showClose: false, backgroundColor: this.palette.desk,
           });
-      }.width('100%');
+      }.width('100%').alignItems(VerticalAlign.Center);
       Row({ space: 8 }) {
         Text(this.summary()).fontSize(scaledFont(13, this.textSizeIndex)).fontColor(this.palette.ink3)
           .layoutWeight(1).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis });

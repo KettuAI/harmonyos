@@ -104,7 +104,7 @@ struct AttachmentTile {
   @Builder
   private ImagePreview() {
     Column({ space: 10 }) {
-      Image(this.item.thumb).width('90%').height('80%').objectFit(ImageFit.Contain)
+      Image(this.item.thumb ?? '').width('90%').height('80%').objectFit(ImageFit.Contain)
         .accessibilityText(this.item.name);
       Text(this.item.name).fontSize(scaledFont(13, this.textSizeIndex)).fontColor('#E6FFFFFF').maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: '90%' });

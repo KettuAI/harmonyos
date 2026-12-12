@@ -7,6 +7,7 @@ import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { botV2Strings, relativeTimeText } from '../theme/BotV2Strings';
+import { homeNewSessionStrings } from '../theme/HomeNewSessionStrings';
 import { scaledFont } from '../theme/Typography';
 import { BotAvatarView } from './BotAvatarView';
 import { KettuIcon } from './KettuIcon';
@@ -173,6 +174,12 @@ export struct ProjectBotsAtWorkSheet {
               .backgroundColor(this.palette.subtle)
               .borderRadius(14);
             }, (s: SessionSummary): string => `pbw-${s.id}-${s.updatedAt}`);
+
+            Text(homeNewSessionStrings(this.lang).botWorkReadOnlyNote)
+              .fontSize(scaledFont(12, this.store.textSizeIndex))
+              .fontColor(this.palette.ink3)
+              .width('100%')
+              .padding({ left: 4, right: 4, top: 2 });
           }
           .width('100%')
           .padding({ left: 16, right: 16, bottom: 26 + this.bottomInset });

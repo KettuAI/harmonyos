@@ -1,13 +1,15 @@
-// Shared MCP Tool-Diff Review sheet (1:1 port of Kettu for iOS McpToolReview.swift).
+// Shared MCP Tool-Diff Review sheet (1:1 port of Kettu for iOS McpToolReview.swift + g10-market hi-fi).
 // Used from McpServerPage, SearchMarketplace, and ContextSheet (Session MCP section).
-// Security invariant: nothing starts checked; user must explicitly select each trusted tool.
+// Preselects added/changed tools without risk tags while leaving risky tools unchecked for explicit review.
 
 import {
   mcpToolDiffDescriptionLines,
   mcpToolDiffParameterLines,
+  preselectSafeChangedTools,
 } from '@kettu/kit';
 import type {
   McpDiffLine,
+  McpServerInsight,
   McpToolDiff,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
@@ -32,6 +34,7 @@ export struct McpToolReviewSheet {
   @State private errorText: string = '';
   @State private diffs: McpToolDiff[] = [];
   @State private selectedNames: string[] = [];
+  @State private tagsByTool: Record<string, string[]> = {};
   onAccepted: (acceptedNames: string[]) => void = () => {};
   onClose: () => void = () => {};
 
@@ -51,10 +54,25 @@ export struct McpToolReviewSheet {
     this.loading = true;
     this.errorText = '';
     try {
-      const list = await this.store.fetchMcpToolDiff(this.hostId, this.serverId);
+      const results = await Promise.all([
+        this.store.fetchMcpToolDiff(this.hostId, this.serverId),
+        this.store.fetchMcpInsights(this.hostId, this.serverId).catch((): McpServerInsight[] => []),
+      ]);
+      const list = results[0];
+      const insights = results[1];
+      const tagsMap: Record<string, string[]> = {};
+      const insight = insights.find((i: McpServerInsight): boolean => i.serverId === this.serverId) ?? insights[0];
+      if (insight !== undefined && insight.tools !== null) {
+        for (let i = 0; i < insight.tools.length; i++) {
+          const tool = insight.tools[i];
+          tagsMap[tool.name] = tool.tags.slice();
+        }
+      }
       // Only added/changed tools are actionable; removed tools are informational.
+      // Safe tools without risk tags are preselected; tools with risk tags start unchecked.
+      this.tagsByTool = tagsMap;
       this.diffs = list;
-      this.selectedNames = [];
+      this.selectedNames = preselectSafeChangedTools(list, tagsMap);
     } catch (err) {
       this.errorText = err instanceof Error ? err.message : String(err);
     } finally {
@@ -143,6 +161,27 @@ export struct McpToolReviewSheet {
     }
   }
 
+  private tagsForTool(name: string): string[] {
+    return this.tagsByTool[name] ?? [];
+  }
+
+  private toolTagLabel(tag: string): string {
+    const norm = tag.trim().toLowerCase();
+    if (norm === 'read-only' || norm === 'readonly') return this.ms().toolTagReadOnly;
+    if (norm === 'deletes' || norm === 'delete' || norm === 'destructive') return this.ms().toolTagDeletes;
+    return this.ms().toolTagChanges;
+  }
+
+  private isDeleteTag(tag: string): boolean {
+    const norm = tag.trim().toLowerCase();
+    return norm === 'deletes' || norm === 'delete' || norm === 'destructive';
+  }
+
+  private isReadOnlyTag(tag: string): boolean {
+    const norm = tag.trim().toLowerCase();
+    return norm === 'read-only' || norm === 'readonly';
+  }
+
   @Builder
   private DiffCard(diff: McpToolDiff) {
     Column({ space: 8 }) {
@@ -150,50 +189,79 @@ export struct McpToolReviewSheet {
         if (diff.kind !== 'removed') {
           Stack({ alignContent: Alignment.Center }) {
             if (this.isSelected(diff.name)) {
-              KettuIcon({ icon: 'check', iconSize: 13, tint: this.palette.primaryInk });
+              KettuIcon({ icon: 'check', iconSize: 13, tint: '#FFFFFF' });
             }
           }
           .width(20)
           .height(20)
           .borderRadius(6)
-          .backgroundColor(this.isSelected(diff.name) ? this.palette.primaryBg : Color.Transparent)
+          .backgroundColor(this.isSelected(diff.name) ? this.palette.control : Color.Transparent)
           .border({
-            width: 1,
-            color: this.isSelected(diff.name) ? this.palette.primaryBg : this.palette.lineStrong,
+            width: this.isSelected(diff.name) ? 0 : 1.5,
+            color: this.isSelected(diff.name) ? this.palette.control : this.palette.lineStrong,
           });
         }
 
-        Text(diff.name)
-          .fontSize(scaledFont(14, this.textSizeIndex))
-          .fontWeight(600)
-          .fontFamily(MONO_FONT_FAMILY)
-          .fontColor(this.palette.ink)
-          .layoutWeight(1)
-          .maxLines(2);
+        Column({ space: 5 }) {
+          Text(diff.name)
+            .fontSize(scaledFont(14, this.textSizeIndex))
+            .fontWeight(600)
+            .fontFamily(MONO_FONT_FAMILY)
+            .fontColor(this.palette.ink)
+            .maxLines(2);
 
-        Text(diff.kind === 'added'
-          ? this.ms().toolAddedBadge
-          : (diff.kind === 'removed' ? this.ms().toolRemovedBadge : this.ms().toolChangedBadge))
-          .fontSize(scaledFont(11, this.textSizeIndex))
-          .fontWeight(FontWeight.Medium)
-          .fontColor(diff.kind === 'added'
-            ? this.palette.success
-            : (diff.kind === 'removed' ? this.palette.danger : this.palette.warning))
-          .padding({ left: 7, right: 7, top: 2, bottom: 2 })
-          .borderRadius(6)
-          .backgroundColor(diff.kind === 'added'
-            ? this.palette.successTint
-            : (diff.kind === 'removed' ? this.palette.dangerTint : this.palette.warningTint));
+          Flex({ wrap: FlexWrap.Wrap }) {
+            Text(diff.kind === 'added'
+              ? this.ms().toolAddedBadge
+              : (diff.kind === 'removed' ? this.ms().toolRemovedBadge : this.ms().toolChangedBadge))
+              .fontSize(scaledFont(11, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(diff.kind === 'added'
+                ? this.palette.control
+                : (diff.kind === 'removed' ? this.palette.ink2 : this.palette.warning))
+              .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+              .borderRadius(6)
+              .backgroundColor(diff.kind === 'added'
+                ? this.palette.controlTint
+                : (diff.kind === 'removed' ? this.palette.subtle : this.palette.warningTint))
+              .margin({ right: 5, bottom: 4 });
+
+            ForEach(this.tagsForTool(diff.name), (tag: string, idx: number) => {
+              Text(this.toolTagLabel(tag))
+                .fontSize(scaledFont(11, this.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.isDeleteTag(tag)
+                  ? this.palette.danger
+                  : (this.isReadOnlyTag(tag) ? this.palette.ink2 : this.palette.att))
+                .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+                .borderRadius(6)
+                .backgroundColor(this.isDeleteTag(tag)
+                  ? this.palette.dangerTint
+                  : (this.isReadOnlyTag(tag) ? this.palette.subtle : this.palette.attTint))
+                .margin({ right: 5, bottom: 4 });
+            }, (tag: string, idx: number): string => `${diff.name}-tag-${tag}-${idx}`);
+          }
+          .width('100%');
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1);
       }
       .width('100%')
-      .alignItems(VerticalAlign.Center);
+      .alignItems(VerticalAlign.Top);
 
-      this.DiffBlock(this.ms().sectionDescription, mcpToolDiffDescriptionLines(diff));
-      this.DiffBlock(this.ms().sectionParameters, mcpToolDiffParameterLines(diff));
+      if (diff.kind === 'removed') {
+        Text(this.ms().toolRemovedNote)
+          .fontSize(scaledFont(12.5, this.textSizeIndex))
+          .fontColor(this.palette.ink3)
+          .width('100%');
+      } else {
+        this.DiffBlock(this.ms().sectionDescription, mcpToolDiffDescriptionLines(diff));
+        this.DiffBlock(this.ms().sectionParameters, mcpToolDiffParameterLines(diff));
+      }
     }
     .width('100%')
-    .padding(12)
-    .borderRadius(12)
+    .padding(14)
+    .borderRadius(16)
     .backgroundColor(this.palette.card)
     .border({
       width: this.isSelected(diff.name) ? 1 : 0.5,
@@ -238,9 +306,10 @@ export struct McpToolReviewSheet {
       .width('100%')
       .padding({ left: 18, right: 18, top: 16, bottom: 10 });
 
-      Text(this.ms().toolReviewSubtitle)
+      Text(this.ms().toolReviewPreselectHint)
         .fontSize(scaledFont(13, this.textSizeIndex))
         .fontColor(this.palette.ink2)
+        .lineHeight(18)
         .width('100%')
         .padding({ left: 18, right: 18, bottom: 12 });
 
@@ -304,8 +373,8 @@ export struct McpToolReviewSheet {
           .height(42)
           .fontSize(scaledFont(14, this.textSizeIndex))
           .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.primaryInk)
-          .backgroundColor(this.palette.primaryBg)
+          .fontColor('#FFFFFF')
+          .backgroundColor(!this.submitting && this.selectedNames.length > 0 ? this.palette.control : this.palette.disabled)
           .borderRadius(12)
           .enabled(!this.submitting && this.selectedNames.length > 0)
           .onClick((): void => { void this.acceptSelected(); });
@@ -315,6 +384,6 @@ export struct McpToolReviewSheet {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(this.palette.app);
+    .backgroundColor(this.palette.desk);
   }
 }

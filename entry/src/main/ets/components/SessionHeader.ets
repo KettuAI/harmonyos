@@ -31,10 +31,12 @@ export struct SessionHeader {
   @Prop textSizeIndex: number = 2;
   @Prop isDark: boolean = false;
   @Prop showBack: boolean = true;
+  @Prop showPanelButton: boolean = true;
   @Prop displayTitle: string = '';
   @Prop isSubAgent: boolean = false;
   @Prop parentTitle: string = '';
   @Prop openOn: number = 1;
+  @Prop hideViewersInSubtitle: boolean = false;
   @Prop waitingElsewhere: number = 0;
   @Prop projectIcon: ProjectIcon | undefined = undefined;
   @Prop projectRepo: boolean = false;
@@ -300,7 +302,7 @@ export struct SessionHeader {
                   .alignItems(VerticalAlign.Center)
                   .onClick((): void => this.onToggleSessionMenu());
                 }
-                if (this.openOn > 1) {
+                if (this.openOn > 1 && !this.hideViewersInSubtitle) {
                   Text('·')
                     .fontSize(scaledFont(12, this.textSizeIndex))
                     .fontColor(this.palette.ink3)
@@ -319,7 +321,7 @@ export struct SessionHeader {
               .justifyContent(FlexAlign.Center)
               .alignItems(VerticalAlign.Center)
               .constraintSize({ maxWidth: '100%' });
-            } else if (this.fallbackProject().length > 0 || this.fallbackHost().length > 0 || this.openOn > 1) {
+            } else if (this.fallbackProject().length > 0 || this.fallbackHost().length > 0 || (this.openOn > 1 && !this.hideViewersInSubtitle)) {
               Row({ space: 5 }) {
                 if (this.fallbackProject().length > 0 || this.fallbackHost().length > 0) {
                   Row({ space: 4 }) {
@@ -352,7 +354,7 @@ export struct SessionHeader {
                   .flexShrink(1)
                   .onClick((): void => this.onToggleSessionMenu());
                 }
-                if (this.openOn > 1) {
+                if (this.openOn > 1 && !this.hideViewersInSubtitle) {
                   if (this.fallbackProject().length > 0 || this.fallbackHost().length > 0) {
                     Text('·')
                       .fontSize(scaledFont(12, this.textSizeIndex))
@@ -384,31 +386,35 @@ export struct SessionHeader {
           ? sessionStrings(this.strings.language).subagent
           : sessionStrings(this.strings.language).session);
 
-        Stack({ alignContent: Alignment.Center }) {
-          Column()
-            .width('100%')
-            .height('100%')
-            .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, headerGlassOptions(this.isDark, this.palette.subtle));
-          if (this.isDark) {
-            Column().width('100%').height('100%').backgroundColor('#14FFFFFF');
+        if (this.showPanelButton) {
+          Stack({ alignContent: Alignment.Center }) {
+            Column()
+              .width('100%')
+              .height('100%')
+              .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, headerGlassOptions(this.isDark, this.palette.subtle));
+            if (this.isDark) {
+              Column().width('100%').height('100%').backgroundColor('#14FFFFFF');
+            }
+            KettuIcon({ icon: 'panel', iconSize: 19, tint: this.palette.ink });
+            if (this.panelHasNew) {
+              Circle()
+                .width(7)
+                .height(7)
+                .fill(this.palette.control)
+                .offset({ x: 9, y: -9 });
+            }
           }
-          KettuIcon({ icon: 'more', iconSize: 19, tint: this.palette.ink });
-          if (this.panelHasNew) {
-            Circle()
-              .width(7)
-              .height(7)
-              .fill(this.palette.control)
-              .offset({ x: 9, y: -9 });
-          }
+          .width(40)
+          .height(40)
+          .borderRadius(20)
+          .clip(true)
+          .border({ width: 0.5, color: this.glassBorder() })
+          .accessibilityText(sessionStrings(this.strings.language).sidePanel)
+          .onClick((): void => this.onTogglePanelMenu())
+          .gesture(LongPressGesture({ duration: 500 }).onAction((): void => this.onOpenLastPanel()));
+        } else {
+          Blank().width(40);
         }
-        .width(40)
-        .height(40)
-        .borderRadius(20)
-        .clip(true)
-        .border({ width: 0.5, color: this.glassBorder() })
-        .accessibilityText(sessionStrings(this.strings.language).sidePanel)
-        .onClick((): void => this.onTogglePanelMenu())
-        .gesture(LongPressGesture({ duration: 500 }).onAction((): void => this.onOpenLastPanel()));
       }
       .height(52)
       .width('100%')

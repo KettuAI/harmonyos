@@ -2,16 +2,29 @@
 // 1:1 port of Kettu for iOS BotWorkRecordView in BotSpaceAndRecordViews.swift.
 // Groups retried attempts via groupBotRequestAttempts and opens BotTaskDetailSheet with earlier attempts.
 
-import { groupBotRequestAttempts } from '@kettu/kit';
-import type { BotGroupedAttempts, BotRequest, BotView } from '@kettu/kit';
+import {
+  groupBotRequestAttempts,
+  groupDoneBotRequestsByChat,
+  groupDoneBotRequestsByDay,
+} from '@kettu/kit';
+import type {
+  BotDoneChatSection,
+  BotDoneDaySection,
+  BotGroupedAttempts,
+  BotRequest,
+  BotResolvedChatInfo,
+  BotView,
+} from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
 import {
   botV2Strings,
+  doneDayTitleText,
   relativeTimeText,
   requestEndTs,
   requestStatusBadge,
+  resolveDoneChatOrigin,
 } from '../theme/BotV2Strings';
 import { scaledFont } from '../theme/Typography';
 import { BotSourceBadge } from '../components/BotBadges';
@@ -20,8 +33,9 @@ import { BotDetailEmptyStage } from '../components/BotV2Parts';
 import { KettuIcon } from '../components/KettuIcon';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
-type RecordSourceFilter = 'all' | 'you' | 'channel' | 'webhook' | 'routine';
+type RecordSourceFilter = 'all' | 'you' | 'channel' | 'webhook' | 'routine' | 'handoff';
 type RecordResultFilter = 'all' | 'delivered' | 'not_done' | 'active';
+type RecordGroupMode = 'day' | 'chat';
 
 @Component
 export struct BotWorkRecordPage {
@@ -40,6 +54,7 @@ export struct BotWorkRecordPage {
   @State query: string = '';
   @State sourceFilter: RecordSourceFilter = 'all';
   @State resultFilter: RecordResultFilter = 'all';
+  @State groupMode: RecordGroupMode = 'day';
   @State inspectingRequest: BotRequest | null = null;
 
   private lang(): AppLanguage {
@@ -63,6 +78,8 @@ export struct BotWorkRecordPage {
       if (req.source.kind !== 'webhook') return false;
     } else if (this.sourceFilter === 'routine') {
       if (req.source.kind !== 'routine') return false;
+    } else if (this.sourceFilter === 'handoff') {
+      if (req.source.kind !== 'handoff') return false;
     }
 
     if (this.resultFilter === 'delivered') {
@@ -88,8 +105,85 @@ export struct BotWorkRecordPage {
     return this.grouped().rows.filter((r: BotRequest): boolean => this.matchesFilters(r));
   }
 
+  private daySections(): BotDoneDaySection[] {
+    return groupDoneBotRequestsByDay(this.filteredRows());
+  }
+
+  private chatSections(): BotDoneChatSection[] {
+    const bot = this.liveBot();
+    if (bot === undefined) return [];
+    return groupDoneBotRequestsByChat(this.filteredRows(), (req: BotRequest): BotResolvedChatInfo => {
+      return resolveDoneChatOrigin(
+        req,
+        bot,
+        (sid: string): string | undefined => this.store.findSession(`${this.hostId}/${sid}`)?.title,
+        this.lang(),
+      );
+    });
+  }
+
   private earlierFor(req: BotRequest): BotRequest[] {
     return this.grouped().earlier[req.id] ?? [];
+  }
+
+  @Builder
+  private WorkRowCard(req: BotRequest) {
+    Row({ space: 10 }) {
+      Column({ space: 3 }) {
+        Row({ space: 6 }) {
+          if (req.source.kind !== 'main' && req.source.kind !== 'ui') {
+            BotSourceBadge({
+              kind: req.source.kind,
+              label: req.source.channelShortLabel ?? req.source.channelTitle ?? '',
+              compact: true,
+              palette: this.palette,
+              lang: this.lang(),
+              isDark: this.isDark,
+              textSizeIndex: this.store.textSizeIndex,
+            });
+          }
+          Text(req.title.length > 0 ? req.title : req.projectName)
+            .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1);
+        }
+        .width('100%');
+
+        Row({ space: 6 }) {
+          Text(`${req.projectName} · ${req.targetHostName} · ${relativeTimeText(requestEndTs(req), this.lang())}`)
+            .fontSize(scaledFont(12, this.store.textSizeIndex))
+            .fontColor(this.palette.ink3)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1);
+          if (this.earlierFor(req).length > 0) {
+            Text(botV2Strings(this.lang()).retriesCount.replace('{n}', String(this.earlierFor(req).length)))
+              .fontSize(scaledFont(11, this.store.textSizeIndex))
+              .fontColor(this.palette.ink3);
+          }
+        }
+        .width('100%');
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start);
+
+      Text(requestStatusBadge(req.status, this.palette, this.lang()).text)
+        .fontSize(scaledFont(10.5, this.store.textSizeIndex))
+        .fontWeight(FontWeight.Medium)
+        .fontColor(requestStatusBadge(req.status, this.palette, this.lang()).ink)
+        .padding({ left: 7, right: 7, top: 2.5, bottom: 2.5 })
+        .backgroundColor(requestStatusBadge(req.status, this.palette, this.lang()).tint)
+        .borderRadius(999);
+    }
+    .width('100%')
+    .padding({ left: 12, right: 12, top: 11, bottom: 11 })
+    .backgroundColor(this.palette.card)
+    .borderRadius(14)
+    .border({ width: 0.5, color: this.palette.line })
+    .onClick((): void => { this.inspectingRequest = req; });
   }
 
   @Builder
@@ -187,22 +281,50 @@ export struct BotWorkRecordPage {
               this.SourceChip('channel', botV2Strings(this.lang()).sourceChannel);
               this.SourceChip('webhook', botV2Strings(this.lang()).sourceWebhook);
               this.SourceChip('routine', botV2Strings(this.lang()).sourceRoutine);
+              this.SourceChip('handoff', botV2Strings(this.lang()).sourceHandoff);
             }
           }
           .scrollable(ScrollDirection.Horizontal)
           .scrollBar(BarState.Off)
           .width('100%');
 
-          Row({ space: 3 }) {
-            this.ResultChip('all', botV2Strings(this.lang()).filterAll);
-            this.ResultChip('active', botV2Strings(this.lang()).filterActive);
-            this.ResultChip('delivered', botV2Strings(this.lang()).filterDone);
-            this.ResultChip('not_done', botV2Strings(this.lang()).filterNotDone);
+          Row({ space: 8 }) {
+            Row({ space: 3 }) {
+              this.ResultChip('all', botV2Strings(this.lang()).filterAll);
+              this.ResultChip('active', botV2Strings(this.lang()).filterActive);
+              this.ResultChip('delivered', botV2Strings(this.lang()).filterDone);
+              this.ResultChip('not_done', botV2Strings(this.lang()).filterNotDone);
+            }
+            .padding(3)
+            .backgroundColor(this.palette.subtle)
+            .borderRadius(10);
+
+            Blank();
+
+            Row({ space: 2 }) {
+              Text(botV2Strings(this.lang()).byDay)
+                .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+                .fontWeight(this.groupMode === 'day' ? FontWeight.Medium : FontWeight.Normal)
+                .fontColor(this.groupMode === 'day' ? this.palette.ink : this.palette.ink3)
+                .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+                .backgroundColor(this.groupMode === 'day' ? this.palette.card : Color.Transparent)
+                .borderRadius(8)
+                .onClick((): void => { this.groupMode = 'day'; });
+              Text(botV2Strings(this.lang()).byChat)
+                .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+                .fontWeight(this.groupMode === 'chat' ? FontWeight.Medium : FontWeight.Normal)
+                .fontColor(this.groupMode === 'chat' ? this.palette.ink : this.palette.ink3)
+                .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+                .backgroundColor(this.groupMode === 'chat' ? this.palette.card : Color.Transparent)
+                .borderRadius(8)
+                .onClick((): void => { this.groupMode = 'chat'; });
+            }
+            .padding(2.5)
+            .backgroundColor(this.palette.subtle)
+            .borderRadius(10);
           }
-          .padding(3)
-          .backgroundColor(this.palette.subtle)
-          .borderRadius(10)
-          .alignSelf(ItemAlign.Start);
+          .width('100%')
+          .alignItems(VerticalAlign.Center);
         }
         .width('100%')
         .padding({ left: 14, right: 14, bottom: 8 });
@@ -218,67 +340,40 @@ export struct BotWorkRecordPage {
                 textSizeIndex: this.store.textSizeIndex,
               });
             }
-          } else {
-            ForEach(this.filteredRows(), (req: BotRequest) => {
+          } else if (this.groupMode === 'chat' && this.liveBot() !== undefined) {
+            ForEach(this.chatSections(), (sec: BotDoneChatSection) => {
               ListItem() {
-                Row({ space: 10 }) {
-                  Column({ space: 3 }) {
-                    Row({ space: 6 }) {
-                      if (req.source.kind !== 'main' && req.source.kind !== 'ui') {
-                        BotSourceBadge({
-                          kind: req.source.kind,
-                          label: req.source.channelShortLabel ?? req.source.channelTitle ?? '',
-                          compact: true,
-                          palette: this.palette,
-                          lang: this.lang(),
-                          isDark: this.isDark,
-                          textSizeIndex: this.store.textSizeIndex,
-                        });
-                      }
-                      Text(req.title.length > 0 ? req.title : req.projectName)
-                        .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor(this.palette.ink)
-                        .maxLines(1)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
-                        .layoutWeight(1);
-                    }
-                    .width('100%');
-
-                    Row({ space: 6 }) {
-                      Text(`${req.projectName} · ${req.targetHostName} · ${relativeTimeText(requestEndTs(req), this.lang())}`)
-                        .fontSize(scaledFont(12, this.store.textSizeIndex))
-                        .fontColor(this.palette.ink3)
-                        .maxLines(1)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
-                        .layoutWeight(1);
-                      if (this.earlierFor(req).length > 0) {
-                        Text(botV2Strings(this.lang()).retriesCount.replace('{n}', String(this.earlierFor(req).length)))
-                          .fontSize(scaledFont(11, this.store.textSizeIndex))
-                          .fontColor(this.palette.ink3);
-                      }
-                    }
-                    .width('100%');
-                  }
-                  .layoutWeight(1)
-                  .alignItems(HorizontalAlign.Start);
-
-                  Text(requestStatusBadge(req.status, this.palette, this.lang()).text)
-                    .fontSize(scaledFont(10.5, this.store.textSizeIndex))
+                Column({ space: 6 }) {
+                  Text(sec.title)
+                    .fontSize(scaledFont(12, this.store.textSizeIndex))
                     .fontWeight(FontWeight.Medium)
-                    .fontColor(requestStatusBadge(req.status, this.palette, this.lang()).ink)
-                    .padding({ left: 7, right: 7, top: 2.5, bottom: 2.5 })
-                    .backgroundColor(requestStatusBadge(req.status, this.palette, this.lang()).tint)
-                    .borderRadius(999);
+                    .fontColor(this.palette.ink3)
+                    .padding({ left: 4, top: 6 })
+                    .width('100%');
+                  ForEach(sec.requests, (req: BotRequest) => {
+                    this.WorkRowCard(req);
+                  }, (req: BotRequest): string => `wrc-${req.id}-${req.updatedAt}`);
                 }
-                .width('100%')
-                .padding({ left: 12, right: 12, top: 11, bottom: 11 })
-                .backgroundColor(this.palette.card)
-                .borderRadius(14)
-                .border({ width: 0.5, color: this.palette.line })
-                .onClick((): void => { this.inspectingRequest = req; });
+                .width('100%');
               }
-            }, (req: BotRequest): string => `wr-${req.id}-${req.updatedAt}`);
+            }, (sec: BotDoneChatSection): string => `wrs-c-${sec.id}-${sec.requests.length}`);
+          } else {
+            ForEach(this.daySections(), (sec: BotDoneDaySection) => {
+              ListItem() {
+                Column({ space: 6 }) {
+                  Text(doneDayTitleText(sec.dayStartMs, this.lang()))
+                    .fontSize(scaledFont(12, this.store.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.ink3)
+                    .padding({ left: 4, top: 6 })
+                    .width('100%');
+                  ForEach(sec.requests, (req: BotRequest) => {
+                    this.WorkRowCard(req);
+                  }, (req: BotRequest): string => `wrd-${req.id}-${req.updatedAt}`);
+                }
+                .width('100%');
+              }
+            }, (sec: BotDoneDaySection): string => `wrs-d-${sec.dayStartMs}-${sec.requests.length}`);
           }
 
           ListItem() {

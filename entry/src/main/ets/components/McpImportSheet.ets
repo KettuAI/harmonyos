@@ -262,6 +262,7 @@ export struct McpImportSheet {
                       .fontColor(this.palette.warning)
                       .layoutWeight(1);
                     Toggle({ type: ToggleType.Switch, isOn: this.draftAt(idx)?.another === true })
+                      .selectedColor(this.palette.switchOn)
                       .onChange((isOn: boolean): void => {
                         const cur = this.draftAt(idx);
                         if (cur === undefined) return;
@@ -852,7 +853,8 @@ export struct McpConnectSheet {
     this.errorText = '';
     this.hostOpenUnavailable = false;
     try {
-      const res = await this.store.marketConnect(this.hostId, this.serverId, true);
+      const openOnHost = this.oauthFlow !== 'device';
+      const res = await this.store.marketConnect(this.hostId, this.serverId, openOnHost);
       this.start = res;
       if (res !== null && res.kind === 'open') {
         this.connected = true;

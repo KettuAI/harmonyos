@@ -85,7 +85,7 @@ export struct NewRoutinePage {
   private canSubmit(): boolean {
     if (this.saving) return false;
     if (this.hostId.length === 0 || !this.store.isHostConnected(this.hostId)) return false;
-    if (this.name.trim().length === 0 || this.prompt.trim().length === 0) return false;
+    if (this.prompt.trim().length === 0) return false;
     if (scheduleProblem(this.schedule, Date.now()) !== undefined) return false;
     return true;
   }
@@ -169,7 +169,7 @@ export struct NewRoutinePage {
               .padding({ left: 4 });
 
             Column({ space: 0 }) {
-              TextInput({ text: this.name, placeholder: routineCopy(this.lang).fieldNamePlaceholder })
+              TextInput({ text: this.name, placeholder: routineCopy(this.lang).nameOptionalPlaceholder })
                 .fontSize(15)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.ink)
@@ -194,6 +194,11 @@ export struct NewRoutinePage {
             .borderRadius(14)
             .backgroundColor(this.palette.card)
             .border({ width: 0.75, color: this.palette.lineSubtle });
+
+            Text(routineCopy(this.lang).newPromptFootnote)
+              .fontSize(11.5)
+              .fontColor(this.palette.ink3)
+              .padding({ left: 4, right: 4 });
           }
           .width('100%')
           .alignItems(HorizontalAlign.Start);

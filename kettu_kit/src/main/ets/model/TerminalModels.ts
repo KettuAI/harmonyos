@@ -80,6 +80,22 @@ export function truncateSurfaceTabName(name: string): string {
   return `${name.slice(0, 12)}…${name.slice(name.length - 8)}`;
 }
 
+export type SurfaceTabState = 'plain' | 'on' | 'agent' | 'asks' | 'you';
+
+export function resolveTerminalTabState(info: TerminalInfoFull, selected: boolean): SurfaceTabState {
+  if (info.control?.kind === 'agent') return 'agent';
+  if (info.control?.kind === 'you') return 'you';
+  if (info.control?.kind === 'asks' || info.waiting === 'password') return 'asks';
+  return selected ? 'on' : 'plain';
+}
+
+export function formatDurationMinuteSecond(totalSeconds: number): string {
+  const clamped = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(clamped / 60);
+  const secs = clamped % 60;
+  return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+}
+
 /** 5-minute away lock state machine mirroring iOS `TerminalLockState`. */
 export class TerminalLockMachine {
   private leftAt: number | null = null;

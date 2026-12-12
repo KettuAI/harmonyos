@@ -314,7 +314,7 @@ export struct ElicitationCard {
       .width('100%')
       .backgroundColor(this.palette.card)
       .borderRadius(16)
-      .border({ width: 0.5, color: this.palette.line });
+      .border({ width: 1, color: this.palette.attRing });
     } else {
       // Form elicitation card (editable inline, submitted via card or dock)
       Column({ space: 0 }) {
@@ -475,7 +475,7 @@ export struct ElicitationCard {
       .width('100%')
       .backgroundColor(this.palette.card)
       .borderRadius(16)
-      .border({ width: 0.5, color: this.palette.line });
+      .border({ width: 1, color: this.palette.attRing });
     }
   }
 }

@@ -3,8 +3,15 @@
 // - Populated state with N Bots header, BotNeedsApprovalCard, Active now / Quiet sections, compact flat rows
 //   with swipe-to-pause and long-press actions, and bottom Channel plugins card.
 
+import { botSortTimestamp } from '@kettu/kit';
 import type { BotChannelView, BotView, HostSummary } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import {
+  loadStoredStringListPref,
+  loadStoredStringPref,
+  writeAppearancePref,
+  writeStoredStringListPref,
+} from '../state/AppearancePrefs';
 import type { WaitingBotWorkItem } from '../state/BotHelpers';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
@@ -13,6 +20,7 @@ import {
   botExampleDescription,
   botExampleRoleMarkdown,
   botExampleTitle,
+  botV2Strings,
 } from '../theme/BotV2Strings';
 import type { BotSettingsTab, NewBotPrefill } from '../theme/BotV2Strings';
 import { scaledFont } from '../theme/Typography';
@@ -26,6 +34,10 @@ import { BotCompactRow } from '../components/BotCompactRow';
 import { KettuButton } from '../components/KettuControls';
 import { KettuIcon } from '../components/KettuIcon';
 
+const BOT_PINS_PREF_KEY: string = 'botsTabPinnedKeys';
+const BOT_SORT_PREF_KEY: string = 'botsTabSortMode';
+type BotListSortMode = 'status' | 'recent';
+
 @Component
 export struct BotsTabView {
   @ObjectLink store: AppStore;
@@ -38,6 +50,8 @@ export struct BotsTabView {
   @State refreshing: boolean = false;
   @State channelOpen: boolean = false;
   @State selectedChannel: BotChannelView | undefined = undefined;
+  @State pinnedKeys: string[] = [];
+  @State sortMode: BotListSortMode = 'status';
 
   onOpenBot: (hostId: string, botId: string) => void = () => {};
   onOpenBotSettings: (hostId: string, botId: string, tab: BotSettingsTab) => void = () => {};
@@ -47,8 +61,34 @@ export struct BotsTabView {
   private scroller: ListScroller = new ListScroller();
 
   aboutToAppear(): void {
+    this.pinnedKeys = loadStoredStringListPref(BOT_PINS_PREF_KEY);
+    const savedSort = loadStoredStringPref(BOT_SORT_PREF_KEY, 'status');
+    this.sortMode = savedSort === 'recent' ? 'recent' : 'status';
     const waiting = this.waitingItems();
     if (waiting.length > 0) this.store.refreshPendingBotAsks(waiting);
+  }
+
+  private botPinKey(bot: BotView): string {
+    return `${bot.hostId}/${bot.id}`;
+  }
+
+  private isBotPinned(bot: BotView): boolean {
+    return this.pinnedKeys.includes(this.botPinKey(bot));
+  }
+
+  private togglePin(bot: BotView): void {
+    const key = this.botPinKey(bot);
+    if (this.pinnedKeys.includes(key)) {
+      this.pinnedKeys = this.pinnedKeys.filter((k: string): boolean => k !== key);
+    } else {
+      this.pinnedKeys = [key].concat(this.pinnedKeys);
+    }
+    writeStoredStringListPref(BOT_PINS_PREF_KEY, this.pinnedKeys);
+  }
+
+  private setSortMode(mode: BotListSortMode): void {
+    this.sortMode = mode;
+    writeAppearancePref(BOT_SORT_PREF_KEY, mode);
   }
 
   onCreateTrigger(): void {
@@ -73,11 +113,23 @@ export struct BotsTabView {
 
   private orderedBots(): BotView[] {
     const allowedIds = new Set<string>(this.targetHosts().map((h: HostSummary): string => h.id));
-    return this.store.bots.filter((b: BotView): boolean => allowedIds.has(b.hostId));
+    const list = this.store.bots.filter((b: BotView): boolean => allowedIds.has(b.hostId));
+    if (this.sortMode === 'recent') {
+      return list.slice().sort((a: BotView, b: BotView): number => botSortTimestamp(b) - botSortTimestamp(a));
+    }
+    return list;
+  }
+
+  private pinnedBots(): BotView[] {
+    return this.orderedBots().filter((b: BotView): boolean => this.isBotPinned(b));
+  }
+
+  private unpinnedBots(): BotView[] {
+    return this.orderedBots().filter((b: BotView): boolean => !this.isBotPinned(b));
   }
 
   private activeBots(): BotView[] {
-    return this.orderedBots().filter((b: BotView): boolean => {
+    return this.unpinnedBots().filter((b: BotView): boolean => {
       const needs = Math.max(b.needsYouCount, this.store.waitingBotWorkCount(b.id));
       return needs > 0 || b.activeCount > 0 || b.status === 'running' || b.status === 'needs_you';
     });
@@ -85,7 +137,7 @@ export struct BotsTabView {
 
   private quietBots(): BotView[] {
     const activeSet = new Set<string>(this.activeBots().map((b: BotView): string => `${b.hostId}/${b.id}`));
-    return this.orderedBots().filter((b: BotView): boolean => !activeSet.has(`${b.hostId}/${b.id}`));
+    return this.unpinnedBots().filter((b: BotView): boolean => !activeSet.has(`${b.hostId}/${b.id}`));
   }
 
   private installedChannels(): BotChannelView[] {
@@ -167,6 +219,41 @@ export struct BotsTabView {
   }
 
   @Builder
+  private SwipePinAction(bot: BotView) {
+    Row() {
+      Row({ space: 5 }) {
+        KettuIcon({ icon: this.isBotPinned(bot) ? 'unpin' : 'pin', iconSize: 15, tint: '#FFFFFF' });
+        Text(this.isBotPinned(bot)
+          ? botV2Strings(this.strings.language).unpinAction
+          : botV2Strings(this.strings.language).pinAction)
+          .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(Color.White);
+      }
+      .padding({ left: 16, right: 16 })
+      .height('100%')
+      .justifyContent(FlexAlign.Center)
+      .backgroundColor(this.palette.control)
+      .onClick((): void => this.togglePin(bot));
+    }
+    .height('100%');
+  }
+
+  @Builder
+  private SortMenu() {
+    Menu() {
+      MenuItem({
+        content: (this.sortMode === 'status' ? '✓ ' : '') + botV2Strings(this.strings.language).sortStatusPriority,
+      })
+        .onClick((): void => this.setSortMode('status'));
+      MenuItem({
+        content: (this.sortMode === 'recent' ? '✓ ' : '') + botV2Strings(this.strings.language).sortLastConversation,
+      })
+        .onClick((): void => this.setSortMode('recent'));
+    }
+  }
+
+  @Builder
   private SwipePauseAction(bot: BotView) {
     Row() {
       Row({ space: 5 }) {
@@ -192,10 +279,30 @@ export struct BotsTabView {
   @Builder
   private HelloHeader() {
     Column({ space: 4 }) {
-      Text(botPlural(this.orderedBots().length, 'Bot', 'Bots', this.strings.language, '个 Bot'))
-        .fontSize(scaledFont(30, this.store.textSizeIndex))
-        .fontWeight(FontWeight.Bold)
-        .fontColor(this.palette.ink);
+      Row({ space: 8 }) {
+        Text(botPlural(this.orderedBots().length, 'Bot', 'Bots', this.strings.language, '个 Bot'))
+          .fontSize(scaledFont(30, this.store.textSizeIndex))
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+          .layoutWeight(1);
+
+        Row({ space: 4 }) {
+          KettuIcon({ icon: 'sort', iconSize: 13, tint: this.palette.ink2 });
+          Text(this.sortMode === 'recent'
+            ? botV2Strings(this.strings.language).sortLastConversation
+            : botV2Strings(this.strings.language).sortStatusPriority)
+            .fontSize(scaledFont(12, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink2)
+            .maxLines(1);
+        }
+        .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+        .backgroundColor(this.palette.subtle)
+        .borderRadius(999)
+        .bindMenu(this.SortMenu);
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center);
 
       if (this.totalWaiting() > 0 && this.totalRunning() > 0) {
         Row({ space: 6 }) {
@@ -508,7 +615,55 @@ export struct BotsTabView {
             }
           }
 
-          if (this.activeBots().length > 0) {
+          if (this.pinnedBots().length > 0) {
+            ListItem() {
+              Row({ space: 6 }) {
+                KettuIcon({ icon: 'pin', iconSize: 12, tint: this.palette.ink3 });
+                Text(botV2Strings(this.strings.language).pinnedSection)
+                  .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink3);
+                Text(`${this.pinnedBots().length}`)
+                  .fontSize(scaledFont(13, this.store.textSizeIndex))
+                  .fontColor(this.palette.faint);
+              }
+              .width('100%')
+              .padding({ left: 20, right: 20, top: 10, bottom: 4 })
+              .alignItems(VerticalAlign.Center);
+            }
+
+            ForEach(this.pinnedBots(), (bot: BotView, idx: number) => {
+              ListItem() {
+                Column({ space: 0 }) {
+                  if (idx > 0) {
+                    Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 76, right: 20 });
+                  }
+                  BotCompactRow({
+                    store: this.store,
+                    bot,
+                    showFolderIcon: true,
+                    showEditActions: true,
+                    isPinned: true,
+                    showPinAction: true,
+                    palette: this.palette,
+                    strings: this.strings,
+                    isDark: this.isDark,
+                    ownerTab: 1,
+                    onOpen: (): void => this.onOpenBot(bot.hostId, bot.id),
+                    onEdit: (): void => this.openEditBot(bot),
+                    onEditProjects: (): void => this.onOpenBotSettings(bot.hostId, bot.id, 'access'),
+                    onTogglePin: (): void => this.togglePin(bot),
+                  });
+                }
+              }
+              .swipeAction({
+                start: { builder: (): void => this.SwipePinAction(bot) },
+                end: { builder: (): void => this.SwipePauseAction(bot) },
+              });
+            }, (b: BotView): string => `pin-${b.hostId}/${b.id}:${b.updatedAt}:${b.status}:${b.needsYouCount}:${b.activeCount}:${b.paused}`);
+          }
+
+          if (this.sortMode === 'status' && this.activeBots().length > 0) {
             ListItem() {
               Row({ space: 6 }) {
                 Text(botStrings(this.strings.language).activeNow)
@@ -538,6 +693,8 @@ export struct BotsTabView {
                     bot,
                     showFolderIcon: true,
                     showEditActions: true,
+                    isPinned: false,
+                    showPinAction: true,
                     palette: this.palette,
                     strings: this.strings,
                     isDark: this.isDark,
@@ -545,10 +702,14 @@ export struct BotsTabView {
                     onOpen: (): void => this.onOpenBot(bot.hostId, bot.id),
                     onEdit: (): void => this.openEditBot(bot),
                     onEditProjects: (): void => this.onOpenBotSettings(bot.hostId, bot.id, 'access'),
+                    onTogglePin: (): void => this.togglePin(bot),
                   });
                 }
               }
-              .swipeAction({ end: { builder: (): void => this.SwipePauseAction(bot) } });
+              .swipeAction({
+                start: { builder: (): void => this.SwipePinAction(bot) },
+                end: { builder: (): void => this.SwipePauseAction(bot) },
+              });
             }, (b: BotView): string => `${b.hostId}/${b.id}:${b.updatedAt}:${b.status}:${b.needsYouCount}:${b.activeCount}:${b.paused}`);
 
             if (this.quietBots().length > 0) {
@@ -577,6 +738,8 @@ export struct BotsTabView {
                       bot,
                       showFolderIcon: true,
                       showEditActions: true,
+                      isPinned: false,
+                      showPinAction: true,
                       palette: this.palette,
                       strings: this.strings,
                       isDark: this.isDark,
@@ -584,20 +747,24 @@ export struct BotsTabView {
                       onOpen: (): void => this.onOpenBot(bot.hostId, bot.id),
                       onEdit: (): void => this.openEditBot(bot),
                       onEditProjects: (): void => this.onOpenBotSettings(bot.hostId, bot.id, 'access'),
+                      onTogglePin: (): void => this.togglePin(bot),
                     });
                   }
                 }
-                .swipeAction({ end: { builder: (): void => this.SwipePauseAction(bot) } });
+                .swipeAction({
+                  start: { builder: (): void => this.SwipePinAction(bot) },
+                  end: { builder: (): void => this.SwipePauseAction(bot) },
+                });
               }, (b: BotView): string => `${b.hostId}/${b.id}:${b.updatedAt}:${b.status}:${b.paused}`);
             }
-          } else {
+          } else if (this.unpinnedBots().length > 0) {
             ListItem() {
               Row({ space: 6 }) {
                 Text(botStrings(this.strings.language).yourBots)
                   .fontSize(scaledFont(13.5, this.store.textSizeIndex))
                   .fontWeight(FontWeight.Medium)
                   .fontColor(this.palette.ink3);
-                Text(`${this.orderedBots().length}`)
+                Text(`${this.unpinnedBots().length}`)
                   .fontSize(scaledFont(13, this.store.textSizeIndex))
                   .fontColor(this.palette.faint);
                 Blank();
@@ -609,7 +776,7 @@ export struct BotsTabView {
               .padding({ left: 20, right: 20, top: 10, bottom: 4 });
             }
 
-            ForEach(this.orderedBots(), (bot: BotView, idx: number) => {
+            ForEach(this.unpinnedBots(), (bot: BotView, idx: number) => {
               ListItem() {
                 Column({ space: 0 }) {
                   if (idx > 0) {
@@ -620,6 +787,8 @@ export struct BotsTabView {
                     bot,
                     showFolderIcon: true,
                     showEditActions: true,
+                    isPinned: false,
+                    showPinAction: true,
                     palette: this.palette,
                     strings: this.strings,
                     isDark: this.isDark,
@@ -627,10 +796,14 @@ export struct BotsTabView {
                     onOpen: (): void => this.onOpenBot(bot.hostId, bot.id),
                     onEdit: (): void => this.openEditBot(bot),
                     onEditProjects: (): void => this.onOpenBotSettings(bot.hostId, bot.id, 'access'),
+                    onTogglePin: (): void => this.togglePin(bot),
                   });
                 }
               }
-              .swipeAction({ end: { builder: (): void => this.SwipePauseAction(bot) } });
+              .swipeAction({
+                start: { builder: (): void => this.SwipePinAction(bot) },
+                end: { builder: (): void => this.SwipePauseAction(bot) },
+              });
             }, (b: BotView): string => `${b.hostId}/${b.id}:${b.updatedAt}:${b.status}:${b.paused}`);
           }
 

@@ -705,3 +705,266 @@ export function buildFileTreeRows(
   walk('', 0);
   return rows;
 }
+
+// MARK: - File Write Limits, UTF-8 Sizing, Find & Replace, Indent, and Git Gutter Changes (D3)
+
+export const FILE_WRITE_TEXT_BYTES: number = 1024 * 1024;
+export const FILE_WRITE_HTML_BYTES: number = 10_000_000;
+
+export interface FileWritten {
+  version: string;
+  size: number;
+}
+
+export function fileWriteLimitFor(path: string): number {
+  const lower = path.toLowerCase();
+  if (lower.endsWith('.html') || lower.endsWith('.htm')) {
+    return FILE_WRITE_HTML_BYTES;
+  }
+  return FILE_WRITE_TEXT_BYTES;
+}
+
+/** Pure UTF-8 byte length calculation without Node.js or DOM globals. */
+export function utf8ByteLength(text: string): number {
+  let bytes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xD800 && code <= 0xDBFF && i + 1 < text.length) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xDC00 && next <= 0xDFFF) {
+        bytes += 4;
+        i++;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
+export interface EditorFindOptions {
+  matchCase: boolean;
+  wholeWord: boolean;
+  useRegex: boolean;
+}
+
+export interface EditorFindMatch {
+  start: number;
+  length: number;
+}
+
+function escapeRegExpLiteral(raw: string): string {
+  return raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Pure search engine matching iOS `EditorFindEngine.findMatches` (matchCase, wholeWord, regex). */
+export function findEditorMatches(
+  text: string,
+  query: string,
+  options: EditorFindOptions,
+): EditorFindMatch[] {
+  if (query.length === 0 || text.length === 0) return [];
+  const base = options.useRegex ? query : escapeRegExpLiteral(query);
+  const pattern = options.wholeWord ? `\\b(?:${base})\\b` : base;
+  const flags = options.matchCase ? 'gm' : 'gim';
+  let regex: RegExp;
+  try {
+    regex = new RegExp(pattern, flags);
+  } catch {
+    return [];
+  }
+  const matches: EditorFindMatch[] = [];
+  let match: RegExpExecArray | null = regex.exec(text);
+  while (match !== null) {
+    if (match[0].length > 0) {
+      matches.push({ start: match.index, length: match[0].length });
+      if (matches.length >= 10000) break;
+    } else {
+      regex.lastIndex += 1;
+    }
+    match = regex.exec(text);
+  }
+  return matches;
+}
+
+/** Replaces a single match range in `text` with `replacement`. */
+export function replaceEditorMatch(
+  text: string,
+  match: EditorFindMatch,
+  replacement: string,
+): string {
+  if (match.start < 0 || match.start + match.length > text.length) return text;
+  return text.slice(0, match.start) + replacement + text.slice(match.start + match.length);
+}
+
+/** Replaces every match in `text` from back to front matching iOS `EditorFindEngine.replaceAll`. */
+export function replaceAllEditorMatches(
+  text: string,
+  query: string,
+  replacement: string,
+  options: EditorFindOptions,
+): string {
+  const matches = findEditorMatches(text, query, options);
+  if (matches.length === 0) return text;
+  let out = text;
+  for (let i = matches.length - 1; i >= 0; i--) {
+    const m = matches[i];
+    out = out.slice(0, m.start) + replacement + out.slice(m.start + m.length);
+  }
+  return out;
+}
+
+export interface EditorIndentResult {
+  text: string;
+  start: number;
+  end: number;
+}
+
+/** Indents or outdents the lines spanning `[selectionStart, selectionEnd]` by 2 spaces. */
+export function adjustEditorIndent(
+  text: string,
+  selectionStart: number,
+  selectionEnd: number,
+  outdent: boolean,
+): EditorIndentResult {
+  const clampedStart = Math.max(0, Math.min(text.length, selectionStart));
+  const clampedEnd = Math.max(clampedStart, Math.min(text.length, selectionEnd));
+  const lineStart = text.lastIndexOf('\n', Math.max(0, clampedStart - 1)) + 1;
+  const nextNl = text.indexOf('\n', clampedEnd);
+  const lineEnd = nextNl >= 0 ? nextNl : text.length;
+  const segment = text.slice(lineStart, lineEnd);
+  const lines = segment.split('\n');
+  let deltaFirst = 0;
+  let deltaTotal = 0;
+  const updated: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (outdent) {
+      if (line.startsWith('  ')) {
+        updated.push(line.slice(2));
+        if (i === 0) deltaFirst = -2;
+        deltaTotal -= 2;
+      } else if (line.startsWith('\t') || line.startsWith(' ')) {
+        updated.push(line.slice(1));
+        if (i === 0) deltaFirst = -1;
+        deltaTotal -= 1;
+      } else {
+        updated.push(line);
+      }
+    } else {
+      updated.push('  ' + line);
+      if (i === 0) deltaFirst = 2;
+      deltaTotal += 2;
+    }
+  }
+  const nextText = text.slice(0, lineStart) + updated.join('\n') + text.slice(lineEnd);
+  return {
+    text: nextText,
+    start: Math.max(lineStart, clampedStart + deltaFirst),
+    end: Math.max(lineStart, clampedEnd + deltaTotal),
+  };
+}
+
+export interface EditorLineChanges {
+  changedLines: number[];
+  removedBeforeLines: number[];
+}
+
+/**
+ * Computes 1-based changed lines (green bar) and deletion notches (red caret before line)
+ * by comparing `oldText` vs `newText` using prefix/suffix trimming and LCS on the changed slice.
+ */
+export function computeEditorLineChanges(
+  oldText: string | undefined,
+  newText: string,
+  isNewFile: boolean,
+): EditorLineChanges {
+  const newLines = newText.length === 0 ? [] : newText.split('\n');
+  if (isNewFile || oldText === undefined) {
+    if (!isNewFile) return { changedLines: [], removedBeforeLines: [] };
+    const all: number[] = [];
+    for (let i = 0; i < newLines.length; i++) all.push(i + 1);
+    return { changedLines: all, removedBeforeLines: [] };
+  }
+  const oldLines = oldText.length === 0 ? [] : oldText.split('\n');
+  let prefix = 0;
+  while (prefix < oldLines.length && prefix < newLines.length && oldLines[prefix] === newLines[prefix]) {
+    prefix++;
+  }
+  let suffix = 0;
+  while (
+    suffix < oldLines.length - prefix &&
+    suffix < newLines.length - prefix &&
+    oldLines[oldLines.length - 1 - suffix] === newLines[newLines.length - 1 - suffix]
+  ) {
+    suffix++;
+  }
+  const oldMid = oldLines.slice(prefix, oldLines.length - suffix);
+  const newMid = newLines.slice(prefix, newLines.length - suffix);
+  if (oldMid.length === 0 && newMid.length === 0) {
+    return { changedLines: [], removedBeforeLines: [] };
+  }
+  const changed: number[] = [];
+  const removedBefore: number[] = [];
+
+  if (oldMid.length === 0) {
+    for (let i = 0; i < newMid.length; i++) changed.push(prefix + i + 1);
+    return { changedLines: changed, removedBeforeLines: removedBefore };
+  }
+  if (newMid.length === 0) {
+    removedBefore.push(Math.min(newLines.length + 1, prefix + 1));
+    return { changedLines: changed, removedBeforeLines: removedBefore };
+  }
+  // Bounded LCS for crisp per-line git gutter markers; falls back to whole-mid block for huge files
+  if (oldMid.length * newMid.length > 250_000) {
+    for (let i = 0; i < newMid.length; i++) changed.push(prefix + i + 1);
+    return { changedLines: changed, removedBeforeLines: removedBefore };
+  }
+  const m = oldMid.length;
+  const n = newMid.length;
+  const dp: number[][] = [];
+  for (let i = 0; i <= m; i++) {
+    const row: number[] = [];
+    for (let j = 0; j <= n; j++) row.push(0);
+    dp.push(row);
+  }
+  for (let i = m - 1; i >= 0; i--) {
+    for (let j = n - 1; j >= 0; j--) {
+      if (oldMid[i] === newMid[j]) {
+        dp[i][j] = dp[i + 1][j + 1] + 1;
+      } else {
+        dp[i][j] = dp[i + 1][j] >= dp[i][j + 1] ? dp[i + 1][j] : dp[i][j + 1];
+      }
+    }
+  }
+  let i = 0;
+  let j = 0;
+  let pendingDeletion = false;
+  while (i < m || j < n) {
+    if (i < m && j < n && oldMid[i] === newMid[j]) {
+      if (pendingDeletion) {
+        removedBefore.push(prefix + j + 1);
+        pendingDeletion = false;
+      }
+      i++;
+      j++;
+    } else if (j < n && (i === m || dp[i][j + 1] >= dp[i + 1][j])) {
+      changed.push(prefix + j + 1);
+      pendingDeletion = false;
+      j++;
+    } else {
+      pendingDeletion = true;
+      i++;
+    }
+  }
+  if (pendingDeletion) {
+    removedBefore.push(prefix + j + 1);
+  }
+  return { changedLines: changed, removedBeforeLines: removedBefore };
+}

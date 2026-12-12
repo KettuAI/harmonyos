@@ -69,11 +69,7 @@ export function sameUsageRange(a: UsageRangeChoice, b: UsageRangeChoice): boolea
 }
 
 export function usageRangePresets(calendar: UsageCalendar, today: number): UsageRangePreset[] {
-  const presets: UsageRangePreset[] = [
-    { id: 'ninetyDays', range: { kind: 'days', days: 90 } },
-    { id: 'year', range: { kind: 'days', days: 365 } },
-    { id: 'allTime', range: { kind: 'all' } },
-  ];
+  const presets: UsageRangePreset[] = [];
   for (const preset of calendar.presets(today)) {
     presets.push({ id: preset.period, range: { kind: 'custom', from: preset.from, to: preset.to } });
   }

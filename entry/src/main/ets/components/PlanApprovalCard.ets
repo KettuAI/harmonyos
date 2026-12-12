@@ -448,7 +448,7 @@ export struct PlanApprovalCard {
       .width('100%')
       .backgroundColor(this.palette.planPaper)
       .borderRadius(16)
-      .border({ width: 0.5, color: this.palette.line })
+      .border({ width: 1, color: this.palette.attRing })
       .bindSheet($$this.fullPlanOpen, this.FullPlanSheet, {
         height: SheetSize.LARGE,
         dragBar: true,

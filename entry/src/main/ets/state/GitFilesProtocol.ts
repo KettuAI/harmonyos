@@ -6,6 +6,7 @@
 // - All Files write RPCs (`files.create`, `files.rename`, `files.copy`, `files.delete`).
 
 import type {
+  FileWritten,
   GitChangedFileItem,
   GitCheckRun,
   GitCommitDetails,
@@ -250,7 +251,7 @@ export function parseGitPullRequestFull(raw: unknown): GitPullRequestFull | null
   const cState: 'none' | 'pending' | 'passing' | 'failing' =
     rawCState === 'pending' || rawCState === 'passing' || rawCState === 'failing' ? rawCState : 'none';
   const runs: GitCheckRun[] = [];
-  if (Array.isArray(checksObj?.runs)) {
+  if (checksObj !== undefined && Array.isArray(checksObj.runs)) {
     for (let i = 0; i < checksObj.runs.length; i++) {
       const r = obj(checksObj.runs[i]);
       if (r === undefined) continue;
@@ -426,4 +427,45 @@ export function parseFilesCopyResult(raw: unknown): string[] {
     if (typeof raw[i] === 'string') out.push(raw[i] as string);
   }
   return out;
+}
+
+/** Builds exact wire payload for `files.write` (null version forces overwrite on conflict). */
+export function buildFilesWriteParams(
+  projectPath: string,
+  path: string,
+  text: string,
+  version: string | null,
+): Object {
+  return {
+    projectPath,
+    path,
+    text,
+    version,
+  };
+}
+
+/** Parses `{ version, size }` returned by `files.write`. */
+export function parseFileWrittenResult(raw: unknown): FileWritten | null {
+  const o = obj(raw);
+  if (o === undefined) return null;
+  const version = str(o.version);
+  if (version.length === 0) return null;
+  return {
+    version,
+    size: Math.max(0, Math.round(num(o.size))),
+  };
+}
+
+/** Returns true when a host error indicates optimistic version or filename conflict (`code === 'conflict'`). */
+export function isFileConflictError(err: unknown): boolean {
+  if (err === null || err === undefined || typeof err !== 'object') return false;
+  const rec = err as Record<string, unknown>;
+  return rec['code'] === 'conflict';
+}
+
+/** Returns true when `files.delete` failed because the computer has no system Trash (`code === 'unavailable'`). */
+export function isTrashUnavailableError(err: unknown): boolean {
+  if (err === null || err === undefined || typeof err !== 'object') return false;
+  const rec = err as Record<string, unknown>;
+  return rec['code'] === 'unavailable';
 }

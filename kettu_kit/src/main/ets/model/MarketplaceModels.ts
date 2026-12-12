@@ -1309,7 +1309,7 @@ export function buildInstalledSummary(sources: MarketplaceInstalledRawSources): 
           status = 'needs_sign_in';
           statusDetail = conn !== null ? asOptionalString(conn['reason']) : null;
           needsAttention = true;
-          attentionReason = statusDetail ?? 'Needs sign-in';
+          attentionReason = statusDetail ?? 'Sign-in expired';
           attention.mcpAuth++;
         } else if (connState === 'error' || checkState === 'error') {
           status = 'error';
@@ -1321,7 +1321,7 @@ export function buildInstalledSummary(sources: MarketplaceInstalledRawSources): 
         } else if (changedTools > 0) {
           status = 'needs_review';
           needsAttention = true;
-          attentionReason = `${changedTools} tools changed`;
+          attentionReason = changedTools === 1 ? '1 tool changed' : `${changedTools} tools changed`;
           attention.mcpToolsChanged++;
         } else if (connState === 'connected' || checkState === 'connected') {
           status = 'running';
@@ -1542,7 +1542,7 @@ export function buildInstalledSummary(sources: MarketplaceInstalledRawSources): 
       } else if (held !== null) {
         status = 'update_available';
         needsAttention = true;
-        attentionReason = updateVersion !== null ? `Update ${updateVersion}` : 'Update waits';
+        attentionReason = 'Update needs approval';
         attention.pluginUpdate++;
       } else if (updateError !== null) {
         status = 'error';

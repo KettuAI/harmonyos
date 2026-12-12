@@ -2,6 +2,7 @@
 // used by RequestBar, RequestSheet, and waiting project rows.
 
 import {
+  decisionEntryOf,
   extractPermissionCommand,
   extractPlanSteps,
   extractPlanTitle,
@@ -65,6 +66,9 @@ export function openRequestHeadline(
     case 'surface': {
       const e = req.entry?.surfaceAccess;
       if (e === undefined) return '';
+      if (e.surface === 'terminal' && e.rename !== undefined && e.rename.length > 0) {
+        return s.surfaceRenameTitle.replace('{old}', e.targetName).replace('{name}', e.rename);
+      }
       return (e.surface === 'terminal' ? s.useTerminalTitle : s.useTabTitle).replace('{name}', e.targetName);
     }
     case 'device': {
@@ -182,6 +186,10 @@ export function openRequestHeadline(
     }
     case 'genui': {
       return req.entry?.genUi?.title ?? (lang === 'zh-CN' ? '等待你的操作' : 'Needs your input');
+    }
+    case 'decision': {
+      const d = decisionEntryOf(req.entry);
+      return d !== undefined && d.title.length > 0 ? d.title : s.kindDecision;
     }
     case 'routine_change': {
       const e = req.entry?.routineChange;
@@ -357,6 +365,8 @@ export function inboxRequestKindInfo(item: NeedItem, lang: AppLanguage): InboxRe
       return { label: s.kindReport, destructive: false };
     case 'suggestion':
       return { label: s.kindWorkflow, destructive: false };
+    case 'decision':
+      return { label: s.kindDecision, destructive: false };
     default:
       return { label: s.kindRequest, destructive: false };
   }

@@ -1,5 +1,6 @@
 import {
   canonicalMediaFileKey,
+  formatToolShortName,
   mediaCarriedSourceKey,
   parseMarkdown,
   parseSshBuiltInTool,
@@ -10,7 +11,7 @@ import {
   workKind,
   workParts,
 } from '@kettu/kit';
-import type { DiffFile, ImageBlobRef, MarkdownBlock, MediaItem, ThreadEntry, WorkPart } from '@kettu/kit';
+import type { DiffFile, ImageBlobRef, MarkdownBlock, MediaItem, ThreadEntry, ToolShortDisplay, WorkPart } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { sessionStrings, workCount, workVerb } from '../theme/SessionStrings';
@@ -20,6 +21,11 @@ import { DiffBlock } from './DiffBlock';
 import { KettuIcon } from './KettuIcon';
 import { MarkdownText } from './MarkdownText';
 import { TurnDots } from './TurnDots';
+
+interface TruncatedToolOutput {
+  text: string;
+  hiddenLines: number;
+}
 
 function iconFor(entry: ThreadEntry): string {
   if (entry.tool !== undefined) {
@@ -69,8 +75,88 @@ export struct WorkLine {
   onHydrateEntry: (entryId: string) => void = () => {};
   onOpenMedia?: (item: MediaItem) => void;
   @State now: number = 0;
+  @State private expandedOutputIds: string[] = [];
   private clock: number = -1;
   private parsedCache: Map<string, MarkdownBlock[]> = new Map<string, MarkdownBlock[]>();
+
+  private isOutputFull(key: string): boolean {
+    return this.expandedOutputIds.includes(key);
+  }
+
+  private toggleOutputFull(key: string): void {
+    if (this.expandedOutputIds.includes(key)) {
+      this.expandedOutputIds = this.expandedOutputIds.filter((k: string): boolean => k !== key);
+    } else {
+      this.expandedOutputIds = this.expandedOutputIds.concat([key]);
+    }
+  }
+
+  private shortDisplay(entry: ThreadEntry): ToolShortDisplay | null {
+    if (entry.tool === undefined || entry.tool.name.length === 0) return null;
+    const formatted = formatToolShortName(entry.tool.name, this.language);
+    if (formatted.name !== entry.tool.name || formatted.server !== undefined) {
+      return formatted;
+    }
+    return null;
+  }
+
+  private truncatedOutputText(raw: string, maxLines: number): TruncatedToolOutput {
+    const lines = raw.split('\n');
+    if (lines.length <= maxLines) return { text: raw, hiddenLines: 0 };
+    return {
+      text: lines.slice(lines.length - maxLines).join('\n'),
+      hiddenLines: lines.length - maxLines,
+    };
+  }
+
+  @Builder
+  private ToolOutputBlock(entryId: string, rawText: string) {
+    Column({ space: 5 }) {
+      if (!this.isOutputFull(entryId) && this.truncatedOutputText(rawText, 14).hiddenLines > 0) {
+        Row({ space: 6 }) {
+          Text(sessionStrings(this.language).earlierLines.replace(
+            '{count}',
+            String(this.truncatedOutputText(rawText, 14).hiddenLines),
+          ))
+            .fontSize(scaledFont(12, this.textSizeIndex))
+            .fontColor(this.palette.threadMuted);
+          Text(sessionStrings(this.language).showAllOutput)
+            .fontSize(scaledFont(12, this.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.control)
+            .onClick((): void => this.toggleOutputFull(entryId));
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center);
+
+        MarkdownText({
+          blocks: this.cachedBlocks(
+            `out-short:${entryId}:${rawText.length}`,
+            this.truncatedOutputText(rawText, 14).text,
+          ),
+          palette: this.palette,
+          textSizeIndex: this.textSizeIndex,
+          language: this.language,
+        });
+      } else {
+        MarkdownText({
+          blocks: this.cachedBlocks(`out:${entryId}:${rawText.length}`, rawText),
+          palette: this.palette,
+          textSizeIndex: this.textSizeIndex,
+          language: this.language,
+        });
+        if (this.isOutputFull(entryId) && this.truncatedOutputText(rawText, 14).hiddenLines > 0) {
+          Text(sessionStrings(this.language).showLess)
+            .fontSize(scaledFont(12, this.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.control)
+            .onClick((): void => this.toggleOutputFull(entryId));
+        }
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start);
+  }
 
   private cachedBlocks(cacheKey: string, source: string): MarkdownBlock[] {
     const existing = this.parsedCache.get(cacheKey);
@@ -158,6 +244,15 @@ export struct WorkLine {
     if (entry.tool !== undefined) {
       const sshTool = parseSshBuiltInTool(entry.tool.name, entry.tool.rawInput);
       if (sshTool !== null) return sshTool.summary;
+      const short = this.shortDisplay(entry);
+      if (short !== null) {
+        const prefix = short.server !== undefined ? `${short.server}: ` : '';
+        const target = entry.tool.target ?? '';
+        if (target.length > 0 && target !== entry.tool.name) {
+          return `${prefix}${target}`;
+        }
+        return short.server !== undefined ? `${short.server}: ${short.name}` : (entry.tool.summary || '');
+      }
     }
     return entry.tool?.target || entry.tool?.summary || entry.tool?.name || '';
   }
@@ -167,6 +262,10 @@ export struct WorkLine {
       const sshTool = parseSshBuiltInTool(entry.tool.name, entry.tool.rawInput);
       if (sshTool !== null) {
         return sshBuiltInToolTitle(sshTool.tool, this.language === 'zh-CN');
+      }
+      const short = this.shortDisplay(entry);
+      if (short !== null && short.server === undefined) {
+        return short.name;
       }
     }
     return workVerb(workKind(entry), entry.tool?.status === 'running' || entry.streaming === true, this.language);
@@ -292,15 +391,7 @@ export struct WorkLine {
         });
       }
       if (entry.tool?.output || entry.text) {
-        MarkdownText({
-          blocks: this.cachedBlocks(
-            `out:${entry.id}:${(entry.tool?.output || entry.text || '').length}`,
-            entry.tool?.output || entry.text || '',
-          ),
-          palette: this.palette,
-          textSizeIndex: this.textSizeIndex,
-          language: this.language,
-        });
+        this.ToolOutputBlock(entry.id, entry.tool?.output || entry.text || '');
       }
       ForEach(entry.tool?.diffs ?? (entry.tool?.diff !== undefined ? [entry.tool.diff] : []),
         (diff: DiffFile) => {

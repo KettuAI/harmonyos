@@ -33,6 +33,7 @@ export struct RoutineRow {
   onToggle?: (routine: Routine, enabled: boolean) => void;
   onRunNow?: (routine: Routine) => void;
   onOpenActiveRun?: (routine: Routine) => void;
+  onDuplicate?: (routine: Routine) => void;
   onDelete?: (routine: Routine) => void;
 
   private statusColor(): string {
@@ -195,8 +196,14 @@ export struct RoutineRow {
             if (this.onToggle !== undefined) this.onToggle(this.routine, !this.routine.enabled);
           });
       }
+      if (this.hostOnline && this.onDuplicate !== undefined) {
+        MenuItem({ content: routineCopy(this.lang).duplicate })
+          .onClick((): void => {
+            if (this.onDuplicate !== undefined) this.onDuplicate(this.routine);
+          });
+      }
       if (this.hostOnline && this.onDelete !== undefined) {
-        MenuItem({ content: routineCopy(this.lang).delete })
+        MenuItem({ content: routineCopy(this.lang).deleteEllipsis })
           .contentFontColor(this.palette.danger)
           .onClick((): void => {
             if (this.onDelete !== undefined) this.onDelete(this.routine);

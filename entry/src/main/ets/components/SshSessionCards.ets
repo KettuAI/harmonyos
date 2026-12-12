@@ -42,6 +42,7 @@ import { copyPlainText } from './BotV2Parts';
 import { KettuIcon } from './KettuIcon';
 import { RequestWaitingFooter } from './RequestCardParts';
 import { showAppToast } from './ToastOverlay';
+import { TurnDots } from './TurnDots';
 
 const ACCESS_COLLAPSED_TARGETS: number = 5;
 const EXEC_COLLAPSED_TARGETS: number = 6;
@@ -704,12 +705,18 @@ export struct SshAccessCard {
 
               Row({ space: 8 }) {
                 if (this.entry.requestedLevel === 'exec') {
-                  Button(sshSessionStrings(this.lang).accessAllowReadOnly)
+                  Button() {
+                    Row({ space: 5 }) {
+                      KettuIcon({ icon: 'eye', iconSize: 14, tint: this.palette.ink });
+                      Text(sshSessionStrings(this.lang).accessAllowReadOnly)
+                        .fontSize(scaledFont(13, this.textSizeIndex))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.ink)
+                        .maxLines(1);
+                    }
+                  }
                     .layoutWeight(1)
                     .height(36)
-                    .fontSize(scaledFont(13, this.textSizeIndex))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.ink)
                     .backgroundColor(this.palette.subtle)
                     .border({ width: 0.5, color: this.palette.line })
                     .borderRadius(10)
@@ -753,7 +760,7 @@ export struct SshAccessCard {
       .backgroundColor(this.palette.card)
       .border({
         width: 1,
-        color: this.hasProduction() ? this.palette.dangerBorder : this.palette.lineStrong,
+        color: this.hasProduction() ? this.palette.dangerBorder : this.palette.attRing,
       });
     }
   }
@@ -1179,16 +1186,18 @@ export struct SshExecCard {
       .backgroundColor(this.palette.card)
       .border({
         width: 1,
-        color: this.isDangerBorder() ? this.palette.dangerBorder : this.palette.lineStrong,
+        color: this.isDangerBorder() ? this.palette.dangerBorder : this.palette.attRing,
       });
     } else if (this.entry.phase === 'canary_running' || this.entry.phase === 'rolling') {
       // SshExecRunningCard：运行中卡片（试跑中 / 批量执行中）
       Column({ space: 8 }) {
         Row({ space: 10 }) {
-          LoadingProgress()
-            .width(18)
-            .height(18)
-            .color(this.palette.fox);
+          TurnDots({
+            phase: 'chase',
+            color: this.palette.fox,
+            dotGridSize: 16,
+            reduceMotion: this.store.reduceMotion,
+          });
 
           Column({ space: 2 }) {
             Text(this.entry.phase === 'canary_running'
@@ -1333,23 +1342,35 @@ export struct SshExecCard {
             Column({ space: 7 }) {
               if (!this.canaryPassed()) {
                 // 失败安全反转：主按钮为「中止全量执行」，次按钮为警示态「忽略失败并继续」
-                Button(sshSessionStrings(this.lang).canaryAbortRecommended)
+                Button() {
+                  Row({ space: 6 }) {
+                    KettuIcon({ icon: 'stop-circle', iconSize: 15, tint: '#FFFFFF' });
+                    Text(sshSessionStrings(this.lang).canaryAbortRecommended)
+                      .fontSize(scaledFont(14, this.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor('#FFFFFF')
+                      .maxLines(1);
+                  }
+                }
                   .width('100%')
                   .height(40)
-                  .fontSize(scaledFont(14, this.textSizeIndex))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor('#FFFFFF')
                   .backgroundColor(this.palette.danger)
                   .borderRadius(11)
                   .enabled(this.online && !this.busy)
                   .onClick((): void => { void this.submitRollout('stop'); });
 
-                Button(sshCanaryContinueText(sshExecRemainingCount(this.entry), true, this.lang))
+                Button() {
+                  Row({ space: 6 }) {
+                    KettuIcon({ icon: 'play', iconSize: 14, tint: this.palette.dangerStrong });
+                    Text(sshCanaryContinueText(sshExecRemainingCount(this.entry), true, this.lang))
+                      .fontSize(scaledFont(13, this.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.dangerStrong)
+                      .maxLines(1);
+                  }
+                }
                   .width('100%')
                   .height(36)
-                  .fontSize(scaledFont(13, this.textSizeIndex))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.dangerStrong)
                   .backgroundColor(this.palette.dangerTint)
                   .border({ width: 0.75, color: this.palette.dangerBorder })
                   .borderRadius(10)
@@ -1403,7 +1424,7 @@ export struct SshExecCard {
       .backgroundColor(this.palette.card)
       .border({
         width: 1,
-        color: this.canaryPassed() ? this.palette.lineStrong : this.palette.dangerBorder,
+        color: this.canaryPassed() ? this.palette.attRing : this.palette.dangerBorder,
       });
     } else {
       // SshExecSettledLine：已结算折叠摘要行，点击展开逐节点明细
@@ -1802,12 +1823,18 @@ export struct SshAccessDock {
 
       Row({ space: 7 }) {
         if (this.entry.requestedLevel === 'exec') {
-          Button(sshSessionStrings(this.lang).accessAllowReadOnly)
+          Button() {
+            Row({ space: 5 }) {
+              KettuIcon({ icon: 'eye', iconSize: 14, tint: this.palette.ink });
+              Text(sshSessionStrings(this.lang).accessAllowReadOnly)
+                .fontSize(scaledFont(13, this.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink)
+                .maxLines(1);
+            }
+          }
             .layoutWeight(1)
             .height(38)
-            .fontSize(scaledFont(13, this.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink)
             .backgroundColor(this.palette.card)
             .border({ width: 0.5, color: this.palette.line })
             .borderRadius(12)
@@ -2179,23 +2206,35 @@ export struct SshRolloutDock {
 
       if (!this.canaryPassed()) {
         // 失败安全反转：主按钮红色中止全量执行，次按钮警示样式忽略失败继续
-        Button(sshSessionStrings(this.lang).canaryAbortRecommended)
+        Button() {
+          Row({ space: 6 }) {
+            KettuIcon({ icon: 'stop-circle', iconSize: 16, tint: '#FFFFFF' });
+            Text(sshSessionStrings(this.lang).canaryAbortRecommended)
+              .fontSize(scaledFont(14.5, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor('#FFFFFF')
+              .maxLines(1);
+          }
+        }
           .width('100%')
           .height(44)
-          .fontSize(scaledFont(14.5, this.textSizeIndex))
-          .fontWeight(FontWeight.Medium)
-          .fontColor('#FFFFFF')
           .backgroundColor(this.palette.danger)
           .borderRadius(13)
           .enabled(this.online && !this.busy)
           .onClick((): void => { this.onSubmit('stop'); });
 
-        Button(sshCanaryContinueText(this.remaining(), true, this.lang))
+        Button() {
+          Row({ space: 6 }) {
+            KettuIcon({ icon: 'play', iconSize: 14, tint: this.palette.dangerStrong });
+            Text(sshCanaryContinueText(this.remaining(), true, this.lang))
+              .fontSize(scaledFont(13.5, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.dangerStrong)
+              .maxLines(1);
+          }
+        }
           .width('100%')
           .height(38)
-          .fontSize(scaledFont(13.5, this.textSizeIndex))
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.dangerStrong)
           .backgroundColor(this.palette.dangerTint)
           .border({ width: 0.75, color: this.palette.dangerBorder })
           .borderRadius(12)

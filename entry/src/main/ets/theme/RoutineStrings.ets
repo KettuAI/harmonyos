@@ -41,6 +41,7 @@ export interface RoutineCopy {
   viewInRoutines: string;
   openRoutine: string;
   duplicate: string;
+  copySuffix: string;
   rename: string;
   turnOn: string;
   turnOff: string;
@@ -98,19 +99,41 @@ export interface RoutineCopy {
   schedEditTitle: string;
   // Run history
   runsEmpty: string;
+  runsEmptyHint: string;
   runsLoadOlder: string;
+  runsLoadingOlder: string;
   runBannerManual: string;
   runBannerScheduled: string;
   runTriggerManual: string;
   runTriggerSchedule: string;
+  runTriggerCatchUp: string;
+  runNextScheduled: string;
+  runFinishedNoAnswer: string;
+  runTimedOutReason: string;
   runStatusQueued: string;
   runStatusStarting: string;
   runStatusRunning: string;
   runStatusWaiting: string;
   runStatusDone: string;
   runStatusFailed: string;
+  runStatusTimedOut: string;
   runStatusCancelled: string;
+  runStatusInterrupted: string;
   runStatusSkipped: string;
+  // Additional g9-pages parity labels
+  reload: string;
+  renameEllipsis: string;
+  renameRoutineTitle: string;
+  deleteEllipsis: string;
+  nameOptionalPlaceholder: string;
+  promptFootnote: string;
+  newPromptFootnote: string;
+  schedEveryEllipsis: string;
+  schedCountedFrom: string;
+  schedRunsOnce: string;
+  schedNextThreeRuns: string;
+  schedUnknownKind: string;
+  schedNotSavedPrefix: string;
   // Delete confirmation
   deleteConfirmTitle: string;
   deleteConfirmBody: string;
@@ -168,6 +191,7 @@ const EN_ROUTINE: RoutineCopy = {
   viewInRoutines: 'View in Routines',
   openRoutine: 'Open routine',
   duplicate: 'Duplicate',
+  copySuffix: 'copy',
   rename: 'Rename',
   turnOn: 'Turn on',
   turnOff: 'Turn off',
@@ -222,21 +246,42 @@ const EN_ROUTINE: RoutineCopy = {
   schedHostNote: 'Runs on the computer\'s local clock while Kettu is open there.',
   schedEditTitle: 'Schedule',
   runsEmpty: 'No runs yet',
-  runsLoadOlder: 'Load older runs',
+  runsEmptyHint: 'No runs yet. Run now tries it.',
+  runsLoadOlder: 'Load earlier runs',
+  runsLoadingOlder: 'Loading earlier runs…',
   runBannerManual: 'Manual run',
   runBannerScheduled: 'Scheduled run',
-  runTriggerManual: 'Manual',
+  runTriggerManual: 'Run now',
   runTriggerSchedule: 'Scheduled',
+  runTriggerCatchUp: 'Catch-up',
+  runNextScheduled: 'Next · Scheduled',
+  runFinishedNoAnswer: 'Finished with no answer.',
+  runTimedOutReason: 'it reached its time limit',
   runStatusQueued: 'Queued',
   runStatusStarting: 'Starting',
   runStatusRunning: 'Running',
-  runStatusWaiting: 'Needs you',
+  runStatusWaiting: 'Waiting for you',
   runStatusDone: 'Done',
   runStatusFailed: 'Failed',
+  runStatusTimedOut: 'Timed out',
   runStatusCancelled: 'Cancelled',
+  runStatusInterrupted: 'Interrupted',
   runStatusSkipped: 'Skipped',
+  reload: 'Reload',
+  renameEllipsis: 'Rename…',
+  renameRoutineTitle: 'Rename the routine',
+  deleteEllipsis: 'Delete…',
+  nameOptionalPlaceholder: 'Name (optional)',
+  promptFootnote: 'Sent as written each time the routine runs.',
+  newPromptFootnote: 'Sent as written each time the routine runs. Without a name, the routine is named from its prompt.',
+  schedEveryEllipsis: 'Every…',
+  schedCountedFrom: 'Counted from',
+  schedRunsOnce: 'Runs once',
+  schedNextThreeRuns: 'Next three runs',
+  schedUnknownKind: "This schedule's kind is newer than the app.",
+  schedNotSavedPrefix: 'Not saved. The routine still runs on its last valid schedule:',
   deleteConfirmTitle: 'Delete routine?',
-  deleteConfirmBody: 'Future scheduled runs will stop. Past sessions stay in your history.',
+  deleteConfirmBody: 'Its run sessions are deleted with it.',
   rcCreateHeading: 'Create routine',
   rcUpdateHeading: 'Update routine',
   rcDeleteHeading: 'Delete routine',
@@ -289,6 +334,7 @@ const ZH_ROUTINE: RoutineCopy = {
   viewInRoutines: '在例行中查看',
   openRoutine: '打开例行',
   duplicate: '复制一份',
+  copySuffix: '副本',
   rename: '重命名',
   turnOn: '开启',
   turnOff: '关闭',
@@ -343,21 +389,42 @@ const ZH_ROUTINE: RoutineCopy = {
   schedHostNote: '按该电脑本地时钟运行，需保持电脑端 Kettu 处于开启状态。',
   schedEditTitle: '运行计划',
   runsEmpty: '暂无运行记录',
-  runsLoadOlder: '加载更早记录',
+  runsEmptyHint: '暂无运行记录，点“立即运行”试试。',
+  runsLoadOlder: '加载更早的运行',
+  runsLoadingOlder: '正在加载更早的运行…',
   runBannerManual: '手动运行',
   runBannerScheduled: '定时运行',
-  runTriggerManual: '手动',
+  runTriggerManual: '立即运行',
   runTriggerSchedule: '定时',
+  runTriggerCatchUp: '补跑',
+  runNextScheduled: '下次 · 定时',
+  runFinishedNoAnswer: '已完成，无回复内容。',
+  runTimedOutReason: '已达时长上限',
   runStatusQueued: '排队中',
   runStatusStarting: '启动中',
   runStatusRunning: '运行中',
-  runStatusWaiting: '需要你',
+  runStatusWaiting: '等待你的确认',
   runStatusDone: '已完成',
   runStatusFailed: '失败',
+  runStatusTimedOut: '已超时',
   runStatusCancelled: '已取消',
+  runStatusInterrupted: '已中断',
   runStatusSkipped: '已跳过',
+  reload: '重新加载',
+  renameEllipsis: '重命名…',
+  renameRoutineTitle: '重命名例行',
+  deleteEllipsis: '删除…',
+  nameOptionalPlaceholder: '名称（可选）',
+  promptFootnote: '每次触发例行时将按原样发送。',
+  newPromptFootnote: '每次触发例行时将按原样发送。未填写名称时将根据提示词自动命名。',
+  schedEveryEllipsis: '每隔…',
+  schedCountedFrom: '起始时刻',
+  schedRunsOnce: '单次运行',
+  schedNextThreeRuns: '接下来三次运行',
+  schedUnknownKind: '此计划类型比当前应用版本更新。',
+  schedNotSavedPrefix: '未保存。例行仍按上次有效计划运行：',
   deleteConfirmTitle: '删除该例行？',
-  deleteConfirmBody: '后续定时任务将停止触发，历史运行会话仍会保留。',
+  deleteConfirmBody: '它的历史运行会话将一并删除。',
   rcCreateHeading: '创建例行',
   rcUpdateHeading: '修改例行',
   rcDeleteHeading: '删除例行',
@@ -633,11 +700,44 @@ export function routineRunStatusLabel(status: string, lang: AppLanguage): string
   if (status === 'starting') return c.runStatusStarting;
   if (status === 'running') return c.runStatusRunning;
   if (status === 'waiting') return c.runStatusWaiting;
-  if (status === 'done') return c.runStatusDone;
+  if (status === 'succeeded' || status === 'done') return c.runStatusDone;
   if (status === 'failed') return c.runStatusFailed;
+  if (status === 'timed_out') return c.runStatusTimedOut;
   if (status === 'cancelled') return c.runStatusCancelled;
+  if (status === 'interrupted') return c.runStatusInterrupted;
   if (status === 'skipped') return c.runStatusSkipped;
   return status;
+}
+
+export function routineSkippedRunSummary(run: RoutineRun, lang: AppLanguage): string {
+  const zh = lang === 'zh-CN';
+  if (run.reason === 'plan_limit') {
+    if (run.count > 1) {
+      return zh ? `已跳过 ${run.count} 次 · 接近套餐限额而暂停` : `Skipped ${run.count} times · Paused near plan limit`;
+    }
+    return zh ? '接近套餐限额而暂停' : 'Paused near plan limit';
+  }
+  if (run.count > 1) {
+    return zh ? `已跳过 ${run.count} 次 · 上一次运行尚未结束` : `Skipped ${run.count} times · The last run was still working`;
+  }
+  return zh ? '已跳过 · 上一次运行尚未结束' : 'Skipped · The last run was still working';
+}
+
+export function formatEveryChoiceMinutes(minutes: number, lang: AppLanguage): string {
+  const m = Math.max(1, Math.round(minutes));
+  if (m % 60 === 0) {
+    const h = Math.round(m / 60);
+    if (lang === 'zh-CN') return `${h} 小时`;
+    return h === 1 ? '1 hour' : `${h} hours`;
+  }
+  if (lang === 'zh-CN') return `${m} 分钟`;
+  return m === 1 ? '1 min' : `${m} min`;
+}
+
+export function routineDeleteTitle(name: string, lang: AppLanguage): string {
+  const trimmed = name.trim();
+  if (trimmed.length === 0) return routineCopy(lang).deleteConfirmTitle;
+  return lang === 'zh-CN' ? `删除“${trimmed}”？` : `Delete ${trimmed}?`;
 }
 
 export function routineChangeActionHeading(action: RoutineChangeAction, lang: AppLanguage): string {
@@ -674,9 +774,11 @@ export function routineChangeSettledLabel(entry: RoutineChangeEntry, lang: AppLa
 }
 
 export function routineDeleteSessionsNote(count: number, lang: AppLanguage): string {
-  if (count <= 0) return routineCopy(lang).rcDeleteSessionsZero;
-  if (lang === 'zh-CN') return `已有 ${count} 次运行会话将继续保留在历史中。`;
-  return count === 1 ? '1 past run session stays in history.' : `${count} past run sessions stay in history.`;
+  if (count <= 0) {
+    return lang === 'zh-CN' ? '它没有运行会话。' : 'It has no run sessions.';
+  }
+  if (lang === 'zh-CN') return `它的 ${count} 个运行会话将一并删除。`;
+  return count === 1 ? 'Its 1 run session is deleted with it.' : `Its ${count} run sessions are deleted with it.`;
 }
 
 export function scheduleNextPreviewLabels(schedule: RoutineSchedule, lang: AppLanguage, nowMs: number = Date.now()): string[] {

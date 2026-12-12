@@ -22,6 +22,7 @@ import { webview } from '@kit.ArkWeb';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { requestStrings } from '../theme/RequestStrings';
+import { workflowCopy } from '../theme/WorkflowStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
@@ -38,6 +39,7 @@ import {
 @Component
 export struct WorkflowSuggestionCard {
   @Prop card: WorkflowSuggestionItem;
+  @Prop agentName: string = '';
   @Prop online: boolean = true;
   @Prop answersInDock: boolean = false;
   @Prop palette: ThemePalette;
@@ -92,6 +94,13 @@ export struct WorkflowSuggestionCard {
             textSizeIndex: this.textSizeIndex,
             isDark: this.isDark,
           });
+
+          if (this.card.purpose === 'save' && this.agentName.length > 0) {
+            Text(workflowCopy(this.lang).writtenByAgent.replace('{agent}', this.agentName))
+              .fontSize(scaledFont(12, this.textSizeIndex))
+              .fontColor(this.palette.ink3)
+              .width('100%');
+          }
 
           if (this.card.task.length > 0) {
             Text(this.card.task)
@@ -779,6 +788,18 @@ export struct GenUiCard {
         .onClick((): void => {
           void this.triggerSubmit(node.action ?? 'submit', node.label ?? node.text);
         });
+    } else {
+      Row({ space: 8 }) {
+        KettuIcon({ icon: 'info', iconSize: 14, tint: this.palette.ink3 });
+        Text(requestStrings(this.lang).genUiUnsupportedBlock.replace('{type}', node.type || 'unknown'))
+          .fontSize(scaledFont(12.5, this.textSizeIndex))
+          .fontColor(this.palette.ink3)
+          .layoutWeight(1);
+      }
+      .width('100%')
+      .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+      .borderRadius(10)
+      .border({ width: 0.75, style: BorderStyle.Dashed, color: this.palette.line });
     }
   }
 
@@ -799,6 +820,9 @@ export struct GenUiCard {
             RequestAgentHeading({
               icon: 'sliders',
               title: this.entry.title,
+              badgeText: this.entry.status === 'waiting' && this.entry.interaction === 'blocking'
+                ? requestStrings(this.lang).genUiWaitingForInput
+                : '',
               palette: this.palette,
               textSizeIndex: this.textSizeIndex,
               isDark: this.isDark,
@@ -825,8 +849,8 @@ export struct GenUiCard {
                   this.webController.loadData(this.entry.html ?? '', 'text/html', 'UTF-8', 'https://genui.invalid/', '');
                 } catch { /* ignore */ }
               })
-              .onInterceptRequest((event): WebResourceResponse | null => {
-                const url = event?.request?.getRequestUrl() ?? '';
+              .onInterceptRequest((event: OnInterceptRequestEvent): WebResourceResponse => {
+                const url = event.request.getRequestUrl();
                 if (url === 'about:blank' || url.startsWith('https://genui.invalid/')) {
                   const res = new WebResourceResponse();
                   res.setResponseHeader([{ headerKey: 'Content-Security-Policy', headerValue: GENUI_CSP }]);
@@ -947,7 +971,10 @@ export struct GenUiCard {
       .width('100%')
       .backgroundColor(this.palette.card)
       .borderRadius(16)
-      .border({ width: 0.5, color: this.entry.interaction === 'blocking' ? this.palette.attRing : this.palette.line });
+      .border({
+        width: this.entry.interaction === 'blocking' ? 1 : 0.5,
+        color: this.entry.interaction === 'blocking' ? this.palette.attRing : this.palette.line,
+      });
     }
   }
 }

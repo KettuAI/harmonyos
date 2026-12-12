@@ -258,3 +258,34 @@ export function formatBatteryFlowWatts(battery: HostBattery, power?: HostPowerLo
   if (power?.batteryState === 'charging' || power?.batteryState === 'discharging') return formatWatts(bw);
   return bw > 0 ? formatWatts(bw) : undefined;
 }
+
+// ---------------------------------------------------------------------------
+// Load sparkline rolling time window (`5m`, `15m`, `1h`)
+// ---------------------------------------------------------------------------
+
+export type HostLoadTimeWindow = '5m' | '15m' | '1h';
+
+export const HOST_LOAD_TIME_WINDOWS: HostLoadTimeWindow[] = ['5m', '15m', '1h'];
+
+export function hostLoadWindowMs(window: HostLoadTimeWindow): number {
+  if (window === '5m') return 5 * 60 * 1000;
+  if (window === '15m') return 15 * 60 * 1000;
+  return 60 * 60 * 1000;
+}
+
+export function filterLiveLoadReadings(
+  readings: LiveLoadReading[],
+  window: HostLoadTimeWindow,
+  referenceAtMs?: number,
+): LiveLoadReading[] {
+  if (readings.length === 0) return [];
+  const anchor = referenceAtMs !== undefined ? referenceAtMs : readings[readings.length - 1].at;
+  const cutoff = anchor - hostLoadWindowMs(window);
+  const out: LiveLoadReading[] = [];
+  for (let i = 0; i < readings.length; i++) {
+    if (readings[i].at >= cutoff) {
+      out.push(readings[i]);
+    }
+  }
+  return out;
+}

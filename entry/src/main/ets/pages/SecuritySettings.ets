@@ -20,6 +20,7 @@ import {
   securityLock,
 } from '../state/SecurityLockStore';
 import type { ThemePalette } from '../theme/Palette';
+import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
 import type { KettuStrings } from '../theme/Strings';
 import { KettuType, scaledFont } from '../theme/Typography';
 import { KettuIcon } from '../components/KettuIcon';
@@ -304,6 +305,35 @@ export struct SecuritySettings {
         }
         .groupCard();
         this.SectionFooter(this.strings.secLocalOnlyFooter);
+      }
+      .width('100%');
+
+      // Terminal lock (read-only: always on, 5-minute background lock)
+      Column() {
+        this.SectionHeader(providersThemesStrings(this.strings.language).terminalLockSection);
+        Column() {
+          Row({ space: 12 }) {
+            Stack() {
+              KettuIcon({ icon: 'terminal', iconSize: 20, tint: this.palette.iconInk });
+            }
+            .width(24);
+            Text(providersThemesStrings(this.strings.language).terminalLockSection)
+              .fontSize(scaledFont(16, this.store.textSizeIndex))
+              .fontColor(this.palette.ink)
+              .layoutWeight(1);
+            Text(providersThemesStrings(this.strings.language).terminalLockAlwaysOn)
+              .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.success)
+              .padding({ left: 9, right: 9, top: 4, bottom: 4 })
+              .borderRadius(999)
+              .backgroundColor(this.palette.successTint);
+          }
+          .width('100%')
+          .padding({ left: 14, right: 14, top: 13, bottom: 13 });
+        }
+        .groupCard();
+        this.SectionFooter(providersThemesStrings(this.strings.language).terminalLockFooter);
       }
       .width('100%');
     }
