@@ -1,7 +1,9 @@
 import type { AttachmentRecord, FileChange, PlanStep, ThreadEntry, ToolKind } from './DomainModels';
 import { parseMarkdown, splitReply } from './Markdown';
 import type { MarkdownBlock } from './Markdown';
+import { kettuEventOf, stepCheckDataOf } from './OpenRequests';
 import { stripBotContextPreamble } from './SessionSanitizer';
+import { isKettuDividerEvent } from './ThreadRequestModels';
 import { allowsTurnClosingItems, collectTurnFileChanges } from './TurnSettlement';
 import type { TurnRunState } from './TurnSettlement';
 
@@ -13,6 +15,8 @@ export interface ConversationRow {
   markdown?: MarkdownBlock[];
   fileChanges?: FileChange[];
   turnDurationMs?: number;
+  replyEntryId?: string;
+  replyMarkdown?: string;
 }
 
 export interface WorkPart {
@@ -26,7 +30,11 @@ export function workKind(entry: ThreadEntry): ToolKind {
 }
 
 function groupable(entry: ThreadEntry): boolean {
-  if (entry.kind === 'tool') return entry.workflowSuggestionId === undefined;
+  if (entry.kind === 'tool') {
+    if (entry.workflowSuggestionId !== undefined) return false;
+    if (stepCheckDataOf(entry) !== undefined) return false;
+    return true;
+  }
   if (entry.kind === 'thought') return true;
   if (entry.kind === 'memory') {
     const status = entry.memoryWrite?.status;
@@ -40,6 +48,7 @@ function isNormalTurnEnd(stopReason: string | undefined): boolean {
 }
 
 function startsTurn(entry: ThreadEntry): boolean {
+  if (entry.kind === 'user' && isKettuDividerEvent(kettuEventOf(entry))) return false;
   return (entry.kind === 'user' || entry.kind === 'session_message') && entry.steered !== true && entry.approval !== true;
 }
 
@@ -83,6 +92,8 @@ export class ConversationRows {
     const rows: ConversationRow[] = [];
     let work: ConversationRow | undefined;
     let accumulatedMs = 0;
+    let lastReplyEntryId: string | undefined;
+    const replyPartsForCopy: string[] = [];
 
     const flushWork = (): void => {
       work = undefined;
@@ -135,20 +146,26 @@ export class ConversationRows {
             });
           }
           const totalDuration = accumulatedMs + (entry.durationMs ?? 0);
+          const replyMd = replyPartsForCopy.join('\n\n').trim();
           rows.push({
             id: entry.renderId ?? entry.id,
             work: false,
             entries: [entry],
             turnDurationMs: totalDuration,
+            replyEntryId: lastReplyEntryId ?? entry.id,
+            replyMarkdown: replyMd.length > 0 ? replyMd : undefined,
           });
           accumulatedMs = 0;
         } else if (!isNormalTurnEnd(entry.stopReason)) {
           // Non-normal stops (cancelled, refusal, max_tokens) still show their stop line without ChangesCard.
+          const replyMd = replyPartsForCopy.join('\n\n').trim();
           rows.push({
             id: entry.renderId ?? entry.id,
             work: false,
             entries: [entry],
             turnDurationMs: entry.durationMs ?? 0,
+            replyEntryId: lastReplyEntryId ?? entry.id,
+            replyMarkdown: replyMd.length > 0 ? replyMd : undefined,
           });
         }
         continue;
@@ -159,6 +176,10 @@ export class ConversationRows {
       }
       const id = entry.renderId ?? entry.id;
       if (entry.kind === 'assistant' && entry.text) {
+        lastReplyEntryId = entry.id;
+        if (entry.text.trim().length > 0) {
+          replyPartsForCopy.push(entry.text.trim());
+        }
         const cached = this.replies.get(id);
         let reply: ParsedReply;
         if (cached?.text === entry.text && entry.streaming !== true) {
@@ -233,6 +254,8 @@ export class ConversationRows {
             fc.removed === old.fileChanges![idx].removed &&
             fc.edits.length === old.fileChanges![idx].edits.length));
       if (sameChanges && row.turnDurationMs === old.turnDurationMs &&
+        row.replyEntryId === old.replyEntryId &&
+        row.replyMarkdown === old.replyMarkdown &&
         row.entries.length === old.entries.length &&
         row.entries.every((entry: ThreadEntry, index: number): boolean => entry === old.entries[index])) {
         row.revision = old.revision;
