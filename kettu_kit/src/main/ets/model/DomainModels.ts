@@ -773,6 +773,8 @@ export interface SessionConfig {
   value: string | boolean;
   choices: ConfigChoice[];
   idleOnly?: boolean;
+  // A boolean's inherited value when value is 'default'; null until resolved.
+  defaultValue?: boolean | null;
 }
 
 export interface SessionCommand {

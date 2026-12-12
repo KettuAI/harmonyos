@@ -7,6 +7,7 @@ import {
   encodeBotChannelConfigPatch,
   encodeBotDispatchParams,
   encodeBotDraft,
+  parseAgentStartOptions,
   parseBotHostTargets,
   parseBotLimits,
   parseBotList,
@@ -382,4 +383,23 @@ test('BotHelpers collects waiting worker items, extracts pending asks, and merge
   assert.equal(targets.length, 1);
   assert.equal(targets[0].isSelf, true);
   assert.equal(targets[0].projects[0].path, '/app');
+});
+
+test('parseAgentStartOptions preserves boolean defaultValue (true, false, null, undefined)', () => {
+  const parsed = parseAgentStartOptions([
+    {
+      agentId: 'claude-code',
+      config: [
+        { id: '__ultracode', category: 'other', name: 'Ultracode', type: 'boolean', value: 'default', defaultValue: true },
+        { id: 'fast', category: 'other', name: 'Fast mode', type: 'boolean', value: 'default', defaultValue: false },
+        { id: 'pending_ultra', category: 'other', name: 'Pending', type: 'boolean', value: 'default', defaultValue: null },
+        { id: 'plain', category: 'other', name: 'Plain', type: 'boolean', value: false },
+      ],
+    },
+  ]);
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].config[0].defaultValue, true);
+  assert.equal(parsed[0].config[1].defaultValue, false);
+  assert.equal(parsed[0].config[2].defaultValue, null);
+  assert.equal(parsed[0].config[3].defaultValue, undefined);
 });
