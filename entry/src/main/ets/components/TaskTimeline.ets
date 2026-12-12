@@ -222,6 +222,25 @@ export struct TaskTimeline {
                   .textOverflow({ overflow: TextOverflow.Ellipsis });
               }
 
+              if (round.sentBack !== undefined && round.sentBack.note !== undefined && round.sentBack.note.length > 0) {
+                Column({ space: 3 }) {
+                  Text(workflowCopy(this.lang).sentBackLabel)
+                    .fontSize(11)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.ink3);
+                  Text(`${workflowCopy(this.lang).youPrefix}: ${round.sentBack.note}`)
+                    .fontSize(12.5)
+                    .lineHeight(18)
+                    .fontColor(this.palette.ink2);
+                }
+                .width('100%')
+                .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+                .borderRadius(9)
+                .backgroundColor(this.palette.subtle)
+                .border({ width: 0.5, color: this.palette.lineSubtle })
+                .alignItems(HorizontalAlign.Start);
+              }
+
               if (round.document !== undefined) {
                 Row({ space: 8 }) {
                   KettuIcon({ icon: 'doc', iconSize: 14, tint: this.palette.control });
@@ -284,13 +303,13 @@ export struct TaskTimeline {
           (round: RoundView): string => `${round.id}:${round.state}:${round.endedAt ?? 0}`,
         );
 
-        // User notes
+        // User notes ("You: ..." without colored left vertical bar)
         if ((this.taskView.notes ?? []).length > 0) {
           ForEach(
             this.taskView.notes ?? [],
             (note: TaskNote, idx: number) => {
               Column({ space: 4 }) {
-                Text(note.text)
+                Text(`${workflowCopy(this.lang).youPrefix}: ${note.text}`)
                   .fontSize(13.5)
                   .lineHeight(19)
                   .fontColor(this.palette.ink);
@@ -301,7 +320,8 @@ export struct TaskTimeline {
               .width('100%')
               .padding(12)
               .borderRadius(12)
-              .backgroundColor(this.palette.controlTint)
+              .backgroundColor(this.palette.card)
+              .border({ width: 0.75, color: this.palette.lineSubtle })
               .alignItems(HorizontalAlign.Start);
             },
             (note: TaskNote, idx: number): string => `${idx}:${note.at}`,
