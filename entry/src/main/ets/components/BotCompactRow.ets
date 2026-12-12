@@ -11,11 +11,13 @@ import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
+import { botV2Strings } from '../theme/BotV2Strings';
 import { scaledFont } from '../theme/Typography';
 import { formatRelativeClock } from '../pages/HomeSessionsTab';
 import { BotAvatarView } from './BotAvatarView';
 import { BotChannelMicroTag, botContactSubtitle } from './BotBadges';
 import { KettuIcon } from './KettuIcon';
+import { TurnDots } from './TurnDots';
 
 @Component
 export struct BotCompactRow {
@@ -23,6 +25,8 @@ export struct BotCompactRow {
   @Prop bot: BotView;
   @Prop showFolderIcon: boolean = true;
   @Prop showEditActions: boolean = false;
+  @Prop isPinned: boolean = false;
+  @Prop showPinAction: boolean = false;
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
   @Prop isDark: boolean = false;
@@ -30,6 +34,7 @@ export struct BotCompactRow {
   onOpen: () => void = () => {};
   onEdit: () => void = () => {};
   onEditProjects: () => void = () => {};
+  onTogglePin: () => void = () => {};
 
   aboutToAppear(): void {
     if (this.bot.avatar.kind === 'image' && (this.bot.avatar.file?.length ?? 0) > 0) {
@@ -64,6 +69,14 @@ export struct BotCompactRow {
   @Builder
   private ContextMenu() {
     Menu() {
+      if (this.showPinAction) {
+        MenuItem({
+          content: this.isPinned
+            ? botV2Strings(this.strings.language).unpinAction
+            : botV2Strings(this.strings.language).pinAction,
+        })
+          .onClick((): void => this.onTogglePin());
+      }
       MenuItem({
         content: this.bot.paused
           ? botStrings(this.strings.language).resumeBot
@@ -111,6 +124,10 @@ export struct BotCompactRow {
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .flexShrink(1);
+
+          if (this.isPinned) {
+            KettuIcon({ icon: 'pin', iconSize: 11, tint: this.palette.faint });
+          }
 
           ForEach(this.activeChannels().slice(0, 2), (ch: BotChannelView) => {
             BotChannelMicroTag({
@@ -161,12 +178,12 @@ export struct BotCompactRow {
               .backgroundColor(this.palette.dangerStrong)
               .borderRadius(999);
           } else if (this.bot.activeCount > 0 || this.bot.status === 'running') {
-            Row({ space: 2.5 }) {
-              Column().width(3.5).height(3.5).borderRadius(2).backgroundColor(this.palette.fox);
-              Column().width(3.5).height(3.5).borderRadius(2).backgroundColor(this.palette.fox).opacity(0.65);
-              Column().width(3.5).height(3.5).borderRadius(2).backgroundColor(this.palette.fox).opacity(0.35);
-            }
-            .padding({ left: 4, right: 4, top: 4, bottom: 4 });
+            TurnDots({
+              phase: 'chase',
+              color: this.palette.fox,
+              dotGridSize: 12,
+              reduceMotion: this.store.reduceMotion,
+            });
           }
         }
         .width('100%')

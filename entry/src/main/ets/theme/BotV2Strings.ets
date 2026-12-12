@@ -762,6 +762,104 @@ export interface BotV2Strings {
   openNamedBotAction: string;
   idleBannerOne: string;
   idleBannerMany: string;
+  // Bots A·V Redesign (g8-bots)
+  filesTab: string;
+  allChevron: string;
+  nothingWaitingOrRunning: string;
+  giveBotJobHint: string;
+  cameInWhilePaused: string;
+  waitingForYourOk: string;
+  dontAction: string;
+  rememberedHeader: string;
+  sharedMemoryPrecedence: string;
+  searchBotMemory: string;
+  searchBotFiles: string;
+  botWroteThese: string;
+  chatsAndChannelsHint: string;
+  clearedAfter7Days: string;
+  cleanTempFiles: string;
+  newBadge: string;
+  copiedFileContent: string;
+  moveToGlobal: string;
+  movedToGlobalToast: string;
+  oneSharedMemory: string;
+  botChatsTitle: string;
+  thisChatSection: string;
+  statusOffline: string;
+  statusPaused: string;
+  statusIdle: string;
+  statusWorkingOn: string;
+  statusWaitingOn: string;
+  pausedBottomBarText: string;
+  offlineBottomBarText: string;
+  botOverviewTitle: string;
+  avatarTabLetters: string;
+  // Single-page 8-section Bot Settings
+  settingsJumpRole: string;
+  settingsJumpModel: string;
+  settingsJumpAccess: string;
+  settingsJumpWhoCanCall: string;
+  settingsJumpNotifications: string;
+  settingsJumpLimits: string;
+  settingsJumpComputer: string;
+  settingsJumpPauseOrDelete: string;
+  deliveryRulesBadge: string;
+  editIdentityTitle: string;
+  roleLinesCount: string;
+  previewMode: string;
+  editMode: string;
+  // BotDeleteSheet
+  deletedHeader: string;
+  keptHeader: string;
+  exportFirstToggleLabel: string;
+  exportAndDeleteAction: string;
+  // NewBotPage 2-step
+  startBlankAction: string;
+  templatesBackLabel: string;
+  // Task progress & detail
+  progressReceived: string;
+  progressWorktree: string;
+  progressWork: string;
+  progressSelfCheck: string;
+  progressDeliver: string;
+  metaFrom: string;
+  metaWhere: string;
+  metaWorktree: string;
+  metaWho: string;
+  metaLevel: string;
+  copyAsMineAction: string;
+  copiedAsMineToast: string;
+  currentComputerLabel: string;
+  nowBadge: string;
+  // Bots list pin & sort
+  pinnedSection: string;
+  pinAction: string;
+  unpinAction: string;
+  sortByLabel: string;
+  sortStatusPriority: string;
+  sortLastConversation: string;
+  // Initial chat attachments & copy
+  photoLibraryAction: string;
+  takePhotoAction: string;
+  chooseFilesAction: string;
+  blankChatCleanContext: string;
+  botChatPlaceholder: string;
+  // Work record & channel & webhook polish
+  sourceHandoff: string;
+  replyLengthSummary: string;
+  replyLengthFull: string;
+  webhookUntrustedPayloadNote: string;
+  restoreToCarryOnFooter: string;
+  noArchivedChats: string;
+  filesSummaryFooter: string;
+  todayHeader: string;
+  workingHeader: string;
+  waitingComputerHeader: string;
+  queuedHeader: string;
+  todayAndWorkingSummary: string;
+  pausedCallsTurnedAway: string;
+  pausedActiveJobsNote: string;
+  channelPluginMarketplaceHint: string;
 }
 
 const EN_BOT_V2: BotV2Strings = {
@@ -1456,6 +1554,97 @@ const EN_BOT_V2: BotV2Strings = {
   openNamedBotAction: 'Open {name}',
   idleBannerOne: '{name} has been idle for 30+ days',
   idleBannerMany: '{n} Bots have been idle for 30+ days',
+  // Bots A·V Redesign (g8-bots)
+  filesTab: 'Files',
+  allChevron: 'All',
+  nothingWaitingOrRunning: 'Nothing waiting or running',
+  giveBotJobHint: 'Give {name} a job in the chat, or let a Routine start one.',
+  cameInWhilePaused: 'Came in while paused',
+  waitingForYourOk: 'Waiting for your OK',
+  dontAction: 'Don’t',
+  rememberedHeader: 'Remembered',
+  sharedMemoryPrecedence: 'Shared by every chat · Project › {name} › Global',
+  searchBotMemory: 'Search {name}’s memory',
+  searchBotFiles: 'Search {name}’s files',
+  botWroteThese: '{name} wrote these',
+  chatsAndChannelsHint: 'chats and channels',
+  clearedAfter7Days: 'cleared after 7 days',
+  cleanTempFiles: 'Clean temp files',
+  newBadge: 'NEW',
+  copiedFileContent: 'Copied file content',
+  moveToGlobal: 'Move to global',
+  movedToGlobalToast: 'Moved to Global memory',
+  oneSharedMemory: 'One shared memory',
+  botChatsTitle: '{name}’s chats',
+  thisChatSection: 'This chat',
+  statusOffline: 'Offline',
+  statusPaused: 'Paused',
+  statusIdle: 'Idle',
+  statusWorkingOn: 'Working on {n}',
+  statusWaitingOn: '{n} waiting',
+  pausedBottomBarText: '{name} is paused; resume it to give it new work',
+  offlineBottomBarText: '{host} is offline; you can give it work once it connects',
+  botOverviewTitle: 'Bot overview',
+  avatarTabLetters: 'Letters',
+  settingsJumpRole: 'Role',
+  settingsJumpModel: 'Model',
+  settingsJumpAccess: 'Access',
+  settingsJumpWhoCanCall: 'Who can call it',
+  settingsJumpNotifications: 'Notifications',
+  settingsJumpLimits: 'Limits',
+  settingsJumpComputer: 'Computer',
+  settingsJumpPauseOrDelete: 'Pause or delete',
+  deliveryRulesBadge: 'Delivery rules',
+  editIdentityTitle: 'Edit identity',
+  roleLinesCount: '{n} lines',
+  previewMode: 'Preview',
+  editMode: 'Edit',
+  deletedHeader: 'Deleted',
+  keptHeader: 'Kept',
+  exportFirstToggleLabel: 'Export its chats, memory and files first (.zip)',
+  exportAndDeleteAction: 'Export and delete',
+  startBlankAction: 'Start blank',
+  templatesBackLabel: 'Templates',
+  progressReceived: 'Received',
+  progressWorktree: 'Worktree',
+  progressWork: 'Work',
+  progressSelfCheck: 'Self-check',
+  progressDeliver: 'Deliver',
+  metaFrom: 'From',
+  metaWhere: 'Where',
+  metaWorktree: 'Worktree',
+  metaWho: 'Who',
+  metaLevel: 'Level',
+  copyAsMineAction: 'Copy as mine',
+  copiedAsMineToast: 'Copied to your regular sessions',
+  currentComputerLabel: 'Current computer',
+  nowBadge: 'Now',
+  pinnedSection: 'Pinned',
+  pinAction: 'Pin',
+  unpinAction: 'Unpin',
+  sortByLabel: 'Sort by',
+  sortStatusPriority: 'Status priority',
+  sortLastConversation: 'Last conversation',
+  photoLibraryAction: 'Photo library',
+  takePhotoAction: 'Take photo',
+  chooseFilesAction: 'Choose files',
+  blankChatCleanContext: 'Shares {name}’s memory, workspace and grants from a clean context.',
+  botChatPlaceholder: 'Give {name} a job, or ask about its work…',
+  sourceHandoff: 'Handoffs',
+  replyLengthSummary: 'A short summary',
+  replyLengthFull: 'In full',
+  webhookUntrustedPayloadNote: 'Incoming webhook payloads are treated as untrusted data.',
+  restoreToCarryOnFooter: 'Restore a chat to carry on where you left off. Archived chats keep their messages until deleted.',
+  noArchivedChats: 'No archived chats',
+  filesSummaryFooter: '{n} files · {size} · On {host}',
+  todayHeader: 'Today',
+  workingHeader: 'Working',
+  waitingComputerHeader: 'Waiting for a computer',
+  queuedHeader: 'Queued',
+  todayAndWorkingSummary: '{today} today · {working} working',
+  pausedCallsTurnedAway: '{n} calls turned away',
+  pausedActiveJobsNote: '{n} active jobs are still finishing.',
+  channelPluginMarketplaceHint: 'Install chat channel plugins from Marketplace on this computer.',
 };
 
 const ZH_BOT_V2: BotV2Strings = {
@@ -2150,6 +2339,97 @@ const ZH_BOT_V2: BotV2Strings = {
   openNamedBotAction: '打开 {name}',
   idleBannerOne: '{name} 已闲置超过 30 天',
   idleBannerMany: '{n} 个 Bot 已闲置超过 30 天',
+  // Bots A·V Redesign (g8-bots)
+  filesTab: '文件',
+  allChevron: '全部',
+  nothingWaitingOrRunning: '暂无待处理或运行中的任务',
+  giveBotJobHint: '在对话里给 {name} 安排工作，或让例行任务自动触发。',
+  cameInWhilePaused: '暂停期间收到',
+  waitingForYourOk: '等你确认',
+  dontAction: '不要',
+  rememberedHeader: '已记住',
+  sharedMemoryPrecedence: '所有对话共享 · 项目 › {name} › 全局',
+  searchBotMemory: '搜索 {name} 的记忆',
+  searchBotFiles: '搜索 {name} 的文件',
+  botWroteThese: '{name} 写下的笔记',
+  chatsAndChannelsHint: '来自对话与渠道',
+  clearedAfter7Days: '7 天后自动清理',
+  cleanTempFiles: '清理临时文件',
+  newBadge: '新',
+  copiedFileContent: '已复制文件内容',
+  moveToGlobal: '移到全局记忆',
+  movedToGlobalToast: '已移到全局记忆',
+  oneSharedMemory: '共用同一份记忆',
+  botChatsTitle: '{name} 的对话',
+  thisChatSection: '当前对话',
+  statusOffline: '离线',
+  statusPaused: '已暂停',
+  statusIdle: '空闲',
+  statusWorkingOn: '正在做 {n} 项',
+  statusWaitingOn: '{n} 项待处理',
+  pausedBottomBarText: '{name} 已暂停，恢复后即可继续派发工作',
+  offlineBottomBarText: '{host} 已离线，恢复连接后即可安排工作',
+  botOverviewTitle: 'Bot 概览',
+  avatarTabLetters: '字母',
+  settingsJumpRole: '角色',
+  settingsJumpModel: '模型',
+  settingsJumpAccess: '权限',
+  settingsJumpWhoCanCall: '谁能调用',
+  settingsJumpNotifications: '通知',
+  settingsJumpLimits: '限额',
+  settingsJumpComputer: '电脑',
+  settingsJumpPauseOrDelete: '暂停或删除',
+  deliveryRulesBadge: '交付规则',
+  editIdentityTitle: '编辑身份',
+  roleLinesCount: '{n} 行',
+  previewMode: '预览',
+  editMode: '编辑',
+  deletedHeader: '将删除',
+  keptHeader: '将保留',
+  exportFirstToggleLabel: '删除前先导出对话、记忆与文件（.zip）',
+  exportAndDeleteAction: '导出并删除',
+  startBlankAction: '空白创建',
+  templatesBackLabel: '模板',
+  progressReceived: '收到',
+  progressWorktree: '工作树',
+  progressWork: '执行',
+  progressSelfCheck: '自检',
+  progressDeliver: '交付',
+  metaFrom: '来源',
+  metaWhere: '位置',
+  metaWorktree: '工作树',
+  metaWho: '执行者',
+  metaLevel: '权限',
+  copyAsMineAction: '复制为我的会话',
+  copiedAsMineToast: '已复制到常规会话列表',
+  currentComputerLabel: '当前电脑',
+  nowBadge: '当前',
+  pinnedSection: '置顶',
+  pinAction: '置顶',
+  unpinAction: '取消置顶',
+  sortByLabel: '排序方式',
+  sortStatusPriority: '按状态优先',
+  sortLastConversation: '按最近对话',
+  photoLibraryAction: '相册',
+  takePhotoAction: '拍照',
+  chooseFilesAction: '选取文件',
+  blankChatCleanContext: '在全新上下文中共享 {name} 的记忆、工作域与已授权资源。',
+  botChatPlaceholder: '给 {name} 派活，或询问它的进展…',
+  sourceHandoff: '交办',
+  replyLengthSummary: '简短摘要',
+  replyLengthFull: '完整内容',
+  webhookUntrustedPayloadNote: '外部 Webhook 传入的内容将按不可信数据处理。',
+  restoreToCarryOnFooter: '恢复对话即可从上次中断处继续。已归档对话在手动删除前都会保留记录。',
+  noArchivedChats: '暂无已归档对话',
+  filesSummaryFooter: '{n} 个文件 · {size} · 位于 {host}',
+  todayHeader: '今天',
+  workingHeader: '进行中',
+  waitingComputerHeader: '等待电脑上线',
+  queuedHeader: '排队中',
+  todayAndWorkingSummary: '今天 {today} 项 · 进行中 {working} 项',
+  pausedCallsTurnedAway: '已拦截 {n} 次外部调用',
+  pausedActiveJobsNote: '仍有 {n} 个进行中的任务正在收尾。',
+  channelPluginMarketplaceHint: '可在该电脑的插件市场安装聊天渠道插件。',
 };
 
 export function botV2Strings(lang: AppLanguage): BotV2Strings {

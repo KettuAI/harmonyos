@@ -1,41 +1,53 @@
-// Bot v3 Multi-Chat Hub with 2 dynamic work tiles (Tasks / Workspace) + dedicated Bot memory row —
-// aligned with Kettu for iOS BotPage.swift (ios#151) & Android BotPageScreen.kt (#193).
+// Bots A·V Redesign Hub — 1:1 port of Kettu for iOS BotPage.swift (PR #222, D5):
+// - Desktop-style BotAVProfileHeader (64vp avatar, Name @handle, live status line, ROLE.md sentence).
+// - Offline & Paused banners (active-jobs note & turned-away calls).
+// - Segmented Tasks | Memory | Files bar + inline BotAVSegmentPreview (top items + "All ›").
+// - Conversations list (Chats N · One shared memory + New, Main chat, Your chats, Channels with
+//   DM/Group & outside-group ceiling pill, Archived chats › opening BotArchivedChatsView).
+// - Bottom Liquid Glass bar (New chat with <Bot> + model pill, or Paused/Offline state bar).
 
 import {
   allBotChats,
   botChannelTitle,
+  botChatCeiling,
   botMemoryScope,
-  botSpaceTotalFileCount,
   botTotalWaitingCount,
   defaultBotChat,
+  emptyBotSpaceList,
+  isBotChatOutsideGroup,
   isBotDefaultChat,
-  isBotRequestWorking,
 } from '@kettu/kit';
 import type {
   BotChannelView,
   BotChat,
   BotMemoryProposal,
   BotRequest,
+  BotSpaceList,
   BotView,
-  ConfigChoice,
+  MemoryEntry,
   SessionSummary,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
-import type { AgentStartOptions } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
 import {
   botChatDisplayTitle,
   botV2Strings,
-  byteSizeText,
+  grantLevelShort,
   shortRowTimeText,
 } from '../theme/BotV2Strings';
 import type { BotPanelTab, BotSettingsTab } from '../theme/BotV2Strings';
 import { scaledFont } from '../theme/Typography';
-import { BotAvatarView } from '../components/BotAvatarView';
-import { BotSourceBadge } from '../components/BotBadges';
+import {
+  BotArchivedChatsView,
+  BotAVProfileHeader,
+  BotAVSegmentedBar,
+  BotAVSegmentPreview,
+} from '../components/BotAVComponents';
+import { BotMiniTag, BotSourceBadge, botModelDisplayName } from '../components/BotBadges';
 import { BotQuickDispatchSheet } from '../components/BotQuickDispatchSheet';
+import { BotTaskDetailSheet } from '../components/BotTasksView';
 import { BotPausedCallsSheet } from '../components/BotV2Parts';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
@@ -59,16 +71,18 @@ export struct BotPage {
   onOpenChat: (hostId: string, botId: string, chatId: string, draftQuote?: string) => void = () => {};
   onOpenPanel: (hostId: string, botId: string, tab: BotPanelTab) => void = () => {};
   onOpenSettings: (hostId: string, botId: string, tab: BotSettingsTab) => void = () => {};
+  onOpenSession: (fullSessionId: string) => void = () => {};
 
+  @State selectedSegment: BotPanelTab = 'tasks';
   @State searchQuery: string = '';
-  @State archivedExpanded: boolean = false;
-  @State memoryCount: number = 0;
-  @State spaceFileCount: number = 0;
-  @State spaceTotalBytes: number = 0;
+  @State memoryEntries: MemoryEntry[] = [];
+  @State space: BotSpaceList = emptyBotSpaceList('');
   @State spaceLoaded: boolean = false;
   @State creatingChat: boolean = false;
   @State pausedCallsOpen: boolean = false;
   @State quickDispatchOpen: boolean = false;
+  @State archivedSheetOpen: boolean = false;
+  @State inspectingRequest: BotRequest | null = null;
   @State renamingChat: BotChat | null = null;
   @State renameDraft: string = '';
   @State busyAction: boolean = false;
@@ -89,7 +103,8 @@ export struct BotPage {
 
   onBotTargetChanged(): void {
     this.searchQuery = '';
-    this.archivedExpanded = false;
+    this.archivedSheetOpen = false;
+    this.inspectingRequest = null;
     this.renamingChat = null;
     this.registerAndRefresh();
   }
@@ -97,22 +112,20 @@ export struct BotPage {
   private registerAndRefresh(): void {
     this.store.botAppear(this.hostId, this.screenId, this.botId);
     void this.store.refreshAgentOptions(this.hostId);
-    void this.loadMetricCounts();
+    void this.loadPreviewData();
   }
 
-  private async loadMetricCounts(): Promise<void> {
+  private async loadPreviewData(): Promise<void> {
     if (!this.hostOnline()) return;
     try {
       const mem = await this.store.listMemory(this.hostId, botMemoryScope(this.botId));
-      this.memoryCount = mem.length;
+      this.memoryEntries = mem.slice().sort((a: MemoryEntry, b: MemoryEntry): number => b.updatedAt - a.updatedAt);
     } catch { /* ignore */ }
     try {
       await this.store.botMemoryProposals(this.hostId, this.botId);
     } catch { /* ignore */ }
     try {
-      const space = await this.store.botSpaceList(this.hostId, this.botId);
-      this.spaceFileCount = botSpaceTotalFileCount(space);
-      this.spaceTotalBytes = space.totalBytes;
+      this.space = await this.store.botSpaceList(this.hostId, this.botId);
       this.spaceLoaded = true;
     } catch { /* ignore */ }
   }
@@ -145,34 +158,10 @@ export struct BotPage {
     return this.store.botMemoryProposalsFor(this.hostId, this.botId);
   }
 
-  private botRequests(): BotRequest[] {
-    return this.store.requestsForBot(this.hostId, this.botId)
-      .filter((r: BotRequest): boolean => r.archivedAt === undefined);
-  }
-
-  private runningTaskCount(): number {
-    let n = 0;
-    const reqs = this.botRequests();
-    for (let i = 0; i < reqs.length; i++) {
-      if (isBotRequestWorking(reqs[i].status)) n++;
-    }
-    return Math.max(n, this.liveBot()?.activeCount ?? 0);
-  }
-
   private waitingTaskCount(): number {
     const bot = this.liveBot();
-    return bot !== undefined ? botTotalWaitingCount(bot) : 0;
-  }
-
-  private queuedTaskCount(): number {
-    let n = 0;
-    const reqs = this.botRequests();
-    for (let i = 0; i < reqs.length; i++) {
-      if (reqs[i].status === 'queued' || reqs[i].status === 'received' || reqs[i].status === 'waiting_host') {
-        n++;
-      }
-    }
-    return n;
+    if (bot === undefined) return 0;
+    return Math.max(botTotalWaitingCount(bot), this.store.waitingBotWorkCount(bot.id));
   }
 
   private hasSettingsAttention(): boolean {
@@ -228,10 +217,8 @@ export struct BotPage {
       .sort((a: BotChat, b: BotChat): number => this.chatTimestamp(b) - this.chatTimestamp(a));
   }
 
-  private archivedChatsList(bot: BotView): BotChat[] {
-    return allBotChats(bot)
-      .filter((c: BotChat): boolean => c.archived && this.chatMatchesQuery(bot, c))
-      .sort((a: BotChat, b: BotChat): number => this.chatTimestamp(b) - this.chatTimestamp(a));
+  private archivedChatsCount(bot: BotView): number {
+    return allBotChats(bot).filter((c: BotChat): boolean => c.archived).length;
   }
 
   private chatTimestamp(chat: BotChat): number {
@@ -282,17 +269,6 @@ export struct BotPage {
   private chatIsUnread(chat: BotChat): boolean {
     const sess = this.sessionForChat(chat);
     return sess !== undefined && sess.unread;
-  }
-
-  private defaultModelPillText(bot: BotView): string {
-    if (bot.model !== undefined && bot.model.length > 0) {
-      const opt = (this.store.agentOptionsByHost[this.hostId] ?? [])
-        .find((o: AgentStartOptions): boolean => o.agentId === bot.agentId);
-      const choice = opt?.config.find((c): boolean => c.category === 'model')
-        ?.choices.find((c: ConfigChoice): boolean => c.value === bot.model);
-      return choice !== undefined ? choice.name : bot.model;
-    }
-    return this.store.agentNameForHost(this.hostId, bot.agentId);
   }
 
   private async startNewChat(): Promise<void> {
@@ -364,10 +340,7 @@ export struct BotPage {
     this.getUIContext().showAlertDialog({
       title: s.deleteChatTitle.replace('{title}', title),
       message: s.deleteChatBody.replace('{name}', bot.name),
-      primaryButton: {
-        value: s.cancel,
-        action: (): void => {},
-      },
+      primaryButton: { value: s.cancel, action: (): void => {} },
       secondaryButton: {
         value: s.deletePermanently,
         fontColor: this.palette.dangerStrong,
@@ -416,30 +389,23 @@ export struct BotPage {
   @Builder
   private MoreMenu() {
     Menu() {
-      MenuItem({
-        content: this.liveBot()?.paused === true
-          ? botStrings(this.lang()).resumeBot
-          : botStrings(this.lang()).pauseBot,
-      })
-        .enabled(this.hostOnline())
-        .onClick((): void => {
-          const b = this.liveBot();
-          if (b !== undefined) void this.store.setBotPaused(this.hostId, b.id, !b.paused).catch(() => {});
-        });
-      MenuItem({ content: botStrings(this.lang()).quickDispatch })
-        .enabled(this.hostOnline())
+      MenuItem({ content: botV2Strings(this.lang()).newChat })
+        .enabled(this.hostOnline() && this.liveBot()?.paused !== true)
+        .onClick((): void => { void this.startNewChat(); });
+      MenuItem({ content: `${botStrings(this.lang()).quickDispatch}…` })
+        .enabled(this.hostOnline() && this.liveBot()?.paused !== true)
         .onClick((): void => { this.quickDispatchOpen = true; });
       MenuItemGroup() {
-        MenuItem({ content: botV2Strings(this.lang()).tasks })
-          .onClick((): void => this.onOpenPanel(this.hostId, this.botId, 'tasks'));
-        MenuItem({ content: botV2Strings(this.lang()).memory })
-          .onClick((): void => this.onOpenPanel(this.hostId, this.botId, 'memory'));
-        MenuItem({ content: botV2Strings(this.lang()).space })
-          .onClick((): void => this.onOpenPanel(this.hostId, this.botId, 'space'));
-      }
-      MenuItemGroup() {
-        MenuItem({ content: botV2Strings(this.lang()).botSettings })
-          .onClick((): void => this.onOpenSettings(this.hostId, this.botId, 'brain'));
+        MenuItem({
+          content: this.liveBot()?.paused === true
+            ? botV2Strings(this.lang()).resumeNamedBot.replace('{name}', this.liveBot()!.name)
+            : botV2Strings(this.lang()).pauseNamedBot.replace('{name}', this.liveBot()?.name ?? ''),
+        })
+          .enabled(this.hostOnline())
+          .onClick((): void => {
+            const b = this.liveBot();
+            if (b !== undefined) void this.store.setBotPaused(this.hostId, b.id, !b.paused).catch(() => {});
+          });
       }
     }
   }
@@ -480,228 +446,23 @@ export struct BotPage {
   @Builder
   private ChatSwipeActions(bot: BotView, chat: BotChat) {
     Row({ space: 6 }) {
-      if (chat.archived) {
-        Button(botV2Strings(this.lang()).restoreChat, { type: ButtonType.Normal })
-          .fontSize(scaledFont(13, this.store.textSizeIndex))
-          .fontWeight(FontWeight.Medium)
-          .fontColor('#FFFFFF')
-          .backgroundColor(this.palette.control)
-          .borderRadius(12)
-          .height('100%')
-          .padding({ left: 12, right: 12 })
-          .onClick((): void => { void this.restoreChat(chat); });
-      } else {
-        Button(
-          (chat.sessionId === undefined || chat.sessionId.length === 0)
-            ? botV2Strings(this.lang()).close
-            : botV2Strings(this.lang()).archiveChat,
-          { type: ButtonType.Normal },
-        )
-          .fontSize(scaledFont(13, this.store.textSizeIndex))
-          .fontWeight(FontWeight.Medium)
-          .fontColor('#FFFFFF')
-          .backgroundColor(this.palette.ink3)
-          .borderRadius(12)
-          .height('100%')
-          .padding({ left: 12, right: 12 })
-          .onClick((): void => { void this.archiveChat(bot, chat); });
-      }
+      Button(
+        (chat.sessionId === undefined || chat.sessionId.length === 0)
+          ? botV2Strings(this.lang()).close
+          : botV2Strings(this.lang()).archiveChat,
+        { type: ButtonType.Normal },
+      )
+        .fontSize(scaledFont(13, this.store.textSizeIndex))
+        .fontWeight(FontWeight.Medium)
+        .fontColor('#FFFFFF')
+        .backgroundColor(this.palette.ink3)
+        .borderRadius(12)
+        .height('100%')
+        .padding({ left: 12, right: 12 })
+        .onClick((): void => { void this.archiveChat(bot, chat); });
     }
     .padding({ left: 8 })
     .height('100%');
-  }
-
-  @Builder
-  private OverviewHeader(bot: BotView) {
-    Column({ space: 8 }) {
-      // 2 dynamic work tiles: Tasks + Workspace
-      Row({ space: 10 }) {
-        // Tasks tile
-        Column({ space: 8 }) {
-          Row() {
-            Stack({ alignContent: Alignment.Center }) {
-              KettuIcon({
-                icon: 'task-daily',
-                iconSize: 15,
-                tint: this.waitingTaskCount() > 0
-                  ? this.palette.att
-                  : (this.runningTaskCount() > 0 ? this.palette.online : this.palette.ink2),
-              });
-            }
-            .width(30)
-            .height(30)
-            .borderRadius(9)
-            .backgroundColor(this.waitingTaskCount() > 0
-              ? this.palette.attTint
-              : (this.runningTaskCount() > 0 ? this.palette.successTint : this.palette.subtle));
-
-            Blank();
-
-            Text(String(this.waitingTaskCount() > 0
-              ? this.waitingTaskCount()
-              : (this.runningTaskCount() > 0 ? this.runningTaskCount() : this.botRequests().length)))
-              .fontSize(scaledFont(20, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.waitingTaskCount() > 0 ? this.palette.att : this.palette.ink);
-          }
-          .width('100%')
-          .alignItems(VerticalAlign.Center);
-
-          Column({ space: 2 }) {
-            Text(botV2Strings(this.lang()).tasks)
-              .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink)
-              .maxLines(1);
-
-            Row({ space: 5 }) {
-              if (this.waitingTaskCount() > 0) {
-                Text(botV2Strings(this.lang()).waitingCountLabel.replace('{n}', String(this.waitingTaskCount())))
-                  .fontSize(scaledFont(11.5, this.store.textSizeIndex))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.att)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis });
-              } else if (this.runningTaskCount() > 0) {
-                TurnDots({
-                  phase: 'chase',
-                  color: this.palette.online,
-                  dotGridSize: 9,
-                  reduceMotion: this.store.reduceMotion,
-                });
-                Text(botV2Strings(this.lang()).runningCountLabel.replace('{n}', String(this.runningTaskCount())))
-                  .fontSize(scaledFont(11.5, this.store.textSizeIndex))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.online)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis });
-              } else if (this.queuedTaskCount() > 0) {
-                Text(botV2Strings(this.lang()).queuedCountLabel.replace('{n}', String(this.queuedTaskCount())))
-                  .fontSize(scaledFont(11.5, this.store.textSizeIndex))
-                  .fontColor(this.palette.info)
-                  .maxLines(1);
-              } else {
-                Text(botV2Strings(this.lang()).allClearLabel)
-                  .fontSize(scaledFont(11.5, this.store.textSizeIndex))
-                  .fontColor(this.palette.ink3)
-                  .maxLines(1);
-              }
-            }
-            .alignItems(VerticalAlign.Center);
-          }
-          .width('100%')
-          .alignItems(HorizontalAlign.Start);
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start)
-        .padding({ left: 12, right: 12, top: 11, bottom: 11 })
-        .backgroundColor(this.palette.card)
-        .borderRadius(15)
-        .border({
-          width: this.waitingTaskCount() > 0 ? 1 : 0.5,
-          color: this.waitingTaskCount() > 0 ? this.palette.attRing : this.palette.line,
-        })
-        .onClick((): void => this.onOpenPanel(this.hostId, bot.id, 'tasks'));
-
-        // Workspace tile
-        Column({ space: 8 }) {
-          Row() {
-            Stack({ alignContent: Alignment.Center }) {
-              KettuIcon({ icon: 'folder', iconSize: 15, tint: this.palette.ink2 });
-            }
-            .width(30)
-            .height(30)
-            .borderRadius(9)
-            .backgroundColor(this.palette.subtle);
-
-            Blank();
-
-            Text(this.spaceLoaded ? String(this.spaceFileCount) : '—')
-              .fontSize(scaledFont(20, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.ink);
-          }
-          .width('100%')
-          .alignItems(VerticalAlign.Center);
-
-          Column({ space: 2 }) {
-            Text(botV2Strings(this.lang()).workspaceTitle)
-              .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink)
-              .maxLines(1);
-
-            Text(this.spaceTotalBytes > 0
-              ? byteSizeText(this.spaceTotalBytes)
-              : botV2Strings(this.lang()).privateFilesHint)
-              .fontSize(scaledFont(11.5, this.store.textSizeIndex))
-              .fontColor(this.palette.ink3)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis });
-          }
-          .width('100%')
-          .alignItems(HorizontalAlign.Start);
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start)
-        .padding({ left: 12, right: 12, top: 11, bottom: 11 })
-        .backgroundColor(this.palette.card)
-        .borderRadius(15)
-        .border({ width: 0.5, color: this.palette.line })
-        .onClick((): void => this.onOpenPanel(this.hostId, bot.id, 'space'));
-      }
-      .width('100%');
-
-      // Dedicated clean single-row Bot memory entry
-      Row({ space: 10 }) {
-        Stack({ alignContent: Alignment.Center }) {
-          KettuIcon({
-            icon: 'brain',
-            iconSize: 15,
-            tint: this.proposals().length > 0 ? this.palette.att : this.palette.ink2,
-          });
-        }
-        .width(30)
-        .height(30)
-        .borderRadius(9)
-        .backgroundColor(this.proposals().length > 0 ? this.palette.attTint : this.palette.subtle);
-
-        Column({ space: 1 }) {
-          Text(botV2Strings(this.lang()).botMemoryTitle)
-            .fontSize(scaledFont(14, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink);
-          Text(botV2Strings(this.lang()).memoriesCount.replace('{n}', String(Math.max(this.memoryCount, bot.memoryCount))))
-            .fontSize(scaledFont(12, this.store.textSizeIndex))
-            .fontColor(this.palette.ink3);
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start);
-
-        if (this.proposals().length > 0) {
-          Text(botV2Strings(this.lang()).proposalsToReview.replace('{n}', String(this.proposals().length)))
-            .fontSize(scaledFont(11.5, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.att)
-            .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-            .backgroundColor(this.palette.attTint)
-            .borderRadius(999);
-        }
-
-        KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint });
-      }
-      .width('100%')
-      .padding({ left: 12, right: 12, top: 10, bottom: 10 })
-      .backgroundColor(this.palette.card)
-      .borderRadius(14)
-      .border({
-        width: this.proposals().length > 0 ? 1 : 0.5,
-        color: this.proposals().length > 0 ? this.palette.attRing : this.palette.line,
-      })
-      .alignItems(VerticalAlign.Center)
-      .onClick((): void => this.onOpenPanel(this.hostId, bot.id, 'memory'));
-    }
-    .width('100%');
   }
 
   @Builder
@@ -710,14 +471,13 @@ export struct BotPage {
       .fontSize(scaledFont(12, this.store.textSizeIndex))
       .fontWeight(FontWeight.Medium)
       .fontColor(this.palette.ink3)
-      .padding({ left: 4, top: 10, bottom: 4 })
+      .padding({ left: 4, top: 8, bottom: 2 })
       .width('100%');
   }
 
   @Builder
   private ChatRow(bot: BotView, chat: BotChat) {
     Row({ space: 10 }) {
-      // Status / Channel / Chat leading icon
       Stack({ alignContent: Alignment.Center }) {
         if (this.chatIsRunning(chat)) {
           TurnDots({
@@ -727,11 +487,7 @@ export struct BotPage {
             reduceMotion: this.store.reduceMotion,
           });
         } else if (this.chatNeedsAttention(chat)) {
-          Column()
-            .width(9)
-            .height(9)
-            .borderRadius(4.5)
-            .backgroundColor(this.palette.attDot);
+          Column().width(9).height(9).borderRadius(4.5).backgroundColor(this.palette.attDot);
         } else if (chat.kind === 'channel') {
           KettuIcon({
             icon: chat.channel?.direct === true ? 'user' : 'users',
@@ -765,7 +521,7 @@ export struct BotPage {
           Text(botChatDisplayTitle(chat, this.sessionForChat(chat)?.title, this.lang()))
             .fontSize(scaledFont(15, this.store.textSizeIndex))
             .fontWeight(this.chatIsUnread(chat) ? FontWeight.Bold : FontWeight.Medium)
-            .fontColor(chat.archived ? this.palette.ink3 : this.palette.ink)
+            .fontColor(this.palette.ink)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1);
@@ -779,6 +535,20 @@ export struct BotPage {
         .alignItems(VerticalAlign.Center);
 
         Row({ space: 6 }) {
+          if (chat.kind === 'channel' && chat.channel !== undefined) {
+            BotMiniTag({
+              text: chat.channel.direct === true ? 'DM' : (this.lang() === 'zh-CN' ? '群聊' : 'Group'),
+              palette: this.palette,
+              textSizeIndex: this.store.textSizeIndex,
+            });
+            if (isBotChatOutsideGroup(chat)) {
+              BotMiniTag({
+                text: grantLevelShort(botChatCeiling(bot, chat), this.lang()),
+                palette: this.palette,
+                textSizeIndex: this.store.textSizeIndex,
+              });
+            }
+          }
           Text(this.chatSubtitle(bot, chat))
             .fontSize(scaledFont(12.5, this.store.textSizeIndex))
             .fontColor(this.chatNeedsAttention(chat) ? this.palette.att : this.palette.ink3)
@@ -786,11 +556,7 @@ export struct BotPage {
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1);
           if (this.chatIsUnread(chat)) {
-            Column()
-              .width(7)
-              .height(7)
-              .borderRadius(3.5)
-              .backgroundColor(this.palette.control);
+            Column().width(7).height(7).borderRadius(3.5).backgroundColor(this.palette.control);
           }
         }
         .width('100%')
@@ -812,6 +578,115 @@ export struct BotPage {
     .alignItems(VerticalAlign.Center)
     .onClick((): void => this.onOpenChat(this.hostId, bot.id, chat.id))
     .bindContextMenu((): void => { this.ChatContextMenu(bot, chat); }, ResponseType.LongPress);
+  }
+
+  @Builder
+  private BottomGlassBar(bot: BotView) {
+    Column() {
+      if (!this.hostOnline()) {
+        Row({ space: 9 }) {
+          KettuIcon({ icon: 'wifi-off', iconSize: 15, tint: this.palette.warning });
+          Text(botV2Strings(this.lang()).offlineBottomBarText.replace('{host}', this.hostName()))
+            .fontSize(scaledFont(13, this.store.textSizeIndex))
+            .fontColor(this.palette.ink2)
+            .maxLines(2)
+            .layoutWeight(1);
+        }
+        .width('100%')
+        .padding({ left: 14, right: 14, top: 11, bottom: 11 })
+        .alignItems(VerticalAlign.Center)
+        .borderRadius(22)
+        .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
+          policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+          colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+          inactiveColor: this.palette.tray,
+        })
+        .border({ width: 0.5, color: this.glassBorder() })
+        .shadow({ radius: 16, color: this.isDark ? '#44000000' : '#1A000000', offsetY: 5 });
+      } else if (bot.paused) {
+        Row({ space: 10 }) {
+          KettuIcon({ icon: 'pause', iconSize: 15, tint: this.palette.warning });
+          Text(botV2Strings(this.lang()).pausedBottomBarText.replace('{name}', bot.name))
+            .fontSize(scaledFont(13, this.store.textSizeIndex))
+            .fontColor(this.palette.ink2)
+            .maxLines(2)
+            .layoutWeight(1);
+          Text(botStrings(this.lang()).resume)
+            .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.primaryInk)
+            .padding({ left: 11, right: 11, top: 6, bottom: 6 })
+            .backgroundColor(this.palette.primaryBg)
+            .borderRadius(999)
+            .onClick((): void => {
+              void this.store.setBotPaused(this.hostId, bot.id, false).catch(() => {});
+            });
+        }
+        .width('100%')
+        .padding({ left: 14, right: 12, top: 10, bottom: 10 })
+        .alignItems(VerticalAlign.Center)
+        .borderRadius(22)
+        .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
+          policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+          colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+          inactiveColor: this.palette.tray,
+        })
+        .border({ width: 0.5, color: this.glassBorder() })
+        .shadow({ radius: 16, color: this.isDark ? '#44000000' : '#1A000000', offsetY: 5 });
+      } else {
+        Row({ space: 10 }) {
+          Stack({ alignContent: Alignment.Center }) {
+            if (this.creatingChat) {
+              TurnDots({
+                phase: 'chase',
+                color: this.palette.primaryInk,
+                dotGridSize: 13,
+                reduceMotion: this.store.reduceMotion,
+              });
+            } else {
+              KettuIcon({ icon: 'plus', iconSize: 16, tint: this.palette.primaryInk });
+            }
+          }
+          .width(30)
+          .height(30)
+          .borderRadius(15)
+          .backgroundColor(this.palette.primaryBg);
+
+          Text(botV2Strings(this.lang()).newChatWith.replace('{name}', bot.name))
+            .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1);
+
+          Text(botModelDisplayName(bot, this.store, this.hostId))
+            .fontSize(scaledFont(12, this.store.textSizeIndex))
+            .fontColor(this.palette.ink2)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .constraintSize({ maxWidth: 112 })
+            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+            .borderRadius(999)
+            .backgroundColor(this.palette.subtle);
+        }
+        .width('100%')
+        .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+        .alignItems(VerticalAlign.Center)
+        .borderRadius(22)
+        .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
+          policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+          colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+          inactiveColor: this.palette.tray,
+        })
+        .border({ width: 0.5, color: this.glassBorder() })
+        .shadow({ radius: 16, color: this.isDark ? '#44000000' : '#1A000000', offsetY: 5 })
+        .opacity(!this.creatingChat ? 1 : 0.6)
+        .onClick((): void => { void this.startNewChat(); });
+      }
+    }
+    .width('100%')
+    .padding({ left: 14, right: 14, bottom: 16 + this.bottomInset });
   }
 
   @Builder
@@ -926,41 +801,10 @@ export struct BotPage {
             .onClick((): void => this.onBack());
           }
 
-          if (this.liveBot() !== undefined) {
-            Row({ space: 9 }) {
-              BotAvatarView({
-                avatar: this.liveBot()!.avatar,
-                avatarSize: 30,
-                status: this.waitingTaskCount() > 0 ? 'needs_you' : this.liveBot()!.status,
-                fallbackName: this.liveBot()!.name,
-                ground: this.palette.app,
-                customImageUrl: this.store.botAvatars[`${this.hostId}/${this.liveBot()!.id}`] ?? '',
-                palette: this.palette,
-                isDark: this.isDark,
-                reduceMotion: this.store.reduceMotion,
-              });
-              Column({ space: 1 }) {
-                Text(this.liveBot()!.name)
-                  .fontSize(scaledFont(15.5, this.store.textSizeIndex))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.ink)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis });
-                Text(this.liveBot()!.handle.length > 0
-                  ? `@${this.liveBot()!.handle} · ${this.hostName()}`
-                  : this.hostName())
-                  .fontSize(scaledFont(11.5, this.store.textSizeIndex))
-                  .fontColor(this.palette.ink3)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis });
-              }
-              .layoutWeight(1)
-              .alignItems(HorizontalAlign.Start);
-            }
-            .layoutWeight(1)
-            .alignItems(VerticalAlign.Center);
+          Blank();
 
-            // Trailing Settings gear + ... menu
+          if (this.liveBot() !== undefined) {
+            // Trailing Settings gear + simplified ... menu
             Stack({ alignContent: Alignment.TopEnd }) {
               Stack({ alignContent: Alignment.Center }) {
                 Column()
@@ -1012,12 +856,10 @@ export struct BotPage {
             .border({ width: 0.5, color: this.glassBorder() })
             .shadow(this.glassShadow())
             .bindMenu(this.MoreMenu);
-          } else {
-            Blank();
           }
         }
         .width('100%')
-        .padding({ left: 14, right: 14, top: Math.max(10, this.topInset + 6), bottom: 8 })
+        .padding({ left: 14, right: 14, top: Math.max(10, this.topInset + 6), bottom: 6 })
         .alignItems(VerticalAlign.Center);
 
         if (this.liveBot() === undefined) {
@@ -1037,8 +879,21 @@ export struct BotPage {
           .justifyContent(FlexAlign.Center)
           .padding(24);
         } else {
-          List({ space: 8, scroller: this.scroller }) {
-            // Status banners (offline / paused)
+          List({ space: 10, scroller: this.scroller }) {
+            // Desktop-style Bot Profile Header
+            ListItem() {
+              BotAVProfileHeader({
+                store: this.store,
+                hostId: this.hostId,
+                bot: this.liveBot()!,
+                compact: false,
+                palette: this.palette,
+                lang: this.lang(),
+                isDark: this.isDark,
+              });
+            }
+
+            // Offline banner
             if (!this.hostOnline()) {
               ListItem() {
                 Row({ space: 9 }) {
@@ -1062,27 +917,33 @@ export struct BotPage {
               }
             }
 
+            // Paused banner (with active jobs note & turned away calls)
             if (this.liveBot()!.paused) {
               ListItem() {
                 Row({ space: 9 }) {
                   KettuIcon({ icon: 'pause', iconSize: 16, tint: this.palette.warning });
-                  Column({ space: 2 }) {
+                  Column({ space: 3 }) {
+                    Text(botV2Strings(this.lang()).pausedBannerDefault)
+                      .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                      .fontColor(this.palette.ink2);
+                    if (this.liveBot()!.activeCount > 0) {
+                      Text(botV2Strings(this.lang()).pausedActiveJobsNote
+                        .replace('{n}', String(this.liveBot()!.activeCount)))
+                        .fontSize(scaledFont(12, this.store.textSizeIndex))
+                        .fontColor(this.palette.ink3);
+                    }
                     if ((this.liveBot()!.pausedCalls ?? []).length > 0) {
-                      Text(botV2Strings(this.lang()).pausedCallsBanner.replace('{n}', String((this.liveBot()!.pausedCalls ?? []).length)))
-                        .fontSize(scaledFont(13, this.store.textSizeIndex))
+                      Text(`${botV2Strings(this.lang()).pausedCallsTurnedAway.replace('{n}', String((this.liveBot()!.pausedCalls ?? []).length))} ›`)
+                        .fontSize(scaledFont(12.5, this.store.textSizeIndex))
                         .fontWeight(FontWeight.Medium)
                         .fontColor(this.palette.warning)
                         .onClick((): void => { this.pausedCallsOpen = true; });
-                    } else {
-                      Text(botV2Strings(this.lang()).pausedBannerDefault)
-                        .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                        .fontColor(this.palette.ink2);
                     }
                   }
                   .layoutWeight(1)
                   .alignItems(HorizontalAlign.Start);
 
-                  Text(botStrings(this.lang()).resumeBot)
+                  Text(botStrings(this.lang()).resume)
                     .fontSize(scaledFont(12.5, this.store.textSizeIndex))
                     .fontWeight(FontWeight.Medium)
                     .fontColor(this.palette.primaryInk)
@@ -1102,13 +963,72 @@ export struct BotPage {
               }
             }
 
-            // Bot v3 overview header: Tasks + Workspace tiles & Bot memory row
+            // Tasks | Memory | Files Segmented Bar + Inline Preview
             ListItem() {
-              this.OverviewHeader(this.liveBot()!);
+              Column({ space: 8 }) {
+                BotAVSegmentedBar({
+                  selected: this.selectedSegment,
+                  tasksWaitingCount: this.waitingTaskCount(),
+                  memoryProposalCount: this.proposals().length,
+                  palette: this.palette,
+                  lang: this.lang(),
+                  textSizeIndex: this.store.textSizeIndex,
+                  onSelect: (tab: BotPanelTab): void => { this.selectedSegment = tab; },
+                });
+
+                BotAVSegmentPreview({
+                  store: this.store,
+                  hostId: this.hostId,
+                  bot: this.liveBot()!,
+                  selected: this.selectedSegment,
+                  memoryEntries: this.memoryEntries,
+                  space: this.space,
+                  spaceLoaded: this.spaceLoaded,
+                  palette: this.palette,
+                  lang: this.lang(),
+                  isDark: this.isDark,
+                  onOpenAll: (tab: BotPanelTab): void => this.onOpenPanel(this.hostId, this.botId, tab),
+                  onOpenSession: (fid: string): void => this.onOpenSession(fid),
+                  onOpenChat: (hId: string, bId: string, cId: string): void => this.onOpenChat(hId, bId, cId),
+                  onInspectRequest: (req: BotRequest): void => { this.inspectingRequest = req; },
+                  onOpenPausedCalls: (): void => { this.pausedCallsOpen = true; },
+                  onOpenMemoryEntry: (): void => this.onOpenPanel(this.hostId, this.botId, 'memory'),
+                  onAddMemory: (): void => this.onOpenPanel(this.hostId, this.botId, 'memory'),
+                  onOpenFile: (): void => this.onOpenPanel(this.hostId, this.botId, 'space'),
+                  onReloadMemory: (): void => { void this.loadPreviewData(); },
+                });
+              }
+              .width('100%');
+            }
+
+            // Chats Section Header: "Chats N · One shared memory" + "New"
+            ListItem() {
+              Row({ space: 8 }) {
+                Text(`${botV2Strings(this.lang()).yourChatsSection} ${this.activeChats(this.liveBot()!).length} · ${botV2Strings(this.lang()).oneSharedMemory}`)
+                  .fontSize(scaledFont(12, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink3)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .layoutWeight(1);
+
+                if (this.hostOnline() && !this.liveBot()!.paused) {
+                  Row({ space: 3 }) {
+                    KettuIcon({ icon: 'plus', iconSize: 12, tint: this.palette.control });
+                    Text(botV2Strings(this.lang()).newChat)
+                      .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.control);
+                  }
+                  .onClick((): void => { void this.startNewChat(); });
+                }
+              }
+              .width('100%')
+              .padding({ left: 4, right: 4, top: 6 });
             }
 
             // Search bar (when multiple chats or query active)
-            if (allBotChats(this.liveBot()!).length > 1 || this.searchQuery.length > 0) {
+            if (allBotChats(this.liveBot()!).length > 2 || this.searchQuery.length > 0) {
               ListItem() {
                 Row({ space: 8 }) {
                   KettuIcon({ icon: 'search', iconSize: 15, tint: this.palette.ink3 });
@@ -1138,16 +1058,12 @@ export struct BotPage {
                 .padding({ left: 12, right: 10, top: 4, bottom: 4 })
                 .backgroundColor(this.palette.card)
                 .borderRadius(12)
-                .border({ width: 0.5, color: this.palette.line })
-                .margin({ top: 4 });
+                .border({ width: 0.5, color: this.palette.line });
               }
             }
 
-            // Default chat section
+            // Default chat
             if (this.defaultChatItem(this.liveBot()!) !== undefined) {
-              ListItem() {
-                this.SectionTitle(botV2Strings(this.lang()).defaultSection);
-              }
               ListItem() {
                 this.ChatRow(this.liveBot()!, this.defaultChatItem(this.liveBot()!)!);
               }
@@ -1160,20 +1076,15 @@ export struct BotPage {
               });
             }
 
-            // Your chats section
-            if (this.yourChats(this.liveBot()!).length > 0) {
+            // Your parallel chats
+            ForEach(this.yourChats(this.liveBot()!), (chat: BotChat) => {
               ListItem() {
-                this.SectionTitle(botV2Strings(this.lang()).yourChatsSection);
+                this.ChatRow(this.liveBot()!, chat);
               }
-              ForEach(this.yourChats(this.liveBot()!), (chat: BotChat) => {
-                ListItem() {
-                  this.ChatRow(this.liveBot()!, chat);
-                }
-                .swipeAction({
-                  end: { builder: (): void => { this.ChatSwipeActions(this.liveBot()!, chat); } },
-                });
-              }, (chat: BotChat): string => `yc-${chat.id}-${chat.updatedAt}-${chat.title}`);
-            }
+              .swipeAction({
+                end: { builder: (): void => { this.ChatSwipeActions(this.liveBot()!, chat); } },
+              });
+            }, (chat: BotChat): string => `yc-${chat.id}-${chat.updatedAt}-${chat.title}`);
 
             // Channels section
             if (this.channelChats(this.liveBot()!).length > 0) {
@@ -1190,45 +1101,34 @@ export struct BotPage {
               }, (chat: BotChat): string => `cc-${chat.id}-${chat.updatedAt}-${chat.title}`);
             }
 
-            // Archived chats collapsible footer
-            if (this.archivedChatsList(this.liveBot()!).length > 0) {
+            // Archived chats › opening BotArchivedChatsView
+            if (this.archivedChatsCount(this.liveBot()!) > 0) {
               ListItem() {
                 Row({ space: 8 }) {
                   KettuIcon({ icon: 'archive', iconSize: 14, tint: this.palette.ink3 });
-                  Text(`${botV2Strings(this.lang()).archivedChats} (${this.archivedChatsList(this.liveBot()!).length})`)
+                  Text(botV2Strings(this.lang()).archivedChats)
                     .fontSize(scaledFont(13.5, this.store.textSizeIndex))
                     .fontWeight(FontWeight.Medium)
                     .fontColor(this.palette.ink2)
                     .layoutWeight(1);
-                  KettuIcon({
-                    icon: this.archivedExpanded ? 'chevron-up' : 'chevron-down',
-                    iconSize: 13,
-                    tint: this.palette.ink3,
-                  });
+                  Text(String(this.archivedChatsCount(this.liveBot()!)))
+                    .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink3);
+                  KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint });
                 }
                 .width('100%')
-                .padding({ left: 12, right: 12, top: 11, bottom: 11 })
-                .margin({ top: 8 })
-                .backgroundColor(this.palette.subtle)
-                .borderRadius(12)
-                .onClick((): void => { this.archivedExpanded = !this.archivedExpanded; });
-              }
-
-              if (this.archivedExpanded) {
-                ForEach(this.archivedChatsList(this.liveBot()!), (chat: BotChat) => {
-                  ListItem() {
-                    this.ChatRow(this.liveBot()!, chat);
-                  }
-                  .swipeAction({
-                    end: { builder: (): void => { this.ChatSwipeActions(this.liveBot()!, chat); } },
-                  });
-                }, (chat: BotChat): string => `ac-${chat.id}-${chat.updatedAt}`);
+                .padding({ left: 13, right: 13, top: 11, bottom: 11 })
+                .margin({ top: 4 })
+                .backgroundColor(this.palette.card)
+                .borderRadius(14)
+                .border({ width: 0.5, color: this.palette.line })
+                .onClick((): void => { this.archivedSheetOpen = true; });
               }
             }
 
-            // Bottom spacing for floating bottom bar
+            // Bottom spacing for floating Liquid Glass bar
             ListItem() {
-              Column().height(86 + this.bottomInset);
+              Column().height(88 + this.bottomInset);
             }
           }
           .layoutWeight(1)
@@ -1241,61 +1141,8 @@ export struct BotPage {
       .width('100%')
       .height('100%');
 
-      // Floating Liquid Glass "New chat with <Bot>" bar
       if (this.liveBot() !== undefined) {
-        Column() {
-          Row({ space: 10 }) {
-            Stack({ alignContent: Alignment.Center }) {
-              if (this.creatingChat) {
-                TurnDots({
-                  phase: 'chase',
-                  color: this.palette.primaryInk,
-                  dotGridSize: 13,
-                  reduceMotion: this.store.reduceMotion,
-                });
-              } else {
-                KettuIcon({ icon: 'plus', iconSize: 16, tint: this.palette.primaryInk });
-              }
-            }
-            .width(30)
-            .height(30)
-            .borderRadius(15)
-            .backgroundColor(this.palette.primaryBg);
-
-            Text(botV2Strings(this.lang()).newChatWith.replace('{name}', this.liveBot()!.name))
-              .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .layoutWeight(1);
-
-            Text(this.defaultModelPillText(this.liveBot()!))
-              .fontSize(scaledFont(12, this.store.textSizeIndex))
-              .fontColor(this.palette.ink2)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .constraintSize({ maxWidth: 110 })
-              .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-              .borderRadius(999)
-              .backgroundColor(this.palette.subtle);
-          }
-          .width('100%')
-          .padding({ left: 12, right: 12, top: 10, bottom: 10 })
-          .alignItems(VerticalAlign.Center)
-          .borderRadius(22)
-          .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
-            policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-            colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-            inactiveColor: this.palette.tray,
-          })
-          .border({ width: 0.5, color: this.glassBorder() })
-          .shadow({ radius: 16, color: this.isDark ? '#44000000' : '#1A000000', offsetY: 5 })
-          .opacity(this.hostOnline() && !this.creatingChat ? 1 : 0.5)
-          .onClick((): void => { void this.startNewChat(); });
-        }
-        .width('100%')
-        .padding({ left: 14, right: 14, bottom: 16 + this.bottomInset });
+        this.BottomGlassBar(this.liveBot()!);
       }
 
       if (this.pausedCallsOpen && this.liveBot() !== undefined) {
@@ -1305,6 +1152,35 @@ export struct BotPage {
           lang: this.lang(),
           textSizeIndex: this.store.textSizeIndex,
           onDismiss: (): void => { this.pausedCallsOpen = false; },
+        });
+      }
+
+      if (this.archivedSheetOpen && this.liveBot() !== undefined) {
+        BotArchivedChatsView({
+          store: this.store,
+          hostId: this.hostId,
+          bot: this.liveBot()!,
+          palette: this.palette,
+          lang: this.lang(),
+          isDark: this.isDark,
+          onDismiss: (): void => { this.archivedSheetOpen = false; },
+          onOpenChat: (chatId: string): void => this.onOpenChat(this.hostId, this.botId, chatId),
+          onRestoreChat: (chat: BotChat): Promise<void> => this.restoreChat(chat),
+          onDeleteChat: (chat: BotChat): void => this.confirmDeleteChat(this.liveBot()!, chat),
+        });
+      }
+
+      if (this.inspectingRequest !== null) {
+        BotTaskDetailSheet({
+          store: this.store,
+          hostId: this.hostId,
+          request: this.inspectingRequest,
+          online: this.hostOnline(),
+          palette: this.palette,
+          lang: this.lang(),
+          isDark: this.isDark,
+          onDismiss: (): void => { this.inspectingRequest = null; },
+          onOpenSession: (fid: string): void => this.onOpenSession(fid),
         });
       }
 

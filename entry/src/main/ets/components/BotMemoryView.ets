@@ -8,9 +8,11 @@
 
 import {
   botMemoryScope,
+  globalMemoryScope,
   MEMORY_DRAFT_BODY_CHARS,
   MEMORY_DRAFT_DESCRIPTION_CHARS,
   MEMORY_DRAFT_TITLE_CHARS,
+  parseMarkdown,
 } from '@kettu/kit';
 import type {
   BotMemoryProposal,
@@ -26,6 +28,7 @@ import { hostAdminStrings } from '../theme/HostAdminStrings';
 import { scaledFont } from '../theme/Typography';
 import { BotDetailEmptyStage, copyPlainText } from './BotV2Parts';
 import { KettuIcon } from './KettuIcon';
+import { MarkdownText } from './MarkdownText';
 import { TurnDots } from './TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
@@ -47,8 +50,11 @@ export struct BotMemoryView {
   @State searchQuery: string = '';
   @State busyProposalId: string = '';
 
-  // Add / Edit modal sheet state
+  // Reader & Add / Edit modal state
+  @State readingEntry: MemoryEntry | null = null;
+  @State movingEntry: boolean = false;
   @State editorOpen: boolean = false;
+  @State editorPreview: boolean = false;
   @State editingEntry: MemoryEntry | null = null;
   @State draftTitle: string = '';
   @State draftDescription: string = '';
@@ -106,16 +112,40 @@ export struct BotMemoryView {
     this.draftDescription = '';
     this.draftBody = '';
     this.saveError = '';
+    this.editorPreview = false;
     this.editorOpen = true;
   }
 
   private openEditEditor(entry: MemoryEntry): void {
+    this.readingEntry = null;
     this.editingEntry = entry;
     this.draftTitle = entry.title;
     this.draftDescription = entry.description;
     this.draftBody = entry.body;
     this.saveError = '';
+    this.editorPreview = false;
     this.editorOpen = true;
+  }
+
+  private async moveEntryToGlobal(entry: MemoryEntry): Promise<void> {
+    if (!this.hostOnline() || this.movingEntry) return;
+    this.movingEntry = true;
+    try {
+      const draft: MemoryDraft = {
+        title: entry.title,
+        description: entry.description,
+        body: entry.body,
+      };
+      await this.store.saveMemory(this.hostId, globalMemoryScope(), null, draft);
+      await this.store.removeMemory(this.hostId, botMemoryScope(this.bot.id), entry.id);
+      this.entries = this.entries.filter((e: MemoryEntry): boolean => e.id !== entry.id);
+      this.readingEntry = null;
+      this.store.showToast(botV2Strings(this.lang).movedToGlobalToast, '', undefined, 'check-circle');
+    } catch (error) {
+      this.store.showToast((error as Error).message, '', undefined, 'alert');
+    } finally {
+      this.movingEntry = false;
+    }
   }
 
   private async saveEditor(): Promise<void> {
@@ -165,6 +195,9 @@ export struct BotMemoryView {
     try {
       await this.store.removeMemory(this.hostId, botMemoryScope(this.bot.id), entry.id);
       this.entries = this.entries.filter((e: MemoryEntry): boolean => e.id !== entry.id);
+      if (this.readingEntry?.id === entry.id) {
+        this.readingEntry = null;
+      }
     } catch (error) {
       this.store.showToast((error as Error).message, '', undefined, 'alert');
     }
@@ -234,6 +267,152 @@ export struct BotMemoryView {
   }
 
   @Builder
+  private MemoryReaderOverlay() {
+    if (this.readingEntry !== null) {
+      Column({ space: 0 }) {
+        // Header: Close + Bot tag + Edit button
+        Row({ space: 10 }) {
+          Stack({ alignContent: Alignment.Center }) {
+            KettuIcon({ icon: 'close', iconSize: 15, tint: this.palette.ink });
+          }
+          .width(34)
+          .height(34)
+          .borderRadius(17)
+          .backgroundColor(this.palette.card)
+          .border({ width: 0.5, color: this.palette.line })
+          .onClick((): void => { this.readingEntry = null; });
+
+          Row({ space: 5 }) {
+            KettuIcon({ icon: 'bot', iconSize: 12, tint: this.palette.control });
+            Text(this.bot.name)
+              .fontSize(scaledFont(12, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.control)
+              .maxLines(1);
+          }
+          .padding({ left: 9, right: 9, top: 4, bottom: 4 })
+          .backgroundColor(this.palette.controlTint)
+          .borderRadius(999);
+
+          Blank();
+
+          Button(botV2Strings(this.lang).editMode, { type: ButtonType.Normal })
+            .height(32)
+            .padding({ left: 12, right: 12 })
+            .fontSize(scaledFont(13, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.primaryInk)
+            .backgroundColor(this.palette.primaryBg)
+            .borderRadius(999)
+            .enabled(this.hostOnline())
+            .onClick((): void => {
+              if (this.readingEntry !== null) this.openEditEditor(this.readingEntry);
+            });
+        }
+        .width('100%')
+        .padding({ left: 14, right: 14, top: 12, bottom: 10 })
+        .alignItems(VerticalAlign.Center);
+
+        Scroll() {
+          Column({ space: 10 }) {
+            Text(this.readingEntry.title)
+              .fontSize(scaledFont(19, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.ink)
+              .width('100%');
+
+            if (this.readingEntry.description.length > 0) {
+              Text(this.readingEntry.description)
+                .fontSize(scaledFont(14, this.store.textSizeIndex))
+                .fontColor(this.palette.ink2)
+                .width('100%');
+            }
+
+            Text(relativeTimeText(this.readingEntry.updatedAt, this.lang))
+              .fontSize(scaledFont(12, this.store.textSizeIndex))
+              .fontColor(this.palette.ink3)
+              .width('100%');
+
+            Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
+
+            if (this.readingEntry.body.trim().length > 0) {
+              MarkdownText({
+                blocks: parseMarkdown(this.readingEntry.body),
+                palette: this.palette,
+                language: this.lang,
+                textSizeIndex: this.store.textSizeIndex,
+                isDark: this.isDark,
+              });
+            }
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+          .padding({ left: 16, right: 16, top: 14, bottom: 24 })
+          .backgroundColor(this.palette.card)
+          .borderRadius(16)
+          .border({ width: 0.5, color: this.palette.line });
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .padding({ left: 14, right: 14 })
+        .scrollBar(BarState.Off);
+
+        // Bottom Liquid Glass action bar: Copy Markdown / Move to global / Delete
+        Row({ space: 8 }) {
+          Button(botV2Strings(this.lang).copyMarkdown, { type: ButtonType.Normal })
+            .layoutWeight(1)
+            .height(40)
+            .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink)
+            .backgroundColor(this.palette.subtle)
+            .borderRadius(12)
+            .onClick((): void => {
+              if (this.readingEntry !== null) this.copyEntryMarkdown(this.readingEntry);
+            });
+
+          Button(botV2Strings(this.lang).moveToGlobal, { type: ButtonType.Normal })
+            .layoutWeight(1)
+            .height(40)
+            .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.control)
+            .backgroundColor(this.palette.controlTint)
+            .borderRadius(12)
+            .enabled(this.hostOnline() && !this.movingEntry)
+            .onClick((): void => {
+              if (this.readingEntry !== null) void this.moveEntryToGlobal(this.readingEntry);
+            });
+
+          Button(botV2Strings(this.lang).deleteAction, { type: ButtonType.Normal })
+            .height(40)
+            .padding({ left: 12, right: 12 })
+            .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.dangerStrong)
+            .backgroundColor(this.palette.dangerTint)
+            .borderRadius(12)
+            .enabled(this.hostOnline())
+            .onClick((): void => {
+              if (this.readingEntry !== null) this.confirmDelete(this.readingEntry);
+            });
+        }
+        .width('100%')
+        .padding({ left: 14, right: 14, top: 10, bottom: 18 + this.bottomInset })
+        .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
+          policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+          colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+          inactiveColor: this.palette.tray,
+        })
+        .border({ width: { top: 0.5 }, color: this.palette.line });
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.palette.desk);
+    }
+  }
+
+  @Builder
   private MemoryEditorModal() {
     if (this.editorOpen) {
       Stack({ alignContent: Alignment.Bottom }) {
@@ -251,7 +430,7 @@ export struct BotMemoryView {
             .backgroundColor(this.palette.faint)
             .margin({ top: 10 });
 
-          Row() {
+          Row({ space: 8 }) {
             Text(this.editingEntry !== null
               ? botV2Strings(this.lang).editMemory
               : botV2Strings(this.lang).addMemory)
@@ -259,6 +438,29 @@ export struct BotMemoryView {
               .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.ink)
               .layoutWeight(1);
+
+            Row({ space: 2 }) {
+              Text(botV2Strings(this.lang).editMode)
+                .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+                .fontWeight(!this.editorPreview ? FontWeight.Medium : FontWeight.Normal)
+                .fontColor(!this.editorPreview ? this.palette.ink : this.palette.ink3)
+                .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+                .backgroundColor(!this.editorPreview ? this.palette.card : Color.Transparent)
+                .borderRadius(7)
+                .onClick((): void => { this.editorPreview = false; });
+              Text(botV2Strings(this.lang).previewMode)
+                .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+                .fontWeight(this.editorPreview ? FontWeight.Medium : FontWeight.Normal)
+                .fontColor(this.editorPreview ? this.palette.ink : this.palette.ink3)
+                .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+                .backgroundColor(this.editorPreview ? this.palette.card : Color.Transparent)
+                .borderRadius(7)
+                .onClick((): void => { this.editorPreview = true; });
+            }
+            .padding(2)
+            .backgroundColor(this.palette.subtle)
+            .borderRadius(9);
+
             Stack({ alignContent: Alignment.Center }) {
               KettuIcon({ icon: 'close', iconSize: 14, tint: this.palette.ink2 });
             }
@@ -273,42 +475,73 @@ export struct BotMemoryView {
 
           Scroll() {
             Column({ space: 10 }) {
-              TextInput({
-                text: this.draftTitle,
-                placeholder: botV2Strings(this.lang).memoryTitlePlaceholder,
-              })
-                .fontSize(scaledFont(15, this.store.textSizeIndex))
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.ink)
+              if (this.editorPreview) {
+                Column({ space: 8 }) {
+                  if (this.draftTitle.trim().length > 0) {
+                    Text(this.draftTitle.trim())
+                      .fontSize(scaledFont(17, this.store.textSizeIndex))
+                      .fontWeight(FontWeight.Bold)
+                      .fontColor(this.palette.ink)
+                      .width('100%');
+                  }
+                  if (this.draftDescription.trim().length > 0) {
+                    Text(this.draftDescription.trim())
+                      .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                      .fontColor(this.palette.ink2)
+                      .width('100%');
+                  }
+                  MarkdownText({
+                    blocks: parseMarkdown(this.draftBody),
+                    palette: this.palette,
+                    language: this.lang,
+                    textSizeIndex: this.store.textSizeIndex,
+                    isDark: this.isDark,
+                  });
+                }
+                .width('100%')
+                .alignItems(HorizontalAlign.Start)
+                .padding(12)
                 .backgroundColor(this.palette.subtle)
                 .borderRadius(12)
-                .height(42)
-                .maxLength(MEMORY_DRAFT_TITLE_CHARS)
-                .onChange((v: string): void => { this.draftTitle = v; });
+                .constraintSize({ minHeight: 180 });
+              } else {
+                TextInput({
+                  text: this.draftTitle,
+                  placeholder: botV2Strings(this.lang).memoryTitlePlaceholder,
+                })
+                  .fontSize(scaledFont(15, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink)
+                  .backgroundColor(this.palette.subtle)
+                  .borderRadius(12)
+                  .height(42)
+                  .maxLength(MEMORY_DRAFT_TITLE_CHARS)
+                  .onChange((v: string): void => { this.draftTitle = v; });
 
-              TextInput({
-                text: this.draftDescription,
-                placeholder: botV2Strings(this.lang).memoryDescPlaceholder,
-              })
-                .fontSize(scaledFont(14, this.store.textSizeIndex))
-                .fontColor(this.palette.ink)
-                .backgroundColor(this.palette.subtle)
-                .borderRadius(12)
-                .height(40)
-                .maxLength(MEMORY_DRAFT_DESCRIPTION_CHARS)
-                .onChange((v: string): void => { this.draftDescription = v; });
+                TextInput({
+                  text: this.draftDescription,
+                  placeholder: botV2Strings(this.lang).memoryDescPlaceholder,
+                })
+                  .fontSize(scaledFont(14, this.store.textSizeIndex))
+                  .fontColor(this.palette.ink)
+                  .backgroundColor(this.palette.subtle)
+                  .borderRadius(12)
+                  .height(40)
+                  .maxLength(MEMORY_DRAFT_DESCRIPTION_CHARS)
+                  .onChange((v: string): void => { this.draftDescription = v; });
 
-              TextArea({
-                text: this.draftBody,
-                placeholder: botV2Strings(this.lang).memoryBodyPlaceholder,
-              })
-                .fontSize(scaledFont(14, this.store.textSizeIndex))
-                .fontColor(this.palette.ink)
-                .backgroundColor(this.palette.subtle)
-                .borderRadius(12)
-                .constraintSize({ minHeight: 130, maxHeight: 240 })
-                .maxLength(MEMORY_DRAFT_BODY_CHARS)
-                .onChange((v: string): void => { this.draftBody = v; });
+                TextArea({
+                  text: this.draftBody,
+                  placeholder: botV2Strings(this.lang).memoryBodyPlaceholder,
+                })
+                  .fontSize(scaledFont(14, this.store.textSizeIndex))
+                  .fontColor(this.palette.ink)
+                  .backgroundColor(this.palette.subtle)
+                  .borderRadius(12)
+                  .constraintSize({ minHeight: 130, maxHeight: 240 })
+                  .maxLength(MEMORY_DRAFT_BODY_CHARS)
+                  .onChange((v: string): void => { this.draftBody = v; });
+              }
 
               if (this.saveError.length > 0) {
                 Text(this.saveError)
@@ -361,10 +594,10 @@ export struct BotMemoryView {
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
       List({ space: 8 }) {
-        // Pending external BotMemoryProposals ("Waiting for you")
+        // Pending external BotMemoryProposals ("Waiting for your OK")
         if (this.proposals().length > 0) {
           ListItem() {
-            Text(`${botV2Strings(this.lang).waitingForYou} (${this.proposals().length})`)
+            Text(`${botV2Strings(this.lang).waitingForYourOk} (${this.proposals().length})`)
               .fontSize(scaledFont(12, this.store.textSizeIndex))
               .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.att)
@@ -395,7 +628,7 @@ export struct BotMemoryView {
                 }
 
                 Row({ space: 8 }) {
-                  Button(botV2Strings(this.lang).skipAction, { type: ButtonType.Normal })
+                  Button(botV2Strings(this.lang).dontAction, { type: ButtonType.Normal })
                     .layoutWeight(1)
                     .height(36)
                     .fontSize(scaledFont(13, this.store.textSizeIndex))
@@ -441,7 +674,7 @@ export struct BotMemoryView {
               KettuIcon({ icon: 'search', iconSize: 15, tint: this.palette.ink3 });
               TextInput({
                 text: this.searchQuery,
-                placeholder: botV2Strings(this.lang).searchMemory,
+                placeholder: botV2Strings(this.lang).searchBotMemory.replace('{name}', this.bot.name),
               })
                 .fontSize(scaledFont(14, this.store.textSizeIndex))
                 .fontColor(this.palette.ink)
@@ -507,7 +740,7 @@ export struct BotMemoryView {
         } else {
           if (this.filteredEntries().length > 0) {
             ListItem() {
-              Text(`${botV2Strings(this.lang).sharedMemory} (${this.filteredEntries().length})`)
+              Text(`${botV2Strings(this.lang).rememberedHeader} (${this.filteredEntries().length})`)
                 .fontSize(scaledFont(12, this.store.textSizeIndex))
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.ink3)
@@ -553,7 +786,7 @@ export struct BotMemoryView {
                 .backgroundColor(this.palette.card)
                 .borderRadius(14)
                 .border({ width: 0.5, color: this.palette.line })
-                .onClick((): void => this.openEditEditor(entry))
+                .onClick((): void => { this.readingEntry = entry; })
                 .bindContextMenu((): void => { this.EntryContextMenu(entry); }, ResponseType.LongPress);
               }
               .swipeAction({
@@ -566,7 +799,7 @@ export struct BotMemoryView {
         // Precedence footer + direct link to HostMemoryPage
         ListItem() {
           Column({ space: 10 }) {
-            Text(botV2Strings(this.lang).memoryPriorityFooter.replace('{name}', this.bot.name))
+            Text(botV2Strings(this.lang).sharedMemoryPrecedence.replace('{name}', this.bot.name))
               .fontSize(scaledFont(12, this.store.textSizeIndex))
               .fontColor(this.palette.ink3)
               .width('100%');
@@ -592,6 +825,7 @@ export struct BotMemoryView {
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Spring);
 
+      this.MemoryReaderOverlay();
       this.MemoryEditorModal();
     }
     .width('100%')
