@@ -2,7 +2,7 @@
 // ported 1:1 from Kettu for iOS ProjectSessionOrder.swift, HomeProjects.swift, and HomeBotsSection.swift.
 
 import type { BotView } from './BotModels';
-import type { HostSummary, Project, SessionSort, SessionSummary } from './DomainModels';
+import type { HostSummary, NoProject, Project, SessionSort, SessionSummary } from './DomainModels';
 import type { HomeNode } from './HomeTree';
 import {
   homeNodeParentId,
@@ -358,13 +358,57 @@ function buildRowModel(host: HostSummary, project: Project | undefined, nodes: H
   };
 }
 
+export function isProjectRowPinned(row: HomeProjectRowModel): boolean {
+  return row.project !== undefined && row.project.pinnedAt !== undefined;
+}
+
+interface IndexedProject {
+  index: number;
+  project: Project;
+}
+
+function orderPinnedProjects(
+  pinned: ReadonlyArray<Project>,
+  pinnedOrder: ReadonlyArray<string> | undefined,
+): Project[] {
+  if (pinned.length <= 1) return pinned.slice();
+  const rank = new Map<string, number>();
+  if (pinnedOrder !== undefined) {
+    for (let i = 0; i < pinnedOrder.length; i++) {
+      if (!rank.has(pinnedOrder[i])) rank.set(pinnedOrder[i], i);
+    }
+  }
+  const indexed: IndexedProject[] = [];
+  for (let i = 0; i < pinned.length; i++) {
+    indexed.push({ index: i, project: pinned[i] });
+  }
+  indexed.sort((a: IndexedProject, b: IndexedProject): number => {
+    const ra = rank.get(a.project.path);
+    const rb = rank.get(b.project.path);
+    if (ra !== undefined && rb !== undefined) return ra - rb;
+    if (ra !== undefined) return -1;
+    if (rb !== undefined) return 1;
+    const pa = a.project.pinnedAt ?? 0;
+    const pb = b.project.pinnedAt ?? 0;
+    if (pa !== pb) return pa - pb;
+    return a.index - b.index;
+  });
+  const out: Project[] = [];
+  for (let i = 0; i < indexed.length; i++) {
+    out.push(indexed[i].project);
+  }
+  return out;
+}
+
 /**
- * 为单台主机生成项目行列表：若有无项目会话则将「无项目」置于该机首位，随后按主机保存的顺序排列未归档项目。
+ * Builds Home project rows for one host: No project first (when scratch sessions exist),
+ * then pinned projects in pinnedProjectOrder (or pinnedAt order), then unpinned projects in host order.
  */
 export function buildHomeProjectsForHost(
   host: HostSummary,
   hostProjects: ReadonlyArray<Project>,
   hostNodes: ReadonlyArray<HomeNode>,
+  pinnedProjectOrder?: ReadonlyArray<string>,
 ): HomeProjectRowModel[] {
   const byPath = new Map<string, HomeNode[]>();
   const scratch: HomeNode[] = [];
@@ -382,9 +426,24 @@ export function buildHomeProjectsForHost(
   if (scratch.length > 0) {
     out.push(buildRowModel(host, undefined, scratch));
   }
+  const pinned: Project[] = [];
+  const unpinned: Project[] = [];
   for (let j = 0; j < hostProjects.length; j++) {
     const project = hostProjects[j];
     if (project.archivedAt !== undefined) continue;
+    if (project.pinnedAt !== undefined) {
+      pinned.push(project);
+    } else {
+      unpinned.push(project);
+    }
+  }
+  const orderedPinned = orderPinnedProjects(pinned, pinnedProjectOrder);
+  for (let j = 0; j < orderedPinned.length; j++) {
+    const project = orderedPinned[j];
+    out.push(buildRowModel(host, project, byPath.get(project.path) ?? []));
+  }
+  for (let j = 0; j < unpinned.length; j++) {
+    const project = unpinned[j];
     out.push(buildRowModel(host, project, byPath.get(project.path) ?? []));
   }
   return out;
@@ -392,12 +451,13 @@ export function buildHomeProjectsForHost(
 
 /**
  * Builds Home's desktop-ordered Projects rows: No project first (for each host with scratch
- * sessions), then each host's unarchived projects in the host's sidebar order.
+ * sessions), then each host's unarchived projects in pinned-then-host order.
  */
 export function buildHomeProjects(
   hosts: ReadonlyArray<HostSummary>,
   projectsByHost: Record<string, Project[]>,
   allNodes: ReadonlyArray<HomeNode>,
+  noProjectByHost?: Record<string, NoProject>,
 ): HomeProjectRowModel[] {
   const loose: HomeProjectRowModel[] = [];
   const placed: HomeProjectRowModel[] = [];
@@ -410,7 +470,12 @@ export function buildHomeProjects(
   }
   for (let i = 0; i < hosts.length; i++) {
     const host = hosts[i];
-    const rows = buildHomeProjectsForHost(host, projectsByHost[host.id] ?? [], nodesByHost.get(host.id) ?? []);
+    const rows = buildHomeProjectsForHost(
+      host,
+      projectsByHost[host.id] ?? [],
+      nodesByHost.get(host.id) ?? [],
+      noProjectByHost?.[host.id]?.pinnedProjectOrder,
+    );
     for (let j = 0; j < rows.length; j++) {
       if (rows[j].project === undefined) {
         loose.push(rows[j]);
