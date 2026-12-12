@@ -57,7 +57,8 @@ interface DelegatedDaemonResponse {
 export interface AccountPlan {
   id: string;
   name: string;
-  maxDevices: number;
+  /** Null when unlimited. */
+  maxDevices: number | null;
   storageBytes: number;
 }
 
@@ -152,7 +153,7 @@ function count(value: number): boolean {
 
 function validPlan(plan: AccountPlan | null | undefined): boolean {
   return plan !== null && typeof plan === 'object' && nonempty(plan.id) && nonempty(plan.name) &&
-    count(plan.maxDevices) && count(plan.storageBytes);
+    (plan.maxDevices === null || count(plan.maxDevices)) && count(plan.storageBytes);
 }
 
 function validUsage(usage: AccountUsage | null | undefined): boolean {

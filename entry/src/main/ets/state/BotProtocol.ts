@@ -2099,6 +2099,7 @@ function parseSingleConfigOption(value: unknown): SessionConfig | undefined {
     description: optStr(option.description),
     type: optStr(option.type),
     idleOnly: option.idleOnly === true,
+    defaultValue: typeof option.defaultValue === 'boolean' ? option.defaultValue : option.defaultValue === null ? null : undefined,
     value: typeof option.value === 'boolean' ? option.value : str(option.value),
     choices,
   };

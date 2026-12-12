@@ -5,7 +5,7 @@
 
 import type { ConfigChoice, SessionConfig } from '@kettu/kit';
 import {
-  effortDial, groupModels, isBooleanOption, modelConfigSelects, modelRating, modelVendorMark,
+  effortDial, groupModels, isBooleanOn, isBooleanOption, modelConfigSelects, modelRating, modelVendorMark,
   splitModelName, switchesOf, ultracodeOption,
 } from '@kettu/kit';
 import type { EffortStop, ModelGroup } from '@kettu/kit';
@@ -448,19 +448,19 @@ export struct ModelMenuCard {
         icon: ultracodeOption([option]) !== undefined ? 'sparkles' :
           option.id.toLowerCase().includes('fast') ? 'bolt' : 'sliders',
         iconSize: 17,
-        tint: option.value === true ? this.palette.ink : this.palette.iconInk,
+        tint: isBooleanOn(option) ? this.palette.ink : this.palette.iconInk,
       })
         .width(20);
       Text(option.name)
         .fontSize(scaledFont(15, this.textSizeIndex))
-        .fontColor(option.value === true && ultracodeOption([option]) !== undefined ? this.palette.violet : this.palette.ink)
+        .fontColor(isBooleanOn(option) && ultracodeOption([option]) !== undefined ? this.palette.violet : this.palette.ink)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1);
       // shortcut: the native switch swallows taps inside the card's layered hit stack without
       // firing, so the row takes the tap and the toggle is display-only, force-rebuilt by the
       // value branch; upgrade if ArkUI fixes nesting.
-      if (option.value === true) {
+      if (isBooleanOn(option)) {
         Toggle({ type: ToggleType.Switch, isOn: true })
           .selectedColor(this.palette.switchOn)
           .width(36)
@@ -480,7 +480,7 @@ export struct ModelMenuCard {
     .borderRadius(12)
     .onClick((): void => {
       const now = this.options.find((item: SessionConfig): boolean => item.id === option.id);
-      this.onPick(option.id, !(now !== undefined && now.value === true));
+      this.onPick(option.id, !(now !== undefined && isBooleanOn(now)));
     });
   }
 

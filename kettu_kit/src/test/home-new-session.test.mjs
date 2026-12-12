@@ -1,13 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  booleanConfigValue,
   buildHomeProjectsForHost,
   buildHomeProjectsSnapshot,
   computeHomeProjectReorder,
   formatUnifiedHostConnection,
   HOME_BOTS_COLLAPSED_KEY,
+  isBooleanOn,
   isValidNewFolderName,
+  optionSpeed,
   smartSwitchComputerSelection,
+  ultracodeOn,
   unifiedHostRouteCopy,
 } from '../main/ets/index.ts';
 
@@ -282,4 +286,46 @@ test('isValidNewFolderName rejects empty, dot segments, and path separators', ()
   assert.equal(isValidNewFolderName('a/b'), false);
   assert.equal(isValidNewFolderName('a\\b'), false);
   assert.equal(isValidNewFolderName('bad\u0000name'), false);
+});
+
+test('booleanConfigValue, isBooleanOn, ultracodeOn, and optionSpeed resolve inherited defaultValue', () => {
+  const inheritedOn = {
+    id: '__ultracode',
+    category: 'other',
+    name: 'Ultracode',
+    type: 'boolean',
+    value: 'default',
+    defaultValue: true,
+    choices: [],
+  };
+  const inheritedOff = { ...inheritedOn, defaultValue: false };
+  const inheritedUnknown = { ...inheritedOn, defaultValue: null };
+  const explicitOffOverDefaultOn = { ...inheritedOn, value: false };
+  const fastInheritedOn = {
+    id: 'fast',
+    category: 'other',
+    name: 'Fast mode',
+    type: 'boolean',
+    value: 'default',
+    defaultValue: true,
+    choices: [],
+  };
+
+  assert.equal(booleanConfigValue(inheritedOn), true);
+  assert.equal(isBooleanOn(inheritedOn), true);
+  assert.equal(ultracodeOn([inheritedOn]), true);
+
+  assert.equal(booleanConfigValue(inheritedOff), false);
+  assert.equal(isBooleanOn(inheritedOff), false);
+  assert.equal(ultracodeOn([inheritedOff]), false);
+
+  assert.equal(booleanConfigValue(inheritedUnknown), undefined);
+  assert.equal(isBooleanOn(inheritedUnknown), false);
+  assert.equal(ultracodeOn([inheritedUnknown]), false);
+
+  assert.equal(booleanConfigValue(explicitOffOverDefaultOn), false);
+  assert.equal(isBooleanOn(explicitOffOverDefaultOn), false);
+  assert.equal(ultracodeOn([explicitOffOverDefaultOn]), false);
+
+  assert.equal(optionSpeed(fastInheritedOn)?.label, 'Fast mode');
 });

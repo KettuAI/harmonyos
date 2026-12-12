@@ -27,6 +27,18 @@ export function isBooleanOption(option: SessionConfig): boolean {
   return option.type === 'boolean' || typeof option.value === 'boolean';
 }
 
+/** Effective value of a boolean switch, resolving `'default'` through `defaultValue`. */
+export function booleanConfigValue(option: SessionConfig): boolean | undefined {
+  if (typeof option.value === 'boolean') return option.value;
+  if (option.value === 'default') return option.defaultValue ?? undefined;
+  return undefined;
+}
+
+/** Whether a boolean switch is effectively on. */
+export function isBooleanOn(option: SessionConfig): boolean {
+  return booleanConfigValue(option) === true;
+}
+
 function isDefaultChoice(choice: ConfigChoice): boolean {
   return choice.value.toLowerCase() === 'default' || /^default\b/i.test(choice.name);
 }
@@ -116,7 +128,7 @@ export function optionSpeed(option: SessionConfig): ActiveSpeed | null {
     const label = choice?.name ?? option.value;
     return { ultrafast: isUltrafastSpeed(option.value) || (choice !== undefined && isUltrafastSpeed(choice.name)), label, isSelect: true };
   }
-  if (isFastSwitch(option) && option.value === true) {
+  if (isFastSwitch(option) && isBooleanOn(option)) {
     return { ultrafast: false, label: option.name, isSelect: false };
   }
   return null;
@@ -140,7 +152,8 @@ export function ultracodeOption(options: SessionConfig[]): SessionConfig | undef
 }
 
 export function ultracodeOn(options: SessionConfig[]): boolean {
-  return ultracodeOption(options)?.value === true;
+  const ultra = ultracodeOption(options);
+  return ultra !== undefined && isBooleanOn(ultra);
 }
 
 /** The switches the model menu lists: every boolean the agent has for the model in use. */
@@ -172,6 +185,7 @@ function cloneConfigWithValue(option: SessionConfig, value: string | boolean): S
     value,
     choices: option.choices,
     idleOnly: option.idleOnly,
+    defaultValue: option.defaultValue,
   };
 }
 

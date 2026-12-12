@@ -91,6 +91,18 @@ interface ReleaseNoteEntry {
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
   {
+    version: '0.1.16',
+    date: '2026-12',
+    itemsEn: [
+      'Support unlimited device quota (maxDevices = null) in account plan display and device limit checks.',
+      'Resolve inherited boolean defaultValue accurately on SessionConfig options.',
+    ],
+    itemsZh: [
+      '账号套餐展示与设备数上限检查支持不限设备配额（maxDevices = null）。',
+      '修复 SessionConfig 布尔配置项未正确继承 defaultValue 默认值的问题。',
+    ],
+  },
+  {
     version: '0.1.15',
     date: '2026-12',
     itemsEn: [
