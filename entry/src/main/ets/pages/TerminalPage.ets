@@ -27,6 +27,11 @@ import type { AppLanguage } from '../theme/Strings';
 import { terminalDevicesCopy } from '../theme/TerminalDevicesStrings';
 import { MONO_FONT_FAMILY } from '../theme/Typography';
 import { KettuIcon } from '../components/KettuIcon';
+import {
+  formatLiveCopy,
+  SurfaceOperatorCard,
+  SurfaceTapGuardBubble,
+} from '../components/LiveSurfaceParts';
 import { TerminalKeyBar } from '../components/TerminalKeyBar';
 import { TurnDots } from '../components/TurnDots';
 
@@ -37,11 +42,15 @@ const CELL_H_VP: number = 16.5;
 export struct TerminalPage {
   @ObjectLink store: AppStore;
   @Prop hostId: string = '';
-  @Prop terminalId: string = '';
+  @Prop @Watch('onTerminalChanged') terminalId: string = '';
   @Prop initialInfo: TerminalInfoFull | null = null;
   @Prop palette: ThemePalette;
   @Prop language: AppLanguage = 'en';
   @Prop isDark: boolean = false;
+  @Prop embedded: boolean = false;
+  @Prop sessionId: string = '';
+  @Prop agentName: string = '';
+  @Prop hostName: string = '';
   @State private info: TerminalInfoFull | null = null;
   @State private loading: boolean = true;
   @State private errorText: string = '';
@@ -54,6 +63,8 @@ export struct TerminalPage {
   @State private renaming: boolean = false;
   @State private renameText: string = '';
   @State private killConfirmOpen: boolean = false;
+  @State private tapGuardOpen: boolean = false;
+  @State private controlBusy: boolean = false;
   private emulator: Vt100Emulator = new Vt100Emulator(80, 24);
   private lockMachine: TerminalLockMachine = new TerminalLockMachine();
   private canvasSettings: RenderingContextSettings = new RenderingContextSettings(true);
@@ -72,6 +83,7 @@ export struct TerminalPage {
   private inputChain: Promise<void> = Promise.resolve();
   private unsub: HostEventUnsubscribe | null = null;
   onClose: () => void = () => {};
+  onInfoChange?: (next: TerminalInfoFull) => void;
 
   aboutToAppear(): void {
     this.info = this.initialInfo;
@@ -80,6 +92,35 @@ export struct TerminalPage {
       this.handleHostEvent(ev);
     });
     void this.attachNow();
+  }
+
+  onTerminalChanged(): void {
+    this.info = this.initialInfo;
+    this.tapGuardOpen = false;
+    this.scrollOffset = 0;
+    void this.attachNow();
+  }
+
+  private resolvedAgentName(): string {
+    if (this.agentName.length > 0) return this.agentName;
+    if ((this.info?.owner?.agentId ?? '').length > 0) return this.info!.owner!.agentId;
+    return this.language === 'zh-CN' ? '智能体' : 'Agent';
+  }
+
+  private resolvedHostName(): string {
+    if (this.hostName.length > 0) return this.hostName;
+    return this.store.hostById(this.hostId)?.name ?? (this.language === 'zh-CN' ? '电脑' : 'the computer');
+  }
+
+  private formatStartedTime(createdAt: number): string {
+    const d = new Date(createdAt);
+    const h = d.getHours();
+    const m = d.getMinutes();
+    return `${h < 10 ? '0' : ''}${h}:${m < 10 ? '0' : ''}${m}`;
+  }
+
+  private sendInterrupt(): void {
+    void this.store.terminalInput(this.hostId, this.terminalId, '\x03');
   }
 
   aboutToDisappear(): void {
@@ -132,6 +173,8 @@ export struct TerminalPage {
     if (parsed.id !== this.terminalId) return;
     if (parsed.kind === 'terminal.info' && parsed.info !== undefined) {
       this.info = parsed.info;
+      if (parsed.info.control?.kind !== 'agent') this.tapGuardOpen = false;
+      this.onInfoChange?.(parsed.info);
     } else if (parsed.kind === 'terminal.removed') {
       this.onClose();
     } else if (parsed.kind === 'terminal.replay' && parsed.replay !== undefined) {
@@ -277,18 +320,27 @@ export struct TerminalPage {
   }
 
   private async handleTakeOver(): Promise<void> {
+    if (this.controlBusy) return;
+    this.controlBusy = true;
+    this.tapGuardOpen = false;
     try {
       await this.store.terminalTakeOver(this.hostId, this.terminalId);
     } catch (err) {
       this.store.showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.controlBusy = false;
     }
   }
 
   private async handleHandBack(): Promise<void> {
+    if (this.controlBusy) return;
+    this.controlBusy = true;
     try {
       await this.store.terminalHandBack(this.hostId, this.terminalId);
     } catch (err) {
       this.store.showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.controlBusy = false;
     }
   }
 
@@ -354,52 +406,98 @@ export struct TerminalPage {
 
   build() {
     Column({ space: 0 }) {
-      // Top bar
-      Row({ space: 10 }) {
-        Row() { KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink }); }
-          .width(34).height(34).borderRadius(17).backgroundColor(this.palette.subtle)
-          .justifyContent(FlexAlign.Center).onClick((): void => this.onClose());
+      // Top bar (hidden when embedded in merged SurfacesPage)
+      if (!this.embedded) {
+        Row({ space: 10 }) {
+          Row() { KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink }); }
+            .width(34).height(34).borderRadius(17).backgroundColor(this.palette.subtle)
+            .justifyContent(FlexAlign.Center).onClick((): void => this.onClose());
 
-        Column({ space: 1 }) {
-          Text(this.info !== null ? terminalDisplayName(this.info) : 'Terminal')
-            .fontSize(15.5).fontWeight(600).fontColor(this.palette.ink)
-            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
-          Text(`${this.info?.shell ?? 'shell'} · ${this.emulator.cols}×${this.emulator.rows}`)
-            .fontSize(11).fontFamily(MONO_FONT_FAMILY).fontColor(this.palette.ink3);
-        }.alignItems(HorizontalAlign.Start).layoutWeight(1);
+          Column({ space: 1 }) {
+            Text(this.info !== null ? terminalDisplayName(this.info) : 'Terminal')
+              .fontSize(15.5).fontWeight(600).fontColor(this.palette.ink)
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
+            Text(`${this.info?.shell ?? 'shell'} · ${this.emulator.cols}×${this.emulator.rows}`)
+              .fontSize(11).fontFamily(MONO_FONT_FAMILY).fontColor(this.palette.ink3);
+          }.alignItems(HorizontalAlign.Start).layoutWeight(1);
 
-        Row() { Text('•••').fontSize(14).fontWeight(600).fontColor(this.palette.ink); }
-          .width(34).height(34).borderRadius(17).backgroundColor(this.palette.subtle)
-          .justifyContent(FlexAlign.Center)
-          .bindMenu([
-            {
-              value: this.copy().rename,
-              action: (): void => {
-                this.renameText = this.info !== null ? terminalDisplayName(this.info) : '';
-                this.renaming = true;
+          Row() { Text('•••').fontSize(14).fontWeight(600).fontColor(this.palette.ink); }
+            .width(34).height(34).borderRadius(17).backgroundColor(this.palette.subtle)
+            .justifyContent(FlexAlign.Center)
+            .bindMenu([
+              {
+                value: this.copy().rename,
+                action: (): void => {
+                  this.renameText = this.info !== null ? terminalDisplayName(this.info) : '';
+                  this.renaming = true;
+                },
               },
-            },
-            { value: this.copy().restart, action: (): void => { void this.handleRestart(); } },
-            {
-              value: this.copy().killTerminal,
-              action: (): void => {
-                if (this.info?.busy === true && !this.isEnded()) this.killConfirmOpen = true;
-                else void this.handleKill();
+              { value: this.copy().restart, action: (): void => { void this.handleRestart(); } },
+              {
+                value: this.copy().killTerminal,
+                action: (): void => {
+                  if (this.info?.busy === true && !this.isEnded()) this.killConfirmOpen = true;
+                  else void this.handleKill();
+                },
               },
-            },
-          ]);
+            ]);
+        }
+        .width('100%').padding({ left: 14, right: 14, top: 12, bottom: 10 }).backgroundColor(this.palette.app);
       }
-      .width('100%').padding({ left: 14, right: 14, top: 12, bottom: 10 }).backgroundColor(this.palette.app);
 
-      // Password strip when waiting === 'password'
+      // Started-by strip when owned by an agent / reply
+      if (this.info?.owner !== undefined) {
+        Row({ space: 8 }) {
+          if (this.info.busy && !this.isEnded()) {
+            TurnDots({ phase: 'chase', color: this.palette.fox, dotGridSize: 12 });
+          } else {
+            KettuIcon({ icon: 'terminal', iconSize: 13, tint: this.palette.ink3 });
+          }
+          Text(formatLiveCopy(
+            formatLiveCopy(
+              this.info.owner.fromReply === true ? this.copy().runFromReply : this.copy().startedByAgent,
+              'agent',
+              this.resolvedAgentName(),
+            ),
+            'time',
+            this.formatStartedTime(this.info.createdAt),
+          ))
+            .fontSize(11.5)
+            .fontColor(this.palette.ink2)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1);
+          if (this.info.busy && !this.isEnded() && !this.agentHolds()) {
+            Button(this.copy().stopTurn)
+              .height(26)
+              .fontSize(11.5)
+              .fontWeight(600)
+              .fontColor(this.palette.dangerStrong)
+              .backgroundColor(this.palette.dangerTint)
+              .border({ width: 0.5, color: this.palette.dangerBorder })
+              .borderRadius(999)
+              .onClick((): void => this.sendInterrupt());
+          }
+        }
+        .width('100%')
+        .padding({ left: 14, right: 12, top: 6, bottom: 6 })
+        .backgroundColor(this.palette.subtle)
+        .alignItems(VerticalAlign.Center);
+      }
+
+      // Password strip when waiting === 'password' (fox-orange attention tint per g6-live)
       if (this.info?.waiting === 'password' && !this.agentHolds()) {
         Row({ space: 8 }) {
-          KettuIcon({ icon: 'lock', iconSize: 15, tint: this.palette.violet });
+          KettuIcon({ icon: 'lock', iconSize: 15, tint: this.palette.att });
           Column({ space: 1 }) {
             Text(this.copy().passwordPrompt).fontSize(12.5).fontWeight(600).fontColor(this.palette.ink);
-            Text(this.copy().passwordHint).fontSize(11).fontColor(this.palette.ink3);
+            Text(this.copy().passwordHint).fontSize(11).fontColor(this.palette.ink2);
           }.alignItems(HorizontalAlign.Start).layoutWeight(1);
-        }.width('100%').padding(10).backgroundColor(this.palette.violetTint);
+        }
+        .width('100%')
+        .padding({ left: 14, right: 14, top: 9, bottom: 9 })
+        .backgroundColor(this.palette.attTint)
+        .border({ width: { bottom: 0.5 }, color: this.palette.attRing });
       }
 
       // Main VT100 screen + EdgeLight + OperatorBar / Lock overlay
@@ -420,6 +518,11 @@ export struct TerminalPage {
               this.canvasWidthVp = w;
               this.canvasHeightVp = h;
               this.scheduleResize(false);
+            }
+          })
+          .onClick((): void => {
+            if (this.agentHolds()) {
+              this.tapGuardOpen = true;
             }
           })
           .gesture(
@@ -446,36 +549,53 @@ export struct TerminalPage {
             .hitTestBehavior(HitTestMode.None);
         }
 
-        // Floating OperatorBar (Take over / Hand back)
-        if (this.agentHolds() || this.userHoldsForAgent()) {
-          Row({ space: 12 }) {
-            Column({ space: 2 }) {
-              Text(this.agentHolds() ? this.copy().agentUsingTerminal : this.copy().youHaveTerminal)
-                .fontSize(13.5).fontWeight(600).fontColor(this.palette.ink);
-              Text(this.agentHolds() ? this.copy().takeOverToType : this.copy().agentWaiting)
-                .fontSize(11.5).fontColor(this.palette.ink3);
-            }.alignItems(HorizontalAlign.Start).layoutWeight(1);
-
-            Button(this.agentHolds() ? this.copy().takeOver : this.copy().handBack)
-              .height(34).fontSize(13).fontWeight(600)
-              .fontColor(this.palette.onFill)
-              .backgroundColor(this.agentHolds() ? this.palette.fox : this.palette.control)
-              .borderRadius(999)
-              .onClick((): void => {
-                if (this.agentHolds()) void this.handleTakeOver();
-                else void this.handleHandBack();
-              });
+        if (this.tapGuardOpen && this.agentHolds()) {
+          Column() {
+            SurfaceTapGuardBubble({
+              title: formatLiveCopy(
+                formatLiveCopy(this.copy().tapToTakeOverTitle, 'agent', this.resolvedAgentName()),
+                'target',
+                this.info !== null ? terminalDisplayName(this.info) : 'Terminal',
+              ),
+              detail: this.copy().takeOverToType,
+              takeOverLabel: this.copy().takeOver,
+              busy: this.controlBusy,
+              palette: this.palette,
+              isDark: this.isDark,
+              onTakeOver: (): void => { void this.handleTakeOver(); },
+              onDismiss: (): void => { this.tapGuardOpen = false; },
+            });
           }
-          .width('92%')
-          .padding({ left: 14, right: 10, top: 10, bottom: 10 })
-          .margin({ bottom: 14 })
-          .borderRadius(999)
-          .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
-            colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-            policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-            inactiveColor: this.palette.card,
-          })
-          .border({ width: 0.6, color: this.palette.line });
+          .width('100%')
+          .height('100%')
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+          .onClick((): void => { this.tapGuardOpen = false; });
+        }
+
+        // Unified Liquid Glass OperatorBar (separated Stop + Take over / Hand back)
+        if (this.agentHolds() || this.userHoldsForAgent()) {
+          Column() {
+            SurfaceOperatorCard({
+              mode: this.agentHolds() ? 'agent' : 'you',
+              title: this.agentHolds() ? this.copy().agentUsingTerminal : this.copy().youHaveTerminal,
+              subtitle: this.agentHolds() ? this.copy().takeOverToType : this.copy().agentWaiting,
+              stopLabel: this.copy().stopTurn,
+              takeOverLabel: this.copy().takeOver,
+              handBackLabel: this.copy().handBack,
+              showStop: this.agentHolds() && !this.isEnded(),
+              showTakeOver: this.agentHolds(),
+              busy: this.controlBusy,
+              palette: this.palette,
+              isDark: this.isDark,
+              onStop: (): void => this.sendInterrupt(),
+              onTakeOver: (): void => { void this.handleTakeOver(); },
+              onHandBack: (): void => { void this.handleHandBack(); },
+            });
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Center)
+          .margin({ bottom: 14 });
         }
 
         // Exited / stale bar
@@ -499,7 +619,10 @@ export struct TerminalPage {
           Column({ space: 12 }) {
             KettuIcon({ icon: 'lock', iconSize: 28, tint: TERMINAL_FG });
             Text(this.copy().terminalLocked).fontSize(17).fontWeight(600).fontColor(TERMINAL_FG);
-            Text(this.copy().terminalLockedHint).fontSize(13).fontColor('#ABABAD').textAlign(TextAlign.Center);
+            Text(this.language === 'zh-CN'
+              ? `你已离开超过 5 分钟。${this.resolvedHostName()} 上的 Shell 仍在继续运行。`
+              : `You were away for more than 5 minutes. The shells kept running on ${this.resolvedHostName()}.`)
+              .fontSize(13).fontColor('#ABABAD').textAlign(TextAlign.Center);
             Button(this.copy().unlock)
               .height(38).fontSize(14).fontWeight(600).fontColor('#FFFFFF').backgroundColor(this.palette.control).borderRadius(12)
               .onClick((): void => {

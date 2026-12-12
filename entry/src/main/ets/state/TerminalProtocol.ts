@@ -152,6 +152,10 @@ export function buildRunCommandParams(sessionId: string, command: string, notify
   return { sessionId, command, notify };
 }
 
+export function buildTerminalsRevokeAccessParams(sessionId: string, terminalId: string): Object {
+  return { sessionId, terminalId };
+}
+
 // MARK: - Live Terminal Events
 
 export type TerminalWireEventKind =

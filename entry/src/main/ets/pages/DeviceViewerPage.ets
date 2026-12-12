@@ -8,8 +8,8 @@
 
 import {
   clampNormalizedCoord,
+  formatDurationMinuteSecond,
   MobileDeviceAckCoalescer,
-  mobileDeviceButtonsFor,
   MobileDeviceFrameGate,
   MobileDeviceInputQueue,
   prepareMobileDeviceTextChunks,
@@ -18,6 +18,7 @@ import type {
   MobileDeviceAppearance,
   MobileDeviceButtonKind,
   MobileDeviceChrome,
+  MobileDeviceEnvironment,
   MobileDeviceInfo,
   MobileDeviceInput,
   MobileDeviceScreen,
@@ -29,8 +30,14 @@ import type { HostWireEvent } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { terminalDevicesCopy } from '../theme/TerminalDevicesStrings';
-import { MONO_FONT_FAMILY } from '../theme/Typography';
 import { KettuIcon } from '../components/KettuIcon';
+import {
+  DeviceKeysSheetView,
+  DeviceSetupChecklistView,
+  formatLiveCopy,
+  SurfaceOperatorCard,
+  SurfaceTapGuardBubble,
+} from '../components/LiveSurfaceParts';
 import { TurnDots } from '../components/TurnDots';
 
 @Component
@@ -38,10 +45,15 @@ export struct DeviceViewerPage {
   @ObjectLink store: AppStore;
   @Prop hostId: string = '';
   @Prop sessionId: string = '';
-  @Prop initialDevice: MobileDeviceInfo;
+  @Prop @Watch('onDevicePropChanged') initialDevice: MobileDeviceInfo;
   @Prop palette: ThemePalette;
   @Prop language: AppLanguage = 'en';
   @Prop isDark: boolean = false;
+  @Prop embedded: boolean = false;
+  @Prop hostName: string = '';
+  @Prop agentName: string = '';
+  @Prop fullSessionId: string = '';
+  @Prop environment: MobileDeviceEnvironment | null = null;
   @State private device: MobileDeviceInfo = {
     id: '',
     platform: 'ios',
@@ -62,18 +74,26 @@ export struct DeviceViewerPage {
   @State private textDraft: string = '';
   @State private keysSheetOpen: boolean = false;
   @State private busy: boolean = false;
+  @State private controlBusy: boolean = false;
+  @State private tapGuardOpen: boolean = false;
+  @State private recording: boolean = false;
+  @State private recordingSeconds: number = 0;
+  @State private showSetupChecklist: boolean = false;
   private stageWidth: number = 280;
   private stageHeight: number = 580;
   private frameGate: MobileDeviceFrameGate = new MobileDeviceFrameGate();
   private ackCoalescer: MobileDeviceAckCoalescer = new MobileDeviceAckCoalescer();
   private ackTimer: number = -1;
   private pollTimer: number = -1;
+  private recTimer: number = -1;
   private inputQueue: MobileDeviceInputQueue | null = null;
   private unsub: HostEventUnsubscribe | null = null;
   onClose: () => void = () => {};
+  onDeviceChange?: (next: MobileDeviceInfo) => void;
 
   aboutToAppear(): void {
     this.device = this.initialDevice;
+    this.showSetupChecklist = this.device.kind === 'physical' && this.device.problems.length > 0;
     this.inputQueue = new MobileDeviceInputQueue(async (input: MobileDeviceInput): Promise<void> => {
       await this.store.deviceSendInput(this.hostId, this.device.id, this.sessionId, input);
     });
@@ -81,12 +101,30 @@ export struct DeviceViewerPage {
       if (hId !== this.hostId) return;
       this.handleHostEvent(ev);
     });
-    void this.startStream();
+    if (!this.showSetupChecklist) {
+      void this.startStream();
+    }
+  }
+
+  onDevicePropChanged(): void {
+    if (this.initialDevice.id === this.device.id) return;
+    if (this.device.id.length > 0) {
+      void this.store.deviceUnwatch(this.hostId, this.device.id, this.sessionId);
+    }
+    this.stopRecording(false);
+    this.device = this.initialDevice;
+    this.frameDataUrl = '';
+    this.tapGuardOpen = false;
+    this.showSetupChecklist = this.device.kind === 'physical' && this.device.problems.length > 0;
+    if (!this.showSetupChecklist) {
+      void this.startStream();
+    }
   }
 
   aboutToDisappear(): void {
     clearTimeout(this.ackTimer);
     clearInterval(this.pollTimer);
+    clearInterval(this.recTimer);
     this.inputQueue?.clear();
     if (this.unsub !== null) {
       this.unsub();
@@ -94,6 +132,84 @@ export struct DeviceViewerPage {
     }
     if (this.device.id.length > 0) {
       void this.store.deviceUnwatch(this.hostId, this.device.id, this.sessionId);
+    }
+  }
+
+  private resolvedAgentName(): string {
+    if (this.agentName.length > 0) return this.agentName;
+    if ((this.device.operator?.agentName ?? '').length > 0) return this.device.operator!.agentName!;
+    return this.language === 'zh-CN' ? '智能体' : 'Agent';
+  }
+
+  private resolvedHostName(): string {
+    if (this.hostName.length > 0) return this.hostName;
+    return this.store.hostById(this.hostId)?.name ?? 'Mac';
+  }
+
+  private toggleRecording(): void {
+    if (this.recording) {
+      this.stopRecording(true);
+    } else {
+      this.recording = true;
+      this.recordingSeconds = 0;
+      clearInterval(this.recTimer);
+      this.recTimer = setInterval((): void => {
+        this.recordingSeconds += 1;
+      }, 1000);
+    }
+  }
+
+  private stopRecording(toast: boolean): void {
+    clearInterval(this.recTimer);
+    this.recTimer = -1;
+    if (this.recording && toast) {
+      this.store.showToast(this.copy().recordingSaved);
+    }
+    this.recording = false;
+    this.recordingSeconds = 0;
+  }
+
+  private async handleStopTurn(): Promise<void> {
+    if (this.controlBusy) return;
+    this.controlBusy = true;
+    try {
+      const targetFullId = this.fullSessionId.length > 0
+        ? this.fullSessionId
+        : (this.sessionId.length > 0 ? `${this.hostId}/${this.sessionId}` : '');
+      if (targetFullId.length > 0) {
+        await this.store.sessionAction(targetFullId, 'cancel');
+      } else {
+        await this.store.deviceStopAgent(this.hostId, this.device.id, this.sessionId);
+      }
+    } catch (err) {
+      this.store.showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.controlBusy = false;
+    }
+  }
+
+  private async handleTakeOver(): Promise<void> {
+    if (this.controlBusy) return;
+    this.controlBusy = true;
+    this.tapGuardOpen = false;
+    try {
+      await this.store.deviceStopAgent(this.hostId, this.device.id, this.sessionId);
+    } catch (err) {
+      this.store.showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.controlBusy = false;
+    }
+  }
+
+  private async handleHandBack(): Promise<void> {
+    if (this.controlBusy) return;
+    this.controlBusy = true;
+    try {
+      await this.store.deviceHandBack(this.hostId, this.device.id, this.sessionId);
+    } catch (err) {
+      this.store.showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.controlBusy = false;
     }
   }
 
@@ -121,7 +237,15 @@ export struct DeviceViewerPage {
     if (parsed === null) return;
     if (parsed.kind === 'devices.changed' && parsed.devices !== undefined) {
       const updated = parsed.devices.find((d: MobileDeviceInfo): boolean => d.id === this.device.id);
-      if (updated !== undefined) this.device = updated;
+      if (updated !== undefined) {
+        this.device = updated;
+        if (!this.agentOperating()) this.tapGuardOpen = false;
+        if (updated.problems.length === 0 && this.showSetupChecklist) {
+          this.showSetupChecklist = false;
+          void this.startStream();
+        }
+        this.onDeviceChange?.(updated);
+      }
       return;
     }
     if (parsed.kind === 'devices.restarted') {
@@ -195,6 +319,12 @@ export struct DeviceViewerPage {
   }
 
   private handleTouchEvent(event: TouchEvent): void {
+    if (this.agentOperating()) {
+      if (event.type === TouchType.Down) {
+        this.tapGuardOpen = true;
+      }
+      return;
+    }
     if (!this.device.input || this.stageWidth <= 0 || this.stageHeight <= 0) return;
     if (event.touches.length === 0) return;
     const t = event.touches[0];
@@ -261,6 +391,10 @@ export struct DeviceViewerPage {
   private moreMenu(): MenuElement[] {
     const items: MenuElement[] = [
       { value: this.copy().screenshot, action: (): void => { void this.captureScreenshot(); } },
+      {
+        value: this.recording ? this.copy().stopRecording : this.copy().record,
+        action: (): void => this.toggleRecording(),
+      },
       { value: this.copy().hardwareKeys, action: (): void => { this.keysSheetOpen = true; } },
     ];
     if (this.device.input) {
@@ -279,7 +413,19 @@ export struct DeviceViewerPage {
         action: (): void => { void this.toggleAppearance('dark'); },
       });
     }
-    items.push({ value: this.copy().disconnect, action: (): void => { void this.closeDevice(false); } });
+    if (this.device.kind === 'physical' && this.device.problems.length > 0) {
+      items.push({
+        value: this.showSetupChecklist ? this.copy().waitingForScreen : this.copy().beforeUsingDevice,
+        action: (): void => {
+          this.showSetupChecklist = !this.showSetupChecklist;
+          if (!this.showSetupChecklist) void this.startStream();
+        },
+      });
+    }
+    const disconnectLabel = this.device.bootedByHost
+      ? `${this.copy().disconnect} (${this.copy().kettuStartedShutsDown})`
+      : this.copy().disconnect;
+    items.push({ value: disconnectLabel, action: (): void => { void this.closeDevice(false); } });
     if (this.device.kind !== 'physical' && this.device.state !== 'shutdown') {
       items.push({ value: this.copy().shutDown, action: (): void => { void this.closeDevice(true); } });
     }
@@ -288,118 +434,202 @@ export struct DeviceViewerPage {
 
   @Builder
   private HardwareKeysSheet() {
-    Column({ space: 14 }) {
-      Text(this.copy().hardwareKeys).fontSize(17).fontWeight(600).fontColor(this.palette.ink).width('100%');
-      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
-        ForEach(mobileDeviceButtonsFor(this.device.platform), (btn: MobileDeviceButtonKind) => {
-          Button(btn)
-            .height(38).fontSize(13).fontColor(this.palette.ink).backgroundColor(this.palette.subtle)
-            .borderRadius(10).margin({ right: 8, bottom: 8 })
-            .onClick((): void => this.sendHardwareButton(btn));
-        }, (btn: MobileDeviceButtonKind): string => btn);
-      }.width('100%');
-    }.padding(20).width('100%').backgroundColor(this.palette.card);
+    DeviceKeysSheetView({
+      platform: this.device.platform,
+      palette: this.palette,
+      language: this.language,
+      onPressKey: (btn: MobileDeviceButtonKind): void => this.sendHardwareButton(btn),
+    });
   }
 
   build() {
     Column({ space: 0 }) {
-      // Top navigation bar
-      Row({ space: 10 }) {
-        Row() { KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink }); }
-          .width(34).height(34).borderRadius(17).backgroundColor(this.palette.subtle)
-          .justifyContent(FlexAlign.Center).onClick((): void => this.onClose());
-        Column({ space: 1 }) {
-          Text(this.device.name).fontSize(15.5).fontWeight(600).fontColor(this.palette.ink)
-            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
+      // Top navigation bar (compact action strip when embedded inside SurfacesPage)
+      if (!this.embedded) {
+        Row({ space: 10 }) {
+          Row() { KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink }); }
+            .width(34).height(34).borderRadius(17).backgroundColor(this.palette.subtle)
+            .justifyContent(FlexAlign.Center).onClick((): void => this.onClose());
+          Column({ space: 1 }) {
+            Text(this.device.name).fontSize(15.5).fontWeight(600).fontColor(this.palette.ink)
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
+            Text(`${this.device.platform.toUpperCase()} · ${this.device.kind}${this.device.osVersion ? ' · ' + this.device.osVersion : ''}`)
+              .fontSize(11.5).fontColor(this.palette.ink3);
+          }.alignItems(HorizontalAlign.Start).layoutWeight(1);
+          Row() { Text('•••').fontSize(14).fontWeight(600).fontColor(this.palette.ink); }
+            .width(34).height(34).borderRadius(17).backgroundColor(this.palette.subtle)
+            .justifyContent(FlexAlign.Center).bindMenu(this.moreMenu());
+        }.width('100%').padding({ left: 14, right: 14, top: 12, bottom: 10 }).backgroundColor(this.palette.app);
+      } else {
+        Row({ space: 8 }) {
           Text(`${this.device.platform.toUpperCase()} · ${this.device.kind}${this.device.osVersion ? ' · ' + this.device.osVersion : ''}`)
-            .fontSize(11.5).fontColor(this.palette.ink3);
-        }.alignItems(HorizontalAlign.Start).layoutWeight(1);
-        Row() { Text('•••').fontSize(14).fontWeight(600).fontColor(this.palette.ink); }
-          .width(34).height(34).borderRadius(17).backgroundColor(this.palette.subtle)
-          .justifyContent(FlexAlign.Center).bindMenu(this.moreMenu());
-      }.width('100%').padding({ left: 14, right: 14, top: 12, bottom: 10 }).backgroundColor(this.palette.app);
-
-      // Device setup problems checklist banner
-      if (this.device.problems.length > 0) {
-        Column({ space: 4 }) {
-          Text(this.copy().beforeUsingDevice).fontSize(12.5).fontWeight(600).fontColor(this.palette.warning);
-          Text(this.device.problems.join(' · ')).fontSize(11.5).fontFamily(MONO_FONT_FAMILY).fontColor(this.palette.ink2);
-        }.width('100%').padding(10).backgroundColor(this.palette.warningTint).alignItems(HorizontalAlign.Start);
+            .fontSize(11.5).fontColor(this.palette.ink3).layoutWeight(1)
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
+          Row() { KettuIcon({ icon: 'camera', iconSize: 14, tint: this.palette.ink2 }); }
+            .width(28).height(28).borderRadius(14).backgroundColor(this.palette.subtle)
+            .justifyContent(FlexAlign.Center)
+            .onClick((): void => { void this.captureScreenshot(); });
+          Row() { KettuIcon({ icon: 'sliders', iconSize: 14, tint: this.palette.ink2 }); }
+            .width(28).height(28).borderRadius(14).backgroundColor(this.palette.subtle)
+            .justifyContent(FlexAlign.Center)
+            .onClick((): void => { this.keysSheetOpen = true; });
+          Row() { Text('•••').fontSize(13).fontWeight(600).fontColor(this.palette.ink); }
+            .width(28).height(28).borderRadius(14).backgroundColor(this.palette.subtle)
+            .justifyContent(FlexAlign.Center)
+            .bindMenu(this.moreMenu());
+        }
+        .width('100%')
+        .padding({ left: 14, right: 14, top: 6, bottom: 6 })
+        .backgroundColor(this.palette.app)
+        .alignItems(VerticalAlign.Center);
       }
 
-      // Live screen stage
-      Stack({ alignContent: Alignment.Bottom }) {
+      if (this.showSetupChecklist && this.device.kind === 'physical' && this.device.problems.length > 0) {
         Column() {
-          if (this.device.state === 'shutdown') {
-            Column({ space: 10 }) {
-              Text(this.copy().deviceShutdown).fontSize(15).fontColor(this.palette.ink2);
-              Button(this.copy().startDevice)
-                .height(38).fontColor(this.palette.onFill).backgroundColor(this.palette.control).borderRadius(12)
-                .onClick((): void => { void this.startStream(); });
-            }.justifyContent(FlexAlign.Center).layoutWeight(1);
-          } else if (this.device.state === 'unavailable') {
-            Text(this.copy().deviceUnavailable).fontSize(15).fontColor(this.palette.ink3);
-          } else {
-            Stack({ alignContent: Alignment.Center }) {
-              if (this.frameDataUrl.length > 0) {
-                Image(this.frameDataUrl)
-                  .width('100%').height('100%').objectFit(ImageFit.Contain);
-              } else {
-                Column({ space: 8 }) {
-                  TurnDots({ phase: 'read', color: '#ABABAD', dotGridSize: 22 });
-                  Text(this.streamState === 'error' ? (this.streamError || this.copy().streamStopped) : this.copy().waitingForScreen)
-                    .fontSize(13).fontColor('#ABABAD');
-                  if (this.streamState === 'error' || this.streamState === 'stopped') {
-                    Button(this.copy().tryAgain).height(32).fontSize(12.5).onClick((): void => { void this.startStream(); });
+          DeviceSetupChecklistView({
+            device: this.device,
+            environment: this.environment,
+            hostName: this.resolvedHostName(),
+            agentName: this.resolvedAgentName(),
+            palette: this.palette,
+            language: this.language,
+            onRefresh: (): void => {
+              void this.store.listMobileDevicesFull(this.hostId).then((list: MobileDeviceInfo[]): void => {
+                const hit = list.find((d: MobileDeviceInfo): boolean => d.id === this.device.id);
+                if (hit !== undefined) {
+                  this.device = hit;
+                  if (hit.problems.length === 0) {
+                    this.showSetupChecklist = false;
+                    void this.startStream();
+                  }
+                }
+              });
+            },
+          });
+        }.layoutWeight(1).width('100%');
+      } else {
+        // Live screen stage
+        Stack({ alignContent: Alignment.Bottom }) {
+          Column() {
+            if (this.device.state === 'shutdown') {
+              Column({ space: 10 }) {
+                Text(this.copy().deviceShutdown).fontSize(15).fontColor(this.palette.ink2);
+                Text(this.copy().deviceBootingHint).fontSize(12.5).fontColor(this.palette.ink3).textAlign(TextAlign.Center);
+                Button(this.copy().startDevice)
+                  .height(38).fontColor(this.palette.onFill).backgroundColor(this.palette.control).borderRadius(12)
+                  .onClick((): void => { void this.startStream(); });
+              }.justifyContent(FlexAlign.Center).layoutWeight(1).padding(24);
+            } else if (this.device.state === 'unavailable') {
+              Text(this.copy().deviceUnavailable).fontSize(15).fontColor(this.palette.ink3);
+            } else {
+              Stack({ alignContent: Alignment.Center }) {
+                if (this.frameDataUrl.length > 0) {
+                  Image(this.frameDataUrl)
+                    .width('100%').height('100%').objectFit(ImageFit.Contain);
+                } else {
+                  Column({ space: 8 }) {
+                    TurnDots({ phase: 'read', color: '#ABABAD', dotGridSize: 22 });
+                    Text(this.streamState === 'error' ? (this.streamError || this.copy().streamStopped) : this.copy().waitingForScreen)
+                      .fontSize(13).fontColor('#ABABAD');
+                    if (this.streamState === 'error' || this.streamState === 'stopped') {
+                      Button(this.copy().tryAgain).height(32).fontSize(12.5).onClick((): void => { void this.startStream(); });
+                    }
                   }
                 }
               }
+              .aspectRatio(this.deviceAspectRatio())
+              .constraintSize({ maxHeight: '94%', maxWidth: '92%' })
+              .borderRadius(26)
+              .clip(true)
+              .backgroundColor('#000000')
+              .border({ width: this.agentOperating() ? 3 : 2, color: this.agentOperating() ? this.palette.fox : '#2EFFFFFF' })
+              .shadow(this.agentOperating()
+                ? { radius: 22, color: '#66F2581B', offsetY: 0 }
+                : { radius: 12, color: '#24000000', offsetY: 4 })
+              .onAreaChange((_old: Area, next: Area): void => {
+                this.stageWidth = Math.max(1, Number(next.width));
+                this.stageHeight = Math.max(1, Number(next.height));
+              })
+              .onTouch((ev: TouchEvent): void => this.handleTouchEvent(ev));
             }
-            .aspectRatio(this.deviceAspectRatio())
-            .constraintSize({ maxHeight: '94%', maxWidth: '92%' })
-            .borderRadius(26)
-            .clip(true)
-            .backgroundColor('#000000')
-            .border({ width: this.agentOperating() ? 3 : 2, color: this.agentOperating() ? this.palette.fox : '#2EFFFFFF' })
-            .onAreaChange((_old: Area, next: Area): void => {
-              this.stageWidth = Math.max(1, Number(next.width));
-              this.stageHeight = Math.max(1, Number(next.height));
-            })
-            .onTouch((ev: TouchEvent): void => this.handleTouchEvent(ev));
           }
-        }
-        .width('100%').height('100%').justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
-        .padding(12).backgroundColor(this.palette.desk);
+          .width('100%').height('100%').justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
+          .padding(12).backgroundColor(this.palette.desk);
 
-        // Agent Takeover / Hand Back floating bar
-        if (this.agentOperating() || this.userTookOver()) {
-          Row({ space: 10 }) {
-            Column({ space: 2 }) {
-              Text(this.agentOperating() ? this.copy().agentUsingDevice : this.copy().youTookOverDevice)
-                .fontSize(13).fontWeight(600).fontColor(this.palette.ink);
-              Text(this.agentOperating() ? this.copy().touchToTakeOver : this.copy().agentWaiting)
-                .fontSize(11.5).fontColor(this.palette.ink3);
-            }.alignItems(HorizontalAlign.Start).layoutWeight(1);
-            Button(this.agentOperating() ? this.copy().stopAgent : this.copy().handBack)
-              .height(34).fontSize(12.5).fontWeight(600).fontColor('#FFFFFF')
-              .backgroundColor(this.agentOperating() ? this.palette.dangerStrong : this.palette.control)
-              .borderRadius(999)
-              .onClick((): void => {
-                if (this.agentOperating()) void this.store.deviceStopAgent(this.hostId, this.device.id, this.sessionId);
-                else void this.store.deviceHandBack(this.hostId, this.device.id, this.sessionId);
+          // Tap-guard popover when touching live phone while agent operates
+          if (this.tapGuardOpen && this.agentOperating()) {
+            Column() {
+              SurfaceTapGuardBubble({
+                title: formatLiveCopy(
+                  formatLiveCopy(this.copy().tapToTakeOverTitle, 'agent', this.resolvedAgentName()),
+                  'target',
+                  this.device.name,
+                ),
+                detail: this.copy().tapToTakeOverDeviceDetail,
+                takeOverLabel: this.copy().takeOver,
+                busy: this.controlBusy,
+                palette: this.palette,
+                isDark: this.isDark,
+                onTakeOver: (): void => { void this.handleTakeOver(); },
+                onDismiss: (): void => { this.tapGuardOpen = false; },
               });
+            }
+            .width('100%')
+            .height('100%')
+            .justifyContent(FlexAlign.Center)
+            .alignItems(HorizontalAlign.Center)
+            .onClick((): void => { this.tapGuardOpen = false; });
           }
-          .width('92%').padding({ left: 14, right: 10, top: 9, bottom: 9 }).margin({ bottom: 14 })
-          .borderRadius(999)
-          .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
-            colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-            policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-            inactiveColor: this.palette.card,
-          })
-          .border({ width: 0.6, color: this.palette.line });
+
+          // Floating bottom bars (Recording pill + Unified Operator Card)
+          Column({ space: 8 }) {
+            if (this.recording) {
+              Row({ space: 10 }) {
+                Column().width(9).height(9).borderRadius(4.5).backgroundColor(this.palette.dangerStrong);
+                Text(`${this.copy().recording} · ${formatDurationMinuteSecond(this.recordingSeconds)}`)
+                  .fontSize(13).fontWeight(600).fontColor(this.palette.ink).layoutWeight(1);
+                Button(this.copy().stopTurn)
+                  .height(30).fontSize(12.5).fontWeight(600).fontColor('#FFFFFF')
+                  .backgroundColor(this.palette.dangerStrong).borderRadius(999)
+                  .onClick((): void => this.stopRecording(true));
+              }
+              .width('94%')
+              .padding({ left: 14, right: 10, top: 8, bottom: 8 })
+              .borderRadius(999)
+              .alignItems(VerticalAlign.Center)
+              .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
+                colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+                policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+                inactiveColor: this.palette.card,
+              })
+              .border({ width: 0.75, color: this.palette.dangerBorder });
+            }
+
+            if (this.agentOperating() || this.userTookOver()) {
+              SurfaceOperatorCard({
+                mode: this.agentOperating() ? 'agent' : 'you',
+                title: this.agentOperating() ? this.copy().agentUsingDevice : this.copy().youTookOverDevice,
+                subtitle: this.agentOperating() ? this.copy().tapToTakeOverDeviceDetail : this.copy().agentWaiting,
+                stopLabel: this.copy().stopTurn,
+                takeOverLabel: this.copy().takeOver,
+                handBackLabel: this.copy().handBack,
+                showStop: this.agentOperating(),
+                showTakeOver: this.agentOperating(),
+                busy: this.controlBusy,
+                palette: this.palette,
+                isDark: this.isDark,
+                onStop: (): void => { void this.handleStopTurn(); },
+                onTakeOver: (): void => { void this.handleTakeOver(); },
+                onHandBack: (): void => { void this.handleHandBack(); },
+              });
+            }
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Center)
+          .margin({ bottom: 14 });
         }
+        .layoutWeight(1).width('100%');
       }
-      .layoutWeight(1).width('100%');
 
       // Soft keyboard text bar
       if (this.keyboardOpen && this.device.input) {

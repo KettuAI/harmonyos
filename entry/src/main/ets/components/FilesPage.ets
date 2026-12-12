@@ -15,14 +15,15 @@ import {
 } from '@kettu/kit';
 import type { FileTreeRow, GitChangedFileItem } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { isTrashUnavailableError } from '../state/GitFilesProtocol';
 import { HostCallError } from '../state/HostSessions';
 import type { FileSearchMatch } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { gitFilesCopy } from '../theme/GitFilesStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { FilePreviewPage } from '../pages/FileEditorPage';
 import { KettuIcon } from './KettuIcon';
-import { LocalFilePreviewSheet } from './MediaViewerSheet';
 import { TurnDots } from './TurnDots';
 
 @Component
@@ -32,6 +33,7 @@ export struct FilesPage {
   @Prop projectPath: string = '';
   @Prop palette: ThemePalette;
   @Prop language: AppLanguage = 'en';
+  @Prop isDark: boolean = false;
   @State private loading: boolean = true;
   @State private busy: boolean = false;
   @State private errorText: string = '';
@@ -45,6 +47,7 @@ export struct FilesPage {
   @State private searchingText: boolean = false;
   @State private previewPath: string = '';
   @State private previewLine: number = 0;
+  @State private previewEditOnOpen: boolean = false;
   @State private previewOpen: boolean = false;
   // Write dialog state
   @State private promptMode: 'none' | 'createFile' | 'createFolder' | 'rename' = 'none';
@@ -156,9 +159,19 @@ export struct FilesPage {
     this.busy = true;
     try {
       if (this.promptMode === 'createFile' || this.promptMode === 'createFolder') {
-        await this.store.filesCreate(this.hostId, this.projectPath, nextPath, this.promptMode === 'createFolder' ? 'folder' : 'file');
+        const isFile = this.promptMode === 'createFile';
+        await this.store.filesCreate(this.hostId, this.projectPath, nextPath, isFile ? 'file' : 'folder');
         this.expandAncestors(nextPath);
         this.store.showToast(this.zh() ? '已创建' : 'Created');
+        this.promptOpen = false;
+        await this.reload();
+        if (isFile && mediaKindOfPath(nextPath) === null) {
+          this.previewPath = nextPath;
+          this.previewLine = 0;
+          this.previewEditOnOpen = true;
+          this.previewOpen = true;
+        }
+        return;
       } else if (this.promptMode === 'rename' && nextPath !== this.promptTarget) {
         await this.store.filesRename(this.hostId, this.projectPath, this.promptTarget, nextPath);
         this.expandAncestors(nextPath);
@@ -238,7 +251,7 @@ export struct FilesPage {
       this.store.showToast(this.zh() ? '已删除' : 'Deleted');
       await this.reload();
     } catch (err) {
-      if (!permanent && err instanceof HostCallError && err.code === 'unavailable') {
+      if (!permanent && (isTrashUnavailableError(err) || (err instanceof HostCallError && err.code === 'unavailable'))) {
         // Stage 2 fallback: host has no trash -> re-confirm permanent delete!
         this.deletePermanent = true;
       } else {
@@ -251,9 +264,33 @@ export struct FilesPage {
   }
 
   private copyString(value: string): void {
-    const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, value);
-    void pasteboard.getSystemPasteboard().setData(data);
-    this.store.showToast(this.zh() ? '已复制' : 'Copied');
+    try {
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, value);
+      void pasteboard.getSystemPasteboard().setData(data);
+      this.store.showToast(this.zh() ? '已复制' : 'Copied');
+    } catch {
+      // Ignore pasteboard unavailability in preview/test environments.
+    }
+  }
+
+  private statusLetter(status: string): string {
+    if (status === 'added') return 'A';
+    if (status === 'untracked') return 'U';
+    if (status === 'deleted') return 'D';
+    if (status === 'renamed') return 'R';
+    if (status === 'copied') return 'C';
+    if (status === 'conflicted') return '!';
+    return 'M';
+  }
+
+  private statusColor(status: string): string {
+    if (status === 'added' || status === 'untracked' || status === 'copied') return this.palette.added;
+    if (status === 'deleted' || status === 'conflicted') return this.palette.removed;
+    return this.palette.warning;
+  }
+
+  private hostName(): string {
+    return this.store.hostById(this.hostId)?.name ?? (this.zh() ? '这台电脑' : 'this computer');
   }
 
   private rowMenu(row: FileTreeRow): MenuElement[] {
@@ -261,19 +298,12 @@ export struct FilesPage {
     if (row.folder) {
       items.push({ value: this.copy().newFile, action: (): void => this.openCreatePrompt('createFile', row.path) });
       items.push({ value: this.copy().newFolder, action: (): void => this.openCreatePrompt('createFolder', row.path) });
-      if (this.clipMode !== 'none' && this.clipPaths.length > 0) {
-        items.push({ value: this.copy().paste, action: (): void => { void this.pasteInto(row.path); } });
-      }
     }
-    items.push({ value: this.copy().rename, action: (): void => this.openRenamePrompt(row.path) });
-    items.push({ value: this.copy().duplicate, action: (): void => { void this.duplicateItem(row.path); } });
-    items.push({ value: this.copy().copy, action: (): void => { this.clipMode = 'copy'; this.clipPaths = [row.path]; } });
-    items.push({ value: this.copy().cut, action: (): void => { this.clipMode = 'cut'; this.clipPaths = [row.path]; } });
-    items.push({ value: this.copy().copyRelativePath, action: (): void => this.copyString(row.path) });
     items.push({
       value: this.copy().copyPath,
       action: (): void => this.copyString(`${this.projectPath.replace(/[\\/]+$/, '')}/${row.path}`),
     });
+    items.push({ value: this.copy().copyRelativePath, action: (): void => this.copyString(row.path) });
     if (this.onMentionPath !== undefined) {
       items.push({ value: this.copy().mentionInChat, action: (): void => { this.onMentionPath?.(row.path); } });
     }
@@ -282,6 +312,13 @@ export struct FilesPage {
         value: this.copy().openInTerminal,
         action: (): void => { this.onOpenInTerminal?.(row.folder ? row.path : parentFolderOf(row.path)); },
       });
+    }
+    items.push({ value: this.copy().rename, action: (): void => this.openRenamePrompt(row.path) });
+    items.push({ value: this.copy().duplicate, action: (): void => { void this.duplicateItem(row.path); } });
+    items.push({ value: this.copy().cut, action: (): void => { this.clipMode = 'cut'; this.clipPaths = [row.path]; } });
+    items.push({ value: this.copy().copy, action: (): void => { this.clipMode = 'copy'; this.clipPaths = [row.path]; } });
+    if (row.folder && this.clipMode !== 'none' && this.clipPaths.length > 0) {
+      items.push({ value: this.copy().paste, action: (): void => { void this.pasteInto(row.path); } });
     }
     items.push({ value: this.copy().deleteAction, action: (): void => this.askDelete([row.path]) });
     return items;
@@ -300,15 +337,24 @@ export struct FilesPage {
 
   @Builder
   private FilePreviewBuilder() {
-    LocalFilePreviewSheet({
+    FilePreviewPage({
       store: this.store,
       hostId: this.hostId,
       projectPath: this.projectPath,
       relativePath: this.previewPath,
       focusLine: this.previewLine,
-      zh: this.zh(),
+      gitStatus: this.changesMap.get(this.previewPath) ?? '',
+      editOnOpen: this.previewEditOnOpen,
       palette: this.palette,
-      onClose: (): void => { this.previewOpen = false; },
+      language: this.language,
+      isDark: this.isDark,
+      onClose: (): void => {
+        this.previewOpen = false;
+        this.previewEditOnOpen = false;
+      },
+      onSaved: (): void => {
+        void this.reload();
+      },
     });
   }
 
@@ -352,7 +398,11 @@ export struct FilesPage {
           ? (this.zh() ? `删除“${this.deleteTargets[0]}”？` : `Delete “${this.deleteTargets[0]}”?`)
           : (this.zh() ? `删除这 ${this.deleteTargets.length} 项？` : `Delete ${this.deleteTargets.length} items?`)))
         .fontSize(17).fontWeight(600).fontColor(this.palette.ink).width('100%');
-      Text(this.deletePermanent ? this.copy().deleteForGoodHint : this.copy().trashHint)
+      Text(this.deletePermanent
+        ? (this.zh()
+          ? `${this.hostName()} 上无法放进废纸篓，删除后无法撤销。`
+          : `It couldn't go to the trash on ${this.hostName()}, so this can't be undone.`)
+        : this.copy().trashHint)
         .fontSize(13.5).fontColor(this.palette.ink2).width('100%');
       Row({ space: 10 }) {
         Button(this.copy().cancel)
@@ -392,27 +442,29 @@ export struct FilesPage {
             ]);
         }.width('100%');
 
-        Row({ space: 8 }) {
-          Text(this.copy().allFiles)
-            .fontSize(12).fontWeight(FontWeight.Medium)
-            .fontColor(!this.changesOnly ? this.palette.onFill : this.palette.ink2)
-            .padding({ left: 10, right: 10, top: 5, bottom: 5 }).borderRadius(999)
-            .backgroundColor(!this.changesOnly ? this.palette.inkFill : this.palette.subtle)
-            .onClick((): void => { this.changesOnly = false; });
-          Text(`${this.copy().changesFilter} (${this.changesMap.size})`)
-            .fontSize(12).fontWeight(FontWeight.Medium)
-            .fontColor(this.changesOnly ? this.palette.onFill : this.palette.ink2)
-            .padding({ left: 10, right: 10, top: 5, bottom: 5 }).borderRadius(999)
-            .backgroundColor(this.changesOnly ? this.palette.inkFill : this.palette.subtle)
-            .onClick((): void => { this.changesOnly = true; });
-          if (this.clipMode !== 'none' && this.clipPaths.length > 0) {
-            Text(this.copy().paste)
-              .fontSize(12).fontWeight(600).fontColor(this.palette.control)
+        if (this.query.trim().length === 0) {
+          Row({ space: 8 }) {
+            Text(this.copy().allFiles)
+              .fontSize(12).fontWeight(FontWeight.Medium)
+              .fontColor(!this.changesOnly ? this.palette.onFill : this.palette.ink2)
               .padding({ left: 10, right: 10, top: 5, bottom: 5 }).borderRadius(999)
-              .backgroundColor(this.palette.controlTint)
-              .onClick((): void => { void this.pasteInto(''); });
-          }
-        }.width('100%');
+              .backgroundColor(!this.changesOnly ? this.palette.inkFill : this.palette.subtle)
+              .onClick((): void => { this.changesOnly = false; });
+            Text(`${this.copy().changesFilter} (${this.changesMap.size})`)
+              .fontSize(12).fontWeight(FontWeight.Medium)
+              .fontColor(this.changesOnly ? this.palette.onFill : this.palette.ink2)
+              .padding({ left: 10, right: 10, top: 5, bottom: 5 }).borderRadius(999)
+              .backgroundColor(this.changesOnly ? this.palette.inkFill : this.palette.subtle)
+              .onClick((): void => { this.changesOnly = true; });
+            if (this.clipMode !== 'none' && this.clipPaths.length > 0) {
+              Text(this.copy().paste)
+                .fontSize(12).fontWeight(600).fontColor(this.palette.control)
+                .padding({ left: 10, right: 10, top: 5, bottom: 5 }).borderRadius(999)
+                .backgroundColor(this.palette.controlTint)
+                .onClick((): void => { void this.pasteInto(''); });
+            }
+          }.width('100%');
+        }
       }
       .width('100%').padding({ left: 14, right: 14, top: 10, bottom: 10 });
 
@@ -444,6 +496,7 @@ export struct FilesPage {
                 .onClick((): void => {
                   this.previewPath = m.path;
                   this.previewLine = m.line;
+                  this.previewEditOnOpen = false;
                   this.previewOpen = true;
                 });
               }
@@ -465,8 +518,14 @@ export struct FilesPage {
                   .fontColor(this.palette.ink)
                   .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
                   .layoutWeight(1);
-                if (row.changed) {
+                if (row.folder && row.changed) {
                   Column().width(6).height(6).borderRadius(3).backgroundColor(this.palette.warning);
+                } else if (!row.folder && this.changesMap.has(row.path)) {
+                  Text(this.statusLetter(this.changesMap.get(row.path) ?? 'modified'))
+                    .fontSize(11)
+                    .fontFamily(MONO_FONT_FAMILY)
+                    .fontWeight(600)
+                    .fontColor(this.statusColor(this.changesMap.get(row.path) ?? 'modified'));
                 }
                 Text('•••')
                   .fontSize(13).fontColor(this.palette.faint).padding({ left: 6, right: 4 })
@@ -484,6 +543,7 @@ export struct FilesPage {
                 } else {
                   this.previewPath = row.path;
                   this.previewLine = 0;
+                  this.previewEditOnOpen = false;
                   this.previewOpen = true;
                 }
               });
