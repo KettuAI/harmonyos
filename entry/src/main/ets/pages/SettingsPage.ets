@@ -91,6 +91,20 @@ interface ReleaseNoteEntry {
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
   {
+    version: '0.1.15',
+    date: '2026-12',
+    itemsEn: [
+      'Aligned Home, block-based New Session, Visual Decision comparison, 13-tile Session Workbench, Swarm, monospace File Editor, Bots A·V profile & single-page settings, and 6-range Usage dashboard with Desktop, iOS, and Android.',
+      'Fixed the floating bottom navigation dock height and RequestBar scroll clearance (#121), added system notification setup and workspace controls (#64), and shipped dynamic Themes, Model Providers, Managed SSH, and Cloud Sync management.',
+      'Added adaptive wide/foldable split layout with localized navigation rail, slide-over sidebar drawer, and floating Workbench card.',
+    ],
+    itemsZh: [
+      '全面对齐桌面端、iOS 与 Android 完整高保真体验：首页与分块式新建会话、可视化方案对比、13 磁贴工作台、Swarm、等宽文件编辑器、Bot 资料与单页 8 分区设置及 6 档单行用量仪表盘。',
+      '修复悬浮底栏高度与 RequestBar 遮挡（#121），补齐系统通知引导与工作区管理（#64），新增动态主题库、模型供应商、托管 SSH 与云同步管理。',
+      '新增折叠屏/平板自适应分栏布局，支持中文导航轨、侧滑会话抽屉、零双首页空态与悬浮工作台卡片。',
+    ],
+  },
+  {
     version: '0.1.14',
     date: '2026-12',
     itemsEn: [
