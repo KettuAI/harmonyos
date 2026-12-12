@@ -14,11 +14,17 @@ import type {
   HostFsWriteResult,
   HostInboxStatus,
   HostSyncBackendOption,
+  HostSyncConflict,
+  HostSyncDomainInfo,
+  HostSyncKeyHandoffRequest,
   HostSyncOnlinePeer,
+  HostSyncPendingApproval,
   InboxRecentItem,
   RawFileRead,
   UserForwardsStatus,
 } from '../../../../../kettu_kit/src/main/ets/index';
+
+export type SyncRpcCaller = (method: string, params: Object | null) => Promise<Object | null>;
 
 type WireObject = Record<string, unknown>;
 
@@ -213,23 +219,111 @@ export function parseHostInboxStatus(raw: unknown): HostInboxStatus {
   };
 }
 
+function parseSyncDomainsList(raw: unknown, core: boolean): HostSyncDomainInfo[] {
+  if (!Array.isArray(raw)) return [];
+  const out: HostSyncDomainInfo[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (typeof item === 'string' && item.length > 0) {
+      out.push({ key: item, enabled: true, core });
+      continue;
+    }
+    const d = obj(item);
+    if (d === undefined) continue;
+    const key = str(d.key) || str(d.id) || str(d.domain);
+    if (key.length === 0) continue;
+    out.push({
+      key,
+      enabled: bool(d.enabled, true),
+      core,
+      count: optNum(d.count) ?? optNum(d.objectCount),
+      bytes: optNum(d.bytes) ?? optNum(d.sizeBytes),
+      lastSyncedAt: optNum(d.lastSyncedAt) ?? optNum(d.lastSyncAt),
+    });
+  }
+  return out;
+}
+
+function parseSyncPendingApprovals(raw: unknown): HostSyncPendingApproval[] {
+  if (!Array.isArray(raw)) return [];
+  const out: HostSyncPendingApproval[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const item = obj(raw[i]);
+    if (item === undefined) continue;
+    const id = str(item.id) || str(item.itemId) || `gate-${i}`;
+    const name = str(item.name) || str(item.label) || str(item.title) || id;
+    out.push({
+      id,
+      domain: str(item.domain) || 'mcp',
+      kind: str(item.kind) || 'command',
+      name,
+      summary: optStr(item.summary) ?? optStr(item.description),
+      command: optStr(item.command) ?? optStr(item.binary),
+      args: Array.isArray(item.args) ? strArray(item.args) : undefined,
+      sourceDevice: optStr(item.sourceDevice) ?? optStr(item.deviceName),
+      updatedAt: optNum(item.updatedAt) ?? optNum(item.createdAt),
+    });
+  }
+  return out;
+}
+
+function parseSyncConflicts(raw: unknown): HostSyncConflict[] {
+  if (!Array.isArray(raw)) return [];
+  const out: HostSyncConflict[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const item = obj(raw[i]);
+    if (item === undefined) continue;
+    const id = str(item.id) || str(item.path) || `conflict-${i}`;
+    out.push({
+      id,
+      domain: str(item.domain) || 'settings',
+      path: str(item.path) || id,
+      localUpdatedAt: optNum(item.localUpdatedAt),
+      remoteUpdatedAt: optNum(item.remoteUpdatedAt),
+      summary: optStr(item.summary),
+    });
+  }
+  return out;
+}
+
+function parseSyncHandoff(raw: unknown): HostSyncKeyHandoffRequest | undefined {
+  const h = obj(raw);
+  if (h === undefined) return undefined;
+  const sasCode = str(h.sasCode) || str(h.code) || str(h.sas);
+  const id = str(h.id) || str(h.requestId);
+  if (sasCode.length === 0 && id.length === 0) return undefined;
+  return {
+    id: id || sasCode,
+    fromDeviceId: str(h.fromDeviceId) || str(h.deviceId),
+    fromDeviceName: str(h.fromDeviceName) || str(h.deviceName) || 'Another device',
+    fromPlatform: optStr(h.fromPlatform) ?? optStr(h.platform),
+    sasCode,
+    requestedAt: num(h.requestedAt, num(h.createdAt, 0)),
+    expiresAt: optNum(h.expiresAt),
+    status: optStr(h.status),
+  };
+}
+
 export function parseHostConfigSyncState(raw: unknown): HostConfigSyncState {
   const o = obj(raw) ?? {};
   const backends: HostSyncBackendOption[] = [];
-  if (Array.isArray(o.backends)) {
-    for (let i = 0; i < o.backends.length; i++) {
-      const b = obj(o.backends[i]);
-      if (b === undefined) continue;
-      const id = str(b.id);
-      if (id.length === 0) continue;
-      backends.push({
-        id,
-        label: str(b.label) || id,
-        kind: str(b.kind),
-        available: bool(b.available, true),
-        detail: optStr(b.detail),
-      });
-    }
+  const rawBackends = Array.isArray(o.backends)
+    ? o.backends
+    : Array.isArray(o.availableBackends)
+      ? o.availableBackends
+      : [];
+  for (let i = 0; i < rawBackends.length; i++) {
+    const b = obj(rawBackends[i]);
+    if (b === undefined) continue;
+    const id = str(b.id);
+    if (id.length === 0) continue;
+    backends.push({
+      id,
+      label: str(b.label) || id,
+      kind: str(b.kind),
+      available: bool(b.available, true),
+      detail: optStr(b.detail),
+    });
   }
   const onlinePeers: HostSyncOnlinePeer[] = [];
   if (Array.isArray(o.onlinePeers)) {
@@ -245,21 +339,145 @@ export function parseHostConfigSyncState(raw: unknown): HostConfigSyncState {
       });
     }
   }
+  const coreDomains = parseSyncDomainsList(o.coreDomains, true);
+  const optionalDomains = parseSyncDomainsList(o.optionalDomains, false);
+  let domains = strArray(o.domains);
+  if (domains.length === 0 && (coreDomains.length > 0 || optionalDomains.length > 0)) {
+    const derived: string[] = [];
+    for (let i = 0; i < coreDomains.length; i++) {
+      if (coreDomains[i].enabled) derived.push(coreDomains[i].key);
+    }
+    for (let i = 0; i < optionalDomains.length; i++) {
+      if (optionalDomains[i].enabled) derived.push(optionalDomains[i].key);
+    }
+    domains = derived;
+  }
+  const hasKey = typeof o.hasKey === 'boolean'
+    ? o.hasKey
+    : bool(o.keyInitialized, false);
+  const backend = str(o.backend) || str(o.backendId) || 'cloud';
+  const lastSyncedAt = optNum(o.lastSyncedAt) ?? optNum(o.lastSyncAt);
+  const pendingApprovals = parseSyncPendingApprovals(
+    o.pendingApprovals ?? o.pendingGateItems ?? o.gateItems,
+  );
+  const conflicts = parseSyncConflicts(o.conflicts);
+  const handoff = parseSyncHandoff(o.handoff ?? o.pendingHandoff);
+  const syncedDomainCount = optNum(o.syncedDomainCount) ?? (domains.length > 0 ? domains.length : undefined);
+
   return {
     status: str(o.status) || 'disabled',
     enabled: bool(o.enabled, false),
-    hasKey: bool(o.hasKey, false),
-    keyFingerprint: optStr(o.keyFingerprint),
-    backend: str(o.backend) || 'cloud',
-    domains: strArray(o.domains),
-    lastSyncedAt: optNum(o.lastSyncedAt),
+    hasKey,
+    keyInitialized: hasKey,
+    keyFingerprint: optStr(o.keyFingerprint) ?? optStr(o.fingerprint),
+    backend,
+    domains,
+    lastSyncedAt,
     pendingChanges: Math.max(0, Math.round(num(o.pendingChanges, 0))),
-    usedBytes: Math.max(0, Math.round(num(o.usedBytes, 0))),
-    quotaBytes: optNum(o.quotaBytes),
+    usedBytes: Math.max(0, Math.round(num(o.usedBytes, num(o.storageBytes, 0)))),
+    quotaBytes: optNum(o.quotaBytes) ?? optNum(o.storageLimitBytes),
     autoTrustPairedKeyHandoff: bool(o.autoTrustPairedKeyHandoff, true),
     requireExecutableGate: bool(o.requireExecutableGate, false),
     error: optStr(o.error),
     backends,
     onlinePeers,
+    vaultGeneration: optNum(o.vaultGeneration),
+    objectCount: optNum(o.objectCount),
+    syncedDomainCount,
+    relayPushEnabled: typeof o.relayPushEnabled === 'boolean' ? o.relayPushEnabled : undefined,
+    plan: optStr(o.plan),
+    cloudOff: typeof o.cloudOff === 'boolean' ? o.cloudOff : undefined,
+    coreDomains: coreDomains.length > 0 ? coreDomains : undefined,
+    optionalDomains: optionalDomains.length > 0 ? optionalDomains : undefined,
+    pendingApprovals: pendingApprovals.length > 0 ? pendingApprovals : undefined,
+    conflicts: conflicts.length > 0 ? conflicts : undefined,
+    handoff,
   };
+}
+
+export async function fetchCloudSyncStatus(rpc: SyncRpcCaller): Promise<HostConfigSyncState> {
+  const res = await rpc('sync.status', null);
+  return parseHostConfigSyncState(res);
+}
+
+export async function triggerCloudSyncNow(rpc: SyncRpcCaller): Promise<HostConfigSyncState> {
+  const res = await rpc('sync.now', null);
+  return parseHostConfigSyncState(res);
+}
+
+export async function setCloudSyncEnabled(rpc: SyncRpcCaller, enabled: boolean): Promise<HostConfigSyncState> {
+  const params: WireObject = { enabled };
+  const res = await rpc('sync.setEnabled', params as Object);
+  return parseHostConfigSyncState(res);
+}
+
+export async function setCloudSyncDomain(
+  rpc: SyncRpcCaller,
+  domain: string,
+  enabled: boolean,
+): Promise<HostConfigSyncState> {
+  const params: WireObject = { domain, enabled };
+  const res = await rpc('sync.setDomain', params as Object);
+  return parseHostConfigSyncState(res);
+}
+
+export async function setCloudSyncAutoTrust(rpc: SyncRpcCaller, enabled: boolean): Promise<HostConfigSyncState> {
+  const params: WireObject = { enabled };
+  const res = await rpc('sync.setAutoTrustHandoff', params as Object);
+  return parseHostConfigSyncState(res);
+}
+
+export async function setCloudSyncExecutableGate(rpc: SyncRpcCaller, required: boolean): Promise<HostConfigSyncState> {
+  const params: WireObject = { required };
+  const res = await rpc('sync.setRequireExecutableGate', params as Object);
+  return parseHostConfigSyncState(res);
+}
+
+export async function setCloudSyncBackend(rpc: SyncRpcCaller, backendId: string): Promise<HostConfigSyncState> {
+  const params: WireObject = { backendId };
+  const res = await rpc('sync.setBackend', params as Object);
+  return parseHostConfigSyncState(res);
+}
+
+export async function requestCloudSyncHandoff(
+  rpc: SyncRpcCaller,
+  targetDeviceId?: string,
+): Promise<HostSyncKeyHandoffRequest | undefined> {
+  const params: WireObject = {};
+  if (targetDeviceId !== undefined && targetDeviceId.length > 0) {
+    params.targetDeviceId = targetDeviceId;
+  }
+  const res = await rpc('sync.handoff', params as Object);
+  const o = obj(res);
+  return parseSyncHandoff(o?.handoff ?? o);
+}
+
+export async function resolveCloudSyncGateItems(
+  rpc: SyncRpcCaller,
+  approveIds: string[],
+  rejectIds: string[],
+): Promise<HostConfigSyncState> {
+  const params: WireObject = { approveIds, rejectIds };
+  const res = await rpc('sync.resolveGateItems', params as Object);
+  return parseHostConfigSyncState(res);
+}
+
+export async function answerCloudSyncKeyHandoff(
+  rpc: SyncRpcCaller,
+  id: string,
+  approve: boolean,
+): Promise<HostConfigSyncState> {
+  const params: WireObject = { id };
+  const method = approve ? 'sync.approveKeyHandoff' : 'sync.rejectKeyHandoff';
+  const res = await rpc(method, params as Object);
+  return parseHostConfigSyncState(res);
+}
+
+export function isSyncRpcRestrictedError(message: string): boolean {
+  const lower = message.toLowerCase();
+  return lower.includes('unknown method')
+    || lower.includes('not supported')
+    || lower.includes('local only')
+    || lower.includes('forbidden')
+    || lower.includes('method_not_found');
 }
