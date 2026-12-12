@@ -153,6 +153,8 @@ export struct SessionBarMenuLayer {
   @Prop canMute: boolean = false;
   @Prop isMuted: boolean = false;
   @Prop hasBot: boolean = false;
+  @Prop outlineCount: number = 0;
+  @Prop supportsBranches: boolean = false;
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
   @Prop textSizeIndex: number = 2;
@@ -185,6 +187,10 @@ export struct SessionBarMenuLayer {
   onDetachBotSession: () => void = () => {};
   onOpenParentSession: (fullSessionId: string) => void = () => {};
   onSwitchAgent: (agentId: string) => void = () => {};
+  onOpenOutline: () => void = () => {};
+  onOpenBranches: () => void = () => {};
+  onOpenExport: () => void = () => {};
+  onOpenDelegate: () => void = () => {};
 
   resetSubLevel(): void {
     this.showingPullRequests = false;
@@ -668,7 +674,7 @@ export struct SessionBarMenuLayer {
               GlassMenuRule({ palette: this.palette, isDark: this.isDark });
             }
 
-            // Group 1: Find, Side chat, Session info
+            // Group 1: Find, Outline, Branches, Side chat, Session info
             GlassMenuRow({
               icon: 'search',
               label: sessionStrings(this.strings.language).findInSession,
@@ -677,6 +683,25 @@ export struct SessionBarMenuLayer {
               textSizeIndex: this.textSizeIndex,
               onPress: (): void => { this.onClose(); this.onOpenFind(); },
             });
+            GlassMenuRow({
+              icon: 'plan',
+              label: sessionStrings(this.strings.language).outlineAction,
+              trailingText: this.outlineCount > 0 ? `${this.outlineCount}` : '',
+              isDark: this.isDark,
+              palette: this.palette,
+              textSizeIndex: this.textSizeIndex,
+              onPress: (): void => { this.onClose(); this.onOpenOutline(); },
+            });
+            if (this.supportsBranches) {
+              GlassMenuRow({
+                icon: 'branch',
+                label: sessionStrings(this.strings.language).branchesAction,
+                isDark: this.isDark,
+                palette: this.palette,
+                textSizeIndex: this.textSizeIndex,
+                onPress: (): void => { this.onClose(); this.onOpenBranches(); },
+              });
+            }
             if (this.thread?.sideChat !== undefined) {
               GlassMenuRow({
                 icon: 'side-chat',
@@ -796,6 +821,16 @@ export struct SessionBarMenuLayer {
                 onPress: (): void => { this.showingSwitchAgents = true; },
               });
             }
+            if (!this.isSubAgent() && !this.isStep()) {
+              GlassMenuRow({
+                icon: 'computer',
+                label: sessionStrings(this.strings.language).delegateAction,
+                isDark: this.isDark,
+                palette: this.palette,
+                textSizeIndex: this.textSizeIndex,
+                onPress: (): void => { this.onClose(); this.onOpenDelegate(); },
+              });
+            }
             if (this.isRunningNow()) {
               GlassMenuRow({
                 icon: 'stop',
@@ -834,6 +869,14 @@ export struct SessionBarMenuLayer {
                 },
               });
             }
+            GlassMenuRow({
+              icon: 'upload',
+              label: sessionStrings(this.strings.language).exportAction,
+              isDark: this.isDark,
+              palette: this.palette,
+              textSizeIndex: this.textSizeIndex,
+              onPress: (): void => { this.onClose(); this.onOpenExport(); },
+            });
             GlassMenuRow({
               icon: 'copy',
               label: sessionStrings(this.strings.language).copySessionId,
@@ -1037,11 +1080,18 @@ export struct SessionBarMenuLayer {
             }
             .width(22)
             .height(22);
-            Text(sessionStrings(this.strings.language).thisDevice)
-              .fontSize(scaledFont(15, this.textSizeIndex))
-              .fontColor(this.palette.ink)
-              .maxLines(1)
-              .layoutWeight(1);
+            Column({ space: 1 }) {
+              Text(sessionStrings(this.strings.language).thisDevice)
+                .fontSize(scaledFont(15, this.textSizeIndex))
+                .fontColor(this.palette.ink)
+                .maxLines(1);
+              Text(sessionStrings(this.strings.language).kettuOnHarmony)
+                .fontSize(scaledFont(12, this.textSizeIndex))
+                .fontColor(this.palette.ink3)
+                .maxLines(1);
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1);
           }
           .width('100%')
           .constraintSize({ minHeight: 44 })
@@ -1075,6 +1125,40 @@ export struct SessionBarMenuLayer {
             .constraintSize({ minHeight: 44 })
             .padding({ left: 12, right: 12 });
           }, (viewer: SessionViewer, idx: number): string => `${viewer.kind}-${viewer.id ?? idx}`);
+
+          if (this.pullRequests().length > 0) {
+            GlassMenuRule({ palette: this.palette, isDark: this.isDark });
+            Row({ space: 11 }) {
+              Stack({ alignContent: Alignment.Center }) {
+                KettuIcon({
+                  icon: pullRequestIcon(this.pullRequests()[0].state ?? 'open'),
+                  iconSize: 18,
+                  tint: prStateColor(this.pullRequests()[0].state, this.isDark),
+                });
+              }
+              .width(22)
+              .height(22);
+              Text(sessionStrings(this.strings.language).openPullRequest.replace(
+                '{n}',
+                `${this.pullRequests()[0].number}`,
+              ))
+                .fontSize(scaledFont(14.5, this.textSizeIndex))
+                .fontColor(this.palette.ink)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .layoutWeight(1);
+              KettuIcon({ icon: 'chevron-right', iconSize: 14, tint: this.palette.ink3 });
+            }
+            .width('100%')
+            .constraintSize({ minHeight: 44 })
+            .padding({ left: 12, right: 12 })
+            .borderRadius(12)
+            .onClick((): void => {
+              const url = this.pullRequests()[0].url;
+              this.onClose();
+              this.onOpenPullRequest(url);
+            });
+          }
 
           if (isWorktreeLive(this.summary?.worktree) && this.summary?.worktree !== undefined) {
             GlassMenuRule({ palette: this.palette, isDark: this.isDark });

@@ -35,6 +35,7 @@ export struct SessionHeader {
   @Prop isSubAgent: boolean = false;
   @Prop parentTitle: string = '';
   @Prop openOn: number = 1;
+  @Prop hideViewersInSubtitle: boolean = false;
   @Prop waitingElsewhere: number = 0;
   @Prop projectIcon: ProjectIcon | undefined = undefined;
   @Prop projectRepo: boolean = false;
@@ -300,7 +301,7 @@ export struct SessionHeader {
                   .alignItems(VerticalAlign.Center)
                   .onClick((): void => this.onToggleSessionMenu());
                 }
-                if (this.openOn > 1) {
+                if (this.openOn > 1 && !this.hideViewersInSubtitle) {
                   Text('·')
                     .fontSize(scaledFont(12, this.textSizeIndex))
                     .fontColor(this.palette.ink3)
@@ -319,7 +320,7 @@ export struct SessionHeader {
               .justifyContent(FlexAlign.Center)
               .alignItems(VerticalAlign.Center)
               .constraintSize({ maxWidth: '100%' });
-            } else if (this.fallbackProject().length > 0 || this.fallbackHost().length > 0 || this.openOn > 1) {
+            } else if (this.fallbackProject().length > 0 || this.fallbackHost().length > 0 || (this.openOn > 1 && !this.hideViewersInSubtitle)) {
               Row({ space: 5 }) {
                 if (this.fallbackProject().length > 0 || this.fallbackHost().length > 0) {
                   Row({ space: 4 }) {
@@ -352,7 +353,7 @@ export struct SessionHeader {
                   .flexShrink(1)
                   .onClick((): void => this.onToggleSessionMenu());
                 }
-                if (this.openOn > 1) {
+                if (this.openOn > 1 && !this.hideViewersInSubtitle) {
                   if (this.fallbackProject().length > 0 || this.fallbackHost().length > 0) {
                     Text('·')
                       .fontSize(scaledFont(12, this.textSizeIndex))
@@ -392,7 +393,7 @@ export struct SessionHeader {
           if (this.isDark) {
             Column().width('100%').height('100%').backgroundColor('#14FFFFFF');
           }
-          KettuIcon({ icon: 'more', iconSize: 19, tint: this.palette.ink });
+          KettuIcon({ icon: 'panel', iconSize: 19, tint: this.palette.ink });
           if (this.panelHasNew) {
             Circle()
               .width(7)

@@ -5,10 +5,65 @@ import type { PermissionOption, PermissionRequest, PermissionRisk, ThreadEntry, 
 import { botDeliveryAwaitsAction, botWorkRequestWaits } from './BotModelsV2';
 import {
   canDrawElicitationForm,
+  decisionByEntryId,
   isWorkflowSuggestionWaiting,
+  kettuEventByEntryId,
+  normalizeKettuToolName,
   projectMcpWaits,
+  stepCheckByEntryId,
+  swarmReceiptByEntryId,
+  unknownEntryKindByEntryId,
 } from './ThreadRequestModels';
-import type { WorkflowSuggestionItem } from './ThreadRequestModels';
+import type {
+  DecisionEntry,
+  FromKettuEvent,
+  StepCheckData,
+  SwarmReceiptEntry,
+  WorkflowSuggestionItem,
+} from './ThreadRequestModels';
+
+export function decisionEntryOf(entry: ThreadEntry | undefined): DecisionEntry | undefined {
+  if (entry === undefined) return undefined;
+  return decisionByEntryId(entry.id, entry.kind, entry.text);
+}
+
+export function swarmReceiptOf(entry: ThreadEntry | undefined): SwarmReceiptEntry | undefined {
+  if (entry === undefined) return undefined;
+  return swarmReceiptByEntryId(entry.id, entry.kind, entry.text);
+}
+
+export function kettuEventOf(entry: ThreadEntry | undefined): FromKettuEvent | undefined {
+  if (entry === undefined) return undefined;
+  return kettuEventByEntryId(entry.id, entry.kind);
+}
+
+export function unknownEntryKindOf(entry: ThreadEntry | undefined): string | undefined {
+  if (entry === undefined) return undefined;
+  return unknownEntryKindByEntryId(entry.id, entry.kind, entry.text);
+}
+
+export function stepCheckDataOf(entry: ThreadEntry | undefined): StepCheckData | undefined {
+  if (entry === undefined) return undefined;
+  return stepCheckByEntryId(entry.id, entry.kind);
+}
+
+/** Finds the thread entry id where the Swarm receipt card anchors (latest swarm receipt or swarm tool call). */
+export function findSwarmReceiptAnchor(entries: ReadonlyArray<ThreadEntry>): string | undefined {
+  let latestReceiptId: string | undefined;
+  let latestSwarmToolId: string | undefined;
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    if (swarmReceiptOf(e) !== undefined) {
+      latestReceiptId = e.id;
+    } else if (e.kind === 'tool' && e.tool !== undefined && e.tool.name.length > 0) {
+      const short = normalizeKettuToolName(e.tool.name).toLowerCase();
+      if (short === 'swarm' || short.startsWith('swarm_') || short.includes('swarm')) {
+        latestSwarmToolId = e.id;
+      }
+    }
+  }
+  return latestReceiptId ?? latestSwarmToolId;
+}
 
 export type OpenRequestKind =
   | 'permission'
@@ -37,7 +92,8 @@ export type OpenRequestKind =
   | 'publish'
   | 'report'
   | 'suggestion'
-  | 'genui';
+  | 'genui'
+  | 'decision';
 
 export interface OpenRequest {
   id: string;
@@ -519,6 +575,19 @@ export function openRequestFromEntry(entry: ThreadEntry): OpenRequest | undefine
       calm: false,
       answeredInline: true,
       expiresAt: entry.genUi.expiresAt,
+      closesOnExpire: true,
+      entry,
+    };
+  }
+  const decision = decisionEntryOf(entry);
+  if (decision !== undefined && decision.status === 'waiting') {
+    return {
+      id: entry.id,
+      kind: 'decision',
+      entryId: entry.id,
+      calm: false,
+      answeredInline: false,
+      expiresAt: decision.expiresAt !== undefined && decision.expiresAt > 0 ? decision.expiresAt : undefined,
       closesOnExpire: true,
       entry,
     };

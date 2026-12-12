@@ -336,8 +336,10 @@ export struct TaskDocumentScreen {
                 .fontSize(12.5)
                 .fontStyle(FontStyle.Italic)
                 .fontColor(this.palette.ink2)
-                .padding({ left: 8 })
-                .border({ width: { left: 2 }, color: this.palette.lineStrong });
+                .width('100%')
+                .padding({ left: 9, right: 9, top: 6, bottom: 6 })
+                .borderRadius(8)
+                .backgroundColor(this.palette.subtle);
             }
 
             ForEach(
@@ -375,6 +377,25 @@ export struct TaskDocumentScreen {
         },
         (thr: ArtifactCommentThread): string => thr.id,
       );
+
+      // Hide "Send to" footer while the document is actively under review (`reviewRoundId` non-empty).
+      if (this.reviewRoundId.length === 0 && this.openCommentCount() > 0) {
+        Row({ space: 8 }) {
+          KettuIcon({ icon: 'send-up', iconSize: 14, tint: this.palette.control });
+          Text(this.openCommentCount() === 1
+            ? workflowCopy(this.lang).commentsSendOne
+            : workflowCopy(this.lang).commentsSendMany.replace('{n}', String(this.openCommentCount())))
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.control)
+            .layoutWeight(1);
+        }
+        .width('100%')
+        .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+        .borderRadius(11)
+        .backgroundColor(this.palette.controlTint)
+        .alignItems(VerticalAlign.Center);
+      }
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start);

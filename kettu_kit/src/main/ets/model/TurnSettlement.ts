@@ -2,6 +2,7 @@
 // ported 1:1 from Kettu for iOS ThreadTurns.swift, ConversationItems.swift, and LineDiff.swift.
 
 import type { DiffFile, DiffLine, FileChange, FileChangeEdit, SessionStatus, ThreadEntry } from './DomainModels';
+import { decisionEntryOf } from './OpenRequests';
 
 export type TurnRunState = 'idle' | 'waitingBackground' | 'running';
 
@@ -28,6 +29,9 @@ function isOngoingActivity(entry: ThreadEntry): boolean {
   }
   if (entry.kind === 'ssh_exec') {
     return entry.sshExec !== undefined && entry.sshExec.phase !== 'settled';
+  }
+  if (decisionEntryOf(entry)?.status === 'waiting') {
+    return true;
   }
   return false;
 }
