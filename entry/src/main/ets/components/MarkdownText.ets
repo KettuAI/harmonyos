@@ -12,7 +12,14 @@ import {
 } from '../state/InlineMathStore';
 import type { InlineMathCacheEntry } from '../state/InlineMathStore';
 import type { ThemePalette } from '../theme/Palette';
-import { MONO_FONT_FAMILY, SERIF_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import {
+  KETTU_READING_FONT_KEY,
+  MONO_FONT_FAMILY,
+  ReadingFontChoice,
+  readingFontFamily,
+  SERIF_FONT_FAMILY,
+  scaledFont,
+} from '../theme/Typography';
 import type { AppLanguage } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { KettuIcon } from './KettuIcon';
@@ -201,8 +208,14 @@ export struct MarkdownText {
   @Prop @Watch('syncInlineMath') isDark: boolean = false;
   @Prop streaming: boolean = false;
   @StorageProp(INLINE_MATH_REVISION_KEY) private inlineMathRev: number = 0;
+  @StorageProp(KETTU_READING_FONT_KEY) private readingFont: ReadingFontChoice = 'system';
   private retainedMathKeys: string[] = [];
   onOpenLocalLink?: (rawTarget: string) => void;
+
+  private proseFontFamily(): string {
+    if (this.user) return '';
+    return readingFontFamily(this.readingFont);
+  }
 
   aboutToAppear(): void {
     this.syncInlineMath();
@@ -417,7 +430,7 @@ export struct MarkdownText {
   private blockRenderKey(block: MarkdownBlock, index: number): string {
     const prevKind = index > 0 ? this.blocks[index - 1].kind : 'none';
     const base = block.renderKey ?? `${index}:${block.kind}`;
-    return `${prevKind}|${base}`;
+    return `${prevKind}|${this.user ? 'u' : this.readingFont}|${base}`;
   }
 
   private spanRenderKey(
@@ -542,7 +555,7 @@ export struct MarkdownText {
           Span('\u202F');
           if (span.linkKind === 'file' || span.linkKind === 'image') {
             Span(splitFileLineSuffix(span.text).name)
-              .fontFamily(span.code === true ? MONO_FONT_FAMILY : '')
+              .fontFamily(span.code === true ? MONO_FONT_FAMILY : this.proseFontFamily())
               .fontWeight(bold || span.bold === true ? 600 : FontWeight.Normal)
               .fontStyle(span.italic === true ? FontStyle.Italic : FontStyle.Normal)
               .decoration({ type: TextDecorationType.Underline, color: this.palette.lineStrong })
@@ -556,7 +569,7 @@ export struct MarkdownText {
             }
           } else {
             Span(span.text)
-              .fontFamily(span.code === true ? MONO_FONT_FAMILY : '')
+              .fontFamily(span.code === true ? MONO_FONT_FAMILY : this.proseFontFamily())
               .fontWeight(bold || span.bold === true ? 600 : FontWeight.Normal)
               .fontStyle(span.italic === true ? FontStyle.Italic : FontStyle.Normal)
               .decoration({ type: TextDecorationType.Underline, color: this.palette.lineStrong })
@@ -576,6 +589,7 @@ export struct MarkdownText {
         }
       }, (span: MarkdownSpan, spanIndex: number): string => this.spanRenderKey(span, spanIndex, font, bold, muted));
     }
+    .fontFamily(this.proseFontFamily())
     .fontSize(scaledFont(font, this.textSizeIndex))
     .lineHeight(scaledFont(this.user ? 21 : Math.round(font * 1.65), this.textSizeIndex))
     .copyOption(CopyOptions.LocalDevice);
@@ -785,12 +799,12 @@ export struct MarkdownText {
         Column() {
           this.Block(block, index);
         }
-        .width(this.user ? undefined : '100%')
+        .width(this.user ? 'auto' : '100%')
         .alignItems(HorizontalAlign.Start)
         .margin({ top: this.blockGap(index) });
       }, (block: MarkdownBlock, index: number): string => this.blockRenderKey(block, index));
     }
     .alignItems(HorizontalAlign.Start)
-    .width(this.user ? undefined : '100%');
+    .width(this.user ? 'auto' : '100%');
   }
 }

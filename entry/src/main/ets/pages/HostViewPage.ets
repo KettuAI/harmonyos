@@ -66,7 +66,11 @@ export type HostManageDestination =
   | 'artifactsPermissions'
   | 'mobileDevices'
   | 'archived'
-  | 'load';
+  | 'load'
+  | 'providers'
+  | 'ssh'
+  | 'sync'
+  | 'remoteAccess';
 
 @Component
 export struct HostViewPage {
@@ -458,9 +462,9 @@ export struct HostViewPage {
             {
               content: {
                 icon: $r('sys.symbol.arrow_clockwise'),
-                label: this.strings.connReconnect,
+                label: this.strings.language === 'zh-CN' ? '重新连接' : 'Reconnect',
                 action: () => {
-                  void this.store.reconnectHost(this.hostId);
+                  void this.store.reconnect(this.hostId);
                 },
               },
             },
@@ -797,15 +801,15 @@ export struct HostViewPage {
                 .padding({ left: 4 });
 
               Column() {
-                this.SubPageRow('plug', providersThemesStrings(this.strings.language).providersTitle, 'providers');
+                this.ManageRow('plug', providersThemesStrings(this.strings.language).providersTitle, 'providers');
                 Divider().color(this.palette.lineSubtle).margin({ left: 44 });
-                this.SubPageRow('server', providersThemesStrings(this.strings.language).sshTitle, 'ssh');
+                this.ManageRow('server', providersThemesStrings(this.strings.language).sshTitle, 'ssh');
                 Divider().color(this.palette.lineSubtle).margin({ left: 44 });
-                this.SubPageRow('cloud', providersThemesStrings(this.strings.language).syncTitle, 'sync');
+                this.ManageRow('cloud', providersThemesStrings(this.strings.language).syncTitle, 'sync');
                 Divider().color(this.palette.lineSubtle).margin({ left: 44 });
                 this.ManageRow('brain', hostAdminStrings(this.strings.language).hostManageMemory, 'memory');
                 Divider().color(this.palette.lineSubtle).margin({ left: 44 });
-                this.SubPageRow('shield', providersThemesStrings(this.strings.language).remoteAccessTitle, 'remoteAccess');
+                this.ManageRow('shield', providersThemesStrings(this.strings.language).remoteAccessTitle, 'remoteAccess');
               }
               .borderRadius(14)
               .backgroundColor(this.palette.card)

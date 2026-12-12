@@ -93,6 +93,7 @@ import {
 } from '../components/SessionSheets';
 import { SideChatSheet } from '../components/SideChatSheet';
 import { SubagentBar } from '../components/SubagentViews';
+import { SwarmLiveDock } from '../components/SwarmLiveDock';
 import { StoreThreadEntryView, ThreadEntryView } from '../components/ThreadEntryView';
 import {
   AlsoOpenOnCapsule,
@@ -133,6 +134,7 @@ export struct SessionDetailPage {
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
   @Prop showBackButton: boolean = true;
+  @Prop showPanelButton: boolean = true;
   @Prop hideHeader: boolean = false;
   @Prop hideComposer: boolean = false;
   @Prop isDark: boolean = false;
@@ -143,8 +145,10 @@ export struct SessionDetailPage {
   @Prop modeFooterActionTitle: string = '';
   /** Optional swarm state injected by Integration (falls back to sessionSwarmOf sidecar). */
   @Prop swarmSummary: SwarmSnapshotLite | undefined = undefined;
-  /** Set true when Integration mounts an external SwarmLiveDock above the composer. */
+  /** Set true when Integration mounts the live SwarmLiveDock above the composer. */
   @Prop customSwarmDock: boolean = false;
+  /** Monotonic `<seq>:<action>` signal from Workbench / keyboard shortcuts. */
+  @Prop @Watch('onExternalActionChanged') externalActionSignal: string = '';
   @State followReplies: boolean = true;
   @State searching: boolean = false;
   @State searchRowId: string = '';
@@ -728,6 +732,30 @@ export struct SessionDetailPage {
       return;
     }
     this.openPanel('surfaces');
+  }
+
+  onExternalActionChanged(): void {
+    const raw = this.externalActionSignal;
+    if (raw.length === 0) return;
+    const colon = raw.indexOf(':');
+    const action = colon >= 0 ? raw.slice(colon + 1) : raw;
+    if (action === 'sideChat') {
+      this.openSheet('sideChat');
+    } else if (action === 'outline') {
+      this.openSheet('outline');
+    } else if (action === 'findInSession') {
+      this.startFinding();
+    } else if (action === 'sessionInfo') {
+      this.openSheet('info');
+    } else if (action === 'focusComposer') {
+      try {
+        this.getUIContext().getFocusController().requestFocus('session-reply');
+      } catch {
+        // Ignore focus errors when composer is hidden or unmounted.
+      }
+    } else if (action === 'commands') {
+      this.toggleCard('commands');
+    }
   }
 
   private effectiveSwarm(): SwarmSnapshotLite | undefined {
@@ -1383,6 +1411,7 @@ export struct SessionDetailPage {
             textSizeIndex: this.store.textSizeIndex,
             isDark: this.isDark,
             showBack: this.showBackButton,
+            showPanelButton: this.showPanelButton,
             displayTitle: this.store.activeSummary?.title ?? this.store.activeThread.title ?? '',
             isSubAgent: this.isSubAgentSession(),
             parentTitle: this.parentSessionSummary()?.title ?? '',
@@ -1708,7 +1737,20 @@ export struct SessionDetailPage {
           .width('100%')
           .padding({ left: 12, right: 12, top: 4, bottom: 4 });
         }
-        if (!this.customSwarmDock && this.effectiveSwarm() !== undefined &&
+        if (this.customSwarmDock) {
+          Column() {
+            SwarmLiveDock({
+              store: this.store,
+              sessionId: this.sessionId,
+              palette: this.palette,
+              language: this.strings.language,
+              isDark: this.isDark,
+              onOpenSwarm: (): void => this.openSwarmPanel(),
+            });
+          }
+          .width('100%')
+          .padding({ left: 12, right: 12 });
+        } else if (this.effectiveSwarm() !== undefined &&
           this.effectiveSwarm()!.status === 'active') {
           Column() {
             SwarmLiveDockSlot({

@@ -224,10 +224,17 @@ export struct GlobalSearchPage {
 
   private settings(): Setting[] {
     const items: Setting[] = [
-      { page: 'appearance', title: this.strings.settingsAppearance }, { page: 'language', title: this.word('语言', 'Language') },
+      { page: 'appearance', title: this.strings.settingsAppearance },
+      { page: 'themeLibrary', title: this.word('主题库', 'Theme library') },
+      { page: 'appIcon', title: this.word('应用图标', 'App icon') },
+      { page: 'notifications', title: this.word('通知', 'Notifications') },
+      { page: 'language', title: this.word('语言', 'Language') },
       { page: 'security', title: this.strings.youSecurity },
-      { page: 'connection', title: this.word('连接', 'Connection') }, { page: 'storage', title: this.word('存储', 'Storage') },
-      { page: 'help', title: this.strings.helpTitle }, { page: 'about', title: this.strings.aboutTitle }
+      { page: 'connection', title: this.word('连接', 'Connection') },
+      { page: 'storage', title: this.word('存储', 'Storage') },
+      { page: 'report', title: this.word('报告问题', 'Report a problem') },
+      { page: 'help', title: this.strings.helpTitle },
+      { page: 'about', title: this.strings.aboutTitle },
     ];
     return items.filter(s => s.title.toLowerCase().includes(this.query.trim().toLowerCase()));
   }

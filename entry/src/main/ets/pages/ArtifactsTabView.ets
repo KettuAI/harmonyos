@@ -55,6 +55,7 @@ export struct ArtifactsTabView {
   @Prop dark: boolean = false;
   @Prop bottomSpace: number = 96;
   onDockScroll: (delta: number, atTop: boolean) => void = () => {};
+  onOpenArtifact?: (art: ArtifactSummary, initialSheet?: string) => void;
   onOpenSession: (sessionId: string) => void = () => {};
   private scroller: Scroller = new Scroller();
   @State private kind: string = 'all';
@@ -335,8 +336,6 @@ export struct ArtifactsTabView {
   }
 
   private open(a: ArtifactSummary, sheet: string = ''): void {
-    this.selected = a;
-    this.openingSheet = sheet;
     const times: Record<string, number> = {};
     const existingKeys = Object.keys(this.opened);
     for (let i = 0; i < existingKeys.length; i++) {
@@ -345,6 +344,12 @@ export struct ArtifactsTabView {
     times[this.artifactKey(a)] = Date.now();
     this.opened = times;
     this.openTimes = JSON.stringify(times);
+    if (this.onOpenArtifact !== undefined) {
+      this.onOpenArtifact(a, sheet.length > 0 ? sheet : undefined);
+      return;
+    }
+    this.selected = a;
+    this.openingSheet = sheet;
     this.viewing = true;
   }
 

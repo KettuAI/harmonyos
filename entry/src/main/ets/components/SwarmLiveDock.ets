@@ -165,6 +165,7 @@ export struct SwarmLiveDock {
       }
       .width('100%')
       .padding({ left: 13, right: 11, top: 9, bottom: 9 })
+      .margin({ top: 4, bottom: 4 })
       .borderRadius(16)
       .alignItems(VerticalAlign.Center)
       .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {

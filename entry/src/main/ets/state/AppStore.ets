@@ -159,6 +159,7 @@ import {
   PairedHost,
   PairingAnswerOutcome,
   PairingHostMeta,
+  PairingQueueNotificationSummary,
   PairingRequestQueue,
   ParentSubSessionStats,
   parseHomeProjectLayout,
@@ -942,6 +943,7 @@ export class AppStore {
   frontPairingRequest: PendingPairingCard | null = null;
   pendingPairingCount: number = 0;
   pairingRequestDismissed: boolean = false;
+  newlyPairedHostId: string = '';
   remoteAccessStatusByHost: Record<string, RemoteAccessStatusData> = {};
   remoteAccessSettingsByHost: Record<string, RemoteAccessSettingsData> = {};
   remoteAccessRevision: number = 0;
@@ -1031,6 +1033,47 @@ export class AppStore {
   private accountAttachInFlight: Set<string> = new Set();
   // Disk copy of host lists and recent threads, as Kettu for iOS DeviceCache. Null in tests.
   deviceCache: DeviceCache | null = null;
+  // Integration hooks registered by Index.ets (null in isolated unit tests).
+  onHostConnected: ((hostId: string) => void) | null = null;
+  onNotificationStateChanged: ((
+    items: NeedItem[],
+    pendingPairingCount: number,
+    pairingSummary: PairingQueueNotificationSummary | null,
+    foreground: boolean,
+    activeSessionId: string | null,
+  ) => void) | null = null;
+  private notifSyncTimer: number = -1;
+
+  dismissNewlyPairedSetup(): void {
+    this.newlyPairedHostId = '';
+  }
+
+  pairingNotificationSummary(): PairingQueueNotificationSummary | null {
+    return this.pairingQueue.summaryForNotification(Date.now());
+  }
+
+  syncNotificationsNow(): void {
+    clearTimeout(this.notifSyncTimer);
+    this.notifSyncTimer = -1;
+    const hook = this.onNotificationStateChanged;
+    if (hook === null) return;
+    hook(
+      this.globalNeedItems(),
+      this.pendingPairingCount,
+      this.pairingQueue.summaryForNotification(Date.now()),
+      this.foreground,
+      this.activeSessionId,
+    );
+  }
+
+  private scheduleNotificationSync(): void {
+    if (this.onNotificationStateChanged === null) return;
+    clearTimeout(this.notifSyncTimer);
+    this.notifSyncTimer = setTimeout((): void => {
+      this.notifSyncTimer = -1;
+      this.syncNotificationsNow();
+    }, 60);
+  }
 
   private usageHosts(): UsageHost[] {
     const selected = this.usageHostId ?? this.selectedHostId;
@@ -1513,10 +1556,12 @@ export class AppStore {
       void this.loadPendingAskForSession(s, readKey);
     }
     this.pendingAskNeedsDrain = remainingSkipped;
+    this.scheduleNotificationSync();
   }
 
   private setPendingAskState(fullSessionId: string, state: PendingSessionAskState): void {
     this.pendingAsksBySession = recordSet(this.pendingAsksBySession, fullSessionId, state);
+    this.scheduleNotificationSync();
   }
 
   private async loadPendingAskForSession(session: SessionSummary, readKey: string): Promise<void> {
@@ -5603,6 +5648,7 @@ export class AppStore {
       }
     }
     const active = this.activeSessionId;
+    this.scheduleNotificationSync();
     if (active === null) return;
     if (foreground) this.scheduleHeld(active);
     else if (this.draftTimers.has(active)) void this.persistDraft(active);
@@ -5634,6 +5680,8 @@ export class AppStore {
 
   closeConnections(): void {
     this.hostGeneration++;
+    clearTimeout(this.notifSyncTimer);
+    this.notifSyncTimer = -1;
     this.closeUsage();
     this.closePairingSheet();
     this.clearAllPairingRequests();
@@ -6042,6 +6090,7 @@ export class AppStore {
       void client.call(client.wire.unwatchSession(id.substring(hostId.length + 1))).catch(() => {});
       void client.call(client.wire.show([])).catch(() => {});
     }
+    this.scheduleNotificationSync();
   }
 
   async openSession(id: string): Promise<void> {
@@ -6058,6 +6107,7 @@ export class AppStore {
     if (this.activeSummary) this.restoreAttachments(id, this.activeSummary.hostId);
     this.countSessionOpen();
     this.scheduleHeld(id);
+    this.scheduleNotificationSync();
     if (this.signal(this.activeHost) === 'connected') await this.loadSession(id);
   }
 
@@ -6665,6 +6715,7 @@ export class AppStore {
         this.pruneExpiredPairingRequests();
       }, delay);
     }
+    this.scheduleNotificationSync();
   }
 
   /** Collapses the front approval sheet while keeping the pending request for banner reopen. */
@@ -6742,6 +6793,7 @@ export class AppStore {
       this.frontPairingRequest = null;
       this.pendingPairingCount = 0;
       this.pairingRequestDismissed = false;
+      this.scheduleNotificationSync();
     }
   }
 
@@ -6868,6 +6920,8 @@ export class AppStore {
       return;
     }
     if (hostGeneration !== this.hostGeneration) return;
+    const wasKnown = this.savedHosts.has(host.id);
+    const wasOnboarding = this.showsOnboarding;
     const existing = this.connections.get(host.id);
     this.connections.delete(host.id);
     existing?.disconnect();
@@ -6878,6 +6932,9 @@ export class AppStore {
     await this.reconnect(host.id);
     this.finishOnboarding();
     if (generation === this.pairingGeneration) this.closePairingSheet();
+    if (!wasKnown && !wasOnboarding) {
+      this.newlyPairedHostId = host.id;
+    }
     void this.refreshDevices();
   }
 
@@ -7360,6 +7417,7 @@ export class AppStore {
         this.showHost(host, signal, reason);
         if (signal === 'unreachable' || signal === 'offline') relayRegions.failed();
         if (this.activeSessionId?.startsWith(id + '/')) this.threadError = null;
+        this.scheduleNotificationSync();
       },
       onConnected: (host: PairedHost, resumed: boolean, deviceId: string): void => {
         if (this.connections.get(id) === link) this.connected(host, resumed, deviceId);
@@ -7471,6 +7529,8 @@ export class AppStore {
     if ((this.hostLoadWatchCounts.get(host.id) ?? 0) > 0 && this.connections.get(host.id)?.loadSupported === true) {
       void this.renewHostLoadLease(host.id);
     }
+    this.onHostConnected?.(host.id);
+    this.scheduleNotificationSync();
   }
 
   // The host's sessions as this device saved them while it was connected, shown until the live
@@ -7639,6 +7699,8 @@ export class AppStore {
       const host = await link.pair(resolvedLink);
       if (this.pendingPair !== link) { return false; }
       this.pendingPair = null;
+      const wasKnown = this.savedHosts.has(host.id);
+      const wasOnboarding = this.showsOnboarding;
       const existing = this.connections.get(host.id);
       this.connections.delete(host.id);
       existing?.disconnect();
@@ -7650,6 +7712,9 @@ export class AppStore {
       await this.reconnect(host.id);
       this.finishOnboarding();
       this.closePairingSheet();
+      if (!wasKnown && !wasOnboarding) {
+        this.newlyPairedHostId = host.id;
+      }
       return true;
     } catch {
       if (this.pendingPair === link) {

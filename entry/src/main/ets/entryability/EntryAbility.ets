@@ -23,6 +23,7 @@ import { initializeOwnRelayDiscovery } from '../state/OwnRelayDiscoveryStore';
 import { NOTIFICATION_INLINE_REPLY_KEY, notificationController } from '../state/NotificationController';
 import { securityLock } from '../state/SecurityLockStore';
 import { relayRegions } from '../state/RelayRegionStore';
+import { themeStore } from '../state/ThemeStore';
 import { setSystemFontScale } from '../theme/Typography';
 
 export const PENDING_PAIRING_LINK_KEY = 'kettu_pending_pairing_link';
@@ -69,6 +70,7 @@ export default class EntryAbility extends UIAbility {
     initializeDeviceCache(this.context.cacheDir);
     initializeDrafts(this.context);
     initializeAppearancePrefs(this.context);
+    themeStore.initialize();
     initializeOwnRelayDiscovery(this.context);
     securityLock.initialize(this.context);
     notificationController.initialize(this.context);

@@ -891,6 +891,7 @@ export struct SessionWorkbenchSheet {
   @Prop projectPath: string = '';
   @Prop sessionTitle: string = '';
   @Prop turnsCount: number = 0;
+  @Prop @Watch('onInitialTargetChanged') initialTarget: WorkbenchPanelTarget | null = null;
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
   @Prop isDark: boolean = false;
@@ -903,6 +904,14 @@ export struct SessionWorkbenchSheet {
   onOpenMarketplace?: () => void;
 
   @State private activeTarget: WorkbenchPanelTarget | null = null;
+
+  aboutToAppear(): void {
+    this.activeTarget = this.initialTarget;
+  }
+
+  onInitialTargetChanged(): void {
+    this.activeTarget = this.initialTarget;
+  }
 
   private copy(): WorkbenchSwarmCopy {
     return workbenchSwarmCopy(this.strings.language);
