@@ -7,7 +7,9 @@ import {
   botGrantLevelsUpTo,
   botTargetAccessRequestedLevel,
   decisionEntryOf,
+  describeFileAccessPath,
   extractPlanSteps,
+  inferFileAccessHomeDir,
   isDestructivePermission,
   isNewMarketListing,
   isNewMarketVersion,
@@ -34,6 +36,7 @@ import type {
   DecisionAnswerKind,
   DecisionEntry,
   DeviceAccessEntry,
+  FileAccessEntry,
   HostRequestEntry,
   MarketPublishEntry,
   MarketPublishVisibility,
@@ -55,6 +58,7 @@ import type {
   SshLeaseDurationMinutes,
   SshRolloutDecision,
   SurfaceAccessEntry,
+  SurfaceAccessUploadFile,
   WorkflowSuggestionItem,
 } from '@kettu/kit';
 import { common } from '@kit.AbilityKit';
@@ -63,7 +67,7 @@ import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
 import { botV2Strings, grantLevelTitle } from '../theme/BotV2Strings';
-import { requestStrings } from '../theme/RequestStrings';
+import { formatRequestBytes, requestStrings } from '../theme/RequestStrings';
 import { routineChangeActionHeading } from '../theme/RoutineStrings';
 import { sshExecHeading, sshSessionStrings } from '../theme/SshSessionStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
@@ -185,7 +189,12 @@ export struct RequestDock {
       case 'plan': return 'plan';
       case 'mcp_ask': return 'mcp';
       case 'settings': return 'settings';
-      case 'surface': return req.entry?.surfaceAccess?.surface === 'terminal' ? 'terminal' : 'browser';
+      case 'surface': {
+        const se = req.entry?.surfaceAccess;
+        if (se?.browserUpload !== undefined) return 'upload';
+        return se?.surface === 'terminal' ? 'terminal' : 'browser';
+      }
+      case 'file_access': return 'shield';
       case 'device': return 'phone';
       case 'project_mcp': return req.entry?.projectMcp !== undefined && projectMcpIsWhole(req.entry.projectMcp) ? 'folder' : 'mcp';
       case 'mcp_change': return 'mcp';
@@ -254,10 +263,35 @@ export struct RequestDock {
       case 'surface': {
         const e: SurfaceAccessEntry | undefined = req.entry?.surfaceAccess;
         if (e === undefined) return '';
+        if (e.browserUpload !== undefined) {
+          const m = e.browserUpload.url.match(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/([^/?#]+)/);
+          const host = m !== null ? m[1] : (e.browserUpload.url || e.targetName);
+          return s.browserUploadTitle.replace('{count}', String(e.browserUpload.files.length)).replace('{host}', host);
+        }
+        if (e.browserTarget === true) {
+          return s.browserTargetTitle.replace('{name}', e.targetName);
+        }
         if (e.surface === 'terminal' && e.rename !== undefined && e.rename.length > 0) {
-          return s.surfaceRenameTitle.replace('{name}', e.targetName).replace('{rename}', e.rename);
+          return s.surfaceRenameTitle.replace('{old}', e.targetName).replace('{name}', e.rename);
         }
         return (e.surface === 'terminal' ? s.useTerminalTitle : s.useTabTitle).replace('{name}', e.targetName);
+      }
+      case 'file_access': {
+        const e: FileAccessEntry | undefined = req.entry?.fileAccess;
+        if (e === undefined) return s.fileAccessToolTitle;
+        const agent = this.agentName.length > 0 ? this.agentName : 'Agent';
+        if (e.access === 'write') {
+          if (e.hasDirectory === true) return s.fileAccessTitleEditFolder.replace('{agent}', agent);
+          if (e.paths.length > 1) {
+            return s.fileAccessTitleEditFiles.replace('{agent}', agent).replace('{count}', String(e.paths.length));
+          }
+          return s.fileAccessTitleEditFile.replace('{agent}', agent);
+        }
+        if (e.hasDirectory === true) return s.fileAccessTitleReadFolder.replace('{agent}', agent);
+        if (e.paths.length > 1) {
+          return s.fileAccessTitleReadFiles.replace('{agent}', agent).replace('{count}', String(e.paths.length));
+        }
+        return s.fileAccessTitleReadFile.replace('{agent}', agent);
       }
       case 'device': {
         const e: DeviceAccessEntry | undefined = req.entry?.deviceAccess;
@@ -365,9 +399,9 @@ export struct RequestDock {
       case 'publish': {
         const e: MarketPublishEntry | undefined = req.entry?.marketPublish;
         if (e === undefined) return '';
-        return e.action === 'unlist'
-          ? s.unlistTitle.replace('{name}', e.item.name)
-          : s.publishNewTitle.replace('{name}', e.item.name);
+        if (e.action === 'unlist') return s.unlistTitle.replace('{name}', e.item.name);
+        if (e.action === 'delete') return s.publishDeleteTitle.replace('{name}', e.item.name);
+        return s.publishNewTitle.replace('{name}', e.item.name);
       }
       case 'report': {
         const e: ProblemReportEntry | undefined = req.entry?.problemReport;
@@ -496,10 +530,16 @@ export struct RequestDock {
       case 'settings': return [main('change', s.settingsChangeAction), decline('keep', s.settingsKeepAction)];
       case 'surface': {
         const se = req.entry?.surfaceAccess;
+        if (se?.browserUpload !== undefined) {
+          return [main('allow', s.browserUploadAllow), decline('deny', s.dontAllow)];
+        }
         if (se !== undefined && se.surface === 'terminal' && se.rename !== undefined && se.rename.length > 0) {
           return [main('allow', s.surfaceRenameAction), decline('deny', s.surfaceKeepNameAction)];
         }
         return [main('allow', s.allowForSession), decline('deny', s.dontAllow)];
+      }
+      case 'file_access': {
+        return [{ id: 'decline', label: s.notNow, icon: 'close', role: 'decline', tint: this.palette.ink3 }];
       }
       case 'device': return [main('session', s.allowForSession), decline('deny', s.dontAllow), more('always', s.alwaysAllow)];
       case 'project_mcp': return [main('use', s.useAction), decline('skip', s.dontUseAction), more('all', s.useAllAction)];
@@ -617,6 +657,9 @@ export struct RequestDock {
           break;
         case 'surface':
           await this.store.answerSurfaceAccess(this.sessionId, req.entryId, actionId === 'allow' ? 'allow' : 'deny');
+          break;
+        case 'file_access':
+          await this.store.declineFileAccess(this.sessionId, req.entryId);
           break;
         case 'device':
           await this.store.answerDeviceAccess(
@@ -1217,14 +1260,18 @@ export struct RequestDock {
 
             Button(this.current()!.entry!.marketPublish!.action === 'unlist'
               ? requestStrings(this.lang).unlistAction
-              : requestStrings(this.lang).publishAction)
+              : (this.current()!.entry!.marketPublish!.action === 'delete'
+                ? requestStrings(this.lang).publishDeleteAction
+                : requestStrings(this.lang).publishAction))
               .width('100%')
               .height(44)
               .fontSize(scaledFont(14.5, this.textSizeIndex))
               .fontWeight(FontWeight.Medium)
-              .fontColor(this.current()!.entry!.marketPublish!.action === 'unlist'
+              .fontColor(this.current()!.entry!.marketPublish!.action === 'unlist' ||
+                this.current()!.entry!.marketPublish!.action === 'delete'
                 ? this.palette.dangerStrong : this.palette.primaryInk)
-              .backgroundColor(this.current()!.entry!.marketPublish!.action === 'unlist'
+              .backgroundColor(this.current()!.entry!.marketPublish!.action === 'unlist' ||
+                this.current()!.entry!.marketPublish!.action === 'delete'
                 ? this.palette.dangerTint : this.palette.primaryBg)
               .borderRadius(13)
               .enabled(this.online && !this.busy)
@@ -1335,7 +1382,78 @@ export struct RequestDock {
             },
           });
         } else {
-          if (this.current()!.kind === 'mcp_change' && this.current()!.entry?.mcpChange !== undefined) {
+          if (this.current()!.kind === 'file_access' && this.current()!.entry?.fileAccess !== undefined) {
+            Column({ space: 6 }) {
+              if (this.current()!.entry!.fileAccess!.paths.length > 0) {
+                ForEach(this.current()!.entry!.fileAccess!.paths.slice(0, 3), (p: string, idx: number) => {
+                  Row({ space: 6 }) {
+                    KettuIcon({
+                      icon: this.current()!.entry!.fileAccess!.hasDirectory === true ? 'folder' : 'file',
+                      iconSize: 13,
+                      tint: this.palette.ink3,
+                    });
+                    Text(describeFileAccessPath(
+                      p,
+                      inferFileAccessHomeDir(this.current()!.entry!.fileAccess!.paths),
+                      this.current()!.entry!.fileAccess!.hasDirectory,
+                    ).name)
+                      .fontSize(scaledFont(12.5, this.textSizeIndex))
+                      .fontFamily(MONO_FONT_FAMILY)
+                      .fontColor(this.palette.ink)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .layoutWeight(1);
+                  }
+                  .width('100%')
+                  .alignItems(VerticalAlign.Center);
+                }, (_p: string, idx: number): string => `fa-dock-${idx}`);
+              }
+              Row({ space: 6 }) {
+                KettuIcon({ icon: 'computer', iconSize: 13, tint: this.palette.control });
+                Text(requestStrings(this.lang).fileAccessAway
+                  .replace('{host}', this.hostName.length > 0 ? this.hostName : requestStrings(this.lang).fileAccessThisMac))
+                  .fontSize(scaledFont(12.5, this.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.control)
+                  .layoutWeight(1);
+              }
+              .width('100%')
+              .padding({ left: 9, right: 9, top: 7, bottom: 7 })
+              .borderRadius(10)
+              .backgroundColor(this.palette.controlTint)
+              .alignItems(VerticalAlign.Center);
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Start);
+          } else if (this.current()!.kind === 'surface' &&
+            this.current()!.entry?.surfaceAccess?.browserUpload !== undefined &&
+            this.current()!.entry!.surfaceAccess!.browserUpload!.files.length > 0) {
+            Column({ space: 4 }) {
+              ForEach(this.current()!.entry!.surfaceAccess!.browserUpload!.files.slice(0, 3), (f: SurfaceAccessUploadFile, idx: number) => {
+                Row({ space: 6 }) {
+                  KettuIcon({ icon: 'file', iconSize: 13, tint: this.palette.ink3 });
+                  Text(f.name)
+                    .fontSize(scaledFont(12.5, this.textSizeIndex))
+                    .fontFamily(MONO_FONT_FAMILY)
+                    .fontColor(this.palette.ink)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .layoutWeight(1);
+                  if (f.size !== undefined && f.size >= 0) {
+                    Text(formatRequestBytes(f.size))
+                      .fontSize(scaledFont(11.5, this.textSizeIndex))
+                      .fontColor(this.palette.ink3);
+                  }
+                }
+                .width('100%')
+                .alignItems(VerticalAlign.Center);
+              }, (_f: SurfaceAccessUploadFile, idx: number): string => `bu-dock-${idx}`);
+            }
+            .width('100%')
+            .padding(8)
+            .borderRadius(10)
+            .backgroundColor(this.palette.subtle);
+          } else if (this.current()!.kind === 'mcp_change' && this.current()!.entry?.mcpChange !== undefined) {
             McpChangeDock({
               entry: this.current()!.entry!.mcpChange!,
               palette: this.palette,

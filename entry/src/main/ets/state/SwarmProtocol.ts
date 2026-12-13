@@ -379,11 +379,18 @@ export function extractSwarmFromHostEvent(
     if (!Array.isArray(o.patches)) return null;
     for (let i = o.patches.length - 1; i >= 0; i--) {
       const patch = obj(o.patches[i]);
-      if (patch === undefined || patch.op !== 'session') continue;
-      const sess = obj(patch.session);
-      if (sess === undefined || sess.swarm === undefined || sess.swarm === null) continue;
-      const decoded = parseSwarmSnapshot(sess.swarm);
-      if (decoded !== null) return decoded;
+      if (patch === undefined) continue;
+      if (patch.op === 'session.update') {
+        const changes = obj(patch.changes);
+        if (changes === undefined || changes.swarm === undefined || changes.swarm === null) continue;
+        const decoded = parseSwarmSnapshot(changes.swarm);
+        if (decoded !== null) return decoded;
+      } else if (patch.op === 'session') {
+        const sess = obj(patch.session);
+        if (sess === undefined || sess.swarm === undefined || sess.swarm === null) continue;
+        const decoded = parseSwarmSnapshot(sess.swarm);
+        if (decoded !== null) return decoded;
+      }
     }
     return null;
   }

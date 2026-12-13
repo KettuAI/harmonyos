@@ -1644,7 +1644,7 @@ const EN_BOT_V2: BotV2Strings = {
   todayAndWorkingSummary: '{today} today · {working} working',
   pausedCallsTurnedAway: '{n} calls turned away',
   pausedActiveJobsNote: '{n} active jobs are still finishing.',
-  channelPluginMarketplaceHint: 'Install chat channel plugins from Marketplace on this computer.',
+  channelPluginMarketplaceHint: 'Install chat channel plugins from Marketplace.',
 };
 
 const ZH_BOT_V2: BotV2Strings = {
@@ -2429,7 +2429,7 @@ const ZH_BOT_V2: BotV2Strings = {
   todayAndWorkingSummary: '今天 {today} 项 · 进行中 {working} 项',
   pausedCallsTurnedAway: '已拦截 {n} 次外部调用',
   pausedActiveJobsNote: '仍有 {n} 个进行中的任务正在收尾。',
-  channelPluginMarketplaceHint: '可在该电脑的插件市场安装聊天渠道插件。',
+  channelPluginMarketplaceHint: '可在 Kettu 插件市场安装聊天渠道插件。',
 };
 
 export function botV2Strings(lang: AppLanguage): BotV2Strings {

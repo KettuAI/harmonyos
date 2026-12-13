@@ -143,6 +143,7 @@ export struct BotSettingsPage {
   onOpenChat: (hostId: string, botId: string, chatId: string) => void = () => {};
   onOpenSession: (fullSessionId: string) => void = () => {};
   onOpenRoutine: (hostId: string, routineId: string) => void = () => {};
+  onOpenMarketplace?: (hostId: string) => void;
 
   @State activeSection: BotSettingsSectionKey = 'role';
   // Identity & ROLE.md editor states
@@ -1781,13 +1782,31 @@ export struct BotSettingsPage {
           .width('100%');
 
         if (this.hostChannels().length === 0) {
-          Column({ space: 3 }) {
+          Column({ space: 7 }) {
             Text(botV2Strings(this.lang()).noChannelsInstalled)
               .fontSize(scaledFont(13, this.store.textSizeIndex))
               .fontColor(this.palette.ink2);
             Text(botV2Strings(this.lang()).channelPluginMarketplaceHint)
               .fontSize(scaledFont(12, this.store.textSizeIndex))
               .fontColor(this.palette.ink3);
+            if (this.onOpenMarketplace !== undefined) {
+              Row({ space: 5 }) {
+                KettuIcon({ icon: 'marketplace', iconSize: 13.5, tint: this.palette.control });
+                Text(botStrings(this.lang()).openMarketplacePlugins)
+                  .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.control);
+                KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.control });
+              }
+              .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+              .borderRadius(9)
+              .backgroundColor(this.palette.controlTint)
+              .onClick((): void => {
+                if (this.onOpenMarketplace !== undefined) {
+                  this.onOpenMarketplace(this.hostId);
+                }
+              });
+            }
           }
           .width('100%')
           .alignItems(HorizontalAlign.Start)

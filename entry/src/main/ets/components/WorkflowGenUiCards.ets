@@ -1,8 +1,10 @@
 // Workflow Suggestion cards and Inline GenUI cards (Tier-1 declarative spec & Tier-2 HTML Web),
 // ported from Kettu for iOS SuggestionCard.swift, WorkflowCards.swift & GenUiCardView.swift.
 
+import { pasteboard } from '@kit.BasicServicesKit';
 import { isWorkflowSuggestionWaiting, parseGenUiStateJson, parseMarkdown } from '@kettu/kit';
 import type {
+  GenUiChartPoint,
   GenUiEntry,
   GenUiFooterAction,
   GenUiKvItem,
@@ -27,6 +29,7 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 import { MarkdownText } from './MarkdownText';
+import { showAppToast } from './ToastOverlay';
 import {
   RequestAgentHeading,
   RequestChoiceMark,
@@ -266,7 +269,175 @@ export struct WorkflowSuggestionCard {
 
 // MARK: Inline GenUI Card (Tier-1 Spec + Tier-2 Sandboxed HTML Web)
 
-const GENUI_CSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
+const GENUI_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
+
+const GENUI_CHART_COLORS: string[] = [
+  '#D97706', '#2563EB', '#16A34A', '#9333EA', '#E11D48', '#0891B2', '#CA8A04', '#4F46E5',
+];
+
+interface GenUiBridgeMessage {
+  type?: string;
+  state?: Record<string, GenUiStateScalar>;
+  action?: string;
+  label?: string;
+  summary?: string;
+  height?: number;
+}
+
+function interpolateGenUiTemplate(template: string | undefined, state: GenUiStateMap): string | undefined {
+  if (template === undefined || template.length === 0) return undefined;
+  return template.replace(/\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}/g, (_m: string, key: string): string => {
+    const val: GenUiStateScalar | undefined = state[key];
+    if (val === undefined || val === null) return '';
+    if (Array.isArray(val)) return val.join(', ');
+    return String(val);
+  });
+}
+
+function parseIsoDate(raw: string | undefined): Date | undefined {
+  if (raw === undefined || raw.length === 0) return undefined;
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw.trim());
+  if (m === null) return undefined;
+  const year = Number(m[1]);
+  const month = Number(m[2]) - 1;
+  const day = Number(m[3]);
+  const d = new Date(year, month, day);
+  return Number.isNaN(d.getTime()) ? undefined : d;
+}
+
+function formatIsoDate(d: Date): string {
+  const y = d.getFullYear();
+  const m = d.getMonth() + 1;
+  const day = d.getDate();
+  return `${y}-${m < 10 ? '0' : ''}${m}-${day < 10 ? '0' : ''}${day}`;
+}
+
+function buildGenUiHtmlDocument(
+  rawHtml: string,
+  stateJson: string,
+  readOnly: boolean,
+  palette: ThemePalette,
+  isDark: boolean,
+): string {
+  const safeStateJson = stateJson.replace(/</g, '\\u003c');
+  const themeName = isDark ? 'dark' : 'light';
+  const styleBlock = `<style>:root{color-scheme:${themeName};--kettu-bg:${palette.card};--kettu-fg:${palette.ink};--kettu-muted:${palette.ink3};--kettu-subtle:${palette.subtle};--kettu-border:${palette.line};--kettu-accent:${palette.control};--kettu-danger:${palette.danger};}body{margin:0;padding:8px;background:var(--kettu-bg);color:var(--kettu-fg);font-family:-apple-system,BlinkMacSystemFont,sans-serif;}</style>`;
+  const bridgeScript = `<script>(function(){
+var state={};try{state=JSON.parse(${JSON.stringify(safeStateJson)})||{};}catch(e){state={};}
+var readOnly=${readOnly ? 'true' : 'false'};
+var theme=${JSON.stringify(themeName)};
+var port=null;
+var queue=[];
+var stateListeners=[];
+var themeListeners=[];
+function send(msg){
+  var raw=JSON.stringify(msg);
+  if(port){try{port.postMessage(raw);}catch(e){}}else{queue.push(raw);}
+}
+function flush(){
+  if(!port||queue.length===0)return;
+  var items=queue.slice();queue=[];
+  for(var i=0;i<items.length;i++){try{port.postMessage(items[i]);}catch(e){}}
+}
+function measure(){
+  try{
+    var h=Math.max(document.body?document.body.scrollHeight:0,document.documentElement?document.documentElement.scrollHeight:0);
+    if(h>0)send({type:'resize',height:Math.ceil(h)});
+  }catch(e){}
+}
+window.addEventListener('message',function(ev){
+  if(ev.data==='__kettu_genui_port__'&&ev.ports&&ev.ports[0]){
+    port=ev.ports[0];
+    port.onmessage=function(pe){
+      try{
+        var msg=typeof pe.data==='string'?JSON.parse(pe.data):pe.data;
+        if(msg&&msg.type==='state'&&msg.state&&typeof msg.state==='object'){
+          state=msg.state;
+          api.state=state;
+          for(var i=0;i<stateListeners.length;i++){try{stateListeners[i](state);}catch(e){}}
+        }else if(msg&&msg.type==='theme'&&typeof msg.theme==='string'){
+          theme=msg.theme;
+          api.theme=theme;
+          for(var j=0;j<themeListeners.length;j++){try{themeListeners[j](theme);}catch(e){}}
+        }
+      }catch(e){}
+    };
+    flush();
+    measure();
+    return;
+  }
+  if(ev.data&&typeof ev.data==='object'&&ev.data.channel==='kettu-genui'){
+    send(ev.data);
+  }
+});
+var origPost=window.postMessage.bind(window);
+var api={
+  theme:theme,
+  readOnly:readOnly,
+  state:state,
+  getState:function(){return state;},
+  setState:function(patch){
+    if(readOnly||!patch||typeof patch!=='object')return;
+    state=Object.assign({},state,patch);
+    api.state=state;
+    send({type:'saveState',state:state});
+    for(var i=0;i<stateListeners.length;i++){try{stateListeners[i](state);}catch(e){}}
+  },
+  submit:function(action,label,summary){
+    if(readOnly)return;
+    send({type:'submit',action:typeof action==='string'&&action?action:'submit',state:state,label:label,summary:summary});
+  },
+  dismiss:function(){
+    if(readOnly)return;
+    send({type:'dismiss'});
+  },
+  resize:function(h){
+    if(typeof h==='number'&&isFinite(h)&&h>0)send({type:'resize',height:Math.ceil(h)});
+  },
+  onStateChange:function(fn){
+    if(typeof fn==='function')stateListeners.push(fn);
+    return function(){stateListeners=stateListeners.filter(function(f){return f!==fn;});};
+  },
+  onThemeChange:function(fn){
+    if(typeof fn==='function')themeListeners.push(fn);
+    return function(){themeListeners=themeListeners.filter(function(f){return f!==fn;});};
+  }
+};
+window.kettuGenUi=api;
+window.kettu=api;
+if(window.parent===window){
+  window.postMessage=function(data,targetOrigin,transfer){
+    if(data&&typeof data==='object'&&data.channel==='kettu-genui'){send(data);return;}
+    return origPost(data,targetOrigin,transfer);
+  };
+}
+if(typeof ResizeObserver!=='undefined'){
+  window.addEventListener('DOMContentLoaded',function(){
+    measure();
+    try{new ResizeObserver(measure).observe(document.documentElement);}catch(e){}
+  });
+}else{
+  window.addEventListener('load',measure);
+}
+})();</script>`;
+  const inject = styleBlock + bridgeScript;
+  if (/<head[\s>]/i.test(rawHtml)) {
+    return rawHtml.replace(/<head([^>]*)>/i, `<head$1>${inject}`);
+  }
+  if (/<html[\s>]/i.test(rawHtml)) {
+    return rawHtml.replace(/<html([^>]*)>/i, `<html$1><head>${inject}</head>`);
+  }
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${inject}</head><body>${rawHtml}</body></html>`;
+}
+
+function chunkGenUiChildren(children: GenUiNode[], cols: number): GenUiNode[][] {
+  const safeCols = Math.max(1, Math.min(4, cols));
+  const rows: GenUiNode[][] = [];
+  for (let i = 0; i < children.length; i += safeCols) {
+    rows.push(children.slice(i, i + safeCols));
+  }
+  return rows;
+}
 
 @Component
 export struct GenUiCard {
@@ -280,8 +451,10 @@ export struct GenUiCard {
   @State activeTabByNode: Record<string, number> = {};
   @State busy: boolean = false;
   @State promotedId: string = '';
+  @State htmlDynamicHeight: number = 0;
   private saveTimer: number = -1;
   private webController: webview.WebviewController = new webview.WebviewController();
+  private hostPort: webview.WebMessagePort | null = null;
   onSaveState: (entryId: string, state: GenUiStateMap) => Promise<void> = async () => {};
   onSubmitAction: (entryId: string, action: string, state: GenUiStateMap, label?: string, summary?: string) => Promise<void> = async () => {};
   onDismiss: (entryId: string) => Promise<void> = async () => {};
@@ -294,6 +467,10 @@ export struct GenUiCard {
 
   aboutToDisappear(): void {
     clearTimeout(this.saveTimer);
+    if (this.hostPort !== null) {
+      try { this.hostPort.close(); } catch { /* ignore */ }
+      this.hostPort = null;
+    }
   }
 
   syncFromEntry(): void {
@@ -303,6 +480,166 @@ export struct GenUiCard {
     if (this.entry.artifactId !== undefined && this.entry.artifactId.length > 0) {
       this.promotedId = this.entry.artifactId;
     }
+  }
+
+  private attachGenUiPort(): void {
+    try {
+      if (this.hostPort !== null) {
+        try { this.hostPort.close(); } catch { /* ignore */ }
+      }
+      const ports = this.webController.createWebMessagePorts();
+      this.hostPort = ports[0];
+      ports[0].onMessageEvent((msg: webview.WebMessage): void => {
+        if (typeof msg === 'string') {
+          this.handleBridgeMessage(msg);
+        }
+      });
+      this.webController.postMessage('__kettu_genui_port__', [ports[1]], '*');
+    } catch {
+      // Non-fatal if ArkWeb message port is unavailable.
+    }
+  }
+
+  private handleBridgeMessage(rawJson: string): void {
+    let parsed: GenUiBridgeMessage = {};
+    try {
+      parsed = JSON.parse(rawJson) as GenUiBridgeMessage;
+    } catch {
+      return;
+    }
+    if (parsed.type === 'resize' && typeof parsed.height === 'number' && Number.isFinite(parsed.height)) {
+      const clamped = Math.max(160, Math.min(600, Math.ceil(parsed.height)));
+      if (clamped !== this.htmlDynamicHeight) {
+        this.htmlDynamicHeight = clamped;
+      }
+      return;
+    }
+    if (parsed.type === 'saveState' && parsed.state !== undefined && typeof parsed.state === 'object') {
+      this.stateJson = JSON.stringify(parsed.state);
+      clearTimeout(this.saveTimer);
+      if (this.online && !this.isSettled()) {
+        this.saveTimer = setTimeout((): void => {
+          void this.onSaveState(this.entry.id, parseGenUiStateJson(this.stateJson));
+        }, 300);
+      }
+      return;
+    }
+    if (parsed.type === 'submit') {
+      if (parsed.state !== undefined && typeof parsed.state === 'object') {
+        this.stateJson = JSON.stringify(parsed.state);
+      }
+      const act = typeof parsed.action === 'string' && parsed.action.length > 0 ? parsed.action : 'submit';
+      void this.triggerSubmit(act, parsed.label, parsed.summary);
+      return;
+    }
+    if (parsed.type === 'dismiss') {
+      void this.triggerDismiss();
+    }
+  }
+
+  private preparedHtml(): string {
+    return buildGenUiHtmlDocument(
+      this.entry.html ?? '',
+      this.stateJson,
+      !this.online || this.isSettled(),
+      this.palette,
+      this.isDark,
+    );
+  }
+
+  private gapPx(node: GenUiNode): number {
+    if (node.gap !== undefined) return node.gap;
+    if (node.gapSize === 'sm') return 6;
+    if (node.gapSize === 'lg') return 14;
+    if (node.gapSize === 'md') return 10;
+    return 8;
+  }
+
+  private badgeFg(tone?: string): string {
+    if (tone === 'danger') return this.palette.dangerStrong;
+    if (tone === 'success' || tone === 'ok') return this.palette.success;
+    if (tone === 'warning' || tone === 'warn') return this.palette.warning;
+    if (tone === 'fox' || tone === 'accent' || tone === 'info') return this.palette.control;
+    return this.palette.ink2;
+  }
+
+  private badgeBg(tone?: string): string {
+    if (tone === 'danger') return this.palette.dangerTint;
+    if (tone === 'success' || tone === 'ok') return this.palette.successTint;
+    if (tone === 'warning' || tone === 'warn') return this.palette.warningTint;
+    if (tone === 'fox' || tone === 'accent' || tone === 'info') return this.palette.controlTint;
+    return this.palette.subtle;
+  }
+
+  private copyGenUiText(text: string): void {
+    try {
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
+      void pasteboard.getSystemPasteboard().setData(data);
+      showAppToast(requestStrings(this.lang).copied, '', undefined, 'check', 1.6);
+    } catch { /* ignore */ }
+  }
+
+  private handleGenUiAction(
+    actionId: string,
+    label?: string,
+    summary?: string,
+    summaryTemplate?: string,
+    behavior?: string,
+    copyText?: string,
+  ): void {
+    if (behavior === 'reset') {
+      this.resetState();
+      return;
+    }
+    if (behavior === 'copy') {
+      const txt = interpolateGenUiTemplate(copyText, this.stateMap()) ?? copyText ?? '';
+      if (txt.length > 0) this.copyGenUiText(txt);
+      return;
+    }
+    const resolvedSummary = summary ?? interpolateGenUiTemplate(summaryTemplate, this.stateMap());
+    void this.triggerSubmit(actionId, label, resolvedSummary);
+  }
+
+  private openDatePickerFor(node: GenUiNode): void {
+    if (!this.online || this.isSettled() || node.disabled === true || node.bind === undefined) return;
+    const bindKey = node.bind;
+    const selected = parseIsoDate(this.readString(bindKey)) ?? new Date();
+    const start = parseIsoDate(node.minDate) ?? new Date(1970, 0, 1);
+    const end = parseIsoDate(node.maxDate) ?? new Date(2100, 11, 31);
+    DatePickerDialog.show({
+      start,
+      end,
+      selected,
+      onDateAccept: (value: Date): void => {
+        this.writeKey(bindKey, formatIsoDate(value));
+      },
+    });
+  }
+
+  private chartMax(points: GenUiChartPoint[]): number {
+    let maxVal = 0;
+    for (let i = 0; i < points.length; i++) {
+      const v = Math.abs(points[i].value);
+      if (v > maxVal) maxVal = v;
+    }
+    return maxVal > 0 ? maxVal : 1;
+  }
+
+  private chartTotal(points: GenUiChartPoint[]): number {
+    let sum = 0;
+    for (let i = 0; i < points.length; i++) {
+      if (points[i].value > 0) sum += points[i].value;
+    }
+    return sum > 0 ? sum : 1;
+  }
+
+  private chartColor(pt: GenUiChartPoint, idx: number): string {
+    if (pt.color !== undefined && pt.color.length > 0) return pt.color;
+    if (pt.tone === 'ok' || pt.tone === 'success') return this.palette.ok;
+    if (pt.tone === 'warn' || pt.tone === 'warning') return this.palette.warning;
+    if (pt.tone === 'danger') return this.palette.danger;
+    if (pt.tone === 'fox' || pt.tone === 'accent') return this.palette.control;
+    return GENUI_CHART_COLORS[idx % GENUI_CHART_COLORS.length];
   }
 
   private stateMap(): GenUiStateMap {
@@ -351,7 +688,8 @@ export struct GenUiCard {
   }
 
   private isSettled(): boolean {
-    return this.entry.status === 'submitted' || this.entry.status === 'dismissed' || this.entry.status === 'expired';
+    return this.entry.status === 'submitted' || this.entry.status === 'dismissed' ||
+      this.entry.status === 'expired' || this.entry.status === 'error';
   }
 
   private async triggerSubmit(action: string, label?: string, summary?: string): Promise<void> {
@@ -392,19 +730,34 @@ export struct GenUiCard {
     const s = requestStrings(this.lang);
     if (this.entry.status === 'dismissed') return `${this.entry.title} · ${s.genUiDismissed}`;
     if (this.entry.status === 'expired') return `${this.entry.title} · ${s.genUiExpired}`;
+    if (this.entry.status === 'error') {
+      return this.entry.error !== undefined && this.entry.error.length > 0
+        ? `${this.entry.title} · ${this.entry.error}`
+        : `${this.entry.title} · ${s.genUiError}`;
+    }
     const summary = this.entry.submission?.summary ?? this.entry.submission?.label ?? '';
     return summary.length > 0 ? `${this.entry.title} · ${summary}` : `${this.entry.title} · ${s.genUiSubmitted}`;
   }
 
   private htmlHeight(): number {
-    const raw = this.entry.height ?? 300;
-    return Math.max(160, Math.min(540, raw));
+    const raw = this.htmlDynamicHeight > 0 ? this.htmlDynamicHeight : (this.entry.height ?? 300);
+    return Math.max(160, Math.min(600, raw));
   }
 
   @Builder
   private SpecNode(node: GenUiNode, pathKey: string) {
-    if (node.type === 'stack' || node.type === 'vstack' || node.type === 'column' || node.type === 'section') {
-      Column({ space: node.gap ?? 8 }) {
+    if (node.type === 'stack' && node.direction === 'horizontal') {
+      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
+        ForEach(node.children ?? [], (child: GenUiNode, idx: number) => {
+          Column() {
+            this.SpecNode(child, `${pathKey}.h${idx}`);
+          }
+          .margin({ right: this.gapPx(node), bottom: 6 });
+        }, (_c: GenUiNode, idx: number): string => `${pathKey}.h${idx}`);
+      }
+      .width('100%');
+    } else if (node.type === 'stack' || node.type === 'vstack' || node.type === 'column' || node.type === 'section') {
+      Column({ space: this.gapPx(node) }) {
         if (node.title !== undefined && node.title.length > 0) {
           Text(node.title)
             .fontSize(scaledFont(14, this.textSizeIndex))
@@ -418,13 +771,31 @@ export struct GenUiCard {
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start);
+    } else if (node.type === 'grid') {
+      Column({ space: this.gapPx(node) }) {
+        ForEach(chunkGenUiChildren(node.children ?? [], node.columns ?? 2), (rowNodes: GenUiNode[], rIdx: number) => {
+          Row({ space: this.gapPx(node) }) {
+            ForEach(rowNodes, (child: GenUiNode, cIdx: number) => {
+              Column() {
+                this.SpecNode(child, `${pathKey}.g${rIdx}_${cIdx}`);
+              }
+              .layoutWeight(1)
+              .alignItems(HorizontalAlign.Start);
+            }, (_c: GenUiNode, cIdx: number): string => `${pathKey}.g${rIdx}_${cIdx}`);
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Top);
+        }, (_r: GenUiNode[], rIdx: number): string => `${pathKey}.gr${rIdx}`);
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start);
     } else if (node.type === 'row' || node.type === 'hstack') {
       Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
         ForEach(node.children ?? [], (child: GenUiNode, idx: number) => {
           Column() {
             this.SpecNode(child, `${pathKey}.r${idx}`);
           }
-          .margin({ right: node.gap ?? 8, bottom: 6 });
+          .margin({ right: this.gapPx(node), bottom: 6 });
         }, (_c: GenUiNode, idx: number): string => `${pathKey}.r${idx}`);
       }
       .width('100%');
@@ -467,11 +838,9 @@ export struct GenUiCard {
       Text(node.label ?? node.text ?? '')
         .fontSize(scaledFont(11.5, this.textSizeIndex))
         .fontWeight(FontWeight.Medium)
-        .fontColor(node.tone === 'danger' ? this.palette.dangerStrong
-          : (node.tone === 'success' ? this.palette.success : this.palette.ink2))
+        .fontColor(this.badgeFg(node.tone))
         .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-        .backgroundColor(node.tone === 'danger' ? this.palette.dangerTint
-          : (node.tone === 'success' ? this.palette.successTint : this.palette.subtle))
+        .backgroundColor(this.badgeBg(node.tone))
         .borderRadius(999);
     } else if (node.type === 'divider') {
       Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
@@ -482,11 +851,19 @@ export struct GenUiCard {
             .fontSize(scaledFont(11.5, this.textSizeIndex))
             .fontColor(this.palette.ink3);
         }
-        Text(node.bind !== undefined ? this.readString(node.bind, node.value ?? '') : (node.value ?? node.text ?? ''))
+        Text(`${node.prefix ?? ''}${node.bind !== undefined ? this.readString(node.bind, node.value ?? '') : (node.value ?? node.text ?? '')}${node.suffix ?? ''}`)
           .fontSize(scaledFont(18, this.textSizeIndex))
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.ink);
+        if (node.delta !== undefined && node.delta.length > 0) {
+          Text(node.delta)
+            .fontSize(scaledFont(11.5, this.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(node.deltaTone === 'up' ? this.palette.ok
+              : (node.deltaTone === 'down' ? this.palette.danger : this.palette.ink3));
+        }
       }
+      .width('100%')
       .alignItems(HorizontalAlign.Start)
       .padding({ left: 10, right: 10, top: 8, bottom: 8 })
       .backgroundColor(this.palette.subtle)
@@ -499,7 +876,7 @@ export struct GenUiCard {
             .fontColor(this.palette.ink2);
         }
         Progress({
-          value: Math.max(0, Math.min(100, node.bind !== undefined ? this.readNumber(node.bind, 0) : (node.progress ?? 0))),
+          value: Math.max(0, Math.min(node.max ?? 100, node.bind !== undefined ? this.readNumber(node.bind, 0) : (node.progress ?? 0))),
           total: node.max ?? 100,
           type: ProgressType.Linear,
         })
@@ -509,14 +886,178 @@ export struct GenUiCard {
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start);
+    } else if (node.type === 'chart') {
+      Column({ space: 7 }) {
+        if (node.title !== undefined && node.title.length > 0) {
+          Text(node.title)
+            .fontSize(scaledFont(13, this.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink)
+            .width('100%');
+        }
+        if (node.chartType === 'donut') {
+          Column({ space: 8 }) {
+            Row({ space: 2 }) {
+              ForEach(node.chartData ?? [], (pt: GenUiChartPoint, idx: number) => {
+                Column()
+                  .height(14)
+                  .layoutWeight(Math.max(1, pt.value))
+                  .backgroundColor(this.chartColor(pt, idx))
+                  .borderRadius(3)
+                  .onClick((): void => {
+                    if (node.bindSelected !== undefined && this.online && !this.isSettled()) {
+                      this.writeKey(node.bindSelected, pt.label);
+                    }
+                  });
+              }, (pt: GenUiChartPoint, idx: number): string => `${pathKey}.dn.${idx}.${pt.label}`);
+            }
+            .width('100%');
+
+            Column({ space: 4 }) {
+              ForEach(node.chartData ?? [], (pt: GenUiChartPoint, idx: number) => {
+                Row({ space: 7 }) {
+                  Column()
+                    .width(9)
+                    .height(9)
+                    .borderRadius(4.5)
+                    .backgroundColor(this.chartColor(pt, idx));
+                  Text(pt.label)
+                    .fontSize(scaledFont(12, this.textSizeIndex))
+                    .fontWeight(node.bindSelected !== undefined && this.readString(node.bindSelected) === pt.label
+                      ? FontWeight.Medium : FontWeight.Normal)
+                    .fontColor(this.palette.ink)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .layoutWeight(1);
+                  Text(`${pt.value}${node.unit ?? ''} (${Math.round((pt.value / this.chartTotal(node.chartData ?? [])) * 100)}%)`)
+                    .fontSize(scaledFont(11.5, this.textSizeIndex))
+                    .fontFamily(MONO_FONT_FAMILY)
+                    .fontColor(this.palette.ink3);
+                }
+                .width('100%')
+                .padding({ left: 6, right: 6, top: 3, bottom: 3 })
+                .borderRadius(7)
+                .backgroundColor(node.bindSelected !== undefined && this.readString(node.bindSelected) === pt.label
+                  ? this.palette.controlTint : Color.Transparent)
+                .onClick((): void => {
+                  if (node.bindSelected !== undefined && this.online && !this.isSettled()) {
+                    this.writeKey(node.bindSelected, pt.label);
+                  }
+                });
+              }, (pt: GenUiChartPoint, idx: number): string => `${pathKey}.dl.${idx}.${pt.label}`);
+            }
+            .width('100%');
+          }
+          .width('100%');
+        } else if (node.chartType === 'line') {
+          Column({ space: 6 }) {
+            Row({ space: 6 }) {
+              ForEach(node.chartData ?? [], (pt: GenUiChartPoint, idx: number) => {
+                Column({ space: 4 }) {
+                  Text(`${pt.value}${node.unit ?? ''}`)
+                    .fontSize(scaledFont(10.5, this.textSizeIndex))
+                    .fontFamily(MONO_FONT_FAMILY)
+                    .fontColor(this.palette.ink3)
+                    .maxLines(1);
+                  Stack({ alignContent: Alignment.Bottom }) {
+                    Column()
+                      .width(3)
+                      .height(Math.max(6, Math.round((Math.abs(pt.value) / this.chartMax(node.chartData ?? [])) * 76)))
+                      .backgroundColor(this.chartColor(pt, idx))
+                      .borderRadius(1.5);
+                    Column()
+                      .width(8)
+                      .height(8)
+                      .borderRadius(4)
+                      .backgroundColor(this.chartColor(pt, idx))
+                      .margin({ bottom: Math.max(2, Math.round((Math.abs(pt.value) / this.chartMax(node.chartData ?? [])) * 76) - 4) });
+                  }
+                  .width('100%')
+                  .height(84);
+                  Text(pt.label)
+                    .fontSize(scaledFont(10.5, this.textSizeIndex))
+                    .fontColor(node.bindSelected !== undefined && this.readString(node.bindSelected) === pt.label
+                      ? this.palette.control : this.palette.ink3)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis });
+                }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Center)
+                .padding({ top: 4, bottom: 4 })
+                .borderRadius(8)
+                .backgroundColor(node.bindSelected !== undefined && this.readString(node.bindSelected) === pt.label
+                  ? this.palette.controlTint : Color.Transparent)
+                .onClick((): void => {
+                  if (node.bindSelected !== undefined && this.online && !this.isSettled()) {
+                    this.writeKey(node.bindSelected, pt.label);
+                  }
+                });
+              }, (pt: GenUiChartPoint, idx: number): string => `${pathKey}.ln.${idx}.${pt.label}`);
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Bottom);
+          }
+          .width('100%');
+        } else {
+          Column({ space: 6 }) {
+            ForEach(node.chartData ?? [], (pt: GenUiChartPoint, idx: number) => {
+              Column({ space: 3 }) {
+                Row() {
+                  Text(pt.label)
+                    .fontSize(scaledFont(12, this.textSizeIndex))
+                    .fontWeight(node.bindSelected !== undefined && this.readString(node.bindSelected) === pt.label
+                      ? FontWeight.Medium : FontWeight.Normal)
+                    .fontColor(this.palette.ink)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .layoutWeight(1);
+                  Text(`${pt.value}${node.unit ?? ''}`)
+                    .fontSize(scaledFont(11.5, this.textSizeIndex))
+                    .fontFamily(MONO_FONT_FAMILY)
+                    .fontColor(this.palette.ink3);
+                }
+                .width('100%');
+                Stack({ alignContent: Alignment.Start }) {
+                  Column()
+                    .width('100%')
+                    .height(8)
+                    .borderRadius(4)
+                    .backgroundColor(this.palette.track);
+                  Column()
+                    .width(`${Math.max(3, Math.round((Math.abs(pt.value) / this.chartMax(node.chartData ?? [])) * 100))}%`)
+                    .height(8)
+                    .borderRadius(4)
+                    .backgroundColor(this.chartColor(pt, idx));
+                }
+                .width('100%');
+              }
+              .width('100%')
+              .padding({ left: 6, right: 6, top: 4, bottom: 4 })
+              .borderRadius(8)
+              .backgroundColor(node.bindSelected !== undefined && this.readString(node.bindSelected) === pt.label
+                ? this.palette.controlTint : Color.Transparent)
+              .onClick((): void => {
+                if (node.bindSelected !== undefined && this.online && !this.isSettled()) {
+                  this.writeKey(node.bindSelected, pt.label);
+                }
+              });
+            }, (pt: GenUiChartPoint, idx: number): string => `${pathKey}.br.${idx}.${pt.label}`);
+          }
+          .width('100%');
+        }
+      }
+      .width('100%')
+      .padding(10)
+      .backgroundColor(this.palette.subtle)
+      .borderRadius(10)
+      .alignItems(HorizontalAlign.Start);
     } else if (node.type === 'callout' || node.type === 'alert') {
       Column({ space: 3 }) {
         if (node.title !== undefined && node.title.length > 0) {
           Text(node.title)
             .fontSize(scaledFont(13, this.textSizeIndex))
             .fontWeight(FontWeight.Medium)
-            .fontColor(node.tone === 'danger' ? this.palette.danger
-              : (node.tone === 'warning' ? this.palette.warning : this.palette.ink));
+            .fontColor(this.badgeFg(node.tone));
         }
         if ((node.text ?? node.description ?? '').length > 0) {
           Text(node.text ?? node.description ?? '')
@@ -527,8 +1068,7 @@ export struct GenUiCard {
       .width('100%')
       .alignItems(HorizontalAlign.Start)
       .padding(10)
-      .backgroundColor(node.tone === 'danger' ? this.palette.dangerTint
-        : (node.tone === 'warning' ? this.palette.warningTint : this.palette.subtle))
+      .backgroundColor(this.badgeBg(node.tone))
       .borderRadius(10);
     } else if (node.type === 'code') {
       Text(node.code ?? node.text ?? '')
@@ -539,61 +1079,91 @@ export struct GenUiCard {
         .backgroundColor(this.palette.codeBlock)
         .borderRadius(10)
         .width('100%');
-    } else if (node.type === 'kv' && (node.kvItems?.length ?? 0) > 0) {
-      Column({ space: 5 }) {
-        ForEach(node.kvItems ?? [], (kv: GenUiKvItem, idx: number) => {
-          Row({ space: 8 }) {
-            Text(kv.label)
-              .fontSize(scaledFont(12.5, this.textSizeIndex))
-              .fontColor(this.palette.ink3)
-              .width(96);
-            Text(kv.value)
-              .fontSize(scaledFont(12.5, this.textSizeIndex))
-              .fontFamily(kv.mono === true ? MONO_FONT_FAMILY : '')
-              .fontColor(this.palette.ink)
-              .layoutWeight(1);
-          }
-          .width('100%');
-        }, (_kv: GenUiKvItem, idx: number): string => `${pathKey}.kv${idx}`);
-      }
-      .width('100%')
-      .padding(10)
-      .backgroundColor(this.palette.subtle)
-      .borderRadius(10);
-    } else if (node.type === 'table' && (node.tableColumns?.length ?? 0) > 0) {
-      Column({ space: 4 }) {
-        Row({ space: 6 }) {
-          ForEach(node.tableColumns ?? [], (col: GenUiTableColumn) => {
-            Text(col.label)
-              .fontSize(scaledFont(11.5, this.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink3)
-              .layoutWeight(1)
-              .maxLines(1);
-          }, (col: GenUiTableColumn): string => `${pathKey}.th.${col.key}`);
+    } else if (node.type === 'kv') {
+      if ((node.kvItems?.length ?? 0) > 0) {
+        Column({ space: 5 }) {
+          ForEach(node.kvItems ?? [], (kv: GenUiKvItem, idx: number) => {
+            Row({ space: 8 }) {
+              Text(kv.label)
+                .fontSize(scaledFont(12.5, this.textSizeIndex))
+                .fontColor(this.palette.ink3)
+                .width(96);
+              Text(kv.value)
+                .fontSize(scaledFont(12.5, this.textSizeIndex))
+                .fontFamily(kv.mono === true ? MONO_FONT_FAMILY : '')
+                .fontColor(this.palette.ink)
+                .layoutWeight(1);
+            }
+            .width('100%');
+          }, (_kv: GenUiKvItem, idx: number): string => `${pathKey}.kv${idx}`);
         }
         .width('100%')
-        .padding({ bottom: 4 })
-        .border({ width: { bottom: 0.5 }, color: this.palette.line });
-
-        ForEach(node.tableRows ?? [], (r: Record<string, string>, rIdx: number) => {
+        .padding(10)
+        .backgroundColor(this.palette.subtle)
+        .borderRadius(10);
+      }
+    } else if (node.type === 'table') {
+      if ((node.tableColumns?.length ?? 0) > 0) {
+        Column({ space: 4 }) {
           Row({ space: 6 }) {
             ForEach(node.tableColumns ?? [], (col: GenUiTableColumn) => {
-              Text(r[col.key] ?? '')
-                .fontSize(scaledFont(12, this.textSizeIndex))
-                .fontColor(this.palette.ink)
+              Text(col.label)
+                .fontSize(scaledFont(11.5, this.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink3)
                 .layoutWeight(1)
-                .maxLines(2);
-            }, (col: GenUiTableColumn): string => `${pathKey}.tr${rIdx}.${col.key}`);
+                .maxLines(1);
+            }, (col: GenUiTableColumn): string => `${pathKey}.th.${col.key}`);
           }
           .width('100%')
-          .padding({ top: 3, bottom: 3 });
-        }, (_r: Record<string, string>, rIdx: number): string => `${pathKey}.tr${rIdx}`);
+          .padding({ bottom: 4 })
+          .border({ width: { bottom: 0.5 }, color: this.palette.line });
+
+          ForEach(node.tableRows ?? [], (r: Record<string, string>, rIdx: number) => {
+            Row({ space: 6 }) {
+              ForEach(node.tableColumns ?? [], (col: GenUiTableColumn) => {
+                Text(r[col.key] ?? '')
+                  .fontSize(scaledFont(12, this.textSizeIndex))
+                  .fontColor(this.palette.ink)
+                  .layoutWeight(1)
+                  .maxLines(2);
+              }, (col: GenUiTableColumn): string => `${pathKey}.tr${rIdx}.${col.key}`);
+            }
+            .width('100%')
+            .padding({ top: 3, bottom: 3 });
+          }, (_r: Record<string, string>, rIdx: number): string => `${pathKey}.tr${rIdx}`);
+        }
+        .width('100%')
+        .padding(10)
+        .backgroundColor(this.palette.subtle)
+        .borderRadius(10);
+      }
+    } else if (node.type === 'date_picker') {
+      Column({ space: 4 }) {
+        if (node.label !== undefined && node.label.length > 0) {
+          Text(node.label)
+            .fontSize(scaledFont(12.5, this.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink2);
+        }
+        Row({ space: 8 }) {
+          KettuIcon({ icon: 'calendar', iconSize: 15, tint: this.palette.ink3 });
+          Text(this.readString(node.bind, node.value ?? '').length > 0
+            ? this.readString(node.bind, node.value ?? '')
+            : (node.placeholder ?? 'YYYY-MM-DD'))
+            .fontSize(scaledFont(13.5, this.textSizeIndex))
+            .fontColor(this.readString(node.bind, node.value ?? '').length > 0 ? this.palette.ink : this.palette.faint)
+            .layoutWeight(1);
+        }
+        .width('100%')
+        .padding({ left: 11, right: 11, top: 9, bottom: 9 })
+        .backgroundColor(this.palette.subtle)
+        .borderRadius(10)
+        .opacity(this.online && !this.isSettled() && node.disabled !== true ? 1 : 0.55)
+        .onClick((): void => this.openDatePickerFor(node));
       }
       .width('100%')
-      .padding(10)
-      .backgroundColor(this.palette.subtle)
-      .borderRadius(10);
+      .alignItems(HorizontalAlign.Start);
     } else if (node.type === 'input' || node.type === 'text_input' || node.type === 'number_input') {
       Column({ space: 4 }) {
         if (node.label !== undefined && node.label.length > 0) {
@@ -602,26 +1172,42 @@ export struct GenUiCard {
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.ink2);
         }
-        TextInput({
-          text: this.readString(node.bind, node.value ?? ''),
-          placeholder: node.placeholder ?? '',
-        })
-          .type(node.type === 'number_input' ? InputType.NUMBER_DECIMAL : InputType.Normal)
-          .fontSize(scaledFont(13.5, this.textSizeIndex))
-          .fontColor(this.palette.ink)
-          .backgroundColor(this.palette.subtle)
-          .borderRadius(10)
-          .enabled(this.online && !this.isSettled() && node.disabled !== true)
-          .onChange((val: string): void => {
-            if (node.bind !== undefined) {
-              if (node.type === 'number_input') {
-                const n = Number(val);
-                this.writeKey(node.bind, Number.isFinite(n) && val.trim().length > 0 ? n : val);
-              } else {
-                this.writeKey(node.bind, val);
+        if (node.multiline === true) {
+          TextArea({
+            text: this.readString(node.bind, node.value ?? ''),
+            placeholder: node.placeholder ?? '',
+          })
+            .fontSize(scaledFont(13.5, this.textSizeIndex))
+            .fontColor(this.palette.ink)
+            .backgroundColor(this.palette.subtle)
+            .borderRadius(10)
+            .constraintSize({ minHeight: 56, maxHeight: 140 })
+            .enabled(this.online && !this.isSettled() && node.disabled !== true)
+            .onChange((val: string): void => {
+              if (node.bind !== undefined) this.writeKey(node.bind, val);
+            });
+        } else {
+          TextInput({
+            text: this.readString(node.bind, node.value ?? ''),
+            placeholder: node.placeholder ?? '',
+          })
+            .type(node.type === 'number_input' ? InputType.NUMBER_DECIMAL : InputType.Normal)
+            .fontSize(scaledFont(13.5, this.textSizeIndex))
+            .fontColor(this.palette.ink)
+            .backgroundColor(this.palette.subtle)
+            .borderRadius(10)
+            .enabled(this.online && !this.isSettled() && node.disabled !== true)
+            .onChange((val: string): void => {
+              if (node.bind !== undefined) {
+                if (node.type === 'number_input') {
+                  const n = Number(val);
+                  this.writeKey(node.bind, Number.isFinite(n) && val.trim().length > 0 ? n : val);
+                } else {
+                  this.writeKey(node.bind, val);
+                }
               }
-            }
-          });
+            });
+        }
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start);
@@ -664,8 +1250,44 @@ export struct GenUiCard {
       }
       .width('100%')
       .alignItems(VerticalAlign.Center);
-    } else if ((node.type === 'select' || node.type === 'radio' || node.type === 'segmented' || node.type === 'multiselect') &&
-      (node.options?.length ?? 0) > 0) {
+    } else if (node.type === 'segmented') {
+      Column({ space: 5 }) {
+        if (node.label !== undefined && node.label.length > 0) {
+          Text(node.label)
+            .fontSize(scaledFont(12.5, this.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink2);
+        }
+        if ((node.options?.length ?? 0) > 0) {
+          Row({ space: 4 }) {
+            ForEach(node.options ?? [], (opt: GenUiOption) => {
+              Text(opt.label)
+                .layoutWeight(1)
+                .textAlign(TextAlign.Center)
+                .fontSize(scaledFont(12.5, this.textSizeIndex))
+                .fontWeight(this.readString(node.bind) === opt.value ? FontWeight.Medium : FontWeight.Normal)
+                .fontColor(this.readString(node.bind) === opt.value ? this.palette.ink : this.palette.ink3)
+                .padding({ top: 6, bottom: 6, left: 4, right: 4 })
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .backgroundColor(this.readString(node.bind) === opt.value ? this.palette.card : Color.Transparent)
+                .borderRadius(8)
+                .onClick((): void => {
+                  if (!this.online || this.isSettled() || node.disabled === true || node.bind === undefined) return;
+                  this.writeKey(node.bind, opt.value);
+                });
+            }, (opt: GenUiOption): string => `${pathKey}.seg.${opt.value}`);
+          }
+          .width('100%')
+          .padding(3)
+          .backgroundColor(this.palette.subtle)
+          .borderRadius(10);
+        }
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start);
+    } else if (node.type === 'select' || node.type === 'radio' || node.type === 'radio_group' ||
+      node.type === 'multiselect' || node.type === 'checkbox_group') {
       Column({ space: 5 }) {
         if (node.label !== undefined && node.label.length > 0) {
           Text(node.label)
@@ -676,8 +1298,8 @@ export struct GenUiCard {
         ForEach(node.options ?? [], (opt: GenUiOption) => {
           Row({ space: 8 }) {
             RequestChoiceMark({
-              multi: node.type === 'multiselect',
-              checked: node.type === 'multiselect'
+              multi: node.type === 'multiselect' || node.type === 'checkbox_group',
+              checked: (node.type === 'multiselect' || node.type === 'checkbox_group')
                 ? this.readList(node.bind).includes(opt.value)
                 : this.readString(node.bind) === opt.value,
               palette: this.palette,
@@ -698,13 +1320,13 @@ export struct GenUiCard {
           .width('100%')
           .padding({ left: 8, right: 8, top: 7, bottom: 7 })
           .borderRadius(9)
-          .backgroundColor((node.type === 'multiselect'
+          .backgroundColor(((node.type === 'multiselect' || node.type === 'checkbox_group')
             ? this.readList(node.bind).includes(opt.value)
             : this.readString(node.bind) === opt.value)
             ? this.palette.controlTint : Color.Transparent)
           .onClick((): void => {
             if (!this.online || this.isSettled() || node.disabled === true || node.bind === undefined) return;
-            if (node.type === 'multiselect') {
+            if (node.type === 'multiselect' || node.type === 'checkbox_group') {
               const cur = this.readList(node.bind);
               const next = cur.includes(opt.value)
                 ? cur.filter((v: string): boolean => v !== opt.value)
@@ -725,7 +1347,7 @@ export struct GenUiCard {
             .fontSize(scaledFont(12.5, this.textSizeIndex))
             .fontColor(this.palette.ink2)
             .layoutWeight(1);
-          Text(String(this.readNumber(node.bind, node.min ?? 0)))
+          Text(`${this.readNumber(node.bind, node.min ?? 0)}${node.unit ?? ''}`)
             .fontSize(scaledFont(12.5, this.textSizeIndex))
             .fontFamily(MONO_FONT_FAMILY)
             .fontColor(this.palette.ink);
@@ -744,49 +1366,59 @@ export struct GenUiCard {
           });
       }
       .width('100%');
-    } else if (node.type === 'tabs' && (node.tabs?.length ?? 0) > 0) {
-      Column({ space: 8 }) {
-        Flex({ wrap: FlexWrap.Wrap }) {
-          ForEach(node.tabs ?? [], (tab: GenUiTabItem, idx: number) => {
-            Text(tab.label)
-              .fontSize(scaledFont(12.5, this.textSizeIndex))
-              .fontWeight((this.activeTabByNode[pathKey] ?? 0) === idx ? FontWeight.Medium : FontWeight.Normal)
-              .fontColor((this.activeTabByNode[pathKey] ?? 0) === idx ? this.palette.control : this.palette.ink2)
-              .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-              .margin({ right: 6, bottom: 6 })
-              .backgroundColor((this.activeTabByNode[pathKey] ?? 0) === idx ? this.palette.controlTint : this.palette.subtle)
-              .borderRadius(9)
-              .onClick((): void => {
-                const next: Record<string, number> = {};
-                const keys = Object.keys(this.activeTabByNode);
-                for (let k = 0; k < keys.length; k++) next[keys[k]] = this.activeTabByNode[keys[k]];
-                next[pathKey] = idx;
-                this.activeTabByNode = next;
-              });
-          }, (tab: GenUiTabItem, idx: number): string => `${pathKey}.t${tab.id}-${idx}`);
-        }
-        .width('100%');
+    } else if (node.type === 'tabs') {
+      if ((node.tabs?.length ?? 0) > 0) {
+        Column({ space: 8 }) {
+          Flex({ wrap: FlexWrap.Wrap }) {
+            ForEach(node.tabs ?? [], (tab: GenUiTabItem, idx: number) => {
+              Text(tab.label)
+                .fontSize(scaledFont(12.5, this.textSizeIndex))
+                .fontWeight((this.activeTabByNode[pathKey] ?? 0) === idx ? FontWeight.Medium : FontWeight.Normal)
+                .fontColor((this.activeTabByNode[pathKey] ?? 0) === idx ? this.palette.control : this.palette.ink2)
+                .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                .margin({ right: 6, bottom: 6 })
+                .backgroundColor((this.activeTabByNode[pathKey] ?? 0) === idx ? this.palette.controlTint : this.palette.subtle)
+                .borderRadius(9)
+                .onClick((): void => {
+                  const next: Record<string, number> = {};
+                  const keys = Object.keys(this.activeTabByNode);
+                  for (let k = 0; k < keys.length; k++) next[keys[k]] = this.activeTabByNode[keys[k]];
+                  next[pathKey] = idx;
+                  this.activeTabByNode = next;
+                });
+            }, (tab: GenUiTabItem, idx: number): string => `${pathKey}.t${tab.id}-${idx}`);
+          }
+          .width('100%');
 
-        ForEach((node.tabs ?? [])[this.activeTabByNode[pathKey] ?? 0]?.children ?? [], (child: GenUiNode, idx: number) => {
-          this.SpecNode(child, `${pathKey}.tb${this.activeTabByNode[pathKey] ?? 0}.${idx}`);
-        }, (_c: GenUiNode, idx: number): string => `${pathKey}.tb${this.activeTabByNode[pathKey] ?? 0}.${idx}`);
+          ForEach((node.tabs ?? [])[this.activeTabByNode[pathKey] ?? 0]?.children ?? [], (child: GenUiNode, idx: number) => {
+            this.SpecNode(child, `${pathKey}.tb${this.activeTabByNode[pathKey] ?? 0}.${idx}`);
+          }, (_c: GenUiNode, idx: number): string => `${pathKey}.tb${this.activeTabByNode[pathKey] ?? 0}.${idx}`);
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start);
       }
-      .width('100%')
-      .alignItems(HorizontalAlign.Start);
     } else if (node.type === 'button') {
       Button(node.label ?? node.text ?? requestStrings(this.lang).genUiSubmitAction)
         .height(36)
         .fontSize(scaledFont(13.5, this.textSizeIndex))
         .fontWeight(FontWeight.Medium)
         .fontColor(node.variant === 'danger' ? this.palette.danger
-          : (node.variant === 'secondary' ? this.palette.ink : this.palette.primaryInk))
+          : (node.variant === 'secondary' || node.variant === 'ghost' ? this.palette.ink : this.palette.primaryInk))
         .backgroundColor(node.variant === 'danger' ? this.palette.dangerTint
-          : (node.variant === 'secondary' ? this.palette.subtle : this.palette.primaryBg))
+          : (node.variant === 'secondary' || node.variant === 'ghost' ? this.palette.subtle : this.palette.primaryBg))
         .borderRadius(10)
         .padding({ left: 14, right: 14 })
-        .enabled(this.online && !this.busy && !this.isSettled() && node.disabled !== true)
+        .enabled((node.behavior === 'copy' || node.behavior === 'reset' || this.online) &&
+          !this.busy && !this.isSettled() && node.disabled !== true)
         .onClick((): void => {
-          void this.triggerSubmit(node.action ?? 'submit', node.label ?? node.text);
+          this.handleGenUiAction(
+            node.actionId ?? node.action ?? 'submit',
+            node.label ?? node.text,
+            undefined,
+            node.summaryTemplate,
+            node.behavior,
+            node.copyText,
+          );
         });
     } else {
       Row({ space: 8 }) {
@@ -806,8 +1438,12 @@ export struct GenUiCard {
   build() {
     if (this.isSettled()) {
       RequestDoneLine({
-        icon: this.entry.status === 'submitted' ? 'check-circle' : 'x-circle',
-        tone: this.entry.status === 'submitted' ? 'ok' : 'muted',
+        icon: this.entry.status === 'submitted'
+          ? 'check-circle'
+          : (this.entry.status === 'error' ? 'alert-circle' : 'x-circle'),
+        tone: this.entry.status === 'submitted'
+          ? 'ok'
+          : (this.entry.status === 'error' ? 'danger' : 'muted'),
         text: this.settledLineText(),
         deviceName: this.entry.device?.name ?? '',
         palette: this.palette,
@@ -844,21 +1480,28 @@ export struct GenUiCard {
               .javaScriptAccess(true)
               .domStorageAccess(false)
               .fileAccess(false)
+              .blockNetwork(true)
               .onControllerAttached((): void => {
                 try {
-                  this.webController.loadData(this.entry.html ?? '', 'text/html', 'UTF-8', 'https://genui.invalid/', '');
+                  this.webController.loadUrl('https://genui.invalid/');
                 } catch { /* ignore */ }
+              })
+              .onPageEnd((): void => {
+                this.attachGenUiPort();
               })
               .onInterceptRequest((event: OnInterceptRequestEvent): WebResourceResponse => {
                 const url = event.request.getRequestUrl();
                 if (url === 'about:blank' || url.startsWith('https://genui.invalid/')) {
                   const res = new WebResourceResponse();
-                  res.setResponseHeader([{ headerKey: 'Content-Security-Policy', headerValue: GENUI_CSP }]);
+                  res.setResponseHeader([
+                    { headerKey: 'Content-Security-Policy', headerValue: GENUI_CSP },
+                    { headerKey: 'Referrer-Policy', headerValue: 'no-referrer' },
+                  ]);
                   res.setResponseEncoding('utf-8');
                   res.setResponseMimeType('text/html');
                   res.setResponseCode(200);
                   res.setReasonMessage('OK');
-                  res.setResponseData(this.entry.html ?? '');
+                  res.setResponseData(this.preparedHtml());
                   return res;
                 }
                 const blocked = new WebResourceResponse();
@@ -942,14 +1585,23 @@ export struct GenUiCard {
                   .fontSize(scaledFont(13, this.textSizeIndex))
                   .fontWeight(FontWeight.Medium)
                   .fontColor(act.variant === 'danger' ? this.palette.danger
-                    : (act.variant === 'secondary' ? this.palette.ink : this.palette.primaryInk))
+                    : (act.variant === 'secondary' || act.variant === 'ghost' ? this.palette.ink : this.palette.primaryInk))
                   .backgroundColor(act.variant === 'danger' ? this.palette.dangerTint
-                    : (act.variant === 'secondary' ? this.palette.subtle : this.palette.primaryBg))
+                    : (act.variant === 'secondary' || act.variant === 'ghost' ? this.palette.subtle : this.palette.primaryBg))
                   .borderRadius(9)
                   .padding({ left: 12, right: 12 })
-                  .enabled(this.online && !this.busy)
-                  .onClick((): void => { void this.triggerSubmit(act.action, act.label, act.summary); });
-              }, (act: GenUiFooterAction, idx: number): string => `${act.id ?? act.action}-${idx}`);
+                  .enabled((act.behavior === 'copy' || act.behavior === 'reset' || this.online) && !this.busy)
+                  .onClick((): void => {
+                    this.handleGenUiAction(
+                      act.actionId ?? act.action ?? act.id ?? 'submit',
+                      act.label,
+                      act.summary,
+                      act.summaryTemplate,
+                      act.behavior,
+                      act.copyText,
+                    );
+                  });
+              }, (act: GenUiFooterAction, idx: number): string => `${act.id ?? act.actionId ?? act.action}-${idx}`);
             } else if (this.entry.interaction === 'blocking') {
               Button(requestStrings(this.lang).genUiSubmitAction)
                 .height(34)

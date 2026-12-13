@@ -4997,6 +4997,20 @@ export class AppStore {
     }
   }
 
+  async declineFileAccess(sessionId: string, entryId: string): Promise<void> {
+    const target = this.target(sessionId);
+    if (target !== undefined) {
+      await this.callSessionRequest(sessionId, target, target.client.wire.declineFileAccess(target.id, entryId));
+    }
+  }
+
+  async dismissFileAccessFallback(sessionId: string, entryId: string): Promise<void> {
+    const target = this.target(sessionId);
+    if (target !== undefined) {
+      await this.callSessionRequest(sessionId, target, target.client.wire.dismissFileAccessFallback(target.id, entryId));
+    }
+  }
+
   async answerBrowserOrigin(sessionId: string, entryId: string, decision: SiteAccessChoice): Promise<void> {
     const target = this.target(sessionId);
     if (target !== undefined) {

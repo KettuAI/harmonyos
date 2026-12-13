@@ -18,8 +18,11 @@ import type {
   AskedElicitation,
   ControlAskEntry,
   ControlNoteEntry,
+  DecisionEntry,
   DeviceAccessEntry,
+  FileAccessEntry,
   FromDevice,
+  FromKettuEvent,
   GenUiEntry,
   HostRequestEntry,
   MarketPublishEntry,
@@ -31,8 +34,10 @@ import type {
   ProblemReportEntry,
   ProjectHooksEntry,
   ProjectMcpEntry,
+  RemoteDelegationEntry,
   SettingsChangeEntry,
   SurfaceAccessEntry,
+  SwarmReceiptEntry,
 } from './ThreadRequestModels';
 import type { PullRequestRef, SessionTaskRef, TaskDeliveryEntry } from './WorkflowModels';
 import type { RoutineChangeEntry, RoutineRef } from './RoutineModels';
@@ -641,7 +646,7 @@ export type ThreadEntryKind = 'user' | 'assistant' | 'thought' | 'tool' | 'permi
   'notice' | 'compaction' | 'turn_end' | 'subagent' | 'memory' | 'device_access' | 'project_mcp' | 'project_hooks' |
   'mcp_change' | 'host_request' | 'control_ask' | 'control_note' | 'settings_change' | 'surface_access' |
   'problem_report' | 'market_publish' | 'plugin_denial' | 'genui' | 'takeover' | 'diff' | 'changes' |
-  'artifact' | 'git' | 'session_message' | 'ref' |
+  'artifact' | 'git' | 'session_message' | 'ref' | 'remote_delegation' | 'file_access' | 'decision' | 'swarm_receipt' |
   'bot_dispatch' | 'bot_handoff' | 'bot_change' | 'bot_receipt' | 'bot_delivery' | 'bot_notice' | 'bot_event' |
   'bot_target_access' | 'bot_ssh_access' | 'bot_channel_reply' | 'bot_work_request' | 'routine_change' | 'task_delivery' |
   'ssh_access' | 'ssh_exec' | 'ssh_alert' | 'unsupported';
@@ -684,6 +689,7 @@ export interface ThreadEntry {
   fromSessionEnded?: FromSessionEnd;
   approval?: boolean;
   kettu?: boolean;
+  kettuEvent?: FromKettuEvent;
   durationMs?: number;
   turnUsed?: number;
   severity?: 'info' | 'warning' | 'error';
@@ -716,6 +722,10 @@ export interface ThreadEntry {
   marketPublish?: MarketPublishEntry;
   pluginDenial?: PluginDenialEntry;
   genUi?: GenUiEntry;
+  decision?: DecisionEntry;
+  swarmReceipt?: SwarmReceiptEntry;
+  remoteDelegation?: RemoteDelegationEntry;
+  fileAccess?: FileAccessEntry;
   workflowSuggestionId?: string;
   botDispatch?: BotDispatchEntry;
   botHandoff?: BotHandoffEntry;
@@ -918,7 +928,7 @@ export interface ArtifactSummary {
   title: string;
   hostName: string;
   hostId: string;
-  kind: 'page' | 'document' | 'slides' | 'canvas';
+  kind: 'page' | 'document' | 'slides' | 'sheet' | 'canvas';
   version: number;
   project: string;
   scratch?: boolean;

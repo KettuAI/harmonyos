@@ -397,7 +397,7 @@ export function parseCarriedContentRefs(
         source: optStr(refObj.source),
         word: optStr(refObj.word),
       });
-    } else if (isRefWrapper) {
+    } else if (kind === 'unsupported' || isRefWrapper) {
       out.push({ kind: 'unsupported', key, label: optStr(refObj.label) ?? kind });
     }
   }

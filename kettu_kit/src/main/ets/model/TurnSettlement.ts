@@ -3,6 +3,7 @@
 
 import type { DiffFile, DiffLine, FileChange, FileChangeEdit, SessionStatus, ThreadEntry } from './DomainModels';
 import { decisionEntryOf } from './OpenRequests';
+import { isFileAccessWaiting } from './ThreadRequestModels';
 
 export type TurnRunState = 'idle' | 'waitingBackground' | 'running';
 
@@ -30,7 +31,11 @@ function isOngoingActivity(entry: ThreadEntry): boolean {
   if (entry.kind === 'ssh_exec') {
     return entry.sshExec !== undefined && entry.sshExec.phase !== 'settled';
   }
-  if (decisionEntryOf(entry)?.status === 'waiting') {
+  if (entry.kind === 'file_access' && isFileAccessWaiting(entry.fileAccess)) {
+    return true;
+  }
+  const decision = decisionEntryOf(entry);
+  if (decision !== undefined && decision.status === 'waiting' && decision.blocking !== false) {
     return true;
   }
   return false;

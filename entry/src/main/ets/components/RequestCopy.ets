@@ -3,10 +3,12 @@
 
 import {
   decisionEntryOf,
+  describeFileAccessPath,
   extractPermissionCommand,
   extractPlanSteps,
   extractPlanTitle,
   extractQuestionPrompt,
+  inferFileAccessHomeDir,
   isDestructivePermission,
   mcpChangeTurnsOn,
   permissionSubject,
@@ -66,10 +68,34 @@ export function openRequestHeadline(
     case 'surface': {
       const e = req.entry?.surfaceAccess;
       if (e === undefined) return '';
+      if (e.browserUpload !== undefined) {
+        const match = e.browserUpload.url.match(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/([^/?#]+)/);
+        const host = match !== null ? match[1] : (e.browserUpload.url || e.targetName);
+        return s.browserUploadTitle
+          .replace('{count}', String(e.browserUpload.files.length))
+          .replace('{host}', host);
+      }
+      if (e.browserTarget === true) {
+        return s.browserTargetTitle.replace('{name}', e.targetName);
+      }
       if (e.surface === 'terminal' && e.rename !== undefined && e.rename.length > 0) {
         return s.surfaceRenameTitle.replace('{old}', e.targetName).replace('{name}', e.rename);
       }
       return (e.surface === 'terminal' ? s.useTerminalTitle : s.useTabTitle).replace('{name}', e.targetName);
+    }
+    case 'file_access': {
+      const e = req.entry?.fileAccess;
+      if (e === undefined) return s.fileAccessToolTitle;
+      const homeDir: string = inferFileAccessHomeDir(e.paths);
+      const first: string = e.paths.length > 0
+        ? describeFileAccessPath(e.paths[0], homeDir, e.hasDirectory).name
+        : s.fileAccessDoneFileFallback;
+      if (e.paths.length > 1) {
+        return `${s.fileAccessToolTitle} · ${s.fileAccessFallbackMore
+          .replace('{file}', first)
+          .replace('{count}', String(e.paths.length - 1))}`;
+      }
+      return `${s.fileAccessToolTitle} · ${first}`;
     }
     case 'device': {
       const e = req.entry?.deviceAccess;
@@ -172,9 +198,9 @@ export function openRequestHeadline(
     case 'publish': {
       const e = req.entry?.marketPublish;
       if (e === undefined) return '';
-      return e.action === 'unlist'
-        ? s.unlistTitle.replace('{name}', e.item.name)
-        : s.publishNewTitle.replace('{name}', e.item.name);
+      if (e.action === 'unlist') return s.unlistTitle.replace('{name}', e.item.name);
+      if (e.action === 'delete') return s.publishDeleteTitle.replace('{name}', e.item.name);
+      return s.publishNewTitle.replace('{name}', e.item.name);
     }
     case 'report': {
       const e = req.entry?.problemReport;
@@ -367,6 +393,8 @@ export function inboxRequestKindInfo(item: NeedItem, lang: AppLanguage): InboxRe
       return { label: s.kindWorkflow, destructive: false };
     case 'decision':
       return { label: s.kindDecision, destructive: false };
+    case 'file_access':
+      return { label: s.kindFileAccess, destructive: false };
     default:
       return { label: s.kindRequest, destructive: false };
   }

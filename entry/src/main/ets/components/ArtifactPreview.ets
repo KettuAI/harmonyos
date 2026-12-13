@@ -6,6 +6,7 @@ import {
   documentPaper,
   isTextArtifactMime,
   normalizeArtifactMimeType,
+  sheetPaper,
   slidesPaper,
   toExactArrayBuffer,
   utf8Decode,
@@ -74,6 +75,7 @@ export struct ArtifactPreview {
   private color(): string {
     if (this.art.kind === 'document') return this.dark ? '#7FA9F2' : '#2F6BD1';
     if (this.art.kind === 'slides') return this.dark ? '#F2A066' : '#C65A14';
+    if (this.art.kind === 'sheet') return this.dark ? '#52B788' : '#2F855A';
     if (this.art.kind === 'canvas') return this.dark ? '#A88BEB' : '#7653C9';
     return this.dark ? '#6CC0D2' : '#2D6E7E';
   }
@@ -87,12 +89,15 @@ export struct ArtifactPreview {
       this.files = content.files;
       let html = content.html;
       const path = this.art.kind === 'document' ? 'document.md' : this.art.kind === 'slides' ? 'slides.json' :
-        this.files.some(f => f.path === 'canvas.json') ? 'canvas.json' : '';
+        (this.art.kind === 'sheet' || this.files.some(f => f.path === 'workbook.json')) ? 'workbook.json' :
+          this.files.some(f => f.path === 'canvas.json') ? 'canvas.json' : '';
       if (path) {
         const source = utf8Decode(await this.store.readArtifactFile(this.art, path));
         if (generation !== this.generation) return;
-        html = path === 'slides.json' ? slidesPaper(source) : path === 'document.md' ?
-          documentPaper(source, this.dark) : canvasPaper(source, this.dark);
+        html = path === 'slides.json' ? slidesPaper(source) :
+          path === 'document.md' ? documentPaper(source, this.dark) :
+            path === 'workbook.json' ? sheetPaper(source, this.dark) :
+              canvasPaper(source, this.dark);
       }
       // A library sheet shows the top of a desktop-width page, scaled into the small viewport.
       this.html = this.detail ? html : '<style>html{zoom:0.16!important}</style>' + html;

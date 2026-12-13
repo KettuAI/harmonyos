@@ -32,6 +32,7 @@ import type {
   PluginFormValue,
   PluginListContent,
   PluginPanelEntry,
+  PluginUnsupportedContent,
   PluginViewAction,
   PluginViewBadge,
   PluginViewContent,
@@ -842,7 +843,8 @@ export struct PluginPanelPage {
       } else {
         Column({ space: 8 }) {
           Text(this.copy().pluginUnsupportedTitle).fontSize(15).fontWeight(600).fontColor(this.palette.ink);
-          Text(this.copy().pluginUnsupportedDetail).fontSize(13).fontColor(this.palette.ink3).textAlign(TextAlign.Center);
+          Text(this.copy().pluginUnsupportedDetail.replace('{kind}', (this.content as PluginUnsupportedContent).rawKind || ''))
+            .fontSize(13).fontColor(this.palette.ink3).textAlign(TextAlign.Center);
         }
         .layoutWeight(1).width('100%').padding(28).justifyContent(FlexAlign.Center);
       }
