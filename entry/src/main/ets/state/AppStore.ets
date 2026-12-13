@@ -562,6 +562,27 @@ import type { UsageLimitsCards, UsageLimitsHost } from './UsageLimitsModel';
 import { UsageCalendar } from './UsageCalendar';
 import type { UsageHost, UsageRange, UsageScope, UsageState } from './UsageTypes';
 import { createDemoPairedHosts, DemoHostResponder } from './DemoHostResponder';
+import {
+  buildSessionsSnapshotParams,
+  deriveSwarmSidebarMembers,
+  extractSwarmFromHostEvent,
+  extractSwarmPendingApprovals,
+  parseSwarmFromSessionSnapshot,
+  registerSwarmFullSnapshot,
+  registerSwarmMemberInfo,
+  resolveSwarmMemberSessionId,
+  swarmBadgeSummaryOf,
+  swarmFullSnapshotOf,
+  swarmMemberInfoOf,
+} from './SwarmProtocol';
+import type {
+  SwarmApprovalOpenTarget,
+  SwarmBadgeSummary,
+  SwarmMemberApprovalSource,
+  SwarmPendingApproval,
+  SwarmSidebarMember,
+  SwarmSnapshot,
+} from './SwarmProtocol';
 import { i18n } from '@kit.LocalizationKit';
 
 export type HostEventListener = (hostId: string, event: HostWireEvent) => void;
@@ -803,6 +824,10 @@ export class AppStore {
   mutedSessionsByHost: Record<string, string[]> = {};
   gitStatusByKey: Record<string, GitPanelStatus> = {};
   artifactsRevision: number = 0;
+  swarmRevision: number = 0;
+  pendingSwarmApprovalOpen: SwarmApprovalOpenTarget | null = null;
+  swarmFocusById: Record<string, string> = {};
+  private swarmFetchInFlight: Set<string> = new Set();
   sessionTerminalsByHost: Record<string, HostTerminalInfo[]> = {};
   sessionDevicesByHost: Record<string, HostMobileDevice[]> = {};
   workflowSuggestionsBySession: Record<string, WorkflowSuggestionItem[]> = {};
@@ -1494,20 +1519,21 @@ export class AppStore {
       candidates.push(synthetic);
     }
 
-    // Prune stale entries for sessions no longer waiting.
+    // Prune stale entries for sessions no longer waiting (full or targeted).
     const nextMap: Record<string, PendingSessionAskState> = {};
     let pruned = false;
     const existingKeys = Object.keys(this.pendingAsksBySession);
     for (let i = 0; i < existingKeys.length; i++) {
       const k = existingKeys[i];
       const existing = this.pendingAsksBySession[k];
-      if (seen.has(k)) {
+      const keep = seen.has(k) || (targetSessionIds !== undefined && !targetSessionIds.includes(k));
+      if (keep) {
         nextMap[k] = existing;
       } else {
         pruned = true;
       }
     }
-    if (pruned && targetSessionIds === undefined) {
+    if (pruned) {
       this.pendingAsksBySession = nextMap;
     }
 
@@ -1551,19 +1577,24 @@ export class AppStore {
         }
       }
       if (this.pendingAskInFlight.has(s.id)) continue;
-      if (launched >= 4) {
+      if (targetSessionIds === undefined && launched >= 4) {
         remainingSkipped = true;
         break;
       }
       launched++;
       void this.loadPendingAskForSession(s, readKey);
     }
-    this.pendingAskNeedsDrain = remainingSkipped;
+    if (targetSessionIds === undefined) {
+      this.pendingAskNeedsDrain = remainingSkipped;
+    }
     this.scheduleNotificationSync();
   }
 
   private setPendingAskState(fullSessionId: string, state: PendingSessionAskState): void {
     this.pendingAsksBySession = recordSet(this.pendingAsksBySession, fullSessionId, state);
+    if (this.swarmCoordinatorIdFor(fullSessionId) !== null) {
+      this.swarmRevision++;
+    }
     this.scheduleNotificationSync();
   }
 
@@ -4897,11 +4928,266 @@ export class AppStore {
     optionId: string,
     note?: string,
   ): Promise<string | undefined> {
-    return this.callSessionApprovalWithBotWorkFallback(
+    const err = await this.callSessionApprovalWithBotWorkFallback(
       sessionId,
       'permission',
       (wire: LiveSessions, rawSid: string): LiveSessionRequest => wire.respond(rawSid, requestId, optionId, note),
     );
+    if (err === undefined) {
+      this.markRequestAnsweredOptimistically(sessionId);
+      const slash = sessionId.indexOf('/');
+      const hostId = slash > 0 ? sessionId.slice(0, slash) : '';
+      if (hostId.length > 0 && this.demoHosts.has(hostId)) {
+        const client = this.clients.get(hostId);
+        if (client !== undefined) {
+          try {
+            await client.call(client.wire.listSessions());
+          } catch {
+            // Ignore demo list refresh failures.
+          }
+        }
+      }
+      this.refreshPendingAsks([sessionId]);
+      this.swarmRevision++;
+    }
+    return err;
+  }
+
+  // MARK: - Swarm State, Approvals, Focus & Sidebar Helpers
+
+  swarmCoordinatorIdFor(fullSessionId: string): string | null {
+    if (fullSessionId.length === 0) return null;
+    if (swarmFullSnapshotOf(fullSessionId) !== undefined || swarmBadgeSummaryOf(fullSessionId) !== undefined) {
+      return fullSessionId;
+    }
+    const slash = fullSessionId.indexOf('/');
+    const hostId = slash > 0 ? fullSessionId.slice(0, slash) : '';
+    const qualify = (id: string): string => (hostId.length > 0 && !id.includes('/') ? `${hostId}/${id}` : id);
+
+    const directInfo = swarmMemberInfoOf(fullSessionId);
+    if (directInfo !== undefined && directInfo.coordinatorSessionId.length > 0) {
+      return qualify(directInfo.coordinatorSessionId);
+    }
+
+    const visited = new Set<string>([fullSessionId]);
+    let cursor: string | undefined = this.findSession(fullSessionId)?.parentId ?? this.threads[fullSessionId]?.parentId;
+    for (let depth = 0; depth < 12 && cursor !== undefined && cursor.length > 0; depth++) {
+      const fullCursor = qualify(cursor);
+      if (visited.has(fullCursor)) break;
+      visited.add(fullCursor);
+      if (swarmFullSnapshotOf(fullCursor) !== undefined || swarmBadgeSummaryOf(fullCursor) !== undefined) {
+        return fullCursor;
+      }
+      const ancestorInfo = swarmMemberInfoOf(fullCursor);
+      if (ancestorInfo !== undefined && ancestorInfo.coordinatorSessionId.length > 0) {
+        return qualify(ancestorInfo.coordinatorSessionId);
+      }
+      cursor = this.findSession(fullCursor)?.parentId ?? this.threads[fullCursor]?.parentId;
+    }
+    return null;
+  }
+
+  swarmSnapshotFor(fullSessionId: string): SwarmSnapshot | null {
+    const coordId = this.swarmCoordinatorIdFor(fullSessionId);
+    if (coordId === null) return null;
+    return swarmFullSnapshotOf(coordId) ?? null;
+  }
+
+  swarmBadgeFor(fullSessionId: string): SwarmBadgeSummary | null {
+    const coordId = this.swarmCoordinatorIdFor(fullSessionId);
+    if (coordId === null) return null;
+    return swarmBadgeSummaryOf(coordId) ?? null;
+  }
+
+  hasSwarmFor(fullSessionId: string): boolean {
+    return this.swarmCoordinatorIdFor(fullSessionId) !== null;
+  }
+
+  swarmApprovalsFor(fullSessionId: string, fallbackTitle: string = 'Approval requested'): SwarmPendingApproval[] {
+    const coordId = this.swarmCoordinatorIdFor(fullSessionId);
+    if (coordId === null) return [];
+    const slash = coordId.indexOf('/');
+    const hostId = slash > 0 ? coordId.slice(0, slash) : '';
+    if (hostId.length === 0) return [];
+
+    const hostSessions = this.allHostSessions(hostId);
+    const byId = new Map<string, SessionSummary>();
+    for (let i = 0; i < hostSessions.length; i++) {
+      byId.set(hostSessions[i].id, hostSessions[i]);
+    }
+    const snapshot = swarmFullSnapshotOf(coordId) ?? null;
+    const sources: SwarmMemberApprovalSource[] = [];
+    const seenSessionIds = new Set<string>();
+
+    const addBinding = (memberName: string, sid: string): void => {
+      if (seenSessionIds.has(sid)) return;
+      const summary = byId.get(sid);
+      if (summary === undefined || summary.archivedAt !== undefined) return;
+      seenSessionIds.add(sid);
+      const memThread = this.threads[sid];
+      const fromThread = memThread !== undefined ? waitingOpenRequests(memThread.entries, this.workflowSuggestionsFor(sid)) : [];
+      const askState = this.pendingAsksBySession[sid];
+      if (fromThread.length === 0 && askState?.answeredHere === true && askState.requests.length === 0) {
+        return;
+      }
+      const requests = fromThread.length > 0 ? fromThread : (askState?.requests ?? []);
+      sources.push({
+        memberName,
+        sessionId: sid,
+        summary,
+        requests,
+        askedAtByEntry: askState?.askedAtByEntry,
+      });
+    };
+
+    if (snapshot !== null) {
+      for (let i = 0; i < snapshot.members.length; i++) {
+        const m = snapshot.members[i];
+        const sid = resolveSwarmMemberSessionId(m, hostId, coordId, hostSessions);
+        if (sid !== null) addBinding(m.name, sid);
+      }
+    } else {
+      addBinding('coordinator', coordId);
+      const subs = this.directSubagentsOf(coordId);
+      for (let i = 0; i < subs.length; i++) {
+        const cleaned = subs[i].title.trim().replace(/^@+/, '');
+        addBinding(cleaned.length > 0 ? cleaned : rawSessionIdOf(subs[i].id), subs[i].id);
+      }
+    }
+
+    return extractSwarmPendingApprovals(sources, fallbackTitle);
+  }
+
+  swarmMemberTurnStartedAtFor(fullSessionId: string): Record<string, number> {
+    const out: Record<string, number> = {};
+    const coordId = this.swarmCoordinatorIdFor(fullSessionId);
+    if (coordId === null) return out;
+    const slash = coordId.indexOf('/');
+    const hostId = slash > 0 ? coordId.slice(0, slash) : '';
+    if (hostId.length === 0) return out;
+    const hostSessions = this.allHostSessions(hostId);
+    const byId = new Map<string, SessionSummary>();
+    for (let i = 0; i < hostSessions.length; i++) byId.set(hostSessions[i].id, hostSessions[i]);
+    const snapshot = swarmFullSnapshotOf(coordId) ?? null;
+    if (snapshot !== null) {
+      for (let i = 0; i < snapshot.members.length; i++) {
+        const m = snapshot.members[i];
+        const sid = resolveSwarmMemberSessionId(m, hostId, coordId, hostSessions);
+        const s = sid !== null ? byId.get(sid) : undefined;
+        if (s?.startedAt !== undefined && s.startedAt > 0) {
+          out[m.name.trim().toLowerCase()] = s.startedAt;
+        }
+      }
+    }
+    return out;
+  }
+
+  swarmSidebarMembersFor(coordinatorFullSessionId: string): SwarmSidebarMember[] {
+    if (coordinatorFullSessionId.length === 0) return [];
+    const hasSwarm = swarmFullSnapshotOf(coordinatorFullSessionId) !== undefined ||
+      swarmBadgeSummaryOf(coordinatorFullSessionId) !== undefined;
+    if (!hasSwarm) return [];
+    const snapshot = swarmFullSnapshotOf(coordinatorFullSessionId) ?? null;
+    const subagents = this.directSubagentsOf(coordinatorFullSessionId);
+    return deriveSwarmSidebarMembers(true, snapshot, subagents);
+  }
+
+  async ensureSwarmSnapshot(fullSessionId: string, force: boolean = false): Promise<SwarmSnapshot | null> {
+    if (fullSessionId.length === 0) return null;
+    const slash = fullSessionId.indexOf('/');
+    if (slash <= 0) return null;
+    const hostId = fullSessionId.slice(0, slash);
+    const rawId = fullSessionId.slice(slash + 1);
+    if (!force) {
+      const cached = this.swarmSnapshotFor(fullSessionId);
+      if (cached !== null) {
+        this.refreshSwarmMemberAsks(fullSessionId);
+        return cached;
+      }
+    }
+    const fetchKey = `${hostId}/${rawId}`;
+    if (this.swarmFetchInFlight.has(fetchKey)) {
+      return this.swarmSnapshotFor(fullSessionId);
+    }
+    this.swarmFetchInFlight.add(fetchKey);
+    try {
+      const raw = await this.requestHost(hostId, 'sessions.snapshot', buildSessionsSnapshotParams(rawId));
+      const state = parseSwarmFromSessionSnapshot(raw, rawId);
+      if (state.memberInfo !== null) {
+        registerSwarmMemberInfo(rawId, state.memberInfo);
+        registerSwarmMemberInfo(fullSessionId, state.memberInfo);
+      }
+      if (state.snapshot !== null) {
+        registerSwarmFullSnapshot(rawId, state.snapshot);
+        registerSwarmFullSnapshot(fullSessionId, state.snapshot);
+        this.swarmRevision++;
+        this.refreshSwarmMemberAsks(fullSessionId);
+        return state.snapshot;
+      }
+      if (state.coordinatorSessionId !== null && state.coordinatorSessionId !== rawId) {
+        const coordRaw = state.coordinatorSessionId;
+        const coordFull = `${hostId}/${coordRaw}`;
+        const rawCoord = await this.requestHost(hostId, 'sessions.snapshot', buildSessionsSnapshotParams(coordRaw));
+        const coordState = parseSwarmFromSessionSnapshot(rawCoord, coordRaw);
+        if (coordState.snapshot !== null) {
+          registerSwarmFullSnapshot(coordRaw, coordState.snapshot);
+          registerSwarmFullSnapshot(coordFull, coordState.snapshot);
+          this.swarmRevision++;
+          this.refreshSwarmMemberAsks(coordFull);
+          return coordState.snapshot;
+        }
+      }
+      return null;
+    } catch {
+      return this.swarmSnapshotFor(fullSessionId);
+    } finally {
+      this.swarmFetchInFlight.delete(fetchKey);
+    }
+  }
+
+  refreshSwarmMemberAsks(fullSessionId: string): void {
+    const coordId = this.swarmCoordinatorIdFor(fullSessionId);
+    if (coordId === null) return;
+    const slash = coordId.indexOf('/');
+    const hostId = slash > 0 ? coordId.slice(0, slash) : '';
+    if (hostId.length === 0) return;
+    const hostSessions = this.allHostSessions(hostId);
+    const snapshot = swarmFullSnapshotOf(coordId) ?? null;
+    const targets: string[] = [coordId];
+    if (snapshot !== null) {
+      for (let i = 0; i < snapshot.members.length; i++) {
+        const sid = resolveSwarmMemberSessionId(snapshot.members[i], hostId, coordId, hostSessions);
+        if (sid !== null && !targets.includes(sid)) targets.push(sid);
+      }
+    } else {
+      const subs = this.directSubagentsOf(coordId);
+      for (let i = 0; i < subs.length; i++) {
+        if (!targets.includes(subs[i].id)) targets.push(subs[i].id);
+      }
+    }
+    this.refreshPendingAsks(targets);
+  }
+
+  setSwarmFocus(swarmId: string, agentId: string | null): void {
+    if (swarmId.length === 0) return;
+    if (agentId === null || agentId.length === 0) {
+      this.swarmFocusById = recordDropKey(this.swarmFocusById, swarmId);
+    } else {
+      this.swarmFocusById = recordSet(this.swarmFocusById, swarmId, agentId);
+    }
+  }
+
+  swarmFocusFor(swarmId: string): string | null {
+    const val = this.swarmFocusById[swarmId];
+    return val !== undefined && val.length > 0 ? val : null;
+  }
+
+  requestOpenSwarmApproval(target: SwarmApprovalOpenTarget): void {
+    this.pendingSwarmApprovalOpen = target;
+  }
+
+  clearOpenSwarmApproval(): void {
+    this.pendingSwarmApprovalOpen = null;
   }
 
   async submitQuestion(sessionId: string, requestId: string, answers: QuestionAnswer[]): Promise<void> {
@@ -6009,6 +6295,20 @@ export class AppStore {
           });
         }
       }
+      if (ev.type === 'session.patch' || ev.type === 'swarm.changed' || ev.type === 'swarm.snapshot') {
+        const rawObj = ev.raw as Record<string, Object | null | undefined> | null | undefined;
+        const rawSid = rawObj !== null && rawObj !== undefined && typeof rawObj['sessionId'] === 'string'
+          ? (rawObj['sessionId'] as string)
+          : '';
+        if (rawSid.length > 0) {
+          const swSnap = extractSwarmFromHostEvent(ev.type, ev.raw, rawSid);
+          if (swSnap !== null) {
+            registerSwarmFullSnapshot(rawSid, swSnap);
+            registerSwarmFullSnapshot(`${hostId}/${rawSid}`, swSnap);
+            this.swarmRevision++;
+          }
+        }
+      }
       this.hostEventListeners.forEach((listener: HostEventListener): void => {
         try {
           listener(hostId, ev);
@@ -6062,6 +6362,7 @@ export class AppStore {
     if (listsDirty) {
       this.saveListsToCache(hostId);
       this.refreshPendingAsks();
+      this.swarmRevision++;
     }
     const thread = update.thread;
     if (thread) {

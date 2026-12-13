@@ -12,6 +12,7 @@ import { KettuIcon } from './KettuIcon';
 import { ConnectionMark, signalColor } from './ConnectionMark';
 import { ProjectIconMark } from './ProjectIconMark';
 import { prStateColor } from './SessionBarMenus';
+import { SwarmHeaderChip } from './SwarmMarks';
 
 function headerGlassOptions(isDark: boolean, fallback: string): BackgroundBlurStyleOptions {
   return {
@@ -47,13 +48,19 @@ export struct SessionHeader {
   @Prop findQuery: string = '';
   @Prop findIndex: number = 0;
   @Prop findTotal: number = 0;
+  @Prop hasSwarm: boolean = false;
+  @Prop swarmWorkingCount: number = 0;
+  @Prop swarmNeedsYouCount: number = 0;
+  @Prop swarmPanelOpen: boolean = false;
   @State restored: boolean = false;
+  @State private headerWidthVp: number = 390;
   private restoreTimer: number = -1;
   onBack: () => void = () => {};
   onRetry: () => void = () => {};
   onToggleSessionMenu: () => void = () => {};
   onTogglePanelMenu: () => void = () => {};
   onOpenLastPanel: () => void = () => {};
+  onOpenSwarm: () => void = () => {};
   onToggleViewersMenu: () => void = () => {};
   onRenameChange: (value: string) => void = () => {};
   onFinishRename: () => void = () => {};
@@ -386,6 +393,18 @@ export struct SessionHeader {
           ? sessionStrings(this.strings.language).subagent
           : sessionStrings(this.strings.language).session);
 
+        if (this.hasSwarm && this.headerWidthVp >= 600) {
+          SwarmHeaderChip({
+            workingCount: this.swarmWorkingCount,
+            needsYouCount: this.swarmNeedsYouCount,
+            isOpen: this.swarmPanelOpen,
+            palette: this.palette,
+            language: this.strings.language,
+            isDark: this.isDark,
+            onTap: (): void => this.onOpenSwarm(),
+          });
+        }
+
         if (this.showPanelButton) {
           Stack({ alignContent: Alignment.Center }) {
             Column()
@@ -420,9 +439,28 @@ export struct SessionHeader {
       .width('100%')
       .padding({ left: 12, right: 12 })
       .onAreaChange((_old: Area, next: Area): void => {
+        const w = Number(next.width);
+        if (w > 0 && Math.abs(w - this.headerWidthVp) > 1) this.headerWidthVp = w;
         const h = Number(next.height);
         if (h > 0) this.onBarHeightChange(h);
       });
+
+      if (this.hasSwarm && this.headerWidthVp < 600) {
+        Row() {
+          SwarmHeaderChip({
+            workingCount: this.swarmWorkingCount,
+            needsYouCount: this.swarmNeedsYouCount,
+            isOpen: this.swarmPanelOpen,
+            palette: this.palette,
+            language: this.strings.language,
+            isDark: this.isDark,
+            onTap: (): void => this.onOpenSwarm(),
+          });
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.Center)
+        .padding({ left: 16, right: 16, top: 2, bottom: 2 });
+      }
 
       if (this.finding) {
         Row({ space: 6 }) {

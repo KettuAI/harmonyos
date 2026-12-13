@@ -26,6 +26,7 @@ import {
   sessionNeedsAnswer,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import type { SwarmSidebarMember } from '../state/SwarmProtocol';
 import type {
   GitChangedFile,
   GitFileDiffResult,
@@ -53,6 +54,7 @@ import { KettuIcon } from './KettuIcon';
 import { prStateColor } from './SessionBarMenus';
 import type { SessionSheetPanelKind } from './SessionBarMenus';
 import { SiteIconBadge } from './SiteIconBadge';
+import { SwarmMemberMark, SwarmWorkingSpinner } from './SwarmMarks';
 import { UsageFormat } from './UsageFormat';
 import { ArtifactViewerPage } from '../pages/ArtifactViewerPage';
 import { DeviceViewerPage } from '../pages/DeviceViewerPage';
@@ -827,6 +829,16 @@ export struct SessionPanelSheet {
 
   // MARK: Board (Sub-agents + Background tasks)
 
+  private swarmMemberForSubagent(sub: SessionSummary): SwarmSidebarMember | undefined {
+    const members = this.store.swarmSidebarMembersFor(this.sessionId);
+    for (let i = 0; i < members.length; i++) {
+      if (members[i].sessionId === sub.id || members[i].summary?.id === sub.id) {
+        return members[i];
+      }
+    }
+    return undefined;
+  }
+
   @Builder
   private BoardBody() {
     if (this.taskOutputTitle.length > 0) {
@@ -868,14 +880,23 @@ export struct SessionPanelSheet {
               .fontColor(this.palette.ink3);
             ForEach(directSubagentsOf(this.hostSessions(), this.sessionId), (sub: SessionSummary) => {
               Row({ space: 10 }) {
-                KettuIcon({ icon: 'subagent', iconSize: 17, tint: this.palette.iconInk });
-                Circle()
-                  .width(8)
-                  .height(8)
-                  .fill(sessionNeedsAnswer(sub) ? this.palette.attDot :
-                    isSessionRunning(sub) ? this.palette.fox : this.palette.ok);
+                if (this.swarmMemberForSubagent(sub) !== undefined) {
+                  SwarmMemberMark({
+                    name: this.swarmMemberForSubagent(sub)!.name,
+                    colorKey: this.swarmMemberForSubagent(sub)!.colorKey,
+                    markSize: 20,
+                    isDark: this.isDark,
+                  });
+                } else {
+                  KettuIcon({ icon: 'subagent', iconSize: 17, tint: this.palette.iconInk });
+                  Circle()
+                    .width(8)
+                    .height(8)
+                    .fill(sessionNeedsAnswer(sub) ? this.palette.attDot :
+                      isSessionRunning(sub) ? this.palette.fox : this.palette.ok);
+                }
                 Column({ space: 2 }) {
-                  Text(sub.title)
+                  Text(this.swarmMemberForSubagent(sub)?.name ?? sub.title)
                     .fontSize(scaledFont(14.5, this.store.textSizeIndex))
                     .fontWeight(FontWeight.Medium)
                     .fontColor(this.palette.ink)
@@ -887,6 +908,21 @@ export struct SessionPanelSheet {
                 }
                 .alignItems(HorizontalAlign.Start)
                 .layoutWeight(1);
+                if (this.swarmMemberForSubagent(sub) !== undefined) {
+                  if (this.swarmMemberForSubagent(sub)!.needsYou) {
+                    Column()
+                      .width(7)
+                      .height(7)
+                      .borderRadius(3.5)
+                      .backgroundColor(this.palette.attDot);
+                  } else if (this.swarmMemberForSubagent(sub)!.working) {
+                    SwarmWorkingSpinner({
+                      spinnerSize: 13,
+                      color: this.palette.control,
+                      reduceMotion: this.store.reduceMotion,
+                    });
+                  }
+                }
                 KettuIcon({ icon: 'chevron-right', iconSize: 14, tint: this.palette.faint });
               }
               .width('100%')
@@ -897,7 +933,7 @@ export struct SessionPanelSheet {
                 this.onClose();
                 this.onOpenSession(sub.id);
               });
-            }, (sub: SessionSummary): string => `${sub.id}:${sub.status}`);
+            }, (sub: SessionSummary): string => `${sub.id}:${sub.status}:${sub.pendingRequestCount}:${this.store.swarmRevision}`);
           }
 
           if ((this.store.activeThread.background ?? []).length > 0) {
