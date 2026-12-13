@@ -13,6 +13,7 @@ import {
   initialAccountState,
   planExternalSession,
   resolveAdaptiveLayout,
+  resolvedColorModeIsDark,
 } from '@kettu/kit';
 import type {
   AdaptiveLayoutMetrics,
@@ -33,6 +34,7 @@ import type {
   Routine,
   RoutineExample,
   SessionSummary,
+  ThemeMode,
 } from '@kettu/kit';
 import { ACCOUNT_STATE_KEY } from '../state/AccountState';
 import {
@@ -62,12 +64,14 @@ import {
   DEMO_PROJECT_HARMONY,
 } from '../state/DemoHostResponder';
 import { AppStore, resolveLanguage } from '../state/AppStore';
+import type { HostEventUnsubscribe } from '../state/AppStore';
 import { deviceCache } from '../state/DeviceCacheStore';
+import type { HostWireEvent } from '../state/LiveSessions';
 import { notificationController } from '../state/NotificationController';
 import type { NeedItem } from '../state/RequestStore';
-import { THEME_REVISION_KEY, themeStore } from '../state/ThemeStore';
+import { THEME_PINNED_MODE_KEY, THEME_REVISION_KEY, themeStore } from '../state/ThemeStore';
 import { MONO_FONT_FAMILY, scaledFont, SERIF_FONT_FAMILY } from '../theme/Typography';
-import { resolvePalette, ThemePalette } from '../theme/Palette';
+import { resolvePalette, resolveProtectedPalette, ThemePalette } from '../theme/Palette';
 import { KettuStrings, stringsFor } from '../theme/Strings';
 import type { BotPanelTab, BotSettingsTab, NewBotPrefill } from '../theme/BotV2Strings';
 import { projectStrings } from '../theme/ProjectStrings';
@@ -114,6 +118,7 @@ import type {
   WorkbenchSessionAction,
 } from '../components/SessionWorkbenchSheet';
 import { TabTopBar } from '../components/TabTopBar';
+import { ThemeBackgroundLayer } from '../components/ThemeBackgroundLayer';
 import { ToastOverlay } from '../components/ToastOverlay';
 import { askLinkConfirmation, LinkConfirmationOverlay } from '../components/LinkConfirmationSheet';
 import { AppLockOverlay, PrivacyBlurVeil } from '../components/AppLockOverlay';
@@ -294,6 +299,7 @@ struct Index {
   @StorageLink(SYSTEM_DARK_MODE_KEY) @Watch('syncStatusBar') systemDark: boolean = false;
   @StorageLink(SYSTEM_LANGUAGE_KEY) systemLanguage: string = 'zh-Hans';
   @StorageLink(THEME_REVISION_KEY) @Watch('syncStatusBar') themeRev: number = 0;
+  @StorageLink(THEME_PINNED_MODE_KEY) @Watch('syncStatusBar') themePinnedMode: string = '';
   @StorageLink(TOP_INSET_KEY) topInset: number = 0;
   @StorageLink(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @StorageLink(NAV_INDICATOR_INSET_KEY) navIndicatorInset: number = 0;
@@ -343,17 +349,40 @@ struct Index {
   @State dockExpanded: boolean = true;
   private routeSeq: number = 1;
   private sessionActionSeq: number = 1;
+  private themeEventUnsub: HostEventUnsubscribe | null = null;
 
   private isDark(): boolean {
-    if (this.store.themePreference === 'dark') return true;
-    if (this.store.themePreference === 'light') return false;
-    return this.systemDark;
+    const pinned: ThemeMode | null = this.themePinnedMode === 'light' || this.themePinnedMode === 'dark'
+      ? this.themePinnedMode as ThemeMode
+      : null;
+    return resolvedColorModeIsDark(this.store.themePreference, this.systemDark, pinned);
   }
 
   private palette(): ThemePalette {
     // Read themeRev so dynamic theme switches repaint every tab & page immediately.
     if (this.themeRev < 0) return resolvePalette(this.isDark());
     return resolvePalette(this.isDark());
+  }
+
+  private protectedPalette(): ThemePalette {
+    return resolveProtectedPalette(this.isDark());
+  }
+
+  private openMarketplace(
+    space: MarketplaceSpace = 'discover',
+    category: MarketplaceCategory = 'all',
+    hostId?: string,
+  ): void {
+    const resolvedHostId = hostId !== undefined && hostId.length > 0
+      ? hostId
+      : (this.store.selectedHostId ?? this.store.hosts[0]?.id ?? '');
+    this.pushRoute({
+      id: this.nextRouteId(),
+      kind: 'market',
+      hostId: resolvedHostId,
+      marketSpace: space,
+      marketCategory: category,
+    });
   }
 
   private strings(): KettuStrings {
@@ -1173,11 +1202,15 @@ struct Index {
     const font = this.getUIContext().getFont();
     font.registerFont({ familyName: SERIF_FONT_FAMILY, familySrc: $rawfile('fonts/source_serif_4.ttf') });
     font.registerFont({ familyName: MONO_FONT_FAMILY, familySrc: $rawfile('fonts/jetbrains_mono.ttf') });
+    themeStore.attachUIContext(this.getUIContext());
     themeStore.initialize();
     this.store.deviceCache = deviceCache() ?? null;
     this.store.onHostConnected = (hostId: string): void => {
       void themeStore.refresh(this.store, hostId);
     };
+    this.themeEventUnsub = this.store.onHostEvent((hostId: string, ev: HostWireEvent): void => {
+      themeStore.handleHostWireEvent(this.store, hostId, ev.type, ev.raw);
+    });
     this.store.onNotificationStateChanged = (
       items: NeedItem[],
       pendingPairingCount: number,
@@ -1207,6 +1240,10 @@ struct Index {
   }
 
   aboutToDisappear(): void {
+    if (this.themeEventUnsub !== null) {
+      this.themeEventUnsub();
+      this.themeEventUnsub = null;
+    }
     this.store.onHostConnected = null;
     this.store.onNotificationStateChanged = null;
     this.store.closeConnections();
@@ -2256,6 +2293,8 @@ struct Index {
         onAddComputer: (): void => { this.store.openPairingSheet(); },
         onOpenBots: (): void => this.openBotsList(),
         onOpenWorkflows: (): void => this.openWorkflowLibrary(),
+        onOpenMarketplace: (space: MarketplaceSpace, category: MarketplaceCategory): void =>
+          this.openMarketplace(space, category),
       });
     } else if ((route.kind === 'bot' || route.kind === 'bot_hub') && route.botId !== undefined && route.botId.length > 0) {
       BotPage({
@@ -2435,7 +2474,7 @@ struct Index {
         if (this.store.showsOnboarding) {
           WelcomeView({
             store: this.store,
-            palette: this.palette(),
+            palette: this.protectedPalette(),
             strings: this.strings(),
             isDark: this.isDark(),
             topInset: this.topInset,
@@ -2448,6 +2487,11 @@ struct Index {
             .height('100%')
             .backgroundColor(this.palette().app);
         } else {
+          ThemeBackgroundLayer({
+            region: 'window',
+            isDark: this.isDark(),
+            reduceMotion: this.store.reduceMotion,
+          });
           AdaptiveShellLayout({
             viewportWidth: this.effectiveViewportWidth(),
             viewportHeight: this.effectiveViewportHeight(),
@@ -2582,20 +2626,20 @@ struct Index {
           });
         }
 
-        // Modal Pairing Sheet scrim + drawer
+        // Modal Pairing Sheet scrim + drawer (protected surface: always built-in Kettu palette)
         if (this.store.pairing.active) {
           Stack({ alignContent: Alignment.Bottom }) {
             Column()
               .width('100%')
               .height('100%')
-              .backgroundColor(this.palette().scrim)
+              .backgroundColor(this.protectedPalette().scrim)
               .onClick(() => {
                 this.store.closePairingSheet();
               });
 
             PairingSheet({
               store: this.store,
-              palette: this.palette(),
+              palette: this.protectedPalette(),
               strings: this.strings(),
               bottomInset: this.bottomInset,
             });
@@ -2640,7 +2684,7 @@ struct Index {
         });
 
         LinkConfirmationOverlay({
-          palette: this.palette(),
+          palette: this.protectedPalette(),
           language: this.strings().language,
           textSizeIndex: this.store.textSizeIndex,
         });
@@ -2668,9 +2712,9 @@ struct Index {
         this.PairingRequestOverlay(this.store.frontPairingRequest);
       }
 
-      // Multitasking privacy blur veil while inactive/backgrounded
+      // Multitasking privacy blur veil while inactive/backgrounded (protected surface)
       PrivacyBlurVeil({
-        palette: this.palette(),
+        palette: this.protectedPalette(),
         isDark: this.isDark(),
         lang: this.strings().language,
         textSizeIndex: this.store.textSizeIndex,
@@ -2678,7 +2722,7 @@ struct Index {
 
       if (this.security.locked) {
         AppLockOverlay({
-          palette: this.palette(),
+          palette: this.protectedPalette(),
           isDark: this.isDark(),
           strings: this.strings(),
           textSizeIndex: this.store.textSizeIndex,
@@ -3104,7 +3148,7 @@ struct Index {
       Column()
         .width('100%')
         .height('100%')
-        .backgroundColor(this.palette().scrim)
+        .backgroundColor(this.protectedPalette().scrim)
         .onClick((): void => {
           this.store.dismissPairingRequestSheet();
         });
@@ -3112,7 +3156,7 @@ struct Index {
       PairingRequestSheet({
         store: this.store,
         request: request,
-        palette: this.palette(),
+        palette: this.protectedPalette(),
         strings: this.strings(),
         bottomInset: this.bottomInset,
         queueCount: this.store.pendingPairingCount,

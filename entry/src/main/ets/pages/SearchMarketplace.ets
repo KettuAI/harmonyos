@@ -22,6 +22,8 @@ import {
   isDiscoveryRowListedAsFound,
   isMarketplaceHostOnline,
   isVerifiedDiscoverItem,
+  KETTU_THEME_BUILTIN_ID,
+  manifestOfInstalledTheme,
   mergeDiscoverItems,
   parseAgentOwnPlugins,
   parseExternalSkillsFromMarketSkills,
@@ -42,6 +44,7 @@ import type {
   DiscoverSectionGroup,
   DiscoverSectionId,
   HostSummary,
+  InstalledTheme,
   KeptMarketSkill,
   MarketplaceCategory,
   MarketplaceDiscoverItem,
@@ -69,6 +72,11 @@ import {
 } from '../components/MarketplaceAddSheets';
 import { MarketplaceInstallSheet } from '../components/MarketplaceInstallSheet';
 import {
+  InstalledThemesSection,
+  ThemeDiscoverCard,
+  ThemeSwatchPreview,
+} from '../components/MarketplaceThemesView';
+import {
   MarketItemTile,
   MarketRadioDot,
   MarketStatusPill,
@@ -93,13 +101,25 @@ import {
   parseMcpLibraryServersFromSettings,
 } from '../state/McpProtocol';
 import {
+  THEME_REVISION_KEY,
+  THEME_SELECTED_ID_KEY,
+  themeStore,
+} from '../state/ThemeStore';
+import { parseHostThemes } from '../state/ThemesProtocol';
+import {
   MarketplaceStrings,
   discoverSectionSubtitle,
   discoverSectionTitle,
   marketplaceCategoryLabel,
   marketplaceStrings,
 } from '../theme/MarketplaceStrings';
-import { DARK_PALETTE, ThemePalette } from '../theme/Palette';
+import {
+  DARK_PALETTE,
+  kettuThemePreview,
+  resolveInstalledThemePreview,
+  resolveProtectedPalette,
+  ThemePalette,
+} from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
 
@@ -125,6 +145,8 @@ function emptyInstalledSummary(): MarketplaceInstalledSummary {
 @Component
 export struct SearchMarketplace {
   @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
+  @StorageLink(THEME_REVISION_KEY) themeRev: number = 0;
+  @StorageLink(THEME_SELECTED_ID_KEY) selectedThemeId: string = KETTU_THEME_BUILTIN_ID;
   @ObjectLink store: AppStore;
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
@@ -206,6 +228,10 @@ export struct SearchMarketplace {
   @State private connectMcpOpen: boolean = false;
   @State private connectServerId: string = '';
   @State private connectServerName: string = '';
+  @State private themeConflictOpen: boolean = false;
+  @State private themeConflictToken: string = '';
+  @State private themeConflictName: string = '';
+  @State private themeConflictBusy: boolean = false;
 
   private readonly categoryItems: MarketplaceCategory[] = MARKETPLACE_CATEGORIES.slice();
   private readonly primarySpaceItems: MarketplacePrimarySpace[] = MARKETPLACE_PRIMARY_SPACES.slice();
@@ -220,6 +246,7 @@ export struct SearchMarketplace {
   private unsubHostEvents: HostEventUnsubscribe | null = null;
 
   aboutToAppear(): void {
+    themeStore.initialize();
     this.activeHostId = resolveMarketplaceHostId(this.store.hosts, this.hostId);
     if (this.initialSpace === 'installed') {
       this.primarySpace = 'installed';
@@ -234,6 +261,11 @@ export struct SearchMarketplace {
 
     this.unsubHostEvents = this.store.onHostEvent((hId: string, ev: HostWireEvent): void => {
       if (hId !== this.effectiveHostId()) return;
+      if (ev.type === 'themes.changed') {
+        themeStore.handleHostWireEvent(this.store, hId, ev.type, ev.raw);
+        void this.loadInstalled(this.hostGeneration);
+        return;
+      }
       if (ev.type === 'market.publishedChanged') {
         void this.loadPublished(this.hostGeneration);
         return;
@@ -704,6 +736,7 @@ export struct SearchMarketplace {
         this.safeRequestHost(targetHostId, 'market.communityInstalled', null),
         this.safeRequestHost(targetHostId, 'market.ownPlugins', null),
         this.safeRequestHost(targetHostId, 'market.checkSkillUpdates', null),
+        this.safeRequestHost(targetHostId, 'themes.get', null),
       ]);
       if (expectedHostGen !== this.hostGeneration) return;
 
@@ -718,7 +751,11 @@ export struct SearchMarketplace {
         skills: results[7],
         workflows: results[8],
         communityInstalled: results[9],
+        themes: results[12],
       };
+      if (results[12] !== null) {
+        themeStore.applyHostThemes(targetHostId, this.currentHostName(), parseHostThemes(results[12]), this.store);
+      }
       this.installedSummary = buildInstalledSummary(sources);
       this.mcpLibraryServers = parseMcpLibraryServersFromSettings(results[0]);
       this.keptSkills = parseKeptMarketSkillsFromSettings(results[0]);
@@ -770,6 +807,44 @@ export struct SearchMarketplace {
       item.locales,
       this.strings.language,
     ).title;
+
+    if (mode === 'one_tap_theme') {
+      const existingTheme = this.matchingInstalledThemeForDiscover(item);
+      const needsUpdate = this.themeUpdateAvailableForDiscover(item);
+      if (existingTheme !== null && !needsUpdate) {
+        if (existingTheme.id === this.selectedThemeId) {
+          this.openMatchingInstalledItem(item);
+        } else {
+          themeStore.selectTheme(existingTheme.id, this.store, hostId);
+        }
+        return;
+      }
+      if (this.oneTapInstallingId.length > 0) return;
+      this.oneTapInstallingId = item.id;
+      try {
+        const res = await themeStore.installFromMarketplace(this.store, hostId, item.id, needsUpdate, true);
+        if (res.status === 'conflict' && res.conflictToken !== undefined) {
+          this.themeConflictToken = res.conflictToken;
+          this.themeConflictName = res.existingName ?? title;
+          this.themeConflictOpen = true;
+        } else if (res.status === 'installed') {
+          await this.loadInstalled(this.hostGeneration);
+          this.store.showToast(
+            (needsUpdate ? this.ms().themeUpdatedToast : this.ms().themeInstalledToast).replace('{name}', title),
+            '',
+            undefined,
+            'check',
+          );
+        } else if (res.error !== undefined) {
+          this.store.showToast(res.error, '', undefined, 'alert');
+        }
+      } catch (err) {
+        this.store.showToast(err instanceof Error ? err.message : String(err), '', undefined, 'alert');
+      } finally {
+        this.oneTapInstallingId = '';
+      }
+      return;
+    }
 
     if (mode === 'one_tap_skill') {
       if (this.oneTapInstallingId.length > 0) return;
@@ -981,7 +1056,65 @@ export struct SearchMarketplace {
     if (cat === 'plugin') return counts.plugin;
     if (cat === 'skill') return counts.skill;
     if (cat === 'mcp') return counts.mcp;
+    if (cat === 'theme') return counts.theme;
     return counts.workflow;
+  }
+
+  private matchingInstalledThemeForDiscover(item: MarketplaceDiscoverItem): InstalledTheme | null {
+    if (item.kind !== 'theme' || this.themeRev < 0) return null;
+    for (let i = 0; i < themeStore.installed.length; i++) {
+      const t = themeStore.installed[i];
+      if (t.marketplace?.listingId === item.id || t.id === item.id) {
+        return t;
+      }
+    }
+    return null;
+  }
+
+  private themeUpdateAvailableForDiscover(item: MarketplaceDiscoverItem): boolean {
+    const existing = this.matchingInstalledThemeForDiscover(item);
+    if (existing === null || existing.marketplace === undefined) return false;
+    if (item.version === null || item.version.length === 0) return false;
+    return item.version !== existing.marketplace.version;
+  }
+
+  private discoverThemeVersionsMap(): Record<string, string> {
+    const map: Record<string, string> = {};
+    for (let i = 0; i < this.mergedDiscoverItems.length; i++) {
+      const it = this.mergedDiscoverItems[i];
+      if (it.kind === 'theme' && it.version !== null && it.version.length > 0) {
+        map[it.id] = it.version;
+      }
+    }
+    return map;
+  }
+
+  private async confirmThemeConflictReplace(): Promise<void> {
+    if (this.themeConflictBusy || this.themeConflictToken.length === 0) return;
+    this.themeConflictBusy = true;
+    try {
+      const res = await themeStore.confirmReplaceConflict(
+        this.store,
+        this.themeConflictToken,
+        true,
+        this.effectiveHostId(),
+      );
+      this.themeConflictOpen = false;
+      this.themeConflictToken = '';
+      if (res.status === 'installed') {
+        await this.loadInstalled(this.hostGeneration);
+        this.store.showToast(
+          this.ms().themeInstalledToast.replace('{name}', this.themeConflictName),
+          '',
+          undefined,
+          'check',
+        );
+      } else if (res.error !== undefined) {
+        this.store.showToast(res.error, '', undefined, 'alert');
+      }
+    } finally {
+      this.themeConflictBusy = false;
+    }
   }
 
   private userInstalledItems(): MarketplaceInstalledItem[] {
@@ -1001,6 +1134,22 @@ export struct SearchMarketplace {
   }
 
   private installedCountForCategory(cat: MarketplaceCategory): number {
+    if (cat === 'theme') {
+      if (this.themeRev < 0) return 1;
+      const q = this.installedQuery.trim().toLowerCase();
+      if (q.length === 0) return 1 + themeStore.installed.length;
+      const builtInTag = this.ms().installedBuiltInBadge.toLowerCase();
+      let count = ('kettu'.includes(q) || 'default'.includes(q) || builtInTag.includes(q)) ? 1 : 0;
+      for (let i = 0; i < themeStore.installed.length; i++) {
+        const t = themeStore.installed[i];
+        const m = manifestOfInstalledTheme(t);
+        const author = m !== null ? (m.author ?? '') : (t.author ?? '');
+        const desc = m !== null ? (m.description ?? '') : (t.description ?? '');
+        const hay = `${t.id} ${t.name} ${author} ${desc}`.toLowerCase();
+        if (hay.includes(q)) count++;
+      }
+      return count;
+    }
     const all = this.filteredUserInstalledItems();
     if (cat === 'all') return all.length;
     let n = 0;
@@ -1118,6 +1267,11 @@ export struct SearchMarketplace {
       MenuItem({ content: this.ms().installedAddImport })
         .onClick((): void => {
           this.importAllOpen = true;
+        });
+      MenuItem({ content: this.ms().themeImportAction })
+        .onClick((): void => {
+          this.installedCategory = 'theme';
+          this.selectPrimarySpace('installed');
         });
     }
   }
@@ -1336,6 +1490,24 @@ export struct SearchMarketplace {
 
   @Builder
   private DiscoverRow(item: MarketplaceDiscoverItem, kindFiltered: boolean) {
+    if (item.kind === 'theme') {
+      ThemeDiscoverCard({
+        item,
+        installedThemeId: this.matchingInstalledThemeForDiscover(item)?.id ?? '',
+        activeThemeId: this.selectedThemeId,
+        updateAvailable: this.themeUpdateAvailableForDiscover(item),
+        busy: this.oneTapInstallingId === item.id,
+        palette: this.palette,
+        lang: this.strings.language,
+        textSizeIndex: this.store.textSizeIndex,
+        onTap: (): void => {
+          this.selectedDiscoverItem = item;
+        },
+        onAction: (): void => {
+          void this.handleRowQuickInstall(item);
+        },
+      });
+    } else {
     Row({ space: 12 }) {
       MarketItemTile({
         kind: item.kind,
@@ -1417,6 +1589,7 @@ export struct SearchMarketplace {
     .onClick((): void => {
       this.selectedDiscoverItem = item;
     });
+    }
   }
 
   @Builder
@@ -1897,7 +2070,38 @@ export struct SearchMarketplace {
       .width('100%')
       .margin({ bottom: 12 });
 
-      if (this.installedLoading && this.installedSummary.items.length === 0) {
+      if (this.installedCategory === 'theme') {
+        Scroll(this.installedScroller) {
+          Column({ space: 14 }) {
+            InstalledThemesSection({
+              store: this.store,
+              hostId: this.effectiveHostId(),
+              hostName: this.currentHostName(),
+              online: this.isCurrentHostOnline(),
+              query: this.installedQuery,
+              palette: this.palette,
+              isDark: this.isDark(),
+              lang: this.strings.language,
+              textSizeIndex: this.store.textSizeIndex,
+              discoverVersions: this.discoverThemeVersionsMap(),
+              onOpenPlugin: (pluginId: string): void => {
+                this.selectedInstalledPluginId = pluginId;
+              },
+              onOpenDiscoverThemes: (): void => {
+                this.discoverCategory = 'theme';
+                this.selectPrimarySpace('discover');
+              },
+              onThemesChanged: (): void => {
+                void this.loadInstalled(this.hostGeneration);
+              },
+            });
+          }
+          .width('100%')
+          .padding({ left: 16, right: 16, top: 2, bottom: 32 + this.bottomInset });
+        }
+        .layoutWeight(1)
+        .scrollBar(BarState.Off);
+      } else if (this.installedLoading && this.installedSummary.items.length === 0) {
         Column() {
           TurnDots({ color: this.palette.control });
         }
@@ -2124,6 +2328,46 @@ export struct SearchMarketplace {
                   .alignItems(HorizontalAlign.Start);
                 }
               }, (kind: MarketplaceItemKind): string => `kind-group-${kind}`);
+            }
+
+            // 4b. Active theme summary entry row in Installed > All
+            if (this.installedCategory === 'all') {
+              Row({ space: 12 }) {
+                ThemeSwatchPreview({
+                  light: themeStore.activeTheme() !== null
+                    ? resolveInstalledThemePreview(themeStore.activeTheme() as InstalledTheme, false)
+                    : kettuThemePreview(false),
+                  dark: themeStore.activeTheme() !== null
+                    ? resolveInstalledThemePreview(themeStore.activeTheme() as InstalledTheme, true)
+                    : kettuThemePreview(true),
+                  pinnedMode: themeStore.pinnedMode ?? '',
+                  swatchWidth: 44,
+                  swatchHeight: 36,
+                  cornerRadius: 10,
+                  frameColor: this.palette.line,
+                  active: false,
+                });
+                Column({ space: 2 }) {
+                  Text(this.ms().catThemes)
+                    .fontSize(scaledFont(15, this.store.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.ink);
+                  Text(`${themeStore.selectedName} \u00B7 ${1 + themeStore.installed.length}`)
+                    .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink3);
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1);
+                KettuIcon({ icon: 'chevron-right', iconSize: 15, tint: this.palette.ink3 });
+              }
+              .width('100%')
+              .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+              .borderRadius(20)
+              .backgroundColor(this.palette.card)
+              .alignItems(VerticalAlign.Center)
+              .onClick((): void => {
+                this.installedCategory = 'theme';
+              });
             }
 
             // 5. Built into Kettu entry row
@@ -2502,6 +2746,45 @@ export struct SearchMarketplace {
     });
   }
 
+  @Builder
+  private ThemeConflictSheetBuilder() {
+    Column({ space: 14 }) {
+      Text(this.ms().themeConflictTitle)
+        .fontSize(scaledFont(17, this.store.textSizeIndex))
+        .fontWeight(FontWeight.Bold)
+        .fontColor(resolveProtectedPalette(this.isDark()).ink)
+        .width('100%');
+      Text(this.ms().themeConflictBody
+        .replace('{name}', this.themeConflictName)
+        .replace('{host}', this.currentHostName()))
+        .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+        .fontColor(resolveProtectedPalette(this.isDark()).ink2)
+        .width('100%');
+      Row({ space: 10 }) {
+        Button(this.ms().actionCancel)
+          .layoutWeight(1)
+          .height(40)
+          .borderRadius(12)
+          .fontColor(resolveProtectedPalette(this.isDark()).ink)
+          .backgroundColor(resolveProtectedPalette(this.isDark()).subtle)
+          .onClick((): void => { this.themeConflictOpen = false; });
+        Button(this.themeConflictBusy ? this.ms().actionInstalling : this.ms().themeConflictReplace)
+          .layoutWeight(1)
+          .height(40)
+          .borderRadius(12)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(resolveProtectedPalette(this.isDark()).onFill)
+          .backgroundColor(resolveProtectedPalette(this.isDark()).control)
+          .enabled(!this.themeConflictBusy)
+          .onClick((): void => { void this.confirmThemeConflictReplace(); });
+      }
+      .width('100%');
+    }
+    .width('100%')
+    .padding({ left: 18, right: 18, top: 18, bottom: 28 })
+    .backgroundColor(resolveProtectedPalette(this.isDark()).card);
+  }
+
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       if (this.selectedDiscoverItem !== null) {
@@ -2613,7 +2896,7 @@ export struct SearchMarketplace {
         Column({ space: 0 }) {
           this.TopBar();
 
-          if (this.store.hosts.length === 0) {
+          if (this.store.hosts.length === 0 && !(this.primarySpace === 'installed' && this.installedCategory === 'theme')) {
             Column({ space: 12 }) {
               KettuIcon({ icon: 'computer', iconSize: 32, tint: this.palette.faint });
               Text(this.ms().noHostPaired)
@@ -2625,6 +2908,26 @@ export struct SearchMarketplace {
             .padding({ left: 28, right: 28, top: 80 })
             .alignItems(HorizontalAlign.Center)
             .layoutWeight(1);
+          } else if (this.store.hosts.length === 0) {
+            Scroll(this.installedScroller) {
+              Column({ space: 14 }) {
+                InstalledThemesSection({
+                  store: this.store,
+                  hostId: '',
+                  hostName: '',
+                  online: false,
+                  query: this.installedQuery,
+                  palette: this.palette,
+                  isDark: this.isDark(),
+                  lang: this.strings.language,
+                  textSizeIndex: this.store.textSizeIndex,
+                });
+              }
+              .width('100%')
+              .padding({ left: 16, right: 16, top: 8, bottom: 32 + this.bottomInset });
+            }
+            .layoutWeight(1)
+            .scrollBar(BarState.Off);
           } else {
             this.SpaceSegmentBar();
             // Keep both spaces mounted in a Stack to avoid unmount/remount flicker and preserve scroll positions.
@@ -2697,6 +3000,11 @@ export struct SearchMarketplace {
         height: SheetSize.MEDIUM,
         showClose: false,
         backgroundColor: this.palette.desk,
+      });
+      Column().width(0).height(0).bindSheet($$this.themeConflictOpen, this.ThemeConflictSheetBuilder, {
+        height: SheetSize.FIT_CONTENT,
+        showClose: false,
+        backgroundColor: resolveProtectedPalette(this.isDark()).card,
       });
     }
     .width('100%')

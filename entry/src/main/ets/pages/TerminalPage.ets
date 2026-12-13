@@ -10,6 +10,7 @@ import { LengthMetricsUnit } from '@kit.ArkUI';
 import {
   applyTerminalModifiers,
   TERMINAL_ACK_CHARS,
+  TERMINAL_ANSI_COLORS,
   TERMINAL_BG,
   TERMINAL_CARET,
   TERMINAL_CARET_TEXT,
@@ -22,10 +23,11 @@ import type { TerminalInfoFull } from '@kettu/kit';
 import type { AppStore, HostEventUnsubscribe } from '../state/AppStore';
 import { parseTerminalWireEvent } from '../state/TerminalProtocol';
 import type { HostWireEvent } from '../state/LiveSessions';
+import { resolveProtectedPalette } from '../theme/Palette';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { terminalDevicesCopy } from '../theme/TerminalDevicesStrings';
-import { MONO_FONT_FAMILY } from '../theme/Typography';
+import { themeCodeFontFamily } from '../theme/Typography';
 import { KettuIcon } from '../components/KettuIcon';
 import {
   formatLiveCopy,
@@ -44,7 +46,7 @@ export struct TerminalPage {
   @Prop hostId: string = '';
   @Prop @Watch('onTerminalChanged') terminalId: string = '';
   @Prop initialInfo: TerminalInfoFull | null = null;
-  @Prop palette: ThemePalette;
+  @Prop @Watch('onPaletteChanged') palette: ThemePalette;
   @Prop language: AppLanguage = 'en';
   @Prop isDark: boolean = false;
   @Prop embedded: boolean = false;
@@ -99,6 +101,21 @@ export struct TerminalPage {
     this.tapGuardOpen = false;
     this.scrollOffset = 0;
     void this.attachNow();
+  }
+
+  onPaletteChanged(): void {
+    this.redraw();
+  }
+
+  private mapTerminalColor(raw: string): string {
+    if (raw === TERMINAL_BG) return this.palette.terminalBg;
+    if (raw === TERMINAL_FG) return this.palette.terminalFg;
+    for (let i = 0; i < TERMINAL_ANSI_COLORS.length; i++) {
+      if (raw === TERMINAL_ANSI_COLORS[i] && i < this.palette.terminalAnsi.length) {
+        return this.palette.terminalAnsi[i];
+      }
+    }
+    return raw;
   }
 
   private resolvedAgentName(): string {
@@ -288,11 +305,13 @@ export struct TerminalPage {
     const padX = this.getUIContext().vp2px(8);
     const padY = this.getUIContext().vp2px(6);
 
+    const termBg = this.palette.terminalBg;
+    const termCursor = this.palette.terminalCursor;
     ctx.resetTransform();
-    ctx.fillStyle = TERMINAL_BG;
+    ctx.fillStyle = termBg;
     ctx.fillRect(0, 0, wPx, hPx);
     const fontPx = Math.max(10, Math.round(cellH * 0.76));
-    ctx.font = `${fontPx}px ${MONO_FONT_FAMILY}, monospace`;
+    ctx.font = `${fontPx}px ${themeCodeFontFamily()}, monospace`;
     ctx.textBaseline = 'top';
 
     for (let r = 0; r < this.emulator.rows; r++) {
@@ -305,9 +324,13 @@ export struct TerminalPage {
         if (x > wPx) break;
         const isCaret = this.scrollOffset === 0 && this.emulator.cursorVisible &&
           r === this.emulator.cursorRow && c === this.emulator.cursorCol;
-        const bgColor = isCaret ? TERMINAL_CARET : (cell.inverse ? cell.fg : cell.bg);
-        const fgColor = isCaret ? TERMINAL_CARET_TEXT : (cell.inverse ? cell.bg : cell.fg);
-        if (bgColor !== TERMINAL_BG) {
+        const mappedFg = this.mapTerminalColor(cell.fg);
+        const mappedBg = this.mapTerminalColor(cell.bg);
+        const bgColor = isCaret ? termCursor : (cell.inverse ? mappedFg : mappedBg);
+        const fgColor = isCaret
+          ? (termCursor === TERMINAL_CARET ? TERMINAL_CARET_TEXT : termBg)
+          : (cell.inverse ? mappedBg : mappedFg);
+        if (bgColor !== termBg) {
           ctx.fillStyle = bgColor;
           ctx.fillRect(x, y, cellW + 0.5, cellH);
         }
@@ -393,15 +416,15 @@ export struct TerminalPage {
   @Builder
   private KillConfirmBuilder() {
     Column({ space: 14 }) {
-      Text(this.copy().killConfirmTitle).fontSize(17).fontWeight(600).fontColor(this.palette.ink).width('100%');
-      Text(this.copy().killConfirmHint).fontSize(13.5).fontColor(this.palette.ink2).width('100%');
+      Text(this.copy().killConfirmTitle).fontSize(17).fontWeight(600).fontColor(resolveProtectedPalette(this.isDark).ink).width('100%');
+      Text(this.copy().killConfirmHint).fontSize(13.5).fontColor(resolveProtectedPalette(this.isDark).ink2).width('100%');
       Row({ space: 10 }) {
-        Button(this.copy().cancel).height(40).layoutWeight(1).fontColor(this.palette.ink)
-          .backgroundColor(this.palette.subtle).borderRadius(12).onClick((): void => { this.killConfirmOpen = false; });
+        Button(this.copy().cancel).height(40).layoutWeight(1).fontColor(resolveProtectedPalette(this.isDark).ink)
+          .backgroundColor(resolveProtectedPalette(this.isDark).subtle).borderRadius(12).onClick((): void => { this.killConfirmOpen = false; });
         Button(this.copy().killTerminal).height(40).layoutWeight(1).fontWeight(600).fontColor('#FFFFFF')
-          .backgroundColor(this.palette.dangerStrong).borderRadius(12).onClick((): void => { void this.handleKill(); });
+          .backgroundColor(resolveProtectedPalette(this.isDark).dangerStrong).borderRadius(12).onClick((): void => { void this.handleKill(); });
       }.width('100%');
-    }.padding(20).width('100%').backgroundColor(this.palette.card);
+    }.padding(20).width('100%').backgroundColor(resolveProtectedPalette(this.isDark).card);
   }
 
   build() {
@@ -418,7 +441,7 @@ export struct TerminalPage {
               .fontSize(15.5).fontWeight(600).fontColor(this.palette.ink)
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
             Text(`${this.info?.shell ?? 'shell'} · ${this.emulator.cols}×${this.emulator.rows}`)
-              .fontSize(11).fontFamily(MONO_FONT_FAMILY).fontColor(this.palette.ink3);
+              .fontSize(11).fontFamily(themeCodeFontFamily()).fontColor(this.palette.ink3);
           }.alignItems(HorizontalAlign.Start).layoutWeight(1);
 
           Row() { Text('•••').fontSize(14).fontWeight(600).fontColor(this.palette.ink); }
@@ -640,7 +663,7 @@ export struct TerminalPage {
         Row({ space: 8 }) {
           TextInput({ text: this.inputDraft, placeholder: this.copy().sendCommandPlaceholder })
             .type(this.info?.waiting === 'password' ? InputType.Password : InputType.Normal)
-            .fontSize(13.5).fontFamily(MONO_FONT_FAMILY).fontColor(this.palette.ink)
+            .fontSize(13.5).fontFamily(themeCodeFontFamily()).fontColor(this.palette.ink)
             .backgroundColor(this.palette.card).borderRadius(10).padding({ left: 10, right: 10, top: 7, bottom: 7 })
             .layoutWeight(1)
             .onChange((val: string): void => { this.inputDraft = val; })

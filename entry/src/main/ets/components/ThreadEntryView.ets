@@ -254,7 +254,7 @@ export struct ThreadEntryView {
           .backgroundColor(Color.Transparent).onClick((): void => { this.expanded = !this.expanded; });
       }
     }.alignItems(HorizontalAlign.Start).padding({ left: 14, right: 14, top: 9, bottom: 9 })
-      .backgroundColor(this.palette.subtle).borderRadius(20)
+      .backgroundColor(this.palette.messageUserBg).borderRadius(this.palette.radii.messageUser)
       .bindContextMenu(this.UserBubbleMenu, ResponseType.LongPress);
     if (this.row.entries[0].steered === true) {
       Text(sessionStrings(this.strings.language).steered).fontSize(scaledFont(12, this.textSizeIndex)).fontColor(this.palette.threadMuted);

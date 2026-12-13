@@ -518,13 +518,29 @@ export class DemoHostResponder {
         this.syncEnabled = params['enabled'] !== false;
         return this.cloudSyncState();
       case 'themes.get':
-        return { activeId: this.activeThemeId, themes: this.installedThemes };
+        return {
+          installed: this.installedThemes,
+          failed: [],
+          failedPlugins: [],
+        };
+      case 'themes.installMarketplace':
+        return this.installMarketplaceThemeDemo(params);
+      case 'themes.add':
+        return this.addCustomThemeDemo(params);
+      case 'themes.replace':
+        return { status: 'installed', id: this.installedThemes[0] ? String(this.installedThemes[0]['id']) : 'nordic-frost', ignored: [], show: null };
+      case 'themes.remove':
+        return this.removeThemeDemo(String(params['id'] ?? ''));
+      case 'themes.asset':
+        return null;
       case 'themes.catalog':
         return { themes: this.catalogThemes(), updatedAt: this.baseNow };
       case 'themes.installCatalog':
-        return { ok: true, theme: this.installedThemes[1] };
+        return { ok: true, theme: this.installedThemes[0] };
       case 'market.community':
         return this.marketCommunity();
+      case 'market.communityListing':
+        return this.marketCommunityListing(String(params['id'] ?? ''));
       case 'market.skills':
         return this.marketSkills();
       case 'market.catalog':
@@ -2110,148 +2126,182 @@ export class DemoHostResponder {
   private buildInitialThemes(): JsonObj[] {
     return [
       {
-        id: 'kettu-default',
-        name: 'Kettu Default',
-        author: 'Kettu',
-        description: 'Warm ink paper & crisp obsidian surfaces',
-        version: '1.0.0',
-        source: 'builtin',
-        builtin: true,
-        light: {},
-        dark: {},
-      },
-      {
         id: 'nordic-frost',
-        name: 'Nordic Frost',
-        author: 'Kettu Studio',
-        description: 'Cool slate frost with arctic sapphire accents',
-        version: '1.2.0',
-        source: 'catalog',
-        builtin: false,
-        catalogId: 'nordic-frost',
-        light: {
-          'bg-app': '#EDF4FA',
-          'bg-desk': '#E3EEF7',
-          'bg-surface': '#FFFFFF',
-          'bg-subtle': '#DAE6F2',
-          'control-on': '#1B66D6',
-          'attention': '#E06224',
-          'text-primary': '#0E1C2E',
-          'text-secondary': '#3B526B',
-          'text-muted': '#677E96',
-          'border-default': '#C5D6E8',
+        source: {
+          kind: 'marketplace',
+          listingId: 'mkt-theme-nordic',
+          version: '1.2.0',
+          publisher: 'kettu-labs',
+          name: 'Nordic Frost',
         },
-        dark: {
-          'bg-app': '#0B131F',
-          'bg-desk': '#0F1929',
-          'bg-surface': '#132033',
-          'bg-subtle': '#1C2E45',
-          'control-on': '#52A5FF',
-          'attention': '#F57A3D',
-          'text-primary': '#EBF3FC',
-          'text-secondary': '#A7BED6',
-          'text-muted': '#708AA6',
-          'border-default': '#243954',
+        dir: '/demo/themes/nordic-frost',
+        assets: [],
+        manifest: {
+          format: 2,
+          name: 'Nordic Frost',
+          author: 'kettu-labs',
+          description: 'Cool slate frost with arctic sapphire accents',
+          version: '1.2.0',
+          light: {
+            'bg-app': '#EDF4FA',
+            'bg-desk': '#E3EEF7',
+            'bg-surface': '#FFFFFF',
+            'bg-subtle': '#DAE6F2',
+            'control-on': '#1B66D6',
+            'attention': '#E06224',
+            'text-primary': '#0E1C2E',
+            'text-secondary': '#3B526B',
+            'text-muted': '#677E96',
+            'border-default': '#C5D6E8',
+          },
+          dark: {
+            'bg-app': '#0B131F',
+            'bg-desk': '#0F1929',
+            'bg-surface': '#132033',
+            'bg-subtle': '#1C2E45',
+            'control-on': '#52A5FF',
+            'attention': '#F57A3D',
+            'text-primary': '#EBF3FC',
+            'text-secondary': '#A7BED6',
+            'text-muted': '#708AA6',
+            'border-default': '#243954',
+          },
+          tokens: {
+            'radius-base': 14,
+            'radius-scale': 1.05,
+          },
         },
       },
       {
-        id: 'matcha-paper',
-        name: 'Matcha Paper',
-        author: 'Kettu Studio',
-        description: 'Organic matcha tint & botanical forest contrast',
-        version: '1.1.0',
-        source: 'catalog',
-        builtin: false,
-        catalogId: 'matcha-paper',
-        light: {
-          'bg-app': '#F1F6EE',
-          'bg-desk': '#E6EFE2',
-          'bg-surface': '#FCFDFB',
-          'bg-subtle': '#DCE7D7',
-          'control-on': '#2B7A57',
-          'attention': '#D96B27',
-          'text-primary': '#16241B',
-          'text-secondary': '#40594A',
-          'text-muted': '#6C8475',
-          'border-default': '#CAD9C8',
+        id: 'midnight-obsidian',
+        source: {
+          kind: 'user',
         },
-        dark: {
-          'bg-app': '#0F1712',
-          'bg-desk': '#131D17',
-          'bg-surface': '#17241C',
-          'bg-subtle': '#213328',
-          'control-on': '#4CC48F',
-          'attention': '#F0843E',
-          'text-primary': '#ECF5EE',
-          'text-secondary': '#ADC4B5',
-          'text-muted': '#779382',
-          'border-default': '#2A4033',
+        dir: '/demo/themes/midnight-obsidian',
+        assets: [],
+        manifest: {
+          format: 2,
+          name: 'Midnight Obsidian',
+          author: 'FoxLab',
+          description: 'Dark-only low-glare obsidian workspace for late sessions',
+          version: '1.0.2',
+          dark: {
+            'bg-app': '#0D0E12',
+            'bg-desk': '#12141A',
+            'bg-surface': '#181B24',
+            'bg-subtle': '#222633',
+            'control-on': '#6EA8FE',
+            'attention': '#F59E0B',
+            'text-primary': '#F1F4FA',
+            'text-secondary': '#A8B1C4',
+            'text-muted': '#747E93',
+            'border-default': '#2B3040',
+          },
+          tokens: {
+            'radius-base': 12,
+          },
         },
       },
     ];
   }
 
-  private catalogThemes(): JsonObj[] {
-    return [
-      {
-        id: 'nordic-frost',
-        name: 'Nordic Frost',
-        author: 'Kettu Studio',
-        description: 'Cool slate frost with arctic sapphire accents',
-        version: '1.2.0',
-        downloads: 4820,
-        tags: ['cool', 'blue', 'minimal'],
-        installed: true,
-        light: this.installedThemes[1]['light'],
-        dark: this.installedThemes[1]['dark'],
-      },
-      {
+  private installMarketplaceThemeDemo(params: JsonObj): JsonObj {
+    const listingId = String(params['listingId'] ?? '');
+    if (listingId === 'mkt-theme-matcha') {
+      const existing = this.installedThemes.findIndex((t: JsonObj): boolean => t['id'] === 'matcha-paper');
+      const next: JsonObj = {
         id: 'matcha-paper',
-        name: 'Matcha Paper',
-        author: 'Kettu Studio',
-        description: 'Organic matcha tint & botanical forest contrast',
-        version: '1.1.0',
-        downloads: 3410,
-        tags: ['green', 'paper', 'calm'],
-        installed: true,
-        light: this.installedThemes[2]['light'],
-        dark: this.installedThemes[2]['dark'],
-      },
-      {
-        id: 'obsidian-ember',
-        name: 'Obsidian Ember',
-        author: 'FoxLab',
-        description: 'Warm amber fox glow over deep carbon obsidian',
-        version: '1.0.4',
-        downloads: 6190,
-        tags: ['warm', 'fox', 'high-contrast'],
-        installed: false,
-        light: {
-          'bg-app': '#FAF4EE',
-          'bg-desk': '#F2E9DF',
-          'bg-surface': '#FFFFFF',
-          'bg-subtle': '#E9DDD0',
-          'control-on': '#D65A22',
-          'attention': '#C94414',
-          'text-primary': '#1E1611',
-          'text-secondary': '#59463B',
-          'text-muted': '#877265',
-          'border-default': '#DFCDBE',
+        source: {
+          kind: 'marketplace',
+          listingId: 'mkt-theme-matcha',
+          version: '1.1.0',
+          publisher: 'kettu-labs',
+          name: 'Matcha Paper',
         },
-        dark: {
-          'bg-app': '#14100E',
-          'bg-desk': '#191411',
-          'bg-surface': '#211A16',
-          'bg-subtle': '#2C231D',
-          'control-on': '#F27B3F',
-          'attention': '#FF914D',
-          'text-primary': '#F8F1EA',
-          'text-secondary': '#C9B5A5',
-          'text-muted': '#8E796B',
-          'border-default': '#382C25',
+        dir: '/demo/themes/matcha-paper',
+        assets: [],
+        manifest: {
+          format: 2,
+          name: 'Matcha Paper',
+          author: 'kettu-labs',
+          description: 'Organic matcha tint and calm paper contrast',
+          version: '1.1.0',
+          light: {
+            'bg-app': '#F1F6EE',
+            'bg-desk': '#E6EFE2',
+            'bg-surface': '#FCFDFB',
+            'bg-subtle': '#DCE7D7',
+            'control-on': '#2B7A57',
+            'attention': '#D96B27',
+            'text-primary': '#16241B',
+            'text-secondary': '#40594A',
+            'text-muted': '#6C8475',
+            'border-default': '#CAD9C8',
+          },
+          dark: {
+            'bg-app': '#0F1712',
+            'bg-desk': '#131D17',
+            'bg-surface': '#17241C',
+            'bg-subtle': '#213328',
+            'control-on': '#4CC48F',
+            'attention': '#F0843E',
+            'text-primary': '#ECF5EE',
+            'text-secondary': '#ADC4B5',
+            'text-muted': '#779382',
+            'border-default': '#2A4033',
+          },
         },
-      },
-    ];
+      };
+      if (existing >= 0) this.installedThemes[existing] = next;
+      else this.installedThemes.push(next);
+      return { status: 'installed', id: 'matcha-paper', ignored: [], show: null };
+    }
+    return { status: 'installed', id: 'nordic-frost', ignored: [], show: null };
+  }
+
+  private addCustomThemeDemo(params: JsonObj): JsonObj {
+    const file = String(params['file'] ?? 'custom.json');
+    const text = typeof params['text'] === 'string' ? (params['text'] as string) : '';
+    let name = file.replace(/\.(json|zip)$/i, '') || 'Custom Theme';
+    let manifest: JsonObj = {
+      format: 2,
+      name,
+      light: { 'bg-app': '#F7F8FA', 'control-on': '#2A78D6' },
+      dark: { 'bg-app': '#121318', 'control-on': '#58A6FF' },
+    };
+    if (text.length > 0) {
+      try {
+        const parsed = JSON.parse(text) as JsonObj;
+        if (typeof parsed['name'] === 'string' && (parsed['name'] as string).trim().length > 0) {
+          name = (parsed['name'] as string).trim();
+        }
+        manifest = parsed;
+      } catch {
+        return { status: 'failed', error: { kind: 'invalid-json', message: 'Invalid JSON' } };
+      }
+    }
+    const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'custom-theme';
+    const next: JsonObj = {
+      id,
+      source: { kind: 'user' },
+      dir: `/demo/themes/${id}`,
+      assets: [],
+      manifest,
+    };
+    const idx = this.installedThemes.findIndex((t: JsonObj): boolean => t['id'] === id);
+    if (idx >= 0) this.installedThemes[idx] = next;
+    else this.installedThemes.push(next);
+    return { status: 'installed', id, ignored: [], show: null };
+  }
+
+  private removeThemeDemo(id: string): JsonObj {
+    const before = this.installedThemes.length;
+    this.installedThemes = this.installedThemes.filter((t: JsonObj): boolean => String(t['id']) !== id);
+    return { removed: this.installedThemes.length < before };
+  }
+
+  private catalogThemes(): JsonObj[] {
+    return [];
   }
 
   private marketCommunity(): JsonObj {
@@ -2260,9 +2310,96 @@ export class DemoHostResponder {
         { id: 'mkt-1', kind: 'skill', name: 'ArkTS Strict Reviewer', author: 'Kettu Official', summary: 'Checks ArkTS 1.1 strict mode, safe-area insets, and Liquid Glass parity', installs: 2840, verified: true, tags: ['harmonyos', 'arkts'] },
         { id: 'mkt-2', kind: 'mcp', name: 'GitHub PR Inspector', author: 'Kettu Official', summary: 'Inspect pull requests, diff hunks, and GitHub Actions logs inline', installs: 9420, verified: true, tags: ['git', 'ci'] },
         { id: 'mkt-3', kind: 'workflow', name: 'Mobile Visual Polish Pipeline', author: 'DesignOps', summary: 'Capture multi-screen emulator walkthroughs and audit layout regressions', installs: 1960, verified: true, tags: ['qa', 'mobile'] },
-        { id: 'mkt-4', kind: 'skill', name: 'E2EE Noise Protocol Auditor', author: 'SecurityLab', summary: 'Validate Noise_IK handshakes, cert pins, and key storage lifecycles', installs: 1520, verified: true, tags: ['security', 'crypto'] },
+        {
+          id: 'mkt-theme-nordic',
+          kind: 'theme',
+          name: 'Nordic Frost',
+          author: 'kettu-labs',
+          summary: 'Cool slate frost with arctic sapphire accents and gentle surface radii',
+          installs: 4820,
+          verified: true,
+          version: '1.2.0',
+          tags: ['cool', 'blue', 'minimal'],
+          theme: {
+            modes: ['light', 'dark'],
+            preview: {
+              light: {
+                'bg-app': '#EDF4FA',
+                'bg-desk': '#E3EEF7',
+                'bg-surface': '#FFFFFF',
+                'text-primary': '#0E1C2E',
+                'text-muted': '#677E96',
+                'control-on': '#1B66D6',
+                'border-default': '#C5D6E8',
+              },
+              dark: {
+                'bg-app': '#0B131F',
+                'bg-desk': '#0F1929',
+                'bg-surface': '#132033',
+                'text-primary': '#EBF3FC',
+                'text-muted': '#708AA6',
+                'control-on': '#52A5FF',
+                'border-default': '#243954',
+              },
+            },
+            image: false,
+            parts: ['colors', 'shape'],
+            contrast: { light: 0, dark: 0 },
+            css: false,
+          },
+        },
+        {
+          id: 'mkt-theme-matcha',
+          kind: 'theme',
+          name: 'Matcha Paper',
+          author: 'kettu-labs',
+          summary: 'Organic matcha tint with botanical forest contrast and calm code colors',
+          installs: 3410,
+          verified: true,
+          version: '1.1.0',
+          tags: ['green', 'paper', 'calm'],
+          theme: {
+            modes: ['light', 'dark'],
+            preview: {
+              light: {
+                'bg-app': '#F1F6EE',
+                'bg-desk': '#E6EFE2',
+                'bg-surface': '#FCFDFB',
+                'text-primary': '#16241B',
+                'text-muted': '#6C8475',
+                'control-on': '#2B7A57',
+                'border-default': '#CAD9C8',
+              },
+              dark: {
+                'bg-app': '#0F1712',
+                'bg-desk': '#131D17',
+                'bg-surface': '#17241C',
+                'text-primary': '#ECF5EE',
+                'text-muted': '#779382',
+                'control-on': '#4CC48F',
+                'border-default': '#2A4033',
+              },
+            },
+            image: false,
+            parts: ['colors', 'code'],
+            contrast: { light: 0, dark: 1 },
+            css: true,
+          },
+        },
       ],
-      total: 4,
+      total: 5,
+    };
+  }
+
+  private marketCommunityListing(id: string): JsonObj {
+    const items = (this.marketCommunity()['items'] as JsonObj[]) ?? [];
+    const found = items.find((it: JsonObj): boolean => String(it['id']) === id);
+    if (found === undefined) return {};
+    return {
+      listing: found,
+      theme: found['theme'] ?? null,
+      themeImage: null,
+      readme: `# ${String(found['name'] ?? '')}\n\n${String(found['summary'] ?? '')}`,
     };
   }
 

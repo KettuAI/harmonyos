@@ -1,5 +1,5 @@
-// Scalable typography ramp matching Kettu's 7 mobile text sizes, plus the
-// KettuType styles and bundled font families shared with Kettu for Android.
+// Scalable typography ramp matching Kettu's 7 mobile text sizes, bundled font families,
+// and optional theme font family overrides. User text size is never overridden by themes.
 
 export const TEXT_SCALE_STEPS: number[] = [0.85, 0.92, 1.0, 1.08, 1.16, 1.24, 1.32];
 
@@ -8,8 +8,7 @@ export const TEXT_SCALE_STEPS: number[] = [0.85, 0.92, 1.0, 1.08, 1.16, 1.24, 1.
 let systemFontScale: number = 1;
 
 // True while the text size follows the system (no size picked on Appearance). A pinned size is
-// compensated for the fp scale so a fixed step renders at the same size whatever the system says,
-// as a pinned Dynamic Type size does on iOS.
+// compensated for the fp scale so a fixed step renders at the same size whatever the system says.
 let textSizePinned: boolean = false;
 
 export function setSystemFontScale(scale: number): void {
@@ -23,8 +22,6 @@ export function setTextSizePinned(pinned: boolean): void {
 export function scaledFont(baseFp: number, stepIndex: number): number {
   const clamped = Math.max(0, Math.min(TEXT_SCALE_STEPS.length - 1, stepIndex));
   const compensation = textSizePinned ? 1 / systemFontScale : 1;
-  // shortcut: a system font size change while a size is pinned keeps the stale compensation until
-  // the next re-render; upgrade to a reactive re-render trigger if it ever bothers anyone.
   return Math.round(baseFp * TEXT_SCALE_STEPS[clamped] * compensation * 10) / 10;
 }
 
@@ -48,6 +45,26 @@ export type ReadingFontChoice = 'system' | 'serif' | 'mono';
 export const KETTU_READING_FONT_KEY: string = 'kettu.readingFont';
 
 let currentReadingFont: ReadingFontChoice = 'system';
+
+// Optional active theme font family overrides (empty string = fall back to built-in role font).
+let themeUiFont: string = '';
+let themeProseFont: string = '';
+let themeCodeFont: string = '';
+let themeHeadingFont: string = '';
+
+export function applyThemeFontFamilies(ui: string, prose: string, code: string, heading: string): void {
+  themeUiFont = ui.trim();
+  themeProseFont = prose.trim();
+  themeCodeFont = code.trim();
+  themeHeadingFont = heading.trim();
+}
+
+export function clearThemeFontFamilies(): void {
+  themeUiFont = '';
+  themeProseFont = '';
+  themeCodeFont = '';
+  themeHeadingFont = '';
+}
 
 export function normalizeReadingFontChoice(raw: string): ReadingFontChoice {
   if (raw === 'serif') return 'serif';
@@ -75,12 +92,34 @@ export function readingFontFamily(choice?: ReadingFontChoice): string {
   return '';
 }
 
+/** Active UI font family: theme UI font when set, otherwise system default. */
+export function themeUiFontFamily(): string {
+  return themeUiFont;
+}
+
+/** Active heading font family: theme heading or UI font when set, otherwise system default. */
+export function themeHeadingFontFamily(): string {
+  if (themeHeadingFont.length > 0) return themeHeadingFont;
+  return themeUiFont;
+}
+
+/** Active prose font family: theme prose font when set, otherwise user's reading font preference. */
+export function themeProseFontFamily(choice?: ReadingFontChoice): string {
+  if (themeProseFont.length > 0) return themeProseFont;
+  return readingFontFamily(choice);
+}
+
+/** Active monospace code font family: theme code font when set, otherwise bundled JetBrains Mono. */
+export function themeCodeFontFamily(): string {
+  if (themeCodeFont.length > 0) return themeCodeFont;
+  return MONO_FONT_FAMILY;
+}
+
 export interface KettuTextStyle {
   size: number;
   lineHeight: number;
 }
 
-// 1:1 with KettuType in Kettu for Android (KettuTheme.kt).
 export class KettuType {
   static readonly body: KettuTextStyle = { size: 16, lineHeight: 23 };
   static readonly facts: KettuTextStyle = { size: 13, lineHeight: 18 };

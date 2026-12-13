@@ -14,11 +14,12 @@ import type { InlineMathCacheEntry } from '../state/InlineMathStore';
 import type { ThemePalette } from '../theme/Palette';
 import {
   KETTU_READING_FONT_KEY,
-  MONO_FONT_FAMILY,
   ReadingFontChoice,
-  readingFontFamily,
   SERIF_FONT_FAMILY,
   scaledFont,
+  themeCodeFontFamily,
+  themeProseFontFamily,
+  themeUiFontFamily,
 } from '../theme/Typography';
 import type { AppLanguage } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
@@ -47,11 +48,12 @@ struct MarkdownCode {
 
   private tokenColor(kind: string): string {
     switch (kind) {
-      case 'keyword': return this.palette.violet;
-      case 'string': return this.palette.added;
-      case 'number': return this.palette.att;
-      case 'type': return this.palette.control;
-      case 'comment': return this.palette.faint;
+      case 'keyword': return this.palette.syntaxKeyword;
+      case 'string': return this.palette.syntaxString;
+      case 'number': return this.palette.syntaxNumber;
+      case 'function': return this.palette.syntaxFunction;
+      case 'type': return this.palette.syntaxType;
+      case 'comment': return this.palette.syntaxComment;
       default: return this.palette.ink;
     }
   }
@@ -112,7 +114,7 @@ struct MarkdownCode {
         Row({ space: 8 }) {
           Text(this.headerLabel())
             .fontSize(scaledFont(12, this.textSizeIndex))
-            .fontColor(this.palette.threadMuted)
+            .fontColor(this.palette.codeBlockHeaderFg)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1);
@@ -133,7 +135,7 @@ struct MarkdownCode {
                 }, (token: SyntaxToken, tokenIndex: number): string => `${tokenIndex}:${token.kind}:${token.text}`);
               }
               .fontSize(scaledFont(12.5, this.textSizeIndex))
-              .fontFamily(MONO_FONT_FAMILY)
+              .fontFamily(themeCodeFontFamily())
               .maxLines(1);
             }, (line: string, index: number): string => `${index}:${line}`);
           }
@@ -191,10 +193,10 @@ struct MarkdownCode {
     }
     .alignItems(HorizontalAlign.Start)
     .width('100%')
-    .borderRadius(12)
+    .borderRadius(this.palette.radii.codeBlock)
     .clip(true)
     .backgroundColor(this.palette.codeBlock)
-    .border({ width: 0.5, color: this.palette.lineSubtle });
+    .border({ width: 0.5, color: this.palette.codeBlockBorder });
   }
 }
 
@@ -213,8 +215,8 @@ export struct MarkdownText {
   onOpenLocalLink?: (rawTarget: string) => void;
 
   private proseFontFamily(): string {
-    if (this.user) return '';
-    return readingFontFamily(this.readingFont);
+    if (this.user) return themeUiFontFamily();
+    return themeProseFontFamily(this.readingFont);
   }
 
   aboutToAppear(): void {
@@ -509,13 +511,13 @@ export struct MarkdownText {
           } else if (this.inlineMathIsParseError(span, font, bold, muted)) {
             if (this.inlineMathErrorFine(span, font, bold, muted).length > 0) {
               Span(this.inlineMathErrorFine(span, font, bold, muted))
-                .fontFamily(MONO_FONT_FAMILY)
+                .fontFamily(themeCodeFontFamily())
                 .fontSize(scaledFont(Math.max(12, font - 1.5), this.textSizeIndex))
                 .fontColor(this.palette.ink);
             }
             if (this.inlineMathErrorWrong(span, font, bold, muted).length > 0) {
               Span(this.inlineMathErrorWrong(span, font, bold, muted))
-                .fontFamily(MONO_FONT_FAMILY)
+                .fontFamily(themeCodeFontFamily())
                 .fontSize(scaledFont(Math.max(12, font - 1.5), this.textSizeIndex))
                 .fontColor(this.palette.dangerStrong);
             }
@@ -529,7 +531,7 @@ export struct MarkdownText {
           }
         } else if (span.style === 'code') {
           Span(`\u202F${span.text}\u202F`)
-            .fontFamily(MONO_FONT_FAMILY)
+            .fontFamily(themeCodeFontFamily())
             .fontSize(scaledFont(this.user ? 13.5 : Math.round(font * 0.9 * 2) / 2, this.textSizeIndex))
             .fontWeight(bold || span.bold === true ? 600 : FontWeight.Normal)
             .textBackgroundStyle({ color: this.palette.codeInlineBg, radius: 4 })
@@ -555,7 +557,7 @@ export struct MarkdownText {
           Span('\u202F');
           if (span.linkKind === 'file' || span.linkKind === 'image') {
             Span(splitFileLineSuffix(span.text).name)
-              .fontFamily(span.code === true ? MONO_FONT_FAMILY : this.proseFontFamily())
+              .fontFamily(span.code === true ? themeCodeFontFamily() : this.proseFontFamily())
               .fontWeight(bold || span.bold === true ? 600 : FontWeight.Normal)
               .fontStyle(span.italic === true ? FontStyle.Italic : FontStyle.Normal)
               .decoration({ type: TextDecorationType.Underline, color: this.palette.lineStrong })
@@ -569,7 +571,7 @@ export struct MarkdownText {
             }
           } else {
             Span(span.text)
-              .fontFamily(span.code === true ? MONO_FONT_FAMILY : this.proseFontFamily())
+              .fontFamily(span.code === true ? themeCodeFontFamily() : this.proseFontFamily())
               .fontWeight(bold || span.bold === true ? 600 : FontWeight.Normal)
               .fontStyle(span.italic === true ? FontStyle.Italic : FontStyle.Normal)
               .decoration({ type: TextDecorationType.Underline, color: this.palette.lineStrong })
@@ -585,7 +587,8 @@ export struct MarkdownText {
                 ? TextDecorationType.LineThrough : TextDecorationType.None,
             })
             .fontColor(muted ? this.palette.ink3 :
-              (bold || span.style === 'strong' || span.bold === true || this.user ? this.palette.ink : this.palette.prose));
+              (this.user ? this.palette.messageUserFg :
+                (bold || span.style === 'strong' || span.bold === true ? this.palette.ink : this.palette.prose)));
         }
       }, (span: MarkdownSpan, spanIndex: number): string => this.spanRenderKey(span, spanIndex, font, bold, muted));
     }

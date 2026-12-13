@@ -77,6 +77,7 @@ import type { MentionPickPayload, PluginMentionGroupResult } from './MentionList
 import { isFullAccessMode, modeIconOf } from './ModeMenuCard';
 import type { ComposerCardKind, ComposerGeometry } from './NewSessionComposer';
 import { TurnDots } from './TurnDots';
+import { ThemeBackgroundLayer } from './ThemeBackgroundLayer';
 import { UsageFormat } from './UsageFormat';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
@@ -875,7 +876,12 @@ export struct ComposerBar {
 
       // Composer tray + card
       Column() {
-        Column({ space: 0 }) {
+        Stack({ alignContent: Alignment.TopStart }) {
+          ThemeBackgroundLayer({
+            region: 'composer',
+            isDark: this.isDark,
+          });
+          Column({ space: 0 }) {
           // Rewound undo header (`Rewound N turns` + `Put back`)
           if (this.thread.rewound !== undefined) {
             Row({ space: 8 }) {
@@ -1090,12 +1096,14 @@ export struct ComposerBar {
             this.controlsY = Number(next.globalPosition.y);
             this.measure();
           });
+          }
+          .width('100%')
+          .padding({ top: this.thread.rewound !== undefined ? 0 : 7 });
         }
         .width('100%')
-        .padding({ top: this.thread.rewound !== undefined ? 0 : 7 })
-        .backgroundColor(this.palette.card)
-        .borderRadius(25)
-        .border({ width: 0.5, color: this.palette.line })
+        .backgroundColor(this.palette.composerBg)
+        .borderRadius(this.palette.radii.composerCard)
+        .border({ width: 0.5, color: this.palette.composerBorder })
         .shadow({ radius: 6, color: '#12000000', offsetY: 2 })
         .clip(true);
 
