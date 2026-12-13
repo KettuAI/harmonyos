@@ -2,6 +2,7 @@
 // Strict ArkTS compatible: no `any`, no object spread, no Node or DOM globals.
 
 import type {
+  MarketThemeSummary,
   MarketplaceAddsGroup,
   MarketplaceCategory,
   MarketplaceDiscoverItem,
@@ -10,6 +11,9 @@ import type {
 } from './MarketplaceModels';
 import {
   filterDiscoverItems,
+  marketThemePinnedMode,
+  marketThemeTotalContrastIssues,
+  parseMarketThemeSummary,
   resolveMarketplaceLocalizedText,
 } from './MarketplaceModels';
 
@@ -55,12 +59,14 @@ export interface DiscoverSearchCounts {
   skill: number;
   mcp: number;
   workflow: number;
+  theme: number;
 }
 
 /** How tapping Install on a Discover item should proceed. */
 export type MarketplaceInstallMode =
   | 'one_tap_skill'
   | 'one_tap_workflow'
+  | 'one_tap_theme'
   | 'plugin_consent'
   | 'mcp_bundle'
   | 'mcp_sheet';
@@ -113,6 +119,8 @@ export interface CommunityListingDetail {
   hasBundle: boolean;
   bundleSize: number | null;
   mine: boolean;
+  themeSummary?: MarketThemeSummary | null;
+  themeImageDataUrl?: string | null;
 }
 
 /** One step inside a workflow preview fetched from `market.communityWorkflow`. */
@@ -303,6 +311,7 @@ function mapRawKind(raw: string): MarketplaceItemKind {
   if (lower === 'skill' || lower === 'skills') return 'skill';
   if (lower === 'mcp' || lower === 'mcp-server' || lower === 'mcp_server' || lower === 'server') return 'mcp';
   if (lower === 'workflow' || lower === 'workflows') return 'workflow';
+  if (lower === 'theme' || lower === 'themes') return 'theme';
   return 'plugin';
 }
 
@@ -350,9 +359,10 @@ export function formatCompactInstalls(count: number, language: string): string {
 /** Returns display name for an item kind matching the phone frames ("MCP server", "Plugin", "Skill", "Workflow"). */
 export function formatItemKindFull(kind: MarketplaceItemKind, language: string): string {
   const zh = language.toLowerCase().startsWith('zh');
-  if (kind === 'plugin') return zh ? '插件' : 'Plugin';
+  if (kind === 'plugin') return zh ? '\u63d2\u4ef6' : 'Plugin';
   if (kind === 'skill') return 'Skill';
-  if (kind === 'mcp') return zh ? 'MCP 服务器' : 'MCP server';
+  if (kind === 'mcp') return zh ? 'MCP \u670d\u52a1\u5668' : 'MCP server';
+  if (kind === 'theme') return zh ? '\u4e3b\u9898' : 'Theme';
   return 'Workflow';
 }
 
@@ -433,6 +443,9 @@ export function formatShortMarketDate(iso: string | null | undefined, language: 
 // ---------------------------------------------------------------------------
 
 function mapItemToUseSection(item: MarketplaceDiscoverItem): DiscoverSectionId {
+  if (item.kind === 'theme') {
+    return item.official ? 'design' : 'community';
+  }
   if (item.source === 'community' && !item.official) {
     return 'community';
   }
@@ -478,6 +491,7 @@ export function computeDiscoverSearchCounts(
     skill: 0,
     mcp: 0,
     workflow: 0,
+    theme: 0,
   };
   for (let i = 0; i < allMatches.length; i++) {
     const k = allMatches[i].kind;
@@ -485,6 +499,7 @@ export function computeDiscoverSearchCounts(
     else if (k === 'skill') counts.skill++;
     else if (k === 'mcp') counts.mcp++;
     else if (k === 'workflow') counts.workflow++;
+    else if (k === 'theme') counts.theme++;
   }
   return counts;
 }
@@ -508,7 +523,7 @@ export function buildDiscoverSections(
   }
   if (filtered.length === 0) return [];
 
-  if (category === 'workflow') {
+  if (category === 'workflow' || category === 'theme') {
     const fromKettu: MarketplaceDiscoverItem[] = [];
     const fromCommunity: MarketplaceDiscoverItem[] = [];
     for (let i = 0; i < filtered.length; i++) {
@@ -517,10 +532,10 @@ export function buildDiscoverSections(
     }
     const groups: DiscoverSectionGroup[] = [];
     if (fromKettu.length > 0) {
-      groups.push({ id: 'from_kettu', items: fromKettu, totalCount: fromKettu.length, previewLimit: 6 });
+      groups.push({ id: 'from_kettu', items: fromKettu, totalCount: fromKettu.length, previewLimit: 8 });
     }
     if (fromCommunity.length > 0) {
-      groups.push({ id: 'community', items: fromCommunity, totalCount: fromCommunity.length, previewLimit: 6 });
+      groups.push({ id: 'community', items: fromCommunity, totalCount: fromCommunity.length, previewLimit: 8 });
     }
     return groups;
   }
@@ -529,7 +544,7 @@ export function buildDiscoverSections(
   const featuredIds = new Set<string>();
   if (category === 'all') {
     // Pick up to one official/featured item per kind first so Featured reflects real catalog breadth.
-    const kindsOrder: ReadonlyArray<MarketplaceItemKind> = ['mcp', 'plugin', 'skill', 'workflow'];
+    const kindsOrder: ReadonlyArray<MarketplaceItemKind> = ['mcp', 'plugin', 'skill', 'workflow', 'theme'];
     for (let k = 0; k < kindsOrder.length; k++) {
       const targetKind = kindsOrder[k];
       for (let i = 0; i < filtered.length; i++) {
@@ -607,6 +622,7 @@ export function classifyMarketplaceInstallMode(
 ): MarketplaceInstallMode {
   if (item.kind === 'skill') return 'one_tap_skill';
   if (item.kind === 'workflow') return 'one_tap_workflow';
+  if (item.kind === 'theme') return 'one_tap_theme';
   if (item.kind === 'plugin') return 'plugin_consent';
   if (detail !== null && detail.hasBundle) return 'mcp_bundle';
   return 'mcp_sheet';
@@ -680,6 +696,44 @@ export function buildBeforeYouInstallFacts(
   const zh = language.toLowerCase().startsWith('zh');
   const computer = hostName.length > 0 ? hostName : (zh ? '你的电脑' : 'your computer');
   const facts: BeforeInstallFact[] = [];
+
+  if (item.kind === 'theme') {
+    const summary = detail?.themeSummary ?? item.themeSummary ?? null;
+    const pinned = marketThemePinnedMode(summary);
+    facts.push({
+      id: 'theme_device_choice',
+      icon: 'paint',
+      title: 'Appearance choice stays on this device',
+      subtitle: `Installs to ${computer} and caches locally for offline use.`,
+    });
+    if (pinned !== null) {
+      const modeName = pinned === 'dark' ? 'Dark' : 'Light';
+      facts.push({
+        id: 'theme_single_mode',
+        icon: pinned === 'dark' ? 'moon' : 'sun',
+        title: `${modeName} only`,
+        subtitle: `Pins color mode to ${modeName} while active. Your saved setting returns when switching back.`,
+      });
+    }
+    if (summary !== null && summary.css) {
+      facts.push({
+        id: 'theme_css',
+        icon: 'info',
+        title: 'Includes custom CSS (desktop only)',
+        subtitle: 'Custom CSS applies on desktop only; this app applies mapped colors, radii, fonts, and backgrounds.',
+      });
+    }
+    const contrastCount = marketThemeTotalContrastIssues(summary);
+    if (contrastCount > 0) {
+      facts.push({
+        id: 'theme_contrast',
+        icon: 'alert',
+        title: `${contrastCount} low-contrast ${contrastCount === 1 ? 'pair' : 'pairs'}`,
+        subtitle: 'Some foreground and background pairs fall below standard contrast ratio; you can still install and use this theme.',
+      });
+    }
+    return facts;
+  }
 
   if (item.kind === 'skill') {
     facts.push({
@@ -961,6 +1015,8 @@ export function parseCommunityListingDetail(raw: Object | null | undefined): Com
     hasBundle: bundleRec !== null,
     bundleSize: bundleRec !== null ? numOf(bundleRec['size']) : null,
     mine: listing['mine'] === true,
+    themeSummary: parseMarketThemeSummary(listing['theme']),
+    themeImageDataUrl: safeDataIcon(rec['themeImage']) ?? safeDataIcon(listing['themeImage']),
   };
 }
 

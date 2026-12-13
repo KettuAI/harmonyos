@@ -12,6 +12,8 @@ import {
   formatItemKindFull,
   formatShortMarketDate,
   isVerifiedDiscoverItem,
+  KETTU_THEME_BUILTIN_ID,
+  marketThemePinnedMode,
   resolveDiscoverTrustSignal,
   resolveMarketplaceLocalizedText,
 } from '@kettu/kit';
@@ -21,18 +23,34 @@ import type {
   CommunityWorkflowDetail,
   CommunityWorkflowStep,
   HostSummary,
+  InstalledTheme,
   MarketplaceAddsGroup,
   MarketplaceDiscoverItem,
   MarketplaceInstallMode,
+  MarketThemeSummary,
 } from '@kettu/kit';
 import { HostIcon } from '../components/HostIcon';
 import { KettuIcon } from '../components/KettuIcon';
 import { MarketplaceInstallSheet } from '../components/MarketplaceInstallSheet';
+import {
+  ThemeListingDetailSection,
+  ThemeSwatchPreview,
+} from '../components/MarketplaceThemesView';
 import { MarketItemTile, MarketRadioDot, VerifiedBadge } from '../components/MarketplaceTiles';
 import { TurnDots } from '../components/TurnDots';
 import type { AppStore } from '../state/AppStore';
+import {
+  THEME_REVISION_KEY,
+  THEME_SELECTED_ID_KEY,
+  themeStore,
+} from '../state/ThemeStore';
 import { MarketplaceStrings, marketplaceStrings } from '../theme/MarketplaceStrings';
-import { DARK_PALETTE, ThemePalette } from '../theme/Palette';
+import {
+  DARK_PALETTE,
+  resolveMarketThemePreview,
+  resolveProtectedPalette,
+  ThemePalette,
+} from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
@@ -54,6 +72,8 @@ function copyLinkText(text: string): void {
 @Component
 export struct MarketplaceItemPage {
   @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
+  @StorageLink(THEME_REVISION_KEY) themeRev: number = 0;
+  @StorageLink(THEME_SELECTED_ID_KEY) selectedThemeId: string = KETTU_THEME_BUILTIN_ID;
   @ObjectLink store: AppStore;
   @Prop item: MarketplaceDiscoverItem;
   @Prop hostId: string = '';
@@ -78,6 +98,10 @@ export struct MarketplaceItemPage {
   @State private reportSheetOpen: boolean = false;
   @State private reportText: string = '';
   @State private reportSubmitting: boolean = false;
+  @State private themeConflictOpen: boolean = false;
+  @State private themeConflictToken: string = '';
+  @State private themeConflictName: string = '';
+  @State private themeConflictBusy: boolean = false;
   private loadGen: number = 0;
 
   aboutToAppear(): void {
@@ -98,7 +122,67 @@ export struct MarketplaceItemPage {
   }
 
   private isInstalledNow(): boolean {
+    if (this.item.kind === 'theme' && this.matchingInstalledTheme() !== null) {
+      return true;
+    }
     return this.installed || this.justInstalled;
+  }
+
+  private matchingInstalledTheme(): InstalledTheme | null {
+    if (this.item.kind !== 'theme') return null;
+    if (this.themeRev < 0) return null;
+    for (let i = 0; i < themeStore.installed.length; i++) {
+      const t = themeStore.installed[i];
+      if (t.marketplace?.listingId === this.item.id || t.id === this.item.id) {
+        return t;
+      }
+    }
+    return null;
+  }
+
+  private effectiveThemeSummary(): MarketThemeSummary | null {
+    return this.detail?.themeSummary ?? this.item.themeSummary ?? null;
+  }
+
+  private effectiveThemeImage(): string {
+    return this.detail?.themeImageDataUrl ?? this.item.themeImageDataUrl ?? '';
+  }
+
+  private themeUpdateAvailable(): boolean {
+    const installed = this.matchingInstalledTheme();
+    if (installed === null || installed.marketplace === undefined) return false;
+    const latest = this.detail?.version ?? this.item.version;
+    if (latest === null || latest.length === 0) return false;
+    return latest !== installed.marketplace.version;
+  }
+
+  private isThemeActive(): boolean {
+    const installed = this.matchingInstalledTheme();
+    return installed !== null && installed.id === this.selectedThemeId;
+  }
+
+  private async confirmThemeConflictReplace(): Promise<void> {
+    if (this.themeConflictBusy || this.themeConflictToken.length === 0) return;
+    this.themeConflictBusy = true;
+    try {
+      const res = await themeStore.confirmReplaceConflict(this.store, this.themeConflictToken, true, this.hostId);
+      this.themeConflictOpen = false;
+      this.themeConflictToken = '';
+      if (res.status === 'installed') {
+        this.justInstalled = true;
+        this.onInstalledChanged(this.hostId);
+        this.store.showToast(
+          this.ms().themeInstalledToast.replace('{name}', this.localizedTitle()),
+          '',
+          undefined,
+          'check',
+        );
+      } else if (res.error !== undefined) {
+        this.store.showToast(res.error, '', undefined, 'alert');
+      }
+    } finally {
+      this.themeConflictBusy = false;
+    }
   }
 
   private currentHostName(): string {
@@ -177,11 +261,50 @@ export struct MarketplaceItemPage {
   }
 
   private async handlePrimaryInstallTap(): Promise<void> {
+    const mode = this.installMode();
+    if (mode === 'one_tap_theme') {
+      const existing = this.matchingInstalledTheme();
+      const needsUpdate = this.themeUpdateAvailable();
+      if (existing !== null && !needsUpdate) {
+        if (existing.id === this.selectedThemeId) {
+          this.onOpenInstalledItem(this.item);
+        } else {
+          themeStore.selectTheme(existing.id, this.store, this.hostId);
+        }
+        return;
+      }
+      if (this.installingOneTap) return;
+      this.installingOneTap = true;
+      try {
+        const res = await themeStore.installFromMarketplace(this.store, this.hostId, this.item.id, needsUpdate, true);
+        if (res.status === 'conflict' && res.conflictToken !== undefined) {
+          this.themeConflictToken = res.conflictToken;
+          this.themeConflictName = res.existingName ?? this.localizedTitle();
+          this.themeConflictOpen = true;
+        } else if (res.status === 'installed') {
+          this.justInstalled = true;
+          this.onInstalledChanged(this.hostId);
+          this.store.showToast(
+            (needsUpdate ? this.ms().themeUpdatedToast : this.ms().themeInstalledToast)
+              .replace('{name}', this.localizedTitle()),
+            '',
+            undefined,
+            'check',
+          );
+        } else if (res.error !== undefined) {
+          this.store.showToast(res.error, '', undefined, 'alert');
+        }
+      } catch (err) {
+        this.store.showToast(err instanceof Error ? err.message : String(err), '', undefined, 'alert');
+      } finally {
+        this.installingOneTap = false;
+      }
+      return;
+    }
     if (this.isInstalledNow()) {
       this.onOpenInstalledItem(this.item);
       return;
     }
-    const mode = this.installMode();
     if (mode === 'one_tap_skill') {
       if (this.installingOneTap) return;
       this.installingOneTap = true;
@@ -245,6 +368,12 @@ export struct MarketplaceItemPage {
 
   private primaryInstallButtonLabel(): string {
     if (this.installingOneTap) return this.ms().actionInstalling;
+    if (this.item.kind === 'theme') {
+      if (this.themeUpdateAvailable()) return this.ms().themeActionUpdate;
+      if (this.isThemeActive()) return `\u2713 ${this.ms().themeActionActive}`;
+      if (this.isInstalledNow()) return this.ms().themeActionUse;
+      return this.ms().actionInstall;
+    }
     if (this.isInstalledNow()) return `✓ ${this.ms().actionInstalled}`;
     if (this.installMode() === 'one_tap_workflow') return this.ms().actionInstallAndApprove;
     return this.ms().actionInstall;
@@ -378,6 +507,45 @@ export struct MarketplaceItemPage {
           });
       }
     }
+  }
+
+  @Builder
+  private ThemeConflictSheetBuilder() {
+    Column({ space: 14 }) {
+      Text(this.ms().themeConflictTitle)
+        .fontSize(scaledFont(17, this.textSizeIndex))
+        .fontWeight(FontWeight.Bold)
+        .fontColor(resolveProtectedPalette(this.isDark()).ink)
+        .width('100%');
+      Text(this.ms().themeConflictBody
+        .replace('{name}', this.themeConflictName)
+        .replace('{host}', this.currentHostName()))
+        .fontSize(scaledFont(13.5, this.textSizeIndex))
+        .fontColor(resolveProtectedPalette(this.isDark()).ink2)
+        .width('100%');
+      Row({ space: 10 }) {
+        Button(this.ms().actionCancel)
+          .layoutWeight(1)
+          .height(40)
+          .borderRadius(12)
+          .fontColor(resolveProtectedPalette(this.isDark()).ink)
+          .backgroundColor(resolveProtectedPalette(this.isDark()).subtle)
+          .onClick((): void => { this.themeConflictOpen = false; });
+        Button(this.themeConflictBusy ? this.ms().actionInstalling : this.ms().themeConflictReplace)
+          .layoutWeight(1)
+          .height(40)
+          .borderRadius(12)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(resolveProtectedPalette(this.isDark()).onFill)
+          .backgroundColor(resolveProtectedPalette(this.isDark()).control)
+          .enabled(!this.themeConflictBusy)
+          .onClick((): void => { void this.confirmThemeConflictReplace(); });
+      }
+      .width('100%');
+    }
+    .width('100%')
+    .padding({ left: 18, right: 18, top: 18, bottom: 28 })
+    .backgroundColor(resolveProtectedPalette(this.isDark()).card);
   }
 
   @Builder
@@ -577,14 +745,29 @@ export struct MarketplaceItemPage {
             // 1. Hero block (m-hos-item.png)
             Column({ space: 14 }) {
               Row({ space: 16 }) {
-                MarketItemTile({
-                  kind: this.item.kind,
-                  iconDataUrl: this.detail?.iconDataUrl ?? this.item.iconDataUrl ?? '',
-                  siteUrl: this.effectiveWebsiteUrl(),
-                  title: this.localizedTitle(),
-                  tileSize: 72,
-                  palette: this.palette,
-                });
+                if (this.item.kind === 'theme') {
+                  ThemeSwatchPreview({
+                    light: resolveMarketThemePreview(this.effectiveThemeSummary(), false),
+                    dark: resolveMarketThemePreview(this.effectiveThemeSummary(), true),
+                    pinnedMode: marketThemePinnedMode(this.effectiveThemeSummary()) ?? '',
+                    imageDataUrl: this.effectiveThemeImage(),
+                    swatchWidth: 72,
+                    swatchHeight: 58,
+                    cornerRadius: 16,
+                    frameColor: this.palette.line,
+                    active: this.isThemeActive(),
+                    activeColor: this.palette.control,
+                  });
+                } else {
+                  MarketItemTile({
+                    kind: this.item.kind,
+                    iconDataUrl: this.detail?.iconDataUrl ?? this.item.iconDataUrl ?? '',
+                    siteUrl: this.effectiveWebsiteUrl(),
+                    title: this.localizedTitle(),
+                    tileSize: 72,
+                    palette: this.palette,
+                  });
+                }
 
                 Column({ space: 5 }) {
                   Text(this.localizedTitle())
@@ -636,8 +819,10 @@ export struct MarketplaceItemPage {
                   .height(42)
                   .fontSize(scaledFont(15.5, this.textSizeIndex))
                   .fontWeight(FontWeight.Medium)
-                  .fontColor(this.isInstalledNow() ? this.palette.ink : '#FFFFFF')
-                  .backgroundColor(this.isInstalledNow() ? this.palette.subtle : this.palette.control)
+                  .fontColor((this.item.kind === 'theme' ? this.isThemeActive() : this.isInstalledNow())
+                    ? this.palette.ink : this.palette.onFill)
+                  .backgroundColor((this.item.kind === 'theme' ? this.isThemeActive() : this.isInstalledNow())
+                    ? this.palette.subtle : this.palette.control)
                   .enabled(!this.installingOneTap)
                   .onClick((): void => {
                     void this.handlePrimaryInstallTap();
@@ -699,6 +884,18 @@ export struct MarketplaceItemPage {
             .borderRadius(20)
             .backgroundColor(this.palette.card)
             .alignItems(VerticalAlign.Center);
+
+            // 2b. Theme preview, included parts, custom CSS note & amber contrast warnings
+            if (this.item.kind === 'theme' && this.effectiveThemeSummary() !== null) {
+              ThemeListingDetailSection({
+                summary: this.effectiveThemeSummary() as MarketThemeSummary,
+                themeImageDataUrl: this.effectiveThemeImage(),
+                palette: this.palette,
+                isDark: this.isDark(),
+                lang: this.lang,
+                textSizeIndex: this.textSizeIndex,
+              });
+            }
 
             // 3. Before you install (always directly below the facts strip)
             if (this.beforeFacts().length > 0) {
@@ -1131,6 +1328,11 @@ export struct MarketplaceItemPage {
         height: SheetSize.MEDIUM,
         showClose: false,
         backgroundColor: this.palette.desk,
+      });
+      Column().width(0).height(0).bindSheet($$this.themeConflictOpen, this.ThemeConflictSheetBuilder, {
+        height: SheetSize.FIT_CONTENT,
+        showClose: false,
+        backgroundColor: resolveProtectedPalette(this.isDark()).card,
       });
     }
     .width('100%')

@@ -2,10 +2,10 @@
 // Matches Kettu origin/dev src/shared/agent-host.ts and src/shared/remote/host-admin.ts.
 
 import type {
-  KeptMarketSkill,
   MarketplaceItemKind,
   MarketplaceVisibility,
-} from '../../../../../kettu_kit/src/main/ets/index';
+} from '../../../../../kettu_kit/src/main/ets/model/MarketplaceModels';
+import type { KeptMarketSkill } from '../../../../../kettu_kit/src/main/ets/model/MarketplaceRedesign';
 
 type WireObject = Record<string, unknown>;
 

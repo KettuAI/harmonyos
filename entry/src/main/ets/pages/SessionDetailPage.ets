@@ -82,6 +82,7 @@ import { RunStatusLine } from '../components/RunStatusLine';
 import { SessionBarMenuLayer } from '../components/SessionBarMenus';
 import type { SessionBarMenuKind, SessionPanelKind, SessionSheetPanelKind } from '../components/SessionBarMenus';
 import { SessionHeader } from '../components/SessionHeader';
+import { ThemeBackgroundLayer } from '../components/ThemeBackgroundLayer';
 import { PullRequestPreviewSheet, SessionPanelSheet } from '../components/SessionPanelSheets';
 import {
   ForkChoiceSheet,
@@ -1395,6 +1396,12 @@ export struct SessionDetailPage {
   }
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
+      ThemeBackgroundLayer({
+        region: 'thread',
+        fallbackRegion: 'window',
+        isDark: this.isDark,
+        reduceMotion: this.store.reduceMotion,
+      });
       Column() {
         if (!this.hideHeader) {
           SessionHeader({

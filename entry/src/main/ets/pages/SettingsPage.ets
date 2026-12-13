@@ -5,7 +5,12 @@
 import { common } from '@kit.AbilityKit';
 import { display, PathShape } from '@kit.ArkUI';
 import { deviceInfo, pasteboard } from '@kit.BasicServicesKit';
-import type { HostSummary, InstalledTheme } from '@kettu/kit';
+import type {
+  HostSummary,
+  InstalledTheme,
+  MarketplaceCategory,
+  MarketplaceSpace,
+} from '@kettu/kit';
 import { KETTU_THEME_BUILTIN_ID, parseMarkdown } from '@kettu/kit';
 import type { AppStore, LanguagePreference, ThemePreference } from '../state/AppStore';
 import { ACCOUNT_STATE_KEY, accountMessage, accountSession, confirmAccountSignOut, openAccountDevices,
@@ -32,6 +37,8 @@ import { formatBytes } from '../state/DeviceCache';
 import { relayRegions, RELAY_REGION_STATE_KEY, RelayRegionSnapshot, emptyRelaySnapshot } from '../state/RelayRegionStore';
 import { SECURITY_LOCK_STATE_KEY, SecurityLockSnapshot, emptySecuritySnapshot } from '../state/SecurityLockStore';
 import {
+  THEME_BROKEN_NAME_KEY,
+  THEME_PINNED_MODE_KEY,
   THEME_REVISION_KEY,
   THEME_SELECTED_ID_KEY,
   THEME_SELECTED_NAME_KEY,
@@ -40,12 +47,14 @@ import {
 import { ConnectionSettings } from './ConnectionSettings';
 import { SecuritySettings } from './SecuritySettings';
 import { BOTTOM_INSET_KEY, SYSTEM_FONT_SCALE_KEY } from '../entryability/EntryAbility';
-import type { ThemePalette, ThemePreviewColors } from '../theme/Palette';
+import type { ThemePalette } from '../theme/Palette';
 import {
   kettuThemePreview,
   resolveInstalledThemePreview,
   resolvePalette,
+  resolveProtectedPalette,
 } from '../theme/Palette';
+import { marketplaceStrings } from '../theme/MarketplaceStrings';
 import {
   APP_ICON_CATALOG,
   AppIconOption,
@@ -54,6 +63,7 @@ import {
   providersThemesStrings,
 } from '../theme/ProvidersThemesStrings';
 import { PageTitleBar } from '../components/PageTitleBar';
+import { ThemeBrokenRecoveryBanner, ThemeSwatchPreview } from '../components/MarketplaceThemesView';
 import type { KettuStrings } from '../theme/Strings';
 import { textSizeStepName } from '../theme/Strings';
 import {
@@ -296,6 +306,8 @@ export struct SettingsPage {
   @StorageLink(THEME_REVISION_KEY) themeRev: number = 0;
   @StorageLink(THEME_SELECTED_ID_KEY) selectedThemeId: string = KETTU_THEME_BUILTIN_ID;
   @StorageLink(THEME_SELECTED_NAME_KEY) selectedThemeName: string = 'Kettu';
+  @StorageLink(THEME_PINNED_MODE_KEY) themePinnedMode: string = '';
+  @StorageLink(THEME_BROKEN_NAME_KEY) themeBrokenName: string = '';
   @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop palette: ThemePalette;
@@ -307,6 +319,7 @@ export struct SettingsPage {
   onAddComputer: () => void = () => {};
   onOpenBots?: () => void;
   onOpenWorkflows?: () => void;
+  onOpenMarketplace?: (space: MarketplaceSpace, category: MarketplaceCategory) => void;
   @Link subPage: YouSubPage;
   @State editingDeviceName: boolean = false;
   @State deviceNameDraft: string = '';
@@ -328,6 +341,7 @@ export struct SettingsPage {
   @State notifHostId: string = '';
   @State expandedFaqId: string = 'offline';
   @State diagCopied: boolean = false;
+  @State reinstallingBrokenTheme: boolean = false;
 
   aboutToAppear(): void {
     themeStore.initialize();
@@ -341,6 +355,14 @@ export struct SettingsPage {
     this.measureStorage();
     this.sliderPos = this.store.textSizeFollowsSystem ?
       systemScaleStepIndex(this.systemFontScale) : this.store.textSizeIndex;
+  }
+
+  private isProtectedSubPage(): boolean {
+    return this.subPage === 'account' || this.subPage === 'security';
+  }
+
+  private surfacePalette(): ThemePalette {
+    return this.isProtectedSubPage() ? resolveProtectedPalette(this.isDark) : this.livePalette();
   }
 
   private livePalette(): ThemePalette {
@@ -582,13 +604,13 @@ export struct SettingsPage {
       Column() {
         PageTitleBar({
           title: this.title(), backLabel: this.strings.back,
-          palette: this.livePalette(), isDark: this.isDark, textStep: this.store.textSizeIndex,
+          palette: this.surfacePalette(), isDark: this.isDark, textStep: this.store.textSizeIndex,
           onBack: () => this.handleBack(),
         });
         if (this.subPage === 'account') {
           AccountPage({
             store: this.store,
-            palette: this.livePalette(),
+            palette: resolveProtectedPalette(this.isDark),
             isDark: this.isDark,
             strings: this.strings,
             onDismiss: (): void => {
@@ -669,7 +691,7 @@ export struct SettingsPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(this.livePalette().desk);
+    .backgroundColor(this.surfacePalette().desk);
     }
   }
 
@@ -1116,7 +1138,7 @@ export struct SettingsPage {
   private SecurityContent() {
     SecuritySettings({
       store: this.store,
-      palette: this.palette,
+      palette: resolveProtectedPalette(this.isDark),
       strings: this.strings,
     });
   }
@@ -1778,138 +1800,131 @@ export struct SettingsPage {
   // size with a live sample, then reduce motion, the app icon and the language.
   // ============================================================================
 
-  @Builder
-  private ThemeTileSwatch(light: ThemePreviewColors, dark: ThemePreviewColors, active: boolean) {
-    Stack({ alignContent: Alignment.TopEnd }) {
-      Row() {
-        Column().width('50%').height('100%').backgroundColor(light.app)
-        Column().width('50%').height('100%').backgroundColor(dark.app)
-      }
-      .width('100%')
-      .height(52)
-      .borderRadius(12)
-      .clip(true)
-
-      Row({ space: 6 }) {
-        Column().width(14).height(14).borderRadius(7).backgroundColor(light.accent)
-        Column().width(14).height(14).borderRadius(7).backgroundColor(dark.fox)
-      }
-      .width('100%')
-      .height(52)
-      .justifyContent(FlexAlign.Center)
-      .alignItems(VerticalAlign.Center)
-
-      if (active) {
-        Stack() {
-          KettuIcon({ icon: 'check', iconSize: 10, tint: '#FFFFFF' });
-        }
-        .width(18)
-        .height(18)
-        .borderRadius(9)
-        .backgroundColor(this.livePalette().control)
-        .margin({ top: 5, right: 5 });
-      }
+  private openThemesPicker(): void {
+    if (this.store.hosts.length > 0 && this.onOpenMarketplace !== undefined) {
+      this.onOpenMarketplace('installed', 'theme');
+      return;
     }
-    .width('100%')
-    .height(52)
-    .borderRadius(12)
-    .border({ width: active ? 2 : 0.5, color: active ? this.livePalette().control : this.livePalette().line });
+    this.subPage = 'themeLibrary';
+  }
+
+  private async reinstallBrokenActiveTheme(): Promise<void> {
+    const notice = themeStore.brokenActiveTheme;
+    if (notice === null || notice.marketplace === undefined || this.reinstallingBrokenTheme) return;
+    this.reinstallingBrokenTheme = true;
+    try {
+      const res = await themeStore.installFromMarketplace(this.store, '', notice.marketplace.listingId, true, true);
+      if (res.status === 'installed') {
+        this.installedThemes = themeStore.installed.slice();
+        this.toast(marketplaceStrings(this.strings.language).themeInstalledToast.replace('{name}', notice.name));
+      } else if (res.error !== undefined) {
+        this.toast(res.error);
+      }
+    } finally {
+      this.reinstallingBrokenTheme = false;
+    }
   }
 
   @Builder
   private AppearanceContent() {
-    // 1. Dynamic Theme Grid (built-in Kettu + installed host themes + More themes library)
+    // 0. Protected broken-theme recovery banner (always built-in Kettu palette)
+    if (this.themeBrokenName.length > 0 && themeStore.brokenActiveTheme !== null) {
+      ThemeBrokenRecoveryBanner({
+        notice: themeStore.brokenActiveTheme,
+        isDark: this.isDark,
+        lang: this.strings.language,
+        textSizeIndex: this.store.textSizeIndex,
+        reinstalling: this.reinstallingBrokenTheme,
+        onUseKettu: (): void => {
+          themeStore.resetToDefault();
+          this.installedThemes = themeStore.installed.slice();
+        },
+        onReinstall: themeStore.brokenActiveTheme.marketplace !== undefined &&
+          themeStore.pickConnectedHost(this.store) !== undefined
+          ? (): void => { void this.reinstallBrokenActiveTheme(); }
+          : undefined,
+      });
+    }
+
+    // 1. Single streamlined Theme row navigating straight to Marketplace > Installed > Themes
+    //    (falling back to offline local installed themes when unpaired).
     Column() {
-      Row() {
-        Text(providersThemesStrings(this.strings.language).themesSectionTitle)
-          .fontSize(scaledFont(KettuType.section.size + 0.5, this.store.textSizeIndex))
-          .fontColor(this.livePalette().ink3)
+      this.GroupHeader(providersThemesStrings(this.strings.language).themesSectionTitle);
+      Column() {
+        Row({ space: 12 }) {
+          ThemeSwatchPreview({
+            light: themeStore.activeTheme() !== null
+              ? resolveInstalledThemePreview(themeStore.activeTheme() as InstalledTheme, false)
+              : kettuThemePreview(false),
+            dark: themeStore.activeTheme() !== null
+              ? resolveInstalledThemePreview(themeStore.activeTheme() as InstalledTheme, true)
+              : kettuThemePreview(true),
+            pinnedMode: this.themePinnedMode,
+            swatchWidth: 44,
+            swatchHeight: 34,
+            cornerRadius: 9,
+            frameColor: this.livePalette().line,
+            active: false,
+          });
+
+          Column({ space: 2 }) {
+            Text(providersThemesStrings(this.strings.language).themesSectionTitle)
+              .fontSize(scaledFont(KettuType.body.size, this.store.textSizeIndex))
+              .fontColor(this.livePalette().ink);
+            if (this.themePinnedMode === 'light' || this.themePinnedMode === 'dark') {
+              Text(this.themePinnedMode === 'light'
+                ? marketplaceStrings(this.strings.language).themeLightOnly
+                : marketplaceStrings(this.strings.language).themeDarkOnly)
+                .fontSize(scaledFont(12, this.store.textSizeIndex))
+                .fontColor(this.livePalette().ink3);
+            }
+          }
+          .alignItems(HorizontalAlign.Start)
           .layoutWeight(1);
-        if (this.selectedThemeId !== KETTU_THEME_BUILTIN_ID) {
-          Text(providersThemesStrings(this.strings.language).themeResetDefault)
-            .fontSize(scaledFont(KettuType.section.size, this.store.textSizeIndex))
-            .fontColor(this.livePalette().control)
-            .onClick((): void => {
-              themeStore.resetToDefault();
-              this.toast(providersThemesStrings(this.strings.language).themeResetDone);
-            });
+
+          Text(this.selectedThemeName.length > 0
+            ? this.selectedThemeName
+            : providersThemesStrings(this.strings.language).themeBuiltinName)
+            .fontSize(scaledFont(KettuType.body.size, this.store.textSizeIndex))
+            .fontColor(this.livePalette().ink3)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .constraintSize({ maxWidth: '42%' });
+
+          KettuIcon({ icon: 'chevron-right', iconSize: 16, tint: this.livePalette().faint });
         }
+        .width('100%')
+        .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+        .alignItems(VerticalAlign.Center)
+        .onClick((): void => this.openThemesPicker());
       }
-      .width('100%')
-      .padding({ left: 6, right: 6, bottom: 7 });
-
-      Column({ space: 10 }) {
-        Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
-          // Built-in Kettu tile
-          Column({ space: 6 }) {
-            this.ThemeTileSwatch(kettuThemePreview(false), kettuThemePreview(true),
-              this.selectedThemeId === KETTU_THEME_BUILTIN_ID);
-            Text(providersThemesStrings(this.strings.language).themeBuiltinName)
-              .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-              .fontWeight(this.selectedThemeId === KETTU_THEME_BUILTIN_ID ? 600 : FontWeight.Normal)
-              .fontColor(this.livePalette().ink)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis });
-          }
-          .width('31%')
-          .margin({ right: '3%', bottom: 10 })
-          .onClick((): void => { themeStore.resetToDefault(); });
-
-          // Installed themes from connected computer
-          ForEach(this.installedThemes, (inst: InstalledTheme) => {
-            Column({ space: 6 }) {
-              this.ThemeTileSwatch(
-                resolveInstalledThemePreview(inst, false),
-                resolveInstalledThemePreview(inst, true),
-                this.selectedThemeId === inst.id,
-              );
-              Text(inst.name)
-                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                .fontWeight(this.selectedThemeId === inst.id ? 600 : FontWeight.Normal)
-                .fontColor(this.livePalette().ink)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis });
-            }
-            .width('31%')
-            .margin({ right: '3%', bottom: 10 })
-            .onClick((): void => { themeStore.selectTheme(inst.id); });
-          }, (inst: InstalledTheme): string => inst.id);
-
-          // + More themes tile -> opens ThemeLibraryPage
-          Column({ space: 6 }) {
-            Column() {
-              KettuIcon({ icon: 'plus', iconSize: 20, tint: this.livePalette().control });
-            }
-            .width('100%')
-            .height(52)
-            .justifyContent(FlexAlign.Center)
-            .alignItems(HorizontalAlign.Center)
-            .borderRadius(12)
-            .backgroundColor(this.livePalette().primaryBg)
-            .border({ width: 0.75, style: BorderStyle.Dashed, color: this.livePalette().control });
-
-            Text(providersThemesStrings(this.strings.language).themeMoreButton)
-              .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.livePalette().control)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis });
-          }
-          .width('31%')
-          .margin({ bottom: 10 })
-          .onClick((): void => { this.subPage = 'themeLibrary'; });
-        }
-        .width('100%');
-      }
-      .width('100%')
-      .padding({ left: 12, right: 12, top: 12, bottom: 4 })
       .groupCard();
     }
     .width('100%');
 
-    // 2. Color mode sketches (theme-aware!)
+    // 2. Color mode sketches (theme-aware; clearly labeled when single-mode theme pins the mode)
     Column() {
-      this.GroupHeader(this.strings.youColorMode);
+      Row() {
+        Text(this.strings.youColorMode)
+          .fontSize(scaledFont(KettuType.section.size + 0.5, this.store.textSizeIndex))
+          .fontColor(this.livePalette().ink3)
+          .layoutWeight(1);
+        if (this.themePinnedMode === 'light' || this.themePinnedMode === 'dark') {
+          Text(this.themePinnedMode === 'light'
+            ? marketplaceStrings(this.strings.language).themeLightOnly
+            : marketplaceStrings(this.strings.language).themeDarkOnly)
+            .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.livePalette().ink2)
+            .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+            .borderRadius(9)
+            .backgroundColor(this.livePalette().subtle);
+        }
+      }
+      .width('100%')
+      .padding({ left: 6, right: 6, bottom: 7 })
+      .alignItems(VerticalAlign.Center);
+
       Column() {
         Row({ space: 10 }) {
           this.ModeThumb('system');
@@ -1917,9 +1932,16 @@ export struct SettingsPage {
           this.ModeThumb('dark');
         }
         .width('100%')
-        .padding({ left: 14, right: 14, top: 14, bottom: 12 });
+        .padding({ left: 14, right: 14, top: 14, bottom: 12 })
+        .opacity(this.themePinnedMode.length > 0 ? 0.65 : 1);
       }
       .groupCard();
+
+      if (this.themePinnedMode === 'light' || this.themePinnedMode === 'dark') {
+        this.GroupFooter(this.themePinnedMode === 'light'
+          ? marketplaceStrings(this.strings.language).themePinnedLightNote
+          : marketplaceStrings(this.strings.language).themePinnedDarkNote);
+      }
     }
     .width('100%');
 

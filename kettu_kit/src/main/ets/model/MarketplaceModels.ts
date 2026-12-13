@@ -7,11 +7,53 @@ import type { HostSummary } from './DomainModels';
 /** 顶层三空间标识：发现市场 / 已安装 / 已发布 */
 export type MarketplaceSpace = 'discover' | 'installed' | 'published';
 
-/** 二级品类筛选标识 */
-export type MarketplaceCategory = 'all' | 'plugin' | 'skill' | 'mcp' | 'workflow';
+export type MarketplaceCategory = 'all' | 'plugin' | 'skill' | 'mcp' | 'workflow' | 'theme';
 
-/** 条目归属的四大核心能力类型 */
-export type MarketplaceItemKind = 'plugin' | 'skill' | 'mcp' | 'workflow';
+export type MarketplaceItemKind = 'plugin' | 'skill' | 'mcp' | 'workflow' | 'theme';
+
+export type MarketThemePart =
+  | 'colors'
+  | 'fonts'
+  | 'shape'
+  | 'type'
+  | 'density'
+  | 'components'
+  | 'background'
+  | 'icons'
+  | 'sounds'
+  | 'code'
+  | 'css';
+
+export const MARKET_THEME_PARTS: ReadonlyArray<MarketThemePart> = [
+  'colors',
+  'fonts',
+  'shape',
+  'type',
+  'density',
+  'components',
+  'background',
+  'icons',
+  'sounds',
+  'code',
+  'css',
+];
+
+export interface MarketThemePreviewImage {
+  url: string;
+  sha256: string | null;
+  type: string | null;
+}
+
+export interface MarketThemeSummary {
+  modes: ('light' | 'dark')[];
+  previewLight: Record<string, string>;
+  previewDark: Record<string, string>;
+  image: MarketThemePreviewImage | null;
+  parts: MarketThemePart[];
+  contrastLight: number;
+  contrastDark: number;
+  css: boolean;
+}
 
 /** 发布者信任级别 */
 export type MarketplaceTrustLevel = 'official' | 'verified' | 'community';
@@ -114,6 +156,8 @@ export interface MarketplaceDiscoverItem {
   hasInputs?: boolean;
   specRaw?: Object | null;
   addsGroups?: MarketplaceAddsGroup[];
+  themeSummary?: MarketThemeSummary | null;
+  themeImageDataUrl?: string | null;
 }
 
 /** 社区目录分页查询结果（支持未登录只读返回公开 items） */
@@ -161,6 +205,7 @@ export interface MarketplaceCategoryCounts {
   skill: number;
   mcp: number;
   workflow: number;
+  theme: number;
 }
 
 /** 待处理明细统计（用于顶栏克制的 Needs attention 提示条） */
@@ -253,6 +298,7 @@ export interface MarketplaceInstalledRawSources {
   mcpChecks?: Object | null;
   mcpDiscovery?: Object | null;
   mcpToolChanges?: Object | null;
+  themes?: Object | null;
 }
 
 /** 社区已安装状态核对条目 */
@@ -322,7 +368,14 @@ const OFFICIAL_SKILL_PUBLISHERS: ReadonlyArray<string> = [
 export const MARKETPLACE_SPACES: ReadonlyArray<MarketplaceSpace> = ['discover', 'installed', 'published'];
 
 /** 二级分类筛选固定顺序 */
-export const MARKETPLACE_CATEGORIES: ReadonlyArray<MarketplaceCategory> = ['all', 'plugin', 'skill', 'mcp', 'workflow'];
+export const MARKETPLACE_CATEGORIES: ReadonlyArray<MarketplaceCategory> = [
+  'all',
+  'plugin',
+  'skill',
+  'mcp',
+  'workflow',
+  'theme',
+];
 
 // ============================================================================
 // 基础防御性取值辅助函数（纯 TS，避免任意类型与隐式索引）
@@ -416,7 +469,117 @@ export function normalizeMarketplaceKind(rawKind: unknown): MarketplaceItemKind 
   if (lower === 'workflow' || lower === 'workflows') {
     return 'workflow';
   }
+  if (lower === 'theme' || lower === 'themes') {
+    return 'theme';
+  }
   return 'plugin';
+}
+
+function parsePreviewTokenMap(raw: unknown): Record<string, string> {
+  const rec = asRecord(raw);
+  const out: Record<string, string> = {};
+  if (rec === null) return out;
+  const keys = Object.keys(rec);
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    const v = asTrimmedString(rec[k]);
+    if (v.length > 0) out[k] = v;
+  }
+  return out;
+}
+
+/** Decodes `MarketThemeSummary` from a Marketplace listing without downloading the package. */
+export function parseMarketThemeSummary(raw: unknown): MarketThemeSummary | null {
+  const rec = asRecord(raw);
+  if (rec === null) return null;
+
+  const rawModes = asArray(rec['modes']);
+  const modes: ('light' | 'dark')[] = [];
+  for (let i = 0; i < rawModes.length; i++) {
+    const m = asTrimmedString(rawModes[i]).toLowerCase();
+    if ((m === 'light' || m === 'dark') && modes.indexOf(m) < 0) {
+      modes.push(m);
+    }
+  }
+
+  const previewRec = asRecord(rec['preview']);
+  const previewLight = previewRec !== null ? parsePreviewTokenMap(previewRec['light']) : {};
+  const previewDark = previewRec !== null ? parsePreviewTokenMap(previewRec['dark']) : {};
+
+  if (modes.length === 0) {
+    if (Object.keys(previewLight).length > 0) modes.push('light');
+    if (Object.keys(previewDark).length > 0) modes.push('dark');
+    if (modes.length === 0) {
+      modes.push('light');
+      modes.push('dark');
+    }
+  }
+
+  let image: MarketThemePreviewImage | null = null;
+  const imgRec = asRecord(rec['image']);
+  if (imgRec !== null) {
+    const url = asTrimmedString(imgRec['url']);
+    if (url.length > 0) {
+      image = {
+        url,
+        sha256: asOptionalString(imgRec['sha256']),
+        type: asOptionalString(imgRec['type']),
+      };
+    }
+  }
+
+  const rawParts = asArray(rec['parts']);
+  const parts: MarketThemePart[] = [];
+  for (let i = 0; i < rawParts.length; i++) {
+    const p = asTrimmedString(rawParts[i]).toLowerCase();
+    for (let j = 0; j < MARKET_THEME_PARTS.length; j++) {
+      if (MARKET_THEME_PARTS[j] === p && parts.indexOf(MARKET_THEME_PARTS[j]) < 0) {
+        parts.push(MARKET_THEME_PARTS[j]);
+        break;
+      }
+    }
+  }
+
+  const contrastRec = asRecord(rec['contrast']);
+  const cLight = contrastRec !== null ? (asFiniteNumber(contrastRec['light']) ?? 0) : 0;
+  const cDark = contrastRec !== null ? (asFiniteNumber(contrastRec['dark']) ?? 0) : 0;
+  const css = rec['css'] === true || parts.indexOf('css') >= 0;
+
+  return {
+    modes,
+    previewLight,
+    previewDark,
+    image,
+    parts,
+    contrastLight: Math.max(0, Math.round(cLight)),
+    contrastDark: Math.max(0, Math.round(cDark)),
+    css,
+  };
+}
+
+/** Returns the pinned mode for a single-mode Marketplace theme summary, or null if dual-mode. */
+export function marketThemePinnedMode(summary: MarketThemeSummary | null | undefined): 'light' | 'dark' | null {
+  if (summary === null || summary === undefined) return null;
+  if (summary.modes.length === 1) return summary.modes[0];
+  return null;
+}
+
+/** Returns preview token colors for `mode`, falling back to the single available mode if pinned. */
+export function marketThemePreviewColors(
+  summary: MarketThemeSummary | null | undefined,
+  mode: 'light' | 'dark',
+): Record<string, string> {
+  if (summary === null || summary === undefined) return {};
+  if (mode === 'light') {
+    return Object.keys(summary.previewLight).length > 0 ? summary.previewLight : summary.previewDark;
+  }
+  return Object.keys(summary.previewDark).length > 0 ? summary.previewDark : summary.previewLight;
+}
+
+/** Returns the total failing contrast pair count across modes for amber warning badges. */
+export function marketThemeTotalContrastIssues(summary: MarketThemeSummary | null | undefined): number {
+  if (summary === null || summary === undefined) return 0;
+  return summary.contrastLight + summary.contrastDark;
 }
 
 /** 规范化可见性取值 */
@@ -752,6 +915,8 @@ function parseCommunityItem(raw: unknown): MarketplaceDiscoverItem | null {
     hasInputs: mcpInfo.hasInputs,
     specRaw: serverSpec !== null ? (serverSpec as Object) : null,
     addsGroups,
+    themeSummary: parseMarketThemeSummary(rec['theme']),
+    themeImageDataUrl: asSafeIconDataUrl(rec['themeImage']),
   };
 }
 
@@ -1025,6 +1190,8 @@ export function mergeDiscoverItems(
         hasInputs: item.hasInputs === true,
         specRaw: item.specRaw ?? null,
         addsGroups: item.addsGroups ?? [],
+        themeSummary: item.themeSummary ?? null,
+        themeImageDataUrl: item.themeImageDataUrl ?? null,
       });
     }
   }
@@ -1074,9 +1241,10 @@ export function filterDiscoverItems(
 /** 返回品类名称（按当前语言） */
 export function marketplaceKindLabel(kind: MarketplaceItemKind, language: string): string {
   const zh = language.toLowerCase().startsWith('zh');
-  if (kind === 'plugin') return zh ? '插件' : 'Plugin';
+  if (kind === 'plugin') return zh ? '\u63d2\u4ef6' : 'Plugin';
   if (kind === 'skill') return 'Skill';
   if (kind === 'mcp') return 'MCP';
+  if (kind === 'theme') return zh ? '\u4e3b\u9898' : 'Theme';
   return 'Workflow';
 }
 
@@ -1750,7 +1918,39 @@ export function buildInstalledSummary(sources: MarketplaceInstalledRawSources): 
     if (listingId !== null) fingerprints.push(listingId);
   }
 
-  // 稳定排序：确保 Kettu 内置 MCP 永远位列 MCP 分组第一行，其次为内置项、待处理项、已启用项、外部发现项
+  // 7. Installed themes from themes.get (adds fingerprints & standings update checks)
+  const rawThemesObj = asRecord(sources.themes);
+  const rawThemesArr = Array.isArray(sources.themes)
+    ? asArray(sources.themes)
+    : asArray(rawThemesObj?.['installed'] ?? rawThemesObj?.['themes']);
+  let installedThemesCount = 0;
+  for (let i = 0; i < rawThemesArr.length; i++) {
+    const t = asRecord(rawThemesArr[i]);
+    if (t === null) continue;
+    const id = asTrimmedString(t['id']);
+    if (id.length === 0 || id === 'kettu' || t['builtin'] === true) continue;
+    installedThemesCount++;
+    const themeBody = asRecord(t['theme']);
+    const name = asTrimmedString(themeBody?.['name']) || asTrimmedString(t['name']) || id;
+    const mkt = asRecord(t['marketplace']);
+    const listingId = asOptionalString(mkt?.['listingId']);
+    const version = asOptionalString(mkt?.['version']) ?? asOptionalString(themeBody?.['version']) ?? asOptionalString(t['version']);
+    fingerprints.push(id);
+    if (name.length > 0) fingerprints.push(name);
+    if (listingId !== null) {
+      fingerprints.push(listingId);
+      fingerprints.push(`kettu:${listingId}`);
+      installedListingIds.push(listingId);
+      const standing = standings.get(listingId);
+      if (standing !== undefined && standing.current !== null && version !== null &&
+        (standing.state === 'listed' || standing.state === 'unlisted') &&
+        compareMarketplaceVersions(standing.current, version) > 0) {
+        attention.updatesAvailable++;
+      }
+    }
+  }
+
+  // Stable sort so built-in MCP stays first, followed by attention, enabled, and external items.
   items.sort((a: MarketplaceInstalledItem, b: MarketplaceInstalledItem): number => {
     const ra = installedSortRank(a);
     const rb = installedSortRank(b);
@@ -1764,6 +1964,7 @@ export function buildInstalledSummary(sources: MarketplaceInstalledRawSources): 
     skill: 0,
     mcp: 0,
     workflow: 0,
+    theme: installedThemesCount,
   };
   let attentionCount = 0;
   let problemCount = 0;
@@ -1773,6 +1974,7 @@ export function buildInstalledSummary(sources: MarketplaceInstalledRawSources): 
     else if (item.kind === 'skill') counts.skill++;
     else if (item.kind === 'mcp') counts.mcp++;
     else if (item.kind === 'workflow') counts.workflow++;
+    else if (item.kind === 'theme') counts.theme++;
     if (item.needsAttention) attentionCount++;
     if (item.isProblem === true) problemCount++;
   }

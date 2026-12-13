@@ -26,6 +26,7 @@ import type {
 import type { NeedItem } from './RequestStore';
 import type { AppLanguage } from '../theme/Strings';
 import { systemTabletStrings, SystemTabletStrings } from '../theme/SystemTabletStrings';
+import { themeSoundPlayer } from '../theme/ThemeSoundPlayer';
 
 export const NOTIFICATION_STATE_KEY: string = 'kettu_notification_state';
 export const NOTIFICATION_INLINE_REPLY_KEY: string = 'kettuReplyText';
@@ -380,7 +381,10 @@ class NotificationController {
       wantAgent: tapAgent,
       actionButtons: buttons.length > 0 ? buttons : undefined,
     };
-    await this.publishRequest(request);
+    const ok = await this.publishRequest(request);
+    if (ok) {
+      void themeSoundPlayer.playScenario(input.isError ? 'error' : 'turnEnded');
+    }
   }
 
   /** Publishes or withdraws the local notification for incoming remote device pairing requests. */
@@ -633,6 +637,7 @@ class NotificationController {
 
     const ok = await this.publishRequest(request);
     if (ok) {
+      void themeSoundPlayer.playScenario(item.kind === 'bot_work' ? 'bot' : 'approval');
       this.publishedWaitingIds.set(item.id, notifId);
       if (item.sessionId !== undefined && item.sessionId.length > 0) {
         let set = this.publishedSessionKeys.get(item.sessionId);

@@ -7,6 +7,7 @@ import type {
   MarketplaceCategory,
   MarketplaceItemKind,
   MarketplaceSpace,
+  MarketThemePart,
 } from '@kettu/kit';
 import type { AppLanguage } from './Strings';
 
@@ -24,6 +25,7 @@ export interface MarketplaceStrings {
   catSkills: string;
   catMcp: string;
   catWorkflows: string;
+  catThemes: string;
   chooseHostTitle: string;
   hostOnline: string;
   hostOffline: string;
@@ -406,6 +408,63 @@ export interface MarketplaceStrings {
   detailSwitchToInstalled: string;
   detailClose: string;
   noHostPaired: string;
+  // Themes Marketplace & Installed Themes
+  themeActionUse: string;
+  themeActionActive: string;
+  themeActionUpdate: string;
+  themeActionRemove: string;
+  themeActionReinstall: string;
+  themeActionUseKettu: string;
+  themeLightOnly: string;
+  themeDarkOnly: string;
+  themeLightAndDark: string;
+  themePartColors: string;
+  themePartFonts: string;
+  themePartRadius: string;
+  themePartTypography: string;
+  themePartDensity: string;
+  themePartComponents: string;
+  themePartBackground: string;
+  themePartIcons: string;
+  themePartSounds: string;
+  themePartCode: string;
+  themePartCss: string;
+  themeCustomCssNote: string;
+  themeContrastWarningOne: string;
+  themeContrastWarningMany: string;
+  themeContrastDetailNote: string;
+  themePreviewSection: string;
+  themeIncludesSection: string;
+  themeLightPreview: string;
+  themeDarkPreview: string;
+  themeBuiltinSubtitle: string;
+  themeSourcePlugin: string;
+  themeSourceMarketplace: string;
+  themeSourceCustom: string;
+  themeInstalledToast: string;
+  themeUpdatedToast: string;
+  themeRemovedToast: string;
+  themeBrokenBannerTitle: string;
+  themeBrokenBannerBody: string;
+  themeFailedSection: string;
+  themeImportAction: string;
+  themeImportSheetTitle: string;
+  themeImportPickFile: string;
+  themeImportPastePlaceholder: string;
+  themeImportZipReady: string;
+  themeImportSubmit: string;
+  themeConflictTitle: string;
+  themeConflictBody: string;
+  themeConflictReplace: string;
+  themeRemoveConfirmTitle: string;
+  themeRemoveConfirmBody: string;
+  themeOfflineBanner: string;
+  themeBrowseDiscoverCta: string;
+  themePinnedLightNote: string;
+  themePinnedDarkNote: string;
+  themeIgnoredNotice: string;
+  themePluginLinkHint: string;
+  themeFallbackComputer: string;
 }
 
 const EN: MarketplaceStrings = {
@@ -422,6 +481,7 @@ const EN: MarketplaceStrings = {
   catSkills: 'Skills',
   catMcp: 'MCP servers',
   catWorkflows: 'Workflows',
+  catThemes: 'Themes',
   chooseHostTitle: 'Switch computer',
   hostOnline: 'Online',
   hostOffline: 'Offline',
@@ -793,6 +853,62 @@ const EN: MarketplaceStrings = {
   detailSwitchToInstalled: 'View in Installed',
   detailClose: 'Close',
   noHostPaired: 'Pair a computer to browse Marketplace.',
+  themeActionUse: 'Use',
+  themeActionActive: 'Active',
+  themeActionUpdate: 'Update',
+  themeActionRemove: 'Remove',
+  themeActionReinstall: 'Reinstall',
+  themeActionUseKettu: 'Use Kettu',
+  themeLightOnly: 'Light only',
+  themeDarkOnly: 'Dark only',
+  themeLightAndDark: 'Light & Dark',
+  themePartColors: 'Colors',
+  themePartFonts: 'Fonts',
+  themePartRadius: 'Shape',
+  themePartTypography: 'Typography',
+  themePartDensity: 'Density',
+  themePartComponents: 'Components',
+  themePartBackground: 'Background',
+  themePartIcons: 'Icons',
+  themePartSounds: 'Sounds',
+  themePartCode: 'Code',
+  themePartCss: 'Custom CSS',
+  themeCustomCssNote: 'Includes desktop custom CSS (ignored on HarmonyOS)',
+  themeContrastWarningOne: '1 low-contrast color pair',
+  themeContrastWarningMany: '{n} low-contrast color pairs',
+  themeContrastDetailNote: 'Some text or borders may be harder to read. Kettu never blocks installing or using a theme for contrast warnings.',
+  themePreviewSection: 'Preview',
+  themeIncludesSection: 'Includes',
+  themeLightPreview: 'Light',
+  themeDarkPreview: 'Dark',
+  themeBuiltinSubtitle: 'Built-in default · Light & Dark',
+  themeSourcePlugin: 'From plugin {name}',
+  themeSourceMarketplace: 'Marketplace',
+  themeSourceCustom: 'Custom import',
+  themeInstalledToast: 'Installed theme {name}',
+  themeUpdatedToast: 'Updated theme {name}',
+  themeRemovedToast: 'Removed theme {name}',
+  themeBrokenBannerTitle: 'Could not load "{name}"',
+  themeBrokenBannerBody: 'Switched back to built-in Kettu so everything stays readable.',
+  themeFailedSection: 'Needs attention',
+  themeImportAction: 'Import theme (.json / .zip)',
+  themeImportSheetTitle: 'Import theme',
+  themeImportPickFile: 'Choose .json or .zip file',
+  themeImportPastePlaceholder: 'Or paste theme.json here…',
+  themeImportZipReady: 'Package ready: {file} ({size})',
+  themeImportSubmit: 'Install theme',
+  themeConflictTitle: 'Replace existing theme?',
+  themeConflictBody: 'A theme named "{name}" is already installed on {host}. Replace it?',
+  themeConflictReplace: 'Replace',
+  themeRemoveConfirmTitle: 'Remove "{name}"?',
+  themeRemoveConfirmBody: 'Removes this theme from {host}. If this device is using it, Kettu will switch back to built-in Kettu.',
+  themeOfflineBanner: 'Showing themes cached on this device. Connect a computer to install, update, or remove themes.',
+  themeBrowseDiscoverCta: 'Browse themes in Discover',
+  themePinnedLightNote: 'This theme only includes Light mode. Your own Color mode preference is preserved and restored when you switch back.',
+  themePinnedDarkNote: 'This theme only includes Dark mode. Your own Color mode preference is preserved and restored when you switch back.',
+  themeIgnoredNotice: 'Desktop-only parts ignored on HarmonyOS: {parts}',
+  themePluginLinkHint: 'Open plugin',
+  themeFallbackComputer: 'this computer',
 };
 
 const ZH: MarketplaceStrings = {
@@ -809,6 +925,7 @@ const ZH: MarketplaceStrings = {
   catSkills: 'Skills',
   catMcp: 'MCP 服务器',
   catWorkflows: 'Workflows',
+  catThemes: '主题',
   chooseHostTitle: '切换电脑',
   hostOnline: '在线',
   hostOffline: '离线',
@@ -1180,6 +1297,62 @@ const ZH: MarketplaceStrings = {
   detailSwitchToInstalled: '前往已安装查看',
   detailClose: '关闭',
   noHostPaired: '请先配对一台电脑后再浏览市场。',
+  themeActionUse: '使用',
+  themeActionActive: '使用中',
+  themeActionUpdate: '更新',
+  themeActionRemove: '移除',
+  themeActionReinstall: '重新安装',
+  themeActionUseKettu: '使用 Kettu',
+  themeLightOnly: '仅浅色',
+  themeDarkOnly: '仅深色',
+  themeLightAndDark: '浅色与深色',
+  themePartColors: '配色',
+  themePartFonts: '字体',
+  themePartRadius: '圆角',
+  themePartTypography: '排版',
+  themePartDensity: '密度',
+  themePartComponents: '组件',
+  themePartBackground: '背景',
+  themePartIcons: '图标',
+  themePartSounds: '提示音',
+  themePartCode: '代码',
+  themePartCss: '自定义 CSS',
+  themeCustomCssNote: '包含桌面自定义 CSS（HarmonyOS 端会忽略）',
+  themeContrastWarningOne: '1 组低对比度配色',
+  themeContrastWarningMany: '{n} 组低对比度配色',
+  themeContrastDetailNote: '部分文字或边框可能对比度偏低。Kettu 不会因此阻止安装或使用主题。',
+  themePreviewSection: '预览',
+  themeIncludesSection: '包含内容',
+  themeLightPreview: '浅色',
+  themeDarkPreview: '深色',
+  themeBuiltinSubtitle: '内置默认 · 浅色与深色',
+  themeSourcePlugin: '来自插件 {name}',
+  themeSourceMarketplace: '市场',
+  themeSourceCustom: '本地导入',
+  themeInstalledToast: '已安装主题 {name}',
+  themeUpdatedToast: '已更新主题 {name}',
+  themeRemovedToast: '已移除主题 {name}',
+  themeBrokenBannerTitle: '无法加载主题“{name}”',
+  themeBrokenBannerBody: '已切回内置 Kettu 主题，确保界面清晰可读。',
+  themeFailedSection: '加载异常',
+  themeImportAction: '导入主题（.json / .zip）',
+  themeImportSheetTitle: '导入主题',
+  themeImportPickFile: '选择 .json 或 .zip 文件',
+  themeImportPastePlaceholder: '或在此粘贴 theme.json 内容…',
+  themeImportZipReady: '主题包已就绪：{file}（{size}）',
+  themeImportSubmit: '安装主题',
+  themeConflictTitle: '替换已有主题？',
+  themeConflictBody: '{host} 上已安装名为“{name}”的主题。要替换它吗？',
+  themeConflictReplace: '替换',
+  themeRemoveConfirmTitle: '移除主题“{name}”？',
+  themeRemoveConfirmBody: '将从 {host} 移除此主题。若本设备正在使用，将切回内置 Kettu 主题。',
+  themeOfflineBanner: '当前显示本设备缓存的主题。连接电脑后可安装、更新或移除主题。',
+  themeBrowseDiscoverCta: '去发现页浏览主题',
+  themePinnedLightNote: '当前主题仅提供浅色模式。你的颜色模式偏好已保留，切回双模式或内置主题时会自动恢复。',
+  themePinnedDarkNote: '当前主题仅提供深色模式。你的颜色模式偏好已保留，切回双模式或内置主题时会自动恢复。',
+  themeIgnoredNotice: 'HarmonyOS 端已忽略桌面专用部分：{parts}',
+  themePluginLinkHint: '查看插件',
+  themeFallbackComputer: '这台电脑',
 };
 
 /** Returns the localized Marketplace string table. */
@@ -1200,6 +1373,7 @@ export function marketplaceCategoryLabel(category: MarketplaceCategory, ms: Mark
   if (category === 'plugin') return ms.catPlugins;
   if (category === 'skill') return ms.catSkills;
   if (category === 'mcp') return ms.catMcp;
+  if (category === 'theme') return ms.catThemes;
   return ms.catWorkflows;
 }
 
@@ -1232,5 +1406,24 @@ export function marketplaceKindIcon(kind: MarketplaceItemKind): string {
   if (kind === 'plugin') return 'apps';
   if (kind === 'skill') return 'sparkles';
   if (kind === 'mcp') return 'database';
+  if (kind === 'theme') return 'appearance';
   return 'branch';
+}
+
+/** Returns the localized label for a Marketplace theme package part badge. */
+export function marketThemePartLabel(part: MarketThemePart, ms: MarketplaceStrings): string {
+  switch (part) {
+    case 'colors': return ms.themePartColors;
+    case 'fonts': return ms.themePartFonts;
+    case 'shape': return ms.themePartRadius;
+    case 'type': return ms.themePartTypography;
+    case 'density': return ms.themePartDensity;
+    case 'components': return ms.themePartComponents;
+    case 'background': return ms.themePartBackground;
+    case 'icons': return ms.themePartIcons;
+    case 'sounds': return ms.themePartSounds;
+    case 'code': return ms.themePartCode;
+    case 'css': return ms.themePartCss;
+    default: return part;
+  }
 }

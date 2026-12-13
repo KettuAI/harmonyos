@@ -83,7 +83,7 @@ export default class EntryAbility extends UIAbility {
     initializeDeviceCache(this.context.cacheDir);
     initializeDrafts(this.context);
     initializeAppearancePrefs(this.context);
-    themeStore.initialize();
+    themeStore.initialize(this.context.filesDir);
     initializeOwnRelayDiscovery(this.context);
     securityLock.initialize(this.context);
     notificationController.initialize(this.context);
