@@ -29,6 +29,8 @@ export interface BotStrings {
   tapToConfigure: string;
   noChannelPlugins: string;
   noChannelPluginsBody: string;
+  openMarketplacePlugins: string;
+  openPluginSettings: string;
   readyAcrossComputers: string;
   waitingForApproval: string;
   working: string;
@@ -308,7 +310,9 @@ const EN_BOT_STRINGS: BotStrings = {
   connectAnytime: 'Connect anytime',
   tapToConfigure: 'Tap to configure',
   noChannelPlugins: 'No channel plugins installed',
-  noChannelPluginsBody: 'Install Bot channel plugins from the Kettu Marketplace on your computer to connect external messaging or event platforms.',
+  noChannelPluginsBody: 'Install Bot channel plugins from the Kettu Marketplace to connect external messaging or event platforms.',
+  openMarketplacePlugins: 'Browse channel plugins',
+  openPluginSettings: 'Open plugin settings',
   readyAcrossComputers: 'Ready across your computers',
   waitingForApproval: 'waiting for approval',
   working: 'working',
@@ -421,7 +425,7 @@ const EN_BOT_STRINGS: BotStrings = {
   setup: 'Setup',
   needsSetup: 'Needs setup',
   needsSetupOn: 'Needs setup on {host}',
-  configurePluginSettings: 'Configure {fields} in this plugin\'s settings on your computer.',
+  configurePluginSettings: 'Configure {fields} in plugin settings on {host}.',
   enableChannel: 'Enable channel',
   activeFor: 'Active for {name}',
   defaultBot: 'Default Bot',
@@ -580,7 +584,9 @@ const ZH_BOT_STRINGS: BotStrings = {
   connectAnytime: '随时接入',
   tapToConfigure: '点按配置',
   noChannelPlugins: '未安装渠道插件',
-  noChannelPluginsBody: '在电脑端 Kettu 插件市场安装 Bot 渠道插件，即可接入外部消息或事件平台。',
+  noChannelPluginsBody: '从 Kettu 插件市场安装 Bot 渠道插件，即可接入外部消息或事件平台。',
+  openMarketplacePlugins: '浏览渠道插件',
+  openPluginSettings: '打开插件设置',
   readyAcrossComputers: '已在你的电脑上就绪',
   waitingForApproval: '等待审批',
   working: '进行中',
@@ -693,7 +699,7 @@ const ZH_BOT_STRINGS: BotStrings = {
   setup: '去配置',
   needsSetup: '待配置',
   needsSetupOn: '需在 {host} 上配置',
-  configurePluginSettings: '请在电脑端插件设置中配置 {fields}。',
+  configurePluginSettings: '请在 {host} 的插件设置中配置 {fields}。',
   enableChannel: '启用渠道',
   activeFor: '为 {name} 启用',
   defaultBot: '默认 Bot',

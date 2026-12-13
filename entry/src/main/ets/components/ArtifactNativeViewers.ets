@@ -7,15 +7,20 @@ import {
   buildArtifactCsp,
   buildArtifactFrameUrl,
   canvasNoteColorHex,
+  DEFAULT_SHEET_COL_WIDTH,
+  DEFAULT_SHEET_ROW_HEIGHT,
+  formatSheetCellValue,
   isTextArtifactMime,
   normalizeArtifactMimeType,
   parseCanvasDocument,
   parseMarkdown,
   parseSlidesDeck,
+  parseWorkbookDocument,
   prepareCanvasFrameHtml,
   resolveArtifactServedPath,
   resolveCanvasNoteEndpoints,
   selectLiveCanvasFrameIndices,
+  sheetColumnName,
   SLIDE_DARK_PALETTE,
   SLIDE_LIGHT_PALETTE,
   toExactArrayBuffer,
@@ -29,12 +34,18 @@ import type {
   CanvasSheet,
   MarkdownBlock,
   MarkdownSpan,
+  SheetCellRange,
+  SheetCellStyle,
+  SheetModel,
+  SheetResolvedCell,
   SlideBulletItem,
   SlideColumnItem,
+  SlideElement,
   SlideItem,
   SlidePalette,
   SlidesDeck,
   SlideStatItem,
+  WorkbookModel,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { ArtifactContent, ArtifactFile } from '../state/LiveSessions';
@@ -191,6 +202,8 @@ export struct ArtifactSlidesViewer {
   @State private deck: SlidesDeck | null = null;
   @State private currentIndex: number = 0;
   @State private showNotes: boolean = false;
+  @State private imageUrls: Record<string, string> = {};
+  @State private imageRev: number = 0;
   private swiperController: SwiperController = new SwiperController();
 
   aboutToAppear(): void {
@@ -208,6 +221,7 @@ export struct ArtifactSlidesViewer {
   private async loadDeck(): Promise<void> {
     this.loading = true;
     this.errorText = '';
+    this.imageUrls = {};
     try {
       const targetArt: ArtifactSummary = {
         id: this.art.id,
@@ -228,11 +242,148 @@ export struct ArtifactSlidesViewer {
       } else {
         this.deck = parsed;
         if (this.currentIndex >= parsed.slides.length) this.currentIndex = 0;
+        void this.loadSlideImages(targetArt, parsed);
       }
     } catch (err) {
       this.errorText = err instanceof Error ? err.message : String(err);
     } finally {
       this.loading = false;
+    }
+  }
+
+  private async loadSlideImages(targetArt: ArtifactSummary, parsed: SlidesDeck): Promise<void> {
+    const paths = new Set<string>();
+    for (let i = 0; i < parsed.slides.length; i++) {
+      const s = parsed.slides[i];
+      if (s.image !== undefined && s.image.length > 0 && !s.image.startsWith('data:')) {
+        paths.add(s.image);
+      }
+      const els = s.elements ?? [];
+      for (let j = 0; j < els.length; j++) {
+        const img = els[j].image;
+        if (img !== undefined && img.length > 0 && !img.startsWith('data:')) {
+          paths.add(img);
+        }
+      }
+    }
+    if (paths.size === 0) return;
+    const base64 = new util.Base64Helper();
+    const next: Record<string, string> = {};
+    for (const rawPath of paths) {
+      try {
+        const bytes = await this.store.readArtifactFile(targetArt, rawPath);
+        const mime = normalizeArtifactMimeType(undefined, rawPath);
+        const encoded = base64.encodeToStringSync(bytes);
+        next[rawPath] = `data:${mime};base64,${encoded}`;
+      } catch {
+        // Leave missing image path unresolved so alt fallback displays cleanly.
+      }
+    }
+    this.imageUrls = next;
+    this.imageRev++;
+  }
+
+  private resolveSlideImage(rawPath?: string): string {
+    const _rev = this.imageRev;
+    void _rev;
+    if (rawPath === undefined || rawPath.length === 0) return '';
+    if (rawPath.startsWith('data:')) return rawPath;
+    return this.imageUrls[rawPath] ?? '';
+  }
+
+  private slideBaseWidth(): number {
+    return this.deck?.aspect === '4:3' ? 960 : 1280;
+  }
+
+  private slideBaseHeight(): number {
+    return 720;
+  }
+
+  private pctX(px: number): string {
+    return `${(px / this.slideBaseWidth()) * 100}%`;
+  }
+
+  private pctY(px: number): string {
+    return `${(px / this.slideBaseHeight()) * 100}%`;
+  }
+
+  @Builder
+  private SlideElementView(el: SlideElement, elIndex: number, pal: SlidePalette, compact: boolean) {
+    if (el.type === 'text') {
+      Text(el.text ?? '')
+        .fontSize(compact ? 5.5 : (el.role === 'title' ? 18 : 13))
+        .fontWeight(el.role === 'title' || el.bold === true ? FontWeight.Bold : FontWeight.Normal)
+        .fontStyle(el.italic === true ? FontStyle.Italic : FontStyle.Normal)
+        .fontColor(el.color ?? pal.text)
+        .textAlign(el.align === 'center' ? TextAlign.Center : (el.align === 'right' ? TextAlign.End : TextAlign.Start))
+        .maxLines(compact ? 3 : 20)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width(this.pctX(el.w))
+        .height(this.pctY(el.h))
+        .position({ x: this.pctX(el.x), y: this.pctY(el.y) });
+    } else if (el.type === 'image') {
+      if (this.resolveSlideImage(el.image).length > 0) {
+        Image(this.resolveSlideImage(el.image))
+          .objectFit(ImageFit.Contain)
+          .borderRadius(compact ? 2 : 4)
+          .width(this.pctX(el.w))
+          .height(this.pctY(el.h))
+          .position({ x: this.pctX(el.x), y: this.pctY(el.y) });
+      } else {
+        Column() {
+          KettuIcon({ icon: 'artifacts', iconSize: compact ? 8 : 18, tint: pal.muted });
+        }
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+        .backgroundColor(pal.surface)
+        .borderRadius(compact ? 2 : 4)
+        .width(this.pctX(el.w))
+        .height(this.pctY(el.h))
+        .position({ x: this.pctX(el.x), y: this.pctY(el.y) });
+      }
+    } else if (el.type === 'shape') {
+      Stack({ alignContent: Alignment.Center }) {
+        if (el.text !== undefined && el.text.length > 0) {
+          Text(el.text)
+            .fontSize(compact ? 5 : 11.5)
+            .fontColor(el.color ?? pal.text)
+            .textAlign(TextAlign.Center)
+            .maxLines(compact ? 2 : 6)
+            .padding(compact ? 1 : 4);
+        }
+      }
+      .backgroundColor(el.fill ?? pal.surface)
+      .border({ width: el.line !== undefined ? 1 : 0, color: el.line ?? Color.Transparent })
+      .borderRadius(el.shape === 'ellipse' ? 999 : (compact ? 2 : 6))
+      .width(this.pctX(el.w))
+      .height(this.pctY(el.h))
+      .position({ x: this.pctX(el.x), y: this.pctY(el.y) });
+    } else if (el.type === 'table') {
+      Column({ space: 0 }) {
+        ForEach((el.rows ?? []).slice(0, compact ? 4 : 9), (r: string[], ri: number) => {
+          Row() {
+            ForEach(r, (cell: string, ci: number) => {
+              Text(cell)
+                .fontSize(compact ? 4 : (ri === 0 ? 9.5 : 9))
+                .fontWeight(ri === 0 ? FontWeight.Medium : FontWeight.Normal)
+                .fontColor(pal.text)
+                .layoutWeight(1)
+                .padding(compact ? 1 : 3)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis });
+            }, (_c: string, ci: number): string => `el-${elIndex}-c-${ri}-${ci}`);
+          }
+          .width('100%')
+          .backgroundColor(ri === 0 ? pal.surface : Color.Transparent)
+          .border({ width: { bottom: 0.5 }, color: pal.line });
+        }, (_r: string[], ri: number): string => `el-${elIndex}-r-${ri}`);
+      }
+      .clip(true)
+      .border({ width: 0.5, color: pal.line })
+      .borderRadius(compact ? 2 : 4)
+      .width(this.pctX(el.w))
+      .height(this.pctY(el.h))
+      .position({ x: this.pctX(el.x), y: this.pctY(el.y) });
     }
   }
 
@@ -246,152 +397,178 @@ export struct ArtifactSlidesViewer {
 
   @Builder
   private SlideCard(slide: SlideItem, pal: SlidePalette, compact: boolean) {
-    Column({ space: compact ? 3 : 10 }) {
-      if (slide.layout === 'title' || slide.layout === 'section') {
-        Column({ space: compact ? 4 : 12 }) {
-          Row().width(compact ? 18 : 42).height(compact ? 2 : 4).borderRadius(2).backgroundColor(pal.accent);
-          Text(slide.title ?? slide.heading ?? '')
-            .fontSize(compact ? 8 : (slide.layout === 'title' ? 24 : 20))
-            .fontWeight(FontWeight.Bold)
-            .fontColor(pal.text)
-            .maxLines(compact ? 2 : 4);
-          if (slide.subtitle !== undefined && slide.subtitle.length > 0) {
-            Text(slide.subtitle)
-              .fontSize(compact ? 6 : 13.5)
-              .fontColor(pal.muted)
-              .maxLines(compact ? 2 : 4);
-          }
-        }
-        .alignItems(HorizontalAlign.Start)
-        .justifyContent(FlexAlign.Center)
-        .layoutWeight(1)
-        .width('100%');
-      } else if (slide.layout === 'quote') {
+    Stack({ alignContent: Alignment.TopStart }) {
+      if (slide.layout !== 'blank') {
         Column({ space: compact ? 3 : 10 }) {
-          Text(`“${slide.quote ?? ''}”`)
-            .fontSize(compact ? 7 : 18)
-            .fontStyle(FontStyle.Italic)
-            .fontColor(pal.text)
-            .textAlign(TextAlign.Center)
-            .maxLines(compact ? 3 : 6);
-          if (slide.attribution !== undefined && slide.attribution.length > 0) {
-            Text(`— ${slide.attribution}`)
-              .fontSize(compact ? 5.5 : 12)
-              .fontColor(pal.muted);
-          }
-        }
-        .justifyContent(FlexAlign.Center)
-        .alignItems(HorizontalAlign.Center)
-        .layoutWeight(1)
-        .width('100%');
-      } else if (slide.layout === 'stats') {
-        Column({ space: compact ? 4 : 14 }) {
-          if (slide.heading !== undefined) {
-            Text(slide.heading).fontSize(compact ? 7 : 17).fontWeight(FontWeight.Bold).fontColor(pal.text).width('100%');
-          }
-          Row({ space: compact ? 4 : 12 }) {
-            ForEach(slide.stats, (st: SlideStatItem, idx: number) => {
-              Column({ space: compact ? 1 : 4 }) {
-                Text(st.value).fontSize(compact ? 9 : 26).fontWeight(FontWeight.Bold).fontColor(pal.accent);
-                if (st.label !== undefined) {
-                  Text(st.label).fontSize(compact ? 5 : 11.5).fontColor(pal.muted).textAlign(TextAlign.Center);
-                }
-              }.layoutWeight(1).alignItems(HorizontalAlign.Center);
-            }, (_st: SlideStatItem, idx: number): string => `st-${idx}`);
-          }.width('100%').layoutWeight(1).alignItems(VerticalAlign.Center);
-        }.layoutWeight(1).width('100%');
-      } else if (slide.layout === 'two-column') {
-        Column({ space: compact ? 3 : 10 }) {
-          if (slide.heading !== undefined) {
-            Text(slide.heading).fontSize(compact ? 7 : 17).fontWeight(FontWeight.Bold).fontColor(pal.text).width('100%');
-          }
-          Row({ space: compact ? 6 : 14 }) {
-            ForEach(slide.columns.slice(0, 2), (col: SlideColumnItem, ci: number) => {
-              Column({ space: compact ? 2 : 5 }) {
-                if (col.heading !== undefined) {
-                  Text(col.heading).fontSize(compact ? 6 : 13.5).fontWeight(600).fontColor(pal.text);
-                }
-                if (col.text !== undefined) {
-                  Text(col.text).fontSize(compact ? 5.5 : 12).fontColor(pal.muted).maxLines(compact ? 3 : 8);
-                }
-                ForEach(col.bullets.slice(0, compact ? 3 : 8), (b: SlideBulletItem, bi: number) => {
-                  Text(`• ${b.text}`).fontSize(compact ? 5 : 11.5).fontColor(pal.text).maxLines(compact ? 1 : 3);
-                }, (_b: SlideBulletItem, bi: number): string => `cb-${ci}-${bi}`);
-              }.layoutWeight(1).alignItems(HorizontalAlign.Start);
-            }, (_c: SlideColumnItem, ci: number): string => `col-${ci}`);
-          }.width('100%').layoutWeight(1).alignItems(VerticalAlign.Top);
-        }.layoutWeight(1).width('100%');
-      } else if (slide.layout === 'table') {
-        Column({ space: compact ? 3 : 8 }) {
-          if (slide.heading !== undefined) {
-            Text(slide.heading).fontSize(compact ? 7 : 17).fontWeight(FontWeight.Bold).fontColor(pal.text).width('100%');
-          }
-          Column({ space: 0 }) {
-            if (slide.headers.length > 0) {
-              Row() {
-                ForEach(slide.headers, (h: string, hi: number) => {
-                  Text(h).fontSize(compact ? 5 : 11).fontWeight(600).fontColor(pal.text)
-                    .layoutWeight(1).padding(compact ? 2 : 5).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
-                }, (_h: string, hi: number): string => `th-${hi}`);
-              }.width('100%').backgroundColor(pal.surface).border({ width: { bottom: 0.6 }, color: pal.line });
+          if (slide.layout === 'title' || slide.layout === 'section') {
+            Column({ space: compact ? 4 : 12 }) {
+              Row().width(compact ? 18 : 42).height(compact ? 2 : 4).borderRadius(2).backgroundColor(pal.accent);
+              Text(slide.title ?? slide.heading ?? '')
+                .fontSize(compact ? 8 : (slide.layout === 'title' ? 24 : 20))
+                .fontWeight(FontWeight.Bold)
+                .fontColor(pal.text)
+                .maxLines(compact ? 2 : 4);
+              if (slide.subtitle !== undefined && slide.subtitle.length > 0) {
+                Text(slide.subtitle)
+                  .fontSize(compact ? 6 : 13.5)
+                  .fontColor(pal.muted)
+                  .maxLines(compact ? 2 : 4);
+              }
             }
-            ForEach(slide.rows.slice(0, compact ? 4 : 10), (r: string[], ri: number) => {
-              Row() {
-                ForEach(r, (cell: string, ci: number) => {
-                  Text(cell).fontSize(compact ? 4.5 : 10.5).fontColor(pal.text)
-                    .layoutWeight(1).padding(compact ? 2 : 5).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
-                }, (_c: string, ci: number): string => `td-${ri}-${ci}`);
-              }.width('100%').border({ width: { bottom: 0.5 }, color: pal.line });
-            }, (_r: string[], ri: number): string => `tr-${ri}`);
-          }.width('100%').border({ width: 0.6, color: pal.line }).borderRadius(4);
-        }.layoutWeight(1).width('100%');
-      } else if (slide.layout === 'image') {
-        Column({ space: compact ? 3 : 8 }) {
-          if (slide.heading !== undefined) {
-            Text(slide.heading).fontSize(compact ? 7 : 17).fontWeight(FontWeight.Bold).fontColor(pal.text).width('100%');
-          }
-          Column() {
-            KettuIcon({ icon: 'artifacts', iconSize: compact ? 14 : 28, tint: pal.muted });
-            Text(slide.alt ?? slide.image ?? 'Image').fontSize(compact ? 5 : 12).fontColor(pal.muted).margin({ top: 4 });
-          }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).backgroundColor(pal.surface).borderRadius(6);
-          if (slide.caption !== undefined && !compact) {
-            Text(slide.caption).fontSize(11).fontColor(pal.muted).width('100%').textAlign(TextAlign.Center);
-          }
-        }.layoutWeight(1).width('100%');
-      } else {
-        // Default: bullets layout
-        Column({ space: compact ? 3 : 10 }) {
-          if (slide.heading !== undefined || slide.title !== undefined) {
-            Text(slide.heading ?? slide.title ?? '')
-              .fontSize(compact ? 7 : 18).fontWeight(FontWeight.Bold).fontColor(pal.text).width('100%')
-              .maxLines(compact ? 1 : 2);
-          }
-          Column({ space: compact ? 2 : 6 }) {
-            ForEach(slide.bullets.slice(0, compact ? 4 : 10), (b: SlideBulletItem, bi: number) => {
-              Column({ space: 2 }) {
-                Row({ space: compact ? 3 : 6 }) {
-                  Text('•').fontSize(compact ? 6 : 13).fontColor(pal.accent);
-                  Text(b.text).fontSize(compact ? 5.5 : 13).fontColor(pal.text).layoutWeight(1).maxLines(compact ? 1 : 3);
-                }.width('100%').alignItems(VerticalAlign.Top);
-                if (!compact) {
-                  ForEach(b.subBullets, (sb: string, sbi: number) => {
-                    Row({ space: 6 }) {
-                      Text('◦').fontSize(11.5).fontColor(pal.accent);
-                      Text(sb).fontSize(11.5).fontColor(pal.muted).layoutWeight(1);
-                    }.width('100%').padding({ left: 16 });
-                  }, (_sb: string, sbi: number): string => `sb-${bi}-${sbi}`);
+            .alignItems(HorizontalAlign.Start)
+            .justifyContent(FlexAlign.Center)
+            .layoutWeight(1)
+            .width('100%');
+          } else if (slide.layout === 'quote') {
+            Column({ space: compact ? 3 : 10 }) {
+              Text(`“${slide.quote ?? ''}”`)
+                .fontSize(compact ? 7 : 18)
+                .fontStyle(FontStyle.Italic)
+                .fontColor(pal.text)
+                .textAlign(TextAlign.Center)
+                .maxLines(compact ? 3 : 6);
+              if (slide.attribution !== undefined && slide.attribution.length > 0) {
+                Text(`— ${slide.attribution}`)
+                  .fontSize(compact ? 5.5 : 12)
+                  .fontColor(pal.muted);
+              }
+            }
+            .justifyContent(FlexAlign.Center)
+            .alignItems(HorizontalAlign.Center)
+            .layoutWeight(1)
+            .width('100%');
+          } else if (slide.layout === 'stats') {
+            Column({ space: compact ? 4 : 14 }) {
+              if (slide.heading !== undefined) {
+                Text(slide.heading).fontSize(compact ? 7 : 17).fontWeight(FontWeight.Bold).fontColor(pal.text).width('100%');
+              }
+              Row({ space: compact ? 4 : 12 }) {
+                ForEach(slide.stats, (st: SlideStatItem, idx: number) => {
+                  Column({ space: compact ? 1 : 4 }) {
+                    Text(st.value).fontSize(compact ? 9 : 26).fontWeight(FontWeight.Bold).fontColor(pal.accent);
+                    if (st.label !== undefined) {
+                      Text(st.label).fontSize(compact ? 5 : 11.5).fontColor(pal.muted).textAlign(TextAlign.Center);
+                    }
+                  }.layoutWeight(1).alignItems(HorizontalAlign.Center);
+                }, (_st: SlideStatItem, idx: number): string => `st-${idx}`);
+              }.width('100%').layoutWeight(1).alignItems(VerticalAlign.Center);
+            }.layoutWeight(1).width('100%');
+          } else if (slide.layout === 'two-column') {
+            Column({ space: compact ? 3 : 10 }) {
+              if (slide.heading !== undefined) {
+                Text(slide.heading).fontSize(compact ? 7 : 17).fontWeight(FontWeight.Bold).fontColor(pal.text).width('100%');
+              }
+              Row({ space: compact ? 6 : 14 }) {
+                ForEach(slide.columns.slice(0, 2), (col: SlideColumnItem, ci: number) => {
+                  Column({ space: compact ? 2 : 5 }) {
+                    if (col.heading !== undefined) {
+                      Text(col.heading).fontSize(compact ? 6 : 13.5).fontWeight(600).fontColor(pal.text);
+                    }
+                    if (col.text !== undefined) {
+                      Text(col.text).fontSize(compact ? 5.5 : 12).fontColor(pal.muted).maxLines(compact ? 3 : 8);
+                    }
+                    ForEach(col.bullets.slice(0, compact ? 3 : 8), (b: SlideBulletItem, bi: number) => {
+                      Text(`• ${b.text}`).fontSize(compact ? 5 : 11.5).fontColor(pal.text).maxLines(compact ? 1 : 3);
+                    }, (_b: SlideBulletItem, bi: number): string => `cb-${ci}-${bi}`);
+                  }.layoutWeight(1).alignItems(HorizontalAlign.Start);
+                }, (_c: SlideColumnItem, ci: number): string => `col-${ci}`);
+              }.width('100%').layoutWeight(1).alignItems(VerticalAlign.Top);
+            }.layoutWeight(1).width('100%');
+          } else if (slide.layout === 'table') {
+            Column({ space: compact ? 3 : 8 }) {
+              if (slide.heading !== undefined) {
+                Text(slide.heading).fontSize(compact ? 7 : 17).fontWeight(FontWeight.Bold).fontColor(pal.text).width('100%');
+              }
+              Column({ space: 0 }) {
+                if (slide.headers.length > 0) {
+                  Row() {
+                    ForEach(slide.headers, (h: string, hi: number) => {
+                      Text(h).fontSize(compact ? 5 : 11).fontWeight(600).fontColor(pal.text)
+                        .layoutWeight(1).padding(compact ? 2 : 5).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
+                    }, (_h: string, hi: number): string => `th-${hi}`);
+                  }.width('100%').backgroundColor(pal.surface).border({ width: { bottom: 0.6 }, color: pal.line });
                 }
-              }.width('100%');
-            }, (_b: SlideBulletItem, bi: number): string => `b-${bi}`);
-          }.width('100%').layoutWeight(1).alignItems(HorizontalAlign.Start);
-        }.layoutWeight(1).width('100%');
+                ForEach(slide.rows.slice(0, compact ? 4 : 10), (r: string[], ri: number) => {
+                  Row() {
+                    ForEach(r, (cell: string, ci: number) => {
+                      Text(cell).fontSize(compact ? 4.5 : 10.5).fontColor(pal.text)
+                        .layoutWeight(1).padding(compact ? 2 : 5).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
+                    }, (_c: string, ci: number): string => `td-${ri}-${ci}`);
+                  }.width('100%').border({ width: { bottom: 0.5 }, color: pal.line });
+                }, (_r: string[], ri: number): string => `tr-${ri}`);
+              }.width('100%').border({ width: 0.6, color: pal.line }).borderRadius(4);
+            }.layoutWeight(1).width('100%');
+          } else if (slide.layout === 'image') {
+            Column({ space: compact ? 3 : 8 }) {
+              if (slide.heading !== undefined) {
+                Text(slide.heading).fontSize(compact ? 7 : 17).fontWeight(FontWeight.Bold).fontColor(pal.text).width('100%');
+              }
+              if (this.resolveSlideImage(slide.image).length > 0) {
+                Image(this.resolveSlideImage(slide.image))
+                  .width('100%')
+                  .layoutWeight(1)
+                  .objectFit(ImageFit.Contain)
+                  .borderRadius(compact ? 3 : 6);
+              } else {
+                Column() {
+                  KettuIcon({ icon: 'artifacts', iconSize: compact ? 14 : 28, tint: pal.muted });
+                  Text(slide.alt ?? slide.image ?? 'Image')
+                    .fontSize(compact ? 5 : 12)
+                    .fontColor(pal.muted)
+                    .margin({ top: 4 })
+                    .maxLines(2)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis });
+                }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).backgroundColor(pal.surface).borderRadius(6);
+              }
+              if (slide.caption !== undefined && !compact) {
+                Text(slide.caption).fontSize(11).fontColor(pal.muted).width('100%').textAlign(TextAlign.Center);
+              }
+            }.layoutWeight(1).width('100%');
+          } else {
+            // Default: bullets layout
+            Column({ space: compact ? 3 : 10 }) {
+              if (slide.heading !== undefined || slide.title !== undefined) {
+                Text(slide.heading ?? slide.title ?? '')
+                  .fontSize(compact ? 7 : 18).fontWeight(FontWeight.Bold).fontColor(pal.text).width('100%')
+                  .maxLines(compact ? 1 : 2);
+              }
+              Column({ space: compact ? 2 : 6 }) {
+                ForEach(slide.bullets.slice(0, compact ? 4 : 10), (b: SlideBulletItem, bi: number) => {
+                  Column({ space: 2 }) {
+                    Row({ space: compact ? 3 : 6 }) {
+                      Text('•').fontSize(compact ? 6 : 13).fontColor(pal.accent);
+                      Text(b.text).fontSize(compact ? 5.5 : 13).fontColor(pal.text).layoutWeight(1).maxLines(compact ? 1 : 3);
+                    }.width('100%').alignItems(VerticalAlign.Top);
+                    if (!compact) {
+                      ForEach(b.subBullets, (sb: string, sbi: number) => {
+                        Row({ space: 6 }) {
+                          Text('◦').fontSize(11.5).fontColor(pal.accent);
+                          Text(sb).fontSize(11.5).fontColor(pal.muted).layoutWeight(1);
+                        }.width('100%').padding({ left: 16 });
+                      }, (_sb: string, sbi: number): string => `sb-${bi}-${sbi}`);
+                    }
+                  }.width('100%');
+                }, (_b: SlideBulletItem, bi: number): string => `b-${bi}`);
+              }.width('100%').layoutWeight(1).alignItems(HorizontalAlign.Start);
+            }.layoutWeight(1).width('100%');
+          }
+        }
+        .width('100%')
+        .height('100%')
+        .padding(compact ? 6 : 20);
+      }
+
+      if (slide.elements !== undefined && slide.elements.length > 0) {
+        ForEach(slide.elements, (el: SlideElement, ei: number) => {
+          this.SlideElementView(el, ei, pal, compact);
+        }, (_el: SlideElement, ei: number): string => `se-${ei}`);
       }
     }
     .width('100%')
     .aspectRatio(this.deck?.aspect === '4:3' ? 4 / 3 : 16 / 9)
-    .padding(compact ? 6 : 20)
     .backgroundColor(pal.bg)
     .borderRadius(compact ? 6 : 10)
+    .clip(true)
     .border({ width: 0.6, color: pal.line })
     .shadow(compact ? { radius: 0, color: '#00000000' } : { radius: 12, color: '#1F000000', offsetX: 0, offsetY: 4 });
   }
@@ -1188,6 +1365,368 @@ export struct ArtifactCanvasViewer {
         .shadow({ radius: 10, color: '#22000000', offsetX: 0, offsetY: 4 });
       }
       .width('100%').height('100%');
+    }
+  }
+}
+
+// MARK: - 4. Native Sheet (Workbook) Viewer (`workbook.json`)
+
+interface SheetGridCellSlot {
+  colIndex: number;
+  cellKey: string;
+  address: string;
+  width: number;
+  cell?: SheetResolvedCell;
+  displayText: string;
+  isNumeric: boolean;
+}
+
+@Component
+export struct ArtifactSheetViewer {
+  @ObjectLink store: AppStore;
+  @Prop art: ArtifactSummary;
+  @Prop @Watch('onVersionChanged') version: number = 1;
+  @Prop palette: ThemePalette;
+  @Prop language: AppLanguage = 'en';
+  @Prop isDark: boolean = false;
+  @State private loading: boolean = true;
+  @State private errorText: string = '';
+  @State private workbook: WorkbookModel | null = null;
+  @State private activeSheetIndex: number = 0;
+  @State private selectedAddress: string = '';
+  @State private selectedCellKey: string = '';
+
+  aboutToAppear(): void {
+    void this.loadWorkbook();
+  }
+
+  onVersionChanged(): void {
+    void this.loadWorkbook();
+  }
+
+  private copy() {
+    return artifactCopy(this.language);
+  }
+
+  private async loadWorkbook(): Promise<void> {
+    this.loading = true;
+    this.errorText = '';
+    try {
+      const targetArt: ArtifactSummary = {
+        id: this.art.id,
+        title: this.art.title,
+        hostId: this.art.hostId,
+        hostName: this.art.hostName,
+        kind: this.art.kind,
+        version: this.version,
+        project: this.art.project,
+        sessionId: this.art.sessionId,
+        writing: this.art.writing,
+        updatedAt: this.art.updatedAt,
+      };
+      const bytes = await this.store.readArtifactFile(targetArt, 'workbook.json');
+      const parsed = parseWorkbookDocument(utf8Decode(bytes));
+      if (parsed === null || parsed.sheets.length === 0) {
+        this.errorText = this.copy().emptySheet;
+      } else {
+        this.workbook = parsed;
+        if (this.activeSheetIndex >= parsed.sheets.length) this.activeSheetIndex = 0;
+        this.selectedAddress = '';
+        this.selectedCellKey = '';
+      }
+    } catch (err) {
+      this.errorText = err instanceof Error ? err.message : String(err);
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  private activeSheet(): SheetModel | undefined {
+    if (this.workbook === null || this.workbook.sheets.length === 0) return undefined;
+    const idx = Math.max(0, Math.min(this.activeSheetIndex, this.workbook.sheets.length - 1));
+    return this.workbook.sheets[idx];
+  }
+
+  private colWidthPx(sheet: SheetModel, colIdx: number): number {
+    const raw: number = sheet.columnWidths[colIdx] ?? DEFAULT_SHEET_COL_WIDTH;
+    return Math.max(68, Math.min(240, raw));
+  }
+
+  private rowHeightPx(sheet: SheetModel, rowIdx: number): number {
+    const raw: number = sheet.rowHeights[rowIdx] ?? DEFAULT_SHEET_ROW_HEIGHT;
+    return Math.max(28, Math.min(120, raw));
+  }
+
+  private colIndices(sheet: SheetModel): number[] {
+    const count = Math.min(40, Math.max(1, sheet.colCount));
+    const out: number[] = [];
+    for (let c = 0; c < count; c++) out.push(c);
+    return out;
+  }
+
+  private rowIndices(sheet: SheetModel): number[] {
+    const count = Math.min(200, Math.max(1, sheet.rowCount));
+    const out: number[] = [];
+    for (let r = 0; r < count; r++) out.push(r);
+    return out;
+  }
+
+  private buildRowSlots(sheet: SheetModel, rowIdx: number): SheetGridCellSlot[] {
+    const count = Math.min(40, Math.max(1, sheet.colCount));
+    const merges: SheetCellRange[] = sheet.merges;
+    const slots: SheetGridCellSlot[] = [];
+    let c = 0;
+    while (c < count) {
+      let spanCols = 1;
+      let coveredHoriz = false;
+      for (let m = 0; m < merges.length; m++) {
+        const mr = merges[m];
+        if (rowIdx >= mr.r1 && rowIdx <= mr.r2 && c >= mr.c1 && c <= mr.c2) {
+          if (c === mr.c1) {
+            spanCols = Math.min(count - c, mr.c2 - mr.c1 + 1);
+          } else {
+            coveredHoriz = true;
+          }
+          break;
+        }
+      }
+      if (coveredHoriz) {
+        c++;
+        continue;
+      }
+      let width = 0;
+      for (let k = 0; k < spanCols; k++) {
+        width += this.colWidthPx(sheet, c + k);
+      }
+      const address: string = `${sheetColumnName(c)}${rowIdx + 1}`;
+      const cellKey: string = `${rowIdx},${c}`;
+      const cell: SheetResolvedCell | undefined = sheet.cellMap[cellKey];
+      const displayText: string = cell !== undefined
+        ? (cell.formatted.length > 0 ? cell.formatted : (cell.formula ?? ''))
+        : '';
+      slots.push({
+        colIndex: c,
+        cellKey,
+        address,
+        width,
+        cell,
+        displayText,
+        isNumeric: typeof cell?.value === 'number',
+      });
+      c += spanCols;
+    }
+    return slots;
+  }
+
+  private selectedCell(): SheetResolvedCell | undefined {
+    const sheet = this.activeSheet();
+    if (sheet === undefined || this.selectedCellKey.length === 0) return undefined;
+    return sheet.cellMap[this.selectedCellKey];
+  }
+
+  private inspectorText(): string {
+    const cell = this.selectedCell();
+    if (cell === undefined) return '';
+    const formatted: string = cell.formatted.length > 0
+      ? cell.formatted
+      : formatSheetCellValue(cell.value, cell.style.format);
+    if (cell.formula !== undefined && cell.formula.length > 0) {
+      return formatted.length > 0 && formatted !== cell.formula
+        ? `${cell.formula}   →   ${formatted}`
+        : cell.formula;
+    }
+    return formatted;
+  }
+
+  private cellAlign(style: SheetCellStyle | undefined, isNumeric: boolean): TextAlign {
+    if (style?.align === 'center') return TextAlign.Center;
+    if (style?.align === 'right') return TextAlign.End;
+    if (style?.align === 'left') return TextAlign.Start;
+    return isNumeric ? TextAlign.End : TextAlign.Start;
+  }
+
+  private cellBg(slot: SheetGridCellSlot, selected: boolean): string {
+    if (selected) return this.palette.controlTint;
+    const fill = slot.cell?.style?.fill;
+    if (fill !== undefined && fill.length > 0) return fill;
+    return this.isDark ? '#1B1C20' : '#FFFFFF';
+  }
+
+  private cellFg(slot: SheetGridCellSlot): string {
+    const color = slot.cell?.style?.color;
+    if (color !== undefined && color.length > 0) return color;
+    return this.palette.ink;
+  }
+
+  private cellDecoration(style: SheetCellStyle | undefined): DecorationStyleInterface {
+    if (style?.strike === true) {
+      return { type: TextDecorationType.LineThrough };
+    }
+    if (style?.underline === true) {
+      return { type: TextDecorationType.Underline };
+    }
+    return { type: TextDecorationType.None };
+  }
+
+  build() {
+    if (this.loading) {
+      Column() { TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 22 }); }
+        .width('100%').height('100%').justifyContent(FlexAlign.Center).backgroundColor(this.palette.desk);
+    } else if (this.errorText.length > 0 || this.activeSheet() === undefined) {
+      Column({ space: 8 }) {
+        Text(this.errorText || this.copy().emptySheet)
+          .fontSize(15).fontWeight(600).fontColor(this.palette.ink);
+        Text(this.copy().emptySheetHint)
+          .fontSize(13).fontColor(this.palette.ink3).textAlign(TextAlign.Center);
+      }
+      .width('100%').height('100%').padding(24).justifyContent(FlexAlign.Center).backgroundColor(this.palette.desk);
+    } else {
+      Column({ space: 0 }) {
+        // Formula / inspector bar
+        Row({ space: 8 }) {
+          if (this.selectedAddress.length > 0) {
+            Text(this.selectedAddress)
+              .fontSize(12)
+              .fontFamily(MONO_FONT_FAMILY)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.control)
+              .padding({ left: 7, right: 7, top: 3, bottom: 3 })
+              .borderRadius(6)
+              .backgroundColor(this.palette.controlTint);
+            Text(this.inspectorText().length > 0 ? this.inspectorText() : '—')
+              .fontSize(12.5)
+              .fontFamily(this.selectedCell()?.formula !== undefined ? MONO_FONT_FAMILY : '')
+              .fontColor(this.palette.ink)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .copyOption(CopyOptions.LocalDevice)
+              .layoutWeight(1);
+          } else {
+            Text(this.copy().formulaBarEmpty)
+              .fontSize(12)
+              .fontColor(this.palette.ink3)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1);
+          }
+        }
+        .width('100%')
+        .height(38)
+        .padding({ left: 12, right: 12 })
+        .backgroundColor(this.palette.card)
+        .border({ width: { bottom: 0.5 }, color: this.palette.line })
+        .alignItems(VerticalAlign.Center);
+
+        // Scrollable 2D spreadsheet grid
+        Scroll() {
+          Scroll() {
+            Column({ space: 0 }) {
+              // Column header row (A, B, C...)
+              Row({ space: 0 }) {
+                Text('')
+                  .width(42)
+                  .height(28)
+                  .backgroundColor(this.palette.subtle)
+                  .border({ width: { right: 0.5, bottom: 0.5 }, color: this.palette.line });
+                ForEach(this.colIndices(this.activeSheet()!), (c: number) => {
+                  Text(sheetColumnName(c))
+                    .width(this.colWidthPx(this.activeSheet()!, c))
+                    .height(28)
+                    .fontSize(11.5)
+                    .fontFamily(MONO_FONT_FAMILY)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.ink3)
+                    .textAlign(TextAlign.Center)
+                    .backgroundColor(this.palette.subtle)
+                    .border({ width: { right: 0.5, bottom: 0.5 }, color: this.palette.line });
+                }, (c: number): string => `sh-ch-${this.activeSheetIndex}-${c}`);
+              }
+
+              // Data rows
+              ForEach(this.rowIndices(this.activeSheet()!), (r: number) => {
+                Row({ space: 0 }) {
+                  Text(String(r + 1))
+                    .width(42)
+                    .height(this.rowHeightPx(this.activeSheet()!, r))
+                    .fontSize(11.5)
+                    .fontFamily(MONO_FONT_FAMILY)
+                    .fontColor(this.palette.ink3)
+                    .textAlign(TextAlign.Center)
+                    .backgroundColor(this.palette.subtle)
+                    .border({ width: { right: 0.5, bottom: 0.5 }, color: this.palette.line });
+
+                  ForEach(
+                    this.buildRowSlots(this.activeSheet()!, r),
+                    (slot: SheetGridCellSlot) => {
+                      Text(slot.displayText)
+                        .width(slot.width)
+                        .height(this.rowHeightPx(this.activeSheet()!, r))
+                        .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+                        .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                        .fontWeight(slot.cell?.style?.bold === true ? FontWeight.Bold : FontWeight.Normal)
+                        .fontStyle(slot.cell?.style?.italic === true ? FontStyle.Italic : FontStyle.Normal)
+                        .decoration(this.cellDecoration(slot.cell?.style))
+                        .fontFamily(slot.isNumeric ? MONO_FONT_FAMILY : '')
+                        .fontColor(this.cellFg(slot))
+                        .textAlign(this.cellAlign(slot.cell?.style, slot.isNumeric))
+                        .maxLines(slot.cell?.style?.wrap === true ? 4 : 1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .backgroundColor(this.cellBg(slot, this.selectedAddress === slot.address))
+                        .border({
+                          width: this.selectedAddress === slot.address ? 1.5 : 0.5,
+                          color: this.selectedAddress === slot.address ? this.palette.control : this.palette.lineSubtle,
+                        })
+                        .onClick((): void => {
+                          this.selectedAddress = slot.address;
+                          this.selectedCellKey = slot.cellKey;
+                        });
+                    },
+                    (slot: SheetGridCellSlot): string => `sh-c-${this.activeSheetIndex}-${slot.address}`,
+                  );
+                }
+              }, (r: number): string => `sh-r-${this.activeSheetIndex}-${r}`);
+            }
+            .alignItems(HorizontalAlign.Start);
+          }
+          .scrollable(ScrollDirection.Horizontal)
+          .scrollBar(BarState.Auto);
+        }
+        .scrollable(ScrollDirection.Vertical)
+        .scrollBar(BarState.Auto)
+        .layoutWeight(1)
+        .width('100%')
+        .backgroundColor(this.palette.desk);
+
+        // Bottom sheet tabs bar
+        if ((this.workbook?.sheets.length ?? 0) > 1) {
+          Scroll() {
+            Row({ space: 6 }) {
+              ForEach(this.workbook?.sheets ?? [], (sh: SheetModel, idx: number) => {
+                Text(sh.name)
+                  .fontSize(12.5)
+                  .fontWeight(this.activeSheetIndex === idx ? FontWeight.Medium : FontWeight.Normal)
+                  .fontColor(this.activeSheetIndex === idx ? this.palette.control : this.palette.ink2)
+                  .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                  .borderRadius(9)
+                  .backgroundColor(this.activeSheetIndex === idx ? this.palette.controlTint : this.palette.subtle)
+                  .onClick((): void => {
+                    this.activeSheetIndex = idx;
+                    this.selectedAddress = '';
+                    this.selectedCellKey = '';
+                  });
+              }, (sh: SheetModel, idx: number): string => `shtab-${idx}-${sh.name}`);
+            }
+            .padding({ left: 12, right: 12, top: 8, bottom: 10 });
+          }
+          .scrollable(ScrollDirection.Horizontal)
+          .scrollBar(BarState.Off)
+          .width('100%')
+          .backgroundColor(this.palette.card)
+          .border({ width: { top: 0.5 }, color: this.palette.line });
+        }
+      }
+      .width('100%')
+      .height('100%');
     }
   }
 }

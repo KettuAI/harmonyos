@@ -44,6 +44,7 @@ function daysLeftInTrash(deletedAt: number | undefined): number {
 function artifactAccentColor(kind: string, dark: boolean): string {
   if (kind === 'document') return dark ? '#7FA9F2' : '#2F6BD1';
   if (kind === 'slides') return dark ? '#F2A066' : '#C65A14';
+  if (kind === 'sheet') return dark ? '#52B788' : '#2F855A';
   if (kind === 'canvas') return dark ? '#A88BEB' : '#7653C9';
   return dark ? '#6CC0D2' : '#2D6E7E';
 }
@@ -98,9 +99,11 @@ export struct ThreadArtifactCard {
         ? (this.zh() ? '文档' : 'Document')
         : art.kind === 'slides'
           ? (this.zh() ? '幻灯片' : 'Slides')
-          : art.kind === 'canvas'
-            ? (this.zh() ? '画布' : 'Canvas')
-            : (this.zh() ? '页面' : 'Page');
+          : art.kind === 'sheet'
+            ? (this.zh() ? '表格' : 'Sheet')
+            : art.kind === 'canvas'
+              ? (this.zh() ? '画布' : 'Canvas')
+              : (this.zh() ? '页面' : 'Page');
       parts.push(kindWord);
     }
     if (this.entry.action === 'create') parts.push(this.zh() ? '已创建' : 'Created');
@@ -680,6 +683,19 @@ export struct ThreadCarriedRefsView {
     return m !== null ? m[1] : uri;
   }
 
+  private resolvedImageSource(ref: CarriedContentRef): string {
+    const _rev = this.store.sessionBlobsRevision;
+    void _rev;
+    if (ref.data !== undefined && ref.data.length > 0) {
+      const mime = ref.mimeType ?? 'image/png';
+      return ref.data.startsWith('data:') ? ref.data : `data:${mime};base64,${ref.data}`;
+    }
+    if (ref.blob !== undefined && ref.blob.length > 0 && this.sessionId.length > 0) {
+      return this.store.sessionBlobUrl(this.sessionId, ref.blob) ?? '';
+    }
+    return '';
+  }
+
   private buildCarriedMediaItem(ref: CarriedContentRef): MediaItem {
     const name = ref.name ?? (ref.kind === 'video' ? 'video.mp4' : 'image.png');
     const mime = ref.mimeType ?? (ref.kind === 'video' ? 'video/mp4' : 'image/png');
@@ -759,6 +775,29 @@ export struct ThreadCarriedRefsView {
             textSizeIndex: this.textSizeIndex,
             onOpenFullscreen: (): void => this.onOpenMedia(this.buildCarriedMediaItem(ref)),
           });
+        } else if (ref.kind === 'image') {
+          if (this.resolvedImageSource(ref).length > 0) {
+            Image(this.resolvedImageSource(ref))
+              .constraintSize({ maxHeight: 240 })
+              .objectFit(ImageFit.Contain)
+              .borderRadius(10)
+              .onClick((): void => this.onOpenMedia(this.buildCarriedMediaItem(ref)));
+          } else if (ref.blob !== undefined && ref.blob.length > 0) {
+            Row({ space: 6 }) {
+              KettuIcon({ icon: 'camera', iconSize: 13, tint: this.palette.ink3 });
+              Text(ref.name ?? (this.zh() ? '正在加载图片…' : 'Loading image…'))
+                .fontSize(scaledFont(12, this.textSizeIndex))
+                .fontColor(this.palette.threadMuted);
+            }
+            .padding({ left: 9, right: 9, top: 6, bottom: 6 })
+            .borderRadius(10)
+            .backgroundColor(this.palette.subtle)
+            .onAppear((): void => {
+              if (ref.blob !== undefined && this.sessionId.length > 0) {
+                this.store.ensureSessionBlob(this.sessionId, ref.blob);
+              }
+            });
+          }
         } else if (ref.kind === 'terminal' || ref.kind === 'device' || ref.kind === 'page' || ref.kind === 'plugin') {
           Row({ space: 6 }) {
             KettuIcon({
@@ -767,6 +806,18 @@ export struct ThreadCarriedRefsView {
               tint: this.palette.ink2,
             });
             Text(ref.name ?? ref.id ?? ref.kind)
+              .fontSize(scaledFont(12.5, this.textSizeIndex))
+              .fontColor(this.palette.ink2)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
+          }
+          .padding({ left: 9, right: 9, top: 5, bottom: 5 })
+          .borderRadius(10)
+          .backgroundColor(this.palette.subtle);
+        } else if (ref.kind === 'unsupported') {
+          Row({ space: 6 }) {
+            KettuIcon({ icon: 'info', iconSize: 13, tint: this.palette.ink3 });
+            Text(ref.label ?? ref.name ?? (this.zh() ? '附件' : 'Attachment'))
               .fontSize(scaledFont(12.5, this.textSizeIndex))
               .fontColor(this.palette.ink2)
               .maxLines(1)

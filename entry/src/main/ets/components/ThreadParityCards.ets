@@ -15,6 +15,9 @@ import {
 } from '@kettu/kit';
 import type {
   FromKettuEvent,
+  HostSummary,
+  RemoteDelegationEntry,
+  SessionSummary,
   SessionViewer,
   StepCheckData,
   StepCheckLine,
@@ -23,10 +26,13 @@ import type {
   SwarmReceiptEntry,
   SwarmSnapshotLite,
 } from '@kettu/kit';
+import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import { sessionStrings } from '../theme/SessionStrings';
 import type { AppLanguage } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { agentMarkMedia } from './AgentMark';
+import { HostIcon } from './HostIcon';
 import { KettuIcon } from './KettuIcon';
 import { showAppToast } from './ToastOverlay';
 import { TurnDots } from './TurnDots';
@@ -166,10 +172,39 @@ export struct KettuDividerRow {
 
   private titleText(): string {
     const s = sessionStrings(this.lang);
-    if (this.event.kind === 'retried') return s.kettuRetriedTitle;
     if (this.event.kind === 'file_access_reopened') return s.kettuFileReopenedTitle;
-    if (this.event.kind === 'file_access_allowed') return s.kettuFileAllowedTitle;
-    return s.kettuResumedTitle;
+    if (this.event.kind === 'file_access_allowed') {
+      if (this.event.label !== undefined && this.event.label.length > 0) {
+        return s.kettuFileAllowedLabel.replace('{label}', this.event.label);
+      }
+      return s.kettuFileAllowedTitle;
+    }
+    let prefix: string;
+    if (this.event.kind === 'retried') {
+      prefix = s.kettuResumePrefixRetry;
+    } else if (this.event.reason === 'update') {
+      prefix = this.event.version !== undefined && this.event.version.length > 0
+        ? s.kettuResumePrefixUpdate.replace('{version}', this.event.version)
+        : s.kettuResumePrefixUpdateBare;
+    } else if (this.event.reason === 'restart') {
+      prefix = s.kettuResumePrefixRestart;
+    } else if (this.event.reason === 'crash') {
+      prefix = s.kettuResumePrefixCrash;
+    } else {
+      return s.kettuResumedTitle;
+    }
+    const suffix = this.event.waiting === 'background'
+      ? s.kettuResumeSuffixBackground
+      : (this.event.waiting === 'user' ? s.kettuResumeSuffixUser : s.kettuResumeSuffixDefault);
+    return `${prefix} · ${suffix}`;
+  }
+
+  private freeformReason(): string {
+    const r = this.event.reason ?? '';
+    if (r === 'update' || r === 'restart' || r === 'crash' || r === 'cut' || r === 'background' || r === 'released') {
+      return '';
+    }
+    return r;
   }
 
   private bodyText(): string {
@@ -203,8 +238,8 @@ export struct KettuDividerRow {
       .width('100%')
       .alignItems(VerticalAlign.Center);
 
-      if (this.event.reason !== undefined && this.event.reason.length > 0) {
-        Text(this.event.reason)
+      if (this.freeformReason().length > 0) {
+        Text(this.freeformReason())
           .fontSize(scaledFont(12, this.textSizeIndex))
           .fontColor(this.palette.threadFaint)
           .width('100%')
@@ -257,6 +292,446 @@ export struct KettuDividerRow {
     .width('100%')
     .alignItems(HorizontalAlign.Center)
     .padding({ top: 4, bottom: 4 });
+  }
+}
+
+// ============================================================================
+// 2b. KettuEventLine: muted inline system event (work_asks / resumed / decision / inbox)
+// ============================================================================
+
+@Component
+export struct KettuEventLine {
+  @Prop event: FromKettuEvent;
+  @Prop fallbackText: string = '';
+  @Prop palette: ThemePalette;
+  @Prop lang: AppLanguage = 'en';
+  @Prop textSizeIndex: number = 2;
+
+  private iconName(): string {
+    if (this.event.kind === 'work_asks') return 'alert-circle';
+    if (this.event.kind === 'decision_answer') return 'check-circle';
+    if (this.event.kind === 'decision_undo') return 'undo';
+    if (this.event.kind === 'inbox_answer') return 'reply';
+    return 'info';
+  }
+
+  private messageText(): string {
+    const s = sessionStrings(this.lang);
+    const e = this.event;
+    if (e.kind === 'resumed') {
+      if (e.reason === 'cut') return s.kettuResumedCut;
+      if (e.reason === 'background') return s.kettuResumedBackground;
+      if (e.reason === 'released') return s.kettuResumedReleased;
+      return s.kettuResumedTitle;
+    }
+    if (e.kind === 'work_asks') {
+      const title = e.title ?? '';
+      const label = e.label ?? '';
+      if (e.ask === 'permission') {
+        return label.length > 0
+          ? s.kettuWorkAsksPermission.replace('{title}', title).replace('{label}', label)
+          : s.kettuWorkAsksPermissionBare.replace('{title}', title);
+      }
+      if (e.ask === 'question') {
+        return label.length > 0
+          ? s.kettuWorkAsksQuestion.replace('{title}', title).replace('{label}', label)
+          : s.kettuWorkAsksQuestionBare.replace('{title}', title);
+      }
+      if (e.ask === 'plan') {
+        return s.kettuWorkAsksPlan.replace('{title}', title);
+      }
+      return label.length > 0
+        ? s.kettuWorkAsksElicitation.replace('{title}', title).replace('{label}', label)
+        : s.kettuWorkAsksElicitationBare.replace('{title}', title);
+    }
+    if (e.kind === 'decision_answer') {
+      const option = e.optionLabel ?? e.optionId ?? '';
+      const note = e.note ?? '';
+      if (e.answer === 'pick') {
+        return note.length > 0
+          ? s.kettuDecisionPickWithNote.replace('{option}', option).replace('{note}', note)
+          : s.kettuDecisionPick.replace('{option}', option);
+      }
+      if (e.answer === 'revise') {
+        return note.length > 0
+          ? s.kettuDecisionRevise.replace('{note}', note)
+          : s.kettuDecisionReviseBare;
+      }
+      return note.length > 0
+        ? s.kettuDecisionNoneWithNote.replace('{note}', note)
+        : s.kettuDecisionNone;
+    }
+    if (e.kind === 'decision_undo') {
+      return s.kettuDecisionUndo;
+    }
+    if (e.kind === 'inbox_answer') {
+      const title = e.title ?? '';
+      const label = e.label ?? '';
+      const note = e.note ?? '';
+      if (label.length > 0 && note.length > 0) {
+        return s.kettuInboxAnswerWithLabelAndNote
+          .replace('{title}', title)
+          .replace('{label}', label)
+          .replace('{note}', note);
+      }
+      if (label.length > 0) {
+        return s.kettuInboxAnswerWithLabel.replace('{title}', title).replace('{label}', label);
+      }
+      if (note.length > 0) {
+        return s.kettuInboxAnswerWithNote.replace('{title}', title).replace('{note}', note);
+      }
+      return s.kettuInboxAnswerBare.replace('{title}', title);
+    }
+    return this.fallbackText.trim().length > 0 ? this.fallbackText.trim() : s.kettuResumedTitle;
+  }
+
+  build() {
+    Row({ space: 6 }) {
+      KettuIcon({ icon: this.iconName(), iconSize: 13, tint: this.palette.threadFaint });
+      Text(this.messageText())
+        .fontSize(scaledFont(12.5, this.textSizeIndex))
+        .fontColor(this.palette.threadMuted)
+        .lineHeight(scaledFont(17.5, this.textSizeIndex))
+        .layoutWeight(1);
+    }
+    .width('100%')
+    .padding({ top: 3, bottom: 3 })
+    .alignItems(VerticalAlign.Center);
+  }
+}
+
+// ============================================================================
+// 2c. RemoteDelegationEntryCard: started row & report card for cross-host work
+// ============================================================================
+
+@Component
+export struct RemoteDelegationEntryCard {
+  @ObjectLink store: AppStore;
+  @Prop entry: RemoteDelegationEntry;
+  @Prop settledReport: RemoteDelegationEntry | undefined = undefined;
+  @Prop hostId: string = '';
+  @Prop palette: ThemePalette;
+  @Prop lang: AppLanguage = 'en';
+  @Prop textSizeIndex: number = 2;
+  @Prop isDark: boolean = false;
+  onOpenSession: (fullSessionId: string) => void = () => {};
+
+  @State private summaryExpanded: boolean = false;
+
+  private resolvedHost(): HostSummary | undefined {
+    const tid = this.entry.targetHostId;
+    if (tid !== null && tid.length > 0) {
+      const byId = this.store.hosts.find((h: HostSummary): boolean => h.id === tid);
+      if (byId !== undefined) return byId;
+    }
+    return this.store.hosts.find((h: HostSummary): boolean => h.name === this.entry.targetHostName);
+  }
+
+  private fullTargetSessionId(): string {
+    const h = this.resolvedHost();
+    const hid = h !== undefined ? h.id : (this.entry.targetHostId ?? this.hostId);
+    if (this.entry.targetSessionId.includes('/')) return this.entry.targetSessionId;
+    return hid.length > 0 ? `${hid}/${this.entry.targetSessionId}` : this.entry.targetSessionId;
+  }
+
+  private liveTargetSession(): SessionSummary | undefined {
+    return this.store.findSession(this.fullTargetSessionId());
+  }
+
+  private targetHostOnline(): boolean {
+    const h = this.resolvedHost();
+    if (h === undefined) return false;
+    return this.store.hostSignal(h) === 'connected';
+  }
+
+  private targetPlatform(): string {
+    return this.resolvedHost()?.platform ?? this.entry.targetHostPlatform ?? '';
+  }
+
+  private displayTitle(): string {
+    const live = this.liveTargetSession()?.title;
+    if (live !== undefined && live.trim().length > 0) return live.trim();
+    if (this.entry.targetTitle.trim().length > 0) {
+      return this.entry.targetTitle.trim();
+    }
+    return sessionStrings(this.lang).remoteOpenSession;
+  }
+
+  private startedStatus(): 'needsApproval' | 'failed' | 'stopped' | 'offline' | 'running' | 'done' {
+    const reportOutcome = this.settledReport?.outcome;
+    if (reportOutcome === 'failed') return 'failed';
+    if (reportOutcome === 'stopped') return 'stopped';
+    if (reportOutcome === 'completed') return 'done';
+    const live = this.liveTargetSession();
+    if (live !== undefined) {
+      if (live.pendingRequestCount > 0 || live.phase === 'needs_you' || live.needsYouReason !== undefined) {
+        return 'needsApproval';
+      }
+      if (live.phase === 'running' || live.status === 'running') return 'running';
+      if (live.lastTurnReason === 'error' || live.status === 'failed' || live.phase === 'error') return 'failed';
+      if (live.lastTurnReason === 'cancelled' || live.lastTurnReason === 'stopped') return 'stopped';
+      return 'done';
+    }
+    return this.targetHostOnline() ? 'running' : 'offline';
+  }
+
+  private agentDisplayName(): string {
+    if (this.entry.targetAgentName !== undefined && this.entry.targetAgentName.length > 0) {
+      return this.entry.targetAgentName;
+    }
+    if (this.entry.targetAgentId !== undefined && this.entry.targetAgentId.length > 0) {
+      return this.entry.targetAgentId;
+    }
+    return 'Agent';
+  }
+
+  private reportHeadline(): string {
+    const s = sessionStrings(this.lang);
+    const agent = this.agentDisplayName();
+    const host = this.entry.targetHostName;
+    if (this.entry.outcome === 'stopped') {
+      return s.remoteReportStopped.replace('{agent}', agent).replace('{host}', host);
+    }
+    if (this.entry.outcome === 'failed') {
+      return s.remoteReportFailed.replace('{agent}', agent).replace('{host}', host);
+    }
+    return s.remoteReportFinished.replace('{agent}', agent).replace('{host}', host);
+  }
+
+  @Builder
+  private AgentIconMark(size: number) {
+    if (this.entry.targetAgentId !== undefined && agentMarkMedia(this.entry.targetAgentId, this.isDark) !== null) {
+      Image(agentMarkMedia(this.entry.targetAgentId, this.isDark) as Resource)
+        .width(size)
+        .height(size)
+        .objectFit(ImageFit.Contain);
+    } else {
+      KettuIcon({ icon: 'computer', iconSize: size, tint: this.palette.ink2 });
+    }
+  }
+
+  @Builder
+  private StatusBadge() {
+    if (this.startedStatus() === 'needsApproval') {
+      Row({ space: 4 }) {
+        Column().width(6).height(6).borderRadius(3).backgroundColor(this.palette.attDot);
+        Text(sessionStrings(this.lang).remoteStatusNeedsApproval)
+          .fontSize(scaledFont(11.5, this.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.att);
+      }
+      .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+      .borderRadius(999)
+      .backgroundColor(this.palette.attTint);
+    } else if (this.startedStatus() === 'failed') {
+      Row({ space: 4 }) {
+        KettuIcon({ icon: 'alert-circle', iconSize: 12, tint: this.palette.dangerStrong });
+        Text(sessionStrings(this.lang).remoteStatusFailed)
+          .fontSize(scaledFont(11.5, this.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.dangerStrong);
+      }
+      .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+      .borderRadius(999)
+      .backgroundColor(this.palette.dangerTint);
+    } else if (this.startedStatus() === 'stopped') {
+      Row({ space: 4 }) {
+        KettuIcon({ icon: 'stop-circle', iconSize: 12, tint: this.palette.ink3 });
+        Text(sessionStrings(this.lang).remoteStatusStopped)
+          .fontSize(scaledFont(11.5, this.textSizeIndex))
+          .fontColor(this.palette.ink3);
+      }
+      .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+      .borderRadius(999)
+      .backgroundColor(this.palette.subtle);
+    } else if (this.startedStatus() === 'offline') {
+      Row({ space: 4 }) {
+        KettuIcon({ icon: 'wifi-off', iconSize: 12, tint: this.palette.ink3 });
+        Text(sessionStrings(this.lang).remoteHostOffline)
+          .fontSize(scaledFont(11.5, this.textSizeIndex))
+          .fontColor(this.palette.ink3);
+      }
+      .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+      .borderRadius(999)
+      .backgroundColor(this.palette.subtle);
+    } else if (this.startedStatus() === 'running') {
+      Row({ space: 5 }) {
+        TurnDots({
+          phase: 'chase',
+          color: this.palette.control,
+          dotGridSize: 11,
+          reduceMotion: this.store.reduceMotion,
+        });
+        Text(sessionStrings(this.lang).subagentRunning)
+          .fontSize(scaledFont(11.5, this.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.control);
+      }
+      .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+      .borderRadius(999)
+      .backgroundColor(this.palette.controlTint);
+    } else {
+      Row({ space: 4 }) {
+        KettuIcon({ icon: 'check', iconSize: 12, tint: this.palette.ok });
+        Text(sessionStrings(this.lang).remoteStatusDone)
+          .fontSize(scaledFont(11.5, this.textSizeIndex))
+          .fontColor(this.palette.ok);
+      }
+      .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+      .borderRadius(999)
+      .backgroundColor(this.palette.subtle);
+    }
+  }
+
+  build() {
+    if (this.entry.phase === 'started') {
+      Row({ space: 9 }) {
+        this.AgentIconMark(18);
+        Column({ space: 3 }) {
+          Row({ space: 5 }) {
+            HostIcon({ platform: this.targetPlatform(), iconSize: 12, tint: this.palette.ink3 });
+            Text(sessionStrings(this.lang).remoteDelegatedTo.replace('{host}', this.entry.targetHostName))
+              .fontSize(scaledFont(12, this.textSizeIndex))
+              .fontColor(this.palette.threadMuted)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
+            if (this.entry.targetProjectName !== null && this.entry.targetProjectName.length > 0) {
+              Text(`· ${this.entry.targetProjectName}`)
+                .fontSize(scaledFont(12, this.textSizeIndex))
+                .fontColor(this.palette.threadFaint)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .layoutWeight(1);
+            }
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center);
+
+          Row({ space: 6 }) {
+            Text(this.displayTitle())
+              .fontSize(scaledFont(13.5, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1);
+            this.StatusBadge();
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center);
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start);
+
+        KettuIcon({ icon: 'arrow-right', iconSize: 14, tint: this.palette.ink3 });
+      }
+      .width('100%')
+      .padding({ left: 11, right: 11, top: 9, bottom: 9 })
+      .borderRadius(12)
+      .backgroundColor(this.palette.subtle)
+      .border({ width: 0.5, color: this.palette.lineSubtle })
+      .alignItems(VerticalAlign.Center)
+      .onClick((): void => {
+        if (this.entry.targetSessionId.length > 0) {
+          this.onOpenSession(this.fullTargetSessionId());
+        }
+      });
+    } else {
+      Column({ space: 7 }) {
+        Row({ space: 7 }) {
+          KettuIcon({
+            icon: this.entry.outcome === 'failed'
+              ? 'alert-circle'
+              : (this.entry.outcome === 'stopped' ? 'stop-circle' : 'check-circle'),
+            iconSize: 15,
+            tint: this.entry.outcome === 'failed'
+              ? this.palette.dangerStrong
+              : (this.entry.outcome === 'stopped' ? this.palette.ink3 : this.palette.ok),
+          });
+          this.AgentIconMark(15);
+          Text(this.reportHeadline())
+            .fontSize(scaledFont(13.5, this.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1);
+          if (this.entry.at > 0) {
+            Text(formatShortClock(this.entry.at))
+              .fontSize(scaledFont(11.5, this.textSizeIndex))
+              .fontColor(this.palette.threadFaint);
+          }
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center);
+
+        Row({ space: 6 }) {
+          if (this.entry.targetProjectName !== null && this.entry.targetProjectName.length > 0) {
+            Text(this.entry.targetProjectName)
+              .fontSize(scaledFont(12, this.textSizeIndex))
+              .fontColor(this.palette.threadFaint)
+              .maxLines(1);
+            Text('·')
+              .fontSize(scaledFont(12, this.textSizeIndex))
+              .fontColor(this.palette.threadFaint);
+          }
+          Row({ space: 4 }) {
+            Text(this.displayTitle())
+              .fontSize(scaledFont(12.5, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.control)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
+            KettuIcon({ icon: 'arrow-right', iconSize: 12, tint: this.palette.control });
+          }
+          .layoutWeight(1)
+          .onClick((): void => {
+            if (this.entry.targetSessionId.length > 0) {
+              this.onOpenSession(this.fullTargetSessionId());
+            }
+          });
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center);
+
+        if (this.entry.error !== undefined && this.entry.error.length > 0) {
+          Text(this.entry.error)
+            .fontSize(scaledFont(12.5, this.textSizeIndex))
+            .fontColor(this.palette.danger)
+            .padding({ left: 9, right: 9, top: 6, bottom: 6 })
+            .borderRadius(9)
+            .backgroundColor(this.palette.dangerTint)
+            .width('100%');
+        }
+
+        if (this.entry.summary !== undefined && this.entry.summary.trim().length > 0) {
+          Column({ space: 4 }) {
+            Text(this.entry.summary.trim())
+              .fontSize(scaledFont(13, this.textSizeIndex))
+              .lineHeight(scaledFont(18.5, this.textSizeIndex))
+              .fontColor(this.palette.ink2)
+              .maxLines(this.summaryExpanded ? 999 : 3)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%');
+            if (this.entry.summary.trim().length > 140 || this.entry.summary.includes('\n')) {
+              Text(this.summaryExpanded ? sessionStrings(this.lang).showLess : sessionStrings(this.lang).showMore)
+                .fontSize(scaledFont(12, this.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.control)
+                .onClick((): void => { this.summaryExpanded = !this.summaryExpanded; });
+            }
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start);
+        }
+      }
+      .width('100%')
+      .padding(12)
+      .borderRadius(12)
+      .backgroundColor(this.palette.subtle)
+      .border({ width: 0.5, color: this.palette.lineSubtle })
+      .alignItems(HorizontalAlign.Start);
+    }
   }
 }
 

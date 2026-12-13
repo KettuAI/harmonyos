@@ -35,10 +35,10 @@ import type {
   WorktreeFailure, WorktreeInspection,
 } from '../../../../../kettu_kit/src/main/ets/index';
 import {
-  DEFAULT_WORKTREE_BRANCH_TEMPLATE, decisionEntryRevisionMarker, encodeProjectIcon, parsePermissionRisk, parseProjectIcon,
+  DEFAULT_WORKTREE_BRANCH_TEMPLATE, encodeProjectIcon, parsePermissionRisk, parseProjectIcon,
   parseSessionBrowserTabs, parseSshBuiltInTool, registerDecisionEntry, registerKettuEvent, registerSessionContinuesAt,
   registerSessionSwarm, registerStepCheckData, registerSwarmReceiptEntry, registerUnknownEntryKind,
-  stepCheckKindOfTitle, swarmReceiptRevisionMarker, unknownEntryMarker,
+  sessionSwarmOf, stepCheckKindOfTitle, unknownEntryMarker,
 } from '../../../../../kettu_kit/src/main/ets/index';
 import {
   MAX_DISCOVERY_DEVICE_NAME_LENGTH,
@@ -50,13 +50,15 @@ import {
   REMOTE_PENDING_DISCOVERY_METHOD,
 } from './DiscoveryProtocol';
 import {
-  encodeElicitationValues, extractWorkflowSuggestionId, parseAnsweredFields, parseAskedElicitation,
-  parseControlAskEntry, parseControlNoteEntry, parseDecisionEntry, parseDeviceAccessEntry, parseFromDevice,
-  parseFromKettuEvent, parseGenUiEntry, parseHostRequestEntry, parseMarketPublishEntry, parseMcpChangeEntry,
-  parseMemoryWriteEntry, parsePendingElicitation, parsePluginDenialEntry, parseProblemReportEntry,
-  parseProjectHooksEntry, parseProjectMcpEntry, parseSettingsChangeEntry, parseSshAccessEntry, parseSshAccessLeases,
-  parseSshAlertEntry, parseSshExecEntry, parseStepCheckFromRawTool, parseSurfaceAccessEntry, parseSwarmReceiptEntry,
-  parseSwarmSnapshotLite, parseWorkflowSuggestion,
+  encodeElicitationValues, encodeFileAccessDeclineParams, encodeFileAccessDismissFallbackParams,
+  extractWorkflowSuggestionId, parseAnsweredFields, parseAskedElicitation,
+  parseControlAskEntry, parseControlNoteEntry, parseDecisionEntry, parseDeviceAccessEntry, parseFileAccessEntry,
+  parseFromDevice, parseFromKettuEvent, parseGenUiEntry, parseHostRequestEntry, parseMarketPublishEntry,
+  parseMcpChangeEntry, parseMemoryWriteEntry, parsePendingElicitation, parsePluginDenialEntry,
+  parseProblemReportEntry, parseProjectHooksEntry, parseProjectMcpEntry, parseRemoteDelegationEntry,
+  parseSettingsChangeEntry, parseSshAccessEntry, parseSshAccessLeases, parseSshAlertEntry, parseSshExecEntry,
+  parseStepCheckFromRawTool, parseSurfaceAccessEntry, parseSwarmReceiptEntry, parseSwarmSnapshotLite,
+  parseWorkflowSuggestion,
 } from './RequestProtocol';
 import {
   encodeStepPick, encodeTaskStart, parseArtifactCommentThreads, parseBranchList, parsePullRequestRef,
@@ -1400,7 +1402,13 @@ function imageSources(value: unknown): string[] {
   return images;
 }
 
-function buildDiffFile(path: string, oldText: string | undefined, newText: string): DiffFile {
+function buildDiffFile(
+  path: string,
+  oldText: string | undefined,
+  newText: string,
+  oldStart: number = 1,
+  newStart: number = 1,
+): DiffFile {
   const oldLines = oldText !== undefined ? oldText.split('\n') : [];
   const newLines = newText.split('\n');
   let prefix = 0;
@@ -1412,19 +1420,48 @@ function buildDiffFile(path: string, oldText: string | undefined, newText: strin
   const added = newLines.length - prefix - suffix;
   const lines: DiffLine[] = [];
   for (let index = Math.max(0, prefix - 3); index < prefix; index++) {
-    lines.push({ kind: 'context', oldLine: index + 1, newLine: index + 1, text: oldLines[index] });
+    lines.push({ kind: 'context', oldLine: oldStart + index, newLine: newStart + index, text: oldLines[index] });
   }
   for (let index = prefix; index < prefix + removed; index++) {
-    lines.push({ kind: 'remove', oldLine: index + 1, text: oldLines[index] });
+    lines.push({ kind: 'remove', oldLine: oldStart + index, text: oldLines[index] });
   }
   for (let index = prefix; index < prefix + added; index++) {
-    lines.push({ kind: 'add', newLine: index + 1, text: newLines[index] });
+    lines.push({ kind: 'add', newLine: newStart + index, text: newLines[index] });
   }
   for (let index = 0; index < Math.min(suffix, 3); index++) {
-    lines.push({ kind: 'context', oldLine: prefix + removed + 1 + index,
-      newLine: prefix + added + 1 + index, text: newLines[prefix + added + index] });
+    lines.push({ kind: 'context', oldLine: oldStart + prefix + removed + index,
+      newLine: newStart + prefix + added + index, text: newLines[prefix + added + index] });
   }
   return { path, added, removed, lines };
+}
+
+function buildMultiHunkDiffFile(path: string, rawHunks: unknown[]): DiffFile {
+  let totalAdded = 0;
+  let totalRemoved = 0;
+  const allLines: DiffLine[] = [];
+  for (let i = 0; i < rawHunks.length; i++) {
+    const hunk = optionalObject(rawHunks[i]);
+    if (hunk === undefined) continue;
+    const oldStart = Math.max(1, Math.round(optionalNumber(hunk.oldStart) ?? 1));
+    const newStart = Math.max(1, Math.round(optionalNumber(hunk.newStart) ?? oldStart));
+    const oldText = typeof hunk.oldText === 'string' ? hunk.oldText : undefined;
+    const newText = typeof hunk.newText === 'string' ? hunk.newText : '';
+    const part = buildDiffFile(path, oldText, newText, oldStart, newStart);
+    const oldCount = oldText !== undefined && oldText.length > 0 ? oldText.split('\n').length : 0;
+    const newCount = newText.length > 0 ? newText.split('\n').length : 0;
+    if (rawHunks.length > 1 || oldStart > 1 || newStart > 1) {
+      allLines.push({
+        kind: 'hunk',
+        text: `@@ -${oldStart},${oldCount} +${newStart},${newCount} @@`,
+      });
+    }
+    for (let li = 0; li < part.lines.length; li++) {
+      allLines.push(part.lines[li]);
+    }
+    totalAdded += part.added;
+    totalRemoved += part.removed;
+  }
+  return { path, added: totalAdded, removed: totalRemoved, lines: allLines };
 }
 
 function diffs(value: unknown): DiffFile[] {
@@ -1433,8 +1470,15 @@ function diffs(value: unknown): DiffFile[] {
   for (const item of value) {
     const block = object(item);
     if (block.type !== 'diff') continue;
+    const path = text(block.path);
+    if (Array.isArray(block.hunks) && block.hunks.length > 0) {
+      result.push(buildMultiHunkDiffFile(path, block.hunks));
+      continue;
+    }
     const oldText = typeof block.oldText === 'string' ? block.oldText : undefined;
-    result.push(buildDiffFile(text(block.path), oldText, text(block.newText)));
+    const oldStart = Math.max(1, Math.round(optionalNumber(block.oldStart) ?? 1));
+    const newStart = Math.max(1, Math.round(optionalNumber(block.newStart) ?? oldStart));
+    result.push(buildDiffFile(path, oldText, text(block.newText), oldStart, newStart));
   }
   return result;
 }
@@ -1650,6 +1694,7 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
       fromSessionReport,
       fromSessionEnded,
       kettu: raw.kettu === true ? true : undefined,
+      kettuEvent: kettuEv,
       images: imageSources(raw.content),
       imageBlobs: blobs.length > 0 ? blobs : undefined,
       attachments: attachmentRecords(raw.content),
@@ -2039,18 +2084,30 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
     }
     return null;
   }
+  if (raw.kind === 'remote_delegation') {
+    const remoteDelegation = parseRemoteDelegationEntry(raw);
+    if (remoteDelegation !== undefined) {
+      return { id, kind: 'remote_delegation', createdAt, remoteDelegation };
+    }
+  }
+  if (raw.kind === 'file_access') {
+    const fileAccess = parseFileAccessEntry(raw);
+    if (fileAccess !== undefined) {
+      return { id, kind: 'file_access', createdAt, fileAccess };
+    }
+  }
   if (raw.kind === 'decision') {
     const decision = parseDecisionEntry(raw);
     if (decision !== undefined) {
       registerDecisionEntry(id, decision);
-      return { id, kind: 'unsupported', createdAt, text: decisionEntryRevisionMarker(decision) };
+      return { id, kind: 'decision', createdAt, decision };
     }
   }
   if (raw.kind === 'swarm_receipt') {
     const receipt = parseSwarmReceiptEntry(raw);
     if (receipt !== undefined) {
       registerSwarmReceiptEntry(id, receipt);
-      return { id, kind: 'unsupported', createdAt, text: swarmReceiptRevisionMarker(receipt) };
+      return { id, kind: 'swarm_receipt', createdAt, swarmReceipt: receipt };
     }
   }
   if (raw.kind === 'ref') {
@@ -3403,6 +3460,17 @@ export class LiveSessions {
 
   declineComputerSetup(sessionId: string, entryId: string): LiveSessionRequest {
     return this.request('computer.declineSetup', { sessionId: identifier(sessionId), entryId: identifier(entryId) });
+  }
+
+  declineFileAccess(sessionId: string, entryId: string): LiveSessionRequest {
+    return this.request('fileAccess.decline', encodeFileAccessDeclineParams(identifier(sessionId), identifier(entryId)));
+  }
+
+  dismissFileAccessFallback(sessionId: string, entryId: string): LiveSessionRequest {
+    return this.request(
+      'fileAccess.dismissFallback',
+      encodeFileAccessDismissFallbackParams(identifier(sessionId), identifier(entryId)),
+    );
   }
 
   answerBrowserOrigin(sessionId: string, entryId: string, decision: SiteAccessChoice): LiveSessionRequest {
@@ -4794,7 +4862,7 @@ export class LiveSessions {
           size: size !== undefined ? Math.max(0, Math.round(size)) : undefined,
           canvas: row.canvas === true ? true : undefined,
           typeName,
-          kind: row.type === 'document' || row.type === 'slides' ? row.type :
+          kind: row.type === 'document' || row.type === 'slides' || row.type === 'sheet' ? row.type :
             row.canvas === true || number(row.pages) >= 2 ? 'canvas' : 'page',
         };
         artifacts.push(summary);
@@ -5479,8 +5547,28 @@ export class LiveSessions {
     }
     if (raw.swarm !== undefined) {
       const parsedSwarm = parseSwarmSnapshotLite(raw.swarm);
-      registerSessionSwarm(id, parsedSwarm);
-      registerSessionSwarm(fullSummaryId, parsedSwarm);
+      if (parsedSwarm !== null) {
+        const existing = sessionSwarmOf(fullSummaryId) ?? sessionSwarmOf(id);
+        if (existing !== undefined && existing.members.length > 0 && parsedSwarm.members.length === 0) {
+          // Preserve full SwarmSnapshot member roster & overview when a badge-only SessionSummary.swarm arrives.
+          const mergedSwarm = {
+            id: existing.id,
+            title: parsedSwarm.title.length > 0 ? parsedSwarm.title : existing.title,
+            goal: existing.goal,
+            status: existing.status,
+            members: existing.members,
+            doneCount: existing.doneCount,
+            totalCount: parsedSwarm.totalCount > 0 ? parsedSwarm.totalCount : existing.totalCount,
+            boardPostCount: Math.max(existing.boardPostCount, parsedSwarm.boardPostCount),
+            updatedAt: Math.max(existing.updatedAt, parsedSwarm.updatedAt),
+          };
+          registerSessionSwarm(id, mergedSwarm);
+          registerSessionSwarm(fullSummaryId, mergedSwarm);
+        } else {
+          registerSessionSwarm(id, parsedSwarm);
+          registerSessionSwarm(fullSummaryId, parsedSwarm);
+        }
+      }
     }
     const plan = mapPlanProgress(raw.plan);
     const mcpChanged = mapMcpChanged(raw.mcpChanged);

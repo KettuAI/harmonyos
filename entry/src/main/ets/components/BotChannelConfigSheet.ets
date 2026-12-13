@@ -48,6 +48,7 @@ export struct BotChannelConfigSheet {
   @State nowMs: number = Date.now();
   private tickTimer: number = -1;
   onClose: () => void = () => {};
+  onOpenHostPlugins?: (hostId: string) => void;
 
   aboutToAppear(): void {
     this.tickTimer = setInterval((): void => {
@@ -298,22 +299,49 @@ export struct BotChannelConfigSheet {
         Column({ space: 0 }) {
           // Missing settings notice
           if (this.liveChannel().missingRequiredSettings.length > 0) {
-            Row({ space: 9 }) {
-              KettuIcon({ icon: 'alert', iconSize: 15, tint: this.palette.warning });
-              Column({ space: 2 }) {
-                Text(botStrings(this.lang).needsSetupOn.replace('{host}', this.hostName()))
-                  .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.ink);
-                Text(botStrings(this.lang).configurePluginSettings.replace('{fields}', this.liveChannel().missingRequiredSettings.join(', ')))
-                  .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                  .fontColor(this.palette.ink2);
+            Column({ space: 9 }) {
+              Row({ space: 9 }) {
+                KettuIcon({ icon: 'alert', iconSize: 15, tint: this.palette.warning });
+                Column({ space: 2 }) {
+                  Text(botStrings(this.lang).needsSetupOn.replace('{host}', this.hostName()))
+                    .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.ink);
+                  Text(botStrings(this.lang).configurePluginSettings
+                    .replace('{fields}', this.liveChannel().missingRequiredSettings.join(', '))
+                    .replace('{host}', this.hostName()))
+                    .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink2);
+                }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Start);
               }
-              .layoutWeight(1)
-              .alignItems(HorizontalAlign.Start);
+              .width('100%')
+              .alignItems(VerticalAlign.Top);
+
+              if (this.onOpenHostPlugins !== undefined && this.liveChannel().hostId.length > 0) {
+                Row({ space: 5 }) {
+                  KettuIcon({ icon: 'plug', iconSize: 13.5, tint: this.palette.control });
+                  Text(botStrings(this.lang).openPluginSettings)
+                    .fontSize(scaledFont(13, this.store.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.control);
+                  KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.control });
+                }
+                .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+                .borderRadius(9)
+                .backgroundColor(this.palette.controlTint)
+                .onClick((): void => {
+                  const targetHost = this.liveChannel().hostId;
+                  this.onClose();
+                  if (this.onOpenHostPlugins !== undefined) {
+                    this.onOpenHostPlugins(targetHost);
+                  }
+                });
+              }
             }
             .width('100%')
-            .alignItems(VerticalAlign.Top)
+            .alignItems(HorizontalAlign.Start)
             .padding({ left: 14, right: 14, top: 11, bottom: 11 })
             .backgroundColor(this.palette.card)
             .borderRadius(16)

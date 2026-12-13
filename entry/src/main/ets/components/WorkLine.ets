@@ -11,7 +11,17 @@ import {
   workKind,
   workParts,
 } from '@kettu/kit';
-import type { DiffFile, ImageBlobRef, MarkdownBlock, MediaItem, ThreadEntry, ToolShortDisplay, WorkPart } from '@kettu/kit';
+import type {
+  CarriedContentRef,
+  DiffFile,
+  ImageBlobRef,
+  MarkdownBlock,
+  MediaItem,
+  ThreadEntry,
+  ToolShortDisplay,
+  WorkPart,
+} from '@kettu/kit';
+import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { sessionStrings, workCount, workVerb } from '../theme/SessionStrings';
@@ -20,6 +30,7 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { DiffBlock } from './DiffBlock';
 import { KettuIcon } from './KettuIcon';
 import { MarkdownText } from './MarkdownText';
+import { ThreadCarriedRefsView } from './ThreadRichCards';
 import { TurnDots } from './TurnDots';
 
 interface TruncatedToolOutput {
@@ -56,6 +67,7 @@ function iconFor(entry: ThreadEntry): string {
 
 @Component
 export struct WorkLine {
+  @ObjectLink store: AppStore;
   @Prop keyId: string = '';
   @Prop anchorId: string = '';
   @Prop @Watch('trackActivity') entries: ThreadEntry[] = [];
@@ -64,6 +76,8 @@ export struct WorkLine {
   @Prop textSizeIndex: number = 2;
   @Prop expandedKeys: string[] = [];
   @Prop online: boolean = true;
+  @Prop hostId: string = '';
+  @Prop folder: string = '';
   @Prop sessionId: string = '';
   @Prop blobUrls: Record<string, string> = {};
   @Prop blobsRevision: number = 0;
@@ -218,6 +232,22 @@ export struct WorkLine {
       if (this.blobUrls[`${this.sessionId}:${blobs[i].hash}`] === undefined) {
         out.push(blobs[i]);
       }
+    }
+    return out;
+  }
+
+  private nonDuplicateToolRefs(entry: ThreadEntry): CarriedContentRef[] {
+    const raw = (entry.tool?.carriedRefs ?? []).concat(entry.carriedRefs ?? []);
+    if (raw.length === 0) return [];
+    const hasImages = (entry.tool?.images?.length ?? 0) > 0 || (entry.tool?.imageBlobs?.length ?? 0) > 0;
+    const seen = new Set<string>();
+    const out: CarriedContentRef[] = [];
+    for (let i = 0; i < raw.length; i++) {
+      const ref = raw[i];
+      if (seen.has(ref.key)) continue;
+      seen.add(ref.key);
+      if (ref.kind === 'image' && hasImages) continue;
+      out.push(ref);
     }
     return out;
   }
@@ -442,6 +472,21 @@ export struct WorkLine {
         }.padding(8).borderRadius(8).backgroundColor(this.palette.card)
           .onAppear((): void => { if (this.online) this.onEnsureBlob(ref.hash); });
       }, (ref: ImageBlobRef): string => ref.hash);
+      if (this.nonDuplicateToolRefs(entry).length > 0) {
+        ThreadCarriedRefsView({
+          store: this.store,
+          hostId: this.hostId,
+          sessionId: this.sessionId,
+          projectPath: this.folder,
+          refs: this.nonDuplicateToolRefs(entry),
+          palette: this.palette,
+          language: this.language,
+          textSizeIndex: this.textSizeIndex,
+          onOpenMedia: (item: MediaItem): void => {
+            if (this.onOpenMedia !== undefined) this.onOpenMedia(item);
+          },
+        });
+      }
     }.alignItems(HorizontalAlign.Start).width('100%').padding(9).backgroundColor(this.palette.subtle).borderRadius(12);
   }
 

@@ -1959,12 +1959,17 @@ export function parseBotWorkRequestEntry(raw: WireObj): BotWorkRequestEntry | un
     const pr = asObj(raw.permissionResult);
     if (pr !== undefined) {
       const k = str(pr.kind);
+      const isDirectPermissionKind =
+        k === 'allow_once' || k === 'allow_always' || k === 'reject_once' || k === 'reject_always';
       const kind: 'answered' | 'cancelled' | 'withdrawn' =
-        k === 'answered' || k === 'withdrawn' ? k : 'cancelled';
+        isDirectPermissionKind || k === 'answered'
+          ? 'answered'
+          : (k === 'withdrawn' ? 'withdrawn' : 'cancelled');
+      const permissionKind = isDirectPermissionKind ? k : optStr(pr.permissionKind);
       permissionResult = {
         kind,
         optionId: optStr(pr.optionId),
-        permissionKind: optStr(pr.permissionKind),
+        permissionKind,
         name: optStr(pr.name),
         note: optStr(pr.note),
         device: parseDevice(pr.device),

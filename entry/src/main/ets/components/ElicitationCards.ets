@@ -53,6 +53,7 @@ function cloneLists(source: Record<string, string[]>, key: string, value: string
 @Component
 export struct ElicitationCard {
   @Prop request: PermissionRequest;
+  @Prop hostName: string = '';
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
@@ -78,6 +79,17 @@ export struct ElicitationCard {
 
   private fields(): ElicitationFormField[] {
     return this.request.elicitation?.fields ?? [];
+  }
+
+  private unsupportedFieldSummary(): string {
+    const names: string[] = [];
+    const list = this.fields();
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].kind === 'unsupported') {
+        names.push(list[i].title.length > 0 ? list[i].title : list[i].key);
+      }
+    }
+    return names.length > 0 ? names.join(', ') : 'unsupported';
   }
 
   private declineOption(): PermissionOption | undefined {
@@ -439,6 +451,22 @@ export struct ElicitationCard {
               .width('100%')
               .alignItems(HorizontalAlign.Start);
             }, (field: ElicitationFormField): string => field.key);
+          } else {
+            Row({ space: 8 }) {
+              KettuIcon({ icon: 'info', iconSize: 15, tint: this.palette.ink3 });
+              Text(requestStrings(this.lang).elicitationUnsupportedNotice
+                .replace('{types}', this.unsupportedFieldSummary())
+                .replace('{host}', this.hostName.length > 0 ? this.hostName : (this.lang === 'zh-CN' ? '电脑' : 'your computer')))
+                .fontSize(scaledFont(13, this.textSizeIndex))
+                .lineHeight(scaledFont(18.5, this.textSizeIndex))
+                .fontColor(this.palette.ink2)
+                .layoutWeight(1);
+            }
+            .width('100%')
+            .padding(10)
+            .borderRadius(10)
+            .backgroundColor(this.palette.subtle)
+            .alignItems(VerticalAlign.Top);
           }
         }
         .width('100%')
@@ -458,16 +486,18 @@ export struct ElicitationCard {
               .enabled(this.online && !this.submitting)
               .onClick((): void => { void this.decline(); });
           }
-          Button(requestStrings(this.lang).submit)
-            .layoutWeight(1)
-            .height(38)
-            .fontSize(scaledFont(13.5, this.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.primaryInk)
-            .backgroundColor(this.palette.primaryBg)
-            .borderRadius(10)
-            .enabled(this.online && !this.submitting && canSubmitElicitationForm(this.fields(), this.draft))
-            .onClick((): void => { void this.submitForm(); });
+          if (canDrawElicitationForm(this.fields())) {
+            Button(requestStrings(this.lang).submit)
+              .layoutWeight(1)
+              .height(38)
+              .fontSize(scaledFont(13.5, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.primaryInk)
+              .backgroundColor(this.palette.primaryBg)
+              .borderRadius(10)
+              .enabled(this.online && !this.submitting && canSubmitElicitationForm(this.fields(), this.draft))
+              .onClick((): void => { void this.submitForm(); });
+          }
         }
         .width('100%')
         .padding(10);

@@ -95,15 +95,31 @@ import type {
   DecisionFallbackImage,
   DecisionOption,
   DecisionOptionPreview,
+  DecisionSnapshot,
   DecisionStatus,
   DecisionUndoResult,
   DelegateAgentsResult,
   DelegateModeOption,
   DelegateTargetAgent,
   DetailedOutlineEntry,
+  FileAccessCopiedFile,
+  FileAccessEntry,
+  FileAccessMode,
+  FileAccessOutcome,
+  FileAccessSource,
   ForkWorktreeMode,
   FromKettuEvent,
   FromKettuEventKind,
+  FromWorkAskKind,
+  GenUiChartPoint,
+  InterruptedResumeWaiting,
+  MarketPublishConverted,
+  MarketPublishFinding,
+  MarketPublishFromTask,
+  MarketPublishPluginInfo,
+  RemoteDelegationEntry,
+  RemoteDelegationOutcome,
+  RemoteDelegationPhase,
   RemoteDelegationRecord,
   SessionBranchNode,
   SessionBranchesResult,
@@ -113,7 +129,9 @@ import type {
   StepCheckNext,
   StepCheckNextKind,
   StepCheckPickItem,
+  SurfaceAccessBrowserUpload,
   SurfaceAccessKind,
+  SurfaceAccessUploadFile,
   SwarmMemberLite,
   SwarmMemberStateLite,
   SwarmReceiptEntry,
@@ -536,8 +554,8 @@ export function parseMcpChangeEntry(raw: WireObject): McpChangeEntry | undefined
       outcome = { kind };
     } else if (kind === 'failed') {
       outcome = { kind: 'failed', message: asString(rawOutcome.message) };
-    } else {
-      return undefined;
+    } else if (kind.length > 0) {
+      outcome = { kind: 'other', rawKind: kind };
     }
   }
   return {
@@ -585,12 +603,14 @@ export function parseHostRequestEntry(kind: string, raw: WireObject): HostReques
   }
   const rawAnswer = kind === 'computer_setup' ? asString(raw.outcome) : asString(raw.decision);
   let answer: HostRequestAnswer | undefined;
+  let unknownAnswer: string | undefined;
   if (rawAnswer.length > 0) {
     if (rawAnswer === 'session' || rawAnswer === 'project' || rawAnswer === 'always' ||
       rawAnswer === 'deny' || rawAnswer === 'timeout' || rawAnswer === 'ready' || rawAnswer === 'declined') {
       answer = rawAnswer;
     } else {
-      return undefined;
+      answer = 'other';
+      unknownAnswer = rawAnswer;
     }
   }
   return {
@@ -599,6 +619,7 @@ export function parseHostRequestEntry(kind: string, raw: WireObject): HostReques
     origin,
     appName,
     answer,
+    rawAnswer: unknownAnswer,
     device: parseFromDevice(raw.device),
     expiresAt: asNumber(raw.expiresAt),
     steps: parseSetupSteps(raw.steps),
@@ -683,7 +704,10 @@ export function parseControlNoteEntry(raw: WireObject): ControlNoteEntry | undef
   if (event === 'paused') {
     return { id, surface, event: 'paused', app: asString(raw.app) };
   }
-  return undefined;
+  if (event === 'used') {
+    return { id, surface, event: 'used', name: asString(raw.name) };
+  }
+  return { id, surface, event: 'other', name: asOptionalString(raw.name), app: asOptionalString(raw.app), rawEvent: event };
 }
 
 // MARK: Settings Change
@@ -719,8 +743,8 @@ export function parseSettingsChangeEntry(raw: WireObject): SettingsChangeEntry |
       outcome = { kind };
     } else if (kind === 'failed') {
       outcome = { kind: 'failed', message: asString(rawOutcome.message) };
-    } else {
-      return undefined;
+    } else if (kind.length > 0) {
+      outcome = { kind: 'other', rawKind: kind };
     }
   }
   return {
@@ -743,13 +767,35 @@ export function parseSurfaceAccessEntry(raw: WireObject): SurfaceAccessEntry | u
   const rawDecision = asString(raw.decision);
   let decision: SurfaceAccessAnswer | undefined;
   if (rawDecision === 'allow' || rawDecision === 'deny' || rawDecision === 'timeout') decision = rawDecision;
+  let browserUpload: SurfaceAccessBrowserUpload | undefined;
+  const rawUpload = asObject(raw.browserUpload);
+  if (rawUpload !== undefined) {
+    const uploadUrl = asString(rawUpload.url);
+    const files: SurfaceAccessUploadFile[] = [];
+    if (Array.isArray(rawUpload.files)) {
+      for (let i = 0; i < rawUpload.files.length; i++) {
+        const f = asObject(rawUpload.files[i]);
+        if (f === undefined) continue;
+        const path = asString(f.path);
+        const name = asString(f.name) || path.split('/').pop() || path;
+        if (path.length === 0 && name.length === 0) continue;
+        files.push({ path, name, size: Math.max(0, asInt(f.size) ?? 0) });
+      }
+    }
+    if (uploadUrl.length > 0 || files.length > 0) {
+      browserUpload = { url: uploadUrl, files };
+    }
+  }
   return {
     id,
     surface,
     targetId: asString(raw.targetId),
     targetName: asString(raw.targetName),
     readOnly: raw.readOnly === true ? true : undefined,
-    rename: asOptionalString(raw.rename),
+    passwords: raw.passwords === true ? true : undefined,
+    rename: typeof raw.rename === 'string' ? raw.rename : undefined,
+    browserTarget: raw.browserTarget === true ? true : undefined,
+    browserUpload,
     decision,
     expiresAt: asNumber(raw.expiresAt),
     revoked: raw.revoked === true ? true : undefined,
@@ -769,7 +815,7 @@ export function parseProblemReportEntry(raw: WireObject): ProblemReportEntry | u
     if (kind === 'sent') outcome = { kind: 'sent', reportId: asString(rawOutcome.reportId) };
     else if (kind === 'saved') outcome = { kind: 'saved' };
     else if (kind === 'skipped') outcome = { kind: 'skipped' };
-    else return undefined;
+    else if (kind.length > 0) outcome = { kind: 'other', rawKind: kind };
   }
   return {
     id,
@@ -787,7 +833,7 @@ export function parseMarketPublishEntry(raw: WireObject): MarketPublishEntry | u
   const id = asString(raw.id);
   const rawAction = asString(raw.action);
   const itemObj = asObject(raw.item);
-  if (id.length === 0 || (rawAction !== 'publish' && rawAction !== 'unlist') || itemObj === undefined) {
+  if (id.length === 0 || (rawAction !== 'publish' && rawAction !== 'unlist' && rawAction !== 'delete') || itemObj === undefined) {
     return undefined;
   }
   const action: MarketPublishAction = rawAction;
@@ -829,16 +875,35 @@ export function parseMarketPublishEntry(raw: WireObject): MarketPublishEntry | u
   const rawOutcome = asObject(raw.outcome);
   if (rawOutcome !== undefined) {
     const kind = asString(rawOutcome.kind);
-    if (kind === 'publishing' || kind === 'unlisting' || kind === 'unlisted' ||
+    if (kind === 'publishing' || kind === 'unlisting' || kind === 'deleting' ||
+      kind === 'unlisted' || kind === 'deleted' ||
       kind === 'later' || kind === 'expired' || kind === 'ended' || kind === 'interrupted') {
       outcome = { kind };
     } else if (kind === 'published') {
       const handle = asString(rawOutcome.handle);
       const version = asString(rawOutcome.version);
+      const findings: MarketPublishFinding[] = [];
+      if (Array.isArray(rawOutcome.findings)) {
+        for (let i = 0; i < rawOutcome.findings.length; i++) {
+          const fo = asObject(rawOutcome.findings[i]);
+          if (fo === undefined) continue;
+          const msg = asString(fo.message) || asString(fo.detail) || asString(fo.rule);
+          if (msg.length === 0) continue;
+          findings.push({
+            severity: asOptionalString(fo.severity),
+            rule: asOptionalString(fo.rule),
+            path: asOptionalString(fo.path),
+            message: msg,
+          });
+        }
+      }
       outcome = {
         kind: rawOutcome.held === true ? 'held' : 'published',
+        listingId: asOptionalString(rawOutcome.listingId),
         handle,
         version,
+        holdReason: asOptionalString(rawOutcome.holdReason),
+        findings: findings.length > 0 ? findings : undefined,
       };
     } else if (kind === 'failed') {
       const problems: MarketPublishProblem[] = [];
@@ -851,11 +916,49 @@ export function parseMarketPublishEntry(raw: WireObject): MarketPublishEntry | u
         }
       }
       outcome = { kind: 'failed', message: asString(rawOutcome.message), problems };
-    } else {
-      return undefined;
+    } else if (kind.length > 0) {
+      outcome = { kind: 'other', rawKind: kind };
     }
   }
   const publisherObj = asObject(raw.publisher);
+  const workflowObj = asObject(raw.workflow);
+  const workflowStepCount = workflowObj !== undefined && Array.isArray(workflowObj.steps)
+    ? workflowObj.steps.length
+    : undefined;
+  let plugin: MarketPublishPluginInfo | undefined;
+  const pluginObj = asObject(raw.plugin);
+  if (pluginObj !== undefined) {
+    const scriptObj = asObject(pluginObj.script);
+    plugin = {
+      scriptEntry: asOptionalString(scriptObj?.entry),
+      scriptApi: asInt(scriptObj?.api),
+      permissions: asStringArray(pluginObj.permissions),
+      notes: asStringArray(pluginObj.notes),
+    };
+  }
+  let converted: MarketPublishConverted | undefined;
+  const convObj = asObject(raw.converted);
+  if (convObj !== undefined) {
+    converted = {
+      fromHarness: asOptionalString(convObj.from) ?? asOptionalString(convObj.harness),
+      leftOut: asStringArray(convObj.leftOut),
+      changed: asStringArray(convObj.changed),
+    };
+  }
+  let fromTask: MarketPublishFromTask | undefined;
+  const taskObj = asObject(raw.fromTask);
+  if (taskObj !== undefined) {
+    const taskId = asString(taskObj.taskId);
+    const title = asString(taskObj.title);
+    if (taskId.length > 0 || title.length > 0) {
+      fromTask = {
+        taskId,
+        title,
+        sameFlow: taskObj.sameFlow === true,
+        changes: asOptionalString(taskObj.changes),
+      };
+    }
+  }
   return {
     id,
     action,
@@ -880,6 +983,11 @@ export function parseMarketPublishEntry(raw: WireObject): MarketPublishEntry | u
     bytes: asInt(raw.bytes) ?? 0,
     changes,
     suggestedPublisher: asOptionalString(publisherObj?.suggested),
+    workflowStepCount,
+    plugin,
+    converted,
+    fromTask,
+    expiresAt: asNumber(raw.expiresAt),
     outcome,
     device: parseFromDevice(raw.device),
   };
@@ -1126,9 +1234,12 @@ function parseGenUiNode(value: unknown, depth: number = 0): GenUiNode | undefine
     for (let i = 0; i < obj.items.length; i++) {
       const it = asObject(obj.items[i]);
       if (it === undefined) continue;
+      const val = typeof it.value === 'string'
+        ? it.value
+        : (typeof it.value === 'number' || typeof it.value === 'boolean' ? String(it.value) : asString(it.expr));
       kvItems.push({
         label: asString(it.label) || asString(it.key),
-        value: asString(it.value),
+        value: val,
         mono: it.mono === true ? true : undefined,
       });
     }
@@ -1154,6 +1265,46 @@ function parseGenUiNode(value: unknown, depth: number = 0): GenUiNode | undefine
     }
   }
 
+  let chartData: GenUiChartPoint[] | undefined;
+  if (Array.isArray(obj.data)) {
+    chartData = [];
+    for (let i = 0; i < obj.data.length; i++) {
+      const pt = asObject(obj.data[i]);
+      if (pt === undefined) continue;
+      const ptVal = asNumber(pt.value);
+      if (ptVal === undefined) continue;
+      chartData.push({
+        label: asString(pt.label) || String(i + 1),
+        value: ptVal,
+        tone: asOptionalString(pt.tone),
+        color: asOptionalString(pt.color),
+        note: asOptionalString(pt.note),
+      });
+    }
+  }
+
+  let gapNum = asNumber(obj.gap);
+  let gapSize: 'sm' | 'md' | 'lg' | undefined;
+  if (typeof obj.gap === 'string') {
+    if (obj.gap === 'sm') { gapSize = 'sm'; gapNum = 6; }
+    else if (obj.gap === 'md') { gapSize = 'md'; gapNum = 10; }
+    else if (obj.gap === 'lg') { gapSize = 'lg'; gapNum = 14; }
+  }
+
+  const rawDir = asString(obj.direction);
+  const direction: 'vertical' | 'horizontal' | undefined =
+    rawDir === 'horizontal' || rawDir === 'vertical' ? rawDir : undefined;
+
+  const rawChartType = asString(obj.chartType);
+  const chartType: 'bar' | 'line' | 'donut' | undefined =
+    rawChartType === 'bar' || rawChartType === 'line' || rawChartType === 'donut' ? rawChartType : undefined;
+
+  const rawBehavior = asString(obj.behavior);
+  const behavior: 'submit' | 'reset' | 'copy' | undefined =
+    rawBehavior === 'submit' || rawBehavior === 'reset' || rawBehavior === 'copy' ? rawBehavior : undefined;
+
+  const resolvedAction = asOptionalString(obj.actionId) ?? asOptionalString(obj.action) ?? asOptionalString(obj.onClick);
+
   return {
     type,
     id: asOptionalString(obj.id),
@@ -1165,17 +1316,39 @@ function parseGenUiNode(value: unknown, depth: number = 0): GenUiNode | undefine
     description: asOptionalString(obj.description),
     placeholder: asOptionalString(obj.placeholder),
     tone: asOptionalString(obj.tone) ?? asOptionalString(obj.severity),
-    action: asOptionalString(obj.action) ?? asOptionalString(obj.onClick),
+    action: resolvedAction,
+    actionId: resolvedAction,
     variant: asOptionalString(obj.variant),
+    behavior,
+    copyText: asOptionalString(obj.copyText),
+    summaryTemplate: asOptionalString(obj.summaryTemplate),
     value: typeof obj.value === 'string' || typeof obj.value === 'number' ? String(obj.value) : undefined,
+    prefix: asOptionalString(obj.prefix),
+    suffix: asOptionalString(obj.suffix),
+    delta: asOptionalString(obj.delta),
+    deltaTone: asOptionalString(obj.deltaTone),
     code: asOptionalString(obj.code),
     language: asOptionalString(obj.language),
+    direction,
+    gapSize,
     min: asNumber(obj.min),
     max: asNumber(obj.max),
     step: asNumber(obj.step),
-    gap: asNumber(obj.gap),
+    unit: asOptionalString(obj.unit),
+    minDate: typeof obj.min === 'string' && obj.min.length > 0 ? obj.min : undefined,
+    maxDate: typeof obj.max === 'string' && obj.max.length > 0 ? obj.max : undefined,
+    multiline: obj.multiline === true ? true : undefined,
+    maxLength: asInt(obj.maxLength),
+    collapsible: obj.collapsible === true ? true : undefined,
+    defaultOpen: typeof obj.defaultOpen === 'boolean' ? obj.defaultOpen : undefined,
+    defaultTab: asOptionalString(obj.defaultTab),
+    gap: gapNum,
     columns: typeof obj.columns === 'number' ? obj.columns : undefined,
     rows: typeof obj.rows === 'number' ? obj.rows : undefined,
+    chartType,
+    chartData,
+    bindSelected: asOptionalString(obj.bindSelected),
+    height: asInt(obj.height),
     options: Array.isArray(obj.options) ? parseGenUiOptions(obj.options) : undefined,
     tableColumns,
     tableRows,
@@ -1199,7 +1372,7 @@ export function parseGenUiEntry(raw: WireObject): GenUiEntry | undefined {
   const rawStatus = asString(raw.status);
   const status: GenUiStatus =
     rawStatus === 'waiting' || rawStatus === 'submitted' || rawStatus === 'dismissed' ||
-    rawStatus === 'expired' || rawStatus === 'active'
+    rawStatus === 'expired' || rawStatus === 'active' || rawStatus === 'error'
       ? rawStatus : (interaction === 'blocking' ? 'waiting' : 'active');
 
   const specObj = asObject(raw.spec);
@@ -1218,14 +1391,21 @@ export function parseGenUiEntry(raw: WireObject): GenUiEntry | undefined {
     for (let i = 0; i < footerObj.actions.length; i++) {
       const a = asObject(footerObj.actions[i]);
       if (a === undefined) continue;
-      const action = asString(a.action) || asString(a.id) || 'submit';
+      const action = asString(a.actionId) || asString(a.action) || asString(a.id) || 'submit';
       const label = asString(a.label) || action;
+      const rawBeh = asString(a.behavior);
+      const behavior: 'submit' | 'reset' | 'copy' | undefined =
+        rawBeh === 'submit' || rawBeh === 'reset' || rawBeh === 'copy' ? rawBeh : undefined;
       specFooterActions.push({
         id: asOptionalString(a.id),
+        actionId: action,
         action,
         label,
         variant: asOptionalString(a.variant),
+        behavior,
+        copyText: asOptionalString(a.copyText),
         summary: asOptionalString(a.summary),
+        summaryTemplate: asOptionalString(a.summaryTemplate),
       });
     }
   }
@@ -1263,6 +1443,7 @@ export function parseGenUiEntry(raw: WireObject): GenUiEntry | undefined {
     device: parseFromDevice(raw.device),
     expiresAt: asNumber(raw.expiresAt),
     height: asInt(raw.height),
+    error: asOptionalString(raw.error),
   };
 }
 
@@ -1578,32 +1759,54 @@ function parseDecisionPreview(value: unknown): DecisionOptionPreview {
   const obj = asObject(value);
   if (obj === undefined) return { kind: 'none' };
   const kind = asString(obj.kind);
+  const pngBlob = asOptionalString(obj.pngBlob);
+  const width = asInt(obj.width);
+  const height = asInt(obj.height);
   if (kind === 'image') {
-    const blobId = asString(obj.blobId);
-    if (blobId.length === 0) return { kind: 'none' };
+    const blob = asOptionalString(obj.blob) ?? asOptionalString(obj.blobId) ?? asOptionalString(obj.blobHash);
+    if (blob === undefined && pngBlob === undefined) return { kind: 'none' };
+    const mime = asString(obj.mimeType) || asString(obj.mime) || 'image/png';
     return {
       kind: 'image',
-      blobId,
-      mime: asString(obj.mime) || asString(obj.mimeType) || 'image/png',
-      width: asInt(obj.width),
-      height: asInt(obj.height),
+      blob,
+      blobId: blob ?? pngBlob,
+      mimeType: mime,
+      mime,
+      pngBlob,
+      width,
+      height,
       alt: asOptionalString(obj.alt),
     };
   }
   if (kind === 'artifact') {
     const artifactId = asString(obj.artifactId);
     if (artifactId.length === 0) return { kind: 'none' };
+    const ver = asInt(obj.artifactVersion) ?? asInt(obj.version);
+    const frame = asOptionalString(obj.frame) ?? asOptionalString(obj.path) ?? asOptionalString(obj.page);
     return {
       kind: 'artifact',
       artifactId,
-      version: asInt(obj.version),
-      path: asOptionalString(obj.path) ?? asOptionalString(obj.page),
+      artifactVersion: ver,
+      version: ver,
+      frame,
+      path: frame,
+      pngBlob,
+      width,
+      height,
     };
   }
   if (kind === 'html') {
-    const html = asString(obj.html);
-    if (html.length === 0) return { kind: 'none' };
-    return { kind: 'html', html };
+    const htmlBlob = asOptionalString(obj.htmlBlob);
+    const html = asOptionalString(obj.html);
+    if (htmlBlob === undefined && html === undefined && pngBlob === undefined) return { kind: 'none' };
+    return {
+      kind: 'html',
+      htmlBlob,
+      html,
+      pngBlob,
+      width,
+      height,
+    };
   }
   return { kind: 'none' };
 }
@@ -1611,74 +1814,130 @@ function parseDecisionPreview(value: unknown): DecisionOptionPreview {
 function parseDecisionAnswerDevice(value: unknown): FromDevice | undefined {
   const obj = asObject(value);
   if (obj === undefined) return undefined;
-  const id = asString(obj.clientId) || asString(obj.id);
+  const id = asString(obj.id) || asString(obj.clientId);
   const name = asString(obj.name);
   if (id.length === 0 && name.length === 0) return undefined;
   return { id, name: name.length > 0 ? name : id };
 }
 
+function parseDecisionOptionsList(rawOptions: unknown): DecisionOption[] {
+  const options: DecisionOption[] = [];
+  if (!Array.isArray(rawOptions)) return options;
+  for (let i = 0; i < rawOptions.length; i++) {
+    const o = asObject(rawOptions[i]);
+    if (o === undefined) continue;
+    const optId = asString(o.id);
+    if (optId.length === 0) continue;
+    options.push({
+      id: optId,
+      label: asString(o.label) || optId,
+      summary: asString(o.summary),
+      then: asOptionalString(o.then),
+      role: asOptionalString(o.role),
+      recommended: o.recommended === true ? true : undefined,
+      preview: parseDecisionPreview(o.preview),
+    });
+  }
+  return options;
+}
+
+function parseDecisionAnswerObj(rawAnswer: unknown): DecisionAnswer | undefined {
+  const rawAns = asObject(rawAnswer);
+  if (rawAns === undefined) return undefined;
+  const ansKind = parseDecisionAnswerKind(rawAns.kind);
+  if (ansKind === undefined) return undefined;
+  const answeredAt = asNumber(rawAns.answeredAt) ?? asNumber(rawAns.at) ?? 0;
+  return {
+    kind: ansKind,
+    optionId: asOptionalString(rawAns.optionId),
+    optionLabel: asOptionalString(rawAns.optionLabel),
+    note: asOptionalString(rawAns.note),
+    at: answeredAt,
+    answeredAt,
+    device: parseDecisionAnswerDevice(rawAns.device),
+    pendingDispatch: rawAns.pendingDispatch === true ? true : undefined,
+    undoUntil: asNumber(rawAns.undoUntil),
+  };
+}
+
+function parseDecisionHistory(rawHistory: unknown): DecisionSnapshot[] | undefined {
+  if (!Array.isArray(rawHistory)) return undefined;
+  const out: DecisionSnapshot[] = [];
+  for (let i = 0; i < rawHistory.length; i++) {
+    const snap = asObject(rawHistory[i]);
+    if (snap === undefined) continue;
+    const ver = asInt(snap.version) ?? (i + 1);
+    out.push({
+      version: ver,
+      title: asString(snap.title),
+      context: asString(snap.context) || asString(snap.prompt),
+      options: parseDecisionOptionsList(snap.options),
+      compare: parseDecisionCompareMode(snap.compare),
+      status: parseDecisionStatus(snap.status),
+      answer: parseDecisionAnswerObj(snap.answer),
+      fallbackMarkdown: asOptionalString(snap.fallbackMarkdown),
+      at: asNumber(snap.at) ?? 0,
+    });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 export function parseDecisionEntry(raw: WireObject): DecisionEntry | undefined {
   const id = asString(raw.id);
   if (id.length === 0) return undefined;
-  const options: DecisionOption[] = [];
-  if (Array.isArray(raw.options)) {
-    for (let i = 0; i < raw.options.length; i++) {
-      const o = asObject(raw.options[i]);
-      if (o === undefined) continue;
-      const optId = asString(o.id);
-      if (optId.length === 0) continue;
-      options.push({
-        id: optId,
-        label: asString(o.label) || optId,
-        summary: asString(o.summary),
-        then: asOptionalString(o.then),
-        role: asOptionalString(o.role),
-        recommended: o.recommended === true ? true : undefined,
-        preview: parseDecisionPreview(o.preview),
-      });
-    }
-  }
-  let answer: DecisionAnswer | undefined;
-  const rawAns = asObject(raw.answer);
-  if (rawAns !== undefined) {
-    const ansKind = parseDecisionAnswerKind(rawAns.kind);
-    if (ansKind !== undefined) {
-      answer = {
-        kind: ansKind,
-        optionId: asOptionalString(rawAns.optionId),
-        note: asOptionalString(rawAns.note),
-        at: asNumber(rawAns.at) ?? 0,
-        device: parseDecisionAnswerDevice(rawAns.device),
-        undoUntil: asNumber(rawAns.undoUntil),
-      };
-    }
-  }
+  const options = parseDecisionOptionsList(raw.options);
+  const answer = parseDecisionAnswerObj(raw.answer);
   const fallbackImages: DecisionFallbackImage[] = [];
   if (Array.isArray(raw.fallbackImages)) {
     for (let i = 0; i < raw.fallbackImages.length; i++) {
       const img = asObject(raw.fallbackImages[i]);
       if (img === undefined) continue;
-      const blobId = asString(img.blobId);
+      // Desktop schema: { optionId, label, image: ContentRef }
+      const nestedImage = asObject(img.image);
+      if (nestedImage !== undefined && asString(nestedImage.kind) === 'image') {
+        const blobId = asString(nestedImage.blob) || asString(nestedImage.blobId);
+        if (blobId.length === 0) continue;
+        fallbackImages.push({
+          optionId: asOptionalString(img.optionId),
+          label: asOptionalString(img.label),
+          blobId,
+          mime: asString(nestedImage.mimeType) || asString(nestedImage.mime) || 'image/png',
+          width: asInt(nestedImage.width),
+          height: asInt(nestedImage.height),
+          alt: asOptionalString(img.label) ?? asOptionalString(nestedImage.alt),
+        });
+        continue;
+      }
+      // Legacy flat schema: { blobId, mime, ... }
+      const blobId = asString(img.blob) || asString(img.blobId);
       if (blobId.length === 0) continue;
       fallbackImages.push({
+        optionId: asOptionalString(img.optionId),
+        label: asOptionalString(img.label),
         blobId,
-        mime: asString(img.mime) || asString(img.mimeType) || 'image/png',
+        mime: asString(img.mimeType) || asString(img.mime) || 'image/png',
         width: asInt(img.width),
         height: asInt(img.height),
-        alt: asOptionalString(img.alt),
+        alt: asOptionalString(img.alt) ?? asOptionalString(img.label),
       });
     }
   }
+  const contextText = asOptionalString(raw.context) ?? asOptionalString(raw.prompt);
   const createdAt = asNumber(raw.at) ?? asNumber(raw.createdAt) ?? 0;
   const updatedAt = asNumber(raw.updatedAt) ?? createdAt;
   return {
     id,
+    version: asInt(raw.version),
     title: asString(raw.title),
-    prompt: asOptionalString(raw.prompt),
+    context: contextText,
+    prompt: contextText,
     compare: parseDecisionCompareMode(raw.compare),
     options,
+    blocking: raw.blocking === false ? false : true,
     status: parseDecisionStatus(raw.status),
     answer,
+    history: parseDecisionHistory(raw.history),
+    fallbackMarkdown: asOptionalString(raw.fallbackMarkdown),
     withdrawnReason: asOptionalString(raw.withdrawnReason),
     fallbackImages: fallbackImages.length > 0 ? fallbackImages : undefined,
     expiresAt: asNumber(raw.expiresAt),
@@ -1723,10 +1982,155 @@ export function parseDecisionUndoResult(value: unknown): DecisionUndoResult {
   };
 }
 
-// MARK: Kettu Resume / Retry / File-Access Divider Event (`from.event` / `raw.event`)
+// MARK: Remote Delegation Thread Entries (`remote_delegation`)
+
+export function parseRemoteDelegationEntry(raw: WireObject): RemoteDelegationEntry | undefined {
+  const id = asString(raw.id);
+  const delegationId = asString(raw.delegationId);
+  const rawPhase = asString(raw.phase);
+  const targetSessionId = asString(raw.targetSessionId);
+  if (id.length === 0 || delegationId.length === 0 || (rawPhase !== 'started' && rawPhase !== 'report') || targetSessionId.length === 0) {
+    return undefined;
+  }
+  const phase: RemoteDelegationPhase = rawPhase;
+  const rawOutcome = asString(raw.outcome);
+  const outcome: RemoteDelegationOutcome | undefined =
+    rawOutcome === 'completed' || rawOutcome === 'stopped' || rawOutcome === 'failed'
+      ? rawOutcome
+      : undefined;
+  const targetHostId = typeof raw.targetHostId === 'string' && raw.targetHostId.length > 0 ? raw.targetHostId : null;
+  const targetProjectPath = typeof raw.targetProjectPath === 'string' && raw.targetProjectPath.length > 0
+    ? raw.targetProjectPath
+    : null;
+  const targetProjectName = typeof raw.targetProjectName === 'string' && raw.targetProjectName.length > 0
+    ? raw.targetProjectName
+    : null;
+  const targetAgentId = asString(raw.targetAgentId);
+  return {
+    id,
+    delegationId,
+    phase,
+    targetHostId,
+    targetHostName: asString(raw.targetHostName),
+    targetHostPlatform: asOptionalString(raw.targetHostPlatform),
+    targetSessionId,
+    targetProjectPath,
+    targetProjectName,
+    targetAgentId,
+    targetAgentName: asString(raw.targetAgentName) || targetAgentId,
+    targetTitle: asString(raw.targetTitle),
+    promptPreview: asOptionalString(raw.promptPreview),
+    outcome,
+    summary: asOptionalString(raw.summary),
+    error: asOptionalString(raw.error),
+    at: asNumber(raw.at) ?? 0,
+    after: typeof raw.after === 'string' ? raw.after : null,
+  };
+}
+
+// MARK: macOS File Access Permission Cards (`file_access`, `fileAccess.decline`, `fileAccess.dismissFallback`)
+
+export function parseFileAccessEntry(raw: WireObject): FileAccessEntry | undefined {
+  const id = asString(raw.id);
+  const rawSource = asString(raw.source);
+  if (id.length === 0 || (rawSource !== 'tool' && rawSource !== 'fallback')) {
+    return undefined;
+  }
+  const source: FileAccessSource = rawSource;
+  const rawAccess = asString(raw.access);
+  const access: FileAccessMode = rawAccess === 'write' ? 'write' : 'read';
+  const rawOutcome = asString(raw.outcome);
+  const outcome: FileAccessOutcome | undefined =
+    rawOutcome === 'granted' || rawOutcome === 'copied' || rawOutcome === 'declined' || rawOutcome === 'not_applicable'
+      ? rawOutcome
+      : undefined;
+  let copied: FileAccessCopiedFile[] | undefined;
+  if (Array.isArray(raw.copied)) {
+    copied = [];
+    for (let i = 0; i < raw.copied.length; i++) {
+      const c = asObject(raw.copied[i]);
+      if (c === undefined) continue;
+      const originalPath = asString(c.originalPath);
+      const copiedPath = asString(c.copiedPath);
+      const name = asString(c.name) || originalPath.split('/').pop() || '';
+      if (originalPath.length === 0 && name.length === 0) continue;
+      copied.push({ originalPath, copiedPath, name });
+    }
+    if (copied.length === 0) copied = undefined;
+  }
+  return {
+    id,
+    source,
+    requestId: asInt(raw.requestId) ?? 0,
+    paths: asStringArray(raw.paths),
+    access,
+    reason: asString(raw.reason),
+    hasDirectory: raw.hasDirectory === true,
+    outcome,
+    copied,
+    reopened: raw.reopened === true ? true : undefined,
+    dismissed: raw.dismissed === true ? true : undefined,
+    device: parseFromDevice(raw.device),
+    after: typeof raw.after === 'string' ? raw.after : null,
+  };
+}
+
+export function encodeFileAccessDeclineParams(sessionId: string, entryId: string): WireObject {
+  return { sessionId, entryId };
+}
+
+export function encodeFileAccessDismissFallbackParams(sessionId: string, entryId: string): WireObject {
+  return { sessionId, entryId };
+}
+
+// MARK: Kettu Resume / Retry / File-Access Divider & Inline Event (`from.event` / `raw.event`)
 
 export function parseFromKettuEvent(raw: WireObject, carriedText?: string): FromKettuEvent | undefined {
   const fromObj = asObject(raw.from);
+  const trimmedCarried = carriedText !== undefined && carriedText.trim().length > 0 ? carriedText : undefined;
+  const hostName = asOptionalString(fromObj?.hostName);
+
+  const eventObj = asObject(fromObj?.event) ?? asObject(raw.event);
+  if (eventObj !== undefined) {
+    const rawKind = asString(eventObj.kind);
+    if (rawKind.length === 0) return undefined;
+    let kind: FromKettuEventKind = 'other';
+    if (rawKind === 'work_asks' || rawKind === 'resumed' || rawKind === 'retried' ||
+      rawKind === 'file_access_reopened' || rawKind === 'file_access_allowed' ||
+      rawKind === 'decision_answer' || rawKind === 'decision_undo' || rawKind === 'inbox_answer') {
+      kind = rawKind;
+    }
+    const rawWaiting = asString(eventObj.waiting);
+    const waiting: InterruptedResumeWaiting | undefined =
+      rawWaiting === 'background' || rawWaiting === 'user' ? rawWaiting : undefined;
+    const rawAsk = asString(eventObj.ask);
+    const ask: FromWorkAskKind | undefined =
+      rawAsk === 'permission' || rawAsk === 'question' || rawAsk === 'plan' || rawAsk === 'elicitation'
+        ? rawAsk
+        : undefined;
+    const answer = parseDecisionAnswerKind(eventObj.answer);
+    return {
+      kind,
+      reason: asOptionalString(eventObj.reason) ?? asOptionalString(fromObj?.reason) ?? asOptionalString(raw.reason),
+      waiting,
+      version: asOptionalString(eventObj.version),
+      label: asOptionalString(eventObj.label),
+      ask,
+      decisionId: asOptionalString(eventObj.decisionId),
+      answer,
+      optionId: asOptionalString(eventObj.optionId),
+      optionLabel: asOptionalString(eventObj.optionLabel),
+      note: asOptionalString(eventObj.note),
+      title: asOptionalString(eventObj.title),
+      inboxId: asOptionalString(eventObj.inboxId),
+      inboxKind: asOptionalString(eventObj.inboxKind),
+      hostName,
+      carriedText: trimmedCarried,
+      rawEvent: rawKind,
+    };
+  }
+
+  // Legacy string event fallback
   const rawEvent = asString(fromObj?.event) || asString(raw.event);
   if (rawEvent.length === 0) return undefined;
   let kind: FromKettuEventKind = 'other';
@@ -1745,21 +2149,25 @@ export function parseFromKettuEvent(raw: WireObject, carriedText?: string): From
     kind = 'decision_answer';
   } else if (rawEvent === 'decision_undo') {
     kind = 'decision_undo';
+  } else if (rawEvent === 'inbox_answer') {
+    kind = 'inbox_answer';
   }
   return {
     kind,
     reason: asOptionalString(fromObj?.reason) ?? asOptionalString(raw.reason),
-    hostName: asOptionalString(fromObj?.hostName),
-    carriedText: carriedText !== undefined && carriedText.trim().length > 0 ? carriedText : undefined,
+    hostName,
+    carriedText: trimmedCarried,
     rawEvent,
   };
 }
 
 // MARK: Swarm Snapshot & Receipt Entry
 
-function parseSwarmMemberState(value: unknown): SwarmMemberStateLite {
+function parseSwarmMemberState(value: unknown, quotaPaused?: boolean): SwarmMemberStateLite {
   const s = asString(value);
-  if (s === 'working' || s === 'waiting' || s === 'stopped' || s === 'killed' || s === 'quota_paused' || s === 'done') {
+  if (s === 'killed' || s === 'stopped') return s;
+  if (quotaPaused === true) return 'quota_paused';
+  if (s === 'working' || s === 'waiting' || s === 'quota_paused' || s === 'done') {
     return s;
   }
   if (s === 'running') return 'working';
@@ -1776,11 +2184,13 @@ function parseSwarmMembers(value: unknown): SwarmMemberLite[] {
     if (m === undefined) continue;
     const name = asString(m.name) || asString(m.id);
     if (name.length === 0) continue;
+    const quotaPaused = m.quotaPaused === true ? true : undefined;
     members.push({
       name,
       role: asString(m.role) || 'worker',
       model: asOptionalString(m.model),
-      state: parseSwarmMemberState(m.state ?? m.status),
+      state: parseSwarmMemberState(m.state ?? m.status, quotaPaused),
+      quotaPaused,
       sessionId: asOptionalString(m.sessionId),
       quotaReason: asOptionalString(m.quotaReason),
     });
@@ -1796,14 +2206,17 @@ export function parseSwarmSnapshotLite(value: unknown): SwarmSnapshotLite | null
   const title = asString(obj.title) || asString(obj.name);
   if (id.length === 0 && title.length === 0 && members.length === 0) return null;
   const rawStatus = asString(obj.status);
-  const status: 'active' | 'done' | 'stopped' =
+  const status: 'active' | 'idle' | 'done' | 'stopped' =
     rawStatus === 'done' || rawStatus === 'completed'
       ? 'done'
-      : rawStatus === 'stopped' || rawStatus === 'ended'
-        ? 'stopped'
-        : 'active';
-  let doneCount = asInt(obj.doneCount);
-  let totalCount = asInt(obj.totalCount);
+      : rawStatus === 'idle'
+        ? 'idle'
+        : rawStatus === 'stopped' || rawStatus === 'ended'
+          ? 'stopped'
+          : 'active';
+  const overview = asObject(obj.overview);
+  let doneCount = asInt(overview?.doneCount) ?? asInt(obj.doneCount);
+  let totalCount = asInt(overview?.totalCount) ?? asInt(obj.totalCount);
   if (doneCount === undefined) {
     doneCount = 0;
     for (let i = 0; i < members.length; i++) {
@@ -1815,7 +2228,7 @@ export function parseSwarmSnapshotLite(value: unknown): SwarmSnapshotLite | null
   return {
     id: id || 'swarm',
     title,
-    goal: asOptionalString(obj.goal),
+    goal: asOptionalString(overview?.goal) ?? asOptionalString(obj.goal),
     status,
     members,
     doneCount,
@@ -1834,12 +2247,14 @@ export function parseSwarmReceiptEntry(raw: WireObject): SwarmReceiptEntry | und
   const memberCount = asInt(raw.memberCount) ?? (snap !== null ? snap.totalCount : members.length);
   const doneCount = asInt(raw.doneCount) ?? (snap !== null ? snap.doneCount : 0);
   const rawStatus = asString(raw.status) || (snap !== null ? snap.status : 'active');
-  const status: 'active' | 'done' | 'stopped' =
+  const status: 'active' | 'idle' | 'done' | 'stopped' =
     rawStatus === 'done' || rawStatus === 'completed'
       ? 'done'
-      : rawStatus === 'stopped' || rawStatus === 'ended'
-        ? 'stopped'
-        : 'active';
+      : rawStatus === 'idle'
+        ? 'idle'
+        : rawStatus === 'stopped' || rawStatus === 'ended'
+          ? 'stopped'
+          : 'active';
   return {
     id,
     swarmId: asString(raw.swarmId) || snap?.id || id,

@@ -309,11 +309,12 @@ export interface McpChangeCheck {
 }
 
 export interface McpChangeOutcome {
-  kind: 'done' | 'declined' | 'expired' | 'ended' | 'failed';
+  kind: 'done' | 'declined' | 'expired' | 'ended' | 'failed' | 'other';
   check?: McpChangeCheck;
   undone?: boolean;
   stale?: boolean;
   message?: string;
+  rawKind?: string;
 }
 
 export interface McpChangeEntry {
@@ -339,7 +340,7 @@ export function canUndoMcpChange(entry: McpChangeEntry): boolean {
 // MARK: Host Requests (Browser Origin, Computer App, Computer Setup)
 
 export type HostRequestSubjectKind = 'site' | 'app' | 'computer_setup';
-export type HostRequestAnswer = 'session' | 'project' | 'always' | 'deny' | 'timeout' | 'ready' | 'declined';
+export type HostRequestAnswer = 'session' | 'project' | 'always' | 'deny' | 'timeout' | 'ready' | 'declined' | 'other';
 export type SiteAccessChoice = 'session' | 'project' | 'deny';
 export type ComputerAppChoice = 'session' | 'always' | 'deny';
 export type ComputerSetupStep = 'enable' | 'accessibility' | 'screen-recording';
@@ -350,6 +351,7 @@ export interface HostRequestEntry {
   origin?: string;
   appName?: string;
   answer?: HostRequestAnswer;
+  rawAnswer?: string;
   device?: FromDevice;
   expiresAt?: number;
   steps: ComputerSetupStep[];
@@ -400,9 +402,11 @@ export interface ControlAskEntry {
 export interface ControlNoteEntry {
   id: string;
   surface: ControlSurface;
-  event: 'handed_back' | 'paused';
+  event: 'handed_back' | 'paused' | 'used' | 'other';
   durationMs?: number;
   app?: string;
+  name?: string;
+  rawEvent?: string;
 }
 
 // MARK: Settings Change
@@ -426,10 +430,11 @@ export interface SettingsChangeItem {
 }
 
 export interface SettingsChangeOutcome {
-  kind: 'changed' | 'declined' | 'expired' | 'ended' | 'failed';
+  kind: 'changed' | 'declined' | 'expired' | 'ended' | 'failed' | 'other';
   undone?: boolean;
   stale?: boolean;
   message?: string;
+  rawKind?: string;
 }
 
 export interface SettingsChangeEntry {
@@ -451,13 +456,27 @@ export type SurfaceAccessKind = 'terminal' | 'browser';
 export type SurfaceAccessChoice = 'allow' | 'deny';
 export type SurfaceAccessAnswer = 'allow' | 'deny' | 'timeout';
 
+export interface SurfaceAccessUploadFile {
+  path: string;
+  name: string;
+  size: number;
+}
+
+export interface SurfaceAccessBrowserUpload {
+  url: string;
+  files: SurfaceAccessUploadFile[];
+}
+
 export interface SurfaceAccessEntry {
   id: string;
   surface: SurfaceAccessKind;
   targetId: string;
   targetName: string;
   readOnly?: boolean;
+  passwords?: boolean;
   rename?: string;
+  browserTarget?: boolean;
+  browserUpload?: SurfaceAccessBrowserUpload;
   decision?: SurfaceAccessAnswer;
   expiresAt?: number;
   revoked?: boolean;
@@ -467,8 +486,9 @@ export interface SurfaceAccessEntry {
 // MARK: Problem Report
 
 export interface ProblemReportOutcome {
-  kind: 'sent' | 'saved' | 'skipped';
+  kind: 'sent' | 'saved' | 'skipped' | 'other';
   reportId?: string;
+  rawKind?: string;
 }
 
 export interface ProblemReportEntry {
@@ -500,7 +520,7 @@ export interface SubmittedReportResult {
 
 // MARK: Marketplace Publish
 
-export type MarketPublishAction = 'publish' | 'unlist';
+export type MarketPublishAction = 'publish' | 'unlist' | 'delete';
 export type MarketPublishVisibility = 'public' | 'private' | 'unlisted';
 export type MarketPublishDecision = 'confirm' | 'later';
 
@@ -534,12 +554,43 @@ export interface MarketPublishProblem {
   message: string;
 }
 
+export interface MarketPublishFinding {
+  severity?: string;
+  rule?: string;
+  path?: string;
+  message: string;
+}
+
+export interface MarketPublishPluginInfo {
+  scriptEntry?: string;
+  scriptApi?: number;
+  permissions: string[];
+  notes: string[];
+}
+
+export interface MarketPublishConverted {
+  fromHarness?: string;
+  leftOut: string[];
+  changed: string[];
+}
+
+export interface MarketPublishFromTask {
+  taskId: string;
+  title: string;
+  sameFlow: boolean;
+  changes?: string;
+}
+
 export interface MarketPublishOutcome {
-  kind: 'publishing' | 'unlisting' | 'published' | 'held' | 'unlisted' | 'failed' | 'later' | 'expired' | 'ended' | 'interrupted';
+  kind: 'publishing' | 'unlisting' | 'deleting' | 'published' | 'held' | 'unlisted' | 'deleted' | 'failed' | 'later' | 'expired' | 'ended' | 'interrupted' | 'other';
+  listingId?: string;
   handle?: string;
   version?: string;
+  holdReason?: string;
+  findings?: MarketPublishFinding[];
   message?: string;
   problems?: MarketPublishProblem[];
+  rawKind?: string;
 }
 
 export interface MarketPublishEntry {
@@ -560,6 +611,11 @@ export interface MarketPublishEntry {
   bytes: number;
   changes?: MarketPublishChange[];
   suggestedPublisher?: string;
+  workflowStepCount?: number;
+  plugin?: MarketPublishPluginInfo;
+  converted?: MarketPublishConverted;
+  fromTask?: MarketPublishFromTask;
+  expiresAt?: number;
   outcome?: MarketPublishOutcome;
   device?: FromDevice;
 }
@@ -669,7 +725,7 @@ export function isWorkflowSuggestionWaiting(card: WorkflowSuggestionItem): boole
 
 export type GenUiMode = 'spec' | 'html';
 export type GenUiInteraction = 'blocking' | 'passive';
-export type GenUiStatus = 'waiting' | 'submitted' | 'dismissed' | 'expired' | 'active';
+export type GenUiStatus = 'waiting' | 'submitted' | 'dismissed' | 'expired' | 'active' | 'error';
 export type GenUiStateScalar = string | number | boolean | null | string[];
 export type GenUiStateMap = Record<string, GenUiStateScalar>;
 
@@ -706,6 +762,14 @@ export interface GenUiTabItem {
   children: GenUiNode[];
 }
 
+export interface GenUiChartPoint {
+  label: string;
+  value: number;
+  tone?: string;
+  color?: string;
+  note?: string;
+}
+
 export interface GenUiNode {
   type: string;
   id?: string;
@@ -718,16 +782,38 @@ export interface GenUiNode {
   placeholder?: string;
   tone?: string;
   action?: string;
+  actionId?: string;
   variant?: string;
+  behavior?: 'submit' | 'reset' | 'copy';
+  copyText?: string;
+  summaryTemplate?: string;
   value?: string;
+  prefix?: string;
+  suffix?: string;
+  delta?: string;
+  deltaTone?: string;
   code?: string;
   language?: string;
+  direction?: 'vertical' | 'horizontal';
+  gapSize?: 'sm' | 'md' | 'lg';
   min?: number;
   max?: number;
   step?: number;
+  unit?: string;
+  minDate?: string;
+  maxDate?: string;
+  multiline?: boolean;
+  maxLength?: number;
+  collapsible?: boolean;
+  defaultOpen?: boolean;
+  defaultTab?: string;
   gap?: number;
   columns?: number;
   rows?: number;
+  chartType?: 'bar' | 'line' | 'donut';
+  chartData?: GenUiChartPoint[];
+  bindSelected?: string;
+  height?: number;
   options?: GenUiOption[];
   tableColumns?: GenUiTableColumn[];
   tableRows?: Record<string, string>[];
@@ -741,10 +827,14 @@ export interface GenUiNode {
 
 export interface GenUiFooterAction {
   id?: string;
+  actionId?: string;
   action: string;
   label: string;
   variant?: string;
+  behavior?: 'submit' | 'reset' | 'copy';
+  copyText?: string;
   summary?: string;
+  summaryTemplate?: string;
 }
 
 export interface GenUiSubmission {
@@ -773,6 +863,7 @@ export interface GenUiEntry {
   device?: FromDevice;
   expiresAt?: number;
   height?: number;
+  error?: string;
 }
 
 // MARK: Visual Decision Cards (request_decision / decisions.answer / decisions.undo)
@@ -783,6 +874,8 @@ export type DecisionAnswerKind = 'pick' | 'revise' | 'none';
 export type DecisionPreviewKind = 'artifact' | 'image' | 'html' | 'none';
 
 export interface DecisionFallbackImage {
+  optionId?: string;
+  label?: string;
   blobId: string;
   mime: string;
   width?: number;
@@ -793,10 +886,16 @@ export interface DecisionFallbackImage {
 export interface DecisionOptionPreview {
   kind: DecisionPreviewKind;
   artifactId?: string;
+  artifactVersion?: number;
   version?: number;
+  frame?: string;
   path?: string;
+  blob?: string;
   blobId?: string;
+  mimeType?: string;
   mime?: string;
+  htmlBlob?: string;
+  pngBlob?: string;
   alt?: string;
   html?: string;
   width?: number;
@@ -816,20 +915,40 @@ export interface DecisionOption {
 export interface DecisionAnswer {
   kind: DecisionAnswerKind;
   optionId?: string;
+  optionLabel?: string;
   note?: string;
   at: number;
+  answeredAt?: number;
   device?: FromDevice;
+  pendingDispatch?: boolean;
   undoUntil?: number;
+}
+
+export interface DecisionSnapshot {
+  version: number;
+  title: string;
+  context: string;
+  options: DecisionOption[];
+  compare: DecisionCompareMode;
+  status: DecisionStatus;
+  answer?: DecisionAnswer;
+  fallbackMarkdown?: string;
+  at: number;
 }
 
 export interface DecisionEntry {
   id: string;
+  version?: number;
   title: string;
+  context?: string;
   prompt?: string;
   compare: DecisionCompareMode;
   options: DecisionOption[];
+  blocking?: boolean;
   status: DecisionStatus;
   answer?: DecisionAnswer;
+  history?: DecisionSnapshot[];
+  fallbackMarkdown?: string;
   withdrawnReason?: string;
   fallbackImages?: DecisionFallbackImage[];
   expiresAt?: number;
@@ -913,13 +1032,15 @@ export function decisionOptionById(options: DecisionOption[], optionId?: string)
 
 export function decisionHasVisualPreviews(entry: DecisionEntry): boolean {
   for (let i = 0; i < entry.options.length; i++) {
-    if (entry.options[i].preview.kind !== 'none') return true;
+    const p = entry.options[i].preview;
+    if (p.kind !== 'none' || (p.pngBlob !== undefined && p.pngBlob.length > 0)) return true;
   }
   return entry.fallbackImages !== undefined && entry.fallbackImages.length > 0;
 }
 
 export function decisionCanUndo(entry: DecisionEntry, now: number = Date.now()): boolean {
   if (entry.status !== 'answered') return false;
+  if (entry.answer?.pendingDispatch === true) return true;
   const until = entry.answer?.undoUntil;
   if (until === undefined || until <= 0) return false;
   return now < until;
@@ -941,8 +1062,8 @@ export function decisionArtifactPreview(
       preferred.preview.artifactId !== undefined && preferred.preview.artifactId.length > 0) {
       return {
         artifactId: preferred.preview.artifactId,
-        version: preferred.preview.version,
-        path: preferred.preview.path,
+        version: preferred.preview.artifactVersion ?? preferred.preview.version,
+        path: preferred.preview.frame ?? preferred.preview.path,
       };
     }
   }
@@ -950,13 +1071,424 @@ export function decisionArtifactPreview(
   for (let i = 0; i < ordered.length; i++) {
     const p = ordered[i].preview;
     if (p.kind === 'artifact' && p.artifactId !== undefined && p.artifactId.length > 0) {
-      return { artifactId: p.artifactId, version: p.version, path: p.path };
+      return { artifactId: p.artifactId, version: p.artifactVersion ?? p.version, path: p.frame ?? p.path };
     }
   }
   return undefined;
 }
 
-// MARK: Kettu Resume / Retry / File-Access Dividers (FromKettuEvent)
+// MARK: Remote Delegation Thread Entries (`remote_delegation`)
+
+export type RemoteDelegationPhase = 'started' | 'report';
+export type RemoteDelegationOutcome = 'completed' | 'stopped' | 'failed';
+
+export interface RemoteDelegationEntry {
+  id: string;
+  delegationId: string;
+  phase: RemoteDelegationPhase;
+  targetHostId: string | null;
+  targetHostName: string;
+  targetHostPlatform?: string;
+  targetSessionId: string;
+  targetProjectPath: string | null;
+  targetProjectName: string | null;
+  targetAgentId: string;
+  targetAgentName: string;
+  targetTitle: string;
+  promptPreview?: string;
+  outcome?: RemoteDelegationOutcome;
+  summary?: string;
+  error?: string;
+  at: number;
+  after?: string | null;
+}
+
+// MARK: macOS File Access Permission Cards (`file_access`)
+
+export const FILE_ACCESS_TOOL: string = 'request_file_access';
+
+export type FileAccessSource = 'tool' | 'fallback';
+export type FileAccessMode = 'read' | 'write';
+export type FileAccessOutcome = 'granted' | 'copied' | 'declined' | 'not_applicable';
+export type FileAccessCategory =
+  | 'other_app'
+  | 'desktop'
+  | 'documents'
+  | 'downloads'
+  | 'icloud'
+  | 'volumes'
+  | 'mail'
+  | 'messages'
+  | 'safari'
+  | 'protected';
+
+export interface FileAccessCopiedFile {
+  originalPath: string;
+  copiedPath: string;
+  name: string;
+}
+
+export interface ProtectedPathInfo {
+  path: string;
+  name: string;
+  category: FileAccessCategory;
+  appName: string | null;
+  crumbs: string[];
+  isDirectory: boolean;
+}
+
+export interface FileAccessEntry {
+  id: string;
+  source: FileAccessSource;
+  requestId: number;
+  paths: string[];
+  access: FileAccessMode;
+  reason: string;
+  hasDirectory: boolean;
+  outcome?: FileAccessOutcome;
+  copied?: FileAccessCopiedFile[];
+  reopened?: boolean;
+  dismissed?: boolean;
+  device?: FromDevice;
+  after?: string | null;
+}
+
+export function isFileAccessWaiting(entry: FileAccessEntry | undefined): boolean {
+  return entry !== undefined && entry.source === 'tool' && entry.outcome === undefined;
+}
+
+interface KnownAppContainerPattern {
+  pattern: RegExp;
+  name: string;
+}
+
+const KNOWN_APP_CONTAINERS: KnownAppContainerPattern[] = [
+  { pattern: /^com\.tencent\.xinWeChat$/i, name: 'WeChat' },
+  { pattern: /xinWeChat/i, name: 'WeChat' },
+  { pattern: /^com\.tencent\.qq$/i, name: 'QQ' },
+  { pattern: /\.tencent\.qq\b/i, name: 'QQ' },
+  { pattern: /^com\.tencent\.WeWorkMac$/i, name: 'WeCom' },
+  { pattern: /WeWorkMac/i, name: 'WeCom' },
+  { pattern: /^com\.alibaba\.DingTalkMac$/i, name: 'DingTalk' },
+  { pattern: /DingTalk/i, name: 'DingTalk' },
+  { pattern: /^(?:com\.electron\.lark|com\.bytedance\.feishu)$/i, name: 'Feishu' },
+  { pattern: /^ru\.keepcoder\.Telegram$/i, name: 'Telegram' },
+  { pattern: /Telegram/i, name: 'Telegram' },
+  { pattern: /WhatsApp/i, name: 'WhatsApp' },
+  { pattern: /^com\.tinyspeck\.slackmacgap$/i, name: 'Slack' },
+  { pattern: /^com\.apple\.Notes$/i, name: 'Notes' },
+  { pattern: /^com\.apple\.mail$/i, name: 'Mail' },
+  { pattern: /^com\.apple\.MobileSMS$/i, name: 'Messages' },
+  { pattern: /^com\.apple\.Safari$/i, name: 'Safari' },
+  { pattern: /^com\.apple\.Photos$/i, name: 'Photos' },
+  { pattern: /^com\.apple\.Preview$/i, name: 'Preview' },
+  { pattern: /^com\.microsoft\.Word$/i, name: 'Microsoft Word' },
+  { pattern: /^com\.microsoft\.Excel$/i, name: 'Microsoft Excel' },
+  { pattern: /^com\.microsoft\.Powerpoint$/i, name: 'Microsoft PowerPoint' },
+  { pattern: /^com\.microsoft\.Outlook$/i, name: 'Microsoft Outlook' },
+];
+
+const SELF_BUNDLE_RE: RegExp = /(?:^|\.)sh\.kettu\./i;
+const CONTAINER_SCAFFOLD: Set<string> = new Set([
+  'Data',
+  'Library',
+  'Application Support',
+  'Caches',
+  'Documents',
+  'xwechat_files',
+]);
+const OPAQUE_SEGMENT_RE: RegExp = /^(?:[0-9a-f]{16,}|[0-9a-f-]{24,}|wxid_[a-z0-9_-]+|v\d+_[a-z0-9]+)$/i;
+
+function normalizeFileSlashes(input: string): string {
+  const collapsed = input.replace(/\/+/g, '/');
+  return collapsed.length > 1 ? collapsed.replace(/\/+$/, '') : collapsed;
+}
+
+export function inferFileAccessHomeDir(paths: ReadonlyArray<string>): string {
+  for (let i = 0; i < paths.length; i++) {
+    const match = /^(\/Users\/[^/]+)(?:\/|$)/.exec(paths[i]);
+    if (match !== null && match[1].length > 0) return match[1];
+  }
+  return '/Users/user';
+}
+
+export function expandFileAccessHomePath(rawPath: string, homeDir: string): string {
+  const trimmed = rawPath.trim();
+  if (trimmed.length === 0) return '';
+  const home = normalizeFileSlashes(homeDir);
+  if (trimmed === '~') return home;
+  if (trimmed.startsWith('~/')) return normalizeFileSlashes(`${home}/${trimmed.slice(2)}`);
+  return normalizeFileSlashes(trimmed);
+}
+
+export function normalizeFileAccessPath(rawPath: string, homeDir: string): string {
+  const expanded = expandFileAccessHomePath(rawPath, homeDir);
+  if (expanded.length === 0) return '';
+  const absolute = expanded.startsWith('/');
+  const rawParts = expanded.split('/');
+  const stack: string[] = [];
+  for (let i = 0; i < rawParts.length; i++) {
+    const seg = rawParts[i];
+    if (seg.length === 0 || seg === '.') continue;
+    if (seg === '..') {
+      if (stack.length > 0) stack.pop();
+    } else {
+      stack.push(seg);
+    }
+  }
+  const joined = `${absolute ? '/' : ''}${stack.join('/')}`;
+  return joined.length > 0 ? joined : (absolute ? '/' : '');
+}
+
+function appNameForContainer(id: string): string | null {
+  for (let i = 0; i < KNOWN_APP_CONTAINERS.length; i++) {
+    if (KNOWN_APP_CONTAINERS[i].pattern.test(id)) return KNOWN_APP_CONTAINERS[i].name;
+  }
+  return null;
+}
+
+interface SplitPathParts {
+  parent: string[];
+  name: string;
+}
+
+function splitFileAccessParts(normalized: string): SplitPathParts {
+  const raw = normalized.split('/');
+  const parts: string[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i].length > 0) parts.push(raw[i]);
+  }
+  const name = parts.length > 0 ? parts[parts.length - 1] : normalized;
+  return { parent: parts.slice(0, Math.max(0, parts.length - 1)), name };
+}
+
+function readableFileAccessCrumbs(segments: ReadonlyArray<string>, filterContainer: boolean = false): string[] {
+  const filtered: string[] = [];
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    if (filterContainer) {
+      if (CONTAINER_SCAFFOLD.has(seg)) continue;
+      if (i < segments.length - 1 && OPAQUE_SEGMENT_RE.test(seg)) continue;
+    }
+    filtered.push(seg);
+  }
+  const usable = filtered.length > 0 ? filtered : segments.slice(Math.max(0, segments.length - 3));
+  return usable.slice(Math.max(0, usable.length - 3));
+}
+
+function relativeUnderPrefix(normalized: string, prefix: string): string[] | null {
+  if (normalized === prefix) return [];
+  if (normalized.startsWith(`${prefix}/`)) {
+    const raw = normalized.slice(prefix.length + 1).split('/');
+    const out: string[] = [];
+    for (let i = 0; i < raw.length; i++) {
+      if (raw[i].length > 0) out.push(raw[i]);
+    }
+    return out;
+  }
+  return null;
+}
+
+export function classifyProtectedPath(
+  rawPath: string,
+  homeDir: string,
+  isDirectoryHint?: boolean,
+): ProtectedPathInfo | null {
+  const trimmed = rawPath.trim();
+  if (trimmed.length === 0) return null;
+  const isDirectory = isDirectoryHint !== undefined ? isDirectoryHint : (trimmed.length > 1 && trimmed.endsWith('/'));
+  const normalized = normalizeFileAccessPath(trimmed, homeDir);
+  const home = normalizeFileAccessPath(homeDir, homeDir);
+  if (normalized.length === 0 || home.length === 0) return null;
+
+  const split = splitFileAccessParts(normalized);
+  const name = split.name;
+
+  const containers = relativeUnderPrefix(normalized, `${home}/Library/Containers`);
+  if (containers !== null && containers.length >= 1) {
+    const bundleId = containers[0];
+    if (SELF_BUNDLE_RE.test(bundleId)) return null;
+    const appName = appNameForContainer(bundleId);
+    const rest = containers.slice(1);
+    const parentSegs = isDirectory ? rest : rest.slice(0, Math.max(0, rest.length - 1));
+    return {
+      path: normalized,
+      name: rest.length > 0 ? name : bundleId,
+      category: 'other_app',
+      appName,
+      crumbs: readableFileAccessCrumbs(parentSegs, true),
+      isDirectory: isDirectory || rest.length === 0,
+    };
+  }
+
+  const groupContainers = relativeUnderPrefix(normalized, `${home}/Library/Group Containers`);
+  if (groupContainers !== null && groupContainers.length >= 1) {
+    const groupId = groupContainers[0];
+    if (SELF_BUNDLE_RE.test(groupId)) return null;
+    const appName = appNameForContainer(groupId);
+    const rest = groupContainers.slice(1);
+    const parentSegs = isDirectory ? rest : rest.slice(0, Math.max(0, rest.length - 1));
+    return {
+      path: normalized,
+      name: rest.length > 0 ? name : groupId,
+      category: 'other_app',
+      appName,
+      crumbs: readableFileAccessCrumbs(parentSegs, true),
+      isDirectory: isDirectory || rest.length === 0,
+    };
+  }
+
+  const mail = relativeUnderPrefix(normalized, `${home}/Library/Mail`);
+  if (mail !== null) {
+    return {
+      path: normalized,
+      name: mail.length > 0 ? name : 'Mail',
+      category: 'mail',
+      appName: null,
+      crumbs: readableFileAccessCrumbs(isDirectory ? mail : mail.slice(0, Math.max(0, mail.length - 1))),
+      isDirectory: isDirectory || mail.length === 0,
+    };
+  }
+  const messages = relativeUnderPrefix(normalized, `${home}/Library/Messages`);
+  if (messages !== null) {
+    return {
+      path: normalized,
+      name: messages.length > 0 ? name : 'Messages',
+      category: 'messages',
+      appName: null,
+      crumbs: readableFileAccessCrumbs(isDirectory ? messages : messages.slice(0, Math.max(0, messages.length - 1))),
+      isDirectory: isDirectory || messages.length === 0,
+    };
+  }
+  const safari = relativeUnderPrefix(normalized, `${home}/Library/Safari`);
+  if (safari !== null) {
+    return {
+      path: normalized,
+      name: safari.length > 0 ? name : 'Safari',
+      category: 'safari',
+      appName: null,
+      crumbs: readableFileAccessCrumbs(isDirectory ? safari : safari.slice(0, Math.max(0, safari.length - 1))),
+      isDirectory: isDirectory || safari.length === 0,
+    };
+  }
+
+  const protectedLibraryRoots: string[] = [
+    `${home}/Library/Calendars`,
+    `${home}/Library/Contacts`,
+    `${home}/Library/Cookies`,
+    `${home}/Library/HomeKit`,
+    `${home}/Library/Suggestions`,
+    `${home}/Library/Application Support/AddressBook`,
+    `${home}/Library/Application Support/CallHistoryDB`,
+    `${home}/Library/Application Support/com.apple.TCC`,
+    '/Library/Application Support/com.apple.TCC',
+  ];
+  for (let i = 0; i < protectedLibraryRoots.length; i++) {
+    const rel = relativeUnderPrefix(normalized, protectedLibraryRoots[i]);
+    if (rel !== null) {
+      return {
+        path: normalized,
+        name,
+        category: 'protected',
+        appName: null,
+        crumbs: readableFileAccessCrumbs(isDirectory ? rel : rel.slice(0, Math.max(0, rel.length - 1))),
+        isDirectory: isDirectory || rel.length === 0,
+      };
+    }
+  }
+
+  const desktop = relativeUnderPrefix(normalized, `${home}/Desktop`);
+  if (desktop !== null) {
+    return {
+      path: normalized,
+      name: desktop.length > 0 ? name : 'Desktop',
+      category: 'desktop',
+      appName: null,
+      crumbs: readableFileAccessCrumbs(isDirectory ? desktop : desktop.slice(0, Math.max(0, desktop.length - 1))),
+      isDirectory: isDirectory || desktop.length === 0,
+    };
+  }
+  const documents = relativeUnderPrefix(normalized, `${home}/Documents`);
+  if (documents !== null) {
+    return {
+      path: normalized,
+      name: documents.length > 0 ? name : 'Documents',
+      category: 'documents',
+      appName: null,
+      crumbs: readableFileAccessCrumbs(isDirectory ? documents : documents.slice(0, Math.max(0, documents.length - 1))),
+      isDirectory: isDirectory || documents.length === 0,
+    };
+  }
+  const downloads = relativeUnderPrefix(normalized, `${home}/Downloads`);
+  if (downloads !== null) {
+    return {
+      path: normalized,
+      name: downloads.length > 0 ? name : 'Downloads',
+      category: 'downloads',
+      appName: null,
+      crumbs: readableFileAccessCrumbs(isDirectory ? downloads : downloads.slice(0, Math.max(0, downloads.length - 1))),
+      isDirectory: isDirectory || downloads.length === 0,
+    };
+  }
+
+  const icloud = relativeUnderPrefix(normalized, `${home}/Library/Mobile Documents`);
+  if (icloud !== null) {
+    const cleaned = icloud.length > 0 && icloud[0] === 'com~apple~CloudDocs' ? icloud.slice(1) : icloud;
+    return {
+      path: normalized,
+      name: cleaned.length > 0 ? name : 'iCloud Drive',
+      category: 'icloud',
+      appName: null,
+      crumbs: readableFileAccessCrumbs(isDirectory ? cleaned : cleaned.slice(0, Math.max(0, cleaned.length - 1))),
+      isDirectory: isDirectory || cleaned.length === 0,
+    };
+  }
+
+  const volumes = relativeUnderPrefix(normalized, '/Volumes');
+  if (volumes !== null && volumes.length >= 1) {
+    const rest = volumes.slice(1);
+    const volumeName = volumes[0];
+    const parentSegs: string[] = [];
+    if (rest.length > 0) {
+      parentSegs.push(volumeName);
+      const tail = isDirectory ? rest : rest.slice(0, Math.max(0, rest.length - 1));
+      for (let i = 0; i < tail.length; i++) parentSegs.push(tail[i]);
+    }
+    return {
+      path: normalized,
+      name: rest.length > 0 ? name : volumeName,
+      category: 'volumes',
+      appName: null,
+      crumbs: readableFileAccessCrumbs(parentSegs),
+      isDirectory: isDirectory || rest.length === 0,
+    };
+  }
+
+  return null;
+}
+
+export function describeFileAccessPath(
+  rawPath: string,
+  homeDir: string,
+  isDirectoryHint?: boolean,
+): ProtectedPathInfo {
+  const classified = classifyProtectedPath(rawPath, homeDir, isDirectoryHint);
+  if (classified !== null) return classified;
+  const trimmed = rawPath.trim();
+  const isDirectory = isDirectoryHint !== undefined ? isDirectoryHint : (trimmed.length > 1 && trimmed.endsWith('/'));
+  const normalized = normalizeFileAccessPath(trimmed, homeDir) || trimmed;
+  const split = splitFileAccessParts(normalized);
+  return {
+    path: normalized,
+    name: split.name,
+    category: 'protected',
+    appName: null,
+    crumbs: readableFileAccessCrumbs(split.parent),
+    isDirectory,
+  };
+}
+
+// MARK: Kettu Resume / Retry / File-Access Dividers & Inline Events (FromKettuEvent)
 
 export type FromKettuEventKind =
   | 'resumed'
@@ -966,11 +1498,27 @@ export type FromKettuEventKind =
   | 'work_asks'
   | 'decision_answer'
   | 'decision_undo'
+  | 'inbox_answer'
   | 'other';
+
+export type FromWorkAskKind = 'permission' | 'question' | 'plan' | 'elicitation';
+export type InterruptedResumeWaiting = 'background' | 'user';
 
 export interface FromKettuEvent {
   kind: FromKettuEventKind;
   reason?: string;
+  waiting?: InterruptedResumeWaiting;
+  version?: string;
+  label?: string;
+  ask?: FromWorkAskKind;
+  decisionId?: string;
+  answer?: DecisionAnswerKind;
+  optionId?: string;
+  optionLabel?: string;
+  note?: string;
+  title?: string;
+  inboxId?: string;
+  inboxKind?: string;
   hostName?: string;
   carriedText?: string;
   rawEvent: string;
@@ -978,8 +1526,23 @@ export interface FromKettuEvent {
 
 export function isKettuDividerEvent(event: FromKettuEvent | undefined): boolean {
   if (event === undefined) return false;
-  return event.kind === 'resumed' || event.kind === 'retried' ||
-    event.kind === 'file_access_reopened' || event.kind === 'file_access_allowed';
+  if (event.kind === 'retried' || event.kind === 'file_access_reopened' || event.kind === 'file_access_allowed') {
+    return true;
+  }
+  if (event.kind === 'resumed') {
+    if (event.reason === 'cut' || event.reason === 'background' || event.reason === 'released') {
+      return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+export function isKettuInlineEvent(event: FromKettuEvent | undefined): boolean {
+  if (event === undefined || isKettuDividerEvent(event)) return false;
+  return event.kind === 'work_asks' || event.kind === 'resumed' ||
+    event.kind === 'decision_answer' || event.kind === 'decision_undo' ||
+    event.kind === 'inbox_answer';
 }
 
 // MARK: Swarm Receipt & Live Summary Models (for Session thread & Integration hook)
@@ -991,6 +1554,7 @@ export interface SwarmMemberLite {
   role: string;
   model?: string;
   state: SwarmMemberStateLite;
+  quotaPaused?: boolean;
   sessionId?: string;
   quotaReason?: string;
 }
@@ -999,7 +1563,7 @@ export interface SwarmSnapshotLite {
   id: string;
   title: string;
   goal?: string;
-  status: 'active' | 'done' | 'stopped';
+  status: 'active' | 'idle' | 'done' | 'stopped';
   members: SwarmMemberLite[];
   doneCount: number;
   totalCount: number;
@@ -1012,7 +1576,7 @@ export interface SwarmReceiptEntry {
   swarmId: string;
   title: string;
   goal?: string;
-  status: 'active' | 'done' | 'stopped';
+  status: 'active' | 'idle' | 'done' | 'stopped';
   members: SwarmMemberLite[];
   doneCount: number;
   memberCount: number;
@@ -1135,6 +1699,9 @@ export function registerDecisionEntry(entryId: string, decision: DecisionEntry):
 }
 
 export function decisionByEntryId(entryId: string, kind: string, text?: string): DecisionEntry | undefined {
+  if (kind === 'decision') {
+    return decisionRegistry.get(entryId);
+  }
   if (kind !== 'unsupported') return undefined;
   if (text === undefined || !text.startsWith(KETTU_DECISION_MARKER)) return undefined;
   return decisionRegistry.get(entryId);
@@ -1145,6 +1712,9 @@ export function registerSwarmReceiptEntry(entryId: string, receipt: SwarmReceipt
 }
 
 export function swarmReceiptByEntryId(entryId: string, kind: string, text?: string): SwarmReceiptEntry | undefined {
+  if (kind === 'swarm_receipt') {
+    return swarmReceiptRegistry.get(entryId);
+  }
   if (kind !== 'unsupported') return undefined;
   if (text === undefined || !text.startsWith(KETTU_SWARM_RECEIPT_MARKER)) return undefined;
   return swarmReceiptRegistry.get(entryId);
