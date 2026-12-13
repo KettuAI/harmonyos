@@ -240,6 +240,9 @@ export struct HomeSessionsTab {
   @Prop topSpace: number = 0;
   @Prop bottomSpace: number = 96;
   @Prop scopeHostId: string = '';
+  @Prop hideGreeting: boolean = false;
+  @Prop sidebarSectionIndex: number = -1;
+  onSelectSidebarSection: (index: number) => void = () => {};
   onSelectSession: (sessionId: string) => void = () => {};
   onOpenTask: (hostId: string, taskId: string) => void = () => {};
   onOpenProject: (hostId: string, projectPath: string | null) => void = () => {};
@@ -1895,29 +1898,72 @@ export struct HomeSessionsTab {
     .height('100%');
   }
 
+  @Builder
+  private SidebarSectionRow(index: number, icon: string, label: string) {
+    Row({ space: 10 }) {
+      KettuIcon({
+        icon,
+        iconSize: 17,
+        tint: this.sidebarSectionIndex === index ? this.palette.ink : this.palette.iconInk,
+      });
+      Text(label)
+        .fontSize(scaledFont(15, this.store.textSizeIndex))
+        .fontWeight(this.sidebarSectionIndex === index ? 600 : FontWeight.Normal)
+        .fontColor(this.palette.ink)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1);
+    }
+    .width('100%')
+    .height(36)
+    .padding({ left: 10, right: 10 })
+    .borderRadius(10)
+    .backgroundColor(this.sidebarSectionIndex === index ? this.palette.selected : Color.Transparent)
+    .onClick((): void => this.onSelectSidebarSection(index));
+  }
+
   build() {
     Stack({ alignContent: Alignment.Center }) {
       List({ space: this.isTreeMode() ? 0 : 8, scroller: this.scroller }) {
-        // Greeting and live status summary
-        ListItem() {
-          Column({ space: 5 }) {
-            Text(this.greetingHeadline())
-              .fontSize(scaledFont(26, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.ink)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis });
-            if (this.greetingStatusLine().length > 0) {
-              Text(this.greetingStatusLine())
-                .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-                .fontColor(this.palette.ink3)
-                .maxLines(2)
-                .textOverflow({ overflow: TextOverflow.Ellipsis });
+        if (this.sidebarSectionIndex >= 0) {
+          ListItem() {
+            Column({ space: 2 }) {
+              this.SidebarSectionRow(0, 'sessions', this.strings.tabSessions);
+              this.SidebarSectionRow(1, 'artifacts', this.strings.tabArtifacts);
+              this.SidebarSectionRow(2, 'routines', this.strings.tabRoutines);
+              this.SidebarSectionRow(3, 'usage', this.strings.tabUsage);
             }
+            .width('100%')
+            .padding({ left: 10, right: 10, top: this.topSpace + 6, bottom: 4 });
           }
-          .width('100%')
-          .alignItems(HorizontalAlign.Start)
-          .padding({ left: 18, right: 18, top: this.topSpace + 8, bottom: this.isTreeMode() ? 10 : 4 });
+        } else if (!this.hideGreeting) {
+          // Greeting and live status summary
+          ListItem() {
+            Column({ space: 5 }) {
+              Text(this.greetingHeadline())
+                .fontSize(scaledFont(26, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Bold)
+                .fontColor(this.palette.ink)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis });
+              if (this.greetingStatusLine().length > 0) {
+                Text(this.greetingStatusLine())
+                  .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                  .fontColor(this.palette.ink3)
+                  .maxLines(2)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis });
+              }
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Start)
+            .padding({ left: 18, right: 18, top: this.topSpace + 8, bottom: this.isTreeMode() ? 10 : 4 });
+          }
+        } else {
+          ListItem() {
+            Column()
+              .width('100%')
+              .height(this.topSpace + 4);
+          }
         }
 
         // Single-host offline banner

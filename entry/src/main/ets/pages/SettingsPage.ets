@@ -321,6 +321,7 @@ export struct SettingsPage {
   onOpenWorkflows?: () => void;
   onOpenMarketplace?: (space: MarketplaceSpace, category: MarketplaceCategory) => void;
   @Link subPage: YouSubPage;
+  @Prop splitRole: 'full' | 'sidebar' | 'detail' = 'full';
   @State editingDeviceName: boolean = false;
   @State deviceNameDraft: string = '';
   @State showingLicenses: boolean = false;
@@ -395,47 +396,58 @@ export struct SettingsPage {
     return this.strings.youTitle === '你';
   }
 
+  private effectiveSubPage(): YouSubPage {
+    if (this.splitRole === 'sidebar') {
+      return 'none';
+    }
+    if (this.splitRole === 'detail' && this.subPage === 'none') {
+      return 'account';
+    }
+    return this.subPage;
+  }
+
   private title(): string {
-    if (this.subPage === 'account') {
+    const active = this.effectiveSubPage();
+    if (active === 'account') {
       return this.strings.accountTitle;
     }
-    if (this.subPage === 'appearance') {
+    if (active === 'appearance') {
       return this.strings.settingsAppearance;
     }
-    if (this.subPage === 'language') {
+    if (active === 'language') {
       return this.strings.settingsLanguage;
     }
-    if (this.subPage === 'about') {
+    if (active === 'about') {
       return this.strings.aboutTitle;
     }
-    if (this.subPage === 'storage') {
+    if (active === 'storage') {
       return this.strings.youStorage;
     }
-    if (this.subPage === 'help') {
+    if (active === 'help') {
       return this.strings.helpTitle;
     }
-    if (this.subPage === 'connection') {
+    if (active === 'connection') {
       return this.strings.youConnection;
     }
-    if (this.subPage === 'security') {
+    if (active === 'security') {
       return this.strings.youSecurity;
     }
-    if (this.subPage === 'input') {
+    if (active === 'input') {
       return this.strings.youInput;
     }
-    if (this.subPage === 'whatsNew') {
+    if (active === 'whatsNew') {
       return this.strings.youWhatsNew;
     }
-    if (this.subPage === 'notifications') {
+    if (active === 'notifications') {
       return providersThemesStrings(this.strings.language).youNotificationsTitle;
     }
-    if (this.subPage === 'themeLibrary') {
+    if (active === 'themeLibrary') {
       return providersThemesStrings(this.strings.language).themeLibraryTitle;
     }
-    if (this.subPage === 'appIcon') {
+    if (active === 'appIcon') {
       return providersThemesStrings(this.strings.language).appIconTitle;
     }
-    if (this.subPage === 'report') {
+    if (active === 'report') {
       return providersThemesStrings(this.strings.language).reportProblemRow;
     }
     return this.strings.youTitle;
@@ -550,12 +562,20 @@ export struct SettingsPage {
 
   // Back from a sub page first, then out of the screen. Index does the same for the system back.
   private handleBack(): void {
+    if (this.splitRole === 'sidebar') {
+      this.onBack();
+      return;
+    }
     if (this.notifHostId.length > 0) {
       this.notifHostId = '';
       return;
     }
     if (this.subPage === 'themeLibrary' || this.subPage === 'appIcon') {
       this.subPage = 'appearance';
+      return;
+    }
+    if (this.splitRole === 'detail') {
+      this.onBack();
       return;
     }
     if (this.subPage !== 'none') {
@@ -565,8 +585,15 @@ export struct SettingsPage {
     }
   }
 
+  private showDetailBackButton(): boolean {
+    if (this.splitRole !== 'detail') {
+      return true;
+    }
+    return this.notifHostId.length > 0 || this.subPage === 'themeLibrary' || this.subPage === 'appIcon';
+  }
+
   build() {
-    if (this.subPage === 'themeLibrary') {
+    if (this.splitRole !== 'sidebar' && this.effectiveSubPage() === 'themeLibrary') {
       ThemeLibraryPage({
         store: this.store,
         palette: this.livePalette(),
@@ -581,7 +608,7 @@ export struct SettingsPage {
           this.installedThemes = themeStore.installed.slice();
         },
       });
-    } else if (this.subPage === 'report') {
+    } else if (this.splitRole !== 'sidebar' && this.effectiveSubPage() === 'report') {
       HostReportPage({
         store: this.store,
         hostId: '',
@@ -590,7 +617,7 @@ export struct SettingsPage {
         strings: this.strings,
         onBack: (): void => { this.subPage = 'none'; },
       });
-    } else if (this.subPage === 'notifications' && this.notifHostId.length > 0) {
+    } else if (this.splitRole !== 'sidebar' && this.effectiveSubPage() === 'notifications' && this.notifHostId.length > 0) {
       HostNotificationsSettingsPage({
         store: this.store,
         hostId: this.notifHostId,
@@ -603,11 +630,17 @@ export struct SettingsPage {
     Stack() {
       Column() {
         PageTitleBar({
-          title: this.title(), backLabel: this.strings.back,
-          palette: this.surfacePalette(), isDark: this.isDark, textStep: this.store.textSizeIndex,
+          title: this.title(),
+          backLabel: this.splitRole === 'sidebar'
+            ? (this.isZh() ? '首页' : 'Home')
+            : this.strings.back,
+          palette: this.surfacePalette(),
+          isDark: this.isDark,
+          textStep: this.store.textSizeIndex,
+          showBackButton: this.showDetailBackButton(),
           onBack: () => this.handleBack(),
         });
-        if (this.subPage === 'account') {
+        if (this.effectiveSubPage() === 'account') {
           AccountPage({
             store: this.store,
             palette: resolveProtectedPalette(this.isDark),
@@ -619,7 +652,7 @@ export struct SettingsPage {
               }
             },
           });
-        } else if (this.subPage === 'connection') {
+        } else if (this.effectiveSubPage() === 'connection') {
           // The connection page pulls to refresh, which runs a full speed test.
           Refresh({ refreshing: $$this.refreshingConnection }) {
             Scroll() {
@@ -645,25 +678,25 @@ export struct SettingsPage {
         } else {
           Scroll() {
             Column({ space: 20 }) {
-              if (this.subPage === 'appearance') {
+              if (this.effectiveSubPage() === 'appearance') {
                 this.AppearanceContent();
-              } else if (this.subPage === 'language') {
+              } else if (this.effectiveSubPage() === 'language') {
                 this.LanguageContent();
-              } else if (this.subPage === 'about') {
+              } else if (this.effectiveSubPage() === 'about') {
                 this.AboutContent();
-              } else if (this.subPage === 'storage') {
+              } else if (this.effectiveSubPage() === 'storage') {
                 this.StorageContent();
-              } else if (this.subPage === 'help') {
+              } else if (this.effectiveSubPage() === 'help') {
                 this.HelpContent();
-              } else if (this.subPage === 'security') {
+              } else if (this.effectiveSubPage() === 'security') {
                 this.SecurityContent();
-              } else if (this.subPage === 'input') {
+              } else if (this.effectiveSubPage() === 'input') {
                 this.InputContent();
-              } else if (this.subPage === 'whatsNew') {
+              } else if (this.effectiveSubPage() === 'whatsNew') {
                 this.WhatsNewContent();
-              } else if (this.subPage === 'notifications') {
+              } else if (this.effectiveSubPage() === 'notifications') {
                 this.NotificationsContent();
-              } else if (this.subPage === 'appIcon') {
+              } else if (this.effectiveSubPage() === 'appIcon') {
                 this.AppIconCatalogContent();
               } else {
                 this.YouContent();
