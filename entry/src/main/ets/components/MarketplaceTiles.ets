@@ -38,6 +38,7 @@ export struct MarketItemTile {
     if (this.kind === 'plugin') return this.palette.violetTint;
     if (this.kind === 'skill') return this.palette.controlTint;
     if (this.kind === 'mcp') return this.palette.infoTint;
+    if (this.kind === 'theme') return this.palette.attTint;
     return this.palette.successTint;
   }
 
@@ -46,6 +47,7 @@ export struct MarketItemTile {
     if (this.kind === 'plugin') return this.palette.violet;
     if (this.kind === 'skill') return this.palette.control;
     if (this.kind === 'mcp') return this.palette.ink2;
+    if (this.kind === 'theme') return this.palette.att;
     return this.palette.success;
   }
 

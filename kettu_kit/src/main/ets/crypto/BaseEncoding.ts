@@ -1,5 +1,6 @@
 // Pure ArkTS-compatible binary and text encoding helpers with zero Node/DOM globals.
 
+const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const BASE64URL_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 const BASE32_ALPHABET = 'abcdefghijklmnopqrstuvwxyz234567';
 const HEX_ALPHABET = '0123456789abcdef';
@@ -265,6 +266,98 @@ function hexDigit(code: number): number {
     return code - 55;
   }
   return -1;
+}
+
+function base64Value(code: number): number {
+  if (code >= 65 && code <= 90) {
+    return code - 65;
+  }
+  if (code >= 97 && code <= 122) {
+    return code - 71;
+  }
+  if (code >= 48 && code <= 57) {
+    return code + 4;
+  }
+  if (code === 43 || code === 45) {
+    return 62;
+  }
+  if (code === 47 || code === 95) {
+    return 63;
+  }
+  return -1;
+}
+
+/** Standard RFC 4648 base64 encoder with `=` padding (no Node/DOM globals). */
+export function encodeBase64(bytes: Uint8Array): string {
+  let out = '';
+  let i = 0;
+  while (i + 2 < bytes.length) {
+    const n = (bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2];
+    out +=
+      BASE64_ALPHABET[(n >>> 18) & 63] +
+      BASE64_ALPHABET[(n >>> 12) & 63] +
+      BASE64_ALPHABET[(n >>> 6) & 63] +
+      BASE64_ALPHABET[n & 63];
+    i += 3;
+  }
+  const rem = bytes.length - i;
+  if (rem === 1) {
+    const n = bytes[i] << 16;
+    out += BASE64_ALPHABET[(n >>> 18) & 63] + BASE64_ALPHABET[(n >>> 12) & 63] + '==';
+  } else if (rem === 2) {
+    const n = (bytes[i] << 16) | (bytes[i + 1] << 8);
+    out +=
+      BASE64_ALPHABET[(n >>> 18) & 63] +
+      BASE64_ALPHABET[(n >>> 12) & 63] +
+      BASE64_ALPHABET[(n >>> 6) & 63] +
+      '=';
+  }
+  return out;
+}
+
+/** Standard RFC 4648 base64 decoder (ignores ASCII whitespace, accepts optional padding). */
+export function decodeBase64(raw: string): Uint8Array | null {
+  let clean = '';
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw.charCodeAt(i);
+    if (c === 32 || c === 9 || c === 10 || c === 13) continue;
+    clean += raw.charAt(i);
+  }
+  let end = clean.length;
+  while (end > 0 && clean.charCodeAt(end - 1) === 61) {
+    end -= 1;
+  }
+  if (end % 4 === 1) {
+    return null;
+  }
+  const outLength = Math.floor((end * 3) / 4);
+  const out = new Uint8Array(outLength);
+  let outIndex = 0;
+  let i = 0;
+  while (i < end) {
+    const c0 = base64Value(clean.charCodeAt(i));
+    const c1 = i + 1 < end ? base64Value(clean.charCodeAt(i + 1)) : -1;
+    if (c0 < 0 || c1 < 0) {
+      return null;
+    }
+    const hasC2 = i + 2 < end;
+    const hasC3 = i + 3 < end;
+    const c2 = hasC2 ? base64Value(clean.charCodeAt(i + 2)) : 0;
+    const c3 = hasC3 ? base64Value(clean.charCodeAt(i + 3)) : 0;
+    if (c2 < 0 || c3 < 0) {
+      return null;
+    }
+    const n = (c0 << 18) | (c1 << 12) | (c2 << 6) | c3;
+    out[outIndex++] = (n >>> 16) & 0xff;
+    if (hasC2 && outIndex < outLength) {
+      out[outIndex++] = (n >>> 8) & 0xff;
+    }
+    if (hasC3 && outIndex < outLength) {
+      out[outIndex++] = n & 0xff;
+    }
+    i += 4;
+  }
+  return out;
 }
 
 export function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
