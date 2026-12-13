@@ -7,6 +7,7 @@ import { LengthMetricsUnit } from '@kit.ArkUI';
 import { HOME_TREE_ROWS_SHOWN, homeNodeTitle, homeNodeUnseen } from '@kettu/kit';
 import type { HomeNode, HomeProjectRowModel, SessionSummary, TaskStepSummary } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import type { SwarmSidebarMember } from '../state/SwarmProtocol';
 import type { ThemePalette } from '../theme/Palette';
 import { projectStrings } from '../theme/ProjectStrings';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
@@ -15,6 +16,7 @@ import { agentMarkMedia } from './AgentMark';
 import { HostIcon } from './HostIcon';
 import { KettuIcon } from './KettuIcon';
 import { ProjectIconMark } from './ProjectIconMark';
+import { SwarmSidebarMemberRows } from './SwarmMarks';
 import { TaskRing } from './TaskRing';
 import { TurnDots } from './TurnDots';
 
@@ -523,6 +525,12 @@ export struct HomeTreeSessionRow {
     return s !== undefined && this.store.activeSessionId === s.id;
   }
 
+  private swarmMembers(): SwarmSidebarMember[] {
+    const s = this.node.session;
+    if (s === undefined || this.store.swarmRevision < 0) return [];
+    return this.store.swarmSidebarMembersFor(s.id);
+  }
+
   @Builder
   private SessionContextMenu() {
     Menu() {
@@ -553,7 +561,8 @@ export struct HomeTreeSessionRow {
   }
 
   build() {
-    Row({ space: 10 }) {
+    Column({ space: 0 }) {
+      Row({ space: 10 }) {
       // 左侧 20vp 图标槽居中放置 18vp 彩色 Agent 图标或 Workflow 进度环（无白圆壳）
       Stack({ alignContent: Alignment.Center }) {
         if (this.isTaskNode()) {
@@ -714,16 +723,38 @@ export struct HomeTreeSessionRow {
         .backgroundColor(this.palette.hover)
       },
     })
-    .onClick((): void => {
-      const task = this.node.task;
-      const session = this.node.session;
-      if (this.node.kind === 'task' && task !== undefined) {
-        this.onOpenTask(this.node.hostId, task.id);
-      } else if (session !== undefined) {
-        this.onOpenSession(session.id);
+      .onClick((): void => {
+        const task = this.node.task;
+        const session = this.node.session;
+        if (this.node.kind === 'task' && task !== undefined) {
+          this.onOpenTask(this.node.hostId, task.id);
+        } else if (session !== undefined) {
+          this.onOpenSession(session.id);
+        }
+      })
+      .bindContextMenu(this.SessionContextMenu, ResponseType.LongPress);
+
+      if (this.node.session !== undefined && this.swarmMembers().length > 0) {
+        SwarmSidebarMemberRows({
+          members: this.swarmMembers(),
+          indentLeft: 76,
+          palette: this.palette,
+          textSizeIndex: this.store.textSizeIndex,
+          isDark: this.isDark,
+          reduceMotion: !this.hostOnline || this.store.reduceMotion,
+          activeSessionId: this.store.activeSessionId ?? '',
+          onTapMember: (member: SwarmSidebarMember): void => {
+            if (member.sessionId !== null && member.sessionId.indexOf('/') > 0) {
+              this.onOpenSession(member.sessionId);
+            } else if (this.node.session !== undefined) {
+              this.store.setSwarmFocus(this.node.session.id, member.name);
+              this.onOpenSession(this.node.session.id);
+            }
+          },
+        });
       }
-    })
-    .bindContextMenu(this.SessionContextMenu, ResponseType.LongPress);
+    }
+    .width('100%');
   }
 }
 

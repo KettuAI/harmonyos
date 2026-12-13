@@ -34,6 +34,7 @@ import type {
   Routine,
   RoutineExample,
   SessionSummary,
+  SwarmPendingApproval,
   ThemeMode,
 } from '@kettu/kit';
 import { ACCOUNT_STATE_KEY } from '../state/AccountState';
@@ -62,6 +63,7 @@ import {
   DEMO_HERO_SESSION_ID,
   DEMO_MAC_HOST_ID,
   DEMO_PROJECT_HARMONY,
+  DEMO_SWARM_DONE_SESSION_ID,
 } from '../state/DemoHostResponder';
 import { AppStore, resolveLanguage } from '../state/AppStore';
 import type { HostEventUnsubscribe } from '../state/AppStore';
@@ -548,6 +550,25 @@ struct Index {
     }
     this.phoneWorkbenchTarget = target;
     this.phoneWorkbenchOpen = true;
+  }
+
+  private isSwarmPanelOpen(): boolean {
+    if (this.isSplitLayout()) {
+      return this.workbenchOpen && this.workbenchTarget?.kind === 'swarm';
+    }
+    return this.phoneWorkbenchOpen && this.phoneWorkbenchTarget?.kind === 'swarm';
+  }
+
+  private openSwarmWithApproval(approval: SwarmPendingApproval): void {
+    const activeId = this.store.activeSessionId ?? '';
+    const snap = this.store.swarmSnapshotFor(activeId);
+    this.store.requestOpenSwarmApproval({
+      swarmId: snap?.swarmId ?? this.store.swarmCoordinatorIdFor(activeId) ?? activeId,
+      sessionId: approval.sessionId,
+      entryId: approval.entryId,
+      memberName: approval.memberName,
+    });
+    this.openSessionWorkbenchTarget({ kind: 'swarm' });
   }
 
   private triggerSessionAction(action: WorkbenchSessionAction | 'focusComposer' | 'commands'): void {
@@ -1385,6 +1406,10 @@ struct Index {
       this.switchToTab(0);
       return;
     }
+    if (route === 'project') {
+      this.openProject(DEMO_MAC_HOST_ID, DEMO_PROJECT_HARMONY);
+      return;
+    }
     if (route === 'artifacts') {
       this.switchToTab(1);
       return;
@@ -1417,6 +1442,15 @@ struct Index {
     if (route === 'swarm') {
       this.openSessionInStack(DEMO_HERO_SESSION_ID);
       setTimeout((): void => this.openSessionWorkbenchTarget({ kind: 'swarm' }), 260);
+      return;
+    }
+    if (route === 'swarm_done') {
+      this.openSessionInStack(DEMO_SWARM_DONE_SESSION_ID);
+      setTimeout((): void => this.openSessionWorkbenchTarget({ kind: 'swarm' }), 260);
+      return;
+    }
+    if (route === 'swarm_done_closed') {
+      this.openSessionInStack(DEMO_SWARM_DONE_SESSION_ID);
       return;
     }
     if (route === 'files') {
@@ -2502,13 +2536,14 @@ struct Index {
         strings: this.strings(),
         showBackButton: true,
         showPanelButton: !this.showsSplitWorkbenchToggle(),
-        customSwarmDock: true,
+        swarmPanelOpen: this.isSwarmPanelOpen(),
         externalActionSignal: this.sessionActionSignal,
         isDark: this.isDark(),
         topInset: this.topInset,
         onBack: (): void => { this.popRoute(); },
         onOpenWorkbench: (panel?: SessionPanelKind): void => this.openSessionWorkbench(panel),
         onOpenSwarm: (): void => this.openSessionWorkbenchTarget({ kind: 'swarm' }),
+        onOpenSwarmApproval: (approval: SwarmPendingApproval): void => this.openSwarmWithApproval(approval),
         onOpenComputerPanel: (): void => this.openSessionWorkbenchTarget({ kind: 'computer' }),
         onOpenSession: (fullSessionId: string): void => this.openSessionInStack(fullSessionId),
         onOpenBot: (hId: string, bId: string): void => this.openBot(hId, bId),
@@ -3285,13 +3320,14 @@ struct Index {
         strings: this.strings(),
         showBackButton: false,
         showPanelButton: !this.showsSplitWorkbenchToggle(),
-        customSwarmDock: true,
+        swarmPanelOpen: this.isSwarmPanelOpen(),
         externalActionSignal: this.sessionActionSignal,
         isDark: this.isDark(),
         topInset: this.topInset,
         onBack: (): void => { this.popRoute(); },
         onOpenWorkbench: (panel?: SessionPanelKind): void => this.openSessionWorkbench(panel),
         onOpenSwarm: (): void => this.openSessionWorkbenchTarget({ kind: 'swarm' }),
+        onOpenSwarmApproval: (approval: SwarmPendingApproval): void => this.openSwarmWithApproval(approval),
         onOpenComputerPanel: (): void => this.openSessionWorkbenchTarget({ kind: 'computer' }),
         onOpenSession: (fullSessionId: string): void => this.openSessionInStack(fullSessionId),
         onOpenBot: (hId: string, bId: string): void => this.openBot(hId, bId),

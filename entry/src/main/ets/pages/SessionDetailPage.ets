@@ -17,7 +17,8 @@ import type {
   SessionConfig,
   SessionSummary,
   SessionViewer,
-  SwarmSnapshotLite,
+  SwarmActivityCounts,
+  SwarmPendingApproval,
   ThreadEntry,
 } from '@kettu/kit';
 import {
@@ -26,13 +27,13 @@ import {
   canonicalMediaFileKey,
   classifyLocalFileLink,
   computeEditFromFacts,
+  countSwarmActivity,
   decisionEntryOf,
   defaultBotChat,
   dockOpenRequests,
   editableEntryIds,
   extractMediaReferencesFromMarkdown,
   findInLoadedEntries,
-  findSwarmReceiptAnchor,
   isBooleanOption,
   isBotWorkHostRestrictedRequest,
   mediaBlobSourceKey,
@@ -41,8 +42,6 @@ import {
   needsRewindConfirmation,
   rawSessionIdOf,
   sessionContinuesAtOf,
-  sessionSwarmOf,
-  swarmReceiptOf,
   waitingOpenRequests,
 } from '@kettu/kit';
 import { common } from '@kit.AbilityKit';
@@ -58,6 +57,7 @@ import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { projectStrings } from '../theme/ProjectStrings';
 import { requestStrings } from '../theme/RequestStrings';
+import { workbenchSwarmCopy } from '../theme/WorkbenchSwarmStrings';
 import { scaledFont } from '../theme/Typography';
 import { botV2Strings } from '../theme/BotV2Strings';
 import type { NewBotPrefill } from '../theme/BotV2Strings';
@@ -95,7 +95,7 @@ import {
 } from '../components/SessionSheets';
 import { SideChatSheet } from '../components/SideChatSheet';
 import { SubagentBar } from '../components/SubagentViews';
-import { SwarmLiveDock } from '../components/SwarmLiveDock';
+import { SwarmThreadApprovalRows } from '../components/SwarmMarks';
 import { StoreThreadEntryView, ThreadEntryView } from '../components/ThreadEntryView';
 import { ThreadCarriedRefsView } from '../components/ThreadRichCards';
 import {
@@ -103,8 +103,6 @@ import {
   AwayBar,
   BotWorkHeaderPill,
   ComputerUseLiveBanner,
-  SwarmLiveDockSlot,
-  SwarmReceiptCard,
 } from '../components/ThreadParityCards';
 import { WorkLine } from '../components/WorkLine';
 import { AudioClipView, LocalFilePreviewSheet, MediaViewerSheet } from '../components/MediaViewerSheet';
@@ -146,10 +144,8 @@ export struct SessionDetailPage {
   @Prop botChatCeiling: BotGrantLevel | '' = '';
   @Prop modeFooterNote: string = '';
   @Prop modeFooterActionTitle: string = '';
-  /** Optional swarm state injected by Integration (falls back to sessionSwarmOf sidecar). */
-  @Prop swarmSummary: SwarmSnapshotLite | undefined = undefined;
-  /** Set true when Integration mounts the live SwarmLiveDock above the composer. */
-  @Prop customSwarmDock: boolean = false;
+  /** Whether the Swarm panel is currently visible for this session. */
+  @Prop swarmPanelOpen: boolean = false;
   /** Monotonic `<seq>:<action>` signal from Workbench / keyboard shortcuts. */
   @Prop @Watch('onExternalActionChanged') externalActionSignal: string = '';
   @State followReplies: boolean = true;
@@ -235,6 +231,7 @@ export struct SessionDetailPage {
   /** Integration hooks for H3 Workbench, Swarm panel, and Computer Use live panel. */
   onOpenWorkbench?: (panel?: SessionPanelKind) => void;
   onOpenSwarm?: () => void;
+  onOpenSwarmApproval?: (approval: SwarmPendingApproval) => void;
   onOpenComputerPanel?: () => void;
 
   private isBotWorkSession(): boolean {
@@ -265,6 +262,7 @@ export struct SessionDetailPage {
   aboutToAppear(): void {
     this.resetScroll();
     this.store.ensureSessionLimits?.(this.sessionId);
+    this.store.refreshSwarmMemberAsks(this.sessionId);
   }
 
   resetScroll(): void {
@@ -301,6 +299,10 @@ export struct SessionDetailPage {
     clearTimeout(this.findTimer);
     clearTimeout(this.mentionSearchTimer);
     this.store.ensureSessionLimits?.(this.sessionId);
+    if (this.store.hasSwarmFor(this.sessionId)) {
+      void this.store.ensureSwarmSnapshot(this.sessionId);
+      this.store.refreshSwarmMemberAsks(this.sessionId);
+    }
     this.syncPanelWatch();
     void this.refreshOutline();
     this.searchChanged();
@@ -761,29 +763,52 @@ export struct SessionDetailPage {
     }
   }
 
-  private effectiveSwarm(): SwarmSnapshotLite | undefined {
-    return this.swarmSummary ?? sessionSwarmOf(this.sessionId);
+  private hasSwarmSession(): boolean {
+    const rev = this.store.swarmRevision;
+    if (rev < 0) return false;
+    return this.store.hasSwarmFor(this.sessionId);
   }
 
-  private hasExplicitSwarmReceipt(): boolean {
-    const entries = this.store.activeThread.entries;
-    for (let i = 0; i < entries.length; i++) {
-      if (swarmReceiptOf(entries[i]) !== undefined) return true;
+  private swarmPendingApprovals(): SwarmPendingApproval[] {
+    const rev = this.store.swarmRevision;
+    if (rev < 0) return [];
+    const fallback = workbenchSwarmCopy(this.strings.language).swarmApprovalFallbackTitle;
+    return this.store.swarmApprovalsFor(this.sessionId, fallback);
+  }
+
+  private swarmActivityCounts(): SwarmActivityCounts {
+    const rev = this.store.swarmRevision;
+    if (rev < 0) return { workingCount: 0, needsYouCount: 0 };
+    return countSwarmActivity(
+      this.store.swarmSnapshotFor(this.sessionId),
+      this.swarmPendingApprovals(),
+      this.store.swarmBadgeFor(this.sessionId),
+    );
+  }
+
+  private swarmThreadMemberApprovals(): SwarmPendingApproval[] {
+    if (this.isSubAgentSession() || !this.hasSwarmSession() || this.swarmPanelOpen) return [];
+    const all = this.swarmPendingApprovals();
+    const out: SwarmPendingApproval[] = [];
+    for (let i = 0; i < all.length; i++) {
+      if (all[i].sessionId !== this.sessionId) out.push(all[i]);
     }
-    return false;
+    return out;
   }
 
-  private syntheticSwarmAnchorId(): string {
-    if (this.effectiveSwarm() === undefined || this.hasExplicitSwarmReceipt()) return '';
-    return findSwarmReceiptAnchor(this.store.activeThread.entries) ?? '';
-  }
-
-  private rowContainsEntryId(row: ConversationRow, targetId: string): boolean {
-    if (targetId.length === 0) return false;
-    for (let i = 0; i < row.entries.length; i++) {
-      if (row.entries[i].id === targetId) return true;
+  private openSwarmApproval(approval: SwarmPendingApproval): void {
+    if (this.onOpenSwarmApproval !== undefined) {
+      this.onOpenSwarmApproval(approval);
+      return;
     }
-    return false;
+    const snap = this.store.swarmSnapshotFor(this.sessionId);
+    this.store.requestOpenSwarmApproval({
+      swarmId: snap?.swarmId ?? this.store.swarmCoordinatorIdFor(this.sessionId) ?? this.sessionId,
+      sessionId: approval.sessionId,
+      entryId: approval.entryId,
+      memberName: approval.memberName,
+    });
+    this.openSwarmPanel();
   }
 
   private supportsNativeBranches(): boolean {
@@ -1381,7 +1406,7 @@ export struct SessionDetailPage {
     if (kind === 'question') return entry.question !== undefined;
     if (kind === 'tool') return entry.workflowSuggestionId !== undefined;
     if (kind === 'unsupported') {
-      return decisionEntryOf(entry) !== undefined || swarmReceiptOf(entry) !== undefined;
+      return decisionEntryOf(entry) !== undefined;
     }
     return kind === 'permission' || kind === 'elicitation' || kind === 'device_access' ||
       kind === 'surface_access' || kind === 'host_request' || kind === 'control_ask' ||
@@ -1448,6 +1473,10 @@ export struct SessionDetailPage {
             findQuery: this.findQuery,
             findIndex: this.findIndex,
             findTotal: this.findMatches.length,
+            hasSwarm: this.hasSwarmSession(),
+            swarmWorkingCount: this.swarmActivityCounts().workingCount,
+            swarmNeedsYouCount: this.swarmActivityCounts().needsYouCount,
+            swarmPanelOpen: this.swarmPanelOpen,
             onBack: (): void => this.onBack(),
             onRetry: (): void => { void this.store.retrySession(this.sessionId); },
             onToggleSessionMenu: (): void => this.toggleBarMenu('session'),
@@ -1459,6 +1488,7 @@ export struct SessionDetailPage {
               }
             },
             onOpenLastPanel: (): void => this.openLastPanel(),
+            onOpenSwarm: (): void => this.openSwarmPanel(),
             onToggleViewersMenu: (): void => this.toggleBarMenu('viewers'),
             onRenameChange: (val: string): void => { this.renameDraft = val; },
             onFinishRename: (): void => this.finishRename(),
@@ -1590,12 +1620,10 @@ export struct SessionDetailPage {
                     onOpenArtifact: (art: ArtifactSummary): void => this.openArtifactViewer(art),
                     onOpenMedia: (item: MediaItem): void => this.openMediaItem(item),
                     onOpenMcpServer: this.onOpenMcpServer,
-                    swarmSummary: this.effectiveSwarm(),
                     onOpenDecisionCompare: (decEntry: DecisionEntry, selectedOptionId: string): void => {
                       this.compareDecision = decEntry;
                       this.compareInitialOptionId = selectedOptionId;
                     },
-                    onOpenSwarm: (): void => this.openSwarmPanel(),
                   });
                 } else {
                   ThreadEntryView({
@@ -1648,36 +1676,21 @@ export struct SessionDetailPage {
                     .alignItems(row.entries[0].kind === 'user' ? HorizontalAlign.End : HorizontalAlign.Start);
                   }
                 }
-                if (this.syntheticSwarmAnchorId().length > 0 &&
-                  this.rowContainsEntryId(row, this.syntheticSwarmAnchorId()) &&
-                  this.effectiveSwarm() !== undefined) {
-                  SwarmReceiptCard({
-                    swarm: this.effectiveSwarm(),
-                    palette: this.palette,
-                    lang: this.strings.language,
-                    textSizeIndex: this.store.textSizeIndex,
-                    reduceMotion: this.store.reduceMotion,
-                    onOpenSwarm: (): void => this.openSwarmPanel(),
-                  });
-                }
               }, (row: ConversationRow): string => `${row.id}:${row.revision}`);
-              if (this.effectiveSwarm() !== undefined &&
-                !this.hasExplicitSwarmReceipt() &&
-                this.syntheticSwarmAnchorId().length === 0) {
-                SwarmReceiptCard({
-                  swarm: this.effectiveSwarm(),
-                  palette: this.palette,
-                  lang: this.strings.language,
-                  textSizeIndex: this.store.textSizeIndex,
-                  reduceMotion: this.store.reduceMotion,
-                  onOpenSwarm: (): void => this.openSwarmPanel(),
-                });
-              }
               if (this.store.activeThread.status === 'running' || this.store.activeThread.status === 'awaiting_permission') {
                 RunStatusLine({
                   status: this.store.activeThread.status, entries: this.store.activeThread.entries,
                   startedAt: this.store.activeThread.startedAt ?? 0, tokens: this.store.activeThread.tokensUsed ?? 0,
                   palette: this.palette, language: this.strings.language, textSizeIndex: this.store.textSizeIndex,
+                });
+              }
+              if (this.swarmThreadMemberApprovals().length > 0) {
+                SwarmThreadApprovalRows({
+                  approvals: this.swarmThreadMemberApprovals(),
+                  palette: this.palette,
+                  language: this.strings.language,
+                  textSizeIndex: this.store.textSizeIndex,
+                  onOpenApproval: (approval: SwarmPendingApproval): void => this.openSwarmApproval(approval),
                 });
               }
               if (this.store.activeThread.error) {
@@ -1779,35 +1792,6 @@ export struct SessionDetailPage {
               textSizeIndex: this.store.textSizeIndex,
               isDark: this.isDark,
               onOpen: (): void => this.openComputerPanel(),
-            });
-          }
-          .width('100%')
-          .padding({ left: 12, right: 12, top: 4, bottom: 4 });
-        }
-        if (this.customSwarmDock) {
-          Column() {
-            SwarmLiveDock({
-              store: this.store,
-              sessionId: this.sessionId,
-              palette: this.palette,
-              language: this.strings.language,
-              isDark: this.isDark,
-              onOpenSwarm: (): void => this.openSwarmPanel(),
-            });
-          }
-          .width('100%')
-          .padding({ left: 12, right: 12 });
-        } else if (this.effectiveSwarm() !== undefined &&
-          this.effectiveSwarm()!.status === 'active') {
-          Column() {
-            SwarmLiveDockSlot({
-              swarm: this.effectiveSwarm()!,
-              palette: this.palette,
-              lang: this.strings.language,
-              textSizeIndex: this.store.textSizeIndex,
-              isDark: this.isDark,
-              reduceMotion: this.store.reduceMotion,
-              onOpenSwarm: (): void => this.openSwarmPanel(),
             });
           }
           .width('100%')

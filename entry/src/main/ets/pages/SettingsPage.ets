@@ -101,6 +101,20 @@ interface ReleaseNoteEntry {
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
   {
+    version: '0.1.17',
+    date: '2026-12',
+    itemsEn: [
+      'Redesigned Swarm panel with unified member lanes over a shared message board (#147).',
+      'Added ArkTS (.ets) language detection and decorator syntax highlighting (#145).',
+      'Added Kettu theme package support (#135), replaced unsupported mobile content placeholders (#138), and unified tablet & foldable layouts into a single sidebar (#142).',
+    ],
+    itemsZh: [
+      '重做 Swarm 面板，提供成员泳道与共享消息板统一视图（#147）。',
+      '新增 ArkTS（.ets）文件识别与装饰器语法高亮支持（#145）。',
+      '支持加载 Kettu 主题包（#135）、消除移动端未支持内容占位（#138），并统一平板与折叠屏单侧边栏布局（#142）。',
+    ],
+  },
+  {
     version: '0.1.16',
     date: '2026-12',
     itemsEn: [

@@ -35,7 +35,7 @@ import {
 import type { PluginPanelEntry } from '../state/PluginPanelProtocol';
 import {
   buildSessionsSnapshotParams,
-  deriveSwarmBadgeSummary,
+  countSwarmActivity,
   extractSwarmFromHostEvent,
   parseSwarmFromSessionSnapshot,
 } from '../state/SwarmProtocol';
@@ -269,20 +269,26 @@ export struct SessionWorkbenchGrid {
     const out: WorkbenchTileDescriptor[] = [];
 
     // 1. Conditional Swarm tile (blue highlight border when present)
-    if (hasSession && this.swarmSnapshot !== null) {
-      const badge = deriveSwarmBadgeSummary(this.swarmSnapshot);
+    const activeSwarm = this.swarmSnapshot ?? (hasSession ? this.store.swarmSnapshotFor(this.sessionId) : null);
+    if (hasSession && (activeSwarm !== null || this.store.hasSwarmFor(this.sessionId))) {
+      const pending = this.store.swarmApprovalsFor(this.sessionId, c.swarmApprovalFallbackTitle);
+      const counts = countSwarmActivity(activeSwarm, pending, this.store.swarmBadgeFor(this.sessionId));
+      const workingText = c.swarmHeaderWorking.replace('{count}', `${counts.workingCount}`);
+      const needsText = (counts.needsYouCount === 1 ? c.swarmHeaderNeedsYouOne : c.swarmHeaderNeedsYouOther)
+        .replace('{count}', `${counts.needsYouCount}`);
+      const subtitle = counts.workingCount > 0 && counts.needsYouCount > 0
+        ? `${workingText} · ${needsText}`
+        : (counts.workingCount > 0 ? workingText : (counts.needsYouCount > 0 ? needsText : c.swarmHeaderDone));
       out.push({
         id: 'tile:swarm',
         kind: 'swarm',
-        icon: 'users',
+        icon: 'swarm',
         title: c.tileSwarm,
-        subtitle: badge.activeCount > 0
-          ? fmtWb(c.subActiveRatio, [['active', `${badge.activeCount}`], ['total', `${badge.totalCount}`]])
-          : fmtWb(c.subMembers, [['count', `${badge.totalCount}`]]),
-        agentRunning: badge.activeCount > 0,
+        subtitle,
+        agentRunning: counts.workingCount > 0,
         highlight: true,
         dashed: false,
-        badgeDot: '',
+        badgeDot: counts.needsYouCount > 0 ? this.palette.attDot : '',
       });
     }
 

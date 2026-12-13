@@ -10,6 +10,8 @@ export const DEMO_PROJECT_CLOUD: string = '/srv/kettu/cloud-api';
 export const DEMO_PROJECT_CI: string = '/srv/kettu/ci-runners';
 export const DEMO_HERO_SESSION_RAW_ID: string = 'sess-hifi-polish';
 export const DEMO_HERO_SESSION_ID: string = `${DEMO_MAC_HOST_ID}/${DEMO_HERO_SESSION_RAW_ID}`;
+export const DEMO_SWARM_DONE_SESSION_RAW_ID: string = 'sess-swarm-done';
+export const DEMO_SWARM_DONE_SESSION_ID: string = `${DEMO_MAC_HOST_ID}/${DEMO_SWARM_DONE_SESSION_RAW_ID}`;
 export const DEMO_BOT_PRIMARY_ID: string = 'bot-fox-ops';
 
 type JsonObj = Record<string, unknown>;
@@ -168,6 +170,7 @@ export class DemoHostResponder {
   private readonly baseNow: number;
   private decisionAnswer: JsonObj | null = null;
   private decisionStatus: string = 'waiting';
+  private verifierApprovalState: 'pending' | 'approved' | 'rejected' = 'pending';
   private activeThemeId: string = 'kettu-default';
   private installedThemes: JsonObj[];
   private routinesState: JsonObj[];
@@ -312,6 +315,8 @@ export class DemoHostResponder {
       case 'sessions.config':
       case 'sessions.read':
         return { ok: true };
+      case 'permissions.respond':
+        return this.respondPermission(params);
       case 'sessions.outline':
         return {
           entries: [
@@ -897,20 +902,182 @@ export class DemoHostResponder {
       return [
         {
           id: DEMO_HERO_SESSION_RAW_ID,
-          title: 'HarmonyOS Hi-Fi Sync & #121 Bottom Dock Polish',
+          title: 'Refactor ACP stream parser',
           agentId: 'claude-code',
           model: 'claude-opus-4-6',
           projectPath: DEMO_PROJECT_HARMONY,
-          branch: 'feat/harmony-full-hifi-sync',
-          status: 'awaiting_permission',
-          permissionCount: 1,
-          attention: 'permission',
+          branch: 'feat/acp-stream-parser',
+          status: 'ready',
+          permissionCount: 0,
+          attention: 'none',
           pinnedAt: now - 3600000,
-          createdAt: now - 3600000,
+          createdAt: now - 660000,
           updatedAt: now - 45000,
-          worktree: { path: DEMO_PROJECT_HARMONY, branch: 'feat/harmony-full-hifi-sync', base: 'main', baseOid: 'c51aea3', state: 'active' },
+          worktree: { path: DEMO_PROJECT_HARMONY, branch: 'feat/acp-stream-parser', base: 'dev', baseOid: 'c51aea3', state: 'active' },
           prs: [{ url: 'https://github.com/KettuAI/harmonyos/pull/248', owner: 'KettuAI', repo: 'harmonyos', number: 248, state: 'OPEN', failing: false }],
           swarm: this.swarmSnapshot(),
+        },
+        {
+          id: 'sess-sub-parser',
+          origin: 'subagent',
+          parentId: DEMO_HERO_SESSION_RAW_ID,
+          title: '@parser',
+          agentId: 'claude-code',
+          model: 'claude-sonnet-4-6',
+          projectPath: DEMO_PROJECT_HARMONY,
+          status: 'running',
+          permissionCount: 0,
+          turnStartedAt: now - 155000,
+          createdAt: now - 630000,
+          updatedAt: now - 15000,
+          subagent: {
+            parentSessionId: DEMO_HERO_SESSION_RAW_ID,
+            role: 'worker',
+            swarmMember: {
+              coordinatorSessionId: DEMO_HERO_SESSION_RAW_ID,
+              name: 'parser',
+              role: 'worker',
+              model: 'claude-sonnet-4-6',
+              workspaceMode: 'share',
+              killed: false,
+              directPromptable: true,
+            },
+          },
+        },
+        {
+          id: 'sess-sub-api',
+          origin: 'subagent',
+          parentId: DEMO_HERO_SESSION_RAW_ID,
+          title: '@api',
+          agentId: 'claude-code',
+          model: 'claude-sonnet-4-6',
+          projectPath: DEMO_PROJECT_HARMONY,
+          status: 'ready',
+          permissionCount: 0,
+          createdAt: now - 620000,
+          updatedAt: now - 360000,
+          subagent: {
+            parentSessionId: DEMO_HERO_SESSION_RAW_ID,
+            role: 'worker',
+            swarmMember: {
+              coordinatorSessionId: DEMO_HERO_SESSION_RAW_ID,
+              name: 'api',
+              role: 'worker',
+              model: 'claude-sonnet-4-6',
+              workspaceMode: 'share',
+              killed: false,
+              directPromptable: true,
+            },
+          },
+        },
+        {
+          id: 'sess-sub-verifier',
+          origin: 'subagent',
+          parentId: DEMO_HERO_SESSION_RAW_ID,
+          title: '@verifier',
+          agentId: 'codex',
+          model: 'gpt-5.3-codex',
+          projectPath: DEMO_PROJECT_HARMONY,
+          status: this.verifierApprovalState === 'pending'
+            ? 'awaiting_permission'
+            : (this.verifierApprovalState === 'approved' ? 'running' : 'ready'),
+          permissionCount: this.verifierApprovalState === 'pending' ? 1 : 0,
+          attention: this.verifierApprovalState === 'pending' ? 'permission' : 'none',
+          turnStartedAt: this.verifierApprovalState === 'rejected' ? undefined : now - 216000,
+          createdAt: now - 610000,
+          updatedAt: now - 216000,
+          subagent: {
+            parentSessionId: DEMO_HERO_SESSION_RAW_ID,
+            role: 'verifier',
+            swarmMember: {
+              coordinatorSessionId: DEMO_HERO_SESSION_RAW_ID,
+              name: 'verifier',
+              role: 'verifier',
+              model: 'gpt-5.3-codex',
+              workspaceMode: 'inherit',
+              killed: false,
+              directPromptable: true,
+            },
+          },
+        },
+        {
+          id: 'sess-sub-monitor',
+          origin: 'subagent',
+          parentId: DEMO_HERO_SESSION_RAW_ID,
+          title: '@monitor',
+          agentId: 'claude-code',
+          model: 'claude-haiku-4-5',
+          projectPath: DEMO_PROJECT_HARMONY,
+          status: 'ready',
+          permissionCount: 0,
+          createdAt: now - 600000,
+          updatedAt: now - 250000,
+          subagent: {
+            parentSessionId: DEMO_HERO_SESSION_RAW_ID,
+            role: 'worker',
+            swarmMember: {
+              coordinatorSessionId: DEMO_HERO_SESSION_RAW_ID,
+              name: 'monitor',
+              role: 'worker',
+              model: 'claude-haiku-4-5',
+              workspaceMode: 'inherit',
+              killed: false,
+              directPromptable: true,
+            },
+          },
+        },
+        {
+          id: DEMO_SWARM_DONE_SESSION_RAW_ID,
+          title: 'Ship ACP stream v2 migration',
+          agentId: 'claude-code',
+          model: 'claude-opus-4-6',
+          projectPath: DEMO_PROJECT_HARMONY,
+          branch: 'feat/acp-stream-v2',
+          status: 'ready',
+          permissionCount: 0,
+          attention: 'none',
+          createdAt: now - 1800000,
+          updatedAt: now - 220000,
+          swarm: this.doneSwarmSnapshot(),
+        },
+        {
+          id: 'sess-done-parser',
+          origin: 'subagent',
+          parentId: DEMO_SWARM_DONE_SESSION_RAW_ID,
+          title: '@parser',
+          agentId: 'claude-code',
+          model: 'claude-sonnet-4-6',
+          projectPath: DEMO_PROJECT_HARMONY,
+          status: 'ready',
+          permissionCount: 0,
+          createdAt: now - 1750000,
+          updatedAt: now - 670000,
+        },
+        {
+          id: 'sess-done-api',
+          origin: 'subagent',
+          parentId: DEMO_SWARM_DONE_SESSION_RAW_ID,
+          title: '@api',
+          agentId: 'claude-code',
+          model: 'claude-sonnet-4-6',
+          projectPath: DEMO_PROJECT_HARMONY,
+          status: 'ready',
+          permissionCount: 0,
+          createdAt: now - 1740000,
+          updatedAt: now - 480000,
+        },
+        {
+          id: 'sess-done-verifier',
+          origin: 'subagent',
+          parentId: DEMO_SWARM_DONE_SESSION_RAW_ID,
+          title: '@verifier',
+          agentId: 'codex',
+          model: 'gpt-5.3-codex',
+          projectPath: DEMO_PROJECT_HARMONY,
+          status: 'ready',
+          permissionCount: 0,
+          createdAt: now - 1730000,
+          updatedAt: now - 270000,
         },
         {
           id: 'sess-arkts-build',
@@ -1095,21 +1262,22 @@ export class DemoHostResponder {
     const now = this.baseNow;
     return [
       {
-        id: 'sess-sub-ui-polish',
+        id: 'sess-sub-parser',
         parentSessionId: DEMO_HERO_SESSION_RAW_ID,
-        title: 'ui-polish · BottomNavDock & TabTopBar inset check',
+        title: '@parser',
         agentId: 'claude-code',
         agentName: 'Claude Code',
         projectPath: DEMO_PROJECT_HARMONY,
         status: 'running',
-        createdAt: now - 500000,
-        updatedAt: now - 8000,
+        turnStartedAt: now - 155000,
+        createdAt: now - 630000,
+        updatedAt: now - 15000,
         subagent: {
           parentSessionId: DEMO_HERO_SESSION_RAW_ID,
           role: 'worker',
           swarmMember: {
             coordinatorSessionId: DEMO_HERO_SESSION_RAW_ID,
-            name: 'ui-polish',
+            name: 'parser',
             role: 'worker',
             model: 'claude-sonnet-4-6',
             workspaceMode: 'share',
@@ -1118,71 +1286,388 @@ export class DemoHostResponder {
           },
         },
       },
+      {
+        id: 'sess-sub-api',
+        parentSessionId: DEMO_HERO_SESSION_RAW_ID,
+        title: '@api',
+        agentId: 'claude-code',
+        agentName: 'Claude Code',
+        projectPath: DEMO_PROJECT_HARMONY,
+        status: 'ready',
+        createdAt: now - 620000,
+        updatedAt: now - 360000,
+        subagent: {
+          parentSessionId: DEMO_HERO_SESSION_RAW_ID,
+          role: 'worker',
+          swarmMember: {
+            coordinatorSessionId: DEMO_HERO_SESSION_RAW_ID,
+            name: 'api',
+            role: 'worker',
+            model: 'claude-sonnet-4-6',
+            workspaceMode: 'share',
+            killed: false,
+            directPromptable: true,
+          },
+        },
+      },
+      {
+        id: 'sess-sub-verifier',
+        parentSessionId: DEMO_HERO_SESSION_RAW_ID,
+        title: '@verifier',
+        agentId: 'codex',
+        agentName: 'Codex',
+        projectPath: DEMO_PROJECT_HARMONY,
+        status: this.verifierApprovalState === 'pending'
+          ? 'awaiting_permission'
+          : (this.verifierApprovalState === 'approved' ? 'running' : 'ready'),
+        permissionCount: this.verifierApprovalState === 'pending' ? 1 : 0,
+        turnStartedAt: this.verifierApprovalState === 'rejected' ? undefined : now - 216000,
+        createdAt: now - 610000,
+        updatedAt: now - 216000,
+        subagent: {
+          parentSessionId: DEMO_HERO_SESSION_RAW_ID,
+          role: 'verifier',
+          swarmMember: {
+            coordinatorSessionId: DEMO_HERO_SESSION_RAW_ID,
+            name: 'verifier',
+            role: 'verifier',
+            model: 'gpt-5.3-codex',
+            workspaceMode: 'inherit',
+            killed: false,
+            directPromptable: true,
+          },
+        },
+      },
+      {
+        id: 'sess-sub-monitor',
+        parentSessionId: DEMO_HERO_SESSION_RAW_ID,
+        title: '@monitor',
+        agentId: 'claude-code',
+        agentName: 'Claude Code',
+        projectPath: DEMO_PROJECT_HARMONY,
+        status: 'ready',
+        createdAt: now - 600000,
+        updatedAt: now - 250000,
+        subagent: {
+          parentSessionId: DEMO_HERO_SESSION_RAW_ID,
+          role: 'worker',
+          swarmMember: {
+            coordinatorSessionId: DEMO_HERO_SESSION_RAW_ID,
+            name: 'monitor',
+            role: 'worker',
+            model: 'claude-haiku-4-5',
+            workspaceMode: 'inherit',
+            killed: false,
+            directPromptable: true,
+          },
+        },
+      },
     ];
   }
 
+  private respondPermission(params: JsonObj): JsonObj {
+    const rawId = String(params['sessionId'] ?? '');
+    const reqId = String(params['requestId'] ?? '');
+    const optId = String(params['optionId'] ?? '');
+    if (rawId === 'sess-sub-verifier' || reqId === 'perm-verifier-suite') {
+      this.verifierApprovalState = optId.startsWith('allow') ? 'approved' : 'rejected';
+    }
+    return { ok: true };
+  }
+
   private swarmSnapshot(): JsonObj {
+    const now = this.baseNow;
+    const min = 60000;
+    const iso = (ms: number): string => new Date(ms).toISOString();
     return {
-      swarmId: 'swarm-hifi-2026',
-      title: 'HarmonyOS Hi-Fi Sync',
+      swarmId: 'swarm-acp-parser',
+      title: 'Refactor ACP stream parser',
       status: 'active',
-      createdAt: new Date(this.baseNow - 900000).toISOString(),
+      createdAt: iso(now - 11 * min),
       source: 'disk',
-      channels: ['general', 'ui-audit', 'build'],
-      overview: {
-        goal: 'Ship 1:1 Hi-Fi parity across phone, Mate X8 foldable, and MatePad Pro 13',
-        doneCount: 5,
-        totalCount: 7,
-        streams: [
-          { id: 'ws-1', title: 'Navigation Dock & TopBar (#121)', goal: 'Single-applied gesture insets & clean 2-digit badge', members: ['coordinator', 'ui-polish'], doneCount: 2, totalCount: 2, status: 'done' },
-          { id: 'ws-2', title: 'Session Thread & Decision Cards', goal: 'Inline Visual Decision card + Compare modal + Swarm dock', members: ['ui-polish', 'theme-sync'], doneCount: 2, totalCount: 3, status: 'active' },
-          { id: 'ws-3', title: 'Foldable & Tablet Split Verification', goal: 'Verify zero double-Home on Mate X8 & MatePad Pro 13', members: ['qa-verifier'], doneCount: 1, totalCount: 2, status: 'active' },
-        ],
-      },
+      channels: ['general', 'parser', 'verify'],
       members: [
-        { name: 'coordinator', conversationId: DEMO_HERO_SESSION_RAW_ID, sessionId: DEMO_HERO_SESSION_RAW_ID, role: 'coordinator', state: 'working', model: 'claude-opus-4-6', workspaceMode: 'inherit', channels: ['general', 'ui-audit', 'build'], lastReadSeq: 6, lastPostSeq: 6, summary: 'Orchestrating visual polish & emulator capture' },
-        { name: 'ui-polish', conversationId: 'sess-sub-ui-polish', sessionId: 'sess-sub-ui-polish', role: 'worker', state: 'working', model: 'claude-sonnet-4-6', workspaceMode: 'share', channels: ['general', 'ui-audit'], lastReadSeq: 6, lastPostSeq: 5, summary: 'Refining BottomNavDock & 13-Tile Workbench labels' },
-        { name: 'theme-sync', conversationId: 'sess-sub-theme', role: 'worker', state: 'waiting', model: 'gemini-3-pro', workspaceMode: 'share', channels: ['general', 'ui-audit'], lastReadSeq: 5, lastPostSeq: 4, summary: 'Dynamic Theme Library dark-mode contrast checks complete' },
-        { name: 'qa-verifier', conversationId: 'sess-sub-qa', role: 'verifier', state: 'waiting', model: 'gpt-5.3-codex', workspaceMode: 'inherit', channels: ['general', 'build'], lastReadSeq: 6, lastPostSeq: 3, summary: 'kettu_kit 465/465 green, hvigorw assembleHap clean' },
+        {
+          name: 'coordinator',
+          conversationId: DEMO_HERO_SESSION_RAW_ID,
+          sessionId: DEMO_HERO_SESSION_RAW_ID,
+          role: 'coordinator',
+          state: 'waiting',
+          model: 'claude-opus-4-6',
+          workspaceMode: 'inherit',
+          channels: ['general', 'parser', 'verify'],
+          lastReadSeq: 6,
+          lastPostSeq: 5,
+          summary: 'Coordinating ACP stream parser refactor',
+        },
+        {
+          name: 'parser',
+          conversationId: 'sess-sub-parser',
+          sessionId: 'sess-sub-parser',
+          role: 'worker',
+          state: 'working',
+          model: 'claude-sonnet-4-6',
+          workspaceMode: 'share',
+          channels: ['general', 'parser'],
+          lastReadSeq: 6,
+          lastPostSeq: 2,
+          summary: 'Tidying chunk types',
+        },
+        {
+          name: 'api',
+          conversationId: 'sess-sub-api',
+          sessionId: 'sess-sub-api',
+          role: 'worker',
+          state: 'waiting',
+          model: 'claude-sonnet-4-6',
+          workspaceMode: 'share',
+          channels: ['general', 'parser'],
+          lastReadSeq: 6,
+          lastPostSeq: 3,
+          summary: 'Wired chunk parser into sendMessage',
+        },
+        {
+          name: 'verifier',
+          conversationId: 'sess-sub-verifier',
+          sessionId: 'sess-sub-verifier',
+          role: 'verifier',
+          state: this.verifierApprovalState === 'rejected' ? 'waiting' : 'working',
+          model: 'gpt-5.3-codex',
+          workspaceMode: 'inherit',
+          channels: ['general', 'verify'],
+          lastReadSeq: 6,
+          lastPostSeq: 6,
+          summary: 'Run the integration suite',
+        },
+        {
+          name: 'monitor',
+          conversationId: 'sess-sub-monitor',
+          sessionId: 'sess-sub-monitor',
+          role: 'worker',
+          state: 'waiting',
+          model: 'claude-haiku-4-5',
+          workspaceMode: 'inherit',
+          channels: ['general'],
+          lastReadSeq: 6,
+          lastPostSeq: 4,
+          summary: 'Watching for stalled turns',
+        },
       ],
       posts: [
-        { seq: 1, agent: 'coordinator', text: '@all Starting HarmonyOS NEXT real emulator audit. @ui-polish owns #121 dock & TabTopBar; @theme-sync owns Dynamic Theme contrast; @qa-verifier owns HAP build & tests.', time: '19:32', kind: 'brief', channel: 'general', mentions: ['all', 'ui-polish', 'theme-sync', 'qa-verifier'], refs: [] },
-        { seq: 2, agent: 'qa-verifier', text: 'kettu_kit 465/465 passed and `hvigorw assembleHap` produced `entry-default-unsigned.hap` (46 MB) cleanly.', time: '19:35', kind: 'done', channel: 'build', mentions: ['coordinator'], refs: [1] },
-        { seq: 3, agent: 'theme-sync', text: 'Verified Nordic Frost, Matcha Paper, and Obsidian Ember palettes across Light/Dark modes with WCAG AA contrast.', time: '19:38', kind: 'done', channel: 'ui-audit', mentions: ['coordinator'], refs: [1] },
-        { seq: 4, agent: 'ui-polish', text: 'Fixed `HdsTabs.barBottomMargin` double-inset (#121) and added visual decision card options for dock geometry. @coordinator ready for comparison review.', time: '19:41', kind: 'normal', channel: 'ui-audit', mentions: ['coordinator'], refs: [1, 2] },
-        { seq: 5, agent: 'ui-polish', text: 'Confirmed all 13 Workbench tiles and 6 Usage range tabs fit single-line in ZH & EN without truncation.', time: '19:43', kind: 'done', channel: 'ui-audit', mentions: [], refs: [4] },
-        { seq: 6, agent: 'coordinator', text: '@ui-polish @qa-verifier Great work! Next up: inspect real Huawei_Phone & Mate X8 screenshots and verify zero overlaps.', time: '19:45', kind: 'normal', channel: 'general', mentions: ['ui-polish', 'qa-verifier'], refs: [4, 5] },
+        {
+          seq: 1,
+          agent: 'coordinator',
+          text: 'Brief the team\n\n@parser own chunk framing and backpressure; @api wire the new chunk types into sendMessage once framing lands.',
+          time: iso(now - 10.5 * min),
+          kind: 'brief',
+          channel: 'general',
+          mentions: ['parser', 'api'],
+          refs: [],
+        },
+        {
+          seq: 2,
+          agent: 'parser',
+          text: 'Chunk framing & backpressure\n\nLanded framed chunk decoder and bounded queue.\n- Added strict frame boundary checks\n- Handed off chunk types to @api (#1)',
+          time: iso(now - 8.2 * min),
+          kind: 'done',
+          channel: 'parser',
+          mentions: ['api'],
+          refs: [1],
+        },
+        {
+          seq: 3,
+          agent: 'api',
+          text: 'Wire parser into sendMessage\n\nReplaced line splitter with chunk decoder from #2.\n- Updated stream abort cleanup\n- @verifier ready for integration suite',
+          time: iso(now - 6.0 * min),
+          kind: 'done',
+          channel: 'parser',
+          mentions: ['verifier'],
+          refs: [2],
+        },
+        {
+          seq: 4,
+          agent: 'monitor',
+          text: 'Check stall & heartbeat metrics\n\nAll workers responding under 400ms; no stuck turns detected.',
+          time: iso(now - 4.5 * min),
+          kind: 'normal',
+          channel: 'general',
+          mentions: ['coordinator'],
+          refs: [1],
+        },
+        {
+          seq: 5,
+          agent: 'verifier',
+          text: 'Prepare integration suite run\n\n@you pnpm vitest --project acp-integration opens a local port on 4319. Approve to run against #3?',
+          time: iso(now - 3.6 * min),
+          kind: 'normal',
+          channel: 'verify',
+          mentions: ['you'],
+          refs: [3],
+        },
+        {
+          seq: 6,
+          agent: 'coordinator',
+          text: 'Follow up on chunk type exports\n\n@parser tidy exported chunk union types before merge (#2).',
+          time: iso(now - 2.6 * min),
+          kind: 'normal',
+          channel: 'parser',
+          mentions: ['parser'],
+          refs: [2],
+        },
+      ],
+    };
+  }
+
+  private doneSwarmSnapshot(): JsonObj {
+    const now = this.baseNow;
+    const min = 60000;
+    const iso = (ms: number): string => new Date(ms).toISOString();
+    return {
+      swarmId: 'swarm-acp-done',
+      title: 'Ship ACP stream v2 migration',
+      status: 'done',
+      createdAt: iso(now - 15 * min),
+      source: 'disk',
+      channels: ['general', 'parser', 'verify'],
+      members: [
+        {
+          name: 'coordinator',
+          conversationId: DEMO_SWARM_DONE_SESSION_RAW_ID,
+          sessionId: DEMO_SWARM_DONE_SESSION_RAW_ID,
+          role: 'coordinator',
+          state: 'waiting',
+          model: 'claude-opus-4-6',
+          workspaceMode: 'inherit',
+          channels: ['general'],
+          lastReadSeq: 5,
+          lastPostSeq: 5,
+          summary: 'Migration verified and ready to ship',
+        },
+        {
+          name: 'parser',
+          conversationId: 'sess-done-parser',
+          sessionId: 'sess-done-parser',
+          role: 'worker',
+          state: 'waiting',
+          model: 'claude-sonnet-4-6',
+          workspaceMode: 'share',
+          channels: ['general', 'parser'],
+          lastReadSeq: 5,
+          lastPostSeq: 2,
+          summary: 'Chunk framing complete',
+        },
+        {
+          name: 'api',
+          conversationId: 'sess-done-api',
+          sessionId: 'sess-done-api',
+          role: 'worker',
+          state: 'waiting',
+          model: 'claude-sonnet-4-6',
+          workspaceMode: 'share',
+          channels: ['general', 'parser'],
+          lastReadSeq: 5,
+          lastPostSeq: 3,
+          summary: 'Client stream updated',
+        },
+        {
+          name: 'verifier',
+          conversationId: 'sess-done-verifier',
+          sessionId: 'sess-done-verifier',
+          role: 'verifier',
+          state: 'waiting',
+          model: 'gpt-5.3-codex',
+          workspaceMode: 'inherit',
+          channels: ['general', 'verify'],
+          lastReadSeq: 5,
+          lastPostSeq: 4,
+          summary: 'Integration suite green',
+        },
+      ],
+      posts: [
+        {
+          seq: 1,
+          agent: 'coordinator',
+          text: 'Brief the team\n\n@parser land framing; @api update client; @verifier validate full suite.',
+          time: iso(now - 14.5 * min),
+          kind: 'brief',
+          channel: 'general',
+          mentions: ['parser', 'api', 'verifier'],
+          refs: [],
+        },
+        {
+          seq: 2,
+          agent: 'parser',
+          text: 'Chunk framing complete\n\nLanded chunk framing and unit tests.\n- Zero allocation path for small frames\n- Ready for @api (#1)',
+          time: iso(now - 11.2 * min),
+          kind: 'done',
+          channel: 'parser',
+          mentions: ['api'],
+          refs: [1],
+        },
+        {
+          seq: 3,
+          agent: 'api',
+          text: 'Client stream updated\n\nSwitched client transport to framed chunks from #2.\n- Added reconnect resume cursor\n- @verifier ready for integration check',
+          time: iso(now - 8.0 * min),
+          kind: 'done',
+          channel: 'parser',
+          mentions: ['verifier'],
+          refs: [2],
+        },
+        {
+          seq: 4,
+          agent: 'verifier',
+          text: 'Integration suite green\n\nAll 42 acp-integration tests passed on port 4319. @coordinator ready to merge (#3).',
+          time: iso(now - 4.5 * min),
+          kind: 'done',
+          channel: 'verify',
+          mentions: ['coordinator'],
+          refs: [3],
+        },
+        {
+          seq: 5,
+          agent: 'coordinator',
+          text: 'Migration ready to ship\n\n@all All checks passed and diff verified (#4).',
+          time: iso(now - 3.8 * min),
+          kind: 'done',
+          channel: 'general',
+          mentions: ['all'],
+          refs: [4],
+        },
       ],
     };
   }
 
   private sessionRequests(rawSessionId: string): JsonObj {
     const now = this.baseNow;
-    if (this.isMac && rawSessionId === DEMO_HERO_SESSION_RAW_ID) {
+    if (this.isMac && rawSessionId === 'sess-sub-verifier' && this.verifierApprovalState === 'pending') {
       return {
         entries: [
           {
-            id: 'req-perm-hap',
+            id: 'req-perm-verifier',
             kind: 'tool',
-            at: now - 45000,
-            title: 'Bash',
+            at: now - 216000,
+            title: 'Run the integration suite',
             toolKind: 'execute',
             status: 'pending',
-            rawInput: JSON.stringify({ command: 'hvigorw assembleHap --mode module -p module=entry@default' }),
+            rawInput: 'pnpm vitest --project acp-integration opens a local port on 4319.',
             permission: {
-              requestId: 'perm-hap-1',
+              requestId: 'perm-verifier-suite',
+              reason: 'pnpm vitest --project acp-integration opens a local port on 4319.',
               risk: 'low',
               options: [
-                { optionId: 'allow_once', name: 'Allow once', kind: 'allow_once' },
-                { optionId: 'allow_always', name: 'Always allow', kind: 'allow_always' },
-                { optionId: 'reject_once', name: 'Deny', kind: 'reject_once' },
+                { id: 'allow_once', name: 'Approve', kind: 'allow_once' },
+                { id: 'reject_once', name: 'Reject', kind: 'reject_once' },
               ],
             },
           },
         ],
-        askedAt: { 'req-perm-hap': now - 45000 },
+        askedAt: { 'req-perm-verifier': now - 216000 },
         suggestions: [],
       };
+    }
+    if (this.isMac && rawSessionId === DEMO_HERO_SESSION_RAW_ID) {
+      return { entries: [], askedAt: {}, suggestions: [] };
     }
     if (this.isMac && rawSessionId === 'sess-kettu-proto') {
       return {
@@ -1240,12 +1725,56 @@ export class DemoHostResponder {
   private sessionSnapshot(rawSessionId: string): JsonObj {
     const now = this.baseNow;
     const isHero = this.isMac && rawSessionId === DEMO_HERO_SESSION_RAW_ID;
+    const isDoneSwarm = this.isMac && rawSessionId === DEMO_SWARM_DONE_SESSION_RAW_ID;
     const isCleanReply = this.isMac && rawSessionId === 'sess-usage-ranges';
     const summaryTitle = isHero
-      ? 'HarmonyOS Hi-Fi Sync & #121 Bottom Dock Polish'
-      : (isCleanReply ? 'Fix Usage 6-range bar & Plan Limits cards' : `Roll out E2EE Cloud Sync vault migration`);
+      ? 'Refactor ACP stream parser'
+      : isDoneSwarm
+        ? 'Ship ACP stream v2 migration'
+        : (isCleanReply ? 'Fix Usage 6-range bar & Plan Limits cards' : `Roll out E2EE Cloud Sync vault migration`);
 
-    const entries: JsonObj[] = [
+    const entries: JsonObj[] = isHero || isDoneSwarm
+      ? [
+        {
+          id: 'e-u1',
+          kind: 'user',
+          at: now - 660000,
+          content: [{
+            type: 'text',
+            text: isDoneSwarm
+              ? 'Run a Swarm to ship the ACP stream v2 migration across parser, api, and integration tests.'
+              : 'Split the ACP stream parser refactor across parser, api, and verifier and keep me posted when anything needs approval.',
+          }],
+        },
+        {
+          id: 'e-t1',
+          kind: 'tool',
+          at: now - 640000,
+          title: 'Read',
+          toolKind: 'read',
+          status: 'completed',
+          rawInput: JSON.stringify({ file_path: 'src/stream/chunk-parser.ts' }),
+          locations: [{ path: 'src/stream/chunk-parser.ts' }],
+          content: [{ type: 'text', text: 'Read 214 lines from src/stream/chunk-parser.ts' }],
+        },
+        {
+          id: 'e-a1',
+          kind: 'agent',
+          at: now - 520000,
+          durationMs: 12400,
+          markdown: isDoneSwarm
+            ? 'All three teammates finished their parts and the `acp-integration` suite passed (42/42 tests green). Everything is ready to merge.'
+            : 'I spun up the Swarm and handed chunk framing to **parser**, transport wiring to **api**, and integration checks to **verifier**.\n\n**parser** and **api** finished the first pass; **parser** is tidying the exported union types while **verifier** is waiting to open the local test port.',
+        },
+        {
+          id: 'e-te1',
+          kind: 'turn_end',
+          at: now - 519000,
+          stopReason: 'end_turn',
+          durationMs: 12400,
+        },
+      ]
+      : [
       {
         id: 'e-u1',
         kind: 'user',
@@ -1313,7 +1842,7 @@ export class DemoHostResponder {
         durationMs: 14200,
       },
     ];
-    if (!isCleanReply) {
+    if (!isCleanReply && !isHero && !isDoneSwarm) {
       entries.push({
         id: 'e-dec1',
         kind: 'decision',
@@ -1350,9 +1879,9 @@ export class DemoHostResponder {
       older: 0,
       plan: {
         entries: [
-          { content: 'Fix HdsTabs bottom nav bar double-inset (#121)', status: 'completed' },
-          { content: 'Verify 13-Tile Workbench & Usage 6-range tabs in ZH/EN', status: 'completed' },
-          { content: 'Review visual decision card & Mate X8 wide split layout', status: 'in_progress' },
+          { content: 'Land chunk framing & bounded queue', status: 'completed' },
+          { content: 'Wire chunk parser into sendMessage', status: 'completed' },
+          { content: 'Run acp-integration suite and merge', status: isDoneSwarm ? 'completed' : 'in_progress' },
         ],
       },
       session: {
@@ -1366,7 +1895,7 @@ export class DemoHostResponder {
         status: 'idle',
         createdAt: now - 3600000,
         updatedAt: now - 45000,
-        suggestion: 'Run assembleHap and verify Mate X8 wide split layout',
+        suggestion: isDoneSwarm ? 'Open pull request for ACP stream v2' : 'Check parser chunk types and verifier results',
         config: this.agentsOptions()[0]['config'],
         usage: {
           used: 64200,
@@ -1381,9 +1910,9 @@ export class DemoHostResponder {
           turn: { tokens: 1240, ms: 16750, requests: 3, approx: 0 },
           session: { tokens: 11840, ms: 160000, requests: 14, approx: 0 },
         },
-        worktree: { path: DEMO_PROJECT_HARMONY, branch: 'feat/harmony-full-hifi-sync', base: 'main', baseOid: 'c51aea3', state: 'active' },
+        worktree: { path: DEMO_PROJECT_HARMONY, branch: isDoneSwarm ? 'feat/acp-stream-v2' : 'feat/acp-stream-parser', base: 'dev', baseOid: 'c51aea3', state: 'active' },
         pullRequests: [{ url: 'https://github.com/KettuAI/harmonyos/pull/248', owner: 'KettuAI', repo: 'harmonyos', number: 248, state: 'OPEN', failing: false }],
-        swarm: isHero ? this.swarmSnapshot() : undefined,
+        swarm: isHero ? this.swarmSnapshot() : (isDoneSwarm ? this.doneSwarmSnapshot() : undefined),
       },
       entries,
     };

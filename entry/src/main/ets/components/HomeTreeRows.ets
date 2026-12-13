@@ -24,6 +24,7 @@ import type {
   TaskViewSummary,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import type { SwarmSidebarMember } from '../state/SwarmProtocol';
 import { homeNewSessionStrings } from '../theme/HomeNewSessionStrings';
 import type { ThemePalette } from '../theme/Palette';
 import { projectStrings } from '../theme/ProjectStrings';
@@ -32,6 +33,7 @@ import { KettuType, MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { AgentBubble } from './AgentMark';
 import { KettuIcon } from './KettuIcon';
 import { ProjectIconMark } from './ProjectIconMark';
+import { SwarmSidebarMemberRows } from './SwarmMarks';
 import { TaskMark } from './TaskRing';
 import { TurnDots } from './TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
@@ -831,6 +833,20 @@ export struct HomeSessionNodeCard {
     return stats !== undefined ? stats.running + stats.waiting : 0;
   }
 
+  private swarmMembers(): SwarmSidebarMember[] {
+    if (this.store.swarmRevision < 0) return [];
+    return this.store.swarmSidebarMembersFor(this.session().id);
+  }
+
+  private openSwarmMember(member: SwarmSidebarMember): void {
+    if (member.sessionId !== null && member.sessionId.indexOf('/') > 0) {
+      this.onSelectSession(member.sessionId);
+      return;
+    }
+    this.store.setSwarmFocus(this.session().id, member.name);
+    this.onSelectSession(this.session().id);
+  }
+
   private toggleFold(): void {
     if (!this.hasChildren()) return;
     if (this.store.reduceMotion) {
@@ -1076,6 +1092,22 @@ export struct HomeSessionNodeCard {
       .onClick(() => {
         this.onSelectSession(this.session().id);
       });
+
+      // Indented Swarm member rows under Coordinator sessions
+      if (this.swarmMembers().length > 0) {
+        SwarmSidebarMemberRows({
+          members: this.swarmMembers(),
+          indentLeft: CHILD_INDENT,
+          palette: this.palette,
+          textSizeIndex: this.store.textSizeIndex,
+          isDark: this.isDark,
+          reduceMotion: !this.isHostConnected() || this.store.reduceMotion,
+          activeSessionId: this.store.activeSessionId ?? '',
+          onTapMember: (member: SwarmSidebarMember): void => {
+            this.openSwarmMember(member);
+          },
+        });
+      }
 
       // Expanded sub-sessions under this session
       if (this.hasChildren() && this.isOpen()) {

@@ -76,8 +76,10 @@ import { KettuButton } from '../components/KettuControls';
 import { KettuIcon } from '../components/KettuIcon';
 import { AskDot, ProjectTile, RunningCornerBadge } from '../components/ProjectIconMark';
 import { rowDustCoordinator } from '../components/RowDustOverlay';
+import { SwarmSidebarMemberRows } from '../components/SwarmMarks';
 import { TaskMark } from '../components/TaskRing';
 import { TurnDots } from '../components/TurnDots';
+import type { SwarmSidebarMember } from '../state/SwarmProtocol';
 import { NewSubSessionPage } from './NewSubSessionPage';
 import { WorktreeSettingsPage } from './WorktreeSettingsPage';
 
@@ -883,7 +885,12 @@ export struct HomeSessionsTab {
   private treeSessionRowKey(node: HomeNode, hostOnline: boolean): string {
     const muted = node.session !== undefined && this.store.isSessionMuted(node.session.id) ? 1 : 0;
     const wt = node.session?.worktree !== undefined ? 1 : 0;
-    return `tsr:${homeNodeKey(node)}:${homeNodeTitle(node)}:${muted}:${wt}:${hostOnline ? 1 : 0}:${this.store.activeSessionId === node.session?.id ? 1 : 0}:${this.tick}`;
+    const swarmMembers = node.session !== undefined ? this.store.swarmSidebarMembersFor(node.session.id) : [];
+    const swarmSig = swarmMembers.length > 0
+      ? `${this.store.swarmRevision}:${swarmMembers.map((m: SwarmSidebarMember): string =>
+        `${m.name}/${m.working ? 1 : 0}/${m.needsYou ? 1 : 0}`).join(',')}`
+      : '0';
+    return `tsr:${homeNodeKey(node)}:${homeNodeTitle(node)}:${muted}:${wt}:${hostOnline ? 1 : 0}:${this.store.activeSessionId === node.session?.id ? 1 : 0}:${swarmSig}:${this.tick}`;
   }
 
   private treeProjectBlockKey(item: HomeProjectRowModel, showHostPill: boolean): string {
@@ -1474,126 +1481,155 @@ export struct HomeSessionsTab {
     .bindContextMenu(this.ProjectContextMenu(item, true), ResponseType.LongPress);
   }
 
+  private openSwarmSidebarMember(coordinatorSessionId: string, member: SwarmSidebarMember): void {
+    if (member.sessionId !== null && member.sessionId.indexOf('/') > 0) {
+      this.onSelectSession(member.sessionId);
+      return;
+    }
+    this.store.setSwarmFocus(coordinatorSessionId, member.name);
+    this.onSelectSession(coordinatorSessionId);
+  }
+
   @Builder
   private TreeSessionItemRow(node: HomeNode, hostOnline: boolean) {
-    Row({ space: 10 }) {
-      // Leading agent or task mark
-      Stack({ alignContent: Alignment.BottomEnd }) {
-        if (node.kind === 'task' && node.task !== undefined) {
-          TaskMark({
-            statesKey: node.task.steps.map((s): string => s.state).join(','),
-            ended: node.task.status === 'dropped' || node.task.status === 'cancelled',
-            bubbleSize: 26,
-            bubbleColor: this.palette.subtle,
-            okColor: this.palette.ok,
-            foxColor: this.palette.fox,
-            amberColor: this.palette.limitWarn,
-            dangerColor: this.palette.dangerStrong,
-            trackColor: this.palette.ringTrack,
-            offColor: this.palette.lineSubtle,
-            reduceMotion: this.store.reduceMotion,
-          });
-        } else if (node.session !== undefined) {
-          AgentBubble({
-            agentId: node.session.agentId,
-            agentName: node.session.agentName,
-            isDark: this.isDark,
-            bubbleColor: this.palette.subtle,
-            ink: this.palette.ink,
-            bubbleSize: 26,
-          });
-        }
-        if (node.needsYou) {
-          Column()
-            .width(8)
-            .height(8)
-            .borderRadius(4)
-            .backgroundColor(this.palette.attDot)
-            .border({ width: 1.5, color: this.palette.app })
-            .offset({ x: 2, y: 2 });
-        } else if (node.running) {
-          Row() {
-            TurnDots({
-              phase: 'chase',
-              color: this.palette.fox,
-              dotGridSize: 8,
+    Column({ space: 0 }) {
+      Row({ space: 10 }) {
+        // Leading agent or task mark
+        Stack({ alignContent: Alignment.BottomEnd }) {
+          if (node.kind === 'task' && node.task !== undefined) {
+            TaskMark({
+              statesKey: node.task.steps.map((s): string => s.state).join(','),
+              ended: node.task.status === 'dropped' || node.task.status === 'cancelled',
+              bubbleSize: 26,
+              bubbleColor: this.palette.subtle,
+              okColor: this.palette.ok,
+              foxColor: this.palette.fox,
+              amberColor: this.palette.limitWarn,
+              dangerColor: this.palette.dangerStrong,
+              trackColor: this.palette.ringTrack,
+              offColor: this.palette.lineSubtle,
               reduceMotion: this.store.reduceMotion,
             });
+          } else if (node.session !== undefined) {
+            AgentBubble({
+              agentId: node.session.agentId,
+              agentName: node.session.agentName,
+              isDark: this.isDark,
+              bubbleColor: this.palette.subtle,
+              ink: this.palette.ink,
+              bubbleSize: 26,
+            });
           }
-          .padding({ left: 2.5, right: 2.5, top: 2, bottom: 2 })
-          .borderRadius(999)
-          .backgroundColor(this.palette.card)
-          .border({ width: 0.5, color: this.palette.line })
-          .offset({ x: 4, y: 3 });
+          if (node.needsYou) {
+            Column()
+              .width(8)
+              .height(8)
+              .borderRadius(4)
+              .backgroundColor(this.palette.attDot)
+              .border({ width: 1.5, color: this.palette.app })
+              .offset({ x: 2, y: 2 });
+          } else if (node.running) {
+            Row() {
+              TurnDots({
+                phase: 'chase',
+                color: this.palette.fox,
+                dotGridSize: 8,
+                reduceMotion: this.store.reduceMotion,
+              });
+            }
+            .padding({ left: 2.5, right: 2.5, top: 2, bottom: 2 })
+            .borderRadius(999)
+            .backgroundColor(this.palette.card)
+            .border({ width: 0.5, color: this.palette.line })
+            .offset({ x: 4, y: 3 });
+          }
         }
-      }
-      .width(26)
-      .height(26);
+        .width(26)
+        .height(26);
 
-      Column({ space: 2 }) {
-        Row({ space: 5 }) {
-          Text(homeNodeTitle(node))
-            .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-            .fontWeight(homeNodeUnseen(node) ? FontWeight.Medium : FontWeight.Normal)
-            .fontColor(this.palette.ink)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1);
+        Column({ space: 2 }) {
+          Row({ space: 5 }) {
+            Text(homeNodeTitle(node))
+              .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+              .fontWeight(homeNodeUnseen(node) ? FontWeight.Medium : FontWeight.Normal)
+              .fontColor(this.palette.ink)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1);
 
-          if (node.session !== undefined && node.session.worktree !== undefined) {
-            KettuIcon({ icon: 'git-fork', iconSize: 12, tint: this.palette.control });
-          }
-          if (node.session !== undefined && this.store.isSessionMuted(node.session.id)) {
-            KettuIcon({ icon: 'bell-off', iconSize: 12, tint: this.palette.faint });
-          }
-          if (node.pinnedAt !== undefined) {
-            KettuIcon({ icon: 'pin', iconSize: 11.5, tint: this.palette.faint });
-          }
-          if (homeNodeUnseen(node)) {
-            Column().width(6.5).height(6.5).borderRadius(3.25).backgroundColor(this.palette.control);
-          }
-          Text(formatRelativeClock(node.updatedAt, this.strings))
-            .fontSize(scaledFont(12, this.store.textSizeIndex))
-            .fontColor(this.palette.ink3)
-            .maxLines(1);
-        }
-        .width('100%')
-        .alignItems(VerticalAlign.Center);
-
-        if (node.session?.needsYouReason !== undefined && node.session.needsYouReason.length > 0) {
-          Text(node.session.needsYouReason)
-            .fontSize(scaledFont(12, this.store.textSizeIndex))
-            .fontColor(this.palette.att)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis });
-        } else if (node.session?.branch !== undefined && node.session.branch.length > 0) {
-          Row({ space: 4 }) {
-            KettuIcon({ icon: 'branch', iconSize: 11.5, tint: this.palette.ink3 });
-            Text(node.session.branch)
+            if (node.session !== undefined && node.session.worktree !== undefined) {
+              KettuIcon({ icon: 'git-fork', iconSize: 12, tint: this.palette.control });
+            }
+            if (node.session !== undefined && this.store.isSessionMuted(node.session.id)) {
+              KettuIcon({ icon: 'bell-off', iconSize: 12, tint: this.palette.faint });
+            }
+            if (node.pinnedAt !== undefined) {
+              KettuIcon({ icon: 'pin', iconSize: 11.5, tint: this.palette.faint });
+            }
+            if (homeNodeUnseen(node)) {
+              Column().width(6.5).height(6.5).borderRadius(3.25).backgroundColor(this.palette.control);
+            }
+            Text(formatRelativeClock(node.updatedAt, this.strings))
               .fontSize(scaledFont(12, this.store.textSizeIndex))
               .fontColor(this.palette.ink3)
+              .maxLines(1);
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center);
+
+          if (node.session?.needsYouReason !== undefined && node.session.needsYouReason.length > 0) {
+            Text(node.session.needsYouReason)
+              .fontSize(scaledFont(12, this.store.textSizeIndex))
+              .fontColor(this.palette.att)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis });
+          } else if (node.session?.branch !== undefined && node.session.branch.length > 0) {
+            Row({ space: 4 }) {
+              KettuIcon({ icon: 'branch', iconSize: 11.5, tint: this.palette.ink3 });
+              Text(node.session.branch)
+                .fontSize(scaledFont(12, this.store.textSizeIndex))
+                .fontColor(this.palette.ink3)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis });
+            }
           }
         }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start);
       }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start);
+      .width('100%')
+      .id(`home-tree-node-${node.id}`)
+      .padding({ left: 40, right: 18, top: 7, bottom: 7 })
+      .opacity(hostOnline ? 1 : 0.5)
+      .backgroundColor(node.session !== undefined && this.store.activeSessionId === node.session.id
+        ? this.palette.selected : Color.Transparent)
+      .onClick((): void => {
+        if (node.kind === 'task' && node.task !== undefined) {
+          this.onOpenTask(node.hostId, node.task.id);
+        } else if (node.session !== undefined) {
+          this.onSelectSession(node.session.id);
+        }
+      })
+      .bindContextMenu(this.SessionFullContextMenu(node), ResponseType.LongPress);
+
+      if (node.session !== undefined && this.store.swarmSidebarMembersFor(node.session.id).length > 0) {
+        SwarmSidebarMemberRows({
+          members: this.store.swarmSidebarMembersFor(node.session.id),
+          indentLeft: 66,
+          palette: this.palette,
+          textSizeIndex: this.store.textSizeIndex,
+          isDark: this.isDark,
+          reduceMotion: !hostOnline || this.store.reduceMotion,
+          activeSessionId: this.store.activeSessionId ?? '',
+          onTapMember: (member: SwarmSidebarMember): void => {
+            if (node.session !== undefined) {
+              this.openSwarmSidebarMember(node.session.id, member);
+            }
+          },
+        });
+      }
     }
-    .width('100%')
-    .id(`home-tree-node-${node.id}`)
-    .padding({ left: 40, right: 18, top: 7, bottom: 7 })
-    .opacity(hostOnline ? 1 : 0.5)
-    .backgroundColor(node.session !== undefined && this.store.activeSessionId === node.session.id
-      ? this.palette.selected : Color.Transparent)
-    .onClick((): void => {
-      if (node.kind === 'task' && node.task !== undefined) {
-        this.onOpenTask(node.hostId, node.task.id);
-      } else if (node.session !== undefined) {
-        this.onSelectSession(node.session.id);
-      }
-    })
-    .bindContextMenu(this.SessionFullContextMenu(node), ResponseType.LongPress);
+    .width('100%');
   }
 
   @Builder

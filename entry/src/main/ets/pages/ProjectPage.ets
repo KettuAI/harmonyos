@@ -1190,7 +1190,7 @@ export struct ProjectPage {
                   end: { builder: (): void => this.NodeSwipeEnd(node) },
                 });
               }, (node: HomeNode): string =>
-                `${homeNodeKey(node)}:${this.pendingAskPreview(node)}:${homeNodeTitle(node)}`);
+                `${homeNodeKey(node)}:${this.pendingAskPreview(node)}:${homeNodeTitle(node)}:${this.store.swarmRevision}`);
             }, (group: ProjectSessionGroup): string => `${group.key}:${group.nodes.length}`);
           }
 

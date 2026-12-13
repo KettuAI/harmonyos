@@ -325,7 +325,7 @@ interface SessionStrings {
   // Offline bar
   awayContinueOnAnother: string;
   awaySince: string;
-  // Thread parity (Show all, Unknown entry, Kettu divider, Swarm receipt, Computer use, Glass pills, Media, Artifacts, StepCheck)
+  // Thread parity (Show all, Unknown entry, Kettu divider, Computer use, Glass pills, Media, Artifacts, StepCheck)
   showAllOutput: string;
   earlierLines: string;
   unknownEntryTitle: string;
@@ -336,11 +336,6 @@ interface SessionStrings {
   kettuFileAllowedTitle: string;
   kettuSentToAgent: string;
   kettuShowAllGiven: string;
-  swarmOpenAction: string;
-  swarmDoneCount: string;
-  swarmQuotaPaused: string;
-  swarmBoardPosts: string;
-  swarmWorking: string;
   computerUseLiveBanner: string;
   computerUseOpen: string;
   alsoOpenOnCount: string;
@@ -636,11 +631,6 @@ const EN: SessionStrings = {
   kettuFileAllowedTitle: 'File access granted',
   kettuSentToAgent: 'Sent to the agent',
   kettuShowAllGiven: 'Show all it was given',
-  swarmOpenAction: 'Open Swarm',
-  swarmDoneCount: '{done}/{total} done',
-  swarmQuotaPaused: 'Quota paused',
-  swarmBoardPosts: '{count} board posts',
-  swarmWorking: '{count} working',
   computerUseLiveBanner: 'Watch it live and take over',
   computerUseOpen: 'Open',
   alsoOpenOnCount: 'Also open on {count} other',
@@ -933,11 +923,6 @@ const ZH: SessionStrings = {
   kettuFileAllowedTitle: '已授予文件访问权限',
   kettuSentToAgent: '发送给智能体的内容',
   kettuShowAllGiven: '查看全部上下文',
-  swarmOpenAction: '打开 Swarm',
-  swarmDoneCount: '已完成 {done}/{total}',
-  swarmQuotaPaused: '额度已暂停',
-  swarmBoardPosts: '{count} 条看板消息',
-  swarmWorking: '{count} 个运行中',
   computerUseLiveBanner: '实时观看并接管桌面',
   computerUseOpen: '打开',
   alsoOpenOnCount: '另在 {count} 台设备打开',

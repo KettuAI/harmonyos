@@ -49,6 +49,8 @@ import {
   sealPushBytes,
   signInText,
   signRelayChallenge,
+  codeLanguageFromFence,
+  codeLanguageFromPath,
   tokenizeCodeLine,
   utf8Decode,
   utf8Encode,
@@ -918,6 +920,31 @@ test('Inbox prioritization and syntax highlighter', () => {
   assert.equal(tokens.some((t) => t.kind === 'keyword' && t.text === 'async'), true);
   assert.equal(tokens.some((t) => t.kind === 'number' && t.text === '4831'), true);
   assert.equal(tokens.some((t) => t.kind === 'comment'), true);
+
+  // ArkTS (.ets, .d.ets) and arkts code-fence detection & decorator tokenization
+  assert.equal(codeLanguageFromPath('entry/src/main/ets/pages/Index.ets'), 'typescript');
+  assert.equal(codeLanguageFromPath('entry/src/main/ets/types/api.d.ets'), 'typescript');
+  assert.equal(codeLanguageFromPath('entry\\src\\main\\ets\\pages\\INDEX.ETS'), 'typescript');
+  assert.equal(codeLanguageFromPath('.ets'), null);
+  assert.equal(codeLanguageFromPath('ets'), null);
+  assert.equal(codeLanguageFromPath('Index.ets.bak'), null);
+  assert.equal(codeLanguageFromPath('Index.arkts'), null);
+  assert.equal(codeLanguageFromPath('.bashrc'), 'bash');
+
+  assert.equal(codeLanguageFromFence('ets'), 'typescript');
+  assert.equal(codeLanguageFromFence('ETS'), 'typescript');
+  assert.equal(codeLanguageFromFence('.ets'), 'typescript');
+  assert.equal(codeLanguageFromFence('arkts'), 'typescript');
+  assert.equal(codeLanguageFromFence('ArkTS'), 'typescript');
+  assert.equal(codeLanguageFromFence('  arkts  '), 'typescript');
+  assert.equal(codeLanguageFromFence('.arkts'), null);
+
+  const arkTokens = tokenizeCodeLine('@Component struct Index implements Page { @State private count: number = 1; }');
+  assert.equal(arkTokens.some((t) => t.kind === 'type' && t.text === '@Component'), true);
+  assert.equal(arkTokens.some((t) => t.kind === 'type' && t.text === '@State'), true);
+  assert.equal(arkTokens.some((t) => t.kind === 'keyword' && t.text === 'struct'), true);
+  assert.equal(arkTokens.some((t) => t.kind === 'keyword' && t.text === 'implements'), true);
+  assert.equal(arkTokens.some((t) => t.kind === 'keyword' && t.text === 'private'), true);
 });
 
 test('account relay trust requires an unambiguous authority', () => {
