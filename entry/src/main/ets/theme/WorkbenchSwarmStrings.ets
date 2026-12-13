@@ -78,38 +78,52 @@ export interface WorkbenchSwarmCopy {
   pluginActionFailed: string;
   pluginConfirm: string;
   pluginRefresh: string;
-  // Swarm UI (Live Dock, Board, Members, Graph, Member DM)
+  // Swarm UI (Lanes + Board, Header chip, Thread approval row, Member DM)
   swarmTitle: string;
-  swarmDockPrefix: string;
-  swarmActiveStandby: string;
-  swarmDoneRatio: string;
+  swarmUntitled: string;
   swarmLive: string;
   swarmDone: string;
-  swarmIdle: string;
-  swarmBrief: string;
   swarmStall: string;
-  swarmTabBoard: string;
-  swarmTabMembers: string;
-  swarmTabGraph: string;
-  swarmSearchBoard: string;
-  swarmFollow: string;
-  swarmAllChannels: string;
-  swarmNewMessages: string;
-  swarmNoMatchingPosts: string;
-  swarmClearFilterHint: string;
-  swarmSearchMembers: string;
-  swarmSectionCoordinator: string;
-  swarmSectionWorking: string;
-  swarmSectionStandby: string;
+  swarmLanesRunning: string;
+  swarmLanesNeedsYouOne: string;
+  swarmLanesNeedsYouOther: string;
+  swarmLanesDone: string;
+  swarmLanesLastWindow: string;
+  swarmLanesIdle: string;
+  swarmLanesNeedsYouTag: string;
+  swarmLanesNow: string;
+  swarmLanesApprove: string;
+  swarmLanesReject: string;
+  swarmLanesShowMessages: string;
+  swarmLanesStateDone: string;
+  swarmLanesStateRunning: string;
+  swarmLanesStateWaiting: string;
+  swarmLanesStateFailed: string;
+  swarmBoardEveryone: string;
+  swarmBoardEveryoneLower: string;
+  swarmBoardYou: string;
+  swarmBoardLive: string;
+  swarmBoardTo: string;
+  swarmBoardToEveryone: string;
+  swarmBoardHandoff: string;
+  swarmBoardNeedsYou: string;
+  swarmBoardEmptyLive: string;
+  swarmBoardEmptyIdle: string;
+  swarmBoardFactPost: string;
+  swarmBoardFactChannel: string;
+  swarmBoardFactModel: string;
+  swarmHeaderWorking: string;
+  swarmHeaderNeedsYouOne: string;
+  swarmHeaderNeedsYouOther: string;
+  swarmHeaderDone: string;
+  swarmApprovalNeedsYou: string;
+  swarmApprovalOpen: string;
+  swarmApprovalFallbackTitle: string;
   swarmSectionRemoved: string;
-  swarmQuotaPaused: string;
-  swarmLatestSeq: string;
   swarmActionOpenSession: string;
   swarmActionSwitchModel: string;
   swarmActionRemove: string;
-  swarmActionsFootnote: string;
   swarmDraftedForCoordinator: string;
-  swarmTapNodeHint: string;
   swarmEmptyTitle: string;
   swarmEmptyDetail: string;
   swarmRoleCoordinator: string;
@@ -211,38 +225,52 @@ const EN: WorkbenchSwarmCopy = {
   pluginConfirm: 'Confirm',
   pluginRefresh: 'Refresh',
   swarmTitle: 'Swarm',
-  swarmDockPrefix: 'Swarm · {title}',
-  swarmActiveStandby: '{active} active · {standby} standby',
-  swarmDoneRatio: '{done} / {total} done',
+  swarmUntitled: 'Untitled Swarm',
   swarmLive: 'Live',
   swarmDone: 'Done',
-  swarmIdle: 'Idle',
-  swarmBrief: 'Brief',
-  swarmStall: 'Stall',
-  swarmTabBoard: 'Board',
-  swarmTabMembers: 'Members',
-  swarmTabGraph: 'Graph',
-  swarmSearchBoard: 'Search posts, @member or #seq…',
-  swarmFollow: 'Follow',
-  swarmAllChannels: 'All channels',
-  swarmNewMessages: 'New messages',
-  swarmNoMatchingPosts: 'No matching posts',
-  swarmClearFilterHint: 'Clear the filter to see all posts on the shared board.',
-  swarmSearchMembers: 'Search members, roles or models…',
-  swarmSectionCoordinator: 'Coordinator',
-  swarmSectionWorking: 'Working',
-  swarmSectionStandby: 'Standby · idle at zero cost',
+  swarmStall: 'Stalled',
+  swarmLanesRunning: '{count} running',
+  swarmLanesNeedsYouOne: '{count} needs you',
+  swarmLanesNeedsYouOther: '{count} need you',
+  swarmLanesDone: 'Done',
+  swarmLanesLastWindow: 'Last {window}',
+  swarmLanesIdle: 'Idle',
+  swarmLanesNeedsYouTag: 'Needs you',
+  swarmLanesNow: 'now',
+  swarmLanesApprove: 'Approve',
+  swarmLanesReject: 'Reject',
+  swarmLanesShowMessages: 'Show messages',
+  swarmLanesStateDone: 'Done',
+  swarmLanesStateRunning: 'Running',
+  swarmLanesStateWaiting: 'Needs you',
+  swarmLanesStateFailed: 'Stalled',
+  swarmBoardEveryone: 'Everyone',
+  swarmBoardEveryoneLower: 'everyone',
+  swarmBoardYou: 'You',
+  swarmBoardLive: 'Live',
+  swarmBoardTo: 'to',
+  swarmBoardToEveryone: 'to everyone',
+  swarmBoardHandoff: 'Handoff',
+  swarmBoardNeedsYou: 'Needs you',
+  swarmBoardEmptyLive: "No messages yet — they'll appear here as the team works.",
+  swarmBoardEmptyIdle: 'No messages yet.',
+  swarmBoardFactPost: 'Post',
+  swarmBoardFactChannel: 'Channel',
+  swarmBoardFactModel: 'Model',
+  swarmHeaderWorking: '{count} working',
+  swarmHeaderNeedsYouOne: '{count} needs you',
+  swarmHeaderNeedsYouOther: '{count} need you',
+  swarmHeaderDone: 'Done',
+  swarmApprovalNeedsYou: '{member} needs your approval',
+  swarmApprovalOpen: 'Open',
+  swarmApprovalFallbackTitle: 'Approval requested',
   swarmSectionRemoved: 'Removed',
-  swarmQuotaPaused: 'Quota paused',
-  swarmLatestSeq: 'Latest #{seq}',
   swarmActionOpenSession: 'Open session',
   swarmActionSwitchModel: 'Switch model…',
   swarmActionRemove: 'Remove',
-  swarmActionsFootnote: 'Switch model and Remove go to @coordinator as a message you check before sending.',
   swarmDraftedForCoordinator: 'Drafted message for @coordinator',
-  swarmTapNodeHint: 'Tap a node to focus its links',
   swarmEmptyTitle: 'No Swarm in this session',
-  swarmEmptyDetail: 'Start a Swarm with /swarm to watch its shared board, members, and collaboration graph here.',
+  swarmEmptyDetail: 'Start a Swarm with /swarm to watch member lanes and the shared board here.',
   swarmRoleCoordinator: 'Coordinator',
   swarmRoleWorker: 'Worker',
   swarmRoleVerifier: 'Verifier',
@@ -342,38 +370,52 @@ const ZH: WorkbenchSwarmCopy = {
   pluginConfirm: '确认',
   pluginRefresh: '刷新',
   swarmTitle: 'Swarm',
-  swarmDockPrefix: 'Swarm · {title}',
-  swarmActiveStandby: '{active} 运行中 · {standby} 待命',
-  swarmDoneRatio: '已完成 {done} / {total}',
+  swarmUntitled: '未命名 Swarm',
   swarmLive: '实时',
   swarmDone: '已完成',
-  swarmIdle: '空闲',
-  swarmBrief: '简报',
-  swarmStall: '阻塞',
-  swarmTabBoard: '留言板',
-  swarmTabMembers: '成员',
-  swarmTabGraph: '协作图',
-  swarmSearchBoard: '搜索留言、@成员 或 #序号…',
-  swarmFollow: '跟随',
-  swarmAllChannels: '全部频道',
-  swarmNewMessages: '新留言',
-  swarmNoMatchingPosts: '没有匹配的留言',
-  swarmClearFilterHint: '清除筛选条件即可查看共享留言板上的全部留言。',
-  swarmSearchMembers: '搜索成员、角色或模型…',
-  swarmSectionCoordinator: '协调者',
-  swarmSectionWorking: '工作中',
-  swarmSectionStandby: '待命 · 零开销休眠',
+  swarmStall: '已停滞',
+  swarmLanesRunning: '{count} 运行中',
+  swarmLanesNeedsYouOne: '{count} 需要你',
+  swarmLanesNeedsYouOther: '{count} 需要你',
+  swarmLanesDone: '已完成',
+  swarmLanesLastWindow: '最近 {window}',
+  swarmLanesIdle: '空闲',
+  swarmLanesNeedsYouTag: '需要你',
+  swarmLanesNow: '现在',
+  swarmLanesApprove: '批准',
+  swarmLanesReject: '拒绝',
+  swarmLanesShowMessages: '查看消息',
+  swarmLanesStateDone: '已完成',
+  swarmLanesStateRunning: '运行中',
+  swarmLanesStateWaiting: '需要你',
+  swarmLanesStateFailed: '已停滞',
+  swarmBoardEveryone: '全部',
+  swarmBoardEveryoneLower: '所有人',
+  swarmBoardYou: '你',
+  swarmBoardLive: '实时',
+  swarmBoardTo: '发给',
+  swarmBoardToEveryone: '发给所有人',
+  swarmBoardHandoff: '交接',
+  swarmBoardNeedsYou: '需要你',
+  swarmBoardEmptyLive: '暂无消息——团队开始协作后会在这里出现。',
+  swarmBoardEmptyIdle: '暂无消息。',
+  swarmBoardFactPost: '序号',
+  swarmBoardFactChannel: '频道',
+  swarmBoardFactModel: '模型',
+  swarmHeaderWorking: '{count} 运行中',
+  swarmHeaderNeedsYouOne: '{count} 需要你',
+  swarmHeaderNeedsYouOther: '{count} 需要你',
+  swarmHeaderDone: '已完成',
+  swarmApprovalNeedsYou: '{member} 需要你审批',
+  swarmApprovalOpen: '打开',
+  swarmApprovalFallbackTitle: '待审批请求',
   swarmSectionRemoved: '已移除',
-  swarmQuotaPaused: '额度暂停',
-  swarmLatestSeq: '最新 #{seq}',
   swarmActionOpenSession: '打开私聊会话',
   swarmActionSwitchModel: '切换模型…',
   swarmActionRemove: '移除成员',
-  swarmActionsFootnote: '切换模型与移除成员会先填入 @coordinator 的输入框，由你确认后再发送。',
   swarmDraftedForCoordinator: '已为 @coordinator 起草消息',
-  swarmTapNodeHint: '点按节点可高亮其通信连线',
   swarmEmptyTitle: '此会话未开启 Swarm',
-  swarmEmptyDetail: '使用 /swarm 启动多智能体协作后，即可在此查看共享留言板、成员状态与协作图。',
+  swarmEmptyDetail: '使用 /swarm 启动多智能体协作后，即可在此查看成员泳道与共享消息板。',
   swarmRoleCoordinator: '协调者',
   swarmRoleWorker: '协作者',
   swarmRoleVerifier: '验证者',

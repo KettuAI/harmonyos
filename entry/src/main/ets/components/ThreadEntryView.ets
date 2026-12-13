@@ -36,7 +36,6 @@ import type {
   SettingsChangeDecision,
   SiteAccessChoice,
   SurfaceAccessChoice,
-  SwarmSnapshotLite,
   ThreadEntry,
   WorkflowSuggestionItem,
   WorkflowSuggestionReply,
@@ -92,7 +91,6 @@ import {
   KettuEventLine,
   RemoteDelegationEntryCard,
   StepCheckCard,
-  SwarmReceiptCard,
   TurnFooter,
   UnknownEntryCard,
 } from './ThreadParityCards';
@@ -427,7 +425,7 @@ export struct ThreadEntryView {
             this.row.entries[0].severity === 'warning' ? this.palette.warning : this.palette.ink2)
           .padding(10).width('100%').borderRadius(10)
           .backgroundColor(this.row.entries[0].severity === 'error' ? this.palette.dangerTint : this.palette.subtle);
-      } else if (this.row.entries[0].kind === 'unsupported') {
+      } else if (this.row.entries[0].kind === 'unsupported' && swarmReceiptOf(this.row.entries[0]) === undefined) {
         UnknownEntryCard({
           hostName: this.hostName,
           rawKind: unknownEntryKindOf(this.row.entries[0]) ?? '',
@@ -458,7 +456,6 @@ export struct StoreThreadEntryView {
   @Prop textSizeIndex: number = 2;
   @Prop online: boolean = true;
   @Prop isDark: boolean = false;
-  @Prop swarmSummary: SwarmSnapshotLite | undefined = undefined;
   onResolvePermission: (requestId: string, optionId: string, note?: string) => Promise<void> = async () => {};
   onSubmitQuestion: (requestId: string, answers: QuestionAnswer[]) => Promise<void> = async () => {};
   onOpenSession: (fullSessionId: string) => void = () => {};
@@ -472,7 +469,6 @@ export struct StoreThreadEntryView {
   onOpenMedia?: (item: MediaItem) => void;
   onOpenMcpServer?: (hostId: string, serverId: string) => void;
   onOpenDecisionCompare?: (entry: DecisionEntry, selectedOptionId: string) => void;
-  onOpenSwarm?: () => void;
 
   private workflowSuggestionFor(cardId: string): WorkflowSuggestionItem | undefined {
     const list = this.store.workflowSuggestionsFor(this.sessionId);
@@ -1027,20 +1023,10 @@ export struct StoreThreadEntryView {
             }
           },
         });
-      } else if ((this.row.entries[0].kind === 'swarm_receipt' || this.row.entries[0].kind === 'unsupported') &&
-        swarmReceiptOf(this.row.entries[0]) !== undefined) {
-        SwarmReceiptCard({
-          receipt: swarmReceiptOf(this.row.entries[0]),
-          swarm: this.swarmSummary,
-          palette: this.palette,
-          lang: this.strings.language,
-          textSizeIndex: this.textSizeIndex,
-          reduceMotion: this.store.reduceMotion,
-          onOpenSwarm: (): void => {
-            if (this.onOpenSwarm !== undefined) this.onOpenSwarm();
-          },
-        });
-      } else if (this.row.entries[0].kind === 'unsupported') {
+      } else if (this.row.entries[0].kind === 'swarm_receipt' ||
+        (this.row.entries[0].kind === 'unsupported' && swarmReceiptOf(this.row.entries[0]) !== undefined)) {
+        // Legacy Swarm receipt entries are retired in favor of the top-bar Swarm chip and lanes view.
+      } else if (this.row.entries[0].kind === 'unsupported' && swarmReceiptOf(this.row.entries[0]) === undefined) {
         UnknownEntryCard({
           hostName: this.hostName,
           rawKind: unknownEntryKindOf(this.row.entries[0]) ?? '',

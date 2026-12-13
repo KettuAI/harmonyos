@@ -61,6 +61,14 @@ import {
   parseWorkflowSuggestion,
 } from './RequestProtocol';
 import {
+  parseSwarmBadgeSummaryWire,
+  parseSwarmMemberInfo,
+  parseSwarmSnapshot,
+  registerSwarmBadgeSummary,
+  registerSwarmFullSnapshot,
+  registerSwarmMemberInfo,
+} from './SwarmProtocol';
+import {
   encodeStepPick, encodeTaskStart, parseArtifactCommentThreads, parseBranchList, parsePullRequestRef,
   parseSessionOutputs, parseSessionTaskRef, parseTaskDeliveryEntry, parseTaskList, parseTaskSummary,
   parseTaskView, parseWorkflowEntry, parseWorkflowFile, parseWorkflowList, parseWorkflowRefresh,
@@ -5286,6 +5294,23 @@ export class LiveSessions {
       const parsedSwarm = parseSwarmSnapshotLite(raw.session.swarm);
       registerSessionSwarm(sessionId, parsedSwarm);
       registerSessionSwarm(fullSessionId, parsedSwarm);
+      const fullSwarm = parseSwarmSnapshot(raw.session.swarm);
+      if (fullSwarm !== null) {
+        registerSwarmFullSnapshot(sessionId, fullSwarm);
+        registerSwarmFullSnapshot(fullSessionId, fullSwarm);
+      } else {
+        const badgeSwarm = parseSwarmBadgeSummaryWire(raw.session.swarm);
+        if (badgeSwarm !== null) {
+          registerSwarmBadgeSummary(sessionId, badgeSwarm);
+          registerSwarmBadgeSummary(fullSessionId, badgeSwarm);
+        }
+      }
+    }
+    const rawSubagentMeta = optionalObject(raw.session.subagent);
+    const parsedSwarmMember = parseSwarmMemberInfo(rawSubagentMeta?.swarmMember ?? raw.session.swarmMember);
+    if (parsedSwarmMember !== null) {
+      registerSwarmMemberInfo(sessionId, parsedSwarmMember);
+      registerSwarmMemberInfo(fullSessionId, parsedSwarmMember);
     }
     const rawLastTurn = optionalObject(raw.session.lastTurn);
     const continuesAt = optionalNumber(rawLastTurn?.continuesAt);
@@ -5546,6 +5571,17 @@ export class LiveSessions {
       registerSessionContinuesAt(fullSummaryId, null);
     }
     if (raw.swarm !== undefined) {
+      const fullSwarm = parseSwarmSnapshot(raw.swarm);
+      if (fullSwarm !== null) {
+        registerSwarmFullSnapshot(id, fullSwarm);
+        registerSwarmFullSnapshot(fullSummaryId, fullSwarm);
+      } else {
+        const badgeSwarm = parseSwarmBadgeSummaryWire(raw.swarm);
+        if (badgeSwarm !== null) {
+          registerSwarmBadgeSummary(id, badgeSwarm);
+          registerSwarmBadgeSummary(fullSummaryId, badgeSwarm);
+        }
+      }
       const parsedSwarm = parseSwarmSnapshotLite(raw.swarm);
       if (parsedSwarm !== null) {
         const existing = sessionSwarmOf(fullSummaryId) ?? sessionSwarmOf(id);
@@ -5569,6 +5605,11 @@ export class LiveSessions {
           registerSessionSwarm(fullSummaryId, parsedSwarm);
         }
       }
+    }
+    const parsedSummarySwarmMember = parseSwarmMemberInfo(rawSubagent?.swarmMember ?? raw.swarmMember);
+    if (parsedSummarySwarmMember !== null) {
+      registerSwarmMemberInfo(id, parsedSummarySwarmMember);
+      registerSwarmMemberInfo(fullSummaryId, parsedSummarySwarmMember);
     }
     const plan = mapPlanProgress(raw.plan);
     const mcpChanged = mapMcpChanged(raw.mcpChanged);

@@ -65,13 +65,8 @@ import {
   parseSwarmFromSessionSnapshot,
   extractSwarmFromHostEvent,
   deriveSwarmBadgeSummary,
-  swarmActiveMembers,
-  swarmStandbyMembers,
-  swarmRemovedMembers,
-  swarmProgress,
-  swarmShowsChannels,
-  buildSwarmGraphEdges,
-  tokenizeSwarmPost,
+  deriveSwarmSidebarMembers,
+  countSwarmActivity,
   swarmSwitchModelPrompt,
   swarmRemoveMemberPrompt,
   buildSwarmDirectMessageParams,
@@ -352,7 +347,7 @@ test('plugin panel discovery, pane filtering, needs-setup detection, Format-1 vi
 
 // MARK: - Swarm Full Protocol
 
-test('swarm snapshot parsing, graph edge building, post tokenizer, host events, and DM helpers', () => {
+test('swarm snapshot parsing, activity counts, sidebar members, host events, and DM helpers', () => {
   const rawSwarm = {
     swarmId: 'sw-1',
     title: 'Harmony Hi-Fi',
@@ -379,31 +374,18 @@ test('swarm snapshot parsing, graph edge building, post tokenizer, host events, 
 
   const snap = parseSwarmSnapshot(rawSwarm);
   assert.ok(snap !== null);
-  assert.equal(swarmActiveMembers(snap).length, 2);
-  assert.equal(swarmStandbyMembers(snap).length, 1);
-  assert.equal(swarmRemovedMembers(snap).length, 1);
-  assert.equal(swarmProgress(snap.overview), 0.5);
-  assert.equal(swarmShowsChannels(snap), true);
+  assert.deepEqual(countSwarmActivity(snap, []), { workingCount: 2, needsYouCount: 0 });
 
   const badge = deriveSwarmBadgeSummary(snap);
   assert.equal(badge.activeCount, 2);
   assert.equal(badge.totalCount, 3); // killed excluded from live total
   assert.equal(badge.latestPost?.seq, 3);
 
-  // @all expands to live non-self members (ui, tests), excludes killed (old)
-  const edgesStep1 = buildSwarmGraphEdges(snap.members, snap.posts, 1);
-  assert.equal(edgesStep1.length, 2);
-  assert.deepEqual(edgesStep1.map((e) => `${e.from}->${e.to}`), ['coordinator->tests', 'coordinator->ui']);
-
-  const edgesAll = buildSwarmGraphEdges(snap.members, snap.posts);
-  assert.equal(edgesAll.length, 4);
-
-  const tokens = tokenizeSwarmPost('See `code` @ui and #2, email a@b.com or path/to/#3');
-  assert.equal(tokens.some((t) => t.kind === 'code' && t.text === 'code'), true);
-  assert.equal(tokens.some((t) => t.kind === 'mention' && t.text === 'ui'), true);
-  assert.equal(tokens.some((t) => t.kind === 'ref' && t.refSeq === 2), true);
-  assert.equal(tokens.some((t) => t.kind === 'mention' && t.text === 'b'), false);
-  assert.equal(tokens.some((t) => t.kind === 'ref' && t.refSeq === 3), false);
+  const sidebarRows = deriveSwarmSidebarMembers(true, snap, []);
+  assert.deepEqual(
+    sidebarRows.map((m) => `${m.name}:${m.colorKey}:${m.working}`),
+    ['ui:purple:true', 'tests:green:false'],
+  );
 
   // Worker snapshot resolves coordinatorSessionId
   const workerState = parseSwarmFromSessionSnapshot({

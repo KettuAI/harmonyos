@@ -1,6 +1,118 @@
-// Pure TS harness-agnostic Swarm collaboration models, graph edge builder, post tokenizer,
-// coordinator prompt helpers, and wire RPC / event parsers.
-// Ported 1:1 from Kettu for iOS SwarmTypes.swift + HostClient+Swarm.swift (`src/shared/swarm.ts`).
+// Wire parsers, approval extraction, sidebar member derivation, and coordinator prompt helpers
+// for Swarm collaboration, built on the shared pure models in `@kettu/kit`.
+
+import {
+  DEFAULT_SWARM_CHANNEL,
+  assignSwarmMemberColors,
+  computeSwarmTimelineSpan,
+  countSwarmActivity,
+  deriveSwarmBadgeSummary,
+  deriveSwarmBoardMessages,
+  deriveSwarmLanes,
+  deriveSwarmOverview,
+  deriveSwarmStatus,
+  formatSwarmPostPreview,
+  inferSwarmMemberRole,
+  inferSwarmPostKind,
+  inferSwarmWorkerRole,
+  isSessionRunning,
+  isSwarmMemberInfo,
+  isSwarmSnapshot,
+  normalizeSwarmWorkspaceMode,
+  parseSwarmMentions,
+  parseSwarmRefs,
+  parseSwarmTimestamp,
+  rawSessionIdOf,
+  stripSwarmPostTitle,
+  swarmMemberColorOf,
+  swarmMemberInitial,
+} from '../../../../../kettu_kit/src/main/ets/index';
+import type {
+  OpenRequest,
+  PermissionOption,
+  SessionSummary,
+  SwarmActivityCounts,
+  SwarmBadgeLatestPost,
+  SwarmBadgeSummary,
+  SwarmBoardMessage,
+  SwarmBoardMessageKind,
+  SwarmColorMemberInput,
+  SwarmLaneAgent,
+  SwarmLaneTask,
+  SwarmLaneTaskStatus,
+  SwarmLanesOptions,
+  SwarmLanesResult,
+  SwarmMember,
+  SwarmMemberColorKey,
+  SwarmMemberInfo,
+  SwarmMemberRole,
+  SwarmMemberState,
+  SwarmOverview,
+  SwarmPendingApproval,
+  SwarmPost,
+  SwarmPostKind,
+  SwarmSnapshot,
+  SwarmSource,
+  SwarmStatus,
+  SwarmWorkerRole,
+  SwarmWorkspaceMode,
+  SwarmWorkstream,
+  SwarmWorkstreamStatus,
+} from '../../../../../kettu_kit/src/main/ets/index';
+
+export {
+  DEFAULT_SWARM_CHANNEL,
+  assignSwarmMemberColors,
+  computeSwarmTimelineSpan,
+  countSwarmActivity,
+  deriveSwarmBadgeSummary,
+  deriveSwarmBoardMessages,
+  deriveSwarmLanes,
+  deriveSwarmOverview,
+  deriveSwarmStatus,
+  formatSwarmPostPreview,
+  inferSwarmMemberRole,
+  inferSwarmPostKind,
+  inferSwarmWorkerRole,
+  isSwarmMemberInfo,
+  isSwarmSnapshot,
+  normalizeSwarmWorkspaceMode,
+  parseSwarmMentions,
+  parseSwarmRefs,
+  parseSwarmTimestamp,
+  stripSwarmPostTitle,
+  swarmMemberColorOf,
+  swarmMemberInitial,
+};
+export type {
+  SwarmActivityCounts,
+  SwarmBadgeLatestPost,
+  SwarmBadgeSummary,
+  SwarmBoardMessage,
+  SwarmBoardMessageKind,
+  SwarmColorMemberInput,
+  SwarmLaneAgent,
+  SwarmLaneTask,
+  SwarmLaneTaskStatus,
+  SwarmLanesOptions,
+  SwarmLanesResult,
+  SwarmMember,
+  SwarmMemberColorKey,
+  SwarmMemberInfo,
+  SwarmMemberRole,
+  SwarmMemberState,
+  SwarmOverview,
+  SwarmPendingApproval,
+  SwarmPost,
+  SwarmPostKind,
+  SwarmSnapshot,
+  SwarmSource,
+  SwarmStatus,
+  SwarmWorkerRole,
+  SwarmWorkspaceMode,
+  SwarmWorkstream,
+  SwarmWorkstreamStatus,
+};
 
 type WireObject = Record<string, unknown>;
 
@@ -38,193 +150,100 @@ function numArray(v: unknown): number[] {
   return out;
 }
 
-// MARK: - Core Swarm Types
-
-export type SwarmMemberRole = 'coordinator' | 'worker' | 'verifier' | 'monitor';
-export type SwarmMemberState = 'working' | 'waiting' | 'stopped' | 'killed';
-export type SwarmWorkspaceMode = 'inherit' | 'share' | 'branch';
-export type SwarmPostKind = 'brief' | 'done' | 'stall' | 'normal';
-export type SwarmStatus = 'active' | 'idle' | 'done';
-export type SwarmSource = 'disk' | 'acp_fallback';
-export type SwarmWorkstreamStatus = 'pending' | 'active' | 'done';
-
-export interface SwarmMember {
-  name: string;
-  conversationId: string;
-  sessionId?: string;
-  role: SwarmMemberRole;
-  state: SwarmMemberState;
-  quotaPaused?: boolean;
-  model?: string;
-  workspaceMode: SwarmWorkspaceMode;
-  channels: string[];
-  lastReadSeq: number;
-  lastPostSeq: number;
-  summary?: string;
-}
-
-export interface SwarmPost {
-  seq: number;
-  agent: string;
-  text: string;
-  time: string;
-  kind: SwarmPostKind;
-  channel: string;
-  mentions: string[];
-  refs: number[];
-}
-
-export interface SwarmWorkstream {
-  id: string;
-  title: string;
-  goal?: string;
-  members: string[];
-  doneCount: number;
-  totalCount: number;
-  status: SwarmWorkstreamStatus;
-}
-
-export interface SwarmOverview {
-  goal?: string;
-  doneCount: number;
-  totalCount: number;
-  streams: SwarmWorkstream[];
-}
-
-export interface SwarmSnapshot {
-  swarmId: string;
-  title: string;
-  status: SwarmStatus;
-  createdAt?: string;
-  source: SwarmSource;
-  members: SwarmMember[];
-  posts: SwarmPost[];
-  channels: string[];
-  overview: SwarmOverview;
-}
-
-export interface SwarmBadgeLatestPost {
-  seq: number;
-  agent: string;
-  preview: string;
-}
-
-export interface SwarmBadgeSummary {
-  title: string;
-  activeCount: number;
-  totalCount: number;
-  postCount: number;
-  waitingApprovalCount: number;
-  latestPost?: SwarmBadgeLatestPost;
-}
-
-export interface SwarmMemberInfo {
-  coordinatorSessionId: string;
-  name: string;
-  role: SwarmMemberRole;
-  model?: string;
-  workspaceMode: SwarmWorkspaceMode;
-  killed: boolean;
-  directPromptable: boolean;
-}
-
 export interface SessionSwarmState {
   snapshot: SwarmSnapshot | null;
   memberInfo: SwarmMemberInfo | null;
   coordinatorSessionId: string | null;
 }
 
-// MARK: - Derived Helpers
-
-export function swarmActiveMembers(snapshot: SwarmSnapshot): SwarmMember[] {
-  return snapshot.members.filter((m: SwarmMember): boolean => m.state === 'working');
+export interface SwarmSidebarMember {
+  name: string;
+  colorKey: SwarmMemberColorKey;
+  sessionId: string | null;
+  summary: SessionSummary | null;
+  working: boolean;
+  needsYou: boolean;
 }
 
-export function swarmLiveMembers(snapshot: SwarmSnapshot): SwarmMember[] {
-  return snapshot.members.filter((m: SwarmMember): boolean => m.state !== 'killed');
+export interface SwarmApprovalOpenTarget {
+  swarmId: string;
+  sessionId: string;
+  entryId: string;
+  memberName: string;
 }
 
-export function swarmStandbyMembers(snapshot: SwarmSnapshot): SwarmMember[] {
-  return snapshot.members.filter((m: SwarmMember): boolean =>
-    m.role !== 'coordinator' && (m.state === 'waiting' || m.state === 'stopped'));
-}
+// MARK: - In-Memory Full Snapshot & Badge Cache (shared by header, thread, session list, and panel)
 
-export function swarmRemovedMembers(snapshot: SwarmSnapshot): SwarmMember[] {
-  return snapshot.members.filter((m: SwarmMember): boolean => m.state === 'killed');
-}
+const fullSnapshotCache: Map<string, SwarmSnapshot> = new Map();
+const badgeSummaryCache: Map<string, SwarmBadgeSummary> = new Map();
+const memberInfoCache: Map<string, SwarmMemberInfo> = new Map();
+const SWARM_CACHE_MAX: number = 128;
 
-export function swarmProgress(overview: SwarmOverview): number {
-  if (overview.totalCount <= 0) return 0;
-  return Math.min(1, Math.max(0, overview.doneCount / overview.totalCount));
-}
-
-export function swarmShowsChannels(snapshot: SwarmSnapshot): boolean {
-  return snapshot.channels.length > 1;
-}
-
-export function swarmLatestPost(snapshot: SwarmSnapshot): SwarmPost | null {
-  if (snapshot.posts.length === 0) return null;
-  let best = snapshot.posts[0];
-  for (let i = 1; i < snapshot.posts.length; i++) {
-    if (snapshot.posts[i].seq > best.seq) best = snapshot.posts[i];
+function boundedCacheSet<T>(map: Map<string, T>, key: string, value: T): void {
+  if (map.has(key)) map.delete(key);
+  map.set(key, value);
+  if (map.size > SWARM_CACHE_MAX) {
+    const first = map.keys().next();
+    if (!first.done && first.value !== undefined) {
+      map.delete(first.value);
+    }
   }
-  return best;
 }
 
-/** Single-line preview matching `formatPostPreview` in `src/shared/swarm.ts`. */
-export function formatSwarmPostPreview(text: string): string {
-  const collapsed = text.replace(/\s+/g, ' ').trim();
-  if (collapsed.length <= 120) return collapsed;
-  return collapsed.slice(0, 120).trimEnd() + '\u2026';
-}
-
-export function deriveSwarmBadgeSummary(
-  snapshot: SwarmSnapshot,
-  waitingApprovalCount: number = 0,
-): SwarmBadgeSummary {
-  const live = swarmLiveMembers(snapshot);
-  let activeCount = 0;
-  for (let i = 0; i < live.length; i++) {
-    if (live[i].state === 'working') activeCount++;
+export function registerSwarmFullSnapshot(sessionId: string, snapshot: SwarmSnapshot | null): void {
+  if (sessionId.length === 0) return;
+  if (snapshot === null) {
+    fullSnapshotCache.delete(sessionId);
+  } else {
+    boundedCacheSet(fullSnapshotCache, sessionId, snapshot);
+    boundedCacheSet(badgeSummaryCache, sessionId, deriveSwarmBadgeSummary(snapshot));
   }
-  const latest = swarmLatestPost(snapshot);
-  const badge: SwarmBadgeSummary = {
-    title: snapshot.title,
-    activeCount,
-    totalCount: live.length,
-    postCount: snapshot.posts.length,
-    waitingApprovalCount: Math.max(0, Math.round(waitingApprovalCount)),
-  };
-  if (latest !== null) {
-    badge.latestPost = {
-      seq: latest.seq,
-      agent: latest.agent,
-      preview: formatSwarmPostPreview(latest.text),
-    };
+}
+
+export function swarmFullSnapshotOf(sessionId: string): SwarmSnapshot | undefined {
+  if (sessionId.length === 0) return undefined;
+  return fullSnapshotCache.get(sessionId) ?? fullSnapshotCache.get(rawSessionIdOf(sessionId));
+}
+
+export function registerSwarmBadgeSummary(sessionId: string, badge: SwarmBadgeSummary | null): void {
+  if (sessionId.length === 0) return;
+  if (badge === null) {
+    badgeSummaryCache.delete(sessionId);
+  } else {
+    boundedCacheSet(badgeSummaryCache, sessionId, badge);
   }
-  return badge;
 }
 
-// MARK: - Parsers
-
-function parseRole(raw: unknown): SwarmMemberRole {
-  if (raw === 'coordinator' || raw === 'verifier' || raw === 'monitor') return raw;
-  return 'worker';
+export function swarmBadgeSummaryOf(sessionId: string): SwarmBadgeSummary | undefined {
+  if (sessionId.length === 0) return undefined;
+  return badgeSummaryCache.get(sessionId) ?? badgeSummaryCache.get(rawSessionIdOf(sessionId));
 }
+
+export function registerSwarmMemberInfo(sessionId: string, info: SwarmMemberInfo | null): void {
+  if (sessionId.length === 0) return;
+  if (info === null) {
+    memberInfoCache.delete(sessionId);
+  } else {
+    boundedCacheSet(memberInfoCache, sessionId, info);
+  }
+}
+
+export function swarmMemberInfoOf(sessionId: string): SwarmMemberInfo | undefined {
+  if (sessionId.length === 0) return undefined;
+  return memberInfoCache.get(sessionId) ?? memberInfoCache.get(rawSessionIdOf(sessionId));
+}
+
+export function clearSwarmProtocolCaches(): void {
+  fullSnapshotCache.clear();
+  badgeSummaryCache.clear();
+  memberInfoCache.clear();
+}
+
+// MARK: - Wire Parsers
 
 function parseState(raw: unknown): SwarmMemberState {
   if (raw === 'working' || raw === 'stopped' || raw === 'killed') return raw;
   return 'waiting';
-}
-
-function parseWorkspaceMode(raw: unknown): SwarmWorkspaceMode {
-  if (raw === 'share' || raw === 'branch') return raw;
-  return 'inherit';
-}
-
-function parsePostKind(raw: unknown): SwarmPostKind {
-  if (raw === 'brief' || raw === 'done' || raw === 'stall') return raw;
-  return 'normal';
 }
 
 function parseStatus(raw: unknown): SwarmStatus {
@@ -242,20 +261,24 @@ export function parseSwarmMember(raw: unknown): SwarmMember | null {
   if (o === undefined) return null;
   const name = str(o.name);
   if (name.length === 0) return null;
-  return {
+  const model = optStr(o.model) ?? null;
+  const member: SwarmMember = {
     name,
     conversationId: str(o.conversationId),
-    sessionId: optStr(o.sessionId),
-    role: parseRole(o.role),
+    role: inferSwarmMemberRole(name, optStr(o.role)),
     state: parseState(o.state),
-    quotaPaused: typeof o.quotaPaused === 'boolean' ? o.quotaPaused : undefined,
-    model: optStr(o.model),
-    workspaceMode: parseWorkspaceMode(o.workspaceMode ?? o.workspace),
+    model,
+    workspaceMode: normalizeSwarmWorkspaceMode(o.workspaceMode ?? o.workspace),
     channels: strArray(o.channels),
     lastReadSeq: Math.max(0, Math.round(num(o.lastReadSeq))),
     lastPostSeq: Math.max(0, Math.round(num(o.lastPostSeq))),
-    summary: optStr(o.summary),
   };
+  const sid = optStr(o.sessionId);
+  if (sid !== undefined) member.sessionId = sid;
+  if (typeof o.quotaPaused === 'boolean') member.quotaPaused = o.quotaPaused;
+  const summary = optStr(o.summary);
+  if (summary !== undefined) member.summary = summary;
+  return member;
 }
 
 export function parseSwarmPost(raw: unknown): SwarmPost | null {
@@ -263,15 +286,18 @@ export function parseSwarmPost(raw: unknown): SwarmPost | null {
   if (o === undefined) return null;
   const seq = Math.round(num(o.seq, -1));
   if (seq < 0) return null;
+  const text = str(o.text);
+  const mentions = Array.isArray(o.mentions) ? strArray(o.mentions) : parseSwarmMentions(text);
+  const refs = Array.isArray(o.refs) ? numArray(o.refs) : parseSwarmRefs(text);
   return {
     seq,
     agent: str(o.agent),
-    text: str(o.text),
+    text,
     time: str(o.time),
-    kind: parsePostKind(o.kind),
-    channel: str(o.channel, 'general'),
-    mentions: strArray(o.mentions),
-    refs: numArray(o.refs),
+    kind: inferSwarmPostKind(text, optStr(o.kind)),
+    channel: str(o.channel, DEFAULT_SWARM_CHANNEL),
+    mentions,
+    refs,
   };
 }
 
@@ -281,6 +307,7 @@ export function parseSwarmSnapshot(raw: unknown): SwarmSnapshot | null {
   const swarmId = str(o.swarmId) || str(o.id);
   const title = str(o.title);
   if (swarmId.length === 0 && title.length === 0 && !Array.isArray(o.members)) return null;
+  if (!Array.isArray(o.members) && !Array.isArray(o.posts)) return null;
 
   const members: SwarmMember[] = [];
   if (Array.isArray(o.members)) {
@@ -297,42 +324,79 @@ export function parseSwarmSnapshot(raw: unknown): SwarmSnapshot | null {
     }
   }
   const ovObj = obj(o.overview);
-  const rawStreams = ovObj !== undefined ? (ovObj.streams ?? ovObj.workstreams) : undefined;
-  const streams: SwarmWorkstream[] = [];
-  if (Array.isArray(rawStreams)) {
-    for (let i = 0; i < rawStreams.length; i++) {
-      const s = obj(rawStreams[i]);
-      if (s === undefined) continue;
-      const id = str(s.id);
-      if (id.length === 0) continue;
-      streams.push({
-        id,
-        title: str(s.title),
-        goal: optStr(s.goal),
-        members: strArray(s.members),
-        doneCount: Math.max(0, Math.round(num(s.doneCount))),
-        totalCount: Math.max(0, Math.round(num(s.totalCount))),
-        status: parseWorkstreamStatus(s.status),
-      });
+  let overview: SwarmOverview;
+  if (ovObj !== undefined) {
+    const rawStreams = ovObj.streams ?? ovObj.workstreams;
+    const streams: SwarmWorkstream[] = [];
+    if (Array.isArray(rawStreams)) {
+      for (let i = 0; i < rawStreams.length; i++) {
+        const s = obj(rawStreams[i]);
+        if (s === undefined) continue;
+        const id = str(s.id);
+        if (id.length === 0) continue;
+        const ws: SwarmWorkstream = {
+          id,
+          title: str(s.title),
+          members: strArray(s.members),
+          doneCount: Math.max(0, Math.round(num(s.doneCount))),
+          totalCount: Math.max(0, Math.round(num(s.totalCount))),
+          status: parseWorkstreamStatus(s.status),
+        };
+        const goal = optStr(s.goal);
+        if (goal !== undefined) ws.goal = goal;
+        streams.push(ws);
+      }
     }
+    overview = {
+      doneCount: Math.max(0, Math.round(num(ovObj.doneCount))),
+      totalCount: Math.max(0, Math.round(num(ovObj.totalCount))),
+      streams,
+    };
+    const goal = optStr(ovObj.goal);
+    if (goal !== undefined) overview.goal = goal;
+  } else {
+    overview = deriveSwarmOverview(members, posts);
   }
-  const overview: SwarmOverview = {
-    goal: optStr(ovObj?.goal),
-    doneCount: Math.max(0, Math.round(num(ovObj?.doneCount))),
-    totalCount: Math.max(0, Math.round(num(ovObj?.totalCount))),
-    streams,
-  };
+  const channels = strArray(o.channels);
   return {
     swarmId,
     title,
     status: parseStatus(o.status),
-    createdAt: optStr(o.createdAt),
+    createdAt: optStr(o.createdAt) ?? null,
     source: o.source === 'acp_fallback' ? 'acp_fallback' : 'disk',
     members,
     posts,
-    channels: strArray(o.channels),
+    channels: channels.length > 0 ? channels : [DEFAULT_SWARM_CHANNEL],
     overview,
   };
+}
+
+export function parseSwarmBadgeSummaryWire(raw: unknown): SwarmBadgeSummary | null {
+  const o = obj(raw);
+  if (o === undefined) return null;
+  if (Array.isArray(o.members)) {
+    const full = parseSwarmSnapshot(o);
+    if (full !== null) return deriveSwarmBadgeSummary(full, num(o.waitingApprovalCount));
+  }
+  const title = str(o.title);
+  const hasCount = typeof o.activeCount === 'number' || typeof o.totalCount === 'number' || typeof o.postCount === 'number';
+  if (title.length === 0 && !hasCount) return null;
+  const badge: SwarmBadgeSummary = {
+    title,
+    activeCount: Math.max(0, Math.round(num(o.activeCount))),
+    totalCount: Math.max(0, Math.round(num(o.totalCount))),
+    postCount: Math.max(0, Math.round(num(o.postCount))),
+    waitingApprovalCount: Math.max(0, Math.round(num(o.waitingApprovalCount))),
+  };
+  const latest = obj(o.latestPost);
+  if (latest !== undefined) {
+    badge.latestPost = {
+      seq: Math.max(0, Math.round(num(latest.seq))),
+      agent: str(latest.agent),
+      preview: str(latest.preview),
+    };
+  }
+  return badge;
 }
 
 export function parseSwarmMemberInfo(raw: unknown): SwarmMemberInfo | null {
@@ -344,9 +408,9 @@ export function parseSwarmMemberInfo(raw: unknown): SwarmMemberInfo | null {
   return {
     coordinatorSessionId,
     name,
-    role: parseRole(o.role),
-    model: optStr(o.model),
-    workspaceMode: parseWorkspaceMode(o.workspaceMode ?? o.workspace),
+    role: inferSwarmWorkerRole(name, optStr(o.role)),
+    model: optStr(o.model) ?? null,
+    workspaceMode: normalizeSwarmWorkspaceMode(o.workspaceMode ?? o.workspace),
     killed: o.killed === true,
     directPromptable: o.directPromptable !== false,
   };
@@ -362,7 +426,8 @@ export function parseSwarmFromSessionSnapshot(raw: unknown, rawSessionId: string
   const snapshot = parseSwarmSnapshot(session.swarm);
   const subagent = obj(session.subagent);
   const memberInfo = parseSwarmMemberInfo(subagent?.swarmMember ?? session.swarmMember);
-  const coordinatorSessionId = memberInfo?.coordinatorSessionId ?? (snapshot !== null && rawSessionId.length > 0 ? rawSessionId : null);
+  const coordinatorSessionId = memberInfo?.coordinatorSessionId ??
+    (snapshot !== null && rawSessionId.length > 0 ? rawSessionId : null);
   return { snapshot, memberInfo, coordinatorSessionId };
 }
 
@@ -402,154 +467,286 @@ export function extractSwarmFromHostEvent(
   return null;
 }
 
-// MARK: - Directed `@mention` Collaboration Graph Builder
+// MARK: - Member Session Resolution, Sidebar Rows & Pending Approval Extraction
 
-export interface SwarmGraphEdge {
-  id: string;
-  from: string;
-  to: string;
-  count: number;
-  latestSeq: number;
+function qualifyFullSessionId(hostId: string, rawOrFullId: string): string {
+  if (rawOrFullId.length === 0) return '';
+  if (hostId.length === 0 || rawOrFullId.startsWith(`${hostId}/`)) return rawOrFullId;
+  return `${hostId}/${rawOrFullId}`;
 }
 
-export function buildSwarmGraphEdges(
-  members: SwarmMember[],
-  posts: SwarmPost[],
-  upToSeq?: number,
-): SwarmGraphEdge[] {
-  const canonicalByLower = new Map<string, string>();
-  const liveNames: string[] = [];
-  for (let i = 0; i < members.length; i++) {
-    const name = members[i].name;
-    canonicalByLower.set(name.toLowerCase(), name);
-    if (members[i].state !== 'killed') {
-      liveNames.push(name);
-    }
-  }
-  const counts = new Map<string, SwarmGraphEdge>();
+function normalizeMemberTitleKey(raw: string | undefined): string {
+  return (raw ?? '').trim().replace(/^@+/, '').toLowerCase();
+}
 
-  for (let i = 0; i < posts.length; i++) {
-    const post = posts[i];
-    if (upToSeq !== undefined && post.seq > upToSeq) continue;
-    const senderLower = post.agent.toLowerCase();
-    const from = canonicalByLower.get(senderLower) ?? post.agent;
-    const targets: string[] = [];
-    if (post.mentions.includes('all')) {
-      for (let m = 0; m < liveNames.length; m++) {
-        if (liveNames[m].toLowerCase() !== senderLower) targets.push(liveNames[m]);
-      }
-    } else {
-      for (let m = 0; m < post.mentions.length; m++) {
-        const lower = post.mentions[m].toLowerCase();
-        if (lower.startsWith('#') || lower === senderLower) continue;
-        const canonical = canonicalByLower.get(lower);
-        if (canonical !== undefined) targets.push(canonical);
-      }
-    }
-    const seen = new Set<string>();
-    for (let t = 0; t < targets.length; t++) {
-      const to = targets[t];
-      if (seen.has(to)) continue;
-      seen.add(to);
-      const key = `${from}->${to}`;
-      const existing = counts.get(key);
-      if (existing !== undefined) {
-        existing.count += 1;
-        if (post.seq > existing.latestSeq) existing.latestSeq = post.seq;
-      } else {
-        counts.set(key, { id: key, from, to, count: 1, latestSeq: post.seq });
+/** Resolves a Swarm member's full Kettu session ID (`hostId/rawId`) across loaded host sessions. */
+export function resolveSwarmMemberSessionId(
+  member: SwarmMember,
+  hostId: string,
+  coordinatorFullSessionId: string,
+  hostSessions: ReadonlyArray<SessionSummary>,
+): string | null {
+  if (member.role === 'coordinator') return coordinatorFullSessionId;
+  const byId = new Map<string, SessionSummary>();
+  for (let i = 0; i < hostSessions.length; i++) {
+    byId.set(hostSessions[i].id, hostSessions[i]);
+  }
+  if (member.sessionId !== undefined && member.sessionId.length > 0) {
+    const full = qualifyFullSessionId(hostId, member.sessionId);
+    if (byId.has(full)) return full;
+  }
+  if (member.conversationId.length > 0) {
+    for (let i = 0; i < hostSessions.length; i++) {
+      const s = hostSessions[i];
+      if (s.acpSessionId !== undefined && s.acpSessionId === member.conversationId) {
+        return s.id;
       }
     }
   }
-
-  return Array.from(counts.values()).sort((a: SwarmGraphEdge, b: SwarmGraphEdge): number => {
-    if (a.from !== b.from) return a.from < b.from ? -1 : 1;
-    return a.to < b.to ? -1 : (a.to > b.to ? 1 : 0);
-  });
-}
-
-// MARK: - Post Tokenizer (`@member`, `#seq`, inline code)
-
-export type SwarmPostTokenKind = 'text' | 'mention' | 'ref' | 'code';
-
-export interface SwarmPostToken {
-  kind: SwarmPostTokenKind;
-  text: string;
-  refSeq?: number;
-}
-
-function isIdentCharCode(code: number): boolean {
-  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) ||
-    (code >= 48 && code <= 57) || code === 95 || code === 45; // A-Z a-z 0-9 _ -
-}
-
-function isWordOrEmailCharCode(code: number): boolean {
-  return isIdentCharCode(code) || code === 46 || code === 37 || code === 43; // . % +
-}
-
-function isRefPrefixBlockedCode(code: number): boolean {
-  return isIdentCharCode(code) || code === 38 || code === 35 || code === 47 || code === 64; // & # / @
-}
-
-export function tokenizeSwarmPost(text: string): SwarmPostToken[] {
-  const tokens: SwarmPostToken[] = [];
-  let buffer = '';
-  let i = 0;
-
-  const flush = (): void => {
-    if (buffer.length > 0) {
-      tokens.push({ kind: 'text', text: buffer });
-      buffer = '';
+  const coordRawId = rawSessionIdOf(coordinatorFullSessionId);
+  const normalizedName = member.name.trim().toLowerCase();
+  for (let i = 0; i < hostSessions.length; i++) {
+    const s = hostSessions[i];
+    if (s.origin !== 'subagent') continue;
+    const pRaw = s.parentId !== undefined ? rawSessionIdOf(s.parentId) : '';
+    if (pRaw !== coordRawId) continue;
+    if (normalizeMemberTitleKey(s.title) === normalizedName) {
+      return s.id;
     }
-  };
+  }
+  if (member.sessionId !== undefined && member.sessionId.length > 0) {
+    return qualifyFullSessionId(hostId, member.sessionId);
+  }
+  return null;
+}
 
-  while (i < text.length) {
-    const ch = text[i];
-    // Inline code span
-    if (ch === '`') {
-      let j = i + 1;
-      while (j < text.length && text[j] !== '`' && text[j] !== '\n') j++;
-      if (j < text.length && text[j] === '`' && j > i + 1) {
-        flush();
-        tokens.push({ kind: 'code', text: text.slice(i + 1, j) });
-        i = j + 1;
-        continue;
+/**
+ * Derives Swarm member rows shown underneath a Coordinator row in the session list.
+ * Matches desktop `useSwarmSidebarMembers` color, working spinner, and amber needs-you semantics.
+ */
+export function deriveSwarmSidebarMembers(
+  hasSwarm: boolean,
+  snapshot: SwarmSnapshot | null,
+  subagents: ReadonlyArray<SessionSummary>,
+): SwarmSidebarMember[] {
+  if (!hasSwarm) return [];
+
+  const bySessionId = new Map<string, SessionSummary>();
+  const byRawSessionId = new Map<string, SessionSummary>();
+  const byConversationId = new Map<string, SessionSummary>();
+  const byNormalizedName = new Map<string, SessionSummary>();
+  for (let i = 0; i < subagents.length; i++) {
+    const sub = subagents[i];
+    bySessionId.set(sub.id, sub);
+    byRawSessionId.set(rawSessionIdOf(sub.id), sub);
+    if (sub.acpSessionId !== undefined && sub.acpSessionId.length > 0) {
+      byConversationId.set(sub.acpSessionId, sub);
+    }
+    const norm = normalizeMemberTitleKey(sub.title);
+    if (norm.length > 0 && !byNormalizedName.has(norm)) {
+      byNormalizedName.set(norm, sub);
+    }
+  }
+
+  if (snapshot !== null) {
+    const liveMembers: SwarmMember[] = [];
+    for (let i = 0; i < snapshot.members.length; i++) {
+      if (snapshot.members[i].state !== 'killed') liveMembers.push(snapshot.members[i]);
+    }
+    const colors = assignSwarmMemberColors(liveMembers);
+    const out: SwarmSidebarMember[] = [];
+    for (let i = 0; i < liveMembers.length; i++) {
+      const member = liveMembers[i];
+      if (member.role === 'coordinator') continue;
+      let matched: SessionSummary | undefined = undefined;
+      if (member.sessionId !== undefined && member.sessionId.length > 0) {
+        matched = bySessionId.get(member.sessionId) ?? byRawSessionId.get(rawSessionIdOf(member.sessionId));
       }
-    }
-    // @mention
-    if (ch === '@' && (i === 0 || !isWordOrEmailCharCode(text.charCodeAt(i - 1)))) {
-      let j = i + 1;
-      if (j < text.length && text[j] === '#') j++;
-      const startWord = j;
-      while (j < text.length && isIdentCharCode(text.charCodeAt(j))) j++;
-      if (j > startWord && (j >= text.length || text[j] !== '/')) {
-        flush();
-        tokens.push({ kind: 'mention', text: text.slice(i + 1, j) });
-        i = j;
-        continue;
+      if (matched === undefined && member.conversationId.length > 0) {
+        matched = byConversationId.get(member.conversationId);
       }
+      if (matched === undefined) {
+        matched = byNormalizedName.get(normalizeMemberTitleKey(member.name));
+      }
+      const needsYou = matched !== undefined && (matched.pendingRequestCount > 0 || matched.phase === 'needs_you');
+      const working = !needsYou && (member.state === 'working' || (matched !== undefined && isSessionRunning(matched)));
+      out.push({
+        name: member.name,
+        colorKey: swarmMemberColorOf(colors, member.name),
+        sessionId: matched?.id ?? member.sessionId ?? null,
+        summary: matched ?? null,
+        working,
+        needsYou,
+      });
     }
-    // #seq
-    if (ch === '#' && (i === 0 || !isRefPrefixBlockedCode(text.charCodeAt(i - 1)))) {
-      let j = i + 1;
-      if (j < text.length && text.charCodeAt(j) >= 49 && text.charCodeAt(j) <= 57) {
-        while (j < text.length && text.charCodeAt(j) >= 48 && text.charCodeAt(j) <= 57) j++;
-        if (j >= text.length || !isIdentCharCode(text.charCodeAt(j))) {
-          const seq = Number(text.slice(i + 1, j));
-          if (Number.isSafeInteger(seq) && seq > 0) {
-            flush();
-            tokens.push({ kind: 'ref', text: `#${seq}`, refSeq: seq });
-            i = j;
-            continue;
-          }
+    return out;
+  }
+
+  const prefixed: SessionSummary[] = [];
+  for (let i = 0; i < subagents.length; i++) {
+    if (subagents[i].title.trim().startsWith('@')) prefixed.push(subagents[i]);
+  }
+  const candidates = prefixed.length > 0 ? prefixed : subagents;
+  if (candidates.length === 0) return [];
+
+  const colorInputs: SwarmColorMemberInput[] = [{ name: 'coordinator', role: 'coordinator' }];
+  const names: string[] = [];
+  for (let i = 0; i < candidates.length; i++) {
+    const cleaned = candidates[i].title.trim().replace(/^@+/, '');
+    const name = cleaned.length > 0 ? cleaned : rawSessionIdOf(candidates[i].id);
+    names.push(name);
+    colorInputs.push({ name, role: 'worker' });
+  }
+  const colors = assignSwarmMemberColors(colorInputs);
+  const out: SwarmSidebarMember[] = [];
+  for (let i = 0; i < candidates.length; i++) {
+    const sub = candidates[i];
+    const name = names[i];
+    const needsYou = sub.pendingRequestCount > 0 || sub.phase === 'needs_you';
+    out.push({
+      name,
+      colorKey: swarmMemberColorOf(colors, name),
+      sessionId: sub.id,
+      summary: sub,
+      working: !needsYou && isSessionRunning(sub),
+      needsYou,
+    });
+  }
+  return out;
+}
+
+function pickAllowOptionId(options: ReadonlyArray<PermissionOption>): string | null {
+  for (let i = 0; i < options.length; i++) {
+    if (options[i].kind === 'allow_once') return options[i].optionId;
+  }
+  for (let i = 0; i < options.length; i++) {
+    if (options[i].kind === 'allow_always') return options[i].optionId;
+  }
+  return null;
+}
+
+function pickRejectOptionId(options: ReadonlyArray<PermissionOption>): string | null {
+  for (let i = 0; i < options.length; i++) {
+    if (options[i].kind === 'reject_once') return options[i].optionId;
+  }
+  for (let i = 0; i < options.length; i++) {
+    if (options[i].kind === 'reject_always') return options[i].optionId;
+  }
+  return null;
+}
+
+/** Input binding pairing a Swarm member with its loaded session summary and pending open requests. */
+export interface SwarmMemberApprovalSource {
+  memberName: string;
+  sessionId: string;
+  summary: SessionSummary;
+  requests: ReadonlyArray<OpenRequest>;
+  askedAtByEntry?: Record<string, number>;
+}
+
+/**
+ * Extracts `SwarmPendingApproval[]` from existing Kettu `OpenRequest` entries for Swarm member sessions.
+ * Only members with an unanswered permission/request appear; `state: 'waiting'` never produces an approval.
+ */
+export function extractSwarmPendingApprovals(
+  sources: ReadonlyArray<SwarmMemberApprovalSource>,
+  fallbackTitle: string,
+): SwarmPendingApproval[] {
+  const out: SwarmPendingApproval[] = [];
+  for (let i = 0; i < sources.length; i++) {
+    const src = sources[i];
+    const hasPending = src.summary.pendingRequestCount > 0 || src.summary.phase === 'needs_you' || src.requests.length > 0;
+    if (!hasPending) continue;
+
+    let added = 0;
+    for (let j = 0; j < src.requests.length; j++) {
+      const req = src.requests[j];
+      const entry = req.entry;
+      const askedAt = (src.askedAtByEntry !== undefined ? src.askedAtByEntry[req.entryId] : undefined) ??
+        entry?.createdAt ?? src.summary.updatedAt;
+      if (req.kind === 'permission' && entry?.permission !== undefined) {
+        const perm = entry.permission;
+        const title = (perm.title.trim().length > 0 ? perm.title.trim() : '') ||
+          (entry.tool?.name?.trim() ?? '') ||
+          (entry.tool?.summary?.trim() ?? '') ||
+          fallbackTitle;
+        const rawDetail = (perm.reason?.trim() ?? '') ||
+          (perm.command?.trim() ?? '') ||
+          (perm.toolKind === 'execute' ? (perm.rawInput?.trim() ?? '') : '');
+        const approval: SwarmPendingApproval = {
+          memberName: src.memberName,
+          sessionId: src.sessionId,
+          entryId: req.entryId,
+          requestId: perm.requestId,
+          title,
+          requestedAt: askedAt,
+          approveOptionId: pickAllowOptionId(perm.options),
+          rejectOptionId: pickRejectOptionId(perm.options),
+        };
+        if (rawDetail.length > 0 && rawDetail !== title) {
+          approval.ask = rawDetail;
         }
+        out.push(approval);
+        added++;
+      } else {
+        const title = entry?.permission?.title?.trim() ||
+          entry?.tool?.name?.trim() ||
+          entry?.tool?.summary?.trim() ||
+          entry?.text?.trim() ||
+          fallbackTitle;
+        out.push({
+          memberName: src.memberName,
+          sessionId: src.sessionId,
+          entryId: req.entryId,
+          requestId: null,
+          title,
+          requestedAt: askedAt,
+          approveOptionId: null,
+          rejectOptionId: null,
+        });
+        added++;
       }
     }
-    buffer += ch;
-    i++;
+    if (added === 0) {
+      out.push({
+        memberName: src.memberName,
+        sessionId: src.sessionId,
+        entryId: 'pending',
+        requestId: null,
+        title: fallbackTitle,
+        requestedAt: src.summary.updatedAt,
+        approveOptionId: null,
+        rejectOptionId: null,
+      });
+    }
   }
-  flush();
-  return tokens;
+  return out;
+}
+
+// MARK: - Board Focus Filter & Duration Formatting
+
+/** Returns true when a board message involves the focused member (sender, recipient, or broadcast). */
+export function swarmBoardMessageMatchesFocus(
+  message: SwarmBoardMessage,
+  focusAgent: string | null,
+): boolean {
+  if (focusAgent === null || focusAgent.length === 0) return true;
+  if (message.from === focusAgent) return true;
+  if (Array.isArray(message.to)) {
+    return message.to.includes(focusAgent) || (message.to.includes('all') && message.from !== focusAgent);
+  }
+  return message.to === focusAgent || (message.to === 'all' && message.from !== focusAgent);
+}
+
+/** Formats a duration in ms compactly (`<1m`, `3m`, `1h 5m`, `2h`). */
+export function formatSwarmDuration(durationMs: number): string {
+  const safe = Math.max(0, durationMs);
+  const mins = Math.round(safe / 60_000);
+  if (mins <= 0) return '<1m';
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.floor(mins / 60);
+  const rem = mins % 60;
+  return rem > 0 ? `${hours}h ${rem}m` : `${hours}h`;
 }
 
 // MARK: - Coordinator Composer Prefills & Direct Message Wire Params
