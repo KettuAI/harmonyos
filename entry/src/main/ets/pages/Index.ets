@@ -99,7 +99,6 @@ import {
   computeRequestBarBottomOffset,
 } from '../components/BottomNavDock';
 import { ComputerPickerSheet } from '../components/ComputerPicker';
-import { FoxBadge } from '../components/FoxMark';
 import { KettuIcon } from '../components/KettuIcon';
 import { RequestBar } from '../components/RequestBar';
 import { RequestSheet } from '../components/RequestSheet';
@@ -408,6 +407,63 @@ struct Index {
 
   private isSplitLayout(): boolean {
     return this.layoutMetrics().isSplit;
+  }
+
+  private showsDockedSidebarNow(): boolean {
+    const m = this.layoutMetrics();
+    if (!m.canDockSidebar || !this.sidebarOpenWide || this.topRoute()?.kind === 'artifact_viewer') {
+      return false;
+    }
+    const dockedWorkbench = m.canDockSidebar && this.canOpenWorkbenchInSplit() && this.workbenchOpen;
+    if (!m.canDockThreeColumns && dockedWorkbench) {
+      return false;
+    }
+    return true;
+  }
+
+  private showsNarrowSplitHomeRoot(): boolean {
+    return this.isSplitLayout() &&
+      !this.showsDockedSidebarNow() &&
+      this.topRoute() === undefined &&
+      this.currentTab === 0 &&
+      this.activeBotId.length === 0 &&
+      this.store.activeSessionId === null;
+  }
+
+  private showsDetailSidebarToggleOverlay(): boolean {
+    if (this.showsNarrowSplitHomeRoot()) {
+      return false;
+    }
+    const top = this.topRoute();
+    if (top === undefined) {
+      return true;
+    }
+    if (top.kind === 'settings') {
+      return this.showsDockedSidebarNow() &&
+        this.settingsSubPage !== 'themeLibrary' &&
+        this.settingsSubPage !== 'report' &&
+        this.settingsSubPage !== 'appIcon';
+    }
+    return false;
+  }
+
+  private dismissDrawerIfCompactSplit(): void {
+    if (!this.layoutMetrics().canDockSidebar) {
+      this.sidebarOpenCompact = false;
+    }
+  }
+
+  private selectSectionFromSidebar(idx: number): void {
+    this.navStack = [];
+    this.activeBotId = '';
+    this.activeBotHostId = '';
+    this.workbenchOpen = false;
+    this.workbenchTarget = null;
+    if (this.store.activeSessionId !== null) {
+      this.store.closeSession();
+    }
+    this.switchToTab(idx);
+    this.dismissDrawerIfCompactSplit();
   }
 
   private workbenchContextKind(): AdaptiveWorkbenchContextKind {
@@ -2289,6 +2345,7 @@ struct Index {
         palette: this.palette(),
         strings: this.strings(),
         subPage: $settingsSubPage,
+        splitRole: this.showsDockedSidebarNow() ? 'detail' : 'full',
         onBack: (): void => { this.popRoute(); },
         onOpenHosts: (): void => this.openHosts(),
         onOpenHost: (hId: string): void => this.openHostView(hId),
@@ -2505,7 +2562,8 @@ struct Index {
             canOpenWorkbench: this.canOpenWorkbenchInSplit(),
             workbenchHasAttention: this.workbenchHasAttention(),
             artifactFullScreen: this.topRoute()?.kind === 'artifact_viewer',
-            showNavigationRail: true,
+            showNavigationRail: false,
+            showDetailSidebarToggle: this.showsDetailSidebarToggleOverlay(),
             currentTab: this.currentTab,
             bottomInset: this.bottomInset,
             palette: this.palette(),
@@ -2766,6 +2824,258 @@ struct Index {
 
   @Builder
   private SplitSidebarSlot() {
+    if (this.topRoute()?.kind === 'settings' && this.showsDockedSidebarNow()) {
+      SettingsPage({
+        isDark: this.isDark(),
+        store: this.store,
+        palette: this.palette(),
+        strings: this.strings(),
+        subPage: $settingsSubPage,
+        splitRole: 'sidebar',
+        onBack: (): void => { this.popRoute(); },
+        onOpenHosts: (): void => { this.openHosts(); },
+        onOpenHost: (hId: string): void => { this.openHostView(hId); },
+        onAddComputer: (): void => { this.store.openPairingSheet(); },
+        onOpenBots: (): void => { this.openBotsList(); },
+        onOpenWorkflows: (): void => { this.openWorkflowLibrary(); },
+        onOpenMarketplace: (space: MarketplaceSpace, category: MarketplaceCategory): void =>
+          this.openMarketplace(space, category),
+      });
+    } else {
+      Stack({ alignContent: Alignment.Top }) {
+        Stack({ alignContent: Alignment.Bottom }) {
+          HomeSessionsTab({
+            store: this.store,
+            palette: this.palette(),
+            strings: this.strings(),
+            isDark: this.isDark(),
+            topSpace: TAB_TOP_BAR_HEIGHT,
+            bottomSpace: Math.max(24, this.bottomInset + 20) + this.store.requestBarHeight,
+            scopeHostId: this.store.selectedHostId ?? '',
+            hideGreeting: true,
+            sidebarSectionIndex: this.currentTab,
+            onSelectSidebarSection: (idx: number): void => this.selectSectionFromSidebar(idx),
+            onSelectSession: (sessionId: string): void => {
+              this.openSessionInStack(sessionId);
+              this.dismissDrawerIfCompactSplit();
+            },
+            onOpenTask: (hostId: string, taskId: string): void => {
+              this.openTask(hostId, taskId);
+              this.dismissDrawerIfCompactSplit();
+            },
+            onOpenProject: (hostId: string, projectPath: string | null): void => {
+              this.openProject(hostId, projectPath);
+              this.dismissDrawerIfCompactSplit();
+            },
+            onNewSessionInProject: (hostId: string, projectPath: string | null): void => {
+              this.openNewSession(hostId, projectPath);
+              this.dismissDrawerIfCompactSplit();
+            },
+            onOpenProjectPanel: (hostId: string, projectPath: string, panel: 'files' | 'changes' | 'artifacts'): void => {
+              this.openProjectPanel(hostId, projectPath, panel);
+              this.dismissDrawerIfCompactSplit();
+            },
+            onOpenWorktreeSettings: (hostId: string, projectPath: string, projectName: string): void => {
+              this.openWorktreeSettingsRoute(hostId, projectPath, projectName);
+              this.dismissDrawerIfCompactSplit();
+            },
+            onOpenNewSubSession: (parentId: string): void => {
+              this.openSubSessionPage(parentId, 'newSubSession');
+              this.dismissDrawerIfCompactSplit();
+            },
+            onOpenArchived: (hostId: string | null): void => {
+              this.openArchived(hostId, null);
+              this.dismissDrawerIfCompactSplit();
+            },
+            onOpenHost: (hostId: string): void => {
+              this.openHostView(hostId);
+              this.dismissDrawerIfCompactSplit();
+            },
+            onAddComputer: (): void => {
+              this.store.openPairingSheet();
+              this.dismissDrawerIfCompactSplit();
+            },
+            onOpenBots: (): void => {
+              this.openBotsList();
+              this.dismissDrawerIfCompactSplit();
+            },
+            onOpenBot: (hostId: string, botId: string): void => {
+              this.openBot(hostId, botId);
+              this.dismissDrawerIfCompactSplit();
+            },
+            onOpenBotAction: (hostId: string, botId: string, action: 'new_chat' | 'tasks' | 'settings'): void => {
+              void this.handleHomeBotAction(hostId, botId, action);
+              this.dismissDrawerIfCompactSplit();
+            },
+            onCreateBot: (hostId: string): void => {
+              this.openNewBotPage(hostId);
+              this.dismissDrawerIfCompactSplit();
+            },
+            onDockScroll: (_delta: number, _atTop: boolean): void => {},
+            onScrollStateChange: (scrolled: boolean): void => {
+              this.tabScrolled = scrolled;
+            },
+          });
+
+          Row() {
+            RequestBar({
+              store: this.store,
+              palette: this.palette(),
+              lang: this.strings().language,
+              textSizeIndex: this.store.textSizeIndex,
+              isDark: this.isDark(),
+              onOpenSheet: (): void => {
+                this.store.openRequestSheet();
+              },
+            });
+          }
+          .width('100%')
+          .padding({ left: 12, right: 12, bottom: Math.max(12, this.bottomInset + 8) })
+          .hitTestBehavior(HitTestMode.Transparent);
+        }
+        .width('100%')
+        .height('100%');
+
+        TabTopBar({
+          store: this.store,
+          currentTab: 0,
+          scrolled: this.tabScrolled,
+          accountInitial: this.accountInitial(),
+          accountAvatarUrl: this.accountAvatarUrl(),
+          overviewCount: this.store.globalNeedItems().length,
+          overviewReadyCount: this.store.overviewReadyCount(),
+          usageBusy: this.usageRefreshing(),
+          topInset: 0,
+          palette: this.palette(),
+          lang: this.strings().language,
+          textSizeIndex: this.store.textSizeIndex,
+          isDark: this.isDark(),
+          compact: true,
+          showSidebarToggle: false,
+          showNewSessionButton: true,
+          onOpenSettings: (): void => {
+            this.openSettings();
+            this.dismissDrawerIfCompactSplit();
+          },
+          onOpenComputerSheet: (): void => { this.computerPickerOpen = true; },
+          onPickHost: (id: string | null): void => this.handlePickComputer(id),
+          onAddComputer: (): void => {
+            this.store.openPairingSheet();
+            this.dismissDrawerIfCompactSplit();
+          },
+          onManageComputers: (): void => {
+            this.openHosts();
+            this.dismissDrawerIfCompactSplit();
+          },
+          onOpenOverview: (): void => {
+            this.pushRoute({ id: this.nextRouteId(), kind: 'overview' });
+            this.dismissDrawerIfCompactSplit();
+          },
+          onOpenSearch: (): void => {
+            this.pushRoute({ id: this.nextRouteId(), kind: 'search' });
+            this.dismissDrawerIfCompactSplit();
+          },
+          onNewBot: (): void => {
+            this.openNewBotPage();
+            this.dismissDrawerIfCompactSplit();
+          },
+          onNewRoutine: (): void => {
+            this.openNewRoutine();
+            this.dismissDrawerIfCompactSplit();
+          },
+          onRefreshUsage: (): void => {
+            if (!this.usageRefreshing()) this.usageRefresh++;
+          },
+          onNewSession: (): void => {
+            this.openNewSession();
+            this.dismissDrawerIfCompactSplit();
+          },
+        });
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.palette().app);
+    }
+  }
+
+  @Builder
+  private SplitEmptyDetailState() {
+    Column({ space: 14 }) {
+      Image($r('app.media.onboarding_fox'))
+        .width(52)
+        .height(52)
+        .objectFit(ImageFit.Contain)
+        .margin({ bottom: 2 });
+
+      Column({ space: 6 }) {
+        Text(systemTabletStrings(this.strings().language).shellSelectSessionTitle)
+          .fontSize(scaledFont(20, this.store.textSizeIndex))
+          .fontWeight(600)
+          .fontColor(this.palette().ink)
+          .textAlign(TextAlign.Center);
+
+        Text(systemTabletStrings(this.strings().language).shellSelectSessionEmpty)
+          .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+          .fontColor(this.palette().ink3)
+          .textAlign(TextAlign.Center)
+          .constraintSize({ maxWidth: 340 });
+      }
+      .alignItems(HorizontalAlign.Center);
+
+      Button({ type: ButtonType.Normal }) {
+        Row({ space: 7 }) {
+          KettuIcon({ icon: 'plus', iconSize: 15, tint: this.palette().primaryInk });
+          Text(this.strings().newSession)
+            .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+            .fontWeight(600)
+            .fontColor(this.palette().primaryInk);
+        }
+        .padding({ left: 18, right: 20 });
+      }
+      .height(42)
+      .borderRadius(12)
+      .backgroundColor(this.palette().primaryBg)
+      .border({ width: 0.5, color: this.palette().controlTint })
+      .margin({ top: 4 })
+      .onClick((): void => this.openNewSession());
+
+      Row({ space: 6 }) {
+        KettuIcon({ icon: 'keyboard', iconSize: 14, tint: this.palette().ink3 });
+        Text(systemTabletStrings(this.strings().language).shortcutsTitle)
+          .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+          .fontColor(this.palette().ink3);
+        Text('Ctrl')
+          .fontSize(11)
+          .fontColor(this.palette().ink2)
+          .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+          .borderRadius(6)
+          .backgroundColor(this.palette().subtle)
+          .border({ width: 0.5, color: this.palette().line });
+        Text('+')
+          .fontSize(11)
+          .fontColor(this.palette().faint);
+        Text('/')
+          .fontSize(11)
+          .fontColor(this.palette().ink2)
+          .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+          .borderRadius(6)
+          .backgroundColor(this.palette().subtle)
+          .border({ width: 0.5, color: this.palette().line });
+      }
+      .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+      .borderRadius(10)
+      .onClick((): void => { this.showingShortcuts = true; });
+    }
+    .width('100%')
+    .height('100%')
+    .padding(32)
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+    .backgroundColor(this.palette().app);
+  }
+
+  @Builder
+  private NarrowSplitHomeDetail() {
     Stack({ alignContent: Alignment.Top }) {
       Stack({ alignContent: Alignment.Bottom }) {
         HomeSessionsTab({
@@ -2776,6 +3086,7 @@ struct Index {
           topSpace: TAB_TOP_BAR_HEIGHT,
           bottomSpace: Math.max(24, this.bottomInset + 20) + this.store.requestBarHeight,
           scopeHostId: this.store.selectedHostId ?? '',
+          hideGreeting: false,
           onSelectSession: (sessionId: string): void => this.openSessionInStack(sessionId),
           onOpenTask: (hostId: string, taskId: string): void => this.openTask(hostId, taskId),
           onOpenProject: (hostId: string, projectPath: string | null): void => this.openProject(hostId, projectPath),
@@ -2814,7 +3125,8 @@ struct Index {
           });
         }
         .width('100%')
-        .padding({ left: 12, right: 12, bottom: Math.max(12, this.bottomInset + 8) })
+        .constraintSize({ maxWidth: 560 })
+        .padding({ left: 16, right: 16, bottom: Math.max(12, this.bottomInset + 8) })
         .hitTestBehavior(HitTestMode.Transparent);
       }
       .width('100%')
@@ -2834,9 +3146,16 @@ struct Index {
         lang: this.strings().language,
         textSizeIndex: this.store.textSizeIndex,
         isDark: this.isDark(),
-        compact: true,
-        showSidebarToggle: false,
-        showNewSessionButton: false,
+        compact: false,
+        showSidebarToggle: true,
+        showNewSessionButton: true,
+        onToggleSidebar: (): void => {
+          if (this.layoutMetrics().canDockSidebar) {
+            this.sidebarOpenWide = !this.sidebarOpenWide;
+          } else {
+            this.sidebarOpenCompact = !this.sidebarOpenCompact;
+          }
+        },
         onOpenSettings: (): void => this.openSettings(),
         onOpenComputerSheet: (): void => { this.computerPickerOpen = true; },
         onPickHost: (id: string | null): void => this.handlePickComputer(id),
@@ -2849,46 +3168,11 @@ struct Index {
         onRefreshUsage: (): void => {
           if (!this.usageRefreshing()) this.usageRefresh++;
         },
+        onNewSession: (): void => this.openNewSession(),
       });
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(this.palette().app);
-  }
-
-  @Builder
-  private SplitEmptyDetailState() {
-    Column({ space: 16 }) {
-      FoxBadge({ badgeSize: 54, palette: this.palette() })
-        .shadow({ radius: 18, color: '#33B43C0A', offsetY: 8 });
-
-      Text(systemTabletStrings(this.strings().language).shellSelectSessionEmpty)
-        .fontSize(scaledFont(17, this.store.textSizeIndex))
-        .fontWeight(FontWeight.Medium)
-        .fontColor(this.palette().ink2)
-        .textAlign(TextAlign.Center);
-
-      Button({ type: ButtonType.Normal }) {
-        Row({ space: 6 }) {
-          KettuIcon({ icon: 'plus', iconSize: 15, tint: '#FFFFFF' });
-          Text(this.strings().newSession)
-            .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-            .fontWeight(600)
-            .fontColor('#FFFFFF');
-        }
-        .padding({ left: 18, right: 20 });
-      }
-      .height(42)
-      .borderRadius(21)
-      .backgroundColor(this.palette().control)
-      .shadow({ radius: 12, color: '#282A78D6', offsetY: 4 })
-      .onClick((): void => this.openNewSession());
-    }
-    .width('100%')
-    .height('100%')
-    .padding(32)
-    .justifyContent(FlexAlign.Center)
-    .alignItems(HorizontalAlign.Center)
     .backgroundColor(this.palette().app);
   }
 
@@ -2914,14 +3198,14 @@ struct Index {
       }
       .width('100%')
       .height('100%')
-      .padding({ top: 8 });
+      .padding({ top: 52 });
     } else if (this.currentTab === 2) {
       Stack({ alignContent: Alignment.TopEnd }) {
         RoutinesTabView({
           store: this.store,
           palette: this.palette(),
           lang: this.strings().language,
-          topSpace: 14,
+          topSpace: 52,
           bottomSpace: Math.max(24, this.bottomInset + 16),
           onDockScroll: (): void => {},
           onOpenRoutine: (rt: Routine): void => this.openRoutine(rt.hostId, rt.id),
@@ -2935,7 +3219,7 @@ struct Index {
         .width(36)
         .height(36)
         .borderRadius(18)
-        .margin({ top: 10, right: 16 })
+        .margin({ top: 8, right: 16 })
         .backgroundColor(this.palette().subtle)
         .border({ width: 0.5, color: this.palette().line })
         .onClick((): void => this.openNewRoutine());
@@ -2944,16 +3228,21 @@ struct Index {
       .height('100%');
     } else if (this.currentTab === 3) {
       Stack({ alignContent: Alignment.TopEnd }) {
-        UsageTabView({
-          store: this.store,
-          palette: this.palette(),
-          strings: this.strings(),
-          bottomSpace: Math.max(24, this.bottomInset + 16),
-          refreshRequest: this.usageRefresh,
-          onBusy: (busy: boolean) => { this.usageBusy = busy; },
-          onDockScroll: (): void => {},
-          onOpenAgent: (hostId: string, agentId: string): void => this.openHostAgentDetail(hostId, agentId),
-        });
+        Column() {
+          UsageTabView({
+            store: this.store,
+            palette: this.palette(),
+            strings: this.strings(),
+            bottomSpace: Math.max(24, this.bottomInset + 16),
+            refreshRequest: this.usageRefresh,
+            onBusy: (busy: boolean) => { this.usageBusy = busy; },
+            onDockScroll: (): void => {},
+            onOpenAgent: (hostId: string, agentId: string): void => this.openHostAgentDetail(hostId, agentId),
+          });
+        }
+        .width('100%')
+        .height('100%')
+        .padding({ top: 52 });
 
         Stack({ alignContent: Alignment.Center }) {
           KettuIcon({ icon: 'refresh', iconSize: 16, tint: this.palette().ink2 });
@@ -2961,7 +3250,7 @@ struct Index {
         .width(36)
         .height(36)
         .borderRadius(18)
-        .margin({ top: 10, right: 16 })
+        .margin({ top: 8, right: 16 })
         .backgroundColor(this.palette().subtle)
         .border({ width: 0.5, color: this.palette().line })
         .onClick((): void => {
@@ -2969,8 +3258,7 @@ struct Index {
         });
       }
       .width('100%')
-      .height('100%')
-      .padding({ top: 8 });
+      .height('100%');
     } else if (this.activeBotId.length > 0) {
       BotPage({
         store: this.store,
@@ -3019,6 +3307,8 @@ struct Index {
         onOpenMcpServer: (hId: string, srvId: string): void => this.openMcpServer(hId, srvId),
         onManageMcp: (hId: string): void => this.openMcpManage(hId),
       });
+    } else if (this.showsNarrowSplitHomeRoot()) {
+      this.NarrowSplitHomeDetail();
     } else {
       this.SplitEmptyDetailState();
     }

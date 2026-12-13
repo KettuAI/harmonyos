@@ -199,7 +199,7 @@ export struct TabTopBar {
     Row({ space: this.compact ? 8 : 11 }) {
       if (this.showSidebarToggle) {
         this.RoundGlassButton(
-          'menu',
+          'sidebar',
           '',
           false,
           (): void => this.onToggleSidebar(),
