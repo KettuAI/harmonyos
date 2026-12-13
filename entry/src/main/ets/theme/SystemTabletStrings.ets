@@ -179,6 +179,7 @@ export interface SystemTabletStrings {
   shellOverview: string;
   shellSearch: string;
   shellNewSession: string;
+  shellSelectSessionTitle: string;
   shellSelectSessionEmpty: string;
   shellSelectOverviewEmpty: string;
   shellWorkbenchEmpty: string;
@@ -402,7 +403,8 @@ const EN_SYSTEM_TABLET: SystemTabletStrings = {
   shellOverview: 'Overview',
   shellSearch: 'Search',
   shellNewSession: 'New session',
-  shellSelectSessionEmpty: 'Select a session from the sidebar, or start a new one.',
+  shellSelectSessionTitle: 'Select a session',
+  shellSelectSessionEmpty: 'Pick a conversation from the sidebar, or start a new one.',
   shellSelectOverviewEmpty: 'Select an item to inspect',
   shellWorkbenchEmpty: 'Open a session to use Workbench',
   shellBotTabTasks: 'Tasks',
@@ -623,7 +625,8 @@ const ZH_SYSTEM_TABLET: SystemTabletStrings = {
   shellOverview: '总览',
   shellSearch: '搜索',
   shellNewSession: '新建会话',
-  shellSelectSessionEmpty: '从左侧选择一个会话，或发起新会话。',
+  shellSelectSessionTitle: '选择一个会话',
+  shellSelectSessionEmpty: '从左侧边栏选择一个会话，或开始新的对话。',
   shellSelectOverviewEmpty: '选择一项以查看详情',
   shellWorkbenchEmpty: '打开会话后可使用工作台',
   shellBotTabTasks: '任务',

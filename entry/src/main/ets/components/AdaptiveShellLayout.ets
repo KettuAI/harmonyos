@@ -217,9 +217,9 @@ export struct TabletSidebarToggleButton {
         });
 
       KettuIcon({
-        icon: 'menu',
+        icon: 'sidebar',
         iconSize: 17,
-        tint: this.active ? this.palette.control : this.palette.ink,
+        tint: this.active ? this.palette.ink : this.palette.ink2,
       });
     }
     .width(36)
@@ -979,6 +979,7 @@ export struct AdaptiveShellLayout {
   @Prop workbenchHasAttention: boolean = false;
   @Prop artifactFullScreen: boolean = false;
   @Prop showNavigationRail: boolean = false;
+  @Prop showDetailSidebarToggle: boolean = true;
   @Prop currentTab: number = 0;
   @Prop bottomInset: number = 0;
   @Prop palette: ThemePalette;
@@ -1091,13 +1092,13 @@ export struct AdaptiveShellLayout {
             .width('100%')
             .height('100%');
 
-            if (!this.artifactFullScreen && !this.showsDockedSidebar()) {
+            if (!this.artifactFullScreen && this.showDetailSidebarToggle) {
               Row() {
                 TabletSidebarToggleButton({
                   palette: this.palette,
                   isDark: this.isDark,
                   lang: this.strings.language,
-                  active: this.showsDrawerSidebar(),
+                  active: this.showsDockedSidebar() || this.showsDrawerSidebar(),
                   onToggle: (): void => this.onToggleSidebar(),
                 });
               }
@@ -1155,6 +1156,9 @@ export struct AdaptiveShellLayout {
             .width(this.sidebarWidth())
             .height('100%')
             .backgroundColor(this.palette.app)
+            .borderRadius({ topRight: 20, bottomRight: 20 })
+            .clip(true)
+            .border({ width: { right: 0.5 }, color: this.palette.line })
             .shadow({ radius: 24, color: '#38000000', offsetX: 6, offsetY: 0 });
           }
           .width('100%')
