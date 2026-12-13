@@ -2,7 +2,9 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import {
   canonicalMediaFileKey,
   decisionEntryOf,
+  FILE_ACCESS_TOOL,
   isKettuDividerEvent,
+  isKettuInlineEvent,
   kettuEventOf,
   mediaCarriedSourceKey,
   stepCheckDataOf,
@@ -30,10 +32,12 @@ import type {
   ProjectMcpChoice,
   QuestionAnswer,
   QuestionResult,
+  RemoteDelegationEntry,
   SettingsChangeDecision,
   SiteAccessChoice,
   SurfaceAccessChoice,
   SwarmSnapshotLite,
+  ThreadEntry,
   WorkflowSuggestionItem,
   WorkflowSuggestionReply,
 } from '@kettu/kit';
@@ -43,7 +47,14 @@ import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { scaledFont } from '../theme/Typography';
 import type { NewBotPrefill } from '../theme/BotV2Strings';
-import { ControlAskCard, ControlNoteDivider, DeviceAccessCard, HostRequestCard, SurfaceAccessCard } from './AccessRequestCards';
+import {
+  ControlAskCard,
+  ControlNoteDivider,
+  DeviceAccessCard,
+  FileAccessCard,
+  HostRequestCard,
+  SurfaceAccessCard,
+} from './AccessRequestCards';
 import { ApprovalCard } from './ApprovalCard';
 import { RoutineChangeCard } from './RoutineChangeCards';
 import { TaskDeliveryBlock } from './TaskDeliverables';
@@ -78,6 +89,8 @@ import {
 import { TakeoverLine } from './TakeoverLine';
 import {
   KettuDividerRow,
+  KettuEventLine,
+  RemoteDelegationEntryCard,
   StepCheckCard,
   SwarmReceiptCard,
   TurnFooter,
@@ -106,6 +119,7 @@ export struct ThreadEntryView {
   @Prop canFork: boolean = false;
   @Prop online: boolean = true;
   @Prop hostName: string = '';
+  @Prop agentName: string = '';
   @Prop takeoverAgentName: string = '';
   @Prop sessionId: string = '';
   @Prop hostId: string = '';
@@ -286,6 +300,14 @@ export struct ThreadEntryView {
           lang: this.strings.language,
           textSizeIndex: this.textSizeIndex,
         });
+      } else if (this.row.entries[0].kind === 'user' && isKettuInlineEvent(kettuEventOf(this.row.entries[0]))) {
+        KettuEventLine({
+          event: kettuEventOf(this.row.entries[0])!,
+          fallbackText: this.row.entries[0].text ?? '',
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+        });
       } else if (this.row.entries[0].kind === 'tool' && stepCheckDataOf(this.row.entries[0]) !== undefined) {
         StepCheckCard({
           toolTitle: this.row.entries[0].tool?.name ?? 'report_step',
@@ -339,6 +361,7 @@ export struct ThreadEntryView {
       } else if (this.row.entries[0].kind === 'control_note' && this.row.entries[0].controlNote !== undefined) {
         ControlNoteDivider({
           entry: this.row.entries[0].controlNote,
+          agentName: this.agentName,
           palette: this.palette,
           lang: this.strings.language,
           textSizeIndex: this.textSizeIndex,
@@ -459,6 +482,39 @@ export struct StoreThreadEntryView {
     return undefined;
   }
 
+  private settledReportForDelegation(delegationId: string): RemoteDelegationEntry | undefined {
+    const entries: ThreadEntry[] = this.store.activeThread.entries;
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const rd = entries[i].remoteDelegation;
+      if (rd !== undefined && rd.phase === 'report' && rd.delegationId === delegationId) {
+        return rd;
+      }
+    }
+    return undefined;
+  }
+
+  private hasMatchingFileAccessToolRow(): boolean {
+    const entries: ThreadEntry[] = this.store.activeThread.entries;
+    for (let i = 0; i < entries.length; i++) {
+      const t = entries[i].tool;
+      if (t !== undefined &&
+        (t.name === FILE_ACCESS_TOOL || t.name.endsWith(`_${FILE_ACCESS_TOOL}`) || t.name.endsWith(`:${FILE_ACCESS_TOOL}`))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private sessionModeLabel(): string {
+    const mode: string = this.store.activeSummary?.permissionMode ?? '';
+    if (mode.length === 0) return '';
+    const zh = this.strings.language === 'zh-CN';
+    if (mode === 'plan') return zh ? '计划模式' : 'Plan';
+    if (mode === 'auto-edit' || mode === 'acceptEdits') return zh ? '自动编辑' : 'Auto-edit';
+    if (mode === 'full-access' || mode === 'bypassPermissions') return zh ? '完全访问' : 'Full access';
+    return mode;
+  }
+
   build() {
     Column({ space: 5 }) {
       if (this.row.entries[0].kind === 'permission' && this.row.entries[0].permission !== undefined) {
@@ -492,6 +548,7 @@ export struct StoreThreadEntryView {
       } else if (this.row.entries[0].kind === 'elicitation' && this.row.entries[0].permission !== undefined) {
         ElicitationCard({
           request: this.row.entries[0].permission,
+          hostName: this.hostName,
           palette: this.palette,
           lang: this.strings.language,
           online: this.online,
@@ -535,6 +592,7 @@ export struct StoreThreadEntryView {
       } else if (this.row.entries[0].kind === 'surface_access' && this.row.entries[0].surfaceAccess !== undefined) {
         SurfaceAccessCard({
           entry: this.row.entries[0].surfaceAccess,
+          agentName: this.agentName,
           running: this.running,
           online: this.online,
           answersInDock: this.answersInDock,
@@ -915,7 +973,41 @@ export struct StoreThreadEntryView {
           isDark: this.isDark,
           onOpenSession: (fid: string): void => this.onOpenSession(fid),
         });
-      } else if (this.row.entries[0].kind === 'unsupported' && decisionEntryOf(this.row.entries[0]) !== undefined) {
+      } else if (this.row.entries[0].kind === 'remote_delegation' && this.row.entries[0].remoteDelegation !== undefined) {
+        RemoteDelegationEntryCard({
+          store: this.store,
+          entry: this.row.entries[0].remoteDelegation,
+          settledReport: this.row.entries[0].remoteDelegation.phase === 'started'
+            ? this.settledReportForDelegation(this.row.entries[0].remoteDelegation.delegationId)
+            : undefined,
+          hostId: this.hostId,
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+          isDark: this.isDark,
+          onOpenSession: (fid: string): void => this.onOpenSession(fid),
+        });
+      } else if (this.row.entries[0].kind === 'file_access' && this.row.entries[0].fileAccess !== undefined) {
+        FileAccessCard({
+          entry: this.row.entries[0].fileAccess,
+          agentId: this.agentId,
+          agentName: this.agentName,
+          hostName: this.hostName,
+          sessionModeName: this.sessionModeLabel(),
+          hasMatchingToolRow: this.hasMatchingFileAccessToolRow(),
+          online: this.online,
+          answersInDock: this.answersInDock,
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+          isDark: this.isDark,
+          onDecline: (entryId: string): Promise<void> =>
+            this.store.declineFileAccess(this.sessionId, entryId),
+          onDismissFallback: (entryId: string): Promise<void> =>
+            this.store.dismissFileAccessFallback(this.sessionId, entryId),
+        });
+      } else if ((this.row.entries[0].kind === 'decision' || this.row.entries[0].kind === 'unsupported') &&
+        decisionEntryOf(this.row.entries[0]) !== undefined) {
         DecisionThreadCard({
           store: this.store,
           hostId: this.hostId,
@@ -935,7 +1027,8 @@ export struct StoreThreadEntryView {
             }
           },
         });
-      } else if (this.row.entries[0].kind === 'unsupported' && swarmReceiptOf(this.row.entries[0]) !== undefined) {
+      } else if ((this.row.entries[0].kind === 'swarm_receipt' || this.row.entries[0].kind === 'unsupported') &&
+        swarmReceiptOf(this.row.entries[0]) !== undefined) {
         SwarmReceiptCard({
           receipt: swarmReceiptOf(this.row.entries[0]),
           swarm: this.swarmSummary,

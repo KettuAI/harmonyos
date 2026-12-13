@@ -3,7 +3,7 @@ import { parseMarkdown, splitReply } from './Markdown';
 import type { MarkdownBlock } from './Markdown';
 import { kettuEventOf, stepCheckDataOf } from './OpenRequests';
 import { stripBotContextPreamble } from './SessionSanitizer';
-import { isKettuDividerEvent } from './ThreadRequestModels';
+import { FILE_ACCESS_TOOL, isKettuDividerEvent, isKettuInlineEvent } from './ThreadRequestModels';
 import { allowsTurnClosingItems, collectTurnFileChanges } from './TurnSettlement';
 import type { TurnRunState } from './TurnSettlement';
 
@@ -48,7 +48,10 @@ function isNormalTurnEnd(stopReason: string | undefined): boolean {
 }
 
 function startsTurn(entry: ThreadEntry): boolean {
-  if (entry.kind === 'user' && isKettuDividerEvent(kettuEventOf(entry))) return false;
+  if (entry.kind === 'user') {
+    const ev = kettuEventOf(entry);
+    if (isKettuDividerEvent(ev) || isKettuInlineEvent(ev)) return false;
+  }
   return (entry.kind === 'user' || entry.kind === 'session_message') && entry.steered !== true && entry.approval !== true;
 }
 
@@ -173,6 +176,19 @@ export class ConversationRows {
       if (entry.kind === 'git') {
         const ev = entry.gitEntry?.event ?? '';
         if (ev !== 'branch' && ev !== 'commit' && ev !== 'push' && ev !== 'pull_request') continue;
+      }
+      if (entry.kind === 'file_access' && entry.fileAccess !== undefined) {
+        if (entry.fileAccess.source === 'fallback' &&
+          (entry.fileAccess.dismissed === true || entry.fileAccess.outcome !== undefined)) {
+          continue;
+        }
+        if (entry.fileAccess.source === 'tool' && entry.fileAccess.outcome !== undefined) {
+          const hasTool = turnEntries.some((te: ThreadEntry): boolean =>
+            te.kind === 'tool' && te.tool !== undefined &&
+            (te.tool.name === FILE_ACCESS_TOOL || te.tool.name.endsWith(`_${FILE_ACCESS_TOOL}`) ||
+              te.tool.name.endsWith(`:${FILE_ACCESS_TOOL}`)));
+          if (hasTool) continue;
+        }
       }
       const id = entry.renderId ?? entry.id;
       if (entry.kind === 'assistant' && entry.text) {

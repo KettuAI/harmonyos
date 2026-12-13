@@ -42,6 +42,7 @@ export struct RecentlyDeletedArtifactsPage {
   private kindColor(kind: string): string {
     if (kind === 'document') return this.isDark ? '#7FA9F2' : '#2F6BD1';
     if (kind === 'slides') return this.isDark ? '#F2A066' : '#C65A14';
+    if (kind === 'sheet') return this.isDark ? '#52B788' : '#2F855A';
     if (kind === 'canvas') return this.isDark ? '#A88BEB' : '#7653C9';
     return this.isDark ? '#6CC0D2' : '#2D6E7E';
   }
@@ -49,6 +50,7 @@ export struct RecentlyDeletedArtifactsPage {
   private kindLabel(kind: string): string {
     if (kind === 'document') return this.zh() ? '文档' : 'Document';
     if (kind === 'slides') return this.zh() ? '幻灯片' : 'Slides';
+    if (kind === 'sheet') return this.zh() ? '表格' : 'Sheet';
     if (kind === 'canvas') return this.zh() ? '画布' : 'Canvas';
     return this.zh() ? '页面' : 'Page';
   }

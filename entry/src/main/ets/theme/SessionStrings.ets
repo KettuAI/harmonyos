@@ -361,6 +361,48 @@ interface SessionStrings {
   stepCheckHide: string;
   stepCheckReportTitle: string;
   stepCheckPickTitle: string;
+  // Remote delegation entries
+  remoteDelegatedTo: string;
+  remoteStatusStopped: string;
+  remoteHostOffline: string;
+  remoteStatusNeedsApproval: string;
+  remoteStatusFailed: string;
+  remoteStatusDone: string;
+  remoteReportFinished: string;
+  remoteReportStopped: string;
+  remoteReportFailed: string;
+  remoteOpenSession: string;
+  // Kettu system event dividers & inline lines
+  kettuResumePrefixUpdate: string;
+  kettuResumePrefixUpdateBare: string;
+  kettuResumePrefixRestart: string;
+  kettuResumePrefixCrash: string;
+  kettuResumePrefixRetry: string;
+  kettuResumeSuffixDefault: string;
+  kettuResumeSuffixBackground: string;
+  kettuResumeSuffixUser: string;
+  kettuFileAllowedLabel: string;
+  kettuResumedCut: string;
+  kettuResumedBackground: string;
+  kettuResumedReleased: string;
+  kettuWorkAsksPermission: string;
+  kettuWorkAsksPermissionBare: string;
+  kettuWorkAsksQuestion: string;
+  kettuWorkAsksQuestionBare: string;
+  kettuWorkAsksPlan: string;
+  kettuWorkAsksElicitation: string;
+  kettuWorkAsksElicitationBare: string;
+  kettuDecisionPick: string;
+  kettuDecisionPickWithNote: string;
+  kettuDecisionRevise: string;
+  kettuDecisionReviseBare: string;
+  kettuDecisionNone: string;
+  kettuDecisionNoneWithNote: string;
+  kettuDecisionUndo: string;
+  kettuInboxAnswerWithLabel: string;
+  kettuInboxAnswerWithLabelAndNote: string;
+  kettuInboxAnswerWithNote: string;
+  kettuInboxAnswerBare: string;
 }
 
 const EN: SessionStrings = {
@@ -619,6 +661,46 @@ const EN: SessionStrings = {
   stepCheckHide: 'Hide',
   stepCheckReportTitle: 'Report',
   stepCheckPickTitle: 'Pick',
+  remoteDelegatedTo: 'Delegated to {host}',
+  remoteStatusStopped: 'Stopped',
+  remoteHostOffline: 'Host offline',
+  remoteStatusNeedsApproval: 'Needs approval',
+  remoteStatusFailed: 'Failed',
+  remoteStatusDone: 'Done',
+  remoteReportFinished: '{agent} on {host} finished',
+  remoteReportStopped: '{agent} on {host} was stopped',
+  remoteReportFailed: '{agent} on {host} failed',
+  remoteOpenSession: 'Open session',
+  kettuResumePrefixUpdate: 'Kettu updated to {version}',
+  kettuResumePrefixUpdateBare: 'Kettu updated',
+  kettuResumePrefixRestart: 'Kettu restarted',
+  kettuResumePrefixCrash: 'Kettu recovered',
+  kettuResumePrefixRetry: 'Retried after an interruption',
+  kettuResumeSuffixDefault: 'Session resumed',
+  kettuResumeSuffixBackground: 'Continuing the turn',
+  kettuResumeSuffixUser: 'Waiting for your answer',
+  kettuFileAllowedLabel: 'Access to {label} allowed',
+  kettuResumedCut: 'Connection dropped — resumed.',
+  kettuResumedBackground: 'Background job finished — resumed.',
+  kettuResumedReleased: 'Resumed here after the terminal session exited.',
+  kettuWorkAsksPermission: '{title} needs your approval: {label}',
+  kettuWorkAsksPermissionBare: '{title} needs your approval.',
+  kettuWorkAsksQuestion: '{title} has a question: {label}',
+  kettuWorkAsksQuestionBare: '{title} has a question.',
+  kettuWorkAsksPlan: '{title} has a plan ready.',
+  kettuWorkAsksElicitation: '{title} needs input: {label}',
+  kettuWorkAsksElicitationBare: '{title} needs input.',
+  kettuDecisionPick: 'Chose {option}',
+  kettuDecisionPickWithNote: 'Chose {option} · "{note}"',
+  kettuDecisionRevise: 'Asked for another version · "{note}"',
+  kettuDecisionReviseBare: 'Asked for another version',
+  kettuDecisionNone: 'None of these',
+  kettuDecisionNoneWithNote: 'None of these · "{note}"',
+  kettuDecisionUndo: 'Undid choice',
+  kettuInboxAnswerWithLabel: 'Answered {title} · {label}',
+  kettuInboxAnswerWithLabelAndNote: 'Answered {title} · {label} · "{note}"',
+  kettuInboxAnswerWithNote: 'Answered {title} · "{note}"',
+  kettuInboxAnswerBare: 'Answered {title}',
 };
 
 const ZH: SessionStrings = {
@@ -876,6 +958,46 @@ const ZH: SessionStrings = {
   stepCheckHide: '收起',
   stepCheckReportTitle: '汇报',
   stepCheckPickTitle: '指派',
+  remoteDelegatedTo: '已委派给 {host}',
+  remoteStatusStopped: '已停止',
+  remoteHostOffline: '主机离线',
+  remoteStatusNeedsApproval: '等待批准',
+  remoteStatusFailed: '失败',
+  remoteStatusDone: '已完成',
+  remoteReportFinished: '{host} 上的 {agent} 已完成',
+  remoteReportStopped: '{host} 上的 {agent} 已停止',
+  remoteReportFailed: '{host} 上的 {agent} 失败',
+  remoteOpenSession: '打开会话',
+  kettuResumePrefixUpdate: 'Kettu 已更新至 {version}',
+  kettuResumePrefixUpdateBare: 'Kettu 已更新',
+  kettuResumePrefixRestart: 'Kettu 已重启',
+  kettuResumePrefixCrash: 'Kettu 已恢复',
+  kettuResumePrefixRetry: '中断后已重试',
+  kettuResumeSuffixDefault: '会话已继续',
+  kettuResumeSuffixBackground: '正在继续上一轮',
+  kettuResumeSuffixUser: '正在等待你的回复',
+  kettuFileAllowedLabel: '已允许访问 {label}',
+  kettuResumedCut: '连接中断 — 已恢复。',
+  kettuResumedBackground: '后台任务已完成 — 已继续。',
+  kettuResumedReleased: '终端退出后已在此继续。',
+  kettuWorkAsksPermission: '{title} 需要你的批准：{label}',
+  kettuWorkAsksPermissionBare: '{title} 需要你的批准。',
+  kettuWorkAsksQuestion: '{title} 向你提问：{label}',
+  kettuWorkAsksQuestionBare: '{title} 向你提问。',
+  kettuWorkAsksPlan: '{title} 的计划已就绪。',
+  kettuWorkAsksElicitation: '{title} 需要你填写：{label}',
+  kettuWorkAsksElicitationBare: '{title} 需要你填写信息。',
+  kettuDecisionPick: '选择了 {option}',
+  kettuDecisionPickWithNote: '选择了 {option} · 「{note}」',
+  kettuDecisionRevise: '要求换一版 · 「{note}」',
+  kettuDecisionReviseBare: '要求换一版',
+  kettuDecisionNone: '都不是',
+  kettuDecisionNoneWithNote: '都不是 · 「{note}」',
+  kettuDecisionUndo: '已撤销选择',
+  kettuInboxAnswerWithLabel: '已回复 {title} · {label}',
+  kettuInboxAnswerWithLabelAndNote: '已回复 {title} · {label} · 「{note}」',
+  kettuInboxAnswerWithNote: '已回复 {title} · 「{note}」',
+  kettuInboxAnswerBare: '已回复 {title}',
 };
 
 export function sessionStrings(language: AppLanguage): SessionStrings {

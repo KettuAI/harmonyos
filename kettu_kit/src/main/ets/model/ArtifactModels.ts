@@ -96,9 +96,9 @@ export interface ArtifactExportResult {
   files: ArtifactExportFile[];
 }
 
-export type ArtifactExportFormat = 'docx' | 'md' | 'pptx';
+export type ArtifactExportFormat = 'docx' | 'md' | 'pptx' | 'xlsx' | 'csv' | 'pdf';
 
-// MARK: - Slides Deck (8 iOS layouts + fixed SlidePalette)
+// MARK: - Slides Deck (9 desktop layouts + freeform elements + boxes + fixed SlidePalette)
 
 export interface SlidePalette {
   bg: string;
@@ -143,7 +143,40 @@ export interface SlideStatItem {
   label?: string;
 }
 
-export type SlideLayoutKind = 'title' | 'section' | 'bullets' | 'two-column' | 'image' | 'quote' | 'stats' | 'table';
+export type SlideLayoutKind = 'title' | 'section' | 'bullets' | 'two-column' | 'image' | 'quote' | 'stats' | 'table' | 'blank';
+
+export interface SlideBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export type SlideElementType = 'text' | 'image' | 'shape' | 'table';
+export type SlideShapeKind = 'rect' | 'round-rect' | 'ellipse' | 'line';
+
+export interface SlideElement {
+  type: SlideElementType;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  text?: string;
+  role?: 'title';
+  image?: string;
+  alt?: string;
+  shape?: SlideShapeKind;
+  fill?: string;
+  line?: string;
+  rows?: string[][];
+  size?: number;
+  bold?: boolean;
+  italic?: boolean;
+  color?: string;
+  align?: 'left' | 'center' | 'right';
+  valign?: 'top' | 'middle' | 'bottom';
+  bullets?: boolean;
+}
 
 export interface SlideItem {
   layout: SlideLayoutKind;
@@ -161,6 +194,8 @@ export interface SlideItem {
   headers: string[];
   rows: string[][];
   notes?: string;
+  boxes?: Record<string, SlideBox>;
+  elements?: SlideElement[];
 }
 
 export interface SlidesDeck {
@@ -192,6 +227,77 @@ function parseSlideBullets(raw: unknown): SlideBulletItem[] {
   return out;
 }
 
+function parseSlideColumnObj(raw: unknown): SlideColumnItem | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+  const cr = raw as Record<string, unknown>;
+  return {
+    heading: typeof cr.heading === 'string' ? cr.heading : undefined,
+    text: typeof cr.text === 'string' ? cr.text : undefined,
+    bullets: parseSlideBullets(cr.bullets),
+  };
+}
+
+function parseSlideBoxObj(raw: unknown): SlideBox | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.x !== 'number' || typeof r.y !== 'number' || typeof r.w !== 'number' || typeof r.h !== 'number') {
+    return undefined;
+  }
+  if (!Number.isFinite(r.x) || !Number.isFinite(r.y) || !Number.isFinite(r.w) || !Number.isFinite(r.h)) {
+    return undefined;
+  }
+  return { x: r.x, y: r.y, w: r.w, h: r.h };
+}
+
+function parseSlideElements(raw: unknown): SlideElement[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: SlideElement[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) continue;
+    const r = item as Record<string, unknown>;
+    const rawType = typeof r.type === 'string' ? r.type : '';
+    if (rawType !== 'text' && rawType !== 'image' && rawType !== 'shape' && rawType !== 'table') continue;
+    const box = parseSlideBoxObj(r);
+    if (box === undefined) continue;
+    const el: SlideElement = {
+      type: rawType,
+      x: box.x,
+      y: box.y,
+      w: box.w,
+      h: box.h,
+    };
+    if (typeof r.text === 'string') el.text = r.text;
+    if (r.role === 'title') el.role = 'title';
+    if (typeof r.image === 'string') el.image = r.image;
+    if (typeof r.alt === 'string') el.alt = r.alt;
+    if (r.shape === 'rect' || r.shape === 'round-rect' || r.shape === 'ellipse' || r.shape === 'line') {
+      el.shape = r.shape;
+    }
+    if (typeof r.fill === 'string') el.fill = r.fill;
+    if (typeof r.line === 'string') el.line = r.line;
+    if (Array.isArray(r.rows)) {
+      const tableRows: string[][] = [];
+      for (let ri = 0; ri < r.rows.length; ri++) {
+        const row = r.rows[ri];
+        if (Array.isArray(row)) {
+          tableRows.push(row.map((cell: unknown): string => String(cell ?? '')));
+        }
+      }
+      el.rows = tableRows;
+    }
+    if (typeof r.size === 'number' && Number.isFinite(r.size)) el.size = r.size;
+    if (r.bold === true) el.bold = true;
+    if (r.italic === true) el.italic = true;
+    if (typeof r.color === 'string') el.color = r.color;
+    if (r.align === 'left' || r.align === 'center' || r.align === 'right') el.align = r.align;
+    if (r.valign === 'top' || r.valign === 'middle' || r.valign === 'bottom') el.valign = r.valign;
+    if (r.bullets === true) el.bullets = true;
+    out.push(el);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 export function parseSlidesDeck(rawJson: string): SlidesDeck | null {
   try {
     const parsed: unknown = JSON.parse(rawJson);
@@ -207,22 +313,31 @@ export function parseSlidesDeck(rawJson: string): SlidesDeck | null {
       const layout: SlideLayoutKind =
         rawLayout === 'title' || rawLayout === 'section' || rawLayout === 'bullets' ||
         rawLayout === 'two-column' || rawLayout === 'image' || rawLayout === 'quote' ||
-        rawLayout === 'stats' || rawLayout === 'table'
+        rawLayout === 'stats' || rawLayout === 'table' || rawLayout === 'blank'
           ? rawLayout
           : 'bullets';
 
       const columns: SlideColumnItem[] = [];
+      const headers: string[] = [];
+      if (Array.isArray(so.headers)) {
+        for (let h = 0; h < so.headers.length; h++) headers.push(String(so.headers[h] ?? ''));
+      }
       if (Array.isArray(so.columns)) {
         for (let c = 0; c < so.columns.length; c++) {
-          const co = so.columns[c];
-          if (typeof co !== 'object' || co === null) continue;
-          const cr = co as Record<string, unknown>;
-          columns.push({
-            heading: typeof cr.heading === 'string' ? cr.heading : undefined,
-            text: typeof cr.text === 'string' ? cr.text : undefined,
-            bullets: parseSlideBullets(cr.bullets),
-          });
+          const item = so.columns[c];
+          if (typeof item === 'string') {
+            if (headers.length === c) headers.push(item);
+          } else {
+            const parsedCol = parseSlideColumnObj(item);
+            if (parsedCol !== undefined) columns.push(parsedCol);
+          }
         }
+      }
+      if (columns.length === 0) {
+        const leftCol = parseSlideColumnObj(so.left);
+        const rightCol = parseSlideColumnObj(so.right);
+        if (leftCol !== undefined) columns.push(leftCol);
+        if (rightCol !== undefined) columns.push(rightCol);
       }
 
       const stats: SlideStatItem[] = [];
@@ -238,10 +353,6 @@ export function parseSlidesDeck(rawJson: string): SlidesDeck | null {
         }
       }
 
-      const headers: string[] = [];
-      if (Array.isArray(so.headers)) {
-        for (let h = 0; h < so.headers.length; h++) headers.push(String(so.headers[h] ?? ''));
-      }
       const rows: string[][] = [];
       if (Array.isArray(so.rows)) {
         for (let r = 0; r < so.rows.length; r++) {
@@ -250,6 +361,22 @@ export function parseSlidesDeck(rawJson: string): SlidesDeck | null {
             rows.push(row.map((cell: unknown): string => String(cell ?? '')));
           }
         }
+      }
+
+      let boxes: Record<string, SlideBox> | undefined;
+      if (typeof so.boxes === 'object' && so.boxes !== null && !Array.isArray(so.boxes)) {
+        const rawBoxes = so.boxes as Record<string, unknown>;
+        const keys = Object.keys(rawBoxes);
+        const parsedBoxes: Record<string, SlideBox> = {};
+        let count = 0;
+        for (let bi = 0; bi < keys.length; bi++) {
+          const box = parseSlideBoxObj(rawBoxes[keys[bi]]);
+          if (box !== undefined) {
+            parsedBoxes[keys[bi]] = box;
+            count++;
+          }
+        }
+        if (count > 0) boxes = parsedBoxes;
       }
 
       slides.push({
@@ -268,6 +395,8 @@ export function parseSlidesDeck(rawJson: string): SlidesDeck | null {
         headers,
         rows,
         notes: typeof so.notes === 'string' ? so.notes : undefined,
+        boxes,
+        elements: parseSlideElements(so.elements),
       });
     }
     return {
@@ -275,6 +404,407 @@ export function parseSlidesDeck(rawJson: string): SlidesDeck | null {
       theme: rec.theme === 'dark' ? 'dark' : 'light',
       aspect: rec.aspect === '4:3' ? '4:3' : '16:9',
       slides,
+    };
+  } catch {
+    return null;
+  }
+}
+
+// MARK: - Workbook / Sheet Model (`workbook.json`)
+
+export type SheetCellValue = string | number | boolean | null;
+
+export interface SheetBorderSide {
+  style: string;
+  color?: string;
+}
+
+export interface SheetCellStyle {
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+  color?: string;
+  fill?: string;
+  size?: number;
+  font?: string;
+  align?: 'left' | 'center' | 'right';
+  valign?: 'top' | 'middle' | 'bottom';
+  wrap?: boolean;
+  format?: string;
+  borderTop?: SheetBorderSide;
+  borderRight?: SheetBorderSide;
+  borderBottom?: SheetBorderSide;
+  borderLeft?: SheetBorderSide;
+}
+
+export interface SheetCellAt {
+  row: number;
+  col: number;
+}
+
+export interface SheetCellRange {
+  r1: number;
+  c1: number;
+  r2: number;
+  c2: number;
+}
+
+export interface SheetResolvedCell {
+  row: number;
+  col: number;
+  address: string;
+  value: SheetCellValue;
+  formula?: string;
+  style: SheetCellStyle;
+  formatted: string;
+}
+
+export interface SheetModel {
+  name: string;
+  cells: SheetResolvedCell[];
+  cellMap: Record<string, SheetResolvedCell>;
+  rowCount: number;
+  colCount: number;
+  columnWidths: Record<number, number>;
+  rowHeights: Record<number, number>;
+  merges: SheetCellRange[];
+  freezeRows: number;
+  freezeCols: number;
+}
+
+export interface WorkbookModel {
+  title?: string;
+  sheets: SheetModel[];
+}
+
+export const DEFAULT_SHEET_COL_WIDTH: number = 96;
+export const DEFAULT_SHEET_ROW_HEIGHT: number = 32;
+
+export function sheetColumnName(col: number): string {
+  let name = '';
+  let n = col + 1;
+  while (n > 0) {
+    const rest = (n - 1) % 26;
+    name = String.fromCharCode(65 + rest) + name;
+    n = Math.floor((n - 1) / 26);
+  }
+  return name;
+}
+
+export function sheetColumnIndex(letters: string): number {
+  const upper = letters.trim().toUpperCase();
+  if (!/^[A-Z]{1,3}$/.test(upper)) return -1;
+  let n = 0;
+  for (let i = 0; i < upper.length; i++) {
+    n = n * 26 + (upper.charCodeAt(i) - 64);
+  }
+  return n - 1;
+}
+
+export function parseSheetCellAddress(address: string): SheetCellAt | null {
+  const match = /^\$?([A-Z]{1,3})\$?([1-9][0-9]{0,6})$/.exec(address.trim().toUpperCase());
+  if (match === null) return null;
+  const col = sheetColumnIndex(match[1]);
+  const row = Number(match[2]) - 1;
+  if (col < 0 || !Number.isFinite(row) || row < 0) return null;
+  return { row, col };
+}
+
+export function parseSheetRange(text: string): SheetCellRange | null {
+  const parts = text.split(':');
+  if (parts.length < 1 || parts.length > 2) return null;
+  const a = parseSheetCellAddress(parts[0]);
+  const b = parts.length === 2 ? parseSheetCellAddress(parts[1]) : a;
+  if (a === null || b === null) return null;
+  return {
+    r1: Math.min(a.row, b.row),
+    c1: Math.min(a.col, b.col),
+    r2: Math.max(a.row, b.row),
+    c2: Math.max(a.col, b.col),
+  };
+}
+
+function formatNumberWithCommas(value: number, decimals: number): string {
+  const neg = value < 0;
+  const fixed = Math.abs(value).toFixed(decimals);
+  const dot = fixed.indexOf('.');
+  const intPart = dot >= 0 ? fixed.slice(0, dot) : fixed;
+  const fracPart = dot >= 0 ? fixed.slice(dot) : '';
+  let grouped = '';
+  for (let i = 0; i < intPart.length; i++) {
+    if (i > 0 && (intPart.length - i) % 3 === 0) grouped += ',';
+    grouped += intPart[i];
+  }
+  return `${neg ? '-' : ''}${grouped}${fracPart}`;
+}
+
+export function formatSheetCellValue(value: SheetCellValue, format?: string): string {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE';
+  if (typeof value === 'string') return value;
+  if (!Number.isFinite(value)) return '';
+  if (format === undefined || format.length === 0 || format === 'General') {
+    return String(value);
+  }
+  const primary = format.split(';')[0];
+  const isPercent = primary.includes('%');
+  const scaled = isPercent ? value * 100 : value;
+  const dotMatch = /\.([0#]+)/.exec(primary);
+  const decimals = dotMatch !== null ? Math.min(6, dotMatch[1].length) : 0;
+  const usesComma = primary.includes(',');
+  const numStr = usesComma ? formatNumberWithCommas(scaled, decimals) : scaled.toFixed(decimals);
+  let prefix = '';
+  if (primary.includes('$')) prefix = '$';
+  else if (primary.includes('¥')) prefix = '¥';
+  else if (primary.includes('€')) prefix = '€';
+  else if (primary.includes('£')) prefix = '£';
+  if (prefix.length > 0 && numStr.startsWith('-')) {
+    return `-${prefix}${numStr.slice(1)}${isPercent ? '%' : ''}`;
+  }
+  return `${prefix}${numStr}${isPercent ? '%' : ''}`;
+}
+
+function parseSheetBorderSide(raw: unknown): SheetBorderSide | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.style !== 'string' || r.style.length === 0) return undefined;
+  return {
+    style: r.style,
+    color: typeof r.color === 'string' && r.color.length > 0 ? r.color : undefined,
+  };
+}
+
+function parseSheetStyleObj(raw: unknown): SheetCellStyle {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {};
+  const r = raw as Record<string, unknown>;
+  const style: SheetCellStyle = {};
+  if (typeof r.bold === 'boolean') style.bold = r.bold;
+  if (typeof r.italic === 'boolean') style.italic = r.italic;
+  if (typeof r.underline === 'boolean') style.underline = r.underline;
+  if (typeof r.strike === 'boolean') style.strike = r.strike;
+  if (typeof r.color === 'string' && r.color.length > 0) style.color = r.color;
+  if (typeof r.fill === 'string' && r.fill.length > 0) style.fill = r.fill;
+  if (typeof r.size === 'number' && Number.isFinite(r.size)) style.size = r.size;
+  if (typeof r.font === 'string' && r.font.length > 0) style.font = r.font;
+  if (r.align === 'left' || r.align === 'center' || r.align === 'right') style.align = r.align;
+  if (r.valign === 'top' || r.valign === 'middle' || r.valign === 'bottom') style.valign = r.valign;
+  if (typeof r.wrap === 'boolean') style.wrap = r.wrap;
+  if (typeof r.format === 'string' && r.format.length > 0) style.format = r.format;
+  if (typeof r.border === 'object' && r.border !== null && !Array.isArray(r.border)) {
+    const b = r.border as Record<string, unknown>;
+    style.borderTop = parseSheetBorderSide(b.top);
+    style.borderRight = parseSheetBorderSide(b.right);
+    style.borderBottom = parseSheetBorderSide(b.bottom);
+    style.borderLeft = parseSheetBorderSide(b.left);
+  }
+  return style;
+}
+
+function mergeSheetStyles(under: SheetCellStyle, over: SheetCellStyle): SheetCellStyle {
+  return {
+    bold: over.bold !== undefined ? over.bold : under.bold,
+    italic: over.italic !== undefined ? over.italic : under.italic,
+    underline: over.underline !== undefined ? over.underline : under.underline,
+    strike: over.strike !== undefined ? over.strike : under.strike,
+    color: over.color !== undefined ? over.color : under.color,
+    fill: over.fill !== undefined ? over.fill : under.fill,
+    size: over.size !== undefined ? over.size : under.size,
+    font: over.font !== undefined ? over.font : under.font,
+    align: over.align !== undefined ? over.align : under.align,
+    valign: over.valign !== undefined ? over.valign : under.valign,
+    wrap: over.wrap !== undefined ? over.wrap : under.wrap,
+    format: over.format !== undefined ? over.format : under.format,
+    borderTop: over.borderTop !== undefined ? over.borderTop : under.borderTop,
+    borderRight: over.borderRight !== undefined ? over.borderRight : under.borderRight,
+    borderBottom: over.borderBottom !== undefined ? over.borderBottom : under.borderBottom,
+    borderLeft: over.borderLeft !== undefined ? over.borderLeft : under.borderLeft,
+  };
+}
+
+function resolveSheetStyleRef(raw: unknown, namedStyles: Record<string, SheetCellStyle>): SheetCellStyle {
+  if (typeof raw === 'string') return namedStyles[raw] ?? {};
+  return parseSheetStyleObj(raw);
+}
+
+export function parseWorkbookDocument(rawJson: string): WorkbookModel | null {
+  try {
+    const parsed: unknown = JSON.parse(rawJson);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+    const rec = parsed as Record<string, unknown>;
+    if (!Array.isArray(rec.sheets) || rec.sheets.length === 0) return null;
+
+    const namedStyles: Record<string, SheetCellStyle> = {};
+    if (typeof rec.styles === 'object' && rec.styles !== null && !Array.isArray(rec.styles)) {
+      const styleRec = rec.styles as Record<string, unknown>;
+      const styleNames = Object.keys(styleRec);
+      for (let i = 0; i < styleNames.length; i++) {
+        namedStyles[styleNames[i]] = parseSheetStyleObj(styleRec[styleNames[i]]);
+      }
+    }
+
+    const sheets: SheetModel[] = [];
+    for (let si = 0; si < rec.sheets.length; si++) {
+      const sRaw = rec.sheets[si];
+      if (typeof sRaw !== 'object' || sRaw === null || Array.isArray(sRaw)) continue;
+      const so = sRaw as Record<string, unknown>;
+      const name = typeof so.name === 'string' && so.name.trim().length > 0 ? so.name : `Sheet ${si + 1}`;
+      const cellMap: Record<string, SheetResolvedCell> = {};
+      let maxRow = 0;
+      let maxCol = 0;
+
+      const getOrCreateCell = (row: number, col: number): SheetResolvedCell => {
+        const key = `${row},${col}`;
+        let existing = cellMap[key];
+        if (existing === undefined) {
+          existing = {
+            row,
+            col,
+            address: `${sheetColumnName(col)}${row + 1}`,
+            value: null,
+            style: {},
+            formatted: '',
+          };
+          cellMap[key] = existing;
+        }
+        if (row + 1 > maxRow) maxRow = row + 1;
+        if (col + 1 > maxCol) maxCol = col + 1;
+        return existing;
+      };
+
+      if (Array.isArray(so.formats)) {
+        for (let fi = 0; fi < so.formats.length; fi++) {
+          const fmt = so.formats[fi];
+          if (typeof fmt !== 'object' || fmt === null || Array.isArray(fmt)) continue;
+          const fo = fmt as Record<string, unknown>;
+          const range = typeof fo.range === 'string' ? parseSheetRange(fo.range) : null;
+          if (range === null) continue;
+          const style = resolveSheetStyleRef(fo.style, namedStyles);
+          // Guard against huge empty range formats bloating memory on mobile
+          const cappedR2 = Math.min(range.r2, range.r1 + 500);
+          const cappedC2 = Math.min(range.c2, range.c1 + 64);
+          for (let r = range.r1; r <= cappedR2; r++) {
+            for (let c = range.c1; c <= cappedC2; c++) {
+              const cell = getOrCreateCell(r, c);
+              cell.style = mergeSheetStyles(cell.style, style);
+            }
+          }
+        }
+      }
+
+      if (typeof so.cells === 'object' && so.cells !== null && !Array.isArray(so.cells)) {
+        const rawCells = so.cells as Record<string, unknown>;
+        const addrs = Object.keys(rawCells);
+        for (let ci = 0; ci < addrs.length; ci++) {
+          const addr = addrs[ci];
+          const place = parseSheetCellAddress(addr);
+          if (place === null) continue;
+          const input = rawCells[addr];
+          const cell = getOrCreateCell(place.row, place.col);
+          if (input === null || typeof input === 'boolean' || typeof input === 'number') {
+            cell.value = input as SheetCellValue;
+          } else if (typeof input === 'string') {
+            if (input.startsWith('=')) {
+              cell.formula = input;
+            } else {
+              cell.value = input;
+            }
+          } else if (typeof input === 'object' && !Array.isArray(input)) {
+            const co = input as Record<string, unknown>;
+            const rawFormula = typeof co.f === 'string' && co.f.length > 0
+              ? co.f
+              : (typeof co.formula === 'string' && co.formula.length > 0 ? co.formula : undefined);
+            if (rawFormula !== undefined) {
+              cell.formula = rawFormula.startsWith('=') ? rawFormula : `=${rawFormula}`;
+            }
+            const rawVal = co.v !== undefined ? co.v : co.value;
+            if (rawVal === null || typeof rawVal === 'string' || typeof rawVal === 'number' || typeof rawVal === 'boolean') {
+              cell.value = rawVal as SheetCellValue;
+            }
+            const rawStyle = co.s !== undefined ? co.s : co.style;
+            if (rawStyle !== undefined) {
+              cell.style = mergeSheetStyles(cell.style, resolveSheetStyleRef(rawStyle, namedStyles));
+            }
+          }
+        }
+      }
+
+      const columnWidths: Record<number, number> = {};
+      if (typeof so.columns === 'object' && so.columns !== null && !Array.isArray(so.columns)) {
+        const rawCols = so.columns as Record<string, unknown>;
+        const lettersList = Object.keys(rawCols);
+        for (let i = 0; i < lettersList.length; i++) {
+          const idx = sheetColumnIndex(lettersList[i]);
+          const w = rawCols[lettersList[i]];
+          if (idx >= 0 && typeof w === 'number' && Number.isFinite(w) && w >= 20) {
+            columnWidths[idx] = Math.min(480, Math.round(w));
+          }
+        }
+      }
+
+      const rowHeights: Record<number, number> = {};
+      if (typeof so.rows === 'object' && so.rows !== null && !Array.isArray(so.rows)) {
+        const rawRows = so.rows as Record<string, unknown>;
+        const rowKeys = Object.keys(rawRows);
+        for (let i = 0; i < rowKeys.length; i++) {
+          const rIdx = Number(rowKeys[i]) - 1;
+          const h = rawRows[rowKeys[i]];
+          if (Number.isInteger(rIdx) && rIdx >= 0 && typeof h === 'number' && Number.isFinite(h) && h >= 16) {
+            rowHeights[rIdx] = Math.min(300, Math.round(h));
+          }
+        }
+      }
+
+      const merges: SheetCellRange[] = [];
+      if (Array.isArray(so.merges)) {
+        for (let mi = 0; mi < so.merges.length; mi++) {
+          const m = typeof so.merges[mi] === 'string' ? parseSheetRange(so.merges[mi] as string) : null;
+          if (m !== null) {
+            merges.push(m);
+            if (m.r2 + 1 > maxRow) maxRow = m.r2 + 1;
+            if (m.c2 + 1 > maxCol) maxCol = m.c2 + 1;
+          }
+        }
+      }
+
+      let freezeRows = 0;
+      let freezeCols = 0;
+      if (typeof so.freeze === 'object' && so.freeze !== null && !Array.isArray(so.freeze)) {
+        const fr = so.freeze as Record<string, unknown>;
+        if (typeof fr.rows === 'number' && Number.isFinite(fr.rows) && fr.rows > 0) freezeRows = Math.round(fr.rows);
+        if (typeof fr.columns === 'number' && Number.isFinite(fr.columns) && fr.columns > 0) freezeCols = Math.round(fr.columns);
+      }
+
+      const cells: SheetResolvedCell[] = [];
+      const keys = Object.keys(cellMap);
+      for (let i = 0; i < keys.length; i++) {
+        const cell = cellMap[keys[i]];
+        cell.formatted = cell.value !== null
+          ? formatSheetCellValue(cell.value, cell.style.format)
+          : (cell.formula ?? '');
+        cells.push(cell);
+      }
+      cells.sort((a: SheetResolvedCell, b: SheetResolvedCell): number =>
+        a.row !== b.row ? a.row - b.row : a.col - b.col);
+
+      sheets.push({
+        name,
+        cells,
+        cellMap,
+        rowCount: Math.max(1, maxRow),
+        colCount: Math.max(1, maxCol),
+        columnWidths,
+        rowHeights,
+        merges,
+        freezeRows,
+        freezeCols,
+      });
+    }
+
+    if (sheets.length === 0) return null;
+    return {
+      title: typeof rec.title === 'string' ? rec.title : undefined,
+      sheets,
     };
   } catch {
     return null;
@@ -793,11 +1323,20 @@ export interface ArtifactPathEntry {
   path: string;
 }
 
-/** 综合摘要类型与文件列表判断是否为画布产物（兼容摘要未标 `canvas` 但存在 `canvas.json` 的场景）。 */
+/** Checks whether an artifact is a canvas based on kind or presence of `canvas.json`. */
 export function isCanvasArtifactContent(kind: string, files: ArtifactPathEntry[]): boolean {
   if (kind === 'canvas') return true;
   for (let i = 0; i < files.length; i++) {
     if (files[i].path === 'canvas.json') return true;
+  }
+  return false;
+}
+
+/** Checks whether an artifact is a sheet workbook based on kind or presence of `workbook.json`. */
+export function isSheetArtifactContent(kind: string, files: ArtifactPathEntry[]): boolean {
+  if (kind === 'sheet') return true;
+  for (let i = 0; i < files.length; i++) {
+    if (files[i].path === 'workbook.json') return true;
   }
   return false;
 }

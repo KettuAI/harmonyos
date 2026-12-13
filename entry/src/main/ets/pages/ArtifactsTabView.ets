@@ -35,9 +35,9 @@ import { ProjectIconMark } from '../components/ProjectIconMark';
 import { TurnDots } from '../components/TurnDots';
 import { agentMarkMedia } from '../components/AgentMark';
 
-const KINDS: string[] = ['all', 'document', 'slides', 'page', 'canvas'];
-const ZH_KINDS: string[] = ['全部', '文档', '幻灯片', '页面', '画布'];
-const EN_KINDS: string[] = ['All', 'Docs', 'Slides', 'Pages', 'Canvases'];
+const KINDS: string[] = ['all', 'document', 'slides', 'sheet', 'page', 'canvas'];
+const ZH_KINDS: string[] = ['全部', '文档', '幻灯片', '表格', '页面', '画布'];
+const EN_KINDS: string[] = ['All', 'Docs', 'Slides', 'Sheets', 'Pages', 'Canvases'];
 PersistentStorage.persistProp('artifacts.sort', 'recent');
 PersistentStorage.persistProp('artifacts.grouped', false);
 PersistentStorage.persistProp('artifacts.opened', '{}');
@@ -427,6 +427,16 @@ export struct ArtifactsTabView {
       } else if (a.kind === 'slides') {
         MenuItem({ content: this.copy().exportPowerPoint }).onClick((): void => {
           void this.handleExport(a, 'pptx');
+        });
+      } else if (a.kind === 'sheet') {
+        MenuItem({ content: this.copy().exportExcel }).onClick((): void => {
+          void this.handleExport(a, 'xlsx');
+        });
+        MenuItem({ content: this.copy().exportCsv }).onClick((): void => {
+          void this.handleExport(a, 'csv');
+        });
+        MenuItem({ content: this.copy().exportPdf }).onClick((): void => {
+          void this.handleExport(a, 'pdf');
         });
       } else {
         MenuItem({ content: this.copy().exportPdf }).onClick((): void => {

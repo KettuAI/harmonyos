@@ -15,6 +15,7 @@ import {
   buildArtifactCsp,
   buildArtifactFrameUrl,
   isCanvasArtifactContent,
+  isSheetArtifactContent,
   isTextArtifactMime,
   normalizeArtifactMimeType,
   prepareArtifactHtml,
@@ -54,6 +55,7 @@ import {
 import {
   ArtifactCanvasViewer,
   ArtifactDocumentViewer,
+  ArtifactSheetViewer,
   ArtifactSlidesViewer,
 } from '../components/ArtifactNativeViewers';
 import {
@@ -292,6 +294,10 @@ export struct ArtifactViewerPage {
     return isCanvasArtifactContent(this.art.kind, this.content?.files ?? []);
   }
 
+  private isSheetArtifact(): boolean {
+    return isSheetArtifactContent(this.art.kind, this.content?.files ?? []);
+  }
+
   private async loadContent(): Promise<void> {
     const gen = ++this.loadGen;
     this.loading = true;
@@ -319,7 +325,8 @@ export struct ArtifactViewerPage {
         this.headVersion = loaded.version;
       }
       this.homeUrl = buildArtifactFrameUrl(this.rootUrl, this.shownVersion, 'index.html');
-      if (this.art.kind === 'page' && !isCanvasArtifactContent(this.art.kind, loaded.files)) {
+      if (this.art.kind === 'page' && !isCanvasArtifactContent(this.art.kind, loaded.files) &&
+        !isSheetArtifactContent(this.art.kind, loaded.files)) {
         const mark = util.generateRandomUUID().replace(/-/g, '').slice(0, 8);
         this.preparedHtml = prepareArtifactHtml(
           loaded.html,
@@ -535,7 +542,7 @@ export struct ArtifactViewerPage {
       });
       return items;
     }
-    if (this.art.kind === 'page' && !this.isCanvasArtifact()) {
+    if (this.art.kind === 'page' && !this.isCanvasArtifact() && !this.isSheetArtifact()) {
       items.push({
         value: (this.desktopView ? '✓ ' : '') + copy.desktopView,
         action: (): void => {
@@ -572,6 +579,10 @@ export struct ArtifactViewerPage {
       items.push({ value: copy.exportMarkdown, action: (): void => { void this.handleExport('md'); } });
     } else if (this.art.kind === 'slides') {
       items.push({ value: copy.exportPowerPoint, action: (): void => { void this.handleExport('pptx'); } });
+    } else if (this.isSheetArtifact()) {
+      items.push({ value: copy.exportExcel, action: (): void => { void this.handleExport('xlsx'); } });
+      items.push({ value: copy.exportCsv, action: (): void => { void this.handleExport('csv'); } });
+      items.push({ value: copy.exportPdf, action: (): void => { void this.handleExport('pdf'); } });
     } else {
       items.push({ value: copy.exportPdf, action: (): void => { void this.handleExport('pdf'); } });
     }
@@ -890,6 +901,15 @@ export struct ArtifactViewerPage {
             palette: this.palette,
             language: this.language,
           });
+        } else if (this.isSheetArtifact()) {
+          ArtifactSheetViewer({
+            store: this.store,
+            art: this.art,
+            version: this.shownVersion,
+            palette: this.palette,
+            language: this.language,
+            isDark: this.isDark,
+          });
         } else if (this.isCanvasArtifact()) {
           ArtifactCanvasViewer({
             store: this.store,
@@ -929,7 +949,7 @@ export struct ArtifactViewerPage {
         // Bottom floating Liquid Glass Published / Share pill for page & document artifacts
         if (!this.loading && this.errorText.length === 0 && !this.inTrash &&
           this.store.isHostCloudEnabled(this.art.hostId) &&
-          !this.isCanvasArtifact() && this.art.kind !== 'slides') {
+          !this.isCanvasArtifact() && !this.isSheetArtifact() && this.art.kind !== 'slides') {
           Row({ space: 6 }) {
             if (this.publishedEntry !== undefined) {
               KettuIcon({ icon: this.accessIcon(this.publishedEntry.access), iconSize: 14, tint: this.palette.ink });

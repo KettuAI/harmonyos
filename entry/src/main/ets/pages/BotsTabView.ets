@@ -57,6 +57,8 @@ export struct BotsTabView {
   onOpenBotSettings: (hostId: string, botId: string, tab: BotSettingsTab) => void = () => {};
   onNewBot: (hostId: string, prefill?: NewBotPrefill) => void = () => {};
   onOpenSession: (fullSessionId: string) => void = () => {};
+  onOpenMarketplace?: (hostId: string) => void;
+  onOpenHostPlugins?: (hostId: string) => void;
   onDockScroll: (delta: number, atTop: boolean) => void = () => {};
   private scroller: ListScroller = new ListScroller();
 
@@ -534,7 +536,7 @@ export struct BotsTabView {
       .padding({ left: 20, right: 20, top: 20, bottom: 8 });
 
       if (this.installedChannels().length === 0) {
-        Column({ space: 5 }) {
+        Column({ space: 8 }) {
           Text(botStrings(this.strings.language).noChannelPlugins)
             .fontSize(scaledFont(14.5, this.store.textSizeIndex))
             .fontWeight(FontWeight.Medium)
@@ -542,6 +544,26 @@ export struct BotsTabView {
           Text(botStrings(this.strings.language).noChannelPluginsBody)
             .fontSize(scaledFont(13, this.store.textSizeIndex))
             .fontColor(this.palette.ink3);
+          if (this.onOpenMarketplace !== undefined) {
+            Row({ space: 5 }) {
+              KettuIcon({ icon: 'marketplace', iconSize: 14, tint: this.palette.control });
+              Text(botStrings(this.strings.language).openMarketplacePlugins)
+                .fontSize(scaledFont(13, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.control);
+              KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.control });
+            }
+            .padding({ left: 11, right: 11, top: 7, bottom: 7 })
+            .borderRadius(10)
+            .backgroundColor(this.palette.controlTint)
+            .onClick((): void => {
+              const hosts = this.targetHosts();
+              const hid = this.store.selectedHostId ?? hosts[0]?.id ?? this.store.hosts[0]?.id ?? '';
+              if (this.onOpenMarketplace !== undefined) {
+                this.onOpenMarketplace(hid);
+              }
+            });
+          }
         }
         .width('100%')
         .alignItems(HorizontalAlign.Start)
@@ -582,6 +604,7 @@ export struct BotsTabView {
         lang: this.strings.language,
         isDark: this.isDark,
         onClose: (): void => { this.channelOpen = false; },
+        onOpenHostPlugins: this.onOpenHostPlugins,
       });
     }
   }

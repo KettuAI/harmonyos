@@ -8,6 +8,7 @@ import type {
   MarketPublishDecision,
   MarketPublishEntry,
   MarketPublishFile,
+  MarketPublishFinding,
   MarketPublishProblem,
   MarketPublishVisibility,
   ProblemReportEntry,
@@ -295,6 +296,7 @@ export struct PublishCard {
   private headingText(): string {
     const s = requestStrings(this.lang);
     if (this.entry.action === 'unlist') return s.unlistTitle.replace('{name}', this.entry.item.name);
+    if (this.entry.action === 'delete') return s.publishDeleteTitle.replace('{name}', this.entry.item.name);
     if (isNewMarketVersion(this.entry) && this.entry.version !== undefined) {
       return s.publishVersionTitle.replace('{name}', this.entry.item.name).replace('{version}', this.entry.version);
     }
@@ -307,15 +309,50 @@ export struct PublishCard {
     if (out === undefined) return '';
     if (out.kind === 'publishing') return s.publishingNow;
     if (out.kind === 'unlisting') return s.unlistingNow;
+    if (out.kind === 'deleting') return s.publishDeletingNow;
     if (out.kind === 'published') {
       return s.publishedLine.replace('{handle}', out.handle ?? '').replace('{version}', out.version ?? '');
     }
     if (out.kind === 'held') {
-      return s.publishedHeldLine.replace('{handle}', out.handle ?? '').replace('{version}', out.version ?? '');
+      const base = s.publishedHeldLine.replace('{handle}', out.handle ?? '').replace('{version}', out.version ?? '');
+      return out.holdReason !== undefined && out.holdReason.length > 0 ? `${base} · ${out.holdReason}` : base;
     }
     if (out.kind === 'unlisted') return s.unlistedLine.replace('{name}', this.entry.item.name);
-    if (out.kind === 'failed') return s.publishFailedLine.replace('{message}', out.message ?? s.failed);
-    return s.publishLaterLine.replace('{name}', this.entry.item.name);
+    if (out.kind === 'deleted') return s.publishDeletedLine.replace('{name}', this.entry.item.name);
+    if (out.kind === 'failed') {
+      const tmpl = this.entry.action === 'delete' ? s.publishDeleteFailedLine : s.publishFailedLine;
+      return tmpl.replace('{message}', out.message ?? s.failed);
+    }
+    if (out.kind === 'later') {
+      return (this.entry.action === 'delete' ? s.publishDeleteLaterLine : s.publishLaterLine)
+        .replace('{name}', this.entry.item.name);
+    }
+    return out.rawKind !== undefined && out.rawKind.length > 0 ? `${this.entry.item.name} · ${out.rawKind}` : this.entry.item.name;
+  }
+
+  private isOutcomeSuccess(): boolean {
+    const k = this.entry.outcome?.kind;
+    return k === 'published' || k === 'held' || k === 'unlisted' || k === 'deleted';
+  }
+
+  private isOutcomeInFlight(): boolean {
+    const k = this.entry.outcome?.kind;
+    return k === 'publishing' || k === 'unlisting' || k === 'deleting';
+  }
+
+  private hasOutcomeDetails(): boolean {
+    return (this.entry.outcome?.problems?.length ?? 0) > 0 || (this.entry.outcome?.findings?.length ?? 0) > 0;
+  }
+
+  private outcomeTrailingLabel(): string {
+    const s = requestStrings(this.lang);
+    if ((this.entry.outcome?.problems?.length ?? 0) > 0) {
+      return this.problemsOpen ? s.hideProblems : s.showProblems;
+    }
+    if ((this.entry.outcome?.findings?.length ?? 0) > 0) {
+      return this.problemsOpen ? s.hideFindings : s.showFindings;
+    }
+    return '';
   }
 
   private async submit(decision: MarketPublishDecision): Promise<void> {
@@ -342,26 +379,21 @@ export struct PublishCard {
     if (this.entry.outcome !== undefined) {
       Column({ space: 6 }) {
         RequestDoneLine({
-          icon: this.entry.outcome.kind === 'published' || this.entry.outcome.kind === 'held' ||
-            this.entry.outcome.kind === 'unlisted'
+          icon: this.isOutcomeSuccess()
             ? 'check-circle'
-            : (this.entry.outcome.kind === 'publishing' || this.entry.outcome.kind === 'unlisting'
-              ? 'clock' : 'x-circle'),
-          tone: this.entry.outcome.kind === 'published' || this.entry.outcome.kind === 'held' ||
-            this.entry.outcome.kind === 'unlisted'
+            : (this.isOutcomeInFlight() ? 'clock' : 'x-circle'),
+          tone: this.isOutcomeSuccess()
             ? 'ok'
             : (this.entry.outcome.kind === 'failed' ? 'danger' : 'muted'),
           text: this.settledText(),
           deviceName: this.entry.device?.name ?? '',
-          trailingLabel: (this.entry.outcome.problems?.length ?? 0) > 0
-            ? (this.problemsOpen ? requestStrings(this.lang).hideProblems : requestStrings(this.lang).showProblems)
-            : '',
+          trailingLabel: this.outcomeTrailingLabel(),
           palette: this.palette,
           textSizeIndex: this.textSizeIndex,
           onTrailingClick: (): void => { this.problemsOpen = !this.problemsOpen; },
         });
 
-        if (this.problemsOpen && (this.entry.outcome.problems?.length ?? 0) > 0) {
+        if (this.problemsOpen && this.hasOutcomeDetails()) {
           Column({ space: 5 }) {
             ForEach(this.entry.outcome.problems ?? [], (p: MarketPublishProblem, idx: number) => {
               Column({ space: 1 }) {
@@ -378,10 +410,26 @@ export struct PublishCard {
               .width('100%')
               .alignItems(HorizontalAlign.Start);
             }, (_p: MarketPublishProblem, idx: number): string => `pp-${idx}`);
+            ForEach(this.entry.outcome.findings ?? [], (f: MarketPublishFinding, idx: number) => {
+              Column({ space: 1 }) {
+                if (f.path !== undefined && f.path.length > 0) {
+                  Text(f.path)
+                    .fontSize(scaledFont(11.5, this.textSizeIndex))
+                    .fontFamily(MONO_FONT_FAMILY)
+                    .fontColor(this.palette.ink3);
+                }
+                Text(`• ${f.message}`)
+                  .fontSize(scaledFont(12.5, this.textSizeIndex))
+                  .fontColor(this.palette.ink2)
+                  .width('100%');
+              }
+              .width('100%')
+              .alignItems(HorizontalAlign.Start);
+            }, (_f: MarketPublishFinding, idx: number): string => `pfd-${idx}`);
           }
           .width('100%')
           .padding(10)
-          .backgroundColor(this.palette.dangerTint)
+          .backgroundColor((this.entry.outcome.problems?.length ?? 0) > 0 ? this.palette.dangerTint : this.palette.subtle)
           .borderRadius(11);
         }
       }
@@ -617,13 +665,17 @@ export struct PublishCard {
               .onClick((): void => { void this.submit('later'); });
             Button(this.entry.action === 'unlist'
               ? requestStrings(this.lang).unlistAction
-              : requestStrings(this.lang).publishAction)
+              : (this.entry.action === 'delete'
+                ? requestStrings(this.lang).publishDeleteAction
+                : requestStrings(this.lang).publishAction))
               .layoutWeight(1)
               .height(38)
               .fontSize(scaledFont(13.5, this.textSizeIndex))
               .fontWeight(FontWeight.Medium)
-              .fontColor(this.entry.action === 'unlist' ? this.palette.dangerStrong : this.palette.primaryInk)
-              .backgroundColor(this.entry.action === 'unlist' ? this.palette.dangerTint : this.palette.primaryBg)
+              .fontColor(this.entry.action === 'unlist' || this.entry.action === 'delete'
+                ? this.palette.dangerStrong : this.palette.primaryInk)
+              .backgroundColor(this.entry.action === 'unlist' || this.entry.action === 'delete'
+                ? this.palette.dangerTint : this.palette.primaryBg)
               .borderRadius(10)
               .enabled(this.online && !this.busy && this.handleValid())
               .onClick((): void => { void this.submit('confirm'); });

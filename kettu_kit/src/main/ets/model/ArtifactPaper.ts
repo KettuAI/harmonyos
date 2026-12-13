@@ -1,5 +1,6 @@
 import { parseMarkdown } from './Markdown';
 import type { MarkdownSpan } from './Markdown';
+import { parseWorkbookDocument, sheetColumnName } from './ArtifactModels';
 
 function escape(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -62,4 +63,31 @@ export function canvasPaper(source: string, dark: boolean): string {
   const canvas = JSON.parse(source) as { pages: { name?: string; file: string }[] };
   return paper(canvas.pages.map(page => '<h3>' + escape(page.name ?? '') + '</h3><iframe sandbox src="' +
     escape(page.file) + '"></iframe>').join(''), dark);
+}
+
+export function sheetPaper(source: string, dark: boolean): string {
+  const book = parseWorkbookDocument(source);
+  if (book === null || book.sheets.length === 0) {
+    return paper('<p>Spreadsheet</p>', dark);
+  }
+  const sheet = book.sheets[0];
+  const maxCols = Math.min(sheet.colCount, 8);
+  const maxRows = Math.min(sheet.rowCount, 24);
+  let html = '<h3>' + escape(book.title ?? sheet.name) + '</h3><table><tr><th></th>';
+  for (let c = 0; c < maxCols; c++) {
+    html += '<th>' + escape(sheetColumnName(c)) + '</th>';
+  }
+  html += '</tr>';
+  for (let r = 0; r < maxRows; r++) {
+    html += '<tr><th>' + String(r + 1) + '</th>';
+    for (let c = 0; c < maxCols; c++) {
+      const cell = sheet.cellMap[`${r},${c}`];
+      const text = cell !== undefined ? cell.formatted : '';
+      const fillStyle = cell?.style.fill !== undefined ? ` style="background:${escape(cell.style.fill)}"` : '';
+      html += `<td${fillStyle}>${escape(text)}</td>`;
+    }
+    html += '</tr>';
+  }
+  html += '</table>';
+  return paper(html, dark);
 }

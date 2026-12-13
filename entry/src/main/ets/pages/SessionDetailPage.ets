@@ -1,6 +1,7 @@
 import type {
   ArtifactSummary,
   BotGrantLevel,
+  CarriedContentRef,
   ContentRefItem,
   ConversationRow,
   DecisionEntry,
@@ -96,6 +97,7 @@ import { SideChatSheet } from '../components/SideChatSheet';
 import { SubagentBar } from '../components/SubagentViews';
 import { SwarmLiveDock } from '../components/SwarmLiveDock';
 import { StoreThreadEntryView, ThreadEntryView } from '../components/ThreadEntryView';
+import { ThreadCarriedRefsView } from '../components/ThreadRichCards';
 import {
   AlsoOpenOnCapsule,
   AwayBar,
@@ -1386,6 +1388,8 @@ export struct SessionDetailPage {
       kind === 'project_mcp' || kind === 'project_hooks' || kind === 'mcp_change' ||
       kind === 'settings_change' || kind === 'memory' || kind === 'problem_report' ||
       kind === 'market_publish' || kind === 'genui' ||
+      kind === 'remote_delegation' || kind === 'file_access' ||
+      kind === 'decision' || kind === 'swarm_receipt' ||
       kind === 'bot_dispatch' || kind === 'bot_handoff' || kind === 'bot_change' ||
       kind === 'bot_receipt' || kind === 'bot_delivery' || kind === 'bot_notice' ||
       kind === 'bot_target_access' || kind === 'bot_ssh_access' || kind === 'bot_channel_reply' ||
@@ -1393,6 +1397,18 @@ export struct SessionDetailPage {
       kind === 'routine_change' || kind === 'task_delivery' ||
       kind === 'ssh_access' || kind === 'ssh_exec' || kind === 'ssh_alert' ||
       kind === 'artifact' || kind === 'ref';
+  }
+
+  private nonDuplicateCarriedRefs(entry: ThreadEntry | undefined): CarriedContentRef[] {
+    if (entry === undefined || entry.carriedRefs === undefined || entry.carriedRefs.length === 0) return [];
+    const hasImages = (entry.images?.length ?? 0) > 0 || (entry.imageBlobs?.length ?? 0) > 0;
+    const out: CarriedContentRef[] = [];
+    for (let i = 0; i < entry.carriedRefs.length; i++) {
+      const ref = entry.carriedRefs[i];
+      if (ref.kind === 'image' && hasImages) continue;
+      out.push(ref);
+    }
+    return out;
   }
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
@@ -1522,6 +1538,7 @@ export struct SessionDetailPage {
               ForEach(this.store.conversation, (row: ConversationRow) => {
                 if (row.work) {
                   WorkLine({
+                    store: this.store,
                     keyId: row.id, entries: row.entries, times: this.store.toolTimes,
                     anchorId: `transcript:${encodeURIComponent(this.sessionId)}:${encodeURIComponent(row.id)}`,
                     expandedKeys: this.expandedKeys,
@@ -1529,6 +1546,8 @@ export struct SessionDetailPage {
                       this.store.activeHost?.connection !== 'offline',
                     palette: this.palette, language: this.strings.language,
                     textSizeIndex: this.store.textSizeIndex,
+                    hostId: this.resolvedHostId(),
+                    folder: this.resolvedFolder(),
                     sessionId: this.sessionId,
                     blobUrls: this.store.sessionBlobsByKey,
                     blobsRevision: this.store.sessionBlobsRevision,
@@ -1585,6 +1604,7 @@ export struct SessionDetailPage {
                     sessionId: this.sessionId,
                     hostId: this.resolvedHostId(),
                     hostName: this.resolvedHostName(),
+                    agentName: this.resolvedAgentName(),
                     online: this.store.readySession === this.sessionId &&
                       this.store.activeHost?.connection !== 'offline',
                     canFork: this.canForkSession(),
@@ -1607,6 +1627,26 @@ export struct SessionDetailPage {
                     anchorId: `transcript:${encodeURIComponent(this.sessionId)}:${encodeURIComponent(row.id)}`,
                     searchTarget: this.searchRowId === row.id,
                   });
+                  if ((row.entries[0]?.kind === 'user' || row.entries[0]?.kind === 'assistant') &&
+                    row.id === row.entries[0].id &&
+                    this.nonDuplicateCarriedRefs(row.entries[0]).length > 0) {
+                    Column() {
+                      ThreadCarriedRefsView({
+                        store: this.store,
+                        hostId: this.resolvedHostId(),
+                        sessionId: this.sessionId,
+                        projectPath: this.resolvedFolder(),
+                        refs: this.nonDuplicateCarriedRefs(row.entries[0]),
+                        palette: this.palette,
+                        language: this.strings.language,
+                        textSizeIndex: this.store.textSizeIndex,
+                        onOpenMedia: (item: MediaItem): void => this.openMediaItem(item),
+                      });
+                    }
+                    .width('100%')
+                    .padding({ left: row.entries[0].kind === 'user' ? 59 : 0 })
+                    .alignItems(row.entries[0].kind === 'user' ? HorizontalAlign.End : HorizontalAlign.Start);
+                  }
                 }
                 if (this.syntheticSwarmAnchorId().length > 0 &&
                   this.rowContainsEntryId(row, this.syntheticSwarmAnchorId()) &&

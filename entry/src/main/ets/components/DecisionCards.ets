@@ -105,8 +105,12 @@ export struct DecisionPreviewView {
   }
 
   private effectiveBlobId(): string {
-    if (this.preview.kind === 'image' && this.preview.blobId !== undefined && this.preview.blobId.length > 0) {
-      return this.preview.blobId;
+    if (this.preview.pngBlob !== undefined && this.preview.pngBlob.length > 0) {
+      return this.preview.pngBlob;
+    }
+    if (this.preview.kind === 'image') {
+      if (this.preview.blob !== undefined && this.preview.blob.length > 0) return this.preview.blob;
+      if (this.preview.blobId !== undefined && this.preview.blobId.length > 0) return this.preview.blobId;
     }
     return this.fallbackBlobId;
   }
@@ -299,7 +303,7 @@ export struct DecisionDoneLine {
     }
     const ordered = orderedDecisionOptions(this.entry.options);
     const opt = decisionOptionById(ordered, ans.optionId);
-    let label = ans.optionId ?? '';
+    let label = ans.optionLabel ?? ans.optionId ?? '';
     if (opt !== undefined) {
       const letter = decisionOptionLetter(opt, ordered);
       if (isCurrentDecisionOption(opt)) {
@@ -378,10 +382,20 @@ export struct DecisionThreadCard {
     return orderedDecisionOptions(this.entry.options);
   }
 
-  private fallbackBlobForIndex(index: number): string {
+  private fallbackBlobForOption(opt: DecisionOption, index: number): string {
     const imgs = this.entry.fallbackImages;
-    if (imgs === undefined || index < 0 || index >= imgs.length) return '';
-    return imgs[index].blobId;
+    if (imgs === undefined || imgs.length === 0) return '';
+    for (let i = 0; i < imgs.length; i++) {
+      if (imgs[i].optionId !== undefined && imgs[i].optionId === opt.id) {
+        return imgs[i].blobId;
+      }
+    }
+    if (index >= 0 && index < imgs.length) return imgs[index].blobId;
+    return '';
+  }
+
+  private contextText(): string {
+    return this.entry.context ?? this.entry.prompt ?? '';
   }
 
   private selectedOption(): DecisionOption | undefined {
@@ -427,8 +441,8 @@ export struct DecisionThreadCard {
             isDark: this.isDark,
           });
 
-          if (this.entry.prompt !== undefined && this.entry.prompt.length > 0) {
-            Text(this.entry.prompt)
+          if (this.contextText().length > 0) {
+            Text(this.contextText())
               .fontSize(scaledFont(13.5, this.textSizeIndex))
               .lineHeight(scaledFont(19, this.textSizeIndex))
               .fontColor(this.palette.ink2)
@@ -446,7 +460,7 @@ export struct DecisionThreadCard {
                         store: this.store,
                         fullSessionId: this.fullSessionId,
                         preview: opt.preview,
-                        fallbackBlobId: this.fallbackBlobForIndex(idx),
+                        fallbackBlobId: this.fallbackBlobForOption(opt, idx),
                         label: opt.label,
                         summary: opt.summary,
                         compact: true,
@@ -667,8 +681,8 @@ export struct DecisionDock {
 
   build() {
     Column({ space: 8 }) {
-      if (this.entry.prompt !== undefined && this.entry.prompt.length > 0) {
-        Text(this.entry.prompt)
+      if ((this.entry.context ?? this.entry.prompt ?? '').length > 0) {
+        Text(this.entry.context ?? this.entry.prompt ?? '')
           .fontSize(scaledFont(12.5, this.textSizeIndex))
           .fontColor(this.palette.ink2)
           .maxLines(3)
@@ -923,6 +937,10 @@ export struct DecisionCompareSheet {
 
   private fallbackBlobForOption(opt: DecisionOption | undefined): string {
     if (opt === undefined || this.entry.fallbackImages === undefined) return '';
+    for (let i = 0; i < this.entry.fallbackImages.length; i++) {
+      const img = this.entry.fallbackImages[i];
+      if (img.optionId !== undefined && img.optionId === opt.id) return img.blobId;
+    }
     const idx = this.ordered().findIndex((o: DecisionOption): boolean => o.id === opt.id);
     if (idx < 0 || idx >= this.entry.fallbackImages.length) return '';
     return this.entry.fallbackImages[idx].blobId;

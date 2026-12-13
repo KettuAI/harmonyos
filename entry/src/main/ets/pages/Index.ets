@@ -2186,6 +2186,8 @@ struct Index {
             this.openBotSettings(hostId, botId, tab),
           onNewBot: (hostId: string, prefill?: NewBotPrefill): void => this.openNewBotPage(hostId, prefill),
           onOpenSession: (fullSessionId: string): void => this.openSessionInStack(fullSessionId),
+          onOpenMarketplace: (hostId: string): void => this.openMarketplace('discover', 'plugin', hostId),
+          onOpenHostPlugins: (hostId: string): void => this.openHostManage(hostId, 'plugins'),
           onDockScroll: (): void => {},
         })
         .layoutWeight(1);
@@ -2391,6 +2393,7 @@ struct Index {
         onOpenChat: (hId: string, bId: string, cId: string): void => this.openBotChat(hId, bId, cId),
         onOpenSession: (fid: string): void => this.openSessionInStack(fid),
         onOpenRoutine: (hId: string, rId: string): void => this.openRoutine(hId, rId),
+        onOpenMarketplace: (hId: string): void => this.openMarketplace('discover', 'plugin', hId),
       });
     } else if (route.kind === 'bot_channel_entry' && route.botId !== undefined && route.channelKey !== undefined) {
       BotChannelEntryPage({

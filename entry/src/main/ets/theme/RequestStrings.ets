@@ -48,6 +48,7 @@ export interface RequestStrings {
   kindRoutine: string;
   kindPublish: string;
   kindReport: string;
+  kindFileAccess: string;
   noMatchingRequests: string;
   batchOfflineError: string;
   batchFailedError: string;
@@ -137,6 +138,7 @@ export interface RequestStrings {
   declinedForm: string;
   showValues: string;
   hideValues: string;
+  elicitationUnsupportedNotice: string;
 
   // Device access
   useDeviceAsk: string;
@@ -237,6 +239,10 @@ export interface RequestStrings {
   controlEndedLine: string;
   controlHandedBack: string;
   controlPaused: string;
+  controlNoteUsedTerminal: string;
+  controlNoteUsedBrowser: string;
+  controlNoteUsedDevice: string;
+  controlNoteOther: string;
   waitingSignIn: string;
   waitingCode: string;
   waitingCheck: string;
@@ -266,6 +272,17 @@ export interface RequestStrings {
   surfaceAllowedLine: string;
   surfaceDeniedLine: string;
   surfaceRevokedLine: string;
+  surfaceWhereTerminal: string;
+  surfaceWhereTerminalTypes: string;
+  surfaceWhereTab: string;
+  browserTargetTitle: string;
+  browserTargetWhere: string;
+  browserUploadTitle: string;
+  browserUploadWhere: string;
+  browserUploadFilesTitle: string;
+  browserUploadAllow: string;
+  browserUploadAllowed: string;
+  browserUploadDenied: string;
 
   // Problem Report
   reportTitle: string;
@@ -308,6 +325,14 @@ export interface RequestStrings {
   hideFiles: string;
   showProblems: string;
   hideProblems: string;
+  publishDeleteTitle: string;
+  publishDeleteAction: string;
+  publishDeletingNow: string;
+  publishDeletedLine: string;
+  publishDeleteLaterLine: string;
+  publishDeleteFailedLine: string;
+  showFindings: string;
+  hideFindings: string;
 
   // Plugin Denial
   pluginDenied: string;
@@ -336,6 +361,7 @@ export interface RequestStrings {
   genUiSubmitted: string;
   genUiDismissed: string;
   genUiExpired: string;
+  genUiError: string;
   genUiSubmitAction: string;
   genUiUnsupportedBlock: string;
   genUiWaitingForInput: string;
@@ -368,6 +394,47 @@ export interface RequestStrings {
 
   // Bot grant downgrade
   botGrantLevelLabel: string;
+
+  // File access (macOS protected paths)
+  fileAccessWaitingTag: string;
+  fileAccessThisMac: string;
+  fileAccessAway: string;
+  fileAccessTitleReadFile: string;
+  fileAccessTitleReadFiles: string;
+  fileAccessTitleReadFolder: string;
+  fileAccessTitleEditFile: string;
+  fileAccessTitleEditFiles: string;
+  fileAccessTitleEditFolder: string;
+  fileAccessLocationAppData: string;
+  fileAccessCategoryOtherApp: string;
+  fileAccessCategoryDesktop: string;
+  fileAccessCategoryDocuments: string;
+  fileAccessCategoryDownloads: string;
+  fileAccessCategoryIcloud: string;
+  fileAccessCategoryVolumes: string;
+  fileAccessCategoryMail: string;
+  fileAccessCategoryMessages: string;
+  fileAccessCategorySafari: string;
+  fileAccessCategoryProtected: string;
+  fileAccessMorePaths: string;
+  fileAccessWhyWithMode: string;
+  fileAccessWhyGeneric: string;
+  fileAccessFdaTitle: string;
+  fileAccessFdaSummary: string;
+  fileAccessSingleTitle: string;
+  fileAccessSingleSummary: string;
+  fileAccessFdaRequiredNote: string;
+  fileAccessDoneFdaOn: string;
+  fileAccessDoneFdaReopened: string;
+  fileAccessDoneCopied: string;
+  fileAccessDoneFileFallback: string;
+  fileAccessDoneDeclined: string;
+  fileAccessDoneNotApplicable: string;
+  fileAccessFallbackRead: string;
+  fileAccessFallbackWrite: string;
+  fileAccessFallbackMore: string;
+  fileAccessFallbackDismiss: string;
+  fileAccessToolTitle: string;
 }
 
 const EN: RequestStrings = {
@@ -414,6 +481,7 @@ const EN: RequestStrings = {
   kindRoutine: 'Routine',
   kindPublish: 'Publish',
   kindReport: 'Report',
+  kindFileAccess: 'File access',
   noMatchingRequests: 'No waiting requests in this filter',
   batchOfflineError: 'Computer is offline',
   batchFailedError: 'Failed to send response',
@@ -499,6 +567,7 @@ const EN: RequestStrings = {
   declinedForm: 'Declined request from {server}',
   showValues: 'Show values',
   hideValues: 'Hide values',
+  elicitationUnsupportedNotice: 'This form uses a field type ({types}) that cannot be filled here. Decline it or finish on {host}.',
 
   useDeviceAsk: '{agent} wants to use {device}',
   useDeviceBody: 'Allows the agent to view the screen and operate this device.',
@@ -592,6 +661,10 @@ const EN: RequestStrings = {
   controlEndedLine: 'Turn ended before step finished',
   controlHandedBack: 'Handed {surface} back after {time}',
   controlPaused: 'Paused when you clicked in {app}',
+  controlNoteUsedTerminal: '{agent} started using your terminal {name}',
+  controlNoteUsedBrowser: '{agent} started using your tab {name}',
+  controlNoteUsedDevice: '{agent} started using {name}',
+  controlNoteOther: 'Updated control state for {surface}',
   waitingSignIn: 'Waiting for you to sign in',
   waitingCode: 'Waiting for you to enter a code',
   waitingCheck: 'Waiting for you to pass a check',
@@ -619,6 +692,17 @@ const EN: RequestStrings = {
   surfaceAllowedLine: 'Allowed access to {name}',
   surfaceDeniedLine: 'Denied access to {name}',
   surfaceRevokedLine: 'Revoked access to {name}',
+  surfaceWhereTerminal: 'A terminal you opened. {agent} will read its output — including anything already printed there.',
+  surfaceWhereTerminalTypes: 'A terminal you opened. {agent} can read its output and type into it — including anything already printed there.',
+  surfaceWhereTab: 'A tab you opened. {agent} will see what is on the page.',
+  browserTargetTitle: 'Use your browser tab {name}',
+  browserTargetWhere: 'A browser tab you opened. {agent} can view and interact with it.',
+  browserUploadTitle: 'Upload {count} file(s) to {host}',
+  browserUploadWhere: '{agent} wants to attach local file(s) on {url}.',
+  browserUploadFilesTitle: 'Files to upload',
+  browserUploadAllow: 'Allow upload',
+  browserUploadAllowed: 'Allowed file upload on {name}',
+  browserUploadDenied: 'Denied file upload on {name}',
 
   reportTitle: 'Send "{title}" to Kettu',
   reportPrivacyNote: 'Nothing leaves {host} until you send it.',
@@ -659,6 +743,14 @@ const EN: RequestStrings = {
   hideFiles: 'Hide files',
   showProblems: 'Show issues',
   hideProblems: 'Hide issues',
+  publishDeleteTitle: 'Delete {name}',
+  publishDeleteAction: 'Delete listing',
+  publishDeletingNow: 'Deleting…',
+  publishDeletedLine: 'Deleted {name}',
+  publishDeleteLaterLine: 'Kept {name}',
+  publishDeleteFailedLine: 'Delete failed: {message}',
+  showFindings: 'Show review notes',
+  hideFindings: 'Hide review notes',
 
   pluginDenied: '{plugin} denied {request}',
 
@@ -684,6 +776,7 @@ const EN: RequestStrings = {
   genUiSubmitted: 'Submitted',
   genUiDismissed: 'Dismissed',
   genUiExpired: 'Expired',
+  genUiError: 'Error',
   genUiSubmitAction: 'Submit',
   genUiUnsupportedBlock: 'Unsupported block ({type})',
   genUiWaitingForInput: 'Waiting for input',
@@ -714,6 +807,46 @@ const EN: RequestStrings = {
   decisionComparePair: '{left} vs {right}',
 
   botGrantLevelLabel: 'Grant level',
+
+  fileAccessWaitingTag: 'Needs macOS permission',
+  fileAccessThisMac: 'this Mac',
+  fileAccessAway: 'Finish this on {host}: macOS asks there.',
+  fileAccessTitleReadFile: 'Let {agent} read this file?',
+  fileAccessTitleReadFiles: 'Let {agent} read these {count} files?',
+  fileAccessTitleReadFolder: 'Let {agent} read this folder?',
+  fileAccessTitleEditFile: 'Let {agent} edit this file?',
+  fileAccessTitleEditFiles: 'Let {agent} edit these {count} files?',
+  fileAccessTitleEditFolder: 'Let {agent} edit this folder?',
+  fileAccessLocationAppData: 'App data',
+  fileAccessCategoryOtherApp: 'Other app’s data',
+  fileAccessCategoryDesktop: 'Desktop',
+  fileAccessCategoryDocuments: 'Documents',
+  fileAccessCategoryDownloads: 'Downloads',
+  fileAccessCategoryIcloud: 'iCloud Drive',
+  fileAccessCategoryVolumes: 'External drive',
+  fileAccessCategoryMail: 'Mail',
+  fileAccessCategoryMessages: 'Messages',
+  fileAccessCategorySafari: 'Safari',
+  fileAccessCategoryProtected: 'Protected',
+  fileAccessMorePaths: '+ {count} more',
+  fileAccessWhyWithMode: 'Your session is in {mode}, which lets Kettu read files, but macOS blocks protected locations until you allow them on that Mac.',
+  fileAccessWhyGeneric: 'macOS blocks protected locations until you allow them on that Mac.',
+  fileAccessFdaTitle: 'Turn on Full Disk Access',
+  fileAccessFdaSummary: 'Kettu can reach protected folders without asking again. Requires reopening Kettu on that Mac.',
+  fileAccessSingleTitle: 'Allow only this file',
+  fileAccessSingleSummary: 'Kettu copies a read-only copy for this session. No reopen needed.',
+  fileAccessFdaRequiredNote: 'Editing or reading a folder requires turning on Full Disk Access on that Mac.',
+  fileAccessDoneFdaOn: 'Full Disk Access on',
+  fileAccessDoneFdaReopened: 'Full Disk Access on · Kettu reopened',
+  fileAccessDoneCopied: 'Copied {name} · read-only copy',
+  fileAccessDoneFileFallback: 'this file',
+  fileAccessDoneDeclined: 'Not allowed',
+  fileAccessDoneNotApplicable: 'Not needed here',
+  fileAccessFallbackRead: 'macOS blocked {agent} from reading {file}',
+  fileAccessFallbackWrite: 'macOS blocked {agent} from editing {file}',
+  fileAccessFallbackMore: '{file} and {count} more',
+  fileAccessFallbackDismiss: 'Dismiss',
+  fileAccessToolTitle: 'Request file access',
 };
 
 const ZH: RequestStrings = {
@@ -760,6 +893,7 @@ const ZH: RequestStrings = {
   kindRoutine: '定时任务',
   kindPublish: '发布',
   kindReport: '问题报告',
+  kindFileAccess: '文件访问',
   noMatchingRequests: '当前筛选下没有待处理请求',
   batchOfflineError: '电脑当前离线',
   batchFailedError: '发送回复失败',
@@ -845,6 +979,7 @@ const ZH: RequestStrings = {
   declinedForm: '已拒绝 {server} 的请求',
   showValues: '查看已填内容',
   hideValues: '收起内容',
+  elicitationUnsupportedNotice: '此表单包含暂不支持在移动端填写的字段类型（{types}），你可以拒绝或在 {host} 上完成。',
 
   useDeviceAsk: '{agent} 请求使用设备 {device}',
   useDeviceBody: '允许代理查看屏幕并操作该设备。',
@@ -938,6 +1073,10 @@ const ZH: RequestStrings = {
   controlEndedLine: '操作完成前本轮已结束',
   controlHandedBack: '{time} 后交还了 {surface} 控制权',
   controlPaused: '你在 {app} 中点击，已暂停代理操作',
+  controlNoteUsedTerminal: '{agent} 开始使用你的终端 {name}',
+  controlNoteUsedBrowser: '{agent} 开始使用你的标签页 {name}',
+  controlNoteUsedDevice: '{agent} 开始使用 {name}',
+  controlNoteOther: '已更新 {surface} 的控制状态',
   waitingSignIn: '等待你完成登录',
   waitingCode: '等待你输入验证码',
   waitingCheck: '等待你完成验证',
@@ -965,6 +1104,17 @@ const ZH: RequestStrings = {
   surfaceAllowedLine: '已允许访问 {name}',
   surfaceDeniedLine: '已拒绝访问 {name}',
   surfaceRevokedLine: '已收回 {name} 的访问权限',
+  surfaceWhereTerminal: '这是你打开的终端。{agent} 可以读取其中的输出——包括此前已经显示的内容。',
+  surfaceWhereTerminalTypes: '这是你打开的终端。{agent} 可以读取输出并在其中输入命令——包括此前已经显示的内容。',
+  surfaceWhereTab: '这是你打开的标签页。{agent} 可以看到页面上的内容。',
+  browserTargetTitle: '使用你的浏览器标签页 {name}',
+  browserTargetWhere: '这是你打开的浏览器标签页。{agent} 可以查看并与页面交互。',
+  browserUploadTitle: '上传 {count} 个文件到 {host}',
+  browserUploadWhere: '{agent} 请求在 {url} 上传本地文件。',
+  browserUploadFilesTitle: '待上传文件',
+  browserUploadAllow: '允许上传',
+  browserUploadAllowed: '已允许在 {name} 上传文件',
+  browserUploadDenied: '已拒绝在 {name} 上传文件',
 
   reportTitle: '向 Kettu 发送「{title}」',
   reportPrivacyNote: '在你确认发送前，任何内容都不会离开 {host}。',
@@ -1005,6 +1155,14 @@ const ZH: RequestStrings = {
   hideFiles: '收起文件',
   showProblems: '查看问题',
   hideProblems: '收起问题',
+  publishDeleteTitle: '删除 {name}',
+  publishDeleteAction: '删除条目',
+  publishDeletingNow: '正在删除…',
+  publishDeletedLine: '已删除 {name}',
+  publishDeleteLaterLine: '已保留 {name}',
+  publishDeleteFailedLine: '删除失败：{message}',
+  showFindings: '查看审核说明',
+  hideFindings: '收起审核说明',
 
   pluginDenied: '{plugin} 拒绝了 {request}',
 
@@ -1030,6 +1188,7 @@ const ZH: RequestStrings = {
   genUiSubmitted: '已提交',
   genUiDismissed: '已关闭',
   genUiExpired: '已过期',
+  genUiError: '出错',
   genUiSubmitAction: '提交',
   genUiUnsupportedBlock: '不支持的块类型（{type}）',
   genUiWaitingForInput: '等待输入',
@@ -1060,6 +1219,46 @@ const ZH: RequestStrings = {
   decisionComparePair: '{left} 对比 {right}',
 
   botGrantLevelLabel: '授权级别',
+
+  fileAccessWaitingTag: '需要 macOS 权限',
+  fileAccessThisMac: '这台 Mac',
+  fileAccessAway: '请在 {host} 上完成：系统会在那里弹窗授权。',
+  fileAccessTitleReadFile: '允许 {agent} 读取这个文件？',
+  fileAccessTitleReadFiles: '允许 {agent} 读取这 {count} 个文件？',
+  fileAccessTitleReadFolder: '允许 {agent} 读取这个文件夹？',
+  fileAccessTitleEditFile: '允许 {agent} 编辑这个文件？',
+  fileAccessTitleEditFiles: '允许 {agent} 编辑这 {count} 个文件？',
+  fileAccessTitleEditFolder: '允许 {agent} 编辑这个文件夹？',
+  fileAccessLocationAppData: '应用数据',
+  fileAccessCategoryOtherApp: '其他应用的数据',
+  fileAccessCategoryDesktop: '桌面',
+  fileAccessCategoryDocuments: '文稿',
+  fileAccessCategoryDownloads: '下载',
+  fileAccessCategoryIcloud: 'iCloud 云盘',
+  fileAccessCategoryVolumes: '外接磁盘',
+  fileAccessCategoryMail: '邮件',
+  fileAccessCategoryMessages: '信息',
+  fileAccessCategorySafari: 'Safari',
+  fileAccessCategoryProtected: '受保护位置',
+  fileAccessMorePaths: '另外 {count} 项',
+  fileAccessWhyWithMode: '当前会话处于「{mode}」模式，Kettu 允许读取文件，但 macOS 仍会拦截受保护位置，需要在该 Mac 上授权。',
+  fileAccessWhyGeneric: 'macOS 会拦截受保护位置，需要在该 Mac 上授权后才可访问。',
+  fileAccessFdaTitle: '开启「完全磁盘访问权限」',
+  fileAccessFdaSummary: '开启后 Kettu 可直接访问受保护文件夹，无需反复询问。需要在该 Mac 上重新打开 Kettu。',
+  fileAccessSingleTitle: '仅允许访问这一个文件',
+  fileAccessSingleSummary: 'Kettu 会为本次会话复制一份只读副本，无需重新打开。',
+  fileAccessFdaRequiredNote: '编辑文件或读取整个文件夹需要在该 Mac 上开启「完全磁盘访问权限」。',
+  fileAccessDoneFdaOn: '已开启完全磁盘访问权限',
+  fileAccessDoneFdaReopened: '已开启完全磁盘访问权限 · 已重新打开 Kettu',
+  fileAccessDoneCopied: '已复制 {name} · 只读副本',
+  fileAccessDoneFileFallback: '该文件',
+  fileAccessDoneDeclined: '未允许',
+  fileAccessDoneNotApplicable: '此处无需授权',
+  fileAccessFallbackRead: 'macOS 阻止了 {agent} 读取 {file}',
+  fileAccessFallbackWrite: 'macOS 阻止了 {agent} 编辑 {file}',
+  fileAccessFallbackMore: '{file} 等共 {count} 项',
+  fileAccessFallbackDismiss: '忽略',
+  fileAccessToolTitle: '请求文件访问权限',
 };
 
 export function requestStrings(lang: AppLanguage): RequestStrings {

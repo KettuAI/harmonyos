@@ -26,7 +26,14 @@ export interface ArtifactCopy {
   exportWord: string;
   exportMarkdown: string;
   exportPowerPoint: string;
+  exportExcel: string;
+  exportCsv: string;
   exportPdf: string;
+  sheetKindLabel: string;
+  emptySheet: string;
+  emptySheetHint: string;
+  formulaBarEmpty: string;
+  createSheetPrompt: string;
   share: string;
   published: string;
   publish: string;
@@ -138,7 +145,14 @@ const EN: ArtifactCopy = {
   exportWord: 'Export as Word…',
   exportMarkdown: 'Export as Markdown…',
   exportPowerPoint: 'Export as PowerPoint…',
+  exportExcel: 'Export as Excel…',
+  exportCsv: 'Export as CSV…',
   exportPdf: 'Export as PDF…',
+  sheetKindLabel: 'Sheet',
+  emptySheet: 'This sheet is empty',
+  emptySheetHint: 'Ask an agent in a session to add rows or formulas.',
+  formulaBarEmpty: 'Tap a cell to inspect its value or formula',
+  createSheetPrompt: 'Make a spreadsheet artifact: ',
   share: 'Share',
   published: 'Published',
   publish: 'Publish',
@@ -249,7 +263,14 @@ const ZH: ArtifactCopy = {
   exportWord: '导出为 Word…',
   exportMarkdown: '导出为 Markdown…',
   exportPowerPoint: '导出为 PowerPoint…',
+  exportExcel: '导出为 Excel…',
+  exportCsv: '导出为 CSV…',
   exportPdf: '导出为 PDF…',
+  sheetKindLabel: '表格',
+  emptySheet: '此工作表为空',
+  emptySheetHint: '可以在会话中让智能体填入数据或公式。',
+  formulaBarEmpty: '点按任意单元格查看内容或公式',
+  createSheetPrompt: '制作一个表格产物：',
   share: '分享',
   published: '已发布',
   publish: '发布',

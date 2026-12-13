@@ -4,8 +4,8 @@
 import type { PermissionOption, PermissionRequest, PermissionRisk, ThreadEntry, ToolKind } from './DomainModels';
 import { botDeliveryAwaitsAction, botWorkRequestWaits } from './BotModelsV2';
 import {
-  canDrawElicitationForm,
   decisionByEntryId,
+  isFileAccessWaiting,
   isWorkflowSuggestionWaiting,
   kettuEventByEntryId,
   normalizeKettuToolName,
@@ -24,16 +24,19 @@ import type {
 
 export function decisionEntryOf(entry: ThreadEntry | undefined): DecisionEntry | undefined {
   if (entry === undefined) return undefined;
+  if (entry.decision !== undefined) return entry.decision;
   return decisionByEntryId(entry.id, entry.kind, entry.text);
 }
 
 export function swarmReceiptOf(entry: ThreadEntry | undefined): SwarmReceiptEntry | undefined {
   if (entry === undefined) return undefined;
+  if (entry.swarmReceipt !== undefined) return entry.swarmReceipt;
   return swarmReceiptByEntryId(entry.id, entry.kind, entry.text);
 }
 
 export function kettuEventOf(entry: ThreadEntry | undefined): FromKettuEvent | undefined {
   if (entry === undefined) return undefined;
+  if (entry.kettuEvent !== undefined) return entry.kettuEvent;
   return kettuEventByEntryId(entry.id, entry.kind);
 }
 
@@ -89,6 +92,7 @@ export type OpenRequestKind =
   | 'memory'
   | 'control'
   | 'host_request'
+  | 'file_access'
   | 'publish'
   | 'report'
   | 'suggestion'
@@ -248,7 +252,7 @@ export function openRequestFromEntry(entry: ThreadEntry): OpenRequest | undefine
   if (entry.kind === 'permission' && entry.permission !== undefined && entry.permission.resolvedOptionId === undefined) {
     const perm = entry.permission;
     if (perm.elicitation !== undefined) {
-      if (perm.elicitation.kind === 'form' && canDrawElicitationForm(perm.elicitation.fields)) {
+      if (perm.elicitation.kind === 'form') {
         return {
           id: entry.id,
           kind: 'mcp_ask',
@@ -545,6 +549,17 @@ export function openRequestFromEntry(entry: ThreadEntry): OpenRequest | undefine
       entry,
     };
   }
+  if (entry.kind === 'file_access' && isFileAccessWaiting(entry.fileAccess)) {
+    return {
+      id: entry.id,
+      kind: 'file_access',
+      entryId: entry.id,
+      calm: false,
+      answeredInline: false,
+      closesOnExpire: false,
+      entry,
+    };
+  }
   if (entry.kind === 'market_publish' && entry.marketPublish !== undefined && entry.marketPublish.outcome === undefined) {
     return {
       id: entry.id,
@@ -580,7 +595,7 @@ export function openRequestFromEntry(entry: ThreadEntry): OpenRequest | undefine
     };
   }
   const decision = decisionEntryOf(entry);
-  if (decision !== undefined && decision.status === 'waiting') {
+  if (decision !== undefined && decision.status === 'waiting' && decision.blocking !== false) {
     return {
       id: entry.id,
       kind: 'decision',

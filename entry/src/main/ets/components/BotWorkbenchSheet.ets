@@ -94,6 +94,8 @@ export struct BotWorkbenchSheet {
 
   onClose: () => void = () => {};
   onOpenSession: (fullSessionId: string) => void = () => {};
+  onOpenMarketplace?: (hostId: string) => void;
+  onOpenHostPlugins?: (hostId: string) => void;
   onDeleted: () => void = () => {};
   onResetMain: (updated: BotView) => void = () => {};
 
@@ -533,6 +535,12 @@ export struct BotWorkbenchSheet {
         lang: this.strings.language,
         isDark: this.isDark,
         onClose: (): void => { this.channelSheetOpen = false; },
+        onOpenHostPlugins: this.onOpenHostPlugins !== undefined
+          ? (hId: string): void => {
+              this.onClose();
+              if (this.onOpenHostPlugins !== undefined) this.onOpenHostPlugins(hId);
+            }
+          : undefined,
       });
     }
   }
@@ -1247,7 +1255,7 @@ export struct BotWorkbenchSheet {
         .padding({ left: 20, right: 20, top: 10, bottom: 6 });
 
         if (this.store.channelsForHost(this.hostId).length === 0) {
-          Column({ space: 5 }) {
+          Column({ space: 8 }) {
             Text(botStrings(this.strings.language).noChannelPlugins)
               .fontSize(scaledFont(14.5, this.store.textSizeIndex))
               .fontWeight(FontWeight.Medium)
@@ -1255,6 +1263,25 @@ export struct BotWorkbenchSheet {
             Text(botStrings(this.strings.language).noChannelPluginsBody)
               .fontSize(scaledFont(13, this.store.textSizeIndex))
               .fontColor(this.palette.ink3);
+            if (this.onOpenMarketplace !== undefined) {
+              Row({ space: 5 }) {
+                KettuIcon({ icon: 'marketplace', iconSize: 14, tint: this.palette.control });
+                Text(botStrings(this.strings.language).openMarketplacePlugins)
+                  .fontSize(scaledFont(13, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.control);
+                KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.control });
+              }
+              .padding({ left: 11, right: 11, top: 7, bottom: 7 })
+              .borderRadius(10)
+              .backgroundColor(this.palette.controlTint)
+              .onClick((): void => {
+                this.onClose();
+                if (this.onOpenMarketplace !== undefined) {
+                  this.onOpenMarketplace(this.hostId);
+                }
+              });
+            }
           }
           .width('100%')
           .alignItems(HorizontalAlign.Start)
