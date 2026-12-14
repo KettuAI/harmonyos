@@ -152,6 +152,7 @@ export interface HomeNewSessionStrings {
   defaultBadge: string;
   signInAction: string;
   signInNeeded: string;
+  noModelSourcesBadge: string;
   turnedOffSection: string;
   turnedOffStatus: string;
   outdatedSection: string;
@@ -328,6 +329,7 @@ const EN_STRINGS: HomeNewSessionStrings = {
   defaultBadge: 'Default',
   signInAction: 'Sign in',
   signInNeeded: 'Sign in required',
+  noModelSourcesBadge: 'No sources',
   turnedOffSection: 'Turned off',
   turnedOffStatus: 'Turned off',
   outdatedSection: 'Update available',
@@ -504,6 +506,7 @@ const ZH_STRINGS: HomeNewSessionStrings = {
   defaultBadge: '默认',
   signInAction: '登录',
   signInNeeded: '需要登录',
+  noModelSourcesBadge: '无模型来源',
   turnedOffSection: '已关闭',
   turnedOffStatus: '已关闭',
   outdatedSection: '可更新',

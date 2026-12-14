@@ -1,6 +1,7 @@
 import type {
   ArtifactSummary,
   BotGrantLevel,
+  BoundModelProvider,
   CarriedContentRef,
   ContentRefItem,
   ConversationRow,
@@ -15,6 +16,7 @@ import type {
   QueuedMessage,
   SessionCommand,
   SessionConfig,
+  SessionProviderView,
   SessionSummary,
   SessionViewer,
   SwarmActivityCounts,
@@ -41,6 +43,7 @@ import {
   mediaFileSourceKey,
   needsRewindConfirmation,
   rawSessionIdOf,
+  resolveSessionProviderModelLabel,
   sessionContinuesAtOf,
   waitingOpenRequests,
 } from '@kettu/kit';
@@ -1148,6 +1151,57 @@ export struct SessionDetailPage {
     return this.store.activeHost?.name ?? this.store.activeSummary?.hostName ?? this.resolvedHostId();
   }
 
+  private activeSessionProvider(): SessionProviderView | null {
+    const _rev = this.store.providersRevision;
+    void _rev;
+    return this.store.effectiveSessionProvider(this.sessionId);
+  }
+
+  private baseSessionProvider(): SessionProviderView | null {
+    const _rev = this.store.providersRevision;
+    void _rev;
+    return this.store.baseSessionProvider(this.sessionId);
+  }
+
+  private sessionBoundProviders(): BoundModelProvider[] {
+    const _rev = this.store.providersRevision;
+    void _rev;
+    const hId = this.resolvedHostId();
+    const aId = this.resolvedAgentId();
+    if (hId.length === 0 || aId.length === 0) return [];
+    return this.store.boundProviders(hId, aId);
+  }
+
+  private sessionOfficialDisabled(): boolean {
+    const _rev = this.store.providersRevision;
+    void _rev;
+    const hId = this.resolvedHostId();
+    const aId = this.resolvedAgentId();
+    if (hId.length === 0 || aId.length === 0) return false;
+    return this.store.isOfficialDisabled(hId, aId);
+  }
+
+  private sessionHasTurns(): boolean {
+    if (this.store.activeThread.older !== undefined) return true;
+    const entries = this.store.activeThread.entries;
+    for (let i = 0; i < entries.length; i++) {
+      if (entries[i].kind === 'user') return true;
+    }
+    return false;
+  }
+
+  private activeProviderName(): string {
+    const prov = this.activeSessionProvider();
+    if (prov === null) return '';
+    return this.store.providerForHost(this.resolvedHostId(), prov.providerId)?.name ?? prov.providerId;
+  }
+
+  private activeProviderModelName(): string {
+    const prov = this.activeSessionProvider();
+    if (prov === null) return '';
+    return resolveSessionProviderModelLabel(prov, this.store.providersForHost(this.resolvedHostId()));
+  }
+
   private parentSessionSummary(): SessionSummary | undefined {
     const fromStore = this.store.parentSummaryOf?.(this.sessionId);
     if (fromStore !== undefined) return fromStore;
@@ -2009,6 +2063,11 @@ export struct SessionDetailPage {
             projectRepo: this.store.activeSummary !== undefined
               ? this.store.projectIsRepo(this.store.activeSummary.hostId, this.store.activeSummary.projectPath)
               : false,
+            activeProvider: this.activeSessionProvider(),
+            activeProviderName: this.activeProviderName(),
+            activeProviderModelName: this.activeProviderModelName(),
+            officialDisabled: this.sessionOfficialDisabled(),
+            hasUsableProvider: this.sessionBoundProviders().length > 0,
             items: this.store.activeTiles,
             canAttach: this.canAttach(),
             onRemoveAttachment: (key: string): void => this.store.removeAttachment(this.sessionId, key),
@@ -2189,9 +2248,18 @@ export struct SessionDetailPage {
         }] : [],
         agentId: this.store.activeSummary?.agentId ?? '',
         config: this.store.activeThread.config ?? [],
+        boundProviders: this.sessionBoundProviders(),
+        hostProviders: this.store.providersForHost(this.resolvedHostId()),
+        activeProvider: this.activeSessionProvider(),
+        baseProvider: this.baseSessionProvider(),
+        officialDisabled: this.sessionOfficialDisabled(),
+        hasTurns: this.sessionHasTurns(),
         commands: this.store.activeThread.commands ?? [],
         onPick: (id: string, value: string | boolean): void => {
           void this.store.setConfig(this.sessionId, id, value);
+        },
+        onPickProvider: (provider: SessionProviderView | null, officialModelId?: string): void => {
+          void this.store.setSessionProvider(this.sessionId, provider, officialModelId);
         },
         onPickCommand: (command: SessionCommand): void => {
           this.store.setDraft(this.sessionId, `/${command.name} ${this.store.activeDraft.text}`);
