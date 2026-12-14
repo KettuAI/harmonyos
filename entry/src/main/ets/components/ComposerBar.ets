@@ -41,6 +41,7 @@ import type {
   SessionBrowserTab,
   SessionCommand,
   SessionConfig,
+  SessionProviderView,
   SessionStatus,
   SessionSummary,
   SessionThread,
@@ -62,6 +63,7 @@ import type { PlanLimitDisplayMode } from '../state/UsageLimitsModel';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
+import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { AgentBubble } from './AgentMark';
 import { AttachmentTray } from './AttachmentTray';
@@ -129,6 +131,11 @@ export struct ComposerBar {
   @Prop mentionSearching: boolean = false;
   @Prop projectIcon: ProjectIcon | undefined = undefined;
   @Prop projectRepo: boolean = false;
+  @Prop activeProvider: SessionProviderView | null = null;
+  @Prop activeProviderName: string = '';
+  @Prop activeProviderModelName: string = '';
+  @Prop officialDisabled: boolean = false;
+  @Prop hasUsableProvider: boolean = false;
   @State submitting: boolean = false;
   @State editorFocused: boolean = false;
   @State pendingRefs: ContentRefItem[] = [];
@@ -550,7 +557,25 @@ export struct ComposerBar {
     return choice?.name ?? String(option.value);
   }
 
+  private hasSessionTurns(): boolean {
+    if (this.thread.older !== undefined) return true;
+    for (let i = 0; i < this.thread.entries.length; i++) {
+      if (this.thread.entries[i].kind === 'user') return true;
+    }
+    return false;
+  }
+
+  private noModelSourcesActive(): boolean {
+    return this.officialDisabled && this.activeProvider === null && !this.hasUsableProvider && !this.hasSessionTurns();
+  }
+
   private modelChipName(): string {
+    if (this.activeProvider !== null) {
+      return this.activeProviderModelName.length > 0 ? this.activeProviderModelName : this.activeProvider.model;
+    }
+    if (this.noModelSourcesActive()) {
+      return providersThemesStrings(this.strings.language).providersNoModelSourcesBadge;
+    }
     const option = this.modelOption();
     if (option === undefined) return this.session.agentName;
     const choice = option.choices.find((item: ConfigChoice): boolean => item.value === option.value);
@@ -594,6 +619,7 @@ export struct ComposerBar {
   }
 
   private hasPlanLimit(): boolean {
+    if (this.activeProvider !== null || this.officialDisabled) return false;
     return this.online && this.limitPercent >= 0;
   }
 
@@ -1303,10 +1329,22 @@ export struct ComposerBar {
         isDark: this.isDark,
         cardColor: this.palette.card,
       });
+      if (this.activeProvider !== null && this.activeProviderName.length > 0) {
+        Text(this.activeProviderName)
+          .fontSize(11.5)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink3)
+          .padding({ left: 5, right: 5, top: 1, bottom: 1 })
+          .borderRadius(5)
+          .backgroundColor(this.palette.subtle)
+          .maxLines(1)
+          .constraintSize({ maxWidth: 82 })
+          .textOverflow({ overflow: TextOverflow.Ellipsis });
+      }
       Text(this.modelChipName())
         .fontSize(14)
         .fontWeight(FontWeight.Medium)
-        .fontColor(this.palette.ink)
+        .fontColor(this.noModelSourcesActive() ? this.palette.warning : this.palette.ink)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .flexShrink(1);

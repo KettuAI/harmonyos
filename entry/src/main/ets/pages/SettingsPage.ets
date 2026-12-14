@@ -11,8 +11,17 @@ import type {
   MarketplaceCategory,
   MarketplaceSpace,
 } from '@kettu/kit';
-import { KETTU_THEME_BUILTIN_ID, parseMarkdown } from '@kettu/kit';
+import {
+  emptyHarmonyUpdateSnapshot,
+  extractReleaseSummary,
+  HARMONY_GITHUB_RELEASES_URL,
+  KETTU_THEME_BUILTIN_ID,
+  parseMarkdown,
+} from '@kettu/kit';
+import type { HarmonyUpdateSnapshot } from '@kettu/kit';
 import type { AppStore, LanguagePreference, ThemePreference } from '../state/AppStore';
+import { APP_UPDATE_STATE_KEY, appUpdateStore } from '../state/AppUpdateStore';
+import { resolveEffectiveDeviceName } from '../state/DeviceNameModel';
 import { ACCOUNT_STATE_KEY, accountMessage, accountSession, confirmAccountSignOut, openAccountDevices,
   refreshAccount, signInAccount } from '../state/AccountState';
 import {
@@ -100,6 +109,20 @@ interface ReleaseNoteEntry {
 }
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
+  {
+    version: '0.1.18',
+    date: '2026-12',
+    itemsEn: [
+      'Added three-tier relay combinations (Official Relay, Community Pool, and multiple Self-Hosted relays) with priority failover, Pairing v5, and AssetStoreKit isolated credentials (#155).',
+      'Synced AgentProvidersConfig, added the bound Model API picker, and respected per-agent officialDisabled to hide official models (#153).',
+      'Added online HarmonyOS release update checks, persisted reactive device name edits (#156), and watched host device lists only while shown (#140).',
+    ],
+    itemsZh: [
+      '新增三层中继自由组合（官方中继、社区赞助池与多个自建中继）、优先级故障转移、Pairing v5 与基于 AssetStoreKit 的多自建凭据隔离存储（#155）。',
+      '同步 AgentProvidersConfig、新增已绑定模型 API 选择器，并支持按智能体 officialDisabled 隐藏官方模型（#153）。',
+      '支持在线检查 HarmonyOS 新版本、修复设备名称持久化（#156），并改为仅在展示设备列表时监听宿主设备状态（#140）。',
+    ],
+  },
   {
     version: '0.1.17',
     date: '2026-12',
@@ -280,7 +303,7 @@ const HARMONY_RELEASES: ReleaseNoteEntry[] = [
 
 const KETTU_GITHUB_URL: string = 'https://github.com/KettuAI/Kettu';
 const KETTU_GITHUB_ISSUES_URL: string = 'https://github.com/KettuAI/Kettu/issues';
-const KETTU_GITHUB_RELEASES_URL: string = 'https://github.com/KettuAI/Kettu/releases';
+const KETTU_GITHUB_RELEASES_URL: string = HARMONY_GITHUB_RELEASES_URL;
 const KETTU_WEBSITE_URL: string = 'https://www.kettu.sh';
 const KETTU_DOCS_URL: string = 'https://www.kettu.sh/docs/';
 const KETTU_PRIVACY_URL: string = 'https://www.kettu.sh/privacy/';
@@ -317,6 +340,7 @@ export struct SettingsPage {
   @StorageLink(SYSTEM_FONT_SCALE_KEY) systemFontScale: number = 1;
   @StorageLink(RELAY_REGION_STATE_KEY) relaySnapshot: RelayRegionSnapshot = emptyRelaySnapshot();
   @StorageLink(SECURITY_LOCK_STATE_KEY) security: SecurityLockSnapshot = emptySecuritySnapshot();
+  @StorageLink(APP_UPDATE_STATE_KEY) appUpdate: HarmonyUpdateSnapshot = emptyHarmonyUpdateSnapshot(getAppVersionName());
   @StorageLink(THEME_REVISION_KEY) themeRev: number = 0;
   @StorageLink(THEME_SELECTED_ID_KEY) selectedThemeId: string = KETTU_THEME_BUILTIN_ID;
   @StorageLink(THEME_SELECTED_NAME_KEY) selectedThemeName: string = 'Kettu';
@@ -334,7 +358,7 @@ export struct SettingsPage {
   onOpenBots?: () => void;
   onOpenWorkflows?: () => void;
   onOpenMarketplace?: (space: MarketplaceSpace, category: MarketplaceCategory) => void;
-  @Link subPage: YouSubPage;
+  @Link @Watch('onSubPageChanged') subPage: YouSubPage;
   @Prop splitRole: 'full' | 'sidebar' | 'detail' = 'full';
   @State editingDeviceName: boolean = false;
   @State deviceNameDraft: string = '';
@@ -370,6 +394,15 @@ export struct SettingsPage {
     this.measureStorage();
     this.sliderPos = this.store.textSizeFollowsSystem ?
       systemScaleStepIndex(this.systemFontScale) : this.store.textSizeIndex;
+    if (this.effectiveSubPage() === 'about') {
+      void appUpdateStore.checkForUpdates(false, true);
+    }
+  }
+
+  onSubPageChanged(): void {
+    if (this.effectiveSubPage() === 'about') {
+      void appUpdateStore.checkForUpdates(false, true);
+    }
   }
 
   private isProtectedSubPage(): boolean {
@@ -499,12 +532,53 @@ export struct SettingsPage {
 
   // The factory model name, the fallback shown in the field and to paired computers.
   private defaultDeviceName(): string {
-    const name = deviceInfo.marketName;
-    return name !== undefined && name.length > 0 ? name : deviceInfo.productModel;
+    return this.store.defaultDeviceName();
   }
 
   private effectiveDeviceName(): string {
-    return this.store.chosenDeviceName ?? this.defaultDeviceName();
+    return resolveEffectiveDeviceName(this.store.chosenDeviceName, this.defaultDeviceName());
+  }
+
+  private async triggerManualUpdateCheck(): Promise<void> {
+    const next = await appUpdateStore.checkForUpdates(true, true);
+    if (next.status === 'upToDate') {
+      this.toast(this.strings.aboutUpToDate);
+    }
+  }
+
+  private availableReleaseVersion(): string {
+    return this.appUpdate.release !== null ? this.appUpdate.release.version : '';
+  }
+
+  private availableReleaseDownloadUrl(): string {
+    return this.appUpdate.release !== null ? this.appUpdate.release.downloadUrl : '';
+  }
+
+  private availableReleaseUrl(): string {
+    if (this.appUpdate.release !== null && this.appUpdate.release.releaseUrl.length > 0) {
+      return this.appUpdate.release.releaseUrl;
+    }
+    return KETTU_GITHUB_RELEASES_URL;
+  }
+
+  private availableReleaseHighlights(): string[] {
+    if (this.appUpdate.release === null) {
+      return [];
+    }
+    return extractReleaseSummary(this.appUpdate.release.notes, this.isZh(), 3);
+  }
+
+  private updateErrorMessage(): string {
+    if (this.appUpdate.errorKind === 'rateLimited') {
+      return this.strings.aboutUpdateFailedRateLimited;
+    }
+    if (this.appUpdate.errorKind === 'invalidResponse') {
+      return this.strings.aboutUpdateFailedInvalid;
+    }
+    if (this.appUpdate.errorKind === 'http' && this.appUpdate.errorDetail.length > 0) {
+      return this.strings.aboutUpdateFailedHttp.replace('%s', this.appUpdate.errorDetail);
+    }
+    return this.strings.aboutUpdateFailedNetwork;
   }
 
   private themeLabel(pref: ThemePreference): string {
@@ -767,23 +841,27 @@ export struct SettingsPage {
       Column() {
         Column() {
           if (this.onOpenBots !== undefined) {
-            this.ItemRow(
-              'bot',
-              this.strings.tabBots,
-              this.store.bots.length > 0 ? `${this.store.bots.length}` : '',
-              (): void => { if (this.onOpenBots !== undefined) this.onOpenBots(); },
-            );
+            SettingsCardRow({
+              icon: 'bot',
+              title: this.strings.tabBots,
+              value: this.store.bots.length > 0 ? `${this.store.bots.length}` : '',
+              palette: this.livePalette(),
+              textSizeIndex: this.store.textSizeIndex,
+              onTap: (): void => { if (this.onOpenBots !== undefined) this.onOpenBots(); },
+            });
             if (this.onOpenWorkflows !== undefined) {
               this.RowDivider();
             }
           }
           if (this.onOpenWorkflows !== undefined) {
-            this.ItemRow(
-              'flowchart',
-              this.strings.youWorkflows,
-              this.store.workflows.length > 0 ? `${this.store.workflows.length}` : '',
-              (): void => { if (this.onOpenWorkflows !== undefined) this.onOpenWorkflows(); },
-            );
+            SettingsCardRow({
+              icon: 'flowchart',
+              title: this.strings.youWorkflows,
+              value: this.store.workflows.length > 0 ? `${this.store.workflows.length}` : '',
+              palette: this.livePalette(),
+              textSizeIndex: this.store.textSizeIndex,
+              onTap: (): void => { if (this.onOpenWorkflows !== undefined) this.onOpenWorkflows(); },
+            });
           }
         }
         .groupCard();
@@ -805,10 +883,16 @@ export struct SettingsPage {
     Column() {
       this.GroupHeader(this.strings.youConnection);
       Column() {
-          this.ItemRow('relay', this.strings.youRelay,
-            ConnectionSettings.summaryOf(this.account, this.relaySnapshot, this.store.hosts, this.strings), () => {
+        SettingsCardRow({
+          icon: 'relay',
+          title: this.strings.youRelay,
+          value: ConnectionSettings.summaryOf(this.account, this.relaySnapshot, this.store.hosts, this.strings),
+          palette: this.livePalette(),
+          textSizeIndex: this.store.textSizeIndex,
+          onTap: (): void => {
             this.subPage = 'connection';
-          });
+          },
+        });
       }
       .groupCard();
     }
@@ -818,21 +902,47 @@ export struct SettingsPage {
     Column() {
       this.GroupHeader(this.strings.youAboutSupport);
       Column() {
-          this.ItemRow('help', this.strings.youHelp, '', () => {
+        SettingsCardRow({
+          icon: 'help',
+          title: this.strings.youHelp,
+          palette: this.livePalette(),
+          textSizeIndex: this.store.textSizeIndex,
+          onTap: (): void => {
             this.subPage = 'help';
-          });
-          this.RowDivider();
-          this.ItemRow('bug', providersThemesStrings(this.strings.language).reportProblemRow, '', () => {
+          },
+        });
+        this.RowDivider();
+        SettingsCardRow({
+          icon: 'bug',
+          title: providersThemesStrings(this.strings.language).reportProblemRow,
+          palette: this.livePalette(),
+          textSizeIndex: this.store.textSizeIndex,
+          onTap: (): void => {
             this.subPage = 'report';
-          });
-          this.RowDivider();
-          this.ItemRow('sparkles', this.strings.youWhatsNew, getAppVersionName(), () => {
+          },
+        });
+        this.RowDivider();
+        SettingsCardRow({
+          icon: 'sparkles',
+          title: this.strings.youWhatsNew,
+          value: getAppVersionName(),
+          palette: this.livePalette(),
+          textSizeIndex: this.store.textSizeIndex,
+          onTap: (): void => {
             this.subPage = 'whatsNew';
-          });
-          this.RowDivider();
-          this.ItemRow('info', this.strings.youAbout, getAppVersionName(), () => {
+          },
+        });
+        this.RowDivider();
+        SettingsCardRow({
+          icon: 'info',
+          title: this.strings.youAbout,
+          value: getAppVersionName(),
+          palette: this.livePalette(),
+          textSizeIndex: this.store.textSizeIndex,
+          onTap: (): void => {
             this.subPage = 'about';
-          });
+          },
+        });
       }
       .groupCard();
     }
@@ -907,8 +1017,15 @@ export struct SettingsPage {
     }, (host: HostSummary) => host.id);
 
     if (this.store.hosts.length > 0) {
-      this.ItemRow('computer', this.strings.allComputers, `${this.store.hosts.length}`, () => {
-        this.onOpenHosts();
+      SettingsCardRow({
+        icon: 'computer',
+        title: this.strings.allComputers,
+        value: `${this.store.hosts.length}`,
+        palette: this.livePalette(),
+        textSizeIndex: this.store.textSizeIndex,
+        onTap: (): void => {
+          this.onOpenHosts();
+        },
       });
       this.RowDivider();
     }
@@ -933,44 +1050,85 @@ export struct SettingsPage {
 
   @Builder
   private DeviceRows() {
-    this.ItemRow('phone', this.strings.youName, this.effectiveDeviceName(), () => {
-      this.deviceNameDraft = this.effectiveDeviceName();
-      this.editingDeviceName = true;
+    SettingsCardRow({
+      icon: 'phone',
+      title: this.strings.youName,
+      value: resolveEffectiveDeviceName(this.store.chosenDeviceName, this.defaultDeviceName()),
+      palette: this.livePalette(),
+      textSizeIndex: this.store.textSizeIndex,
+      onTap: (): void => {
+        this.deviceNameDraft = this.effectiveDeviceName();
+        this.editingDeviceName = true;
+      },
     });
     this.RowDivider();
-    this.ItemRow('bell', this.strings.youNotifications,
-      this.store.hosts.length > 0 ? `${this.store.hosts.length}` : '', () => {
+    SettingsCardRow({
+      icon: 'bell',
+      title: this.strings.youNotifications,
+      value: this.store.hosts.length > 0 ? `${this.store.hosts.length}` : '',
+      palette: this.livePalette(),
+      textSizeIndex: this.store.textSizeIndex,
+      onTap: (): void => {
         this.subPage = 'notifications';
-      });
-    this.RowDivider();
-    this.ItemRow('appearance', this.strings.settingsAppearance, this.themeLabel(this.store.themePreference), () => {
-      this.subPage = 'appearance';
+      },
     });
     this.RowDivider();
-    this.ItemRow('keyboard', this.strings.youInput,
-      this.store.runningSendMode === 'steer' ? this.strings.inputModeSteer : this.strings.inputModeQueue, () => {
+    SettingsCardRow({
+      icon: 'appearance',
+      title: this.strings.settingsAppearance,
+      value: this.themeLabel(this.store.themePreference),
+      palette: this.livePalette(),
+      textSizeIndex: this.store.textSizeIndex,
+      onTap: (): void => {
+        this.subPage = 'appearance';
+      },
+    });
+    this.RowDivider();
+    SettingsCardRow({
+      icon: 'keyboard',
+      title: this.strings.youInput,
+      value: this.store.runningSendMode === 'steer' ? this.strings.inputModeSteer : this.strings.inputModeQueue,
+      palette: this.livePalette(),
+      textSizeIndex: this.store.textSizeIndex,
+      onTap: (): void => {
         this.subPage = 'input';
-      });
+      },
+    });
     this.RowDivider();
     this.AppIconRow();
     this.RowDivider();
-    this.ItemRow('language', this.strings.settingsLanguage, this.languageLabel(this.store.languagePreference), () => {
-      this.subPage = 'language';
+    SettingsCardRow({
+      icon: 'language',
+      title: this.strings.settingsLanguage,
+      value: this.languageLabel(this.store.languagePreference),
+      palette: this.livePalette(),
+      textSizeIndex: this.store.textSizeIndex,
+      onTap: (): void => {
+        this.subPage = 'language';
+      },
     });
     this.RowDivider();
-    if (this.security.enabled) {
-      this.ItemRow('lock', this.strings.youSecurity, this.strings.youOn, () => {
+    SettingsCardRow({
+      icon: 'lock',
+      title: this.strings.youSecurity,
+      value: this.security.enabled ? this.strings.youOn : this.strings.youOff,
+      palette: this.livePalette(),
+      textSizeIndex: this.store.textSizeIndex,
+      onTap: (): void => {
         this.subPage = 'security';
-      });
-    } else {
-      this.ItemRow('lock', this.strings.youSecurity, this.strings.youOff, () => {
-        this.subPage = 'security';
-      });
-    }
+      },
+    });
     this.RowDivider();
-    this.ItemRow('database', this.strings.youStorage, formatBytes(this.storageTotal()), () => {
-      this.measureStorage();
-      this.subPage = 'storage';
+    SettingsCardRow({
+      icon: 'database',
+      title: this.strings.youStorage,
+      value: formatBytes(this.storageTotal()),
+      palette: this.livePalette(),
+      textSizeIndex: this.store.textSizeIndex,
+      onTap: (): void => {
+        this.measureStorage();
+        this.subPage = 'storage';
+      },
     });
   }
 
@@ -1243,12 +1401,27 @@ export struct SettingsPage {
     Column() {
       this.GroupHeader(providersThemesStrings(this.strings.language).helpDocsSection);
       Column() {
-        this.CardRow('doc', this.strings.helpDocs, '', 'kettu.sh', 'external', () => {
-          this.openExternal(KETTU_DOCS_URL);
+        SettingsCardRow({
+          icon: 'doc',
+          title: this.strings.helpDocs,
+          value: 'kettu.sh',
+          tail: 'external',
+          palette: this.livePalette(),
+          textSizeIndex: this.store.textSizeIndex,
+          onTap: (): void => {
+            this.openExternal(KETTU_DOCS_URL);
+          },
         });
         this.RowDivider();
-        this.CardRow('sparkles', this.strings.youWhatsNew, '', getAppVersionName(), 'chevron', () => {
-          this.subPage = 'whatsNew';
+        SettingsCardRow({
+          icon: 'sparkles',
+          title: this.strings.youWhatsNew,
+          value: getAppVersionName(),
+          palette: this.livePalette(),
+          textSizeIndex: this.store.textSizeIndex,
+          onTap: (): void => {
+            this.subPage = 'whatsNew';
+          },
         });
       }
       .groupCard();
@@ -1258,8 +1431,14 @@ export struct SettingsPage {
     Column() {
       this.GroupHeader(providersThemesStrings(this.strings.language).helpSupportSection);
       Column() {
-        this.CardRow('bug', this.strings.youReport, '', '', 'chevron', () => {
-          this.subPage = 'report';
+        SettingsCardRow({
+          icon: 'bug',
+          title: this.strings.youReport,
+          palette: this.livePalette(),
+          textSizeIndex: this.store.textSizeIndex,
+          onTap: (): void => {
+            this.subPage = 'report';
+          },
         });
         this.RowDivider();
         this.StarRow();
@@ -1358,16 +1537,12 @@ export struct SettingsPage {
     .width('100%')
     .padding({ top: 10, bottom: 10 });
 
-    // 1.5 Software update card. There is no update service on HarmonyOS yet, so it
-    // always reads "up to date"; tapping rechecks, which is a no-op toast for now.
+    // 1.5 Software update card: checks download.kettu.sh/harmonyos/latest.json with
+    // graceful fallback to GitHub Releases (KettuAI/harmonyos) and SemVer comparison.
     Column() {
       this.GroupHeader(this.strings.aboutSoftwareUpdate);
       Column() {
-        this.CardRow('refresh', this.strings.aboutUpToDate,
-          this.strings.aboutUpToDateHint.replace('%s', `v${getAppVersionName()}`),
-          '', 'chevron', () => {
-            this.toast(this.strings.aboutUpToDate);
-          });
+        this.SoftwareUpdateCard();
       }
       .groupCard();
     }
@@ -1376,20 +1551,50 @@ export struct SettingsPage {
     // 2. Website, GitHub, privacy and open source licenses.
     Column() {
       Column() {
-        this.CardRow('globe', this.strings.aboutWebsite, 'kettu.sh', '', 'external', () => {
-          this.openExternal(KETTU_WEBSITE_URL);
+        SettingsCardRow({
+          icon: 'globe',
+          title: this.strings.aboutWebsite,
+          subtitle: 'kettu.sh',
+          tail: 'external',
+          palette: this.livePalette(),
+          textSizeIndex: this.store.textSizeIndex,
+          onTap: (): void => {
+            this.openExternal(KETTU_WEBSITE_URL);
+          },
         });
         this.RowDivider();
-        this.CardRow('github', 'GitHub', 'KettuAI/Kettu', '', 'external', () => {
-          this.openExternal(KETTU_GITHUB_URL);
+        SettingsCardRow({
+          icon: 'github',
+          title: 'GitHub',
+          subtitle: 'KettuAI/Kettu',
+          tail: 'external',
+          palette: this.livePalette(),
+          textSizeIndex: this.store.textSizeIndex,
+          onTap: (): void => {
+            this.openExternal(KETTU_GITHUB_URL);
+          },
         });
         this.RowDivider();
-        this.CardRow('shield', this.strings.aboutPrivacy, '', '', 'external', () => {
-          this.openExternal(KETTU_PRIVACY_URL);
+        SettingsCardRow({
+          icon: 'shield',
+          title: this.strings.aboutPrivacy,
+          tail: 'external',
+          palette: this.livePalette(),
+          textSizeIndex: this.store.textSizeIndex,
+          onTap: (): void => {
+            this.openExternal(KETTU_PRIVACY_URL);
+          },
         });
         this.RowDivider();
-        this.CardRow('doc', this.strings.aboutLicenses, '', '', 'chevron', () => {
-          this.showingLicenses = true;
+        SettingsCardRow({
+          icon: 'doc',
+          title: this.strings.aboutLicenses,
+          tail: 'chevron',
+          palette: this.livePalette(),
+          textSizeIndex: this.store.textSizeIndex,
+          onTap: (): void => {
+            this.showingLicenses = true;
+          },
         });
       }
       .groupCard();
@@ -1427,6 +1632,204 @@ export struct SettingsPage {
       this.GroupFooter(this.strings.aboutDiagnosticsNote);
     }
     .width('100%');
+  }
+
+  @Builder
+  private SoftwareUpdateCard() {
+    if (this.appUpdate.status === 'checking') {
+      Row({ space: 12 }) {
+        Stack() {
+          KettuIcon({ icon: 'refresh', iconSize: 20, tint: this.livePalette().iconInk });
+        }
+        .width(24);
+        Column({ space: 2 }) {
+          Text(this.strings.aboutUpdateChecking)
+            .fontSize(scaledFont(16, this.store.textSizeIndex))
+            .fontColor(this.livePalette().ink)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis });
+          Text(this.strings.aboutUpdateCheckingHint)
+            .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+            .lineHeight(scaledFont(17, this.store.textSizeIndex))
+            .fontColor(this.livePalette().ink3)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis });
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1);
+        TurnDots({
+          phase: 'fetch',
+          color: this.livePalette().control,
+          dotGridSize: 16,
+          reduceMotion: this.store.reduceMotion,
+        });
+      }
+      .width('100%')
+      .padding({ left: 14, right: 14, top: 13, bottom: 13 });
+    } else if (this.appUpdate.status === 'available' && this.appUpdate.release !== null) {
+      Column() {
+        Row({ space: 12 }) {
+          Stack() {
+            KettuIcon({ icon: 'download', iconSize: 20, tint: this.livePalette().primaryInk });
+          }
+          .width(24);
+          Column({ space: 2 }) {
+            Text(this.strings.aboutUpdateAvailable.replace('%s', `v${this.availableReleaseVersion()}`))
+              .fontSize(scaledFont(16, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.livePalette().ink)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
+            Text(this.strings.aboutUpdateAvailableHint.replace('%s', `v${getAppVersionName()}`))
+              .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+              .lineHeight(scaledFont(17, this.store.textSizeIndex))
+              .fontColor(this.livePalette().ink3)
+              .maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1);
+          Text(`v${this.availableReleaseVersion()}`)
+            .fontSize(scaledFont(12, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.livePalette().primaryInk)
+            .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+            .borderRadius(6)
+            .backgroundColor(this.livePalette().primaryBg);
+        }
+        .width('100%')
+        .padding({ left: 14, right: 14, top: 13, bottom: 10 })
+        .onClick(() => {
+          void this.triggerManualUpdateCheck();
+        });
+
+        if (this.availableReleaseHighlights().length > 0) {
+          this.RowDivider(14);
+          Column({ space: 5 }) {
+            ForEach(this.availableReleaseHighlights(), (line: string, index: number) => {
+              Row({ space: 8 }) {
+                Text('•')
+                  .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                  .fontColor(this.livePalette().ink3);
+                Text(line)
+                  .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                  .lineHeight(scaledFont(19, this.store.textSizeIndex))
+                  .fontColor(this.livePalette().ink2)
+                  .maxLines(2)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .layoutWeight(1);
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Top);
+            }, (line: string, index: number) => `${this.availableReleaseVersion()}:${index}:${line}`);
+          }
+          .width('100%')
+          .padding({ left: 14, right: 14, top: 10, bottom: 8 });
+        }
+
+        Row({ space: 10 }) {
+          if (this.availableReleaseDownloadUrl().length > 0) {
+            Column() {
+              KettuButton({
+                text: this.strings.aboutUpdateDownloadHap,
+                icon: 'download',
+                buttonStyle: 'primary',
+                compact: true,
+                palette: this.livePalette(),
+                textSizeIndex: this.store.textSizeIndex,
+                onTap: (): void => {
+                  this.openExternal(this.availableReleaseDownloadUrl());
+                },
+              });
+            }
+            .layoutWeight(1);
+            Column() {
+              KettuButton({
+                text: this.strings.aboutUpdateOpenRelease,
+                icon: 'external',
+                buttonStyle: 'subtle',
+                compact: true,
+                palette: this.livePalette(),
+                textSizeIndex: this.store.textSizeIndex,
+                onTap: (): void => {
+                  this.openExternal(this.availableReleaseUrl());
+                },
+              });
+            }
+            .layoutWeight(1);
+          } else {
+            Column() {
+              KettuButton({
+                text: this.strings.aboutUpdateOpenRelease,
+                icon: 'external',
+                buttonStyle: 'primary',
+                compact: true,
+                palette: this.livePalette(),
+                textSizeIndex: this.store.textSizeIndex,
+                onTap: (): void => {
+                  this.openExternal(this.availableReleaseUrl());
+                },
+              });
+            }
+            .layoutWeight(1);
+            Column() {
+              KettuButton({
+                text: this.strings.aboutUpdateRecheck,
+                icon: 'refresh',
+                buttonStyle: 'subtle',
+                compact: true,
+                palette: this.livePalette(),
+                textSizeIndex: this.store.textSizeIndex,
+                onTap: (): void => {
+                  void this.triggerManualUpdateCheck();
+                },
+              });
+            }
+            .layoutWeight(1);
+          }
+        }
+        .width('100%')
+        .padding({ left: 14, right: 14, top: 4, bottom: 14 });
+      }
+      .width('100%');
+    } else if (this.appUpdate.status === 'upToDate') {
+      SettingsCardRow({
+        icon: 'refresh',
+        title: this.strings.aboutUpToDate,
+        subtitle: this.strings.aboutUpToDateHint.replace('%s', `v${getAppVersionName()}`),
+        tail: 'chevron',
+        palette: this.livePalette(),
+        textSizeIndex: this.store.textSizeIndex,
+        onTap: (): void => {
+          void this.triggerManualUpdateCheck();
+        },
+      });
+    } else if (this.appUpdate.status === 'error') {
+      SettingsCardRow({
+        icon: 'alert',
+        iconTint: this.livePalette().dangerStrong,
+        title: this.strings.aboutUpdateFailed,
+        subtitle: this.updateErrorMessage(),
+        tail: 'chevron',
+        palette: this.livePalette(),
+        textSizeIndex: this.store.textSizeIndex,
+        onTap: (): void => {
+          void this.triggerManualUpdateCheck();
+        },
+      });
+    } else {
+      SettingsCardRow({
+        icon: 'refresh',
+        title: this.strings.aboutUpdateCheck,
+        subtitle: this.strings.aboutUpdateCheckHint,
+        tail: 'chevron',
+        palette: this.livePalette(),
+        textSizeIndex: this.store.textSizeIndex,
+        onTap: (): void => {
+          void this.triggerManualUpdateCheck();
+        },
+      });
+    }
   }
 
   // ============================================================================
@@ -1482,14 +1885,10 @@ export struct SettingsPage {
           Text(this.strings.actionSave)
             .fontSize(scaledFont(15, this.store.textSizeIndex))
             .fontWeight(FontWeight.Medium)
-            .fontColor(this.deviceNameDraft.trim().length > 0 ? this.palette.control : this.palette.disabled)
+            .fontColor(this.palette.control)
             .padding({ left: 16, right: 4, top: 10, bottom: 10 })
             .onClick(() => {
-              const cleaned = this.deviceNameDraft.trim();
-              if (cleaned.length === 0) {
-                return;
-              }
-              this.store.chosenDeviceName = cleaned === this.defaultDeviceName() ? null : cleaned;
+              this.store.setChosenDeviceName(this.deviceNameDraft);
               this.editingDeviceName = false;
               this.toast(this.strings.deviceNameUpdated);
             });
@@ -2259,47 +2658,28 @@ export struct SettingsPage {
     Column() {
       this.GroupHeader(this.strings.inputWhileRunningHeader);
       Column() {
-        this.InputModeRow(
-          this.strings.inputModeQueue,
-          this.strings.inputModeQueueSub,
-          this.store.runningSendMode === 'queue',
-          () => { this.store.setRunningSendMode('queue'); },
-        );
+        SettingsChoiceRow({
+          title: this.strings.inputModeQueue,
+          subtitle: this.strings.inputModeQueueSub,
+          selected: this.store.runningSendMode === 'queue',
+          palette: this.livePalette(),
+          textSizeIndex: this.store.textSizeIndex,
+          onTap: (): void => { this.store.setRunningSendMode('queue'); },
+        });
         this.RowDivider(14);
-        this.InputModeRow(
-          this.strings.inputModeSteer,
-          this.strings.inputModeSteerSub,
-          this.store.runningSendMode === 'steer',
-          () => { this.store.setRunningSendMode('steer'); },
-        );
+        SettingsChoiceRow({
+          title: this.strings.inputModeSteer,
+          subtitle: this.strings.inputModeSteerSub,
+          selected: this.store.runningSendMode === 'steer',
+          palette: this.livePalette(),
+          textSizeIndex: this.store.textSizeIndex,
+          onTap: (): void => { this.store.setRunningSendMode('steer'); },
+        });
       }
       .groupCard();
       this.GroupFooter(this.strings.inputDeviceLocalFooter);
     }
     .width('100%');
-  }
-
-  @Builder
-  private InputModeRow(title: string, subtitle: string, selected: boolean, action: () => void) {
-    Row({ space: 12 }) {
-      Column({ space: 2 }) {
-        Text(title)
-          .fontSize(scaledFont(16, this.store.textSizeIndex))
-          .fontColor(this.palette.ink);
-        Text(subtitle)
-          .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-          .lineHeight(scaledFont(17, this.store.textSizeIndex))
-          .fontColor(this.palette.ink3);
-      }
-      .alignItems(HorizontalAlign.Start)
-      .layoutWeight(1);
-      if (selected) {
-        KettuIcon({ icon: 'check', iconSize: 18, tint: this.palette.control });
-      }
-    }
-    .width('100%')
-    .padding({ left: 14, right: 14, top: 13, bottom: 13 })
-    .onClick(() => { action(); });
   }
 
   // ============================================================================
@@ -2357,8 +2737,16 @@ export struct SettingsPage {
 
     Column() {
       Column() {
-        this.CardRow('github', this.strings.whatsNewEveryRelease, '', 'GitHub', 'external', () => {
-          this.openExternal(KETTU_GITHUB_RELEASES_URL);
+        SettingsCardRow({
+          icon: 'github',
+          title: this.strings.whatsNewEveryRelease,
+          value: 'GitHub',
+          tail: 'external',
+          palette: this.livePalette(),
+          textSizeIndex: this.store.textSizeIndex,
+          onTap: (): void => {
+            this.openExternal(KETTU_GITHUB_RELEASES_URL);
+          },
         });
       }
       .groupCard();
@@ -2725,17 +3113,35 @@ export struct SettingsPage {
   private LanguageContent() {
     Column() {
       Column() {
-          this.ChoiceRow(this.strings.languageSystem, this.store.languagePreference === 'system', () => {
+        SettingsChoiceRow({
+          title: this.strings.languageSystem,
+          selected: this.store.languagePreference === 'system',
+          palette: this.livePalette(),
+          textSizeIndex: this.store.textSizeIndex,
+          onTap: (): void => {
             this.store.setLanguagePreference('system');
-          });
-          this.RowDivider(14);
-          this.ChoiceRow('简体中文', this.store.languagePreference === 'zh-CN', () => {
+          },
+        });
+        this.RowDivider(14);
+        SettingsChoiceRow({
+          title: '简体中文',
+          selected: this.store.languagePreference === 'zh-CN',
+          palette: this.livePalette(),
+          textSizeIndex: this.store.textSizeIndex,
+          onTap: (): void => {
             this.store.setLanguagePreference('zh-CN');
-          });
-          this.RowDivider(14);
-          this.ChoiceRow('English', this.store.languagePreference === 'en', () => {
+          },
+        });
+        this.RowDivider(14);
+        SettingsChoiceRow({
+          title: 'English',
+          selected: this.store.languagePreference === 'en',
+          palette: this.livePalette(),
+          textSizeIndex: this.store.textSizeIndex,
+          onTap: (): void => {
             this.store.setLanguagePreference('en');
-          });
+          },
+        });
       }
       .groupCard();
       this.GroupFooter(this.strings.languageFooter);
@@ -2781,31 +3187,42 @@ export struct SettingsPage {
       .strokeWidth(0.5)
       .margin({ left: indent });
   }
+}
 
-  // Android SettingsItemRow with icon, title, value and chevron.
-  @Builder
-  private ItemRow(icon: string, title: string, value: string, action: () => void) {
-    this.CardRow(icon, title, '', value, 'chevron', action);
-  }
+// Reactive settings row component (replaces pass-by-value @Builder rows so @Observed / @StorageLink
+// updates such as device name changes redraw immediately while the parent stays mounted).
+@Component
+struct SettingsCardRow {
+  @Prop icon: string = '';
+  @Prop iconTint: string = '';
+  @Prop title: string = '';
+  @Prop subtitle: string = '';
+  @Prop value: string = '';
+  @Prop tail: 'chevron' | 'external' | 'none' = 'chevron';
+  @Prop palette: ThemePalette;
+  @Prop textSizeIndex: number = 2;
+  onTap: () => void = () => {};
 
-  // Settings row with optional subtitle under the title and a chevron or external-link arrow.
-  @Builder
-  private CardRow(icon: string, title: string, subtitle: string, value: string, tail: 'chevron' | 'external' | 'none', action: () => void) {
+  build() {
     Row({ space: 12 }) {
       Stack() {
-        KettuIcon({ icon: icon, iconSize: 20, tint: this.palette.iconInk });
+        KettuIcon({
+          icon: this.icon,
+          iconSize: 20,
+          tint: this.iconTint.length > 0 ? this.iconTint : this.palette.iconInk,
+        });
       }
       .width(24);
       Column({ space: 2 }) {
-        Text(title)
-          .fontSize(scaledFont(16, this.store.textSizeIndex))
+        Text(this.title)
+          .fontSize(scaledFont(16, this.textSizeIndex))
           .fontColor(this.palette.ink)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis });
-        if (subtitle.length > 0) {
-          Text(subtitle)
-            .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-            .lineHeight(scaledFont(17, this.store.textSizeIndex))
+        if (this.subtitle.length > 0) {
+          Text(this.subtitle)
+            .fontSize(scaledFont(12.5, this.textSizeIndex))
+            .lineHeight(scaledFont(17, this.textSizeIndex))
             .fontColor(this.palette.ink3)
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis });
@@ -2813,17 +3230,17 @@ export struct SettingsPage {
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1);
-      if (value.length > 0) {
-        Text(value)
-          .fontSize(scaledFont(14, this.store.textSizeIndex))
+      if (this.value.length > 0) {
+        Text(this.value)
+          .fontSize(scaledFont(14, this.textSizeIndex))
           .fontColor(this.palette.ink2)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .constraintSize({ maxWidth: '40%' });
       }
-      if (tail === 'chevron') {
+      if (this.tail === 'chevron') {
         KettuIcon({ icon: 'chevron-right', iconSize: 16, tint: this.palette.faint });
-      } else if (tail === 'external') {
+      } else if (this.tail === 'external') {
         KettuIcon({ icon: 'external', iconSize: 14, tint: this.palette.faint });
       }
     }
@@ -2838,25 +3255,43 @@ export struct SettingsPage {
       },
     })
     .onClick(() => {
-      action();
+      this.onTap();
     });
   }
+}
 
-  @Builder
-  private ChoiceRow(title: string, selected: boolean, action: () => void) {
-    Row() {
-      Text(title)
-        .fontSize(scaledFont(16, this.store.textSizeIndex))
-        .fontColor(this.palette.ink)
-        .layoutWeight(1);
-      if (selected) {
+@Component
+struct SettingsChoiceRow {
+  @Prop title: string = '';
+  @Prop subtitle: string = '';
+  @Prop selected: boolean = false;
+  @Prop palette: ThemePalette;
+  @Prop textSizeIndex: number = 2;
+  onTap: () => void = () => {};
+
+  build() {
+    Row({ space: 12 }) {
+      Column({ space: 2 }) {
+        Text(this.title)
+          .fontSize(scaledFont(16, this.textSizeIndex))
+          .fontColor(this.palette.ink);
+        if (this.subtitle.length > 0) {
+          Text(this.subtitle)
+            .fontSize(scaledFont(12.5, this.textSizeIndex))
+            .lineHeight(scaledFont(17, this.textSizeIndex))
+            .fontColor(this.palette.ink3);
+        }
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1);
+      if (this.selected) {
         KettuIcon({ icon: 'check', iconSize: 18, tint: this.palette.control });
       }
     }
     .width('100%')
-    .padding({ left: 14, right: 14, top: 14, bottom: 14 })
+    .padding({ left: 14, right: 14, top: this.subtitle.length > 0 ? 13 : 14, bottom: this.subtitle.length > 0 ? 13 : 14 })
     .onClick(() => {
-      action();
+      this.onTap();
     });
   }
 }

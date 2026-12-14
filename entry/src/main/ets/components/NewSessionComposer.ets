@@ -5,7 +5,18 @@
 // computer and project menus in cards right at their buttons, as on iOS.
 
 import { camera } from '@kit.CameraKit';
-import type { BotGrantLevel, ConfigChoice, MentionQuery, SessionCommand, SessionConfig } from '@kettu/kit';
+import type {
+  BotGrantLevel,
+  BoundModelProvider,
+  ConfigChoice,
+  HostModelProvider,
+  HostSummary,
+  MentionQuery,
+  SessionCommand,
+  SessionConfig,
+  SessionProviderView,
+  SessionSummary,
+} from '@kettu/kit';
 import {
   activeSpeed,
   filterSlashCommands,
@@ -16,11 +27,11 @@ import {
   shownEffortName,
   ultracodeOn,
 } from '@kettu/kit';
-import type { HostSummary, SessionSummary } from '@kettu/kit';
 import type { LiveAgent, LiveProject } from '../state/LiveSessions';
 import type { DraftTile } from '../state/AttachmentDraft';
 import type { AttachmentSource } from '../state/AttachmentPicker';
 import { homeNewSessionStrings } from '../theme/HomeNewSessionStrings';
+import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
@@ -92,6 +103,11 @@ export struct NewSessionComposer {
   @Prop agents: LiveAgent[] = [];
   @Prop agentId: string = '';
   @Prop config: SessionConfig[] = [];
+  @Prop activeProvider: SessionProviderView | null = null;
+  @Prop activeProviderName: string = '';
+  @Prop activeProviderModelName: string = '';
+  @Prop officialDisabled: boolean = false;
+  @Prop hasUsableProvider: boolean = false;
   @Prop starting: boolean = false;
   @Prop openCard: ComposerCardKind = 'none';
   @Prop worktreeLabel: string = '';
@@ -506,10 +522,23 @@ export struct NewSessionComposer {
           isDark: this.isDark,
           cardColor: this.palette.card,
         });
+        if (this.activeProvider !== null && this.activeProviderName.length > 0) {
+          Text(this.activeProviderName)
+            .fontSize(11.5)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink3)
+            .padding({ left: 5, right: 5, top: 1, bottom: 1 })
+            .borderRadius(5)
+            .backgroundColor(this.palette.subtle)
+            .maxLines(1)
+            .constraintSize({ maxWidth: 82 })
+            .textOverflow({ overflow: TextOverflow.Ellipsis });
+        }
         Text(this.modelChipName())
           .fontSize(14)
           .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.ink)
+          .fontColor(this.officialDisabled && this.activeProvider === null && !this.hasUsableProvider
+            ? this.palette.warning : this.palette.ink)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .flexShrink(1);
@@ -546,6 +575,12 @@ export struct NewSessionComposer {
   }
 
   private modelChipName(): string {
+    if (this.activeProvider !== null) {
+      return this.activeProviderModelName.length > 0 ? this.activeProviderModelName : this.activeProvider.model;
+    }
+    if (this.officialDisabled && !this.hasUsableProvider) {
+      return providersThemesStrings(this.strings.language).providersNoModelSourcesBadge;
+    }
     const option = this.modelOption();
     if (option === undefined) {
       return this.agents.find((agent: LiveAgent): boolean => agent.id === this.agentId)?.name ?? this.agentId;
@@ -594,6 +629,12 @@ export struct ComposerMenuLayer {
   @Prop agents: LiveAgent[] = [];
   @Prop agentId: string = '';
   @Prop config: SessionConfig[] = [];
+  @Prop boundProviders: BoundModelProvider[] = [];
+  @Prop hostProviders: HostModelProvider[] = [];
+  @Prop activeProvider: SessionProviderView | null = null;
+  @Prop baseProvider: SessionProviderView | null = null;
+  @Prop officialDisabled: boolean = false;
+  @Prop hasTurns: boolean = false;
   @Prop commands: SessionCommand[] = [];
   @Prop canAttach: boolean = false;
   @Prop botChatCeiling: BotGrantLevel | '' = '';
@@ -601,6 +642,7 @@ export struct ComposerMenuLayer {
   @Prop modeFooterActionTitle: string = '';
   onModeFooterAction: () => void = () => {};
   onPick: (id: string, value: string | boolean) => void = () => {};
+  onPickProvider?: (provider: SessionProviderView | null, officialModelId?: string) => void;
   onChooseHost: (hostId: string) => void = () => {};
   @Prop canBrowse: boolean = false;
   onBrowseFolder: () => void = () => {};
@@ -729,6 +771,12 @@ export struct ComposerMenuLayer {
           agents: this.agents,
           agentId: this.agentId,
           hostName: this.host?.name ?? '',
+          boundProviders: this.boundProviders,
+          hostProviders: this.hostProviders,
+          activeProvider: this.activeProvider,
+          baseProvider: this.baseProvider,
+          officialDisabled: this.officialDisabled,
+          hasTurns: this.hasTurns,
           palette: this.palette,
           textSizeIndex: this.textSizeIndex,
           isDark: this.isDark,
@@ -737,6 +785,7 @@ export struct ComposerMenuLayer {
           onPick: (id: string, value: string | boolean): void => {
             this.onPick(id, value);
           },
+          onPickProvider: this.onPickProvider,
           onSwitchAgent: (picked: string): void => {
             this.onClose();
             this.onChooseAgent(picked);
@@ -904,6 +953,7 @@ export struct ComposerMenuLayer {
   }
 
   private menuStrings(): MenuStrings {
+    const ps = providersThemesStrings(this.strings.language);
     return {
       model: this.strings.nsModel,
       speed: this.strings.nsSpeed,
@@ -916,6 +966,13 @@ export struct ComposerMenuLayer {
       agentsOn: this.strings.nsAgentsOn,
       varies: this.strings.nsVaries,
       footFrom: this.strings.nsFrom,
+      officialGroup: ps.providersOfficialGroup,
+      noModelSourcesTitle: ps.providersNoModelSourcesTitle,
+      noModelSourcesDesc: ps.providersNoModelSourcesDesc,
+      providerNotRunning: ps.providersStatusNotRunning,
+      providerAuthError: ps.providersStatusAuthError,
+      switchNextTurn: ps.providersSwitchNextTurn,
+      switchHandoff: ps.providersSwitchHandoff,
     };
   }
 

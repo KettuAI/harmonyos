@@ -1,9 +1,10 @@
 import { asset } from '@kit.AssetStoreKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import {
-  currentCryptoPrimitives, decodeBase64Url, HostConnection, HostLink, HostSignal, HarmonyChannelCompression,
-  HarmonyTransportDialer, HostRelay, HostRelayRoutePreference, LiveHostCallbacks, LiveHostOptions, PairedHost,
-  parseHostRelayRoutePreference, parsePairingLink, registerHarmonyCrypto, utf8Decode, utf8Encode, X25519KeyPair,
+  currentCryptoPrimitives, decodeBase64Url, EffectiveRelayPolicy, HostConnection, HostLink, HostSignal,
+  HarmonyChannelCompression, HarmonyTransportDialer, HostRelay, HostRelayRoutePreference, LiveHostCallbacks,
+  LiveHostOptions, PairedHost, parseHostRelayRoutePreference, parsePairingLink, registerHarmonyCrypto, RelayGroup,
+  utf8Decode, utf8Encode, X25519KeyPair,
 } from '@kettu/kit';
 import { relayRegions } from './RelayRegionStore';
 
@@ -66,7 +67,7 @@ export class LiveHost {
         throw new Error('Stored host metadata is invalid');
       }
       const routePref = parseHostRelayRoutePreference(host.relayPreference);
-      if (routePref === 'auto') {
+      if (routePref === 'follow') {
         host.relayPreference = undefined;
       } else {
         host.relayPreference = routePref;
@@ -156,6 +157,14 @@ export class LiveHost {
         getPreferredRelayOrigin: (relay: HostRelay, hostId: string, routePref?: HostRelayRoutePreference): string | null =>
           relayRegions.preferredRelayOriginForHost(hostId, relay, routePref),
         matchesRelayPreference: (origin: string, relay: HostRelay): boolean => relayRegions.matchesPreference(origin, relay),
+        getRelayGroup: (origin: string): RelayGroup | 'main' => relayRegions.cloudRelayGroup(origin),
+        resolveEffectivePolicy: (
+          relay: HostRelay,
+          hostId: string,
+          routePref?: HostRelayRoutePreference,
+        ): EffectiveRelayPolicy => relayRegions.resolveEffectivePolicyForHost(relay, hostId, routePref),
+        isOwnRelayConnected: (hostId: string, origin: string): boolean | null =>
+          relayRegions.isOwnRelayConnected(hostId, origin) ?? null,
       };
       const link = new HostLink(regionPinningDialer(), options, {
         onReceive: (raw: string): void => this.callbacks.onReceive(raw),

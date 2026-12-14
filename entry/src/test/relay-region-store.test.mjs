@@ -525,6 +525,13 @@ const methods = [
   assert.ok(method, `ConnectionSettings.${name} exists`);
   return method[0];
 });
+const relayComboStrings = (lang) => (lang === 'zh-CN' ? {
+  routeBadgeOfficialRegion: '官方 · %s',
+  routeBadgeCommunityRegion: '公益 · %s',
+} : {
+  routeBadgeOfficialRegion: 'Official · %s',
+  routeBadgeCommunityRegion: 'Community · %s',
+});
 const pageFactory = new Function(
   'RELAY_URL',
   'safeOfficialRegionName',
@@ -532,6 +539,8 @@ const pageFactory = new Function(
   'resolveGlobalOfficialPreference',
   'officialRegionsForPicker',
   'officialPreferenceSummary',
+  'regionGroupOf',
+  'relayComboStrings',
   'relayRegions',
   stripTypeScriptTypes(`class PageLogic {\n${methods.join('\n')}\n}`) + '\nreturn PageLogic;',
 );
@@ -542,6 +551,8 @@ const PageLogic = pageFactory(
   kit.resolveGlobalOfficialPreference,
   kit.officialRegionsForPicker,
   kit.officialPreferenceSummary,
+  kit.regionGroupOf,
+  relayComboStrings,
   setup().store,
 );
 const strings = {
@@ -572,6 +583,8 @@ function pageLogic(regionStore = setup().store) {
     kit.resolveGlobalOfficialPreference,
     kit.officialRegionsForPicker,
     kit.officialPreferenceSummary,
+    kit.regionGroupOf,
+    relayComboStrings,
     regionStore,
   );
   const view = new Logic();
@@ -650,7 +663,8 @@ test('pure-official region picker excludes own relays, never leaks hostnames/IPs
   assert.match(page, /TurnDots\(/);
   assert.match(page, /connOfficialOffIsolationNote/);
   assert.match(page, /OfficialRegionPickerSheet/);
-  assert.match(page, /ForEach\(this\.officialRegionRows\(\)/);
+  assert.match(page, /ForEach\(this\.groupedPickerRows\(\)\.official/);
+  assert.match(page, /ForEach\(this\.groupedPickerRows\(\)\.community/);
   assert.doesNotMatch(page, /sortedOwnRows/, 'Global official picker must never mix own relays');
 
   // Official region picker sheet must constrain Scroll viewport height and disable colliding system close button

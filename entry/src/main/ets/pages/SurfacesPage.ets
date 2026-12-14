@@ -39,6 +39,8 @@ import { TerminalPage } from './TerminalPage';
 export type SurfacesFocusHint = 'auto' | 'terminal' | 'device';
 type SelectedSurfaceKind = 'none' | 'terminal' | 'device' | 'picker';
 
+let surfacesDeviceWatchSeq: number = 0;
+
 function rawIdFromFullSession(fullSessionId: string): string {
   const idx = fullSessionId.indexOf('/');
   return idx >= 0 ? fullSessionId.slice(idx + 1) : fullSessionId;
@@ -47,7 +49,7 @@ function rawIdFromFullSession(fullSessionId: string): string {
 @Component
 export struct SurfacesPage {
   @ObjectLink store: AppStore;
-  @Prop hostId: string = '';
+  @Prop @Watch('onHostChanged') hostId: string = '';
   @Prop sessionId: string = '';
   @Prop projectPath: string = '';
   @Prop initialFocus: SurfacesFocusHint = 'auto';
@@ -58,32 +60,91 @@ export struct SurfacesPage {
   onClose?: () => void;
   onReferenceInConversation?: (text: string) => void;
 
-  @State private loading: boolean = true;
+  @State @Watch('syncDeviceListWatch') private loading: boolean = true;
   @State private busy: boolean = false;
   @State private terminals: TerminalInfoFull[] = [];
   @State private devices: MobileDeviceInfo[] = [];
   @State private environment: MobileDeviceEnvironment | null = null;
-  @State private selectedKind: SelectedSurfaceKind = 'none';
+  @State @Watch('syncDeviceListWatch') private selectedKind: SelectedSurfaceKind = 'none';
   @State private selectedId: string = '';
-  @State private openingDeviceId: string = '';
+  @State @Watch('syncDeviceListWatch') private openingDeviceId: string = '';
   @State private renamingTerminalId: string = '';
   @State private renameDraft: string = '';
   @State private renameSheetOpen: boolean = false;
-  @State private addSheetOpen: boolean = false;
+  @State @Watch('syncDeviceListWatch') private addSheetOpen: boolean = false;
+  private deviceListWatchToken: string = '';
+  private watchedHostId: string = '';
+  private isOnScreen: boolean = false;
   private unsub: HostEventUnsubscribe | null = null;
 
   aboutToAppear(): void {
+    surfacesDeviceWatchSeq += 1;
+    this.deviceListWatchToken = `surfaces-device-list-${surfacesDeviceWatchSeq}`;
+    this.isOnScreen = true;
     this.unsub = this.store.onHostEvent((hId: string, ev: HostWireEvent): void => {
       if (hId !== this.hostId) return;
       this.handleHostEvent(ev);
     });
+    this.syncDeviceListWatch('appear');
     void this.reloadAll(true);
   }
 
   aboutToDisappear(): void {
+    this.isOnScreen = false;
+    this.releaseDeviceListWatch();
     if (this.unsub !== null) {
       this.unsub();
       this.unsub = null;
+    }
+  }
+
+  onHostChanged(): void {
+    if (!this.isOnScreen) return;
+    this.syncDeviceListWatch('hostId');
+    void this.reloadAll(true);
+  }
+
+  private watchesDeviceList(): boolean {
+    if (this.addSheetOpen || this.openingDeviceId.length > 0) return true;
+    if (this.loading) return this.initialFocus === 'device';
+    return this.selectedKind === 'device' || this.selectedKind === 'picker' || this.selectedKind === 'none';
+  }
+
+  private releaseDeviceListWatch(): void {
+    if (this.watchedHostId.length > 0 && this.deviceListWatchToken.length > 0) {
+      this.store.releaseDeviceListWatch(this.watchedHostId, this.deviceListWatchToken);
+      this.watchedHostId = '';
+    }
+  }
+
+  syncDeviceListWatch(changedProperty?: string): void {
+    const shouldWatch = this.isOnScreen && this.hostId.length > 0 && this.watchesDeviceList();
+    if (!shouldWatch) {
+      this.releaseDeviceListWatch();
+      return;
+    }
+    if (this.watchedHostId.length > 0 && this.watchedHostId !== this.hostId) {
+      this.releaseDeviceListWatch();
+    }
+    if (this.watchedHostId !== this.hostId) {
+      this.watchedHostId = this.hostId;
+      this.store.retainDeviceListWatch(this.hostId, this.deviceListWatchToken);
+      if (!this.loading && changedProperty !== 'loading' && changedProperty !== 'appear' && changedProperty !== 'hostId') {
+        void this.refreshDevicesList();
+      }
+    }
+  }
+
+  private async refreshDevicesList(): Promise<void> {
+    const targetHostId = this.hostId;
+    if (targetHostId.length === 0) return;
+    try {
+      const list = await this.store.listMobileDevicesFull(targetHostId);
+      if (this.isOnScreen && this.hostId === targetHostId) {
+        this.devices = list;
+      }
+    } catch {
+      // Ignore transient refresh failures; subsequent live events or manual refresh will resync.
     }
   }
 
@@ -163,6 +224,8 @@ export struct SurfacesPage {
     if (dEv !== null) {
       if (dEv.kind === 'devices.changed' && dEv.devices !== undefined) {
         this.devices = dEv.devices;
+      } else if (dEv.kind === 'devices.restarted') {
+        void this.refreshDevicesList();
       } else if (dEv.kind === 'device.opened' && dEv.deviceId !== undefined) {
         void this.reloadAll(false);
       }
@@ -266,10 +329,10 @@ export struct SurfacesPage {
 
   private async openDeviceSurface(device: MobileDeviceInfo): Promise<void> {
     if (device.state === 'unavailable') return;
-    this.addSheetOpen = false;
     this.openingDeviceId = device.id;
     this.selectedKind = 'device';
     this.selectedId = device.id;
+    this.addSheetOpen = false;
     try {
       const opened = await this.store.deviceOpen(this.hostId, device.id, this.rawSessionId());
       if (opened !== null) {

@@ -11,14 +11,19 @@ import {
   PROTOCOL_VERSION, PUSH_FEATURE, RESUME_VERSION, SESSION_LIST_DELTA_FEATURE, STANDBY_FEATURE,
 } from './ProtocolTypes';
 import type {
-  AckMessage, DeviceDescriptor, DirectAddress, HostRelay, HostRelayRoutePreference, PaceMessage, ResumeRequest,
+  AckMessage, DeviceDescriptor, DirectAddress, HostRelay, HostRelayRoutePreference, OwnRelayEndpoint, PaceMessage,
+  RelayGroup, RelayRoutingMode, ResumeRequest,
 } from './ProtocolTypes';
-import { parseHostRelayRoutePreference } from './ProtocolTypes';
+import { normalizeHostRelayRoute, parseHostRelayRoutePreference } from './ProtocolTypes';
 import { failurePenalty, PathTimes } from './PathTimes';
-import { isOwnRelay, parseHostRelay, RELAY_STAGGER_MS, RELAY_URL, relayOriginsForHost, trustedRelay } from './Relay';
+import {
+  hostOwnRelays, isOwnRelay, parseHostRelay, PRIORITY_TIER_STAGGER_MS, RELAY_STAGGER_MS, RELAY_URL,
+  relayOriginsForHost, trustedRelay,
+} from './Relay';
 import { dialRelays, HostClosedError, RelayDialCancelledError } from './RelayDial';
 import type { RelayAttempt, RelayEndpoint } from './RelayDial';
-import { ownRelayEndpoint } from './RelayRegions';
+import type { EffectiveRelayPolicy } from './RelayRegions';
+import { ownRelayEndpoint, relaySlotTierIndex, resolveEffectiveRelayPolicy } from './RelayRegions';
 import { CancelController } from '../transport/Transport';
 import type { CancelSignal, FrameTransport, TransportDialer } from '../transport/Transport';
 
@@ -86,6 +91,8 @@ export interface PrepareRelayOptions {
   preferredOnly?: boolean;
   /** Host-scoped preferred origin to target when `preferredOnly` is set. */
   preferredOrigin?: string;
+  /** Optional explicit allowlist of origins to probe (e.g. higher-priority tiers during failback). */
+  onlyOrigins?: Set<string>;
 }
 
 export interface PairedHost {
@@ -141,6 +148,16 @@ export interface LiveHostOptions {
   onRelayFailed?: (origin: string) => void;
   /** Server-reported load penalty in milliseconds for an official relay origin (0 for own/unknown). */
   getRelayPenalty?: (origin: string) => number;
+  /** Resolves the cloud relay tier (`'official' | 'community' | 'main'`) for a cloud relay origin. */
+  getRelayGroup?: (origin: string) => RelayGroup | 'main';
+  /** Resolves effective routing policy (`mode`, `order`) for a host, overriding default resolution when supplied. */
+  resolveEffectivePolicy?: (relay: HostRelay, hostId: string, routePreference?: HostRelayRoutePreference) => EffectiveRelayPolicy;
+  /** Optional live own-relay connection flag from `relay.own` (`false` skips dead own relays during failback probes). */
+  isOwnRelayConnected?: (hostId: string, origin: string) => boolean | null;
+  /** Anti-flap cooldown in milliseconds before failing back to a higher-priority relay tier (default 60s). */
+  failbackCooldownMs?: number;
+  /** Optional clock override (primarily for deterministic failback timing tests). */
+  now?: () => number;
   /** Optional keepalive timing overrides; omitted fields default to DEFAULT_HOST_KEEPALIVE_TIMINGS. */
   keepaliveTimings?: HostKeepaliveOverrides;
   /** A relay region reports it drains: the session should move off it. `official` is false for own relays. */
@@ -341,7 +358,7 @@ export function parseHostWelcome(raw: unknown, endpoint: PairedHost): PairedHost
     out.lastRelayOwn = endpoint.lastRelayOwn;
   }
   const routePreference = parseHostRelayRoutePreference(endpoint.relayPreference);
-  if (routePreference !== 'auto') {
+  if (routePreference !== 'follow') {
     out.relayPreference = routePreference;
   }
   return out;
@@ -450,7 +467,8 @@ export class HostConnection {
       id: hostKey, hostKey, name: '', platform: '', version: '', route: 'direct',
       addresses: payload.addresses, relay: payload.relay,
     };
-    const baseRelayCount = (payload.relay?.urls.length ?? 0) + (payload.relay?.own === undefined ? 0 : 1);
+    const ownCount = payload.relay !== undefined ? hostOwnRelays(payload.relay, RELAY_URL).length : 0;
+    const baseRelayCount = (payload.relay?.urls.length ?? 0) + ownCount;
     const relayCount = payload.relay !== undefined && this.options.resolveRelayTargets !== undefined
       ? Math.min(8, Math.max(baseRelayCount + 3, 4))
       : baseRelayCount;
@@ -732,15 +750,33 @@ export class HostConnection {
       if (relay !== undefined) {
         const official = (url: string): boolean => trustedRelay(url, RELAY_URL) ||
           (this.options.getRelayPin?.(url) ?? null) !== null;
-        const officialAllowed = this.options.isOfficialRelayAllowed !== undefined
-          ? this.options.isOfficialRelayAllowed() : true;
-        const own = ownRelayEndpoint(relay, RELAY_URL);
+        const groupsAllowed = relay.groups === undefined || relay.groups.length > 0;
+        const officialAllowed = groupsAllowed && (this.options.isOfficialRelayAllowed !== undefined
+          ? this.options.isOfficialRelayAllowed() : true);
+        const owns = hostOwnRelays(relay, RELAY_URL);
+        const ownByUrl: Map<string, OwnRelayEndpoint> = new Map();
+        // Always include explicit `relay.own` / `relay.owns` entries (even if pointing at a Kettu
+        // origin with an explicit pin) so an owner-supplied endpoint can NEVER receive account tokens.
+        if (relay.owns !== undefined) {
+          for (let i = 0; i < relay.owns.length; i++) {
+            ownByUrl.set(relay.owns[i].url, relay.owns[i]);
+          }
+        }
+        if (relay.own !== undefined && !ownByUrl.has(relay.own.url)) {
+          ownByUrl.set(relay.own.url, relay.own);
+        }
+        for (let i = 0; i < owns.length; i++) {
+          if (!ownByUrl.has(owns[i].url)) {
+            ownByUrl.set(owns[i].url, owns[i]);
+          }
+        }
+        const own = owns.length > 0 ? owns[0] : (relay.own ?? null);
         let urls: string[] = [];
-        if (relay.pin !== undefined && relay.own === undefined) {
+        if (relay.pin !== undefined && ownByUrl.size === 0) {
           urls = relay.urls.slice(0, 1);
         } else if (this.options.resolveRelayEndpoints !== undefined) {
           urls = this.options.resolveRelayEndpoints(relay).filter((url: string) =>
-            (officialAllowed && official(url)) || url === own?.url);
+            (officialAllowed && official(url)) || ownByUrl.has(url));
         } else {
           urls = officialAllowed
             ? relay.urls.slice()
@@ -753,21 +789,42 @@ export class HostConnection {
             }
           }
         }
-        if (own !== null && !urls.includes(own.url)) urls.push(own.url);
-        if (own !== null) {
+        ownByUrl.forEach((_entry: OwnRelayEndpoint, ownUrl: string): void => {
+          if (!urls.includes(ownUrl)) {
+            urls.push(ownUrl);
+          }
+        });
+        const effective = this.options.resolveEffectivePolicy !== undefined
+          ? this.options.resolveEffectivePolicy(relay, endpoint.id, endpoint.relayPreference)
+          : resolveEffectiveRelayPolicy(relay, endpoint.relayPreference, undefined, undefined, RELAY_URL);
+        if (effective.mode === 'priority') {
+          const cloudGroupOf = (origin: string): RelayGroup | 'main' => {
+            if (origin === RELAY_URL) return 'main';
+            return this.options.getRelayGroup !== undefined ? this.options.getRelayGroup(origin) : 'community';
+          };
+          const tagged = urls.map((url: string, idx: number) => {
+            const isOwnUrl = ownByUrl.has(url);
+            const tier = relaySlotTierIndex(url, isOwnUrl, isOwnUrl ? 'community' : cloudGroupOf(url), effective.order);
+            return { url, tier, idx };
+          });
+          tagged.sort((a, b) => a.tier !== b.tier ? a.tier - b.tier : a.idx - b.idx);
+          urls = tagged.map((item) => item.url);
+        } else if (own !== null) {
+          const pref = normalizeHostRelayRoute(endpoint.relayPreference);
           const ownIdx = urls.indexOf(own.url);
-          if (endpoint.relayPreference === 'own' && ownIdx > 0) {
+          if (pref === 'own' && ownIdx > 0) {
             urls.splice(ownIdx, 1);
             urls.unshift(own.url);
-          } else if (endpoint.relayPreference === 'official' && ownIdx >= 0 && ownIdx < urls.length - 1) {
+          } else if (pref === 'official' && ownIdx >= 0 && ownIdx < urls.length - 1) {
             urls.splice(ownIdx, 1);
             urls.push(own.url);
           }
         }
         for (let index = 0; index < urls.length; index++) {
           const url = urls[index];
-          const pin = url === own?.url ? own.pin : url === relay.urls[0] ? relay.pin : undefined;
-          const takes = url !== own?.url && pin === undefined && official(url);
+          const matchedOwn = ownByUrl.get(url);
+          const pin = matchedOwn !== undefined ? matchedOwn.pin : url === relay.urls[0] ? relay.pin : undefined;
+          const takes = matchedOwn === undefined && pin === undefined && official(url);
           routes.push({
             key: `relay ${url}`,
             kind: 'relay', delay: index * RELAY_STAGGER_MS, origin: url, sendsToken: takes,
@@ -859,17 +916,42 @@ export class HostConnection {
       return null;
     }
     const excluded = (origin: string): boolean =>
-      origin === options.excluding || (options.excludeOrigins !== undefined && options.excludeOrigins.has(origin));
+      origin === options.excluding ||
+      (options.excludeOrigins !== undefined && options.excludeOrigins.has(origin)) ||
+      (options.onlyOrigins !== undefined && !options.onlyOrigins.has(origin));
     const isOfficialOrigin = (origin: string): boolean =>
       trustedRelay(origin, RELAY_URL) || (this.options.getRelayPin?.(origin) ?? null) !== null;
-    const own = ownRelayEndpoint(relay, RELAY_URL);
+    const owns = hostOwnRelays(relay, RELAY_URL);
+    const ownByUrl: Map<string, OwnRelayEndpoint> = new Map();
+    if (relay.owns !== undefined) {
+      for (let i = 0; i < relay.owns.length; i++) {
+        ownByUrl.set(relay.owns[i].url, relay.owns[i]);
+      }
+    }
+    if (relay.own !== undefined && !ownByUrl.has(relay.own.url)) {
+      ownByUrl.set(relay.own.url, relay.own);
+    }
+    for (let i = 0; i < owns.length; i++) {
+      if (!ownByUrl.has(owns[i].url)) {
+        ownByUrl.set(owns[i].url, owns[i]);
+      }
+    }
+    const own = owns.length > 0 ? owns[0] : (relay.own ?? ownRelayEndpoint(relay, RELAY_URL));
+    const effective = this.options.resolveEffectivePolicy !== undefined
+      ? this.options.resolveEffectivePolicy(relay, endpoint.id, endpoint.relayPreference)
+      : resolveEffectiveRelayPolicy(relay, endpoint.relayPreference, undefined, undefined, RELAY_URL);
+    const cloudGroupOf = (origin: string): RelayGroup | 'main' => {
+      if (origin === RELAY_URL) return 'main';
+      return this.options.getRelayGroup !== undefined ? this.options.getRelayGroup(origin) : 'community';
+    };
 
     // iOS-aligned path: async token acquisition before resolving ranked targets.
     if (this.options.prepareRelayToken !== undefined || this.options.resolveRelayTargets !== undefined) {
-      const ownOnly = isOwnRelay(relay, RELAY_URL) || (relay.pin !== undefined && relay.own === undefined);
+      const ownOnly = isOwnRelay(relay, RELAY_URL) || (relay.pin !== undefined && owns.length === 0) ||
+        (relay.groups !== undefined && relay.groups.length === 0);
       const hasOfficial = !ownOnly &&
         (this.options.isOfficialRelayAllowed !== undefined ? this.options.isOfficialRelayAllowed() : true);
-      const ownAvailable = own !== null && !excluded(own.url);
+      const ownAvailable = owns.some((ep: OwnRelayEndpoint): boolean => !excluded(ep.url));
       if (!hasOfficial && !ownAvailable) {
         return null;
       }
@@ -885,6 +967,26 @@ export class HostConnection {
 
       const sortFallback = (list: RelayEndpoint[]): RelayEndpoint[] => this.sortFallbackEndpoints(list);
 
+      const annotateTier = (ep: RelayEndpoint): RelayEndpoint => {
+        if (effective.mode !== 'priority') {
+          return ep;
+        }
+        const isOwnEp = ep.own === true || !ep.sendsToken;
+        const tier = ep.tier !== undefined
+          ? ep.tier
+          : relaySlotTierIndex(ep.origin, isOwnEp, isOwnEp ? 'community' : cloudGroupOf(ep.origin), effective.order);
+        const coolingDown = ep.coolingDown === true || (this.pathTimes?.isCoolingDown(`relay ${ep.origin}`) ?? false);
+        return {
+          origin: ep.origin,
+          pin: ep.pin,
+          sendsToken: ep.sendsToken,
+          own: isOwnEp ? true : undefined,
+          penaltyMs: ep.penaltyMs,
+          tier,
+          coolingDown: coolingDown ? true : undefined,
+        };
+      };
+
       const buildTargets = (includeOfficial: boolean): RelayEndpoint[] => {
         const out: RelayEndpoint[] = [];
         if (this.options.resolveRelayTargets !== undefined) {
@@ -898,9 +1000,18 @@ export class HostConnection {
           for (let i = 0; i < raw.length; i++) {
             const item = raw[i];
             if (excluded(item.origin)) continue;
-            if (own !== null && item.origin === own.url) {
+            const matchedOwn = ownByUrl.get(item.origin);
+            if (matchedOwn !== undefined || item.own === true || !item.sendsToken) {
               if (!out.some((e: RelayEndpoint): boolean => e.origin === item.origin)) {
-                out.push({ origin: item.origin, pin: own.pin ?? null, sendsToken: false, penaltyMs: 0 });
+                out.push(annotateTier({
+                  origin: item.origin,
+                  pin: matchedOwn?.pin ?? item.pin ?? null,
+                  sendsToken: false,
+                  own: true,
+                  penaltyMs: 0,
+                  tier: item.tier,
+                  coolingDown: item.coolingDown,
+                }));
               }
               continue;
             }
@@ -910,7 +1021,14 @@ export class HostConnection {
                 const penaltyMs = item.penaltyMs !== undefined
                   ? item.penaltyMs
                   : (this.options.getRelayPenalty?.(item.origin) ?? 0);
-                out.push({ origin: item.origin, pin: verifiedPin, sendsToken: true, penaltyMs });
+                out.push(annotateTier({
+                  origin: item.origin,
+                  pin: verifiedPin,
+                  sendsToken: true,
+                  penaltyMs,
+                  tier: item.tier,
+                  coolingDown: item.coolingDown,
+                }));
               }
             }
           }
@@ -921,42 +1039,66 @@ export class HostConnection {
         for (let i = 0; i < officialUrls.length; i++) {
           const origin = officialUrls[i];
           if (!excluded(origin) && !officialEndpoints.some((e: RelayEndpoint): boolean => e.origin === origin)) {
-            officialEndpoints.push({
+            officialEndpoints.push(annotateTier({
               origin,
               pin: null,
               sendsToken: true,
               penaltyMs: this.options.getRelayPenalty?.(origin) ?? 0,
-            });
+            }));
           }
         }
         const sortedOfficial = sortFallback(officialEndpoints);
-        const ownEp: RelayEndpoint | null = own !== null && !excluded(own.url)
-          ? { origin: own.url, pin: own.pin ?? null, sendsToken: false, penaltyMs: 0 }
-          : null;
+        const ownEps: RelayEndpoint[] = [];
+        for (let i = 0; i < owns.length; i++) {
+          const ep = owns[i];
+          if (!excluded(ep.url)) {
+            ownEps.push(annotateTier({ origin: ep.url, pin: ep.pin ?? null, sendsToken: false, own: true, penaltyMs: 0 }));
+          }
+        }
+        if (effective.mode === 'priority') {
+          const combined = sortedOfficial.concat(ownEps);
+          const ranked = combined.map((ep: RelayEndpoint, idx: number) => ({
+            ep,
+            cooling: ep.coolingDown === true || (this.pathTimes?.isCoolingDown(`relay ${ep.origin}`) ?? false),
+            tier: ep.tier ?? effective.order.length,
+            idx,
+          }));
+          ranked.sort((a, b) => {
+            if (a.cooling !== b.cooling) return a.cooling ? 1 : -1;
+            if (a.tier !== b.tier) return a.tier - b.tier;
+            return a.idx - b.idx;
+          });
+          return ranked.map((r) => r.ep);
+        }
+        const ownEp: RelayEndpoint | null = ownEps.length > 0 ? ownEps[0] : null;
         if (endpoint.relayPreference === 'own') {
           if (ownEp !== null) {
             const other = sortedOfficial.filter((e: RelayEndpoint): boolean => e.origin !== ownEp.origin);
             if (!(this.pathTimes?.isCoolingDown(`relay ${ownEp.origin}`) ?? false)) {
-              return [ownEp].concat(other);
+              return ownEps.concat(other);
             }
             const healthyOfficial = other.filter((e: RelayEndpoint): boolean =>
               !(this.pathTimes?.isCoolingDown(`relay ${e.origin}`) ?? false));
             const restOfficial = other.filter((e: RelayEndpoint): boolean =>
               this.pathTimes?.isCoolingDown(`relay ${e.origin}`) ?? false);
-            return healthyOfficial.concat([ownEp], restOfficial);
+            return healthyOfficial.concat(ownEps, restOfficial);
           }
           return sortedOfficial;
         }
         if (endpoint.relayPreference === 'official') {
           const combined = sortedOfficial.slice();
-          if (ownEp !== null && !combined.some((e: RelayEndpoint): boolean => e.origin === ownEp.origin)) {
-            combined.push(ownEp);
+          for (let i = 0; i < ownEps.length; i++) {
+            if (!combined.some((e: RelayEndpoint): boolean => e.origin === ownEps[i].origin)) {
+              combined.push(ownEps[i]);
+            }
           }
           return combined;
         }
         const combined = sortedOfficial.slice();
-        if (ownEp !== null && !combined.some((e: RelayEndpoint): boolean => e.origin === ownEp.origin)) {
-          combined.push(ownEp);
+        for (let i = 0; i < ownEps.length; i++) {
+          if (!combined.some((e: RelayEndpoint): boolean => e.origin === ownEps[i].origin)) {
+            combined.push(ownEps[i]);
+          }
         }
         return sortFallback(combined);
       };
@@ -981,30 +1123,40 @@ export class HostConnection {
         return null;
       }
 
+      const dialMode: RelayRoutingMode = options.preferredOnly === true ? 'auto' : effective.mode;
       const runDial = (list: RelayEndpoint[], currentToken: string | null) =>
         dialRelays({
           endpoints: list,
           timeoutMs: options.timeoutMs,
           staggerMs: RELAY_STAGGER_MS,
+          mode: dialMode,
+          tierStaggerMs: PRIORITY_TIER_STAGGER_MS,
+          isCoolingDown: this.pathTimes !== undefined
+            ? (origin: string): boolean => this.pathTimes!.isCoolingDown(`relay ${origin}`)
+            : undefined,
           signal,
-          open: (target: RelayEndpoint, attemptSignal: CancelSignal): Promise<FrameTransport> =>
-            this.dialer.dialRelay(
+          open: (target: RelayEndpoint, attemptSignal: CancelSignal): Promise<FrameTransport> => {
+            // Strict zero-token-leakage invariant: own relays NEVER receive Kettu tokens.
+            const sendsTok = target.own === true ? false : target.sendsToken;
+            return this.dialer.dialRelay(
               target.origin,
               relay.id,
-              target.sendsToken ? currentToken : null,
-              (origin: string): void => this.options.onRelayDrain?.(origin, target.sendsToken),
-              target.sendsToken ? undefined : (target.pin ?? undefined),
+              sendsTok ? currentToken : null,
+              (origin: string): void => this.options.onRelayDrain?.(origin, sendsTok),
+              sendsTok ? undefined : (target.pin ?? undefined),
               {
                 timeoutMs: options.timeoutMs,
                 signal: attemptSignal,
-                officialPin: target.sendsToken ? (target.pin ?? undefined) : undefined,
+                officialPin: sendsTok ? (target.pin ?? undefined) : undefined,
               },
-            ),
+            );
+          },
           attempted: (origin: string, attempt: RelayAttempt, target: RelayEndpoint): void => {
+            const sendsTok = target.own === true ? false : target.sendsToken;
             if (attempt === 'unreachable') {
-              this.callbacks.onRelayDialUnreachable?.(origin, target.sendsToken);
+              this.callbacks.onRelayDialUnreachable?.(origin, sendsTok);
             }
-            if (target.sendsToken) {
+            if (sendsTok) {
               this.options.onRelayAttempted?.(origin, attempt);
             }
           },
@@ -1063,10 +1215,10 @@ export class HostConnection {
     if (relayRoutes.length === 0) {
       return null;
     }
-    if (options.preferredOnly !== true && relayRoutes.length > 1 && this.pathTimes !== undefined) {
+    if (options.preferredOnly !== true && effective.mode !== 'priority' && relayRoutes.length > 1 && this.pathTimes !== undefined) {
       relayRoutes = this.sortFallbackRoutes(relayRoutes);
     }
-    return this.dialLegacyRelays(relayRoutes, options.timeoutMs, signal);
+    return this.dialLegacyRelays(relayRoutes, options.timeoutMs, signal, options.preferredOnly === true ? 'auto' : effective.mode, effective.order, ownByUrl);
   }
 
   private sortFallbackEndpoints(list: RelayEndpoint[]): RelayEndpoint[] {
@@ -1118,11 +1270,14 @@ export class HostConnection {
     return entries.map((entry: FallbackRouteEntry): HostRoute => entry.route);
   }
 
-  /** Staggered relay dial over legacy HostRoute[] (immediate failover on error, 2s stagger on pending). */
+  /** Staggered relay dial over legacy HostRoute[] (immediate failover on error, 2s/1.8s stagger on pending). */
   private async dialLegacyRelays(
     routes: HostRoute[],
     timeoutMs: number,
     signal: CancelSignal,
+    mode: RelayRoutingMode = 'auto',
+    order: ReadonlyArray<string> = [],
+    ownByUrl?: Map<string, OwnRelayEndpoint>,
   ): Promise<JoinedRoute> {
     const byOrigin: Map<string, HostRoute> = new Map();
     const endpoints: RelayEndpoint[] = [];
@@ -1131,12 +1286,28 @@ export class HostConnection {
       const origin = route.origin ?? route.key;
       if (byOrigin.has(origin)) continue;
       byOrigin.set(origin, route);
-      endpoints.push({ origin, pin: null, sendsToken: route.sendsToken === true });
+      const isOwnEp = route.sendsToken !== true || (ownByUrl !== undefined && ownByUrl.has(origin));
+      const group: RelayGroup | 'main' = origin === RELAY_URL
+        ? 'main'
+        : (this.options.getRelayGroup !== undefined ? this.options.getRelayGroup(origin) : 'community');
+      const tier = mode === 'priority' ? relaySlotTierIndex(origin, isOwnEp, group, order) : undefined;
+      endpoints.push({
+        origin,
+        pin: null,
+        sendsToken: isOwnEp ? false : true,
+        own: isOwnEp ? true : undefined,
+        tier,
+      });
     }
     const result = await dialRelays({
       endpoints,
       timeoutMs,
       staggerMs: RELAY_STAGGER_MS,
+      mode,
+      tierStaggerMs: PRIORITY_TIER_STAGGER_MS,
+      isCoolingDown: this.pathTimes !== undefined
+        ? (origin: string): boolean => this.pathTimes!.isCoolingDown(`relay ${origin}`)
+        : undefined,
       signal,
       open: (endpoint: RelayEndpoint, attemptSignal: CancelSignal): Promise<FrameTransport> => {
         const route = byOrigin.get(endpoint.origin);
@@ -1214,7 +1385,7 @@ export class HostConnection {
         reached.lastRelay = selected.origin;
         reached.lastRelayOwn = selected.sendsToken === false;
       }
-      if (endpoint.relayPreference !== undefined && endpoint.relayPreference !== 'auto') {
+      if (endpoint.relayPreference !== undefined && endpoint.relayPreference !== 'follow') {
         reached.relayPreference = endpoint.relayPreference;
       }
       this.endpoint = reached;

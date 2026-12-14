@@ -126,6 +126,7 @@ import { AppLockOverlay, PrivacyBlurVeil } from '../components/AppLockOverlay';
 import { LaunchSplash } from '../components/LaunchSplash';
 import { PairingRequestSheet } from '../components/PairingRequestSheet';
 import { emptySecuritySnapshot, SECURITY_LOCK_STATE_KEY, SecurityLockSnapshot } from '../state/SecurityLockStore';
+import { appUpdateStore } from '../state/AppUpdateStore';
 import { ArchivedSessionsPage } from './ArchivedSessionsPage';
 import { ArtifactsTabView } from './ArtifactsTabView';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
@@ -1311,6 +1312,9 @@ struct Index {
     this.consumeDeepLink();
     this.consumeNotificationAction();
     this.store.syncNotificationsNow();
+    if (this.demoLaunchJson.length === 0) {
+      void appUpdateStore.checkForUpdates(false, false);
+    }
     setTimeout(() => {
       this.shellReady = true;
     }, 80);

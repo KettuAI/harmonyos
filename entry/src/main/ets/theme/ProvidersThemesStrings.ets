@@ -85,6 +85,15 @@ export interface ProvidersThemesCopy {
   providersBack: string;
   providersFinish: string;
   providersNamePlaceholder: string;
+  providersOfficialGroup: string;
+  providersOfficialDisabledPill: string;
+  providersNoModelSourcesTitle: string;
+  providersNoModelSourcesDesc: string;
+  providersNoModelSourcesBadge: string;
+  providersStatusNotRunning: string;
+  providersStatusAuthError: string;
+  providersSwitchNextTurn: string;
+  providersSwitchHandoff: string;
 
   // Managed SSH Vault
   sshTitle: string;
@@ -387,6 +396,15 @@ const EN: ProvidersThemesCopy = {
   providersBack: 'Back',
   providersFinish: 'Create provider',
   providersNamePlaceholder: 'Provider name',
+  providersOfficialGroup: 'Official',
+  providersOfficialDisabledPill: 'Disabled',
+  providersNoModelSourcesTitle: '{agent} has no model sources enabled',
+  providersNoModelSourcesDesc: 'The official source is disabled and no usable model API is turned on. Open Agent Settings to re-enable the official source or enable a model API.',
+  providersNoModelSourcesBadge: 'No sources',
+  providersStatusNotRunning: 'Not running',
+  providersStatusAuthError: 'Auth error',
+  providersSwitchNextTurn: 'Next turn',
+  providersSwitchHandoff: 'Handoff',
 
   sshTitle: 'SSH Servers',
   sshEnableTitle: 'Managed SSH Vault',
@@ -683,6 +701,15 @@ const ZH: ProvidersThemesCopy = {
   providersBack: '上一步',
   providersFinish: '创建供应商',
   providersNamePlaceholder: '供应商名称',
+  providersOfficialGroup: '官方',
+  providersOfficialDisabledPill: '已停用',
+  providersNoModelSourcesTitle: '{agent} 未启用任何模型来源',
+  providersNoModelSourcesDesc: '已停用官方来源且尚未开启任何可用模型 API。前往智能体设置重新启用官方来源，或打开至少一个模型 API。',
+  providersNoModelSourcesBadge: '无模型来源',
+  providersStatusNotRunning: '未运行',
+  providersStatusAuthError: '认证错误',
+  providersSwitchNextTurn: '下轮生效',
+  providersSwitchHandoff: '交接新会话',
 
   sshTitle: 'SSH 服务器',
   sshEnableTitle: '托管 SSH 保险库',

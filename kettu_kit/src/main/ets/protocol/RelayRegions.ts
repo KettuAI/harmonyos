@@ -3,16 +3,34 @@
 
 import { concatBytes, decodeBase64Url, utf8Decode, utf8Encode } from '../crypto/BaseEncoding';
 import { effectiveRtt, failurePenalty } from './PathTimes';
-import { verifyRelaySignature } from './Relay';
-import { parseHttpOrigin, trustedRelay } from './Relay';
-import type { HostRelay, HostRelayRoutePreference, OwnRelayEndpoint } from './ProtocolTypes';
+import {
+  hostOwnRelays,
+  isOwnRelayId,
+  isRelayGroup,
+  MAX_ENABLED_OWN_RELAYS,
+  parseHttpOrigin,
+  parseRelayGroups,
+  parseRelayPolicy,
+  RELAY_URL,
+  trustedRelay,
+  verifyRelaySignature,
+} from './Relay';
+import type {
+  HostRelay,
+  HostRelayRoutePreference,
+  OwnRelayEndpoint,
+  RelayGroup,
+  RelayPolicy,
+  RelayRoutingMode,
+} from './ProtocolTypes';
+import { normalizeHostRelayRoute } from './ProtocolTypes';
 
 export const REGIONS_PATH = '/v1/regions';
 export const PING_PATH = '/v1/ping';
 /** The channel feature of hosts that send `relay.regions` and devices that read it. */
 export const RELAY_REGIONS_FEATURE = 'relay-regions';
 export const REGIONS_CONTEXT = 'kettu-regions/1\n';
-export const MAX_LISTED_REGIONS = 16;
+export const MAX_LISTED_REGIONS = 48;
 /** A device tells its host this many of its fastest regions. */
 export const PREFERRED_REGIONS = 2;
 /** Fastest active official regions raced on cold start or QR/link pairing. */
@@ -74,8 +92,30 @@ export interface ListedRegion {
   /** The base64url SHA-256 of its certificate SPKI, for a region at an IP address. */
   pin: string | null;
   state: 'active' | 'probe';
+  /** Whether this region supports high-bandwidth Data Lane traffic; omitted when false. */
+  bulk?: boolean;
+  /** Cloud relay tier (`'official'` or `'community'`); omitted on main or legacy lists. */
+  group?: RelayGroup;
   /** Server-reported load penalty in milliseconds (0..60_000, default 0 when omitted). */
   penaltyMs: number;
+}
+
+export interface RegionGroupIdentity {
+  id: string;
+  group?: RelayGroup | 'main';
+}
+
+/**
+ * Resolves the effective relay pool tier for a listed or active region:
+ * - `id === 'main'` is always the fallback `'main'` relay (never `'official'`).
+ * - Explicit `'official'` or `'community'` is preserved.
+ * - Non-main regions omitting `group` (legacy signed lists) default to `'community'`.
+ */
+export function regionGroupOf(region: RegionGroupIdentity): RelayGroup | 'main' {
+  if (region.id === 'main' || region.group === 'main') {
+    return 'main';
+  }
+  return isRelayGroup(region.group) ? region.group : 'community';
 }
 
 /** A list that verified. */
@@ -254,11 +294,34 @@ function parseListedRegion(value: unknown, main: string): ListedRegion | null {
     }
     penaltyMs = rawPenalty;
   }
+  let group: RelayGroup | undefined = undefined;
+  if (rec['group'] !== undefined) {
+    if (!isRelayGroup(rec['group'])) {
+      return null;
+    }
+    group = rec['group'];
+  }
+  let bulk: boolean | undefined = undefined;
+  if (rec['bulk'] !== undefined) {
+    if (typeof rec['bulk'] !== 'boolean') {
+      return null;
+    }
+    if (rec['bulk'] === true) {
+      bulk = true;
+    }
+  }
   const origin = regionOrigin(url, pin, main);
   if (origin === null) {
     return null;
   }
-  return { id, name, names, origin, pin, state, penaltyMs };
+  const listed: ListedRegion = { id, name, names, origin, pin, state, penaltyMs };
+  if (bulk === true) {
+    listed.bulk = true;
+  }
+  if (group !== undefined) {
+    listed.group = group;
+  }
+  return listed;
 }
 
 /** Whether a URL's host is an IPv4 or a bracketed IPv6 literal. */
@@ -355,14 +418,15 @@ export function relayPreferenceRaw(preference: RelayPreference): string {
   return preference.kind === 'auto' ? 'auto' : `official:${preference.id}`;
 }
 
-/** The explicitly declared own endpoint, or the legacy first non-official relay. */
+/** The explicitly declared primary own endpoint, or the legacy first non-official relay. */
 export function ownRelayEndpoint(relay: HostRelay, main: string): OwnRelayEndpoint | null {
-  if (relay.own !== undefined) {
-    return relay.own;
-  }
-  const url = relay.urls[0];
-  return url !== undefined && !relay.urls.some((origin) => trustedRelay(origin, main))
-    ? { url, pin: relay.pin } : null;
+  const all = hostOwnRelays(relay, main);
+  return all.length > 0 ? all[0] : null;
+}
+
+/** All distinct self-hosted relay endpoints declared by a host in priority order. */
+export function ownRelayEndpoints(relay: HostRelay, main: string): OwnRelayEndpoint[] {
+  return hostOwnRelays(relay, main);
 }
 
 /** A region a host is signed in to, with the host's leg in milliseconds, null before it timed one. */
@@ -534,27 +598,28 @@ export function buildPreferMessage(regions: string[], list: SignedRegionList): R
 }
 
 export interface RelayOwnEndpoint {
+  id?: string;
+  name?: string;
   url: string;
   pin: string | null;
   rtt: number | null;
+  connected?: boolean;
 }
 
-/** The `relay.own` a channel message holds, including its optional host leg. */
-export function parseRelayOwnMessage(value: unknown): ({ own: RelayOwnEndpoint | null }) | null {
-  const rec = objectOf(value);
-  if (rec === null || rec['type'] !== 'relay.own' || !('own' in rec)) {
-    return null;
-  }
-  const entry = rec['own'];
-  if (entry === null) {
-    return { own: null };
-  }
-  const own = objectOf(entry);
+export interface RelayOwnMessage {
+  own: RelayOwnEndpoint | null;
+  owns?: RelayOwnEndpoint[];
+  groups?: RelayGroup[];
+  policy?: RelayPolicy;
+}
+
+function parseRelayOwnEntryValue(value: unknown, main: string): RelayOwnEndpoint | null {
+  const own = objectOf(value);
   if (own === null || typeof own['url'] !== 'string') {
     return null;
   }
   const parsed = parseHttpOrigin(own['url'] as string);
-  if (parsed === null || parsed.origin !== own['url']) {
+  if (parsed === null || parsed.origin !== own['url'] || trustedRelay(parsed.origin, main)) {
     return null;
   }
   let pin: string | null = null;
@@ -572,7 +637,232 @@ export function parseRelayOwnMessage(value: unknown): ({ own: RelayOwnEndpoint |
     }
     rtt = rawRtt;
   }
-  return { own: { url: parsed.origin, pin, rtt } };
+  if (own['connected'] !== undefined && typeof own['connected'] !== 'boolean') {
+    return null;
+  }
+  const out: RelayOwnEndpoint = { url: parsed.origin, pin, rtt };
+  if (isOwnRelayId(own['id'])) {
+    out.id = own['id'] as string;
+  }
+  if (typeof own['name'] === 'string' && isValidName(own['name'] as string)) {
+    out.name = (own['name'] as string).trim();
+  }
+  if (typeof own['connected'] === 'boolean') {
+    out.connected = own['connected'] as boolean;
+  }
+  return out;
+}
+
+/** The `relay.own` a channel message holds, supporting single `own`, multi `owns[]`, `groups[]`, and `policy`. */
+export function parseRelayOwnMessage(value: unknown, main: string = RELAY_URL): RelayOwnMessage | null {
+  const rec = objectOf(value);
+  if (rec === null || rec['type'] !== 'relay.own' || (!('own' in rec) && !('owns' in rec))) {
+    return null;
+  }
+  let own: RelayOwnEndpoint | null = null;
+  if ('own' in rec) {
+    const entry = rec['own'];
+    if (entry !== null) {
+      const parsedOwn = parseRelayOwnEntryValue(entry, main);
+      if (parsedOwn === null) {
+        return null;
+      }
+      own = parsedOwn;
+    }
+  }
+  let owns: RelayOwnEndpoint[] | undefined = undefined;
+  if (rec['owns'] !== undefined) {
+    if (!Array.isArray(rec['owns'])) {
+      return null;
+    }
+    const rawOwns = rec['owns'] as unknown[];
+    const list: RelayOwnEndpoint[] = [];
+    const limit = Math.min(rawOwns.length, MAX_ENABLED_OWN_RELAYS);
+    for (let i = 0; i < limit; i++) {
+      const parsedItem = parseRelayOwnEntryValue(rawOwns[i], main);
+      if (parsedItem === null) {
+        return null;
+      }
+      if (!list.some((existing: RelayOwnEndpoint): boolean => existing.url === parsedItem.url)) {
+        list.push(parsedItem);
+      }
+    }
+    owns = list;
+    if (!('own' in rec) && list.length > 0) {
+      own = list[0];
+    }
+  }
+  let groups: RelayGroup[] | undefined = undefined;
+  if (rec['groups'] !== undefined) {
+    groups = parseRelayGroups(rec['groups']);
+    if (groups === undefined) {
+      return null;
+    }
+  }
+  let policy: RelayPolicy | undefined = undefined;
+  if (rec['policy'] !== undefined) {
+    policy = parseRelayPolicy(rec['policy']);
+    if (policy === undefined) {
+      return null;
+    }
+  }
+  const out: RelayOwnMessage = { own };
+  if (owns !== undefined) {
+    out.owns = owns;
+  }
+  if (groups !== undefined) {
+    out.groups = groups;
+  }
+  if (policy !== undefined) {
+    out.policy = policy;
+  }
+  return out;
+}
+
+/** Resolved effective routing policy for one host combining host policy with per-host override. */
+export interface EffectiveRelayPolicy {
+  mode: RelayRoutingMode;
+  order: string[];
+  hasHostPolicy: boolean;
+}
+
+/**
+ * Resolves the effective routing mode and priority slot order for a host by combining
+ * the host's advertised policy with any per-host `routePreference` override.
+ */
+export function resolveEffectiveRelayPolicy(
+  relay: HostRelay | undefined,
+  routePreference?: HostRelayRoutePreference,
+  livePolicy?: RelayPolicy,
+  liveOwns?: ReadonlyArray<OwnRelayEndpoint>,
+  main: string = RELAY_URL,
+): EffectiveRelayPolicy {
+  const hostPolicy = livePolicy ?? relay?.policy;
+  const owns: OwnRelayEndpoint[] = [];
+  if (liveOwns !== undefined && liveOwns.length > 0) {
+    for (let i = 0; i < liveOwns.length; i++) {
+      if (!trustedRelay(liveOwns[i].url, main) && !owns.some((e: OwnRelayEndpoint): boolean => e.url === liveOwns[i].url)) {
+        owns.push(liveOwns[i]);
+      }
+    }
+  } else if (relay !== undefined) {
+    const hostOwns = hostOwnRelays(relay, main);
+    for (let i = 0; i < hostOwns.length; i++) {
+      owns.push(hostOwns[i]);
+    }
+  }
+
+  const defaultOrder = (): string[] => {
+    const slots: string[] = [];
+    if (hostPolicy !== undefined) {
+      for (let i = 0; i < hostPolicy.order.length; i++) {
+        const slot = hostPolicy.order[i];
+        if (!slots.includes(slot)) {
+          slots.push(slot);
+        }
+      }
+    }
+    for (let i = 0; i < owns.length; i++) {
+      const slot = `own:${owns[i].url}`;
+      if (!slots.includes(slot)) {
+        slots.push(slot);
+      }
+    }
+    if (!slots.includes('official')) {
+      slots.push('official');
+    }
+    if (!slots.includes('community')) {
+      slots.push('community');
+    }
+    return slots;
+  };
+
+  const route = normalizeHostRelayRoute(routePreference) ?? 'follow';
+  if (route === 'auto') {
+    return { mode: 'auto', order: defaultOrder(), hasHostPolicy: hostPolicy !== undefined };
+  }
+  if (route === 'prefer:official') {
+    const rest = defaultOrder().filter((slot: string): boolean => slot !== 'official');
+    return { mode: 'priority', order: ['official'].concat(rest), hasHostPolicy: true };
+  }
+  if (route === 'prefer:community') {
+    const rest = defaultOrder().filter((slot: string): boolean => slot !== 'community');
+    return { mode: 'priority', order: ['community'].concat(rest), hasHostPolicy: true };
+  }
+  if (route.startsWith('prefer:own:')) {
+    const targetSlot = `own:${route.slice('prefer:own:'.length)}`;
+    const rest = defaultOrder().filter((slot: string): boolean => slot !== targetSlot);
+    return { mode: 'priority', order: [targetSlot].concat(rest), hasHostPolicy: true };
+  }
+  if (route === 'own') {
+    const ownSlots = owns.map((ep: OwnRelayEndpoint): string => `own:${ep.url}`);
+    const rest = defaultOrder().filter((slot: string): boolean => !slot.startsWith('own:'));
+    return { mode: 'priority', order: ownSlots.concat(rest), hasHostPolicy: true };
+  }
+  if (route === 'official') {
+    const base = defaultOrder();
+    const cloudSlots = base.filter((slot: string): boolean => slot === 'official' || slot === 'community');
+    const rest = base.filter((slot: string): boolean => slot !== 'official' && slot !== 'community');
+    return { mode: 'priority', order: cloudSlots.concat(rest), hasHostPolicy: true };
+  }
+  // `'follow'` (default): honor host policy when declared; legacy hosts without policy default to `'auto'`.
+  if (hostPolicy !== undefined) {
+    return { mode: hostPolicy.mode, order: defaultOrder(), hasHostPolicy: true };
+  }
+  return { mode: 'auto', order: defaultOrder(), hasHostPolicy: false };
+}
+
+/** 0-based priority tier index of an origin within `order`, or `order.length` when unlisted. */
+export function relaySlotTierIndex(
+  origin: string,
+  isOwn: boolean,
+  cloudGroup: RelayGroup | 'main',
+  order: ReadonlyArray<string>,
+): number {
+  if (isOwn) {
+    const idx = order.indexOf(`own:${origin}`);
+    return idx >= 0 ? idx : order.length;
+  }
+  if (cloudGroup === 'official') {
+    const idx = order.indexOf('official');
+    return idx >= 0 ? idx : order.length;
+  }
+  const idx = order.indexOf('community');
+  return idx >= 0 ? idx : order.length;
+}
+
+/**
+ * Remote Desktop cross-network QoS policy:
+ * Direct / SSH -> P2P NAT Traversal -> allowed relays in effective chain order
+ * (self-hosted own relays and paid official relays ONLY; strictly excludes community and main).
+ */
+export function isRemoteDesktopRelayAllowed(isOwn: boolean, cloudGroup: RelayGroup | 'main'): boolean {
+  if (isOwn) {
+    return true;
+  }
+  return cloudGroup === 'official';
+}
+
+export interface RemoteDesktopCandidateLike {
+  origin: string;
+  sendsToken: boolean;
+}
+
+/** Filters an ordered relay candidate list down to Remote Desktop allowed relays only (own & official). */
+export function filterRemoteDesktopRelays<T extends RemoteDesktopCandidateLike>(
+  endpoints: ReadonlyArray<T>,
+  cloudGroupOf: (origin: string) => RelayGroup | 'main',
+): T[] {
+  const out: T[] = [];
+  for (let i = 0; i < endpoints.length; i++) {
+    const ep = endpoints[i];
+    const isOwn = !ep.sendsToken;
+    const group = isOwn ? 'community' : cloudGroupOf(ep.origin);
+    if (isRemoteDesktopRelayAllowed(isOwn, group)) {
+      out.push(ep);
+    }
+  }
+  return out;
 }
 
 /** Everything `rankedEndpoints` combines for one host. */
@@ -602,10 +892,21 @@ export interface RankedEndpointsInput {
   preference: RelayPreference;
   /** Resolves a region id (`main` included) to its official origin, when the device knows it. */
   officialOrigin: (id: string) => string | null;
-  /** The paired host's own endpoint and this device's timing, independent of official relay use. */
+  /** The paired host's primary own endpoint and this device's timing, independent of official relay use. */
   own?: OwnRelayEndpoint | null;
+  /** Multiple enabled self-hosted relays on the host (0..5) in priority order. */
+  owns?: OwnRelayEndpoint[];
   ownDeviceRtt?: number | null;
   ownHostRtt?: number | null;
+  /** Optional per-origin device/host RTT lookup when multiple own relays are configured. */
+  ownDeviceRttOf?: (origin: string) => number | null;
+  ownHostRttOf?: (origin: string) => number | null;
+  /** Optional host-advertised active cloud groups (`'official'`, `'community'`). */
+  hostGroups?: RelayGroup[];
+  /** Optional host-advertised routing policy (`mode` and priority slot order). */
+  hostPolicy?: RelayPolicy;
+  /** Resolves the cloud relay tier (`'official' | 'community' | 'main'`) for an official origin. */
+  regionGroup?: (origin: string) => RelayGroup | 'main';
   /** The relay origin the host last connected through; prioritized when RTTs are unknown. */
   lastRelay?: string;
   /** Verified active region matching `lastRelay` from the current signed list, used on cold start
@@ -616,7 +917,7 @@ export interface RankedEndpointsInput {
   coldStartRegions?: ListedRegion[];
   /** An origin to exclude from results (e.g. the relay currently connected during path comparison). */
   excluding?: string;
-  /** Per-host route preference (`auto` | `own` | `official`), defaulting to `auto`. */
+  /** Per-host route override (`follow` | `auto` | `prefer:*` | legacy `own` | `official`). */
   routePreference?: HostRelayRoutePreference;
 }
 
@@ -635,12 +936,52 @@ export function rankedEndpoints(input: RankedEndpointsInput): string[] {
     }
     return origins.filter((origin) => origin === input.main);
   };
+  const cloudGroupOf = (origin: string): RelayGroup | 'main' => {
+    if (origin === input.main) {
+      return 'main';
+    }
+    if (input.regionGroup !== undefined) {
+      return input.regionGroup(origin);
+    }
+    if (input.hostRegions !== null) {
+      for (let i = 0; i < input.hostRegions.length; i++) {
+        if (input.hostRegions[i].region.origin === origin) {
+          return regionGroupOf(input.hostRegions[i].region);
+        }
+      }
+    }
+    if (input.lastRelayRegion !== undefined && input.lastRelayRegion !== null && input.lastRelayRegion.origin === origin) {
+      return regionGroupOf(input.lastRelayRegion);
+    }
+    if (input.coldStartRegions !== undefined) {
+      for (let i = 0; i < input.coldStartRegions.length; i++) {
+        if (input.coldStartRegions[i].origin === origin) {
+          return regionGroupOf(input.coldStartRegions[i]);
+        }
+      }
+    }
+    return 'community';
+  };
+  const groupPermitted = (origin: string): boolean => {
+    if (input.hostGroups === undefined) {
+      return true;
+    }
+    if (input.hostGroups.length === 0) {
+      return false;
+    }
+    const group = cloudGroupOf(origin);
+    if (group === 'official') {
+      return input.hostGroups.includes('official');
+    }
+    return input.hostGroups.includes('community');
+  };
+  const effectiveIncludeOfficial = input.includeOfficial && (input.hostGroups === undefined || input.hostGroups.length > 0);
   const official: string[] = [];
   const unmeasuredColdStart: string[] = [];
-  if (input.includeOfficial && input.hostRegions !== null && input.hasRelayToken) {
+  if (effectiveIncludeOfficial && input.hostRegions !== null && input.hasRelayToken) {
     const recentFailures = input.recentFailures;
     const ranked = rankRegions(
-      input.hostRegions.filter((leg: HostLegRegion): boolean => leg.region.state === 'active'),
+      input.hostRegions.filter((leg: HostLegRegion): boolean => leg.region.state === 'active' && groupPermitted(leg.region.origin)),
       (region: ListedRegion): number | null => input.deviceRtt(region.origin),
       recentFailures !== undefined
         ? (region: ListedRegion): number => recentFailures(region.origin)
@@ -651,11 +992,12 @@ export function rankedEndpoints(input: RankedEndpointsInput): string[] {
         official.push(region.origin);
       }
     }
-  } else if (input.includeOfficial && input.hostRegions === null && input.hasRelayToken) {
+  } else if (effectiveIncludeOfficial && input.hostRegions === null && input.hasRelayToken) {
     if (
       input.lastRelayRegion !== undefined &&
       input.lastRelayRegion !== null &&
       input.lastRelayRegion.state === 'active' &&
+      groupPermitted(input.lastRelayRegion.origin) &&
       input.lastRelayRegion.origin !== input.excluding
     ) {
       official.push(input.lastRelayRegion.origin);
@@ -663,7 +1005,7 @@ export function rankedEndpoints(input: RankedEndpointsInput): string[] {
     if (input.coldStartRegions !== undefined) {
       for (let i = 0; i < input.coldStartRegions.length; i++) {
         const region = input.coldStartRegions[i];
-        if (region.state !== 'active' || region.origin === input.excluding) {
+        if (region.state !== 'active' || !groupPermitted(region.origin) || region.origin === input.excluding) {
           continue;
         }
         if (input.deviceRtt(region.origin) !== null) {
@@ -678,11 +1020,15 @@ export function rankedEndpoints(input: RankedEndpointsInput): string[] {
   }
   const named: string[] = [];
   for (const url of input.hostUrls) {
-    if (trustedRelay(url, input.main) && !named.includes(url)) {
+    if (trustedRelay(url, input.main) && groupPermitted(url) && !named.includes(url)) {
       named.push(url);
     }
   }
-  if (!named.includes(input.main) && trustedRelay(input.main, input.main)) {
+  if (
+    !named.includes(input.main) &&
+    trustedRelay(input.main, input.main) &&
+    (input.hostGroups === undefined || input.hostGroups.includes('community'))
+  ) {
     named.push(input.main);
   }
   if (input.lastRelay !== undefined) {
@@ -692,7 +1038,7 @@ export function rankedEndpoints(input: RankedEndpointsInput): string[] {
       named.unshift(input.lastRelay);
     }
   }
-  for (const origin of input.includeOfficial ? allowed(named) : []) {
+  for (const origin of effectiveIncludeOfficial ? allowed(named) : []) {
     if (origin !== input.excluding && !official.includes(origin)) {
       official.push(origin);
     }
@@ -703,8 +1049,27 @@ export function rankedEndpoints(input: RankedEndpointsInput): string[] {
       official.push(origin);
     }
   }
-  if (input.own && input.own.url !== input.excluding && !official.includes(input.own.url)) {
-    official.push(input.own.url);
+  const allOwns: OwnRelayEndpoint[] = [];
+  if (input.owns !== undefined) {
+    for (let i = 0; i < input.owns.length; i++) {
+      const ep = input.owns[i];
+      if (!trustedRelay(ep.url, input.main) && !allOwns.some((e: OwnRelayEndpoint): boolean => e.url === ep.url)) {
+        allOwns.push(ep);
+      }
+    }
+  }
+  if (input.own !== undefined && input.own !== null) {
+    if (!trustedRelay(input.own.url, input.main) && !allOwns.some((e: OwnRelayEndpoint): boolean => e.url === input.own!.url)) {
+      allOwns.push(input.own);
+    }
+  }
+  const ownSet: Set<string> = new Set();
+  for (let i = 0; i < allOwns.length; i++) {
+    const url = allOwns[i].url;
+    ownSet.add(url);
+    if (url !== input.excluding && !official.includes(url)) {
+      official.push(url);
+    }
   }
   if (official.length === 0) {
     return official;
@@ -747,9 +1112,13 @@ export function rankedEndpoints(input: RankedEndpointsInput): string[] {
     return 0;
   };
   const scored: ScoredEndpointEntry[] = official.map((origin: string, order: number): ScoredEndpointEntry => {
-    const isOwn = input.own?.url === origin;
-    const device = isOwn ? input.ownDeviceRtt ?? null : input.deviceRtt(origin);
-    let hostLeg: number | null = isOwn ? input.ownHostRtt ?? null : null;
+    const isOwn = ownSet.has(origin);
+    const device = isOwn
+      ? (input.ownDeviceRttOf !== undefined ? input.ownDeviceRttOf(origin) : (input.own?.url === origin ? (input.ownDeviceRtt ?? null) : null))
+      : input.deviceRtt(origin);
+    let hostLeg: number | null = isOwn
+      ? (input.ownHostRttOf !== undefined ? input.ownHostRttOf(origin) : (input.own?.url === origin ? (input.ownHostRtt ?? null) : null))
+      : null;
     if (!isOwn && input.hostRegions !== null) {
       for (const leg of input.hostRegions) {
         if (leg.region.origin === origin) {
@@ -772,7 +1141,15 @@ export function rankedEndpoints(input: RankedEndpointsInput): string[] {
       order,
     };
   });
-  scored.sort((a: ScoredEndpointEntry, b: ScoredEndpointEntry): number => {
+  const effectivePolicy = resolveEffectiveRelayPolicy(
+    undefined,
+    input.routePreference,
+    input.hostPolicy,
+    allOwns,
+    input.main,
+  );
+  const routePref: HostRelayRoutePreference = normalizeHostRelayRoute(input.routePreference) ?? 'follow';
+  const compareScore = (a: ScoredEndpointEntry, b: ScoredEndpointEntry): number => {
     if (a.tier !== b.tier) {
       return a.tier - b.tier;
     }
@@ -798,39 +1175,36 @@ export function rankedEndpoints(input: RankedEndpointsInput): string[] {
       return a.unknownPenalty - b.unknownPenalty;
     }
     return a.order - b.order;
-  });
-  const ordered = scored.map((entry: ScoredEndpointEntry): string => entry.origin);
-  const routePref: HostRelayRoutePreference = input.routePreference ?? 'auto';
-  if (routePref === 'own') {
-    if (input.own !== undefined && input.own !== null) {
-      const ownIndex = ordered.indexOf(input.own.url);
-      if (ownIndex >= 0) {
-        const ownTier = tierOf(input.own.url);
-        if (ownTier === 0) {
-          ordered.unshift(ordered.splice(ownIndex, 1)[0]);
-          return ordered;
-        }
-        if (ownTier === 1) {
-          const chosen = ordered.splice(ownIndex, 1)[0];
-          const firstNonHealthy = ordered.findIndex((origin: string): boolean => tierOf(origin) > 0);
-          if (firstNonHealthy < 0) {
-            ordered.push(chosen);
-          } else {
-            ordered.splice(firstNonHealthy, 0, chosen);
-          }
-          return ordered;
-        }
-        return ordered;
+  };
+  if (effectivePolicy.mode === 'priority') {
+    const preferredOfficialOrigin = input.preference.kind === 'official'
+      ? input.officialOrigin(input.preference.id)
+      : null;
+    scored.sort((a: ScoredEndpointEntry, b: ScoredEndpointEntry): number => {
+      if (a.tier !== b.tier) {
+        return a.tier - b.tier;
       }
-    }
-  } else if (routePref === 'official') {
-    if (input.own !== undefined && input.own !== null) {
-      const ownIndex = ordered.indexOf(input.own.url);
-      if (ownIndex >= 0 && ownIndex < ordered.length - 1) {
-        ordered.push(ordered.splice(ownIndex, 1)[0]);
+      const aOwn = ownSet.has(a.origin);
+      const bOwn = ownSet.has(b.origin);
+      const aSlot = relaySlotTierIndex(a.origin, aOwn, aOwn ? 'community' : cloudGroupOf(a.origin), effectivePolicy.order);
+      const bSlot = relaySlotTierIndex(b.origin, bOwn, bOwn ? 'community' : cloudGroupOf(b.origin), effectivePolicy.order);
+      if (aSlot !== bSlot) {
+        return aSlot - bSlot;
       }
-    }
+      if (preferredOfficialOrigin !== null && !aOwn && !bOwn) {
+        if (a.origin === preferredOfficialOrigin && b.origin !== preferredOfficialOrigin) {
+          return -1;
+        }
+        if (b.origin === preferredOfficialOrigin && a.origin !== preferredOfficialOrigin) {
+          return 1;
+        }
+      }
+      return compareScore(a, b);
+    });
+    return scored.map((entry: ScoredEndpointEntry): string => entry.origin);
   }
+  scored.sort(compareScore);
+  const ordered = scored.map((entry: ScoredEndpointEntry): string => entry.origin);
   if (input.preference.kind === 'auto') {
     return ordered;
   }
@@ -839,7 +1213,7 @@ export function rankedEndpoints(input: RankedEndpointsInput): string[] {
       return ordered;
     }
     const index = ordered.indexOf(input.preference.origin);
-    if (index >= 0 && input.own?.url === input.preference.origin && tierOf(input.preference.origin) === 0) {
+    if (index >= 0 && ownSet.has(input.preference.origin) && tierOf(input.preference.origin) === 0) {
       ordered.unshift(ordered.splice(index, 1)[0]);
     }
     return ordered;
@@ -847,7 +1221,7 @@ export function rankedEndpoints(input: RankedEndpointsInput): string[] {
   const targetId = input.preference.id;
   const targetOrigin = input.officialOrigin(targetId);
   const index = ordered.findIndex((origin: string): boolean =>
-    origin !== input.own?.url && targetOrigin !== null && origin === targetOrigin && tierOf(origin) === 0);
+    !ownSet.has(origin) && targetOrigin !== null && origin === targetOrigin && tierOf(origin) === 0);
   if (index >= 0) {
     const chosen = ordered.splice(index, 1)[0];
     ordered.unshift(chosen);
@@ -855,7 +1229,7 @@ export function rankedEndpoints(input: RankedEndpointsInput): string[] {
   }
   const mainHostname = parseHttpOrigin(input.main)?.hostname;
   const regionIndex = ordered.findIndex((origin: string): boolean => {
-    if (origin === input.own?.url || tierOf(origin) !== 0) {
+    if (ownSet.has(origin) || tierOf(origin) !== 0) {
       return false;
     }
     if (targetId === 'main' && origin === input.main) {

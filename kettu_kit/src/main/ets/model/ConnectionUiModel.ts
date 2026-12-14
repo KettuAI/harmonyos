@@ -4,11 +4,30 @@
 // - Per-host dual-relay capability detection & route badge formatting
 // - Remote access status/settings parsing & D3 offline-device disable warning logic
 
-import { parseHttpOrigin, RELAY_URL, trustedRelay } from '../protocol/Relay';
-import { isIpHost, localizedRegionName, parseRelayPreference } from '../protocol/RelayRegions';
+import {
+  hostOwnRelays,
+  isRelayGroup,
+  isRelayRoutingMode,
+  officialRelayUrls,
+  parseHttpOrigin,
+  RELAY_URL,
+  trustedRelay,
+} from '../protocol/Relay';
+import { isIpHost, localizedRegionName, parseRelayPreference, regionGroupOf } from '../protocol/RelayRegions';
 import type { HostSignal } from '../protocol/HostLink';
-import type { HostRelay, HostRelayRoutePreference } from '../protocol/ProtocolTypes';
+import type {
+  HostRelay,
+  HostRelayRoute,
+  HostRelayRoutePreference,
+  OwnRelayEndpoint,
+  RelayGroup,
+  RelayPolicy,
+  RelayRoutingMode,
+} from '../protocol/ProtocolTypes';
+import { isHostRelayRoute } from '../protocol/ProtocolTypes';
 import type { HostSummary } from './DomainModels';
+import { DEFAULT_RELAY_ORDER, normalizeRelayOrder } from './HostAdminModels';
+import type { OwnRelayConfig } from './HostAdminModels';
 
 /** Typed remote settings patch payload sent via settings.update. */
 export interface RemoteSettingsPatch {
@@ -16,6 +35,11 @@ export interface RemoteSettingsPatch {
   name?: string;
   relay?: boolean;
   ownRelayEnabled?: boolean;
+  relayMode?: RelayRoutingMode;
+  officialRelay?: boolean;
+  communityRelay?: boolean;
+  relayOrder?: string[];
+  webhookRelayId?: string | null;
 }
 
 const IPV4_LITERAL_RE = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}(:\d+)?$/;
@@ -34,23 +58,28 @@ export interface OfficialRegionRowLike {
   pinned: boolean;
   rtt: number | null;
   measured: boolean;
+  group?: RelayGroup | 'main';
 }
 
 /** Per-host relay channel capabilities derived from pairing metadata & live relay messages. */
 export interface HostRelayCapabilities {
   hasOfficial: boolean;
+  hasCommunity?: boolean;
   hasOwn: boolean;
   ownPinned: boolean;
   ownOrigin: string | null;
+  ownRelays?: OwnRelayEndpoint[];
+  groups?: RelayGroup[];
+  policy?: RelayPolicy;
 }
 
 export interface HostRouteDisplay {
-  kind: 'direct' | 'official' | 'own' | 'connecting' | 'reconnecting' | 'offline' | 'unreachable';
+  kind: 'direct' | 'official' | 'community' | 'own' | 'connecting' | 'reconnecting' | 'offline' | 'unreachable';
   /** Concise localized badge/route label (never leaks official hostnames or IPs). */
   badge: string;
   /** Localized official region name when connected through an official regional node. */
   regionName: string | null;
-  /** True when the host has both official and own relays configured. */
+  /** True when the host has multiple relay paths configured. */
   dualRelay: boolean;
 }
 
@@ -59,6 +88,8 @@ export interface HostRouteCopy {
   direct: string;
   officialBadge: string;
   officialRegionBadge: string;
+  communityBadge?: string;
+  communityRegionBadge?: string;
   ownBadge: string;
   mainRelay: string;
   connecting: string;
@@ -90,9 +121,14 @@ export interface RemoteOfficialRegionItem {
   state: string;
   rtt: number | null;
   active: boolean;
+  group?: RelayGroup | 'main';
+  origin?: string;
 }
 
 export interface RemoteOwnRelayStatus {
+  id?: string;
+  name?: string | null;
+  url?: string;
   configured: boolean;
   enabled: boolean;
   state: string;
@@ -100,6 +136,9 @@ export interface RemoteOwnRelayStatus {
   keyTail: string;
   rtt: number | null;
   label: string;
+  version?: string | null;
+  web?: boolean;
+  features?: string[];
   error?: string;
 }
 
@@ -113,6 +152,16 @@ export interface RemoteAccessStatusData {
   officialState: string;
   officialRegions: RemoteOfficialRegionItem[];
   ownRelay: RemoteOwnRelayStatus;
+  /** Multi-relay status fields (populated by multi-relay hosts; optional on legacy hosts). */
+  mode?: RelayRoutingMode;
+  order?: string[];
+  officialEnabled?: boolean;
+  communityEnabled?: boolean;
+  officialRelays?: RemoteOfficialRegionItem[];
+  communityRelays?: RemoteOfficialRegionItem[];
+  ownRelays?: RemoteOwnRelayStatus[];
+  multiRelay?: boolean;
+  authProblem?: string;
   devices: RemotePairedDevice[];
   onlineIds: string[];
   accountSignedIn: boolean;
@@ -127,6 +176,14 @@ export interface RemoteAccessSettingsData {
   ownRelayEnabled: boolean;
   ownRelayConfigured: boolean;
   direct: boolean;
+  /** Multi-relay host settings fields (when present on host `settings.get`). */
+  relayMode?: RelayRoutingMode;
+  officialRelayPool?: boolean;
+  communityRelayPool?: boolean;
+  ownRelays?: OwnRelayConfig[];
+  relayOrder?: string[];
+  webhookRelayId?: string | null;
+  multiRelay?: boolean;
 }
 
 /** 远端主机可发现性展示模式（按官方/自建中继启用组合区分）。 */
@@ -366,55 +423,104 @@ export function officialPreferenceSummary(
 export interface HostLiveRelayStatus {
   ownOrigin: string | null;
   usesOfficial: boolean;
+  ownRelays?: OwnRelayEndpoint[];
+  groups?: RelayGroup[];
+  policy?: RelayPolicy;
 }
 
-/** Detects whether a paired host supports official relay, own relay, or both. */
+/** Detects whether a paired host supports official/community cloud relays, self-hosted relays, or a mix. */
 export function deriveHostRelayCapabilities(
   relay: HostRelay | undefined,
   liveStatus: HostLiveRelayStatus | null,
 ): HostRelayCapabilities {
-  let ownOrigin: string | null = liveStatus?.ownOrigin ?? null;
-  let ownPinned = false;
-  let hasOfficial = liveStatus?.usesOfficial ?? false;
-
-  if (relay !== undefined) {
-    if (relay.own !== undefined) {
-      if (ownOrigin === null) {
-        ownOrigin = relay.own.url;
-      }
-      if (relay.own.pin !== undefined && relay.own.pin.length > 0) {
-        ownPinned = true;
-      }
-    } else if (relay.urls.length > 0 && !relay.urls.some((u: string): boolean => trustedRelay(u, RELAY_URL))) {
-      if (ownOrigin === null) {
-        ownOrigin = relay.urls[0];
-      }
-      if (relay.pin !== undefined && relay.pin.length > 0) {
-        ownPinned = true;
-      }
+  const ownRelays: OwnRelayEndpoint[] = [];
+  const seenOwn = new Set<string>();
+  const addOwn = (entry: OwnRelayEndpoint): void => {
+    const key = entry.url;
+    if (key.length > 0 && !seenOwn.has(key)) {
+      seenOwn.add(key);
+      ownRelays.push(entry);
     }
-    if (!hasOfficial) {
-      hasOfficial = relay.urls.some((u: string): boolean => trustedRelay(u, RELAY_URL));
+  };
+  if (liveStatus !== null && liveStatus.ownRelays !== undefined) {
+    for (let i = 0; i < liveStatus.ownRelays.length; i++) {
+      addOwn(liveStatus.ownRelays[i]);
+    }
+  }
+  if (liveStatus !== null && liveStatus.ownOrigin !== null && liveStatus.ownOrigin.length > 0) {
+    addOwn({ url: liveStatus.ownOrigin });
+  }
+  if (relay !== undefined) {
+    const parsedOwns = hostOwnRelays(relay, RELAY_URL);
+    for (let i = 0; i < parsedOwns.length; i++) {
+      const existingIdx = ownRelays.findIndex((o: OwnRelayEndpoint): boolean => o.url === parsedOwns[i].url);
+      if (existingIdx >= 0) {
+        if (ownRelays[existingIdx].pin === undefined && parsedOwns[i].pin !== undefined) {
+          ownRelays[existingIdx] = parsedOwns[i];
+        } else if (ownRelays[existingIdx].name === undefined && parsedOwns[i].name !== undefined) {
+          ownRelays[existingIdx] = parsedOwns[i];
+        }
+      } else {
+        addOwn(parsedOwns[i]);
+      }
     }
   }
 
-  return {
+  const ownOrigin: string | null = ownRelays.length > 0 ? ownRelays[0].url : (liveStatus?.ownOrigin ?? null);
+  let ownPinned = false;
+  for (let i = 0; i < ownRelays.length; i++) {
+    if (ownRelays[i].pin !== undefined && ownRelays[i].pin!.length > 0) {
+      ownPinned = true;
+      break;
+    }
+  }
+
+  const groups: RelayGroup[] | undefined = liveStatus?.groups ?? relay?.groups;
+  const policy: RelayPolicy | undefined = liveStatus?.policy ?? relay?.policy;
+  const cloudUrls = relay !== undefined ? officialRelayUrls(relay, RELAY_URL) : [];
+  let hasOfficial = liveStatus?.usesOfficial ?? false;
+  if (!hasOfficial) {
+    hasOfficial = cloudUrls.length > 0 || (groups !== undefined && groups.length > 0);
+  }
+  const hasCommunity = groups !== undefined
+    ? groups.includes('community')
+    : hasOfficial;
+
+  const caps: HostRelayCapabilities = {
     hasOfficial,
+    hasCommunity,
     hasOwn: ownOrigin !== null && ownOrigin.length > 0,
     ownPinned,
     ownOrigin,
+    ownRelays,
   };
+  if (groups !== undefined) {
+    caps.groups = groups.slice();
+  }
+  if (policy !== undefined) {
+    caps.policy = { mode: policy.mode, order: policy.order.slice() };
+  }
+  return caps;
 }
 
 export function isDualRelayHost(caps: HostRelayCapabilities): boolean {
-  return caps.hasOfficial && caps.hasOwn;
+  let slotCount = 0;
+  if (caps.groups !== undefined && caps.groups.length > 0) {
+    if (caps.groups.includes('official')) slotCount++;
+    if (caps.groups.includes('community')) slotCount++;
+  } else if (caps.hasOfficial) {
+    slotCount++;
+  }
+  const ownCount = caps.ownRelays !== undefined ? caps.ownRelays.length : (caps.hasOwn ? 1 : 0);
+  slotCount += ownCount;
+  return slotCount >= 2 || (caps.hasOfficial && caps.hasOwn);
 }
 
 export function effectiveHostRelayPreference(pref: HostRelayRoutePreference | undefined): HostRelayRoutePreference {
-  if (pref === 'own' || pref === 'official') {
+  if (pref !== undefined && isHostRelayRoute(pref)) {
     return pref;
   }
-  return 'auto';
+  return 'follow';
 }
 
 function resolveSignalOf(host: HostSummary): HostSignal {
@@ -467,12 +573,16 @@ export function formatHostRouteDisplay(
   }
   if (host.connection === 'relay') {
     const origin = host.relayOrigin ?? '';
-    // Prefer connection-layer single source of truth (`relayIsOwn`); fall back to host-scoped `ownOrigin` only.
+    // Prefer connection-layer single source of truth (`relayIsOwn`); fall back to host-scoped own origins.
+    const ownMatchesCaps = caps.ownRelays !== undefined
+      ? caps.ownRelays.some((entry: OwnRelayEndpoint): boolean => entry.url === origin)
+      : (caps.ownOrigin !== null && caps.ownOrigin === origin);
     const isOwn = host.relayIsOwn === true || (
       host.relayIsOwn !== false &&
       origin.length > 0 && (
-        (caps.ownOrigin !== null && caps.ownOrigin === origin) ||
-        (caps.ownOrigin === null && ownRows.some((row: OfficialRegionRowLike): boolean => row.origin === origin))
+        ownMatchesCaps ||
+        (caps.ownOrigin === null && (caps.ownRelays === undefined || caps.ownRelays.length === 0) &&
+          ownRows.some((row: OfficialRegionRowLike): boolean => row.origin === origin))
       )
     );
     if (isOwn) {
@@ -480,9 +590,10 @@ export function formatHostRouteDisplay(
     }
     if (origin.length > 0) {
       if (origin === RELAY_URL) {
+        const useCommunity = copy.communityRegionBadge !== undefined;
         return {
-          kind: 'official',
-          badge: copy.officialRegionBadge.replace('%s', copy.mainRelay),
+          kind: useCommunity ? 'community' : 'official',
+          badge: (useCommunity ? copy.communityRegionBadge! : copy.officialRegionBadge).replace('%s', copy.mainRelay),
           regionName: copy.mainRelay,
           dualRelay,
         };
@@ -490,19 +601,23 @@ export function formatHostRouteDisplay(
       const matched = officialRows.find((row: OfficialRegionRowLike): boolean =>
         row.state !== 'own' && row.origin === origin);
       if (matched !== undefined) {
+        const matchedIsCommunity = matched.group === 'community' || matched.group === 'main';
+        const useCommunity = matchedIsCommunity && copy.communityBadge !== undefined && copy.communityRegionBadge !== undefined;
         const label = safeOfficialRegionName(
           matched.name,
           matched.names,
           copy.language,
           matched.origin,
           copy.mainRelay,
-          copy.officialBadge,
+          useCommunity ? copy.communityBadge! : copy.officialBadge,
         );
+        const tierBadge = useCommunity ? copy.communityBadge! : copy.officialBadge;
+        const tierRegionBadge = useCommunity ? copy.communityRegionBadge! : copy.officialRegionBadge;
         return {
-          kind: 'official',
-          badge: label === copy.officialBadge
-            ? copy.officialBadge
-            : copy.officialRegionBadge.replace('%s', label),
+          kind: useCommunity ? 'community' : 'official',
+          badge: label === tierBadge
+            ? tierBadge
+            : tierRegionBadge.replace('%s', label),
           regionName: label,
           dualRelay,
         };
@@ -731,19 +846,21 @@ export function parseRemoteStatus(
   const rawRelays: JsonLikeValue[] = relayObj !== null && Array.isArray(relayObj['relays'])
     ? relayObj['relays'] as JsonLikeValue[]
     : [];
+  const rawOfficialRelays: JsonLikeValue[] = relayObj !== null && Array.isArray(relayObj['officialRelays'])
+    ? relayObj['officialRelays'] as JsonLikeValue[]
+    : [];
+  const rawCommunityRelays: JsonLikeValue[] = relayObj !== null && Array.isArray(relayObj['communityRelays'])
+    ? relayObj['communityRelays'] as JsonLikeValue[]
+    : [];
   const rawLegacyRegions: JsonLikeValue[] = relayObj !== null && Array.isArray(relayObj['regions'])
     ? relayObj['regions'] as JsonLikeValue[]
     : [];
-  const regionList: JsonLikeValue[] = rawAvailable.length > 0
-    ? rawAvailable
-    : (rawRelays.length > 0 ? rawRelays : rawLegacyRegions);
-  const officialRegions: RemoteOfficialRegionItem[] = [];
-  for (let i = 0; i < regionList.length; i++) {
-    const r = asObject(regionList[i]);
+  const parseRegionItem = (rawItem: JsonLikeValue, index: number): RemoteOfficialRegionItem | null => {
+    const r = asObject(rawItem);
     if (r === null) {
-      continue;
+      return null;
     }
-    const id = asString(r['id']) || `region-${i + 1}`;
+    const id = asString(r['id']) || `region-${index + 1}`;
     const rawName = asString(r['name']);
     const rawUrl = asString(r['url']);
     const rawNamesObj = asObject(r['names']);
@@ -758,16 +875,14 @@ export function parseRemoteStatus(
       }
     }
     const origin = normalizeRelayOrigin(rawUrl);
+    const known = findKnownOfficialRegion(knownRegions, id, origin);
     let label = '';
     if (id === 'main' || origin === RELAY_URL) {
       label = fallbackMain;
     } else {
       label = safeOfficialRegionName(rawName, names, language, origin, fallbackMain, '');
-      if (label.length === 0) {
-        const known = findKnownOfficialRegion(knownRegions, id, origin);
-        if (known !== undefined) {
-          label = safeOfficialRegionName(known.name, known.names, language, known.origin, fallbackMain, '');
-        }
+      if (label.length === 0 && known !== undefined) {
+        label = safeOfficialRegionName(known.name, known.names, language, known.origin, fallbackMain, '');
       }
       if (label.length === 0) {
         label = fallbackOfficial;
@@ -775,13 +890,46 @@ export function parseRemoteStatus(
     }
     const connObj = asObject(r['connection']);
     const regionState = asString(connObj?.['state']) || asString(r['state']) || 'idle';
-    officialRegions.push({
+    const rawGroup = asString(r['group']);
+    const group: RelayGroup | 'main' = id === 'main' || origin === RELAY_URL
+      ? 'main'
+      : (isRelayGroup(rawGroup) ? rawGroup : (known?.group ?? 'community'));
+    const item: RemoteOfficialRegionItem = {
       id,
       label,
       state: regionState,
       rtt: asFiniteRtt(r['rtt']),
       active: regionState === 'connected' || regionState === 'ready' || regionState === 'active',
-    });
+      group,
+    };
+    if (origin.length > 0) {
+      item.origin = origin;
+    }
+    return item;
+  };
+  const regionList: JsonLikeValue[] = rawAvailable.length > 0
+    ? rawAvailable
+    : (rawRelays.length > 0 ? rawRelays : rawLegacyRegions);
+  const officialRegions: RemoteOfficialRegionItem[] = [];
+  for (let i = 0; i < regionList.length; i++) {
+    const parsedItem = parseRegionItem(regionList[i], i);
+    if (parsedItem !== null) {
+      officialRegions.push(parsedItem);
+    }
+  }
+  const officialRelays: RemoteOfficialRegionItem[] = [];
+  for (let i = 0; i < rawOfficialRelays.length; i++) {
+    const parsedItem = parseRegionItem(rawOfficialRelays[i], i);
+    if (parsedItem !== null) {
+      officialRelays.push(parsedItem);
+    }
+  }
+  const communityRelays: RemoteOfficialRegionItem[] = [];
+  for (let i = 0; i < rawCommunityRelays.length; i++) {
+    const parsedItem = parseRegionItem(rawCommunityRelays[i], i);
+    if (parsedItem !== null) {
+      communityRelays.push(parsedItem);
+    }
   }
 
   let officialState = rawRelayState;
@@ -809,27 +957,89 @@ export function parseRemoteStatus(
     officialState = summarizeOfficialRelayState(activeStates);
   }
 
-  const ownObj = asObject(relayObj?.['own']) ?? asObject(obj['ownRelay']);
-  const ownUrl = asString(ownObj?.['url']);
-  const ownConn = asObject(ownObj?.['connection']);
-  const ownConnState = asString(ownConn?.['state']);
-  const ownRtt = asFiniteRtt(ownObj?.['rtt']);
-  const ownState = ownConnState || asString(ownObj?.['state']) ||
-    (ownUrl.length > 0 ? (ownRtt !== null ? 'connected' : 'connecting') : 'off');
-  const ownKeyTail = asString(obj['ownRelayKeyEnd']) || asString(ownObj?.['keyEnd']);
-  const ownRelay: RemoteOwnRelayStatus = {
-    configured: ownUrl.length > 0 || ownState !== 'off' || ownObj?.['configured'] === true,
-    enabled: ownObj?.['enabled'] === true || (ownState !== 'off' && ownUrl.length > 0),
-    state: ownState,
-    pinned: ownObj?.['pinned'] === true || (typeof ownObj?.['pin'] === 'string' && (ownObj['pin'] as string).length > 0),
-    keyTail: ownKeyTail,
-    rtt: ownRtt,
-    label: ownUrl.length > 0 ? ownRelayDisplayLabel(ownUrl) : '',
+  const parseOwnReport = (rawOwn: JsonLikeValue, fallbackKeyEnd: string): RemoteOwnRelayStatus => {
+    const ownObj = asObject(rawOwn);
+    const ownUrl = asString(ownObj?.['url']);
+    const ownConn = asObject(ownObj?.['connection']);
+    const ownConnState = asString(ownConn?.['state']);
+    const ownRtt = asFiniteRtt(ownObj?.['rtt']);
+    const ownState = ownConnState || asString(ownObj?.['state']) ||
+      (ownUrl.length > 0 ? (ownRtt !== null ? 'connected' : 'connecting') : 'off');
+    const ownKeyTail = asString(ownObj?.['keyEnd']) || fallbackKeyEnd;
+    const ownId = asString(ownObj?.['id']);
+    const rawName = ownObj?.['name'];
+    const ownName: string | null | undefined = typeof rawName === 'string' && rawName.trim().length > 0
+      ? rawName.trim()
+      : (rawName === null ? null : undefined);
+    const ownVersion = asString(ownObj?.['version']);
+    const enabledVal = ownObj?.['enabled'];
+    const item: RemoteOwnRelayStatus = {
+      configured: ownUrl.length > 0 || ownState !== 'off' || ownObj?.['configured'] === true,
+      enabled: typeof enabledVal === 'boolean' ? enabledVal : (ownState !== 'off' && ownUrl.length > 0),
+      state: ownState,
+      pinned: ownObj?.['pinned'] === true || (typeof ownObj?.['pin'] === 'string' && (ownObj['pin'] as string).length > 0),
+      keyTail: ownKeyTail,
+      rtt: ownRtt,
+      label: ownUrl.length > 0 ? ownRelayDisplayLabel(ownUrl) : '',
+    };
+    if (ownId.length > 0) item.id = ownId;
+    if (ownName !== undefined) item.name = ownName;
+    if (ownUrl.length > 0) item.url = normalizeRelayOrigin(ownUrl);
+    if (ownVersion.length > 0) item.version = ownVersion;
+    if (typeof ownObj?.['web'] === 'boolean') item.web = ownObj['web'] as boolean;
+    if (Array.isArray(ownObj?.['features'])) {
+      const feats: string[] = [];
+      const rawFeats = ownObj!['features'] as JsonLikeValue[];
+      for (let f = 0; f < rawFeats.length; f++) {
+        const feat = asString(rawFeats[f]);
+        if (feat.length > 0) feats.push(feat);
+      }
+      if (feats.length > 0) item.features = feats;
+    }
+    const ownErr = asString(ownObj?.['error']) || asString(ownConn?.['error']);
+    if (ownErr.length > 0) {
+      item.error = ownErr;
+    }
+    return item;
   };
-  const ownErr = asString(ownObj?.['error']) || asString(ownConn?.['error']);
-  if (ownErr.length > 0) {
-    ownRelay.error = ownErr;
+
+  const fallbackKeyTail = asString(obj['ownRelayKeyEnd']);
+  const ownRelay = parseOwnReport(relayObj?.['own'] ?? obj['ownRelay'], fallbackKeyTail);
+  const ownRelays: RemoteOwnRelayStatus[] = [];
+  if (relayObj !== null && Array.isArray(relayObj['ownRelays'])) {
+    const rawOwnList = relayObj['ownRelays'] as JsonLikeValue[];
+    for (let i = 0; i < rawOwnList.length; i++) {
+      const parsedOwn = parseOwnReport(rawOwnList[i], '');
+      if (parsedOwn.configured) {
+        ownRelays.push(parsedOwn);
+      }
+    }
   }
+  const rawMode = asString(relayObj?.['mode']);
+  const mode: RelayRoutingMode | undefined = isRelayRoutingMode(rawMode) ? rawMode : undefined;
+  let order: string[] | undefined = undefined;
+  if (relayObj !== null && Array.isArray(relayObj['order'])) {
+    const rawOrder = relayObj['order'] as JsonLikeValue[];
+    const list: string[] = [];
+    for (let i = 0; i < rawOrder.length; i++) {
+      const slot = asString(rawOrder[i]);
+      if (slot.length > 0 && !list.includes(slot)) {
+        list.push(slot);
+      }
+    }
+    order = list;
+  }
+  const officialEnabled: boolean | undefined = typeof relayObj?.['officialEnabled'] === 'boolean'
+    ? relayObj!['officialEnabled'] as boolean
+    : undefined;
+  const communityEnabled: boolean | undefined = typeof relayObj?.['communityEnabled'] === 'boolean'
+    ? relayObj!['communityEnabled'] as boolean
+    : undefined;
+  const authProblemObj = asObject(relayObj?.['authProblem']);
+  const authProblem = asString(relayObj?.['authProblem']) || asString(authProblemObj?.['code']) || asString(authProblemObj?.['reason']);
+  const hasMultiRelay = mode !== undefined || order !== undefined ||
+    officialEnabled !== undefined || communityEnabled !== undefined ||
+    (relayObj !== null && Array.isArray(relayObj['ownRelays']));
 
   let accountSignedIn = true;
   if (rawRelayState === 'signed_out') {
@@ -845,7 +1055,7 @@ export function parseRemoteStatus(
     }
   }
 
-  return {
+  const statusData: RemoteAccessStatusData = {
     state,
     hostName,
     systemName,
@@ -859,6 +1069,16 @@ export function parseRemoteStatus(
     onlineIds,
     accountSignedIn,
   };
+  if (mode !== undefined) statusData.mode = mode;
+  if (order !== undefined) statusData.order = order;
+  if (officialEnabled !== undefined) statusData.officialEnabled = officialEnabled;
+  if (communityEnabled !== undefined) statusData.communityEnabled = communityEnabled;
+  if (officialRelays.length > 0 || hasMultiRelay) statusData.officialRelays = officialRelays;
+  if (communityRelays.length > 0 || hasMultiRelay) statusData.communityRelays = communityRelays;
+  if (ownRelays.length > 0 || hasMultiRelay) statusData.ownRelays = ownRelays;
+  if (hasMultiRelay) statusData.multiRelay = true;
+  if (authProblem.length > 0) statusData.authProblem = authProblem;
+  return statusData;
 }
 
 /** Parses `settings.get` / `settings.changed` remote settings block. */
@@ -870,21 +1090,69 @@ export function parseHostRemoteSettings(raw: Object | null | undefined): RemoteA
   const remote = asObject(root['remote']) ?? root;
   if (typeof remote['enabled'] !== 'boolean' && typeof remote['relay'] !== 'boolean' &&
       typeof remote['name'] !== 'string' && typeof remote['ownRelayEnabled'] !== 'boolean' &&
-      typeof remote['discoverable'] !== 'boolean') {
+      typeof remote['discoverable'] !== 'boolean' && typeof remote['officialRelay'] !== 'boolean' &&
+      typeof remote['communityRelay'] !== 'boolean' && !Array.isArray(remote['ownRelays'])) {
     return null;
   }
   const ownRelayObj = asObject(remote['ownRelay']);
   const ownUrl = asString(ownRelayObj?.['url']) || asString(remote['ownRelay']);
   const relayChoice = asString(remote['relayChoice']);
-  const officialRelay = typeof remote['relay'] === 'boolean'
-    ? remote['relay']
-    : relayChoice !== 'own' && relayChoice !== 'off';
-  const ownRelayConfigured = ownUrl.length > 0;
-  const ownRelayEnabled = typeof remote['ownRelayEnabled'] === 'boolean'
-    ? remote['ownRelayEnabled']
-    : (relayChoice === 'own' || relayChoice === 'both') && ownRelayConfigured;
+  const ownRelays: OwnRelayConfig[] = [];
+  const hasOwnRelaysField = Array.isArray(remote['ownRelays']);
+  if (hasOwnRelaysField) {
+    const rawList = remote['ownRelays'] as JsonLikeValue[];
+    for (let i = 0; i < rawList.length; i++) {
+      const item = asObject(rawList[i]);
+      if (item === null) continue;
+      const id = asString(item['id']);
+      const url = asString(item['url']);
+      if (id.length === 0 || url.length === 0) continue;
+      const rawName = item['name'];
+      const name = typeof rawName === 'string' && rawName.trim().length > 0 ? rawName.trim() : null;
+      const rawPin = item['pin'];
+      const pin = typeof rawPin === 'string' && rawPin.trim().length > 0 ? rawPin.trim() : null;
+      ownRelays.push({
+        id,
+        name,
+        url: normalizeRelayOrigin(url),
+        pin,
+        enabled: item['enabled'] !== false,
+      });
+    }
+  }
+  const rawMode = asString(remote['relayMode']);
+  const relayMode: RelayRoutingMode | undefined = isRelayRoutingMode(rawMode) ? rawMode : undefined;
+  const officialRelayPool: boolean | undefined = typeof remote['officialRelay'] === 'boolean'
+    ? remote['officialRelay'] as boolean
+    : undefined;
+  const communityRelayPool: boolean | undefined = typeof remote['communityRelay'] === 'boolean'
+    ? remote['communityRelay'] as boolean
+    : undefined;
+  let relayOrder: string[] | undefined = undefined;
+  if (Array.isArray(remote['relayOrder'])) {
+    const rawOrder = remote['relayOrder'] as JsonLikeValue[];
+    const parsedOrder: string[] = [];
+    for (let i = 0; i < rawOrder.length; i++) {
+      const slot = asString(rawOrder[i]);
+      if (slot.length > 0) parsedOrder.push(slot);
+    }
+    relayOrder = normalizeRelayOrder(parsedOrder, ownRelays);
+  }
+  const hasMultiRelay = relayMode !== undefined || officialRelayPool !== undefined ||
+    communityRelayPool !== undefined || hasOwnRelaysField || relayOrder !== undefined;
 
-  return {
+  const officialRelay = typeof remote['relay'] === 'boolean'
+    ? remote['relay'] as boolean
+    : (officialRelayPool === true || communityRelayPool === true
+      ? true
+      : relayChoice !== 'own' && relayChoice !== 'off');
+  const ownRelayConfigured = ownUrl.length > 0 || ownRelays.length > 0;
+  const ownRelayEnabled = typeof remote['ownRelayEnabled'] === 'boolean'
+    ? remote['ownRelayEnabled'] as boolean
+    : (ownRelays.some((entry: OwnRelayConfig): boolean => entry.enabled) ||
+      ((relayChoice === 'own' || relayChoice === 'both') && ownRelayConfigured));
+
+  const settingsData: RemoteAccessSettingsData = {
     enabled: remote['enabled'] !== false,
     name: asString(remote['name']),
     terminal: remote['terminal'] === true,
@@ -894,6 +1162,19 @@ export function parseHostRemoteSettings(raw: Object | null | undefined): RemoteA
     ownRelayConfigured,
     direct: remote['direct'] !== false,
   };
+  if (hasMultiRelay) {
+    settingsData.multiRelay = true;
+    settingsData.relayMode = relayMode ?? 'priority';
+    settingsData.officialRelayPool = officialRelayPool ?? false;
+    settingsData.communityRelayPool = communityRelayPool ?? officialRelay;
+    settingsData.ownRelays = ownRelays;
+    settingsData.relayOrder = relayOrder ?? normalizeRelayOrder(DEFAULT_RELAY_ORDER, ownRelays);
+    const rawWebhook = remote['webhookRelayId'];
+    settingsData.webhookRelayId = typeof rawWebhook === 'string' && rawWebhook.trim().length > 0
+      ? rawWebhook.trim()
+      : null;
+  }
+  return settingsData;
 }
 
 /**
@@ -966,4 +1247,778 @@ export function resolveHostDiscoverableStatus(
     return { active: true, enabled: true, mode: 'own' };
   }
   return { active: true, enabled: true, mode: 'official' };
+}
+
+// ---------------------------------------------------------------------------
+// Multi-Relay Combination, Priority/Auto Route Preview, Failover & RD Routing
+// ---------------------------------------------------------------------------
+
+export type RelaySlotKind = 'official' | 'community' | 'own';
+
+export type RelayLockedReason = 'local' | 'signed_out' | 'pro_required';
+
+export interface RelayChainEntry {
+  slot: string;
+  kind: RelaySlotKind;
+  id: string;
+  name: string | null;
+  url: string | null;
+  settingEnabled: boolean;
+  enabled: boolean;
+  lockedReason: RelayLockedReason | null;
+  rank: number | null;
+  supportsRemoteDesktop: boolean;
+  connected: boolean;
+  connecting: boolean;
+  failed: boolean;
+  bestRtt: number | null;
+  connectedRegionCount: number;
+  regions: RemoteOfficialRegionItem[];
+  ownConfig?: OwnRelayConfig;
+  ownReport?: RemoteOwnRelayStatus | null;
+}
+
+export interface BuildRelayChainInput {
+  relayOrder: ReadonlyArray<string>;
+  relayMode: RelayRoutingMode;
+  officialRelay: boolean;
+  communityRelay: boolean;
+  ownRelays: ReadonlyArray<OwnRelayConfig>;
+  status?: RemoteAccessStatusData | null;
+  cloudOff: boolean;
+  signedIn: boolean;
+  accountRelayGroups?: ReadonlyArray<RelayGroup> | null;
+}
+
+function minRttOf(values: ReadonlyArray<number | null | undefined>): number | null {
+  let best: number | null = null;
+  for (let i = 0; i < values.length; i++) {
+    const value = values[i];
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      if (best === null || value < best) {
+        best = value;
+      }
+    }
+  }
+  return best;
+}
+
+function isFailedState(state: string): boolean {
+  return state === 'retrying' || state === 'refused' || state === 'conflict' ||
+    state === 'error' || state === 'unreachable' || state === 'failed';
+}
+
+function isConnectedState(state: string): boolean {
+  return state === 'connected' || state === 'ready' || state === 'active';
+}
+
+/** Builds ordered view-model entries for the unified multi-relay settings card. */
+export function buildRelayChainEntries(input: BuildRelayChainInput): RelayChainEntry[] {
+  const order = normalizeRelayOrder(input.relayOrder, input.ownRelays);
+  const ownById = new Map<string, OwnRelayConfig>();
+  for (let i = 0; i < input.ownRelays.length; i++) {
+    ownById.set(input.ownRelays[i].id, input.ownRelays[i]);
+  }
+  const reportsById = new Map<string, RemoteOwnRelayStatus>();
+  const reportsByUrl = new Map<string, RemoteOwnRelayStatus>();
+  const status = input.status ?? null;
+  if (status !== null && status.ownRelays !== undefined) {
+    for (let i = 0; i < status.ownRelays.length; i++) {
+      const rep = status.ownRelays[i];
+      if (rep.id !== undefined && rep.id.length > 0) reportsById.set(rep.id, rep);
+      if (rep.url !== undefined && rep.url.length > 0) reportsByUrl.set(rep.url, rep);
+    }
+  }
+  if (status !== null && status.ownRelay.configured && status.ownRelay.url !== undefined &&
+    !reportsByUrl.has(status.ownRelay.url)) {
+    reportsByUrl.set(status.ownRelay.url, status.ownRelay);
+  }
+
+  const allAvailable: RemoteOfficialRegionItem[] = status !== null ? status.officialRegions : [];
+  const officialAvailable: RemoteOfficialRegionItem[] = [];
+  const communityAvailable: RemoteOfficialRegionItem[] = [];
+  for (let i = 0; i < allAvailable.length; i++) {
+    const item = allAvailable[i];
+    if (item.group === 'official') officialAvailable.push(item);
+    else communityAvailable.push(item);
+  }
+  const officialActive: RemoteOfficialRegionItem[] = status !== null && status.officialRelays !== undefined && status.officialRelays.length > 0
+    ? status.officialRelays
+    : officialAvailable.filter((item: RemoteOfficialRegionItem): boolean => item.active || item.state === 'connecting' || isFailedState(item.state));
+  const communityActive: RemoteOfficialRegionItem[] = status !== null && status.communityRelays !== undefined && status.communityRelays.length > 0
+    ? status.communityRelays
+    : communityAvailable.filter((item: RemoteOfficialRegionItem): boolean => item.active || item.state === 'connecting' || isFailedState(item.state));
+
+  const officialEntitled = !input.cloudOff && input.signedIn && (
+    officialActive.length > 0 ||
+    officialAvailable.length > 0 ||
+    input.accountRelayGroups === undefined ||
+    input.accountRelayGroups === null ||
+    input.accountRelayGroups.includes('official')
+  );
+  const officialLock: RelayLockedReason | null = input.cloudOff
+    ? 'local'
+    : (!input.signedIn ? 'signed_out' : (!officialEntitled ? 'pro_required' : null));
+  const communityLock: RelayLockedReason | null = input.cloudOff
+    ? 'local'
+    : (!input.signedIn ? 'signed_out' : null);
+
+  const rawEntries: RelayChainEntry[] = [];
+  for (let i = 0; i < order.length; i++) {
+    const slot = order[i];
+    if (slot === 'official') {
+      const enabled = officialLock === null && input.officialRelay;
+      const connectedNodes = officialActive.filter((r: RemoteOfficialRegionItem): boolean => isConnectedState(r.state));
+      const connected = enabled && connectedNodes.length > 0;
+      const connecting = enabled && !connected && officialActive.some((r: RemoteOfficialRegionItem): boolean => r.state === 'connecting');
+      const failed = enabled && !connected && !connecting && (
+        officialActive.some((r: RemoteOfficialRegionItem): boolean => isFailedState(r.state)) ||
+        (status !== null && status.authProblem !== undefined && status.authProblem.length > 0)
+      );
+      const rtts: (number | null)[] = [];
+      for (let j = 0; j < connectedNodes.length; j++) rtts.push(connectedNodes[j].rtt);
+      for (let j = 0; j < officialAvailable.length; j++) rtts.push(officialAvailable[j].rtt);
+      rawEntries.push({
+        slot,
+        kind: 'official',
+        id: 'official',
+        name: null,
+        url: null,
+        settingEnabled: input.officialRelay,
+        enabled,
+        lockedReason: officialLock,
+        rank: null,
+        supportsRemoteDesktop: true,
+        connected,
+        connecting,
+        failed,
+        bestRtt: minRttOf(rtts),
+        connectedRegionCount: connectedNodes.length,
+        regions: officialAvailable,
+      });
+      continue;
+    }
+    if (slot === 'community') {
+      const enabled = communityLock === null && input.communityRelay;
+      const connectedNodes = communityActive.filter((r: RemoteOfficialRegionItem): boolean => isConnectedState(r.state));
+      const connected = enabled && connectedNodes.length > 0;
+      const connecting = enabled && !connected && communityActive.some((r: RemoteOfficialRegionItem): boolean => r.state === 'connecting');
+      const failed = enabled && !connected && !connecting && (
+        communityActive.some((r: RemoteOfficialRegionItem): boolean => isFailedState(r.state)) ||
+        (status !== null && status.authProblem !== undefined && status.authProblem.length > 0)
+      );
+      const rtts: (number | null)[] = [];
+      for (let j = 0; j < connectedNodes.length; j++) rtts.push(connectedNodes[j].rtt);
+      for (let j = 0; j < communityAvailable.length; j++) rtts.push(communityAvailable[j].rtt);
+      rawEntries.push({
+        slot,
+        kind: 'community',
+        id: 'community',
+        name: null,
+        url: null,
+        settingEnabled: input.communityRelay,
+        enabled,
+        lockedReason: communityLock,
+        rank: null,
+        supportsRemoteDesktop: false,
+        connected,
+        connecting,
+        failed,
+        bestRtt: minRttOf(rtts),
+        connectedRegionCount: connectedNodes.length,
+        regions: communityAvailable,
+      });
+      continue;
+    }
+    if (slot.startsWith('own:')) {
+      const id = slot.slice('own:'.length);
+      const config = ownById.get(id);
+      if (config === undefined) continue;
+      const report = reportsById.get(id) ?? reportsByUrl.get(config.url) ?? null;
+      const enabled = config.enabled;
+      const connected = enabled && report !== null && (isConnectedState(report.state) || (report.state === '' && report.rtt !== null));
+      const connecting = enabled && !connected && report !== null && report.state === 'connecting';
+      const failed = enabled && !connected && !connecting && (report === null || isFailedState(report.state));
+      rawEntries.push({
+        slot,
+        kind: 'own',
+        id: config.id,
+        name: config.name,
+        url: config.url,
+        settingEnabled: config.enabled,
+        enabled,
+        lockedReason: null,
+        rank: null,
+        supportsRemoteDesktop: true,
+        connected,
+        connecting,
+        failed,
+        bestRtt: report !== null ? report.rtt : null,
+        connectedRegionCount: connected ? 1 : 0,
+        regions: [],
+        ownConfig: config,
+        ownReport: report,
+      });
+    }
+  }
+
+  let nextRank = 1;
+  for (let i = 0; i < rawEntries.length; i++) {
+    if (input.relayMode === 'priority' && rawEntries[i].enabled) {
+      rawEntries[i].rank = nextRank++;
+    }
+  }
+  return rawEntries;
+}
+
+export interface RoutePreviewStep {
+  slot: string;
+  kind: RelaySlotKind;
+  id: string;
+  name: string | null;
+  url: string | null;
+  bestRtt: number | null;
+  rank: number | null;
+}
+
+export interface RoutePreview {
+  mode: RelayRoutingMode;
+  normal: RoutePreviewStep[];
+  remoteDesktop: RoutePreviewStep[];
+  skippedCommunityForRd: boolean;
+}
+
+/** Computes effective route preview chains for normal sessions and Remote Desktop. */
+export function buildRoutePreview(
+  entries: ReadonlyArray<RelayChainEntry>,
+  mode: RelayRoutingMode,
+): RoutePreview {
+  const enabled: RelayChainEntry[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    if (entries[i].enabled) enabled.push(entries[i]);
+  }
+  const ordered: RelayChainEntry[] = mode === 'auto'
+    ? enabled.slice().sort((a: RelayChainEntry, b: RelayChainEntry): number => {
+      if (a.bestRtt !== null && b.bestRtt !== null && a.bestRtt !== b.bestRtt) {
+        return a.bestRtt - b.bestRtt;
+      }
+      if (a.bestRtt !== null && b.bestRtt === null) return -1;
+      if (a.bestRtt === null && b.bestRtt !== null) return 1;
+      return 0;
+    })
+    : enabled;
+
+  const normal: RoutePreviewStep[] = [];
+  const remoteDesktop: RoutePreviewStep[] = [];
+  let skippedCommunityForRd = false;
+  for (let i = 0; i < ordered.length; i++) {
+    const entry = ordered[i];
+    const step: RoutePreviewStep = {
+      slot: entry.slot,
+      kind: entry.kind,
+      id: entry.id,
+      name: entry.name,
+      url: entry.url,
+      bestRtt: entry.bestRtt,
+      rank: entry.rank,
+    };
+    normal.push(step);
+    if (entry.supportsRemoteDesktop) {
+      remoteDesktop.push(step);
+    } else if (entry.kind === 'community') {
+      skippedCommunityForRd = true;
+    }
+  }
+  return { mode, normal, remoteDesktop, skippedCommunityForRd };
+}
+
+/** Moves an item in `order` from `from` index to `to` index, returning a new array or null if unchanged. */
+export function moveRelaySlotByIndex(
+  order: ReadonlyArray<string>,
+  from: number,
+  to: number,
+): string[] | null {
+  if (from === to || from < 0 || to < 0 || from >= order.length || to >= order.length) {
+    return null;
+  }
+  const next = order.slice();
+  const moved = next.splice(from, 1);
+  if (moved.length === 0) return null;
+  next.splice(to, 0, moved[0]);
+  return next;
+}
+
+/** Moves `slot` up (`-1`) or down (`+1`) by one position in `order`, or returns null at boundary. */
+export function moveRelaySlotByDelta(
+  order: ReadonlyArray<string>,
+  slot: string,
+  delta: number,
+): string[] | null {
+  const index = order.indexOf(slot);
+  if (index < 0) return null;
+  return moveRelaySlotByIndex(order, index, index + delta);
+}
+
+/** Moves `slot` to index 0 of `order`, or returns null if already first or missing. */
+export function moveRelaySlotToTop(order: ReadonlyArray<string>, slot: string): string[] | null {
+  const index = order.indexOf(slot);
+  if (index <= 0) return null;
+  return moveRelaySlotByIndex(order, index, 0);
+}
+
+export interface MultiRelayDisableWarning {
+  targetSlot: string;
+  targetKind: RelaySlotKind;
+  action: 'disable' | 'remove';
+  leavesNone: boolean;
+  affectedCount: number;
+  offlineNames: string[];
+}
+
+export interface EvaluateMultiRelayDisableInput {
+  targetSlot: string;
+  action?: 'disable' | 'remove';
+  enabledSlots: ReadonlyArray<string>;
+  devices: ReadonlyArray<RemotePairedDevice>;
+  onlineIds: ReadonlyArray<string>;
+}
+
+/** Evaluates offline-device / last-relay confirmation warning for multi-relay disable or remove actions. */
+export function evaluateMultiRelayDisableWarning(input: EvaluateMultiRelayDisableInput): MultiRelayDisableWarning | null {
+  if (!input.enabledSlots.includes(input.targetSlot)) {
+    return null;
+  }
+  const action: 'disable' | 'remove' = input.action ?? 'disable';
+  const targetKind: RelaySlotKind = input.targetSlot === 'official'
+    ? 'official'
+    : (input.targetSlot === 'community' ? 'community' : 'own');
+  let remainingCount = 0;
+  for (let i = 0; i < input.enabledSlots.length; i++) {
+    if (input.enabledSlots[i] !== input.targetSlot) remainingCount++;
+  }
+  const leavesNone = remainingCount === 0;
+  const onlineSet = new Set<string>(input.onlineIds);
+  const offlineNames: string[] = [];
+  for (let i = 0; i < input.devices.length; i++) {
+    const device = input.devices[i];
+    if (!onlineSet.has(device.id) && !device.online) {
+      offlineNames.push(device.name);
+    }
+  }
+  if (leavesNone && input.devices.length > 0) {
+    return {
+      targetSlot: input.targetSlot,
+      targetKind,
+      action,
+      leavesNone: true,
+      affectedCount: input.devices.length,
+      offlineNames,
+    };
+  }
+  if (!leavesNone && offlineNames.length > 0) {
+    return {
+      targetSlot: input.targetSlot,
+      targetKind,
+      action,
+      leavesNone: false,
+      affectedCount: offlineNames.length,
+      offlineNames,
+    };
+  }
+  return null;
+}
+
+export interface HostRelayChainItem {
+  slot: string;
+  kind: RelaySlotKind;
+  origin?: string;
+  name?: string;
+  pinned?: boolean;
+  rtt: number | null;
+  active: boolean;
+  rank: number | null;
+  supportsRemoteDesktop: boolean;
+}
+
+function resolveCloudTierForOrigin(
+  relayOrigin: string,
+  cloudRows: ReadonlyArray<OfficialRegionRowLike>,
+  hostGroups?: ReadonlyArray<RelayGroup>,
+): 'official' | 'community' {
+  for (let i = 0; i < cloudRows.length; i++) {
+    if (cloudRows[i].state !== 'own' && cloudRows[i].origin === relayOrigin) {
+      return regionGroupOf({ id: cloudRows[i].id, group: cloudRows[i].group }) === 'official'
+        ? 'official'
+        : 'community';
+    }
+  }
+  if (hostGroups !== undefined && hostGroups.length === 1 && hostGroups[0] === 'official') {
+    return 'official';
+  }
+  return 'community';
+}
+
+/** Builds a paired host's synced relay chain in its advertised routing order (for Host Detail). */
+export function buildHostRelayChain(
+  host: HostSummary,
+  relay: HostRelay | undefined,
+  cloudRows: ReadonlyArray<OfficialRegionRowLike>,
+  ownRows: ReadonlyArray<OfficialRegionRowLike>,
+  liveStatus?: HostLiveRelayStatus | null,
+  mainRelayUrl: string = RELAY_URL,
+): HostRelayChainItem[] {
+  const activeRelayUrl = host.connection === 'relay' && host.relayOrigin !== undefined && host.relayOrigin.length > 0
+    ? host.relayOrigin
+    : null;
+  const activeIsOwn = host.connection === 'relay' && host.relayIsOwn === true;
+  const groups: RelayGroup[] | undefined = liveStatus?.groups ?? relay?.groups;
+  const policy: RelayPolicy | undefined = liveStatus?.policy ?? relay?.policy;
+  const activeCloudTier: 'official' | 'community' | null = activeRelayUrl !== null && !activeIsOwn
+    ? resolveCloudTierForOrigin(activeRelayUrl, cloudRows, groups)
+    : null;
+
+  const ownByOrigin = new Map<string, OwnRelayEndpoint>();
+  const ownsFromRelay = relay !== undefined ? hostOwnRelays(relay, mainRelayUrl) : [];
+  for (let i = 0; i < ownsFromRelay.length; i++) {
+    const entry = ownsFromRelay[i];
+    const norm = normalizeRelayOrigin(entry.url);
+    ownByOrigin.set(norm, { url: norm, pin: entry.pin, id: entry.id, name: entry.name });
+  }
+  if (liveStatus !== null && liveStatus !== undefined && liveStatus.ownRelays !== undefined) {
+    for (let i = 0; i < liveStatus.ownRelays.length; i++) {
+      const entry = liveStatus.ownRelays[i];
+      const norm = normalizeRelayOrigin(entry.url);
+      if (!ownByOrigin.has(norm)) {
+        ownByOrigin.set(norm, { url: norm, pin: entry.pin, id: entry.id, name: entry.name });
+      }
+    }
+  }
+  if (activeRelayUrl !== null && activeIsOwn) {
+    const norm = normalizeRelayOrigin(activeRelayUrl);
+    if (!ownByOrigin.has(norm)) {
+      ownByOrigin.set(norm, { url: norm });
+    }
+  }
+
+  const cloudUrls = relay !== undefined ? officialRelayUrls(relay, mainRelayUrl) : [];
+  let hasOfficial = false;
+  let hasCommunity = false;
+  if (groups !== undefined && groups.length > 0) {
+    hasOfficial = groups.includes('official');
+    hasCommunity = groups.includes('community');
+  } else if (cloudUrls.length > 0) {
+    let anyOfficial = false;
+    let anyCommunity = false;
+    for (let i = 0; i < cloudUrls.length; i++) {
+      const tier = resolveCloudTierForOrigin(cloudUrls[i], cloudRows, undefined);
+      if (tier === 'official') anyOfficial = true;
+      else anyCommunity = true;
+    }
+    hasOfficial = anyOfficial;
+    hasCommunity = anyCommunity || !anyOfficial;
+  } else if (liveStatus?.usesOfficial === true) {
+    hasCommunity = true;
+  } else if (activeRelayUrl !== null && !activeIsOwn) {
+    if (activeCloudTier === 'official') hasOfficial = true;
+    else hasCommunity = true;
+  }
+
+  const policyMode: RelayRoutingMode = policy !== undefined ? policy.mode : 'priority';
+  const rawOrder: string[] = [];
+  const pushSlot = (slot: string): void => {
+    if (!rawOrder.includes(slot)) rawOrder.push(slot);
+  };
+  if (policy !== undefined) {
+    for (let i = 0; i < policy.order.length; i++) {
+      const slot = policy.order[i];
+      if (slot === 'official' && hasOfficial) pushSlot('official');
+      else if (slot === 'community' && hasCommunity) pushSlot('community');
+      else if (slot.startsWith('own:')) {
+        const origin = normalizeRelayOrigin(slot.slice('own:'.length));
+        if (ownByOrigin.has(origin)) pushSlot(`own:${origin}`);
+      }
+    }
+  }
+  if (hasOfficial) pushSlot('official');
+  if (hasCommunity) pushSlot('community');
+  ownByOrigin.forEach((_entry: OwnRelayEndpoint, origin: string): void => {
+    pushSlot(`own:${origin}`);
+  });
+
+  const officialRtts: (number | null)[] = [];
+  const communityRtts: (number | null)[] = [];
+  for (let i = 0; i < cloudRows.length; i++) {
+    const row = cloudRows[i];
+    if (row.state === 'own') continue;
+    const grp = regionGroupOf({ id: row.id, group: row.group });
+    if (grp === 'official') officialRtts.push(row.rtt);
+    else communityRtts.push(row.rtt);
+  }
+  const officialBestRtt = minRttOf(officialRtts);
+  const communityBestRtt = minRttOf(communityRtts);
+  const activeOwnNorm = activeRelayUrl !== null && activeIsOwn ? normalizeRelayOrigin(activeRelayUrl) : null;
+
+  const items: HostRelayChainItem[] = [];
+  for (let i = 0; i < rawOrder.length; i++) {
+    const slot = rawOrder[i];
+    const rank = policyMode === 'priority' ? i + 1 : null;
+    if (slot === 'official') {
+      items.push({
+        slot,
+        kind: 'official',
+        rtt: officialBestRtt,
+        active: activeCloudTier === 'official',
+        rank,
+        supportsRemoteDesktop: true,
+      });
+      continue;
+    }
+    if (slot === 'community') {
+      items.push({
+        slot,
+        kind: 'community',
+        rtt: communityBestRtt,
+        active: activeCloudTier === 'community',
+        rank,
+        supportsRemoteDesktop: false,
+      });
+      continue;
+    }
+    const origin = slot.slice('own:'.length);
+    const entry = ownByOrigin.get(origin);
+    let matchedOwnRow: OfficialRegionRowLike | undefined = undefined;
+    for (let j = 0; j < ownRows.length; j++) {
+      if (ownRows[j].origin === origin) {
+        matchedOwnRow = ownRows[j];
+        break;
+      }
+    }
+    const item: HostRelayChainItem = {
+      slot,
+      kind: 'own',
+      origin,
+      rtt: matchedOwnRow !== undefined ? matchedOwnRow.rtt : null,
+      active: activeOwnNorm === origin,
+      rank,
+      supportsRemoteDesktop: true,
+    };
+    const labelName = entry?.name ?? (matchedOwnRow !== undefined && matchedOwnRow.name.length > 0 ? matchedOwnRow.name : undefined);
+    if (labelName !== undefined && labelName.length > 0) item.name = labelName;
+    if (entry?.pin !== undefined && entry.pin.length > 0) item.pinned = true;
+    items.push(item);
+  }
+  return items;
+}
+
+export function hostHasMultiRelay(
+  host: HostSummary,
+  relay: HostRelay | undefined,
+  cloudRows: ReadonlyArray<OfficialRegionRowLike>,
+  ownRows: ReadonlyArray<OfficialRegionRowLike>,
+  liveStatus?: HostLiveRelayStatus | null,
+): boolean {
+  return buildHostRelayChain(host, relay, cloudRows, ownRows, liveStatus).length >= 2;
+}
+
+export type HostActiveRouteKind = 'direct' | 'own' | 'official' | 'community' | 'offline';
+
+export interface HostActiveRouteInfo {
+  kind: HostActiveRouteKind;
+  origin?: string;
+  ownName?: string;
+  cloudRow?: OfficialRegionRowLike | null;
+  rtt: number | null;
+  isFailover: boolean;
+  activeSlot: string | null;
+  activeRank: number | null;
+  primarySlot: HostRelayChainItem | null;
+}
+
+/** Classifies a paired host's active route, failover rank, and primary tier. */
+export function classifyHostActiveRoute(
+  host: HostSummary,
+  relay: HostRelay | undefined,
+  cloudRows: ReadonlyArray<OfficialRegionRowLike>,
+  ownRows: ReadonlyArray<OfficialRegionRowLike>,
+  liveStatus?: HostLiveRelayStatus | null,
+): HostActiveRouteInfo {
+  if (host.connection === 'offline') {
+    return {
+      kind: 'offline',
+      rtt: null,
+      isFailover: false,
+      activeSlot: null,
+      activeRank: null,
+      primarySlot: null,
+    };
+  }
+  if (host.connection === 'direct') {
+    return {
+      kind: 'direct',
+      rtt: host.latencyMs ?? null,
+      isFailover: false,
+      activeSlot: null,
+      activeRank: null,
+      primarySlot: null,
+    };
+  }
+  const chain = buildHostRelayChain(host, relay, cloudRows, ownRows, liveStatus);
+  const policyMode = liveStatus?.policy?.mode ?? relay?.policy?.mode ?? 'priority';
+  const pref = effectiveHostRelayPreference(host.relayPreference);
+  const followsPriority = pref === 'follow' && policyMode === 'priority';
+  const activeOrigin = host.relayOrigin !== undefined && host.relayOrigin.length > 0
+    ? normalizeRelayOrigin(host.relayOrigin)
+    : '';
+  const primarySlot: HostRelayChainItem | null = chain.length > 0 ? chain[0] : null;
+
+  if (host.relayIsOwn === true) {
+    const activeSlot = `own:${activeOrigin}`;
+    const matchedChain = chain.find((item: HostRelayChainItem): boolean => item.slot === activeSlot);
+    const matchedOwn = ownRows.find((row: OfficialRegionRowLike): boolean => row.origin === activeOrigin);
+    const isFailover = followsPriority && primarySlot !== null && primarySlot.slot !== activeSlot;
+    const info: HostActiveRouteInfo = {
+      kind: 'own',
+      origin: activeOrigin,
+      rtt: host.latencyMs ?? (matchedOwn !== undefined ? matchedOwn.rtt : null),
+      isFailover,
+      activeSlot,
+      activeRank: matchedChain?.rank ?? null,
+      primarySlot: isFailover ? primarySlot : null,
+    };
+    if (matchedChain?.name !== undefined) {
+      info.ownName = matchedChain.name;
+    }
+    return info;
+  }
+
+  let matchedCloud: OfficialRegionRowLike | null = null;
+  for (let i = 0; i < cloudRows.length; i++) {
+    if (cloudRows[i].state !== 'own' && cloudRows[i].origin === activeOrigin) {
+      matchedCloud = cloudRows[i];
+      break;
+    }
+  }
+  const groups = liveStatus?.groups ?? relay?.groups;
+  const tier = activeOrigin.length > 0
+    ? resolveCloudTierForOrigin(activeOrigin, cloudRows, groups)
+    : 'community';
+  const activeSlot = tier;
+  const matchedChain = chain.find((item: HostRelayChainItem): boolean => item.slot === activeSlot);
+  const isFailover = followsPriority && primarySlot !== null && primarySlot.slot !== activeSlot;
+  return {
+    kind: tier,
+    cloudRow: matchedCloud,
+    rtt: host.latencyMs ?? (matchedCloud !== null ? matchedCloud.rtt : null),
+    isFailover,
+    activeSlot,
+    activeRank: matchedChain?.rank ?? null,
+    primarySlot: isFailover ? primarySlot : null,
+  };
+}
+
+export interface HostRemoteDesktopPath {
+  relayFallbacks: HostRelayChainItem[];
+  skipsCommunity: boolean;
+  directOrP2pOnly: boolean;
+}
+
+/** Computes a host's effective Remote Desktop data path (Direct/P2P first, strictly skipping community/main relays). */
+export function hostRemoteDesktopPath(
+  host: HostSummary,
+  relay: HostRelay | undefined,
+  cloudRows: ReadonlyArray<OfficialRegionRowLike>,
+  ownRows: ReadonlyArray<OfficialRegionRowLike>,
+  liveStatus?: HostLiveRelayStatus | null,
+): HostRemoteDesktopPath {
+  const chain = buildHostRelayChain(host, relay, cloudRows, ownRows, liveStatus);
+  const relayFallbacks: HostRelayChainItem[] = [];
+  let skipsCommunity = false;
+  for (let i = 0; i < chain.length; i++) {
+    if (chain[i].supportsRemoteDesktop) {
+      relayFallbacks.push(chain[i]);
+    } else if (chain[i].kind === 'community') {
+      skipsCommunity = true;
+    }
+  }
+  return {
+    relayFallbacks,
+    skipsCommunity,
+    directOrP2pOnly: relayFallbacks.length === 0,
+  };
+}
+
+export function isHostOnCommunityRelay(
+  host: HostSummary,
+  relay: HostRelay | undefined,
+  cloudRows: ReadonlyArray<OfficialRegionRowLike>,
+  ownRows: ReadonlyArray<OfficialRegionRowLike>,
+  liveStatus?: HostLiveRelayStatus | null,
+): boolean {
+  return classifyHostActiveRoute(host, relay, cloudRows, ownRows, liveStatus).kind === 'community';
+}
+
+export type HostRelayPreferenceMode = 'follow' | 'auto' | 'prefer';
+
+export interface HostRelayPreferenceUi {
+  mode: HostRelayPreferenceMode;
+  preferredSlot: string | null;
+}
+
+/** Maps a persisted `HostRelayRoute` (including legacy `'own'`/`'official'`) to the 3-way UI model. */
+export function parseHostRelayRouteUi(
+  route: HostRelayRoute | undefined,
+  chain: ReadonlyArray<HostRelayChainItem>,
+): HostRelayPreferenceUi {
+  if (route === undefined || route === 'follow') {
+    return { mode: 'follow', preferredSlot: null };
+  }
+  if (route === 'auto') {
+    return { mode: 'auto', preferredSlot: null };
+  }
+  if (route === 'prefer:official') {
+    return { mode: 'prefer', preferredSlot: 'official' };
+  }
+  if (route === 'prefer:community') {
+    return { mode: 'prefer', preferredSlot: 'community' };
+  }
+  if (route.startsWith('prefer:own:')) {
+    const origin = route.slice('prefer:own:'.length);
+    return { mode: 'prefer', preferredSlot: `own:${origin}` };
+  }
+  if (route === 'own') {
+    const firstOwn = chain.find((item: HostRelayChainItem): boolean => item.kind === 'own');
+    return { mode: 'prefer', preferredSlot: firstOwn !== undefined ? firstOwn.slot : null };
+  }
+  const firstCloud = chain.find((item: HostRelayChainItem): boolean => item.kind === 'official')
+    ?? chain.find((item: HostRelayChainItem): boolean => item.kind === 'community');
+  return { mode: 'prefer', preferredSlot: firstCloud !== undefined ? firstCloud.slot : 'official' };
+}
+
+/** Converts a host chain slot (`'official' | 'community' | 'own:<origin>'`) into a `HostRelayRoute`. */
+export function hostRelayRouteFromSlot(slot: string): HostRelayRoute {
+  if (slot === 'official') return 'prefer:official';
+  if (slot === 'community') return 'prefer:community';
+  if (slot.startsWith('own:')) {
+    return `prefer:own:${slot.slice('own:'.length)}`;
+  }
+  return 'follow';
+}
+
+export interface GroupedCloudRelayNodes<T extends OfficialRegionRowLike = OfficialRegionRowLike> {
+  official: T[];
+  community: T[];
+}
+
+/** Splits client cloud relay nodes into Official (Pro) vs Community Sponsored Pool (+ main fallback). */
+export function groupClientCloudRelays<T extends OfficialRegionRowLike>(rows: ReadonlyArray<T>): GroupedCloudRelayNodes<T> {
+  const official: T[] = [];
+  const community: T[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (row.state === 'own') continue;
+    const grp = regionGroupOf({ id: row.id, group: row.group });
+    if (grp === 'official') official.push(row);
+    else community.push(row);
+  }
+  return { official, community };
 }

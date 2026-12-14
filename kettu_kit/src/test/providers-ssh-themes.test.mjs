@@ -5,22 +5,36 @@ import {
   activeSshVaultCredentials,
   activeSshVaultServers,
   agentsUsingProvider,
+  boundProvidersFor,
   canTrustSshProbes,
+  classifyProviderSwitch,
+  decodeProviderModelChoice,
+  defaultProviderViewFor,
+  encodeProviderModelChoice,
   evaluateRemoteDisconnectGuard,
   filterLiveLoadReadings,
+  filterOfficialModelChoices,
   formatProviderBalance,
   formatProviderCompactPrice,
   formatProviderContextTokens,
   formatProviderMoney,
+  hasUsableBoundProvider,
   hostLoadWindowMs,
+  isOfficialDisabledFor,
   KETTU_THEME_BUILTIN_ID,
   parseThemeColorRgba,
   providerEnabledModelCount,
+  resolveEffectiveSessionProvider,
+  resolveProviderRoute,
   resolveThemeColorToken,
   resolveThemeVariantHexMap,
   rgbaToArkHex,
   rgbaWithAlphaToArkHex,
+  routeUpstreamProtocol,
+  shouldBlockNewSessionSignIn,
+  shouldUseGroupedModelMenu,
   sshServerEndpoint,
+  supportsModelProviders,
   SYNC_CORE_DOMAIN_KEYS,
   SYNC_OPTIONAL_DOMAIN_KEYS,
   syncActiveHandoff,
@@ -36,15 +50,24 @@ import {
 import {
   applyModelProviderSync,
   createModelProvider,
+  getAgentProvidersConfig,
   listAgentProviderBindings,
+  listAllAgentProviders,
   listModelProviders,
+  parseAgentProviderBindings,
+  parseAgentProvidersConfig,
+  parseAgentProvidersMap,
   parseDiscoveredConfigProviders,
   parseHostModelProviders,
   parseProviderPresets,
   parseProviderSyncModelsResult,
   parseProviderTestResult,
+  setAgentDefaultProvider,
+  setAgentOfficialDisabled,
+  setSessionProvider,
   testModelProvider,
 } from '../../../entry/src/main/ets/state/ProvidersProtocol.ts';
+import { LiveSessions } from '../../../entry/src/main/ets/state/LiveSessions.ts';
 import {
   parseSshAuditRecords,
   parseSshLeases,
@@ -471,4 +494,382 @@ test('Owner-editable Remote Access D2 disconnect guard, HostSettings round-trip,
   assert.equal(filterLiveLoadReadings(samples, '5m', now).length, 2);
   assert.equal(filterLiveLoadReadings(samples, '15m', now).length, 3);
   assert.equal(filterLiveLoadReadings(samples, '1h', now).length, 4);
+});
+
+test('AgentProvidersConfig parsing, parseAgentProvidersMap, backwards-compatible bindings, and RPC wrappers', async () => {
+  const wireMap = {
+    'claude-code': {
+      bindings: [
+        { providerId: 'prov-anthropic', mainModel: 'claude-sonnet-4-6', convert: true },
+        { providerId: 'prov-openrouter', mainModel: 'anthropic/claude-opus-4', convert: false },
+      ],
+      defaultSelection: { kind: 'provider', providerId: 'prov-anthropic', model: 'claude-sonnet-4-6' },
+      officialDisabled: true,
+    },
+    codex: {
+      bindings: [{ providerId: 'prov-openai', mainModel: 'gpt-5.3-codex' }],
+      defaultSelection: { kind: 'official', model: 'gpt-5.3-codex' },
+      officialDisabled: false,
+    },
+  };
+
+  const parsedMap = parseAgentProvidersMap(wireMap);
+  assert.equal(Object.keys(parsedMap).length, 2);
+  assert.equal(parsedMap['claude-code'].officialDisabled, true);
+  assert.equal(parsedMap['claude-code'].bindings.length, 2);
+  assert.equal(parsedMap['claude-code'].bindings[1].convert, false);
+  assert.deepEqual(parsedMap['claude-code'].defaultSelection, {
+    kind: 'provider',
+    providerId: 'prov-anthropic',
+    model: 'claude-sonnet-4-6',
+  });
+  assert.equal(parsedMap.codex.officialDisabled, false);
+  assert.deepEqual(parsedMap.codex.defaultSelection, {
+    kind: 'official',
+    model: 'gpt-5.3-codex',
+  });
+
+  // Backwards-compatible parseAgentProviderBindings extracts providerIds & defaultProviderId from canonical wire map.
+  const compatBindings = parseAgentProviderBindings(wireMap);
+  assert.equal(compatBindings.length, 2);
+  const claudeCompat = compatBindings.find((b) => b.agentId === 'claude-code');
+  assert.deepEqual(claudeCompat?.providerIds, ['prov-anthropic', 'prov-openrouter']);
+  assert.equal(claudeCompat?.defaultProviderId, 'prov-anthropic');
+
+  // Legacy format still parses into AgentProvidersConfig cleanly.
+  const legacyCfg = parseAgentProvidersConfig({
+    providerIds: ['p1', 'p2'],
+    defaultProviderId: 'p2',
+  });
+  assert.deepEqual(legacyCfg.bindings.map((b) => b.providerId), ['p1', 'p2']);
+  assert.deepEqual(legacyCfg.defaultSelection, { kind: 'provider', providerId: 'p2' });
+
+  // RPC wrappers send exact wire payloads for agentProviders.* and sessions.setProvider.
+  const calls = [];
+  const rpc = async (method, params) => {
+    calls.push({ method, params });
+    if (method === 'agentProviders.listAll') return wireMap;
+    if (method === 'agentProviders.get') return wireMap['claude-code'];
+    if (method === 'agentProviders.setDefault') {
+      return { bindings: wireMap['claude-code'].bindings, defaultSelection: params.choice, officialDisabled: true };
+    }
+    if (method === 'agentProviders.setOfficialDisabled') {
+      return { bindings: wireMap.codex.bindings, defaultSelection: null, officialDisabled: params.disabled };
+    }
+    if (method === 'sessions.setProvider') {
+      return { applied: 'next-turn', provider: params.provider, pending: true };
+    }
+    return null;
+  };
+
+  const listedMap = await listAllAgentProviders(rpc);
+  assert.equal(listedMap['claude-code'].officialDisabled, true);
+  const got = await getAgentProvidersConfig(rpc, 'claude-code');
+  assert.equal(got.bindings.length, 2);
+  const updatedDef = await setAgentDefaultProvider(rpc, 'claude-code', {
+    kind: 'provider',
+    providerId: 'prov-anthropic',
+    model: 'claude-opus-4-6',
+  });
+  assert.equal(updatedDef.defaultSelection?.model, 'claude-opus-4-6');
+  const toggled = await setAgentOfficialDisabled(rpc, 'codex', true);
+  assert.equal(toggled.officialDisabled, true);
+  const switchRes = await setSessionProvider(
+    rpc,
+    'sess-1',
+    { providerId: 'prov-anthropic', model: 'claude-sonnet-4-6', protocol: 'anthropic' },
+    true,
+  );
+  assert.equal(switchRes.applied, 'next-turn');
+  assert.equal(switchRes.pending, true);
+  assert.equal(switchRes.provider?.providerId, 'prov-anthropic');
+  assert.deepEqual(
+    calls.map((c) => c.method),
+    [
+      'agentProviders.listAll',
+      'agentProviders.get',
+      'agentProviders.setDefault',
+      'agentProviders.setOfficialDisabled',
+      'sessions.setProvider',
+    ],
+  );
+  assert.deepEqual(calls[3].params, { agentId: 'codex', disabled: true });
+  assert.deepEqual(calls[4].params, {
+    sessionId: 'sess-1',
+    provider: { providerId: 'prov-anthropic', model: 'claude-sonnet-4-6', protocol: 'anthropic' },
+    sameProtocol: true,
+  });
+});
+
+test('Agent provider routing, defaultProviderViewFor fallback, and officialDisabled official-model hiding', () => {
+  const providers = parseHostModelProviders([
+    {
+      id: 'prov-anthropic',
+      name: 'Anthropic Direct',
+      enabled: true,
+      hasKey: true,
+      endpoints: { anthropic: 'https://api.anthropic.com' },
+      models: [
+        { id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6', enabled: true },
+        { id: 'claude-opus-4-6', name: 'Claude Opus 4.6', enabled: false },
+      ],
+    },
+    {
+      id: 'prov-chat-only',
+      name: 'Chat Gateway',
+      enabled: true,
+      hasKey: true,
+      endpoints: { chat: 'https://gateway.example.com/v1' },
+      models: [{ id: 'deepseek-r2', name: 'DeepSeek R2', enabled: true }],
+    },
+    {
+      id: 'prov-disabled',
+      name: 'Disabled Provider',
+      enabled: false,
+      hasKey: true,
+      endpoints: { anthropic: 'https://disabled.example.com' },
+      models: [{ id: 'claude-haiku-4-5', enabled: true }],
+    },
+  ]);
+
+  assert.equal(supportsModelProviders('claude-code'), true);
+  assert.equal(supportsModelProviders('claude-code~work'), true);
+  assert.equal(supportsModelProviders('codex'), true);
+  assert.equal(supportsModelProviders('unknown-custom'), false);
+
+  // Direct route vs convert route vs conversion-disabled route.
+  const direct = resolveProviderRoute('claude-code', providers[0]);
+  assert.equal(direct.kind, 'direct');
+  assert.equal(routeUpstreamProtocol(direct), 'anthropic');
+
+  const converted = resolveProviderRoute('claude-code', providers[1], { providerId: 'prov-chat-only', convert: true });
+  assert.equal(converted.kind, 'convert');
+  assert.equal(routeUpstreamProtocol(converted), 'chat');
+
+  const blockedConvert = resolveProviderRoute('claude-code', providers[1], { providerId: 'prov-chat-only', convert: false });
+  assert.equal(blockedConvert.kind, 'unavailable');
+  assert.equal(blockedConvert.reason, 'conversion-disabled');
+
+  // Choice encoding/decoding round-trip.
+  const encoded = encodeProviderModelChoice('prov/special id', 'claude-sonnet-4-6');
+  assert.deepEqual(decodeProviderModelChoice(encoded), {
+    providerId: 'prov/special id',
+    modelId: 'claude-sonnet-4-6',
+  });
+  assert.equal(decodeProviderModelChoice('claude-sonnet-4-6'), null);
+
+  // boundProvidersFor skips disabled providers and unroutable bindings.
+  const cfgOfficialDisabled = {
+    bindings: [
+      { providerId: 'prov-disabled', mainModel: 'claude-haiku-4-5' },
+      { providerId: 'prov-chat-only', convert: false },
+      { providerId: 'prov-anthropic' },
+    ],
+    defaultSelection: { kind: 'official' },
+    officialDisabled: true,
+  };
+  const bound = boundProvidersFor('claude-code', cfgOfficialDisabled, providers);
+  assert.equal(bound.length, 1);
+  assert.equal(bound[0].provider.id, 'prov-anthropic');
+  assert.equal(isOfficialDisabledFor('claude-code', cfgOfficialDisabled), true);
+  assert.equal(hasUsableBoundProvider('claude-code', cfgOfficialDisabled, providers), true);
+
+  // When officialDisabled is true and defaultSelection is 'official' (or empty), defaultProviderViewFor
+  // must automatically fall back to the first usable bound provider and never return official (null).
+  const autoFallback = defaultProviderViewFor('claude-code', cfgOfficialDisabled, providers);
+  assert.deepEqual(autoFallback, {
+    providerId: 'prov-anthropic',
+    model: 'claude-sonnet-4-6',
+    protocol: 'anthropic',
+  });
+
+  // When officialDisabled is false and defaultSelection is 'official', defaultProviderViewFor returns null.
+  const officialDefault = defaultProviderViewFor(
+    'claude-code',
+    { bindings: [{ providerId: 'prov-anthropic' }], defaultSelection: { kind: 'official' }, officialDisabled: false },
+    providers,
+  );
+  assert.equal(officialDefault, null);
+
+  // When officialDisabled is true and no usable bound providers exist, returns null (empty sources state).
+  const noUsable = defaultProviderViewFor(
+    'claude-code',
+    { bindings: [{ providerId: 'prov-disabled' }], officialDisabled: true },
+    providers,
+  );
+  assert.equal(noUsable, null);
+
+  // Grouped model menu activates even with 0 bound providers when officialDisabled is true.
+  assert.equal(shouldUseGroupedModelMenu('claude-code', 0, null, true), true);
+  assert.equal(shouldUseGroupedModelMenu('claude-code', 0, null, false), false);
+  assert.equal(shouldUseGroupedModelMenu('unknown-custom', 0, null, true), false);
+
+  // Official model filtering when officialDisabled is true:
+  const officialChoices = [
+    { value: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6' },
+    { value: 'claude-opus-4-6', name: 'Claude Opus 4.6' },
+    { value: 'kettu_managed_1', name: 'Managed Duplicate' },
+  ];
+  // 1) officialDisabled == false -> all non-kettu_* official models kept.
+  assert.deepEqual(
+    filterOfficialModelChoices(officialChoices, false, null, false, 'claude-sonnet-4-6').map((c) => c.value),
+    ['claude-sonnet-4-6', 'claude-opus-4-6'],
+  );
+  // 2) officialDisabled == true on a new session (hasTurns == false) -> completely hidden.
+  assert.deepEqual(
+    filterOfficialModelChoices(officialChoices, true, null, false, 'claude-sonnet-4-6'),
+    [],
+  );
+  // 3) officialDisabled == true on a session using a bound provider -> completely hidden.
+  assert.deepEqual(
+    filterOfficialModelChoices(officialChoices, true, autoFallback, true, 'claude-sonnet-4-6'),
+    [],
+  );
+  // 4) officialDisabled == true on a historical official session (activeProvider == null && hasTurns == true)
+  //    -> keeps ONLY the currently active official model, hiding all others.
+  assert.deepEqual(
+    filterOfficialModelChoices(officialChoices, true, null, true, 'claude-opus-4-6').map((c) => c.value),
+    ['claude-opus-4-6'],
+  );
+
+  // New Session sign-in blocking rule: never blocked by official sign-in when officialDisabled or bound provider exists.
+  assert.equal(shouldBlockNewSessionSignIn(true, true, true), false);
+  assert.equal(shouldBlockNewSessionSignIn(true, true, false), false);
+  assert.equal(shouldBlockNewSessionSignIn(true, false, true), false);
+  assert.equal(shouldBlockNewSessionSignIn(true, false, false), true);
+
+  // Mid-session switch classification & effective provider precedence.
+  assert.equal(classifyProviderSwitch('claude-code', false, autoFallback, null), 'in-place');
+  assert.equal(classifyProviderSwitch('claude-code', true, autoFallback, null), 'handoff');
+  assert.equal(classifyProviderSwitch('opencode', true, autoFallback, null), 'same-protocol');
+  assert.deepEqual(
+    resolveEffectiveSessionProvider(
+      false,
+      null,
+      { provider: { providerId: 'prov-chat-only', model: 'deepseek-r2', protocol: 'chat' }, sameProtocol: true },
+      autoFallback,
+    ),
+    { providerId: 'prov-chat-only', model: 'deepseek-r2', protocol: 'chat' },
+  );
+});
+
+test('LiveSessions parses providers.changed, agentProviders.changed, session provider fields, and encodes provider RPCs', () => {
+  const wire = new LiveSessions('host-1', 'Studio Mac');
+
+  // Host change events.
+  assert.deepEqual(wire.receive({ type: 'providers.changed' }), { providersChanged: true });
+  assert.deepEqual(wire.receive({ type: 'agentProviders.changed', agentId: 'claude-code' }), {
+    agentProvidersChanged: 'claude-code',
+  });
+
+  // Session summary and thread provider + pendingProvider parsing.
+  const [, openReq] = wire.openSession('s1');
+  const openUpdate = wire.receive({
+    type: 'response',
+    id: openReq.id,
+    result: {
+      seq: 1,
+      session: {
+        id: 's1',
+        agentId: 'claude-code',
+        projectPath: '/workspace/demo',
+        status: 'ready',
+        title: 'Provider Session',
+        model: 'claude-sonnet-4-6',
+        updatedAt: 1700000000000,
+        provider: { providerId: 'prov-anthropic', model: 'claude-sonnet-4-6', protocol: 'anthropic' },
+        pendingProvider: {
+          provider: { providerId: 'prov-openrouter', model: 'deepseek/deepseek-r2', protocol: 'chat' },
+          sameProtocol: true,
+        },
+        config: [],
+        commands: [],
+        queue: [],
+      },
+      entries: [],
+    },
+  });
+  assert.deepEqual(openUpdate?.thread?.provider, {
+    providerId: 'prov-anthropic',
+    model: 'claude-sonnet-4-6',
+    protocol: 'anthropic',
+  });
+  assert.deepEqual(openUpdate?.thread?.pendingProvider, {
+    provider: { providerId: 'prov-openrouter', model: 'deepseek/deepseek-r2', protocol: 'chat' },
+    sameProtocol: true,
+  });
+  assert.deepEqual(openUpdate?.summary?.provider, {
+    providerId: 'prov-anthropic',
+    model: 'claude-sonnet-4-6',
+    protocol: 'anthropic',
+  });
+
+  // Patch clears pendingProvider and updates provider on thread & summary.
+  const patchUpdate = wire.receive({
+    type: 'session.patches',
+    batch: {
+      sessionId: 's1',
+      from: 2,
+      seq: 2,
+      patches: [
+        {
+          op: 'session.update',
+          changes: {
+            provider: { providerId: 'prov-openrouter', model: 'deepseek/deepseek-r2', protocol: 'chat' },
+            pendingProvider: null,
+          },
+        },
+      ],
+    },
+  });
+  assert.deepEqual(patchUpdate?.thread?.provider, {
+    providerId: 'prov-openrouter',
+    model: 'deepseek/deepseek-r2',
+    protocol: 'chat',
+  });
+  assert.equal(patchUpdate?.thread?.pendingProvider, null);
+
+  // Request encoding for sessions.create, sessions.prepare, and sessions.setProvider.
+  const createReq = wire.createSession(
+    'claude-code',
+    '/workspace/demo',
+    {},
+    'hello',
+    undefined,
+    [],
+    undefined,
+    undefined,
+    { providerId: 'prov-anthropic', model: 'claude-sonnet-4-6', protocol: 'anthropic' },
+  );
+  assert.deepEqual(createReq.params?.provider, {
+    providerId: 'prov-anthropic',
+    model: 'claude-sonnet-4-6',
+    protocol: 'anthropic',
+  });
+
+  const prepareReq = wire.prepareSession('claude-code', '/workspace/demo', {}, null);
+  assert.equal(prepareReq.params?.provider, null);
+
+  const setProvReq = wire.setSessionProvider(
+    's1',
+    { providerId: 'prov-anthropic', model: 'claude-opus-4-6', protocol: 'anthropic' },
+    false,
+  );
+  assert.equal(setProvReq.method, 'sessions.setProvider');
+  assert.deepEqual(setProvReq.params, {
+    sessionId: 's1',
+    provider: { providerId: 'prov-anthropic', model: 'claude-opus-4-6', protocol: 'anthropic' },
+    sameProtocol: false,
+  });
+  const setProvUpdate = wire.receive({
+    type: 'response',
+    id: setProvReq.id,
+    result: {
+      applied: 'in-place',
+      provider: { providerId: 'prov-anthropic', model: 'claude-opus-4-6', protocol: 'anthropic' },
+      pending: false,
+    },
+  });
+  assert.equal(setProvUpdate?.providerSwitchResult?.applied, 'in-place');
+  assert.equal(setProvUpdate?.providerSwitchResult?.provider?.model, 'claude-opus-4-6');
 });

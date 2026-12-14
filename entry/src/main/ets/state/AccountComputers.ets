@@ -10,7 +10,7 @@ import {
   RELAY_URL, trustedRelay,
 } from '@kettu/kit';
 import { accountSession } from './AccountState';
-import { ownRelayDiscoveryStore } from './OwnRelayDiscoveryStore';
+import { OwnRelayDiscoveryEntry, ownRelayDiscoveryStore } from './OwnRelayDiscoveryStore';
 import { relayRegions } from './RelayRegionStore';
 
 export const ACCOUNT_COMPUTERS_KEY: string = 'kettu_account_computers';
@@ -19,7 +19,7 @@ let refreshGeneration: number = 0;
 let ownRefreshGeneration: number = 0;
 let publishedAccount: string | undefined;
 let publishedSession: number | undefined;
-let publishedOwnOrigin: string = '';
+let publishedOwnSignature: string = '';
 
 export interface AccountComputersState {
   /** loading: never asked or asking now; ready: merged rows are current;
@@ -36,11 +36,21 @@ export type OwnRelayComputersStatus =
   | 'unsupported'
   | 'unreachable';
 
+/** Per-link status when discovering across 0..N independent self-hosted relays. */
+export interface OwnRelayEntryDiscoveryStatus {
+  id: string;
+  url: string;
+  label: string;
+  status: OwnRelayComputersStatus;
+  count: number;
+}
+
 /** 自建中继免账号发现列表状态（独立于官方账号状态）。 */
 export interface OwnRelayComputersState {
   status: OwnRelayComputersStatus;
   relayLabel: string;
   computers: AccountComputer[];
+  entries?: OwnRelayEntryDiscoveryStatus[];
 }
 
 export function emptyAccountComputers(): AccountComputersState {
@@ -48,7 +58,7 @@ export function emptyAccountComputers(): AccountComputersState {
 }
 
 export function emptyOwnRelayComputers(): OwnRelayComputersState {
-  return { status: 'idle', relayLabel: '', computers: [] };
+  return { status: 'idle', relayLabel: '', computers: [], entries: [] };
 }
 
 interface HostsResponse {
@@ -264,39 +274,71 @@ async function fetchOwnRelayHosts(
   }
 }
 
+interface SingleOwnDiscoveryResult {
+  entry: OwnRelayDiscoveryEntry;
+  status: OwnRelayComputersStatus;
+  hosts: AccountHost[];
+}
+
+function ownDiscoverySignature(entries: ReadonlyArray<OwnRelayDiscoveryEntry>): string {
+  const parts: string[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    parts.push(`${entries[i].id}:${entries[i].url}:${entries[i].pin}`);
+  }
+  return parts.join('|');
+}
+
+function activeDiscoveryEntries(): OwnRelayDiscoveryEntry[] {
+  const list = ownRelayDiscoveryStore.listEntries();
+  if (list.length > 0) {
+    return list;
+  }
+  const summary = ownRelayDiscoveryStore.getSummary();
+  if (!summary.configured || summary.url.length === 0) {
+    return [];
+  }
+  return [{
+    id: 'default',
+    url: summary.url,
+    label: summary.label,
+    name: '',
+    pin: summary.pin,
+    pinned: summary.pinned,
+    keyTail: summary.keyTail,
+    addedAt: 0,
+  }];
+}
+
 /**
- * 免账号刷新自建中继在线电脑列表：
- * 不依赖官方账号登录态，不返回结果给官方中继自愈路径。
+ * 免账号刷新 0..N 个自建中继的在线电脑列表：
+ * - 每个自建中继严格仅使用各自独立存储的 AssetStoreKit 访问密钥与证书指纹，绝不交叉发送；
+ * - 跨多自建中继发现的同一台主机按 `relayId` 去重并合并中继端点；
+ * - 不依赖官方账号登录态，不返回结果给官方中继自愈路径。
  */
 export async function refreshOwnRelayComputers(known: KnownHostRef[]): Promise<void> {
   const generation = ++ownRefreshGeneration;
-  const summary = ownRelayDiscoveryStore.getSummary();
-  if (!summary.configured || summary.url.length === 0) {
-    publishedOwnOrigin = '';
+  const entries = activeDiscoveryEntries();
+  if (entries.length === 0) {
+    publishedOwnSignature = '';
     publishOwnRelay(emptyOwnRelayComputers());
     return;
   }
+  const signature = ownDiscoverySignature(entries);
+  const primaryLabel = entries[0].name.length > 0 ? entries[0].name : entries[0].label;
   const current = (): boolean => generation === ownRefreshGeneration &&
-    ownRelayDiscoveryStore.getSummary().configured &&
-    ownRelayDiscoveryStore.getSummary().url === summary.url;
+    ownDiscoverySignature(activeDiscoveryEntries()) === signature;
 
-  const existing = publishedOwnOrigin === summary.url
+  const existing = publishedOwnSignature === signature
     ? AppStorage.get<OwnRelayComputersState>(OWN_RELAY_COMPUTERS_KEY) ?? emptyOwnRelayComputers()
     : emptyOwnRelayComputers();
-  publishedOwnOrigin = summary.url;
+  publishedOwnSignature = signature;
   if (existing.computers.length === 0 || existing.status !== 'ready') {
     publishOwnRelay({
       status: 'loading',
-      relayLabel: summary.label,
+      relayLabel: primaryLabel,
       computers: existing.computers,
+      entries: existing.entries ?? [],
     });
-  }
-
-  const accessKey = await ownRelayDiscoveryStore.loadAccessKey();
-  if (!current()) return;
-  if (accessKey === null || accessKey.length === 0) {
-    publishOwnRelay({ status: 'keyRefused', relayLabel: summary.label, computers: [] });
-    return;
   }
 
   const pairedKeys: string[] = [];
@@ -305,30 +347,112 @@ export async function refreshOwnRelayComputers(known: KnownHostRef[]): Promise<v
       pairedKeys.push(known[i].publicKey);
     }
   }
-  const target: OwnRelayDiscoveryTarget = summary.pin.length > 0
-    ? { url: summary.url, pin: summary.pin }
-    : { url: summary.url };
-  const pinArg: string | undefined = summary.pin.length > 0 ? summary.pin : undefined;
-  const result = await collectOwnRelayHosts(
-    target,
-    accessKey,
-    pairedKeys,
-    (origin: string, key: string): Promise<HostsResponse | null> => fetchOwnRelayHosts(origin, key, pinArg),
+
+  const answers: SingleOwnDiscoveryResult[] = await Promise.all(
+    entries.map(async (entry: OwnRelayDiscoveryEntry): Promise<SingleOwnDiscoveryResult> => {
+      const accessKey = await ownRelayDiscoveryStore.loadAccessKeyFor(entry.id);
+      if (accessKey === null || accessKey.length === 0) {
+        return { entry, status: 'keyRefused', hosts: [] };
+      }
+      const target: OwnRelayDiscoveryTarget = entry.pin.length > 0
+        ? { url: entry.url, pin: entry.pin }
+        : { url: entry.url };
+      const pinArg: string | undefined = entry.pin.length > 0 ? entry.pin : undefined;
+      const result = await collectOwnRelayHosts(
+        target,
+        accessKey,
+        pairedKeys,
+        (origin: string, key: string): Promise<HostsResponse | null> => fetchOwnRelayHosts(origin, key, pinArg),
+      );
+      if (result.kind === 'listed') {
+        return { entry, status: 'ready', hosts: result.hosts };
+      }
+      return { entry, status: result.kind, hosts: [] };
+    })
   );
   if (!current()) return;
 
-  if (result.kind === 'listed') {
-    const rows = mapOwnRelayHostsToComputers(result.hosts, known);
+  const entryStatuses: OwnRelayEntryDiscoveryStatus[] = [];
+  const mergedById = new Map<string, AccountHost>();
+  const mergedOrder: string[] = [];
+  let anyReady = false;
+  let anyKeyRefused = false;
+  let anyUnsupported = false;
+
+  for (let i = 0; i < answers.length; i++) {
+    const answer = answers[i];
+    const displayLabel = answer.entry.name.length > 0 ? answer.entry.name : answer.entry.label;
+    entryStatuses.push({
+      id: answer.entry.id,
+      url: answer.entry.url,
+      label: displayLabel,
+      status: answer.status,
+      count: answer.hosts.length,
+    });
+    if (answer.status === 'ready') {
+      anyReady = true;
+      for (let j = 0; j < answer.hosts.length; j++) {
+        const host = answer.hosts[j];
+        const existingHost = mergedById.get(host.relayId);
+        if (existingHost !== undefined) {
+          const origin = host.relays[0];
+          if (origin !== undefined && !existingHost.relays.includes(origin)) {
+            existingHost.relays.push(origin);
+            const nextEp: AccountHostRelay = host.relayEndpoints !== undefined && host.relayEndpoints.length > 0
+              ? host.relayEndpoints[0]
+              : { url: origin, own: true };
+            if (existingHost.relayEndpoints === undefined) {
+              existingHost.relayEndpoints = [{ url: existingHost.relays[0], own: true }];
+            }
+            existingHost.relayEndpoints.push(nextEp);
+          }
+          continue;
+        }
+        const clone: AccountHost = {
+          relayId: host.relayId,
+          publicKey: host.publicKey,
+          name: host.name,
+          platform: host.platform,
+          relays: host.relays.slice(),
+          relayEndpoints: host.relayEndpoints !== undefined ? host.relayEndpoints.slice() : undefined,
+          own: true,
+          ownRelayOrigin: host.ownRelayOrigin,
+        };
+        mergedById.set(host.relayId, clone);
+        mergedOrder.push(host.relayId);
+      }
+    } else if (answer.status === 'keyRefused') {
+      anyKeyRefused = true;
+    } else if (answer.status === 'unsupported') {
+      anyUnsupported = true;
+    }
+  }
+
+  if (anyReady) {
+    const mergedHosts: AccountHost[] = [];
+    for (let i = 0; i < mergedOrder.length; i++) {
+      const item = mergedById.get(mergedOrder[i]);
+      if (item !== undefined) {
+        mergedHosts.push(item);
+      }
+    }
+    const rows = mapOwnRelayHostsToComputers(mergedHosts, known);
     publishOwnRelay({
       status: 'ready',
-      relayLabel: summary.label,
+      relayLabel: primaryLabel,
       computers: rows,
+      entries: entryStatuses,
     });
     return;
   }
+
+  const overallStatus: OwnRelayComputersStatus = anyKeyRefused
+    ? 'keyRefused'
+    : (anyUnsupported ? 'unsupported' : 'unreachable');
   publishOwnRelay({
-    status: result.kind,
-    relayLabel: summary.label,
+    status: overallStatus,
+    relayLabel: primaryLabel,
     computers: [],
+    entries: entryStatuses,
   });
 }

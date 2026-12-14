@@ -7,9 +7,20 @@ import {
   AccountPairing,
   AccountPairingFailure,
   AccountPairingStep,
+  AddOwnRelayInput,
   AgentCapabilities,
+  AgentDefaultProviderChoice,
+  AgentProvidersConfig,
   ArtifactSummary,
   AutoCompactSettings,
+  BoundModelProvider,
+  boundProvidersFor,
+  classifyProviderSwitch,
+  defaultProviderViewFor,
+  HostModelProvider,
+  isOfficialDisabledFor,
+  resolveEffectiveSessionProvider,
+  SessionProviderView,
   appendLiveLoad,
   BotAvatarCrop,
   BotChangeDecision,
@@ -133,6 +144,7 @@ import {
   HostSummary,
   HostRelay,
   HostRelayRoutePreference,
+  hostOwnRelays,
   HostSignal,
   HostUpdateStatus,
   HostUpdateTrackerState,
@@ -149,11 +161,13 @@ import {
   moveHomeBotOrder,
   moveSequence,
   NoProject,
+  normalizeHostRelayRoute,
   OpenRequest,
   OpenRequestKind,
   orderedBySequence,
   OutlineEntry,
   OwnRelayCheck,
+  OwnRelayEndpoint,
   ownRelayDisplayName,
   ownRelayEndpoint,
   PairedHost,
@@ -177,7 +191,9 @@ import {
   ProjectIcon,
   ProjectMcpChoice,
   ProjectWorktreeSettings,
+  RelayGroup,
   RelayRegionSample,
+  RelayRoutingMode,
   removeFromSequence,
   removePrefixFromSequence,
   ReportExtra,
@@ -195,6 +211,7 @@ import {
   trackerFinishAction,
   trackerReconcileAfterReconnect,
   UpdateConfirmationAction,
+  UpdateOwnRelayInput,
   decodeBase64Url,
   encodeBase64Url,
   rawSessionIdOf,
@@ -241,6 +258,8 @@ import {
   MobileDeviceEnvironment,
   MobileDeviceInfo,
   MobileDeviceInput,
+  MobileDeviceListWatcher,
+  MobileDeviceListWatchTransport,
   MobileDeviceScreen,
   TerminalInfoFull,
   isRunActive,
@@ -329,6 +348,13 @@ import {
   parseVersionFilesResult,
 } from '@kettu/kit';
 import { accountSession, accountTransport } from './AccountState';
+import {
+  listAllAgentProviders,
+  listModelProviders,
+  ProvidersRpcCaller,
+  setAgentDefaultProvider as rpcSetAgentDefaultProvider,
+  setAgentOfficialDisabled as rpcSetAgentOfficialDisabled,
+} from './ProvidersProtocol';
 import {
   buildAddCatalogSkillParams,
   buildAddCommunitySkillParams,
@@ -542,14 +568,21 @@ import type { HeldMessage, SessionDraft } from './DraftStore';
 import type { OptimisticReceipt } from './OptimisticSend';
 import type { DeviceCache } from './DeviceCache';
 import {
-  APPEARANCE_KEY_HOME_BOT_ORDER, APPEARANCE_KEY_HOST_FILTER, APPEARANCE_KEY_LANGUAGE,
+  APPEARANCE_KEY_DEVICE_NAME, APPEARANCE_KEY_HOME_BOT_ORDER, APPEARANCE_KEY_HOST_FILTER, APPEARANCE_KEY_LANGUAGE,
   APPEARANCE_KEY_PLAN_LIMIT_DISPLAY, APPEARANCE_KEY_REDUCE_MOTION, APPEARANCE_KEY_RETURN_TO_SEND,
   APPEARANCE_KEY_RUNNING_SEND_MODE, APPEARANCE_KEY_STAR_RECORD, APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM,
-  APPEARANCE_KEY_TEXT_SIZE_INDEX, APPEARANCE_KEY_THEME, loadAppearancePrefs, loadHomeFolds,
+  APPEARANCE_KEY_TEXT_SIZE_INDEX, APPEARANCE_KEY_THEME, deleteAppearancePref, loadAppearancePrefs, loadHomeFolds,
   loadStoredBooleanPref, loadStoredOptionalBooleanPref, loadStoredStringListPref, loadStoredStringPref,
   writeAppearancePref,
   writeHomeFolds, writeStoredStringListPref,
 } from './AppearancePrefs';
+import {
+  loadPersistedDeviceName,
+  persistChosenDeviceName,
+  resolveDefaultDeviceName,
+  resolveEffectiveDeviceName,
+} from './DeviceNameModel';
+import type { DeviceNameStorage } from './DeviceNameModel';
 import { resolveRunningSendMode } from '@kettu/kit';
 import type { RunningSendMode } from '@kettu/kit';
 import { resolvePlanLimitDisplayMode } from './UsageLimitsModel';
@@ -798,6 +831,11 @@ export class AppStore {
   agentOptionsByHost: Record<string, AgentStartOptions[]> = {};
   hostAgentsByHost: Record<string, LiveAgent[]> = {};
   allAgentsByHost: Record<string, LiveAgentStatus[]> = {};
+  hostProvidersByHost: Record<string, HostModelProvider[]> = {};
+  agentProvidersByHost: Record<string, Record<string, AgentProvidersConfig>> = {};
+  providersRevision: number = 0;
+  private optimisticProviderBySession: Map<string, SessionProviderView | null> = new Map();
+  private providerSwitchTokens: Map<string, number> = new Map();
   hostProjectsByHost: Record<string, LiveProject[]> = {};
   routines: Routine[] = [];
   routinesLoadedByHost: Record<string, boolean> = {};
@@ -813,6 +851,7 @@ export class AppStore {
   private botAskPending: Set<string> = new Set();
   private legacyBotAvatarHosts: Map<string, string> = new Map();
   private botScreensByHost: Map<string, BotScreens> = new Map();
+  private deviceListWatchersByHost: Map<string, MobileDeviceListWatcher> = new Map();
   artifacts: ArtifactSummary[] = [];
   deletedArtifacts: ArtifactSummary[] = [];
   artifactLoading: string[] = [];
@@ -1243,6 +1282,7 @@ export class AppStore {
     this.planLimitDisplayMode = resolvePlanLimitDisplayMode(prefs.planLimitDisplayMode);
     this.returnToSend = prefs.returnToSend;
     this.runningSendMode = resolveRunningSendMode(prefs.runningSendMode);
+    this.chosenDeviceName = loadPersistedDeviceName(this.deviceNameStorage(), this.defaultDeviceName());
     this.loadStarRecord();
     setTextSizePinned(!prefs.textSizeFollowsSystem);
     const savedFolds = loadHomeFolds();
@@ -2756,15 +2796,32 @@ export class AppStore {
     if (host?.lastRelayOwn !== undefined && host.lastRelay === origin) {
       return host.lastRelayOwn;
     }
-    const own = host?.relay !== undefined ? ownRelayEndpoint(host.relay, RELAY_URL) : null;
-    if (own !== null && own.url === origin) {
-      return true;
+    if (host?.relay !== undefined) {
+      const owns = hostOwnRelays(host.relay, RELAY_URL);
+      for (let i = 0; i < owns.length; i++) {
+        if (owns[i].url === origin) {
+          return true;
+        }
+      }
+      const own = ownRelayEndpoint(host.relay, RELAY_URL);
+      if (own !== null && own.url === origin) {
+        return true;
+      }
     }
     const liveStatus = host !== undefined && typeof relayRegions.hostRelayStatus === 'function'
       ? relayRegions.hostRelayStatus(host.id)
       : null;
-    if (liveStatus !== null && liveStatus.ownOrigin !== null && liveStatus.ownOrigin === origin) {
-      return true;
+    if (liveStatus !== null) {
+      if (liveStatus.ownOrigin !== null && liveStatus.ownOrigin === origin) {
+        return true;
+      }
+      if (liveStatus.ownRelays !== undefined) {
+        for (let i = 0; i < liveStatus.ownRelays.length; i++) {
+          if (liveStatus.ownRelays[i].url === origin) {
+            return true;
+          }
+        }
+      }
     }
     return false;
   }
@@ -3197,6 +3254,7 @@ export class AppStore {
     options: Record<string, string | boolean> = {},
     summarize: boolean = false,
     refs: ContentRefItem[] = [],
+    provider?: SessionProviderView | null,
   ): Promise<boolean> {
     const trimmed = text.trim();
     const box = this.attachmentDrafts.get(sessionId);
@@ -3206,12 +3264,19 @@ export class AppStore {
     }
     const target = this.target(sessionId);
     if (target === undefined) return false;
+    const slash = sessionId.indexOf('/');
+    const hostId = this.findSession(sessionId)?.hostId ?? (slash > 0 ? sessionId.substring(0, slash) : '');
+    const resolvedProvider = hostId.length > 0
+      ? this.resolveProviderForStart(hostId, agentId, provider)
+      : provider;
     const taken = this.loadDraft(sessionId).text;
     const tiles = box?.take() ?? [];
     if (taken.trim() === trimmed) this.setDraft(sessionId, '');
     try {
       await target.client.call(
-        target.client.wire.switchSessionAgent(target.id, agentId, trimmed, options, summarize, attachments, refs),
+        target.client.wire.switchSessionAgent(
+          target.id, agentId, trimmed, options, summarize, attachments, refs, resolvedProvider,
+        ),
       );
       return true;
     } catch {
@@ -3434,6 +3499,61 @@ export class AppStore {
     const screens = this.botScreensByHost.get(hostId);
     if (screens !== undefined) {
       await screens.flush();
+    }
+  }
+
+  private deviceListWatcherFor(hostId: string): MobileDeviceListWatcher {
+    const existing = this.deviceListWatchersByHost.get(hostId);
+    if (existing !== undefined) return existing;
+    const transport: MobileDeviceListWatchTransport = {
+      watchList: async (): Promise<void> => {
+        const client = this.clients.get(hostId);
+        if (!client || !this.hostOnline(hostId)) throw new Error('Host is offline');
+        try {
+          await client.call(client.wire.watchMobileDeviceList());
+        } catch (error) {
+          if (this.isMethodUnavailable(error as Error)) return;
+          throw error instanceof Error ? error : new Error(String(error));
+        }
+      },
+      unwatchList: async (): Promise<void> => {
+        const client = this.clients.get(hostId);
+        if (!client || !this.hostOnline(hostId)) throw new Error('Host is offline');
+        try {
+          await client.call(client.wire.unwatchMobileDeviceList());
+        } catch (error) {
+          if (this.isMethodUnavailable(error as Error)) return;
+          throw error instanceof Error ? error : new Error(String(error));
+        }
+      },
+    };
+    const watcher = new MobileDeviceListWatcher(transport);
+    if (this.hostOnline(hostId)) {
+      watcher.reconnected();
+    }
+    this.deviceListWatchersByHost.set(hostId, watcher);
+    return watcher;
+  }
+
+  retainDeviceListWatch(hostId: string, token: string): void {
+    if (hostId.length === 0 || token.length === 0) return;
+    this.deviceListWatcherFor(hostId).retain(token);
+  }
+
+  releaseDeviceListWatch(hostId: string, token: string): void {
+    if (hostId.length === 0 || token.length === 0) return;
+    this.deviceListWatchersByHost.get(hostId)?.release(token);
+  }
+
+  isDeviceListWatchRetained(hostId: string, token: string): boolean {
+    if (hostId.length === 0 || token.length === 0) return false;
+    return this.deviceListWatchersByHost.get(hostId)?.isRetained(token) === true;
+  }
+
+  async flushDeviceListWatch(hostId: string): Promise<void> {
+    const watcher = this.deviceListWatchersByHost.get(hostId);
+    if (watcher !== undefined) {
+      await watcher.flush();
     }
   }
 
@@ -5876,6 +5996,200 @@ export class AppStore {
     else clear();
   }
 
+  private providersRpcFor(hostId: string): ProvidersRpcCaller {
+    return (method: string, params: Object | null): Promise<Object | null> =>
+      this.requestHost(hostId, method, params);
+  }
+
+  providersForHost(hostId: string): HostModelProvider[] {
+    return this.hostProvidersByHost[hostId] ?? [];
+  }
+
+  providerForHost(hostId: string, providerId: string): HostModelProvider | undefined {
+    const list = this.providersForHost(hostId);
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].id === providerId) return list[i];
+    }
+    return undefined;
+  }
+
+  agentProviderConfig(hostId: string, agentId: string): AgentProvidersConfig {
+    const map = this.agentProvidersByHost[hostId];
+    if (map !== undefined && map[agentId] !== undefined) {
+      return map[agentId];
+    }
+    return { bindings: [] };
+  }
+
+  boundProviders(hostId: string, agentId: string): BoundModelProvider[] {
+    return boundProvidersFor(agentId, this.agentProviderConfig(hostId, agentId), this.providersForHost(hostId));
+  }
+
+  isOfficialDisabled(hostId: string, agentId: string): boolean {
+    return isOfficialDisabledFor(agentId, this.agentProviderConfig(hostId, agentId));
+  }
+
+  defaultProviderView(hostId: string, agentId: string): SessionProviderView | null {
+    return defaultProviderViewFor(agentId, this.agentProviderConfig(hostId, agentId), this.providersForHost(hostId));
+  }
+
+  baseSessionProvider(sessionId: string): SessionProviderView | null {
+    const thread = this.getThread(sessionId);
+    if (thread.provider !== undefined) return thread.provider;
+    const summary = this.findSession(sessionId);
+    return summary?.provider ?? null;
+  }
+
+  effectiveSessionProvider(sessionId: string): SessionProviderView | null {
+    const hasOpt = this.optimisticProviderBySession.has(sessionId);
+    const opt = hasOpt ? (this.optimisticProviderBySession.get(sessionId) ?? null) : null;
+    const thread = this.getThread(sessionId);
+    const summary = this.findSession(sessionId);
+    const pending = thread.pendingProvider !== undefined ? thread.pendingProvider : summary?.pendingProvider;
+    const base = thread.provider !== undefined ? thread.provider : summary?.provider;
+    return resolveEffectiveSessionProvider(hasOpt, opt, pending, base);
+  }
+
+  async refreshHostProviders(hostId: string): Promise<void> {
+    if (!this.hostOnline(hostId)) return;
+    try {
+      const list = await listModelProviders(this.providersRpcFor(hostId));
+      this.hostProvidersByHost = recordSet(this.hostProvidersByHost, hostId, list);
+      this.providersRevision++;
+    } catch {
+      // Optional on older hosts.
+    }
+  }
+
+  async refreshAgentProviders(hostId: string): Promise<void> {
+    if (!this.hostOnline(hostId)) return;
+    try {
+      const map = await listAllAgentProviders(this.providersRpcFor(hostId));
+      this.agentProvidersByHost = recordSet(this.agentProvidersByHost, hostId, map);
+      this.providersRevision++;
+    } catch {
+      // Optional on older hosts.
+    }
+  }
+
+  async refreshHostModelProviders(hostId: string): Promise<void> {
+    if (!this.hostOnline(hostId)) return;
+    await Promise.all([
+      this.refreshHostProviders(hostId),
+      this.refreshAgentProviders(hostId),
+    ]);
+  }
+
+  async setAgentDefaultProvider(
+    hostId: string,
+    agentId: string,
+    choice: AgentDefaultProviderChoice | null,
+  ): Promise<AgentProvidersConfig | null> {
+    if (!this.hostOnline(hostId)) return null;
+    try {
+      const updated = await rpcSetAgentDefaultProvider(this.providersRpcFor(hostId), agentId, choice);
+      const current = this.agentProvidersByHost[hostId] ?? {};
+      this.agentProvidersByHost = recordSet(
+        this.agentProvidersByHost,
+        hostId,
+        recordSet(current, agentId, updated),
+      );
+      this.providersRevision++;
+      return updated;
+    } catch {
+      return null;
+    }
+  }
+
+  async setAgentOfficialDisabled(
+    hostId: string,
+    agentId: string,
+    disabled: boolean,
+  ): Promise<AgentProvidersConfig | null> {
+    if (!this.hostOnline(hostId)) return null;
+    try {
+      const updated = await rpcSetAgentOfficialDisabled(this.providersRpcFor(hostId), agentId, disabled);
+      const current = this.agentProvidersByHost[hostId] ?? {};
+      this.agentProvidersByHost = recordSet(
+        this.agentProvidersByHost,
+        hostId,
+        recordSet(current, agentId, updated),
+      );
+      this.providersRevision++;
+      return updated;
+    } catch {
+      return null;
+    }
+  }
+
+  private resolveProviderForStart(
+    hostId: string,
+    agentId: string,
+    provider?: SessionProviderView | null,
+  ): SessionProviderView | null | undefined {
+    if (this.isOfficialDisabled(hostId, agentId)) {
+      if (provider !== undefined && provider !== null) return provider;
+      const fallback = this.defaultProviderView(hostId, agentId);
+      return fallback !== null ? fallback : undefined;
+    }
+    return provider;
+  }
+
+  async setSessionProvider(
+    id: string,
+    provider: SessionProviderView | null,
+    officialModelId?: string,
+  ): Promise<boolean> {
+    const target = this.target(id);
+    if (target === undefined || !this.isLive(id)) return false;
+    const summary = this.findSession(id);
+    const thread = this.getThread(id);
+    const slash = id.indexOf('/');
+    const hostId = summary?.hostId ?? (slash > 0 ? id.substring(0, slash) : '');
+    const agentId = summary?.agentId ?? thread.agentId ?? '';
+    if (provider === null && hostId.length > 0 && agentId.length > 0 && this.isOfficialDisabled(hostId, agentId)) {
+      return false;
+    }
+    const base = this.baseSessionProvider(id);
+    let hasTurns = thread.older !== undefined;
+    if (!hasTurns) {
+      for (let i = 0; i < thread.entries.length; i++) {
+        if (thread.entries[i].kind === 'user') {
+          hasTurns = true;
+          break;
+        }
+      }
+    }
+    const switchMode = classifyProviderSwitch(agentId, hasTurns, base, provider);
+    const sameProtocol = switchMode === 'same-protocol';
+    const nextToken = (this.providerSwitchTokens.get(id) ?? 0) + 1;
+    this.providerSwitchTokens.set(id, nextToken);
+    this.optimisticProviderBySession.set(id, provider);
+    this.providersRevision++;
+    try {
+      await target.client.call(target.client.wire.setSessionProvider(target.id, provider, sameProtocol));
+      if (provider === null && officialModelId !== undefined && officialModelId.length > 0) {
+        const modelOpt = (thread.config ?? []).find((opt: SessionConfig): boolean => opt.category === 'model');
+        if (modelOpt !== undefined) {
+          await this.setConfig(id, modelOpt.id, officialModelId);
+        }
+      }
+      setTimeout((): void => {
+        if (this.providerSwitchTokens.get(id) !== nextToken) return;
+        this.optimisticProviderBySession.delete(id);
+        this.providersRevision++;
+      }, 450);
+      return true;
+    } catch {
+      if (this.providerSwitchTokens.get(id) === nextToken) {
+        this.optimisticProviderBySession.delete(id);
+        this.providersRevision++;
+      }
+      this.issue(id, 'action');
+      return false;
+    }
+  }
+
   async sessionAction(id: string, action: 'cancel' | 'resumeQueue' | 'retry'): Promise<void> {
     if (!this.isLive(id)) return;
     const target = this.target(id);
@@ -6016,6 +6330,9 @@ export class AppStore {
     this.gitPanelWatches.clear();
     for (const link of this.connections.values()) { link.disconnect(); }
     this.connections.clear();
+    this.deviceListWatchersByHost.forEach((watcher: MobileDeviceListWatcher): void => {
+      watcher.disconnected();
+    });
     this.preferSent.clear();
     this.legacyBotAvatarHosts.clear();
     this.listRequests.clear();
@@ -6259,8 +6576,17 @@ export class AppStore {
     if (update.memoryChanged === true) {
       this.hostMemoryRevision++;
     }
+    if (update.providersChanged === true) {
+      void this.refreshHostProviders(hostId);
+    }
+    if (update.agentProvidersChanged !== undefined) {
+      void this.refreshAgentProviders(hostId);
+    }
     if (update.hostEvent !== undefined) {
       const ev = update.hostEvent;
+      if (ev.type === 'devices.restarted') {
+        this.deviceListWatchersByHost.get(hostId)?.onDevicesRestarted();
+      }
       if (ev.type === 'terminal') {
         const parsedTerm = parseTerminalWireEvent(ev.type, ev.raw);
         if (parsedTerm !== null && parsedTerm.kind === 'terminal.allowed' && parsedTerm.allowed !== undefined) {
@@ -6640,13 +6966,14 @@ export class AppStore {
   }
 
   async createSubSession(parentFullId: string, agentId: string, options: Record<string, string | boolean>,
-    promptText: string, attachments: AttachmentRecord[]): Promise<string> {
+    promptText: string, attachments: AttachmentRecord[], provider?: SessionProviderView | null): Promise<string> {
     const parent = this.findSession(parentFullId);
     if (!parent) throw new Error('Parent session unavailable');
     if (!promptText.trim() && attachments.length === 0) throw new Error('Missing first message');
     const client = this.clientFor(parent.hostId);
+    const resolvedProvider = this.resolveProviderForStart(parent.hostId, agentId, provider);
     const response = await client.call(client.wire.createSession(agentId, parent.projectPath || null, options,
-      promptText.trim(), undefined, attachments, rawSessionIdOf(parent.id, parent.hostId)));
+      promptText.trim(), undefined, attachments, rawSessionIdOf(parent.id, parent.hostId), undefined, resolvedProvider));
     if (!response.summary) throw new Error('Missing session');
     return parent.hostId + '/' + response.summary.id;
   }
@@ -6910,11 +7237,13 @@ export class AppStore {
   // Opens the prepared session New session's menus read their options from. Hosts before
   // sessions.prepare answer unknown_method: no config, and the session starts without one.
   async prepareSession(hostId: string, agentId: string, path: string | null,
-    options: Record<string, string | boolean> = {}): Promise<PreparedSessionInfo | null> {
+    options: Record<string, string | boolean> = {},
+    provider?: SessionProviderView | null): Promise<PreparedSessionInfo | null> {
     const client = this.clients.get(hostId);
     if (!client) { throw new Error('Host is offline'); }
+    const resolvedProvider = this.resolveProviderForStart(hostId, agentId, provider);
     try {
-      const response = await client.call(client.wire.prepareSession(agentId, path, options));
+      const response = await client.call(client.wire.prepareSession(agentId, path, options, resolvedProvider));
       if (response.preparedSessionId === undefined) { return null; }
       return { id: response.preparedSessionId, config: response.preparedConfig ?? [] };
     } catch (error) {
@@ -6939,16 +7268,17 @@ export class AppStore {
 
   async createSession(hostId: string, agentId: string, path: string | null,
     options: Record<string, string | boolean> = {}, promptText?: string, preparedId?: string,
-    worktree?: NewWorktree): Promise<string> {
+    worktree?: NewWorktree, provider?: SessionProviderView | null): Promise<string> {
     const client = this.clients.get(hostId);
     if (!client) { throw new Error('Host is offline'); }
     const box = this.attachmentBox(NEW_SESSION_DRAFT, hostId);
     if (!box.ready) throw new Error('Attachments are not ready');
     const attachments = box.records();
     const taken = box.take();
+    const resolvedProvider = this.resolveProviderForStart(hostId, agentId, provider);
     try {
       const response = await client.call(client.wire.createSession(agentId, path, options, promptText, preparedId,
-        attachments, undefined, worktree));
+        attachments, undefined, worktree, resolvedProvider));
       if (!response.summary) throw new Error('Missing session');
       const current = this.loadDraft(NEW_SESSION_DRAFT);
       if (current.text.trim() === (promptText ?? '')) this.setDraft(NEW_SESSION_DRAFT, '');
@@ -7245,6 +7575,7 @@ export class AppStore {
     existing?.disconnect();
     this.clients.get(host.id)?.close();
     this.clients.delete(host.id);
+    this.deviceListWatchersByHost.get(host.id)?.disconnected();
     this.savedHosts.set(host.id, host);
     this.showHost(host, 'connecting');
     await this.reconnect(host.id);
@@ -7299,6 +7630,21 @@ export class AppStore {
       void this.refreshOwnRelayDevices();
     }
     return result;
+  }
+
+  /** Adds (or updates by URL) one self-hosted relay discovery link with its own isolated AssetStore key. */
+  async addOwnRelayDiscoveryLink(rawLink: string, name: string = ''): Promise<SaveOwnRelayDiscoveryResult> {
+    const result = await ownRelayDiscoveryStore.addLink(rawLink, name);
+    if (result.ok) {
+      void this.refreshOwnRelayDevices();
+    }
+    return result;
+  }
+
+  /** Removes one self-hosted relay discovery link and its isolated AssetStore key. */
+  async removeOwnRelayDiscoveryLink(id: string): Promise<void> {
+    await ownRelayDiscoveryStore.removeLink(id);
+    await this.refreshOwnRelayDevices();
   }
 
   /** 清除自建中继发现配置与 AssetStore 中的访问密钥，并重置发现状态。 */
@@ -7366,13 +7712,35 @@ export class AppStore {
     }
   }
 
+  private deviceNameStorage(): DeviceNameStorage {
+    return {
+      read: (): string => loadStoredStringPref(APPEARANCE_KEY_DEVICE_NAME, ''),
+      write: (value: string): void => {
+        writeAppearancePref(APPEARANCE_KEY_DEVICE_NAME, value);
+      },
+      remove: (): void => {
+        deleteAppearancePref(APPEARANCE_KEY_DEVICE_NAME);
+      },
+    };
+  }
+
+  /** Returns the factory device name used when no custom device name is stored. */
+  defaultDeviceName(): string {
+    return resolveDefaultDeviceName(deviceInfo.marketName, deviceInfo.productModel);
+  }
+
+  /** Persists a custom device name, or clears the preference key when empty or equal to default. */
+  setChosenDeviceName(raw: string | null): void {
+    this.chosenDeviceName = persistChosenDeviceName(
+      this.deviceNameStorage(),
+      raw,
+      this.defaultDeviceName(),
+    );
+  }
+
   /** Returns the device name presented to paired computers. */
   effectiveDeviceName(): string {
-    const chosen = this.chosenDeviceName?.trim() ?? '';
-    if (chosen.length > 0) {
-      return chosen;
-    }
-    return deviceInfo.marketName || deviceInfo.productModel || 'HarmonyOS';
+    return resolveEffectiveDeviceName(this.chosenDeviceName, this.defaultDeviceName());
   }
 
   /** Returns this device's paired ID on `hostId`, if connected. */
@@ -7380,13 +7748,40 @@ export class AppStore {
     return this.hostDeviceIds.get(hostId) ?? '';
   }
 
-  /** Returns whether `hostId` supports official relay, own relay, or both. */
+  /** Returns whether `hostId` supports official/community/own relays and its multi-relay metadata. */
   hostRelayCapabilities(hostId: string): HostRelayCapabilities {
     const relay = this.savedHosts.get(hostId)?.relay;
     const live = typeof relayRegions.hostRelayStatus === 'function'
       ? relayRegions.hostRelayStatus(hostId)
       : null;
     return deriveHostRelayCapabilities(relay, live);
+  }
+
+  /** Returns saved `HostRelay` metadata for a paired host (for Host Detail chain & RD path). */
+  savedHostRelay(hostId: string): HostRelay | undefined {
+    return this.savedHosts.get(hostId)?.relay;
+  }
+
+  /** Returns whether `hostId` advertises multi-relay combination management (`HostInfo.multiRelay`). */
+  hostMultiRelaySupported(hostId: string): boolean {
+    if (this.hostDetailsByHost[hostId]?.multiRelay === true) {
+      return true;
+    }
+    if (this.remoteAccessStatusByHost[hostId]?.multiRelay === true) {
+      return true;
+    }
+    if (this.remoteAccessSettingsByHost[hostId]?.multiRelay === true) {
+      return true;
+    }
+    return false;
+  }
+
+  /** Returns the signed-in account's authorized relay pool groups (`['official', 'community']` or `['community']`). */
+  accountRelayGroups(): RelayGroup[] {
+    if (accountSession.state.status !== 'signedIn') {
+      return [];
+    }
+    return accountSession.relayGroups;
   }
 
   remoteStatusForHost(hostId: string): RemoteAccessStatusData | undefined {
@@ -7492,13 +7887,14 @@ export class AppStore {
     await this.loadHostRemoteAccess(hostId).catch((): void => {});
   }
 
-  /** Sets a host's per-host relay route preference (`auto` | `own` | `official`), persisting and rerouting. */
+  /** Sets a host's per-host relay route override (`follow` | `auto` | `prefer:*` | legacy), persisting and rerouting. */
   setHostRelayPreference(hostId: string, preference: HostRelayRoutePreference): void {
     const host = this.savedHosts.get(hostId);
     if (host === undefined) {
       return;
     }
-    const stored: HostRelayRoutePreference | undefined = preference === 'auto' ? undefined : preference;
+    const normalized = normalizeHostRelayRoute(preference) ?? 'follow';
+    const stored: HostRelayRoutePreference | undefined = normalized === 'follow' ? undefined : normalized;
     if (host.relayPreference === stored) {
       return;
     }
@@ -7527,7 +7923,7 @@ export class AppStore {
       updated.relayPreference = stored;
     }
     this.savedHosts.set(hostId, updated);
-    relayRegions.setHostRoutePreference(hostId, preference);
+    relayRegions.setHostRoutePreference(hostId, normalized);
     void LiveHost.updatePairedHost(updated).catch((): void => {});
     const current = this.hosts.find((row: HostSummary): boolean => row.id === hostId);
     if (current !== undefined) {
@@ -7535,7 +7931,7 @@ export class AppStore {
     }
     const link = this.connections.get(hostId);
     if (link !== undefined) {
-      link.setRelayPreference(preference);
+      link.setRelayPreference(normalized);
     }
   }
 
@@ -7586,7 +7982,7 @@ export class AppStore {
       pushSupported: link?.pushSupported === true,
       loadSupported: link?.loadSupported === true,
       cloudEnabled: this.cloudEnabledByHost[host.id] ?? previous?.cloudEnabled ?? true,
-      relayPreference: host.relayPreference ?? 'auto',
+      relayPreference: host.relayPreference ?? 'follow',
     };
     if (connection === 'relay' && host.lastRelay !== undefined) {
       summary.relayOrigin = host.lastRelay;
@@ -7641,16 +8037,42 @@ export class AppStore {
         this.usageLimitsFeed?.receive(id, value);
         if (value['type'] === 'relay.own') {
           const savedHost = this.savedHosts.get(id);
-          const parsedOwn = parseRelayOwnMessage(value);
+          const parsedOwn = parseRelayOwnMessage(value, RELAY_URL);
           if (savedHost !== undefined && savedHost.relay !== undefined && parsedOwn !== null) {
             const nextRelay: HostRelay = { id: savedHost.relay.id, urls: savedHost.relay.urls.slice() };
             if (savedHost.relay.pin !== undefined) {
               nextRelay.pin = savedHost.relay.pin;
             }
-            if (parsedOwn.own !== null) {
+            if (parsedOwn.owns !== undefined) {
+              const nextOwns: OwnRelayEndpoint[] = [];
+              for (let i = 0; i < parsedOwn.owns.length; i++) {
+                const item = parsedOwn.owns[i];
+                const ep: OwnRelayEndpoint = { url: item.url };
+                if (item.pin !== null) ep.pin = item.pin;
+                if (item.id !== undefined) ep.id = item.id;
+                if (item.name !== undefined && item.name !== null) ep.name = item.name;
+                nextOwns.push(ep);
+              }
+              if (nextOwns.length > 0) {
+                nextRelay.own = nextOwns[0];
+                nextRelay.owns = nextOwns;
+              } else {
+                nextRelay.owns = [];
+              }
+            } else if (parsedOwn.own !== null) {
               nextRelay.own = parsedOwn.own.pin !== null
                 ? { url: parsedOwn.own.url, pin: parsedOwn.own.pin }
                 : { url: parsedOwn.own.url };
+            }
+            if (parsedOwn.groups !== undefined) {
+              nextRelay.groups = parsedOwn.groups.slice();
+            } else if (savedHost.relay.groups !== undefined) {
+              nextRelay.groups = savedHost.relay.groups.slice();
+            }
+            if (parsedOwn.policy !== undefined) {
+              nextRelay.policy = { mode: parsedOwn.policy.mode, order: parsedOwn.policy.order.slice() };
+            } else if (savedHost.relay.policy !== undefined) {
+              nextRelay.policy = { mode: savedHost.relay.policy.mode, order: savedHost.relay.policy.order.slice() };
             }
             const updatedHost: PairedHost = {
               id: savedHost.id,
@@ -7718,6 +8140,7 @@ export class AppStore {
         this.sessionDevicesByHost = recordDropKey(this.sessionDevicesByHost, id);
         this.hostDeviceIds.delete(id);
         this.botScreensByHost.get(id)?.disconnected();
+        this.deviceListWatchersByHost.get(id)?.disconnected();
         this.clearHostPairingRequests(id);
         this.markHostUpdateDisconnected(id);
         this.stopHostLoadTimerOnly(id);
@@ -7728,6 +8151,7 @@ export class AppStore {
       onState: (signal: HostSignal, reason?: string): void => {
         if (this.connections.get(id) !== link || signal === 'connected') return;
         this.botScreensByHost.get(id)?.disconnected();
+        this.deviceListWatchersByHost.get(id)?.disconnected();
         this.clearHostPairingRequests(id);
         if (this.usageFeed !== null) this.clients.get(id)?.cancelCalls('usage.');
         const host = this.savedHosts.get(id);
@@ -7806,6 +8230,7 @@ export class AppStore {
       if (this.libraryVisible) void this.readSharing(host.id);
     }
     void this.refreshHostAgents(host.id);
+    void this.refreshHostModelProviders(host.id);
     void this.refreshHostProjects(host.id);
     if (this.connections.get(host.id)?.pushSupported === true) {
       void this.refreshHostNotifications(host.id);
@@ -7838,6 +8263,11 @@ export class AppStore {
       if (resumed) botScreens.resumed();
       else botScreens.reconnected();
       this.clearUnreadForVisibleBots(host.id);
+    }
+    const deviceListWatcher = this.deviceListWatchersByHost.get(host.id);
+    if (deviceListWatcher !== undefined) {
+      if (resumed) deviceListWatcher.resumed();
+      else deviceListWatcher.reconnected();
     }
     void this.refreshPendingDiscovery(host.id);
     void this.refreshHostSettings(host.id);
@@ -8024,6 +8454,7 @@ export class AppStore {
       existing?.disconnect();
       this.clients.get(host.id)?.close();
       this.clients.delete(host.id);
+      this.deviceListWatchersByHost.get(host.id)?.disconnected();
       link.disconnect();
       this.savedHosts.set(host.id, host);
       this.showHost(host, 'connecting');
@@ -8168,6 +8599,7 @@ export class AppStore {
     this.sshLeasesInFlight.delete(hostId);
     this.botMemoryProposalsByKey = recordDropPrefix(this.botMemoryProposalsByKey, hostId + '/');
     this.botScreensByHost.delete(hostId);
+    this.deviceListWatchersByHost.delete(hostId);
     this.hostDetailsByHost = recordDropKey(this.hostDetailsByHost, hostId);
     this.hostSettingsByHost = recordDropKey(this.hostSettingsByHost, hostId);
     this.hostDiagnosticsByHost = recordDropKey(this.hostDiagnosticsByHost, hostId);
@@ -8332,6 +8764,7 @@ export class AppStore {
       this.clients.delete(id);
       this.savedHosts.delete(id);
       this.demoResponders.delete(id);
+      this.deviceListWatchersByHost.delete(id);
     }
     this.demoHosts.clear();
     this.hosts = [];
@@ -8953,6 +9386,44 @@ export class AppStore {
     await client.call(client.wire.remoteUseOwnRelay(url, accessKey, pin, insecure));
     await this.refreshHostRemoteOverview(hostId).catch((): void => {});
     await client.call(client.wire.getHostSettings()).catch((): void => {});
+  }
+
+  async addHostOwnRelay(hostId: string, input: AddOwnRelayInput): Promise<OwnRelayCheck> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.remoteAddOwnRelay(input));
+    const check = res.ownRelayCheck ?? { ok: false, problem: 'unreachable', error: 'unreachable' };
+    if (check.ok) {
+      await this.loadHostRemoteAccess(hostId).catch((): void => {});
+    }
+    return check;
+  }
+
+  async updateHostOwnRelay(hostId: string, input: UpdateOwnRelayInput): Promise<OwnRelayCheck> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.remoteUpdateOwnRelay(input));
+    const check = res.ownRelayCheck ?? { ok: false, problem: 'unreachable', error: 'unreachable' };
+    if (check.ok) {
+      await this.loadHostRemoteAccess(hostId).catch((): void => {});
+    }
+    return check;
+  }
+
+  async removeHostOwnRelay(hostId: string, id: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.remoteRemoveOwnRelay(id));
+    await this.loadHostRemoteAccess(hostId).catch((): void => {});
+  }
+
+  async reorderHostRelays(hostId: string, order: string[]): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.remoteReorderRelays(order));
+    await this.loadHostRemoteAccess(hostId).catch((): void => {});
+  }
+
+  async setHostRelayMode(hostId: string, mode: RelayRoutingMode): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.remoteSetRelayMode(mode));
+    await this.loadHostRemoteAccess(hostId).catch((): void => {});
   }
 
   async measureHostRelays(hostId: string): Promise<RelayRegionSample[]> {

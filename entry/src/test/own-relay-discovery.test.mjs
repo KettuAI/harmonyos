@@ -107,7 +107,7 @@ function createStoreHarness() {
   const factory = new Function(
     ...Object.keys(bindings),
     stripTypeScriptTypes(source) +
-      '\nreturn { OWN_RELAY_DISCOVERY_SUMMARY_KEY, OwnRelayDiscoveryStore, ownRelayDiscoveryStore, initializeOwnRelayDiscovery, emptyOwnRelayDiscoverySummary };',
+      '\nreturn { OWN_RELAY_DISCOVERY_SUMMARY_KEY, OWN_RELAY_DISCOVERY_LIST_KEY, OwnRelayDiscoveryStore, ownRelayDiscoveryStore, initializeOwnRelayDiscovery, emptyOwnRelayDiscoverySummary };',
   );
   const mod = factory(...Object.values(bindings));
   return {
@@ -224,9 +224,31 @@ function createComputersHarness(options = {}) {
 
   let currentSummary = options.summary;
   let currentAccessKey = options.accessKey;
+  let currentEntries = options.entries ?? null;
+  let currentKeysById = options.keysById ?? null;
   const ownRelayDiscoveryStore = {
     getSummary: () => currentSummary,
     loadAccessKey: async () => currentAccessKey,
+    listEntries: () => {
+      if (currentEntries !== null) return currentEntries;
+      if (currentSummary && currentSummary.configured) {
+        return [{
+          id: 'default',
+          url: currentSummary.url,
+          label: currentSummary.label,
+          name: '',
+          pin: currentSummary.pin,
+          pinned: currentSummary.pinned,
+          keyTail: currentSummary.keyTail,
+          addedAt: 0,
+        }];
+      }
+      return [];
+    },
+    loadAccessKeyFor: async (id) => {
+      if (currentKeysById !== null) return currentKeysById[id] ?? null;
+      return currentAccessKey;
+    },
   };
 
   const source = readFileSync(new URL('../main/ets/state/AccountComputers.ets', import.meta.url), 'utf8')
@@ -365,4 +387,95 @@ test('入口初始化、UI 解耦 signedIn 门控与 RemoteAccessPage 只读 dis
   assert.match(remotePage, /raDiscoverableLabel/);
   // RemoteAccessPage 中 discoverable 严格只读，不可通过 patch 远程修改
   assert.doesNotMatch(remotePage, /discoverable\s*:\s*(true|false|on)/);
+});
+
+test('OwnRelayDiscoveryStore multi-link isolation, legacy migration, and deduplicated multi-relay discovery', async () => {
+  const keyA = `krk_${kit.encodeBase64Url(new Uint8Array(32).fill(21))}`;
+  const keyB = `krk_${kit.encodeBase64Url(new Uint8Array(32).fill(22))}`;
+
+  // 1) Legacy single-link storage migrates seamlessly on initialize() and supports adding a second link
+  const h = createStoreHarness();
+  h.prefsData.set('url', 'https://relay-a.example.test');
+  h.prefsData.set('pin', '');
+  h.prefsData.set('keyTail', kit.ownRelayKeyTail(keyA));
+  h.assetRecords.set('kettu.own-relay-discovery.key', kit.utf8Encode(keyA));
+
+  const store = new h.mod.OwnRelayDiscoveryStore();
+  store.initialize({});
+  assert.equal(store.listEntries().length, 1);
+  assert.equal(store.listEntries()[0].id, 'default');
+  assert.equal(await store.loadAccessKeyFor('default'), keyA);
+
+  const addedB = await store.addLink(`https://198.51.100.30:7443#key=${keyB}&pin=${VALID_PIN}`, 'Office');
+  assert.equal(addedB.ok, true);
+  assert.equal(store.listEntries().length, 2);
+  const entryB = store.listEntries()[1];
+  assert.equal(entryB.name, 'Office');
+  assert.equal(entryB.pinned, true);
+  assert.equal(await store.loadAccessKeyFor('default'), keyA);
+  assert.equal(await store.loadAccessKeyFor(entryB.id), keyB);
+
+  // Zero plaintext secret leakage into Preferences or AppStorage
+  const prefsDump = JSON.stringify(Array.from(h.prefsData.entries()));
+  const appStorageDump = JSON.stringify(Array.from(h.appStorageMap.entries()));
+  assert.equal(prefsDump.includes(keyA), false);
+  assert.equal(prefsDump.includes(keyB), false);
+  assert.equal(appStorageDump.includes(keyA), false);
+  assert.equal(appStorageDump.includes(keyB), false);
+
+  // Removing entry B deletes only B's AssetStore record and keeps A intact
+  await store.removeLink(entryB.id);
+  assert.equal(store.listEntries().length, 1);
+  assert.equal(await store.loadAccessKeyFor(entryB.id), null);
+  assert.equal(await store.loadAccessKeyFor('default'), keyA);
+
+  // 2) refreshOwnRelayComputers queries multiple relays with isolated keys and deduplicates by relayId
+  const sharedHostId = 'eh7ddx5bksrgcytl7bkai36se4';
+  const uniqueHostId = 'fh7ddx5bksrgcytl7bkai36se5';
+  const pubKeyShared = kit.encodeBase64Url(new Uint8Array(32).fill(41));
+  const pubKeyUnique = kit.encodeBase64Url(new Uint8Array(32).fill(42));
+  const multi = createComputersHarness({
+    summary: { configured: true, url: 'https://relay-a.example.test', label: 'Home', pin: '', pinned: false, keyTail: 'aaaa', count: 2 },
+    entries: [
+      { id: 'default', url: 'https://relay-a.example.test', label: 'relay-a.example.test', name: 'Home', pin: '', pinned: false, keyTail: 'aaaa', addedAt: 1 },
+      { id: 'office', url: 'https://198.51.100.30:7443', label: '198.51.100.30:7443', name: 'Office', pin: VALID_PIN, pinned: true, keyTail: 'bbbb', addedAt: 2 },
+    ],
+    keysById: { default: keyA, office: keyB },
+    onHttp: async (url, opts) => {
+      assert.equal(url, 'https://relay-a.example.test/v1/hosts');
+      assert.equal(opts.header.Authorization, `Bearer ${keyA}`);
+      return {
+        status: 200,
+        body: JSON.stringify({
+          hosts: [{ id: sharedHostId, key: pubKeyShared, name: 'Mac Studio', platform: 'darwin' }],
+        }),
+      };
+    },
+    onPinned: async (origin, _path, pin, headers) => {
+      assert.equal(origin, 'https://198.51.100.30:7443');
+      assert.equal(pin, VALID_PIN);
+      assert.equal(headers.Authorization, `Bearer ${keyB}`);
+      return {
+        status: 200,
+        body: JSON.stringify({
+          hosts: [
+            { id: sharedHostId, key: pubKeyShared, name: 'Mac Studio', platform: 'darwin' },
+            { id: uniqueHostId, key: pubKeyUnique, name: 'Linux Dev', platform: 'linux' },
+          ],
+        }),
+        headers: {},
+      };
+    },
+  });
+  await multi.mod.refreshOwnRelayComputers([]);
+  assert.equal(multi.getAccountTouched(), 0);
+  const state = multi.appStorageMap.get(multi.mod.OWN_RELAY_COMPUTERS_KEY);
+  assert.equal(state.status, 'ready');
+  assert.equal(state.computers.length, 2);
+  const merged = state.computers.find((c) => c.name === 'Mac Studio');
+  assert.ok(merged);
+  assert.deepEqual(merged.state.host.relays, ['https://relay-a.example.test', 'https://198.51.100.30:7443']);
+  assert.equal(state.entries.length, 2);
+  assert.equal(state.entries[0].count, 1);
+  assert.equal(state.entries[1].count, 2);
 });

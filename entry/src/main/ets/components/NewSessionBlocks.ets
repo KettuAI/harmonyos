@@ -12,13 +12,19 @@
 // - NewSessionAgentSheet (Usable w/ Default & Sign in, Update available, Turned off, Not installed w/ Install, Manage agents...)
 
 import {
+  boundProvidersFor,
   branchNameProblem,
+  isOfficialDisabledFor,
   shortGitOid,
+  shouldBlockNewSessionSignIn,
 } from '@kettu/kit';
 import type {
+  AgentProvidersConfig,
   ArtifactSummary,
+  BoundModelProvider,
   BranchInfo,
   BranchList,
+  HostModelProvider,
   HostSummary,
   RemoteBranchInfo,
   RichAgentStatus,
@@ -64,6 +70,7 @@ export interface AgentDisplayRow {
   subtitle: string;
   isDefault: boolean;
   needsSignIn: boolean;
+  noModelSources?: boolean;
   updateAvailable: boolean;
   latestVersion: string;
   enabled: boolean;
@@ -78,6 +85,8 @@ export function buildAgentDisplayRows(
   allStatuses: LiveAgentStatus[],
   defaultAgentId: string,
   lang: AppLanguage,
+  hostProviders: HostModelProvider[] = [],
+  agentProvidersByAgent: Record<string, AgentProvidersConfig> = {},
 ): AgentDisplayRow[] {
   const hs = homeNewSessionStrings(lang);
   const byId = new Map<string, AgentDisplayRow>();
@@ -146,7 +155,25 @@ export function buildAgentDisplayRows(
     });
   }
 
-  return Array.from(byId.values());
+  const rows = Array.from(byId.values());
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const cfg = agentProvidersByAgent[row.id];
+    const officialDisabled = isOfficialDisabledFor(row.id, cfg);
+    const bound: BoundModelProvider[] = boundProvidersFor(row.id, cfg, hostProviders);
+    const hasUsable = bound.length > 0;
+    row.needsSignIn = shouldBlockNewSessionSignIn(row.needsSignIn, officialDisabled, hasUsable);
+    if (officialDisabled) {
+      if (hasUsable) {
+        row.subtitle = bound.map((b: BoundModelProvider): string => b.provider.name).join(' · ');
+        row.noModelSources = false;
+      } else {
+        row.subtitle = hs.noModelSourcesBadge;
+        row.noModelSources = true;
+      }
+    }
+  }
+  return rows;
 }
 
 // MARK: - Block 0: Compact Inline Hero
@@ -1497,7 +1524,7 @@ export struct NewSessionAgentBlock {
             ? row.subtitle
             : (row.isDefault ? homeNewSessionStrings(this.lang).defaultBadge : '')))
           .fontSize(scaledFont(11.5, this.textSizeIndex))
-          .fontColor(row.needsSignIn ? this.palette.warning : this.palette.ink3)
+          .fontColor(row.needsSignIn || row.noModelSources === true ? this.palette.warning : this.palette.ink3)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis });
       }
@@ -1548,7 +1575,7 @@ export struct NewSessionAgentBlock {
             GridItem() {
               this.AgentTileCard(row);
             }
-          }, (row: AgentDisplayRow): string => `${row.id}:${row.id === this.selectedAgentId ? 1 : 0}:${row.subtitle}`);
+          }, (row: AgentDisplayRow): string => `${row.id}:${row.id === this.selectedAgentId ? 1 : 0}:${row.needsSignIn ? 1 : 0}:${row.noModelSources === true ? 1 : 0}:${row.subtitle}`);
 
           if (this.usableRows().length > 4) {
             GridItem() {
@@ -1741,7 +1768,7 @@ export struct NewSessionAgentSheet {
                       ? homeNewSessionStrings(this.lang).agentOutdatedReason.replace('{ver}', row.latestVersion)
                       : row.subtitle)
                       .fontSize(scaledFont(12, this.textSizeIndex))
-                      .fontColor(row.updateAvailable ? this.palette.warning : this.palette.ink3)
+                      .fontColor(row.updateAvailable || row.noModelSources === true ? this.palette.warning : this.palette.ink3)
                       .maxLines(1)
                       .textOverflow({ overflow: TextOverflow.Ellipsis });
                   }

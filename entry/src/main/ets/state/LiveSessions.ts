@@ -1,5 +1,5 @@
 import type {
-  AgentCapabilities, AgentQuestion, ArtifactCommentThread, ArtifactSummary, AttachmentRecord, AutoCompactSettings,
+  AddOwnRelayInput, AgentCapabilities, AgentQuestion, ArtifactCommentThread, ArtifactSummary, AttachmentRecord, AutoCompactSettings,
   BackgroundTask, BackgroundTaskStatus,
   BotAvatarCrop, BotChangeDecision, BotChanges, BotChannelBindingPatch, BotChannelConfigPatch, BotChannelTestResult,
   BotChannelView, BotChatStart, BotCheckFolderResult, BotCopiedSessionResult, BotDeliveryAction, BotDispatchParams,
@@ -18,20 +18,21 @@ import type {
   MarketPublishDecision, MarketPublishVisibility, McpChangeDecision, MemoryDraft, MemoryEntry, MemoryImportResult,
   MemoryImportScan, MemoryImportSource, MemoryOverview, MemoryScope, NewWorktree, NoProject,
   OutlineEntry, OutputSpeed, OutputSpeedReading, OutputSpeedSample, OutputSpeedTotals, OwnRelayCheck,
-  PendingPairingRequest, PermissionOption,
+  PendingPairingRequest, PendingSessionProvider, PermissionOption,
   PlanProgress, PlanStep, ProblemReportOutcome, Project, ProjectHooksChoice, ProjectIcon, ProjectMcpChoice,
   ProjectRepository, ProjectWorktreeSettings, PromptCacheDrop, PromptCacheDropReason, PullRequestRef,
-  QuestionAnswer, QuestionChoice, QuestionPrompt, QuestionResult, QueuedMessage, RelayRegionSample, ReportContext,
+  QuestionAnswer, QuestionChoice, QuestionPrompt, QuestionResult, QueuedMessage, RelayRegionSample, RelayRoutingMode, ReportContext,
   ReportExtra, ReportRange, RichAgentStatus, Routine,
   RoutineChangeDecision, RoutineDraft, RoutineRun, RoutineRunPage, RoutineUpdatePatch, RunningWork,
-  SessionBrowserTab, SessionCommand, SessionConfig, SessionCost, SessionOrigin, SessionOutputs, SessionPromptCache, SessionPullRequest,
+  SessionBrowserTab, SessionCommand, SessionConfig, SessionCost, SessionOrigin, SessionOutputs, SessionPromptCache,
+  SessionProviderSwitchResult, SessionProviderView, SessionPullRequest,
   SessionRewound, SessionSort, SessionSortGroup, SessionStatus, SessionSummary, SessionTaskRef, SessionThread,
   SessionTokenTotals, SessionUsage, SessionViewer, SessionWorktree, SettingsChangeDecision, SharingStatus, SideChatAgent,
   SideChatEntry, SideChatEntryStatus, SideChatSaw, SideChatSawCopy, SideChatStep, SideChatView, SiteAccessChoice,
   SshAccessDecision, SshAccessLease, SshExecDecision, SshLeaseDurationMinutes, SshRolloutDecision,
   SshVaultSnapshot, StepPick, SubagentEntryInfo, SubmittedReport, SubmittedReportResult, SurfaceAccessChoice, TakeoverEntry,
   TaskStartInput, TaskSummary, TaskViewSummary, ThreadEntry, ToolContentDigest, ToolInputDigest, ToolKind, ToolStatus,
-  UpdateConfirmationAction, WorkflowEntry, WorkflowFile, WorkflowRefresh, WorkflowSettings, WorkflowSuggestionItem, WorkflowSuggestionReply,
+  UpdateConfirmationAction, UpdateOwnRelayInput, WorkflowEntry, WorkflowFile, WorkflowRefresh, WorkflowSettings, WorkflowSuggestionItem, WorkflowSuggestionReply,
   WorktreeFailure, WorktreeInspection,
 } from '../../../../../kettu_kit/src/main/ets/index';
 import {
@@ -111,6 +112,9 @@ import {
   parseGitThreadEntry, parseMediaFileMeta, parseMediaReadResult,
 } from './MediaProtocol';
 import type { MediaReadResult } from './MediaProtocol';
+import {
+  encodeSessionProviderView, parsePendingSessionProvider, parseSessionProviderSwitchResult, parseSessionProviderView,
+} from './ProvidersProtocol';
 import { messageContent, OptimisticSend } from './OptimisticSend';
 import type { OptimisticReceipt } from './OptimisticSend';
 
@@ -605,6 +609,9 @@ export interface LiveSessionUpdate {
   claudeSettings?: ClaudeSettings;
   autoCompactSettings?: AutoCompactSettings;
   memoryChanged?: boolean;
+  providersChanged?: boolean;
+  agentProvidersChanged?: string;
+  providerSwitchResult?: SessionProviderSwitchResult;
 }
 
 export interface HostFolderListing {
@@ -2870,7 +2877,7 @@ export class LiveSessions {
 
   createSession(agentId: string, projectPath: string | null, options: Record<string, string | boolean> = {},
     promptText?: string, preparedId?: string, attachments: AttachmentRecord[] = [], parentId?: string,
-    worktree?: NewWorktree): LiveSessionRequest {
+    worktree?: NewWorktree, provider?: SessionProviderView | null): LiveSessionRequest {
     const params: WireObject = { agentId: identifier(agentId), projectPath, options };
     const content = messageContent(promptText ?? '', attachments);
     if (content.length > 0) params.prompt = content;
@@ -2880,6 +2887,9 @@ export class LiveSessions {
       const wt: WireObject = { base: worktree.base };
       if (worktree.branch !== undefined && worktree.branch.length > 0) wt.branch = worktree.branch;
       params.worktree = wt;
+    }
+    if (provider !== undefined) {
+      params.provider = encodeSessionProviderView(provider);
     }
     return this.request('sessions.create', params);
   }
@@ -3111,6 +3121,14 @@ export class LiveSessions {
     return this.request('devices.list', {});
   }
 
+  watchMobileDeviceList(): LiveSessionRequest {
+    return this.request('devices.watchList', {});
+  }
+
+  unwatchMobileDeviceList(): LiveSessionRequest {
+    return this.request('devices.unwatchList', {});
+  }
+
   taskOutput(sessionId: string, taskId: string): LiveSessionRequest {
     return this.request('sessions.taskOutput', { sessionId: identifier(sessionId), taskId: identifier(taskId) });
   }
@@ -3146,9 +3164,11 @@ export class LiveSessions {
   // Opens this connection's prepared session, the one New session's first message will use, so
   // the composer's menus show what the agent lists for the values picked. Hosts before
   // sessions.prepare answer unknown_method.
-  prepareSession(agentId: string, projectPath: string | null, options: Record<string, string | boolean> = {}): LiveSessionRequest {
+  prepareSession(agentId: string, projectPath: string | null, options: Record<string, string | boolean> = {},
+    provider?: SessionProviderView | null): LiveSessionRequest {
     const params: WireObject = { agentId: identifier(agentId), projectPath };
     if (Object.keys(options).length > 0) params.options = options;
+    if (provider !== undefined) params.provider = encodeSessionProviderView(provider);
     return this.request('sessions.prepare', params);
   }
 
@@ -3310,13 +3330,28 @@ export class LiveSessions {
     summarize: boolean = false,
     attachments: AttachmentRecord[] = [],
     refs: ContentRefItem[] = [],
+    provider?: SessionProviderView | null,
   ): LiveSessionRequest {
     const content = messageContent(message, attachments, refs);
     if (content.length === 0) throw new Error('Message text is empty');
     const params: WireObject = { sessionId: identifier(sessionId), agentId: identifier(agentId), content };
     if (Object.keys(options).length > 0) params.options = options;
     if (summarize) params.summarize = true;
+    if (provider !== undefined) params.provider = encodeSessionProviderView(provider);
     return this.request('sessions.switchAgent', params);
+  }
+
+  setSessionProvider(
+    sessionId: string,
+    provider: SessionProviderView | null,
+    sameProtocol?: boolean,
+  ): LiveSessionRequest {
+    const params: WireObject = {
+      sessionId: identifier(sessionId),
+      provider: encodeSessionProviderView(provider),
+    };
+    if (sameProtocol !== undefined) params.sameProtocol = sameProtocol;
+    return this.request('sessions.setProvider', params);
   }
 
   sessionOutline(sessionId: string): LiveSessionRequest {
@@ -3720,6 +3755,38 @@ export class LiveSessions {
     return this.request('remote.useOwnRelay', params);
   }
 
+  remoteAddOwnRelay(input: AddOwnRelayInput): LiveSessionRequest {
+    const params: WireObject = {
+      url: input.url,
+      key: input.key,
+      pin: input.pin,
+    };
+    if (input.name !== undefined) params.name = input.name;
+    return this.request('remote.addOwnRelay', params);
+  }
+
+  remoteUpdateOwnRelay(input: UpdateOwnRelayInput): LiveSessionRequest {
+    const params: WireObject = { id: identifier(input.id) };
+    if (input.name !== undefined) params.name = input.name;
+    if (input.url !== undefined) params.url = input.url;
+    if (input.key !== undefined) params.key = input.key;
+    if (input.pin !== undefined) params.pin = input.pin;
+    if (input.enabled !== undefined) params.enabled = input.enabled;
+    return this.request('remote.updateOwnRelay', params);
+  }
+
+  remoteRemoveOwnRelay(id: string): LiveSessionRequest {
+    return this.request('remote.removeOwnRelay', { id: identifier(id) });
+  }
+
+  remoteReorderRelays(order: string[]): LiveSessionRequest {
+    return this.request('remote.reorderRelays', { order: order.slice() });
+  }
+
+  remoteSetRelayMode(mode: RelayRoutingMode): LiveSessionRequest {
+    return this.request('remote.setRelayMode', { mode });
+  }
+
   // Full Notifications Choices
   setNotifications(patch: HostNotificationsPatch): LiveSessionRequest {
     return this.request('notifications.set', encodeNotificationsPatch(patch));
@@ -4052,6 +4119,12 @@ export class LiveSessions {
       }
       if (event.type === 'memory.changed') {
         return { memoryChanged: true };
+      }
+      if (event.type === 'providers.changed') {
+        return { providersChanged: true };
+      }
+      if (event.type === 'agentProviders.changed') {
+        return { agentProvidersChanged: text(event.agentId) };
       }
       if (event.type === 'remote.pairing') {
         const reqObj = optionalObject(event.request ?? event);
@@ -4491,8 +4564,15 @@ export class LiveSessions {
     if (request.method === 'remote.closePairing') {
       return { pairingLink: null };
     }
-    if (request.method === 'remote.checkOwnRelay') {
+    if (request.method === 'remote.checkOwnRelay' ||
+      request.method === 'remote.addOwnRelay' ||
+      request.method === 'remote.updateOwnRelay') {
       return { ownRelayCheck: parseOwnRelayCheck(result) };
+    }
+    if (request.method === 'remote.removeOwnRelay' ||
+      request.method === 'remote.reorderRelays' ||
+      request.method === 'remote.setRelayMode') {
+      return {};
     }
     if (request.method === 'remote.measureRelays') {
       return { relayRegionSamples: parseRelayRegionSamples(result) };
@@ -5178,6 +5258,9 @@ export class LiveSessions {
         notificationsState,
       };
     }
+    if (request.method === 'sessions.setProvider') {
+      return { providerSwitchResult: parseSessionProviderSwitchResult(result) };
+    }
     if (request.method === 'sessions.prepare') {
       const raw = object(result);
       const prepared = optionalObject(raw.prepared);
@@ -5395,6 +5478,8 @@ export class LiveSessions {
       lastRequest: mapLastRequest(raw.session.lastRequest),
       cacheDrop: mapCacheDrop(raw.session.cacheDrop),
       mcpChanged: mapMcpChanged(raw.session.mcpChanged),
+      provider: raw.session.provider === null ? null : parseSessionProviderView(raw.session.provider),
+      pendingProvider: raw.session.pendingProvider === null ? null : parsePendingSessionProvider(raw.session.pendingProvider),
       error: text(optionalObject(raw.session.error)?.message) || undefined,
       commands: array(raw.session.commands ?? []).map((value: unknown): SessionCommand => {
         const command = object(value);
@@ -5613,6 +5698,8 @@ export class LiveSessions {
     }
     const plan = mapPlanProgress(raw.plan);
     const mcpChanged = mapMcpChanged(raw.mcpChanged);
+    const provider = raw.provider === null ? null : parseSessionProviderView(raw.provider);
+    const pendingProvider = raw.pendingProvider === null ? null : parsePendingSessionProvider(raw.pendingProvider);
     return {
       id, hostId: this.hostId, hostName: this.hostName,
       title, rawTitle, projectName, projectPath, scratch,
@@ -5625,7 +5712,7 @@ export class LiveSessions {
       cache,
       createdAt, updatedAt: number(raw.updatedAt), startedAt: number(raw.turnStartedAt) || undefined,
       unread: raw.attention === 'unread', pinned: raw.pinnedAt != null, pinnedAt,
-      parentId, acpSessionId, prs, worktree, origin, description, subagentCanCancel, task, routine, pr, lastTurnReason, lastTurn, plan, bot, archivedAt, mcpChanged,
+      parentId, acpSessionId, prs, worktree, origin, description, subagentCanCancel, task, routine, pr, lastTurnReason, lastTurn, plan, bot, archivedAt, mcpChanged, provider, pendingProvider,
     };
   }
 }

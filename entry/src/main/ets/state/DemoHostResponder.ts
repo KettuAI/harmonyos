@@ -488,6 +488,9 @@ export class DemoHostResponder {
           { id: 'emu-phone-1', name: 'Huawei Mate 90 Pro (Emulator)', platform: 'harmonyos', state: 'connected', kind: 'emulator', sessionId: DEMO_HERO_SESSION_RAW_ID },
           { id: 'emu-fold-1', name: 'Huawei Mate X8 (Foldable)', platform: 'harmonyos', state: 'available', kind: 'emulator' },
         ];
+      case 'devices.watchList':
+      case 'devices.unwatchList':
+        return null;
       case 'devices.environment':
         return { adb: true, hdc: true, simctl: true };
       case 'devices.allowed':
@@ -501,7 +504,38 @@ export class DemoHostResponder {
           { id: 'disc-deepseek', name: 'DeepSeek (from ~/.env)', category: 'builtin', baseUrl: 'https://api.deepseek.com', alreadyImported: false },
         ];
       case 'agentProviders.listAll':
-        return this.agentProviderBindings();
+        return this.agentProvidersMap();
+      case 'agentProviders.get': {
+        const aid = String(params['agentId'] ?? '');
+        const all = this.agentProvidersMap();
+        return all[aid] ?? { bindings: [] };
+      }
+      case 'agentProviders.setDefault': {
+        const aid = String(params['agentId'] ?? '');
+        const all = this.agentProvidersMap();
+        const cur = (all[aid] as JsonObj | undefined) ?? { bindings: [] };
+        return {
+          bindings: cur['bindings'] ?? [],
+          defaultSelection: params['choice'] ?? null,
+          officialDisabled: cur['officialDisabled'] === true,
+        };
+      }
+      case 'agentProviders.setOfficialDisabled': {
+        const aid = String(params['agentId'] ?? '');
+        const all = this.agentProvidersMap();
+        const cur = (all[aid] as JsonObj | undefined) ?? { bindings: [] };
+        return {
+          bindings: cur['bindings'] ?? [],
+          defaultSelection: cur['defaultSelection'] ?? null,
+          officialDisabled: params['disabled'] === true,
+        };
+      }
+      case 'sessions.setProvider':
+        return {
+          applied: params['sameProtocol'] === true ? 'next-turn' : 'in-place',
+          provider: params['provider'] ?? null,
+          pending: false,
+        };
       case 'providers.test':
         return { ok: true, latencyMs: 142, modelCount: 4 };
       case 'providers.refreshBalance':
@@ -2535,12 +2569,31 @@ export class DemoHostResponder {
     ];
   }
 
-  private agentProviderBindings(): JsonObj[] {
-    return [
-      { agentId: 'claude-code', agentName: 'Claude Code', providerIds: ['prov-anthropic', 'prov-openrouter'] },
-      { agentId: 'codex', agentName: 'Codex', providerIds: ['prov-openai'] },
-      { agentId: 'opencode', agentName: 'OpenCode', providerIds: ['prov-openrouter', 'prov-ollama'] },
-    ];
+  private agentProvidersMap(): JsonObj {
+    return {
+      'claude-code': {
+        bindings: [
+          { providerId: 'prov-anthropic', mainModel: 'claude-sonnet-4-6' },
+          { providerId: 'prov-openrouter', mainModel: 'google/gemini-3-pro' },
+        ],
+        defaultSelection: { kind: 'official' },
+        officialDisabled: false,
+      },
+      codex: {
+        bindings: [
+          { providerId: 'prov-openai', mainModel: 'gpt-5.3-codex' },
+        ],
+        defaultSelection: { kind: 'official' },
+        officialDisabled: false,
+      },
+      opencode: {
+        bindings: [
+          { providerId: 'prov-openrouter', mainModel: 'deepseek/deepseek-r2' },
+          { providerId: 'prov-ollama', mainModel: 'qwen3-coder:32b' },
+        ],
+        officialDisabled: false,
+      },
+    };
   }
 
   private sshVaultSnapshot(): JsonObj {

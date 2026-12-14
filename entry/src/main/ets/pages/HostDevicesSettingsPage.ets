@@ -1,7 +1,9 @@
 // Host Settings -> Mobile Devices (`devices.allowed`, `devices.forget`, `devices.environment`).
 
 import type { MobileDeviceEnvironment, MobileDeviceInfo } from '@kettu/kit';
-import type { AppStore } from '../state/AppStore';
+import type { AppStore, HostEventUnsubscribe } from '../state/AppStore';
+import type { HostWireEvent } from '../state/LiveSessions';
+import { parseMobileDeviceWireEvent } from '../state/MobileDeviceProtocol';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { terminalDevicesCopy } from '../theme/TerminalDevicesStrings';
@@ -10,11 +12,13 @@ import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
+let hostDevicesSettingsWatchSeq: number = 0;
+
 @Component
 export struct HostDevicesSettingsPage {
   @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
-  @Prop hostId: string = '';
+  @Prop @Watch('onHostChanged') hostId: string = '';
   @Prop palette: ThemePalette;
   @Prop language: AppLanguage = 'en';
   @State private loading: boolean = true;
@@ -22,10 +26,77 @@ export struct HostDevicesSettingsPage {
   @State private devices: MobileDeviceInfo[] = [];
   @State private env: MobileDeviceEnvironment | null = null;
   @State private busyId: string = '';
+  private deviceListWatchToken: string = '';
+  private watchedHostId: string = '';
+  private isOnScreen: boolean = false;
+  private unsub: HostEventUnsubscribe | null = null;
   onBack: () => void = () => {};
 
   aboutToAppear(): void {
+    hostDevicesSettingsWatchSeq += 1;
+    this.deviceListWatchToken = `host-devices-settings-${hostDevicesSettingsWatchSeq}`;
+    this.isOnScreen = true;
+    this.syncDeviceListWatch();
+    this.unsub = this.store.onHostEvent((hId: string, ev: HostWireEvent): void => {
+      if (hId !== this.hostId) return;
+      const dEv = parseMobileDeviceWireEvent(ev.type, ev.raw);
+      if (dEv === null) return;
+      if (dEv.kind === 'devices.changed' && dEv.devices !== undefined) {
+        this.devices = dEv.devices;
+      } else if (dEv.kind === 'devices.restarted') {
+        void this.refreshDevicesList();
+      }
+    });
     void this.reload();
+  }
+
+  aboutToDisappear(): void {
+    this.isOnScreen = false;
+    this.releaseDeviceListWatch();
+    if (this.unsub !== null) {
+      this.unsub();
+      this.unsub = null;
+    }
+  }
+
+  onHostChanged(): void {
+    if (!this.isOnScreen) return;
+    this.syncDeviceListWatch();
+    void this.reload();
+  }
+
+  private releaseDeviceListWatch(): void {
+    if (this.watchedHostId.length > 0 && this.deviceListWatchToken.length > 0) {
+      this.store.releaseDeviceListWatch(this.watchedHostId, this.deviceListWatchToken);
+      this.watchedHostId = '';
+    }
+  }
+
+  private syncDeviceListWatch(): void {
+    if (!this.isOnScreen || this.hostId.length === 0) {
+      this.releaseDeviceListWatch();
+      return;
+    }
+    if (this.watchedHostId.length > 0 && this.watchedHostId !== this.hostId) {
+      this.releaseDeviceListWatch();
+    }
+    if (this.watchedHostId !== this.hostId) {
+      this.watchedHostId = this.hostId;
+      this.store.retainDeviceListWatch(this.hostId, this.deviceListWatchToken);
+    }
+  }
+
+  private async refreshDevicesList(): Promise<void> {
+    const targetHostId = this.hostId;
+    if (targetHostId.length === 0) return;
+    try {
+      const list = await this.store.listMobileDevicesFull(targetHostId);
+      if (this.isOnScreen && this.hostId === targetHostId) {
+        this.devices = list;
+      }
+    } catch {
+      // Ignore transient refresh failures; subsequent live events will resync.
+    }
   }
 
   private copy() {

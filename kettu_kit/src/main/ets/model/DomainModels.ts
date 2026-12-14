@@ -43,6 +43,7 @@ import type { PullRequestRef, SessionTaskRef, TaskDeliveryEntry } from './Workfl
 import type { RoutineChangeEntry, RoutineRef } from './RoutineModels';
 import type { SshAccessEntry, SshAlertEntry, SshExecEntry } from './SshSessionModels';
 import type { ProjectIcon } from './ProjectIcon';
+import type { PendingSessionProvider, SessionProviderView } from './HostAdminModels';
 
 export type HostConnectionKind = 'direct' | 'relay' | 'offline';
 export type HostPlatform = 'darwin' | 'linux' | 'win32';
@@ -387,6 +388,8 @@ export interface SessionSummary {
   bot?: BotSessionRef;
   archivedAt?: number;
   mcpChanged?: string[];
+  provider?: SessionProviderView | null;
+  pendingProvider?: PendingSessionProvider | null;
 }
 
 export type DiffLineKind = 'context' | 'add' | 'remove' | 'hunk';
@@ -901,6 +904,8 @@ export interface SessionThread {
   plan?: PlanStep[];
   older?: number;
   error?: string;
+  provider?: SessionProviderView | null;
+  pendingProvider?: PendingSessionProvider | null;
 }
 
 export interface UsagePlanLimit {

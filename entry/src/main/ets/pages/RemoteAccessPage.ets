@@ -5,8 +5,14 @@
 // - D3 offline-device warning dialog when disabling either relay while both are enabled & devices are offline
 // - Local network direct status & paired devices list with revoke confirmation
 
+import { pasteboard } from '@kit.BasicServicesKit';
 import {
+  AddOwnRelayInput,
+  buildRelayChainEntries,
+  buildRoutePreview,
+  DEFAULT_RELAY_ORDER,
   DiscoveredLoopbackPort,
+  evaluateMultiRelayDisableWarning,
   evaluateRelayDisableWarning,
   evaluateRemoteDisconnectGuard,
   HostDiscoverableStatus,
@@ -14,8 +20,18 @@ import {
   HostSettingsRemote,
   HostSettingsRemotePatch,
   HostSummary,
+  MAX_ENABLED_OWN_RELAYS,
+  MAX_SAVED_OWN_RELAYS,
+  moveRelaySlotByDelta,
+  MultiRelayDisableWarning,
+  normalizeRelayOrder,
+  OwnRelayConfig,
+  ownRelayDisplayName,
+  parseOwnRelayLink,
+  RelayChainEntry,
   RelayDisableTarget,
   RelayDisableWarning,
+  RelayRoutingMode,
   RemoteAccessSettingsData,
   RemoteAccessStatusData,
   RemoteDisconnectAction,
@@ -25,6 +41,9 @@ import {
   RemotePairedDevice,
   RemoteSettingsPatch,
   resolveHostDiscoverableStatus,
+  RoutePreview,
+  RoutePreviewStep,
+  UpdateOwnRelayInput,
   UserForwardsStatus,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
@@ -32,6 +51,7 @@ import { HostCallError } from '../state/HostSessions';
 import { parseDiscoveredPorts, parseUserForwardsStatus } from '../state/RemoteFilesSyncProtocol';
 import type { ThemePalette } from '../theme/Palette';
 import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
+import { ownRelayProblemText, relayComboStrings } from '../theme/RelayComboStrings';
 import type { KettuStrings } from '../theme/Strings';
 import { KettuType, MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { HostMarkTile, platformDisplayName } from '../components/HostIcon';
@@ -98,6 +118,17 @@ export struct RemoteAccessPage {
   @State scanningPorts: boolean = false;
   @State revokeTarget: RemotePairedDevice | null = null;
   @State revoking: boolean = false;
+  // Multi-relay combination & Add/Edit Self-Hosted Relay sheet state
+  @State expandedPoolSlot: string = '';
+  @State pendingMultiWarning: MultiRelayDisableWarning | null = null;
+  @State ownSheetOpen: boolean = false;
+  @State editingOwnId: string = '';
+  @State ownNameDraft: string = '';
+  @State ownUrlDraft: string = '';
+  @State ownKeyDraft: string = '';
+  @State ownPinDraft: string = '';
+  @State ownSheetBusy: boolean = false;
+  @State ownSheetError: string = '';
 
   aboutToAppear(): void {
     void this.refresh();
@@ -154,14 +185,466 @@ export struct RemoteAccessPage {
     return this.status()?.ownRelay.enabled === true;
   }
 
+  private isMultiRelayHost(): boolean {
+    const _rev = this.store.remoteAccessRevision;
+    const _adminRev = this.store.hostAdminRevision;
+    void _rev;
+    void _adminRev;
+    return this.store.hostMultiRelaySupported(this.hostId);
+  }
+
+  private multiRelayMode(): RelayRoutingMode {
+    return this.settings()?.relayMode ?? this.status()?.mode ?? 'priority';
+  }
+
+  private multiOwnRelays(): OwnRelayConfig[] {
+    const fromSettings = this.settings()?.ownRelays;
+    if (fromSettings !== undefined) return fromSettings;
+    const fromFull = this.remoteSettingsFull()?.ownRelays;
+    if (fromFull !== undefined) return fromFull;
+    const fromStatus = this.status()?.ownRelays;
+    if (fromStatus !== undefined && fromStatus.length > 0) {
+      const out: OwnRelayConfig[] = [];
+      for (let i = 0; i < fromStatus.length; i++) {
+        const rep = fromStatus[i];
+        if (rep.id !== undefined && rep.url !== undefined) {
+          out.push({
+            id: rep.id,
+            name: rep.name ?? null,
+            url: rep.url,
+            pin: rep.pinned ? 'pinned' : null,
+            enabled: rep.enabled,
+          });
+        }
+      }
+      return out;
+    }
+    return [];
+  }
+
+  private multiRelayOrder(): string[] {
+    const ownRelays = this.multiOwnRelays();
+    const raw = this.settings()?.relayOrder ?? this.remoteSettingsFull()?.relayOrder ?? this.status()?.order ?? DEFAULT_RELAY_ORDER;
+    return normalizeRelayOrder(raw, ownRelays);
+  }
+
+  private multiOfficialEnabled(): boolean {
+    const cfg = this.settings();
+    if (cfg?.officialRelayPool !== undefined) return cfg.officialRelayPool;
+    const st = this.status();
+    if (st?.officialEnabled !== undefined) return st.officialEnabled;
+    return false;
+  }
+
+  private multiCommunityEnabled(): boolean {
+    const cfg = this.settings();
+    if (cfg?.communityRelayPool !== undefined) return cfg.communityRelayPool;
+    const st = this.status();
+    if (st?.communityEnabled !== undefined) return st.communityEnabled;
+    return this.isOfficialEnabled();
+  }
+
+  private relayChainEntries(): RelayChainEntry[] {
+    const st = this.status() ?? null;
+    const cloudOff = this.hostSettings()?.cloud?.enabled === false || this.host()?.cloudEnabled === false;
+    const signedIn = st !== null ? st.accountSignedIn : true;
+    return buildRelayChainEntries({
+      relayOrder: this.multiRelayOrder(),
+      relayMode: this.multiRelayMode(),
+      officialRelay: this.multiOfficialEnabled(),
+      communityRelay: this.multiCommunityEnabled(),
+      ownRelays: this.multiOwnRelays(),
+      status: st,
+      cloudOff,
+      signedIn,
+      accountRelayGroups: this.store.accountRelayGroups().length > 0 ? this.store.accountRelayGroups() : null,
+    });
+  }
+
+  private routePreview(): RoutePreview {
+    return buildRoutePreview(this.relayChainEntries(), this.multiRelayMode());
+  }
+
+  private enabledSlots(): string[] {
+    const entries = this.relayChainEntries();
+    const slots: string[] = [];
+    for (let i = 0; i < entries.length; i++) {
+      if (entries[i].enabled) slots.push(entries[i].slot);
+    }
+    return slots;
+  }
+
+  private enabledOwnCount(): number {
+    const list = this.multiOwnRelays();
+    let count = 0;
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].enabled) count++;
+    }
+    return count;
+  }
+
+  private async handleSetRelayMode(mode: RelayRoutingMode): Promise<void> {
+    if (this.savingToggle || mode === this.multiRelayMode()) return;
+    this.savingToggle = true;
+    this.errorNotice = '';
+    this.infoNotice = '';
+    try {
+      await this.store.setHostRelayMode(this.hostId, mode);
+    } catch (error) {
+      if (isPolicyReadOnlyError(error as Object)) {
+        this.infoNotice = this.strings.raHostReadOnlyNote;
+      } else {
+        this.errorNotice = error instanceof Error && error.message.length > 0
+          ? error.message : this.strings.raActionFailed;
+      }
+      await this.store.loadHostRemoteAccess(this.hostId).catch((): void => {});
+    } finally {
+      this.savingToggle = false;
+    }
+  }
+
+  private async handleReorderSlot(slot: string, delta: number): Promise<void> {
+    if (this.savingToggle) return;
+    const nextOrder = moveRelaySlotByDelta(this.multiRelayOrder(), slot, delta);
+    if (nextOrder === null) return;
+    this.savingToggle = true;
+    this.errorNotice = '';
+    this.infoNotice = '';
+    try {
+      await this.store.reorderHostRelays(this.hostId, nextOrder);
+    } catch (error) {
+      if (isPolicyReadOnlyError(error as Object)) {
+        this.infoNotice = this.strings.raHostReadOnlyNote;
+      } else {
+        this.errorNotice = error instanceof Error && error.message.length > 0
+          ? error.message : this.strings.raActionFailed;
+      }
+      await this.store.loadHostRemoteAccess(this.hostId).catch((): void => {});
+    } finally {
+      this.savingToggle = false;
+    }
+  }
+
+  private handleMultiSlotToggle(entry: RelayChainEntry, nextOn: boolean): void {
+    if (this.savingToggle || entry.lockedReason !== null) return;
+    if (nextOn) {
+      if (entry.kind === 'own' && this.enabledOwnCount() >= MAX_ENABLED_OWN_RELAYS) {
+        this.errorNotice = relayComboStrings(this.strings.language).ownMaxEnabledReached;
+        return;
+      }
+      void this.applyMultiSlotChange(entry.slot, true);
+      return;
+    }
+    const warning = evaluateMultiRelayDisableWarning({
+      targetSlot: entry.slot,
+      action: 'disable',
+      enabledSlots: this.enabledSlots(),
+      devices: this.status()?.devices ?? [],
+      onlineIds: this.status()?.onlineIds ?? [],
+    });
+    if (warning !== null) {
+      this.pendingMultiWarning = warning;
+      return;
+    }
+    void this.applyMultiSlotChange(entry.slot, false);
+  }
+
+  private async applyMultiSlotChange(slot: string, nextOn: boolean): Promise<void> {
+    if (slot === 'official') {
+      const patch: RemoteSettingsPatch = { officialRelay: nextOn };
+      await this.applyRemotePatch(patch);
+      return;
+    }
+    if (slot === 'community') {
+      const patch: RemoteSettingsPatch = { communityRelay: nextOn };
+      await this.applyRemotePatch(patch);
+      return;
+    }
+    if (slot.startsWith('own:')) {
+      const id = slot.slice('own:'.length);
+      this.savingToggle = true;
+      this.errorNotice = '';
+      this.infoNotice = '';
+      try {
+        const input: UpdateOwnRelayInput = { id, enabled: nextOn };
+        const res = await this.store.updateHostOwnRelay(this.hostId, input);
+        if (!res.ok) {
+          this.errorNotice = ownRelayProblemText(res.problem ?? res.error, this.strings.language);
+        }
+      } catch (error) {
+        if (isPolicyReadOnlyError(error as Object)) {
+          this.infoNotice = this.strings.raHostReadOnlyNote;
+        } else {
+          this.errorNotice = error instanceof Error && error.message.length > 0
+            ? error.message : this.strings.raActionFailed;
+        }
+      } finally {
+        this.savingToggle = false;
+      }
+    }
+  }
+
+  private confirmMultiWarningAction(): void {
+    const warning = this.pendingMultiWarning;
+    this.pendingMultiWarning = null;
+    if (warning === null) return;
+    if (warning.action === 'remove' && warning.targetSlot.startsWith('own:')) {
+      void this.executeRemoveOwnRelay(warning.targetSlot.slice('own:'.length));
+      return;
+    }
+    void this.applyMultiSlotChange(warning.targetSlot, false);
+  }
+
+  private openAddOwnSheet(): void {
+    this.editingOwnId = '';
+    this.ownNameDraft = '';
+    this.ownUrlDraft = '';
+    this.ownKeyDraft = '';
+    this.ownPinDraft = '';
+    this.ownSheetError = '';
+    this.ownSheetBusy = false;
+    this.ownSheetOpen = true;
+  }
+
+  private openEditOwnSheet(config: OwnRelayConfig): void {
+    this.editingOwnId = config.id;
+    this.ownNameDraft = config.name ?? '';
+    this.ownUrlDraft = config.url;
+    this.ownKeyDraft = '';
+    this.ownPinDraft = config.pin ?? '';
+    this.ownSheetError = '';
+    this.ownSheetBusy = false;
+    this.ownSheetOpen = true;
+  }
+
+  private async pasteOwnRelayLink(): Promise<void> {
+    try {
+      const data = await pasteboard.getSystemPasteboard().getData();
+      const text = data.getPrimaryText();
+      if (text !== undefined && text !== null && text.trim().length > 0) {
+        this.applyOwnUrlOrLinkInput(text.trim());
+      }
+    } catch {
+      // Clipboard unavailable.
+    }
+  }
+
+  private applyOwnUrlOrLinkInput(raw: string): void {
+    const parsed = parseOwnRelayLink(raw);
+    if (parsed !== undefined) {
+      this.ownUrlDraft = parsed.url;
+      if (parsed.accessKey !== undefined) {
+        this.ownKeyDraft = parsed.accessKey;
+      }
+      if (parsed.pin !== undefined) {
+        this.ownPinDraft = parsed.pin;
+      }
+      this.ownSheetError = '';
+      return;
+    }
+    this.ownUrlDraft = raw;
+    this.ownSheetError = '';
+  }
+
+  private async submitOwnRelaySheet(): Promise<void> {
+    if (this.ownSheetBusy) return;
+    const rawUrl = this.ownUrlDraft.trim();
+    if (rawUrl.length === 0) {
+      this.ownSheetError = relayComboStrings(this.strings.language).problemAddress;
+      return;
+    }
+    let url = rawUrl;
+    let keyStr = this.ownKeyDraft.trim();
+    let pinStr = this.ownPinDraft.trim();
+    const parsedLink = parseOwnRelayLink(rawUrl);
+    if (parsedLink !== undefined) {
+      url = parsedLink.url;
+      if (keyStr.length === 0 && parsedLink.accessKey !== undefined) {
+        keyStr = parsedLink.accessKey;
+      }
+      if (pinStr.length === 0 && parsedLink.pin !== undefined) {
+        pinStr = parsedLink.pin;
+      }
+    }
+    const nameTrimmed = this.ownNameDraft.trim();
+    const nameVal: string | null = nameTrimmed.length > 0 ? nameTrimmed : null;
+    const pinVal: string | null = pinStr.length > 0 ? pinStr : null;
+    this.ownSheetBusy = true;
+    this.ownSheetError = '';
+    try {
+      if (this.editingOwnId.length === 0) {
+        const input: AddOwnRelayInput = {
+          url,
+          key: keyStr.length > 0 ? keyStr : null,
+          pin: pinVal,
+          name: nameVal,
+        };
+        const res = await this.store.addHostOwnRelay(this.hostId, input);
+        if (res.ok) {
+          this.ownKeyDraft = '';
+          this.ownSheetOpen = false;
+        } else {
+          this.ownSheetError = ownRelayProblemText(res.problem ?? res.error, this.strings.language);
+        }
+      } else {
+        const input: UpdateOwnRelayInput = {
+          id: this.editingOwnId,
+          name: nameVal,
+          url,
+          pin: pinVal,
+        };
+        if (keyStr.length > 0) {
+          input.key = keyStr;
+        }
+        const res = await this.store.updateHostOwnRelay(this.hostId, input);
+        if (res.ok) {
+          this.ownKeyDraft = '';
+          this.ownSheetOpen = false;
+        } else {
+          this.ownSheetError = ownRelayProblemText(res.problem ?? res.error, this.strings.language);
+        }
+      }
+    } catch (error) {
+      if (isPolicyReadOnlyError(error as Object)) {
+        this.ownSheetError = this.strings.raHostReadOnlyNote;
+      } else {
+        this.ownSheetError = error instanceof Error && error.message.length > 0
+          ? error.message : this.strings.raActionFailed;
+      }
+    } finally {
+      this.ownSheetBusy = false;
+    }
+  }
+
+  private requestRemoveOwnRelay(id: string): void {
+    const slot = `own:${id}`;
+    this.ownSheetOpen = false;
+    const warning = evaluateMultiRelayDisableWarning({
+      targetSlot: slot,
+      action: 'remove',
+      enabledSlots: this.enabledSlots(),
+      devices: this.status()?.devices ?? [],
+      onlineIds: this.status()?.onlineIds ?? [],
+    });
+    if (warning !== null) {
+      this.pendingMultiWarning = warning;
+      return;
+    }
+    void this.executeRemoveOwnRelay(id);
+  }
+
+  private async executeRemoveOwnRelay(id: string): Promise<void> {
+    this.savingToggle = true;
+    this.errorNotice = '';
+    this.infoNotice = '';
+    try {
+      await this.store.removeHostOwnRelay(this.hostId, id);
+    } catch (error) {
+      if (isPolicyReadOnlyError(error as Object)) {
+        this.infoNotice = this.strings.raHostReadOnlyNote;
+      } else {
+        this.errorNotice = error instanceof Error && error.message.length > 0
+          ? error.message : this.strings.raActionFailed;
+      }
+    } finally {
+      this.savingToggle = false;
+    }
+  }
+
+  private entryDotColor(entry: RelayChainEntry): string {
+    if (!entry.enabled || entry.lockedReason !== null) return this.palette.faint;
+    if (entry.connected) return this.palette.online;
+    if (entry.failed) return this.palette.danger;
+    return this.palette.warning;
+  }
+
+  private entryDisplayTitle(entry: RelayChainEntry): string {
+    const c = relayComboStrings(this.strings.language);
+    if (entry.kind === 'official') return c.officialTitle;
+    if (entry.kind === 'community') return c.communityTitle;
+    if (entry.name !== null && entry.name.length > 0) return entry.name;
+    if (entry.url !== null && entry.url.length > 0) return ownRelayDisplayName(entry.url);
+    return c.ownDefaultName;
+  }
+
+  private stepLabel(step: RoutePreviewStep): string {
+    const c = relayComboStrings(this.strings.language);
+    const base = step.kind === 'official'
+      ? c.officialTitle
+      : (step.kind === 'community'
+        ? c.communityTitle
+        : (step.name !== null && step.name.length > 0
+          ? step.name
+          : (step.url !== null ? ownRelayDisplayName(step.url) : c.ownDefaultName)));
+    if (this.multiRelayMode() === 'priority' && step.rank !== null) {
+      return `#${step.rank} ${base}`;
+    }
+    if (step.bestRtt !== null) {
+      return `${base} ${step.bestRtt}ms`;
+    }
+    return base;
+  }
+
+  private entrySubtitle(entry: RelayChainEntry): string {
+    const c = relayComboStrings(this.strings.language);
+    if (entry.kind === 'official') {
+      if (entry.lockedReason === 'pro_required') return c.officialDescFreeLocked;
+      if (entry.lockedReason === 'signed_out') return c.officialDescSignedOut;
+      if (entry.lockedReason === 'local') return c.officialDescLocal;
+      if (entry.connected && entry.connectedRegionCount > 0) {
+        const onlineText = c.officialRegionsOnline.replace('%d', String(entry.connectedRegionCount));
+        return entry.bestRtt !== null ? `${onlineText} · ${entry.bestRtt} ms` : onlineText;
+      }
+      return c.officialDescPro;
+    }
+    if (entry.kind === 'community') {
+      if (entry.lockedReason === 'signed_out') return c.officialDescSignedOut;
+      if (entry.lockedReason === 'local') return c.officialDescLocal;
+      if (entry.connected && entry.connectedRegionCount > 0) {
+        const onlineText = c.communityRegionsOnline.replace('%d', String(entry.connectedRegionCount));
+        return entry.bestRtt !== null ? `${onlineText} · ${entry.bestRtt} ms` : onlineText;
+      }
+      return c.communityDesc;
+    }
+    const hostLabel = entry.url !== null ? ownRelayDisplayName(entry.url) : '';
+    const stateLabel = !entry.enabled
+      ? c.ownDisabled
+      : (entry.connected ? c.ownConnected : (entry.connecting ? c.ownConnecting : c.ownDisconnected));
+    const rttSuffix = entry.bestRtt !== null ? ` · ${entry.bestRtt} ms` : '';
+    const keyTail = entry.ownReport?.keyTail ?? '';
+    const tailSuffix = keyTail.length > 0 ? ` · ••••${keyTail}` : '';
+    return hostLabel.length > 0 ? `${hostLabel} · ${stateLabel}${rttSuffix}${tailSuffix}` : `${stateLabel}${rttSuffix}`;
+  }
+
+  private multiWarningBody(warning: MultiRelayDisableWarning): string {
+    const c = relayComboStrings(this.strings.language);
+    if (warning.leavesNone) {
+      return c.warnLastRelayBody.replace('{count}', String(warning.affectedCount));
+    }
+    const sep = this.strings.language === 'zh-CN' ? '、' : ', ';
+    const names = warning.offlineNames.slice(0, 3).join(sep);
+    return c.warnOfflineDevicesBody
+      .replace('{count}', String(warning.affectedCount))
+      .replace('{names}', names);
+  }
+
   /** 计算远端主机可发现性（discoverable）的只读状态及对应说明模式。 */
   private discoverableStatus(): HostDiscoverableStatus {
+    const cloudOn = this.isMultiRelayHost()
+      ? (this.multiOfficialEnabled() || this.multiCommunityEnabled())
+      : this.isOfficialEnabled();
+    const ownConfigured = this.isMultiRelayHost()
+      ? this.multiOwnRelays().length > 0
+      : this.isOwnConfigured();
+    const ownOn = this.isMultiRelayHost()
+      ? this.enabledOwnCount() > 0
+      : this.isOwnEnabled();
     return resolveHostDiscoverableStatus(
       this.isRemoteEnabled(),
       this.settings()?.discoverable ?? true,
-      this.isOfficialEnabled(),
-      this.isOwnConfigured(),
-      this.isOwnEnabled(),
+      cloudOn,
+      ownConfigured,
+      ownOn,
     );
   }
 
@@ -708,10 +1191,15 @@ export struct RemoteAccessPage {
             }
             .width('100%');
 
-            // Relays section: Official Kettu relay (D2 read-only automatic regions) + Own relay
+            // Relays section: Three-tier Relay Combination & Failover (multiRelay hosts) or legacy dual-relay fallback
             Column({ space: 0 }) {
-              this.SectionTitle(this.strings.raRelaysSection);
+              this.SectionTitle(this.isMultiRelayHost()
+                ? relayComboStrings(this.strings.language).sectionTitle
+                : this.strings.raRelaysSection);
               Column({ space: 0 }) {
+                if (this.isMultiRelayHost()) {
+                  this.MultiRelayCombinationBlock();
+                } else {
                 // Official relay row
                 Row({ space: 12 }) {
                   Column()
@@ -943,6 +1431,7 @@ export struct RemoteAccessPage {
                 }
                 .width('100%')
                 .padding({ left: 14, right: 14, top: 13, bottom: 13 });
+                }
 
                 Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
 
@@ -1383,6 +1872,10 @@ export struct RemoteAccessPage {
         this.RelayDisableWarningDialog(this.pendingDisableWarning);
       }
 
+      if (this.pendingMultiWarning !== null) {
+        this.MultiRelayWarningDialog(this.pendingMultiWarning);
+      }
+
       if (this.pendingDisconnectGuard !== null && this.pendingDisconnectAction !== null) {
         this.DisconnectGuardDialog(this.pendingDisconnectGuard, this.pendingDisconnectAction);
       }
@@ -1394,6 +1887,656 @@ export struct RemoteAccessPage {
       if (this.editingHostName) {
         this.RenameHostDialog();
       }
+
+      // Add / Edit Self-Hosted Relay sheet anchor
+      Column()
+        .width(0)
+        .height(0)
+        .hitTestBehavior(HitTestMode.None)
+        .bindSheet($$this.ownSheetOpen, this.OwnRelayEditorSheet, {
+          detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+          dragBar: true,
+          showClose: false,
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+          backgroundColor: this.palette.desk,
+          onDisappear: () => {
+            this.ownSheetOpen = false;
+            this.ownKeyDraft = '';
+          },
+        });
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.palette.desk);
+  }
+
+  @Builder
+  private MultiRelayCombinationBlock() {
+    Column({ space: 0 }) {
+      // Routing mode selector: Priority vs Auto
+      Column({ space: 8 }) {
+        Row({ space: 8 }) {
+          Text(relayComboStrings(this.strings.language).modeLabel)
+            .fontSize(scaledFont(14, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink)
+            .layoutWeight(1);
+
+          Row({ space: 2 }) {
+            Text(relayComboStrings(this.strings.language).modePriority)
+              .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+              .fontWeight(this.multiRelayMode() === 'priority' ? FontWeight.Medium : FontWeight.Regular)
+              .fontColor(this.multiRelayMode() === 'priority' ? this.palette.ink : this.palette.ink3)
+              .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+              .borderRadius(8)
+              .backgroundColor(this.multiRelayMode() === 'priority' ? this.palette.card : Color.Transparent)
+              .onClick(() => {
+                void this.handleSetRelayMode('priority');
+              });
+            Text(relayComboStrings(this.strings.language).modeAuto)
+              .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+              .fontWeight(this.multiRelayMode() === 'auto' ? FontWeight.Medium : FontWeight.Regular)
+              .fontColor(this.multiRelayMode() === 'auto' ? this.palette.ink : this.palette.ink3)
+              .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+              .borderRadius(8)
+              .backgroundColor(this.multiRelayMode() === 'auto' ? this.palette.card : Color.Transparent)
+              .onClick(() => {
+                void this.handleSetRelayMode('auto');
+              });
+          }
+          .padding(2)
+          .backgroundColor(this.palette.subtle)
+          .borderRadius(10);
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center);
+
+        Text(this.multiRelayMode() === 'priority'
+          ? relayComboStrings(this.strings.language).modePriorityHint
+          : relayComboStrings(this.strings.language).modeAutoHint)
+          .fontSize(scaledFont(12, this.store.textSizeIndex))
+          .lineHeight(scaledFont(17, this.store.textSizeIndex))
+          .fontColor(this.palette.ink3)
+          .width('100%');
+
+        // Live Normal + Remote Desktop route preview strip
+        Column({ space: 6 }) {
+          Row({ space: 6 }) {
+            Text(relayComboStrings(this.strings.language).previewNormalLabel)
+              .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink3)
+              .width(68);
+            Text(this.routePreview().normal.length > 0
+              ? `${relayComboStrings(this.strings.language).previewDirectP2pFirst} → ${this.routePreview().normal.map((s: RoutePreviewStep): string => this.stepLabel(s)).join(' → ')}`
+              : relayComboStrings(this.strings.language).previewNoRelay)
+              .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+              .fontColor(this.palette.ink2)
+              .maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1);
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Top);
+
+          Row({ space: 6 }) {
+            Text(relayComboStrings(this.strings.language).previewRdLabel)
+              .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink3)
+              .width(68);
+            Text(this.routePreview().remoteDesktop.length > 0
+              ? `${relayComboStrings(this.strings.language).previewDirectP2pFirst} → ${this.routePreview().remoteDesktop.map((s: RoutePreviewStep): string => this.stepLabel(s)).join(' → ')}${this.routePreview().skippedCommunityForRd ? ` (${relayComboStrings(this.strings.language).previewRdSkipsCommunity})` : ''}`
+              : `${relayComboStrings(this.strings.language).previewDirectP2pOnly}${this.routePreview().skippedCommunityForRd ? ` (${relayComboStrings(this.strings.language).previewRdSkipsCommunity})` : ''}`)
+              .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+              .fontColor(this.routePreview().remoteDesktop.length > 0 ? this.palette.ink2 : this.palette.warning)
+              .maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1);
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Top);
+        }
+        .width('100%')
+        .padding({ left: 10, right: 10, top: 9, bottom: 9 })
+        .backgroundColor(this.palette.subtle)
+        .borderRadius(10);
+      }
+      .width('100%')
+      .padding({ left: 14, right: 14, top: 13, bottom: 12 });
+
+      // Sortable unified relay combination rows
+      ForEach(this.relayChainEntries(), (entry: RelayChainEntry, index: number) => {
+        Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
+        this.MultiRelaySlotRow(entry, index, this.relayChainEntries().length);
+      }, (entry: RelayChainEntry) => `${entry.slot}/${entry.enabled}/${entry.rank ?? 'auto'}/${entry.connected}/${entry.bestRtt ?? ''}/${entry.name ?? ''}/${entry.lockedReason ?? ''}`);
+
+      Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
+
+      // Footer: saved/enabled own counter + Add self-hosted relay button + Probe speeds
+      Row({ space: 8 }) {
+        Row({ space: 6 }) {
+          KettuIcon({
+            icon: 'plus',
+            iconSize: 14,
+            tint: this.multiOwnRelays().length < MAX_SAVED_OWN_RELAYS ? this.palette.control : this.palette.disabled,
+          });
+          Text(relayComboStrings(this.strings.language).ownAddButton)
+            .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.multiOwnRelays().length < MAX_SAVED_OWN_RELAYS ? this.palette.control : this.palette.disabled);
+        }
+        .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+        .backgroundColor(this.palette.subtle)
+        .borderRadius(999)
+        .enabled(this.multiOwnRelays().length < MAX_SAVED_OWN_RELAYS && !this.savingToggle)
+        .onClick(() => {
+          this.openAddOwnSheet();
+        });
+
+        Blank();
+
+        Row({ space: 5 }) {
+          if (this.probing) {
+            TurnDots({
+              color: this.palette.control,
+              dotGridSize: 12,
+              reduceMotion: this.store.reduceMotion,
+            });
+          } else {
+            KettuIcon({ icon: 'refresh', iconSize: 13, tint: this.palette.control });
+          }
+          Text(this.probing ? this.strings.raProbing : this.strings.raProbeSpeed)
+            .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.probing ? this.palette.disabled : this.palette.control);
+        }
+        .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+        .backgroundColor(this.palette.subtle)
+        .borderRadius(999)
+        .enabled(!this.probing)
+        .onClick(() => {
+          void this.handleProbeOfficial();
+        });
+      }
+      .width('100%')
+      .padding({ left: 14, right: 14, top: 11, bottom: 6 })
+      .alignItems(VerticalAlign.Center);
+
+      Text(relayComboStrings(this.strings.language).ownLimitCounter
+        .replace('%d', String(this.multiOwnRelays().length))
+        .replace('%d', String(this.enabledOwnCount())))
+        .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+        .fontColor(this.palette.faint)
+        .padding({ left: 14, right: 14, bottom: 11 })
+        .width('100%');
+    }
+    .width('100%');
+  }
+
+  @Builder
+  private MultiRelaySlotRow(entry: RelayChainEntry, index: number, total: number) {
+    Column({ space: 6 }) {
+      Row({ space: 10 }) {
+        // Priority rank badge + status dot
+        Column({ space: 4 }) {
+          if (entry.rank !== null) {
+            Text(`#${entry.rank}`)
+              .fontSize(scaledFont(11, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Bold)
+              .fontFamily(MONO_FONT_FAMILY)
+              .fontColor(this.palette.control)
+              .padding({ left: 5, right: 5, top: 1, bottom: 1 })
+              .backgroundColor(this.palette.controlTint)
+              .borderRadius(6);
+          } else {
+            Column()
+              .width(8)
+              .height(8)
+              .borderRadius(4)
+              .backgroundColor(this.entryDotColor(entry));
+          }
+        }
+        .alignItems(HorizontalAlign.Center)
+        .width(26);
+
+        // Title, tier badge, and subtitle
+        Column({ space: 3 }) {
+          Row({ space: 6 }) {
+            Text(this.entryDisplayTitle(entry))
+              .fontSize(scaledFont(15, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(entry.lockedReason !== null ? this.palette.ink3 : this.palette.ink)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .flexShrink(1);
+
+            if (entry.kind === 'official') {
+              Text(relayComboStrings(this.strings.language).officialBadgePro)
+                .fontSize(scaledFont(10.5, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(entry.lockedReason !== null ? this.palette.ink3 : this.palette.control)
+                .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                .backgroundColor(entry.lockedReason !== null ? this.palette.subtle : this.palette.controlTint)
+                .borderRadius(999);
+            } else if (entry.kind === 'community') {
+              Text(relayComboStrings(this.strings.language).communityBadgeFree)
+                .fontSize(scaledFont(10.5, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.success)
+                .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                .backgroundColor(this.palette.successTint)
+                .borderRadius(999);
+            } else {
+              Text(relayComboStrings(this.strings.language).ownBadge)
+                .fontSize(scaledFont(10.5, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.violet)
+                .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                .backgroundColor(this.palette.violetTint)
+                .borderRadius(999);
+              if (entry.ownConfig?.pin !== null && entry.ownConfig?.pin !== undefined) {
+                Text(this.strings.raOwnCertPinned)
+                  .fontSize(scaledFont(10, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.success)
+                  .padding({ left: 5, right: 5, top: 1, bottom: 1 })
+                  .backgroundColor(this.palette.successTint)
+                  .borderRadius(999);
+              }
+            }
+          }
+          .alignItems(VerticalAlign.Center);
+
+          Text(this.entrySubtitle(entry))
+            .fontSize(scaledFont(12, this.store.textSizeIndex))
+            .lineHeight(scaledFont(16.5, this.store.textSizeIndex))
+            .fontColor(this.palette.ink3)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis });
+
+          if (entry.kind === 'community' && entry.enabled) {
+            Text(relayComboStrings(this.strings.language).communityNoRdNote)
+              .fontSize(scaledFont(11, this.store.textSizeIndex))
+              .fontColor(this.palette.faint)
+              .maxLines(2);
+          }
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+        .onClick(() => {
+          if (entry.kind === 'own' && entry.ownConfig !== undefined) {
+            this.openEditOwnSheet(entry.ownConfig);
+          } else if (entry.regions.length > 0 && entry.enabled) {
+            this.expandedPoolSlot = this.expandedPoolSlot === entry.slot ? '' : entry.slot;
+          }
+        });
+
+        // Reorder arrows (up/down)
+        Column({ space: 2 }) {
+          Stack({ alignContent: Alignment.Center }) {
+            KettuIcon({
+              icon: 'chevron-up',
+              iconSize: 13,
+              tint: index > 0 ? this.palette.ink2 : this.palette.disabled,
+            });
+          }
+          .width(24)
+          .height(20)
+          .borderRadius(6)
+          .backgroundColor(this.palette.subtle)
+          .enabled(index > 0 && !this.savingToggle)
+          .onClick(() => {
+            void this.handleReorderSlot(entry.slot, -1);
+          });
+
+          Stack({ alignContent: Alignment.Center }) {
+            KettuIcon({
+              icon: 'chevron-down',
+              iconSize: 13,
+              tint: index < total - 1 ? this.palette.ink2 : this.palette.disabled,
+            });
+          }
+          .width(24)
+          .height(20)
+          .borderRadius(6)
+          .backgroundColor(this.palette.subtle)
+          .enabled(index < total - 1 && !this.savingToggle)
+          .onClick(() => {
+            void this.handleReorderSlot(entry.slot, 1);
+          });
+        }
+
+        // Enable / Disable switch or lock icon
+        if (entry.lockedReason !== null) {
+          KettuIcon({ icon: 'lock', iconSize: 16, tint: this.palette.faint });
+        } else {
+          Toggle({ type: ToggleType.Switch, isOn: entry.settingEnabled })
+            .selectedColor(this.palette.switchOn)
+            .enabled(!this.savingToggle)
+            .onChange((on: boolean) => {
+              if (on !== entry.settingEnabled) {
+                this.handleMultiSlotToggle(entry, on);
+              }
+            });
+        }
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center);
+
+      // Expandable read-only region list for Official / Community pools
+      if (this.expandedPoolSlot === entry.slot && entry.regions.length > 0) {
+        Column({ space: 0 }) {
+          ForEach(entry.regions, (region: RemoteOfficialRegionItem) => {
+            Row({ space: 8 }) {
+              Column()
+                .width(6)
+                .height(6)
+                .borderRadius(3)
+                .backgroundColor(this.regionDotColor(region));
+              Text(region.label)
+                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                .fontColor(this.palette.ink)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .layoutWeight(1);
+              Text(this.regionStatusLabel(region))
+                .fontSize(scaledFont(12, this.store.textSizeIndex))
+                .fontFamily(region.rtt !== null ? MONO_FONT_FAMILY : '')
+                .fontColor(this.palette.ink3);
+            }
+            .width('100%')
+            .padding({ left: 36, right: 4, top: 4, bottom: 4 });
+          }, (region: RemoteOfficialRegionItem) => `${entry.slot}/${region.id}/${region.state}/${region.rtt ?? ''}`);
+        }
+        .width('100%');
+      }
+    }
+    .width('100%')
+    .padding({ left: 14, right: 14, top: 11, bottom: 11 });
+  }
+
+  @Builder
+  private MultiRelayWarningDialog(warning: MultiRelayDisableWarning) {
+    Stack() {
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor(this.palette.scrim)
+        .onClick(() => {
+          this.pendingMultiWarning = null;
+        });
+
+      Column({ space: 12 }) {
+        Row({ space: 8 }) {
+          KettuIcon({ icon: 'alert', iconSize: 20, tint: this.palette.warning });
+          Text(warning.action === 'remove'
+            ? relayComboStrings(this.strings.language).warnRemoveTitle
+            : relayComboStrings(this.strings.language).warnDisableTitle)
+            .fontSize(scaledFont(17.5, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.palette.ink)
+            .layoutWeight(1);
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center);
+
+        Text(this.multiWarningBody(warning))
+          .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+          .lineHeight(scaledFont(20, this.store.textSizeIndex))
+          .fontColor(this.palette.ink2)
+          .width('100%');
+
+        Row({ space: 6 }) {
+          Blank();
+          Text(this.strings.actionCancel)
+            .fontSize(scaledFont(15, this.store.textSizeIndex))
+            .fontColor(this.palette.ink2)
+            .padding({ left: 14, right: 14, top: 9, bottom: 9 })
+            .borderRadius(10)
+            .onClick(() => {
+              this.pendingMultiWarning = null;
+            });
+          Text(warning.action === 'remove'
+            ? relayComboStrings(this.strings.language).warnContinueRemove
+            : relayComboStrings(this.strings.language).warnContinueDisable)
+            .fontSize(scaledFont(15, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.dangerStrong)
+            .padding({ left: 14, right: 10, top: 9, bottom: 9 })
+            .borderRadius(10)
+            .onClick(() => {
+              this.confirmMultiWarningAction();
+            });
+        }
+        .width('100%');
+      }
+      .width('88%')
+      .constraintSize({ maxWidth: 360 })
+      .padding({ left: 20, right: 20, top: 20, bottom: 14 })
+      .borderRadius(24)
+      .backgroundColor(this.palette.card)
+      .border({ width: 0.5, color: this.palette.line })
+      .shadow({ radius: 24, color: '#33000000', offsetY: 8 })
+      .onClick(() => {});
+    }
+    .width('100%')
+    .height('100%');
+  }
+
+  @Builder
+  private OwnRelayEditorSheet() {
+    Column({ space: 0 }) {
+      Row({ space: 10 }) {
+        Text(this.editingOwnId.length > 0
+          ? relayComboStrings(this.strings.language).ownEditTitle
+          : relayComboStrings(this.strings.language).ownAddTitle)
+          .fontSize(scaledFont(18, this.store.textSizeIndex))
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+          .layoutWeight(1);
+
+        PasteButton({ text: PasteDescription.PASTE, buttonType: ButtonType.Normal })
+          .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.primaryInk)
+          .backgroundColor(this.palette.subtle)
+          .borderRadius(8)
+          .padding({ left: 9, right: 9, top: 5, bottom: 5 })
+          .onClick((_event: ClickEvent, result: PasteButtonOnClickResult) => {
+            if (result === PasteButtonOnClickResult.SUCCESS) {
+              void this.pasteOwnRelayLink();
+            }
+          });
+
+        Button({ type: ButtonType.Circle }) {
+          KettuIcon({ icon: 'close', iconSize: 16, tint: this.palette.ink2 });
+        }
+        .width(32)
+        .height(32)
+        .backgroundColor(this.palette.subtle)
+        .onClick(() => {
+          this.ownSheetOpen = false;
+        });
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+      .padding({ left: 20, right: 16, top: 14, bottom: 12 });
+
+      Scroll() {
+        Column({ space: 12 }) {
+          Column({ space: 5 }) {
+            Text(relayComboStrings(this.strings.language).ownNameLabel)
+              .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+              .fontColor(this.palette.ink3)
+              .width('100%');
+            TextInput({
+              text: this.ownNameDraft,
+              placeholder: relayComboStrings(this.strings.language).ownNamePlaceholder,
+            })
+              .height(42)
+              .maxLength(64)
+              .fontSize(scaledFont(14, this.store.textSizeIndex))
+              .fontColor(this.palette.ink)
+              .placeholderColor(this.palette.faint)
+              .backgroundColor(this.palette.card)
+              .border({ width: 0.5, color: this.palette.line })
+              .borderRadius(12)
+              .padding({ left: 12, right: 12 })
+              .enabled(!this.ownSheetBusy)
+              .onChange((val: string) => {
+                this.ownNameDraft = val;
+              });
+          }
+          .width('100%');
+
+          Column({ space: 5 }) {
+            Text(relayComboStrings(this.strings.language).ownUrlLabel)
+              .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+              .fontColor(this.palette.ink3)
+              .width('100%');
+            TextInput({
+              text: this.ownUrlDraft,
+              placeholder: relayComboStrings(this.strings.language).ownUrlPlaceholder,
+            })
+              .height(42)
+              .fontFamily(MONO_FONT_FAMILY)
+              .fontSize(scaledFont(13, this.store.textSizeIndex))
+              .fontColor(this.palette.ink)
+              .placeholderColor(this.palette.faint)
+              .backgroundColor(this.palette.card)
+              .border({ width: 0.5, color: this.palette.line })
+              .borderRadius(12)
+              .padding({ left: 12, right: 12 })
+              .enabled(!this.ownSheetBusy)
+              .onChange((val: string) => {
+                this.applyOwnUrlOrLinkInput(val);
+              });
+          }
+          .width('100%');
+
+          Column({ space: 5 }) {
+            Text(relayComboStrings(this.strings.language).ownKeyLabel)
+              .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+              .fontColor(this.palette.ink3)
+              .width('100%');
+            TextInput({
+              text: this.ownKeyDraft,
+              placeholder: this.editingOwnId.length > 0
+                ? relayComboStrings(this.strings.language).ownKeyKeepPlaceholder
+                : relayComboStrings(this.strings.language).ownKeyPlaceholder,
+            })
+              .height(42)
+              .type(InputType.Password)
+              .fontFamily(MONO_FONT_FAMILY)
+              .fontSize(scaledFont(13, this.store.textSizeIndex))
+              .fontColor(this.palette.ink)
+              .placeholderColor(this.palette.faint)
+              .backgroundColor(this.palette.card)
+              .border({ width: 0.5, color: this.palette.line })
+              .borderRadius(12)
+              .padding({ left: 12, right: 12 })
+              .enabled(!this.ownSheetBusy)
+              .onChange((val: string) => {
+                this.ownKeyDraft = val;
+                this.ownSheetError = '';
+              });
+          }
+          .width('100%');
+
+          Column({ space: 5 }) {
+            Text(relayComboStrings(this.strings.language).ownPinLabel)
+              .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+              .fontColor(this.palette.ink3)
+              .width('100%');
+            TextInput({
+              text: this.ownPinDraft,
+              placeholder: relayComboStrings(this.strings.language).ownPinPlaceholder,
+            })
+              .height(42)
+              .fontFamily(MONO_FONT_FAMILY)
+              .fontSize(scaledFont(13, this.store.textSizeIndex))
+              .fontColor(this.palette.ink)
+              .placeholderColor(this.palette.faint)
+              .backgroundColor(this.palette.card)
+              .border({ width: 0.5, color: this.palette.line })
+              .borderRadius(12)
+              .padding({ left: 12, right: 12 })
+              .enabled(!this.ownSheetBusy)
+              .onChange((val: string) => {
+                this.ownPinDraft = val;
+                this.ownSheetError = '';
+              });
+          }
+          .width('100%');
+
+          if (this.ownSheetError.length > 0) {
+            Row({ space: 8 }) {
+              KettuIcon({ icon: 'alert', iconSize: 15, tint: this.palette.dangerStrong });
+              Text(this.ownSheetError)
+                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                .lineHeight(scaledFont(17.5, this.store.textSizeIndex))
+                .fontColor(this.palette.danger)
+                .layoutWeight(1);
+            }
+            .width('100%')
+            .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+            .backgroundColor(this.palette.dangerTint)
+            .borderRadius(12)
+            .border({ width: 0.5, color: this.palette.dangerBorder });
+          }
+
+          Button() {
+            Row({ space: 8 }) {
+              if (this.ownSheetBusy) {
+                TurnDots({
+                  color: this.palette.primaryInk,
+                  dotGridSize: 13,
+                  reduceMotion: this.store.reduceMotion,
+                });
+              }
+              Text(this.ownSheetBusy
+                ? relayComboStrings(this.strings.language).ownChecking
+                : (this.editingOwnId.length > 0
+                  ? relayComboStrings(this.strings.language).ownSaveChanges
+                  : relayComboStrings(this.strings.language).ownSaveAndConnect))
+                .fontSize(scaledFont(15, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.primaryInk);
+            }
+          }
+          .width('100%')
+          .height(44)
+          .borderRadius(12)
+          .backgroundColor(this.ownUrlDraft.trim().length > 0 ? this.palette.primaryBg : this.palette.disabled)
+          .enabled(this.ownUrlDraft.trim().length > 0 && !this.ownSheetBusy)
+          .onClick(() => {
+            void this.submitOwnRelaySheet();
+          });
+
+          if (this.editingOwnId.length > 0) {
+            Button(relayComboStrings(this.strings.language).ownRemoveButton)
+              .width('100%')
+              .height(42)
+              .borderRadius(12)
+              .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.dangerStrong)
+              .backgroundColor(this.palette.dangerTint)
+              .border({ width: 0.5, color: this.palette.dangerBorder })
+              .enabled(!this.ownSheetBusy)
+              .onClick(() => {
+                this.requestRemoveOwnRelay(this.editingOwnId);
+              });
+          }
+        }
+        .width('100%')
+        .padding({ left: 16, right: 16, top: 4, bottom: 32 });
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .align(Alignment.Top)
+      .scrollBar(BarState.Off);
     }
     .width('100%')
     .height('100%')

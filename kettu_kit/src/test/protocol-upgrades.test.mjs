@@ -4,6 +4,7 @@ import zlib from 'node:zlib';
 import {
   buildHarmonyHello,
   currentCryptoPrimitives,
+  DEVICE_LIST_WATCH_FEATURE,
   encodeBase64Url,
   EncryptedChannel,
   HostConnection,
@@ -131,6 +132,7 @@ test('buildHarmonyHello negotiates all HM-6 wire protocol features and deduplica
     TOOL_DIGESTS_FEATURE,
     TOOL_OUTPUT_APPEND_FEATURE,
     RESPONSE_STREAM_FEATURE,
+    DEVICE_LIST_WATCH_FEATURE,
     RELAY_REGIONS_FEATURE,
   ]);
 });
