@@ -8,8 +8,18 @@ import {
   AccountPairingFailure,
   AccountPairingStep,
   AgentCapabilities,
+  AgentDefaultProviderChoice,
+  AgentProvidersConfig,
   ArtifactSummary,
   AutoCompactSettings,
+  BoundModelProvider,
+  boundProvidersFor,
+  classifyProviderSwitch,
+  defaultProviderViewFor,
+  HostModelProvider,
+  isOfficialDisabledFor,
+  resolveEffectiveSessionProvider,
+  SessionProviderView,
   appendLiveLoad,
   BotAvatarCrop,
   BotChangeDecision,
@@ -331,6 +341,13 @@ import {
   parseVersionFilesResult,
 } from '@kettu/kit';
 import { accountSession, accountTransport } from './AccountState';
+import {
+  listAllAgentProviders,
+  listModelProviders,
+  ProvidersRpcCaller,
+  setAgentDefaultProvider as rpcSetAgentDefaultProvider,
+  setAgentOfficialDisabled as rpcSetAgentOfficialDisabled,
+} from './ProvidersProtocol';
 import {
   buildAddCatalogSkillParams,
   buildAddCommunitySkillParams,
@@ -800,6 +817,11 @@ export class AppStore {
   agentOptionsByHost: Record<string, AgentStartOptions[]> = {};
   hostAgentsByHost: Record<string, LiveAgent[]> = {};
   allAgentsByHost: Record<string, LiveAgentStatus[]> = {};
+  hostProvidersByHost: Record<string, HostModelProvider[]> = {};
+  agentProvidersByHost: Record<string, Record<string, AgentProvidersConfig>> = {};
+  providersRevision: number = 0;
+  private optimisticProviderBySession: Map<string, SessionProviderView | null> = new Map();
+  private providerSwitchTokens: Map<string, number> = new Map();
   hostProjectsByHost: Record<string, LiveProject[]> = {};
   routines: Routine[] = [];
   routinesLoadedByHost: Record<string, boolean> = {};
@@ -3200,6 +3222,7 @@ export class AppStore {
     options: Record<string, string | boolean> = {},
     summarize: boolean = false,
     refs: ContentRefItem[] = [],
+    provider?: SessionProviderView | null,
   ): Promise<boolean> {
     const trimmed = text.trim();
     const box = this.attachmentDrafts.get(sessionId);
@@ -3209,12 +3232,19 @@ export class AppStore {
     }
     const target = this.target(sessionId);
     if (target === undefined) return false;
+    const slash = sessionId.indexOf('/');
+    const hostId = this.findSession(sessionId)?.hostId ?? (slash > 0 ? sessionId.substring(0, slash) : '');
+    const resolvedProvider = hostId.length > 0
+      ? this.resolveProviderForStart(hostId, agentId, provider)
+      : provider;
     const taken = this.loadDraft(sessionId).text;
     const tiles = box?.take() ?? [];
     if (taken.trim() === trimmed) this.setDraft(sessionId, '');
     try {
       await target.client.call(
-        target.client.wire.switchSessionAgent(target.id, agentId, trimmed, options, summarize, attachments, refs),
+        target.client.wire.switchSessionAgent(
+          target.id, agentId, trimmed, options, summarize, attachments, refs, resolvedProvider,
+        ),
       );
       return true;
     } catch {
@@ -5934,6 +5964,200 @@ export class AppStore {
     else clear();
   }
 
+  private providersRpcFor(hostId: string): ProvidersRpcCaller {
+    return (method: string, params: Object | null): Promise<Object | null> =>
+      this.requestHost(hostId, method, params);
+  }
+
+  providersForHost(hostId: string): HostModelProvider[] {
+    return this.hostProvidersByHost[hostId] ?? [];
+  }
+
+  providerForHost(hostId: string, providerId: string): HostModelProvider | undefined {
+    const list = this.providersForHost(hostId);
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].id === providerId) return list[i];
+    }
+    return undefined;
+  }
+
+  agentProviderConfig(hostId: string, agentId: string): AgentProvidersConfig {
+    const map = this.agentProvidersByHost[hostId];
+    if (map !== undefined && map[agentId] !== undefined) {
+      return map[agentId];
+    }
+    return { bindings: [] };
+  }
+
+  boundProviders(hostId: string, agentId: string): BoundModelProvider[] {
+    return boundProvidersFor(agentId, this.agentProviderConfig(hostId, agentId), this.providersForHost(hostId));
+  }
+
+  isOfficialDisabled(hostId: string, agentId: string): boolean {
+    return isOfficialDisabledFor(agentId, this.agentProviderConfig(hostId, agentId));
+  }
+
+  defaultProviderView(hostId: string, agentId: string): SessionProviderView | null {
+    return defaultProviderViewFor(agentId, this.agentProviderConfig(hostId, agentId), this.providersForHost(hostId));
+  }
+
+  baseSessionProvider(sessionId: string): SessionProviderView | null {
+    const thread = this.getThread(sessionId);
+    if (thread.provider !== undefined) return thread.provider;
+    const summary = this.findSession(sessionId);
+    return summary?.provider ?? null;
+  }
+
+  effectiveSessionProvider(sessionId: string): SessionProviderView | null {
+    const hasOpt = this.optimisticProviderBySession.has(sessionId);
+    const opt = hasOpt ? (this.optimisticProviderBySession.get(sessionId) ?? null) : null;
+    const thread = this.getThread(sessionId);
+    const summary = this.findSession(sessionId);
+    const pending = thread.pendingProvider !== undefined ? thread.pendingProvider : summary?.pendingProvider;
+    const base = thread.provider !== undefined ? thread.provider : summary?.provider;
+    return resolveEffectiveSessionProvider(hasOpt, opt, pending, base);
+  }
+
+  async refreshHostProviders(hostId: string): Promise<void> {
+    if (!this.hostOnline(hostId)) return;
+    try {
+      const list = await listModelProviders(this.providersRpcFor(hostId));
+      this.hostProvidersByHost = recordSet(this.hostProvidersByHost, hostId, list);
+      this.providersRevision++;
+    } catch {
+      // Optional on older hosts.
+    }
+  }
+
+  async refreshAgentProviders(hostId: string): Promise<void> {
+    if (!this.hostOnline(hostId)) return;
+    try {
+      const map = await listAllAgentProviders(this.providersRpcFor(hostId));
+      this.agentProvidersByHost = recordSet(this.agentProvidersByHost, hostId, map);
+      this.providersRevision++;
+    } catch {
+      // Optional on older hosts.
+    }
+  }
+
+  async refreshHostModelProviders(hostId: string): Promise<void> {
+    if (!this.hostOnline(hostId)) return;
+    await Promise.all([
+      this.refreshHostProviders(hostId),
+      this.refreshAgentProviders(hostId),
+    ]);
+  }
+
+  async setAgentDefaultProvider(
+    hostId: string,
+    agentId: string,
+    choice: AgentDefaultProviderChoice | null,
+  ): Promise<AgentProvidersConfig | null> {
+    if (!this.hostOnline(hostId)) return null;
+    try {
+      const updated = await rpcSetAgentDefaultProvider(this.providersRpcFor(hostId), agentId, choice);
+      const current = this.agentProvidersByHost[hostId] ?? {};
+      this.agentProvidersByHost = recordSet(
+        this.agentProvidersByHost,
+        hostId,
+        recordSet(current, agentId, updated),
+      );
+      this.providersRevision++;
+      return updated;
+    } catch {
+      return null;
+    }
+  }
+
+  async setAgentOfficialDisabled(
+    hostId: string,
+    agentId: string,
+    disabled: boolean,
+  ): Promise<AgentProvidersConfig | null> {
+    if (!this.hostOnline(hostId)) return null;
+    try {
+      const updated = await rpcSetAgentOfficialDisabled(this.providersRpcFor(hostId), agentId, disabled);
+      const current = this.agentProvidersByHost[hostId] ?? {};
+      this.agentProvidersByHost = recordSet(
+        this.agentProvidersByHost,
+        hostId,
+        recordSet(current, agentId, updated),
+      );
+      this.providersRevision++;
+      return updated;
+    } catch {
+      return null;
+    }
+  }
+
+  private resolveProviderForStart(
+    hostId: string,
+    agentId: string,
+    provider?: SessionProviderView | null,
+  ): SessionProviderView | null | undefined {
+    if (this.isOfficialDisabled(hostId, agentId)) {
+      if (provider !== undefined && provider !== null) return provider;
+      const fallback = this.defaultProviderView(hostId, agentId);
+      return fallback !== null ? fallback : undefined;
+    }
+    return provider;
+  }
+
+  async setSessionProvider(
+    id: string,
+    provider: SessionProviderView | null,
+    officialModelId?: string,
+  ): Promise<boolean> {
+    const target = this.target(id);
+    if (target === undefined || !this.isLive(id)) return false;
+    const summary = this.findSession(id);
+    const thread = this.getThread(id);
+    const slash = id.indexOf('/');
+    const hostId = summary?.hostId ?? (slash > 0 ? id.substring(0, slash) : '');
+    const agentId = summary?.agentId ?? thread.agentId ?? '';
+    if (provider === null && hostId.length > 0 && agentId.length > 0 && this.isOfficialDisabled(hostId, agentId)) {
+      return false;
+    }
+    const base = this.baseSessionProvider(id);
+    let hasTurns = thread.older !== undefined;
+    if (!hasTurns) {
+      for (let i = 0; i < thread.entries.length; i++) {
+        if (thread.entries[i].kind === 'user') {
+          hasTurns = true;
+          break;
+        }
+      }
+    }
+    const switchMode = classifyProviderSwitch(agentId, hasTurns, base, provider);
+    const sameProtocol = switchMode === 'same-protocol';
+    const nextToken = (this.providerSwitchTokens.get(id) ?? 0) + 1;
+    this.providerSwitchTokens.set(id, nextToken);
+    this.optimisticProviderBySession.set(id, provider);
+    this.providersRevision++;
+    try {
+      await target.client.call(target.client.wire.setSessionProvider(target.id, provider, sameProtocol));
+      if (provider === null && officialModelId !== undefined && officialModelId.length > 0) {
+        const modelOpt = (thread.config ?? []).find((opt: SessionConfig): boolean => opt.category === 'model');
+        if (modelOpt !== undefined) {
+          await this.setConfig(id, modelOpt.id, officialModelId);
+        }
+      }
+      setTimeout((): void => {
+        if (this.providerSwitchTokens.get(id) !== nextToken) return;
+        this.optimisticProviderBySession.delete(id);
+        this.providersRevision++;
+      }, 450);
+      return true;
+    } catch {
+      if (this.providerSwitchTokens.get(id) === nextToken) {
+        this.optimisticProviderBySession.delete(id);
+        this.providersRevision++;
+      }
+      this.issue(id, 'action');
+      return false;
+    }
+  }
+
   async sessionAction(id: string, action: 'cancel' | 'resumeQueue' | 'retry'): Promise<void> {
     if (!this.isLive(id)) return;
     const target = this.target(id);
@@ -6320,6 +6544,12 @@ export class AppStore {
     if (update.memoryChanged === true) {
       this.hostMemoryRevision++;
     }
+    if (update.providersChanged === true) {
+      void this.refreshHostProviders(hostId);
+    }
+    if (update.agentProvidersChanged !== undefined) {
+      void this.refreshAgentProviders(hostId);
+    }
     if (update.hostEvent !== undefined) {
       const ev = update.hostEvent;
       if (ev.type === 'devices.restarted') {
@@ -6704,13 +6934,14 @@ export class AppStore {
   }
 
   async createSubSession(parentFullId: string, agentId: string, options: Record<string, string | boolean>,
-    promptText: string, attachments: AttachmentRecord[]): Promise<string> {
+    promptText: string, attachments: AttachmentRecord[], provider?: SessionProviderView | null): Promise<string> {
     const parent = this.findSession(parentFullId);
     if (!parent) throw new Error('Parent session unavailable');
     if (!promptText.trim() && attachments.length === 0) throw new Error('Missing first message');
     const client = this.clientFor(parent.hostId);
+    const resolvedProvider = this.resolveProviderForStart(parent.hostId, agentId, provider);
     const response = await client.call(client.wire.createSession(agentId, parent.projectPath || null, options,
-      promptText.trim(), undefined, attachments, rawSessionIdOf(parent.id, parent.hostId)));
+      promptText.trim(), undefined, attachments, rawSessionIdOf(parent.id, parent.hostId), undefined, resolvedProvider));
     if (!response.summary) throw new Error('Missing session');
     return parent.hostId + '/' + response.summary.id;
   }
@@ -6974,11 +7205,13 @@ export class AppStore {
   // Opens the prepared session New session's menus read their options from. Hosts before
   // sessions.prepare answer unknown_method: no config, and the session starts without one.
   async prepareSession(hostId: string, agentId: string, path: string | null,
-    options: Record<string, string | boolean> = {}): Promise<PreparedSessionInfo | null> {
+    options: Record<string, string | boolean> = {},
+    provider?: SessionProviderView | null): Promise<PreparedSessionInfo | null> {
     const client = this.clients.get(hostId);
     if (!client) { throw new Error('Host is offline'); }
+    const resolvedProvider = this.resolveProviderForStart(hostId, agentId, provider);
     try {
-      const response = await client.call(client.wire.prepareSession(agentId, path, options));
+      const response = await client.call(client.wire.prepareSession(agentId, path, options, resolvedProvider));
       if (response.preparedSessionId === undefined) { return null; }
       return { id: response.preparedSessionId, config: response.preparedConfig ?? [] };
     } catch (error) {
@@ -7003,16 +7236,17 @@ export class AppStore {
 
   async createSession(hostId: string, agentId: string, path: string | null,
     options: Record<string, string | boolean> = {}, promptText?: string, preparedId?: string,
-    worktree?: NewWorktree): Promise<string> {
+    worktree?: NewWorktree, provider?: SessionProviderView | null): Promise<string> {
     const client = this.clients.get(hostId);
     if (!client) { throw new Error('Host is offline'); }
     const box = this.attachmentBox(NEW_SESSION_DRAFT, hostId);
     if (!box.ready) throw new Error('Attachments are not ready');
     const attachments = box.records();
     const taken = box.take();
+    const resolvedProvider = this.resolveProviderForStart(hostId, agentId, provider);
     try {
       const response = await client.call(client.wire.createSession(agentId, path, options, promptText, preparedId,
-        attachments, undefined, worktree));
+        attachments, undefined, worktree, resolvedProvider));
       if (!response.summary) throw new Error('Missing session');
       const current = this.loadDraft(NEW_SESSION_DRAFT);
       if (current.text.trim() === (promptText ?? '')) this.setDraft(NEW_SESSION_DRAFT, '');
@@ -7873,6 +8107,7 @@ export class AppStore {
       if (this.libraryVisible) void this.readSharing(host.id);
     }
     void this.refreshHostAgents(host.id);
+    void this.refreshHostModelProviders(host.id);
     void this.refreshHostProjects(host.id);
     if (this.connections.get(host.id)?.pushSupported === true) {
       void this.refreshHostNotifications(host.id);

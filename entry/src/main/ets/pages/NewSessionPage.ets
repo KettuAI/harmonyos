@@ -15,9 +15,11 @@
 import { common } from '@kit.AbilityKit';
 import type {
   ArtifactSummary,
+  BoundModelProvider,
   HostSummary,
   SessionCommand,
   SessionConfig,
+  SessionProviderView,
   SessionSummary,
   StepPick,
   TaskStartInput,
@@ -27,6 +29,8 @@ import type {
 } from '@kettu/kit';
 import {
   insertMentionSign,
+  isBooleanOption,
+  resolveSessionProviderModelLabel,
   showingConfigOptions,
   smartSwitchComputerSelection,
   startValues,
@@ -153,6 +157,8 @@ export struct NewSessionPage {
   @State gitBranch: string = '';
   @State gitChangeCount: number = 0;
   @State config: SessionConfig[] = [];
+  @State draftProviderSet: boolean = false;
+  @State draftProvider: SessionProviderView | null = null;
   @State loading: boolean = false;
   @State starting: boolean = false;
   @State failed: boolean = false;
@@ -257,13 +263,101 @@ export struct NewSessionPage {
   }
 
   private agentDisplayRows(): AgentDisplayRow[] {
+    const _rev = this.store.providersRevision;
+    void _rev;
     return buildAgentDisplayRows(
       this.agents,
       this.store.hostRichAgentsByHost[this.hostId] ?? [],
       this.store.allAgentsByHost[this.hostId] ?? [],
       this.defaultAgentIdFor(this.hostId),
       this.lang(),
+      this.store.providersForHost(this.hostId),
+      this.store.agentProvidersByHost[this.hostId] ?? {},
     );
+  }
+
+  private boundProviders(): BoundModelProvider[] {
+    const _rev = this.store.providersRevision;
+    void _rev;
+    if (this.hostId.length === 0 || this.agentId.length === 0) return [];
+    return this.store.boundProviders(this.hostId, this.agentId);
+  }
+
+  private isOfficialDisabled(): boolean {
+    const _rev = this.store.providersRevision;
+    void _rev;
+    if (this.hostId.length === 0 || this.agentId.length === 0) return false;
+    return this.store.isOfficialDisabled(this.hostId, this.agentId);
+  }
+
+  private effectiveProvider(): SessionProviderView | null {
+    const _rev = this.store.providersRevision;
+    void _rev;
+    if (this.hostId.length === 0 || this.agentId.length === 0) return null;
+    const officialDisabled = this.store.isOfficialDisabled(this.hostId, this.agentId);
+    if (this.draftProviderSet) {
+      if (officialDisabled && this.draftProvider === null) {
+        return this.store.defaultProviderView(this.hostId, this.agentId);
+      }
+      return this.draftProvider;
+    }
+    return this.store.defaultProviderView(this.hostId, this.agentId);
+  }
+
+  private providerArgForStart(): SessionProviderView | null | undefined {
+    if (this.hostId.length === 0 || this.agentId.length === 0) return undefined;
+    const officialDisabled = this.store.isOfficialDisabled(this.hostId, this.agentId);
+    if (this.draftProviderSet) {
+      if (officialDisabled && this.draftProvider === null) {
+        const fb = this.store.defaultProviderView(this.hostId, this.agentId);
+        return fb !== null ? fb : undefined;
+      }
+      return this.draftProvider;
+    }
+    const def = this.store.defaultProviderView(this.hostId, this.agentId);
+    return def !== null ? def : undefined;
+  }
+
+  private hasNoModelSources(): boolean {
+    return this.isOfficialDisabled() && this.effectiveProvider() === null && this.boundProviders().length === 0;
+  }
+
+  private activeProviderName(): string {
+    const prov = this.effectiveProvider();
+    if (prov === null) return '';
+    return this.store.providerForHost(this.hostId, prov.providerId)?.name ?? prov.providerId;
+  }
+
+  private activeProviderModelName(): string {
+    const prov = this.effectiveProvider();
+    if (prov === null) return '';
+    return resolveSessionProviderModelLabel(prov, this.store.providersForHost(this.hostId));
+  }
+
+  private handlePickProvider(provider: SessionProviderView | null, officialModelId?: string): void {
+    if (provider === null) {
+      if (this.store.isOfficialDisabled(this.hostId, this.agentId)) return;
+      this.draftProviderSet = true;
+      this.draftProvider = null;
+      if (officialModelId !== undefined && officialModelId.length > 0) {
+        const modelOpt = this.config.find((item: SessionConfig): boolean => item.category === 'model' && !isBooleanOption(item));
+        if (modelOpt !== undefined) {
+          this.pick(modelOpt.id, officialModelId);
+        }
+        void this.store.setAgentDefaultProvider(this.hostId, this.agentId, { kind: 'official', model: officialModelId });
+      } else {
+        void this.prepare();
+      }
+      return;
+    }
+    this.draftProviderSet = true;
+    this.draftProvider = provider;
+    void this.store.setAgentDefaultProvider(this.hostId, this.agentId, {
+      kind: 'provider',
+      providerId: provider.providerId,
+      model: provider.model,
+    });
+    void this.prepare();
   }
 
   private availableSlashCommands(): SessionCommand[] {
@@ -357,6 +451,8 @@ export struct NewSessionPage {
     this.agentId = '';
     this.projects = [];
     this.config = [];
+    this.draftProviderSet = false;
+    this.draftProvider = null;
     this.projectMissingOnSwitch = false;
     this.projectSwitchNote = '';
     this.agentSwitchNote = '';
@@ -377,6 +473,7 @@ export struct NewSessionPage {
     void this.store.refreshWorkflows(id);
     void this.store.refreshAgentOptions(id);
     void this.store.refreshPluginRefs(id);
+    const providersLoad = this.store.refreshHostModelProviders(id);
     try {
       const agents = await this.store.availableAgents(id);
       let projects: LiveProject[] = [];
@@ -385,6 +482,7 @@ export struct NewSessionPage {
       } catch {
         projects = [];
       }
+      await providersLoad;
       if (!this.visible || generation !== this.generation || this.hostId !== id) return;
       const activeProjects = projects.filter((p: LiveProject): boolean => !p.missing && p.archivedAt === undefined);
       this.agents = agents;
@@ -472,6 +570,13 @@ export struct NewSessionPage {
     const host = this.host();
     const agent = this.agentId;
     if (host === undefined || agent.length === 0) return;
+    if (this.hasNoModelSources()) {
+      if (this.preparedId.length > 0) {
+        void this.store.discardSession(host.id, this.preparedId);
+        this.preparedId = '';
+      }
+      return;
+    }
     const generation = ++this.generation;
     const path = this.noProject || this.projectMissingOnSwitch ? null : (this.project()?.path ?? null);
     const sent: Record<string, string | boolean> = {};
@@ -483,7 +588,7 @@ export struct NewSessionPage {
       this.preparedId = '';
     }
     try {
-      const prepared = await this.store.prepareSession(host.id, agent, path, sent);
+      const prepared = await this.store.prepareSession(host.id, agent, path, sent, this.providerArgForStart());
       if (!this.visible || generation !== this.generation) {
         if (prepared !== null) void this.store.discardSession(host.id, prepared.id);
         return;
@@ -530,6 +635,8 @@ export struct NewSessionPage {
     this.agentSwitchNote = '';
     this.picks = {};
     this.config = [];
+    this.draftProviderSet = false;
+    this.draftProvider = null;
     void this.prepare();
   }
 
@@ -666,6 +773,7 @@ export struct NewSessionPage {
       (!this.prompt.trim() && this.store.newTiles.length === 0)) return;
     const host = this.host();
     if (host === undefined || this.agentId.length === 0) return;
+    if (this.modeTab !== 'workflow' && this.hasNoModelSources()) return;
     this.starting = true;
     this.failed = false;
     const text = this.prompt.trim();
@@ -703,7 +811,8 @@ export struct NewSessionPage {
         return;
       }
       const id = await this.store.createSession(host.id, this.agentId, projectPath, options,
-        text.length > 0 ? text : undefined, preparedId.length > 0 ? preparedId : undefined, worktree);
+        text.length > 0 ? text : undefined, preparedId.length > 0 ? preparedId : undefined, worktree,
+        this.providerArgForStart());
       this.preparedId = '';
       if (this.visible) {
         this.onCreated(id);
@@ -1108,6 +1217,7 @@ export struct NewSessionPage {
           editor: this.editor,
           text: this.prompt,
           enabledState: this.host() !== undefined && this.agentId.length > 0 &&
+            (this.modeTab === 'workflow' || !this.hasNoModelSources()) &&
             (this.prompt.trim().length > 0 || this.store.newTiles.length > 0),
           items: this.store.newTiles,
           canAttach: this.canAttach(),
@@ -1126,6 +1236,11 @@ export struct NewSessionPage {
           agents: this.agents,
           agentId: this.agentId,
           config: this.config,
+          activeProvider: this.effectiveProvider(),
+          activeProviderName: this.activeProviderName(),
+          activeProviderModelName: this.activeProviderModelName(),
+          officialDisabled: this.isOfficialDisabled(),
+          hasUsableProvider: this.boundProviders().length > 0,
           starting: this.starting,
           openCard: this.card,
           hideLocationRow: true,
@@ -1188,8 +1303,17 @@ export struct NewSessionPage {
         agents: this.agents,
         agentId: this.agentId,
         config: this.config,
+        boundProviders: this.boundProviders(),
+        hostProviders: this.store.providersForHost(this.hostId),
+        activeProvider: this.effectiveProvider(),
+        baseProvider: this.effectiveProvider(),
+        officialDisabled: this.isOfficialDisabled(),
+        hasTurns: false,
         commands: this.availableSlashCommands(),
         onPick: (id: string, value: string | boolean): void => this.pick(id, value),
+        onPickProvider: (provider: SessionProviderView | null, officialModelId?: string): void => {
+          this.handlePickProvider(provider, officialModelId);
+        },
         onChooseHost: (hostId: string): void => { void this.chooseHost(hostId, true); },
         canBrowse: !this.loading && !this.starting && this.host() !== undefined,
         onBrowseFolder: (): void => {

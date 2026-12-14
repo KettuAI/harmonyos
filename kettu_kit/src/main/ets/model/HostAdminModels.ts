@@ -1318,10 +1318,26 @@ export function evaluateRemoteDisconnectGuard(
 
 export type ProviderCategory = 'builtin' | 'aggregator' | 'local' | 'custom';
 
+export type ProviderProtocol = 'anthropic' | 'chat' | 'responses' | 'gemini';
+
+export const PROVIDER_PROTOCOLS: ProviderProtocol[] = ['anthropic', 'chat', 'responses', 'gemini'];
+
+export interface ProviderProtocolProbeStatus {
+  status: string;
+  latencyMs?: number;
+  error?: string;
+}
+
+export interface ProviderStatusInfo {
+  state?: string;
+  protocols?: Record<string, ProviderProtocolProbeStatus>;
+}
+
 export interface ProviderEndpoints {
   anthropic?: string;
   openaiChat?: string;
   openaiResponses?: string;
+  gemini?: string;
 }
 
 export interface ProviderPricing {
@@ -1348,6 +1364,10 @@ export interface ProviderModel {
   pricing?: ProviderPricing;
   capabilities?: ProviderCapabilities;
   custom?: boolean;
+  protocols?: ProviderProtocol[];
+  reasoning?: boolean;
+  reasoningLevels?: string[];
+  missingUpstream?: boolean;
 }
 
 export interface ProviderBalance {
@@ -1386,6 +1406,7 @@ export interface HostModelProvider {
   models: ProviderModel[];
   followPresetUpdates?: boolean;
   balance?: ProviderBalance;
+  status?: ProviderStatusInfo;
   createdAt?: number;
   updatedAt?: number;
   note?: string;
@@ -1425,6 +1446,47 @@ export interface AgentProviderBinding {
   agentName: string;
   providerIds: string[];
   defaultProviderId?: string;
+}
+
+export interface SessionProviderView {
+  providerId: string;
+  model: string;
+  protocol?: ProviderProtocol;
+}
+
+export interface PendingSessionProvider {
+  provider: SessionProviderView | null;
+  sameProtocol: boolean;
+}
+
+export interface AgentProviderTerminalConfig {
+  enabled: boolean;
+  backedUp?: boolean;
+}
+
+export interface AgentProviderBindingConfig {
+  providerId: string;
+  mainModel?: string;
+  fastModel?: string | null;
+  subagentModel?: string | null;
+  contextWindow?: number | null;
+  terminal?: AgentProviderTerminalConfig;
+  convert?: boolean;
+}
+
+export type AgentDefaultProviderChoiceKind = 'official' | 'provider';
+
+export interface AgentDefaultProviderChoice {
+  kind: AgentDefaultProviderChoiceKind;
+  providerId?: string;
+  model?: string | null;
+}
+
+export interface AgentProvidersConfig {
+  bindings: AgentProviderBindingConfig[];
+  defaultSelection?: AgentDefaultProviderChoice | null;
+  /** When true, official/native login and models are hidden and sessions never fall back to them. */
+  officialDisabled?: boolean;
 }
 
 export const PROVIDER_CONTEXT_PRESETS: number[] = [32000, 64000, 128000, 200000, 1000000];
