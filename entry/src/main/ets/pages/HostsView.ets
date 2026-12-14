@@ -3,18 +3,28 @@
 // activity, optional load bars, subtle per-host actions & detail sheet, and Add a computer.
 
 import type {
+  HostActiveRouteInfo,
   HostRelayCapabilities,
+  HostRelayChainItem,
+  HostRelayPreferenceUi,
   HostRelayRoutePreference,
+  HostRemoteDesktopPath,
   HostSignal,
   HostSummary,
   PendingPairingCard,
   SessionSummary,
 } from '@kettu/kit';
 import {
+  buildHostRelayChain,
+  classifyHostActiveRoute,
   effectiveHostRelayPreference,
   formatHostRouteDisplay,
+  hostRelayRouteFromSlot,
+  hostRemoteDesktopPath,
   isDualRelayHost,
   normalizedDeviceName,
+  ownRelayDisplayName,
+  parseHostRelayRouteUi,
   RELAY_URL,
   safeOfficialRegionName,
   sanitizeOfficialRegionLabel,
@@ -23,11 +33,13 @@ import type { AppStore } from '../state/AppStore';
 import {
   emptyRelaySnapshot,
   RELAY_REGION_STATE_KEY,
+  relayRegions,
   RelayRegionRow,
   RelayRegionSnapshot,
 } from '../state/RelayRegionStore';
 import type { ThemePalette } from '../theme/Palette';
 import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
+import { relayComboStrings } from '../theme/RelayComboStrings';
 import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { KettuType, MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
@@ -693,13 +705,76 @@ export struct HostsView {
   }
 
   private routePreferenceDesc(pref: HostRelayRoutePreference): string {
-    if (pref === 'own') {
-      return this.strings.hostRoutePrefOwnDesc;
+    const c = relayComboStrings(this.strings.language);
+    if (pref === 'auto') {
+      return c.routeOverrideAutoDesc;
     }
-    if (pref === 'official') {
-      return this.strings.hostRoutePrefOfficialDesc;
+    if (pref === 'follow') {
+      return c.routeOverrideFollowDesc;
     }
-    return this.strings.hostRoutePrefAutoDesc;
+    return c.routeOverridePreferDesc;
+  }
+
+  private hostRelayChainFor(host: HostSummary): HostRelayChainItem[] {
+    const relay = this.store.savedHostRelay(host.id);
+    const live = typeof relayRegions.hostRelayStatus === 'function'
+      ? relayRegions.hostRelayStatus(host.id)
+      : null;
+    return buildHostRelayChain(host, relay, this.regions.rows, this.regions.ownRows, live);
+  }
+
+  private hostActiveRouteFor(host: HostSummary): HostActiveRouteInfo {
+    const relay = this.store.savedHostRelay(host.id);
+    const live = typeof relayRegions.hostRelayStatus === 'function'
+      ? relayRegions.hostRelayStatus(host.id)
+      : null;
+    return classifyHostActiveRoute(host, relay, this.regions.rows, this.regions.ownRows, live);
+  }
+
+  private hostRdPathFor(host: HostSummary): HostRemoteDesktopPath {
+    const relay = this.store.savedHostRelay(host.id);
+    const live = typeof relayRegions.hostRelayStatus === 'function'
+      ? relayRegions.hostRelayStatus(host.id)
+      : null;
+    return hostRemoteDesktopPath(host, relay, this.regions.rows, this.regions.ownRows, live);
+  }
+
+  private hostRouteUiFor(host: HostSummary): HostRelayPreferenceUi {
+    return parseHostRelayRouteUi(effectiveHostRelayPreference(host.relayPreference), this.hostRelayChainFor(host));
+  }
+
+  private chainItemShortLabel(item: HostRelayChainItem): string {
+    const c = relayComboStrings(this.strings.language);
+    if (item.kind === 'official') return c.officialTitle;
+    if (item.kind === 'community') return c.communityTitle;
+    if (item.name !== undefined && item.name.length > 0) return item.name;
+    if (item.origin !== undefined && item.origin.length > 0) return ownRelayDisplayName(item.origin);
+    return c.ownDefaultName;
+  }
+
+  private defaultPreferRouteFor(host: HostSummary): HostRelayRoutePreference {
+    const ui = this.hostRouteUiFor(host);
+    if (ui.preferredSlot !== null) {
+      return hostRelayRouteFromSlot(ui.preferredSlot);
+    }
+    const chain = this.hostRelayChainFor(host);
+    if (chain.length > 0) {
+      return hostRelayRouteFromSlot(chain[0].slot);
+    }
+    return 'prefer:official';
+  }
+
+  private rdPathSummaryText(host: HostSummary): string {
+    const c = relayComboStrings(this.strings.language);
+    const rd = this.hostRdPathFor(host);
+    if (rd.directOrP2pOnly) {
+      return c.routeRdDirectP2pOnly;
+    }
+    const labels: string[] = [];
+    for (let i = 0; i < rd.relayFallbacks.length; i++) {
+      labels.push(this.chainItemShortLabel(rd.relayFallbacks[i]));
+    }
+    return c.routeRdViaRelays.replace('%s', labels.join(' → '));
   }
 
   private pendingBannerSubtitle(card: PendingPairingCard): string {
@@ -842,10 +917,11 @@ export struct HostsView {
           }
           .groupCard();
 
-          // Per-host 3-way relay route preference segmented control on dual-relay hosts (Auto / Prefer own / Official only)
-          if (isDualRelayHost(this.store.hostRelayCapabilities(this.inspectedHost()!.id))) {
+          // Live Route & Failover Status + Per-host 3-way override (Follow host / Auto / Prefer) + RD path
+          if (this.hostRelayChainFor(this.inspectedHost()!).length > 0 ||
+            isDualRelayHost(this.store.hostRelayCapabilities(this.inspectedHost()!.id))) {
             Column({ space: 8 }) {
-              Text(this.strings.hostRoutePrefHeader)
+              Text(relayComboStrings(this.strings.language).routeSectionTitle)
                 .fontSize(scaledFont(KettuType.section.size, this.store.textSizeIndex))
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.ink3)
@@ -853,36 +929,154 @@ export struct HostsView {
                 .width('100%');
 
               Column({ space: 10 }) {
-                Row({ space: 3 }) {
-                  this.RouteSegmentButton(
-                    this.inspectedHost()!.id,
-                    'auto',
-                    this.strings.hostRoutePrefAuto,
-                    effectiveHostRelayPreference(this.inspectedHost()!.relayPreference) === 'auto',
-                  );
-                  this.RouteSegmentButton(
-                    this.inspectedHost()!.id,
-                    'own',
-                    this.strings.hostRoutePrefOwn,
-                    effectiveHostRelayPreference(this.inspectedHost()!.relayPreference) === 'own',
-                  );
-                  this.RouteSegmentButton(
-                    this.inspectedHost()!.id,
-                    'official',
-                    this.strings.hostRoutePrefOfficial,
-                    effectiveHostRelayPreference(this.inspectedHost()!.relayPreference) === 'official',
-                  );
+                // Active failover / primary status banner
+                if (this.inspectedHost()!.connection !== 'offline') {
+                  Row({ space: 8 }) {
+                    Column()
+                      .width(8)
+                      .height(8)
+                      .borderRadius(4)
+                      .backgroundColor(this.hostActiveRouteFor(this.inspectedHost()!).isFailover
+                        ? this.palette.warning
+                        : this.palette.online);
+                    Text(this.hostActiveRouteFor(this.inspectedHost()!).isFailover
+                      ? relayComboStrings(this.strings.language).routeFailoverBadge
+                        .replace('%d', String(this.hostActiveRouteFor(this.inspectedHost()!).activeRank ?? 2))
+                      : (this.inspectedHost()!.connection === 'direct'
+                        ? relayComboStrings(this.strings.language).routeBadgeDirect
+                        : relayComboStrings(this.strings.language).routePrimaryOnline))
+                      .fontSize(scaledFont(13, this.store.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.hostActiveRouteFor(this.inspectedHost()!).isFailover
+                        ? this.palette.warning
+                        : this.palette.success);
+                    Blank();
+                    if (this.inspectedHost()!.latencyMs !== null) {
+                      Text(`${this.inspectedHost()!.latencyMs} ms`)
+                        .fontSize(scaledFont(12, this.store.textSizeIndex))
+                        .fontFamily(MONO_FONT_FAMILY)
+                        .fontColor(this.palette.ink3);
+                    }
+                  }
+                  .width('100%')
+                  .alignItems(VerticalAlign.Center);
+
+                  if (this.hostActiveRouteFor(this.inspectedHost()!).isFailover &&
+                    this.hostActiveRouteFor(this.inspectedHost()!).primarySlot !== null) {
+                    Text(relayComboStrings(this.strings.language).routeFailoverDetail.replace(
+                      '%s',
+                      this.chainItemShortLabel(this.hostActiveRouteFor(this.inspectedHost()!).primarySlot!),
+                    ))
+                      .fontSize(scaledFont(12, this.store.textSizeIndex))
+                      .lineHeight(scaledFont(17, this.store.textSizeIndex))
+                      .fontColor(this.palette.ink2)
+                      .padding({ left: 10, right: 10, top: 7, bottom: 7 })
+                      .backgroundColor(this.palette.warningTint)
+                      .borderRadius(9)
+                      .width('100%');
+                  }
+                }
+
+                // Active host relay chain pills
+                if (this.hostRelayChainFor(this.inspectedHost()!).length > 0) {
+                  Flex({ wrap: FlexWrap.Wrap }) {
+                    ForEach(this.hostRelayChainFor(this.inspectedHost()!), (item: HostRelayChainItem) => {
+                      Text(`${item.rank !== null ? `#${item.rank} ` : ''}${this.chainItemShortLabel(item)}`)
+                        .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+                        .fontWeight(item.active ? FontWeight.Medium : FontWeight.Regular)
+                        .fontColor(item.active ? this.palette.primaryInk : this.palette.ink2)
+                        .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+                        .backgroundColor(item.active ? this.palette.primaryBg : this.palette.subtle)
+                        .borderRadius(999)
+                        .margin({ right: 6, bottom: 6 });
+                    }, (item: HostRelayChainItem) => `${item.slot}/${item.active}/${item.rank ?? 'auto'}/${item.name ?? ''}`);
+                  }
+                  .width('100%');
+                }
+
+                // 3-way route override segmented control (Follow host / Auto / Prefer)
+                if (this.hostRelayChainFor(this.inspectedHost()!).length >= 2 ||
+                  isDualRelayHost(this.store.hostRelayCapabilities(this.inspectedHost()!.id))) {
+                  Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
+
+                  Text(relayComboStrings(this.strings.language).routeOverrideLabel)
+                    .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink3)
+                    .width('100%');
+
+                  Row({ space: 3 }) {
+                    this.RouteSegmentButton(
+                      this.inspectedHost()!.id,
+                      'follow',
+                      relayComboStrings(this.strings.language).routeOverrideFollow,
+                      this.hostRouteUiFor(this.inspectedHost()!).mode === 'follow',
+                    );
+                    this.RouteSegmentButton(
+                      this.inspectedHost()!.id,
+                      'auto',
+                      relayComboStrings(this.strings.language).routeOverrideAuto,
+                      this.hostRouteUiFor(this.inspectedHost()!).mode === 'auto',
+                    );
+                    this.RouteSegmentButton(
+                      this.inspectedHost()!.id,
+                      this.defaultPreferRouteFor(this.inspectedHost()!),
+                      relayComboStrings(this.strings.language).routeOverridePrefer,
+                      this.hostRouteUiFor(this.inspectedHost()!).mode === 'prefer',
+                    );
+                  }
+                  .width('100%')
+                  .padding(3)
+                  .backgroundColor(this.palette.subtle)
+                  .borderRadius(12);
+
+                  if (this.hostRouteUiFor(this.inspectedHost()!).mode === 'prefer' &&
+                    this.hostRelayChainFor(this.inspectedHost()!).length > 0) {
+                    Flex({ wrap: FlexWrap.Wrap }) {
+                      ForEach(this.hostRelayChainFor(this.inspectedHost()!), (item: HostRelayChainItem) => {
+                        Text(this.chainItemShortLabel(item))
+                          .fontSize(scaledFont(12, this.store.textSizeIndex))
+                          .fontWeight(this.hostRouteUiFor(this.inspectedHost()!).preferredSlot === item.slot
+                            ? FontWeight.Medium : FontWeight.Regular)
+                          .fontColor(this.hostRouteUiFor(this.inspectedHost()!).preferredSlot === item.slot
+                            ? this.palette.primaryInk : this.palette.ink2)
+                          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                          .backgroundColor(this.hostRouteUiFor(this.inspectedHost()!).preferredSlot === item.slot
+                            ? this.palette.control : this.palette.subtle)
+                          .borderRadius(999)
+                          .margin({ right: 6, bottom: 6 })
+                          .onClick(() => {
+                            this.store.setHostRelayPreference(this.inspectedHost()!.id, hostRelayRouteFromSlot(item.slot));
+                          });
+                      }, (item: HostRelayChainItem) => `pick/${item.slot}/${this.hostRouteUiFor(this.inspectedHost()!).preferredSlot ?? ''}`);
+                    }
+                    .width('100%');
+                  }
+
+                  Text(this.routePreferenceDesc(effectiveHostRelayPreference(this.inspectedHost()!.relayPreference)))
+                    .fontSize(scaledFont(12, this.store.textSizeIndex))
+                    .lineHeight(scaledFont(17, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink3)
+                    .width('100%');
+                }
+
+                // Remote Desktop cross-network QoS path summary
+                Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
+                Row({ space: 8 }) {
+                  Text(relayComboStrings(this.strings.language).routeRdPathTitle)
+                    .fontSize(scaledFont(12, this.store.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.ink3);
+                  Blank();
+                  Text(this.rdPathSummaryText(this.inspectedHost()!))
+                    .fontSize(scaledFont(12, this.store.textSizeIndex))
+                    .fontColor(this.hostRdPathFor(this.inspectedHost()!).directOrP2pOnly
+                      ? this.palette.warning : this.palette.ink2)
+                    .maxLines(2)
+                    .textAlign(TextAlign.End)
+                    .layoutWeight(1);
                 }
                 .width('100%')
-                .padding(3)
-                .backgroundColor(this.palette.subtle)
-                .borderRadius(12);
-
-                Text(this.routePreferenceDesc(effectiveHostRelayPreference(this.inspectedHost()!.relayPreference)))
-                  .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                  .lineHeight(scaledFont(18, this.store.textSizeIndex))
-                  .fontColor(this.palette.ink3)
-                  .width('100%');
+                .alignItems(VerticalAlign.Top);
               }
               .width('100%')
               .padding({ left: 12, right: 12, top: 12, bottom: 12 })

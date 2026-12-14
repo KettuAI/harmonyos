@@ -2,6 +2,9 @@
 // relay tokens, and the account's device list. Pure ArkTS: the platform injects
 // the HTTP transport, the credential vault, and the PKCE randomness.
 
+import type { RelayGroup } from './ProtocolTypes';
+import { effectiveRelayGroups, parseRelayGroups, relayTokenGroups } from './Relay';
+
 // This app's public OAuth client: PKCE S256 and a private-use redirect scheme (RFC 8252).
 export const ACCOUNT_ORIGIN: string = 'https://www.kettu.sh';
 export const ACCOUNT_CLIENT_ID: string = 'kettu-harmonyos';
@@ -72,6 +75,17 @@ export interface AccountReading {
   subscription: AccountSubscription;
   plan?: AccountPlan | null;
   usage?: AccountUsage | null;
+  /** Relay pool groups granted to this account (`'official'`, `'community'`). */
+  relayGroups?: RelayGroup[];
+}
+
+interface AccountMeResponse {
+  account: AccountProfile;
+  subscription: AccountSubscription;
+  plan?: AccountPlan | null;
+  usage?: AccountUsage | null;
+  relayGroups?: unknown;
+  relay_groups?: unknown;
 }
 
 interface AccountSubscription {
@@ -87,6 +101,15 @@ export interface AccountTokens {
 export interface AccountRelayToken {
   token: string;
   expiresAt: number;
+  /** Relay groups authorized by the relay token (or response payload). */
+  relayGroups?: RelayGroup[];
+}
+
+interface RelayTokenResponse {
+  token: string;
+  expiresAt: number;
+  relayGroups?: unknown;
+  relay_groups?: unknown;
 }
 
 export interface AccountResponse {
@@ -186,7 +209,8 @@ export function validAccount(reading: AccountReading): boolean {
     (reading.account.avatarUrl === undefined || reading.account.avatarUrl === null || typeof reading.account.avatarUrl === 'string') &&
     reading.subscription !== null && typeof reading.subscription === 'object' && nonempty(reading.subscription.status) &&
     (reading.plan === undefined || reading.plan === null || validPlan(reading.plan)) &&
-    (reading.usage === undefined || reading.usage === null || validUsage(reading.usage));
+    (reading.usage === undefined || reading.usage === null || validUsage(reading.usage)) &&
+    (reading.relayGroups === undefined || Array.isArray(reading.relayGroups));
 }
 
 const CLIENT_KINDS: string[] = ['desktop', 'daemon', 'ios', 'android', 'harmonyos', 'web'];
@@ -343,11 +367,14 @@ export class AccountService {
 
   async me(accessToken: string, language: string): Promise<AccountReading> {
     const headers: Record<string, string> = { Authorization: `Bearer ${accessToken}`, 'Accept-Language': language };
-    const reading = JSON.parse(await this.send('/api/v1/me', 'GET', headers, '')) as AccountReading;
+    const rawReading = JSON.parse(await this.send('/api/v1/me', 'GET', headers, '')) as AccountMeResponse;
+    const reading: AccountReading = rawReading as AccountReading;
     // Optional plan readings can be absent or malformed without ending a valid sign-in, as on iOS.
     if (reading !== null && typeof reading === 'object') {
       reading.plan = validPlan(reading.plan) ? reading.plan : null;
       reading.usage = validUsage(reading.usage) ? reading.usage : null;
+      const parsedGroups = parseRelayGroups(rawReading.relayGroups ?? rawReading.relay_groups);
+      reading.relayGroups = parsedGroups;
     }
     if (!validAccount(reading)) {
       throw new AccountError('service');
@@ -371,15 +398,31 @@ export class AccountService {
     const usage: AccountUsage | null = reading.usage ? {
       devices: reading.usage.devices, storageBytes: reading.usage.storageBytes,
     } : null;
-    return { account: profile, subscription: { status: reading.subscription.status }, plan: plan, usage: usage };
+    const normalized: AccountReading = {
+      account: profile,
+      subscription: { status: reading.subscription.status },
+      plan: plan,
+      usage: usage,
+    };
+    if (reading.relayGroups !== undefined) {
+      normalized.relayGroups = reading.relayGroups;
+    }
+    return normalized;
   }
 
   async relayToken(accessToken: string): Promise<AccountRelayToken> {
     const headers: Record<string, string> = { Authorization: `Bearer ${accessToken}` };
-    const result = JSON.parse(await this.send('/api/v1/relay/token', 'POST', headers, '')) as AccountRelayToken;
-    if (result === null || !nonempty(result.token) || result.token.length > 4096 ||
-      !count(result.expiresAt) || result.expiresAt <= this.now()) {
+    const raw = JSON.parse(await this.send('/api/v1/relay/token', 'POST', headers, '')) as RelayTokenResponse;
+    if (raw === null || !nonempty(raw.token) || raw.token.length > 4096 ||
+      !count(raw.expiresAt) || raw.expiresAt <= this.now()) {
       throw new AccountError('service');
+    }
+    const result: AccountRelayToken = { token: raw.token, expiresAt: raw.expiresAt };
+    const bodyGroups = parseRelayGroups(raw.relayGroups ?? raw.relay_groups);
+    if (bodyGroups !== undefined) {
+      result.relayGroups = bodyGroups;
+    } else if (raw.token.startsWith('kr1.')) {
+      result.relayGroups = effectiveRelayGroups(relayTokenGroups(raw.token));
     }
     return result;
   }
@@ -469,6 +512,8 @@ export interface AccountViewState {
   reading: AccountReading | null;
   error: string;
   reason?: string;
+  /** Effective relay pool groups authorized for this account (`[]` when signed out). */
+  relayGroups?: RelayGroup[];
 }
 
 export function initialAccountState(): AccountViewState {
@@ -784,6 +829,20 @@ export class AccountSession {
     return this.relay !== null && this.relay.expiresAt > this.now();
   }
 
+  /** Effective relay pool groups for the signed-in account (defaults to `['community']`). */
+  get relayGroups(): RelayGroup[] {
+    if (this.saved.reading === null) {
+      return [];
+    }
+    if (this.relay !== null && this.relay.relayGroups !== undefined && this.relay.relayGroups.length > 0) {
+      return this.relay.relayGroups.slice();
+    }
+    if (this.saved.reading.relayGroups !== undefined && this.saved.reading.relayGroups.length > 0) {
+      return this.saved.reading.relayGroups.slice();
+    }
+    return ['community'];
+  }
+
   /** Changes across sign-in replacement, including signing back in to the same account. */
   get sessionGeneration(): number {
     return this.generation;
@@ -1023,11 +1082,19 @@ export class AccountSession {
   }
 
   private publish(error: string = '', busy: boolean = false, signingIn: boolean = false, reason: string = ''): void {
-    this.state = {
-      status: this.saved.reading !== null ? 'signedIn' :
-        signingIn || this.saved.pending !== null ? 'signingIn' : 'signedOut',
-      busy: busy, reading: this.saved.reading, error: error, reason: reason,
+    const status = this.saved.reading !== null ? 'signedIn' :
+      signingIn || this.saved.pending !== null ? 'signingIn' : 'signedOut';
+    const next: AccountViewState = {
+      status: status,
+      busy: busy,
+      reading: this.saved.reading,
+      error: error,
+      reason: reason,
     };
+    if (status === 'signedIn') {
+      next.relayGroups = this.relayGroups;
+    }
+    this.state = next;
     this.changed(this.state);
   }
 }

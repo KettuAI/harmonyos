@@ -670,7 +670,7 @@ test('same-account offline relay auto-heal updates offline host relay metadata, 
   assert.equal(rejectedLink.relayUpdates.length, 0);
   assert.equal(f.store.savedHosts.get(rejectedKey).relay, undefined);
 
-  // Per-host route preference updates summary, persists, and notifies link.
+  // Per-host route preference updates summary, persists, and notifies link ('follow' is omitted default; 'auto' is explicit).
   f.store.setHostRelayPreference(offlineKey, 'own');
   assert.equal(f.store.savedHosts.get(offlineKey).relayPreference, 'own');
   assert.equal(f.store.hosts.find(h => h.id === offlineKey).relayPreference, 'own');
@@ -679,9 +679,15 @@ test('same-account offline relay auto-heal updates offline host relay metadata, 
   assert.equal(f.store.hosts.find(h => h.id === offlineKey).relayPreference, 'official');
   assert.deepEqual(offlineLink.routePrefs, ['own', 'official']);
   f.store.setHostRelayPreference(offlineKey, 'auto');
-  assert.equal(f.store.savedHosts.get(offlineKey).relayPreference, undefined);
+  assert.equal(f.store.savedHosts.get(offlineKey).relayPreference, 'auto');
   assert.equal(f.store.hosts.find(h => h.id === offlineKey).relayPreference, 'auto');
   assert.deepEqual(offlineLink.routePrefs, ['own', 'official', 'auto']);
+  f.store.setHostRelayPreference(offlineKey, 'prefer:own:https://nas.example:7443');
+  assert.equal(f.store.savedHosts.get(offlineKey).relayPreference, 'prefer:own:https://nas.example:7443');
+  f.store.setHostRelayPreference(offlineKey, 'follow');
+  assert.equal(f.store.savedHosts.get(offlineKey).relayPreference, undefined);
+  assert.equal(f.store.hosts.find(h => h.id === offlineKey).relayPreference, 'follow');
+  assert.deepEqual(offlineLink.routePrefs, ['own', 'official', 'auto', 'prefer:own:https://nas.example:7443', 'follow']);
 });
 
 test('Phase 2 connection & remote-access ArkUI pages uphold D2-D4, TurnDots, and zero-leak contracts', () => {

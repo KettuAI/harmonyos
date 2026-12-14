@@ -345,3 +345,116 @@ test('parseHostSettings 正确解析 remote.discoverable 与 remote.ownRelayEnab
   assert.equal(off.remote.ownRelayEnabled, false);
   assert.equal(off.remote.ownRelay, 'https://relay.corp.test');
 });
+
+test('multi-relay host-admin RPCs, HostDetails.multiRelay, and settings fields roundtrip cleanly', () => {
+  const wire = new LiveSessions();
+
+  // HostDetails.multiRelay & capabilities
+  const infoReq = wire.hostInfo();
+  const infoRes = wire.receive({
+    type: 'response',
+    id: infoReq.id,
+    result: {
+      name: 'Mac Studio',
+      system: 'darwin',
+      arch: 'arm64',
+      version: '0.1.73',
+      kind: 'desktop',
+      deviceId: 'dev-1',
+      ownRelay: true,
+      dualRelay: true,
+      multiRelay: true,
+      relayMeasure: true,
+    },
+  });
+  assert.equal(infoRes.hostDetails.multiRelay, true);
+  assert.equal(infoRes.hostDetails.dualRelay, true);
+  assert.equal(infoRes.hostDetails.ownRelay, true);
+  assert.equal(infoRes.hostDetails.relayMeasure, true);
+
+  // Settings parsing with multi-relay fields
+  const parsed = parseHostSettings({
+    remote: {
+      enabled: true,
+      relay: true,
+      relayMode: 'priority',
+      officialRelay: true,
+      communityRelay: true,
+      ownRelays: [
+        { id: 'home', name: 'Home NAS', url: 'https://nas.example:7443', pin: null, enabled: true },
+        { id: 'corp', name: null, url: 'https://corp.example:8443', pin: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', enabled: false },
+      ],
+      relayOrder: ['own:home', 'official', 'community', 'own:corp'],
+      webhookRelayId: 'home',
+    },
+  });
+  assert.equal(parsed.remote.relayMode, 'priority');
+  assert.equal(parsed.remote.officialRelay, true);
+  assert.equal(parsed.remote.communityRelay, true);
+  assert.equal(parsed.remote.ownRelays.length, 2);
+  assert.equal(parsed.remote.ownRelays[0].name, 'Home NAS');
+  assert.deepEqual(parsed.remote.relayOrder, ['own:home', 'official', 'community', 'own:corp']);
+  assert.equal(parsed.remote.webhookRelayId, 'home');
+
+  // Settings patch encoding for multi-relay fields
+  const patchReq = wire.updateHostSettings({
+    remote: {
+      relayMode: 'auto',
+      officialRelay: false,
+      communityRelay: true,
+      relayOrder: ['official', 'community', 'own:home'],
+      webhookRelayId: null,
+    },
+  });
+  assert.deepEqual(patchReq.params.patch.remote, {
+    relayMode: 'auto',
+    officialRelay: false,
+    communityRelay: true,
+    relayOrder: ['official', 'community', 'own:home'],
+    webhookRelayId: null,
+  });
+
+  // Multi-relay RPC wire payloads (exact `key` field name matching desktop host-admin)
+  const addReq = wire.remoteAddOwnRelay({
+    url: 'https://nas.example:7443',
+    key: 'krk_0123456789abcdef0123456789abcdef',
+    pin: null,
+    name: 'Home NAS',
+  });
+  assert.equal(addReq.method, 'remote.addOwnRelay');
+  assert.deepEqual(addReq.params, {
+    url: 'https://nas.example:7443',
+    key: 'krk_0123456789abcdef0123456789abcdef',
+    pin: null,
+    name: 'Home NAS',
+  });
+  const addRes = wire.receive({
+    type: 'response',
+    id: addReq.id,
+    result: { ok: true, id: 'home', url: 'https://nas.example:7443', pin: null, version: '0.1.9', features: ['web', 'sync'] },
+  });
+  assert.equal(addRes.ownRelayCheck.ok, true);
+  assert.equal(addRes.ownRelayCheck.id, 'home');
+  assert.deepEqual(addRes.ownRelayCheck.features, ['web', 'sync']);
+
+  const failAdd = wire.remoteAddOwnRelay({ url: 'https://bad.example', key: null, pin: null });
+  const failRes = wire.receive({ type: 'response', id: failAdd.id, result: { ok: false, problem: 'key_refused' } });
+  assert.equal(failRes.ownRelayCheck.ok, false);
+  assert.equal(failRes.ownRelayCheck.problem, 'key_refused');
+
+  const updReq = wire.remoteUpdateOwnRelay({ id: 'home', name: 'Renamed', enabled: false });
+  assert.equal(updReq.method, 'remote.updateOwnRelay');
+  assert.deepEqual(updReq.params, { id: 'home', name: 'Renamed', enabled: false });
+
+  const rmReq = wire.remoteRemoveOwnRelay('home');
+  assert.equal(rmReq.method, 'remote.removeOwnRelay');
+  assert.deepEqual(rmReq.params, { id: 'home' });
+
+  const orderReq = wire.remoteReorderRelays(['official', 'own:home', 'community']);
+  assert.equal(orderReq.method, 'remote.reorderRelays');
+  assert.deepEqual(orderReq.params, { order: ['official', 'own:home', 'community'] });
+
+  const modeReq = wire.remoteSetRelayMode('priority');
+  assert.equal(modeReq.method, 'remote.setRelayMode');
+  assert.deepEqual(modeReq.params, { mode: 'priority' });
+});

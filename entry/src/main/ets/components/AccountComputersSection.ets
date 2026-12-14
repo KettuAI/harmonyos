@@ -20,6 +20,7 @@ import {
 } from '../state/OwnRelayDiscoveryStore';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
+import { relayComboStrings } from '../theme/RelayComboStrings';
 import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { KettuType, MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
@@ -96,6 +97,14 @@ export struct AccountComputersSection {
     return this.account.status === 'signedIn' &&
       (this.devices.status === 'loading' || this.devices.status === 'unavailable' ||
         this.unaddedComputers().length > 0);
+  }
+
+  private ownHeaderLabel(): string {
+    const count = this.ownSummary.count ?? 1;
+    if (count > 1) {
+      return relayComboStrings(this.strings.language).ownDiscMultipleRelaysHeader.replace('%d', String(count));
+    }
+    return this.ownSummary.label;
   }
 
   build() {
@@ -296,14 +305,14 @@ export struct AccountComputersSection {
             // 自建中继域名与证书锁定提示顶栏。
             Row({ space: 8 }) {
               KettuIcon({ icon: 'relay', iconSize: 14, tint: this.palette.ink3 });
-              Text(this.ownSummary.label)
+              Text(this.ownHeaderLabel())
                 .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                .fontFamily(MONO_FONT_FAMILY)
+                .fontFamily((this.ownSummary.count ?? 1) > 1 ? '' : MONO_FONT_FAMILY)
                 .fontColor(this.palette.ink2)
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
                 .layoutWeight(1);
-              if (this.ownSummary.pinned) {
+              if ((this.ownSummary.count ?? 1) <= 1 && this.ownSummary.pinned) {
                 Text(this.strings.raOwnCertPinned)
                   .fontSize(scaledFont(11, this.store.textSizeIndex))
                   .fontWeight(FontWeight.Medium)

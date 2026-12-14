@@ -5,17 +5,27 @@ import {
   decodeBase64Url,
   encodeBase32,
   encodeBase64Url,
+  utf8Decode,
   utf8Encode,
 } from '../crypto/BaseEncoding';
 import { currentCryptoPrimitives } from '../crypto/Primitives';
-import type { HostRelay, OwnRelayEndpoint } from './ProtocolTypes';
+import type { HostRelay, OwnRelayEndpoint, RelayGroup, RelayPolicy, RelayRoutingMode } from './ProtocolTypes';
 
 export const RELAY_PROTOCOL = 1;
 export const RELAY_URL = 'https://relay.kettu.sh';
 export const RELAY_STAGGER_MS = 2000;
+/** How long a priority tier waits on silence before advancing to the next tier. */
+export const PRIORITY_TIER_STAGGER_MS = 1800;
+/** Anti-flap cooldown before failing back to a recovered higher-priority relay tier. */
+export const FAILBACK_COOLDOWN_MS = 60_000;
 export const SIGN_IN_CONTEXT = 'kettu-relay/1';
 export const MAX_RELAY_MESSAGE = 64 * 1024;
 export const MAX_REGIONS = 8;
+/** Maximum saved self-hosted relay entries in host configuration. */
+export const MAX_SAVED_OWN_RELAYS = 8;
+/** Maximum simultaneously enabled self-hosted relays on one host. */
+export const MAX_ENABLED_OWN_RELAYS = 5;
+export const MAX_OWN_RELAY_NAME = 64;
 export const MAX_PROFILE_NAME = 64;
 export const MAX_LISTED_HOSTS = 64;
 export const HOSTS_FEATURE = 'hosts';
@@ -24,13 +34,78 @@ export const RELAY_TOKENS_FEATURE = 'relay-tokens';
 export const DRAIN_FEATURE = 'drain';
 export const REPORTS_FEATURE = 'reports';
 export const ACCESS_KEY_FEATURE = 'access-key';
+export const WEB_FEATURE = 'web';
+export const WEBHOOKS_FEATURE = 'webhooks';
+export const SYNC_FEATURE = 'sync';
 
 const RELAY_HOST_ID_RE = /^[a-z2-7]{26}$/;
 const RELAY_TOKEN_RE = /^[A-Za-z0-9_-]{16,128}$/;
 const REGION_ID_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
+const OWN_RELAY_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+const TOKEN_FAMILY_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const RELAY_TOKEN_PREFIX = 'kr1.';
+const MAX_RELAY_TOKEN_PAYLOAD = 1024;
 const PLATFORM_RE = /^[a-z0-9_-]{1,32}$/;
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f-\u009f]/;
 const VERSION_RE = /^[0-9A-Za-z.+-]{1,32}$/;
+
+export function isRelayGroup(value: unknown): value is RelayGroup {
+  return value === 'official' || value === 'community';
+}
+
+export function isRelayRoutingMode(value: unknown): value is RelayRoutingMode {
+  return value === 'priority' || value === 'auto';
+}
+
+export function isOwnRelayId(value: unknown): value is string {
+  return typeof value === 'string' && OWN_RELAY_ID_RE.test(value);
+}
+
+export function isPolicySlot(value: unknown): value is string {
+  if (value === 'official' || value === 'community') {
+    return true;
+  }
+  if (typeof value !== 'string' || !value.startsWith('own:')) {
+    return false;
+  }
+  const origin = value.slice('own:'.length);
+  return origin.length > 0 && relayOrigin(origin) === origin;
+}
+
+export function parseRelayGroups(value: unknown): RelayGroup[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const out: RelayGroup[] = [];
+  for (let i = 0; i < value.length; i++) {
+    const entry: unknown = value[i];
+    if (isRelayGroup(entry) && !out.includes(entry)) {
+      out.push(entry);
+    }
+  }
+  return out;
+}
+
+export function parseRelayPolicy(value: unknown): RelayPolicy | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  const rec = value as Record<string, unknown>;
+  const mode = rec['mode'];
+  const order = rec['order'];
+  if (!isRelayRoutingMode(mode) || !Array.isArray(order)) {
+    return undefined;
+  }
+  const normalized: string[] = [];
+  const limit = Math.min(order.length, 16);
+  for (let i = 0; i < limit; i++) {
+    const slot: unknown = order[i];
+    if (isPolicySlot(slot) && !normalized.includes(slot)) {
+      normalized.push(slot);
+    }
+  }
+  return { mode, order: normalized };
+}
 
 const ED25519_KEY_BYTES = 32;
 const ED25519_SIG_BYTES = 64;
@@ -53,7 +128,10 @@ export interface RelayRegion {
   id: string;
   url: string;
   name?: string;
+  names?: Record<string, string>;
   pin?: string;
+  bulk?: boolean;
+  group?: RelayGroup;
 }
 
 export interface RelayInfo {
@@ -273,9 +351,53 @@ export function trustedRelay(origin: string, main: string): boolean {
 /** Whether a relay is solely owner-hosted (no trusted Kettu relay URL under `main`). */
 export function isOwnRelay(relay: HostRelay, main: string): boolean {
   if (relay.urls.length === 0) {
-    return relay.own !== undefined;
+    return relay.own !== undefined || (relay.owns !== undefined && relay.owns.length > 0);
   }
   return !relay.urls.some((origin: string): boolean => trustedRelay(origin, main));
+}
+
+/**
+ * Returns all distinct self-hosted relay endpoints advertised by `relay` in host priority order
+ * (never returning origins trusted under `main`).
+ */
+export function hostOwnRelays(relay: HostRelay, main: string): OwnRelayEndpoint[] {
+  const out: OwnRelayEndpoint[] = [];
+  const add = (ep: OwnRelayEndpoint | null | undefined): void => {
+    if (ep === null || ep === undefined || out.length >= MAX_ENABLED_OWN_RELAYS) {
+      return;
+    }
+    if (trustedRelay(ep.url, main)) {
+      return;
+    }
+    for (let i = 0; i < out.length; i++) {
+      if (out[i].url === ep.url) {
+        return;
+      }
+    }
+    out.push(ep);
+  };
+  if (relay.owns !== undefined) {
+    for (let i = 0; i < relay.owns.length; i++) {
+      add(relay.owns[i]);
+    }
+  }
+  add(relay.own);
+  if (out.length === 0 && isOwnRelay(relay, main) && relay.urls.length > 0) {
+    const first = relay.urls[0];
+    add(relay.pin !== undefined ? { url: first, pin: relay.pin } : { url: first });
+  }
+  return out;
+}
+
+/** Returns all official Kettu relay URLs declared by the host (trusted under `main`). */
+export function officialRelayUrls(relay: HostRelay, main: string): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < relay.urls.length; i++) {
+    if (trustedRelay(relay.urls[i], main)) {
+      out.push(relay.urls[i]);
+    }
+  }
+  return out;
 }
 
 /** Whether a relay origin is owner-hosted rather than a trusted Kettu domain under `main`. */
@@ -607,6 +729,38 @@ export function connectMessage(token: string | null): DeviceToRelay {
   return out;
 }
 
+function parseOwnRelayEndpointValue(value: unknown): OwnRelayEndpoint | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  const ownRec = value as Record<string, unknown>;
+  const ownUrl = ownRec['url'];
+  if (typeof ownUrl !== 'string' || relayOrigin(ownUrl) !== ownUrl) {
+    return undefined;
+  }
+  const out: OwnRelayEndpoint = { url: ownUrl };
+  const rawId = ownRec['id'];
+  if (isOwnRelayId(rawId)) {
+    out.id = rawId;
+  }
+  const rawName = ownRec['name'];
+  if (typeof rawName === 'string') {
+    const trimmed = rawName.trim();
+    if (trimmed.length > 0 && trimmed.length <= MAX_OWN_RELAY_NAME && !CONTROL_CHAR_RE.test(trimmed)) {
+      out.name = trimmed;
+    }
+  }
+  const ownPin = ownRec['pin'];
+  if (
+    typeof ownPin === 'string' &&
+    decodeBase64Url(ownPin)?.length === 32 &&
+    ownUrl.startsWith('https:')
+  ) {
+    out.pin = ownPin;
+  }
+  return out;
+}
+
 export function parseHostRelay(value: unknown): HostRelay | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return null;
@@ -618,7 +772,7 @@ export function parseHostRelay(value: unknown): HostRelay | null {
     return null;
   }
   const urls: string[] = [];
-  const limit = Math.min(rawUrls.length, MAX_REGIONS);
+  const limit = Math.min(rawUrls.length, MAX_REGIONS * 2);
   for (let i = 0; i < limit; i++) {
     const u = rawUrls[i];
     if (typeof u === 'string' && relayOrigin(u) === u) {
@@ -635,24 +789,109 @@ export function parseHostRelay(value: unknown): HostRelay | null {
   ) {
     out.pin = pin;
   }
-  const rawOwn = rec['own'];
-  if (typeof rawOwn === 'object' && rawOwn !== null && !Array.isArray(rawOwn)) {
-    const ownRec = rawOwn as Record<string, unknown>;
-    const ownUrl = ownRec['url'];
-    if (typeof ownUrl === 'string' && relayOrigin(ownUrl) === ownUrl) {
-      const ownEndpoint: OwnRelayEndpoint = { url: ownUrl };
-      const ownPin = ownRec['pin'];
-      if (
-        typeof ownPin === 'string' &&
-        decodeBase64Url(ownPin)?.length === 32 &&
-        ownUrl.startsWith('https:')
-      ) {
-        ownEndpoint.pin = ownPin;
+  const ownEndpoint = parseOwnRelayEndpointValue(rec['own']);
+  let parsedOwns: OwnRelayEndpoint[] | undefined = undefined;
+  const rawOwns = rec['owns'];
+  if (Array.isArray(rawOwns)) {
+    const list: OwnRelayEndpoint[] = [];
+    for (let i = 0; i < rawOwns.length && list.length < MAX_ENABLED_OWN_RELAYS; i++) {
+      const ep = parseOwnRelayEndpointValue(rawOwns[i]);
+      if (ep === undefined) {
+        continue;
       }
-      out.own = ownEndpoint;
+      if (!list.some((item: OwnRelayEndpoint): boolean => item.url === ep.url)) {
+        list.push(ep);
+      }
+    }
+    if (list.length > 0) {
+      parsedOwns = list;
     }
   }
+  const effectiveOwn = ownEndpoint !== undefined ? ownEndpoint : (parsedOwns !== undefined ? parsedOwns[0] : undefined);
+  if (effectiveOwn !== undefined) {
+    out.own = effectiveOwn;
+  }
+  if (parsedOwns !== undefined) {
+    out.owns = parsedOwns;
+  }
+  const parsedGroups = parseRelayGroups(rec['groups']);
+  if (parsedGroups !== undefined) {
+    out.groups = parsedGroups;
+  }
+  const parsedPolicy = parseRelayPolicy(rec['policy']);
+  if (parsedPolicy !== undefined) {
+    out.policy = parsedPolicy;
+  }
   return out;
+}
+
+function parseRelayTokenPayload(token: string | null | undefined): Record<string, unknown> | null {
+  if (typeof token !== 'string' || !token.startsWith(RELAY_TOKEN_PREFIX)) {
+    return null;
+  }
+  const rest = token.slice(RELAY_TOKEN_PREFIX.length);
+  const dot = rest.indexOf('.');
+  if (dot <= 0 || rest.indexOf('.', dot + 1) >= 0) {
+    return null;
+  }
+  const payload = rest.slice(0, dot);
+  const signature = rest.slice(dot + 1);
+  if (payload.length === 0 || payload.length > MAX_RELAY_TOKEN_PAYLOAD || signature.length === 0) {
+    return null;
+  }
+  const bytes = decodeBase64Url(payload);
+  if (bytes === null) {
+    return null;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(utf8Decode(bytes));
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return null;
+  }
+  return parsed as Record<string, unknown>;
+}
+
+/** Account client id (`f`) in a `kr1.<payload>.<sig>` relay token, or null if invalid/absent. */
+export function relayTokenFamily(token: string | null | undefined): string | null {
+  const parsed = parseRelayTokenPayload(token);
+  if (parsed === null) {
+    return null;
+  }
+  const family = parsed['f'];
+  return typeof family === 'string' && TOKEN_FAMILY_ID_RE.test(family) ? family : null;
+}
+
+/**
+ * Relay groups (`g`) carried in a `kr1.<payload>.<sig>` relay token, or null when malformed
+ * or when `g` is omitted/empty. Does not verify signature; used to reflect entitled tiers.
+ */
+export function relayTokenGroups(token: string | null | undefined): RelayGroup[] | null {
+  const parsed = parseRelayTokenPayload(token);
+  if (parsed === null) {
+    return null;
+  }
+  const groups = parseRelayGroups(parsed['g']);
+  return groups !== undefined && groups.length > 0 ? groups : null;
+}
+
+/** Effective entitled cloud relay groups for a token/account (omitted defaults to `['community']`). */
+export function effectiveRelayGroups(groups: ReadonlyArray<RelayGroup> | null | undefined): RelayGroup[] {
+  if (groups !== null && groups !== undefined && groups.length > 0) {
+    const out: RelayGroup[] = [];
+    for (let i = 0; i < groups.length; i++) {
+      if (isRelayGroup(groups[i]) && !out.includes(groups[i])) {
+        out.push(groups[i]);
+      }
+    }
+    if (out.length > 0) {
+      return out;
+    }
+  }
+  return ['community'];
 }
 
 export async function signRelayChallenge(

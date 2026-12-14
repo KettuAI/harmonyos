@@ -6,10 +6,13 @@ import { HostClosedError, HostConnection, HostUploadError, parseHostAddresses } 
 import type { HostRoute, LiveHostOptions, PairedHost, PrepareRelayOptions } from './HostConnection';
 import { PathTimes, rankPaths, shouldMove, SLOW_COMPARE_GAP_MS } from './PathTimes';
 import type { PathRef } from './PathTimes';
-import { isOwnRelay, parseHostRelay, RELAY_URL } from './Relay';
-import { ownRelayEndpoint, parseRelayOwnMessage } from './RelayRegions';
-import type { HostRelay, HostRelayRoutePreference, ResumeRequest } from './ProtocolTypes';
-import { MAX_UPLOAD_BYTES } from './ProtocolTypes';
+import { FAILBACK_COOLDOWN_MS, hostOwnRelays, isOwnRelay, parseHostRelay, RELAY_URL } from './Relay';
+import type { EffectiveRelayPolicy } from './RelayRegions';
+import {
+  ownRelayEndpoint, parseRelayOwnMessage, relaySlotTierIndex, resolveEffectiveRelayPolicy,
+} from './RelayRegions';
+import type { HostRelay, HostRelayRoutePreference, OwnRelayEndpoint, RelayGroup, ResumeRequest } from './ProtocolTypes';
+import { MAX_UPLOAD_BYTES, normalizeHostRelayRoute } from './ProtocolTypes';
 
 export type HostSignal = 'connecting' | 'connected' | 'reconnecting' | 'offline' | 'unreachable';
 
@@ -64,6 +67,8 @@ export class HostLink {
   private pathGeneration: number = 0;
   private compareTimer: ReturnType<typeof setTimeout> | undefined;
   private compareAt: number = 0;
+  private failbackTimer: ReturnType<typeof setTimeout> | undefined;
+  private lastMoveAt: number = 0;
   private joinTimer: ReturnType<typeof setTimeout> | undefined;
   private lastComparison: number = 0;
   private drainingPath: string | undefined;
@@ -186,9 +191,12 @@ export class HostLink {
 
   setRelayPreference(preference: HostRelayRoutePreference): void {
     if (this.host === null) return;
-    const next = preference === 'auto' ? undefined : preference;
+    const normalized = normalizeHostRelayRoute(preference) ?? 'follow';
+    const next = normalized === 'follow' ? undefined : normalized;
     if (this.host.relayPreference === next) return;
     this.host.relayPreference = next;
+    // User-initiated preference changes bypass automatic failback anti-flap cooldown.
+    this.lastMoveAt = 0;
     this.relayChanged();
   }
 
@@ -250,8 +258,55 @@ export class HostLink {
     this.compareSoon();
   }
 
+  private currentNow(): number {
+    return this.options.now !== undefined ? this.options.now() : Date.now();
+  }
+
+  private effectivePolicyForHost(host: PairedHost): EffectiveRelayPolicy {
+    if (host.relay !== undefined && this.options.resolveEffectivePolicy !== undefined) {
+      return this.options.resolveEffectivePolicy(host.relay, host.id, host.relayPreference);
+    }
+    return resolveEffectiveRelayPolicy(host.relay, host.relayPreference, undefined, undefined, RELAY_URL);
+  }
+
+  private cloudGroupOfOrigin(origin: string): RelayGroup | 'main' {
+    if (origin === RELAY_URL) {
+      return 'main';
+    }
+    return this.options.getRelayGroup !== undefined ? this.options.getRelayGroup(origin) : 'community';
+  }
+
+  private relayTierForHost(host: PairedHost, origin: string | undefined, isOwn: boolean): number | null {
+    if (origin === undefined || origin.length === 0) {
+      return null;
+    }
+    const effective = this.effectivePolicyForHost(host);
+    if (effective.mode !== 'priority') {
+      return null;
+    }
+    return relaySlotTierIndex(origin, isOwn, isOwn ? 'community' : this.cloudGroupOfOrigin(origin), effective.order);
+  }
+
+  private scheduleFailbackCheck(): void {
+    if (this.stopped || !this.foreground || this.failbackTimer !== undefined) {
+      return;
+    }
+    const cooldown = this.options.failbackCooldownMs ?? FAILBACK_COOLDOWN_MS;
+    const elapsed = this.currentNow() - this.lastMoveAt;
+    const delay = Math.max(0, cooldown - elapsed);
+    this.failbackTimer = setTimeout((): void => {
+      this.failbackTimer = undefined;
+      if (!this.stopped && this.welcomed) {
+        this.compareSoon(0);
+      }
+    }, delay);
+  }
+
   private hasOfficialRelay(host: PairedHost): boolean {
     if (host.relay === undefined || isOwnRelay(host.relay, RELAY_URL)) {
+      return false;
+    }
+    if (host.relay.groups !== undefined && host.relay.groups.length === 0) {
       return false;
     }
     if (this.options.isOfficialRelayAllowed !== undefined) {
@@ -265,10 +320,27 @@ export class HostLink {
     if (relay === undefined) {
       return null;
     }
-    const own = ownRelayEndpoint(relay, RELAY_URL);
+    const owns = hostOwnRelays(relay, RELAY_URL);
+    const own = owns.length > 0 ? owns[0] : ownRelayEndpoint(relay, RELAY_URL);
+    const routePref = normalizeHostRelayRoute(host.relayPreference) ?? 'follow';
+    if (routePref.startsWith('prefer:own:')) {
+      const targetOrigin = routePref.slice('prefer:own:'.length);
+      const matched = owns.find((ep: OwnRelayEndpoint): boolean => ep.url === targetOrigin);
+      if (matched === undefined || this.times.isCoolingDown(`relay ${matched.url}`)) {
+        return null;
+      }
+      return matched.url;
+    }
+    if (routePref === 'follow') {
+      const effective = this.effectivePolicyForHost(host);
+      // When following a host with explicit priority policy, tiered failover + 60s failback governs routing.
+      if (effective.hasHostPolicy && effective.mode === 'priority') {
+        return null;
+      }
+    }
     if (this.options.getPreferredRelayOrigin !== undefined) {
       const resolved = this.options.getPreferredRelayOrigin(relay, host.id, host.relayPreference);
-      if (host.relayPreference === 'official' && own !== null && resolved === own.url) {
+      if (routePref === 'official' && resolved !== null && owns.some((ep: OwnRelayEndpoint): boolean => ep.url === resolved)) {
         return null;
       }
       if (resolved !== null && this.times.isCoolingDown(`relay ${resolved}`)) {
@@ -276,7 +348,7 @@ export class HostLink {
       }
       return resolved;
     }
-    if (host.relayPreference === 'own') {
+    if (routePref === 'own') {
       if (own === null || this.times.isCoolingDown(`relay ${own.url}`)) {
         return null;
       }
@@ -305,15 +377,17 @@ export class HostLink {
           candidates.push(relay.urls[i]);
         }
       }
-      if (own !== null && !candidates.includes(own.url)) {
-        candidates.push(own.url);
+      for (let i = 0; i < owns.length; i++) {
+        if (!candidates.includes(owns[i].url)) {
+          candidates.push(owns[i].url);
+        }
       }
       for (let i = 0; i < candidates.length; i++) {
         const origin = candidates[i];
         if (!this.isRelayOriginAllowed(origin, relay)) {
           continue;
         }
-        if (host.relayPreference === 'official' && own !== null && origin === own.url) {
+        if (routePref === 'official' && owns.some((ep: OwnRelayEndpoint): boolean => ep.url === origin)) {
           continue;
         }
         if (matchPref(origin, relay)) {
@@ -325,12 +399,26 @@ export class HostLink {
   }
 
   private isRelayOriginAllowed(origin: string, relay: HostRelay): boolean {
-    const own = ownRelayEndpoint(relay, RELAY_URL);
-    if (own !== null && origin === own.url) {
-      return true;
+    const owns = hostOwnRelays(relay, RELAY_URL);
+    for (let i = 0; i < owns.length; i++) {
+      if (owns[i].url === origin) {
+        return true;
+      }
     }
     if (isOwnRelay(relay, RELAY_URL)) {
       return false;
+    }
+    if (relay.groups !== undefined) {
+      if (relay.groups.length === 0) {
+        return false;
+      }
+      const group = this.cloudGroupOfOrigin(origin);
+      if (group === 'official' && !relay.groups.includes('official')) {
+        return false;
+      }
+      if (group !== 'official' && !relay.groups.includes('community')) {
+        return false;
+      }
     }
     if (this.options.isOfficialRelayAllowed !== undefined) {
       return this.options.isOfficialRelayAllowed();
@@ -405,7 +493,8 @@ export class HostLink {
     this.sentAccount = this.options.getAccount === undefined ? this.options.account : this.options.getAccount();
     const link = this.makeConnection();
     this.connection = link;
-    const baseRelayCount = (host.relay?.urls.length ?? 0) + (host.relay?.own === undefined ? 0 : 1);
+    const ownCount = host.relay !== undefined ? hostOwnRelays(host.relay, RELAY_URL).length : 0;
+    const baseRelayCount = (host.relay?.urls.length ?? 0) + ownCount;
     // When async region resolution is active, reserve room for staggered regional candidates without
     // resolving targets before prepareRelayToken() has obtained a scoped relay token.
     const relayCount = host.relay !== undefined && this.options.resolveRelayTargets !== undefined
@@ -489,6 +578,9 @@ export class HostLink {
       this.failures = 0;
       this.welcomed = true;
       this.host = next;
+      this.lastMoveAt = this.currentNow();
+      clearTimeout(this.failbackTimer);
+      this.failbackTimer = undefined;
       this.times.sample(link.pathKey, link.roundTrip);
       this.refusedAccount = undefined;
       const read = link.resumedRequest;
@@ -614,7 +706,18 @@ export class HostLink {
       : directRoutes.some((route: HostRoute): boolean => route.key === current.pathKey);
     const failing = draining || !allowed;
     const suspect = failing || isEarlyCompare;
-    const own = host.relay !== undefined ? ownRelayEndpoint(host.relay, RELAY_URL) : null;
+    const owns = host.relay !== undefined ? hostOwnRelays(host.relay, RELAY_URL) : [];
+    const own = owns.length > 0 ? owns[0] : null;
+    const effective = this.effectivePolicyForHost(host);
+    const currentTier = currentIsRelay && effective.mode === 'priority'
+      ? this.relayTierForHost(host, currentOrigin, current.isOwnRelay)
+      : null;
+    const failbackCooldown = this.options.failbackCooldownMs ?? FAILBACK_COOLDOWN_MS;
+    const nowMs = this.currentNow();
+    const failbackReady = currentTier !== null && currentTier > 0 && nowMs - this.lastMoveAt >= failbackCooldown;
+    if (!suspect && currentTier !== null && currentTier > 0 && !failbackReady) {
+      this.scheduleFailbackCheck();
+    }
     const preferredOrigin = suspect ? null : this.preferredOriginForHost(host);
     const hasScopedPreference = preferredOrigin !== null;
     const preferred = (link: HostConnection): boolean =>
@@ -623,7 +726,7 @@ export class HostLink {
     const officialAvailable = this.hasOfficialRelay(host);
     const onUnwantedOwn = host.route === 'relay' && !suspect &&
       host.relayPreference === 'official' &&
-      (current.isOwnRelay || (own !== null && currentOrigin === own.url)) &&
+      (current.isOwnRelay || (currentOrigin !== undefined && owns.some((ep: OwnRelayEndpoint): boolean => ep.url === currentOrigin))) &&
       officialAvailable;
     const kept = this.standby;
     if (kept !== null) {
@@ -632,7 +735,7 @@ export class HostLink {
         this.isRelayOriginAllowed(keptOrigin, host.relay);
       const shouldRotateStandby =
         (preferredOrigin !== null && keptOrigin !== preferredOrigin) ||
-        (host.relayPreference === 'official' && own !== null && keptOrigin === own.url && officialAvailable);
+        (host.relayPreference === 'official' && keptOrigin !== undefined && owns.some((ep: OwnRelayEndpoint): boolean => ep.url === keptOrigin) && officialAvailable);
       if (!keptAllowed || shouldRotateStandby) {
         this.standby = null;
         kept.disconnect();
@@ -646,17 +749,71 @@ export class HostLink {
       if (this.standby?.pathKey.startsWith('relay ')) {
         excludeOrigins.add(this.standby.pathKey.slice(6));
       }
-      if (!suspect && host.relayPreference === 'official' && own !== null && officialAvailable) {
-        excludeOrigins.add(own.url);
+      if (!suspect && host.relayPreference === 'official' && officialAvailable) {
+        for (let i = 0; i < owns.length; i++) {
+          excludeOrigins.add(owns[i].url);
+        }
       }
-      const preferredOnly = host.route === 'relay' && !suspect && hasScopedPreference;
-      probes.push(this.probeRelay(host, {
-        excluding: currentOrigin,
-        excludeOrigins: excludeOrigins.size > 0 ? excludeOrigins : undefined,
-        timeoutMs: preferredOnly ? 8000 : 4000,
-        preferredOnly,
-        preferredOrigin: preferredOnly ? preferredOrigin : undefined,
-      }));
+      let onlyOrigins: Set<string> | undefined = undefined;
+      let skipRelayProbe = false;
+      if (!suspect && !hasScopedPreference && host.route === 'relay' && effective.mode === 'priority' && currentTier !== null) {
+        // In priority mode while healthy:
+        // - If on a fallback tier (currentTier > 0) and 60s anti-flap cooldown passed, probe higher-priority healthy tiers.
+        // - Otherwise only probe same-tier endpoints (never downgrade to a lower priority tier while healthy).
+        const allowedProbe: Set<string> = new Set();
+        const candidateOrigins: string[] = [];
+        if (this.options.resolveRelayTargets !== undefined) {
+          const resolved = this.options.resolveRelayTargets(host.relay, {
+            includeOfficial: officialAvailable,
+            excluding: currentOrigin,
+            lastRelay: host.lastRelay,
+            hostId: host.id,
+            routePreference: host.relayPreference,
+          });
+          for (let i = 0; i < resolved.length; i++) {
+            candidateOrigins.push(resolved[i].origin);
+          }
+        } else {
+          const allRoutes = current.routes(host, false);
+          for (let i = 0; i < allRoutes.length; i++) {
+            const o = allRoutes[i].origin;
+            if (allRoutes[i].kind === 'relay' && o !== undefined && o !== currentOrigin) {
+              candidateOrigins.push(o);
+            }
+          }
+        }
+        for (let i = 0; i < candidateOrigins.length; i++) {
+          const orig = candidateOrigins[i];
+          if (orig === currentOrigin || excludeOrigins.has(orig)) continue;
+          const isOwnOrig = owns.some((ep: OwnRelayEndpoint): boolean => ep.url === orig);
+          const tier = this.relayTierForHost(host, orig, isOwnOrig);
+          if (tier === null) continue;
+          if (tier < currentTier) {
+            if (!failbackReady && !onUnwantedOwn) continue;
+            if (this.times.isCoolingDown(`relay ${orig}`)) continue;
+            if (isOwnOrig && this.options.isOwnRelayConnected?.(host.id, orig) === false) continue;
+            allowedProbe.add(orig);
+          } else if (tier === currentTier && !this.times.isCoolingDown(`relay ${orig}`)) {
+            allowedProbe.add(orig);
+          }
+        }
+        if (allowedProbe.size > 0) {
+          onlyOrigins = allowedProbe;
+        } else {
+          skipRelayProbe = true;
+        }
+      }
+      if (!skipRelayProbe) {
+        const preferredOnly = host.route === 'relay' && !suspect && hasScopedPreference;
+        probes.push(this.probeRelay(host, {
+          excluding: currentOrigin,
+          excludeOrigins: excludeOrigins.size > 0 ? excludeOrigins : undefined,
+          onlyOrigins,
+          timeoutMs: preferredOnly ? 8000 : 4000,
+          preferredOnly,
+          preferredOrigin: preferredOnly ? preferredOrigin : undefined,
+        }));
+      }
     }
     const probed = await Promise.all(probes);
     const opened: HostConnection[] = [];
@@ -694,11 +851,39 @@ export class HostLink {
       target = moveTarget;
     } else if (host.route === 'relay' && !effectiveFailing && hasScopedPreference) {
       target = paths.find((link: HostConnection): boolean => link !== current && preferred(link));
+    } else if (!effectiveFailing && effective.mode === 'priority' && currentTier !== null) {
+      // Priority mode: fail back to highest recovered tier once 60s anti-flap cooldown passes;
+      // otherwise only optimize within the same tier and never downgrade to a lower tier.
+      let failbackCandidate: HostConnection | undefined = undefined;
+      let bestFailbackTier = currentTier;
+      if (failbackReady || onUnwantedOwn) {
+        for (let i = 0; i < opened.length; i++) {
+          const cand = opened[i];
+          if (!cand.pathKey.startsWith('relay ')) continue;
+          const candOrigin = cand.origin ?? cand.pathKey.slice(6);
+          const candTier = this.relayTierForHost(host, candOrigin, cand.isOwnRelay);
+          if (candTier !== null && candTier < bestFailbackTier) {
+            bestFailbackTier = candTier;
+            failbackCandidate = cand;
+          }
+        }
+      }
+      if (failbackCandidate !== undefined) {
+        target = failbackCandidate;
+      } else if (moveTarget !== undefined && moveTarget.pathKey.startsWith('relay ')) {
+        const moveOrigin = moveTarget.origin ?? moveTarget.pathKey.slice(6);
+        const moveTier = this.relayTierForHost(host, moveOrigin, moveTarget.isOwnRelay);
+        if (moveTier === null || moveTier > currentTier) {
+          target = undefined;
+        }
+      }
     } else if (!effectiveFailing && onUnwantedOwn) {
       const allowedRef = rankedRefs.find((ref: PathRef): boolean => {
         if (ref.key === currentRef.key) return false;
         const candidate = linkByKey.get(ref.key);
-        return !ref.relay || (candidate?.isOwnRelay !== true && ref.key !== `relay ${own?.url}`);
+        const isOwnCandidate = candidate?.isOwnRelay === true ||
+          owns.some((ep: OwnRelayEndpoint): boolean => ref.key === `relay ${ep.url}`);
+        return !ref.relay || !isOwnCandidate;
       });
       target = allowedRef !== undefined ? linkByKey.get(allowedRef.key) : undefined;
     }
@@ -871,9 +1056,11 @@ export class HostLink {
     this.drainingPath = undefined;
     this.earlyCompareLink = null;
     clearTimeout(this.compareTimer);
+    clearTimeout(this.failbackTimer);
     clearTimeout(this.joinTimer);
     this.compareTimer = undefined;
     this.compareAt = 0;
+    this.failbackTimer = undefined;
     this.joinTimer = undefined;
     this.comparePending = false;
     this.comparing = false;
@@ -926,9 +1113,34 @@ export class HostLink {
       host.lastRelayOwn = liveOrigin !== undefined ? this.connection.isOwnRelay : undefined;
       compareDelay = 0;
     } else if (message.type === 'relay.own' && host.relay !== undefined) {
-      const update = parseRelayOwnMessage(message);
+      const update = parseRelayOwnMessage(message, RELAY_URL);
       if (update === null) return;
-      host.relay.own = update.own === null ? undefined : { url: update.own.url, pin: update.own.pin ?? undefined };
+      if (update.owns !== undefined) {
+        const nextOwns: OwnRelayEndpoint[] = [];
+        for (let i = 0; i < update.owns.length; i++) {
+          const item = update.owns[i];
+          const ep: OwnRelayEndpoint = { url: item.url };
+          if (item.id !== undefined) ep.id = item.id;
+          if (item.name !== undefined) ep.name = item.name;
+          if (item.pin !== null) ep.pin = item.pin;
+          nextOwns.push(ep);
+        }
+        host.relay.owns = nextOwns.length > 0 ? nextOwns : undefined;
+        host.relay.own = nextOwns.length > 0 ? nextOwns[0] : undefined;
+      } else {
+        host.relay.own = update.own === null
+          ? undefined
+          : (update.own.pin !== null ? { url: update.own.url, pin: update.own.pin } : { url: update.own.url });
+        if (update.own === null) {
+          host.relay.owns = undefined;
+        }
+      }
+      if (update.groups !== undefined) {
+        host.relay.groups = update.groups.slice();
+      }
+      if (update.policy !== undefined) {
+        host.relay.policy = { mode: update.policy.mode, order: update.policy.order.slice() };
+      }
       if (this.connection.origin !== undefined) {
         host.lastRelay = this.connection.origin;
         host.lastRelayOwn = this.connection.isOwnRelay;

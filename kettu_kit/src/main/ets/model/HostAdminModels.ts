@@ -5,6 +5,7 @@
 // Pure ArkTS-strict TypeScript (no any/unknown, no object spread).
 
 import { decodeBase64Url, encodeBase64Url } from '../crypto/BaseEncoding';
+import type { RelayGroup, RelayRoutingMode } from '../protocol/ProtocolTypes';
 import { parseHttpOrigin, RELAY_URL, trustedRelay } from '../protocol/Relay';
 import { isValidPin, pinnedTarget } from '../protocol/RelayPin';
 import type { PluginSetting } from './BotModelsV2';
@@ -30,6 +31,10 @@ export interface HostDetails {
   sharing?: boolean;
   remoteDataControl?: boolean;
   configSync?: boolean;
+  ownRelay?: boolean;
+  dualRelay?: boolean;
+  multiRelay?: boolean;
+  relayMeasure?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -227,6 +232,61 @@ export interface HostSettingsUsage {
   alert: boolean;
 }
 
+export interface OwnRelayConfig {
+  id: string;
+  name: string | null;
+  url: string;
+  pin: string | null;
+  enabled: boolean;
+}
+
+export const DEFAULT_RELAY_ORDER: ReadonlyArray<string> = ['official', 'community'];
+
+/** Normalizes a host's `relayOrder` to include `'official'`, `'community'`, and every saved `own:<id>` once. */
+export function normalizeRelayOrder(
+  order: ReadonlyArray<string>,
+  ownRelays: ReadonlyArray<OwnRelayConfig>,
+): string[] {
+  const validOwnIds = new Set<string>();
+  for (let i = 0; i < ownRelays.length; i++) {
+    validOwnIds.add(ownRelays[i].id);
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (let i = 0; i < order.length; i++) {
+    const slot = order[i];
+    if (seen.has(slot)) {
+      continue;
+    }
+    if (slot === 'official' || slot === 'community') {
+      seen.add(slot);
+      out.push(slot);
+      continue;
+    }
+    if (slot.startsWith('own:')) {
+      const id = slot.slice('own:'.length);
+      if (validOwnIds.has(id)) {
+        seen.add(slot);
+        out.push(slot);
+      }
+    }
+  }
+  if (!seen.has('official')) {
+    out.push('official');
+  }
+  if (!seen.has('community')) {
+    out.push('community');
+  }
+  for (let i = 0; i < ownRelays.length; i++) {
+    const slot = `own:${ownRelays[i].id}`;
+    if (!seen.has(slot)) {
+      seen.add(slot);
+      out.push(slot);
+    }
+  }
+  return out;
+}
+
 export interface HostSettingsRemote {
   enabled: boolean;
   relay: boolean;
@@ -248,6 +308,18 @@ export interface HostSettingsRemote {
   ownRelayPin?: string;
   ownRelayAccessKeySet?: boolean;
   ownRelayInsecure?: boolean;
+  /** Multi-relay routing policy (`'priority'` or `'auto'`). */
+  relayMode?: RelayRoutingMode;
+  /** Paid Official Relay tier enabled. */
+  officialRelay?: boolean;
+  /** Free Community Sponsored Relay tier enabled. */
+  communityRelay?: boolean;
+  /** Saved self-hosted relay configurations (0..8). */
+  ownRelays?: OwnRelayConfig[];
+  /** Unified relay priority order (`'official'`, `'community'`, `'own:<id>'`). */
+  relayOrder?: string[];
+  /** Selected relay ID for webhook delivery, or null for automatic. */
+  webhookRelayId?: string | null;
   allowUserForwards?: boolean;
   allowLanForwards?: boolean;
   inbox?: RemoteInboxSettings;
@@ -345,6 +417,11 @@ export interface HostSettingsRemotePatch {
   preventSleep?: boolean;
   discoverable?: boolean;
   ownRelayEnabled?: boolean;
+  relayMode?: RelayRoutingMode;
+  officialRelay?: boolean;
+  communityRelay?: boolean;
+  relayOrder?: string[];
+  webhookRelayId?: string | null;
   directPort?: number;
   directAddresses?: string[];
   name?: string;
@@ -389,11 +466,47 @@ export interface HostSettingsPatch {
 // Own Relay Validation & Link Parsing (`OwnRelayPages.swift`)
 // ---------------------------------------------------------------------------
 
+export type OwnRelayProblem =
+  | 'address'
+  | 'kettu'
+  | 'http'
+  | 'key'
+  | 'unreachable'
+  | 'certificate'
+  | 'not_kettu'
+  | 'protocol'
+  | 'no_access_key'
+  | 'key_refused'
+  | 'duplicate'
+  | 'limit_reached'
+  | 'not_found'
+  | 'invalid_name';
+
+export interface AddOwnRelayInput {
+  url: string;
+  key: string | null;
+  pin: string | null;
+  name?: string | null;
+}
+
+export interface UpdateOwnRelayInput {
+  id: string;
+  name?: string | null;
+  url?: string;
+  key?: string | null;
+  pin?: string | null;
+  enabled?: boolean;
+}
+
 export interface OwnRelayCheck {
   ok: boolean;
+  id?: string;
+  url?: string;
   version?: string;
   pin?: string;
   tls?: boolean;
+  features?: string[];
+  problem?: string;
   error?: string;
   code?: string;
 }
@@ -669,6 +782,7 @@ export interface RelayRegionSample {
   rttMs?: number;
   reachable: boolean;
   selected?: boolean;
+  group?: RelayGroup | 'main';
 }
 
 // ---------------------------------------------------------------------------

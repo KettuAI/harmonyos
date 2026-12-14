@@ -7,6 +7,7 @@ import {
   AccountPairing,
   AccountPairingFailure,
   AccountPairingStep,
+  AddOwnRelayInput,
   AgentCapabilities,
   AgentDefaultProviderChoice,
   AgentProvidersConfig,
@@ -143,6 +144,7 @@ import {
   HostSummary,
   HostRelay,
   HostRelayRoutePreference,
+  hostOwnRelays,
   HostSignal,
   HostUpdateStatus,
   HostUpdateTrackerState,
@@ -159,11 +161,13 @@ import {
   moveHomeBotOrder,
   moveSequence,
   NoProject,
+  normalizeHostRelayRoute,
   OpenRequest,
   OpenRequestKind,
   orderedBySequence,
   OutlineEntry,
   OwnRelayCheck,
+  OwnRelayEndpoint,
   ownRelayDisplayName,
   ownRelayEndpoint,
   PairedHost,
@@ -187,7 +191,9 @@ import {
   ProjectIcon,
   ProjectMcpChoice,
   ProjectWorktreeSettings,
+  RelayGroup,
   RelayRegionSample,
+  RelayRoutingMode,
   removeFromSequence,
   removePrefixFromSequence,
   ReportExtra,
@@ -205,6 +211,7 @@ import {
   trackerFinishAction,
   trackerReconcileAfterReconnect,
   UpdateConfirmationAction,
+  UpdateOwnRelayInput,
   decodeBase64Url,
   encodeBase64Url,
   rawSessionIdOf,
@@ -2781,15 +2788,32 @@ export class AppStore {
     if (host?.lastRelayOwn !== undefined && host.lastRelay === origin) {
       return host.lastRelayOwn;
     }
-    const own = host?.relay !== undefined ? ownRelayEndpoint(host.relay, RELAY_URL) : null;
-    if (own !== null && own.url === origin) {
-      return true;
+    if (host?.relay !== undefined) {
+      const owns = hostOwnRelays(host.relay, RELAY_URL);
+      for (let i = 0; i < owns.length; i++) {
+        if (owns[i].url === origin) {
+          return true;
+        }
+      }
+      const own = ownRelayEndpoint(host.relay, RELAY_URL);
+      if (own !== null && own.url === origin) {
+        return true;
+      }
     }
     const liveStatus = host !== undefined && typeof relayRegions.hostRelayStatus === 'function'
       ? relayRegions.hostRelayStatus(host.id)
       : null;
-    if (liveStatus !== null && liveStatus.ownOrigin !== null && liveStatus.ownOrigin === origin) {
-      return true;
+    if (liveStatus !== null) {
+      if (liveStatus.ownOrigin !== null && liveStatus.ownOrigin === origin) {
+        return true;
+      }
+      if (liveStatus.ownRelays !== undefined) {
+        for (let i = 0; i < liveStatus.ownRelays.length; i++) {
+          if (liveStatus.ownRelays[i].url === origin) {
+            return true;
+          }
+        }
+      }
     }
     return false;
   }
@@ -7600,6 +7624,21 @@ export class AppStore {
     return result;
   }
 
+  /** Adds (or updates by URL) one self-hosted relay discovery link with its own isolated AssetStore key. */
+  async addOwnRelayDiscoveryLink(rawLink: string, name: string = ''): Promise<SaveOwnRelayDiscoveryResult> {
+    const result = await ownRelayDiscoveryStore.addLink(rawLink, name);
+    if (result.ok) {
+      void this.refreshOwnRelayDevices();
+    }
+    return result;
+  }
+
+  /** Removes one self-hosted relay discovery link and its isolated AssetStore key. */
+  async removeOwnRelayDiscoveryLink(id: string): Promise<void> {
+    await ownRelayDiscoveryStore.removeLink(id);
+    await this.refreshOwnRelayDevices();
+  }
+
   /** 清除自建中继发现配置与 AssetStore 中的访问密钥，并重置发现状态。 */
   async clearOwnRelayDiscoveryLink(): Promise<void> {
     await ownRelayDiscoveryStore.clearLink();
@@ -7679,13 +7718,40 @@ export class AppStore {
     return this.hostDeviceIds.get(hostId) ?? '';
   }
 
-  /** Returns whether `hostId` supports official relay, own relay, or both. */
+  /** Returns whether `hostId` supports official/community/own relays and its multi-relay metadata. */
   hostRelayCapabilities(hostId: string): HostRelayCapabilities {
     const relay = this.savedHosts.get(hostId)?.relay;
     const live = typeof relayRegions.hostRelayStatus === 'function'
       ? relayRegions.hostRelayStatus(hostId)
       : null;
     return deriveHostRelayCapabilities(relay, live);
+  }
+
+  /** Returns saved `HostRelay` metadata for a paired host (for Host Detail chain & RD path). */
+  savedHostRelay(hostId: string): HostRelay | undefined {
+    return this.savedHosts.get(hostId)?.relay;
+  }
+
+  /** Returns whether `hostId` advertises multi-relay combination management (`HostInfo.multiRelay`). */
+  hostMultiRelaySupported(hostId: string): boolean {
+    if (this.hostDetailsByHost[hostId]?.multiRelay === true) {
+      return true;
+    }
+    if (this.remoteAccessStatusByHost[hostId]?.multiRelay === true) {
+      return true;
+    }
+    if (this.remoteAccessSettingsByHost[hostId]?.multiRelay === true) {
+      return true;
+    }
+    return false;
+  }
+
+  /** Returns the signed-in account's authorized relay pool groups (`['official', 'community']` or `['community']`). */
+  accountRelayGroups(): RelayGroup[] {
+    if (accountSession.state.status !== 'signedIn') {
+      return [];
+    }
+    return accountSession.relayGroups;
   }
 
   remoteStatusForHost(hostId: string): RemoteAccessStatusData | undefined {
@@ -7791,13 +7857,14 @@ export class AppStore {
     await this.loadHostRemoteAccess(hostId).catch((): void => {});
   }
 
-  /** Sets a host's per-host relay route preference (`auto` | `own` | `official`), persisting and rerouting. */
+  /** Sets a host's per-host relay route override (`follow` | `auto` | `prefer:*` | legacy), persisting and rerouting. */
   setHostRelayPreference(hostId: string, preference: HostRelayRoutePreference): void {
     const host = this.savedHosts.get(hostId);
     if (host === undefined) {
       return;
     }
-    const stored: HostRelayRoutePreference | undefined = preference === 'auto' ? undefined : preference;
+    const normalized = normalizeHostRelayRoute(preference) ?? 'follow';
+    const stored: HostRelayRoutePreference | undefined = normalized === 'follow' ? undefined : normalized;
     if (host.relayPreference === stored) {
       return;
     }
@@ -7826,7 +7893,7 @@ export class AppStore {
       updated.relayPreference = stored;
     }
     this.savedHosts.set(hostId, updated);
-    relayRegions.setHostRoutePreference(hostId, preference);
+    relayRegions.setHostRoutePreference(hostId, normalized);
     void LiveHost.updatePairedHost(updated).catch((): void => {});
     const current = this.hosts.find((row: HostSummary): boolean => row.id === hostId);
     if (current !== undefined) {
@@ -7834,7 +7901,7 @@ export class AppStore {
     }
     const link = this.connections.get(hostId);
     if (link !== undefined) {
-      link.setRelayPreference(preference);
+      link.setRelayPreference(normalized);
     }
   }
 
@@ -7885,7 +7952,7 @@ export class AppStore {
       pushSupported: link?.pushSupported === true,
       loadSupported: link?.loadSupported === true,
       cloudEnabled: this.cloudEnabledByHost[host.id] ?? previous?.cloudEnabled ?? true,
-      relayPreference: host.relayPreference ?? 'auto',
+      relayPreference: host.relayPreference ?? 'follow',
     };
     if (connection === 'relay' && host.lastRelay !== undefined) {
       summary.relayOrigin = host.lastRelay;
@@ -7940,16 +8007,42 @@ export class AppStore {
         this.usageLimitsFeed?.receive(id, value);
         if (value['type'] === 'relay.own') {
           const savedHost = this.savedHosts.get(id);
-          const parsedOwn = parseRelayOwnMessage(value);
+          const parsedOwn = parseRelayOwnMessage(value, RELAY_URL);
           if (savedHost !== undefined && savedHost.relay !== undefined && parsedOwn !== null) {
             const nextRelay: HostRelay = { id: savedHost.relay.id, urls: savedHost.relay.urls.slice() };
             if (savedHost.relay.pin !== undefined) {
               nextRelay.pin = savedHost.relay.pin;
             }
-            if (parsedOwn.own !== null) {
+            if (parsedOwn.owns !== undefined) {
+              const nextOwns: OwnRelayEndpoint[] = [];
+              for (let i = 0; i < parsedOwn.owns.length; i++) {
+                const item = parsedOwn.owns[i];
+                const ep: OwnRelayEndpoint = { url: item.url };
+                if (item.pin !== null) ep.pin = item.pin;
+                if (item.id !== undefined) ep.id = item.id;
+                if (item.name !== undefined && item.name !== null) ep.name = item.name;
+                nextOwns.push(ep);
+              }
+              if (nextOwns.length > 0) {
+                nextRelay.own = nextOwns[0];
+                nextRelay.owns = nextOwns;
+              } else {
+                nextRelay.owns = [];
+              }
+            } else if (parsedOwn.own !== null) {
               nextRelay.own = parsedOwn.own.pin !== null
                 ? { url: parsedOwn.own.url, pin: parsedOwn.own.pin }
                 : { url: parsedOwn.own.url };
+            }
+            if (parsedOwn.groups !== undefined) {
+              nextRelay.groups = parsedOwn.groups.slice();
+            } else if (savedHost.relay.groups !== undefined) {
+              nextRelay.groups = savedHost.relay.groups.slice();
+            }
+            if (parsedOwn.policy !== undefined) {
+              nextRelay.policy = { mode: parsedOwn.policy.mode, order: parsedOwn.policy.order.slice() };
+            } else if (savedHost.relay.policy !== undefined) {
+              nextRelay.policy = { mode: savedHost.relay.policy.mode, order: savedHost.relay.policy.order.slice() };
             }
             const updatedHost: PairedHost = {
               id: savedHost.id,
@@ -9263,6 +9356,44 @@ export class AppStore {
     await client.call(client.wire.remoteUseOwnRelay(url, accessKey, pin, insecure));
     await this.refreshHostRemoteOverview(hostId).catch((): void => {});
     await client.call(client.wire.getHostSettings()).catch((): void => {});
+  }
+
+  async addHostOwnRelay(hostId: string, input: AddOwnRelayInput): Promise<OwnRelayCheck> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.remoteAddOwnRelay(input));
+    const check = res.ownRelayCheck ?? { ok: false, problem: 'unreachable', error: 'unreachable' };
+    if (check.ok) {
+      await this.loadHostRemoteAccess(hostId).catch((): void => {});
+    }
+    return check;
+  }
+
+  async updateHostOwnRelay(hostId: string, input: UpdateOwnRelayInput): Promise<OwnRelayCheck> {
+    const client = this.requireHostClient(hostId);
+    const res = await client.call(client.wire.remoteUpdateOwnRelay(input));
+    const check = res.ownRelayCheck ?? { ok: false, problem: 'unreachable', error: 'unreachable' };
+    if (check.ok) {
+      await this.loadHostRemoteAccess(hostId).catch((): void => {});
+    }
+    return check;
+  }
+
+  async removeHostOwnRelay(hostId: string, id: string): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.remoteRemoveOwnRelay(id));
+    await this.loadHostRemoteAccess(hostId).catch((): void => {});
+  }
+
+  async reorderHostRelays(hostId: string, order: string[]): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.remoteReorderRelays(order));
+    await this.loadHostRemoteAccess(hostId).catch((): void => {});
+  }
+
+  async setHostRelayMode(hostId: string, mode: RelayRoutingMode): Promise<void> {
+    const client = this.requireHostClient(hostId);
+    await client.call(client.wire.remoteSetRelayMode(mode));
+    await this.loadHostRemoteAccess(hostId).catch((): void => {});
   }
 
   async measureHostRelays(hostId: string): Promise<RelayRegionSample[]> {
