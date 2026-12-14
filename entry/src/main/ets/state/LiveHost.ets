@@ -163,8 +163,8 @@ export class LiveHost {
           hostId: string,
           routePref?: HostRelayRoutePreference,
         ): EffectiveRelayPolicy => relayRegions.resolveEffectivePolicyForHost(relay, hostId, routePref),
-        isOwnRelayConnected: (hostId: string, origin: string): boolean | undefined =>
-          relayRegions.isOwnRelayConnected(hostId, origin),
+        isOwnRelayConnected: (hostId: string, origin: string): boolean | null =>
+          relayRegions.isOwnRelayConnected(hostId, origin) ?? null,
       };
       const link = new HostLink(regionPinningDialer(), options, {
         onReceive: (raw: string): void => this.callbacks.onReceive(raw),

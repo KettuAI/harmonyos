@@ -1647,7 +1647,7 @@ function resolveCloudTierForOrigin(
 ): 'official' | 'community' {
   for (let i = 0; i < cloudRows.length; i++) {
     if (cloudRows[i].state !== 'own' && cloudRows[i].origin === relayOrigin) {
-      return regionGroupOf({ id: cloudRows[i].id, origin: cloudRows[i].origin, group: cloudRows[i].group }) === 'official'
+      return regionGroupOf({ id: cloudRows[i].id, group: cloudRows[i].group }) === 'official'
         ? 'official'
         : 'community';
     }
@@ -1750,7 +1750,7 @@ export function buildHostRelayChain(
   for (let i = 0; i < cloudRows.length; i++) {
     const row = cloudRows[i];
     if (row.state === 'own') continue;
-    const grp = regionGroupOf({ id: row.id, origin: row.origin, group: row.group });
+    const grp = regionGroupOf({ id: row.id, group: row.group });
     if (grp === 'official') officialRtts.push(row.rtt);
     else communityRtts.push(row.rtt);
   }
@@ -1855,7 +1855,7 @@ export function classifyHostActiveRoute(
   if (host.connection === 'direct') {
     return {
       kind: 'direct',
-      rtt: host.relayRtt ?? null,
+      rtt: host.latencyMs ?? null,
       isFailover: false,
       activeSlot: null,
       activeRank: null,
@@ -1879,7 +1879,7 @@ export function classifyHostActiveRoute(
     const info: HostActiveRouteInfo = {
       kind: 'own',
       origin: activeOrigin,
-      rtt: host.relayRtt ?? (matchedOwn !== undefined ? matchedOwn.rtt : null),
+      rtt: host.latencyMs ?? (matchedOwn !== undefined ? matchedOwn.rtt : null),
       isFailover,
       activeSlot,
       activeRank: matchedChain?.rank ?? null,
@@ -1908,7 +1908,7 @@ export function classifyHostActiveRoute(
   return {
     kind: tier,
     cloudRow: matchedCloud,
-    rtt: host.relayRtt ?? (matchedCloud !== null ? matchedCloud.rtt : null),
+    rtt: host.latencyMs ?? (matchedCloud !== null ? matchedCloud.rtt : null),
     isFailover,
     activeSlot,
     activeRank: matchedChain?.rank ?? null,
@@ -2016,7 +2016,7 @@ export function groupClientCloudRelays<T extends OfficialRegionRowLike>(rows: Re
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
     if (row.state === 'own') continue;
-    const grp = regionGroupOf({ id: row.id, origin: row.origin, group: row.group });
+    const grp = regionGroupOf({ id: row.id, group: row.group });
     if (grp === 'official') official.push(row);
     else community.push(row);
   }

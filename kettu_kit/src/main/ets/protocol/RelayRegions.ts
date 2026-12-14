@@ -102,7 +102,7 @@ export interface ListedRegion {
 
 export interface RegionGroupIdentity {
   id: string;
-  group?: RelayGroup;
+  group?: RelayGroup | 'main';
 }
 
 /**
@@ -112,7 +112,7 @@ export interface RegionGroupIdentity {
  * - Non-main regions omitting `group` (legacy signed lists) default to `'community'`.
  */
 export function regionGroupOf(region: RegionGroupIdentity): RelayGroup | 'main' {
-  if (region.id === 'main') {
+  if (region.id === 'main' || region.group === 'main') {
     return 'main';
   }
   return isRelayGroup(region.group) ? region.group : 'community';

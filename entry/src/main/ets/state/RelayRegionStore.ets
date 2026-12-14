@@ -515,7 +515,8 @@ class RelayRegionStore {
       return null;
     }
     if (this.preference.kind === 'own') {
-      const matched = owns.find((ep: OwnRelayEndpoint): boolean => ep.url === this.preference.origin);
+      const preferredOrigin = this.preference.origin;
+      const matched = owns.find((ep: OwnRelayEndpoint): boolean => ep.url === preferredOrigin);
       if (matched === undefined || this.isDrained(matched.url) || this.isCoolingDown(matched.url)) {
         return null;
       }
