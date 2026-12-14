@@ -28,6 +28,8 @@ export const APPEARANCE_KEY_SELECTED_THEME_ID: string = 'selectedThemeId';
 export const APPEARANCE_KEY_CACHED_THEMES: string = 'cachedThemesJson';
 export const APPEARANCE_KEY_THEME_SOURCE_HOST: string = 'themeSourceHost';
 export const APPEARANCE_KEY_THEME_OVERRIDES: string = 'activeThemeOverridesJson';
+export const APPEARANCE_KEY_DEVICE_NAME: string = 'chosenDeviceName';
+export const APPEARANCE_KEY_UPDATE_LAST_CHECK_MS: string = 'appUpdateLastCheckMs';
 
 export interface AppearancePreferences {
   theme: string;
@@ -79,6 +81,10 @@ export function loadAppearancePrefs(): AppearancePreferences {
 
 export function loadStoredStringPref(key: string, fallback: string = ''): string {
   return readString(key, fallback);
+}
+
+export function loadStoredNumberPref(key: string, fallback: number = 0): number {
+  return readNumber(key, fallback);
 }
 
 /** 读取已持久化的布尔偏好值。 */
@@ -136,6 +142,18 @@ export function writeAppearancePref(key: string, value: string | number | boolea
     void storage.flush().catch((): void => {});
   } catch {
     // A lost appearance write only costs the change across a restart.
+  }
+}
+
+export function deleteAppearancePref(key: string): void {
+  if (storage === undefined) {
+    return;
+  }
+  try {
+    storage.deleteSync(key);
+    void storage.flush().catch((): void => {});
+  } catch {
+    // Ignore storage deletion errors; the next write or reset will reconcile it.
   }
 }
 

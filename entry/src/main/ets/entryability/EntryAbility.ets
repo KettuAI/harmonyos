@@ -20,6 +20,7 @@ import { accountSession, initializeAccount, refreshAccount } from '../state/Acco
 import { initializeDeviceCache } from '../state/DeviceCacheStore';
 import { initializeDrafts } from '../state/DraftStore';
 import { initializeAppearancePrefs } from '../state/AppearancePrefs';
+import { appUpdateStore } from '../state/AppUpdateStore';
 import { initializeOwnRelayDiscovery } from '../state/OwnRelayDiscoveryStore';
 import { NOTIFICATION_INLINE_REPLY_KEY, notificationController } from '../state/NotificationController';
 import { securityLock } from '../state/SecurityLockStore';
@@ -83,6 +84,7 @@ export default class EntryAbility extends UIAbility {
     initializeDeviceCache(this.context.cacheDir);
     initializeDrafts(this.context);
     initializeAppearancePrefs(this.context);
+    appUpdateStore.initialize();
     themeStore.initialize(this.context.filesDir);
     initializeOwnRelayDiscovery(this.context);
     securityLock.initialize(this.context);

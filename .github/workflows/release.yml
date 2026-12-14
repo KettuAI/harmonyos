@@ -38,12 +38,33 @@ jobs:
       - name: Build the unsigned release HAP
         run: hvigorw assembleHap --mode module -p module=entry@default -p product=default -p buildMode=release --no-daemon
       - name: Collect artifacts and checksums
+        env:
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           mkdir -p build/release
           hap=$(ls entry/build/default/outputs/default/entry-default-unsigned.hap)
           cp "$hap" build/release/Kettu-unsigned.hap
           (cd build/release && sha256sum Kettu-unsigned.hap > sha256sums.txt)
+          node -e '
+            const fs = require("node:fs");
+            const tag = process.env.RELEASE_TAG;
+            const repo = process.env.GH_REPO;
+            const version = tag.replace(/^v/, "");
+            const stat = fs.statSync("build/release/Kettu-unsigned.hap");
+            const sha256 = fs.readFileSync("build/release/sha256sums.txt", "utf8").trim().split(/\s+/)[0];
+            const manifest = {
+              version,
+              tag,
+              publishedAt: Date.now(),
+              url: `https://github.com/${repo}/releases/download/${tag}/Kettu-unsigned.hap`,
+              releaseUrl: `https://github.com/${repo}/releases/tag/${tag}`,
+              size: stat.size,
+              sha256,
+            };
+            fs.writeFileSync("build/release/latest.json", JSON.stringify(manifest, null, 2) + "\n");
+          '
       # Releases are published, not drafted: the tag is the gate. The notes open with the unsigned
       # build caveat, and --generate-notes appends the changelog of merged pull requests after it.
       - name: Upload to the GitHub release
@@ -54,11 +75,11 @@ jobs:
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             # A rerun of the same tag replaces the assets but keeps the notes; it also publishes a
             # release left over as a draft.
-            gh release upload "$GITHUB_REF_NAME" build/release/Kettu-unsigned.hap build/release/sha256sums.txt --clobber
+            gh release upload "$GITHUB_REF_NAME" build/release/Kettu-unsigned.hap build/release/sha256sums.txt build/release/latest.json --clobber
             gh release edit "$GITHUB_REF_NAME" --draft=false
           else
             gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
               --notes "Unsigned developer build. Signed AppGallery releases are published separately." \
               --generate-notes \
-              build/release/Kettu-unsigned.hap build/release/sha256sums.txt
+              build/release/Kettu-unsigned.hap build/release/sha256sums.txt build/release/latest.json
           fi
