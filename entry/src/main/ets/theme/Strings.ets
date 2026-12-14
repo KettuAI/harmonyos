@@ -311,6 +311,20 @@ export interface KettuStrings {
   aboutTitle: string;
   aboutAppLine: string;
   aboutSoftwareUpdate: string;
+  aboutUpdateCheck: string;
+  aboutUpdateCheckHint: string;
+  aboutUpdateChecking: string;
+  aboutUpdateCheckingHint: string;
+  aboutUpdateAvailable: string;
+  aboutUpdateAvailableHint: string;
+  aboutUpdateDownloadHap: string;
+  aboutUpdateOpenRelease: string;
+  aboutUpdateRecheck: string;
+  aboutUpdateFailed: string;
+  aboutUpdateFailedNetwork: string;
+  aboutUpdateFailedRateLimited: string;
+  aboutUpdateFailedInvalid: string;
+  aboutUpdateFailedHttp: string;
   aboutUpToDate: string;
   aboutUpToDateHint: string;
   aboutWebsite: string;
@@ -951,6 +965,20 @@ const EN_STRINGS: KettuStrings = {
   aboutTitle: 'About',
   aboutAppLine: 'Kettu for HarmonyOS',
   aboutSoftwareUpdate: 'Software Update',
+  aboutUpdateCheck: 'Check for updates',
+  aboutUpdateCheckHint: 'Check for the latest HarmonyOS release',
+  aboutUpdateChecking: 'Checking for updates…',
+  aboutUpdateCheckingHint: 'Looking up the latest HarmonyOS release',
+  aboutUpdateAvailable: 'Update available: %s',
+  aboutUpdateAvailableHint: 'Installed %s · Download the package or view release notes below.',
+  aboutUpdateDownloadHap: 'Download HAP',
+  aboutUpdateOpenRelease: 'View release',
+  aboutUpdateRecheck: 'Recheck',
+  aboutUpdateFailed: 'Update check failed',
+  aboutUpdateFailedNetwork: 'Network unavailable. Tap to retry.',
+  aboutUpdateFailedRateLimited: 'Update service rate-limited. Tap to retry later.',
+  aboutUpdateFailedInvalid: 'Invalid update metadata. Tap to retry.',
+  aboutUpdateFailedHttp: 'Server returned %s. Tap to retry.',
   aboutUpToDate: 'Up to date',
   aboutUpToDateHint: '%s is the latest release. Tap to recheck.',
   aboutWebsite: 'Website',
@@ -1587,6 +1615,20 @@ const ZH_STRINGS: KettuStrings = {
   aboutTitle: '关于',
   aboutAppLine: 'Kettu 鸿蒙版',
   aboutSoftwareUpdate: '软件更新',
+  aboutUpdateCheck: '检查更新',
+  aboutUpdateCheckHint: '检查 Kettu 鸿蒙版是否有新版本',
+  aboutUpdateChecking: '正在检查更新…',
+  aboutUpdateCheckingHint: '正在查询鸿蒙版最新版本',
+  aboutUpdateAvailable: '发现新版本 %s',
+  aboutUpdateAvailableHint: '当前版本 %s · 可下载安装包或前往发布页查看说明',
+  aboutUpdateDownloadHap: '下载安装包',
+  aboutUpdateOpenRelease: '查看发布页',
+  aboutUpdateRecheck: '重新检查',
+  aboutUpdateFailed: '检查更新失败',
+  aboutUpdateFailedNetwork: '网络连接异常，点击重试',
+  aboutUpdateFailedRateLimited: '请求过于频繁，请稍后点击重试',
+  aboutUpdateFailedInvalid: '更新信息格式无效，点击重试',
+  aboutUpdateFailedHttp: '服务返回异常（%s），点击重试',
   aboutUpToDate: '已是最新版本',
   aboutUpToDateHint: '当前为最新正式版 %s，点击重新检查',
   aboutWebsite: '官方网站',

@@ -561,14 +561,21 @@ import type { HeldMessage, SessionDraft } from './DraftStore';
 import type { OptimisticReceipt } from './OptimisticSend';
 import type { DeviceCache } from './DeviceCache';
 import {
-  APPEARANCE_KEY_HOME_BOT_ORDER, APPEARANCE_KEY_HOST_FILTER, APPEARANCE_KEY_LANGUAGE,
+  APPEARANCE_KEY_DEVICE_NAME, APPEARANCE_KEY_HOME_BOT_ORDER, APPEARANCE_KEY_HOST_FILTER, APPEARANCE_KEY_LANGUAGE,
   APPEARANCE_KEY_PLAN_LIMIT_DISPLAY, APPEARANCE_KEY_REDUCE_MOTION, APPEARANCE_KEY_RETURN_TO_SEND,
   APPEARANCE_KEY_RUNNING_SEND_MODE, APPEARANCE_KEY_STAR_RECORD, APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM,
-  APPEARANCE_KEY_TEXT_SIZE_INDEX, APPEARANCE_KEY_THEME, loadAppearancePrefs, loadHomeFolds,
+  APPEARANCE_KEY_TEXT_SIZE_INDEX, APPEARANCE_KEY_THEME, deleteAppearancePref, loadAppearancePrefs, loadHomeFolds,
   loadStoredBooleanPref, loadStoredOptionalBooleanPref, loadStoredStringListPref, loadStoredStringPref,
   writeAppearancePref,
   writeHomeFolds, writeStoredStringListPref,
 } from './AppearancePrefs';
+import {
+  loadPersistedDeviceName,
+  persistChosenDeviceName,
+  resolveDefaultDeviceName,
+  resolveEffectiveDeviceName,
+} from './DeviceNameModel';
+import type { DeviceNameStorage } from './DeviceNameModel';
 import { resolveRunningSendMode } from '@kettu/kit';
 import type { RunningSendMode } from '@kettu/kit';
 import { resolvePlanLimitDisplayMode } from './UsageLimitsModel';
@@ -1268,6 +1275,7 @@ export class AppStore {
     this.planLimitDisplayMode = resolvePlanLimitDisplayMode(prefs.planLimitDisplayMode);
     this.returnToSend = prefs.returnToSend;
     this.runningSendMode = resolveRunningSendMode(prefs.runningSendMode);
+    this.chosenDeviceName = loadPersistedDeviceName(this.deviceNameStorage(), this.defaultDeviceName());
     this.loadStarRecord();
     setTextSizePinned(!prefs.textSizeFollowsSystem);
     const savedFolds = loadHomeFolds();
@@ -7665,13 +7673,35 @@ export class AppStore {
     }
   }
 
+  private deviceNameStorage(): DeviceNameStorage {
+    return {
+      read: (): string => loadStoredStringPref(APPEARANCE_KEY_DEVICE_NAME, ''),
+      write: (value: string): void => {
+        writeAppearancePref(APPEARANCE_KEY_DEVICE_NAME, value);
+      },
+      remove: (): void => {
+        deleteAppearancePref(APPEARANCE_KEY_DEVICE_NAME);
+      },
+    };
+  }
+
+  /** Returns the factory device name used when no custom device name is stored. */
+  defaultDeviceName(): string {
+    return resolveDefaultDeviceName(deviceInfo.marketName, deviceInfo.productModel);
+  }
+
+  /** Persists a custom device name, or clears the preference key when empty or equal to default. */
+  setChosenDeviceName(raw: string | null): void {
+    this.chosenDeviceName = persistChosenDeviceName(
+      this.deviceNameStorage(),
+      raw,
+      this.defaultDeviceName(),
+    );
+  }
+
   /** Returns the device name presented to paired computers. */
   effectiveDeviceName(): string {
-    const chosen = this.chosenDeviceName?.trim() ?? '';
-    if (chosen.length > 0) {
-      return chosen;
-    }
-    return deviceInfo.marketName || deviceInfo.productModel || 'HarmonyOS';
+    return resolveEffectiveDeviceName(this.chosenDeviceName, this.defaultDeviceName());
   }
 
   /** Returns this device's paired ID on `hostId`, if connected. */

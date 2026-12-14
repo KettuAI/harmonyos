@@ -73,6 +73,7 @@ export * from './model/MarketplaceRedesign';
 export * from './model/ComputerUseState';
 export * from './model/HostLoadModels';
 export * from './model/UpdatesModels';
+export * from './model/AppUpdateModel';
 export * from './model/HostFolderPath';
 export * from './model/HostAdminModels';
 export * from './model/AgentProviderModels';
