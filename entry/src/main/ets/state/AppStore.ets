@@ -241,6 +241,8 @@ import {
   MobileDeviceEnvironment,
   MobileDeviceInfo,
   MobileDeviceInput,
+  MobileDeviceListWatcher,
+  MobileDeviceListWatchTransport,
   MobileDeviceScreen,
   TerminalInfoFull,
   isRunActive,
@@ -813,6 +815,7 @@ export class AppStore {
   private botAskPending: Set<string> = new Set();
   private legacyBotAvatarHosts: Map<string, string> = new Map();
   private botScreensByHost: Map<string, BotScreens> = new Map();
+  private deviceListWatchersByHost: Map<string, MobileDeviceListWatcher> = new Map();
   artifacts: ArtifactSummary[] = [];
   deletedArtifacts: ArtifactSummary[] = [];
   artifactLoading: string[] = [];
@@ -3437,6 +3440,61 @@ export class AppStore {
     }
   }
 
+  private deviceListWatcherFor(hostId: string): MobileDeviceListWatcher {
+    const existing = this.deviceListWatchersByHost.get(hostId);
+    if (existing !== undefined) return existing;
+    const transport: MobileDeviceListWatchTransport = {
+      watchList: async (): Promise<void> => {
+        const client = this.clients.get(hostId);
+        if (!client || !this.hostOnline(hostId)) throw new Error('Host is offline');
+        try {
+          await client.call(client.wire.watchMobileDeviceList());
+        } catch (error) {
+          if (this.isMethodUnavailable(error as Error)) return;
+          throw error instanceof Error ? error : new Error(String(error));
+        }
+      },
+      unwatchList: async (): Promise<void> => {
+        const client = this.clients.get(hostId);
+        if (!client || !this.hostOnline(hostId)) throw new Error('Host is offline');
+        try {
+          await client.call(client.wire.unwatchMobileDeviceList());
+        } catch (error) {
+          if (this.isMethodUnavailable(error as Error)) return;
+          throw error instanceof Error ? error : new Error(String(error));
+        }
+      },
+    };
+    const watcher = new MobileDeviceListWatcher(transport);
+    if (this.hostOnline(hostId)) {
+      watcher.reconnected();
+    }
+    this.deviceListWatchersByHost.set(hostId, watcher);
+    return watcher;
+  }
+
+  retainDeviceListWatch(hostId: string, token: string): void {
+    if (hostId.length === 0 || token.length === 0) return;
+    this.deviceListWatcherFor(hostId).retain(token);
+  }
+
+  releaseDeviceListWatch(hostId: string, token: string): void {
+    if (hostId.length === 0 || token.length === 0) return;
+    this.deviceListWatchersByHost.get(hostId)?.release(token);
+  }
+
+  isDeviceListWatchRetained(hostId: string, token: string): boolean {
+    if (hostId.length === 0 || token.length === 0) return false;
+    return this.deviceListWatchersByHost.get(hostId)?.isRetained(token) === true;
+  }
+
+  async flushDeviceListWatch(hostId: string): Promise<void> {
+    const watcher = this.deviceListWatchersByHost.get(hostId);
+    if (watcher !== undefined) {
+      await watcher.flush();
+    }
+  }
+
   private normalizeVisibleBot(bot: BotView): BotView {
     if (this.hostOnline(bot.hostId) && this.isBotShowing(bot.hostId, bot.id) && bot.unread === true) {
       return withBotUnread(bot, false);
@@ -6016,6 +6074,9 @@ export class AppStore {
     this.gitPanelWatches.clear();
     for (const link of this.connections.values()) { link.disconnect(); }
     this.connections.clear();
+    this.deviceListWatchersByHost.forEach((watcher: MobileDeviceListWatcher): void => {
+      watcher.disconnected();
+    });
     this.preferSent.clear();
     this.legacyBotAvatarHosts.clear();
     this.listRequests.clear();
@@ -6261,6 +6322,9 @@ export class AppStore {
     }
     if (update.hostEvent !== undefined) {
       const ev = update.hostEvent;
+      if (ev.type === 'devices.restarted') {
+        this.deviceListWatchersByHost.get(hostId)?.onDevicesRestarted();
+      }
       if (ev.type === 'terminal') {
         const parsedTerm = parseTerminalWireEvent(ev.type, ev.raw);
         if (parsedTerm !== null && parsedTerm.kind === 'terminal.allowed' && parsedTerm.allowed !== undefined) {
@@ -7245,6 +7309,7 @@ export class AppStore {
     existing?.disconnect();
     this.clients.get(host.id)?.close();
     this.clients.delete(host.id);
+    this.deviceListWatchersByHost.get(host.id)?.disconnected();
     this.savedHosts.set(host.id, host);
     this.showHost(host, 'connecting');
     await this.reconnect(host.id);
@@ -7718,6 +7783,7 @@ export class AppStore {
         this.sessionDevicesByHost = recordDropKey(this.sessionDevicesByHost, id);
         this.hostDeviceIds.delete(id);
         this.botScreensByHost.get(id)?.disconnected();
+        this.deviceListWatchersByHost.get(id)?.disconnected();
         this.clearHostPairingRequests(id);
         this.markHostUpdateDisconnected(id);
         this.stopHostLoadTimerOnly(id);
@@ -7728,6 +7794,7 @@ export class AppStore {
       onState: (signal: HostSignal, reason?: string): void => {
         if (this.connections.get(id) !== link || signal === 'connected') return;
         this.botScreensByHost.get(id)?.disconnected();
+        this.deviceListWatchersByHost.get(id)?.disconnected();
         this.clearHostPairingRequests(id);
         if (this.usageFeed !== null) this.clients.get(id)?.cancelCalls('usage.');
         const host = this.savedHosts.get(id);
@@ -7838,6 +7905,11 @@ export class AppStore {
       if (resumed) botScreens.resumed();
       else botScreens.reconnected();
       this.clearUnreadForVisibleBots(host.id);
+    }
+    const deviceListWatcher = this.deviceListWatchersByHost.get(host.id);
+    if (deviceListWatcher !== undefined) {
+      if (resumed) deviceListWatcher.resumed();
+      else deviceListWatcher.reconnected();
     }
     void this.refreshPendingDiscovery(host.id);
     void this.refreshHostSettings(host.id);
@@ -8024,6 +8096,7 @@ export class AppStore {
       existing?.disconnect();
       this.clients.get(host.id)?.close();
       this.clients.delete(host.id);
+      this.deviceListWatchersByHost.get(host.id)?.disconnected();
       link.disconnect();
       this.savedHosts.set(host.id, host);
       this.showHost(host, 'connecting');
@@ -8168,6 +8241,7 @@ export class AppStore {
     this.sshLeasesInFlight.delete(hostId);
     this.botMemoryProposalsByKey = recordDropPrefix(this.botMemoryProposalsByKey, hostId + '/');
     this.botScreensByHost.delete(hostId);
+    this.deviceListWatchersByHost.delete(hostId);
     this.hostDetailsByHost = recordDropKey(this.hostDetailsByHost, hostId);
     this.hostSettingsByHost = recordDropKey(this.hostSettingsByHost, hostId);
     this.hostDiagnosticsByHost = recordDropKey(this.hostDiagnosticsByHost, hostId);
@@ -8332,6 +8406,7 @@ export class AppStore {
       this.clients.delete(id);
       this.savedHosts.delete(id);
       this.demoResponders.delete(id);
+      this.deviceListWatchersByHost.delete(id);
     }
     this.demoHosts.clear();
     this.hosts = [];

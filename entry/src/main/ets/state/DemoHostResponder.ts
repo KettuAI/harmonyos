@@ -488,6 +488,9 @@ export class DemoHostResponder {
           { id: 'emu-phone-1', name: 'Huawei Mate 90 Pro (Emulator)', platform: 'harmonyos', state: 'connected', kind: 'emulator', sessionId: DEMO_HERO_SESSION_RAW_ID },
           { id: 'emu-fold-1', name: 'Huawei Mate X8 (Foldable)', platform: 'harmonyos', state: 'available', kind: 'emulator' },
         ];
+      case 'devices.watchList':
+      case 'devices.unwatchList':
+        return null;
       case 'devices.environment':
         return { adb: true, hdc: true, simctl: true };
       case 'devices.allowed':
