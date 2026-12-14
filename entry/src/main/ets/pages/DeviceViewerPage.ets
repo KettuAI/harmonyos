@@ -40,10 +40,12 @@ import {
 } from '../components/LiveSurfaceParts';
 import { TurnDots } from '../components/TurnDots';
 
+let deviceViewerWatchSeq: number = 0;
+
 @Component
 export struct DeviceViewerPage {
   @ObjectLink store: AppStore;
-  @Prop hostId: string = '';
+  @Prop @Watch('onHostChanged') hostId: string = '';
   @Prop sessionId: string = '';
   @Prop @Watch('onDevicePropChanged') initialDevice: MobileDeviceInfo;
   @Prop palette: ThemePalette;
@@ -87,11 +89,18 @@ export struct DeviceViewerPage {
   private pollTimer: number = -1;
   private recTimer: number = -1;
   private inputQueue: MobileDeviceInputQueue | null = null;
+  private deviceListWatchToken: string = '';
+  private watchedHostId: string = '';
+  private isOnScreen: boolean = false;
   private unsub: HostEventUnsubscribe | null = null;
   onClose: () => void = () => {};
   onDeviceChange?: (next: MobileDeviceInfo) => void;
 
   aboutToAppear(): void {
+    deviceViewerWatchSeq += 1;
+    this.deviceListWatchToken = `device-viewer-${deviceViewerWatchSeq}`;
+    this.isOnScreen = true;
+    this.syncDeviceListWatch();
     this.device = this.initialDevice;
     this.showSetupChecklist = this.device.kind === 'physical' && this.device.problems.length > 0;
     this.inputQueue = new MobileDeviceInputQueue(async (input: MobileDeviceInput): Promise<void> => {
@@ -103,6 +112,32 @@ export struct DeviceViewerPage {
     });
     if (!this.showSetupChecklist) {
       void this.startStream();
+    }
+  }
+
+  onHostChanged(): void {
+    if (!this.isOnScreen) return;
+    this.syncDeviceListWatch();
+  }
+
+  private releaseDeviceListWatch(): void {
+    if (this.watchedHostId.length > 0 && this.deviceListWatchToken.length > 0) {
+      this.store.releaseDeviceListWatch(this.watchedHostId, this.deviceListWatchToken);
+      this.watchedHostId = '';
+    }
+  }
+
+  private syncDeviceListWatch(): void {
+    if (!this.isOnScreen || this.hostId.length === 0) {
+      this.releaseDeviceListWatch();
+      return;
+    }
+    if (this.watchedHostId.length > 0 && this.watchedHostId !== this.hostId) {
+      this.releaseDeviceListWatch();
+    }
+    if (this.watchedHostId !== this.hostId) {
+      this.watchedHostId = this.hostId;
+      this.store.retainDeviceListWatch(this.hostId, this.deviceListWatchToken);
     }
   }
 
@@ -122,6 +157,8 @@ export struct DeviceViewerPage {
   }
 
   aboutToDisappear(): void {
+    this.isOnScreen = false;
+    this.releaseDeviceListWatch();
     clearTimeout(this.ackTimer);
     clearInterval(this.pollTimer);
     clearInterval(this.recTimer);

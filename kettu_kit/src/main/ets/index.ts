@@ -84,4 +84,5 @@ export * from './model/GitFilesModels';
 export * from './model/ArtifactModels';
 export * from './model/TerminalModels';
 export * from './model/MobileDeviceModels';
+export * from './model/MobileDeviceListWatcher';
 export * from './model/McpLibraryModels';

@@ -3111,6 +3111,14 @@ export class LiveSessions {
     return this.request('devices.list', {});
   }
 
+  watchMobileDeviceList(): LiveSessionRequest {
+    return this.request('devices.watchList', {});
+  }
+
+  unwatchMobileDeviceList(): LiveSessionRequest {
+    return this.request('devices.unwatchList', {});
+  }
+
   taskOutput(sessionId: string, taskId: string): LiveSessionRequest {
     return this.request('sessions.taskOutput', { sessionId: identifier(sessionId), taskId: identifier(taskId) });
   }
