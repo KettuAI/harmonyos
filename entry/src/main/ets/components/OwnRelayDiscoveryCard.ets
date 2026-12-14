@@ -10,21 +10,34 @@ import {
   parseOwnRelayDiscoveryLink,
 } from '@kettu/kit';
 import type { OwnRelayDiscoveryLink } from '@kettu/kit';
+import {
+  emptyOwnRelayComputers,
+  OWN_RELAY_COMPUTERS_KEY,
+  OwnRelayComputersState,
+  OwnRelayEntryDiscoveryStatus,
+} from '../state/AccountComputers';
 import type { AppStore } from '../state/AppStore';
 import {
   emptyOwnRelayDiscoverySummary,
+  OWN_RELAY_DISCOVERY_LIST_KEY,
   OWN_RELAY_DISCOVERY_SUMMARY_KEY,
+  OwnRelayDiscoveryEntry,
   OwnRelayDiscoverySummary,
 } from '../state/OwnRelayDiscoveryStore';
 import type { ThemePalette } from '../theme/Palette';
+import { relayComboStrings } from '../theme/RelayComboStrings';
 import type { KettuStrings } from '../theme/Strings';
 import { KettuType, MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 
+const MAX_DISCOVERY_LINKS: number = 8;
+
 @Component
 export struct OwnRelayDiscoveryCard {
   @StorageLink(OWN_RELAY_DISCOVERY_SUMMARY_KEY) summary: OwnRelayDiscoverySummary = emptyOwnRelayDiscoverySummary();
+  @StorageLink(OWN_RELAY_DISCOVERY_LIST_KEY) entries: OwnRelayDiscoveryEntry[] = [];
+  @StorageLink(OWN_RELAY_COMPUTERS_KEY) ownDevices: OwnRelayComputersState = emptyOwnRelayComputers();
   @ObjectLink store: AppStore;
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
@@ -33,8 +46,9 @@ export struct OwnRelayDiscoveryCard {
   onSaved?: () => void;
 
   @State expanded: boolean = false;
-  @State editing: boolean = false;
+  @State adding: boolean = false;
   @State linkDraft: string = '';
+  @State aliasDraft: string = '';
   @State saving: boolean = false;
   @State errorText: string = '';
 
@@ -46,8 +60,36 @@ export struct OwnRelayDiscoveryCard {
     return parseOwnRelayDiscoveryLink(trimmed);
   }
 
+  private displayEntries(): OwnRelayDiscoveryEntry[] {
+    if (this.entries.length > 0) {
+      return this.entries;
+    }
+    if (this.summary.configured && this.summary.url.length > 0) {
+      return [{
+        id: 'default',
+        url: this.summary.url,
+        label: this.summary.label,
+        name: '',
+        pin: this.summary.pin,
+        pinned: this.summary.pinned,
+        keyTail: this.summary.keyTail,
+        addedAt: 0,
+      }];
+    }
+    return [];
+  }
+
+  private entryStatusOf(id: string): OwnRelayEntryDiscoveryStatus | undefined {
+    const list = this.ownDevices.entries;
+    if (list === undefined) return undefined;
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].id === id) return list[i];
+    }
+    return undefined;
+  }
+
   private isEditorVisible(): boolean {
-    if (this.editing) {
+    if (this.adding) {
       return true;
     }
     if (!this.summary.configured) {
@@ -77,17 +119,20 @@ export struct OwnRelayDiscoveryCard {
     this.saving = true;
     this.errorText = '';
     try {
-      const result = await this.store.saveOwnRelayDiscoveryLink(raw);
+      const result = await this.store.addOwnRelayDiscoveryLink(raw, this.aliasDraft.trim());
       if (result.ok) {
         // 保存后立即清空输入框，防止明文密钥停留在界面状态中。
         this.linkDraft = '';
-        this.editing = false;
+        this.aliasDraft = '';
+        this.adding = false;
         this.expanded = false;
         if (this.onSaved !== undefined) {
           this.onSaved();
         }
       } else if (result.error === 'storage') {
         this.errorText = this.strings.ownDiscStorageFailed;
+      } else if (result.error === 'limit_reached') {
+        this.errorText = relayComboStrings(this.strings.language).ownDiscLimitReached;
       } else {
         this.errorText = this.strings.ownDiscInvalidLink;
       }
@@ -96,16 +141,14 @@ export struct OwnRelayDiscoveryCard {
     }
   }
 
-  private async handleClear(): Promise<void> {
+  private async handleRemoveEntry(id: string): Promise<void> {
     if (this.saving) {
       return;
     }
     this.saving = true;
     this.errorText = '';
     try {
-      await this.store.clearOwnRelayDiscoveryLink();
-      this.linkDraft = '';
-      this.editing = false;
+      await this.store.removeOwnRelayDiscoveryLink(id);
     } finally {
       this.saving = false;
     }
@@ -135,6 +178,23 @@ export struct OwnRelayDiscoveryCard {
       }
       .width('100%')
       .alignItems(VerticalAlign.Top);
+
+      TextInput({
+        placeholder: relayComboStrings(this.strings.language).ownDiscAliasPlaceholder,
+        text: this.aliasDraft,
+      })
+        .height(40)
+        .maxLength(64)
+        .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+        .fontColor(this.palette.ink)
+        .placeholderColor(this.palette.faint)
+        .backgroundColor(this.palette.subtle)
+        .borderRadius(10)
+        .padding({ left: 12, right: 12 })
+        .enabled(!this.saving)
+        .onChange((val: string) => {
+          this.aliasDraft = val;
+        });
 
       TextInput({ placeholder: this.strings.ownDiscLinkPlaceholder, text: this.linkDraft })
         .height(44)
@@ -190,7 +250,7 @@ export struct OwnRelayDiscoveryCard {
       }
 
       Row({ space: 8 }) {
-        if (this.editing || (this.compact && this.expanded && !this.summary.configured)) {
+        if (this.adding || (this.compact && this.expanded && !this.summary.configured)) {
           Button(this.strings.actionCancel)
             .height(40)
             .fontSize(scaledFont(14, this.store.textSizeIndex))
@@ -201,8 +261,9 @@ export struct OwnRelayDiscoveryCard {
             .enabled(!this.saving)
             .onClick(() => {
               this.linkDraft = '';
+              this.aliasDraft = '';
               this.errorText = '';
-              this.editing = false;
+              this.adding = false;
               this.expanded = false;
             });
         }
@@ -270,72 +331,121 @@ export struct OwnRelayDiscoveryCard {
               iconSize: 19,
               tint: this.summary.configured ? this.palette.success : this.palette.iconInk,
             });
-            Column({ space: 2 }) {
-              Row({ space: 6 }) {
-                Text(this.strings.ownDiscConfigTitle)
-                  .fontSize(scaledFont(15.5, this.store.textSizeIndex))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.ink);
-                if (this.summary.configured && this.summary.pinned) {
-                  Text(this.strings.raOwnCertPinned)
-                    .fontSize(scaledFont(11, this.store.textSizeIndex))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.success)
-                    .padding({ left: 7, right: 7, top: 2, bottom: 2 })
-                    .backgroundColor(this.palette.successTint)
-                    .borderRadius(999);
-                }
-              }
-              .alignItems(VerticalAlign.Center);
-
-              if (this.summary.configured) {
-                Text(this.summary.label)
-                  .fontSize(scaledFont(13, this.store.textSizeIndex))
-                  .fontFamily(MONO_FONT_FAMILY)
-                  .fontColor(this.palette.ink2)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis });
-              }
-            }
-            .alignItems(HorizontalAlign.Start)
-            .layoutWeight(1);
-          }
-          .width('100%');
-
-          if (this.summary.configured && !this.editing) {
-            Row({ space: 8 }) {
-              Text(this.strings.ownDiscKeyLabel)
-                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                .fontColor(this.palette.ink3);
-              Text(this.summary.keyTail.length > 0 ? `••••${this.summary.keyTail}` : '••••')
-                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                .fontFamily(MONO_FONT_FAMILY)
-                .fontColor(this.palette.ink2);
-              Blank();
-              Text(this.strings.ownDiscReplace)
-                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+            Text(this.strings.ownDiscConfigTitle)
+              .fontSize(scaledFont(15.5, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink)
+              .layoutWeight(1);
+            if (this.displayEntries().length > 0) {
+              Text(relayComboStrings(this.strings.language).ownDiscLinksCount
+                .replace('%d', String(this.displayEntries().length)))
+                .fontSize(scaledFont(11.5, this.store.textSizeIndex))
                 .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.control)
-                .padding({ left: 9, right: 9, top: 4, bottom: 4 })
+                .fontColor(this.palette.ink3)
+                .padding({ left: 7, right: 7, top: 2, bottom: 2 })
                 .backgroundColor(this.palette.subtle)
-                .borderRadius(8)
-                .onClick(() => {
-                  this.editing = true;
-                  this.errorText = '';
-                });
-              Text(this.strings.ownDiscClear)
-                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.dangerStrong)
-                .padding({ left: 9, right: 9, top: 4, bottom: 4 })
-                .backgroundColor(this.palette.dangerTint)
-                .borderRadius(8)
-                .onClick(() => {
-                  void this.handleClear();
-                });
+                .borderRadius(999);
             }
-            .width('100%')
-            .alignItems(VerticalAlign.Center);
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center);
+
+          if (this.displayEntries().length > 0) {
+            Column({ space: 0 }) {
+              ForEach(this.displayEntries(), (entry: OwnRelayDiscoveryEntry, index: number) => {
+                if (index > 0) {
+                  Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
+                }
+                Row({ space: 10 }) {
+                  Column({ space: 3 }) {
+                    Row({ space: 6 }) {
+                      Text(entry.name.length > 0 ? entry.name : entry.label)
+                        .fontSize(scaledFont(14, this.store.textSizeIndex))
+                        .fontWeight(FontWeight.Medium)
+                        .fontFamily(entry.name.length > 0 ? '' : MONO_FONT_FAMILY)
+                        .fontColor(this.palette.ink)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .flexShrink(1);
+                      if (entry.pinned) {
+                        Text(this.strings.raOwnCertPinned)
+                          .fontSize(scaledFont(10.5, this.store.textSizeIndex))
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(this.palette.success)
+                          .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                          .backgroundColor(this.palette.successTint)
+                          .borderRadius(999);
+                      }
+                      if (this.entryStatusOf(entry.id)?.status === 'ready') {
+                        Text(relayComboStrings(this.strings.language).ownDiscHostsFound
+                          .replace('%d', String(this.entryStatusOf(entry.id)!.count)))
+                          .fontSize(scaledFont(10.5, this.store.textSizeIndex))
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(this.palette.control)
+                          .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                          .backgroundColor(this.palette.controlTint)
+                          .borderRadius(999);
+                      }
+                    }
+                    .alignItems(VerticalAlign.Center);
+
+                    Row({ space: 8 }) {
+                      if (entry.name.length > 0) {
+                        Text(entry.label)
+                          .fontSize(scaledFont(12, this.store.textSizeIndex))
+                          .fontFamily(MONO_FONT_FAMILY)
+                          .fontColor(this.palette.ink3)
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          .flexShrink(1);
+                      }
+                      Text(`${this.strings.ownDiscKeyLabel} ${entry.keyTail.length > 0 ? `••••${entry.keyTail}` : '••••'}`)
+                        .fontSize(scaledFont(12, this.store.textSizeIndex))
+                        .fontFamily(MONO_FONT_FAMILY)
+                        .fontColor(this.palette.ink3);
+                    }
+                    .alignItems(VerticalAlign.Center);
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1);
+
+                  Text(relayComboStrings(this.strings.language).ownDiscRemoveEntry)
+                    .fontSize(scaledFont(12, this.store.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.dangerStrong)
+                    .padding({ left: 9, right: 9, top: 4, bottom: 4 })
+                    .backgroundColor(this.palette.dangerTint)
+                    .borderRadius(8)
+                    .enabled(!this.saving)
+                    .onClick(() => {
+                      void this.handleRemoveEntry(entry.id);
+                    });
+                }
+                .width('100%')
+                .padding({ top: 9, bottom: 9 })
+                .alignItems(VerticalAlign.Center);
+              }, (entry: OwnRelayDiscoveryEntry) => `${entry.id}/${entry.url}/${entry.name}/${entry.keyTail}/${entry.pinned}/${this.entryStatusOf(entry.id)?.count ?? -1}`);
+            }
+            .width('100%');
+
+            if (!this.adding && this.displayEntries().length < MAX_DISCOVERY_LINKS) {
+              Row({ space: 6 }) {
+                KettuIcon({ icon: 'plus', iconSize: 14, tint: this.palette.control });
+                Text(relayComboStrings(this.strings.language).ownDiscAddLink)
+                  .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.control);
+              }
+              .width('100%')
+              .justifyContent(FlexAlign.Center)
+              .padding({ top: 9, bottom: 9 })
+              .backgroundColor(this.palette.subtle)
+              .borderRadius(10)
+              .onClick(() => {
+                this.adding = true;
+                this.errorText = '';
+              });
+            }
           }
 
           if (this.isEditorVisible()) {
@@ -349,7 +459,7 @@ export struct OwnRelayDiscoveryCard {
         .border({ width: 0.5, color: this.palette.line });
 
         if (!this.compact) {
-          Text(this.strings.ownDiscConfiguredNote)
+          Text(relayComboStrings(this.strings.language).ownDiscIsolatedFooter)
             .fontSize(scaledFont(KettuType.facts.size, this.store.textSizeIndex))
             .lineHeight(scaledFont(17, this.store.textSizeIndex))
             .fontColor(this.palette.faint)

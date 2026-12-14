@@ -9,12 +9,23 @@
 // - Relay preference selector, connection details, and Remove computer confirmation
 
 import {
+  buildHostRelayChain,
+  classifyHostActiveRoute,
+  effectiveHostRelayPreference,
+  hostRelayRouteFromSlot,
+  hostRemoteDesktopPath,
   normalizedDeviceName,
+  ownRelayDisplayName,
+  parseHostRelayRouteUi,
   sanitizeOfficialRegionLabel,
   updateTargetVersion,
 } from '@kettu/kit';
 import type {
+  HostActiveRouteInfo,
+  HostRelayChainItem,
+  HostRelayPreferenceUi,
   HostRelayRoutePreference,
+  HostRemoteDesktopPath,
   HostSummary,
   LiveLoadState,
   Project,
@@ -26,12 +37,14 @@ import type { LiveProject } from '../state/LiveSessions';
 import {
   emptyRelaySnapshot,
   RELAY_REGION_STATE_KEY,
+  relayRegions,
   RelayRegionSnapshot,
 } from '../state/RelayRegionStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { hostAdminStrings } from '../theme/HostAdminStrings';
 import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
+import { relayComboStrings } from '../theme/RelayComboStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { HostDiagnosticsBanners } from '../components/HostDiagnosticsSection';
 import { HostFolderBrowser } from '../components/HostFolderBrowser';
@@ -298,6 +311,70 @@ export struct HostViewPage {
     .padding({ left: 14, right: 14, top: 12, bottom: 12 })
     .width('100%')
     .onClick((): void => this.onNavigate(dest));
+  }
+
+  private relayChain(): HostRelayChainItem[] {
+    const h = this.host();
+    if (h === undefined) return [];
+    const relay = this.store.savedHostRelay(h.id);
+    const live = typeof relayRegions.hostRelayStatus === 'function'
+      ? relayRegions.hostRelayStatus(h.id)
+      : null;
+    return buildHostRelayChain(h, relay, this.regions.rows, this.regions.ownRows, live);
+  }
+
+  private activeRouteInfo(): HostActiveRouteInfo | null {
+    const h = this.host();
+    if (h === undefined) return null;
+    const relay = this.store.savedHostRelay(h.id);
+    const live = typeof relayRegions.hostRelayStatus === 'function'
+      ? relayRegions.hostRelayStatus(h.id)
+      : null;
+    return classifyHostActiveRoute(h, relay, this.regions.rows, this.regions.ownRows, live);
+  }
+
+  private rdPathInfo(): HostRemoteDesktopPath | null {
+    const h = this.host();
+    if (h === undefined) return null;
+    const relay = this.store.savedHostRelay(h.id);
+    const live = typeof relayRegions.hostRelayStatus === 'function'
+      ? relayRegions.hostRelayStatus(h.id)
+      : null;
+    return hostRemoteDesktopPath(h, relay, this.regions.rows, this.regions.ownRows, live);
+  }
+
+  private routeUi(): HostRelayPreferenceUi {
+    const h = this.host();
+    return parseHostRelayRouteUi(effectiveHostRelayPreference(h?.relayPreference), this.relayChain());
+  }
+
+  private chainItemLabel(item: HostRelayChainItem): string {
+    const c = relayComboStrings(this.strings.language);
+    if (item.kind === 'official') return c.officialTitle;
+    if (item.kind === 'community') return c.communityTitle;
+    if (item.name !== undefined && item.name.length > 0) return item.name;
+    if (item.origin !== undefined && item.origin.length > 0) return ownRelayDisplayName(item.origin);
+    return c.ownDefaultName;
+  }
+
+  private defaultPreferRoute(): HostRelayRoutePreference {
+    const ui = this.routeUi();
+    if (ui.preferredSlot !== null) {
+      return hostRelayRouteFromSlot(ui.preferredSlot);
+    }
+    const chain = this.relayChain();
+    return chain.length > 0 ? hostRelayRouteFromSlot(chain[0].slot) : 'prefer:official';
+  }
+
+  private rdPathText(): string {
+    const c = relayComboStrings(this.strings.language);
+    const rd = this.rdPathInfo();
+    if (rd === null || rd.directOrP2pOnly) return c.routeRdDirectP2pOnly;
+    const labels: string[] = [];
+    for (let i = 0; i < rd.relayFallbacks.length; i++) {
+      labels.push(this.chainItemLabel(rd.relayFallbacks[i]));
+    }
+    return c.routeRdViaRelays.replace('%s', labels.join(' → '));
   }
 
   @Builder
@@ -877,21 +954,119 @@ export struct HostViewPage {
                 .padding({ left: 4 });
 
               Column({ space: 10 }) {
+                // Active failover / primary status row
+                if (this.activeRouteInfo() !== null && this.host()?.connection !== 'offline') {
+                  Row({ space: 8 }) {
+                    Column()
+                      .width(8)
+                      .height(8)
+                      .borderRadius(4)
+                      .backgroundColor(this.activeRouteInfo()!.isFailover ? this.palette.warning : this.palette.online);
+                    Text(this.activeRouteInfo()!.isFailover
+                      ? relayComboStrings(this.strings.language).routeFailoverBadge
+                        .replace('%d', String(this.activeRouteInfo()!.activeRank ?? 2))
+                      : (this.host()?.connection === 'direct'
+                        ? relayComboStrings(this.strings.language).routeBadgeDirect
+                        : relayComboStrings(this.strings.language).routePrimaryOnline))
+                      .fontSize(scaledFont(13, this.store.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.activeRouteInfo()!.isFailover ? this.palette.warning : this.palette.success);
+                    Blank();
+                    if (this.host()?.latencyMs !== null && this.host()?.latencyMs !== undefined) {
+                      Text(`${this.host()!.latencyMs} ms`)
+                        .fontSize(scaledFont(12, this.store.textSizeIndex))
+                        .fontFamily(MONO_FONT_FAMILY)
+                        .fontColor(this.palette.ink3);
+                    }
+                  }
+                  .width('100%')
+                  .alignItems(VerticalAlign.Center);
+
+                  if (this.activeRouteInfo()!.isFailover && this.activeRouteInfo()!.primarySlot !== null) {
+                    Text(relayComboStrings(this.strings.language).routeFailoverDetail.replace(
+                      '%s',
+                      this.chainItemLabel(this.activeRouteInfo()!.primarySlot!),
+                    ))
+                      .fontSize(scaledFont(12, this.store.textSizeIndex))
+                      .fontColor(this.palette.ink2)
+                      .padding({ left: 10, right: 10, top: 7, bottom: 7 })
+                      .backgroundColor(this.palette.warningTint)
+                      .borderRadius(9)
+                      .width('100%');
+                  }
+                }
+
+                // Active host relay chain pills
+                if (this.relayChain().length > 0) {
+                  Flex({ wrap: FlexWrap.Wrap }) {
+                    ForEach(this.relayChain(), (item: HostRelayChainItem) => {
+                      Text(`${item.rank !== null ? `#${item.rank} ` : ''}${this.chainItemLabel(item)}`)
+                        .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+                        .fontWeight(item.active ? FontWeight.Medium : FontWeight.Regular)
+                        .fontColor(item.active ? this.palette.primaryInk : this.palette.ink2)
+                        .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+                        .backgroundColor(item.active ? this.palette.primaryBg : this.palette.subtle)
+                        .borderRadius(999)
+                        .margin({ right: 6, bottom: 6 });
+                    }, (item: HostRelayChainItem) => `hv-chain/${item.slot}/${item.active}/${item.rank ?? 'auto'}`);
+                  }
+                  .width('100%');
+                }
+
                 Row() {
-                  Text(hostAdminStrings(this.strings.language).hostRelayPreference)
-                    .fontSize(scaledFont(14, this.store.textSizeIndex))
+                  Text(relayComboStrings(this.strings.language).routeOverrideLabel)
+                    .fontSize(scaledFont(13.5, this.store.textSizeIndex))
                     .fontColor(this.palette.ink);
                 }
                 .width('100%');
+
                 Row({ space: 8 }) {
-                  this.RelayChoicePill('auto', hostAdminStrings(this.strings.language).hostRelayAuto,
-                    (this.host()?.relayPreference ?? 'auto') === 'auto');
-                  this.RelayChoicePill('own', hostAdminStrings(this.strings.language).hostRelayOwn,
-                    this.host()?.relayPreference === 'own');
-                  this.RelayChoicePill('official', hostAdminStrings(this.strings.language).hostRelayOfficial,
-                    this.host()?.relayPreference === 'official');
+                  this.RelayChoicePill('follow', relayComboStrings(this.strings.language).routeOverrideFollow,
+                    this.routeUi().mode === 'follow');
+                  this.RelayChoicePill('auto', relayComboStrings(this.strings.language).routeOverrideAuto,
+                    this.routeUi().mode === 'auto');
+                  this.RelayChoicePill(this.defaultPreferRoute(), relayComboStrings(this.strings.language).routeOverridePrefer,
+                    this.routeUi().mode === 'prefer');
                 }
                 .width('100%');
+
+                if (this.routeUi().mode === 'prefer' && this.relayChain().length > 0) {
+                  Flex({ wrap: FlexWrap.Wrap }) {
+                    ForEach(this.relayChain(), (item: HostRelayChainItem) => {
+                      Text(this.chainItemLabel(item))
+                        .fontSize(scaledFont(12, this.store.textSizeIndex))
+                        .fontWeight(this.routeUi().preferredSlot === item.slot ? FontWeight.Medium : FontWeight.Regular)
+                        .fontColor(this.routeUi().preferredSlot === item.slot ? '#FFFFFF' : this.palette.ink2)
+                        .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                        .backgroundColor(this.routeUi().preferredSlot === item.slot ? this.palette.control : this.palette.subtle)
+                        .borderRadius(999)
+                        .margin({ right: 6, bottom: 6 })
+                        .onClick((): void => {
+                          this.store.setHostRelayPreference(this.hostId, hostRelayRouteFromSlot(item.slot));
+                        });
+                    }, (item: HostRelayChainItem) => `hv-pick/${item.slot}/${this.routeUi().preferredSlot ?? ''}`);
+                  }
+                  .width('100%');
+                }
+
+                // Remote Desktop cross-network QoS path
+                if (this.relayChain().length > 0) {
+                  Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
+                  Row({ space: 8 }) {
+                    Text(relayComboStrings(this.strings.language).routeRdPathTitle)
+                      .fontSize(scaledFont(12, this.store.textSizeIndex))
+                      .fontColor(this.palette.ink3);
+                    Blank();
+                    Text(this.rdPathText())
+                      .fontSize(scaledFont(12, this.store.textSizeIndex))
+                      .fontColor(this.rdPathInfo()?.directOrP2pOnly === true ? this.palette.warning : this.palette.ink2)
+                      .maxLines(2)
+                      .textAlign(TextAlign.End)
+                      .layoutWeight(1);
+                  }
+                  .width('100%')
+                  .alignItems(VerticalAlign.Top);
+                }
               }
               .padding(14)
               .borderRadius(14)

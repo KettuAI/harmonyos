@@ -5,10 +5,9 @@ import { decodeBase64Url } from '../crypto/BaseEncoding';
 import type { ListedClient } from './AccountClient';
 import { isComputerClient } from './AccountClient';
 import type { PairedHost } from './HostConnection';
-import type { HostRelay } from './ProtocolTypes';
-import { isRelayHostId, parseHttpOrigin, parseRelayHosts, RELAY_URL, trustedRelay } from './Relay';
+import type { HostRelay, OwnRelayEndpoint, RelayGroup, RelayPolicy } from './ProtocolTypes';
+import { hostOwnRelays, isRelayHostId, parseHttpOrigin, parseRelayHosts, RELAY_URL, trustedRelay } from './Relay';
 import { isValidPin, pinnedTarget } from './RelayPin';
-import { ownRelayEndpoint } from './RelayRegions';
 
 /** How long a computer that last used the account counts as on, in milliseconds. */
 export const ACCOUNT_ACTIVE_WINDOW_MS = 5 * 60 * 1000;
@@ -82,6 +81,29 @@ export type OwnRelayHostsResult =
 export interface OwnRelayDiscoveryTarget {
   url: string;
   pin?: string;
+}
+
+/** Multi-own-relay discovery target with its own isolated access key. */
+export interface OwnRelayDiscoveryTargetWithKey {
+  id: string;
+  url: string;
+  accessKey: string;
+  pin?: string;
+}
+
+/** Per-relay outcome from querying multiple independent self-hosted discovery links. */
+export interface OwnRelayDiscoveryEntryStatus {
+  id: string;
+  url: string;
+  kind: 'listed' | 'keyRefused' | 'unsupported' | 'unreachable';
+  count: number;
+}
+
+/** Aggregated result of querying 0..N self-hosted relays independently, deduplicated by `relayId`. */
+export interface MultiOwnRelayHostsResult {
+  kind: 'listed' | 'keyRefused' | 'unsupported' | 'unreachable';
+  hosts: AccountHost[];
+  entries: OwnRelayDiscoveryEntryStatus[];
 }
 
 const OWN_LOOPBACK_IPV4_RE = /^127\.(25[0-5]|2[0-4]\d|1?\d?\d)\.(25[0-5]|2[0-4]\d|1?\d?\d)\.(25[0-5]|2[0-4]\d|1?\d?\d)$/;
@@ -292,6 +314,99 @@ export async function collectOwnRelayHosts(
   return { kind: 'listed', hosts };
 }
 
+interface IndexedOwnDiscoveryAnswer {
+  index: number;
+  target: OwnRelayDiscoveryTargetWithKey;
+  result: OwnRelayHostsResult;
+}
+
+/**
+ * Queries 0..N self-hosted discovery relays independently, strictly pairing each relay
+ * with ONLY its own access key (never official domains, never cross-sending keys), and
+ * deduplicates discovered hosts by `relayId` while merging their relay endpoints in order.
+ */
+export async function collectMultipleOwnRelayHosts(
+  targets: ReadonlyArray<OwnRelayDiscoveryTargetWithKey>,
+  pairedKeys: ReadonlyArray<string>,
+  fetch: HostsFetch
+): Promise<MultiOwnRelayHostsResult> {
+  if (targets.length === 0) {
+    return { kind: 'listed', hosts: [], entries: [] };
+  }
+  const answers: IndexedOwnDiscoveryAnswer[] = await Promise.all(
+    targets.map(async (target: OwnRelayDiscoveryTargetWithKey, index: number): Promise<IndexedOwnDiscoveryAnswer> => {
+      const targetEndpoint: OwnRelayDiscoveryTarget = target.pin !== undefined
+        ? { url: target.url, pin: target.pin }
+        : { url: target.url };
+      const result = await collectOwnRelayHosts(targetEndpoint, target.accessKey, pairedKeys, fetch);
+      return { index, target, result };
+    })
+  );
+  answers.sort((a: IndexedOwnDiscoveryAnswer, b: IndexedOwnDiscoveryAnswer): number => a.index - b.index);
+
+  const entries: OwnRelayDiscoveryEntryStatus[] = [];
+  const byId = new Map<string, AccountHost>();
+  const order: string[] = [];
+  let anyListed = false;
+  let anyKeyRefused = false;
+  let anyUnsupported = false;
+
+  for (let i = 0; i < answers.length; i++) {
+    const answer = answers[i];
+    const res = answer.result;
+    if (res.kind === 'listed') {
+      anyListed = true;
+      entries.push({ id: answer.target.id, url: answer.target.url, kind: 'listed', count: res.hosts.length });
+      for (let j = 0; j < res.hosts.length; j++) {
+        const host = res.hosts[j];
+        const existing = byId.get(host.relayId);
+        if (existing !== undefined) {
+          const origin = host.relays[0];
+          if (origin !== undefined && !existing.relays.includes(origin)) {
+            existing.relays.push(origin);
+            const nextEp: AccountHostRelay = host.relayEndpoints !== undefined && host.relayEndpoints.length > 0
+              ? host.relayEndpoints[0]
+              : { url: origin, own: true };
+            if (existing.relayEndpoints === undefined) {
+              existing.relayEndpoints = [{ url: existing.relays[0], own: true }];
+            }
+            existing.relayEndpoints.push(nextEp);
+          }
+          continue;
+        }
+        const clone: AccountHost = {
+          relayId: host.relayId,
+          publicKey: host.publicKey,
+          name: host.name,
+          platform: host.platform,
+          relays: host.relays.slice(),
+          relayEndpoints: host.relayEndpoints !== undefined ? host.relayEndpoints.slice() : undefined,
+          own: true,
+          ownRelayOrigin: host.ownRelayOrigin,
+        };
+        byId.set(host.relayId, clone);
+        order.push(host.relayId);
+      }
+    } else {
+      if (res.kind === 'keyRefused') anyKeyRefused = true;
+      else if (res.kind === 'unsupported') anyUnsupported = true;
+      entries.push({ id: answer.target.id, url: answer.target.url, kind: res.kind, count: 0 });
+    }
+  }
+
+  const hosts: AccountHost[] = [];
+  for (let i = 0; i < order.length; i++) {
+    const item = byId.get(order[i]);
+    if (item !== undefined) {
+      hosts.push(item);
+    }
+  }
+  const kind: 'listed' | 'keyRefused' | 'unsupported' | 'unreachable' = anyListed
+    ? 'listed'
+    : (anyKeyRefused ? 'keyRefused' : (anyUnsupported ? 'unsupported' : 'unreachable'));
+  return { kind, hosts, entries };
+}
+
 /** 将自建中继发现的在线主机映射为统一的 `AccountComputer` 列表，标记已配对与可连接项。 */
 export function mapOwnRelayHostsToComputers(
   hosts: ReadonlyArray<AccountHost>,
@@ -353,12 +468,38 @@ export function healPairedHostRelay(saved: PairedHost, discovered: AccountHost):
   if (officialUrls.length === 0) {
     officialUrls.push(RELAY_URL);
   }
-  const existingOwn = saved.relay !== undefined ? ownRelayEndpoint(saved.relay, RELAY_URL) : null;
+  const existingOwns: OwnRelayEndpoint[] = saved.relay !== undefined ? hostOwnRelays(saved.relay, RELAY_URL) : [];
   const nextRelay: HostRelay = { id: discovered.relayId, urls: officialUrls };
-  if (existingOwn !== null) {
-    nextRelay.own = existingOwn.pin !== undefined
-      ? { url: existingOwn.url, pin: existingOwn.pin }
-      : { url: existingOwn.url };
+  if (existingOwns.length > 0) {
+    const first = existingOwns[0];
+    const clonedFirst: OwnRelayEndpoint = { url: first.url };
+    if (first.pin !== undefined) clonedFirst.pin = first.pin;
+    if (first.id !== undefined) clonedFirst.id = first.id;
+    if (first.name !== undefined) clonedFirst.name = first.name;
+    nextRelay.own = clonedFirst;
+    if (existingOwns.length > 1 || saved.relay?.owns !== undefined) {
+      const clonedOwns: OwnRelayEndpoint[] = [];
+      for (let i = 0; i < existingOwns.length; i++) {
+        const entry = existingOwns[i];
+        const cloned: OwnRelayEndpoint = { url: entry.url };
+        if (entry.pin !== undefined) cloned.pin = entry.pin;
+        if (entry.id !== undefined) cloned.id = entry.id;
+        if (entry.name !== undefined) cloned.name = entry.name;
+        clonedOwns.push(cloned);
+      }
+      nextRelay.owns = clonedOwns;
+    }
+  }
+  if (saved.relay?.groups !== undefined) {
+    const clonedGroups: RelayGroup[] = saved.relay.groups.slice();
+    nextRelay.groups = clonedGroups;
+  }
+  if (saved.relay?.policy !== undefined) {
+    const clonedPolicy: RelayPolicy = {
+      mode: saved.relay.policy.mode,
+      order: saved.relay.policy.order.slice(),
+    };
+    nextRelay.policy = clonedPolicy;
   }
   const nextLastRelay = discovered.relays[0];
   const prevRelay = saved.relay;

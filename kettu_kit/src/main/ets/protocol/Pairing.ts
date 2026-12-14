@@ -1,4 +1,4 @@
-// Pairing codes (v1 direct, v2 relay, v3 pinned relay, v4 dual relay), link parsing, and 6-digit link verification codes.
+// Pairing codes (v1 direct, v2 relay, v3 pinned relay, v4 dual relay, v5 multi-relay), link parsing, and 6-digit link verification codes.
 
 import {
   concatBytes,
@@ -9,13 +9,14 @@ import {
 } from '../crypto/BaseEncoding';
 import { currentCryptoPrimitives } from '../crypto/Primitives';
 import type { AccountTransport } from './AccountClient';
-import type { DirectAddress, OwnRelayEndpoint } from './ProtocolTypes';
+import type { DirectAddress, OwnRelayEndpoint, RelayGroup, RelayPolicy } from './ProtocolTypes';
 import { relayIdBytes, relayOrigin } from './Relay';
 
 export const DIRECT_PAIRING_VERSION = 1;
 export const PAIRING_VERSION = 2;
 export const PINNED_PAIRING_VERSION = 3;
 export const DUAL_RELAY_PAIRING_VERSION = 4;
+export const MULTI_RELAY_PAIRING_VERSION = 5;
 export const PAIRING_URL = 'https://kettu.sh/pair';
 export const SHORT_PAIRING_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 export const SHORT_PAIRING_LENGTH = 8;
@@ -23,6 +24,15 @@ export const BROWSER_PAIRING_PATH = '/pair';
 export const PAIRING_SECRET_BYTES = 32;
 export const MAX_PAIRING_ADDRESSES = 16;
 export const MAX_PAIRING_RELAYS = 4;
+export const MAX_PAIRING_OWN_RELAYS = 4;
+export const MAX_PAIRING_ORDER = 8;
+
+const V5_FLAG_PRIORITY = 0x01;
+const V5_FLAG_OFFICIAL = 0x02;
+const V5_FLAG_COMMUNITY = 0x04;
+const V5_SLOT_OFFICIAL = 0x00;
+const V5_SLOT_COMMUNITY = 0x01;
+const V5_SLOT_OWN_BASE = 0x10;
 
 const KEY_BYTES = 32;
 const HEADER_BYTES = 1 + KEY_BYTES + PAIRING_SECRET_BYTES;
@@ -39,6 +49,18 @@ export interface PairingRelay {
   urls: string[];
   pin?: string;
   own?: OwnRelayEndpoint;
+  /** From version 5: up to 4 enabled self-hosted own relays in host priority order. */
+  owns?: OwnRelayEndpoint[];
+  /** From version 5: cloud relay groups actively served by the host. */
+  groups?: RelayGroup[];
+  /** From version 5: host routing policy (mode and priority slot order). */
+  policy?: RelayPolicy;
+}
+
+interface EncodedOwnRelay {
+  url: string;
+  encodedUrl: Uint8Array;
+  pin: Uint8Array | null;
 }
 
 export interface PairingPayload {
@@ -61,7 +83,63 @@ function asciiDecode(bytes: Uint8Array): string {
   return out;
 }
 
-function encodeRelaySection(relay: PairingRelay): Uint8Array {
+function pairingOwnsOf(relay: PairingRelay): OwnRelayEndpoint[] {
+  const out: OwnRelayEndpoint[] = [];
+  const add = (entry: OwnRelayEndpoint | undefined): void => {
+    if (entry === undefined || out.length >= MAX_PAIRING_OWN_RELAYS) {
+      return;
+    }
+    for (let i = 0; i < out.length; i++) {
+      if (out[i].url === entry.url) {
+        return;
+      }
+    }
+    out.push(entry);
+  };
+  if (relay.owns !== undefined) {
+    for (let i = 0; i < relay.owns.length; i++) {
+      add(relay.owns[i]);
+    }
+  }
+  add(relay.own);
+  return out;
+}
+
+function needsMultiRelayVersion(relay: PairingRelay): boolean {
+  const owns = pairingOwnsOf(relay);
+  if (owns.length >= 2) {
+    return true;
+  }
+  if (relay.policy !== undefined) {
+    return true;
+  }
+  if (relay.groups !== undefined) {
+    return true;
+  }
+  return false;
+}
+
+function isDualRelayPairing(relay: PairingRelay): boolean {
+  const own = relay.own ?? (relay.owns !== undefined && relay.owns.length > 0 ? relay.owns[0] : undefined);
+  if (own === undefined) {
+    return false;
+  }
+  const count = Math.min(relay.urls.length, MAX_PAIRING_RELAYS);
+  return count === 0 || count > 1 || relay.urls[0] !== own.url;
+}
+
+function encodeRelayOriginBytes(url: string): Uint8Array {
+  if (relayOrigin(url) !== url) {
+    throw new RangeError(`"${url}" is not a valid relay origin`);
+  }
+  const bytes = utf8Encode(url);
+  if (bytes.length === 0 || bytes.length > MAX_RELAY_BYTES) {
+    throw new RangeError(`"${url}" exceeds maximum relay URL length`);
+  }
+  return bytes;
+}
+
+function encodeRelaySection(relay: PairingRelay, multi: boolean, dual: boolean): Uint8Array {
   const id = relayIdBytes(relay.id);
   if (id === null) {
     throw new RangeError(`"${relay.id}" is not a valid relay id`);
@@ -70,32 +148,116 @@ function encodeRelaySection(relay: PairingRelay): Uint8Array {
   const limit = Math.min(relay.urls.length, MAX_PAIRING_RELAYS);
   let urlBytesTotal = 0;
   for (let i = 0; i < limit; i++) {
-    const url = relay.urls[i];
-    if (relayOrigin(url) !== url) {
-      throw new RangeError(`"${url}" is not a valid relay origin`);
-    }
-    const bytes = utf8Encode(url);
-    if (bytes.length === 0 || bytes.length > MAX_RELAY_BYTES) {
-      throw new RangeError(`"${url}" exceeds maximum relay URL length`);
-    }
+    const bytes = encodeRelayOriginBytes(relay.urls[i]);
     encodedUrls.push(bytes);
     urlBytesTotal += 1 + bytes.length;
   }
 
-  if (relay.own !== undefined) {
+  if (multi) {
+    const rawOwns = pairingOwnsOf(relay);
+    const owns: EncodedOwnRelay[] = [];
+    let ownsBytesTotal = 0;
+    for (let i = 0; i < rawOwns.length; i++) {
+      const entry = rawOwns[i];
+      const encodedUrl = encodeRelayOriginBytes(entry.url);
+      const decodedPin = entry.pin !== undefined ? decodeBase64Url(entry.pin) : null;
+      if (entry.pin !== undefined && (decodedPin === null || decodedPin.length !== PIN_BYTES)) {
+        throw new RangeError('A certificate pin must be 32 bytes');
+      }
+      if (decodedPin !== null && !entry.url.startsWith('https:')) {
+        throw new RangeError('Only an https relay may be certificate-pinned');
+      }
+      owns.push({ url: entry.url, encodedUrl, pin: decodedPin });
+      ownsBytesTotal += 1 + encodedUrl.length + 1 + (decodedPin !== null ? PIN_BYTES : 0);
+    }
+
+    const groups: RelayGroup[] = relay.groups !== undefined
+      ? relay.groups
+      : (encodedUrls.length > 0 ? ['community'] : []);
+    let flags = 0;
+    const mode = relay.policy !== undefined ? relay.policy.mode : 'priority';
+    if (mode === 'priority') {
+      flags |= V5_FLAG_PRIORITY;
+    }
+    if (groups.includes('official')) {
+      flags |= V5_FLAG_OFFICIAL;
+    }
+    if (groups.includes('community')) {
+      flags |= V5_FLAG_COMMUNITY;
+    }
+
+    const orderTokens: number[] = [];
+    const policyOrder = relay.policy !== undefined ? relay.policy.order : [];
+    for (let i = 0; i < policyOrder.length && orderTokens.length < MAX_PAIRING_ORDER; i++) {
+      const slot = policyOrder[i];
+      let token = -1;
+      if (slot === 'official') {
+        token = V5_SLOT_OFFICIAL;
+      } else if (slot === 'community') {
+        token = V5_SLOT_COMMUNITY;
+      } else if (slot.startsWith('own:')) {
+        const origin = slot.slice('own:'.length);
+        for (let j = 0; j < owns.length; j++) {
+          if (owns[j].url === origin) {
+            token = V5_SLOT_OWN_BASE + j;
+            break;
+          }
+        }
+      }
+      if (token >= 0 && !orderTokens.includes(token)) {
+        orderTokens.push(token);
+      }
+    }
+
+    const totalLen =
+      RELAY_ID_BYTES +
+      1 + // flags
+      1 + // officialCount
+      urlBytesTotal +
+      1 + // ownCount
+      ownsBytesTotal +
+      1 + // orderCount
+      orderTokens.length;
+
+    const out = new Uint8Array(totalLen);
+    out.set(id, 0);
+    let offset = RELAY_ID_BYTES;
+    out[offset++] = flags;
+    out[offset++] = encodedUrls.length;
+    for (let i = 0; i < encodedUrls.length; i++) {
+      const u = encodedUrls[i];
+      out[offset] = u.length;
+      out.set(u, offset + 1);
+      offset += 1 + u.length;
+    }
+    out[offset++] = owns.length;
+    for (let i = 0; i < owns.length; i++) {
+      const entry = owns[i];
+      out[offset] = entry.encodedUrl.length;
+      out.set(entry.encodedUrl, offset + 1);
+      offset += 1 + entry.encodedUrl.length;
+      out[offset++] = entry.pin !== null ? 1 : 0;
+      if (entry.pin !== null) {
+        out.set(entry.pin, offset);
+        offset += PIN_BYTES;
+      }
+    }
+    out[offset++] = orderTokens.length;
+    for (let i = 0; i < orderTokens.length; i++) {
+      out[offset++] = orderTokens[i];
+    }
+    return out;
+  }
+
+  if (dual) {
     if (relay.pin !== undefined) {
       throw new RangeError('Dual-relay pairing codes carry pins on relay.own');
     }
-    const ownUrl = relay.own.url;
-    if (relayOrigin(ownUrl) !== ownUrl) {
-      throw new RangeError(`"${ownUrl}" is not a valid own relay origin`);
-    }
-    const ownUrlBytes = utf8Encode(ownUrl);
-    if (ownUrlBytes.length === 0 || ownUrlBytes.length > MAX_RELAY_BYTES) {
-      throw new RangeError(`"${ownUrl}" exceeds maximum relay URL length`);
-    }
-    const ownPin = relay.own.pin !== undefined ? decodeBase64Url(relay.own.pin) : null;
-    if (relay.own.pin !== undefined && (ownPin === null || ownPin.length !== PIN_BYTES)) {
+    const own = (relay.own ?? (relay.owns !== undefined ? relay.owns[0] : undefined)) as OwnRelayEndpoint;
+    const ownUrl = own.url;
+    const ownUrlBytes = encodeRelayOriginBytes(ownUrl);
+    const ownPin = own.pin !== undefined ? decodeBase64Url(own.pin) : null;
+    if (own.pin !== undefined && (ownPin === null || ownPin.length !== PIN_BYTES)) {
       throw new RangeError('A certificate pin must be 32 bytes');
     }
     if (ownPin !== null && !ownUrl.startsWith('https:')) {
@@ -130,8 +292,9 @@ function encodeRelaySection(relay: PairingRelay): Uint8Array {
     return out;
   }
 
-  const pin = relay.pin !== undefined ? decodeBase64Url(relay.pin) : null;
-  if (relay.pin !== undefined && (pin === null || pin.length !== PIN_BYTES)) {
+  const effectivePin = relay.pin ?? relay.own?.pin ?? (relay.owns !== undefined && relay.owns.length > 0 ? relay.owns[0].pin : undefined);
+  const pin = effectivePin !== undefined ? decodeBase64Url(effectivePin) : null;
+  if (effectivePin !== undefined && (pin === null || pin.length !== PIN_BYTES)) {
     throw new RangeError('A certificate pin must be 32 bytes');
   }
   if (pin !== null && (relay.urls.length === 0 || !relay.urls[0].startsWith('https:'))) {
@@ -157,7 +320,9 @@ export function encodePairing(payload: PairingPayload): string {
   if (payload.hostKey.length !== KEY_BYTES || payload.secret.length !== PAIRING_SECRET_BYTES) {
     throw new RangeError('A pairing code requires a 32-byte host key and a 32-byte secret');
   }
-  const relaySection = payload.relay !== undefined ? encodeRelaySection(payload.relay) : null;
+  const multi = payload.relay !== undefined ? needsMultiRelayVersion(payload.relay) : false;
+  const dual = !multi && payload.relay !== undefined ? isDualRelayPairing(payload.relay) : false;
+  const relaySection = payload.relay !== undefined ? encodeRelaySection(payload.relay, multi, dual) : null;
   const addrCount = Math.min(payload.addresses.length, MAX_PAIRING_ADDRESSES);
   const encodedHosts: Uint8Array[] = [];
   let addrBytesTotal = 0;
@@ -176,14 +341,19 @@ export function encodePairing(payload: PairingPayload): string {
 
   const totalLength = HEADER_BYTES + (relaySection !== null ? relaySection.length : 0) + addrBytesTotal;
   const bytes = new Uint8Array(totalLength);
+  const effectivePin = payload.relay !== undefined
+    ? (payload.relay.pin ?? payload.relay.own?.pin ?? (payload.relay.owns !== undefined && payload.relay.owns.length > 0 ? payload.relay.owns[0].pin : undefined))
+    : undefined;
   bytes[0] =
     relaySection === null
       ? DIRECT_PAIRING_VERSION
-      : payload.relay !== undefined && payload.relay.own !== undefined
-        ? DUAL_RELAY_PAIRING_VERSION
-        : payload.relay !== undefined && payload.relay.pin !== undefined
-          ? PINNED_PAIRING_VERSION
-          : PAIRING_VERSION;
+      : multi
+        ? MULTI_RELAY_PAIRING_VERSION
+        : dual
+          ? DUAL_RELAY_PAIRING_VERSION
+          : effectivePin !== undefined
+            ? PINNED_PAIRING_VERSION
+            : PAIRING_VERSION;
   bytes.set(payload.hostKey, 1);
   bytes.set(payload.secret, 1 + KEY_BYTES);
 
@@ -215,14 +385,119 @@ export function decodePairing(text: string): PairingPayload | null {
     version !== DIRECT_PAIRING_VERSION &&
     version !== PAIRING_VERSION &&
     version !== PINNED_PAIRING_VERSION &&
-    version !== DUAL_RELAY_PAIRING_VERSION
+    version !== DUAL_RELAY_PAIRING_VERSION &&
+    version !== MULTI_RELAY_PAIRING_VERSION
   ) {
     return null;
   }
 
   let offset = HEADER_BYTES;
   let relay: PairingRelay | undefined = undefined;
-  if (version !== DIRECT_PAIRING_VERSION) {
+  if (version === MULTI_RELAY_PAIRING_VERSION) {
+    if (offset + RELAY_ID_BYTES + 2 > bytes.length) {
+      return null;
+    }
+    const id = encodeBase32(bytes.subarray(offset, offset + RELAY_ID_BYTES));
+    offset += RELAY_ID_BYTES;
+    const flags = bytes[offset++];
+    if ((flags & ~(V5_FLAG_PRIORITY | V5_FLAG_OFFICIAL | V5_FLAG_COMMUNITY)) !== 0) {
+      return null;
+    }
+    const officialCount = bytes[offset++];
+    if (officialCount > MAX_PAIRING_RELAYS) {
+      return null;
+    }
+    const urls: string[] = [];
+    for (let i = 0; i < officialCount; i++) {
+      if (offset >= bytes.length) {
+        return null;
+      }
+      const len = bytes[offset];
+      if (len === 0 || offset + 1 + len > bytes.length) {
+        return null;
+      }
+      const url = asciiDecode(bytes.subarray(offset + 1, offset + 1 + len));
+      offset += 1 + len;
+      if (relayOrigin(url) !== url) {
+        return null;
+      }
+      urls.push(url);
+    }
+    if (offset >= bytes.length) {
+      return null;
+    }
+    const ownCount = bytes[offset++];
+    if (ownCount > MAX_PAIRING_OWN_RELAYS) {
+      return null;
+    }
+    const owns: OwnRelayEndpoint[] = [];
+    for (let i = 0; i < ownCount; i++) {
+      if (offset >= bytes.length) {
+        return null;
+      }
+      const ownLen = bytes[offset];
+      if (ownLen === 0 || offset + 1 + ownLen + 1 > bytes.length) {
+        return null;
+      }
+      const ownUrl = asciiDecode(bytes.subarray(offset + 1, offset + 1 + ownLen));
+      offset += 1 + ownLen;
+      if (relayOrigin(ownUrl) !== ownUrl) {
+        return null;
+      }
+      const hasPin = bytes[offset++];
+      if (hasPin !== 0 && hasPin !== 1) {
+        return null;
+      }
+      const entry: OwnRelayEndpoint = { url: ownUrl };
+      if (hasPin === 1) {
+        if (offset + PIN_BYTES > bytes.length || !ownUrl.startsWith('https:')) {
+          return null;
+        }
+        entry.pin = encodeBase64Url(bytes.subarray(offset, offset + PIN_BYTES));
+        offset += PIN_BYTES;
+      }
+      owns.push(entry);
+    }
+    if (offset >= bytes.length) {
+      return null;
+    }
+    const orderCount = bytes[offset++];
+    if (orderCount > MAX_PAIRING_ORDER || offset + orderCount > bytes.length) {
+      return null;
+    }
+    const order: string[] = [];
+    for (let i = 0; i < orderCount; i++) {
+      const token = bytes[offset++];
+      let slot: string | null = null;
+      if (token === V5_SLOT_OFFICIAL) {
+        slot = 'official';
+      } else if (token === V5_SLOT_COMMUNITY) {
+        slot = 'community';
+      } else if (token >= V5_SLOT_OWN_BASE && token < V5_SLOT_OWN_BASE + ownCount) {
+        slot = `own:${owns[token - V5_SLOT_OWN_BASE].url}`;
+      }
+      if (slot === null || order.includes(slot)) {
+        return null;
+      }
+      order.push(slot);
+    }
+    const groups: RelayGroup[] = [];
+    if ((flags & V5_FLAG_OFFICIAL) !== 0) {
+      groups.push('official');
+    }
+    if ((flags & V5_FLAG_COMMUNITY) !== 0) {
+      groups.push('community');
+    }
+    const policy: RelayPolicy = {
+      mode: (flags & V5_FLAG_PRIORITY) !== 0 ? 'priority' : 'auto',
+      order,
+    };
+    relay = { id, urls, groups, policy };
+    if (owns.length > 0) {
+      relay.own = owns[0];
+      relay.owns = owns;
+    }
+  } else if (version !== DIRECT_PAIRING_VERSION) {
     if (offset + RELAY_ID_BYTES + 1 > bytes.length) {
       return null;
     }

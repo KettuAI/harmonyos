@@ -9,15 +9,16 @@ import { http } from '@kit.NetworkKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { systemDateTime } from '@kit.BasicServicesKit';
 import {
-  AccountHostRelay, COLD_START_REGIONS, decodeBase64Url, effectiveRtt, failurePenalty, fastestRegions, HostLegRegion,
-  HostRelay, HostRelayRoutePreference, isIpHost, isOwnRelay, ListedRegion, localizedRegionName,
-  MAX_FORWARDED_SIGNED_LISTS, measureRoundTrips, parseRelayPreference, ownRelayEndpoint, OwnRelayEndpoint,
-  parseHttpOrigin, parseRelayInfo, parseRelayOwnMessage, PathTimes, PREFERRED_REGIONS, RelayAttempt, RelayEndpoint,
-  RelayOwnEndpoint, parseRegionCache, parseRelayRegionsMessage, parseSignedRegionList, rankedEndpoints,
-  REGIONS_FEATURE, RELAY_TOKENS_FEATURE, relayRegionLabel, ResolveRelayOptions, trustedRelay, RegionList,
-  RegionListCache, REGION_TIMING, regionListRegionById, regionListRegionByOrigin, REGIONS_PATH, PING_PATH,
-  RelayPreference, relayPreferenceRaw, RelayRegionsMessage, relayHostId, RELAY_URL, serializeRegionCache,
-  SignedRegionList, verifySignedRegionList,
+  AccountHostRelay, COLD_START_REGIONS, decodeBase64Url, effectiveRtt, EffectiveRelayPolicy, failurePenalty,
+  fastestRegions, HostLegRegion, HostRelay, HostRelayRoutePreference, hostOwnRelays, isIpHost, isOwnRelay,
+  ListedRegion, localizedRegionName, MAX_FORWARDED_SIGNED_LISTS, measureRoundTrips, normalizeHostRelayRoute,
+  officialRelayUrls, parseRelayPreference, ownRelayEndpoint, OwnRelayEndpoint, parseHttpOrigin, parseRelayInfo,
+  parseRelayOwnMessage, PathTimes, PREFERRED_REGIONS, RelayAttempt, RelayEndpoint, RelayGroup, RelayOwnEndpoint,
+  RelayPolicy, parseRegionCache, parseRelayRegionsMessage, parseSignedRegionList, rankedEndpoints, REGIONS_FEATURE,
+  RELAY_TOKENS_FEATURE, regionGroupOf, relayRegionLabel, relaySlotTierIndex, resolveEffectiveRelayPolicy,
+  ResolveRelayOptions, trustedRelay, RegionList, RegionListCache, REGION_TIMING, regionListRegionById,
+  regionListRegionByOrigin, REGIONS_PATH, PING_PATH, RelayPreference, relayPreferenceRaw, RelayRegionsMessage,
+  relayHostId, RELAY_URL, serializeRegionCache, SignedRegionList, verifySignedRegionList,
 } from '@kettu/kit';
 import { pinnedHttpGet, pinnedPing } from '@kettu/kit';
 import { accountSession } from './AccountState';
@@ -44,6 +45,8 @@ export interface RelayRegionRow {
   rtt: number | null;
   /** Whether a measurement finished (distinguishes "not yet" from "failed" for display). */
   measured: boolean;
+  /** Cloud tier group (`'official'`, `'community'`, or `'main'`), omitted on own rows. */
+  group?: RelayGroup | 'main';
 }
 
 /** The whole relay state the UI reads, replaced as one object on every change. */
@@ -64,11 +67,17 @@ export function emptyRelaySnapshot(): RelayRegionSnapshot {
 export interface RelayHostStatus {
   ownOrigin: string | null;
   usesOfficial: boolean;
+  ownRelays?: OwnRelayEndpoint[];
+  groups?: RelayGroup[];
+  policy?: RelayPolicy;
 }
 
 interface RegisteredHostRelay {
   relay: HostRelay;
   own: OwnRelayEndpoint | null;
+  owns: OwnRelayEndpoint[];
+  groups?: RelayGroup[];
+  policy?: RelayPolicy;
   usesOfficial: boolean;
 }
 
@@ -160,6 +169,9 @@ class RelayRegionStore {
   private hostRelayIds: Map<string, string | null> = new Map();
   private ownRelays: Map<string, OwnRelayEndpoint> = new Map();
   private hostOwn: Map<string, RelayOwnEndpoint> = new Map();
+  private hostOwns: Map<string, RelayOwnEndpoint[]> = new Map();
+  private hostGroups: Map<string, RelayGroup[]> = new Map();
+  private hostPolicies: Map<string, RelayPolicy> = new Map();
   private ownTimes: Map<string, MeasuredTime> = new Map();
   private relayTokensFeature: boolean | null = null;
   private regionsFeature: boolean | null = null;
@@ -367,22 +379,86 @@ class RelayRegionStore {
   }
 
   setHostRoutePreference(hostId: string, preference: HostRelayRoutePreference): void {
-    if (preference === 'auto') {
+    const normalized = normalizeHostRelayRoute(preference) ?? 'follow';
+    if (normalized === 'follow') {
       this.hostRoutePreferences.delete(hostId);
     } else {
-      this.hostRoutePreferences.set(hostId, preference);
+      this.hostRoutePreferences.set(hostId, normalized);
     }
   }
 
   hostRoutePreference(hostId: string): HostRelayRoutePreference {
-    return this.hostRoutePreferences.get(hostId) ?? 'auto';
+    return this.hostRoutePreferences.get(hostId) ?? 'follow';
+  }
+
+  /** Returns the cloud tier (`'official'`, `'community'`, or `'main'`) for an official relay origin. */
+  cloudRelayGroup(origin: string): RelayGroup | 'main' {
+    const normalized = this.normalizeOrigin(origin);
+    if (normalized === RELAY_URL) {
+      return 'main';
+    }
+    const region = this.verifiedRegion(normalized) ?? this.known.get(normalized)?.region ?? null;
+    if (region !== null) {
+      return regionGroupOf(region);
+    }
+    return 'community';
+  }
+
+  /** Returns the host's last reported connected state for one own relay, or undefined if unknown. */
+  isOwnRelayConnected(hostId: string, origin: string): boolean | undefined {
+    const relayId = this.hostOwns.has(hostId) ? hostId : (this.hostRelayIds.get(hostId) ?? hostId);
+    const list = this.hostOwns.get(relayId);
+    if (list === undefined) {
+      return undefined;
+    }
+    const normalized = this.normalizeOrigin(origin);
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].url === normalized) {
+        return list[i].connected;
+      }
+    }
+    return undefined;
+  }
+
+  /** Resolves effective routing policy for a host combining live `relay.own` policy + per-host override. */
+  resolveEffectivePolicyForHost(
+    relay: HostRelay,
+    hostId: string,
+    routePreference?: HostRelayRoutePreference,
+  ): EffectiveRelayPolicy {
+    const liveOwns = this.liveOwnEndpointsForRelayId(relay.id);
+    const livePolicy = this.hostPolicies.get(relay.id);
+    const routePref = routePreference ?? this.hostRoutePreferences.get(hostId);
+    return resolveEffectiveRelayPolicy(relay, routePref, livePolicy, liveOwns.length > 0 ? liveOwns : undefined, RELAY_URL);
+  }
+
+  private liveOwnEndpointsForRelayId(relayId: string): OwnRelayEndpoint[] {
+    const liveList = this.hostOwns.get(relayId);
+    if (liveList !== undefined && liveList.length > 0) {
+      const out: OwnRelayEndpoint[] = [];
+      for (let i = 0; i < liveList.length; i++) {
+        const item = liveList[i];
+        const ep: OwnRelayEndpoint = { url: item.url };
+        if (item.pin !== null) ep.pin = item.pin;
+        if (item.id !== undefined) ep.id = item.id;
+        if (item.name !== undefined && item.name !== null) ep.name = item.name;
+        out.push(ep);
+      }
+      return out;
+    }
+    const single = this.hostOwn.get(relayId);
+    if (single !== undefined) {
+      return [single.pin !== null ? { url: single.url, pin: single.pin } : { url: single.url }];
+    }
+    return [];
   }
 
   matchesPreference(origin: string, relay: HostRelay): boolean {
     const preference = this.preference;
-    const own = ownRelayEndpoint(relay, RELAY_URL);
-    if (preference.kind === 'own') return origin === preference.origin && own?.url === origin;
-    if (preference.kind !== 'official' || own?.url === origin) return false;
+    const owns = hostOwnRelays(relay, RELAY_URL);
+    const matchesOwn = owns.some((ep: OwnRelayEndpoint): boolean => ep.url === origin);
+    if (preference.kind === 'own') return origin === preference.origin && matchesOwn;
+    if (preference.kind !== 'official' || matchesOwn) return false;
     if (preference.id === 'main') return origin === RELAY_URL;
     const parsed = parseHttpOrigin(origin);
     const mainHostname = parseHttpOrigin(RELAY_URL)?.hostname;
@@ -408,26 +484,43 @@ class RelayRegionStore {
     if (resolvedRelay === null) {
       return null;
     }
-    const routePref: HostRelayRoutePreference = routePreference ?? this.hostRoutePreferences.get(hostId) ?? 'auto';
-    const own = ownRelayEndpoint(resolvedRelay, RELAY_URL);
+    const routePref: HostRelayRoutePreference = normalizeHostRelayRoute(routePreference ?? this.hostRoutePreferences.get(hostId)) ?? 'follow';
+    const owns = hostOwnRelays(resolvedRelay, RELAY_URL);
+    const own = owns.length > 0 ? owns[0] : ownRelayEndpoint(resolvedRelay, RELAY_URL);
+    if (routePref.startsWith('prefer:own:')) {
+      const targetOrigin = routePref.slice('prefer:own:'.length);
+      const matched = owns.find((ep: OwnRelayEndpoint): boolean => ep.url === targetOrigin);
+      if (matched === undefined || this.isDrained(matched.url) || this.isCoolingDown(matched.url)) {
+        return null;
+      }
+      return matched.url;
+    }
     if (routePref === 'own') {
       if (own === null || this.isDrained(own.url) || this.isCoolingDown(own.url)) {
         return null;
       }
       return own.url;
     }
+    if (routePref === 'follow') {
+      const effective = this.resolveEffectivePolicyForHost(resolvedRelay, hostId, routePref);
+      if (effective.hasHostPolicy && effective.mode === 'priority') {
+        return null;
+      }
+    }
     if (this.preference.kind === 'auto') {
       return null;
     }
-    if (routePref === 'official' && this.preference.kind === 'own') {
+    if ((routePref === 'official' || routePref === 'prefer:official' || routePref === 'prefer:community') &&
+      this.preference.kind === 'own') {
       return null;
     }
     if (this.preference.kind === 'own') {
-      if (own === null || own.url !== this.preference.origin ||
-        this.isDrained(own.url) || this.isCoolingDown(own.url)) {
+      const preferredOrigin = this.preference.origin;
+      const matched = owns.find((ep: OwnRelayEndpoint): boolean => ep.url === preferredOrigin);
+      if (matched === undefined || this.isDrained(matched.url) || this.isCoolingDown(matched.url)) {
         return null;
       }
-      return own.url;
+      return matched.url;
     }
     if (!this.officialActive() || isOwnRelay(resolvedRelay, RELAY_URL)) {
       return null;
@@ -435,7 +528,7 @@ class RelayRegionStore {
     const available = this.resolveEndpoints(resolvedRelay, undefined, undefined, true, routePref);
     for (let i = 0; i < available.length; i++) {
       const origin = available[i];
-      if (own !== null && origin === own.url) {
+      if (owns.some((ep: OwnRelayEndpoint): boolean => ep.url === origin)) {
         continue;
       }
       if (this.matchesPreference(origin, resolvedRelay)) {
@@ -449,29 +542,42 @@ class RelayRegionStore {
     if (relay !== undefined) {
       return relay;
     }
-    const relayId = this.registeredRelays.has(hostId) || this.legsByHost.has(hostId) || this.hostOwn.has(hostId)
+    const relayId = this.registeredRelays.has(hostId) || this.legsByHost.has(hostId) ||
+      this.hostOwn.has(hostId) || this.hostOwns.has(hostId)
       ? hostId
       : (this.hostRelayIds.get(hostId) ?? hostId);
     const registered = this.registeredRelays.get(relayId);
-    const liveOwn = this.hostOwn.get(relayId);
+    const liveOwns = this.liveOwnEndpointsForRelayId(relayId);
+    const liveGroups = this.hostGroups.get(relayId);
+    const livePolicy = this.hostPolicies.get(relayId);
     if (registered !== undefined) {
-      const effectiveOwn: OwnRelayEndpoint | null = liveOwn !== undefined
-        ? (liveOwn.pin !== null ? { url: liveOwn.url, pin: liveOwn.pin } : { url: liveOwn.url })
-        : registered.own;
+      const effectiveOwns = liveOwns.length > 0 ? liveOwns : registered.owns;
       const out: HostRelay = { id: registered.relay.id, urls: registered.relay.urls.slice() };
       if (registered.relay.pin !== undefined) {
         out.pin = registered.relay.pin;
       }
-      if (effectiveOwn !== null) {
-        out.own = effectiveOwn;
+      if (effectiveOwns.length > 0) {
+        out.own = effectiveOwns[0];
+        if (effectiveOwns.length > 1 || this.hostOwns.has(relayId) || registered.relay.owns !== undefined) {
+          out.owns = effectiveOwns.slice();
+        }
       }
+      const groups = liveGroups ?? registered.groups;
+      if (groups !== undefined) out.groups = groups.slice();
+      const policy = livePolicy ?? registered.policy;
+      if (policy !== undefined) out.policy = { mode: policy.mode, order: policy.order.slice() };
       return out;
     }
-    if (liveOwn !== undefined || this.legsByHost.has(relayId)) {
+    if (liveOwns.length > 0 || this.legsByHost.has(relayId)) {
       const out: HostRelay = { id: relayId, urls: this.legsByHost.has(relayId) ? [RELAY_URL] : [] };
-      if (liveOwn !== undefined) {
-        out.own = liveOwn.pin !== null ? { url: liveOwn.url, pin: liveOwn.pin } : { url: liveOwn.url };
+      if (liveOwns.length > 0) {
+        out.own = liveOwns[0];
+        if (liveOwns.length > 1 || this.hostOwns.has(relayId)) {
+          out.owns = liveOwns.slice();
+        }
       }
+      if (liveGroups !== undefined) out.groups = liveGroups.slice();
+      if (livePolicy !== undefined) out.policy = { mode: livePolicy.mode, order: livePolicy.order.slice() };
       return out;
     }
     return null;
@@ -512,7 +618,7 @@ class RelayRegionStore {
     if (nextPenalty === region.penaltyMs) {
       return region;
     }
-    return {
+    const updated: ListedRegion = {
       id: region.id,
       name: region.name,
       names: region.names,
@@ -521,6 +627,9 @@ class RelayRegionStore {
       state: region.state,
       penaltyMs: nextPenalty,
     };
+    if (region.bulk === true) updated.bulk = true;
+    if (region.group !== undefined) updated.group = region.group;
+    return updated;
   }
 
   private withLatestPenalty(legs: HostLegRegion[]): HostLegRegion[] {
@@ -808,10 +917,15 @@ class RelayRegionStore {
     includeOfficialOverride?: boolean,
     routePreference?: HostRelayRoutePreference
   ): string[] {
-    const own = ownRelayEndpoint(relay, RELAY_URL);
+    const relayOwns = hostOwnRelays(relay, RELAY_URL);
+    const liveOwns = this.hostOwns.get(relay.id);
+    const owns: OwnRelayEndpoint[] = relayOwns.length > 0 ? relayOwns : this.liveOwnEndpointsForRelayId(relay.id);
+    const own = owns.length > 0 ? owns[0] : ownRelayEndpoint(relay, RELAY_URL);
     const hostOwn = this.hostOwn.get(relay.id);
+    const hostGroups = relay.groups ?? this.hostGroups.get(relay.id);
+    const hostPolicy = relay.policy ?? this.hostPolicies.get(relay.id);
     const legs = this.hostLegs(relay.id);
-    const ownOnly = isOwnRelay(relay, RELAY_URL);
+    const ownOnly = isOwnRelay(relay, RELAY_URL) || (hostGroups !== undefined && hostGroups.length === 0);
     const includeOfficial = (includeOfficialOverride ?? true) && this.relayOn && !ownOnly;
     let lastRelayRegion: ListedRegion | null = null;
     let coldStartRegions: ListedRegion[] = [];
@@ -832,6 +946,14 @@ class RelayRegionStore {
         coldStartRegions = this.coldStartActiveRegions(this.list);
       }
     }
+    const ownHostRttMap = new Map<string, number | null>();
+    if (liveOwns !== undefined) {
+      for (let i = 0; i < liveOwns.length; i++) {
+        ownHostRttMap.set(liveOwns[i].url, liveOwns[i].rtt);
+      }
+    } else if (hostOwn !== undefined) {
+      ownHostRttMap.set(hostOwn.url, hostOwn.rtt);
+    }
     return rankedEndpoints({
       hostRegions: legs,
       deviceRtt: (origin: string): number | null => this.times.get(origin)?.rtt ?? null,
@@ -845,8 +967,14 @@ class RelayRegionStore {
       regionPenalty: (origin: string): number => this.regionPenalty(origin),
       includeOfficial,
       own,
+      owns: owns.length > 0 ? owns : undefined,
       ownDeviceRtt: own === null ? null : this.ownTimes.get(own.url)?.rtt ?? null,
-      ownHostRtt: own !== null && hostOwn?.url === own.url ? hostOwn.rtt : null,
+      ownHostRtt: own !== null && ownHostRttMap.has(own.url) ? (ownHostRttMap.get(own.url) ?? null) : null,
+      ownDeviceRttOf: (origin: string): number | null => this.ownTimes.get(origin)?.rtt ?? null,
+      ownHostRttOf: (origin: string): number | null => ownHostRttMap.get(origin) ?? null,
+      hostGroups,
+      hostPolicy,
+      regionGroup: (origin: string): RelayGroup | 'main' => this.cloudRelayGroup(origin),
       lastRelay,
       lastRelayRegion,
       coldStartRegions: coldStartRegions.length > 0 ? coldStartRegions : undefined,
@@ -923,17 +1051,51 @@ class RelayRegionStore {
     return out;
   }
 
-  /** Ranked RelayEndpoint targets (origin, verified pin, sendsToken, penaltyMs), mirroring iOS rankedEndpoints. */
+  /** Ranked RelayEndpoint targets (origin, verified pin, sendsToken, penaltyMs, tier, coolingDown). */
   resolveTargets(relay: HostRelay, options?: ResolveRelayOptions): RelayEndpoint[] {
-    const own = ownRelayEndpoint(relay, RELAY_URL);
+    const relayOwns = hostOwnRelays(relay, RELAY_URL);
+    const owns: OwnRelayEndpoint[] = relayOwns.length > 0 ? relayOwns : this.liveOwnEndpointsForRelayId(relay.id);
+    const ownByUrl = new Map<string, OwnRelayEndpoint>();
+    for (let i = 0; i < owns.length; i++) {
+      ownByUrl.set(owns[i].url, owns[i]);
+    }
     const routePref = options?.routePreference ??
       (options?.hostId !== undefined ? this.hostRoutePreferences.get(options.hostId) : undefined);
+    const effective = resolveEffectiveRelayPolicy(
+      relay,
+      routePref,
+      this.hostPolicies.get(relay.id),
+      owns.length > 0 ? owns : undefined,
+      RELAY_URL,
+    );
     const origins = this.resolveEndpoints(relay, options?.lastRelay, options?.excluding, options?.includeOfficial, routePref);
     return origins.map((origin: string): RelayEndpoint => {
-      if (own !== null && origin === own.url) {
-        return { origin, pin: own.pin ?? null, sendsToken: false, penaltyMs: 0 };
+      const matchedOwn = ownByUrl.get(origin);
+      const cooling = this.isCoolingDown(origin);
+      if (matchedOwn !== undefined) {
+        const ep: RelayEndpoint = {
+          origin,
+          pin: matchedOwn.pin ?? null,
+          sendsToken: false,
+          penaltyMs: 0,
+        };
+        if (effective.mode === 'priority') {
+          ep.tier = relaySlotTierIndex(origin, true, 'community', effective.order);
+        }
+        if (cooling) ep.coolingDown = true;
+        return ep;
       }
-      return { origin, pin: this.officialPinOf(origin), sendsToken: true, penaltyMs: this.regionPenalty(origin) };
+      const ep: RelayEndpoint = {
+        origin,
+        pin: this.officialPinOf(origin),
+        sendsToken: true,
+        penaltyMs: this.regionPenalty(origin),
+      };
+      if (effective.mode === 'priority') {
+        ep.tier = relaySlotTierIndex(origin, false, this.cloudRelayGroup(origin), effective.order);
+      }
+      if (cooling) ep.coolingDown = true;
+      return ep;
     });
   }
 
@@ -1088,13 +1250,20 @@ class RelayRegionStore {
     await this.measureOrigins(legs.map((leg: HostLegRegion): string => leg.region.origin));
   }
 
-  /** Register the complete set from paired computers, including legacy own-only relays. */
+  /** Register the complete set from paired computers, including multi-own and legacy own-only relays. */
   async registerOwnRelays(relays: HostRelay[]): Promise<void> {
     const next: Map<string, RegisteredHostRelay> = new Map();
     for (const relay of relays) {
-      const own = ownRelayEndpoint(relay, RELAY_URL);
-      const clonedOwn: OwnRelayEndpoint | undefined = own === null ? undefined :
-        (own.pin !== undefined ? { url: own.url, pin: own.pin } : { url: own.url });
+      const owns = hostOwnRelays(relay, RELAY_URL);
+      const clonedOwns: OwnRelayEndpoint[] = [];
+      for (let i = 0; i < owns.length; i++) {
+        const ep: OwnRelayEndpoint = { url: owns[i].url };
+        if (owns[i].pin !== undefined) ep.pin = owns[i].pin;
+        if (owns[i].id !== undefined) ep.id = owns[i].id;
+        if (owns[i].name !== undefined) ep.name = owns[i].name;
+        clonedOwns.push(ep);
+      }
+      const clonedOwn: OwnRelayEndpoint | undefined = clonedOwns.length > 0 ? clonedOwns[0] : undefined;
       const clonedRelay: HostRelay = { id: relay.id, urls: relay.urls.slice() };
       if (relay.pin !== undefined) {
         clonedRelay.pin = relay.pin;
@@ -1102,16 +1271,40 @@ class RelayRegionStore {
       if (clonedOwn !== undefined) {
         clonedRelay.own = clonedOwn;
       }
+      if (clonedOwns.length > 1 || relay.owns !== undefined) {
+        clonedRelay.owns = clonedOwns.slice();
+      }
+      if (relay.groups !== undefined) {
+        clonedRelay.groups = relay.groups.slice();
+      }
+      if (relay.policy !== undefined) {
+        clonedRelay.policy = { mode: relay.policy.mode, order: relay.policy.order.slice() };
+      }
+      const cloudUrls = officialRelayUrls(relay, RELAY_URL);
+      const usesOfficial = (relay.groups !== undefined && relay.groups.length > 0) ||
+        clonedOwns.length === 0 ||
+        cloudUrls.length > 0;
       next.set(relay.id, {
         relay: clonedRelay,
         own: clonedOwn ?? null,
-        usesOfficial: own === null || relay.urls.some((origin: string): boolean => trustedRelay(origin, RELAY_URL)),
+        owns: clonedOwns,
+        groups: clonedRelay.groups,
+        policy: clonedRelay.policy,
+        usesOfficial,
       });
     }
+    const activeIds = new Set<string>(relays.map((r: HostRelay): string => r.id));
     for (const id of this.hostOwn.keys()) {
-      if (!relays.some((relay: HostRelay): boolean => relay.id === id)) {
-        this.hostOwn.delete(id);
-      }
+      if (!activeIds.has(id)) this.hostOwn.delete(id);
+    }
+    for (const id of this.hostOwns.keys()) {
+      if (!activeIds.has(id)) this.hostOwns.delete(id);
+    }
+    for (const id of this.hostGroups.keys()) {
+      if (!activeIds.has(id)) this.hostGroups.delete(id);
+    }
+    for (const id of this.hostPolicies.keys()) {
+      if (!activeIds.has(id)) this.hostPolicies.delete(id);
     }
     this.registeredRelays = next;
     this.updateOwnRelays();
@@ -1133,11 +1326,21 @@ class RelayRegionStore {
       return null;
     }
     const relay = this.registeredRelays.get(id);
-    const own = this.hostOwn.get(id) ?? relay?.own ?? null;
-    return {
-      ownOrigin: own?.url ?? null,
-      usesOfficial: relay?.usesOfficial ?? own === null,
+    const liveOwns = this.liveOwnEndpointsForRelayId(id);
+    const owns = liveOwns.length > 0 ? liveOwns : (relay?.owns ?? []);
+    const primaryOwn = owns.length > 0 ? owns[0] : (this.hostOwn.get(id) ?? relay?.own ?? null);
+    const groups = this.hostGroups.get(id) ?? relay?.groups;
+    const policy = this.hostPolicies.get(id) ?? relay?.policy;
+    const status: RelayHostStatus = {
+      ownOrigin: primaryOwn?.url ?? null,
+      usesOfficial: groups !== undefined ? groups.length > 0 : (relay?.usesOfficial ?? primaryOwn === null),
     };
+    if (owns.length > 1 || this.hostOwns.has(id) || relay?.relay.owns !== undefined) {
+      status.ownRelays = owns.slice();
+    }
+    if (groups !== undefined) status.groups = groups.slice();
+    if (policy !== undefined) status.policy = { mode: policy.mode, order: policy.order.slice() };
+    return status;
   }
 
   private async readHostRelayId(hostId: string, key: Uint8Array): Promise<void> {
@@ -1153,18 +1356,57 @@ class RelayRegionStore {
   }
 
   async adoptHostOwn(relayHostId: string, raw: Object): Promise<void> {
-    const message = parseRelayOwnMessage(raw);
+    const message = parseRelayOwnMessage(raw, RELAY_URL);
     if (message === null) {
       return;
     }
     const registered = this.registeredRelays.get(relayHostId);
-    if (registered !== undefined) {
-      registered.own = message.own === null ? null : { url: message.own.url, pin: message.own.pin ?? undefined };
-    }
-    if (message.own === null) {
-      this.hostOwn.delete(relayHostId);
+    if (message.owns !== undefined) {
+      if (message.owns.length === 0) {
+        this.hostOwns.delete(relayHostId);
+        this.hostOwn.delete(relayHostId);
+      } else {
+        this.hostOwns.set(relayHostId, message.owns.slice());
+        this.hostOwn.set(relayHostId, message.owns[0]);
+      }
+      if (registered !== undefined) {
+        const nextOwns: OwnRelayEndpoint[] = [];
+        for (let i = 0; i < message.owns.length; i++) {
+          const item = message.owns[i];
+          const ep: OwnRelayEndpoint = { url: item.url };
+          if (item.pin !== null) ep.pin = item.pin;
+          if (item.id !== undefined) ep.id = item.id;
+          if (item.name !== undefined && item.name !== null) ep.name = item.name;
+          nextOwns.push(ep);
+        }
+        registered.owns = nextOwns;
+        registered.own = nextOwns.length > 0 ? nextOwns[0] : null;
+      }
     } else {
-      this.hostOwn.set(relayHostId, message.own);
+      if (registered !== undefined) {
+        registered.own = message.own === null ? null : { url: message.own.url, pin: message.own.pin ?? undefined };
+        registered.owns = registered.own !== null ? [registered.own] : [];
+      }
+      if (message.own === null) {
+        this.hostOwn.delete(relayHostId);
+        this.hostOwns.delete(relayHostId);
+      } else {
+        this.hostOwn.set(relayHostId, message.own);
+        this.hostOwns.delete(relayHostId);
+      }
+    }
+    if (message.groups !== undefined) {
+      this.hostGroups.set(relayHostId, message.groups.slice());
+      if (registered !== undefined) {
+        registered.groups = message.groups.slice();
+        registered.usesOfficial = message.groups.length > 0;
+      }
+    }
+    if (message.policy !== undefined) {
+      this.hostPolicies.set(relayHostId, { mode: message.policy.mode, order: message.policy.order.slice() });
+      if (registered !== undefined) {
+        registered.policy = { mode: message.policy.mode, order: message.policy.order.slice() };
+      }
     }
     this.updateOwnRelays();
     await this.measureOwn();
@@ -1173,13 +1415,23 @@ class RelayRegionStore {
   private updateOwnRelays(): void {
     const next: Map<string, OwnRelayEndpoint> = new Map();
     for (const relay of this.registeredRelays.values()) {
-      const own = relay.own;
-      if (own !== null) {
-        next.set(own.url, own);
+      for (let i = 0; i < relay.owns.length; i++) {
+        next.set(relay.owns[i].url, relay.owns[i]);
+      }
+    }
+    for (const ownList of this.hostOwns.values()) {
+      for (let i = 0; i < ownList.length; i++) {
+        const own = ownList[i];
+        const ep: OwnRelayEndpoint = { url: own.url, pin: own.pin ?? undefined };
+        if (own.id !== undefined) ep.id = own.id;
+        if (own.name !== undefined && own.name !== null) ep.name = own.name;
+        next.set(own.url, ep);
       }
     }
     for (const own of this.hostOwn.values()) {
-      next.set(own.url, { url: own.url, pin: own.pin ?? undefined });
+      if (!next.has(own.url)) {
+        next.set(own.url, { url: own.url, pin: own.pin ?? undefined });
+      }
     }
     for (const origin of this.ownTimes.keys()) {
       if (!next.has(origin) || this.ownRelays.get(origin)?.pin !== next.get(origin)?.pin) {
@@ -1666,16 +1918,25 @@ class RelayRegionStore {
           display.names,
           region.state,
           region.pin !== null || display.pin !== null,
+          regionGroupOf(display),
         ));
       }
     }
     if (!rows.some((row: RelayRegionRow): boolean => row.origin === RELAY_URL)) {
-      rows.unshift(this.rowOf('main', RELAY_URL, 'Main relay', {}, 'fallback', false));
+      rows.unshift(this.rowOf('main', RELAY_URL, 'Main relay', {}, 'fallback', false, 'main'));
     }
     for (const entry of this.known.values()) {
       const region = entry.region;
       if (!rows.some((row: RelayRegionRow): boolean => row.origin === region.origin)) {
-        rows.push(this.rowOf(region.id, region.origin, region.name, region.names, 'known', region.pin !== null));
+        rows.push(this.rowOf(
+          region.id,
+          region.origin,
+          region.name,
+          region.names,
+          'known',
+          region.pin !== null,
+          regionGroupOf(region),
+        ));
       }
     }
     return rows;
@@ -1685,7 +1946,10 @@ class RelayRegionStore {
   private publish(): void {
     const rows = this.knownRegionRows();
     const ownRows = Array.from(this.ownRelays.values()).map((own: OwnRelayEndpoint): RelayRegionRow => {
-      const row = this.rowOf(own.url, own.url, own.url.replace(/^https?:\/\//, ''), {}, 'own', own.pin !== undefined);
+      const displayName = own.name !== undefined && own.name.length > 0
+        ? own.name
+        : own.url.replace(/^https?:\/\//, '');
+      const row = this.rowOf(own.url, own.url, displayName, {}, 'own', own.pin !== undefined);
       const measured = this.ownTimes.get(own.url);
       row.rtt = measured?.rtt ?? null;
       row.measured = measured !== undefined;
@@ -1702,14 +1966,25 @@ class RelayRegionStore {
     this.onStateChange?.();
   }
 
-  private rowOf(id: string, origin: string, name: string, names: Record<string, string>,
-    state: string, pinned: boolean): RelayRegionRow {
+  private rowOf(
+    id: string,
+    origin: string,
+    name: string,
+    names: Record<string, string>,
+    state: string,
+    pinned: boolean,
+    group?: RelayGroup | 'main',
+  ): RelayRegionRow {
     const measured = this.times.get(origin);
-    return {
+    const row: RelayRegionRow = {
       id, origin, name, names, state, pinned,
       rtt: measured?.rtt ?? null,
       measured: measured !== undefined,
     };
+    if (group !== undefined) {
+      row.group = group;
+    }
+    return row;
   }
 }
 

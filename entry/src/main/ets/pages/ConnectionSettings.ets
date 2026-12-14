@@ -7,9 +7,13 @@
 
 import {
   AccountViewState,
+  groupClientCloudRelays,
+  GroupedCloudRelayNodes,
   initialAccountState,
   officialPreferenceSummary,
   officialRegionsForPicker,
+  OwnRelayEndpoint,
+  regionGroupOf,
   RELAY_URL,
   resolveGlobalOfficialPreference,
   safeOfficialRegionName,
@@ -26,6 +30,7 @@ import {
 } from '../state/RelayRegionStore';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
+import { relayComboStrings } from '../theme/RelayComboStrings';
 import type { KettuStrings } from '../theme/Strings';
 import { KettuType, MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from '../components/KettuIcon';
@@ -102,7 +107,12 @@ export struct ConnectionSettings {
     return origins;
   }
 
+  private groupedPickerRows(): GroupedCloudRelayNodes<RelayRegionRow> {
+    return groupClientCloudRelays(this.officialRegionRows());
+  }
+
   private reachLabel(host: HostSummary): string {
+    const combo = relayComboStrings(this.strings.language);
     if (host.connection === 'direct') {
       return this.strings.connLan;
     }
@@ -114,12 +124,16 @@ export struct ConnectionSettings {
       const hostCaps = typeof this.store.hostRelayCapabilities === 'function'
         ? this.store.hostRelayCapabilities(host.id)
         : null;
+      const hostOwnList: OwnRelayEndpoint[] = hostCaps?.ownRelays ?? hostStatus?.ownRelays ?? [];
       const hostOwnOrigin = hostCaps?.ownOrigin ?? hostStatus?.ownOrigin ?? null;
+      const matchesHostOwn = hostOwnList.length > 0
+        ? hostOwnList.some((ep: OwnRelayEndpoint): boolean => ep.url === origin)
+        : (hostOwnOrigin !== null && hostOwnOrigin === origin);
       const isOwn = host.relayIsOwn === true || (
         host.relayIsOwn !== false &&
         origin.length > 0 &&
-        (hostOwnOrigin !== null
-          ? hostOwnOrigin === origin
+        (hostOwnList.length > 0 || hostOwnOrigin !== null
+          ? matchesHostOwn
           : this.regions.ownRows.some((row: RelayRegionRow): boolean => row.origin === origin))
       );
       if (isOwn) {
@@ -131,7 +145,10 @@ export struct ConnectionSettings {
         }
         for (const row of this.regions.rows) {
           if (row.state !== 'own' && row.origin === origin) {
-            return this.strings.hostsRouteOfficialRegionBadge.replace('%s', this.regionName(row));
+            const tmpl = row.group === 'community'
+              ? combo.routeBadgeCommunityRegion
+              : this.strings.hostsRouteOfficialRegionBadge;
+            return tmpl.replace('%s', this.regionName(row));
           }
         }
       }
@@ -515,18 +532,83 @@ export struct ConnectionSettings {
 
       Scroll() {
         Column({ space: 14 }) {
-          // Pure-official selection card: ONLY Automatic + official Kettu regions (never own relays).
+          // Automatic selection card
           Column() {
             this.AutomaticRow();
-            ForEach(this.officialRegionRows(), (row: RelayRegionRow) => {
-              Divider()
-                .color(this.palette.lineSubtle)
-                .strokeWidth(0.5)
-                .margin({ left: 48 });
-              this.OfficialRegionRow(row);
-            }, (row: RelayRegionRow) => this.rowKey(row));
           }
           .groupCard();
+
+          // Official Relay (Pro) group
+          if (this.groupedPickerRows().official.length > 0) {
+            Column({ space: 6 }) {
+              Row({ space: 6 }) {
+                Text(relayComboStrings(this.strings.language).pickerOfficialSection)
+                  .fontSize(scaledFont(KettuType.section.size, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink3);
+                Text(relayComboStrings(this.strings.language).officialBadgePro)
+                  .fontSize(scaledFont(10.5, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.control)
+                  .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                  .backgroundColor(this.palette.controlTint)
+                  .borderRadius(999);
+              }
+              .width('100%')
+              .padding({ left: 6, right: 6 })
+              .alignItems(VerticalAlign.Center);
+
+              Column() {
+                ForEach(this.groupedPickerRows().official, (row: RelayRegionRow, index: number) => {
+                  if (index > 0) {
+                    Divider()
+                      .color(this.palette.lineSubtle)
+                      .strokeWidth(0.5)
+                      .margin({ left: 48 });
+                  }
+                  this.OfficialRegionRow(row);
+                }, (row: RelayRegionRow) => this.rowKey(row));
+              }
+              .groupCard();
+            }
+            .width('100%');
+          }
+
+          // Community Sponsored Pool group (+ main fallback)
+          if (this.groupedPickerRows().community.length > 0) {
+            Column({ space: 6 }) {
+              Row({ space: 6 }) {
+                Text(relayComboStrings(this.strings.language).pickerCommunitySection)
+                  .fontSize(scaledFont(KettuType.section.size, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink3);
+                Text(relayComboStrings(this.strings.language).communityBadgeFree)
+                  .fontSize(scaledFont(10.5, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.success)
+                  .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                  .backgroundColor(this.palette.successTint)
+                  .borderRadius(999);
+              }
+              .width('100%')
+              .padding({ left: 6, right: 6 })
+              .alignItems(VerticalAlign.Center);
+
+              Column() {
+                ForEach(this.groupedPickerRows().community, (row: RelayRegionRow, index: number) => {
+                  if (index > 0) {
+                    Divider()
+                      .color(this.palette.lineSubtle)
+                      .strokeWidth(0.5)
+                      .margin({ left: 48 });
+                  }
+                  this.OfficialRegionRow(row);
+                }, (row: RelayRegionRow) => this.rowKey(row));
+              }
+              .groupCard();
+            }
+            .width('100%');
+          }
 
           Text(this.strings.connPickerFooter)
             .fontSize(scaledFont(12, this.store.textSizeIndex))

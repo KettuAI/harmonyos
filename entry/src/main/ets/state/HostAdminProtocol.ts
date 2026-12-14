@@ -37,6 +37,7 @@ import type {
   IdleReleaseState,
   InstalledKettuPlugin,
   OwnRelayCheck,
+  OwnRelayConfig,
   PairedDeviceInfo,
   PendingPairingRequest,
   PluginContents,
@@ -49,7 +50,9 @@ import type {
   PluginSource,
   PublishedArtifact,
   RecordedSpan,
+  RelayGroup,
   RelayRegionSample,
+  RelayRoutingMode,
   ReportExtra,
   ReportRange,
   ShareAccess,
@@ -67,6 +70,9 @@ import type {
 } from '../../../../../kettu_kit/src/main/ets/index';
 import {
   isRawOfficialEndpoint,
+  isRelayGroup,
+  isRelayRoutingMode,
+  normalizeRelayOrder,
   parseComputerPermission,
   parseHttpOrigin,
   RELAY_URL,
@@ -162,6 +168,10 @@ export function parseHostDetails(raw: unknown): HostDetails | undefined {
     sharing: optBool(o.sharing),
     remoteDataControl: optBool(o.remoteDataControl),
     configSync: optBool(o.configSync),
+    ownRelay: optBool(o.ownRelay),
+    dualRelay: optBool(o.dualRelay),
+    multiRelay: optBool(o.multiRelay),
+    relayMeasure: optBool(o.relayMeasure),
   };
 }
 
@@ -276,6 +286,14 @@ export function parseHostSettings(raw: unknown): HostSettings | undefined {
       ownRelayPin: optStr(rem.ownRelayPin) ?? optStr(obj(rem.ownRelay)?.pin),
       ownRelayAccessKeySet: optBool(rem.ownRelayAccessKeySet),
       ownRelayInsecure: optBool(rem.ownRelayInsecure),
+      relayMode: isRelayRoutingMode(rem.relayMode) ? (rem.relayMode as RelayRoutingMode) : undefined,
+      officialRelay: optBool(rem.officialRelay),
+      communityRelay: optBool(rem.communityRelay),
+      ownRelays: parseOwnRelayConfigs(rem.ownRelays),
+      relayOrder: Array.isArray(rem.relayOrder)
+        ? normalizeRelayOrder(strArray(rem.relayOrder), parseOwnRelayConfigs(rem.ownRelays) ?? [])
+        : undefined,
+      webhookRelayId: rem.webhookRelayId === null ? null : optStr(rem.webhookRelayId),
       allowUserForwards: optBool(rem.allowUserForwards),
       allowLanForwards: optBool(rem.allowLanForwards),
       inbox: obj(rem.inbox) !== undefined ? {
@@ -358,6 +376,11 @@ export function encodeHostSettingsPatch(patch: HostSettingsPatch): WireObject {
     if (patch.remote.preventSleep !== undefined) r.preventSleep = patch.remote.preventSleep;
     if (patch.remote.discoverable !== undefined) r.discoverable = patch.remote.discoverable;
     if (patch.remote.ownRelayEnabled !== undefined) r.ownRelayEnabled = patch.remote.ownRelayEnabled;
+    if (patch.remote.relayMode !== undefined) r.relayMode = patch.remote.relayMode;
+    if (patch.remote.officialRelay !== undefined) r.officialRelay = patch.remote.officialRelay;
+    if (patch.remote.communityRelay !== undefined) r.communityRelay = patch.remote.communityRelay;
+    if (patch.remote.relayOrder !== undefined) r.relayOrder = patch.remote.relayOrder;
+    if (patch.remote.webhookRelayId !== undefined) r.webhookRelayId = patch.remote.webhookRelayId;
     if (patch.remote.directPort !== undefined) r.directPort = patch.remote.directPort;
     if (patch.remote.directAddresses !== undefined) r.directAddresses = patch.remote.directAddresses;
     if (patch.remote.name !== undefined) r.name = patch.remote.name;
@@ -1084,15 +1107,45 @@ export function parseDeviceActivityList(raw: unknown): DeviceActivityEntry[] {
   return out;
 }
 
+function parseOwnRelayConfigs(raw: unknown): OwnRelayConfig[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: OwnRelayConfig[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const item = obj(raw[i]);
+    if (item === undefined) continue;
+    const id = optStr(item.id);
+    const url = optStr(item.url);
+    if (id === undefined || url === undefined) continue;
+    const rawName = item.name;
+    const name = typeof rawName === 'string' && rawName.trim().length > 0 ? rawName.trim() : null;
+    const rawPin = item.pin;
+    const pin = typeof rawPin === 'string' && rawPin.trim().length > 0 ? rawPin.trim() : null;
+    out.push({
+      id,
+      name,
+      url: parseHttpOrigin(url)?.origin ?? url,
+      pin,
+      enabled: bool(item.enabled, true),
+    });
+  }
+  return out;
+}
+
 export function parseOwnRelayCheck(raw: unknown): OwnRelayCheck {
   const o = obj(raw) ?? {};
+  const features = strArray(o.features);
+  const problem = optStr(o.problem);
   return {
     ok: bool(o.ok, false),
+    id: optStr(o.id),
+    url: optStr(o.url),
     version: optStr(o.version),
     pin: optStr(o.pin),
     tls: optBool(o.tls),
-    error: optStr(o.error) ?? optStr(o.message),
-    code: optStr(o.code),
+    features: features.length > 0 ? features : undefined,
+    problem,
+    error: optStr(o.error) ?? optStr(o.message) ?? problem,
+    code: optStr(o.code) ?? problem,
   };
 }
 
@@ -1125,6 +1178,10 @@ export function parseRelayRegionSamples(
       fallbackMain,
       fallbackOfficial,
     );
+    const rawGroup = optStr(item.group);
+    const group: RelayGroup | 'main' | undefined = safeId === 'main' || origin === RELAY_URL
+      ? 'main'
+      : (rawGroup !== undefined && isRelayGroup(rawGroup) ? rawGroup : undefined);
     out.push({
       id: safeId,
       label: safeLabel,
@@ -1132,6 +1189,7 @@ export function parseRelayRegionSamples(
       rttMs: optNum(item.rttMs) ?? optNum(item.rtt),
       reachable: bool(item.reachable, optNum(item.rttMs) !== undefined || optNum(item.rtt) !== undefined),
       selected: optBool(item.selected),
+      group,
     });
   }
   return out;

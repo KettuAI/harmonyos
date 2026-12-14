@@ -4,7 +4,8 @@
 
 import { CancelController } from '../transport/Transport';
 import type { CancelSignal, FrameTransport } from '../transport/Transport';
-import { isRelayRefusal, RELAY_STAGGER_MS } from './Relay';
+import type { RelayRoutingMode } from './ProtocolTypes';
+import { isRelayRefusal, PRIORITY_TIER_STAGGER_MS, RELAY_STAGGER_MS } from './Relay';
 import type { RelayRefusal } from './Relay';
 
 export class HostClosedError extends Error {
@@ -29,8 +30,14 @@ export interface RelayEndpoint {
   pin: string | null;
   /** Whether Kettu account credentials may be sent; always false for owner-hosted relays. */
   sendsToken: boolean;
+  /** Explicit self-hosted relay marker: guarantees account credentials are never sent. */
+  own?: boolean;
   /** Optional server-reported load penalty in milliseconds (0..60_000, default 0). */
   penaltyMs?: number;
+  /** 0-based priority tier index used when `mode === 'priority'`. */
+  tier?: number;
+  /** True when this endpoint is cooling down after recent failures (deferred in priority mode). */
+  coolingDown?: boolean;
 }
 
 /** How one relay's try ended, mirroring iOS RelayAttempt. */
@@ -49,6 +56,12 @@ export interface DialRelaysOptions {
   endpoints: ReadonlyArray<RelayEndpoint>;
   timeoutMs: number;
   staggerMs?: number;
+  /** Dialing strategy: `'priority'` dials tier-by-tier; `'auto'` (default) staggers across all relays. */
+  mode?: RelayRoutingMode;
+  /** Blackhole silence stagger between priority tiers (defaults to `staggerMs` or 1800ms). */
+  tierStaggerMs?: number;
+  /** Optional predicate identifying cooling-down endpoints (deferred behind healthy tiers in priority mode). */
+  isCoolingDown?: (origin: string) => boolean;
   signal?: CancelSignal;
   open: (endpoint: RelayEndpoint, signal: CancelSignal) => Promise<FrameTransport>;
   attempted?: (origin: string, attempt: RelayAttempt, endpoint: RelayEndpoint) => void;
@@ -72,7 +85,9 @@ export function dialRelays(options: DialRelaysOptions): Promise<RelayDialResult>
   if (endpoints.length === 0) {
     return Promise.resolve({ kind: 'unreachable' });
   }
+  const mode: RelayRoutingMode = options.mode ?? 'auto';
   const staggerMs = options.staggerMs ?? RELAY_STAGGER_MS;
+  const tierStaggerMs = options.tierStaggerMs ?? options.staggerMs ?? PRIORITY_TIER_STAGGER_MS;
   return new Promise<RelayDialResult>((resolve, reject): void => {
     const localCancel = new CancelController();
     let settled = false;
@@ -169,23 +184,19 @@ export function dialRelays(options: DialRelaysOptions): Promise<RelayDialResult>
       });
     }
 
-    const startNext = (): void => {
-      if (settled || next >= endpoints.length) {
-        return;
-      }
-      clearTimeout(staggerTimer);
-      staggerTimer = undefined;
-      const endpoint = endpoints[next];
-      next += 1;
-      const started = next;
-      if (next < endpoints.length) {
-        staggerTimer = setTimeout((): void => {
-          // Only the wait after the latest start counts, mirroring iOS RelayDial.swift.
-          if (!settled && started === next) {
-            startNext();
+    const launchEndpoint = (rawEndpoint: RelayEndpoint, onSettled: () => void): void => {
+      // Zero-leak invariant: own relays NEVER carry account credentials.
+      const endpoint: RelayEndpoint = rawEndpoint.own === true && rawEndpoint.sendsToken
+        ? {
+            origin: rawEndpoint.origin,
+            pin: rawEndpoint.pin,
+            sendsToken: false,
+            own: true,
+            penaltyMs: rawEndpoint.penaltyMs,
+            tier: rawEndpoint.tier,
+            coolingDown: rawEndpoint.coolingDown,
           }
-        }, staggerMs);
-      }
+        : rawEndpoint;
 
       let opening: Promise<FrameTransport>;
       try {
@@ -219,8 +230,7 @@ export function dialRelays(options: DialRelaysOptions): Promise<RelayDialResult>
         if (unsettled === 0) {
           finish(verdict());
         } else {
-          // One that failed makes way for the next at once.
-          startNext();
+          onSettled();
         }
       });
     };
@@ -228,6 +238,91 @@ export function dialRelays(options: DialRelaysOptions): Promise<RelayDialResult>
     deadlineTimer = setTimeout((): void => {
       finish(verdict());
     }, options.timeoutMs);
+
+    if (mode === 'priority') {
+      // Group endpoints by tier; defer any cooling-down endpoint behind all healthy tiers so
+      // healthy lower-priority tiers advance at 0ms without waiting on a broken node.
+      const healthyByTier: Map<number, RelayEndpoint[]> = new Map();
+      const coolingByTier: Map<number, RelayEndpoint[]> = new Map();
+      for (let i = 0; i < endpoints.length; i++) {
+        const ep = endpoints[i];
+        const tierKey = ep.tier !== undefined ? ep.tier : i;
+        const cooling = ep.coolingDown === true || options.isCoolingDown?.(ep.origin) === true;
+        const bucket = cooling ? coolingByTier : healthyByTier;
+        const existing = bucket.get(tierKey);
+        if (existing !== undefined) {
+          existing.push(ep);
+        } else {
+          bucket.set(tierKey, [ep]);
+        }
+      }
+      const sortKeys = (m: Map<number, RelayEndpoint[]>): number[] =>
+        Array.from(m.keys()).sort((a: number, b: number): number => a - b);
+      const tiers: RelayEndpoint[][] = [];
+      const healthyKeys = sortKeys(healthyByTier);
+      for (let i = 0; i < healthyKeys.length; i++) {
+        tiers.push(healthyByTier.get(healthyKeys[i]) as RelayEndpoint[]);
+      }
+      const coolingKeys = sortKeys(coolingByTier);
+      for (let i = 0; i < coolingKeys.length; i++) {
+        tiers.push(coolingByTier.get(coolingKeys[i]) as RelayEndpoint[]);
+      }
+      const tierPending: number[] = tiers.map((group: RelayEndpoint[]): number => group.length);
+      let currentTier = -1;
+
+      const startTier = (index: number): void => {
+        clearTimeout(staggerTimer);
+        staggerTimer = undefined;
+        if (settled || index >= tiers.length || index <= currentTier) {
+          return;
+        }
+        currentTier = index;
+        const group = tiers[index];
+        if (index + 1 < tiers.length) {
+          staggerTimer = setTimeout((): void => {
+            startTier(index + 1);
+          }, tierStaggerMs);
+        }
+        for (let i = 0; i < group.length; i++) {
+          if (settled) {
+            return;
+          }
+          launchEndpoint(group[i], (): void => {
+            tierPending[index] = (tierPending[index] ?? 1) - 1;
+            // Advance immediately (0ms) when every endpoint in the current frontier tier fails/refuses.
+            if (tierPending[index] === 0 && index === currentTier && index + 1 < tiers.length) {
+              startTier(index + 1);
+            }
+          });
+        }
+      };
+
+      startTier(0);
+      return;
+    }
+
+    const startNext = (): void => {
+      if (settled || next >= endpoints.length) {
+        return;
+      }
+      clearTimeout(staggerTimer);
+      staggerTimer = undefined;
+      const endpoint = endpoints[next];
+      next += 1;
+      const started = next;
+      if (next < endpoints.length) {
+        staggerTimer = setTimeout((): void => {
+          // Only the wait after the latest start counts, mirroring iOS RelayDial.swift.
+          if (!settled && started === next) {
+            startNext();
+          }
+        }, staggerMs);
+      }
+      launchEndpoint(endpoint, (): void => {
+        // One that failed makes way for the next at once.
+        startNext();
+      });
+    };
 
     startNext();
   });

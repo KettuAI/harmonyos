@@ -1,5 +1,5 @@
 import type {
-  AgentCapabilities, AgentQuestion, ArtifactCommentThread, ArtifactSummary, AttachmentRecord, AutoCompactSettings,
+  AddOwnRelayInput, AgentCapabilities, AgentQuestion, ArtifactCommentThread, ArtifactSummary, AttachmentRecord, AutoCompactSettings,
   BackgroundTask, BackgroundTaskStatus,
   BotAvatarCrop, BotChangeDecision, BotChanges, BotChannelBindingPatch, BotChannelConfigPatch, BotChannelTestResult,
   BotChannelView, BotChatStart, BotCheckFolderResult, BotCopiedSessionResult, BotDeliveryAction, BotDispatchParams,
@@ -21,7 +21,7 @@ import type {
   PendingPairingRequest, PendingSessionProvider, PermissionOption,
   PlanProgress, PlanStep, ProblemReportOutcome, Project, ProjectHooksChoice, ProjectIcon, ProjectMcpChoice,
   ProjectRepository, ProjectWorktreeSettings, PromptCacheDrop, PromptCacheDropReason, PullRequestRef,
-  QuestionAnswer, QuestionChoice, QuestionPrompt, QuestionResult, QueuedMessage, RelayRegionSample, ReportContext,
+  QuestionAnswer, QuestionChoice, QuestionPrompt, QuestionResult, QueuedMessage, RelayRegionSample, RelayRoutingMode, ReportContext,
   ReportExtra, ReportRange, RichAgentStatus, Routine,
   RoutineChangeDecision, RoutineDraft, RoutineRun, RoutineRunPage, RoutineUpdatePatch, RunningWork,
   SessionBrowserTab, SessionCommand, SessionConfig, SessionCost, SessionOrigin, SessionOutputs, SessionPromptCache,
@@ -32,7 +32,7 @@ import type {
   SshAccessDecision, SshAccessLease, SshExecDecision, SshLeaseDurationMinutes, SshRolloutDecision,
   SshVaultSnapshot, StepPick, SubagentEntryInfo, SubmittedReport, SubmittedReportResult, SurfaceAccessChoice, TakeoverEntry,
   TaskStartInput, TaskSummary, TaskViewSummary, ThreadEntry, ToolContentDigest, ToolInputDigest, ToolKind, ToolStatus,
-  UpdateConfirmationAction, WorkflowEntry, WorkflowFile, WorkflowRefresh, WorkflowSettings, WorkflowSuggestionItem, WorkflowSuggestionReply,
+  UpdateConfirmationAction, UpdateOwnRelayInput, WorkflowEntry, WorkflowFile, WorkflowRefresh, WorkflowSettings, WorkflowSuggestionItem, WorkflowSuggestionReply,
   WorktreeFailure, WorktreeInspection,
 } from '../../../../../kettu_kit/src/main/ets/index';
 import {
@@ -3755,6 +3755,38 @@ export class LiveSessions {
     return this.request('remote.useOwnRelay', params);
   }
 
+  remoteAddOwnRelay(input: AddOwnRelayInput): LiveSessionRequest {
+    const params: WireObject = {
+      url: input.url,
+      key: input.key,
+      pin: input.pin,
+    };
+    if (input.name !== undefined) params.name = input.name;
+    return this.request('remote.addOwnRelay', params);
+  }
+
+  remoteUpdateOwnRelay(input: UpdateOwnRelayInput): LiveSessionRequest {
+    const params: WireObject = { id: identifier(input.id) };
+    if (input.name !== undefined) params.name = input.name;
+    if (input.url !== undefined) params.url = input.url;
+    if (input.key !== undefined) params.key = input.key;
+    if (input.pin !== undefined) params.pin = input.pin;
+    if (input.enabled !== undefined) params.enabled = input.enabled;
+    return this.request('remote.updateOwnRelay', params);
+  }
+
+  remoteRemoveOwnRelay(id: string): LiveSessionRequest {
+    return this.request('remote.removeOwnRelay', { id: identifier(id) });
+  }
+
+  remoteReorderRelays(order: string[]): LiveSessionRequest {
+    return this.request('remote.reorderRelays', { order: order.slice() });
+  }
+
+  remoteSetRelayMode(mode: RelayRoutingMode): LiveSessionRequest {
+    return this.request('remote.setRelayMode', { mode });
+  }
+
   // Full Notifications Choices
   setNotifications(patch: HostNotificationsPatch): LiveSessionRequest {
     return this.request('notifications.set', encodeNotificationsPatch(patch));
@@ -4532,8 +4564,15 @@ export class LiveSessions {
     if (request.method === 'remote.closePairing') {
       return { pairingLink: null };
     }
-    if (request.method === 'remote.checkOwnRelay') {
+    if (request.method === 'remote.checkOwnRelay' ||
+      request.method === 'remote.addOwnRelay' ||
+      request.method === 'remote.updateOwnRelay') {
       return { ownRelayCheck: parseOwnRelayCheck(result) };
+    }
+    if (request.method === 'remote.removeOwnRelay' ||
+      request.method === 'remote.reorderRelays' ||
+      request.method === 'remote.setRelayMode') {
+      return {};
     }
     if (request.method === 'remote.measureRelays') {
       return { relayRegionSamples: parseRelayRegionSamples(result) };

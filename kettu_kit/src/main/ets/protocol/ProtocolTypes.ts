@@ -56,18 +56,141 @@ export interface HelloMessage {
   account?: string;
 }
 
+/** Cloud relay pool tier advertised in the signed region list and relay tokens. */
+export type RelayGroup = 'official' | 'community';
+
+/** Host-level routing mode across configured relay groups and self-hosted relays. */
+export type RelayRoutingMode = 'priority' | 'auto';
+
+/** Wire routing policy advertised by a host in welcomes, pairing links, and `relay.own`. */
+export interface RelayPolicy {
+  mode: RelayRoutingMode;
+  /** Ordered slot tokens: `'official'`, `'community'`, or `'own:<origin>'`. */
+  order: string[];
+}
+
 export interface OwnRelayEndpoint {
+  id?: string;
+  name?: string;
   url: string;
   pin?: string;
 }
 
-export type HostRelayRoutePreference = 'auto' | 'own' | 'official';
+/**
+ * Per-host relay route override:
+ * - `'follow'`: follow the host's advertised routing policy (default; legacy hosts behave as `'auto'`)
+ * - `'auto'`: composite RTT + stability score across all reachable endpoints
+ * - `'prefer:official'`: prioritize paid official cloud relays at Tier 0
+ * - `'prefer:community'`: prioritize community cloud relays at Tier 0
+ * - `'prefer:own:<origin>'`: prioritize a specific self-hosted relay origin at Tier 0
+ * - `'own'` / `'official'`: legacy 3-way preferences kept for backward compatibility
+ */
+export type HostRelayRoute = string;
 
-export function parseHostRelayRoutePreference(value: unknown): HostRelayRoutePreference {
-  if (value === 'own' || value === 'official') {
-    return value;
+export type HostRelayRoutePreference = HostRelayRoute;
+
+function normalizePreferOwnOrigin(rawOrigin: string): string | null {
+  const match = /^(https?):\/\/([^/?#\s]+)(?:\/)?$/i.exec(rawOrigin.trim());
+  if (match === null) {
+    return null;
   }
-  return 'auto';
+  const protocol = match[1].toLowerCase() + ':';
+  const authority = match[2];
+  if (authority.includes('@') || authority.length === 0) {
+    return null;
+  }
+  let hostname = '';
+  let port = '';
+  if (authority.startsWith('[')) {
+    const closeBracket = authority.indexOf(']');
+    if (closeBracket < 0) {
+      return null;
+    }
+    hostname = authority.slice(0, closeBracket + 1).toLowerCase();
+    const rest = authority.slice(closeBracket + 1);
+    if (rest.length > 0) {
+      if (!rest.startsWith(':')) {
+        return null;
+      }
+      port = rest.slice(1);
+    }
+  } else {
+    const colon = authority.lastIndexOf(':');
+    if (colon >= 0) {
+      hostname = authority.slice(0, colon).toLowerCase();
+      port = authority.slice(colon + 1);
+    } else {
+      hostname = authority.toLowerCase();
+    }
+  }
+  if (!(hostname.startsWith('[') ? /^\[[a-f0-9:.]+\]$/.test(hostname) : /^[a-z0-9._-]+$/.test(hostname))) {
+    return null;
+  }
+  if (port.length > 0) {
+    if (!/^\d+$/.test(port)) {
+      return null;
+    }
+    const portNum = Number(port);
+    if (portNum < 1 || portNum > 65535) {
+      return null;
+    }
+    if ((protocol === 'https:' && portNum === 443) || (protocol === 'http:' && portNum === 80)) {
+      port = '';
+    }
+  }
+  const host = port.length > 0 ? `${hostname}:${port}` : hostname;
+  return `${protocol}//${host}`;
+}
+
+export function isHostRelayRoute(value: Object | string | number | boolean | null | undefined): boolean {
+  if (typeof value !== 'string') {
+    return false;
+  }
+  if (
+    value === 'follow' ||
+    value === 'auto' ||
+    value === 'prefer:official' ||
+    value === 'prefer:community' ||
+    value === 'own' ||
+    value === 'official'
+  ) {
+    return true;
+  }
+  if (value.startsWith('prefer:own:')) {
+    const origin = value.slice('prefer:own:'.length);
+    const normalized = normalizePreferOwnOrigin(origin);
+    return normalized !== null && normalized === origin;
+  }
+  return false;
+}
+
+export function normalizeHostRelayRoute(value: Object | string | number | boolean | null | undefined): HostRelayRoute | undefined {
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (
+    trimmed === 'follow' ||
+    trimmed === 'auto' ||
+    trimmed === 'prefer:official' ||
+    trimmed === 'prefer:community' ||
+    trimmed === 'own' ||
+    trimmed === 'official'
+  ) {
+    return trimmed;
+  }
+  if (trimmed.startsWith('prefer:own:')) {
+    const normalized = normalizePreferOwnOrigin(trimmed.slice('prefer:own:'.length));
+    if (normalized !== null) {
+      return `prefer:own:${normalized}`;
+    }
+  }
+  return undefined;
+}
+
+export function parseHostRelayRoutePreference(value: Object | string | number | boolean | null | undefined): HostRelayRoutePreference {
+  const normalized = normalizeHostRelayRoute(value);
+  return normalized !== undefined ? normalized : 'follow';
 }
 
 export interface HostRelay {
@@ -75,6 +198,12 @@ export interface HostRelay {
   urls: string[];
   pin?: string;
   own?: OwnRelayEndpoint;
+  /** Up to 5 enabled self-hosted relays in host priority order. */
+  owns?: OwnRelayEndpoint[];
+  /** Cloud relay groups actively served by the host (`'official'`, `'community'`). */
+  groups?: RelayGroup[];
+  /** Host routing policy (`mode` and priority slot order). */
+  policy?: RelayPolicy;
 }
 
 export interface WelcomeHostInfo {
