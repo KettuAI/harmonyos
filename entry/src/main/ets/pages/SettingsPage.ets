@@ -110,6 +110,16 @@ interface ReleaseNoteEntry {
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
   {
+    version: '0.1.19',
+    date: '2026-12',
+    itemsEn: [
+      'Added pluggable memoryBackend provider switching, per-layer routing, uninstall guard, and Bot source indicator (#161).',
+    ],
+    itemsZh: [
+      '新增可插拔 Memory 后端切换、分层路由、卸载保护及 Bot 来源标识（#161）。',
+    ],
+  },
+  {
     version: '0.1.18',
     date: '2026-12',
     itemsEn: [
