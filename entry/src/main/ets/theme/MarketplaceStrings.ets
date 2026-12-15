@@ -227,6 +227,16 @@ export interface MarketplaceStrings {
   installedUninstall: string;
   installedUninstallConfirmTitle: string;
   installedUninstallConfirmBody: string;
+  pluginMemoryBackendRow: string;
+  pluginMemoryBackendNote: string;
+  pluginWhereItShowsUpSection: string;
+  pluginWhereMemoryProvider: string;
+  pluginWhereMemoryProviderNote: string;
+  pluginWhereOpenMemory: string;
+  pluginUninstallMemoryGuard: string;
+  memoryLayerGlobal: string;
+  memoryLayerProject: string;
+  memoryLayerBot: string;
   installedShowMoreTools: string;
   installedShowLessTools: string;
   installedLastUsed: string;
@@ -676,6 +686,16 @@ const EN: MarketplaceStrings = {
   installedUninstall: 'Uninstall',
   installedUninstallConfirmTitle: 'Uninstall {name}?',
   installedUninstallConfirmBody: 'Removes {name} from {host}. You can install it again from Discover anytime.',
+  pluginMemoryBackendRow: 'Memory provider: {title}',
+  pluginMemoryBackendNote: 'Supports {layers} memory; choose it in Settings › Memory',
+  pluginWhereItShowsUpSection: 'Where it shows up',
+  pluginWhereMemoryProvider: 'Memory provider',
+  pluginWhereMemoryProviderNote: '{title} · {layers}',
+  pluginWhereOpenMemory: 'Settings › Memory',
+  pluginUninstallMemoryGuard: 'Currently providing {layers} memory. Uninstalling will automatically switch those layers back to Kettu built-in (Markdown) without deleting your local files or remote data.',
+  memoryLayerGlobal: 'Global',
+  memoryLayerProject: 'Project',
+  memoryLayerBot: 'Bot',
   installedShowMoreTools: 'Show {n} more',
   installedShowLessTools: 'Show less',
   installedLastUsed: 'Last used {time}',
@@ -1120,6 +1140,16 @@ const ZH: MarketplaceStrings = {
   installedUninstall: '卸载',
   installedUninstallConfirmTitle: '卸载 {name}？',
   installedUninstallConfirmBody: '将从 {host} 移除 {name}。随时可在发现页重新安装。',
+  pluginMemoryBackendRow: '记忆提供方：{title}',
+  pluginMemoryBackendNote: '支持{layers}记忆，可在 设置 › 记忆 中启用',
+  pluginWhereItShowsUpSection: '功能入口',
+  pluginWhereMemoryProvider: '记忆提供方',
+  pluginWhereMemoryProviderNote: '{title} · {layers}',
+  pluginWhereOpenMemory: '设置 › 记忆',
+  pluginUninstallMemoryGuard: '当前正在提供{layers}记忆。卸载后将自动把这些层切回 Kettu 内置（Markdown），不会删除你的本地文件或远端数据。',
+  memoryLayerGlobal: '全局',
+  memoryLayerProject: '项目',
+  memoryLayerBot: 'Bot',
   installedShowMoreTools: '展开其余 {n} 个',
   installedShowLessTools: '收起',
   installedLastUsed: '最近使用 {time}',

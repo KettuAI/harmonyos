@@ -773,6 +773,7 @@ export interface BotV2Strings {
   rememberedHeader: string;
   sharedMemoryPrecedence: string;
   searchBotMemory: string;
+  semanticSearchBotMemory: string;
   searchBotFiles: string;
   botWroteThese: string;
   chatsAndChannelsHint: string;
@@ -1565,6 +1566,7 @@ const EN_BOT_V2: BotV2Strings = {
   rememberedHeader: 'Remembered',
   sharedMemoryPrecedence: 'Shared by every chat · Project › {name} › Global',
   searchBotMemory: 'Search {name}’s memory',
+  semanticSearchBotMemory: 'Search {name}’s memory semantically…',
   searchBotFiles: 'Search {name}’s files',
   botWroteThese: '{name} wrote these',
   chatsAndChannelsHint: 'chats and channels',
@@ -2350,6 +2352,7 @@ const ZH_BOT_V2: BotV2Strings = {
   rememberedHeader: '已记住',
   sharedMemoryPrecedence: '所有对话共享 · 项目 › {name} › 全局',
   searchBotMemory: '搜索 {name} 的记忆',
+  semanticSearchBotMemory: '语义搜索 {name} 的记忆…',
   searchBotFiles: '搜索 {name} 的文件',
   botWroteThese: '{name} 写下的笔记',
   chatsAndChannelsHint: '来自对话与渠道',

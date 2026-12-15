@@ -1,12 +1,21 @@
-// Memory Import Sheet (1:1 port of MemoryImportSheet.swift):
-// Scans local agent memory files on the host via memory.importScan, lets the user
-// pick sources and global candidates, and imports via memory.import.
+// Memory Import Sheet:
+// Scans local agent memory files on the host via memory.importScan, discloses target
+// memory providers for Global and Project layers, guards read-only or degraded targets,
+// and imports via memory.import.
 
+import {
+  canWriteMemoryLayer,
+  isMemoryLayerDegraded,
+  memoryBackendDisplayName,
+  resolveMemoryLayerStatus,
+} from '@kettu/kit';
 import type {
   MemoryImportEntry,
   MemoryImportResult,
   MemoryImportScan,
   MemoryImportSource,
+  MemoryLayerBackendStatus,
+  MemoryOverview,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
@@ -14,6 +23,7 @@ import type { AppLanguage } from '../theme/Strings';
 import { hostAdminStrings } from '../theme/HostAdminStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
+import { memoryStateSuffix } from './MemoryProviderParts';
 import { showAppToast } from './ToastOverlay';
 import { TurnDots } from './TurnDots';
 
@@ -21,6 +31,7 @@ import { TurnDots } from './TurnDots';
 export struct MemoryImportSheet {
   @ObjectLink store: AppStore;
   @Prop hostId: string = '';
+  @Prop overview: MemoryOverview | null = null;
   @Prop palette: ThemePalette;
   @Prop language: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
@@ -30,29 +41,107 @@ export struct MemoryImportSheet {
   @State scanning: boolean = true;
   @State importing: boolean = false;
   @State scan: MemoryImportScan | null = null;
+  @State loadedOverview: MemoryOverview | null = null;
   @State selectedSourceIds: string[] = [];
   @State selectedGlobalKeys: string[] = [];
   @State errorText: string = '';
 
   aboutToAppear(): void {
+    this.loadedOverview = this.overview;
     void this.runScan();
+  }
+
+  private effectiveOverview(): MemoryOverview | null {
+    return this.loadedOverview ?? this.overview;
+  }
+
+  private globalStatus(): MemoryLayerBackendStatus {
+    return resolveMemoryLayerStatus(this.effectiveOverview(), 'global');
+  }
+
+  private projectStatus(): MemoryLayerBackendStatus {
+    return resolveMemoryLayerStatus(this.effectiveOverview(), 'project');
+  }
+
+  private globalWritable(): boolean {
+    return canWriteMemoryLayer(this.globalStatus());
+  }
+
+  private projectWritable(): boolean {
+    return canWriteMemoryLayer(this.projectStatus());
+  }
+
+  private providerNameFor(status: MemoryLayerBackendStatus): string {
+    const s = hostAdminStrings(this.language);
+    return memoryBackendDisplayName(
+      status.backendId,
+      this.effectiveOverview()?.availableBackends,
+      s.memoryProviderBuiltinOption,
+    );
+  }
+
+  private targetIssueMessage(status: MemoryLayerBackendStatus): string {
+    const s = hostAdminStrings(this.language);
+    const provider = this.providerNameFor(status);
+    if (isMemoryLayerDegraded(status)) {
+      const stateLabel = memoryStateSuffix(status.state, s) || s.memoryProviderStateError;
+      return s.memoryImportTargetUnavailable
+        .replace('{provider}', provider)
+        .replace('{state}', stateLabel);
+    }
+    if (!canWriteMemoryLayer(status)) {
+      return s.memoryImportTargetReadOnly.replace('{provider}', provider);
+    }
+    return '';
+  }
+
+  private canSubmitImport(): boolean {
+    if (this.importing || this.scan === null || this.selectedSourceIds.length === 0) return false;
+    let hasGlobalTarget = false;
+    let hasProjectTarget = false;
+    for (let i = 0; i < this.scan.sources.length; i++) {
+      const src = this.scan.sources[i];
+      if (!this.selectedSourceIds.includes(src.id)) continue;
+      for (let j = 0; j < src.entries.length; j++) {
+        if (this.selectedGlobalKeys.includes(src.entries[j].key)) {
+          hasGlobalTarget = true;
+        } else {
+          hasProjectTarget = true;
+        }
+      }
+    }
+    if (!hasGlobalTarget && !hasProjectTarget) return false;
+    if (hasGlobalTarget && !this.globalWritable()) return false;
+    if (hasProjectTarget && !this.projectWritable()) return false;
+    return true;
   }
 
   private async runScan(): Promise<void> {
     this.scanning = true;
     this.errorText = '';
     try {
+      if (this.loadedOverview === null) {
+        try {
+          this.loadedOverview = await this.store.memoryOverview(this.hostId);
+        } catch {
+          // Proceed with built-in default if overview cannot be refreshed.
+        }
+      }
       const result = await this.store.memoryImportScan(this.hostId);
       this.scan = result;
       const ids: string[] = [];
       const globals: string[] = [];
+      const allowGlobal = this.globalWritable();
+      const allowProject = this.projectWritable();
       for (let i = 0; i < result.sources.length; i++) {
         const src = result.sources[i];
-        if (src.entries.length > 0) {
+        if (src.entries.length > 0 && (allowGlobal || allowProject)) {
           ids.push(src.id);
           for (let j = 0; j < src.entries.length; j++) {
             const entry = src.entries[j];
-            if (entry.aboutUser) globals.push(entry.key);
+            if (allowGlobal && (entry.aboutUser || !allowProject)) {
+              globals.push(entry.key);
+            }
           }
         }
       }
@@ -66,6 +155,7 @@ export struct MemoryImportSheet {
   }
 
   private toggleSource(src: MemoryImportSource): void {
+    if (!this.globalWritable() && !this.projectWritable()) return;
     if (this.selectedSourceIds.includes(src.id)) {
       this.selectedSourceIds = this.selectedSourceIds.filter((k: string): boolean => k !== src.id);
     } else {
@@ -74,15 +164,18 @@ export struct MemoryImportSheet {
   }
 
   private toggleGlobalKey(key: string): void {
-    if (this.selectedGlobalKeys.includes(key)) {
+    const currentlyGlobal = this.selectedGlobalKeys.includes(key);
+    if (currentlyGlobal) {
+      if (!this.projectWritable()) return;
       this.selectedGlobalKeys = this.selectedGlobalKeys.filter((k: string): boolean => k !== key);
     } else {
+      if (!this.globalWritable()) return;
       this.selectedGlobalKeys = this.selectedGlobalKeys.concat([key]);
     }
   }
 
   private async doImport(): Promise<void> {
-    if (this.importing || this.scan === null) return;
+    if (!this.canSubmitImport() || this.scan === null) return;
     const chosen: MemoryImportSource[] = [];
     for (let i = 0; i < this.scan.sources.length; i++) {
       const src = this.scan.sources[i];
@@ -108,6 +201,34 @@ export struct MemoryImportSheet {
     }
   }
 
+  @Builder
+  private TargetProviderRow(layerLabel: string, status: MemoryLayerBackendStatus) {
+    Column({ space: 4 }) {
+      Row({ space: 8 }) {
+        Text(layerLabel)
+          .fontSize(scaledFont(12.5, this.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink2);
+        Blank();
+        Text(this.providerNameFor(status))
+          .fontSize(scaledFont(12.5, this.textSizeIndex))
+          .fontColor(canWriteMemoryLayer(status) ? this.palette.ink : this.palette.warning)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis });
+      }
+      .width('100%');
+
+      if (this.targetIssueMessage(status).length > 0) {
+        Text(this.targetIssueMessage(status))
+          .fontSize(scaledFont(11.5, this.textSizeIndex))
+          .fontColor(this.palette.warning)
+          .width('100%');
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start);
+  }
+
   build() {
     Column({ space: 14 }) {
       Row() {
@@ -123,6 +244,23 @@ export struct MemoryImportSheet {
           .onClick((): void => this.onClose());
       }
       .width('100%');
+
+      // Target providers disclosure & writability guard
+      Column({ space: 8 }) {
+        Text(hostAdminStrings(this.language).memoryImportTargetProviders)
+          .fontSize(scaledFont(12, this.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink3);
+        this.TargetProviderRow(hostAdminStrings(this.language).memoryScopeGlobal, this.globalStatus());
+        Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
+        this.TargetProviderRow(hostAdminStrings(this.language).memoryScopeProjects, this.projectStatus());
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start)
+      .padding(12)
+      .borderRadius(12)
+      .backgroundColor(this.palette.card)
+      .border({ width: 0.5, color: this.palette.line });
 
       if (this.scanning) {
         Column({ space: 10 }) {
@@ -180,6 +318,7 @@ export struct MemoryImportSheet {
                   .layoutWeight(1);
                 }
                 .width('100%')
+                .opacity((this.globalWritable() || this.projectWritable()) ? 1 : 0.5)
                 .onClick((): void => this.toggleSource(src));
 
                 if (this.selectedSourceIds.includes(src.id)) {
@@ -199,6 +338,8 @@ export struct MemoryImportSheet {
                         .fontColor(this.selectedGlobalKeys.includes(entry.key) ? '#FFFFFF' : this.palette.ink2)
                         .backgroundColor(this.selectedGlobalKeys.includes(entry.key) ? this.palette.control : this.palette.subtle)
                         .borderRadius(12)
+                        .enabled(this.selectedGlobalKeys.includes(entry.key) ? this.projectWritable() : this.globalWritable())
+                        .opacity((this.selectedGlobalKeys.includes(entry.key) ? this.projectWritable() : this.globalWritable()) ? 1 : 0.55)
                         .onClick((): void => this.toggleGlobalKey(entry.key));
                     }
                     .padding({ left: 28 })
@@ -225,8 +366,8 @@ export struct MemoryImportSheet {
           .fontSize(scaledFont(15, this.textSizeIndex))
           .fontWeight(600)
           .fontColor('#FFFFFF')
-          .backgroundColor(this.selectedSourceIds.length > 0 ? this.palette.control : this.palette.disabled)
-          .enabled(this.selectedSourceIds.length > 0 && !this.importing)
+          .backgroundColor(this.canSubmitImport() ? this.palette.control : this.palette.disabled)
+          .enabled(this.canSubmitImport())
           .onClick((): void => { void this.doImport(); });
       }
     }

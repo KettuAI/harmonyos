@@ -260,6 +260,55 @@ export interface HostAdminStrings {
   memoryImportButton: string;
   memoryImportDone: string;
   memoryViewAllOnHost: string;
+  memoryProviderRowTitle: string;
+  memoryProviderUsingBuiltin: string;
+  memoryProviderBrowsePlugins: string;
+  memoryProviderBuiltinOption: string;
+  memoryProviderDefaultLabel: string;
+  memoryProviderDefaultHint: string;
+  memoryProviderConfigurePlugin: string;
+  memoryProviderMorePlugins: string;
+  memoryProviderPerLayerLabel: string;
+  memoryProviderPerLayerHint: string;
+  memoryProviderOverrideCountOne: string;
+  memoryProviderOverrideCountMany: string;
+  memoryProviderFollowDefault: string;
+  memoryProviderLayerGlobal: string;
+  memoryProviderLayerProject: string;
+  memoryProviderLayerBot: string;
+  memoryProviderLayerGlobalFull: string;
+  memoryProviderLayerProjectFull: string;
+  memoryProviderLayerBotFull: string;
+  memoryProviderSupportsLayers: string;
+  memoryProviderRoutedPartialToast: string;
+  memoryProviderSyncBoundaryNote: string;
+  memoryProviderSyncBoundaryShort: string;
+  memoryProviderStateNeedsSetup: string;
+  memoryProviderStateDisabled: string;
+  memoryProviderStateError: string;
+  memoryProviderStateMissing: string;
+  memoryDegradedNeedsSetupTitle: string;
+  memoryDegradedNeedsSetupBody: string;
+  memoryDegradedDisabledTitle: string;
+  memoryDegradedDisabledBody: string;
+  memoryDegradedMissingTitle: string;
+  memoryDegradedMissingBody: string;
+  memoryDegradedErrorTitle: string;
+  memoryDegradedErrorBody: string;
+  memoryDegradedOpenPluginSettings: string;
+  memoryDegradedSwitchToBuiltin: string;
+  memoryDegradedSwitchedBuiltinToast: string;
+  memorySemanticSearchPlaceholder: string;
+  memorySemanticBadge: string;
+  memoryLoadMore: string;
+  memoryEntryReadOnly: string;
+  memoryEntryOpenExternally: string;
+  memoryEntryViewTitle: string;
+  memoryImportTargetProviders: string;
+  memoryImportTargetReadOnly: string;
+  memoryImportTargetUnavailable: string;
+  memoryPluginMemoryGuard: string;
+  memoryPluginSettingsLink: string;
 
   // Agents, Harnesses & Providers
   agentsTitle: string;
@@ -677,6 +726,55 @@ const EN: HostAdminStrings = {
   memoryImportButton: 'Import selected',
   memoryImportDone: 'Memories imported',
   memoryViewAllOnHost: 'Manage all host memories',
+  memoryProviderRowTitle: 'Memory provider',
+  memoryProviderUsingBuiltin: 'Using Kettu built-in (Markdown)',
+  memoryProviderBrowsePlugins: 'Browse memory plugins',
+  memoryProviderBuiltinOption: 'Kettu built-in (Markdown)',
+  memoryProviderDefaultLabel: 'Default provider',
+  memoryProviderDefaultHint: 'Used across memory layers unless overridden below.',
+  memoryProviderConfigurePlugin: 'Configure plugin',
+  memoryProviderMorePlugins: 'More plugins',
+  memoryProviderPerLayerLabel: 'Per-layer provider',
+  memoryProviderPerLayerHint: 'Route global, project, and Bot memory independently.',
+  memoryProviderOverrideCountOne: '{n} override',
+  memoryProviderOverrideCountMany: '{n} overrides',
+  memoryProviderFollowDefault: 'Follow default ({name})',
+  memoryProviderLayerGlobal: 'Global',
+  memoryProviderLayerProject: 'Project',
+  memoryProviderLayerBot: 'Bot',
+  memoryProviderLayerGlobalFull: 'Global memory',
+  memoryProviderLayerProjectFull: 'Project memory',
+  memoryProviderLayerBotFull: 'Bot memory',
+  memoryProviderSupportsLayers: 'Supports {layers}',
+  memoryProviderRoutedPartialToast: '{name} only supports {layers} — applied as a per-layer override; other layers stay on {defaultName}.',
+  memoryProviderSyncBoundaryNote: 'Managed by {provider}. This layer is excluded from Kettu E2EE Cloud Sync.',
+  memoryProviderSyncBoundaryShort: 'Managed by {provider}; excluded from Kettu E2EE Cloud Sync.',
+  memoryProviderStateNeedsSetup: 'Needs setup',
+  memoryProviderStateDisabled: 'Disabled',
+  memoryProviderStateError: 'Error',
+  memoryProviderStateMissing: 'Not installed',
+  memoryDegradedNeedsSetupTitle: '{provider} needs setup',
+  memoryDegradedNeedsSetupBody: 'Finish configuring this plugin before Kettu can read or write this memory layer. Your local Markdown files are untouched.',
+  memoryDegradedDisabledTitle: '{provider} is disabled',
+  memoryDegradedDisabledBody: 'Turn this plugin back on in Marketplace, or switch this layer back to Kettu built-in. Your local Markdown files are untouched.',
+  memoryDegradedMissingTitle: '{provider} is not installed',
+  memoryDegradedMissingBody: 'Install this plugin to restore access to this layer, or switch back to Kettu built-in. Your local Markdown files are untouched.',
+  memoryDegradedErrorTitle: '{provider} is unavailable',
+  memoryDegradedErrorBody: 'Check the plugin’s status and settings, or switch this layer back to Kettu built-in. Your local Markdown files are untouched.',
+  memoryDegradedOpenPluginSettings: 'Open plugin settings',
+  memoryDegradedSwitchToBuiltin: 'Switch back to Kettu built-in',
+  memoryDegradedSwitchedBuiltinToast: 'Switched {layer} back to Kettu built-in',
+  memorySemanticSearchPlaceholder: 'Search memory semantically…',
+  memorySemanticBadge: 'Semantic',
+  memoryLoadMore: 'Load more',
+  memoryEntryReadOnly: 'Read-only',
+  memoryEntryOpenExternally: 'Open externally',
+  memoryEntryViewTitle: 'Memory',
+  memoryImportTargetProviders: 'Target providers',
+  memoryImportTargetReadOnly: '{provider} is read-only and cannot accept imported entries.',
+  memoryImportTargetUnavailable: '{provider} is unavailable ({state}). Configure it or switch back to built-in first.',
+  memoryPluginMemoryGuard: 'Currently providing {layers} memory. Uninstalling will automatically switch those layers back to Kettu built-in (Markdown) without deleting your local files or remote data.',
+  memoryPluginSettingsLink: 'Settings › Memory',
 
   agentsTitle: 'Agents & Providers',
   harnessesTitle: 'Harnesses & Environment',
@@ -1091,6 +1189,55 @@ const ZH: HostAdminStrings = {
   memoryImportButton: '导入所选',
   memoryImportDone: '记忆已导入',
   memoryViewAllOnHost: '管理此电脑全部记忆',
+  memoryProviderRowTitle: '记忆提供方',
+  memoryProviderUsingBuiltin: '当前使用 Kettu 内置（Markdown）',
+  memoryProviderBrowsePlugins: '浏览记忆插件',
+  memoryProviderBuiltinOption: 'Kettu 内置（Markdown）',
+  memoryProviderDefaultLabel: '默认提供方',
+  memoryProviderDefaultHint: '未单独覆盖时，所有记忆层默认使用该提供方。',
+  memoryProviderConfigurePlugin: '配置插件',
+  memoryProviderMorePlugins: '更多插件',
+  memoryProviderPerLayerLabel: '按层指定提供方',
+  memoryProviderPerLayerHint: '分别为全局、项目和 Bot 记忆指定不同后端。',
+  memoryProviderOverrideCountOne: '已覆盖 {n} 层',
+  memoryProviderOverrideCountMany: '已覆盖 {n} 层',
+  memoryProviderFollowDefault: '跟随默认（{name}）',
+  memoryProviderLayerGlobal: '全局',
+  memoryProviderLayerProject: '项目',
+  memoryProviderLayerBot: 'Bot',
+  memoryProviderLayerGlobalFull: '全局记忆',
+  memoryProviderLayerProjectFull: '项目记忆',
+  memoryProviderLayerBotFull: 'Bot 记忆',
+  memoryProviderSupportsLayers: '支持 {layers}',
+  memoryProviderRoutedPartialToast: '{name} 仅支持{layers}，已自动设为按层覆盖；其余层继续使用 {defaultName}。',
+  memoryProviderSyncBoundaryNote: '由 {provider} 托管。该记忆层不参与 Kettu 端到端加密云同步。',
+  memoryProviderSyncBoundaryShort: '由 {provider} 托管，不参与 Kettu 端到端加密云同步。',
+  memoryProviderStateNeedsSetup: '需要设置',
+  memoryProviderStateDisabled: '已停用',
+  memoryProviderStateError: '错误',
+  memoryProviderStateMissing: '未安装',
+  memoryDegradedNeedsSetupTitle: '{provider} 需要先完成设置',
+  memoryDegradedNeedsSetupBody: '请先完成该插件的必填配置，Kettu 才能读写这一层记忆。你的本地 Markdown 文件保持完好。',
+  memoryDegradedDisabledTitle: '{provider} 已停用',
+  memoryDegradedDisabledBody: '请在市场中重新启用该插件，或将这一层切回 Kettu 内置存储。你的本地 Markdown 文件保持完好。',
+  memoryDegradedMissingTitle: '{provider} 尚未安装',
+  memoryDegradedMissingBody: '安装该插件即可恢复访问这一层记忆，或将其切回 Kettu 内置存储。你的本地 Markdown 文件保持完好。',
+  memoryDegradedErrorTitle: '{provider} 暂时不可用',
+  memoryDegradedErrorBody: '请检查该插件的运行状态与配置，或将这一层切回 Kettu 内置存储。你的本地 Markdown 文件保持完好。',
+  memoryDegradedOpenPluginSettings: '前往插件设置',
+  memoryDegradedSwitchToBuiltin: '切回 Kettu 内置',
+  memoryDegradedSwitchedBuiltinToast: '已将{layer}切回 Kettu 内置',
+  memorySemanticSearchPlaceholder: '语义搜索记忆…',
+  memorySemanticBadge: '语义检索',
+  memoryLoadMore: '加载更多',
+  memoryEntryReadOnly: '只读',
+  memoryEntryOpenExternally: '在外部打开',
+  memoryEntryViewTitle: '记忆详情',
+  memoryImportTargetProviders: '写入目标',
+  memoryImportTargetReadOnly: '{provider} 为只读提供方，无法写入导入的记忆。',
+  memoryImportTargetUnavailable: '{provider} 当前不可用（{state}），请先完成配置或切回内置存储。',
+  memoryPluginMemoryGuard: '当前正在提供{layers}记忆。卸载后将自动把这些层切回 Kettu 内置（Markdown），不会删除你的本地文件或远端数据。',
+  memoryPluginSettingsLink: '设置 › 记忆',
 
   agentsTitle: '智能体与提供商',
   harnessesTitle: '运行时与环境',
