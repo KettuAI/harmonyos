@@ -67,14 +67,19 @@ import {
   hostBotsShowOrigamiSupport,
   hostSupportsOrigamiBotAvatars,
   isInvalidBotAvatarError,
+  isUnknownMethodError,
   ManagedSshServer,
+  MemoryBackendStatusResponse,
   MemoryDraft,
   MemoryEntry,
   MemoryImportResult,
   MemoryImportScan,
   MemoryImportSource,
+  MemoryListResult,
   MemoryOverview,
+  MemoryProvidersConfig,
   MemoryScope,
+  MEMORY_QUERY_DEFAULT_LIMIT,
   resolveBotWorkApprovalRoute,
   shouldFallbackFromBotWorkDirectError,
   SshAccessDecision,
@@ -4375,6 +4380,80 @@ export class AppStore {
     const client = this.requireBotClient(hostId);
     const res = await client.call(client.wire.listMemory(scope));
     return res.memoryEntries ?? [];
+  }
+
+  async queryMemory(
+    hostId: string,
+    scope: MemoryScope,
+    query?: string,
+    offset?: number,
+    limit?: number,
+  ): Promise<MemoryListResult> {
+    const client = this.requireBotClient(hostId);
+    try {
+      const res = await client.call(client.wire.queryMemory(scope, query, offset, limit));
+      if (res.memoryListResult !== undefined) return res.memoryListResult;
+      return { items: [], hasMore: false };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!isUnknownMethodError(msg)) {
+        throw err instanceof Error ? err : new Error(msg);
+      }
+      // Graceful fallback for older hosts that only support `memory.list`.
+      const all = await this.listMemory(hostId, scope);
+      const q = (query ?? '').trim().toLowerCase();
+      const filtered = q.length === 0
+        ? all
+        : all.filter((e: MemoryEntry): boolean =>
+          e.title.toLowerCase().includes(q) ||
+          e.description.toLowerCase().includes(q) ||
+          e.body.toLowerCase().includes(q));
+      const start = offset !== undefined && offset > 0 ? Math.floor(offset) : 0;
+      const pageSize = limit !== undefined && limit > 0 ? Math.floor(limit) : MEMORY_QUERY_DEFAULT_LIMIT;
+      const slice = filtered.slice(start, start + pageSize);
+      return {
+        items: slice,
+        hasMore: start + slice.length < filtered.length,
+        total: filtered.length,
+        mode: 'keyword',
+      };
+    }
+  }
+
+  async getMemory(hostId: string, scope: MemoryScope, id: string): Promise<MemoryEntry | null> {
+    const client = this.requireBotClient(hostId);
+    try {
+      const res = await client.call(client.wire.getMemory(scope, id));
+      return res.memoryGetResult ?? null;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!isUnknownMethodError(msg)) {
+        throw err instanceof Error ? err : new Error(msg);
+      }
+      const all = await this.listMemory(hostId, scope);
+      for (let i = 0; i < all.length; i++) {
+        if (all[i].id === id) return all[i];
+      }
+      return null;
+    }
+  }
+
+  async setMemoryProviders(hostId: string, config: MemoryProvidersConfig): Promise<MemoryProvidersConfig> {
+    const client = this.requireBotClient(hostId);
+    const res = await client.call(client.wire.setMemoryProviders(config));
+    return res.memoryProviders ?? config;
+  }
+
+  async memoryBackendStatus(hostId: string, backendId: string): Promise<MemoryBackendStatusResponse | null> {
+    const client = this.requireBotClient(hostId);
+    try {
+      const res = await client.call(client.wire.memoryBackendStatus(backendId));
+      return res.memoryBackendStatus ?? null;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (isUnknownMethodError(msg)) return null;
+      throw err instanceof Error ? err : new Error(msg);
+    }
   }
 
   async saveMemory(hostId: string, scope: MemoryScope, id: string | null, draft: MemoryDraft): Promise<MemoryEntry> {

@@ -5,11 +5,14 @@
 // - Rollback & Uninstall controls + Check updates action
 
 import {
+  formatMemoryLayerList,
   listPluginPermissions,
+  pickMemoryBackendText,
   pickPluginText,
 } from '@kettu/kit';
 import type {
   InstalledKettuPlugin,
+  MemoryLayer,
   PluginPermission,
   PluginSetting,
   PluginSettingOption,
@@ -34,6 +37,7 @@ export struct HostPluginsSettingsPage {
   @Prop isDark: boolean = false;
   @Prop strings: KettuStrings;
   onBack: () => void = () => {};
+  onOpenHostMemory: (hostId: string) => void = () => {};
 
   @State loading: boolean = true;
   @State checking: boolean = false;
@@ -92,6 +96,17 @@ export struct HostPluginsSettingsPage {
     if (perm.risk === 'high') return this.palette.dangerStrong;
     if (perm.risk === 'caution') return this.palette.warning;
     return this.palette.ink2;
+  }
+
+  private formatLayers(layers: ReadonlyArray<MemoryLayer>): string {
+    const s = hostAdminStrings(this.strings.language);
+    return formatMemoryLayerList(
+      layers,
+      s.memoryProviderLayerGlobal,
+      s.memoryProviderLayerProject,
+      s.memoryProviderLayerBot,
+      this.strings.language,
+    );
   }
 
   @Builder
@@ -271,7 +286,27 @@ export struct HostPluginsSettingsPage {
                   Column({ space: 8 }) {
                     Text(`${hostAdminStrings(this.strings.language).pluginsUpdateHeld}${plugin.held.version ? ` (v${plugin.held.version})` : ''}`)
                       .fontSize(scaledFont(13, this.store.textSizeIndex)).fontWeight(600).fontColor(this.palette.warning);
+                    if (this.confirmUninstallId === plugin.id &&
+                    plugin.activeMemoryLayers !== undefined &&
+                    plugin.activeMemoryLayers.length > 0) {
                     Row({ space: 8 }) {
+                      KettuIcon({ icon: 'alert', iconSize: 14, tint: this.palette.warning });
+                      Text(hostAdminStrings(this.strings.language).memoryPluginMemoryGuard
+                        .replace('{layers}', this.formatLayers(plugin.activeMemoryLayers)))
+                        .fontSize(scaledFont(12, this.store.textSizeIndex))
+                        .fontColor(this.palette.ink)
+                        .lineHeight(18)
+                        .layoutWeight(1);
+                    }
+                    .width('100%')
+                    .alignItems(VerticalAlign.Top)
+                    .padding(10)
+                    .borderRadius(10)
+                    .backgroundColor(this.palette.warningTint)
+                    .border({ width: 0.5, color: this.palette.line });
+                  }
+
+                  Row({ space: 8 }) {
                       Button(hostAdminStrings(this.strings.language).pluginsApplyUpdate)
                         .height(32).padding({ left: 12, right: 12 }).borderRadius(12)
                         .fontSize(scaledFont(12.5, this.store.textSizeIndex)).fontWeight(600)
@@ -290,6 +325,38 @@ export struct HostPluginsSettingsPage {
 
                 if (this.expandedPluginId === plugin.id) {
                   Divider().color(this.palette.lineSubtle);
+
+                  if (plugin.contents.memoryBackend !== undefined && plugin.contents.memoryBackend !== null) {
+                    Row({ space: 8 }) {
+                      KettuIcon({ icon: 'database', iconSize: 14, tint: this.palette.control });
+                      Column({ space: 2 }) {
+                        Text(hostAdminStrings(this.strings.language).memoryProviderRowTitle)
+                          .fontSize(scaledFont(13, this.store.textSizeIndex))
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(this.palette.ink);
+                        Text(`${pickMemoryBackendText(
+                          plugin.contents.memoryBackend.title,
+                          plugin.contents.memoryBackend.id,
+                          this.strings.language,
+                        )} · ${this.formatLayers(plugin.contents.memoryBackend.layers)}`)
+                          .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+                          .fontColor(this.palette.ink3);
+                      }
+                      .alignItems(HorizontalAlign.Start)
+                      .layoutWeight(1);
+                      Text(hostAdminStrings(this.strings.language).memoryPluginSettingsLink)
+                        .fontSize(scaledFont(12, this.store.textSizeIndex))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.control);
+                      KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.control });
+                    }
+                    .width('100%')
+                    .padding(10)
+                    .borderRadius(10)
+                    .backgroundColor(this.palette.subtle)
+                    .alignItems(VerticalAlign.Center)
+                    .onClick((): void => this.onOpenHostMemory(this.hostId));
+                  }
 
                   if (plugin.contents.settings.length > 0) {
                     Column({ space: 10 }) {
@@ -313,6 +380,26 @@ export struct HostPluginsSettingsPage {
                         }
                       }, (perm: PluginPermission): string => perm.raw);
                     }.alignItems(HorizontalAlign.Start).width('100%');
+                  }
+
+                  if (this.confirmUninstallId === plugin.id &&
+                    plugin.activeMemoryLayers !== undefined &&
+                    plugin.activeMemoryLayers.length > 0) {
+                    Row({ space: 8 }) {
+                      KettuIcon({ icon: 'alert', iconSize: 14, tint: this.palette.warning });
+                      Text(hostAdminStrings(this.strings.language).memoryPluginMemoryGuard
+                        .replace('{layers}', this.formatLayers(plugin.activeMemoryLayers)))
+                        .fontSize(scaledFont(12, this.store.textSizeIndex))
+                        .fontColor(this.palette.ink)
+                        .lineHeight(18)
+                        .layoutWeight(1);
+                    }
+                    .width('100%')
+                    .alignItems(VerticalAlign.Top)
+                    .padding(10)
+                    .borderRadius(10)
+                    .backgroundColor(this.palette.warningTint)
+                    .border({ width: 0.5, color: this.palette.line });
                   }
 
                   Row({ space: 8 }) {

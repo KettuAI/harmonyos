@@ -16,6 +16,16 @@ import {
   parseMarketThemeSummary,
   resolveMarketplaceLocalizedText,
 } from './MarketplaceModels';
+import {
+  formatMemoryLayerList,
+  isMemoryLayerValue,
+  pickMemoryBackendText,
+} from './MemoryModels';
+import type {
+  PluginMemoryBackendDecl,
+  PluginMemoryCapabilities,
+} from './MemoryModels';
+import type { MemoryLayer } from './ThreadRequestModels';
 
 /** Top-level two-space segment ids: Discover and Installed. */
 export type MarketplacePrimarySpace = 'discover' | 'installed';
@@ -172,6 +182,7 @@ export interface InspectedPluginPlan {
   mentions: string[];
   tools: string[];
   hasScript: boolean;
+  memoryBackend?: PluginMemoryBackendDecl | null;
   permissions: string[];
   replaces: string | null;
   blocked: string | null;
@@ -816,6 +827,25 @@ export function buildBeforeYouInstallFacts(
         subtitle: zh ? '不包含可执行脚本。' : 'Runs no background script on your computer.',
       });
     }
+    if (pluginPlan !== null && pluginPlan.memoryBackend !== undefined && pluginPlan.memoryBackend !== null) {
+      const mb = pluginPlan.memoryBackend;
+      const mbTitle = pickMemoryBackendText(mb.title, mb.id, language);
+      const layerText = formatMemoryLayerList(
+        mb.layers,
+        zh ? '全局' : 'Global',
+        zh ? '项目' : 'Project',
+        'Bot',
+        language,
+      );
+      facts.push({
+        id: 'memory_backend',
+        icon: 'database',
+        title: zh ? `记忆提供方：${mbTitle}` : `Memory provider: ${mbTitle}`,
+        subtitle: zh
+          ? `支持${layerText}记忆，可在 设置 › 记忆 中启用`
+          : `Supports ${layerText} memory; choose it in Settings › Memory`,
+      });
+    }
     if (pluginPlan !== null && pluginPlan.servers.length > 0) {
       facts.push({
         id: 'servers',
@@ -1074,6 +1104,56 @@ function parseNamedPluginItems(raw: unknown): InspectedPluginNamedItem[] {
   return out;
 }
 
+function parseRawStringMap(raw: unknown): Record<string, string> {
+  const rec = recOf(raw);
+  const out: Record<string, string> = {};
+  if (rec === null) return out;
+  const keys = Object.keys(rec);
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    const v = strOf(rec[k]);
+    if (v.length > 0) out[k] = v;
+  }
+  return out;
+}
+
+function parseRawMemoryBackendDecl(raw: unknown): PluginMemoryBackendDecl | null {
+  const rec = recOf(raw);
+  if (rec === null) return null;
+  const id = strOf(rec['id']);
+  if (id.length === 0) return null;
+  const rawLayers = arrOf(rec['layers']);
+  const layers: MemoryLayer[] = [];
+  for (let i = 0; i < rawLayers.length; i++) {
+    const l = strOf(rawLayers[i]);
+    if (isMemoryLayerValue(l)) {
+      const layer = l as MemoryLayer;
+      if (layers.indexOf(layer) < 0) layers.push(layer);
+    }
+  }
+  if (layers.length === 0) return null;
+  const capRec = recOf(rec['capabilities']);
+  const capabilities: PluginMemoryCapabilities = {
+    semanticSearch: capRec !== null && capRec['semanticSearch'] === true,
+    write: capRec !== null && capRec['write'] === true,
+    update: capRec !== null && capRec['update'] === true,
+    delete: capRec !== null && capRec['delete'] === true,
+    sessionContext: capRec !== null && capRec['sessionContext'] === true,
+  };
+  const title = parseRawStringMap(rec['title']);
+  const description = parseRawStringMap(rec['description']);
+  const decl: PluginMemoryBackendDecl = {
+    id,
+    title,
+    layers,
+    capabilities,
+  };
+  if (Object.keys(description).length > 0) {
+    decl.description = description;
+  }
+  return decl;
+}
+
 /** Decodes `plugins.inspect` response (`PluginPlan`). */
 export function parseInspectedPluginPlan(raw: Object | null | undefined): InspectedPluginPlan | null {
   const rec = recOf(raw);
@@ -1140,6 +1220,7 @@ export function parseInspectedPluginPlan(raw: Object | null | undefined): Inspec
     mentions,
     tools,
     hasScript: recOf(c['script']) !== null,
+    memoryBackend: parseRawMemoryBackendDecl(c['memoryBackend']),
     permissions: strListOf(c['permissions']),
     replaces: optStrOf(rec['replaces']),
     blocked: optStrOf(rec['blocked']),

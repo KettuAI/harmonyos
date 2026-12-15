@@ -176,6 +176,9 @@ export class DemoHostResponder {
   private routinesState: JsonObj[];
   private syncEnabled: boolean = true;
   private syncLastAt: number;
+  private memoryEnabled: boolean = true;
+  private memoryDefaultBackend: string = 'builtin';
+  private memoryLayerOverrides: Record<string, string | null> = {};
   private fileTexts: Record<string, string> = {};
 
   constructor(hostId: string) {
@@ -603,9 +606,20 @@ export class DemoHostResponder {
       case 'market.builtinSkills':
         return { skills: [], disabled: [] };
       case 'memory.overview':
-        return { total: 18, globalCount: 6, projectCount: 9, botCount: 3 };
+        return this.memoryOverviewResult();
       case 'memory.list':
-        return this.memoryEntries();
+        return this.memoryEntriesForScope(params['scope']);
+      case 'memory.query':
+        return this.memoryQueryResult(params);
+      case 'memory.get':
+        return this.memoryGetResult(params);
+      case 'memory.setEnabled':
+        this.memoryEnabled = params['enabled'] === true;
+        return { ok: true };
+      case 'memory.setProviders':
+        return this.setMemoryProvidersResult(params);
+      case 'memory.backendStatus':
+        return this.memoryBackendStatusResult(params);
       case 'star.status':
         return { starred: true, starCount: 12840 };
       default:
@@ -3003,11 +3017,136 @@ export class DemoHostResponder {
     };
   }
 
+  private memoryOverviewResult(): JsonObj {
+    const builtinCaps: JsonObj = {
+      semanticSearch: false,
+      write: true,
+      update: true,
+      delete: true,
+      sessionContext: true,
+    };
+    const resolveLayer = (layer: string): JsonObj => {
+      const ov = this.memoryLayerOverrides[layer];
+      const backendId = typeof ov === 'string' && ov.length > 0 ? ov : this.memoryDefaultBackend;
+      return {
+        backendId,
+        overridden: typeof ov === 'string' && ov.length > 0,
+        state: 'ready',
+        capabilities: builtinCaps,
+      };
+    };
+    const providers: JsonObj = { defaultBackend: this.memoryDefaultBackend };
+    if (Object.keys(this.memoryLayerOverrides).length > 0) {
+      providers['layerOverrides'] = this.memoryLayerOverrides;
+    }
+    return {
+      enabled: this.memoryEnabled,
+      global: this.memoryEntriesForScope({ layer: 'global' }),
+      projects: [
+        { path: DEMO_PROJECT_HARMONY, name: 'kettu-harmonyos', count: 2 },
+        { path: DEMO_PROJECT_MAIN, name: 'KettuAI', count: 1 },
+      ],
+      importable: 0,
+      providers,
+      availableBackends: [],
+      layers: {
+        global: resolveLayer('global'),
+        project: resolveLayer('project'),
+        bot: resolveLayer('bot'),
+      },
+    };
+  }
+
+  private setMemoryProvidersResult(params: JsonObj): JsonObj {
+    const nextDefault = typeof params['defaultBackend'] === 'string' && (params['defaultBackend'] as string).length > 0
+      ? params['defaultBackend'] as string
+      : 'builtin';
+    this.memoryDefaultBackend = nextDefault;
+    const nextOverrides: Record<string, string | null> = {};
+    const rawOv = params['layerOverrides'];
+    if (rawOv !== null && typeof rawOv === 'object' && !Array.isArray(rawOv)) {
+      const rec = rawOv as JsonObj;
+      const layerKeys: string[] = ['global', 'project', 'bot'];
+      for (let i = 0; i < layerKeys.length; i++) {
+        const lk = layerKeys[i];
+        const v = rec[lk];
+        if (typeof v === 'string' && v.length > 0) {
+          nextOverrides[lk] = v;
+        }
+      }
+    }
+    this.memoryLayerOverrides = nextOverrides;
+    const result: JsonObj = { defaultBackend: this.memoryDefaultBackend };
+    if (Object.keys(this.memoryLayerOverrides).length > 0) {
+      result['layerOverrides'] = this.memoryLayerOverrides;
+    }
+    return result;
+  }
+
+  private memoryBackendStatusResult(params: JsonObj): JsonObj {
+    const backendId = typeof params['backendId'] === 'string' ? params['backendId'] as string : 'builtin';
+    return {
+      backendId,
+      state: 'ready',
+      healthy: true,
+      counts: { global: 1, project: 2, bot: 1 },
+    };
+  }
+
+  private memoryQueryResult(params: JsonObj): JsonObj {
+    const list = this.memoryEntriesForScope(params['scope']);
+    const query = typeof params['query'] === 'string' ? (params['query'] as string).trim().toLowerCase() : '';
+    const filtered: JsonObj[] = [];
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i];
+      if (query.length === 0) {
+        filtered.push(e);
+        continue;
+      }
+      const title = String(e['title'] ?? '').toLowerCase();
+      const desc = String(e['description'] ?? '').toLowerCase();
+      const body = String(e['body'] ?? '').toLowerCase();
+      if (title.includes(query) || desc.includes(query) || body.includes(query)) {
+        filtered.push(e);
+      }
+    }
+    const offset = typeof params['offset'] === 'number' && params['offset'] > 0 ? Math.floor(params['offset'] as number) : 0;
+    const limit = typeof params['limit'] === 'number' && params['limit'] >= 1 ? Math.floor(params['limit'] as number) : 30;
+    const items = filtered.slice(offset, offset + limit);
+    return {
+      items,
+      hasMore: offset + items.length < filtered.length,
+      total: filtered.length,
+      mode: 'keyword',
+    };
+  }
+
+  private memoryGetResult(params: JsonObj): JsonObj | null {
+    const id = typeof params['id'] === 'string' ? params['id'] as string : '';
+    const list = this.memoryEntriesForScope(params['scope']);
+    for (let i = 0; i < list.length; i++) {
+      if (String(list[i]['id'] ?? '') === id) return list[i];
+    }
+    return null;
+  }
+
+  private memoryEntriesForScope(scope: unknown): JsonObj[] {
+    const rec = scope !== null && typeof scope === 'object' && !Array.isArray(scope) ? scope as JsonObj : null;
+    const layer = rec !== null && typeof rec['layer'] === 'string' ? rec['layer'] as string : 'global';
+    const all = this.memoryEntries();
+    const out: JsonObj[] = [];
+    for (let i = 0; i < all.length; i++) {
+      if (String(all[i]['scope'] ?? '') === layer) out.push(all[i]);
+    }
+    return out;
+  }
+
   private memoryEntries(): JsonObj[] {
     return [
-      { id: 'mem-1', scope: 'project', title: 'One-way Model Provider Architecture', description: 'Providers only manage endpoints/keys/models; agents choose providers', updatedAt: this.baseNow - 86400000 },
-      { id: 'mem-2', scope: 'project', title: 'HdsTabs Single-Applied Bottom Inset (#121)', description: 'Pass 4 vp barBottomMargin on gesture phones to prevent double-inset floating', updatedAt: this.baseNow - 3600000 },
-      { id: 'mem-3', scope: 'global', title: 'Conventional Commits in English', description: 'Keep commit messages and code comments in English', updatedAt: this.baseNow - 172800000 },
+      { id: 'mem-1', scope: 'project', title: 'One-way Model Provider Architecture', description: 'Providers only manage endpoints/keys/models; agents choose providers', body: 'Providers only manage endpoints, keys, and models; agents choose which providers to bind.', createdAt: this.baseNow - 86400000, updatedAt: this.baseNow - 86400000 },
+      { id: 'mem-2', scope: 'project', title: 'HdsTabs Single-Applied Bottom Inset (#121)', description: 'Pass 4 vp barBottomMargin on gesture phones to prevent double-inset floating', body: 'Pass 4 vp barBottomMargin on gesture phones to prevent double-inset floating.', createdAt: this.baseNow - 3600000, updatedAt: this.baseNow - 3600000 },
+      { id: 'mem-3', scope: 'global', title: 'Conventional Commits in English', description: 'Keep commit messages and code comments in English', body: 'Keep commit messages and code comments in English.', createdAt: this.baseNow - 172800000, updatedAt: this.baseNow - 172800000 },
+      { id: 'mem-4', scope: 'bot', title: 'Daily Release Checklist', description: 'Summarize CI status before escalating failures', body: 'Always summarize failing CI jobs before escalating.', createdAt: this.baseNow - 7200000, updatedAt: this.baseNow - 7200000 },
     ];
   }
 }

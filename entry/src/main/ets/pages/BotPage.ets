@@ -16,6 +16,9 @@ import {
   emptyBotSpaceList,
   isBotChatOutsideGroup,
   isBotDefaultChat,
+  isMemoryLayerDegraded,
+  isMemoryLayerExternal,
+  resolveMemoryLayerStatus,
 } from '@kettu/kit';
 import type {
   BotChannelView,
@@ -25,6 +28,7 @@ import type {
   BotSpaceList,
   BotView,
   MemoryEntry,
+  MemoryOverview,
   SessionSummary,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
@@ -72,9 +76,12 @@ export struct BotPage {
   onOpenPanel: (hostId: string, botId: string, tab: BotPanelTab) => void = () => {};
   onOpenSettings: (hostId: string, botId: string, tab: BotSettingsTab) => void = () => {};
   onOpenSession: (fullSessionId: string) => void = () => {};
+  onOpenPlugin: (hostId: string, pluginId: string) => void = () => {};
+  onBrowseMemoryPlugins: (hostId: string) => void = () => {};
 
   @State selectedSegment: BotPanelTab = 'tasks';
   @State searchQuery: string = '';
+  @State memoryOverview: MemoryOverview | null = null;
   @State memoryEntries: MemoryEntry[] = [];
   @State space: BotSpaceList = emptyBotSpaceList('');
   @State spaceLoaded: boolean = false;
@@ -118,9 +125,22 @@ export struct BotPage {
   private async loadPreviewData(): Promise<void> {
     if (!this.hostOnline()) return;
     try {
-      const mem = await this.store.listMemory(this.hostId, botMemoryScope(this.botId));
-      this.memoryEntries = mem.slice().sort((a: MemoryEntry, b: MemoryEntry): number => b.updatedAt - a.updatedAt);
-    } catch { /* ignore */ }
+      this.memoryOverview = await this.store.memoryOverview(this.hostId);
+    } catch { /* ignore on older hosts */ }
+    const botStatus = resolveMemoryLayerStatus(this.memoryOverview, 'bot');
+    if (isMemoryLayerDegraded(botStatus)) {
+      this.memoryEntries = [];
+    } else if (isMemoryLayerExternal(botStatus)) {
+      try {
+        const page = await this.store.queryMemory(this.hostId, botMemoryScope(this.botId), undefined, 0, 5);
+        this.memoryEntries = page.items;
+      } catch { /* ignore */ }
+    } else {
+      try {
+        const mem = await this.store.listMemory(this.hostId, botMemoryScope(this.botId));
+        this.memoryEntries = mem.slice().sort((a: MemoryEntry, b: MemoryEntry): number => b.updatedAt - a.updatedAt);
+      } catch { /* ignore */ }
+    }
     try {
       await this.store.botMemoryProposals(this.hostId, this.botId);
     } catch { /* ignore */ }
@@ -981,6 +1001,7 @@ export struct BotPage {
                   hostId: this.hostId,
                   bot: this.liveBot()!,
                   selected: this.selectedSegment,
+                  memoryOverview: this.memoryOverview,
                   memoryEntries: this.memoryEntries,
                   space: this.space,
                   spaceLoaded: this.spaceLoaded,
@@ -996,6 +1017,8 @@ export struct BotPage {
                   onAddMemory: (): void => this.onOpenPanel(this.hostId, this.botId, 'memory'),
                   onOpenFile: (): void => this.onOpenPanel(this.hostId, this.botId, 'space'),
                   onReloadMemory: (): void => { void this.loadPreviewData(); },
+                  onOpenPlugin: (hId: string, pId: string): void => this.onOpenPlugin(hId, pId),
+                  onBrowseMemoryPlugins: (hId: string): void => this.onBrowseMemoryPlugins(hId),
                 });
               }
               .width('100%');

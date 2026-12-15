@@ -3,12 +3,16 @@
 // What it adds, Plugin settings (boolean / select / secret / text), Permissions, Details, and Uninstall.
 
 import {
+  formatMemoryLayerList,
   listPluginPermissions,
+  pickMemoryBackendText,
   pickPluginText,
 } from '@kettu/kit';
 import type {
   InstalledKettuPlugin,
+  MemoryLayer,
   PluginItem,
+  PluginMemoryBackendDecl,
   PluginPermission,
   PluginServer,
   PluginSetting,
@@ -47,6 +51,7 @@ export struct MarketplacePluginPage {
   @Prop textSizeIndex: number = 2;
   onBack: () => void = () => {};
   onChanged: () => void = () => {};
+  onOpenHostMemory: (hostId: string) => void = () => {};
 
   @State private loading: boolean = true;
   @State private busyAction: boolean = false;
@@ -89,6 +94,32 @@ export struct MarketplacePluginPage {
 
   private pluginDesc(p: InstalledKettuPlugin): string {
     return pickPluginText(p.contents.descriptions, p.contents.description, this.strings.language);
+  }
+
+  private formatLayers(layers: ReadonlyArray<MemoryLayer>): string {
+    const ms = this.ms();
+    return formatMemoryLayerList(
+      layers,
+      ms.memoryLayerGlobal,
+      ms.memoryLayerProject,
+      ms.memoryLayerBot,
+      this.strings.language,
+    );
+  }
+
+  private memoryBackendSummary(mb: PluginMemoryBackendDecl): string {
+    const title = pickMemoryBackendText(mb.title, mb.id, this.strings.language);
+    return this.ms().pluginWhereMemoryProviderNote
+      .replace('{title}', title)
+      .replace('{layers}', this.formatLayers(mb.layers));
+  }
+
+  private uninstallMemoryGuardText(): string {
+    const p = this.currentPlugin();
+    if (p === null || p.activeMemoryLayers === undefined || p.activeMemoryLayers.length === 0) {
+      return '';
+    }
+    return this.ms().pluginUninstallMemoryGuard.replace('{layers}', this.formatLayers(p.activeMemoryLayers));
   }
 
   private statusLabel(p: InstalledKettuPlugin): string {
@@ -405,6 +436,22 @@ export struct MarketplacePluginPage {
         .fontSize(scaledFont(14, this.textSizeIndex))
         .fontColor(this.palette.ink2)
         .lineHeight(20);
+      if (this.uninstallMemoryGuardText().length > 0) {
+        Row({ space: 8 }) {
+          KettuIcon({ icon: 'alert', iconSize: 15, tint: this.palette.warning });
+          Text(this.uninstallMemoryGuardText())
+            .fontSize(scaledFont(13, this.textSizeIndex))
+            .fontColor(this.palette.ink)
+            .lineHeight(19)
+            .layoutWeight(1);
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Top)
+        .padding(12)
+        .borderRadius(12)
+        .backgroundColor(this.palette.warningTint)
+        .border({ width: 0.5, color: this.palette.line });
+      }
       Column({ space: 10 }) {
         Button(this.ms().installedUninstall)
           .type(ButtonType.Capsule)
@@ -701,6 +748,57 @@ export struct MarketplacePluginPage {
         .padding(16)
         .borderRadius(20)
         .backgroundColor(this.palette.card);
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start);
+    }
+
+    // 4b. Where it shows up (Memory provider -> Settings › Memory)
+    if (p.contents.memoryBackend !== undefined && p.contents.memoryBackend !== null) {
+      Column({ space: 6 }) {
+        Text(this.ms().pluginWhereItShowsUpSection)
+          .fontSize(scaledFont(13, this.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink3)
+          .padding({ left: 4 });
+        Row({ space: 12 }) {
+          Stack({ alignContent: Alignment.Center }) {
+            KettuIcon({ icon: 'database', iconSize: 16, tint: this.palette.control });
+          }
+          .width(34)
+          .height(34)
+          .borderRadius(10)
+          .backgroundColor(this.palette.controlTint);
+
+          Column({ space: 2 }) {
+            Text(this.ms().pluginWhereMemoryProvider)
+              .fontSize(scaledFont(14.5, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink);
+            Text(this.memoryBackendSummary(p.contents.memoryBackend))
+              .fontSize(scaledFont(12.5, this.textSizeIndex))
+              .fontColor(this.palette.ink3)
+              .maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1);
+
+          Row({ space: 4 }) {
+            Text(this.ms().pluginWhereOpenMemory)
+              .fontSize(scaledFont(12.5, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.control);
+            KettuIcon({ icon: 'chevron-right', iconSize: 13, tint: this.palette.control });
+          }
+          .alignItems(VerticalAlign.Center);
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+        .padding(14)
+        .borderRadius(20)
+        .backgroundColor(this.palette.card)
+        .onClick((): void => this.onOpenHostMemory(this.hostId));
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start);

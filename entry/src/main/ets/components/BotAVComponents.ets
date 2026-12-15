@@ -15,10 +15,16 @@ import {
   botSpaceTotalFileCount,
   botTotalWaitingCount,
   buildBotTaskSections,
+  canWriteMemoryLayer,
   defaultBotChat,
   emptyBotSpaceList,
   isBotDefaultChat,
+  isMemoryLayerDegraded,
+  isMemoryLayerExternal,
   localStartOfDayMs,
+  memoryBackendDisplayName,
+  memoryBackendPluginId,
+  resolveMemoryLayerStatus,
 } from '@kettu/kit';
 import type {
   BotChannelReplyWait,
@@ -32,6 +38,8 @@ import type {
   BotView,
   BotWorkspaceEntry,
   MemoryEntry,
+  MemoryLayerBackendStatus,
+  MemoryOverview,
   SessionSummary,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
@@ -56,7 +64,9 @@ import {
 } from './BotBadges';
 import type { BotAVStatusInfo } from './BotBadges';
 import { KettuIcon } from './KettuIcon';
+import { MemorySourcePill, memoryStateSuffix } from './MemoryProviderParts';
 import { TurnDots } from './TurnDots';
+import { hostAdminStrings } from '../theme/HostAdminStrings';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 const BOT_COLUMN_LAST_SEGMENT_KEY: string = 'botColumnLastSegment';
@@ -292,6 +302,7 @@ export struct BotAVSegmentPreview {
   @Prop hostId: string;
   @Prop bot: BotView;
   @Prop selected: BotPanelTab = 'tasks';
+  @Prop memoryOverview: MemoryOverview | null = null;
   @Prop memoryEntries: MemoryEntry[] = [];
   @Prop space: BotSpaceList = emptyBotSpaceList('');
   @Prop spaceLoaded: boolean = false;
@@ -310,6 +321,32 @@ export struct BotAVSegmentPreview {
   onAddMemory: () => void = () => {};
   onOpenFile: (entry: BotWorkspaceEntry) => void = () => {};
   onReloadMemory: () => void = () => {};
+  onOpenPlugin: (hostId: string, pluginId: string) => void = () => {};
+  onBrowseMemoryPlugins: (hostId: string) => void = () => {};
+
+  private botMemoryStatus(): MemoryLayerBackendStatus {
+    return resolveMemoryLayerStatus(this.memoryOverview, 'bot');
+  }
+
+  private botMemoryProviderName(): string {
+    return memoryBackendDisplayName(
+      this.botMemoryStatus().backendId,
+      this.memoryOverview?.availableBackends,
+      hostAdminStrings(this.lang).memoryProviderBuiltinOption,
+    );
+  }
+
+  private openBotMemoryPlugin(): void {
+    const pId = memoryBackendPluginId(
+      this.botMemoryStatus().backendId,
+      this.memoryOverview?.availableBackends,
+    );
+    if (pId !== null && pId.length > 0) {
+      this.onOpenPlugin(this.hostId, pId);
+    } else {
+      this.onBrowseMemoryPlugins(this.hostId);
+    }
+  }
 
   private hostOnline(): boolean {
     return this.store.isHostConnected(this.hostId);
@@ -641,13 +678,24 @@ export struct BotAVSegmentPreview {
         }, (prop: BotMemoryProposal): string => `pv-mp-${prop.id}`);
       }
 
-      Row() {
+      Row({ space: 6 }) {
         Text(botV2Strings(this.lang).rememberedHeader)
           .fontSize(scaledFont(11.5, this.store.textSizeIndex))
           .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.ink3)
-          .layoutWeight(1);
-        if (this.hostOnline()) {
+          .fontColor(this.palette.ink3);
+        if (isMemoryLayerExternal(this.botMemoryStatus())) {
+          MemorySourcePill({
+            providerName: this.botMemoryProviderName(),
+            state: this.botMemoryStatus().state,
+            statusText: this.botMemoryStatus().statusText ?? '',
+            palette: this.palette,
+            language: this.lang,
+            textSizeIndex: this.store.textSizeIndex,
+            onTap: (): void => this.openBotMemoryPlugin(),
+          });
+        }
+        Blank();
+        if (this.hostOnline() && canWriteMemoryLayer(this.botMemoryStatus())) {
           Row({ space: 3 }) {
             KettuIcon({ icon: 'plus', iconSize: 12, tint: this.palette.control });
             Text(botV2Strings(this.lang).addAction)
@@ -659,9 +707,26 @@ export struct BotAVSegmentPreview {
         }
       }
       .width('100%')
+      .alignItems(VerticalAlign.Center)
       .padding({ left: 2, right: 2, top: 2 });
 
-      if (this.memoryEntries.length === 0) {
+      if (isMemoryLayerDegraded(this.botMemoryStatus())) {
+        Row({ space: 8 }) {
+          KettuIcon({ icon: 'alert', iconSize: 14, tint: this.palette.warning });
+          Text(`${this.botMemoryProviderName()} · ${memoryStateSuffix(this.botMemoryStatus().state, hostAdminStrings(this.lang))}`)
+            .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+            .fontColor(this.palette.ink2)
+            .maxLines(2)
+            .layoutWeight(1);
+          KettuIcon({ icon: 'chevron-right', iconSize: 11, tint: this.palette.ink3 });
+        }
+        .width('100%')
+        .padding({ left: 10, right: 10, top: 10, bottom: 10 })
+        .backgroundColor(this.palette.subtle)
+        .borderRadius(10)
+        .alignItems(VerticalAlign.Center)
+        .onClick((): void => this.onOpenAll('memory'));
+      } else if (this.memoryEntries.length === 0) {
         Text(botV2Strings(this.lang).noMemoryYetBody.replace('{name}', this.bot.name))
           .fontSize(scaledFont(12.5, this.store.textSizeIndex))
           .fontColor(this.palette.ink3)

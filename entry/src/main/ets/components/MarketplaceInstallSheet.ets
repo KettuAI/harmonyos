@@ -7,9 +7,11 @@ import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import {
   extractDomainLabel,
+  formatMemoryLayerList,
   isNotFoundRpcError,
   isUnknownMethodError,
   parseDiscoverMcpInputs,
+  pickMemoryBackendText,
   resolveMarketplaceLocalizedText,
 } from '@kettu/kit';
 import type {
@@ -959,6 +961,31 @@ export struct MarketplaceInstallSheet {
         }
         if (plan.mentions.length > 0) {
           this.PluginStringListRow('Mentions', plan.mentions);
+        }
+        if (plan.memoryBackend !== undefined && plan.memoryBackend !== null) {
+          Column({ space: 3 }) {
+            Text(this.ms().pluginMemoryBackendRow.replace(
+              '{title}',
+              pickMemoryBackendText(plan.memoryBackend.title, plan.memoryBackend.id, this.lang),
+            ))
+              .fontSize(scaledFont(13.5, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink);
+            Text(this.ms().pluginMemoryBackendNote.replace(
+              '{layers}',
+              formatMemoryLayerList(
+                plan.memoryBackend.layers,
+                this.ms().memoryLayerGlobal,
+                this.ms().memoryLayerProject,
+                this.ms().memoryLayerBot,
+                this.lang,
+              ),
+            ))
+              .fontSize(scaledFont(12, this.textSizeIndex))
+              .fontColor(this.palette.ink3);
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start);
         }
       }
       .width('100%')

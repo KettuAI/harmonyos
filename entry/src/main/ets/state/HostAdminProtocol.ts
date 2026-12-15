@@ -69,6 +69,10 @@ import type {
   UpdateRestartWhenIdle,
 } from '../../../../../kettu_kit/src/main/ets/index';
 import {
+  parseMemoryLayers,
+  parsePluginMemoryBackendDecl,
+} from './MemoryProtocol';
+import {
   isRawOfficialEndpoint,
   isRelayGroup,
   isRelayRoutingMode,
@@ -954,6 +958,7 @@ export function parseInstalledPlugin(raw: unknown): InstalledKettuPlugin | undef
     themes: parsePluginItems(cObj.themes),
     templates: parsePluginItems(cObj.templates),
     script: scriptObj !== undefined ? { entry: str(scriptObj.entry), api: Math.round(num(scriptObj.api, 1)) } : undefined,
+    memoryBackend: cObj.memoryBackend === null ? null : parsePluginMemoryBackendDecl(cObj.memoryBackend),
     permissions: strArray(cObj.permissions),
     settings: parsePluginSettings(cObj.settings),
     warnings: strArray(cObj.warnings),
@@ -981,7 +986,11 @@ export function parseInstalledPlugin(raw: unknown): InstalledKettuPlugin | undef
     }
   }
 
-  return {
+  const activeMemoryLayers = Array.isArray(o.activeMemoryLayers)
+    ? parseMemoryLayers(o.activeMemoryLayers)
+    : undefined;
+
+  const plugin: InstalledKettuPlugin = {
     id,
     source,
     development: bool(o.development, false),
@@ -999,6 +1008,10 @@ export function parseInstalledPlugin(raw: unknown): InstalledKettuPlugin | undef
     secretsSet: strArray(o.secretsSet),
     scriptState: optStr(o.scriptState),
   };
+  if (activeMemoryLayers !== undefined && activeMemoryLayers.length > 0) {
+    plugin.activeMemoryLayers = activeMemoryLayers;
+  }
+  return plugin;
 }
 
 export function parseInstalledPlugins(raw: unknown): InstalledKettuPlugin[] {

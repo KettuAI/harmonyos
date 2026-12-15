@@ -8,6 +8,10 @@ import {
   formatMcpCommandLine,
   isValidMcpServerName,
 } from '@kettu/kit';
+import {
+  formatMemoryLayerList,
+  pickMemoryBackendText,
+} from '@kettu/kit';
 import type {
   BundleInputField,
   InspectedPluginNamedItem,
@@ -553,6 +557,35 @@ export struct MarketplaceAddGitHubSheet {
                   .fontSize(scaledFont(13.5, this.textSizeIndex))
                   .fontColor(this.palette.ink2);
               }
+              if (this.pluginPlan.memoryBackend !== undefined && this.pluginPlan.memoryBackend !== null) {
+                Column({ space: 2 }) {
+                  Text(this.ms().pluginMemoryBackendRow.replace(
+                    '{title}',
+                    pickMemoryBackendText(
+                      this.pluginPlan.memoryBackend.title,
+                      this.pluginPlan.memoryBackend.id,
+                      this.strings.language,
+                    ),
+                  ))
+                    .fontSize(scaledFont(13, this.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.ink);
+                  Text(this.ms().pluginMemoryBackendNote.replace(
+                    '{layers}',
+                    formatMemoryLayerList(
+                      this.pluginPlan.memoryBackend.layers,
+                      this.ms().memoryLayerGlobal,
+                      this.ms().memoryLayerProject,
+                      this.ms().memoryLayerBot,
+                      this.strings.language,
+                    ),
+                  ))
+                    .fontSize(scaledFont(12, this.textSizeIndex))
+                    .fontColor(this.palette.ink3);
+                }
+                .width('100%')
+                .alignItems(HorizontalAlign.Start);
+              }
               if (this.pluginPlan.blocked !== null) {
                 Text(`${this.ms().installSheetPluginBlocked}: ${this.pluginPlan.blocked}`)
                   .fontSize(scaledFont(13, this.textSizeIndex))
@@ -868,6 +901,35 @@ export struct MarketplaceAddFolderSheet {
                   Text(`Roles: ${this.pluginPlan.roles.map((r: InspectedPluginNamedItem): string => r.title).join(', ')}`)
                     .fontSize(scaledFont(13, this.textSizeIndex))
                     .fontColor(this.palette.ink2);
+                }
+                if (this.pluginPlan.memoryBackend !== undefined && this.pluginPlan.memoryBackend !== null) {
+                  Column({ space: 2 }) {
+                    Text(this.ms().pluginMemoryBackendRow.replace(
+                      '{title}',
+                      pickMemoryBackendText(
+                        this.pluginPlan.memoryBackend.title,
+                        this.pluginPlan.memoryBackend.id,
+                        this.strings.language,
+                      ),
+                    ))
+                      .fontSize(scaledFont(13, this.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.ink);
+                    Text(this.ms().pluginMemoryBackendNote.replace(
+                      '{layers}',
+                      formatMemoryLayerList(
+                        this.pluginPlan.memoryBackend.layers,
+                        this.ms().memoryLayerGlobal,
+                        this.ms().memoryLayerProject,
+                        this.ms().memoryLayerBot,
+                        this.strings.language,
+                      ),
+                    ))
+                      .fontSize(scaledFont(12, this.textSizeIndex))
+                      .fontColor(this.palette.ink3);
+                  }
+                  .width('100%')
+                  .alignItems(HorizontalAlign.Start);
                 }
                 if (this.pluginPlan.permissions.length > 0) {
                   Text(`${this.ms().installSheetPluginPermissions}: ${this.pluginPlan.permissions.join(', ')}`)

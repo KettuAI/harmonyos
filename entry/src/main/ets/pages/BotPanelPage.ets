@@ -38,9 +38,12 @@ export struct BotPanelPage {
   onOpenWorkRecord: (hostId: string, botId: string) => void = () => {};
   onOpenSettings: (hostId: string, botId: string, tab: BotSettingsTab) => void = () => {};
   onOpenHostMemory: (hostId: string) => void = () => {};
+  onOpenPlugin: (hostId: string, pluginId: string) => void = () => {};
+  onBrowseMemoryPlugins: (hostId: string) => void = () => {};
 
   @State activeTab: BotPanelTab = 'tasks';
   @State memoryAddTrigger: number = 0;
+  @State botMemoryWritable: boolean = true;
   @State spaceUploadTrigger: number = 0;
   private screenId: string = '';
 
@@ -182,25 +185,27 @@ export struct BotPanelPage {
             .shadow(this.glassShadow())
             .onClick((): void => this.onOpenWorkRecord(this.hostId, this.botId));
           } else if (this.activeTab === 'memory') {
-            Stack({ alignContent: Alignment.Center }) {
-              Column()
-                .width(36)
-                .height(36)
-                .borderRadius(18)
-                .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
-                  policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-                  colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-                  inactiveColor: this.palette.card,
-                });
-              KettuIcon({ icon: 'plus', iconSize: 17, tint: this.palette.ink });
+            if (this.botMemoryWritable) {
+              Stack({ alignContent: Alignment.Center }) {
+                Column()
+                  .width(36)
+                  .height(36)
+                  .borderRadius(18)
+                  .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
+                    policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+                    colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+                    inactiveColor: this.palette.card,
+                  });
+                KettuIcon({ icon: 'plus', iconSize: 17, tint: this.palette.ink });
+              }
+              .width(36)
+              .height(36)
+              .borderRadius(18)
+              .border({ width: 0.5, color: this.glassBorder() })
+              .shadow(this.glassShadow())
+              .opacity(this.hostOnline() ? 1 : 0.45)
+              .onClick((): void => { if (this.hostOnline() && this.botMemoryWritable) this.memoryAddTrigger += 1; });
             }
-            .width(36)
-            .height(36)
-            .borderRadius(18)
-            .border({ width: 0.5, color: this.glassBorder() })
-            .shadow(this.glassShadow())
-            .opacity(this.hostOnline() ? 1 : 0.45)
-            .onClick((): void => { if (this.hostOnline()) this.memoryAddTrigger += 1; });
           } else {
             Stack({ alignContent: Alignment.Center }) {
               Column()
@@ -304,6 +309,9 @@ export struct BotPanelPage {
             lang: this.lang(),
             isDark: this.isDark,
             onOpenHostMemory: (hId: string): void => this.onOpenHostMemory(hId),
+            onOpenPlugin: (hId: string, pId: string): void => this.onOpenPlugin(hId, pId),
+            onBrowseMemoryPlugins: (hId: string): void => this.onBrowseMemoryPlugins(hId),
+            onWriteCapabilityChanged: (canWrite: boolean): void => { this.botMemoryWritable = canWrite; },
           });
         }
         .layoutWeight(1)

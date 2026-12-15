@@ -153,11 +153,13 @@ export struct SearchMarketplace {
   hostId: string = '';
   initialSpace: MarketplaceSpace = 'discover';
   initialCategory: MarketplaceCategory = 'all';
+  initialQuery: string = '';
   onBack: () => void = () => {};
   onOpenMcpServer: (hostId: string, serverId: string) => void = () => {};
   onOpenWorkflow: (hostId: string, workflowId: string) => void = () => {};
   onStartNewSession: (hostId: string, prompt: string, projectPath?: string) => void = () => {};
   onOpenSignIn: () => void = () => {};
+  onOpenHostMemory: (hostId: string) => void = () => {};
 
   // 导航与双空间状态（滑动胶囊左右边距独立差速拉伸，避免整对象重建闪烁）
   @State private activeHostId: string = '';
@@ -257,6 +259,9 @@ export struct SearchMarketplace {
     } else {
       this.primarySpace = 'discover';
       this.discoverCategory = this.initialCategory;
+      if (this.initialQuery.trim().length > 0) {
+        this.query = this.initialQuery.trim();
+      }
     }
 
     this.unsubHostEvents = this.store.onHostEvent((hId: string, ev: HostWireEvent): void => {
@@ -280,6 +285,9 @@ export struct SearchMarketplace {
       }
     });
     void this.reloadAllSpaces();
+    if (this.primarySpace === 'discover' && this.query.trim().length > 0) {
+      this.scheduleRemoteSearch(this.query);
+    }
   }
 
   aboutToDisappear(): void {
@@ -533,6 +541,9 @@ export struct SearchMarketplace {
     this.remoteSearchItems = [];
     this.clearSearchTimer();
     void this.reloadAllSpaces();
+    if (this.primarySpace === 'discover' && this.query.trim().length > 0) {
+      this.scheduleRemoteSearch(this.query);
+    }
   }
 
   private async reloadAllSpaces(): Promise<void> {
@@ -2828,6 +2839,7 @@ export struct SearchMarketplace {
           onChanged: (): void => {
             void this.loadInstalled(this.hostGeneration);
           },
+          onOpenHostMemory: (hId: string): void => this.onOpenHostMemory(hId),
         });
       } else if (this.selectedInstalledSkillId.length > 0) {
         MarketplaceSkillPage({
