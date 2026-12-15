@@ -110,7 +110,7 @@ interface ReleaseNoteEntry {
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
   {
-    version: '0.1.18',
+    version: '0.1.19',
     date: '2026-12',
     itemsEn: [
       'Added three-tier relay combinations (Official Relay, Community Pool, and multiple Self-Hosted relays) with priority failover, Pairing v5, and AssetStoreKit isolated credentials (#155).',
