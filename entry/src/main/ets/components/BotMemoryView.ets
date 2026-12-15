@@ -1,24 +1,43 @@
-// Bot Shared Memory & External Memory Proposals view —
-// 1:1 port of Kettu for iOS BotMemoryView.swift (PRs #131, #132, #133, #142):
-// - Waiting for you: pending external BotMemoryProposal approval cards (Remember / Skip via answerBotMemoryProposal).
-// - Raised search bar + Bot shared memory list (listMemory / saveMemory / removeMemory for botMemoryScope).
-// - Swipe Edit / Delete + long-press context menu (Edit, Copy Markdown, Delete...).
-// - Add / Edit memory modal sheet (respecting title/description/body caps).
-// - Precedence footer ("Priority: Project › <Bot> › Global").
+// Bot Shared Memory & External Memory Proposals view:
+// - Waiting for you: pending external BotMemoryProposal approval cards (Remember / Skip).
+// - Lightweight clickable external provider source pill when Bot layer routes to a plugin
+//   (no duplicate provider selector inside the Bot tab).
+// - Debounced `memory.query` search (with semantic search indicator) & `Load more` pagination.
+// - Capability & `readOnly` pruning across Add, Swipe Edit/Delete, Context Menu, Reader Edit/Delete/Move.
+// - `memory.get` hydration + `Open externally` for validated `https://` `externalUrl`.
+// - Non-silent degraded guide card (needs_setup / disabled / error / missing) with recovery actions.
+// - Precedence footer ("Priority: Project › <Bot> › Global") + link to HostMemoryPage.
 
 import {
   botMemoryScope,
+  buildResetMemoryLayerToBuiltinUpdate,
+  canDeleteMemoryEntry,
+  canMoveMemoryEntryToGlobal,
+  canUpdateMemoryEntry,
+  canWriteMemoryLayer,
   globalMemoryScope,
+  hasAnySemanticSearchLayer,
+  isMemoryLayerDegraded,
+  isMemoryLayerExternal,
+  isValidExternalMemoryUrl,
   MEMORY_DRAFT_BODY_CHARS,
   MEMORY_DRAFT_DESCRIPTION_CHARS,
   MEMORY_DRAFT_TITLE_CHARS,
+  MEMORY_QUERY_DEFAULT_LIMIT,
+  memoryBackendDisplayName,
+  memoryBackendPluginId,
   parseMarkdown,
+  resolveMemoryLayerStatus,
+  resolveMemoryProvidersConfig,
 } from '@kettu/kit';
 import type {
   BotMemoryProposal,
   BotView,
   MemoryDraft,
   MemoryEntry,
+  MemoryLayerBackendStatus,
+  MemoryOverview,
+  MemoryQueryMode,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
@@ -28,9 +47,19 @@ import { hostAdminStrings } from '../theme/HostAdminStrings';
 import { scaledFont } from '../theme/Typography';
 import { BotDetailEmptyStage, copyPlainText } from './BotV2Parts';
 import { KettuIcon } from './KettuIcon';
+import { askLinkConfirmation } from './LinkConfirmationSheet';
 import { MarkdownText } from './MarkdownText';
+import {
+  MemoryDegradedGuideCard,
+  memoryLayerFullLabel,
+  MemoryReadOnlyPill,
+  MemorySemanticBadge,
+  MemorySourcePill,
+} from './MemoryProviderParts';
 import { TurnDots } from './TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+
+const BOT_SEARCH_DEBOUNCE_MS: number = 250;
 
 @Component
 export struct BotMemoryView {
@@ -43,15 +72,24 @@ export struct BotMemoryView {
   @Prop lang: AppLanguage = 'en';
   @Prop isDark: boolean = false;
   onOpenHostMemory: (hostId: string) => void = () => {};
+  onOpenPlugin: (hostId: string, pluginId: string) => void = () => {};
+  onBrowseMemoryPlugins: (hostId: string) => void = () => {};
+  onWriteCapabilityChanged: (canWrite: boolean) => void = () => {};
 
+  @State overview: MemoryOverview | null = null;
   @State entries: MemoryEntry[] = [];
+  @State hasMoreEntries: boolean = false;
+  @State queryMode: MemoryQueryMode | undefined = undefined;
   @State loading: boolean = false;
+  @State loadingMore: boolean = false;
+  @State resettingProvider: boolean = false;
   @State loadError: string = '';
   @State searchQuery: string = '';
   @State busyProposalId: string = '';
 
   // Reader & Add / Edit modal state
   @State readingEntry: MemoryEntry | null = null;
+  @State loadingReader: boolean = false;
   @State movingEntry: boolean = false;
   @State editorOpen: boolean = false;
   @State editorPreview: boolean = false;
@@ -62,18 +100,92 @@ export struct BotMemoryView {
   @State saving: boolean = false;
   @State saveError: string = '';
 
+  private searchTimerId: number = -1;
+  private entriesLoadGen: number = 0;
+
   aboutToAppear(): void {
     void this.reloadAll();
   }
 
+  aboutToDisappear(): void {
+    this.clearSearchTimer();
+    this.entriesLoadGen++;
+  }
+
+  private clearSearchTimer(): void {
+    if (this.searchTimerId >= 0) {
+      clearTimeout(this.searchTimerId);
+      this.searchTimerId = -1;
+    }
+  }
+
   onExternalAddTrigger(): void {
-    if (this.addTrigger > 0) {
+    if (this.addTrigger > 0 && this.canWriteBotMemory()) {
       this.openAddEditor();
     }
   }
 
   private hostOnline(): boolean {
     return this.store.isHostConnected(this.hostId);
+  }
+
+  private botLayerStatus(): MemoryLayerBackendStatus {
+    return resolveMemoryLayerStatus(this.overview, 'bot');
+  }
+
+  private globalLayerStatus(): MemoryLayerBackendStatus {
+    return resolveMemoryLayerStatus(this.overview, 'global');
+  }
+
+  private botProviderName(): string {
+    const s = hostAdminStrings(this.lang);
+    return memoryBackendDisplayName(
+      this.botLayerStatus().backendId,
+      this.overview?.availableBackends,
+      s.memoryProviderBuiltinOption,
+    );
+  }
+
+  private canWriteBotMemory(): boolean {
+    return this.hostOnline() && canWriteMemoryLayer(this.botLayerStatus());
+  }
+
+  private canEditEntry(entry: MemoryEntry): boolean {
+    return this.hostOnline() && canUpdateMemoryEntry(this.botLayerStatus(), entry);
+  }
+
+  private canDeleteEntry(entry: MemoryEntry): boolean {
+    return this.hostOnline() && canDeleteMemoryEntry(this.botLayerStatus(), entry);
+  }
+
+  private canMoveEntryToGlobal(entry: MemoryEntry): boolean {
+    return this.hostOnline() &&
+      canMoveMemoryEntryToGlobal(this.botLayerStatus(), this.globalLayerStatus(), entry);
+  }
+
+  private showsSemanticSearch(): boolean {
+    if (this.queryMode === 'semantic') return true;
+    return hasAnySemanticSearchLayer(this.overview, 'bot');
+  }
+
+  private validReadingExternalUrl(): string {
+    const url = this.readingEntry?.externalUrl;
+    if (url !== undefined && isValidExternalMemoryUrl(url)) {
+      return url;
+    }
+    return '';
+  }
+
+  private openBotBackendPlugin(): void {
+    const pluginId = memoryBackendPluginId(
+      this.botLayerStatus().backendId,
+      this.overview?.availableBackends,
+    );
+    if (pluginId !== null && pluginId.length > 0) {
+      this.onOpenPlugin(this.hostId, pluginId);
+    } else {
+      this.onBrowseMemoryPlugins(this.hostId);
+    }
   }
 
   private proposals(): BotMemoryProposal[] {
@@ -85,8 +197,13 @@ export struct BotMemoryView {
     this.loading = true;
     this.loadError = '';
     try {
-      const list = await this.store.listMemory(this.hostId, botMemoryScope(this.bot.id));
-      this.entries = list.slice().sort((a: MemoryEntry, b: MemoryEntry): number => b.updatedAt - a.updatedAt);
+      try {
+        this.overview = await this.store.memoryOverview(this.hostId);
+      } catch {
+        // Older hosts or transient overview error keep built-in default status.
+      }
+      this.onWriteCapabilityChanged(canWriteMemoryLayer(this.botLayerStatus()));
+      await this.loadBotEntries(false);
     } catch (error) {
       this.loadError = (error as Error).message;
     } finally {
@@ -97,7 +214,105 @@ export struct BotMemoryView {
     } catch { /* ignore */ }
   }
 
+  private async loadBotEntries(append: boolean): Promise<void> {
+    const status = this.botLayerStatus();
+    if (isMemoryLayerDegraded(status)) {
+      this.entries = [];
+      this.hasMoreEntries = false;
+      this.queryMode = undefined;
+      return;
+    }
+    const gen = ++this.entriesLoadGen;
+    const scope = botMemoryScope(this.bot.id);
+    if (append) {
+      this.loadingMore = true;
+    }
+    try {
+      if (isMemoryLayerExternal(status)) {
+        const offset = append ? this.entries.length : 0;
+        const q = this.searchQuery.trim();
+        const page = await this.store.queryMemory(
+          this.hostId,
+          scope,
+          q.length > 0 ? q : undefined,
+          offset,
+          MEMORY_QUERY_DEFAULT_LIMIT,
+        );
+        if (gen !== this.entriesLoadGen) return;
+        if (append) {
+          const merged = this.entries.slice();
+          for (let i = 0; i < page.items.length; i++) {
+            const candidate = page.items[i];
+            let exists = false;
+            for (let j = 0; j < merged.length; j++) {
+              if (merged[j].id === candidate.id) {
+                exists = true;
+                break;
+              }
+            }
+            if (!exists) merged.push(candidate);
+          }
+          this.entries = merged;
+        } else {
+          this.entries = page.items;
+        }
+        this.hasMoreEntries = page.hasMore;
+        this.queryMode = page.mode;
+      } else {
+        const list = await this.store.listMemory(this.hostId, scope);
+        if (gen !== this.entriesLoadGen) return;
+        this.entries = list.slice().sort((a: MemoryEntry, b: MemoryEntry): number => b.updatedAt - a.updatedAt);
+        this.hasMoreEntries = false;
+        this.queryMode = 'keyword';
+      }
+    } finally {
+      if (gen === this.entriesLoadGen) {
+        this.loadingMore = false;
+      }
+    }
+  }
+
+  private handleSearchInput(val: string): void {
+    this.searchQuery = val;
+    if (!isMemoryLayerExternal(this.botLayerStatus())) return;
+    this.clearSearchTimer();
+    this.searchTimerId = setTimeout((): void => {
+      this.searchTimerId = -1;
+      void this.loadBotEntries(false).catch((error: Error): void => {
+        this.loadError = error.message;
+      });
+    }, BOT_SEARCH_DEBOUNCE_MS);
+  }
+
+  private async switchBotLayerToBuiltin(): Promise<void> {
+    if (!this.hostOnline() || this.resettingProvider) return;
+    this.resettingProvider = true;
+    try {
+      const next = buildResetMemoryLayerToBuiltinUpdate(
+        resolveMemoryProvidersConfig(this.overview),
+        'bot',
+        this.overview?.availableBackends,
+      );
+      await this.store.setMemoryProviders(this.hostId, next);
+      const s = hostAdminStrings(this.lang);
+      this.store.showToast(
+        s.memoryDegradedSwitchedBuiltinToast.replace('{layer}', memoryLayerFullLabel('bot', s)),
+        '',
+        undefined,
+        'check-circle',
+      );
+      await this.reloadAll();
+    } catch (error) {
+      this.store.showToast((error as Error).message, '', undefined, 'alert');
+    } finally {
+      this.resettingProvider = false;
+    }
+  }
+
   private filteredEntries(): MemoryEntry[] {
+    if (isMemoryLayerExternal(this.botLayerStatus())) {
+      return this.entries;
+    }
     const q = this.searchQuery.trim().toLowerCase();
     if (q.length === 0) return this.entries;
     return this.entries.filter((e: MemoryEntry): boolean =>
@@ -106,7 +321,28 @@ export struct BotMemoryView {
       e.body.toLowerCase().includes(q));
   }
 
+  private openEntryReader(entry: MemoryEntry): void {
+    this.readingEntry = entry;
+    if (isMemoryLayerExternal(this.botLayerStatus()) || entry.body.length === 0) {
+      this.loadingReader = true;
+      const targetId = entry.id;
+      void this.store.getMemory(this.hostId, botMemoryScope(this.bot.id), targetId)
+        .then((full: MemoryEntry | null): void => {
+          if (full !== null && this.readingEntry?.id === targetId) {
+            this.readingEntry = full;
+          }
+        })
+        .catch((): void => {
+          // Keep preview entry if hydration fails.
+        })
+        .finally((): void => {
+          this.loadingReader = false;
+        });
+    }
+  }
+
   private openAddEditor(): void {
+    if (!this.canWriteBotMemory()) return;
     this.editingEntry = null;
     this.draftTitle = '';
     this.draftDescription = '';
@@ -117,6 +353,7 @@ export struct BotMemoryView {
   }
 
   private openEditEditor(entry: MemoryEntry): void {
+    if (!this.canEditEntry(entry)) return;
     this.readingEntry = null;
     this.editingEntry = entry;
     this.draftTitle = entry.title;
@@ -128,7 +365,7 @@ export struct BotMemoryView {
   }
 
   private async moveEntryToGlobal(entry: MemoryEntry): Promise<void> {
-    if (!this.hostOnline() || this.movingEntry) return;
+    if (!this.canMoveEntryToGlobal(entry) || this.movingEntry) return;
     this.movingEntry = true;
     try {
       const draft: MemoryDraft = {
@@ -151,6 +388,8 @@ export struct BotMemoryView {
   private async saveEditor(): Promise<void> {
     const title = this.draftTitle.trim();
     if (title.length === 0 || !this.hostOnline() || this.saving) return;
+    if (this.editingEntry === null && !this.canWriteBotMemory()) return;
+    if (this.editingEntry !== null && !this.canEditEntry(this.editingEntry)) return;
     this.saving = true;
     this.saveError = '';
     try {
@@ -177,6 +416,7 @@ export struct BotMemoryView {
   }
 
   private confirmDelete(entry: MemoryEntry): void {
+    if (!this.canDeleteEntry(entry)) return;
     const s = botV2Strings(this.lang);
     this.getUIContext().showAlertDialog({
       title: s.deleteMemoryTitle.replace('{title}', entry.title),
@@ -191,7 +431,7 @@ export struct BotMemoryView {
   }
 
   private async performDelete(entry: MemoryEntry): Promise<void> {
-    if (!this.hostOnline()) return;
+    if (!this.canDeleteEntry(entry)) return;
     try {
       await this.store.removeMemory(this.hostId, botMemoryScope(this.bot.id), entry.id);
       this.entries = this.entries.filter((e: MemoryEntry): boolean => e.id !== entry.id);
@@ -229,49 +469,63 @@ export struct BotMemoryView {
   @Builder
   private EntryContextMenu(entry: MemoryEntry) {
     Menu() {
-      MenuItem({ content: botV2Strings(this.lang).editMemory })
-        .enabled(this.hostOnline())
-        .onClick((): void => this.openEditEditor(entry));
+      if (this.canEditEntry(entry)) {
+        MenuItem({ content: botV2Strings(this.lang).editMemory })
+          .onClick((): void => this.openEditEditor(entry));
+      }
       MenuItem({ content: botV2Strings(this.lang).copyMarkdown })
         .onClick((): void => this.copyEntryMarkdown(entry));
-      MenuItem({ content: botV2Strings(this.lang).deleteAction })
-        .enabled(this.hostOnline())
-        .onClick((): void => this.confirmDelete(entry));
+      if (entry.externalUrl !== undefined && isValidExternalMemoryUrl(entry.externalUrl)) {
+        MenuItem({ content: hostAdminStrings(this.lang).memoryEntryOpenExternally })
+          .onClick((): void => {
+            if (entry.externalUrl !== undefined) askLinkConfirmation(entry.externalUrl);
+          });
+      }
+      if (this.canDeleteEntry(entry)) {
+        MenuItem({ content: botV2Strings(this.lang).deleteAction })
+          .onClick((): void => this.confirmDelete(entry));
+      }
     }
   }
 
   @Builder
   private EntrySwipeActions(entry: MemoryEntry) {
-    Row({ space: 6 }) {
-      Button(botV2Strings(this.lang).editAction, { type: ButtonType.Normal })
-        .fontSize(scaledFont(13, this.store.textSizeIndex))
-        .fontWeight(FontWeight.Medium)
-        .fontColor('#FFFFFF')
-        .backgroundColor(this.palette.control)
-        .borderRadius(12)
-        .height('100%')
-        .padding({ left: 12, right: 12 })
-        .onClick((): void => this.openEditEditor(entry));
-      Button(botV2Strings(this.lang).deleteAction, { type: ButtonType.Normal })
-        .fontSize(scaledFont(13, this.store.textSizeIndex))
-        .fontWeight(FontWeight.Medium)
-        .fontColor('#FFFFFF')
-        .backgroundColor(this.palette.dangerStrong)
-        .borderRadius(12)
-        .height('100%')
-        .padding({ left: 12, right: 12 })
-        .onClick((): void => this.confirmDelete(entry));
+    if (this.canEditEntry(entry) || this.canDeleteEntry(entry)) {
+      Row({ space: 6 }) {
+        if (this.canEditEntry(entry)) {
+          Button(botV2Strings(this.lang).editAction, { type: ButtonType.Normal })
+            .fontSize(scaledFont(13, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor('#FFFFFF')
+            .backgroundColor(this.palette.control)
+            .borderRadius(12)
+            .height('100%')
+            .padding({ left: 12, right: 12 })
+            .onClick((): void => this.openEditEditor(entry));
+        }
+        if (this.canDeleteEntry(entry)) {
+          Button(botV2Strings(this.lang).deleteAction, { type: ButtonType.Normal })
+            .fontSize(scaledFont(13, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor('#FFFFFF')
+            .backgroundColor(this.palette.dangerStrong)
+            .borderRadius(12)
+            .height('100%')
+            .padding({ left: 12, right: 12 })
+            .onClick((): void => this.confirmDelete(entry));
+        }
+      }
+      .padding({ left: 8 })
+      .height('100%');
     }
-    .padding({ left: 8 })
-    .height('100%');
   }
 
   @Builder
   private MemoryReaderOverlay() {
     if (this.readingEntry !== null) {
       Column({ space: 0 }) {
-        // Header: Close + Bot tag + Edit button
-        Row({ space: 10 }) {
+        // Header: Close + Bot tag + optional Read-only pill + Edit button (if allowed)
+        Row({ space: 8 }) {
           Stack({ alignContent: Alignment.Center }) {
             KettuIcon({ icon: 'close', iconSize: 15, tint: this.palette.ink });
           }
@@ -294,20 +548,29 @@ export struct BotMemoryView {
           .backgroundColor(this.palette.controlTint)
           .borderRadius(999);
 
+          if (!this.canEditEntry(this.readingEntry)) {
+            MemoryReadOnlyPill({
+              palette: this.palette,
+              language: this.lang,
+              textSizeIndex: this.store.textSizeIndex,
+            });
+          }
+
           Blank();
 
-          Button(botV2Strings(this.lang).editMode, { type: ButtonType.Normal })
-            .height(32)
-            .padding({ left: 12, right: 12 })
-            .fontSize(scaledFont(13, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.primaryInk)
-            .backgroundColor(this.palette.primaryBg)
-            .borderRadius(999)
-            .enabled(this.hostOnline())
-            .onClick((): void => {
-              if (this.readingEntry !== null) this.openEditEditor(this.readingEntry);
-            });
+          if (this.canEditEntry(this.readingEntry)) {
+            Button(botV2Strings(this.lang).editMode, { type: ButtonType.Normal })
+              .height(32)
+              .padding({ left: 12, right: 12 })
+              .fontSize(scaledFont(13, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.primaryInk)
+              .backgroundColor(this.palette.primaryBg)
+              .borderRadius(999)
+              .onClick((): void => {
+                if (this.readingEntry !== null) this.openEditEditor(this.readingEntry);
+              });
+          }
         }
         .width('100%')
         .padding({ left: 14, right: 14, top: 12, bottom: 10 })
@@ -315,6 +578,18 @@ export struct BotMemoryView {
 
         Scroll() {
           Column({ space: 10 }) {
+            if (isMemoryLayerExternal(this.botLayerStatus())) {
+              MemorySourcePill({
+                providerName: this.botProviderName(),
+                state: this.botLayerStatus().state,
+                statusText: this.botLayerStatus().statusText ?? '',
+                palette: this.palette,
+                language: this.lang,
+                textSizeIndex: this.store.textSizeIndex,
+                onTap: (): void => this.openBotBackendPlugin(),
+              });
+            }
+
             Text(this.readingEntry.title)
               .fontSize(scaledFont(19, this.store.textSizeIndex))
               .fontWeight(FontWeight.Bold)
@@ -335,13 +610,47 @@ export struct BotMemoryView {
 
             Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
 
-            if (this.readingEntry.body.trim().length > 0) {
+            if (this.loadingReader && this.readingEntry.body.trim().length === 0) {
+              Row() {
+                TurnDots({
+                  phase: 'read',
+                  color: this.palette.ink3,
+                  dotGridSize: 16,
+                  reduceMotion: this.store.reduceMotion,
+                });
+              }
+              .width('100%')
+              .justifyContent(FlexAlign.Center)
+              .padding({ top: 16, bottom: 16 });
+            } else if (this.readingEntry.body.trim().length > 0) {
               MarkdownText({
                 blocks: parseMarkdown(this.readingEntry.body),
                 palette: this.palette,
                 language: this.lang,
                 textSizeIndex: this.store.textSizeIndex,
                 isDark: this.isDark,
+              });
+            }
+
+            if (this.validReadingExternalUrl().length > 0) {
+              Row({ space: 6 }) {
+                KettuIcon({ icon: 'external', iconSize: 14, tint: this.palette.control });
+                Text(hostAdminStrings(this.lang).memoryEntryOpenExternally)
+                  .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.control);
+              }
+              .width('100%')
+              .height(38)
+              .justifyContent(FlexAlign.Center)
+              .alignItems(VerticalAlign.Center)
+              .borderRadius(10)
+              .backgroundColor(this.palette.subtle)
+              .border({ width: 0.5, color: this.palette.line })
+              .margin({ top: 6 })
+              .onClick((): void => {
+                const target = this.validReadingExternalUrl();
+                if (target.length > 0) askLinkConfirmation(target);
               });
             }
           }
@@ -357,7 +666,7 @@ export struct BotMemoryView {
         .padding({ left: 14, right: 14 })
         .scrollBar(BarState.Off);
 
-        // Bottom Liquid Glass action bar: Copy Markdown / Move to global / Delete
+        // Bottom Liquid Glass action bar: Copy Markdown / optional Move to global / optional Delete
         Row({ space: 8 }) {
           Button(botV2Strings(this.lang).copyMarkdown, { type: ButtonType.Normal })
             .layoutWeight(1)
@@ -371,31 +680,34 @@ export struct BotMemoryView {
               if (this.readingEntry !== null) this.copyEntryMarkdown(this.readingEntry);
             });
 
-          Button(botV2Strings(this.lang).moveToGlobal, { type: ButtonType.Normal })
-            .layoutWeight(1)
-            .height(40)
-            .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.control)
-            .backgroundColor(this.palette.controlTint)
-            .borderRadius(12)
-            .enabled(this.hostOnline() && !this.movingEntry)
-            .onClick((): void => {
-              if (this.readingEntry !== null) void this.moveEntryToGlobal(this.readingEntry);
-            });
+          if (this.canMoveEntryToGlobal(this.readingEntry)) {
+            Button(botV2Strings(this.lang).moveToGlobal, { type: ButtonType.Normal })
+              .layoutWeight(1)
+              .height(40)
+              .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.control)
+              .backgroundColor(this.palette.controlTint)
+              .borderRadius(12)
+              .enabled(!this.movingEntry)
+              .onClick((): void => {
+                if (this.readingEntry !== null) void this.moveEntryToGlobal(this.readingEntry);
+              });
+          }
 
-          Button(botV2Strings(this.lang).deleteAction, { type: ButtonType.Normal })
-            .height(40)
-            .padding({ left: 12, right: 12 })
-            .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.dangerStrong)
-            .backgroundColor(this.palette.dangerTint)
-            .borderRadius(12)
-            .enabled(this.hostOnline())
-            .onClick((): void => {
-              if (this.readingEntry !== null) this.confirmDelete(this.readingEntry);
-            });
+          if (this.canDeleteEntry(this.readingEntry)) {
+            Button(botV2Strings(this.lang).deleteAction, { type: ButtonType.Normal })
+              .height(40)
+              .padding({ left: 12, right: 12 })
+              .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.dangerStrong)
+              .backgroundColor(this.palette.dangerTint)
+              .borderRadius(12)
+              .onClick((): void => {
+                if (this.readingEntry !== null) this.confirmDelete(this.readingEntry);
+              });
+          }
         }
         .width('100%')
         .padding({ left: 14, right: 14, top: 10, bottom: 18 + this.bottomInset })
@@ -594,6 +906,26 @@ export struct BotMemoryView {
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
       List({ space: 8 }) {
+        // Lightweight external provider source pill (no duplicate provider selector here)
+        if (isMemoryLayerExternal(this.botLayerStatus())) {
+          ListItem() {
+            Row({ space: 8 }) {
+              MemorySourcePill({
+                providerName: this.botProviderName(),
+                state: this.botLayerStatus().state,
+                statusText: this.botLayerStatus().statusText ?? '',
+                palette: this.palette,
+                language: this.lang,
+                textSizeIndex: this.store.textSizeIndex,
+                onTap: (): void => this.openBotBackendPlugin(),
+              });
+              Blank();
+            }
+            .width('100%')
+            .padding({ top: 2, bottom: 2 });
+          }
+        }
+
         // Pending external BotMemoryProposals ("Waiting for your OK")
         if (this.proposals().length > 0) {
           ListItem() {
@@ -667,138 +999,211 @@ export struct BotMemoryView {
           }
         }
 
-        // Raised search bar
-        if (this.entries.length > 0 || this.searchQuery.length > 0) {
+        // Degraded Bot layer: render centered guide card instead of silently falling back
+        if (!this.loading && isMemoryLayerDegraded(this.botLayerStatus())) {
           ListItem() {
-            Row({ space: 8 }) {
-              KettuIcon({ icon: 'search', iconSize: 15, tint: this.palette.ink3 });
-              TextInput({
-                text: this.searchQuery,
-                placeholder: botV2Strings(this.lang).searchBotMemory.replace('{name}', this.bot.name),
-              })
-                .fontSize(scaledFont(14, this.store.textSizeIndex))
-                .fontColor(this.palette.ink)
-                .placeholderColor(this.palette.faint)
-                .backgroundColor(Color.Transparent)
-                .layoutWeight(1)
-                .height(34)
-                .padding(0)
-                .onChange((val: string): void => { this.searchQuery = val; });
-              if (this.searchQuery.length > 0) {
-                Stack({ alignContent: Alignment.Center }) {
-                  KettuIcon({ icon: 'close', iconSize: 13, tint: this.palette.ink3 });
-                }
-                .width(24)
-                .height(24)
-                .onClick((): void => { this.searchQuery = ''; });
-              }
-            }
-            .width('100%')
-            .padding({ left: 12, right: 10, top: 4, bottom: 4 })
-            .backgroundColor(this.palette.card)
-            .borderRadius(12)
-            .border({ width: 0.5, color: this.palette.line });
-          }
-        }
-
-        if (this.loading && this.entries.length === 0) {
-          ListItem() {
-            Row({ space: 8 }) {
-              TurnDots({
-                phase: 'chase',
-                color: this.palette.control,
-                dotGridSize: 16,
-                reduceMotion: this.store.reduceMotion,
-              });
-            }
-            .width('100%')
-            .justifyContent(FlexAlign.Center)
-            .padding({ top: 48, bottom: 48 });
-          }
-        } else if (this.loadError.length > 0) {
-          ListItem() {
-            Text(this.loadError)
-              .fontSize(scaledFont(13, this.store.textSizeIndex))
-              .fontColor(this.palette.danger)
-              .padding(12)
-              .width('100%')
-              .backgroundColor(this.palette.dangerTint)
-              .borderRadius(12);
-          }
-        } else if (this.filteredEntries().length === 0 && this.proposals().length === 0) {
-          ListItem() {
-            BotDetailEmptyStage({
-              icon: 'brain',
-              title: botV2Strings(this.lang).noMemoryYet,
-              description: botV2Strings(this.lang).noMemoryYetBody.replace('{name}', this.bot.name),
-              actionLabel: this.hostOnline() ? botV2Strings(this.lang).addMemory : '',
-              onAction: (): void => this.openAddEditor(),
+            MemoryDegradedGuideCard({
+              providerName: this.botProviderName(),
+              status: this.botLayerStatus(),
+              busy: this.resettingProvider,
               palette: this.palette,
+              language: this.lang,
               textSizeIndex: this.store.textSizeIndex,
+              onOpenPluginSettings: (): void => this.openBotBackendPlugin(),
+              onSwitchToBuiltin: (): void => { void this.switchBotLayerToBuiltin(); },
             });
           }
         } else {
-          if (this.filteredEntries().length > 0) {
+          // Raised search bar (with semantic search indicator when supported)
+          if (this.entries.length > 0 || this.searchQuery.length > 0 || isMemoryLayerExternal(this.botLayerStatus())) {
             ListItem() {
-              Text(`${botV2Strings(this.lang).rememberedHeader} (${this.filteredEntries().length})`)
-                .fontSize(scaledFont(12, this.store.textSizeIndex))
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.ink3)
-                .padding({ left: 4, top: 6, bottom: 2 });
-            }
-
-            ForEach(this.filteredEntries(), (entry: MemoryEntry) => {
-              ListItem() {
-                Column({ space: 4 }) {
-                  Row({ space: 8 }) {
-                    Text(entry.title)
-                      .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor(this.palette.ink)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .layoutWeight(1);
-                    Text(relativeTimeText(entry.updatedAt, this.lang))
-                      .fontSize(scaledFont(11.5, this.store.textSizeIndex))
-                      .fontColor(this.palette.ink3);
-                  }
-                  .width('100%');
-
-                  if (entry.description.length > 0) {
-                    Text(entry.description)
-                      .fontSize(scaledFont(13, this.store.textSizeIndex))
-                      .fontColor(this.palette.ink2)
-                      .maxLines(2)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .width('100%');
-                  } else if (entry.body.length > 0) {
-                    Text(entry.body)
-                      .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                      .fontColor(this.palette.ink3)
-                      .maxLines(2)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .width('100%');
-                  }
+              Row({ space: 8 }) {
+                KettuIcon({ icon: 'search', iconSize: 15, tint: this.palette.ink3 });
+                TextInput({
+                  text: this.searchQuery,
+                  placeholder: (this.showsSemanticSearch()
+                    ? botV2Strings(this.lang).semanticSearchBotMemory
+                    : botV2Strings(this.lang).searchBotMemory).replace('{name}', this.bot.name),
+                })
+                  .fontSize(scaledFont(14, this.store.textSizeIndex))
+                  .fontColor(this.palette.ink)
+                  .placeholderColor(this.palette.faint)
+                  .backgroundColor(Color.Transparent)
+                  .layoutWeight(1)
+                  .height(34)
+                  .padding(0)
+                  .onChange((val: string): void => this.handleSearchInput(val));
+                if (this.showsSemanticSearch()) {
+                  MemorySemanticBadge({
+                    palette: this.palette,
+                    language: this.lang,
+                    textSizeIndex: this.store.textSizeIndex,
+                  });
                 }
-                .width('100%')
-                .alignItems(HorizontalAlign.Start)
-                .padding({ left: 13, right: 13, top: 11, bottom: 11 })
-                .backgroundColor(this.palette.card)
-                .borderRadius(14)
-                .border({ width: 0.5, color: this.palette.line })
-                .onClick((): void => { this.readingEntry = entry; })
-                .bindContextMenu((): void => { this.EntryContextMenu(entry); }, ResponseType.LongPress);
+                if (this.searchQuery.length > 0) {
+                  Stack({ alignContent: Alignment.Center }) {
+                    KettuIcon({ icon: 'close', iconSize: 13, tint: this.palette.ink3 });
+                  }
+                  .width(24)
+                  .height(24)
+                  .onClick((): void => this.handleSearchInput(''));
+                }
               }
-              .swipeAction({
-                end: { builder: (): void => { this.EntrySwipeActions(entry); } },
+              .width('100%')
+              .padding({ left: 12, right: 10, top: 4, bottom: 4 })
+              .backgroundColor(this.palette.card)
+              .borderRadius(12)
+              .border({ width: 0.5, color: this.palette.line });
+            }
+          }
+
+          if (this.loading && this.entries.length === 0) {
+            ListItem() {
+              Row({ space: 8 }) {
+                TurnDots({
+                  phase: 'chase',
+                  color: this.palette.control,
+                  dotGridSize: 16,
+                  reduceMotion: this.store.reduceMotion,
+                });
+              }
+              .width('100%')
+              .justifyContent(FlexAlign.Center)
+              .padding({ top: 48, bottom: 48 });
+            }
+          } else if (this.loadError.length > 0) {
+            ListItem() {
+              Text(this.loadError)
+                .fontSize(scaledFont(13, this.store.textSizeIndex))
+                .fontColor(this.palette.danger)
+                .padding(12)
+                .width('100%')
+                .backgroundColor(this.palette.dangerTint)
+                .borderRadius(12);
+            }
+          } else if (this.filteredEntries().length === 0 && this.proposals().length === 0) {
+            ListItem() {
+              BotDetailEmptyStage({
+                icon: 'brain',
+                title: botV2Strings(this.lang).noMemoryYet,
+                description: botV2Strings(this.lang).noMemoryYetBody.replace('{name}', this.bot.name),
+                actionLabel: this.canWriteBotMemory() ? botV2Strings(this.lang).addMemory : '',
+                onAction: (): void => this.openAddEditor(),
+                palette: this.palette,
+                textSizeIndex: this.store.textSizeIndex,
               });
-            }, (entry: MemoryEntry): string => `me-${entry.id}-${entry.updatedAt}`);
+            }
+          } else {
+            if (this.filteredEntries().length > 0) {
+              ListItem() {
+                Text(`${botV2Strings(this.lang).rememberedHeader} (${this.filteredEntries().length})`)
+                  .fontSize(scaledFont(12, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink3)
+                  .padding({ left: 4, top: 6, bottom: 2 });
+              }
+
+              ForEach(this.filteredEntries(), (entry: MemoryEntry) => {
+                ListItem() {
+                  Column({ space: 4 }) {
+                    Row({ space: 8 }) {
+                      Text(entry.title)
+                        .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.ink)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .layoutWeight(1);
+                      if (entry.readOnly === true || !canUpdateMemoryEntry(this.botLayerStatus(), entry)) {
+                        MemoryReadOnlyPill({
+                          palette: this.palette,
+                          language: this.lang,
+                          textSizeIndex: this.store.textSizeIndex,
+                        });
+                      }
+                      Text(relativeTimeText(entry.updatedAt, this.lang))
+                        .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+                        .fontColor(this.palette.ink3);
+                    }
+                    .width('100%')
+                    .alignItems(VerticalAlign.Center);
+
+                    if (entry.description.length > 0) {
+                      Text(entry.description)
+                        .fontSize(scaledFont(13, this.store.textSizeIndex))
+                        .fontColor(this.palette.ink2)
+                        .maxLines(2)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .width('100%');
+                    } else if (entry.body.length > 0) {
+                      Text(entry.body)
+                        .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                        .fontColor(this.palette.ink3)
+                        .maxLines(2)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .width('100%');
+                    }
+                  }
+                  .width('100%')
+                  .alignItems(HorizontalAlign.Start)
+                  .padding({ left: 13, right: 13, top: 11, bottom: 11 })
+                  .backgroundColor(this.palette.card)
+                  .borderRadius(14)
+                  .border({ width: 0.5, color: this.palette.line })
+                  .onClick((): void => this.openEntryReader(entry))
+                  .bindContextMenu((): void => { this.EntryContextMenu(entry); }, ResponseType.LongPress);
+                }
+                .swipeAction({
+                  end: { builder: (): void => { this.EntrySwipeActions(entry); } },
+                });
+              }, (entry: MemoryEntry): string => `me-${entry.id}-${entry.updatedAt}-${entry.readOnly === true}`);
+
+              if (this.hasMoreEntries) {
+                ListItem() {
+                  Row() {
+                    if (this.loadingMore) {
+                      TurnDots({
+                        phase: 'read',
+                        color: this.palette.ink3,
+                        dotGridSize: 16,
+                        reduceMotion: this.store.reduceMotion,
+                      });
+                    } else {
+                      Text(hostAdminStrings(this.lang).memoryLoadMore)
+                        .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.control);
+                    }
+                  }
+                  .width('100%')
+                  .justifyContent(FlexAlign.Center)
+                  .padding({ top: 12, bottom: 12 })
+                  .borderRadius(12)
+                  .backgroundColor(this.palette.card)
+                  .border({ width: 0.5, color: this.palette.line })
+                  .onClick((): void => {
+                    if (!this.loadingMore) {
+                      void this.loadBotEntries(true).catch((error: Error): void => {
+                        this.loadError = error.message;
+                      });
+                    }
+                  });
+                }
+              }
+            }
           }
         }
 
-        // Precedence footer + direct link to HostMemoryPage
+        // Precedence footer + optional E2EE boundary note + direct link to HostMemoryPage
         ListItem() {
-          Column({ space: 10 }) {
+          Column({ space: 8 }) {
+            if (isMemoryLayerExternal(this.botLayerStatus())) {
+              Text(hostAdminStrings(this.lang).memoryProviderSyncBoundaryShort
+                .replace('{provider}', this.botProviderName()))
+                .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+                .fontColor(this.palette.ink3)
+                .width('100%');
+            }
             Text(botV2Strings(this.lang).sharedMemoryPrecedence.replace('{name}', this.bot.name))
               .fontSize(scaledFont(12, this.store.textSizeIndex))
               .fontColor(this.palette.ink3)

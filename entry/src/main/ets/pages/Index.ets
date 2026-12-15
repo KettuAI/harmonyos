@@ -158,6 +158,7 @@ import { HostUpdatesPage } from './HostUpdatesPage';
 import { HostArtifactsPermissionsPage } from './HostArtifactsPermissionsPage';
 import { HostDevicesSettingsPage } from './HostDevicesSettingsPage';
 import { HostManageDestination, HostViewPage } from './HostViewPage';
+import { MarketplacePluginPage } from './MarketplacePluginPage';
 import { McpServerPage } from './McpServerPage';
 import { HostAddedSetupSheet, HostsView } from './HostsView';
 import { ModelProvidersPage } from './ModelProvidersPage';
@@ -237,6 +238,7 @@ type NavRouteKind =
   | 'host_sync'
   | 'host_remote_access'
   | 'mcp_server'
+  | 'marketplace_plugin'
   | 'settings'
   | 'create'
   | 'overview'
@@ -279,8 +281,10 @@ interface NavRoute {
   recordedTo?: number;
   computerLiveMode?: boolean;
   mcpServerId?: string;
+  pluginId?: string;
   marketSpace?: MarketplaceSpace;
   marketCategory?: MarketplaceCategory;
+  marketQuery?: string;
   initialPrompt?: string;
 }
 
@@ -946,6 +950,26 @@ struct Index {
       hostId,
       marketSpace: 'installed',
       marketCategory: 'mcp',
+    });
+  }
+
+  private openMemoryPluginsMarketplace(hostId: string): void {
+    this.pushRoute({
+      id: this.nextRouteId(),
+      kind: 'market',
+      hostId,
+      marketSpace: 'discover',
+      marketCategory: 'plugin',
+      marketQuery: 'memory',
+    });
+  }
+
+  private openPluginHome(hostId: string, pluginId: string): void {
+    this.pushRoute({
+      id: this.nextRouteId(),
+      kind: 'marketplace_plugin',
+      hostId,
+      pluginId,
     });
   }
 
@@ -1887,6 +1911,7 @@ struct Index {
         hostId: route.hostId ?? '',
         initialSpace: route.marketSpace ?? 'discover',
         initialCategory: route.marketCategory ?? 'all',
+        initialQuery: route.marketQuery ?? '',
         onBack: (): void => { this.popRoute(); },
         onOpenMcpServer: (hId: string, srvId: string): void => this.openMcpServer(hId, srvId),
         onOpenWorkflow: (hId: string, wfId: string): void => this.openWorkflowDetail(hId, wfId),
@@ -1894,6 +1919,22 @@ struct Index {
           this.openNewSession(hId, projectPath, undefined, prompt);
         },
         onOpenSignIn: (): void => this.openSettings('none'),
+        onOpenHostMemory: (hId: string): void => this.openHostManage(hId, 'memory'),
+      });
+    } else if (route.kind === 'marketplace_plugin') {
+      MarketplacePluginPage({
+        store: this.store,
+        hostId: route.hostId ?? '',
+        hostName: this.store.hostById(route.hostId ?? '')?.name ?? (route.hostId ?? ''),
+        pluginId: route.pluginId ?? '',
+        palette: this.palette(),
+        strings: this.strings(),
+        textSizeIndex: this.store.textSizeIndex,
+        onBack: (): void => { this.popRoute(); },
+        onChanged: (): void => {
+          void this.store.refreshHostPlugins(route.hostId ?? '');
+        },
+        onOpenHostMemory: (hId: string): void => this.openHostManage(hId, 'memory'),
       });
     } else if (route.kind === 'mcp_server') {
       McpServerPage({
@@ -2053,6 +2094,8 @@ struct Index {
         isDark: this.isDark(),
         strings: this.strings(),
         onBack: (): void => { this.popRoute(); },
+        onBrowseMemoryPlugins: (hId: string): void => this.openMemoryPluginsMarketplace(hId),
+        onOpenPlugin: (hId: string, pId: string): void => this.openPluginHome(hId, pId),
       });
     } else if (route.kind === 'host_agents') {
       HostAgentsPage({
@@ -2119,6 +2162,7 @@ struct Index {
         isDark: this.isDark(),
         strings: this.strings(),
         onBack: (): void => { this.popRoute(); },
+        onOpenHostMemory: (hId: string): void => this.openHostManage(hId, 'memory'),
       });
     } else if (route.kind === 'host_remote_activity') {
       HostRemoteActivityPage({
@@ -2409,6 +2453,8 @@ struct Index {
         onOpenPanel: (hId: string, bId: string, tab: BotPanelTab): void => this.openBotPanel(hId, bId, tab),
         onOpenSettings: (hId: string, bId: string, tab: BotSettingsTab): void => this.openBotSettings(hId, bId, tab),
         onOpenSession: (fullSessionId: string): void => this.openSessionInStack(fullSessionId),
+        onOpenPlugin: (hId: string, pId: string): void => this.openPluginHome(hId, pId),
+        onBrowseMemoryPlugins: (hId: string): void => this.openMemoryPluginsMarketplace(hId),
       });
     } else if (route.kind === 'bot_chat' && route.botId !== undefined && route.botId.length > 0) {
       BotChatPage({
@@ -2448,6 +2494,8 @@ struct Index {
         onOpenWorkRecord: (hId: string, bId: string): void => this.openBotWorkRecord(hId, bId),
         onOpenSettings: (hId: string, bId: string, tab: BotSettingsTab): void => this.openBotSettings(hId, bId, tab),
         onOpenHostMemory: (hId: string): void => this.openHostManage(hId, 'memory'),
+        onOpenPlugin: (hId: string, pId: string): void => this.openPluginHome(hId, pId),
+        onBrowseMemoryPlugins: (hId: string): void => this.openMemoryPluginsMarketplace(hId),
       });
     } else if (route.kind === 'bot_work_record' && route.botId !== undefined && route.botId.length > 0) {
       BotWorkRecordPage({
@@ -3313,6 +3361,8 @@ struct Index {
         onOpenPanel: (hId: string, bId: string, tab: BotPanelTab): void => this.openBotPanel(hId, bId, tab),
         onOpenSettings: (hId: string, bId: string, tab: BotSettingsTab): void => this.openBotSettings(hId, bId, tab),
         onOpenSession: (fullSessionId: string): void => this.openSessionInStack(fullSessionId),
+        onOpenPlugin: (hId: string, pId: string): void => this.openPluginHome(hId, pId),
+        onBrowseMemoryPlugins: (hId: string): void => this.openMemoryPluginsMarketplace(hId),
       });
     } else if (this.store.activeSessionId !== null) {
       SessionDetailPage({
@@ -3378,6 +3428,8 @@ struct Index {
           lang: this.strings().language,
           isDark: this.isDark(),
           onOpenHostMemory: (hId: string): void => this.openHostManage(hId, 'memory'),
+          onOpenPlugin: (hId: string, pId: string): void => this.openPluginHome(hId, pId),
+          onBrowseMemoryPlugins: (hId: string): void => this.openMemoryPluginsMarketplace(hId),
         });
       } else {
         BotSpaceView({

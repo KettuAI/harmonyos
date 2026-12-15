@@ -15,8 +15,8 @@ import type {
   HostLoad, HostNotificationsPatch, HostNotificationsState, HostPairingLinkState, HostRemoteOverview,
   HostSettings, HostSettingsPatch, HostUpdateStatus, IdleReleaseState, ImageBlobRef, ImportableSession,
   ImportableSessions, InstalledKettuPlugin, LastRequest, LastTurnInfo, LastTurnLimit, LightAgentChoice,
-  MarketPublishDecision, MarketPublishVisibility, McpChangeDecision, MemoryDraft, MemoryEntry, MemoryImportResult,
-  MemoryImportScan, MemoryImportSource, MemoryOverview, MemoryScope, NewWorktree, NoProject,
+  MarketPublishDecision, MarketPublishVisibility, McpChangeDecision, MemoryBackendStatusResponse, MemoryDraft, MemoryEntry,
+  MemoryImportResult, MemoryImportScan, MemoryImportSource, MemoryListResult, MemoryOverview, MemoryProvidersConfig, MemoryScope, NewWorktree, NoProject,
   OutlineEntry, OutputSpeed, OutputSpeedReading, OutputSpeedSample, OutputSpeedTotals, OwnRelayCheck,
   PendingPairingRequest, PendingSessionProvider, PermissionOption,
   PlanProgress, PlanStep, ProblemReportOutcome, Project, ProjectHooksChoice, ProjectIcon, ProjectMcpChoice,
@@ -92,8 +92,9 @@ import {
 } from './BotProtocol';
 import type { AgentStartOptions } from './BotProtocol';
 import {
-  encodeMemoryDraft, encodeMemoryImportSources, encodeMemoryScope, parseMemoryEntries, parseMemoryEntry,
-  parseMemoryImportResult, parseMemoryImportScan, parseMemoryOverview,
+  encodeMemoryDraft, encodeMemoryImportSources, encodeMemoryProvidersConfig, encodeMemoryQueryParams, encodeMemoryScope,
+  parseMemoryBackendStatusResponse, parseMemoryEntries, parseMemoryEntry, parseMemoryImportResult, parseMemoryImportScan,
+  parseMemoryListResult, parseMemoryOverview, parseMemoryProvidersConfig,
 } from './MemoryProtocol';
 import {
   encodeHostSettingsPatch, encodeNotificationsPatch, encodeReportExtra, encodeReportRange,
@@ -501,7 +502,11 @@ export interface LiveSessionUpdate {
   sshRevokedCount?: number;
   memoryOverview?: MemoryOverview;
   memoryEntries?: MemoryEntry[];
+  memoryListResult?: MemoryListResult;
   memoryEntry?: MemoryEntry;
+  memoryGetResult?: MemoryEntry | null;
+  memoryProviders?: MemoryProvidersConfig;
+  memoryBackendStatus?: MemoryBackendStatusResponse;
   memoryImportScan?: MemoryImportScan;
   memoryImportResult?: MemoryImportResult;
   botWorkspaceList?: BotWorkspaceList;
@@ -2797,6 +2802,15 @@ export class LiveSessions {
   listMemory(scope: MemoryScope): LiveSessionRequest {
     return this.request('memory.list', { scope: encodeMemoryScope(scope) });
   }
+  queryMemory(scope: MemoryScope, query?: string, offset?: number, limit?: number): LiveSessionRequest {
+    return this.request('memory.query', encodeMemoryQueryParams(scope, query, offset, limit));
+  }
+  getMemory(scope: MemoryScope, id: string): LiveSessionRequest {
+    return this.request('memory.get', {
+      scope: encodeMemoryScope(scope),
+      id: identifier(id),
+    });
+  }
   saveMemory(scope: MemoryScope, id: string | null, draft: MemoryDraft): LiveSessionRequest {
     return this.request('memory.save', {
       scope: encodeMemoryScope(scope),
@@ -2815,6 +2829,12 @@ export class LiveSessions {
   }
   setMemoryEnabled(enabled: boolean): LiveSessionRequest {
     return this.request('memory.setEnabled', { enabled });
+  }
+  setMemoryProviders(config: MemoryProvidersConfig): LiveSessionRequest {
+    return this.request('memory.setProviders', encodeMemoryProvidersConfig(config));
+  }
+  memoryBackendStatus(backendId: string): LiveSessionRequest {
+    return this.request('memory.backendStatus', { backendId: identifier(backendId) });
   }
   memoryImportScan(): LiveSessionRequest {
     return this.request('memory.importScan');
@@ -4887,6 +4907,19 @@ export class LiveSessions {
     }
     if (request.method === 'memory.list') {
       return { memoryEntries: parseMemoryEntries(result) };
+    }
+    if (request.method === 'memory.query') {
+      return { memoryListResult: parseMemoryListResult(result) };
+    }
+    if (request.method === 'memory.get') {
+      return { memoryGetResult: result === null || result === undefined ? null : (parseMemoryEntry(result) ?? null) };
+    }
+    if (request.method === 'memory.setProviders') {
+      return { memoryProviders: parseMemoryProvidersConfig(result) };
+    }
+    if (request.method === 'memory.backendStatus') {
+      const status = parseMemoryBackendStatusResponse(result);
+      return status !== undefined ? { memoryBackendStatus: status } : {};
     }
     if (request.method === 'memory.save' || request.method === 'memory.moveToGlobal') {
       const entry = parseMemoryEntry(result);

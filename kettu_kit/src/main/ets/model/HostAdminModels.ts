@@ -10,7 +10,9 @@ import { parseHttpOrigin, RELAY_URL, trustedRelay } from '../protocol/Relay';
 import { isValidPin, pinnedTarget } from '../protocol/RelayPin';
 import type { PluginSetting } from './BotModelsV2';
 import type { ComputerUseAllowedApp } from './ComputerUseState';
+import type { PluginMemoryBackendDecl } from './MemoryModels';
 import type { RemoteInboxSettings } from './RemoteFilesSyncModels';
+import type { MemoryLayer } from './ThreadRequestModels';
 
 export type HostKind = 'desktop' | 'daemon' | 'other';
 
@@ -1138,6 +1140,7 @@ export interface PluginContents {
   themes: PluginItem[];
   templates: PluginItem[];
   script?: PluginScriptDecl;
+  memoryBackend?: PluginMemoryBackendDecl | null;
   permissions: string[];
   settings: PluginSetting[];
   warnings: string[];
@@ -1169,6 +1172,7 @@ export interface InstalledKettuPlugin {
   values: Record<string, PluginSettingValue>;
   secretsSet: string[];
   scriptState?: string;
+  activeMemoryLayers?: MemoryLayer[];
 }
 
 export type PluginRisk = 'normal' | 'caution' | 'high';
