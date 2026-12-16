@@ -802,7 +802,20 @@ function sanitizeBlockLines(rawLines: string[], allowTrailingIncomplete: boolean
   return cleaned;
 }
 
-function unescapeTablePipesOutsideCode(cell: string): string {
+function isInlineMathSentinelCodeInner(rawInner: string): boolean {
+  if (rawInner.startsWith(INLINE_MATH_SENTINEL) && rawInner.length > INLINE_MATH_SENTINEL.length) {
+    return true;
+  }
+  if (rawInner.length > INLINE_MATH_SENTINEL.length + 2 &&
+    rawInner[0] === ' ' &&
+    rawInner[rawInner.length - 1] === ' ' &&
+    rawInner.slice(1).startsWith(INLINE_MATH_SENTINEL)) {
+    return true;
+  }
+  return false;
+}
+
+function unescapeTablePipesOutsideInlineMath(cell: string): string {
   if (!cell.includes('\\|')) return cell;
   let out = '';
   let i = 0;
@@ -810,9 +823,14 @@ function unescapeTablePipesOutsideCode(cell: string): string {
     if (cell[i] === '`') {
       const openStart = i;
       while (i < cell.length && cell[i] === '`') i++;
-      const closeEnd = findMatchingBackticks(cell, i, i - openStart);
+      const ticks = i - openStart;
+      const closeEnd = findMatchingBackticks(cell, i, ticks);
       if (closeEnd >= 0) {
-        out += cell.slice(openStart, closeEnd);
+        const spanRaw = cell.slice(openStart, closeEnd);
+        const inner = cell.slice(i, closeEnd - ticks);
+        // Preserve LaTeX `\|` only inside synthesized inline-math sentinel spans;
+        // ordinary GFM table code spans such as `` `echo a \| cat` `` must unescape `\|` to `|`.
+        out += isInlineMathSentinelCodeInner(inner) ? spanRaw : spanRaw.replace(/\\\|/g, '|');
         i = closeEnd;
         continue;
       }
@@ -832,8 +850,9 @@ function unescapeTablePipesOutsideCode(cell: string): string {
 
 /**
  * Splits a Markdown table row into cell strings while respecting both `\|` escapes and
- * inline code spans (so `` | `a | b` | c | `` splits cleanly into 2 cells, not 3, and LaTeX `\|`
- * inside inline math cells such as `$\|Ax - b\|_2$` is preserved).
+ * inline code spans (so `` | `a | b` | c | `` splits cleanly into 2 cells, ordinary GFM code spans
+ * unescape `` `echo a \| cat` `` to `echo a | cat`, and LaTeX `\|` inside inline math cells such as
+ * `$\|Ax - b\|_2$` is preserved).
  */
 function splitTableRow(line: string): string[] {
   let trimmed = line.trim();
@@ -856,12 +875,12 @@ function splitTableRow(line: string): string[] {
       continue;
     }
     if (ch === '|') {
-      cells.push(unescapeTablePipesOutsideCode(trimmed.slice(start, i).trim()));
+      cells.push(unescapeTablePipesOutsideInlineMath(trimmed.slice(start, i).trim()));
       start = i + 1;
     }
     i++;
   }
-  cells.push(unescapeTablePipesOutsideCode(trimmed.slice(start).trim()));
+  cells.push(unescapeTablePipesOutsideInlineMath(trimmed.slice(start).trim()));
   return cells;
 }
 
@@ -1247,6 +1266,8 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
 function hasLinkReferenceDefinition(text: string): boolean {
   let fenceChar = '';
   let fenceLength = 0;
+  let math = false;
+  let bracketMath = false;
   let from = 0;
   while (from <= text.length) {
     const nl = text.indexOf('\n', from);
@@ -1262,10 +1283,28 @@ function hasLinkReferenceDefinition(text: string): boolean {
     } else {
       const open = FENCE_RE.exec(line);
       if (open !== null && open[1].length <= 3) {
-        fenceChar = open[2][0];
-        fenceLength = open[2].length;
+        const marker = open[2];
+        if (marker[0] === '`' || (!math && !bracketMath)) {
+          math = false;
+          bracketMath = false;
+          fenceChar = marker[0];
+          fenceLength = marker.length;
+        }
       } else if (LINK_DEF_RE.test(line)) {
         return true;
+      }
+      if (fenceLength === 0) {
+        if (!bracketMath && math) {
+          if (closesMultilineDollarMath(line)) math = false;
+        } else if (!bracketMath && opensMultilineDollarMath(line)) {
+          math = true;
+        } else if (!math) {
+          if (bracketMath) {
+            if (closesMultilineBracketMath(line)) bracketMath = false;
+          } else if (opensMultilineBracketMath(line)) {
+            bracketMath = true;
+          }
+        }
       }
     }
     if (nl < 0) break;
@@ -1309,20 +1348,25 @@ export function splitReply(text: string): string[] {
     const newline = text.indexOf('\n', from);
     const end = newline < 0 ? text.length : newline;
     const line = text.slice(from, end);
+    const trimmed = line.trim();
 
     const open = FENCE_RE.exec(line);
     if (open !== null && open[1].length <= 3) {
       const marker = open[2];
+      const info = open[3].trim();
       if (fenceLength === 0 && svgDepth === 0) {
-        fenceChar = marker[0];
-        fenceLength = marker.length;
-      } else if (fenceLength > 0 && marker[0] === fenceChar && marker.length >= fenceLength && open[3].trim().length === 0) {
+        if (marker[0] === '`' || (!math && !bracketMath)) {
+          math = false;
+          bracketMath = false;
+          fenceChar = marker[0];
+          fenceLength = marker.length;
+        }
+      } else if (fenceLength > 0 && marker[0] === fenceChar && marker.length >= fenceLength && info.length === 0) {
         fenceChar = '';
         fenceLength = 0;
       }
     }
 
-    const trimmed = line.trim();
     if (fenceLength === 0) {
       if (svgDepth === 0 && !bracketMath && math) {
         if (closesMultilineDollarMath(line)) math = false;

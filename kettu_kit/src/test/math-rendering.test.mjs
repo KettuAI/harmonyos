@@ -4,11 +4,9 @@ import {
   decodeRenderBridgeOutcome,
   parseMarkdown,
   prepareMathMarkup,
-  splitMathErrorSource,
   splitReply,
 } from '../main/ets/index.ts';
 import {
-  argbHexToCssColor,
   InlineMathCache,
 } from '../../../entry/src/main/ets/state/InlineMathCache.ts';
 
@@ -72,10 +70,6 @@ test('decodeRenderBridgeOutcome guards against null Promise returns and parses v
     message: 'Undefined control sequence: \\foo',
     start: 7,
   });
-  assert.deepEqual(splitMathErrorSource('a + b + \\foo', parseErr.start ?? 0), {
-    fine: 'a + b +',
-    wrong: ' \\foo',
-  });
 });
 
 test('parseMarkdown parses Issue #152 aligned pmatrix blocks, inline formulas, and table math cells', () => {
@@ -111,9 +105,9 @@ test('parseMarkdown parses Issue #152 aligned pmatrix blocks, inline formulas, a
     '\\end{aligned}',
     '$$',
     '',
-    '| 原矩阵的列 | 如何表示 | 范数 |',
+    '| 原矩阵的列 | 命令示例 | 范数 |',
     '| :--- | :--- | :--- |',
-    '| $\\alpha_1$ | $1\\alpha_1+0\\alpha_2$ | $\\|Ax - b\\|_2$ |',
+    '| $\\alpha_1$ | `echo a \\| cat` | $\\|Ax - b\\|_2$ |',
   ].join('\n');
 
   const blocks = parseMarkdown(md);
@@ -137,9 +131,10 @@ test('parseMarkdown parses Issue #152 aligned pmatrix blocks, inline formulas, a
   assert.ok(table && table.rows);
   assert.equal(table.rows[1][0][0].inlineMath, true);
   assert.equal(table.rows[1][0][0].text, '\\alpha_1');
-  assert.equal(table.rows[1][1][0].inlineMath, true);
-  assert.equal(table.rows[1][1][0].text, '1\\alpha_1+0\\alpha_2');
-  // LaTeX double-bar norm `\|` inside table inline math must not be corrupted into single `|`.
+  // Ordinary GFM table inline code spans unescape `\|` to `|`, while inline math preserves LaTeX `\|`.
+  assert.equal(table.rows[1][1][0].style, 'code');
+  assert.equal(table.rows[1][1][0].inlineMath, undefined);
+  assert.equal(table.rows[1][1][0].text, 'echo a | cat');
   assert.equal(table.rows[1][2][0].inlineMath, true);
   assert.equal(table.rows[1][2][0].text, '\\|Ax - b\\|_2');
 });
@@ -165,6 +160,7 @@ test('prepareMathMarkup and splitReply support compact multiline $$\\begin{align
   const preBlankEquations = Array.from({ length: 16 }, (_, idx) => `x_{${idx}} &= \\alpha_{${idx}} + \\beta_{${idx}} + \\gamma_{${idx}} \\\\`).join('\n');
   const mathWithBlankLine = [
     '$$\\begin{aligned}',
+    '~~~ x_0 &= 1 \\\\',
     preBlankEquations, // pushes chunk length > 1150 chars right before the internal blank line
     '',
     'y_1 &= c + d',
@@ -179,18 +175,114 @@ test('prepareMathMarkup and splitReply support compact multiline $$\\begin{align
   assert.ok(chunks[0].startsWith('Intro paragraph.'));
   assert.ok(chunks[0].includes('$$\\begin{aligned}'));
   assert.ok(chunks[0].includes('\\end{aligned}$$'));
+  // Link reference definitions after tilde-spaced display math (or after an unmatched `$$`) must still keep long replies unsplit.
+  const withRefDef = `${full}\n\nSee [matrix-note] for proof.\n\n[matrix-note]: https://example.com/matrix`;
+  assert.equal(splitReply(withRefDef).length, 1);
+  const unmatchedDollarBeforeRef = `[link][ref] ${'a'.repeat(2100)}\n\n$$\n\n[ref]: https://example.com`;
+  assert.equal(splitReply(unmatchedDollarBeforeRef).length, 1);
   // Multiple inline `$$a$$ and $$b$$` on a single line remain inline math, not a single display fence.
   const dualInline = prepareMathMarkup('Values $$a_1$$ and $$b_2$$ hold.');
   assert.equal(dualInline.includes('```math'), false);
   const dualBlocks = parseMarkdown('Values $$a_1$$ and $$b_2$$ hold.');
   const mathSpans = dualBlocks[0].spans.filter((s) => s.inlineMath === true);
   assert.deepEqual(mathSpans.map((s) => s.text), ['a_1', 'b_2']);
+
+  // Trailing `$$` closers on formula lines (`$$\nx + y$$` and `$$x +\ny $$`) stay display math blocks.
+  for (const compactForm of ['$$\nx + y$$', '$$x +\ny $$']) {
+    const formBlocks = parseMarkdown(compactForm);
+    assert.equal(formBlocks.length, 1);
+    assert.equal(formBlocks[0].kind, 'code');
+    assert.equal(formBlocks[0].language, 'math');
+  }
+
+  // TeX spacing lines starting with `~~~` (both spaced `~~~ x + y` and unspaced `~~~x + y`) inside closed
+  // `$$` blocks must stay math even when followed by closed bare `~~~` / `~~~python` blocks OR an unclosed
+  // streaming ```sh / `~~~ sh` fence.
+  for (const texLine of ['~~~ x + y', '~~~x + y']) {
+    for (const laterFence of ['~~~', '~~~python', '~~~ python']) {
+      const tildeSpacingDoc = [
+        '$$',
+        texLine,
+        '$$',
+        '',
+        laterFence,
+        'plain code',
+        '~~~',
+        '',
+        'After',
+      ].join('\n');
+      const tildeBlocks = parseMarkdown(tildeSpacingDoc);
+      assert.equal(tildeBlocks.length, 3);
+      assert.equal(tildeBlocks[0].kind, 'code');
+      assert.equal(tildeBlocks[0].language, 'math');
+      assert.equal(tildeBlocks[0].code, texLine);
+      assert.equal(tildeBlocks[1].kind, 'code');
+      assert.equal(tildeBlocks[1].code, 'plain code');
+      assert.equal(tildeBlocks[2].kind, 'paragraph');
+      assert.equal(tildeBlocks[2].spans[0]?.text, 'After');
+    }
+  }
+
+  for (const texBody of ['~~~ x + y', '~~~x + y', '~~~x+y', '~~~\\alpha', '~~~x', '\n~~~x + y', '~~~x\ny']) {
+    const closeDelim = texBody.endsWith('\ny') ? '$$' : '\n$$';
+    for (const streamingFence of ['~~~', '```sh', '~~~sh', '~~~ sh']) {
+      for (const isStreaming of [true, false]) {
+        const unfinishedAfterTildeMath = parseMarkdown(
+          `$$\n${texBody}${closeDelim}\n\n${streamingFence}\necho hello`,
+          { streaming: isStreaming },
+        );
+        assert.equal(unfinishedAfterTildeMath.length, 2);
+        assert.equal(unfinishedAfterTildeMath[0].kind, 'code');
+        assert.equal(unfinishedAfterTildeMath[0].language, 'math');
+        assert.equal(unfinishedAfterTildeMath[0].code, texBody);
+        assert.equal(unfinishedAfterTildeMath[1].kind, 'code');
+        assert.equal(unfinishedAfterTildeMath[1].code, 'echo hello');
+      }
+    }
+  }
+
+  // Long replies with an unfinished bare `~~~` fence at the tail must also keep earlier tilde-spaced math chunks stable.
+  const streamingTailBareFence = `${full}\n\n~~~\necho hello`;
+  const streamingChunks = splitReply(streamingTailBareFence);
+  assert.ok(streamingChunks.length >= 2);
+  assert.ok(streamingChunks[0].includes('$$\\begin{aligned}'));
+  assert.ok(streamingChunks[0].includes('\\end{aligned}$$'));
+
+  // Backtick fenced code blocks (` ``` `, ` ```sh `, ` ``` sh `) are never valid TeX and must stop an unmatched `$$`
+  // rather than swallowing `echo $$` or standalone `$$`; top-level tilde fences also protect `echo $$` and `$$`.
+  for (const openFence of ['```', '```sh', '``` sh']) {
+    for (const innerLine of ['echo $$', '$$']) {
+      const unmatchedBeforeShellDoc = [
+        '$$',
+        '',
+        openFence,
+        innerLine,
+        '```',
+        '',
+        'After',
+      ].join('\n');
+      for (const isStreaming of [false, true]) {
+        const unmatchedBlocks = parseMarkdown(unmatchedBeforeShellDoc, { streaming: isStreaming });
+        assert.equal(unmatchedBlocks.length, 3);
+        assert.equal(unmatchedBlocks[0].kind, 'paragraph');
+        assert.equal(unmatchedBlocks[0].spans[0]?.text, '$$');
+        assert.equal(unmatchedBlocks[1].kind, 'code');
+        assert.equal(unmatchedBlocks[1].code, innerLine);
+        assert.equal(unmatchedBlocks[2].kind, 'paragraph');
+        assert.equal(unmatchedBlocks[2].spans[0]?.text, 'After');
+      }
+    }
+  }
+  const topLevelTildeBlocks = parseMarkdown('~~~sh\necho $$\n$$\n~~~\n\nAfter');
+  assert.equal(topLevelTildeBlocks.length, 2);
+  assert.equal(topLevelTildeBlocks[0].kind, 'code');
+  assert.equal(topLevelTildeBlocks[0].language, 'sh');
+  assert.equal(topLevelTildeBlocks[0].code, 'echo $$\n$$');
+  assert.equal(topLevelTildeBlocks[1].kind, 'paragraph');
+  assert.equal(topLevelTildeBlocks[1].spans[0]?.text, 'After');
 });
 
 test('InlineMathCache state machine protects retained on-screen formulas and evicts unretained LRU entries', () => {
-  assert.equal(argbHexToCssColor('#1F1F1F'), '#1F1F1F');
-  assert.equal(argbHexToCssColor('#80000000'), 'rgba(0,0,0,0.502)');
-
   const disposed = [];
   const cache = new InlineMathCache(16, (img) => disposed.push(img));
 

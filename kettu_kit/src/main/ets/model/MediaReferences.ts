@@ -1104,11 +1104,15 @@ function matchMultilineDollarMathBlock(
     bodyLines.push(firstTrailing);
   }
   for (let j = startIndex + 1; j < lines.length; j++) {
-    if (openingMathFence(lines[j]) !== null) {
-      return null;
-    }
     const cq = skipQuotePrefix(lines[j]);
     if (cq.depth !== quoteDepth) {
+      return null;
+    }
+    const innerFence = openingMathFence(lines[j]);
+    // Backtick code fences (e.g. ```sh) are never valid TeX and stop an unmatched `$$` from
+    // swallowing subsequent backtick code blocks, whereas `~` runs (`~~~ x + y`, `~~~x`) are
+    // valid TeX non-breaking spaces and remain TeX content once `$$` has opened at top level.
+    if (innerFence !== null && innerFence.marker === '`') {
       return null;
     }
     const seg = stripQuoteDepth(lines[j], quoteDepth);
@@ -1198,48 +1202,53 @@ export function prepareMathMarkup(markdown: string, streaming: boolean = false):
     // 1. Multiline `$$ ... $$` display math (supports both standalone `$$` fence lines and `$$\begin{...}` / `\end{...}$$`).
     const dollarBlock = matchMultilineDollarMathBlock(lines, i, trimmedRest, q.depth);
     if (dollarBlock !== null) {
-      const body = dollarBlock.bodyLines.join('\n').trim();
+      const joinedBody = dollarBlock.bodyLines.join('\n');
+      const body = joinedBody.trim();
       if (body.length === 0) {
         for (let k = i; k <= dollarBlock.endIndex; k++) out.push(lines[k]);
       } else {
-        out.push(`${listIndentPrefix}\`\`\`math`);
+        const delim = svgFenceDelimiter(joinedBody);
+        out.push(`${listIndentPrefix}${delim}math`);
         for (let k = 0; k < dollarBlock.bodyLines.length; k++) {
           const item = dollarBlock.bodyLines[k];
           out.push(listIndentPrefix.length > 0 ? `${listIndentPrefix}${item}` : item);
         }
-        out.push(`${listIndentPrefix}\`\`\``);
+        out.push(`${listIndentPrefix}${delim}`);
       }
       i = dollarBlock.endIndex + 1;
       blankBefore = false;
       continue;
     }
 
-    // 2. 独占一行的单行块级 `$$ ... $$`
+    // 2. Standalone single-line `$$ ... $$` display math.
     if (trimmedRest.startsWith('$$') && trimmedRest.endsWith('$$') && trimmedRest.length > 4 &&
       !isEscapedAt(trimmedRest, trimmedRest.length - 2)) {
       const inner = trimmedRest.slice(2, trimmedRest.length - 2);
       if (findClosingDoubleDollar(inner, 0) < 0 && inner.trim().length > 0 && !streaming) {
-        out.push(`${listIndentPrefix}\`\`\`math`);
-        out.push(`${listIndentPrefix}${inner.trim()}`);
-        out.push(`${listIndentPrefix}\`\`\``);
+        const trimmedInner = inner.trim();
+        const delim = svgFenceDelimiter(trimmedInner);
+        out.push(`${listIndentPrefix}${delim}math`);
+        out.push(`${listIndentPrefix}${trimmedInner}`);
+        out.push(`${listIndentPrefix}${delim}`);
         i++;
         blankBefore = false;
         continue;
       }
     }
 
-    // 3. 块级 `\[ ... \]`（单行或多行，对齐桌面端 `fenceBracketMath`）
+    // 3. Block `\[ ... \]` display math (single-line or multiline, matching desktop `fenceBracketMath`).
     if (rest.startsWith('\\[')) {
       const matched = matchBracketMathBlock(lines, i, q.end + 2, q.depth);
       if (matched !== null) {
         const isSingleLine = matched.endIndex === i;
         const hasBody = matched.bodyLines.some((item: string): boolean => item.trim().length > 0);
         if (hasBody && !(streaming && isSingleLine && i === lines.length - 1)) {
-          out.push(`${listIndentPrefix}\`\`\`math`);
+          const delim = svgFenceDelimiter(matched.bodyLines.join('\n'));
+          out.push(`${listIndentPrefix}${delim}math`);
           for (let k = 0; k < matched.bodyLines.length; k++) {
             out.push(listIndentPrefix.length > 0 ? `${listIndentPrefix}${matched.bodyLines[k]}` : matched.bodyLines[k]);
           }
-          out.push(`${listIndentPrefix}\`\`\``);
+          out.push(`${listIndentPrefix}${delim}`);
           i = matched.endIndex + 1;
           blankBefore = false;
           continue;

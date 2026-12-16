@@ -39,6 +39,7 @@ export struct RichBlockWebView {
   @State private containerWidth: number = 320;
   @State private viewportWidth: number = 800;
   @State private viewportHeight: number = 800;
+  @State private hasInternalOverflow: boolean = false;
   @State private ready: boolean = false;
   @State private pageLoaded: boolean = false;
   @State private failedMessage: string = '';
@@ -102,7 +103,8 @@ export struct RichBlockWebView {
       }
       const metrics = computeBlockSnapshotMetrics(contentW, contentH, 2.0, this.kind === 'math');
       this.renderedWidth = metrics.clampedWidth;
-      this.renderedHeight = Math.min(metrics.clampedHeight + (this.kind === 'math' ? 6 : 12), 920);
+      this.renderedHeight = metrics.clampedHeight + (this.kind === 'math' ? 6 : 12);
+      this.hasInternalOverflow = contentH > this.renderedHeight || contentW > this.renderedWidth;
       this.ready = true;
     } catch (err) {
       if (gen !== this.renderGen) return;
@@ -172,20 +174,27 @@ export struct RichBlockWebView {
         .layoutWeight(1)
         .width('100%');
       } else {
-        RichBlockWebView({
-          kind: this.kind,
-          source: this.source,
-          isDark: this.isDark,
-          fontSize: this.fontSize + 2,
-          equationNumber: this.equationNumber,
-          streaming: false,
-          zh: this.zh,
-          interactive: true,
-          palette: this.palette,
-        })
-          .layoutWeight(1)
+        Scroll() {
+          Column() {
+            RichBlockWebView({
+              kind: this.kind,
+              source: this.source,
+              isDark: this.isDark,
+              fontSize: this.fontSize + 2,
+              equationNumber: this.equationNumber,
+              streaming: false,
+              zh: this.zh,
+              interactive: true,
+              palette: this.palette,
+            });
+          }
           .width('100%')
           .padding(12);
+        }
+        .scrollable(ScrollDirection.Vertical)
+        .align(Alignment.TopStart)
+        .layoutWeight(1)
+        .width('100%');
       }
     }
     .width('100%')
@@ -301,7 +310,7 @@ export struct RichBlockWebView {
                   .height(this.ready ? Math.max(this.renderedHeight, 26) : 44)
                   .backgroundColor(this.kind === 'svg' && this.isDark && this.useLightPaper ? '#ECECEF' : Color.Transparent)
                   .opacity(this.ready ? 1 : 0.01)
-                  .hitTestBehavior(this.interactive ? HitTestMode.Default : HitTestMode.None)
+                  .hitTestBehavior(this.interactive || this.hasInternalOverflow ? HitTestMode.Default : HitTestMode.None)
                   .javaScriptAccess(true)
                   .fileAccess(true)
                   .domStorageAccess(false)
@@ -310,6 +319,10 @@ export struct RichBlockWebView {
                   .multiWindowAccess(false)
                   .blockNetwork(true)
                   .zoomAccess(this.interactive && this.kind !== 'math')
+                  .nestedScroll({
+                    scrollForward: NestedScrollMode.SELF_FIRST,
+                    scrollBackward: NestedScrollMode.SELF_FIRST,
+                  })
                   .onPageEnd((): void => {
                     this.bridge.attach(this.controller);
                     this.pageLoaded = true;
