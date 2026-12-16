@@ -13,6 +13,13 @@ Thank you for helping bring Kettu to **HarmonyOS NEXT**! This repository is **co
 5. **Maintainer review**: every pull request requires review and approval from `@Amigoer` plus green checks before squash merge into `dev`.
 6. Follow the [KettuAI Code of Conduct](https://github.com/KettuAI/.github/blob/main/CODE_OF_CONDUCT.md) and report security vulnerabilities privately via [SECURITY.md](./SECURITY.md).
 
+### Review requirements (mandatory for community PRs)
+
+All community and third-party pull requests must be reviewed and approved by `@Amigoer` before merging into `dev` or `main`. To make end-to-end review fast and actionable, every pull request must include:
+
+1. **UI changes — Before & After comparison required**: attach clear **Before and After screenshots** (or a short screen recording), covering both light and dark themes where applicable. Pull requests that change UI without Before/After visual comparison cannot be reviewed.
+2. **Logic or behavior changes — explain how it works**: clearly describe the root cause or goal, **how the change is implemented**, key edge cases, and **how you verified the end-to-end result**.
+
 ## Reference Implementations
 
 When porting a screen, interaction, or host RPC method, keep behavior consistent with the other native Kettu clients:
