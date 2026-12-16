@@ -1054,9 +1054,66 @@ function findUnescapedBracketClose(segment: string): number {
   return -1;
 }
 
+/**
+ * Returns the line indices where `prepareInlineSvgMarkup` wraps a closed top-level raw `<svg>...</svg>`
+ * block into a ```` ```svg ```` code fence (honoring `prepareInlineSvgMarkup`'s exact outer fence state).
+ */
+export function findWrappedInlineSvgStartLines(lines: string[]): Set<number> {
+  const starts = new Set<number>();
+  let fence: MathFenceMarker | null = null;
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (fence !== null) {
+      if (skipQuotePrefix(line).depth < fence.quoteDepth) {
+        fence = null;
+      } else {
+        if (closesMathFence(line, fence)) fence = null;
+        i++;
+        continue;
+      }
+    }
+    const openFence = openingMathFence(line);
+    if (openFence !== null) {
+      fence = openFence;
+      i++;
+      continue;
+    }
+    if (!startsInlineSvgLine(line)) {
+      i++;
+      continue;
+    }
+    let lead = 0;
+    while (lead < line.length && line[lead] === ' ') lead++;
+    let depth = 0;
+    let inOpenTag = false;
+    let quoteChar = '';
+    let closeLine = -1;
+    for (let j = i; j < lines.length; j++) {
+      const step = scanInlineSvgLine(lines[j], j === i ? lead : 0, depth, inOpenTag, quoteChar);
+      depth = step.depth;
+      inOpenTag = step.inOpenTag;
+      quoteChar = step.quoteChar;
+      if (step.closeEnd >= 0) {
+        closeLine = j;
+        break;
+      }
+    }
+    if (closeLine >= 0) {
+      starts.add(i);
+      i = closeLine + 1;
+      continue;
+    }
+    i++;
+  }
+  return starts;
+}
+
 function exitsListContainerOnLine(
   fullLine: string,
   stripped: string,
+  quoteDepth: number,
+  lineQuoteDepth: number,
   listContentIndent: number,
   prevBlank: boolean,
   innerFence: MathFenceMarker | null,
@@ -1065,7 +1122,8 @@ function exitsListContainerOnLine(
   const indent = mathIndentWidth(stripped);
   if (indent >= listContentIndent) return false;
   if (prevBlank) return true;
-  if (innerFence !== null) return true;
+  if (lineQuoteDepth !== quoteDepth) return false;
+  if (innerFence !== null && innerFence.quoteDepth === quoteDepth) return true;
   if (isMathListItemLine(fullLine, listContentIndent)) return true;
   if (isThematicBreakAtListScope(stripped, listContentIndent)) return true;
   return /^#{1,6}(?:[ \t]|$)/.test(stripped.trimStart());
@@ -1083,13 +1141,15 @@ function matchBracketMathBlock(
   for (let j = startIndex; j < lines.length; j++) {
     if (j > startIndex) {
       const cq = skipQuotePrefix(lines[j]);
-      if (cq.depth !== quoteDepth) {
+      // Allow `cq.depth > quoteDepth` so wrapped comparison operators like `\[\nx\n> 0\n\]` stay TeX,
+      // while `cq.depth < quoteDepth` exits an enclosing blockquote container.
+      if (cq.depth < quoteDepth) {
         return null;
       }
       const rawSeg = stripQuoteDepth(lines[j], quoteDepth);
       const segBlank = rawSeg.trim().length === 0;
       const innerFence = segBlank ? null : openingMathFence(lines[j], listContentIndent > 0);
-      if (!segBlank && exitsListContainerOnLine(lines[j], rawSeg, listContentIndent, prevBlank, innerFence)) {
+      if (!segBlank && exitsListContainerOnLine(lines[j], rawSeg, quoteDepth, cq.depth, listContentIndent, prevBlank, innerFence)) {
         return null;
       }
       if (innerFence !== null && innerFence.marker === '`') {
@@ -1249,7 +1309,7 @@ function matchMultilineDollarMathBlock(
     const seg = stripQuoteDepth(lines[j], quoteDepth);
     const segBlank = seg.trim().length === 0;
     const innerFence = segBlank ? null : openingMathFence(lines[j], listContentIndent > 0);
-    if (!segBlank && exitsListContainerOnLine(lines[j], seg, listContentIndent, prevBlank, innerFence)) {
+    if (!segBlank && exitsListContainerOnLine(lines[j], seg, quoteDepth, cq.depth, listContentIndent, prevBlank, innerFence)) {
       return null;
     }
     // Backtick code fences (e.g. ```sh) are never valid TeX and stop an unmatched `$$` from
@@ -1287,6 +1347,7 @@ export function matchDisplayMathSpanAt(
   startIndex: number,
   quoteDepth: number,
   listContentIndent: number = 0,
+  wrappedSvgStarts: Set<number> | null = null,
 ): DisplayMathSpanMatch | null {
   const q = skipQuotePrefix(lines[startIndex]);
   const rest = lines[startIndex].slice(q.end);
@@ -1295,18 +1356,24 @@ export function matchDisplayMathSpanAt(
   if (trimmedRest.startsWith('$$') && findClosingDoubleDollar(trimmedRest, 2) < 0) {
     const closed = matchMultilineDollarMathBlock(lines, startIndex, trimmedRest, quoteDepth, listContentIndent);
     if (closed !== null) {
+      if (quoteDepth === 0 && wrappedSvgStarts !== null) {
+        for (let j = startIndex + 1; j <= closed.endIndex; j++) {
+          if (wrappedSvgStarts.has(j)) return null;
+        }
+      }
       return closed.bodyLines.join('\n').trim().length > 0
         ? { kind: 'confirmed', endIndex: closed.endIndex }
         : null;
     }
     let prevBlank = false;
     for (let j = startIndex + 1; j < lines.length; j++) {
+      if (quoteDepth === 0 && wrappedSvgStarts !== null && wrappedSvgStarts.has(j)) return null;
       const cq = skipQuotePrefix(lines[j]);
       if (cq.depth !== quoteDepth) return null;
       const seg = stripQuoteDepth(lines[j], quoteDepth);
       const segBlank = seg.trim().length === 0;
       const innerFence = segBlank ? null : openingMathFence(lines[j], listContentIndent > 0);
-      if (!segBlank && exitsListContainerOnLine(lines[j], seg, listContentIndent, prevBlank, innerFence)) {
+      if (!segBlank && exitsListContainerOnLine(lines[j], seg, quoteDepth, cq.depth, listContentIndent, prevBlank, innerFence)) {
         return null;
       }
       if (innerFence !== null && innerFence.marker === '`') return null;
@@ -1319,17 +1386,23 @@ export function matchDisplayMathSpanAt(
   if (rest.startsWith('\\[') && findUnescapedBracketClose(rest.slice(2)) < 0) {
     const closed = matchBracketMathBlock(lines, startIndex, q.end + 2, quoteDepth, listContentIndent);
     if (closed !== null) {
+      if (quoteDepth === 0 && wrappedSvgStarts !== null) {
+        for (let j = startIndex + 1; j <= closed.endIndex; j++) {
+          if (wrappedSvgStarts.has(j)) return null;
+        }
+      }
       const hasBody = closed.bodyLines.some((item: string): boolean => item.trim().length > 0);
       return hasBody ? { kind: 'confirmed', endIndex: closed.endIndex } : null;
     }
     let prevBlank = false;
     for (let j = startIndex + 1; j < lines.length; j++) {
+      if (quoteDepth === 0 && wrappedSvgStarts !== null && wrappedSvgStarts.has(j)) return null;
       const cq = skipQuotePrefix(lines[j]);
-      if (cq.depth !== quoteDepth) return null;
+      if (cq.depth < quoteDepth) return null;
       const seg = stripQuoteDepth(lines[j], quoteDepth);
       const segBlank = seg.trim().length === 0;
       const innerFence = segBlank ? null : openingMathFence(lines[j], listContentIndent > 0);
-      if (!segBlank && exitsListContainerOnLine(lines[j], seg, listContentIndent, prevBlank, innerFence)) {
+      if (!segBlank && exitsListContainerOnLine(lines[j], seg, quoteDepth, cq.depth, listContentIndent, prevBlank, innerFence)) {
         return null;
       }
       if (innerFence !== null && innerFence.marker === '`') return null;

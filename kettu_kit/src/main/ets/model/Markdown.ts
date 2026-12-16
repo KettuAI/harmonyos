@@ -7,6 +7,7 @@ import {
 } from './MarkdownLinks';
 import {
   closesMathFence,
+  findWrappedInlineSvgStartLines,
   INLINE_MATH_SENTINEL,
   isThematicBreakAtListScope,
   matchDisplayMathSpanAt,
@@ -1288,89 +1289,12 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
 
 // MARK: - Long-reply chunk splitting (aligned with iOS MarkdownBlock.parts / cuts)
 
-function hasLinkReferenceDefinition(lines: string[]): boolean {
-  let fence: MathFenceMarker | null = null;
-  let confirmedMathEnd = -1;
-  let unclosedEofMath = false;
-  const listIndentStack: number[] = [];
-  let listContentIndent = 0;
-  let inIndentedCode = false;
-  let blankBefore = true;
-  let prevQuoteDepth = 0;
-
-  for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
-    const line = lines[lineIdx];
-    const q = skipQuotePrefix(line);
-    if (fence !== null) {
-      if (q.depth < fence.quoteDepth) {
-        fence = null;
-      } else {
-        if (closesMathFence(line, fence)) fence = null;
-        continue;
-      }
-    }
-    if (q.depth !== prevQuoteDepth) {
-      listIndentStack.length = 0;
-      listContentIndent = 0;
-      inIndentedCode = false;
-      blankBefore = true;
-      prevQuoteDepth = q.depth;
-    }
-
-    const stripped = stripQuoteDepth(line, q.depth);
-    const blank = stripped.trim().length === 0;
-    let isCurrentListItem = false;
-    if (!blank) {
-      const listState = updateListIndentStack(listIndentStack, line, stripped, blankBefore);
-      listContentIndent = listState.listContentIndent;
-      isCurrentListItem = listState.isCurrentListItem;
-    }
-    if (!blank) {
-      const indentThreshold = listContentIndent > 0 ? listContentIndent + 4 : 4;
-      if (!isCurrentListItem && mathIndentWidth(stripped) >= indentThreshold && (blankBefore || inIndentedCode)) {
-        inIndentedCode = true;
-      } else {
-        inIndentedCode = false;
-      }
-    }
-
-    const inMath = lineIdx <= confirmedMathEnd || unclosedEofMath;
-    if (!inIndentedCode) {
-      const openFence = openingMathFence(line, listContentIndent > 0);
-      if (openFence !== null && (openFence.marker === '`' || !inMath)) {
-        fence = openFence;
-        confirmedMathEnd = -1;
-        unclosedEofMath = false;
-        blankBefore = false;
-        continue;
-      }
-    }
-
-    blankBefore = blank;
-    if (!blank && inIndentedCode) {
-      continue;
-    }
-
-    if (!inMath) {
-      const activeListIndent = listContentIndent > 0 && !isCurrentListItem ? listContentIndent : 0;
-      const mathSpan = matchDisplayMathSpanAt(lines, lineIdx, q.depth, activeListIndent);
-      if (mathSpan !== null) {
-        if (mathSpan.kind === 'confirmed') {
-          confirmedMathEnd = mathSpan.endIndex;
-        } else {
-          unclosedEofMath = true;
-        }
-        continue;
-      }
-    }
-
-    // Check reference definitions outside fenced/indented code and confirmed math blocks
-    // (including after an unconfirmed `unclosed_eof` math opener so reference links stay whole).
-    if (lineIdx > confirmedMathEnd && LINK_DEF_RE.test(line)) {
-      return true;
-    }
-  }
-  return false;
+function hasLinkReferenceDefinition(text: string): boolean {
+  if (!text.includes(']:')) return false;
+  const withSvg = prepareInlineSvgMarkup(text, false);
+  const withMath = prepareMathMarkup(withSvg, false);
+  const normalized = prepareSpacedMarkdownLinks(withMath);
+  return extractLinkDefinitions(normalized.split('\n')).refs.size > 0;
 }
 
 function nextNonBlankLineStart(text: string, from: number): number {
@@ -1394,8 +1318,11 @@ function nextNonBlankLineStart(text: string, from: number): number {
 export function splitReply(text: string): string[] {
   if (text.length < 2048) return [text];
   if (text.includes('\r')) return [text];
+  if (hasLinkReferenceDefinition(text)) return [text];
   const lines = text.split('\n');
-  if (hasLinkReferenceDefinition(lines)) return [text];
+  const wrappedSvgStarts = text.includes('<') && text.toLowerCase().includes('<svg')
+    ? findWrappedInlineSvgStartLines(lines)
+    : null;
 
   const parts: string[] = [];
   let start = 0;
@@ -1428,60 +1355,64 @@ export function splitReply(text: string): string[] {
     }
 
     if (!insideFence) {
-      if (q.depth !== prevQuoteDepth) {
-        listIndentStack.length = 0;
-        listContentIndent = 0;
-        inIndentedCode = false;
-        blankBefore = true;
-        prevQuoteDepth = q.depth;
-      }
-
-      const stripped = stripQuoteDepth(line, q.depth);
-      const strippedBlank = stripped.trim().length === 0;
-      let isCurrentListItem = false;
-      if (!strippedBlank) {
-        const listState = updateListIndentStack(listIndentStack, line, stripped, blankBefore);
-        listContentIndent = listState.listContentIndent;
-        isCurrentListItem = listState.isCurrentListItem;
-      }
-      if (!strippedBlank) {
-        const indentThreshold = listContentIndent > 0 ? listContentIndent + 4 : 4;
-        if (!isCurrentListItem && mathIndentWidth(stripped) >= indentThreshold && (blankBefore || inIndentedCode)) {
-          inIndentedCode = true;
-        } else {
-          inIndentedCode = false;
-        }
-      }
-
       const inMath = lineIdx <= confirmedMathEnd || unclosedEofMath;
-      if (!inIndentedCode && svgDepth === 0) {
-        const openFence = openingMathFence(line, listContentIndent > 0);
-        if (openFence !== null && (openFence.marker === '`' || !inMath)) {
-          fence = openFence;
-          insideFence = true;
-          confirmedMathEnd = -1;
-          unclosedEofMath = false;
-          blankBefore = false;
+      if (inMath) {
+        blankBefore = false;
+      } else {
+        if (q.depth !== prevQuoteDepth) {
+          listIndentStack.length = 0;
+          listContentIndent = 0;
+          inIndentedCode = false;
+          blankBefore = true;
+          prevQuoteDepth = q.depth;
         }
-      }
 
-      if (!insideFence) {
-        blankBefore = strippedBlank;
-        if ((strippedBlank || !inIndentedCode) && !inMath) {
-          if (svgDepth === 0 && !strippedBlank) {
-            const activeListIndent = listContentIndent > 0 && !isCurrentListItem ? listContentIndent : 0;
-            const mathSpan = matchDisplayMathSpanAt(lines, lineIdx, q.depth, activeListIndent);
-            if (mathSpan !== null) {
-              if (mathSpan.kind === 'confirmed') {
-                confirmedMathEnd = mathSpan.endIndex;
+        const stripped = stripQuoteDepth(line, q.depth);
+        const strippedBlank = stripped.trim().length === 0;
+        let isCurrentListItem = false;
+        if (!strippedBlank) {
+          const listState = updateListIndentStack(listIndentStack, line, stripped, blankBefore);
+          listContentIndent = listState.listContentIndent;
+          isCurrentListItem = listState.isCurrentListItem;
+        }
+        if (!strippedBlank) {
+          const indentThreshold = listContentIndent > 0 ? listContentIndent + 4 : 4;
+          if (!isCurrentListItem && mathIndentWidth(stripped) >= indentThreshold && (blankBefore || inIndentedCode)) {
+            inIndentedCode = true;
+          } else {
+            inIndentedCode = false;
+          }
+        }
+
+        if (!inIndentedCode && svgDepth === 0) {
+          const openFence = openingMathFence(line, listContentIndent > 0);
+          if (openFence !== null) {
+            fence = openFence;
+            insideFence = true;
+            confirmedMathEnd = -1;
+            unclosedEofMath = false;
+            blankBefore = false;
+          }
+        }
+
+        if (!insideFence) {
+          blankBefore = strippedBlank;
+          if (strippedBlank || !inIndentedCode) {
+            if (svgDepth === 0 && !strippedBlank) {
+              const activeListIndent = listContentIndent > 0 && !isCurrentListItem ? listContentIndent : 0;
+              const mathSpan = matchDisplayMathSpanAt(lines, lineIdx, q.depth, activeListIndent, wrappedSvgStarts);
+              if (mathSpan !== null) {
+                if (mathSpan.kind === 'confirmed') {
+                  confirmedMathEnd = mathSpan.endIndex;
+                } else {
+                  unclosedEofMath = true;
+                }
               } else {
-                unclosedEofMath = true;
+                svgDepth = updateInlineSvgDepth(line, svgDepth);
               }
-            } else {
+            } else if (svgDepth > 0) {
               svgDepth = updateInlineSvgDepth(line, svgDepth);
             }
-          } else if (svgDepth > 0) {
-            svgDepth = updateInlineSvgDepth(line, svgDepth);
           }
         }
       }

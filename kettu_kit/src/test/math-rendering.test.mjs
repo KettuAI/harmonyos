@@ -356,6 +356,48 @@ test('prepareMathMarkup and splitReply support compact multiline $$\\begin{align
     assert.equal(ruleBlocks[ruleBlocks.length - 1]?.kind, 'rule');
   }
 
+  // Bracket display formulas preserve wrapped comparison lines (`\[\nx\n> 0\n\]`) rather than aborting as blockquotes.
+  const bracketComparisonBlocks = parseMarkdown('\\[\nx\n> 0\n\\]');
+  assert.equal(bracketComparisonBlocks.length, 1);
+  assert.equal(bracketComparisonBlocks[0].kind, 'code');
+  assert.equal(bracketComparisonBlocks[0].language, 'math');
+  assert.equal(bracketComparisonBlocks[0].code, 'x\n> 0');
+
+  // Raw `<svg>` containing a standalone `$$` line must not swallow a following link reference definition before a formula.
+  const svgWithDollarBeforeRef = [
+    `See [diagram-ref] for details. ${'Explanation text. '.repeat(120)}`,
+    '',
+    '<svg width="40" height="20">',
+    '<text x="0" y="15">',
+    '$$',
+    '</text>',
+    '</svg>',
+    '',
+    '[diagram-ref]: https://example.com/diagram',
+    '',
+    '$$',
+    'x + y',
+    '$$',
+  ].join('\n');
+  assert.ok(svgWithDollarBeforeRef.length >= 2048);
+  assert.equal(splitReply(svgWithDollarBeforeRef).length, 1);
+  const svgRefRows = new ConversationRows().build([
+    { id: 'svg-ref', kind: 'assistant', text: svgWithDollarBeforeRef },
+  ]);
+  const firstParaSpans = svgRefRows[0].markdown?.[0]?.spans ?? [];
+  assert.equal(firstParaSpans.some((s) => s.style === 'link' && s.url === 'https://example.com/diagram'), true);
+
+  // `<svg></svg>` inside a tilde run within a display formula is skipped by `prepareInlineSvgMarkup`, so
+  // `splitReply` must honor the same fence state and keep the display formula intact across blank lines.
+  for (const [openDelim, closeDelim] of [['$$', '$$'], ['\\[', '\\]']]) {
+    const formulaWithTildeSvg = `${openDelim}\n${'x'.repeat(2100)}\n\ny\n~~~\n<svg></svg>\n~~~\n${closeDelim}`;
+    assert.equal(splitReply(formulaWithTildeSvg).length, 1);
+    const wholeMath = parseMarkdown(formulaWithTildeSvg);
+    assert.equal(wholeMath.length, 1);
+    assert.equal(wholeMath[0].kind, 'code');
+    assert.equal(wholeMath[0].language, 'math');
+  }
+
   // Backtick fenced code blocks (` ``` `, ` ```sh `, ` ``` sh `) are never valid TeX and must stop an unmatched `$$`
   // rather than swallowing `echo $$` or standalone `$$`; top-level tilde fences also protect `echo $$` and `$$`.
   for (const openFence of ['```', '```sh', '``` sh']) {
