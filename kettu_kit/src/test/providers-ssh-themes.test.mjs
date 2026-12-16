@@ -81,7 +81,6 @@ import {
 import {
   addCustomThemeJson,
   fetchHostThemes,
-  fetchThemeCatalog,
   parseThemeInstallResponse,
 } from '../../../entry/src/main/ets/state/ThemesProtocol.ts';
 import {
@@ -355,9 +354,6 @@ test('Dynamic Themes CSS color parser (#hex, rgb, hsl, oklch, oklab), fallback i
         ],
       };
     }
-    if (method === 'themes.catalog') {
-      return { themes: [{ id: 'tokyo', name: 'Tokyo Night', light: { 'bg-app': '#D5D6DB' }, dark: { 'bg-app': '#1A1B26' } }] };
-    }
     if (method === 'themes.add') {
       return { ok: true, theme: { id: 'custom-1', name: 'Custom', light: { 'bg-app': '#FFFFFF' }, dark: { 'bg-app': '#111111' } } };
     }
@@ -367,8 +363,6 @@ test('Dynamic Themes CSS color parser (#hex, rgb, hsl, oklch, oklab), fallback i
   const hostThemes = await fetchHostThemes(rpc);
   assert.equal(hostThemes.themes.length, 2);
   assert.equal(hostThemes.themes[1].theme.dark['bg-app'], '#2E3440');
-  const catalog = await fetchThemeCatalog(rpc, true);
-  assert.equal(catalog.themes[0].id, 'tokyo');
   const added = await addCustomThemeJson(rpc, 'custom.json', '{}');
   assert.equal(added.ok, true);
 });

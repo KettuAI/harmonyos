@@ -3,15 +3,17 @@
 // Kettu brand orange (`fox`) and agent brand marks stay protected and unchanged by themes.
 
 import type {
-  CatalogTheme,
   InstalledTheme,
   MarketThemeSummary,
   ResolvedThemeRadii,
   ThemeColorRGBA,
+  ThemeOptionValues,
 } from '@kettu/kit';
 import {
+  applyThemeOptions,
   BUILTIN_THEME_RADII,
   KETTU_THEME_BUILTIN_ID,
+  KETTU_THEME_FALLBACKS,
   manifestOfInstalledTheme,
   marketThemePinnedMode,
   marketThemePreviewColors,
@@ -130,6 +132,9 @@ export interface ThemePalette {
   messageUserBg: string;
   messageUserFg: string;
   messageUserBorder: string;
+  messageAgentBg: string;
+  messageAgentFg: string;
+  messageAgentBorder: string;
   composerBg: string;
   composerTrayBg: string;
   composerBorder: string;
@@ -139,6 +144,87 @@ export interface ThemePalette {
   codeBlockHeaderBg: string;
   codeBlockHeaderFg: string;
   codeBlockBorder: string;
+  link: string;
+  linkHover: string;
+  linkUnderlineColor: string;
+  linkUnderlineHoverColor: string;
+  linkIconBg: string;
+  sidebarItemFg: string;
+  sidebarItemHoverBg: string;
+  sidebarItemHoverFg: string;
+  sidebarItemActiveBg: string;
+  sidebarItemActiveFg: string;
+  sidebarGroupFg: string;
+  tabTrackBg: string;
+  tabBg: string;
+  tabFg: string;
+  tabHoverBg: string;
+  tabHoverFg: string;
+  tabActiveBg: string;
+  tabActiveFg: string;
+  tabIndicator: string;
+  buttonSecondaryBg: string;
+  buttonSecondaryFg: string;
+  buttonSecondaryHoverBg: string;
+  buttonOutlineBg: string;
+  buttonOutlineFg: string;
+  buttonOutlineBorder: string;
+  buttonGhostFg: string;
+  buttonGhostHoverBg: string;
+  buttonDestructiveBg: string;
+  buttonDestructiveFg: string;
+  switchOff: string;
+  switchThumb: string;
+  scrollbarThumb: string;
+  scrollbarThumbHover: string;
+  scrollbarTrack: string;
+  subagentBg: string;
+  subagentBorder: string;
+  subagentDone: string;
+  subagentDoneBg: string;
+  subagentDoneBorder: string;
+  subagentStopped: string;
+  subagentStoppedBg: string;
+  subagentStoppedBorder: string;
+  subagentFailed: string;
+  subagentFailedBg: string;
+  subagentFailedBorder: string;
+  statusDotRunning: string;
+  statusDotActive: string;
+  statusDotWaiting: string;
+  statusDotDone: string;
+  statusDotError: string;
+  statusDotWarning: string;
+  statusDotIdle: string;
+  statusDotLive: string;
+  statusDotUnread: string;
+  tooltipBg: string;
+  tooltipFg: string;
+  tooltipBorder: string;
+  toastSuccess: string;
+  toastWarning: string;
+  toastInfo: string;
+  toastMuted: string;
+  focus: string;
+  selection: string;
+  editRing: string;
+  editSelection: string;
+  primaryFrom: string;
+  primaryTo: string;
+  primaryHoverFrom: string;
+  primaryHoverTo: string;
+  primaryRing: string;
+  primaryHighlight: string;
+  send: string;
+  queueBack: string;
+  viewerScrim: string;
+  infoTintHover: string;
+  checker: string;
+  agentOpencode: string;
+  agentPi: string;
+  agentOther: string;
+  heat0: string;
+  contextColors: string[];
 
   // Terminal ANSI
   terminalBg: string;
@@ -253,6 +339,9 @@ export const LIGHT_PALETTE: ThemePalette = {
   messageUserBg: '#F4F4F5',
   messageUserFg: '#1F1F1F',
   messageUserBorder: '#0F000000',
+  messageAgentBg: '#00000000',
+  messageAgentFg: '#1F1F1F',
+  messageAgentBorder: '#00000000',
   composerBg: '#FFFFFF',
   composerTrayBg: '#F4F4F4',
   composerBorder: '#1A000000',
@@ -262,6 +351,87 @@ export const LIGHT_PALETTE: ThemePalette = {
   codeBlockHeaderBg: '#F5F5F7',
   codeBlockHeaderFg: '#85000000',
   codeBlockBorder: '#0F000000',
+  link: '#0060E2',
+  linkHover: '#004EC0',
+  linkUnderlineColor: '#29000000',
+  linkUnderlineHoverColor: '#004EC0',
+  linkIconBg: '#F4F4F5',
+  sidebarItemFg: '#5C5C5C',
+  sidebarItemHoverBg: '#0A000000',
+  sidebarItemHoverFg: '#1F1F1F',
+  sidebarItemActiveBg: '#0F000000',
+  sidebarItemActiveFg: '#1F1F1F',
+  sidebarGroupFg: '#B0B0B0',
+  tabTrackBg: '#0A000000',
+  tabBg: '#00000000',
+  tabFg: '#5C5C5C',
+  tabHoverBg: '#0A000000',
+  tabHoverFg: '#1F1F1F',
+  tabActiveBg: '#FFFFFF',
+  tabActiveFg: '#1F1F1F',
+  tabIndicator: '#1F1F1F',
+  buttonSecondaryBg: '#F4F4F5',
+  buttonSecondaryFg: '#1F1F1F',
+  buttonSecondaryHoverBg: '#0A000000',
+  buttonOutlineBg: '#FFFFFF',
+  buttonOutlineFg: '#1F1F1F',
+  buttonOutlineBorder: '#1A000000',
+  buttonGhostFg: '#5C5C5C',
+  buttonGhostHoverBg: '#0A000000',
+  buttonDestructiveBg: '#AC3B2D',
+  buttonDestructiveFg: '#FFFFFF',
+  switchOff: '#D5DAE1',
+  switchThumb: '#FFFFFF',
+  scrollbarThumb: '#33000000',
+  scrollbarThumbHover: '#52000000',
+  scrollbarTrack: '#00000000',
+  subagentBg: '#FFFFFF',
+  subagentBorder: '#1A000000',
+  subagentDone: '#2E7550',
+  subagentDoneBg: '#EAF1ED',
+  subagentDoneBorder: '#382E7550',
+  subagentStopped: '#6E6E6E',
+  subagentStoppedBg: '#F4F4F5',
+  subagentStoppedBorder: '#1A000000',
+  subagentFailed: '#AC3B2D',
+  subagentFailedBg: '#FAF3F2',
+  subagentFailedBorder: '#F0DCD9',
+  statusDotRunning: '#0060E2',
+  statusDotActive: '#0060E2',
+  statusDotWaiting: '#FA5615',
+  statusDotDone: '#2E7550',
+  statusDotError: '#AC3B2D',
+  statusDotWarning: '#936600',
+  statusDotIdle: '#9A9A9A',
+  statusDotLive: '#2FB26A',
+  statusDotUnread: '#0060E2',
+  tooltipBg: '#161C24',
+  tooltipFg: '#E9EDF2',
+  tooltipBorder: '#1FFFFFFF',
+  toastSuccess: '#2E7550',
+  toastWarning: '#936600',
+  toastInfo: '#48525F',
+  toastMuted: '#9A9A9A',
+  focus: '#0060E2',
+  selection: '#260060E2',
+  editRing: '#0060E2',
+  editSelection: '#260060E2',
+  primaryFrom: '#0060E2',
+  primaryTo: '#0060E2',
+  primaryHoverFrom: '#0050C4',
+  primaryHoverTo: '#0050C4',
+  primaryRing: '#4D0060E2',
+  primaryHighlight: '#33FFFFFF',
+  send: '#0060E2',
+  queueBack: '#F4F4F5',
+  viewerScrim: '#CC10161E',
+  infoTintHover: '#E6E8EC',
+  checker: '#E5E7EB',
+  agentOpencode: '#1F1F1F',
+  agentPi: '#7A5CC0',
+  agentOther: '#5C5C5C',
+  heat0: '#EBEDF0',
+  contextColors: ['#246FD1', '#2A854E', '#7A56C4', '#D45E16', '#C44474', '#B07908', '#626D7C'],
 
   terminalBg: TERMINAL_BG,
   terminalFg: TERMINAL_FG,
@@ -373,6 +543,9 @@ export const DARK_PALETTE: ThemePalette = {
   messageUserBg: '#2A2A2D',
   messageUserFg: '#E9E9EA',
   messageUserBorder: '#14FFFFFF',
+  messageAgentBg: '#00000000',
+  messageAgentFg: '#E9E9EA',
+  messageAgentBorder: '#00000000',
   composerBg: '#1B1B1E',
   composerTrayBg: '#1D1D20',
   composerBorder: '#1FFFFFFF',
@@ -382,6 +555,87 @@ export const DARK_PALETTE: ThemePalette = {
   codeBlockHeaderBg: '#1B1B1F',
   codeBlockHeaderFg: '#8AFFFFFF',
   codeBlockBorder: '#14FFFFFF',
+  link: '#5B9AFF',
+  linkHover: '#82B3FF',
+  linkUnderlineColor: '#2EFFFFFF',
+  linkUnderlineHoverColor: '#82B3FF',
+  linkIconBg: '#2A2A2D',
+  sidebarItemFg: '#ABABAD',
+  sidebarItemHoverBg: '#0FFFFFFF',
+  sidebarItemHoverFg: '#E9E9EA',
+  sidebarItemActiveBg: '#17FFFFFF',
+  sidebarItemActiveFg: '#E9E9EA',
+  sidebarGroupFg: '#5E5E62',
+  tabTrackBg: '#0FFFFFFF',
+  tabBg: '#00000000',
+  tabFg: '#ABABAD',
+  tabHoverBg: '#0FFFFFFF',
+  tabHoverFg: '#E9E9EA',
+  tabActiveBg: '#141416',
+  tabActiveFg: '#E9E9EA',
+  tabIndicator: '#E9E9EA',
+  buttonSecondaryBg: '#2A2A2D',
+  buttonSecondaryFg: '#E9E9EA',
+  buttonSecondaryHoverBg: '#0FFFFFFF',
+  buttonOutlineBg: '#212124',
+  buttonOutlineFg: '#E9E9EA',
+  buttonOutlineBorder: '#1FFFFFFF',
+  buttonGhostFg: '#ABABAD',
+  buttonGhostHoverBg: '#0FFFFFFF',
+  buttonDestructiveBg: '#E5605A',
+  buttonDestructiveFg: '#FFFFFF',
+  switchOff: '#3A424D',
+  switchThumb: '#FFFFFF',
+  scrollbarThumb: '#33FFFFFF',
+  scrollbarThumbHover: '#52FFFFFF',
+  scrollbarTrack: '#00000000',
+  subagentBg: '#212124',
+  subagentBorder: '#1FFFFFFF',
+  subagentDone: '#6FBF8F',
+  subagentDoneBg: '#1C2B25',
+  subagentDoneBorder: '#426FBF8F',
+  subagentStopped: '#98989B',
+  subagentStoppedBg: '#2A2A2D',
+  subagentStoppedBorder: '#1FFFFFFF',
+  subagentFailed: '#EA8A7D',
+  subagentFailedBg: '#2D2022',
+  subagentFailedBorder: '#4A3034',
+  statusDotRunning: '#5B9AFF',
+  statusDotActive: '#5B9AFF',
+  statusDotWaiting: '#FA6E28',
+  statusDotDone: '#6FBF8F',
+  statusDotError: '#EA8A7D',
+  statusDotWarning: '#D9B463',
+  statusDotIdle: '#77777A',
+  statusDotLive: '#2FB26A',
+  statusDotUnread: '#5B9AFF',
+  tooltipBg: '#2B2B2F',
+  tooltipFg: '#E9EDF2',
+  tooltipBorder: '#24FFFFFF',
+  toastSuccess: '#6FBF8F',
+  toastWarning: '#D9B463',
+  toastInfo: '#AEB6C1',
+  toastMuted: '#98989B',
+  focus: '#5B9AFF',
+  selection: '#335B9AFF',
+  editRing: '#5B9AFF',
+  editSelection: '#335B9AFF',
+  primaryFrom: '#5B9AFF',
+  primaryTo: '#5B9AFF',
+  primaryHoverFrom: '#77ACFF',
+  primaryHoverTo: '#77ACFF',
+  primaryRing: '#4D5B9AFF',
+  primaryHighlight: '#29FFFFFF',
+  send: '#5B9AFF',
+  queueBack: '#2A2A2D',
+  viewerScrim: '#D9000000',
+  infoTintHover: '#32363D',
+  checker: '#2A2A2E',
+  agentOpencode: '#E9E9EA',
+  agentPi: '#A78DF0',
+  agentOther: '#ABABAD',
+  heat0: '#242428',
+  contextColors: ['#68A6F8', '#5CC185', '#A98BE8', '#F5904C', '#EB7CA4', '#E6B84C', '#9AA4B2'],
 
   terminalBg: TERMINAL_BG,
   terminalFg: TERMINAL_FG,
@@ -478,6 +732,13 @@ function collectResolvedRgbaMap(tokens: Record<string, string>): Record<string, 
     const c = resolveThemeColorToken(tokens, k);
     if (c !== undefined) out[k] = c;
   }
+  for (let i = 0; i < KETTU_THEME_FALLBACKS.length; i++) {
+    const tok = KETTU_THEME_FALLBACKS[i].token;
+    if (out[tok] === undefined) {
+      const c = resolveThemeColorToken(tokens, tok);
+      if (c !== undefined) out[tok] = c;
+    }
+  }
   return out;
 }
 
@@ -535,6 +796,32 @@ function buildOverriddenPalette(
   const composerFg = tokHex(tokens, 'composer-fg', ink);
   const composerSendBg = tokHexAny(tokens, ['composer-send-bg', 'send', 'primary-from'], control);
   const composerSendFg = tokHex(tokens, 'composer-send-fg', onFill);
+  const hover = tokHex(tokens, 'bg-hover', base.hover);
+  const selected = tokHex(tokens, 'bg-selected', base.selected);
+  const link = tokHex(tokens, 'link', control !== base.control ? control : base.link);
+  const linkHover = tokHex(tokens, 'link-hover', link);
+  const primaryFrom = tokHex(tokens, 'primary-from', control);
+  const primaryTo = tokHex(tokens, 'primary-to', primaryFrom);
+  const primaryHoverFrom = tokHex(tokens, 'primary-hover-from', primaryFrom);
+  const primaryHoverTo = tokHex(tokens, 'primary-hover-to', primaryTo);
+  const send = tokHex(tokens, 'send', control);
+  const successTint = tokHex(tokens, 'success-tint', tokAlphaHex(tokens, 'success', tintAlpha, base.successTint));
+  const successEdge = tokAlphaHex(tokens, 'success', 0.25, base.successEdge);
+  const warningTint = tokHex(tokens, 'warning-tint', tokAlphaHex(tokens, 'warning', tintAlpha, base.warningTint));
+  const dangerTint = tokHex(tokens, 'danger-tint', tokAlphaHex(tokens, 'danger', tintAlpha, base.dangerTint));
+  const dangerBorder = tokHex(tokens, 'danger-border', tokAlphaHex(tokens, 'danger', 0.28, base.dangerBorder));
+  const infoTint = tokHex(tokens, 'info-tint', subtle);
+  const toast = tokHex(tokens, 'toast', dark ? raised : ink);
+  const toastInk = tokHex(tokens, 'toast-foreground', dark ? ink : card);
+  const contextColors: string[] = [
+    tokHex(tokens, 'context-1', base.contextColors[0]),
+    tokHex(tokens, 'context-2', base.contextColors[1]),
+    tokHex(tokens, 'context-3', base.contextColors[2]),
+    tokHex(tokens, 'context-4', base.contextColors[3]),
+    tokHex(tokens, 'context-5', base.contextColors[4]),
+    tokHex(tokens, 'context-6', base.contextColors[5]),
+    tokHex(tokens, 'context-7', base.contextColors[6]),
+  ];
 
   return {
     app,
@@ -542,8 +829,8 @@ function buildOverriddenPalette(
     card,
     subtle,
     raised,
-    hover: tokHex(tokens, 'bg-hover', base.hover),
-    selected: tokHex(tokens, 'bg-selected', base.selected),
+    hover,
+    selected,
     codeBlock,
     planPaper: tokHex(tokens, 'bg-plan', card !== base.card ? card : base.planPaper),
     tray: tokHexAny(tokens, ['composer-tray-bg', 'bg-tray'], subtle !== base.subtle ? subtle : base.tray),
@@ -578,8 +865,8 @@ function buildOverriddenPalette(
 
     inkFill: ink !== base.ink ? ink : base.inkFill,
     onFill,
-    toast: tokHex(tokens, 'toast', dark ? raised : ink),
-    toastInk: tokHex(tokens, 'toast-foreground', dark ? ink : card),
+    toast,
+    toastInk,
 
     control,
     controlTint: tokAlphaHex(tokens, 'control-on', tintAlpha, base.controlTint),
@@ -597,19 +884,19 @@ function buildOverriddenPalette(
 
     success,
     ok: success,
-    successTint: tokHex(tokens, 'success-tint', tokAlphaHex(tokens, 'success', tintAlpha, base.successTint)),
-    successEdge: tokAlphaHex(tokens, 'success', 0.25, base.successEdge),
+    successTint,
+    successEdge,
     online: success !== base.success ? success : base.online,
     warning,
-    warningTint: tokHex(tokens, 'warning-tint', tokAlphaHex(tokens, 'warning', tintAlpha, base.warningTint)),
+    warningTint,
     danger,
     dangerStrong: danger,
-    dangerTint: tokHex(tokens, 'danger-tint', tokAlphaHex(tokens, 'danger', tintAlpha, base.dangerTint)),
-    dangerBorder: tokHex(tokens, 'danger-border', tokAlphaHex(tokens, 'danger', 0.28, base.dangerBorder)),
+    dangerTint,
+    dangerBorder,
     violet,
     violetTint: tokAlphaHex(tokens, 'merged', tintAlpha, base.violetTint),
     info,
-    infoTint: tokHex(tokens, 'info-tint', subtle),
+    infoTint,
 
     codeInlineBg,
     codeInline,
@@ -629,6 +916,9 @@ function buildOverriddenPalette(
     messageUserBg: tokHex(tokens, 'message-user-bg', subtle),
     messageUserFg: tokHex(tokens, 'message-user-fg', ink),
     messageUserBorder: tokHex(tokens, 'message-user-border', lineSubtle),
+    messageAgentBg: tokHex(tokens, 'message-agent-bg', base.messageAgentBg),
+    messageAgentFg: tokHex(tokens, 'message-agent-fg', ink),
+    messageAgentBorder: tokHex(tokens, 'message-agent-border', base.messageAgentBorder),
     composerBg,
     composerTrayBg,
     composerBorder,
@@ -638,6 +928,87 @@ function buildOverriddenPalette(
     codeBlockHeaderBg: tokHex(tokens, 'code-block-header-bg', codeBlock),
     codeBlockHeaderFg: tokHex(tokens, 'code-block-header-fg', ink3),
     codeBlockBorder: tokHex(tokens, 'code-block-border', lineSubtle),
+    link,
+    linkHover,
+    linkUnderlineColor: tokHex(tokens, 'link-underline-color', lineStrong),
+    linkUnderlineHoverColor: tokHex(tokens, 'link-underline-hover-color', linkHover),
+    linkIconBg: tokHex(tokens, 'link-icon-bg', subtle),
+    sidebarItemFg: tokHex(tokens, 'sidebar-item-fg', ink2),
+    sidebarItemHoverBg: tokHex(tokens, 'sidebar-item-hover-bg', hover),
+    sidebarItemHoverFg: tokHex(tokens, 'sidebar-item-hover-fg', ink),
+    sidebarItemActiveBg: tokHex(tokens, 'sidebar-item-active-bg', selected),
+    sidebarItemActiveFg: tokHex(tokens, 'sidebar-item-active-fg', ink),
+    sidebarGroupFg: tokHex(tokens, 'sidebar-group-fg', disabled),
+    tabTrackBg: tokHex(tokens, 'tab-track-bg', hover),
+    tabBg: tokHex(tokens, 'tab-bg', base.tabBg),
+    tabFg: tokHex(tokens, 'tab-fg', ink2),
+    tabHoverBg: tokHex(tokens, 'tab-hover-bg', hover),
+    tabHoverFg: tokHex(tokens, 'tab-hover-fg', ink),
+    tabActiveBg: tokHex(tokens, 'tab-active-bg', app),
+    tabActiveFg: tokHex(tokens, 'tab-active-fg', ink),
+    tabIndicator: tokHex(tokens, 'tab-indicator', ink),
+    buttonSecondaryBg: tokHex(tokens, 'button-secondary-bg', subtle),
+    buttonSecondaryFg: tokHex(tokens, 'button-secondary-fg', ink),
+    buttonSecondaryHoverBg: tokHex(tokens, 'button-secondary-hover-bg', hover),
+    buttonOutlineBg: tokHex(tokens, 'button-outline-bg', card),
+    buttonOutlineFg: tokHex(tokens, 'button-outline-fg', ink),
+    buttonOutlineBorder: tokHex(tokens, 'button-outline-border', line),
+    buttonGhostFg: tokHex(tokens, 'button-ghost-fg', ink2),
+    buttonGhostHoverBg: tokHex(tokens, 'button-ghost-hover-bg', hover),
+    buttonDestructiveBg: tokHex(tokens, 'button-destructive-bg', danger),
+    buttonDestructiveFg: tokHex(tokens, 'button-destructive-fg', onFill),
+    switchOff: tokHex(tokens, 'switch-off', track),
+    switchThumb: tokHex(tokens, 'switch-thumb', base.switchThumb),
+    scrollbarThumb: tokHex(tokens, 'scrollbar-thumb', base.scrollbarThumb),
+    scrollbarThumbHover: tokHex(tokens, 'scrollbar-thumb-hover', base.scrollbarThumbHover),
+    scrollbarTrack: tokHex(tokens, 'scrollbar-track', base.scrollbarTrack),
+    subagentBg: tokHex(tokens, 'subagent-bg', card),
+    subagentBorder: tokHex(tokens, 'subagent-border', line),
+    subagentDone: tokHex(tokens, 'subagent-done', success),
+    subagentDoneBg: tokHex(tokens, 'subagent-done-bg', successTint),
+    subagentDoneBorder: tokHex(tokens, 'subagent-done-border', successEdge),
+    subagentStopped: tokHex(tokens, 'subagent-stopped', ink3),
+    subagentStoppedBg: tokHex(tokens, 'subagent-stopped-bg', subtle),
+    subagentStoppedBorder: tokHex(tokens, 'subagent-stopped-border', line),
+    subagentFailed: tokHex(tokens, 'subagent-failed', danger),
+    subagentFailedBg: tokHex(tokens, 'subagent-failed-bg', dangerTint),
+    subagentFailedBorder: tokHex(tokens, 'subagent-failed-border', dangerBorder),
+    statusDotRunning: tokHex(tokens, 'status-dot-running', control),
+    statusDotActive: tokHex(tokens, 'status-dot-active', control),
+    statusDotWaiting: tokHex(tokens, 'status-dot-waiting', attDot),
+    statusDotDone: tokHex(tokens, 'status-dot-done', success),
+    statusDotError: tokHex(tokens, 'status-dot-error', danger),
+    statusDotWarning: tokHex(tokens, 'status-dot-warning', warning),
+    statusDotIdle: tokHex(tokens, 'status-dot-idle', faint),
+    statusDotLive: tokHex(tokens, 'status-dot-live', success !== base.success ? success : base.statusDotLive),
+    statusDotUnread: tokHex(tokens, 'status-dot-unread', control),
+    tooltipBg: tokHex(tokens, 'tooltip-bg', toast),
+    tooltipFg: tokHex(tokens, 'tooltip-fg', toastInk),
+    tooltipBorder: tokHex(tokens, 'tooltip-border', line),
+    toastSuccess: tokHex(tokens, 'toast-success', success),
+    toastWarning: tokHex(tokens, 'toast-warning', warning),
+    toastInfo: tokHex(tokens, 'toast-info', info),
+    toastMuted: tokHex(tokens, 'toast-muted', ink3),
+    focus: tokHex(tokens, 'focus', control),
+    selection: tokHex(tokens, 'selection', tokAlphaHex(tokens, 'control-on', 0.2, base.selection)),
+    editRing: tokHex(tokens, 'edit-ring', control),
+    editSelection: tokHex(tokens, 'edit-selection', tokAlphaHex(tokens, 'control-on', 0.2, base.editSelection)),
+    primaryFrom,
+    primaryTo,
+    primaryHoverFrom,
+    primaryHoverTo,
+    primaryRing: tokHex(tokens, 'primary-ring', tokAlphaHex(tokens, 'primary-from', 0.3, base.primaryRing)),
+    primaryHighlight: tokHex(tokens, 'primary-highlight', base.primaryHighlight),
+    send,
+    queueBack: tokHex(tokens, 'queue-back', subtle),
+    viewerScrim: tokHex(tokens, 'viewer-scrim', base.viewerScrim),
+    infoTintHover: tokHex(tokens, 'info-tint-hover', hover),
+    checker: tokHex(tokens, 'checker', base.checker),
+    agentOpencode: tokHex(tokens, 'agent-opencode', base.agentOpencode),
+    agentPi: tokHex(tokens, 'agent-pi', base.agentPi),
+    agentOther: tokHex(tokens, 'agent-other', base.agentOther),
+    heat0: tokHex(tokens, 'heat-0', base.heat0),
+    contextColors,
 
     terminalBg: terminal.background,
     terminalFg: terminal.foreground,
@@ -740,11 +1111,13 @@ export function resolveThemePreviewColors(
 export function resolveInstalledThemePreview(
   theme: InstalledTheme,
   dark: boolean,
+  optionValues?: ThemeOptionValues | null,
 ): ThemePreviewColors {
   if (theme.builtin || theme.id === KETTU_THEME_BUILTIN_ID) {
     return kettuThemePreview(dark);
   }
-  const manifest = manifestOfInstalledTheme(theme);
+  const baseManifest = manifestOfInstalledTheme(theme);
+  const manifest = applyThemeOptions(baseManifest, optionValues);
   if (manifest !== null) {
     const pinned = themePinnedMode(manifest);
     const mode = pinned ?? (dark ? 'dark' : 'light');
@@ -763,11 +1136,4 @@ export function resolveMarketThemePreview(
   const pinned = marketThemePinnedMode(summary);
   const mode = pinned ?? (dark ? 'dark' : 'light');
   return resolveThemePreviewColors(marketThemePreviewColors(summary, mode), mode === 'dark');
-}
-
-export function resolveCatalogThemePreview(
-  theme: CatalogTheme,
-  dark: boolean,
-): ThemePreviewColors {
-  return resolveThemePreviewColors(dark ? theme.dark : theme.light, dark);
 }

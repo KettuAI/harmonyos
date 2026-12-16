@@ -626,6 +626,22 @@ import { i18n } from '@kit.LocalizationKit';
 export type HostEventListener = (hostId: string, event: HostWireEvent) => void;
 export type HostEventUnsubscribe = () => void;
 
+export interface AppTurnCompletedEvent {
+  hostId: string;
+  hostName: string;
+  sessionId: string;
+  sessionTitle: string;
+  agentName?: string;
+  summaryText: string;
+  isError: boolean;
+  isRoutine?: boolean;
+  isSubtask?: boolean;
+  isBot?: boolean;
+  sessionOrigin?: string;
+  parentId?: string;
+  routineId?: string;
+}
+
 interface QueueTextPart {
   type: 'text';
   text: string;
@@ -1111,6 +1127,11 @@ export class AppStore {
     items: NeedItem[],
     pendingPairingCount: number,
     pairingSummary: PairingQueueNotificationSummary | null,
+    foreground: boolean,
+    activeSessionId: string | null,
+  ) => void) | null = null;
+  onTurnCompleted: ((
+    event: AppTurnCompletedEvent,
     foreground: boolean,
     activeSessionId: string | null,
   ) => void) | null = null;
@@ -6534,20 +6555,26 @@ export class AppStore {
     let selectionDirty = false;
     let listsDirty = false;
     if (update.botSessions !== undefined) {
-      this.botSessions = this.botSessions.filter((s: SessionSummary): boolean => s.hostId !== hostId)
-        .concat(update.botSessions.map((s: SessionSummary): SessionSummary => this.qualifySession(hostId, s)));
+      const prevBot = this.botSessions;
+      const nextHostBot = update.botSessions.map((s: SessionSummary): SessionSummary => this.qualifySession(hostId, s));
+      this.botSessions = prevBot.filter((s: SessionSummary): boolean => s.hostId !== hostId).concat(nextHostBot);
+      this.emitTurnCompletions(hostId, prevBot, nextHostBot);
       selectionDirty = true;
     }
     if (update.subSessions !== undefined) {
-      this.subSessions = this.subSessions.filter((s: SessionSummary): boolean => s.hostId !== hostId)
-        .concat(update.subSessions.map((s: SessionSummary): SessionSummary => this.qualifySession(hostId, s)));
+      const prevSub = this.subSessions;
+      const nextHostSub = update.subSessions.map((s: SessionSummary): SessionSummary => this.qualifySession(hostId, s));
+      this.subSessions = prevSub.filter((s: SessionSummary): boolean => s.hostId !== hostId).concat(nextHostSub);
+      this.emitTurnCompletions(hostId, prevSub, nextHostSub);
       selectionDirty = true;
       listsDirty = true;
     }
     if (update.taskSessions !== undefined) {
-      this.taskSessions = this.taskSessions.filter((s: SessionSummary): boolean => s.hostId !== hostId)
-        .concat(update.taskSessions.map((s: SessionSummary): SessionSummary =>
-          withSessionChanges(s, { id: hostId + '/' + s.id })));
+      const prevTask = this.taskSessions;
+      const nextHostTask = update.taskSessions.map((s: SessionSummary): SessionSummary =>
+        withSessionChanges(s, { id: hostId + '/' + s.id }));
+      this.taskSessions = prevTask.filter((s: SessionSummary): boolean => s.hostId !== hostId).concat(nextHostTask);
+      this.emitTurnCompletions(hostId, prevTask, nextHostTask);
       this.syncSelection();
       this.saveListsToCache(hostId);
     }
@@ -6570,6 +6597,7 @@ export class AppStore {
     }
     if (update.routineRunEvent !== undefined) {
       this.recordRoutineRunLocal(hostId, update.routineRunEvent);
+      this.emitRoutineRunCompletion(hostId, update.routineRunEvent);
       listsDirty = true;
     }
     if (update.workflows !== undefined) {
@@ -6758,8 +6786,10 @@ export class AppStore {
       listsDirty = true;
     }
     if (update.sessions) {
-      this.sessions = this.sessions.filter((s: SessionSummary) => s.hostId !== hostId)
-        .concat(update.sessions.map((s: SessionSummary) => this.qualifySession(hostId, s)));
+      const prevTop = this.sessions;
+      const nextHostTop = update.sessions.map((s: SessionSummary) => this.qualifySession(hostId, s));
+      this.sessions = prevTop.filter((s: SessionSummary) => s.hostId !== hostId).concat(nextHostTop);
+      this.emitTurnCompletions(hostId, prevTop, nextHostTop);
       selectionDirty = true;
       listsDirty = true;
     }
@@ -6785,6 +6815,74 @@ export class AppStore {
       this.readySession = null;
       void this.loadSession(this.activeSessionId, true);
     }
+  }
+
+  private emitTurnCompletions(
+    hostId: string,
+    prevList: ReadonlyArray<SessionSummary>,
+    nextHostList: ReadonlyArray<SessionSummary>,
+  ): void {
+    const hook = this.onTurnCompleted;
+    if (hook === null) return;
+    const prevById: Map<string, SessionSummary> = new Map();
+    for (let i = 0; i < prevList.length; i++) {
+      if (prevList[i].hostId === hostId) prevById.set(prevList[i].id, prevList[i]);
+    }
+    const hostName = this.hostById(hostId)?.name ?? hostId;
+    for (let i = 0; i < nextHostList.length; i++) {
+      const next = nextHostList[i];
+      const prev = prevById.get(next.id);
+      if (prev === undefined || prev.phase !== 'running') continue;
+      if (next.phase !== 'idle' && next.phase !== 'error') continue;
+      if (next.lastTurnReason === 'cancelled' || next.lastTurnReason === 'stopped') continue;
+      const isError = next.phase === 'error' || next.lastTurnReason === 'error';
+      const isSubtask = next.origin === 'subagent' || next.origin === 'task' || next.origin === 'routine' ||
+        next.origin === 'bot_work' || (next.parentId !== undefined && next.parentId.length > 0);
+      const isBot = next.origin === 'bot_main' || next.bot !== undefined;
+      hook({
+        hostId,
+        hostName,
+        sessionId: next.id,
+        sessionTitle: next.title,
+        agentName: next.agentName,
+        summaryText: next.description ?? '',
+        isError,
+        isRoutine: next.origin === 'routine' || next.routine !== undefined,
+        isSubtask,
+        isBot,
+        sessionOrigin: next.origin,
+        parentId: next.parentId,
+        routineId: next.routine?.routineId,
+      }, this.foreground, this.activeSessionId);
+    }
+  }
+
+  private emitRoutineRunCompletion(hostId: string, run: RoutineRun): void {
+    const hook = this.onTurnCompleted;
+    if (hook === null) return;
+    const isSucceeded = run.status === 'succeeded';
+    const isFailed = run.status === 'failed' || run.status === 'timed_out';
+    if (!isSucceeded && !isFailed) return;
+    const hostName = this.hostById(hostId)?.name ?? hostId;
+    let routineName = run.routineId;
+    for (let i = 0; i < this.routines.length; i++) {
+      if (this.routines[i].hostId === hostId && this.routines[i].id === run.routineId) {
+        routineName = this.routines[i].name;
+        break;
+      }
+    }
+    hook({
+      hostId,
+      hostName,
+      sessionId: run.sessionId !== undefined && run.sessionId.length > 0 ? `${hostId}/${run.sessionId}` : '',
+      sessionTitle: routineName,
+      summaryText: isFailed ? (run.error?.message ?? '') : (run.output ?? ''),
+      isError: isFailed,
+      isRoutine: true,
+      isSubtask: true,
+      sessionOrigin: 'routine',
+      routineId: run.routineId,
+    }, this.foreground, this.activeSessionId);
   }
 
   closeSession(): void {

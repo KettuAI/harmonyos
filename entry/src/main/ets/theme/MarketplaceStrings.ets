@@ -475,6 +475,15 @@ export interface MarketplaceStrings {
   themeIgnoredNotice: string;
   themePluginLinkHint: string;
   themeFallbackComputer: string;
+  themeOptionsSection: string;
+  themeOptionsReset: string;
+  themeOptionsResetToast: string;
+  themeOptionsDesktopHiddenNote: string;
+  installedCheckUpdates: string;
+  installedCheckingUpdates: string;
+  installedUpToDateToast: string;
+  installedUpdateFoundToast: string;
+  installedUpdateCheckFailedToast: string;
 }
 
 const EN: MarketplaceStrings = {
@@ -929,6 +938,15 @@ const EN: MarketplaceStrings = {
   themeIgnoredNotice: 'Desktop-only parts ignored on HarmonyOS: {parts}',
   themePluginLinkHint: 'Open plugin',
   themeFallbackComputer: 'this computer',
+  themeOptionsSection: 'Theme options',
+  themeOptionsReset: 'Reset options',
+  themeOptionsResetToast: 'Theme options reset to defaults',
+  themeOptionsDesktopHiddenNote: 'Desktop-only options (window opacity, backdrop blur) are hidden on HarmonyOS.',
+  installedCheckUpdates: 'Check for updates',
+  installedCheckingUpdates: 'Checking for updates…',
+  installedUpToDateToast: 'Already up to date',
+  installedUpdateFoundToast: 'Update available: v{version}',
+  installedUpdateCheckFailedToast: 'Could not check for updates',
 };
 
 const ZH: MarketplaceStrings = {
@@ -1383,6 +1401,15 @@ const ZH: MarketplaceStrings = {
   themeIgnoredNotice: 'HarmonyOS 端已忽略桌面专用部分：{parts}',
   themePluginLinkHint: '查看插件',
   themeFallbackComputer: '这台电脑',
+  themeOptionsSection: '主题选项',
+  themeOptionsReset: '重置选项',
+  themeOptionsResetToast: '已恢复主题默认选项',
+  themeOptionsDesktopHiddenNote: '仅适用于桌面端的选项（窗口透明度、毛玻璃模糊）已在 HarmonyOS 端自动隐藏。',
+  installedCheckUpdates: '检查更新',
+  installedCheckingUpdates: '正在检查更新…',
+  installedUpToDateToast: '已是最新版本',
+  installedUpdateFoundToast: '发现新版本：v{version}',
+  installedUpdateCheckFailedToast: '检查更新失败',
 };
 
 /** Returns the localized Marketplace string table. */

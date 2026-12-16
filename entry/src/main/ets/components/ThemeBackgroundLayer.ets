@@ -2,8 +2,15 @@
 // (`window`, `sidebar`, `thread`, or `composer`), respecting reduced transparency, reduced motion,
 // and protected trust surfaces.
 
-import type { ResolvedThemeBackground, ThemeBackgroundFit, ThemeBackgroundRegion } from '@kettu/kit';
-import { rgbaWithAlphaToArkHex } from '@kettu/kit';
+import type {
+  ResolvedThemeBackground,
+  ThemeBackgroundFit,
+  ThemeBackgroundRegion,
+} from '@kettu/kit';
+import {
+  resolveThemeBackgroundAlignment,
+  rgbaWithAlphaToArkHex,
+} from '@kettu/kit';
 import {
   THEME_ASSETS_REVISION_KEY,
   THEME_REVISION_KEY,
@@ -49,11 +56,24 @@ export struct ThemeBackgroundLayer {
     return local.startsWith('file://') ? local : `file://${local}`;
   }
 
-  private objectFitFor(fit: ThemeBackgroundFit): ImageFit {
-    if (fit === 'contain') return ImageFit.Contain;
-    if (fit === 'fill') return ImageFit.Fill;
-    if (fit === 'tile') return ImageFit.None;
-    return ImageFit.Cover;
+  private backgroundSizeFor(fit: ThemeBackgroundFit): ImageSize | SizeOptions {
+    if (fit === 'contain') return ImageSize.Contain;
+    if (fit === 'fill') return { width: '100%', height: '100%' };
+    if (fit === 'tile') return ImageSize.Auto;
+    return ImageSize.Cover;
+  }
+
+  private alignmentFor(position: string): Alignment {
+    const anchor = resolveThemeBackgroundAlignment(position);
+    if (anchor === 'top-start') return Alignment.TopStart;
+    if (anchor === 'top') return Alignment.Top;
+    if (anchor === 'top-end') return Alignment.TopEnd;
+    if (anchor === 'start') return Alignment.Start;
+    if (anchor === 'end') return Alignment.End;
+    if (anchor === 'bottom-start') return Alignment.BottomStart;
+    if (anchor === 'bottom') return Alignment.Bottom;
+    if (anchor === 'bottom-end') return Alignment.BottomEnd;
+    return Alignment.Center;
   }
 
   private overlayHex(bg: ResolvedThemeBackground): string {
@@ -64,11 +84,15 @@ export struct ThemeBackgroundLayer {
   build() {
     if (this.activeBackground() !== undefined && this.imageSrc(this.activeBackground()!).length > 0) {
       Stack() {
-        Image(this.imageSrc(this.activeBackground()!))
+        Column()
           .width('100%')
           .height('100%')
-          .objectFit(this.objectFitFor(this.activeBackground()!.fit))
-          .objectRepeat(this.activeBackground()!.fit === 'tile' ? ImageRepeat.XY : ImageRepeat.NoRepeat)
+          .backgroundImage(
+            this.imageSrc(this.activeBackground()!),
+            this.activeBackground()!.fit === 'tile' ? ImageRepeat.XY : ImageRepeat.NoRepeat,
+          )
+          .backgroundImageSize(this.backgroundSizeFor(this.activeBackground()!.fit))
+          .backgroundImagePosition(this.alignmentFor(this.activeBackground()!.position))
           .opacity(this.activeBackground()!.opacity)
           .blur(this.activeBackground()!.blur);
 

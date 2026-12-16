@@ -575,10 +575,6 @@ export class DemoHostResponder {
         return this.removeThemeDemo(String(params['id'] ?? ''));
       case 'themes.asset':
         return null;
-      case 'themes.catalog':
-        return { themes: this.catalogThemes(), updatedAt: this.baseNow };
-      case 'themes.installCatalog':
-        return { ok: true, theme: this.installedThemes[0] };
       case 'market.community':
         return this.marketCommunity();
       case 'market.communityListing':
@@ -2894,10 +2890,6 @@ export class DemoHostResponder {
     const before = this.installedThemes.length;
     this.installedThemes = this.installedThemes.filter((t: JsonObj): boolean => String(t['id']) !== id);
     return { removed: this.installedThemes.length < before };
-  }
-
-  private catalogThemes(): JsonObj[] {
-    return [];
   }
 
   private marketCommunity(): JsonObj {

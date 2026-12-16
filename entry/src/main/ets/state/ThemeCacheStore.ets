@@ -10,10 +10,13 @@ import {
   isValidThemeId,
   KETTU_THEME_BUILTIN_ID,
   normalizeThemeAssetPath,
+  parseThemeOptionsMap,
   parseThemeSelection,
   parseThemeSnapshotJson,
+  serializeThemeOptionsMap,
   serializeThemeSelection,
   serializeThemeSnapshot,
+  ThemeOptionValues,
   ThemeSelectionRecord,
   utf8Decode,
   utf8Encode,
@@ -23,12 +26,14 @@ export interface DiskCachedThemesState {
   selection: ThemeSelectionRecord;
   hostThemesRaw: string | null;
   activeSnapshot: InstalledTheme | null;
+  optionValuesByTheme: Record<string, ThemeOptionValues>;
   cacheError: string | null;
 }
 
 const CACHE_SUBDIR: string = 'themes-cache';
 const SELECTION_FILE: string = 'selection.json';
 const HOST_THEMES_FILE: string = 'host-themes.json';
+const OPTIONS_FILE: string = 'theme-options.json';
 const PACKAGES_SUBDIR: string = 'packages';
 const SNAPSHOT_FILE: string = 'installed-theme.json';
 
@@ -61,6 +66,7 @@ class ThemeCacheStore {
         selection: defaultSel,
         hostThemesRaw: null,
         activeSnapshot: null,
+        optionValuesByTheme: {},
         cacheError: null,
       };
     }
@@ -68,6 +74,10 @@ class ThemeCacheStore {
     const selText = this.readTextFile(`${this.rootDir}/${SELECTION_FILE}`);
     const selection = selText !== null ? parseThemeSelection(selText) : defaultSel;
     const hostThemesRaw = this.readTextFile(`${this.rootDir}/${HOST_THEMES_FILE}`);
+    const optionsRaw = this.readTextFile(`${this.rootDir}/${OPTIONS_FILE}`);
+    const optionValuesByTheme: Record<string, ThemeOptionValues> = optionsRaw !== null
+      ? parseThemeOptionsMap(optionsRaw)
+      : {};
 
     let activeSnapshot: InstalledTheme | null = null;
     let cacheError: string | null = null;
@@ -89,8 +99,15 @@ class ThemeCacheStore {
       selection,
       hostThemesRaw,
       activeSnapshot,
+      optionValuesByTheme,
       cacheError,
     };
+  }
+
+  saveOptionValuesMap(map: Record<string, ThemeOptionValues>): void {
+    if (this.rootDir.length === 0) return;
+    this.ensureDir(this.rootDir);
+    this.writeTextAtomic(`${this.rootDir}/${OPTIONS_FILE}`, serializeThemeOptionsMap(map));
   }
 
   saveSelection(selection: ThemeSelectionRecord): void {

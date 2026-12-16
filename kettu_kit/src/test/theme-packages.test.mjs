@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   applicableThemeAssetPaths,
+  applyThemeOptions,
   buildBeforeYouInstallFacts,
   buildDiscoverSections,
   buildInstalledSummary,
@@ -24,26 +25,40 @@ import {
   marketThemePreviewColors,
   marketThemeTotalContrastIssues,
   parseCommunityListingDetail,
+  parseHostSoundScenario,
   parseMarketplaceCommunityDirectory,
   parseMarketThemeSummary,
   parseThemeColorOrGradientFallback,
   parseThemeManifestText,
+  parseThemeOptionsMap,
   parseThemeSelection,
   parseThemeSnapshotJson,
   resolvedColorModeIsDark,
   resolveTheme,
+  resolveThemeBackgroundAlignment,
   resolveThemeColorModePolicy,
+  resolveThemeLocalizedText,
+  resolveThemeOptionSwatch,
+  resolveThemeOptionValues,
   resolveThemeSyntaxPalette,
   resolveThemeTerminalPalette,
+  resolveTurnEventSoundScenario,
+  resolveWaitingItemSoundScenario,
   rgbaToArkHex,
   safeThemePackagePath,
+  serializeThemeOptionsMap,
   serializeThemeSelection,
   serializeThemeSnapshot,
   THEME_FORMAT,
+  THEME_MAX_OPTIONS,
+  THEME_VALUE_TOKEN_SPECS,
+  themeOptionIsDesktopOnly,
+  themeOptionRangeBounds,
   themePinnedMode,
   utf8Encode,
   validateThemePackageFiles,
   validThemeAssetMagic,
+  visibleMobileThemeOptions,
 } from '../main/ets/index.ts';
 
 import {
@@ -124,7 +139,7 @@ test('Format 1 and Format 2 manifest parsing, JSONC comments, and validation fai
     },
     tokens: {
       'radius-md': 40, // clamped to max 18
-      'density-scale': 0.1, // clamped to min 0.75
+      'spacing-scale': 0.1, // clamped to min 0.75
     },
     fonts: {
       faces: [
@@ -164,7 +179,7 @@ test('Format 1 and Format 2 manifest parsing, JSONC comments, and validation fai
   assert.equal(v2Single.theme.light, undefined);
   assert.equal(v2Single.theme.dark?.colors['bg-surface'], '#161B22');
   assert.equal(v2Single.theme.tokens?.['radius-md'], 18);
-  assert.equal(v2Single.theme.tokens?.['density-scale'], 0.75);
+  assert.equal(v2Single.theme.tokens?.['spacing-scale'], 0.75);
 
   // Reserved name 'Kettu' is rejected.
   const reserved = parseThemeManifestText(JSON.stringify({
@@ -723,4 +738,265 @@ test('Offline cache serialization, base64 round-trip, and v0.1.67 host theme RPC
   assert.deepEqual(calls[3].params, { file: 'pack.zip', zipBase64: b64 });
   assert.deepEqual(calls[4].params, { token: 'tok-v2' });
   assert.deepEqual(calls[6].params, { id: 'nord-pack', asset: 'assets/bg/frost.png' });
+});
+
+test('Value token spec table aligns to all 121 tokens and drops legacy names', () => {
+  const keys = Object.keys(THEME_VALUE_TOKEN_SPECS);
+  assert.equal(keys.length, 121);
+
+  // Spot-check newly aligned typography and density tokens and updated bounds.
+  const requiredTokens = [
+    'line-height-prose-user',
+    'line-height-heading',
+    'line-height-title',
+    'line-height-tight',
+    'letter-spacing-prose',
+    'letter-spacing-title',
+    'weight-normal',
+    'weight-medium',
+    'weight-semibold',
+    'weight-bold',
+    'spacing-scale',
+    'row-height',
+    'sidebar-row-height',
+    'control-height-lg',
+    'button-height',
+    'card-header',
+    'top-bar',
+    'sheet-gap',
+    'composer-min',
+  ];
+  for (const tok of requiredTokens) {
+    assert.ok(THEME_VALUE_TOKEN_SPECS[tok] !== undefined, `missing value token: ${tok}`);
+  }
+
+  // Legacy removed token names must not be present and must be ignored during manifest parsing.
+  const removedLegacy = [
+    'font-weight-body',
+    'font-weight-medium',
+    'font-weight-heading',
+    'density-scale',
+    'sidebar-item-height',
+    'sidebar-item-padding-x',
+    'sidebar-item-gap',
+    'thread-gap',
+    'thread-padding-x',
+    'card-padding',
+  ];
+  for (const old of removedLegacy) {
+    assert.equal(THEME_VALUE_TOKEN_SPECS[old], undefined, `legacy token should be removed: ${old}`);
+  }
+
+  const parsed = parseThemeManifestText(JSON.stringify({
+    kettuTheme: 2,
+    name: 'Token Bounds Check',
+    dark: { colors: { 'bg-app': '#10141C' } },
+    tokens: {
+      'line-height-code': 2.5,
+      'control-height': 18,
+      'weight-bold': 950,
+      'density-scale': 1.2,
+      'card-padding': 16,
+    },
+  }));
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.theme.tokens?.['line-height-code'], 2.2);
+  assert.equal(parsed.theme.tokens?.['control-height'], 22);
+  assert.equal(parsed.theme.tokens?.['weight-bold'], 900);
+  assert.equal(parsed.theme.tokens?.['density-scale'], undefined);
+  assert.ok(parsed.ignored.includes('tokens.density-scale'));
+  assert.ok(parsed.ignored.includes('tokens.card-padding'));
+});
+
+test('Format 2 declarative options parsing, desktop-only filtering, patch merging, and persistence', () => {
+  const manifestJson = JSON.stringify({
+    kettuTheme: 2,
+    name: 'Midnight Paper',
+    version: '2.0.0',
+    light: { colors: { 'bg-app': '#F8F7F4', 'control-on': '#0060E2' } },
+    dark: { colors: { 'bg-app': '#111318', 'control-on': '#5B9AFF' } },
+    tokens: { 'radius-card': 12 },
+    backgrounds: {
+      window: {
+        src: 'assets/bg/default.png',
+        fit: 'cover',
+        position: 'top left',
+        opacity: 0.5,
+        overlay: 'rgba(15, 20, 30, 0.4)',
+        overlayOpacity: 0.6,
+      },
+    },
+    options: [
+      {
+        id: 'accent',
+        type: 'choice',
+        label: { en: 'Accent', 'zh-CN': '强调色' },
+        default: 'cobalt',
+        choices: [
+          {
+            value: 'cobalt',
+            label: { en: 'Cobalt', 'zh-CN': '钴蓝' },
+            swatch: { light: '#0060E2', dark: '#5B9AFF' },
+          },
+          {
+            value: 'amber',
+            label: { en: 'Amber', 'zh-CN': '琥珀' },
+            swatch: '#D97706',
+            patch: {
+              light: { colors: { 'control-on': '#D97706' } },
+              dark: { colors: { 'control-on': '#F59E0B' } },
+            },
+          },
+        ],
+      },
+      {
+        id: 'paper-bg',
+        type: 'toggle',
+        label: { en: 'Paper texture', 'zh-CN': '纸张纹理' },
+        default: true,
+        whenTrue: {
+          backgrounds: {
+            sidebar: { src: 'assets/bg/paper.png', fit: 'tile', opacity: 0.35 },
+          },
+        },
+        whenFalse: {
+          backgrounds: { window: null },
+        },
+      },
+      {
+        id: 'card-radius',
+        type: 'range',
+        label: { en: 'Corner roundness', 'zh-CN': '圆角大小' },
+        default: 12,
+        min: 0,
+        max: 28,
+        step: 2,
+        unit: 'px',
+        target: 'tokens.radius-card',
+      },
+      {
+        id: 'win-opacity',
+        type: 'range',
+        label: 'Window opacity',
+        default: 0.9,
+        min: 0.5,
+        max: 1,
+        target: 'window.opacity',
+      },
+      {
+        id: 'glass-blur',
+        type: 'toggle',
+        label: 'Desktop blur',
+        default: true,
+        whenTrue: { window: { material: 'vibrancy' }, tokens: { 'blur-surface': 12 } },
+      },
+    ],
+  });
+
+  const parsed = parseThemeManifestText(manifestJson);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.theme.options?.length, 5);
+
+  // Bilingual labels & swatches resolve cleanly.
+  assert.equal(resolveThemeLocalizedText(parsed.theme.options[0].label, 'zh-CN'), '强调色');
+  assert.equal(resolveThemeLocalizedText(parsed.theme.options[0].label, 'en'), 'Accent');
+  assert.equal(resolveThemeOptionSwatch(parsed.theme.options[0].choices[0].swatch, false), '#0060E2');
+  assert.equal(resolveThemeOptionSwatch(parsed.theme.options[0].choices[0].swatch, true), '#5B9AFF');
+  assert.equal(resolveThemeOptionSwatch(parsed.theme.options[0].choices[1].swatch, true), '#D97706');
+
+  // Desktop-only options (`window.opacity`, `window` + `blur-*`) are hidden on mobile.
+  assert.equal(themeOptionIsDesktopOnly(parsed.theme.options[0]), false);
+  assert.equal(themeOptionIsDesktopOnly(parsed.theme.options[3]), true);
+  assert.equal(themeOptionIsDesktopOnly(parsed.theme.options[4]), true);
+  const mobileVisible = visibleMobileThemeOptions(parsed.theme.options);
+  assert.deepEqual(mobileVisible.map((o) => o.id), ['accent', 'paper-bg', 'card-radius']);
+
+  // Option patch assets are collected for local caching.
+  const assets = applicableThemeAssetPaths(parsed.theme);
+  assert.ok(assets.includes('assets/bg/default.png'));
+  assert.ok(assets.includes('assets/bg/paper.png'));
+
+  // Resolve defaults and apply overrides.
+  const defaults = resolveThemeOptionValues(parsed.theme, null);
+  assert.deepEqual(defaults, {
+    accent: 'cobalt',
+    'paper-bg': true,
+    'card-radius': 12,
+    'win-opacity': 0.9,
+    'glass-blur': true,
+  });
+
+  const merged = applyThemeOptions(parsed.theme, {
+    accent: 'amber',
+    'paper-bg': false,
+    'card-radius': 24,
+  });
+  assert.equal(merged.light?.colors['control-on'], '#D97706');
+  assert.equal(merged.dark?.colors['control-on'], '#F59E0B');
+  assert.equal(merged.tokens?.['radius-card'], 24);
+  assert.equal(merged.backgrounds?.window, undefined);
+
+  // Wire host payload preserves options and resolveTheme applies stored option values.
+  const hostThemes = parseHostThemes({
+    installed: [{ id: 'midnight-paper', manifest: JSON.parse(manifestJson) }],
+  });
+  assert.equal(hostThemes.installed[0].manifest?.options?.length, 5);
+  const resolved = resolveTheme(hostThemes.installed[0], 'dark', false, false, {
+    accent: 'amber',
+    'card-radius': 22,
+  });
+  assert.equal(rgbaToArkHex(resolved.colors['control-on']), '#F59E0B');
+  assert.equal(resolved.radii.card, 22);
+
+  // Enforce max 8 options limit and range bounds validation.
+  const tooMany = [];
+  for (let i = 0; i <= THEME_MAX_OPTIONS; i++) {
+    tooMany.push({ id: `opt-${i}`, type: 'toggle', label: `Opt ${i}`, default: false });
+  }
+  const failTooMany = parseThemeManifestText(JSON.stringify({
+    kettuTheme: 2,
+    name: 'Too Many Options',
+    dark: { colors: { 'bg-app': '#111111' } },
+    options: tooMany,
+  }));
+  assert.equal(failTooMany.ok, false);
+  assert.deepEqual(themeOptionRangeBounds('backgrounds.window.blur'), { min: 0, max: 64 });
+  assert.equal(themeOptionRangeBounds('tokens.unknown-token'), null);
+
+  // Offline persistence round-trip.
+  const serialized = serializeThemeOptionsMap({
+    'midnight-paper': { accent: 'amber', 'paper-bg': false, 'card-radius': 24 },
+  });
+  const restored = parseThemeOptionsMap(serialized);
+  assert.deepEqual(restored['midnight-paper'], { accent: 'amber', 'paper-bg': false, 'card-radius': 24 });
+  assert.deepEqual(parseThemeOptionsMap('corrupt json'), {});
+});
+
+test('Background position alignment and 5-scenario notification sound routing', () => {
+  assert.equal(resolveThemeBackgroundAlignment('top left'), 'top-start');
+  assert.equal(resolveThemeBackgroundAlignment('right bottom'), 'bottom-end');
+  assert.equal(resolveThemeBackgroundAlignment('center top'), 'top');
+  assert.equal(resolveThemeBackgroundAlignment('10% 90%'), 'bottom-start');
+  assert.equal(resolveThemeBackgroundAlignment('85% 15%'), 'top-end');
+  assert.equal(resolveThemeBackgroundAlignment('50% 50%'), 'center');
+  assert.equal(resolveThemeBackgroundAlignment(undefined), 'center');
+
+  // All 5 scenarios: approval, turnEnded, bot, subtask, error.
+  assert.equal(resolveWaitingItemSoundScenario('permission'), 'approval');
+  assert.equal(resolveWaitingItemSoundScenario('bot_work'), 'bot');
+  assert.equal(resolveWaitingItemSoundScenario('routine_run'), 'subtask');
+  assert.equal(resolveTurnEventSoundScenario({ isError: false }), 'turnEnded');
+  assert.equal(resolveTurnEventSoundScenario({ isError: true }), 'error');
+  assert.equal(resolveTurnEventSoundScenario({ isError: false, isSubtask: true }), 'subtask');
+  assert.equal(resolveTurnEventSoundScenario({ isError: false, isRoutine: true }), 'subtask');
+  assert.equal(resolveTurnEventSoundScenario({ isError: false, sessionOrigin: 'subagent' }), 'subtask');
+  assert.equal(resolveTurnEventSoundScenario({ isError: false, parentId: 'parent-1' }), 'subtask');
+  assert.equal(resolveTurnEventSoundScenario({ isError: false, isBot: true }), 'bot');
+
+  assert.equal(parseHostSoundScenario('host:sound', { scenario: 'subtask' }), 'subtask');
+  assert.equal(parseHostSoundScenario('host:sound', { scenario: 'approval' }), 'approval');
+  assert.equal(parseHostSoundScenario('host:attention', { kind: 'routine-ended' }), 'subtask');
+  assert.equal(parseHostSoundScenario('host:attention', { kind: 'error' }), 'error');
+  assert.equal(parseHostSoundScenario('host:attention', { kind: 'turn-ended', soundScenario: 'subtask' }), 'subtask');
+  assert.equal(parseHostSoundScenario('other', { scenario: 'subtask' }), null);
 });

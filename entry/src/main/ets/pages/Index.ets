@@ -66,7 +66,7 @@ import {
   DEMO_SWARM_DONE_SESSION_ID,
 } from '../state/DemoHostResponder';
 import { AppStore, resolveLanguage } from '../state/AppStore';
-import type { HostEventUnsubscribe } from '../state/AppStore';
+import type { AppTurnCompletedEvent, HostEventUnsubscribe } from '../state/AppStore';
 import { deviceCache } from '../state/DeviceCacheStore';
 import type { HostWireEvent } from '../state/LiveSessions';
 import { notificationController } from '../state/NotificationController';
@@ -1312,6 +1312,7 @@ struct Index {
     };
     this.themeEventUnsub = this.store.onHostEvent((hostId: string, ev: HostWireEvent): void => {
       themeStore.handleHostWireEvent(this.store, hostId, ev.type, ev.raw);
+      notificationController.handleHostSoundEvent(ev.type, ev.raw);
     });
     this.store.onNotificationStateChanged = (
       items: NeedItem[],
@@ -1323,6 +1324,31 @@ struct Index {
       const lang = resolveLanguage(this.store.languagePreference, this.systemLanguage);
       void notificationController.syncWaitingItems(items, pendingPairingCount, foreground, lang, activeSessionId);
       void notificationController.syncPairingRequestNotification(pairingSummary, foreground, lang);
+    };
+    this.store.onTurnCompleted = (
+      ev: AppTurnCompletedEvent,
+      foreground: boolean,
+      activeSessionId: string | null,
+    ): void => {
+      if (foreground && activeSessionId !== null && ev.sessionId === activeSessionId) {
+        return;
+      }
+      const lang = resolveLanguage(this.store.languagePreference, this.systemLanguage);
+      void notificationController.publishTurnEvent({
+        hostId: ev.hostId,
+        hostName: ev.hostName,
+        sessionId: ev.sessionId,
+        sessionTitle: ev.sessionTitle,
+        agentName: ev.agentName,
+        summaryText: ev.summaryText,
+        isError: ev.isError,
+        isRoutine: ev.isRoutine,
+        isSubtask: ev.isSubtask,
+        isBot: ev.isBot,
+        sessionOrigin: ev.sessionOrigin,
+        parentId: ev.parentId,
+        routineId: ev.routineId,
+      }, lang);
     };
     this.store.loadAppearance();
     this.syncStatusBar();
@@ -1351,6 +1377,7 @@ struct Index {
     }
     this.store.onHostConnected = null;
     this.store.onNotificationStateChanged = null;
+    this.store.onTurnCompleted = null;
     this.store.closeConnections();
   }
 
@@ -2940,6 +2967,7 @@ struct Index {
             bottomSpace: Math.max(24, this.bottomInset + 20) + this.store.requestBarHeight,
             scopeHostId: this.store.selectedHostId ?? '',
             hideGreeting: true,
+            transparentBackground: true,
             sidebarSectionIndex: this.currentTab,
             onSelectSidebarSection: (idx: number): void => this.selectSectionFromSidebar(idx),
             onSelectSession: (sessionId: string): void => {
@@ -3081,7 +3109,7 @@ struct Index {
       }
       .width('100%')
       .height('100%')
-      .backgroundColor(this.palette().app);
+      .backgroundColor(Color.Transparent);
     }
   }
 

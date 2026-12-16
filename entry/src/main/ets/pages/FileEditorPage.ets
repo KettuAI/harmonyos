@@ -943,11 +943,12 @@ export struct FilePreviewPage {
   }
 
   private tokenColor(kind: string): string {
-    if (kind === 'keyword') return this.palette.violet;
-    if (kind === 'string') return this.palette.added;
-    if (kind === 'number') return this.palette.att;
-    if (kind === 'type') return this.palette.control;
-    if (kind === 'comment') return this.palette.faint;
+    if (kind === 'keyword') return this.palette.syntaxKeyword;
+    if (kind === 'string') return this.palette.syntaxString;
+    if (kind === 'number') return this.palette.syntaxNumber;
+    if (kind === 'function') return this.palette.syntaxFunction;
+    if (kind === 'type') return this.palette.syntaxType;
+    if (kind === 'comment') return this.palette.syntaxComment;
     return this.palette.ink;
   }
 

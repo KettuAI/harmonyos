@@ -15,6 +15,7 @@ import {
   splitMcpCommandLine,
 } from '@kettu/kit';
 import type {
+  CommunityListingDetail,
   McpAgentCost,
   McpCallRecord,
   McpCheck,
@@ -758,9 +759,76 @@ export struct McpServerPage {
     .backgroundColor(this.palette.desk);
   }
 
+  @State private checkingUpdates: boolean = false;
+
+  private async handleCheckUpdates(): Promise<void> {
+    if (this.checkingUpdates || this.server === null) return;
+    this.checkingUpdates = true;
+    const srv = this.server;
+    try {
+      let latestVer = '';
+      if (srv.source === 'kettu') {
+        const rawObj = srv.raw as Record<string, Object | null | undefined> | undefined;
+        const mktObj = rawObj !== undefined && typeof rawObj['marketplace'] === 'object' && rawObj['marketplace'] !== null
+          ? (rawObj['marketplace'] as Record<string, Object | null | undefined>)
+          : undefined;
+        const kettuPrefixId = srv.id.startsWith('kettu:') ? srv.id.substring(6).trim() : '';
+        const listingId = (mktObj !== undefined && typeof mktObj['listingId'] === 'string' ? mktObj['listingId'] : '') ||
+          (rawObj !== undefined && typeof rawObj['listingId'] === 'string' ? rawObj['listingId'] : '') ||
+          kettuPrefixId ||
+          srv.id;
+        if (listingId.length > 0) {
+          const detail = await this.store.fetchCommunityListing(this.hostId, listingId)
+            .catch((): CommunityListingDetail | null => null);
+          if (detail !== null && detail.version !== null && detail.version.length > 0) {
+            latestVer = detail.version;
+          }
+        }
+        if (latestVer.length === 0) {
+          const rawInstalled = await this.store.requestHost(this.hostId, 'market.communityInstalled', null)
+            .catch((): Object | null => null);
+          const rootRec = rawInstalled !== null && typeof rawInstalled === 'object'
+            ? (rawInstalled as Record<string, Object | null | undefined>)
+            : undefined;
+          const standings = rootRec !== undefined && typeof rootRec['standings'] === 'object' && rootRec['standings'] !== null
+            ? (rootRec['standings'] as Record<string, Object | null | undefined>)
+            : undefined;
+          if (standings !== undefined) {
+            const entry = (standings[listingId] ?? standings[srv.id]) as Record<string, Object | null | undefined> | undefined;
+            if (entry !== undefined && typeof entry['current'] === 'string' && entry['current'].trim().length > 0) {
+              latestVer = entry['current'].trim();
+            }
+          }
+        }
+      }
+      const servers = await this.store.fetchMcpLibraryServers(this.hostId).catch((): McpLibraryServer[] => []);
+      const refreshed = servers.find((s: McpLibraryServer): boolean => s.id === this.serverId) ?? null;
+      if (refreshed !== null && this.alive) this.server = refreshed;
+      const currentVer = refreshed?.version ?? srv.version ?? '';
+      if (latestVer.length > 0 && currentVer.length > 0 && latestVer !== currentVer) {
+        this.store.showToast(
+          this.mks().installedUpdateFoundToast.replace('{version}', latestVer),
+          '',
+          undefined,
+          'sparkles',
+        );
+      } else {
+        this.store.showToast(this.mks().installedUpToDateToast, '', undefined, 'check');
+      }
+    } catch {
+      this.store.showToast(this.mks().installedUpdateCheckFailedToast, '', undefined, 'alert');
+    } finally {
+      if (this.alive) this.checkingUpdates = false;
+    }
+  }
+
   @Builder
   private OverflowMenu() {
     Menu() {
+      MenuItem({ content: this.checkingUpdates ? this.mks().installedCheckingUpdates : this.mks().installedCheckUpdates })
+        .onClick((): void => {
+          void this.handleCheckUpdates();
+        });
       MenuItem({ content: this.mks().mcpCheckConnection })
         .onClick((): void => {
           void this.runCheck();

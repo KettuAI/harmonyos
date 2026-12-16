@@ -23,8 +23,12 @@ import {
   marketThemeTotalContrastIssues,
   resolveDiscoverTrustSignal,
   resolveMarketplaceLocalizedText,
+  resolveThemeLocalizedText,
+  resolveThemeOptionSwatch,
   THEME_PACKAGE_MAX_BYTES,
+  themeOptionIsDesktopOnly,
   themePinnedMode,
+  visibleMobileThemeOptions,
 } from '@kettu/kit';
 import type {
   FailedPluginTheme,
@@ -33,7 +37,13 @@ import type {
   MarketplaceDiscoverItem,
   MarketThemePart,
   MarketThemeSummary,
+  ThemeChoiceOption,
   ThemeMode,
+  ThemeOption,
+  ThemeOptionChoice,
+  ThemeOptionValues,
+  ThemeRangeOption,
+  ThemeToggleOption,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import { attachmentName, pickAttachments } from '../state/AttachmentPicker';
@@ -690,6 +700,297 @@ export struct ThemeListingDetailSection {
   }
 }
 
+function formatRangeOptionValue(opt: ThemeRangeOption, value: number): string {
+  const unit = opt.unit ?? '';
+  let displayNum = value;
+  if (unit === '%' && opt.max <= 1 && opt.min >= 0) {
+    displayNum = Math.round(value * 100);
+  }
+  const rounded = Math.abs(displayNum - Math.round(displayNum)) < 0.001
+    ? String(Math.round(displayNum))
+    : displayNum.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+  return unit.length > 0 ? `${rounded}${unit}` : rounded;
+}
+
+function sliderStepForRange(opt: ThemeRangeOption): number {
+  if (opt.step !== undefined && opt.step > 0) return opt.step;
+  const span = opt.max - opt.min;
+  if (span <= 2) return 0.05;
+  if (span <= 10) return 0.5;
+  return 1;
+}
+
+/**
+ * Renders declarative Format 2 theme options (`choice`, `toggle`, `range`) for an installed theme.
+ * Desktop-only options are filtered out automatically, and the entire section stays hidden when
+ * no mobile-visible options are declared.
+ */
+@Component
+export struct ThemeOptionsCard {
+  @StorageLink(THEME_REVISION_KEY) themeRev: number = 0;
+
+  @Prop theme: InstalledTheme;
+  @Prop palette: ThemePalette;
+  @Prop isDark: boolean = false;
+  @Prop lang: AppLanguage = 'en';
+  @Prop textSizeIndex: number = 2;
+  onChanged?: () => void;
+
+  private ms(): MarketplaceStrings {
+    return marketplaceStrings(this.lang);
+  }
+
+  private visibleOptions(): ThemeOption[] {
+    const _rev = this.themeRev;
+    void _rev;
+    const manifest = manifestOfInstalledTheme(this.theme);
+    return visibleMobileThemeOptions(manifest?.options);
+  }
+
+  private hasHiddenDesktopOptions(): boolean {
+    const manifest = manifestOfInstalledTheme(this.theme);
+    const all = manifest?.options;
+    if (all === undefined || all.length === 0) return false;
+    for (let i = 0; i < all.length; i++) {
+      if (themeOptionIsDesktopOnly(all[i])) return true;
+    }
+    return false;
+  }
+
+  private resolvedValues(): ThemeOptionValues {
+    const _rev = this.themeRev;
+    void _rev;
+    return themeStore.resolvedOptionValuesFor(this.theme);
+  }
+
+  private hasCustomOverrides(): boolean {
+    const _rev = this.themeRev;
+    void _rev;
+    const stored = themeStore.optionValuesFor(this.theme.id);
+    const manifest = manifestOfInstalledTheme(this.theme);
+    const opts = manifest?.options;
+    if (opts === undefined) return false;
+    for (let i = 0; i < opts.length; i++) {
+      const opt = opts[i];
+      if (themeOptionIsDesktopOnly(opt)) continue;
+      const val = stored[opt.id];
+      if (val !== undefined && val !== opt.default) return true;
+    }
+    return false;
+  }
+
+  private boolValueOf(opt: ThemeToggleOption): boolean {
+    const val = this.resolvedValues()[opt.id];
+    return typeof val === 'boolean' ? val : opt.default;
+  }
+
+  private choiceValueOf(opt: ThemeChoiceOption): string {
+    const val = this.resolvedValues()[opt.id];
+    return typeof val === 'string' ? val : opt.default;
+  }
+
+  private numberValueOf(opt: ThemeRangeOption): number {
+    const val = this.resolvedValues()[opt.id];
+    return typeof val === 'number' && Number.isFinite(val) ? val : opt.default;
+  }
+
+  private updateOption(optionId: string, value: string | boolean | number): void {
+    themeStore.setThemeOption(this.theme.id, optionId, value);
+    if (this.onChanged !== undefined) this.onChanged();
+  }
+
+  @Builder
+  private ChoiceOptionRow(opt: ThemeChoiceOption) {
+    Column({ space: 8 }) {
+      Column({ space: 2 }) {
+        Text(resolveThemeLocalizedText(opt.label, this.lang))
+          .fontSize(scaledFont(14, this.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink);
+        if (opt.description !== undefined && resolveThemeLocalizedText(opt.description, this.lang).length > 0) {
+          Text(resolveThemeLocalizedText(opt.description, this.lang))
+            .fontSize(scaledFont(12, this.textSizeIndex))
+            .fontColor(this.palette.ink3)
+            .lineHeight(17);
+        }
+      }
+      .alignItems(HorizontalAlign.Start)
+      .width('100%');
+
+      Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
+        ForEach(opt.choices, (choice: ThemeOptionChoice) => {
+          Row({ space: 6 }) {
+            if (resolveThemeOptionSwatch(choice.swatch, this.isDark) !== null) {
+              Column()
+                .width(12)
+                .height(12)
+                .borderRadius(6)
+                .backgroundColor(resolveThemeOptionSwatch(choice.swatch, this.isDark)!)
+                .border({ width: 0.5, color: this.palette.line });
+            }
+            Text(resolveThemeLocalizedText(choice.label, this.lang))
+              .fontSize(scaledFont(12.5, this.textSizeIndex))
+              .fontWeight(this.choiceValueOf(opt) === choice.value ? FontWeight.Medium : FontWeight.Regular)
+              .fontColor(this.choiceValueOf(opt) === choice.value ? this.palette.control : this.palette.ink);
+          }
+          .padding({ left: 10, right: 11, top: 6, bottom: 6 })
+          .margin({ right: 8, bottom: 8 })
+          .borderRadius(999)
+          .backgroundColor(this.choiceValueOf(opt) === choice.value ? this.palette.controlTint : this.palette.subtle)
+          .border({
+            width: this.choiceValueOf(opt) === choice.value ? 1.5 : 0.5,
+            color: this.choiceValueOf(opt) === choice.value ? this.palette.control : this.palette.line,
+          })
+          .alignItems(VerticalAlign.Center)
+          .onClick((): void => this.updateOption(opt.id, choice.value));
+        }, (choice: ThemeOptionChoice): string => `opt-${opt.id}-${choice.value}-${this.choiceValueOf(opt) === choice.value ? '1' : '0'}-${this.isDark ? 'd' : 'l'}`);
+      }
+      .width('100%');
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start);
+  }
+
+  @Builder
+  private ToggleOptionRow(opt: ThemeToggleOption) {
+    Row({ space: 12 }) {
+      Column({ space: 2 }) {
+        Text(resolveThemeLocalizedText(opt.label, this.lang))
+          .fontSize(scaledFont(14, this.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink);
+        if (opt.description !== undefined && resolveThemeLocalizedText(opt.description, this.lang).length > 0) {
+          Text(resolveThemeLocalizedText(opt.description, this.lang))
+            .fontSize(scaledFont(12, this.textSizeIndex))
+            .fontColor(this.palette.ink3)
+            .lineHeight(17);
+        }
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1);
+
+      Toggle({
+        type: ToggleType.Switch,
+        isOn: this.boolValueOf(opt),
+      })
+        .selectedColor(this.palette.switchOn)
+        .onChange((isOn: boolean): void => this.updateOption(opt.id, isOn));
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Center);
+  }
+
+  @Builder
+  private RangeOptionRow(opt: ThemeRangeOption) {
+    Column({ space: 4 }) {
+      Row({ space: 8 }) {
+        Text(resolveThemeLocalizedText(opt.label, this.lang))
+          .fontSize(scaledFont(14, this.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink)
+          .layoutWeight(1);
+        Text(formatRangeOptionValue(opt, this.numberValueOf(opt)))
+          .fontSize(scaledFont(12.5, this.textSizeIndex))
+          .fontFamily(MONO_FONT_FAMILY)
+          .fontColor(this.palette.ink2);
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center);
+
+      if (opt.description !== undefined && resolveThemeLocalizedText(opt.description, this.lang).length > 0) {
+        Text(resolveThemeLocalizedText(opt.description, this.lang))
+          .fontSize(scaledFont(12, this.textSizeIndex))
+          .fontColor(this.palette.ink3)
+          .lineHeight(17)
+          .width('100%');
+      }
+
+      Slider({
+        value: this.numberValueOf(opt),
+        min: opt.min,
+        max: opt.max,
+        step: sliderStepForRange(opt),
+        style: SliderStyle.OutSet,
+      })
+        .width('100%')
+        .selectedColor(this.palette.switchOn)
+        .trackColor(this.palette.line)
+        .blockColor('#FFFFFF')
+        .onChange((val: number, mode: SliderChangeMode): void => {
+          if (mode === SliderChangeMode.Moving || mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
+            this.updateOption(opt.id, val);
+          }
+        });
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start);
+  }
+
+  build() {
+    if (this.visibleOptions().length > 0) {
+      Column({ space: 8 }) {
+        Row({ space: 8 }) {
+          Text(this.ms().themeOptionsSection)
+            .fontSize(scaledFont(13, this.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink3)
+            .layoutWeight(1);
+          if (this.hasCustomOverrides()) {
+            Text(this.ms().themeOptionsReset)
+              .fontSize(scaledFont(12.5, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.control)
+              .onClick((): void => {
+                themeStore.resetThemeOptions(this.theme.id);
+                if (this.onChanged !== undefined) this.onChanged();
+              });
+          }
+        }
+        .width('100%')
+        .padding({ left: 4, right: 4 })
+        .alignItems(VerticalAlign.Center);
+
+        Column({ space: 0 }) {
+          ForEach(this.visibleOptions(), (opt: ThemeOption, idx: number) => {
+            if (idx > 0) {
+              Column()
+                .width('100%')
+                .height(0.5)
+                .backgroundColor(this.palette.lineSubtle);
+            }
+            Column() {
+              if (opt.type === 'choice') {
+                this.ChoiceOptionRow(opt as ThemeChoiceOption);
+              } else if (opt.type === 'toggle') {
+                this.ToggleOptionRow(opt as ThemeToggleOption);
+              } else {
+                this.RangeOptionRow(opt as ThemeRangeOption);
+              }
+            }
+            .width('100%')
+            .padding({ left: 14, right: 14, top: 12, bottom: 12 });
+          }, (opt: ThemeOption): string => `theme-opt-${this.theme.id}-${opt.id}-${this.themeRev}`);
+        }
+        .width('100%')
+        .borderRadius(18)
+        .backgroundColor(this.palette.card)
+        .clip(true);
+
+        if (this.hasHiddenDesktopOptions()) {
+          Text(this.ms().themeOptionsDesktopHiddenNote)
+            .fontSize(scaledFont(11.5, this.textSizeIndex))
+            .fontColor(this.palette.faint)
+            .lineHeight(16)
+            .padding({ left: 4, right: 4 })
+            .width('100%');
+        }
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start);
+    }
+  }
+}
+
 /** Full Installed > Themes management body used in Marketplace and offline Settings fallback. */
 @Component
 export struct InstalledThemesSection {
@@ -710,6 +1011,7 @@ export struct InstalledThemesSection {
   /** Optional map of marketplace listingId -> latest available version string for Update buttons. */
   @Prop discoverVersions: Record<string, string> = {};
   onOpenPlugin?: (pluginId: string) => void;
+  onOpenListing?: (listingId: string) => void;
   onOpenDiscoverThemes?: () => void;
   onThemesChanged?: () => void;
 
@@ -719,6 +1021,12 @@ export struct InstalledThemesSection {
   @State private brokenNotice: BrokenThemeNotice | null = null;
   @State private busyId: string = '';
   @State private reinstallingBroken: boolean = false;
+  @State private checkingUpdatesId: string = '';
+  @State private checkedLatestVersions: Record<string, string> = {};
+
+  // Installed theme detail / Theme Home sheet
+  @State private detailThemeId: string = '';
+  @State private detailSheetOpen: boolean = false;
 
   // Import sheet state (.json text or .zip base64)
   @State private importSheetOpen: boolean = false;
@@ -783,9 +1091,79 @@ export struct InstalledThemesSection {
 
   private hasMarketplaceUpdate(theme: InstalledTheme): boolean {
     if (theme.source !== 'marketplace' || theme.marketplace === undefined) return false;
-    const latest = this.discoverVersions[theme.marketplace.listingId];
+    const lid = theme.marketplace.listingId;
+    const latest = this.checkedLatestVersions[lid] ?? this.discoverVersions[lid];
     if (latest === undefined || latest.length === 0) return false;
     return latest !== theme.marketplace.version;
+  }
+
+  private activeInstalledWithOptions(): InstalledTheme | null {
+    const _rev = this.themeRev;
+    void _rev;
+    if (this.selectedThemeId === KETTU_THEME_BUILTIN_ID) return null;
+    for (let i = 0; i < this.installedList.length; i++) {
+      if (this.installedList[i].id === this.selectedThemeId) {
+        const m = manifestOfInstalledTheme(this.installedList[i]);
+        return visibleMobileThemeOptions(m?.options).length > 0 ? this.installedList[i] : null;
+      }
+    }
+    return null;
+  }
+
+  private currentDetailTheme(): InstalledTheme | null {
+    if (this.detailThemeId.length === 0) return null;
+    for (let i = 0; i < this.installedList.length; i++) {
+      if (this.installedList[i].id === this.detailThemeId) return this.installedList[i];
+    }
+    return null;
+  }
+
+  private openThemeDetail(theme: InstalledTheme): void {
+    this.detailThemeId = theme.id;
+    this.detailSheetOpen = true;
+  }
+
+  private async checkThemeForUpdates(theme: InstalledTheme): Promise<void> {
+    if (this.checkingUpdatesId.length > 0) return;
+    if (!this.online || this.hostId.length === 0) {
+      this.store.showToast(this.ms().themeOfflineBanner, '', undefined, 'info');
+      return;
+    }
+    this.checkingUpdatesId = theme.id;
+    try {
+      if (theme.marketplace !== undefined) {
+        const lid = theme.marketplace.listingId;
+        const detail = await this.store.fetchCommunityListing(this.hostId, lid);
+        const latestVer = detail?.version ?? (detail !== null && detail.versions.length > 0 ? detail.versions[0] : '');
+        if (latestVer.length > 0) {
+          const nextMap: Record<string, string> = {};
+          const keys = Object.keys(this.checkedLatestVersions);
+          for (let i = 0; i < keys.length; i++) nextMap[keys[i]] = this.checkedLatestVersions[keys[i]];
+          nextMap[lid] = latestVer;
+          this.checkedLatestVersions = nextMap;
+        }
+        await themeStore.refresh(this.store, this.hostId);
+        this.syncMirror();
+        if (latestVer.length > 0 && latestVer !== theme.marketplace.version) {
+          this.store.showToast(
+            this.ms().installedUpdateFoundToast.replace('{version}', latestVer),
+            '',
+            undefined,
+            'sparkles',
+          );
+        } else {
+          this.store.showToast(this.ms().installedUpToDateToast, '', undefined, 'check');
+        }
+      } else {
+        await themeStore.refresh(this.store, this.hostId);
+        this.syncMirror();
+        this.store.showToast(this.ms().installedUpToDateToast, '', undefined, 'check');
+      }
+    } catch {
+      this.store.showToast(this.ms().installedUpdateCheckFailedToast, '', undefined, 'alert');
+    } finally {
+      this.checkingUpdatesId = '';
+    }
   }
 
   private sourceSubtitle(theme: InstalledTheme): string {
@@ -1017,6 +1395,231 @@ export struct InstalledThemesSection {
       this.conflictBusy = false;
       this.syncMirror();
       if (this.onThemesChanged !== undefined) this.onThemesChanged();
+    }
+  }
+
+  @Builder
+  private DetailOverflowMenu(theme: InstalledTheme) {
+    Menu() {
+      MenuItem({ content: this.checkingUpdatesId === theme.id ? this.ms().installedCheckingUpdates : this.ms().installedCheckUpdates })
+        .onClick((): void => {
+          void this.checkThemeForUpdates(theme);
+        });
+      if (theme.marketplace !== undefined && this.onOpenListing !== undefined) {
+        MenuItem({ content: this.ms().installedViewInDiscover })
+          .onClick((): void => {
+            const lid = theme.marketplace?.listingId;
+            this.detailSheetOpen = false;
+            if (lid !== undefined && this.onOpenListing !== undefined) {
+              this.onOpenListing(lid);
+            }
+          });
+      }
+      if (visibleMobileThemeOptions(manifestOfInstalledTheme(theme)?.options).length > 0) {
+        MenuItem({ content: this.ms().themeOptionsReset })
+          .onClick((): void => {
+            themeStore.resetThemeOptions(theme.id);
+            this.store.showToast(this.ms().themeOptionsResetToast, '', undefined, 'check');
+            if (this.onThemesChanged !== undefined) this.onThemesChanged();
+          });
+      }
+      if (this.online && !theme.builtin && theme.source !== 'plugin') {
+        MenuItem({ content: this.ms().themeActionRemove })
+          .onClick((): void => {
+            this.detailSheetOpen = false;
+            this.removeTarget = theme;
+            this.removeSheetOpen = true;
+          });
+      }
+    }
+  }
+
+  @Builder
+  private ThemeDetailSheetBuilder() {
+    if (this.currentDetailTheme() !== null) {
+      Column({ space: 0 }) {
+        // Header with title, overflow menu (`…` with Check for updates), and close button
+        Row({ space: 8 }) {
+          Column({ space: 2 }) {
+            Text(this.currentDetailTheme()!.name)
+              .fontSize(scaledFont(18, this.textSizeIndex))
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.ink)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
+            Text(this.sourceSubtitle(this.currentDetailTheme()!))
+              .fontSize(scaledFont(12, this.textSizeIndex))
+              .fontColor(this.palette.ink3)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1);
+
+          Button({ type: ButtonType.Circle }) {
+            if (this.checkingUpdatesId === this.currentDetailTheme()!.id) {
+              TurnDots({ color: this.palette.ink2, dotGridSize: 12 });
+            } else {
+              KettuIcon({ icon: 'more', iconSize: 16, tint: this.palette.ink2 });
+            }
+          }
+          .width(34)
+          .height(34)
+          .backgroundColor(this.palette.subtle)
+          .bindMenu(this.DetailOverflowMenu(this.currentDetailTheme()!));
+
+          Button({ type: ButtonType.Circle }) {
+            KettuIcon({ icon: 'close', iconSize: 16, tint: this.palette.ink2 });
+          }
+          .width(34)
+          .height(34)
+          .backgroundColor(this.palette.subtle)
+          .onClick((): void => { this.detailSheetOpen = false; });
+        }
+        .width('100%')
+        .padding({ left: 18, right: 18, top: 18, bottom: 12 })
+        .alignItems(VerticalAlign.Center);
+
+        Scroll() {
+          Column({ space: 14 }) {
+            // Live Light / Dark preview reflecting current option values
+            Row({ space: 10 }) {
+              if (this.pinnedModeForInstalled(this.currentDetailTheme()!) !== 'dark') {
+                Column({ space: 5 }) {
+                  ThemeSwatchPreview({
+                    light: resolveInstalledThemePreview(
+                      this.currentDetailTheme()!,
+                      false,
+                      themeStore.optionValuesFor(this.currentDetailTheme()!.id),
+                    ),
+                    dark: resolveInstalledThemePreview(
+                      this.currentDetailTheme()!,
+                      false,
+                      themeStore.optionValuesFor(this.currentDetailTheme()!.id),
+                    ),
+                    pinnedMode: 'light',
+                    swatchWidth: 148,
+                    swatchHeight: 82,
+                    cornerRadius: 14,
+                    frameColor: this.palette.line,
+                    active: !this.isDark && this.selectedThemeId === this.currentDetailTheme()!.id,
+                    activeColor: this.palette.control,
+                  });
+                  Text(this.ms().themeLightPreview)
+                    .fontSize(scaledFont(11.5, this.textSizeIndex))
+                    .fontColor(this.palette.ink3);
+                }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Center);
+              }
+              if (this.pinnedModeForInstalled(this.currentDetailTheme()!) !== 'light') {
+                Column({ space: 5 }) {
+                  ThemeSwatchPreview({
+                    light: resolveInstalledThemePreview(
+                      this.currentDetailTheme()!,
+                      true,
+                      themeStore.optionValuesFor(this.currentDetailTheme()!.id),
+                    ),
+                    dark: resolveInstalledThemePreview(
+                      this.currentDetailTheme()!,
+                      true,
+                      themeStore.optionValuesFor(this.currentDetailTheme()!.id),
+                    ),
+                    pinnedMode: 'dark',
+                    swatchWidth: 148,
+                    swatchHeight: 82,
+                    cornerRadius: 14,
+                    frameColor: this.palette.line,
+                    active: this.isDark && this.selectedThemeId === this.currentDetailTheme()!.id,
+                    activeColor: this.palette.control,
+                  });
+                  Text(this.ms().themeDarkPreview)
+                    .fontSize(scaledFont(11.5, this.textSizeIndex))
+                    .fontColor(this.palette.ink3);
+                }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Center);
+              }
+            }
+            .width('100%')
+            .padding(14)
+            .borderRadius(18)
+            .backgroundColor(this.palette.card);
+
+            // Primary action buttons (Update if available + Use / Active)
+            Row({ space: 10 }) {
+              if (this.online && this.hasMarketplaceUpdate(this.currentDetailTheme()!)) {
+                Button(this.busyId === this.currentDetailTheme()!.id
+                  ? this.ms().actionInstalling
+                  : this.ms().themeActionUpdate)
+                  .type(ButtonType.Capsule)
+                  .layoutWeight(1)
+                  .height(40)
+                  .fontSize(scaledFont(14, this.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.control)
+                  .backgroundColor(this.palette.controlTint)
+                  .enabled(this.busyId.length === 0)
+                  .onClick((): void => {
+                    const target = this.currentDetailTheme();
+                    if (target !== null) void this.updateMarketplaceTheme(target);
+                  });
+              }
+
+              Button(this.selectedThemeId === this.currentDetailTheme()!.id
+                ? this.ms().themeActionActive
+                : this.ms().themeActionUse)
+                .type(ButtonType.Capsule)
+                .layoutWeight(1)
+                .height(40)
+                .fontSize(scaledFont(14, this.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.selectedThemeId === this.currentDetailTheme()!.id
+                  ? this.palette.ink2 : this.palette.onFill)
+                .backgroundColor(this.selectedThemeId === this.currentDetailTheme()!.id
+                  ? this.palette.subtle : this.palette.control)
+                .enabled(this.selectedThemeId !== this.currentDetailTheme()!.id)
+                .onClick((): void => {
+                  const target = this.currentDetailTheme();
+                  if (target !== null) this.applyInstalled(target);
+                });
+            }
+            .width('100%');
+
+            // Format 2 declarative theme options (hidden automatically when none exist)
+            ThemeOptionsCard({
+              theme: this.currentDetailTheme()!,
+              palette: this.palette,
+              isDark: this.isDark,
+              lang: this.lang,
+              textSizeIndex: this.textSizeIndex,
+              onChanged: (): void => {
+                if (this.onThemesChanged !== undefined) this.onThemesChanged();
+              },
+            });
+
+            if (ignoredDesktopPartsOfTheme(this.currentDetailTheme()!).length > 0) {
+              Text(this.ms().themeIgnoredNotice.replace(
+                '{parts}',
+                ignoredDesktopPartsOfTheme(this.currentDetailTheme()!).join(', '),
+              ))
+                .fontSize(scaledFont(12, this.textSizeIndex))
+                .fontColor(this.palette.faint)
+                .lineHeight(17)
+                .padding({ left: 4, right: 4 })
+                .width('100%');
+            }
+          }
+          .width('100%')
+          .padding({ left: 18, right: 18, top: 4, bottom: 28 });
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .scrollBar(BarState.Off);
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.palette.app);
     }
   }
 
@@ -1305,8 +1908,8 @@ export struct InstalledThemesSection {
 
           Row({ space: 12 }) {
             ThemeSwatchPreview({
-              light: resolveInstalledThemePreview(theme, false),
-              dark: resolveInstalledThemePreview(theme, true),
+              light: resolveInstalledThemePreview(theme, false, themeStore.optionValuesFor(theme.id)),
+              dark: resolveInstalledThemePreview(theme, true, themeStore.optionValuesFor(theme.id)),
               pinnedMode: this.pinnedModeForInstalled(theme),
               swatchWidth: 56,
               swatchHeight: 42,
@@ -1426,13 +2029,28 @@ export struct InstalledThemesSection {
           }
           .width('100%')
           .padding({ left: 14, right: 14, top: 12, bottom: 12 })
-          .alignItems(VerticalAlign.Center);
+          .alignItems(VerticalAlign.Center)
+          .onClick((): void => this.openThemeDetail(theme));
         }, (theme: InstalledTheme): string => `inst-theme-${theme.id}-${this.themeRev}`);
       }
       .width('100%')
       .borderRadius(20)
       .backgroundColor(this.palette.card)
       .clip(true);
+
+      // 3b. Active theme declarative options (hidden when active theme has no mobile-visible options)
+      if (this.activeInstalledWithOptions() !== null) {
+        ThemeOptionsCard({
+          theme: this.activeInstalledWithOptions()!,
+          palette: this.palette,
+          isDark: this.isDark,
+          lang: this.lang,
+          textSizeIndex: this.textSizeIndex,
+          onChanged: (): void => {
+            if (this.onThemesChanged !== undefined) this.onThemesChanged();
+          },
+        });
+      }
 
       // 4. Failed themes & failed plugin themes (amber warnings, never red)
       if (this.failedList.length > 0 || this.failedPluginsList.length > 0) {
@@ -1568,6 +2186,16 @@ export struct InstalledThemesSection {
       .width('100%');
 
       // Zero-size sheet anchors
+      Column()
+        .width(0)
+        .height(0)
+        .bindSheet($$this.detailSheetOpen, this.ThemeDetailSheetBuilder(), {
+          height: SheetSize.LARGE,
+          showClose: false,
+          backgroundColor: this.palette.app,
+          onDisappear: (): void => { this.detailSheetOpen = false; },
+        });
+
       Column()
         .width(0)
         .height(0)

@@ -1,8 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LiveSessions } from '../main/ets/state/LiveSessions.ts';
-import { parseHostSettings, parseRelayRegionSamples } from '../main/ets/state/HostAdminProtocol.ts';
-import { isRawOfficialEndpoint, RELAY_URL } from '../../../kettu_kit/src/main/ets/index.ts';
+import { parseHostSettings, parseInstalledPlugin, parseRelayRegionSamples } from '../main/ets/state/HostAdminProtocol.ts';
+import { parsePluginSetting } from '../main/ets/state/BotProtocol.ts';
+import { parsePluginSettingsList } from '../main/ets/state/MarketplaceProtocol.ts';
+import {
+  isRawOfficialEndpoint,
+  pluginSettingDescription,
+  pluginSettingOptionTitle,
+  pluginSettingTitle,
+  RELAY_URL,
+} from '../../../kettu_kit/src/main/ets/index.ts';
 
 test('LiveSessions parses image-refs, decodes sessions.blob base64url, and hydrates tool-digests via sessions.entry', () => {
   const wire = new LiveSessions('h1', 'Mac');
@@ -457,4 +465,57 @@ test('multi-relay host-admin RPCs, HostDetails.multiRelay, and settings fields r
   const modeReq = wire.remoteSetRelayMode('priority');
   assert.equal(modeReq.method, 'remote.setRelayMode');
   assert.deepEqual(modeReq.params, { mode: 'priority' });
+});
+
+test('Plugin settings parser supports multi-language objects on title, description, and options[].title', () => {
+  const rawSettings = [
+    {
+      key: 'region',
+      type: 'select',
+      title: { en: 'API Region', 'zh-CN': '接口区域' },
+      description: { en: 'Pick the closest endpoint.', 'zh-CN': '选择最近的服务器节点。' },
+      default: 'us',
+      options: [
+        { value: 'us', title: { en: 'United States', 'zh-CN': '美国节点' } },
+        { value: 'eu', title: 'Europe', titles: { 'zh-CN': '欧洲节点' } },
+      ],
+    },
+    {
+      key: 'autoSync',
+      type: 'boolean',
+      title: { 'zh-CN': '自动同步', en: 'Auto sync' },
+      description: { 'zh-CN': '定时后台刷新。' },
+      default: true,
+    },
+  ];
+
+  const parsedList = parsePluginSettingsList(rawSettings);
+  assert.equal(parsedList.length, 2);
+  assert.equal(pluginSettingTitle(parsedList[0], 'zh-CN'), '接口区域');
+  assert.equal(pluginSettingTitle(parsedList[0], 'en'), 'API Region');
+  assert.equal(pluginSettingDescription(parsedList[0], 'zh-CN'), '选择最近的服务器节点。');
+  assert.equal(pluginSettingDescription(parsedList[0], 'en'), 'Pick the closest endpoint.');
+  assert.equal(pluginSettingOptionTitle(parsedList[0].options[0], 'zh-CN'), '美国节点');
+  assert.equal(pluginSettingOptionTitle(parsedList[0].options[0], 'en'), 'United States');
+  assert.equal(pluginSettingOptionTitle(parsedList[0].options[1], 'zh-CN'), '欧洲节点');
+  assert.equal(pluginSettingDescription(parsedList[1], 'zh-CN'), '定时后台刷新。');
+
+  // Verify HostAdminProtocol (`parseInstalledPlugin`) and BotProtocol (`parsePluginSetting`) share behavior.
+  const installed = parseInstalledPlugin({
+    id: 'plg-i18n',
+    source: { kind: 'marketplace' },
+    enabled: true,
+    contents: {
+      name: 'I18n Plugin',
+      settings: rawSettings,
+    },
+    values: {},
+    secretsSet: [],
+  });
+  assert.equal(pluginSettingTitle(installed.contents.settings[0], 'zh-CN'), '接口区域');
+  assert.equal(pluginSettingOptionTitle(installed.contents.settings[0].options[0], 'zh-CN'), '美国节点');
+
+  const botSetting = parsePluginSetting(rawSettings[0]);
+  assert.equal(pluginSettingTitle(botSetting, 'zh-CN'), '接口区域');
+  assert.equal(pluginSettingDescription(botSetting, 'en'), 'Pick the closest endpoint.');
 });
