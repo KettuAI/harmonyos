@@ -8,9 +8,9 @@ import {
 import {
   closesMathFence,
   INLINE_MATH_SENTINEL,
+  isThematicBreakAtListScope,
   matchDisplayMathSpanAt,
   mathIndentWidth,
-  mathListItemContentIndent,
   openingMathFence,
   parseGitHubAlertMarker,
   prepareInlineSvgMarkup,
@@ -18,6 +18,7 @@ import {
   skipQuotePrefix,
   stripQuoteDepth,
   updateInlineSvgDepth,
+  updateListIndentStack,
 } from './MediaReferences';
 import type { MarkdownAlertKind, MathFenceMarker, MediaReference } from './MediaReferences';
 import { sanitizeSessionText } from './SessionSanitizer';
@@ -1043,8 +1044,20 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
 
   const blocks: MarkdownBlock[] = [];
   const paragraph: string[] = [];
+  const listStack: ActiveListContext[] = [];
   let activeList: ActiveListContext | undefined;
   let formulaCounter = options?.formulasBefore ?? 0;
+
+  const syncActiveListForIndent = (col: number): void => {
+    while (listStack.length > 0 && listStack[listStack.length - 1].contentIndent > col) {
+      listStack.pop();
+    }
+    activeList = listStack.length > 0 ? listStack[listStack.length - 1] : undefined;
+  };
+  const clearActiveLists = (): void => {
+    listStack.length = 0;
+    activeList = undefined;
+  };
 
   const flush = (atEnd: boolean): void => {
     if (paragraph.length === 0) return;
@@ -1075,6 +1088,12 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
     if (trimmed.length === 0) {
       flush(false);
       continue;
+    }
+
+    const preRuleMaxIndent = activeList !== undefined ? activeList.contentIndent : 0;
+    const isScopedRule = RULE_RE.test(line) || isThematicBreakAtListScope(line, preRuleMaxIndent);
+    if (!isScopedRule) {
+      syncActiveListForIndent(indent);
     }
 
     // Check for fenced code block (top-level <= 3 spaces OR indented inside active list item).
@@ -1119,7 +1138,7 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
     const heading = HEADING_RE.exec(line);
     if (heading !== null) {
       flush(false);
-      activeList = undefined;
+      clearActiveLists();
       const rawHeading = (heading[2] ?? '').replace(/[ \t]+#+[ \t]*$/, '');
       const cleaned = sanitizeLineForMarkdown(rawHeading, index === lines.length - 1);
       if (!(rawHeading.includes('\uE200') && rawHeading.trim().length > 0 && cleaned.trim().length === 0)) {
@@ -1128,9 +1147,9 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
       continue;
     }
 
-    if (RULE_RE.test(line)) {
+    if (isScopedRule) {
       flush(false);
-      activeList = undefined;
+      syncActiveListForIndent(indent);
       blocks.push({ kind: 'rule', spans: [] });
       continue;
     }
@@ -1145,7 +1164,10 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
       const taskDone = isTask ? taskMark !== ' ' : undefined;
       const marker = isTask ? (taskDone ? '☑' : '☐') : /^\d/.test(list[2]) ? list[2] : '•';
       const contentIndent = Math.max(listIndent + 2, list[1].length + list[2].length + 1);
-      activeList = { marker, level, contentIndent, task: taskDone };
+      syncActiveListForIndent(listIndent);
+      const nextCtx: ActiveListContext = { marker, level, contentIndent, task: taskDone };
+      listStack.push(nextCtx);
+      activeList = nextCtx;
 
       const itemLines: string[] = [list[4] ?? ''];
       // Gather lazy/indented continuation lines belonging to this list item before any blank line or new block.
@@ -1155,7 +1177,7 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
         const peekIndent = leadingSpaces(peek);
         if (peekIndent < listIndent + 2) break;
         if (LIST_RE.test(peek) || FENCE_RE.test(peek) || HEADING_RE.test(peek) ||
-          RULE_RE.test(peek) || /^\s*>/.test(peek)) {
+          RULE_RE.test(peek) || isThematicBreakAtListScope(peek, contentIndent) || /^\s*>/.test(peek)) {
           break;
         }
         index++;
@@ -1182,7 +1204,7 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
         if (peek.trim().length === 0) break;
         if (leadingSpaces(peek) < activeList.contentIndent) break;
         if (LIST_RE.test(peek) || FENCE_RE.test(peek) || HEADING_RE.test(peek) ||
-          RULE_RE.test(peek) || /^\s*>/.test(peek)) {
+          RULE_RE.test(peek) || isThematicBreakAtListScope(peek, activeList.contentIndent) || /^\s*>/.test(peek)) {
           break;
         }
         index++;
@@ -1205,7 +1227,7 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
 
     if (/^\s{0,3}>/.test(line)) {
       flush(false);
-      activeList = undefined;
+      clearActiveLists();
       const quote: string[] = [line.replace(/^\s{0,3}>\s?/, '')];
       while (index + 1 < lines.length && /^\s{0,3}>/.test(lines[index + 1])) {
         quote.push(lines[++index].replace(/^\s{0,3}>\s?/, ''));
@@ -1233,7 +1255,7 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
 
     if (line.includes('|') && index + 1 < lines.length && TABLE_RULE_RE.test(lines[index + 1])) {
       flush(false);
-      activeList = undefined;
+      clearActiveLists();
       const header = tableCells(line, false, refs);
       const alignments = parseTableAlignments(lines[index + 1]);
       const columnCount = Math.max(header.length, alignments.length);
@@ -1252,7 +1274,7 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
       continue;
     }
 
-    activeList = undefined;
+    clearActiveLists();
     paragraph.push(line);
   }
 
@@ -1270,6 +1292,7 @@ function hasLinkReferenceDefinition(lines: string[]): boolean {
   let fence: MathFenceMarker | null = null;
   let confirmedMathEnd = -1;
   let unclosedEofMath = false;
+  const listIndentStack: number[] = [];
   let listContentIndent = 0;
   let inIndentedCode = false;
   let blankBefore = true;
@@ -1287,6 +1310,7 @@ function hasLinkReferenceDefinition(lines: string[]): boolean {
       }
     }
     if (q.depth !== prevQuoteDepth) {
+      listIndentStack.length = 0;
       listContentIndent = 0;
       inIndentedCode = false;
       blankBefore = true;
@@ -1297,15 +1321,9 @@ function hasLinkReferenceDefinition(lines: string[]): boolean {
     const blank = stripped.trim().length === 0;
     let isCurrentListItem = false;
     if (!blank) {
-      const itemIndent = mathListItemContentIndent(line);
-      if (itemIndent >= 0) {
-        listContentIndent = itemIndent;
-        isCurrentListItem = true;
-      } else if (listContentIndent > 0 && mathIndentWidth(stripped) < listContentIndent) {
-        if (blankBefore || openingMathFence(line, false) !== null || /^#{1,6}(?:[ \t]|$)/.test(stripped.trimStart())) {
-          listContentIndent = 0;
-        }
-      }
+      const listState = updateListIndentStack(listIndentStack, line, stripped, blankBefore);
+      listContentIndent = listState.listContentIndent;
+      isCurrentListItem = listState.isCurrentListItem;
     }
     if (!blank) {
       const indentThreshold = listContentIndent > 0 ? listContentIndent + 4 : 4;
@@ -1385,6 +1403,7 @@ export function splitReply(text: string): string[] {
   let confirmedMathEnd = -1;
   let unclosedEofMath = false;
   let svgDepth = 0;
+  const listIndentStack: number[] = [];
   let listContentIndent = 0;
   let inIndentedCode = false;
   let blankBefore = true;
@@ -1410,6 +1429,7 @@ export function splitReply(text: string): string[] {
 
     if (!insideFence) {
       if (q.depth !== prevQuoteDepth) {
+        listIndentStack.length = 0;
         listContentIndent = 0;
         inIndentedCode = false;
         blankBefore = true;
@@ -1420,15 +1440,9 @@ export function splitReply(text: string): string[] {
       const strippedBlank = stripped.trim().length === 0;
       let isCurrentListItem = false;
       if (!strippedBlank) {
-        const itemIndent = mathListItemContentIndent(line);
-        if (itemIndent >= 0) {
-          listContentIndent = itemIndent;
-          isCurrentListItem = true;
-        } else if (listContentIndent > 0 && mathIndentWidth(stripped) < listContentIndent) {
-          if (blankBefore || openingMathFence(line, false) !== null || /^#{1,6}(?:[ \t]|$)/.test(stripped.trimStart())) {
-            listContentIndent = 0;
-          }
-        }
+        const listState = updateListIndentStack(listIndentStack, line, stripped, blankBefore);
+        listContentIndent = listState.listContentIndent;
+        isCurrentListItem = listState.isCurrentListItem;
       }
       if (!strippedBlank) {
         const indentThreshold = listContentIndent > 0 ? listContentIndent + 4 : 4;

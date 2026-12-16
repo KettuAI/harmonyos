@@ -303,6 +303,59 @@ test('prepareMathMarkup and splitReply support compact multiline $$\\begin{align
   assert.equal(multiSpaceListMath[1].language, 'math');
   assert.equal(multiSpaceListMath[1].code?.trim(), '~~~ x + y');
 
+  // List-looking TeX operator lines (`  - x + y`, `  + x`) inside list-contained `$$` and `\[` formulas stay math.
+  for (const [openDelim, closeDelim] of [['$$', '$$'], ['\\[', '\\]']]) {
+    const listOperatorMath = parseMarkdown(`- Item\n  ${openDelim}\n  - x + y\n  + z\n  ${closeDelim}`);
+    assert.equal(listOperatorMath.length, 2);
+    assert.equal(listOperatorMath[1].kind, 'code');
+    assert.equal(listOperatorMath[1].language, 'math');
+    assert.match(listOperatorMath[1].code ?? '', /- x \+ y/);
+  }
+
+  // A dedented top-level formula immediately after a list item clears inherited list scope across internal blank lines.
+  for (const [openDelim, closeDelim] of [['$$', '$$'], ['\\[', '\\]']]) {
+    const dedentedAfterList = parseMarkdown(`- Item\n${openDelim}\nx + y\n\nz + w\n${closeDelim}`);
+    assert.equal(dedentedAfterList.length, 2);
+    assert.equal(dedentedAfterList[1].kind, 'code');
+    assert.equal(dedentedAfterList[1].language, 'math');
+    assert.match(dedentedAfterList[1].code ?? '', /x \+ y\n\nz \+ w/);
+  }
+
+  // Deeply nested lists (4 levels: indents 0, 2, 4, 6 -> content indent 8) still render indented formulas after blank lines.
+  const deepNestedListMath = parseMarkdown([
+    '- L1',
+    '  - L2',
+    '    - L3',
+    '      - L4',
+    '',
+    '        $$x + y$$',
+    '',
+    '        $$',
+    '        a + b',
+    '        $$',
+    '',
+    '    $$c + d$$',
+  ].join('\n'));
+  const deepMathBlocks = deepNestedListMath.filter((b) => b.kind === 'code' && b.language === 'math');
+  assert.equal(deepMathBlocks.length, 3);
+  assert.equal(deepMathBlocks[0].code, 'x + y');
+  assert.equal(deepMathBlocks[1].code?.trim(), 'a + b');
+  assert.equal(deepMathBlocks[2].code, 'c + d');
+
+  // Dedenting from a nested child back to the parent list (`10. Parent\n    - Child\n\n    $$x + y$$`) restores parent math scope.
+  const parentRestoredMath = parseMarkdown('10. Parent\n    - Child\n\n    $$x + y$$');
+  assert.equal(parentRestoredMath.some((b) => b.kind === 'code' && b.language === 'math' && b.code === 'x + y'), true);
+
+  // Indented thematic breaks inside a list (`10. Parent\n    - - -`) must not be treated as nested list markers
+  // that raise the indented-code threshold above `4 + 4 = 8`.
+  const thematicInListIndentedCode = parseMarkdown('10. Parent\n    - - -\n\n        $$x + y$$');
+  assert.equal(thematicInListIndentedCode.some((b) => b.kind === 'code' && b.language === 'math'), false);
+  assert.equal(thematicInListIndentedCode.some((b) => b.spans.some((s) => s.inlineMath === true)), false);
+  for (const listRuleDoc of ['10. Parent\n    ---', '10. Parent\n\n    continued\n    ---']) {
+    const ruleBlocks = parseMarkdown(listRuleDoc);
+    assert.equal(ruleBlocks[ruleBlocks.length - 1]?.kind, 'rule');
+  }
+
   // Backtick fenced code blocks (` ``` `, ` ```sh `, ` ``` sh `) are never valid TeX and must stop an unmatched `$$`
   // rather than swallowing `echo $$` or standalone `$$`; top-level tilde fences also protect `echo $$` and `$$`.
   for (const openFence of ['```', '```sh', '``` sh']) {

@@ -683,6 +683,11 @@ export interface DisplayMathSpanMatch {
   endIndex: number;
 }
 
+export interface ListIndentUpdate {
+  listContentIndent: number;
+  isCurrentListItem: boolean;
+}
+
 interface BracketBlockMatch {
   bodyLines: string[];
   endIndex: number;
@@ -867,18 +872,77 @@ export function closesMathFence(line: string, open: MathFenceMarker): boolean {
   return count >= open.count && line.slice(i).trim().length === 0;
 }
 
-export function mathListItemContentIndent(line: string): number {
+const THEMATIC_BREAK_BODY_RE = /^(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/;
+
+export function isThematicBreakAtListScope(stripped: string, activeListIndent: number = 0): boolean {
+  const indent = mathIndentWidth(stripped);
+  const maxIndent = activeListIndent > 0 ? activeListIndent + 3 : 3;
+  if (indent > maxIndent) return false;
+  return THEMATIC_BREAK_BODY_RE.test(stripped.trimStart());
+}
+
+export function mathListItemContentIndent(line: string, activeListIndent: number = 0): number {
   const q = skipQuotePrefix(line);
   const stripped = stripQuoteDepth(line, q.depth);
+  if (isThematicBreakAtListScope(stripped, activeListIndent)) return -1;
   const m = /^([ \t]*)([-+*]|\d{1,9}[.)])(?:[ \t]+|$)/.exec(stripped);
   if (m === null) return -1;
   const leadWidth = mathIndentWidth(m[1]);
-  if (leadWidth >= 4) return -1;
+  const maxMarkerIndent = activeListIndent > 0 ? activeListIndent + 3 : 3;
+  if (leadWidth > maxMarkerIndent) return -1;
   return Math.max(leadWidth + 2, leadWidth + m[2].length + 1);
 }
 
-export function isMathListItemLine(line: string): boolean {
-  return mathListItemContentIndent(line) >= 0;
+export function isMathListItemLine(line: string, activeListIndent: number = 0): boolean {
+  return mathListItemContentIndent(line, activeListIndent) >= 0;
+}
+
+export function startsDedentedBlockOutsideList(
+  fullLine: string,
+  stripped: string,
+  activeListIndent: number = 0,
+): boolean {
+  if (openingMathFence(fullLine, false) !== null) return true;
+  const trimmedStart = stripped.trimStart();
+  if (/^#{1,6}(?:[ \t]|$)/.test(trimmedStart)) return true;
+  if (isThematicBreakAtListScope(stripped, activeListIndent)) return true;
+  return trimmedStart.startsWith('$$') || trimmedStart.startsWith('\\[');
+}
+
+export function updateListIndentStack(
+  stack: number[],
+  fullLine: string,
+  stripped: string,
+  blankBefore: boolean,
+): ListIndentUpdate {
+  const currentTop = stack.length > 0 ? stack[stack.length - 1] : 0;
+  const q = skipQuotePrefix(fullLine);
+  const qStripped = stripQuoteDepth(fullLine, q.depth);
+  if (!isThematicBreakAtListScope(qStripped, currentTop)) {
+    const m = /^([ \t]*)([-+*]|\d{1,9}[.)])(?:[ \t]+|$)/.exec(qStripped);
+    if (m !== null) {
+      const leadWidth = mathIndentWidth(m[1]);
+      const maxMarkerIndent = currentTop > 0 ? currentTop + 3 : 3;
+      if (leadWidth <= maxMarkerIndent) {
+        while (stack.length > 0 && stack[stack.length - 1] > leadWidth) {
+          stack.pop();
+        }
+        const itemIndent = Math.max(leadWidth + 2, leadWidth + m[2].length + 1);
+        stack.push(itemIndent);
+        return { listContentIndent: itemIndent, isCurrentListItem: true };
+      }
+    }
+  }
+  const lineIndent = mathIndentWidth(stripped);
+  if (currentTop > 0 && lineIndent < currentTop) {
+    if (blankBefore || startsDedentedBlockOutsideList(fullLine, stripped, currentTop)) {
+      while (stack.length > 0 && stack[stack.length - 1] > lineIndent) {
+        stack.pop();
+      }
+    }
+  }
+  const nextTop = stack.length > 0 ? stack[stack.length - 1] : 0;
+  return { listContentIndent: nextTop, isCurrentListItem: false };
 }
 
 function findMatchingInlineBackticks(line: string, from: number, length: number): number {
@@ -998,11 +1062,12 @@ function exitsListContainerOnLine(
   innerFence: MathFenceMarker | null,
 ): boolean {
   if (listContentIndent <= 0) return false;
-  if (isMathListItemLine(fullLine)) return true;
   const indent = mathIndentWidth(stripped);
   if (indent >= listContentIndent) return false;
   if (prevBlank) return true;
   if (innerFence !== null) return true;
+  if (isMathListItemLine(fullLine, listContentIndent)) return true;
+  if (isThematicBreakAtListScope(stripped, listContentIndent)) return true;
   return /^#{1,6}(?:[ \t]|$)/.test(stripped.trimStart());
 }
 
@@ -1303,6 +1368,7 @@ export function prepareMathMarkup(markdown: string, streaming: boolean = false):
   const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
   const out: string[] = [];
   let fence: MathFenceMarker | null = null;
+  const listIndentStack: number[] = [];
   let listContentIndent = 0;
   let inIndentedCode = false;
   let blankBefore = true;
@@ -1323,6 +1389,7 @@ export function prepareMathMarkup(markdown: string, streaming: boolean = false):
       }
     }
     if (q.depth !== prevQuoteDepth) {
+      listIndentStack.length = 0;
       listContentIndent = 0;
       inIndentedCode = false;
       blankBefore = true;
@@ -1333,15 +1400,9 @@ export function prepareMathMarkup(markdown: string, streaming: boolean = false):
     const blank = stripped.trim().length === 0;
     let isCurrentListItem = false;
     if (!blank) {
-      const itemIndent = mathListItemContentIndent(line);
-      if (itemIndent >= 0) {
-        listContentIndent = itemIndent;
-        isCurrentListItem = true;
-      } else if (listContentIndent > 0 && mathIndentWidth(stripped) < listContentIndent) {
-        if (blankBefore || openingMathFence(line, false) !== null || /^#{1,6}(?:[ \t]|$)/.test(stripped.trimStart())) {
-          listContentIndent = 0;
-        }
-      }
+      const listState = updateListIndentStack(listIndentStack, line, stripped, blankBefore);
+      listContentIndent = listState.listContentIndent;
+      isCurrentListItem = listState.isCurrentListItem;
     }
     if (!blank) {
       const indentThreshold = listContentIndent > 0 ? listContentIndent + 4 : 4;
