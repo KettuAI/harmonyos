@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ConversationRows,
   decodeRenderBridgeOutcome,
   parseMarkdown,
   prepareMathMarkup,
@@ -247,6 +248,60 @@ test('prepareMathMarkup and splitReply support compact multiline $$\\begin{align
   assert.ok(streamingChunks.length >= 2);
   assert.ok(streamingChunks[0].includes('$$\\begin{aligned}'));
   assert.ok(streamingChunks[0].includes('\\end{aligned}$$'));
+
+  // Quoted fenced code (`> ```sh\n> $$\n> ``` `), unclosed quoted `> $$`, list-scoped `  $$` (both with and
+  // without a blank line before a dedented `~~~sh`), and 4-space indented `    $$` must never poison
+  // `splitReply` into ignoring a subsequent top-level `~~~sh` fence when an internal blank line inside
+  // `~~~sh` crosses the 1,024-character cut threshold.
+  for (const nonTopLevelMathPrefix of [
+    '> ```sh\n> $$\n> ```\n',
+    '> ~~~sh\n> $$\n> ~~~\n',
+    '> $$\n',
+    '> - Item:\n>   $$\n',
+    '- Item:\n  $$\n',
+    '- Item:\n  $$',
+    '    $$\n',
+  ]) {
+    const shellBodyLines = [
+      'echo $$',
+      ...Array.from({ length: 32 }, (_, idx) => `echo "pre-cut step ${idx}: running pipeline command"`),
+      '', // internal blank line past the 1,024-char cut threshold inside `~~~sh`
+      ...Array.from({ length: 12 }, (_, idx) => `echo "post-cut step ${idx}: must stay inside sh block"`),
+    ].join('\n');
+    const longScopedReply = [
+      nonTopLevelMathPrefix,
+      '~~~sh',
+      shellBodyLines,
+      '~~~',
+      '',
+      'Final summary paragraph after shell block. '.repeat(24),
+    ].join('\n');
+    assert.ok(longScopedReply.length >= 2048);
+    assert.ok(splitReply(longScopedReply).length >= 2);
+    const rows = new ConversationRows().build([
+      { id: 'scoped-reply', kind: 'assistant', text: longScopedReply },
+    ]);
+    const combinedBlocks = rows.flatMap((r) => r.markdown ?? []);
+    const wholeBlocks = parseMarkdown(longScopedReply);
+    assert.equal(
+      combinedBlocks.filter((b) => b.kind === 'code').length,
+      wholeBlocks.filter((b) => b.kind === 'code').length,
+    );
+    const shBlock = combinedBlocks.find((b) => b.kind === 'code' && b.language === 'sh');
+    assert.ok(shBlock);
+    assert.equal(shBlock.unclosed, undefined);
+    assert.ok((shBlock.code ?? '').includes('post-cut step 11: must stay inside sh block'));
+    const lastBlock = combinedBlocks[combinedBlocks.length - 1];
+    assert.equal(lastBlock.kind, 'paragraph');
+    assert.match(lastBlock.spans[0]?.text ?? '', /^Final summary paragraph/);
+  }
+
+  // Multi-space list marker `-   Item` uses the renderer's 2-space contentIndent, preserving 2-space tilde math.
+  const multiSpaceListMath = parseMarkdown('-   Item\n  $$\n  ~~~ x + y\n  $$\n\nAfter');
+  assert.equal(multiSpaceListMath.length, 3);
+  assert.equal(multiSpaceListMath[1].kind, 'code');
+  assert.equal(multiSpaceListMath[1].language, 'math');
+  assert.equal(multiSpaceListMath[1].code?.trim(), '~~~ x + y');
 
   // Backtick fenced code blocks (` ``` `, ` ```sh `, ` ``` sh `) are never valid TeX and must stop an unmatched `$$`
   // rather than swallowing `echo $$` or standalone `$$`; top-level tilde fences also protect `echo $$` and `$$`.
