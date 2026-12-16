@@ -2098,6 +2098,16 @@ export struct SearchMarketplace {
               onOpenPlugin: (pluginId: string): void => {
                 this.selectedInstalledPluginId = pluginId;
               },
+              onOpenListing: (listingId: string): void => {
+                for (let i = 0; i < this.mergedDiscoverItems.length; i++) {
+                  if (this.mergedDiscoverItems[i].id === listingId) {
+                    this.selectedDiscoverItem = this.mergedDiscoverItems[i];
+                    return;
+                  }
+                }
+                this.discoverCategory = 'theme';
+                this.selectPrimarySpace('discover');
+              },
               onOpenDiscoverThemes: (): void => {
                 this.discoverCategory = 'theme';
                 this.selectPrimarySpace('discover');

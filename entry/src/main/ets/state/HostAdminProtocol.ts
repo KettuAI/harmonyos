@@ -45,7 +45,6 @@ import type {
   PluginItem,
   PluginServer,
   PluginSetting,
-  PluginSettingOption,
   PluginSettingValue,
   PluginSource,
   PublishedArtifact,
@@ -72,6 +71,7 @@ import {
   parseMemoryLayers,
   parsePluginMemoryBackendDecl,
 } from './MemoryProtocol';
+import { parsePluginSettingsList } from './MarketplaceProtocol';
 import {
   isRawOfficialEndpoint,
   isRelayGroup,
@@ -872,44 +872,7 @@ function parsePluginSettingValue(v: unknown): PluginSettingValue | undefined {
 }
 
 function parsePluginSettings(raw: unknown): PluginSetting[] {
-  if (!Array.isArray(raw)) return [];
-  const out: PluginSetting[] = [];
-  for (let i = 0; i < raw.length; i++) {
-    const item = obj(raw[i]);
-    if (item === undefined) continue;
-    const key = optStr(item.key);
-    if (key === undefined) continue;
-    const options: PluginSettingOption[] = [];
-    if (Array.isArray(item.options)) {
-      for (let j = 0; j < item.options.length; j++) {
-        const opt = obj(item.options[j]);
-        if (opt === undefined) continue;
-        const val = str(opt.value);
-        options.push({
-          value: val,
-          title: str(opt.title) || val,
-          titles: opt.titles !== undefined ? strMap(opt.titles) : undefined,
-        });
-      }
-    }
-    const setting: PluginSetting = {
-      key,
-      type: str(item.type) || 'string',
-      title: str(item.title) || key,
-      titles: item.titles !== undefined ? strMap(item.titles) : undefined,
-      description: optStr(item.description),
-      descriptions: item.descriptions !== undefined ? strMap(item.descriptions) : undefined,
-      options: options.length > 0 ? options : undefined,
-      required: optBool(item.required),
-    };
-    if (typeof item.default === 'string') {
-      setting.defaultText = item.default;
-    } else if (typeof item.default === 'boolean') {
-      setting.defaultBool = item.default;
-    }
-    out.push(setting);
-  }
-  return out;
+  return parsePluginSettingsList(raw);
 }
 
 export function parseInstalledPlugin(raw: unknown): InstalledKettuPlugin | undefined {

@@ -4342,6 +4342,9 @@ export class LiveSessions {
       }
       const eventType = text(event.type);
       if (eventType === 'git.pr' ||
+        eventType === 'themes.changed' ||
+        eventType === 'host:sound' ||
+        eventType === 'host:attention' ||
         eventType === 'terminal' ||
         eventType === 'terminals.restarted' ||
         eventType.startsWith('terminal.') ||

@@ -172,6 +172,8 @@ function standardBotLimits(): BotLimits {
   };
 }
 
+import { parsePluginSettingEntry } from './MarketplaceProtocol';
+
 type WireObj = Record<string, unknown>;
 
 export interface AgentStartOptions {
@@ -347,44 +349,7 @@ function parseDevice(value: unknown): FromDevice | undefined {
 }
 
 export function parsePluginSetting(value: unknown): PluginSetting | undefined {
-  const raw = asObj(value);
-  if (raw === undefined) return undefined;
-  const key = str(raw.key);
-  if (key.length === 0) return undefined;
-  const titlesRaw = asObj(raw.titles);
-  const descriptionsRaw = asObj(raw.descriptions);
-  let options: PluginSettingOption[] | undefined;
-  if (Array.isArray(raw.options)) {
-    options = [];
-    for (const item of raw.options) {
-      const opt = asObj(item);
-      if (opt === undefined) continue;
-      const optVal = str(opt.value);
-      const optTitle = str(opt.title, optVal);
-      const optTitles = asObj(opt.titles);
-      options.push({
-        value: optVal,
-        title: optTitle,
-        titles: optTitles !== undefined ? strMap(optTitles) : undefined,
-      });
-    }
-  }
-  const setting: PluginSetting = {
-    key,
-    type: str(raw.type, 'string'),
-    title: str(raw.title, key),
-    titles: titlesRaw !== undefined ? strMap(titlesRaw) : undefined,
-    description: optStr(raw.description),
-    descriptions: descriptionsRaw !== undefined ? strMap(descriptionsRaw) : undefined,
-    options,
-    required: optBool(raw.required),
-  };
-  if (typeof raw.default === 'string') {
-    setting.defaultText = raw.default;
-  } else if (typeof raw.default === 'boolean') {
-    setting.defaultBool = raw.default;
-  }
-  return setting;
+  return parsePluginSettingEntry(value);
 }
 
 function parseBotAuthorizedFolders(value: unknown): BotAuthorizedFolder[] | undefined {

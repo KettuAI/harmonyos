@@ -307,6 +307,7 @@ export interface ThemeTokenSpec {
   min?: number;
   max?: number;
   values?: ReadonlyArray<string>;
+  default?: number | string;
 }
 
 const MOTION_EASINGS: ReadonlyArray<string> = [
@@ -321,120 +322,166 @@ const MOTION_EASINGS: ReadonlyArray<string> = [
   'linear',
 ];
 
-/** Non-color theme value token bounds aligned with v0.1.67 theme-tokens. */
+/** Non-color theme value token specifications (121 tokens). */
 export const THEME_VALUE_TOKEN_SPECS: Record<string, ThemeTokenSpec> = {
-  radius: { kind: 'length', min: 0, max: 24 },
-  'radius-xs': { kind: 'length', min: 0, max: 12 },
-  'radius-sm': { kind: 'length', min: 0, max: 16 },
-  'radius-md': { kind: 'length', min: 0, max: 18 },
-  'radius-lg': { kind: 'length', min: 0, max: 24 },
-  'radius-tile': { kind: 'length', min: 0, max: 24 },
-  'radius-xl': { kind: 'length', min: 0, max: 28 },
-  'radius-2xl': { kind: 'length', min: 0, max: 32 },
-  'radius-card': { kind: 'length', min: 0, max: 32 },
-  'radius-modal': { kind: 'length', min: 0, max: 32 },
-  'radius-dialog': { kind: 'length', min: 0, max: 32 },
-  'radius-segments': { kind: 'length', min: 0, max: 24 },
-  'radius-segment': { kind: 'length', min: 0, max: 20 },
-  'radius-pill': { kind: 'length', min: 0, max: 9999 },
-  hairline: { kind: 'length', min: 0, max: 3 },
-  'border-width': { kind: 'length', min: 0, max: 4 },
-  'border-width-strong': { kind: 'length', min: 0, max: 4 },
-  'border-width-focus': { kind: 'length', min: 0, max: 4 },
-  'elevation-card': { kind: 'shadow' },
-  'elevation-control': { kind: 'shadow' },
-  'elevation-control-hover': { kind: 'shadow' },
-  'elevation-raised': { kind: 'shadow' },
-  'elevation-float': { kind: 'shadow' },
-  'elevation-popover': { kind: 'shadow' },
-  'elevation-dialog': { kind: 'shadow' },
-  'elevation-toast': { kind: 'shadow' },
-  'elevation-primary': { kind: 'shadow' },
-  'elevation-thumb': { kind: 'shadow' },
-  'elevation-sunk': { kind: 'shadow' },
-  'elevation-sheet': { kind: 'shadow' },
-  'elevation-tray-pop': { kind: 'shadow' },
-  'elevation-attention': { kind: 'shadow' },
-  'blur-surface': { kind: 'length', min: 0, max: 40 },
-  'blur-sidebar': { kind: 'length', min: 0, max: 40 },
-  'blur-overlay': { kind: 'length', min: 0, max: 40 },
-  'blur-subtle': { kind: 'length', min: 0, max: 40 },
-  'blur-medium': { kind: 'length', min: 0, max: 40 },
-  'blur-strong': { kind: 'length', min: 0, max: 40 },
-  'type-scale-display': { kind: 'number', min: 0.75, max: 1.5 },
-  'type-scale-heading': { kind: 'number', min: 0.8, max: 1.4 },
-  'type-scale-small': { kind: 'number', min: 0.8, max: 1.2 },
-  'type-scale-caption': { kind: 'number', min: 0.8, max: 1.25 },
-  'type-ratio-h1': { kind: 'number', min: 1.05, max: 2.2 },
-  'type-ratio-h2': { kind: 'number', min: 1, max: 1.8 },
-  'type-ratio-h3': { kind: 'number', min: 0.95, max: 1.5 },
-  'type-ratio-prose-muted': { kind: 'number', min: 0.75, max: 1 },
-  'line-height-ui': { kind: 'number', min: 1.15, max: 1.8 },
-  'line-height-prose': { kind: 'number', min: 1.25, max: 2.1 },
-  'line-height-code': { kind: 'number', min: 1.15, max: 1.9 },
-  'letter-spacing-ui': { kind: 'number', min: -0.05, max: 0.15 },
-  'letter-spacing-heading': { kind: 'number', min: -0.06, max: 0.15 },
-  'letter-spacing-code': { kind: 'number', min: -0.04, max: 0.12 },
-  'font-weight-body': { kind: 'number', min: 300, max: 600 },
-  'font-weight-medium': { kind: 'number', min: 400, max: 700 },
-  'font-weight-heading': { kind: 'number', min: 400, max: 800 },
-  'density-scale': { kind: 'number', min: 0.75, max: 1.35 },
-  'sidebar-item-height': { kind: 'length', min: 24, max: 44 },
-  'sidebar-item-padding-x': { kind: 'length', min: 4, max: 20 },
-  'sidebar-item-gap': { kind: 'length', min: 0, max: 12 },
-  'thread-gap': { kind: 'length', min: 4, max: 32 },
-  'thread-padding-x': { kind: 'length', min: 8, max: 48 },
-  'card-padding': { kind: 'length', min: 6, max: 32 },
-  'control-height': { kind: 'length', min: 24, max: 44 },
-  'control-height-sm': { kind: 'length', min: 20, max: 36 },
-  'motion-scale': { kind: 'number', min: 0, max: 3 },
-  'motion-easing': { kind: 'enum', values: MOTION_EASINGS },
-  'motion-none': { kind: 'enum', values: ['off', 'on'] },
-  'message-user-radius': { kind: 'length', min: 0, max: 32 },
-  'message-user-padding-x': { kind: 'length', min: 0, max: 32 },
-  'message-user-padding-y': { kind: 'length', min: 0, max: 24 },
-  'message-user-border-width': { kind: 'length', min: 0, max: 4 },
-  'message-user-shadow': { kind: 'shadow' },
-  'message-agent-radius': { kind: 'length', min: 0, max: 32 },
-  'message-agent-padding-x': { kind: 'length', min: 0, max: 32 },
-  'message-agent-padding-y': { kind: 'length', min: 0, max: 24 },
-  'message-agent-border-width': { kind: 'length', min: 0, max: 4 },
-  'message-agent-shadow': { kind: 'shadow' },
-  'link-weight': { kind: 'number', min: 300, max: 700 },
-  'link-underline': { kind: 'enum', values: ['always', 'hover', 'none'] },
-  'link-underline-width': { kind: 'length', min: 0, max: 4 },
-  'link-underline-offset': { kind: 'length', min: 0, max: 8 },
-  'link-icon-radius': { kind: 'length', min: 0, max: 12 },
-  'code-block-radius': { kind: 'length', min: 0, max: 24 },
-  'code-block-border-width': { kind: 'length', min: 0, max: 4 },
-  'code-block-header-height': { kind: 'length', min: 24, max: 48 },
-  'code-block-shadow': { kind: 'shadow' },
-  'composer-radius': { kind: 'length', min: 0, max: 32 },
-  'composer-border-width': { kind: 'length', min: 0, max: 4 },
-  'composer-shadow': { kind: 'shadow' },
-  'sidebar-item-radius': { kind: 'length', min: 0, max: 20 },
-  'tab-height': { kind: 'length', min: 22, max: 44 },
-  'tab-radius': { kind: 'length', min: 0, max: 20 },
-  'tab-active-shadow': { kind: 'shadow' },
-  'button-radius': { kind: 'length', min: 0, max: 24 },
-  'button-radius-sm': { kind: 'length', min: 0, max: 20 },
-  'button-font-weight': { kind: 'number', min: 300, max: 700 },
-  'button-shadow': { kind: 'shadow' },
-  'switch-width': { kind: 'length', min: 24, max: 48 },
-  'switch-height': { kind: 'length', min: 14, max: 28 },
-  'switch-radius': { kind: 'length', min: 0, max: 9999 },
-  'switch-thumb-radius': { kind: 'length', min: 0, max: 9999 },
-  'switch-thumb-shadow': { kind: 'shadow' },
-  'scrollbar-size': { kind: 'length', min: 4, max: 18 },
-  'scrollbar-inset': { kind: 'length', min: 0, max: 6 },
-  'scrollbar-radius': { kind: 'length', min: 0, max: 9999 },
-  'scrollbar-width': { kind: 'enum', values: ['thin', 'auto', 'none'] },
-  'subagent-radius': { kind: 'length', min: 0, max: 24 },
-  'subagent-shadow': { kind: 'shadow' },
-  'status-dot-size': { kind: 'length', min: 4, max: 14 },
-  'status-dot-radius': { kind: 'length', min: 0, max: 9999 },
-  'status-dot-halo': { kind: 'length', min: 0, max: 8 },
-  'terminal-cursor-style': { kind: 'enum', values: ['bar', 'block', 'underline'] },
+  // Shape: base radius and steps.
+  radius: { kind: 'length', min: 0, max: 24, default: 6 },
+  'radius-xs': { kind: 'length', min: 0, max: 12, default: 2 },
+  'radius-sm': { kind: 'length', min: 0, max: 16, default: 4.2 },
+  'radius-md': { kind: 'length', min: 0, max: 18, default: 4.8 },
+  'radius-lg': { kind: 'length', min: 0, max: 24, default: 6 },
+  'radius-tile': { kind: 'length', min: 0, max: 24, default: 7.2 },
+  'radius-xl': { kind: 'length', min: 0, max: 28, default: 9.6 },
+  'radius-2xl': { kind: 'length', min: 0, max: 32, default: 12 },
+  'radius-card': { kind: 'length', min: 0, max: 32, default: 12 },
+  'radius-modal': { kind: 'length', min: 0, max: 32, default: 12 },
+  'radius-dialog': { kind: 'length', min: 0, max: 32, default: 12 },
+  'radius-segments': { kind: 'length', min: 0, max: 24, default: 8 },
+  'radius-segment': { kind: 'length', min: 0, max: 20, default: 6 },
+  'radius-pill': { kind: 'length', min: 0, max: 9999, default: 9999 },
+
+  // Shape: border widths.
+  hairline: { kind: 'length', min: 0, max: 3, default: 1 },
+  'border-width': { kind: 'length', min: 0, max: 4, default: 1 },
+  'border-width-strong': { kind: 'length', min: 0, max: 4, default: 1.5 },
+  'border-width-focus': { kind: 'length', min: 0, max: 4, default: 1.5 },
+
+  // Elevation / shadows.
+  'elevation-card': { kind: 'shadow', default: '0 1px 1px -1px rgb(0 0 0 / 10%), 0 1px 2px rgb(0 0 0 / 5%)' },
+  'elevation-control': { kind: 'shadow', default: '0 1px 1px -1px rgb(0 0 0 / 10%), 0 1px 2px rgb(0 0 0 / 5%)' },
+  'elevation-control-hover': { kind: 'shadow', default: '0 1px 1px -1px rgb(0 0 0 / 12%), 0 1px 2px rgb(0 0 0 / 6%)' },
+  'elevation-raised': { kind: 'shadow', default: '0 1px 1px -1px rgb(0 0 0 / 10%), 0 1px 2px rgb(0 0 0 / 5%)' },
+  'elevation-float': { kind: 'shadow', default: '0 1px 2px rgb(0 0 0 / 5%), 0 10px 24px -10px rgb(0 0 0 / 14%)' },
+  'elevation-popover': { kind: 'shadow', default: '0 12px 28px -10px rgb(0 0 0 / 16%), 0 1px 2px rgb(0 0 0 / 5%)' },
+  'elevation-dialog': { kind: 'shadow', default: '0 24px 56px -16px rgb(0 0 0 / 22%), 0 1px 2px rgb(0 0 0 / 5%)' },
+  'elevation-toast': { kind: 'shadow', default: '0 0 0 1px rgb(255 255 255 / 6%), 0 12px 30px -10px rgb(10 16 24 / 50%)' },
+  'elevation-primary': { kind: 'shadow', default: '0 2px 4px rgb(0 0 0 / 10%)' },
+  'elevation-thumb': { kind: 'shadow', default: '0 1px 3px rgb(0 0 0 / 22%)' },
+  'elevation-sunk': { kind: 'shadow', default: '0 0 #0000' },
+  'elevation-sheet': { kind: 'shadow', default: '0 0 #0000' },
+  'elevation-tray-pop': { kind: 'shadow', default: '0 -14px 32px -16px rgb(0 0 0 / 22%)' },
+  'elevation-attention': { kind: 'shadow', default: '0 16px 36px -22px rgb(30 45 70 / 25%)' },
+
+  // Backdrop blur.
+  'blur-surface': { kind: 'length', min: 0, max: 40, default: 0 },
+  'blur-sidebar': { kind: 'length', min: 0, max: 40, default: 0 },
+  'blur-overlay': { kind: 'length', min: 0, max: 40, default: 0 },
+  'blur-subtle': { kind: 'length', min: 0, max: 40, default: 6 },
+  'blur-medium': { kind: 'length', min: 0, max: 40, default: 12 },
+  'blur-strong': { kind: 'length', min: 0, max: 40, default: 18 },
+
+  // Typography: step ratios, line heights, letter spacing (em), and weights.
+  'type-scale-display': { kind: 'number', min: 0.75, max: 1.5, default: 1 },
+  'type-scale-heading': { kind: 'number', min: 0.8, max: 1.4, default: 1 },
+  'type-scale-small': { kind: 'number', min: 0.8, max: 1.2, default: 1 },
+  'type-scale-caption': { kind: 'number', min: 0.8, max: 1.25, default: 1 },
+  'type-ratio-h1': { kind: 'number', min: 1.05, max: 2.2, default: 1.3333 },
+  'type-ratio-h2': { kind: 'number', min: 1, max: 1.8, default: 1.1 },
+  'type-ratio-h3': { kind: 'number', min: 0.95, max: 1.5, default: 1 },
+  'type-ratio-prose-muted': { kind: 'number', min: 0.75, max: 1, default: 0.88 },
+  'line-height-ui': { kind: 'number', min: 1.15, max: 1.8, default: 1.4 },
+  'line-height-prose': { kind: 'number', min: 1.25, max: 2.1, default: 1.65 },
+  'line-height-prose-user': { kind: 'number', min: 1.2, max: 2, default: 1.55 },
+  'line-height-code': { kind: 'number', min: 1.2, max: 2.2, default: 1.7 },
+  'line-height-heading': { kind: 'number', min: 1.05, max: 1.7, default: 1.4 },
+  'line-height-title': { kind: 'number', min: 1.05, max: 1.6, default: 1.2 },
+  'line-height-tight': { kind: 'number', min: 1, max: 1.6, default: 1.35 },
+  'letter-spacing-ui': { kind: 'number', min: -0.04, max: 0.08, default: -0.003 },
+  'letter-spacing-prose': { kind: 'number', min: -0.04, max: 0.08, default: 0 },
+  'letter-spacing-heading': { kind: 'number', min: -0.05, max: 0.08, default: -0.008 },
+  'letter-spacing-title': { kind: 'number', min: -0.06, max: 0.08, default: -0.015 },
+  'letter-spacing-code': { kind: 'number', min: -0.04, max: 0.1, default: 0 },
+  'weight-normal': { kind: 'number', min: 300, max: 500, default: 400 },
+  'weight-medium': { kind: 'number', min: 400, max: 650, default: 500 },
+  'weight-semibold': { kind: 'number', min: 500, max: 750, default: 600 },
+  'weight-bold': { kind: 'number', min: 600, max: 900, default: 700 },
+
+  // Density: row and control heights, and spacing multiplier.
+  'spacing-scale': { kind: 'number', min: 0.75, max: 1.5, default: 1 },
+  'row-height': { kind: 'length', min: 24, max: 48, default: 32 },
+  'sidebar-row-height': { kind: 'length', min: 24, max: 44, default: 30 },
+  'control-height': { kind: 'length', min: 22, max: 40, default: 28 },
+  'control-height-sm': { kind: 'length', min: 20, max: 36, default: 24 },
+  'control-height-lg': { kind: 'length', min: 28, max: 48, default: 36 },
+  'button-height': { kind: 'length', min: 24, max: 44, default: 32 },
+  'card-header': { kind: 'length', min: 28, max: 56, default: 40 },
+  'top-bar': { kind: 'length', min: 40, max: 68, default: 52 },
+  'sheet-gap': { kind: 'length', min: 0, max: 20, default: 8 },
+  'composer-min': { kind: 'length', min: 40, max: 120, default: 56 },
+
+  // Motion: duration multiplier, easing, and no-motion switch.
+  'motion-scale': { kind: 'number', min: 0, max: 3, default: 1 },
+  'motion-easing': { kind: 'enum', values: MOTION_EASINGS, default: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
+  'motion-none': { kind: 'enum', values: ['off', 'on'], default: 'off' },
+
+  // Component slots: message (user bubble and agent reply area).
+  'message-user-radius': { kind: 'length', min: 0, max: 32, default: 12 },
+  'message-user-padding-x': { kind: 'length', min: 0, max: 32, default: 14 },
+  'message-user-padding-y': { kind: 'length', min: 0, max: 24, default: 8 },
+  'message-user-border-width': { kind: 'length', min: 0, max: 4, default: 0 },
+  'message-user-shadow': { kind: 'shadow', default: 'none' },
+  'message-agent-radius': { kind: 'length', min: 0, max: 32, default: 0 },
+  'message-agent-padding-x': { kind: 'length', min: 0, max: 32, default: 0 },
+  'message-agent-padding-y': { kind: 'length', min: 0, max: 24, default: 0 },
+  'message-agent-border-width': { kind: 'length', min: 0, max: 4, default: 0 },
+  'message-agent-shadow': { kind: 'shadow', default: 'none' },
+
+  // Component slots: link.
+  'link-weight': { kind: 'number', min: 300, max: 700, default: 400 },
+  'link-underline': { kind: 'enum', values: ['always', 'hover', 'none'], default: 'always' },
+  'link-underline-width': { kind: 'length', min: 0, max: 4, default: 1 },
+  'link-underline-offset': { kind: 'length', min: 0, max: 8, default: 3 },
+  'link-icon-radius': { kind: 'length', min: 0, max: 12, default: 3 },
+
+  // Component slots: code block.
+  'code-block-radius': { kind: 'length', min: 0, max: 24, default: 9.6 },
+  'code-block-border-width': { kind: 'length', min: 0, max: 4, default: 0.5 },
+  'code-block-header-height': { kind: 'length', min: 24, max: 48, default: 32 },
+  'code-block-shadow': { kind: 'shadow', default: 'none' },
+
+  // Component slots: composer.
+  'composer-radius': { kind: 'length', min: 0, max: 32, default: 16 },
+  'composer-border-width': { kind: 'length', min: 0, max: 4, default: 0.5 },
+  'composer-shadow': { kind: 'shadow', default: '0 0 0 0.5px rgb(0 0 0 / 6%), 0 1px 1px -1px rgb(0 0 0 / 10%), 0 1px 2px 0 rgb(0 0 0 / 5%)' },
+
+  // Component slots: sidebar.
+  'sidebar-item-radius': { kind: 'length', min: 0, max: 20, default: 8 },
+
+  // Component slots: tabs.
+  'tab-height': { kind: 'length', min: 22, max: 44, default: 28 },
+  'tab-radius': { kind: 'length', min: 0, max: 20, default: 8 },
+  'tab-active-shadow': { kind: 'shadow', default: '0 0 0 1px rgb(0 0 0 / 10%), 0 1px 2px rgb(0 0 0 / 4%), 0 2px 4px -2px rgb(0 0 0 / 6%)' },
+
+  // Component slots: buttons.
+  'button-radius': { kind: 'length', min: 0, max: 24, default: 9.6 },
+  'button-radius-sm': { kind: 'length', min: 0, max: 20, default: 7 },
+  'button-font-weight': { kind: 'number', min: 300, max: 700, default: 500 },
+  'button-shadow': { kind: 'shadow', default: 'none' },
+
+  // Component slots: switches.
+  'switch-width': { kind: 'length', min: 24, max: 48, default: 32 },
+  'switch-height': { kind: 'length', min: 14, max: 28, default: 20 },
+  'switch-radius': { kind: 'length', min: 0, max: 9999, default: 6 },
+  'switch-thumb-radius': { kind: 'length', min: 0, max: 9999, default: 4.5 },
+  'switch-thumb-shadow': { kind: 'shadow', default: '0 1px 3px rgb(0 0 0 / 22%)' },
+
+  // Component slots: scrollbars.
+  'scrollbar-size': { kind: 'length', min: 4, max: 18, default: 10 },
+  'scrollbar-inset': { kind: 'length', min: 0, max: 6, default: 3 },
+  'scrollbar-radius': { kind: 'length', min: 0, max: 9999, default: 9999 },
+  'scrollbar-width': { kind: 'enum', values: ['thin', 'auto', 'none'], default: 'thin' },
+
+  // Component slots: subagent results.
+  'subagent-radius': { kind: 'length', min: 0, max: 24, default: 10 },
+  'subagent-shadow': { kind: 'shadow', default: '0 0 0 0.5px rgb(0 0 0 / 6%), 0 1px 1px -1px rgb(0 0 0 / 10%), 0 1px 2px 0 rgb(0 0 0 / 5%)' },
+
+  // Component slots: status dots.
+  'status-dot-size': { kind: 'length', min: 4, max: 14, default: 6 },
+  'status-dot-radius': { kind: 'length', min: 0, max: 9999, default: 9999 },
+  'status-dot-halo': { kind: 'length', min: 0, max: 8, default: 3 },
+
+  // Terminal cursor style.
+  'terminal-cursor-style': { kind: 'enum', values: ['bar', 'block', 'underline'], default: 'bar' },
 };
 
 export interface ThemeColorRGBA {
@@ -492,6 +539,102 @@ export interface ThemeIcons {
 export type ThemeValueTokenMap = Record<string, number | string>;
 export type ThemeSounds = Record<string, string>;
 
+export type ThemeLocalizedText = string | Record<string, string>;
+
+export interface ThemeOptionBackgroundPatch {
+  src?: string;
+  fit?: ThemeBackgroundFit;
+  position?: string;
+  overlay?: string | null;
+  overlayOpacity?: number;
+  blur?: number;
+  opacity?: number;
+}
+
+export interface ThemeOptionBackgroundsPatch {
+  window?: ThemeOptionBackgroundPatch | null;
+  sidebar?: ThemeOptionBackgroundPatch | null;
+  thread?: ThemeOptionBackgroundPatch | null;
+  composer?: ThemeOptionBackgroundPatch | null;
+}
+
+export interface ThemeOptionVariantPatch {
+  colors?: Record<string, string>;
+  tokens?: ThemeValueTokenMap;
+  code?: string | null;
+  backgrounds?: ThemeOptionBackgroundsPatch;
+  window?: ThemeWindowStyle | null;
+}
+
+export interface ThemeOptionPatch {
+  fonts?: ThemeFonts;
+  tokens?: ThemeValueTokenMap;
+  backgrounds?: ThemeOptionBackgroundsPatch;
+  window?: ThemeWindowStyle | null;
+  light?: ThemeOptionVariantPatch;
+  dark?: ThemeOptionVariantPatch;
+}
+
+export interface ThemeOptionSwatchModes {
+  light: string;
+  dark: string;
+}
+
+export type ThemeOptionSwatch = string | ThemeOptionSwatchModes;
+
+export interface ThemeOptionChoice {
+  value: string;
+  label: ThemeLocalizedText;
+  swatch?: ThemeOptionSwatch;
+  patch?: ThemeOptionPatch;
+}
+
+export interface ThemeChoiceOption {
+  id: string;
+  type: 'choice';
+  label: ThemeLocalizedText;
+  description?: ThemeLocalizedText;
+  default: string;
+  choices: ThemeOptionChoice[];
+}
+
+export interface ThemeToggleOption {
+  id: string;
+  type: 'toggle';
+  label: ThemeLocalizedText;
+  description?: ThemeLocalizedText;
+  default: boolean;
+  whenTrue?: ThemeOptionPatch;
+  whenFalse?: ThemeOptionPatch;
+}
+
+export interface ThemeRangeOption {
+  id: string;
+  type: 'range';
+  label: ThemeLocalizedText;
+  description?: ThemeLocalizedText;
+  default: number;
+  min: number;
+  max: number;
+  step?: number;
+  unit?: string;
+  target: string;
+}
+
+export type ThemeOption = ThemeChoiceOption | ThemeToggleOption | ThemeRangeOption;
+export type ThemeOptionValue = string | boolean | number;
+export type ThemeOptionValues = Record<string, ThemeOptionValue>;
+
+export interface ThemeOptionRangeBounds {
+  min: number;
+  max: number;
+}
+
+export const THEME_MAX_OPTIONS: number = 8;
+export const THEME_MAX_OPTION_CHOICES: number = 12;
+export const THEME_OPTION_ID_RE: RegExp = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,47}$/;
+export const THEME_OPTION_VALUE_RE: RegExp = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,47}$/;
+
 export interface ThemeVariant {
   colors: Record<string, string>;
   tokens?: ThemeValueTokenMap;
@@ -515,6 +658,7 @@ export interface ThemeManifest {
   window?: ThemeWindowStyle;
   icons?: ThemeIcons;
   sounds?: ThemeSounds;
+  options?: ThemeOption[];
   light?: ThemeVariant;
   dark?: ThemeVariant;
 }
@@ -573,6 +717,7 @@ export interface KettuThemeDefinition {
   window?: ThemeWindowStyle;
   icons?: ThemeIcons;
   sounds?: ThemeSounds;
+  options?: ThemeOption[];
   light: Record<string, string>;
   dark: Record<string, string>;
   lightVariant?: ThemeVariant;
@@ -607,27 +752,6 @@ export interface HostThemes {
   installed: InstalledTheme[];
   failed: FailedThemeEntry[];
   failedPlugins: FailedPluginTheme[];
-}
-
-export interface CatalogTheme {
-  id: string;
-  name: string;
-  author?: string;
-  description?: string;
-  version?: string;
-  downloads?: number;
-  tags: string[];
-  light: Record<string, string>;
-  dark: Record<string, string>;
-  installed?: boolean;
-  updateAvailable?: boolean;
-}
-
-export interface ThemeCatalogState {
-  themes: CatalogTheme[];
-  updatedAt?: number;
-  offline?: boolean;
-  error?: string;
 }
 
 export interface ThemeInstallResponse {
@@ -906,8 +1030,20 @@ const TOP_KEYS_V1: Set<string> = new Set<string>([
 ]);
 const TOP_KEYS_V2: Set<string> = new Set<string>([
   'kettuTheme', 'name', 'author', 'version', 'license', 'description', 'preview',
-  'fonts', 'tokens', 'backgrounds', 'window', 'icons', 'sounds', 'light', 'dark',
+  'fonts', 'tokens', 'backgrounds', 'window', 'icons', 'sounds', 'options', 'light', 'dark',
 ]);
+const OPTION_BASE_KEYS: Set<string> = new Set<string>([
+  'id', 'type', 'label', 'description', 'default', 'choices', 'whenTrue', 'whenFalse',
+  'min', 'max', 'step', 'unit', 'target',
+]);
+const OPTION_CHOICE_KEYS: Set<string> = new Set<string>(['value', 'label', 'swatch', 'patch']);
+const OPTION_PATCH_KEYS: Set<string> = new Set<string>(['fonts', 'tokens', 'backgrounds', 'window', 'light', 'dark']);
+const OPTION_VARIANT_PATCH_KEYS: Set<string> = new Set<string>(['colors', 'tokens', 'code', 'backgrounds', 'window']);
+const LOCALE_KEY_RE: RegExp = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}$/;
+const MAX_OPTION_LABEL: number = 64;
+const MAX_OPTION_DESCRIPTION: number = 160;
+const MAX_OPTION_UNIT: number = 8;
+const MAX_OPTION_LOCALES: number = 16;
 const VARIANT_KEYS_V1: Set<string> = new Set<string>(['colors', 'code']);
 const VARIANT_KEYS_V2: Set<string> = new Set<string>([
   'colors', 'tokens', 'code', 'backgrounds', 'window', 'icons',
@@ -2312,13 +2448,13 @@ export function parseThemeManifestText(text: string, file: string = 'theme.json'
     else manifest.dark = variant;
   }
 
+  const customFamilies: Set<string> = new Set<string>();
   if (raw['fonts'] !== undefined) {
     const fontsRec = asRec(raw['fonts']);
     if (fontsRec === null) {
       return { ok: false, error: { code: 'invalid-field', path: 'fonts', file, line: 1 } };
     }
     const chosen: ThemeFonts = {};
-    const customFamilies: Set<string> = new Set<string>();
     if (isV2 && fontsRec['faces'] !== undefined) {
       const rawFaces = fontsRec['faces'];
       if (!Array.isArray(rawFaces) || rawFaces.length > MAX_FONT_FACES) {
@@ -2399,7 +2535,1229 @@ export function parseThemeManifestText(text: string, file: string = 'theme.json'
     }
   }
 
+  if (isV2 && raw['options'] !== undefined) {
+    const optRes = parseOptionsSection(raw['options'], customFamilies, file, ignoreFn, trackAssetFn);
+    if (!optRes.ok) return { ok: false, error: (optRes as ThemeFileParseFail).error };
+    if (optRes.options.length > 0) {
+      manifest.options = optRes.options;
+    }
+  }
+
   return { ok: true, theme: manifest, ignored, assetRefs };
+}
+
+function parseLocalizedOptionText(
+  rawText: unknown,
+  maxLen: number,
+  fieldPath: string,
+  file: string,
+): { ok: true; value: ThemeLocalizedText } | ThemeFileParseFail {
+  if (typeof rawText === 'string') {
+    const text = plainText(rawText, maxLen);
+    if (text === null) {
+      return { ok: false, error: { code: 'invalid-field', path: fieldPath, file, line: 1 } };
+    }
+    return { ok: true, value: text };
+  }
+  const rec = asRec(rawText);
+  if (rec === null) {
+    return { ok: false, error: { code: 'invalid-field', path: fieldPath, file, line: 1 } };
+  }
+  const keys = Object.keys(rec);
+  if (keys.length === 0 || keys.length > MAX_OPTION_LOCALES) {
+    return { ok: false, error: { code: 'invalid-field', path: fieldPath, file, line: 1 } };
+  }
+  const out: Record<string, string> = {};
+  for (let i = 0; i < keys.length; i++) {
+    const locale = keys[i];
+    if (!LOCALE_KEY_RE.test(locale)) {
+      return { ok: false, error: { code: 'invalid-field', path: `${fieldPath}.${locale}`, file, line: 1 } };
+    }
+    const text = plainText(rec[locale], maxLen);
+    if (text === null) {
+      return { ok: false, error: { code: 'invalid-field', path: `${fieldPath}.${locale}`, file, line: 1 } };
+    }
+    out[locale] = text;
+  }
+  return { ok: true, value: out };
+}
+
+function parseOptionSwatchField(
+  rawSwatch: unknown,
+  fieldPath: string,
+  file: string,
+): { ok: true; swatch: ThemeOptionSwatch } | ThemeFileParseFail {
+  if (typeof rawSwatch === 'string') {
+    if (rawSwatch.length > MAX_COLOR || parseThemeColorRgba(rawSwatch) === undefined) {
+      return { ok: false, error: { code: 'invalid-color', path: fieldPath, file, line: 1 } };
+    }
+    return { ok: true, swatch: rawSwatch.trim() };
+  }
+  const rec = asRec(rawSwatch);
+  if (rec === null) {
+    return { ok: false, error: { code: 'invalid-color', path: fieldPath, file, line: 1 } };
+  }
+  const light = rec['light'];
+  const dark = rec['dark'];
+  if (typeof light !== 'string' || light.length > MAX_COLOR || parseThemeColorRgba(light) === undefined) {
+    return { ok: false, error: { code: 'invalid-color', path: `${fieldPath}.light`, file, line: 1 } };
+  }
+  if (typeof dark !== 'string' || dark.length > MAX_COLOR || parseThemeColorRgba(dark) === undefined) {
+    return { ok: false, error: { code: 'invalid-color', path: `${fieldPath}.dark`, file, line: 1 } };
+  }
+  return { ok: true, swatch: { light: light.trim(), dark: dark.trim() } };
+}
+
+function hasAnyOptionBackgroundPatch(bg: ThemeOptionBackgroundsPatch): boolean {
+  return bg.window !== undefined || bg.sidebar !== undefined || bg.thread !== undefined || bg.composer !== undefined;
+}
+
+function parseOptionBackgroundsSection(
+  rawSection: unknown,
+  fieldPrefix: string,
+  file: string,
+  ignoreFn: (path: string) => void,
+  trackAssetFn: (rawVal: unknown, kinds: ThemeAssetKind[], path: string) => string | null,
+): { ok: true; backgrounds: ThemeOptionBackgroundsPatch } | ThemeFileParseFail {
+  const rec = asRec(rawSection);
+  if (rec === null) {
+    return { ok: false, error: { code: 'invalid-field', path: fieldPrefix, file, line: 1 } };
+  }
+  const parsed: ThemeOptionBackgroundsPatch = {};
+  const regions = Object.keys(rec);
+  for (let i = 0; i < regions.length; i++) {
+    const region = regions[i];
+    const fieldPath = `${fieldPrefix}.${region}`;
+    if (!BACKGROUND_REGIONS_SET.has(region)) {
+      ignoreFn(fieldPath);
+      continue;
+    }
+    const rawVal = rec[region];
+    if (rawVal === null) {
+      if (region === 'window') parsed.window = null;
+      else if (region === 'sidebar') parsed.sidebar = null;
+      else if (region === 'thread') parsed.thread = null;
+      else if (region === 'composer') parsed.composer = null;
+      continue;
+    }
+    const bgRec = asRec(rawVal);
+    if (bgRec === null) {
+      return { ok: false, error: { code: 'invalid-field', path: fieldPath, file, line: 1 } };
+    }
+    const bgKeys = Object.keys(bgRec);
+    for (let k = 0; k < bgKeys.length; k++) {
+      if (!BG_KEYS.has(bgKeys[k])) ignoreFn(`${fieldPath}.${bgKeys[k]}`);
+    }
+    const patch: ThemeOptionBackgroundPatch = {};
+    let hasField = false;
+    if (bgRec['src'] !== undefined) {
+      const src = trackAssetFn(bgRec['src'], ['image', 'svg', 'video'], `${fieldPath}.src`);
+      if (src === null) {
+        return { ok: false, error: { code: 'invalid-field', path: `${fieldPath}.src`, file, line: 1 } };
+      }
+      patch.src = src;
+      hasField = true;
+    }
+    if (bgRec['fit'] !== undefined) {
+      if (typeof bgRec['fit'] !== 'string' || !BACKGROUND_FITS_SET.has(bgRec['fit'] as string)) {
+        return { ok: false, error: { code: 'invalid-field', path: `${fieldPath}.fit`, file, line: 1 } };
+      }
+      patch.fit = bgRec['fit'] as ThemeBackgroundFit;
+      hasField = true;
+    }
+    if (bgRec['position'] !== undefined) {
+      const pos = parsePosition(bgRec['position']);
+      if (pos === null) {
+        return { ok: false, error: { code: 'invalid-field', path: `${fieldPath}.position`, file, line: 1 } };
+      }
+      patch.position = pos;
+      hasField = true;
+    }
+    if (bgRec['overlay'] !== undefined) {
+      const ov = bgRec['overlay'];
+      if (ov === null) {
+        patch.overlay = null;
+        hasField = true;
+      } else if (typeof ov !== 'string' || ov.length > MAX_COLOR || parseThemeColorRgba(ov) === undefined) {
+        return { ok: false, error: { code: 'invalid-color', path: `${fieldPath}.overlay`, file, line: 1 } };
+      } else {
+        patch.overlay = ov.trim();
+        hasField = true;
+      }
+    }
+    if (bgRec['overlayOpacity'] !== undefined) {
+      const num = bgRec['overlayOpacity'];
+      if (typeof num !== 'number' || !Number.isFinite(num)) {
+        return { ok: false, error: { code: 'invalid-field', path: `${fieldPath}.overlayOpacity`, file, line: 1 } };
+      }
+      patch.overlayOpacity = clampRange(num, 0, 1);
+      hasField = true;
+    }
+    if (bgRec['blur'] !== undefined) {
+      const blur = parseLengthPx(bgRec['blur']);
+      if (blur === null) {
+        return { ok: false, error: { code: 'invalid-field', path: `${fieldPath}.blur`, file, line: 1 } };
+      }
+      patch.blur = clampRange(blur, 0, 64);
+      hasField = true;
+    }
+    if (bgRec['opacity'] !== undefined) {
+      const num = bgRec['opacity'];
+      if (typeof num !== 'number' || !Number.isFinite(num)) {
+        return { ok: false, error: { code: 'invalid-field', path: `${fieldPath}.opacity`, file, line: 1 } };
+      }
+      patch.opacity = clampRange(num, 0, 1);
+      hasField = true;
+    }
+    if (hasField) {
+      if (region === 'window') parsed.window = patch;
+      else if (region === 'sidebar') parsed.sidebar = patch;
+      else if (region === 'thread') parsed.thread = patch;
+      else if (region === 'composer') parsed.composer = patch;
+    }
+  }
+  return { ok: true, backgrounds: parsed };
+}
+
+function hasAnyOptionVariantPatch(v: ThemeOptionVariantPatch): boolean {
+  return (v.colors !== undefined && Object.keys(v.colors).length > 0) ||
+    (v.tokens !== undefined && Object.keys(v.tokens).length > 0) ||
+    v.code !== undefined ||
+    (v.backgrounds !== undefined && hasAnyOptionBackgroundPatch(v.backgrounds)) ||
+    v.window !== undefined;
+}
+
+function hasAnyOptionPatch(p: ThemeOptionPatch): boolean {
+  return p.fonts !== undefined ||
+    (p.tokens !== undefined && Object.keys(p.tokens).length > 0) ||
+    (p.backgrounds !== undefined && hasAnyOptionBackgroundPatch(p.backgrounds)) ||
+    p.window !== undefined ||
+    p.light !== undefined ||
+    p.dark !== undefined;
+}
+
+function parseOptionPatchSection(
+  rawPatch: unknown,
+  fieldPrefix: string,
+  customFamilies: Set<string>,
+  file: string,
+  ignoreFn: (path: string) => void,
+  trackAssetFn: (rawVal: unknown, kinds: ThemeAssetKind[], path: string) => string | null,
+): { ok: true; patch: ThemeOptionPatch } | ThemeFileParseFail {
+  const rec = asRec(rawPatch);
+  if (rec === null) {
+    return { ok: false, error: { code: 'invalid-field', path: fieldPrefix, file, line: 1 } };
+  }
+  const pKeys = Object.keys(rec);
+  for (let i = 0; i < pKeys.length; i++) {
+    if (!OPTION_PATCH_KEYS.has(pKeys[i])) ignoreFn(`${fieldPrefix}.${pKeys[i]}`);
+  }
+  const patch: ThemeOptionPatch = {};
+
+  if (rec['fonts'] !== undefined) {
+    const fRec = asRec(rec['fonts']);
+    if (fRec === null) {
+      return { ok: false, error: { code: 'invalid-field', path: `${fieldPrefix}.fonts`, file, line: 1 } };
+    }
+    const chosen: ThemeFonts = {};
+    const fKeys = Object.keys(fRec);
+    for (let i = 0; i < fKeys.length; i++) {
+      const role = fKeys[i];
+      const face = fRec[role];
+      const fPath = `${fieldPrefix}.fonts.${role}`;
+      if (role === 'heading') {
+        if (typeof face !== 'string' || (THEME_BUNDLED_UI_FONTS.indexOf(face) < 0 && !customFamilies.has(face))) {
+          return { ok: false, error: { code: 'invalid-field', path: fPath, file, line: 1 } };
+        }
+        chosen.heading = face;
+        continue;
+      }
+      if (role !== 'ui' && role !== 'prose' && role !== 'code') {
+        ignoreFn(fPath);
+        continue;
+      }
+      const allowedBundled = role === 'code' ? THEME_BUNDLED_CODE_FONTS : THEME_BUNDLED_UI_FONTS;
+      if (typeof face !== 'string' || (allowedBundled.indexOf(face) < 0 && !customFamilies.has(face))) {
+        return { ok: false, error: { code: 'invalid-field', path: fPath, file, line: 1 } };
+      }
+      if (role === 'ui') chosen.ui = face;
+      else if (role === 'prose') chosen.prose = face;
+      else chosen.code = face;
+    }
+    if (
+      chosen.ui !== undefined ||
+      chosen.prose !== undefined ||
+      chosen.code !== undefined ||
+      chosen.heading !== undefined
+    ) {
+      patch.fonts = chosen;
+    }
+  }
+
+  if (rec['tokens'] !== undefined) {
+    const tokRes = parseValueTokensSection(rec['tokens'], `${fieldPrefix}.tokens`, file, ignoreFn);
+    if (!tokRes.ok) return { ok: false, error: (tokRes as ThemeFileParseFail).error };
+    if (Object.keys(tokRes.tokens).length > 0) patch.tokens = tokRes.tokens;
+  }
+
+  if (rec['backgrounds'] !== undefined) {
+    const bgRes = parseOptionBackgroundsSection(
+      rec['backgrounds'],
+      `${fieldPrefix}.backgrounds`,
+      file,
+      ignoreFn,
+      trackAssetFn,
+    );
+    if (!bgRes.ok) return { ok: false, error: (bgRes as ThemeFileParseFail).error };
+    if (hasAnyOptionBackgroundPatch(bgRes.backgrounds)) patch.backgrounds = bgRes.backgrounds;
+  }
+
+  if (rec['window'] !== undefined) {
+    if (rec['window'] === null) {
+      patch.window = null;
+    } else {
+      const winRes = parseWindowSection(rec['window'], `${fieldPrefix}.window`, file, ignoreFn);
+      if (!winRes.ok) return { ok: false, error: (winRes as ThemeFileParseFail).error };
+      if (winRes.window.material !== undefined || winRes.window.opacity !== undefined) {
+        patch.window = winRes.window;
+      }
+    }
+  }
+
+  for (let m = 0; m < THEME_MODES.length; m++) {
+    const mode = THEME_MODES[m];
+    const rawVar = rec[mode];
+    if (rawVar === undefined) continue;
+    const varPath = `${fieldPrefix}.${mode}`;
+    const varRec = asRec(rawVar);
+    if (varRec === null) {
+      return { ok: false, error: { code: 'invalid-field', path: varPath, file, line: 1 } };
+    }
+    const vKeys = Object.keys(varRec);
+    for (let i = 0; i < vKeys.length; i++) {
+      if (!OPTION_VARIANT_PATCH_KEYS.has(vKeys[i])) ignoreFn(`${varPath}.${vKeys[i]}`);
+    }
+    const variant: ThemeOptionVariantPatch = {};
+    if (varRec['colors'] !== undefined) {
+      const cRec = asRec(varRec['colors']);
+      if (cRec === null) {
+        return { ok: false, error: { code: 'invalid-field', path: `${varPath}.colors`, file, line: 1 } };
+      }
+      const colors: Record<string, string> = {};
+      const cKeys = Object.keys(cRec);
+      for (let i = 0; i < cKeys.length; i++) {
+        const tok = cKeys[i];
+        const val = cRec[tok];
+        const cPath = `${varPath}.colors.${tok}`;
+        if (!isThemeToken(tok)) {
+          ignoreFn(cPath);
+          continue;
+        }
+        if (typeof val !== 'string') {
+          return { ok: false, error: { code: 'invalid-color', path: cPath, file, line: 1 } };
+        }
+        const validColor = val.length <= MAX_COLOR && parseThemeColorRgba(val) !== undefined;
+        const validGrad = isThemeBackgroundToken(tok) && gradientFallbackColor(val) !== undefined;
+        if (!validColor && !validGrad) {
+          return { ok: false, error: { code: 'invalid-color', path: cPath, file, line: 1 } };
+        }
+        colors[tok] = val.trim();
+      }
+      if (Object.keys(colors).length > 0) variant.colors = colors;
+    }
+    if (varRec['code'] !== undefined) {
+      const code = varRec['code'];
+      if (code === null) {
+        variant.code = null;
+      } else if (typeof code !== 'string') {
+        return { ok: false, error: { code: 'invalid-field', path: `${varPath}.code`, file, line: 1 } };
+      } else if (CODE_THEME_RE.test(code)) {
+        variant.code = code;
+      } else if (code.startsWith('assets/') || code.startsWith('./assets/')) {
+        const asset = trackAssetFn(code, ['code'], `${varPath}.code`);
+        if (asset === null || !asset.toLowerCase().endsWith('.json')) {
+          return { ok: false, error: { code: 'invalid-field', path: `${varPath}.code`, file, line: 1 } };
+        }
+        variant.code = asset;
+      } else {
+        return { ok: false, error: { code: 'invalid-field', path: `${varPath}.code`, file, line: 1 } };
+      }
+    }
+    if (varRec['tokens'] !== undefined) {
+      const tokRes = parseValueTokensSection(varRec['tokens'], `${varPath}.tokens`, file, ignoreFn);
+      if (!tokRes.ok) return { ok: false, error: (tokRes as ThemeFileParseFail).error };
+      if (Object.keys(tokRes.tokens).length > 0) variant.tokens = tokRes.tokens;
+    }
+    if (varRec['backgrounds'] !== undefined) {
+      const bgRes = parseOptionBackgroundsSection(
+        varRec['backgrounds'],
+        `${varPath}.backgrounds`,
+        file,
+        ignoreFn,
+        trackAssetFn,
+      );
+      if (!bgRes.ok) return { ok: false, error: (bgRes as ThemeFileParseFail).error };
+      if (hasAnyOptionBackgroundPatch(bgRes.backgrounds)) variant.backgrounds = bgRes.backgrounds;
+    }
+    if (varRec['window'] !== undefined) {
+      if (varRec['window'] === null) {
+        variant.window = null;
+      } else {
+        const winRes = parseWindowSection(varRec['window'], `${varPath}.window`, file, ignoreFn);
+        if (!winRes.ok) return { ok: false, error: (winRes as ThemeFileParseFail).error };
+        if (winRes.window.material !== undefined || winRes.window.opacity !== undefined) {
+          variant.window = winRes.window;
+        }
+      }
+    }
+    if (hasAnyOptionVariantPatch(variant)) {
+      if (mode === 'light') patch.light = variant;
+      else patch.dark = variant;
+    }
+  }
+
+  return { ok: true, patch };
+}
+
+function parseOptionsSection(
+  rawOptions: unknown,
+  customFamilies: Set<string>,
+  file: string,
+  ignoreFn: (path: string) => void,
+  trackAssetFn: (rawVal: unknown, kinds: ThemeAssetKind[], path: string) => string | null,
+): { ok: true; options: ThemeOption[] } | ThemeFileParseFail {
+  if (!Array.isArray(rawOptions) || rawOptions.length > THEME_MAX_OPTIONS) {
+    return { ok: false, error: { code: 'invalid-field', path: 'options', file, line: 1 } };
+  }
+  const parsedOptions: ThemeOption[] = [];
+  const seenOptionIds: Set<string> = new Set<string>();
+
+  for (let i = 0; i < rawOptions.length; i++) {
+    const optPath = `options[${i}]`;
+    const entry = asRec(rawOptions[i]);
+    if (entry === null) {
+      return { ok: false, error: { code: 'invalid-field', path: optPath, file, line: 1 } };
+    }
+    const eKeys = Object.keys(entry);
+    for (let k = 0; k < eKeys.length; k++) {
+      if (!OPTION_BASE_KEYS.has(eKeys[k])) ignoreFn(`${optPath}.${eKeys[k]}`);
+    }
+    const id = entry['id'];
+    if (typeof id !== 'string' || !THEME_OPTION_ID_RE.test(id) || seenOptionIds.has(id)) {
+      return { ok: false, error: { code: 'invalid-field', path: `${optPath}.id`, file, line: 1 } };
+    }
+    seenOptionIds.add(id);
+
+    const parsedLabel = parseLocalizedOptionText(entry['label'], MAX_OPTION_LABEL, `${optPath}.label`, file);
+    if (!parsedLabel.ok) return { ok: false, error: (parsedLabel as ThemeFileParseFail).error };
+    const label = parsedLabel.value;
+
+    let description: ThemeLocalizedText | undefined = undefined;
+    if (entry['description'] !== undefined) {
+      const parsedDesc = parseLocalizedOptionText(
+        entry['description'],
+        MAX_OPTION_DESCRIPTION,
+        `${optPath}.description`,
+        file,
+      );
+      if (!parsedDesc.ok) return { ok: false, error: (parsedDesc as ThemeFileParseFail).error };
+      description = parsedDesc.value;
+    }
+
+    const optType = entry['type'];
+    if (optType === 'choice') {
+      const rawChoices = entry['choices'];
+      if (!Array.isArray(rawChoices) || rawChoices.length === 0 || rawChoices.length > THEME_MAX_OPTION_CHOICES) {
+        return { ok: false, error: { code: 'invalid-field', path: `${optPath}.choices`, file, line: 1 } };
+      }
+      const choices: ThemeOptionChoice[] = [];
+      const seenValues: Set<string> = new Set<string>();
+      for (let j = 0; j < rawChoices.length; j++) {
+        const cPath = `${optPath}.choices[${j}]`;
+        const rawChoice = asRec(rawChoices[j]);
+        if (rawChoice === null) {
+          return { ok: false, error: { code: 'invalid-field', path: cPath, file, line: 1 } };
+        }
+        const ck = Object.keys(rawChoice);
+        for (let m = 0; m < ck.length; m++) {
+          if (!OPTION_CHOICE_KEYS.has(ck[m])) ignoreFn(`${cPath}.${ck[m]}`);
+        }
+        const value = rawChoice['value'];
+        if (typeof value !== 'string' || !THEME_OPTION_VALUE_RE.test(value) || seenValues.has(value)) {
+          return { ok: false, error: { code: 'invalid-field', path: `${cPath}.value`, file, line: 1 } };
+        }
+        seenValues.add(value);
+        const cLabelRes = parseLocalizedOptionText(rawChoice['label'], MAX_OPTION_LABEL, `${cPath}.label`, file);
+        if (!cLabelRes.ok) return { ok: false, error: (cLabelRes as ThemeFileParseFail).error };
+        const choice: ThemeOptionChoice = { value, label: cLabelRes.value };
+        if (rawChoice['swatch'] !== undefined) {
+          const swRes = parseOptionSwatchField(rawChoice['swatch'], `${cPath}.swatch`, file);
+          if (!swRes.ok) return { ok: false, error: (swRes as ThemeFileParseFail).error };
+          choice.swatch = swRes.swatch;
+        }
+        if (rawChoice['patch'] !== undefined) {
+          const patchRes = parseOptionPatchSection(
+            rawChoice['patch'],
+            `${cPath}.patch`,
+            customFamilies,
+            file,
+            ignoreFn,
+            trackAssetFn,
+          );
+          if (!patchRes.ok) return { ok: false, error: (patchRes as ThemeFileParseFail).error };
+          if (hasAnyOptionPatch(patchRes.patch)) choice.patch = patchRes.patch;
+        }
+        choices.push(choice);
+      }
+      const defaultVal = entry['default'];
+      if (typeof defaultVal !== 'string' || !seenValues.has(defaultVal)) {
+        return { ok: false, error: { code: 'invalid-field', path: `${optPath}.default`, file, line: 1 } };
+      }
+      const opt: ThemeChoiceOption = { id, type: 'choice', label, default: defaultVal, choices };
+      if (description !== undefined) opt.description = description;
+      parsedOptions.push(opt);
+    } else if (optType === 'toggle') {
+      const defaultVal = entry['default'];
+      if (typeof defaultVal !== 'boolean') {
+        return { ok: false, error: { code: 'invalid-field', path: `${optPath}.default`, file, line: 1 } };
+      }
+      const opt: ThemeToggleOption = { id, type: 'toggle', label, default: defaultVal };
+      if (description !== undefined) opt.description = description;
+      if (entry['whenTrue'] !== undefined) {
+        const patchRes = parseOptionPatchSection(
+          entry['whenTrue'],
+          `${optPath}.whenTrue`,
+          customFamilies,
+          file,
+          ignoreFn,
+          trackAssetFn,
+        );
+        if (!patchRes.ok) return { ok: false, error: (patchRes as ThemeFileParseFail).error };
+        if (hasAnyOptionPatch(patchRes.patch)) opt.whenTrue = patchRes.patch;
+      }
+      if (entry['whenFalse'] !== undefined) {
+        const patchRes = parseOptionPatchSection(
+          entry['whenFalse'],
+          `${optPath}.whenFalse`,
+          customFamilies,
+          file,
+          ignoreFn,
+          trackAssetFn,
+        );
+        if (!patchRes.ok) return { ok: false, error: (patchRes as ThemeFileParseFail).error };
+        if (hasAnyOptionPatch(patchRes.patch)) opt.whenFalse = patchRes.patch;
+      }
+      parsedOptions.push(opt);
+    } else if (optType === 'range') {
+      const target = entry['target'];
+      if (typeof target !== 'string') {
+        return { ok: false, error: { code: 'invalid-field', path: `${optPath}.target`, file, line: 1 } };
+      }
+      const bounds = themeOptionRangeBounds(target);
+      if (bounds === null) {
+        return { ok: false, error: { code: 'invalid-field', path: `${optPath}.target`, file, line: 1 } };
+      }
+      const rawMin = entry['min'];
+      const rawMax = entry['max'];
+      const rawDefault = entry['default'];
+      if (typeof rawMin !== 'number' || !Number.isFinite(rawMin)) {
+        return { ok: false, error: { code: 'invalid-field', path: `${optPath}.min`, file, line: 1 } };
+      }
+      if (typeof rawMax !== 'number' || !Number.isFinite(rawMax)) {
+        return { ok: false, error: { code: 'invalid-field', path: `${optPath}.max`, file, line: 1 } };
+      }
+      if (typeof rawDefault !== 'number' || !Number.isFinite(rawDefault)) {
+        return { ok: false, error: { code: 'invalid-field', path: `${optPath}.default`, file, line: 1 } };
+      }
+      const min = clampRange(rawMin, bounds.min, bounds.max);
+      const max = clampRange(rawMax, bounds.min, bounds.max);
+      if (min >= max) {
+        return { ok: false, error: { code: 'invalid-field', path: `${optPath}.max`, file, line: 1 } };
+      }
+      const opt: ThemeRangeOption = {
+        id,
+        type: 'range',
+        label,
+        default: clampRange(rawDefault, min, max),
+        min,
+        max,
+        target,
+      };
+      if (description !== undefined) opt.description = description;
+      if (entry['step'] !== undefined) {
+        const st = entry['step'];
+        if (typeof st !== 'number' || !Number.isFinite(st) || st <= 0) {
+          return { ok: false, error: { code: 'invalid-field', path: `${optPath}.step`, file, line: 1 } };
+        }
+        opt.step = st;
+      }
+      if (entry['unit'] !== undefined) {
+        const parsedUnit = plainText(entry['unit'], MAX_OPTION_UNIT);
+        if (parsedUnit === null) {
+          return { ok: false, error: { code: 'invalid-field', path: `${optPath}.unit`, file, line: 1 } };
+        }
+        opt.unit = parsedUnit;
+      }
+      parsedOptions.push(opt);
+    } else {
+      return { ok: false, error: { code: 'invalid-field', path: `${optPath}.type`, file, line: 1 } };
+    }
+  }
+  return { ok: true, options: parsedOptions };
+}
+
+/**
+ * Parses `options` from a host wire payload, validating each item and skipping malformed entries
+ * cleanly so partially-recognized options remain usable across host versions.
+ */
+export function parseThemeOptionsWire(
+  rawOptions: unknown,
+  customFontFamilies?: ReadonlyArray<string>,
+): ThemeOption[] | undefined {
+  if (!Array.isArray(rawOptions) || rawOptions.length === 0) return undefined;
+  const families: Set<string> = new Set<string>();
+  if (customFontFamilies !== undefined) {
+    for (let i = 0; i < customFontFamilies.length; i++) {
+      families.add(customFontFamilies[i]);
+    }
+  }
+  const noopIgnore = (_path: string): void => {};
+  const assetNorm = (rawVal: unknown, _kinds: ThemeAssetKind[], _path: string): string | null => {
+    if (typeof rawVal !== 'string') return null;
+    return normalizeThemeAssetPath(rawVal);
+  };
+  const strict = parseOptionsSection(rawOptions, families, 'theme.json', noopIgnore, assetNorm);
+  if (strict.ok) {
+    return strict.options.length > 0 ? strict.options : undefined;
+  }
+  // Fall back to validating option-by-option so one future option type does not drop valid peers.
+  const kept: ThemeOption[] = [];
+  const seenIds: Set<string> = new Set<string>();
+  const limit = Math.min(rawOptions.length, THEME_MAX_OPTIONS);
+  for (let i = 0; i < limit; i++) {
+    const single = parseOptionsSection([rawOptions[i]], families, 'theme.json', noopIgnore, assetNorm);
+    if (single.ok && single.options.length === 1) {
+      const opt = single.options[0];
+      if (!seenIds.has(opt.id)) {
+        seenIds.add(opt.id);
+        kept.push(opt);
+      }
+    }
+  }
+  return kept.length > 0 ? kept : undefined;
+}
+
+/** Resolves localized theme option text for the active UI locale. */
+export function resolveThemeLocalizedText(
+  text: ThemeLocalizedText | undefined,
+  locale: string,
+): string {
+  if (text === undefined) return '';
+  if (typeof text === 'string') return text;
+  const exact = text[locale];
+  if (exact !== undefined && exact.length > 0) return exact;
+  const normalized = locale.replace(/_/g, '-');
+  const normVal = text[normalized];
+  if (normVal !== undefined && normVal.length > 0) return normVal;
+  const dashIdx = normalized.indexOf('-');
+  const lang = (dashIdx > 0 ? normalized.slice(0, dashIdx) : normalized).toLowerCase();
+  if (lang.length > 0) {
+    const langVal = text[lang];
+    if (langVal !== undefined && langVal.length > 0) return langVal;
+    const prefix = `${lang}-`;
+    const keys = Object.keys(text);
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      const val = text[key];
+      if (key.replace(/_/g, '-').toLowerCase().startsWith(prefix) && val !== undefined && val.length > 0) {
+        return val;
+      }
+    }
+  }
+  const en = text['en'];
+  if (en !== undefined && en.length > 0) return en;
+  const zh = text['zh-CN'];
+  if (zh !== undefined && zh.length > 0) return zh;
+  const keys = Object.keys(text);
+  for (let i = 0; i < keys.length; i++) {
+    const val = text[keys[i]];
+    if (val !== undefined && val.length > 0) return val;
+  }
+  return '';
+}
+
+/** Resolves a choice option's swatch color to an ArkUI hex string for light or dark mode. */
+export function resolveThemeOptionSwatch(
+  swatch: ThemeOptionSwatch | undefined,
+  isDark: boolean,
+): string | null {
+  if (swatch === undefined) return null;
+  const css = typeof swatch === 'string' ? swatch : (isDark ? swatch.dark : swatch.light);
+  const parsed = parseThemeColorRgba(css);
+  return parsed !== undefined ? rgbaToArkHex(parsed) : null;
+}
+
+/** Safety bounds for a declarative `range` option target, or null when unsupported. */
+export function themeOptionRangeBounds(target: string): ThemeOptionRangeBounds | null {
+  if (target === 'window.opacity') return { min: 0.2, max: 1 };
+  if (target.startsWith('tokens.')) {
+    const token = target.slice('tokens.'.length);
+    const spec = THEME_VALUE_TOKEN_SPECS[token];
+    if (spec === undefined || (spec.kind !== 'length' && spec.kind !== 'number')) return null;
+    if (spec.min === undefined || spec.max === undefined) return null;
+    return { min: spec.min, max: spec.max };
+  }
+  if (target.startsWith('backgrounds.')) {
+    const parts = target.split('.');
+    if (parts.length !== 3) return null;
+    const region = parts[1];
+    const prop = parts[2];
+    if (!BACKGROUND_REGIONS_SET.has(region)) return null;
+    if (prop === 'overlayOpacity' || prop === 'opacity') return { min: 0, max: 1 };
+    if (prop === 'blur') return { min: 0, max: 64 };
+  }
+  return null;
+}
+
+function isDesktopOnlyOptionToken(token: string): boolean {
+  return token.startsWith('blur-');
+}
+
+function optionPatchIsDesktopOnly(patch: ThemeOptionPatch | undefined): boolean {
+  if (patch === undefined) return false;
+  let hasAny = false;
+  if (
+    patch.fonts !== undefined &&
+    (patch.fonts.ui !== undefined ||
+      patch.fonts.prose !== undefined ||
+      patch.fonts.code !== undefined ||
+      patch.fonts.heading !== undefined)
+  ) {
+    return false;
+  }
+  if (patch.backgrounds !== undefined && hasAnyOptionBackgroundPatch(patch.backgrounds)) {
+    return false;
+  }
+  if (patch.tokens !== undefined) {
+    const tKeys = Object.keys(patch.tokens);
+    if (tKeys.length > 0) {
+      hasAny = true;
+      for (let i = 0; i < tKeys.length; i++) {
+        if (!isDesktopOnlyOptionToken(tKeys[i])) return false;
+      }
+    }
+  }
+  if (patch.window !== undefined) hasAny = true;
+  const variants: (ThemeOptionVariantPatch | undefined)[] = [patch.light, patch.dark];
+  for (let v = 0; v < variants.length; v++) {
+    const variant = variants[v];
+    if (variant === undefined) continue;
+    if (variant.colors !== undefined && Object.keys(variant.colors).length > 0) return false;
+    if (variant.code !== undefined) return false;
+    if (variant.backgrounds !== undefined && hasAnyOptionBackgroundPatch(variant.backgrounds)) return false;
+    if (variant.tokens !== undefined) {
+      const vtKeys = Object.keys(variant.tokens);
+      if (vtKeys.length > 0) {
+        hasAny = true;
+        for (let i = 0; i < vtKeys.length; i++) {
+          if (!isDesktopOnlyOptionToken(vtKeys[i])) return false;
+        }
+      }
+    }
+    if (variant.window !== undefined) hasAny = true;
+  }
+  return hasAny;
+}
+
+/** True when a theme option only affects desktop-only surfaces (such as window opacity or backdrop blur). */
+export function themeOptionIsDesktopOnly(option: ThemeOption): boolean {
+  if (option.type === 'range') {
+    return option.target === 'window.opacity' || option.target.startsWith('tokens.blur-');
+  }
+  if (option.type === 'toggle') {
+    let patchCount = 0;
+    if (option.whenTrue !== undefined) {
+      patchCount++;
+      if (!optionPatchIsDesktopOnly(option.whenTrue)) return false;
+    }
+    if (option.whenFalse !== undefined) {
+      patchCount++;
+      if (!optionPatchIsDesktopOnly(option.whenFalse)) return false;
+    }
+    return patchCount > 0;
+  }
+  let patchCount = 0;
+  for (let i = 0; i < option.choices.length; i++) {
+    const p = option.choices[i].patch;
+    if (p !== undefined) {
+      patchCount++;
+      if (!optionPatchIsDesktopOnly(p)) return false;
+    }
+  }
+  return patchCount > 0;
+}
+
+/** Filters a theme's declared options to those visible on mobile (hiding desktop-only options). */
+export function visibleMobileThemeOptions(options: ReadonlyArray<ThemeOption> | undefined): ThemeOption[] {
+  if (options === undefined || options.length === 0) return [];
+  const out: ThemeOption[] = [];
+  for (let i = 0; i < options.length; i++) {
+    if (!themeOptionIsDesktopOnly(options[i])) {
+      out.push(options[i]);
+    }
+  }
+  return out;
+}
+
+/** Resolves effective option values for a theme, filling defaults and validating/clamping stored entries. */
+export function resolveThemeOptionValues(
+  theme: ThemeManifest | null | undefined,
+  stored?: ThemeOptionValues | null,
+): ThemeOptionValues {
+  const out: ThemeOptionValues = {};
+  if (theme === null || theme === undefined || theme.options === undefined || theme.options.length === 0) {
+    return out;
+  }
+  for (let i = 0; i < theme.options.length; i++) {
+    const option = theme.options[i];
+    const candidate = stored !== null && stored !== undefined ? stored[option.id] : undefined;
+    if (option.type === 'choice') {
+      let valid = false;
+      if (typeof candidate === 'string') {
+        for (let j = 0; j < option.choices.length; j++) {
+          if (option.choices[j].value === candidate) {
+            valid = true;
+            break;
+          }
+        }
+      }
+      out[option.id] = valid ? (candidate as string) : option.default;
+    } else if (option.type === 'toggle') {
+      out[option.id] = typeof candidate === 'boolean' ? candidate : option.default;
+    } else {
+      if (typeof candidate === 'number' && Number.isFinite(candidate)) {
+        out[option.id] = clampRange(candidate, option.min, option.max);
+      } else {
+        out[option.id] = option.default;
+      }
+    }
+  }
+  return out;
+}
+
+function cloneStringRecord(src: Record<string, string> | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (src === undefined) return out;
+  const keys = Object.keys(src);
+  for (let i = 0; i < keys.length; i++) out[keys[i]] = src[keys[i]];
+  return out;
+}
+
+function mergeValueTokenMaps(
+  base: ThemeValueTokenMap | undefined,
+  patch: ThemeValueTokenMap | undefined,
+): ThemeValueTokenMap | undefined {
+  if (base === undefined && patch === undefined) return undefined;
+  const out: ThemeValueTokenMap = {};
+  if (base !== undefined) {
+    const bk = Object.keys(base);
+    for (let i = 0; i < bk.length; i++) out[bk[i]] = base[bk[i]];
+  }
+  if (patch !== undefined) {
+    const pk = Object.keys(patch);
+    for (let i = 0; i < pk.length; i++) out[pk[i]] = patch[pk[i]];
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function mergeOptionFonts(
+  base: ThemeFonts | undefined,
+  patch: ThemeFonts | undefined,
+): ThemeFonts | undefined {
+  if (base === undefined && patch === undefined) return undefined;
+  const out: ThemeFonts = {};
+  if (base?.faces !== undefined && base.faces.length > 0) out.faces = base.faces.slice();
+  const ui = patch?.ui ?? base?.ui;
+  const prose = patch?.prose ?? base?.prose;
+  const code = patch?.code ?? base?.code;
+  const heading = patch?.heading ?? base?.heading;
+  if (ui !== undefined) out.ui = ui;
+  if (prose !== undefined) out.prose = prose;
+  if (code !== undefined) out.code = code;
+  if (heading !== undefined) out.heading = heading;
+  if (
+    out.ui === undefined &&
+    out.prose === undefined &&
+    out.code === undefined &&
+    out.heading === undefined &&
+    out.faces === undefined
+  ) {
+    return undefined;
+  }
+  return out;
+}
+
+function mergeSingleBackground(
+  base: ThemeBackground | undefined,
+  patch: ThemeOptionBackgroundPatch | null | undefined,
+): ThemeBackground | undefined {
+  if (patch === null) return undefined;
+  if (patch === undefined) {
+    if (base === undefined) return undefined;
+    const copy: ThemeBackground = { src: base.src };
+    if (base.fit !== undefined) copy.fit = base.fit;
+    if (base.position !== undefined) copy.position = base.position;
+    if (base.overlay !== undefined) copy.overlay = base.overlay;
+    if (base.overlayOpacity !== undefined) copy.overlayOpacity = base.overlayOpacity;
+    if (base.blur !== undefined) copy.blur = base.blur;
+    if (base.opacity !== undefined) copy.opacity = base.opacity;
+    return copy;
+  }
+  const src = patch.src ?? base?.src;
+  if (src === undefined || src.length === 0) return undefined;
+  const out: ThemeBackground = { src };
+  const fit = patch.fit ?? base?.fit;
+  if (fit !== undefined) out.fit = fit;
+  const position = patch.position ?? base?.position;
+  if (position !== undefined) out.position = position;
+  if (patch.overlay === null) {
+    // Explicit null clears the overlay.
+  } else {
+    const overlay = patch.overlay ?? base?.overlay;
+    if (overlay !== undefined) out.overlay = overlay;
+  }
+  const overlayOpacity = patch.overlayOpacity ?? base?.overlayOpacity;
+  if (overlayOpacity !== undefined) out.overlayOpacity = overlayOpacity;
+  const blur = patch.blur ?? base?.blur;
+  if (blur !== undefined) out.blur = blur;
+  const opacity = patch.opacity ?? base?.opacity;
+  if (opacity !== undefined) out.opacity = opacity;
+  return out;
+}
+
+function getBgRegion(bgs: ThemeBackgrounds | undefined, region: ThemeBackgroundRegion): ThemeBackground | undefined {
+  if (bgs === undefined) return undefined;
+  if (region === 'window') return bgs.window;
+  if (region === 'sidebar') return bgs.sidebar;
+  if (region === 'thread') return bgs.thread;
+  return bgs.composer;
+}
+
+function setBgRegion(bgs: ThemeBackgrounds, region: ThemeBackgroundRegion, value: ThemeBackground | undefined): void {
+  if (value === undefined) return;
+  if (region === 'window') bgs.window = value;
+  else if (region === 'sidebar') bgs.sidebar = value;
+  else if (region === 'thread') bgs.thread = value;
+  else bgs.composer = value;
+}
+
+function getPatchBgRegion(
+  bgs: ThemeOptionBackgroundsPatch | undefined,
+  region: ThemeBackgroundRegion,
+): ThemeOptionBackgroundPatch | null | undefined {
+  if (bgs === undefined) return undefined;
+  if (region === 'window') return bgs.window;
+  if (region === 'sidebar') return bgs.sidebar;
+  if (region === 'thread') return bgs.thread;
+  return bgs.composer;
+}
+
+function mergeOptionBackgrounds(
+  base: ThemeBackgrounds | undefined,
+  patch: ThemeOptionBackgroundsPatch | undefined,
+  fallbackBase?: ThemeBackgrounds | undefined,
+): ThemeBackgrounds | undefined {
+  if (base === undefined && patch === undefined) return undefined;
+  const out: ThemeBackgrounds = {};
+  for (let i = 0; i < THEME_BACKGROUND_REGIONS.length; i++) {
+    const region = THEME_BACKGROUND_REGIONS[i];
+    const regionBase = getBgRegion(base, region) ?? getBgRegion(fallbackBase, region);
+    const regionPatch = getPatchBgRegion(patch, region);
+    const merged = regionPatch === undefined
+      ? mergeSingleBackground(getBgRegion(base, region), undefined)
+      : mergeSingleBackground(regionBase, regionPatch);
+    if (merged !== undefined) setBgRegion(out, region, merged);
+  }
+  return hasAnyBackground(out) ? out : undefined;
+}
+
+function mergeOptionWindow(
+  base: ThemeWindowStyle | undefined,
+  patch: ThemeWindowStyle | null | undefined,
+): ThemeWindowStyle | undefined {
+  if (patch === null) return undefined;
+  if (base === undefined && patch === undefined) return undefined;
+  const out: ThemeWindowStyle = {};
+  const mat = patch?.material ?? base?.material;
+  const op = patch?.opacity ?? base?.opacity;
+  if (mat !== undefined) out.material = mat;
+  if (op !== undefined) out.opacity = op;
+  return out.material !== undefined || out.opacity !== undefined ? out : undefined;
+}
+
+function mergeOptionVariant(
+  base: ThemeVariant | undefined,
+  patch: ThemeOptionVariantPatch | undefined,
+  sharedBaseBgs: ThemeBackgrounds | undefined,
+  sharedBaseWin: ThemeWindowStyle | undefined,
+): ThemeVariant {
+  const colors = cloneStringRecord(base?.colors);
+  if (patch?.colors !== undefined) {
+    const pk = Object.keys(patch.colors);
+    for (let i = 0; i < pk.length; i++) colors[pk[i]] = patch.colors[pk[i]];
+  }
+  const out: ThemeVariant = { colors };
+  const tokens = mergeValueTokenMaps(base?.tokens, patch?.tokens);
+  if (tokens !== undefined) out.tokens = tokens;
+  if (patch?.code === null) {
+    // Cleared.
+  } else {
+    const code = patch?.code ?? base?.code;
+    if (code !== undefined) out.code = code;
+  }
+  const bgs = mergeOptionBackgrounds(base?.backgrounds, patch?.backgrounds, sharedBaseBgs);
+  if (bgs !== undefined) out.backgrounds = bgs;
+  const win = patch?.window !== undefined
+    ? mergeOptionWindow(base?.window ?? sharedBaseWin, patch.window)
+    : mergeOptionWindow(base?.window, undefined);
+  if (win !== undefined) out.window = win;
+  if (base?.icons !== undefined) out.icons = base.icons;
+  return out;
+}
+
+function applyOptionPatchToManifest(base: ThemeManifest, patch: ThemeOptionPatch): ThemeManifest {
+  const pinned = themePinnedMode(base);
+  const merged: ThemeManifest = {
+    format: base.format,
+    name: base.name,
+  };
+  if (base.author !== undefined) merged.author = base.author;
+  if (base.version !== undefined) merged.version = base.version;
+  if (base.license !== undefined) merged.license = base.license;
+  if (base.description !== undefined) merged.description = base.description;
+  if (base.preview !== undefined) merged.preview = base.preview;
+  if (base.options !== undefined && base.options.length > 0) merged.options = base.options;
+  if (base.icons !== undefined) merged.icons = base.icons;
+  if (base.sounds !== undefined) merged.sounds = base.sounds;
+
+  const fonts = mergeOptionFonts(base.fonts, patch.fonts);
+  if (fonts !== undefined) merged.fonts = fonts;
+  const tokens = mergeValueTokenMaps(base.tokens, patch.tokens);
+  if (tokens !== undefined) merged.tokens = tokens;
+
+  const baseSharedBgs = base.backgrounds;
+  const hasModeBgClear = (region: ThemeBackgroundRegion): boolean =>
+    getPatchBgRegion(patch.light?.backgrounds, region) === null ||
+    getPatchBgRegion(patch.dark?.backgrounds, region) === null;
+
+  let sharedBgs = mergeOptionBackgrounds(baseSharedBgs, patch.backgrounds);
+  if (sharedBgs !== undefined) {
+    const kept: ThemeBackgrounds = {};
+    for (let i = 0; i < THEME_BACKGROUND_REGIONS.length; i++) {
+      const region = THEME_BACKGROUND_REGIONS[i];
+      const entry = getBgRegion(sharedBgs, region);
+      if (entry === undefined || hasModeBgClear(region)) continue;
+      setBgRegion(kept, region, entry);
+    }
+    sharedBgs = hasAnyBackground(kept) ? kept : undefined;
+  }
+  if (sharedBgs !== undefined) merged.backgrounds = sharedBgs;
+
+  const hasModeWinClear = patch.light?.window === null || patch.dark?.window === null;
+  const sharedWin = hasModeWinClear ? undefined : mergeOptionWindow(base.window, patch.window);
+  if (sharedWin !== undefined) merged.window = sharedWin;
+
+  const modesToEmit: ReadonlyArray<ThemeMode> = pinned !== null ? [pinned] : THEME_MODES;
+  for (let m = 0; m < modesToEmit.length; m++) {
+    const mode = modesToEmit[m];
+    const modeBaseBgs: ThemeBackgrounds = {};
+    if (baseSharedBgs !== undefined) {
+      for (let i = 0; i < THEME_BACKGROUND_REGIONS.length; i++) {
+        const region = THEME_BACKGROUND_REGIONS[i];
+        if (!hasModeBgClear(region)) continue;
+        const entry = getBgRegion(baseSharedBgs, region);
+        if (entry !== undefined) setBgRegion(modeBaseBgs, region, entry);
+      }
+    }
+    const modeBaseWin = hasModeWinClear ? mergeOptionWindow(base.window, patch.window) : undefined;
+    const rawVariant = mode === 'light' ? base.light : base.dark;
+    let variantBase: ThemeVariant | undefined = rawVariant;
+    if (hasAnyBackground(modeBaseBgs)) {
+      const combinedBgs: ThemeBackgrounds = {};
+      for (let i = 0; i < THEME_BACKGROUND_REGIONS.length; i++) {
+        const region = THEME_BACKGROUND_REGIONS[i];
+        const entry = getBgRegion(rawVariant?.backgrounds, region) ?? getBgRegion(modeBaseBgs, region);
+        if (entry !== undefined) setBgRegion(combinedBgs, region, entry);
+      }
+      variantBase = {
+        colors: cloneStringRecord(rawVariant?.colors),
+        tokens: rawVariant?.tokens,
+        code: rawVariant?.code,
+        backgrounds: combinedBgs,
+        window: rawVariant?.window,
+        icons: rawVariant?.icons,
+      };
+    }
+    const modePatch = mode === 'light' ? patch.light : patch.dark;
+    const mergedVariant = mergeOptionVariant(variantBase, modePatch, baseSharedBgs, modeBaseWin ?? base.window);
+    if (mode === 'light') merged.light = mergedVariant;
+    else merged.dark = mergedVariant;
+  }
+  return merged;
+}
+
+function cloneBackgroundWithProp(
+  bg: ThemeBackground,
+  prop: 'overlayOpacity' | 'opacity' | 'blur',
+  value: number,
+): ThemeBackground {
+  const out: ThemeBackground = { src: bg.src };
+  if (bg.fit !== undefined) out.fit = bg.fit;
+  if (bg.position !== undefined) out.position = bg.position;
+  if (bg.overlay !== undefined) out.overlay = bg.overlay;
+  out.overlayOpacity = prop === 'overlayOpacity' ? value : bg.overlayOpacity;
+  out.blur = prop === 'blur' ? value : bg.blur;
+  out.opacity = prop === 'opacity' ? value : bg.opacity;
+  return out;
+}
+
+function cloneBackgroundsWithRegionProp(
+  bgs: ThemeBackgrounds,
+  region: ThemeBackgroundRegion,
+  prop: 'overlayOpacity' | 'opacity' | 'blur',
+  value: number,
+): ThemeBackgrounds {
+  const out: ThemeBackgrounds = {};
+  for (let i = 0; i < THEME_BACKGROUND_REGIONS.length; i++) {
+    const r = THEME_BACKGROUND_REGIONS[i];
+    const entry = getBgRegion(bgs, r);
+    if (entry === undefined) continue;
+    setBgRegion(out, r, r === region ? cloneBackgroundWithProp(entry, prop, value) : entry);
+  }
+  return out;
+}
+
+function cloneVariantShallow(v: ThemeVariant): ThemeVariant {
+  const out: ThemeVariant = { colors: cloneStringRecord(v.colors) };
+  if (v.tokens !== undefined) out.tokens = mergeValueTokenMaps(v.tokens, undefined);
+  if (v.code !== undefined) out.code = v.code;
+  if (v.backgrounds !== undefined) out.backgrounds = mergeOptionBackgrounds(v.backgrounds, undefined);
+  if (v.window !== undefined) out.window = mergeOptionWindow(v.window, undefined);
+  if (v.icons !== undefined) out.icons = v.icons;
+  return out;
+}
+
+function applyRangeOptionValueToManifest(base: ThemeManifest, target: string, value: number): ThemeManifest {
+  const bounds = themeOptionRangeBounds(target);
+  if (bounds === null) return base;
+  const clamped = clampRange(value, bounds.min, bounds.max);
+
+  const next: ThemeManifest = {
+    format: base.format,
+    name: base.name,
+  };
+  if (base.author !== undefined) next.author = base.author;
+  if (base.version !== undefined) next.version = base.version;
+  if (base.license !== undefined) next.license = base.license;
+  if (base.description !== undefined) next.description = base.description;
+  if (base.preview !== undefined) next.preview = base.preview;
+  if (base.fonts !== undefined) next.fonts = base.fonts;
+  if (base.tokens !== undefined) next.tokens = mergeValueTokenMaps(base.tokens, undefined);
+  if (base.backgrounds !== undefined) next.backgrounds = mergeOptionBackgrounds(base.backgrounds, undefined);
+  if (base.window !== undefined) next.window = mergeOptionWindow(base.window, undefined);
+  if (base.icons !== undefined) next.icons = base.icons;
+  if (base.sounds !== undefined) next.sounds = base.sounds;
+  if (base.options !== undefined) next.options = base.options;
+  if (base.light !== undefined) next.light = cloneVariantShallow(base.light);
+  if (base.dark !== undefined) next.dark = cloneVariantShallow(base.dark);
+
+  if (target.startsWith('tokens.')) {
+    const token = target.slice('tokens.'.length);
+    const updatedTokens = next.tokens ?? {};
+    updatedTokens[token] = clamped;
+    next.tokens = updatedTokens;
+    if (next.light?.tokens !== undefined && next.light.tokens[token] !== undefined) {
+      next.light.tokens[token] = clamped;
+    }
+    if (next.dark?.tokens !== undefined && next.dark.tokens[token] !== undefined) {
+      next.dark.tokens[token] = clamped;
+    }
+    return next;
+  }
+
+  if (target === 'window.opacity') {
+    let updatedAny = false;
+    if (next.window !== undefined) {
+      next.window.opacity = clamped;
+      updatedAny = true;
+    }
+    if (next.light?.window !== undefined) {
+      next.light.window.opacity = clamped;
+      updatedAny = true;
+    }
+    if (next.dark?.window !== undefined) {
+      next.dark.window.opacity = clamped;
+      updatedAny = true;
+    }
+    if (!updatedAny) {
+      next.window = { opacity: clamped };
+    }
+    return next;
+  }
+
+  if (target.startsWith('backgrounds.')) {
+    const parts = target.split('.');
+    if (parts.length === 3) {
+      const region = parts[1] as ThemeBackgroundRegion;
+      const prop = parts[2] as 'overlayOpacity' | 'opacity' | 'blur';
+      if (next.backgrounds !== undefined && getBgRegion(next.backgrounds, region) !== undefined) {
+        next.backgrounds = cloneBackgroundsWithRegionProp(next.backgrounds, region, prop, clamped);
+      }
+      if (next.light?.backgrounds !== undefined && getBgRegion(next.light.backgrounds, region) !== undefined) {
+        next.light.backgrounds = cloneBackgroundsWithRegionProp(next.light.backgrounds, region, prop, clamped);
+      }
+      if (next.dark?.backgrounds !== undefined && getBgRegion(next.dark.backgrounds, region) !== undefined) {
+        next.dark.backgrounds = cloneBackgroundsWithRegionProp(next.dark.backgrounds, region, prop, clamped);
+      }
+    }
+  }
+  return next;
+}
+
+/**
+ * Applies a Format 2 theme's declarative `options` in declaration order using `stored` values
+ * (falling back to each option's `default`). Returns `base` unchanged when no options exist.
+ */
+export function applyThemeOptions(
+  base: ThemeManifest | null,
+  stored?: ThemeOptionValues | null,
+): ThemeManifest | null {
+  if (base === null || base.options === undefined || base.options.length === 0) return base;
+  const resolved = resolveThemeOptionValues(base, stored);
+  let current: ThemeManifest = base;
+  for (let i = 0; i < base.options.length; i++) {
+    const option = base.options[i];
+    const val = resolved[option.id];
+    if (option.type === 'choice') {
+      for (let j = 0; j < option.choices.length; j++) {
+        if (option.choices[j].value === val) {
+          const patch = option.choices[j].patch;
+          if (patch !== undefined) {
+            current = applyOptionPatchToManifest(current, patch);
+          }
+          break;
+        }
+      }
+    } else if (option.type === 'toggle') {
+      const patch = val === true ? option.whenTrue : option.whenFalse;
+      if (patch !== undefined) {
+        current = applyOptionPatchToManifest(current, patch);
+      }
+    } else if (typeof val === 'number') {
+      current = applyRangeOptionValueToManifest(current, option.target, val);
+    }
+  }
+  return current;
 }
 
 function hasAnyBackground(bg: ThemeBackgrounds | undefined): boolean {
@@ -2957,10 +4315,48 @@ export function applicableThemeAssetPaths(manifest: ThemeManifest | null | undef
       add(manifest.sounds[skeys[i]], isHarmonyPlayableAudio);
     }
   }
+
+  if (manifest.options !== undefined) {
+    const addOptionPatchAssets = (patch: ThemeOptionPatch | undefined): void => {
+      if (patch === undefined) return;
+      const groups: (ThemeOptionBackgroundsPatch | undefined)[] = [
+        patch.backgrounds,
+        patch.light?.backgrounds,
+        patch.dark?.backgrounds,
+      ];
+      for (let g = 0; g < groups.length; g++) {
+        const bgs = groups[g];
+        if (bgs === undefined) continue;
+        const regs: (ThemeOptionBackgroundPatch | null | undefined)[] = [
+          bgs.window,
+          bgs.sidebar,
+          bgs.thread,
+          bgs.composer,
+        ];
+        for (let r = 0; r < regs.length; r++) {
+          const entry = regs[r];
+          if (entry !== null && entry !== undefined) {
+            add(entry.src, isSupportedBackgroundImage);
+          }
+        }
+      }
+    };
+    for (let i = 0; i < manifest.options.length; i++) {
+      const opt = manifest.options[i];
+      if (opt.type === 'choice') {
+        for (let j = 0; j < opt.choices.length; j++) {
+          addOptionPatchAssets(opt.choices[j].patch);
+        }
+      } else if (opt.type === 'toggle') {
+        addOptionPatchAssets(opt.whenTrue);
+        addOptionPatchAssets(opt.whenFalse);
+      }
+    }
+  }
   return out;
 }
 
-/** Builds a Format 1/2 `ThemeManifest` from an `InstalledTheme` (supporting both v0.1.67 and legacy shapes). */
+/** Builds a Format 1/2 `ThemeManifest` from an `InstalledTheme` (supporting both Format 1 and Format 2). */
 export function manifestOfInstalledTheme(installed: InstalledTheme | null | undefined): ThemeManifest | null {
   if (installed === null || installed === undefined || installed.builtin || installed.id === KETTU_THEME_BUILTIN_ID) {
     return null;
@@ -2985,6 +4381,7 @@ export function manifestOfInstalledTheme(installed: InstalledTheme | null | unde
     window: def.window,
     icons: def.icons,
     sounds: def.sounds,
+    options: def.options,
   };
   if (def.lightVariant !== undefined) {
     manifest.light = def.lightVariant;
@@ -3005,8 +4402,10 @@ export function resolveTheme(
   mode: ThemeMode,
   reduceTransparency: boolean = false,
   reduceMotion: boolean = false,
+  optionValues?: ThemeOptionValues | null,
 ): ResolvedTheme {
-  const manifest = manifestOfInstalledTheme(installed);
+  const baseManifest = manifestOfInstalledTheme(installed);
+  const manifest = applyThemeOptions(baseManifest, optionValues);
   if (installed === null || installed === undefined || manifest === null) {
     return {
       themeId: KETTU_THEME_BUILTIN_ID,
@@ -3215,4 +4614,171 @@ export function parseThemeSnapshotJson(rawText: string): ParsedThemeSnapshotResu
   } catch {
     return { theme: null, error: 'Cached theme snapshot could not be read.' };
   }
+}
+
+/** Serializes per-theme declarative option selections for offline persistence. */
+export function serializeThemeOptionsMap(map: Record<string, ThemeOptionValues>): string {
+  return JSON.stringify(map);
+}
+
+/** Parses persisted per-theme declarative option values, ignoring corrupted or non-primitive entries. */
+export function parseThemeOptionsMap(rawText: string): Record<string, ThemeOptionValues> {
+  const out: Record<string, ThemeOptionValues> = {};
+  if (rawText.trim().length === 0) return out;
+  try {
+    const root = asRec(JSON.parse(rawText) as Object);
+    if (root === null) return out;
+    const themeIds = Object.keys(root);
+    for (let i = 0; i < themeIds.length; i++) {
+      const themeId = themeIds[i];
+      if (!isValidThemeId(themeId)) continue;
+      const entry = asRec(root[themeId]);
+      if (entry === null) continue;
+      const values: ThemeOptionValues = {};
+      const optIds = Object.keys(entry);
+      for (let j = 0; j < optIds.length; j++) {
+        const optId = optIds[j];
+        if (!THEME_OPTION_ID_RE.test(optId)) continue;
+        const val = entry[optId];
+        if (typeof val === 'string' && val.length <= 64) {
+          values[optId] = val;
+        } else if (typeof val === 'boolean') {
+          values[optId] = val;
+        } else if (typeof val === 'number' && Number.isFinite(val)) {
+          values[optId] = val;
+        }
+      }
+      if (Object.keys(values).length > 0) {
+        out[themeId] = values;
+      }
+    }
+  } catch {
+    return out;
+  }
+  return out;
+}
+
+export type ThemeBackgroundAlignment =
+  | 'top-start'
+  | 'top'
+  | 'top-end'
+  | 'start'
+  | 'center'
+  | 'end'
+  | 'bottom-start'
+  | 'bottom'
+  | 'bottom-end';
+
+/** Maps CSS background position keywords or percentage pairs (`X% Y%`) to a 3x3 alignment anchor. */
+export function resolveThemeBackgroundAlignment(position: string | undefined): ThemeBackgroundAlignment {
+  if (position === undefined) return 'center';
+  const norm = position.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (norm.length === 0 || norm === 'center' || norm === 'center center') return 'center';
+
+  let horiz: 'start' | 'center' | 'end' = 'center';
+  let vert: 'top' | 'center' | 'bottom' = 'center';
+
+  const pctMatch = POSITION_PERCENT_RE.exec(norm);
+  if (pctMatch !== null) {
+    const x = clampRange(Number(pctMatch[1]), 0, 100);
+    const y = clampRange(Number(pctMatch[2]), 0, 100);
+    horiz = x <= 33 ? 'start' : (x >= 67 ? 'end' : 'center');
+    vert = y <= 33 ? 'top' : (y >= 67 ? 'bottom' : 'center');
+  } else {
+    const parts = norm.split(' ');
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      if (part === 'left') horiz = 'start';
+      else if (part === 'right') horiz = 'end';
+      else if (part === 'top') vert = 'top';
+      else if (part === 'bottom') vert = 'bottom';
+    }
+  }
+
+  if (vert === 'top') {
+    if (horiz === 'start') return 'top-start';
+    if (horiz === 'end') return 'top-end';
+    return 'top';
+  }
+  if (vert === 'bottom') {
+    if (horiz === 'start') return 'bottom-start';
+    if (horiz === 'end') return 'bottom-end';
+    return 'bottom';
+  }
+  if (horiz === 'start') return 'start';
+  if (horiz === 'end') return 'end';
+  return 'center';
+}
+
+export interface TurnSoundScenarioInput {
+  isError?: boolean;
+  isSubtask?: boolean;
+  isRoutine?: boolean;
+  isBot?: boolean;
+  sessionOrigin?: string;
+  parentId?: string;
+  soundScenario?: NotificationSoundScenario;
+}
+
+/** Resolves the notification sound scenario for a completed or failed turn / subtask / routine. */
+export function resolveTurnEventSoundScenario(input: TurnSoundScenarioInput): NotificationSoundScenario {
+  if (input.soundScenario !== undefined && SOUND_SCENARIOS_SET.has(input.soundScenario)) {
+    return input.soundScenario;
+  }
+  if (input.isError === true) return 'error';
+  if (
+    input.isSubtask === true ||
+    input.isRoutine === true ||
+    input.sessionOrigin === 'subagent' ||
+    input.sessionOrigin === 'routine' ||
+    input.sessionOrigin === 'task' ||
+    input.sessionOrigin === 'bot_work' ||
+    (input.parentId !== undefined && input.parentId.length > 0)
+  ) {
+    return 'subtask';
+  }
+  if (input.isBot === true || input.sessionOrigin === 'bot_main' || input.sessionOrigin === 'bot') {
+    return 'bot';
+  }
+  return 'turnEnded';
+}
+
+/** Resolves the notification sound scenario for an incoming waiting item. */
+export function resolveWaitingItemSoundScenario(
+  kind: string,
+  sessionOrigin?: string,
+): NotificationSoundScenario {
+  if (kind === 'bot_work') return 'bot';
+  if (kind === 'routine_run') return 'subtask';
+  if (sessionOrigin === 'subagent') return 'approval';
+  return 'approval';
+}
+
+/** Parses `host:sound` or `host:attention` host wire events into a notification sound scenario. */
+export function parseHostSoundScenario(
+  eventType: string,
+  raw: unknown,
+): NotificationSoundScenario | null {
+  const rec = asRec(raw);
+  if (rec === null) return null;
+  if (eventType === 'host:sound') {
+    const scenario = rec['scenario'];
+    if (typeof scenario === 'string' && SOUND_SCENARIOS_SET.has(scenario)) {
+      return scenario as NotificationSoundScenario;
+    }
+    return null;
+  }
+  if (eventType === 'host:attention') {
+    const explicit = rec['soundScenario'];
+    if (typeof explicit === 'string' && SOUND_SCENARIOS_SET.has(explicit)) {
+      return explicit as NotificationSoundScenario;
+    }
+    const kind = rec['kind'];
+    if (kind === 'permission' || kind === 'task-needs-you') return 'approval';
+    if (kind === 'error' || kind === 'routine-paused') return 'error';
+    if (kind === 'routine-ended') return 'subtask';
+    if (kind === 'plan-limit') return rec['level'] === 'reached' ? 'error' : 'turnEnded';
+    if (kind === 'turn-ended' || kind === 'task-ended') return 'turnEnded';
+  }
+  return null;
 }

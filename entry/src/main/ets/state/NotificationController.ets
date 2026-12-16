@@ -15,12 +15,16 @@ import { notificationManager } from '@kit.NotificationKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   buildNotificationDeepLinkUri,
+  parseHostSoundScenario,
   permissionRiskOf,
+  resolveTurnEventSoundScenario,
+  resolveWaitingItemSoundScenario,
   unifiedWaitingCount,
 } from '@kettu/kit';
 import type {
   NotificationActionKind,
   NotificationDeepLinkParams,
+  NotificationSoundScenario,
   PairingQueueNotificationSummary,
 } from '@kettu/kit';
 import type { NeedItem } from './RequestStore';
@@ -78,6 +82,11 @@ export interface TurnEventNoticeInput {
   summaryText: string;
   isError: boolean;
   isRoutine?: boolean;
+  isSubtask?: boolean;
+  isBot?: boolean;
+  sessionOrigin?: string;
+  parentId?: string;
+  soundScenario?: NotificationSoundScenario;
   routineId?: string;
 }
 
@@ -383,8 +392,36 @@ class NotificationController {
     };
     const ok = await this.publishRequest(request);
     if (ok) {
-      void themeSoundPlayer.playScenario(input.isError ? 'error' : 'turnEnded');
+      const scenario = resolveTurnEventSoundScenario({
+        isError: input.isError,
+        isSubtask: input.isSubtask,
+        isRoutine: input.isRoutine,
+        isBot: input.isBot,
+        sessionOrigin: input.sessionOrigin,
+        parentId: input.parentId,
+        soundScenario: input.soundScenario,
+      });
+      void themeSoundPlayer.playScenario(scenario);
     }
+  }
+
+  /** Plays the theme sound cue for a completed subagent, workflow step, or scheduled routine. */
+  async playSubtaskCompletedSound(): Promise<boolean> {
+    if (!this.prefs.turnEnded) return false;
+    return themeSoundPlayer.playSubtask();
+  }
+
+  /** Handles live `host:sound` and `host:attention` events across all 5 notification sound scenarios. */
+  handleHostSoundEvent(eventType: string, raw: Object | null | undefined): boolean {
+    const scenario = parseHostSoundScenario(eventType, raw);
+    if (scenario === null) return false;
+    if (scenario === 'approval' && !this.prefs.requests) return false;
+    if (scenario === 'error' && !this.prefs.errors) return false;
+    if ((scenario === 'turnEnded' || scenario === 'subtask' || scenario === 'bot') && !this.prefs.turnEnded) {
+      return false;
+    }
+    void themeSoundPlayer.playScenario(scenario);
+    return true;
   }
 
   /** Publishes or withdraws the local notification for incoming remote device pairing requests. */
@@ -637,7 +674,8 @@ class NotificationController {
 
     const ok = await this.publishRequest(request);
     if (ok) {
-      void themeSoundPlayer.playScenario(item.kind === 'bot_work' ? 'bot' : 'approval');
+      const scenario = resolveWaitingItemSoundScenario(item.kind, item.session?.origin);
+      void themeSoundPlayer.playScenario(scenario);
       this.publishedWaitingIds.set(item.id, notifId);
       if (item.sessionId !== undefined && item.sessionId.length > 0) {
         let set = this.publishedSessionKeys.get(item.sessionId);

@@ -19,20 +19,27 @@ import type {
   ThemeBackgroundRegion,
   ThemeColorModePreference,
   ThemeInstallResponse,
+  ThemeManifest,
   ThemeMarketplaceSource,
   ThemeMode,
+  ThemeOptionValue,
+  ThemeOptionValues,
   ThemeSelectionRecord,
 } from '@kettu/kit';
 import {
   applicableThemeAssetPaths,
+  applyThemeOptions,
   decodeBase64,
   formatThemeLoadFailure,
   KETTU_THEME_BUILTIN_ID,
   KETTU_THEME_MAX_BYTES,
   manifestOfInstalledTheme,
+  parseThemeOptionsMap,
   resolvedColorModeIsDark,
   resolveTheme,
+  resolveThemeOptionValues,
   resolveThemeRawColors,
+  serializeThemeOptionsMap,
   THEME_PACKAGE_MAX_BYTES,
   themePinnedMode,
 } from '@kettu/kit';
@@ -41,6 +48,7 @@ import {
   APPEARANCE_KEY_CACHED_THEMES,
   APPEARANCE_KEY_READING_FONT,
   APPEARANCE_KEY_SELECTED_THEME_ID,
+  APPEARANCE_KEY_THEME_OPTIONS,
   APPEARANCE_KEY_THEME_OVERRIDES,
   APPEARANCE_KEY_THEME_SOURCE_HOST,
   loadStoredStringPref,
@@ -98,6 +106,7 @@ export class ThemeStore {
   loading: boolean = false;
   error: string = '';
   cachedAssets: Record<string, string> = {};
+  optionValuesByTheme: Record<string, ThemeOptionValues> = {};
 
   private initialized: boolean = false;
   private revision: number = 0;
@@ -177,6 +186,9 @@ export class ThemeStore {
     this.sourceHostId = selection.sourceHostId ?? '';
     this.sourceHostName = selection.sourceHostName ?? loadStoredStringPref(APPEARANCE_KEY_THEME_SOURCE_HOST, '');
     this.activeSnapshot = disk.activeSnapshot;
+    this.optionValuesByTheme = Object.keys(disk.optionValuesByTheme).length > 0
+      ? disk.optionValuesByTheme
+      : parseThemeOptionsMap(loadStoredStringPref(APPEARANCE_KEY_THEME_OPTIONS, ''));
     this.brokenActiveTheme = null;
 
     if (disk.cacheError !== null && this.selectedId !== KETTU_THEME_BUILTIN_ID) {
@@ -210,6 +222,64 @@ export class ThemeStore {
     return resolvedColorModeIsDark(userPreference, systemIsDark, this.pinnedMode);
   }
 
+  optionValuesFor(themeId: string): ThemeOptionValues {
+    const stored = this.optionValuesByTheme[themeId];
+    if (stored === undefined) return {};
+    const copy: ThemeOptionValues = {};
+    const keys = Object.keys(stored);
+    for (let i = 0; i < keys.length; i++) copy[keys[i]] = stored[keys[i]];
+    return copy;
+  }
+
+  resolvedOptionValuesFor(theme: InstalledTheme | null | undefined): ThemeOptionValues {
+    if (theme === null || theme === undefined) return {};
+    const manifest = manifestOfInstalledTheme(theme);
+    return resolveThemeOptionValues(manifest, this.optionValuesByTheme[theme.id]);
+  }
+
+  effectiveManifestFor(theme: InstalledTheme | null | undefined): ThemeManifest | null {
+    const base = manifestOfInstalledTheme(theme);
+    if (base === null || theme === null || theme === undefined) return null;
+    return applyThemeOptions(base, this.optionValuesByTheme[theme.id]);
+  }
+
+  setThemeOption(themeId: string, optionId: string, value: ThemeOptionValue): void {
+    this.initialize();
+    if (themeId.length === 0 || themeId === KETTU_THEME_BUILTIN_ID) return;
+    const nextMap: Record<string, ThemeOptionValues> = {};
+    const ids = Object.keys(this.optionValuesByTheme);
+    for (let i = 0; i < ids.length; i++) {
+      nextMap[ids[i]] = this.optionValuesByTheme[ids[i]];
+    }
+    const existing = this.optionValuesFor(themeId);
+    existing[optionId] = value;
+    nextMap[themeId] = existing;
+    this.optionValuesByTheme = nextMap;
+    this.persistOptionValues();
+    if (this.selectedId === themeId) {
+      this.applyCurrentSelection();
+    } else {
+      this.publishState();
+    }
+  }
+
+  resetThemeOptions(themeId: string): void {
+    this.initialize();
+    if (themeId.length === 0 || this.optionValuesByTheme[themeId] === undefined) return;
+    const nextMap: Record<string, ThemeOptionValues> = {};
+    const ids = Object.keys(this.optionValuesByTheme);
+    for (let i = 0; i < ids.length; i++) {
+      if (ids[i] !== themeId) nextMap[ids[i]] = this.optionValuesByTheme[ids[i]];
+    }
+    this.optionValuesByTheme = nextMap;
+    this.persistOptionValues();
+    if (this.selectedId === themeId) {
+      this.applyCurrentSelection();
+    } else {
+      this.publishState();
+    }
+  }
+
   resolvedBackground(
     region: ThemeBackgroundRegion,
     dark: boolean,
@@ -219,7 +289,7 @@ export class ThemeStore {
     const active = this.activeInstalledTheme();
     if (active === null) return undefined;
     const mode: ThemeMode = this.pinnedMode ?? (dark ? 'dark' : 'light');
-    const resolved = resolveTheme(active, mode, reduceTransparency, reduceMotion);
+    const resolved = resolveTheme(active, mode, reduceTransparency, reduceMotion, this.optionValuesByTheme[active.id]);
     if (region === 'window') return resolved.backgrounds.window;
     if (region === 'sidebar') return resolved.backgrounds.sidebar;
     if (region === 'thread') return resolved.backgrounds.thread;
@@ -512,6 +582,16 @@ export class ThemeStore {
     }
     this.failed = nextFailed;
 
+    if (this.optionValuesByTheme[themeId] !== undefined) {
+      const nextOpts: Record<string, ThemeOptionValues> = {};
+      const oKeys = Object.keys(this.optionValuesByTheme);
+      for (let i = 0; i < oKeys.length; i++) {
+        if (oKeys[i] !== themeId) nextOpts[oKeys[i]] = this.optionValuesByTheme[oKeys[i]];
+      }
+      this.optionValuesByTheme = nextOpts;
+      this.persistOptionValues();
+    }
+
     themeCacheStore.removeThemePackage(themeId);
     themeCacheStore.saveHostThemes(this.currentHostThemesRecord());
     this.persistLegacyInstalledList();
@@ -582,12 +662,14 @@ export class ThemeStore {
       return;
     }
 
-    const manifest = manifestOfInstalledTheme(active);
+    const baseManifest = manifestOfInstalledTheme(active);
+    const optionValues = this.optionValuesByTheme[active.id];
+    const manifest = applyThemeOptions(baseManifest, optionValues);
     this.selectedName = manifest?.name ?? active.name ?? active.id;
     this.pinnedMode = themePinnedMode(manifest);
 
-    const lightResolved: ResolvedTheme = resolveTheme(active, 'light', false, false);
-    const darkResolved: ResolvedTheme = resolveTheme(active, 'dark', false, false);
+    const lightResolved: ResolvedTheme = resolveTheme(active, 'light', false, false, optionValues);
+    const darkResolved: ResolvedTheme = resolveTheme(active, 'dark', false, false, optionValues);
     const lightRaw = manifest !== null ? resolveThemeRawColors(manifest, 'light') : active.theme.light;
     const darkRaw = manifest !== null ? resolveThemeRawColors(manifest, 'dark') : active.theme.dark;
 
@@ -601,7 +683,7 @@ export class ThemeStore {
     };
     applyPaletteThemeOverrides(overrides);
 
-    const paths = applicableThemeAssetPaths(manifest);
+    const paths = applicableThemeAssetPaths(baseManifest);
     const localAssets = themeCacheStore.cachedAssetsMap(active.id, paths);
     this.cachedAssets = localAssets;
     themeFontRegistrar.apply(active.id, lightResolved.fonts, localAssets);
@@ -641,12 +723,17 @@ export class ThemeStore {
     if (downloadedAny && seq === this.assetSyncSeq && this.selectedId === theme.id) {
       const localAssets = themeCacheStore.cachedAssetsMap(theme.id, needed);
       this.cachedAssets = localAssets;
-      const resolved = resolveTheme(theme, 'light', false, false);
+      const resolved = resolveTheme(theme, 'light', false, false, this.optionValuesByTheme[theme.id]);
       themeFontRegistrar.apply(theme.id, resolved.fonts, localAssets);
       themeSoundPlayer.apply(resolved.sounds, localAssets);
       this.assetsRevision += 1;
       this.publishState();
     }
+  }
+
+  private persistOptionValues(): void {
+    themeCacheStore.saveOptionValuesMap(this.optionValuesByTheme);
+    writeAppearancePref(APPEARANCE_KEY_THEME_OPTIONS, serializeThemeOptionsMap(this.optionValuesByTheme));
   }
 
   private persistSelection(): void {

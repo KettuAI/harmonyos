@@ -3,7 +3,11 @@
 
 import { fileIo } from '@kit.CoreFileKit';
 import { media } from '@kit.MediaKit';
-import { isHarmonyPlayableAudio, NotificationSoundScenario } from '@kettu/kit';
+import {
+  isHarmonyPlayableAudio,
+  NOTIFICATION_SOUND_SCENARIOS,
+  NotificationSoundScenario,
+} from '@kettu/kit';
 
 const MAX_CUE_DURATION_MS: number = 30_000;
 
@@ -14,11 +18,10 @@ class ThemeSoundPlayer {
 
   apply(sounds: Record<string, string>, assetPaths: Record<string, string>): void {
     const resolved: Record<string, string> = {};
-    const keys = Object.keys(sounds);
-    for (let i = 0; i < keys.length; i++) {
-      const scenario = keys[i];
+    for (let i = 0; i < NOTIFICATION_SOUND_SCENARIOS.length; i++) {
+      const scenario = NOTIFICATION_SOUND_SCENARIOS[i];
       const rel = sounds[scenario];
-      if (!isHarmonyPlayableAudio(rel)) continue;
+      if (rel === undefined || !isHarmonyPlayableAudio(rel)) continue;
       const local = assetPaths[rel];
       if (local !== undefined && local.length > 0) {
         resolved[scenario] = local;
@@ -32,6 +35,15 @@ class ThemeSoundPlayer {
     void this.releaseCurrent();
   }
 
+  configuredScenarios(): NotificationSoundScenario[] {
+    const out: NotificationSoundScenario[] = [];
+    for (let i = 0; i < NOTIFICATION_SOUND_SCENARIOS.length; i++) {
+      const s = NOTIFICATION_SOUND_SCENARIOS[i];
+      if (this.hasSound(s)) out.push(s);
+    }
+    return out;
+  }
+
   hasSound(scenario: NotificationSoundScenario): boolean {
     const p = this.activePaths[scenario];
     return p !== undefined && p.length > 0;
@@ -40,6 +52,11 @@ class ThemeSoundPlayer {
   soundFilePath(scenario: NotificationSoundScenario): string | null {
     const p = this.activePaths[scenario];
     return p !== undefined && p.length > 0 ? p : null;
+  }
+
+  /** Plays the active theme's custom cue for a finished subagent, task, or scheduled routine. */
+  async playSubtask(): Promise<boolean> {
+    return this.playScenario('subtask');
   }
 
   /**

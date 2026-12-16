@@ -163,18 +163,54 @@ export struct WorkflowDetailPage {
     if (e === undefined || this.refreshingSource || !this.hostOnline()) return;
     this.refreshingSource = true;
     this.errorText = '';
+    const ms = marketplaceStrings(this.lang);
     try {
-      const res = await this.store.refreshWorkflowEntry(this.hostId, e.id);
-      if (res !== undefined && res.changed) {
-        this.store.showToast(workflowCopy(this.lang).workflowUpdated, '', undefined, 'check');
-        await this.loadFile();
+      if (e.origin?.kind === 'github') {
+        const res = await this.store.refreshWorkflowEntry(this.hostId, e.id);
+        if (res !== undefined && res.changed) {
+          this.store.showToast(workflowCopy(this.lang).workflowUpdated, '', undefined, 'check');
+          await this.loadFile();
+        } else {
+          this.store.showToast(ms.installedUpToDateToast, '', undefined, 'check');
+        }
+      } else if (e.origin?.listingId !== undefined && e.origin.listingId.length > 0) {
+        const detail = await this.store.fetchCommunityListing(this.hostId, e.origin.listingId);
+        await this.store.refreshWorkflows(this.hostId);
+        const latest = detail?.version ?? '';
+        const currentVer = e.origin.version ?? '';
+        if (latest.length > 0 && currentVer.length > 0 && latest !== currentVer) {
+          this.store.showToast(
+            ms.installedUpdateFoundToast.replace('{version}', latest),
+            '',
+            undefined,
+            'sparkles',
+          );
+        } else {
+          this.store.showToast(ms.installedUpToDateToast, '', undefined, 'check');
+        }
       } else {
-        this.store.showToast(workflowCopy(this.lang).workflowUpToDate, '', undefined, 'check');
+        await this.store.refreshWorkflows(this.hostId);
+        this.store.showToast(ms.installedUpToDateToast, '', undefined, 'check');
       }
     } catch (err) {
       this.errorText = (err as Error).message;
+      this.store.showToast(ms.installedUpdateCheckFailedToast, '', undefined, 'alert');
     } finally {
       this.refreshingSource = false;
+    }
+  }
+
+  @Builder
+  private OverflowMenu() {
+    Menu() {
+      MenuItem({
+        content: this.refreshingSource
+          ? marketplaceStrings(this.lang).installedCheckingUpdates
+          : marketplaceStrings(this.lang).installedCheckUpdates,
+      })
+        .onClick((): void => {
+          void this.handleCheckUpdate();
+        });
     }
   }
 
@@ -216,19 +252,18 @@ export struct WorkflowDetailPage {
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1);
 
-          if (this.canCheckUpdate()) {
-            Stack({ alignContent: Alignment.Center }) {
+          if (this.entry() !== undefined && this.hostOnline()) {
+            Button({ type: ButtonType.Circle }) {
               if (this.refreshingSource) {
                 TurnDots({ phase: 'chase', color: this.palette.ink2, dotGridSize: 12 });
               } else {
-                KettuIcon({ icon: 'refresh', iconSize: 17, tint: this.palette.ink2 });
+                KettuIcon({ icon: 'more', iconSize: 18, tint: this.palette.ink });
               }
             }
             .width(36)
             .height(36)
-            .borderRadius(18)
             .backgroundColor(this.palette.subtle)
-            .onClick((): void => { void this.handleCheckUpdate(); });
+            .bindMenu(this.OverflowMenu);
           }
         }
         .width('100%')

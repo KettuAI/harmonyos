@@ -2076,6 +2076,7 @@ export struct SessionDetailPage {
             draft: this.store.activeDraft, queuedSend: this.store.queuedSend,
             palette: this.palette, strings: this.strings, textSizeIndex: this.store.textSizeIndex,
             isDark: this.isDark,
+            reduceMotion: this.store.reduceMotion,
             online: this.store.isLive(this.sessionId),
             canSend: this.store.canSend(this.sessionId),
             openCard: this.card,

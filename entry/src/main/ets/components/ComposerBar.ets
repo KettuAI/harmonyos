@@ -136,6 +136,7 @@ export struct ComposerBar {
   @Prop activeProviderModelName: string = '';
   @Prop officialDisabled: boolean = false;
   @Prop hasUsableProvider: boolean = false;
+  @Prop reduceMotion: boolean = false;
   @State submitting: boolean = false;
   @State editorFocused: boolean = false;
   @State pendingRefs: ContentRefItem[] = [];
@@ -906,6 +907,7 @@ export struct ComposerBar {
           ThemeBackgroundLayer({
             region: 'composer',
             isDark: this.isDark,
+            reduceMotion: this.reduceMotion,
           });
           Column({ space: 0 }) {
           // Rewound undo header (`Rewound N turns` + `Put back`)
