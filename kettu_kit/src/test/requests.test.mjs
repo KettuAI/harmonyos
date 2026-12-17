@@ -571,14 +571,14 @@ test('Overview Inbox request fan-out, filter counts, titles, last agent message,
   assert.equal(extractLastAgentMessage([], 'Checking test failures in relay.'), 'Checking test failures in relay.');
   assert.equal(extractLastAgentMessage([], ''), '');
 
-  // Overview badge counts waiting requests first (99+ cap), falls back to ready count, else hidden.
+  // Overview orange badge strictly counts blocking items only (99+ cap); ready/non-blocking never show a badge.
   const groups = buildHomeGroups([waitingSession, readySession], [], [], null);
   const readyCount = countOverviewReady(groups.needsYou.concat(groups.running).concat(groups.recent));
   assert.equal(readyCount, 1);
   assert.deepEqual(resolveOverviewBadge(fanned.length, readyCount), { kind: 'waiting', count: 3, label: '3' });
   assert.deepEqual(resolveOverviewBadge(120, readyCount), { kind: 'waiting', count: 120, label: '99+' });
-  assert.deepEqual(resolveOverviewBadge(0, readyCount), { kind: 'ready', count: 1, label: '1' });
-  assert.deepEqual(resolveOverviewBadge(0, 105), { kind: 'ready', count: 105, label: '99+' });
+  assert.deepEqual(resolveOverviewBadge(0, readyCount), { kind: 'none', count: 0, label: '' });
+  assert.deepEqual(resolveOverviewBadge(0, 105), { kind: 'none', count: 0, label: '' });
   assert.deepEqual(resolveOverviewBadge(0, 0), { kind: 'none', count: 0, label: '' });
 });
 

@@ -2,6 +2,26 @@
 
 import {
   activeSshServers,
+  AGENT_INBOX_DEFAULT_LATER_MS,
+  AgentInboxAnswer,
+  AgentInboxItem,
+  AgentInboxStoreState,
+  applyAgentInboxArchiveReports,
+  applyAgentInboxEvent,
+  applyAgentInboxList,
+  applyAgentInboxMarkAllRead,
+  cloneAgentInboxItemAnswered,
+  cloneAgentInboxItemLater,
+  cloneAgentInboxItemReopened,
+  countArchivableAgentInboxReports,
+  countUnreadOpenAgentInbox,
+  createEmptyAgentInboxState,
+  isUnsupportedAgentInboxRpcError,
+  removeAgentInboxHost,
+  ScopedAgentInboxItem,
+  selectDoneAgentInboxItems,
+  selectOpenAgentInboxItems,
+  selectPendingBotWorktreeDeliveries,
   AccountComputer,
   AccountHost,
   AccountPairing,
@@ -769,6 +789,23 @@ function recordDropPrefix<T>(source: Record<string, T>, prefix: string): Record<
   return next;
 }
 
+export interface OverviewResolvedRecord {
+  key: string;
+  hostId: string;
+  hostName: string;
+  title: string;
+  answerLabel: string;
+  declined: boolean;
+  at: number;
+  sessionId?: string;
+  taskId?: string;
+  botId?: string;
+  agentId?: string;
+  agentName?: string;
+  projectName: string;
+  note?: string;
+}
+
 @Observed
 export class AppStore {
   themePreference: ThemePreference = 'system';
@@ -1060,6 +1097,14 @@ export class AppStore {
   sessionBlobsByKey: Record<string, string> = {};
   sessionBlobsRevision: number = 0;
 
+  // Overview v2: multi-host non-blocking Agent Inbox (`agentInbox.*`) & session-local overview state
+  agentInboxState: AgentInboxStoreState = createEmptyAgentInboxState();
+  agentInboxRevision: number = 0;
+  overviewDeferredAt: Record<string, number> = {};
+  overviewResolvedRecords: OverviewResolvedRecord[] = [];
+  overviewDismissedAlerts: string[] = [];
+
+  private agentInboxUnsupportedHosts: Set<string> = new Set();
   private sessionBlobInFlight: Set<string> = new Set();
   private hydratingEntries: Set<string> = new Set();
   private hostLoadWatchCounts: Map<string, number> = new Map();
@@ -1508,12 +1553,357 @@ export class AppStore {
     });
   }
 
-  /** Counts Ready to deliver items across all paired hosts for the Overview top-bar badge fallback. */
+  /** Counts Ready to deliver items across all paired hosts (legacy helper; badge strictly uses blocking). */
   overviewReadyCount(): number {
     const combinedSessions = this.sessions.concat(this.subSessions);
     const groups = buildHomeGroups(combinedSessions, this.tasks, this.taskSessions, null);
     const allNodes = groups.needsYou.concat(groups.running).concat(groups.recent);
     return countOverviewReady(allNodes);
+  }
+
+  /** Strictly counts blocking items only for the orange Overview badge. */
+  overviewBlockingBadgeCount(): number {
+    return this.globalNeedItems().length;
+  }
+
+  // =========================================================================
+  // Overview v2: Multi-Host Agent Inbox (`agentInbox.*`) & Workbench Actions
+  // =========================================================================
+
+  private isAgentInboxMethodUnsupported(err: Object | null | undefined): boolean {
+    if (err instanceof HostCallError) {
+      return isUnsupportedAgentInboxRpcError(err.code, err.message);
+    }
+    const msg = (err as Error)?.message ?? '';
+    return isUnsupportedAgentInboxRpcError('', msg);
+  }
+
+  private async fetchHostAgentInbox(hid: string): Promise<void> {
+    if (this.agentInboxUnsupportedHosts.has(hid)) return;
+    const client = this.clients.get(hid);
+    if (client === undefined || !this.hostOnline(hid)) return;
+    try {
+      const res = await client.call(client.wire.listAgentInbox('all'));
+      if (this.clients.get(hid) !== client) return;
+      const items = res.agentInboxItems ?? [];
+      this.agentInboxState = applyAgentInboxList(this.agentInboxState, hid, items);
+      this.agentInboxRevision++;
+    } catch (err) {
+      if (this.isAgentInboxMethodUnsupported(err as Object)) {
+        this.agentInboxUnsupportedHosts.add(hid);
+        this.agentInboxState = applyAgentInboxList(this.agentInboxState, hid, []);
+        this.agentInboxRevision++;
+      }
+    }
+  }
+
+  /** Loads `agentInbox.list` for one host (or every online paired host when `hostId` is null/undefined). */
+  async refreshAgentInbox(hostId?: string | null): Promise<void> {
+    const targets: string[] = [];
+    if (hostId !== undefined && hostId !== null && hostId.length > 0) {
+      targets.push(hostId);
+    } else {
+      for (let i = 0; i < this.hosts.length; i++) {
+        if (this.hostOnline(this.hosts[i].id)) {
+          targets.push(this.hosts[i].id);
+        }
+      }
+    }
+    const tasks: Promise<void>[] = [];
+    for (let i = 0; i < targets.length; i++) {
+      tasks.push(this.fetchHostAgentInbox(targets[i]));
+    }
+    await Promise.allSettled(tasks);
+  }
+
+  openAgentInboxItems(hostId?: string | null, nowMs: number = Date.now()): ScopedAgentInboxItem[] {
+    const _rev = this.agentInboxRevision;
+    void _rev;
+    return selectOpenAgentInboxItems(this.agentInboxState, nowMs, hostId);
+  }
+
+  doneAgentInboxItems(hostId?: string | null): ScopedAgentInboxItem[] {
+    const _rev = this.agentInboxRevision;
+    void _rev;
+    return selectDoneAgentInboxItems(this.agentInboxState, hostId);
+  }
+
+  unreadAgentInboxCount(hostId?: string | null): number {
+    const _rev = this.agentInboxRevision;
+    void _rev;
+    return countUnreadOpenAgentInbox(this.agentInboxState, hostId);
+  }
+
+  archivableAgentInboxReportsCount(hostId?: string | null): number {
+    const _rev = this.agentInboxRevision;
+    void _rev;
+    return countArchivableAgentInboxReports(this.agentInboxState, hostId, false);
+  }
+
+  pendingBotDeliveries(hostId?: string | null): BotRequest[] {
+    return selectPendingBotWorktreeDeliveries(this.botRequests, hostId);
+  }
+
+  async answerAgentInbox(
+    hostId: string,
+    id: string,
+    answer: AgentInboxAnswer,
+    label?: string,
+  ): Promise<AgentInboxItem> {
+    const client = this.requireHostClient(hostId);
+    const key = `${hostId}/${id}`;
+    const prev = this.agentInboxState.byKey[key]?.item;
+    if (prev !== undefined) {
+      const optimistic = cloneAgentInboxItemAnswered(prev, answer, Date.now(), label);
+      this.agentInboxState = applyAgentInboxEvent(this.agentInboxState, hostId, { item: optimistic });
+      this.agentInboxRevision++;
+    }
+    try {
+      const res = await client.call(client.wire.answerAgentInbox(id, answer, label));
+      if (res.agentInboxItem !== undefined) {
+        this.agentInboxState = applyAgentInboxEvent(this.agentInboxState, hostId, { item: res.agentInboxItem });
+        this.agentInboxRevision++;
+        return res.agentInboxItem;
+      }
+      if (prev !== undefined) {
+        return cloneAgentInboxItemAnswered(prev, answer, Date.now(), label);
+      }
+      throw new Error('Missing answered inbox item');
+    } catch (caught) {
+      if (prev !== undefined) {
+        this.agentInboxState = applyAgentInboxEvent(this.agentInboxState, hostId, { item: prev });
+        this.agentInboxRevision++;
+      }
+      throw caught as Error;
+    }
+  }
+
+  async markAgentInboxRead(hostId: string, id: string, unread: boolean = false): Promise<void> {
+    const key = `${hostId}/${id}`;
+    const prev = this.agentInboxState.byKey[key]?.item;
+    if (prev === undefined || prev.unread === unread) return;
+    if (this.agentInboxUnsupportedHosts.has(hostId)) return;
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return;
+    const optimistic: AgentInboxItem = {
+      id: prev.id,
+      sessionId: prev.sessionId,
+      taskId: prev.taskId,
+      projectPath: prev.projectPath,
+      agentId: prev.agentId,
+      agentName: prev.agentName,
+      harness: prev.harness,
+      botId: prev.botId,
+      kind: prev.kind,
+      renderKind: prev.renderKind,
+      title: prev.title,
+      context: prev.context,
+      taskTitle: prev.taskTitle,
+      createdAt: prev.createdAt,
+      updatedAt: prev.updatedAt,
+      unread,
+      laterAt: prev.laterAt,
+      status: prev.status,
+      options: prev.options,
+      facts: prev.facts,
+      suggestions: prev.suggestions,
+      link: prev.link,
+      artifacts: prev.artifacts,
+      done: prev.done,
+      autoGenerated: prev.autoGenerated,
+      turnId: prev.turnId,
+    };
+    this.agentInboxState = applyAgentInboxEvent(this.agentInboxState, hostId, { item: optimistic });
+    this.agentInboxRevision++;
+    try {
+      const res = await client.call(client.wire.markAgentInboxRead(id, unread));
+      if (res.agentInboxItem !== undefined) {
+        this.agentInboxState = applyAgentInboxEvent(this.agentInboxState, hostId, { item: res.agentInboxItem });
+        this.agentInboxRevision++;
+      }
+    } catch {
+      this.agentInboxState = applyAgentInboxEvent(this.agentInboxState, hostId, { item: prev });
+      this.agentInboxRevision++;
+    }
+  }
+
+  async markAllAgentInboxRead(hostId?: string | null): Promise<void> {
+    const outcome = applyAgentInboxMarkAllRead(this.agentInboxState, hostId);
+    if (outcome.affectedHosts.length === 0) return;
+    this.agentInboxState = outcome.state;
+    this.agentInboxRevision++;
+    const failedHosts: string[] = [];
+    for (let i = 0; i < outcome.affectedHosts.length; i++) {
+      const hid = outcome.affectedHosts[i];
+      if (this.agentInboxUnsupportedHosts.has(hid)) continue;
+      const client = this.clients.get(hid);
+      if (client === undefined || !this.hostOnline(hid)) continue;
+      try {
+        await client.call(client.wire.markAllAgentInboxRead());
+      } catch (err) {
+        if (!this.isAgentInboxMethodUnsupported(err as Object)) {
+          failedHosts.push(hid);
+        }
+      }
+    }
+    for (let i = 0; i < failedHosts.length; i++) {
+      void this.refreshAgentInbox(failedHosts[i]);
+    }
+  }
+
+  async laterAgentInbox(hostId: string, id: string, until?: number): Promise<AgentInboxItem> {
+    const client = this.requireHostClient(hostId);
+    const key = `${hostId}/${id}`;
+    const prev = this.agentInboxState.byKey[key]?.item;
+    const nowMs = Date.now();
+    const targetUntil = until !== undefined ? until : nowMs + AGENT_INBOX_DEFAULT_LATER_MS;
+    if (prev !== undefined) {
+      const optimistic = cloneAgentInboxItemLater(prev, targetUntil, nowMs);
+      this.agentInboxState = applyAgentInboxEvent(this.agentInboxState, hostId, { item: optimistic });
+      this.agentInboxRevision++;
+    }
+    try {
+      const res = await client.call(client.wire.laterAgentInbox(id, until));
+      if (res.agentInboxItem !== undefined) {
+        this.agentInboxState = applyAgentInboxEvent(this.agentInboxState, hostId, { item: res.agentInboxItem });
+        this.agentInboxRevision++;
+        return res.agentInboxItem;
+      }
+      if (prev !== undefined) return cloneAgentInboxItemLater(prev, targetUntil, nowMs);
+      throw new Error('Missing deferred inbox item');
+    } catch (caught) {
+      if (prev !== undefined) {
+        this.agentInboxState = applyAgentInboxEvent(this.agentInboxState, hostId, { item: prev });
+        this.agentInboxRevision++;
+      }
+      throw caught as Error;
+    }
+  }
+
+  async reopenAgentInbox(hostId: string, id: string): Promise<AgentInboxItem> {
+    const client = this.requireHostClient(hostId);
+    const key = `${hostId}/${id}`;
+    const prev = this.agentInboxState.byKey[key]?.item;
+    const nowMs = Date.now();
+    if (prev !== undefined) {
+      const optimistic = cloneAgentInboxItemReopened(prev, nowMs);
+      this.agentInboxState = applyAgentInboxEvent(this.agentInboxState, hostId, { item: optimistic });
+      this.agentInboxRevision++;
+    }
+    try {
+      const res = await client.call(client.wire.reopenAgentInbox(id));
+      if (res.agentInboxItem !== undefined) {
+        this.agentInboxState = applyAgentInboxEvent(this.agentInboxState, hostId, { item: res.agentInboxItem });
+        this.agentInboxRevision++;
+        return res.agentInboxItem;
+      }
+      if (prev !== undefined) return cloneAgentInboxItemReopened(prev, nowMs);
+      throw new Error('Missing reopened inbox item');
+    } catch (caught) {
+      if (prev !== undefined) {
+        this.agentInboxState = applyAgentInboxEvent(this.agentInboxState, hostId, { item: prev });
+        this.agentInboxRevision++;
+      }
+      throw caught as Error;
+    }
+  }
+
+  async archiveAgentInbox(hostId: string, id: string): Promise<AgentInboxItem> {
+    const client = this.requireHostClient(hostId);
+    const key = `${hostId}/${id}`;
+    const prev = this.agentInboxState.byKey[key]?.item;
+    const at = Date.now();
+    if (prev !== undefined) {
+      const optimistic = cloneAgentInboxItemAnswered(prev, 'archive', at, 'Archived', 'Archived');
+      this.agentInboxState = applyAgentInboxEvent(this.agentInboxState, hostId, { item: optimistic });
+      this.agentInboxRevision++;
+    }
+    try {
+      const res = await client.call(client.wire.archiveAgentInbox(id));
+      if (res.agentInboxItem !== undefined) {
+        this.agentInboxState = applyAgentInboxEvent(this.agentInboxState, hostId, { item: res.agentInboxItem });
+        this.agentInboxRevision++;
+        return res.agentInboxItem;
+      }
+      if (prev !== undefined) return cloneAgentInboxItemAnswered(prev, 'archive', at, 'Archived', 'Archived');
+      throw new Error('Missing archived inbox item');
+    } catch (caught) {
+      if (prev !== undefined) {
+        this.agentInboxState = applyAgentInboxEvent(this.agentInboxState, hostId, { item: prev });
+        this.agentInboxRevision++;
+      }
+      throw caught as Error;
+    }
+  }
+
+  async archiveAgentInboxReports(
+    hostId?: string | null,
+    autoGeneratedOnly: boolean = false,
+  ): Promise<number> {
+    const outcome = applyAgentInboxArchiveReports(this.agentInboxState, {
+      hostId,
+      autoGeneratedOnly,
+      at: Date.now(),
+    });
+    if (outcome.affectedHosts.length === 0) return 0;
+    this.agentInboxState = outcome.state;
+    this.agentInboxRevision++;
+    let archived = 0;
+    const failedHosts: string[] = [];
+    for (let i = 0; i < outcome.affectedHosts.length; i++) {
+      const hid = outcome.affectedHosts[i];
+      if (this.agentInboxUnsupportedHosts.has(hid)) continue;
+      const client = this.clients.get(hid);
+      if (client === undefined || !this.hostOnline(hid)) continue;
+      try {
+        const res = await client.call(
+          client.wire.archiveAgentInboxReports(autoGeneratedOnly ? true : undefined),
+        );
+        archived += res.agentInboxCount ?? 0;
+      } catch (err) {
+        if (!this.isAgentInboxMethodUnsupported(err as Object)) {
+          failedHosts.push(hid);
+        }
+      }
+    }
+    for (let i = 0; i < failedHosts.length; i++) {
+      void this.refreshAgentInbox(failedHosts[i]);
+    }
+    return archived > 0 ? archived : outcome.count;
+  }
+
+  deferOverviewItem(key: string): void {
+    this.overviewDeferredAt = recordSet(this.overviewDeferredAt, key, Date.now());
+  }
+
+  recordOverviewResolved(record: OverviewResolvedRecord): void {
+    const filtered = this.overviewResolvedRecords.filter(
+      (item: OverviewResolvedRecord): boolean => item.key !== record.key,
+    );
+    const next = [record].concat(filtered);
+    this.overviewResolvedRecords = next.length > 100 ? next.slice(0, 100) : next;
+  }
+
+  dismissOverviewAlert(id: string): void {
+    if (id.length === 0 || this.overviewDismissedAlerts.includes(id)) return;
+    this.overviewDismissedAlerts = this.overviewDismissedAlerts.concat([id]);
+  }
+
+  isOverviewAlertDismissed(id: string): boolean {
+    return this.overviewDismissedAlerts.includes(id);
+  }
+
+  /** Ensures plan-limit readings are primed for Overview alerts and the Panorama quota ring. */
+  ensureOverviewUsageLimits(): void {
+    const feed = this.ensureUsageLimitsFeed();
+    const all = this.allUsageHosts();
+    const selected = this.usageHosts().map((h: UsageHost): string => h.id);
+    feed.updateHosts(all, selected);
+    for (let i = 0; i < all.length; i++) {
+      if (all[i].online) {
+        feed.ensureHostAgents(all[i].id);
+      }
+    }
   }
 
   /** Opens the shared RequestSheet modal optionally focused on a specific Inbox request and filter. */
@@ -6689,6 +7079,10 @@ export class AppStore {
     if (update.agentProvidersChanged !== undefined) {
       void this.refreshAgentProviders(hostId);
     }
+    if (update.agentInboxEvent !== undefined) {
+      this.agentInboxState = applyAgentInboxEvent(this.agentInboxState, hostId, update.agentInboxEvent);
+      this.agentInboxRevision++;
+    }
     if (update.hostEvent !== undefined) {
       const ev = update.hostEvent;
       if (ev.type === 'devices.restarted') {
@@ -7479,7 +7873,7 @@ export class AppStore {
     }));
   }
 
-  private hostOnline(id: string): boolean {
+  hostOnline(id: string): boolean {
     return this.hosts.some((host: HostSummary): boolean => host.id === id && this.signal(host) === 'connected');
   }
 
@@ -8435,6 +8829,8 @@ export class AppStore {
     void this.refreshWorkflows(host.id);
     void this.refreshBots(host.id);
     void this.refreshSshServers(host.id);
+    this.agentInboxUnsupportedHosts.delete(host.id);
+    void this.refreshAgentInbox(host.id);
     const botScreens = this.botScreensByHost.get(host.id);
     if (botScreens !== undefined) {
       if (resumed) botScreens.resumed();
@@ -8699,6 +9095,9 @@ export class AppStore {
     this.workflowsErrorByHost = recordDropKey(this.workflowsErrorByHost, hostId);
     this.allAgentsByHost = recordDropKey(this.allAgentsByHost, hostId);
     this.sessionOutputsByKey = recordDropPrefix(this.sessionOutputsByKey, hostId + '/');
+    this.agentInboxState = removeAgentInboxHost(this.agentInboxState, hostId);
+    this.agentInboxUnsupportedHosts.delete(hostId);
+    this.agentInboxRevision++;
     this.listRequests.delete(hostId);
     this.clearLegacyBotAvatarHost(hostId);
     this.failedListHosts = this.failedListHosts.filter(id => id !== hostId);
@@ -8949,6 +9348,11 @@ export class AppStore {
     this.bots = [];
     this.artifacts = [];
     this.routines = [];
+    this.agentInboxState = createEmptyAgentInboxState();
+    this.agentInboxUnsupportedHosts.clear();
+    this.agentInboxRevision++;
+    this.overviewDeferredAt = {};
+    this.overviewResolvedRecords = [];
     this.onboardingFinished = false;
     this.onboardingStep = 'welcome';
   }
