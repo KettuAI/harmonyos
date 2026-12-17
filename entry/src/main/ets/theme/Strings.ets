@@ -1326,7 +1326,7 @@ const ZH_STRINGS: KettuStrings = {
   tabSessions: '会话',
   tabBots: 'Bots',
   tabArtifacts: '产物',
-  tabRoutines: '例行',
+  tabRoutines: '定时任务',
   tabUsage: '用量',
   youWorkflows: '工作流',
   navHosts: '电脑',

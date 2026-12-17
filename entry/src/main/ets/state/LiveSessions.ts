@@ -4356,6 +4356,7 @@ export class LiveSessions {
           };
         }
         const summary = object(event.summary);
+        const prepared = optionalObject(summary.prepared);
         const current = this.threads.get(identifier(summary.id));
         if (current !== undefined) {
           this.threads.set(identifier(summary.id), { ...current, session: { ...current.session, ...summary } });
@@ -4367,7 +4368,9 @@ export class LiveSessions {
           archivedSessions: lists.archivedSessions,
           botSessions: lists.botSessions,
           taskSessions: lists.taskSessions,
-          summary: this.mapSummary(object(event.summary)),
+          summary: prepared === undefined ? this.mapSummary(summary) : undefined,
+          preparedSessionId: prepared === undefined ? undefined : identifier(summary.id),
+          preparedConfig: prepared === undefined ? undefined : configOptions(prepared.config),
         };
       }
       if (event.type === 'session.patches') {

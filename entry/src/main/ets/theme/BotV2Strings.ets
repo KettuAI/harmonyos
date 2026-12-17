@@ -1811,7 +1811,7 @@ const ZH_BOT_V2: BotV2Strings = {
   sourceChat: '对话',
   sourceChannels: '渠道',
   sourceWebhooks: 'Webhook',
-  sourceRoutines: '例行任务',
+  sourceRoutines: '定时任务',
   sourceHandoffs: '交办',
   allResults: '全部结果',
   resultDone: '已完成',
@@ -2313,7 +2313,7 @@ const ZH_BOT_V2: BotV2Strings = {
   workspaceQuickSubtitle: '笔记、上传文件与临时产物',
   directChatsHeader: '直连对话',
   noDirectChats: '暂无活跃对话。',
-  botRoutinesHeader: '例行任务',
+  botRoutinesHeader: '定时任务',
   privateModeActiveNote: '私密模式已开启：外部 Webhook 与其他 Bot 交办将被拦截，例外列表中的 Bot 除外。',
   webhookAuthLabel: '鉴权方式',
   webhookAuthSignature: 'HMAC 签名',
@@ -2345,7 +2345,7 @@ const ZH_BOT_V2: BotV2Strings = {
   filesTab: '文件',
   allChevron: '全部',
   nothingWaitingOrRunning: '暂无待处理或运行中的任务',
-  giveBotJobHint: '在对话里给 {name} 安排工作，或让例行任务自动触发。',
+  giveBotJobHint: '在对话里给 {name} 安排工作，或让定时任务自动触发。',
   cameInWhilePaused: '暂停期间收到',
   waitingForYourOk: '等你确认',
   dontAction: '不要',
@@ -2789,7 +2789,7 @@ export function resolveDoneChatOrigin(
       ? source.channelTitle : (zh ? '渠道' : 'Channel');
     return { id: `channel:${source.channelKey ?? chTitle}`, title: chTitle };
   }
-  if (source.kind === 'routine') return { id: 'routine', title: zh ? '例行任务' : 'Routine' };
+  if (source.kind === 'routine') return { id: 'routine', title: zh ? '定时任务' : 'Routine' };
   if (source.kind === 'webhook') return { id: 'webhook', title: 'Webhook' };
   if (source.kind === 'handoff') return { id: 'handoff', title: zh ? '交办' : 'Handoff' };
   if (source.kind === 'mention') return { id: 'mention', title: zh ? '提及' : 'Mentioned' };

@@ -313,6 +313,53 @@ export function startConfigOptions(
   return showingConfigOptions(config, merged, levels ?? {}, noLevels ?? []);
 }
 
+function hasSelectModelChoices(options: SessionConfig[]): boolean {
+  return options.some(
+    (option: SessionConfig): boolean =>
+      option.category === 'model' && !isBooleanOption(option) && option.choices.length > 0,
+  );
+}
+
+/** Prefer live session choices. While the harness starts, use the options for this agent only. */
+export function resolveDraftSessionConfig(
+  preparedConfig: SessionConfig[],
+  knownConfig: SessionConfig[],
+  picks: Map<string, string | boolean>,
+  levels?: Record<string, SessionConfig>,
+  noLevels?: string[],
+  remembered?: Record<string, string | boolean>,
+  startMode?: string,
+): SessionConfig[] {
+  if (preparedConfig.length === 0) {
+    return startConfigOptions(knownConfig, picks, levels, noLevels, remembered, startMode);
+  }
+  let source = preparedConfig;
+  if (!hasSelectModelChoices(preparedConfig) && hasSelectModelChoices(knownConfig)) {
+    const fallback = startConfigOptions(knownConfig, picks, levels, noLevels, remembered, startMode);
+    const model = fallback.find((opt: SessionConfig): boolean =>
+      opt.category === 'model' && !isBooleanOption(opt) && opt.choices.length > 0);
+    if (model !== undefined) {
+      // Keep the prepared permission mode and other live settings intact.
+      source = preparedConfig.filter((opt: SessionConfig): boolean =>
+        opt.category !== 'model' && opt.id !== model.id).concat(model);
+    }
+  }
+  return showingConfigOptions(source, picks, levels, noLevels);
+}
+
+/** Only forward explicit picks still supported by the current agent and model. */
+export function sanitizeDraftPicks(
+  options: SessionConfig[],
+  picks: Map<string, string | boolean>,
+): Record<string, string | boolean> {
+  const clean: Record<string, string | boolean> = {};
+  for (const option of options) {
+    const pick = picks.get(option.id);
+    if (pick !== undefined && optionTakes(option, pick)) clean[option.id] = pick;
+  }
+  return clean;
+}
+
 /**
  * What sessions.create starts a session with: each shown option at the value picked or else the
  * agent's own. An option outside the model's and the mode's categories goes only when picked.

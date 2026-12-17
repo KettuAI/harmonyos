@@ -6,15 +6,22 @@ import {
   prepareSpacedMarkdownLinks,
 } from './MarkdownLinks';
 import {
-  closesMultilineBracketMath,
+  closesMathFence,
+  findWrappedInlineSvgStartLines,
   INLINE_MATH_SENTINEL,
-  opensMultilineBracketMath,
+  isThematicBreakAtListScope,
+  matchDisplayMathSpanAt,
+  mathIndentWidth,
+  openingMathFence,
   parseGitHubAlertMarker,
   prepareInlineSvgMarkup,
   prepareMathMarkup,
+  skipQuotePrefix,
+  stripQuoteDepth,
   updateInlineSvgDepth,
+  updateListIndentStack,
 } from './MediaReferences';
-import type { MarkdownAlertKind, MediaReference } from './MediaReferences';
+import type { MarkdownAlertKind, MathFenceMarker, MediaReference } from './MediaReferences';
 import { sanitizeSessionText } from './SessionSanitizer';
 
 export type MarkdownStyle = 'plain' | 'code' | 'strong' | 'emphasis' | 'strike' | 'link';
@@ -800,9 +807,57 @@ function sanitizeBlockLines(rawLines: string[], allowTrailingIncomplete: boolean
   return cleaned;
 }
 
+function isInlineMathSentinelCodeInner(rawInner: string): boolean {
+  if (rawInner.startsWith(INLINE_MATH_SENTINEL) && rawInner.length > INLINE_MATH_SENTINEL.length) {
+    return true;
+  }
+  if (rawInner.length > INLINE_MATH_SENTINEL.length + 2 &&
+    rawInner[0] === ' ' &&
+    rawInner[rawInner.length - 1] === ' ' &&
+    rawInner.slice(1).startsWith(INLINE_MATH_SENTINEL)) {
+    return true;
+  }
+  return false;
+}
+
+function unescapeTablePipesOutsideInlineMath(cell: string): string {
+  if (!cell.includes('\\|')) return cell;
+  let out = '';
+  let i = 0;
+  while (i < cell.length) {
+    if (cell[i] === '`') {
+      const openStart = i;
+      while (i < cell.length && cell[i] === '`') i++;
+      const ticks = i - openStart;
+      const closeEnd = findMatchingBackticks(cell, i, ticks);
+      if (closeEnd >= 0) {
+        const spanRaw = cell.slice(openStart, closeEnd);
+        const inner = cell.slice(i, closeEnd - ticks);
+        // Preserve LaTeX `\|` only inside synthesized inline-math sentinel spans;
+        // ordinary GFM table code spans such as `` `echo a \| cat` `` must unescape `\|` to `|`.
+        out += isInlineMathSentinelCodeInner(inner) ? spanRaw : spanRaw.replace(/\\\|/g, '|');
+        i = closeEnd;
+        continue;
+      }
+      out += cell.slice(openStart, i);
+      continue;
+    }
+    if (cell[i] === '\\' && i + 1 < cell.length && cell[i + 1] === '|') {
+      out += '|';
+      i += 2;
+      continue;
+    }
+    out += cell[i];
+    i++;
+  }
+  return out;
+}
+
 /**
  * Splits a Markdown table row into cell strings while respecting both `\|` escapes and
- * inline code spans (so `` | `a | b` | c | `` splits cleanly into 2 cells, not 3).
+ * inline code spans (so `` | `a | b` | c | `` splits cleanly into 2 cells, ordinary GFM code spans
+ * unescape `` `echo a \| cat` `` to `echo a | cat`, and LaTeX `\|` inside inline math cells such as
+ * `$\|Ax - b\|_2$` is preserved).
  */
 function splitTableRow(line: string): string[] {
   let trimmed = line.trim();
@@ -825,12 +880,12 @@ function splitTableRow(line: string): string[] {
       continue;
     }
     if (ch === '|') {
-      cells.push(trimmed.slice(start, i).trim().replace(/\\\|/g, '|'));
+      cells.push(unescapeTablePipesOutsideInlineMath(trimmed.slice(start, i).trim()));
       start = i + 1;
     }
     i++;
   }
-  cells.push(trimmed.slice(start).trim().replace(/\\\|/g, '|'));
+  cells.push(unescapeTablePipesOutsideInlineMath(trimmed.slice(start).trim()));
   return cells;
 }
 
@@ -990,8 +1045,20 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
 
   const blocks: MarkdownBlock[] = [];
   const paragraph: string[] = [];
+  const listStack: ActiveListContext[] = [];
   let activeList: ActiveListContext | undefined;
   let formulaCounter = options?.formulasBefore ?? 0;
+
+  const syncActiveListForIndent = (col: number): void => {
+    while (listStack.length > 0 && listStack[listStack.length - 1].contentIndent > col) {
+      listStack.pop();
+    }
+    activeList = listStack.length > 0 ? listStack[listStack.length - 1] : undefined;
+  };
+  const clearActiveLists = (): void => {
+    listStack.length = 0;
+    activeList = undefined;
+  };
 
   const flush = (atEnd: boolean): void => {
     if (paragraph.length === 0) return;
@@ -1022,6 +1089,12 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
     if (trimmed.length === 0) {
       flush(false);
       continue;
+    }
+
+    const preRuleMaxIndent = activeList !== undefined ? activeList.contentIndent : 0;
+    const isScopedRule = RULE_RE.test(line) || isThematicBreakAtListScope(line, preRuleMaxIndent);
+    if (!isScopedRule) {
+      syncActiveListForIndent(indent);
     }
 
     // Check for fenced code block (top-level <= 3 spaces OR indented inside active list item).
@@ -1066,7 +1139,7 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
     const heading = HEADING_RE.exec(line);
     if (heading !== null) {
       flush(false);
-      activeList = undefined;
+      clearActiveLists();
       const rawHeading = (heading[2] ?? '').replace(/[ \t]+#+[ \t]*$/, '');
       const cleaned = sanitizeLineForMarkdown(rawHeading, index === lines.length - 1);
       if (!(rawHeading.includes('\uE200') && rawHeading.trim().length > 0 && cleaned.trim().length === 0)) {
@@ -1075,9 +1148,9 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
       continue;
     }
 
-    if (RULE_RE.test(line)) {
+    if (isScopedRule) {
       flush(false);
-      activeList = undefined;
+      syncActiveListForIndent(indent);
       blocks.push({ kind: 'rule', spans: [] });
       continue;
     }
@@ -1092,7 +1165,10 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
       const taskDone = isTask ? taskMark !== ' ' : undefined;
       const marker = isTask ? (taskDone ? '☑' : '☐') : /^\d/.test(list[2]) ? list[2] : '•';
       const contentIndent = Math.max(listIndent + 2, list[1].length + list[2].length + 1);
-      activeList = { marker, level, contentIndent, task: taskDone };
+      syncActiveListForIndent(listIndent);
+      const nextCtx: ActiveListContext = { marker, level, contentIndent, task: taskDone };
+      listStack.push(nextCtx);
+      activeList = nextCtx;
 
       const itemLines: string[] = [list[4] ?? ''];
       // Gather lazy/indented continuation lines belonging to this list item before any blank line or new block.
@@ -1102,7 +1178,7 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
         const peekIndent = leadingSpaces(peek);
         if (peekIndent < listIndent + 2) break;
         if (LIST_RE.test(peek) || FENCE_RE.test(peek) || HEADING_RE.test(peek) ||
-          RULE_RE.test(peek) || /^\s*>/.test(peek)) {
+          RULE_RE.test(peek) || isThematicBreakAtListScope(peek, contentIndent) || /^\s*>/.test(peek)) {
           break;
         }
         index++;
@@ -1129,7 +1205,7 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
         if (peek.trim().length === 0) break;
         if (leadingSpaces(peek) < activeList.contentIndent) break;
         if (LIST_RE.test(peek) || FENCE_RE.test(peek) || HEADING_RE.test(peek) ||
-          RULE_RE.test(peek) || /^\s*>/.test(peek)) {
+          RULE_RE.test(peek) || isThematicBreakAtListScope(peek, activeList.contentIndent) || /^\s*>/.test(peek)) {
           break;
         }
         index++;
@@ -1152,7 +1228,7 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
 
     if (/^\s{0,3}>/.test(line)) {
       flush(false);
-      activeList = undefined;
+      clearActiveLists();
       const quote: string[] = [line.replace(/^\s{0,3}>\s?/, '')];
       while (index + 1 < lines.length && /^\s{0,3}>/.test(lines[index + 1])) {
         quote.push(lines[++index].replace(/^\s{0,3}>\s?/, ''));
@@ -1180,7 +1256,7 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
 
     if (line.includes('|') && index + 1 < lines.length && TABLE_RULE_RE.test(lines[index + 1])) {
       flush(false);
-      activeList = undefined;
+      clearActiveLists();
       const header = tableCells(line, false, refs);
       const alignments = parseTableAlignments(lines[index + 1]);
       const columnCount = Math.max(header.length, alignments.length);
@@ -1199,7 +1275,7 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
       continue;
     }
 
-    activeList = undefined;
+    clearActiveLists();
     paragraph.push(line);
   }
 
@@ -1214,33 +1290,11 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
 // MARK: - Long-reply chunk splitting (aligned with iOS MarkdownBlock.parts / cuts)
 
 function hasLinkReferenceDefinition(text: string): boolean {
-  let fenceChar = '';
-  let fenceLength = 0;
-  let from = 0;
-  while (from <= text.length) {
-    const nl = text.indexOf('\n', from);
-    const end = nl < 0 ? text.length : nl;
-    const line = text.slice(from, end);
-    if (fenceLength > 0) {
-      const close = FENCE_RE.exec(line);
-      if (close !== null && close[1].length <= 3 && close[2][0] === fenceChar &&
-        close[2].length >= fenceLength && close[3].trim().length === 0) {
-        fenceChar = '';
-        fenceLength = 0;
-      }
-    } else {
-      const open = FENCE_RE.exec(line);
-      if (open !== null && open[1].length <= 3) {
-        fenceChar = open[2][0];
-        fenceLength = open[2].length;
-      } else if (LINK_DEF_RE.test(line)) {
-        return true;
-      }
-    }
-    if (nl < 0) break;
-    from = nl + 1;
-  }
-  return false;
+  if (!text.includes(']:')) return false;
+  const withSvg = prepareInlineSvgMarkup(text, false);
+  const withMath = prepareMathMarkup(withSvg, false);
+  const normalized = prepareSpacedMarkdownLinks(withMath);
+  return extractLinkDefinitions(normalized.split('\n')).refs.size > 0;
 }
 
 function nextNonBlankLineStart(text: string, from: number): number {
@@ -1265,48 +1319,107 @@ export function splitReply(text: string): string[] {
   if (text.length < 2048) return [text];
   if (text.includes('\r')) return [text];
   if (hasLinkReferenceDefinition(text)) return [text];
+  const lines = text.split('\n');
+  const wrappedSvgStarts = text.includes('<') && text.toLowerCase().includes('<svg')
+    ? findWrappedInlineSvgStartLines(lines)
+    : null;
 
   const parts: string[] = [];
   let start = 0;
-  let fenceChar = '';
-  let fenceLength = 0;
-  let math = false;
-  let bracketMath = false;
+  let fence: MathFenceMarker | null = null;
+  let confirmedMathEnd = -1;
+  let unclosedEofMath = false;
   let svgDepth = 0;
+  const listIndentStack: number[] = [];
+  let listContentIndent = 0;
+  let inIndentedCode = false;
+  let blankBefore = true;
+  let prevQuoteDepth = 0;
 
-  for (let from = 0; from <= text.length;) {
-    const newline = text.indexOf('\n', from);
-    const end = newline < 0 ? text.length : newline;
-    const line = text.slice(from, end);
+  let from = 0;
+  for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+    const line = lines[lineIdx];
+    const end = from + line.length;
+    const newline = lineIdx < lines.length - 1 ? end : -1;
+    const trimmed = line.trim();
+    const q = skipQuotePrefix(line);
 
-    const open = FENCE_RE.exec(line);
-    if (open !== null && open[1].length <= 3) {
-      const marker = open[2];
-      if (fenceLength === 0 && svgDepth === 0) {
-        fenceChar = marker[0];
-        fenceLength = marker.length;
-      } else if (fenceLength > 0 && marker[0] === fenceChar && marker.length >= fenceLength && open[3].trim().length === 0) {
-        fenceChar = '';
-        fenceLength = 0;
+    let insideFence = false;
+    if (fence !== null) {
+      if (q.depth < fence.quoteDepth) {
+        fence = null;
+      } else {
+        insideFence = true;
+        if (closesMathFence(line, fence)) fence = null;
       }
     }
 
-    const trimmed = line.trim();
-    if (fenceLength === 0) {
-      if (svgDepth === 0 && !bracketMath && trimmed === '$$') {
-        math = !math;
-      } else if (!math) {
-        if (svgDepth === 0 && bracketMath) {
-          if (closesMultilineBracketMath(line)) bracketMath = false;
-        } else if (svgDepth === 0 && opensMultilineBracketMath(line)) {
-          bracketMath = true;
-        } else if (!bracketMath) {
-          svgDepth = updateInlineSvgDepth(line, svgDepth);
+    if (!insideFence) {
+      const inMath = lineIdx <= confirmedMathEnd || unclosedEofMath;
+      if (inMath) {
+        blankBefore = false;
+      } else {
+        if (q.depth !== prevQuoteDepth) {
+          listIndentStack.length = 0;
+          listContentIndent = 0;
+          inIndentedCode = false;
+          blankBefore = true;
+          prevQuoteDepth = q.depth;
+        }
+
+        const stripped = stripQuoteDepth(line, q.depth);
+        const strippedBlank = stripped.trim().length === 0;
+        let isCurrentListItem = false;
+        if (!strippedBlank) {
+          const listState = updateListIndentStack(listIndentStack, line, stripped, blankBefore);
+          listContentIndent = listState.listContentIndent;
+          isCurrentListItem = listState.isCurrentListItem;
+        }
+        if (!strippedBlank) {
+          const indentThreshold = listContentIndent > 0 ? listContentIndent + 4 : 4;
+          if (!isCurrentListItem && mathIndentWidth(stripped) >= indentThreshold && (blankBefore || inIndentedCode)) {
+            inIndentedCode = true;
+          } else {
+            inIndentedCode = false;
+          }
+        }
+
+        if (!inIndentedCode && svgDepth === 0) {
+          const openFence = openingMathFence(line, listContentIndent > 0);
+          if (openFence !== null) {
+            fence = openFence;
+            insideFence = true;
+            confirmedMathEnd = -1;
+            unclosedEofMath = false;
+            blankBefore = false;
+          }
+        }
+
+        if (!insideFence) {
+          blankBefore = strippedBlank;
+          if (strippedBlank || !inIndentedCode) {
+            if (svgDepth === 0 && !strippedBlank) {
+              const activeListIndent = listContentIndent > 0 && !isCurrentListItem ? listContentIndent : 0;
+              const mathSpan = matchDisplayMathSpanAt(lines, lineIdx, q.depth, activeListIndent, wrappedSvgStarts);
+              if (mathSpan !== null) {
+                if (mathSpan.kind === 'confirmed') {
+                  confirmedMathEnd = mathSpan.endIndex;
+                } else {
+                  unclosedEofMath = true;
+                }
+              } else {
+                svgDepth = updateInlineSvgDepth(line, svgDepth);
+              }
+            } else if (svgDepth > 0) {
+              svgDepth = updateInlineSvgDepth(line, svgDepth);
+            }
+          }
         }
       }
     }
 
-    if (from - 1 - start >= 1024 && trimmed.length === 0 && fenceLength === 0 && !math && !bracketMath && svgDepth === 0) {
+    const activeMath = lineIdx <= confirmedMathEnd || unclosedEofMath;
+    if (from - 1 - start >= 1024 && trimmed.length === 0 && !insideFence && !activeMath && svgDepth === 0) {
       const nextStart = nextNonBlankLineStart(text, end + 1);
       let safeCut = true;
       if (nextStart >= 0) {
@@ -1321,7 +1434,14 @@ export function splitReply(text: string): string[] {
         parts.push(text.slice(start, from - 1));
         start = nextStart >= 0 ? nextStart : text.length;
         if (nextStart < 0) break;
+        // Advance `lineIdx` to the line starting at `nextStart` so container/math indices stay exact.
+        let skipOffset = end + 1;
+        while (lineIdx + 1 < lines.length && skipOffset < nextStart) {
+          lineIdx++;
+          skipOffset += lines[lineIdx].length + 1;
+        }
         from = nextStart;
+        blankBefore = true;
         continue;
       }
     } else if (start === from && trimmed.length === 0) {

@@ -25,7 +25,11 @@ function size(element) {
 let fontsLoaded = null
 
 function loadFonts() {
-  fontsLoaded ??= Promise.all([...document.fonts].map((face) => face.load().catch(() => null)))
+  if (!fontsLoaded) {
+    const allFaces = Promise.all([...document.fonts].map((face) => face.load().catch(() => null)))
+    const guard = new Promise((resolve) => setTimeout(resolve, 1500))
+    fontsLoaded = Promise.race([allFaces, guard])
+  }
   return fontsLoaded
 }
 
@@ -56,7 +60,32 @@ window.kettuMath = async function (tex, display, color, fontSize) {
   return { ok: true, ...size(element), baseline }
 }
 
-// 渲染行内公式并按基线微调单侧垂直内边距，使图像使用 ImageSpanAlignment.CENTER 时与正文基线对齐。
+function waitForCompositorCommit() {
+  return new Promise((resolve) => {
+    const element = document.getElementById('stage')
+    if (element) void element.getBoundingClientRect()
+    void document.body.offsetHeight
+    let done = false
+    const finish = (committed) => {
+      if (done) return
+      done = true
+      clearTimeout(fallback)
+      resolve(committed)
+    }
+    const fallback = setTimeout(() => finish(false), 900)
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          setTimeout(() => finish(true), 16)
+        })
+      })
+    })
+  })
+}
+
+// Renders an inline formula, adjusts single-sided vertical padding so ImageSpanAlignment.CENTER
+// aligns with surrounding prose baseline, and waits for Chromium to commit the painted frame
+// before ArkTS captures `webPageSnapshot` (preventing stale previous-formula frame buffers).
 window.kettuInlineMath = async function (tex, color, fontSize) {
   const outcome = await window.kettuMath(tex, false, color, fontSize)
   if (!outcome || !outcome.ok) return outcome
@@ -81,6 +110,14 @@ window.kettuInlineMath = async function (tex, color, fontSize) {
     element.style.paddingBottom = (baseBottom + extraBottom) + 'px'
   }
   const finalSize = size(element)
+  const committed = await waitForCompositorCommit()
+  if (!committed) {
+    return {
+      ok: false,
+      message: 'Inline math compositor frame timed out',
+      start: -1,
+    }
+  }
   return {
     ok: true,
     width: finalSize.width,
@@ -306,17 +343,11 @@ window.kettuWaitForPaint = function (minWidth, minHeight) {
       if (painting || finished) return
       painting = true
       cleanup()
-      const element = document.getElementById('stage')
-      if (element) void element.getBoundingClientRect()
-      void document.body.offsetHeight
-      // Bound rAF waiting in case WebKit throttles frames on an off-screen WebView.
-      const fallback = setTimeout(() => finish(matched), 120)
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          clearTimeout(fallback)
-          finish(matched)
-        })
-      })
+      if (!matched) {
+        finish(false)
+        return
+      }
+      waitForCompositorCommit().then((committed) => finish(Boolean(committed)))
     }
 
     const check = () => {
@@ -343,3 +374,62 @@ window.kettuWaitForPaint = function (minWidth, minHeight) {
     check()
   })
 }
+
+// Asynchronous WebMessagePort RPC bridge for HarmonyOS ArkWeb (`WebviewController.runJavaScript`
+// does not await JS Promises and serializes pending Promises as `"null"`).
+window.addEventListener('message', (event) => {
+  if (event.data !== '__kettu_render_port__' || !event.ports || !event.ports[0]) return
+  const port = event.ports[0]
+  port.onmessage = async (msgEvent) => {
+    let req
+    try {
+      req = typeof msgEvent.data === 'string' ? JSON.parse(msgEvent.data) : msgEvent.data
+    } catch {
+      return
+    }
+    if (!req || typeof req.id !== 'number') return
+    try {
+      let result
+      if (req.cmd === 'math') {
+        result = await window.kettuMath(String(req.tex || ''), Boolean(req.display), String(req.color || '#1F1F1F'), Number(req.fontSize) || 16)
+      } else if (req.cmd === 'inlineMath') {
+        result = await window.kettuInlineMath(String(req.tex || ''), String(req.color || '#1F1F1F'), Number(req.fontSize) || 16)
+      } else if (req.cmd === 'mermaid') {
+        result = await window.kettuMermaid(String(req.code || ''), req.variables || {})
+      } else if (req.cmd === 'svg') {
+        result = await window.kettuSvg(String(req.code || ''))
+      } else if (req.cmd === 'waitForPaint') {
+        const painted = await window.kettuWaitForPaint(req.minWidth, req.minHeight)
+        const synced = Boolean(painted && painted.matched)
+        result = {
+          ok: synced,
+          width: painted && painted.width ? painted.width : 0,
+          height: painted && painted.height ? painted.height : 0,
+          message: synced ? undefined : 'Viewport paint synchronization timed out',
+          start: -1,
+        }
+      } else {
+        result = { ok: false, message: 'Unknown render command: ' + String(req.cmd), start: -1 }
+      }
+      port.postMessage(JSON.stringify({
+        type: 'rpc_result',
+        id: req.id,
+        result: result || { ok: false, message: 'Empty renderer result', start: -1 },
+      }))
+    } catch (error) {
+      port.postMessage(JSON.stringify({
+        type: 'rpc_result',
+        id: req.id,
+        result: {
+          ok: false,
+          message: error && error.message ? error.message : String(error),
+          start: -1,
+        },
+      }))
+    }
+  }
+  if (typeof port.start === 'function') {
+    port.start()
+  }
+  port.postMessage(JSON.stringify({ type: 'port_ready' }))
+})

@@ -209,10 +209,15 @@ export struct MarkdownText {
   @Prop user: boolean = false;
   @Prop @Watch('syncInlineMath') isDark: boolean = false;
   @Prop streaming: boolean = false;
-  @StorageProp(INLINE_MATH_REVISION_KEY) private inlineMathRev: number = 0;
+  @StorageProp(INLINE_MATH_REVISION_KEY) @Watch('onInlineMathRevision') private inlineMathRev: number = 0;
   @StorageProp(KETTU_READING_FONT_KEY) private readingFont: ReadingFontChoice = 'system';
+  @State private mathRenderTick: number = 0;
   private retainedMathKeys: string[] = [];
   onOpenLocalLink?: (rawTarget: string) => void;
+
+  private onInlineMathRevision(): void {
+    this.mathRenderTick = this.inlineMathRev;
+  }
 
   private proseFontFamily(): string {
     if (this.user) return themeUiFontFamily();
@@ -220,6 +225,8 @@ export struct MarkdownText {
   }
 
   aboutToAppear(): void {
+    inlineMathStore.ensureStorageInitialized();
+    this.mathRenderTick = this.inlineMathRev;
     this.syncInlineMath();
   }
 
@@ -295,8 +302,8 @@ export struct MarkdownText {
     bold: boolean,
     muted: boolean,
   ): InlineMathCacheEntry<image.PixelMap> | undefined {
-    // 显式读取 inlineMathRev，确保 ArkUI 在新公式渲染完成时重绘对应段落与表格单元格。
-    if (this.inlineMathRev < 0) return undefined;
+    // Read both inlineMathRev and mathRenderTick so ArkUI V1 tracks inline math completions across blocks and tables.
+    if (this.inlineMathRev < 0 || this.mathRenderTick < 0) return undefined;
     const key = buildInlineMathKey(
       span.text.trim(),
       this.inlineMathCssColor(span, bold, muted),
@@ -429,10 +436,50 @@ export struct MarkdownText {
     return Math.round(em * 0.75);
   }
 
+  private spansMathStatusToken(spans: MarkdownSpan[], font: number, bold: boolean, muted: boolean): string {
+    let token = '';
+    for (let i = 0; i < spans.length; i++) {
+      const span = spans[i];
+      if (span.style !== 'code' || span.inlineMath !== true) continue;
+      const entry = this.lookupInlineMath(span, font, bold, muted);
+      const part = entry !== undefined
+        ? `${entry.status}:${entry.widthVp}x${entry.heightVp}:${entry.isParseError ? 'e' : 'n'}`
+        : 'none';
+      token += `|${i}:${part}`;
+    }
+    return token;
+  }
+
+  private blockMathStatusToken(block: MarkdownBlock): string {
+    if (block.kind === 'code' || block.kind === 'rule') return '';
+    if (block.kind === 'table' && block.rows !== undefined) {
+      let token = '';
+      for (let r = 0; r < block.rows.length; r++) {
+        const row = block.rows[r];
+        for (let c = 0; c < row.length; c++) {
+          const cellTok = this.spansMathStatusToken(row[c], 13.5, r === 0, r === 0);
+          if (cellTok.length > 0) {
+            token += `;${r},${c}${cellTok}`;
+          }
+        }
+      }
+      return token;
+    }
+    if (block.kind === 'list') {
+      return this.spansMathStatusToken(block.spans, 16, false, block.task === true);
+    }
+    if (block.kind === 'quote') {
+      return this.spansMathStatusToken(block.spans, 16, false, block.alertKind === undefined);
+    }
+    const font = block.kind === 'heading' && (block.level ?? 0) <= 2 ? 17 : 16;
+    return this.spansMathStatusToken(block.spans, font, block.kind === 'heading', false);
+  }
+
   private blockRenderKey(block: MarkdownBlock, index: number): string {
     const prevKind = index > 0 ? this.blocks[index - 1].kind : 'none';
     const base = block.renderKey ?? `${index}:${block.kind}`;
-    return `${prevKind}|${this.user ? 'u' : this.readingFont}|${base}`;
+    const mathTok = this.blockMathStatusToken(block);
+    return `${prevKind}|${this.user ? 'u' : this.readingFont}|${base}${mathTok}`;
   }
 
   private spanRenderKey(
@@ -458,16 +505,24 @@ export struct MarkdownText {
     return HorizontalAlign.Start;
   }
 
-  private estimateCellWidth(cell: MarkdownSpan[], colIndex: number): number {
+  private estimateCellWidth(cell: MarkdownSpan[], colIndex: number, isHeader: boolean): number {
+    const charPx = scaledFont(7.6, this.textSizeIndex);
     let units = 0;
     for (let i = 0; i < cell.length; i++) {
-      const text = cell[i].text;
-      if (cell[i].style === 'link') units += 2.2;
+      const span = cell[i];
+      if (span.style === 'code' && span.inlineMath === true) {
+        const entry = this.lookupInlineMath(span, 13.5, isHeader, isHeader);
+        if (entry !== undefined && entry.status === 'ready') {
+          units += fitInlineMathSize(entry.widthVp, entry.heightVp, 216).width / Math.max(1, charPx);
+          continue;
+        }
+      }
+      const text = span.text;
+      if (span.style === 'link') units += 2.2;
       for (let j = 0; j < text.length; j++) {
         units += text.charCodeAt(j) > 0x2E7F ? 1.85 : 1.0;
       }
     }
-    const charPx = scaledFont(7.6, this.textSizeIndex);
     const pad = (colIndex === 0 ? 0 : 14) + 12;
     return Math.max(76, Math.min(240, Math.ceil(units * charPx) + pad));
   }
@@ -477,7 +532,7 @@ export struct MarkdownText {
     for (let r = 0; r < rows.length; r++) {
       const row = rows[r];
       if (colIndex < row.length) {
-        const w = this.estimateCellWidth(row[colIndex], colIndex);
+        const w = this.estimateCellWidth(row[colIndex], colIndex, r === 0);
         if (w > width) width = w;
       }
     }
@@ -687,9 +742,9 @@ export struct MarkdownText {
       Column({ space: 2 }) {
         Scroll() {
           Column() {
-            ForEach(block.rows, (row: MarkdownSpan[][], rowIndex: number) => {
+            ForEach(this.mathRenderTick >= 0 ? block.rows : block.rows, (row: MarkdownSpan[][], rowIndex: number) => {
               Row() {
-                ForEach(row, (cell: MarkdownSpan[], colIndex: number) => {
+                ForEach(this.mathRenderTick >= 0 ? row : row, (cell: MarkdownSpan[], colIndex: number) => {
                   Column() {
                     this.Inline(cell, 13.5, rowIndex === 0, rowIndex === 0, false, 216);
                   }
@@ -702,14 +757,14 @@ export struct MarkdownText {
                     bottom: 7,
                   });
                 }, (cell: MarkdownSpan[], colIndex: number): string =>
-                  `${colIndex}:${cell.map((s: MarkdownSpan): string => s.text).join('')}`);
+                  `${colIndex}:${cell.map((s: MarkdownSpan): string => s.text).join('')}${this.spansMathStatusToken(cell, 13.5, rowIndex === 0, rowIndex === 0)}`);
               }
               .border({
                 width: { bottom: rowIndex === 0 ? 1 : (rowIndex < (block.rows?.length ?? 0) - 1 ? 0.5 : 0) },
                 color: rowIndex === 0 ? this.palette.line : this.palette.lineSubtle,
               });
             }, (row: MarkdownSpan[][], rowIndex: number): string =>
-              `${rowIndex}:${row.map((c: MarkdownSpan[]): string => c.map((s: MarkdownSpan): string => s.text).join('')).join('|')}`);
+              `${rowIndex}:${row.map((c: MarkdownSpan[]): string => c.map((s: MarkdownSpan): string => s.text).join('') + this.spansMathStatusToken(c, 13.5, rowIndex === 0, rowIndex === 0)).join('|')}`);
           }
           .alignItems(HorizontalAlign.Start);
         }
@@ -798,7 +853,7 @@ export struct MarkdownText {
 
   build() {
     Column({ space: 0 }) {
-      ForEach(this.blocks, (block: MarkdownBlock, index: number) => {
+      ForEach(this.mathRenderTick >= 0 ? this.blocks : this.blocks, (block: MarkdownBlock, index: number) => {
         Column() {
           this.Block(block, index);
         }

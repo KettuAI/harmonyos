@@ -6,6 +6,7 @@
 
 import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { display, window } from '@kit.ArkUI';
+import { webview } from '@kit.ArkWeb';
 import { i18n } from '@kit.LocalizationKit';
 import { connection } from '@kit.NetworkKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -21,6 +22,7 @@ import { initializeDeviceCache } from '../state/DeviceCacheStore';
 import { initializeDrafts } from '../state/DraftStore';
 import { initializeAppearancePrefs } from '../state/AppearancePrefs';
 import { appUpdateStore } from '../state/AppUpdateStore';
+import { inlineMathStore } from '../state/InlineMathStore';
 import { initializeOwnRelayDiscovery } from '../state/OwnRelayDiscoveryStore';
 import { NOTIFICATION_INLINE_REPLY_KEY, notificationController } from '../state/NotificationController';
 import { securityLock } from '../state/SecurityLockStore';
@@ -80,6 +82,12 @@ export default class EntryAbility extends UIAbility {
   };
 
   onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
+    try {
+      // Must run before any Web component initializes ArkWeb so off-screen inline math snapshots succeed.
+      webview.WebviewController.enableWholeWebPageDrawing();
+    } catch {
+      // Ignore on environments where ArkWeb whole-page drawing is already active or unsupported.
+    }
     registerHarmonyCrypto();
     initializeDeviceCache(this.context.cacheDir);
     initializeDrafts(this.context);
@@ -118,6 +126,7 @@ export default class EntryAbility extends UIAbility {
   onForeground(): void {
     this.syncNetwork();
     AppStorage.setOrCreate<boolean>(HOST_FOREGROUND_KEY, true);
+    inlineMathStore.retryRetainedFailures();
     AppStorage.setOrCreate<boolean>(APP_INACTIVE_PRIVACY_KEY, false);
     securityLock.onForeground();
     void notificationController.refreshPermission();

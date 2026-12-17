@@ -110,6 +110,32 @@ interface ReleaseNoteEntry {
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
   {
+    version: '0.1.21',
+    date: '2026-12',
+    itemsEn: [
+      'Integrated the agentInbox protocol and rebuilt Overview into a three-view workbench (Needs review, Panorama, and Resolved) with blocking-only badge semantics (#160, #178).',
+      'Upgraded Themes with all 121 official value tokens, Format 2 declarative theme options with per-theme offline persistence, expanded palette and 5-scenario notification sound coverage, localized plugin settings, and Check for updates across all installed item detail pages (#175).',
+    ],
+    itemsZh: [
+      '接入 agentInbox 协议并将「总览」重构为「待评审 / 全景 / 已处理」三视角工作台，统一仅统计阻塞项的角标语义（#160、#178）。',
+      '升级主题系统：对齐全部 121 项官方值令牌、支持 Format 2 声明式主题选项与离线持久化、补全调色板与五场景提示音路由、支持插件设置多语言，并为全部已安装详情页新增「检查更新」（#175）。',
+    ],
+  },
+  {
+    version: '0.1.20',
+    date: '2026-12',
+    itemsEn: [
+      'Fixed rendering of inline and display LaTeX formulas, escaped pipes in Markdown tables, and scrolling in tall diagrams (#152).',
+      'You can now choose a model offered by the host before sending the first message in a new Codex session (#150).',
+      'Aligned the composer with messages in split view and rounded the New Session button. Reasoning effort and device names now use the available width. Chinese labels for Routines are consistent across the app (#150).',
+    ],
+    itemsZh: [
+      '修复行内和独立成行的 LaTeX 公式显示问题，修正 Markdown 表格中的转义竖线，并支持滚动查看长图表（#152）。',
+      '新建 Codex 会话时，可在发送首条消息前选择主机提供的模型（#150）。',
+      '双栏模式下输入框与消息对齐，「新建会话」按钮改用圆角。思考强度和设备名称有足够空间时会完整显示，「定时任务」译名已统一（#150）。',
+    ],
+  },
+  {
     version: '0.1.19',
     date: '2026-12',
     itemsEn: [
@@ -1063,6 +1089,7 @@ export struct SettingsPage {
     SettingsCardRow({
       icon: 'phone',
       title: this.strings.youName,
+      expandValue: true,
       value: resolveEffectiveDeviceName(this.store.chosenDeviceName, this.defaultDeviceName()),
       palette: this.livePalette(),
       textSizeIndex: this.store.textSizeIndex,
@@ -3208,6 +3235,7 @@ struct SettingsCardRow {
   @Prop title: string = '';
   @Prop subtitle: string = '';
   @Prop value: string = '';
+  @Prop expandValue: boolean = false;
   @Prop tail: 'chevron' | 'external' | 'none' = 'chevron';
   @Prop palette: ThemePalette;
   @Prop textSizeIndex: number = 2;
@@ -3239,14 +3267,16 @@ struct SettingsCardRow {
         }
       }
       .alignItems(HorizontalAlign.Start)
-      .layoutWeight(1);
+      .layoutWeight(this.expandValue ? 0 : 1);
       if (this.value.length > 0) {
         Text(this.value)
           .fontSize(scaledFont(14, this.textSizeIndex))
           .fontColor(this.palette.ink2)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .constraintSize({ maxWidth: '40%' });
+          .textAlign(TextAlign.End)
+          .layoutWeight(this.expandValue ? 1 : 0)
+          .constraintSize({ maxWidth: this.expandValue ? '100%' : '40%' });
       }
       if (this.tail === 'chevron') {
         KettuIcon({ icon: 'chevron-right', iconSize: 16, tint: this.palette.faint });

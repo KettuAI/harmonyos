@@ -2,12 +2,15 @@
 
 export type InlineMathStatus = 'pending' | 'ready' | 'failed';
 
+export const MAX_INLINE_MATH_TRANSIENT_RETRIES = 3;
+
 export interface InlineMathRequest {
   key: string;
   tex: string;
   colorHex: string;
   fontSizeVp: number;
   dark: boolean;
+  attempts?: number;
 }
 
 export interface InlineMathCacheEntry<TImage> {
@@ -78,6 +81,7 @@ export class InlineMathCache<TImage> {
   private readonly maxKept: number;
   private readonly onDisposeImage?: (img: TImage) => void;
   private readonly entries: Map<string, InlineMathCacheEntry<TImage>> = new Map();
+  private readonly requestSpecs: Map<string, InlineMathRequest> = new Map();
   private readonly pendingQueue: InlineMathRequest[] = [];
   private readonly queuedKeys: Set<string> = new Set();
   private readonly refCounts: Map<string, number> = new Map();
@@ -113,10 +117,25 @@ export class InlineMathCache<TImage> {
     const key = buildInlineMathKey(cleanTex, colorHex, fontSizeVp, dark);
     const existing = this.entries.get(key);
     if (existing !== undefined) {
+      // Genuine KaTeX syntax errors (`isParseError: true`), in-flight pending items, and ready
+      // bitmaps hit the cache; transient snapshot timeouts (`isParseError: false`) are re-queued.
+      if (existing.status !== 'failed' || existing.isParseError) {
+        this.entries.delete(key);
+        this.entries.set(key, existing);
+        return false;
+      }
       this.entries.delete(key);
-      this.entries.set(key, existing);
-      return false;
     }
+    const normalizedSize = Math.max(8, Math.round(fontSizeVp * 2) / 2);
+    const spec: InlineMathRequest = {
+      key,
+      tex: cleanTex,
+      colorHex,
+      fontSizeVp: normalizedSize,
+      dark,
+      attempts: 0,
+    };
+    this.requestSpecs.set(key, spec);
     this.entries.set(key, {
       status: 'pending',
       widthVp: 0,
@@ -126,15 +145,105 @@ export class InlineMathCache<TImage> {
     });
     if (!this.queuedKeys.has(key)) {
       this.queuedKeys.add(key);
+      this.pendingQueue.push(spec);
+    }
+    return true;
+  }
+
+  isRetained(key: string): boolean {
+    return (this.refCounts.get(key) ?? 0) > 0;
+  }
+
+  /**
+   * Restores or cleans up a claimed in-flight request when the off-screen host tears down
+   * before `resolveReady` or `resolveFailed` settles it, preventing stranded `pending` entries.
+   */
+  requeueInFlight(req: InlineMathRequest): boolean {
+    const cur = this.entries.get(req.key);
+    if (cur === undefined || cur.status !== 'pending') {
+      return false;
+    }
+    if (this.isRetained(req.key)) {
+      if (!this.queuedKeys.has(req.key)) {
+        this.queuedKeys.add(req.key);
+        this.pendingQueue.unshift(req);
+      }
+      return true;
+    }
+    this.entries.delete(req.key);
+    this.requestSpecs.delete(req.key);
+    return false;
+  }
+
+  /**
+   * Re-enqueues a still-retained formula after a bounded transient failure backoff so already-mounted
+   * `MarkdownText` views heal automatically without requiring prop changes.
+   */
+  requeueForRetry(req: InlineMathRequest): boolean {
+    if (!this.isRetained(req.key)) {
+      return false;
+    }
+    const nextAttempt = (req.attempts ?? 0) + 1;
+    if (nextAttempt > MAX_INLINE_MATH_TRANSIENT_RETRIES) {
+      return false;
+    }
+    const cur = this.entries.get(req.key);
+    if (cur === undefined || cur.status !== 'failed' || cur.isParseError) {
+      return false;
+    }
+    this.entries.set(req.key, {
+      status: 'pending',
+      widthVp: 0,
+      heightVp: 0,
+      errorStart: -1,
+      isParseError: false,
+    });
+    if (!this.queuedKeys.has(req.key)) {
+      this.queuedKeys.add(req.key);
       this.pendingQueue.push({
-        key,
-        tex: cleanTex,
-        colorHex,
-        fontSizeVp: Math.max(8, Math.round(fontSizeVp * 2) / 2),
-        dark,
+        key: req.key,
+        tex: req.tex,
+        colorHex: req.colorHex,
+        fontSizeVp: req.fontSizeVp,
+        dark: req.dark,
+        attempts: nextAttempt,
       });
     }
     return true;
+  }
+
+  /** Re-enqueues all currently retained transient-failed formulas (e.g. when returning to foreground). */
+  retryRetainedTransientFailures(): boolean {
+    let queuedAny = false;
+    const retainedKeys = Array.from(this.refCounts.keys());
+    for (let i = 0; i < retainedKeys.length; i++) {
+      const key = retainedKeys[i];
+      if ((this.refCounts.get(key) ?? 0) <= 0) continue;
+      const cur = this.entries.get(key);
+      if (cur === undefined || cur.status !== 'failed' || cur.isParseError) continue;
+      const spec = this.requestSpecs.get(key);
+      if (spec === undefined) continue;
+      this.entries.set(key, {
+        status: 'pending',
+        widthVp: 0,
+        heightVp: 0,
+        errorStart: -1,
+        isParseError: false,
+      });
+      if (!this.queuedKeys.has(key)) {
+        this.queuedKeys.add(key);
+        this.pendingQueue.push({
+          key: spec.key,
+          tex: spec.tex,
+          colorHex: spec.colorHex,
+          fontSizeVp: spec.fontSizeVp,
+          dark: spec.dark,
+          attempts: 0,
+        });
+      }
+      queuedAny = true;
+    }
+    return queuedAny;
   }
 
   nextPending(): InlineMathRequest | undefined {
@@ -216,6 +325,7 @@ export class InlineMathCache<TImage> {
       const entry = this.entries.get(k);
       if (entry === undefined || entry.status === 'pending') continue;
       this.entries.delete(k);
+      this.requestSpecs.delete(k);
       if (entry.image !== undefined && this.onDisposeImage !== undefined) {
         this.onDisposeImage(entry.image);
       }
