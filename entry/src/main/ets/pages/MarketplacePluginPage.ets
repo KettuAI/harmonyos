@@ -7,6 +7,9 @@ import {
   listPluginPermissions,
   pickMemoryBackendText,
   pickPluginText,
+  pluginSettingDescription,
+  pluginSettingOptionTitle,
+  pluginSettingTitle,
 } from '@kettu/kit';
 import type {
   InstalledKettuPlugin,
@@ -214,10 +217,25 @@ export struct MarketplacePluginPage {
   private async runCheckUpdates(): Promise<void> {
     if (this.busyAction) return;
     this.busyAction = true;
+    const beforeVer = this.currentPlugin()?.contents.version ?? '';
     try {
       await this.store.checkHostPluginUpdates(this.hostId);
       this.onChanged();
-      this.store.showToast(hostAdminStrings(this.strings.language).done);
+      const after = this.currentPlugin();
+      const heldVer = after?.held?.version ?? '';
+      const afterVer = after?.contents.version ?? '';
+      if (heldVer.length > 0) {
+        this.store.showToast(
+          this.ms().installedUpdateFoundToast.replace('{version}', heldVer),
+          '',
+          undefined,
+          'sparkles',
+        );
+      } else if (afterVer.length > 0 && beforeVer.length > 0 && afterVer !== beforeVer) {
+        this.store.showToast(this.ms().installedUpdatedToast, '', undefined, 'check');
+      } else {
+        this.store.showToast(this.ms().installedUpToDateToast, '', undefined, 'check');
+      }
     } catch (err) {
       this.store.showToast(err instanceof Error ? err.message : String(err), '', undefined, 'alert');
     } finally {
@@ -284,12 +302,12 @@ export struct MarketplacePluginPage {
       if (setting.type === 'boolean') {
         Row({ space: 10 }) {
           Column({ space: 2 }) {
-            Text(pickPluginText(setting.titles, setting.title, this.strings.language))
+            Text(pluginSettingTitle(setting, this.strings.language))
               .fontSize(scaledFont(14.5, this.textSizeIndex))
               .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.ink);
-            if (setting.description !== undefined && setting.description.length > 0) {
-              Text(pickPluginText(setting.descriptions, setting.description, this.strings.language))
+            if (pluginSettingDescription(setting, this.strings.language) !== null) {
+              Text(pluginSettingDescription(setting, this.strings.language)!)
                 .fontSize(scaledFont(12, this.textSizeIndex))
                 .fontColor(this.palette.ink3);
             }
@@ -308,14 +326,19 @@ export struct MarketplacePluginPage {
         }
         .width('100%');
       } else if (setting.type === 'select' && setting.options !== undefined) {
-        Text(pickPluginText(setting.titles, setting.title, this.strings.language))
+        Text(pluginSettingTitle(setting, this.strings.language))
           .fontSize(scaledFont(14, this.textSizeIndex))
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.ink);
+        if (pluginSettingDescription(setting, this.strings.language) !== null) {
+          Text(pluginSettingDescription(setting, this.strings.language)!)
+            .fontSize(scaledFont(12, this.textSizeIndex))
+            .fontColor(this.palette.ink3);
+        }
         Scroll() {
           Row({ space: 8 }) {
             ForEach(setting.options, (opt: PluginSettingOption) => {
-              Button(pickPluginText(opt.titles, opt.title, this.strings.language))
+              Button(pluginSettingOptionTitle(opt, this.strings.language))
                 .type(ButtonType.Capsule)
                 .height(30)
                 .padding({ left: 12, right: 12 })
@@ -335,7 +358,7 @@ export struct MarketplacePluginPage {
         .width('100%');
       } else if (setting.type === 'secret') {
         Row({ space: 8 }) {
-          Text(pickPluginText(setting.titles, setting.title, this.strings.language))
+          Text(pluginSettingTitle(setting, this.strings.language))
             .fontSize(scaledFont(14, this.textSizeIndex))
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.ink)
@@ -347,6 +370,11 @@ export struct MarketplacePluginPage {
           }
         }
         .width('100%');
+        if (pluginSettingDescription(setting, this.strings.language) !== null) {
+          Text(pluginSettingDescription(setting, this.strings.language)!)
+            .fontSize(scaledFont(12, this.textSizeIndex))
+            .fontColor(this.palette.ink3);
+        }
         Row({ space: 8 }) {
           TextInput({
             text: this.secretDrafts[setting.key] ?? '',
@@ -381,10 +409,15 @@ export struct MarketplacePluginPage {
         }
         .width('100%');
       } else {
-        Text(pickPluginText(setting.titles, setting.title, this.strings.language))
+        Text(pluginSettingTitle(setting, this.strings.language))
           .fontSize(scaledFont(14, this.textSizeIndex))
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.ink);
+        if (pluginSettingDescription(setting, this.strings.language) !== null) {
+          Text(pluginSettingDescription(setting, this.strings.language)!)
+            .fontSize(scaledFont(12, this.textSizeIndex))
+            .fontColor(this.palette.ink3);
+        }
         Row({ space: 8 }) {
           TextInput({
             text: this.textDrafts[setting.key] ?? p.values[setting.key]?.textValue ?? setting.defaultText ?? '',

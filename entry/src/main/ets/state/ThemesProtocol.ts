@@ -2,7 +2,6 @@
 // aligned with Kettu v0.1.67 host-admin contracts.
 
 import type {
-  CatalogTheme,
   FailedPluginTheme,
   FailedThemeEntry,
   HostThemes,
@@ -12,7 +11,6 @@ import type {
   ThemeBackground,
   ThemeBackgroundFit,
   ThemeBackgrounds,
-  ThemeCatalogState,
   ThemeFileError,
   ThemeFontFace,
   ThemeFonts,
@@ -31,6 +29,7 @@ import type {
 import {
   formatThemeFileError,
   KETTU_THEME_BUILTIN_ID,
+  parseThemeOptionsWire,
 } from '../../../../../kettu_kit/src/main/ets/model/ThemePackage';
 
 export type ThemesRpcCaller = (method: string, params: Object | null) => Promise<Object | null>;
@@ -362,6 +361,14 @@ export function parseThemeManifest(raw: unknown, fallbackName: string = ''): The
   if (icons !== undefined) manifest.icons = icons;
   const sounds = parseSounds(o['sounds']);
   if (sounds !== undefined) manifest.sounds = sounds;
+  const customFontFamilies: string[] = [];
+  if (fonts?.faces !== undefined) {
+    for (let i = 0; i < fonts.faces.length; i++) {
+      customFontFamilies.push(fonts.faces[i].family);
+    }
+  }
+  const options = parseThemeOptionsWire(o['options'], customFontFamilies);
+  if (options !== undefined && options.length > 0) manifest.options = options;
 
   if (o['light'] !== undefined) {
     const lv = parseVariant(o['light']);
@@ -403,6 +410,7 @@ export function parseThemeDefinition(raw: unknown, fallbackId: string = ''): Ket
     window: manifest?.window,
     icons: manifest?.icons,
     sounds: manifest?.sounds,
+    options: manifest?.options,
     light: manifest?.light !== undefined ? manifest.light.colors : extractVariantMap(o, 'light'),
     dark: manifest?.dark !== undefined ? manifest.dark.colors : extractVariantMap(o, 'dark'),
     lightVariant: manifest?.light,
@@ -514,45 +522,6 @@ export function parseThemesChangedEvent(eventType: string, raw: unknown): HostTh
   if (rec === undefined) return null;
   const inner = rec['themes'] !== undefined ? rec['themes'] : rec;
   return parseHostThemes(inner);
-}
-
-export function parseCatalogTheme(raw: unknown): CatalogTheme | undefined {
-  const o = obj(raw);
-  if (o === undefined) return undefined;
-  const id = str(o['id']);
-  if (id.length === 0) return undefined;
-  const inner = obj(o['theme']) ?? obj(o['preview']) ?? o;
-  return {
-    id,
-    name: str(o['name']) || id,
-    author: optStr(o['author']),
-    description: optStr(o['description']),
-    version: optStr(o['version']),
-    downloads: optNum(o['downloads']),
-    tags: strArray(o['tags']),
-    light: extractVariantMap(inner, 'light'),
-    dark: extractVariantMap(inner, 'dark'),
-    installed: optBool(o['installed']),
-    updateAvailable: optBool(o['updateAvailable']),
-  };
-}
-
-export function parseThemeCatalogState(raw: unknown): ThemeCatalogState {
-  const o = obj(raw) ?? {};
-  const arr = Array.isArray(raw) ? raw : (o['themes'] ?? o['catalog'] ?? o['items']);
-  const themes: CatalogTheme[] = [];
-  if (Array.isArray(arr)) {
-    for (let i = 0; i < arr.length; i++) {
-      const c = parseCatalogTheme(arr[i]);
-      if (c !== undefined) themes.push(c);
-    }
-  }
-  return {
-    themes,
-    updatedAt: optNum(o['updatedAt']),
-    offline: optBool(o['offline']),
-    error: optStr(o['error']),
-  };
 }
 
 function formatMarketplaceThemeErrorCode(code: string): string {
@@ -698,21 +667,4 @@ export async function fetchThemeAsset(
 ): Promise<ThemeAssetPayload | null> {
   const params: WireObject = { id, asset };
   return parseThemeAssetPayload(await rpc('themes.asset', params as Object));
-}
-
-// Legacy catalog wrappers retained for compatibility with older hosts/tests.
-export async function fetchThemeCatalog(
-  rpc: ThemesRpcCaller,
-  refresh: boolean = false,
-): Promise<ThemeCatalogState> {
-  const params: WireObject = { refresh };
-  return parseThemeCatalogState(await rpc('themes.catalog', params as Object));
-}
-
-export async function installCatalogTheme(
-  rpc: ThemesRpcCaller,
-  id: string,
-): Promise<ThemeInstallResponse> {
-  const params: WireObject = { id };
-  return parseThemeInstallResponse(await rpc('themes.installCatalog', params as Object));
 }

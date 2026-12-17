@@ -414,14 +414,12 @@ export interface OverviewBadgeState {
   label: string;
 }
 
-export function resolveOverviewBadge(waitingCount: number, readyCount: number): OverviewBadgeState {
+export function resolveOverviewBadge(waitingCount: number, _readyCount: number = 0): OverviewBadgeState {
+  // Orange Overview badge strictly counts blocking items only; non-blocking agentInbox notices
+  // and ready sessions never increment or display a badge.
   const waiting = Math.max(0, Math.floor(waitingCount));
   if (waiting > 0) {
     return { kind: 'waiting', count: waiting, label: waiting > 99 ? '99+' : String(waiting) };
-  }
-  const ready = Math.max(0, Math.floor(readyCount));
-  if (ready > 0) {
-    return { kind: 'ready', count: ready, label: ready > 99 ? '99+' : String(ready) };
   }
   return { kind: 'none', count: 0, label: '' };
 }

@@ -110,6 +110,18 @@ interface ReleaseNoteEntry {
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
   {
+    version: '0.1.21',
+    date: '2026-12',
+    itemsEn: [
+      'Integrated the agentInbox protocol and rebuilt Overview into a three-view workbench (Needs review, Panorama, and Resolved) with blocking-only badge semantics (#160, #178).',
+      'Upgraded Themes with all 121 official value tokens, Format 2 declarative theme options with per-theme offline persistence, expanded palette and 5-scenario notification sound coverage, localized plugin settings, and Check for updates across all installed item detail pages (#175).',
+    ],
+    itemsZh: [
+      '接入 agentInbox 协议并将「总览」重构为「待评审 / 全景 / 已处理」三视角工作台，统一仅统计阻塞项的角标语义（#160、#178）。',
+      '升级主题系统：对齐全部 121 项官方值令牌、支持 Format 2 声明式主题选项与离线持久化、补全调色板与五场景提示音路由、支持插件设置多语言，并为全部已安装详情页新增「检查更新」（#175）。',
+    ],
+  },
+  {
     version: '0.1.20',
     date: '2026-12',
     itemsEn: [

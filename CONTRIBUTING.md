@@ -1,12 +1,24 @@
 # Contributing to Kettu for HarmonyOS
 
+[简体中文](./CONTRIBUTING.zh-CN.md)
+
 Thank you for helping bring Kettu to **HarmonyOS NEXT**! This repository is **community-driven**, backed by Kettu's verified end-to-end encrypted protocol (`@kettu/kit`) and open-source reference clients ([`KettuAI/ios`](https://github.com/KettuAI/ios) and [`KettuAI/android`](https://github.com/KettuAI/android)).
 
 ## How to Get Started
 
-1. Browse open issues tagged [`good first issue`](https://github.com/KettuAI/harmonyos/labels/good%20first%20issue) or [`help wanted`](https://github.com/KettuAI/harmonyos/labels/help%20wanted).
+1. Browse open issues tagged [`good first issue`](https://github.com/KettuAI/harmonyos/labels/good%20first%20issue) or [`help wanted`](https://github.com/KettuAI/harmonyos/labels/help%20wanted) (or open an issue first before starting a large feature or architecture change).
 2. Leave a short comment on the issue to claim it so work does not duplicate.
-3. Fork the repository, create a feature branch, and open a Pull Request against `main`.
+3. Fork the repository, branch from **`dev`** (never `main`), and open a Pull Request targeting **`dev`** with an English Conventional Commits 1.0.0 title.
+4. **Sign the CLA**: first-time contributors must sign the [KettuAI Contributor License Agreement (CLA)](https://github.com/KettuAI/.github/blob/main/CLA.md) by replying to the CLA comment on their pull request.
+5. **Maintainer review**: every pull request requires review and approval from `@Amigoer` plus green checks before squash merge into `dev`.
+6. Follow the [KettuAI Code of Conduct](https://github.com/KettuAI/.github/blob/main/CODE_OF_CONDUCT.md) and report security vulnerabilities privately via [SECURITY.md](./SECURITY.md).
+
+### Review requirements (mandatory for community PRs)
+
+All community and third-party pull requests must be reviewed and approved by `@Amigoer` before merging into `dev` or `main`. To make end-to-end review fast and actionable, every pull request must include:
+
+1. **UI changes — Before & After comparison required**: attach clear **Before and After screenshots** (or a short screen recording), covering both light and dark themes where applicable. Pull requests that change UI without Before/After visual comparison cannot be reviewed.
+2. **Logic or behavior changes — explain how it works**: clearly describe the root cause or goal, **how the change is implemented**, key edge cases, and **how you verified the end-to-end result**.
 
 ## Reference Implementations
 
@@ -41,7 +53,9 @@ Please attach screenshots or a short screen recording from the HarmonyOS emulato
 
 - **ArkTS strictness**: Avoid `any`, untyped object literals, and Node/DOM globals inside `kettu_kit/src/main/ets/` so the core library runs identically in both HarmonyOS ArkTS and Node CI.
 - **Language**: Write code comments, commit messages ([Conventional Commits 1.0.0](https://www.conventionalcommits.org/)), and PR descriptions in English (or bilingual EN / 简体中文). Localized user-facing strings belong in `entry/src/main/ets/theme/Strings.ets` and `resources/`.
-- **License hygiene**: This project is licensed under **AGPL-3.0** with [LICENSE-EXCEPTION](./LICENSE-EXCEPTION). Check third-party library licenses before introducing dependencies, and never commit signing certificates (`.p12`, `.p7b`, `.cer`) or credentials.
+- **License & dependency hygiene**: This project is licensed under **AGPL-3.0** with [LICENSE-EXCEPTION](./LICENSE-EXCEPTION), and contributions are covered by the [KettuAI CLA](https://github.com/KettuAI/.github/blob/main/CLA.md). Ask in an issue before adding third-party dependencies, use only permissive commercial-compatible licenses (MIT, Apache-2.0, BSD, ISC), and never commit signing certificates (`.p12`, `.p7b`, `.cer`) or credentials.
+- **AI-assisted contributions**: Coding assistants are welcome, but you must read, understand, and test every line of your diff yourself; unverified bulk-generated pull requests will be closed.
+- **Trademarks**: The Kettu name, logo, and official brand assets belong to KettuAI and are not covered by the source license.
 
 ## Becoming a Community Maintainer
 

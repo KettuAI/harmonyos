@@ -63,7 +63,8 @@ export struct TabTopBar {
   }
 
   private overviewBadge(): OverviewBadgeState {
-    return resolveOverviewBadge(this.overviewCount, this.overviewReadyCount);
+    // Orange Overview badge strictly reflects blocking waiting items only.
+    return resolveOverviewBadge(this.overviewCount, 0);
   }
 
   @Builder

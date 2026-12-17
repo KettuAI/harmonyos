@@ -6,6 +6,10 @@ import type {
   MarketplaceVisibility,
 } from '../../../../../kettu_kit/src/main/ets/model/MarketplaceModels';
 import type { KeptMarketSkill } from '../../../../../kettu_kit/src/main/ets/model/MarketplaceRedesign';
+import type {
+  PluginSetting,
+  PluginSettingOption,
+} from '../../../../../kettu_kit/src/main/ets/model/BotModelsV2';
 
 type WireObject = Record<string, unknown>;
 
@@ -308,4 +312,106 @@ export function buildRawLegacyMcpFullPatchParams(entries: Object[]): Object {
       },
     },
   };
+}
+
+export interface ParsedLocalizedPluginField {
+  text: string;
+  map?: Record<string, string>;
+}
+
+function asWireObj(raw: unknown): WireObject | undefined {
+  return typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as WireObject) : undefined;
+}
+
+function mergeStringMap(target: Record<string, string>, raw: unknown): void {
+  const o = asWireObj(raw);
+  if (o === undefined) return;
+  const keys = Object.keys(o);
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    const v = o[k];
+    if (typeof v === 'string' && v.trim().length > 0) {
+      target[k] = v.trim();
+    }
+  }
+}
+
+/**
+ * Parses a plugin setting field that may be either a plain string or a localized object
+ * (`{ en, 'zh-CN', ... }`), optionally merged with a legacy sidecar map (`titles` / `descriptions`).
+ */
+export function parsePluginSettingLocalizedField(
+  rawField: unknown,
+  legacyMapRaw: unknown,
+  fallback: string = '',
+): ParsedLocalizedPluginField {
+  const map: Record<string, string> = {};
+  let directText = '';
+  if (typeof rawField === 'string') {
+    directText = rawField.trim();
+  } else {
+    mergeStringMap(map, rawField);
+  }
+  mergeStringMap(map, legacyMapRaw);
+
+  const mapKeys = Object.keys(map);
+  if (directText.length === 0 && mapKeys.length > 0) {
+    directText = map['en'] ?? map['zh-CN'] ?? map[mapKeys[0]] ?? '';
+  }
+  const text = directText.length > 0 ? directText : fallback;
+  return mapKeys.length > 0 ? { text, map } : { text };
+}
+
+/** Parses one plugin setting declaration, supporting localized objects on title, description, and options[].title. */
+export function parsePluginSettingEntry(raw: unknown): PluginSetting | undefined {
+  const item = asWireObj(raw);
+  if (item === undefined) return undefined;
+  const key = typeof item.key === 'string' ? item.key.trim() : '';
+  if (key.length === 0) return undefined;
+
+  const titleField = parsePluginSettingLocalizedField(item.title, item.titles, key);
+  const descField = parsePluginSettingLocalizedField(item.description, item.descriptions, '');
+
+  const options: PluginSettingOption[] = [];
+  if (Array.isArray(item.options)) {
+    for (let j = 0; j < item.options.length; j++) {
+      const opt = asWireObj(item.options[j]);
+      if (opt === undefined) continue;
+      const val = typeof opt.value === 'string' ? opt.value : '';
+      const optTitle = parsePluginSettingLocalizedField(opt.title, opt.titles, val);
+      options.push({
+        value: val,
+        title: optTitle.text,
+        titles: optTitle.map,
+      });
+    }
+  }
+
+  const setting: PluginSetting = {
+    key,
+    type: typeof item.type === 'string' && item.type.trim().length > 0 ? item.type.trim() : 'string',
+    title: titleField.text,
+    titles: titleField.map,
+    description: descField.text.length > 0 ? descField.text : undefined,
+    descriptions: descField.map,
+    options: options.length > 0 ? options : undefined,
+    required: typeof item.required === 'boolean' ? item.required : undefined,
+  };
+  if (typeof item.default === 'string') {
+    setting.defaultText = item.default;
+  } else if (typeof item.default === 'boolean') {
+    setting.defaultBool = item.default;
+  }
+  return setting;
+}
+
+/** Parses a plugin's `settings` array with full multi-language object compatibility. */
+export function parsePluginSettingsList(raw: unknown): PluginSetting[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PluginSetting[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const parsed = parsePluginSettingEntry(raw[i]);
+    if (parsed !== undefined) out.push(parsed);
+  }
+  return out;
 }

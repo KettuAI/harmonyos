@@ -243,6 +243,7 @@ export struct HomeSessionsTab {
   @Prop bottomSpace: number = 96;
   @Prop scopeHostId: string = '';
   @Prop hideGreeting: boolean = false;
+  @Prop transparentBackground: boolean = false;
   @Prop sidebarSectionIndex: number = -1;
   onSelectSidebarSection: (index: number) => void = () => {};
   onSelectSession: (sessionId: string) => void = () => {};
@@ -2343,6 +2344,6 @@ export struct HomeSessionsTab {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(this.palette.app);
+    .backgroundColor(this.transparentBackground ? Color.Transparent : this.palette.app);
   }
 }

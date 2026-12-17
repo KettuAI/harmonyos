@@ -23,6 +23,7 @@ import type { AppLanguage, KettuStrings } from '../theme/Strings';
 import { systemTabletStrings, SystemTabletStrings } from '../theme/SystemTabletStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
+import { ThemeBackgroundLayer } from './ThemeBackgroundLayer';
 
 export type AdaptiveWorkbenchContextKind = 'none' | 'session' | 'bot' | 'overview';
 export type AdaptiveWorkbenchPanelId =
@@ -1075,12 +1076,23 @@ export struct AdaptiveShellLayout {
           }
 
           if (this.showsDockedSidebar()) {
-            Column() {
-              this.sidebarContent();
+            Stack({ alignContent: Alignment.TopStart }) {
+              ThemeBackgroundLayer({
+                region: 'sidebar',
+                fallbackRegion: 'window',
+                isDark: this.isDark,
+                reduceMotion: this.reduceMotion,
+              });
+              Column() {
+                this.sidebarContent();
+              }
+              .width('100%')
+              .height('100%');
             }
             .width(this.sidebarWidth())
             .height('100%')
             .backgroundColor(this.palette.app)
+            .clip(true)
             .border({ width: { right: 0.5 }, color: this.palette.line });
           }
 
@@ -1150,8 +1162,18 @@ export struct AdaptiveShellLayout {
               .backgroundColor(this.palette.scrim)
               .onClick((): void => this.onDismissDrawerSidebar());
 
-            Column() {
-              this.sidebarContent();
+            Stack({ alignContent: Alignment.TopStart }) {
+              ThemeBackgroundLayer({
+                region: 'sidebar',
+                fallbackRegion: 'window',
+                isDark: this.isDark,
+                reduceMotion: this.reduceMotion,
+              });
+              Column() {
+                this.sidebarContent();
+              }
+              .width('100%')
+              .height('100%');
             }
             .width(this.sidebarWidth())
             .height('100%')

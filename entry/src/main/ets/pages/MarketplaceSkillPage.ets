@@ -45,6 +45,8 @@ export struct MarketplaceSkillPage {
   @State private terminalRows: ParsedSkillTerminalRow[] = [];
   @State private mdExpanded: boolean = false;
   @State private saving: boolean = false;
+  @State private checkingUpdates: boolean = false;
+  @State private availableUpdateVersion: string = '';
   @State private confirmUninstall: boolean = false;
 
   aboutToAppear(): void {
@@ -147,6 +149,48 @@ export struct MarketplaceSkillPage {
     }
   }
 
+  private async handleCheckUpdates(): Promise<void> {
+    if (this.checkingUpdates || this.skill === null) return;
+    this.checkingUpdates = true;
+    try {
+      const updates = await this.store.checkMarketSkillUpdates(this.hostId);
+      const hit = updates[this.skill.id];
+      if (hit !== undefined && hit.hasUpdate) {
+        const latest = hit.latest ?? '';
+        this.availableUpdateVersion = latest;
+        this.store.showToast(
+          latest.length > 0
+            ? this.ms().installedUpdateFoundToast.replace('{version}', latest)
+            : this.ms().installedStatusUpdateAvailable,
+          '',
+          undefined,
+          'sparkles',
+        );
+        return;
+      }
+      if (this.skill.source === 'kettu' && this.skill.origin.length > 0) {
+        const detail = await this.store.fetchCommunityListing(this.hostId, this.skill.origin);
+        const latest = detail?.version ?? '';
+        if (latest.length > 0 && latest !== this.skill.version) {
+          this.availableUpdateVersion = latest;
+          this.store.showToast(
+            this.ms().installedUpdateFoundToast.replace('{version}', latest),
+            '',
+            undefined,
+            'sparkles',
+          );
+          return;
+        }
+      }
+      this.availableUpdateVersion = '';
+      this.store.showToast(this.ms().installedUpToDateToast, '', undefined, 'check');
+    } catch {
+      this.store.showToast(this.ms().installedUpdateCheckFailedToast, '', undefined, 'alert');
+    } finally {
+      this.checkingUpdates = false;
+    }
+  }
+
   private async handleReload(): Promise<void> {
     if (this.saving || this.skill === null) return;
     this.saving = true;
@@ -183,6 +227,10 @@ export struct MarketplaceSkillPage {
   @Builder
   private OverflowMenu() {
     Menu() {
+      MenuItem({ content: this.checkingUpdates ? this.ms().installedCheckingUpdates : this.ms().installedCheckUpdates })
+        .onClick((): void => {
+          void this.handleCheckUpdates();
+        });
       MenuItem({ content: this.ms().skillReload })
         .onClick((): void => {
           void this.handleReload();

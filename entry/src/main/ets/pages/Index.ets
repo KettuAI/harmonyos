@@ -66,7 +66,7 @@ import {
   DEMO_SWARM_DONE_SESSION_ID,
 } from '../state/DemoHostResponder';
 import { AppStore, resolveLanguage } from '../state/AppStore';
-import type { HostEventUnsubscribe } from '../state/AppStore';
+import type { AppTurnCompletedEvent, HostEventUnsubscribe } from '../state/AppStore';
 import { deviceCache } from '../state/DeviceCacheStore';
 import type { HostWireEvent } from '../state/LiveSessions';
 import { notificationController } from '../state/NotificationController';
@@ -1312,6 +1312,7 @@ struct Index {
     };
     this.themeEventUnsub = this.store.onHostEvent((hostId: string, ev: HostWireEvent): void => {
       themeStore.handleHostWireEvent(this.store, hostId, ev.type, ev.raw);
+      notificationController.handleHostSoundEvent(ev.type, ev.raw);
     });
     this.store.onNotificationStateChanged = (
       items: NeedItem[],
@@ -1323,6 +1324,31 @@ struct Index {
       const lang = resolveLanguage(this.store.languagePreference, this.systemLanguage);
       void notificationController.syncWaitingItems(items, pendingPairingCount, foreground, lang, activeSessionId);
       void notificationController.syncPairingRequestNotification(pairingSummary, foreground, lang);
+    };
+    this.store.onTurnCompleted = (
+      ev: AppTurnCompletedEvent,
+      foreground: boolean,
+      activeSessionId: string | null,
+    ): void => {
+      if (foreground && activeSessionId !== null && ev.sessionId === activeSessionId) {
+        return;
+      }
+      const lang = resolveLanguage(this.store.languagePreference, this.systemLanguage);
+      void notificationController.publishTurnEvent({
+        hostId: ev.hostId,
+        hostName: ev.hostName,
+        sessionId: ev.sessionId,
+        sessionTitle: ev.sessionTitle,
+        agentName: ev.agentName,
+        summaryText: ev.summaryText,
+        isError: ev.isError,
+        isRoutine: ev.isRoutine,
+        isSubtask: ev.isSubtask,
+        isBot: ev.isBot,
+        sessionOrigin: ev.sessionOrigin,
+        parentId: ev.parentId,
+        routineId: ev.routineId,
+      }, lang);
     };
     this.store.loadAppearance();
     this.syncStatusBar();
@@ -1351,6 +1377,7 @@ struct Index {
     }
     this.store.onHostConnected = null;
     this.store.onNotificationStateChanged = null;
+    this.store.onTurnCompleted = null;
     this.store.closeConnections();
   }
 
@@ -2245,6 +2272,7 @@ struct Index {
         palette: this.palette(),
         strings: this.strings(),
         isDark: this.isDark(),
+        isWide: this.isSplitLayout(),
         onBack: (): void => {
           this.overviewDetailRowId = '';
           this.overviewDetailHostId = '';
@@ -2252,31 +2280,45 @@ struct Index {
         },
         onOpenSession: (sessionId: string): void => this.openSessionInStack(sessionId),
         onOpenTask: (hId: string, tId: string): void => this.openTask(hId, tId),
+        onOpenBot: (hId: string, bId: string): void => this.openBot(hId, bId),
+        onOpenArtifact: (art: ArtifactSummary): void => this.openArtifactViewer(art),
+        onOpenDocument: (hId: string, artId: string, title: string, ver?: number): void =>
+          this.openTaskDocument(hId, '', artId, ver ?? 1, title, ''),
         onOpenDetail: (rowId: string, hId: string): void => {
-          if (this.isSplitLayout()) {
-            this.overviewDetailRowId = rowId;
-            this.overviewDetailHostId = hId;
-            this.workbenchOpen = true;
-          } else {
-            this.openOverviewDetail(rowId, hId);
-          }
+          this.openOverviewDetail(rowId, hId);
         },
+        onOpenUsage: (): void => {
+          this.popRoute();
+          this.switchToTab(3);
+        },
+        onOpenComputers: (): void => this.openHosts(),
+        onOpenHostAgents: (hId: string): void => this.openHostManage(hId, 'agents'),
+        onOpenRoutines: (): void => {
+          this.popRoute();
+          this.switchToTab(2);
+        },
+        onOpenUpdates: (): void => this.openSettings('about'),
+        onNewSession: (): void => this.openNewSession(),
+        onOpenLink: (url: string): void => { askLinkConfirmation(url); },
       });
     } else if (route.kind === 'overview_detail') {
       OverviewDetailPage({
         store: this.store,
         rowId: route.overviewRowId ?? '',
         hostId: route.hostId ?? '',
+        hostScope: this.store.selectedHostId,
         topInset: 0,
         bottomInset: this.bottomInset,
+        embedded: false,
         palette: this.palette(),
         lang: this.strings().language,
         isDark: this.isDark(),
         onBack: (): void => { this.popRoute(); },
         onOpenSession: (sessionId: string): void => this.openSessionInStack(sessionId),
         onOpenTask: (hId: string, tId: string): void => this.openTask(hId, tId),
-        onOpenDocument: (hId: string, artId: string, title: string): void =>
-          this.openTaskDocument(hId, '', artId, 1, title, ''),
+        onOpenBot: (hId: string, bId: string): void => this.openBot(hId, bId),
+        onOpenDocument: (hId: string, artId: string, title: string, ver?: number): void =>
+          this.openTaskDocument(hId, '', artId, ver ?? 1, title, ''),
         onOpenLink: (url: string): void => { askLinkConfirmation(url); },
       });
     } else if (route.kind === 'bots_list') {
@@ -2940,6 +2982,7 @@ struct Index {
             bottomSpace: Math.max(24, this.bottomInset + 20) + this.store.requestBarHeight,
             scopeHostId: this.store.selectedHostId ?? '',
             hideGreeting: true,
+            transparentBackground: true,
             sidebarSectionIndex: this.currentTab,
             onSelectSidebarSection: (idx: number): void => this.selectSectionFromSidebar(idx),
             onSelectSession: (sessionId: string): void => {
@@ -3081,7 +3124,7 @@ struct Index {
       }
       .width('100%')
       .height('100%')
-      .backgroundColor(this.palette().app);
+      .backgroundColor(Color.Transparent);
     }
   }
 
@@ -3457,8 +3500,10 @@ struct Index {
         store: this.store,
         rowId: this.overviewDetailRowId,
         hostId: this.overviewDetailHostId,
+        hostScope: this.store.selectedHostId,
         topInset: 0,
         bottomInset: this.bottomInset,
+        embedded: true,
         palette: this.palette(),
         lang: this.strings().language,
         isDark: this.isDark(),
@@ -3468,8 +3513,9 @@ struct Index {
         },
         onOpenSession: (sessionId: string): void => this.openSessionInStack(sessionId),
         onOpenTask: (hId: string, tId: string): void => this.openTask(hId, tId),
-        onOpenDocument: (hId: string, artId: string, title: string): void =>
-          this.openTaskDocument(hId, '', artId, 1, title, ''),
+        onOpenBot: (hId: string, bId: string): void => this.openBot(hId, bId),
+        onOpenDocument: (hId: string, artId: string, title: string, ver?: number): void =>
+          this.openTaskDocument(hId, '', artId, ver ?? 1, title, ''),
         onOpenLink: (url: string): void => { askLinkConfirmation(url); },
       });
     }

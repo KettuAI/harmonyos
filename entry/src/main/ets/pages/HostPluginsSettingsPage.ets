@@ -9,6 +9,9 @@ import {
   listPluginPermissions,
   pickMemoryBackendText,
   pickPluginText,
+  pluginSettingDescription,
+  pluginSettingOptionTitle,
+  pluginSettingTitle,
 } from '@kettu/kit';
 import type {
   InstalledKettuPlugin,
@@ -115,10 +118,10 @@ export struct HostPluginsSettingsPage {
       if (setting.type === 'boolean') {
         Row() {
           Column({ space: 2 }) {
-            Text(pickPluginText(setting.titles, setting.title, this.strings.language))
+            Text(pluginSettingTitle(setting, this.strings.language))
               .fontSize(scaledFont(14, this.store.textSizeIndex)).fontColor(this.palette.ink);
-            if (setting.description !== undefined) {
-              Text(pickPluginText(setting.descriptions, setting.description, this.strings.language))
+            if (pluginSettingDescription(setting, this.strings.language) !== null) {
+              Text(pluginSettingDescription(setting, this.strings.language)!)
                 .fontSize(scaledFont(11.5, this.store.textSizeIndex)).fontColor(this.palette.ink3);
             }
           }.alignItems(HorizontalAlign.Start).layoutWeight(1);
@@ -133,12 +136,16 @@ export struct HostPluginsSettingsPage {
         }.width('100%');
       } else if (setting.type === 'select' && setting.options !== undefined) {
         Column({ space: 6 }) {
-          Text(pickPluginText(setting.titles, setting.title, this.strings.language))
+          Text(pluginSettingTitle(setting, this.strings.language))
             .fontSize(scaledFont(13.5, this.store.textSizeIndex)).fontColor(this.palette.ink);
+          if (pluginSettingDescription(setting, this.strings.language) !== null) {
+            Text(pluginSettingDescription(setting, this.strings.language)!)
+              .fontSize(scaledFont(11.5, this.store.textSizeIndex)).fontColor(this.palette.ink3);
+          }
           Scroll() {
             Row({ space: 6 }) {
               ForEach(setting.options, (opt: PluginSettingOption) => {
-                Button(pickPluginText(opt.titles, opt.title, this.strings.language))
+                Button(pluginSettingOptionTitle(opt, this.strings.language))
                   .height(28).padding({ left: 10, right: 10 }).borderRadius(14)
                   .fontSize(scaledFont(12, this.store.textSizeIndex))
                   .fontColor((plugin.values[setting.key]?.textValue ?? setting.defaultText) === opt.value
@@ -155,13 +162,17 @@ export struct HostPluginsSettingsPage {
       } else if (setting.type === 'secret') {
         Column({ space: 6 }) {
           Row() {
-            Text(pickPluginText(setting.titles, setting.title, this.strings.language))
+            Text(pluginSettingTitle(setting, this.strings.language))
               .fontSize(scaledFont(13.5, this.store.textSizeIndex)).fontColor(this.palette.ink).layoutWeight(1);
             if (plugin.secretsSet.includes(setting.key)) {
               Text(hostAdminStrings(this.strings.language).pluginsSecretSet)
                 .fontSize(scaledFont(11, this.store.textSizeIndex)).fontColor(this.palette.success);
             }
           }.width('100%');
+          if (pluginSettingDescription(setting, this.strings.language) !== null) {
+            Text(pluginSettingDescription(setting, this.strings.language)!)
+              .fontSize(scaledFont(11.5, this.store.textSizeIndex)).fontColor(this.palette.ink3);
+          }
           Row({ space: 8 }) {
             TextInput({
               text: this.secretDrafts[this.draftKey(plugin.id, setting.key)] ?? '',
@@ -189,8 +200,12 @@ export struct HostPluginsSettingsPage {
         }.alignItems(HorizontalAlign.Start).width('100%');
       } else {
         Column({ space: 6 }) {
-          Text(pickPluginText(setting.titles, setting.title, this.strings.language))
+          Text(pluginSettingTitle(setting, this.strings.language))
             .fontSize(scaledFont(13.5, this.store.textSizeIndex)).fontColor(this.palette.ink);
+          if (pluginSettingDescription(setting, this.strings.language) !== null) {
+            Text(pluginSettingDescription(setting, this.strings.language)!)
+              .fontSize(scaledFont(11.5, this.store.textSizeIndex)).fontColor(this.palette.ink3);
+          }
           Row({ space: 8 }) {
             TextInput({
               text: this.textDrafts[this.draftKey(plugin.id, setting.key)] ??
