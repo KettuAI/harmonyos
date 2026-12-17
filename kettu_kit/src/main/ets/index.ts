@@ -40,6 +40,7 @@ export * from './model/TaskFlowLayout';
 export * from './model/WorktreeBranch';
 export * from './model/OverviewModels';
 export * from './model/OverviewInboxModel';
+export * from './model/AgentInboxModels';
 export * from './model/HomeTree';
 export * from './model/InboxSort';
 export * from './model/CodeHighlighter';

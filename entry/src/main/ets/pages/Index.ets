@@ -2272,6 +2272,7 @@ struct Index {
         palette: this.palette(),
         strings: this.strings(),
         isDark: this.isDark(),
+        isWide: this.isSplitLayout(),
         onBack: (): void => {
           this.overviewDetailRowId = '';
           this.overviewDetailHostId = '';
@@ -2279,31 +2280,45 @@ struct Index {
         },
         onOpenSession: (sessionId: string): void => this.openSessionInStack(sessionId),
         onOpenTask: (hId: string, tId: string): void => this.openTask(hId, tId),
+        onOpenBot: (hId: string, bId: string): void => this.openBot(hId, bId),
+        onOpenArtifact: (art: ArtifactSummary): void => this.openArtifactViewer(art),
+        onOpenDocument: (hId: string, artId: string, title: string, ver?: number): void =>
+          this.openTaskDocument(hId, '', artId, ver ?? 1, title, ''),
         onOpenDetail: (rowId: string, hId: string): void => {
-          if (this.isSplitLayout()) {
-            this.overviewDetailRowId = rowId;
-            this.overviewDetailHostId = hId;
-            this.workbenchOpen = true;
-          } else {
-            this.openOverviewDetail(rowId, hId);
-          }
+          this.openOverviewDetail(rowId, hId);
         },
+        onOpenUsage: (): void => {
+          this.popRoute();
+          this.switchToTab(3);
+        },
+        onOpenComputers: (): void => this.openHosts(),
+        onOpenHostAgents: (hId: string): void => this.openHostManage(hId, 'agents'),
+        onOpenRoutines: (): void => {
+          this.popRoute();
+          this.switchToTab(2);
+        },
+        onOpenUpdates: (): void => this.openSettings('about'),
+        onNewSession: (): void => this.openNewSession(),
+        onOpenLink: (url: string): void => { askLinkConfirmation(url); },
       });
     } else if (route.kind === 'overview_detail') {
       OverviewDetailPage({
         store: this.store,
         rowId: route.overviewRowId ?? '',
         hostId: route.hostId ?? '',
+        hostScope: this.store.selectedHostId,
         topInset: 0,
         bottomInset: this.bottomInset,
+        embedded: false,
         palette: this.palette(),
         lang: this.strings().language,
         isDark: this.isDark(),
         onBack: (): void => { this.popRoute(); },
         onOpenSession: (sessionId: string): void => this.openSessionInStack(sessionId),
         onOpenTask: (hId: string, tId: string): void => this.openTask(hId, tId),
-        onOpenDocument: (hId: string, artId: string, title: string): void =>
-          this.openTaskDocument(hId, '', artId, 1, title, ''),
+        onOpenBot: (hId: string, bId: string): void => this.openBot(hId, bId),
+        onOpenDocument: (hId: string, artId: string, title: string, ver?: number): void =>
+          this.openTaskDocument(hId, '', artId, ver ?? 1, title, ''),
         onOpenLink: (url: string): void => { askLinkConfirmation(url); },
       });
     } else if (route.kind === 'bots_list') {
@@ -3479,8 +3494,10 @@ struct Index {
         store: this.store,
         rowId: this.overviewDetailRowId,
         hostId: this.overviewDetailHostId,
+        hostScope: this.store.selectedHostId,
         topInset: 0,
         bottomInset: this.bottomInset,
+        embedded: true,
         palette: this.palette(),
         lang: this.strings().language,
         isDark: this.isDark(),
@@ -3490,8 +3507,9 @@ struct Index {
         },
         onOpenSession: (sessionId: string): void => this.openSessionInStack(sessionId),
         onOpenTask: (hId: string, tId: string): void => this.openTask(hId, tId),
-        onOpenDocument: (hId: string, artId: string, title: string): void =>
-          this.openTaskDocument(hId, '', artId, 1, title, ''),
+        onOpenBot: (hId: string, bId: string): void => this.openBot(hId, bId),
+        onOpenDocument: (hId: string, artId: string, title: string, ver?: number): void =>
+          this.openTaskDocument(hId, '', artId, ver ?? 1, title, ''),
         onOpenLink: (url: string): void => { askLinkConfirmation(url); },
       });
     }
