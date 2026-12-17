@@ -887,6 +887,8 @@ export class AppStore {
   /** Tracks `bot_work` sessions whose host rejected direct in-place approvals with `restricted`. */
   botWorkRestrictedSessions: Record<string, boolean> = {};
   agentOptionsByHost: Record<string, AgentStartOptions[]> = {};
+  // A prepared session may publish its models after the initial response.
+  preparedConfigsByKey: Record<string, SessionConfig[]> = {};
   hostAgentsByHost: Record<string, LiveAgent[]> = {};
   allAgentsByHost: Record<string, LiveAgentStatus[]> = {};
   hostProvidersByHost: Record<string, HostModelProvider[]> = {};
@@ -7201,6 +7203,11 @@ export class AppStore {
       if (resumeHeld && this.canSend(id)) this.scheduleHeld(id);
       this.saveThreadToCache(hostId, thread.sessionId);
     }
+    if (update.preparedSessionId !== undefined && update.preparedConfig !== undefined) {
+      const key = hostId + '/' + update.preparedSessionId;
+      this.preparedConfigsByKey = recordSet(this.preparedConfigsByKey, key, update.preparedConfig);
+    }
+    if (update.removedSessionId) this.clearPreparedState(hostId, update.removedSessionId);
     if (update.removedSessionId && this.activeSessionId === hostId + '/' + update.removedSessionId) {
       this.closeSession();
     }
@@ -7805,6 +7812,13 @@ export class AppStore {
     return project;
   }
 
+  private clearPreparedState(hostId: string, preparedId: string): void {
+    const key = hostId + '/' + preparedId;
+    if (this.preparedConfigsByKey[key] !== undefined) {
+      this.preparedConfigsByKey = recordDropKey(this.preparedConfigsByKey, key);
+    }
+  }
+
   // Opens the prepared session New session's menus read their options from. Hosts before
   // sessions.prepare answer unknown_method: no config, and the session starts without one.
   async prepareSession(hostId: string, agentId: string, path: string | null,
@@ -7832,6 +7846,7 @@ export class AppStore {
 
   // Removes the prepared session New session's page leaves unused; one already started is left.
   async discardSession(hostId: string, sessionId: string): Promise<void> {
+    this.clearPreparedState(hostId, sessionId);
     const client = this.clients.get(hostId);
     if (!client) { return; }
     try { await client.call(client.wire.discardSession(sessionId)); } catch { /* The host drops it with the connection. */ }
@@ -7851,6 +7866,7 @@ export class AppStore {
       const response = await client.call(client.wire.createSession(agentId, path, options, promptText, preparedId,
         attachments, undefined, worktree, resolvedProvider));
       if (!response.summary) throw new Error('Missing session');
+      if (preparedId !== undefined) this.clearPreparedState(hostId, preparedId);
       const current = this.loadDraft(NEW_SESSION_DRAFT);
       if (current.text.trim() === (promptText ?? '')) this.setDraft(NEW_SESSION_DRAFT, '');
       await this.persistDraft(NEW_SESSION_DRAFT);

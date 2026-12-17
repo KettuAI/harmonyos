@@ -11,22 +11,15 @@ import {
   mermaidThemeVariables,
   svgNeedsLightPaperInDarkMode,
 } from '@kettu/kit';
+import type { RenderBridgeOutcome } from '@kettu/kit';
+import { argbHexToCssColor } from '../state/InlineMathStore';
 import type { ThemePalette } from '../theme/Palette';
 import { MONO_FONT_FAMILY, SERIF_FONT_FAMILY } from '../theme/Typography';
+import { ArkWebRenderBridge } from './ArkWebRenderBridge';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 
 export type RichBlockKind = 'math' | 'mermaid' | 'svg';
-
-interface RenderBridgeOutcome {
-  ok: boolean;
-  width?: number;
-  height?: number;
-  baseline?: number;
-  title?: string;
-  message?: string;
-  start?: number;
-}
 
 @Component
 export struct RichBlockWebView {
@@ -35,15 +28,18 @@ export struct RichBlockWebView {
   @Prop @Watch('scheduleRender') isDark: boolean = false;
   @Prop @Watch('scheduleRender') fontSize: number = 15;
   @Prop equationNumber: number = 0;
-  @Prop streaming: boolean = false;
+  @Prop @Watch('scheduleRender') streaming: boolean = false;
   @Prop zh: boolean = false;
+  @Prop interactive: boolean = false;
   @Prop palette: ThemePalette;
   @State private showSource: boolean = false;
   @State private useLightPaper: boolean = false;
-  @State private renderedWidth: number = 280;
-  @State private renderedHeight: number = 72;
+  @State private renderedWidth: number = 260;
+  @State private renderedHeight: number = 44;
+  @State private containerWidth: number = 320;
   @State private viewportWidth: number = 800;
   @State private viewportHeight: number = 800;
+  @State private hasInternalOverflow: boolean = false;
   @State private ready: boolean = false;
   @State private pageLoaded: boolean = false;
   @State private failedMessage: string = '';
@@ -51,12 +47,18 @@ export struct RichBlockWebView {
   @State private expandedOpen: boolean = false;
   @State private copied: boolean = false;
   private controller: webview.WebviewController = new webview.WebviewController();
+  private bridge: ArkWebRenderBridge = new ArkWebRenderBridge();
   private renderGen: number = 0;
 
   aboutToAppear(): void {
     if (this.kind === 'svg' && this.isDark) {
       this.useLightPaper = svgNeedsLightPaperInDarkMode(this.source);
     }
+  }
+
+  aboutToDisappear(): void {
+    this.renderGen += 1;
+    this.bridge.dispose();
   }
 
   private scheduleRender(): void {
@@ -73,59 +75,41 @@ export struct RichBlockWebView {
     this.failedStart = -1;
     this.ready = false;
     try {
-      let expr = '';
+      let parsed: RenderBridgeOutcome;
       if (this.kind === 'math') {
-        const mathColor = this.isDark ? '#E9E9EA' : '#1F1F1F';
+        const fallbackColor = this.isDark ? '#E9E9EA' : '#1F1F1F';
+        const mathColor = this.palette !== undefined ? argbHexToCssColor(this.palette.ink) : fallbackColor;
         const displaySize = Math.round(this.fontSize * 1.1);
-        expr = `(async()=>{const r=await window.kettuMath(${JSON.stringify(this.source)},true,${JSON.stringify(mathColor)},${displaySize});return JSON.stringify(r)})()`;
+        parsed = await this.bridge.renderMath(this.source, true, mathColor, displaySize);
       } else if (this.kind === 'mermaid') {
         const vars = mermaidThemeVariables(this.isDark);
-        expr = `(async()=>{const r=await window.kettuMermaid(${JSON.stringify(this.source)},${JSON.stringify(vars)});return JSON.stringify(r)})()`;
+        parsed = await this.bridge.renderMermaid(this.source, vars);
       } else {
-        expr = `(async()=>{const r=await window.kettuSvg(${JSON.stringify(this.source)});return JSON.stringify(r)})()`;
+        parsed = await this.bridge.renderSvg(this.source);
       }
-      const rawJson = await this.controller.runJavaScript(expr);
       if (gen !== this.renderGen) return;
-      const parsed = this.decodeOutcome(rawJson);
       if (!parsed.ok) {
         this.failedMessage = parsed.message ?? (this.zh ? '渲染失败' : 'Could not render');
         this.failedStart = parsed.start ?? -1;
         this.ready = false;
         return;
       }
-      const contentW = Math.max(40, parsed.width ?? 280);
-      const contentH = Math.max(28, parsed.height ?? 72);
+      const contentW = Math.max(24, Math.ceil(parsed.width ?? 260));
+      const contentH = Math.max(20, Math.ceil(parsed.height ?? 44));
       const vp = computeBlockViewportSize(this.viewportWidth, this.viewportHeight, contentW, contentH);
       if (vp.width !== this.viewportWidth || vp.height !== this.viewportHeight) {
         this.viewportWidth = vp.width;
         this.viewportHeight = vp.height;
-        // PR #83 wide-diagram viewport sync: wait for WebView layout & two animation frames up to 4096px.
-        await this.controller.runJavaScript(
-          `(async()=>{if(window.kettuWaitForPaint){await window.kettuWaitForPaint(${Math.ceil(contentW)},${Math.ceil(contentH)})}return '1'})()`,
-        );
       }
-      if (gen !== this.renderGen) return;
       const metrics = computeBlockSnapshotMetrics(contentW, contentH, 2.0, this.kind === 'math');
       this.renderedWidth = metrics.clampedWidth;
-      this.renderedHeight = Math.min(metrics.clampedHeight + 12, 920);
+      this.renderedHeight = metrics.clampedHeight + (this.kind === 'math' ? 6 : 12);
+      this.hasInternalOverflow = contentH > this.renderedHeight || contentW > this.renderedWidth;
       this.ready = true;
     } catch (err) {
       if (gen !== this.renderGen) return;
       this.failedMessage = err instanceof Error ? err.message : String(err);
       this.ready = false;
-    }
-  }
-
-  private decodeOutcome(raw: string): RenderBridgeOutcome {
-    try {
-      let text = raw;
-      if (text.startsWith('"') && text.endsWith('"')) {
-        text = JSON.parse(text) as string;
-      }
-      const obj = JSON.parse(text) as RenderBridgeOutcome;
-      return obj;
-    } catch {
-      return { ok: false, message: this.zh ? '渲染返回格式无效' : 'Invalid renderer response' };
     }
   }
 
@@ -190,19 +174,27 @@ export struct RichBlockWebView {
         .layoutWeight(1)
         .width('100%');
       } else {
-        RichBlockWebView({
-          kind: this.kind,
-          source: this.source,
-          isDark: this.isDark,
-          fontSize: this.fontSize + 2,
-          equationNumber: this.equationNumber,
-          streaming: false,
-          zh: this.zh,
-          palette: this.palette,
-        })
-          .layoutWeight(1)
+        Scroll() {
+          Column() {
+            RichBlockWebView({
+              kind: this.kind,
+              source: this.source,
+              isDark: this.isDark,
+              fontSize: this.fontSize + 2,
+              equationNumber: this.equationNumber,
+              streaming: false,
+              zh: this.zh,
+              interactive: true,
+              palette: this.palette,
+            });
+          }
           .width('100%')
           .padding(12);
+        }
+        .scrollable(ScrollDirection.Vertical)
+        .align(Alignment.TopStart)
+        .layoutWeight(1)
+        .width('100%');
       }
     }
     .width('100%')
@@ -314,9 +306,11 @@ export struct RichBlockWebView {
             Scroll() {
               Stack({ alignContent: Alignment.TopStart }) {
                 Web({ src: $rawfile('render/render.html'), controller: this.controller, incognitoMode: true })
-                  .width(Math.max(this.renderedWidth, 260))
-                  .height(Math.max(this.renderedHeight, 44))
+                  .width(this.ready ? Math.max(this.renderedWidth, 32) : 260)
+                  .height(this.ready ? Math.max(this.renderedHeight, 26) : 44)
                   .backgroundColor(this.kind === 'svg' && this.isDark && this.useLightPaper ? '#ECECEF' : Color.Transparent)
+                  .opacity(this.ready ? 1 : 0.01)
+                  .hitTestBehavior(this.interactive || this.hasInternalOverflow ? HitTestMode.Default : HitTestMode.None)
                   .javaScriptAccess(true)
                   .fileAccess(true)
                   .domStorageAccess(false)
@@ -324,17 +318,24 @@ export struct RichBlockWebView {
                   .geolocationAccess(false)
                   .multiWindowAccess(false)
                   .blockNetwork(true)
-                  .zoomAccess(this.kind !== 'math')
+                  .zoomAccess(this.interactive && this.kind !== 'math')
+                  .nestedScroll({
+                    scrollForward: NestedScrollMode.SELF_FIRST,
+                    scrollBackward: NestedScrollMode.SELF_FIRST,
+                  })
                   .onPageEnd((): void => {
+                    this.bridge.attach(this.controller);
                     this.pageLoaded = true;
-                    void this.runRender();
+                    if (!this.streaming) {
+                      void this.runRender();
+                    }
                   });
                 if (!this.ready) {
                   Row() {
                     TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 16 });
                   }
-                  .width('100%')
-                  .height(Math.max(this.renderedHeight, 44))
+                  .width(260)
+                  .height(44)
                   .justifyContent(FlexAlign.Center)
                   .alignItems(VerticalAlign.Center);
                 }
@@ -342,6 +343,13 @@ export struct RichBlockWebView {
             }
             .scrollable(ScrollDirection.Horizontal)
             .scrollBar(BarState.Off)
+            .align(this.ready && this.renderedWidth > this.containerWidth ? Alignment.Start : Alignment.Center)
+            .onAreaChange((_oldValue: Area, newValue: Area): void => {
+              const w = Number(newValue.width);
+              if (Number.isFinite(w) && w > 0) {
+                this.containerWidth = w;
+              }
+            })
             .layoutWeight(1);
 
             if (this.kind === 'math' && this.equationNumber > 0) {

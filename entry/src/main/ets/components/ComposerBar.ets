@@ -10,6 +10,7 @@
 // - Device-local input preferences (Return-to-send & RunningSendMode Queue vs Send now / steer)
 // - Used / Left plan-limit display mode & keyboard-aware tray folding
 
+import { LengthMetrics } from '@kit.ArkUI';
 import {
   acceptedSuggestionText,
   activeSpeed,
@@ -83,6 +84,7 @@ import { ThemeBackgroundLayer } from './ThemeBackgroundLayer';
 import { UsageFormat } from './UsageFormat';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
+const TRAY_PADDING_VP: number = 8;
 const KEYCODE_TAB = 2049;
 const KEYCODE_ENTER = 2054;
 
@@ -95,6 +97,7 @@ interface SuggestionTouch {
 
 @Component
 export struct ComposerBar {
+  @Prop cardInset: number = 0;
   @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   editor: TextAreaController = new TextAreaController();
   @Prop session: SessionSummary;
@@ -1265,7 +1268,7 @@ export struct ComposerBar {
         }
       }
       .width('100%')
-      .padding({ left: 8, right: 8, bottom: 2 })
+      .padding({ left: TRAY_PADDING_VP, right: TRAY_PADDING_VP, bottom: 2 })
       .borderRadius(30)
       .backgroundColor(this.palette.tray)
       .onAreaChange((_old: Area, next: Area): void => {
@@ -1274,7 +1277,11 @@ export struct ComposerBar {
       });
     }
     .width('100%')
-    .padding({ bottom: this.bottomInset })
+    .padding({
+      left: Math.max(0, this.cardInset - TRAY_PADDING_VP),
+      right: Math.max(0, this.cardInset - TRAY_PADDING_VP),
+      bottom: this.bottomInset,
+    })
     .backgroundColor(this.palette.app);
   }
 
@@ -1322,7 +1329,7 @@ export struct ComposerBar {
 
   @Builder
   private ModelChip() {
-    Row({ space: 4 }) {
+    Flex({ alignItems: ItemAlign.Center, justifyContent: FlexAlign.End, space: { main: LengthMetrics.vp(4) } }) {
       OnlineMark({
         agentId: this.session.agentId,
         agentName: this.session.agentName,
@@ -1330,7 +1337,7 @@ export struct ComposerBar {
         online: this.online,
         isDark: this.isDark,
         cardColor: this.palette.card,
-      });
+      }).flexShrink(0);
       if (this.activeProvider !== null && this.activeProviderName.length > 0) {
         Text(this.activeProviderName)
           .fontSize(11.5)
@@ -1368,11 +1375,11 @@ export struct ComposerBar {
           .fontColor(this.palette.threadMuted)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .constraintSize({ maxWidth: 50 });
+          .flexShrink(1);
       }
-      KettuIcon({ icon: 'chevron-down', iconSize: 14, tint: this.palette.threadFaint });
+      KettuIcon({ icon: 'chevron-down', iconSize: 14, tint: this.palette.threadFaint }).flexShrink(0);
     }
-    .constraintSize({ minHeight: 34 })
+    .width('auto').height(34)
     .padding({ left: 4, right: 4 })
     .borderRadius(10)
     .clip(true)

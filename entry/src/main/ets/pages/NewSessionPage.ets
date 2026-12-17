@@ -31,7 +31,8 @@ import {
   insertMentionSign,
   isBooleanOption,
   resolveSessionProviderModelLabel,
-  showingConfigOptions,
+  resolveDraftSessionConfig,
+  sanitizeDraftPicks,
   smartSwitchComputerSelection,
   startValues,
   workflowAwaitsApproval,
@@ -156,7 +157,8 @@ export struct NewSessionPage {
   @State agentSwitchNote: string = '';
   @State gitBranch: string = '';
   @State gitChangeCount: number = 0;
-  @State config: SessionConfig[] = [];
+  @State picks: Map<string, string | boolean> = new Map();
+  @State preparedId: string = '';
   @State draftProviderSet: boolean = false;
   @State draftProvider: SessionProviderView | null = null;
   @State loading: boolean = false;
@@ -173,8 +175,6 @@ export struct NewSessionPage {
   private cachedProjectFileKey: string = '';
   private mentionGen: number = 0;
 
-  private picks: Record<string, string | boolean> = {};
-  private preparedId: string = '';
   private visible: boolean = false;
   private hostOnline: boolean = false;
   private generation: number = 0;
@@ -212,10 +212,7 @@ export struct NewSessionPage {
     this.store.flushNewDraft();
     this.generation++;
     this.mentionGen++;
-    if (this.preparedId.length > 0) {
-      void this.store.discardSession(this.hostId, this.preparedId);
-      this.preparedId = '';
-    }
+    this.discardCurrentPrepared(this.hostId);
   }
 
   private lang(): AppLanguage {
@@ -337,12 +334,13 @@ export struct NewSessionPage {
   private handlePickProvider(provider: SessionProviderView | null, officialModelId?: string): void {
     if (provider === null) {
       if (this.store.isOfficialDisabled(this.hostId, this.agentId)) return;
+      const switchingSource = this.effectiveProvider() !== null;
       this.draftProviderSet = true;
       this.draftProvider = null;
       if (officialModelId !== undefined && officialModelId.length > 0) {
-        const modelOpt = this.config.find((item: SessionConfig): boolean => item.category === 'model' && !isBooleanOption(item));
+        const modelOpt = this.effectiveConfig().find((item: SessionConfig): boolean => item.category === 'model' && !isBooleanOption(item));
         if (modelOpt !== undefined) {
-          this.pick(modelOpt.id, officialModelId);
+          this.pick(modelOpt.id, officialModelId, switchingSource);
         }
         void this.store.setAgentDefaultProvider(this.hostId, this.agentId, { kind: 'official', model: officialModelId });
       } else {
@@ -350,6 +348,8 @@ export struct NewSessionPage {
       }
       return;
     }
+    const model = this.effectiveConfig().find((item: SessionConfig): boolean => item.category === 'model');
+    if (model !== undefined) this.picks.delete(model.id);
     this.draftProviderSet = true;
     this.draftProvider = provider;
     void this.store.setAgentDefaultProvider(this.hostId, this.agentId, {
@@ -450,7 +450,6 @@ export struct NewSessionPage {
     this.agents = [];
     this.agentId = '';
     this.projects = [];
-    this.config = [];
     this.draftProviderSet = false;
     this.draftProvider = null;
     this.projectMissingOnSwitch = false;
@@ -460,11 +459,8 @@ export struct NewSessionPage {
     this.gitChangeCount = 0;
     this.cachedProjectFilePaths = [];
     this.cachedProjectFileKey = '';
-    if (this.preparedId.length > 0) {
-      void this.store.discardSession(previousHost, this.preparedId);
-    }
-    this.preparedId = '';
-    this.picks = {};
+    this.discardCurrentPrepared(previousHost);
+    this.picks = new Map();
     this.worktreeChoice = { mode: 'local', base: '', branch: '' };
     this.failed = false;
     this.loading = this.hostOnline;
@@ -566,39 +562,15 @@ export struct NewSessionPage {
     }
   }
 
-  private async prepare(): Promise<void> {
-    const host = this.host();
-    const agent = this.agentId;
-    if (host === undefined || agent.length === 0) return;
-    if (this.hasNoModelSources()) {
-      if (this.preparedId.length > 0) {
-        void this.store.discardSession(host.id, this.preparedId);
-        this.preparedId = '';
-      }
-      return;
-    }
-    const generation = ++this.generation;
-    const path = this.noProject || this.projectMissingOnSwitch ? null : (this.project()?.path ?? null);
-    const sent: Record<string, string | boolean> = {};
-    Object.keys(this.picks).forEach((key: string) => {
-      sent[key] = this.picks[key];
-    });
+  private discardCurrentPrepared(hostId: string): void {
     if (this.preparedId.length > 0) {
-      void this.store.discardSession(host.id, this.preparedId);
+      void this.store.discardSession(hostId, this.preparedId);
       this.preparedId = '';
     }
-    try {
-      const prepared = await this.store.prepareSession(host.id, agent, path, sent, this.providerArgForStart());
-      if (!this.visible || generation !== this.generation) {
-        if (prepared !== null) void this.store.discardSession(host.id, prepared.id);
-        return;
-      }
-      if (prepared === null) return;
-      this.preparedId = prepared.id;
-      this.config = this.resolvedConfig(prepared.config);
-    } catch {
-      // Starting still works without a prepared session.
-    }
+  }
+
+  private currentPreparedConfig(): SessionConfig[] | undefined {
+    return this.preparedId.length > 0 ? this.store.preparedConfigsByKey[this.hostId + '/' + this.preparedId] : undefined;
   }
 
   private knownAgentOptions(): AgentStartOptions | undefined {
@@ -606,35 +578,58 @@ export struct NewSessionPage {
     return list.find((o: AgentStartOptions): boolean => o.agentId === this.agentId);
   }
 
-  private resolvedConfig(base: SessionConfig[]): SessionConfig[] {
+  private effectiveConfig(): SessionConfig[] {
     const known = this.knownAgentOptions();
-    const source = base.length > 0 ? base : (known?.config ?? []);
-    const picksMap = new Map<string, string | boolean>();
-    const keys = Object.keys(this.picks);
-    for (let i = 0; i < keys.length; i++) {
-      picksMap.set(keys[i], this.picks[keys[i]]);
-    }
-    return showingConfigOptions(source, picksMap, known?.levels ?? {}, known?.noLevels ?? []);
+    return resolveDraftSessionConfig(this.currentPreparedConfig() ?? [], known?.config ?? [],
+      this.picks, known?.levels, known?.noLevels, known?.remembered, known?.startMode);
   }
 
-  private pick(id: string, value: string | boolean): void {
-    this.picks[id] = value;
-    const option = this.config.find((item: SessionConfig): boolean => item.id === id);
-    this.config = this.resolvedConfig(this.config);
-    if (this.preparedId.length > 0) {
-      void this.store.setPreparedConfig(this.hostId, this.preparedId, id, value);
+  private async prepare(): Promise<void> {
+    const generation = ++this.generation;
+    const host = this.host();
+    const agent = this.agentId;
+    const sent = sanitizeDraftPicks(this.effectiveConfig(), this.picks);
+    this.discardCurrentPrepared(this.hostId);
+    if (host === undefined || agent.length === 0 || this.hasNoModelSources()) return;
+    const path = this.noProject || this.projectMissingOnSwitch ? null : (this.project()?.path ?? null);
+    try {
+      const prepared = await this.store.prepareSession(host.id, agent, path, sent, this.providerArgForStart());
+      if (prepared === null) return;
+      if (!this.visible || generation !== this.generation) {
+        void this.store.discardSession(host.id, prepared.id);
+        return;
+      }
+      this.preparedId = prepared.id;
+      // Apply choices made while the host was opening the session.
+      const latest = sanitizeDraftPicks(this.effectiveConfig(), this.picks);
+      for (const key of Object.keys(latest)) {
+        if (latest[key] !== sent[key]) void this.store.setPreparedConfig(host.id, prepared.id, key, latest[key]);
+      }
+    } catch {
+      // Preparation is optional. The host's agents.options still drives the menu and first send.
     }
+  }
+
+  private pick(id: string, value: string | boolean, switchingSource: boolean = false): void {
+    const option = this.effectiveConfig().find((item: SessionConfig): boolean => item.id === id);
+    this.picks = new Map(this.picks).set(id, value);
     if (option?.category === 'model') {
+      const clean = sanitizeDraftPicks(this.effectiveConfig(), this.picks);
+      this.picks = new Map<string, string | boolean>(Object.entries(clean));
+    }
+    if (switchingSource) {
       void this.prepare();
+    } else if (this.currentPreparedConfig() !== undefined) {
+      void this.store.setPreparedConfig(this.hostId, this.preparedId, id, value);
     }
   }
 
   private async chooseAgent(agentId: string): Promise<void> {
-    if (agentId === this.agentId) return;
+    if (agentId === this.agentId || this.starting) return;
+    this.discardCurrentPrepared(this.hostId);
     this.agentId = agentId;
     this.agentSwitchNote = '';
-    this.picks = {};
-    this.config = [];
+    this.picks = new Map();
     this.draftProviderSet = false;
     this.draftProvider = null;
     void this.prepare();
@@ -777,8 +772,8 @@ export struct NewSessionPage {
     this.starting = true;
     this.failed = false;
     const text = this.prompt.trim();
-    const options = startValues(this.config, new Map<string, string | boolean>(Object.entries(this.picks)));
-    const preparedId = this.preparedId;
+    const options = startValues(this.effectiveConfig(), this.picks);
+    const preparedId = this.currentPreparedConfig() !== undefined ? this.preparedId : '';
     const projectPath = this.noProject || this.projectMissingOnSwitch ? null : (this.project()?.path ?? null);
     const worktree = this.canPickWorktree() ? resolveNewWorktree(this.worktreeChoice) : undefined;
     const wf = this.modeTab === 'workflow' ? this.selectedWorkflow() : undefined;
@@ -1235,7 +1230,7 @@ export struct NewSessionPage {
           hostsCount: this.onlineHosts().length,
           agents: this.agents,
           agentId: this.agentId,
-          config: this.config,
+          config: this.effectiveConfig(),
           activeProvider: this.effectiveProvider(),
           activeProviderName: this.activeProviderName(),
           activeProviderModelName: this.activeProviderModelName(),
@@ -1302,7 +1297,7 @@ export struct NewSessionPage {
         projectsList: this.projects,
         agents: this.agents,
         agentId: this.agentId,
-        config: this.config,
+        config: this.effectiveConfig(),
         boundProviders: this.boundProviders(),
         hostProviders: this.store.providersForHost(this.hostId),
         activeProvider: this.effectiveProvider(),

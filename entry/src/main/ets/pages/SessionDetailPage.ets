@@ -112,6 +112,8 @@ import { AudioClipView, LocalFilePreviewSheet, MediaViewerSheet } from '../compo
 import { ArtifactViewerPage } from './ArtifactViewerPage';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
+const THREAD_HORIZONTAL_INSET_VP: number = 16;
+
 type ActiveSheetKind =
   | 'none'
   | 'info'
@@ -137,6 +139,7 @@ export struct SessionDetailPage {
   @Prop @Watch('searchChanged') searchEntryId: string = '';
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
+  @Prop splitDetail: boolean = false;
   @Prop showBackButton: boolean = true;
   @Prop showPanelButton: boolean = true;
   @Prop hideHeader: boolean = false;
@@ -1753,8 +1756,8 @@ export struct SessionDetailPage {
               }
             }.width('100%').alignItems(HorizontalAlign.Start)
               .padding({
-                left: 16,
-                right: 16,
+                left: THREAD_HORIZONTAL_INSET_VP,
+                right: THREAD_HORIZONTAL_INSET_VP,
                 top: planStripVisible(this.store.activeThread.plan ?? [], this.isThreadRunning()) ? 52 : 16,
                 bottom: 18,
               })
@@ -2055,6 +2058,7 @@ export struct SessionDetailPage {
             .border({ width: { top: 0.5 }, color: this.palette.attRing });
           }
           ComposerBar({
+            cardInset: this.splitDetail ? THREAD_HORIZONTAL_INSET_VP : 0,
             editor: this.editor,
             session: this.store.activeSummary, thread: this.store.activeThread, host: this.store.activeHost,
             projectIcon: this.store.activeSummary !== undefined

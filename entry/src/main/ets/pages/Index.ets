@@ -3163,9 +3163,14 @@ struct Index {
         .padding({ left: 18, right: 20 });
       }
       .height(42)
-      .borderRadius(12)
       .backgroundColor(this.palette().primaryBg)
-      .border({ width: 0.5, color: this.palette().controlTint })
+      .border({
+        width: 0.5,
+        color: this.palette().controlTint,
+        radius: this.palette().radii.control,
+      })
+      .borderRadius(this.palette().radii.control)
+      .clip(true)
       .margin({ top: 4 })
       .onClick((): void => this.openNewSession());
 
@@ -3415,6 +3420,7 @@ struct Index {
         searchEntryId: '',
         palette: this.palette(),
         strings: this.strings(),
+        splitDetail: true,
         showBackButton: false,
         showPanelButton: !this.showsSplitWorkbenchToggle(),
         swarmPanelOpen: this.isSwarmPanelOpen(),

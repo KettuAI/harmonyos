@@ -4,6 +4,7 @@
 // ComposerMenuLayer is the matching overlay the page draws over everything: the mode, model,
 // computer and project menus in cards right at their buttons, as on iOS.
 
+import { LengthMetrics } from '@kit.ArkUI';
 import { camera } from '@kit.CameraKit';
 import type {
   BotGrantLevel,
@@ -513,7 +514,7 @@ export struct NewSessionComposer {
   @Builder
   private ModelChip() {
     if (this.agentId.length > 0) {
-      Row({ space: 4 }) {
+      Flex({ alignItems: ItemAlign.Center, justifyContent: FlexAlign.End, space: { main: LengthMetrics.vp(4) } }) {
         OnlineMark({
           agentId: this.agentId,
           agentName: this.agents.find((agent: LiveAgent): boolean => agent.id === this.agentId)?.name ?? this.agentId,
@@ -521,7 +522,7 @@ export struct NewSessionComposer {
           online: this.host !== undefined,
           isDark: this.isDark,
           cardColor: this.palette.card,
-        });
+        }).flexShrink(0);
         if (this.activeProvider !== null && this.activeProviderName.length > 0) {
           Text(this.activeProviderName)
             .fontSize(11.5)
@@ -560,11 +561,11 @@ export struct NewSessionComposer {
             .fontColor(this.palette.threadMuted)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .constraintSize({ maxWidth: 50 });
+            .flexShrink(1);
         }
-        KettuIcon({ icon: 'chevron-down', iconSize: 14, tint: this.palette.threadFaint });
+        KettuIcon({ icon: 'chevron-down', iconSize: 14, tint: this.palette.threadFaint }).flexShrink(0);
       }
-      .constraintSize({ minHeight: 34 })
+      .width('auto').height(34)
       .padding({ left: 4, right: 4 })
       .borderRadius(10)
       .clip(true)
