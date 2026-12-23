@@ -112,7 +112,7 @@ export struct BotChatPage {
   onOpenSession: (fullSessionId: string) => void = () => {};
   onOpenBot: (hostId: string, botId: string) => void = () => {};
   onOpenBotChat: (hostId: string, botId: string, chatId: string, draftQuote?: string) => void = () => {};
-  onOpenPanel: (hostId: string, botId: string, tab: BotPanelTab) => void = () => {};
+  onOpenPanel: (hostId: string, botId: string, tab: BotPanelTab, requestId?: string) => void = () => {};
   onOpenSettings: (hostId: string, botId: string, tab: BotSettingsTab) => void = () => {};
   onOpenNewBot: (hostId: string, prefill: NewBotPrefill) => void = () => {};
   onOpenUsage: (hostId: string) => void = () => {};
@@ -1312,7 +1312,8 @@ export struct BotChatPage {
                     this.isOutsideGroupCapped() ? 'triggers' : 'access',
                   ),
                   onOpenBotMemory: (): void => this.onOpenPanel(this.hostId, this.botId, 'memory'),
-                  onOpenBotTasks: (hId: string, bId: string): void => this.onOpenPanel(hId, bId, 'tasks'),
+                  onOpenBotTasks: (hId: string, bId: string, reqId?: string): void =>
+                    this.onOpenPanel(hId, bId, 'tasks', reqId),
                   onOpenNewBot: (hId: string, prefill: NewBotPrefill): void => this.onOpenNewBot(hId, prefill),
                   onOpenSession: (fid: string): void => this.onOpenSession(fid),
                   onOpenBot: (hId: string, bId: string): void => this.onOpenBot(hId, bId),
