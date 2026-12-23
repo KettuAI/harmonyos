@@ -1,20 +1,21 @@
-// Model Providers management page (`g11-computers`) — 1:1 parity with mobile hi-fi & iOS PR #222.
-// Enforces the one-way architecture principle: providers manage endpoints, keys, and models only;
-// agents choose which providers they use ("Used in agents" is strictly read-only reverse navigation).
+// Model Providers management page (`g11-computers`): each provider with its key, addresses, balance and
+// models, and the agents it is on for.
 
 import type {
-  AgentProviderBinding,
+  AgentProviderBindingConfig,
+  AgentProvidersConfig,
   DiscoveredConfigProvider,
   HostModelProvider,
   HostSummary,
   ProviderCategory,
+  ProviderEndpoints,
   ProviderModel,
   ProviderPreset,
   ProviderSyncModelsResult,
   ProviderTestResult,
+  RichAgentStatus,
 } from '@kettu/kit';
 import {
-  agentsUsingProvider,
   formatProviderBalance,
   formatProviderCompactPrice,
   formatProviderContextTokens,
@@ -24,11 +25,12 @@ import {
 import type { AppStore } from '../state/AppStore';
 import {
   applyModelProviderSync,
+  changedProviderModels,
   clearModelProviderKey,
   createModelProvider,
   discoverConfigProviders,
-  importDiscoveredProviders,
-  listAgentProviderBindings,
+  importDiscoveredProvider,
+  listAllAgentProviders,
   listModelProviders,
   listProviderPresets,
   ProvidersRpcCaller,
@@ -45,6 +47,13 @@ import type { AppLanguage } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { HostIcon } from '../components/HostIcon';
 import { KettuIcon } from '../components/KettuIcon';
+import {
+  agentsTakingProviders,
+  ProviderAgentPicks,
+  ProviderAgentsSection,
+  reachesProvider,
+  switchProviderForAgents,
+} from '../components/ProviderAgents';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY, TOP_INSET_KEY } from '../entryability/EntryAbility';
 
@@ -70,7 +79,10 @@ export struct ModelProvidersPage {
   @State providers: HostModelProvider[] = [];
   @State presets: ProviderPreset[] = [];
   @State discovered: DiscoveredConfigProvider[] = [];
-  @State bindings: AgentProviderBinding[] = [];
+  /** What each agent uses; `agentConfigsRead` is false until it is known. */
+  @State agentConfigs: Record<string, AgentProvidersConfig> = {};
+  @State agentConfigsRead: boolean = false;
+  @State changingAgents: string[] = [];
   @State importingId: string = '';
 
   // Detail state
@@ -96,8 +108,7 @@ export struct ModelProvidersPage {
 
   // 3-step Wizard state
   @State wizardStep: number = 1;
-  @State wizardPresetId: string = '';
-  @State wizardCategory: ProviderCategory = 'custom';
+  @State wizardPreset: ProviderPreset | null = null;
   @State wizardName: string = '';
   @State wizardApiKey: string = '';
   @State wizardAnthropic: string = '';
@@ -106,9 +117,18 @@ export struct ModelProvidersPage {
   @State wizardModels: ProviderModel[] = [];
   @State wizardCustomModelId: string = '';
   @State wizardSubmitting: boolean = false;
+  /** The agents to turn the new provider on for; none until the user picks them. */
+  @State wizardAgents: string[] = [];
 
   aboutToAppear(): void {
     void this.reloadAll();
+    void this.store.refreshHostAgents(this.hostId);
+  }
+
+  private agents(): RichAgentStatus[] {
+    const _rev = this.store.hostAdminRevision;
+    void _rev;
+    return agentsTakingProviders(this.store.hostRichAgentsByHost[this.hostId] ?? []);
   }
 
   private host(): HostSummary | undefined {
@@ -143,11 +163,10 @@ export struct ModelProvidersPage {
       const list = await listModelProviders(r);
       const pres = await listProviderPresets(r).catch((): ProviderPreset[] => []);
       const disc = await discoverConfigProviders(r).catch((): DiscoveredConfigProvider[] => []);
-      const binds = await listAgentProviderBindings(r).catch((): AgentProviderBinding[] => []);
+      await this.readAgentConfigs().catch((): void => {});
       this.providers = list;
       this.presets = pres;
       this.discovered = disc.filter((d: DiscoveredConfigProvider): boolean => d.alreadyImported !== true);
-      this.bindings = binds;
       const cur = this.selectedProvider();
       if (cur !== undefined) {
         this.hydrateDetailDrafts(cur);
@@ -157,6 +176,62 @@ export struct ModelProvidersPage {
     } finally {
       this.loading = false;
     }
+  }
+
+  private async readAgentConfigs(): Promise<void> {
+    this.agentConfigs = await listAllAgentProviders(this.rpc());
+    this.agentConfigsRead = true;
+  }
+
+  private async readAgentConfigsAgain(): Promise<void> {
+    try {
+      await this.readAgentConfigs();
+    } catch (err) {
+      this.store.showToast((err as Error).message, '', undefined, 'alert');
+    }
+  }
+
+  /** The configurations with some agents' replaced. */
+  private mergedConfigs(changed: Record<string, AgentProvidersConfig>): Record<string, AgentProvidersConfig> {
+    const next: Record<string, AgentProvidersConfig> = {};
+    const kept = Object.keys(this.agentConfigs);
+    for (let i = 0; i < kept.length; i++) next[kept[i]] = this.agentConfigs[kept[i]];
+    const ids = Object.keys(changed);
+    for (let i = 0; i < ids.length; i++) next[ids[i]] = changed[ids[i]];
+    return next;
+  }
+
+  private async useProvider(p: HostModelProvider, agents: RichAgentStatus[], on: boolean): Promise<void> {
+    const ids = agents.map((a: RichAgentStatus): string => a.id);
+    const before: Record<string, AgentProvidersConfig> = {};
+    const shown: Record<string, AgentProvidersConfig> = {};
+    for (let i = 0; i < ids.length; i++) {
+      const config: AgentProvidersConfig = this.agentConfigs[ids[i]] ?? { bindings: [] };
+      before[ids[i]] = config;
+      const bindings = config.bindings.filter((b: AgentProviderBindingConfig): boolean => b.providerId !== p.id);
+      if (on) bindings.push({ providerId: p.id });
+      shown[ids[i]] = {
+        bindings,
+        defaultSelection: config.defaultSelection,
+        officialDisabled: config.officialDisabled,
+      };
+    }
+    this.agentConfigs = this.mergedConfigs(shown);
+    this.changingAgents = this.changingAgents.concat(ids);
+    let changed: Record<string, AgentProvidersConfig> = {};
+    let failure = '';
+    try {
+      const result = await switchProviderForAgents(this.rpc(), p, on, agents, this.lang);
+      changed = result.configs;
+      failure = result.failure;
+    } catch (err) {
+      failure = (err as Error).message;
+    }
+    this.agentConfigs = this.mergedConfigs(before);
+    this.agentConfigs = this.mergedConfigs(changed);
+    this.changingAgents = this.changingAgents.filter((id: string): boolean => !ids.includes(id));
+    if (failure.length > 0) this.store.showToast(failure, '', undefined, 'alert');
+    void this.store.refreshAgentProviders(this.hostId);
   }
 
   private hydrateDetailDrafts(p: HostModelProvider): void {
@@ -176,8 +251,8 @@ export struct ModelProvidersPage {
 
   private startWizard(): void {
     this.wizardStep = 1;
-    this.wizardPresetId = '';
-    this.wizardCategory = 'custom';
+    this.wizardPreset = null;
+    this.wizardAgents = [];
     this.wizardName = '';
     this.wizardApiKey = '';
     this.wizardAnthropic = '';
@@ -189,45 +264,37 @@ export struct ModelProvidersPage {
   }
 
   private chooseWizardPreset(preset: ProviderPreset | null): void {
-    if (preset === null) {
-      this.wizardPresetId = '';
-      this.wizardCategory = 'custom';
-      this.wizardName = '';
-      this.wizardAnthropic = '';
-      this.wizardChat = '';
-      this.wizardResponses = '';
-      this.wizardModels = [];
-    } else {
-      this.wizardPresetId = preset.id;
-      this.wizardCategory = preset.category;
-      this.wizardName = preset.name;
-      this.wizardAnthropic = preset.endpoints.anthropic ?? '';
-      this.wizardChat = preset.endpoints.openaiChat ?? '';
-      this.wizardResponses = preset.endpoints.openaiResponses ?? '';
-      const cloned: ProviderModel[] = [];
-      for (let i = 0; i < preset.defaultModels.length; i++) {
-        const m = preset.defaultModels[i];
-        cloned.push({
-          id: m.id,
-          name: m.name,
-          enabled: m.enabled,
-          contextWindow: m.contextWindow,
-          maxOutput: m.maxOutput,
-          pricing: m.pricing,
-          capabilities: m.capabilities,
-          custom: m.custom,
-        });
-      }
-      this.wizardModels = cloned;
-    }
+    this.wizardPreset = preset;
+    this.wizardName = preset?.name ?? '';
+    this.wizardAnthropic = preset?.endpoints.anthropic ?? '';
+    this.wizardChat = preset?.endpoints.openaiChat ?? '';
+    this.wizardResponses = preset?.endpoints.openaiResponses ?? '';
+    this.wizardModels = preset?.defaultModels.slice() ?? [];
     this.wizardStep = 2;
+  }
+
+  private wizardEndpoints(): ProviderEndpoints {
+    const out: ProviderEndpoints = {};
+    if (this.wizardAnthropic.trim().length > 0) out.anthropic = this.wizardAnthropic.trim();
+    if (this.wizardChat.trim().length > 0) out.openaiChat = this.wizardChat.trim();
+    if (this.wizardResponses.trim().length > 0) out.openaiResponses = this.wizardResponses.trim();
+    if (this.wizardPreset?.endpoints.gemini !== undefined) out.gemini = this.wizardPreset.endpoints.gemini;
+    return out;
+  }
+
+  /** The agents that can reach a provider at the addresses typed so far. */
+  private wizardAgentChoices(): RichAgentStatus[] {
+    const draft: HostModelProvider = {
+      id: '', name: '', category: 'custom', enabled: true, hasKey: false, endpoints: this.wizardEndpoints(), models: [],
+    };
+    return this.agents().filter((a: RichAgentStatus): boolean => reachesProvider(draft, a));
   }
 
   private async importDiscovered(item: DiscoveredConfigProvider): Promise<void> {
     if (this.importingId.length > 0) return;
     this.importingId = item.id;
     try {
-      await importDiscoveredProviders(this.rpc(), [item.id]);
+      await importDiscoveredProvider(this.rpc(), item);
       this.store.showToast(providersThemesStrings(this.lang).providersImported, '', undefined, 'check');
       await this.reloadAll();
     } catch (err) {
@@ -242,14 +309,7 @@ export struct ModelProvidersPage {
     this.testingConnection = true;
     this.testResult = null;
     try {
-      let modelId: string | undefined = undefined;
-      for (let i = 0; i < p.models.length; i++) {
-        if (p.models[i].enabled) {
-          modelId = p.models[i].id;
-          break;
-        }
-      }
-      this.testResult = await testModelProvider(this.rpc(), p.id, modelId);
+      this.testResult = await testModelProvider(this.rpc(), p.id);
     } catch (err) {
       this.testResult = { ok: false, error: (err as Error).message };
     } finally {
@@ -313,6 +373,8 @@ export struct ModelProvidersPage {
           anthropic: this.endpointAnthropic.trim().length > 0 ? this.endpointAnthropic.trim() : undefined,
           openaiChat: this.endpointChat.trim().length > 0 ? this.endpointChat.trim() : undefined,
           openaiResponses: this.endpointResponses.trim().length > 0 ? this.endpointResponses.trim() : undefined,
+          // The page has no field for it, and what is left out is removed.
+          gemini: p.endpoints.gemini,
         },
       });
       this.store.showToast(providersThemesStrings(this.lang).save, '', undefined, 'check');
@@ -338,20 +400,7 @@ export struct ModelProvidersPage {
   }
 
   private async toggleModel(p: HostModelProvider, modelId: string, enabled: boolean): Promise<void> {
-    const nextModels: ProviderModel[] = [];
-    for (let i = 0; i < p.models.length; i++) {
-      const m = p.models[i];
-      nextModels.push({
-        id: m.id,
-        name: m.name,
-        enabled: m.id === modelId ? enabled : m.enabled,
-        contextWindow: m.contextWindow,
-        maxOutput: m.maxOutput,
-        pricing: m.pricing,
-        capabilities: m.capabilities,
-        custom: m.custom,
-      });
-    }
+    const nextModels = changedProviderModels(p.models, modelId, { enabled });
     try {
       await updateModelProvider(this.rpc(), p.id, { models: nextModels });
       await this.reloadAll();
@@ -361,20 +410,7 @@ export struct ModelProvidersPage {
   }
 
   private async updateModelContext(p: HostModelProvider, modelId: string, contextWindow: number): Promise<void> {
-    const nextModels: ProviderModel[] = [];
-    for (let i = 0; i < p.models.length; i++) {
-      const m = p.models[i];
-      nextModels.push({
-        id: m.id,
-        name: m.name,
-        enabled: m.enabled,
-        contextWindow: m.id === modelId ? contextWindow : m.contextWindow,
-        maxOutput: m.maxOutput,
-        pricing: m.pricing,
-        capabilities: m.capabilities,
-        custom: m.custom,
-      });
-    }
+    const nextModels = changedProviderModels(p.models, modelId, { contextWindow });
     try {
       await updateModelProvider(this.rpc(), p.id, { models: nextModels });
       this.contextSheetOpen = false;
@@ -425,12 +461,8 @@ export struct ModelProvidersPage {
 
   private async applySyncDiff(p: HostModelProvider): Promise<void> {
     if (this.syncDiff === null) return;
-    const addIds: string[] = [];
-    for (let i = 0; i < this.syncDiff.added.length; i++) {
-      addIds.push(this.syncDiff.added[i].id);
-    }
     try {
-      await applyModelProviderSync(this.rpc(), p.id, addIds, this.syncDiff.removed);
+      await applyModelProviderSync(this.rpc(), p.id, this.syncDiff.added, this.syncDiff.removed);
       this.syncSheetOpen = false;
       this.syncDiff = null;
       await this.reloadAll();
@@ -455,19 +487,17 @@ export struct ModelProvidersPage {
     if (this.wizardSubmitting || this.wizardName.trim().length === 0) return;
     this.wizardSubmitting = true;
     try {
+      const agents = this.wizardAgentChoices()
+        .filter((a: RichAgentStatus): boolean => this.wizardAgents.includes(a.id));
       const created = await createModelProvider(this.rpc(), {
         name: this.wizardName.trim(),
-        presetId: this.wizardPresetId.length > 0 ? this.wizardPresetId : undefined,
-        category: this.wizardCategory,
+        preset: this.wizardPreset ?? undefined,
         apiKey: this.wizardApiKey.trim().length > 0 ? this.wizardApiKey.trim() : undefined,
-        endpoints: {
-          anthropic: this.wizardAnthropic.trim().length > 0 ? this.wizardAnthropic.trim() : undefined,
-          openaiChat: this.wizardChat.trim().length > 0 ? this.wizardChat.trim() : undefined,
-          openaiResponses: this.wizardResponses.trim().length > 0 ? this.wizardResponses.trim() : undefined,
-        },
+        endpoints: this.wizardEndpoints(),
         models: this.wizardModels,
-        followPresetUpdates: this.wizardPresetId.length > 0,
+        followPresetUpdates: this.wizardPreset !== null,
       });
+      if (created !== undefined && agents.length > 0) await this.useProvider(created, agents, true);
       await this.reloadAll();
       if (created !== undefined) {
         this.openDetail(created);
@@ -1048,11 +1078,6 @@ export struct ModelProvidersPage {
             .borderRadius(10)
             .onChange((v: string) => { this.endpointResponses = v; })
 
-          Text(providersThemesStrings(this.lang).providersCodexResponsesHint)
-            .fontSize(scaledFont(12, this.textScaleIndex))
-            .fontColor(this.palette.warning)
-            .width('100%')
-
           Button(providersThemesStrings(this.lang).save)
             .width('100%')
             .height(38)
@@ -1104,6 +1129,22 @@ export struct ModelProvidersPage {
           .borderRadius(16)
           .backgroundColor(this.palette.card)
           .border({ width: 0.5, color: this.palette.line })
+        }
+
+        if (this.agents().length > 0) {
+          ProviderAgentsSection({
+            provider: p,
+            agents: this.agents(),
+            configs: this.agentConfigs,
+            configsRead: this.agentConfigsRead,
+            changing: this.changingAgents,
+            palette: this.palette,
+            lang: this.lang,
+            isDark: this.isDark,
+            textScaleIndex: this.textScaleIndex,
+            onUse: (agents: RichAgentStatus[], on: boolean): void => { void this.useProvider(p, agents, on); },
+            onRead: (): void => { void this.readAgentConfigsAgain(); },
+          })
         }
 
         // Models section
@@ -1161,13 +1202,14 @@ export struct ModelProvidersPage {
                     .fontColor(this.palette.ink3)
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .constraintSize({ maxWidth: 160 })
+                    .flexShrink(1)
                   if (formatProviderCompactPrice(m.pricing).length > 0) {
                     Text(formatProviderCompactPrice(m.pricing))
                       .fontSize(scaledFont(11.5, this.textScaleIndex))
                       .fontColor(this.palette.ink3)
                   }
                 }
+                .width('100%')
               }
               .alignItems(HorizontalAlign.Start)
               .layoutWeight(1)
@@ -1197,62 +1239,6 @@ export struct ModelProvidersPage {
         .borderRadius(16)
         .backgroundColor(this.palette.card)
         .border({ width: 0.5, color: this.palette.line })
-
-        // Used in agents (strictly one-way read-only reverse navigation!)
-        Column({ space: 6 }) {
-          Text(providersThemesStrings(this.lang).providersUsedInSection)
-            .fontSize(scaledFont(12.5, this.textScaleIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink3)
-            .padding({ left: 4 })
-
-          Column() {
-            if (agentsUsingProvider(p.id, this.bindings).length === 0) {
-              Text(providersThemesStrings(this.lang).providersUsedInNone)
-                .fontSize(scaledFont(14, this.textScaleIndex))
-                .fontColor(this.palette.ink3)
-                .width('100%')
-                .padding(14)
-            } else {
-              ForEach(agentsUsingProvider(p.id, this.bindings), (b: AgentProviderBinding, idx: number) => {
-                if (idx > 0) {
-                  Divider().color(this.palette.lineSubtle).margin({ left: 16 })
-                }
-                Row() {
-                  Text(b.agentName)
-                    .fontSize(scaledFont(15, this.textScaleIndex))
-                    .fontColor(this.palette.ink)
-                    .layoutWeight(1)
-                  if (b.defaultProviderId === p.id) {
-                    Text(providersThemesStrings(this.lang).defaultLabel)
-                      .fontSize(scaledFont(12, this.textScaleIndex))
-                      .fontColor(this.palette.control)
-                      .margin({ right: 6 })
-                  }
-                  if (this.onOpenAgent !== undefined) {
-                    KettuIcon({ icon: 'chevron-right', iconSize: 15, tint: this.palette.ink3 })
-                  }
-                }
-                .width('100%')
-                .padding({ left: 16, right: 14, top: 13, bottom: 13 })
-                .onClick(() => {
-                  if (this.onOpenAgent !== undefined) this.onOpenAgent(b.agentId);
-                })
-              }, (b: AgentProviderBinding) => b.agentId)
-            }
-          }
-          .width('100%')
-          .borderRadius(16)
-          .backgroundColor(this.palette.card)
-          .border({ width: 0.5, color: this.palette.line })
-
-          Text(providersThemesStrings(this.lang).providersUsedInFooter)
-            .fontSize(scaledFont(12, this.textScaleIndex))
-            .fontColor(this.palette.ink3)
-            .padding({ left: 4 })
-        }
-        .width('100%')
-        .alignItems(HorizontalAlign.Start)
 
         // Remove provider button
         Button(providersThemesStrings(this.lang).remove)
@@ -1441,7 +1427,7 @@ export struct ModelProvidersPage {
                 .borderRadius(12)
                 .fontColor('#FFFFFF')
                 .backgroundColor(this.palette.control)
-                .enabled(this.wizardName.trim().length > 0)
+                .enabled(this.wizardName.trim().length > 0 && Object.keys(this.wizardEndpoints()).length > 0)
                 .onClick(() => { this.wizardStep = 3; })
             }
             .width('100%')
@@ -1452,6 +1438,17 @@ export struct ModelProvidersPage {
           .backgroundColor(this.palette.card)
           .border({ width: 0.5, color: this.palette.line })
         } else {
+          if (this.wizardAgentChoices().length > 0) {
+            ProviderAgentPicks({
+              agents: this.wizardAgentChoices(),
+              picked: this.wizardAgents,
+              palette: this.palette,
+              lang: this.lang,
+              isDark: this.isDark,
+              textScaleIndex: this.textScaleIndex,
+              onPicked: (ids: string[]): void => { this.wizardAgents = ids; },
+            })
+          }
           Column({ space: 10 }) {
             Row({ space: 8 }) {
               TextInput({
@@ -1485,7 +1482,7 @@ export struct ModelProvidersPage {
             }
             .width('100%')
 
-            ForEach(this.wizardModels, (m: ProviderModel, idx: number) => {
+            ForEach(this.wizardModels, (m: ProviderModel) => {
               Row() {
                 Text(m.name ?? m.id)
                   .fontSize(scaledFont(14.5, this.textScaleIndex))
@@ -1494,18 +1491,7 @@ export struct ModelProvidersPage {
                 Toggle({ type: ToggleType.Switch, isOn: m.enabled })
                   .selectedColor(this.palette.switchOn)
                   .onChange((isOn: boolean) => {
-                    const next = this.wizardModels.slice();
-                    next[idx] = {
-                      id: m.id,
-                      name: m.name,
-                      enabled: isOn,
-                      contextWindow: m.contextWindow,
-                      maxOutput: m.maxOutput,
-                      pricing: m.pricing,
-                      capabilities: m.capabilities,
-                      custom: m.custom,
-                    };
-                    this.wizardModels = next;
+                    this.wizardModels = changedProviderModels(this.wizardModels, m.id, { enabled: isOn });
                   })
               }
               .width('100%')
@@ -1549,6 +1535,7 @@ export struct ModelProvidersPage {
       .padding({ left: 16, right: 16, top: 6, bottom: Math.max(28, this.bottomInset + 20) })
     }
     .layoutWeight(1)
+    .align(Alignment.TopStart)
     .scrollBar(BarState.Off)
   }
 

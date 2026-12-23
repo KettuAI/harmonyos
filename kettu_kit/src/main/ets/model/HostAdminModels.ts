@@ -1431,7 +1431,6 @@ export function evaluateRemoteDisconnectGuard(
 
 // ---------------------------------------------------------------------------
 // Model Providers (`ProviderTypes.swift`, `providers.*`, `agentProviders.listAll`)
-// One-way principle: providers manage endpoints/keys/models only; agents pick providers.
 // ---------------------------------------------------------------------------
 
 export type ProviderCategory = 'builtin' | 'aggregator' | 'local' | 'custom';
@@ -1486,6 +1485,10 @@ export interface ProviderModel {
   reasoning?: boolean;
   reasoningLevels?: string[];
   missingUpstream?: boolean;
+  /** Where the model comes from: `preset`, `synced` or `custom`. */
+  source?: string;
+  /** The model as the computer sent it, so that saving one change keeps the rest. */
+  wire?: Object;
 }
 
 export interface ProviderBalance {
@@ -1510,6 +1513,8 @@ export interface ProviderPreset {
   supportsBalance?: boolean;
   supportsModelSync?: boolean;
   envVars: string[];
+  /** The preset as the computer sent it, for what a provider made from it takes over. */
+  wire?: Object;
 }
 
 export interface HostModelProvider {
@@ -1557,13 +1562,8 @@ export interface DiscoveredConfigProvider {
   presetId?: string;
   models: string[];
   alreadyImported?: boolean;
-}
-
-export interface AgentProviderBinding {
-  agentId: string;
-  agentName: string;
-  providerIds: string[];
-  defaultProviderId?: string;
+  /** The agent whose configuration file names it. */
+  agentId?: string;
 }
 
 export interface SessionProviderView {
@@ -1665,24 +1665,6 @@ export function providerEndpointsSummary(endpoints: ProviderEndpoints): string[]
   }
   if (endpoints.openaiResponses !== undefined && endpoints.openaiResponses.trim().length > 0) {
     out.push(`Responses: ${endpoints.openaiResponses.trim()}`);
-  }
-  return out;
-}
-
-/**
- * One-way read-only reverse lookup: returns agents that selected this model provider.
- * Model providers never assign agents; agents choose their own model providers.
- */
-export function agentsUsingProvider(
-  providerId: string,
-  bindings: AgentProviderBinding[],
-): AgentProviderBinding[] {
-  const out: AgentProviderBinding[] = [];
-  for (let i = 0; i < bindings.length; i++) {
-    const b = bindings[i];
-    if (b.providerIds.includes(providerId) || b.defaultProviderId === providerId) {
-      out.push(b);
-    }
   }
   return out;
 }
