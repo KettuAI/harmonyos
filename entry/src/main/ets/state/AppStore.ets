@@ -235,6 +235,7 @@ import {
   trackerDismissCompleted,
   trackerFailAction,
   trackerFinishAction,
+  trackerIsRestarting,
   trackerReconcileAfterReconnect,
   UpdateConfirmationAction,
   UpdateOwnRelayInput,
@@ -863,6 +864,8 @@ export class AppStore {
   requestBarHeight: number = 0;
   dustHiddenSessionIds: string[] = [];
   dustHiddenTaskIds: string[] = [];
+  /** Component ids of the rows whose dust is on the screen in their place. */
+  dustVeil: string[] = [];
   private dustHeldSessionIds: Set<string> = new Set();
   private dustHeldTaskIds: Set<string> = new Set();
   threads: Record<string, SessionThread> = {};
@@ -1254,7 +1257,9 @@ export class AppStore {
   readRingLimits(): void {
     const feed = this.ensureUsageLimitsFeed();
     const all = this.allUsageHosts();
-    feed.updateHosts(all, this.usageHosts().map((host: UsageHost): string => host.id));
+    const picked = this.selectedHostId;
+    feed.updateHosts(all, all.map((host: UsageHost): string => host.id)
+      .filter((id: string): boolean => picked === null || id === picked));
     for (const host of all) {
       if (host.online) feed.ensureHostAgents(host.id);
     }
@@ -1327,7 +1332,7 @@ export class AppStore {
     } catch (error) {
       // An older computer has no conversation search: its titles are still looked through.
       if (!this.isMethodUnavailable(error as Error)) throw error as Error;
-      const none: ConversationSearch = { hits: [], indexing: false };
+      const none: ConversationSearch = { hits: [], indexing: false, unsupported: true };
       return none;
     }
   }
@@ -1499,6 +1504,11 @@ export class AppStore {
   private syncDustHiddenLists(): void {
     this.dustHiddenSessionIds = Array.from(this.dustHeldSessionIds);
     this.dustHiddenTaskIds = Array.from(this.dustHeldTaskIds);
+  }
+
+  veilRows(componentIds: string[], veiled: boolean): void {
+    const rest = this.dustVeil.filter((id: string): boolean => componentIds.indexOf(id) < 0);
+    this.dustVeil = veiled ? rest.concat(componentIds) : rest;
   }
 
   holdDeleteSession(fullSessionId: string): void {
@@ -8626,7 +8636,7 @@ export class AppStore {
       if (this.hostOfflineSince[host.id] !== undefined) {
         this.hostOfflineSince = recordDropKey(this.hostOfflineSince, host.id);
       }
-    } else if (previous?.signal === 'connected' || (this.hostOfflineSince[host.id] === undefined && (signal === 'offline' || signal === 'unreachable' || signal === 'reconnecting'))) {
+    } else if (previous?.signal === 'connected') {
       this.hostOfflineSince = recordSet(this.hostOfflineSince, host.id, Date.now());
     }
     const next = this.hostSummary(host, signal === 'connected' ? host.route : 'offline', signal, reason);
@@ -8906,6 +8916,10 @@ export class AppStore {
   private restoreCachedLists(hostId: string): void {
     const cached = this.deviceCache?.lists(hostId);
     if (cached === undefined) return;
+    // The lists were last current when they were saved, which is also when the computer was last seen.
+    if (this.hostOfflineSince[hostId] === undefined) {
+      this.hostOfflineSince = recordSet(this.hostOfflineSince, hostId, cached.savedAt);
+    }
     if (!this.sessions.some((s: SessionSummary): boolean => s.hostId === hostId)) {
       const combined = cached.sessions.concat(cached.subSessions ?? [])
         .map((s: SessionSummary): SessionSummary => this.qualifySession(hostId, s));
@@ -9332,14 +9346,18 @@ export class AppStore {
    *
    * `state` puts the sample computers in one state: `one` and `calm` (one or two computers, nothing waiting),
    * `bare` (one computer with nothing on it), `none` (no computer), and `connecting`, `reconnecting`, `offline`,
-   * `unreachable` or `update` for the second one, with `_all` added for every computer.
+   * `unreachable` or `update` for the second one, with `_all` added for every computer. `nonet` is a phone
+   * without a network, `pair` a computer asking to be paired, and `x` a long list with names of every length,
+   * a session with children, risky requests and Bots nobody uses.
    */
   loadDemoHosts(state: string = ''): void {
     const every = state.endsWith('_all');
     const word = every ? state.substring(0, state.length - 4) : state;
-    const scene = word === 'bare' || word === 'calm' ? word : (word === 'one' ? 'calm' : '');
+    const scene = word === 'bare' || word === 'calm' || word === 'x' ? word : (word === 'one' ? 'calm' : '');
     const all = createDemoPairedHosts();
     const seeds = word === 'none' ? [] : (word === 'one' || word === 'bare' ? all.slice(0, 1) : all);
+    if (word === 'nonet') AppStorage.setOrCreate<string>('kettu_host_network', '');
+    if (word === 'pair') setTimeout((): void => this.askDemoPairing(), 1500);
     this.onboardingFinished = true;
     this.hostStorageError = false;
     if ((AppStorage.get<string>('globalSearch.history') ?? '[]') === '[]') {
@@ -9390,15 +9408,29 @@ export class AppStore {
         (update: LiveSessionUpdate): void => this.receiveUpdate(host.id, update),
       );
       this.clients.set(host.id, client);
-      const down: string[] = ['connecting', 'reconnecting', 'offline', 'unreachable', 'update'];
-      if (!down.includes(word) || (!every && i === 0)) {
+      const down: string[] = ['nonet', 'connecting', 'reconnecting', 'offline', 'unreachable', 'update'];
+      if (!down.includes(word) || (!every && i === 0 && word !== 'nonet')) {
         this.connected(host, false, 'demo-harmony-phone');
       } else if (word === 'update') {
         this.showHost(host, 'unreachable', 'update_host');
       } else {
-        this.showHost(host, word as HostSignal);
+        if (word === 'nonet' || word === 'offline') {
+          this.hostOfflineSince = recordSet(this.hostOfflineSince, host.id, Date.now() - 25 * 60000);
+        }
+        this.showHost(host, word === 'nonet' ? 'offline' : word as HostSignal);
       }
     }
+  }
+
+  /** A made-up request to pair, put off once so that Home has its notice. */
+  private askDemoPairing(): void {
+    const now = Date.now();
+    this.frontPairingRequest = {
+      key: 'host:demo:1', expectedHosts: [], targets: [],
+      device: { name: 'Test Phone', platform: 'ios', model: 'Phone', kind: 'phone', known: false },
+      code: '123456', ready: true, deviceConfirmed: false, startedAt: now, expiresAt: now + 600000,
+    };
+    this.pairingRequestDismissed = true;
   }
 
   /** Debug-only reset to inspect onboarding flows on an emulator even after demo hosts loaded. */
@@ -9702,6 +9734,12 @@ export class AppStore {
     const next = trackerConnectionChanged(prev, false, Date.now());
     this.hostUpdateTrackersByHost = recordSet(this.hostUpdateTrackersByHost, hostId, next);
     this.hostUpdatesRevision++;
+  }
+
+  /** The computer dropped out to install an update and is expected back. */
+  isHostRestartingForUpdate(hostId: string): boolean {
+    const tracker = this.hostUpdateTrackersByHost[hostId];
+    return tracker !== undefined && !this.isHostConnected(hostId) && trackerIsRestarting(tracker);
   }
 
   private async reconcileHostUpdateOnConnect(hostId: string, version: string): Promise<void> {

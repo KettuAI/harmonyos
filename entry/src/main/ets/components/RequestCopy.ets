@@ -14,7 +14,7 @@ import {
   permissionSubject,
   projectMcpIsWhole,
 } from '@kettu/kit';
-import type { OpenRequest, TaskViewSummary, WorkflowSuggestionItem } from '@kettu/kit';
+import type { OpenRequest, TaskStepSummary, TaskViewSummary, WorkflowSuggestionItem } from '@kettu/kit';
 import type { NeedItem, PendingSessionAskState } from '../state/RequestStore';
 import type { AppLanguage } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
@@ -227,6 +227,22 @@ export function openRequestHeadline(
   }
 }
 
+/** What a task waits for, with the step's name. */
+function taskNeedLine(item: NeedItem, view: TaskViewSummary | undefined, lang: AppLanguage): string {
+  const zh = lang === 'zh-CN';
+  const need = view !== undefined && view.needs.length > 0 ? view.needs[0] : undefined;
+  const steps = (view?.summary ?? item.task)?.steps ?? [];
+  const name = steps.find((step: TaskStepSummary): boolean => step.id === need?.stepId)?.name ?? need?.stepId ?? '';
+  switch (need?.kind) {
+    case 'review': return zh ? `${name} 在等你审阅` : `${name} is waiting for your review`;
+    case 'person': return zh ? `轮到你：${name}` : `Your turn: ${name}`;
+    case 'stuck': return zh ? `${name} 卡住了` : `${name} is stuck`;
+    case 'blocked': return zh ? `${name} 开不了工` : `${name} can't start`;
+    case 'end_merge': return zh ? '结束时任务的分支没能合并' : 'The task\'s branch didn\'t merge at the end';
+    default: return item.hostOnline ? projectStrings(lang).readingRequest : projectStrings(lang).waitingForYou;
+  }
+}
+
 /** One-line summary shown in RequestBar or a waiting session row. */
 export function needItemSummary(
   item: NeedItem,
@@ -236,23 +252,7 @@ export function needItemSummary(
 ): string {
   const ps = projectStrings(lang);
   if (item.kind === 'task' && item.task !== undefined) {
-    const primaryNeed = taskView !== undefined && taskView.needs.length > 0 ? taskView.needs[0] : undefined;
-    if (primaryNeed?.kind === 'review') {
-      return lang === 'zh-CN' ? '等待审查通过' : 'Ready for your review';
-    }
-    if (primaryNeed?.kind === 'person' || primaryNeed?.kind === 'asking') {
-      return lang === 'zh-CN' ? '需要你的输入' : 'Needs your input';
-    }
-    if (primaryNeed?.kind === 'stuck' || primaryNeed?.kind === 'blocked' || item.task.error) {
-      return lang === 'zh-CN' ? '任务卡住，需要处理' : 'Task stuck — needs attention';
-    }
-    if (primaryNeed?.kind === 'end_merge') {
-      return lang === 'zh-CN' ? '分支合并冲突待解决' : 'Merge conflict to resolve';
-    }
-    if (item.task.needsYou) {
-      return lang === 'zh-CN' ? '等待审查或继续' : 'Waiting for review';
-    }
-    return ps.waitingForYou;
+    return taskNeedLine(item, taskView, lang);
   }
   if (item.request !== undefined) {
     const direct = openRequestHeadline(item.request, item.folder, item.hostName, lang);

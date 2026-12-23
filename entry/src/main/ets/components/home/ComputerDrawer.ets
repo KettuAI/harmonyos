@@ -3,10 +3,10 @@
 // a computer stand at the top.
 
 import {
-  formatByteRate, formatDiskBytes, formatLoadPercent, formatMemoryOf, formatWatts, hostBatteryLevel, hostDiskLevel,
+  buildHomeGroups, formatByteRate, formatDiskBytes, formatLoadPercent, formatMemoryOf, formatWatts, hostBatteryLevel, hostDiskLevel,
   hostDiskUsedShare, hostMemoryLevel, hostMemoryPercent, primaryPowerReading,
 } from '@kettu/kit';
-import type { HostBattery, HostLoad, HostSummary, LoadLevel, SessionSummary } from '@kettu/kit';
+import type { HostBattery, HostLoad, HostSummary, LoadLevel } from '@kettu/kit';
 import type { AppStore } from '../../state/AppStore';
 import { fillIn, homeWords } from '../../theme/HomeWords';
 import type { HomeWords } from '../../theme/HomeWords';
@@ -31,6 +31,7 @@ const PLAIN_ROW: number = 59;
 const METER_ROW: number = 93;
 const FULL_ROW: number = 133;
 const BELOW: number = 46;
+const METER_GAP: number = 14;
 
 /** A share as a short bar under its name and value. */
 @Component
@@ -43,6 +44,8 @@ struct LoadMeter {
   @Prop note: string = '';
   @Prop palette: ThemePalette;
   @Prop textSizeIndex: number = 2;
+  /** The size of the name, one for the meters that stand side by side. */
+  @Prop nameSize: number = 12;
 
   private ink(): string {
     return this.level === 'critical' ? this.palette.danger : this.level === 'warn' ? this.palette.warning
@@ -58,10 +61,10 @@ struct LoadMeter {
     Column({ space: 4 }) {
       Row({ space: 4 }) {
         Text(this.name)
-          .maxFontSize(scaledFont(TypeSize.small, this.textSizeIndex))
-          .minFontSize(9)
+          .fontSize(this.nameSize)
           .fontColor(this.palette.ink3)
           .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1);
         if (this.value.length > 0) {
           Text(this.value)
@@ -129,6 +132,8 @@ export struct ComputerDrawer {
   sheets: HomeSheets | undefined = undefined;
   onPutAway: () => void = () => {};
   onPick: (hostId: string | null) => void = () => {};
+  /** The room the meters have, once laid out. */
+  @State private metersWidth: number = 0;
   @State private pulledUp: boolean = false;
   private watched: string[] = [];
 
@@ -174,10 +179,6 @@ export struct ComputerDrawer {
     return this.store.isHostConnected(host.id) && this.store.isHostLoadSupported(host.id);
   }
 
-  private away(host: HostSummary): boolean {
-    return !this.store.isHostConnected(host.id) && host.signal !== 'connecting' && host.signal !== 'reconnecting';
-  }
-
   private picked(): string {
     const id = this.store.selectedHostId;
     return id !== null && this.store.hostById(id) !== undefined ? id : '';
@@ -197,8 +198,8 @@ export struct ComputerDrawer {
   }
 
   private running(hostId: string): number {
-    return this.store.sessions.filter((s: SessionSummary): boolean =>
-      s.hostId === hostId && s.archivedAt === undefined && s.phase === 'running').length;
+    return buildHomeGroups(this.store.sessions.concat(this.store.subSessions), this.store.tasks,
+      this.store.taskSessions, hostId).running.length;
   }
 
   private load(hostId: string): HostLoad | undefined {
@@ -206,7 +207,8 @@ export struct ComputerDrawer {
   }
 
   private way(host: HostSummary): string {
-    const way = pickerConnectionText(host, this.store.hostOfflineSince[host.id], this.lang, Date.now());
+    const way = pickerConnectionText(host, this.store.hostOfflineSince[host.id], this.lang, Date.now(),
+      this.store.isHostRestartingForUpdate(host.id));
     const running = this.running(host.id);
     return running > 0 ? `${way} · ${fillIn(this.w().runningCount, running)}` : way;
   }
@@ -364,16 +366,38 @@ export struct ComputerDrawer {
     .flexShrink(0);
   }
 
+  private textWidth(text: string, weight: FontWeight): number {
+    return this.getUIContext().px2vp(Number(this.getUIContext().getMeasureUtils().measureTextSize({
+      textContent: text, fontSize: this.font(TypeSize.small), fontWeight: weight, maxLines: 1,
+    }).width));
+  }
+
+  /** The size at which the longest of the three names fits, so all three have the same. */
+  private meterNameSize(hostId: string): number {
+    const size = this.font(TypeSize.small);
+    const load = this.load(hostId);
+    if (this.metersWidth <= 0 || load === undefined) return size;
+    const names = ['CPU', this.w().memory, this.w().disk];
+    const values = [formatLoadPercent(load.cpu.percent), formatLoadPercent(hostMemoryPercent(load.memory)),
+      load.disk !== undefined ? formatDiskBytes(load.disk.free) : '–'];
+    let share = 1;
+    for (let i = 0; i < names.length; i++) {
+      const room = (this.metersWidth - 2 * METER_GAP) / 3 - 5 - this.textWidth(values[i], FontWeight.Medium);
+      share = Math.min(share, room / this.textWidth(names[i], FontWeight.Normal));
+    }
+    return Math.max(8, Math.floor(size * share * 10) / 10);
+  }
+
   @Builder
   private Meters(hostId: string) {
-    Row({ space: 14 }) {
+    Row({ space: METER_GAP }) {
       LoadMeter({
         name: 'CPU',
         value: this.load(hostId) !== undefined ? formatLoadPercent(this.load(hostId)!.cpu.percent) : '',
         share: (this.load(hostId)?.cpu.percent ?? 0) / 100,
         note: this.full() && this.load(hostId) !== undefined
           ? fillIn(this.w().cores, this.load(hostId)!.cpu.cores) : '',
-        palette: this.palette, textSizeIndex: this.store.textSizeIndex,
+        palette: this.palette, textSizeIndex: this.store.textSizeIndex, nameSize: this.meterNameSize(hostId),
       });
       LoadMeter({
         name: this.w().memory,
@@ -382,7 +406,7 @@ export struct ComputerDrawer {
         level: this.load(hostId) !== undefined ? hostMemoryLevel(this.load(hostId)!.memory) : 'ok',
         note: this.full() && this.load(hostId) !== undefined
           ? formatMemoryOf(this.load(hostId)!.memory, this.lang === 'zh-CN') : '',
-        palette: this.palette, textSizeIndex: this.store.textSizeIndex,
+        palette: this.palette, textSizeIndex: this.store.textSizeIndex, nameSize: this.meterNameSize(hostId),
       });
       LoadMeter({
         name: this.w().disk,
@@ -392,10 +416,13 @@ export struct ComputerDrawer {
         level: this.load(hostId)?.disk !== undefined ? hostDiskLevel(this.load(hostId)!.disk!) : 'ok',
         note: this.full() && this.load(hostId)?.disk !== undefined
           ? fillIn(this.w().freeOf, formatDiskBytes(this.load(hostId)!.disk!.total)) : '',
-        palette: this.palette, textSizeIndex: this.store.textSizeIndex,
+        palette: this.palette, textSizeIndex: this.store.textSizeIndex, nameSize: this.meterNameSize(hostId),
       });
     }
     .width('100%')
+    .onSizeChange((_old: SizeOptions, next: SizeOptions): void => {
+      if (typeof next.width === 'number') this.metersWidth = next.width;
+    })
     .alignItems(VerticalAlign.Top)
     .margin({ top: 9 });
     if (this.full() && (this.load(hostId)?.network !== undefined ||
@@ -478,7 +505,7 @@ export struct ComputerDrawer {
     .width('100%')
     .alignItems(VerticalAlign.Top)
     .padding({ left: 16, right: 16, top: 10, bottom: 10 })
-    .opacity(this.away(host) ? 0.5 : 1)
+    .opacity(host.signal === 'offline' ? 0.5 : 1)
     .accessibilityGroup(true)
     .accessibilitySelected(this.several() && this.picked() === host.id)
     .stateStyles({ pressed: this.pressedStyle, normal: this.normalStyle })

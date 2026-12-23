@@ -87,10 +87,10 @@ export struct ToastOverlay {
     const size = this.getUIContext().getMeasureUtils().measureTextSize({
       textContent: this.toast.actionLabel,
       fontSize: scaledFont(14.5, this.textSizeIndex),
-      fontWeight: FontWeight.Medium,
+      fontWeight: 600,
       maxLines: 1,
     });
-    return Math.ceil(this.getUIContext().px2vp(Number(size.width ?? 0))) + 24;
+    return Math.ceil(this.getUIContext().px2vp(Number(size.width ?? 0))) + 9 + 6 + 2;
   }
 
   /** What the message may take: a row as wide as its content does not shrink a long text by itself. */
@@ -99,13 +99,40 @@ export struct ToastOverlay {
     return Math.max(80, pill - 32 - (this.toast.icon.length > 0 ? 26 : 0) - this.actionWidth());
   }
 
+  /** Two lines of the message; what does not fit goes from its middle, so a name's end can be read. */
+  private shown(): string {
+    const whole = this.toast.message;
+    const measure = this.getUIContext().getMeasureUtils();
+    const fontSize = scaledFont(14.5, this.textSizeIndex);
+    const room = this.messageWidth();
+    const fits = (text: string): boolean => {
+      const free = Number(measure.measureTextSize({ textContent: text, fontSize, constraintWidth: room }).height);
+      const two = Number(measure.measureTextSize({
+        textContent: text, fontSize, constraintWidth: room, maxLines: 2,
+      }).height);
+      return free <= two + 1;
+    };
+    if (fits(whole)) return whole;
+    const letters = Array.from(whole);
+    let low = 0;
+    let high = letters.length - 1;
+    const cut = (kept: number): string =>
+      `${letters.slice(0, Math.ceil(kept / 2)).join('')}…${letters.slice(letters.length - Math.floor(kept / 2)).join('')}`;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      if (fits(cut(middle))) low = middle;
+      else high = middle - 1;
+    }
+    return cut(low);
+  }
+
   build() {
     if (this.toast.id > 0 && this.toast.message.length > 0) {
       Row({ space: 9 }) {
         if (this.toast.icon.length > 0) {
           KettuIcon({ icon: this.toast.icon, iconSize: 17, tint: this.palette.toastInk });
         }
-        Text(this.toast.message)
+        Text(this.shown())
           .fontSize(scaledFont(14.5, this.textSizeIndex))
           .fontColor(this.palette.toastInk)
           .maxLines(2)
@@ -115,21 +142,21 @@ export struct ToastOverlay {
         if (this.toast.actionLabel.length > 0) {
           Button(this.toast.actionLabel, { type: ButtonType.Normal })
             .fontSize(scaledFont(14.5, this.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
+            .fontWeight(600)
             .fontColor('#FFFFFF')
             .backgroundColor(Color.Transparent)
             .constraintSize({ minHeight: 44 })
             .flexShrink(0)
-            .padding({ left: 8, right: 4 })
+            .padding({ left: 6, right: 0 })
             .onClick((): void => runAppToastAction());
         }
       }
       .alignItems(VerticalAlign.Center)
       .constraintSize({ minHeight: 44, maxWidth: Math.min(this.windowWidth - 48, 560) })
-      .padding({ left: 16, right: this.toast.actionLabel.length > 0 ? 12 : 16, top: 0, bottom: 0 })
+      .padding({ left: 16, right: 16, top: 0, bottom: 0 })
       .backgroundColor(this.palette.toast)
       .borderRadius(999)
-      .shadow({ radius: 18, color: '#660A1018', offsetY: 10 })
+      .shadow({ radius: 30, color: '#800A1018', offsetY: 12 })
       .margin({ bottom: this.bottomOffset })
       .onClick((): void => {
         if (this.toast.actionLabel.length === 0) {

@@ -34,6 +34,7 @@ import { GlassButton } from './GlassParts';
 import { buildPanoramaLiveJobs } from './OverviewReviewTypes';
 import type { PanoramaLiveJob } from './OverviewReviewTypes';
 import { formatRelativeClock } from './ClockText';
+import { KettuButton } from './KettuControls';
 import { KettuIcon } from './KettuIcon';
 import { QuestionCard } from './QuestionCard';
 import { NeedSourceMark } from './RequestBar';
@@ -140,6 +141,9 @@ export struct RequestSheet {
 
   private ensureJustSaidLoaded(): void {
     const item = this.current();
+    if (item?.task !== undefined && item.hostOnline) {
+      void this.store.loadTaskView(item.hostId, item.task.id, item.task.updatedAt);
+    }
     if (item === undefined || item.sessionId === undefined || !item.hostOnline) return;
     const req = this.activeRequestOf(item);
     if (req === undefined || req.kind !== 'permission') return;
@@ -368,11 +372,21 @@ export struct RequestSheet {
             .padding(14)
             .borderRadius(14)
             .backgroundColor(this.palette.subtle);
+          this.WayThere(item);
         }
         .width('100%');
       }
     }
     .width('100%');
+  }
+
+  /** For what is only settled on a page of its own, a way there. */
+  @Builder
+  private WayThere(item: NeedItem) {
+    KettuButton({
+      text: this.jumpLabel(item), buttonStyle: 'raised', palette: this.palette, textSizeIndex: this.textSizeIndex,
+      onTap: (): void => this.open(item),
+    });
   }
 
   @Builder
@@ -390,6 +404,7 @@ export struct RequestSheet {
         .padding(14)
         .borderRadius(14)
         .backgroundColor(this.palette.subtle);
+        this.WayThere(item);
       }
       .width('100%');
     } else if (item.kind === 'task' && item.task !== undefined) {
@@ -406,6 +421,7 @@ export struct RequestSheet {
         .padding(14)
         .borderRadius(14)
         .backgroundColor(this.palette.subtle);
+        this.WayThere(item);
       }
       .width('100%');
     } else if (this.activeRequestOf(item) !== undefined) {
@@ -451,6 +467,7 @@ export struct RequestSheet {
               this.store.refreshPendingAsks([item.sessionId!]);
             });
         }
+        this.WayThere(item);
       }
       .width('100%');
     }

@@ -29,6 +29,9 @@ export struct GlassButton {
   @Prop label: string = '';
   @Prop buttonSize: number = BarSize.drawerButton;
   @Prop iconSize: number = 20;
+  /** The icon's colour, the ink unless given. */
+  @Prop tint: string = '';
+  @Prop usable: boolean = true;
   @Prop palette: ThemePalette;
   @Prop isDark: boolean = false;
   @State private pressed: boolean = false;
@@ -40,7 +43,9 @@ export struct GlassButton {
         // The thin material turns near black over a dark page: a light veil inside lifts it.
         Column().width('100%').height('100%').backgroundColor('#1FFFFFFF');
       }
-      KettuIcon({ icon: this.icon, iconSize: this.iconSize, tint: this.palette.ink });
+      KettuIcon({
+        icon: this.icon, iconSize: this.iconSize, tint: this.tint.length > 0 ? this.tint : this.palette.ink,
+      });
     }
     .width(this.buttonSize)
     .height(this.buttonSize)
@@ -51,6 +56,7 @@ export struct GlassButton {
     .shadow(glassShadow(this.isDark))
     .scale({ x: this.pressed ? 0.93 : 1, y: this.pressed ? 0.93 : 1 })
     .animation({ duration: 120, curve: Curve.EaseOut })
+    .enabled(this.usable)
     .accessibilityText(this.label)
     .accessibilityRole(AccessibilityRoleType.BUTTON)
     .onTouch((event: TouchEvent): void => {

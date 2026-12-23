@@ -40,6 +40,14 @@ export interface HomeWords {
   filter: string;
   clear: string;
   retry: string;
+  reconnecting: string;
+  updating: string;
+  restartingForUpdate: string;
+  asOf: string;
+  allAway: string;
+  oneAway: string;
+  allOld: string;
+  noNetwork: string;
   deviceOffline: string;
   phone: string;
   tablet: string;
@@ -71,8 +79,6 @@ export interface HomeWords {
   showArchivedCount: string;
   files: string;
   changes: string;
-  artifacts: string;
-  importSessions: string;
   archiveProject: string;
   removeProject: string;
   pin: string;
@@ -108,6 +114,7 @@ export interface HomeWords {
   deleteSessionTitle: string;
   deleteSessionNote: string;
   deleteTaskTitle: string;
+  deleteTaskNote: string;
   removeProjectTitle: string;
   removeProjectNote: string;
   removeProjectRunning: string;
@@ -164,6 +171,15 @@ export interface HomeWords {
   tryAgain: string;
   pairingWaits: string;
   review: string;
+  idleHead: string;
+  idleNote: string;
+  deleteIdle: string;
+  deleteIdleOne: string;
+  keepAllIdle: string;
+  cleanIdle: string;
+  lastActive: string;
+  neverActive: string;
+  cleanFailed: string;
 }
 
 const EN: HomeWords = {
@@ -204,6 +220,14 @@ const EN: HomeWords = {
   filter: 'Filter: {name}',
   clear: 'Clear',
   retry: 'Retry',
+  reconnecting: 'Reconnecting',
+  updating: 'Updating…',
+  restartingForUpdate: 'Restarting to install update…',
+  asOf: 'As of {n}',
+  allAway: 'No computer is connected. Open Kettu on your computer and its sessions show here.',
+  oneAway: '{name} is not connected. Open Kettu on it and its sessions show here.',
+  allOld: 'Kettu on your computer is too old. Update it there and its sessions show here.',
+  noNetwork: 'Sessions show here once this device is back on a network.',
   deviceOffline: 'Your {device} is offline',
   phone: 'phone',
   tablet: 'tablet',
@@ -235,8 +259,6 @@ const EN: HomeWords = {
   showArchivedCount: 'Show archived ({n})',
   files: 'Files',
   changes: 'Changes',
-  artifacts: 'Artifacts',
-  importSessions: 'Import sessions…',
   archiveProject: 'Archive project…',
   removeProject: 'Remove project…',
   pin: 'Pin',
@@ -271,7 +293,8 @@ const EN: HomeWords = {
   archiveProjectNote: 'Its sessions are archived and hidden from Home. The folder on {name} stays.',
   deleteSessionTitle: 'Delete this session?',
   deleteSessionNote: '“{name}” and its conversation are deleted on {m}.',
-  deleteTaskTitle: 'Delete this task?',
+  deleteTaskTitle: 'Delete “{name}”?',
+  deleteTaskNote: 'The task and its steps\' sessions can\'t be restored. Archive keeps them.',
   removeProjectTitle: 'Remove {name}?',
   removeProjectNote: 'The folder and its files stay on {name}.',
   removeProjectRunning: '{n} running sessions stop.',
@@ -328,6 +351,15 @@ const EN: HomeWords = {
   tryAgain: 'That did not work. Try again.',
   pairingWaits: 'A device asks to pair',
   review: 'Review',
+  idleHead: 'Idle for 30+ days',
+  idleNote: 'Deleting removes the Bot and its workspace files while keeping historical work sessions.',
+  deleteIdle: 'Delete {n} selected Bots',
+  deleteIdleOne: 'Delete 1 selected Bot',
+  keepAllIdle: 'Keep all & dismiss reminder',
+  cleanIdle: 'Clean up idle Bots',
+  lastActive: 'Last active {n}',
+  neverActive: 'Never active',
+  cleanFailed: 'Couldn\'t clean up Bots',
 };
 
 const ZH: HomeWords = {
@@ -368,6 +400,14 @@ const ZH: HomeWords = {
   filter: '筛选：{name}',
   clear: '清除',
   retry: '重试',
+  reconnecting: '正在重连',
+  updating: '正在更新…',
+  restartingForUpdate: '正在重启以安装更新…',
+  asOf: '截至 {n}',
+  allAway: '电脑都没连上。在电脑上打开 Kettu，连上后会话会显示在这里。',
+  oneAway: '{name} 没连上。在那台电脑上打开 Kettu，连上后会话会显示在这里。',
+  allOld: '电脑上的 Kettu 太旧了。在电脑上更新后，会话会显示在这里。',
+  noNetwork: '这台设备连上网络后，会话会显示在这里。',
   deviceOffline: '你的{device}没有网络',
   phone: '手机',
   tablet: '平板',
@@ -399,8 +439,6 @@ const ZH: HomeWords = {
   showArchivedCount: '显示已归档（{n}）',
   files: '文件',
   changes: '更改',
-  artifacts: '产物',
-  importSessions: '导入会话…',
   archiveProject: '归档项目…',
   removeProject: '移除项目…',
   pin: '置顶',
@@ -435,7 +473,8 @@ const ZH: HomeWords = {
   archiveProjectNote: '它的会话将被归档并从首页隐藏。{name} 上的文件夹会保留。',
   deleteSessionTitle: '删除这个会话？',
   deleteSessionNote: '“{name}”和它的对话会从 {m} 上删除。',
-  deleteTaskTitle: '删除这个任务？',
+  deleteTaskTitle: '删除“{name}”？',
+  deleteTaskNote: '需求和它各步骤的会话删除后无法恢复。归档会保留它们。',
   removeProjectTitle: '移除 {name}？',
   removeProjectNote: '文件夹和里面的文件留在 {name} 上。',
   removeProjectRunning: '{n} 个运行中的会话会停止。',
@@ -492,6 +531,15 @@ const ZH: HomeWords = {
   tryAgain: '没有改成，请重试。',
   pairingWaits: '有设备请求配对',
   review: '查看',
+  idleHead: '已闲置 30 天以上',
+  idleNote: '删除会移除该 Bot 及其工作区文件，同时保留历史工作会话。',
+  deleteIdle: '删除已选的 {n} 个 Bot',
+  deleteIdleOne: '删除已选的 1 个 Bot',
+  keepAllIdle: '全部保留并忽略提醒',
+  cleanIdle: '清理闲置 Bots',
+  lastActive: '上次活跃 {n}',
+  neverActive: '从未活跃',
+  cleanFailed: '无法清理 Bots',
 };
 
 export function homeWords(lang: AppLanguage): HomeWords {

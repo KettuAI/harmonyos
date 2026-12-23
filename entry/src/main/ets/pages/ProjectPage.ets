@@ -1083,6 +1083,7 @@ export struct ProjectPage {
       }
       .width('100%')
       .id(`proj-node-${node.id}`)
+      .opacity(this.store.dustVeil.indexOf(`proj-node-${node.id}`) >= 0 ? 0 : 1)
       .bindContextMenu((): void => { this.NodeContextMenu(node); }, ResponseType.LongPress);
     }
     .swipeAction({

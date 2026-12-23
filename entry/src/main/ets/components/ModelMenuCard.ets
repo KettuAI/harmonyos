@@ -41,6 +41,7 @@ import { scaledFont } from '../theme/Typography';
 import { agentMarkMedia } from './AgentMark';
 import { KettuIcon } from './KettuIcon';
 import { KettuSegmented } from './ComposerParts';
+import { SoftSwitch } from './SoftSwitch';
 
 const BAR_WIDTH: number = 32;
 const BAR_GAP: number = 10;
@@ -978,15 +979,11 @@ export struct ModelMenuCard {
       // value branch; upgrade if ArkUI fixes nesting.
       if (isBooleanOn(option)) {
         Toggle({ type: ToggleType.Switch, isOn: true })
-          .selectedColor(this.palette.switchOn)
-          .width(36)
-          .height(20)
+          .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track, true))
           .hitTestBehavior(HitTestMode.None);
       } else {
         Toggle({ type: ToggleType.Switch, isOn: false })
-          .selectedColor(this.palette.switchOn)
-          .width(36)
-          .height(20)
+          .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track, true))
           .hitTestBehavior(HitTestMode.None);
       }
     }

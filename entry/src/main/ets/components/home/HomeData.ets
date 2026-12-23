@@ -2,7 +2,7 @@
 // what every computer has; the lines are what the list draws of it, one for each row.
 
 import {
-  buildBotWorkNodes, buildHomeBoard, buildHomeGroups, homeHostFoldKey, homeNodeEnd, homeProjectEnd, homeProjectFoldKey,
+  buildBotWorkNodes, buildHomeBoard, buildHomeGroups, homeNodeEnd, homeProjectEnd, homeProjectFoldKey,
   homeRowEnd, homeTreeProjectMeta, isBotIdleEligible, limitHomeTreeRows, orderProjectRows, resolveHomeTreeOpenStates,
 } from '@kettu/kit';
 import type {
@@ -109,9 +109,7 @@ export function openChats(bot: BotView): BotChat[] {
 
 /** Every project's and computer's fold with something under it. */
 export function foldKeys(store: AppStore, board: HomeBoard): string[] {
-  const keys = allProjects(board).filter((p: HomeProjectRowModel): boolean => p.nodes.length > 0).map(projectFold);
-  if (board.parts) return keys;
-  return keys.concat(board.groups.map((g: HomeBoardGroup): string => homeHostFoldKey(g.host.id)));
+  return allProjects(board).filter((p: HomeProjectRowModel): boolean => p.nodes.length > 0).map(projectFold);
 }
 
 /** The Bots nothing has asked for in 30 days, which can be cleaned up. */

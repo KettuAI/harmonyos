@@ -199,8 +199,8 @@ export struct FoundRow {
             });
           }
           .layoutWeight(1);
-          if (this.row!.at > 0) {
-            Text(clockText(this.row!.at, this.words!, this.look!.lang))
+          if (this.row!.at > 0 || this.row!.when.length > 0) {
+            Text(this.row!.when.length > 0 ? this.row!.when : clockText(this.row!.at, this.words!, this.look!.lang))
               .fontSize(this.look!.font(TypeSize.facts))
               .fontColor(this.look!.palette.ink3);
           }

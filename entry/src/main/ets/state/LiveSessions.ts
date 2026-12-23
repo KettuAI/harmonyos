@@ -378,6 +378,8 @@ export interface SearchHit {
 export interface ConversationSearch {
   hits: SearchHit[];
   indexing: boolean;
+  /** The computer is too old to search what was said. */
+  unsupported?: boolean;
 }
 
 export interface SearchRoutine {
@@ -386,6 +388,7 @@ export interface SearchRoutine {
   name: string;
   prompt: string;
   enabled: boolean;
+  nextRunAt?: number;
 }
 
 export interface LiveSessionAck {
@@ -4468,7 +4471,8 @@ export class LiveSessions {
           throw new Error('Invalid search routine');
         }
         return { id: identifier(routine.id), hostId: this.hostId, name: routine.name,
-          prompt: routine.prompt, enabled: routine.enabled };
+          prompt: routine.prompt, enabled: routine.enabled,
+          nextRunAt: typeof routine.nextRunAt === 'number' ? routine.nextRunAt : undefined };
       });
       return {
         routines,
@@ -5806,7 +5810,8 @@ export class LiveSessions {
     const pendingProvider = raw.pendingProvider === null ? null : parsePendingSessionProvider(raw.pendingProvider);
     return {
       id, hostId: this.hostId, hostName: this.hostName,
-      title, rawTitle, projectName, projectPath, scratch,
+      title, rawTitle, untitled: origin !== 'subagent' && trimmedTitle.length === 0 ? true : undefined,
+      projectName, projectPath, scratch,
       branch: text(raw.branch) || undefined, agentId, agentName: this.agentNames.get(agentId) ?? agentId,
       model: text(raw.model), effort: 'medium', permissionMode: 'default',
       status: validStatus, attention,

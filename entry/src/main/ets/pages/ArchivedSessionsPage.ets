@@ -258,7 +258,7 @@ export struct ArchivedSessionsPage {
     const removedSet = new Set<string>(target.sessions.map((s: SessionSummary): string => s.id));
     this.selectedIds = this.selectedIds.filter((id: string): boolean => !removedSet.has(id));
     if (this.selecting && this.selectedIds.length === 0) this.selecting = false;
-    void rowDustCoordinator.dissolve(this.getUIContext(), pieces, this.palette.app, this.store.reduceMotion);
+    void rowDustCoordinator.dissolve(this.getUIContext(), this.store, pieces, this.palette.app);
   }
 
   private selectedSessionObjects(): SessionSummary[] {
@@ -754,6 +754,7 @@ export struct ArchivedSessionsPage {
                   .border({ width: 0.5, color: this.palette.line })
                   .margin({ left: 16, right: 16 })
                   .id(`arch-row-${session.id}`)
+                  .opacity(this.store.dustVeil.indexOf(`arch-row-${session.id}`) >= 0 ? 0 : 1)
                   .onClick((): void => {
                     if (this.selecting) {
                       this.toggleSelected(session.id);

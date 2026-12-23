@@ -7,6 +7,7 @@ import type { AppStore } from '../../state/AppStore';
 import type { LiveProject, SearchHit, SearchRoutine } from '../../state/LiveSessions';
 import { holdsWords } from '../../state/SearchCatalog';
 import { fillIn } from '../../theme/HomeWords';
+import { formatRoutineDateTime } from '../../theme/RoutineStrings';
 import { searchWordsFor } from '../../theme/SearchWords';
 import type { SearchWords } from '../../theme/SearchWords';
 import type { AppLanguage } from '../../theme/Strings';
@@ -31,6 +32,8 @@ export class Found {
   /** The computer named after the note. */
   host: HostSummary | undefined = undefined;
   at: number = 0;
+  /** When it comes next, instead of when it last changed. */
+  when: string = '';
   icon: string = '';
   agentId: string = '';
   /** The words may be in the note as well as in the title. */
@@ -50,7 +53,7 @@ export class Found {
   }
 
   key(): string {
-    return [this.kind, this.hostId, this.id, this.title, this.note, this.said, this.host?.name ?? '', this.at,
+    return [this.kind, this.hostId, this.id, this.title, this.note, this.said, this.host?.name ?? '', this.at, this.when,
       this.agentId].join('\n');
   }
 }
@@ -153,6 +156,7 @@ export class SearchReader {
     row.title = routine.name;
     row.note = fillIn(this.words.routine, this.store.hostById(routine.hostId)?.name ?? '');
     row.icon = 'routines';
+    if (routine.nextRunAt !== undefined) row.when = formatRoutineDateTime(routine.nextRunAt, this.lang);
     return row;
   }
 

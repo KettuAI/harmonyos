@@ -545,7 +545,8 @@ export struct NewSessionComputerSheet {
     if (hostNeedsKettuUpdate(host)) {
       return hs.updateKettuOnComputer;
     }
-    const reach = pickerConnectionText(host, this.store.hostOfflineSince[host.id], this.lang, Date.now());
+    const reach = pickerConnectionText(host, this.store.hostOfflineSince[host.id], this.lang, Date.now(),
+      this.store.isHostRestartingForUpdate(host.id));
     if (host.connection !== 'offline' && host.cpuPercent !== undefined && host.memoryPercent !== undefined) {
       const load = hs.cpuMemFormat
         .replace('{cpu}', String(Math.round(host.cpuPercent)))

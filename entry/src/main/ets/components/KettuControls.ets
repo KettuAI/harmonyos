@@ -4,7 +4,7 @@ import type { ThemePalette } from '../theme/Palette';
 import { KettuType, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 
-export type KettuButtonStyle = 'primary' | 'inkFill' | 'danger' | 'subtle' | 'ghost';
+export type KettuButtonStyle = 'primary' | 'raised' | 'inkFill' | 'danger' | 'subtle' | 'ghost';
 
 @Component
 export struct KettuButton {
@@ -14,11 +14,15 @@ export struct KettuButton {
   @Prop icon: string = '';
   @Prop enabledState: boolean = true;
   @Prop compact: boolean = false;
+  /** As wide as its words, for a button that shares its row; otherwise it takes the width it is given. */
+  @Prop hugs: boolean = false;
   @Prop textSizeIndex: number = 2;
   onTap: () => void = () => {};
 
   private bg(): ResourceColor {
     switch (this.buttonStyle) {
+      case 'raised':
+        return this.palette.raised;
       case 'inkFill':
         return this.palette.inkFill;
       case 'danger':
@@ -38,6 +42,7 @@ export struct KettuButton {
         return this.palette.onFill;
       case 'danger':
         return this.palette.dangerStrong;
+      case 'raised':
       case 'subtle':
         return this.palette.ink;
       case 'ghost':
@@ -59,7 +64,8 @@ export struct KettuButton {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis });
     }
-    .width('100%')
+    .width(this.hugs ? undefined : '100%')
+    .flexShrink(this.hugs ? 0 : undefined)
     .constraintSize({ minHeight: this.compact ? 32 : 44 })
     .padding({
       left: this.compact ? 11 : 16,
@@ -70,7 +76,10 @@ export struct KettuButton {
     .justifyContent(FlexAlign.Center)
     .backgroundColor(this.bg())
     .borderRadius(this.compact ? 8 : 12)
-    .border(this.buttonStyle === 'danger' ? { width: 0.5, color: this.palette.dangerBorder } : { width: 0 })
+    .border(this.buttonStyle === 'danger' ? { width: 0.5, color: this.palette.dangerBorder }
+      : this.buttonStyle === 'raised' ? { width: 0.5, color: this.palette.lineStrong } : { width: 0 })
+    // A finger still finds a small one.
+    .responseRegion(this.compact ? { x: 0, y: -6, width: '100%', height: 44 } : { x: 0, y: 0, width: '100%', height: '100%' })
     .opacity(this.enabledState ? 1 : 0.45)
     .enabled(this.enabledState)
     .onClick(() => {

@@ -136,6 +136,9 @@ export struct PopMenu {
   @State private title: string = '';
   @State private pressed: number = -1;
   @State private round: number = 0;
+  /** The first page's size: a further page is no smaller, or the card would find itself another place. */
+  @State private firstWidth: number = 0;
+  @State private firstHeight: number = 0;
 
   aboutToAppear(): void {
     this.read();
@@ -187,7 +190,7 @@ export struct PopMenu {
     if (entry.kind === 'line') {
       Column()
         .height(0.5)
-        .width(MenuSize.minWidth - 20)
+        .width(Math.max(this.menuWidth(), this.firstWidth) - 2 * MenuSize.padding - 20)
         .backgroundColor(this.colors().line)
         .margin({ top: 5, bottom: 5, left: 10, right: 10 });
     } else if (entry.kind === 'head') {
@@ -288,7 +291,14 @@ export struct PopMenu {
       .padding(MenuSize.padding)
       .alignItems(HorizontalAlign.Start);
     }
-    .width(this.menuWidth())
+    .width(Math.max(this.menuWidth(), this.firstWidth))
+    .constraintSize({ minHeight: this.path.length > 0 ? this.firstHeight : 0 })
+    .align(Alignment.Top)
+    .onSizeChange((_before: SizeOptions, size: SizeOptions): void => {
+      if (this.path.length > 0) return;
+      this.firstWidth = size.width as number;
+      this.firstHeight = size.height as number;
+    })
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false });
   }

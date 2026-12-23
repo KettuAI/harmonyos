@@ -68,6 +68,9 @@ import {
 } from '../state/DemoHostResponder';
 import { AppStore, resolveLanguage } from '../state/AppStore';
 import type { AppTurnCompletedEvent, HostEventUnsubscribe } from '../state/AppStore';
+import {
+  type BotRoot, NO_BOT_ROOT, botRootAfterChat, botRootAfterDelete, botRootAfterPage, hasBotRoot,
+} from '../state/BotRoot';
 import { deviceCache } from '../state/DeviceCacheStore';
 import type { HostWireEvent } from '../state/LiveSessions';
 import { notificationController } from '../state/NotificationController';
@@ -314,6 +317,8 @@ interface DockTab {
 
 // Floating dock geometry (capsule + round compose button).
 const DOCK_HEIGHT: number = BOTTOM_DOCK_HEIGHT;
+/** The system's own space beside its floating bar, for what lines up with it. */
+const DOCK_MARGIN: number = 16;
 
 @Entry
 @Component
@@ -351,8 +356,8 @@ struct Index {
   @State usageRefresh: number = 0;
   @State usageBusy: boolean = false;
   @State navStack: NavRoute[] = [];
-  @State activeBotHostId: string = '';
-  @State activeBotId: string = '';
+  /** The Bot page under every route beside the list; none on a phone. */
+  @State botRoot: BotRoot = NO_BOT_ROOT;
   @State viewportWidth: number = 0;
   @State viewportHeight: number = 0;
   @State sidebarOpenWide: boolean = true;
@@ -367,6 +372,9 @@ struct Index {
   @State showingShortcuts: boolean = false;
   @State sessionActionSignal: string = '';
   private tabsController: HdsTabsController = new HdsTabsController();
+  /** Counts the taps on each tab while it was already in use. */
+  @State private tabTops: number[] = [0, 0, 0, 0];
+  private tabChangedAt: number = 0;
   @State settingsSubPage: YouSubPage = 'none';
   @State hostsRemoteAccessHostId: string = '';
   @State dockExpanded: boolean = true;
@@ -449,7 +457,7 @@ struct Index {
     return this.isSplitLayout() &&
       !this.showsDockedSidebarNow() &&
       this.topRoute() === undefined &&
-      this.activeBotId.length === 0 &&
+      !hasBotRoot(this.botRoot) &&
       this.store.activeSessionId === null;
   }
 
@@ -483,7 +491,7 @@ struct Index {
       if (top.kind === 'session' && this.store.activeSessionId !== null) return 'session';
       return 'none';
     }
-    if (this.activeBotId.length > 0) return 'bot';
+    if (hasBotRoot(this.botRoot)) return 'bot';
     if (this.store.activeSessionId !== null) return 'session';
     return 'none';
   }
@@ -624,8 +632,7 @@ struct Index {
   private clearRoutes(): void {
     this.navStack = [];
     this.store.closeSession();
-    this.activeBotHostId = '';
-    this.activeBotId = '';
+    this.botRoot = NO_BOT_ROOT;
     this.settingsSubPage = 'none';
     this.hostsRemoteAccessHostId = '';
     this.phoneWorkbenchOpen = false;
@@ -646,18 +653,10 @@ struct Index {
     if (popped.kind === 'session') {
       if (revealed !== undefined && (revealed.kind === 'session' || revealed.kind === 'subSessions') && revealed.sessionId !== undefined) {
         void this.store.openSession(revealed.sessionId);
-      } else if (revealed !== undefined && revealed.kind === 'bot_chat' &&
-        revealed.hostId !== undefined && revealed.botId !== undefined) {
-        this.activeBotHostId = revealed.hostId;
-        this.activeBotId = revealed.botId;
-      } else {
+      } else if (revealed?.kind !== 'bot_chat') {
         this.store.closeSession();
       }
-    } else if (popped.kind === 'bot' || popped.kind === 'bot_hub') {
-      this.store.closeSession();
-      this.activeBotHostId = '';
-      this.activeBotId = '';
-    } else if (popped.kind === 'bot_chat') {
+    } else if (popped.kind === 'bot' || popped.kind === 'bot_hub' || popped.kind === 'bot_chat') {
       this.store.closeSession();
     } else if (popped.kind === 'settings') {
       this.settingsSubPage = 'none';
@@ -665,6 +664,19 @@ struct Index {
       this.hostsRemoteAccessHostId = '';
     }
     return true;
+  }
+
+  /** The page that stood beside the list goes under the others on the stack, so folding keeps it. */
+  private keepRootOnPhone(): void {
+    const bot = this.botRoot;
+    const session = this.store.activeSessionId;
+    if (hasBotRoot(bot)) {
+      const root: NavRoute = { id: this.nextRouteId(), kind: 'bot_hub', hostId: bot.hostId, botId: bot.botId };
+      this.navStack = [root].concat(this.navStack);
+      this.botRoot = NO_BOT_ROOT;
+    } else if (session !== null && this.navStack.length === 0) {
+      this.navStack = [{ id: this.nextRouteId(), kind: 'session', sessionId: session }];
+    }
   }
 
   // Light status-bar glyphs over dark grounds, dark ones over light grounds.
@@ -739,15 +751,21 @@ struct Index {
     if (this.popRoute()) {
       return true;
     }
-    if (this.isSplitLayout() && (this.activeBotId.length > 0 || this.store.activeSessionId !== null)) {
-      this.activeBotId = '';
-      this.activeBotHostId = '';
+    if (this.isSplitLayout() && (hasBotRoot(this.botRoot) || this.store.activeSessionId !== null)) {
+      this.botRoot = NO_BOT_ROOT;
       this.workbenchOpen = false;
       this.workbenchTarget = null;
       this.store.closeSession();
       return true;
     }
     return false;
+  }
+
+  /** A tap on the tab in use goes back to its top. */
+  private retap(index: number): void {
+    // The tap that turned to this tab also comes here.
+    if (index !== this.currentTab || Date.now() - this.tabChangedAt < 300) return;
+    this.tabTops = this.tabTops.map((ticks: number, tab: number): number => tab === index ? ticks + 1 : ticks);
   }
 
   private setDockExpanded(expanded: boolean): void {
@@ -819,6 +837,11 @@ struct Index {
 
   private openBotsList(): void {
     this.pushRoute({ id: this.nextRouteId(), kind: 'bots_list' });
+  }
+
+  private openRoutineList(): void {
+    this.clearRoutes();
+    this.switchToTab(2);
   }
 
   private openRoutine(hostId: string, routineId: string): void {
@@ -980,8 +1003,7 @@ struct Index {
   }
 
   private openBot(hostId: string, botId: string): void {
-    this.activeBotHostId = hostId;
-    this.activeBotId = botId;
+    this.botRoot = botRootAfterPage(this.isSplitLayout(), hostId, botId);
     this.sidebarOpenCompact = false;
     if (this.isSplitLayout()) {
       this.navStack = [];
@@ -991,8 +1013,7 @@ struct Index {
   }
 
   private openBotChat(hostId: string, botId: string, chatId: string = 'main', draftQuote: string = ''): void {
-    this.activeBotHostId = hostId;
-    this.activeBotId = botId;
+    this.botRoot = botRootAfterChat(this.botRoot, this.isSplitLayout(), hostId, botId);
     this.pushRoute({
       id: this.nextRouteId(),
       kind: 'bot_chat',
@@ -1084,8 +1105,7 @@ struct Index {
 
   private openSessionInStack(fullSessionId: string, entryId: string = ''): void {
     if (fullSessionId.length === 0) return;
-    this.activeBotHostId = '';
-    this.activeBotId = '';
+    this.botRoot = NO_BOT_ROOT;
     this.sidebarOpenCompact = false;
     this.phoneWorkbenchOpen = false;
     void this.store.openSession(fullSessionId);
@@ -1259,7 +1279,7 @@ struct Index {
       this.fromList((): void => this.openProject(h, path));
     links.newSession = (h: string, path: string | null): void =>
       this.fromList((): void => this.openNewSession(h, path));
-    links.openPanel = (h: string, path: string, panel: 'files' | 'changes' | 'artifacts'): void =>
+    links.openPanel = (h: string, path: string, panel: 'files' | 'changes'): void =>
       this.fromList((): void => this.openProjectPanel(h, path, panel));
     links.openWorktrees = (h: string, path: string, name: string): void =>
       this.fromList((): void => this.openWorktreeSettingsRoute(h, path, name));
@@ -1293,7 +1313,7 @@ struct Index {
       const main = top.chatId === undefined || top.chatId === 'main' || top.chatId === bot?.defaultChatId;
       return main ? `bot:${top.hostId}/${top.botId}` : `chat:${top.hostId}/${top.botId}/${top.chatId}`;
     }
-    if (top === undefined && this.activeBotId.length > 0) return `bot:${this.activeBotHostId}/${this.activeBotId}`;
+    if (top === undefined && hasBotRoot(this.botRoot)) return `bot:${this.botRoot.hostId}/${this.botRoot.botId}`;
     if (this.store.activeSessionId !== null && (top === undefined || top.kind === 'session')) {
       return `session:${this.store.activeSessionId}`;
     }
@@ -2009,7 +2029,10 @@ struct Index {
         onArtifact: (art: ArtifactSummary): void => this.openArtifactViewer(art),
         onRoutine: (hId: string, rId: string): void => this.openRoutine(hId, rId),
         onSetting: (entry: SettingEntry): void => {
-          if (entry.host === undefined) this.openSettings(entry.page);
+          if (entry.host === undefined && entry.list === '') this.openSettings(entry.page);
+          else if (entry.list === 'computers') this.openHosts();
+          else if (entry.list === 'routines') this.openRoutineList();
+          else if (entry.host === undefined) this.openSettings();
           else if (entry.section === undefined) this.openHostView(entry.host.id);
           else this.openHostManage(entry.host.id, entry.section);
         },
@@ -2652,10 +2675,7 @@ struct Index {
           // Pop back past the deleted Bot's routes
           const bid = route.botId;
           this.navStack = this.navStack.filter((r: NavRoute): boolean => r.botId !== bid);
-          if (this.activeBotId === bid) {
-            this.activeBotId = '';
-            this.activeBotHostId = '';
-          }
+          this.botRoot = botRootAfterDelete(this.botRoot, route.hostId ?? '', bid ?? '');
           this.store.closeSession();
         },
         onOpenChannel: (hId: string, bId: string, cKey: string): void => this.openBotChannelEntry(hId, bId, cKey),
@@ -2871,7 +2891,7 @@ struct Index {
           palette: this.palette(),
           lang: this.strings().language,
           isDark: this.isDark(),
-          anchor: this.computersFrom,
+          anchor: this.isSplitLayout() ? this.computersFrom : undefined,
           links: this.homeLinks,
           sheets: this.homeSheets,
           onPutAway: (): void => { this.computersOpen = false; },
@@ -2884,8 +2904,6 @@ struct Index {
           palette: this.palette(),
           strings: this.strings(),
           isDark: this.isDark(),
-          onOpenSession: (id: string): void => this.homeLinks.openSession(id),
-          onOpenBot: (h: string, id: string): void => this.homeLinks.openBot(h, id),
           onRemoveProject: (h: string, project: Project): void => {
             void this.homeDeeds().askRemoveProject(h, project);
           },
@@ -2990,12 +3008,14 @@ struct Index {
       .padding(this.store.showsOnboarding ? 0 : { top: this.topInset })
       .backgroundColor(this.palette().app)
       .onAreaChange((_oldArea, newArea) => {
+        const split = this.isSplitLayout();
         if (typeof newArea.width === 'number' && newArea.width > 0) {
           this.viewportWidth = newArea.width;
         }
         if (typeof newArea.height === 'number' && newArea.height > 0) {
           this.viewportHeight = newArea.height;
         }
+        if (split && !this.isSplitLayout()) this.keepRootOnPhone();
       });
 
       // Full-screen Dust-Dissolve particle canvas overlay (HitTestMode.None)
@@ -3168,11 +3188,11 @@ struct Index {
       ForEach(this.navStack.slice(this.navStack.length - 1), (route: NavRoute) => {
         this.ActiveNavRoute(route);
       }, (route: NavRoute): string => `${route.id}:${route.kind}`);
-    } else if (this.activeBotId.length > 0) {
+    } else if (hasBotRoot(this.botRoot)) {
       BotPage({
         store: this.store,
-        hostId: this.activeBotHostId,
-        botId: this.activeBotId,
+        hostId: this.botRoot.hostId,
+        botId: this.botRoot.botId,
         palette: this.palette(),
         strings: this.strings(),
         showBackButton: false,
@@ -3230,12 +3250,12 @@ struct Index {
 
   @Builder
   private SplitBotColumnContent() {
-    if (this.store.botById(this.activeBotHostId, this.activeBotId) !== undefined) {
+    if (this.store.botById(this.botRoot.hostId, this.botRoot.botId) !== undefined) {
       if (this.botColumnTab === 'tasks') {
         BotTasksView({
           store: this.store,
-          hostId: this.activeBotHostId,
-          bot: this.store.botById(this.activeBotHostId, this.activeBotId)!,
+          hostId: this.botRoot.hostId,
+          bot: this.store.botById(this.botRoot.hostId, this.botRoot.botId)!,
           palette: this.palette(),
           lang: this.strings().language,
           isDark: this.isDark(),
@@ -3246,8 +3266,8 @@ struct Index {
       } else if (this.botColumnTab === 'memory') {
         BotMemoryView({
           store: this.store,
-          hostId: this.activeBotHostId,
-          bot: this.store.botById(this.activeBotHostId, this.activeBotId)!,
+          hostId: this.botRoot.hostId,
+          bot: this.store.botById(this.botRoot.hostId, this.botRoot.botId)!,
           palette: this.palette(),
           lang: this.strings().language,
           isDark: this.isDark(),
@@ -3258,8 +3278,8 @@ struct Index {
       } else {
         BotSpaceView({
           store: this.store,
-          hostId: this.activeBotHostId,
-          bot: this.store.botById(this.activeBotHostId, this.activeBotId)!,
+          hostId: this.botRoot.hostId,
+          bot: this.store.botById(this.botRoot.hostId, this.botRoot.botId)!,
           palette: this.palette(),
           lang: this.strings().language,
           isDark: this.isDark(),
@@ -3327,14 +3347,14 @@ struct Index {
     } else if (this.workbenchContextKind() === 'bot') {
       TabletWorkbenchColumn({
         contextKind: 'bot',
-        title: this.store.botById(this.activeBotHostId, this.activeBotId)?.name ?? '',
+        title: this.store.botById(this.botRoot.hostId, this.botRoot.botId)?.name ?? '',
         selectedBotTab: this.botColumnTab,
         floating: !this.layoutMetrics().canDockSidebar,
         palette: this.palette(),
         lang: this.strings().language,
         isDark: this.isDark(),
         textSizeIndex: this.store.textSizeIndex,
-        hasCustomPanelContent: this.store.botById(this.activeBotHostId, this.activeBotId) !== undefined,
+        hasCustomPanelContent: this.store.botById(this.botRoot.hostId, this.botRoot.botId) !== undefined,
         customPanelContent: (): void => { this.SplitBotColumnContent(); },
         onClose: (): void => { this.workbenchOpen = false; },
         onSelectBotTab: (tab: AdaptiveBotColumnTab): void => { this.botColumnTab = tab; },
@@ -3464,6 +3484,7 @@ struct Index {
                 openKey: this.openKey(),
                 links: this.homeLinks,
                 sheets: this.homeSheets,
+                topTick: this.tabTops[0],
                 onDockScroll: (delta: number, atTop: boolean): void => this.handleDockScroll(0, delta, atTop),
               });
             }
@@ -3476,6 +3497,7 @@ struct Index {
                 strings: this.strings(),
                 isDark: this.isDark(),
                 bottomSpace: this.dockSpace(true),
+                topTick: this.tabTops[1],
                 onDockScroll: (delta: number, atTop: boolean): void => this.handleDockScroll(1, delta, atTop),
                 onOpenArtifact: (art: ArtifactSummary, sheet?: string): void =>
                   this.fromList((): void => this.openArtifactViewer(art, sheet)),
@@ -3499,6 +3521,7 @@ struct Index {
                 title: (): void => {
                   this.RoutinesTitle();
                 },
+                topTick: this.tabTops[2],
                 onDockScroll: (delta: number, atTop: boolean): void => this.handleDockScroll(2, delta, atTop),
                 onOpenRoutine: (rt: Routine): void =>
                   this.fromList((): void => this.openRoutine(rt.hostId, rt.id)),
@@ -3518,6 +3541,7 @@ struct Index {
                 remoteAccessHostId: $hostsRemoteAccessHostId,
                 asTab: true,
                 bottomSpace: this.dockSpace(true),
+                topTick: this.tabTops[3],
                 onDockScroll: (delta: number, atTop: boolean): void => this.handleDockScroll(3, delta, atTop),
                 onOpenHost: (h: string): void => this.homeLinks.openHost(h),
               });
@@ -3544,8 +3568,10 @@ struct Index {
           .animationDuration(0)
           .onChange((index: number) => {
             this.currentTab = index;
+            this.tabChangedAt = Date.now();
             this.tabScrolled = false;
           })
+          .onTabBarClick((index: number) => this.retap(index))
           .width('100%')
           .height('100%');
 
@@ -3567,7 +3593,7 @@ struct Index {
           }
           .width('100%')
           .justifyContent(FlexAlign.Center)
-          .padding({ left: 8, right: 8, bottom: this.requestBarBottomMargin() })
+          .padding({ left: DOCK_MARGIN, right: DOCK_MARGIN, bottom: this.requestBarBottomMargin() })
           .hitTestBehavior(HitTestMode.Transparent);
         }
         .width('100%')
@@ -3586,8 +3612,7 @@ struct Index {
           ringKey: `${this.store.selectedHostId ?? ''}/${this.connectedCount()}`,
           onOpenYou: (): void => this.fromList((): void => this.openSettings()),
           onOpenComputers: (from: DrawerAnchor): void => {
-            this.computersFrom = this.isSplitLayout()
-              ? { x: from.x, y: from.y - this.topInset, width: from.width, height: from.height } : undefined;
+            this.computersFrom = { x: from.x, y: from.y - this.topInset, width: from.width, height: from.height };
             this.computersOpen = true;
           },
           onPick: (id: string | null): void => this.handlePickComputer(id),
@@ -3623,7 +3648,11 @@ struct Index {
   private DockItem(index: number) {
     Stack({ alignContent: Alignment.Center }) {
       if (this.currentTab === index) {
-        Circle().width(DOCK_HEIGHT - 8).height(DOCK_HEIGHT - 8).fill(withAlpha(this.palette().ink, 0.08));
+        Row()
+          .width('100%')
+          .height(DOCK_HEIGHT - 8)
+          .borderRadius((DOCK_HEIGHT - 8) / 2)
+          .backgroundColor(withAlpha(this.palette().ink, 0.08));
       }
       KettuIcon({
         icon: this.dockTabs()[index].icon,
@@ -3640,6 +3669,7 @@ struct Index {
     }
     .width('100%')
     .height('100%')
+    .padding({ left: 4, right: 4 })
     .accessibilityText(this.dockTabs()[index].label);
   }
 }

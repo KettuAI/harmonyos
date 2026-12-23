@@ -25,7 +25,7 @@ export class HomeLinks {
   /** A project's page, or the page of the sessions without one. */
   openProject: (hostId: string, path: string | null) => void = () => {};
   newSession: (hostId: string, path: string | null) => void = () => {};
-  openPanel: (hostId: string, path: string, panel: 'files' | 'changes' | 'artifacts') => void = () => {};
+  openPanel: (hostId: string, path: string, panel: 'files' | 'changes') => void = () => {};
   openWorktrees: (hostId: string, path: string, name: string) => void = () => {};
   newSubSession: (sessionId: string) => void = () => {};
   openArchived: (hostId: string | null, path: string | null) => void = () => {};
@@ -100,8 +100,8 @@ export class HomeDeeds {
   private saidArchived(summary: SessionSummary): void {
     const words = this.look.words;
     this.store.showToast(
-      fillIn(words.archivedToast, summary.title.length > 0 ? summary.title : words.newSession), words.undo,
-      (): void => { void this.store.unarchiveSession(summary.id); }, 'archive-box');
+      fillIn(words.archivedToast, summary.untitled !== true && summary.title.length > 0 ? summary.title : words.newSession), words.undo,
+      (): void => { void this.store.unarchiveSession(summary.id); });
   }
 
   /** Archives several sessions at once, with one Undo for all. */
@@ -110,7 +110,7 @@ export class HomeDeeds {
     const words = this.look.words;
     this.store.showToast(fillIn(words.archivedSessionsToast, summaries.length), words.undo, (): void => {
       for (let i = 0; i < summaries.length; i++) void this.store.unarchiveSession(summaries[i].id);
-    }, 'archive-box');
+    });
   }
 
   deleteNode(node: HomeNode, componentId: string): void {
@@ -119,10 +119,9 @@ export class HomeDeeds {
     const task = node.task;
     const session = node.session;
     if (task !== undefined) {
-      this.confirm(words.deleteTaskTitle, fillIn(words.deleteSessionNote, task.title, this.hostName(node.hostId)),
-        words.delete, (): void => {
-          rowDustCoordinator.dissolveTask(this.ui, this.store, node.hostId, task.id, componentId, ground);
-        });
+      this.confirm(fillIn(words.deleteTaskTitle, task.title), words.deleteTaskNote, words.delete, (): void => {
+        rowDustCoordinator.dissolveTask(this.ui, this.store, node.hostId, task.id, componentId, ground);
+      });
     } else if (session !== undefined) {
       const title = homeNodeTitle(node);
       this.confirm(words.deleteSessionTitle,
@@ -131,6 +130,11 @@ export class HomeDeeds {
           rowDustCoordinator.dissolveSession(this.ui, this.store, session.id, componentId, ground);
         });
     }
+  }
+
+  /** A task that has not ended is stopped on its own page before it can go. */
+  canPutAway(node: HomeNode): boolean {
+    return node.task === undefined || node.task.status !== 'running';
   }
 
   setPinned(node: HomeNode, pinned: boolean): void {
@@ -301,7 +305,8 @@ export class HomeDeeds {
       (): void => this.links.openArchived(hostId, path));
     const start: PopEntry[] = [
       PopEntry.row(words.openProject, 'folder-open', (): void => this.links.openProject(hostId, path)),
-      PopEntry.row(words.newSession, 'new-session', (): void => this.links.newSession(hostId, path)).enabled(live),
+      PopEntry.row(words.newSession, 'new-session', (): void => this.links.newSession(hostId, path))
+        .enabled(live && project?.missing !== true),
       PopEntry.row(words.markAllRead, 'check-double', (): void => this.readProject(item)).enabled(item.hasUnread),
     ];
     const sorting = PopEntry.further(words.sortBy, 'sort', sortName, sorts).enabled(live);
@@ -314,21 +319,18 @@ export class HomeDeeds {
     ];
     if (this.store.projectIsRepo(hostId, path)) {
       set.push(PopEntry.row(words.worktreeSettings, 'git-fork',
-        (): void => this.links.openWorktrees(hostId, path, project.name)).enabled(live));
+        (): void => this.links.openWorktrees(hostId, path, project.name))
+        .enabled(live && !project.missing));
     }
-    set.push(
-      PopEntry.row(words.importSessions, 'download', (): void => { this.sheets.importing = { hostId, project }; })
-        .enabled(live),
-      showArchived,
-    );
+    set.push(showArchived);
+    // A project without a session has no files or changes to show.
     return popSections([
       start,
       set,
-      [
+      item.panelSession !== undefined ? [
         PopEntry.row(words.files, 'folder', (): void => this.links.openPanel(hostId, path, 'files')),
         PopEntry.row(words.changes, 'git-compare', (): void => this.links.openPanel(hostId, path, 'changes')),
-        PopEntry.row(words.artifacts, 'artifacts', (): void => this.links.openPanel(hostId, path, 'artifacts')),
-      ],
+      ] : [],
       [
         PopEntry.row(words.archiveProject, 'archive-box', (): void => this.askArchiveProject(hostId, project))
           .enabled(live),
@@ -349,9 +351,8 @@ export class HomeDeeds {
     const erase = PopEntry.row(words.deleteMore, 'trash', (): void => this.deleteNode(node, componentId)).dangerous();
     const summary = node.session;
     if (summary === undefined) {
-      return popSections([
-        [pin, read], [PopEntry.row(words.archive, 'archive-box', (): void => this.archiveNode(node)), erase],
-      ]);
+      return popSections([[pin, read], this.canPutAway(node)
+        ? [PopEntry.row(words.archive, 'archive-box', (): void => this.archiveNode(node)), erase] : []]);
     }
     const botWork = summary.origin === 'bot_work';
     const top = summary.parentId === undefined || summary.parentId.length === 0;

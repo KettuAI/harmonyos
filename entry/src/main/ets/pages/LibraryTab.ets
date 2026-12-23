@@ -22,6 +22,7 @@ export struct LibraryTab {
   @Prop strings: KettuStrings;
   @Prop isDark: boolean = false;
   @Prop bottomSpace: number = 96;
+  @Prop topTick: number = 0;
   onOpenArtifact: (artifact: ArtifactSummary, sheet?: string) => void = () => {};
   onOpenSession: (sessionId: string) => void = () => {};
   onOpenTask: (hostId: string, taskId: string) => void = () => {};
@@ -110,6 +111,7 @@ export struct LibraryTab {
         palette: this.palette,
         strings: this.strings,
         bottomSpace: this.bottomSpace,
+        topTick: this.topTick,
         onDockScroll: (delta: number, atTop: boolean): void => this.onDockScroll(delta, atTop),
         onOpenArtifact: (artifact: ArtifactSummary, sheet?: string): void => this.onOpenArtifact(artifact, sheet),
         onOpenSession: (sessionId: string): void => this.onOpenSession(sessionId),

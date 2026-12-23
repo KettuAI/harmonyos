@@ -31,16 +31,13 @@ export interface HomeNewSessionStrings {
 
   // EditProjectSheet
   displayNameLabel: string;
-  displayNamePlaceholder: string;
   displayNameHint: string;
-  changeIconHint: string;
   repositoriesAndFolders: string;
   rescan: string;
   rescanning: string;
   primaryRoot: string;
   discoveredRepo: string;
   addedFolder: string;
-  missingPath: string;
   ignoreAction: string;
   restoreAction: string;
   removeFolderAction: string;
@@ -126,44 +123,32 @@ export interface HomeNewSessionStrings {
   moreCount: string;
   openFolderOnHost: string;
   agentHeading: string;
-  rolesHeading: string;
   defaultBadge: string;
   signInAction: string;
   signInNeeded: string;
   noModelSourcesBadge: string;
   turnedOffSection: string;
   turnedOffStatus: string;
-  outdatedSection: string;
   notInstalledSection: string;
   notInstalledStatus: string;
   updateAction: string;
-  updatingAction: string;
   installAction: string;
   installingAction: string;
   manageAgentsEllipsis: string;
-  startingAsRole: string;
-  changeAction: string;
   agentNotOnHostSwitched: string;
   agentNotOnHostNone: string;
   agentOutdatedReason: string;
   apiKeyLabel: string;
   noComputerConnectedTitle: string;
   noComputerConnectedBody: string;
-  noAgentsOnHostTitle: string;
-  noAgentsOnHostBody: string;
   searchAgentsPlaceholder: string;
   mentionAction: string;
   slashCommandsAction: string;
-  noSlashCommands: string;
-  workflowHeading: string;
   chooseWorkflow: string;
-  modelSettingsTitle: string;
-  switchAgentEllipsis: string;
   statusWaiting: string;
   statusWorking: string;
   statusError: string;
   statusSignIn: string;
-  statusStopped: string;
 }
 
 const EN_STRINGS: HomeNewSessionStrings = {
@@ -190,16 +175,13 @@ const EN_STRINGS: HomeNewSessionStrings = {
   expandAll: 'Expand all',
 
   displayNameLabel: 'Display name',
-  displayNamePlaceholder: 'Project name',
   displayNameHint: 'Leave blank to use the folder name.',
-  changeIconHint: 'Tap icon to change',
   repositoriesAndFolders: 'Repositories & folders',
   rescan: 'Rescan',
   rescanning: 'Rescanning…',
   primaryRoot: 'Primary root',
   discoveredRepo: 'Discovered',
   addedFolder: 'Added',
-  missingPath: 'Missing',
   ignoreAction: 'Ignore',
   restoreAction: 'Restore',
   removeFolderAction: 'Remove',
@@ -245,7 +227,7 @@ const EN_STRINGS: HomeNewSessionStrings = {
   runningCommandPrefix: 'Running {cmd}',
   runningSimple: 'Running',
   idleSimple: 'Idle',
-  idleFinishedAgo: 'Idle · finished {ago}',
+  idleFinishedAgo: 'Idle · finished {ago} ago',
   deleteSessionEllipsis: 'Delete…',
 
   youPrefix: 'You: ',
@@ -282,44 +264,32 @@ const EN_STRINGS: HomeNewSessionStrings = {
   moreCount: '{n} more',
   openFolderOnHost: 'Open a folder on {host}…',
   agentHeading: 'Agent',
-  rolesHeading: 'Roles',
   defaultBadge: 'Default',
   signInAction: 'Sign in',
   signInNeeded: 'Sign in required',
   noModelSourcesBadge: 'No sources',
   turnedOffSection: 'Turned off',
   turnedOffStatus: 'Turned off',
-  outdatedSection: 'Update available',
   notInstalledSection: 'Not installed',
   notInstalledStatus: 'Not installed',
   updateAction: 'Update',
-  updatingAction: 'Updating…',
   installAction: 'Install',
   installingAction: 'Installing…',
   manageAgentsEllipsis: 'Manage agents…',
-  startingAsRole: 'Starting as {role}',
-  changeAction: 'Change',
   agentNotOnHostSwitched: '{prev} isn’t on {host} — switched to {next}',
   agentNotOnHostNone: '{prev} isn’t on {host}',
   agentOutdatedReason: 'Update to {ver}',
   apiKeyLabel: 'API key',
   noComputerConnectedTitle: 'No computer is connected',
   noComputerConnectedBody: 'Bring one of your computers online or add a new computer to start a session.',
-  noAgentsOnHostTitle: 'No agents ready on {host}',
-  noAgentsOnHostBody: 'Install or enable an agent on this computer to start a new session.',
   searchAgentsPlaceholder: 'Search agents…',
   mentionAction: 'Mention (@)',
   slashCommandsAction: 'Slash commands (/)',
-  noSlashCommands: 'No commands available yet',
-  workflowHeading: 'Workflow',
   chooseWorkflow: 'Choose a workflow',
-  modelSettingsTitle: 'Model & options',
-  switchAgentEllipsis: 'Switch agent…',
   statusWaiting: 'Waiting',
   statusWorking: 'Working',
   statusError: 'Error',
   statusSignIn: 'Sign in',
-  statusStopped: 'Stopped',
 };
 
 const ZH_STRINGS: HomeNewSessionStrings = {
@@ -346,16 +316,13 @@ const ZH_STRINGS: HomeNewSessionStrings = {
   expandAll: '全部展开',
 
   displayNameLabel: '显示名称',
-  displayNamePlaceholder: '项目名称',
   displayNameHint: '留空则使用文件夹名称。',
-  changeIconHint: '点击图标更改',
   repositoriesAndFolders: '仓库与文件夹',
   rescan: '重新扫描',
   rescanning: '扫描中…',
   primaryRoot: '主目录',
   discoveredRepo: '自动发现',
   addedFolder: '已添加',
-  missingPath: '路径缺失',
   ignoreAction: '忽略',
   restoreAction: '恢复',
   removeFolderAction: '移除',
@@ -392,16 +359,16 @@ const ZH_STRINGS: HomeNewSessionStrings = {
   archiveAction: '归档',
   archiveAllAction: '归档全部',
   archiveOnlyThisAction: '仅归档此会话',
-  archiveOnlyThisShort: '仅归档此会话',
-  stopAndArchiveAll: '停止并归档全部',
-  archiveConfirmTitle: '归档「{title}」？',
-  archiveHasSubSessionsOne: '包含 1 个子会话：',
-  archiveHasSubSessionsMany: '包含 {n} 个子会话：',
-  archiveStopsSubSessionsWarn: '归档全部会停止正在运行的子会话，且撤销后不会自动恢复运行。',
+  archiveOnlyThisShort: '只归档这个',
+  stopAndArchiveAll: '停止并全部归档',
+  archiveConfirmTitle: '归档“{title}”？',
+  archiveHasSubSessionsOne: '它有 1 个子会话：',
+  archiveHasSubSessionsMany: '它有 {n} 个子会话：',
+  archiveStopsSubSessionsWarn: '全部归档会停止子会话正在运行的内容，撤销也无法恢复。',
   runningCommandPrefix: '正在运行 {cmd}',
-  runningSimple: '运行中',
+  runningSimple: '正在运行',
   idleSimple: '空闲',
-  idleFinishedAgo: '空闲 · 完成于 {ago}',
+  idleFinishedAgo: '空闲 · {ago}前结束',
   deleteSessionEllipsis: '删除…',
 
   youPrefix: '你：',
@@ -438,44 +405,32 @@ const ZH_STRINGS: HomeNewSessionStrings = {
   moreCount: '还有 {n} 个',
   openFolderOnHost: '打开 {host} 上的文件夹…',
   agentHeading: '智能体',
-  rolesHeading: '角色',
   defaultBadge: '默认',
   signInAction: '登录',
   signInNeeded: '需要登录',
   noModelSourcesBadge: '无模型来源',
   turnedOffSection: '已关闭',
   turnedOffStatus: '已关闭',
-  outdatedSection: '可更新',
   notInstalledSection: '未安装',
   notInstalledStatus: '未安装',
   updateAction: '更新',
-  updatingAction: '更新中…',
   installAction: '安装',
   installingAction: '安装中…',
   manageAgentsEllipsis: '管理智能体…',
-  startingAsRole: '以「{role}」角色开始',
-  changeAction: '更换',
   agentNotOnHostSwitched: '{host} 上没有 {prev}，已切换至 {next}',
   agentNotOnHostNone: '{host} 上没有 {prev}',
   agentOutdatedReason: '可更新至 {ver}',
   apiKeyLabel: 'API 密钥',
   noComputerConnectedTitle: '暂无已连接的电脑',
   noComputerConnectedBody: '请让已配对的电脑上线，或添加一台新电脑以开始会话。',
-  noAgentsOnHostTitle: '{host} 上暂无可用智能体',
-  noAgentsOnHostBody: '请先在此电脑上安装或启用至少一个智能体。',
   searchAgentsPlaceholder: '搜索智能体…',
   mentionAction: '提及 (@)',
   slashCommandsAction: '斜杠命令 (/)',
-  noSlashCommands: '暂无可用命令',
-  workflowHeading: '工作流',
   chooseWorkflow: '选择工作流',
-  modelSettingsTitle: '模型与选项',
-  switchAgentEllipsis: '切换智能体…',
   statusWaiting: '等待中',
   statusWorking: '工作中',
   statusError: '出错',
   statusSignIn: '需登录',
-  statusStopped: '已停止',
 };
 
 export function homeNewSessionStrings(lang: AppLanguage): HomeNewSessionStrings {

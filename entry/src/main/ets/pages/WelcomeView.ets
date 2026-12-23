@@ -43,6 +43,7 @@ import { askLinkConfirmation } from '../components/LinkConfirmationSheet';
 import { OnboardingSnowStage } from '../components/OnboardingSnowStage';
 import { OwnRelayDiscoveryCard } from '../components/OwnRelayDiscoveryCard';
 import { TurnDots } from '../components/TurnDots';
+import { SoftSwitch } from '../components/SoftSwitch';
 
 interface AgentTileSpec {
   media: Resource;
@@ -1728,8 +1729,7 @@ export struct WelcomeView {
 
       // Kettu blue switch (#3C85E9 light / #4D8DFF dark) — NEVER green.
       Toggle({ type: ToggleType.Switch, isOn })
-        .selectedColor(this.palette.switchOn)
-        .switchPointColor('#FFFFFF')
+        .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
         .onChange((checked: boolean): void => onChange(checked));
     }
     .width('100%')

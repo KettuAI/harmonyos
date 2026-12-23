@@ -56,6 +56,7 @@ import { BarSize } from '../theme/Metrics';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { RemoteAccessPage } from './RemoteAccessPage';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SoftSwitch } from '../components/SoftSwitch';
 
 interface HostRowStats {
   running: number;
@@ -594,6 +595,7 @@ export struct HostsView {
   /** Stands as a tab: the page under the tabs' own bar, with room for what floats at the bottom. */
   @Prop asTab: boolean = false;
   @Prop bottomSpace: number = 0;
+  @Prop @Watch('toTop') topTick: number = 0;
   onDockScroll: (delta: number, atTop: boolean) => void = () => {};
   onBack: () => void = () => {};
   onOpenHost?: (hostId: string) => void;
@@ -605,6 +607,10 @@ export struct HostsView {
   @State confirmRemoveName: string = '';
   private watchedLoadHosts: string[] = [];
   private scroller: Scroller = new Scroller();
+
+  toTop(): void {
+    this.scroller.scrollTo({ xOffset: 0, yOffset: 0, animation: !this.store.reduceMotion });
+  }
 
   @Builder
   private Title() {
@@ -1244,7 +1250,7 @@ export struct HostsView {
                   type: ToggleType.Switch,
                   isOn: this.store.hostPromptSuggestionsEnabled(this.inspectedHost()!.id),
                 })
-                  .selectedColor(this.palette.switchOn)
+                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                   .onChange((on: boolean) => {
                     const target = this.inspectedHost();
                     if (target !== undefined) {
@@ -1884,7 +1890,7 @@ export struct HostAddedSetupSheet {
               .fontColor(this.palette.ink)
               .layoutWeight(1);
             Toggle({ type: ToggleType.Switch, isOn: this.notifyPermission })
-              .selectedColor(this.palette.switchOn)
+              .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
               .onChange((v: boolean): void => { this.notifyPermission = v; });
           }
           .padding({ left: 14, right: 14, top: 8, bottom: 8 }).width('100%');
@@ -1897,7 +1903,7 @@ export struct HostAddedSetupSheet {
               .fontColor(this.palette.ink)
               .layoutWeight(1);
             Toggle({ type: ToggleType.Switch, isOn: this.notifyTurnEnded })
-              .selectedColor(this.palette.switchOn)
+              .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
               .onChange((v: boolean): void => { this.notifyTurnEnded = v; });
           }
           .padding({ left: 14, right: 14, top: 8, bottom: 8 }).width('100%');
@@ -1910,7 +1916,7 @@ export struct HostAddedSetupSheet {
               .fontColor(this.palette.ink)
               .layoutWeight(1);
             Toggle({ type: ToggleType.Switch, isOn: this.notifyErrors })
-              .selectedColor(this.palette.switchOn)
+              .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
               .onChange((v: boolean): void => { this.notifyErrors = v; });
           }
           .padding({ left: 14, right: 14, top: 8, bottom: 8 }).width('100%');

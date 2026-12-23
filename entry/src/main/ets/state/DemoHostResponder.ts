@@ -396,7 +396,7 @@ export class DemoHostResponder {
         this.decisionStatus = 'waiting';
         return { undone: true };
       case 'bots.list':
-        return this.scene === 'bare' ? { bots: [], requests: [] } : this.botsList();
+        return this.sceneBots();
       case 'bots.get':
         return this.botById(String(params['botId'] ?? DEMO_BOT_PRIMARY_ID));
       case 'bots.channelsList':
@@ -992,9 +992,89 @@ export class DemoHostResponder {
     ];
   }
 
+  /** A list long enough to scroll, with a title of every length and one session with children. */
+  private manySessions(): JsonObj[] {
+    const now = this.baseNow;
+    const out: JsonObj[] = [];
+    const titles = [
+      '',
+      'Averyveryverylongsessiontitlewithoutanyspacesthatcannotwrapanywhereatall-0123456789',
+      '把所有页面的间距、字号、颜色和动画时长都逐项核对一遍，再把差异写进清单',
+    ];
+    for (let i = 0; i < 60; i++) {
+      out.push({
+        id: `x-${i}`,
+        title: i < titles.length ? titles[i] : `Long list session ${i}`,
+        agentId: i % 2 === 0 ? 'claude-code' : 'codex',
+        model: 'claude-opus-4-6',
+        projectPath: this.isMac ? DEMO_PROJECT_HARMONY : DEMO_PROJECT_CLOUD,
+        status: i % 9 === 3 ? 'running' : 'ready',
+        permissionCount: 0,
+        attention: 'none',
+        unread: i % 7 === 4,
+        createdAt: now - i * 3600000 - 100000,
+        updatedAt: now - i * 3600000,
+      });
+    }
+    if (!this.isMac) return out;
+    for (let i = 0; i < 2; i++) {
+      out.push({
+        id: `x-child-${i}`,
+        parentId: 'x-1',
+        origin: 'user',
+        title: `Child ${i} of the long one`,
+        agentId: 'codex',
+        model: 'gpt-5.5',
+        projectPath: DEMO_PROJECT_HARMONY,
+        status: i === 0 ? 'running' : 'ready',
+        permissionCount: 0,
+        attention: 'none',
+        unread: false,
+        createdAt: now - 900000,
+        updatedAt: now - 240000,
+      });
+    }
+    return out;
+  }
+
+  /** Bots nobody has written to for weeks, one of them paused. */
+  private idleBots(): JsonObj[] {
+    const old = this.baseNow - 45 * 86400000;
+    const names = ['Old Helper', 'A Bot whose name is far too long to fit on one line of a phone', 'Quiet One'];
+    return names.map((name: string, i: number): JsonObj => ({
+      id: `bot-idle-${i}`,
+      name,
+      handle: `idle-${i}`,
+      description: '',
+      avatar: { kind: 'preset', preset: 'owl', palette: 'indigo' },
+      agentId: 'codex',
+      model: 'gpt-5.5',
+      status: 'idle',
+      paused: i === 2,
+      activeCount: 0,
+      needsYouCount: 0,
+      todayCount: 0,
+      memoryCount: 0,
+      unread: false,
+      createdAt: old,
+      updatedAt: old,
+      lastActivityAt: old,
+      roleMarkdown: '',
+      chats: [],
+    }));
+  }
+
+  private sceneBots(): JsonObj {
+    if (this.scene === 'bare') return { bots: [], requests: [] };
+    const base = this.botsList();
+    if (this.scene !== 'x' || !this.isMac) return base;
+    return { ...base, bots: (base['bots'] as JsonObj[]).concat(this.idleBots()) };
+  }
+
   private sceneSessions(): JsonObj[] {
     if (this.scene === 'bare') return [];
-    const all = this.isMac ? this.sessionsList().concat(this.botWorkList()) : this.sessionsList();
+    const all = (this.isMac ? this.sessionsList().concat(this.botWorkList()) : this.sessionsList())
+      .concat(this.scene === 'x' ? this.manySessions() : []);
     if (this.scene !== 'calm') return all;
     return all.map((row: JsonObj): JsonObj => {
       const next: JsonObj = { ...row };
@@ -1791,7 +1871,7 @@ export class DemoHostResponder {
             permission: {
               requestId: 'perm-verifier-suite',
               reason: 'pnpm vitest --project acp-integration opens a local port on 4319.',
-              risk: 'low',
+              risk: this.scene === 'x' ? 'medium' : 'low',
               options: [
                 { id: 'allow_once', name: 'Approve', kind: 'allow_once' },
                 { id: 'reject_once', name: 'Reject', kind: 'reject_once' },
@@ -1841,10 +1921,13 @@ export class DemoHostResponder {
             title: 'Bash',
             toolKind: 'execute',
             status: 'pending',
-            rawInput: JSON.stringify({ command: 'ssh prod-sg-01 "kettu-sync migrate --dry-run"' }),
+            rawInput: JSON.stringify({
+              command: this.scene === 'x' ? 'rm -rf ~/builds/cache/2026-1[01]-*'
+                : 'ssh prod-sg-01 "kettu-sync migrate --dry-run"',
+            }),
             permission: {
               requestId: 'perm-ssh-1',
-              risk: 'medium',
+              risk: this.scene === 'x' ? 'destructive' : 'medium',
               options: [
                 { optionId: 'allow_once', name: 'Allow once', kind: 'allow_once' },
                 { optionId: 'reject_once', name: 'Deny', kind: 'reject_once' },

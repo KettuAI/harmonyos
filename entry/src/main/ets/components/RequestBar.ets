@@ -8,7 +8,7 @@ import type { ThemePalette } from '../theme/Palette';
 import { fillIn, homeWords } from '../theme/HomeWords';
 import { TypeSize } from '../theme/Metrics';
 import type { AppLanguage } from '../theme/Strings';
-import { scaledFont } from '../theme/Typography';
+import { isLargestText, scaledFont } from '../theme/Typography';
 import { AgentBubble } from './AgentMark';
 import { BotAvatarView } from './BotAvatarView';
 import { glassEdge, glassOptions, glassShadow } from './GlassParts';
@@ -205,11 +205,13 @@ export struct RequestBar {
             .fontWeight(600)
             .fontColor(this.items().length > 0 ? this.palette.att : this.palette.ink)
             .maxLines(1);
-          Text(this.second())
-            .fontSize(scaledFont(TypeSize.small, this.textSizeIndex))
-            .fontColor(this.palette.ink3)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis });
+          if (!isLargestText(this.textSizeIndex)) {
+            Text(this.second())
+              .fontSize(scaledFont(TypeSize.small, this.textSizeIndex))
+              .fontColor(this.palette.ink3)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
+          }
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1);

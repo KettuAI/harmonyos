@@ -33,6 +33,7 @@ export struct RoutinesTabView {
   @Prop lang: AppLanguage = 'en';
   @Prop topSpace: number = 64;
   @Prop bottomSpace: number = 96;
+  @Prop @Watch('toTop') topTick: number = 0;
   @BuilderParam title: () => void = this.Nothing;
   onDockScroll: (delta: number, atTop: boolean) => void = () => {};
 
@@ -48,6 +49,10 @@ export struct RoutinesTabView {
   @State pendingDelete: Routine | null = null;
   @State deleting: boolean = false;
   private scroller: Scroller = new Scroller();
+
+  toTop(): void {
+    this.scroller.scrollTo({ xOffset: 0, yOffset: 0, animation: !this.store.reduceMotion });
+  }
 
   private scopedRoutines(): Routine[] {
     const scope = this.store.selectedHostId;

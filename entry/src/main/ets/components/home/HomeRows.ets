@@ -129,6 +129,9 @@ export struct HomeBotRow {
         avatarSize: HomeSize.face,
         status: this.item!.line.state === 'waits' ? 'needs_you' : this.item!.line.state === 'runs' ? 'running'
           : this.item!.line.state === 'paused' ? 'paused' : 'idle',
+        unread: this.bot().unread === true,
+        isPrivate: this.bot().collab?.isPrivate === true,
+        offline: this.dim,
         showStatus: false,
         fallbackName: this.bot().name,
         ground: this.look!.palette.app,

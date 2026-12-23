@@ -12,7 +12,6 @@ export interface ProjectStrings {
   emojiTab: string;
   searchIcons: string;
   iconColor: string;
-  defaultColor: string;
   noMatchingIcons: string;
   typeOrPasteEmoji: string;
   useEmoji: string;
@@ -35,7 +34,6 @@ export interface ProjectStrings {
   kettuRelayRegion: string;
   connectingDots: string;
   reconnectingDots: string;
-  reconnectingMin: string;
   needsKettuUpdate: string;
   cantConnect: string;
   offline: string;
@@ -46,26 +44,12 @@ export interface ProjectStrings {
   readingRequest: string;
   waitingForYou: string;
   requestOfflineHost: string;
-  suggestsWorkflow: string;
   openSession: string;
   openBotName: string;
   openRun: string;
   openTask: string;
-  reviewStep: string;
-  answerAction: string;
-  stepWaitingReview: string;
-  yourTurnStep: string;
-  stepStuck: string;
-  stepCantStart: string;
-  branchDidntMerge: string;
   stepOf: string;
-  documentLabel: string;
 
-  // Home greeting, Bots strip, Projects list & Edit order
-  goodMorning: string;
-  goodAfternoon: string;
-  goodEvening: string;
-  upLate: string;
   retry: string;
   botsTitle: string;
   newBot: string;
@@ -75,7 +59,6 @@ export interface ProjectStrings {
   pause: string;
   resume: string;
   botSettings: string;
-  pausedLabel: string;
   noProject: string;
   done: string;
   archivedSessions: string;
@@ -88,13 +71,10 @@ export interface ProjectStrings {
   removeProjectEllipsis: string;
   removeProjectTitle: string;
   removeProjectAction: string;
-  removeProjectSessionsLeave: string;
   removeProjectRunningStop: string;
   removeProjectFolderStays: string;
   couldNotRemoveProject: string;
 
-  // ProjectPage & NoProjectPage
-  projectGone: string;
   searchSessionsPrompt: string;
   noSessionsOutsideProject: string;
   sessionsStartedInProject: string;
@@ -110,55 +90,33 @@ export interface ProjectStrings {
   importSessionsTitle: string;
   worktreeSettingsEllipsis: string;
   worktreeSettingsTitle: string;
-  worktreesTitle: string;
-  worktreesFooter: string;
   botsWorkingHere: string;
   noBotsWorkingHere: string;
   viewWorkSession: string;
   moveUp: string;
   moveDown: string;
-  moveLeft: string;
-  moveRight: string;
-  switchProjectHint: string;
 
-  // ImportSessionsSheet
-  importIntro: string;
   noImportableAgents: string;
   selectAllN: string;
   selectNone: string;
   showOlderSessions: string;
   readingDots: string;
-  noneLabel: string;
-  selectedOfTotal: string;
-  toImportCount: string;
   noSessionsForFolder: string;
   untitledSession: string;
   importedLabel: string;
-  heldInTerminal: string;
   cacheMinLeft: string;
   forkACopy: string;
-  nothingSelected: string;
-  selectedFromAgents: string;
-  importingDots: string;
   importAction: string;
   importNSessions: string;
-  justNow: string;
-  minAgo: string;
-  hAgo: string;
-  dAgo: string;
-  wAgo: string;
 
   // WorktreeSettingsPage
   terminalPermissionRequired: string;
   branchNameHeading: string;
   branchNameHint: string;
   filesToCopyHeading: string;
-  filesToCopyHint: string;
   setupCommandHeading: string;
-  setupCommandHint: string;
   firstMessageWaits: string;
   firstMessageWaitsHint: string;
-  cleanupHeading: string;
   cleanupHint: string;
   worktreeSaved: string;
   worktreeCopyPlaceholder: string;
@@ -171,8 +129,6 @@ export interface ProjectStrings {
   noneSelect: string;
   nSelected: string;
   selectSessions: string;
-  matchCountOne: string;
-  matchCountMany: string;
   projectFilter: string;
   allProjectsCount: string;
   agentFilter: string;
@@ -204,7 +160,6 @@ const EN_PROJECT_STRINGS: ProjectStrings = {
   emojiTab: 'Emoji',
   searchIcons: 'Search icons…',
   iconColor: 'Icon color',
-  defaultColor: 'Default',
   noMatchingIcons: 'No matching icons.',
   typeOrPasteEmoji: 'Type or paste an emoji…',
   useEmoji: 'Use',
@@ -226,7 +181,6 @@ const EN_PROJECT_STRINGS: ProjectStrings = {
   kettuRelayRegion: 'Official relay · {region}',
   connectingDots: 'Connecting…',
   reconnectingDots: 'Reconnecting…',
-  reconnectingMin: 'Reconnecting · {min} min',
   needsKettuUpdate: 'Update Kettu to connect',
   cantConnect: 'Can’t connect',
   offline: 'Offline',
@@ -236,25 +190,12 @@ const EN_PROJECT_STRINGS: ProjectStrings = {
   readingRequest: 'Reading the request…',
   waitingForYou: 'Waiting for you',
   requestOfflineHost: '{host} is offline — reconnect to answer',
-  suggestsWorkflow: 'Suggests a workflow: {title}',
   openSession: 'Open session',
   openBotName: 'Open {name}',
   openRun: 'Open run',
   openTask: 'Open task',
-  reviewStep: 'Review {step}',
-  answerAction: 'Answer',
-  stepWaitingReview: '{step} is waiting for your review',
-  yourTurnStep: 'Your turn: {step}',
-  stepStuck: '{step} is stuck',
-  stepCantStart: '{step} can’t start',
-  branchDidntMerge: 'The task’s branch didn’t merge at the end',
   stepOf: 'Step {at} of {total} · {words}',
-  documentLabel: 'Document',
 
-  goodMorning: 'Good morning',
-  goodAfternoon: 'Good afternoon',
-  goodEvening: 'Good evening',
-  upLate: 'Up late',
   retry: 'Retry',
   botsTitle: 'Bots',
   newBot: 'New Bot',
@@ -264,7 +205,6 @@ const EN_PROJECT_STRINGS: ProjectStrings = {
   pause: 'Pause',
   resume: 'Resume',
   botSettings: 'Bot settings',
-  pausedLabel: 'Paused',
   noProject: 'No project',
   done: 'Done',
   archivedSessions: 'Archived sessions',
@@ -277,12 +217,10 @@ const EN_PROJECT_STRINGS: ProjectStrings = {
   removeProjectEllipsis: 'Remove project…',
   removeProjectTitle: 'Remove {name}?',
   removeProjectAction: 'Remove',
-  removeProjectSessionsLeave: 'Its {n} sessions leave Kettu.',
   removeProjectRunningStop: '{n} running sessions stop.',
   removeProjectFolderStays: 'The folder and its files stay on {host}.',
   couldNotRemoveProject: 'Couldn’t remove the project',
 
-  projectGone: 'This project is gone',
   searchSessionsPrompt: 'Search {n} sessions',
   noSessionsOutsideProject: 'No sessions outside a project on {host}.',
   sessionsStartedInProject: 'Sessions started in {name} show here.',
@@ -298,53 +236,32 @@ const EN_PROJECT_STRINGS: ProjectStrings = {
   importSessionsTitle: 'Import sessions',
   worktreeSettingsEllipsis: 'Worktree settings…',
   worktreeSettingsTitle: 'Worktree settings',
-  worktreesTitle: 'Worktrees',
-  worktreesFooter: 'Made by Kettu for its sessions.',
   botsWorkingHere: 'Bots working here',
   noBotsWorkingHere: 'No Bots working here',
   viewWorkSession: 'View work session',
   moveUp: 'Move up',
   moveDown: 'Move down',
-  moveLeft: 'Move left',
-  moveRight: 'Move right',
-  switchProjectHint: 'Switch project',
 
-  importIntro: 'Sessions your agents already have for this folder, such as ones started in a terminal.',
   noImportableAgents: 'No agent here can list its sessions.',
   selectAllN: 'Select all {n}',
   selectNone: 'Select none',
   showOlderSessions: 'Show older sessions',
   readingDots: 'Reading…',
-  noneLabel: 'None',
-  selectedOfTotal: '{picked} / {total} selected',
-  toImportCount: '{n} to import',
   noSessionsForFolder: 'No sessions for this folder.',
   untitledSession: 'Untitled session',
   importedLabel: 'Imported',
-  heldInTerminal: 'Open in a terminal · exit it there first',
   cacheMinLeft: 'Cache {min} min left',
   forkACopy: 'Fork a copy',
-  nothingSelected: 'Nothing selected',
-  selectedFromAgents: '{count} sessions from {agents} agents',
-  importingDots: 'Importing…',
   importAction: 'Import',
   importNSessions: 'Import {n} sessions',
-  justNow: 'just now',
-  minAgo: '{n} min ago',
-  hAgo: '{n} h ago',
-  dAgo: '{n} d ago',
-  wAgo: '{n} w ago',
 
   terminalPermissionRequired: 'Only the owner of this host can change these from here, unless they let paired devices use its terminal.',
   branchNameHeading: 'Branch name',
   branchNameHint: '{slug} is generated from the first message, {type} is the kind of change, and {issue} is an issue number. Default: kettu/{slug}.',
   filesToCopyHeading: 'Files to copy',
-  filesToCopyHint: 'Paths in the project, one per line, copied into each new worktree. The project’s .worktreeinclude is read too.',
   setupCommandHeading: 'Setup command',
-  setupCommandHint: 'Runs on {host} in each new worktree, for at most 10 minutes. Kept in Kettu, never read from the repository.',
   firstMessageWaits: 'First message waits for setup',
   firstMessageWaitsHint: 'The agent starts once files are copied and the command has finished.',
-  cleanupHeading: 'Cleanup',
   cleanupHint: 'When the last session in a worktree is archived, Kettu asks whether to remove it. Worktrees you made yourself are never touched.',
   worktreeSaved: 'Worktree settings saved',
   worktreeCopyPlaceholder: '.env\n.env.local',
@@ -356,8 +273,6 @@ const EN_PROJECT_STRINGS: ProjectStrings = {
   noneSelect: 'None',
   nSelected: '{n} selected',
   selectSessions: 'Select sessions',
-  matchCountOne: '1 match',
-  matchCountMany: '{n} matches',
   projectFilter: 'Project',
   allProjectsCount: 'All projects ({n})',
   agentFilter: 'Agent',
@@ -389,7 +304,6 @@ const ZH_PROJECT_STRINGS: ProjectStrings = {
   emojiTab: '表情',
   searchIcons: '搜索图标…',
   iconColor: '图标颜色',
-  defaultColor: '默认',
   noMatchingIcons: '没有匹配的图标。',
   typeOrPasteEmoji: '输入或粘贴一个表情…',
   useEmoji: '使用',
@@ -409,37 +323,23 @@ const ZH_PROJECT_STRINGS: ProjectStrings = {
   yourRelay: '自建中继',
   kettuRelay: '官方中继',
   kettuRelayRegion: '官方中继 · {region}',
-  connectingDots: '连接中…',
+  connectingDots: '正在连接…',
   reconnectingDots: '重新连接中…',
-  reconnectingMin: '重连中 · {min} 分钟',
   needsKettuUpdate: '更新 Kettu 以连接',
   cantConnect: '无法连接',
   offline: '离线',
-  offlineSince: '离线于 {when}',
+  offlineSince: '{when} 起离线',
   addComputer: '添加电脑',
 
   readingRequest: '正在读取请求…',
   waitingForYou: '等待你处理',
   requestOfflineHost: '{host} 当前离线，重新连接后可回复',
-  suggestsWorkflow: '建议工作流：{title}',
   openSession: '打开会话',
   openBotName: '打开 {name}',
   openRun: '打开运行记录',
   openTask: '打开任务',
-  reviewStep: '审阅 {step}',
-  answerAction: '回复',
-  stepWaitingReview: '{step} 正在等待你审阅',
-  yourTurnStep: '轮到你：{step}',
-  stepStuck: '{step} 卡住了',
-  stepCantStart: '{step} 无法启动',
-  branchDidntMerge: '任务分支在结束时未能合并',
   stepOf: '第 {at}/{total} 步 · {words}',
-  documentLabel: '文档',
 
-  goodMorning: '早上好',
-  goodAfternoon: '下午好',
-  goodEvening: '晚上好',
-  upLate: '夜深了',
   retry: '重试',
   botsTitle: 'Bots',
   newBot: '新建 Bot',
@@ -449,7 +349,6 @@ const ZH_PROJECT_STRINGS: ProjectStrings = {
   pause: '暂停',
   resume: '恢复',
   botSettings: 'Bot 设置',
-  pausedLabel: '已暂停',
   noProject: '无项目',
   done: '完成',
   archivedSessions: '已归档会话',
@@ -462,12 +361,10 @@ const ZH_PROJECT_STRINGS: ProjectStrings = {
   removeProjectEllipsis: '移除项目…',
   removeProjectTitle: '移除「{name}」？',
   removeProjectAction: '移除',
-  removeProjectSessionsLeave: '该项目下的 {n} 个会话将从 Kettu 中移除。',
   removeProjectRunningStop: '{n} 个运行中的会话将停止。',
   removeProjectFolderStays: '{host} 上的文件夹和本地文件不会被删除。',
   couldNotRemoveProject: '无法移除项目',
 
-  projectGone: '此项目已不存在',
   searchSessionsPrompt: '搜索 {n} 个会话',
   noSessionsOutsideProject: '{host} 上暂无无项目会话。',
   sessionsStartedInProject: '在 {name} 中发起的会话会显示在这里。',
@@ -483,53 +380,32 @@ const ZH_PROJECT_STRINGS: ProjectStrings = {
   importSessionsTitle: '导入会话',
   worktreeSettingsEllipsis: 'Worktree 设置…',
   worktreeSettingsTitle: 'Worktree 设置',
-  worktreesTitle: 'Worktrees',
-  worktreesFooter: '由 Kettu 为会话自动创建。',
   botsWorkingHere: '在此工作的 Bot',
   noBotsWorkingHere: '当前没有在此工作的 Bot',
   viewWorkSession: '查看工作会话',
   moveUp: '上移',
   moveDown: '下移',
-  moveLeft: '左移',
-  moveRight: '右移',
-  switchProjectHint: '切换项目',
 
-  importIntro: 'Agent 在此目录中已有的会话（例如在终端中启动的会话）。',
   noImportableAgents: '此电脑上没有支持列出历史会话的 Agent。',
   selectAllN: '全选 {n} 项',
   selectNone: '取消全选',
   showOlderSessions: '加载更早会话',
   readingDots: '读取中…',
-  noneLabel: '无',
-  selectedOfTotal: '已选 {picked}/{total}',
-  toImportCount: '{n} 个可导入',
   noSessionsForFolder: '该目录下没有可导入的会话。',
   untitledSession: '未命名会话',
   importedLabel: '已导入',
-  heldInTerminal: '正在终端中打开 · 请先在终端退出',
   cacheMinLeft: '缓存剩余 {min} 分钟',
   forkACopy: '复制副本',
-  nothingSelected: '未选择会话',
-  selectedFromAgents: '已选 {count} 个会话（来自 {agents} 个 Agent）',
-  importingDots: '导入中…',
   importAction: '导入',
   importNSessions: '导入 {n} 个会话',
-  justNow: '刚刚',
-  minAgo: '{n} 分钟前',
-  hAgo: '{n} 小时前',
-  dAgo: '{n} 天前',
-  wAgo: '{n} 周前',
 
   terminalPermissionRequired: '仅宿主机拥有者可在此修改这些设置，除非允许配对设备使用该电脑终端。',
   branchNameHeading: '分支名称模板',
   branchNameHint: '{slug} 由首条消息生成，{type} 为变更类型，{issue} 为关联议题号。默认：kettu/{slug}。',
   filesToCopyHeading: '需复制的文件',
-  filesToCopyHint: '项目内相对路径，每行一条，创建新 Worktree 时自动复制。同时也会读取项目的 .worktreeinclude。',
   setupCommandHeading: '初始化命令',
-  setupCommandHint: '创建新 Worktree 时在 {host} 上执行，最长 10 分钟。仅保存在 Kettu，不会读取仓库脚本。',
   firstMessageWaits: '首条消息等待初始化完成',
   firstMessageWaitsHint: '等文件复制和初始化命令完成后再启动 Agent。',
-  cleanupHeading: '清理策略',
   cleanupHint: '当某个 Worktree 的最后一个会话归档时，Kettu 会询问是否清理。你自己创建的 Worktree 不会被改动。',
   worktreeSaved: '已保存 Worktree 设置',
   worktreeCopyPlaceholder: '.env\n.env.local',
@@ -541,8 +417,6 @@ const ZH_PROJECT_STRINGS: ProjectStrings = {
   noneSelect: '取消全选',
   nSelected: '已选 {n} 项',
   selectSessions: '选择会话',
-  matchCountOne: '1 条匹配',
-  matchCountMany: '{n} 条匹配',
   projectFilter: '项目',
   allProjectsCount: '全部项目 ({n})',
   agentFilter: 'Agent',

@@ -19,6 +19,7 @@ export interface SearchWords {
   recentSearches: string;
   none: string;
   offline: string;
+  older: string;
   failed: string;
   indexing: string;
   routine: string;
@@ -49,6 +50,7 @@ const EN: SearchWords = {
   recentSearches: 'Recent searches',
   none: 'No results for “{n}”',
   offline: '{n} is offline and was not searched.',
+  older: '{n} needs a newer Kettu before its conversations can be searched.',
   failed: '{n} could not be searched. Tap to try again.',
   indexing: 'A computer is still indexing its conversations, so more may turn up later.',
   routine: 'Routine · {n}',
@@ -79,6 +81,7 @@ const ZH: SearchWords = {
   recentSearches: '最近搜索',
   none: '没有找到“{n}”',
   offline: '{n} 离线，未搜索。',
+  older: '{n} 上的 Kettu 版本较旧，没有搜索对话内容。',
   failed: '{n} 没能搜索，轻点重试。',
   indexing: '有电脑还在为对话建立索引，稍后可能会找到更多。',
   routine: '定时任务 · {n}',

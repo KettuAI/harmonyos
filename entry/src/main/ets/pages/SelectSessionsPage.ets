@@ -2,7 +2,7 @@
 
 import { buildHomeBoard, buildHomeGroups, homeNodeEnd, homeNodeTitle, orderProjectRows } from '@kettu/kit';
 import type { HomeBoardGroup, HomeNode, HomeProjectRowModel, HomeRow, HostSummary, SessionSummary } from '@kettu/kit';
-import { GlassButton } from '../components/GlassParts';
+import { GlassButton, glassEdge, glassOptions, glassShadow } from '../components/GlassParts';
 import { homeHosts } from '../components/home/HomeData';
 import { HomeDeeds, HomeLinks } from '../components/home/HomeLinks';
 import { endKey, endText, HomeLook } from '../components/home/HomeLook';
@@ -15,6 +15,9 @@ import { fillIn } from '../theme/HomeWords';
 import { BarSize, HomeSize, TypeSize } from '../theme/Metrics';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
+
+/** What the round actions at the bottom take. */
+const ACT_SIZE: number = 48;
 
 type LineKind = 'host' | 'project' | 'session';
 
@@ -36,7 +39,7 @@ class SelectLine {
   }
 }
 
-/** One of the actions at the page's bottom. */
+/** One of the actions at the page's bottom, on its own round of glass. */
 @Component
 struct SelectAct {
   @Prop icon: string = '';
@@ -44,22 +47,15 @@ struct SelectAct {
   @Prop on: boolean = false;
   @Prop danger: boolean = false;
   @Prop palette: ThemePalette;
+  @Prop isDark: boolean = false;
   act: () => void = () => {};
 
   build() {
-    Row() {
-      KettuIcon({
-        icon: this.icon, iconSize: 21,
-        tint: !this.on ? this.palette.faint : this.danger ? this.palette.danger : this.palette.ink,
-      });
-    }
-    .width(56)
-    .height(48)
-    .justifyContent(FlexAlign.Center)
-    .enabled(this.on)
-    .accessibilityText(this.label)
-    .accessibilityRole(AccessibilityRoleType.BUTTON)
-    .onClick((): void => this.act());
+    GlassButton({
+      icon: this.icon, label: this.label, buttonSize: ACT_SIZE, iconSize: 21,
+      tint: !this.on ? this.palette.faint : this.danger ? this.palette.danger : this.palette.ink,
+      usable: this.on, palette: this.palette, isDark: this.isDark, onTap: (): void => this.act(),
+    });
   }
 }
 
@@ -91,7 +87,7 @@ export struct SelectSessionsPage {
       hosts, several: true, nodes: groups.needsYou.concat(groups.running).concat(groups.recent),
       projectsByHost: this.store.hostProjectsByHost, noProjectByHost: this.store.noProjectByHost,
       bots: [], requests: [], botSessions: [], botOrder: '', layout: 'computer', sort: this.store.homeProjectSort,
-      showEmpty: false, flatOrder: [], only: 'all',
+      showEmpty: false, flatOrder: [], only: 'all', pinnedInPlace: true,
     });
     const out: SelectLine[] = [];
     const filled = board.groups.map((g: HomeBoardGroup): SelectLine[] => this.groupLines(g))
@@ -273,10 +269,16 @@ export struct SelectSessionsPage {
           .layoutWeight(1);
         Text(this.whole(this.all()) ? this.look().words.selectNone : this.look().words.selectAll)
           .fontSize(this.look().font(TypeSize.row))
-          .fontColor(this.palette.control)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink)
           .maxLines(1)
-          .constraintSize({ minWidth: BarSize.button, minHeight: BarSize.button })
-          .textAlign(TextAlign.End)
+          .height(BarSize.button)
+          .padding({ left: 16, right: 16 })
+          .borderRadius(BarSize.button / 2)
+          .clip(true)
+          .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, glassOptions(this.palette, this.isDark))
+          .border(glassEdge(this.palette, this.isDark))
+          .shadow(glassShadow(this.isDark))
           .accessibilityRole(AccessibilityRoleType.BUTTON)
           .onClick((): void => {
             const all = this.all();
@@ -287,60 +289,67 @@ export struct SelectSessionsPage {
       .height(BarSize.top)
       .padding({ left: BarSize.edge, right: BarSize.edge });
 
-      List() {
-        ForEach(this.lines(), (line: SelectLine) => {
-          ListItem() {
-            if (line.kind === 'host') {
-              this.Heading(line);
-            } else {
-              HomeRowGround({
-                look: this.look(), onTap: (): void => this.toggle(line.nodes),
-                content: (): void => {
-                  if (line.kind === 'project') {
-                    this.Folder(line);
-                  } else {
-                    this.Session(line);
-                  }
-                },
-              });
+      Stack({ alignContent: Alignment.Bottom }) {
+        List() {
+          ForEach(this.lines(), (line: SelectLine) => {
+            ListItem() {
+              if (line.kind === 'host') {
+                this.Heading(line);
+              } else {
+                HomeRowGround({
+                  look: this.look(), onTap: (): void => this.toggle(line.nodes),
+                  content: (): void => {
+                    if (line.kind === 'project') {
+                      this.Folder(line);
+                    } else {
+                      this.Session(line);
+                    }
+                  },
+                });
+              }
             }
-          }
-        }, (line: SelectLine): string => this.lineKey(line));
-      }
-      .width('100%')
-      .layoutWeight(1)
-      .scrollBar(BarState.Off)
-      .edgeEffect(EdgeEffect.Spring);
+          }, (line: SelectLine): string => this.lineKey(line));
+        }
+        .width('100%')
+        .height('100%')
+        .contentEndOffset(ACT_SIZE + this.bottomInset + 24)
+        .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring);
 
-      Row() {
-        SelectAct({
-          icon: this.pinned() ? 'unpin' : 'pin', on: this.picked().length > 0, palette: this.palette,
-          label: this.pinned() ? this.look().words.unpin : this.look().words.pin,
-          act: (): void => {
-            const pin = !this.pinned();
-            this.done((s: SessionSummary): void => { void this.store.pinSession(s.id, pin); });
-          },
-        });
-        SelectAct({
-          icon: 'check-double', label: this.look().words.markRead, palette: this.palette,
-          on: this.picked().some((s: SessionSummary): boolean => s.unread),
-          act: (): void => this.done((s: SessionSummary): void => {
-            if (s.unread) void this.store.markSessionUnread(s.id, false);
-          }),
-        });
-        SelectAct({
-          icon: 'archive-box', label: this.look().words.archive, on: this.picked().length > 0, palette: this.palette,
-          act: (): void => this.archive(),
-        });
-        SelectAct({
-          icon: 'trash', label: this.look().words.delete, on: this.picked().length > 0, danger: true,
-          palette: this.palette, act: (): void => this.erase(),
-        });
+        Row() {
+          SelectAct({
+            icon: this.pinned() ? 'unpin' : 'pin', on: this.picked().length > 0,
+            palette: this.palette, isDark: this.isDark,
+            label: this.pinned() ? this.look().words.unpin : this.look().words.pin,
+            act: (): void => {
+              const pin = !this.pinned();
+              this.done((s: SessionSummary): void => { void this.store.pinSession(s.id, pin); });
+            },
+          });
+          SelectAct({
+            icon: 'check-double', label: this.look().words.markRead, palette: this.palette, isDark: this.isDark,
+            on: this.picked().some((s: SessionSummary): boolean => s.unread),
+            act: (): void => this.done((s: SessionSummary): void => {
+              if (s.unread) void this.store.markSessionUnread(s.id, false);
+            }),
+          });
+          SelectAct({
+            icon: 'archive-box', label: this.look().words.archive, on: this.picked().length > 0,
+            palette: this.palette, isDark: this.isDark,
+            act: (): void => this.archive(),
+          });
+          SelectAct({
+            icon: 'trash', label: this.look().words.delete, on: this.picked().length > 0, danger: true,
+            palette: this.palette, isDark: this.isDark, act: (): void => this.erase(),
+          });
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.SpaceBetween)
+        .padding({ left: 28, right: 28, bottom: this.bottomInset + 8 })
+        .hitTestBehavior(HitTestMode.Transparent);
       }
       .width('100%')
-      .justifyContent(FlexAlign.SpaceBetween)
-      .padding({ left: 16, right: 16, top: 4, bottom: this.bottomInset + 4 })
-      .border({ width: { top: 0.5 }, color: this.palette.line });
+      .layoutWeight(1);
     }
     .width('100%')
     .height('100%')

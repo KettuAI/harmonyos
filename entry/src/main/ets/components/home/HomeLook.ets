@@ -50,7 +50,10 @@ export function briefTime(at: number, nowMs: number, words: HomeWords, lang: App
 
 /** What a row's end says in words, for its key and its time. */
 export function endText(end: HomeRowEnd, nowMs: number, look: HomeLook): string {
-  if (end.kind === 'time') return end.step ?? briefTime(end.at ?? 0, nowMs, look.words, look.lang);
+  if (end.kind === 'time') {
+    const at = end.at ?? 0;
+    return end.step ?? (at > 0 ? briefTime(at, nowMs, look.words, look.lang) : '');
+  }
   if (end.kind === 'pull') return `${end.pullNumber}`;
   return end.step ?? '';
 }

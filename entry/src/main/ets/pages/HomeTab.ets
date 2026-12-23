@@ -6,7 +6,7 @@ import { computeHomeProjectReorder, homeBotOrderId, homeHostFoldKey, homeNodeTit
 import type {
   BotView, HomeBoard, HomeBoardGroup, HomeBotItem, HomeNode, HomeProjectRowModel, HostSummary,
 } from '@kettu/kit';
-import { hostNeedsKettuUpdate, pickerConnectionText } from '../components/HostWay';
+import { compactHeaderConnection, hostNeedsKettuUpdate, pickerConnectionText } from '../components/HostWay';
 import {
   HomeComputerHeader, HomeNoComputer, HomeNotice, HomePartHeader, HomePinnedHeader,
 } from '../components/home/HomeHeaders';
@@ -21,15 +21,15 @@ import {
   HomeNodeLabel, HomeProjectRow, HomeRowGround,
 } from '../components/home/HomeRows';
 import type { HomeSheets } from '../components/home/HomeSheets';
-import { compactHeaderConnection } from '../components/HostWay';
 import { KettuIcon } from '../components/KettuIcon';
 import { popContextOptions, PopEntry, PopMenu } from '../components/PopMenu';
 import { SwarmSidebarMemberRows } from '../components/SwarmMarks';
 import { HOST_NETWORK_KEY } from '../entryability/EntryAbility';
 import type { AppStore } from '../state/AppStore';
+import { asOfTime } from '../state/HostTimes';
 import type { SwarmSidebarMember } from '../state/SwarmProtocol';
 import { fillIn } from '../theme/HomeWords';
-import { BarSize, HomeSize, Motion } from '../theme/Metrics';
+import { BarSize, HomeSize, Motion, TypeSize } from '../theme/Metrics';
 import type { ThemePalette } from '../theme/Palette';
 import { withAlpha } from '../theme/PullColors';
 import type { KettuStrings } from '../theme/Strings';
@@ -37,6 +37,9 @@ import type { KettuStrings } from '../theme/Strings';
 interface ProjectPinnedOrderParams {
   order: string[];
 }
+
+/** How much further than its buttons a row is swiped before letting go acts. */
+const FULL_SWIPE: number = 72;
 
 /** Where the list stood when a page covered it. */
 let homeOffset: number = 0;
@@ -52,6 +55,8 @@ export struct HomeTab {
   @Prop wide: boolean = false;
   /** What is open beside the list: `session:`, `task:`, `bot:` or `chat:` and its id. */
   @Prop openKey: string = '';
+  /** Goes up when the Home tab is tapped while it shows, which brings the list back to its top. */
+  @Prop @Watch('toTop') topTick: number = 0;
   links: HomeLinks | undefined = undefined;
   sheets: HomeSheets | undefined = undefined;
   onDockScroll: (delta: number, atTop: boolean) => void = () => {};
@@ -72,6 +77,11 @@ export struct HomeTab {
 
   aboutToDisappear(): void {
     clearInterval(this.timer);
+  }
+
+  toTop(): void {
+    this.scroller.closeAllSwipeActions();
+    this.scroller.scrollTo({ xOffset: 0, yOffset: 0, animation: !this.store.reduceMotion });
   }
 
   onLook(): void {
@@ -138,6 +148,16 @@ export struct HomeTab {
     return this.board().empty && this.store.homeOnly === 'all';
   }
 
+  /** Nothing to show, since nothing is connected and nothing of it is saved here. */
+  private allAway(): string {
+    const hosts = this.hosts();
+    if (!this.fresh() || !hosts.every((h: HostSummary): boolean => hostIsAway(this.store, h))) return '';
+    const words = this.l().words;
+    if (this.network === '') return words.noNetwork;
+    if (hosts.every(hostNeedsKettuUpdate)) return words.allOld;
+    return hosts.length === 1 ? fillIn(words.oneAway, hosts[0].name) : words.allAway;
+  }
+
   private pinnedLines(): HomeLine[] {
     return this.board().pinned.map((n: HomeNode): HomeLine => {
       const line = nodeLine(n, 'pinned');
@@ -199,7 +219,7 @@ export struct HomeTab {
       const bot = line.bot.bot;
       parts.push(bot.name, bot.agentId, line.bot.line.state, line.bot.line.text, `${line.count}`,
         bot.unread === true ? 'u' : '', this.image(bot), bot.avatar.kind, bot.avatar.preset ?? '',
-        bot.avatar.palette ?? '', bot.avatar.text ?? '');
+        bot.avatar.palette ?? '', bot.avatar.text ?? '', bot.collab?.isPrivate === true ? 'p' : '');
     }
     if (line.chat !== undefined) parts.push(line.chat.title, line.session?.title ?? '');
     if (line.project !== undefined) {
@@ -446,7 +466,7 @@ export struct HomeTab {
         this.SwipeButton('check-double', this.palette.control, this.l().words.markRead,
           (): void => this.d().readRow(line.row!));
       } else if (line.kind === 'node') {
-        if (this.isTopSession(line.node!) && line.node!.session?.origin !== 'bot_work') {
+        if (this.pins(line.node!)) {
           this.SwipeButton(line.node!.pinnedAt !== undefined ? 'unpin' : 'pin', this.palette.usageOrange,
             line.node!.pinnedAt !== undefined ? this.l().words.unpin : this.l().words.pin,
             (): void => this.d().setPinned(line.node!, line.node!.pinnedAt === undefined));
@@ -460,6 +480,22 @@ export struct HomeTab {
     .height('100%')
     .alignItems(VerticalAlign.Top)
     .padding({ left: 8, right: 2 });
+  }
+
+  /** Swiped all the way, a row does what its outermost button does. */
+  private swipedIn(line: HomeLine): void {
+    this.scroller.closeAllSwipeActions();
+    const node = line.node;
+    if (line.kind === 'bot') this.store.markBotSeen(line.hostId, line.bot!.bot.id);
+    else if (line.kind === 'project') this.d().readProject(line.project!);
+    else if (line.kind === 'work') this.d().readRow(line.row!);
+    else if (node !== undefined && this.pins(node)) this.d().setPinned(node, node.pinnedAt === undefined);
+    else if (node !== undefined) this.d().setUnread(node, !this.nodeUnread(node));
+  }
+
+  /** The computer pins only top-level sessions the user started, and tasks. */
+  private pins(node: HomeNode): boolean {
+    return this.isTopSession(node) && node.session?.origin !== 'bot_work';
   }
 
   @Builder
@@ -484,10 +520,23 @@ export struct HomeTab {
       (line.kind === 'work' && homeRowUnread(line.row!).length > 0);
     if (line.kind !== 'node' && !reads) return {};
     const options: SwipeActionOptions = {
-      start: { builder: (): void => this.Leading(line) },
+      start: {
+        builder: (): void => this.Leading(line),
+        actionAreaDistance: FULL_SWIPE,
+        onAction: (): void => this.swipedIn(line),
+      },
       edgeEffect: SwipeEdgeEffect.Spring,
     };
-    if (line.kind === 'node') options.end = { builder: (): void => this.Trailing(line) };
+    if (line.kind === 'node' && this.d().canPutAway(line.node!)) {
+      options.end = {
+        builder: (): void => this.Trailing(line),
+        actionAreaDistance: FULL_SWIPE,
+        onAction: (): void => {
+          this.scroller.closeAllSwipeActions();
+          this.d().deleteNode(line.node!, homeNodeComponentId(line.node!));
+        },
+      };
+    }
     return options;
   }
 
@@ -572,7 +621,6 @@ export struct HomeTab {
             },
           });
         }
-        .id(homeNodeComponentId(line.node!));
         if (line.node!.session !== undefined && this.members(line.node!.session!.id).length > 0) {
           SwarmSidebarMemberRows({
             members: this.members(line.node!.session!.id),
@@ -586,7 +634,8 @@ export struct HomeTab {
           });
         }
       }
-      .width('100%');
+      .width('100%')
+      .id(homeNodeComponentId(line.node!));
     } else if (line.kind === 'work') {
       HomeBotWorkRow({
         bot: this.nodeBot(line.row!.nodes[0]),
@@ -617,13 +666,21 @@ export struct HomeTab {
     }
   }
 
+  /** The row's dust shows in its place. */
+  private veiled(line: HomeLine): boolean {
+    return line.node !== undefined && this.store.dustVeil.indexOf(homeNodeComponentId(line.node)) >= 0;
+  }
+
   @Builder
   private Line(line: HomeLine) {
     if (line.kind === 'bot' || line.kind === 'project' || line.kind === 'node' || line.kind === 'work') {
       ListItem() {
         this.RowOf(line);
       }
-      .opacity(this.dragging === line.id ? 0.6 : 1)
+      // The page's own ground, so a row lifted by a long press can be read over what is behind it.
+      .backgroundColor(this.palette.app)
+      .borderRadius(HomeSize.selectedRadius)
+      .opacity(this.veiled(line) ? 0 : this.dragging === line.id ? 0.6 : 1)
       .swipeAction(this.swipes(line))
       .bindContextMenu(this.RowMenu(line), ResponseType.LongPress, popContextOptions(this.palette, this.isDark))
       .draggable(this.canDrag(line))
@@ -651,7 +708,8 @@ export struct HomeTab {
   }
 
   private way(host: HostSummary): string {
-    return compactHeaderConnection(host, this.store.hostOfflineSince[host.id], this.strings, this.nowMs);
+    return compactHeaderConnection(host, this.store.hostOfflineSince[host.id], this.strings, this.nowMs,
+      this.store.isHostRestartingForUpdate(host.id));
   }
 
   @Builder
@@ -664,7 +722,8 @@ export struct HomeTab {
             way: this.way(group.host),
             away: hostIsAway(this.store, group.host),
             connected: this.store.isHostConnected(group.host.id),
-            busy: group.host.signal === 'connecting' || group.host.signal === 'reconnecting',
+            busy: group.host.signal === 'connecting' || group.host.signal === 'reconnecting' ||
+              this.store.isHostRestartingForUpdate(group.host.id),
             first: this.first(group.host.id),
             waiting: group.waiting,
             running: group.running,
@@ -736,6 +795,15 @@ export struct HomeTab {
     return out;
   }
 
+  /** When the lists shown were last current. */
+  private asOf(): string {
+    let at = 0;
+    this.hosts().forEach((h: HostSummary): void => {
+      if (!this.store.isHostConnected(h.id)) at = Math.max(at, this.store.hostOfflineSince[h.id] ?? 0);
+    });
+    return at === 0 ? '' : fillIn(this.l().words.asOf, asOfTime(at, this.nowMs, this.strings.language === 'zh-CN'));
+  }
+
   private onlyName(): string {
     const words = this.l().words;
     return this.store.homeOnly === 'waiting' ? words.needsYou
@@ -753,12 +821,13 @@ export struct HomeTab {
       HomeNotice({
         icon: 'wifi-off', look: this.l(),
         text: fillIn(this.l().words.deviceOffline, this.wide ? this.l().words.tablet : this.l().words.phone),
+        note: this.asOf(),
       });
     } else if (key === 'away') {
       HomeNotice({
         icon: 'wifi-off', look: this.l(), button: this.l().words.retry,
         text: pickerConnectionText(this.hosts()[0], this.store.hostOfflineSince[this.hosts()[0].id],
-          this.strings.language, this.nowMs),
+          this.strings.language, this.nowMs, this.store.isHostRestartingForUpdate(this.hosts()[0].id)),
         onButton: (): void => { void this.store.reconnect(this.hosts()[0].id); },
       });
     } else {
@@ -782,7 +851,7 @@ export struct HomeTab {
           ListItem() {
             this.Notice(key);
           }
-        }, (key: string): string => `${key}/${this.l().id}/${key === 'away' ? this.nowMs : 0}`);
+        }, (key: string): string => `${key}/${this.l().id}/${key.startsWith('only') ? 0 : this.nowMs}`);
 
         if (this.loading()) {
           ListItem() {
@@ -829,6 +898,15 @@ export struct HomeTab {
                 }, (line: HomeLine): string => this.lineKey(line));
               }
             }, (group: HomeBoardGroup): string => group.host.id);
+          }
+          if (this.allAway().length > 0) {
+            ListItem() {
+              Text(this.allAway())
+                .fontSize(this.l().font(TypeSize.detail))
+                .fontColor(this.palette.ink3)
+                .width('100%')
+                .padding({ left: HomeSize.edge, right: HomeSize.edge, top: 14, bottom: 14 });
+            }
           }
         }
       }

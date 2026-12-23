@@ -66,6 +66,8 @@ export struct GlobalSearchPage {
   /** Computers still being asked what was said. */
   @State private asking: number = 0;
   @State private failed: string[] = [];
+  /** Computers too old to search what was said. */
+  @State private older: string[] = [];
   @State private indexing: boolean = false;
   @State private look: HomeLook | null = null;
   @StorageLink('globalSearch.history') private history: string = '[]';
@@ -162,6 +164,7 @@ export struct GlobalSearchPage {
     const hosts = this.connected();
     const query = this.text();
     this.failed = [];
+    this.older = [];
     this.indexing = false;
     this.sources.said = new Map<string, SearchHit>();
     this.asking = conversationQueryReady(query) ? hosts.length : 0;
@@ -177,6 +180,7 @@ export struct GlobalSearchPage {
           if (!this.sources.said.has(hit.sessionId)) this.sources.said.set(hit.sessionId, hit);
         }
         if (found.indexing) this.indexing = true;
+        if (found.unsupported === true) this.older = this.older.concat(this.store.hostById(id)?.name ?? '');
         this.refresh();
       });
   }
@@ -304,6 +308,7 @@ export struct GlobalSearchPage {
         const notice: Notice = { text: fillIn(w.offline, h.name), retry: false };
         return notice;
       });
+    for (const name of this.older) out.push({ text: fillIn(w.older, name), retry: false });
     if (this.failed.length > 0) out.push({ text: fillIn(w.failed, this.failed.join(', ')), retry: true });
     if (this.indexing) out.push({ text: w.indexing, retry: false });
     return out;
@@ -319,7 +324,7 @@ export struct GlobalSearchPage {
         TextInput({ text: this.query, placeholder: this.w().search })
           .id(FIELD_ID)
           .layoutWeight(1)
-          .height(42)
+          .height(38)
           .padding(0)
           .maxLength(200)
           .fontSize(this.look!.font(TypeSize.row))
@@ -338,7 +343,7 @@ export struct GlobalSearchPage {
             KettuIcon({ icon: 'x-circle', iconSize: 16, tint: this.palette.faint });
           }
           .width(36)
-          .height(42)
+          .height(38)
           .margin({ right: -11 })
           .justifyContent(FlexAlign.Center)
           .accessibilityText(this.w().clearText)
@@ -347,7 +352,7 @@ export struct GlobalSearchPage {
         }
       }
       .layoutWeight(1)
-      .height(42)
+      .height(38)
       .padding({ left: 11, right: 11 })
       .borderRadius(12)
       .backgroundColor(this.palette.subtle);
@@ -357,8 +362,8 @@ export struct GlobalSearchPage {
         .fontColor(this.palette.ink)
         .maxLines(1)
         .padding({ left: 15, right: 15 })
-        .height(44)
-        .borderRadius(22)
+        .height(42)
+        .borderRadius(21)
         .clip(true)
         .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, glassOptions(this.palette, this.dark))
         .border({ width: 0.5, color: this.dark ? '#30FFFFFF' : this.palette.line })

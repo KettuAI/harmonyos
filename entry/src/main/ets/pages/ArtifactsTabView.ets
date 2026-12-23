@@ -54,10 +54,15 @@ export struct ArtifactsTabView {
   @Prop strings: KettuStrings;
   @Prop dark: boolean = false;
   @Prop bottomSpace: number = 96;
+  @Prop @Watch('toTop') topTick: number = 0;
   onDockScroll: (delta: number, atTop: boolean) => void = () => {};
   onOpenArtifact?: (art: ArtifactSummary, initialSheet?: string) => void;
   onOpenSession: (sessionId: string) => void = () => {};
   private scroller: Scroller = new Scroller();
+
+  toTop(): void {
+    this.scroller.scrollTo({ xOffset: 0, yOffset: 0, animation: !this.store.reduceMotion });
+  }
   @State private kind: string = 'all';
   @State private agents: string[] = [];
   @State private projects: string[] = [];

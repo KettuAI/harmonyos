@@ -5,7 +5,9 @@
 
 import type { HostSummary } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
-import type { UsageLimitsCard, UsageLimitsWindow } from '../state/UsageLimitsModel';
+import { homeScopeFace } from '../state/HomeScope';
+import type { HomeScopeFace } from '../state/HomeScope';
+import type { UsageLimitsCard, UsageLimitsPlace, UsageLimitsWindow } from '../state/UsageLimitsModel';
 import { usageLimitsTightest } from '../state/UsageLimitsModel';
 import { fillIn, homeWords } from '../theme/HomeWords';
 import type { HomeWords } from '../theme/HomeWords';
@@ -18,7 +20,7 @@ import { AccountAvatar } from './AccountParts';
 import type { DrawerAnchor } from './Drawer';
 import { glassEdge, GlassGroup, GlassGroupIcon, glassOptions, glassShadow } from './GlassParts';
 import { HostIcon } from './HostIcon';
-import { ComputerDot } from './HostWay';
+import { SignalDot } from './HostWay';
 import { KettuIcon } from './KettuIcon';
 import { popContextOptions, PopEntry, PopMenu, popSections } from './PopMenu';
 
@@ -131,18 +133,20 @@ export struct TabTopBar {
     return homeWords(this.lang);
   }
 
-  private host(): HostSummary | undefined {
-    if (this.store.selectedHostId !== null) return this.store.hostById(this.store.selectedHostId);
-    return this.store.hosts.length === 1 ? this.store.hosts[0] : undefined;
-  }
-
-  private away(host: HostSummary): boolean {
-    return !this.store.isHostConnected(host.id) && host.signal !== 'connecting' && host.signal !== 'reconnecting';
+  /** Read each time it is drawn, so no part of the switcher holds a computer that is gone. */
+  private face(): HomeScopeFace {
+    return homeScopeFace(this.store.hosts, this.store.selectedHostId);
   }
 
   private percent(): number {
     let limits: UsageLimitsWindow[] = [];
-    this.store.usageLimits.cards.forEach((card: UsageLimitsCard): void => { limits = limits.concat(card.limits); });
+    // Plan windows of the computers the list shows. A provider's own quota is not a plan of theirs.
+    const picked = this.store.selectedHostId;
+    this.store.usageLimits.cards.forEach((card: UsageLimitsCard): void => {
+      if (card.provider) return;
+      if (picked !== null && !card.places.some((p: UsageLimitsPlace): boolean => p.hostId === picked)) return;
+      limits = limits.concat(card.limits);
+    });
     return Math.round(usageLimitsTightest(limits, Date.now())?.percent ?? -1);
   }
 
@@ -153,7 +157,7 @@ export struct TabTopBar {
     const hosts = this.store.hosts.map((h: HostSummary): PopEntry => {
       const entry = PopEntry.host(h.name, h.platform, (): void => this.onPick(h.id)).checked(picked === h.id);
       const needs = this.store.globalNeedItems([h.id]).length;
-      if (this.away(h)) return entry.says(this.w().offline, false);
+      if (h.signal === 'offline') return entry.says(this.w().offline, false);
       return needs > 0 ? entry.says(fillIn(this.w().needYou, needs), true) : entry;
     });
     return popSections([all, hosts, [PopEntry.row(this.w().addComputerMore, 'plus', this.onAddComputer)]]);
@@ -179,7 +183,7 @@ export struct TabTopBar {
   @Builder
   private Scope() {
     Row({ space: 7 }) {
-      if (this.host() === undefined) {
+      if (this.face().hostId.length === 0) {
         KettuIcon({ icon: 'layers', iconSize: 18, tint: this.palette.ink });
         Text(this.w().all)
           .fontSize(scaledFont(TypeSize.row, this.store.textSizeIndex))
@@ -188,10 +192,11 @@ export struct TabTopBar {
           .maxLines(1);
       } else {
         Row() {
-          HostIcon({ platform: this.host()!.platform, iconSize: 16, tint: this.palette.ink });
+          HostIcon({ platform: this.face().platform, iconSize: 16, tint: this.palette.ink });
         }
-        .opacity(this.away(this.host()!) ? 0.45 : 1);
-        Text(this.host()!.name)
+        .flexShrink(0)
+        .opacity(this.face().signal === 'offline' ? 0.45 : 1);
+        Text(this.face().name)
           .fontSize(scaledFont(TypeSize.row, this.store.textSizeIndex))
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.ink)
@@ -199,11 +204,21 @@ export struct TabTopBar {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .wordBreak(WordBreak.BREAK_ALL)
           .flexShrink(1);
-        ComputerDot({ host: this.host()!, palette: this.palette, dotSize: 7 });
+        Row() {
+          SignalDot({
+            signal: this.face().signal, needsUpdate: this.face().needsUpdate, palette: this.palette, dotSize: 7,
+          });
+        }
+        .flexShrink(0);
       }
-      KettuIcon({ icon: 'unfold-more', iconSize: 14, tint: this.palette.ink3 });
+      Row() {
+        KettuIcon({ icon: 'unfold-more', iconSize: 14, tint: this.palette.ink3 });
+      }
+      .flexShrink(0);
     }
     .id(SCOPE_ID)
+    // Never wider than its room, so a long name is what gives way.
+    .constraintSize({ maxWidth: '100%' })
     .height(BarSize.button)
     .padding({ left: 13, right: 11 })
     .borderRadius(BarSize.button / 2)
@@ -211,7 +226,7 @@ export struct TabTopBar {
     .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, glassOptions(this.palette, this.isDark))
     .border(glassEdge(this.palette, this.isDark))
     .shadow(glassShadow(this.isDark))
-    .accessibilityText(`${this.w().computers}, ${this.host()?.name ?? this.w().allComputers}`)
+    .accessibilityText(`${this.w().computers}, ${this.face().hostId.length > 0 ? this.face().name : this.w().allComputers}`)
     .accessibilityRole(AccessibilityRoleType.BUTTON)
     .onClick((): void => this.openComputers())
     .bindContextMenu(this.ScopeMenu, ResponseType.LongPress, popContextOptions(this.palette, this.isDark));

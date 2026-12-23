@@ -247,6 +247,8 @@ export struct HomePartHeader {
 export struct HomeNotice {
   icon: string = '';
   text: string = '';
+  /** Said quietly at the end, such as when the list was last current. */
+  note: string = '';
   button: string = '';
   look: HomeLook | undefined = undefined;
   onButton: () => void = () => {};
@@ -266,9 +268,16 @@ export struct HomeNotice {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .wordBreak(WordBreak.BREAK_ALL)
         .layoutWeight(1);
+      if (this.note.length > 0) {
+        Text(this.note)
+          .fontSize(this.look!.font(TypeSize.facts))
+          .fontColor(this.look!.palette.ink3)
+          .maxLines(1)
+          .flexShrink(0);
+      }
       if (this.button.length > 0) {
         KettuButton({
-          text: this.button, palette: this.look!.palette, buttonStyle: 'subtle', compact: true,
+          text: this.button, palette: this.look!.palette, buttonStyle: 'raised', compact: true, hugs: true,
           textSizeIndex: this.look!.textSizeIndex, onTap: (): void => this.onButton(),
         });
       }
