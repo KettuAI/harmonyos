@@ -482,10 +482,6 @@ export struct HostViewPage {
         isDark: this.isDark,
         textScaleIndex: this.store.textSizeIndex,
         onBack: (): void => { this.activeSubPage = ''; },
-        onOpenAgent: (agentId: string): void => {
-          this.activeSubPage = '';
-          this.onOpenAgent(agentId);
-        },
       });
     } else if (this.activeSubPage === 'ssh') {
       SshServersPage({

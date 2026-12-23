@@ -2238,7 +2238,6 @@ struct Index {
         isDark: this.isDark(),
         textScaleIndex: this.store.textSizeIndex,
         onBack: (): void => { this.popRoute(); },
-        onOpenAgent: (agentId: string): void => this.openHostAgentDetail(route.hostId ?? '', agentId),
       });
     } else if (route.kind === 'host_ssh') {
       SshServersPage({
