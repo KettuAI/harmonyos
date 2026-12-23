@@ -16,7 +16,7 @@ import type { AppLanguage } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
 import { AccountAvatar } from './AccountParts';
 import type { DrawerAnchor } from './Drawer';
-import { GlassButton, glassEdge, GlassGroup, GlassGroupIcon, glassOptions, glassShadow } from './GlassParts';
+import { glassEdge, GlassGroup, GlassGroupIcon, glassOptions, glassShadow } from './GlassParts';
 import { HostIcon } from './HostIcon';
 import { ComputerDot } from './HostWay';
 import { KettuIcon } from './KettuIcon';
@@ -229,6 +229,14 @@ export struct TabTopBar {
     .onClick((): void => this.onOpenSearch());
   }
 
+  @Builder
+  private SearchOnly() {
+    Row() {
+      GlassGroupIcon({ icon: 'search', label: this.w().search, palette: this.palette });
+    }
+    .onClick((): void => this.onOpenSearch());
+  }
+
   build() {
     Stack({ alignContent: Alignment.Top }) {
       Column()
@@ -279,9 +287,10 @@ export struct TabTopBar {
             },
           });
         } else {
-          GlassButton({
-            icon: 'search', label: this.w().search, buttonSize: BarSize.button, palette: this.palette,
-            isDark: this.isDark, onTap: (): void => this.onOpenSearch(),
+          GlassGroup({
+            palette: this.palette, isDark: this.isDark, content: (): void => {
+              this.SearchOnly();
+            },
           });
         }
       }

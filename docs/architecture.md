@@ -96,6 +96,7 @@ Rules:
 - Floating multi-option bars and capsules: `BlurStyle.COMPONENT_ULTRA_THICK`; small round icon buttons and translucent floating dropdown menus (`SessionBarMenuLayer`): `BlurStyle.COMPONENT_REGULAR` (using `.borderRadius(radius).clip(true)` on a `Stack` without `backgroundColor` on the blurred node so the blur clips cleanly to a circle).
 - Always pass options: `policy: BlurStyleActivePolicy.ALWAYS_ACTIVE`, `colorMode` derived from the in-app theme (never `ThemeColorMode.SYSTEM` — the app has its own light/dark setting), and `inactiveColor` set to the control's former solid fill so it stays legible when the blur is deactivated.
 - Do not combine `backgroundBlurStyle` with `backgroundColor` on the same node; the material replaces the fill. A 0.5 px `palette.line` border and the existing shadow stay.
+- In dark mode the thin material turns near black over a dark page, so `GlassButton` lays a light veil over it as a child of the blurred node.
 - Selected segments inside a glass capsule keep their solid `palette.card` pill, so the active option reads against the blurred backdrop.
 - Keep blur off content surfaces themselves — rows, cards and sheets that sit inside the scrolling layout stay solid; glass is for chrome floating above content.
 - The richer `.systemMaterial()` / `uiMaterial` immersive API requires API 26; the project targets API 23, so `backgroundBlurStyle` is the shared expression until the minimum SDK moves.

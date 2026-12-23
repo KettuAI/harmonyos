@@ -98,7 +98,7 @@ export struct LibraryTab {
         }, (node: HomeNode): string => this.taskKey(node));
         this.Way('workflow', this.look().words.workflows, (): void => this.onOpenWorkflows());
         Divider().strokeWidth(0.5).color(this.palette.line).margin({ left: HomeSize.session });
-        this.Way('puzzle', this.look().words.marketplace, (): void => this.onOpenMarketplace());
+        this.Way('marketplace', this.look().words.marketplace, (): void => this.onOpenMarketplace());
       }
       .borderRadius(DrawerSize.groupRadius)
       .clip(true)

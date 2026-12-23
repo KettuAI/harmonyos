@@ -9378,6 +9378,9 @@ export class AppStore {
                 if (this.usageFeed?.receive(host.id, parsed)) return;
                 this.usageLimitsFeed?.receive(host.id, parsed);
                 activeClient.receive(parsed);
+                for (const event of responder.takeEvents()) {
+                  activeClient.receive(JSON.parse(event) as Record<string, Object>);
+                }
               } catch {
                 // Ignore malformed demo payload.
               }

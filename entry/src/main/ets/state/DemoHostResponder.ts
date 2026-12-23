@@ -183,6 +183,8 @@ export class DemoHostResponder {
 
   /** `bare`: a computer with nothing on it yet; `calm`: nothing waits for an answer. */
   private readonly scene: string;
+  private readonly patches: Map<string, JsonObj> = new Map();
+  private events: string[] = [];
 
   constructor(hostId: string, scene: string = '') {
     this.scene = scene;
@@ -198,8 +200,57 @@ export class DemoHostResponder {
   handle(rawJson: string): string | null {
     const env = parseEnvelope(rawJson);
     if (env === null) return null;
-    const result = this.dispatch(env.method, env.params);
+    const result = this.changeSession(env.method, env.params) ?? this.dispatch(env.method, env.params);
     return okResponse(env.id, result);
+  }
+
+  /** The events the last call set off, in the order a computer sends them. */
+  takeEvents(): string[] {
+    const events = this.events;
+    this.events = [];
+    return events;
+  }
+
+  /** What the lists let the user do to a session, kept so that every read shows it. */
+  private changeSession(method: string, params: JsonObj): unknown {
+    const id = String(params['sessionId'] ?? '');
+    const patch: JsonObj = {};
+    if (method === 'sessions.archive') patch['archivedAt'] = Date.now();
+    else if (method === 'sessions.unarchive') patch['archivedAt'] = null;
+    else if (method === 'sessions.pin') patch['pinnedAt'] = params['pinned'] === true ? Date.now() : null;
+    else if (method === 'sessions.markUnread') patch['unread'] = params['unread'] === true;
+    else if (method === 'sessions.setBotWorkVisibility') patch['visibility'] = params['visibility'];
+    else if (method === 'sessions.delete') patch['deleted'] = true;
+    else return undefined;
+    this.patches.set(id, { ...(this.patches.get(id) ?? {}), ...patch });
+    const summary = this.everySession().find((row: JsonObj): boolean => row['id'] === id);
+    if (summary !== undefined) {
+      const event = method === 'sessions.delete' ? { type: 'session.removed', sessionId: id }
+        : { type: 'session.summary', summary: this.patched(summary) };
+      this.events.push(JSON.stringify({ type: 'event', event }));
+    }
+    return { ok: true };
+  }
+
+  private patched(row: JsonObj): JsonObj {
+    const next: JsonObj = { ...row, ...(this.patches.get(String(row['id'])) ?? {}) };
+    for (const key of ['archivedAt', 'pinnedAt']) {
+      if (next[key] === null) delete next[key];
+    }
+    if (next['visibility'] !== undefined) {
+      next['bot'] = { ...(next['bot'] as JsonObj | undefined ?? {}), visibility: next['visibility'] };
+      delete next['visibility'];
+    }
+    return next;
+  }
+
+  private everySession(): JsonObj[] {
+    return this.sceneSessions().concat(this.subSessionsList());
+  }
+
+  private changed(rows: JsonObj[]): JsonObj[] {
+    return rows.map((row: JsonObj): JsonObj => this.patched(row))
+      .filter((row: JsonObj): boolean => row['deleted'] !== true);
   }
 
   private dispatch(method: string, params: JsonObj): unknown {
@@ -307,11 +358,11 @@ export class DemoHostResponder {
       case 'projects.noProject':
         return { count: this.isMac ? 1 : 0 };
       case 'sessions.list':
-        return this.sceneSessions();
+        return this.changed(this.sceneSessions()).filter((row: JsonObj): boolean => row['archivedAt'] === undefined);
       case 'sessions.archived':
-        return [];
+        return this.changed(this.sceneSessions()).filter((row: JsonObj): boolean => row['archivedAt'] !== undefined);
       case 'sessions.subagents':
-        return this.subSessionsList();
+        return this.changed(this.subSessionsList());
       case 'sessions.requests':
         return this.sessionRequests(String(params['sessionId'] ?? ''));
       case 'sessions.open':

@@ -36,6 +36,10 @@ export struct GlassButton {
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
+      if (this.isDark) {
+        // The thin material turns near black over a dark page: a light veil inside lifts it.
+        Column().width('100%').height('100%').backgroundColor('#1FFFFFFF');
+      }
       KettuIcon({ icon: this.icon, iconSize: this.iconSize, tint: this.palette.ink });
     }
     .width(this.buttonSize)
