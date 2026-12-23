@@ -51,6 +51,7 @@ import type {
   SessionThread,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { discardQuestion } from '../state/WorktreeQuestions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import {
@@ -73,6 +74,7 @@ import {
 } from './BotV2Parts';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { askWorktreeRemoval } from './WorktreeRemovalSheet';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 // MARK: 1. BotReceiptCard (bot_receipt)
@@ -232,6 +234,21 @@ export struct BotDeliveryCard {
     this.busy = true;
     this.actionError = '';
     try {
+      if (action === 'discard') {
+        const question = await discardQuestion(this.store, {
+          hostId: this.hostId, requestId: this.entry.requestId, targetHostId: this.entry.targetHostId,
+          sessionId: this.entry.sessionId,
+          branch: this.entry.branch, summary: this.liveDelivery().summary || this.entry.title,
+        }, this.lang);
+        if (question !== undefined) {
+          question.onRemoved = (text: string): void => {
+            if (text.length > 0) this.store.showToast(text);
+            this.onAnswered();
+          };
+          askWorktreeRemoval(question);
+          return;
+        }
+      }
       await this.store.botDeliveryAction(this.hostId, this.entry.requestId, action);
       this.onAnswered();
     } catch (error) {

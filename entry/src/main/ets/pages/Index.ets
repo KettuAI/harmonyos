@@ -122,6 +122,7 @@ import { TabTopBar } from '../components/TabTopBar';
 import { ThemeBackgroundLayer } from '../components/ThemeBackgroundLayer';
 import { ToastOverlay } from '../components/ToastOverlay';
 import { askLinkConfirmation, LinkConfirmationOverlay } from '../components/LinkConfirmationSheet';
+import { WorktreeRemovalHost } from '../components/WorktreeRemovalSheet';
 import { AppLockOverlay, PrivacyBlurVeil } from '../components/AppLockOverlay';
 import { LaunchSplash } from '../components/LaunchSplash';
 import { PairingRequestSheet } from '../components/PairingRequestSheet';
@@ -2876,6 +2877,12 @@ struct Index {
           palette: this.palette(),
           textSizeIndex: this.store.textSizeIndex,
           bottomOffset: this.toastBottomOffset(),
+        });
+
+        WorktreeRemovalHost({
+          store: this.store,
+          palette: this.protectedPalette(),
+          lang: this.strings().language,
         });
 
         LinkConfirmationOverlay({

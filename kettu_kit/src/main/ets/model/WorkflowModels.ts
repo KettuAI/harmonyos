@@ -2,6 +2,8 @@
 // ported 1:1 from Kettu for iOS WorkflowTypes.swift, WorkflowSuggestion.swift, and TaskWords.swift.
 // Pure ArkTS-strict TypeScript with zero Node/DOM globals.
 
+import type { TaskKeptWorktree } from './WorktreeRemoval';
+
 export type TaskStatus = 'running' | 'done' | 'dropped' | 'cancelled' | 'unknown';
 export type TaskEnd = 'done' | 'dropped' | 'unknown';
 export type StepState = 'not_reached' | 'waiting' | 'running' | 'needs_you' | 'error' | 'done' | 'unknown';
@@ -383,6 +385,8 @@ export interface TaskViewSummary {
   needs: TaskNeedSummary[];
   from?: TaskFromRef;
   deliverables?: TaskDeliverable[];
+  /** Worktrees of its parallel branches that were not removed when it ended; absent from an older host. */
+  keptWorktrees?: TaskKeptWorktree[];
 }
 
 export interface TaskStartWorktree {
