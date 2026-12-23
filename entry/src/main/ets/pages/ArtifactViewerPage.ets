@@ -66,6 +66,7 @@ import {
 import { KettuIcon } from '../components/KettuIcon';
 import { askLinkConfirmation } from '../components/LinkConfirmationSheet';
 import { TurnDots } from '../components/TurnDots';
+import { DrawerSize } from '../theme/Metrics';
 
 const NO_PEERS_SCRIPT: string =
   "for(const k of ['RTCPeerConnection','webkitRTCPeerConnection','RTCDataChannel','RTCIceCandidate'," +
@@ -982,9 +983,9 @@ export struct ArtifactViewerPage {
       if (this.renaming) {
         this.RenameModal();
       }
-      Column().width(0).height(0).bindSheet($$this.commentsOpen, this.CommentsSheetBuilder, { height: SheetSize.MEDIUM, showClose: false });
-      Column().width(0).height(0).bindSheet($$this.versionsOpen, this.VersionsSheetBuilder, { height: SheetSize.MEDIUM, showClose: false });
-      Column().width(0).height(0).bindSheet($$this.shareOpen, this.ShareSheetBuilder, { height: SheetSize.LARGE, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.commentsOpen, this.CommentsSheetBuilder, { radius: DrawerSize.corners, height: SheetSize.MEDIUM, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.versionsOpen, this.VersionsSheetBuilder, { radius: DrawerSize.corners, height: SheetSize.MEDIUM, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.shareOpen, this.ShareSheetBuilder, { radius: DrawerSize.corners, height: SheetSize.LARGE, showClose: false });
     }
     .width('100%')
     .height('100%');

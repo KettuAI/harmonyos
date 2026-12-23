@@ -62,6 +62,7 @@ import { SshServersPage } from './SshServersPage';
 import { CloudSyncPage } from './CloudSyncPage';
 import { RemoteAccessPage } from './RemoteAccessPage';
 import { SoftSwitch } from '../components/SoftSwitch';
+import { DrawerSize } from '../theme/Metrics';
 
 export type HostManageDestination =
   | 'general'
@@ -1123,16 +1124,19 @@ export struct HostViewPage {
 
       // Separate zero-size sheet anchors so ArkUI binds each modal independently.
       Column().width(0).height(0).bindSheet($$this.showRenameSheet, this.RenameSheet, {
+        radius: DrawerSize.corners,
         height: SheetSize.FIT_CONTENT,
         dragBar: true,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.showFolderBrowser, this.FolderBrowserModal, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         dragBar: true,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet(this.iconPickerProject !== null, this.IconPickerModal, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         dragBar: true,
         backgroundColor: this.palette.desk,

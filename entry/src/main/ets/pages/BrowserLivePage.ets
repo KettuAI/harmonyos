@@ -50,6 +50,7 @@ import {
   SurfaceTabPill,
 } from '../components/LiveSurfaceParts';
 import { TurnDots } from '../components/TurnDots';
+import { DrawerSize } from '../theme/Metrics';
 
 function rawIdFromFullSession(fullSessionId: string): string {
   const idx = fullSessionId.indexOf('/');
@@ -844,6 +845,6 @@ export struct BrowserLivePage {
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.app)
-    .bindSheet($$this.allTabsOpen, this.AllTabsSheet, { height: SheetSize.LARGE, showClose: false });
+    .bindSheet($$this.allTabsOpen, this.AllTabsSheet, { radius: DrawerSize.corners, height: SheetSize.LARGE, showClose: false });
   }
 }

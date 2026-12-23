@@ -13,6 +13,7 @@ import { artifactCopy, artifactDeletePermanentTitle } from '../theme/ArtifactStr
 import { scaledFont } from '../theme/Typography';
 import { KettuIcon } from '../components/KettuIcon';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
+import { DrawerSize } from '../theme/Metrics';
 
 @Component
 export struct RecentlyDeletedArtifactsPage {
@@ -231,6 +232,6 @@ export struct RecentlyDeletedArtifactsPage {
       }
     }
     .width('100%').height('100%')
-    .bindSheet($$this.viewerOpen, this.ViewerSheetBuilder, { height: SheetSize.LARGE, showClose: false });
+    .bindSheet($$this.viewerOpen, this.ViewerSheetBuilder, { radius: DrawerSize.corners, height: SheetSize.LARGE, showClose: false });
   }
 }

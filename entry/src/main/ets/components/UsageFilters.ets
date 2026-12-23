@@ -11,6 +11,7 @@ import {
 import { AgentBubble } from './AgentMark';
 import { KettuIcon } from './KettuIcon';
 import { UsageRangeBar, isUsageRangeBarPreset } from './UsageRangeBar';
+import { DrawerSize } from '../theme/Metrics';
 
 @Component
 export struct UsageFilters {
@@ -105,6 +106,7 @@ export struct UsageFilters {
           .accessibilitySelected(this.otherRange())
           .onClick((): void => { this.choosingRange = true; })
           .bindSheet($$this.choosingRange, this.RangeSheet, {
+            radius: DrawerSize.corners,
             height: SheetSize.LARGE, dragBar: false, showClose: false, backgroundColor: this.palette.desk,
           });
 
@@ -124,6 +126,7 @@ export struct UsageFilters {
           }
         }.width(40).height(40)
           .bindSheet($$this.filtering, this.FilterSheet, {
+            radius: DrawerSize.corners,
             height: SheetSize.LARGE, dragBar: false, showClose: false, backgroundColor: this.palette.desk,
           });
       }.width('100%').alignItems(VerticalAlign.Center);

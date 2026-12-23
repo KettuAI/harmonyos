@@ -76,6 +76,7 @@ import { KettuIcon } from './KettuIcon';
 import { VerifiedBadge } from './MarketplaceTiles';
 import { TurnDots } from './TurnDots';
 import { SoftSwitch } from './SoftSwitch';
+import { DrawerSize } from '../theme/Metrics';
 
 /** Compact preview swatch: verified listing image, single-mode card, or Light/Dark split card. */
 @Component
@@ -2191,6 +2192,7 @@ export struct InstalledThemesSection {
         .width(0)
         .height(0)
         .bindSheet($$this.detailSheetOpen, this.ThemeDetailSheetBuilder(), {
+          radius: DrawerSize.corners,
           height: SheetSize.LARGE,
           showClose: false,
           backgroundColor: this.palette.app,
@@ -2201,6 +2203,7 @@ export struct InstalledThemesSection {
         .width(0)
         .height(0)
         .bindSheet($$this.importSheetOpen, this.ImportSheetBuilder(), {
+          radius: DrawerSize.corners,
           height: SheetSize.MEDIUM,
           showClose: false,
           backgroundColor: this.palette.card,
@@ -2211,6 +2214,7 @@ export struct InstalledThemesSection {
         .width(0)
         .height(0)
         .bindSheet($$this.conflictSheetOpen, this.ConflictSheetBuilder(), {
+          radius: DrawerSize.corners,
           height: SheetSize.FIT_CONTENT,
           showClose: false,
           backgroundColor: resolveProtectedPalette(this.isDark).card,
@@ -2221,6 +2225,7 @@ export struct InstalledThemesSection {
         .width(0)
         .height(0)
         .bindSheet($$this.removeSheetOpen, this.RemoveConfirmSheetBuilder(), {
+          radius: DrawerSize.corners,
           height: SheetSize.FIT_CONTENT,
           showClose: false,
           backgroundColor: resolveProtectedPalette(this.isDark).card,

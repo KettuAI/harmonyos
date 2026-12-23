@@ -13,6 +13,7 @@ import { ArchiveWithChildrenSheet, RenameSessionModal } from '../HomeTreeRows';
 import type { ArchiveChildrenAsk } from '../HomeTreeRows';
 import { IdleBotsCleanupSheet } from '../IdleBotsCleanupSheet';
 import { idleBots } from './HomeData';
+import { DrawerSize } from '../../theme/Metrics';
 
 export interface HomeProjectOnHost {
   hostId: string;
@@ -71,6 +72,7 @@ export struct HomeSheetLayer {
   build() {
     Stack() {
       Column().width(0).height(0).bindSheet(this.sheets.folderHostId.length > 0, this.Folders, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         dragBar: true,
         backgroundColor: this.palette.desk,

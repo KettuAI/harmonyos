@@ -118,16 +118,17 @@ export class HomeDeeds {
     const ground = this.look.palette.app;
     const task = node.task;
     const session = node.session;
+    const failed = (): void => { this.store.showToast(words.tryAgain, '', undefined, 'alert'); };
     if (task !== undefined) {
       this.confirm(fillIn(words.deleteTaskTitle, task.title), words.deleteTaskNote, words.delete, (): void => {
-        rowDustCoordinator.dissolveTask(this.ui, this.store, node.hostId, task.id, componentId, ground);
+        rowDustCoordinator.dissolveTask(this.ui, this.store, node.hostId, task.id, componentId, ground, failed);
       });
     } else if (session !== undefined) {
       const title = homeNodeTitle(node);
       this.confirm(words.deleteSessionTitle,
         fillIn(words.deleteSessionNote, title.length > 0 ? title : words.newSession, this.hostName(node.hostId)),
         words.delete, (): void => {
-          rowDustCoordinator.dissolveSession(this.ui, this.store, session.id, componentId, ground);
+          rowDustCoordinator.dissolveSession(this.ui, this.store, session.id, componentId, ground, failed);
         });
     }
   }

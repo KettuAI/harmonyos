@@ -5,6 +5,7 @@ import { sessionStrings } from '../theme/SessionStrings';
 import { scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { DrawerSize } from '../theme/Metrics';
 
 function tileKey(item: DraftTile): string {
   return `${item.key}/${!!item.thumb}/${!!item.record}/${!!item.confirming}/${item.error ?? ''}`;
@@ -172,7 +173,7 @@ struct AttachmentTile {
         Row() { this.Content(); }
           .margin({ top: 8, right: 8 })
           .bindMenu(this.PasteMenu)
-          .bindSheet($$this.previewing, this.Preview, { height: SheetSize.LARGE });
+          .bindSheet($$this.previewing, this.Preview, { radius: DrawerSize.corners, height: SheetSize.LARGE });
       } else if (this.item.thumb !== undefined) {
         Row() { this.Content(); }
           .margin({ top: 8, right: 8 })

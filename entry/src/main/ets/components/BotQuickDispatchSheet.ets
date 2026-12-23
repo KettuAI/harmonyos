@@ -39,6 +39,7 @@ import { BotProjectsSheet } from './BotProjectsSheet';
 import { KettuButton } from './KettuControls';
 import { KettuIcon } from './KettuIcon';
 import { SoftSwitch } from './SoftSwitch';
+import { DrawerSize } from '../theme/Metrics';
 
 @Component
 export struct BotQuickDispatchSheet {
@@ -1017,10 +1018,12 @@ export struct BotQuickDispatchSheet {
       // Separate zero-size sheet anchors: ArkUI overwrites earlier .bindSheet() calls on the same node.
       Column().width(0).height(0).hitTestBehavior(HitTestMode.None)
         .bindSheet($$this.projectsSheetOpen, this.ProjectsSheetBuilder, {
+          radius: DrawerSize.corners,
           height: SheetSize.LARGE, dragBar: true, showClose: false, backgroundColor: this.palette.desk,
         });
       Column().width(0).height(0).hitTestBehavior(HitTestMode.None)
         .bindSheet($$this.editorSheetOpen, this.EditorSheetBuilder, {
+          radius: DrawerSize.corners,
           height: SheetSize.LARGE, dragBar: true, showClose: false, backgroundColor: this.palette.desk,
         });
     }

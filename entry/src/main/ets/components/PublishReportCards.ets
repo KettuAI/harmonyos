@@ -21,6 +21,7 @@ import { sessionStrings } from '../theme/SessionStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { RequestAgentHeading, RequestDoneLine, RequestWaitingFooter } from './RequestCardParts';
+import { DrawerSize } from '../theme/Metrics';
 
 // MARK: Problem Report Card
 
@@ -242,6 +243,7 @@ export struct ProblemReportCard {
       .borderRadius(16)
       .border({ width: 1, color: this.palette.attRing })
       .bindSheet($$this.editOpen, this.EditReportSheet, {
+        radius: DrawerSize.corners,
         height: SheetSize.MEDIUM,
         dragBar: true,
         showClose: false,

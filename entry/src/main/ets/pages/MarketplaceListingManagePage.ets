@@ -32,6 +32,7 @@ import { DARK_PALETTE, ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { DrawerSize } from '../theme/Metrics';
 
 function copyListingLink(text: string): void {
   try {
@@ -793,16 +794,19 @@ export struct MarketplaceListingManagePage {
       .scrollBar(BarState.Off);
 
       Column().width(0).height(0).bindSheet($$this.editSheetOpen, this.EditDetailsSheet, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.filesSheetOpen, this.VersionFilesSheet, {
+        radius: DrawerSize.corners,
         height: SheetSize.MEDIUM,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.deleteConfirmOpen, this.DeleteConfirmSheet, {
+        radius: DrawerSize.corners,
         height: SheetSize.FIT_CONTENT,
         showClose: false,
         backgroundColor: this.palette.desk,

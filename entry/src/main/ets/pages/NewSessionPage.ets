@@ -83,6 +83,7 @@ import { TaskStepsCard, WorkflowSheet } from '../components/WorkflowSheet';
 import { resolveNewWorktree } from '../components/WorktreeSheet';
 import type { WorktreeDraftChoice } from '../components/WorktreeSheet';
 import { WorktreeSettingsPage } from './WorktreeSettingsPage';
+import { DrawerSize } from '../theme/Metrics';
 
 type NewSessionModeTab = 'session' | 'workflow';
 
@@ -1545,6 +1546,7 @@ export struct NewSessionPage {
     .height('100%')
     .backgroundColor(this.palette.app)
     .bindSheet($$this.browsingFolders, this.FolderSheet, {
+      radius: DrawerSize.corners,
       height: SheetSize.LARGE,
       dragBar: false,
       showClose: false,

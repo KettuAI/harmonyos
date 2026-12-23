@@ -28,6 +28,7 @@ import {
   RequestWaitingFooter,
 } from './RequestCardParts';
 import type { DoneLineTone } from './RequestCardParts';
+import { DrawerSize } from '../theme/Metrics';
 
 interface DiffLineTotals {
   added: number;
@@ -455,6 +456,7 @@ export struct ApprovalCard {
       .borderRadius(16)
       .border({ width: 1, color: this.isDestructive() ? this.palette.dangerBorder : this.palette.attRing })
       .bindSheet($$this.fullDiffOpen, this.FullDiffSheet, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         dragBar: true,
         showClose: false,

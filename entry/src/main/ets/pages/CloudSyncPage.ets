@@ -37,6 +37,7 @@ import { HostIcon } from '../components/HostIcon';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY, TOP_INSET_KEY } from '../entryability/EntryAbility';
+import { DrawerSize } from '../theme/Metrics';
 
 @Component
 export struct CloudSyncPage {
@@ -859,12 +860,14 @@ export struct CloudSyncPage {
       .scrollBar(BarState.Off)
 
       Column().width(0).height(0).bindSheet($$this.execSheetOpen, this.ExecutableReviewSheet, {
+        radius: DrawerSize.corners,
         height: SheetSize.MEDIUM,
         dragBar: true,
         backgroundColor: this.palette.card,
         showClose: false,
       })
       Column().width(0).height(0).bindSheet($$this.sasSheetOpen, this.SasVerificationSheet, {
+        radius: DrawerSize.corners,
         height: SheetSize.MEDIUM,
         dragBar: true,
         backgroundColor: this.palette.card,

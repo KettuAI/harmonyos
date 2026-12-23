@@ -16,6 +16,7 @@ import { PageTitleBar } from '../components/PageTitleBar';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { SoftSwitch } from '../components/SoftSwitch';
+import { DrawerSize } from '../theme/Metrics';
 
 @Component
 export struct HostAgentsPage {
@@ -188,6 +189,7 @@ export struct HostAgentsPage {
     .height('100%')
     .backgroundColor(this.palette.desk)
     .bindSheet($$this.showAddSheet, this.AddCustomModal, {
+      radius: DrawerSize.corners,
       height: SheetSize.FIT_CONTENT,
       dragBar: true,
       backgroundColor: this.palette.desk,

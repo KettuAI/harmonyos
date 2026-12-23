@@ -33,6 +33,7 @@ import { BotChannelConfigSheet } from '../components/BotChannelConfigSheet';
 import { BotCompactRow } from '../components/BotCompactRow';
 import { KettuButton } from '../components/KettuControls';
 import { KettuIcon } from '../components/KettuIcon';
+import { DrawerSize } from '../theme/Metrics';
 
 const BOT_PINS_PREF_KEY: string = 'botsTabPinnedKeys';
 const BOT_SORT_PREF_KEY: string = 'botsTabSortMode';
@@ -852,6 +853,7 @@ export struct BotsTabView {
 
       Column().width(0).height(0).hitTestBehavior(HitTestMode.None)
         .bindSheet($$this.channelOpen, this.ChannelConfigSheetBuilder, {
+          radius: DrawerSize.corners,
           height: SheetSize.LARGE, dragBar: true, showClose: false, backgroundColor: this.palette.desk,
         });
     }

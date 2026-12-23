@@ -40,6 +40,7 @@ import { KettuButton } from './KettuControls';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 import { SoftSwitch } from './SoftSwitch';
+import { DrawerSize } from '../theme/Metrics';
 
 export type BotWorkbenchTab = 'work' | 'files' | 'channels' | 'details';
 
@@ -1690,26 +1691,32 @@ export struct BotWorkbenchSheet {
       // Separate zero-size sheet anchors: ArkUI overwrites earlier .bindSheet() calls on the same node.
       Column().width(0).height(0).hitTestBehavior(HitTestMode.None)
         .bindSheet($$this.quickDispatchOpen, this.QuickDispatchSheetBuilder, {
+          radius: DrawerSize.corners,
           height: SheetSize.LARGE, dragBar: true, showClose: false, backgroundColor: this.palette.desk,
         });
       Column().width(0).height(0).hitTestBehavior(HitTestMode.None)
         .bindSheet($$this.projectsSheetOpen, this.ProjectsSheetBuilder, {
+          radius: DrawerSize.corners,
           height: SheetSize.LARGE, dragBar: true, showClose: false, backgroundColor: this.palette.desk,
         });
       Column().width(0).height(0).hitTestBehavior(HitTestMode.None)
         .bindSheet($$this.editorOpen, this.EditorSheetBuilder, {
+          radius: DrawerSize.corners,
           height: SheetSize.LARGE, dragBar: true, showClose: false, backgroundColor: this.palette.desk,
         });
       Column().width(0).height(0).hitTestBehavior(HitTestMode.None)
         .bindSheet($$this.channelSheetOpen, this.ChannelConfigSheetBuilder, {
+          radius: DrawerSize.corners,
           height: SheetSize.LARGE, dragBar: true, showClose: false, backgroundColor: this.palette.desk,
         });
       Column().width(0).height(0).hitTestBehavior(HitTestMode.None)
         .bindSheet($$this.roleEditorOpen, this.RoleEditorSheetBuilder, {
+          radius: DrawerSize.corners,
           height: SheetSize.LARGE, dragBar: true, showClose: false, backgroundColor: this.palette.desk,
         });
       Column().width(0).height(0).hitTestBehavior(HitTestMode.None)
         .bindSheet($$this.previewOpen, this.FilePreviewSheetBuilder, {
+          radius: DrawerSize.corners,
           height: SheetSize.LARGE, dragBar: true, showClose: false, backgroundColor: this.palette.desk,
         });
     }

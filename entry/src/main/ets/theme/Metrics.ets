@@ -1,5 +1,7 @@
 // The measures, type and motion the rebuilt pages share, kept in one place. Sizes are vp.
 
+import { LengthMetrics } from '@kit.ArkUI';
+
 /** Home's list. Nothing a finger can tap is under 44, and a Bot stands clearly above a session. */
 export class HomeSize {
   static readonly bot: number = 68;
@@ -45,6 +47,8 @@ export class BarSize {
 
 export class DrawerSize {
   static readonly radius: number = 38;
+  /** The same for the system's sheets, which log a complaint each time they are drawn without one. */
+  static readonly corners: LengthMetrics = LengthMetrics.vp(38);
   static readonly cardRadius: number = 30;
   static readonly cardWidth: number = 384;
   static readonly cardGap: number = 8;

@@ -123,6 +123,7 @@ import {
 import type { KettuStrings } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
 import { SoftSwitch } from '../components/SoftSwitch';
+import { DrawerSize } from '../theme/Metrics';
 
 interface MarketplaceRefreshParams {
   refresh?: boolean;
@@ -2980,51 +2981,61 @@ export struct SearchMarketplace {
 
       // Separate zero-size sheet anchors
       Column().width(0).height(0).bindSheet($$this.hostSheetOpen, this.HostSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.FIT_CONTENT,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.quickInstallOpen, this.QuickInstallSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.addMcpOpen, this.AddMcpSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.addGitHubOpen, this.AddGitHubSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.addFolderOpen, this.AddFolderSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.importAllOpen, this.ImportAllSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.builtInSheetOpen, this.BuiltInSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.reviewMcpOpen, this.ReviewMcpSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.connectMcpOpen, this.ConnectMcpSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.MEDIUM,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.themeConflictOpen, this.ThemeConflictSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.FIT_CONTENT,
         showClose: false,
         backgroundColor: resolveProtectedPalette(this.isDark()).card,

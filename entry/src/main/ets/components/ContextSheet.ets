@@ -40,6 +40,7 @@ import { McpToolReviewSheet } from './McpToolReviewSheet';
 import { SiteIconBadge } from './SiteIconBadge';
 import { TurnDots } from './TurnDots';
 import { UsageFormat, usageText } from './UsageFormat';
+import { DrawerSize } from '../theme/Metrics';
 
 interface ContextRpcParams {
   sessionId: string;
@@ -918,6 +919,7 @@ export struct ContextSheet {
                 .alignItems(VerticalAlign.Center)
                 .padding({ top: 14, bottom: 8 })
                 .bindSheet($$this.connectSheetOpen, this.McpConnectSheetBuilder, {
+                  radius: DrawerSize.corners,
                   height: SheetSize.MEDIUM,
                   showClose: true,
                   backgroundColor: this.palette.app,
@@ -1576,6 +1578,7 @@ export struct ContextSheet {
       .height('100%')
       .backgroundColor(this.palette.card)
       .bindSheet($$this.reviewSheetOpen, this.McpReviewSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         showClose: true,
         backgroundColor: this.palette.app,

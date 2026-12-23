@@ -57,6 +57,7 @@ import { KettuIcon } from './KettuIcon';
 import { PluginPanelMark } from './PluginPanelMark';
 import { SessionPanelSheet } from './SessionPanelSheets';
 import { TurnDots } from './TurnDots';
+import { DrawerSize } from '../theme/Metrics';
 
 export type WorkbenchPanelKind =
   | 'files'
@@ -694,7 +695,7 @@ export struct SessionWorkbenchGrid {
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.desk)
-    .bindSheet($$this.addPanelOpen, this.AddPanelSheetBuilder, { height: SheetSize.LARGE, showClose: false });
+    .bindSheet($$this.addPanelOpen, this.AddPanelSheetBuilder, { radius: DrawerSize.corners, height: SheetSize.LARGE, showClose: false });
   }
 }
 

@@ -23,6 +23,7 @@ import { UsageLimitsSection } from '../components/UsageLimitsSection';
 import { keepUsageFilterSelection, loadUsageFilterSelection, sameUsageRange } from '../components/UsageFilterState';
 import type { UsageFilterSelection, UsageFilterOption } from '../components/UsageFilterState';
 import { usageKind, usageValue } from '../components/UsageStats';
+import { DrawerSize } from '../theme/Metrics';
 
 @Component
 export struct UsageTabView {
@@ -292,7 +293,7 @@ export struct UsageTabView {
       },
       onSpendReset: (card: UsageLimitsCard) => this.showReset(card),
     }).margin({ top: 22 })
-      .bindSheet($$this.accountOpen, this.Account, { height: SheetSize.LARGE, dragBar: false,
+      .bindSheet($$this.accountOpen, this.Account, { radius: DrawerSize.corners, height: SheetSize.LARGE, dragBar: false,
         showClose: false, backgroundColor: this.palette.desk });
   }
 
@@ -314,7 +315,7 @@ export struct UsageTabView {
         this.onOpenAgent(host, agent);
       },
       onSpendReset: (card: UsageLimitsCard) => this.showReset(card)
-    }).bindSheet(this.resetOpen && this.accountOpen, this.Reset, { height: SheetSize.MEDIUM, dragBar: false,
+    }).bindSheet(this.resetOpen && this.accountOpen, this.Reset, { radius: DrawerSize.corners, height: SheetSize.MEDIUM, dragBar: false,
       onWillDismiss: (action: DismissSheetAction) => { if (!this.resetBusy) action.dismiss(); },
         onDisappear: () => { this.resetOpen = false; }, backgroundColor: this.palette.card });
   }
@@ -614,6 +615,7 @@ export struct UsageTabView {
             .padding({ top: 14, bottom: 4, left: 4, right: 4 })
             .onClick((): void => { this.recordsOpen = true; })
             .bindSheet($$this.recordsOpen, this.UsageRecordsSheet, {
+              radius: DrawerSize.corners,
               height: SheetSize.LARGE, dragBar: false, showClose: false, backgroundColor: this.palette.desk,
             });
           }
@@ -635,7 +637,7 @@ export struct UsageTabView {
       }.alignItems(HorizontalAlign.Start).width('100%')
         .padding({ top: 8, left: 16, right: 16, bottom: this.bottomSpace })
     }.align(Alignment.Top).width('100%').height('100%').backgroundColor(this.palette.app)
-      .bindSheet(this.resetOpen && !this.accountOpen, this.Reset, { height: SheetSize.MEDIUM, dragBar: false,
+      .bindSheet(this.resetOpen && !this.accountOpen, this.Reset, { radius: DrawerSize.corners, height: SheetSize.MEDIUM, dragBar: false,
         onWillDismiss: (action: DismissSheetAction) => { if (!this.resetBusy) action.dismiss(); },
         onDisappear: () => { this.resetOpen = false; }, backgroundColor: this.palette.card })
       .onDidScroll((_x: number, y: number) => { this.onDockScroll(y, this.scroller.currentOffset().yOffset <= 1); })

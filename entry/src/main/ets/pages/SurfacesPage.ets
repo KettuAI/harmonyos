@@ -35,6 +35,7 @@ import {
 import { TurnDots } from '../components/TurnDots';
 import { DeviceViewerPage } from './DeviceViewerPage';
 import { TerminalPage } from './TerminalPage';
+import { DrawerSize } from '../theme/Metrics';
 
 export type SurfacesFocusHint = 'auto' | 'terminal' | 'device';
 type SelectedSurfaceKind = 'none' | 'terminal' | 'device' | 'picker';
@@ -772,8 +773,8 @@ export struct SurfacesPage {
         .width('100%')
         .backgroundColor(this.palette.desk);
       }
-      Column().width(0).height(0).bindSheet($$this.addSheetOpen, this.AddSurfaceSheet, { height: SheetSize.MEDIUM, showClose: false });
-      Column().width(0).height(0).bindSheet($$this.renameSheetOpen, this.RenameSheet, { height: SheetSize.FIT_CONTENT, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.addSheetOpen, this.AddSurfaceSheet, { radius: DrawerSize.corners, height: SheetSize.MEDIUM, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.renameSheetOpen, this.RenameSheet, { radius: DrawerSize.corners, height: SheetSize.FIT_CONTENT, showClose: false });
     }
     .width('100%')
     .height('100%')

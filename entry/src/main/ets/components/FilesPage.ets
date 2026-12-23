@@ -25,6 +25,7 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { FilePreviewPage } from '../pages/FileEditorPage';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { DrawerSize } from '../theme/Metrics';
 
 @Component
 export struct FilesPage {
@@ -551,9 +552,9 @@ export struct FilesPage {
           }, (row: FileTreeRow): string => `${row.folder ? 'd' : 'f'}:${row.path}:${row.expanded ? '1' : '0'}:${row.changed ? 'c' : ''}`);
         }.layoutWeight(1).width('100%').padding({ left: 6, right: 6, top: 4, bottom: 16 });
       }
-      Column().width(0).height(0).bindSheet($$this.previewOpen, this.FilePreviewBuilder, { height: SheetSize.LARGE, showClose: false });
-      Column().width(0).height(0).bindSheet($$this.promptOpen, this.PromptDialogSheet, { height: SheetSize.MEDIUM, showClose: false });
-      Column().width(0).height(0).bindSheet($$this.deleteConfirmOpen, this.DeleteConfirmSheet, { height: SheetSize.MEDIUM, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.previewOpen, this.FilePreviewBuilder, { radius: DrawerSize.corners, height: SheetSize.LARGE, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.promptOpen, this.PromptDialogSheet, { radius: DrawerSize.corners, height: SheetSize.MEDIUM, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.deleteConfirmOpen, this.DeleteConfirmSheet, { radius: DrawerSize.corners, height: SheetSize.MEDIUM, showClose: false });
     }
     .width('100%').height('100%');
   }

@@ -74,6 +74,7 @@ import {
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { DrawerSize } from '../theme/Metrics';
 
 // MARK: 1. BotReceiptCard (bot_receipt)
 
@@ -1145,6 +1146,7 @@ export struct BotChannelReplyCard {
       .borderRadius(16)
       .border({ width: 0.8, color: this.palette.attRing })
       .bindSheet($$this.editing, this.EditSheet, {
+        radius: DrawerSize.corners,
         height: SheetSize.MEDIUM,
         dragBar: true,
         showClose: false,

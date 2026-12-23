@@ -48,6 +48,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY, TOP_INSET_KEY } from '../entryability/EntryAbility';
 import { SoftSwitch } from '../components/SoftSwitch';
+import { DrawerSize } from '../theme/Metrics';
 
 const WIZARD_CATEGORIES: ProviderCategory[] = ['builtin', 'aggregator', 'local'];
 
@@ -1661,18 +1662,21 @@ export struct ModelProvidersPage {
       .backgroundColor(this.palette.desk)
 
       Column().width(0).height(0).bindSheet($$this.syncSheetOpen, this.SyncDiffSheet, {
+        radius: DrawerSize.corners,
         height: SheetSize.MEDIUM,
         dragBar: true,
         backgroundColor: this.palette.card,
         showClose: false,
       })
       Column().width(0).height(0).bindSheet($$this.addModelSheetOpen, this.AddModelSheet, {
+        radius: DrawerSize.corners,
         height: SheetSize.MEDIUM,
         dragBar: true,
         backgroundColor: this.palette.card,
         showClose: false,
       })
       Column().width(0).height(0).bindSheet($$this.contextSheetOpen, this.ContextPickerSheet, {
+        radius: DrawerSize.corners,
         height: SheetSize.FIT_CONTENT,
         dragBar: true,
         backgroundColor: this.palette.card,

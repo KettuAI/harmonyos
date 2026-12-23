@@ -52,7 +52,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { TitlePill } from '../components/GlassParts';
 import { TabTitle } from '../components/TabTopBar';
 import { homeWords } from '../theme/HomeWords';
-import { BarSize } from '../theme/Metrics';
+import { BarSize, DrawerSize } from '../theme/Metrics';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { RemoteAccessPage } from './RemoteAccessPage';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
@@ -1775,6 +1775,7 @@ export struct HostsView {
         .width(0)
         .height(0)
         .bindSheet($$this.detailOpen, this.HostDetailSheet, {
+          radius: DrawerSize.corners,
           height: SheetSize.LARGE,
           dragBar: true,
           backgroundColor: this.palette.desk,
@@ -1787,6 +1788,7 @@ export struct HostsView {
         .width(0)
         .height(0)
         .bindSheet($$this.fleetSheetOpen, this.FleetUpdateSheetModal, {
+          radius: DrawerSize.corners,
           height: SheetSize.LARGE,
           dragBar: true,
           backgroundColor: this.palette.desk,

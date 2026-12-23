@@ -54,6 +54,7 @@ import {
 import type { AppLanguage } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { DrawerSize } from '../theme/Metrics';
 
 interface ItemFactCell {
   label: string;
@@ -1315,21 +1316,25 @@ export struct MarketplaceItemPage {
 
       // Separate zero-size sheet anchors to avoid ArkUI overwriting sibling bindSheets
       Column().width(0).height(0).bindSheet($$this.installSheetOpen, this.InstallSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.hostSheetOpen, this.HostSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.FIT_CONTENT,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.reportSheetOpen, this.ReportSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.MEDIUM,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.themeConflictOpen, this.ThemeConflictSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.FIT_CONTENT,
         showClose: false,
         backgroundColor: resolveProtectedPalette(this.isDark()).card,

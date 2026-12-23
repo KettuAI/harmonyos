@@ -53,6 +53,7 @@ import type { KettuStrings } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { SoftSwitch } from '../components/SoftSwitch';
+import { DrawerSize } from '../theme/Metrics';
 
 type InspectorTab = 'overview' | 'tools' | 'calls' | 'logs' | 'settings';
 type ToolFilter = 'all' | 'on' | 'off' | 'held';
@@ -2034,26 +2035,31 @@ export struct McpServerPage {
 
       // Separate zero-size sheet anchors
       Column().width(0).height(0).bindSheet($$this.keysSheetOpen, this.KeysSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         showClose: true,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.connectSheetOpen, this.ConnectSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.MEDIUM,
         showClose: true,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.reviewSheetOpen, this.ReviewSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         showClose: true,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.terminalSheetOpen, this.TerminalSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.uninstallConfirmOpen, this.UninstallConfirmBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.FIT_CONTENT,
         showClose: false,
         backgroundColor: this.palette.desk,

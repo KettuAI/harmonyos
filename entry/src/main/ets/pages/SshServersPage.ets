@@ -50,6 +50,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY, TOP_INSET_KEY } from '../entryability/EntryAbility';
 import { SoftSwitch } from '../components/SoftSwitch';
+import { DrawerSize } from '../theme/Metrics';
 
 type SshTierFilter = 'all' | 'standard' | 'production';
 const SSH_TIER_FILTERS: SshTierFilter[] = ['all', 'standard', 'production'];
@@ -1573,12 +1574,14 @@ export struct SshServersPage {
       .backgroundColor(this.palette.desk)
 
       Column().width(0).height(0).bindSheet($$this.verifySheetOpen, this.VerifyHostKeysSheet, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         dragBar: true,
         backgroundColor: this.palette.card,
         showClose: false,
       })
       Column().width(0).height(0).bindSheet($$this.credSheetOpen, this.CredentialEditorSheet, {
+        radius: DrawerSize.corners,
         height: SheetSize.MEDIUM,
         dragBar: true,
         backgroundColor: this.palette.card,

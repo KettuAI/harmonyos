@@ -40,6 +40,7 @@ import {
 import { KettuIcon } from './KettuIcon';
 import { askLinkConfirmation } from './LinkConfirmationSheet';
 import { TurnDots } from './TurnDots';
+import { DrawerSize } from '../theme/Metrics';
 
 function buildMultiHunkDiff(result: GitFileDiffResult): DiffFile {
   const oldLines = result.oldText !== undefined ? result.oldText.split('\n') : [];
@@ -880,12 +881,12 @@ export struct ChangesPage {
         // Sticky NextStepDock
         this.NextStepDock(this.status);
       }
-      Column().width(0).height(0).bindSheet($$this.commitSheetOpen, this.CommitSheetBuilder, { height: SheetSize.LARGE, showClose: false });
-      Column().width(0).height(0).bindSheet($$this.prSheetOpen, this.CreatePrSheetBuilder, { height: SheetSize.LARGE, showClose: false });
-      Column().width(0).height(0).bindSheet($$this.prInspectOpen, this.PrInspectSheetBuilder, { height: SheetSize.LARGE, showClose: false });
-      Column().width(0).height(0).bindSheet($$this.branchSheetOpen, this.BranchSheetBuilder, { height: SheetSize.LARGE, showClose: false });
-      Column().width(0).height(0).bindSheet($$this.publishRepoOpen, this.PublishRepoSheetBuilder, { height: SheetSize.MEDIUM, showClose: false });
-      Column().width(0).height(0).bindSheet($$this.discardConfirmOpen, this.DiscardConfirmSheet, { height: SheetSize.MEDIUM, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.commitSheetOpen, this.CommitSheetBuilder, { radius: DrawerSize.corners, height: SheetSize.LARGE, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.prSheetOpen, this.CreatePrSheetBuilder, { radius: DrawerSize.corners, height: SheetSize.LARGE, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.prInspectOpen, this.PrInspectSheetBuilder, { radius: DrawerSize.corners, height: SheetSize.LARGE, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.branchSheetOpen, this.BranchSheetBuilder, { radius: DrawerSize.corners, height: SheetSize.LARGE, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.publishRepoOpen, this.PublishRepoSheetBuilder, { radius: DrawerSize.corners, height: SheetSize.MEDIUM, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.discardConfirmOpen, this.DiscardConfirmSheet, { radius: DrawerSize.corners, height: SheetSize.MEDIUM, showClose: false });
     }
     .width('100%').height('100%');
   }

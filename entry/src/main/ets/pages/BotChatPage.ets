@@ -63,6 +63,7 @@ import { isFullAccessMode, modeIconOf } from '../components/ModeMenuCard';
 import { TurnDots } from '../components/TurnDots';
 import { SessionDetailPage } from './SessionDetailPage';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { DrawerSize } from '../theme/Metrics';
 
 let botChatScreenSeq: number = 0;
 const LONG_PASTE_THRESHOLD: number = 10000;
@@ -1445,6 +1446,7 @@ export struct BotChatPage {
     .height('100%')
     .backgroundColor(this.palette.app)
     .bindSheet($$this.quickDispatchOpen, this.QuickDispatchSheetBuilder, {
+      radius: DrawerSize.corners,
       detents: [SheetSize.LARGE],
       dragBar: true,
       backgroundColor: this.palette.app,

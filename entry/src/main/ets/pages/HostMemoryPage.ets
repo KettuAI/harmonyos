@@ -68,6 +68,7 @@ import { TurnDots } from '../components/TurnDots';
 import { MemoryEntryPage } from './MemoryEntryPage';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { SoftSwitch } from '../components/SoftSwitch';
+import { DrawerSize } from '../theme/Metrics';
 
 const FOLLOW_DEFAULT_SENTINEL: string = '__follow_default__';
 const SEARCH_DEBOUNCE_MS: number = 250;
@@ -1125,6 +1126,7 @@ export struct HostMemoryPage {
         .scrollBar(BarState.Off);
 
         Column().width(0).height(0).bindSheet($$this.providerPickerOpen, this.ProviderPickerModal, {
+          radius: DrawerSize.corners,
           height: SheetSize.FIT_CONTENT,
           dragBar: true,
           backgroundColor: this.palette.desk,
@@ -1134,6 +1136,7 @@ export struct HostMemoryPage {
       .height('100%')
       .backgroundColor(this.palette.desk)
       .bindSheet($$this.showImportSheet, this.ImportModal, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         dragBar: true,
         backgroundColor: this.palette.desk,

@@ -29,6 +29,7 @@ import { showAppToast } from '../components/ToastOverlay';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { SoftSwitch } from '../components/SoftSwitch';
+import { DrawerSize } from '../theme/Metrics';
 
 @Component
 export struct HostAgentDetailPage {
@@ -720,11 +721,13 @@ export struct HostAgentDetailPage {
       .scrollBar(BarState.Off);
 
       Column().width(0).height(0).bindSheet($$this.showKeySheet, this.KeySheetModal, {
+        radius: DrawerSize.corners,
         height: SheetSize.FIT_CONTENT,
         dragBar: true,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.showLogSheet, this.LogSheetModal, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         dragBar: true,
         backgroundColor: this.palette.desk,

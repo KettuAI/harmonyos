@@ -37,6 +37,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { OwnRelayDiscoveryCard } from '../components/OwnRelayDiscoveryCard';
 import { TurnDots } from '../components/TurnDots';
 import { SoftSwitch } from '../components/SoftSwitch';
+import { DrawerSize } from '../theme/Metrics';
 
 @Component
 export struct ConnectionSettings {
@@ -461,6 +462,7 @@ export struct ConnectionSettings {
         .height(0)
         .hitTestBehavior(HitTestMode.None)
         .bindSheet($$this.pickerOpen, this.OfficialRegionPickerSheet, {
+          radius: DrawerSize.corners,
           detents: [SheetSize.MEDIUM, SheetSize.LARGE],
           dragBar: true,
           showClose: false,

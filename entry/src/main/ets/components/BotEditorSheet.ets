@@ -37,6 +37,7 @@ import type { BotStarterTemplate } from './BotBadges';
 import { BotProjectsSheet } from './BotProjectsSheet';
 import { KettuButton } from './KettuControls';
 import { KettuIcon } from './KettuIcon';
+import { DrawerSize } from '../theme/Metrics';
 
 @Component
 export struct BotEditorSheet {
@@ -740,6 +741,7 @@ export struct BotEditorSheet {
     .height('100%')
     .backgroundColor(this.palette.desk)
     .bindSheet($$this.projectsSheetOpen, this.ProjectsSheetBuilder, {
+      radius: DrawerSize.corners,
       height: SheetSize.LARGE,
       dragBar: true,
       showClose: false,

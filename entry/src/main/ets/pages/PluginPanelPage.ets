@@ -51,6 +51,7 @@ import { MarkdownText } from '../components/MarkdownText';
 import { PluginPanelMark } from '../components/PluginPanelMark';
 import { TurnDots } from '../components/TurnDots';
 import { SoftSwitch } from '../components/SoftSwitch';
+import { DrawerSize } from '../theme/Metrics';
 
 interface PluginViewNavEntry {
   viewId: string;
@@ -853,7 +854,7 @@ export struct PluginPanelPage {
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.desk)
-    .bindSheet($$this.confirmOpen, this.ConfirmActionSheet, { height: SheetSize.FIT_CONTENT, showClose: false });
+    .bindSheet($$this.confirmOpen, this.ConfirmActionSheet, { radius: DrawerSize.corners, height: SheetSize.FIT_CONTENT, showClose: false });
   }
 }
 

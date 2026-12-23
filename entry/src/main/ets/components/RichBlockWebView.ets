@@ -18,6 +18,7 @@ import { MONO_FONT_FAMILY, SERIF_FONT_FAMILY } from '../theme/Typography';
 import { ArkWebRenderBridge } from './ArkWebRenderBridge';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { DrawerSize } from '../theme/Metrics';
 
 export type RichBlockKind = 'math' | 'mermaid' | 'svg';
 
@@ -376,6 +377,6 @@ export struct RichBlockWebView {
       }
     }
     .width('100%')
-    .bindSheet($$this.expandedOpen, this.ExpandedViewerSheet, { height: SheetSize.LARGE, showClose: false });
+    .bindSheet($$this.expandedOpen, this.ExpandedViewerSheet, { radius: DrawerSize.corners, height: SheetSize.LARGE, showClose: false });
   }
 }

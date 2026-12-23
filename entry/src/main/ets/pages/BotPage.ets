@@ -56,6 +56,7 @@ import { BotPausedCallsSheet } from '../components/BotV2Parts';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { DrawerSize } from '../theme/Metrics';
 
 let botHubScreenSeq: number = 0;
 
@@ -1213,6 +1214,7 @@ export struct BotPage {
     .height('100%')
     .backgroundColor(this.palette.desk)
     .bindSheet($$this.quickDispatchOpen, this.QuickDispatchSheetBuilder, {
+      radius: DrawerSize.corners,
       detents: [SheetSize.LARGE],
       dragBar: true,
       backgroundColor: this.palette.app,

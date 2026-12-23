@@ -36,6 +36,7 @@ import {
 } from '../components/LiveSurfaceParts';
 import { TerminalKeyBar } from '../components/TerminalKeyBar';
 import { TurnDots } from '../components/TurnDots';
+import { DrawerSize } from '../theme/Metrics';
 
 const CELL_W_VP: number = 7.4;
 const CELL_H_VP: number = 16.5;
@@ -684,8 +685,8 @@ export struct TerminalPage {
           onSendBytes: (data: string): void => this.sendInput(data),
         });
       }
-      Column().width(0).height(0).bindSheet($$this.renaming, this.RenameSheetBuilder, { height: SheetSize.MEDIUM, showClose: false });
-      Column().width(0).height(0).bindSheet($$this.killConfirmOpen, this.KillConfirmBuilder, { height: SheetSize.MEDIUM, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.renaming, this.RenameSheetBuilder, { radius: DrawerSize.corners, height: SheetSize.MEDIUM, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.killConfirmOpen, this.KillConfirmBuilder, { radius: DrawerSize.corners, height: SheetSize.MEDIUM, showClose: false });
     }
     .width('100%').height('100%').backgroundColor(TERMINAL_BG);
   }

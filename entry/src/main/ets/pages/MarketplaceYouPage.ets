@@ -32,6 +32,7 @@ import { DARK_PALETTE, ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { DrawerSize } from '../theme/Metrics';
 
 @Component
 export struct MarketplaceYouPage {
@@ -776,11 +777,13 @@ export struct MarketplaceYouPage {
         }
 
         Column().width(0).height(0).bindSheet($$this.publishSheetOpen, this.PublishSheetBuilder, {
+          radius: DrawerSize.corners,
           height: SheetSize.LARGE,
           showClose: false,
           backgroundColor: this.palette.desk,
         });
         Column().width(0).height(0).bindSheet($$this.editHandleOpen, this.EditHandleSheet, {
+          radius: DrawerSize.corners,
           height: SheetSize.FIT_CONTENT,
           showClose: false,
           backgroundColor: this.palette.desk,

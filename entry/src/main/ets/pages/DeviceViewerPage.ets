@@ -39,6 +39,7 @@ import {
   SurfaceTapGuardBubble,
 } from '../components/LiveSurfaceParts';
 import { TurnDots } from '../components/TurnDots';
+import { DrawerSize } from '../theme/Metrics';
 
 let deviceViewerWatchSeq: number = 0;
 
@@ -693,6 +694,6 @@ export struct DeviceViewerPage {
       }
     }
     .width('100%').height('100%').backgroundColor(this.palette.app)
-    .bindSheet($$this.keysSheetOpen, this.HardwareKeysSheet, { height: SheetSize.MEDIUM, showClose: false });
+    .bindSheet($$this.keysSheetOpen, this.HardwareKeysSheet, { radius: DrawerSize.corners, height: SheetSize.MEDIUM, showClose: false });
   }
 }

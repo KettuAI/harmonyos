@@ -60,6 +60,7 @@ import { PageTitleBar } from '../components/PageTitleBar';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { SoftSwitch } from '../components/SoftSwitch';
+import { DrawerSize } from '../theme/Metrics';
 
 function friendlyDeviceOs(platform: string, kind: string): string {
   const clean = platformDisplayName(platform);
@@ -1895,6 +1896,7 @@ export struct RemoteAccessPage {
         .height(0)
         .hitTestBehavior(HitTestMode.None)
         .bindSheet($$this.ownSheetOpen, this.OwnRelayEditorSheet, {
+          radius: DrawerSize.corners,
           detents: [SheetSize.MEDIUM, SheetSize.LARGE],
           dragBar: true,
           showClose: false,

@@ -34,6 +34,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { ProjectIconMark } from '../components/ProjectIconMark';
 import { TurnDots } from '../components/TurnDots';
 import { agentMarkMedia } from '../components/AgentMark';
+import { DrawerSize } from '../theme/Metrics';
 
 const KINDS: string[] = ['all', 'document', 'slides', 'sheet', 'page', 'canvas'];
 const ZH_KINDS: string[] = ['全部', '文档', '幻灯片', '表格', '页面', '画布'];
@@ -870,8 +871,8 @@ export struct ArtifactsTabView {
       if (this.confirmingBatchDelete) {
         this.BatchDeleteConfirmModal();
       }
-      Column().width(0).height(0).bindSheet($$this.viewing, this.Detail, { height: SheetSize.LARGE, showClose: false });
-      Column().width(0).height(0).bindSheet($$this.recentlyDeletedOpen, this.RecentlyDeletedSheet, { height: SheetSize.LARGE, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.viewing, this.Detail, { radius: DrawerSize.corners, height: SheetSize.LARGE, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.recentlyDeletedOpen, this.RecentlyDeletedSheet, { radius: DrawerSize.corners, height: SheetSize.LARGE, showClose: false });
     }
     .width('100%').height('100%');
   }
