@@ -100,7 +100,7 @@ export class HomeDeeds {
   private saidArchived(summary: SessionSummary): void {
     const words = this.look.words;
     this.store.showToast(
-      fillIn(words.archivedToast, summary.untitled !== true && summary.title.length > 0 ? summary.title : words.newSession), words.undo,
+      fillIn(words.archivedToast, summary.title), words.undo,
       (): void => { void this.store.unarchiveSession(summary.id); });
   }
 

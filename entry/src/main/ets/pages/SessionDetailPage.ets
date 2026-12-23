@@ -47,6 +47,7 @@ import {
   resolveSessionProviderModelLabel,
   sessionContinuesAtOf,
   waitingOpenRequests,
+  ownSessionTitle,
 } from '@kettu/kit';
 import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
@@ -961,7 +962,7 @@ export struct SessionDetailPage {
   }
 
   private startRename(): void {
-    this.renameDraft = this.store.activeSummary?.rawTitle ?? this.store.activeSummary?.title ?? '';
+    this.renameDraft = this.store.activeSummary?.rawTitle ?? ownSessionTitle(this.store.activeSummary);
     this.renaming = true;
   }
 
@@ -969,7 +970,7 @@ export struct SessionDetailPage {
     if (!this.renaming) return;
     this.renaming = false;
     const trimmed = this.renameDraft.trim();
-    const current = this.store.activeSummary?.rawTitle ?? this.store.activeSummary?.title ?? '';
+    const current = this.store.activeSummary?.rawTitle ?? ownSessionTitle(this.store.activeSummary);
     if (trimmed !== current) {
       void this.store.renameSession(this.sessionId, trimmed);
     }

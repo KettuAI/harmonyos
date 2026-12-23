@@ -6,7 +6,6 @@ import {
   finishedBotWork,
   groupProjectSessions,
   homeNodeEnd,
-  homeNodeTitle,
   homeRowEnd,
   isProjectListed,
 } from '../main/ets/index.ts';
@@ -119,9 +118,4 @@ test('what has no time yet says none, not the first day of 1970', () => {
   assert.equal(homeNodeEnd({ ...node, task: { ...task, at: 1 } }).step, '1/2');
   const row = { nodes: [{ group: 'earlier' }, { group: 'earlier' }], updatedAt: 0 };
   assert.equal(homeRowEnd(row).kind, 'none');
-});
-
-test('a session without a title of its own has none, whatever it is filed under', () => {
-  assert.equal(homeNodeTitle({ session: session('s', { title: 'app', untitled: true }) }), '');
-  assert.equal(homeNodeTitle({ session: session('s', { title: 'app' }) }), 'app');
 });

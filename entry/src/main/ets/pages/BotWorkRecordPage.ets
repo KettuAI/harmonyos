@@ -6,6 +6,7 @@ import {
   groupBotRequestAttempts,
   groupDoneBotRequestsByChat,
   groupDoneBotRequestsByDay,
+  ownSessionTitle,
 } from '@kettu/kit';
 import type {
   BotDoneChatSection,
@@ -116,7 +117,7 @@ export struct BotWorkRecordPage {
       return resolveDoneChatOrigin(
         req,
         bot,
-        (sid: string): string | undefined => this.store.findSession(`${this.hostId}/${sid}`)?.title,
+        (sid: string): string | undefined => ownSessionTitle(this.store.findSession(`${this.hostId}/${sid}`)),
         this.lang(),
       );
     });

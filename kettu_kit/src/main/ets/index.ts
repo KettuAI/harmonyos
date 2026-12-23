@@ -34,6 +34,7 @@ export * from './model/BotWorkApproval';
 export * from './model/BotFigures';
 export * from './model/MemoryModels';
 export * from './model/SessionSubagents';
+export * from './model/SessionTitles';
 export * from './model/RoutineModels';
 export * from './model/WorkflowModels';
 export * from './model/TaskFlowLayout';

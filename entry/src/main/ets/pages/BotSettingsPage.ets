@@ -38,6 +38,7 @@ import {
   sanitizeBotHandleInput,
   standardBotCollab,
   standardBotNotify,
+  ownSessionTitle,
 } from '@kettu/kit';
 import type {
   BotAvatar,
@@ -522,7 +523,7 @@ export struct BotSettingsPage {
 
   private chatTitle(chat: BotChat): string {
     const sessTitle = chat.sessionId !== undefined
-      ? this.store.findSession(`${this.hostId}/${chat.sessionId}`)?.title
+      ? ownSessionTitle(this.store.findSession(`${this.hostId}/${chat.sessionId}`))
       : undefined;
     return botChatDisplayTitle(chat, sessTitle, this.lang());
   }

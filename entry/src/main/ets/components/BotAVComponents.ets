@@ -25,6 +25,7 @@ import {
   memoryBackendDisplayName,
   memoryBackendPluginId,
   resolveMemoryLayerStatus,
+  ownSessionTitle,
 } from '@kettu/kit';
 import type {
   BotChannelReplyWait,
@@ -984,7 +985,7 @@ export struct BotArchivedChatsView {
         if (!c.archived) return false;
         if (q.length === 0) return true;
         const sess = this.sessionForChat(c);
-        const title = botChatDisplayTitle(c, sess?.title, this.lang).toLowerCase();
+        const title = botChatDisplayTitle(c, ownSessionTitle(sess), this.lang).toLowerCase();
         return title.includes(q) || (sess?.description ?? '').toLowerCase().includes(q);
       })
       .sort((a: BotChat, b: BotChat): number => (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt));
@@ -1086,7 +1087,7 @@ export struct BotArchivedChatsView {
               ListItem() {
                 Row({ space: 10 }) {
                   Column({ space: 2 }) {
-                    Text(botChatDisplayTitle(chat, this.sessionForChat(chat)?.title, this.lang))
+                    Text(botChatDisplayTitle(chat, ownSessionTitle(this.sessionForChat(chat)), this.lang))
                       .fontSize(scaledFont(14.5, this.store.textSizeIndex))
                       .fontWeight(FontWeight.Medium)
                       .fontColor(this.palette.ink)
@@ -1254,7 +1255,7 @@ export struct BotChatSwitcherSheet {
               textSizeIndex: this.store.textSizeIndex,
             });
           }
-          Text(botChatDisplayTitle(chat, this.sessionFor(chat)?.title, this.lang))
+          Text(botChatDisplayTitle(chat, ownSessionTitle(this.sessionFor(chat)), this.lang))
             .fontSize(scaledFont(14.5, this.store.textSizeIndex))
             .fontWeight(chat.id === this.currentChatId ? FontWeight.Bold : FontWeight.Medium)
             .fontColor(this.palette.ink)

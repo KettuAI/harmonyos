@@ -89,7 +89,7 @@ export struct SessionHeader {
       return subagentDisplayTitle(this.session, copy.subagent, copy.session);
     }
     if (this.displayTitle.length > 0) return this.displayTitle;
-    return this.session?.title ?? copy.session;
+    return this.session?.title ?? copy.newSessionFallback;
   }
 
   private isConnectingOrRestored(): boolean {

@@ -325,7 +325,7 @@ const DOCK_MARGIN: number = 16;
 struct Index {
   @StorageLink(ACCOUNT_STATE_KEY) @Watch('syncHostAccount') account: AccountViewState = initialAccountState();
   @StorageLink(SYSTEM_DARK_MODE_KEY) @Watch('syncStatusBar') systemDark: boolean = false;
-  @StorageLink(SYSTEM_LANGUAGE_KEY) systemLanguage: string = 'zh-Hans';
+  @StorageLink(SYSTEM_LANGUAGE_KEY) @Watch('syncLanguage') systemLanguage: string = 'zh-Hans';
   @StorageLink(THEME_REVISION_KEY) @Watch('syncStatusBar') themeRev: number = 0;
   @StorageLink(THEME_PINNED_MODE_KEY) @Watch('syncStatusBar') themePinnedMode: string = '';
   @StorageLink(TOP_INSET_KEY) topInset: number = 0;
@@ -1469,6 +1469,10 @@ struct Index {
   }
 
   syncHostForeground(): void {
+  syncLanguage(): void {
+    this.store.nameUntitledSessions();
+  }
+
     this.store.setForeground(this.hostForeground);
   }
 

@@ -25,6 +25,7 @@ import {
   permissionAllows,
   permissionRiskOf,
   resolveBotWorkExecutionLevel,
+  ownSessionTitle,
 } from '@kettu/kit';
 import type {
   BotChannelReplyEntry,
@@ -1617,7 +1618,7 @@ export struct BotWorkReadOnlyBar {
             .backgroundColor(this.palette.primaryBg)
             .onClick((): void => {
               const bid = this.botRef()!.botId;
-              const title = this.summary?.title ?? this.thread.title ?? this.rawSessionId();
+              const title = ownSessionTitle(this.summary) || this.thread.title || this.rawSessionId();
               const quote = this.lang === 'zh-CN' ? `关于“${title}”：` : `Regarding "${title}": `;
               this.onTellBot(this.homeHostId(), bid, this.resolveSourceChatId(bid), quote);
             });

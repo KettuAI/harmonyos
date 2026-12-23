@@ -2,7 +2,7 @@
 // are several. A Bot opens its main chat, a project unfolds its sessions, and the bar over the
 // list picks the computer and leads to usage and search.
 
-import { computeHomeProjectReorder, homeBotOrderId, homeHostFoldKey, homeNodeTitle, homeRowUnread } from '@kettu/kit';
+import { computeHomeProjectReorder, homeBotOrderId, homeHostFoldKey, homeNodeTitle, homeRowUnread, ownSessionTitle } from '@kettu/kit';
 import type {
   BotView, HomeBoard, HomeBoardGroup, HomeBotItem, HomeNode, HomeProjectRowModel, HostSummary,
 } from '@kettu/kit';
@@ -584,7 +584,7 @@ export struct HomeTab {
       HomeBotChatRow({
         chat: line.chat!,
         main: line.main,
-        title: line.chat!.title.length > 0 ? line.chat!.title : line.session?.title ?? this.l().words.newChat,
+        title: line.chat!.title || ownSessionTitle(line.session) || this.l().words.newChat,
         end: line.end,
         endText: endText(line.end, this.nowMs, this.l()),
         live: this.store.isHostConnected(line.hostId),

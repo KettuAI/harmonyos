@@ -19,6 +19,7 @@ import {
   isBotDefaultChat,
   isBotPermissionModeAllowed,
   utf8Encode,
+  ownSessionTitle,
 } from '@kettu/kit';
 import type {
   BotChat,
@@ -367,7 +368,7 @@ export struct BotChatPage {
   private chatDisplayTitle(bot: BotView): string {
     const chat = this.liveChat();
     if (chat !== undefined) {
-      return botChatDisplayTitle(chat, this.liveSessionSummary()?.title, this.lang());
+      return botChatDisplayTitle(chat, ownSessionTitle(this.liveSessionSummary()), this.lang());
     }
     return bot.name;
   }
@@ -573,7 +574,7 @@ export struct BotChatPage {
   private confirmDeleteChat(bot: BotView, chat: BotChat, goBackAfter: boolean): void {
     const s = botV2Strings(this.lang());
     const sessTitle = chat.sessionId !== undefined
-      ? this.store.findSession(`${this.hostId}/${chat.sessionId}`)?.title
+      ? ownSessionTitle(this.store.findSession(`${this.hostId}/${chat.sessionId}`))
       : undefined;
     const title = botChatDisplayTitle(chat, sessTitle, this.lang());
     this.getUIContext().showAlertDialog({

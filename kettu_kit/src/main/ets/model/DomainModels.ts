@@ -348,7 +348,7 @@ export interface SessionSummary {
   hostName: string;
   title: string;
   rawTitle?: string;
-  /** `title` is the project's or the agent's name for want of a title of its own. */
+  /** It has no title of its own: `title` is the app's word for that. */
   untitled?: boolean;
   projectName: string;
   projectPath: string;

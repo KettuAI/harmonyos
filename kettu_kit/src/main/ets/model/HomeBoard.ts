@@ -7,6 +7,7 @@ import type { HostSummary, NoProject, Project, SessionSummary } from './DomainMo
 import type { HomeProjectLayout, HomeProjectSort } from './HomeDisplay';
 import { buildHomeProjectsSnapshot } from './HomeDisplay';
 import type { HomeNode } from './HomeTree';
+import { ownSessionTitle } from './SessionTitles';
 import { homeNodeUnseen } from './HomeTree';
 import type { HomeProjectRowModel, HomeRow } from './ProjectSessionOrder';
 import { buildHomeProjectRow, homeBotOrderId, orderHomeBots, sessionStoppedKind } from './ProjectSessionOrder';
@@ -216,8 +217,9 @@ export function homeBotLine(
     if (s.hostId !== bot.hostId && s.bot?.homeHostId !== bot.hostId) continue;
     if (s.origin === 'bot_work' && s.archivedAt === undefined && s.bot?.botId === bot.id &&
       (s.phase === 'needs_you' || s.pendingRequestCount > 0)) workWaits = true;
-    if (bot.mainSessionId !== undefined && s.id === `${bot.hostId}/${bot.mainSessionId}` && s.title.length > 0) {
-      chatTitle = s.title;
+    if (bot.mainSessionId !== undefined && s.id === `${bot.hostId}/${bot.mainSessionId}` &&
+      ownSessionTitle(s).length > 0) {
+      chatTitle = ownSessionTitle(s);
     }
   }
   const at = bot.lastActivityAt ?? latest?.endedAt;

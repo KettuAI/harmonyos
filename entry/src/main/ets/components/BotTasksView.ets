@@ -17,6 +17,7 @@ import {
   buildBotTaskSections,
   groupDoneBotRequestsByChat,
   groupDoneBotRequestsByDay,
+  ownSessionTitle,
 } from '@kettu/kit';
 import type {
   BotChannelReplyWait,
@@ -878,7 +879,7 @@ struct BotDoneIssuesSheet {
       return resolveDoneChatOrigin(
         req,
         this.bot,
-        (sid: string): string | undefined => this.store.findSession(`${this.hostId}/${sid}`)?.title,
+        (sid: string): string | undefined => ownSessionTitle(this.store.findSession(`${this.hostId}/${sid}`)),
         this.lang,
       );
     });

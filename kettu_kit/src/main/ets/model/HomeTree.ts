@@ -580,9 +580,9 @@ export function buildHomeGroups(
   return { needsYou, running, recent, totalNeedsYou };
 }
 
-/** A session's or a task's title; empty for a session that has none yet, which the app names itself. */
+/** A session's or a task's title. */
 export function homeNodeTitle(node: HomeNode): string {
-  if (node.session !== undefined) return node.session.untitled === true ? '' : node.session.title;
+  if (node.session !== undefined) return node.session.title;
   if (node.task !== undefined) return node.task.title;
   return '';
 }

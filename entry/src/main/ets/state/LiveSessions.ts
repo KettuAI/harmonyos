@@ -44,7 +44,7 @@ import {
   parseAgentInboxItemResult, parseAgentInboxListResult, parsePermissionRisk, parseProjectIcon,
   parseSessionBrowserTabs, parseSshBuiltInTool, registerDecisionEntry, registerKettuEvent, registerSessionContinuesAt,
   registerSessionSwarm, registerStepCheckData, registerSwarmReceiptEntry, registerUnknownEntryKind,
-  sessionSwarmOf, stepCheckKindOfTitle, unknownEntryMarker,
+  sessionSwarmOf, stepCheckKindOfTitle, unknownEntryMarker, untitledSessionName,
 } from '../../../../../kettu_kit/src/main/ets/index';
 import {
   MAX_DISCOVERY_DEVICE_NAME_LENGTH,
@@ -5737,7 +5737,7 @@ export class LiveSessions {
     const rawTitle = typeof raw.title === 'string' && trimmedTitle.length > 0 ? raw.title : undefined;
     const title = origin === 'subagent'
       ? (trimmedTitle || description || '')
-      : (trimmedTitle || projectName || agentId);
+      : (trimmedTitle || untitledSessionName());
     const bot = parseBotSessionRef(raw.bot);
     const createdAt = optionalNumber(raw.createdAt);
     const archivedAt = optionalNumber(raw.archivedAt);

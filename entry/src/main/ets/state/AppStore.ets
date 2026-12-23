@@ -373,6 +373,9 @@ import {
   parseSkillTerminalRows,
   parseSkillUpdatesResult,
   parseVersionFilesResult,
+  namedSession,
+  namedSessions,
+  setUntitledSessionName,
 } from '@kettu/kit';
 import { accountSession, accountTransport } from './AccountState';
 import {
@@ -1398,6 +1401,7 @@ export class AppStore {
       this.hosts = this.applyHostOrder(this.hosts);
     }
   }
+    this.nameUntitledSessions();
 
   /** 按本机自定义主机顺序稳定排布主机列表。 */
   private applyHostOrder(list: HostSummary[]): HostSummary[] {
@@ -3231,6 +3235,18 @@ export class AppStore {
       const own = ownRelayEndpoint(host.relay, RELAY_URL);
       if (own !== null && own.url === origin) {
         return true;
+    this.nameUntitledSessions();
+  }
+
+  /** Sessions without a title go by the app's word for them, in the language it speaks now. */
+  nameUntitledSessions(): void {
+    if (!setUntitledSessionName(this.relayLanguage() === 'zh-cn' ? '新建会话' : 'New session')) return;
+    this.sessions = namedSessions(this.sessions);
+    this.subSessions = namedSessions(this.subSessions);
+    this.archivedSessions = namedSessions(this.archivedSessions);
+    this.botSessions = namedSessions(this.botSessions);
+    this.taskSessions = namedSessions(this.taskSessions);
+    this.syncSelection();
       }
     }
     const liveStatus = host !== undefined && typeof relayRegions.hostRelayStatus === 'function'
@@ -5313,7 +5329,7 @@ export class AppStore {
     const parentId = s.parentId !== undefined && s.parentId.length > 0
       ? (s.parentId.startsWith(prefix) ? s.parentId : prefix + s.parentId)
       : undefined;
-    return withSessionChanges(s, { id, parentId });
+    return withSessionChanges(namedSession(s), { id, parentId });
   }
 
   getThread(sessionId: string): SessionThread {
@@ -6978,7 +6994,7 @@ export class AppStore {
     if (update.taskSessions !== undefined) {
       const prevTask = this.taskSessions;
       const nextHostTask = update.taskSessions.map((s: SessionSummary): SessionSummary =>
-        withSessionChanges(s, { id: hostId + '/' + s.id }));
+        withSessionChanges(namedSession(s), { id: hostId + '/' + s.id }));
       this.taskSessions = prevTask.filter((s: SessionSummary): boolean => s.hostId !== hostId).concat(nextHostTask);
       this.emitTurnCompletions(hostId, prevTask, nextHostTask);
       this.syncSelection();
@@ -8944,7 +8960,7 @@ export class AppStore {
       this.tasks = this.tasks.concat(cached.tasks);
     }
     if (cached.taskSessions && !this.taskSessions.some((s: SessionSummary): boolean => s.hostId === hostId)) {
-      this.taskSessions = this.taskSessions.concat(cached.taskSessions);
+      this.taskSessions = this.taskSessions.concat(namedSessions(cached.taskSessions));
     }
     if (cached.artifacts) this.artifacts = this.artifacts.filter(a => a.hostId !== hostId).concat(cached.artifacts);
     if (cached.bots && !this.bots.some((b: BotView): boolean => b.hostId === hostId)) {

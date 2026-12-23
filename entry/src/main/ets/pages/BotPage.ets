@@ -19,6 +19,7 @@ import {
   isMemoryLayerDegraded,
   isMemoryLayerExternal,
   resolveMemoryLayerStatus,
+  ownSessionTitle,
 } from '@kettu/kit';
 import type {
   BotChannelView,
@@ -205,7 +206,7 @@ export struct BotPage {
     const q = this.searchQuery.trim().toLowerCase();
     if (q.length === 0) return true;
     const session = this.sessionForChat(chat);
-    const title = botChatDisplayTitle(chat, session?.title, this.lang()).toLowerCase();
+    const title = botChatDisplayTitle(chat, ownSessionTitle(session), this.lang()).toLowerCase();
     if (title.includes(q)) return true;
     if (chat.channel !== undefined) {
       if (this.channelTitleFor(chat.channel.channelKey).toLowerCase().includes(q)) return true;
@@ -308,7 +309,7 @@ export struct BotPage {
   private async archiveChat(bot: BotView, chat: BotChat): Promise<void> {
     if (!this.hostOnline() || this.busyAction) return;
     const wasDefault = isBotDefaultChat(bot, chat);
-    const title = botChatDisplayTitle(chat, this.sessionForChat(chat)?.title, this.lang());
+    const title = botChatDisplayTitle(chat, ownSessionTitle(this.sessionForChat(chat)), this.lang());
     this.busyAction = true;
     try {
       const updated = await this.store.archiveBotChat(this.hostId, this.botId, chat.id);
@@ -317,7 +318,7 @@ export struct BotPage {
       const msg = (wasDefault && nextDefault !== undefined && nextDefault.id !== chat.id)
         ? s.archivedDefaultToast
             .replace('{title}', title)
-            .replace('{next}', botChatDisplayTitle(nextDefault, this.sessionForChat(nextDefault)?.title, this.lang()))
+            .replace('{next}', botChatDisplayTitle(nextDefault, ownSessionTitle(this.sessionForChat(nextDefault)), this.lang()))
         : s.archivedToast.replace('{title}', title);
       this.store.showToast(msg, s.undo, (): void => {
         void this.store.restoreBotChat(this.hostId, this.botId, chat.id).catch(() => {});
@@ -344,7 +345,7 @@ export struct BotPage {
   private async setAsDefault(bot: BotView, chat: BotChat): Promise<void> {
     if (!this.hostOnline() || this.busyAction) return;
     this.busyAction = true;
-    const title = botChatDisplayTitle(chat, this.sessionForChat(chat)?.title, this.lang());
+    const title = botChatDisplayTitle(chat, ownSessionTitle(this.sessionForChat(chat)), this.lang());
     try {
       await this.store.setBotDefaultChat(this.hostId, this.botId, chat.id);
       this.store.showToast(botV2Strings(this.lang()).nowDefaultChatToast.replace('{title}', title), '', undefined, 'star-filled');
@@ -357,7 +358,7 @@ export struct BotPage {
 
   private confirmDeleteChat(bot: BotView, chat: BotChat): void {
     const s = botV2Strings(this.lang());
-    const title = botChatDisplayTitle(chat, this.sessionForChat(chat)?.title, this.lang());
+    const title = botChatDisplayTitle(chat, ownSessionTitle(this.sessionForChat(chat)), this.lang());
     this.getUIContext().showAlertDialog({
       title: s.deleteChatTitle.replace('{title}', title),
       message: s.deleteChatBody.replace('{name}', bot.name),
@@ -373,7 +374,7 @@ export struct BotPage {
   private async performDeleteChat(bot: BotView, chat: BotChat): Promise<void> {
     if (!this.hostOnline() || this.busyAction) return;
     const wasDefault = isBotDefaultChat(bot, chat);
-    const title = botChatDisplayTitle(chat, this.sessionForChat(chat)?.title, this.lang());
+    const title = botChatDisplayTitle(chat, ownSessionTitle(this.sessionForChat(chat)), this.lang());
     this.busyAction = true;
     try {
       const updated = await this.store.deleteBotChat(this.hostId, this.botId, chat.id);
@@ -382,7 +383,7 @@ export struct BotPage {
       const msg = (wasDefault && nextDefault !== undefined && nextDefault.id !== chat.id)
         ? s.deletedDefaultToast
             .replace('{title}', title)
-            .replace('{next}', botChatDisplayTitle(nextDefault, this.sessionForChat(nextDefault)?.title, this.lang()))
+            .replace('{next}', botChatDisplayTitle(nextDefault, ownSessionTitle(this.sessionForChat(nextDefault)), this.lang()))
         : s.deletedToast.replace('{title}', title);
       this.store.showToast(msg, '', undefined, 'trash');
     } catch (error) {
@@ -438,7 +439,7 @@ export struct BotPage {
         MenuItem({ content: botV2Strings(this.lang()).rename })
           .enabled(this.hostOnline())
           .onClick((): void => {
-            this.renameDraft = botChatDisplayTitle(chat, this.sessionForChat(chat)?.title, this.lang());
+            this.renameDraft = botChatDisplayTitle(chat, ownSessionTitle(this.sessionForChat(chat)), this.lang());
             this.renamingChat = chat;
           });
         if (!isBotDefaultChat(bot, chat) && (chat.kind === 'user' || chat.kind === 'main')) {
@@ -539,7 +540,7 @@ export struct BotPage {
               textSizeIndex: this.store.textSizeIndex,
             });
           }
-          Text(botChatDisplayTitle(chat, this.sessionForChat(chat)?.title, this.lang()))
+          Text(botChatDisplayTitle(chat, ownSessionTitle(this.sessionForChat(chat)), this.lang()))
             .fontSize(scaledFont(15, this.store.textSizeIndex))
             .fontWeight(this.chatIsUnread(chat) ? FontWeight.Bold : FontWeight.Medium)
             .fontColor(this.palette.ink)

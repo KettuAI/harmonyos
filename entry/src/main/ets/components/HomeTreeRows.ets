@@ -12,6 +12,7 @@ import {
   startedTaskSteps,
   workflowLocaleName,
   workflowStepName,
+  ownSessionTitle,
 } from '@kettu/kit';
 import type {
   HomeChild,
@@ -1260,7 +1261,7 @@ export struct RenameSessionModal {
   @State private saving: boolean = false;
 
   aboutToAppear(): void {
-    this.titleDraft = this.summary.rawTitle ?? this.summary.title;
+    this.titleDraft = this.summary.rawTitle ?? ownSessionTitle(this.summary);
   }
 
   private async submit(): Promise<void> {

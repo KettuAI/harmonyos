@@ -731,7 +731,7 @@ const ZH: SessionStrings = {
   subSessionsEmptyDetail: '它的智能体开的会话、你从它开的子会话和它的子智能体都在这里。',
   subSessionsCount: '子会话 ({count})', subSessionsNeedsYou: '{count} 个待处理',
   subSessionsRunning: '{count} 个运行中', subSessionsDone: '{count} 个已完成',
-  newSessionFallback: '新会话',
+  newSessionFallback: '新建会话',
   stopped: '已停止', failed: '失败', steered: '已插入当前对话', turnEnd: '用时',
   note: '添加说明…', customAnswer: '输入回答…', skip: '跳过', errorRetry: '重试这一轮',
   sidePanel: '侧边面板',
