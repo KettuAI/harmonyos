@@ -199,6 +199,7 @@ import { GlobalSearchPage } from './GlobalSearchPage';
 import type { SettingEntry } from '../components/search/SearchSettings';
 import { SearchMarketplace } from './SearchMarketplace';
 import { WelcomeView } from './WelcomeView';
+import { HostsReadView } from '../components/HostsReadView';
 import { WorkflowDetailPage } from './WorkflowDetailPage';
 import { WorkflowLibraryPage } from './WorkflowLibraryPage';
 import { WorktreeSettingsPage } from './WorktreeSettingsPage';
@@ -1468,11 +1469,11 @@ struct Index {
     this.store.closeConnections();
   }
 
-  syncHostForeground(): void {
   syncLanguage(): void {
     this.store.nameUntitledSessions();
   }
 
+  syncHostForeground(): void {
     this.store.setForeground(this.hostForeground);
   }
 
@@ -1853,7 +1854,7 @@ struct Index {
   }
 
   private handleHardwareKeyEvent(event: KeyEvent): boolean {
-    if (this.security.locked || this.store.showsOnboarding) return false;
+    if (this.security.locked || this.store.launchPage !== 'main') return false;
     return dispatchHardwareKeyShortcut(event, {
       onNewSession: (): void => this.openNewSession(),
       onSearch: (): void => this.pushRoute({ id: this.nextRouteId(), kind: 'search' }),
@@ -2781,6 +2782,15 @@ struct Index {
             bottomInset: this.bottomInset,
             initialStep: this.demoOnboardingStep,
           });
+        } else if (this.store.launchPage !== 'main') {
+          HostsReadView({
+            failed: this.store.launchPage === 'failed',
+            retrying: this.store.hostsRetrying,
+            palette: this.palette(),
+            strings: this.strings(),
+            textSizeIndex: this.store.textSizeIndex,
+            onRetry: (): void => { void this.store.retryHosts(); },
+          });
         } else if (!this.shellReady) {
           Column()
             .width('100%')
@@ -3556,6 +3566,8 @@ struct Index {
           .barHeight(DOCK_HEIGHT)
           .barFloatingStyle({
             barBottomMargin: `${this.hdsTabBarBottomMargin()}vp`,
+            // The system widens it by itself on a wide window, away from the bar that lines up with it.
+            barSideMargin: `${DOCK_MARGIN}vp`,
             gradientMask: { maskColor: this.palette().app },
             systemMaterialEffect: GLASS_MATERIAL,
             miniBar: {
@@ -3570,8 +3582,6 @@ struct Index {
           })
           .scrollable(false)
           .animationDuration(0)
-            // The system widens it by itself on a wide window, away from the bar that lines up with it.
-            barSideMargin: `${DOCK_MARGIN}vp`,
           .onChange((index: number) => {
             this.currentTab = index;
             this.tabChangedAt = Date.now();

@@ -6,6 +6,8 @@ import {
   LiveHostOptions, PairedHost, parseHostRelayRoutePreference, parsePairingLink, registerHarmonyCrypto, RelayGroup,
   utf8Decode, utf8Encode, X25519KeyPair,
 } from '@kettu/kit';
+import { readPairedHosts } from './HostsLaunch';
+import type { PairedHostsRead } from './HostsLaunch';
 import { relayRegions } from './RelayRegionStore';
 
 /** A dialer that pins certificate-pinned relay nodes against the verified region list. */
@@ -48,33 +50,18 @@ export class LiveHost {
     registerHarmonyCrypto();
   }
 
-  static async loadPairedHosts(): Promise<PairedHost[]> {
+  static async loadPairedHosts(): Promise<PairedHostsRead> {
     const query = assetQuery();
     query.set(asset.Tag.RETURN_TYPE, asset.ReturnType.ATTRIBUTES);
     let rows: asset.AssetMap[];
     try {
       rows = await asset.query(query);
     } catch (error) {
-      if ((error as BusinessError).code === asset.ErrorCode.NOT_FOUND) return [];
+      if ((error as BusinessError).code === asset.ErrorCode.NOT_FOUND) return { hosts: [], damaged: 0 };
       throw error as Error;
     }
-    const hosts: PairedHost[] = [];
-    for (const row of rows) {
-      const data = row.get(asset.Tag.DATA_LABEL_NORMAL_2) as Uint8Array;
-      const host = JSON.parse(utf8Decode(data)) as PairedHost;
-      if (typeof host.hostKey !== 'string' || decodeBase64Url(host.hostKey)?.length !== 32 ||
-        host.id !== host.hostKey || !Array.isArray(host.addresses)) {
-        throw new Error('Stored host metadata is invalid');
-      }
-      const routePref = parseHostRelayRoutePreference(host.relayPreference);
-      if (routePref === 'follow') {
-        host.relayPreference = undefined;
-      } else {
-        host.relayPreference = routePref;
-      }
-      hosts.push(host);
-    }
-    return hosts;
+    return readPairedHosts(rows.map((row: asset.AssetMap): Uint8Array =>
+      row.get(asset.Tag.DATA_LABEL_NORMAL_2) as Uint8Array));
   }
 
   static async forgetHost(id: string): Promise<void> {

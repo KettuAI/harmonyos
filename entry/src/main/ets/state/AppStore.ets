@@ -589,6 +589,8 @@ import {
 } from './BotHelpers';
 import type { PendingBotAsk, WaitingBotWorkItem } from './BotHelpers';
 import { HostCallError, HostSessions } from './HostSessions';
+import { launchPage } from './HostsLaunch';
+import type { HostsRead, LaunchPage, PairedHostsRead } from './HostsLaunch';
 import { LiveHost } from './LiveHost';
 import type { NativeHostCallbacks } from './LiveHost';
 import { withSessionChanges, withThread } from './SessionUpdates';
@@ -599,6 +601,7 @@ import type { OptimisticReceipt } from './OptimisticSend';
 import type { DeviceCache } from './DeviceCache';
 import {
   APPEARANCE_KEY_DEVICE_NAME, APPEARANCE_KEY_HOME_BOT_ORDER, APPEARANCE_KEY_HOST_FILTER, APPEARANCE_KEY_LANGUAGE,
+  APPEARANCE_KEY_WELCOME_FINISHED,
   APPEARANCE_KEY_PLAN_LIMIT_DISPLAY, APPEARANCE_KEY_REDUCE_MOTION, APPEARANCE_KEY_RETURN_TO_SEND,
   APPEARANCE_KEY_RUNNING_SEND_MODE, APPEARANCE_KEY_STAR_RECORD, APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM,
   APPEARANCE_KEY_TEXT_SIZE_INDEX, APPEARANCE_KEY_THEME, deleteAppearancePref, loadAppearancePrefs, loadHomeFolds,
@@ -815,8 +818,12 @@ export interface OverviewResolvedRecord {
 export class AppStore {
   themePreference: ThemePreference = 'system';
   languagePreference: LanguagePreference = 'system';
-  // Set once the onboarding is left (paired or "Skip for now"), as Android's finishWelcome().
+  // Set once the onboarding is left (paired or "Skip for now") and kept, so the next launch opens on Home.
   onboardingFinished: boolean = false;
+  /** Nothing is said about which computers are paired before their first read ends. */
+  hostsRead: HostsRead = 'reading';
+  /** The failed first read is being tried again. */
+  hostsRetrying: boolean = false;
   onboardingStep: OnboardingStep = 'welcome';
   // The picked text size step; while textSizeFollowsSystem holds it sits at the neutral step and
   // the fp scale of the system carries the size alone (TextSizeChoice on iOS).
@@ -1135,6 +1142,7 @@ export class AppStore {
   private signedInAccount: string | undefined;
   private preferSent: Map<string, string> = new Map();
   private hostGeneration: number = 0;
+  private readHosts: () => Promise<PairedHostsRead> = (): Promise<PairedHostsRead> => LiveHost.loadPairedHosts();
   private openGeneration: number = 0;
   threadError: string | null = null;
   readySession: string | null = null;
@@ -1352,12 +1360,29 @@ export class AppStore {
     return this.hosts.length > 0;
   }
 
+  get launchPage(): LaunchPage {
+    return launchPage(this.onboardingFinished, this.hasWorkspace, this.hostsRead);
+  }
+
   get showsOnboarding(): boolean {
-    return !this.onboardingFinished && !this.hasWorkspace;
+    return this.launchPage === 'welcome';
   }
 
   finishOnboarding(): void {
+    if (this.onboardingFinished) return;
     this.onboardingFinished = true;
+    if (this.demoHosts.size === 0) writeAppearancePref(APPEARANCE_KEY_WELCOME_FINISHED, true);
+  }
+
+  private loadOnboarding(): void {
+    this.onboardingFinished = loadStoredBooleanPref(APPEARANCE_KEY_WELCOME_FINISHED, false);
+  }
+
+  /** The last computer is gone and nobody is signed in: the app begins anew, as on its first launch. */
+  private restartOnboarding(): void {
+    this.onboardingStep = 'welcome';
+    this.onboardingFinished = false;
+    writeAppearancePref(APPEARANCE_KEY_WELCOME_FINISHED, false);
   }
 
   // Appearance preferences persisted in kettu-appearance (AppearancePrefs). Every setter writes
@@ -1376,6 +1401,8 @@ export class AppStore {
       Math.max(0, Math.min(steps - 1, Math.round(prefs.textSizeIndex)));
     this.textSizeFollowsSystem = prefs.textSizeFollowsSystem;
     this.reduceMotion = prefs.reduceMotion;
+    this.loadOnboarding();
+    this.nameUntitledSessions();
     this.planLimitDisplayMode = resolvePlanLimitDisplayMode(prefs.planLimitDisplayMode);
     this.returnToSend = prefs.returnToSend;
     this.runningSendMode = resolveRunningSendMode(prefs.runningSendMode);
@@ -1401,7 +1428,6 @@ export class AppStore {
       this.hosts = this.applyHostOrder(this.hosts);
     }
   }
-    this.nameUntitledSessions();
 
   /** 按本机自定义主机顺序稳定排布主机列表。 */
   private applyHostOrder(list: HostSummary[]): HostSummary[] {
@@ -3210,6 +3236,18 @@ export class AppStore {
     this.languagePreference = pref;
     writeAppearancePref(APPEARANCE_KEY_LANGUAGE, pref);
     this.refreshHostRelayLabels();
+    this.nameUntitledSessions();
+  }
+
+  /** Sessions without a title go by the app's word for them, in the language it speaks now. */
+  nameUntitledSessions(): void {
+    if (!setUntitledSessionName(this.relayLanguage() === 'zh-cn' ? '新建会话' : 'New session')) return;
+    this.sessions = namedSessions(this.sessions);
+    this.subSessions = namedSessions(this.subSessions);
+    this.archivedSessions = namedSessions(this.archivedSessions);
+    this.botSessions = namedSessions(this.botSessions);
+    this.taskSessions = namedSessions(this.taskSessions);
+    this.syncSelection();
   }
 
   private relayLanguage(): string {
@@ -3235,18 +3273,6 @@ export class AppStore {
       const own = ownRelayEndpoint(host.relay, RELAY_URL);
       if (own !== null && own.url === origin) {
         return true;
-    this.nameUntitledSessions();
-  }
-
-  /** Sessions without a title go by the app's word for them, in the language it speaks now. */
-  nameUntitledSessions(): void {
-    if (!setUntitledSessionName(this.relayLanguage() === 'zh-cn' ? '新建会话' : 'New session')) return;
-    this.sessions = namedSessions(this.sessions);
-    this.subSessions = namedSessions(this.subSessions);
-    this.archivedSessions = namedSessions(this.archivedSessions);
-    this.botSessions = namedSessions(this.botSessions);
-    this.taskSessions = namedSessions(this.taskSessions);
-    this.syncSelection();
       }
     }
     const liveStatus = host !== undefined && typeof relayRegions.hostRelayStatus === 'function'
@@ -6781,6 +6807,7 @@ export class AppStore {
     }
     for (const link of this.connections.values()) link.setForeground(foreground);
     if (returning) {
+      void this.retryHosts();
       for (const id of this.failedListHosts) {
         const client = this.clients.get(id);
         if (client && !this.listRequests.has(id) && this.hostOnline(id)) void this.loadHostList(id, client);
@@ -8663,6 +8690,8 @@ export class AppStore {
     } else {
       this.hosts = this.applyHostOrder(this.hosts.concat([next]));
     }
+    // Whoever has a computer is past the welcome, also when an earlier version did not write that down.
+    this.finishOnboarding();
     if (signal !== 'connected' && this.artifactLoading.includes(host.id)) {
       this.artifactRequests.delete(host.id);
       this.artifactLoading = this.artifactLoading.filter(id => id !== host.id);
@@ -9007,10 +9036,10 @@ export class AppStore {
       };
     }
     try {
-      const hosts = await LiveHost.loadPairedHosts();
+      const read = await this.readHosts();
       if (generation !== this.hostGeneration) { return; }
-      this.hostStorageError = false;
-      for (const host of hosts) {
+      this.hostStorageError = read.damaged > 0;
+      for (const host of read.hosts) {
         if (this.connections.has(host.id)) { continue; }
         this.savedHosts.set(host.id, host);
         if (host.relayPreference !== undefined) {
@@ -9020,12 +9049,27 @@ export class AppStore {
         this.restoreCachedLists(host.id);
         void this.reconnect(host.id);
       }
+      // Only now, with the computers in place: the page to open with is chosen from both.
+      this.hostsRead = 'ready';
       // Clear persisted host filter if that computer is no longer paired.
-      if (this.selectedHostId !== null && !this.savedHosts.has(this.selectedHostId)) {
+      if (read.damaged === 0 && this.selectedHostId !== null && !this.savedHosts.has(this.selectedHostId)) {
         this.selectedHostId = null;
         writeAppearancePref(APPEARANCE_KEY_HOST_FILTER, '');
       }
-    } catch { if (generation === this.hostGeneration) this.hostStorageError = true; }
+    } catch {
+      if (generation !== this.hostGeneration) return;
+      this.hostStorageError = true;
+      // A later read that fails takes nothing back.
+      if (this.hostsRead === 'reading') this.hostsRead = 'failed';
+    }
+  }
+
+  /** Reads the paired computers again after the first read failed. */
+  async retryHosts(): Promise<void> {
+    if (this.hostsRead !== 'failed' || this.hostsRetrying) return;
+    this.hostsRetrying = true;
+    await this.restoreHosts();
+    this.hostsRetrying = false;
   }
 
   async reconnect(id: string): Promise<void> {
@@ -9276,6 +9320,10 @@ export class AppStore {
       this.selectedHostId = null;
       writeAppearancePref(APPEARANCE_KEY_HOST_FILTER, '');
     }
+    // With a record that could not be read there still is a computer.
+    if (this.hosts.length === 0 && !this.hostStorageError && accountSession.state.status !== 'signedIn') {
+      this.restartOnboarding();
+    }
     void this.refreshDevices();
   }
 
@@ -9513,6 +9561,7 @@ export class AppStore {
       }).catch((err: Error): void => {
         if (err instanceof HostCallError && err.code === 'unknown_method') {
           this.hostUpdateSupportedByHost = recordSet(this.hostUpdateSupportedByHost, hostId, false);
+    this.hostsRead = 'ready';
         }
       }),
       this.refreshHostAgents(hostId).catch((): void => {}),

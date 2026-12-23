@@ -233,6 +233,10 @@ export interface KettuStrings {
   ovMore: string;
   sessionListFailed: string;
   hostStorageFailed: string;
+  hostsReading: string;
+  hostsReadFailedTitle: string;
+  hostsReadFailedNote: string;
+  hostsReadRetry: string;
   youTitle: string;
   youSignInTitle: string;
   youSignInBody: string;
@@ -842,6 +846,10 @@ const EN_STRINGS: KettuStrings = {
   ovMore: 'More',
   sessionListFailed: 'Could not load the session list.',
   hostStorageFailed: 'Could not access saved computers.',
+  hostsReading: 'Reading your computers…',
+  hostsReadFailedTitle: 'Your computers could not be read',
+  hostsReadFailedNote: 'They are still paired; nothing was deleted. Try again, or restart the phone if it keeps happening.',
+  hostsReadRetry: 'Try again',
   youTitle: 'You',
   youSignInTitle: 'Sign in to Kettu',
   youSignInBody: 'Reach your computers from any network, and hear from them when an agent needs you.',
@@ -1445,6 +1453,10 @@ const ZH_STRINGS: KettuStrings = {
   ovMore: '更多',
   sessionListFailed: '未能加载会话列表。',
   hostStorageFailed: '无法访问已保存的电脑。',
+  hostsReading: '正在读取你的电脑…',
+  hostsReadFailedTitle: '没能读到你的电脑',
+  hostsReadFailedNote: '原来的配对都还在，没有被删除。请重试；如果一直这样，重启手机再试。',
+  hostsReadRetry: '重试',
   youTitle: '你',
   youSignInTitle: '登录 Kettu 账号',
   youSignInBody: '从任何网络连到你的电脑，智能体需要你时也能收到通知。',

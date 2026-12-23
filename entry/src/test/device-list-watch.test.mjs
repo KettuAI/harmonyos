@@ -19,6 +19,7 @@ function createAppStoreClass() {
     'HostCallError', 'HostSessions', 'AttachmentDraft', 'restoredTile', 'withSessionChanges', 'withThread',
     'buildGlobalNeedItems', 'isSessionPending', 'pendingAskReadKey', 'showAppToast', 'askLinkConfirmation',
     'writeAppearancePref', 'APPEARANCE_KEY_HOST_FILTER', 'APPEARANCE_KEY_HOME_BOT_ORDER',
+    'APPEARANCE_KEY_WELCOME_FINISHED',
     'util', 'readDraft', 'writeDraft',
     'accountSession', 'relayRegions',
     source + '\nreturn AppStore;',
@@ -27,7 +28,7 @@ function createAppStoreClass() {
     ...Object.values(kit),
     HostCallError, HostSessions, AttachmentDraft, restoredTile, withSessionChanges, withThread,
     buildGlobalNeedItems, isSessionPending, pendingAskReadKey, () => {}, () => true,
-    () => {}, 'hostFilter', 'homeBotOrder',
+    () => {}, 'hostFilter', 'homeBotOrder', 'welcomeFinished',
     { generateRandomUUID: randomUUID }, () => ({ text: '', held: [] }), async () => {},
     { state: { status: 'signedOut' } }, { officialPinOf: () => null },
   );

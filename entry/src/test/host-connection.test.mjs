@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import * as kit from '../../../kettu_kit/src/main/ets/index.ts';
 import { HostCallError } from '../main/ets/state/HostSessions.ts';
+import { launchPage } from '../main/ets/state/HostsLaunch.ts';
 
 const read = path => readFileSync(new URL(`../main/ets/${path}`, import.meta.url), 'utf8');
 const source = path => stripTypeScriptTypes(read(path).replace(/^@Observed\r?\n/gm, ''))
@@ -269,7 +270,8 @@ function storeFixture() {
     failed(origin) { notices.push(origin === undefined ? ['failed'] : ['failed', origin]); },
     regionPenalty(origin) { return f.penalties?.[origin] ?? 0; },
   };
-  const f = { account, regions, saved, pairings, links, notices, appVersion: '0.1.7',
+  const prefs = new Map();
+  const f = { account, regions, saved, pairings, links, notices, prefs, appVersion: '0.1.7',
     key: async () => ({ publicKey: new Uint8Array(32), privateKey: new Uint8Array(32) }) };
   class Pairing {
     constructor(host, key, hello, connect, onStep) {
@@ -287,7 +289,7 @@ function storeFixture() {
     constructor(options, callbacks) { Object.assign(this, { options, callbacks, controls: [], relayUpdates: [], routePrefs: [], retries: 0 }); links.push(this); }
     static async savePairedHost(host, privateKey) { saved.push(host); if (f.save) await f.save(); }
     static async updatePairedHost(host) { saved.push({ updated: host }); }
-    static async loadPairedHosts() { return []; }
+    static async loadPairedHosts() { return f.readHosts ? f.readHosts() : { hosts: [], damaged: 0 }; }
     static async forgetHost() {}
     setForeground() {}
     networkChanged() {}
@@ -301,7 +303,10 @@ function storeFixture() {
     disconnect() {}
     async sendControl(raw) { this.controls.push(JSON.parse(raw)); }
   }
-  const deps = { ...kit, HostCallError, AccountPairing: Pairing, LiveHost, accountSession: account, relayRegions: regions,
+  const deps = { ...kit, HostCallError, launchPage,
+    APPEARANCE_KEY_WELCOME_FINISHED: 'welcomeFinished', APPEARANCE_KEY_HOST_FILTER: 'hostFilter',
+    loadStoredBooleanPref: (key, fallback) => prefs.get(key) ?? fallback,
+    writeAppearancePref: (key, value) => { prefs.set(key, value); }, AccountPairing: Pairing, LiveHost, accountSession: account, relayRegions: regions,
     HarmonyTransportDialer: class {},
     i18n: { System: { getSystemLanguage: () => 'en' } },
     dialAccountHost: async (_target, _dialer, options) => { f.dialOptions = options; return null; },
@@ -1073,4 +1078,81 @@ test('AppStore.pairWithComputer 对自建中继来源走无 token 拨号、免�
   assert.equal(f.notices.some((n) => n[0] === 'ownDiscovery'), true);
   await f.store.clearOwnRelayDiscoveryLink();
   assert.equal(f.clearedOwnLinks, 1);
+});
+
+const pairedHost = { id: 'host', hostKey: 'host', name: 'Desktop', platform: 'linux', version: '1', route: 'relay', addresses: [] };
+
+function launchFixture(finished) {
+  const f = storeFixture();
+  if (finished !== undefined) f.prefs.set('welcomeFinished', finished);
+  f.regions.onStateChange = () => {};
+  f.store.reconnect = async () => {};
+  f.store.loadOnboarding();
+  return f;
+}
+
+test('a slow read of the paired computers never shows the welcome', async () => {
+  const f = launchFixture();
+  const held = gate();
+  f.readHosts = () => held.promise;
+  const restoring = f.store.restoreHosts();
+  assert.equal(f.store.launchPage, 'reading');
+  assert.equal(f.store.showsOnboarding, false);
+  held.resolve({ hosts: [pairedHost], damaged: 0 });
+  await restoring;
+  assert.equal(f.store.launchPage, 'main');
+});
+
+test('a failed read says so, writes nothing over the pairings, and a retry brings them back', async () => {
+  const f = launchFixture();
+  f.readHosts = async () => { throw new Error('locked'); };
+  f.store.selectedHostId = 'host';
+  await f.store.restoreHosts();
+  assert.equal(f.store.launchPage, 'failed');
+  assert.equal(f.store.showsOnboarding, false);
+  assert.equal(f.store.selectedHostId, 'host');
+  assert.deepEqual([f.saved, [...f.prefs]], [[], []]);
+  const held = gate();
+  f.readHosts = () => held.promise;
+  const retrying = f.store.retryHosts();
+  assert.deepEqual([f.store.launchPage, f.store.hostsRetrying], ['failed', true]);
+  held.resolve({ hosts: [pairedHost], damaged: 0 });
+  await retrying;
+  assert.deepEqual([f.store.launchPage, f.store.hostsRetrying, f.store.hostStorageError], ['main', false, false]);
+  assert.equal(f.store.selectedHostId, 'host');
+  // A later read that fails takes nothing back.
+  f.readHosts = async () => { throw new Error('locked'); };
+  await f.store.restoreHosts();
+  assert.equal(f.store.launchPage, 'main');
+});
+
+test('without any computer the welcome shows once, and finishing it is kept for the next launch', async () => {
+  const first = launchFixture();
+  await first.store.restoreHosts();
+  assert.equal(first.store.launchPage, 'welcome');
+  first.store.finishOnboarding();
+  assert.equal(first.store.launchPage, 'main');
+  const next = launchFixture(first.prefs.get('welcomeFinished'));
+  await next.store.restoreHosts();
+  assert.equal(next.store.launchPage, 'main');
+});
+
+test('computers paired by a version that did not keep the mark count as a finished welcome', async () => {
+  const f = launchFixture();
+  f.readHosts = async () => ({ hosts: [pairedHost], damaged: 0 });
+  await f.store.restoreHosts();
+  assert.equal(f.store.launchPage, 'main');
+  assert.equal(f.prefs.get('welcomeFinished'), true);
+});
+
+test('removing the last computer brings the welcome back only for somebody signed out', async () => {
+  for (const [status, page] of [['signedOut', 'welcome'], ['signedIn', 'main']]) {
+    const f = launchFixture(true);
+    f.readHosts = async () => ({ hosts: [pairedHost], damaged: 0 });
+    await f.store.restoreHosts();
+    f.account.state = { ...f.account.state, status };
+    await f.store.removeHost('host');
+    assert.equal(f.store.launchPage, page);
+    assert.equal(f.prefs.get('welcomeFinished'), page === 'main');
+  }
 });
