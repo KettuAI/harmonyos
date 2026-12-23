@@ -127,6 +127,7 @@ import { LaunchSplash } from '../components/LaunchSplash';
 import { PairingRequestSheet } from '../components/PairingRequestSheet';
 import { emptySecuritySnapshot, SECURITY_LOCK_STATE_KEY, SecurityLockSnapshot } from '../state/SecurityLockStore';
 import { appUpdateStore } from '../state/AppUpdateStore';
+import { settingsBack, SettingsScroll } from '../state/SettingsTrail';
 import { ArchivedSessionsPage } from './ArchivedSessionsPage';
 import { ArtifactsTabView } from './ArtifactsTabView';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
@@ -352,6 +353,9 @@ struct Index {
   @State sessionActionSignal: string = '';
   private tabsController: HdsTabsController = new HdsTabsController();
   @State settingsSubPage: YouSubPage = 'none';
+  @State settingsTrail: YouSubPage[] = [];
+  @State settingsNotifHostId: string = '';
+  private readonly settingsScroll: SettingsScroll<YouSubPage> = new SettingsScroll<YouSubPage>();
   @State hostsRemoteAccessHostId: string = '';
   // Folds to one glass circle while scrolling down; unfolds at the top or when tapped.
   @State dockExpanded: boolean = true;
@@ -451,7 +455,8 @@ struct Index {
       return this.showsDockedSidebarNow() &&
         this.settingsSubPage !== 'themeLibrary' &&
         this.settingsSubPage !== 'report' &&
-        this.settingsSubPage !== 'appIcon';
+        this.settingsSubPage !== 'hostNotifications' &&
+        settingsBack<YouSubPage>(this.settingsTrail, true) === undefined;
     }
     return false;
   }
@@ -629,6 +634,7 @@ struct Index {
     this.activeBotHostId = '';
     this.activeBotId = '';
     this.settingsSubPage = 'none';
+    this.settingsTrail = [];
     this.hostsRemoteAccessHostId = '';
     this.phoneWorkbenchOpen = false;
     this.phoneWorkbenchTarget = null;
@@ -663,6 +669,7 @@ struct Index {
       this.store.closeSession();
     } else if (popped.kind === 'settings') {
       this.settingsSubPage = 'none';
+      this.settingsTrail = [];
     } else if (popped.kind === 'hosts') {
       this.hostsRemoteAccessHostId = '';
     }
@@ -727,13 +734,13 @@ struct Index {
       this.hostsRemoteAccessHostId = '';
       return true;
     }
-    if (top?.kind === 'settings' && this.settingsSubPage !== 'none') {
-      if (this.settingsSubPage === 'themeLibrary' || this.settingsSubPage === 'appIcon') {
-        this.settingsSubPage = 'appearance';
-      } else {
-        this.settingsSubPage = 'none';
+    if (top?.kind === 'settings') {
+      const place = settingsBack<YouSubPage>(this.settingsTrail, this.showsDockedSidebarNow());
+      if (place !== undefined) {
+        this.settingsTrail = place.trail;
+        this.settingsSubPage = place.page;
+        return true;
       }
-      return true;
     }
     if (this.popRoute()) {
       return true;
@@ -775,6 +782,8 @@ struct Index {
 
   private openSettings(subPage: YouSubPage = 'none'): void {
     this.settingsSubPage = subPage;
+    this.settingsTrail = [];
+    this.settingsScroll.clear();
     this.pushRoute({ id: this.nextRouteId(), kind: 'settings' });
   }
 
@@ -2471,6 +2480,9 @@ struct Index {
         palette: this.palette(),
         strings: this.strings(),
         subPage: $settingsSubPage,
+        trail: $settingsTrail,
+        notifHostId: $settingsNotifHostId,
+        scroll: this.settingsScroll,
         splitRole: this.showsDockedSidebarNow() ? 'detail' : 'full',
         onBack: (): void => { this.popRoute(); },
         onOpenHosts: (): void => this.openHosts(),
@@ -2965,6 +2977,9 @@ struct Index {
         palette: this.palette(),
         strings: this.strings(),
         subPage: $settingsSubPage,
+        trail: $settingsTrail,
+        notifHostId: $settingsNotifHostId,
+        scroll: this.settingsScroll,
         splitRole: 'sidebar',
         onBack: (): void => { this.popRoute(); },
         onOpenHosts: (): void => { this.openHosts(); },
