@@ -4,6 +4,8 @@
 // `src/shared/thread-refs.ts`. The text comes from an agent, so a reference only ever names a
 // record this device already lists: nothing here asks a host.
 
+import { decodeBase64Url, encodeHex } from '../crypto/BaseEncoding';
+import { currentCryptoPrimitives } from '../crypto/Primitives';
 import type { BotRequest } from './BotModels';
 import type { BotDelivery } from './BotModelsV2';
 import type { SessionSummary } from './DomainModels';
@@ -12,6 +14,7 @@ import { parseThreadRefLink } from './MarkdownLinks';
 import type { ThreadRefTarget } from './MarkdownLinks';
 
 const REQUEST_ID_RE = /^req-[0-9a-f]{12}$/;
+const HOST_KEY_BYTES = 32;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** What inline code names when it is exactly a request id or a full UUID, else null. */
@@ -55,15 +58,21 @@ function workRank(request: BotRequest): number {
   }
 }
 
-function runsOn(request: BotRequest): string {
-  const target = request.targetHostId;
-  return target !== undefined && target !== null && target.length > 0 ? target : request.hostId;
-}
-
 /** A session's id as its own computer names it, without the computer's id before it. */
 function ownSessionId(session: SessionSummary): string {
   const prefix = session.hostId + '/';
   return session.id.startsWith(prefix) ? session.id.slice(prefix.length) : session.id;
+}
+
+/**
+ * The id a computer has for itself, which is how its agents name it: the first 16 bytes of the
+ * SHA-256 of its public key, in hex. This app's id for a computer is the key itself, in base64url.
+ */
+export async function ownHostIdOf(hostId: string): Promise<string | null> {
+  const key = decodeBase64Url(hostId);
+  if (key === null || key.length !== HOST_KEY_BYTES) return null;
+  const digest = await currentCryptoPrimitives().sha256(key);
+  return encodeHex(digest.subarray(0, 16));
 }
 
 /** The sessions and Bot requests this device lists, found by the ids a reply names them with. */
@@ -72,6 +81,12 @@ export class ThreadRefIndex {
   private requests = new Map<string, BotRequest[]>();
   private work = new Map<string, BotRequest[]>();
   private hosts = new Set<string>();
+  private hostIds = new Map<string, string>();
+
+  /** This app's id of each paired computer, by the id the computer has for itself. */
+  setHostIds(byOwnId: Map<string, string>): void {
+    this.hostIds = byOwnId;
+  }
 
   setSessions(lists: SessionSummary[][]): void {
     this.sessions = new Map<string, SessionSummary[]>();
@@ -111,12 +126,23 @@ export class ThreadRefIndex {
    * session off the list, as an archived one can be, is still known by the request it worked on.
    */
   find(target: ThreadRefTarget, threadHostId: string): ThreadRefRecord | null {
+    const expected = target.hostId === undefined ? undefined : this.hostIdOf(target.hostId);
     if (target.kind === 'request') {
-      return this.ofRequest(this.requests.get(target.id) ?? [], target.hostId, threadHostId);
+      return this.ofRequest(this.requests.get(target.id) ?? [], expected, threadHostId);
     }
-    const session = this.sessionOn(target.id, target.hostId, threadHostId);
+    const session = this.sessionOn(target.id, expected, threadHostId);
     if (session !== undefined) return { hostId: session.hostId, session };
-    return this.ofRequest(this.work.get(target.id) ?? [], target.hostId, threadHostId);
+    return this.ofRequest(this.work.get(target.id) ?? [], expected, threadHostId);
+  }
+
+  /** A computer as this app names it, whichever of its two names is given. */
+  private hostIdOf(name: string): string {
+    return this.hostIds.get(name) ?? name;
+  }
+
+  private runsOn(request: BotRequest): string {
+    const target = request.targetHostId;
+    return target !== undefined && target !== null && target.length > 0 ? this.hostIdOf(target) : request.hostId;
   }
 
   private sessionOn(id: string, expected: string | undefined, first: string): SessionSummary | undefined {
@@ -128,7 +154,7 @@ export class ThreadRefIndex {
   private ofRequest(known: BotRequest[], expected: string | undefined, first: string): ThreadRefRecord | null {
     let best: BotRequest | undefined;
     for (const request of known) {
-      if (expected !== undefined && request.hostId !== expected && runsOn(request) !== expected) continue;
+      if (expected !== undefined && request.hostId !== expected && this.runsOn(request) !== expected) continue;
       if (best === undefined) {
         best = request;
         continue;
@@ -142,7 +168,7 @@ export class ThreadRefIndex {
       if (ahead > 0 || (ahead === 0 && request.updatedAt >= best.updatedAt)) best = request;
     }
     if (best === undefined) return null;
-    const hostId = runsOn(best);
+    const hostId = this.runsOn(best);
     const session = best.sessionId !== undefined && best.sessionId.length > 0
       ? this.sessionOn(best.sessionId, hostId, hostId) : undefined;
     return { hostId, session, request: best };
