@@ -3,7 +3,7 @@
 
 import { isQueuedMessageSendable, queueCardPlacement, queuedPromptSnippet } from '@kettu/kit';
 import type { QueuedMessage, QueuedPromptSnippet } from '@kettu/kit';
-import type { HeldMessage } from '../state/DraftStore';
+import type { HeldMessage } from '../state/ComposerDrafts';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
