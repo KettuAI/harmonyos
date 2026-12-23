@@ -492,6 +492,9 @@ export interface QuestionResult {
   secret?: boolean;
 }
 
+/** Why a question ended without an answer. */
+export type QuestionEnd = 'cancelled' | 'interrupted' | 'replaced';
+
 export interface AgentQuestion extends QuestionPrompt {
   requestId: string;
   sessionId: string;
@@ -503,6 +506,8 @@ export interface AgentQuestion extends QuestionPrompt {
   answeredQuestions?: QuestionResult[];
   answeredDevice?: FromDevice;
   resultKind?: string;
+  /** Set only on a question that ended without an answer, when the computer says why. */
+  questionEnd?: QuestionEnd;
 }
 
 export type ToolStatus = 'running' | 'pending' | 'done' | 'error' | 'cancelled';
