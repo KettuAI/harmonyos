@@ -3,8 +3,11 @@
 // further puts its own rows in the card's place.
 
 import { display } from '@kit.ArkUI';
+import { WINDOW_HEIGHT_KEY } from '../entryability/EntryAbility';
 import { MenuSize, TypeSize } from '../theme/Metrics';
 import type { ThemePalette } from '../theme/Palette';
+import { popHeight, popPlace, POP_BACK_ROW, POP_HEAD_ROW, POP_LINE_ROOM } from '../theme/PopPlace';
+import type { PopPlace } from '../theme/PopPlace';
 import { withAlpha } from '../theme/PullColors';
 import { scaledFont } from '../theme/Typography';
 import { glassOptions } from './GlassParts';
@@ -102,13 +105,17 @@ export function popSections(sections: PopEntry[][]): PopEntry[] {
   return out;
 }
 
-const BACK_ROW: number = 40;
-const HEAD_ROW: number = 28;
-const LINE_ROOM: number = 10.5;
+/** Where the menu of the button `id` opens, read as it is touched. */
+export function popPlaceOf(ui: UIContext, id: string): PopPlace {
+  const button = ui.getComponentUtils().getRectangleById(id);
+  return popPlace(ui.px2vp(button.windowOffset.y), ui.px2vp(button.size.height),
+    AppStorage.get<number>(WINDOW_HEIGHT_KEY) ?? 0);
+}
 
-/** For `bindMenu`, whose card is the glass itself. */
-export function popMenuOptions(palette: ThemePalette, isDark: boolean): MenuOptions {
+/** For `bindMenu`, whose card is the glass itself; without `place` the system finds one. */
+export function popMenuOptions(palette: ThemePalette, isDark: boolean, place?: PopPlace): MenuOptions {
   return {
+    placement: place === undefined ? undefined : place.up ? Placement.TopRight : Placement.BottomRight,
     backgroundColor: withAlpha(palette.raised, 0.72),
     backgroundBlurStyle: BlurStyle.COMPONENT_REGULAR,
     backgroundBlurStyleOptions: glassOptions(palette, isDark),
@@ -136,6 +143,8 @@ export struct PopMenu {
   palette: ThemePalette | undefined = undefined;
   isDark: boolean = false;
   textSizeIndex: number = 2;
+  /** The height there is where it opens; 0 leaves that to the system. */
+  room: number = 0;
   @State private path: number[] = [];
   @State private shown: PopEntry[] = [];
   @State private title: string = '';
@@ -199,13 +208,13 @@ export struct PopMenu {
         .height(0.5)
         .width(Math.max(this.widest(), this.firstWidth) - 2 * MenuSize.padding - 20)
         .backgroundColor(this.colors().line)
-        .margin({ top: (LINE_ROOM - 0.5) / 2, bottom: (LINE_ROOM - 0.5) / 2, left: 10, right: 10 });
+        .margin({ top: (POP_LINE_ROOM - 0.5) / 2, bottom: (POP_LINE_ROOM - 0.5) / 2, left: 10, right: 10 });
     } else if (entry.kind === 'head') {
       Text(entry.name)
         .fontSize(scaledFont(TypeSize.facts, this.textSizeIndex))
         .fontColor(this.colors().ink3)
         .maxLines(1)
-        .height(HEAD_ROW)
+        .height(POP_HEAD_ROW)
         .padding({ left: 10, right: 10 });
     } else {
       Row({ space: 10 }) {
@@ -282,7 +291,7 @@ export struct PopMenu {
               .layoutWeight(1);
           }
           .width('100%')
-          .height(BACK_ROW)
+          .height(POP_BACK_ROW)
           .padding({ left: 10, right: 10 })
           .accessibilityRole(AccessibilityRoleType.BUTTON)
           .onTouch((event: TouchEvent): void => event.stopPropagation())
@@ -307,12 +316,8 @@ export struct PopMenu {
 
   /** The page's height, given to the card outright: it looks for a new place whenever it is laid out anew. */
   private tall(): number {
-    let height = 2 * MenuSize.padding + (this.path.length > 0 ? BACK_ROW : 0);
-    for (let i = 0; i < this.shown.length; i++) {
-      const kind = this.shown[i].kind;
-      height += kind === 'line' ? LINE_ROOM : kind === 'head' ? HEAD_ROW : MenuSize.row;
-    }
-    return height;
+    return popHeight(this.shown.map((entry: PopEntry): string => entry.kind), this.path.length > 0,
+      MenuSize.row, MenuSize.padding, this.room);
   }
 
   /** Wide enough for the longest row, so every row's end lines up. */

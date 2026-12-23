@@ -12,6 +12,7 @@ import { fillIn, homeWords } from '../../theme/HomeWords';
 import type { HomeWords } from '../../theme/HomeWords';
 import { DrawerSize, Motion, TypeSize } from '../../theme/Metrics';
 import type { ThemePalette } from '../../theme/Palette';
+import type { PopPlace } from '../../theme/PopPlace';
 import type { AppLanguage } from '../../theme/Strings';
 import { scaledFont } from '../../theme/Typography';
 import { Drawer, DrawerBar } from '../Drawer';
@@ -20,10 +21,12 @@ import { GlassGroup, GlassGroupIcon } from '../GlassParts';
 import { HostIcon } from '../HostIcon';
 import { ComputerDot, hostNeedsKettuUpdate, pickerConnectionText } from '../HostWay';
 import { KettuIcon } from '../KettuIcon';
-import { popContextOptions, PopEntry, PopMenu, popMenuOptions, popSections } from '../PopMenu';
+import { popContextOptions, PopEntry, PopMenu, popMenuOptions, popPlaceOf, popSections } from '../PopMenu';
 import type { HomeLinks } from './HomeLinks';
 import type { HomeSheets } from './HomeSheets';
 import { homeViewMenu } from './HomeViewMenu';
+
+const VIEW_ID: string = 'computer-drawer-view';
 
 const BAR: number = 72;
 const ALL_ROW: number = 66;
@@ -135,6 +138,7 @@ export struct ComputerDrawer {
   /** The room the meters have, once laid out. */
   @State private metersWidth: number = 0;
   @State private pulledUp: boolean = false;
+  @State private viewPlace: PopPlace | undefined = undefined;
   private watched: string[] = [];
 
   aboutToAppear(): void {
@@ -248,6 +252,7 @@ export struct ComputerDrawer {
     PopMenu({
       entries: (): PopEntry[] => homeViewMenu(this.store, this.w(), this.links!, this.sheets!, this.onPutAway),
       palette: this.palette, isDark: this.isDark, textSizeIndex: this.store.textSizeIndex,
+      room: this.viewPlace?.room ?? 0,
     });
   }
 
@@ -265,7 +270,11 @@ export struct ComputerDrawer {
     Row() {
       GlassGroupIcon({ icon: 'sliders', label: this.w().viewOptions, palette: this.palette });
     }
-    .bindMenu(this.ViewMenu, popMenuOptions(this.palette, this.isDark));
+    .id(VIEW_ID)
+    .onTouch((event: TouchEvent): void => {
+      if (event.type === TouchType.Down) this.viewPlace = popPlaceOf(this.getUIContext(), VIEW_ID);
+    })
+    .bindMenu(this.ViewMenu, popMenuOptions(this.palette, this.isDark, this.viewPlace));
     Row() {
       GlassGroupIcon({ icon: 'plus', label: this.w().addComputer, palette: this.palette });
     }
