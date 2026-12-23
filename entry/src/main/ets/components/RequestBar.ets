@@ -220,7 +220,7 @@ export struct RequestBar {
         });
       }
       .width('100%')
-      .constraintSize({ minHeight: 50, maxWidth: 560 })
+      .constraintSize({ minHeight: 50 })
       .padding({ left: 14, right: 14, top: 4, bottom: 4 })
       .borderRadius(25)
       .clip(true)
