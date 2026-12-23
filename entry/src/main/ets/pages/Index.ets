@@ -1402,7 +1402,9 @@ struct Index {
     };
     this.themeEventUnsub = this.store.onHostEvent((hostId: string, ev: HostWireEvent): void => {
       themeStore.handleHostWireEvent(this.store, hostId, ev.type, ev.raw);
-      notificationController.handleHostSoundEvent(ev.type, ev.raw, hostId, this.store.noticeGate());
+      const about = (ev.raw as Record<string, Object> | null | undefined)?.['sessionId'];
+      notificationController.handleHostSoundEvent(ev.type, ev.raw, hostId, this.store.noticeGate(),
+        typeof about === 'string' ? this.store.findSession(`${hostId}/${about}`)?.bot : undefined);
     });
     this.store.onNotificationStateChanged = (
       items: NeedItem[],

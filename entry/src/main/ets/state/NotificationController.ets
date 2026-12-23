@@ -22,6 +22,7 @@ import {
   unifiedWaitingCount,
 } from '@kettu/kit';
 import type {
+  BotSessionRef,
   NotificationActionKind,
   NotificationDeepLinkParams,
   NotificationSoundScenario,
@@ -140,6 +141,8 @@ class NotificationController {
   private summaryPublished: boolean = false;
   private lastPairingCardKey: string = '';
   private ledger: WaitingLedger = new WaitingLedger();
+  /** Goes over what waits once more, when the system had not said yet that Kettu may notify. */
+  private again: (() => Promise<void>) | undefined = undefined;
 
   initialize(context: common.UIAbilityContext): void {
     this.context = context;
@@ -151,8 +154,9 @@ class NotificationController {
     this.prefs = this.readPrefs();
     this.permissionRequested = this.readBoolean(KEY_REQUESTED_ONCE, false);
     this.loaded = true;
-    this.syncEnabledSync();
     this.publishState();
+    // The system can be slow to answer, and the app's launch must not wait for it.
+    void this.refreshPermission();
     void this.ensureSlots();
   }
 
@@ -185,10 +189,10 @@ class NotificationController {
       if (granted !== this.enabled) {
         this.enabled = granted;
         this.publishState();
+        if (granted) void this.again?.();
       }
       return granted;
     } catch {
-      this.syncEnabledSync();
       return this.enabled;
     }
   }
@@ -305,8 +309,6 @@ class NotificationController {
       return;
     }
 
-    void this.syncBadgeNumber(totalWaiting);
-
     const activeKeys = new Set<string>();
     for (let i = 0; i < items.length; i++) {
       activeKeys.add(items[i].id);
@@ -324,10 +326,21 @@ class NotificationController {
       }
     }
 
-    if (!this.enabled) {
-      return;
-    }
+    this.again = this.enabled ? undefined : (): Promise<void> =>
+      this.syncWaitingItems(waiting, gate, pendingPairingCount, isForeground, language, activeSessionId);
+    if (this.enabled) await this.publishWaiting(items, totalWaiting, gate, isForeground, language, activeSessionId);
+    // Last, and the only place the number comes from: a notification that counts too would be added to it.
+    await this.syncBadgeNumber(this.activeWaitingCount);
+  }
 
+  private async publishWaiting(
+    items: NeedItem[],
+    totalWaiting: number,
+    gate: NoticeGate,
+    isForeground: boolean,
+    language: AppLanguage,
+    activeSessionId: string | null,
+  ): Promise<void> {
     const copy = systemTabletStrings(language);
 
     if (this.prefs.requests) {
@@ -435,12 +448,14 @@ class NotificationController {
   }
 
   /** Handles live `host:sound` and `host:attention` events across all 5 notification sound scenarios. */
-  handleHostSoundEvent(eventType: string, raw: Object | null | undefined, hostId: string, gate: NoticeGate): boolean {
+  handleHostSoundEvent(eventType: string, raw: Object | null | undefined, hostId: string, gate: NoticeGate,
+    bot?: BotSessionRef): boolean {
     const scenario = parseHostSoundScenario(eventType, raw);
     if (scenario === null) return false;
     const kind: NoticeKind = scenario === 'approval' ? 'permission' : scenario === 'error' ? 'errors' : 'turnEnded';
     const sessionId = (raw as Record<string, Object>)['sessionId'];
     if (gate.verdict(hostId, kind, typeof sessionId === 'string' ? sessionId : '') === 'quiet') return false;
+    if (gate.botQuiet(hostId, bot, scenario === 'approval' ? 'waiting' : scenario === 'error' ? 'failed' : 'done')) return false;
     if (scenario === 'approval' && !this.prefs.requests) return false;
     if (scenario === 'error' && !this.prefs.errors) return false;
     if ((scenario === 'turnEnded' || scenario === 'subtask' || scenario === 'bot') && !this.prefs.turnEnded) {
@@ -692,7 +707,6 @@ class NotificationController {
       notificationSlotType: notificationManager.SlotType.SOCIAL_COMMUNICATION,
       groupName: GROUP_WAITING,
       tapDismissed: true,
-      badgeNumber: 1,
       content,
       wantAgent: tapAgent,
       actionButtons: actionButtons.length > 0 ? actionButtons : undefined,
@@ -741,7 +755,6 @@ class NotificationController {
       groupName: GROUP_WAITING,
       isAlertOnce: true,
       tapDismissed: true,
-      badgeNumber: totalWaiting,
       content: {
         notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
         normal: {
@@ -872,18 +885,6 @@ class NotificationController {
       await notificationManager.addSlot(notificationManager.SlotType.SERVICE_INFORMATION);
     } catch {
       // Slot may already exist or not be supported on simulator.
-    }
-  }
-
-  private syncEnabledSync(): void {
-    if (!canIUse('SystemCapability.Notification.Notification')) {
-      this.enabled = false;
-      return;
-    }
-    try {
-      this.enabled = notificationManager.isNotificationEnabledSync();
-    } catch {
-      this.enabled = false;
     }
   }
 

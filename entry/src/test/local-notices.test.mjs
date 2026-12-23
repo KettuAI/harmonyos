@@ -22,7 +22,7 @@ const need = (id, more = {}) => ({
 function controllerFixture() {
   const shown = new Map();
   const published = [];
-  const f = { shown, published, badge: 0 };
+  const f = { shown, published, badge: 0, granted: true };
   const deps = {
     ...kit, WaitingLedger,
     canIUse: () => true,
@@ -32,9 +32,18 @@ function controllerFixture() {
     themeSoundPlayer: { async playScenario(scenario) { f.sound = scenario; return true; } },
     wantAgent: { getWantAgent: async info => info, OperationType: {}, WantAgentFlags: {} },
     notificationManager: {
-      SlotType: {}, ContentType: {}, isNotificationEnabledSync: () => true, async addSlot() {},
-      async publish(request) { shown.set(request.id, request); published.push(request); },
-      async cancel(id) { shown.delete(id); },
+      SlotType: {}, ContentType: {}, async isNotificationEnabled() { return f.granted; }, async addSlot() {},
+      // The system adds what a notification counts for to the app's number, and takes it off again with it.
+      async publish(request) {
+        await this.cancel(request.id);
+        shown.set(request.id, request);
+        published.push(request);
+        f.badge += request.badgeNumber ?? 0;
+      },
+      async cancel(id) {
+        f.badge -= shown.get(id)?.badgeNumber ?? 0;
+        shown.delete(id);
+      },
       async setBadgeNumber(count) { f.badge = count; },
     },
     systemTabletStrings: new Function(source('theme/SystemTabletStrings.ets') + '\nreturn systemTabletStrings;')(),
@@ -42,6 +51,7 @@ function controllerFixture() {
   f.controller = new Function(...Object.keys(deps),
     source('state/NotificationController.ets') + '\nreturn notificationController;')(...Object.values(deps));
   f.controller.initialize({});
+  f.controller.enabled = true;
   f.sync = (items, gate, foreground = false) => f.controller.syncWaitingItems(items, gate, 0, foreground, 'en');
   f.titles = () => [...shown.values()].map(one => (one.content.normal ?? one.content.longText).title).sort();
   f.summary = () => shown.get(900001)?.content.normal;
@@ -148,6 +158,40 @@ test('a computer that keeps details out has its titles and text left out', async
   assert.doesNotMatch(JSON.stringify(f.published.map(one => one.content)), /secret/);
   // An ended turn does not wait for an answer.
   assert.match(f.published[2].content.normal.text, /^Turn finished/);
+});
+
+test('the number on the icon is what waits, whatever is shown, muted, opened or answered', async () => {
+  const f = controllerFixture();
+  await f.sync([need('one'), need('two')], gateOf({}));
+  assert.equal(f.badge, 2);
+  await f.sync([need('one'), need('two')], gateOf({}));
+  assert.equal(f.badge, 2);
+  await f.sync([need('one'), need('two')], gateOf({ muted: ['two'] }));
+  assert.equal(f.badge, 1);
+  // Opened: its notification goes, and it still waits.
+  await f.controller.cancelForSession('mac/one');
+  assert.equal(f.badge, 1);
+  await f.sync([], gateOf({}));
+  assert.equal(f.badge, 0);
+});
+
+test('launching does not wait for the system to say whether Kettu may notify', async () => {
+  const f = controllerFixture();
+  f.controller.enabled = false;
+  await f.sync([need('one')], gateOf({}));
+  assert.deepEqual(f.titles(), []);
+  await f.controller.refreshPermission();
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.deepEqual(f.titles(), ['1 need you', 'one']);
+});
+
+test("a Bot's own switches keep the sounds of its sessions quiet", () => {
+  const f = controllerFixture();
+  const gate = gateOf({}, [{ id: 'fox', hostId: 'mac', notify: { waiting: false, done: true, failed: false } }]);
+  const heard = (scenario, bot) => f.controller.handleHostSoundEvent('host:sound', { scenario, sessionId: 'one' }, 'mac', gate, bot);
+  const fox = { botId: 'fox', role: 'main' };
+  assert.deepEqual(['approval', 'bot', 'turnEnded', 'error'].map(scenario => heard(scenario, fox)), [false, true, true, false]);
+  assert.deepEqual(['approval', 'error'].map(scenario => heard(scenario, undefined)), [true, true]);
 });
 
 test('sounds a computer asks for follow the same choices', () => {
