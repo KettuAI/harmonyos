@@ -261,7 +261,8 @@ export struct DrawerBar {
   build() {
     Stack({ alignContent: Alignment.Center }) {
       Text(this.title)
-        .fontSize(scaledFont(TypeSize.navTitle, this.textSizeIndex))
+        .maxFontSize(scaledFont(TypeSize.navTitle, this.textSizeIndex))
+        .minFontSize(Math.min(13, scaledFont(TypeSize.navTitle, this.textSizeIndex)))
         .fontWeight(600)
         .fontColor(this.palette.ink)
         .maxLines(1)

@@ -34,7 +34,7 @@ const OWN: OwnRow[] = [
   ['input', 'keyboard', 'Input', '输入', 'Return key and sending while a turn runs', '回车键发送与运行中发送方式'],
   ['appearance', 'appearance', 'Appearance', '外观', 'Theme, color mode and text size', '主题、外观模式与文字大小'],
   ['themeLibrary', 'paint', 'Theme library', '主题库', 'Themes and fonts to install', '可安装的主题和字体'],
-  ['appIcon', 'apps', 'App icon', '应用图标', 'Kettu’s icon on the home screen', '桌面上的 Kettu 图标'],
+  ['appIcon', 'apps', 'App icon', 'App 图标', 'Kettu’s icon on the home screen', '桌面上的 Kettu 图标'],
   ['language', 'language', 'Language', '语言', 'The language Kettu speaks', 'Kettu 使用的语言'],
   ['storage', 'database', 'Storage', '存储', 'What this device keeps, and clearing it', '这台设备保留了什么，以及清除'],
   ['connection', 'relay', 'Relay', '中继', 'Reach your computers from any network, or keep to your own',

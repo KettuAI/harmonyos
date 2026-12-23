@@ -58,7 +58,8 @@ struct LoadMeter {
     Column({ space: 4 }) {
       Row({ space: 4 }) {
         Text(this.name)
-          .fontSize(scaledFont(TypeSize.small, this.textSizeIndex))
+          .maxFontSize(scaledFont(TypeSize.small, this.textSizeIndex))
+          .minFontSize(9)
           .fontColor(this.palette.ink3)
           .maxLines(1)
           .layoutWeight(1);
