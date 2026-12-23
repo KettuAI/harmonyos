@@ -2,6 +2,7 @@
 // it says more. A tap shows that computer's lists in every tab. What Home's list shows and adding
 // a computer stand at the top.
 
+import { LengthMetrics } from '@kit.ArkUI';
 import {
   buildHomeGroups, formatByteRate, formatDiskBytes, formatLoadPercent, formatMemoryOf, formatWatts, hostBatteryLevel, hostDiskLevel,
   hostDiskUsedShare, hostMemoryLevel, hostMemoryPercent, primaryPowerReading,
@@ -139,6 +140,8 @@ export struct ComputerDrawer {
   @State private metersWidth: number = 0;
   @State private pulledUp: boolean = false;
   @State private viewPlace: PopPlace | undefined = undefined;
+  /** The computers under the title bar, once laid out. */
+  @State private cardsHeight: number = 0;
   private watched: string[] = [];
 
   aboutToAppear(): void {
@@ -195,6 +198,13 @@ export struct ComputerDrawer {
     const plain = (this.store.hosts.length - measured) * PLAIN_ROW;
     const rows = BAR + ALL_ROW + measured * (full ? FULL_ROW : METER_ROW) + plain + BELOW;
     return full ? rows : Math.min(rows, 480);
+  }
+
+  // A card ends right under its computers. Pulled up, larger text can need more than the estimate.
+  private tall(): number {
+    if (!this.full() || !this.several() || this.cardsHeight <= 0) return this.rows(true);
+    const laid = BAR + this.cardsHeight;
+    return this.anchor !== undefined ? laid : Math.max(laid, this.rows(true));
   }
 
   private needs(hostId: string): number {
@@ -436,31 +446,40 @@ export struct ComputerDrawer {
     .margin({ top: 9 });
     if (this.full() && (this.load(hostId)?.network !== undefined ||
       primaryPowerReading(this.load(hostId)?.power) !== undefined)) {
-      Row({ space: 8 }) {
+      // At the largest text the two do not fit side by side; the power then has a line of its own.
+      Flex({
+        wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.Center,
+        space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(3) },
+      }) {
         if (this.load(hostId)?.network !== undefined) {
-          LoadFact({
-            text: this.w().network, quiet: true, palette: this.palette,
-            textSizeIndex: this.store.textSizeIndex,
-          });
-          LoadFact({
-            text: `↓ ${formatByteRate(this.load(hostId)!.network!.receivePerSecond)}`, quiet: false, palette: this.palette,
-            textSizeIndex: this.store.textSizeIndex,
-          });
-          LoadFact({
-            text: `↑ ${formatByteRate(this.load(hostId)!.network!.sendPerSecond)}`, quiet: false, palette: this.palette,
-            textSizeIndex: this.store.textSizeIndex,
-          });
+          Row({ space: 8 }) {
+            LoadFact({
+              text: this.w().network, quiet: true, palette: this.palette,
+              textSizeIndex: this.store.textSizeIndex,
+            });
+            LoadFact({
+              text: `↓ ${formatByteRate(this.load(hostId)!.network!.receivePerSecond)}`, quiet: false, palette: this.palette,
+              textSizeIndex: this.store.textSizeIndex,
+            });
+            LoadFact({
+              text: `↑ ${formatByteRate(this.load(hostId)!.network!.sendPerSecond)}`, quiet: false, palette: this.palette,
+              textSizeIndex: this.store.textSizeIndex,
+            });
+          }
+          .flexShrink(0);
         }
-        Blank();
         if (primaryPowerReading(this.load(hostId)?.power) !== undefined) {
-          LoadFact({
-            text: this.w().power, quiet: true, palette: this.palette,
-            textSizeIndex: this.store.textSizeIndex,
-          });
-          LoadFact({
-            text: formatWatts(primaryPowerReading(this.load(hostId)?.power)!.watts), quiet: false, palette: this.palette,
-            textSizeIndex: this.store.textSizeIndex,
-          });
+          Row({ space: 8 }) {
+            LoadFact({
+              text: this.w().power, quiet: true, palette: this.palette,
+              textSizeIndex: this.store.textSizeIndex,
+            });
+            LoadFact({
+              text: formatWatts(primaryPowerReading(this.load(hostId)?.power)!.watts), quiet: false, palette: this.palette,
+              textSizeIndex: this.store.textSizeIndex,
+            });
+          }
+          .flexShrink(0);
         }
       }
       .width('100%')
@@ -605,12 +624,15 @@ export struct ComputerDrawer {
       }
     }
     .width('100%')
-    .padding({ left: 16, right: 16, bottom: 12 });
+    .padding({ left: 16, right: 16, bottom: 12 })
+    .onSizeChange((_old: SizeOptions, next: SizeOptions): void => {
+      if (typeof next.height === 'number') this.cardsHeight = next.height;
+    });
   }
 
   build() {
     Drawer({
-      open: this.open, half: this.rows(false), tall: this.rows(true), pulledUp: this.pulledUp,
+      open: this.open, half: this.rows(false), tall: this.tall(), pulledUp: this.pulledUp,
       anchor: this.anchor, palette: this.palette, isDark: this.isDark, reduceMotion: this.store.reduceMotion,
       closeLabel: this.w().close, onPutAway: (): void => this.onPutAway(),
       content: (): void => {
