@@ -3628,7 +3628,6 @@ struct Index {
           lang: this.strings().language,
           isDark: this.isDark(),
           ground: this.currentTab >= 2 ? this.palette().desk : this.palette().app,
-          ringKey: `${this.store.selectedHostId ?? ''}/${this.connectedCount()}`,
           onOpenYou: (): void => this.fromList((): void => this.openSettings()),
           onOpenComputers: (from: DrawerAnchor): void => {
             this.computersFrom = { x: from.x, y: from.y - this.topInset, width: from.width, height: from.height };
@@ -3644,10 +3643,6 @@ struct Index {
       .height('100%')
       .backgroundColor(this.currentTab >= 2 ? this.palette().desk : this.palette().app);
     }
-  }
-
-  private connectedCount(): number {
-    return this.store.hosts.filter((h: HostSummary): boolean => this.store.isHostConnected(h.id)).length;
   }
 
   @Builder

@@ -1300,18 +1300,6 @@ export class AppStore {
     }
   }
 
-  /** Reads what the usage ring on Home shows: the plan windows of the computers shown. */
-  readRingLimits(): void {
-    const feed = this.ensureUsageLimitsFeed();
-    const all = this.allUsageHosts();
-    const picked = this.selectedHostId;
-    feed.updateHosts(all, all.map((host: UsageHost): string => host.id)
-      .filter((id: string): boolean => picked === null || id === picked));
-    for (const host of all) {
-      if (host.online) feed.ensureHostAgents(host.id);
-    }
-  }
-
   openUsage(hostId?: string): void {
     this.usageHostId = hostId;
     if (this.usageFeed === null) {

@@ -7,8 +7,6 @@ import type { HostSummary } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import { homeScopeFace } from '../state/HomeScope';
 import type { HomeScopeFace } from '../state/HomeScope';
-import type { UsageLimitsCard, UsageLimitsPlace, UsageLimitsWindow } from '../state/UsageLimitsModel';
-import { usageLimitsTightest } from '../state/UsageLimitsModel';
 import { fillIn, homeWords } from '../theme/HomeWords';
 import type { HomeWords } from '../theme/HomeWords';
 import { BarSize, Motion, TypeSize } from '../theme/Metrics';
@@ -27,45 +25,6 @@ import { popContextOptions, PopEntry, PopMenu, popSections } from './PopMenu';
 /** What the switcher holds beside a computer's name: the insets, its system, the dot, the arrows and the gaps. */
 const SCOPE_MARKS: number = 13 + 11 + 16 + 7 + 14 + 3 * 7;
 const SCOPE_ID: string = 'tab-top-bar-scope';
-const RING: number = 15;
-const RING_STROKE: number = 3;
-
-/** How full the tightest plan window is, amber from 70 % and red from 90 %, with its number. */
-@Component
-struct UsageRing {
-  @Prop percent: number = -1;
-  @Prop palette: ThemePalette;
-  @Prop textSizeIndex: number = 2;
-
-  private color(): string {
-    return this.percent >= 90 ? this.palette.limitBad : this.percent >= 70 ? this.palette.limitWarn
-      : this.palette.limitOk;
-  }
-
-  build() {
-    Row({ space: 5 }) {
-      if (this.percent < 0) {
-        KettuIcon({ icon: 'usage', iconSize: 19, tint: this.palette.ink });
-      } else {
-        Progress({ value: Math.min(100, Math.max(2, this.percent)), total: 100, type: ProgressType.Ring })
-          .width(RING + RING_STROKE)
-          .height(RING + RING_STROKE)
-          .color(this.color())
-          .backgroundColor(this.palette.ringTrack)
-          .style({ strokeWidth: RING_STROKE });
-        Text(`${this.percent}%`)
-          .fontSize(scaledFont(TypeSize.detail, this.textSizeIndex))
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.ink)
-          .maxLines(1);
-      }
-    }
-    .height(BarSize.button)
-    .constraintSize({ minWidth: BarSize.button })
-    .justifyContent(FlexAlign.Center)
-    .padding({ left: 14, right: 6 });
-  }
-}
 
 /** A tab's name at the top of its page, with what the tab does most at the end. */
 @Component
@@ -100,8 +59,8 @@ export struct TabTitle {
 @Component
 export struct TabTopBar {
   @ObjectLink store: AppStore;
-  /** The computer switcher and the usage ring, which only Home carries. */
-  @Prop @Watch('readRing') home: boolean = false;
+  /** The computer switcher and Usage, which only Home carries. */
+  @Prop home: boolean = false;
   @Prop scrolled: boolean = false;
   @Prop accountInitial: string = '';
   @Prop accountAvatarUrl: string = '';
@@ -110,8 +69,6 @@ export struct TabTopBar {
   @Prop isDark: boolean = false;
   /** What the page is drawn on, which fades in behind the bar. */
   @Prop ground: string = '';
-  /** Changes when the ring is worth reading again: another computer picked, or one connected. */
-  @Prop @Watch('readRing') ringKey: string = '';
   onOpenYou: () => void = () => {};
   /** Where the switcher stands in the window comes along, for the card of a wide window. */
   onOpenComputers: (from: DrawerAnchor) => void = () => {};
@@ -120,19 +77,8 @@ export struct TabTopBar {
   onOpenUsage: () => void = () => {};
   onOpenSearch: () => void = () => {};
 
-  /** The width between the account and the usage ring. */
+  /** The width between the account and Usage. */
   @State private scopeRoom: number = 200;
-
-  aboutToAppear(): void {
-    this.readRing();
-  }
-
-  /** After the build that asked for it, since reading changes the store at once. */
-  readRing(): void {
-    setTimeout((): void => {
-      if (this.home) this.store.readRingLimits();
-    }, 0);
-  }
 
   private w(): HomeWords {
     return homeWords(this.lang);
@@ -141,18 +87,6 @@ export struct TabTopBar {
   /** Read each time it is drawn, so no part of the switcher holds a computer that is gone. */
   private face(): HomeScopeFace {
     return homeScopeFace(this.store.hosts, this.store.selectedHostId);
-  }
-
-  private percent(): number {
-    let limits: UsageLimitsWindow[] = [];
-    // Plan windows of the computers the list shows. A provider's own quota is not a plan of theirs.
-    const picked = this.store.selectedHostId;
-    this.store.usageLimits.cards.forEach((card: UsageLimitsCard): void => {
-      if (card.provider) return;
-      if (picked !== null && !card.places.some((p: UsageLimitsPlace): boolean => p.hostId === picked)) return;
-      limits = limits.concat(card.limits);
-    });
-    return Math.round(usageLimitsTightest(limits, Date.now())?.percent ?? -1);
   }
 
   private menu(): PopEntry[] {
@@ -238,10 +172,8 @@ export struct TabTopBar {
   @Builder
   private UsageAndSearch() {
     Row() {
-      UsageRing({ percent: this.percent(), palette: this.palette, textSizeIndex: this.store.textSizeIndex });
+      GlassGroupIcon({ icon: 'usage', label: this.w().usage, palette: this.palette });
     }
-    .accessibilityText(this.percent() < 0 ? this.w().usage : `${this.w().usage}, ${this.percent()}%`)
-    .accessibilityRole(AccessibilityRoleType.BUTTON)
     .onClick((): void => this.onOpenUsage());
     Row() {
       GlassGroupIcon({ icon: 'search', label: this.w().search, palette: this.palette });
