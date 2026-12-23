@@ -401,7 +401,8 @@ export struct TaskScreen {
         .borderRadius(19)
         .backgroundColor(this.palette.card)
         .border({ width: 0.5, color: this.palette.line })
-        .margin({ bottom: this.bottomAreaClearance() + 8 })
+        // Above the flowchart's zoom buttons.
+        .margin({ bottom: this.bottomAreaClearance() + 64 })
         .onClick((): void => { this.activeTab = 'timeline'; });
       }
 

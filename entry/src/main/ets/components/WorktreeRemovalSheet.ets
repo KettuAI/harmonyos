@@ -115,6 +115,8 @@ struct WorktreeRemovalSheet {
   @State private stopOthers: boolean = false;
   @State private copiedText: string = '';
   private copiedTimer: number = -1;
+  // What `inspected` was read from: a state variable hands back a wrapper, which is never the same object.
+  private shown: WorktreeInspection | undefined = undefined;
   private told: boolean = false;
   onClose: () => void = () => {};
 
@@ -138,7 +140,8 @@ struct WorktreeRemovalSheet {
   private sync(): void {
     const removal = this.question?.removal;
     if (removal === undefined) return;
-    if (this.inspected !== removal.inspected) {
+    if (this.shown !== removal.inspected) {
+      this.shown = removal.inspected;
       this.inspected = removal.inspected;
       this.stopOthers = false;
       this.files = [];
@@ -180,7 +183,7 @@ struct WorktreeRemovalSheet {
         files = files.concat(changes.map((file: GitChangedFile): string => file.path));
       } catch { /* The count is still shown. */ }
     }
-    if (this.inspected === inspected) this.files = files;
+    if (this.shown === inspected) this.files = files;
   }
 
   private async answer(): Promise<void> {
@@ -313,7 +316,7 @@ struct WorktreeRemovalSheet {
   /** The folder and its branch. */
   @Builder
   private Place() {
-    Row({ space: 12 }) {
+    Column({ space: 4 }) {
       if ((this.question?.path ?? '').length > 0) {
         this.PlacePart('folder', folderNameOf(this.question?.path ?? ''));
       }
@@ -321,7 +324,8 @@ struct WorktreeRemovalSheet {
         this.PlacePart('branch', this.question?.branch ?? '');
       }
     }
-    .width('100%');
+    .width('100%')
+    .alignItems(HorizontalAlign.Start);
   }
 
   @Builder
@@ -334,9 +338,9 @@ struct WorktreeRemovalSheet {
         .fontColor(this.palette.ink3)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .flexShrink(1);
+        .layoutWeight(1);
     }
-    .flexShrink(1);
+    .width('100%');
   }
 
   @Builder
