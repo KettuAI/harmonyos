@@ -54,7 +54,6 @@ export interface ProvidersThemesCopy {
   providersAnthropicEndpoint: string;
   providersChatEndpoint: string;
   providersResponsesEndpoint: string;
-  providersCodexResponsesHint: string;
   providersFollowPreset: string;
   providersFollowPresetSub: string;
   providersBalanceSection: string;
@@ -70,7 +69,16 @@ export interface ProvidersThemesCopy {
   providersContextTitle: string;
   providersUsedInSection: string;
   providersUsedInFooter: string;
-  providersUsedInNone: string;
+  providersTurnOnAll: string;
+  providersTurnOffAll: string;
+  providersTurnOnFailed: string;
+  providersTurnOffFailed: string;
+  providersNeedsAddress: string;
+  providersAgentsUnread: string;
+  providersTryAgain: string;
+  providersSelectAll: string;
+  providersSelectNone: string;
+  providersPicksFooter: string;
   providersRemoveConfirmTitle: string;
   providersRemoveConfirmBody: string;
   providersWizardTitle: string;
@@ -365,7 +373,6 @@ const EN: ProvidersThemesCopy = {
   providersAnthropicEndpoint: 'Anthropic Messages URL',
   providersChatEndpoint: 'OpenAI Chat Completions URL',
   providersResponsesEndpoint: 'OpenAI Responses URL',
-  providersCodexResponsesHint: 'Codex requires an OpenAI Responses endpoint when using custom providers.',
   providersFollowPreset: 'Follow preset updates',
   providersFollowPresetSub: 'Automatically pick up updated default models and URLs from Kettu presets.',
   providersBalanceSection: 'Account Balance',
@@ -379,15 +386,24 @@ const EN: ProvidersThemesCopy = {
   providersModelIdPlaceholder: 'Model ID (e.g. gpt-5.2)',
   providersModelNamePlaceholder: 'Display name (optional)',
   providersContextTitle: 'Context window',
-  providersUsedInSection: 'Used in agents',
-  providersUsedInFooter: 'Providers supply endpoints and models only. Choose which providers an agent uses inside that agent’s settings.',
-  providersUsedInNone: 'No agents currently select this provider.',
+  providersUsedInSection: 'Agents that use it',
+  providersUsedInFooter: 'Turned on, its models join that agent’s model menu.',
+  providersTurnOnAll: 'Turn on for all',
+  providersTurnOffAll: 'Turn off for all',
+  providersTurnOnFailed: 'Couldn’t turn it on for {agents}: {error}',
+  providersTurnOffFailed: 'Couldn’t turn it off for {agents}: {error}',
+  providersNeedsAddress: 'Needs an address for {protocol}',
+  providersAgentsUnread: 'Couldn’t read which agents use it.',
+  providersTryAgain: 'Try again',
+  providersSelectAll: 'Select all',
+  providersSelectNone: 'Select none',
+  providersPicksFooter: 'Optional. You can change it any time on the provider’s page.',
   providersRemoveConfirmTitle: 'Remove model provider?',
   providersRemoveConfirmBody: 'Removes {name} and its saved API key from this computer.',
   providersWizardTitle: 'Add Model Provider',
   providersWizardStep1: 'Choose preset',
   providersWizardStep2: 'Endpoint & API key',
-  providersWizardStep3: 'Select models',
+  providersWizardStep3: 'Agents and models',
   providersCategoryBuiltin: 'Official',
   providersCategoryAggregator: 'Gateways & Aggregators',
   providersCategoryLocal: 'Local & Self-Hosted',
@@ -670,7 +686,6 @@ const ZH: ProvidersThemesCopy = {
   providersAnthropicEndpoint: 'Anthropic Messages 地址',
   providersChatEndpoint: 'OpenAI Chat Completions 地址',
   providersResponsesEndpoint: 'OpenAI Responses 地址',
-  providersCodexResponsesHint: 'Codex 使用自定义模型供应商时需要配置 OpenAI Responses 接口地址。',
   providersFollowPreset: '跟随预设更新',
   providersFollowPresetSub: '自动同步 Kettu 官方预设中的默认模型列表与端点更新。',
   providersBalanceSection: '账户余额',
@@ -684,15 +699,24 @@ const ZH: ProvidersThemesCopy = {
   providersModelIdPlaceholder: '模型 ID（如 gpt-5.2）',
   providersModelNamePlaceholder: '显示名称（可选）',
   providersContextTitle: '上下文窗口',
-  providersUsedInSection: '正在使用此供应商的智能体',
-  providersUsedInFooter: '模型供应商只负责提供端点、密钥与模型目录；请在各智能体详情页选择要使用的供应商。',
-  providersUsedInNone: '当前没有智能体选择此供应商。',
+  providersUsedInSection: '使用它的智能体',
+  providersUsedInFooter: '打开后，它的模型会加入该智能体的模型菜单。',
+  providersTurnOnAll: '全部打开',
+  providersTurnOffAll: '全部关闭',
+  providersTurnOnFailed: '没能在 {agents} 里打开：{error}',
+  providersTurnOffFailed: '没能在 {agents} 里关闭：{error}',
+  providersNeedsAddress: '需要 {protocol} 格式的地址',
+  providersAgentsUnread: '没能读到哪些智能体在用它。',
+  providersTryAgain: '重试',
+  providersSelectAll: '全选',
+  providersSelectNone: '全不选',
+  providersPicksFooter: '可以不选，之后随时能在它的页面上改。',
   providersRemoveConfirmTitle: '移除模型供应商？',
   providersRemoveConfirmBody: '将从此电脑移除「{name}」及其保存的 API 密钥。',
   providersWizardTitle: '添加模型供应商',
   providersWizardStep1: '选择预设',
   providersWizardStep2: '端点与密钥',
-  providersWizardStep3: '选择模型',
+  providersWizardStep3: '智能体与模型',
   providersCategoryBuiltin: '官方直连',
   providersCategoryAggregator: '网关与聚合',
   providersCategoryLocal: '本地与自建',

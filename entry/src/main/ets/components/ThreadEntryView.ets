@@ -41,6 +41,7 @@ import type {
   WorkflowSuggestionReply,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import type { ThreadRefDirectory } from '../state/ThreadRefDirectory';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
@@ -129,6 +130,7 @@ export struct ThreadEntryView {
   onForkFromEntry: (entryId: string) => void = () => {};
   onEnsureBlob: (hash: string) => void = () => {};
   onOpenLocalLink?: (rawTarget: string) => void;
+  threadRefs?: ThreadRefDirectory;
   onOpenMedia?: (item: MediaItem) => void;
   onOpenSession?: (fullSessionId: string) => void;
   onOpenPullRequestUrl?: (url: string) => void;
@@ -333,6 +335,7 @@ export struct ThreadEntryView {
           isDark: this.isDark,
           onOpenSession: this.onOpenSession,
           onOpenLocalLink: this.onOpenLocalLink,
+          threadRefs: this.threadRefs,
         });
       } else if (this.row.entries[0].kind === 'user') {
         Column({ space: 4 }) { this.UserBubble(); }
@@ -346,6 +349,7 @@ export struct ThreadEntryView {
           isDark: this.isDark,
           streaming: this.row.entries[0].streaming === true,
           onOpenLocalLink: this.onOpenLocalLink,
+          threadRefs: this.threadRefs,
         });
         if (this.row.id === this.row.entries[0].id) this.Images();
       } else if (this.row.entries[0].kind === 'git' && this.row.entries[0].gitEntry !== undefined) {

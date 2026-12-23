@@ -27,6 +27,8 @@ export struct BotPanelPage {
   @Prop hostId: string;
   @Prop botId: string;
   @Prop @Watch('onTabPropChanged') tab: BotPanelTab = 'tasks';
+  /** The job to open the tasks on; empty for none. */
+  @Prop requestId: string = '';
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
   @Prop isDark: boolean = false;
@@ -45,6 +47,7 @@ export struct BotPanelPage {
   @State memoryAddTrigger: number = 0;
   @State botMemoryWritable: boolean = true;
   @State spaceUploadTrigger: number = 0;
+  private requestShown: boolean = false;
   private screenId: string = '';
 
   aboutToAppear(): void {
@@ -291,6 +294,8 @@ export struct BotPanelPage {
             palette: this.palette,
             lang: this.lang(),
             isDark: this.isDark,
+            openRequestId: this.requestShown ? '' : this.requestId,
+            onRequestShown: (): void => { this.requestShown = true; },
             onOpenSession: (fid: string): void => this.onOpenSession(fid),
             onOpenChat: (hId: string, bId: string, cId: string): void => this.onOpenChat(hId, bId, cId),
             onOpenWorkRecord: (hId: string, bId: string): void => this.onOpenWorkRecord(hId, bId),

@@ -710,6 +710,19 @@ export function latestStepNeed(
   return undefined;
 }
 
+/** Identifies what a need asks by its kind, step and round, so it can be found again when the list changes. */
+export function taskNeedKey(need: TaskNeedSummary): string {
+  return `${need.kind}/${need.stepId ?? ''}/${need.roundId ?? ''}`;
+}
+
+/** Position of the need shown before, or the first one once that no longer waits. */
+export function shownTaskNeedIndex(needs: TaskNeedSummary[], shownKey: string): number {
+  for (let i = 0; i < needs.length; i++) {
+    if (taskNeedKey(needs[i]) === shownKey) return i;
+  }
+  return 0;
+}
+
 export function workflowToolsUsed(workflow: WorkflowDefinition): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
