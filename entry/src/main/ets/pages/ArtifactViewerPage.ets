@@ -68,6 +68,7 @@ import { askLinkConfirmation } from '../components/LinkConfirmationSheet';
 import { TurnDots } from '../components/TurnDots';
 import { DrawerSize } from '../theme/Metrics';
 import { Scrim } from '../components/Scrim';
+import { BackArrow } from '../components/BackStep';
 import { PlainMenu, popMenuOptions } from '../components/PopMenu';
 
 const NO_PEERS_SCRIPT: string =
@@ -724,7 +725,7 @@ export struct ArtifactViewerPage {
       Column({ space: 0 }) {
         // Top navigation bar with Liquid Glass chrome buttons
         Row({ space: 10 }) {
-          Row() { KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink }); }
+          Row() { BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onClose() }); }
             .width(36).height(36).borderRadius(18)
             .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
               policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,

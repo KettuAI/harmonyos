@@ -24,6 +24,7 @@ import {
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
 import { Scrim } from '../components/Scrim';
+import { BackArrow } from '../components/BackStep';
 
 const GROUP_ORDER: WorkflowGroupKind[] = ['official', 'community', 'added', 'yours'];
 
@@ -137,7 +138,7 @@ export struct WorkflowLibraryPage {
         // Header bar
         Row({ space: 10 }) {
           Stack({ alignContent: Alignment.Center }) {
-            KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+            BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
           }
           .width(36)
           .height(36)

@@ -66,6 +66,7 @@ import {
   DEMO_PROJECT_HARMONY,
   DEMO_SWARM_DONE_SESSION_ID,
 } from '../state/DemoHostResponder';
+import { backSteps } from '../state/BackSteps';
 import { AppStore, resolveLanguage } from '../state/AppStore';
 import type { AppTurnCompletedEvent, HostEventUnsubscribe } from '../state/AppStore';
 import {
@@ -205,6 +206,7 @@ import { WorkflowDetailPage } from './WorkflowDetailPage';
 import { WorkflowLibraryPage } from './WorkflowLibraryPage';
 import { WorktreeSettingsPage } from './WorktreeSettingsPage';
 import { Scrim } from '../components/Scrim';
+import { BackArrow } from '../components/BackStep';
 
 type NavRouteKind =
   | 'project'
@@ -379,9 +381,9 @@ struct Index {
   @State private tabTops: number[] = [0, 0, 0, 0];
   private tabChangedAt: number = 0;
   @State settingsSubPage: YouSubPage = 'none';
+  @State settingsTrail: YouSubPage[] = [];
   @State hostsRemoteAccessHostId: string = '';
   @State dockExpanded: boolean = true;
-  private routeSeq: number = 1;
   private sessionActionSeq: number = 1;
   private themeEventUnsub: HostEventUnsubscribe | null = null;
 
@@ -606,6 +608,7 @@ struct Index {
 
   private switchToTab(index: number): void {
     this.currentTab = index;
+    backSteps.tab = index;
     this.tabScrolled = false;
     if (index === 1) {
       this.store.showArtifactLibrary(true);
@@ -621,7 +624,7 @@ struct Index {
   }
 
   private nextRouteId(): number {
-    return this.routeSeq++;
+    return backSteps.tick();
   }
 
   private pushRoute(route: NavRoute): void {
@@ -637,6 +640,7 @@ struct Index {
     this.store.closeSession();
     this.botRoot = NO_BOT_ROOT;
     this.settingsSubPage = 'none';
+    this.settingsTrail = [];
     this.hostsRemoteAccessHostId = '';
     this.phoneWorkbenchOpen = false;
     this.phoneWorkbenchTarget = null;
@@ -663,6 +667,7 @@ struct Index {
       this.store.closeSession();
     } else if (popped.kind === 'settings') {
       this.settingsSubPage = 'none';
+      this.settingsTrail = [];
     } else if (popped.kind === 'hosts') {
       this.hostsRemoteAccessHostId = '';
     }
@@ -695,65 +700,10 @@ struct Index {
 
   onBackPress(): boolean {
     if (this.security.locked) return false;
-    if (this.showingShortcuts) {
-      this.showingShortcuts = false;
-      return true;
-    }
-    if (this.homeSheets.putAway()) {
-      return true;
-    }
-    if (this.computersOpen) {
-      this.computersOpen = false;
-      return true;
-    }
-    if (this.phoneWorkbenchOpen) {
-      this.phoneWorkbenchOpen = false;
-      return true;
-    }
-    if (this.store.requestSheetOpen) {
-      this.store.closeRequestSheet();
-      return true;
-    }
-    if (this.store.newlyPairedHostId.length > 0) {
-      this.store.dismissNewlyPairedSetup();
-      return true;
-    }
-    if (this.store.frontPairingRequest !== null && !this.store.pairingRequestDismissed) {
-      this.store.dismissPairingRequestSheet();
-      return true;
-    }
-    if (this.store.pairing.active) {
-      this.store.closePairingSheet();
-      return true;
-    }
-    if (this.store.showsOnboarding && this.store.onboardingStep === 'pair') {
-      this.store.onboardingStep = 'welcome';
-      return true;
-    }
-    if (this.sidebarOpenCompact) {
-      this.sidebarOpenCompact = false;
-      return true;
-    }
-    if (this.isSplitLayout() && !this.layoutMetrics().canDockSidebar && this.workbenchOpen) {
-      this.workbenchOpen = false;
-      return true;
-    }
-    const top = this.topRoute();
-    if (top?.kind === 'hosts' && this.hostsRemoteAccessHostId.length > 0) {
-      this.hostsRemoteAccessHostId = '';
-      return true;
-    }
-    if (top?.kind === 'settings' && this.settingsSubPage !== 'none') {
-      if (this.settingsSubPage === 'themeLibrary' || this.settingsSubPage === 'appIcon') {
-        this.settingsSubPage = 'appearance';
-      } else {
-        this.settingsSubPage = 'none';
-      }
-      return true;
-    }
-    if (this.popRoute()) {
-      return true;
-    }
+    // Nothing under the welcome is on screen, so its first page leaves the app.
+    if (this.store.showsOnboarding) return backSteps.back();
+    if (backSteps.back(this.topRoute()?.id)) return true;
+    if (this.popRoute()) return true;
     if (this.isSplitLayout() && (hasBotRoot(this.botRoot) || this.store.activeSessionId !== null)) {
       this.botRoot = NO_BOT_ROOT;
       this.workbenchOpen = false;
@@ -790,6 +740,7 @@ struct Index {
   }
 
   private openSettings(subPage: YouSubPage = 'none'): void {
+    this.settingsTrail = [];
     this.settingsSubPage = subPage;
     this.pushRoute({ id: this.nextRouteId(), kind: 'settings' });
   }
@@ -2443,7 +2394,7 @@ struct Index {
       Column() {
         Row({ space: 10 }) {
           Stack({ alignContent: Alignment.Center }) {
-            KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette().ink });
+            BackArrow({ iconSize: 18, tint: this.palette().ink, onBack: (): void => { this.popRoute(); } });
           }
           .width(36)
           .height(36)
@@ -2586,6 +2537,7 @@ struct Index {
         palette: this.palette(),
         strings: this.strings(),
         subPage: $settingsSubPage,
+        trail: $settingsTrail,
         splitRole: this.showsDockedSidebarNow() ? 'detail' : 'full',
         onBack: (): void => { this.popRoute(); },
         onOpenHosts: (): void => this.openHosts(),
@@ -3104,6 +3056,7 @@ struct Index {
         palette: this.palette(),
         strings: this.strings(),
         subPage: $settingsSubPage,
+        trail: $settingsTrail,
         splitRole: 'sidebar',
         onBack: (): void => { this.popRoute(); },
         onOpenHosts: (): void => { this.openHosts(); },
@@ -3587,6 +3540,7 @@ struct Index {
           .animationDuration(0)
           .onChange((index: number) => {
             this.currentTab = index;
+            backSteps.tab = index;
             this.tabChangedAt = Date.now();
             this.tabScrolled = false;
           })

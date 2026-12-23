@@ -29,18 +29,6 @@ export class HomeSheets {
   folderHostId: string = '';
   cleaningBots: boolean = false;
   selecting: boolean = false;
-
-  /** Puts the front one away; false when none is open. */
-  putAway(): boolean {
-    if (this.renaming !== null) this.renaming = null;
-    else if (this.archiving !== null) this.archiving = null;
-    else if (this.editing !== null) this.editing = null;
-    else if (this.folderHostId.length > 0) this.folderHostId = '';
-    else if (this.cleaningBots) this.cleaningBots = false;
-    else if (this.selecting) this.selecting = false;
-    else return false;
-    return true;
-  }
 }
 
 @Component

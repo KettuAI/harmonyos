@@ -36,6 +36,7 @@ import { TurnDots } from '../components/TurnDots';
 import { marketplaceStrings } from '../theme/MarketplaceStrings';
 import { SettingSwitch } from '../components/SettingSwitch';
 import { Scrim } from '../components/Scrim';
+import { BackArrow } from '../components/BackStep';
 import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 type YamlViewMode = 'changes' | 'full';
@@ -238,7 +239,7 @@ export struct WorkflowDetailPage {
         // Header bar
         Row({ space: 10 }) {
           Stack({ alignContent: Alignment.Center }) {
-            KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+            BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
           }
           .width(36)
           .height(36)

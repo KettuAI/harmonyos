@@ -20,6 +20,7 @@ import {
 } from '@kettu/kit';
 import { isNotificationKindEnabled } from '@kettu/kit';
 import type { HarmonyUpdateSnapshot, NotificationKindKey } from '@kettu/kit';
+import { settingsBack, settingsForward } from '../state/SettingsTrail';
 import type { AppStore, LanguagePreference, ThemePreference } from '../state/AppStore';
 import { APP_UPDATE_STATE_KEY, appUpdateStore } from '../state/AppUpdateStore';
 import { localNotificationKinds } from '../state/LocalNotices';
@@ -400,6 +401,8 @@ export struct SettingsPage {
   onOpenWorkflows?: () => void;
   onOpenMarketplace?: (space: MarketplaceSpace, category: MarketplaceCategory) => void;
   @Link @Watch('onSubPageChanged') subPage: YouSubPage;
+  /** The pages under it, in the order they were opened. */
+  @Link trail: YouSubPage[];
   @Prop splitRole: 'full' | 'sidebar' | 'detail' = 'full';
   private rootScroller: Scroller = new Scroller();
   private rootOffset: number = 0;
@@ -443,6 +446,7 @@ export struct SettingsPage {
   }
 
   onSubPageChanged(): void {
+    this.notifHostId = '';
     if (this.effectiveSubPage() === 'about') {
       void appUpdateStore.checkForUpdates(false, true);
     }
@@ -691,36 +695,34 @@ export struct SettingsPage {
     }
   }
 
-  // Back from a sub page first, then out of the screen. Index does the same for the system back.
-  private handleBack(): void {
-    if (this.splitRole === 'sidebar') {
-      this.onBack();
-      return;
-    }
-    if (this.notifHostId.length > 0) {
-      this.notifHostId = '';
-      return;
-    }
-    if (this.subPage === 'themeLibrary' || this.subPage === 'appIcon') {
-      this.subPage = 'appearance';
-      return;
-    }
-    if (this.splitRole === 'detail') {
-      this.onBack();
-      return;
-    }
-    if (this.subPage !== 'none') {
-      this.subPage = 'none';
-    } else {
-      this.onBack();
-    }
+  /** Opens another page of You over the one that shows; beside the list, the list's own rows start over. */
+  private openSub(next: YouSubPage): void {
+    this.trail = settingsForward(this.splitRole === 'sidebar' ? [] : this.trail, this.splitRole === 'sidebar' ? 'none' : this.subPage);
+    this.subPage = next;
+  }
+
+  /** To the page this one was opened from; false when that is outside You. */
+  private stepBack(): boolean {
+    const place = settingsBack(this.trail, this.splitRole === 'detail');
+    if (place === undefined) return false;
+    this.trail = place.trail;
+    this.subPage = place.page;
+    return true;
+  }
+
+  private goBack(): void {
+    if (this.splitRole === 'sidebar' || !this.stepBack()) this.onBack();
+  }
+
+  /** The arrow of a page that fills the detail side: beside the list it only closes that page. */
+  private closeSub(): void {
+    if (this.stepBack()) return;
+    if (this.splitRole === 'detail') this.subPage = 'none';
+    else this.onBack();
   }
 
   private showDetailBackButton(): boolean {
-    if (this.splitRole !== 'detail') {
-      return true;
-    }
-    return this.notifHostId.length > 0 || this.subPage === 'themeLibrary' || this.subPage === 'appIcon';
+    return this.splitRole !== 'detail' || settingsBack(this.trail, true) !== undefined;
   }
 
   build() {
@@ -733,7 +735,7 @@ export struct SettingsPage {
         textScaleIndex: this.store.textSizeIndex,
         onBack: (): void => {
           this.installedThemes = themeStore.installed.slice();
-          this.subPage = 'appearance';
+          this.closeSub();
         },
         onThemeChanged: (): void => {
           this.installedThemes = themeStore.installed.slice();
@@ -746,7 +748,7 @@ export struct SettingsPage {
         palette: this.livePalette(),
         isDark: this.isDark,
         strings: this.strings,
-        onBack: (): void => { this.subPage = 'none'; },
+        onBack: (): void => this.closeSub(),
       });
     } else if (this.splitRole !== 'sidebar' && this.effectiveSubPage() === 'notifications' && this.notifHostId.length > 0) {
       HostNotificationsSettingsPage({
@@ -769,7 +771,7 @@ export struct SettingsPage {
           isDark: this.isDark,
           textStep: this.store.textSizeIndex,
           showBackButton: this.showDetailBackButton(),
-          onBack: () => this.handleBack(),
+          onBack: () => this.goBack(),
         });
         if (this.effectiveSubPage() === 'account') {
           AccountPage({
@@ -779,7 +781,7 @@ export struct SettingsPage {
             strings: this.strings,
             onDismiss: (): void => {
               if (this.subPage === 'account') {
-                this.subPage = 'none';
+                this.closeSub();
               }
             },
           });
@@ -940,7 +942,7 @@ export struct SettingsPage {
           palette: this.livePalette(),
           textSizeIndex: this.store.textSizeIndex,
           onTap: (): void => {
-            this.subPage = 'connection';
+            this.openSub('connection');
           },
         });
       }
@@ -958,7 +960,7 @@ export struct SettingsPage {
           palette: this.livePalette(),
           textSizeIndex: this.store.textSizeIndex,
           onTap: (): void => {
-            this.subPage = 'help';
+            this.openSub('help');
           },
         });
         this.RowDivider();
@@ -968,7 +970,7 @@ export struct SettingsPage {
           palette: this.livePalette(),
           textSizeIndex: this.store.textSizeIndex,
           onTap: (): void => {
-            this.subPage = 'report';
+            this.openSub('report');
           },
         });
         this.RowDivider();
@@ -979,7 +981,7 @@ export struct SettingsPage {
           palette: this.livePalette(),
           textSizeIndex: this.store.textSizeIndex,
           onTap: (): void => {
-            this.subPage = 'whatsNew';
+            this.openSub('whatsNew');
           },
         });
         this.RowDivider();
@@ -990,7 +992,7 @@ export struct SettingsPage {
           palette: this.livePalette(),
           textSizeIndex: this.store.textSizeIndex,
           onTap: (): void => {
-            this.subPage = 'about';
+            this.openSub('about');
           },
         });
       }
@@ -1120,7 +1122,7 @@ export struct SettingsPage {
       palette: this.livePalette(),
       textSizeIndex: this.store.textSizeIndex,
       onTap: (): void => {
-        this.subPage = 'notifications';
+        this.openSub('notifications');
       },
     });
     this.RowDivider();
@@ -1131,7 +1133,7 @@ export struct SettingsPage {
       palette: this.livePalette(),
       textSizeIndex: this.store.textSizeIndex,
       onTap: (): void => {
-        this.subPage = 'appearance';
+        this.openSub('appearance');
       },
     });
     this.RowDivider();
@@ -1142,7 +1144,7 @@ export struct SettingsPage {
       palette: this.livePalette(),
       textSizeIndex: this.store.textSizeIndex,
       onTap: (): void => {
-        this.subPage = 'input';
+        this.openSub('input');
       },
     });
     this.RowDivider();
@@ -1155,7 +1157,7 @@ export struct SettingsPage {
       palette: this.livePalette(),
       textSizeIndex: this.store.textSizeIndex,
       onTap: (): void => {
-        this.subPage = 'language';
+        this.openSub('language');
       },
     });
     this.RowDivider();
@@ -1166,7 +1168,7 @@ export struct SettingsPage {
       palette: this.livePalette(),
       textSizeIndex: this.store.textSizeIndex,
       onTap: (): void => {
-        this.subPage = 'security';
+        this.openSub('security');
       },
     });
     this.RowDivider();
@@ -1178,7 +1180,7 @@ export struct SettingsPage {
       textSizeIndex: this.store.textSizeIndex,
       onTap: (): void => {
         this.measureStorage();
-        this.subPage = 'storage';
+        this.openSub('storage');
       },
     });
   }
@@ -1471,7 +1473,7 @@ export struct SettingsPage {
           palette: this.livePalette(),
           textSizeIndex: this.store.textSizeIndex,
           onTap: (): void => {
-            this.subPage = 'whatsNew';
+            this.openSub('whatsNew');
           },
         });
       }
@@ -1488,7 +1490,7 @@ export struct SettingsPage {
           palette: this.livePalette(),
           textSizeIndex: this.store.textSizeIndex,
           onTap: (): void => {
-            this.subPage = 'report';
+            this.openSub('report');
           },
         });
         this.RowDivider();
@@ -2144,7 +2146,7 @@ export struct SettingsPage {
         },
       })
       .onClick(() => {
-        this.subPage = 'account';
+        this.openSub('account');
       });
     } else {
       Column({ space: 12 }) {
@@ -2300,7 +2302,7 @@ export struct SettingsPage {
       this.onOpenMarketplace('installed', 'theme');
       return;
     }
-    this.subPage = 'themeLibrary';
+    this.openSub('themeLibrary');
   }
 
   private async reinstallBrokenActiveTheme(): Promise<void> {
@@ -2987,7 +2989,7 @@ export struct SettingsPage {
       },
     })
     .onClick(() => {
-      this.subPage = 'appIcon';
+      this.openSub('appIcon');
     });
   }
 
@@ -3019,7 +3021,7 @@ export struct SettingsPage {
       },
     })
     .onClick(() => {
-      this.subPage = 'language';
+      this.openSub('language');
     });
   }
 

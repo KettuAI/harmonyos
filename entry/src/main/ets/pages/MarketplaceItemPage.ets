@@ -55,6 +55,7 @@ import type { AppLanguage } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { DrawerSize } from '../theme/Metrics';
+import { BackArrow } from '../components/BackStep';
 import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 interface ItemFactCell {
@@ -703,7 +704,7 @@ export struct MarketplaceItemPage {
       // Top navigation bar (56vp, circular Back and Overflow buttons)
       Row({ space: 10 }) {
         Button({ type: ButtonType.Circle }) {
-          KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+          BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
         }
         .width(40)
         .height(40)

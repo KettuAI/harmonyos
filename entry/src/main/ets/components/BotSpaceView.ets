@@ -25,6 +25,7 @@ import { KettuIcon } from './KettuIcon';
 import { MarkdownText } from './MarkdownText';
 import { TurnDots } from './TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { BackStep } from './BackStep';
 
 type SpaceFilterKind = 'all' | 'notes' | 'inbox' | 'temp';
 
@@ -288,6 +289,7 @@ export struct BotSpaceView {
         Row({ space: 8 }) {
           Stack({ alignContent: Alignment.Center }) {
             KettuIcon({ icon: 'close', iconSize: 15, tint: this.palette.ink });
+            BackStep({ over: false, onBack: (): void => { this.previewEntry = null; } });
           }
           .width(34)
           .height(34)

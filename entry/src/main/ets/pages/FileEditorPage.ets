@@ -42,6 +42,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { MarkdownText } from '../components/MarkdownText';
 import { TurnDots } from '../components/TurnDots';
 import { DrawerSize } from '../theme/Metrics';
+import { BackArrow } from '../components/BackStep';
 
 const MAX_UNDO_STACK: number = 60;
 const EDITOR_LINE_HEIGHT: number = 20;
@@ -1010,7 +1011,7 @@ export struct FilePreviewPage {
     } else if (this.showingDiff && this.diffResult !== null) {
       Column({ space: 0 }) {
         Row({ space: 10 }) {
-          Row() { KettuIcon({ icon: 'back', iconSize: 16, tint: this.palette.ink }); }
+          Row() { BackArrow({ iconSize: 16, tint: this.palette.ink, onBack: (): void => { this.showingDiff = false; } }); }
             .width(32).height(32).borderRadius(16).backgroundColor(this.palette.subtle)
             .justifyContent(FlexAlign.Center)
             .onClick((): void => { this.showingDiff = false; });
@@ -1049,7 +1050,7 @@ export struct FilePreviewPage {
         Column({ space: 0 }) {
           // Top bar
           Row({ space: 10 }) {
-            Row() { KettuIcon({ icon: 'back', iconSize: 16, tint: this.palette.ink }); }
+            Row() { BackArrow({ iconSize: 16, tint: this.palette.ink, onBack: (): void => this.onClose() }); }
               .width(32).height(32).borderRadius(16).backgroundColor(this.palette.subtle)
               .justifyContent(FlexAlign.Center)
               .onClick((): void => this.onClose());

@@ -39,6 +39,7 @@ import { ScheduleEditor } from '../components/ScheduleEditor';
 import { TurnDots } from '../components/TurnDots';
 import { SettingSwitch } from '../components/SettingSwitch';
 import { Scrim } from '../components/Scrim';
+import { BackArrow } from '../components/BackStep';
 import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 /** Liquid-glass banner shown at the top of SessionDetailPage when viewing a routine run. */
@@ -396,13 +397,18 @@ export struct RoutinePage {
     return JSON.stringify(this.draftSchedule) !== JSON.stringify(rt.trigger.schedule);
   }
 
+  private goBack(): void {
+    void this.flushPromptIfNeeded();
+    this.onBack();
+  }
+
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       Column() {
         // Navigation header with Liquid Glass buttons
         Row({ space: 10 }) {
           Stack({ alignContent: Alignment.Center }) {
-            KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+            BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.goBack() });
           }
           .width(36)
           .height(36)
@@ -414,10 +420,7 @@ export struct RoutinePage {
           })
           .border({ width: 0.5, color: this.isDark ? '#28FFFFFF' : this.palette.line })
           .clip(true)
-          .onClick((): void => {
-            void this.flushPromptIfNeeded();
-            this.onBack();
-          });
+          .onClick((): void => this.goBack());
 
           Text(this.routine()?.name ?? routineCopy(this.lang).routinesTitle)
             .fontSize(17)

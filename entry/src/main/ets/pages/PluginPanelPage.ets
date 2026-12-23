@@ -52,6 +52,7 @@ import { PluginPanelMark } from '../components/PluginPanelMark';
 import { TurnDots } from '../components/TurnDots';
 import { SettingSwitch } from '../components/SettingSwitch';
 import { DrawerSize } from '../theme/Metrics';
+import { BackArrow } from '../components/BackStep';
 import { PlainMenu, popMenuOptions } from '../components/PopMenu';
 
 interface PluginViewNavEntry {
@@ -762,7 +763,7 @@ export struct PluginPanelPage {
       if (!this.embedded || this.navStack.length > 1) {
         Row({ space: 10 }) {
           if (this.navStack.length > 1 || this.onClose !== undefined) {
-            Row() { KettuIcon({ icon: 'back', iconSize: 17, tint: this.palette.ink }); }
+            Row() { BackArrow({ iconSize: 17, tint: this.palette.ink, onBack: (): void => this.popSubView() }); }
               .width(34).height(34).borderRadius(17).backgroundColor(this.palette.subtle)
               .justifyContent(FlexAlign.Center)
               .onClick((): void => this.popSubView());

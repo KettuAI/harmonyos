@@ -44,6 +44,7 @@ import { OnboardingSnowStage } from '../components/OnboardingSnowStage';
 import { OwnRelayDiscoveryCard } from '../components/OwnRelayDiscoveryCard';
 import { TurnDots } from '../components/TurnDots';
 import { SettingSwitch } from '../components/SettingSwitch';
+import { BackArrow } from '../components/BackStep';
 import { PopEntry, PopMenu, popMenuOptions } from '../components/PopMenu';
 
 interface AgentTileSpec {
@@ -107,24 +108,14 @@ export struct WelcomeView {
     if (this.initialStep === 'notifications') {
       this.chosenWay = 'account';
       this.stepStack = ['welcome', 'choose', 'computers', 'notifications'];
-      this.store.onboardingStep = 'pair';
     } else if (this.initialStep === 'choose') {
       this.stepStack = ['welcome', 'choose'];
-      this.store.onboardingStep = 'pair';
     } else if (this.initialStep === 'welcome') {
       this.stepStack = ['welcome'];
-      this.store.onboardingStep = 'welcome';
     }
   }
 
   private currentStep(): WelcomeStageStep {
-    if (this.store.onboardingStep === 'welcome' && this.stepStack.length === 1) {
-      return 'welcome';
-    }
-    if (this.store.onboardingStep === 'welcome' && this.stepStack.length > 1 && this.stepStack[this.stepStack.length - 1] !== 'welcome') {
-      // Respect external back press from Index.ets resetting onboardingStep to 'welcome'.
-      return this.stepStack[this.stepStack.length - 1];
-    }
     return this.stepStack[this.stepStack.length - 1] ?? 'welcome';
   }
 
@@ -147,7 +138,6 @@ export struct WelcomeView {
   private pushStep(next: WelcomeStageStep): void {
     if (this.currentStep() === next) return;
     this.stepStack = this.stepStack.concat([next]);
-    this.store.onboardingStep = next === 'welcome' ? 'welcome' : 'pair';
     this.scanBannerError = '';
   }
 
@@ -159,18 +149,15 @@ export struct WelcomeView {
     const copy = this.stepStack.slice(0, this.stepStack.length - 1);
     copy.push(next);
     this.stepStack = copy;
-    this.store.onboardingStep = next === 'welcome' ? 'welcome' : 'pair';
     this.scanBannerError = '';
   }
 
   private goBack(): void {
     if (this.stepStack.length <= 1) {
-      this.store.onboardingStep = 'welcome';
       return;
     }
     const next = this.stepStack.slice(0, this.stepStack.length - 1);
     this.stepStack = next;
-    this.store.onboardingStep = next[next.length - 1] === 'welcome' ? 'welcome' : 'pair';
     this.scanBannerError = '';
   }
 
@@ -187,7 +174,6 @@ export struct WelcomeView {
           filtered.push('computers');
         }
         this.stepStack = filtered;
-        this.store.onboardingStep = 'pair';
       }
     } else if (this.account.error === 'device_limit' && step === 'signIn') {
       this.pushStep('deviceLimit');
@@ -436,7 +422,7 @@ export struct WelcomeView {
   @Builder
   private BackButton() {
     Stack({ alignContent: Alignment.Center }) {
-      KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+      BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => { this.goBack(); } });
     }
     .width(38)
     .height(38)

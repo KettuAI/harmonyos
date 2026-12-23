@@ -28,6 +28,7 @@ import { MONO_FONT_FAMILY } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { askLinkConfirmation } from './LinkConfirmationSheet';
 import { TurnDots } from './TurnDots';
+import { BackStep } from './BackStep';
 
 const APPLE_DEVELOPER_MODE_URL: string =
   'https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device';
@@ -235,7 +236,7 @@ export struct SurfaceTapGuardBubble {
           .fontColor(this.palette.ink)
           .layoutWeight(1)
           .maxLines(2);
-        Row() { KettuIcon({ icon: 'close', iconSize: 13, tint: this.palette.ink3 }); }
+        Row() { KettuIcon({ icon: 'close', iconSize: 13, tint: this.palette.ink3 }); BackStep({ over: false, onBack: (): void => this.onDismiss() }); }
           .width(24).height(24).borderRadius(12)
           .justifyContent(FlexAlign.Center)
           .onClick((): void => this.onDismiss());

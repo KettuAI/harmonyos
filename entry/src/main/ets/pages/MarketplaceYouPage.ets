@@ -33,6 +33,7 @@ import type { KettuStrings } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { DrawerSize } from '../theme/Metrics';
+import { BackArrow } from '../components/BackStep';
 
 @Component
 export struct MarketplaceYouPage {
@@ -293,7 +294,7 @@ export struct MarketplaceYouPage {
         // Top bar
         Row({ space: 10 }) {
           Button({ type: ButtonType.Circle }) {
-            KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+            BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
           }
           .width(40)
           .height(40)

@@ -59,6 +59,7 @@ import {
 import { TurnDots } from './TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { Scrim } from './Scrim';
+import { BackStep } from './BackStep';
 import { MenuInk, popContextOptions } from './PopMenu';
 
 const BOT_SEARCH_DEBOUNCE_MS: number = 250;
@@ -531,6 +532,7 @@ export struct BotMemoryView {
         Row({ space: 8 }) {
           Stack({ alignContent: Alignment.Center }) {
             KettuIcon({ icon: 'close', iconSize: 15, tint: this.palette.ink });
+            BackStep({ over: false, onBack: (): void => { this.readingEntry = null; } });
           }
           .width(34)
           .height(34)

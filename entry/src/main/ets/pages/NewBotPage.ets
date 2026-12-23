@@ -50,6 +50,7 @@ import { BotGrantLevelPill, BotSshLevelPill } from '../components/BotV2Parts';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { BackArrow } from '../components/BackStep';
 import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 @Component
@@ -338,7 +339,7 @@ export struct NewBotPage {
         Row({ space: 10 }) {
           if (this.step === 'form' && this.prefill === null) {
             Row({ space: 4 }) {
-              KettuIcon({ icon: 'back', iconSize: 16, tint: this.palette.ink });
+              BackArrow({ iconSize: 16, tint: this.palette.ink, onBack: (): void => { this.step = 'pick'; } });
               Text(botV2Strings(this.lang()).templatesBackLabel)
                 .fontSize(scaledFont(13.5, this.store.textSizeIndex))
                 .fontWeight(FontWeight.Medium)
@@ -352,7 +353,7 @@ export struct NewBotPage {
             .onClick((): void => { this.step = 'pick'; });
           } else {
             Button() {
-              KettuIcon({ icon: 'back', iconSize: 19, tint: this.palette.ink });
+              BackArrow({ iconSize: 19, tint: this.palette.ink, onBack: (): void => this.onBack() });
             }
             .type(ButtonType.Circle)
             .width(38)

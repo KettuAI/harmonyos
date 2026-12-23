@@ -38,6 +38,7 @@ import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { SettingSwitch } from '../components/SettingSwitch';
 import { Scrim } from '../components/Scrim';
+import { BackArrow } from '../components/BackStep';
 import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 // MARK: One-Time Signing Secret Sheet
@@ -615,7 +616,7 @@ export struct BotWebhookDetailPage {
         // Top bar
         Row({ space: 10 }) {
           Button() {
-            KettuIcon({ icon: 'back', iconSize: 19, tint: this.palette.ink });
+            BackArrow({ iconSize: 19, tint: this.palette.ink, onBack: (): void => this.onBack() });
           }
           .type(ButtonType.Circle)
           .width(38)

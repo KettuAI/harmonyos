@@ -15,6 +15,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
 import { DrawerSize } from '../theme/Metrics';
 import { Scrim } from '../components/Scrim';
+import { BackArrow } from '../components/BackStep';
 import { MenuInk, popContextOptions } from '../components/PopMenu';
 
 @Component
@@ -162,7 +163,7 @@ export struct RecentlyDeletedArtifactsPage {
     Stack({ alignContent: Alignment.TopStart }) {
       Column({ space: 0 }) {
         Row({ space: 10 }) {
-          Row() { KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink }); }
+          Row() { BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() }); }
             .width(36).height(36).borderRadius(18)
             .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
               policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,

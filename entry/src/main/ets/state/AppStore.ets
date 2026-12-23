@@ -689,7 +689,6 @@ export const NEW_SESSION_DRAFT = 'new-session';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type LanguagePreference = 'system' | AppLanguage;
-export type OnboardingStep = 'welcome' | 'pair';
 
 /** Maps a system language tag (e.g. zh-Hans, en-Latn-US) to a supported app language. */
 export function resolveLanguage(preference: LanguagePreference, systemLanguage: string): AppLanguage {
@@ -829,7 +828,6 @@ export class AppStore {
   hostsRead: HostsRead = 'reading';
   /** The failed first read is being tried again. */
   hostsRetrying: boolean = false;
-  onboardingStep: OnboardingStep = 'welcome';
   // The picked text size step; while textSizeFollowsSystem holds it sits at the neutral step and
   // the fp scale of the system carries the size alone (TextSizeChoice on iOS).
   textSizeIndex: number = 2;
@@ -1404,7 +1402,6 @@ export class AppStore {
 
   /** The last computer is gone and nobody is signed in: the app begins anew, as on its first launch. */
   private restartOnboarding(): void {
-    this.onboardingStep = 'welcome';
     this.onboardingFinished = false;
     writeAppearancePref(APPEARANCE_KEY_WELCOME_FINISHED, false);
   }
@@ -9648,7 +9645,6 @@ export class AppStore {
     this.overviewResolvedRecords = [];
     this.hostsRead = 'ready';
     this.onboardingFinished = false;
-    this.onboardingStep = 'welcome';
   }
 
   hostDetails(hostId: string): HostDetails | undefined {

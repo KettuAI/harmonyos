@@ -41,6 +41,7 @@ import { KettuIcon } from './KettuIcon';
 import { askLinkConfirmation } from './LinkConfirmationSheet';
 import { TurnDots } from './TurnDots';
 import { DrawerSize } from '../theme/Metrics';
+import { BackArrow } from './BackStep';
 
 function buildMultiHunkDiff(result: GitFileDiffResult): DiffFile {
   const oldLines = result.oldText !== undefined ? result.oldText.split('\n') : [];
@@ -566,7 +567,7 @@ export struct ChangesPage {
       } else if (this.selectedDiff !== null) {
         Column({ space: 0 }) {
           Row({ space: 8 }) {
-            Row() { KettuIcon({ icon: 'back', iconSize: 16, tint: this.palette.ink }); }
+            Row() { BackArrow({ iconSize: 16, tint: this.palette.ink, onBack: (): void => { this.selectedDiff = null; } }); }
               .width(30).height(30).borderRadius(15).backgroundColor(this.palette.subtle)
               .justifyContent(FlexAlign.Center)
               .onClick((): void => { this.selectedDiff = null; });
@@ -600,7 +601,7 @@ export struct ChangesPage {
       } else if (this.selectedCommit !== null) {
         Column({ space: 0 }) {
           Row({ space: 8 }) {
-            Row() { KettuIcon({ icon: 'back', iconSize: 16, tint: this.palette.ink }); }
+            Row() { BackArrow({ iconSize: 16, tint: this.palette.ink, onBack: (): void => { this.selectedCommit = null; } }); }
               .width(30).height(30).borderRadius(15).backgroundColor(this.palette.subtle)
               .justifyContent(FlexAlign.Center)
               .onClick((): void => { this.selectedCommit = null; });

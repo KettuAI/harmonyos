@@ -4,6 +4,7 @@
 
 import { curves } from '@kit.ArkUI';
 import { BOTTOM_INSET_KEY, TOP_INSET_KEY } from '../entryability/EntryAbility';
+import { backSteps } from '../state/BackSteps';
 import { DrawerSize, Motion, TypeSize } from '../theme/Metrics';
 import type { ThemePalette } from '../theme/Palette';
 import { withAlpha } from '../theme/PullColors';
@@ -44,6 +45,7 @@ export struct Drawer {
   @State private stage: SizeOptions = { width: 0, height: 0 };
   @State private natural: number = 320;
   private round: number = 0;
+  private step: number = 0;
 
   @Builder
   Nothing() {
@@ -53,8 +55,14 @@ export struct Drawer {
     if (this.open) this.onWanted();
   }
 
+  aboutToDisappear(): void {
+    backSteps.close(this.step);
+  }
+
   onWanted(): void {
     const round = ++this.round;
+    backSteps.close(this.step);
+    if (this.open) this.step = backSteps.open((): void => this.onPutAway(), true);
     if (this.open) {
       this.pull = 0;
       this.pulledUp = false;

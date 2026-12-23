@@ -52,6 +52,7 @@ import { BOTTOM_INSET_KEY, TOP_INSET_KEY } from '../entryability/EntryAbility';
 import { SettingSwitch } from '../components/SettingSwitch';
 import { DrawerSize } from '../theme/Metrics';
 import { Scrim } from '../components/Scrim';
+import { BackArrow } from '../components/BackStep';
 
 type SshTierFilter = 'all' | 'standard' | 'production';
 const SSH_TIER_FILTERS: SshTierFilter[] = ['all', 'standard', 'production'];
@@ -1465,21 +1466,23 @@ export struct SshServersPage {
     .layoutWeight(1)
   }
 
+  private goBack(): void {
+    if (this.viewMode === 'main') this.onBack();
+    else this.viewMode = 'main';
+  }
+
   build() {
     Stack({ alignContent: Alignment.Center }) {
       Column() {
         Row({ space: 10 }) {
           Button({ type: ButtonType.Circle }) {
-            KettuIcon({ icon: 'chevron-left', iconSize: 18, tint: this.palette.ink })
+            BackArrow({ icon: 'chevron-left', iconSize: 18, tint: this.palette.ink, onBack: (): void => this.goBack() })
           }
           .width(36)
           .height(36)
           .backgroundColor(this.palette.card)
           .border({ width: 0.5, color: this.palette.line })
-          .onClick(() => {
-            if (this.viewMode === 'main') this.onBack();
-            else this.viewMode = 'main';
-          })
+          .onClick((): void => this.goBack())
 
           Column({ space: 2 }) {
             Text(this.viewMode === 'credentials'

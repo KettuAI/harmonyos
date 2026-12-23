@@ -54,6 +54,7 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { SettingSwitch } from '../components/SettingSwitch';
 import { DrawerSize } from '../theme/Metrics';
+import { BackArrow } from '../components/BackStep';
 import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 type InspectorTab = 'overview' | 'tools' | 'calls' | 'logs' | 'settings';
@@ -1952,24 +1953,23 @@ export struct McpServerPage {
     .width('100%');
   }
 
+  private goBack(): void {
+    if (this.tab !== 'overview') this.tab = 'overview';
+    else this.onBack();
+  }
+
   build() {
     Column({ space: 0 }) {
       // Top navigation bar
       // Top bar (40vp Back + overflow menu; secondary advanced tabs return to Summary)
       Row({ space: 10 }) {
         Button({ type: ButtonType.Circle }) {
-          KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+          BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.goBack() });
         }
         .width(40)
         .height(40)
         .backgroundColor(this.palette.card)
-        .onClick((): void => {
-          if (this.tab !== 'overview') {
-            this.tab = 'overview';
-          } else {
-            this.onBack();
-          }
-        });
+        .onClick((): void => this.goBack());
 
         if (this.tab !== 'overview') {
           Text(this.tabLabel(this.tab))

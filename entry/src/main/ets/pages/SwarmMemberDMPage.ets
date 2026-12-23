@@ -20,6 +20,7 @@ import type { WorkbenchSwarmCopy } from '../theme/WorkbenchSwarmStrings';
 import { KettuIcon } from '../components/KettuIcon';
 import { MarkdownText } from '../components/MarkdownText';
 import { TurnDots } from '../components/TurnDots';
+import { BackArrow } from '../components/BackStep';
 import { PlainMenu, popMenuOptions } from '../components/PopMenu';
 
 interface SentDmEntry {
@@ -161,7 +162,7 @@ export struct SwarmMemberDMPage {
     Column({ space: 0 }) {
       // Top navigation bar
       Row({ space: 10 }) {
-        Row() { KettuIcon({ icon: 'back', iconSize: 17, tint: this.palette.ink }); }
+        Row() { BackArrow({ iconSize: 17, tint: this.palette.ink, onBack: (): void => this.onBack() }); }
           .width(34).height(34).borderRadius(17).backgroundColor(this.palette.subtle)
           .justifyContent(FlexAlign.Center)
           .onClick((): void => this.onBack());

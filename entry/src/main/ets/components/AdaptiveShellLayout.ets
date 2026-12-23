@@ -25,6 +25,7 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { ThemeBackgroundLayer } from './ThemeBackgroundLayer';
 import { Scrim } from './Scrim';
+import { BackArrow, BackStep } from './BackStep';
 
 export type AdaptiveWorkbenchContextKind = 'none' | 'session' | 'bot' | 'overview';
 export type AdaptiveWorkbenchPanelId =
@@ -371,7 +372,7 @@ export struct TabletWorkbenchColumn {
     Row({ space: 10 }) {
       if (this.contextKind === 'session' && this.selectedPanel.length > 0) {
         Row({ space: 4 }) {
-          KettuIcon({ icon: 'chevron-left', iconSize: 15, tint: this.palette.control });
+          BackArrow({ icon: 'chevron-left', iconSize: 15, tint: this.palette.control, onBack: (): void => this.onBackToGrid() });
           Text(this.st().shellWorkbenchTitle)
             .fontSize(this.ts(14))
             .fontWeight(FontWeight.Medium)
@@ -1061,11 +1062,13 @@ export struct AdaptiveShellLayout {
         // Compact-split floating trailing Workbench card above the composer (g14-tablet/portrait.html)
         if (this.showsFloatingColumn3()) {
           Stack({ alignContent: Alignment.TopEnd }) {
-            Column()
-              .width('100%')
-              .height('100%')
-              .backgroundColor(this.isDark ? '#38000000' : '#18000000')
-              .onClick((): void => this.onToggleWorkbench());
+            Column() {
+              BackStep({ onBack: (): void => this.onToggleWorkbench() });
+            }
+            .width('100%')
+            .height('100%')
+            .backgroundColor(this.isDark ? '#38000000' : '#18000000')
+            .onClick((): void => this.onToggleWorkbench());
 
             Column() {
               Column() {

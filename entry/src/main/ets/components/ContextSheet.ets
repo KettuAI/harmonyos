@@ -41,6 +41,7 @@ import { SiteIconBadge } from './SiteIconBadge';
 import { TurnDots } from './TurnDots';
 import { UsageFormat, usageText } from './UsageFormat';
 import { DrawerSize } from '../theme/Metrics';
+import { BackArrow } from './BackStep';
 import { PlainMenu, popMenuOptions } from './PopMenu';
 
 interface ContextRpcParams {
@@ -485,7 +486,7 @@ export struct ContextSheet {
     Column({ space: 0 }) {
       Row({ space: 10 }) {
         Button() {
-          KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+          BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => { this.selectedList = null; } });
         }
         .type(ButtonType.Circle)
         .width(32)

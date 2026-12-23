@@ -42,6 +42,7 @@ import { agentMarkMedia } from './AgentMark';
 import { KettuIcon } from './KettuIcon';
 import { KettuSegmented } from './ComposerParts';
 import { SettingSwitch } from './SettingSwitch';
+import { BackArrow } from './BackStep';
 
 const BAR_WIDTH: number = 32;
 const BAR_GAP: number = 10;
@@ -1169,7 +1170,7 @@ export struct ModelMenuCard {
   @Builder
   private BackRow(title: string, count: string) {
     Row({ space: 10 }) {
-      KettuIcon({ icon: 'back', iconSize: 16, tint: this.palette.ink3 })
+      BackArrow({ iconSize: 16, tint: this.palette.ink3, onBack: (): void => this.goBack() })
         .width(20);
       Text(title)
         .fontSize(scaledFont(15, this.textSizeIndex))

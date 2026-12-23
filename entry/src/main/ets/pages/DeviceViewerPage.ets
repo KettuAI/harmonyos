@@ -40,6 +40,7 @@ import {
 } from '../components/LiveSurfaceParts';
 import { TurnDots } from '../components/TurnDots';
 import { DrawerSize } from '../theme/Metrics';
+import { BackArrow } from '../components/BackStep';
 import { PlainMenu, popMenuOptions } from '../components/PopMenu';
 
 let deviceViewerWatchSeq: number = 0;
@@ -486,7 +487,7 @@ export struct DeviceViewerPage {
       // Top navigation bar (compact action strip when embedded inside SurfacesPage)
       if (!this.embedded) {
         Row({ space: 10 }) {
-          Row() { KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink }); }
+          Row() { BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onClose() }); }
             .width(34).height(34).borderRadius(17).backgroundColor(this.palette.subtle)
             .justifyContent(FlexAlign.Center).onClick((): void => this.onClose());
           Column({ space: 1 }) {

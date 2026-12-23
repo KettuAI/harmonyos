@@ -98,6 +98,7 @@ import { BotNewWebhookSheet, BotWebhookSecretSheet } from './BotWebhookDetailPag
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { SettingSwitch } from '../components/SettingSwitch';
 import { Scrim } from '../components/Scrim';
+import { BackArrow, BackStep } from '../components/BackStep';
 import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 type BotLimitField = 'concurrent' | 'daily' | 'time' | 'rounds';
@@ -965,6 +966,7 @@ export struct BotSettingsPage {
         Row({ space: 10 }) {
           Stack({ alignContent: Alignment.Center }) {
             KettuIcon({ icon: 'close', iconSize: 16, tint: this.palette.ink });
+            BackStep({ over: false, onBack: (): void => { this.roleEditorOpen = false; } });
           }
           .width(36)
           .height(36)
@@ -2351,7 +2353,7 @@ export struct BotSettingsPage {
                 colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
                 inactiveColor: this.palette.card,
               });
-            KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+            BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
           }
           .width(38)
           .height(38)

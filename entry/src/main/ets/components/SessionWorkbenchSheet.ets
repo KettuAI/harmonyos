@@ -58,6 +58,7 @@ import { PluginPanelMark } from './PluginPanelMark';
 import { SessionPanelSheet } from './SessionPanelSheets';
 import { TurnDots } from './TurnDots';
 import { DrawerSize } from '../theme/Metrics';
+import { BackArrow } from './BackStep';
 
 export type WorkbenchPanelKind =
   | 'files'
@@ -939,7 +940,7 @@ export struct SessionWorkbenchSheet {
       // Sheet navigation bar
       Row({ space: 10 }) {
         if (this.activeTarget !== null) {
-          Row() { KettuIcon({ icon: 'back', iconSize: 17, tint: this.palette.ink }); }
+          Row() { BackArrow({ iconSize: 17, tint: this.palette.ink, onBack: (): void => { this.activeTarget = null; } }); }
             .width(34).height(34).borderRadius(17).backgroundColor(this.palette.subtle)
             .justifyContent(FlexAlign.Center)
             .onClick((): void => { this.activeTarget = null; });

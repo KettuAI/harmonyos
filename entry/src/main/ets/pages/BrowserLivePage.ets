@@ -51,6 +51,7 @@ import {
 } from '../components/LiveSurfaceParts';
 import { TurnDots } from '../components/TurnDots';
 import { DrawerSize } from '../theme/Metrics';
+import { BackArrow } from '../components/BackStep';
 import { PlainMenu, popMenuOptions } from '../components/PopMenu';
 
 function rawIdFromFullSession(fullSessionId: string): string {
@@ -490,7 +491,7 @@ export struct BrowserLivePage {
       if (!this.embedded) {
         Row({ space: 10 }) {
           if (this.onClose !== undefined) {
-            Row() { KettuIcon({ icon: 'back', iconSize: 17, tint: this.palette.ink }); }
+            Row() { BackArrow({ iconSize: 17, tint: this.palette.ink, onBack: (): void => { this.onClose?.(); } }); }
               .width(34).height(34).borderRadius(17).backgroundColor(this.palette.subtle)
               .justifyContent(FlexAlign.Center)
               .onClick((): void => { this.onClose?.(); });

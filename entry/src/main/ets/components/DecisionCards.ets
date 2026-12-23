@@ -42,6 +42,7 @@ import {
 } from './RequestCardParts';
 import { showAppToast } from './ToastOverlay';
 import { TurnDots } from './TurnDots';
+import { BackStep } from './BackStep';
 
 /** Calls `decisions.answer` through `store.requestHost`. */
 export async function submitDecisionAnswer(
@@ -1224,6 +1225,7 @@ export struct DecisionCompareSheet {
       Row({ space: 10 }) {
         Stack({ alignContent: Alignment.Center }) {
           KettuIcon({ icon: 'close', iconSize: 16, tint: this.palette.ink });
+          BackStep({ onBack: (): void => this.onDismiss() });
         }
         .width(34)
         .height(34)

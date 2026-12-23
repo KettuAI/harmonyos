@@ -15,6 +15,7 @@ import { fillIn } from '../theme/HomeWords';
 import { BarSize, HomeSize, TypeSize } from '../theme/Metrics';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
+import { BackStep } from '../components/BackStep';
 
 /** What the round actions at the bottom take. */
 const ACT_SIZE: number = 48;
@@ -252,6 +253,7 @@ export struct SelectSessionsPage {
 
   build() {
     Column() {
+      BackStep({ onBack: (): void => this.onClose() });
       Row({ space: 8 }) {
         GlassButton({
           icon: 'close', label: this.look().words.close, buttonSize: BarSize.button, palette: this.palette,

@@ -66,6 +66,7 @@ import { SessionDetailPage } from './SessionDetailPage';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { DrawerSize } from '../theme/Metrics';
 import { Scrim } from '../components/Scrim';
+import { BackArrow } from '../components/BackStep';
 import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 let botChatScreenSeq: number = 0;
@@ -752,7 +753,7 @@ export struct BotChatPage {
               colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
               inactiveColor: this.palette.card,
             });
-          KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+          BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
         }
         .width(38)
         .height(38)
@@ -1258,7 +1259,7 @@ export struct BotChatPage {
                     colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
                     inactiveColor: this.palette.card,
                   });
-                KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+                BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
               }
               .width(38)
               .height(38)

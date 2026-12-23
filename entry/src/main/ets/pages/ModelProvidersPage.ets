@@ -59,6 +59,7 @@ import { BOTTOM_INSET_KEY, TOP_INSET_KEY } from '../entryability/EntryAbility';
 import { SettingSwitch } from '../components/SettingSwitch';
 import { DrawerSize } from '../theme/Metrics';
 import { Scrim } from '../components/Scrim';
+import { BackArrow } from '../components/BackStep';
 
 const WIZARD_CATEGORIES: ProviderCategory[] = ['builtin', 'aggregator', 'local'];
 
@@ -1550,25 +1551,24 @@ export struct ModelProvidersPage {
     .scrollBar(BarState.Off)
   }
 
+  private goBack(): void {
+    if (this.viewMode === 'list') this.onBack();
+    else this.viewMode = 'list';
+  }
+
   build() {
     Stack({ alignContent: Alignment.Center }) {
       Column() {
         // Top Bar
         Row({ space: 10 }) {
           Button({ type: ButtonType.Circle }) {
-            KettuIcon({ icon: 'chevron-left', iconSize: 18, tint: this.palette.ink })
+            BackArrow({ icon: 'chevron-left', iconSize: 18, tint: this.palette.ink, onBack: (): void => this.goBack() })
           }
           .width(36)
           .height(36)
           .backgroundColor(this.palette.card)
           .border({ width: 0.5, color: this.palette.line })
-          .onClick(() => {
-            if (this.viewMode === 'list') {
-              this.onBack();
-            } else {
-              this.viewMode = 'list';
-            }
-          })
+          .onClick((): void => this.goBack())
 
           Column({ space: 2 }) {
             Text(this.viewMode === 'wizard'

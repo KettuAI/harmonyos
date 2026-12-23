@@ -35,6 +35,7 @@ import { rowDustCoordinator } from '../components/RowDustOverlay';
 import type { DustDissolvePiece } from '../components/RowDustOverlay';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { Scrim } from '../components/Scrim';
+import { BackArrow, BackStep } from '../components/BackStep';
 import { MenuInk, popContextOptions, popMenuOptions } from '../components/PopMenu';
 
 interface DeleteConfirmTarget {
@@ -272,6 +273,11 @@ export struct ArchivedSessionsPage {
     return this.isDark ? '#30FFFFFF' : this.palette.line;
   }
 
+  private endSelecting(): void {
+    this.selecting = false;
+    this.selectedIds = [];
+  }
+
   @Builder
   private ProjectFilterMenu() {
     Menu() {
@@ -425,10 +431,7 @@ export struct ArchivedSessionsPage {
               .borderRadius(999)
               .height(34)
               .padding({ left: 12, right: 12 })
-              .onClick((): void => {
-                this.selecting = false;
-                this.selectedIds = [];
-              });
+              .onClick((): void => this.endSelecting());
           } else {
             Stack({ alignContent: Alignment.Center }) {
               Column()
@@ -440,7 +443,7 @@ export struct ArchivedSessionsPage {
                   colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
                   inactiveColor: this.palette.card,
                 });
-              KettuIcon({ icon: 'back', iconSize: 17, tint: this.palette.ink });
+              BackArrow({ iconSize: 17, tint: this.palette.ink, onBack: (): void => this.onBack() });
             }
             .width(36)
             .height(36)
@@ -787,6 +790,7 @@ export struct ArchivedSessionsPage {
 
       // Floating Liquid Glass bottom batch action bar in Select mode
       if (this.selecting) {
+        BackStep({ over: false, onBack: (): void => this.endSelecting() });
         Row() {
           Row({ space: 10 }) {
             Button({ type: ButtonType.Normal }) {

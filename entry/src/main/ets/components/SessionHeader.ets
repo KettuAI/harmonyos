@@ -13,6 +13,7 @@ import { ConnectionMark, signalColor } from './ConnectionMark';
 import { ProjectIconMark } from './ProjectIconMark';
 import { prStateColor } from './SessionBarMenus';
 import { SwarmHeaderChip } from './SwarmMarks';
+import { BackArrow, BackStep } from './BackStep';
 
 function headerGlassOptions(isDark: boolean, fallback: string): BackgroundBlurStyleOptions {
   return {
@@ -166,7 +167,7 @@ export struct SessionHeader {
               if (this.isDark) {
                 Column().width('100%').height('100%').backgroundColor('#14FFFFFF');
               }
-              KettuIcon({ icon: 'back', iconSize: 22, tint: this.palette.ink });
+              BackArrow({ iconSize: 22, tint: this.palette.ink, onBack: (): void => this.onBack() });
             }
             .width(40)
             .height(40)
@@ -508,6 +509,7 @@ export struct SessionHeader {
           });
           Row() {
             KettuIcon({ icon: 'close', iconSize: 17, tint: this.palette.ink2 });
+            BackStep({ over: false, onBack: (): void => this.onCloseFind() });
           }
           .width(30)
           .height(30)

@@ -1,12 +1,23 @@
+import { backSteps } from '../state/BackSteps';
+
 /**
  * What darkens the page under a dialog of its own. The page starts below the status bar, or lower, so the part
- * above the page is drawn out of the page's own top, up to the window's.
+ * above the page is drawn out of the page's own top, up to the window's. The system's back does what a tap on it does.
  */
 @Component
 export struct Scrim {
   @Prop shade: string = '#55000000';
   @State private above: number = 0;
   onTap: () => void = () => {};
+  private step: number = 0;
+
+  aboutToAppear(): void {
+    this.step = backSteps.open((): void => this.onTap(), true);
+  }
+
+  aboutToDisappear(): void {
+    backSteps.close(this.step);
+  }
 
   build() {
     Stack() {

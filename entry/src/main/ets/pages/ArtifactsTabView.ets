@@ -36,6 +36,7 @@ import { TurnDots } from '../components/TurnDots';
 import { agentMarkMedia } from '../components/AgentMark';
 import { DrawerSize } from '../theme/Metrics';
 import { Scrim } from '../components/Scrim';
+import { BackStep } from '../components/BackStep';
 import { MenuInk, PlainMenu, popContextOptions, popMenuOptions } from '../components/PopMenu';
 
 const KINDS: string[] = ['all', 'document', 'slides', 'sheet', 'page', 'canvas'];
@@ -866,6 +867,7 @@ export struct ArtifactsTabView {
       .onDidScroll((_x: number, y: number): void => this.onDockScroll(y, this.scroller.currentOffset().yOffset <= 1));
 
       if (this.selecting) {
+        BackStep({ over: false, onBack: (): void => this.exitSelection() });
         this.SelectionBottomBar();
       }
 
