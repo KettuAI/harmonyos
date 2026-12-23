@@ -14,7 +14,7 @@ Kettu for HarmonyOS mirrors the layered architecture and design grammar of [Kett
 | Navigation | `TabView` (iPhone) / `NavigationSplitView` (iPad) | `Tabs` (phone) / responsive `Navigation` split mode (tablet & foldable) |
 | QR scanning | `AVCaptureSession` | `@kit.ScanKit` (`scanBarcode`) |
 | Sandboxed HTML / Artifacts | `WKWebView` | `@kit.ArkWeb` (`Web` with restricted sandbox controller) |
-| Push notifications | APNs + `KettuNotifications` NSE | Huawei Push Kit + E2EE envelope decryption in `kettu_kit` |
+| Notifications | APNs + `KettuNotifications` NSE | `@kit.NotificationKit` local notifications while the app runs; no push |
 | Home widgets | `KettuWidgets` (WidgetKit) | `FormExtensionAbility` (planned Batch 3) |
 | Share target | `KettuShare` | `ShareExtensionAbility` (planned Batch 3) |
 
@@ -84,7 +84,6 @@ Attachment upload, artifact-file and link-icon disk caches remain follow-up work
 
 - Artifact viewer comments, version history, exports and interactive canvas editing
 - **Routines** schedule editor & run history
-- Huawei **Push Kit** end-to-end encrypted notifications with lock-screen quick approvals
 - **FormExtensionAbility** home screen widgets (Waiting Requests & Plan Limits)
 - **ShareExtensionAbility** share-to-session target
 

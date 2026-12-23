@@ -93,7 +93,7 @@ Use [KettuAI/ios](https://github.com/KettuAI/ios) and [KettuAI/android](https://
 | **Batch 1 — Foundation & MVP** | `@kettu/kit` protocol core + 4 vector suites + ArkUI theme & core screens | Done (protocol CI green) |
 | **Milestone 1.5 — DevEco Bring-Up** | Test signed builds and live pairing with production macOS, Linux and Windows computers | **Help wanted** |
 | **Batch 2 — Full Workbench** | Full **Bots** coordinator, **Workflows** canvas, **Files** browser, **Git Changes**, VT100 **Terminal**, **New Session** wizard | **Help wanted** |
-| **Batch 3 — HarmonyOS Native** | **ArkWeb** sandboxed Artifacts, **Routines**, **Huawei Push Kit** E2EE notifications, **FormExtensionAbility** widgets, **ShareExtensionAbility** | **Help wanted** |
+| **Batch 3 — HarmonyOS Native** | **ArkWeb** sandboxed Artifacts, **Routines**, **local notifications** while the app runs, **FormExtensionAbility** widgets, **ShareExtensionAbility** | **Help wanted** |
 
 ## Privacy & End-to-End Encryption
 

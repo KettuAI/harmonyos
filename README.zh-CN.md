@@ -93,7 +93,7 @@ Kettu for HarmonyOS（`sh.kettu.harmonyos`）面向 **HarmonyOS NEXT（API 23 / 
 | **第一批 —— 核心基座与 MVP** | `@kettu/kit` 协议核心 + 4 套共享向量测试 + ArkUI 主题与核心页面 | 已完成（协议 CI 全绿） |
 | **里程碑 1.5 —— DevEco 首次编译与实机联调** | 验证签名安装包及与 macOS、Linux、Windows 电脑端的实机配对 | **诚邀认领** |
 | **第二批 —— 完整移动端工作台** | 完整 **Bots** 协调工作台、**Workflows** 流程图、项目 **Files** 浏览、**Git 变更**、VT100 **终端**与新建会话向导 | **诚邀认领** |
-| **第三批 —— 鸿蒙生态深度集成** | **ArkWeb** 沙箱 Artifacts、**定时任务（Routines）**、**华为 Push Kit** 端到端推送、**服务卡片（FormExtensionAbility）**与系统分享 | **诚邀认领** |
+| **第三批 —— 鸿蒙生态深度集成** | **ArkWeb** 沙箱 Artifacts、**定时任务（Routines）**、应用运行时的**本地通知**、**服务卡片（FormExtensionAbility）**与系统分享 | **诚邀认领** |
 
 ## 隐私与端到端加密
 
