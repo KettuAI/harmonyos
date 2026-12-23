@@ -147,8 +147,9 @@ test('HarmonyOS manifest, EntryAbility, Index, Settings and Search wire native s
   assert.match(settings, /SecuritySettings\(/);
   assert.doesNotMatch(settings, /youSecurity[\s\S]{0,80}comingSoon/);
 
-  const search = source('ets/pages/GlobalSearchPage.ets');
-  assert.match(search, /page: 'security'/);
+  const search = source('ets/components/search/SearchSettings.ets');
+  assert.match(search, /\['security', 'lock',/);
+  assert.match(index, /onSetting: [\s\S]{0,120}this\.openSettings\(entry\.page\)/);
 
   const store = source('ets/state/SecurityLockStore.ets');
   assert.match(store, /@kit\.UserAuthenticationKit/);
