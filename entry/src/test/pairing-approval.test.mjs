@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 import * as kit from '../../../kettu_kit/src/main/ets/index.ts';
 import { HostCallError, HostSessions } from '../main/ets/state/HostSessions.ts';
+import * as drafts from '../main/ets/state/ComposerDrafts.ts';
 import { LiveSessions } from '../main/ets/state/LiveSessions.ts';
 import { approvalAuthDecision, isAuthUnavailable } from '../main/ets/state/SecurityLockModel.ts';
 
@@ -122,6 +123,8 @@ test('AppStore wires pendingDiscovery on connect, live events, PairGroup batchin
     'ownRelayDiscoveryStore',
     'deviceInfo',
     'i18n',
+    ...Object.keys(drafts),
+    'PreferencesDraftStorage',
     source + '\nreturn AppStore;',
   )(
     ...Object.values(kit),
@@ -145,6 +148,8 @@ test('AppStore wires pendingDiscovery on connect, live events, PairGroup batchin
     },
     { marketName: 'Test Phone', osFullName: 'HarmonyOS' },
     { System: { getSystemLanguage: () => 'en' } },
+    ...Object.values(drafts),
+    class { read() { return ''; } async write() {} },
   );
 
   const store = new Store();
