@@ -35,7 +35,7 @@ import { ProjectIconMark } from '../components/ProjectIconMark';
 import { TurnDots } from '../components/TurnDots';
 import { agentMarkMedia } from '../components/AgentMark';
 import { DrawerSize } from '../theme/Metrics';
-import { Scrim } from '../components/Scrim';
+import { dialogCover, Scrim } from '../components/Scrim';
 import { BackStep } from '../components/BackStep';
 import { MenuInk, PlainMenu, popContextOptions, popMenuOptions } from '../components/PopMenu';
 
@@ -512,7 +512,7 @@ export struct ArtifactsTabView {
             dark: this.dark,
             offline: !this.online(a),
             zh: this.strings.language === 'zh-CN',
-          }).hitTestBehavior(HitTestMode.None);
+          }).hitTestBehavior(HitTestMode.BLOCK_DESCENDANTS);
           if (a.writing) {
             Row({ space: 5 }) {
               TurnDots({ phase: 'write', color: this.palette.fox, dotGridSize: 9, reduceMotion: this.store.reduceMotion });
@@ -663,7 +663,7 @@ export struct ArtifactsTabView {
           .onClick((): void => { void this.submitRename(); });
         }.width('100%');
       }
-      .width('86%').padding(18).borderRadius(16)
+      .width('86%').constraintSize({ maxWidth: 340 }).padding(18).borderRadius(16)
       .backgroundColor(this.palette.card)
       .border({ width: 0.5, color: this.palette.line })
       .alignItems(HorizontalAlign.Start);
@@ -698,7 +698,7 @@ export struct ArtifactsTabView {
           .onClick((): void => { void this.deleteSelectedBatch(); });
         }.width('100%').margin({ top: 4 });
       }
-      .width('86%').padding(18).borderRadius(16)
+      .width('86%').constraintSize({ maxWidth: 340 }).padding(18).borderRadius(16)
       .backgroundColor(this.palette.card)
       .border({ width: 0.5, color: this.palette.line })
       .alignItems(HorizontalAlign.Start);
@@ -871,13 +871,11 @@ export struct ArtifactsTabView {
         this.SelectionBottomBar();
       }
 
-      if (this.renaming) {
-        this.RenameModal();
-      }
-
-      if (this.confirmingBatchDelete) {
-        this.BatchDeleteConfirmModal();
-      }
+      Column().width(0).height(0)
+        .bindContentCover(this.renaming, this.RenameModal, dialogCover((): void => { this.renaming = false; }));
+      Column().width(0).height(0)
+        .bindContentCover(this.confirmingBatchDelete, this.BatchDeleteConfirmModal,
+          dialogCover((): void => { this.confirmingBatchDelete = false; }));
       Column().width(0).height(0).bindSheet($$this.viewing, this.Detail, { radius: DrawerSize.corners, height: SheetSize.LARGE, showClose: false });
       Column().width(0).height(0).bindSheet($$this.recentlyDeletedOpen, this.RecentlyDeletedSheet, { radius: DrawerSize.corners, height: SheetSize.LARGE, showClose: false });
     }

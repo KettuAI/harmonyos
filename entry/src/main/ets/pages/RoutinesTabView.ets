@@ -25,7 +25,7 @@ import {
 } from '../theme/RoutineStrings';
 import { KettuIcon } from '../components/KettuIcon';
 import { RoutineRow, RoutinesEmptyState } from '../components/RoutineRows';
-import { Scrim } from '../components/Scrim';
+import { dialogCover, Scrim } from '../components/Scrim';
 
 @Component
 export struct RoutinesTabView {
@@ -226,6 +226,7 @@ export struct RoutinesTabView {
           .margin({ top: 4 });
         }
         .width('86%')
+        .constraintSize({ maxWidth: 340 })
         .padding(18)
         .borderRadius(16)
         .backgroundColor(this.palette.card)
@@ -363,9 +364,10 @@ export struct RoutinesTabView {
     .height('100%')
     .backgroundColor(this.palette.desk);
 
-    if (this.pendingDelete !== null) {
-      this.DeleteConfirmModal();
-    }
+    Column().width(0).height(0)
+      .bindContentCover(this.pendingDelete !== null, this.DeleteConfirmModal, dialogCover((): void => {
+        if (!this.deleting) this.pendingDelete = null;
+      }));
     }
     .width('100%')
     .height('100%');

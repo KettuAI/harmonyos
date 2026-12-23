@@ -57,7 +57,7 @@ import { PageTitleBar } from '../components/PageTitleBar';
 import { RemoteAccessPage } from './RemoteAccessPage';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { SettingSwitch } from '../components/SettingSwitch';
-import { Scrim } from '../components/Scrim';
+import { dialogCover, Scrim } from '../components/Scrim';
 import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 interface HostRowStats {
@@ -1441,6 +1441,27 @@ export struct HostsView {
     .height('100%');
   }
 
+  @Builder
+  private RemoveComputerDialog() {
+    this.RemoveConfirmDialog(
+      this.strings.hostsRemoveConfirmTitle.replace('%s', this.confirmRemoveName), this.strings.hostsRemoveConfirmBody,
+      (): void => { this.confirmRemoveId = ''; },
+      (): void => {
+        const id = this.confirmRemoveId;
+        this.confirmRemoveId = '';
+        if (id.length > 0) void this.store.removeHost(id);
+      },
+    );
+  }
+
+  @Builder
+  private RemoveDamagedDialog() {
+    this.RemoveConfirmDialog(
+      this.strings.hostRecordsRemoveTitle, this.strings.hostRecordsRemoveBody,
+      (): void => { this.confirmingDamaged = false; }, (): void => { void this.removeDamaged(); },
+    );
+  }
+
   private async removeDamaged(): Promise<void> {
     this.confirmingDamaged = false;
     if (this.removingDamaged) return;
@@ -1809,22 +1830,17 @@ export struct HostsView {
           onDisappear: (): void => { this.fleetSheetOpen = false; },
         });
 
-      if (this.confirmRemoveId.length > 0) {
-        this.RemoveConfirmDialog(
-          this.strings.hostsRemoveConfirmTitle.replace('%s', this.confirmRemoveName), this.strings.hostsRemoveConfirmBody,
-          (): void => { this.confirmRemoveId = ''; },
-          (): void => {
-            const id = this.confirmRemoveId;
-            this.confirmRemoveId = '';
-            if (id.length > 0) void this.store.removeHost(id);
-          },
-        );
-      } else if (this.confirmingDamaged) {
-        this.RemoveConfirmDialog(
-          this.strings.hostRecordsRemoveTitle, this.strings.hostRecordsRemoveBody,
-          (): void => { this.confirmingDamaged = false; }, (): void => { void this.removeDamaged(); },
-        );
-      }
+      Column()
+        .width(0)
+        .height(0)
+        .bindContentCover(this.confirmRemoveId.length > 0, this.RemoveComputerDialog,
+          dialogCover((): void => { this.confirmRemoveId = ''; }));
+
+      Column()
+        .width(0)
+        .height(0)
+        .bindContentCover(this.confirmingDamaged, this.RemoveDamagedDialog,
+          dialogCover((): void => { this.confirmingDamaged = false; }));
     }
     .width('100%')
     .height('100%')
