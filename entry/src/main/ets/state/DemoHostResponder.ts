@@ -1873,7 +1873,7 @@ export class DemoHostResponder {
             permission: {
               requestId: 'perm-verifier-suite',
               reason: 'pnpm vitest --project acp-integration opens a local port on 4319.',
-              risk: this.scene === 'x' ? 'medium' : 'low',
+              risk: this.scene === 'x' ? 'risky' : 'safe',
               options: [
                 { id: 'allow_once', name: 'Approve', kind: 'allow_once' },
                 { id: 'reject_once', name: 'Reject', kind: 'reject_once' },
@@ -1901,10 +1901,10 @@ export class DemoHostResponder {
             rawInput: JSON.stringify({ command: 'npm test --prefix kettu_kit' }),
             permission: {
               requestId: 'perm-test-1',
-              risk: 'low',
+              risk: 'safe',
               options: [
-                { optionId: 'allow_once', name: 'Allow once', kind: 'allow_once' },
-                { optionId: 'reject_once', name: 'Deny', kind: 'reject_once' },
+                { id: 'allow_once', name: 'Allow once', kind: 'allow_once' },
+                { id: 'reject_once', name: 'Deny', kind: 'reject_once' },
               ],
             },
           },
@@ -1929,10 +1929,10 @@ export class DemoHostResponder {
             }),
             permission: {
               requestId: 'perm-ssh-1',
-              risk: this.scene === 'x' ? 'destructive' : 'medium',
+              risk: this.scene === 'x' ? 'destructive' : 'risky',
               options: [
-                { optionId: 'allow_once', name: 'Allow once', kind: 'allow_once' },
-                { optionId: 'reject_once', name: 'Deny', kind: 'reject_once' },
+                { id: 'allow_once', name: 'Allow once', kind: 'allow_once' },
+                { id: 'reject_once', name: 'Deny', kind: 'reject_once' },
               ],
             },
           },
