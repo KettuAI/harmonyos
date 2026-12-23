@@ -36,6 +36,7 @@ import { TurnDots } from '../components/TurnDots';
 import { DeviceViewerPage } from './DeviceViewerPage';
 import { TerminalPage } from './TerminalPage';
 import { DrawerSize } from '../theme/Metrics';
+import { PlainMenu, popMenuOptions } from '../components/PopMenu';
 
 export type SurfacesFocusHint = 'auto' | 'terminal' | 'device';
 type SelectedSurfaceKind = 'none' | 'terminal' | 'device' | 'picker';
@@ -647,7 +648,7 @@ export struct SurfacesPage {
             .borderRadius(17)
             .backgroundColor(this.palette.subtle)
             .justifyContent(FlexAlign.Center)
-            .bindMenu(this.terminalTabMenu(this.selectedTerminal()!));
+            .bindMenu(PlainMenu({ items: this.terminalTabMenu(this.selectedTerminal()!), palette: this.palette, textSizeIndex: this.store.textSizeIndex }), popMenuOptions(this.palette));
         } else if (this.selectedKind === 'device' && this.selectedDevice() !== null) {
           Row() { Text('•••').fontSize(13).fontWeight(600).fontColor(this.palette.ink); }
             .width(34)
@@ -655,7 +656,7 @@ export struct SurfacesPage {
             .borderRadius(17)
             .backgroundColor(this.palette.subtle)
             .justifyContent(FlexAlign.Center)
-            .bindMenu(this.deviceTabMenu(this.selectedDevice()!));
+            .bindMenu(PlainMenu({ items: this.deviceTabMenu(this.selectedDevice()!), palette: this.palette, textSizeIndex: this.store.textSizeIndex }), popMenuOptions(this.palette));
         }
 
         // Pinned Add (+) button

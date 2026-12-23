@@ -52,6 +52,7 @@ import { PluginPanelMark } from '../components/PluginPanelMark';
 import { TurnDots } from '../components/TurnDots';
 import { SettingSwitch } from '../components/SettingSwitch';
 import { DrawerSize } from '../theme/Metrics';
+import { PlainMenu, popMenuOptions } from '../components/PopMenu';
 
 interface PluginViewNavEntry {
   viewId: string;
@@ -454,7 +455,7 @@ export struct PluginPanelPage {
                 } else if (row.actions.length > 0) {
                   Text('•••')
                     .fontSize(13).fontColor(this.palette.ink3).padding(6)
-                    .bindMenu(this.rowMenuItems(row));
+                    .bindMenu(PlainMenu({ items: this.rowMenuItems(row), palette: this.palette, textSizeIndex: this.store.textSizeIndex }), popMenuOptions(this.palette));
                 }
               }
               .width('100%')

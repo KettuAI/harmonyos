@@ -33,6 +33,7 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { SettingSwitch } from '../components/SettingSwitch';
 import { DrawerSize } from '../theme/Metrics';
+import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 function setDraftMap(src: Record<string, string>, key: string, val: string): Record<string, string> {
   const next: Record<string, string> = {};
@@ -296,6 +297,7 @@ export struct MarketplacePluginPage {
           });
       }
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -537,7 +539,7 @@ export struct MarketplacePluginPage {
         .width(40)
         .height(40)
         .backgroundColor(this.palette.card)
-        .bindMenu(this.OverflowMenu);
+        .bindMenu(this.OverflowMenu, popMenuOptions(this.palette));
       }
       .width('100%')
       .height(56)

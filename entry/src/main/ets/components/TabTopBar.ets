@@ -166,7 +166,7 @@ export struct TabTopBar {
     .accessibilityText(`${this.w().computers}, ${this.face().hostId.length > 0 ? this.face().name : this.w().allComputers}`)
     .accessibilityRole(AccessibilityRoleType.BUTTON)
     .onClick((): void => this.openComputers())
-    .bindContextMenu(this.ScopeMenu, ResponseType.LongPress, popContextOptions(this.palette, this.isDark));
+    .bindContextMenu(this.ScopeMenu, ResponseType.LongPress, popContextOptions(this.palette));
   }
 
   @Builder

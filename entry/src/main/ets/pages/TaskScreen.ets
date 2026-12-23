@@ -31,6 +31,7 @@ import { TaskFlowchart } from '../components/TaskFlowchart';
 import { TaskTimeline } from '../components/TaskTimeline';
 import { TurnDots } from '../components/TurnDots';
 import { Scrim } from '../components/Scrim';
+import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 type TaskViewTab = 'flowchart' | 'timeline';
 
@@ -260,7 +261,7 @@ export struct TaskScreen {
           .height(36)
           .borderRadius(18)
           .backgroundColor(this.palette.subtle)
-          .bindMenu(this.TaskOverflowMenu());
+          .bindMenu(this.TaskOverflowMenu(), popMenuOptions(this.palette));
         }
         .width('100%')
         .padding({ left: 16, right: 16, top: this.topInset + 8, bottom: 10 })
@@ -559,6 +560,7 @@ export struct TaskScreen {
         }
       }
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder

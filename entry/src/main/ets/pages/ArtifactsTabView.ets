@@ -36,6 +36,7 @@ import { TurnDots } from '../components/TurnDots';
 import { agentMarkMedia } from '../components/AgentMark';
 import { DrawerSize } from '../theme/Metrics';
 import { Scrim } from '../components/Scrim';
+import { MenuInk, PlainMenu, popContextOptions, popMenuOptions } from '../components/PopMenu';
 
 const KINDS: string[] = ['all', 'document', 'slides', 'sheet', 'page', 'canvas'];
 const ZH_KINDS: string[] = ['全部', '文档', '幻灯片', '表格', '页面', '画布'];
@@ -467,10 +468,24 @@ export struct ArtifactsTabView {
         .contentFontColor(this.palette.danger)
         .onClick((): void => { void this.change(a, 'delete'); });
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
   private Card(a: ArtifactSummary) {
+    if (this.selecting) {
+      this.CardFace(a);
+    } else {
+      Column() {
+        this.CardFace(a);
+      }
+      .enabled(this.online(a))
+      .bindContextMenu(this.Actions(a), ResponseType.LongPress, popContextOptions(this.palette));
+    }
+  }
+
+  @Builder
+  private CardFace(a: ArtifactSummary) {
     Stack({ alignContent: Alignment.TopEnd }) {
       Column() {
         Text(a.title).fontSize(scaledFont(14.5, this.store.textSizeIndex)).fontWeight(FontWeight.Medium)
@@ -539,12 +554,7 @@ export struct ArtifactsTabView {
       } else {
         this.open(a);
       }
-    })
-    .bindContextMenu((): void => {
-      if (!this.selecting && this.online(a)) {
-        this.Actions(a);
-      }
-    }, ResponseType.LongPress);
+    });
   }
 
   @Builder
@@ -572,7 +582,7 @@ export struct ArtifactsTabView {
       .width(32).height(32).borderRadius(16)
       .backgroundColor((this.agents.length > 0 || this.projects.length > 0) ? this.palette.inkFill : this.palette.subtle)
       .accessibilityText(this.word('筛选', 'Filter'))
-      .bindMenu(this.filterMenu());
+      .bindMenu(PlainMenu({ items: this.filterMenu(), palette: this.palette, textSizeIndex: this.store.textSizeIndex }), popMenuOptions(this.palette));
 
       Stack({ alignContent: Alignment.Center }) {
         KettuIcon({
@@ -584,7 +594,7 @@ export struct ArtifactsTabView {
       .width(32).height(32).borderRadius(16)
       .backgroundColor((this.grouped || this.sortOrder !== 'recent') ? this.palette.inkFill : this.palette.subtle)
       .accessibilityText(this.word('排序和布局', 'Sort and layout'))
-      .bindMenu(this.sortMenu());
+      .bindMenu(PlainMenu({ items: this.sortMenu(), palette: this.palette, textSizeIndex: this.store.textSizeIndex }), popMenuOptions(this.palette));
     }.width('100%').padding({ left: 4 }).margin({ bottom: 14 });
   }
 

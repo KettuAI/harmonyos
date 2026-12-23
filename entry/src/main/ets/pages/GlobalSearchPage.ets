@@ -468,7 +468,7 @@ export struct GlobalSearchPage {
           this.change(text);
           this.remember();
         })
-        .bindContextMenu(this.PastMenu(text), ResponseType.LongPress, popContextOptions(this.palette, this.dark));
+        .bindContextMenu(this.PastMenu(text), ResponseType.LongPress, popContextOptions(this.palette));
       }, (text: string): string => `${text}\n${this.look!.id}`);
     }
   }

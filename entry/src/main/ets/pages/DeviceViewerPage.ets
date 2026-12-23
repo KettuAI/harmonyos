@@ -40,6 +40,7 @@ import {
 } from '../components/LiveSurfaceParts';
 import { TurnDots } from '../components/TurnDots';
 import { DrawerSize } from '../theme/Metrics';
+import { PlainMenu, popMenuOptions } from '../components/PopMenu';
 
 let deviceViewerWatchSeq: number = 0;
 
@@ -496,7 +497,7 @@ export struct DeviceViewerPage {
           }.alignItems(HorizontalAlign.Start).layoutWeight(1);
           Row() { Text('•••').fontSize(14).fontWeight(600).fontColor(this.palette.ink); }
             .width(34).height(34).borderRadius(17).backgroundColor(this.palette.subtle)
-            .justifyContent(FlexAlign.Center).bindMenu(this.moreMenu());
+            .justifyContent(FlexAlign.Center).bindMenu(PlainMenu({ items: this.moreMenu(), palette: this.palette, textSizeIndex: this.store.textSizeIndex }), popMenuOptions(this.palette));
         }.width('100%').padding({ left: 14, right: 14, top: 12, bottom: 10 }).backgroundColor(this.palette.app);
       } else {
         Row({ space: 8 }) {
@@ -514,7 +515,7 @@ export struct DeviceViewerPage {
           Row() { Text('•••').fontSize(13).fontWeight(600).fontColor(this.palette.ink); }
             .width(28).height(28).borderRadius(14).backgroundColor(this.palette.subtle)
             .justifyContent(FlexAlign.Center)
-            .bindMenu(this.moreMenu());
+            .bindMenu(PlainMenu({ items: this.moreMenu(), palette: this.palette, textSizeIndex: this.store.textSizeIndex }), popMenuOptions(this.palette));
         }
         .width('100%')
         .padding({ left: 14, right: 14, top: 6, bottom: 6 })

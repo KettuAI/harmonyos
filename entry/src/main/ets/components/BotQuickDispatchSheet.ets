@@ -40,6 +40,7 @@ import { KettuButton } from './KettuControls';
 import { KettuIcon } from './KettuIcon';
 import { SettingSwitch } from './SettingSwitch';
 import { DrawerSize } from '../theme/Metrics';
+import { MenuInk, popMenuOptions } from './PopMenu';
 
 @Component
 export struct BotQuickDispatchSheet {
@@ -338,6 +339,7 @@ export struct BotQuickDispatchSheet {
           .onClick((): void => { this.selectedProjectPath = p.path; });
       }, (p: BotHostProject): string => p.path);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -363,6 +365,7 @@ export struct BotQuickDispatchSheet {
         }, (c: ConfigChoice): string => `${agent.id}::${c.value}`);
       }, (a: BotHostAgent): string => a.id);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -700,7 +703,7 @@ export struct BotQuickDispatchSheet {
                   .padding({ left: 10, right: 10, top: 6, bottom: 6 })
                   .backgroundColor(this.palette.primaryBg)
                   .borderRadius(9)
-                  .bindMenu(this.ProjectPickerMenu);
+                  .bindMenu(this.ProjectPickerMenu, popMenuOptions(this.palette));
                 }
               }
               .width('100%')
@@ -922,7 +925,7 @@ export struct BotQuickDispatchSheet {
                 KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint });
               }
               .constraintSize({ maxWidth: '58%' })
-              .bindMenu(this.AgentPickerMenu);
+              .bindMenu(this.AgentPickerMenu, popMenuOptions(this.palette));
             }
             .width('100%')
             .constraintSize({ minHeight: 48 })

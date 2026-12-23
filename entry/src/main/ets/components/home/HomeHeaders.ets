@@ -55,7 +55,7 @@ export struct HeadingPlus {
         Row() {
           this.Plus();
         }
-        .bindMenu(this.Menu, popMenuOptions(this.look!.palette, this.look!.isDark));
+        .bindMenu(this.Menu, popMenuOptions(this.look!.palette));
       }
     }
     .margin({ right: -13 });
@@ -180,7 +180,7 @@ export struct HomeComputerHeader {
     }
     .width('100%')
     .backgroundColor(this.look!.palette.app)
-    .bindContextMenu(this.Menu, ResponseType.LongPress, popContextOptions(this.look!.palette, this.look!.isDark));
+    .bindContextMenu(this.Menu, ResponseType.LongPress, popContextOptions(this.look!.palette));
   }
 }
 

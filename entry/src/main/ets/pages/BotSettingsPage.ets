@@ -98,6 +98,7 @@ import { BotNewWebhookSheet, BotWebhookSecretSheet } from './BotWebhookDetailPag
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { SettingSwitch } from '../components/SettingSwitch';
 import { Scrim } from '../components/Scrim';
+import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 type BotLimitField = 'concurrent' | 'daily' | 'time' | 'rounds';
 type BotSettingsSectionKey =
@@ -706,6 +707,7 @@ export struct BotSettingsPage {
           });
       }, (a: LiveAgent): string => a.id);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -724,6 +726,7 @@ export struct BotSettingsPage {
           });
       }, (c: ConfigChoice): string => `sm-${c.value}`);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -736,6 +739,7 @@ export struct BotSettingsPage {
           .onClick((): void => { void this.patchBot({ effort: choice.value }); });
       }, (c: ConfigChoice): string => `se-${c.value}`);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -757,6 +761,7 @@ export struct BotSettingsPage {
           .onClick((): void => this.removeGrant(bot, grant));
       }
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -767,6 +772,7 @@ export struct BotSettingsPage {
           .onClick((): void => this.confirmMoveHome(h));
       }, (h: HostSummary): string => `mh-${h.id}`);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -787,6 +793,7 @@ export struct BotSettingsPage {
           });
       }, (n: number): string => `lim-${field}-${n}`);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -815,7 +822,7 @@ export struct BotSettingsPage {
     .padding({ left: 14, right: 14, top: 12, bottom: 12 })
     .alignItems(VerticalAlign.Center)
     .enabled(this.online())
-    .bindMenu((): void => { this.LimitMenu(bot, field); });
+    .bindMenu(this.LimitMenu(bot, field), popMenuOptions(this.palette));
   }
 
   @Builder
@@ -1395,7 +1402,7 @@ export struct BotSettingsPage {
         }
         .width('100%')
         .padding({ left: 14, right: 14, top: 13, bottom: 13 })
-        .bindMenu((): void => { this.AgentMenu(bot); });
+        .bindMenu(this.AgentMenu(bot), popMenuOptions(this.palette));
 
         if (this.modelChoices(bot).length > 0) {
           Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
@@ -1411,7 +1418,7 @@ export struct BotSettingsPage {
           }
           .width('100%')
           .padding({ left: 14, right: 14, top: 13, bottom: 13 })
-          .bindMenu((): void => { this.ModelMenu(bot); });
+          .bindMenu(this.ModelMenu(bot), popMenuOptions(this.palette));
         }
 
         if (this.effortChoices(bot).length > 0) {
@@ -1428,7 +1435,7 @@ export struct BotSettingsPage {
           }
           .width('100%')
           .padding({ left: 14, right: 14, top: 13, bottom: 13 })
-          .bindMenu((): void => { this.EffortMenu(bot); });
+          .bindMenu(this.EffortMenu(bot), popMenuOptions(this.palette));
         }
 
         Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
@@ -1608,7 +1615,7 @@ export struct BotSettingsPage {
                 }
                 KettuIcon({ icon: 'chevron-down', iconSize: 11, tint: this.palette.faint });
               }
-              .bindMenu((): void => { this.GrantLevelMenu(bot, grant); });
+              .bindMenu(this.GrantLevelMenu(bot, grant), popMenuOptions(this.palette));
             }
             .width('100%')
             .padding({ left: 13, right: 13, top: 11, bottom: 11 });
@@ -2251,7 +2258,7 @@ export struct BotSettingsPage {
           }
           .width('100%')
           .padding(14)
-          .bindMenu(this.MoveHomeMenu);
+          .bindMenu(this.MoveHomeMenu, popMenuOptions(this.palette));
         }
       }
       .width('100%')

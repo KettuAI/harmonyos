@@ -38,6 +38,7 @@ import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { SettingSwitch } from '../components/SettingSwitch';
 import { Scrim } from '../components/Scrim';
+import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 // MARK: One-Time Signing Secret Sheet
 
@@ -605,6 +606,7 @@ export struct BotWebhookDetailPage {
           });
       }, (p: BotChannelProject): string => `wp-${p.hostId ?? 'self'}-${p.path}`);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   build() {
@@ -881,7 +883,7 @@ export struct BotWebhookDetailPage {
                 }
                 .width('100%')
                 .padding({ top: 4, bottom: 4 })
-                .bindMenu(this.ProjectMenu);
+                .bindMenu(this.ProjectMenu, popMenuOptions(this.palette));
 
                 Button(botV2Strings(this.lang()).save, { type: ButtonType.Normal })
                   .width('100%')

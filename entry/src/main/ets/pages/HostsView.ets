@@ -58,6 +58,7 @@ import { RemoteAccessPage } from './RemoteAccessPage';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { SettingSwitch } from '../components/SettingSwitch';
 import { Scrim } from '../components/Scrim';
+import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 interface HostRowStats {
   running: number;
@@ -385,6 +386,7 @@ struct ComputerRowItem {
           this.onRequestRemove();
         });
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   build() {
@@ -426,7 +428,7 @@ struct ComputerRowItem {
           .height(32)
           .backgroundColor(Color.Transparent)
           .accessibilityText(sessionStrings(this.strings.language).more)
-          .bindMenu(this.RowMenu);
+          .bindMenu(this.RowMenu, popMenuOptions(this.palette));
         }
         .width('100%')
         .alignItems(VerticalAlign.Center);

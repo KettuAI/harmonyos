@@ -84,6 +84,7 @@ import { ThemeBackgroundLayer } from './ThemeBackgroundLayer';
 import { UsageFormat } from './UsageFormat';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { SettingSwitch } from './SettingSwitch';
+import { MenuInk, popContextOptions } from './PopMenu';
 
 const TRAY_PADDING_VP: number = 8;
 const KEYCODE_TAB = 2049;
@@ -651,6 +652,7 @@ export struct ComposerBar {
         .enabled(this.canSend && !this.submitting && this.hasContent() && attachmentsReady(this.items))
         .onClick((): void => { void this.sendDraft('send'); });
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -664,6 +666,7 @@ export struct ComposerBar {
       MenuItem({ content: sessionStrings(this.strings.language).suggestionDismiss })
         .onClick((): void => { this.dismissSuggestion(); });
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   // MARK: Floating Popups & Attached Tabs Above Composer
@@ -1061,7 +1064,7 @@ export struct ComposerBar {
                 .responseRegion({ x: -8, y: -8, width: 44, height: 38 })
                 .accessibilityText(sessionStrings(this.strings.language).suggestionEditThis)
                 .onClick((): void => { this.acceptSuggestion(true); })
-                .bindContextMenu(this.SuggestionMenu, ResponseType.LongPress);
+                .bindContextMenu(this.SuggestionMenu, ResponseType.LongPress, popContextOptions(this.palette));
               }
               .width('100%')
               .alignItems(VerticalAlign.Bottom)
@@ -1122,7 +1125,7 @@ export struct ComposerBar {
             })
             .enabled((this.controls().enabled || (this.switchingToAgentId.length > 0 && this.hasContent() && this.online)) && !this.submitting)
             .accessibilityText(this.actionLabel())
-            .bindContextMenu(this.SendActions, ResponseType.LongPress);
+            .bindContextMenu(this.SendActions, ResponseType.LongPress, popContextOptions(this.palette));
           }
           .width('100%')
           .padding({ left: 8, right: 8, bottom: 8 })

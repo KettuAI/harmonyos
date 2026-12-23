@@ -52,6 +52,7 @@ import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { SettingSwitch } from '../components/SettingSwitch';
 import { Scrim } from '../components/Scrim';
+import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 @Component
 export struct BotChannelEntryPage {
@@ -267,6 +268,7 @@ export struct BotChannelEntryPage {
           .onClick((): void => { void this.patchBinding({ hasProject: true, project: proj }); });
       }, (p: BotChannelProject): string => `cp-${p.hostId ?? 'self'}-${p.path}`);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -838,7 +840,7 @@ export struct BotChannelEntryPage {
               }
               .width('100%')
               .padding({ left: 14, right: 14, top: 13, bottom: 13 })
-              .bindMenu(this.ProjectPickerMenu);
+              .bindMenu(this.ProjectPickerMenu, popMenuOptions(this.palette));
             }
             .width('100%')
             .backgroundColor(this.palette.card)

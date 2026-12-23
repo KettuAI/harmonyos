@@ -27,6 +27,7 @@ import { botChannelDotColor, BotPluginIconTile } from './BotBadges';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 import { SettingSwitch } from './SettingSwitch';
+import { MenuInk, popMenuOptions } from './PopMenu';
 
 @Component
 export struct BotChannelConfigSheet {
@@ -219,6 +220,7 @@ export struct BotChannelConfigSheet {
           .onClick((): void => { void this.configure({ hasDefaultBotId: true, defaultBotId: b.id }); });
       }, (b: BotView): string => b.id);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -232,6 +234,7 @@ export struct BotChannelConfigSheet {
           });
       }, (m: string): string => m);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   build() {
@@ -401,7 +404,7 @@ export struct BotChannelConfigSheet {
                   KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint });
                 }
                 .enabled(this.hostConnected() && !this.busy)
-                .bindMenu(this.DefaultBotMenu);
+                .bindMenu(this.DefaultBotMenu, popMenuOptions(this.palette));
               }
               .width('100%')
               .constraintSize({ minHeight: 48 })
@@ -425,7 +428,7 @@ export struct BotChannelConfigSheet {
                   KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint });
                 }
                 .enabled(this.hostConnected() && !this.busy)
-                .bindMenu(this.ReplyModeMenu);
+                .bindMenu(this.ReplyModeMenu, popMenuOptions(this.palette));
               }
               .width('100%')
               .constraintSize({ minHeight: 48 })

@@ -54,6 +54,7 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { SettingSwitch } from '../components/SettingSwitch';
 import { DrawerSize } from '../theme/Metrics';
+import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 type InspectorTab = 'overview' | 'tools' | 'calls' | 'logs' | 'settings';
 type ToolFilter = 'all' | 'on' | 'off' | 'held';
@@ -856,6 +857,7 @@ export struct McpServerPage {
           this.selectTab('settings');
         });
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   private summaryStatusLabel(srv: McpLibraryServer): string {
@@ -1987,7 +1989,7 @@ export struct McpServerPage {
         .width(40)
         .height(40)
         .backgroundColor(this.palette.card)
-        .bindMenu(this.OverflowMenu);
+        .bindMenu(this.OverflowMenu, popMenuOptions(this.palette));
       }
       .width('100%')
       .height(56)

@@ -76,6 +76,7 @@ import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { DrawerSize } from '../theme/Metrics';
+import { MenuInk, popMenuOptions } from './PopMenu';
 
 // MARK: 1. BotReceiptCard (bot_receipt)
 
@@ -560,6 +561,7 @@ export struct BotTargetAccessCard {
           .onClick((): void => { this.chosenLevel = lvl; });
       }, (lvl: BotGrantLevel): string => lvl);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   build() {
@@ -638,7 +640,7 @@ export struct BotTargetAccessCard {
             .padding({ left: 10, right: 10, top: 6, bottom: 6 })
             .borderRadius(999)
             .backgroundColor(this.palette.subtle)
-            .bindMenu(this.LevelMenu);
+            .bindMenu(this.LevelMenu, popMenuOptions(this.palette));
           }
 
           if (this.isRegisterProjectOnly()) {

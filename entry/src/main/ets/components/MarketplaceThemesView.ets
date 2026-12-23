@@ -77,6 +77,7 @@ import { VerifiedBadge } from './MarketplaceTiles';
 import { TurnDots } from './TurnDots';
 import { SettingSwitch } from './SettingSwitch';
 import { DrawerSize } from '../theme/Metrics';
+import { MenuInk, popMenuOptions } from './PopMenu';
 
 /** Compact preview swatch: verified listing image, single-mode card, or Light/Dark split card. */
 @Component
@@ -1433,6 +1434,7 @@ export struct InstalledThemesSection {
           });
       }
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -1467,7 +1469,7 @@ export struct InstalledThemesSection {
           .width(34)
           .height(34)
           .backgroundColor(this.palette.subtle)
-          .bindMenu(this.DetailOverflowMenu(this.currentDetailTheme()!));
+          .bindMenu(this.DetailOverflowMenu(this.currentDetailTheme()!), popMenuOptions(this.palette));
 
           Button({ type: ButtonType.Circle }) {
             KettuIcon({ icon: 'close', iconSize: 16, tint: this.palette.ink2 });

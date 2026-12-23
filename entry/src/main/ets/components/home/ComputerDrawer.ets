@@ -284,7 +284,7 @@ export struct ComputerDrawer {
     .onTouch((event: TouchEvent): void => {
       if (event.type === TouchType.Down) this.viewPlace = popPlaceOf(this.getUIContext(), VIEW_ID);
     })
-    .bindMenu(this.ViewMenu, popMenuOptions(this.palette, this.isDark, this.viewPlace));
+    .bindMenu(this.ViewMenu, popMenuOptions(this.palette, this.viewPlace));
     Row() {
       GlassGroupIcon({ icon: 'plus', label: this.w().addComputer, palette: this.palette });
     }
@@ -538,7 +538,7 @@ export struct ComputerDrawer {
     .accessibilitySelected(this.several() && this.picked() === host.id)
     .stateStyles({ pressed: this.pressedStyle, normal: this.normalStyle })
     .onClick((): void => this.pick(host.id))
-    .bindContextMenu(this.HostMenu(host), ResponseType.LongPress, popContextOptions(this.palette, this.isDark));
+    .bindContextMenu(this.HostMenu(host), ResponseType.LongPress, popContextOptions(this.palette));
   }
 
   private hostKey(host: HostSummary): string {

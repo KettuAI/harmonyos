@@ -44,6 +44,7 @@ import { OnboardingSnowStage } from '../components/OnboardingSnowStage';
 import { OwnRelayDiscoveryCard } from '../components/OwnRelayDiscoveryCard';
 import { TurnDots } from '../components/TurnDots';
 import { SettingSwitch } from '../components/SettingSwitch';
+import { PopEntry, PopMenu, popMenuOptions } from '../components/PopMenu';
 
 interface AgentTileSpec {
   media: Resource;
@@ -412,33 +413,24 @@ export struct WelcomeView {
     })
     .border({ width: 0.5, color: this.glassBorder() })
     .shadow({ radius: 10, color: this.isDark ? '#38000000' : '#14000000', offsetY: 2 })
-    .bindMenu(this.LanguageMenu());
+    .bindMenu(this.LanguageMenu(), popMenuOptions(this.palette));
   }
 
   @Builder
   private LanguageMenu() {
-    Menu() {
-      this.LanguageItem('system', this.strings.languageSystem);
-      this.LanguageItem('en', 'English');
-      this.LanguageItem('zh-CN', '简体中文');
-    }
-    .backgroundColor(this.palette.raised);
+    PopMenu({
+      entries: (): PopEntry[] => [
+        this.languageEntry('system', this.strings.languageSystem),
+        this.languageEntry('en', 'English'),
+        this.languageEntry('zh-CN', '简体中文'),
+      ],
+      palette: this.palette, isDark: this.isDark, textSizeIndex: this.store.textSizeIndex,
+    });
   }
 
-  @Builder
-  private LanguageItem(code: LanguagePreference, label: string) {
-    MenuItem({ content: label })
-      .selected(this.store.languagePreference === code)
-      .selectIcon(true)
-      .contentFontColor(this.palette.ink)
-      .onChange((selected: boolean) => {
-        if (selected) {
-          this.store.setLanguagePreference(code);
-        }
-      })
-      .onClick(() => {
-        this.store.setLanguagePreference(code);
-      });
+  private languageEntry(code: LanguagePreference, label: string): PopEntry {
+    return PopEntry.row(label, '', (): void => this.store.setLanguagePreference(code))
+      .checked(this.store.languagePreference === code);
   }
 
   @Builder

@@ -68,6 +68,7 @@ import { askLinkConfirmation } from '../components/LinkConfirmationSheet';
 import { TurnDots } from '../components/TurnDots';
 import { DrawerSize } from '../theme/Metrics';
 import { Scrim } from '../components/Scrim';
+import { PlainMenu, popMenuOptions } from '../components/PopMenu';
 
 const NO_PEERS_SCRIPT: string =
   "for(const k of ['RTCPeerConnection','webkitRTCPeerConnection','RTCDataChannel','RTCIceCandidate'," +
@@ -784,7 +785,7 @@ export struct ArtifactViewerPage {
             .border({ width: 0.5, color: this.isDark ? '#28FFFFFF' : this.palette.line })
             .clip(true)
             .justifyContent(FlexAlign.Center)
-            .bindMenu(this.moreMenu());
+            .bindMenu(PlainMenu({ items: this.moreMenu(), palette: this.palette, textSizeIndex: this.store.textSizeIndex }), popMenuOptions(this.palette));
         }
         .width('100%')
         .padding({ left: 14, right: 14, top: 12, bottom: 10 })

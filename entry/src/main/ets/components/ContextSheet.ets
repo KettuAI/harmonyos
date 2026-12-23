@@ -41,6 +41,7 @@ import { SiteIconBadge } from './SiteIconBadge';
 import { TurnDots } from './TurnDots';
 import { UsageFormat, usageText } from './UsageFormat';
 import { DrawerSize } from '../theme/Metrics';
+import { PlainMenu, popMenuOptions } from './PopMenu';
 
 interface ContextRpcParams {
   sessionId: string;
@@ -1067,7 +1068,7 @@ export struct ContextSheet {
                       .backgroundColor(Color.Transparent)
                       .enabled(this.connected())
                       .accessibilityText(this.t(`More for ${server.name}`, `${server.name} 更多操作`))
-                      .bindMenu([
+                      .bindMenu(PlainMenu({ items: [
                         {
                           value: this.t('Open server page', '打开服务器详情'),
                           enabled: !server.project,
@@ -1087,7 +1088,7 @@ export struct ContextSheet {
                           enabled: server.routed,
                           action: (): void => { void this.actMcp(server, 'off'); },
                         },
-                      ]);
+                      ], palette: this.palette, textSizeIndex: this.store.textSizeIndex }), popMenuOptions(this.palette));
                     }
                   }
                   .width('100%')

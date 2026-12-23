@@ -20,6 +20,7 @@ import type { WorkbenchSwarmCopy } from '../theme/WorkbenchSwarmStrings';
 import { KettuIcon } from '../components/KettuIcon';
 import { MarkdownText } from '../components/MarkdownText';
 import { TurnDots } from '../components/TurnDots';
+import { PlainMenu, popMenuOptions } from '../components/PopMenu';
 
 interface SentDmEntry {
   id: string;
@@ -191,7 +192,7 @@ export struct SwarmMemberDMPage {
           Row() { Text('•••').fontSize(14).fontWeight(600).fontColor(this.palette.ink); }
             .width(34).height(34).borderRadius(17).backgroundColor(this.palette.subtle)
             .justifyContent(FlexAlign.Center)
-            .bindMenu(this.memberMenu());
+            .bindMenu(PlainMenu({ items: this.memberMenu(), palette: this.palette, textSizeIndex: this.store.textSizeIndex }), popMenuOptions(this.palette));
         }
       }
       .width('100%')

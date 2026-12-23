@@ -37,6 +37,7 @@ import {
 import { TerminalKeyBar } from '../components/TerminalKeyBar';
 import { TurnDots } from '../components/TurnDots';
 import { DrawerSize } from '../theme/Metrics';
+import { PlainMenu, popMenuOptions } from '../components/PopMenu';
 
 const CELL_W_VP: number = 7.4;
 const CELL_H_VP: number = 16.5;
@@ -448,7 +449,7 @@ export struct TerminalPage {
           Row() { Text('•••').fontSize(14).fontWeight(600).fontColor(this.palette.ink); }
             .width(34).height(34).borderRadius(17).backgroundColor(this.palette.subtle)
             .justifyContent(FlexAlign.Center)
-            .bindMenu([
+            .bindMenu(PlainMenu({ items: [
               {
                 value: this.copy().rename,
                 action: (): void => {
@@ -464,7 +465,7 @@ export struct TerminalPage {
                   else void this.handleKill();
                 },
               },
-            ]);
+            ], palette: this.palette, textSizeIndex: this.store.textSizeIndex }), popMenuOptions(this.palette));
         }
         .width('100%').padding({ left: 14, right: 14, top: 12, bottom: 10 }).backgroundColor(this.palette.app);
       }

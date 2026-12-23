@@ -36,6 +36,7 @@ import { TurnDots } from '../components/TurnDots';
 import { marketplaceStrings } from '../theme/MarketplaceStrings';
 import { SettingSwitch } from '../components/SettingSwitch';
 import { Scrim } from '../components/Scrim';
+import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 type YamlViewMode = 'changes' | 'full';
 
@@ -214,6 +215,7 @@ export struct WorkflowDetailPage {
           void this.handleCheckUpdate();
         });
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   private async handleRemove(): Promise<void> {
@@ -265,7 +267,7 @@ export struct WorkflowDetailPage {
             .width(36)
             .height(36)
             .backgroundColor(this.palette.subtle)
-            .bindMenu(this.OverflowMenu);
+            .bindMenu(this.OverflowMenu, popMenuOptions(this.palette));
           }
         }
         .width('100%')

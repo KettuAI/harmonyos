@@ -33,6 +33,7 @@ import type { KettuStrings } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { DrawerSize } from '../theme/Metrics';
+import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 function copyListingLink(text: string): void {
   try {
@@ -471,6 +472,7 @@ export struct MarketplaceListingManagePage {
           this.deleteConfirmOpen = true;
         });
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   build() {
@@ -498,7 +500,7 @@ export struct MarketplaceListingManagePage {
         .width(40)
         .height(40)
         .backgroundColor(this.palette.card)
-        .bindMenu(this.OverflowMenu);
+        .bindMenu(this.OverflowMenu, popMenuOptions(this.palette));
       }
       .width('100%')
       .height(56)

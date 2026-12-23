@@ -6,6 +6,7 @@ import { scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 import { DrawerSize } from '../theme/Metrics';
+import { MenuInk, popMenuOptions } from './PopMenu';
 
 function tileKey(item: DraftTile): string {
   return `${item.key}/${!!item.thumb}/${!!item.record}/${!!item.confirming}/${item.error ?? ''}`;
@@ -125,6 +126,7 @@ struct AttachmentTile {
       MenuItem({ content: sessionStrings(this.strings.language).remove })
         .onClick((): void => this.onRemove(this.item.key));
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -172,7 +174,7 @@ struct AttachmentTile {
       if (this.item.pasted !== undefined) {
         Row() { this.Content(); }
           .margin({ top: 8, right: 8 })
-          .bindMenu(this.PasteMenu)
+          .bindMenu(this.PasteMenu, popMenuOptions(this.palette))
           .bindSheet($$this.previewing, this.Preview, { radius: DrawerSize.corners, height: SheetSize.LARGE });
       } else if (this.item.thumb !== undefined) {
         Row() { this.Content(); }

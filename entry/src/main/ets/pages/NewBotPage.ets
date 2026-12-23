@@ -50,6 +50,7 @@ import { BotGrantLevelPill, BotSshLevelPill } from '../components/BotV2Parts';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 @Component
 export struct NewBotPage {
@@ -259,6 +260,7 @@ export struct NewBotPage {
           .onClick((): void => this.applyExample(spec));
       }, (s: BotExampleSpec): string => s.id);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -277,6 +279,7 @@ export struct NewBotPage {
           });
       }, (h: HostSummary): string => h.id);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -291,6 +294,7 @@ export struct NewBotPage {
           });
       }, (a: LiveAgent): string => a.id);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -311,6 +315,7 @@ export struct NewBotPage {
           });
       }, (c: ConfigChoice): string => `nm-${c.value}`);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -323,6 +328,7 @@ export struct NewBotPage {
           .onClick((): void => { this.effort = c.value; });
       }, (c: ConfigChoice): string => `ne-${c.value}`);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   build() {
@@ -407,7 +413,7 @@ export struct NewBotPage {
               .backgroundColor(this.palette.card)
               .borderRadius(15)
               .border({ width: 0.5, color: this.palette.line })
-              .bindMenu(this.HostMenu);
+              .bindMenu(this.HostMenu, popMenuOptions(this.palette));
             }
 
             ListItem() {
@@ -593,7 +599,7 @@ export struct NewBotPage {
               }
               .width('100%')
               .padding({ left: 14, right: 14, top: 13, bottom: 13 })
-              .bindMenu(this.HostMenu);
+              .bindMenu(this.HostMenu, popMenuOptions(this.palette));
 
               Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
 
@@ -609,7 +615,7 @@ export struct NewBotPage {
               }
               .width('100%')
               .padding({ left: 14, right: 14, top: 13, bottom: 13 })
-              .bindMenu(this.AgentMenu);
+              .bindMenu(this.AgentMenu, popMenuOptions(this.palette));
 
               if (this.modelChoices().length > 0) {
                 Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
@@ -625,7 +631,7 @@ export struct NewBotPage {
                 }
                 .width('100%')
                 .padding({ left: 14, right: 14, top: 13, bottom: 13 })
-                .bindMenu(this.ModelMenu);
+                .bindMenu(this.ModelMenu, popMenuOptions(this.palette));
               }
 
               if (this.effortChoices().length > 0) {
@@ -642,7 +648,7 @@ export struct NewBotPage {
                 }
                 .width('100%')
                 .padding({ left: 14, right: 14, top: 13, bottom: 13 })
-                .bindMenu(this.EffortMenu);
+                .bindMenu(this.EffortMenu, popMenuOptions(this.palette));
               }
             }
             .width('100%')

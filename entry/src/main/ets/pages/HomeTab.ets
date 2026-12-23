@@ -683,7 +683,7 @@ export struct HomeTab {
       .borderRadius(HomeSize.selectedRadius)
       .opacity(this.veiled(line) ? 0 : this.dragging === line.id ? 0.6 : 1)
       .swipeAction(this.swipes(line))
-      .bindContextMenu(this.RowMenu(line), ResponseType.LongPress, popContextOptions(this.palette, this.isDark))
+      .bindContextMenu(this.RowMenu(line), ResponseType.LongPress, popContextOptions(this.palette))
       .draggable(this.canDrag(line))
       .onDragStart((): void => { this.dragging = line.id; })
       .onDragEnter((): void => this.pass(line))

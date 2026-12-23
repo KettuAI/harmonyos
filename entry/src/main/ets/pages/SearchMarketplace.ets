@@ -124,6 +124,7 @@ import type { KettuStrings } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
 import { SettingSwitch } from '../components/SettingSwitch';
 import { DrawerSize } from '../theme/Metrics';
+import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 interface MarketplaceRefreshParams {
   refresh?: boolean;
@@ -1287,6 +1288,7 @@ export struct SearchMarketplace {
           this.selectPrimarySpace('installed');
         });
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -1340,7 +1342,7 @@ export struct SearchMarketplace {
               .combine(TransitionEffect.scale({ x: 0.9, y: 0.9 }))
               .animation({ duration: this.store.reduceMotion ? 0 : 180, curve: Curve.EaseOut }),
           )
-          .bindMenu(this.InstalledAddMenu);
+          .bindMenu(this.InstalledAddMenu, popMenuOptions(this.palette));
         }
 
         // 右上角账号头像入口（优先使用账号显示名称，有待办时带橙点）

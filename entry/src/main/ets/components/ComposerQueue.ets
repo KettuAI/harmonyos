@@ -9,6 +9,7 @@ import type { AppLanguage } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
+import { PlainMenu, popMenuOptions } from './PopMenu';
 
 @Component
 export struct ComposerQueue {
@@ -93,7 +94,7 @@ export struct ComposerQueue {
       .backgroundColor(Color.Transparent)
       .accessibilityText(sessionStrings(this.language).more)
       .enabled(this.online)
-      .bindMenu([
+      .bindMenu(PlainMenu({ items: [
         {
           value: sessionStrings(this.language).queueEditAction,
           enabled: item.textOnly === true,
@@ -103,7 +104,7 @@ export struct ComposerQueue {
           value: sessionStrings(this.language).queueRemoveAction,
           action: (): void => { void this.onQueue(item, 'remove'); },
         },
-      ]);
+      ], palette: this.palette, textSizeIndex: this.textSizeIndex }), popMenuOptions(this.palette));
     }
     .width('100%')
     .padding({ left: 11, right: 6, top: 6, bottom: 6 })

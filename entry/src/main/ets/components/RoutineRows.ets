@@ -20,6 +20,7 @@ import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 import { SettingSwitch } from './SettingSwitch';
 import type { SwitchSaving } from './SettingSwitch';
+import { MenuInk, popContextOptions } from './PopMenu';
 
 @Component
 export struct RoutineRow {
@@ -178,7 +179,7 @@ export struct RoutineRow {
     .onClick((): void => {
       if (this.onOpen !== undefined) this.onOpen(this.routine);
     })
-    .bindContextMenu(this.RowMenu(), ResponseType.LongPress);
+    .bindContextMenu(this.RowMenu(), ResponseType.LongPress, popContextOptions(this.palette));
   }
 
   @Builder
@@ -210,6 +211,7 @@ export struct RoutineRow {
           });
       }
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 }
 

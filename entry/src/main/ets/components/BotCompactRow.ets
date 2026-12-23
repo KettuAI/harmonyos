@@ -18,6 +18,7 @@ import { BotAvatarView } from './BotAvatarView';
 import { BotChannelMicroTag, botContactSubtitle } from './BotBadges';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { MenuInk, popContextOptions } from './PopMenu';
 
 @Component
 export struct BotCompactRow {
@@ -95,6 +96,7 @@ export struct BotCompactRow {
           .onClick((): void => this.onEdit());
       }
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   build() {
@@ -227,6 +229,6 @@ export struct BotCompactRow {
       },
     })
     .onClick((): void => this.onOpen())
-    .bindContextMenu(this.ContextMenu, ResponseType.LongPress);
+    .bindContextMenu(this.ContextMenu, ResponseType.LongPress, popContextOptions(this.palette));
   }
 }

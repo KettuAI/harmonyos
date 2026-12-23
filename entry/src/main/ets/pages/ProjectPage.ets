@@ -60,7 +60,7 @@ import { HomeSheets } from '../components/home/HomeSheets';
 import { HostIcon } from '../components/HostIcon';
 import { ImportSessionsSheet } from '../components/ImportSessionsSheet';
 import { KettuIcon } from '../components/KettuIcon';
-import { popContextOptions, PopEntry, PopMenu } from '../components/PopMenu';
+import { popContextOptions, PopEntry, PopMenu, MenuInk, popMenuOptions } from '../components/PopMenu';
 import { ProjectIconMark } from '../components/ProjectIconMark';
 import { ProjectBotsAtWorkSheet } from '../components/ProjectBotsAtWorkSheet';
 import { openRequestHeadline } from '../components/RequestCopy';
@@ -528,6 +528,7 @@ export struct ProjectPage {
         }
       }
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -598,6 +599,7 @@ export struct ProjectPage {
         }
       }
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -701,6 +703,7 @@ export struct ProjectPage {
           .onClick((): void => this.dissolveNode(node));
       }
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -1020,7 +1023,7 @@ export struct ProjectPage {
         },
       });
     }
-    .bindContextMenu(this.WorkMenu(row), ResponseType.LongPress, popContextOptions(this.palette, this.isDark));
+    .bindContextMenu(this.WorkMenu(row), ResponseType.LongPress, popContextOptions(this.palette));
   }
 
   @Builder
@@ -1077,7 +1080,7 @@ export struct ProjectPage {
       .width('100%')
       .id(`proj-node-${node.id}`)
       .opacity(this.store.dustVeil.indexOf(`proj-node-${node.id}`) >= 0 ? 0 : 1)
-      .bindContextMenu((): void => { this.NodeContextMenu(node); }, ResponseType.LongPress);
+      .bindContextMenu(this.NodeContextMenu(node), ResponseType.LongPress, popContextOptions(this.palette));
     }
     .swipeAction({
       end: { builder: (): void => this.NodeSwipeEnd(node) },
@@ -1164,7 +1167,7 @@ export struct ProjectPage {
           }
           .layoutWeight(1)
           .alignItems(HorizontalAlign.Center)
-          .bindMenu(this.SwitcherMenu);
+          .bindMenu(this.SwitcherMenu, popMenuOptions(this.palette));
 
           // Trailing active Bots-at-work avatar pill + `...` menu button
           Row({ space: 6 }) {
@@ -1210,7 +1213,7 @@ export struct ProjectPage {
             .borderRadius(19)
             .border({ width: 0.5, color: this.glassBorder() })
             .shadow(this.glassShadow())
-            .bindMenu(this.TrailingMenu);
+            .bindMenu(this.TrailingMenu, popMenuOptions(this.palette));
           }
           .alignItems(VerticalAlign.Center);
         }

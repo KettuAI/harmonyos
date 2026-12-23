@@ -59,6 +59,7 @@ import {
 import { TurnDots } from './TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { Scrim } from './Scrim';
+import { MenuInk, popContextOptions } from './PopMenu';
 
 const BOT_SEARCH_DEBOUNCE_MS: number = 250;
 
@@ -487,6 +488,7 @@ export struct BotMemoryView {
           .onClick((): void => this.confirmDelete(entry));
       }
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -1148,7 +1150,7 @@ export struct BotMemoryView {
                   .borderRadius(14)
                   .border({ width: 0.5, color: this.palette.line })
                   .onClick((): void => this.openEntryReader(entry))
-                  .bindContextMenu((): void => { this.EntryContextMenu(entry); }, ResponseType.LongPress);
+                  .bindContextMenu(this.EntryContextMenu(entry), ResponseType.LongPress, popContextOptions(this.palette));
                 }
                 .swipeAction({
                   end: { builder: (): void => { this.EntrySwipeActions(entry); } },

@@ -59,6 +59,7 @@ import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { DrawerSize } from '../theme/Metrics';
 import { Scrim } from '../components/Scrim';
+import { MenuInk, popContextOptions, popMenuOptions } from '../components/PopMenu';
 
 let botHubScreenSeq: number = 0;
 
@@ -431,6 +432,7 @@ export struct BotPage {
           });
       }
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -464,6 +466,7 @@ export struct BotPage {
         .enabled(this.hostOnline())
         .onClick((): void => this.confirmDeleteChat(bot, chat));
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -600,7 +603,7 @@ export struct BotPage {
     })
     .alignItems(VerticalAlign.Center)
     .onClick((): void => this.onOpenChat(this.hostId, bot.id, chat.id))
-    .bindContextMenu((): void => { this.ChatContextMenu(bot, chat); }, ResponseType.LongPress);
+    .bindContextMenu(this.ChatContextMenu(bot, chat), ResponseType.LongPress, popContextOptions(this.palette));
   }
 
   @Builder
@@ -874,7 +877,7 @@ export struct BotPage {
             .borderRadius(18)
             .border({ width: 0.5, color: this.glassBorder() })
             .shadow(this.glassShadow())
-            .bindMenu(this.MoreMenu);
+            .bindMenu(this.MoreMenu, popMenuOptions(this.palette));
           }
         }
         .width('100%')

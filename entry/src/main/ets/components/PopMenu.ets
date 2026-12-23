@@ -2,13 +2,13 @@
 // text under a name. The one in use sits on a wash with its name in medium. A row that leads
 // further puts its own rows in the card's place.
 
-import { display } from '@kit.ArkUI';
+import { display, LengthMetrics } from '@kit.ArkUI';
 import { WINDOW_HEIGHT_KEY } from '../entryability/EntryAbility';
 import { MenuSize, TypeSize } from '../theme/Metrics';
 import type { ThemePalette } from '../theme/Palette';
 import { popHeight, popPlace, POP_BACK_ROW, POP_HEAD_ROW, POP_LINE_ROOM } from '../theme/PopPlace';
 import type { PopPlace } from '../theme/PopPlace';
-import { withAlpha } from '../theme/PullColors';
+import { isDarkInk, withAlpha } from '../theme/PullColors';
 import { scaledFont } from '../theme/Typography';
 import { glassOptions } from './GlassParts';
 import { HostIcon } from './HostIcon';
@@ -112,28 +112,49 @@ export function popPlaceOf(ui: UIContext, id: string): PopPlace {
     AppStorage.get<number>(WINDOW_HEIGHT_KEY) ?? 0);
 }
 
-/** For `bindMenu`, whose card is the glass itself; without `place` the system finds one. */
-export function popMenuOptions(palette: ThemePalette, isDark: boolean, place?: PopPlace): MenuOptions {
+/** For every `bindMenu`, whose card is the glass itself; without `place` the system finds one. */
+export function popMenuOptions(palette: ThemePalette, place?: PopPlace): MenuOptions {
   return {
     placement: place === undefined ? undefined : place.up ? Placement.TopRight : Placement.BottomRight,
     backgroundColor: withAlpha(palette.raised, 0.72),
     backgroundBlurStyle: BlurStyle.COMPONENT_REGULAR,
-    backgroundBlurStyleOptions: glassOptions(palette, isDark),
+    backgroundBlurStyleOptions: glassOptions(palette, isDarkInk(palette.ink)),
     borderRadius: MenuSize.radius,
     enableArrow: false,
   };
 }
 
-/** For a long press on a list's row, which lifts the row. */
-export function popContextOptions(palette: ThemePalette, isDark: boolean): ContextMenuOptions {
+/** For every `bindContextMenu`: a long press, which lifts what was pressed. */
+export function popContextOptions(palette: ThemePalette): ContextMenuOptions {
   return {
     backgroundColor: withAlpha(palette.raised, 0.72),
     backgroundBlurStyle: BlurStyle.COMPONENT_REGULAR,
-    backgroundBlurStyleOptions: glassOptions(palette, isDark),
+    backgroundBlurStyleOptions: glassOptions(palette, isDarkInk(palette.ink)),
     borderRadius: MenuSize.radius,
     enableArrow: false,
     preview: MenuPreviewMode.IMAGE,
   };
+}
+
+/**
+ * What a system `Menu` is written in. The system colours it by its own light or dark, which is not always the app's,
+ * so one opened with `popMenuOptions` takes the app's colours from here.
+ */
+export class MenuInk implements AttributeModifier<MenuAttribute> {
+  private palette: ThemePalette;
+
+  constructor(palette: ThemePalette) {
+    this.palette = palette;
+  }
+
+  applyNormalAttribute(menu: MenuAttribute): void {
+    const line: DividerStyleOptions = {
+      strokeWidth: LengthMetrics.vp(0.5), color: this.palette.line,
+      startMargin: LengthMetrics.vp(12), endMargin: LengthMetrics.vp(12),
+    };
+    menu.fontColor(this.palette.ink);
+    menu.menuItemGroupDivider(line);
+  }
 }
 
 @Component
@@ -343,4 +364,24 @@ export struct PopMenu {
     const screen = this.getUIContext().px2vp(display.getDefaultDisplaySync().width);
     return Math.min(widest, 320, screen - 64);
   }
+}
+
+export interface PlainMenuParts {
+  items: MenuElement[];
+  palette: ThemePalette;
+  textSizeIndex: number;
+}
+
+function plainEntries(items: MenuElement[]): PopEntry[] {
+  return items.map((item: MenuElement): PopEntry =>
+    PopEntry.row(item.value as string, '', (): void => item.action()).enabled(item.enabled !== false));
+}
+
+/** The small menu of a list that has only names, for `bindMenu` with `popMenuOptions`. */
+@Builder
+export function PlainMenu(parts: PlainMenuParts) {
+  PopMenu({
+    entries: (): PopEntry[] => plainEntries(parts.items), palette: parts.palette, isDark: isDarkInk(parts.palette.ink),
+    textSizeIndex: parts.textSizeIndex,
+  })
 }

@@ -35,6 +35,7 @@ import { rowDustCoordinator } from '../components/RowDustOverlay';
 import type { DustDissolvePiece } from '../components/RowDustOverlay';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { Scrim } from '../components/Scrim';
+import { MenuInk, popContextOptions, popMenuOptions } from '../components/PopMenu';
 
 interface DeleteConfirmTarget {
   sessions: SessionSummary[];
@@ -288,6 +289,7 @@ export struct ArchivedSessionsPage {
           .onClick((): void => { this.projectFilter = facet.filter; });
       }, (facet: ArchivedProjectFacet): string => facet.key);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -307,6 +309,7 @@ export struct ArchivedSessionsPage {
           .onClick((): void => { this.agentFilter = facet.agentId; });
       }, (facet: ArchivedAgentFacet): string => facet.agentId);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -319,6 +322,7 @@ export struct ArchivedSessionsPage {
       MenuItem({ content: projectStrings(this.lang()).deleteEllipsis })
         .onClick((): void => { this.deleteTarget = { sessions: [session] }; });
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -546,7 +550,7 @@ export struct ArchivedSessionsPage {
                 .padding({ left: 10, right: 9 })
                 .borderRadius(999)
                 .backgroundColor(this.projectFilter.kind !== 'all' ? this.palette.controlTint : this.palette.subtle)
-                .bindMenu(this.ProjectFilterMenu);
+                .bindMenu(this.ProjectFilterMenu, popMenuOptions(this.palette));
               }
 
               if (this.agentFacets().length > 1) {
@@ -570,7 +574,7 @@ export struct ArchivedSessionsPage {
                 .padding({ left: 10, right: 9 })
                 .borderRadius(999)
                 .backgroundColor(this.agentFilter !== undefined ? this.palette.controlTint : this.palette.subtle)
-                .bindMenu(this.AgentFilterMenu);
+                .bindMenu(this.AgentFilterMenu, popMenuOptions(this.palette));
               }
 
               if (this.hasActiveFilters()) {
@@ -758,7 +762,7 @@ export struct ArchivedSessionsPage {
                       this.onOpenSession(session.id);
                     }
                   })
-                  .bindContextMenu((): void => { this.RowContextMenu(session); }, ResponseType.LongPress);
+                  .bindContextMenu(this.RowContextMenu(session), ResponseType.LongPress, popContextOptions(this.palette));
                 }
                 .padding({ left: 16, right: 16 })
                 .swipeAction({

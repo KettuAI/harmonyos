@@ -34,6 +34,7 @@ import { BotCompactRow } from '../components/BotCompactRow';
 import { KettuButton } from '../components/KettuControls';
 import { KettuIcon } from '../components/KettuIcon';
 import { DrawerSize } from '../theme/Metrics';
+import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 const BOT_PINS_PREF_KEY: string = 'botsTabPinnedKeys';
 const BOT_SORT_PREF_KEY: string = 'botsTabSortMode';
@@ -247,6 +248,7 @@ export struct BotsTabView {
       })
         .onClick((): void => this.setSortMode('recent'));
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -295,7 +297,7 @@ export struct BotsTabView {
         .padding({ left: 10, right: 10, top: 6, bottom: 6 })
         .backgroundColor(this.palette.subtle)
         .borderRadius(999)
-        .bindMenu(this.SortMenu);
+        .bindMenu(this.SortMenu, popMenuOptions(this.palette));
       }
       .width('100%')
       .alignItems(VerticalAlign.Center);

@@ -39,6 +39,7 @@ import { ScheduleEditor } from '../components/ScheduleEditor';
 import { TurnDots } from '../components/TurnDots';
 import { SettingSwitch } from '../components/SettingSwitch';
 import { Scrim } from '../components/Scrim';
+import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 /** Liquid-glass banner shown at the top of SessionDetailPage when viewing a routine run. */
 @Component
@@ -440,7 +441,7 @@ export struct RoutinePage {
             })
             .border({ width: 0.5, color: this.isDark ? '#28FFFFFF' : this.palette.line })
             .clip(true)
-            .bindMenu(this.OverflowMenu());
+            .bindMenu(this.OverflowMenu(), popMenuOptions(this.palette));
           }
         }
         .width('100%')
@@ -516,6 +517,7 @@ export struct RoutinePage {
           });
       }
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder

@@ -15,6 +15,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
 import { DrawerSize } from '../theme/Metrics';
 import { Scrim } from '../components/Scrim';
+import { MenuInk, popContextOptions } from '../components/PopMenu';
 
 @Component
 export struct RecentlyDeletedArtifactsPage {
@@ -98,6 +99,7 @@ export struct RecentlyDeletedArtifactsPage {
           this.permanentTarget = art;
         });
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -218,7 +220,7 @@ export struct RecentlyDeletedArtifactsPage {
                 this.selected = art;
                 this.viewerOpen = true;
               })
-              .bindContextMenu((): void => { this.RowMenu(art); }, ResponseType.LongPress);
+              .bindContextMenu(this.RowMenu(art), ResponseType.LongPress, popContextOptions(this.palette));
             }, (a: ArtifactSummary): string => `${a.hostId}/${a.id}:${a.version}`);
 
             Text(this.copy().trashFooter)
