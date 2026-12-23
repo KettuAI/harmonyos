@@ -6,8 +6,8 @@ import {
   LiveHostOptions, PairedHost, parseHostRelayRoutePreference, parsePairingLink, registerHarmonyCrypto, RelayGroup,
   utf8Decode, utf8Encode, X25519KeyPair,
 } from '@kettu/kit';
-import { readPairedHosts } from './HostsLaunch';
-import type { PairedHostsRead } from './HostsLaunch';
+import { readPairedHosts, removeDamagedRecords } from './HostsLaunch';
+import type { PairedHostsRead, StoredHostRecord } from './HostsLaunch';
 import { relayRegions } from './RelayRegionStore';
 
 /** A dialer that pins certificate-pinned relay nodes against the verified region list. */
@@ -50,18 +50,32 @@ export class LiveHost {
     registerHarmonyCrypto();
   }
 
-  static async loadPairedHosts(): Promise<PairedHostsRead> {
+  private static async storedHosts(): Promise<StoredHostRecord[]> {
     const query = assetQuery();
     query.set(asset.Tag.RETURN_TYPE, asset.ReturnType.ATTRIBUTES);
-    let rows: asset.AssetMap[];
     try {
-      rows = await asset.query(query);
+      return (await asset.query(query)).map((row: asset.AssetMap): StoredHostRecord => ({
+        alias: row.get(asset.Tag.ALIAS) as Uint8Array,
+        data: row.get(asset.Tag.DATA_LABEL_NORMAL_2) as Uint8Array | undefined,
+      }));
     } catch (error) {
-      if ((error as BusinessError).code === asset.ErrorCode.NOT_FOUND) return { hosts: [], damaged: 0 };
+      if ((error as BusinessError).code === asset.ErrorCode.NOT_FOUND) return [];
       throw error as Error;
     }
-    return readPairedHosts(rows.map((row: asset.AssetMap): Uint8Array =>
-      row.get(asset.Tag.DATA_LABEL_NORMAL_2) as Uint8Array));
+  }
+
+  static async loadPairedHosts(): Promise<PairedHostsRead> {
+    return readPairedHosts((await LiveHost.storedHosts())
+      .map((record: StoredHostRecord): Uint8Array | undefined => record.data));
+  }
+
+  /** Deletes the records that cannot be read, as they are now: one paired again since is kept. */
+  static async forgetDamagedHosts(): Promise<void> {
+    await removeDamagedRecords(await LiveHost.storedHosts(), async (alias: Uint8Array): Promise<void> => {
+      const query = assetQuery();
+      query.set(asset.Tag.ALIAS, alias);
+      await asset.remove(query);
+    });
   }
 
   static async forgetHost(id: string): Promise<void> {

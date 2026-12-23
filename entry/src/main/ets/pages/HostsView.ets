@@ -606,6 +606,8 @@ export struct HostsView {
   @State fleetSheetOpen: boolean = false;
   @State confirmRemoveId: string = '';
   @State confirmRemoveName: string = '';
+  @State confirmingDamaged: boolean = false;
+  @State removingDamaged: boolean = false;
   private watchedLoadHosts: string[] = [];
   private scroller: Scroller = new Scroller();
 
@@ -1394,22 +1396,17 @@ export struct HostsView {
   }
 
   @Builder
-  private RemoveConfirmDialog() {
+  private RemoveConfirmDialog(title: string, body: string, onCancel: () => void, onRemove: () => void) {
     Stack() {
-      Scrim({
-        shade: this.palette.scrim,
-        onTap: (): void => {
-          this.confirmRemoveId = '';
-        },
-      });
+      Scrim({ shade: this.palette.scrim, onTap: onCancel });
 
       Column({ space: 10 }) {
-        Text(this.strings.hostsRemoveConfirmTitle.replace('%s', this.confirmRemoveName))
+        Text(title)
           .fontSize(scaledFont(18, this.store.textSizeIndex))
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.ink)
           .width('100%');
-        Text(this.strings.hostsRemoveConfirmBody)
+        Text(body)
           .fontSize(scaledFont(13.5, this.store.textSizeIndex))
           .lineHeight(scaledFont(20, this.store.textSizeIndex))
           .fontColor(this.palette.ink2)
@@ -1421,22 +1418,14 @@ export struct HostsView {
             .fontColor(this.palette.ink2)
             .padding({ left: 16, right: 16, top: 10, bottom: 10 })
             .borderRadius(10)
-            .onClick(() => {
-              this.confirmRemoveId = '';
-            });
+            .onClick((): void => onCancel());
           Text(this.strings.hostsRemoveAction)
             .fontSize(scaledFont(15, this.store.textSizeIndex))
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.dangerStrong)
             .padding({ left: 16, right: 10, top: 10, bottom: 10 })
             .borderRadius(10)
-            .onClick(() => {
-              const id = this.confirmRemoveId;
-              this.confirmRemoveId = '';
-              if (id.length > 0) {
-                void this.store.removeHost(id);
-              }
-            });
+            .onClick((): void => onRemove());
         }
         .width('100%')
         .margin({ top: 6 });
@@ -1454,6 +1443,15 @@ export struct HostsView {
     }
     .width('100%')
     .height('100%');
+  }
+
+  private async removeDamaged(): Promise<void> {
+    this.confirmingDamaged = false;
+    if (this.removingDamaged) return;
+    this.removingDamaged = true;
+    const removed = await this.store.removeDamagedHosts();
+    this.removingDamaged = false;
+    if (!removed) this.store.showToast(this.strings.hostRecordsRemoveFailed, '', undefined, 'alert');
   }
 
   private storageWarning(): string {
@@ -1594,6 +1592,18 @@ export struct HostsView {
                   .lineHeight(scaledFont(19, this.store.textSizeIndex))
                   .fontColor(this.palette.danger)
                   .layoutWeight(1);
+                if (this.store.damagedHosts > 0) {
+                  Text(this.strings.hostsRemoveAction)
+                    .fontSize(scaledFont(14, this.store.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.dangerStrong)
+                    .padding({ left: 10, right: 4, top: 12, bottom: 12 })
+                    .margin({ top: -8, bottom: -8 })
+                    .opacity(this.removingDamaged ? 0.5 : 1)
+                    .accessibilityRole(AccessibilityRoleType.BUTTON)
+                    .enabled(!this.removingDamaged)
+                    .onClick((): void => { this.confirmingDamaged = true; });
+                }
               }
               .width('100%')
               .padding({ left: 14, right: 14, top: 12, bottom: 12 })
@@ -1804,7 +1814,20 @@ export struct HostsView {
         });
 
       if (this.confirmRemoveId.length > 0) {
-        this.RemoveConfirmDialog();
+        this.RemoveConfirmDialog(
+          this.strings.hostsRemoveConfirmTitle.replace('%s', this.confirmRemoveName), this.strings.hostsRemoveConfirmBody,
+          (): void => { this.confirmRemoveId = ''; },
+          (): void => {
+            const id = this.confirmRemoveId;
+            this.confirmRemoveId = '';
+            if (id.length > 0) void this.store.removeHost(id);
+          },
+        );
+      } else if (this.confirmingDamaged) {
+        this.RemoveConfirmDialog(
+          this.strings.hostRecordsRemoveTitle, this.strings.hostRecordsRemoveBody,
+          (): void => { this.confirmingDamaged = false; }, (): void => { void this.removeDamaged(); },
+        );
       }
     }
     .width('100%')

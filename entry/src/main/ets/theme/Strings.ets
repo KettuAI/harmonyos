@@ -234,6 +234,9 @@ export interface KettuStrings {
   hostRecordDamaged: string;
   hostRecordsDamaged: string;
   hostRecordsOthersFine: string;
+  hostRecordsRemoveTitle: string;
+  hostRecordsRemoveBody: string;
+  hostRecordsRemoveFailed: string;
   hostsReading: string;
   hostsReadFailedTitle: string;
   hostsReadFailedNote: string;
@@ -850,6 +853,9 @@ const EN_STRINGS: KettuStrings = {
   hostRecordDamaged: 'The record of one computer could not be read. Pair it again to use it.',
   hostRecordsDamaged: 'The records of {n} computers could not be read. Pair them again to use them.',
   hostRecordsOthersFine: ' The others work as usual.',
+  hostRecordsRemoveTitle: 'Remove unreadable pairing records?',
+  hostRecordsRemoveBody: 'There is no telling which computer they were for. Your other computers are not affected. To use that one again, pair it again.',
+  hostRecordsRemoveFailed: 'Could not remove the records. They are still here, so try again.',
   hostsReading: 'Reading your computers…',
   hostsReadFailedTitle: 'Could not read your computers',
   hostsReadFailedNote: 'They are still paired; nothing was deleted. Try again, or restart this device if it keeps happening.',
@@ -1460,6 +1466,9 @@ const ZH_STRINGS: KettuStrings = {
   hostRecordDamaged: '有一台电脑的配对记录读不出来，重新配对后才能用。',
   hostRecordsDamaged: '有 {n} 台电脑的配对记录读不出来，重新配对后才能用。',
   hostRecordsOthersFine: '其他电脑照常使用。',
+  hostRecordsRemoveTitle: '移除读不出的配对记录？',
+  hostRecordsRemoveBody: '看不出是哪台电脑的记录。其他电脑不受影响；以后想用那台电脑，重新配对就行。',
+  hostRecordsRemoveFailed: '没能移除，记录还在，请再试一次。',
   hostsReading: '正在读取你的电脑…',
   hostsReadFailedTitle: '没能读到你的电脑',
   hostsReadFailedNote: '原来的配对都还在，没有被删除。请重试；如果一直这样，重启设备再试。',

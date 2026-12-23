@@ -292,6 +292,7 @@ function storeFixture() {
     static async updatePairedHost(host) { saved.push({ updated: host }); }
     static async loadPairedHosts() { return f.readHosts ? f.readHosts() : { hosts: [], damaged: 0 }; }
     static async forgetHost() {}
+    static async forgetDamagedHosts() { f.forgotten = (f.forgotten ?? 0) + 1; if (f.forget) await f.forget(); }
     setForeground() {}
     networkChanged() {}
     accountChanged() { this.accountChanges = (this.accountChanges ?? 0) + 1; }
@@ -1172,6 +1173,41 @@ test('records that are all damaged leave a way on, and are neither written nor r
   f.readHosts = async () => ({ hosts: [pairedHost], damaged: 1 });
   await f.store.retryHosts();
   assert.deepEqual([f.store.hosts.length, f.store.damagedHosts, f.store.hostStorageError], [1, 1, false]);
+});
+
+test('removing the damaged records leaves the computers that can be read', async () => {
+  const f = launchFixture(true);
+  f.readHosts = async () => ({ hosts: [pairedHost], damaged: 2 });
+  f.store.selectedHostId = 'gone';
+  await f.store.restoreHosts();
+  f.readHosts = async () => ({ hosts: [pairedHost], damaged: 0 });
+  assert.equal(await f.store.removeDamagedHosts(), true);
+  assert.deepEqual([f.store.damagedHosts, f.store.hosts.length, f.store.launchPage, f.store.selectedHostId], [0, 1, 'main', null]);
+});
+
+test('damaged records that could not be removed still count', async () => {
+  const f = launchFixture(true);
+  f.readHosts = async () => ({ hosts: [pairedHost], damaged: 2 });
+  await f.store.restoreHosts();
+  f.forget = async () => { throw new Error('locked'); };
+  // One of the two went before it failed.
+  f.readHosts = async () => ({ hosts: [pairedHost], damaged: 1 });
+  assert.equal(await f.store.removeDamagedHosts(), false);
+  assert.deepEqual([f.store.damagedHosts, f.store.hosts.length], [1, 1]);
+  f.readHosts = async () => { throw new Error('locked'); };
+  assert.equal(await f.store.removeDamagedHosts(), false);
+  assert.equal(f.store.damagedHosts, 1);
+});
+
+test('removing the damaged records of the only computers starts over like removing the last one', async () => {
+  const f = launchFixture();
+  f.account.state = { ...f.account.state, status: 'signedOut' };
+  f.readHosts = async () => ({ hosts: [], damaged: 1 });
+  await f.store.restoreHosts();
+  f.store.passHostsRead();
+  f.readHosts = async () => ({ hosts: [], damaged: 0 });
+  assert.equal(await f.store.removeDamagedHosts(), true);
+  assert.equal(f.store.launchPage, 'welcome');
 });
 
 test('a damaged record counts until its computer is paired again', async () => {

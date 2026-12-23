@@ -9112,6 +9112,37 @@ export class AppStore {
     } catch { /* The last count stands. */ }
   }
 
+  /** Deletes the pairing records that cannot be read, and only those. False when any of them is still there. */
+  async removeDamagedHosts(): Promise<boolean> {
+    let removed = true;
+    try {
+      await LiveHost.forgetDamagedHosts();
+    } catch {
+      removed = false;
+    }
+    try {
+      this.damagedHosts = (await this.readHosts()).damaged;
+    } catch {
+      return false;
+    }
+    if (!removed || this.damagedHosts > 0) return false;
+    if (this.selectedHostId !== null && !this.savedHosts.has(this.selectedHostId)) {
+      this.selectedHostId = null;
+      writeAppearancePref(APPEARANCE_KEY_HOST_FILTER, '');
+    }
+    if (this.hostsRead === 'failed') this.hostsRead = 'ready';
+    this.startOverWithoutHosts();
+    return true;
+  }
+
+  private startOverWithoutHosts(): void {
+    // With a record that could not be read there still is a computer.
+    if (this.hosts.length === 0 && this.damagedHosts === 0 && !this.hostStorageError && accountSession.state.status !== 'signedIn') {
+      this.hostsReadPassed = false;
+      this.restartOnboarding();
+    }
+  }
+
   /** Opens Home without the computers that cannot be read. Their records stay, and are read again as before. */
   passHostsRead(): void {
     this.hostsReadPassed = true;
@@ -9376,10 +9407,7 @@ export class AppStore {
       this.selectedHostId = null;
       writeAppearancePref(APPEARANCE_KEY_HOST_FILTER, '');
     }
-    // With a record that could not be read there still is a computer.
-    if (this.hosts.length === 0 && this.damagedHosts === 0 && !this.hostStorageError && accountSession.state.status !== 'signedIn') {
-      this.restartOnboarding();
-    }
+    this.startOverWithoutHosts();
     void this.refreshDevices();
   }
 
