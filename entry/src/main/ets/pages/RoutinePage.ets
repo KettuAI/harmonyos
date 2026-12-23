@@ -589,7 +589,7 @@ export struct RoutinePage {
               .layoutWeight(1);
 
               SettingSwitch({
-                on: rt.enabled,
+                on: (this.routine() ?? rt).enabled,
                 usable: this.hostOnline(),
                 onColor: this.palette.switchOn, track: this.palette.track,
                 onSet: (isOn: boolean) => this.patchRoutine({ enabled: isOn }),

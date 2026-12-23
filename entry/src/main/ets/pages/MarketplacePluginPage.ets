@@ -321,7 +321,7 @@ export struct MarketplacePluginPage {
           .layoutWeight(1);
 
           SettingSwitch({
-            on: p.values[setting.key]?.boolValue ?? setting.defaultBool ?? false,
+            on: (this.currentPlugin() ?? p).values[setting.key]?.boolValue ?? setting.defaultBool ?? false,
             onColor: this.palette.switchOn, track: this.palette.track,
             onSet: (isOn: boolean) => this.store.setHostPluginSetting(this.hostId, p.id, setting.key, isOn),
           });
@@ -903,7 +903,7 @@ export struct MarketplacePluginPage {
             .fontColor(this.palette.ink)
             .layoutWeight(1);
           SettingSwitch({
-            on: p.enabled,
+            on: (this.currentPlugin() ?? p).enabled,
             usable: !this.busyAction,
             onColor: this.palette.switchOn, track: this.palette.track,
             onSet: (isOn: boolean) => this.runToggle(p, isOn),

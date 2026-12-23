@@ -15,7 +15,7 @@ const FOLLOW_MS: number = 1200;
 
 @Component
 export struct SettingSwitch {
-  /** What is really on. */
+  /** What is really on, read from the state itself: what a `@Builder` was given stays as it was. */
   @Prop @Watch('follow') on: boolean = false;
   @Prop usable: boolean = true;
   @Prop onColor: string = '';

@@ -491,17 +491,18 @@ export struct BotSettingsPage {
     void this.patchBot({ grants: next });
   }
 
+  // The sections get `bot` once and do not hear of its changes, so what a switch shows is read from the Bot as it is.
   private collab(bot: BotView): BotCollab {
-    return bot.collab ?? standardBotCollab();
+    return (this.bot() ?? bot).collab ?? standardBotCollab();
   }
 
   private notify(bot: BotView): BotNotify {
-    return bot.notify ?? standardBotNotify();
+    return (this.bot() ?? bot).notify ?? standardBotNotify();
   }
 
   private updateCollab(bot: BotView, change: (next: BotCollab) => void): Promise<boolean> {
     return this.patchInTurn((): BotChanges => {
-      const cur = this.collab(this.bot() ?? bot);
+      const cur = this.collab(bot);
       const next: BotCollab = {
         acceptHandoffs: cur.acceptHandoffs, isPrivate: cur.isPrivate, exceptions: cur.exceptions.slice(),
       };
@@ -519,7 +520,7 @@ export struct BotSettingsPage {
 
   private updateNotify(bot: BotView, change: (next: BotNotify) => void): Promise<boolean> {
     return this.patchInTurn((): BotChanges => {
-      const cur = this.notify(this.bot() ?? bot);
+      const cur = this.notify(bot);
       const next: BotNotify = { waiting: cur.waiting, done: cur.done, failed: cur.failed };
       change(next);
       return { notify: next };

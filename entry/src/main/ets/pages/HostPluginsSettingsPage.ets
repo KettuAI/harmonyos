@@ -71,6 +71,11 @@ export struct HostPluginsSettingsPage {
     return this.store.hostPluginsByHost[this.hostId] ?? [];
   }
 
+  /** A row gets its plugin once, so what can change is read from the plugin as it is. */
+  private nowOf(plugin: InstalledKettuPlugin): InstalledKettuPlugin {
+    return this.plugins().find((p: InstalledKettuPlugin): boolean => p.id === plugin.id) ?? plugin;
+  }
+
   private draftKey(pluginId: string, key: string): string {
     return `${pluginId}:${key}`;
   }
@@ -127,7 +132,7 @@ export struct HostPluginsSettingsPage {
             }
           }.alignItems(HorizontalAlign.Start).layoutWeight(1);
           SettingSwitch({
-            on: plugin.values[setting.key]?.boolValue ?? setting.defaultBool ?? false,
+            on: this.nowOf(plugin).values[setting.key]?.boolValue ?? setting.defaultBool ?? false,
             onColor: this.palette.switchOn, track: this.palette.track,
             onSet: (isOn: boolean) => this.store.setHostPluginSetting(this.hostId, plugin.id, setting.key, isOn),
           });

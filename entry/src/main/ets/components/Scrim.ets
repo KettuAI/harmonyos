@@ -6,7 +6,8 @@ import { backSteps } from '../state/BackSteps';
  */
 export function dialogCover(onBack: () => void): ContentCoverOptions {
   return {
-    modalTransition: ModalTransition.ALPHA,
+    // With another transition the page under it fades out.
+    modalTransition: ModalTransition.NONE,
     backgroundColor: '#00000000',
     onWillDismiss: (): void => onBack(),
   };

@@ -2340,7 +2340,7 @@ export struct SearchMarketplace {
                           }
                           this.InstalledItemRow(item);
                         },
-                        (item: MarketplaceInstalledItem): string => `grp-${kind}-${item.id}`,
+                        (item: MarketplaceInstalledItem): string => `grp-${kind}-${item.id}-${item.enabled}`,
                       );
                     }
                     .width('100%')

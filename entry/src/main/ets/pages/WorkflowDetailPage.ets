@@ -464,7 +464,7 @@ export struct WorkflowDetailPage {
           .layoutWeight(1);
 
           SettingSwitch({
-            on: e.enabled !== false,
+            on: (this.entry() ?? e).enabled !== false,
             usable: this.hostOnline() && !this.togglingEnabled,
             onColor: this.palette.switchOn, track: this.palette.track,
             onSet: (isOn: boolean) => this.handleToggleEnabled(e, isOn),

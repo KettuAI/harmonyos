@@ -1151,14 +1151,14 @@ export struct McpServerPage {
 
             if (this.terminalToggleRevision % 2 === 0) {
               SettingSwitch({
-                on: this.alsoInTerminalChecked(srv),
+                on: this.alsoInTerminalChecked(this.server ?? srv),
                 usable: !this.saving,
                 onColor: this.palette.switchOn, track: this.palette.track,
                 onSet: (isOn: boolean) => this.toggleAlsoInTerminal(isOn),
               });
             } else {
               SettingSwitch({
-                on: this.alsoInTerminalChecked(srv),
+                on: this.alsoInTerminalChecked(this.server ?? srv),
                 usable: !this.saving,
                 onColor: this.palette.switchOn, track: this.palette.track,
                 onSet: (isOn: boolean) => this.toggleAlsoInTerminal(isOn),
@@ -1220,7 +1220,7 @@ export struct McpServerPage {
                 .layoutWeight(1);
 
                 SettingSwitch({
-                  on: srv.toolsOff.indexOf(tool.name) < 0,
+                  on: (this.server ?? srv).toolsOff.indexOf(tool.name) < 0,
                   onColor: this.palette.switchOn, track: this.palette.track,
                   onSet: (_isOn: boolean) => this.toggleTool(tool.name),
                 });
@@ -1351,7 +1351,7 @@ export struct McpServerPage {
               .fontColor(this.palette.ink)
               .layoutWeight(1);
             SettingSwitch({
-              on: srv.on,
+              on: (this.server ?? srv).on,
               onColor: this.palette.switchOn, track: this.palette.track,
               onSet: (isOn: boolean) => this.toggleServerOn(isOn),
             });
@@ -1537,7 +1537,7 @@ export struct McpServerPage {
                 .onClick((): void => { this.reviewSheetOpen = true; });
             } else {
               SettingSwitch({
-                on: srv.toolsOff.indexOf(tool.name) < 0,
+                on: (this.server ?? srv).toolsOff.indexOf(tool.name) < 0,
                 onColor: this.palette.switchOn, track: this.palette.track,
                 onSet: (_isOn: boolean) => this.toggleTool(tool.name),
               });
@@ -1548,7 +1548,7 @@ export struct McpServerPage {
           .borderRadius(12)
           .backgroundColor(this.palette.card)
           .border({ width: 0.5, color: this.palette.line });
-        }, (tool: McpToolInfo): string => `${tool.name}:${srv.toolsOff.indexOf(tool.name) < 0}:${tool.held === true}`);
+        }, (tool: McpToolInfo): string => `${tool.name}:${tool.held === true}`);
       }
     }
     .width('100%');
@@ -1744,7 +1744,7 @@ export struct McpServerPage {
           .fontColor(this.palette.ink)
           .layoutWeight(1);
         SettingSwitch({
-          on: srv.on,
+          on: (this.server ?? srv).on,
           onColor: this.palette.switchOn, track: this.palette.track,
           onSet: (isOn: boolean) => this.toggleServerOn(isOn),
         });

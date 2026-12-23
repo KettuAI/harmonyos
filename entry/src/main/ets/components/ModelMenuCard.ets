@@ -893,7 +893,7 @@ export struct ModelMenuCard {
           }, (option: SessionConfig): string => option.id);
           ForEach(switchesOf(this.options), (option: SessionConfig) => {
             this.SwitchRow(option);
-          }, (option: SessionConfig): string => option.id);
+          }, (option: SessionConfig): string => `${option.id}:${isBooleanOn(option)}`);
         }
         if (this.agents.length > 1) {
           this.SwitchAgentRow();

@@ -1992,7 +1992,7 @@ export struct RemoteAccessPage {
       ForEach(this.relayChainEntries(), (entry: RelayChainEntry, index: number) => {
         Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
         this.MultiRelaySlotRow(entry, index, this.relayChainEntries().length);
-      }, (entry: RelayChainEntry) => `${entry.slot}/${entry.enabled}/${entry.rank ?? 'auto'}/${entry.connected}/${entry.bestRtt ?? ''}/${entry.name ?? ''}/${entry.lockedReason ?? ''}`);
+      }, (entry: RelayChainEntry) => `${entry.slot}/${entry.enabled}/${entry.settingEnabled}/${entry.rank ?? 'auto'}/${entry.connected}/${entry.bestRtt ?? ''}/${entry.name ?? ''}/${entry.lockedReason ?? ''}`);
 
       Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
 

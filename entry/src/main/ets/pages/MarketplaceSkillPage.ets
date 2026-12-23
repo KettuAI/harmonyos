@@ -564,7 +564,7 @@ export struct MarketplaceSkillPage {
             .width('100%')
             .padding({ left: 16, right: 16, top: 12, bottom: 12 })
             .alignItems(VerticalAlign.Center);
-          }, (row: ParsedSkillTerminalRow): string => row.agentId);
+          }, (row: ParsedSkillTerminalRow): string => `${row.agentId}:${row.on}`);
         }
         .width('100%')
         .borderRadius(20)
@@ -658,10 +658,16 @@ export struct MarketplaceSkillPage {
             .fontColor(this.palette.ink)
             .layoutWeight(1);
           SettingSwitch({
-            on: s.on,
+            on: (this.skill ?? s).on,
             usable: !this.saving,
             onColor: this.palette.switchOn, track: this.palette.track,
-            onSet: (isOn: boolean) => this.saveSkillUpdate({ id: s.id, name: s.name, description: s.description, source: s.source, origin: s.origin, version: s.version, agents: s.agents, on: isOn, raw: s.raw, }),
+            onSet: (isOn: boolean) => {
+              const now = this.skill ?? s;
+              return this.saveSkillUpdate({
+                id: now.id, name: now.name, description: now.description, source: now.source, origin: now.origin,
+                version: now.version, agents: now.agents, on: isOn, raw: now.raw,
+              });
+            },
           });
         }
         .width('100%')

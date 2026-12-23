@@ -1289,7 +1289,7 @@ export struct MarketplaceBuiltInSheet {
                   .width('100%')
                   .padding({ left: 16, right: 16, top: 12, bottom: 12 })
                   .alignItems(VerticalAlign.Center);
-                }, (sk: ParsedBuiltinSkillInfo): string => sk.name);
+                }, (sk: ParsedBuiltinSkillInfo): string => `${sk.name}:${sk.enabled}`);
               }
               .width('100%')
               .borderRadius(20)

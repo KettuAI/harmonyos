@@ -151,6 +151,11 @@ export struct ModelProvidersPage {
       this.store.requestHost(this.hostId, method, params);
   }
 
+  /** The page of a provider gets it once, so what can change is read from the provider as it is. */
+  private nowOf(p: HostModelProvider): HostModelProvider {
+    return this.providers.find((one: HostModelProvider): boolean => one.id === p.id) ?? p;
+  }
+
   private selectedProvider(): HostModelProvider | undefined {
     for (let i = 0; i < this.providers.length; i++) {
       if (this.providers[i].id === this.selectedId) return this.providers[i];
@@ -404,7 +409,7 @@ export struct ModelProvidersPage {
   }
 
   private async toggleModel(p: HostModelProvider, modelId: string, enabled: boolean): Promise<void> {
-    const nextModels = changedProviderModels(p.models, modelId, { enabled });
+    const nextModels = changedProviderModels(this.nowOf(p).models, modelId, { enabled });
     try {
       await updateModelProvider(this.rpc(), p.id, { models: nextModels });
       await this.reloadAll();
@@ -414,7 +419,7 @@ export struct ModelProvidersPage {
   }
 
   private async updateModelContext(p: HostModelProvider, modelId: string, contextWindow: number): Promise<void> {
-    const nextModels = changedProviderModels(p.models, modelId, { contextWindow });
+    const nextModels = changedProviderModels(this.nowOf(p).models, modelId, { contextWindow });
     try {
       await updateModelProvider(this.rpc(), p.id, { models: nextModels });
       this.contextSheetOpen = false;
@@ -427,7 +432,7 @@ export struct ModelProvidersPage {
   private async addCustomModel(p: HostModelProvider): Promise<void> {
     const id = this.newModelId.trim();
     if (id.length === 0) return;
-    const nextModels = p.models.slice();
+    const nextModels = this.nowOf(p).models.slice();
     nextModels.push({
       id,
       name: this.newModelName.trim().length > 0 ? this.newModelName.trim() : undefined,
@@ -940,7 +945,7 @@ export struct ModelProvidersPage {
               .fontColor(this.palette.ink)
               .layoutWeight(1)
             SettingSwitch({
-              on: p.enabled,
+              on: this.nowOf(p).enabled,
               onColor: this.palette.switchOn, track: this.palette.track,
               onSet: (isOn: boolean) => this.toggleProviderEnabled(p, isOn),
             })
@@ -962,7 +967,7 @@ export struct ModelProvidersPage {
               .alignItems(HorizontalAlign.Start)
               .layoutWeight(1)
               SettingSwitch({
-                on: p.followPresetUpdates === true,
+                on: this.nowOf(p).followPresetUpdates === true,
                 onColor: this.palette.switchOn, track: this.palette.track,
                 onSet: (isOn: boolean) => this.toggleFollowPreset(p, isOn),
               })
@@ -1191,7 +1196,7 @@ export struct ModelProvidersPage {
           .width('100%')
           .padding({ left: 16, right: 16, top: 14, bottom: 4 })
 
-          ForEach(p.models, (m: ProviderModel, idx: number) => {
+          ForEach(this.nowOf(p).models, (m: ProviderModel, idx: number) => {
             if (idx > 0) {
               Divider().color(this.palette.lineSubtle).margin({ left: 16 })
             }
@@ -1242,7 +1247,7 @@ export struct ModelProvidersPage {
             }
             .width('100%')
             .padding({ left: 16, right: 14, top: 10, bottom: 10 })
-          }, (m: ProviderModel) => m.id)
+          }, (m: ProviderModel) => `${m.id}:${m.enabled}:${m.contextWindow ?? ''}`)
         }
         .width('100%')
         .padding({ bottom: 6 })
@@ -1508,7 +1513,7 @@ export struct ModelProvidersPage {
               }
               .width('100%')
               .padding({ top: 6, bottom: 6 })
-            }, (m: ProviderModel) => `wiz-${m.id}`)
+            }, (m: ProviderModel) => `wiz-${m.id}:${m.enabled}`)
 
             Row({ space: 10 }) {
               Button(providersThemesStrings(this.lang).providersBack)
