@@ -15,6 +15,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SoftSwitch } from '../components/SoftSwitch';
 
 @Component
 export struct HostAgentsPage {
@@ -156,7 +157,7 @@ export struct HostAgentsPage {
                       TurnDots({ phase: 'chase', color: this.palette.control, dotGridSize: 15 });
                     } else {
                       Toggle({ type: ToggleType.Switch, isOn: agent.enabled })
-                        .selectedColor(this.palette.switchOn)
+                        .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                         .onChange((isOn: boolean): void => {
                           if (isOn !== agent.enabled) {
                             void this.store.setHostAgentEnabled(this.hostId, agent.id, isOn);

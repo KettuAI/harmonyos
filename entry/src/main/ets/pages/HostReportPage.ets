@@ -32,6 +32,7 @@ import { PageTitleBar } from '../components/PageTitleBar';
 import { showAppToast } from '../components/ToastOverlay';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SoftSwitch } from '../components/SoftSwitch';
 
 @Component
 export struct HostReportPage {
@@ -219,7 +220,7 @@ export struct HostReportPage {
         .fontColor(this.palette.ink)
         .layoutWeight(1);
       Toggle({ type: ToggleType.Switch, isOn: value })
-        .selectedColor(this.palette.switchOn)
+        .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
         .onChange((isOn: boolean): void => {
           onChange(isOn);
           this.builtReport = null;

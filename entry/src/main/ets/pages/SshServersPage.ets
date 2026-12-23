@@ -49,6 +49,7 @@ import { HostIcon } from '../components/HostIcon';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY, TOP_INSET_KEY } from '../entryability/EntryAbility';
+import { SoftSwitch } from '../components/SoftSwitch';
 
 type SshTierFilter = 'all' | 'standard' | 'production';
 const SSH_TIER_FILTERS: SshTierFilter[] = ['all', 'standard', 'production'];
@@ -504,7 +505,7 @@ export struct SshServersPage {
                       type: ToggleType.Switch,
                       isOn: this.confirmedMismatchIds.includes(pr.serverId),
                     })
-                      .selectedColor(this.palette.switchOn)
+                      .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                       .onChange((isOn: boolean) => this.toggleMismatchConfirm(pr.serverId, isOn))
                   }
                   .width('100%')
@@ -722,7 +723,7 @@ export struct SshServersPage {
             .layoutWeight(1)
 
             Toggle({ type: ToggleType.Switch, isOn: this.vault.enabled })
-              .selectedColor(this.palette.switchOn)
+              .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
               .onChange((isOn: boolean) => {
                 void setSshVaultEnabled(this.rpc(), isOn).then((snap: SshVaultFullSnapshot) => {
                   this.vault = snap;

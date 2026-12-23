@@ -61,6 +61,7 @@ import { ModelProvidersPage } from './ModelProvidersPage';
 import { SshServersPage } from './SshServersPage';
 import { CloudSyncPage } from './CloudSyncPage';
 import { RemoteAccessPage } from './RemoteAccessPage';
+import { SoftSwitch } from '../components/SoftSwitch';
 
 export type HostManageDestination =
   | 'general'
@@ -729,7 +730,7 @@ export struct HostViewPage {
 
                         if (this.online()) {
                           Toggle({ type: ToggleType.Switch, isOn: agent.enabled })
-                            .selectedColor(this.palette.switchOn)
+                            .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                             .onChange((isOn: boolean): void => {
                               if (isOn !== agent.enabled) {
                                 void this.store.setHostAgentEnabled(this.hostId, agent.id, isOn);

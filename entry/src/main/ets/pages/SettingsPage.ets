@@ -92,6 +92,7 @@ import { MarkdownText } from '../components/MarkdownText';
 import { TurnDots } from '../components/TurnDots';
 import { showAppToast } from '../components/ToastOverlay';
 import type { PlanLimitDisplayMode } from '../state/UsageLimitsModel';
+import { SoftSwitch } from '../components/SoftSwitch';
 
 export type YouSubPage =
   'none' | 'account' | 'appearance' | 'language' | 'about' | 'storage' | 'help' | 'connection' | 'security' | 'input' | 'whatsNew'
@@ -2680,7 +2681,7 @@ export struct SettingsPage {
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1);
           Toggle({ type: ToggleType.Switch, isOn: this.store.returnToSend })
-            .selectedColor(this.palette.switchOn)
+            .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
             .onChange((on: boolean) => {
               this.store.setReturnToSend(on);
             });
@@ -2900,7 +2901,7 @@ export struct SettingsPage {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1);
       Toggle({ type: ToggleType.Switch, isOn: this.store.reduceMotion })
-        .selectedColor(this.palette.switchOn)
+        .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
         .onChange((on: boolean) => {
           this.store.setReduceMotion(on);
         });

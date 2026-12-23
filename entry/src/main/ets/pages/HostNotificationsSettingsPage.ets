@@ -24,6 +24,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SoftSwitch } from '../components/SoftSwitch';
 
 @Component
 export struct HostNotificationsSettingsPage {
@@ -163,7 +164,7 @@ export struct HostNotificationsSettingsPage {
                         type: ToggleType.Switch,
                         isOn: isNotificationKindEnabled(this.notifState()!.choices, kind),
                       })
-                        .selectedColor(this.palette.switchOn)
+                        .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                         .onChange((isOn: boolean): void => {
                           if (isOn !== isNotificationKindEnabled(this.notifState()!.choices, kind)) {
                             this.toggleKind(kind, isOn);
@@ -191,7 +192,7 @@ export struct HostNotificationsSettingsPage {
                       .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
                   }.alignItems(HorizontalAlign.Start).layoutWeight(1);
                   Toggle({ type: ToggleType.Switch, isOn: this.notifState()!.choices.onlyAway })
-                    .selectedColor(this.palette.switchOn)
+                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                     .onChange((isOn: boolean): void => {
                       if (isOn !== this.notifState()!.choices.onlyAway) {
                         void this.store.updateHostNotifications(this.hostId, { onlyAway: isOn });
@@ -209,7 +210,7 @@ export struct HostNotificationsSettingsPage {
                       .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
                   }.alignItems(HorizontalAlign.Start).layoutWeight(1);
                   Toggle({ type: ToggleType.Switch, isOn: this.notifState()!.choices.details })
-                    .selectedColor(this.palette.switchOn)
+                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                     .onChange((isOn: boolean): void => {
                       if (isOn !== this.notifState()!.choices.details) {
                         void this.store.updateHostNotifications(this.hostId, { details: isOn });

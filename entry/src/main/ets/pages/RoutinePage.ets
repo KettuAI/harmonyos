@@ -37,6 +37,7 @@ import { RoutineScopeRows, RoutineTimeLimitRow, RoutineWhereRows } from '../comp
 import type { RoutineWhereSelection } from '../components/RoutineForm';
 import { ScheduleEditor } from '../components/ScheduleEditor';
 import { TurnDots } from '../components/TurnDots';
+import { SoftSwitch } from '../components/SoftSwitch';
 
 /** Liquid-glass banner shown at the top of SessionDetailPage when viewing a routine run. */
 @Component
@@ -582,7 +583,7 @@ export struct RoutinePage {
               .layoutWeight(1);
 
               Toggle({ type: ToggleType.Switch, isOn: rt.enabled })
-                .selectedColor(this.palette.switchOn)
+                .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                 .enabled(this.hostOnline())
                 .onChange((isOn: boolean): void => {
                   if (isOn !== rt.enabled) {

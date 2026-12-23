@@ -16,6 +16,7 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { showAppToast } from '../components/ToastOverlay';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SoftSwitch } from '../components/SoftSwitch';
 
 @Component
 export struct HostGeneralSettingsPage {
@@ -117,7 +118,7 @@ export struct HostGeneralSettingsPage {
                     .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
                 }.alignItems(HorizontalAlign.Start).layoutWeight(1);
                 Toggle({ type: ToggleType.Switch, isOn: this.settings()!.general.promptSuggestions !== false })
-                  .selectedColor(this.palette.switchOn)
+                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                   .onChange((isOn: boolean): void => {
                     if (isOn !== (this.settings()!.general.promptSuggestions !== false)) {
                       void this.store.updateHostSettingsPatch(this.hostId, { general: { promptSuggestions: isOn } });
@@ -135,7 +136,7 @@ export struct HostGeneralSettingsPage {
                     .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
                 }.alignItems(HorizontalAlign.Start).layoutWeight(1);
                 Toggle({ type: ToggleType.Switch, isOn: this.settings()!.general.sessionTitles !== false })
-                  .selectedColor(this.palette.switchOn)
+                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                   .onChange((isOn: boolean): void => {
                     if (isOn !== (this.settings()!.general.sessionTitles !== false)) {
                       void this.store.updateHostSettingsPatch(this.hostId, { general: { sessionTitles: isOn } });
@@ -149,7 +150,7 @@ export struct HostGeneralSettingsPage {
                 Text(hostAdminStrings(this.strings.language).generalUsageAlerts)
                   .fontSize(scaledFont(15, this.store.textSizeIndex)).fontColor(this.palette.ink).layoutWeight(1);
                 Toggle({ type: ToggleType.Switch, isOn: this.settings()!.usage.alert })
-                  .selectedColor(this.palette.switchOn)
+                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                   .onChange((isOn: boolean): void => {
                     if (isOn !== this.settings()!.usage.alert) {
                       void this.store.updateHostSettingsPatch(this.hostId, { usage: { alert: isOn } });
@@ -163,7 +164,7 @@ export struct HostGeneralSettingsPage {
                   Text(hostAdminStrings(this.strings.language).generalWorkflowsEnabled)
                     .fontSize(scaledFont(15, this.store.textSizeIndex)).fontColor(this.palette.ink).layoutWeight(1);
                   Toggle({ type: ToggleType.Switch, isOn: this.settings()!.workflow!.enabled })
-                    .selectedColor(this.palette.switchOn)
+                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                     .onChange((isOn: boolean): void => {
                       if (isOn !== this.settings()!.workflow!.enabled) {
                         void this.store.updateHostSettingsPatch(this.hostId, { workflow: { enabled: isOn } });
@@ -178,7 +179,7 @@ export struct HostGeneralSettingsPage {
                   Text(hostAdminStrings(this.strings.language).generalCloudEnabled)
                     .fontSize(scaledFont(15, this.store.textSizeIndex)).fontColor(this.palette.ink).layoutWeight(1);
                   Toggle({ type: ToggleType.Switch, isOn: this.settings()!.cloud!.enabled })
-                    .selectedColor(this.palette.switchOn)
+                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                     .onChange((isOn: boolean): void => {
                       if (isOn !== this.settings()!.cloud!.enabled) {
                         void this.store.updateHostSettingsPatch(this.hostId, { cloud: { enabled: isOn } });
@@ -263,7 +264,7 @@ export struct HostGeneralSettingsPage {
                     }
                   }.alignItems(HorizontalAlign.Start).layoutWeight(1);
                   Toggle({ type: ToggleType.Switch, isOn: this.settings()!.idleSessions?.enabled ?? this.idleState?.enabled ?? true })
-                    .selectedColor(this.palette.switchOn)
+                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                     .onChange((isOn: boolean): void => {
                       void this.store.updateHostSettingsPatch(this.hostId, { idleSessions: { enabled: isOn } });
                     });

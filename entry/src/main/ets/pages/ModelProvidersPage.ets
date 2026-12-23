@@ -47,6 +47,7 @@ import { HostIcon } from '../components/HostIcon';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY, TOP_INSET_KEY } from '../entryability/EntryAbility';
+import { SoftSwitch } from '../components/SoftSwitch';
 
 const WIZARD_CATEGORIES: ProviderCategory[] = ['builtin', 'aggregator', 'local'];
 
@@ -906,7 +907,7 @@ export struct ModelProvidersPage {
               .fontColor(this.palette.ink)
               .layoutWeight(1)
             Toggle({ type: ToggleType.Switch, isOn: p.enabled })
-              .selectedColor(this.palette.switchOn)
+              .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
               .onChange((isOn: boolean) => { void this.toggleProviderEnabled(p, isOn); })
           }
           .width('100%')
@@ -926,7 +927,7 @@ export struct ModelProvidersPage {
               .alignItems(HorizontalAlign.Start)
               .layoutWeight(1)
               Toggle({ type: ToggleType.Switch, isOn: p.followPresetUpdates === true })
-                .selectedColor(this.palette.switchOn)
+                .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                 .onChange((isOn: boolean) => { void this.toggleFollowPreset(p, isOn); })
             }
             .width('100%')
@@ -1185,7 +1186,7 @@ export struct ModelProvidersPage {
                 })
 
               Toggle({ type: ToggleType.Switch, isOn: m.enabled })
-                .selectedColor(this.palette.switchOn)
+                .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                 .onChange((isOn: boolean) => { void this.toggleModel(p, m.id, isOn); })
             }
             .width('100%')
@@ -1492,7 +1493,7 @@ export struct ModelProvidersPage {
                   .fontColor(this.palette.ink)
                   .layoutWeight(1)
                 Toggle({ type: ToggleType.Switch, isOn: m.enabled })
-                  .selectedColor(this.palette.switchOn)
+                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                   .onChange((isOn: boolean) => {
                     const next = this.wizardModels.slice();
                     next[idx] = {

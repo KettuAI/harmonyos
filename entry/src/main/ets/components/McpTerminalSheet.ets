@@ -20,6 +20,7 @@ import type { AppLanguage } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { SoftSwitch } from './SoftSwitch';
 
 export type McpTerminalSheetMode = 'manage' | 'on' | 'off' | 'drift' | 'restore';
 
@@ -288,7 +289,7 @@ export struct McpTerminalSheet {
               .layoutWeight(1);
 
               Toggle({ type: ToggleType.Switch, isOn: row.on })
-                .selectedColor(this.palette.switchOn)
+                .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                 .enabled(!mcpTerminalSwitchDisabled(row))
                 .onChange((isOn: boolean): void => {
                   if (isOn !== row.on) {

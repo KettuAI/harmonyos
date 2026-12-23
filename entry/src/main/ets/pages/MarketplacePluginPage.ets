@@ -31,6 +31,7 @@ import { DARK_PALETTE, ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SoftSwitch } from '../components/SoftSwitch';
 
 function setDraftMap(src: Record<string, string>, key: string, val: string): Record<string, string> {
   const next: Record<string, string> = {};
@@ -319,7 +320,7 @@ export struct MarketplacePluginPage {
             type: ToggleType.Switch,
             isOn: p.values[setting.key]?.boolValue ?? setting.defaultBool ?? false,
           })
-            .selectedColor(this.palette.switchOn)
+            .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
             .onChange((isOn: boolean): void => {
               void this.store.setHostPluginSetting(this.hostId, p.id, setting.key, isOn);
             });
@@ -900,7 +901,7 @@ export struct MarketplacePluginPage {
             .fontColor(this.palette.ink)
             .layoutWeight(1);
           Toggle({ type: ToggleType.Switch, isOn: p.enabled })
-            .selectedColor(this.palette.switchOn)
+            .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
             .enabled(!this.busyAction)
             .onChange((isOn: boolean): void => {
               if (isOn !== p.enabled) void this.runToggle(p, isOn);

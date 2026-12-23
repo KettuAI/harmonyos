@@ -26,6 +26,7 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { botChannelDotColor, BotPluginIconTile } from './BotBadges';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { SoftSwitch } from './SoftSwitch';
 
 @Component
 export struct BotChannelConfigSheet {
@@ -357,7 +358,7 @@ export struct BotChannelConfigSheet {
                 .fontColor(this.palette.ink);
               Blank();
               Toggle({ type: ToggleType.Switch, isOn: this.liveChannel().config.enabled })
-                .selectedColor(this.palette.switchOn)
+                .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                 .enabled(this.hostConnected() && !this.busy)
                 .onChange((isOn: boolean): void => {
                   if (isOn !== this.liveChannel().config.enabled) void this.configure({ enabled: isOn });
@@ -375,7 +376,7 @@ export struct BotChannelConfigSheet {
                   .fontColor(this.palette.ink);
                 Blank();
                 Toggle({ type: ToggleType.Switch, isOn: this.currentBinding().enabled })
-                  .selectedColor(this.palette.switchOn)
+                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                   .enabled(this.hostConnected() && !this.busy)
                   .onChange((isOn: boolean): void => {
                     if (isOn !== this.currentBinding().enabled) {
@@ -441,7 +442,7 @@ export struct BotChannelConfigSheet {
                   .fontColor(this.palette.ink);
                 Blank();
                 Toggle({ type: ToggleType.Switch, isOn: this.liveChannel().config.allowGroupMention })
-                  .selectedColor(this.palette.switchOn)
+                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                   .enabled(this.hostConnected() && !this.busy)
                   .onChange((isOn: boolean): void => {
                     if (isOn !== this.liveChannel().config.allowGroupMention) {

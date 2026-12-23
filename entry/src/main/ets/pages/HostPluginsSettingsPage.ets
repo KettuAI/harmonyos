@@ -30,6 +30,7 @@ import { PageTitleBar } from '../components/PageTitleBar';
 import { showAppToast } from '../components/ToastOverlay';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SoftSwitch } from '../components/SoftSwitch';
 
 @Component
 export struct HostPluginsSettingsPage {
@@ -129,7 +130,7 @@ export struct HostPluginsSettingsPage {
             type: ToggleType.Switch,
             isOn: plugin.values[setting.key]?.boolValue ?? setting.defaultBool ?? false,
           })
-            .selectedColor(this.palette.switchOn)
+            .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
             .onChange((isOn: boolean): void => {
               void this.store.setHostPluginSetting(this.hostId, plugin.id, setting.key, isOn);
             });
@@ -289,7 +290,7 @@ export struct HostPluginsSettingsPage {
                   });
 
                   Toggle({ type: ToggleType.Switch, isOn: plugin.enabled })
-                    .selectedColor(this.palette.switchOn)
+                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                     .onChange((isOn: boolean): void => {
                       if (isOn !== plugin.enabled) {
                         void this.store.setHostPluginEnabled(this.hostId, plugin.id, isOn);

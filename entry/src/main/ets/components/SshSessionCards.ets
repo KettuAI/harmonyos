@@ -43,6 +43,7 @@ import { KettuIcon } from './KettuIcon';
 import { RequestWaitingFooter } from './RequestCardParts';
 import { showAppToast } from './ToastOverlay';
 import { TurnDots } from './TurnDots';
+import { SoftSwitch } from './SoftSwitch';
 
 const ACCESS_COLLAPSED_TARGETS: number = 5;
 const EXEC_COLLAPSED_TARGETS: number = 6;
@@ -1104,7 +1105,7 @@ export struct SshExecCard {
                     .fontColor(this.palette.ink)
                     .layoutWeight(1);
                   Toggle({ type: ToggleType.Switch, isOn: this.useCanary })
-                    .selectedColor(this.palette.switchOn)
+                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                     .enabled(this.online && !this.busy)
                     .onChange((isOn: boolean): void => { this.useCanary = isOn; });
                 }
@@ -2044,7 +2045,7 @@ export struct SshExecDock {
               .fontColor(this.palette.ink)
               .layoutWeight(1);
             Toggle({ type: ToggleType.Switch, isOn: this.useCanary })
-              .selectedColor(this.palette.switchOn)
+              .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
               .enabled(this.online && !this.busy)
               .onChange((isOn: boolean): void => { this.useCanary = isOn; });
           }

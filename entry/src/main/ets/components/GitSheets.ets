@@ -30,6 +30,7 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { askLinkConfirmation } from './LinkConfirmationSheet';
 import { TurnDots } from './TurnDots';
+import { SoftSwitch } from './SoftSwitch';
 
 // MARK: - CommitSheet
 
@@ -483,7 +484,7 @@ export struct CreatePullRequestSheet {
           Row() {
             Text(this.copy().openAsDraft).fontSize(14.5).fontColor(this.palette.ink).layoutWeight(1);
             Toggle({ type: ToggleType.Switch, isOn: this.draft })
-              .selectedColor(this.palette.switchOn)
+              .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
               .onChange((on: boolean): void => { this.draft = on; });
           }
           .width('100%')

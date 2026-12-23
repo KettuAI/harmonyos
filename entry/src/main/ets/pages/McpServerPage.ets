@@ -52,6 +52,7 @@ import { DARK_PALETTE, ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SoftSwitch } from '../components/SoftSwitch';
 
 type InspectorTab = 'overview' | 'tools' | 'calls' | 'logs' | 'settings';
 type ToolFilter = 'all' | 'on' | 'off' | 'held';
@@ -1146,7 +1147,7 @@ export struct McpServerPage {
 
             if (this.terminalToggleRevision % 2 === 0) {
               Toggle({ type: ToggleType.Switch, isOn: this.alsoInTerminalChecked(srv) })
-                .selectedColor(this.palette.switchOn)
+                .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                 .enabled(!this.saving)
                 .onChange((isOn: boolean): void => {
                   if (isOn !== this.alsoInTerminalChecked(srv)) {
@@ -1155,7 +1156,7 @@ export struct McpServerPage {
                 });
             } else {
               Toggle({ type: ToggleType.Switch, isOn: this.alsoInTerminalChecked(srv) })
-                .selectedColor(this.palette.switchOn)
+                .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                 .enabled(!this.saving)
                 .onChange((isOn: boolean): void => {
                   if (isOn !== this.alsoInTerminalChecked(srv)) {
@@ -1219,7 +1220,7 @@ export struct McpServerPage {
                 .layoutWeight(1);
 
                 Toggle({ type: ToggleType.Switch, isOn: srv.toolsOff.indexOf(tool.name) < 0 })
-                  .selectedColor(this.palette.switchOn)
+                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                   .onChange((isOn: boolean): void => {
                     const currentlyOn = srv.toolsOff.indexOf(tool.name) < 0;
                     if (isOn !== currentlyOn) this.toggleTool(tool.name);
@@ -1351,7 +1352,7 @@ export struct McpServerPage {
               .fontColor(this.palette.ink)
               .layoutWeight(1);
             Toggle({ type: ToggleType.Switch, isOn: srv.on })
-              .selectedColor(this.palette.switchOn)
+              .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
               .onChange((isOn: boolean): void => {
                 if (isOn !== srv.on) this.toggleServerOn(isOn);
               });
@@ -1537,7 +1538,7 @@ export struct McpServerPage {
                 .onClick((): void => { this.reviewSheetOpen = true; });
             } else {
               Toggle({ type: ToggleType.Switch, isOn: srv.toolsOff.indexOf(tool.name) < 0 })
-                .selectedColor(this.palette.switchOn)
+                .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                 .onChange((_isOn: boolean): void => this.toggleTool(tool.name));
             }
           }
@@ -1742,7 +1743,7 @@ export struct McpServerPage {
           .fontColor(this.palette.ink)
           .layoutWeight(1);
         Toggle({ type: ToggleType.Switch, isOn: srv.on })
-          .selectedColor(this.palette.switchOn)
+          .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
           .onChange((isOn: boolean): void => this.toggleServerOn(isOn));
       }
       .width('100%')

@@ -18,6 +18,7 @@ import {
 } from '../theme/RoutineStrings';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { SoftSwitch } from './SoftSwitch';
 
 @Component
 export struct RoutineRow {
@@ -133,7 +134,7 @@ export struct RoutineRow {
         .layoutWeight(1);
 
         Toggle({ type: ToggleType.Switch, isOn: this.routine.enabled })
-          .selectedColor(this.palette.switchOn)
+          .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
           .enabled(this.hostOnline)
           .onChange((isOn: boolean): void => {
             if (isOn !== this.routine.enabled && this.onToggle !== undefined) {

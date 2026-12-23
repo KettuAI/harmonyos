@@ -122,6 +122,7 @@ import {
 } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
+import { SoftSwitch } from '../components/SoftSwitch';
 
 interface MarketplaceRefreshParams {
   refresh?: boolean;
@@ -2023,7 +2024,7 @@ export struct SearchMarketplace {
 
       if (this.canToggleRow(item)) {
         Toggle({ type: ToggleType.Switch, isOn: item.enabled })
-          .selectedColor(this.palette.switchOn)
+          .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
           .onChange((isOn: boolean): void => {
             if (isOn !== item.enabled) {
               void this.toggleInstalledItem(item, isOn);

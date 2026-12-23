@@ -32,6 +32,7 @@ import { MarketplaceStrings, marketplaceStrings } from '../theme/MarketplaceStri
 import { DARK_PALETTE, ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { SoftSwitch } from './SoftSwitch';
 
 type AddGitHubKind = 'skill' | 'plugin' | 'workflow';
 type AddFolderKind = 'skill' | 'plugin' | 'bundle';
@@ -1279,7 +1280,7 @@ export struct MarketplaceBuiltInSheet {
                     .layoutWeight(1);
 
                     Toggle({ type: ToggleType.Switch, isOn: sk.enabled && !sk.disabledByGroup })
-                      .selectedColor(this.palette.switchOn)
+                      .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                       .enabled(!sk.disabledByGroup && this.savingName.length === 0)
                       .onChange((isOn: boolean): void => {
                         if (isOn !== sk.enabled) {

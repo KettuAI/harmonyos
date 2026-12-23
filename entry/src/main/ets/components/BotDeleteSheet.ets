@@ -18,6 +18,7 @@ import { saveBotExportZip } from './BotV2Parts';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SoftSwitch } from './SoftSwitch';
 
 @Component
 export struct BotDeleteSheet {
@@ -215,7 +216,7 @@ export struct BotDeleteSheet {
                 .alignItems(HorizontalAlign.Start);
 
                 Toggle({ type: ToggleType.Switch, isOn: this.keepSessions })
-                  .selectedColor(this.palette.switchOn)
+                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                   .enabled(!this.working)
                   .onChange((v: boolean): void => { this.keepSessions = v; });
               }
@@ -232,7 +233,7 @@ export struct BotDeleteSheet {
                   .layoutWeight(1);
 
                 Toggle({ type: ToggleType.Switch, isOn: this.exportFirst })
-                  .selectedColor(this.palette.switchOn)
+                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                   .enabled(!this.working)
                   .onChange((v: boolean): void => { this.exportFirst = v; });
               }

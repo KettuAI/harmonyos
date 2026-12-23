@@ -36,6 +36,7 @@ import { copyPlainText } from '../components/BotV2Parts';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SoftSwitch } from '../components/SoftSwitch';
 
 // MARK: One-Time Signing Secret Sheet
 
@@ -658,7 +659,7 @@ export struct BotWebhookDetailPage {
                     .fontColor(this.palette.ink)
                     .layoutWeight(1);
                   Toggle({ type: ToggleType.Switch, isOn: this.webhook()!.enabled })
-                    .selectedColor(this.palette.switchOn)
+                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                     .enabled(this.online())
                     .onChange((val: boolean): void => {
                       void this.store.updateBotWebhook(this.hostId, this.botId, this.webhookId, { enabled: val }).catch(() => {});

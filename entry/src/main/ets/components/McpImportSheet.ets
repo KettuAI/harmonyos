@@ -26,6 +26,7 @@ import type { AppLanguage } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { SoftSwitch } from './SoftSwitch';
 
 function copyClipboardText(text: string): void {
   try {
@@ -262,7 +263,7 @@ export struct McpImportSheet {
                       .fontColor(this.palette.warning)
                       .layoutWeight(1);
                     Toggle({ type: ToggleType.Switch, isOn: this.draftAt(idx)?.another === true })
-                      .selectedColor(this.palette.switchOn)
+                      .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                       .onChange((isOn: boolean): void => {
                         const cur = this.draftAt(idx);
                         if (cur === undefined) return;

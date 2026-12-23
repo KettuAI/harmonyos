@@ -13,6 +13,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SoftSwitch } from '../components/SoftSwitch';
 
 @Component
 export struct WorktreeSettingsPage {
@@ -252,7 +253,7 @@ export struct WorktreeSettingsPage {
               .layoutWeight(1);
 
               Toggle({ type: ToggleType.Switch, isOn: this.waitForSetup })
-                .selectedColor(this.palette.switchOn)
+                .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                 .enabled(this.terminalAllowed() && this.hostOnline())
                 .onChange((on: boolean): void => {
                   this.waitForSetup = on;

@@ -30,6 +30,7 @@ import {
 } from '../theme/RoutineStrings';
 import { KettuIcon } from './KettuIcon';
 import { ProjectIconMark } from './ProjectIconMark';
+import { SoftSwitch } from './SoftSwitch';
 
 export interface RoutineWhereSelection {
   hostId: string;
@@ -542,7 +543,7 @@ export struct RoutineScopeRows {
         .layoutWeight(1);
 
         Toggle({ type: ToggleType.Switch, isOn: this.scope.web })
-          .selectedColor(this.palette.switchOn)
+          .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
           .enabled(!this.disabled)
           .onChange((isOn: boolean): void => this.setWeb(isOn));
       }

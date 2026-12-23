@@ -67,6 +67,7 @@ import { showAppToast } from '../components/ToastOverlay';
 import { TurnDots } from '../components/TurnDots';
 import { MemoryEntryPage } from './MemoryEntryPage';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SoftSwitch } from '../components/SoftSwitch';
 
 const FOLLOW_DEFAULT_SENTINEL: string = '__follow_default__';
 const SEARCH_DEBOUNCE_MS: number = 250;
@@ -714,7 +715,7 @@ export struct HostMemoryPage {
                   .fontColor(this.palette.ink)
                   .layoutWeight(1);
                 Toggle({ type: ToggleType.Switch, isOn: this.overview?.enabled === true })
-                  .selectedColor(this.palette.switchOn)
+                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                   .onChange((isOn: boolean): void => {
                     if (this.overview !== null && isOn !== this.overview.enabled) {
                       void this.toggleEnabled(isOn);

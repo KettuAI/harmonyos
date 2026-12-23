@@ -26,6 +26,7 @@ import { PageTitleBar } from '../components/PageTitleBar';
 import { showAppToast } from '../components/ToastOverlay';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SoftSwitch } from '../components/SoftSwitch';
 
 @Component
 export struct HostSharingSettingsPage {
@@ -175,7 +176,7 @@ export struct HostSharingSettingsPage {
                       .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
                   }.alignItems(HorizontalAlign.Start).layoutWeight(1);
                   Toggle({ type: ToggleType.Switch, isOn: this.sharing()!.auto!.enabled })
-                    .selectedColor(this.palette.switchOn)
+                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                     .onChange((isOn: boolean): void => {
                       if (isOn !== this.sharing()!.auto!.enabled) {
                         void this.store.setHostAutoPublish(this.hostId, isOn);

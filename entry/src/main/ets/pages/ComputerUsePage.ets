@@ -57,6 +57,7 @@ import { PageTitleBar } from '../components/PageTitleBar';
 import { showAppToast } from '../components/ToastOverlay';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SoftSwitch } from '../components/SoftSwitch';
 
 function rawIdFromFullSession(fullSessionId: string): string {
   const idx = fullSessionId.indexOf('/');
@@ -503,7 +504,7 @@ export struct ComputerLiveView {
                 Text(formatLiveCopy(this.copy().computerToggleOnHost, 'host', this.hostName()))
                   .fontSize(14.5).fontWeight(FontWeight.Medium).fontColor(this.palette.ink).layoutWeight(1);
                 Toggle({ type: ToggleType.Switch, isOn: this.computerEnabledOnHost() })
-                  .selectedColor(this.palette.switchOn)
+                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                   .enabled(!this.toggleBusy)
                   .onChange((isOn: boolean): void => {
                     if (isOn !== this.computerEnabledOnHost()) {
@@ -779,7 +780,7 @@ export struct ComputerUsePage {
                   .fontColor(this.palette.ink)
                   .layoutWeight(1);
                 Toggle({ type: ToggleType.Switch, isOn: this.cuaSettings().enabled })
-                  .selectedColor(this.palette.switchOn)
+                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                   .enabled(!this.toggleBusy)
                   .onChange((isOn: boolean): void => {
                     if (isOn !== this.cuaSettings().enabled) {

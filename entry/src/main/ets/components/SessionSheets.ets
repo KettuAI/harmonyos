@@ -55,6 +55,7 @@ import { HostIcon } from './HostIcon';
 import { KettuIcon } from './KettuIcon';
 import { showAppToast } from './ToastOverlay';
 import { TurnDots } from './TurnDots';
+import { SoftSwitch } from './SoftSwitch';
 
 function formatClockTime(epochMs: number): string {
   const dt = new Date(epochMs);
@@ -1075,7 +1076,7 @@ export struct SessionDelegateSheet {
                   .fontColor(this.palette.ink)
                   .layoutWeight(1);
                 Toggle({ type: ToggleType.Switch, isOn: this.useWorktree })
-                  .selectedColor(this.palette.switchOn)
+                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                   .onChange((isOn: boolean): void => { this.useWorktree = isOn; });
               }
               .width('100%')

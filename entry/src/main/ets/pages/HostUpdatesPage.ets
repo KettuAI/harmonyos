@@ -23,6 +23,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SoftSwitch } from '../components/SoftSwitch';
 
 @Component
 export struct HostUpdatesPage {
@@ -276,7 +277,7 @@ export struct HostUpdatesPage {
                   Text(hostAdminStrings(this.strings.language).updateAutoDownload)
                     .fontSize(scaledFont(15, this.store.textSizeIndex)).fontColor(this.palette.ink).layoutWeight(1);
                   Toggle({ type: ToggleType.Switch, isOn: this.settings()!.updates.autoDownload })
-                    .selectedColor(this.palette.switchOn)
+                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                     .onChange((isOn: boolean): void => {
                       if (isOn !== this.settings()!.updates.autoDownload) {
                         void this.store.updateHostSettingsPatch(this.hostId, { updates: { autoDownload: isOn } });

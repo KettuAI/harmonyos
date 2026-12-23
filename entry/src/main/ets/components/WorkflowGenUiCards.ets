@@ -36,6 +36,7 @@ import {
   RequestDoneLine,
   RequestWaitingFooter,
 } from './RequestCardParts';
+import { SoftSwitch } from './SoftSwitch';
 
 // MARK: Workflow Suggestion Card
 
@@ -1242,7 +1243,7 @@ export struct GenUiCard {
           .fontColor(this.palette.ink)
           .layoutWeight(1);
         Toggle({ type: ToggleType.Switch, isOn: this.readBool(node.bind) })
-          .selectedColor(this.palette.switchOn)
+          .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
           .enabled(this.online && !this.isSettled() && node.disabled !== true)
           .onChange((isOn: boolean): void => {
             if (node.bind !== undefined) this.writeKey(node.bind, isOn);

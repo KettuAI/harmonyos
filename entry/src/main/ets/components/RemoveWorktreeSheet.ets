@@ -12,6 +12,7 @@ import { sessionStrings } from '../theme/SessionStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { SoftSwitch } from './SoftSwitch';
 
 @Component
 export struct RemoveWorktreeSheet {
@@ -163,7 +164,7 @@ export struct RemoveWorktreeSheet {
                   .fontColor(this.palette.ink)
                   .layoutWeight(1);
                 Toggle({ type: ToggleType.Switch, isOn: this.stopOthers })
-                  .selectedColor(this.palette.switchOn)
+                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                   .onChange((isOn: boolean): void => { this.stopOthers = isOn; });
               }
               .width('100%')

@@ -75,6 +75,7 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { VerifiedBadge } from './MarketplaceTiles';
 import { TurnDots } from './TurnDots';
+import { SoftSwitch } from './SoftSwitch';
 
 /** Compact preview swatch: verified listing image, single-mode card, or Light/Dark split card. */
 @Component
@@ -873,7 +874,7 @@ export struct ThemeOptionsCard {
         type: ToggleType.Switch,
         isOn: this.boolValueOf(opt),
       })
-        .selectedColor(this.palette.switchOn)
+        .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
         .onChange((isOn: boolean): void => this.updateOption(opt.id, isOn));
     }
     .width('100%')

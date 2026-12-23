@@ -14,6 +14,7 @@ import { HostDiagnosticsSection } from '../components/HostDiagnosticsSection';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { showAppToast } from '../components/ToastOverlay';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SoftSwitch } from '../components/SoftSwitch';
 
 @Component
 export struct HostDiagnosticsPage {
@@ -194,7 +195,7 @@ export struct HostDiagnosticsPage {
                   .fontColor(this.palette.ink)
                   .layoutWeight(1);
                 Toggle({ type: ToggleType.Switch, isOn: this.settings()!.mcp.enabled })
-                  .selectedColor(this.palette.switchOn)
+                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                   .onChange((isOn: boolean): void => {
                     if (isOn !== this.settings()!.mcp.enabled) {
                       void this.setMcpEnabled(isOn);

@@ -39,6 +39,7 @@ import { BotQuickDispatchSheet } from './BotQuickDispatchSheet';
 import { KettuButton } from './KettuControls';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { SoftSwitch } from './SoftSwitch';
 
 export type BotWorkbenchTab = 'work' | 'files' | 'channels' | 'details';
 
@@ -1376,7 +1377,7 @@ export struct BotWorkbenchSheet {
                 .alignItems(HorizontalAlign.Start);
 
                 Toggle({ type: ToggleType.Switch, isOn: routine.enabled })
-                  .selectedColor(this.palette.switchOn)
+                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                   .enabled(this.hostConnected())
                   .onChange((isOn: boolean): void => {
                     if (isOn !== routine.enabled) void this.toggleRoutine(routine, isOn);
@@ -1423,7 +1424,7 @@ export struct BotWorkbenchSheet {
               .fontSize(scaledFont(14.5, this.store.textSizeIndex)).fontColor(this.palette.ink);
             Blank();
             Toggle({ type: ToggleType.Switch, isOn: !this.liveBot().paused })
-              .selectedColor(this.palette.switchOn)
+              .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
               .enabled(this.hostConnected())
               .onChange((isOn: boolean): void => {
                 if (isOn === this.liveBot().paused) {

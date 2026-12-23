@@ -24,6 +24,7 @@ import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
 import type { KettuStrings } from '../theme/Strings';
 import { KettuType, scaledFont } from '../theme/Typography';
 import { KettuIcon } from '../components/KettuIcon';
+import { SoftSwitch } from '../components/SoftSwitch';
 
 export function securityOutcomeMessage(outcome: AuthAttemptOutcome, strings: KettuStrings): string {
   switch (outcome) {
@@ -155,7 +156,7 @@ export struct SecuritySettings {
             // Keyed by rev so a cancelled biometric verification snaps the Toggle back to ground truth.
             ForEach([this.security.rev], (_rev: number) => {
               Toggle({ type: ToggleType.Switch, isOn: this.security.enabled })
-                .selectedColor(this.palette.switchOn)
+                .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                 .enabled(!this.busy && (this.security.enabled || hasAnyEnrolledAuth(this.security.capability)))
                 .onChange((on: boolean) => {
                   this.handleLockToggle(on);
@@ -234,7 +235,7 @@ export struct SecuritySettings {
               .alignItems(HorizontalAlign.Start)
               .layoutWeight(1);
               Toggle({ type: ToggleType.Switch, isOn: this.security.allowPinFallback })
-                .selectedColor(this.palette.switchOn)
+                .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                 .onChange((on: boolean) => {
                   securityLock.setAllowPinFallback(on);
                 });
@@ -295,7 +296,7 @@ export struct SecuritySettings {
             .alignItems(HorizontalAlign.Start)
             .layoutWeight(1);
             Toggle({ type: ToggleType.Switch, isOn: this.security.hideInRecents })
-              .selectedColor(this.palette.switchOn)
+              .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
               .onChange((on: boolean) => {
                 securityLock.setHideInRecents(on);
               });

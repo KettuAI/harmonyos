@@ -59,6 +59,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SoftSwitch } from '../components/SoftSwitch';
 
 function friendlyDeviceOs(platform: string, kind: string): string {
   const clean = platformDisplayName(platform);
@@ -1144,7 +1145,7 @@ export struct RemoteAccessPage {
                       .fontColor(this.palette.ink3);
                   } else {
                     Toggle({ type: ToggleType.Switch, isOn: this.isRemoteEnabled() })
-                      .selectedColor(this.palette.switchOn)
+                      .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                       .enabled(!this.savingToggle)
                       .onChange((on: boolean) => {
                         if (on !== this.isRemoteEnabled()) {
@@ -1232,7 +1233,7 @@ export struct RemoteAccessPage {
                   .layoutWeight(1);
 
                   Toggle({ type: ToggleType.Switch, isOn: this.isOfficialEnabled() })
-                    .selectedColor(this.palette.switchOn)
+                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                     .enabled(!this.savingToggle)
                     .onChange((on: boolean) => {
                       if (on !== this.isOfficialEnabled()) {
@@ -1381,7 +1382,7 @@ export struct RemoteAccessPage {
 
                     if (this.isOwnConfigured()) {
                       Toggle({ type: ToggleType.Switch, isOn: this.isOwnEnabled() })
-                        .selectedColor(this.palette.switchOn)
+                        .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                         .enabled(!this.savingToggle)
                         .onChange((on: boolean) => {
                           if (on !== this.isOwnEnabled()) {
@@ -1484,7 +1485,7 @@ export struct RemoteAccessPage {
                   .alignItems(HorizontalAlign.Start)
                   .layoutWeight(1);
                   Toggle({ type: ToggleType.Switch, isOn: this.remoteSettingsFull()?.terminal !== false })
-                    .selectedColor(this.palette.switchOn)
+                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                     .enabled(!this.savingToggle)
                     .onChange((on: boolean) => {
                       if (on !== (this.remoteSettingsFull()?.terminal !== false)) {
@@ -1509,7 +1510,7 @@ export struct RemoteAccessPage {
                   .alignItems(HorizontalAlign.Start)
                   .layoutWeight(1);
                   Toggle({ type: ToggleType.Switch, isOn: this.remoteSettingsFull()?.preventSleep === true })
-                    .selectedColor(this.palette.switchOn)
+                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                     .enabled(!this.savingToggle)
                     .onChange((on: boolean) => {
                       if (on !== (this.remoteSettingsFull()?.preventSleep === true)) {
@@ -1546,7 +1547,7 @@ export struct RemoteAccessPage {
                   .layoutWeight(1);
 
                   Toggle({ type: ToggleType.Switch, isOn: this.remoteSettingsFull()?.direct !== false })
-                    .selectedColor(this.palette.switchOn)
+                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                     .enabled(!this.savingToggle)
                     .onChange((on: boolean) => {
                       const cur = this.remoteSettingsFull()?.direct !== false;
@@ -1566,7 +1567,7 @@ export struct RemoteAccessPage {
                     .fontColor(this.palette.ink)
                     .layoutWeight(1);
                   Toggle({ type: ToggleType.Switch, isOn: this.remoteSettingsFull()?.lan === true })
-                    .selectedColor(this.palette.switchOn)
+                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                     .enabled(!this.savingToggle)
                     .onChange((on: boolean) => {
                       if (on !== (this.remoteSettingsFull()?.lan === true)) {
@@ -1653,7 +1654,7 @@ export struct RemoteAccessPage {
                     type: ToggleType.Switch,
                     isOn: this.remoteSettingsFull()?.allowUserForwards ?? this.forwardsStatus?.allowUserForwards ?? true,
                   })
-                    .selectedColor(this.palette.switchOn)
+                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                     .enabled(!this.savingToggle)
                     .onChange((on: boolean) => {
                       void this.applyHostRemotePatch({ allowUserForwards: on });
@@ -1672,7 +1673,7 @@ export struct RemoteAccessPage {
                     type: ToggleType.Switch,
                     isOn: this.remoteSettingsFull()?.allowLanForwards ?? this.forwardsStatus?.allowLanForwards ?? false,
                   })
-                    .selectedColor(this.palette.switchOn)
+                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                     .enabled(!this.savingToggle)
                     .onChange((on: boolean) => {
                       void this.applyHostRemotePatch({ allowLanForwards: on });
@@ -1691,7 +1692,7 @@ export struct RemoteAccessPage {
                     type: ToggleType.Switch,
                     isOn: this.remoteSettingsFull()?.inbox?.requireConfirm === true,
                   })
-                    .selectedColor(this.palette.switchOn)
+                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                     .enabled(!this.savingToggle)
                     .onChange((on: boolean) => {
                       void this.applyHostRemotePatch({ inboxRequireConfirm: on });
@@ -2212,7 +2213,7 @@ export struct RemoteAccessPage {
           KettuIcon({ icon: 'lock', iconSize: 16, tint: this.palette.faint });
         } else {
           Toggle({ type: ToggleType.Switch, isOn: entry.settingEnabled })
-            .selectedColor(this.palette.switchOn)
+            .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
             .enabled(!this.savingToggle)
             .onChange((on: boolean) => {
               if (on !== entry.settingEnabled) {

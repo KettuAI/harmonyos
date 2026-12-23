@@ -25,6 +25,7 @@ import { requestStrings } from '../theme/RequestStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { RequestAgentHeading, RequestChoiceMark, RequestDoneLine, RequestWaitingFooter } from './RequestCardParts';
+import { SoftSwitch } from './SoftSwitch';
 
 function cloneTexts(source: Record<string, string>, key: string, value: string): Record<string, string> {
   const next: Record<string, string> = {};
@@ -385,7 +386,7 @@ export struct ElicitationCard {
                 } else if (field.kind === 'boolean') {
                   Row() {
                     Toggle({ type: ToggleType.Switch, isOn: this.draft.booleans[field.key] === true })
-                      .selectedColor(this.palette.switchOn)
+                      .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                       .enabled(this.online && !this.submitting)
                       .onChange((isOn: boolean): void => this.setBool(field.key, isOn));
                   }

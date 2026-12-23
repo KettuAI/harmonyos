@@ -28,6 +28,7 @@ import { PageTitleBar } from '../components/PageTitleBar';
 import { showAppToast } from '../components/ToastOverlay';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SoftSwitch } from '../components/SoftSwitch';
 
 @Component
 export struct HostAgentDetailPage {
@@ -312,7 +313,7 @@ export struct HostAgentDetailPage {
                 Text(hostAdminStrings(this.strings.language).agentEnabledLabel)
                   .fontSize(scaledFont(15, this.store.textSizeIndex)).fontColor(this.palette.ink).layoutWeight(1);
                 Toggle({ type: ToggleType.Switch, isOn: this.agent()!.enabled })
-                  .selectedColor(this.palette.switchOn)
+                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                   .enabled(this.online() && !this.busy)
                   .onChange((isOn: boolean): void => {
                     if (isOn !== this.agent()!.enabled) {
@@ -599,7 +600,7 @@ export struct HostAgentDetailPage {
                   Text(hostAdminStrings(this.strings.language).agentClaudeThinking)
                     .fontSize(scaledFont(14.5, this.store.textSizeIndex)).fontColor(this.palette.ink).layoutWeight(1);
                   Toggle({ type: ToggleType.Switch, isOn: this.claudeSettings.alwaysThinkingEnabled === true })
-                    .selectedColor(this.palette.switchOn)
+                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                     .onChange((isOn: boolean): void => {
                       void this.store.setHostClaudeSetting(this.hostId, 'alwaysThinkingEnabled', isOn).then((cs?: ClaudeSettings): void => {
                         if (cs !== undefined) this.claudeSettings = cs;
@@ -613,7 +614,7 @@ export struct HostAgentDetailPage {
                     Text(hostAdminStrings(this.strings.language).agentAutoCompact)
                       .fontSize(scaledFont(14.5, this.store.textSizeIndex)).fontColor(this.palette.ink).layoutWeight(1);
                     Toggle({ type: ToggleType.Switch, isOn: this.autoCompact.enabled })
-                      .selectedColor(this.palette.switchOn)
+                      .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                       .onChange((isOn: boolean): void => {
                         void this.store.setHostAutoCompact(this.hostId, isOn, this.agentId).then((ac?: AutoCompactSettings): void => {
                           if (ac !== undefined) this.autoCompact = ac;

@@ -14,6 +14,7 @@ import { botChannelStateText, botPlural, botReplyModeText, botStrings } from '..
 import { scaledFont } from '../theme/Typography';
 import { botChannelDotColor, BotMiniTag, BotPluginIconTile } from './BotBadges';
 import { KettuIcon } from './KettuIcon';
+import { SoftSwitch } from './SoftSwitch';
 
 @Component
 export struct BotChannelCompactRow {
@@ -218,7 +219,7 @@ export struct BotChannelCompactRow {
         .onClick((): void => this.onSelect());
       } else {
         Toggle({ type: ToggleType.Switch, isOn: this.isEnabled() })
-          .selectedColor(this.palette.switchOn)
+          .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
           .enabled(this.hostConnected() && !this.busy)
           .onChange((isOn: boolean): void => {
             if (isOn !== this.isEnabled()) this.toggleChannel(isOn);

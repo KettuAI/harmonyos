@@ -25,6 +25,7 @@ import { DARK_PALETTE, ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SoftSwitch } from '../components/SoftSwitch';
 
 @Component
 export struct MarketplaceSkillPage {
@@ -549,7 +550,7 @@ export struct MarketplaceSkillPage {
               .layoutWeight(1);
 
               Toggle({ type: ToggleType.Switch, isOn: row.on })
-                .selectedColor(this.palette.switchOn)
+                .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                 .enabled(!this.saving)
                 .onChange((isOn: boolean): void => {
                   if (isOn !== row.on) void this.handleToggleTerminal(row, isOn);
@@ -652,7 +653,7 @@ export struct MarketplaceSkillPage {
             .fontColor(this.palette.ink)
             .layoutWeight(1);
           Toggle({ type: ToggleType.Switch, isOn: s.on })
-            .selectedColor(this.palette.switchOn)
+            .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
             .enabled(!this.saving)
             .onChange((isOn: boolean): void => {
               if (isOn !== s.on) {

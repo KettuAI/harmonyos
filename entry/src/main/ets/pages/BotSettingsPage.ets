@@ -95,6 +95,7 @@ import { MarkdownText } from '../components/MarkdownText';
 import { TurnDots } from '../components/TurnDots';
 import { BotNewWebhookSheet, BotWebhookSecretSheet } from './BotWebhookDetailPage';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SoftSwitch } from '../components/SoftSwitch';
 
 type BotLimitField = 'concurrent' | 'daily' | 'time' | 'rounds';
 type BotSettingsSectionKey =
@@ -1987,7 +1988,7 @@ export struct BotSettingsPage {
           .layoutWeight(1)
           .alignItems(HorizontalAlign.Start);
           Toggle({ type: ToggleType.Switch, isOn: this.collab(bot).acceptHandoffs })
-            .selectedColor(this.palette.switchOn)
+            .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
             .enabled(this.online())
             .onChange((v: boolean): void => this.updateCollab(bot, v, undefined, undefined));
         }
@@ -2008,7 +2009,7 @@ export struct BotSettingsPage {
           .layoutWeight(1)
           .alignItems(HorizontalAlign.Start);
           Toggle({ type: ToggleType.Switch, isOn: this.collab(bot).isPrivate })
-            .selectedColor(this.palette.switchOn)
+            .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
             .enabled(this.online())
             .onChange((v: boolean): void => this.updateCollab(bot, undefined, v, undefined));
         }
@@ -2116,7 +2117,7 @@ export struct BotSettingsPage {
             .fontColor(this.palette.ink)
             .layoutWeight(1);
           Toggle({ type: ToggleType.Switch, isOn: this.notify(bot).waiting })
-            .selectedColor(this.palette.switchOn)
+            .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
             .enabled(this.online())
             .onChange((v: boolean): void => this.updateNotify(bot, v, undefined, undefined));
         }
@@ -2131,7 +2132,7 @@ export struct BotSettingsPage {
             .fontColor(this.palette.ink)
             .layoutWeight(1);
           Toggle({ type: ToggleType.Switch, isOn: this.notify(bot).done })
-            .selectedColor(this.palette.switchOn)
+            .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
             .enabled(this.online())
             .onChange((v: boolean): void => this.updateNotify(bot, undefined, v, undefined));
         }
@@ -2146,7 +2147,7 @@ export struct BotSettingsPage {
             .fontColor(this.palette.ink)
             .layoutWeight(1);
           Toggle({ type: ToggleType.Switch, isOn: this.notify(bot).failed })
-            .selectedColor(this.palette.switchOn)
+            .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
             .enabled(this.online())
             .onChange((v: boolean): void => this.updateNotify(bot, undefined, undefined, v));
         }

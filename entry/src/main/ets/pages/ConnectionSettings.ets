@@ -36,6 +36,7 @@ import { KettuType, MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from '../components/KettuIcon';
 import { OwnRelayDiscoveryCard } from '../components/OwnRelayDiscoveryCard';
 import { TurnDots } from '../components/TurnDots';
+import { SoftSwitch } from '../components/SoftSwitch';
 
 @Component
 export struct ConnectionSettings {
@@ -258,7 +259,7 @@ export struct ConnectionSettings {
             .layoutWeight(1);
             if (this.account.status === 'signedIn') {
               Toggle({ type: ToggleType.Switch, isOn: this.regions.relayOn })
-                .selectedColor(this.palette.switchOn)
+                .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
                 .onChange((on: boolean) => {
                   relayRegions.setRelayOn(on);
                 });
