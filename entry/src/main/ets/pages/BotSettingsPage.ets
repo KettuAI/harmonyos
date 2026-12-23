@@ -96,7 +96,7 @@ import { MarkdownText } from '../components/MarkdownText';
 import { TurnDots } from '../components/TurnDots';
 import { BotNewWebhookSheet, BotWebhookSecretSheet } from './BotWebhookDetailPage';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
-import { SoftSwitch } from '../components/SoftSwitch';
+import { SettingSwitch } from '../components/SettingSwitch';
 import { Scrim } from '../components/Scrim';
 
 type BotLimitField = 'concurrent' | 'daily' | 'time' | 'rounds';
@@ -156,6 +156,7 @@ export struct BotSettingsPage {
   @State descDraft: string = '';
   @State savingIdentity: boolean = false;
 
+  private patching: Promise<boolean> = Promise.resolve(true);
   @State roleEditorOpen: boolean = false;
   @State roleEditMode: boolean = false;
   @State roleDraft: string = '';
@@ -284,13 +285,23 @@ export struct BotSettingsPage {
     this.roleDraft = b.roleMarkdown;
   }
 
-  private async patchBot(changes: BotChanges): Promise<void> {
-    if (!this.online()) return;
+  /** False when it was not saved, which is said here. */
+  private async patchBot(changes: BotChanges): Promise<boolean> {
+    if (!this.online()) return false;
     try {
       await this.store.updateBot(this.hostId, this.botId, changes);
+      return true;
     } catch (error) {
       this.store.showToast((error as Error).message, '', undefined, 'alert');
+      return false;
     }
+  }
+
+  /** One after the other: each change is made to what the one before it left. */
+  private patchInTurn(changes: () => BotChanges): Promise<boolean> {
+    const saving = this.patching.then((): Promise<boolean> => this.patchBot(changes()));
+    this.patching = saving;
+    return saving;
   }
 
   private async saveIdentity(): Promise<void> {
@@ -486,32 +497,31 @@ export struct BotSettingsPage {
     return bot.notify ?? standardBotNotify();
   }
 
-  private updateCollab(bot: BotView, patchAccept?: boolean, patchPrivate?: boolean, patchExceptions?: string[]): void {
-    const cur = this.collab(bot);
-    const next: BotCollab = {
-      acceptHandoffs: patchAccept !== undefined ? patchAccept : cur.acceptHandoffs,
-      isPrivate: patchPrivate !== undefined ? patchPrivate : cur.isPrivate,
-      exceptions: patchExceptions !== undefined ? patchExceptions : cur.exceptions.slice(),
-    };
-    void this.patchBot({ collab: next });
+  private updateCollab(bot: BotView, change: (next: BotCollab) => void): Promise<boolean> {
+    return this.patchInTurn((): BotChanges => {
+      const cur = this.collab(this.bot() ?? bot);
+      const next: BotCollab = {
+        acceptHandoffs: cur.acceptHandoffs, isPrivate: cur.isPrivate, exceptions: cur.exceptions.slice(),
+      };
+      change(next);
+      return { collab: next };
+    });
   }
 
   private toggleCollabException(bot: BotView, otherBotId: string): void {
-    const cur = this.collab(bot).exceptions;
-    const next = cur.includes(otherBotId)
-      ? cur.filter((id: string): boolean => id !== otherBotId)
-      : cur.concat([otherBotId]);
-    this.updateCollab(bot, undefined, undefined, next);
+    void this.updateCollab(bot, (next: BotCollab): void => {
+      const kept = next.exceptions.filter((id: string): boolean => id !== otherBotId);
+      next.exceptions = kept.length < next.exceptions.length ? kept : kept.concat([otherBotId]);
+    });
   }
 
-  private updateNotify(bot: BotView, waiting?: boolean, done?: boolean, failed?: boolean): void {
-    const cur = this.notify(bot);
-    const next: BotNotify = {
-      waiting: waiting !== undefined ? waiting : cur.waiting,
-      done: done !== undefined ? done : cur.done,
-      failed: failed !== undefined ? failed : cur.failed,
-    };
-    void this.patchBot({ notify: next });
+  private updateNotify(bot: BotView, change: (next: BotNotify) => void): Promise<boolean> {
+    return this.patchInTurn((): BotChanges => {
+      const cur = this.notify(this.bot() ?? bot);
+      const next: BotNotify = { waiting: cur.waiting, done: cur.done, failed: cur.failed };
+      change(next);
+      return { notify: next };
+    });
   }
 
   private directChats(bot: BotView): BotChat[] {
@@ -1981,10 +1991,12 @@ export struct BotSettingsPage {
           }
           .layoutWeight(1)
           .alignItems(HorizontalAlign.Start);
-          Toggle({ type: ToggleType.Switch, isOn: this.collab(bot).acceptHandoffs })
-            .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-            .enabled(this.online())
-            .onChange((v: boolean): void => this.updateCollab(bot, v, undefined, undefined));
+          SettingSwitch({
+            on: this.collab(bot).acceptHandoffs,
+            usable: this.online(),
+            onColor: this.palette.switchOn, track: this.palette.track,
+            onSet: (v: boolean) => this.updateCollab(bot, (next: BotCollab): void => { next.acceptHandoffs = v; }),
+          });
         }
         .width('100%')
         .padding(14);
@@ -2002,10 +2014,12 @@ export struct BotSettingsPage {
           }
           .layoutWeight(1)
           .alignItems(HorizontalAlign.Start);
-          Toggle({ type: ToggleType.Switch, isOn: this.collab(bot).isPrivate })
-            .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-            .enabled(this.online())
-            .onChange((v: boolean): void => this.updateCollab(bot, undefined, v, undefined));
+          SettingSwitch({
+            on: this.collab(bot).isPrivate,
+            usable: this.online(),
+            onColor: this.palette.switchOn, track: this.palette.track,
+            onSet: (v: boolean) => this.updateCollab(bot, (next: BotCollab): void => { next.isPrivate = v; }),
+          });
         }
         .width('100%')
         .padding(14);
@@ -2110,10 +2124,12 @@ export struct BotSettingsPage {
             .fontSize(scaledFont(14, this.store.textSizeIndex))
             .fontColor(this.palette.ink)
             .layoutWeight(1);
-          Toggle({ type: ToggleType.Switch, isOn: this.notify(bot).waiting })
-            .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-            .enabled(this.online())
-            .onChange((v: boolean): void => this.updateNotify(bot, v, undefined, undefined));
+          SettingSwitch({
+            on: this.notify(bot).waiting,
+            usable: this.online(),
+            onColor: this.palette.switchOn, track: this.palette.track,
+            onSet: (v: boolean) => this.updateNotify(bot, (next: BotNotify): void => { next.waiting = v; }),
+          });
         }
         .width('100%')
         .padding({ left: 14, right: 14, top: 10, bottom: 10 });
@@ -2125,10 +2141,12 @@ export struct BotSettingsPage {
             .fontSize(scaledFont(14, this.store.textSizeIndex))
             .fontColor(this.palette.ink)
             .layoutWeight(1);
-          Toggle({ type: ToggleType.Switch, isOn: this.notify(bot).done })
-            .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-            .enabled(this.online())
-            .onChange((v: boolean): void => this.updateNotify(bot, undefined, v, undefined));
+          SettingSwitch({
+            on: this.notify(bot).done,
+            usable: this.online(),
+            onColor: this.palette.switchOn, track: this.palette.track,
+            onSet: (v: boolean) => this.updateNotify(bot, (next: BotNotify): void => { next.done = v; }),
+          });
         }
         .width('100%')
         .padding({ left: 14, right: 14, top: 10, bottom: 10 });
@@ -2140,10 +2158,12 @@ export struct BotSettingsPage {
             .fontSize(scaledFont(14, this.store.textSizeIndex))
             .fontColor(this.palette.ink)
             .layoutWeight(1);
-          Toggle({ type: ToggleType.Switch, isOn: this.notify(bot).failed })
-            .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-            .enabled(this.online())
-            .onChange((v: boolean): void => this.updateNotify(bot, undefined, undefined, v));
+          SettingSwitch({
+            on: this.notify(bot).failed,
+            usable: this.online(),
+            onColor: this.palette.switchOn, track: this.palette.track,
+            onSet: (v: boolean) => this.updateNotify(bot, (next: BotNotify): void => { next.failed = v; }),
+          });
         }
         .width('100%')
         .padding({ left: 14, right: 14, top: 10, bottom: 10 });

@@ -9,6 +9,8 @@ import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
 import type { AppLanguage } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
 import { AgentBubble } from './AgentMark';
+import { SettingSwitch } from './SettingSwitch';
+import type { SwitchSaving } from './SettingSwitch';
 import { TurnDots } from './TurnDots';
 
 /** The agents a model provider can be on for. */
@@ -70,7 +72,7 @@ export struct ProviderAgentsSection {
   @Prop lang: AppLanguage = 'en';
   @Prop isDark: boolean = false;
   @Prop textScaleIndex: number = 2;
-  onUse: (agents: RichAgentStatus[], on: boolean) => void = () => {};
+  onUse: (agents: RichAgentStatus[], on: boolean) => SwitchSaving = (): void => {};
   onRead: () => void = () => {};
 
   private bound(agent: RichAgentStatus): boolean {
@@ -105,10 +107,6 @@ export struct ProviderAgentsSection {
     return providersThemesStrings(this.lang).providersNeedsAddress.replace('{protocol}', name);
   }
 
-  private rowKey(agent: RichAgentStatus): string {
-    return `${agent.id}:${this.isOn(agent)}:${this.changing.includes(agent.id)}:${reachesProvider(this.provider, agent)}`;
-  }
-
   build() {
     Column({ space: 6 }) {
       Row() {
@@ -130,7 +128,7 @@ export struct ProviderAgentsSection {
             .onClick(() => {
               if (this.changing.length > 0) return;
               const off = this.off();
-              this.onUse(off.length === 0 ? this.able() : off, off.length > 0);
+              void this.onUse(off.length === 0 ? this.able() : off, off.length > 0);
             })
         }
       }
@@ -175,16 +173,16 @@ export struct ProviderAgentsSection {
               }
               .alignItems(HorizontalAlign.Start)
               .layoutWeight(1)
-              Toggle({ type: ToggleType.Switch, isOn: this.isOn(agent) })
-                .selectedColor(this.palette.switchOn)
-                .enabled((reachesProvider(this.provider, agent) || this.isOn(agent)) && !this.changing.includes(agent.id))
-                .onChange((isOn: boolean) => {
-                  if (isOn !== this.isOn(agent)) this.onUse([agent], isOn);
-                })
+              SettingSwitch({
+                on: this.isOn(agent),
+                usable: (reachesProvider(this.provider, agent) || this.isOn(agent)) && !this.changing.includes(agent.id),
+                onColor: this.palette.switchOn, track: this.palette.track,
+                onSet: (isOn: boolean) => this.onUse([agent], isOn),
+              })
             }
             .width('100%')
             .padding({ left: 14, right: 14, top: 9, bottom: 9 })
-          }, (agent: RichAgentStatus): string => this.rowKey(agent))
+          }, (agent: RichAgentStatus): string => agent.id)
         }
       }
       .width('100%')

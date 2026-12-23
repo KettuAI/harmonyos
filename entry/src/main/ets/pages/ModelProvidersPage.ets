@@ -56,7 +56,7 @@ import {
 } from '../components/ProviderAgents';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY, TOP_INSET_KEY } from '../entryability/EntryAbility';
-import { SoftSwitch } from '../components/SoftSwitch';
+import { SettingSwitch } from '../components/SettingSwitch';
 import { DrawerSize } from '../theme/Metrics';
 import { Scrim } from '../components/Scrim';
 
@@ -938,9 +938,11 @@ export struct ModelProvidersPage {
               .fontSize(scaledFont(15, this.textScaleIndex))
               .fontColor(this.palette.ink)
               .layoutWeight(1)
-            Toggle({ type: ToggleType.Switch, isOn: p.enabled })
-              .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-              .onChange((isOn: boolean) => { void this.toggleProviderEnabled(p, isOn); })
+            SettingSwitch({
+              on: p.enabled,
+              onColor: this.palette.switchOn, track: this.palette.track,
+              onSet: (isOn: boolean) => this.toggleProviderEnabled(p, isOn),
+            })
           }
           .width('100%')
           .padding({ left: 16, right: 16, top: 12, bottom: 12 })
@@ -958,9 +960,11 @@ export struct ModelProvidersPage {
               }
               .alignItems(HorizontalAlign.Start)
               .layoutWeight(1)
-              Toggle({ type: ToggleType.Switch, isOn: p.followPresetUpdates === true })
-                .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                .onChange((isOn: boolean) => { void this.toggleFollowPreset(p, isOn); })
+              SettingSwitch({
+                on: p.followPresetUpdates === true,
+                onColor: this.palette.switchOn, track: this.palette.track,
+                onSet: (isOn: boolean) => this.toggleFollowPreset(p, isOn),
+              })
             }
             .width('100%')
             .padding({ left: 16, right: 16, top: 12, bottom: 12 })
@@ -1145,7 +1149,7 @@ export struct ModelProvidersPage {
             lang: this.lang,
             isDark: this.isDark,
             textScaleIndex: this.textScaleIndex,
-            onUse: (agents: RichAgentStatus[], on: boolean): void => { void this.useProvider(p, agents, on); },
+            onUse: (agents: RichAgentStatus[], on: boolean) => this.useProvider(p, agents, on),
             onRead: (): void => { void this.readAgentConfigsAgain(); },
           })
         }
@@ -1229,9 +1233,11 @@ export struct ModelProvidersPage {
                   this.contextSheetOpen = true;
                 })
 
-              Toggle({ type: ToggleType.Switch, isOn: m.enabled })
-                .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                .onChange((isOn: boolean) => { void this.toggleModel(p, m.id, isOn); })
+              SettingSwitch({
+                on: m.enabled,
+                onColor: this.palette.switchOn, track: this.palette.track,
+                onSet: (isOn: boolean) => this.toggleModel(p, m.id, isOn),
+              })
             }
             .width('100%')
             .padding({ left: 16, right: 14, top: 10, bottom: 10 })
@@ -1491,11 +1497,13 @@ export struct ModelProvidersPage {
                   .fontSize(scaledFont(14.5, this.textScaleIndex))
                   .fontColor(this.palette.ink)
                   .layoutWeight(1)
-                Toggle({ type: ToggleType.Switch, isOn: m.enabled })
-                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                  .onChange((isOn: boolean) => {
+                SettingSwitch({
+                  on: m.enabled,
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (isOn: boolean): void => {
                     this.wizardModels = changedProviderModels(this.wizardModels, m.id, { enabled: isOn });
-                  })
+                  },
+                })
               }
               .width('100%')
               .padding({ top: 6, bottom: 6 })

@@ -56,7 +56,7 @@ import { BarSize, DrawerSize } from '../theme/Metrics';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { RemoteAccessPage } from './RemoteAccessPage';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
-import { SoftSwitch } from '../components/SoftSwitch';
+import { SettingSwitch } from '../components/SettingSwitch';
 import { Scrim } from '../components/Scrim';
 
 interface HostRowStats {
@@ -1249,17 +1249,11 @@ export struct HostsView {
                 }
                 .alignItems(HorizontalAlign.Start)
                 .layoutWeight(1);
-                Toggle({
-                  type: ToggleType.Switch,
-                  isOn: this.store.hostPromptSuggestionsEnabled(this.inspectedHost()!.id),
-                })
-                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                  .onChange((on: boolean) => {
-                    const target = this.inspectedHost();
-                    if (target !== undefined) {
-                      void this.store.setHostPromptSuggestions(target.id, on);
-                    }
-                  });
+                SettingSwitch({
+                  on: this.store.hostPromptSuggestionsEnabled(this.inspectedHost()!.id),
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (on: boolean) => this.store.setHostPromptSuggestions(this.inspectedHost()?.id ?? '', on),
+                });
               }
               .width('100%')
               .padding({ left: 14, right: 14, top: 12, bottom: 12 });
@@ -1922,9 +1916,11 @@ export struct HostAddedSetupSheet {
               .fontSize(scaledFont(14.5, this.store.textSizeIndex))
               .fontColor(this.palette.ink)
               .layoutWeight(1);
-            Toggle({ type: ToggleType.Switch, isOn: this.notifyPermission })
-              .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-              .onChange((v: boolean): void => { this.notifyPermission = v; });
+            SettingSwitch({
+              on: this.notifyPermission,
+              onColor: this.palette.switchOn, track: this.palette.track,
+              onSet: (v: boolean): void => { this.notifyPermission = v; },
+            });
           }
           .padding({ left: 14, right: 14, top: 8, bottom: 8 }).width('100%');
 
@@ -1935,9 +1931,11 @@ export struct HostAddedSetupSheet {
               .fontSize(scaledFont(14.5, this.store.textSizeIndex))
               .fontColor(this.palette.ink)
               .layoutWeight(1);
-            Toggle({ type: ToggleType.Switch, isOn: this.notifyTurnEnded })
-              .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-              .onChange((v: boolean): void => { this.notifyTurnEnded = v; });
+            SettingSwitch({
+              on: this.notifyTurnEnded,
+              onColor: this.palette.switchOn, track: this.palette.track,
+              onSet: (v: boolean): void => { this.notifyTurnEnded = v; },
+            });
           }
           .padding({ left: 14, right: 14, top: 8, bottom: 8 }).width('100%');
 
@@ -1948,9 +1946,11 @@ export struct HostAddedSetupSheet {
               .fontSize(scaledFont(14.5, this.store.textSizeIndex))
               .fontColor(this.palette.ink)
               .layoutWeight(1);
-            Toggle({ type: ToggleType.Switch, isOn: this.notifyErrors })
-              .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-              .onChange((v: boolean): void => { this.notifyErrors = v; });
+            SettingSwitch({
+              on: this.notifyErrors,
+              onColor: this.palette.switchOn, track: this.palette.track,
+              onSet: (v: boolean): void => { this.notifyErrors = v; },
+            });
           }
           .padding({ left: 14, right: 14, top: 8, bottom: 8 }).width('100%');
         }

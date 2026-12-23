@@ -34,7 +34,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { StepPickSheet } from '../components/StepPickSheet';
 import { TurnDots } from '../components/TurnDots';
 import { marketplaceStrings } from '../theme/MarketplaceStrings';
-import { SoftSwitch } from '../components/SoftSwitch';
+import { SettingSwitch } from '../components/SettingSwitch';
 import { Scrim } from '../components/Scrim';
 
 type YamlViewMode = 'changes' | 'full';
@@ -460,15 +460,12 @@ export struct WorkflowDetailPage {
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1);
 
-          Toggle({ type: ToggleType.Switch, isOn: e.enabled !== false })
-            .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-            .enabled(this.hostOnline() && !this.togglingEnabled)
-            .onChange((isOn: boolean): void => {
-              const cur = e.enabled !== false;
-              if (isOn !== cur) {
-                void this.handleToggleEnabled(e, isOn);
-              }
-            });
+          SettingSwitch({
+            on: e.enabled !== false,
+            usable: this.hostOnline() && !this.togglingEnabled,
+            onColor: this.palette.switchOn, track: this.palette.track,
+            onSet: (isOn: boolean) => this.handleToggleEnabled(e, isOn),
+          });
         }
         .width('100%')
         .padding({ left: 16, right: 16, top: 12, bottom: 12 })

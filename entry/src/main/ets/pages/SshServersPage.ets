@@ -49,7 +49,7 @@ import { HostIcon } from '../components/HostIcon';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY, TOP_INSET_KEY } from '../entryability/EntryAbility';
-import { SoftSwitch } from '../components/SoftSwitch';
+import { SettingSwitch } from '../components/SettingSwitch';
 import { DrawerSize } from '../theme/Metrics';
 import { Scrim } from '../components/Scrim';
 
@@ -503,12 +503,11 @@ export struct SshServersPage {
                       .fontWeight(FontWeight.Medium)
                       .fontColor(this.palette.ink)
                       .layoutWeight(1)
-                    Toggle({
-                      type: ToggleType.Switch,
-                      isOn: this.confirmedMismatchIds.includes(pr.serverId),
+                    SettingSwitch({
+                      on: this.confirmedMismatchIds.includes(pr.serverId),
+                      onColor: this.palette.switchOn, track: this.palette.track,
+                      onSet: (isOn: boolean): void => this.toggleMismatchConfirm(pr.serverId, isOn),
                     })
-                      .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                      .onChange((isOn: boolean) => this.toggleMismatchConfirm(pr.serverId, isOn))
                   }
                   .width('100%')
                 }
@@ -724,15 +723,11 @@ export struct SshServersPage {
             .alignItems(HorizontalAlign.Start)
             .layoutWeight(1)
 
-            Toggle({ type: ToggleType.Switch, isOn: this.vault.enabled })
-              .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-              .onChange((isOn: boolean) => {
-                void setSshVaultEnabled(this.rpc(), isOn).then((snap: SshVaultFullSnapshot) => {
-                  this.vault = snap;
-                }).catch((err: Error) => {
-                  this.store.showToast(err.message, '', undefined, 'alert');
-                });
-              })
+            SettingSwitch({
+              on: this.vault.enabled,
+              onColor: this.palette.switchOn, track: this.palette.track,
+              onSet: (isOn: boolean) => setSshVaultEnabled(this.rpc(), isOn).then((snap: SshVaultFullSnapshot): void => { this.vault = snap; }),
+            })
           }
           .width('100%')
           .padding(16)

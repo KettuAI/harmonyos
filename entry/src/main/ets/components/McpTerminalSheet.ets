@@ -20,7 +20,7 @@ import type { AppLanguage } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
-import { SoftSwitch } from './SoftSwitch';
+import { SettingSwitch } from './SettingSwitch';
 
 export type McpTerminalSheetMode = 'manage' | 'on' | 'off' | 'drift' | 'restore';
 
@@ -288,14 +288,12 @@ export struct McpTerminalSheet {
               .alignItems(HorizontalAlign.Start)
               .layoutWeight(1);
 
-              Toggle({ type: ToggleType.Switch, isOn: row.on })
-                .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                .enabled(!mcpTerminalSwitchDisabled(row))
-                .onChange((isOn: boolean): void => {
-                  if (isOn !== row.on) {
-                    this.openTargetMode(row.target, isOn ? 'on' : 'off');
-                  }
-                });
+              SettingSwitch({
+                on: row.on,
+                usable: !mcpTerminalSwitchDisabled(row),
+                onColor: this.palette.switchOn, track: this.palette.track,
+                onSet: (isOn: boolean): void => this.openTargetMode(row.target, isOn ? 'on' : 'off'),
+              });
             }
             .width('100%')
             .alignItems(VerticalAlign.Center);

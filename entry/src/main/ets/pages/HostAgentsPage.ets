@@ -15,7 +15,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
-import { SoftSwitch } from '../components/SoftSwitch';
+import { SettingSwitch } from '../components/SettingSwitch';
 import { DrawerSize } from '../theme/Metrics';
 
 @Component
@@ -157,13 +157,11 @@ export struct HostAgentsPage {
                     if (agent.task?.status === 'running') {
                       TurnDots({ phase: 'chase', color: this.palette.control, dotGridSize: 15 });
                     } else {
-                      Toggle({ type: ToggleType.Switch, isOn: agent.enabled })
-                        .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                        .onChange((isOn: boolean): void => {
-                          if (isOn !== agent.enabled) {
-                            void this.store.setHostAgentEnabled(this.hostId, agent.id, isOn);
-                          }
-                        });
+                      SettingSwitch({
+                        on: agent.enabled,
+                        onColor: this.palette.switchOn, track: this.palette.track,
+                        onSet: (isOn: boolean) => this.store.setHostAgentEnabled(this.hostId, agent.id, isOn),
+                      });
                     }
                     KettuIcon({ icon: 'chevron-right', iconSize: 14, tint: this.palette.ink3 })
                       .onClick((): void => this.onOpenAgent(agent.id));

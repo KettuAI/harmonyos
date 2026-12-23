@@ -57,7 +57,7 @@ import { PageTitleBar } from '../components/PageTitleBar';
 import { showAppToast } from '../components/ToastOverlay';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
-import { SoftSwitch } from '../components/SoftSwitch';
+import { SettingSwitch } from '../components/SettingSwitch';
 
 function rawIdFromFullSession(fullSessionId: string): string {
   const idx = fullSessionId.indexOf('/');
@@ -503,14 +503,12 @@ export struct ComputerLiveView {
               Row({ space: 12 }) {
                 Text(formatLiveCopy(this.copy().computerToggleOnHost, 'host', this.hostName()))
                   .fontSize(14.5).fontWeight(FontWeight.Medium).fontColor(this.palette.ink).layoutWeight(1);
-                Toggle({ type: ToggleType.Switch, isOn: this.computerEnabledOnHost() })
-                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                  .enabled(!this.toggleBusy)
-                  .onChange((isOn: boolean): void => {
-                    if (isOn !== this.computerEnabledOnHost()) {
-                      void this.toggleHostComputerUse(isOn);
-                    }
-                  });
+                SettingSwitch({
+                  on: this.computerEnabledOnHost(),
+                  usable: !this.toggleBusy,
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (isOn: boolean) => this.toggleHostComputerUse(isOn),
+                });
               }
               .width('100%')
               .padding({ left: 14, right: 14, top: 10, bottom: 10 })
@@ -779,14 +777,12 @@ export struct ComputerUsePage {
                   .fontSize(scaledFont(15, this.store.textSizeIndex))
                   .fontColor(this.palette.ink)
                   .layoutWeight(1);
-                Toggle({ type: ToggleType.Switch, isOn: this.cuaSettings().enabled })
-                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                  .enabled(!this.toggleBusy)
-                  .onChange((isOn: boolean): void => {
-                    if (isOn !== this.cuaSettings().enabled) {
-                      void this.toggleEnabled(isOn);
-                    }
-                  });
+                SettingSwitch({
+                  on: this.cuaSettings().enabled,
+                  usable: !this.toggleBusy,
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (isOn: boolean) => this.toggleEnabled(isOn),
+                });
               }
               .padding({ left: 14, right: 14, top: 12, bottom: 12 })
               .width('100%');

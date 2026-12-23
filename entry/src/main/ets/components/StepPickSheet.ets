@@ -16,7 +16,7 @@ import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { workflowCopy } from '../theme/WorkflowStrings';
 import { KettuIcon } from './KettuIcon';
-import { SoftSwitch } from './SoftSwitch';
+import { SettingSwitch } from './SettingSwitch';
 import { Scrim } from './Scrim';
 
 @Component
@@ -297,9 +297,11 @@ export struct StepPickSheet {
                 .alignItems(HorizontalAlign.Start)
                 .layoutWeight(1);
 
-                Toggle({ type: ToggleType.Switch, isOn: this.pinEveryTask })
-                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                  .onChange((isOn: boolean): void => { this.pinEveryTask = isOn; });
+                SettingSwitch({
+                  on: this.pinEveryTask,
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (isOn: boolean): void => { this.pinEveryTask = isOn; },
+                });
               }
               .width('100%')
               .padding(13)

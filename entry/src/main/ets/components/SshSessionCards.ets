@@ -43,7 +43,7 @@ import { KettuIcon } from './KettuIcon';
 import { RequestWaitingFooter } from './RequestCardParts';
 import { showAppToast } from './ToastOverlay';
 import { TurnDots } from './TurnDots';
-import { SoftSwitch } from './SoftSwitch';
+import { SettingSwitch } from './SettingSwitch';
 
 const ACCESS_COLLAPSED_TARGETS: number = 5;
 const EXEC_COLLAPSED_TARGETS: number = 6;
@@ -1104,10 +1104,12 @@ export struct SshExecCard {
                     .fontSize(scaledFont(12.5, this.textSizeIndex))
                     .fontColor(this.palette.ink)
                     .layoutWeight(1);
-                  Toggle({ type: ToggleType.Switch, isOn: this.useCanary })
-                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                    .enabled(this.online && !this.busy)
-                    .onChange((isOn: boolean): void => { this.useCanary = isOn; });
+                  SettingSwitch({
+                    on: this.useCanary,
+                    usable: this.online && !this.busy,
+                    onColor: this.palette.switchOn, track: this.palette.track,
+                    onSet: (isOn: boolean): void => { this.useCanary = isOn; },
+                  });
                 }
                 .width('100%')
                 .alignItems(VerticalAlign.Center);
@@ -2044,10 +2046,12 @@ export struct SshExecDock {
               .fontSize(scaledFont(12, this.textSizeIndex))
               .fontColor(this.palette.ink)
               .layoutWeight(1);
-            Toggle({ type: ToggleType.Switch, isOn: this.useCanary })
-              .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-              .enabled(this.online && !this.busy)
-              .onChange((isOn: boolean): void => { this.useCanary = isOn; });
+            SettingSwitch({
+              on: this.useCanary,
+              usable: this.online && !this.busy,
+              onColor: this.palette.switchOn, track: this.palette.track,
+              onSet: (isOn: boolean): void => { this.useCanary = isOn; },
+            });
           }
           .width('100%')
           .alignItems(VerticalAlign.Center);

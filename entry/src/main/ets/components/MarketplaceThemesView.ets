@@ -75,7 +75,7 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { VerifiedBadge } from './MarketplaceTiles';
 import { TurnDots } from './TurnDots';
-import { SoftSwitch } from './SoftSwitch';
+import { SettingSwitch } from './SettingSwitch';
 import { DrawerSize } from '../theme/Metrics';
 
 /** Compact preview swatch: verified listing image, single-mode card, or Light/Dark split card. */
@@ -871,12 +871,11 @@ export struct ThemeOptionsCard {
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1);
 
-      Toggle({
-        type: ToggleType.Switch,
-        isOn: this.boolValueOf(opt),
-      })
-        .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-        .onChange((isOn: boolean): void => this.updateOption(opt.id, isOn));
+      SettingSwitch({
+        on: this.boolValueOf(opt),
+        onColor: this.palette.switchOn, track: this.palette.track,
+        onSet: (isOn: boolean): void => this.updateOption(opt.id, isOn),
+      });
     }
     .width('100%')
     .alignItems(VerticalAlign.Center);

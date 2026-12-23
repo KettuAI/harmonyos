@@ -37,7 +37,7 @@ import { RoutineScopeRows, RoutineTimeLimitRow, RoutineWhereRows } from '../comp
 import type { RoutineWhereSelection } from '../components/RoutineForm';
 import { ScheduleEditor } from '../components/ScheduleEditor';
 import { TurnDots } from '../components/TurnDots';
-import { SoftSwitch } from '../components/SoftSwitch';
+import { SettingSwitch } from '../components/SettingSwitch';
 import { Scrim } from '../components/Scrim';
 
 /** Liquid-glass banner shown at the top of SessionDetailPage when viewing a routine run. */
@@ -583,14 +583,12 @@ export struct RoutinePage {
               .alignItems(HorizontalAlign.Start)
               .layoutWeight(1);
 
-              Toggle({ type: ToggleType.Switch, isOn: rt.enabled })
-                .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                .enabled(this.hostOnline())
-                .onChange((isOn: boolean): void => {
-                  if (isOn !== rt.enabled) {
-                    void this.patchRoutine({ enabled: isOn });
-                  }
-                });
+              SettingSwitch({
+                on: rt.enabled,
+                usable: this.hostOnline(),
+                onColor: this.palette.switchOn, track: this.palette.track,
+                onSet: (isOn: boolean) => this.patchRoutine({ enabled: isOn }),
+              });
             }
             .width('100%')
             .alignItems(VerticalAlign.Center);

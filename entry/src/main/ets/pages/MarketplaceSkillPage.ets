@@ -25,7 +25,7 @@ import { DARK_PALETTE, ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
-import { SoftSwitch } from '../components/SoftSwitch';
+import { SettingSwitch } from '../components/SettingSwitch';
 import { DrawerSize } from '../theme/Metrics';
 
 @Component
@@ -551,12 +551,12 @@ export struct MarketplaceSkillPage {
               .alignItems(HorizontalAlign.Start)
               .layoutWeight(1);
 
-              Toggle({ type: ToggleType.Switch, isOn: row.on })
-                .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                .enabled(!this.saving)
-                .onChange((isOn: boolean): void => {
-                  if (isOn !== row.on) void this.handleToggleTerminal(row, isOn);
-                });
+              SettingSwitch({
+                on: row.on,
+                usable: !this.saving,
+                onColor: this.palette.switchOn, track: this.palette.track,
+                onSet: (isOn: boolean) => this.handleToggleTerminal(row, isOn),
+              });
             }
             .width('100%')
             .padding({ left: 16, right: 16, top: 12, bottom: 12 })
@@ -654,24 +654,12 @@ export struct MarketplaceSkillPage {
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.ink)
             .layoutWeight(1);
-          Toggle({ type: ToggleType.Switch, isOn: s.on })
-            .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-            .enabled(!this.saving)
-            .onChange((isOn: boolean): void => {
-              if (isOn !== s.on) {
-                void this.saveSkillUpdate({
-                  id: s.id,
-                  name: s.name,
-                  description: s.description,
-                  source: s.source,
-                  origin: s.origin,
-                  version: s.version,
-                  agents: s.agents,
-                  on: isOn,
-                  raw: s.raw,
-                });
-              }
-            });
+          SettingSwitch({
+            on: s.on,
+            usable: !this.saving,
+            onColor: this.palette.switchOn, track: this.palette.track,
+            onSet: (isOn: boolean) => this.saveSkillUpdate({ id: s.id, name: s.name, description: s.description, source: s.source, origin: s.origin, version: s.version, agents: s.agents, on: isOn, raw: s.raw, }),
+          });
         }
         .width('100%')
         .padding({ left: 16, right: 16, top: 12, bottom: 12 });

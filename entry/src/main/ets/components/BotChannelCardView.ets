@@ -14,7 +14,7 @@ import { botChannelStateText, botPlural, botReplyModeText, botStrings } from '..
 import { scaledFont } from '../theme/Typography';
 import { botChannelDotColor, BotMiniTag, BotPluginIconTile } from './BotBadges';
 import { KettuIcon } from './KettuIcon';
-import { SoftSwitch } from './SoftSwitch';
+import { SettingSwitch } from './SettingSwitch';
 
 @Component
 export struct BotChannelCompactRow {
@@ -118,17 +118,17 @@ export struct BotChannelCompactRow {
     return parts.join(' · ');
   }
 
-  private toggleChannel(enabled: boolean): void {
+  private async toggleChannel(enabled: boolean): Promise<void> {
     if (this.busy || !this.hostConnected()) return;
     this.busy = true;
     const ch = this.liveChannel();
     const lb = this.liveBot();
-    const task = lb !== undefined
-      ? this.store.bindBotChannel(ch.hostId, lb.id, ch.channelKey, { enabled })
-      : this.store.configureBotChannel(ch.hostId, ch.channelKey, { enabled });
-    void task.catch(() => {}).finally((): void => {
+    try {
+      if (lb !== undefined) await this.store.bindBotChannel(ch.hostId, lb.id, ch.channelKey, { enabled });
+      else await this.store.configureBotChannel(ch.hostId, ch.channelKey, { enabled });
+    } finally {
       this.busy = false;
-    });
+    }
   }
 
   build() {
@@ -218,12 +218,12 @@ export struct BotChannelCompactRow {
         .borderRadius(9)
         .onClick((): void => this.onSelect());
       } else {
-        Toggle({ type: ToggleType.Switch, isOn: this.isEnabled() })
-          .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-          .enabled(this.hostConnected() && !this.busy)
-          .onChange((isOn: boolean): void => {
-            if (isOn !== this.isEnabled()) this.toggleChannel(isOn);
-          });
+        SettingSwitch({
+          on: this.isEnabled(),
+          usable: this.hostConnected() && !this.busy,
+          onColor: this.palette.switchOn, track: this.palette.track,
+          onSet: (isOn: boolean) => this.toggleChannel(isOn),
+        });
       }
     }
     .width('100%')

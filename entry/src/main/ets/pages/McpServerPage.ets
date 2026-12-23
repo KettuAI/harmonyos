@@ -52,7 +52,7 @@ import { DARK_PALETTE, ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
-import { SoftSwitch } from '../components/SoftSwitch';
+import { SettingSwitch } from '../components/SettingSwitch';
 import { DrawerSize } from '../theme/Metrics';
 
 type InspectorTab = 'overview' | 'tools' | 'calls' | 'logs' | 'settings';
@@ -377,11 +377,11 @@ export struct McpServerPage {
     }
   }
 
-  private toggleServerOn(isOn: boolean): void {
+  private async toggleServerOn(isOn: boolean): Promise<void> {
     if (this.server === null) return;
     const next = cloneServer(this.server);
     next.on = isOn;
-    void this.saveServerMutation(next);
+    await this.saveServerMutation(next);
   }
 
   private activeTerminalNames(): string[] {
@@ -473,13 +473,13 @@ export struct McpServerPage {
     }
   }
 
-  private toggleTool(toolName: string): void {
+  private async toggleTool(toolName: string): Promise<void> {
     if (this.server === null) return;
     const next = cloneServer(this.server);
     const idx = next.toolsOff.indexOf(toolName);
     if (idx >= 0) next.toolsOff.splice(idx, 1);
     else next.toolsOff.push(toolName);
-    void this.saveServerMutation(next);
+    await this.saveServerMutation(next);
   }
 
   private isAgentEnabled(agentId: string): boolean {
@@ -1147,23 +1147,19 @@ export struct McpServerPage {
             });
 
             if (this.terminalToggleRevision % 2 === 0) {
-              Toggle({ type: ToggleType.Switch, isOn: this.alsoInTerminalChecked(srv) })
-                .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                .enabled(!this.saving)
-                .onChange((isOn: boolean): void => {
-                  if (isOn !== this.alsoInTerminalChecked(srv)) {
-                    void this.toggleAlsoInTerminal(isOn);
-                  }
-                });
+              SettingSwitch({
+                on: this.alsoInTerminalChecked(srv),
+                usable: !this.saving,
+                onColor: this.palette.switchOn, track: this.palette.track,
+                onSet: (isOn: boolean) => this.toggleAlsoInTerminal(isOn),
+              });
             } else {
-              Toggle({ type: ToggleType.Switch, isOn: this.alsoInTerminalChecked(srv) })
-                .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                .enabled(!this.saving)
-                .onChange((isOn: boolean): void => {
-                  if (isOn !== this.alsoInTerminalChecked(srv)) {
-                    void this.toggleAlsoInTerminal(isOn);
-                  }
-                });
+              SettingSwitch({
+                on: this.alsoInTerminalChecked(srv),
+                usable: !this.saving,
+                onColor: this.palette.switchOn, track: this.palette.track,
+                onSet: (isOn: boolean) => this.toggleAlsoInTerminal(isOn),
+              });
             }
           }
           .width('100%')
@@ -1220,12 +1216,11 @@ export struct McpServerPage {
                 .alignItems(HorizontalAlign.Start)
                 .layoutWeight(1);
 
-                Toggle({ type: ToggleType.Switch, isOn: srv.toolsOff.indexOf(tool.name) < 0 })
-                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                  .onChange((isOn: boolean): void => {
-                    const currentlyOn = srv.toolsOff.indexOf(tool.name) < 0;
-                    if (isOn !== currentlyOn) this.toggleTool(tool.name);
-                  });
+                SettingSwitch({
+                  on: srv.toolsOff.indexOf(tool.name) < 0,
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (_isOn: boolean) => this.toggleTool(tool.name),
+                });
               }
               .width('100%')
               .padding({ left: 16, right: 16, top: 10, bottom: 10 })
@@ -1352,11 +1347,11 @@ export struct McpServerPage {
               .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.ink)
               .layoutWeight(1);
-            Toggle({ type: ToggleType.Switch, isOn: srv.on })
-              .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-              .onChange((isOn: boolean): void => {
-                if (isOn !== srv.on) this.toggleServerOn(isOn);
-              });
+            SettingSwitch({
+              on: srv.on,
+              onColor: this.palette.switchOn, track: this.palette.track,
+              onSet: (isOn: boolean) => this.toggleServerOn(isOn),
+            });
           }
           .width('100%')
           .padding({ left: 16, right: 16, top: 12, bottom: 12 });
@@ -1538,9 +1533,11 @@ export struct McpServerPage {
                 .borderRadius(8)
                 .onClick((): void => { this.reviewSheetOpen = true; });
             } else {
-              Toggle({ type: ToggleType.Switch, isOn: srv.toolsOff.indexOf(tool.name) < 0 })
-                .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                .onChange((_isOn: boolean): void => this.toggleTool(tool.name));
+              SettingSwitch({
+                on: srv.toolsOff.indexOf(tool.name) < 0,
+                onColor: this.palette.switchOn, track: this.palette.track,
+                onSet: (_isOn: boolean) => this.toggleTool(tool.name),
+              });
             }
           }
           .width('100%')
@@ -1743,9 +1740,11 @@ export struct McpServerPage {
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.ink)
           .layoutWeight(1);
-        Toggle({ type: ToggleType.Switch, isOn: srv.on })
-          .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-          .onChange((isOn: boolean): void => this.toggleServerOn(isOn));
+        SettingSwitch({
+          on: srv.on,
+          onColor: this.palette.switchOn, track: this.palette.track,
+          onSet: (isOn: boolean) => this.toggleServerOn(isOn),
+        });
       }
       .width('100%')
       .padding(14)

@@ -50,7 +50,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { MarkdownText } from '../components/MarkdownText';
 import { PluginPanelMark } from '../components/PluginPanelMark';
 import { TurnDots } from '../components/TurnDots';
-import { SoftSwitch } from '../components/SoftSwitch';
+import { SettingSwitch } from '../components/SettingSwitch';
 import { DrawerSize } from '../theme/Metrics';
 
 interface PluginViewNavEntry {
@@ -598,9 +598,11 @@ export struct PluginPanelPage {
                     Text(field.description!).fontSize(12).fontColor(this.palette.ink3);
                   }
                 }.alignItems(HorizontalAlign.Start).layoutWeight(1);
-                Toggle({ type: ToggleType.Switch, isOn: this.formBools[field.key] === true })
-                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                  .onChange((isOn: boolean): void => this.setFormBool(field.key, isOn));
+                SettingSwitch({
+                  on: this.formBools[field.key] === true,
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (isOn: boolean): void => this.setFormBool(field.key, isOn),
+                });
               }
               .width('100%')
               .padding(12)

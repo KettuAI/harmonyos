@@ -14,7 +14,7 @@ import { HostDiagnosticsSection } from '../components/HostDiagnosticsSection';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { showAppToast } from '../components/ToastOverlay';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
-import { SoftSwitch } from '../components/SoftSwitch';
+import { SettingSwitch } from '../components/SettingSwitch';
 
 @Component
 export struct HostDiagnosticsPage {
@@ -78,8 +78,6 @@ export struct HostDiagnosticsPage {
     this.saving = true;
     try {
       await this.store.updateHostSettingsPatch(this.hostId, { mcp: { enabled } });
-    } catch {
-      // Ignore error.
     } finally {
       this.saving = false;
     }
@@ -194,13 +192,11 @@ export struct HostDiagnosticsPage {
                   .fontSize(scaledFont(15, this.store.textSizeIndex))
                   .fontColor(this.palette.ink)
                   .layoutWeight(1);
-                Toggle({ type: ToggleType.Switch, isOn: this.settings()!.mcp.enabled })
-                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                  .onChange((isOn: boolean): void => {
-                    if (isOn !== this.settings()!.mcp.enabled) {
-                      void this.setMcpEnabled(isOn);
-                    }
-                  });
+                SettingSwitch({
+                  on: this.settings()!.mcp.enabled,
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (isOn: boolean) => this.setMcpEnabled(isOn),
+                });
               }
               .padding({ left: 14, right: 14, top: 10, bottom: 10 })
               .borderRadius(14)

@@ -164,6 +164,18 @@ function okResponse(id: number, result: unknown): string {
   return JSON.stringify({ type: 'response', id, result });
 }
 
+/** `patch` over `base`, group by group, as a computer takes a change to its settings. */
+function mergeGroups(base: JsonObj, patch: JsonObj): JsonObj {
+  const next: JsonObj = { ...base };
+  for (const key of Object.keys(patch)) {
+    const old = next[key];
+    const change = patch[key];
+    const groups = [old, change].every((part: unknown): boolean => typeof part === 'object' && part !== null && !Array.isArray(part));
+    next[key] = groups ? { ...(old as JsonObj), ...(change as JsonObj) } : change;
+  }
+  return next;
+}
+
 export class DemoHostResponder {
   private readonly hostId: string;
   private readonly isMac: boolean;
@@ -180,6 +192,9 @@ export class DemoHostResponder {
   private memoryDefaultBackend: string = 'builtin';
   private memoryLayerOverrides: Record<string, string | null> = {};
   private fileTexts: Record<string, string> = {};
+  /** What the settings and each Bot were changed to, so that a switch stays where it was put. */
+  private settingsChanges: JsonObj = {};
+  private botChanges: Map<string, JsonObj> = new Map();
   private noticeChoices: JsonObj = {
     permission: true, turnEnded: true, errors: true, routines: true, tasks: true, planLimits: true, updates: true,
     device: true, onlyAway: true, details: true, muted: [],
@@ -272,6 +287,7 @@ export class DemoHostResponder {
       case 'settings.get':
         return this.hostSettings();
       case 'settings.update':
+        this.settingsChanges = mergeGroups(this.settingsChanges, params['patch'] as JsonObj | undefined ?? {});
         return this.hostSettings();
       case 'remote.status':
         return this.remoteStatus();
@@ -405,6 +421,8 @@ export class DemoHostResponder {
         return { undone: true };
       case 'bots.list':
         return this.sceneBots();
+      case 'bots.update':
+        return this.updateBot(String(params['botId']), params['changes'] as JsonObj | undefined ?? {});
       case 'bots.get':
         return this.botById(String(params['botId'] ?? DEMO_BOT_PRIMARY_ID));
       case 'bots.channelsList':
@@ -706,7 +724,7 @@ export class DemoHostResponder {
   }
 
   private hostSettings(): JsonObj {
-    return {
+    return mergeGroups({
       general: {
         promptSuggestions: true,
         lightModel: { agentId: 'claude-code', model: 'claude-haiku-4-5' },
@@ -724,7 +742,7 @@ export class DemoHostResponder {
       proxy: { enabled: false },
       terminal: { shell: '/bin/zsh' },
       git: { autoFetch: true },
-    };
+    }, this.settingsChanges);
   }
 
   private relayRegionsList(): JsonObj[] {
@@ -1075,8 +1093,15 @@ export class DemoHostResponder {
   private sceneBots(): JsonObj {
     if (this.scene === 'bare') return { bots: [], requests: [] };
     const base = this.botsList();
-    if (this.scene !== 'x' || !this.isMac) return base;
-    return { ...base, bots: (base['bots'] as JsonObj[]).concat(this.idleBots()) };
+    const bots = (base['bots'] as JsonObj[]).concat(this.scene === 'x' && this.isMac ? this.idleBots() : []);
+    return { ...base, bots: bots.map((bot: JsonObj): JsonObj => ({ ...bot, ...(this.botChanges.get(String(bot['id'])) ?? {}) })) };
+  }
+
+  private updateBot(id: string, changes: JsonObj): JsonObj {
+    this.botChanges.set(id, { ...(this.botChanges.get(id) ?? {}), ...changes });
+    const bot = this.botById(id)['bot'];
+    this.events.push(JSON.stringify({ type: 'event', event: { type: 'bot.changed', bot } }));
+    return bot as JsonObj;
   }
 
   private sceneSessions(): JsonObj[] {
@@ -2291,11 +2316,8 @@ export class DemoHostResponder {
   }
 
   private botById(botId: string): JsonObj {
-    const list = this.botsList()['bots'] as JsonObj[];
-    for (let i = 0; i < list.length; i++) {
-      if (String(list[i]['id']) === botId) return { bot: list[i] };
-    }
-    return { bot: list[0] };
+    const list = this.sceneBots()['bots'] as JsonObj[];
+    return { bot: list.find((bot: JsonObj): boolean => String(bot['id']) === botId) ?? (this.botsList()['bots'] as JsonObj[])[0] };
   }
 
   private botChannelsList(): JsonObj {

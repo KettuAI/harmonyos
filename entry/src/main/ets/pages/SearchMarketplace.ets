@@ -122,7 +122,7 @@ import {
 } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
-import { SoftSwitch } from '../components/SoftSwitch';
+import { SettingSwitch } from '../components/SettingSwitch';
 import { DrawerSize } from '../theme/Metrics';
 
 interface MarketplaceRefreshParams {
@@ -2024,13 +2024,11 @@ export struct SearchMarketplace {
       .layoutWeight(1);
 
       if (this.canToggleRow(item)) {
-        Toggle({ type: ToggleType.Switch, isOn: item.enabled })
-          .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-          .onChange((isOn: boolean): void => {
-            if (isOn !== item.enabled) {
-              void this.toggleInstalledItem(item, isOn);
-            }
-          });
+        SettingSwitch({
+          on: item.enabled,
+          onColor: this.palette.switchOn, track: this.palette.track,
+          onSet: (isOn: boolean) => this.toggleInstalledItem(item, isOn),
+        });
       } else {
         KettuIcon({ icon: 'chevron-right', iconSize: 15, tint: this.palette.ink3 });
       }

@@ -83,7 +83,7 @@ import { TurnDots } from './TurnDots';
 import { ThemeBackgroundLayer } from './ThemeBackgroundLayer';
 import { UsageFormat } from './UsageFormat';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
-import { SoftSwitch } from './SoftSwitch';
+import { SettingSwitch } from './SettingSwitch';
 
 const TRAY_PADDING_VP: number = 8;
 const KEYCODE_TAB = 2049;
@@ -747,9 +747,11 @@ export struct ComposerBar {
           .fontWeight(FontWeight.Medium)
           .fontColor(this.summarizeBeforeColdSend ? this.palette.control : this.palette.ink2)
           .layoutWeight(1);
-        Toggle({ type: ToggleType.Switch, isOn: this.summarizeBeforeColdSend })
-          .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-          .onChange((isOn: boolean): void => { this.summarizeBeforeColdSend = isOn; });
+        SettingSwitch({
+          on: this.summarizeBeforeColdSend,
+          onColor: this.palette.switchOn, track: this.palette.track,
+          onSet: (isOn: boolean): void => { this.summarizeBeforeColdSend = isOn; },
+        });
       }
       .width('100%')
       .alignItems(VerticalAlign.Center);

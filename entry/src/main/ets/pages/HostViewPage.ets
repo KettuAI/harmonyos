@@ -61,7 +61,7 @@ import { ModelProvidersPage } from './ModelProvidersPage';
 import { SshServersPage } from './SshServersPage';
 import { CloudSyncPage } from './CloudSyncPage';
 import { RemoteAccessPage } from './RemoteAccessPage';
-import { SoftSwitch } from '../components/SoftSwitch';
+import { SettingSwitch } from '../components/SettingSwitch';
 import { DrawerSize } from '../theme/Metrics';
 
 export type HostManageDestination =
@@ -726,13 +726,11 @@ export struct HostViewPage {
                         .onClick((): void => this.onOpenAgent(agent.id));
 
                         if (this.online()) {
-                          Toggle({ type: ToggleType.Switch, isOn: agent.enabled })
-                            .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                            .onChange((isOn: boolean): void => {
-                              if (isOn !== agent.enabled) {
-                                void this.store.setHostAgentEnabled(this.hostId, agent.id, isOn);
-                              }
-                            });
+                          SettingSwitch({
+                            on: agent.enabled,
+                            onColor: this.palette.switchOn, track: this.palette.track,
+                            onSet: (isOn: boolean) => this.store.setHostAgentEnabled(this.hostId, agent.id, isOn),
+                          });
                         }
                       }
                       .padding({ left: 14, right: 14, top: 10, bottom: 10 })

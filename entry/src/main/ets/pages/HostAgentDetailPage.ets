@@ -28,7 +28,7 @@ import { PageTitleBar } from '../components/PageTitleBar';
 import { showAppToast } from '../components/ToastOverlay';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
-import { SoftSwitch } from '../components/SoftSwitch';
+import { SettingSwitch } from '../components/SettingSwitch';
 import { DrawerSize } from '../theme/Metrics';
 
 @Component
@@ -313,14 +313,12 @@ export struct HostAgentDetailPage {
               Row() {
                 Text(hostAdminStrings(this.strings.language).agentEnabledLabel)
                   .fontSize(scaledFont(15, this.store.textSizeIndex)).fontColor(this.palette.ink).layoutWeight(1);
-                Toggle({ type: ToggleType.Switch, isOn: this.agent()!.enabled })
-                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                  .enabled(this.online() && !this.busy)
-                  .onChange((isOn: boolean): void => {
-                    if (isOn !== this.agent()!.enabled) {
-                      void this.store.setHostAgentEnabled(this.hostId, this.agentId, isOn);
-                    }
-                  });
+                SettingSwitch({
+                  on: this.agent()!.enabled,
+                  usable: this.online() && !this.busy,
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (isOn: boolean) => this.store.setHostAgentEnabled(this.hostId, this.agentId, isOn),
+                });
               }.width('100%');
 
               Divider().color(this.palette.lineSubtle);
@@ -600,13 +598,11 @@ export struct HostAgentDetailPage {
                 Row() {
                   Text(hostAdminStrings(this.strings.language).agentClaudeThinking)
                     .fontSize(scaledFont(14.5, this.store.textSizeIndex)).fontColor(this.palette.ink).layoutWeight(1);
-                  Toggle({ type: ToggleType.Switch, isOn: this.claudeSettings.alwaysThinkingEnabled === true })
-                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                    .onChange((isOn: boolean): void => {
-                      void this.store.setHostClaudeSetting(this.hostId, 'alwaysThinkingEnabled', isOn).then((cs?: ClaudeSettings): void => {
-                        if (cs !== undefined) this.claudeSettings = cs;
-                      });
-                    });
+                  SettingSwitch({
+                    on: this.claudeSettings.alwaysThinkingEnabled === true,
+                    onColor: this.palette.switchOn, track: this.palette.track,
+                    onSet: (isOn: boolean) => this.store.setHostClaudeSetting(this.hostId, 'alwaysThinkingEnabled', isOn).then((cs?: ClaudeSettings): void => { if (cs !== undefined) this.claudeSettings = cs; }),
+                  });
                 }.width('100%');
 
                 if (this.autoCompact !== null) {
@@ -614,13 +610,11 @@ export struct HostAgentDetailPage {
                   Row() {
                     Text(hostAdminStrings(this.strings.language).agentAutoCompact)
                       .fontSize(scaledFont(14.5, this.store.textSizeIndex)).fontColor(this.palette.ink).layoutWeight(1);
-                    Toggle({ type: ToggleType.Switch, isOn: this.autoCompact.enabled })
-                      .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                      .onChange((isOn: boolean): void => {
-                        void this.store.setHostAutoCompact(this.hostId, isOn, this.agentId).then((ac?: AutoCompactSettings): void => {
-                          if (ac !== undefined) this.autoCompact = ac;
-                        });
-                      });
+                    SettingSwitch({
+                      on: this.autoCompact.enabled,
+                      onColor: this.palette.switchOn, track: this.palette.track,
+                      onSet: (isOn: boolean) => this.store.setHostAutoCompact(this.hostId, isOn, this.agentId).then((ac?: AutoCompactSettings): void => { if (ac !== undefined) this.autoCompact = ac; }),
+                    });
                   }.width('100%');
 
                   if (this.autoCompact.enabled) {

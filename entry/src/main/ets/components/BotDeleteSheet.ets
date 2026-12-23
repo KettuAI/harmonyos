@@ -18,7 +18,7 @@ import { saveBotExportZip } from './BotV2Parts';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
-import { SoftSwitch } from './SoftSwitch';
+import { SettingSwitch } from './SettingSwitch';
 import { Scrim } from './Scrim';
 
 @Component
@@ -212,10 +212,12 @@ export struct BotDeleteSheet {
                 .layoutWeight(1)
                 .alignItems(HorizontalAlign.Start);
 
-                Toggle({ type: ToggleType.Switch, isOn: this.keepSessions })
-                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                  .enabled(!this.working)
-                  .onChange((v: boolean): void => { this.keepSessions = v; });
+                SettingSwitch({
+                  on: this.keepSessions,
+                  usable: !this.working,
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (v: boolean): void => { this.keepSessions = v; },
+                });
               }
               .width('100%')
               .padding(13);
@@ -229,10 +231,12 @@ export struct BotDeleteSheet {
                   .fontColor(this.palette.ink)
                   .layoutWeight(1);
 
-                Toggle({ type: ToggleType.Switch, isOn: this.exportFirst })
-                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                  .enabled(!this.working)
-                  .onChange((v: boolean): void => { this.exportFirst = v; });
+                SettingSwitch({
+                  on: this.exportFirst,
+                  usable: !this.working,
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (v: boolean): void => { this.exportFirst = v; },
+                });
               }
               .width('100%')
               .padding(13);

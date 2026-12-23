@@ -124,11 +124,13 @@ export struct RoutinesTabView {
     }
   }
 
-  private async handleToggle(routine: Routine, enabled: boolean): Promise<void> {
+  private async handleToggle(routine: Routine, enabled: boolean): Promise<boolean> {
     try {
       await this.store.updateRoutine(routine.hostId, routine.id, { enabled });
+      return true;
     } catch (e) {
       this.store.showToast((e as Error).message, '', undefined, 'alert');
+      return false;
     }
   }
 
@@ -292,7 +294,7 @@ export struct RoutinesTabView {
                       lang: this.lang,
                       reduceMotion: this.store.reduceMotion,
                       onOpen: (r: Routine): void => this.onOpenRoutine(r),
-                      onToggle: (r: Routine, en: boolean): void => { void this.handleToggle(r, en); },
+                      onToggle: (r: Routine, en: boolean) => this.handleToggle(r, en),
                       onRunNow: (r: Routine): void => { void this.handleRunNow(r); },
                       onOpenActiveRun: (r: Routine): void => this.handleOpenActiveRun(r),
                       onDuplicate: (r: Routine): void => { void this.handleDuplicate(r); },
@@ -327,7 +329,7 @@ export struct RoutinesTabView {
                       lang: this.lang,
                       reduceMotion: this.store.reduceMotion,
                       onOpen: (r: Routine): void => this.onOpenRoutine(r),
-                      onToggle: (r: Routine, en: boolean): void => { void this.handleToggle(r, en); },
+                      onToggle: (r: Routine, en: boolean) => this.handleToggle(r, en),
                       onRunNow: (r: Routine): void => { void this.handleRunNow(r); },
                       onOpenActiveRun: (r: Routine): void => this.handleOpenActiveRun(r),
                       onDuplicate: (r: Routine): void => { void this.handleDuplicate(r); },

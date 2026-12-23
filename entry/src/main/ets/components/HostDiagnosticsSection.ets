@@ -19,7 +19,7 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { showAppToast } from './ToastOverlay';
 import { TurnDots } from './TurnDots';
-import { SoftSwitch } from './SoftSwitch';
+import { SettingSwitch } from './SettingSwitch';
 
 @Component
 export struct HostDiagnosticsBanners {
@@ -316,14 +316,12 @@ export struct HostDiagnosticsSection {
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1);
 
-          Toggle({ type: ToggleType.Switch, isOn: isHostVerboseActive(this.diag(), this.nowMs) })
-            .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-            .enabled(!this.busy)
-            .onChange((isOn: boolean): void => {
-              if (isOn !== isHostVerboseActive(this.diag(), this.nowMs)) {
-                void this.toggleVerbose(isOn);
-              }
-            });
+          SettingSwitch({
+            on: isHostVerboseActive(this.diag(), this.nowMs),
+            usable: !this.busy,
+            onColor: this.palette.switchOn, track: this.palette.track,
+            onSet: (isOn: boolean) => this.toggleVerbose(isOn),
+          });
         }
         .padding({ left: 14, right: 14, top: 10, bottom: 10 })
         .width('100%');

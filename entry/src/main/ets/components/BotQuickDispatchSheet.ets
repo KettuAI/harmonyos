@@ -38,7 +38,7 @@ import { BotEditorSheet } from './BotEditorSheet';
 import { BotProjectsSheet } from './BotProjectsSheet';
 import { KettuButton } from './KettuControls';
 import { KettuIcon } from './KettuIcon';
-import { SoftSwitch } from './SoftSwitch';
+import { SettingSwitch } from './SettingSwitch';
 import { DrawerSize } from '../theme/Metrics';
 
 @Component
@@ -942,9 +942,11 @@ export struct BotQuickDispatchSheet {
               .layoutWeight(1)
               .alignItems(HorizontalAlign.Start);
 
-              Toggle({ type: ToggleType.Switch, isOn: this.useWorktree })
-                .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                .onChange((isOn: boolean): void => { this.useWorktree = isOn; });
+              SettingSwitch({
+                on: this.useWorktree,
+                onColor: this.palette.switchOn, track: this.palette.track,
+                onSet: (isOn: boolean): void => { this.useWorktree = isOn; },
+              });
             }
             .width('100%')
             .padding({ left: 14, right: 14, top: 11, bottom: 11 });

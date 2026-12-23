@@ -25,7 +25,7 @@ import { BotMiniTag } from './BotBadges';
 import { KettuButton } from './KettuControls';
 import { KettuIcon } from './KettuIcon';
 import { ProjectIconMark } from './ProjectIconMark';
-import { SoftSwitch } from './SoftSwitch';
+import { SettingSwitch } from './SettingSwitch';
 
 interface ComputerSection {
   id: string;
@@ -339,11 +339,11 @@ export struct BotProjectsSheet {
             .layoutWeight(1)
             .alignItems(HorizontalAlign.Start);
 
-            Toggle({ type: ToggleType.Switch, isOn: this.anyProject })
-              .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-              .onChange((isOn: boolean): void => {
-                this.anyProject = isOn;
-              });
+            SettingSwitch({
+              on: this.anyProject,
+              onColor: this.palette.switchOn, track: this.palette.track,
+              onSet: (isOn: boolean): void => { this.anyProject = isOn; },
+            });
           }
           .width('100%')
           .padding({ left: 14, right: 14, top: 12, bottom: 12 })

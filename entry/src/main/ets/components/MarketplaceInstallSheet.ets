@@ -38,7 +38,7 @@ import { MarketplaceStrings, marketplaceStrings } from '../theme/MarketplaceStri
 import { DARK_PALETTE, ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
-import { SoftSwitch } from './SoftSwitch';
+import { SettingSwitch } from './SettingSwitch';
 
 type InstallSheetStage = 'loading' | 'form' | 'waiting' | 'device' | 'ready';
 
@@ -1135,11 +1135,11 @@ export struct MarketplaceInstallSheet {
                 }
                 .alignItems(HorizontalAlign.Start)
                 .layoutWeight(1);
-                Toggle({ type: ToggleType.Switch, isOn: (this.inputValues[inp.key] ?? 'false') === 'true' })
-                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                  .onChange((isOn: boolean): void => {
-                    this.inputValues = setStringField(this.inputValues, inp.key, isOn ? 'true' : 'false');
-                  });
+                SettingSwitch({
+                  on: (this.inputValues[inp.key] ?? 'false') === 'true',
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (isOn: boolean): void => { this.inputValues = setStringField(this.inputValues, inp.key, isOn ? 'true' : 'false'); },
+                });
               }
               .width('100%');
             } else {

@@ -16,7 +16,7 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { showAppToast } from '../components/ToastOverlay';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
-import { SoftSwitch } from '../components/SoftSwitch';
+import { SettingSwitch } from '../components/SettingSwitch';
 
 @Component
 export struct HostGeneralSettingsPage {
@@ -117,13 +117,11 @@ export struct HostGeneralSettingsPage {
                   Text(hostAdminStrings(this.strings.language).generalPromptSuggestionsHint)
                     .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
                 }.alignItems(HorizontalAlign.Start).layoutWeight(1);
-                Toggle({ type: ToggleType.Switch, isOn: this.settings()!.general.promptSuggestions !== false })
-                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                  .onChange((isOn: boolean): void => {
-                    if (isOn !== (this.settings()!.general.promptSuggestions !== false)) {
-                      void this.store.updateHostSettingsPatch(this.hostId, { general: { promptSuggestions: isOn } });
-                    }
-                  });
+                SettingSwitch({
+                  on: this.settings()!.general.promptSuggestions !== false,
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (isOn: boolean) => this.store.updateHostSettingsPatch(this.hostId, { general: { promptSuggestions: isOn } }),
+                });
               }.padding({ left: 14, right: 14, top: 10, bottom: 10 }).width('100%');
 
               Divider().color(this.palette.lineSubtle).margin({ left: 14 });
@@ -135,13 +133,11 @@ export struct HostGeneralSettingsPage {
                   Text(providersThemesStrings(this.strings.language).sessionTitlesSub)
                     .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
                 }.alignItems(HorizontalAlign.Start).layoutWeight(1);
-                Toggle({ type: ToggleType.Switch, isOn: this.settings()!.general.sessionTitles !== false })
-                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                  .onChange((isOn: boolean): void => {
-                    if (isOn !== (this.settings()!.general.sessionTitles !== false)) {
-                      void this.store.updateHostSettingsPatch(this.hostId, { general: { sessionTitles: isOn } });
-                    }
-                  });
+                SettingSwitch({
+                  on: this.settings()!.general.sessionTitles !== false,
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (isOn: boolean) => this.store.updateHostSettingsPatch(this.hostId, { general: { sessionTitles: isOn } }),
+                });
               }.padding({ left: 14, right: 14, top: 10, bottom: 10 }).width('100%');
 
               Divider().color(this.palette.lineSubtle).margin({ left: 14 });
@@ -149,13 +145,11 @@ export struct HostGeneralSettingsPage {
               Row() {
                 Text(hostAdminStrings(this.strings.language).generalUsageAlerts)
                   .fontSize(scaledFont(15, this.store.textSizeIndex)).fontColor(this.palette.ink).layoutWeight(1);
-                Toggle({ type: ToggleType.Switch, isOn: this.settings()!.usage.alert })
-                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                  .onChange((isOn: boolean): void => {
-                    if (isOn !== this.settings()!.usage.alert) {
-                      void this.store.updateHostSettingsPatch(this.hostId, { usage: { alert: isOn } });
-                    }
-                  });
+                SettingSwitch({
+                  on: this.settings()!.usage.alert,
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (isOn: boolean) => this.store.updateHostSettingsPatch(this.hostId, { usage: { alert: isOn } }),
+                });
               }.padding({ left: 14, right: 14, top: 10, bottom: 10 }).width('100%');
 
               if (this.settings()!.workflow !== undefined) {
@@ -163,13 +157,11 @@ export struct HostGeneralSettingsPage {
                 Row() {
                   Text(hostAdminStrings(this.strings.language).generalWorkflowsEnabled)
                     .fontSize(scaledFont(15, this.store.textSizeIndex)).fontColor(this.palette.ink).layoutWeight(1);
-                  Toggle({ type: ToggleType.Switch, isOn: this.settings()!.workflow!.enabled })
-                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                    .onChange((isOn: boolean): void => {
-                      if (isOn !== this.settings()!.workflow!.enabled) {
-                        void this.store.updateHostSettingsPatch(this.hostId, { workflow: { enabled: isOn } });
-                      }
-                    });
+                  SettingSwitch({
+                    on: this.settings()!.workflow!.enabled,
+                    onColor: this.palette.switchOn, track: this.palette.track,
+                    onSet: (isOn: boolean) => this.store.updateHostSettingsPatch(this.hostId, { workflow: { enabled: isOn } }),
+                  });
                 }.padding({ left: 14, right: 14, top: 10, bottom: 10 }).width('100%');
               }
 
@@ -178,13 +170,11 @@ export struct HostGeneralSettingsPage {
                 Row() {
                   Text(hostAdminStrings(this.strings.language).generalCloudEnabled)
                     .fontSize(scaledFont(15, this.store.textSizeIndex)).fontColor(this.palette.ink).layoutWeight(1);
-                  Toggle({ type: ToggleType.Switch, isOn: this.settings()!.cloud!.enabled })
-                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                    .onChange((isOn: boolean): void => {
-                      if (isOn !== this.settings()!.cloud!.enabled) {
-                        void this.store.updateHostSettingsPatch(this.hostId, { cloud: { enabled: isOn } });
-                      }
-                    });
+                  SettingSwitch({
+                    on: this.settings()!.cloud!.enabled,
+                    onColor: this.palette.switchOn, track: this.palette.track,
+                    onSet: (isOn: boolean) => this.store.updateHostSettingsPatch(this.hostId, { cloud: { enabled: isOn } }),
+                  });
                 }.padding({ left: 14, right: 14, top: 10, bottom: 10 }).width('100%');
               }
             }
@@ -263,11 +253,11 @@ export struct HostGeneralSettingsPage {
                         .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
                     }
                   }.alignItems(HorizontalAlign.Start).layoutWeight(1);
-                  Toggle({ type: ToggleType.Switch, isOn: this.settings()!.idleSessions?.enabled ?? this.idleState?.enabled ?? true })
-                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                    .onChange((isOn: boolean): void => {
-                      void this.store.updateHostSettingsPatch(this.hostId, { idleSessions: { enabled: isOn } });
-                    });
+                  SettingSwitch({
+                    on: this.settings()!.idleSessions?.enabled ?? this.idleState?.enabled ?? true,
+                    onColor: this.palette.switchOn, track: this.palette.track,
+                    onSet: (isOn: boolean) => this.store.updateHostSettingsPatch(this.hostId, { idleSessions: { enabled: isOn } }),
+                  });
                 }.width('100%');
               }
               .padding(14).borderRadius(14).backgroundColor(this.palette.card)

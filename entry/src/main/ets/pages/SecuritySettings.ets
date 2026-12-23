@@ -24,7 +24,7 @@ import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
 import type { KettuStrings } from '../theme/Strings';
 import { KettuType, scaledFont } from '../theme/Typography';
 import { KettuIcon } from '../components/KettuIcon';
-import { SoftSwitch } from '../components/SoftSwitch';
+import { SettingSwitch } from '../components/SettingSwitch';
 
 export function securityOutcomeMessage(outcome: AuthAttemptOutcome, strings: KettuStrings): string {
   switch (outcome) {
@@ -109,24 +109,22 @@ export struct SecuritySettings {
     return this.palette.faint;
   }
 
-  private handleLockToggle(next: boolean): void {
+  private async handleLockToggle(next: boolean): Promise<boolean> {
     if (this.busy || next === this.security.enabled) {
-      return;
+      return false;
     }
     if (next && !hasAnyEnrolledAuth(this.security.capability)) {
       this.toast(this.strings.secErrNotEnrolled);
       securityLock.refreshCapability();
-      return;
+      return false;
     }
     this.busy = true;
     const promptTitle = next ? this.strings.secPromptEnable : this.strings.secPromptDisable;
-    void securityLock.setEnabled(next, promptTitle).then((outcome: AuthAttemptOutcome): void => {
-      this.busy = false;
-      const msg = securityOutcomeMessage(outcome, this.strings);
-      if (msg.length > 0) {
-        this.toast(msg);
-      }
-    });
+    const outcome = await securityLock.setEnabled(next, promptTitle);
+    this.busy = false;
+    const msg = securityOutcomeMessage(outcome, this.strings);
+    if (msg.length > 0) this.toast(msg);
+    return this.security.enabled === next;
   }
 
   build() {
@@ -155,12 +153,12 @@ export struct SecuritySettings {
 
             // Keyed by rev so a cancelled biometric verification snaps the Toggle back to ground truth.
             ForEach([this.security.rev], (_rev: number) => {
-              Toggle({ type: ToggleType.Switch, isOn: this.security.enabled })
-                .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                .enabled(!this.busy && (this.security.enabled || hasAnyEnrolledAuth(this.security.capability)))
-                .onChange((on: boolean) => {
-                  this.handleLockToggle(on);
-                });
+              SettingSwitch({
+                on: this.security.enabled,
+                usable: !this.busy && (this.security.enabled || hasAnyEnrolledAuth(this.security.capability)),
+                onColor: this.palette.switchOn, track: this.palette.track,
+                onSet: (on: boolean) => this.handleLockToggle(on),
+              });
             }, (rev: number) => `lock:${rev}:${this.security.enabled}`);
           }
           .width('100%')
@@ -234,11 +232,11 @@ export struct SecuritySettings {
               }
               .alignItems(HorizontalAlign.Start)
               .layoutWeight(1);
-              Toggle({ type: ToggleType.Switch, isOn: this.security.allowPinFallback })
-                .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                .onChange((on: boolean) => {
-                  securityLock.setAllowPinFallback(on);
-                });
+              SettingSwitch({
+                on: this.security.allowPinFallback,
+                onColor: this.palette.switchOn, track: this.palette.track,
+                onSet: (on: boolean): void => securityLock.setAllowPinFallback(on),
+              });
             }
             .width('100%')
             .padding({ left: 14, right: 14, top: 13, bottom: 13 });
@@ -295,11 +293,11 @@ export struct SecuritySettings {
             }
             .alignItems(HorizontalAlign.Start)
             .layoutWeight(1);
-            Toggle({ type: ToggleType.Switch, isOn: this.security.hideInRecents })
-              .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-              .onChange((on: boolean) => {
-                securityLock.setHideInRecents(on);
-              });
+            SettingSwitch({
+              on: this.security.hideInRecents,
+              onColor: this.palette.switchOn, track: this.palette.track,
+              onSet: (on: boolean): void => securityLock.setHideInRecents(on),
+            });
           }
           .width('100%')
           .padding({ left: 14, right: 14, top: 13, bottom: 13 });

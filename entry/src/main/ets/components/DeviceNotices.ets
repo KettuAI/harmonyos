@@ -11,7 +11,7 @@ import type { AppLanguage } from '../theme/Strings';
 import { systemTabletStrings, SystemTabletStrings } from '../theme/SystemTabletStrings';
 import { scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
-import { SoftSwitch } from './SoftSwitch';
+import { SettingSwitch } from './SettingSwitch';
 
 @Component
 struct NoticeSwitch {
@@ -40,12 +40,12 @@ struct NoticeSwitch {
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1);
-      Toggle({ type: ToggleType.Switch, isOn: this.on })
-        .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-        .accessibilityText(this.title)
-        .onChange((on: boolean): void => {
-          if (on !== this.on) this.onSet(on);
-        });
+      SettingSwitch({
+        on: this.on,
+        onColor: this.palette.switchOn, track: this.palette.track,
+        label: this.title,
+        onSet: (on: boolean): void => this.onSet(on),
+      });
     }
     .width('100%')
     .padding({ left: 14, right: 14, top: 10, bottom: 10 });

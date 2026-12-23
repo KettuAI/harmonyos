@@ -31,7 +31,7 @@ import { DARK_PALETTE, ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
-import { SoftSwitch } from '../components/SoftSwitch';
+import { SettingSwitch } from '../components/SettingSwitch';
 import { DrawerSize } from '../theme/Metrics';
 
 function setDraftMap(src: Record<string, string>, key: string, val: string): Record<string, string> {
@@ -317,14 +317,11 @@ export struct MarketplacePluginPage {
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1);
 
-          Toggle({
-            type: ToggleType.Switch,
-            isOn: p.values[setting.key]?.boolValue ?? setting.defaultBool ?? false,
-          })
-            .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-            .onChange((isOn: boolean): void => {
-              void this.store.setHostPluginSetting(this.hostId, p.id, setting.key, isOn);
-            });
+          SettingSwitch({
+            on: p.values[setting.key]?.boolValue ?? setting.defaultBool ?? false,
+            onColor: this.palette.switchOn, track: this.palette.track,
+            onSet: (isOn: boolean) => this.store.setHostPluginSetting(this.hostId, p.id, setting.key, isOn),
+          });
         }
         .width('100%');
       } else if (setting.type === 'select' && setting.options !== undefined) {
@@ -902,12 +899,12 @@ export struct MarketplacePluginPage {
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.ink)
             .layoutWeight(1);
-          Toggle({ type: ToggleType.Switch, isOn: p.enabled })
-            .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-            .enabled(!this.busyAction)
-            .onChange((isOn: boolean): void => {
-              if (isOn !== p.enabled) void this.runToggle(p, isOn);
-            });
+          SettingSwitch({
+            on: p.enabled,
+            usable: !this.busyAction,
+            onColor: this.palette.switchOn, track: this.palette.track,
+            onSet: (isOn: boolean) => this.runToggle(p, isOn),
+          });
         }
         .width('100%')
         .padding({ left: 16, right: 16, top: 12, bottom: 12 });

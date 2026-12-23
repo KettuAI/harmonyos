@@ -22,7 +22,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
-import { SoftSwitch } from '../components/SoftSwitch';
+import { SettingSwitch } from '../components/SettingSwitch';
 
 @Component
 export struct HostNotificationsSettingsPage {
@@ -70,7 +70,7 @@ export struct HostNotificationsSettingsPage {
     }
   }
 
-  private toggleKind(kind: NotificationKindKey, value: boolean): void {
+  private async toggleKind(kind: NotificationKindKey, value: boolean): Promise<void> {
     const patch: HostNotificationsPatch = {};
     if (kind === 'permission') patch.permission = value;
     else if (kind === 'turnEnded') patch.turnEnded = value;
@@ -78,7 +78,7 @@ export struct HostNotificationsSettingsPage {
     else if (kind === 'routines') patch.routines = value;
     else if (kind === 'tasks') patch.tasks = value;
     else if (kind === 'device') patch.device = value;
-    void this.store.updateHostNotifications(this.hostId, patch);
+    await this.store.updateHostNotifications(this.hostId, patch);
   }
 
   private unmuteSession(sessionId: string): void {
@@ -145,16 +145,11 @@ export struct HostNotificationsSettingsPage {
                     Row() {
                       Text(this.kindLabel(kind))
                         .fontSize(scaledFont(15, this.store.textSizeIndex)).fontColor(this.palette.ink).layoutWeight(1);
-                      Toggle({
-                        type: ToggleType.Switch,
-                        isOn: isNotificationKindEnabled(this.notifState()!.choices, kind),
-                      })
-                        .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                        .onChange((isOn: boolean): void => {
-                          if (isOn !== isNotificationKindEnabled(this.notifState()!.choices, kind)) {
-                            this.toggleKind(kind, isOn);
-                          }
-                        });
+                      SettingSwitch({
+                        on: isNotificationKindEnabled(this.notifState()!.choices, kind),
+                        onColor: this.palette.switchOn, track: this.palette.track,
+                        onSet: (isOn: boolean) => this.toggleKind(kind, isOn),
+                      });
                     }.padding({ left: 14, right: 14, top: 10, bottom: 10 }).width('100%');
                   }
                 }, (kind: NotificationKindKey): string => `${kind}:${isNotificationKindEnabled(this.notifState()!.choices, kind)}`);
@@ -180,13 +175,11 @@ export struct HostNotificationsSettingsPage {
                     Text(hostAdminStrings(this.strings.language).notifDetailsHint)
                       .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
                   }.alignItems(HorizontalAlign.Start).layoutWeight(1);
-                  Toggle({ type: ToggleType.Switch, isOn: this.notifState()!.choices.details })
-                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                    .onChange((isOn: boolean): void => {
-                      if (isOn !== this.notifState()!.choices.details) {
-                        void this.store.updateHostNotifications(this.hostId, { details: isOn });
-                      }
-                    });
+                  SettingSwitch({
+                    on: this.notifState()!.choices.details,
+                    onColor: this.palette.switchOn, track: this.palette.track,
+                    onSet: (isOn: boolean) => this.store.updateHostNotifications(this.hostId, { details: isOn }),
+                  });
                 }.padding({ left: 14, right: 14, top: 10, bottom: 10 }).width('100%');
               }
               .borderRadius(14).backgroundColor(this.palette.card)

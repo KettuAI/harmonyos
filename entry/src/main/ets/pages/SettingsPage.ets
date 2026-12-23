@@ -95,7 +95,7 @@ import { MarkdownText } from '../components/MarkdownText';
 import { TurnDots } from '../components/TurnDots';
 import { showAppToast } from '../components/ToastOverlay';
 import type { PlanLimitDisplayMode } from '../state/UsageLimitsModel';
-import { SoftSwitch } from '../components/SoftSwitch';
+import { SettingSwitch } from '../components/SettingSwitch';
 import { Scrim } from '../components/Scrim';
 
 export type YouSubPage =
@@ -2715,11 +2715,11 @@ export struct SettingsPage {
           }
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1);
-          Toggle({ type: ToggleType.Switch, isOn: this.store.returnToSend })
-            .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-            .onChange((on: boolean) => {
-              this.store.setReturnToSend(on);
-            });
+          SettingSwitch({
+            on: this.store.returnToSend,
+            onColor: this.palette.switchOn, track: this.palette.track,
+            onSet: (on: boolean): void => this.store.setReturnToSend(on),
+          });
         }
         .width('100%')
         .padding({ left: 14, right: 14, top: 13, bottom: 13 });
@@ -2935,11 +2935,11 @@ export struct SettingsPage {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1);
-      Toggle({ type: ToggleType.Switch, isOn: this.store.reduceMotion })
-        .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-        .onChange((on: boolean) => {
-          this.store.setReduceMotion(on);
-        });
+      SettingSwitch({
+        on: this.store.reduceMotion,
+        onColor: this.palette.switchOn, track: this.palette.track,
+        onSet: (on: boolean): void => this.store.setReduceMotion(on),
+      });
     }
     .width('100%')
     .padding({ left: 14, right: 14, top: 13, bottom: 13 });

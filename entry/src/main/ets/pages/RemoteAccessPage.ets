@@ -59,7 +59,8 @@ import { KettuIcon } from '../components/KettuIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
-import { SoftSwitch } from '../components/SoftSwitch';
+import { SettingSwitch } from '../components/SettingSwitch';
+import type { SwitchSaving } from '../components/SettingSwitch';
 import { DrawerSize } from '../theme/Metrics';
 import { Scrim } from '../components/Scrim';
 
@@ -328,15 +329,14 @@ export struct RemoteAccessPage {
     }
   }
 
-  private handleMultiSlotToggle(entry: RelayChainEntry, nextOn: boolean): void {
+  private handleMultiSlotToggle(entry: RelayChainEntry, nextOn: boolean): SwitchSaving {
     if (this.savingToggle || entry.lockedReason !== null) return;
     if (nextOn) {
       if (entry.kind === 'own' && this.enabledOwnCount() >= MAX_ENABLED_OWN_RELAYS) {
         this.errorNotice = relayComboStrings(this.strings.language).ownMaxEnabledReached;
         return;
       }
-      void this.applyMultiSlotChange(entry.slot, true);
-      return;
+      return this.applyMultiSlotChange(entry.slot, true);
     }
     const warning = evaluateMultiRelayDisableWarning({
       targetSlot: entry.slot,
@@ -349,7 +349,7 @@ export struct RemoteAccessPage {
       this.pendingMultiWarning = warning;
       return;
     }
-    void this.applyMultiSlotChange(entry.slot, false);
+    return this.applyMultiSlotChange(entry.slot, false);
   }
 
   private async applyMultiSlotChange(slot: string, nextOn: boolean): Promise<void> {
@@ -848,14 +848,13 @@ export struct RemoteAccessPage {
     }
   }
 
-  private handleRelayToggle(target: RelayDisableTarget, nextOn: boolean): void {
+  private handleRelayToggle(target: RelayDisableTarget, nextOn: boolean): SwitchSaving {
     if (this.savingToggle) return;
     if (nextOn) {
       const patch: RemoteSettingsPatch = target === 'official'
         ? { relay: true }
         : { ownRelayEnabled: true };
-      void this.applyRemotePatch(patch);
-      return;
+      return this.applyRemotePatch(patch);
     }
     const warning = evaluateRelayDisableWarning({
       officialEnabled: this.isOfficialEnabled(),
@@ -871,6 +870,16 @@ export struct RemoteAccessPage {
       ? 'disable_official_relay'
       : 'disable_own_relay';
     this.requestGuardedAction(guardAction);
+  }
+
+  private setRemoteOn(on: boolean): SwitchSaving {
+    if (on) return this.applyRemotePatch({ enabled: true });
+    this.requestGuardedAction('disable_remote');
+  }
+
+  private setDirectOn(on: boolean): SwitchSaving {
+    if (on) return this.applyHostRemotePatch({ direct: true });
+    this.requestGuardedAction('disable_direct');
   }
 
   private confirmRelayDisable(): void {
@@ -1146,19 +1155,12 @@ export struct RemoteAccessPage {
                       .fontSize(scaledFont(13, this.store.textSizeIndex))
                       .fontColor(this.palette.ink3);
                   } else {
-                    Toggle({ type: ToggleType.Switch, isOn: this.isRemoteEnabled() })
-                      .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                      .enabled(!this.savingToggle)
-                      .onChange((on: boolean) => {
-                        if (on !== this.isRemoteEnabled()) {
-                          if (!on) {
-                            this.requestGuardedAction('disable_remote');
-                          } else {
-                            const enabledPatch: RemoteSettingsPatch = { enabled: true };
-                            void this.applyRemotePatch(enabledPatch);
-                          }
-                        }
-                      });
+                    SettingSwitch({
+                      on: this.isRemoteEnabled(),
+                      usable: !this.savingToggle,
+                      onColor: this.palette.switchOn, track: this.palette.track,
+                      onSet: (on: boolean) => this.setRemoteOn(on),
+                    });
                   }
                 }
                 .width('100%')
@@ -1234,14 +1236,12 @@ export struct RemoteAccessPage {
                   .alignItems(HorizontalAlign.Start)
                   .layoutWeight(1);
 
-                  Toggle({ type: ToggleType.Switch, isOn: this.isOfficialEnabled() })
-                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                    .enabled(!this.savingToggle)
-                    .onChange((on: boolean) => {
-                      if (on !== this.isOfficialEnabled()) {
-                        this.handleRelayToggle('official', on);
-                      }
-                    });
+                  SettingSwitch({
+                    on: this.isOfficialEnabled(),
+                    usable: !this.savingToggle,
+                    onColor: this.palette.switchOn, track: this.palette.track,
+                    onSet: (on: boolean) => this.handleRelayToggle('official', on),
+                  });
                 }
                 .width('100%')
                 .padding({ left: 14, right: 14, top: 13, bottom: 10 });
@@ -1383,14 +1383,12 @@ export struct RemoteAccessPage {
                     .layoutWeight(1);
 
                     if (this.isOwnConfigured()) {
-                      Toggle({ type: ToggleType.Switch, isOn: this.isOwnEnabled() })
-                        .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                        .enabled(!this.savingToggle)
-                        .onChange((on: boolean) => {
-                          if (on !== this.isOwnEnabled()) {
-                            this.handleRelayToggle('own', on);
-                          }
-                        });
+                      SettingSwitch({
+                        on: this.isOwnEnabled(),
+                        usable: !this.savingToggle,
+                        onColor: this.palette.switchOn, track: this.palette.track,
+                        onSet: (on: boolean) => this.handleRelayToggle('own', on),
+                      });
                     }
                   }
                   .width('100%');
@@ -1486,14 +1484,12 @@ export struct RemoteAccessPage {
                   }
                   .alignItems(HorizontalAlign.Start)
                   .layoutWeight(1);
-                  Toggle({ type: ToggleType.Switch, isOn: this.remoteSettingsFull()?.terminal !== false })
-                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                    .enabled(!this.savingToggle)
-                    .onChange((on: boolean) => {
-                      if (on !== (this.remoteSettingsFull()?.terminal !== false)) {
-                        void this.applyHostRemotePatch({ terminal: on });
-                      }
-                    });
+                  SettingSwitch({
+                    on: this.remoteSettingsFull()?.terminal !== false,
+                    usable: !this.savingToggle,
+                    onColor: this.palette.switchOn, track: this.palette.track,
+                    onSet: (on: boolean) => this.applyHostRemotePatch({ terminal: on }),
+                  });
                 }
                 .width('100%')
                 .padding({ left: 14, right: 14, top: 12, bottom: 12 });
@@ -1511,14 +1507,12 @@ export struct RemoteAccessPage {
                   }
                   .alignItems(HorizontalAlign.Start)
                   .layoutWeight(1);
-                  Toggle({ type: ToggleType.Switch, isOn: this.remoteSettingsFull()?.preventSleep === true })
-                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                    .enabled(!this.savingToggle)
-                    .onChange((on: boolean) => {
-                      if (on !== (this.remoteSettingsFull()?.preventSleep === true)) {
-                        void this.applyHostRemotePatch({ preventSleep: on });
-                      }
-                    });
+                  SettingSwitch({
+                    on: this.remoteSettingsFull()?.preventSleep === true,
+                    usable: !this.savingToggle,
+                    onColor: this.palette.switchOn, track: this.palette.track,
+                    onSet: (on: boolean) => this.applyHostRemotePatch({ preventSleep: on }),
+                  });
                 }
                 .width('100%')
                 .padding({ left: 14, right: 14, top: 12, bottom: 12 });
@@ -1548,16 +1542,12 @@ export struct RemoteAccessPage {
                   }
                   .layoutWeight(1);
 
-                  Toggle({ type: ToggleType.Switch, isOn: this.remoteSettingsFull()?.direct !== false })
-                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                    .enabled(!this.savingToggle)
-                    .onChange((on: boolean) => {
-                      const cur = this.remoteSettingsFull()?.direct !== false;
-                      if (on !== cur) {
-                        if (!on) this.requestGuardedAction('disable_direct');
-                        else void this.applyHostRemotePatch({ direct: true });
-                      }
-                    });
+                  SettingSwitch({
+                    on: this.remoteSettingsFull()?.direct !== false,
+                    usable: !this.savingToggle,
+                    onColor: this.palette.switchOn, track: this.palette.track,
+                    onSet: (on: boolean) => this.setDirectOn(on),
+                  });
                 }
                 .width('100%');
 
@@ -1568,14 +1558,12 @@ export struct RemoteAccessPage {
                     .fontSize(scaledFont(15, this.store.textSizeIndex))
                     .fontColor(this.palette.ink)
                     .layoutWeight(1);
-                  Toggle({ type: ToggleType.Switch, isOn: this.remoteSettingsFull()?.lan === true })
-                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                    .enabled(!this.savingToggle)
-                    .onChange((on: boolean) => {
-                      if (on !== (this.remoteSettingsFull()?.lan === true)) {
-                        void this.applyHostRemotePatch({ lan: on });
-                      }
-                    });
+                  SettingSwitch({
+                    on: this.remoteSettingsFull()?.lan === true,
+                    usable: !this.savingToggle,
+                    onColor: this.palette.switchOn, track: this.palette.track,
+                    onSet: (on: boolean) => this.applyHostRemotePatch({ lan: on }),
+                  });
                 }
                 .width('100%');
 
@@ -1652,15 +1640,12 @@ export struct RemoteAccessPage {
                     .fontSize(scaledFont(15, this.store.textSizeIndex))
                     .fontColor(this.palette.ink)
                     .layoutWeight(1);
-                  Toggle({
-                    type: ToggleType.Switch,
-                    isOn: this.remoteSettingsFull()?.allowUserForwards ?? this.forwardsStatus?.allowUserForwards ?? true,
-                  })
-                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                    .enabled(!this.savingToggle)
-                    .onChange((on: boolean) => {
-                      void this.applyHostRemotePatch({ allowUserForwards: on });
-                    });
+                  SettingSwitch({
+                    on: this.remoteSettingsFull()?.allowUserForwards ?? this.forwardsStatus?.allowUserForwards ?? true,
+                    usable: !this.savingToggle,
+                    onColor: this.palette.switchOn, track: this.palette.track,
+                    onSet: (on: boolean) => this.applyHostRemotePatch({ allowUserForwards: on }),
+                  });
                 }
                 .width('100%');
 
@@ -1671,15 +1656,12 @@ export struct RemoteAccessPage {
                     .fontSize(scaledFont(15, this.store.textSizeIndex))
                     .fontColor(this.palette.ink)
                     .layoutWeight(1);
-                  Toggle({
-                    type: ToggleType.Switch,
-                    isOn: this.remoteSettingsFull()?.allowLanForwards ?? this.forwardsStatus?.allowLanForwards ?? false,
-                  })
-                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                    .enabled(!this.savingToggle)
-                    .onChange((on: boolean) => {
-                      void this.applyHostRemotePatch({ allowLanForwards: on });
-                    });
+                  SettingSwitch({
+                    on: this.remoteSettingsFull()?.allowLanForwards ?? this.forwardsStatus?.allowLanForwards ?? false,
+                    usable: !this.savingToggle,
+                    onColor: this.palette.switchOn, track: this.palette.track,
+                    onSet: (on: boolean) => this.applyHostRemotePatch({ allowLanForwards: on }),
+                  });
                 }
                 .width('100%');
 
@@ -1690,15 +1672,12 @@ export struct RemoteAccessPage {
                     .fontSize(scaledFont(15, this.store.textSizeIndex))
                     .fontColor(this.palette.ink)
                     .layoutWeight(1);
-                  Toggle({
-                    type: ToggleType.Switch,
-                    isOn: this.remoteSettingsFull()?.inbox?.requireConfirm === true,
-                  })
-                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                    .enabled(!this.savingToggle)
-                    .onChange((on: boolean) => {
-                      void this.applyHostRemotePatch({ inboxRequireConfirm: on });
-                    });
+                  SettingSwitch({
+                    on: this.remoteSettingsFull()?.inbox?.requireConfirm === true,
+                    usable: !this.savingToggle,
+                    onColor: this.palette.switchOn, track: this.palette.track,
+                    onSet: (on: boolean) => this.applyHostRemotePatch({ inboxRequireConfirm: on }),
+                  });
                 }
                 .width('100%');
 
@@ -2215,14 +2194,12 @@ export struct RemoteAccessPage {
         if (entry.lockedReason !== null) {
           KettuIcon({ icon: 'lock', iconSize: 16, tint: this.palette.faint });
         } else {
-          Toggle({ type: ToggleType.Switch, isOn: entry.settingEnabled })
-            .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-            .enabled(!this.savingToggle)
-            .onChange((on: boolean) => {
-              if (on !== entry.settingEnabled) {
-                this.handleMultiSlotToggle(entry, on);
-              }
-            });
+          SettingSwitch({
+            on: entry.settingEnabled,
+            usable: !this.savingToggle,
+            onColor: this.palette.switchOn, track: this.palette.track,
+            onSet: (on: boolean) => this.handleMultiSlotToggle(entry, on),
+          });
         }
       }
       .width('100%')

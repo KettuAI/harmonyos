@@ -50,7 +50,7 @@ import { copyPlainText } from '../components/BotV2Parts';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
-import { SoftSwitch } from '../components/SoftSwitch';
+import { SettingSwitch } from '../components/SettingSwitch';
 import { Scrim } from '../components/Scrim';
 
 @Component
@@ -726,10 +726,12 @@ export struct BotChannelEntryPage {
                   .fontSize(scaledFont(14.5, this.store.textSizeIndex))
                   .fontColor(this.palette.ink)
                   .layoutWeight(1);
-                Toggle({ type: ToggleType.Switch, isOn: this.binding()?.enabled === true })
-                  .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                  .enabled(this.online())
-                  .onChange((val: boolean): void => { void this.patchBinding({ enabled: val }); });
+                SettingSwitch({
+                  on: this.binding()?.enabled === true,
+                  usable: this.online(),
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (val: boolean) => this.patchBinding({ enabled: val }),
+                });
               }
               .width('100%')
               .padding({ left: 14, right: 14, top: 11, bottom: 11 });
