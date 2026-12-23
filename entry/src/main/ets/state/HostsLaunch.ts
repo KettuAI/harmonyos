@@ -33,7 +33,7 @@ function pairedHost(record: Uint8Array): PairedHost {
   return host;
 }
 
-/** One damaged record costs its own computer only. With none left to show, the read has failed. */
+/** One damaged record costs its own computer only. */
 export function readPairedHosts(records: Uint8Array[]): PairedHostsRead {
   const hosts: PairedHost[] = [];
   let damaged = 0;
@@ -44,6 +44,5 @@ export function readPairedHosts(records: Uint8Array[]): PairedHostsRead {
       damaged++;
     }
   }
-  if (damaged > 0 && hosts.length === 0) throw new Error('Stored host metadata is invalid');
   return { hosts, damaged };
 }

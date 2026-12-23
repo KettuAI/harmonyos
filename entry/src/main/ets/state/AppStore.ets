@@ -1147,6 +1147,10 @@ export class AppStore {
   threadError: string | null = null;
   readySession: string | null = null;
   hostStorageError: boolean = false;
+  /** Records of paired computers that are there but cannot be read. */
+  damagedHosts: number = 0;
+  /** The computers could not be read, and the user went on to pair one or to the settings. */
+  hostsReadPassed: boolean = false;
   failedListHosts: string[] = [];
   // The current list request, or zero after a successful full read.
   private listRequests: Map<string, number> = new Map();
@@ -1361,7 +1365,7 @@ export class AppStore {
   }
 
   get launchPage(): LaunchPage {
-    return launchPage(this.onboardingFinished, this.hasWorkspace, this.hostsRead);
+    return launchPage(this.onboardingFinished, this.hasWorkspace || this.hostsReadPassed, this.hostsRead);
   }
 
   get showsOnboarding(): boolean {
@@ -8251,6 +8255,7 @@ export class AppStore {
     this.showHost(host, 'connecting');
     await this.reconnect(host.id);
     this.finishOnboarding();
+    void this.recountDamagedHosts();
     if (generation === this.pairingGeneration) this.closePairingSheet();
     if (!wasKnown && !wasOnboarding) {
       this.newlyPairedHostId = host.id;
@@ -9038,7 +9043,13 @@ export class AppStore {
     try {
       const read = await this.readHosts();
       if (generation !== this.hostGeneration) { return; }
-      this.hostStorageError = read.damaged > 0;
+      this.hostStorageError = false;
+      this.damagedHosts = read.damaged;
+      // With none left to show, the read has failed.
+      if (read.hosts.length === 0 && read.damaged > 0) {
+        if (this.hostsRead === 'reading') this.hostsRead = 'failed';
+        return;
+      }
       for (const host of read.hosts) {
         if (this.connections.has(host.id)) { continue; }
         this.savedHosts.set(host.id, host);
@@ -9062,6 +9073,19 @@ export class AppStore {
       // A later read that fails takes nothing back.
       if (this.hostsRead === 'reading') this.hostsRead = 'failed';
     }
+  }
+
+  /** Pairing a computer again replaces its damaged record. */
+  private async recountDamagedHosts(): Promise<void> {
+    if (this.damagedHosts === 0) return;
+    try {
+      this.damagedHosts = (await this.readHosts()).damaged;
+    } catch { /* The last count stands. */ }
+  }
+
+  /** Opens Home without the computers that cannot be read. Their records stay, and are read again as before. */
+  passHostsRead(): void {
+    this.hostsReadPassed = true;
   }
 
   /** Reads the paired computers again after the first read failed. */
@@ -9154,6 +9178,7 @@ export class AppStore {
       this.showHost(host, 'connecting');
       await this.reconnect(host.id);
       this.finishOnboarding();
+      void this.recountDamagedHosts();
       this.closePairingSheet();
       if (!wasKnown && !wasOnboarding) {
         this.newlyPairedHostId = host.id;
@@ -9321,7 +9346,7 @@ export class AppStore {
       writeAppearancePref(APPEARANCE_KEY_HOST_FILTER, '');
     }
     // With a record that could not be read there still is a computer.
-    if (this.hosts.length === 0 && !this.hostStorageError && accountSession.state.status !== 'signedIn') {
+    if (this.hosts.length === 0 && this.damagedHosts === 0 && !this.hostStorageError && accountSession.state.status !== 'signedIn') {
       this.restartOnboarding();
     }
     void this.refreshDevices();
@@ -9434,6 +9459,7 @@ export class AppStore {
     }
     this.hostsRead = 'ready';
     this.onboardingFinished = true;
+    this.damagedHosts = 0;
     this.hostStorageError = false;
     if ((AppStorage.get<string>('globalSearch.history') ?? '[]') === '[]') {
       AppStorage.setOrCreate('globalSearch.history', JSON.stringify(['kettu', 'relay', '通知', 'zzz']));

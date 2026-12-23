@@ -1456,6 +1456,14 @@ export struct HostsView {
     .height('100%');
   }
 
+  private storageWarning(): string {
+    const damaged = this.store.damagedHosts;
+    if (damaged === 0) return this.strings.hostStorageFailed;
+    const warning = damaged === 1 ? this.strings.hostRecordDamaged
+      : this.strings.hostRecordsDamaged.replace('{n}', String(damaged));
+    return this.store.hosts.length > 0 ? `${warning}${this.strings.hostRecordsOthersFine}` : warning;
+  }
+
   private connectionLabel(host: HostSummary): string {
     const copy = sessionStrings(this.strings.language);
     if (host.signal === 'connecting') {
@@ -1578,10 +1586,10 @@ export struct HostsView {
             }
 
             // Host storage warning banner, if any
-            if (this.store.hostStorageError) {
+            if (this.store.hostStorageError || this.store.damagedHosts > 0) {
               Row({ space: 10 }) {
                 KettuIcon({ icon: 'alert', iconSize: 18, tint: this.palette.dangerStrong });
-                Text(this.strings.hostStorageFailed)
+                Text(this.storageWarning())
                   .fontSize(scaledFont(13.5, this.store.textSizeIndex))
                   .lineHeight(scaledFont(19, this.store.textSizeIndex))
                   .fontColor(this.palette.danger)

@@ -14,7 +14,7 @@ test('the welcome waits for a read that found no computer', () => {
   for (const read of ['reading', 'failed', 'ready']) assert.equal(launchPage(false, true, read), 'main');
 });
 
-test('a damaged record costs its own computer only, and all of them damaged is a failed read', () => {
+test('a damaged record costs its own computer only', () => {
   const key = encodeBase64Url(new Uint8Array(32));
   const good = utf8Encode(JSON.stringify({ id: key, hostKey: key, name: 'Mac', addresses: [] }));
   const bad = utf8Encode('{"id":"x"');
@@ -22,5 +22,5 @@ test('a damaged record costs its own computer only, and all of them damaged is a
   const read = readPairedHosts([bad, good]);
   assert.deepEqual(read.hosts.map((host) => host.name), ['Mac']);
   assert.equal(read.damaged, 1);
-  assert.throws(() => readPairedHosts([bad, utf8Encode('{}')]));
+  assert.deepEqual(readPairedHosts([bad, utf8Encode('{}')]), { hosts: [], damaged: 2 });
 });

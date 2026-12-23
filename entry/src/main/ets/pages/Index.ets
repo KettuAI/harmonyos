@@ -2791,6 +2791,14 @@ struct Index {
             strings: this.strings(),
             textSizeIndex: this.store.textSizeIndex,
             onRetry: (): void => { void this.store.retryHosts(); },
+            onPair: (): void => {
+              this.store.passHostsRead();
+              this.store.openPairingSheet();
+            },
+            onSettings: (): void => {
+              this.store.passHostsRead();
+              this.openSettings();
+            },
           });
         } else if (!this.shellReady) {
           Column()

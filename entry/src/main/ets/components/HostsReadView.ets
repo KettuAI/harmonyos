@@ -16,6 +16,8 @@ export struct HostsReadView {
   strings: KettuStrings | undefined = undefined;
   textSizeIndex: number = 2;
   onRetry: () => void = () => {};
+  onPair: () => void = () => {};
+  onSettings: () => void = () => {};
   @State private slow: boolean = false;
   private timer: number = -1;
 
@@ -25,6 +27,19 @@ export struct HostsReadView {
 
   aboutToDisappear(): void {
     clearTimeout(this.timer);
+  }
+
+  @Builder
+  private Way(label: string, above: number, act: () => void) {
+    Text(label)
+      .fontSize(scaledFont(TypeSize.row, this.textSizeIndex))
+      .fontColor(this.palette.control)
+      .textAlign(TextAlign.Center)
+      .padding({ left: 24, right: 24, top: 11, bottom: 11 })
+      .constraintSize({ minHeight: 44 })
+      .margin({ top: above })
+      .accessibilityRole(AccessibilityRoleType.BUTTON)
+      .onClick((): void => act());
   }
 
   build() {
@@ -63,6 +78,8 @@ export struct HostsReadView {
         .onClick((): void => {
           if (!this.retrying) this.onRetry();
         });
+        this.Way(this.strings!.hostsReadPair, 8, this.onPair);
+        this.Way(this.strings!.hostsReadSettings, 0, this.onSettings);
       } else if (this.slow) {
         LoadingProgress().width(24).height(24).color(this.palette.ink3);
         Text(this.strings!.hostsReading)

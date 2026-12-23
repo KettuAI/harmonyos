@@ -233,10 +233,15 @@ export interface KettuStrings {
   ovMore: string;
   sessionListFailed: string;
   hostStorageFailed: string;
+  hostRecordDamaged: string;
+  hostRecordsDamaged: string;
+  hostRecordsOthersFine: string;
   hostsReading: string;
   hostsReadFailedTitle: string;
   hostsReadFailedNote: string;
   hostsReadRetry: string;
+  hostsReadPair: string;
+  hostsReadSettings: string;
   youTitle: string;
   youSignInTitle: string;
   youSignInBody: string;
@@ -846,10 +851,15 @@ const EN_STRINGS: KettuStrings = {
   ovMore: 'More',
   sessionListFailed: 'Could not load the session list.',
   hostStorageFailed: 'Could not access saved computers.',
+  hostRecordDamaged: 'The record of one computer could not be read. Pair it again to use it.',
+  hostRecordsDamaged: 'The records of {n} computers could not be read. Pair them again to use them.',
+  hostRecordsOthersFine: ' The others work as usual.',
   hostsReading: 'Reading your computers…',
   hostsReadFailedTitle: 'Could not read your computers',
   hostsReadFailedNote: 'They are still paired; nothing was deleted. Try again, or restart this device if it keeps happening.',
   hostsReadRetry: 'Try again',
+  hostsReadPair: 'Pair a computer',
+  hostsReadSettings: 'Settings',
   youTitle: 'You',
   youSignInTitle: 'Sign in to Kettu',
   youSignInBody: 'Reach your computers from any network, and hear from them when an agent needs you.',
@@ -1453,10 +1463,15 @@ const ZH_STRINGS: KettuStrings = {
   ovMore: '更多',
   sessionListFailed: '未能加载会话列表。',
   hostStorageFailed: '无法访问已保存的电脑。',
+  hostRecordDamaged: '有一台电脑的配对记录读不出来，重新配对后才能用。',
+  hostRecordsDamaged: '有 {n} 台电脑的配对记录读不出来，重新配对后才能用。',
+  hostRecordsOthersFine: '其他电脑照常使用。',
   hostsReading: '正在读取你的电脑…',
   hostsReadFailedTitle: '没能读到你的电脑',
   hostsReadFailedNote: '原来的配对都还在，没有被删除。请重试；如果一直这样，重启设备再试。',
   hostsReadRetry: '重试',
+  hostsReadPair: '重新配对',
+  hostsReadSettings: '设置',
   youTitle: '你',
   youSignInTitle: '登录 Kettu 账号',
   youSignInBody: '从任何网络连到你的电脑，智能体需要你时也能收到通知。',
