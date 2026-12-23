@@ -380,6 +380,8 @@ export class DemoHostResponder {
         return [];
       case 'artifacts.consents':
         return [];
+      case 'sessions.search':
+        return this.searchSaid(String(params['query'] ?? ''));
       case 'routines.list':
         return { problem: null, routines: this.routinesState };
       case 'routines.runs':
@@ -2339,6 +2341,22 @@ export class DemoHostResponder {
         updatedAt: now - 345600000,
       },
     ];
+  }
+
+  /** What the sample conversations say, for the words asked. */
+  private searchSaid(query: string): Record<string, unknown> {
+    const said: string[] = [
+      'The relay keeps the session open while the phone changes networks.',
+      'Ran the memory tests again on both computers, all green.',
+    ];
+    const words = query.toLowerCase().split(/\s+/).filter((w: string): boolean => w.length > 0);
+    const hits: Record<string, unknown>[] = [];
+    said.forEach((snippet: string, index: number): void => {
+      const id = index === 0 ? 'bot-sess-pixel-main' : 'sess-theme-engine';
+      if (!this.isMac || !words.every((w: string): boolean => snippet.toLowerCase().includes(w))) return;
+      hits.push({ sessionId: id, entryId: `said-${index}`, pos: index, snippet, matches: 1 });
+    });
+    return { hits };
   }
 
   private updateRoutine(params: JsonObj): JsonObj {

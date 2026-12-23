@@ -91,8 +91,6 @@ export interface HomeNewSessionStrings {
   idleFinishedAgo: string;
   deleteSessionEllipsis: string;
 
-  // GlobalSearchPage
-  clearRecent: string;
   youPrefix: string;
 
   // New Session v21 Block Layout
@@ -250,7 +248,6 @@ const EN_STRINGS: HomeNewSessionStrings = {
   idleFinishedAgo: 'Idle · finished {ago}',
   deleteSessionEllipsis: 'Delete…',
 
-  clearRecent: 'Clear',
   youPrefix: 'You: ',
 
   sessionTab: 'Session',
@@ -407,7 +404,6 @@ const ZH_STRINGS: HomeNewSessionStrings = {
   idleFinishedAgo: '空闲 · 完成于 {ago}',
   deleteSessionEllipsis: '删除…',
 
-  clearRecent: '清空',
   youPrefix: '你：',
 
   sessionTab: '会话',

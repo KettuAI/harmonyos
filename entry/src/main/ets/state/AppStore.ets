@@ -1320,9 +1320,16 @@ export class AppStore {
   async searchConversations(hostId: string, query: string): Promise<ConversationSearch> {
     const client = this.clients.get(hostId);
     if (client === undefined || !this.hostOnline(hostId)) throw new Error('offline');
-    const update = await client.call(client.wire.searchConversations(query));
-    if (update.conversationSearch === undefined) throw new Error('Invalid conversation search response');
-    return update.conversationSearch;
+    try {
+      const update = await client.call(client.wire.searchConversations(query));
+      if (update.conversationSearch === undefined) throw new Error('Invalid conversation search response');
+      return update.conversationSearch;
+    } catch (error) {
+      // An older computer has no conversation search: its titles are still looked through.
+      if (!this.isMethodUnavailable(error as Error)) throw error as Error;
+      const none: ConversationSearch = { hits: [], indexing: false };
+      return none;
+    }
   }
 
   async searchRoutines(hostId: string): Promise<SearchRoutine[]> {
@@ -9335,6 +9342,9 @@ export class AppStore {
     const seeds = word === 'none' ? [] : (word === 'one' || word === 'bare' ? all.slice(0, 1) : all);
     this.onboardingFinished = true;
     this.hostStorageError = false;
+    if ((AppStorage.get<string>('globalSearch.history') ?? '[]') === '[]') {
+      AppStorage.setOrCreate('globalSearch.history', JSON.stringify(['kettu', 'relay', '通知', 'zzz']));
+    }
     for (let i = 0; i < seeds.length; i++) {
       const seed = seeds[i];
       const host: PairedHost = {

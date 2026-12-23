@@ -193,6 +193,7 @@ import { TaskDocumentScreen } from './TaskDocumentScreen';
 import { TaskScreen } from './TaskScreen';
 import { UsageTabView } from './UsageTabView';
 import { GlobalSearchPage } from './GlobalSearchPage';
+import type { SettingEntry } from '../components/search/SearchSettings';
 import { SearchMarketplace } from './SearchMarketplace';
 import { WelcomeView } from './WelcomeView';
 import { WorkflowDetailPage } from './WorkflowDetailPage';
@@ -2000,12 +2001,18 @@ struct Index {
         dark: this.isDark(),
         onCancel: (): void => { this.popRoute(); },
         onSession: (id: string, entryId: string): void => this.openSessionWithExternalPlan(id, entryId),
-        onCreate: (): void => this.openNewSession(),
-        onMarket: (hostId: string): void => {
-          this.pushRoute({ id: this.nextRouteId(), kind: 'market', hostId });
+        onBot: (hId: string, bId: string, chatId: string): void => {
+          if (chatId.length > 0) this.openBotChat(hId, bId, chatId);
+          else this.openMainChat(hId, bId);
         },
-        onSettings: (sub: YouSubPage): void => this.openSettings(sub),
-        onOpenRoutine: (hId: string, rId: string): void => this.openRoutine(hId, rId),
+        onProject: (hId: string, path: string): void => this.openProject(hId, path),
+        onArtifact: (art: ArtifactSummary): void => this.openArtifactViewer(art),
+        onRoutine: (hId: string, rId: string): void => this.openRoutine(hId, rId),
+        onSetting: (entry: SettingEntry): void => {
+          if (entry.host === undefined) this.openSettings(entry.page);
+          else if (entry.section === undefined) this.openHostView(entry.host.id);
+          else this.openHostManage(entry.host.id, entry.section);
+        },
       });
     } else if (route.kind === 'market') {
       SearchMarketplace({
