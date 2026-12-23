@@ -359,9 +359,12 @@ export struct RowDustOverlay {
     if (this.runs.length > 0) {
       Stack({ alignContent: Alignment.TopStart }) {
         ForEach(this.runs, (run: DustRun) => {
-          Stack() {
+          // The canvas may reach past the screen's end; it must not be centred for that.
+          Stack({ alignContent: Alignment.TopStart }) {
             DustCanvas({ run });
           }
+          .width(run.region.width)
+          .height(run.region.height)
           .position({ x: run.region.x, y: run.region.y });
         }, (run: DustRun): string => String(run.id));
       }

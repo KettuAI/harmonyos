@@ -101,6 +101,10 @@ export function popSections(sections: PopEntry[][]): PopEntry[] {
   return out;
 }
 
+const BACK_ROW: number = 40;
+const HEAD_ROW: number = 28;
+const LINE_ROOM: number = 10.5;
+
 /** For `bindMenu`, whose card is the glass itself. */
 export function popMenuOptions(palette: ThemePalette, isDark: boolean): MenuOptions {
   return {
@@ -159,6 +163,10 @@ export struct PopMenu {
     }
     this.title = title;
     this.shown = list;
+    if (this.path.length === 0) {
+      this.firstWidth = this.widest();
+      this.firstHeight = this.tall();
+    }
     this.round++;
   }
 
@@ -190,15 +198,15 @@ export struct PopMenu {
     if (entry.kind === 'line') {
       Column()
         .height(0.5)
-        .width(Math.max(this.menuWidth(), this.firstWidth) - 2 * MenuSize.padding - 20)
+        .width(Math.max(this.widest(), this.firstWidth) - 2 * MenuSize.padding - 20)
         .backgroundColor(this.colors().line)
-        .margin({ top: 5, bottom: 5, left: 10, right: 10 });
+        .margin({ top: (LINE_ROOM - 0.5) / 2, bottom: (LINE_ROOM - 0.5) / 2, left: 10, right: 10 });
     } else if (entry.kind === 'head') {
       Text(entry.name)
         .fontSize(scaledFont(TypeSize.facts, this.textSizeIndex))
         .fontColor(this.colors().ink3)
         .maxLines(1)
-        .constraintSize({ minHeight: 28 })
+        .height(HEAD_ROW)
         .padding({ left: 10, right: 10 });
     } else {
       Row({ space: 10 }) {
@@ -240,7 +248,7 @@ export struct PopMenu {
         }
       }
       .width('100%')
-      .constraintSize({ minHeight: MenuSize.row })
+      .height(MenuSize.row)
       .padding({ left: 10, right: 10 })
       .borderRadius(MenuSize.rowRadius)
       .backgroundColor(this.wash(entry, index))
@@ -275,7 +283,7 @@ export struct PopMenu {
               .layoutWeight(1);
           }
           .width('100%')
-          .height(40)
+          .height(BACK_ROW)
           .padding({ left: 10, right: 10 })
           .accessibilityRole(AccessibilityRoleType.BUTTON)
           .onTouch((event: TouchEvent): void => event.stopPropagation())
@@ -291,20 +299,25 @@ export struct PopMenu {
       .padding(MenuSize.padding)
       .alignItems(HorizontalAlign.Start);
     }
-    .width(Math.max(this.menuWidth(), this.firstWidth))
-    .constraintSize({ minHeight: this.path.length > 0 ? this.firstHeight : 0 })
+    .width(Math.max(this.widest(), this.firstWidth))
+    .height(Math.max(this.tall(), this.firstHeight))
     .align(Alignment.Top)
-    .onSizeChange((_before: SizeOptions, size: SizeOptions): void => {
-      if (this.path.length > 0) return;
-      this.firstWidth = size.width as number;
-      this.firstHeight = size.height as number;
-    })
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false });
   }
 
+  /** The page's height, given to the card outright: it looks for a new place whenever it is laid out anew. */
+  private tall(): number {
+    let height = 2 * MenuSize.padding + (this.path.length > 0 ? BACK_ROW : 0);
+    for (let i = 0; i < this.shown.length; i++) {
+      const kind = this.shown[i].kind;
+      height += kind === 'line' ? LINE_ROOM : kind === 'head' ? HEAD_ROW : MenuSize.row;
+    }
+    return height;
+  }
+
   /** Wide enough for the longest row, so every row's end lines up. */
-  private menuWidth(): number {
+  private widest(): number {
     let widest = MenuSize.minWidth;
     const measure = this.getUIContext().getMeasureUtils();
     const row = scaledFont(TypeSize.row, this.textSizeIndex);

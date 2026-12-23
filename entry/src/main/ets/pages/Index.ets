@@ -3669,7 +3669,6 @@ struct Index {
     }
     .width('100%')
     .height('100%')
-    .padding({ left: 4, right: 4 })
     .accessibilityText(this.dockTabs()[index].label);
   }
 }

@@ -24,6 +24,8 @@ import { SignalDot } from './HostWay';
 import { KettuIcon } from './KettuIcon';
 import { popContextOptions, PopEntry, PopMenu, popSections } from './PopMenu';
 
+/** What the switcher holds beside a computer's name: the insets, its system, the dot, the arrows and the gaps. */
+const SCOPE_MARKS: number = 13 + 11 + 16 + 7 + 14 + 3 * 7;
 const SCOPE_ID: string = 'tab-top-bar-scope';
 const RING: number = 15;
 const RING_STROKE: number = 3;
@@ -118,6 +120,9 @@ export struct TabTopBar {
   onOpenUsage: () => void = () => {};
   onOpenSearch: () => void = () => {};
 
+  /** The width between the account and the usage ring. */
+  @State private scopeRoom: number = 200;
+
   aboutToAppear(): void {
     this.readRing();
   }
@@ -203,7 +208,7 @@ export struct TabTopBar {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .wordBreak(WordBreak.BREAK_ALL)
-          .flexShrink(1);
+          .constraintSize({ maxWidth: Math.max(40, this.scopeRoom - SCOPE_MARKS) });
         Row() {
           SignalDot({
             signal: this.face().signal, needsUpdate: this.face().needsUpdate, palette: this.palette, dotSize: 7,
@@ -217,8 +222,6 @@ export struct TabTopBar {
       .flexShrink(0);
     }
     .id(SCOPE_ID)
-    // Never wider than its room, so a long name is what gives way.
-    .constraintSize({ maxWidth: '100%' })
     .height(BarSize.button)
     .padding({ left: 13, right: 11 })
     .borderRadius(BarSize.button / 2)
@@ -296,6 +299,7 @@ export struct TabTopBar {
           }
         }
         .layoutWeight(1)
+        .onSizeChange((_before: SizeOptions, size: SizeOptions): void => { this.scopeRoom = size.width as number; })
         .justifyContent(FlexAlign.Start);
         if (this.home) {
           GlassGroup({
