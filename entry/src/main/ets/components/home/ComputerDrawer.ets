@@ -95,7 +95,9 @@ struct LoadMeter {
       .width('100%');
       if (this.note.length > 0) {
         Text(this.note)
-          .fontSize(scaledFont(11, this.textSizeIndex))
+          // Large text gets a little smaller here rather than losing the unit at its end.
+          .minFontSize(scaledFont(11, this.textSizeIndex) * 0.7)
+          .maxFontSize(scaledFont(11, this.textSizeIndex))
           .fontColor(this.palette.ink3)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })

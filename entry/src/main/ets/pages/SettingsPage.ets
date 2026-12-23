@@ -376,6 +376,40 @@ const STORAGE_COLORS: StorageColors = {
   icons: '#F59E0B',
 };
 
+/** What stands over a card, such as the name of a group. As a component it follows the language as it changes. */
+@Component
+struct SettingsGroupHeader {
+  @Prop text: string = '';
+  @Prop palette: ThemePalette;
+  @Prop textSizeIndex: number = 2;
+
+  build() {
+    Text(this.text)
+      .fontSize(scaledFont(KettuType.section.size + 0.5, this.textSizeIndex))
+      .fontColor(this.palette.ink3)
+      .padding({ left: 6, right: 6, bottom: 7 })
+      .width('100%');
+  }
+}
+
+/** The small note under a card. */
+@Component
+struct SettingsGroupFooter {
+  @Prop text: string = '';
+  @Prop palette: ThemePalette;
+  @Prop textSizeIndex: number = 2;
+
+  build() {
+    Text(this.text)
+      .fontSize(scaledFont(12, this.textSizeIndex))
+      .lineHeight(scaledFont(17, this.textSizeIndex))
+      .fontColor(this.palette.faint)
+      .textAlign(TextAlign.Center)
+      .padding({ left: 12, right: 12, top: 8 })
+      .width('100%');
+  }
+}
+
 @Component
 export struct SettingsPage {
   @StorageLink(ACCOUNT_STATE_KEY) account: AccountViewState = initialAccountState();
@@ -880,7 +914,7 @@ export struct SettingsPage {
 
     // Computers
     Column() {
-      this.GroupHeader(this.strings.youComputers);
+      SettingsGroupHeader({ text: this.strings.youComputers, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       Column() {
           this.ComputersRows();
       }
@@ -923,7 +957,7 @@ export struct SettingsPage {
 
     // This device
     Column() {
-      this.GroupHeader(this.strings.youThisDevice);
+      SettingsGroupHeader({ text: this.strings.youThisDevice, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       Column() {
           this.DeviceRows();
       }
@@ -933,7 +967,7 @@ export struct SettingsPage {
 
     // Connection
     Column() {
-      this.GroupHeader(this.strings.youConnection);
+      SettingsGroupHeader({ text: this.strings.youConnection, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       Column() {
         SettingsCardRow({
           icon: 'relay',
@@ -952,7 +986,7 @@ export struct SettingsPage {
 
     // About & Support
     Column() {
-      this.GroupHeader(this.strings.youAboutSupport);
+      SettingsGroupHeader({ text: this.strings.youAboutSupport, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       Column() {
         SettingsCardRow({
           icon: 'help',
@@ -1307,7 +1341,7 @@ export struct SettingsPage {
         this.StorageRow('icons', this.strings.storageLinkIcons, this.strings.storageLinkIconsNote);
       }
       .groupCard();
-      this.GroupFooter(this.strings.storageClearNote);
+      SettingsGroupFooter({ text: this.strings.storageClearNote, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
     }
     .width('100%');
   }
@@ -1411,7 +1445,7 @@ export struct SettingsPage {
   private HelpContent() {
     // 5-item collapsible FAQ
     Column() {
-      this.GroupHeader(providersThemesStrings(this.strings.language).helpFaqSection);
+      SettingsGroupHeader({ text: providersThemesStrings(this.strings.language).helpFaqSection, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       Column() {
         ForEach(HELP_FAQ_ITEMS, (faq: HelpFaqItem, idx: number) => {
           if (idx > 0) {
@@ -1452,7 +1486,7 @@ export struct SettingsPage {
     .width('100%');
 
     Column() {
-      this.GroupHeader(providersThemesStrings(this.strings.language).helpDocsSection);
+      SettingsGroupHeader({ text: providersThemesStrings(this.strings.language).helpDocsSection, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       Column() {
         SettingsCardRow({
           icon: 'doc',
@@ -1482,7 +1516,7 @@ export struct SettingsPage {
     .width('100%');
 
     Column() {
-      this.GroupHeader(providersThemesStrings(this.strings.language).helpSupportSection);
+      SettingsGroupHeader({ text: providersThemesStrings(this.strings.language).helpSupportSection, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       Column() {
         SettingsCardRow({
           icon: 'bug',
@@ -1593,7 +1627,7 @@ export struct SettingsPage {
     // 1.5 Software update card: checks download.kettu.sh/harmonyos/latest.json with
     // graceful fallback to GitHub Releases (KettuAI/harmonyos) and SemVer comparison.
     Column() {
-      this.GroupHeader(this.strings.aboutSoftwareUpdate);
+      SettingsGroupHeader({ text: this.strings.aboutSoftwareUpdate, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       Column() {
         this.SoftwareUpdateCard();
       }
@@ -1651,13 +1685,13 @@ export struct SettingsPage {
         });
       }
       .groupCard();
-      this.GroupFooter('© 2026 Kettu');
+      SettingsGroupFooter({ text: '© 2026 Kettu', palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
     }
     .width('100%');
 
     // 3. Diagnostics card with a copy-to-clipboard button.
     Column() {
-      this.GroupHeader(this.strings.aboutDiagnostics);
+      SettingsGroupHeader({ text: this.strings.aboutDiagnostics, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       Column() {
         Text(this.diagnosticsSummary())
           .fontSize(scaledFont(12, this.store.textSizeIndex))
@@ -1682,7 +1716,7 @@ export struct SettingsPage {
       }
       .padding(14)
       .groupCard();
-      this.GroupFooter(this.strings.aboutDiagnosticsNote);
+      SettingsGroupFooter({ text: this.strings.aboutDiagnosticsNote, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
     }
     .width('100%');
   }
@@ -2346,7 +2380,7 @@ export struct SettingsPage {
     // 1. Single streamlined Theme row navigating straight to Marketplace > Installed > Themes
     //    (falling back to offline local installed themes when unpaired).
     Column() {
-      this.GroupHeader(providersThemesStrings(this.strings.language).themesSectionTitle);
+      SettingsGroupHeader({ text: providersThemesStrings(this.strings.language).themesSectionTitle, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       Column() {
         Row({ space: 12 }) {
           ThemeSwatchPreview({
@@ -2435,16 +2469,16 @@ export struct SettingsPage {
       .groupCard();
 
       if (this.themePinnedMode === 'light' || this.themePinnedMode === 'dark') {
-        this.GroupFooter(this.themePinnedMode === 'light'
+        SettingsGroupFooter({ text: this.themePinnedMode === 'light'
           ? marketplaceStrings(this.strings.language).themePinnedLightNote
-          : marketplaceStrings(this.strings.language).themePinnedDarkNote);
+          : marketplaceStrings(this.strings.language).themePinnedDarkNote, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       }
     }
     .width('100%');
 
     // 3. Reading font preference
     Column() {
-      this.GroupHeader(providersThemesStrings(this.strings.language).readingFontSection);
+      SettingsGroupHeader({ text: providersThemesStrings(this.strings.language).readingFontSection, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       Column({ space: 10 }) {
         Row({ space: 8 }) {
           ForEach(READING_FONT_CHOICES, (choice: ReadingFontChoice) => {
@@ -2476,7 +2510,7 @@ export struct SettingsPage {
       }
       .padding(12)
       .groupCard();
-      this.GroupFooter(providersThemesStrings(this.strings.language).readingFontFooter);
+      SettingsGroupFooter({ text: providersThemesStrings(this.strings.language).readingFontFooter, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
     }
     .width('100%');
 
@@ -2525,7 +2559,7 @@ export struct SettingsPage {
   @Builder
   private NotificationsContent() {
     Column() {
-      this.GroupHeader(providersThemesStrings(this.strings.language).youNotificationsDeviceSection);
+      SettingsGroupHeader({ text: providersThemesStrings(this.strings.language).youNotificationsDeviceSection, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       DeviceNotices({
         palette: this.livePalette(),
         lang: this.strings.language,
@@ -2535,7 +2569,7 @@ export struct SettingsPage {
     .width('100%');
 
     Column() {
-      this.GroupHeader(providersThemesStrings(this.strings.language).youNotificationsComputersSection);
+      SettingsGroupHeader({ text: providersThemesStrings(this.strings.language).youNotificationsComputersSection, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       Column() {
         if (this.store.hosts.length === 0) {
           Text(this.isZh() ? '还没有已配对的电脑' : 'No paired computers yet')
@@ -2586,9 +2620,9 @@ export struct SettingsPage {
   private AppIconCatalogContent() {
     ForEach(APP_ICON_GROUPS, (groupKey: AppIconGroup) => {
       Column() {
-        this.GroupHeader(groupKey === 'classic'
+        SettingsGroupHeader({ text: groupKey === 'classic'
           ? providersThemesStrings(this.strings.language).appIconClassicSection
-          : providersThemesStrings(this.strings.language).appIconOrigamiSection);
+          : providersThemesStrings(this.strings.language).appIconOrigamiSection, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
         Column() {
           Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
             ForEach(APP_ICON_CATALOG.filter((opt: AppIconOption): boolean => opt.group === groupKey),
@@ -2655,7 +2689,7 @@ export struct SettingsPage {
       .width('100%');
     }, (groupKey: string): string => groupKey);
 
-    this.GroupFooter(providersThemesStrings(this.strings.language).appIconHarmonyNote);
+    SettingsGroupFooter({ text: providersThemesStrings(this.strings.language).appIconHarmonyNote, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
   }
 
   @Builder
@@ -2731,7 +2765,7 @@ export struct SettingsPage {
     .width('100%');
 
     Column() {
-      this.GroupHeader(this.strings.inputWhileRunningHeader);
+      SettingsGroupHeader({ text: this.strings.inputWhileRunningHeader, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       Column() {
         SettingsChoiceRow({
           title: this.strings.inputModeQueue,
@@ -2752,7 +2786,7 @@ export struct SettingsPage {
         });
       }
       .groupCard();
-      this.GroupFooter(this.strings.inputDeviceLocalFooter);
+      SettingsGroupFooter({ text: this.strings.inputDeviceLocalFooter, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
     }
     .width('100%');
   }
@@ -3219,31 +3253,9 @@ export struct SettingsPage {
         });
       }
       .groupCard();
-      this.GroupFooter(this.strings.languageFooter);
+      SettingsGroupFooter({ text: this.strings.languageFooter, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
     }
     .width('100%');
-  }
-
-  // Android SettingsGroupSection: section header over a rounded hairline card.
-  @Builder
-  private GroupHeader(header: string) {
-    Text(header)
-      .fontSize(scaledFont(KettuType.section.size + 0.5, this.store.textSizeIndex))
-      .fontColor(this.palette.ink3)
-      .padding({ left: 6, right: 6, bottom: 7 })
-      .width('100%');
-  }
-
-  // Android SettingsGroupSection footer: small note centered under the card.
-  @Builder
-  private GroupFooter(footer: string) {
-    Text(footer)
-      .fontSize(scaledFont(12, this.store.textSizeIndex))
-      .lineHeight(scaledFont(17, this.store.textSizeIndex))
-      .fontColor(this.palette.faint)
-      .textAlign(TextAlign.Center)
-      .padding({ left: 12, right: 12, top: 8 })
-      .width('100%');
   }
 
   @Styles

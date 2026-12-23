@@ -229,6 +229,8 @@ export struct RequestBar {
       .shadow(glassShadow(this.isDark))
       .accessibilityGroup(true)
       .accessibilityRole(AccessibilityRoleType.BUTTON)
+      // The layer it stands in lets touches through, so without this a long press reaches the row under it.
+      .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
       .transition(TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: 24 }))
         .animation({ duration: this.store.reduceMotion ? 0 : 220, curve: Curve.EaseOut }))
       .onAreaChange((_old: Area, next: Area): void => {
