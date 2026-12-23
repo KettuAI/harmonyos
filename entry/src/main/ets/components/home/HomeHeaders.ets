@@ -155,6 +155,7 @@ export struct HomeComputerHeader {
             .fontColor(this.away ? this.look!.palette.ink3 : this.look!.palette.ink)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .wordBreak(WordBreak.BREAK_ALL)
             .layoutWeight(1);
           if (this.folded) {
             this.Counts();
@@ -263,6 +264,7 @@ export struct HomeNotice {
         .fontColor(this.look!.palette.ink2)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .wordBreak(WordBreak.BREAK_ALL)
         .layoutWeight(1);
       if (this.button.length > 0) {
         KettuButton({

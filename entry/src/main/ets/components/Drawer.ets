@@ -267,6 +267,7 @@ export struct DrawerBar {
         .fontColor(this.palette.ink)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .wordBreak(WordBreak.BREAK_ALL)
         .padding({ left: 96, right: 96 });
       Row({ space: 8 }) {
         GlassButton({

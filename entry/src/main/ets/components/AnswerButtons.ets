@@ -59,6 +59,7 @@ export struct AnswerCapsule {
         .fontColor(this.ink())
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .wordBreak(WordBreak.BREAK_ALL)
         .flexShrink(1);
     }
     .width('100%')

@@ -220,6 +220,7 @@ export struct PopMenu {
           .fontColor(entry.danger ? this.colors().danger : this.colors().ink)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .wordBreak(WordBreak.BREAK_ALL)
           .layoutWeight(1);
         if (entry.value.length > 0) {
           Text(entry.value)

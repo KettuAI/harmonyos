@@ -14,6 +14,17 @@ import { TaskRing } from '../TaskRing';
 import { AgentGlyph, BotWorkMark, HomeRowEndView } from './HomeParts';
 import type { HomeLook } from './HomeLook';
 
+/** The computer's name gives way before the title does, down to this much of it. */
+const PLACE_LEAST: number = 56;
+
+/**
+ * The most a title takes beside a computer's name and `others`, what else stands on the line. A row
+ * shares a shortage out over all that may shrink, which would cut a short title for a point or two.
+ */
+function titleMost(place: string, others: number): string {
+  return place.length > 0 ? `calc(100% - ${PLACE_LEAST + others}vp)` : '100%';
+}
+
 /** A row's ground: the wash of the one open beside the list, inset from the edges. */
 @Component
 export struct HomeRowGround {
@@ -136,7 +147,9 @@ export struct HomeBotRow {
               .fontColor(this.look!.palette.ink)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .flexShrink(1);
+              .wordBreak(WordBreak.BREAK_ALL)
+              .constraintSize({ maxWidth: titleMost(this.place, 27) })
+              .flexShrink(this.place.length > 0 ? 0 : 1);
             AgentGlyph({ agentId: this.bot().agentId, glyphSize: 15, look: this.look });
             if (this.place.length > 0) {
               Text(this.place)
@@ -144,7 +157,9 @@ export struct HomeBotRow {
                 .fontColor(this.look!.palette.faint)
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .flexShrink(2);
+                .wordBreak(WordBreak.BREAK_ALL)
+                .constraintSize({ minWidth: PLACE_LEAST })
+                .flexShrink(1);
             }
           }
           .layoutWeight(1);
@@ -166,6 +181,7 @@ export struct HomeBotRow {
               .fontColor(this.look!.palette.ink2)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .wordBreak(WordBreak.BREAK_ALL)
               .layoutWeight(1);
             if (this.chats > 1) {
               // The room the chats' button takes, which stands over the row.
@@ -251,6 +267,7 @@ export struct HomeBotChatRow {
         .fontColor(this.look!.palette.ink)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .wordBreak(WordBreak.BREAK_ALL)
         .layoutWeight(1);
       HomeRowEndView({ end: this.end, text: this.endText, live: this.live, look: this.look });
     }
@@ -319,7 +336,9 @@ export struct HomeProjectRow {
           .fontColor(this.look!.palette.ink)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .flexShrink(1);
+          .wordBreak(WordBreak.BREAK_ALL)
+          .constraintSize({ maxWidth: titleMost(this.place, this.item!.project?.pinnedAt !== undefined ? 32 : 10) })
+          .flexShrink(this.place.length > 0 ? 0 : 1);
         if (this.item!.project?.pinnedAt !== undefined) {
           KettuIcon({ icon: 'pin', iconSize: 12, tint: this.look!.palette.faint });
         }
@@ -329,7 +348,9 @@ export struct HomeProjectRow {
             .fontColor(this.look!.palette.faint)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .flexShrink(2);
+            .wordBreak(WordBreak.BREAK_ALL)
+            .constraintSize({ minWidth: PLACE_LEAST })
+            .flexShrink(1);
         }
       }
       .layoutWeight(1);
@@ -415,14 +436,18 @@ export struct HomeNodeLabel {
           .fontColor(this.look!.palette.ink)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .flexShrink(1);
+          .wordBreak(WordBreak.BREAK_ALL)
+          .constraintSize({ maxWidth: titleMost(this.computer, this.muted ? 26 : 7) })
+          .flexShrink(this.computer.length > 0 ? 0 : 1);
         if (this.computer.length > 0) {
           Text(this.computer)
             .fontSize(this.look!.font(TypeSize.detail))
             .fontColor(this.look!.palette.faint)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .flexShrink(2)
+            .wordBreak(WordBreak.BREAK_ALL)
+            .constraintSize({ minWidth: PLACE_LEAST })
+            .flexShrink(1)
             .margin({ left: -3 });
         }
         if (this.muted) {
@@ -472,6 +497,7 @@ export struct HomeBotWorkRow {
           .fontColor(this.look!.palette.ink)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .wordBreak(WordBreak.BREAK_ALL)
           .flexShrink(1);
         Text(`${this.count}`)
           .fontSize(this.look!.font(TypeSize.detail))
@@ -601,6 +627,7 @@ export struct HomeFirstProjectRow {
         .fontColor(this.look!.palette.ink)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .wordBreak(WordBreak.BREAK_ALL)
         .layoutWeight(1);
       KettuIcon({ icon: 'plus', iconSize: 17, tint: this.look!.palette.control });
     }

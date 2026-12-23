@@ -207,6 +207,7 @@ export struct SelectSessionsPage {
         .fontColor(this.palette.ink)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .wordBreak(WordBreak.BREAK_ALL)
         .layoutWeight(1);
     }
     .width('100%');
@@ -226,6 +227,7 @@ export struct SelectSessionsPage {
         .fontColor(this.palette.ink)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .wordBreak(WordBreak.BREAK_ALL)
         .layoutWeight(1);
     }
     .width('100%')
@@ -267,6 +269,7 @@ export struct SelectSessionsPage {
           .textAlign(TextAlign.Center)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .wordBreak(WordBreak.BREAK_ALL)
           .layoutWeight(1);
         Text(this.whole(this.all()) ? this.look().words.selectNone : this.look().words.selectAll)
           .fontSize(this.look().font(TypeSize.row))

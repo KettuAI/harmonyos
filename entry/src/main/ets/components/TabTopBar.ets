@@ -83,6 +83,7 @@ export struct TabTitle {
         .fontColor(this.palette.ink)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .wordBreak(WordBreak.BREAK_ALL)
         .layoutWeight(1);
       this.trail();
     }
@@ -196,6 +197,7 @@ export struct TabTopBar {
           .fontColor(this.palette.ink)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .wordBreak(WordBreak.BREAK_ALL)
           .flexShrink(1);
         ComputerDot({ host: this.host()!, palette: this.palette, dotSize: 7 });
       }

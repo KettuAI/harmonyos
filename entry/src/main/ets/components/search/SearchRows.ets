@@ -85,7 +85,8 @@ struct Marked {
     .fontWeight(this.heavy ? FontWeight.Medium : FontWeight.Normal)
     .fontColor(this.ink)
     .maxLines(1)
-    .textOverflow({ overflow: TextOverflow.Ellipsis });
+    .textOverflow({ overflow: TextOverflow.Ellipsis })
+    .wordBreak(WordBreak.BREAK_ALL);
   }
 }
 
@@ -104,6 +105,7 @@ struct PlaceLine {
           .fontColor(this.look!.palette.ink3)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .wordBreak(WordBreak.BREAK_ALL)
           .flexShrink(1);
       }
       if (this.host !== undefined) {
@@ -114,6 +116,7 @@ struct PlaceLine {
             .fontColor(this.look!.palette.ink3)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .wordBreak(WordBreak.BREAK_ALL)
             .flexShrink(1);
         }
         .flexShrink(1);

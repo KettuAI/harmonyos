@@ -92,6 +92,7 @@ struct LoadMeter {
           .fontColor(this.palette.ink3)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .wordBreak(WordBreak.BREAK_ALL)
           .width('100%');
       }
     }
@@ -448,6 +449,7 @@ export struct ComputerDrawer {
             .fontColor(this.palette.ink)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .wordBreak(WordBreak.BREAK_ALL)
             .layoutWeight(1);
           this.Needs(host.id, this.several() && this.picked() === host.id);
         }
@@ -459,6 +461,7 @@ export struct ComputerDrawer {
             .fontColor(hostNeedsKettuUpdate(host) ? this.palette.warning : this.palette.ink3)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .wordBreak(WordBreak.BREAK_ALL)
             .layoutWeight(1);
           if (this.load(host.id)?.battery !== undefined) {
             this.Battery(this.load(host.id)!.battery!);
