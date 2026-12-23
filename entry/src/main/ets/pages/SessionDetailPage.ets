@@ -22,6 +22,7 @@ import type {
   SwarmActivityCounts,
   SwarmPendingApproval,
   ThreadEntry,
+  ThreadRefTarget,
 } from '@kettu/kit';
 import {
   botChatForSessionId,
@@ -52,6 +53,7 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import type { AttachmentSource } from '../state/AttachmentPicker';
 import { ATTACHMENT_COUNT } from '../state/AttachmentDraft';
 import type { AppStore } from '../state/AppStore';
+import { ThreadRefDirectory } from '../state/ThreadRefDirectory';
 import { usageLimitsBarName } from '../state/UsageLimitsFormat';
 import { usageLimitsForAgent, usageLimitsHolding, usageLimitsTightest } from '../state/UsageLimitsModel';
 import type { UsageLimitsCardWindow, UsageLimitsWindow } from '../state/UsageLimitsModel';
@@ -100,6 +102,7 @@ import { SideChatSheet } from '../components/SideChatSheet';
 import { SubagentBar } from '../components/SubagentViews';
 import { SwarmThreadApprovalRows } from '../components/SwarmMarks';
 import { StoreThreadEntryView, ThreadEntryView } from '../components/ThreadEntryView';
+import { ThreadRefDetailsSheet } from '../components/ThreadRefViews';
 import { ThreadCarriedRefsView } from '../components/ThreadRichCards';
 import {
   AlsoOpenOnCapsule,
@@ -129,16 +132,17 @@ type ActiveSheetKind =
   | 'outline'
   | 'branches'
   | 'export'
-  | 'delegate';
+  | 'delegate'
+  | 'threadRef';
 
 @Component
 export struct SessionDetailPage {
   private editor: TextAreaController = new TextAreaController();
-  @ObjectLink store: AppStore;
+  @ObjectLink @Watch('syncThreadRefs') store: AppStore;
   @Prop @Watch('resetScroll') sessionId: string;
   @Prop @Watch('searchChanged') searchEntryId: string = '';
   @Prop palette: ThemePalette;
-  @Prop strings: KettuStrings;
+  @Prop @Watch('syncThreadRefs') strings: KettuStrings;
   @Prop splitDetail: boolean = false;
   @Prop showBackButton: boolean = true;
   @Prop showPanelButton: boolean = true;
@@ -202,6 +206,8 @@ export struct SessionDetailPage {
   @State compareDecision: DecisionEntry | null = null;
   @State compareInitialOptionId: string = '';
   @State continueCancelledLocally: boolean = false;
+  @State threadRefTarget: ThreadRefTarget | null = null;
+  private threadRefs: ThreadRefDirectory = new ThreadRefDirectory();
 
   private scroller: Scroller = new Scroller();
   private scrollTimer: number = -1;
@@ -226,7 +232,7 @@ export struct SessionDetailPage {
   onOpenBot: (hostId: string, botId: string) => void = () => {};
   onOpenBotChat: (hostId: string, botId: string, chatId: string, draftQuote?: string) => void = () => {};
   onOpenBotMemory: () => void = () => {};
-  onOpenBotTasks: (hostId: string, botId: string) => void = () => {};
+  onOpenBotTasks: (hostId: string, botId: string, requestId?: string) => void = () => {};
   onOpenNewBot: (hostId: string, prefill: NewBotPrefill) => void = () => {};
   onOpenRoutine?: (hostId: string, routineId: string) => void;
   onOpenTask?: (hostId: string, taskId: string) => void;
@@ -266,12 +272,49 @@ export struct SessionDetailPage {
   }
 
   aboutToAppear(): void {
+    this.threadRefs.onOpen = (target: ThreadRefTarget): void => this.openThreadRef(target);
+    this.threadRefs.onDetails = (target: ThreadRefTarget): void => {
+      if (this.threadRefs.find(target) === null) return;
+      this.threadRefTarget = target;
+      this.openSheet('threadRef');
+    };
     this.resetScroll();
     this.store.ensureSessionLimits?.(this.sessionId);
     this.store.refreshSwarmMemberAsks(this.sessionId);
   }
 
+  private syncThreadRefs(): void {
+    this.threadRefs.sync(this.store, this.sessionId.split('/')[0], this.strings.language);
+  }
+
+  /**
+   * Opens the session a reply names, or the job in its Bot's tasks while it has no session listed.
+   * The link is an agent's: it can lead to a page of a listed record and do nothing else.
+   */
+  private openThreadRef(target: ThreadRefTarget): void {
+    const record = this.threadRefs.find(target);
+    if (record === null) return;
+    this.sheetOpen = false;
+    const session = record.session;
+    if (session !== undefined) {
+      const bot = session.bot;
+      if (bot !== undefined && bot.role === 'main') {
+        const homeId = bot.homeHostId ?? session.hostId;
+        const owner = this.store.botById(homeId, bot.botId);
+        const chat = owner === undefined ? undefined : botChatForSessionId(owner, rawSessionIdOf(session.id));
+        if (chat !== undefined) {
+          this.onOpenBotChat(homeId, bot.botId, chat.id);
+          return;
+        }
+      }
+      this.onOpenSession(session.id);
+    } else if (record.request !== undefined) {
+      this.onOpenBotTasks(record.request.hostId, record.request.botId, record.request.id);
+    }
+  }
+
   resetScroll(): void {
+    this.syncThreadRefs();
     this.expandedKeys = [];
     this.barMenu = 'none';
     this.renaming = false;
@@ -319,6 +362,7 @@ export struct SessionDetailPage {
   }
 
   aboutToDisappear(): void {
+    this.threadRefs.dispose();
     this.cancelSearch();
     clearTimeout(this.findTimer);
     clearTimeout(this.toastTimer);
@@ -1704,6 +1748,7 @@ export struct SessionDetailPage {
                     onForkFromEntry: (entryId: string): void => this.openForkFlow(entryId),
                     onOpenSession: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
                     onOpenLocalLink: (rawPath: string): void => this.openLocalFileLink(rawPath),
+                    threadRefs: this.threadRefs,
                     onOpenMedia: (item: MediaItem): void => this.openMediaItem(item),
                     onOpenPullRequestUrl: (url: string): void => {
                       this.activePrUrl = url;
@@ -2350,7 +2395,7 @@ export struct SessionDetailPage {
     .width('100%')
     .height('100%')
     .bindSheet($$this.sheetOpen, this.ActiveSheet, {
-      height: SheetSize.LARGE,
+      height: this.activeSheetKind === 'threadRef' ? SheetSize.FIT_CONTENT : SheetSize.LARGE,
       dragBar: true,
       showClose: false,
       backgroundColor: this.palette.card,
@@ -2454,6 +2499,19 @@ export struct SessionDetailPage {
           this.activePanel = 'files';
           this.activeSheetKind = 'panel';
         },
+      });
+    } else if (this.activeSheetKind === 'threadRef' && this.threadRefTarget !== null) {
+      ThreadRefDetailsSheet({
+        store: this.store,
+        target: this.threadRefTarget,
+        directory: this.threadRefs,
+        palette: this.palette,
+        language: this.strings.language,
+        isDark: this.isDark,
+        onOpen: (): void => {
+          if (this.threadRefTarget !== null) this.openThreadRef(this.threadRefTarget);
+        },
+        onClose: (): void => { this.sheetOpen = false; },
       });
     } else if (this.activeSheetKind === 'audio') {
       Column({ space: 14 }) {

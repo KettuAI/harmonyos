@@ -384,6 +384,12 @@ export interface SessionSummary {
   pr?: PullRequestRef;
   lastTurnReason?: string;
   lastTurn?: LastTurnInfo;
+  /** True while its running turn only waits on background work. */
+  waitsOnBackground?: boolean;
+  /** Whether background work is running; absent from hosts too old to tell. */
+  backgroundWork?: boolean;
+  /** A restart, an update or a crash cut its running turn off. */
+  interrupted?: boolean;
   plan?: PlanProgress;
   bot?: BotSessionRef;
   archivedAt?: number;
