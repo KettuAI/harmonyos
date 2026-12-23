@@ -296,6 +296,20 @@ export interface ProvidersThemesCopy {
   unmuteBtn: string;
   youNotificationsTitle: string;
   youNotificationsDeviceSection: string;
+  noticeAskTitle: string;
+  noticeAskNote: string;
+  noticeTurnOn: string;
+  noticeOffTitle: string;
+  noticeOffNote: string;
+  noticeOpenSettings: string;
+  noticeOffFooter: string;
+  noticeSystemRow: string;
+  noticeSystemValue: string;
+  noticeDetails: string;
+  noticeDetailsNote: string;
+  noticeRunningNote: string;
+  noticeMutedOne: string;
+  noticeMutedMany: string;
   youNotificationsComputersSection: string;
   accountSignOutDevice: string;
   accountSignOutDeviceConfirm: string;
@@ -601,6 +615,20 @@ const EN: ProvidersThemesCopy = {
   unmuteBtn: 'Unmute',
   youNotificationsTitle: 'Notifications',
   youNotificationsDeviceSection: 'This device',
+  noticeAskTitle: 'System notifications',
+  noticeAskNote: 'Off until the system asks you once',
+  noticeTurnOn: 'Turn on',
+  noticeOffTitle: 'Notifications are off for Kettu',
+  noticeOffNote: 'Kettu cannot tell you on this device when an agent needs you. Turn them on in System Settings.',
+  noticeOpenSettings: 'Open System Settings',
+  noticeOffFooter: 'Your choices are kept. They apply once the system lets Kettu notify you.',
+  noticeSystemRow: 'Banners and sounds',
+  noticeSystemValue: 'System Settings',
+  noticeDetails: 'Show what it says',
+  noticeDetailsNote: 'Off: only which computer it is about',
+  noticeRunningNote: 'Kettu notifies you while it is running. Once the system pauses or closes it, nothing arrives until you open it again.',
+  noticeMutedOne: '1 muted',
+  noticeMutedMany: '{n} muted',
   youNotificationsComputersSection: 'By computer',
   accountSignOutDevice: 'Sign out',
   accountSignOutDeviceConfirm: 'Sign out "{name}" from your Kettu account?',
@@ -906,6 +934,20 @@ const ZH: ProvidersThemesCopy = {
   unmuteBtn: '取消静音',
   youNotificationsTitle: '通知',
   youNotificationsDeviceSection: '此设备',
+  noticeAskTitle: '系统通知',
+  noticeAskNote: '系统问过你一次之后才能通知',
+  noticeTurnOn: '开启',
+  noticeOffTitle: 'Kettu 的通知已关闭',
+  noticeOffNote: '智能体需要你时，Kettu 没法在这台设备上提醒你。请在系统设置里打开。',
+  noticeOpenSettings: '打开系统设置',
+  noticeOffFooter: '你的选择会保留，系统允许 Kettu 通知后生效。',
+  noticeSystemRow: '横幅和声音',
+  noticeSystemValue: '系统设置',
+  noticeDetails: '显示通知内容',
+  noticeDetailsNote: '关闭后只写是哪台电脑',
+  noticeRunningNote: 'Kettu 运行时才会通知你。被系统暂停或关闭以后收不到，重新打开才会继续。',
+  noticeMutedOne: '1 个会话已静音',
+  noticeMutedMany: '{n} 个会话已静音',
   youNotificationsComputersSection: '按电脑管理',
   accountSignOutDevice: '退出登录',
   accountSignOutDeviceConfirm: '确定要让「{name}」退出您的 Kettu 账号吗？',

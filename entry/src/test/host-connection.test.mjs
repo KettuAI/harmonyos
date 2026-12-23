@@ -5,6 +5,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import * as kit from '../../../kettu_kit/src/main/ets/index.ts';
 import { HostCallError } from '../main/ets/state/HostSessions.ts';
 import { launchPage } from '../main/ets/state/HostsLaunch.ts';
+import { NoticeGate } from '../main/ets/state/LocalNotices.ts';
 
 const read = path => readFileSync(new URL(`../main/ets/${path}`, import.meta.url), 'utf8');
 const source = path => stripTypeScriptTypes(read(path).replace(/^@Observed\r?\n/gm, ''))
@@ -303,7 +304,7 @@ function storeFixture() {
     disconnect() {}
     async sendControl(raw) { this.controls.push(JSON.parse(raw)); }
   }
-  const deps = { ...kit, HostCallError, launchPage,
+  const deps = { ...kit, HostCallError, launchPage, NoticeGate,
     APPEARANCE_KEY_WELCOME_FINISHED: 'welcomeFinished', APPEARANCE_KEY_HOST_FILTER: 'hostFilter',
     loadStoredBooleanPref: (key, fallback) => prefs.get(key) ?? fallback,
     writeAppearancePref: (key, value) => { prefs.set(key, value); }, AccountPairing: Pairing, LiveHost, accountSession: account, relayRegions: regions,
@@ -1155,4 +1156,104 @@ test('removing the last computer brings the welcome back only for somebody signe
     assert.equal(f.store.launchPage, page);
     assert.equal(f.prefs.get('welcomeFinished'), page === 'main');
   }
+});
+
+test('records that are all damaged leave a way on, and are neither written nor removed', async () => {
+  const f = launchFixture();
+  let forgotten = 0;
+  f.store.removeHost = async () => { forgotten++; };
+  f.readHosts = async () => ({ hosts: [], damaged: 2 });
+  await f.store.restoreHosts();
+  assert.deepEqual([f.store.launchPage, f.store.damagedHosts, f.store.hostStorageError], ['failed', 2, false]);
+  f.store.passHostsRead();
+  assert.equal(f.store.launchPage, 'main');
+  assert.deepEqual([f.saved, [...f.prefs], forgotten], [[], [], 0]);
+  // The page is a choice for this run only, and the computers still come back once they can be read.
+  f.readHosts = async () => ({ hosts: [pairedHost], damaged: 1 });
+  await f.store.retryHosts();
+  assert.deepEqual([f.store.hosts.length, f.store.damagedHosts, f.store.hostStorageError], [1, 1, false]);
+});
+
+test('a damaged record counts until its computer is paired again', async () => {
+  const f = storeFixture();
+  f.store.damagedHosts = 1;
+  f.store.reconnect = async () => {};
+  f.readHosts = async () => ({ hosts: [pairedHost], damaged: 0 });
+  await f.store.finishAccountPairing(pairedHost, new Uint8Array(32), f.store.pairingGeneration);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.store.damagedHosts, 0);
+});
+
+const noticeState = (muted, more = {}) => ({ hasTarget: false, signedIn: false, choices: {
+  permission: true, turnEnded: true, errors: true, routines: false, onlyAway: true, details: true, muted, ...more } });
+
+function turnFixture() {
+  const f = storeFixture();
+  const told = [];
+  f.store.onTurnCompleted = event => told.push([event.sessionId, event.details]);
+  f.told = told;
+  f.end = (id, more = {}) => {
+    const row = { id: `host/${id}`, hostId: 'host', title: id, agentName: 'Agent', ...more };
+    f.store.emitTurnCompletions('host', [{ ...row, phase: 'running' }], [{ ...row, phase: 'idle' }]);
+  };
+  f.choose = (muted, more) => f.store.receiveUpdate('host', { notificationsState: noticeState(muted, more), mutedSessions: muted });
+  return f;
+}
+
+test('an ended turn is told by the choices of its computer, and never for a muted session', () => {
+  const f = turnFixture();
+  f.choose(['quiet']);
+  f.end('quiet');
+  f.end('loud');
+  f.end('nightly', { origin: 'routine' });
+  f.end('broken', { origin: 'routine', lastTurnReason: 'error' });
+  assert.deepEqual(f.told, [['host/loud', true], ['host/broken', true]]);
+  f.choose([], { turnEnded: false, details: false });
+  f.end('quiet');
+  f.end('broken', { lastTurnReason: 'error' });
+  assert.deepEqual(f.told.slice(2), [['host/broken', false]]);
+});
+
+test("an ended turn of a Bot that keeps quiet about it is not told", () => {
+  const f = turnFixture();
+  f.choose([]);
+  f.store.bots = [{ id: 'fox', hostId: 'host', notify: { waiting: true, done: false, failed: true } }];
+  const bot = { botId: 'fox', role: 'main' };
+  f.end('chat', { bot });
+  f.end('chat', { bot, lastTurnReason: 'error' });
+  assert.deepEqual(f.told, [['host/chat', true]]);
+});
+
+test('a turn that ends before the choices are read waits for them', async () => {
+  const f = turnFixture();
+  f.end('quiet');
+  f.end('loud');
+  assert.deepEqual(f.told, []);
+  f.choose(['quiet']);
+  assert.deepEqual(f.told, [['host/loud', true]]);
+  // A computer that cannot say them holds nothing back.
+  const g = turnFixture();
+  g.store.hostOnline = () => true;
+  g.store.clients.set('host', { wire: { getNotifications() {} }, async call() { throw new Error('unavailable'); } });
+  g.end('loud');
+  await g.store.refreshHostNotifications('host');
+  assert.deepEqual(g.told, [['host/loud', true]]);
+});
+
+test('a mute list that was not read is never sent back empty', async () => {
+  const f = storeFixture();
+  const sent = [];
+  f.store.hostOnline = () => true;
+  const client = {
+    wire: { getNotifications: () => 'get', setMutedSessions: list => list },
+    async call(request) {
+      if (request === 'get') return { mutedSessions: ['old'] };
+      sent.push(request);
+      return { mutedSessions: request };
+    },
+  };
+  f.store.clients.set('host', client);
+  f.store.target = () => ({ id: 'new', client });
+  assert.equal(await f.store.setSessionMuted('host/new', true), true);
+  assert.deepEqual(sent, [['old', 'new']]);
 });

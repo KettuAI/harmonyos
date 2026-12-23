@@ -18,9 +18,11 @@ import {
   KETTU_THEME_BUILTIN_ID,
   parseMarkdown,
 } from '@kettu/kit';
-import type { HarmonyUpdateSnapshot } from '@kettu/kit';
+import { isNotificationKindEnabled } from '@kettu/kit';
+import type { HarmonyUpdateSnapshot, NotificationKindKey } from '@kettu/kit';
 import type { AppStore, LanguagePreference, ThemePreference } from '../state/AppStore';
 import { APP_UPDATE_STATE_KEY, appUpdateStore } from '../state/AppUpdateStore';
+import { localNotificationKinds } from '../state/LocalNotices';
 import { resolveEffectiveDeviceName } from '../state/DeviceNameModel';
 import { ACCOUNT_STATE_KEY, accountMessage, accountSession, confirmAccountSignOut, openAccountDevices,
   refreshAccount, signInAccount } from '../state/AccountState';
@@ -36,6 +38,7 @@ import {
   computeAccountLimits, initialAccountState,
 } from '@kettu/kit';
 import { AccountAvatar, AccountLimitBar, AccountPill } from '../components/AccountParts';
+import { DeviceNotices } from '../components/DeviceNotices';
 import { HostIcon } from '../components/HostIcon';
 import { AccountPage } from './AccountPage';
 import { HostNotificationsSettingsPage } from './HostNotificationsSettingsPage';
@@ -398,6 +401,8 @@ export struct SettingsPage {
   onOpenMarketplace?: (space: MarketplaceSpace, category: MarketplaceCategory) => void;
   @Link @Watch('onSubPageChanged') subPage: YouSubPage;
   @Prop splitRole: 'full' | 'sidebar' | 'detail' = 'full';
+  private rootScroller: Scroller = new Scroller();
+  private rootOffset: number = 0;
   @State editingDeviceName: boolean = false;
   @State deviceNameDraft: string = '';
   @State showingLicenses: boolean = false;
@@ -802,40 +807,47 @@ export struct SettingsPage {
             });
           });
         } else {
-          Scroll() {
-            Column({ space: 20 }) {
-              if (this.effectiveSubPage() === 'appearance') {
-                this.AppearanceContent();
-              } else if (this.effectiveSubPage() === 'language') {
-                this.LanguageContent();
-              } else if (this.effectiveSubPage() === 'about') {
-                this.AboutContent();
-              } else if (this.effectiveSubPage() === 'storage') {
-                this.StorageContent();
-              } else if (this.effectiveSubPage() === 'help') {
-                this.HelpContent();
-              } else if (this.effectiveSubPage() === 'security') {
-                this.SecurityContent();
-              } else if (this.effectiveSubPage() === 'input') {
-                this.InputContent();
-              } else if (this.effectiveSubPage() === 'whatsNew') {
-                this.WhatsNewContent();
-              } else if (this.effectiveSubPage() === 'notifications') {
-                this.NotificationsContent();
-              } else if (this.effectiveSubPage() === 'appIcon') {
-                this.AppIconCatalogContent();
-              } else {
-                this.YouContent();
+          // Each page scrolls on its own, and the first one is where it was left.
+          ForEach([this.effectiveSubPage()], (page: string) => {
+            Scroll(page === 'none' ? this.rootScroller : undefined) {
+              Column({ space: 20 }) {
+                if (this.effectiveSubPage() === 'appearance') {
+                  this.AppearanceContent();
+                } else if (this.effectiveSubPage() === 'language') {
+                  this.LanguageContent();
+                } else if (this.effectiveSubPage() === 'about') {
+                  this.AboutContent();
+                } else if (this.effectiveSubPage() === 'storage') {
+                  this.StorageContent();
+                } else if (this.effectiveSubPage() === 'help') {
+                  this.HelpContent();
+                } else if (this.effectiveSubPage() === 'security') {
+                  this.SecurityContent();
+                } else if (this.effectiveSubPage() === 'input') {
+                  this.InputContent();
+                } else if (this.effectiveSubPage() === 'whatsNew') {
+                  this.WhatsNewContent();
+                } else if (this.effectiveSubPage() === 'notifications') {
+                  this.NotificationsContent();
+                } else if (this.effectiveSubPage() === 'appIcon') {
+                  this.AppIconCatalogContent();
+                } else {
+                  this.YouContent();
+                }
               }
+              .width('100%')
+              .padding({ left: 16, right: 16, top: 14, bottom: 36 + this.bottomInset });
             }
+            .layoutWeight(1)
             .width('100%')
-            .padding({ left: 16, right: 16, top: 14, bottom: 36 + this.bottomInset });
-          }
-          .layoutWeight(1)
-          .width('100%')
-          .align(Alignment.Top)
-          .scrollBar(BarState.Off)
-          .edgeEffect(EdgeEffect.Spring);
+            .align(Alignment.Top)
+            .scrollBar(BarState.Off)
+            .edgeEffect(EdgeEffect.Spring)
+            .initialOffset({ xOffset: 0, yOffset: page === 'none' ? this.rootOffset : 0 })
+            .onDidScroll((): void => {
+              if (page === 'none') this.rootOffset = this.rootScroller.currentOffset().yOffset;
+            });
+          }, (page: string): string => page);
         }
       }
       .width('100%')
@@ -2493,9 +2505,33 @@ export struct SettingsPage {
     .width('100%');
   }
 
+  /** What a computer's row says it sends this device. */
+  private noticeValue(host: HostSummary): string {
+    if (host.connection === 'offline') return this.strings.connectionOffline;
+    const choices = this.store.hostNotificationsByHost[host.id]?.choices;
+    if (choices === undefined) return this.strings.youOn;
+    const on = localNotificationKinds(choices)
+      .some((kind: NotificationKindKey): boolean => isNotificationKindEnabled(choices, kind));
+    if (!on) return this.strings.youOff;
+    const muted = choices.muted.length;
+    const words = providersThemesStrings(this.strings.language);
+    return muted === 0 ? this.strings.youOn
+      : muted === 1 ? words.noticeMutedOne : words.noticeMutedMany.replace('{n}', String(muted));
+  }
+
   // Notifications hub (per-computer notification choices + visible Unmute inside each computer)
   @Builder
   private NotificationsContent() {
+    Column() {
+      this.GroupHeader(providersThemesStrings(this.strings.language).youNotificationsDeviceSection);
+      DeviceNotices({
+        palette: this.livePalette(),
+        lang: this.strings.language,
+        textSizeIndex: this.store.textSizeIndex,
+      });
+    }
+    .width('100%');
+
     Column() {
       this.GroupHeader(providersThemesStrings(this.strings.language).youNotificationsComputersSection);
       Column() {
@@ -2525,7 +2561,7 @@ export struct SettingsPage {
                 .layoutWeight(1)
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis });
-              Text(host.connection === 'offline' ? this.strings.connectionOffline : this.strings.youOn)
+              Text(this.noticeValue(host))
                 .fontSize(scaledFont(13.5, this.store.textSizeIndex))
                 .fontColor(this.livePalette().ink3);
               KettuIcon({ icon: 'chevron-right', iconSize: 16, tint: this.livePalette().faint });

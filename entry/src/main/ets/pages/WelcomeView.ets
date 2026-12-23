@@ -732,18 +732,20 @@ export struct WelcomeView {
       .width('100%')
       .alignItems(VerticalAlign.Top);
 
-      // 2x2 feature grid
+      // Two in a row, whatever their number.
       Column({ space: 7 }) {
-        Row({ space: 8 }) {
-          this.WayPointCell(points[0]);
-          this.WayPointCell(points[1]);
-        }
-        .width('100%');
-        Row({ space: 8 }) {
-          this.WayPointCell(points[2]);
-          this.WayPointCell(points[3]);
-        }
-        .width('100%');
+        ForEach(points.filter((_point: FeaturePoint, i: number): boolean => i % 2 === 0),
+          (point: FeaturePoint, row: number) => {
+            Row({ space: 8 }) {
+              this.WayPointCell(point);
+              if (row * 2 + 1 < points.length) {
+                this.WayPointCell(points[row * 2 + 1]);
+              } else {
+                Blank().layoutWeight(1);
+              }
+            }
+            .width('100%');
+          }, (point: FeaturePoint): string => point.label);
       }
       .width('100%');
 
@@ -813,7 +815,6 @@ export struct WelcomeView {
             'globe',
             [
               { icon: 'globe', label: this.st().onbWayAccountPtNetwork },
-              { icon: 'bell', label: this.st().onbWayAccountPtNotifs },
               { icon: 'bolt', label: this.st().onbWayAccountPtOneTap },
               { icon: 'lock', label: this.st().onbWayAccountPtEncrypted },
             ],
@@ -1329,7 +1330,7 @@ export struct WelcomeView {
 
           Column({ space: 12 }) {
             this.FactRow('relay', this.st().onbLocalNetFact1);
-            this.FactRow('bell-off', this.st().onbLocalNetFact2);
+            this.FactRow('bell', this.st().onbLocalNetFact2);
           }
           .width('100%')
           .padding(14)

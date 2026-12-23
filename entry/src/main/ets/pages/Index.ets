@@ -74,6 +74,7 @@ import {
 import { deviceCache } from '../state/DeviceCacheStore';
 import type { HostWireEvent } from '../state/LiveSessions';
 import { notificationController } from '../state/NotificationController';
+import type { NoticeGate } from '../state/LocalNotices';
 import type { NeedItem } from '../state/RequestStore';
 import { THEME_PINNED_MODE_KEY, THEME_REVISION_KEY, themeStore } from '../state/ThemeStore';
 import { MONO_FONT_FAMILY, scaledFont, SERIF_FONT_FAMILY } from '../theme/Typography';
@@ -1401,17 +1402,18 @@ struct Index {
     };
     this.themeEventUnsub = this.store.onHostEvent((hostId: string, ev: HostWireEvent): void => {
       themeStore.handleHostWireEvent(this.store, hostId, ev.type, ev.raw);
-      notificationController.handleHostSoundEvent(ev.type, ev.raw);
+      notificationController.handleHostSoundEvent(ev.type, ev.raw, hostId, this.store.noticeGate());
     });
     this.store.onNotificationStateChanged = (
       items: NeedItem[],
-      pendingPairingCount: number,
+      gate: NoticeGate,
       pairingSummary: PairingQueueNotificationSummary | null,
       foreground: boolean,
       activeSessionId: string | null,
     ): void => {
       const lang = resolveLanguage(this.store.languagePreference, this.systemLanguage);
-      void notificationController.syncWaitingItems(items, pendingPairingCount, foreground, lang, activeSessionId);
+      void notificationController.syncWaitingItems(items, gate, pairingSummary?.totalPendingCards ?? 0, foreground, lang,
+        activeSessionId);
       void notificationController.syncPairingRequestNotification(pairingSummary, foreground, lang);
     };
     this.store.onTurnCompleted = (
@@ -1437,6 +1439,7 @@ struct Index {
         sessionOrigin: ev.sessionOrigin,
         parentId: ev.parentId,
         routineId: ev.routineId,
+        details: ev.details,
       }, lang);
     };
     this.store.loadAppearance();

@@ -58,7 +58,6 @@ export interface KettuStrings {
   onbPaste: string;
   onbPairComputer: string;
   onbSkip: string;
-  onbLocalNoPush: string;
   onbInvalidCode: string;
 
   // Inbox
@@ -173,7 +172,6 @@ export interface KettuStrings {
   textSizeSampleUser: string;
   textSizeSampleReply: string;
   reduceMotion: string;
-  appIconUnsupported: string;
   languageFooter: string;
 
   // Home shell & You screen (Kettu for Android HomeScreen / YouScreen)
@@ -687,7 +685,6 @@ const EN_STRINGS: KettuStrings = {
   onbPaste: 'Paste',
   onbPairComputer: 'Pair computer',
   onbSkip: 'Skip for now',
-  onbLocalNoPush: 'Without an account there are no push notifications; you see what needs you when you open Kettu.',
   onbInvalidCode: 'Not a valid Kettu pairing code',
 
   searchPlaceholder: 'Search sessions, projects, computers…',
@@ -794,7 +791,6 @@ const EN_STRINGS: KettuStrings = {
   textSizeSampleUser: 'Add a `--json` flag to the report.',
   textSizeSampleReply: 'The report command now takes `--json`. It prints the same rows the table shows.',
   reduceMotion: 'Reduce motion',
-  appIconUnsupported: 'Alternate icons are an AppGallery feature; they are not available in this build',
   languageFooter: 'Agents keep answering in the language you write to them.',
 
   homeNeedYou: '%d need you',
@@ -862,7 +858,7 @@ const EN_STRINGS: KettuStrings = {
   hostsReadSettings: 'Settings',
   youTitle: 'You',
   youSignInTitle: 'Sign in to Kettu',
-  youSignInBody: 'Reach your computers from any network, and hear from them when an agent needs you.',
+  youSignInBody: 'Reach your computers from any network.',
   youSignInButton: 'Sign in with Kettu',
   youLocalMode: 'Local',
   accountTitle: 'Account',
@@ -1299,7 +1295,6 @@ const ZH_STRINGS: KettuStrings = {
   onbPaste: '粘贴',
   onbPairComputer: '配对电脑',
   onbSkip: '以后再说',
-  onbLocalNoPush: '不登录账号时无法收到推送通知，打开 Kettu 后可查看待处理事项。',
   onbInvalidCode: '不是有效的 Kettu 配对码',
 
   searchPlaceholder: '搜索会话、项目或电脑…',
@@ -1406,7 +1401,6 @@ const ZH_STRINGS: KettuStrings = {
   textSizeSampleUser: '给 report 加一个 `--json` 参数。',
   textSizeSampleReply: 'report 命令现在支持 `--json`，输出的行和表格里显示的一样。',
   reduceMotion: '减弱动态效果',
-  appIconUnsupported: '自定义图标是应用市场特性，此安装方式不支持',
   languageFooter: '智能体仍会用你发消息的语言回复。',
 
   homeNeedYou: '%d 个等你',
@@ -1474,7 +1468,7 @@ const ZH_STRINGS: KettuStrings = {
   hostsReadSettings: '设置',
   youTitle: '你',
   youSignInTitle: '登录 Kettu 账号',
-  youSignInBody: '从任何网络连到你的电脑，智能体需要你时也能收到通知。',
+  youSignInBody: '从任何网络连到你的电脑。',
   youSignInButton: '使用 Kettu 账号登录',
   youLocalMode: '本地模式',
   accountTitle: '账号',

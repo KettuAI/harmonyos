@@ -1,19 +1,17 @@
 // Per-host Notification Choices Page (1:1 port of HostNotificationChoices.swift):
-// - Dynamically renders all offeredNotificationKinds (permission, turnEnded, errors, routines,
-//   tasks, planLimits, updates, device)
-// - Delivery switches: onlyAway & details
+// - The kinds this device notifies about itself (permission, turnEnded, errors, routines, tasks, device);
+//   what only concerns push notifications, which it does not get, is left out
+// - Whether titles and text show
 // - Muted sessions list with unmute action
 
-import {
-  isNotificationKindEnabled,
-  offeredNotificationKinds,
-} from '@kettu/kit';
+import { isNotificationKindEnabled } from '@kettu/kit';
 import type {
   HostNotificationsPatch,
   HostNotificationsState,
   NotificationKindKey,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { localNotificationKinds } from '../state/LocalNotices';
 import type { ThemePalette } from '../theme/Palette';
 import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
 import type { KettuStrings } from '../theme/Strings';
@@ -67,8 +65,6 @@ export struct HostNotificationsSettingsPage {
       case 'errors': return s.notifErrors;
       case 'routines': return s.notifRoutines;
       case 'tasks': return s.notifTasks;
-      case 'planLimits': return s.notifPlanLimits;
-      case 'updates': return s.notifUpdates;
       case 'device': return s.notifDevice;
       default: return kind;
     }
@@ -81,8 +77,6 @@ export struct HostNotificationsSettingsPage {
     else if (kind === 'errors') patch.errors = value;
     else if (kind === 'routines') patch.routines = value;
     else if (kind === 'tasks') patch.tasks = value;
-    else if (kind === 'planLimits') patch.planLimits = value;
-    else if (kind === 'updates') patch.updates = value;
     else if (kind === 'device') patch.device = value;
     void this.store.updateHostNotifications(this.hostId, patch);
   }
@@ -139,22 +133,13 @@ export struct HostNotificationsSettingsPage {
             Text(hostAdminStrings(this.strings.language).olderHostNotice)
               .fontSize(scaledFont(14, this.store.textSizeIndex)).fontColor(this.palette.ink2).width('100%');
           } else {
-            if (!this.notifState()!.signedIn) {
-              Row({ space: 8 }) {
-                KettuIcon({ icon: 'info', iconSize: 16, tint: this.palette.warning });
-                Text(hostAdminStrings(this.strings.language).notificationsSignedOutNotice)
-                  .fontSize(scaledFont(13, this.store.textSizeIndex)).fontColor(this.palette.ink2).layoutWeight(1);
-              }
-              .padding(12).borderRadius(12).backgroundColor(this.palette.warningTint).width('100%');
-            }
-
             // Events toggles
             Column({ space: 8 }) {
               Text(hostAdminStrings(this.strings.language).notificationsEventsSection)
                 .fontSize(scaledFont(12.5, this.store.textSizeIndex)).fontWeight(600)
                 .fontColor(this.palette.ink3).padding({ left: 4 });
               Column() {
-                ForEach(offeredNotificationKinds(this.notifState()!.choices), (kind: NotificationKindKey, idx: number) => {
+                ForEach(localNotificationKinds(this.notifState()!.choices), (kind: NotificationKindKey, idx: number) => {
                   Column() {
                     if (idx > 0) Divider().color(this.palette.lineSubtle).margin({ left: 14 });
                     Row() {
@@ -176,32 +161,18 @@ export struct HostNotificationsSettingsPage {
               }
               .borderRadius(14).backgroundColor(this.palette.card)
               .border({ width: 0.5, color: this.palette.line }).width('100%');
+              Text(hostAdminStrings(this.strings.language).notificationsEventsNote)
+                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                .lineHeight(scaledFont(18, this.store.textSizeIndex))
+                .fontColor(this.palette.ink3).padding({ left: 4, right: 4 });
             }.alignItems(HorizontalAlign.Start).width('100%');
 
-            // Delivery switches
+            // How they show
             Column({ space: 8 }) {
               Text(hostAdminStrings(this.strings.language).notificationsDeliverySection)
                 .fontSize(scaledFont(12.5, this.store.textSizeIndex)).fontWeight(600)
                 .fontColor(this.palette.ink3).padding({ left: 4 });
               Column() {
-                Row({ space: 10 }) {
-                  Column({ space: 2 }) {
-                    Text(hostAdminStrings(this.strings.language).notifOnlyAway)
-                      .fontSize(scaledFont(15, this.store.textSizeIndex)).fontColor(this.palette.ink);
-                    Text(hostAdminStrings(this.strings.language).notifOnlyAwayHint)
-                      .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
-                  }.alignItems(HorizontalAlign.Start).layoutWeight(1);
-                  Toggle({ type: ToggleType.Switch, isOn: this.notifState()!.choices.onlyAway })
-                    .contentModifier(new SoftSwitch(this.palette.switchOn, this.palette.track))
-                    .onChange((isOn: boolean): void => {
-                      if (isOn !== this.notifState()!.choices.onlyAway) {
-                        void this.store.updateHostNotifications(this.hostId, { onlyAway: isOn });
-                      }
-                    });
-                }.padding({ left: 14, right: 14, top: 10, bottom: 10 }).width('100%');
-
-                Divider().color(this.palette.lineSubtle).margin({ left: 14 });
-
                 Row({ space: 10 }) {
                   Column({ space: 2 }) {
                     Text(hostAdminStrings(this.strings.language).notifDetails)

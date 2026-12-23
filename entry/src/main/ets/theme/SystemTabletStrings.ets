@@ -26,7 +26,6 @@ export interface SystemTabletStrings {
   onbWayAccountTitle: string;
   onbWayAccountDetail: string;
   onbWayAccountPtNetwork: string;
-  onbWayAccountPtNotifs: string;
   onbWayAccountPtOneTap: string;
   onbWayAccountPtEncrypted: string;
   onbSignInMethodEmail: string;
@@ -143,21 +142,18 @@ export interface SystemTabletStrings {
   notifTurnFinished: string;
   notifError: string;
   notifRoutineFinished: string;
-  notifPlanLimit: string;
   notifPairingRequest: string;
   notifActionDeny: string;
   notifActionAllowOnce: string;
   notifActionOpen: string;
   notifActionReply: string;
   notifActionMute: string;
-  notifActionOpenUsage: string;
   notifActionViewAll: string;
   notifNeedYouCount: string;
   notifHiddenBody: string;
   notifHiddenSummary: string;
   notifWantsToRun: string;
   notifAsksPrefix: string;
-  notifReplyPlaceholder: string;
   notifPairingBody: string;
 
   // Link Confirmation
@@ -258,7 +254,6 @@ const EN_SYSTEM_TABLET: SystemTabletStrings = {
   onbWayAccountTitle: 'With a Kettu account',
   onbWayAccountDetail: 'Reach your computers from any network.',
   onbWayAccountPtNetwork: 'Any network',
-  onbWayAccountPtNotifs: 'Notifications',
   onbWayAccountPtOneTap: 'One-tap pairing',
   onbWayAccountPtEncrypted: 'End-to-end encrypted',
   onbSignInMethodEmail: 'Email code',
@@ -305,7 +300,7 @@ const EN_SYSTEM_TABLET: SystemTabletStrings = {
   onbLocalNetTitle: 'Find your computer on this network',
   onbLocalNetLead: 'Kettu talks to your computer directly over the same Wi-Fi or a VPN like Tailscale.',
   onbLocalNetFact1: 'Make sure this device and your computer share the same Wi-Fi or Tailscale network.',
-  onbLocalNetFact2: 'Without an account there is no remote push; you see waiting requests while connected.',
+  onbLocalNetFact2: 'Kettu notifies this device while it is running, with or without an account.',
   onbScanStepsTitle: 'Scan the code on your computer',
   onbScanStep1: 'In Kettu on your computer, open Settings › Remote access',
   onbScanStep2: 'Choose Add device (on a server, run kettu pair)',
@@ -314,16 +309,16 @@ const EN_SYSTEM_TABLET: SystemTabletStrings = {
   onbEnterCodeManually: 'Enter pairing code or link',
 
   onbNotifTitle: "Know when you're needed",
-  onbNotifLead: "Kettu notifies this device when an agent waits for you while it's open or connected.",
+  onbNotifLead: 'While Kettu is running, it notifies this device when an agent waits for you.',
   onbNotifRowRequestsTitle: 'Requests that wait for you',
   onbNotifRowRequestsSub: 'Deny or allow once from the notification',
   onbNotifRowFinishedTitle: 'Finished turns',
   onbNotifRowFinishedSub: "When you aren't watching the session",
   onbNotifRowErrorsTitle: 'Errors',
   onbNotifRowErrorsSub: 'A turn or a routine failed',
-  onbNotifRowLiveTitle: 'Live updates',
-  onbNotifRowLiveSub: 'Waiting counts and running status in the shade',
-  onbNotifFooterNote: 'Change notification preferences per computer anytime in Settings › Notifications.',
+  onbNotifRowLiveTitle: 'Summary of what waits',
+  onbNotifRowLiveSub: 'One notification with how many wait for you, while Kettu is in the background',
+  onbNotifFooterNote: 'Change these anytime in Settings › Notifications, and choose what each computer notifies about.',
   onbNotifTurnOn: 'Turn on notifications',
   onbNotifDeniedNote: 'Notifications for Kettu are off in System Settings.',
   onbStarTitle: 'Kettu is free and open source',
@@ -369,21 +364,18 @@ const EN_SYSTEM_TABLET: SystemTabletStrings = {
   notifTurnFinished: 'Turn finished',
   notifError: 'Error',
   notifRoutineFinished: 'Routine finished',
-  notifPlanLimit: 'Plan limit',
   notifPairingRequest: 'Pairing request',
   notifActionDeny: 'Deny',
   notifActionAllowOnce: 'Allow once',
   notifActionOpen: 'Open',
   notifActionReply: 'Reply…',
   notifActionMute: 'Mute session',
-  notifActionOpenUsage: 'Open Usage',
   notifActionViewAll: 'View all requests',
   notifNeedYouCount: '{n} need you',
   notifHiddenBody: 'Waiting for your answer',
   notifHiddenSummary: '{n} need you · Tap to answer in Kettu',
   notifWantsToRun: 'Wants to run {cmd}',
   notifAsksPrefix: 'Asks: {q}',
-  notifReplyPlaceholder: 'Type an answer…',
   notifPairingBody: '{device} wants to connect · Code {code}',
 
   linkConfirmTitle: 'Open this link?',
@@ -480,7 +472,6 @@ const ZH_SYSTEM_TABLET: SystemTabletStrings = {
   onbWayAccountTitle: '使用 Kettu 账号',
   onbWayAccountDetail: '从任意网络连接你的电脑。',
   onbWayAccountPtNetwork: '任意网络可达',
-  onbWayAccountPtNotifs: '即时通知',
   onbWayAccountPtOneTap: '一键配对',
   onbWayAccountPtEncrypted: '端到端加密',
   onbSignInMethodEmail: '邮箱验证码',
@@ -527,7 +518,7 @@ const ZH_SYSTEM_TABLET: SystemTabletStrings = {
   onbLocalNetTitle: '在同一网络下发现电脑',
   onbLocalNetLead: 'Kettu 会通过同一 Wi-Fi 或 Tailscale 等虚拟专网与电脑直连通信。',
   onbLocalNetFact1: '请确保当前设备与电脑位于同一 Wi-Fi 或同一 Tailscale 网络。',
-  onbLocalNetFact2: '未登录账号时没有远程推送；保持连接期间仍可收到本地通知与待办提醒。',
+  onbLocalNetFact2: 'Kettu 运行时会在这台设备上通知你，登录不登录账号都一样。',
   onbScanStepsTitle: '扫描电脑上的配对码',
   onbScanStep1: '在电脑端 Kettu 中打开「设置 › 远程访问」',
   onbScanStep2: '点击「添加设备」（服务器请运行 kettu pair）',
@@ -536,16 +527,16 @@ const ZH_SYSTEM_TABLET: SystemTabletStrings = {
   onbEnterCodeManually: '手动输入配对码或链接',
 
   onbNotifTitle: '不错过需要你的时刻',
-  onbNotifLead: '在应用打开或保持连接时，智能体等待确认会立即提醒你，并支持直接在通知栏处理。',
+  onbNotifLead: 'Kettu 运行时，智能体等你确认就会提醒你，也可以直接在通知里处理。',
   onbNotifRowRequestsTitle: '等你确认的请求',
   onbNotifRowRequestsSub: '直接在通知里拒绝或允许一次',
   onbNotifRowFinishedTitle: '回合结束',
   onbNotifRowFinishedSub: '当你未停留在该会话页时提醒',
   onbNotifRowErrorsTitle: '运行出错',
   onbNotifRowErrorsSub: '回合或定时任务执行失败时提醒',
-  onbNotifRowLiveTitle: '实时通知摘要',
-  onbNotifRowLiveSub: '在通知栏汇总待处理数量与运行状态',
-  onbNotifFooterNote: '之后可随时在「设置 › 通知」中按电脑单独调整。',
+  onbNotifRowLiveTitle: '待处理汇总',
+  onbNotifRowLiveSub: 'Kettu 在后台时，用一条通知写明有几项在等你',
+  onbNotifFooterNote: '之后可以在「设置 › 通知」里修改，也可以按电脑分别选择。',
   onbNotifTurnOn: '开启通知',
   onbNotifDeniedNote: 'Kettu 的通知权限已在系统设置中关闭。',
   onbStarTitle: 'Kettu 免费且开源',
@@ -591,21 +582,18 @@ const ZH_SYSTEM_TABLET: SystemTabletStrings = {
   notifTurnFinished: '回合已完成',
   notifError: '执行出错',
   notifRoutineFinished: '定时任务已完成',
-  notifPlanLimit: '套餐额度提醒',
   notifPairingRequest: '新设备配对请求',
   notifActionDeny: '拒绝',
   notifActionAllowOnce: '允许一次',
   notifActionOpen: '打开',
   notifActionReply: '回复…',
   notifActionMute: '静音此会话',
-  notifActionOpenUsage: '查看用量',
   notifActionViewAll: '查看全部请求',
   notifNeedYouCount: '{n} 项等你处理',
   notifHiddenBody: '正在等待你的回复',
   notifHiddenSummary: '{n} 项等你处理 · 点击进入 Kettu 回复',
   notifWantsToRun: '请求执行 {cmd}',
   notifAsksPrefix: '提问：{q}',
-  notifReplyPlaceholder: '输入回复内容…',
   notifPairingBody: '{device} 请求连接 · 验证码 {code}',
 
   linkConfirmTitle: '打开此链接？',

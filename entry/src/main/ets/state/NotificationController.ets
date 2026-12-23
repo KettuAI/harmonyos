@@ -28,6 +28,8 @@ import type {
   PairingQueueNotificationSummary,
 } from '@kettu/kit';
 import type { NeedItem } from './RequestStore';
+import { WaitingLedger } from './LocalNotices';
+import type { NoticeGate, NoticeKind } from './LocalNotices';
 import type { AppLanguage } from '../theme/Strings';
 import { systemTabletStrings, SystemTabletStrings } from '../theme/SystemTabletStrings';
 import { themeSoundPlayer } from '../theme/ThemeSoundPlayer';
@@ -88,6 +90,7 @@ export interface TurnEventNoticeInput {
   parentId?: string;
   soundScenario?: NotificationSoundScenario;
   routineId?: string;
+  details?: boolean;
 }
 
 export function defaultLocalNotificationPrefs(): LocalNotificationPrefs {
@@ -136,6 +139,7 @@ class NotificationController {
   private publishedSessionKeys: Map<string, Set<string>> = new Map();
   private summaryPublished: boolean = false;
   private lastPairingCardKey: string = '';
+  private ledger: WaitingLedger = new WaitingLedger();
 
   initialize(context: common.UIAbilityContext): void {
     this.context = context;
@@ -217,6 +221,18 @@ class NotificationController {
     return this.enabled;
   }
 
+  /** Opens the system's page for Kettu's notifications, over the app. */
+  async openSystemSettings(contextOverride?: common.UIAbilityContext): Promise<void> {
+    const targetContext = contextOverride ?? this.context;
+    if (targetContext === undefined) return;
+    try {
+      await notificationManager.openNotificationSettings(targetContext);
+    } catch (err) {
+      const biz = err as BusinessError;
+      hilog.info(LOG_DOMAIN, LOG_TAG, 'openNotificationSettings ended code %{public}d', biz.code ?? 0);
+    }
+  }
+
   setRequestsEnabled(on: boolean): void {
     const next = this.clonePrefs();
     next.requests = on;
@@ -263,14 +279,22 @@ class NotificationController {
    * - Publishes new approval/question notifications (Deny first, then Allow once; inline reply on questions)
    * - Withdraws resolved notifications immediately
    * - Updates unified waiting count badge & live summary notification
+   * - Leaves out muted sessions and what a computer does not send this device (`gate`)
    */
   async syncWaitingItems(
-    items: NeedItem[],
+    waiting: NeedItem[],
+    gate: NoticeGate,
     pendingPairingCount: number,
     isForeground: boolean,
     language: AppLanguage,
     activeSessionId: string | null = null,
   ): Promise<void> {
+    const items = this.ledger.sort(waiting, gate);
+    if (!this.prefs.requests) {
+      for (let i = 0; i < items.length; i++) {
+        this.ledger.pass(items[i]);
+      }
+    }
     const totalWaiting = unifiedWaitingCount(items.length, pendingPairingCount);
     if (totalWaiting !== this.activeWaitingCount) {
       this.activeWaitingCount = totalWaiting;
@@ -309,20 +333,20 @@ class NotificationController {
     if (this.prefs.requests) {
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
-        if (this.publishedWaitingIds.has(item.id)) {
+        if (this.publishedWaitingIds.has(item.id) || this.ledger.isPassed(item)) {
           continue;
         }
         // Skip local alert while the user is actively viewing this exact session in the foreground.
         if (isForeground && activeSessionId !== null && item.sessionId === activeSessionId) {
           continue;
         }
-        await this.publishWaitingItem(item, copy);
+        await this.publishWaitingItem(item, copy, gate.details(item.hostId));
       }
     }
 
     // Live summary notification groups waiting counts in the shade when >= 2 items wait (or liveUpdates enabled).
     if (this.prefs.liveUpdates && totalWaiting > 0 && !isForeground) {
-      await this.publishWaitingSummary(items, totalWaiting, copy);
+      await this.publishWaitingSummary(items, totalWaiting, copy, items.length > 0 && gate.details(items[0].hostId));
     } else if (this.summaryPublished && (totalWaiting === 0 || isForeground || !this.prefs.liveUpdates)) {
       this.summaryPublished = false;
       await this.cancelById(SUMMARY_NOTIFICATION_ID);
@@ -342,7 +366,8 @@ class NotificationController {
     }
     const copy = systemTabletStrings(language);
     const notifId = stableNotificationId(`turn:${input.hostId}:${input.sessionId}:${input.isError ? 'err' : 'done'}`);
-    const title = this.prefs.showDetails
+    const showDetails = this.prefs.showDetails && input.details !== false;
+    const title = showDetails
       ? (input.sessionTitle.length > 0 ? input.sessionTitle : input.hostName)
       : input.hostName;
     const prefix = input.isError
@@ -351,9 +376,7 @@ class NotificationController {
     const meta = input.agentName !== undefined && input.agentName.length > 0
       ? `${prefix} · ${input.hostName} · ${input.agentName}`
       : `${prefix} · ${input.hostName}`;
-    const body = this.prefs.showDetails
-      ? (input.summaryText.length > 0 ? input.summaryText : meta)
-      : copy.notifHiddenBody;
+    const body = showDetails && input.summaryText.length > 0 ? input.summaryText : meta;
 
     const openLink: NotificationDeepLinkParams = input.isRoutine === true
       ? { kind: 'routine', hostId: input.hostId, routineId: input.routineId, sessionId: input.sessionId, notificationId: notifId }
@@ -412,9 +435,12 @@ class NotificationController {
   }
 
   /** Handles live `host:sound` and `host:attention` events across all 5 notification sound scenarios. */
-  handleHostSoundEvent(eventType: string, raw: Object | null | undefined): boolean {
+  handleHostSoundEvent(eventType: string, raw: Object | null | undefined, hostId: string, gate: NoticeGate): boolean {
     const scenario = parseHostSoundScenario(eventType, raw);
     if (scenario === null) return false;
+    const kind: NoticeKind = scenario === 'approval' ? 'permission' : scenario === 'error' ? 'errors' : 'turnEnded';
+    const sessionId = (raw as Record<string, Object>)['sessionId'];
+    if (gate.verdict(hostId, kind, typeof sessionId === 'string' ? sessionId : '') === 'quiet') return false;
     if (scenario === 'approval' && !this.prefs.requests) return false;
     if (scenario === 'error' && !this.prefs.errors) return false;
     if ((scenario === 'turnEnded' || scenario === 'subtask' || scenario === 'bot') && !this.prefs.turnEnded) {
@@ -510,7 +536,7 @@ class NotificationController {
 
   // ---------- Private Helpers ----------
 
-  private async publishWaitingItem(item: NeedItem, copy: SystemTabletStrings): Promise<void> {
+  private async publishWaitingItem(item: NeedItem, copy: SystemTabletStrings, details: boolean): Promise<void> {
     const notifId = stableNotificationId(`need:${item.id}`);
     const openReq = item.request;
     const permission = openReq?.entry?.permission;
@@ -521,7 +547,7 @@ class NotificationController {
     const isDestructive = permRisk === 'destructive';
     const isSecretQuestion = isQuestion && question !== undefined && question.secret === true;
 
-    const showDetails = this.prefs.showDetails;
+    const showDetails = this.prefs.showDetails && details;
     const title = showDetails ? item.title : item.hostName;
     const kindTag = isQuestion ? copy.notifQuestion : copy.notifNeedsApproval;
     const subMeta = `${kindTag} · ${item.hostName}`;
@@ -692,10 +718,11 @@ class NotificationController {
     items: NeedItem[],
     totalWaiting: number,
     copy: SystemTabletStrings,
+    details: boolean,
   ): Promise<void> {
     const title = copy.notifNeedYouCount.replace('{n}', String(totalWaiting));
     let body = copy.notifHiddenSummary.replace('{n}', String(totalWaiting));
-    if (this.prefs.showDetails && items.length > 0) {
+    if (this.prefs.showDetails && details) {
       const first = items[0];
       const permCmd = first.request?.entry?.permission?.command ?? first.request?.entry?.question?.prompt ?? '';
       body = permCmd.length > 0 ? `${first.title} · ${permCmd}` : `${first.title} · ${first.hostName}`;

@@ -574,5 +574,7 @@ test('PairingRequestQueue builds notification summary and countdown seconds accu
   assert.equal(summary.primaryHostName, 'MacBook Pro');
   assert.equal(summary.totalPendingCards, 1);
   assert.equal(queue.remainingSeconds(summary.cardKey, now), 96);
+  // A computer whose pairing notices are turned off on this device gives none.
+  assert.equal(queue.summaryForNotification(now, (hostId) => hostId !== 'host-a'), null);
   assert.equal(queue.remainingSeconds(summary.cardKey, now + 100_000), 0);
 });

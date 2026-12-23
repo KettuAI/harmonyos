@@ -590,6 +590,8 @@ import {
 import type { PendingBotAsk, WaitingBotWorkItem } from './BotHelpers';
 import { HostCallError, HostSessions } from './HostSessions';
 import { launchPage } from './HostsLaunch';
+import { NoticeGate } from './LocalNotices';
+import type { NoticeKind } from './LocalNotices';
 import type { HostsRead, LaunchPage, PairedHostsRead } from './HostsLaunch';
 import { LiveHost } from './LiveHost';
 import type { NativeHostCallbacks } from './LiveHost';
@@ -668,6 +670,9 @@ export interface AppTurnCompletedEvent {
   sessionOrigin?: string;
   parentId?: string;
   routineId?: string;
+  bot?: BotSessionRef;
+  /** False when its computer keeps titles and text out of this device's notifications. */
+  details?: boolean;
 }
 
 interface QueueTextPart {
@@ -1189,7 +1194,7 @@ export class AppStore {
   onHostConnected: ((hostId: string) => void) | null = null;
   onNotificationStateChanged: ((
     items: NeedItem[],
-    pendingPairingCount: number,
+    gate: NoticeGate,
     pairingSummary: PairingQueueNotificationSummary | null,
     foreground: boolean,
     activeSessionId: string | null,
@@ -1200,13 +1205,38 @@ export class AppStore {
     activeSessionId: string | null,
   ) => void) | null = null;
   private notifSyncTimer: number = -1;
+  // The computers whose choices for this device are known, or that have none to tell.
+  private noticeHosts: Set<string> = new Set();
+  // Turns that ended before their computer's choices were read.
+  private heldTurnEvents: AppTurnCompletedEvent[] = [];
 
   dismissNewlyPairedSetup(): void {
     this.newlyPairedHostId = '';
   }
 
-  pairingNotificationSummary(): PairingQueueNotificationSummary | null {
-    return this.pairingQueue.summaryForNotification(Date.now());
+  /** What this device may notify about now, by the choices each computer keeps for it. */
+  noticeGate(): NoticeGate {
+    return new NoticeGate(this.hostNotificationsByHost, this.noticeHosts, this.bots);
+  }
+
+  private settleNotices(hostId: string): void {
+    this.noticeHosts.add(hostId);
+    const held = this.heldTurnEvents.filter((ev: AppTurnCompletedEvent): boolean => ev.hostId === hostId);
+    this.heldTurnEvents = this.heldTurnEvents.filter((ev: AppTurnCompletedEvent): boolean => ev.hostId !== hostId);
+    for (let i = 0; i < held.length; i++) this.emitTurnEvent(held[i]);
+    this.scheduleNotificationSync();
+  }
+
+  /** Tells about an ended turn unless the session is muted here or its computer's choices leave it out. */
+  private emitTurnEvent(ev: AppTurnCompletedEvent): void {
+    const gate = this.noticeGate();
+    const kind: NoticeKind = ev.isError ? 'errors' : ev.isRoutine === true ? 'routines' : 'turnEnded';
+    if (gate.botQuiet(ev.hostId, ev.bot, ev.isError ? 'failed' : 'done')) return;
+    const verdict = gate.verdict(ev.hostId, kind, ev.sessionId);
+    if (verdict === 'unknown') this.heldTurnEvents.push(ev);
+    if (verdict !== 'send') return;
+    ev.details = gate.details(ev.hostId);
+    this.onTurnCompleted?.(ev, this.foreground, this.activeSessionId);
   }
 
   syncNotificationsNow(): void {
@@ -1214,10 +1244,12 @@ export class AppStore {
     this.notifSyncTimer = -1;
     const hook = this.onNotificationStateChanged;
     if (hook === null) return;
+    const gate = this.noticeGate();
     hook(
       this.globalNeedItems(),
-      this.pendingPairingCount,
-      this.pairingQueue.summaryForNotification(Date.now()),
+      gate,
+      this.pairingQueue.summaryForNotification(Date.now(),
+        (hostId: string): boolean => gate.verdict(hostId, 'device') !== 'quiet'),
       this.foreground,
       this.activeSessionId,
     );
@@ -7128,6 +7160,7 @@ export class AppStore {
     if (update.notificationsState !== undefined) {
       this.hostNotificationsByHost = recordSet(this.hostNotificationsByHost, hostId, update.notificationsState);
       this.hostAdminRevision++;
+      this.settleNotices(hostId);
     }
     if (update.hostEnvironment !== undefined) {
       this.hostEnvironmentByHost = recordSet(this.hostEnvironmentByHost, hostId, update.hostEnvironment);
@@ -7284,8 +7317,7 @@ export class AppStore {
     prevList: ReadonlyArray<SessionSummary>,
     nextHostList: ReadonlyArray<SessionSummary>,
   ): void {
-    const hook = this.onTurnCompleted;
-    if (hook === null) return;
+    if (this.onTurnCompleted === null) return;
     const prevById: Map<string, SessionSummary> = new Map();
     for (let i = 0; i < prevList.length; i++) {
       if (prevList[i].hostId === hostId) prevById.set(prevList[i].id, prevList[i]);
@@ -7301,7 +7333,7 @@ export class AppStore {
       const isSubtask = next.origin === 'subagent' || next.origin === 'task' || next.origin === 'routine' ||
         next.origin === 'bot_work' || (next.parentId !== undefined && next.parentId.length > 0);
       const isBot = next.origin === 'bot_main' || next.bot !== undefined;
-      hook({
+      this.emitTurnEvent({
         hostId,
         hostName,
         sessionId: next.id,
@@ -7315,13 +7347,13 @@ export class AppStore {
         sessionOrigin: next.origin,
         parentId: next.parentId,
         routineId: next.routine?.routineId,
-      }, this.foreground, this.activeSessionId);
+        bot: next.bot,
+      });
     }
   }
 
   private emitRoutineRunCompletion(hostId: string, run: RoutineRun): void {
-    const hook = this.onTurnCompleted;
-    if (hook === null) return;
+    if (this.onTurnCompleted === null) return;
     const isSucceeded = run.status === 'succeeded';
     const isFailed = run.status === 'failed' || run.status === 'timed_out';
     if (!isSucceeded && !isFailed) return;
@@ -7333,7 +7365,7 @@ export class AppStore {
         break;
       }
     }
-    hook({
+    this.emitTurnEvent({
       hostId,
       hostName,
       sessionId: run.sessionId !== undefined && run.sessionId.length > 0 ? `${hostId}/${run.sessionId}` : '',
@@ -7344,7 +7376,7 @@ export class AppStore {
       isSubtask: true,
       sessionOrigin: 'routine',
       routineId: run.routineId,
-    }, this.foreground, this.activeSessionId);
+    });
   }
 
   closeSession(): void {
@@ -7487,6 +7519,7 @@ export class AppStore {
         this.mutedSessionsByHost = recordSet(this.mutedSessionsByHost, hostId, res.mutedSessions);
       }
     } catch { /* Push notifications are optional on older hosts. */ }
+    if (this.clients.get(hostId) === client) this.settleNotices(hostId);
   }
 
   allHostSessions(hostId: string): SessionSummary[] {
@@ -7617,7 +7650,13 @@ export class AppStore {
     if (target === undefined || slash <= 0) return false;
     const hostId = fullSessionId.substring(0, slash);
     const rawId = fullSessionId.substring(slash + 1);
-    const current = this.mutedSessionsByHost[hostId] ?? [];
+    // The list is sent whole, so one that was not read yet must not go back empty.
+    if (!this.canMuteHost(hostId)) await this.refreshHostNotifications(hostId);
+    const current = this.mutedSessionsByHost[hostId];
+    if (current === undefined) {
+      this.issue(fullSessionId, 'action');
+      return false;
+    }
     const next = muted
       ? (current.includes(rawId) ? current.slice() : current.concat([rawId]))
       : current.filter((id: string): boolean => id !== rawId);
@@ -8910,8 +8949,10 @@ export class AppStore {
     void this.refreshHostAgents(host.id);
     void this.refreshHostModelProviders(host.id);
     void this.refreshHostProjects(host.id);
-    if (this.connections.get(host.id)?.pushSupported === true) {
+    if (this.demoHosts.has(host.id) || this.connections.get(host.id)?.pushSupported === true) {
       void this.refreshHostNotifications(host.id);
+    } else {
+      this.settleNotices(host.id);
     }
     this.preferSent.delete(host.id);
     void this.syncRelayPrefer(host.id);
@@ -9336,6 +9377,8 @@ export class AppStore {
     this.hostPluginsByHost = recordDropKey(this.hostPluginsByHost, hostId);
     this.hostRemoteOverviewByHost = recordDropKey(this.hostRemoteOverviewByHost, hostId);
     this.hostNotificationsByHost = recordDropKey(this.hostNotificationsByHost, hostId);
+    this.noticeHosts.delete(hostId);
+    this.heldTurnEvents = this.heldTurnEvents.filter((ev: AppTurnCompletedEvent): boolean => ev.hostId !== hostId);
     this.hostRichAgentsByHost = recordDropKey(this.hostRichAgentsByHost, hostId);
     this.hostEnvironmentByHost = recordDropKey(this.hostEnvironmentByHost, hostId);
     this.stopHostLoadTimerOnly(hostId);

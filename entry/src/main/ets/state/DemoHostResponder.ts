@@ -180,6 +180,10 @@ export class DemoHostResponder {
   private memoryDefaultBackend: string = 'builtin';
   private memoryLayerOverrides: Record<string, string | null> = {};
   private fileTexts: Record<string, string> = {};
+  private noticeChoices: JsonObj = {
+    permission: true, turnEnded: true, errors: true, routines: true, tasks: true, planLimits: true, updates: true,
+    device: true, onlyAway: true, details: true, muted: [],
+  };
 
   /** `bare`: a computer with nothing on it yet; `calm`: nothing waits for an answer. */
   private readonly scene: string;
@@ -202,6 +206,10 @@ export class DemoHostResponder {
     if (env === null) return null;
     const result = this.changeSession(env.method, env.params) ?? this.dispatch(env.method, env.params);
     return okResponse(env.id, result);
+  }
+
+  private notificationsState(): JsonObj {
+    return { choices: this.noticeChoices, target: null, signedIn: false, host: { id: this.hostId } };
   }
 
   /** The events the last call set off, in the order a computer sends them. */
@@ -318,14 +326,10 @@ export class DemoHostResponder {
       case 'plugins.list':
         return this.installedPlugins();
       case 'notifications.get':
-        return {
-          enabled: true,
-          approval: true,
-          question: true,
-          finished: true,
-          error: true,
-          usage: { enabled: true, alert: true },
-        };
+        return this.notificationsState();
+      case 'notifications.set':
+        this.noticeChoices = { ...this.noticeChoices, ...(params['choices'] as JsonObj) };
+        return this.notificationsState();
       case 'sessions.idleRelease':
         return { enabled: true, minutes: 30, rules: [] };
       case 'agents.list':
