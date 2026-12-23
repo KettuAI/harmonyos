@@ -23,6 +23,8 @@ import {
 } from '../theme/WorkflowStrings';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
+import { Scrim } from '../components/Scrim';
+import { BackArrow } from '../components/BackStep';
 
 const GROUP_ORDER: WorkflowGroupKind[] = ['official', 'community', 'added', 'yours'];
 
@@ -136,7 +138,7 @@ export struct WorkflowLibraryPage {
         // Header bar
         Row({ space: 10 }) {
           Stack({ alignContent: Alignment.Center }) {
-            KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+            BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
           }
           .width(36)
           .height(36)
@@ -391,11 +393,7 @@ export struct WorkflowLibraryPage {
   @Builder
   private AddWorkflowModal() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => { this.showAddModal = false; });
+      Scrim({ shade: this.palette.scrim, onTap: (): void => { this.showAddModal = false; } });
 
       Column({ space: 12 }) {
         Row() {

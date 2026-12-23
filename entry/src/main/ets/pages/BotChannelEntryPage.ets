@@ -50,6 +50,10 @@ import { copyPlainText } from '../components/BotV2Parts';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SettingSwitch } from '../components/SettingSwitch';
+import { Scrim } from '../components/Scrim';
+import { BackArrow } from '../components/BackStep';
+import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 @Component
 export struct BotChannelEntryPage {
@@ -265,17 +269,14 @@ export struct BotChannelEntryPage {
           .onClick((): void => { void this.patchBinding({ hasProject: true, project: proj }); });
       }, (p: BotChannelProject): string => `cp-${p.hostId ?? 'self'}-${p.path}`);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
   private ConnectSheet() {
     if (this.connectSheetOpen && this.channel()?.connection !== undefined) {
       Stack({ alignContent: Alignment.Bottom }) {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor('#55000000')
-          .onClick((): void => { if (!this.busy) this.connectSheetOpen = false; });
+        Scrim({ onTap: (): void => { if (!this.busy) this.connectSheetOpen = false; } });
 
         Column({ space: 12 }) {
           Column()
@@ -410,7 +411,7 @@ export struct BotChannelEntryPage {
         // Top bar
         Row({ space: 10 }) {
           Button() {
-            KettuIcon({ icon: 'back', iconSize: 19, tint: this.palette.ink });
+            BackArrow({ iconSize: 19, tint: this.palette.ink, onBack: (): void => this.onBack() });
           }
           .type(ButtonType.Circle)
           .width(38)
@@ -728,10 +729,12 @@ export struct BotChannelEntryPage {
                   .fontSize(scaledFont(14.5, this.store.textSizeIndex))
                   .fontColor(this.palette.ink)
                   .layoutWeight(1);
-                Toggle({ type: ToggleType.Switch, isOn: this.binding()?.enabled === true })
-                  .selectedColor(this.palette.switchOn)
-                  .enabled(this.online())
-                  .onChange((val: boolean): void => { void this.patchBinding({ enabled: val }); });
+                SettingSwitch({
+                  on: this.binding()?.enabled === true,
+                  usable: this.online(),
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (val: boolean) => this.patchBinding({ enabled: val }),
+                });
               }
               .width('100%')
               .padding({ left: 14, right: 14, top: 11, bottom: 11 });
@@ -838,7 +841,7 @@ export struct BotChannelEntryPage {
               }
               .width('100%')
               .padding({ left: 14, right: 14, top: 13, bottom: 13 })
-              .bindMenu(this.ProjectPickerMenu);
+              .bindMenu(this.ProjectPickerMenu, popMenuOptions(this.palette));
             }
             .width('100%')
             .backgroundColor(this.palette.card)

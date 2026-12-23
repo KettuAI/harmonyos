@@ -32,6 +32,8 @@ import type {
   FigureTransform,
 } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
+import { withAlpha } from '../theme/PullColors';
+import { KettuIcon } from './KettuIcon';
 
 export const BOT_AVATAR_ACTIVE_TAB_KEY = 'kettu_bot_avatar_active_tab';
 
@@ -129,6 +131,8 @@ export struct BotFigureCanvas {
   /** Tile size in vp; pass 0 to auto-fit the Canvas container bounds (e.g. picker grid). */
   @Prop @Watch('onModeChange') avatarSize: number = 44;
   @Prop @Watch('onStatusChange') status: BotStatus | '' = '';
+  /** Done and not looked at yet: the figure rests pleased. */
+  @Prop @Watch('onStatusChange') unread: boolean = false;
   @Prop @Watch('onVisualChange') isDark: boolean = false;
   @Prop @Watch('onVisualChange') ground: string = '#FFFFFF';
   @Prop @Watch('onVisualChange') attDotColor: string = '#FA5615';
@@ -149,6 +153,7 @@ export struct BotFigureCanvas {
   private areaVisible: boolean = false;
   private motionActive: boolean = false;
   private lastStatus: BotStatus | '' = '';
+  private lastUnread: boolean = false;
   private currentState: FigureState = 'idle';
   private prevState: FigureState = 'idle';
   private poseStartMs: number = 0;
@@ -161,7 +166,8 @@ export struct BotFigureCanvas {
 
   aboutToAppear(): void {
     this.lastStatus = this.status;
-    this.currentState = botStatusToFigureState(this.status);
+    this.lastUnread = this.unread;
+    this.currentState = this.restingState();
     this.prevState = this.currentState;
     this.motionActive = this.isMotionAllowed();
     this.configureMotion(false);
@@ -239,8 +245,14 @@ export struct BotFigureCanvas {
     return this.quiet || (this.avatarSize > 0 && this.avatarSize < 40);
   }
 
+  private restingState(): FigureState {
+    const state = botStatusToFigureState(this.status);
+    return state === 'idle' && this.unread ? 'done' : state;
+  }
+
   onStatusChange(): void {
-    if (this.status === this.lastStatus) return;
+    if (this.status === this.lastStatus && this.unread === this.lastUnread) return;
+    this.lastUnread = this.unread;
     const wasRunning = this.lastStatus === 'running';
     const nextStatus = this.status;
     this.lastStatus = nextStatus;
@@ -254,7 +266,7 @@ export struct BotFigureCanvas {
       this.doneTimer = setTimeout((): void => {
         this.doneTimer = -1;
         this.prevState = this.currentState;
-        this.currentState = botStatusToFigureState(this.lastStatus);
+        this.currentState = this.restingState();
         this.configureMotion(true);
         this.redraw();
       }, BOT_FIGURE_DONE_MS);
@@ -262,7 +274,7 @@ export struct BotFigureCanvas {
     }
 
     this.prevState = this.currentState;
-    this.currentState = botStatusToFigureState(nextStatus);
+    this.currentState = this.restingState();
     this.configureMotion(true);
     this.redraw();
   }
@@ -702,9 +714,15 @@ export struct BotAvatarView {
   @Prop avatar: BotAvatar;
   @Prop avatarSize: number = 44;
   @Prop status: BotStatus | '' = '';
+  @Prop unread: boolean = false;
+  @Prop isPrivate: boolean = false;
+  /** Its computer cannot be reached: gray, still, and with no state to tell. */
+  @Prop offline: boolean = false;
   @Prop fallbackName: string = '';
   @Prop ground: string = '#FFFFFF';
   @Prop showReadyDot: boolean = false;
+  /** Off where the row says the state at its end instead. */
+  @Prop showStatus: boolean = true;
   @Prop customImageUrl: string = '';
   @Prop palette: ThemePalette;
   @Prop isDark: boolean = false;
@@ -736,6 +754,8 @@ export struct BotAvatarView {
   }
 
   private dotColor(): string {
+    if (!this.showStatus) return '';
+    if (this.offline) return this.palette.disabled;
     if (this.usesCornerMark()) {
       // Corner mark shows running / needs_you / paused; keep only the subtle ready channel dot on idle.
       if (this.status === 'idle' && this.showReadyDot) return this.palette.online;
@@ -754,6 +774,30 @@ export struct BotAvatarView {
 
   private dotOffset(): number {
     return Math.max(1.5, this.avatarSize * 0.045);
+  }
+
+  private lockSize(): number {
+    return Math.max(14, Math.min(18, this.avatarSize * 0.34));
+  }
+
+  @Builder
+  private PrivateBadge() {
+    Stack({ alignContent: Alignment.Center }) {
+      Column()
+        .width(this.lockSize() - 3)
+        .height(this.lockSize() - 3)
+        .borderRadius(this.lockSize() / 2)
+        .backgroundColor(withAlpha(this.palette.ink3, 0.16));
+      KettuIcon({ icon: 'lock', iconSize: this.lockSize() * 0.6, tint: this.palette.ink2 });
+    }
+    .width(this.lockSize())
+    .height(this.lockSize())
+    .borderRadius(this.lockSize() / 2)
+    .backgroundColor(this.ground)
+    .position({
+      x: this.avatarSize - this.lockSize() + Math.max(2, this.avatarSize * 0.06),
+      y: -Math.max(2, this.avatarSize * 0.06),
+    });
   }
 
   build() {
@@ -783,15 +827,16 @@ export struct BotAvatarView {
             preset: this.avatar.preset ?? 'fox',
             paletteKey: this.paletteKey(),
             avatarSize: this.avatarSize,
-            status: this.status,
+            status: this.offline ? '' : this.status,
+            unread: this.unread && !this.offline && !this.quiet,
             isDark: this.isDark,
             ground: this.ground,
             attDotColor: this.palette.attDot,
             successColor: this.palette.success,
             foxColor: this.palette.fox,
             mutedInkColor: this.palette.ink3,
-            showMarks: !this.quiet && this.avatarSize >= 28,
-            quiet: this.quiet,
+            showMarks: this.showStatus && !this.quiet && !this.offline && this.avatarSize >= 28,
+            quiet: this.quiet || this.offline,
             reduceMotion: this.reduceMotion,
             ownerTab: this.ownerTab,
           });
@@ -803,8 +848,12 @@ export struct BotAvatarView {
       .clip(true)
       .backgroundColor(botAvatarTileBg(this.avatar.kind === 'image' ? 'slate' : this.paletteKey(), this.isDark))
       .border({ width: 0.5, color: this.palette.line })
-      .opacity(this.status === 'paused' ? 0.55 : 1)
-      .grayscale(this.status === 'paused' ? 1 : 0);
+      .opacity(this.offline ? 0.62 : this.status === 'paused' ? 0.55 : 1)
+      .grayscale(this.offline || this.status === 'paused' ? 1 : 0);
+
+      if (this.isPrivate && this.avatarSize >= 28) {
+        this.PrivateBadge();
+      }
 
       if (this.dotColor().length > 0) {
         Stack({ alignContent: Alignment.Center }) {

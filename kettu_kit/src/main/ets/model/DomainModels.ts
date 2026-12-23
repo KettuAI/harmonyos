@@ -348,6 +348,8 @@ export interface SessionSummary {
   hostName: string;
   title: string;
   rawTitle?: string;
+  /** It has no title of its own: `title` is the app's word for that. */
+  untitled?: boolean;
   projectName: string;
   projectPath: string;
   scratch?: boolean;

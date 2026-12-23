@@ -43,6 +43,9 @@ import { askLinkConfirmation } from '../components/LinkConfirmationSheet';
 import { OnboardingSnowStage } from '../components/OnboardingSnowStage';
 import { OwnRelayDiscoveryCard } from '../components/OwnRelayDiscoveryCard';
 import { TurnDots } from '../components/TurnDots';
+import { SettingSwitch } from '../components/SettingSwitch';
+import { BackArrow } from '../components/BackStep';
+import { PopEntry, PopMenu, popMenuOptions } from '../components/PopMenu';
 
 interface AgentTileSpec {
   media: Resource;
@@ -105,24 +108,14 @@ export struct WelcomeView {
     if (this.initialStep === 'notifications') {
       this.chosenWay = 'account';
       this.stepStack = ['welcome', 'choose', 'computers', 'notifications'];
-      this.store.onboardingStep = 'pair';
     } else if (this.initialStep === 'choose') {
       this.stepStack = ['welcome', 'choose'];
-      this.store.onboardingStep = 'pair';
     } else if (this.initialStep === 'welcome') {
       this.stepStack = ['welcome'];
-      this.store.onboardingStep = 'welcome';
     }
   }
 
   private currentStep(): WelcomeStageStep {
-    if (this.store.onboardingStep === 'welcome' && this.stepStack.length === 1) {
-      return 'welcome';
-    }
-    if (this.store.onboardingStep === 'welcome' && this.stepStack.length > 1 && this.stepStack[this.stepStack.length - 1] !== 'welcome') {
-      // Respect external back press from Index.ets resetting onboardingStep to 'welcome'.
-      return this.stepStack[this.stepStack.length - 1];
-    }
     return this.stepStack[this.stepStack.length - 1] ?? 'welcome';
   }
 
@@ -145,7 +138,6 @@ export struct WelcomeView {
   private pushStep(next: WelcomeStageStep): void {
     if (this.currentStep() === next) return;
     this.stepStack = this.stepStack.concat([next]);
-    this.store.onboardingStep = next === 'welcome' ? 'welcome' : 'pair';
     this.scanBannerError = '';
   }
 
@@ -157,18 +149,15 @@ export struct WelcomeView {
     const copy = this.stepStack.slice(0, this.stepStack.length - 1);
     copy.push(next);
     this.stepStack = copy;
-    this.store.onboardingStep = next === 'welcome' ? 'welcome' : 'pair';
     this.scanBannerError = '';
   }
 
   private goBack(): void {
     if (this.stepStack.length <= 1) {
-      this.store.onboardingStep = 'welcome';
       return;
     }
     const next = this.stepStack.slice(0, this.stepStack.length - 1);
     this.stepStack = next;
-    this.store.onboardingStep = next[next.length - 1] === 'welcome' ? 'welcome' : 'pair';
     this.scanBannerError = '';
   }
 
@@ -185,7 +174,6 @@ export struct WelcomeView {
           filtered.push('computers');
         }
         this.stepStack = filtered;
-        this.store.onboardingStep = 'pair';
       }
     } else if (this.account.error === 'device_limit' && step === 'signIn') {
       this.pushStep('deviceLimit');
@@ -411,39 +399,30 @@ export struct WelcomeView {
     })
     .border({ width: 0.5, color: this.glassBorder() })
     .shadow({ radius: 10, color: this.isDark ? '#38000000' : '#14000000', offsetY: 2 })
-    .bindMenu(this.LanguageMenu());
+    .bindMenu(this.LanguageMenu(), popMenuOptions(this.palette));
   }
 
   @Builder
   private LanguageMenu() {
-    Menu() {
-      this.LanguageItem('system', this.strings.languageSystem);
-      this.LanguageItem('en', 'English');
-      this.LanguageItem('zh-CN', '简体中文');
-    }
-    .backgroundColor(this.palette.raised);
+    PopMenu({
+      entries: (): PopEntry[] => [
+        this.languageEntry('system', this.strings.languageSystem),
+        this.languageEntry('en', 'English'),
+        this.languageEntry('zh-CN', '简体中文'),
+      ],
+      palette: this.palette, isDark: this.isDark, textSizeIndex: this.store.textSizeIndex,
+    });
   }
 
-  @Builder
-  private LanguageItem(code: LanguagePreference, label: string) {
-    MenuItem({ content: label })
-      .selected(this.store.languagePreference === code)
-      .selectIcon(true)
-      .contentFontColor(this.palette.ink)
-      .onChange((selected: boolean) => {
-        if (selected) {
-          this.store.setLanguagePreference(code);
-        }
-      })
-      .onClick(() => {
-        this.store.setLanguagePreference(code);
-      });
+  private languageEntry(code: LanguagePreference, label: string): PopEntry {
+    return PopEntry.row(label, '', (): void => this.store.setLanguagePreference(code))
+      .checked(this.store.languagePreference === code);
   }
 
   @Builder
   private BackButton() {
     Stack({ alignContent: Alignment.Center }) {
-      KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+      BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => { this.goBack(); } });
     }
     .width(38)
     .height(38)
@@ -731,18 +710,20 @@ export struct WelcomeView {
       .width('100%')
       .alignItems(VerticalAlign.Top);
 
-      // 2x2 feature grid
+      // Two in a row, whatever their number.
       Column({ space: 7 }) {
-        Row({ space: 8 }) {
-          this.WayPointCell(points[0]);
-          this.WayPointCell(points[1]);
-        }
-        .width('100%');
-        Row({ space: 8 }) {
-          this.WayPointCell(points[2]);
-          this.WayPointCell(points[3]);
-        }
-        .width('100%');
+        ForEach(points.filter((_point: FeaturePoint, i: number): boolean => i % 2 === 0),
+          (point: FeaturePoint, row: number) => {
+            Row({ space: 8 }) {
+              this.WayPointCell(point);
+              if (row * 2 + 1 < points.length) {
+                this.WayPointCell(points[row * 2 + 1]);
+              } else {
+                Blank().layoutWeight(1);
+              }
+            }
+            .width('100%');
+          }, (point: FeaturePoint): string => point.label);
       }
       .width('100%');
 
@@ -812,7 +793,6 @@ export struct WelcomeView {
             'globe',
             [
               { icon: 'globe', label: this.st().onbWayAccountPtNetwork },
-              { icon: 'bell', label: this.st().onbWayAccountPtNotifs },
               { icon: 'bolt', label: this.st().onbWayAccountPtOneTap },
               { icon: 'lock', label: this.st().onbWayAccountPtEncrypted },
             ],
@@ -1328,7 +1308,7 @@ export struct WelcomeView {
 
           Column({ space: 12 }) {
             this.FactRow('relay', this.st().onbLocalNetFact1);
-            this.FactRow('bell-off', this.st().onbLocalNetFact2);
+            this.FactRow('bell', this.st().onbLocalNetFact2);
           }
           .width('100%')
           .padding(14)
@@ -1727,10 +1707,11 @@ export struct WelcomeView {
       .layoutWeight(1);
 
       // Kettu blue switch (#3C85E9 light / #4D8DFF dark) — NEVER green.
-      Toggle({ type: ToggleType.Switch, isOn })
-        .selectedColor(this.palette.switchOn)
-        .switchPointColor('#FFFFFF')
-        .onChange((checked: boolean): void => onChange(checked));
+      SettingSwitch({
+        on: isOn,
+        onColor: this.palette.switchOn, track: this.palette.track,
+        onSet: (checked: boolean): void => onChange(checked),
+      });
     }
     .width('100%')
     .padding({ left: 12, right: 12, top: 10, bottom: 10 })

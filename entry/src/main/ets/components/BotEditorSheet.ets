@@ -37,6 +37,8 @@ import type { BotStarterTemplate } from './BotBadges';
 import { BotProjectsSheet } from './BotProjectsSheet';
 import { KettuButton } from './KettuControls';
 import { KettuIcon } from './KettuIcon';
+import { DrawerSize } from '../theme/Metrics';
+import { MenuInk, popMenuOptions } from './PopMenu';
 
 @Component
 export struct BotEditorSheet {
@@ -285,6 +287,7 @@ export struct BotEditorSheet {
           });
       }, (h: HostSummary): string => h.id);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -305,6 +308,7 @@ export struct BotEditorSheet {
         }, (c: ConfigChoice): string => `${agent.id}::${c.value}`);
       }, (a: LiveAgent): string => a.id);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -618,7 +622,7 @@ export struct BotEditorSheet {
                     .fontColor(this.palette.ink);
                   KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint });
                 }
-                .bindMenu(this.HostPickerMenu);
+                .bindMenu(this.HostPickerMenu, popMenuOptions(this.palette));
               } else {
                 Text(this.targetHostName())
                   .fontSize(scaledFont(14, this.store.textSizeIndex))
@@ -646,7 +650,7 @@ export struct BotEditorSheet {
                 KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint });
               }
               .constraintSize({ maxWidth: '58%' })
-              .bindMenu(this.AgentModelMenu);
+              .bindMenu(this.AgentModelMenu, popMenuOptions(this.palette));
             }
             .width('100%')
             .constraintSize({ minHeight: 46 })
@@ -740,6 +744,7 @@ export struct BotEditorSheet {
     .height('100%')
     .backgroundColor(this.palette.desk)
     .bindSheet($$this.projectsSheetOpen, this.ProjectsSheetBuilder, {
+      radius: DrawerSize.corners,
       height: SheetSize.LARGE,
       dragBar: true,
       showClose: false,

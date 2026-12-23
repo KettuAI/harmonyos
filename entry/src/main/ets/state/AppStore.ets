@@ -66,6 +66,7 @@ import {
   BotRequest,
   BotRoutineSummary,
   BotScreens,
+  BotSessionRef,
   BotSendMainResult,
   BotShowTransport,
   BotSpaceList,
@@ -78,6 +79,7 @@ import {
   BotWorkApprovalRoute,
   BotWorkApprovalRouteInput,
   BotWorkspaceEntry,
+  BotWorkVisibility,
   BotWorkspaceFileContent,
   BotWorkspaceList,
   defaultBotChat,
@@ -153,8 +155,8 @@ import {
   homeHostFoldKey,
   homeProjectFoldKey,
   HomeProjectLayout,
+  HomeOnly,
   HomeProjectSort,
-  HomeProjectStyle,
   HostDetails,
   HostDiagnosticsStatus,
   HostEnvironmentInfo,
@@ -203,7 +205,6 @@ import {
   ParentSubSessionStats,
   parseHomeProjectLayout,
   parseHomeProjectSort,
-  parseHomeProjectStyle,
   parseHostRemoteSettings,
   parseRelayOwnMessage,
   parseRemoteStatus,
@@ -234,6 +235,7 @@ import {
   trackerDismissCompleted,
   trackerFailAction,
   trackerFinishAction,
+  trackerIsRestarting,
   trackerReconcileAfterReconnect,
   UpdateConfirmationAction,
   UpdateOwnRelayInput,
@@ -371,6 +373,9 @@ import {
   parseSkillTerminalRows,
   parseSkillUpdatesResult,
   parseVersionFilesResult,
+  namedSession,
+  namedSessions,
+  setUntitledSessionName,
 } from '@kettu/kit';
 import { accountSession, accountTransport } from './AccountState';
 import {
@@ -584,6 +589,10 @@ import {
 } from './BotHelpers';
 import type { PendingBotAsk, WaitingBotWorkItem } from './BotHelpers';
 import { HostCallError, HostSessions } from './HostSessions';
+import { launchPage } from './HostsLaunch';
+import { NoticeGate } from './LocalNotices';
+import type { NoticeKind } from './LocalNotices';
+import type { HostsRead, LaunchPage, PairedHostsRead } from './HostsLaunch';
 import { LiveHost } from './LiveHost';
 import type { NativeHostCallbacks } from './LiveHost';
 import { withSessionChanges, withThread } from './SessionUpdates';
@@ -594,10 +603,11 @@ import type { OptimisticReceipt } from './OptimisticSend';
 import type { DeviceCache } from './DeviceCache';
 import {
   APPEARANCE_KEY_DEVICE_NAME, APPEARANCE_KEY_HOME_BOT_ORDER, APPEARANCE_KEY_HOST_FILTER, APPEARANCE_KEY_LANGUAGE,
+  APPEARANCE_KEY_WELCOME_FINISHED,
   APPEARANCE_KEY_PLAN_LIMIT_DISPLAY, APPEARANCE_KEY_REDUCE_MOTION, APPEARANCE_KEY_RETURN_TO_SEND,
   APPEARANCE_KEY_RUNNING_SEND_MODE, APPEARANCE_KEY_STAR_RECORD, APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM,
   APPEARANCE_KEY_TEXT_SIZE_INDEX, APPEARANCE_KEY_THEME, deleteAppearancePref, loadAppearancePrefs, loadHomeFolds,
-  loadStoredBooleanPref, loadStoredOptionalBooleanPref, loadStoredStringListPref, loadStoredStringPref,
+  loadStoredBooleanPref, loadStoredStringListPref, loadStoredStringPref,
   writeAppearancePref,
   writeHomeFolds, writeStoredStringListPref,
 } from './AppearancePrefs';
@@ -660,6 +670,9 @@ export interface AppTurnCompletedEvent {
   sessionOrigin?: string;
   parentId?: string;
   routineId?: string;
+  bot?: BotSessionRef;
+  /** False when its computer keeps titles and text out of this device's notifications. */
+  details?: boolean;
 }
 
 interface QueueTextPart {
@@ -676,7 +689,6 @@ export const NEW_SESSION_DRAFT = 'new-session';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type LanguagePreference = 'system' | AppLanguage;
-export type OnboardingStep = 'welcome' | 'pair';
 
 /** Maps a system language tag (e.g. zh-Hans, en-Latn-US) to a supported app language. */
 export function resolveLanguage(preference: LanguagePreference, systemLanguage: string): AppLanguage {
@@ -810,9 +822,12 @@ export interface OverviewResolvedRecord {
 export class AppStore {
   themePreference: ThemePreference = 'system';
   languagePreference: LanguagePreference = 'system';
-  // Set once the onboarding is left (paired or "Skip for now"), as Android's finishWelcome().
+  // Set once the onboarding is left (paired or "Skip for now") and kept, so the next launch opens on Home.
   onboardingFinished: boolean = false;
-  onboardingStep: OnboardingStep = 'welcome';
+  /** Nothing is said about which computers are paired before their first read ends. */
+  hostsRead: HostsRead = 'reading';
+  /** The failed first read is being tried again. */
+  hostsRetrying: boolean = false;
   // The picked text size step; while textSizeFollowsSystem holds it sits at the neutral step and
   // the fp scale of the system carries the size alone (TextSizeChoice on iOS).
   textSizeIndex: number = 2;
@@ -842,16 +857,14 @@ export class AppStore {
   homeBotOrder: string = '';
   /** 本机保存的主机自定义展示顺序（联动首页、顶栏电脑选择器与电脑管理页）。 */
   hostOrder: string[] = [];
-  /** 首页项目展示模式：两层项目列表（默认 `drilldown`）或桌面同款展开树（`tree`）。 */
-  homeProjectStyle: HomeProjectStyle = 'drilldown';
   /** 首页多机项目展示布局：按电脑分组（默认）或平铺列表。 */
   homeProjectLayout: HomeProjectLayout = 'computer';
   /** 首页项目排序方式：自定义拖拽（默认）、最近活跃或按名称。 */
   homeProjectSort: HomeProjectSort = 'custom';
   /** 首页是否展示暂无会话的空项目（默认开启）。 */
   homeShowEmptyProjects: boolean = true;
-  /** 首页是否显示顶部 Bots 区块的显式偏好：`null` 为默认自动态（有 Bot 显示、0 个 Bot 不占位）。 */
-  homeShowBots: boolean | null = null;
+  /** What Home's list is narrowed to, until the app quits. */
+  homeOnly: HomeOnly = 'all';
   /** 平铺模式下本机保存的跨主机项目自定义拖拽顺序（key 为 `hostId/projectPath` 或 `hostId/:none`）。 */
   homeFlatProjectOrder: string[] = [];
   pendingAsksBySession: Record<string, PendingSessionAskState> = {};
@@ -864,6 +877,8 @@ export class AppStore {
   requestBarHeight: number = 0;
   dustHiddenSessionIds: string[] = [];
   dustHiddenTaskIds: string[] = [];
+  /** Component ids of the rows whose dust is on the screen in their place. */
+  dustVeil: string[] = [];
   private dustHeldSessionIds: Set<string> = new Set();
   private dustHeldTaskIds: Set<string> = new Set();
   threads: Record<string, SessionThread> = {};
@@ -1130,10 +1145,15 @@ export class AppStore {
   private signedInAccount: string | undefined;
   private preferSent: Map<string, string> = new Map();
   private hostGeneration: number = 0;
+  private readHosts: () => Promise<PairedHostsRead> = (): Promise<PairedHostsRead> => LiveHost.loadPairedHosts();
   private openGeneration: number = 0;
   threadError: string | null = null;
   readySession: string | null = null;
   hostStorageError: boolean = false;
+  /** Records of paired computers that are there but cannot be read. */
+  damagedHosts: number = 0;
+  /** The computers could not be read, and the user went on to pair one or to the settings. */
+  hostsReadPassed: boolean = false;
   failedListHosts: string[] = [];
   // The current list request, or zero after a successful full read.
   private listRequests: Map<string, number> = new Map();
@@ -1172,7 +1192,7 @@ export class AppStore {
   onHostConnected: ((hostId: string) => void) | null = null;
   onNotificationStateChanged: ((
     items: NeedItem[],
-    pendingPairingCount: number,
+    gate: NoticeGate,
     pairingSummary: PairingQueueNotificationSummary | null,
     foreground: boolean,
     activeSessionId: string | null,
@@ -1183,13 +1203,38 @@ export class AppStore {
     activeSessionId: string | null,
   ) => void) | null = null;
   private notifSyncTimer: number = -1;
+  // The computers whose choices for this device are known, or that have none to tell.
+  private noticeHosts: Set<string> = new Set();
+  // Turns that ended before their computer's choices were read.
+  private heldTurnEvents: AppTurnCompletedEvent[] = [];
 
   dismissNewlyPairedSetup(): void {
     this.newlyPairedHostId = '';
   }
 
-  pairingNotificationSummary(): PairingQueueNotificationSummary | null {
-    return this.pairingQueue.summaryForNotification(Date.now());
+  /** What this device may notify about now, by the choices each computer keeps for it. */
+  noticeGate(): NoticeGate {
+    return new NoticeGate(this.hostNotificationsByHost, this.noticeHosts, this.bots);
+  }
+
+  private settleNotices(hostId: string): void {
+    this.noticeHosts.add(hostId);
+    const held = this.heldTurnEvents.filter((ev: AppTurnCompletedEvent): boolean => ev.hostId === hostId);
+    this.heldTurnEvents = this.heldTurnEvents.filter((ev: AppTurnCompletedEvent): boolean => ev.hostId !== hostId);
+    for (let i = 0; i < held.length; i++) this.emitTurnEvent(held[i]);
+    this.scheduleNotificationSync();
+  }
+
+  /** Tells about an ended turn unless the session is muted here or its computer's choices leave it out. */
+  private emitTurnEvent(ev: AppTurnCompletedEvent): void {
+    const gate = this.noticeGate();
+    const kind: NoticeKind = ev.isError ? 'errors' : ev.isRoutine === true ? 'routines' : 'turnEnded';
+    if (gate.botQuiet(ev.hostId, ev.bot, ev.isError ? 'failed' : 'done')) return;
+    const verdict = gate.verdict(ev.hostId, kind, ev.sessionId);
+    if (verdict === 'unknown') this.heldTurnEvents.push(ev);
+    if (verdict !== 'send') return;
+    ev.details = gate.details(ev.hostId);
+    this.onTurnCompleted?.(ev, this.foreground, this.activeSessionId);
   }
 
   syncNotificationsNow(): void {
@@ -1197,10 +1242,12 @@ export class AppStore {
     this.notifSyncTimer = -1;
     const hook = this.onNotificationStateChanged;
     if (hook === null) return;
+    const gate = this.noticeGate();
     hook(
       this.globalNeedItems(),
-      this.pendingPairingCount,
-      this.pairingQueue.summaryForNotification(Date.now()),
+      gate,
+      this.pairingQueue.summaryForNotification(Date.now(),
+        (hostId: string): boolean => gate.verdict(hostId, 'device') !== 'quiet'),
       this.foreground,
       this.activeSessionId,
     );
@@ -1311,9 +1358,16 @@ export class AppStore {
   async searchConversations(hostId: string, query: string): Promise<ConversationSearch> {
     const client = this.clients.get(hostId);
     if (client === undefined || !this.hostOnline(hostId)) throw new Error('offline');
-    const update = await client.call(client.wire.searchConversations(query));
-    if (update.conversationSearch === undefined) throw new Error('Invalid conversation search response');
-    return update.conversationSearch;
+    try {
+      const update = await client.call(client.wire.searchConversations(query));
+      if (update.conversationSearch === undefined) throw new Error('Invalid conversation search response');
+      return update.conversationSearch;
+    } catch (error) {
+      // An older computer has no conversation search: its titles are still looked through.
+      if (!this.isMethodUnavailable(error as Error)) throw error as Error;
+      const none: ConversationSearch = { hits: [], indexing: false, unsupported: true };
+      return none;
+    }
   }
 
   async searchRoutines(hostId: string): Promise<SearchRoutine[]> {
@@ -1328,12 +1382,28 @@ export class AppStore {
     return this.hosts.length > 0;
   }
 
+  get launchPage(): LaunchPage {
+    return launchPage(this.onboardingFinished, this.hasWorkspace || this.hostsReadPassed, this.hostsRead);
+  }
+
   get showsOnboarding(): boolean {
-    return !this.onboardingFinished && !this.hasWorkspace;
+    return this.launchPage === 'welcome';
   }
 
   finishOnboarding(): void {
+    if (this.onboardingFinished) return;
     this.onboardingFinished = true;
+    if (this.demoHosts.size === 0) writeAppearancePref(APPEARANCE_KEY_WELCOME_FINISHED, true);
+  }
+
+  private loadOnboarding(): void {
+    this.onboardingFinished = loadStoredBooleanPref(APPEARANCE_KEY_WELCOME_FINISHED, false);
+  }
+
+  /** The last computer is gone and nobody is signed in: the app begins anew, as on its first launch. */
+  private restartOnboarding(): void {
+    this.onboardingFinished = false;
+    writeAppearancePref(APPEARANCE_KEY_WELCOME_FINISHED, false);
   }
 
   // Appearance preferences persisted in kettu-appearance (AppearancePrefs). Every setter writes
@@ -1352,6 +1422,8 @@ export class AppStore {
       Math.max(0, Math.min(steps - 1, Math.round(prefs.textSizeIndex)));
     this.textSizeFollowsSystem = prefs.textSizeFollowsSystem;
     this.reduceMotion = prefs.reduceMotion;
+    this.loadOnboarding();
+    this.nameUntitledSessions();
     this.planLimitDisplayMode = resolvePlanLimitDisplayMode(prefs.planLimitDisplayMode);
     this.returnToSend = prefs.returnToSend;
     this.runningSendMode = resolveRunningSendMode(prefs.runningSendMode);
@@ -1365,9 +1437,6 @@ export class AppStore {
     this.selectedHostId = savedHostFilter.length > 0 ? savedHostFilter : null;
     this.homeBotOrder = loadStoredStringPref(APPEARANCE_KEY_HOME_BOT_ORDER, '');
     this.hostOrder = loadStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.hostOrder);
-    this.homeProjectStyle = parseHomeProjectStyle(
-      loadStoredStringPref(HOME_DISPLAY_STORAGE_KEYS.projectStyle, 'drilldown'),
-    );
     this.homeProjectLayout = parseHomeProjectLayout(
       loadStoredStringPref(HOME_DISPLAY_STORAGE_KEYS.projectLayout, 'computer'),
     );
@@ -1375,7 +1444,6 @@ export class AppStore {
       loadStoredStringPref(HOME_DISPLAY_STORAGE_KEYS.projectSort, 'custom'),
     );
     this.homeShowEmptyProjects = loadStoredBooleanPref(HOME_DISPLAY_STORAGE_KEYS.showEmptyProjects, true);
-    this.homeShowBots = loadStoredOptionalBooleanPref(HOME_DISPLAY_STORAGE_KEYS.showBots);
     this.homeFlatProjectOrder = loadStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.flatProjectOrder);
     if (this.hosts.length > 1) {
       this.hosts = this.applyHostOrder(this.hosts);
@@ -1385,13 +1453,6 @@ export class AppStore {
   /** 按本机自定义主机顺序稳定排布主机列表。 */
   private applyHostOrder(list: HostSummary[]): HostSummary[] {
     return orderedBySequence(list, this.hostOrder, (h: HostSummary): string => h.id);
-  }
-
-  /** 切换首页项目展示模式（两层项目列表 / 桌面同款展开树）并持久化。 */
-  setHomeProjectStyle(style: HomeProjectStyle): void {
-    if (this.homeProjectStyle === style) return;
-    this.homeProjectStyle = style;
-    writeAppearancePref(HOME_DISPLAY_STORAGE_KEYS.projectStyle, style);
   }
 
   /** 切换首页项目布局（按电脑分组 / 平铺列表）并持久化。 */
@@ -1413,13 +1474,6 @@ export class AppStore {
     if (this.homeShowEmptyProjects === show) return;
     this.homeShowEmptyProjects = show;
     writeAppearancePref(HOME_DISPLAY_STORAGE_KEYS.showEmptyProjects, show);
-  }
-
-  /** 切换首页是否显示顶部 Bots 区块并持久化。 */
-  setHomeShowBots(show: boolean): void {
-    if (this.homeShowBots === show) return;
-    this.homeShowBots = show;
-    writeAppearancePref(HOME_DISPLAY_STORAGE_KEYS.showBots, show);
   }
 
   /** 在首页编辑电脑顺序时重排当前可见主机，保留隐藏/其他账号主机槽位，并同步全 App 主机列表顺序。 */
@@ -1449,7 +1503,7 @@ export class AppStore {
   }
 
   /** Shows a global dark-pill toast lifted above the bottom bar and floating RequestBar. */
-  showToast(message: string, actionLabel: string = '', onAction?: () => void, icon: string = '', seconds: number = 4): void {
+  showToast(message: string, actionLabel: string = '', onAction?: () => void, icon: string = '', seconds: number = 5): void {
     showAppToast(message, actionLabel, onAction, icon, seconds);
   }
 
@@ -1501,6 +1555,11 @@ export class AppStore {
   private syncDustHiddenLists(): void {
     this.dustHiddenSessionIds = Array.from(this.dustHeldSessionIds);
     this.dustHiddenTaskIds = Array.from(this.dustHeldTaskIds);
+  }
+
+  veilRows(componentIds: string[], veiled: boolean): void {
+    const rest = this.dustVeil.filter((id: string): boolean => componentIds.indexOf(id) < 0);
+    this.dustVeil = veiled ? rest.concat(componentIds) : rest;
   }
 
   holdDeleteSession(fullSessionId: string): void {
@@ -2505,7 +2564,6 @@ export class AppStore {
 
   /** 在展开树模式下外部打开普通项目会话时，确保该项目在本机折叠表中处于展开态。 */
   ensureHomeProjectExpanded(hostId: string, projectPath: string | null): void {
-    if (this.homeProjectStyle !== 'tree') return;
     const key = homeProjectFoldKey(hostId, projectPath);
     if (this.homeFolds[key] === true) return;
     this.setHomeNodeFold(key, true);
@@ -3199,6 +3257,18 @@ export class AppStore {
     this.languagePreference = pref;
     writeAppearancePref(APPEARANCE_KEY_LANGUAGE, pref);
     this.refreshHostRelayLabels();
+    this.nameUntitledSessions();
+  }
+
+  /** Sessions without a title go by the app's word for them, in the language it speaks now. */
+  nameUntitledSessions(): void {
+    if (!setUntitledSessionName(this.relayLanguage() === 'zh-cn' ? '新建会话' : 'New session')) return;
+    this.sessions = namedSessions(this.sessions);
+    this.subSessions = namedSessions(this.subSessions);
+    this.archivedSessions = namedSessions(this.archivedSessions);
+    this.botSessions = namedSessions(this.botSessions);
+    this.taskSessions = namedSessions(this.taskSessions);
+    this.syncSelection();
   }
 
   private relayLanguage(): string {
@@ -3903,6 +3973,13 @@ export class AppStore {
       this.clearBotUnreadOptimistically(hostId, botId);
     }
     this.botScreensFor(hostId).appear(screenId, botId, chatSessionId);
+  }
+
+  /** Marks what a Bot did as seen, as opening and leaving its page does. */
+  markBotSeen(hostId: string, botId: string): void {
+    const screen = `seen-${Date.now()}`;
+    this.botAppear(hostId, screen, botId);
+    this.botDisappear(hostId, screen);
   }
 
   botDisappear(hostId: string, screenId: string): void {
@@ -5299,7 +5376,7 @@ export class AppStore {
     const parentId = s.parentId !== undefined && s.parentId.length > 0
       ? (s.parentId.startsWith(prefix) ? s.parentId : prefix + s.parentId)
       : undefined;
-    return withSessionChanges(s, { id, parentId });
+    return withSessionChanges(namedSession(s), { id, parentId });
   }
 
   getThread(sessionId: string): SessionThread {
@@ -6751,6 +6828,7 @@ export class AppStore {
     }
     for (const link of this.connections.values()) link.setForeground(foreground);
     if (returning) {
+      void this.retryHosts();
       for (const id of this.failedListHosts) {
         const client = this.clients.get(id);
         if (client && !this.listRequests.has(id) && this.hostOnline(id)) void this.loadHostList(id, client);
@@ -6964,7 +7042,7 @@ export class AppStore {
     if (update.taskSessions !== undefined) {
       const prevTask = this.taskSessions;
       const nextHostTask = update.taskSessions.map((s: SessionSummary): SessionSummary =>
-        withSessionChanges(s, { id: hostId + '/' + s.id }));
+        withSessionChanges(namedSession(s), { id: hostId + '/' + s.id }));
       this.taskSessions = prevTask.filter((s: SessionSummary): boolean => s.hostId !== hostId).concat(nextHostTask);
       this.emitTurnCompletions(hostId, prevTask, nextHostTask);
       this.syncSelection();
@@ -7067,6 +7145,7 @@ export class AppStore {
     if (update.notificationsState !== undefined) {
       this.hostNotificationsByHost = recordSet(this.hostNotificationsByHost, hostId, update.notificationsState);
       this.hostAdminRevision++;
+      this.settleNotices(hostId);
     }
     if (update.hostEnvironment !== undefined) {
       this.hostEnvironmentByHost = recordSet(this.hostEnvironmentByHost, hostId, update.hostEnvironment);
@@ -7223,8 +7302,7 @@ export class AppStore {
     prevList: ReadonlyArray<SessionSummary>,
     nextHostList: ReadonlyArray<SessionSummary>,
   ): void {
-    const hook = this.onTurnCompleted;
-    if (hook === null) return;
+    if (this.onTurnCompleted === null) return;
     const prevById: Map<string, SessionSummary> = new Map();
     for (let i = 0; i < prevList.length; i++) {
       if (prevList[i].hostId === hostId) prevById.set(prevList[i].id, prevList[i]);
@@ -7240,7 +7318,7 @@ export class AppStore {
       const isSubtask = next.origin === 'subagent' || next.origin === 'task' || next.origin === 'routine' ||
         next.origin === 'bot_work' || (next.parentId !== undefined && next.parentId.length > 0);
       const isBot = next.origin === 'bot_main' || next.bot !== undefined;
-      hook({
+      this.emitTurnEvent({
         hostId,
         hostName,
         sessionId: next.id,
@@ -7254,13 +7332,13 @@ export class AppStore {
         sessionOrigin: next.origin,
         parentId: next.parentId,
         routineId: next.routine?.routineId,
-      }, this.foreground, this.activeSessionId);
+        bot: next.bot,
+      });
     }
   }
 
   private emitRoutineRunCompletion(hostId: string, run: RoutineRun): void {
-    const hook = this.onTurnCompleted;
-    if (hook === null) return;
+    if (this.onTurnCompleted === null) return;
     const isSucceeded = run.status === 'succeeded';
     const isFailed = run.status === 'failed' || run.status === 'timed_out';
     if (!isSucceeded && !isFailed) return;
@@ -7272,7 +7350,7 @@ export class AppStore {
         break;
       }
     }
-    hook({
+    this.emitTurnEvent({
       hostId,
       hostName,
       sessionId: run.sessionId !== undefined && run.sessionId.length > 0 ? `${hostId}/${run.sessionId}` : '',
@@ -7283,7 +7361,7 @@ export class AppStore {
       isSubtask: true,
       sessionOrigin: 'routine',
       routineId: run.routineId,
-    }, this.foreground, this.activeSessionId);
+    });
   }
 
   closeSession(): void {
@@ -7426,6 +7504,7 @@ export class AppStore {
         this.mutedSessionsByHost = recordSet(this.mutedSessionsByHost, hostId, res.mutedSessions);
       }
     } catch { /* Push notifications are optional on older hosts. */ }
+    if (this.clients.get(hostId) === client) this.settleNotices(hostId);
   }
 
   allHostSessions(hostId: string): SessionSummary[] {
@@ -7523,13 +7602,46 @@ export class AppStore {
     return this.call(fullSessionId, target, target.client.wire.deleteSession(target.id));
   }
 
+  /** Changes where Bot work sessions show, and returns those that changed. */
+  async setBotWorkVisibility(fullSessionIds: string[], visibility: BotWorkVisibility): Promise<string[]> {
+    const moved: string[] = [];
+    for (let i = 0; i < fullSessionIds.length; i++) {
+      const target = this.target(fullSessionIds[i]);
+      if (target === undefined) continue;
+      if (await this.call(fullSessionIds[i], target, target.client.wire.setBotWorkVisibility(target.id, visibility))) {
+        moved.push(fullSessionIds[i]);
+      }
+    }
+    return moved;
+  }
+
+  /** The Bots whose work sessions show in their projects unless one says otherwise. */
+  shownProjectBotIds(): string[] {
+    return this.bots.filter((b: BotView): boolean => b.showWorkInProjects === true).map((b: BotView): string => b.id);
+  }
+
+  /** The Bot a work session belongs to: on the computer it calls home, else where the session is. */
+  botOfSession(ref: BotSessionRef, hostId: string): BotView | undefined {
+    if (ref.homeHostId !== undefined) {
+      const home = this.botById(ref.homeHostId, ref.botId);
+      if (home !== undefined) return home;
+    }
+    return this.botById(hostId, ref.botId) ?? this.bots.find((b: BotView): boolean => b.id === ref.botId);
+  }
+
   async setSessionMuted(fullSessionId: string, muted: boolean): Promise<boolean> {
     const target = this.target(fullSessionId);
     const slash = fullSessionId.indexOf('/');
     if (target === undefined || slash <= 0) return false;
     const hostId = fullSessionId.substring(0, slash);
     const rawId = fullSessionId.substring(slash + 1);
-    const current = this.mutedSessionsByHost[hostId] ?? [];
+    // The list is sent whole, so one that was not read yet must not go back empty.
+    if (!this.canMuteHost(hostId)) await this.refreshHostNotifications(hostId);
+    const current = this.mutedSessionsByHost[hostId];
+    if (current === undefined) {
+      this.issue(fullSessionId, 'action');
+      return false;
+    }
     const next = muted
       ? (current.includes(rawId) ? current.slice() : current.concat([rawId]))
       : current.filter((id: string): boolean => id !== rawId);
@@ -8167,6 +8279,7 @@ export class AppStore {
     this.showHost(host, 'connecting');
     await this.reconnect(host.id);
     this.finishOnboarding();
+    void this.recountDamagedHosts();
     if (generation === this.pairingGeneration) this.closePairingSheet();
     if (!wasKnown && !wasOnboarding) {
       this.newlyPairedHostId = host.id;
@@ -8595,7 +8708,7 @@ export class AppStore {
       if (this.hostOfflineSince[host.id] !== undefined) {
         this.hostOfflineSince = recordDropKey(this.hostOfflineSince, host.id);
       }
-    } else if (previous?.signal === 'connected' || (this.hostOfflineSince[host.id] === undefined && (signal === 'offline' || signal === 'unreachable' || signal === 'reconnecting'))) {
+    } else if (previous?.signal === 'connected') {
       this.hostOfflineSince = recordSet(this.hostOfflineSince, host.id, Date.now());
     }
     const next = this.hostSummary(host, signal === 'connected' ? host.route : 'offline', signal, reason);
@@ -8606,6 +8719,8 @@ export class AppStore {
     } else {
       this.hosts = this.applyHostOrder(this.hosts.concat([next]));
     }
+    // Whoever has a computer is past the welcome, also when an earlier version did not write that down.
+    this.finishOnboarding();
     if (signal !== 'connected' && this.artifactLoading.includes(host.id)) {
       this.artifactRequests.delete(host.id);
       this.artifactLoading = this.artifactLoading.filter(id => id !== host.id);
@@ -8819,8 +8934,10 @@ export class AppStore {
     void this.refreshHostAgents(host.id);
     void this.refreshHostModelProviders(host.id);
     void this.refreshHostProjects(host.id);
-    if (this.connections.get(host.id)?.pushSupported === true) {
+    if (this.demoHosts.has(host.id) || this.connections.get(host.id)?.pushSupported === true) {
       void this.refreshHostNotifications(host.id);
+    } else {
+      this.settleNotices(host.id);
     }
     this.preferSent.delete(host.id);
     void this.syncRelayPrefer(host.id);
@@ -8875,6 +8992,10 @@ export class AppStore {
   private restoreCachedLists(hostId: string): void {
     const cached = this.deviceCache?.lists(hostId);
     if (cached === undefined) return;
+    // The lists were last current when they were saved, which is also when the computer was last seen.
+    if (this.hostOfflineSince[hostId] === undefined) {
+      this.hostOfflineSince = recordSet(this.hostOfflineSince, hostId, cached.savedAt);
+    }
     if (!this.sessions.some((s: SessionSummary): boolean => s.hostId === hostId)) {
       const combined = cached.sessions.concat(cached.subSessions ?? [])
         .map((s: SessionSummary): SessionSummary => this.qualifySession(hostId, s));
@@ -8899,7 +9020,7 @@ export class AppStore {
       this.tasks = this.tasks.concat(cached.tasks);
     }
     if (cached.taskSessions && !this.taskSessions.some((s: SessionSummary): boolean => s.hostId === hostId)) {
-      this.taskSessions = this.taskSessions.concat(cached.taskSessions);
+      this.taskSessions = this.taskSessions.concat(namedSessions(cached.taskSessions));
     }
     if (cached.artifacts) this.artifacts = this.artifacts.filter(a => a.hostId !== hostId).concat(cached.artifacts);
     if (cached.bots && !this.bots.some((b: BotView): boolean => b.hostId === hostId)) {
@@ -8946,10 +9067,16 @@ export class AppStore {
       };
     }
     try {
-      const hosts = await LiveHost.loadPairedHosts();
+      const read = await this.readHosts();
       if (generation !== this.hostGeneration) { return; }
       this.hostStorageError = false;
-      for (const host of hosts) {
+      this.damagedHosts = read.damaged;
+      // With none left to show, the read has failed.
+      if (read.hosts.length === 0 && read.damaged > 0) {
+        if (this.hostsRead === 'reading') this.hostsRead = 'failed';
+        return;
+      }
+      for (const host of read.hosts) {
         if (this.connections.has(host.id)) { continue; }
         this.savedHosts.set(host.id, host);
         if (host.relayPreference !== undefined) {
@@ -8959,12 +9086,71 @@ export class AppStore {
         this.restoreCachedLists(host.id);
         void this.reconnect(host.id);
       }
+      // Only now, with the computers in place: the page to open with is chosen from both.
+      this.hostsRead = 'ready';
       // Clear persisted host filter if that computer is no longer paired.
-      if (this.selectedHostId !== null && !this.savedHosts.has(this.selectedHostId)) {
+      if (read.damaged === 0 && this.selectedHostId !== null && !this.savedHosts.has(this.selectedHostId)) {
         this.selectedHostId = null;
         writeAppearancePref(APPEARANCE_KEY_HOST_FILTER, '');
       }
-    } catch { if (generation === this.hostGeneration) this.hostStorageError = true; }
+    } catch {
+      if (generation !== this.hostGeneration) return;
+      this.hostStorageError = true;
+      // A later read that fails takes nothing back.
+      if (this.hostsRead === 'reading') this.hostsRead = 'failed';
+    }
+  }
+
+  /** Pairing a computer again replaces its damaged record. */
+  private async recountDamagedHosts(): Promise<void> {
+    if (this.damagedHosts === 0) return;
+    try {
+      this.damagedHosts = (await this.readHosts()).damaged;
+    } catch { /* The last count stands. */ }
+  }
+
+  /** Deletes the pairing records that cannot be read, and only those. False when any of them is still there. */
+  async removeDamagedHosts(): Promise<boolean> {
+    let removed = true;
+    try {
+      await LiveHost.forgetDamagedHosts();
+    } catch {
+      removed = false;
+    }
+    try {
+      this.damagedHosts = (await this.readHosts()).damaged;
+    } catch {
+      return false;
+    }
+    if (!removed || this.damagedHosts > 0) return false;
+    if (this.selectedHostId !== null && !this.savedHosts.has(this.selectedHostId)) {
+      this.selectedHostId = null;
+      writeAppearancePref(APPEARANCE_KEY_HOST_FILTER, '');
+    }
+    if (this.hostsRead === 'failed') this.hostsRead = 'ready';
+    this.startOverWithoutHosts();
+    return true;
+  }
+
+  private startOverWithoutHosts(): void {
+    // With a record that could not be read there still is a computer.
+    if (this.hosts.length === 0 && this.damagedHosts === 0 && !this.hostStorageError && accountSession.state.status !== 'signedIn') {
+      this.hostsReadPassed = false;
+      this.restartOnboarding();
+    }
+  }
+
+  /** Opens Home without the computers that cannot be read. Their records stay, and are read again as before. */
+  passHostsRead(): void {
+    this.hostsReadPassed = true;
+  }
+
+  /** Reads the paired computers again after the first read failed. */
+  async retryHosts(): Promise<void> {
+    if (this.hostsRead !== 'failed' || this.hostsRetrying) return;
+    this.hostsRetrying = true;
+    await this.restoreHosts();
+    this.hostsRetrying = false;
   }
 
   async reconnect(id: string): Promise<void> {
@@ -9049,6 +9235,7 @@ export class AppStore {
       this.showHost(host, 'connecting');
       await this.reconnect(host.id);
       this.finishOnboarding();
+      void this.recountDamagedHosts();
       this.closePairingSheet();
       if (!wasKnown && !wasOnboarding) {
         this.newlyPairedHostId = host.id;
@@ -9206,6 +9393,8 @@ export class AppStore {
     this.hostPluginsByHost = recordDropKey(this.hostPluginsByHost, hostId);
     this.hostRemoteOverviewByHost = recordDropKey(this.hostRemoteOverviewByHost, hostId);
     this.hostNotificationsByHost = recordDropKey(this.hostNotificationsByHost, hostId);
+    this.noticeHosts.delete(hostId);
+    this.heldTurnEvents = this.heldTurnEvents.filter((ev: AppTurnCompletedEvent): boolean => ev.hostId !== hostId);
     this.hostRichAgentsByHost = recordDropKey(this.hostRichAgentsByHost, hostId);
     this.hostEnvironmentByHost = recordDropKey(this.hostEnvironmentByHost, hostId);
     this.stopHostLoadTimerOnly(hostId);
@@ -9215,6 +9404,7 @@ export class AppStore {
       this.selectedHostId = null;
       writeAppearancePref(APPEARANCE_KEY_HOST_FILTER, '');
     }
+    this.startOverWithoutHosts();
     void this.refreshDevices();
   }
 
@@ -9298,11 +9488,38 @@ export class AppStore {
   /**
    * Debug-only helper that mounts in-memory fixture hosts through the real HostSessions wire pipeline.
    * Never invoked unless BuildProfile.DEBUG && want.parameters['kettu_demo'] === true.
+   *
+   * `state` puts the sample computers in one state: `one` and `calm` (one or two computers, nothing waiting),
+   * `bare` (one computer with nothing on it), `none` (no computer), and `connecting`, `reconnecting`, `offline`,
+   * `unreachable` or `update` for the second one, with `_all` added for every computer. `nonet` is a phone
+   * without a network, `pair` a computer asking to be paired, and `x` a long list with names of every length,
+   * a session with children, risky requests, an ended task, a project whose folder is gone, a private Bot and Bots
+   * nobody uses. `drop` and `restart` are `x` with the second computer leaving after 15 s, the latter for an update.
+   * `slow` and `lost` are a start whose read of the paired computers takes long, or fails until it is tried again.
    */
-  loadDemoHosts(): void {
-    const seeds = createDemoPairedHosts();
+  loadDemoHosts(state: string = ''): void {
+    const every = state.endsWith('_all');
+    const word = every ? state.substring(0, state.length - 4) : state;
+    if (word === 'slow' || word === 'lost') {
+      this.loadDemoRead(word);
+      return;
+    }
+    const scene = word === 'bare' || word === 'calm' || word === 'x' ? word
+      : word === 'drop' || word === 'restart' ? 'x' : word === 'one' ? 'calm' : '';
+    const all = createDemoPairedHosts();
+    const seeds = word === 'none' ? [] : (word === 'one' || word === 'bare' ? all.slice(0, 1) : all);
+    if (word === 'nonet') AppStorage.setOrCreate<string>('kettu_host_network', '');
+    if (word === 'pair') setTimeout((): void => this.askDemoPairing(), 1500);
+    if (word === 'drop' || word === 'restart') {
+      setTimeout((): void => this.leaveDemoHost(all[1].id, word === 'restart'), 15000);
+    }
+    this.hostsRead = 'ready';
     this.onboardingFinished = true;
+    this.damagedHosts = 0;
     this.hostStorageError = false;
+    if ((AppStorage.get<string>('globalSearch.history') ?? '[]') === '[]') {
+      AppStorage.setOrCreate('globalSearch.history', JSON.stringify(['kettu', 'relay', '通知', 'zzz']));
+    }
     for (let i = 0; i < seeds.length; i++) {
       const seed = seeds[i];
       const host: PairedHost = {
@@ -9318,7 +9535,7 @@ export class AppStore {
       if (this.demoHosts.has(host.id) && this.clients.has(host.id)) {
         continue;
       }
-      const responder = new DemoHostResponder(host.id);
+      const responder = new DemoHostResponder(host.id, scene);
       this.demoHosts.add(host.id);
       this.demoResponders.set(host.id, responder);
       this.savedHosts.set(host.id, host);
@@ -9336,6 +9553,9 @@ export class AppStore {
                 if (this.usageFeed?.receive(host.id, parsed)) return;
                 this.usageLimitsFeed?.receive(host.id, parsed);
                 activeClient.receive(parsed);
+                for (const event of responder.takeEvents()) {
+                  activeClient.receive(JSON.parse(event) as Record<string, Object>);
+                }
               } catch {
                 // Ignore malformed demo payload.
               }
@@ -9345,8 +9565,62 @@ export class AppStore {
         (update: LiveSessionUpdate): void => this.receiveUpdate(host.id, update),
       );
       this.clients.set(host.id, client);
-      this.connected(host, false, 'demo-harmony-phone');
+      const down: string[] = ['nonet', 'connecting', 'reconnecting', 'offline', 'unreachable', 'update'];
+      if (!down.includes(word) || (!every && i === 0 && word !== 'nonet')) {
+        this.connected(host, false, 'demo-harmony-phone');
+      } else if (word === 'update') {
+        this.showHost(host, 'unreachable', 'update_host');
+      } else {
+        if (word === 'nonet' || word === 'offline') {
+          this.hostOfflineSince = recordSet(this.hostOfflineSince, host.id, Date.now() - 25 * 60000);
+        }
+        this.showHost(host, word === 'nonet' ? 'offline' : word as HostSignal);
+      }
     }
+  }
+
+  /** A read of the paired computers that takes 8 s, or that fails until it is tried again. */
+  private loadDemoRead(word: string): void {
+    this.hostGeneration++;
+    this.hostsRead = 'reading';
+    this.onboardingFinished = false;
+    let tries = 0;
+    this.readHosts = async (): Promise<PairedHostsRead> => {
+      tries++;
+      const failed = word === 'lost' && tries === 1;
+      await new Promise<void>((resolve: () => void): void => { setTimeout(resolve, word === 'slow' ? 8000 : 1500); });
+      if (failed) throw new Error('Demo read failed');
+      this.loadDemoHosts();
+      const none: PairedHostsRead = { hosts: [], damaged: 0 };
+      this.readHosts = (): Promise<PairedHostsRead> => Promise.resolve(none);
+      return none;
+    };
+    void this.restoreHosts();
+  }
+
+  /** Takes a sample computer away while Home shows it, for good or to restart for an update. */
+  private leaveDemoHost(hostId: string, restarts: boolean): void {
+    const host = this.savedHosts.get(hostId);
+    if (host === undefined) return;
+    if (restarts) {
+      const tracker: HostUpdateTrackerState = {
+        restartSession: { fromVersion: '0.1.20', targetVersion: '0.1.21', startedAt: Date.now(), sawDisconnect: true },
+      };
+      this.hostUpdateTrackersByHost = recordSet(this.hostUpdateTrackersByHost, hostId, tracker);
+      this.hostUpdatesRevision++;
+    }
+    this.showHost(host, 'offline');
+  }
+
+  /** A made-up request to pair, put off once so that Home has its notice. */
+  private askDemoPairing(): void {
+    const now = Date.now();
+    this.frontPairingRequest = {
+      key: 'host:demo:1', expectedHosts: [], targets: [],
+      device: { name: 'Test Phone', platform: 'ios', model: 'Phone', kind: 'phone', known: false },
+      code: '123456', ready: true, deviceConfirmed: false, startedAt: now, expiresAt: now + 600000,
+    };
+    this.pairingRequestDismissed = true;
   }
 
   /** Debug-only reset to inspect onboarding flows on an emulator even after demo hosts loaded. */
@@ -9369,8 +9643,8 @@ export class AppStore {
     this.agentInboxRevision++;
     this.overviewDeferredAt = {};
     this.overviewResolvedRecords = [];
+    this.hostsRead = 'ready';
     this.onboardingFinished = false;
-    this.onboardingStep = 'welcome';
   }
 
   hostDetails(hostId: string): HostDetails | undefined {
@@ -9650,6 +9924,12 @@ export class AppStore {
     const next = trackerConnectionChanged(prev, false, Date.now());
     this.hostUpdateTrackersByHost = recordSet(this.hostUpdateTrackersByHost, hostId, next);
     this.hostUpdatesRevision++;
+  }
+
+  /** The computer dropped out to install an update and is expected back. */
+  isHostRestartingForUpdate(hostId: string): boolean {
+    const tracker = this.hostUpdateTrackersByHost[hostId];
+    return tracker !== undefined && !this.isHostConnected(hostId) && trackerIsRestarting(tracker);
   }
 
   private async reconcileHostUpdateOnConnect(hostId: string, version: string): Promise<void> {

@@ -3,6 +3,7 @@
 
 import type { SessionSummary } from './DomainModels';
 import { computeDateBucket } from './ProjectSessionOrder';
+import { ownSessionTitle } from './SessionTitles';
 
 export type ArchivedProjectFilterKind = 'all' | 'project' | 'no_project';
 
@@ -92,7 +93,7 @@ export function filterArchivedSessions(
       continue;
     }
     const fields: string[] = [
-      normalizeForMatch(summary.title),
+      normalizeForMatch(ownSessionTitle(summary)),
       normalizeForMatch(summary.branch ?? ''),
       summary.scratch === true ? '' : normalizeForMatch(projectName(summary.projectPath)),
       normalizeForMatch(agentName(summary.agentId)),

@@ -17,6 +17,7 @@ import {
   buildBotTaskSections,
   groupDoneBotRequestsByChat,
   groupDoneBotRequestsByDay,
+  ownSessionTitle,
 } from '@kettu/kit';
 import type {
   BotChannelReplyWait,
@@ -58,6 +59,7 @@ import {
 } from './BotV2Parts';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { Scrim } from './Scrim';
 
 // MARK: Task Detail Modal Sheet
 
@@ -140,7 +142,7 @@ export struct BotTaskDetailSheet {
       const s = botV2Strings(this.lang);
       this.store.showToast(s.dismissedOneToast, s.undo, (): void => {
         void this.store.unarchiveBotRequests(this.hostId, [reqId]).catch(() => {});
-      }, 'archive');
+      }, 'archive-box');
       this.onDismiss();
     } catch (error) {
       this.actionError = (error as Error).message;
@@ -260,11 +262,7 @@ export struct BotTaskDetailSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ onTap: (): void => this.onDismiss() });
 
       Column({ space: 0 }) {
         Column()
@@ -586,11 +584,7 @@ export struct BotMoveRequestSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ onTap: (): void => this.onDismiss() });
 
       Column({ space: 10 }) {
         Column()
@@ -722,11 +716,7 @@ struct BotNotDoneSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ onTap: (): void => this.onDismiss() });
 
       Column({ space: 10 }) {
         Column()
@@ -878,7 +868,7 @@ struct BotDoneIssuesSheet {
       return resolveDoneChatOrigin(
         req,
         this.bot,
-        (sid: string): string | undefined => this.store.findSession(`${this.hostId}/${sid}`)?.title,
+        (sid: string): string | undefined => ownSessionTitle(this.store.findSession(`${this.hostId}/${sid}`)),
         this.lang,
       );
     });
@@ -886,11 +876,7 @@ struct BotDoneIssuesSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ onTap: (): void => this.onDismiss() });
 
       Column({ space: 10 }) {
         Column()
@@ -1144,7 +1130,7 @@ export struct BotTasksView {
         : s.dismissedManyToast.replace('{n}', String(ids.length));
       this.store.showToast(msg, s.undo, (): void => {
         void this.store.unarchiveBotRequests(this.hostId, ids).catch(() => {});
-      }, 'archive');
+      }, 'archive-box');
     } catch (error) {
       this.store.showToast((error as Error).message, '', undefined, 'alert');
     }

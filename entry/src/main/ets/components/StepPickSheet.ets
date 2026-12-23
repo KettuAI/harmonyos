@@ -16,6 +16,8 @@ import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { workflowCopy } from '../theme/WorkflowStrings';
 import { KettuIcon } from './KettuIcon';
+import { SettingSwitch } from './SettingSwitch';
+import { Scrim } from './Scrim';
 
 @Component
 export struct StepPickSheet {
@@ -103,11 +105,7 @@ export struct StepPickSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => this.onClose());
+      Scrim({ shade: this.palette.scrim, onTap: (): void => this.onClose() });
 
       Column({ space: 12 }) {
         // Header
@@ -299,9 +297,11 @@ export struct StepPickSheet {
                 .alignItems(HorizontalAlign.Start)
                 .layoutWeight(1);
 
-                Toggle({ type: ToggleType.Switch, isOn: this.pinEveryTask })
-                  .selectedColor(this.palette.switchOn)
-                  .onChange((isOn: boolean): void => { this.pinEveryTask = isOn; });
+                SettingSwitch({
+                  on: this.pinEveryTask,
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (isOn: boolean): void => { this.pinEveryTask = isOn; },
+                });
               }
               .width('100%')
               .padding(13)

@@ -25,6 +25,7 @@ import {
 } from '../theme/RoutineStrings';
 import { KettuIcon } from '../components/KettuIcon';
 import { RoutineRow, RoutinesEmptyState } from '../components/RoutineRows';
+import { dialogCover, Scrim } from '../components/Scrim';
 
 @Component
 export struct RoutinesTabView {
@@ -33,7 +34,14 @@ export struct RoutinesTabView {
   @Prop lang: AppLanguage = 'en';
   @Prop topSpace: number = 64;
   @Prop bottomSpace: number = 96;
+  @Prop @Watch('toTop') topTick: number = 0;
+  @BuilderParam title: () => void = this.Nothing;
   onDockScroll: (delta: number, atTop: boolean) => void = () => {};
+
+  @Builder
+  Nothing() {
+  }
+
   onOpenRoutine: (routine: Routine) => void = () => {};
   onOpenSession: (sessionId: string) => void = () => {};
   onNewRoutine: (template?: RoutineExample) => void = () => {};
@@ -42,6 +50,10 @@ export struct RoutinesTabView {
   @State pendingDelete: Routine | null = null;
   @State deleting: boolean = false;
   private scroller: Scroller = new Scroller();
+
+  toTop(): void {
+    this.scroller.scrollTo({ xOffset: 0, yOffset: 0, animation: !this.store.reduceMotion });
+  }
 
   private scopedRoutines(): Routine[] {
     const scope = this.store.selectedHostId;
@@ -112,11 +124,13 @@ export struct RoutinesTabView {
     }
   }
 
-  private async handleToggle(routine: Routine, enabled: boolean): Promise<void> {
+  private async handleToggle(routine: Routine, enabled: boolean): Promise<boolean> {
     try {
       await this.store.updateRoutine(routine.hostId, routine.id, { enabled });
+      return true;
     } catch (e) {
       this.store.showToast((e as Error).message, '', undefined, 'alert');
+      return false;
     }
   }
 
@@ -166,13 +180,12 @@ export struct RoutinesTabView {
   private DeleteConfirmModal() {
     if (this.pendingDelete !== null) {
       Stack({ alignContent: Alignment.Center }) {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor(this.palette.scrim)
-          .onClick((): void => {
+        Scrim({
+          shade: this.palette.scrim,
+          onTap: (): void => {
             if (!this.deleting) this.pendingDelete = null;
-          });
+          },
+        });
 
         Column({ space: 12 }) {
           Text(routineDeleteTitle(this.pendingDelete.name, this.lang))
@@ -213,6 +226,7 @@ export struct RoutinesTabView {
           .margin({ top: 4 });
         }
         .width('86%')
+        .constraintSize({ maxWidth: 340 })
         .padding(18)
         .borderRadius(16)
         .backgroundColor(this.palette.card)
@@ -228,6 +242,7 @@ export struct RoutinesTabView {
     Refresh({ refreshing: $$this.refreshing }) {
       Scroll(this.scroller) {
         Column({ space: 14 }) {
+          this.title();
           if (this.activeProblemText().length > 0) {
             Row({ space: 8 }) {
               KettuIcon({ icon: 'alert-circle', iconSize: 16, tint: this.palette.danger });
@@ -280,7 +295,7 @@ export struct RoutinesTabView {
                       lang: this.lang,
                       reduceMotion: this.store.reduceMotion,
                       onOpen: (r: Routine): void => this.onOpenRoutine(r),
-                      onToggle: (r: Routine, en: boolean): void => { void this.handleToggle(r, en); },
+                      onToggle: (r: Routine, en: boolean) => this.handleToggle(r, en),
                       onRunNow: (r: Routine): void => { void this.handleRunNow(r); },
                       onOpenActiveRun: (r: Routine): void => this.handleOpenActiveRun(r),
                       onDuplicate: (r: Routine): void => { void this.handleDuplicate(r); },
@@ -315,7 +330,7 @@ export struct RoutinesTabView {
                       lang: this.lang,
                       reduceMotion: this.store.reduceMotion,
                       onOpen: (r: Routine): void => this.onOpenRoutine(r),
-                      onToggle: (r: Routine, en: boolean): void => { void this.handleToggle(r, en); },
+                      onToggle: (r: Routine, en: boolean) => this.handleToggle(r, en),
                       onRunNow: (r: Routine): void => { void this.handleRunNow(r); },
                       onOpenActiveRun: (r: Routine): void => this.handleOpenActiveRun(r),
                       onDuplicate: (r: Routine): void => { void this.handleDuplicate(r); },
@@ -349,9 +364,10 @@ export struct RoutinesTabView {
     .height('100%')
     .backgroundColor(this.palette.desk);
 
-    if (this.pendingDelete !== null) {
-      this.DeleteConfirmModal();
-    }
+    Column().width(0).height(0)
+      .bindContentCover(this.pendingDelete !== null, this.DeleteConfirmModal, dialogCover((): void => {
+        if (!this.deleting) this.pendingDelete = null;
+      }));
     }
     .width('100%')
     .height('100%');

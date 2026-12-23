@@ -18,6 +18,8 @@ import { saveBotExportZip } from './BotV2Parts';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SettingSwitch } from './SettingSwitch';
+import { Scrim } from './Scrim';
 
 @Component
 export struct BotDeleteSheet {
@@ -92,11 +94,7 @@ export struct BotDeleteSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => { if (!this.working) this.onDismiss(); });
+      Scrim({ onTap: (): void => { if (!this.working) this.onDismiss(); } });
 
       Column({ space: 12 }) {
         Column()
@@ -214,10 +212,12 @@ export struct BotDeleteSheet {
                 .layoutWeight(1)
                 .alignItems(HorizontalAlign.Start);
 
-                Toggle({ type: ToggleType.Switch, isOn: this.keepSessions })
-                  .selectedColor(this.palette.switchOn)
-                  .enabled(!this.working)
-                  .onChange((v: boolean): void => { this.keepSessions = v; });
+                SettingSwitch({
+                  on: this.keepSessions,
+                  usable: !this.working,
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (v: boolean): void => { this.keepSessions = v; },
+                });
               }
               .width('100%')
               .padding(13);
@@ -231,10 +231,12 @@ export struct BotDeleteSheet {
                   .fontColor(this.palette.ink)
                   .layoutWeight(1);
 
-                Toggle({ type: ToggleType.Switch, isOn: this.exportFirst })
-                  .selectedColor(this.palette.switchOn)
-                  .enabled(!this.working)
-                  .onChange((v: boolean): void => { this.exportFirst = v; });
+                SettingSwitch({
+                  on: this.exportFirst,
+                  usable: !this.working,
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (v: boolean): void => { this.exportFirst = v; },
+                });
               }
               .width('100%')
               .padding(13);

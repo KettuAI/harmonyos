@@ -79,7 +79,6 @@ export interface BotV2Strings {
   last7Days: string;
   taskDetails: string;
   activeBots: string;
-  cleanUpIdleBots: string;
   // Plan C BotPage Hub
   waitingTag: string;
   idleTag: string;
@@ -698,13 +697,6 @@ export interface BotV2Strings {
   resetDefaultChatToast: string;
   examplesMenuTitle: string;
   newBotResourcesOptional: string;
-  lastUsedPrefix: string;
-  neverDispatchedLabel: string;
-  keepAllAction: string;
-  idleCleanupBody: string;
-  keepAction: string;
-  pauseAction: string;
-  idleDeleteConfirmBody: string;
   // Bot v3 tabs & overview header
   brainTab: string;
   accessTab: string;
@@ -878,7 +870,6 @@ const EN_BOT_V2: BotV2Strings = {
   last7Days: 'Last 7 days',
   taskDetails: 'Task details',
   activeBots: 'Active Bots',
-  cleanUpIdleBots: 'Clean up idle Bots',
 
   waitingTag: 'waiting',
   idleTag: 'Idle',
@@ -1497,13 +1488,6 @@ const EN_BOT_V2: BotV2Strings = {
   resetDefaultChatToast: 'Default chat reset',
   examplesMenuTitle: 'Examples',
   newBotResourcesOptional: 'Optional — you can also grant projects, computers, or SSH servers later.',
-  lastUsedPrefix: 'Last used',
-  neverDispatchedLabel: 'Never dispatched',
-  keepAllAction: 'Keep all',
-  idleCleanupBody: 'These Bots haven’t run any tasks in 30+ days and have no active channels or webhooks.',
-  keepAction: 'Keep',
-  pauseAction: 'Pause',
-  idleDeleteConfirmBody: 'Deletes this idle Bot while keeping its historical sessions.',
   brainTab: 'Brain',
   accessTab: 'Access',
   triggersTab: 'Triggers',
@@ -1664,7 +1648,6 @@ const ZH_BOT_V2: BotV2Strings = {
   last7Days: '最近 7 天',
   taskDetails: '任务详情',
   activeBots: '活跃 Bot',
-  cleanUpIdleBots: '清理闲置 Bot',
 
   waitingTag: '待处理',
   idleTag: '空闲',
@@ -2283,13 +2266,6 @@ const ZH_BOT_V2: BotV2Strings = {
   resetDefaultChatToast: '已重置默认对话',
   examplesMenuTitle: '示例模板',
   newBotResourcesOptional: '可选——创建后也可随时在设置中授权项目、电脑或 SSH 服务器。',
-  lastUsedPrefix: '上次使用',
-  neverDispatchedLabel: '从未派发任务',
-  keepAllAction: '全部保留',
-  idleCleanupBody: '以下 Bot 已连续 30 天以上未运行任务，且未绑定活跃频道或 Webhook。',
-  keepAction: '保留',
-  pauseAction: '暂停',
-  idleDeleteConfirmBody: '删除该闲置 Bot，同时保留其历史会话记录。',
   brainTab: '大脑',
   accessTab: '授权',
   triggersTab: '入口',

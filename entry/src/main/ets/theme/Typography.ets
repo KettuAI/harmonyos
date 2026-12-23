@@ -25,6 +25,12 @@ export function scaledFont(baseFp: number, stepIndex: number): number {
   return Math.round(baseFp * TEXT_SCALE_STEPS[clamped] * compensation * 10) / 10;
 }
 
+/** The largest text sizes, where a second line of the same thing gives its room to the first. */
+export function isLargestText(stepIndex: number): boolean {
+  const clamped = Math.max(0, Math.min(TEXT_SCALE_STEPS.length - 1, stepIndex));
+  return TEXT_SCALE_STEPS[clamped] * (textSizePinned ? 1 : systemFontScale) >= 1.3;
+}
+
 /** The slider step nearest to the system scale, where the thumb sits while it follows the system. */
 export function systemScaleStepIndex(scale: number = systemFontScale): number {
   let best = 0;

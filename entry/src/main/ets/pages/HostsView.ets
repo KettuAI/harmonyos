@@ -49,9 +49,16 @@ import { FleetUpdateBanner, FleetUpdateSheet } from '../components/FleetUpdateSh
 import { HostMarkTile, platformDisplayName } from '../components/HostIcon';
 import { HostLoadLine } from '../components/HostLoadParts';
 import { KettuIcon } from '../components/KettuIcon';
+import { TitlePill } from '../components/GlassParts';
+import { TabTitle } from '../components/TabTopBar';
+import { homeWords } from '../theme/HomeWords';
+import { BarSize, DrawerSize } from '../theme/Metrics';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { RemoteAccessPage } from './RemoteAccessPage';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SettingSwitch } from '../components/SettingSwitch';
+import { dialogCover, Scrim } from '../components/Scrim';
+import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 interface HostRowStats {
   running: number;
@@ -379,6 +386,7 @@ struct ComputerRowItem {
           this.onRequestRemove();
         });
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   build() {
@@ -420,7 +428,7 @@ struct ComputerRowItem {
           .height(32)
           .backgroundColor(Color.Transparent)
           .accessibilityText(sessionStrings(this.strings.language).more)
-          .bindMenu(this.RowMenu);
+          .bindMenu(this.RowMenu, popMenuOptions(this.palette));
         }
         .width('100%')
         .alignItems(VerticalAlign.Center);
@@ -587,6 +595,11 @@ export struct HostsView {
   @Prop isDark: boolean = false;
   @Prop strings: KettuStrings;
   @Link remoteAccessHostId: string;
+  /** Stands as a tab: the page under the tabs' own bar, with room for what floats at the bottom. */
+  @Prop asTab: boolean = false;
+  @Prop bottomSpace: number = 0;
+  @Prop @Watch('toTop') topTick: number = 0;
+  onDockScroll: (delta: number, atTop: boolean) => void = () => {};
   onBack: () => void = () => {};
   onOpenHost?: (hostId: string) => void;
 
@@ -595,7 +608,39 @@ export struct HostsView {
   @State fleetSheetOpen: boolean = false;
   @State confirmRemoveId: string = '';
   @State confirmRemoveName: string = '';
+  @State confirmingDamaged: boolean = false;
+  @State removingDamaged: boolean = false;
   private watchedLoadHosts: string[] = [];
+  private scroller: Scroller = new Scroller();
+
+  toTop(): void {
+    this.scroller.scrollTo({ xOffset: 0, yOffset: 0, animation: !this.store.reduceMotion });
+  }
+
+  @Builder
+  private Title() {
+    Row() {
+      TabTitle({
+        title: homeWords(this.strings.language).computers, palette: this.palette,
+        textSizeIndex: this.store.textSizeIndex, trail: (): void => {
+          this.Add();
+        },
+      });
+    }
+    .margin({ left: -16, right: -16 });
+  }
+
+  @Builder
+  private Add() {
+    Row() {
+      TitlePill({
+        title: homeWords(this.strings.language).add, icon: 'plus', palette: this.palette, isDark: this.isDark,
+        textSizeIndex: this.store.textSizeIndex,
+      });
+    }
+    .accessibilityText(homeWords(this.strings.language).addComputer)
+    .onClick((): void => this.store.openPairingSheet());
+  }
 
   aboutToAppear(): void {
     void this.store.refreshDevices();
@@ -1206,17 +1251,11 @@ export struct HostsView {
                 }
                 .alignItems(HorizontalAlign.Start)
                 .layoutWeight(1);
-                Toggle({
-                  type: ToggleType.Switch,
-                  isOn: this.store.hostPromptSuggestionsEnabled(this.inspectedHost()!.id),
-                })
-                  .selectedColor(this.palette.switchOn)
-                  .onChange((on: boolean) => {
-                    const target = this.inspectedHost();
-                    if (target !== undefined) {
-                      void this.store.setHostPromptSuggestions(target.id, on);
-                    }
-                  });
+                SettingSwitch({
+                  on: this.store.hostPromptSuggestionsEnabled(this.inspectedHost()!.id),
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (on: boolean) => this.store.setHostPromptSuggestions(this.inspectedHost()?.id ?? '', on),
+                });
               }
               .width('100%')
               .padding({ left: 14, right: 14, top: 12, bottom: 12 });
@@ -1353,23 +1392,17 @@ export struct HostsView {
   }
 
   @Builder
-  private RemoveConfirmDialog() {
+  private RemoveConfirmDialog(title: string, body: string, onCancel: () => void, onRemove: () => void) {
     Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick(() => {
-          this.confirmRemoveId = '';
-        });
+      Scrim({ shade: this.palette.scrim, onTap: onCancel });
 
       Column({ space: 10 }) {
-        Text(this.strings.hostsRemoveConfirmTitle.replace('%s', this.confirmRemoveName))
+        Text(title)
           .fontSize(scaledFont(18, this.store.textSizeIndex))
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.ink)
           .width('100%');
-        Text(this.strings.hostsRemoveConfirmBody)
+        Text(body)
           .fontSize(scaledFont(13.5, this.store.textSizeIndex))
           .lineHeight(scaledFont(20, this.store.textSizeIndex))
           .fontColor(this.palette.ink2)
@@ -1381,22 +1414,14 @@ export struct HostsView {
             .fontColor(this.palette.ink2)
             .padding({ left: 16, right: 16, top: 10, bottom: 10 })
             .borderRadius(10)
-            .onClick(() => {
-              this.confirmRemoveId = '';
-            });
+            .onClick((): void => onCancel());
           Text(this.strings.hostsRemoveAction)
             .fontSize(scaledFont(15, this.store.textSizeIndex))
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.dangerStrong)
             .padding({ left: 16, right: 10, top: 10, bottom: 10 })
             .borderRadius(10)
-            .onClick(() => {
-              const id = this.confirmRemoveId;
-              this.confirmRemoveId = '';
-              if (id.length > 0) {
-                void this.store.removeHost(id);
-              }
-            });
+            .onClick((): void => onRemove());
         }
         .width('100%')
         .margin({ top: 6 });
@@ -1414,6 +1439,44 @@ export struct HostsView {
     }
     .width('100%')
     .height('100%');
+  }
+
+  @Builder
+  private RemoveComputerDialog() {
+    this.RemoveConfirmDialog(
+      this.strings.hostsRemoveConfirmTitle.replace('%s', this.confirmRemoveName), this.strings.hostsRemoveConfirmBody,
+      (): void => { this.confirmRemoveId = ''; },
+      (): void => {
+        const id = this.confirmRemoveId;
+        this.confirmRemoveId = '';
+        if (id.length > 0) void this.store.removeHost(id);
+      },
+    );
+  }
+
+  @Builder
+  private RemoveDamagedDialog() {
+    this.RemoveConfirmDialog(
+      this.strings.hostRecordsRemoveTitle, this.strings.hostRecordsRemoveBody,
+      (): void => { this.confirmingDamaged = false; }, (): void => { void this.removeDamaged(); },
+    );
+  }
+
+  private async removeDamaged(): Promise<void> {
+    this.confirmingDamaged = false;
+    if (this.removingDamaged) return;
+    this.removingDamaged = true;
+    const removed = await this.store.removeDamagedHosts();
+    this.removingDamaged = false;
+    if (!removed) this.store.showToast(this.strings.hostRecordsRemoveFailed, '', undefined, 'alert');
+  }
+
+  private storageWarning(): string {
+    const damaged = this.store.damagedHosts;
+    if (damaged === 0) return this.strings.hostStorageFailed;
+    const warning = damaged === 1 ? this.strings.hostRecordDamaged
+      : this.strings.hostRecordsDamaged.replace('{n}', String(damaged));
+    return this.store.hosts.length > 0 ? `${warning}${this.strings.hostRecordsOthersFine}` : warning;
   }
 
   private connectionLabel(host: HostSummary): string {
@@ -1466,26 +1529,31 @@ export struct HostsView {
     } else {
     Stack() {
       Column({ space: 0 }) {
-        PageTitleBar({
-          title: this.strings.hostsTitle,
-          backLabel: this.strings.back,
-          palette: this.palette,
-          isDark: this.isDark,
-          textStep: this.store.textSizeIndex,
-          menu: {
-            value: [{
-              content: {
-                icon: $r('sys.symbol.plus'),
-                label: this.strings.addComputer,
-                action: () => this.store.openPairingSheet(),
-              },
-            }],
-          },
-          onBack: () => this.onBack(),
-        });
+        if (!this.asTab) {
+          PageTitleBar({
+            title: this.strings.hostsTitle,
+            backLabel: this.strings.back,
+            palette: this.palette,
+            isDark: this.isDark,
+            textStep: this.store.textSizeIndex,
+            menu: {
+              value: [{
+                content: {
+                  icon: $r('sys.symbol.plus'),
+                  label: this.strings.addComputer,
+                  action: () => this.store.openPairingSheet(),
+                },
+              }],
+            },
+            onBack: () => this.onBack(),
+          });
+        }
 
-        Scroll() {
+        Scroll(this.scroller) {
           Column({ space: 20 }) {
+            if (this.asTab) {
+              this.Title();
+            }
             // Top pending pairing approval banner (reopens PairingRequestSheet when tapped)
             if (this.store.frontPairingRequest !== null) {
               Row({ space: 12 }) {
@@ -1533,14 +1601,26 @@ export struct HostsView {
             }
 
             // Host storage warning banner, if any
-            if (this.store.hostStorageError) {
+            if (this.store.hostStorageError || this.store.damagedHosts > 0) {
               Row({ space: 10 }) {
                 KettuIcon({ icon: 'alert', iconSize: 18, tint: this.palette.dangerStrong });
-                Text(this.strings.hostStorageFailed)
+                Text(this.storageWarning())
                   .fontSize(scaledFont(13.5, this.store.textSizeIndex))
                   .lineHeight(scaledFont(19, this.store.textSizeIndex))
                   .fontColor(this.palette.danger)
                   .layoutWeight(1);
+                if (this.store.damagedHosts > 0) {
+                  Text(this.strings.hostsRemoveAction)
+                    .fontSize(scaledFont(14, this.store.textSizeIndex))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.dangerStrong)
+                    .padding({ left: 10, right: 4, top: 12, bottom: 12 })
+                    .margin({ top: -8, bottom: -8 })
+                    .opacity(this.removingDamaged ? 0.5 : 1)
+                    .accessibilityRole(AccessibilityRoleType.BUTTON)
+                    .enabled(!this.removingDamaged)
+                    .onClick((): void => { this.confirmingDamaged = true; });
+                }
               }
               .width('100%')
               .padding({ left: 14, right: 14, top: 12, bottom: 12 })
@@ -1709,13 +1789,18 @@ export struct HostsView {
             .width('100%');
           }
           .width('100%')
-          .padding({ left: 16, right: 16, top: 14, bottom: 36 + this.bottomInset });
+          .padding({
+            left: 16, right: 16, top: this.asTab ? BarSize.top : 14,
+            bottom: this.asTab ? this.bottomSpace : 36 + this.bottomInset,
+          });
         }
         .layoutWeight(1)
         .width('100%')
         .align(Alignment.Top)
         .scrollBar(BarState.Off)
-        .edgeEffect(EdgeEffect.Spring);
+        .edgeEffect(EdgeEffect.Spring)
+        .onDidScroll((_x: number, y: number): void =>
+          this.onDockScroll(y, this.scroller.currentOffset().yOffset <= 4));
       }
       .width('100%')
       .height('100%');
@@ -1725,6 +1810,7 @@ export struct HostsView {
         .width(0)
         .height(0)
         .bindSheet($$this.detailOpen, this.HostDetailSheet, {
+          radius: DrawerSize.corners,
           height: SheetSize.LARGE,
           dragBar: true,
           backgroundColor: this.palette.desk,
@@ -1737,15 +1823,24 @@ export struct HostsView {
         .width(0)
         .height(0)
         .bindSheet($$this.fleetSheetOpen, this.FleetUpdateSheetModal, {
+          radius: DrawerSize.corners,
           height: SheetSize.LARGE,
           dragBar: true,
           backgroundColor: this.palette.desk,
           onDisappear: (): void => { this.fleetSheetOpen = false; },
         });
 
-      if (this.confirmRemoveId.length > 0) {
-        this.RemoveConfirmDialog();
-      }
+      Column()
+        .width(0)
+        .height(0)
+        .bindContentCover(this.confirmRemoveId.length > 0, this.RemoveComputerDialog,
+          dialogCover((): void => { this.confirmRemoveId = ''; }));
+
+      Column()
+        .width(0)
+        .height(0)
+        .bindContentCover(this.confirmingDamaged, this.RemoveDamagedDialog,
+          dialogCover((): void => { this.confirmingDamaged = false; }));
     }
     .width('100%')
     .height('100%')
@@ -1839,9 +1934,11 @@ export struct HostAddedSetupSheet {
               .fontSize(scaledFont(14.5, this.store.textSizeIndex))
               .fontColor(this.palette.ink)
               .layoutWeight(1);
-            Toggle({ type: ToggleType.Switch, isOn: this.notifyPermission })
-              .selectedColor(this.palette.switchOn)
-              .onChange((v: boolean): void => { this.notifyPermission = v; });
+            SettingSwitch({
+              on: this.notifyPermission,
+              onColor: this.palette.switchOn, track: this.palette.track,
+              onSet: (v: boolean): void => { this.notifyPermission = v; },
+            });
           }
           .padding({ left: 14, right: 14, top: 8, bottom: 8 }).width('100%');
 
@@ -1852,9 +1949,11 @@ export struct HostAddedSetupSheet {
               .fontSize(scaledFont(14.5, this.store.textSizeIndex))
               .fontColor(this.palette.ink)
               .layoutWeight(1);
-            Toggle({ type: ToggleType.Switch, isOn: this.notifyTurnEnded })
-              .selectedColor(this.palette.switchOn)
-              .onChange((v: boolean): void => { this.notifyTurnEnded = v; });
+            SettingSwitch({
+              on: this.notifyTurnEnded,
+              onColor: this.palette.switchOn, track: this.palette.track,
+              onSet: (v: boolean): void => { this.notifyTurnEnded = v; },
+            });
           }
           .padding({ left: 14, right: 14, top: 8, bottom: 8 }).width('100%');
 
@@ -1865,9 +1964,11 @@ export struct HostAddedSetupSheet {
               .fontSize(scaledFont(14.5, this.store.textSizeIndex))
               .fontColor(this.palette.ink)
               .layoutWeight(1);
-            Toggle({ type: ToggleType.Switch, isOn: this.notifyErrors })
-              .selectedColor(this.palette.switchOn)
-              .onChange((v: boolean): void => { this.notifyErrors = v; });
+            SettingSwitch({
+              on: this.notifyErrors,
+              onColor: this.palette.switchOn, track: this.palette.track,
+              onSet: (v: boolean): void => { this.notifyErrors = v; },
+            });
           }
           .padding({ left: 14, right: 14, top: 8, bottom: 8 }).width('100%');
         }

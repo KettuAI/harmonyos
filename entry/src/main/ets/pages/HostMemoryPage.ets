@@ -67,6 +67,8 @@ import { showAppToast } from '../components/ToastOverlay';
 import { TurnDots } from '../components/TurnDots';
 import { MemoryEntryPage } from './MemoryEntryPage';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SettingSwitch } from '../components/SettingSwitch';
+import { DrawerSize } from '../theme/Metrics';
 
 const FOLLOW_DEFAULT_SENTINEL: string = '__follow_default__';
 const SEARCH_DEBOUNCE_MS: number = 250;
@@ -321,12 +323,8 @@ export struct HostMemoryPage {
   }
 
   private async toggleEnabled(next: boolean): Promise<void> {
-    try {
-      await this.store.setMemoryEnabled(this.hostId, next);
-      await this.reloadAll();
-    } catch {
-      // Ignore error.
-    }
+    await this.store.setMemoryEnabled(this.hostId, next);
+    await this.reloadAll();
   }
 
   private async applyProvidersConfig(nextConfig: MemoryProvidersConfig, toastText?: string): Promise<void> {
@@ -713,13 +711,11 @@ export struct HostMemoryPage {
                   .fontSize(scaledFont(15, this.store.textSizeIndex))
                   .fontColor(this.palette.ink)
                   .layoutWeight(1);
-                Toggle({ type: ToggleType.Switch, isOn: this.overview?.enabled === true })
-                  .selectedColor(this.palette.switchOn)
-                  .onChange((isOn: boolean): void => {
-                    if (this.overview !== null && isOn !== this.overview.enabled) {
-                      void this.toggleEnabled(isOn);
-                    }
-                  });
+                SettingSwitch({
+                  on: this.overview?.enabled === true,
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (isOn: boolean) => this.toggleEnabled(isOn),
+                });
               }
               .padding({ left: 14, right: 14, top: 10, bottom: 10 })
               .width('100%');
@@ -1124,6 +1120,7 @@ export struct HostMemoryPage {
         .scrollBar(BarState.Off);
 
         Column().width(0).height(0).bindSheet($$this.providerPickerOpen, this.ProviderPickerModal, {
+          radius: DrawerSize.corners,
           height: SheetSize.FIT_CONTENT,
           dragBar: true,
           backgroundColor: this.palette.desk,
@@ -1133,6 +1130,7 @@ export struct HostMemoryPage {
       .height('100%')
       .backgroundColor(this.palette.desk)
       .bindSheet($$this.showImportSheet, this.ImportModal, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         dragBar: true,
         backgroundColor: this.palette.desk,

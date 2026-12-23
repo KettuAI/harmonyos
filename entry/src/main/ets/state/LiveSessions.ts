@@ -7,6 +7,7 @@ import type {
   BotDraft, BotExportResult, BotGrantLevel, BotHostProjectMode, BotHostTarget, BotList, BotMemoryProposal,
   BotNewChatResult, BotPairingCode, BotRequest, BotRoutineSummary, BotSendMainResult, BotSpaceList,
   BotSshAccessDecision, BotSshGrantLevel, BotTargetAccessDecision, BotView, BotWebhookInput, BotWebhookSecretResult,
+  BotWorkVisibility,
   BotWorkspaceEntry, BotWorkspaceFileContent, BotWorkspaceList, BranchList, BuiltReportResult, ClaudeSettings,
   CloudflareConnectionResult, ComputerAppChoice, ComputerUseStatus, ConfigChoice,
   ContentRefItem, ControlAskAnswer, DelegatedDaemon, DeviceAccessChoice, DeviceActivityEntry, DeviceReport,
@@ -43,7 +44,7 @@ import {
   parseAgentInboxItemResult, parseAgentInboxListResult, parsePermissionRisk, parseProjectIcon,
   parseSessionBrowserTabs, parseSshBuiltInTool, registerDecisionEntry, registerKettuEvent, registerSessionContinuesAt,
   registerSessionSwarm, registerStepCheckData, registerSwarmReceiptEntry, registerUnknownEntryKind,
-  sessionSwarmOf, stepCheckKindOfTitle, unknownEntryMarker,
+  sessionSwarmOf, stepCheckKindOfTitle, unknownEntryMarker, untitledSessionName,
 } from '../../../../../kettu_kit/src/main/ets/index';
 import {
   MAX_DISCOVERY_DEVICE_NAME_LENGTH,
@@ -377,6 +378,8 @@ export interface SearchHit {
 export interface ConversationSearch {
   hits: SearchHit[];
   indexing: boolean;
+  /** The computer is too old to search what was said. */
+  unsupported?: boolean;
 }
 
 export interface SearchRoutine {
@@ -385,6 +388,7 @@ export interface SearchRoutine {
   name: string;
   prompt: string;
   enabled: boolean;
+  nextRunAt?: number;
 }
 
 export interface LiveSessionAck {
@@ -2977,6 +2981,11 @@ export class LiveSessions {
     return this.request('sessions.unarchive', { sessionId: identifier(sessionId) });
   }
 
+  setBotWorkVisibility(sessionId: string, visibility: BotWorkVisibility): LiveSessionRequest {
+    const params: WireObject = { sessionId: identifier(sessionId), visibility };
+    return this.request('sessions.setBotWorkVisibility', params);
+  }
+
   deleteSession(sessionId: string): LiveSessionRequest {
     return this.request('sessions.delete', { sessionId: identifier(sessionId) });
   }
@@ -4462,7 +4471,8 @@ export class LiveSessions {
           throw new Error('Invalid search routine');
         }
         return { id: identifier(routine.id), hostId: this.hostId, name: routine.name,
-          prompt: routine.prompt, enabled: routine.enabled };
+          prompt: routine.prompt, enabled: routine.enabled,
+          nextRunAt: typeof routine.nextRunAt === 'number' ? routine.nextRunAt : undefined };
       });
       return {
         routines,
@@ -5727,7 +5737,7 @@ export class LiveSessions {
     const rawTitle = typeof raw.title === 'string' && trimmedTitle.length > 0 ? raw.title : undefined;
     const title = origin === 'subagent'
       ? (trimmedTitle || description || '')
-      : (trimmedTitle || projectName || agentId);
+      : (trimmedTitle || untitledSessionName());
     const bot = parseBotSessionRef(raw.bot);
     const createdAt = optionalNumber(raw.createdAt);
     const archivedAt = optionalNumber(raw.archivedAt);
@@ -5800,7 +5810,8 @@ export class LiveSessions {
     const pendingProvider = raw.pendingProvider === null ? null : parsePendingSessionProvider(raw.pendingProvider);
     return {
       id, hostId: this.hostId, hostName: this.hostName,
-      title, rawTitle, projectName, projectPath, scratch,
+      title, rawTitle, untitled: origin !== 'subagent' && trimmedTitle.length === 0 ? true : undefined,
+      projectName, projectPath, scratch,
       branch: text(raw.branch) || undefined, agentId, agentName: this.agentNames.get(agentId) ?? agentId,
       model: text(raw.model), effort: 'medium', permissionMode: 'default',
       status: validStatus, attention,

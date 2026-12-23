@@ -34,6 +34,10 @@ import { KettuIcon } from '../components/KettuIcon';
 import { ProjectIconMark } from '../components/ProjectIconMark';
 import { TurnDots } from '../components/TurnDots';
 import { agentMarkMedia } from '../components/AgentMark';
+import { DrawerSize } from '../theme/Metrics';
+import { dialogCover, Scrim } from '../components/Scrim';
+import { BackStep } from '../components/BackStep';
+import { MenuInk, PlainMenu, popContextOptions, popMenuOptions } from '../components/PopMenu';
 
 const KINDS: string[] = ['all', 'document', 'slides', 'sheet', 'page', 'canvas'];
 const ZH_KINDS: string[] = ['全部', '文档', '幻灯片', '表格', '页面', '画布'];
@@ -54,10 +58,15 @@ export struct ArtifactsTabView {
   @Prop strings: KettuStrings;
   @Prop dark: boolean = false;
   @Prop bottomSpace: number = 96;
+  @Prop @Watch('toTop') topTick: number = 0;
   onDockScroll: (delta: number, atTop: boolean) => void = () => {};
   onOpenArtifact?: (art: ArtifactSummary, initialSheet?: string) => void;
   onOpenSession: (sessionId: string) => void = () => {};
   private scroller: Scroller = new Scroller();
+
+  toTop(): void {
+    this.scroller.scrollTo({ xOffset: 0, yOffset: 0, animation: !this.store.reduceMotion });
+  }
   @State private kind: string = 'all';
   @State private agents: string[] = [];
   @State private projects: string[] = [];
@@ -460,10 +469,24 @@ export struct ArtifactsTabView {
         .contentFontColor(this.palette.danger)
         .onClick((): void => { void this.change(a, 'delete'); });
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
   private Card(a: ArtifactSummary) {
+    if (this.selecting) {
+      this.CardFace(a);
+    } else {
+      Column() {
+        this.CardFace(a);
+      }
+      .enabled(this.online(a))
+      .bindContextMenu(this.Actions(a), ResponseType.LongPress, popContextOptions(this.palette));
+    }
+  }
+
+  @Builder
+  private CardFace(a: ArtifactSummary) {
     Stack({ alignContent: Alignment.TopEnd }) {
       Column() {
         Text(a.title).fontSize(scaledFont(14.5, this.store.textSizeIndex)).fontWeight(FontWeight.Medium)
@@ -489,7 +512,7 @@ export struct ArtifactsTabView {
             dark: this.dark,
             offline: !this.online(a),
             zh: this.strings.language === 'zh-CN',
-          }).hitTestBehavior(HitTestMode.None);
+          }).hitTestBehavior(HitTestMode.BLOCK_DESCENDANTS);
           if (a.writing) {
             Row({ space: 5 }) {
               TurnDots({ phase: 'write', color: this.palette.fox, dotGridSize: 9, reduceMotion: this.store.reduceMotion });
@@ -532,12 +555,7 @@ export struct ArtifactsTabView {
       } else {
         this.open(a);
       }
-    })
-    .bindContextMenu((): void => {
-      if (!this.selecting && this.online(a)) {
-        this.Actions(a);
-      }
-    }, ResponseType.LongPress);
+    });
   }
 
   @Builder
@@ -565,7 +583,7 @@ export struct ArtifactsTabView {
       .width(32).height(32).borderRadius(16)
       .backgroundColor((this.agents.length > 0 || this.projects.length > 0) ? this.palette.inkFill : this.palette.subtle)
       .accessibilityText(this.word('筛选', 'Filter'))
-      .bindMenu(this.filterMenu());
+      .bindMenu(PlainMenu({ items: this.filterMenu(), palette: this.palette, textSizeIndex: this.store.textSizeIndex }), popMenuOptions(this.palette));
 
       Stack({ alignContent: Alignment.Center }) {
         KettuIcon({
@@ -577,7 +595,7 @@ export struct ArtifactsTabView {
       .width(32).height(32).borderRadius(16)
       .backgroundColor((this.grouped || this.sortOrder !== 'recent') ? this.palette.inkFill : this.palette.subtle)
       .accessibilityText(this.word('排序和布局', 'Sort and layout'))
-      .bindMenu(this.sortMenu());
+      .bindMenu(PlainMenu({ items: this.sortMenu(), palette: this.palette, textSizeIndex: this.store.textSizeIndex }), popMenuOptions(this.palette));
     }.width('100%').padding({ left: 4 }).margin({ bottom: 14 });
   }
 
@@ -619,10 +637,7 @@ export struct ArtifactsTabView {
   @Builder
   private RenameModal() {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%').height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => { this.renaming = false; });
+      Scrim({ shade: this.palette.scrim, onTap: (): void => { this.renaming = false; } });
 
       Column({ space: 14 }) {
         Text(this.copy().renameArtifact)
@@ -648,7 +663,7 @@ export struct ArtifactsTabView {
           .onClick((): void => { void this.submitRename(); });
         }.width('100%');
       }
-      .width('86%').padding(18).borderRadius(16)
+      .width('86%').constraintSize({ maxWidth: 340 }).padding(18).borderRadius(16)
       .backgroundColor(this.palette.card)
       .border({ width: 0.5, color: this.palette.line })
       .alignItems(HorizontalAlign.Start);
@@ -659,10 +674,7 @@ export struct ArtifactsTabView {
   @Builder
   private BatchDeleteConfirmModal() {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%').height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => { this.confirmingBatchDelete = false; });
+      Scrim({ shade: this.palette.scrim, onTap: (): void => { this.confirmingBatchDelete = false; } });
 
       Column({ space: 12 }) {
         Text(artifactDeleteSelectedTitle(this.activeSelectedItems().length, this.strings.language))
@@ -686,7 +698,7 @@ export struct ArtifactsTabView {
           .onClick((): void => { void this.deleteSelectedBatch(); });
         }.width('100%').margin({ top: 4 });
       }
-      .width('86%').padding(18).borderRadius(16)
+      .width('86%').constraintSize({ maxWidth: 340 }).padding(18).borderRadius(16)
       .backgroundColor(this.palette.card)
       .border({ width: 0.5, color: this.palette.line })
       .alignItems(HorizontalAlign.Start);
@@ -855,18 +867,17 @@ export struct ArtifactsTabView {
       .onDidScroll((_x: number, y: number): void => this.onDockScroll(y, this.scroller.currentOffset().yOffset <= 1));
 
       if (this.selecting) {
+        BackStep({ over: false, onBack: (): void => this.exitSelection() });
         this.SelectionBottomBar();
       }
 
-      if (this.renaming) {
-        this.RenameModal();
-      }
-
-      if (this.confirmingBatchDelete) {
-        this.BatchDeleteConfirmModal();
-      }
-      Column().width(0).height(0).bindSheet($$this.viewing, this.Detail, { height: SheetSize.LARGE, showClose: false });
-      Column().width(0).height(0).bindSheet($$this.recentlyDeletedOpen, this.RecentlyDeletedSheet, { height: SheetSize.LARGE, showClose: false });
+      Column().width(0).height(0)
+        .bindContentCover(this.renaming, this.RenameModal, dialogCover((): void => { this.renaming = false; }));
+      Column().width(0).height(0)
+        .bindContentCover(this.confirmingBatchDelete, this.BatchDeleteConfirmModal,
+          dialogCover((): void => { this.confirmingBatchDelete = false; }));
+      Column().width(0).height(0).bindSheet($$this.viewing, this.Detail, { radius: DrawerSize.corners, height: SheetSize.LARGE, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.recentlyDeletedOpen, this.RecentlyDeletedSheet, { radius: DrawerSize.corners, height: SheetSize.LARGE, showClose: false });
     }
     .width('100%').height('100%');
   }

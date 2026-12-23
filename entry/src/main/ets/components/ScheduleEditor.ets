@@ -23,6 +23,7 @@ import {
   weekdaySingleLabel,
 } from '../theme/RoutineStrings';
 import { KettuIcon } from './KettuIcon';
+import { PlainMenu, popMenuOptions } from './PopMenu';
 
 type EditorMode = 'once' | 'daily' | 'weekly' | 'every' | 'cron';
 
@@ -388,7 +389,7 @@ export struct ScheduleEditor {
             .padding({ left: 8, right: 6, top: 4, bottom: 4 })
             .borderRadius(8)
             .backgroundColor(this.palette.controlTint)
-            .bindMenu(this.everyMenu());
+            .bindMenu(PlainMenu({ items: this.everyMenu(), palette: this.palette, textSizeIndex: 2 }), popMenuOptions(this.palette));
           }
           .width('100%')
           .padding({ left: 14, right: 14, top: 11, bottom: 11 })

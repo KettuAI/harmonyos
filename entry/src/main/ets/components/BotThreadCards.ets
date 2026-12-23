@@ -31,6 +31,7 @@ import { BotGrantLevelPill, BotSshLevelPill } from './BotV2Parts';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 import { RequestWaitingFooter } from './RequestCardParts';
+import { MenuInk, popContextOptions } from './PopMenu';
 
 @Component
 export struct BotDispatchCard {
@@ -266,6 +267,7 @@ export struct BotDispatchCard {
           .onClick((): void => { void this.performCancel(); });
       }
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   build() {
@@ -450,7 +452,7 @@ export struct BotDispatchCard {
       width: (this.status() === 'waiting_user' || this.status() === 'waiting_host' || this.status() === 'failed') ? 1 : 0.5,
       color: this.cardBorderColor(),
     })
-    .bindContextMenu(this.ContextMenu, ResponseType.LongPress);
+    .bindContextMenu(this.ContextMenu, ResponseType.LongPress, popContextOptions(this.palette));
   }
 }
 

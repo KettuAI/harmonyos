@@ -122,6 +122,10 @@ import {
 } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
+import { SettingSwitch } from '../components/SettingSwitch';
+import { DrawerSize } from '../theme/Metrics';
+import { BackArrow } from '../components/BackStep';
+import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 interface MarketplaceRefreshParams {
   refresh?: boolean;
@@ -1285,13 +1289,14 @@ export struct SearchMarketplace {
           this.selectPrimarySpace('installed');
         });
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
   private TopBar() {
     Row({ space: 8 }) {
       Button({ type: ButtonType.Circle }) {
-        KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+        BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
       }
       .width(40)
       .height(40)
@@ -1338,7 +1343,7 @@ export struct SearchMarketplace {
               .combine(TransitionEffect.scale({ x: 0.9, y: 0.9 }))
               .animation({ duration: this.store.reduceMotion ? 0 : 180, curve: Curve.EaseOut }),
           )
-          .bindMenu(this.InstalledAddMenu);
+          .bindMenu(this.InstalledAddMenu, popMenuOptions(this.palette));
         }
 
         // 右上角账号头像入口（优先使用账号显示名称，有待办时带橙点）
@@ -2022,13 +2027,11 @@ export struct SearchMarketplace {
       .layoutWeight(1);
 
       if (this.canToggleRow(item)) {
-        Toggle({ type: ToggleType.Switch, isOn: item.enabled })
-          .selectedColor(this.palette.switchOn)
-          .onChange((isOn: boolean): void => {
-            if (isOn !== item.enabled) {
-              void this.toggleInstalledItem(item, isOn);
-            }
-          });
+        SettingSwitch({
+          on: item.enabled,
+          onColor: this.palette.switchOn, track: this.palette.track,
+          onSet: (isOn: boolean) => this.toggleInstalledItem(item, isOn),
+        });
       } else {
         KettuIcon({ icon: 'chevron-right', iconSize: 15, tint: this.palette.ink3 });
       }
@@ -2337,7 +2340,7 @@ export struct SearchMarketplace {
                           }
                           this.InstalledItemRow(item);
                         },
-                        (item: MarketplaceInstalledItem): string => `grp-${kind}-${item.id}`,
+                        (item: MarketplaceInstalledItem): string => `grp-${kind}-${item.id}-${item.enabled}`,
                       );
                     }
                     .width('100%')
@@ -2493,7 +2496,7 @@ export struct SearchMarketplace {
     Column({ space: 0 }) {
       Row({ space: 10 }) {
         Button({ type: ButtonType.Circle }) {
-          KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+          BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => { this.expandedSectionId = null; } });
         }
         .width(40)
         .height(40)
@@ -2979,51 +2982,61 @@ export struct SearchMarketplace {
 
       // Separate zero-size sheet anchors
       Column().width(0).height(0).bindSheet($$this.hostSheetOpen, this.HostSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.FIT_CONTENT,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.quickInstallOpen, this.QuickInstallSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.addMcpOpen, this.AddMcpSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.addGitHubOpen, this.AddGitHubSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.addFolderOpen, this.AddFolderSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.importAllOpen, this.ImportAllSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.builtInSheetOpen, this.BuiltInSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.reviewMcpOpen, this.ReviewMcpSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.connectMcpOpen, this.ConnectMcpSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.MEDIUM,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.themeConflictOpen, this.ThemeConflictSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.FIT_CONTENT,
         showClose: false,
         backgroundColor: resolveProtectedPalette(this.isDark()).card,

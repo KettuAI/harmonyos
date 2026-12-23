@@ -1,15 +1,24 @@
-// Full-screen Canvas overlay and coordinator for the Dust-Dissolve row deletion animation,
-// ported 1:1 from Kettu for iOS RowDust.swift and DustSimulation.swift.
-// Captures real row pixels via componentSnapshot, runs DustSimulation particle physics on Canvas,
-// triggers soft haptics, respects Reduce Motion, and coordinates optimistic hold / commit / rollback.
+// A deleted row turns to dust: its pixels drift off as a wave crosses it, then the list closes over
+// the place. The dust is drawn on a canvas only a little larger than the row, over every page.
 
 import { image } from '@kit.ImageKit';
+import { displaySync } from '@kit.ArkGraphics2D';
+import { curves } from '@kit.ArkUI';
 import { vibrator } from '@kit.SensorServiceKit';
-import { DustSimulation, parseHexColorToRGBA } from '@kettu/kit';
+import {
+  DUST_ROOM_ABOVE, DUST_ROOM_BELOW, DUST_ROOM_LEFT, DUST_ROOM_RIGHT, DustSimulation, parseHexColorToRGBA,
+} from '@kettu/kit';
 import type { DustPieceSource, DustPixelFormat } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 
+/** What the confirmation needs to leave the screen before the row goes. */
+const DIALOG_LEAVE_MS: number = 220;
+const COLLAPSE_MS: number = 220;
+/** More rows at once than this go without dust. */
+const MAX_PIECES: number = 6;
+
 export interface DustDissolvePiece {
+  /** The row's component id; the row goes blank while its dust shows, by `AppStore.dustVeil`. */
   componentId: string;
   onHold: () => void;
   onCommit: () => void;
@@ -17,16 +26,40 @@ export interface DustDissolvePiece {
   performDelete: () => Promise<boolean>;
 }
 
-interface ActiveDustRun {
+/** Where the canvas stands in the window, in vp, and how many pixels it has. */
+interface DustRegion {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  scale: number;
+}
+
+interface DustCapture {
+  piece: DustDissolvePiece;
+  source: DustPieceSource;
+}
+
+class DustRun {
+  id: number;
   sim: DustSimulation;
-  startMs: number;
-  pieces: DustDissolvePiece[];
-  held: boolean[];
+  region: DustRegion;
+
+  constructor(id: number, sim: DustSimulation, region: DustRegion) {
+    this.id = id;
+    this.sim = sim;
+    this.region = region;
+  }
+}
+
+function pause(ms: number): Promise<void> {
+  return new Promise<void>((done: () => void): void => { setTimeout((): void => done(), ms); });
 }
 
 class RowDustCoordinator {
   private listener: (() => void) | null = null;
-  private activeRuns: ActiveDustRun[] = [];
+  private runs: DustRun[] = [];
+  private lastId: number = 0;
 
   attach(listener: () => void): void {
     this.listener = listener;
@@ -34,20 +67,16 @@ class RowDustCoordinator {
 
   detach(): void {
     this.listener = null;
+    this.runs = [];
   }
 
-  runs(): ActiveDustRun[] {
-    return this.activeRuns;
+  active(): DustRun[] {
+    return this.runs;
   }
 
-  hasActive(): boolean {
-    return this.activeRuns.length > 0;
-  }
-
-  private notify(): void {
-    if (this.listener !== null) {
-      this.listener();
-    }
+  finish(id: number): void {
+    this.runs = this.runs.filter((run: DustRun): boolean => run.id !== id);
+    if (this.listener !== null) this.listener();
   }
 
   private triggerSoftHaptic(): void {
@@ -61,141 +90,128 @@ class RowDustCoordinator {
     }
   }
 
-  /**
-   * Dissolves one or more visible rows (up to 6 at once), holding them locally once the
-   * particle sweep passes, executing the delete RPC, and rolling back cleanly if it fails.
-   */
-  async dissolve(
-    uiContext: UIContext,
-    pieces: DustDissolvePiece[],
-    groundHex: string,
-    reduceMotion: boolean,
-  ): Promise<void> {
-    if (pieces.length === 0) return;
-
-    if (reduceMotion) {
-      for (let i = 0; i < pieces.length; i++) {
-        pieces[i].onHold();
-      }
-      await this.runCommits(pieces);
-      return;
-    }
-
-    const bgRgba = parseHexColorToRGBA(groundHex);
-    const sources: DustPieceSource[] = [];
-    const capturedPieces: DustDissolvePiece[] = [];
-    const fallbackPieces: DustDissolvePiece[] = [];
-    const maxAnimated = Math.min(pieces.length, 6);
-
-    for (let i = 0; i < pieces.length; i++) {
-      const piece = pieces[i];
-      if (i >= maxAnimated || piece.componentId.length === 0) {
-        fallbackPieces.push(piece);
-        continue;
-      }
+  private async capture(ui: UIContext, piece: DustDissolvePiece, scale: number,
+    background: string): Promise<DustCapture | null> {
+    if (piece.componentId.length === 0) return null;
+    try {
+      const rect = ui.getComponentUtils().getRectangleById(piece.componentId);
+      if (rect.size.width <= 0 || rect.size.height <= 0) return null;
+      const density = ui.vp2px(1);
+      const pixels: image.PixelMap =
+        await ui.getComponentSnapshot().get(piece.componentId, { scale: scale / density });
       try {
-        const rect = uiContext.getComponentUtils().getRectangleById(piece.componentId);
-        if (rect.size.width <= 0 || rect.size.height <= 0) {
-          fallbackPieces.push(piece);
-          continue;
-        }
-        const pm: image.PixelMap = await uiContext.getComponentSnapshot().get(piece.componentId);
-        try {
-          const info: image.ImageInfo = pm.getImageInfoSync();
-          const pxW = info.size.width;
-          const pxH = info.size.height;
-          const byteCount = pm.getPixelBytesNumber();
-          if (pxW <= 0 || pxH <= 0 || byteCount <= 0) {
-            fallbackPieces.push(piece);
-            continue;
-          }
-          const rawBuf = new ArrayBuffer(byteCount);
-          pm.readPixelsToBufferSync(rawBuf);
-          const bytes = new Uint8Array(rawBuf);
-          const format: DustPixelFormat = info.pixelFormat === image.PixelMapFormat.BGRA_8888 ? 'bgra' : 'rgba';
-          const originX = uiContext.px2vp(rect.windowOffset.x);
-          const originY = uiContext.px2vp(rect.windowOffset.y);
-          const widthPt = uiContext.px2vp(rect.size.width);
-          const heightPt = uiContext.px2vp(rect.size.height);
-          sources.push({
-            originX,
-            originY,
-            widthPt,
-            heightPt,
-            pixelWidth: pxW,
-            pixelHeight: pxH,
-            bytesPerRow: Math.floor(byteCount / pxH),
-            bytes,
-            format,
-            background: bgRgba,
-          });
-          capturedPieces.push(piece);
-        } finally {
-          pm.release();
-        }
-      } catch {
-        fallbackPieces.push(piece);
+        const info: image.ImageInfo = pixels.getImageInfoSync();
+        const byteCount = pixels.getPixelBytesNumber();
+        if (info.size.width <= 0 || info.size.height <= 0 || byteCount <= 0) return null;
+        const buffer = new ArrayBuffer(byteCount);
+        pixels.readPixelsToBufferSync(buffer);
+        const format: DustPixelFormat = info.pixelFormat === image.PixelMapFormat.BGRA_8888 ? 'bgra' : 'rgba';
+        const source: DustPieceSource = {
+          originX: ui.px2vp(rect.windowOffset.x),
+          originY: ui.px2vp(rect.windowOffset.y),
+          widthPt: ui.px2vp(rect.size.width),
+          heightPt: ui.px2vp(rect.size.height),
+          pixelWidth: info.size.width,
+          pixelHeight: info.size.height,
+          bytesPerRow: Math.floor(byteCount / info.size.height),
+          bytes: new Uint8Array(buffer),
+          format,
+          background: parseHexColorToRGBA(background),
+        };
+        return { piece, source };
+      } finally {
+        pixels.release();
       }
-    }
-
-    // Immediate collapse for any pieces beyond animation cap or offscreen.
-    if (fallbackPieces.length > 0) {
-      for (let i = 0; i < fallbackPieces.length; i++) {
-        fallbackPieces[i].onHold();
-      }
-      void this.runCommits(fallbackPieces);
-    }
-
-    if (sources.length === 0) return;
-
-    const sim = DustSimulation.create(sources, 1, 1);
-    if (sim === null) {
-      for (let i = 0; i < capturedPieces.length; i++) {
-        capturedPieces[i].onHold();
-      }
-      await this.runCommits(capturedPieces);
-      return;
-    }
-
-    this.triggerSoftHaptic();
-    const heldFlags: boolean[] = [];
-    for (let i = 0; i < capturedPieces.length; i++) heldFlags.push(false);
-    const run: ActiveDustRun = {
-      sim,
-      startMs: Date.now(),
-      pieces: capturedPieces,
-      held: heldFlags,
-    };
-    this.activeRuns = this.activeRuns.concat([run]);
-    this.notify();
-
-    // Execute remote deletes immediately in parallel with particle sweep; stop piece on failure.
-    for (let i = 0; i < capturedPieces.length; i++) {
-      const idx = i;
-      const p = capturedPieces[idx];
-      void p.performDelete().then((ok: boolean): void => {
-        if (ok) {
-          p.onCommit();
-        } else {
-          run.sim.stopPiece(idx);
-          p.onRollback();
-        }
-      }).catch((): void => {
-        run.sim.stopPiece(idx);
-        p.onRollback();
-      });
+    } catch {
+      return null;
     }
   }
 
-  private async runCommits(pieces: DustDissolvePiece[]): Promise<void> {
-    await Promise.all(pieces.map(async (p: DustDissolvePiece): Promise<void> => {
-      try {
-        const ok = await p.performDelete();
-        if (ok) p.onCommit();
-        else p.onRollback();
-      } catch {
-        p.onRollback();
+  /** Room for the dust to drift in around the rows, and the rows' own places inside it. */
+  private place(sources: DustPieceSource[], scale: number): DustRegion {
+    let left = Number.MAX_VALUE;
+    let top = Number.MAX_VALUE;
+    let right = 0;
+    let bottom = 0;
+    for (let i = 0; i < sources.length; i++) {
+      left = Math.min(left, sources[i].originX);
+      top = Math.min(top, sources[i].originY);
+      right = Math.max(right, sources[i].originX + sources[i].widthPt);
+      bottom = Math.max(bottom, sources[i].originY + sources[i].heightPt);
+    }
+    const x = Math.max(0, Math.floor(left - DUST_ROOM_LEFT));
+    const y = Math.max(0, Math.floor(top - DUST_ROOM_ABOVE));
+    for (let i = 0; i < sources.length; i++) {
+      sources[i].originX -= x;
+      sources[i].originY -= y;
+    }
+    return {
+      x, y, scale,
+      width: Math.ceil(right + DUST_ROOM_RIGHT) - x,
+      height: Math.ceil(bottom + DUST_ROOM_BELOW) - y,
+    };
+  }
+
+  /**
+   * Turns the rows to dust and deletes them. The delete goes out once the wave has passed: its
+   * answer takes the row off the list, which would close over dust still in its place.
+   */
+  async dissolve(
+    ui: UIContext,
+    store: AppStore,
+    pieces: DustDissolvePiece[],
+    groundHex: string,
+  ): Promise<void> {
+    if (pieces.length === 0) return;
+    if (store.reduceMotion) {
+      ui.animateTo({ duration: 180, curve: Curve.EaseOut }, (): void => {
+        for (let i = 0; i < pieces.length; i++) pieces[i].onHold();
+      });
+      await this.runDeletes(pieces);
+      return;
+    }
+    await pause(DIALOG_LEAVE_MS);
+
+    const scale = Math.min(2, Math.max(1, ui.vp2px(1)));
+    const captured: DustCapture[] = [];
+    for (let i = 0; i < Math.min(pieces.length, MAX_PIECES); i++) {
+      const one = await this.capture(ui, pieces[i], scale, groundHex);
+      if (one !== null) captured.push(one);
+    }
+    const sources = captured.map((one: DustCapture): DustPieceSource => one.source);
+    let wait = 0;
+    if (sources.length > 0) {
+      const region = this.place(sources, scale);
+      const sim = DustSimulation.create(sources, scale);
+      if (sim !== null) {
+        this.triggerSoftHaptic();
+        this.runs = this.runs.concat([new DustRun(++this.lastId, sim, region)]);
+        if (this.listener !== null) this.listener();
+        store.veilRows(captured.map((one: DustCapture): string => one.piece.componentId), true);
+        wait = sim.sweepPassedMs(sources.length - 1);
       }
+    }
+    if (wait > 0) await pause(wait);
+    ui.animateTo({ duration: COLLAPSE_MS, curve: curves.cubicBezierCurve(0.2, 0.8, 0.2, 1) }, (): void => {
+      for (let i = 0; i < pieces.length; i++) pieces[i].onHold();
+    });
+    // The row stays blank until it has left the list.
+    setTimeout((): void => {
+      store.veilRows(captured.map((one: DustCapture): string => one.piece.componentId), false);
+    }, COLLAPSE_MS + 60);
+    await this.runDeletes(pieces);
+  }
+
+  private async runDeletes(pieces: DustDissolvePiece[]): Promise<void> {
+    await Promise.all(pieces.map(async (p: DustDissolvePiece): Promise<void> => {
+      let gone = false;
+      try {
+        gone = await p.performDelete();
+      } catch {
+        gone = false;
+      }
+      if (gone) p.onCommit();
+      else p.onRollback();
     }));
   }
 
@@ -218,7 +234,7 @@ class RowDustCoordinator {
       },
       performDelete: (): Promise<boolean> => store.deleteSession(fullSessionId),
     };
-    void this.dissolve(uiContext, [piece], groundHex, store.reduceMotion);
+    void this.dissolve(uiContext, store, [piece], groundHex);
   }
 
   /** Helper for dissolving a single workflow task row cleanly via AppStore hold/commit/rollback. */
@@ -241,129 +257,120 @@ class RowDustCoordinator {
       },
       performDelete: (): Promise<boolean> => store.deleteTask(hostId, taskId),
     };
-    void this.dissolve(uiContext, [piece], groundHex, store.reduceMotion);
-  }
-
-  /** Advances all active runs, fires hold callbacks once sweep passes, and removes finished runs. */
-  step(nowMs: number): ActiveDustRun[] {
-    const remaining: ActiveDustRun[] = [];
-    for (let i = 0; i < this.activeRuns.length; i++) {
-      const run = this.activeRuns[i];
-      const elapsed = nowMs - run.startMs;
-      for (let p = 0; p < run.pieces.length; p++) {
-        if (!run.held[p] && elapsed >= run.sim.sweepPassedMs(p)) {
-          run.held[p] = true;
-          run.pieces[p].onHold();
-        }
-      }
-      if (!run.sim.isEmpty && elapsed <= run.sim.totalDurationMs + 120) {
-        remaining.push(run);
-      }
-    }
-    this.activeRuns = remaining;
-    return remaining;
+    void this.dissolve(uiContext, store, [piece], groundHex);
   }
 }
 
 export const rowDustCoordinator: RowDustCoordinator = new RowDustCoordinator();
 
+/** One run's canvas. Two pictures take turns, so none changes while it is on its way to the screen. */
 @Component
-export struct RowDustOverlay {
-  @State active: boolean = false;
+struct DustCanvas {
+  run: DustRun | undefined = undefined;
   private settings: RenderingContextSettings = new RenderingContextSettings(true);
   private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
-  private canvasReady: boolean = false;
-  private widthVp: number = 0;
-  private heightVp: number = 0;
-  private frameTimer: number = -1;
-  private cachedImg: ImageData | null = null;
-  private cachedW: number = 0;
-  private cachedH: number = 0;
+  private clock: displaySync.DisplaySync | null = null;
+  private startMs: number = 0;
+  private pictures: image.PixelMap[] = [];
+  private turn: number = 0;
+  private cells: Uint32Array = new Uint32Array(0);
+  private pixelWidth: number = 0;
+  private pixelHeight: number = 0;
+  private done: boolean = false;
+
+  aboutToDisappear(): void {
+    this.stop();
+  }
+
+  private begin(): void {
+    const run = this.run;
+    if (run === undefined || this.clock !== null) return;
+    this.pixelWidth = Math.max(1, Math.round(run.region.width * run.region.scale));
+    this.pixelHeight = Math.max(1, Math.round(run.region.height * run.region.scale));
+    this.cells = new Uint32Array(this.pixelWidth * this.pixelHeight);
+    for (let i = 0; i < 2; i++) {
+      this.pictures.push(image.createPixelMapSync({
+        size: { width: this.pixelWidth, height: this.pixelHeight },
+        pixelFormat: image.PixelMapFormat.RGBA_8888,
+        srcPixelFormat: image.PixelMapFormat.RGBA_8888,
+        alphaType: image.AlphaType.PREMUL,
+        editable: true,
+      }));
+    }
+    this.startMs = Date.now();
+    this.draw();
+    const clock = displaySync.create();
+    clock.setExpectedFrameRateRange({ expected: 120, min: 60, max: 120 });
+    clock.on('frame', (): void => this.draw());
+    clock.start();
+    this.clock = clock;
+  }
+
+  private stop(): void {
+    this.done = true;
+    if (this.clock !== null) {
+      this.clock.stop();
+      this.clock = null;
+    }
+    for (let i = 0; i < this.pictures.length; i++) void this.pictures[i].release();
+    this.pictures = [];
+  }
+
+  private draw(): void {
+    const run = this.run;
+    if (this.done || run === undefined) return;
+    const elapsed = Date.now() - this.startMs;
+    const lives = run.sim.renderPremultiplied(elapsed, this.cells, this.pixelWidth, this.pixelHeight);
+    if (!lives || elapsed >= run.sim.totalDurationMs) {
+      this.done = true;
+      this.ctx.clearRect(0, 0, run.region.width, run.region.height);
+      // Taking the canvas down while its own clock calls would free what the clock still uses.
+      setTimeout((): void => rowDustCoordinator.finish(run.id), 0);
+      return;
+    }
+    this.turn = 1 - this.turn;
+    const picture = this.pictures[this.turn];
+    picture.writeBufferToPixelsSync(this.cells.buffer as ArrayBuffer);
+    this.ctx.clearRect(0, 0, run.region.width, run.region.height);
+    this.ctx.drawImage(picture, 0, 0, run.region.width, run.region.height);
+  }
+
+  build() {
+    Canvas(this.ctx)
+      .width(this.run?.region.width ?? 0)
+      .height(this.run?.region.height ?? 0)
+      .onReady((): void => this.begin())
+  }
+}
+
+@Component
+export struct RowDustOverlay {
+  @State private runs: DustRun[] = [];
 
   aboutToAppear(): void {
-    rowDustCoordinator.attach((): void => this.syncRunning());
-    this.syncRunning();
+    rowDustCoordinator.attach((): void => { this.runs = rowDustCoordinator.active(); });
   }
 
   aboutToDisappear(): void {
     rowDustCoordinator.detach();
-    this.stopLoop();
-  }
-
-  private syncRunning(): void {
-    const has = rowDustCoordinator.hasActive();
-    this.active = has;
-    if (has && this.frameTimer < 0) {
-      this.frameTimer = setInterval((): void => this.drawFrame(), 16);
-    } else if (!has && this.frameTimer >= 0) {
-      this.stopLoop();
-    }
-  }
-
-  private stopLoop(): void {
-    if (this.frameTimer >= 0) {
-      clearInterval(this.frameTimer);
-      this.frameTimer = -1;
-    }
-    if (this.canvasReady && this.widthVp > 0 && this.heightVp > 0) {
-      this.ctx.clearRect(0, 0, this.widthVp, this.heightVp);
-    }
-  }
-
-  private drawFrame(): void {
-    const now = Date.now();
-    const runs = rowDustCoordinator.step(now);
-    if (runs.length === 0) {
-      this.active = false;
-      this.stopLoop();
-      return;
-    }
-    if (!this.canvasReady || this.widthVp <= 0 || this.heightVp <= 0) return;
-
-    const w = Math.max(1, Math.floor(this.widthVp));
-    const h = Math.max(1, Math.floor(this.heightVp));
-    this.ctx.clearRect(0, 0, w, h);
-
-    if (this.cachedImg === null || this.cachedW !== w || this.cachedH !== h) {
-      this.cachedImg = this.ctx.createImageData(w, h);
-      this.cachedW = w;
-      this.cachedH = h;
-    }
-    const img = this.cachedImg;
-    if (img === null) return;
-
-    let anyAlive = false;
-    for (let i = 0; i < runs.length; i++) {
-      const run = runs[i];
-      const elapsed = now - run.startMs;
-      const alive = run.sim.renderRGBA(elapsed, img.data, w, h);
-      if (alive) {
-        anyAlive = true;
-        this.ctx.putImageData(img, 0, 0);
-      }
-    }
-    if (!anyAlive) {
-      this.active = false;
-      this.stopLoop();
-    }
   }
 
   build() {
-    if (this.active) {
-      Canvas(this.ctx)
-        .width('100%')
-        .height('100%')
-        .hitTestBehavior(HitTestMode.None)
-        .onReady((): void => {
-          this.canvasReady = true;
-          this.widthVp = this.ctx.width;
-          this.heightVp = this.ctx.height;
-          this.drawFrame();
-        })
-        .onAreaChange((_old: Area, next: Area): void => {
-          if (typeof next.width === 'number') this.widthVp = next.width;
-          if (typeof next.height === 'number') this.heightVp = next.height;
-        });
+    if (this.runs.length > 0) {
+      Stack({ alignContent: Alignment.TopStart }) {
+        ForEach(this.runs, (run: DustRun) => {
+          // The canvas may reach past the screen's end; it must not be centred for that.
+          Stack({ alignContent: Alignment.TopStart }) {
+            DustCanvas({ run });
+          }
+          .width(run.region.width)
+          .height(run.region.height)
+          .position({ x: run.region.x, y: run.region.y });
+        }, (run: DustRun): string => String(run.id));
+      }
+      .width('100%')
+      .height('100%')
+      .hitTestBehavior(HitTestMode.None);
     }
   }
 }

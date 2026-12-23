@@ -31,6 +31,10 @@ import { DARK_PALETTE, ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SettingSwitch } from '../components/SettingSwitch';
+import { DrawerSize } from '../theme/Metrics';
+import { BackArrow } from '../components/BackStep';
+import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 function setDraftMap(src: Record<string, string>, key: string, val: string): Record<string, string> {
   const next: Record<string, string> = {};
@@ -294,6 +298,7 @@ export struct MarketplacePluginPage {
           });
       }
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -315,14 +320,11 @@ export struct MarketplacePluginPage {
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1);
 
-          Toggle({
-            type: ToggleType.Switch,
-            isOn: p.values[setting.key]?.boolValue ?? setting.defaultBool ?? false,
-          })
-            .selectedColor(this.palette.switchOn)
-            .onChange((isOn: boolean): void => {
-              void this.store.setHostPluginSetting(this.hostId, p.id, setting.key, isOn);
-            });
+          SettingSwitch({
+            on: (this.currentPlugin() ?? p).values[setting.key]?.boolValue ?? setting.defaultBool ?? false,
+            onColor: this.palette.switchOn, track: this.palette.track,
+            onSet: (isOn: boolean) => this.store.setHostPluginSetting(this.hostId, p.id, setting.key, isOn),
+          });
         }
         .width('100%');
       } else if (setting.type === 'select' && setting.options !== undefined) {
@@ -523,7 +525,7 @@ export struct MarketplacePluginPage {
     Column({ space: 0 }) {
       Row({ space: 10 }) {
         Button({ type: ButtonType.Circle }) {
-          KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+          BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
         }
         .width(40)
         .height(40)
@@ -538,7 +540,7 @@ export struct MarketplacePluginPage {
         .width(40)
         .height(40)
         .backgroundColor(this.palette.card)
-        .bindMenu(this.OverflowMenu);
+        .bindMenu(this.OverflowMenu, popMenuOptions(this.palette));
       }
       .width('100%')
       .height(56)
@@ -566,6 +568,7 @@ export struct MarketplacePluginPage {
       }
 
       Column().width(0).height(0).bindSheet($$this.confirmUninstall, this.UninstallConfirmSheet, {
+        radius: DrawerSize.corners,
         height: SheetSize.FIT_CONTENT,
         showClose: false,
         backgroundColor: this.palette.desk,
@@ -899,12 +902,12 @@ export struct MarketplacePluginPage {
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.ink)
             .layoutWeight(1);
-          Toggle({ type: ToggleType.Switch, isOn: p.enabled })
-            .selectedColor(this.palette.switchOn)
-            .enabled(!this.busyAction)
-            .onChange((isOn: boolean): void => {
-              if (isOn !== p.enabled) void this.runToggle(p, isOn);
-            });
+          SettingSwitch({
+            on: (this.currentPlugin() ?? p).enabled,
+            usable: !this.busyAction,
+            onColor: this.palette.switchOn, track: this.palette.track,
+            onSet: (isOn: boolean) => this.runToggle(p, isOn),
+          });
         }
         .width('100%')
         .padding({ left: 16, right: 16, top: 12, bottom: 12 });

@@ -38,6 +38,9 @@ import { BotEditorSheet } from './BotEditorSheet';
 import { BotProjectsSheet } from './BotProjectsSheet';
 import { KettuButton } from './KettuControls';
 import { KettuIcon } from './KettuIcon';
+import { SettingSwitch } from './SettingSwitch';
+import { DrawerSize } from '../theme/Metrics';
+import { MenuInk, popMenuOptions } from './PopMenu';
 
 @Component
 export struct BotQuickDispatchSheet {
@@ -336,6 +339,7 @@ export struct BotQuickDispatchSheet {
           .onClick((): void => { this.selectedProjectPath = p.path; });
       }, (p: BotHostProject): string => p.path);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -361,6 +365,7 @@ export struct BotQuickDispatchSheet {
         }, (c: ConfigChoice): string => `${agent.id}::${c.value}`);
       }, (a: BotHostAgent): string => a.id);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -698,7 +703,7 @@ export struct BotQuickDispatchSheet {
                   .padding({ left: 10, right: 10, top: 6, bottom: 6 })
                   .backgroundColor(this.palette.primaryBg)
                   .borderRadius(9)
-                  .bindMenu(this.ProjectPickerMenu);
+                  .bindMenu(this.ProjectPickerMenu, popMenuOptions(this.palette));
                 }
               }
               .width('100%')
@@ -920,7 +925,7 @@ export struct BotQuickDispatchSheet {
                 KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint });
               }
               .constraintSize({ maxWidth: '58%' })
-              .bindMenu(this.AgentPickerMenu);
+              .bindMenu(this.AgentPickerMenu, popMenuOptions(this.palette));
             }
             .width('100%')
             .constraintSize({ minHeight: 48 })
@@ -940,9 +945,11 @@ export struct BotQuickDispatchSheet {
               .layoutWeight(1)
               .alignItems(HorizontalAlign.Start);
 
-              Toggle({ type: ToggleType.Switch, isOn: this.useWorktree })
-                .selectedColor(this.palette.switchOn)
-                .onChange((isOn: boolean): void => { this.useWorktree = isOn; });
+              SettingSwitch({
+                on: this.useWorktree,
+                onColor: this.palette.switchOn, track: this.palette.track,
+                onSet: (isOn: boolean): void => { this.useWorktree = isOn; },
+              });
             }
             .width('100%')
             .padding({ left: 14, right: 14, top: 11, bottom: 11 });
@@ -1016,10 +1023,12 @@ export struct BotQuickDispatchSheet {
       // Separate zero-size sheet anchors: ArkUI overwrites earlier .bindSheet() calls on the same node.
       Column().width(0).height(0).hitTestBehavior(HitTestMode.None)
         .bindSheet($$this.projectsSheetOpen, this.ProjectsSheetBuilder, {
+          radius: DrawerSize.corners,
           height: SheetSize.LARGE, dragBar: true, showClose: false, backgroundColor: this.palette.desk,
         });
       Column().width(0).height(0).hitTestBehavior(HitTestMode.None)
         .bindSheet($$this.editorSheetOpen, this.EditorSheetBuilder, {
+          radius: DrawerSize.corners,
           height: SheetSize.LARGE, dragBar: true, showClose: false, backgroundColor: this.palette.desk,
         });
     }

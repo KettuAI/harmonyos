@@ -25,6 +25,7 @@ import {
   memoryBackendDisplayName,
   memoryBackendPluginId,
   resolveMemoryLayerStatus,
+  ownSessionTitle,
 } from '@kettu/kit';
 import type {
   BotChannelReplyWait,
@@ -68,6 +69,7 @@ import { MemorySourcePill, memoryStateSuffix } from './MemoryProviderParts';
 import { TurnDots } from './TurnDots';
 import { hostAdminStrings } from '../theme/HostAdminStrings';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { Scrim } from './Scrim';
 
 const BOT_COLUMN_LAST_SEGMENT_KEY: string = 'botColumnLastSegment';
 
@@ -892,16 +894,6 @@ export struct BotStatusCapsuleButton {
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      Row()
-        .width('100%')
-        .height(36)
-        .borderRadius(18)
-        .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
-          policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-          colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-          inactiveColor: this.palette.card,
-        });
-
       Row({ space: 5 }) {
         if (!this.online) {
           KettuIcon({ icon: 'wifi-off', iconSize: 13, tint: this.palette.warning });
@@ -947,6 +939,11 @@ export struct BotStatusCapsuleButton {
     .constraintSize({ minWidth: 36 })
     .height(36)
     .borderRadius(18)
+    .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
+      policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+      colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+      inactiveColor: this.palette.card,
+    })
     .border({ width: 0.5, color: this.waitingCount > 0 ? this.palette.attRing : this.glassBorder() })
     .shadow(this.glassShadow())
     .onClick((): void => this.onTap());
@@ -989,7 +986,7 @@ export struct BotArchivedChatsView {
         if (!c.archived) return false;
         if (q.length === 0) return true;
         const sess = this.sessionForChat(c);
-        const title = botChatDisplayTitle(c, sess?.title, this.lang).toLowerCase();
+        const title = botChatDisplayTitle(c, ownSessionTitle(sess), this.lang).toLowerCase();
         return title.includes(q) || (sess?.description ?? '').toLowerCase().includes(q);
       })
       .sort((a: BotChat, b: BotChat): number => (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt));
@@ -1014,11 +1011,7 @@ export struct BotArchivedChatsView {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ onTap: (): void => this.onDismiss() });
 
       Column({ space: 10 }) {
         Column()
@@ -1091,7 +1084,7 @@ export struct BotArchivedChatsView {
               ListItem() {
                 Row({ space: 10 }) {
                   Column({ space: 2 }) {
-                    Text(botChatDisplayTitle(chat, this.sessionForChat(chat)?.title, this.lang))
+                    Text(botChatDisplayTitle(chat, ownSessionTitle(this.sessionForChat(chat)), this.lang))
                       .fontSize(scaledFont(14.5, this.store.textSizeIndex))
                       .fontWeight(FontWeight.Medium)
                       .fontColor(this.palette.ink)
@@ -1259,7 +1252,7 @@ export struct BotChatSwitcherSheet {
               textSizeIndex: this.store.textSizeIndex,
             });
           }
-          Text(botChatDisplayTitle(chat, this.sessionFor(chat)?.title, this.lang))
+          Text(botChatDisplayTitle(chat, ownSessionTitle(this.sessionFor(chat)), this.lang))
             .fontSize(scaledFont(14.5, this.store.textSizeIndex))
             .fontWeight(chat.id === this.currentChatId ? FontWeight.Bold : FontWeight.Medium)
             .fontColor(this.palette.ink)
@@ -1301,11 +1294,7 @@ export struct BotChatSwitcherSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ onTap: (): void => this.onDismiss() });
 
       Column({ space: 10 }) {
         Column()
@@ -1382,7 +1371,7 @@ export struct BotChatSwitcherSheet {
               if (this.archivedCount() > 0) {
                 Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 37 });
                 Row({ space: 10 }) {
-                  KettuIcon({ icon: 'archive', iconSize: 15, tint: this.palette.ink2 });
+                  KettuIcon({ icon: 'archive-box', iconSize: 15, tint: this.palette.ink2 });
                   Text(botV2Strings(this.lang).archivedChats)
                     .fontSize(scaledFont(14, this.store.textSizeIndex))
                     .fontColor(this.palette.ink)
@@ -1456,7 +1445,7 @@ export struct BotChatSwitcherSheet {
                 if (!this.currentChat()!.archived) {
                   Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 37 });
                   Row({ space: 10 }) {
-                    KettuIcon({ icon: 'archive', iconSize: 15, tint: this.palette.ink2 });
+                    KettuIcon({ icon: 'archive-box', iconSize: 15, tint: this.palette.ink2 });
                     Text((this.currentChat()!.sessionId === undefined || this.currentChat()!.sessionId!.length === 0)
                       ? botV2Strings(this.lang).closeEmptyChat
                       : botV2Strings(this.lang).archiveThisChat)
@@ -1580,11 +1569,7 @@ export struct BotColumnSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ onTap: (): void => this.onDismiss() });
 
       Column({ space: 10 }) {
         Column()

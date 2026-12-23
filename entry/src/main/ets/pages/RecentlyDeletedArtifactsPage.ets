@@ -13,6 +13,10 @@ import { artifactCopy, artifactDeletePermanentTitle } from '../theme/ArtifactStr
 import { scaledFont } from '../theme/Typography';
 import { KettuIcon } from '../components/KettuIcon';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
+import { DrawerSize } from '../theme/Metrics';
+import { Scrim } from '../components/Scrim';
+import { BackArrow } from '../components/BackStep';
+import { MenuInk, popContextOptions } from '../components/PopMenu';
 
 @Component
 export struct RecentlyDeletedArtifactsPage {
@@ -96,18 +100,19 @@ export struct RecentlyDeletedArtifactsPage {
           this.permanentTarget = art;
         });
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
   private PermanentDeleteModal() {
     if (this.permanentTarget !== null) {
       Stack({ alignContent: Alignment.Center }) {
-        Column()
-          .width('100%').height('100%')
-          .backgroundColor(this.palette.scrim)
-          .onClick((): void => {
+        Scrim({
+          shade: this.palette.scrim,
+          onTap: (): void => {
             if (!this.deletingPermanent) this.permanentTarget = null;
-          });
+          },
+        });
 
         Column({ space: 12 }) {
           Text(artifactDeletePermanentTitle(this.permanentTarget.title, this.language))
@@ -158,7 +163,7 @@ export struct RecentlyDeletedArtifactsPage {
     Stack({ alignContent: Alignment.TopStart }) {
       Column({ space: 0 }) {
         Row({ space: 10 }) {
-          Row() { KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink }); }
+          Row() { BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() }); }
             .width(36).height(36).borderRadius(18)
             .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
               policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
@@ -216,7 +221,7 @@ export struct RecentlyDeletedArtifactsPage {
                 this.selected = art;
                 this.viewerOpen = true;
               })
-              .bindContextMenu((): void => { this.RowMenu(art); }, ResponseType.LongPress);
+              .bindContextMenu(this.RowMenu(art), ResponseType.LongPress, popContextOptions(this.palette));
             }, (a: ArtifactSummary): string => `${a.hostId}/${a.id}:${a.version}`);
 
             Text(this.copy().trashFooter)
@@ -231,6 +236,6 @@ export struct RecentlyDeletedArtifactsPage {
       }
     }
     .width('100%').height('100%')
-    .bindSheet($$this.viewerOpen, this.ViewerSheetBuilder, { height: SheetSize.LARGE, showClose: false });
+    .bindSheet($$this.viewerOpen, this.ViewerSheetBuilder, { radius: DrawerSize.corners, height: SheetSize.LARGE, showClose: false });
   }
 }

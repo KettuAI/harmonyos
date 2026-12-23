@@ -14,6 +14,7 @@ import { PageTitleBar } from '../components/PageTitleBar';
 import { showAppToast } from '../components/ToastOverlay';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { DrawerSize } from '../theme/Metrics';
 
 @Component
 export struct HostHarnessesPage {
@@ -249,6 +250,7 @@ export struct HostHarnessesPage {
     .height('100%')
     .backgroundColor(this.palette.desk)
     .bindSheet(this.logAgentId.length > 0 && this.logAgent()?.task !== undefined, this.LogSheetModal, {
+      radius: DrawerSize.corners,
       height: SheetSize.LARGE,
       dragBar: true,
       backgroundColor: this.palette.desk,

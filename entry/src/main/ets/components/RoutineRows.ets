@@ -18,6 +18,9 @@ import {
 } from '../theme/RoutineStrings';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { SettingSwitch } from './SettingSwitch';
+import type { SwitchSaving } from './SettingSwitch';
+import { MenuInk, popContextOptions } from './PopMenu';
 
 @Component
 export struct RoutineRow {
@@ -30,7 +33,7 @@ export struct RoutineRow {
   @Prop lang: AppLanguage = 'en';
   @Prop reduceMotion: boolean = false;
   onOpen?: (routine: Routine) => void;
-  onToggle?: (routine: Routine, enabled: boolean) => void;
+  onToggle?: (routine: Routine, enabled: boolean) => SwitchSaving;
   onRunNow?: (routine: Routine) => void;
   onOpenActiveRun?: (routine: Routine) => void;
   onDuplicate?: (routine: Routine) => void;
@@ -132,14 +135,12 @@ export struct RoutineRow {
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1);
 
-        Toggle({ type: ToggleType.Switch, isOn: this.routine.enabled })
-          .selectedColor(this.palette.switchOn)
-          .enabled(this.hostOnline)
-          .onChange((isOn: boolean): void => {
-            if (isOn !== this.routine.enabled && this.onToggle !== undefined) {
-              this.onToggle(this.routine, isOn);
-            }
-          });
+        SettingSwitch({
+          on: this.routine.enabled,
+          usable: this.hostOnline,
+          onColor: this.palette.switchOn, track: this.palette.track,
+          onSet: (isOn: boolean): SwitchSaving => this.onToggle?.(this.routine, isOn),
+        });
       }
       .width('100%')
       .alignItems(VerticalAlign.Center);
@@ -178,7 +179,7 @@ export struct RoutineRow {
     .onClick((): void => {
       if (this.onOpen !== undefined) this.onOpen(this.routine);
     })
-    .bindContextMenu(this.RowMenu(), ResponseType.LongPress);
+    .bindContextMenu(this.RowMenu(), ResponseType.LongPress, popContextOptions(this.palette));
   }
 
   @Builder
@@ -210,6 +211,7 @@ export struct RoutineRow {
           });
       }
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 }
 

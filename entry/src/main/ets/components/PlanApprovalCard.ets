@@ -19,6 +19,7 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { MarkdownText } from './MarkdownText';
 import { RequestChoiceMark, RequestDoneLine, RequestWaitingFooter } from './RequestCardParts';
+import { DrawerSize } from '../theme/Metrics';
 
 @Component
 export struct PlanApprovalCard {
@@ -450,6 +451,7 @@ export struct PlanApprovalCard {
       .borderRadius(16)
       .border({ width: 1, color: this.palette.attRing })
       .bindSheet($$this.fullPlanOpen, this.FullPlanSheet, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         dragBar: true,
         showClose: false,

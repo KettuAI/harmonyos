@@ -40,6 +40,8 @@ import {
 import { KettuIcon } from './KettuIcon';
 import { askLinkConfirmation } from './LinkConfirmationSheet';
 import { TurnDots } from './TurnDots';
+import { DrawerSize } from '../theme/Metrics';
+import { BackArrow } from './BackStep';
 
 function buildMultiHunkDiff(result: GitFileDiffResult): DiffFile {
   const oldLines = result.oldText !== undefined ? result.oldText.split('\n') : [];
@@ -565,7 +567,7 @@ export struct ChangesPage {
       } else if (this.selectedDiff !== null) {
         Column({ space: 0 }) {
           Row({ space: 8 }) {
-            Row() { KettuIcon({ icon: 'back', iconSize: 16, tint: this.palette.ink }); }
+            Row() { BackArrow({ iconSize: 16, tint: this.palette.ink, onBack: (): void => { this.selectedDiff = null; } }); }
               .width(30).height(30).borderRadius(15).backgroundColor(this.palette.subtle)
               .justifyContent(FlexAlign.Center)
               .onClick((): void => { this.selectedDiff = null; });
@@ -599,7 +601,7 @@ export struct ChangesPage {
       } else if (this.selectedCommit !== null) {
         Column({ space: 0 }) {
           Row({ space: 8 }) {
-            Row() { KettuIcon({ icon: 'back', iconSize: 16, tint: this.palette.ink }); }
+            Row() { BackArrow({ iconSize: 16, tint: this.palette.ink, onBack: (): void => { this.selectedCommit = null; } }); }
               .width(30).height(30).borderRadius(15).backgroundColor(this.palette.subtle)
               .justifyContent(FlexAlign.Center)
               .onClick((): void => { this.selectedCommit = null; });
@@ -880,12 +882,12 @@ export struct ChangesPage {
         // Sticky NextStepDock
         this.NextStepDock(this.status);
       }
-      Column().width(0).height(0).bindSheet($$this.commitSheetOpen, this.CommitSheetBuilder, { height: SheetSize.LARGE, showClose: false });
-      Column().width(0).height(0).bindSheet($$this.prSheetOpen, this.CreatePrSheetBuilder, { height: SheetSize.LARGE, showClose: false });
-      Column().width(0).height(0).bindSheet($$this.prInspectOpen, this.PrInspectSheetBuilder, { height: SheetSize.LARGE, showClose: false });
-      Column().width(0).height(0).bindSheet($$this.branchSheetOpen, this.BranchSheetBuilder, { height: SheetSize.LARGE, showClose: false });
-      Column().width(0).height(0).bindSheet($$this.publishRepoOpen, this.PublishRepoSheetBuilder, { height: SheetSize.MEDIUM, showClose: false });
-      Column().width(0).height(0).bindSheet($$this.discardConfirmOpen, this.DiscardConfirmSheet, { height: SheetSize.MEDIUM, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.commitSheetOpen, this.CommitSheetBuilder, { radius: DrawerSize.corners, height: SheetSize.LARGE, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.prSheetOpen, this.CreatePrSheetBuilder, { radius: DrawerSize.corners, height: SheetSize.LARGE, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.prInspectOpen, this.PrInspectSheetBuilder, { radius: DrawerSize.corners, height: SheetSize.LARGE, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.branchSheetOpen, this.BranchSheetBuilder, { radius: DrawerSize.corners, height: SheetSize.LARGE, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.publishRepoOpen, this.PublishRepoSheetBuilder, { radius: DrawerSize.corners, height: SheetSize.MEDIUM, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.discardConfirmOpen, this.DiscardConfirmSheet, { radius: DrawerSize.corners, height: SheetSize.MEDIUM, showClose: false });
     }
     .width('100%').height('100%');
   }

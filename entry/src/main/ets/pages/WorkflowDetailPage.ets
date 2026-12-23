@@ -34,6 +34,10 @@ import { KettuIcon } from '../components/KettuIcon';
 import { StepPickSheet } from '../components/StepPickSheet';
 import { TurnDots } from '../components/TurnDots';
 import { marketplaceStrings } from '../theme/MarketplaceStrings';
+import { SettingSwitch } from '../components/SettingSwitch';
+import { Scrim } from '../components/Scrim';
+import { BackArrow } from '../components/BackStep';
+import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 type YamlViewMode = 'changes' | 'full';
 
@@ -212,6 +216,7 @@ export struct WorkflowDetailPage {
           void this.handleCheckUpdate();
         });
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   private async handleRemove(): Promise<void> {
@@ -234,7 +239,7 @@ export struct WorkflowDetailPage {
         // Header bar
         Row({ space: 10 }) {
           Stack({ alignContent: Alignment.Center }) {
-            KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+            BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
           }
           .width(36)
           .height(36)
@@ -263,7 +268,7 @@ export struct WorkflowDetailPage {
             .width(36)
             .height(36)
             .backgroundColor(this.palette.subtle)
-            .bindMenu(this.OverflowMenu);
+            .bindMenu(this.OverflowMenu, popMenuOptions(this.palette));
           }
         }
         .width('100%')
@@ -458,15 +463,12 @@ export struct WorkflowDetailPage {
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1);
 
-          Toggle({ type: ToggleType.Switch, isOn: e.enabled !== false })
-            .selectedColor(this.palette.switchOn)
-            .enabled(this.hostOnline() && !this.togglingEnabled)
-            .onChange((isOn: boolean): void => {
-              const cur = e.enabled !== false;
-              if (isOn !== cur) {
-                void this.handleToggleEnabled(e, isOn);
-              }
-            });
+          SettingSwitch({
+            on: (this.entry() ?? e).enabled !== false,
+            usable: this.hostOnline() && !this.togglingEnabled,
+            onColor: this.palette.switchOn, track: this.palette.track,
+            onSet: (isOn: boolean) => this.handleToggleEnabled(e, isOn),
+          });
         }
         .width('100%')
         .padding({ left: 16, right: 16, top: 12, bottom: 12 })
@@ -771,11 +773,7 @@ export struct WorkflowDetailPage {
   @Builder
   private YamlDiffModal() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => { this.showFileModal = false; });
+      Scrim({ shade: this.palette.scrim, onTap: (): void => { this.showFileModal = false; } });
 
       Column({ space: 12 }) {
         Row({ space: 8 }) {
@@ -928,11 +926,7 @@ export struct WorkflowDetailPage {
   @Builder
   private RemoveConfirmModal() {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => { this.confirmRemove = false; });
+      Scrim({ shade: this.palette.scrim, onTap: (): void => { this.confirmRemove = false; } });
 
       Column({ space: 12 }) {
         Text(workflowCopy(this.lang).workflowDelete)

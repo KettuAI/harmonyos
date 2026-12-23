@@ -18,6 +18,7 @@ import { BotMemoryView } from '../components/BotMemoryView';
 import { BotSpaceView } from '../components/BotSpaceView';
 import { BotTasksView } from '../components/BotTasksView';
 import { KettuIcon } from '../components/KettuIcon';
+import { BackArrow } from '../components/BackStep';
 
 let botPanelScreenSeq: number = 0;
 
@@ -128,7 +129,7 @@ export struct BotPanelPage {
               colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
               inactiveColor: this.palette.card,
             });
-          KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+          BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
         }
         .width(38)
         .height(38)

@@ -25,6 +25,10 @@ import { DARK_PALETTE, ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SettingSwitch } from '../components/SettingSwitch';
+import { DrawerSize } from '../theme/Metrics';
+import { BackArrow } from '../components/BackStep';
+import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 @Component
 export struct MarketplaceSkillPage {
@@ -236,6 +240,7 @@ export struct MarketplaceSkillPage {
           void this.handleReload();
         });
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -288,7 +293,7 @@ export struct MarketplaceSkillPage {
     Column({ space: 0 }) {
       Row({ space: 10 }) {
         Button({ type: ButtonType.Circle }) {
-          KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+          BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
         }
         .width(40)
         .height(40)
@@ -303,7 +308,7 @@ export struct MarketplaceSkillPage {
         .width(40)
         .height(40)
         .backgroundColor(this.palette.card)
-        .bindMenu(this.OverflowMenu);
+        .bindMenu(this.OverflowMenu, popMenuOptions(this.palette));
       }
       .width('100%')
       .height(56)
@@ -331,6 +336,7 @@ export struct MarketplaceSkillPage {
       }
 
       Column().width(0).height(0).bindSheet($$this.confirmUninstall, this.UninstallConfirmSheet, {
+        radius: DrawerSize.corners,
         height: SheetSize.FIT_CONTENT,
         showClose: false,
         backgroundColor: this.palette.desk,
@@ -548,17 +554,17 @@ export struct MarketplaceSkillPage {
               .alignItems(HorizontalAlign.Start)
               .layoutWeight(1);
 
-              Toggle({ type: ToggleType.Switch, isOn: row.on })
-                .selectedColor(this.palette.switchOn)
-                .enabled(!this.saving)
-                .onChange((isOn: boolean): void => {
-                  if (isOn !== row.on) void this.handleToggleTerminal(row, isOn);
-                });
+              SettingSwitch({
+                on: row.on,
+                usable: !this.saving,
+                onColor: this.palette.switchOn, track: this.palette.track,
+                onSet: (isOn: boolean) => this.handleToggleTerminal(row, isOn),
+              });
             }
             .width('100%')
             .padding({ left: 16, right: 16, top: 12, bottom: 12 })
             .alignItems(VerticalAlign.Center);
-          }, (row: ParsedSkillTerminalRow): string => row.agentId);
+          }, (row: ParsedSkillTerminalRow): string => `${row.agentId}:${row.on}`);
         }
         .width('100%')
         .borderRadius(20)
@@ -651,24 +657,18 @@ export struct MarketplaceSkillPage {
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.ink)
             .layoutWeight(1);
-          Toggle({ type: ToggleType.Switch, isOn: s.on })
-            .selectedColor(this.palette.switchOn)
-            .enabled(!this.saving)
-            .onChange((isOn: boolean): void => {
-              if (isOn !== s.on) {
-                void this.saveSkillUpdate({
-                  id: s.id,
-                  name: s.name,
-                  description: s.description,
-                  source: s.source,
-                  origin: s.origin,
-                  version: s.version,
-                  agents: s.agents,
-                  on: isOn,
-                  raw: s.raw,
-                });
-              }
-            });
+          SettingSwitch({
+            on: (this.skill ?? s).on,
+            usable: !this.saving,
+            onColor: this.palette.switchOn, track: this.palette.track,
+            onSet: (isOn: boolean) => {
+              const now = this.skill ?? s;
+              return this.saveSkillUpdate({
+                id: now.id, name: now.name, description: now.description, source: now.source, origin: now.origin,
+                version: now.version, agents: now.agents, on: isOn, raw: now.raw,
+              });
+            },
+          });
         }
         .width('100%')
         .padding({ left: 16, right: 16, top: 12, bottom: 12 });

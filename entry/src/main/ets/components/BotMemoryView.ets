@@ -58,6 +58,9 @@ import {
 } from './MemoryProviderParts';
 import { TurnDots } from './TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { Scrim } from './Scrim';
+import { BackStep } from './BackStep';
+import { MenuInk, popContextOptions } from './PopMenu';
 
 const BOT_SEARCH_DEBOUNCE_MS: number = 250;
 
@@ -486,6 +489,7 @@ export struct BotMemoryView {
           .onClick((): void => this.confirmDelete(entry));
       }
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -528,6 +532,7 @@ export struct BotMemoryView {
         Row({ space: 8 }) {
           Stack({ alignContent: Alignment.Center }) {
             KettuIcon({ icon: 'close', iconSize: 15, tint: this.palette.ink });
+            BackStep({ over: false, onBack: (): void => { this.readingEntry = null; } });
           }
           .width(34)
           .height(34)
@@ -728,11 +733,7 @@ export struct BotMemoryView {
   private MemoryEditorModal() {
     if (this.editorOpen) {
       Stack({ alignContent: Alignment.Bottom }) {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor('#55000000')
-          .onClick((): void => { if (!this.saving) this.editorOpen = false; });
+        Scrim({ onTap: (): void => { if (!this.saving) this.editorOpen = false; } });
 
         Column({ space: 12 }) {
           Column()
@@ -1151,7 +1152,7 @@ export struct BotMemoryView {
                   .borderRadius(14)
                   .border({ width: 0.5, color: this.palette.line })
                   .onClick((): void => this.openEntryReader(entry))
-                  .bindContextMenu((): void => { this.EntryContextMenu(entry); }, ResponseType.LongPress);
+                  .bindContextMenu(this.EntryContextMenu(entry), ResponseType.LongPress, popContextOptions(this.palette));
                 }
                 .swipeAction({
                   end: { builder: (): void => { this.EntrySwipeActions(entry); } },

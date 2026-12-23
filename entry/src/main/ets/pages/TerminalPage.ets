@@ -36,6 +36,9 @@ import {
 } from '../components/LiveSurfaceParts';
 import { TerminalKeyBar } from '../components/TerminalKeyBar';
 import { TurnDots } from '../components/TurnDots';
+import { DrawerSize } from '../theme/Metrics';
+import { BackArrow } from '../components/BackStep';
+import { PlainMenu, popMenuOptions } from '../components/PopMenu';
 
 const CELL_W_VP: number = 7.4;
 const CELL_H_VP: number = 16.5;
@@ -432,7 +435,7 @@ export struct TerminalPage {
       // Top bar (hidden when embedded in merged SurfacesPage)
       if (!this.embedded) {
         Row({ space: 10 }) {
-          Row() { KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink }); }
+          Row() { BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onClose() }); }
             .width(34).height(34).borderRadius(17).backgroundColor(this.palette.subtle)
             .justifyContent(FlexAlign.Center).onClick((): void => this.onClose());
 
@@ -447,7 +450,7 @@ export struct TerminalPage {
           Row() { Text('•••').fontSize(14).fontWeight(600).fontColor(this.palette.ink); }
             .width(34).height(34).borderRadius(17).backgroundColor(this.palette.subtle)
             .justifyContent(FlexAlign.Center)
-            .bindMenu([
+            .bindMenu(PlainMenu({ items: [
               {
                 value: this.copy().rename,
                 action: (): void => {
@@ -463,7 +466,7 @@ export struct TerminalPage {
                   else void this.handleKill();
                 },
               },
-            ]);
+            ], palette: this.palette, textSizeIndex: this.store.textSizeIndex }), popMenuOptions(this.palette));
         }
         .width('100%').padding({ left: 14, right: 14, top: 12, bottom: 10 }).backgroundColor(this.palette.app);
       }
@@ -684,8 +687,8 @@ export struct TerminalPage {
           onSendBytes: (data: string): void => this.sendInput(data),
         });
       }
-      Column().width(0).height(0).bindSheet($$this.renaming, this.RenameSheetBuilder, { height: SheetSize.MEDIUM, showClose: false });
-      Column().width(0).height(0).bindSheet($$this.killConfirmOpen, this.KillConfirmBuilder, { height: SheetSize.MEDIUM, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.renaming, this.RenameSheetBuilder, { radius: DrawerSize.corners, height: SheetSize.MEDIUM, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.killConfirmOpen, this.KillConfirmBuilder, { radius: DrawerSize.corners, height: SheetSize.MEDIUM, showClose: false });
     }
     .width('100%').height('100%').backgroundColor(TERMINAL_BG);
   }

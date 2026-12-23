@@ -36,6 +36,7 @@ import {
   RequestDoneLine,
   RequestWaitingFooter,
 } from './RequestCardParts';
+import { SettingSwitch } from './SettingSwitch';
 
 // MARK: Workflow Suggestion Card
 
@@ -1241,12 +1242,12 @@ export struct GenUiCard {
           .fontSize(scaledFont(13.5, this.textSizeIndex))
           .fontColor(this.palette.ink)
           .layoutWeight(1);
-        Toggle({ type: ToggleType.Switch, isOn: this.readBool(node.bind) })
-          .selectedColor(this.palette.switchOn)
-          .enabled(this.online && !this.isSettled() && node.disabled !== true)
-          .onChange((isOn: boolean): void => {
-            if (node.bind !== undefined) this.writeKey(node.bind, isOn);
-          });
+        SettingSwitch({
+          on: this.readBool(node.bind),
+          usable: this.online && !this.isSettled() && node.disabled !== true,
+          onColor: this.palette.switchOn, track: this.palette.track,
+          onSet: (isOn: boolean): void => { if (node.bind !== undefined) this.writeKey(node.bind, isOn); },
+        });
       }
       .width('100%')
       .alignItems(VerticalAlign.Center);

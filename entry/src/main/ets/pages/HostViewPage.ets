@@ -61,6 +61,8 @@ import { ModelProvidersPage } from './ModelProvidersPage';
 import { SshServersPage } from './SshServersPage';
 import { CloudSyncPage } from './CloudSyncPage';
 import { RemoteAccessPage } from './RemoteAccessPage';
+import { SettingSwitch } from '../components/SettingSwitch';
+import { DrawerSize } from '../theme/Metrics';
 
 export type HostManageDestination =
   | 'general'
@@ -724,13 +726,11 @@ export struct HostViewPage {
                         .onClick((): void => this.onOpenAgent(agent.id));
 
                         if (this.online()) {
-                          Toggle({ type: ToggleType.Switch, isOn: agent.enabled })
-                            .selectedColor(this.palette.switchOn)
-                            .onChange((isOn: boolean): void => {
-                              if (isOn !== agent.enabled) {
-                                void this.store.setHostAgentEnabled(this.hostId, agent.id, isOn);
-                              }
-                            });
+                          SettingSwitch({
+                            on: agent.enabled,
+                            onColor: this.palette.switchOn, track: this.palette.track,
+                            onSet: (isOn: boolean) => this.store.setHostAgentEnabled(this.hostId, agent.id, isOn),
+                          });
                         }
                       }
                       .padding({ left: 14, right: 14, top: 10, bottom: 10 })
@@ -932,7 +932,7 @@ export struct HostViewPage {
                   'mobileDevices',
                 );
                 Divider().color(this.palette.lineSubtle).margin({ left: 44 });
-                this.ManageRow('archive', hostAdminStrings(this.strings.language).hostManageArchived, 'archived');
+                this.ManageRow('archive-box', hostAdminStrings(this.strings.language).hostManageArchived, 'archived');
               }
               .borderRadius(14)
               .backgroundColor(this.palette.card)
@@ -1118,16 +1118,19 @@ export struct HostViewPage {
 
       // Separate zero-size sheet anchors so ArkUI binds each modal independently.
       Column().width(0).height(0).bindSheet($$this.showRenameSheet, this.RenameSheet, {
+        radius: DrawerSize.corners,
         height: SheetSize.FIT_CONTENT,
         dragBar: true,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.showFolderBrowser, this.FolderBrowserModal, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         dragBar: true,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet(this.iconPickerProject !== null, this.IconPickerModal, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         dragBar: true,
         backgroundColor: this.palette.desk,

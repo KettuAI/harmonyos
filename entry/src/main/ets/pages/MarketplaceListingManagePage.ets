@@ -32,6 +32,9 @@ import { DARK_PALETTE, ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { DrawerSize } from '../theme/Metrics';
+import { BackArrow } from '../components/BackStep';
+import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 function copyListingLink(text: string): void {
   try {
@@ -470,13 +473,14 @@ export struct MarketplaceListingManagePage {
           this.deleteConfirmOpen = true;
         });
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   build() {
     Column({ space: 0 }) {
       Row({ space: 10 }) {
         Button({ type: ButtonType.Circle }) {
-          KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+          BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
         }
         .width(40)
         .height(40)
@@ -497,7 +501,7 @@ export struct MarketplaceListingManagePage {
         .width(40)
         .height(40)
         .backgroundColor(this.palette.card)
-        .bindMenu(this.OverflowMenu);
+        .bindMenu(this.OverflowMenu, popMenuOptions(this.palette));
       }
       .width('100%')
       .height(56)
@@ -793,16 +797,19 @@ export struct MarketplaceListingManagePage {
       .scrollBar(BarState.Off);
 
       Column().width(0).height(0).bindSheet($$this.editSheetOpen, this.EditDetailsSheet, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.filesSheetOpen, this.VersionFilesSheet, {
+        radius: DrawerSize.corners,
         height: SheetSize.MEDIUM,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.deleteConfirmOpen, this.DeleteConfirmSheet, {
+        radius: DrawerSize.corners,
         height: SheetSize.FIT_CONTENT,
         showClose: false,
         backgroundColor: this.palette.desk,

@@ -34,6 +34,9 @@ import { ProjectIconMark } from '../components/ProjectIconMark';
 import { rowDustCoordinator } from '../components/RowDustOverlay';
 import type { DustDissolvePiece } from '../components/RowDustOverlay';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { Scrim } from '../components/Scrim';
+import { BackArrow, BackStep } from '../components/BackStep';
+import { MenuInk, popContextOptions, popMenuOptions } from '../components/PopMenu';
 
 interface DeleteConfirmTarget {
   sessions: SessionSummary[];
@@ -258,7 +261,7 @@ export struct ArchivedSessionsPage {
     const removedSet = new Set<string>(target.sessions.map((s: SessionSummary): string => s.id));
     this.selectedIds = this.selectedIds.filter((id: string): boolean => !removedSet.has(id));
     if (this.selecting && this.selectedIds.length === 0) this.selecting = false;
-    void rowDustCoordinator.dissolve(this.getUIContext(), pieces, this.palette.app, this.store.reduceMotion);
+    void rowDustCoordinator.dissolve(this.getUIContext(), this.store, pieces, this.palette.app);
   }
 
   private selectedSessionObjects(): SessionSummary[] {
@@ -268,6 +271,11 @@ export struct ArchivedSessionsPage {
 
   private glassBorder(): string {
     return this.isDark ? '#30FFFFFF' : this.palette.line;
+  }
+
+  private endSelecting(): void {
+    this.selecting = false;
+    this.selectedIds = [];
   }
 
   @Builder
@@ -287,6 +295,7 @@ export struct ArchivedSessionsPage {
           .onClick((): void => { this.projectFilter = facet.filter; });
       }, (facet: ArchivedProjectFacet): string => facet.key);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -306,6 +315,7 @@ export struct ArchivedSessionsPage {
           .onClick((): void => { this.agentFilter = facet.agentId; });
       }, (facet: ArchivedAgentFacet): string => facet.agentId);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -318,6 +328,7 @@ export struct ArchivedSessionsPage {
       MenuItem({ content: projectStrings(this.lang()).deleteEllipsis })
         .onClick((): void => { this.deleteTarget = { sessions: [session] }; });
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -355,11 +366,7 @@ export struct ArchivedSessionsPage {
   @Builder
   private DeleteConfirmModal(target: DeleteConfirmTarget) {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => { this.deleteTarget = null; });
+      Scrim({ onTap: (): void => { this.deleteTarget = null; } });
 
       Column({ space: 12 }) {
         Text(target.sessions.length === 1
@@ -424,10 +431,7 @@ export struct ArchivedSessionsPage {
               .borderRadius(999)
               .height(34)
               .padding({ left: 12, right: 12 })
-              .onClick((): void => {
-                this.selecting = false;
-                this.selectedIds = [];
-              });
+              .onClick((): void => this.endSelecting());
           } else {
             Stack({ alignContent: Alignment.Center }) {
               Column()
@@ -439,7 +443,7 @@ export struct ArchivedSessionsPage {
                   colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
                   inactiveColor: this.palette.card,
                 });
-              KettuIcon({ icon: 'back', iconSize: 17, tint: this.palette.ink });
+              BackArrow({ iconSize: 17, tint: this.palette.ink, onBack: (): void => this.onBack() });
             }
             .width(36)
             .height(36)
@@ -549,7 +553,7 @@ export struct ArchivedSessionsPage {
                 .padding({ left: 10, right: 9 })
                 .borderRadius(999)
                 .backgroundColor(this.projectFilter.kind !== 'all' ? this.palette.controlTint : this.palette.subtle)
-                .bindMenu(this.ProjectFilterMenu);
+                .bindMenu(this.ProjectFilterMenu, popMenuOptions(this.palette));
               }
 
               if (this.agentFacets().length > 1) {
@@ -573,7 +577,7 @@ export struct ArchivedSessionsPage {
                 .padding({ left: 10, right: 9 })
                 .borderRadius(999)
                 .backgroundColor(this.agentFilter !== undefined ? this.palette.controlTint : this.palette.subtle)
-                .bindMenu(this.AgentFilterMenu);
+                .bindMenu(this.AgentFilterMenu, popMenuOptions(this.palette));
               }
 
               if (this.hasActiveFilters()) {
@@ -596,7 +600,7 @@ export struct ArchivedSessionsPage {
           if (this.groups().length === 0) {
             ListItem() {
               Column({ space: 10 }) {
-                KettuIcon({ icon: 'archive', iconSize: 28, tint: this.palette.faint });
+                KettuIcon({ icon: 'archive-box', iconSize: 28, tint: this.palette.faint });
                 Text(this.hasActiveFilters()
                   ? projectStrings(this.lang()).noMatchingArchived
                   : projectStrings(this.lang()).noArchivedSessions)
@@ -752,8 +756,8 @@ export struct ArchivedSessionsPage {
                   .borderRadius(15)
                   .backgroundColor(this.palette.card)
                   .border({ width: 0.5, color: this.palette.line })
-                  .margin({ left: 16, right: 16 })
                   .id(`arch-row-${session.id}`)
+                  .opacity(this.store.dustVeil.indexOf(`arch-row-${session.id}`) >= 0 ? 0 : 1)
                   .onClick((): void => {
                     if (this.selecting) {
                       this.toggleSelected(session.id);
@@ -761,8 +765,9 @@ export struct ArchivedSessionsPage {
                       this.onOpenSession(session.id);
                     }
                   })
-                  .bindContextMenu((): void => { this.RowContextMenu(session); }, ResponseType.LongPress);
+                  .bindContextMenu(this.RowContextMenu(session), ResponseType.LongPress, popContextOptions(this.palette));
                 }
+                .padding({ left: 16, right: 16 })
                 .swipeAction({
                   end: !this.selecting ? { builder: (): void => this.RowSwipeEnd(session) } : undefined,
                 });
@@ -785,6 +790,7 @@ export struct ArchivedSessionsPage {
 
       // Floating Liquid Glass bottom batch action bar in Select mode
       if (this.selecting) {
+        BackStep({ over: false, onBack: (): void => this.endSelecting() });
         Row() {
           Row({ space: 10 }) {
             Button({ type: ButtonType.Normal }) {

@@ -304,6 +304,20 @@ export interface ProvidersThemesCopy {
   unmuteBtn: string;
   youNotificationsTitle: string;
   youNotificationsDeviceSection: string;
+  noticeAskTitle: string;
+  noticeAskNote: string;
+  noticeTurnOn: string;
+  noticeOffTitle: string;
+  noticeOffNote: string;
+  noticeOpenSettings: string;
+  noticeOffFooter: string;
+  noticeSystemRow: string;
+  noticeSystemValue: string;
+  noticeDetails: string;
+  noticeDetailsNote: string;
+  noticeRunningNote: string;
+  noticeMutedOne: string;
+  noticeMutedMany: string;
   youNotificationsComputersSection: string;
   accountSignOutDevice: string;
   accountSignOutDeviceConfirm: string;
@@ -617,6 +631,20 @@ const EN: ProvidersThemesCopy = {
   unmuteBtn: 'Unmute',
   youNotificationsTitle: 'Notifications',
   youNotificationsDeviceSection: 'This device',
+  noticeAskTitle: 'System notifications',
+  noticeAskNote: 'Off until the system asks you once',
+  noticeTurnOn: 'Turn on',
+  noticeOffTitle: 'Notifications are off for Kettu',
+  noticeOffNote: 'Kettu cannot tell you on this device when an agent needs you. Turn them on in System Settings.',
+  noticeOpenSettings: 'Open System Settings',
+  noticeOffFooter: 'Your choices are kept. They apply once the system lets Kettu notify you.',
+  noticeSystemRow: 'Banners and sounds',
+  noticeSystemValue: 'System Settings',
+  noticeDetails: 'Show what it says',
+  noticeDetailsNote: 'Off: only which computer it is about',
+  noticeRunningNote: 'Kettu notifies you while it is running. Once the system pauses or closes it, nothing arrives until you open it again.',
+  noticeMutedOne: '1 muted',
+  noticeMutedMany: '{n} muted',
   youNotificationsComputersSection: 'By computer',
   accountSignOutDevice: 'Sign out',
   accountSignOutDeviceConfirm: 'Sign out "{name}" from your Kettu account?',
@@ -661,15 +689,15 @@ const ZH: ProvidersThemesCopy = {
   optional: '可选',
   defaultLabel: '默认',
 
-  providersTitle: '模型供应商',
-  providersEmptyTitle: '尚未添加模型供应商',
-  providersEmptyBody: '先在这台电脑上添加模型供应商，再前往各智能体设置中选择要使用的供应商。',
-  providersAdd: '添加供应商',
+  providersTitle: '模型服务商',
+  providersEmptyTitle: '尚未添加模型服务商',
+  providersEmptyBody: '先在这台电脑上添加模型服务商，再前往各智能体设置中选择要使用的服务商。',
+  providersAdd: '添加服务商',
   providersDiscoveredTitle: '在本地配置文件中发现',
   providersDiscoveredFooter: '已在这台电脑的本地配置中检测到，可一键导入统一管理密钥与模型。',
   providersImport: '导入',
   providersImporting: '导入中…',
-  providersImported: '已导入模型供应商',
+  providersImported: '已导入模型服务商',
   providersEnabledModels: '已启用 {n} 个模型',
   providersKeySet: '已保存 API 密钥',
   providersKeyMissing: '未配置密钥',
@@ -711,9 +739,9 @@ const ZH: ProvidersThemesCopy = {
   providersSelectAll: '全选',
   providersSelectNone: '全不选',
   providersPicksFooter: '可以不选，之后随时能在它的页面上改。',
-  providersRemoveConfirmTitle: '移除模型供应商？',
+  providersRemoveConfirmTitle: '移除模型服务商？',
   providersRemoveConfirmBody: '将从此电脑移除「{name}」及其保存的 API 密钥。',
-  providersWizardTitle: '添加模型供应商',
+  providersWizardTitle: '添加模型服务商',
   providersWizardStep1: '选择预设',
   providersWizardStep2: '端点与密钥',
   providersWizardStep3: '智能体与模型',
@@ -723,8 +751,8 @@ const ZH: ProvidersThemesCopy = {
   providersCategoryCustom: '自定义',
   providersNext: '下一步',
   providersBack: '上一步',
-  providersFinish: '创建供应商',
-  providersNamePlaceholder: '供应商名称',
+  providersFinish: '创建服务商',
+  providersNamePlaceholder: '服务商名称',
   providersOfficialGroup: '官方',
   providersOfficialDisabledPill: '已停用',
   providersNoModelSourcesTitle: '{agent} 未启用任何模型来源',
@@ -930,6 +958,20 @@ const ZH: ProvidersThemesCopy = {
   unmuteBtn: '取消静音',
   youNotificationsTitle: '通知',
   youNotificationsDeviceSection: '此设备',
+  noticeAskTitle: '系统通知',
+  noticeAskNote: '系统问过你一次之后才能通知',
+  noticeTurnOn: '开启',
+  noticeOffTitle: 'Kettu 的通知已关闭',
+  noticeOffNote: '智能体需要你时，Kettu 没法在这台设备上提醒你。请在系统设置里打开。',
+  noticeOpenSettings: '打开系统设置',
+  noticeOffFooter: '你的选择会保留，系统允许 Kettu 通知后生效。',
+  noticeSystemRow: '横幅和声音',
+  noticeSystemValue: '系统设置',
+  noticeDetails: '显示通知内容',
+  noticeDetailsNote: '关闭后只写是哪台电脑',
+  noticeRunningNote: 'Kettu 运行时才会通知你。被系统暂停或关闭以后收不到，重新打开才会继续。',
+  noticeMutedOne: '1 个会话已静音',
+  noticeMutedMany: '{n} 个会话已静音',
   youNotificationsComputersSection: '按电脑管理',
   accountSignOutDevice: '退出登录',
   accountSignOutDeviceConfirm: '确定要让「{name}」退出您的 Kettu 账号吗？',
@@ -960,7 +1002,7 @@ export function syncDomainLabel(key: string, lang: AppLanguage): string {
   switch (key) {
     case 'settings': return zh ? '通用设置' : 'Settings';
     case 'agents': return zh ? '智能体配置' : 'Agents';
-    case 'providers': return zh ? '模型供应商' : 'Model Providers';
+    case 'providers': return zh ? '模型服务商' : 'Model Providers';
     case 'mcp': return zh ? 'MCP 服务器' : 'MCP Servers';
     case 'workflows': return zh ? '工作流' : 'Workflows';
     case 'skills': return zh ? '技能' : 'Skills';
@@ -1002,8 +1044,8 @@ export const HELP_FAQ_ITEMS: HelpFaqItem[] = [
     id: 'providers',
     questionEn: 'How do Model Providers work with agents?',
     answerEn: 'Model Providers store your API endpoints, keys, and model catalogs in one place. Each agent then selects one or more providers inside its own detail page.',
-    questionZh: '模型供应商与智能体之间是什么关系？',
-    answerZh: '模型供应商只统一管理端点、密钥与模型列表；每个智能体会在各自的详情设置中主动选择 1 个或多个模型供应商。',
+    questionZh: '模型服务商与智能体之间是什么关系？',
+    answerZh: '模型服务商只统一管理端点、密钥与模型列表；每个智能体会在各自的详情设置中主动选择 1 个或多个模型服务商。',
   },
   {
     id: 'ssh',

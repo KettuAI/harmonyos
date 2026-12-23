@@ -75,6 +75,9 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { VerifiedBadge } from './MarketplaceTiles';
 import { TurnDots } from './TurnDots';
+import { SettingSwitch } from './SettingSwitch';
+import { DrawerSize } from '../theme/Metrics';
+import { MenuInk, popMenuOptions } from './PopMenu';
 
 /** Compact preview swatch: verified listing image, single-mode card, or Light/Dark split card. */
 @Component
@@ -869,12 +872,11 @@ export struct ThemeOptionsCard {
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1);
 
-      Toggle({
-        type: ToggleType.Switch,
-        isOn: this.boolValueOf(opt),
-      })
-        .selectedColor(this.palette.switchOn)
-        .onChange((isOn: boolean): void => this.updateOption(opt.id, isOn));
+      SettingSwitch({
+        on: this.boolValueOf(opt),
+        onColor: this.palette.switchOn, track: this.palette.track,
+        onSet: (isOn: boolean): void => this.updateOption(opt.id, isOn),
+      });
     }
     .width('100%')
     .alignItems(VerticalAlign.Center);
@@ -1432,6 +1434,7 @@ export struct InstalledThemesSection {
           });
       }
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -1466,7 +1469,7 @@ export struct InstalledThemesSection {
           .width(34)
           .height(34)
           .backgroundColor(this.palette.subtle)
-          .bindMenu(this.DetailOverflowMenu(this.currentDetailTheme()!));
+          .bindMenu(this.DetailOverflowMenu(this.currentDetailTheme()!), popMenuOptions(this.palette));
 
           Button({ type: ButtonType.Circle }) {
             KettuIcon({ icon: 'close', iconSize: 16, tint: this.palette.ink2 });
@@ -2190,6 +2193,7 @@ export struct InstalledThemesSection {
         .width(0)
         .height(0)
         .bindSheet($$this.detailSheetOpen, this.ThemeDetailSheetBuilder(), {
+          radius: DrawerSize.corners,
           height: SheetSize.LARGE,
           showClose: false,
           backgroundColor: this.palette.app,
@@ -2200,6 +2204,7 @@ export struct InstalledThemesSection {
         .width(0)
         .height(0)
         .bindSheet($$this.importSheetOpen, this.ImportSheetBuilder(), {
+          radius: DrawerSize.corners,
           height: SheetSize.MEDIUM,
           showClose: false,
           backgroundColor: this.palette.card,
@@ -2210,6 +2215,7 @@ export struct InstalledThemesSection {
         .width(0)
         .height(0)
         .bindSheet($$this.conflictSheetOpen, this.ConflictSheetBuilder(), {
+          radius: DrawerSize.corners,
           height: SheetSize.FIT_CONTENT,
           showClose: false,
           backgroundColor: resolveProtectedPalette(this.isDark).card,
@@ -2220,6 +2226,7 @@ export struct InstalledThemesSection {
         .width(0)
         .height(0)
         .bindSheet($$this.removeSheetOpen, this.RemoveConfirmSheetBuilder(), {
+          radius: DrawerSize.corners,
           height: SheetSize.FIT_CONTENT,
           showClose: false,
           backgroundColor: resolveProtectedPalette(this.isDark).card,

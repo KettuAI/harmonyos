@@ -54,6 +54,9 @@ import {
 import type { AppLanguage } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { DrawerSize } from '../theme/Metrics';
+import { BackArrow } from '../components/BackStep';
+import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 interface ItemFactCell {
   label: string;
@@ -507,6 +510,7 @@ export struct MarketplaceItemPage {
           });
       }
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -700,7 +704,7 @@ export struct MarketplaceItemPage {
       // Top navigation bar (56vp, circular Back and Overflow buttons)
       Row({ space: 10 }) {
         Button({ type: ButtonType.Circle }) {
-          KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+          BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
         }
         .width(40)
         .height(40)
@@ -715,7 +719,7 @@ export struct MarketplaceItemPage {
         .width(40)
         .height(40)
         .backgroundColor(this.palette.card)
-        .bindMenu(this.OverflowMenu);
+        .bindMenu(this.OverflowMenu, popMenuOptions(this.palette));
       }
       .width('100%')
       .height(56)
@@ -1315,21 +1319,25 @@ export struct MarketplaceItemPage {
 
       // Separate zero-size sheet anchors to avoid ArkUI overwriting sibling bindSheets
       Column().width(0).height(0).bindSheet($$this.installSheetOpen, this.InstallSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.hostSheetOpen, this.HostSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.FIT_CONTENT,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.reportSheetOpen, this.ReportSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.MEDIUM,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.themeConflictOpen, this.ThemeConflictSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.FIT_CONTENT,
         showClose: false,
         backgroundColor: resolveProtectedPalette(this.isDark()).card,

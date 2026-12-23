@@ -41,6 +41,8 @@ import { scaledFont } from '../theme/Typography';
 import { agentMarkMedia } from './AgentMark';
 import { KettuIcon } from './KettuIcon';
 import { KettuSegmented } from './ComposerParts';
+import { SettingSwitch } from './SettingSwitch';
+import { BackArrow } from './BackStep';
 
 const BAR_WIDTH: number = 32;
 const BAR_GAP: number = 10;
@@ -891,7 +893,7 @@ export struct ModelMenuCard {
           }, (option: SessionConfig): string => option.id);
           ForEach(switchesOf(this.options), (option: SessionConfig) => {
             this.SwitchRow(option);
-          }, (option: SessionConfig): string => option.id);
+          }, (option: SessionConfig): string => `${option.id}:${isBooleanOn(option)}`);
         }
         if (this.agents.length > 1) {
           this.SwitchAgentRow();
@@ -973,22 +975,11 @@ export struct ModelMenuCard {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1);
-      // shortcut: the native switch swallows taps inside the card's layered hit stack without
-      // firing, so the row takes the tap and the toggle is display-only, force-rebuilt by the
-      // value branch; upgrade if ArkUI fixes nesting.
-      if (isBooleanOn(option)) {
-        Toggle({ type: ToggleType.Switch, isOn: true })
-          .selectedColor(this.palette.switchOn)
-          .width(36)
-          .height(20)
-          .hitTestBehavior(HitTestMode.None);
-      } else {
-        Toggle({ type: ToggleType.Switch, isOn: false })
-          .selectedColor(this.palette.switchOn)
-          .width(36)
-          .height(20)
-          .hitTestBehavior(HitTestMode.None);
-      }
+      // The row takes the tap: the system's switch gets none inside the card's layers.
+      SettingSwitch({
+        on: isBooleanOn(option), onColor: this.palette.switchOn, track: this.palette.track, small: true,
+      })
+        .hitTestBehavior(HitTestMode.None);
     }
     .width('100%')
     .constraintSize({ minHeight: 42 })
@@ -1179,7 +1170,7 @@ export struct ModelMenuCard {
   @Builder
   private BackRow(title: string, count: string) {
     Row({ space: 10 }) {
-      KettuIcon({ icon: 'back', iconSize: 16, tint: this.palette.ink3 })
+      BackArrow({ iconSize: 16, tint: this.palette.ink3, onBack: (): void => this.goBack() })
         .width(20);
       Text(title)
         .fontSize(scaledFont(15, this.textSizeIndex))

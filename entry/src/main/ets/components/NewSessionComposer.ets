@@ -51,6 +51,7 @@ import type { MenuStrings } from './ModelMenuCard';
 import { AttachmentTray } from './AttachmentTray';
 import { attachmentsReady } from '../state/AttachmentDraft';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { BackStep } from './BackStep';
 
 export type ComposerCardKind = 'none' | 'mode' | 'model' | 'computer' | 'project' | 'commands';
 
@@ -692,11 +693,13 @@ export struct ComposerMenuLayer {
             .hitTestBehavior(HitTestMode.Transparent);
         }
         // A tap anywhere outside the card closes it without passing the tap on.
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor('#01000000')
-          .onClick(() => this.onClose());
+        Column() {
+          BackStep({ onBack: (): void => this.onClose() });
+        }
+        .width('100%')
+        .height('100%')
+        .backgroundColor('#01000000')
+        .onClick(() => this.onClose());
         if (this.card === 'mode') {
           this.ModeCardLayer();
         } else if (this.card === 'model') {

@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import * as kit from '../../../kettu_kit/src/main/ets/index.ts';
 import { HostCallError } from '../main/ets/state/HostSessions.ts';
+import { launchPage } from '../main/ets/state/HostsLaunch.ts';
+import { NoticeGate } from '../main/ets/state/LocalNotices.ts';
 
 const read = path => readFileSync(new URL(`../main/ets/${path}`, import.meta.url), 'utf8');
 const source = path => stripTypeScriptTypes(read(path).replace(/^@Observed\r?\n/gm, ''))
@@ -269,7 +271,8 @@ function storeFixture() {
     failed(origin) { notices.push(origin === undefined ? ['failed'] : ['failed', origin]); },
     regionPenalty(origin) { return f.penalties?.[origin] ?? 0; },
   };
-  const f = { account, regions, saved, pairings, links, notices, appVersion: '0.1.7',
+  const prefs = new Map();
+  const f = { account, regions, saved, pairings, links, notices, prefs, appVersion: '0.1.7',
     key: async () => ({ publicKey: new Uint8Array(32), privateKey: new Uint8Array(32) }) };
   class Pairing {
     constructor(host, key, hello, connect, onStep) {
@@ -287,8 +290,9 @@ function storeFixture() {
     constructor(options, callbacks) { Object.assign(this, { options, callbacks, controls: [], relayUpdates: [], routePrefs: [], retries: 0 }); links.push(this); }
     static async savePairedHost(host, privateKey) { saved.push(host); if (f.save) await f.save(); }
     static async updatePairedHost(host) { saved.push({ updated: host }); }
-    static async loadPairedHosts() { return []; }
+    static async loadPairedHosts() { return f.readHosts ? f.readHosts() : { hosts: [], damaged: 0 }; }
     static async forgetHost() {}
+    static async forgetDamagedHosts() { f.forgotten = (f.forgotten ?? 0) + 1; if (f.forget) await f.forget(); }
     setForeground() {}
     networkChanged() {}
     accountChanged() { this.accountChanges = (this.accountChanges ?? 0) + 1; }
@@ -301,7 +305,10 @@ function storeFixture() {
     disconnect() {}
     async sendControl(raw) { this.controls.push(JSON.parse(raw)); }
   }
-  const deps = { ...kit, HostCallError, AccountPairing: Pairing, LiveHost, accountSession: account, relayRegions: regions,
+  const deps = { ...kit, HostCallError, launchPage, NoticeGate,
+    APPEARANCE_KEY_WELCOME_FINISHED: 'welcomeFinished', APPEARANCE_KEY_HOST_FILTER: 'hostFilter',
+    loadStoredBooleanPref: (key, fallback) => prefs.get(key) ?? fallback,
+    writeAppearancePref: (key, value) => { prefs.set(key, value); }, AccountPairing: Pairing, LiveHost, accountSession: account, relayRegions: regions,
     HarmonyTransportDialer: class {},
     i18n: { System: { getSystemLanguage: () => 'en' } },
     dialAccountHost: async (_target, _dialer, options) => { f.dialOptions = options; return null; },
@@ -885,31 +892,26 @@ test('AppStore sets authoritative relayIsOwn, preserves load metrics in refreshH
 });
 
 test('UI route labels and ArkUI ForEach keys never misclassify official bare-IP relays as own relays', () => {
-  const homeHostGroupsSrc = read('components/HomeHostGroups.ets');
-  const computerPickerSrc = read('components/ComputerPicker.ets');
+  const hostWaySrc = read('components/HostWay.ets');
+  const computerDrawerSrc = read('components/home/ComputerDrawer.ets');
   const hostViewSrc = read('pages/HostViewPage.ets');
-  const homeSessionsSrc = read('pages/HomeSessionsTab.ets');
   const hostsViewSrc = read('pages/HostsView.ets');
   const remoteActivitySrc = read('pages/HostRemoteActivityPage.ets');
 
-  // HomeHostGroups must not classify own relays via isOwnRelayOrigin or relayPreference === 'own'.
-  assert.doesNotMatch(homeHostGroupsSrc, /isOwnRelayOrigin/);
-  assert.doesNotMatch(homeHostGroupsSrc, /relayPreference\s*===\s*'own'/);
-  assert.match(homeHostGroupsSrc, /host\.relayIsOwn\s*===\s*true/);
+  // HostWay must not classify own relays via isOwnRelayOrigin or relayPreference === 'own'.
+  assert.doesNotMatch(hostWaySrc, /isOwnRelayOrigin/);
+  assert.doesNotMatch(hostWaySrc, /relayPreference\s*===\s*'own'/);
+  assert.match(hostWaySrc, /host\.relayIsOwn\s*===\s*true/);
 
-  // ComputerPicker must rely on host.relayIsOwn === true and include relay metadata in ForEach keys.
-  assert.doesNotMatch(computerPickerSrc, /relayPreference\s*===\s*'own'/);
-  assert.match(computerPickerSrc, /host\.relayIsOwn\s*===\s*true/);
-  assert.match(computerPickerSrc, /host\.relayOrigin[\s\S]*host\.relayRegion[\s\S]*host\.relayIsOwn/);
+  // The computer drawer makes a row again when how its computer is reached changes.
+  assert.match(computerDrawerSrc, /host\.relayOrigin[\s\S]*host\.relayRegion[\s\S]*host\.relayIsOwn/);
 
   // HostViewPage distinguishes own vs official relay via relayIsOwn and reacts to RelayRegionStore updates.
   assert.match(hostViewSrc, /h\.relayIsOwn\s*===\s*true/);
   assert.match(hostViewSrc, /RELAY_REGION_STATE_KEY/);
   assert.match(hostViewSrc, /sanitizeOfficialRegionLabel/);
 
-  // HomeSessionsTab and HostsView include relay ownership & origin fields in ForEach keys for live redraws.
-  assert.match(homeSessionsSrc, /group\.host\.relayOrigin[\s\S]*group\.host\.relayRegion[\s\S]*group\.host\.relayIsOwn/);
-  assert.match(homeSessionsSrc, /host\.relayOrigin[\s\S]*host\.relayRegion[\s\S]*host\.relayIsOwn/);
+  // HostsView includes relay ownership & origin fields in ForEach keys for live redraws.
   assert.match(hostsViewSrc, /host\.relayIsOwn[\s\S]*caps\.ownOrigin/);
 
   // HostRemoteActivityPage sanitizes relay measure samples and never renders raw sample.url/sample.id directly.
@@ -917,7 +919,7 @@ test('UI route labels and ArkUI ForEach keys never misclassify official bare-IP 
   assert.doesNotMatch(remoteActivitySrc, /Text\(sample\.label \?\? sample\.id\)/);
 
   // Execute compactHeaderConnection and pickerConnectionText directly for official bare-IP vs own relay.
-  const compactMatch = homeHostGroupsSrc.match(/export function compactHeaderConnection[\s\S]*?\n}/);
+  const compactMatch = hostWaySrc.match(/export function compactHeaderConnection[\s\S]*?\n}/);
   assert.ok(compactMatch);
   const compactFn = new Function(
     'projectStrings', 'hostNeedsKettuUpdate', 'hostSignalOf', 'formatCompactRelative',
@@ -940,7 +942,7 @@ test('UI route labels and ArkUI ForEach keys never misclassify official bare-IP 
   assert.equal(compactFn(officialBareIpHost, undefined, stringsEn), 'Relay');
   assert.equal(compactFn(ownHost, undefined, stringsEn), 'Your relay');
 
-  const pickerMatch = computerPickerSrc.match(/export function pickerConnectionText[\s\S]*?\n}/);
+  const pickerMatch = hostWaySrc.match(/export function pickerConnectionText[\s\S]*?\n}/);
   assert.ok(pickerMatch);
   const pickerFn = new Function(
     'projectStrings', 'hostNeedsKettuUpdate', 'hostSignalOf', 'formatOfflineDuration',
@@ -1078,4 +1080,216 @@ test('AppStore.pairWithComputer 对自建中继来源走无 token 拨号、免�
   assert.equal(f.notices.some((n) => n[0] === 'ownDiscovery'), true);
   await f.store.clearOwnRelayDiscoveryLink();
   assert.equal(f.clearedOwnLinks, 1);
+});
+
+const pairedHost = { id: 'host', hostKey: 'host', name: 'Desktop', platform: 'linux', version: '1', route: 'relay', addresses: [] };
+
+function launchFixture(finished) {
+  const f = storeFixture();
+  if (finished !== undefined) f.prefs.set('welcomeFinished', finished);
+  f.regions.onStateChange = () => {};
+  f.store.reconnect = async () => {};
+  f.store.loadOnboarding();
+  return f;
+}
+
+test('a slow read of the paired computers never shows the welcome', async () => {
+  const f = launchFixture();
+  const held = gate();
+  f.readHosts = () => held.promise;
+  const restoring = f.store.restoreHosts();
+  assert.equal(f.store.launchPage, 'reading');
+  assert.equal(f.store.showsOnboarding, false);
+  held.resolve({ hosts: [pairedHost], damaged: 0 });
+  await restoring;
+  assert.equal(f.store.launchPage, 'main');
+});
+
+test('a failed read says so, writes nothing over the pairings, and a retry brings them back', async () => {
+  const f = launchFixture();
+  f.readHosts = async () => { throw new Error('locked'); };
+  f.store.selectedHostId = 'host';
+  await f.store.restoreHosts();
+  assert.equal(f.store.launchPage, 'failed');
+  assert.equal(f.store.showsOnboarding, false);
+  assert.equal(f.store.selectedHostId, 'host');
+  assert.deepEqual([f.saved, [...f.prefs]], [[], []]);
+  const held = gate();
+  f.readHosts = () => held.promise;
+  const retrying = f.store.retryHosts();
+  assert.deepEqual([f.store.launchPage, f.store.hostsRetrying], ['failed', true]);
+  held.resolve({ hosts: [pairedHost], damaged: 0 });
+  await retrying;
+  assert.deepEqual([f.store.launchPage, f.store.hostsRetrying, f.store.hostStorageError], ['main', false, false]);
+  assert.equal(f.store.selectedHostId, 'host');
+  // A later read that fails takes nothing back.
+  f.readHosts = async () => { throw new Error('locked'); };
+  await f.store.restoreHosts();
+  assert.equal(f.store.launchPage, 'main');
+});
+
+test('without any computer the welcome shows once, and finishing it is kept for the next launch', async () => {
+  const first = launchFixture();
+  await first.store.restoreHosts();
+  assert.equal(first.store.launchPage, 'welcome');
+  first.store.finishOnboarding();
+  assert.equal(first.store.launchPage, 'main');
+  const next = launchFixture(first.prefs.get('welcomeFinished'));
+  await next.store.restoreHosts();
+  assert.equal(next.store.launchPage, 'main');
+});
+
+test('computers paired by a version that did not keep the mark count as a finished welcome', async () => {
+  const f = launchFixture();
+  f.readHosts = async () => ({ hosts: [pairedHost], damaged: 0 });
+  await f.store.restoreHosts();
+  assert.equal(f.store.launchPage, 'main');
+  assert.equal(f.prefs.get('welcomeFinished'), true);
+});
+
+test('removing the last computer brings the welcome back only for somebody signed out', async () => {
+  for (const [status, page] of [['signedOut', 'welcome'], ['signedIn', 'main']]) {
+    const f = launchFixture(true);
+    f.readHosts = async () => ({ hosts: [pairedHost], damaged: 0 });
+    await f.store.restoreHosts();
+    f.account.state = { ...f.account.state, status };
+    await f.store.removeHost('host');
+    assert.equal(f.store.launchPage, page);
+    assert.equal(f.prefs.get('welcomeFinished'), page === 'main');
+  }
+});
+
+test('records that are all damaged leave a way on, and are neither written nor removed', async () => {
+  const f = launchFixture();
+  let forgotten = 0;
+  f.store.removeHost = async () => { forgotten++; };
+  f.readHosts = async () => ({ hosts: [], damaged: 2 });
+  await f.store.restoreHosts();
+  assert.deepEqual([f.store.launchPage, f.store.damagedHosts, f.store.hostStorageError], ['failed', 2, false]);
+  f.store.passHostsRead();
+  assert.equal(f.store.launchPage, 'main');
+  assert.deepEqual([f.saved, [...f.prefs], forgotten], [[], [], 0]);
+  // The page is a choice for this run only, and the computers still come back once they can be read.
+  f.readHosts = async () => ({ hosts: [pairedHost], damaged: 1 });
+  await f.store.retryHosts();
+  assert.deepEqual([f.store.hosts.length, f.store.damagedHosts, f.store.hostStorageError], [1, 1, false]);
+});
+
+test('removing the damaged records leaves the computers that can be read', async () => {
+  const f = launchFixture(true);
+  f.readHosts = async () => ({ hosts: [pairedHost], damaged: 2 });
+  f.store.selectedHostId = 'gone';
+  await f.store.restoreHosts();
+  f.readHosts = async () => ({ hosts: [pairedHost], damaged: 0 });
+  assert.equal(await f.store.removeDamagedHosts(), true);
+  assert.deepEqual([f.store.damagedHosts, f.store.hosts.length, f.store.launchPage, f.store.selectedHostId], [0, 1, 'main', null]);
+});
+
+test('damaged records that could not be removed still count', async () => {
+  const f = launchFixture(true);
+  f.readHosts = async () => ({ hosts: [pairedHost], damaged: 2 });
+  await f.store.restoreHosts();
+  f.forget = async () => { throw new Error('locked'); };
+  // One of the two went before it failed.
+  f.readHosts = async () => ({ hosts: [pairedHost], damaged: 1 });
+  assert.equal(await f.store.removeDamagedHosts(), false);
+  assert.deepEqual([f.store.damagedHosts, f.store.hosts.length], [1, 1]);
+  f.readHosts = async () => { throw new Error('locked'); };
+  assert.equal(await f.store.removeDamagedHosts(), false);
+  assert.equal(f.store.damagedHosts, 1);
+});
+
+test('removing the damaged records of the only computers starts over like removing the last one', async () => {
+  const f = launchFixture();
+  f.account.state = { ...f.account.state, status: 'signedOut' };
+  f.readHosts = async () => ({ hosts: [], damaged: 1 });
+  await f.store.restoreHosts();
+  f.store.passHostsRead();
+  f.readHosts = async () => ({ hosts: [], damaged: 0 });
+  assert.equal(await f.store.removeDamagedHosts(), true);
+  assert.equal(f.store.launchPage, 'welcome');
+});
+
+test('a damaged record counts until its computer is paired again', async () => {
+  const f = storeFixture();
+  f.store.damagedHosts = 1;
+  f.store.reconnect = async () => {};
+  f.readHosts = async () => ({ hosts: [pairedHost], damaged: 0 });
+  await f.store.finishAccountPairing(pairedHost, new Uint8Array(32), f.store.pairingGeneration);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.store.damagedHosts, 0);
+});
+
+const noticeState = (muted, more = {}) => ({ hasTarget: false, signedIn: false, choices: {
+  permission: true, turnEnded: true, errors: true, routines: false, onlyAway: true, details: true, muted, ...more } });
+
+function turnFixture() {
+  const f = storeFixture();
+  const told = [];
+  f.store.onTurnCompleted = event => told.push([event.sessionId, event.details]);
+  f.told = told;
+  f.end = (id, more = {}) => {
+    const row = { id: `host/${id}`, hostId: 'host', title: id, agentName: 'Agent', ...more };
+    f.store.emitTurnCompletions('host', [{ ...row, phase: 'running' }], [{ ...row, phase: 'idle' }]);
+  };
+  f.choose = (muted, more) => f.store.receiveUpdate('host', { notificationsState: noticeState(muted, more), mutedSessions: muted });
+  return f;
+}
+
+test('an ended turn is told by the choices of its computer, and never for a muted session', () => {
+  const f = turnFixture();
+  f.choose(['quiet']);
+  f.end('quiet');
+  f.end('loud');
+  f.end('nightly', { origin: 'routine' });
+  f.end('broken', { origin: 'routine', lastTurnReason: 'error' });
+  assert.deepEqual(f.told, [['host/loud', true], ['host/broken', true]]);
+  f.choose([], { turnEnded: false, details: false });
+  f.end('quiet');
+  f.end('broken', { lastTurnReason: 'error' });
+  assert.deepEqual(f.told.slice(2), [['host/broken', false]]);
+});
+
+test("an ended turn of a Bot that keeps quiet about it is not told", () => {
+  const f = turnFixture();
+  f.choose([]);
+  f.store.bots = [{ id: 'fox', hostId: 'host', notify: { waiting: true, done: false, failed: true } }];
+  const bot = { botId: 'fox', role: 'main' };
+  f.end('chat', { bot });
+  f.end('chat', { bot, lastTurnReason: 'error' });
+  assert.deepEqual(f.told, [['host/chat', true]]);
+});
+
+test('a turn that ends before the choices are read waits for them', async () => {
+  const f = turnFixture();
+  f.end('quiet');
+  f.end('loud');
+  assert.deepEqual(f.told, []);
+  f.choose(['quiet']);
+  assert.deepEqual(f.told, [['host/loud', true]]);
+  // A computer that cannot say them holds nothing back.
+  const g = turnFixture();
+  g.store.hostOnline = () => true;
+  g.store.clients.set('host', { wire: { getNotifications() {} }, async call() { throw new Error('unavailable'); } });
+  g.end('loud');
+  await g.store.refreshHostNotifications('host');
+  assert.deepEqual(g.told, [['host/loud', true]]);
+});
+
+test('a mute list that was not read is never sent back empty', async () => {
+  const f = storeFixture();
+  const sent = [];
+  f.store.hostOnline = () => true;
+  const client = {
+    wire: { getNotifications: () => 'get', setMutedSessions: list => list },
+    async call(request) {
+      if (request === 'get') return { mutedSessions: ['old'] };
+      sent.push(request);
+      return { mutedSessions: request };
+    },
+  };
+  f.store.clients.set('host', client);
+  f.store.target = () => ({ id: 'new', client });
+  assert.equal(await f.store.setSessionMuted('host/new', true), true);
+  assert.deepEqual(sent, [['old', 'new']]);
 });

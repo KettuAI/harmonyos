@@ -56,6 +56,10 @@ import {
 } from '../components/ProviderAgents';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY, TOP_INSET_KEY } from '../entryability/EntryAbility';
+import { SettingSwitch } from '../components/SettingSwitch';
+import { DrawerSize } from '../theme/Metrics';
+import { Scrim } from '../components/Scrim';
+import { BackArrow } from '../components/BackStep';
 
 const WIZARD_CATEGORIES: ProviderCategory[] = ['builtin', 'aggregator', 'local'];
 
@@ -145,6 +149,11 @@ export struct ModelProvidersPage {
   private rpc(): ProvidersRpcCaller {
     return (method: string, params: Object | null): Promise<Object | null> =>
       this.store.requestHost(this.hostId, method, params);
+  }
+
+  /** The page of a provider gets it once, so what can change is read from the provider as it is. */
+  private nowOf(p: HostModelProvider): HostModelProvider {
+    return this.providers.find((one: HostModelProvider): boolean => one.id === p.id) ?? p;
   }
 
   private selectedProvider(): HostModelProvider | undefined {
@@ -400,7 +409,7 @@ export struct ModelProvidersPage {
   }
 
   private async toggleModel(p: HostModelProvider, modelId: string, enabled: boolean): Promise<void> {
-    const nextModels = changedProviderModels(p.models, modelId, { enabled });
+    const nextModels = changedProviderModels(this.nowOf(p).models, modelId, { enabled });
     try {
       await updateModelProvider(this.rpc(), p.id, { models: nextModels });
       await this.reloadAll();
@@ -410,7 +419,7 @@ export struct ModelProvidersPage {
   }
 
   private async updateModelContext(p: HostModelProvider, modelId: string, contextWindow: number): Promise<void> {
-    const nextModels = changedProviderModels(p.models, modelId, { contextWindow });
+    const nextModels = changedProviderModels(this.nowOf(p).models, modelId, { contextWindow });
     try {
       await updateModelProvider(this.rpc(), p.id, { models: nextModels });
       this.contextSheetOpen = false;
@@ -423,7 +432,7 @@ export struct ModelProvidersPage {
   private async addCustomModel(p: HostModelProvider): Promise<void> {
     const id = this.newModelId.trim();
     if (id.length === 0) return;
-    const nextModels = p.models.slice();
+    const nextModels = this.nowOf(p).models.slice();
     nextModels.push({
       id,
       name: this.newModelName.trim().length > 0 ? this.newModelName.trim() : undefined,
@@ -935,9 +944,11 @@ export struct ModelProvidersPage {
               .fontSize(scaledFont(15, this.textScaleIndex))
               .fontColor(this.palette.ink)
               .layoutWeight(1)
-            Toggle({ type: ToggleType.Switch, isOn: p.enabled })
-              .selectedColor(this.palette.switchOn)
-              .onChange((isOn: boolean) => { void this.toggleProviderEnabled(p, isOn); })
+            SettingSwitch({
+              on: this.nowOf(p).enabled,
+              onColor: this.palette.switchOn, track: this.palette.track,
+              onSet: (isOn: boolean) => this.toggleProviderEnabled(p, isOn),
+            })
           }
           .width('100%')
           .padding({ left: 16, right: 16, top: 12, bottom: 12 })
@@ -955,9 +966,11 @@ export struct ModelProvidersPage {
               }
               .alignItems(HorizontalAlign.Start)
               .layoutWeight(1)
-              Toggle({ type: ToggleType.Switch, isOn: p.followPresetUpdates === true })
-                .selectedColor(this.palette.switchOn)
-                .onChange((isOn: boolean) => { void this.toggleFollowPreset(p, isOn); })
+              SettingSwitch({
+                on: this.nowOf(p).followPresetUpdates === true,
+                onColor: this.palette.switchOn, track: this.palette.track,
+                onSet: (isOn: boolean) => this.toggleFollowPreset(p, isOn),
+              })
             }
             .width('100%')
             .padding({ left: 16, right: 16, top: 12, bottom: 12 })
@@ -1142,7 +1155,7 @@ export struct ModelProvidersPage {
             lang: this.lang,
             isDark: this.isDark,
             textScaleIndex: this.textScaleIndex,
-            onUse: (agents: RichAgentStatus[], on: boolean): void => { void this.useProvider(p, agents, on); },
+            onUse: (agents: RichAgentStatus[], on: boolean) => this.useProvider(p, agents, on),
             onRead: (): void => { void this.readAgentConfigsAgain(); },
           })
         }
@@ -1183,7 +1196,7 @@ export struct ModelProvidersPage {
           .width('100%')
           .padding({ left: 16, right: 16, top: 14, bottom: 4 })
 
-          ForEach(p.models, (m: ProviderModel, idx: number) => {
+          ForEach(this.nowOf(p).models, (m: ProviderModel, idx: number) => {
             if (idx > 0) {
               Divider().color(this.palette.lineSubtle).margin({ left: 16 })
             }
@@ -1226,13 +1239,15 @@ export struct ModelProvidersPage {
                   this.contextSheetOpen = true;
                 })
 
-              Toggle({ type: ToggleType.Switch, isOn: m.enabled })
-                .selectedColor(this.palette.switchOn)
-                .onChange((isOn: boolean) => { void this.toggleModel(p, m.id, isOn); })
+              SettingSwitch({
+                on: m.enabled,
+                onColor: this.palette.switchOn, track: this.palette.track,
+                onSet: (isOn: boolean) => this.toggleModel(p, m.id, isOn),
+              })
             }
             .width('100%')
             .padding({ left: 16, right: 14, top: 10, bottom: 10 })
-          }, (m: ProviderModel) => m.id)
+          }, (m: ProviderModel) => `${m.id}:${m.enabled}:${m.contextWindow ?? ''}`)
         }
         .width('100%')
         .padding({ bottom: 6 })
@@ -1488,15 +1503,17 @@ export struct ModelProvidersPage {
                   .fontSize(scaledFont(14.5, this.textScaleIndex))
                   .fontColor(this.palette.ink)
                   .layoutWeight(1)
-                Toggle({ type: ToggleType.Switch, isOn: m.enabled })
-                  .selectedColor(this.palette.switchOn)
-                  .onChange((isOn: boolean) => {
+                SettingSwitch({
+                  on: m.enabled,
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (isOn: boolean): void => {
                     this.wizardModels = changedProviderModels(this.wizardModels, m.id, { enabled: isOn });
-                  })
+                  },
+                })
               }
               .width('100%')
               .padding({ top: 6, bottom: 6 })
-            }, (m: ProviderModel) => `wiz-${m.id}`)
+            }, (m: ProviderModel) => `wiz-${m.id}:${m.enabled}`)
 
             Row({ space: 10 }) {
               Button(providersThemesStrings(this.lang).providersBack)
@@ -1539,25 +1556,24 @@ export struct ModelProvidersPage {
     .scrollBar(BarState.Off)
   }
 
+  private goBack(): void {
+    if (this.viewMode === 'list') this.onBack();
+    else this.viewMode = 'list';
+  }
+
   build() {
     Stack({ alignContent: Alignment.Center }) {
       Column() {
         // Top Bar
         Row({ space: 10 }) {
           Button({ type: ButtonType.Circle }) {
-            KettuIcon({ icon: 'chevron-left', iconSize: 18, tint: this.palette.ink })
+            BackArrow({ icon: 'chevron-left', iconSize: 18, tint: this.palette.ink, onBack: (): void => this.goBack() })
           }
           .width(36)
           .height(36)
           .backgroundColor(this.palette.card)
           .border({ width: 0.5, color: this.palette.line })
-          .onClick(() => {
-            if (this.viewMode === 'list') {
-              this.onBack();
-            } else {
-              this.viewMode = 'list';
-            }
-          })
+          .onClick((): void => this.goBack())
 
           Column({ space: 2 }) {
             Text(this.viewMode === 'wizard'
@@ -1647,18 +1663,21 @@ export struct ModelProvidersPage {
       .backgroundColor(this.palette.desk)
 
       Column().width(0).height(0).bindSheet($$this.syncSheetOpen, this.SyncDiffSheet, {
+        radius: DrawerSize.corners,
         height: SheetSize.MEDIUM,
         dragBar: true,
         backgroundColor: this.palette.card,
         showClose: false,
       })
       Column().width(0).height(0).bindSheet($$this.addModelSheetOpen, this.AddModelSheet, {
+        radius: DrawerSize.corners,
         height: SheetSize.MEDIUM,
         dragBar: true,
         backgroundColor: this.palette.card,
         showClose: false,
       })
       Column().width(0).height(0).bindSheet($$this.contextSheetOpen, this.ContextPickerSheet, {
+        radius: DrawerSize.corners,
         height: SheetSize.FIT_CONTENT,
         dragBar: true,
         backgroundColor: this.palette.card,
@@ -1666,11 +1685,7 @@ export struct ModelProvidersPage {
       })
 
       if (this.removeConfirmOpen && this.selectedProvider() !== undefined) {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor(this.palette.scrim)
-          .onClick(() => { this.removeConfirmOpen = false; })
+        Scrim({ shade: this.palette.scrim, onTap: (): void => { this.removeConfirmOpen = false; } });
 
         Column({ space: 14 }) {
           Text(providersThemesStrings(this.lang).providersRemoveConfirmTitle)

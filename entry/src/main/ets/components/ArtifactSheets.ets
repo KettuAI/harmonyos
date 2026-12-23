@@ -28,6 +28,7 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { askLinkConfirmation } from './LinkConfirmationSheet';
 import { TurnDots } from './TurnDots';
+import { PlainMenu, popMenuOptions } from './PopMenu';
 
 // MARK: - 1. Comments & Replies Sheet
 
@@ -299,10 +300,10 @@ export struct ArtifactCommentsSheet {
                 .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
             }
             .alignItems(HorizontalAlign.Start).layoutWeight(1)
-            .bindMenu(this.sendTargets().slice(0, 8).map((s: SessionSummary): MenuElement => ({
+            .bindMenu(PlainMenu({ items: this.sendTargets().slice(0, 8).map((s: SessionSummary): MenuElement => ({
               value: (s.id === this.selectedSessionId ? '✓ ' : '') + s.title,
               action: (): void => { this.selectedSessionId = s.id; },
-            })));
+            })), palette: this.palette, textSizeIndex: this.store.textSizeIndex }), popMenuOptions(this.palette));
             Button(`${this.copy().send} (${this.pendingUnsentThreads().length})`)
               .height(36).fontSize(13.5).fontWeight(600)
               .fontColor(this.palette.onFill).backgroundColor(this.palette.control).borderRadius(12)

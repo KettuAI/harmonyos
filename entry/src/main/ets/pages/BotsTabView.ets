@@ -33,6 +33,8 @@ import { BotChannelConfigSheet } from '../components/BotChannelConfigSheet';
 import { BotCompactRow } from '../components/BotCompactRow';
 import { KettuButton } from '../components/KettuControls';
 import { KettuIcon } from '../components/KettuIcon';
+import { DrawerSize } from '../theme/Metrics';
+import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 const BOT_PINS_PREF_KEY: string = 'botsTabPinnedKeys';
 const BOT_SORT_PREF_KEY: string = 'botsTabSortMode';
@@ -45,7 +47,6 @@ export struct BotsTabView {
   @Prop strings: KettuStrings;
   @Prop isDark: boolean = false;
   @Prop bottomSpace: number = 96;
-  @Prop @Watch('onCreateTrigger') createTrigger: number = 0;
 
   @State refreshing: boolean = false;
   @State channelOpen: boolean = false;
@@ -91,12 +92,6 @@ export struct BotsTabView {
   private setSortMode(mode: BotListSortMode): void {
     this.sortMode = mode;
     writeAppearancePref(BOT_SORT_PREF_KEY, mode);
-  }
-
-  onCreateTrigger(): void {
-    if (this.createTrigger > 0) {
-      this.openNewBot('');
-    }
   }
 
   private targetHosts(): HostSummary[] {
@@ -253,6 +248,7 @@ export struct BotsTabView {
       })
         .onClick((): void => this.setSortMode('recent'));
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -301,7 +297,7 @@ export struct BotsTabView {
         .padding({ left: 10, right: 10, top: 6, bottom: 6 })
         .backgroundColor(this.palette.subtle)
         .borderRadius(999)
-        .bindMenu(this.SortMenu);
+        .bindMenu(this.SortMenu, popMenuOptions(this.palette));
       }
       .width('100%')
       .alignItems(VerticalAlign.Center);
@@ -859,6 +855,7 @@ export struct BotsTabView {
 
       Column().width(0).height(0).hitTestBehavior(HitTestMode.None)
         .bindSheet($$this.channelOpen, this.ChannelConfigSheetBuilder, {
+          radius: DrawerSize.corners,
           height: SheetSize.LARGE, dragBar: true, showClose: false, backgroundColor: this.palette.desk,
         });
     }

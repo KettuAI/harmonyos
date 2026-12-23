@@ -37,6 +37,10 @@ import { RoutineScopeRows, RoutineTimeLimitRow, RoutineWhereRows } from '../comp
 import type { RoutineWhereSelection } from '../components/RoutineForm';
 import { ScheduleEditor } from '../components/ScheduleEditor';
 import { TurnDots } from '../components/TurnDots';
+import { SettingSwitch } from '../components/SettingSwitch';
+import { Scrim } from '../components/Scrim';
+import { BackArrow } from '../components/BackStep';
+import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 /** Liquid-glass banner shown at the top of SessionDetailPage when viewing a routine run. */
 @Component
@@ -393,13 +397,18 @@ export struct RoutinePage {
     return JSON.stringify(this.draftSchedule) !== JSON.stringify(rt.trigger.schedule);
   }
 
+  private goBack(): void {
+    void this.flushPromptIfNeeded();
+    this.onBack();
+  }
+
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       Column() {
         // Navigation header with Liquid Glass buttons
         Row({ space: 10 }) {
           Stack({ alignContent: Alignment.Center }) {
-            KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+            BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.goBack() });
           }
           .width(36)
           .height(36)
@@ -411,10 +420,7 @@ export struct RoutinePage {
           })
           .border({ width: 0.5, color: this.isDark ? '#28FFFFFF' : this.palette.line })
           .clip(true)
-          .onClick((): void => {
-            void this.flushPromptIfNeeded();
-            this.onBack();
-          });
+          .onClick((): void => this.goBack());
 
           Text(this.routine()?.name ?? routineCopy(this.lang).routinesTitle)
             .fontSize(17)
@@ -438,7 +444,7 @@ export struct RoutinePage {
             })
             .border({ width: 0.5, color: this.isDark ? '#28FFFFFF' : this.palette.line })
             .clip(true)
-            .bindMenu(this.OverflowMenu());
+            .bindMenu(this.OverflowMenu(), popMenuOptions(this.palette));
           }
         }
         .width('100%')
@@ -514,6 +520,7 @@ export struct RoutinePage {
           });
       }
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -581,14 +588,12 @@ export struct RoutinePage {
               .alignItems(HorizontalAlign.Start)
               .layoutWeight(1);
 
-              Toggle({ type: ToggleType.Switch, isOn: rt.enabled })
-                .selectedColor(this.palette.switchOn)
-                .enabled(this.hostOnline())
-                .onChange((isOn: boolean): void => {
-                  if (isOn !== rt.enabled) {
-                    void this.patchRoutine({ enabled: isOn });
-                  }
-                });
+              SettingSwitch({
+                on: (this.routine() ?? rt).enabled,
+                usable: this.hostOnline(),
+                onColor: this.palette.switchOn, track: this.palette.track,
+                onSet: (isOn: boolean) => this.patchRoutine({ enabled: isOn }),
+              });
             }
             .width('100%')
             .alignItems(VerticalAlign.Center);
@@ -990,11 +995,7 @@ export struct RoutinePage {
   @Builder
   private ScheduleModal(rt: Routine) {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => { this.showScheduleModal = false; });
+      Scrim({ shade: this.palette.scrim, onTap: (): void => { this.showScheduleModal = false; } });
 
       Column({ space: 14 }) {
         Row() {
@@ -1045,11 +1046,7 @@ export struct RoutinePage {
   @Builder
   private RenameModal() {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => { this.renaming = false; });
+      Scrim({ shade: this.palette.scrim, onTap: (): void => { this.renaming = false; } });
 
       Column({ space: 14 }) {
         Text(routineCopy(this.lang).renameRoutineTitle)
@@ -1104,11 +1101,7 @@ export struct RoutinePage {
   @Builder
   private DeleteConfirmModal(rt: Routine) {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => { this.confirmDelete = false; });
+      Scrim({ shade: this.palette.scrim, onTap: (): void => { this.confirmDelete = false; } });
 
       Column({ space: 12 }) {
         Text(routineDeleteTitle(rt.name, this.lang))

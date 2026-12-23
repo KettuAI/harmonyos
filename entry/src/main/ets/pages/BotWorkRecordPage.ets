@@ -6,6 +6,7 @@ import {
   groupBotRequestAttempts,
   groupDoneBotRequestsByChat,
   groupDoneBotRequestsByDay,
+  ownSessionTitle,
 } from '@kettu/kit';
 import type {
   BotDoneChatSection,
@@ -32,6 +33,7 @@ import { BotTaskDetailSheet } from '../components/BotTasksView';
 import { BotDetailEmptyStage } from '../components/BotV2Parts';
 import { KettuIcon } from '../components/KettuIcon';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { BackArrow } from '../components/BackStep';
 
 type RecordSourceFilter = 'all' | 'you' | 'channel' | 'webhook' | 'routine' | 'handoff';
 type RecordResultFilter = 'all' | 'delivered' | 'not_done' | 'active';
@@ -116,7 +118,7 @@ export struct BotWorkRecordPage {
       return resolveDoneChatOrigin(
         req,
         bot,
-        (sid: string): string | undefined => this.store.findSession(`${this.hostId}/${sid}`)?.title,
+        (sid: string): string | undefined => ownSessionTitle(this.store.findSession(`${this.hostId}/${sid}`)),
         this.lang(),
       );
     });
@@ -217,7 +219,7 @@ export struct BotWorkRecordPage {
         // Top bar
         Row({ space: 10 }) {
           Button() {
-            KettuIcon({ icon: 'back', iconSize: 19, tint: this.palette.ink });
+            BackArrow({ iconSize: 19, tint: this.palette.ink, onBack: (): void => this.onBack() });
           }
           .type(ButtonType.Circle)
           .width(38)

@@ -19,7 +19,7 @@ export interface ProjectSessionGroup {
   kind: ProjectSessionGroupKind;
   monthYear?: number;
   monthIndex?: number;
-  nodes: HomeNode[];
+  rows: HomeRow[];
 }
 
 export type UnlistedOrderPlacement = 'top' | 'bottom';
@@ -55,66 +55,124 @@ export function computeDateBucket(ms: number, nowMs: number = Date.now(), weekSt
   return { kind: 'month', key: `month:${year}-${month}`, monthYear: year, monthIndex: month };
 }
 
-function compareLatest(a: HomeNode, b: HomeNode): number {
-  if (a.updatedAt !== b.updatedAt) return b.updatedAt - a.updatedAt;
-  if (a.createdAt !== b.createdAt) return b.createdAt - a.createdAt;
-  const pa = homeNodeParentId(a);
-  const pb = homeNodeParentId(b);
-  return pa < pb ? -1 : pa > pb ? 1 : 0;
+/** The fewest work sessions of one Bot in a project that fold into one row. */
+export const BOT_WORK_FOLDS_FROM: number = 2;
+
+/** A row of a project's list: a session or a task, or the work sessions one Bot has there. */
+export interface HomeRow {
+  /** The session's or the task's id, or the fold's own, which the computer's custom order names it by too. */
+  id: string;
+  /** Where a fold keeps whether it is open. */
+  foldKey: string;
+  /** The Bot whose work sessions these are; absent for a session or a task on its own. */
+  botId?: string;
+  /** One session or task, or the Bot's sessions, the latest first. Never empty. */
+  nodes: HomeNode[];
+  title: string;
+  updatedAt: number;
+  createdAt: number;
+  pinnedAt?: number;
 }
 
-function compareNewest(a: HomeNode, b: HomeNode): number {
-  if (a.createdAt !== b.createdAt) return b.createdAt - a.createdAt;
-  if (a.updatedAt !== b.updatedAt) return b.updatedAt - a.updatedAt;
-  const pa = homeNodeParentId(a);
-  const pb = homeNodeParentId(b);
-  return pa < pb ? -1 : pa > pb ? 1 : 0;
+function singleRow(node: HomeNode): HomeRow {
+  const id = homeNodeParentId(node);
+  return {
+    id,
+    foldKey: `${node.hostId}/${id}`,
+    nodes: [node],
+    title: homeNodeTitle(node),
+    updatedAt: node.updatedAt,
+    createdAt: node.createdAt,
+    pinnedAt: node.pinnedAt,
+  };
 }
 
-function comparePinOrder(a: HomeNode, b: HomeNode): number {
+function workBotId(node: HomeNode): string {
+  return node.session?.origin === 'bot_work' ? (node.session.bot?.botId ?? '') : '';
+}
+
+/**
+ * `nodes` as rows, the work sessions of each Bot that has several among them as one, in the first
+ * one's place. Without a project nothing folds.
+ */
+export function homeRows(nodes: ReadonlyArray<HomeNode>, projectPath?: string): HomeRow[] {
+  const work = new Map<string, HomeNode[]>();
+  if (projectPath !== undefined) {
+    for (let i = 0; i < nodes.length; i++) {
+      const botId = workBotId(nodes[i]);
+      if (botId.length === 0) continue;
+      const list = work.get(botId) ?? [];
+      list.push(nodes[i]);
+      work.set(botId, list);
+    }
+  }
+  const rows: HomeRow[] = [];
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    const botId = workBotId(node);
+    const group = botId.length > 0 ? work.get(botId) : undefined;
+    if (group === undefined || group.length < BOT_WORK_FOLDS_FROM) {
+      rows.push(singleRow(node));
+      continue;
+    }
+    if (group[0].id !== node.id) continue;
+    const latest = group.slice().sort(compareNodeLatestDesc);
+    const id = `bot-work:${botId}:${projectPath}`;
+    rows.push({
+      id,
+      foldKey: `${node.hostId}/${id}`,
+      botId,
+      nodes: latest,
+      title: node.session?.bot?.botName ?? botId,
+      updatedAt: latest[0].updatedAt,
+      createdAt: Math.max(...latest.map((n: HomeNode): number => n.createdAt)),
+    });
+  }
+  return rows;
+}
+
+function compareRowIds(a: HomeRow, b: HomeRow): number {
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+function compareLatest(a: HomeRow, b: HomeRow): number {
+  if (a.updatedAt !== b.updatedAt) return b.updatedAt - a.updatedAt;
+  if (a.createdAt !== b.createdAt) return b.createdAt - a.createdAt;
+  return compareRowIds(a, b);
+}
+
+function compareNewest(a: HomeRow, b: HomeRow): number {
+  if (a.createdAt !== b.createdAt) return b.createdAt - a.createdAt;
+  if (a.updatedAt !== b.updatedAt) return b.updatedAt - a.updatedAt;
+  return compareRowIds(a, b);
+}
+
+function comparePinOrder(a: HomeRow, b: HomeRow): number {
   const x = a.pinnedAt ?? 0;
   const y = b.pinnedAt ?? 0;
   if (x !== y) return x - y;
-  const pa = homeNodeParentId(a);
-  const pb = homeNodeParentId(b);
-  return pa < pb ? -1 : pa > pb ? 1 : 0;
+  return compareRowIds(a, b);
 }
 
-function compareByName(a: HomeNode, b: HomeNode): number {
-  const ta = homeNodeTitle(a);
-  const tb = homeNodeTitle(b);
-  const cmp = ta.localeCompare(tb, undefined, { sensitivity: 'base', numeric: true });
+function compareByName(a: HomeRow, b: HomeRow): number {
+  const cmp = a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true });
   if (cmp !== 0) return cmp;
   if (a.updatedAt !== b.updatedAt) return b.updatedAt - a.updatedAt;
-  const pa = homeNodeParentId(a);
-  const pb = homeNodeParentId(b);
-  return pa < pb ? -1 : pa > pb ? 1 : 0;
+  return compareRowIds(a, b);
 }
 
-/** Sorts a list of HomeNodes according to desktop's SessionSort + optional custom order. */
-export function sortProjectNodes(
-  nodes: ReadonlyArray<HomeNode>,
+/** Sorts rows according to desktop's SessionSort + optional custom order. */
+export function sortHomeRows(
+  rows: ReadonlyArray<HomeRow>,
   sort: SessionSort,
   order: ReadonlyArray<string> | undefined,
   unlisted: UnlistedOrderPlacement,
-): HomeNode[] {
-  const copy = nodes.slice();
-  if (sort === 'activity') {
-    copy.sort(compareLatest);
-    return copy;
-  }
-  if (sort === 'created') {
-    copy.sort(compareNewest);
-    return copy;
-  }
-  if (sort === 'pin') {
-    copy.sort(comparePinOrder);
-    return copy;
-  }
-  if (sort === 'name') {
-    copy.sort(compareByName);
-    return copy;
-  }
+): HomeRow[] {
+  const copy = rows.slice();
+  if (sort === 'activity') return copy.sort(compareLatest);
+  if (sort === 'created') return copy.sort(compareNewest);
+  if (sort === 'pin') return copy.sort(comparePinOrder);
+  if (sort === 'name') return copy.sort(compareByName);
   // custom order
   const rank = new Map<string, number>();
   if (order !== undefined) {
@@ -124,9 +182,9 @@ export function sortProjectNodes(
       }
     }
   }
-  copy.sort((a: HomeNode, b: HomeNode): number => {
-    const rx = rank.get(homeNodeParentId(a));
-    const ry = rank.get(homeNodeParentId(b));
+  copy.sort((a: HomeRow, b: HomeRow): number => {
+    const rx = rank.get(a.id);
+    const ry = rank.get(b.id);
     if (rx !== undefined && ry !== undefined) return rx - ry;
     if (rx !== undefined && ry === undefined) return unlisted === 'bottom' ? -1 : 1;
     if (rx === undefined && ry !== undefined) return unlisted === 'top' ? -1 : 1;
@@ -138,7 +196,8 @@ export function sortProjectNodes(
 /**
  * Groups a project's sessions and tasks in exact desktop sidebar order:
  * pinned rows first (in Pinned group's order), then the rest grouped by day/month for
- * `activity` / `created`, or as a single `all` group for `name` / `custom`.
+ * `activity` / `created`, or as a single `all` group for `name` / `custom`. With `projectPath`,
+ * the rest has one row for each Bot that has several work sessions there.
  */
 export function groupProjectSessions(
   nodes: ReadonlyArray<HomeNode>,
@@ -148,40 +207,34 @@ export function groupProjectSessions(
   pinnedOrder: ReadonlyArray<string> | undefined,
   nowMs: number = Date.now(),
   weekStartsOn: number = 0,
+  projectPath?: string,
 ): ProjectSessionGroup[] {
-  const pinned: HomeNode[] = [];
-  const rest: HomeNode[] = [];
-  for (let i = 0; i < nodes.length; i++) {
-    if (nodes[i].pinnedAt !== undefined) {
-      pinned.push(nodes[i]);
-    } else {
-      rest.push(nodes[i]);
-    }
-  }
+  const pinned = nodes.filter((n: HomeNode): boolean => n.pinnedAt !== undefined);
+  const rest = nodes.filter((n: HomeNode): boolean => n.pinnedAt === undefined);
   const groups: ProjectSessionGroup[] = [];
   if (pinned.length > 0) {
     groups.push({
       key: 'pinned',
       kind: 'pinned',
-      nodes: sortProjectNodes(pinned, pinnedSort, pinnedOrder, 'bottom'),
+      rows: sortHomeRows(homeRows(pinned), pinnedSort, pinnedOrder, 'bottom'),
     });
   }
-  const ordered = sortProjectNodes(rest, sort, order, 'top');
+  const ordered = sortHomeRows(homeRows(rest, projectPath), sort, order, 'top');
   if (sort === 'activity' || sort === 'created') {
     for (let i = 0; i < ordered.length; i++) {
-      const node = ordered[i];
-      const at = sort === 'created' ? node.createdAt : node.updatedAt;
+      const row = ordered[i];
+      const at = sort === 'created' ? row.createdAt : row.updatedAt;
       const bucket = computeDateBucket(at, nowMs, weekStartsOn);
       const last = groups.length > 0 ? groups[groups.length - 1] : undefined;
       if (last !== undefined && last.key === bucket.key) {
-        last.nodes.push(node);
+        last.rows.push(row);
       } else {
         groups.push({
           key: bucket.key,
           kind: bucket.kind,
           monthYear: bucket.monthYear,
           monthIndex: bucket.monthIndex,
-          nodes: [node],
+          rows: [row],
         });
       }
     }
@@ -189,35 +242,25 @@ export function groupProjectSessions(
     groups.push({
       key: 'all',
       kind: 'all',
-      nodes: ordered,
+      rows: ordered,
     });
   }
   return groups;
 }
 
-/**
- * 按与桌面侧边栏 / ProjectPage 一致的规则排序项目下所有根会话与任务：
- * 置顶项始终在前，其余按项目自身的 `sessionSort` 与 `sessionOrder` 排序，供首页展开树使用。
- */
-export function orderProjectTreeNodes(
-  nodes: ReadonlyArray<HomeNode>,
-  sort: SessionSort,
-  order: ReadonlyArray<string> | undefined,
-  pinnedSort: SessionSort = 'pin',
-  pinnedOrder: ReadonlyArray<string> | undefined = undefined,
-): HomeNode[] {
-  const pinned: HomeNode[] = [];
-  const rest: HomeNode[] = [];
-  for (let i = 0; i < nodes.length; i++) {
-    if (nodes[i].pinnedAt !== undefined) {
-      pinned.push(nodes[i]);
-    } else {
-      rest.push(nodes[i]);
-    }
+/** A project's rows in the order its computer keeps for it, the pinned ones first, as Home lists them. */
+export function orderProjectRows(row: HomeProjectRowModel, settings: NoProject | undefined): HomeRow[] {
+  const sort: SessionSort = (row.project !== undefined ? row.project.sessionSort : settings?.sessionSort) ?? 'activity';
+  const order = row.project !== undefined ? row.project.sessionOrder : settings?.sessionOrder;
+  const groups = groupProjectSessions(
+    row.nodes, sort, order, settings?.pinnedSessionSort ?? 'pin', settings?.pinnedSessionOrder,
+    Date.now(), 0, row.project?.path,
+  );
+  const out: HomeRow[] = [];
+  for (let i = 0; i < groups.length; i++) {
+    for (let j = 0; j < groups[i].rows.length; j++) out.push(groups[i].rows[j]);
   }
-  const sortedPinned = pinned.length > 0 ? sortProjectNodes(pinned, pinnedSort, pinnedOrder, 'bottom') : [];
-  const sortedRest = rest.length > 0 ? sortProjectNodes(rest, sort, order, 'top') : [];
-  return sortedPinned.concat(sortedRest);
+  return out;
 }
 
 /** Returns true when a HomeNode's title, branch, or any child session matches `query`. */
@@ -268,7 +311,8 @@ export interface HomeProjectRowModel {
   panelSession?: SessionSummary;
 }
 
-function isLimitOrFailedSummary(summary: SessionSummary): 'limit' | 'failed' | undefined {
+/** How a session's last turn stopped, when a plan limit or an error stopped it. */
+export function sessionStoppedKind(summary: SessionSummary): 'limit' | 'failed' | undefined {
   const reason = summary.lastTurn?.reason ?? summary.lastTurnReason;
   if (reason === 'limit') return 'limit';
   if (reason === 'failed' || summary.phase === 'error' || summary.status === 'failed') return 'failed';
@@ -294,7 +338,7 @@ export function computeHomeProjectLine(nodes: ReadonlyArray<HomeNode>): HomeProj
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i];
     if (node.session === undefined) continue;
-    const stopKind = isLimitOrFailedSummary(node.session);
+    const stopKind = sessionStoppedKind(node.session);
     if (stopKind !== undefined && (i === 0 || (node.session.attention !== undefined && node.session.attention !== 'none') || node.session.unread)) {
       return { kind: 'stopped', nodes: [node], stoppedSummary: node.session, stoppedKind: stopKind };
     }
@@ -315,7 +359,7 @@ function compareNodeLatestDesc(a: HomeNode, b: HomeNode): number {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
-function buildRowModel(host: HostSummary, project: Project | undefined, nodes: HomeNode[]): HomeProjectRowModel {
+export function buildHomeProjectRow(host: HostSummary, project: Project | undefined, nodes: HomeNode[]): HomeProjectRowModel {
   const sortedNodes = nodes.slice().sort(compareNodeLatestDesc);
   const line = computeHomeProjectLine(sortedNodes);
   let runningSession: SessionSummary | undefined = undefined;
@@ -424,7 +468,7 @@ export function buildHomeProjectsForHost(
   }
   const out: HomeProjectRowModel[] = [];
   if (scratch.length > 0) {
-    out.push(buildRowModel(host, undefined, scratch));
+    out.push(buildHomeProjectRow(host, undefined, scratch));
   }
   const pinned: Project[] = [];
   const unpinned: Project[] = [];
@@ -440,11 +484,11 @@ export function buildHomeProjectsForHost(
   const orderedPinned = orderPinnedProjects(pinned, pinnedProjectOrder);
   for (let j = 0; j < orderedPinned.length; j++) {
     const project = orderedPinned[j];
-    out.push(buildRowModel(host, project, byPath.get(project.path) ?? []));
+    out.push(buildHomeProjectRow(host, project, byPath.get(project.path) ?? []));
   }
   for (let j = 0; j < unpinned.length; j++) {
     const project = unpinned[j];
-    out.push(buildRowModel(host, project, byPath.get(project.path) ?? []));
+    out.push(buildHomeProjectRow(host, project, byPath.get(project.path) ?? []));
   }
   return out;
 }

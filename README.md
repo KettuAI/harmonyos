@@ -74,8 +74,9 @@ Pure ArkTS-compatible library with zero Node.js or browser-only globals, tested 
 ### `entry` HAP — Native ArkUI MVP
 
 - **Design system**: 1:1 port of Kettu's light & dark semantic palette from `KettuAI/ios`, 7 scalable text sizes, and instant English / Simplified Chinese switching
-- **Adaptive layout**: Phone 4-tab shell (`Sessions`, `Bots`, `Artifacts`, `Usage`) and tablet / foldable split-pane mode (`>= 720vp`)
-- **Usage** shows plan limits, token composition, trends, breakdowns and activity for the selected computers.
+- **Adaptive layout**: Four icon-only tabs (`Home`, `Library`, `Routines`, `Computers`) with a New session button; tablets and foldables split from 600 vp, dock the list from 850 vp and fit a third column from 1100 vp
+- **Home** is one list of Bots and projects, grouped by computer, with a computer switcher that shows live load, search, display options, long-press menus, swipe actions and Undo
+- **Usage**, opened from its icon on Home, shows plan limits, token composition, trends, breakdowns and activity for the selected computers.
 - **Account and chat**: Browser sign-in, saved computer pairings, live session lists, session creation, text messaging and streamed replies.
 - **Account devices & official relay**: after sign-in the account's computers show on the Computers page and in onboarding with one-tap quick-connect through the official relay (discovery pairing with the shared 6-digit code). The Connection settings screen ports the iOS ConnectionView: the official-relay toggle, selectable relay nodes with live speed testing, how each computer is reached now, and what the relay can and cannot see.
 - **Session experience** follows the iOS conversation flow with Markdown, grouped tool output and image previews, plan progress, live run status, history paging, approvals and structured answers. The rounded composer supports host-provided model and mode choices, stop, queue editing and immediate send, plus saved drafts and messages held during reconnection.
@@ -92,7 +93,7 @@ Use [KettuAI/ios](https://github.com/KettuAI/ios) and [KettuAI/android](https://
 | **Batch 1 — Foundation & MVP** | `@kettu/kit` protocol core + 4 vector suites + ArkUI theme & core screens | Done (protocol CI green) |
 | **Milestone 1.5 — DevEco Bring-Up** | Test signed builds and live pairing with production macOS, Linux and Windows computers | **Help wanted** |
 | **Batch 2 — Full Workbench** | Full **Bots** coordinator, **Workflows** canvas, **Files** browser, **Git Changes**, VT100 **Terminal**, **New Session** wizard | **Help wanted** |
-| **Batch 3 — HarmonyOS Native** | **ArkWeb** sandboxed Artifacts, **Routines**, **Huawei Push Kit** E2EE notifications, **FormExtensionAbility** widgets, **ShareExtensionAbility** | **Help wanted** |
+| **Batch 3 — HarmonyOS Native** | **ArkWeb** sandboxed Artifacts, **Routines**, **local notifications** while the app runs, **FormExtensionAbility** widgets, **ShareExtensionAbility** | **Help wanted** |
 
 ## Privacy & End-to-End Encryption
 

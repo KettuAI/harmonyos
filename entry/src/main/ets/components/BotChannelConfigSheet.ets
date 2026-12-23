@@ -26,6 +26,8 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { botChannelDotColor, BotPluginIconTile } from './BotBadges';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { SettingSwitch } from './SettingSwitch';
+import { MenuInk, popMenuOptions } from './PopMenu';
 
 @Component
 export struct BotChannelConfigSheet {
@@ -218,6 +220,7 @@ export struct BotChannelConfigSheet {
           .onClick((): void => { void this.configure({ hasDefaultBotId: true, defaultBotId: b.id }); });
       }, (b: BotView): string => b.id);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -231,6 +234,7 @@ export struct BotChannelConfigSheet {
           });
       }, (m: string): string => m);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   build() {
@@ -356,12 +360,12 @@ export struct BotChannelConfigSheet {
                 .fontSize(scaledFont(14.5, this.store.textSizeIndex))
                 .fontColor(this.palette.ink);
               Blank();
-              Toggle({ type: ToggleType.Switch, isOn: this.liveChannel().config.enabled })
-                .selectedColor(this.palette.switchOn)
-                .enabled(this.hostConnected() && !this.busy)
-                .onChange((isOn: boolean): void => {
-                  if (isOn !== this.liveChannel().config.enabled) void this.configure({ enabled: isOn });
-                });
+              SettingSwitch({
+                on: this.liveChannel().config.enabled,
+                usable: this.hostConnected() && !this.busy,
+                onColor: this.palette.switchOn, track: this.palette.track,
+                onSet: (isOn: boolean) => this.configure({ enabled: isOn }),
+              });
             }
             .width('100%')
             .constraintSize({ minHeight: 48 })
@@ -374,14 +378,12 @@ export struct BotChannelConfigSheet {
                   .fontSize(scaledFont(14.5, this.store.textSizeIndex))
                   .fontColor(this.palette.ink);
                 Blank();
-                Toggle({ type: ToggleType.Switch, isOn: this.currentBinding().enabled })
-                  .selectedColor(this.palette.switchOn)
-                  .enabled(this.hostConnected() && !this.busy)
-                  .onChange((isOn: boolean): void => {
-                    if (isOn !== this.currentBinding().enabled) {
-                      void this.bind(this.bot!.id, { enabled: isOn });
-                    }
-                  });
+                SettingSwitch({
+                  on: this.currentBinding().enabled,
+                  usable: this.hostConnected() && !this.busy,
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (isOn: boolean) => this.bind(this.bot!.id, { enabled: isOn }),
+                });
               }
               .width('100%')
               .constraintSize({ minHeight: 48 })
@@ -402,7 +404,7 @@ export struct BotChannelConfigSheet {
                   KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint });
                 }
                 .enabled(this.hostConnected() && !this.busy)
-                .bindMenu(this.DefaultBotMenu);
+                .bindMenu(this.DefaultBotMenu, popMenuOptions(this.palette));
               }
               .width('100%')
               .constraintSize({ minHeight: 48 })
@@ -426,7 +428,7 @@ export struct BotChannelConfigSheet {
                   KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint });
                 }
                 .enabled(this.hostConnected() && !this.busy)
-                .bindMenu(this.ReplyModeMenu);
+                .bindMenu(this.ReplyModeMenu, popMenuOptions(this.palette));
               }
               .width('100%')
               .constraintSize({ minHeight: 48 })
@@ -440,14 +442,12 @@ export struct BotChannelConfigSheet {
                   .fontSize(scaledFont(14.5, this.store.textSizeIndex))
                   .fontColor(this.palette.ink);
                 Blank();
-                Toggle({ type: ToggleType.Switch, isOn: this.liveChannel().config.allowGroupMention })
-                  .selectedColor(this.palette.switchOn)
-                  .enabled(this.hostConnected() && !this.busy)
-                  .onChange((isOn: boolean): void => {
-                    if (isOn !== this.liveChannel().config.allowGroupMention) {
-                      void this.configure({ allowGroupMention: isOn });
-                    }
-                  });
+                SettingSwitch({
+                  on: this.liveChannel().config.allowGroupMention,
+                  usable: this.hostConnected() && !this.busy,
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (isOn: boolean) => this.configure({ allowGroupMention: isOn }),
+                });
               }
               .width('100%')
               .constraintSize({ minHeight: 48 })

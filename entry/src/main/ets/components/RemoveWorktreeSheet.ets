@@ -12,6 +12,7 @@ import { sessionStrings } from '../theme/SessionStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { SettingSwitch } from './SettingSwitch';
 
 @Component
 export struct RemoveWorktreeSheet {
@@ -162,9 +163,11 @@ export struct RemoveWorktreeSheet {
                   .fontSize(scaledFont(14, this.store.textSizeIndex))
                   .fontColor(this.palette.ink)
                   .layoutWeight(1);
-                Toggle({ type: ToggleType.Switch, isOn: this.stopOthers })
-                  .selectedColor(this.palette.switchOn)
-                  .onChange((isOn: boolean): void => { this.stopOthers = isOn; });
+                SettingSwitch({
+                  on: this.stopOthers,
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (isOn: boolean): void => { this.stopOthers = isOn; },
+                });
               }
               .width('100%')
               .padding({ left: 28 });

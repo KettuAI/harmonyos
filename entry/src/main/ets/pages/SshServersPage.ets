@@ -49,6 +49,10 @@ import { HostIcon } from '../components/HostIcon';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY, TOP_INSET_KEY } from '../entryability/EntryAbility';
+import { SettingSwitch } from '../components/SettingSwitch';
+import { DrawerSize } from '../theme/Metrics';
+import { Scrim } from '../components/Scrim';
+import { BackArrow } from '../components/BackStep';
 
 type SshTierFilter = 'all' | 'standard' | 'production';
 const SSH_TIER_FILTERS: SshTierFilter[] = ['all', 'standard', 'production'];
@@ -500,12 +504,11 @@ export struct SshServersPage {
                       .fontWeight(FontWeight.Medium)
                       .fontColor(this.palette.ink)
                       .layoutWeight(1)
-                    Toggle({
-                      type: ToggleType.Switch,
-                      isOn: this.confirmedMismatchIds.includes(pr.serverId),
+                    SettingSwitch({
+                      on: this.confirmedMismatchIds.includes(pr.serverId),
+                      onColor: this.palette.switchOn, track: this.palette.track,
+                      onSet: (isOn: boolean): void => this.toggleMismatchConfirm(pr.serverId, isOn),
                     })
-                      .selectedColor(this.palette.switchOn)
-                      .onChange((isOn: boolean) => this.toggleMismatchConfirm(pr.serverId, isOn))
                   }
                   .width('100%')
                 }
@@ -721,15 +724,11 @@ export struct SshServersPage {
             .alignItems(HorizontalAlign.Start)
             .layoutWeight(1)
 
-            Toggle({ type: ToggleType.Switch, isOn: this.vault.enabled })
-              .selectedColor(this.palette.switchOn)
-              .onChange((isOn: boolean) => {
-                void setSshVaultEnabled(this.rpc(), isOn).then((snap: SshVaultFullSnapshot) => {
-                  this.vault = snap;
-                }).catch((err: Error) => {
-                  this.store.showToast(err.message, '', undefined, 'alert');
-                });
-              })
+            SettingSwitch({
+              on: this.vault.enabled,
+              onColor: this.palette.switchOn, track: this.palette.track,
+              onSet: (isOn: boolean) => setSshVaultEnabled(this.rpc(), isOn).then((snap: SshVaultFullSnapshot): void => { this.vault = snap; }),
+            })
           }
           .width('100%')
           .padding(16)
@@ -1467,21 +1466,23 @@ export struct SshServersPage {
     .layoutWeight(1)
   }
 
+  private goBack(): void {
+    if (this.viewMode === 'main') this.onBack();
+    else this.viewMode = 'main';
+  }
+
   build() {
     Stack({ alignContent: Alignment.Center }) {
       Column() {
         Row({ space: 10 }) {
           Button({ type: ButtonType.Circle }) {
-            KettuIcon({ icon: 'chevron-left', iconSize: 18, tint: this.palette.ink })
+            BackArrow({ icon: 'chevron-left', iconSize: 18, tint: this.palette.ink, onBack: (): void => this.goBack() })
           }
           .width(36)
           .height(36)
           .backgroundColor(this.palette.card)
           .border({ width: 0.5, color: this.palette.line })
-          .onClick(() => {
-            if (this.viewMode === 'main') this.onBack();
-            else this.viewMode = 'main';
-          })
+          .onClick((): void => this.goBack())
 
           Column({ space: 2 }) {
             Text(this.viewMode === 'credentials'
@@ -1572,12 +1573,14 @@ export struct SshServersPage {
       .backgroundColor(this.palette.desk)
 
       Column().width(0).height(0).bindSheet($$this.verifySheetOpen, this.VerifyHostKeysSheet, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         dragBar: true,
         backgroundColor: this.palette.card,
         showClose: false,
       })
       Column().width(0).height(0).bindSheet($$this.credSheetOpen, this.CredentialEditorSheet, {
+        radius: DrawerSize.corners,
         height: SheetSize.MEDIUM,
         dragBar: true,
         backgroundColor: this.palette.card,
@@ -1585,11 +1588,7 @@ export struct SshServersPage {
       })
 
       if (this.deleteServerConfirmOpen) {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor(this.palette.scrim)
-          .onClick(() => { this.deleteServerConfirmOpen = false; })
+        Scrim({ shade: this.palette.scrim, onTap: (): void => { this.deleteServerConfirmOpen = false; } });
 
         Column({ space: 14 }) {
           Text(providersThemesStrings(this.lang).sshDeleteServerConfirm.replace('{name}', this.srvAlias || this.srvHost))

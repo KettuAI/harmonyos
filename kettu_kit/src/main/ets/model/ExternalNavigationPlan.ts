@@ -644,8 +644,8 @@ export function parseExternalDeepLink(
 /**
  * Responsive shell layout tiers aligned with g14-tablet & iOS Duo/iPad adaptation:
  * - `compact` (< 600 vp): phone / folded Mate X8 outer screen / 1/3 split -> bottom dock + sheet workbench.
- * - `compact_split` (600 .. < 820 vp): unfolded Mate X8 portrait / tablet half split -> drawer sidebar + floating workbench card.
- * - `medium_split` (820 .. < 1100 vp): unfolded Mate X8 landscape / MatePad portrait -> 2-col docked (Sidebar + Detail, yields sidebar when Workbench docks).
+ * - `compact_split` (600 .. < 850 vp): unfolded Mate X8 portrait / tablet half split -> drawer sidebar + floating workbench card.
+ * - `medium_split` (850 .. < 1100 vp): unfolded Mate X8 landscape / MatePad portrait -> 2-col docked (Sidebar + Detail, yields sidebar when Workbench docks).
  * - `wide_three_col` (>= 1100 vp): MatePad Pro 13 landscape -> 3-col docked (Sidebar + Detail + 402 vp Workbench).
  */
 export type AdaptiveWidthTier = 'compact' | 'compact_split' | 'medium_split' | 'wide_three_col';
@@ -663,7 +663,7 @@ export interface AdaptiveLayoutMetrics {
 }
 
 export const COMPACT_SPLIT_MIN_VP: number = 600;
-export const MEDIUM_SPLIT_MIN_VP: number = 820;
+export const MEDIUM_SPLIT_MIN_VP: number = 850;
 export const WIDE_THREE_COL_MIN_VP: number = 1100;
 export const COMPACT_HEIGHT_MAX_VP: number = 680;
 

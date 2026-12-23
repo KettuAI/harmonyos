@@ -30,6 +30,7 @@ import { PageTitleBar } from '../components/PageTitleBar';
 import { showAppToast } from '../components/ToastOverlay';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SettingSwitch } from '../components/SettingSwitch';
 
 @Component
 export struct HostPluginsSettingsPage {
@@ -68,6 +69,11 @@ export struct HostPluginsSettingsPage {
     const _rev = this.store.hostAdminRevision;
     void _rev;
     return this.store.hostPluginsByHost[this.hostId] ?? [];
+  }
+
+  /** A row gets its plugin once, so what can change is read from the plugin as it is. */
+  private nowOf(plugin: InstalledKettuPlugin): InstalledKettuPlugin {
+    return this.plugins().find((p: InstalledKettuPlugin): boolean => p.id === plugin.id) ?? plugin;
   }
 
   private draftKey(pluginId: string, key: string): string {
@@ -125,14 +131,11 @@ export struct HostPluginsSettingsPage {
                 .fontSize(scaledFont(11.5, this.store.textSizeIndex)).fontColor(this.palette.ink3);
             }
           }.alignItems(HorizontalAlign.Start).layoutWeight(1);
-          Toggle({
-            type: ToggleType.Switch,
-            isOn: plugin.values[setting.key]?.boolValue ?? setting.defaultBool ?? false,
-          })
-            .selectedColor(this.palette.switchOn)
-            .onChange((isOn: boolean): void => {
-              void this.store.setHostPluginSetting(this.hostId, plugin.id, setting.key, isOn);
-            });
+          SettingSwitch({
+            on: this.nowOf(plugin).values[setting.key]?.boolValue ?? setting.defaultBool ?? false,
+            onColor: this.palette.switchOn, track: this.palette.track,
+            onSet: (isOn: boolean) => this.store.setHostPluginSetting(this.hostId, plugin.id, setting.key, isOn),
+          });
         }.width('100%');
       } else if (setting.type === 'select' && setting.options !== undefined) {
         Column({ space: 6 }) {
@@ -288,13 +291,11 @@ export struct HostPluginsSettingsPage {
                     this.expandedPluginId = this.expandedPluginId === plugin.id ? '' : plugin.id;
                   });
 
-                  Toggle({ type: ToggleType.Switch, isOn: plugin.enabled })
-                    .selectedColor(this.palette.switchOn)
-                    .onChange((isOn: boolean): void => {
-                      if (isOn !== plugin.enabled) {
-                        void this.store.setHostPluginEnabled(this.hostId, plugin.id, isOn);
-                      }
-                    });
+                  SettingSwitch({
+                    on: plugin.enabled,
+                    onColor: this.palette.switchOn, track: this.palette.track,
+                    onSet: (isOn: boolean) => this.store.setHostPluginEnabled(this.hostId, plugin.id, isOn),
+                  });
                 }.width('100%');
 
                 if (plugin.held !== undefined) {

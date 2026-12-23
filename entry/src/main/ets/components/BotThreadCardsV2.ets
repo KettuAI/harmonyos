@@ -25,6 +25,7 @@ import {
   permissionAllows,
   permissionRiskOf,
   resolveBotWorkExecutionLevel,
+  ownSessionTitle,
 } from '@kettu/kit';
 import type {
   BotChannelReplyEntry,
@@ -74,6 +75,8 @@ import {
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { DrawerSize } from '../theme/Metrics';
+import { MenuInk, popMenuOptions } from './PopMenu';
 
 // MARK: 1. BotReceiptCard (bot_receipt)
 
@@ -558,6 +561,7 @@ export struct BotTargetAccessCard {
           .onClick((): void => { this.chosenLevel = lvl; });
       }, (lvl: BotGrantLevel): string => lvl);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   build() {
@@ -636,7 +640,7 @@ export struct BotTargetAccessCard {
             .padding({ left: 10, right: 10, top: 6, bottom: 6 })
             .borderRadius(999)
             .backgroundColor(this.palette.subtle)
-            .bindMenu(this.LevelMenu);
+            .bindMenu(this.LevelMenu, popMenuOptions(this.palette));
           }
 
           if (this.isRegisterProjectOnly()) {
@@ -1145,6 +1149,7 @@ export struct BotChannelReplyCard {
       .borderRadius(16)
       .border({ width: 0.8, color: this.palette.attRing })
       .bindSheet($$this.editing, this.EditSheet, {
+        radius: DrawerSize.corners,
         height: SheetSize.MEDIUM,
         dragBar: true,
         showClose: false,
@@ -1615,7 +1620,7 @@ export struct BotWorkReadOnlyBar {
             .backgroundColor(this.palette.primaryBg)
             .onClick((): void => {
               const bid = this.botRef()!.botId;
-              const title = this.summary?.title ?? this.thread.title ?? this.rawSessionId();
+              const title = ownSessionTitle(this.summary) || this.thread.title || this.rawSessionId();
               const quote = this.lang === 'zh-CN' ? `关于“${title}”：` : `Regarding "${title}": `;
               this.onTellBot(this.homeHostId(), bid, this.resolveSourceChatId(bid), quote);
             });

@@ -52,6 +52,10 @@ import { DARK_PALETTE, ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SettingSwitch } from '../components/SettingSwitch';
+import { DrawerSize } from '../theme/Metrics';
+import { BackArrow } from '../components/BackStep';
+import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 type InspectorTab = 'overview' | 'tools' | 'calls' | 'logs' | 'settings';
 type ToolFilter = 'all' | 'on' | 'off' | 'held';
@@ -375,11 +379,11 @@ export struct McpServerPage {
     }
   }
 
-  private toggleServerOn(isOn: boolean): void {
+  private async toggleServerOn(isOn: boolean): Promise<void> {
     if (this.server === null) return;
     const next = cloneServer(this.server);
     next.on = isOn;
-    void this.saveServerMutation(next);
+    await this.saveServerMutation(next);
   }
 
   private activeTerminalNames(): string[] {
@@ -471,13 +475,13 @@ export struct McpServerPage {
     }
   }
 
-  private toggleTool(toolName: string): void {
+  private async toggleTool(toolName: string): Promise<void> {
     if (this.server === null) return;
     const next = cloneServer(this.server);
     const idx = next.toolsOff.indexOf(toolName);
     if (idx >= 0) next.toolsOff.splice(idx, 1);
     else next.toolsOff.push(toolName);
-    void this.saveServerMutation(next);
+    await this.saveServerMutation(next);
   }
 
   private isAgentEnabled(agentId: string): boolean {
@@ -854,6 +858,7 @@ export struct McpServerPage {
           this.selectTab('settings');
         });
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   private summaryStatusLabel(srv: McpLibraryServer): string {
@@ -1145,23 +1150,19 @@ export struct McpServerPage {
             });
 
             if (this.terminalToggleRevision % 2 === 0) {
-              Toggle({ type: ToggleType.Switch, isOn: this.alsoInTerminalChecked(srv) })
-                .selectedColor(this.palette.switchOn)
-                .enabled(!this.saving)
-                .onChange((isOn: boolean): void => {
-                  if (isOn !== this.alsoInTerminalChecked(srv)) {
-                    void this.toggleAlsoInTerminal(isOn);
-                  }
-                });
+              SettingSwitch({
+                on: this.alsoInTerminalChecked(this.server ?? srv),
+                usable: !this.saving,
+                onColor: this.palette.switchOn, track: this.palette.track,
+                onSet: (isOn: boolean) => this.toggleAlsoInTerminal(isOn),
+              });
             } else {
-              Toggle({ type: ToggleType.Switch, isOn: this.alsoInTerminalChecked(srv) })
-                .selectedColor(this.palette.switchOn)
-                .enabled(!this.saving)
-                .onChange((isOn: boolean): void => {
-                  if (isOn !== this.alsoInTerminalChecked(srv)) {
-                    void this.toggleAlsoInTerminal(isOn);
-                  }
-                });
+              SettingSwitch({
+                on: this.alsoInTerminalChecked(this.server ?? srv),
+                usable: !this.saving,
+                onColor: this.palette.switchOn, track: this.palette.track,
+                onSet: (isOn: boolean) => this.toggleAlsoInTerminal(isOn),
+              });
             }
           }
           .width('100%')
@@ -1218,12 +1219,11 @@ export struct McpServerPage {
                 .alignItems(HorizontalAlign.Start)
                 .layoutWeight(1);
 
-                Toggle({ type: ToggleType.Switch, isOn: srv.toolsOff.indexOf(tool.name) < 0 })
-                  .selectedColor(this.palette.switchOn)
-                  .onChange((isOn: boolean): void => {
-                    const currentlyOn = srv.toolsOff.indexOf(tool.name) < 0;
-                    if (isOn !== currentlyOn) this.toggleTool(tool.name);
-                  });
+                SettingSwitch({
+                  on: (this.server ?? srv).toolsOff.indexOf(tool.name) < 0,
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (_isOn: boolean) => this.toggleTool(tool.name),
+                });
               }
               .width('100%')
               .padding({ left: 16, right: 16, top: 10, bottom: 10 })
@@ -1350,11 +1350,11 @@ export struct McpServerPage {
               .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.ink)
               .layoutWeight(1);
-            Toggle({ type: ToggleType.Switch, isOn: srv.on })
-              .selectedColor(this.palette.switchOn)
-              .onChange((isOn: boolean): void => {
-                if (isOn !== srv.on) this.toggleServerOn(isOn);
-              });
+            SettingSwitch({
+              on: (this.server ?? srv).on,
+              onColor: this.palette.switchOn, track: this.palette.track,
+              onSet: (isOn: boolean) => this.toggleServerOn(isOn),
+            });
           }
           .width('100%')
           .padding({ left: 16, right: 16, top: 12, bottom: 12 });
@@ -1536,9 +1536,11 @@ export struct McpServerPage {
                 .borderRadius(8)
                 .onClick((): void => { this.reviewSheetOpen = true; });
             } else {
-              Toggle({ type: ToggleType.Switch, isOn: srv.toolsOff.indexOf(tool.name) < 0 })
-                .selectedColor(this.palette.switchOn)
-                .onChange((_isOn: boolean): void => this.toggleTool(tool.name));
+              SettingSwitch({
+                on: (this.server ?? srv).toolsOff.indexOf(tool.name) < 0,
+                onColor: this.palette.switchOn, track: this.palette.track,
+                onSet: (_isOn: boolean) => this.toggleTool(tool.name),
+              });
             }
           }
           .width('100%')
@@ -1546,7 +1548,7 @@ export struct McpServerPage {
           .borderRadius(12)
           .backgroundColor(this.palette.card)
           .border({ width: 0.5, color: this.palette.line });
-        }, (tool: McpToolInfo): string => `${tool.name}:${srv.toolsOff.indexOf(tool.name) < 0}:${tool.held === true}`);
+        }, (tool: McpToolInfo): string => `${tool.name}:${tool.held === true}`);
       }
     }
     .width('100%');
@@ -1741,9 +1743,11 @@ export struct McpServerPage {
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.ink)
           .layoutWeight(1);
-        Toggle({ type: ToggleType.Switch, isOn: srv.on })
-          .selectedColor(this.palette.switchOn)
-          .onChange((isOn: boolean): void => this.toggleServerOn(isOn));
+        SettingSwitch({
+          on: (this.server ?? srv).on,
+          onColor: this.palette.switchOn, track: this.palette.track,
+          onSet: (isOn: boolean) => this.toggleServerOn(isOn),
+        });
       }
       .width('100%')
       .padding(14)
@@ -1949,24 +1953,23 @@ export struct McpServerPage {
     .width('100%');
   }
 
+  private goBack(): void {
+    if (this.tab !== 'overview') this.tab = 'overview';
+    else this.onBack();
+  }
+
   build() {
     Column({ space: 0 }) {
       // Top navigation bar
       // Top bar (40vp Back + overflow menu; secondary advanced tabs return to Summary)
       Row({ space: 10 }) {
         Button({ type: ButtonType.Circle }) {
-          KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+          BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.goBack() });
         }
         .width(40)
         .height(40)
         .backgroundColor(this.palette.card)
-        .onClick((): void => {
-          if (this.tab !== 'overview') {
-            this.tab = 'overview';
-          } else {
-            this.onBack();
-          }
-        });
+        .onClick((): void => this.goBack());
 
         if (this.tab !== 'overview') {
           Text(this.tabLabel(this.tab))
@@ -1986,7 +1989,7 @@ export struct McpServerPage {
         .width(40)
         .height(40)
         .backgroundColor(this.palette.card)
-        .bindMenu(this.OverflowMenu);
+        .bindMenu(this.OverflowMenu, popMenuOptions(this.palette));
       }
       .width('100%')
       .height(56)
@@ -2033,26 +2036,31 @@ export struct McpServerPage {
 
       // Separate zero-size sheet anchors
       Column().width(0).height(0).bindSheet($$this.keysSheetOpen, this.KeysSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         showClose: true,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.connectSheetOpen, this.ConnectSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.MEDIUM,
         showClose: true,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.reviewSheetOpen, this.ReviewSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         showClose: true,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.terminalSheetOpen, this.TerminalSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet($$this.uninstallConfirmOpen, this.UninstallConfirmBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.FIT_CONTENT,
         showClose: false,
         backgroundColor: this.palette.desk,

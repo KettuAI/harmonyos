@@ -18,6 +18,7 @@ import type {
   WorkbenchPanelTarget,
   WorkbenchSessionAction,
 } from './SessionWorkbenchSheet';
+import { BackArrow } from './BackStep';
 
 @Component
 export struct SessionWorkbenchPane {
@@ -65,7 +66,7 @@ export struct SessionWorkbenchPane {
       Row({ space: 8 }) {
         if (this.activeTarget !== null) {
           Row({ space: 4 }) {
-            KettuIcon({ icon: 'chevron-left', iconSize: 15, tint: this.palette.control });
+            BackArrow({ icon: 'chevron-left', iconSize: 15, tint: this.palette.control, onBack: (): void => { this.activeTarget = null; } });
             Text(this.copy().backToWorkbench)
               .fontSize(13)
               .fontWeight(FontWeight.Medium)

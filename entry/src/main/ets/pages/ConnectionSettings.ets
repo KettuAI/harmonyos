@@ -36,6 +36,8 @@ import { KettuType, MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from '../components/KettuIcon';
 import { OwnRelayDiscoveryCard } from '../components/OwnRelayDiscoveryCard';
 import { TurnDots } from '../components/TurnDots';
+import { SettingSwitch } from '../components/SettingSwitch';
+import { DrawerSize } from '../theme/Metrics';
 
 @Component
 export struct ConnectionSettings {
@@ -257,11 +259,11 @@ export struct ConnectionSettings {
             .alignItems(HorizontalAlign.Start)
             .layoutWeight(1);
             if (this.account.status === 'signedIn') {
-              Toggle({ type: ToggleType.Switch, isOn: this.regions.relayOn })
-                .selectedColor(this.palette.switchOn)
-                .onChange((on: boolean) => {
-                  relayRegions.setRelayOn(on);
-                });
+              SettingSwitch({
+                on: this.regions.relayOn,
+                onColor: this.palette.switchOn, track: this.palette.track,
+                onSet: (on: boolean): void => relayRegions.setRelayOn(on),
+              });
             } else {
               Text(this.strings.youNeedsAccount)
                 .fontSize(scaledFont(13, this.store.textSizeIndex))
@@ -460,6 +462,7 @@ export struct ConnectionSettings {
         .height(0)
         .hitTestBehavior(HitTestMode.None)
         .bindSheet($$this.pickerOpen, this.OfficialRegionPickerSheet, {
+          radius: DrawerSize.corners,
           detents: [SheetSize.MEDIUM, SheetSize.LARGE],
           dragBar: true,
           showClose: false,

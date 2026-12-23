@@ -55,6 +55,8 @@ import { HostIcon } from './HostIcon';
 import { KettuIcon } from './KettuIcon';
 import { showAppToast } from './ToastOverlay';
 import { TurnDots } from './TurnDots';
+import { SettingSwitch } from './SettingSwitch';
+import { Scrim } from './Scrim';
 
 function formatClockTime(epochMs: number): string {
   const dt = new Date(epochMs);
@@ -149,11 +151,7 @@ export struct SessionOutlineSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => this.onDismiss());
+      Scrim({ shade: this.palette.scrim, onTap: (): void => this.onDismiss() });
 
       Column({ space: 12 }) {
         Column()
@@ -357,11 +355,7 @@ export struct SessionBranchesSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => this.onDismiss());
+      Scrim({ shade: this.palette.scrim, onTap: (): void => this.onDismiss() });
 
       Column({ space: 12 }) {
         Column()
@@ -598,11 +592,7 @@ export struct SessionExportSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => this.onDismiss());
+      Scrim({ shade: this.palette.scrim, onTap: (): void => this.onDismiss() });
 
       Column({ space: 14 }) {
         Column()
@@ -921,11 +911,7 @@ export struct SessionDelegateSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => this.onDismiss());
+      Scrim({ shade: this.palette.scrim, onTap: (): void => this.onDismiss() });
 
       Column({ space: 12 }) {
         Column()
@@ -1074,9 +1060,11 @@ export struct SessionDelegateSheet {
                   .fontSize(scaledFont(14, this.textSizeIndex))
                   .fontColor(this.palette.ink)
                   .layoutWeight(1);
-                Toggle({ type: ToggleType.Switch, isOn: this.useWorktree })
-                  .selectedColor(this.palette.switchOn)
-                  .onChange((isOn: boolean): void => { this.useWorktree = isOn; });
+                SettingSwitch({
+                  on: this.useWorktree,
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (isOn: boolean): void => { this.useWorktree = isOn; },
+                });
               }
               .width('100%')
               .padding({ left: 11, right: 11, top: 8, bottom: 8 })
@@ -1210,11 +1198,7 @@ export struct ForkChoiceSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => { if (!this.busy) this.onDismiss(); });
+      Scrim({ shade: this.palette.scrim, onTap: (): void => { if (!this.busy) this.onDismiss(); } });
 
       Column({ space: 12 }) {
         Column()

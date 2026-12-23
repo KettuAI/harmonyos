@@ -32,6 +32,8 @@ import { DARK_PALETTE, ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { DrawerSize } from '../theme/Metrics';
+import { BackArrow } from '../components/BackStep';
 
 @Component
 export struct MarketplaceYouPage {
@@ -292,7 +294,7 @@ export struct MarketplaceYouPage {
         // Top bar
         Row({ space: 10 }) {
           Button({ type: ButtonType.Circle }) {
-            KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+            BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
           }
           .width(40)
           .height(40)
@@ -776,11 +778,13 @@ export struct MarketplaceYouPage {
         }
 
         Column().width(0).height(0).bindSheet($$this.publishSheetOpen, this.PublishSheetBuilder, {
+          radius: DrawerSize.corners,
           height: SheetSize.LARGE,
           showClose: false,
           backgroundColor: this.palette.desk,
         });
         Column().width(0).height(0).bindSheet($$this.editHandleOpen, this.EditHandleSheet, {
+          radius: DrawerSize.corners,
           height: SheetSize.FIT_CONTENT,
           showClose: false,
           backgroundColor: this.palette.desk,

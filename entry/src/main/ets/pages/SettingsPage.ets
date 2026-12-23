@@ -18,9 +18,12 @@ import {
   KETTU_THEME_BUILTIN_ID,
   parseMarkdown,
 } from '@kettu/kit';
-import type { HarmonyUpdateSnapshot } from '@kettu/kit';
+import { isNotificationKindEnabled } from '@kettu/kit';
+import type { HarmonyUpdateSnapshot, NotificationKindKey } from '@kettu/kit';
+import { settingsBack, settingsForward } from '../state/SettingsTrail';
 import type { AppStore, LanguagePreference, ThemePreference } from '../state/AppStore';
 import { APP_UPDATE_STATE_KEY, appUpdateStore } from '../state/AppUpdateStore';
+import { localNotificationKinds } from '../state/LocalNotices';
 import { resolveEffectiveDeviceName } from '../state/DeviceNameModel';
 import { ACCOUNT_STATE_KEY, accountMessage, accountSession, confirmAccountSignOut, openAccountDevices,
   refreshAccount, signInAccount } from '../state/AccountState';
@@ -36,6 +39,7 @@ import {
   computeAccountLimits, initialAccountState,
 } from '@kettu/kit';
 import { AccountAvatar, AccountLimitBar, AccountPill } from '../components/AccountParts';
+import { DeviceNotices } from '../components/DeviceNotices';
 import { HostIcon } from '../components/HostIcon';
 import { AccountPage } from './AccountPage';
 import { HostNotificationsSettingsPage } from './HostNotificationsSettingsPage';
@@ -92,6 +96,8 @@ import { MarkdownText } from '../components/MarkdownText';
 import { TurnDots } from '../components/TurnDots';
 import { showAppToast } from '../components/ToastOverlay';
 import type { PlanLimitDisplayMode } from '../state/UsageLimitsModel';
+import { SettingSwitch } from '../components/SettingSwitch';
+import { Scrim } from '../components/Scrim';
 
 export type YouSubPage =
   'none' | 'account' | 'appearance' | 'language' | 'about' | 'storage' | 'help' | 'connection' | 'security' | 'input' | 'whatsNew'
@@ -209,7 +215,7 @@ const HARMONY_RELEASES: ReleaseNoteEntry[] = [
     ],
     itemsZh: [
       '全面对齐桌面端、iOS 与 Android 完整高保真体验：首页与分块式新建会话、可视化方案对比、13 磁贴工作台、Swarm、等宽文件编辑器、Bot 资料与单页 8 分区设置及 6 档单行用量仪表盘。',
-      '修复悬浮底栏高度与 RequestBar 遮挡（#121），补齐系统通知引导与工作区管理（#64），新增动态主题库、模型供应商、托管 SSH 与云同步管理。',
+      '修复悬浮底栏高度与 RequestBar 遮挡（#121），补齐系统通知引导与工作区管理（#64），新增动态主题库、模型服务商、托管 SSH 与云同步管理。',
       '新增折叠屏/平板自适应分栏布局，支持中文导航轨、侧滑会话抽屉、零双首页空态与悬浮工作台卡片。',
     ],
   },
@@ -384,6 +390,40 @@ const STORAGE_COLORS: StorageColors = {
   icons: '#F59E0B',
 };
 
+/** What stands over a card, such as the name of a group. As a component it follows the language as it changes. */
+@Component
+struct SettingsGroupHeader {
+  @Prop text: string = '';
+  @Prop palette: ThemePalette;
+  @Prop textSizeIndex: number = 2;
+
+  build() {
+    Text(this.text)
+      .fontSize(scaledFont(KettuType.section.size + 0.5, this.textSizeIndex))
+      .fontColor(this.palette.ink3)
+      .padding({ left: 6, right: 6, bottom: 7 })
+      .width('100%');
+  }
+}
+
+/** The small note under a card. */
+@Component
+struct SettingsGroupFooter {
+  @Prop text: string = '';
+  @Prop palette: ThemePalette;
+  @Prop textSizeIndex: number = 2;
+
+  build() {
+    Text(this.text)
+      .fontSize(scaledFont(12, this.textSizeIndex))
+      .lineHeight(scaledFont(17, this.textSizeIndex))
+      .fontColor(this.palette.faint)
+      .textAlign(TextAlign.Center)
+      .padding({ left: 12, right: 12, top: 8 })
+      .width('100%');
+  }
+}
+
 @Component
 export struct SettingsPage {
   @StorageLink(ACCOUNT_STATE_KEY) account: AccountViewState = initialAccountState();
@@ -409,7 +449,11 @@ export struct SettingsPage {
   onOpenWorkflows?: () => void;
   onOpenMarketplace?: (space: MarketplaceSpace, category: MarketplaceCategory) => void;
   @Link @Watch('onSubPageChanged') subPage: YouSubPage;
+  /** The pages under it, in the order they were opened. */
+  @Link trail: YouSubPage[];
   @Prop splitRole: 'full' | 'sidebar' | 'detail' = 'full';
+  private rootScroller: Scroller = new Scroller();
+  private rootOffset: number = 0;
   @State editingDeviceName: boolean = false;
   @State deviceNameDraft: string = '';
   @State showingLicenses: boolean = false;
@@ -450,6 +494,7 @@ export struct SettingsPage {
   }
 
   onSubPageChanged(): void {
+    this.notifHostId = '';
     if (this.effectiveSubPage() === 'about') {
       void appUpdateStore.checkForUpdates(false, true);
     }
@@ -698,36 +743,34 @@ export struct SettingsPage {
     }
   }
 
-  // Back from a sub page first, then out of the screen. Index does the same for the system back.
-  private handleBack(): void {
-    if (this.splitRole === 'sidebar') {
-      this.onBack();
-      return;
-    }
-    if (this.notifHostId.length > 0) {
-      this.notifHostId = '';
-      return;
-    }
-    if (this.subPage === 'themeLibrary' || this.subPage === 'appIcon') {
-      this.subPage = 'appearance';
-      return;
-    }
-    if (this.splitRole === 'detail') {
-      this.onBack();
-      return;
-    }
-    if (this.subPage !== 'none') {
-      this.subPage = 'none';
-    } else {
-      this.onBack();
-    }
+  /** Opens another page of You over the one that shows; beside the list, the list's own rows start over. */
+  private openSub(next: YouSubPage): void {
+    this.trail = settingsForward(this.splitRole === 'sidebar' ? [] : this.trail, this.splitRole === 'sidebar' ? 'none' : this.subPage);
+    this.subPage = next;
+  }
+
+  /** To the page this one was opened from; false when that is outside You. */
+  private stepBack(): boolean {
+    const place = settingsBack(this.trail, this.splitRole === 'detail');
+    if (place === undefined) return false;
+    this.trail = place.trail;
+    this.subPage = place.page;
+    return true;
+  }
+
+  private goBack(): void {
+    if (this.splitRole === 'sidebar' || !this.stepBack()) this.onBack();
+  }
+
+  /** The arrow of a page that fills the detail side: beside the list it only closes that page. */
+  private closeSub(): void {
+    if (this.stepBack()) return;
+    if (this.splitRole === 'detail') this.subPage = 'none';
+    else this.onBack();
   }
 
   private showDetailBackButton(): boolean {
-    if (this.splitRole !== 'detail') {
-      return true;
-    }
-    return this.notifHostId.length > 0 || this.subPage === 'themeLibrary' || this.subPage === 'appIcon';
+    return this.splitRole !== 'detail' || settingsBack(this.trail, true) !== undefined;
   }
 
   build() {
@@ -740,7 +783,7 @@ export struct SettingsPage {
         textScaleIndex: this.store.textSizeIndex,
         onBack: (): void => {
           this.installedThemes = themeStore.installed.slice();
-          this.subPage = 'appearance';
+          this.closeSub();
         },
         onThemeChanged: (): void => {
           this.installedThemes = themeStore.installed.slice();
@@ -753,7 +796,7 @@ export struct SettingsPage {
         palette: this.livePalette(),
         isDark: this.isDark,
         strings: this.strings,
-        onBack: (): void => { this.subPage = 'none'; },
+        onBack: (): void => this.closeSub(),
       });
     } else if (this.splitRole !== 'sidebar' && this.effectiveSubPage() === 'notifications' && this.notifHostId.length > 0) {
       HostNotificationsSettingsPage({
@@ -776,7 +819,7 @@ export struct SettingsPage {
           isDark: this.isDark,
           textStep: this.store.textSizeIndex,
           showBackButton: this.showDetailBackButton(),
-          onBack: () => this.handleBack(),
+          onBack: () => this.goBack(),
         });
         if (this.effectiveSubPage() === 'account') {
           AccountPage({
@@ -786,7 +829,7 @@ export struct SettingsPage {
             strings: this.strings,
             onDismiss: (): void => {
               if (this.subPage === 'account') {
-                this.subPage = 'none';
+                this.closeSub();
               }
             },
           });
@@ -814,40 +857,47 @@ export struct SettingsPage {
             });
           });
         } else {
-          Scroll() {
-            Column({ space: 20 }) {
-              if (this.effectiveSubPage() === 'appearance') {
-                this.AppearanceContent();
-              } else if (this.effectiveSubPage() === 'language') {
-                this.LanguageContent();
-              } else if (this.effectiveSubPage() === 'about') {
-                this.AboutContent();
-              } else if (this.effectiveSubPage() === 'storage') {
-                this.StorageContent();
-              } else if (this.effectiveSubPage() === 'help') {
-                this.HelpContent();
-              } else if (this.effectiveSubPage() === 'security') {
-                this.SecurityContent();
-              } else if (this.effectiveSubPage() === 'input') {
-                this.InputContent();
-              } else if (this.effectiveSubPage() === 'whatsNew') {
-                this.WhatsNewContent();
-              } else if (this.effectiveSubPage() === 'notifications') {
-                this.NotificationsContent();
-              } else if (this.effectiveSubPage() === 'appIcon') {
-                this.AppIconCatalogContent();
-              } else {
-                this.YouContent();
+          // Each page scrolls on its own, and the first one is where it was left.
+          ForEach([this.effectiveSubPage()], (page: string) => {
+            Scroll(page === 'none' ? this.rootScroller : undefined) {
+              Column({ space: 20 }) {
+                if (this.effectiveSubPage() === 'appearance') {
+                  this.AppearanceContent();
+                } else if (this.effectiveSubPage() === 'language') {
+                  this.LanguageContent();
+                } else if (this.effectiveSubPage() === 'about') {
+                  this.AboutContent();
+                } else if (this.effectiveSubPage() === 'storage') {
+                  this.StorageContent();
+                } else if (this.effectiveSubPage() === 'help') {
+                  this.HelpContent();
+                } else if (this.effectiveSubPage() === 'security') {
+                  this.SecurityContent();
+                } else if (this.effectiveSubPage() === 'input') {
+                  this.InputContent();
+                } else if (this.effectiveSubPage() === 'whatsNew') {
+                  this.WhatsNewContent();
+                } else if (this.effectiveSubPage() === 'notifications') {
+                  this.NotificationsContent();
+                } else if (this.effectiveSubPage() === 'appIcon') {
+                  this.AppIconCatalogContent();
+                } else {
+                  this.YouContent();
+                }
               }
+              .width('100%')
+              .padding({ left: 16, right: 16, top: 14, bottom: 36 + this.bottomInset });
             }
+            .layoutWeight(1)
             .width('100%')
-            .padding({ left: 16, right: 16, top: 14, bottom: 36 + this.bottomInset });
-          }
-          .layoutWeight(1)
-          .width('100%')
-          .align(Alignment.Top)
-          .scrollBar(BarState.Off)
-          .edgeEffect(EdgeEffect.Spring);
+            .align(Alignment.Top)
+            .scrollBar(BarState.Off)
+            .edgeEffect(EdgeEffect.Spring)
+            .initialOffset({ xOffset: 0, yOffset: page === 'none' ? this.rootOffset : 0 })
+            .onDidScroll((): void => {
+              if (page === 'none') this.rootOffset = this.rootScroller.currentOffset().yOffset;
+            });
+          }, (page: string): string => page);
         }
       }
       .width('100%')
@@ -878,7 +928,7 @@ export struct SettingsPage {
 
     // Computers
     Column() {
-      this.GroupHeader(this.strings.youComputers);
+      SettingsGroupHeader({ text: this.strings.youComputers, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       Column() {
           this.ComputersRows();
       }
@@ -921,7 +971,7 @@ export struct SettingsPage {
 
     // This device
     Column() {
-      this.GroupHeader(this.strings.youThisDevice);
+      SettingsGroupHeader({ text: this.strings.youThisDevice, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       Column() {
           this.DeviceRows();
       }
@@ -931,7 +981,7 @@ export struct SettingsPage {
 
     // Connection
     Column() {
-      this.GroupHeader(this.strings.youConnection);
+      SettingsGroupHeader({ text: this.strings.youConnection, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       Column() {
         SettingsCardRow({
           icon: 'relay',
@@ -940,7 +990,7 @@ export struct SettingsPage {
           palette: this.livePalette(),
           textSizeIndex: this.store.textSizeIndex,
           onTap: (): void => {
-            this.subPage = 'connection';
+            this.openSub('connection');
           },
         });
       }
@@ -950,7 +1000,7 @@ export struct SettingsPage {
 
     // About & Support
     Column() {
-      this.GroupHeader(this.strings.youAboutSupport);
+      SettingsGroupHeader({ text: this.strings.youAboutSupport, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       Column() {
         SettingsCardRow({
           icon: 'help',
@@ -958,7 +1008,7 @@ export struct SettingsPage {
           palette: this.livePalette(),
           textSizeIndex: this.store.textSizeIndex,
           onTap: (): void => {
-            this.subPage = 'help';
+            this.openSub('help');
           },
         });
         this.RowDivider();
@@ -968,7 +1018,7 @@ export struct SettingsPage {
           palette: this.livePalette(),
           textSizeIndex: this.store.textSizeIndex,
           onTap: (): void => {
-            this.subPage = 'report';
+            this.openSub('report');
           },
         });
         this.RowDivider();
@@ -979,7 +1029,7 @@ export struct SettingsPage {
           palette: this.livePalette(),
           textSizeIndex: this.store.textSizeIndex,
           onTap: (): void => {
-            this.subPage = 'whatsNew';
+            this.openSub('whatsNew');
           },
         });
         this.RowDivider();
@@ -990,7 +1040,7 @@ export struct SettingsPage {
           palette: this.livePalette(),
           textSizeIndex: this.store.textSizeIndex,
           onTap: (): void => {
-            this.subPage = 'about';
+            this.openSub('about');
           },
         });
       }
@@ -1120,7 +1170,7 @@ export struct SettingsPage {
       palette: this.livePalette(),
       textSizeIndex: this.store.textSizeIndex,
       onTap: (): void => {
-        this.subPage = 'notifications';
+        this.openSub('notifications');
       },
     });
     this.RowDivider();
@@ -1131,7 +1181,7 @@ export struct SettingsPage {
       palette: this.livePalette(),
       textSizeIndex: this.store.textSizeIndex,
       onTap: (): void => {
-        this.subPage = 'appearance';
+        this.openSub('appearance');
       },
     });
     this.RowDivider();
@@ -1142,7 +1192,7 @@ export struct SettingsPage {
       palette: this.livePalette(),
       textSizeIndex: this.store.textSizeIndex,
       onTap: (): void => {
-        this.subPage = 'input';
+        this.openSub('input');
       },
     });
     this.RowDivider();
@@ -1155,7 +1205,7 @@ export struct SettingsPage {
       palette: this.livePalette(),
       textSizeIndex: this.store.textSizeIndex,
       onTap: (): void => {
-        this.subPage = 'language';
+        this.openSub('language');
       },
     });
     this.RowDivider();
@@ -1166,7 +1216,7 @@ export struct SettingsPage {
       palette: this.livePalette(),
       textSizeIndex: this.store.textSizeIndex,
       onTap: (): void => {
-        this.subPage = 'security';
+        this.openSub('security');
       },
     });
     this.RowDivider();
@@ -1178,7 +1228,7 @@ export struct SettingsPage {
       textSizeIndex: this.store.textSizeIndex,
       onTap: (): void => {
         this.measureStorage();
-        this.subPage = 'storage';
+        this.openSub('storage');
       },
     });
   }
@@ -1305,7 +1355,7 @@ export struct SettingsPage {
         this.StorageRow('icons', this.strings.storageLinkIcons, this.strings.storageLinkIconsNote);
       }
       .groupCard();
-      this.GroupFooter(this.strings.storageClearNote);
+      SettingsGroupFooter({ text: this.strings.storageClearNote, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
     }
     .width('100%');
   }
@@ -1409,7 +1459,7 @@ export struct SettingsPage {
   private HelpContent() {
     // 5-item collapsible FAQ
     Column() {
-      this.GroupHeader(providersThemesStrings(this.strings.language).helpFaqSection);
+      SettingsGroupHeader({ text: providersThemesStrings(this.strings.language).helpFaqSection, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       Column() {
         ForEach(HELP_FAQ_ITEMS, (faq: HelpFaqItem, idx: number) => {
           if (idx > 0) {
@@ -1450,7 +1500,7 @@ export struct SettingsPage {
     .width('100%');
 
     Column() {
-      this.GroupHeader(providersThemesStrings(this.strings.language).helpDocsSection);
+      SettingsGroupHeader({ text: providersThemesStrings(this.strings.language).helpDocsSection, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       Column() {
         SettingsCardRow({
           icon: 'doc',
@@ -1471,7 +1521,7 @@ export struct SettingsPage {
           palette: this.livePalette(),
           textSizeIndex: this.store.textSizeIndex,
           onTap: (): void => {
-            this.subPage = 'whatsNew';
+            this.openSub('whatsNew');
           },
         });
       }
@@ -1480,7 +1530,7 @@ export struct SettingsPage {
     .width('100%');
 
     Column() {
-      this.GroupHeader(providersThemesStrings(this.strings.language).helpSupportSection);
+      SettingsGroupHeader({ text: providersThemesStrings(this.strings.language).helpSupportSection, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       Column() {
         SettingsCardRow({
           icon: 'bug',
@@ -1488,7 +1538,7 @@ export struct SettingsPage {
           palette: this.livePalette(),
           textSizeIndex: this.store.textSizeIndex,
           onTap: (): void => {
-            this.subPage = 'report';
+            this.openSub('report');
           },
         });
         this.RowDivider();
@@ -1591,7 +1641,7 @@ export struct SettingsPage {
     // 1.5 Software update card: checks download.kettu.sh/harmonyos/latest.json with
     // graceful fallback to GitHub Releases (KettuAI/harmonyos) and SemVer comparison.
     Column() {
-      this.GroupHeader(this.strings.aboutSoftwareUpdate);
+      SettingsGroupHeader({ text: this.strings.aboutSoftwareUpdate, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       Column() {
         this.SoftwareUpdateCard();
       }
@@ -1649,13 +1699,13 @@ export struct SettingsPage {
         });
       }
       .groupCard();
-      this.GroupFooter('© 2026 Kettu');
+      SettingsGroupFooter({ text: '© 2026 Kettu', palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
     }
     .width('100%');
 
     // 3. Diagnostics card with a copy-to-clipboard button.
     Column() {
-      this.GroupHeader(this.strings.aboutDiagnostics);
+      SettingsGroupHeader({ text: this.strings.aboutDiagnostics, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       Column() {
         Text(this.diagnosticsSummary())
           .fontSize(scaledFont(12, this.store.textSizeIndex))
@@ -1680,7 +1730,7 @@ export struct SettingsPage {
       }
       .padding(14)
       .groupCard();
-      this.GroupFooter(this.strings.aboutDiagnosticsNote);
+      SettingsGroupFooter({ text: this.strings.aboutDiagnosticsNote, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
     }
     .width('100%');
   }
@@ -1891,13 +1941,12 @@ export struct SettingsPage {
   @Builder
   private DeviceNameDialog() {
     Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick(() => {
+      Scrim({
+        shade: this.palette.scrim,
+        onTap: (): void => {
           this.editingDeviceName = false;
-        });
+        },
+      });
       Column({ space: 10 }) {
         Text(this.strings.deviceNameDialogTitle)
           .fontSize(scaledFont(18, this.store.textSizeIndex))
@@ -1965,13 +2014,12 @@ export struct SettingsPage {
   @Builder
   private LicensesDialog() {
     Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick(() => {
+      Scrim({
+        shade: this.palette.scrim,
+        onTap: (): void => {
           this.showingLicenses = false;
-        });
+        },
+      });
       Column({ space: 9 }) {
         Text(this.strings.aboutLicenses)
           .fontSize(scaledFont(18, this.store.textSizeIndex))
@@ -2146,7 +2194,7 @@ export struct SettingsPage {
         },
       })
       .onClick(() => {
-        this.subPage = 'account';
+        this.openSub('account');
       });
     } else {
       Column({ space: 12 }) {
@@ -2302,7 +2350,7 @@ export struct SettingsPage {
       this.onOpenMarketplace('installed', 'theme');
       return;
     }
-    this.subPage = 'themeLibrary';
+    this.openSub('themeLibrary');
   }
 
   private async reinstallBrokenActiveTheme(): Promise<void> {
@@ -2346,7 +2394,7 @@ export struct SettingsPage {
     // 1. Single streamlined Theme row navigating straight to Marketplace > Installed > Themes
     //    (falling back to offline local installed themes when unpaired).
     Column() {
-      this.GroupHeader(providersThemesStrings(this.strings.language).themesSectionTitle);
+      SettingsGroupHeader({ text: providersThemesStrings(this.strings.language).themesSectionTitle, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       Column() {
         Row({ space: 12 }) {
           ThemeSwatchPreview({
@@ -2435,16 +2483,16 @@ export struct SettingsPage {
       .groupCard();
 
       if (this.themePinnedMode === 'light' || this.themePinnedMode === 'dark') {
-        this.GroupFooter(this.themePinnedMode === 'light'
+        SettingsGroupFooter({ text: this.themePinnedMode === 'light'
           ? marketplaceStrings(this.strings.language).themePinnedLightNote
-          : marketplaceStrings(this.strings.language).themePinnedDarkNote);
+          : marketplaceStrings(this.strings.language).themePinnedDarkNote, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       }
     }
     .width('100%');
 
     // 3. Reading font preference
     Column() {
-      this.GroupHeader(providersThemesStrings(this.strings.language).readingFontSection);
+      SettingsGroupHeader({ text: providersThemesStrings(this.strings.language).readingFontSection, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       Column({ space: 10 }) {
         Row({ space: 8 }) {
           ForEach(READING_FONT_CHOICES, (choice: ReadingFontChoice) => {
@@ -2476,7 +2524,7 @@ export struct SettingsPage {
       }
       .padding(12)
       .groupCard();
-      this.GroupFooter(providersThemesStrings(this.strings.language).readingFontFooter);
+      SettingsGroupFooter({ text: providersThemesStrings(this.strings.language).readingFontFooter, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
     }
     .width('100%');
 
@@ -2507,11 +2555,35 @@ export struct SettingsPage {
     .width('100%');
   }
 
+  /** What a computer's row says it sends this device. */
+  private noticeValue(host: HostSummary): string {
+    if (host.connection === 'offline') return this.strings.connectionOffline;
+    const choices = this.store.hostNotificationsByHost[host.id]?.choices;
+    if (choices === undefined) return this.strings.youOn;
+    const on = localNotificationKinds(choices)
+      .some((kind: NotificationKindKey): boolean => isNotificationKindEnabled(choices, kind));
+    if (!on) return this.strings.youOff;
+    const muted = choices.muted.length;
+    const words = providersThemesStrings(this.strings.language);
+    return muted === 0 ? this.strings.youOn
+      : muted === 1 ? words.noticeMutedOne : words.noticeMutedMany.replace('{n}', String(muted));
+  }
+
   // Notifications hub (per-computer notification choices + visible Unmute inside each computer)
   @Builder
   private NotificationsContent() {
     Column() {
-      this.GroupHeader(providersThemesStrings(this.strings.language).youNotificationsComputersSection);
+      SettingsGroupHeader({ text: providersThemesStrings(this.strings.language).youNotificationsDeviceSection, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
+      DeviceNotices({
+        palette: this.livePalette(),
+        lang: this.strings.language,
+        textSizeIndex: this.store.textSizeIndex,
+      });
+    }
+    .width('100%');
+
+    Column() {
+      SettingsGroupHeader({ text: providersThemesStrings(this.strings.language).youNotificationsComputersSection, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       Column() {
         if (this.store.hosts.length === 0) {
           Text(this.isZh() ? '还没有已配对的电脑' : 'No paired computers yet')
@@ -2539,7 +2611,7 @@ export struct SettingsPage {
                 .layoutWeight(1)
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis });
-              Text(host.connection === 'offline' ? this.strings.connectionOffline : this.strings.youOn)
+              Text(this.noticeValue(host))
                 .fontSize(scaledFont(13.5, this.store.textSizeIndex))
                 .fontColor(this.livePalette().ink3);
               KettuIcon({ icon: 'chevron-right', iconSize: 16, tint: this.livePalette().faint });
@@ -2562,9 +2634,9 @@ export struct SettingsPage {
   private AppIconCatalogContent() {
     ForEach(APP_ICON_GROUPS, (groupKey: AppIconGroup) => {
       Column() {
-        this.GroupHeader(groupKey === 'classic'
+        SettingsGroupHeader({ text: groupKey === 'classic'
           ? providersThemesStrings(this.strings.language).appIconClassicSection
-          : providersThemesStrings(this.strings.language).appIconOrigamiSection);
+          : providersThemesStrings(this.strings.language).appIconOrigamiSection, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
         Column() {
           Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
             ForEach(APP_ICON_CATALOG.filter((opt: AppIconOption): boolean => opt.group === groupKey),
@@ -2631,7 +2703,7 @@ export struct SettingsPage {
       .width('100%');
     }, (groupKey: string): string => groupKey);
 
-    this.GroupFooter(providersThemesStrings(this.strings.language).appIconHarmonyNote);
+    SettingsGroupFooter({ text: providersThemesStrings(this.strings.language).appIconHarmonyNote, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
   }
 
   @Builder
@@ -2693,11 +2765,11 @@ export struct SettingsPage {
           }
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1);
-          Toggle({ type: ToggleType.Switch, isOn: this.store.returnToSend })
-            .selectedColor(this.palette.switchOn)
-            .onChange((on: boolean) => {
-              this.store.setReturnToSend(on);
-            });
+          SettingSwitch({
+            on: this.store.returnToSend,
+            onColor: this.palette.switchOn, track: this.palette.track,
+            onSet: (on: boolean): void => this.store.setReturnToSend(on),
+          });
         }
         .width('100%')
         .padding({ left: 14, right: 14, top: 13, bottom: 13 });
@@ -2707,7 +2779,7 @@ export struct SettingsPage {
     .width('100%');
 
     Column() {
-      this.GroupHeader(this.strings.inputWhileRunningHeader);
+      SettingsGroupHeader({ text: this.strings.inputWhileRunningHeader, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
       Column() {
         SettingsChoiceRow({
           title: this.strings.inputModeQueue,
@@ -2728,7 +2800,7 @@ export struct SettingsPage {
         });
       }
       .groupCard();
-      this.GroupFooter(this.strings.inputDeviceLocalFooter);
+      SettingsGroupFooter({ text: this.strings.inputDeviceLocalFooter, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
     }
     .width('100%');
   }
@@ -2913,11 +2985,11 @@ export struct SettingsPage {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1);
-      Toggle({ type: ToggleType.Switch, isOn: this.store.reduceMotion })
-        .selectedColor(this.palette.switchOn)
-        .onChange((on: boolean) => {
-          this.store.setReduceMotion(on);
-        });
+      SettingSwitch({
+        on: this.store.reduceMotion,
+        onColor: this.palette.switchOn, track: this.palette.track,
+        onSet: (on: boolean): void => this.store.setReduceMotion(on),
+      });
     }
     .width('100%')
     .padding({ left: 14, right: 14, top: 13, bottom: 13 });
@@ -2965,7 +3037,7 @@ export struct SettingsPage {
       },
     })
     .onClick(() => {
-      this.subPage = 'appIcon';
+      this.openSub('appIcon');
     });
   }
 
@@ -2997,7 +3069,7 @@ export struct SettingsPage {
       },
     })
     .onClick(() => {
-      this.subPage = 'language';
+      this.openSub('language');
     });
   }
 
@@ -3195,31 +3267,9 @@ export struct SettingsPage {
         });
       }
       .groupCard();
-      this.GroupFooter(this.strings.languageFooter);
+      SettingsGroupFooter({ text: this.strings.languageFooter, palette: this.livePalette(), textSizeIndex: this.store.textSizeIndex });
     }
     .width('100%');
-  }
-
-  // Android SettingsGroupSection: section header over a rounded hairline card.
-  @Builder
-  private GroupHeader(header: string) {
-    Text(header)
-      .fontSize(scaledFont(KettuType.section.size + 0.5, this.store.textSizeIndex))
-      .fontColor(this.palette.ink3)
-      .padding({ left: 6, right: 6, bottom: 7 })
-      .width('100%');
-  }
-
-  // Android SettingsGroupSection footer: small note centered under the card.
-  @Builder
-  private GroupFooter(footer: string) {
-    Text(footer)
-      .fontSize(scaledFont(12, this.store.textSizeIndex))
-      .lineHeight(scaledFont(17, this.store.textSizeIndex))
-      .fontColor(this.palette.faint)
-      .textAlign(TextAlign.Center)
-      .padding({ left: 12, right: 12, top: 8 })
-      .width('100%');
   }
 
   @Styles

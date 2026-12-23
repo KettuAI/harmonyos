@@ -210,6 +210,138 @@ function makeStepChild(
   };
 }
 
+/** What hangs under a session, in tree order, from its host's sessions by parent. */
+function rowsUnder(
+  rawId: string,
+  level: number,
+  seen: Set<string>,
+  kidsMap: Map<string, SessionSummary[]>,
+  agentsMap: Map<string, SessionSummary[]>,
+): HomeChild[] {
+  const out: HomeChild[] = [];
+  const kids = kidsMap.get(rawId) ?? [];
+  for (let i = 0; i < kids.length; i++) {
+    const kid = kids[i];
+    const kidRaw = rawSessionId(kid);
+    if (seen.has(kidRaw)) continue;
+    seen.add(kidRaw);
+    out.push(makeSessionChild(kid, level, agentsMap.get(kidRaw) ?? [], false));
+    const nested = rowsUnder(kidRaw, 2, seen, kidsMap, agentsMap);
+    for (let j = 0; j < nested.length; j++) out.push(nested[j]);
+  }
+  const agents = agentsMap.get(rawId) ?? [];
+  for (let i = 0; i < agents.length; i++) {
+    const agentRaw = rawSessionId(agents[i]);
+    if (seen.has(agentRaw)) continue;
+    seen.add(agentRaw);
+    const nested = rowsUnder(agentRaw, level, seen, kidsMap, agentsMap);
+    for (let j = 0; j < nested.length; j++) out.push(nested[j]);
+  }
+  return out;
+}
+
+/** A top-level session's node. A Bot's work session leaves its own requests to its Bot, so it runs while it waits. */
+function makeSessionNode(
+  hostId: string,
+  summary: SessionSummary,
+  children: HomeChild[],
+  subagents: SessionSummary[],
+): HomeNode {
+  annotatePlaces(children);
+  const botWork = summary.origin === 'bot_work';
+  const waits = sessionWaits(summary);
+  const ownWaits = !botWork && waits;
+  const ownRuns = sessionWorking(summary) || (botWork && waits);
+  const needsYou = ownWaits || subagents.some(sessionWaits) || children.some((c: HomeChild): boolean => c.waits);
+  const running = ownRuns || subagents.some(sessionWorking) || children.some((c: HomeChild): boolean => c.running);
+  let requests = (ownWaits ? 1 : 0) + subagents.filter(sessionWaits).length;
+  for (let i = 0; i < children.length; i++) {
+    if (children[i].waits) requests += 1;
+  }
+  const group: HomeGroupKind = needsYou ? 'needs_you' : running ? 'running' : 'recent';
+  return {
+    id: fullSessionId(hostId, summary.id),
+    hostId,
+    hostName: summary.hostName,
+    kind: 'session',
+    session: summary,
+    children,
+    subagents,
+    createdAt: summary.createdAt ?? summary.updatedAt,
+    updatedAt: summary.updatedAt,
+    pinnedAt: summary.pinnedAt ?? (summary.pinned === true ? summary.updatedAt : undefined),
+    projectPath: summary.projectPath,
+    scratch: summary.scratch === true || summary.projectName.length === 0,
+    needsYou,
+    ownWaits,
+    running,
+    requests,
+    failed: summary.phase === 'error',
+    opensByItself: children.some((c: HomeChild): boolean => c.running || c.waits),
+    group,
+  };
+}
+
+/**
+ * Whether a session has a row under its project: the user's own, or a Bot's work session put there.
+ * One that does not say where it shows follows its Bot, which is in `shownBotIds` when it shows its work.
+ */
+export function isProjectListed(session: SessionSummary, shownBotIds: ReadonlyArray<string>): boolean {
+  if (isUserOrigin(session)) return true;
+  if (session.origin !== 'bot_work' || session.scratch === true || session.bot === undefined) return false;
+  if (session.bot.visibility !== undefined) return session.bot.visibility === 'project';
+  return shownBotIds.includes(session.bot.botId);
+}
+
+/** The Bots' work sessions that show in their projects, running or done, but the archived ones. */
+export function buildBotWorkNodes(
+  botSessions: ReadonlyArray<SessionSummary>,
+  subSessions: ReadonlyArray<SessionSummary>,
+  shownBotIds: ReadonlyArray<string>,
+): HomeNode[] {
+  const known: Map<string, SessionSummary> = new Map();
+  const kidsByHost: Map<string, Map<string, SessionSummary[]>> = new Map();
+  const agentsByHost: Map<string, Map<string, SessionSummary[]>> = new Map();
+  for (let i = 0; i < botSessions.length; i++) {
+    known.set(fullSessionId(botSessions[i].hostId, botSessions[i].id), botSessions[i]);
+  }
+  for (let i = 0; i < subSessions.length; i++) {
+    const s = subSessions[i];
+    known.set(fullSessionId(s.hostId, s.id), s);
+    const parent = rawParentId(s);
+    if (parent === undefined || s.archivedAt !== undefined) continue;
+    const agent = s.origin === 'subagent';
+    if (!agent && !isUserOrigin(s)) continue;
+    const byHost = agent ? agentsByHost : kidsByHost;
+    const map: Map<string, SessionSummary[]> = byHost.get(s.hostId) ?? new Map<string, SessionSummary[]>();
+    const list = map.get(parent) ?? [];
+    list.push(s);
+    map.set(parent, list);
+    byHost.set(s.hostId, map);
+  }
+  const sortLists = (map: Map<string, SessionSummary[]>): void => {
+    map.forEach((list: SessionSummary[]): void => { list.sort(oldestFirst); });
+  };
+  kidsByHost.forEach(sortLists);
+  agentsByHost.forEach(sortLists);
+
+  const none: Map<string, SessionSummary[]> = new Map();
+  const nodes: HomeNode[] = [];
+  for (let i = 0; i < botSessions.length; i++) {
+    const s = botSessions[i];
+    if (s.origin !== 'bot_work' || s.archivedAt !== undefined || !isProjectListed(s, shownBotIds)) continue;
+    const parent = rawParentId(s);
+    if (parent !== undefined && known.has(fullSessionId(s.hostId, parent))) continue;
+    const rawId = rawSessionId(s);
+    const kids = kidsByHost.get(s.hostId) ?? none;
+    const agents = agentsByHost.get(s.hostId) ?? none;
+    nodes.push(makeSessionNode(
+      s.hostId, s, rowsUnder(rawId, 1, new Set([rawId]), kids, agents), agents.get(rawId) ?? [],
+    ));
+  }
+  return nodes;
+}
+
 function buildHostTree(
   hostId: string,
   hostSessions: SessionSummary[],
@@ -290,28 +422,8 @@ function buildHostTree(
 
   const subagentsOf = (rawId: string): SessionSummary[] => agentsMap.get(rawId) ?? [];
 
-  const homeRowsUnder = (rawId: string, level: number, seen: Set<string>): HomeChild[] => {
-    const out: HomeChild[] = [];
-    const kids = kidsMap.get(rawId) ?? [];
-    for (let i = 0; i < kids.length; i++) {
-      const kid = kids[i];
-      const kidRaw = rawSessionId(kid);
-      if (seen.has(kidRaw)) continue;
-      seen.add(kidRaw);
-      out.push(makeSessionChild(kid, level, subagentsOf(kidRaw), false));
-      const nested = homeRowsUnder(kidRaw, 2, seen);
-      for (let j = 0; j < nested.length; j++) out.push(nested[j]);
-    }
-    const agents = agentsMap.get(rawId) ?? [];
-    for (let i = 0; i < agents.length; i++) {
-      const agentRaw = rawSessionId(agents[i]);
-      if (seen.has(agentRaw)) continue;
-      seen.add(agentRaw);
-      const nested = homeRowsUnder(agentRaw, level, seen);
-      for (let j = 0; j < nested.length; j++) out.push(nested[j]);
-    }
-    return out;
-  };
+  const homeRowsUnder = (rawId: string, level: number, seen: Set<string>): HomeChild[] =>
+    rowsUnder(rawId, level, seen, kidsMap, agentsMap);
 
   const nodes: HomeNode[] = [];
 
@@ -323,41 +435,7 @@ function buildHostTree(
       return;
     }
     if (startedFrom.has(rawId)) return;
-    const seen: Set<string> = new Set([rawId]);
-    const children = homeRowsUnder(rawId, 1, seen);
-    annotatePlaces(children);
-    const subagents = subagentsOf(rawId);
-    const ownWaits = sessionWaits(summary);
-    const ownRuns = sessionWorking(summary);
-    const needsYou = ownWaits || subagents.some(sessionWaits) || children.some((c: HomeChild): boolean => c.waits);
-    const running = ownRuns || subagents.some(sessionWorking) || children.some((c: HomeChild): boolean => c.running);
-    let requests = (ownWaits ? 1 : 0) + subagents.filter(sessionWaits).length;
-    for (let i = 0; i < children.length; i++) {
-      if (children[i].waits) requests += 1;
-    }
-    const group: HomeGroupKind = needsYou ? 'needs_you' : running ? 'running' : 'recent';
-    const pinnedAt = summary.pinnedAt ?? (summary.pinned === true ? summary.updatedAt : undefined);
-    nodes.push({
-      id: `${hostId}/${rawId}`,
-      hostId,
-      hostName: summary.hostName,
-      kind: 'session',
-      session: summary,
-      children,
-      subagents,
-      createdAt: summary.createdAt ?? summary.updatedAt,
-      updatedAt: summary.updatedAt,
-      pinnedAt,
-      projectPath: summary.projectPath,
-      scratch: summary.scratch === true || summary.projectName.length === 0,
-      needsYou,
-      ownWaits,
-      running,
-      requests,
-      failed: summary.phase === 'error',
-      opensByItself: children.some((c: HomeChild): boolean => c.running || c.waits),
-      group,
-    });
+    nodes.push(makeSessionNode(hostId, summary, homeRowsUnder(rawId, 1, new Set([rawId])), subagentsOf(rawId)));
   });
 
   // Workflow task nodes.
@@ -502,7 +580,7 @@ export function buildHomeGroups(
   return { needsYou, running, recent, totalNeedsYou };
 }
 
-/** Display title for a HomeNode (session title or workflow task title). */
+/** A session's or a task's title. */
 export function homeNodeTitle(node: HomeNode): string {
   if (node.session !== undefined) return node.session.title;
   if (node.task !== undefined) return node.task.title;

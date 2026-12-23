@@ -25,6 +25,8 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { FilePreviewPage } from '../pages/FileEditorPage';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { DrawerSize } from '../theme/Metrics';
+import { PlainMenu, popMenuOptions } from './PopMenu';
 
 @Component
 export struct FilesPage {
@@ -434,12 +436,12 @@ export struct FilesPage {
           Row() { KettuIcon({ icon: 'plus', iconSize: 16, tint: this.palette.control }); }
             .width(34).height(34).borderRadius(10).backgroundColor(this.palette.controlTint)
             .justifyContent(FlexAlign.Center)
-            .bindMenu([
+            .bindMenu(PlainMenu({ items: [
               { value: this.copy().newFile, action: (): void => this.openCreatePrompt('createFile', '') },
               { value: this.copy().newFolder, action: (): void => this.openCreatePrompt('createFolder', '') },
               { value: this.showHidden ? `✓ ${this.copy().showHidden}` : this.copy().showHidden, action: (): void => { this.showHidden = !this.showHidden; } },
               { value: this.copy().collapseAll, action: (): void => { this.expandedList = []; } },
-            ]);
+            ], palette: this.palette, textSizeIndex: this.store.textSizeIndex }), popMenuOptions(this.palette));
         }.width('100%');
 
         if (this.query.trim().length === 0) {
@@ -529,7 +531,7 @@ export struct FilesPage {
                 }
                 Text('•••')
                   .fontSize(13).fontColor(this.palette.faint).padding({ left: 6, right: 4 })
-                  .bindMenu(this.rowMenu(row));
+                  .bindMenu(PlainMenu({ items: this.rowMenu(row), palette: this.palette, textSizeIndex: this.store.textSizeIndex }), popMenuOptions(this.palette));
               }
               .width('100%')
               .padding({ left: 12 + row.depth * 16, right: 10, top: 8, bottom: 8 })
@@ -551,9 +553,9 @@ export struct FilesPage {
           }, (row: FileTreeRow): string => `${row.folder ? 'd' : 'f'}:${row.path}:${row.expanded ? '1' : '0'}:${row.changed ? 'c' : ''}`);
         }.layoutWeight(1).width('100%').padding({ left: 6, right: 6, top: 4, bottom: 16 });
       }
-      Column().width(0).height(0).bindSheet($$this.previewOpen, this.FilePreviewBuilder, { height: SheetSize.LARGE, showClose: false });
-      Column().width(0).height(0).bindSheet($$this.promptOpen, this.PromptDialogSheet, { height: SheetSize.MEDIUM, showClose: false });
-      Column().width(0).height(0).bindSheet($$this.deleteConfirmOpen, this.DeleteConfirmSheet, { height: SheetSize.MEDIUM, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.previewOpen, this.FilePreviewBuilder, { radius: DrawerSize.corners, height: SheetSize.LARGE, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.promptOpen, this.PromptDialogSheet, { radius: DrawerSize.corners, height: SheetSize.MEDIUM, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.deleteConfirmOpen, this.DeleteConfirmSheet, { radius: DrawerSize.corners, height: SheetSize.MEDIUM, showClose: false });
     }
     .width('100%').height('100%');
   }

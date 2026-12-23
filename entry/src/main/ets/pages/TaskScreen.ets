@@ -30,6 +30,9 @@ import { TaskDock } from '../components/TaskDock';
 import { TaskFlowchart } from '../components/TaskFlowchart';
 import { TaskTimeline } from '../components/TaskTimeline';
 import { TurnDots } from '../components/TurnDots';
+import { Scrim } from '../components/Scrim';
+import { BackArrow } from '../components/BackStep';
+import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 type TaskViewTab = 'flowchart' | 'timeline';
 
@@ -196,7 +199,7 @@ export struct TaskScreen {
         // Top header bar
         Row({ space: 8 }) {
           Stack({ alignContent: Alignment.Center }) {
-            KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+            BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
           }
           .width(36)
           .height(36)
@@ -259,7 +262,7 @@ export struct TaskScreen {
           .height(36)
           .borderRadius(18)
           .backgroundColor(this.palette.subtle)
-          .bindMenu(this.TaskOverflowMenu());
+          .bindMenu(this.TaskOverflowMenu(), popMenuOptions(this.palette));
         }
         .width('100%')
         .padding({ left: 16, right: 16, top: this.topInset + 8, bottom: 10 })
@@ -558,16 +561,13 @@ export struct TaskScreen {
         }
       }
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
   private DocumentsSheet() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => { this.showDocsSheet = false; });
+      Scrim({ shade: this.palette.scrim, onTap: (): void => { this.showDocsSheet = false; } });
 
       Column({ space: 12 }) {
         Row() {
@@ -658,11 +658,7 @@ export struct TaskScreen {
   @Builder
   private RenameModal() {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => { this.showRenameModal = false; });
+      Scrim({ shade: this.palette.scrim, onTap: (): void => { this.showRenameModal = false; } });
 
       Column({ space: 12 }) {
         Text(workflowCopy(this.lang).renameTask)
@@ -718,11 +714,7 @@ export struct TaskScreen {
   @Builder
   private ConfirmModal() {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => { this.confirmAction = ''; });
+      Scrim({ shade: this.palette.scrim, onTap: (): void => { this.confirmAction = ''; } });
 
       Column({ space: 12 }) {
         Text(this.confirmAction === 'cancel' ? workflowCopy(this.lang).cancelTask : workflowCopy(this.lang).deleteTask)

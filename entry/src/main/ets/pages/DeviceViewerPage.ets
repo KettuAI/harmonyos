@@ -39,6 +39,9 @@ import {
   SurfaceTapGuardBubble,
 } from '../components/LiveSurfaceParts';
 import { TurnDots } from '../components/TurnDots';
+import { DrawerSize } from '../theme/Metrics';
+import { BackArrow } from '../components/BackStep';
+import { PlainMenu, popMenuOptions } from '../components/PopMenu';
 
 let deviceViewerWatchSeq: number = 0;
 
@@ -484,7 +487,7 @@ export struct DeviceViewerPage {
       // Top navigation bar (compact action strip when embedded inside SurfacesPage)
       if (!this.embedded) {
         Row({ space: 10 }) {
-          Row() { KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink }); }
+          Row() { BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onClose() }); }
             .width(34).height(34).borderRadius(17).backgroundColor(this.palette.subtle)
             .justifyContent(FlexAlign.Center).onClick((): void => this.onClose());
           Column({ space: 1 }) {
@@ -495,7 +498,7 @@ export struct DeviceViewerPage {
           }.alignItems(HorizontalAlign.Start).layoutWeight(1);
           Row() { Text('•••').fontSize(14).fontWeight(600).fontColor(this.palette.ink); }
             .width(34).height(34).borderRadius(17).backgroundColor(this.palette.subtle)
-            .justifyContent(FlexAlign.Center).bindMenu(this.moreMenu());
+            .justifyContent(FlexAlign.Center).bindMenu(PlainMenu({ items: this.moreMenu(), palette: this.palette, textSizeIndex: this.store.textSizeIndex }), popMenuOptions(this.palette));
         }.width('100%').padding({ left: 14, right: 14, top: 12, bottom: 10 }).backgroundColor(this.palette.app);
       } else {
         Row({ space: 8 }) {
@@ -513,7 +516,7 @@ export struct DeviceViewerPage {
           Row() { Text('•••').fontSize(13).fontWeight(600).fontColor(this.palette.ink); }
             .width(28).height(28).borderRadius(14).backgroundColor(this.palette.subtle)
             .justifyContent(FlexAlign.Center)
-            .bindMenu(this.moreMenu());
+            .bindMenu(PlainMenu({ items: this.moreMenu(), palette: this.palette, textSizeIndex: this.store.textSizeIndex }), popMenuOptions(this.palette));
         }
         .width('100%')
         .padding({ left: 14, right: 14, top: 6, bottom: 6 })
@@ -693,6 +696,6 @@ export struct DeviceViewerPage {
       }
     }
     .width('100%').height('100%').backgroundColor(this.palette.app)
-    .bindSheet($$this.keysSheetOpen, this.HardwareKeysSheet, { height: SheetSize.MEDIUM, showClose: false });
+    .bindSheet($$this.keysSheetOpen, this.HardwareKeysSheet, { radius: DrawerSize.corners, height: SheetSize.MEDIUM, showClose: false });
   }
 }

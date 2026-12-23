@@ -13,6 +13,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SettingSwitch } from '../components/SettingSwitch';
 
 @Component
 export struct WorktreeSettingsPage {
@@ -251,12 +252,12 @@ export struct WorktreeSettingsPage {
               .alignItems(HorizontalAlign.Start)
               .layoutWeight(1);
 
-              Toggle({ type: ToggleType.Switch, isOn: this.waitForSetup })
-                .selectedColor(this.palette.switchOn)
-                .enabled(this.terminalAllowed() && this.hostOnline())
-                .onChange((on: boolean): void => {
-                  this.waitForSetup = on;
-                });
+              SettingSwitch({
+                on: this.waitForSetup,
+                usable: this.terminalAllowed() && this.hostOnline(),
+                onColor: this.palette.switchOn, track: this.palette.track,
+                onSet: (on: boolean): void => { this.waitForSetup = on; },
+              });
             }
             .width('100%')
             .padding(14)

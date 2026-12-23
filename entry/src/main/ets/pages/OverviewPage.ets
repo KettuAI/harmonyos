@@ -59,9 +59,11 @@ import type {
 import { PageTitleBar } from '../components/PageTitleBar';
 import { TurnDots } from '../components/TurnDots';
 import { OverviewDetailPage } from './OverviewDetailPage';
+import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 interface OverviewMenuOptions {
   items: MenuElement[];
+  palette: ThemePalette;
 }
 
 @Builder
@@ -72,6 +74,7 @@ function OverviewActionMenu(options: OverviewMenuOptions) {
         .onClick(() => item.action());
     });
   }
+  .attributeModifier(new MenuInk(options.palette));
 }
 
 // Backdrop blur for floating chrome (docs/architecture.md#liquid-glass-material).
@@ -359,10 +362,10 @@ export struct OverviewPage {
     }
 
     const context = this.getUIContext();
-    const menu = new ComponentContent(context, wrapBuilder(OverviewActionMenu), { items } as OverviewMenuOptions);
-    context.getPromptAction().openMenu(menu, { id: 'ovMoreMenu' }, {
-      onDisappear: () => menu.dispose(),
-    }).catch((error: Error) => {
+    const menu = new ComponentContent(context, wrapBuilder(OverviewActionMenu), { items, palette: this.palette } as OverviewMenuOptions);
+    const look = popMenuOptions(this.palette);
+    look.onDisappear = (): void => menu.dispose();
+    context.getPromptAction().openMenu(menu, { id: 'ovMoreMenu' }, look).catch((error: Error) => {
       menu.dispose();
       console.error('Failed to open overview more menu', error.message);
     });

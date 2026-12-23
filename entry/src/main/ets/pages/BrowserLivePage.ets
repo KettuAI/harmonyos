@@ -50,6 +50,9 @@ import {
   SurfaceTabPill,
 } from '../components/LiveSurfaceParts';
 import { TurnDots } from '../components/TurnDots';
+import { DrawerSize } from '../theme/Metrics';
+import { BackArrow } from '../components/BackStep';
+import { PlainMenu, popMenuOptions } from '../components/PopMenu';
 
 function rawIdFromFullSession(fullSessionId: string): string {
   const idx = fullSessionId.indexOf('/');
@@ -431,7 +434,7 @@ export struct BrowserLivePage {
 
       Text('•••')
         .fontSize(14).fontColor(this.palette.ink3).padding(6)
-        .bindMenu(this.tabMenu(tab));
+        .bindMenu(PlainMenu({ items: this.tabMenu(tab), palette: this.palette, textSizeIndex: this.store.textSizeIndex }), popMenuOptions(this.palette));
     }
     .width('100%')
     .padding({ left: 12, right: 8, top: 10, bottom: 10 })
@@ -488,7 +491,7 @@ export struct BrowserLivePage {
       if (!this.embedded) {
         Row({ space: 10 }) {
           if (this.onClose !== undefined) {
-            Row() { KettuIcon({ icon: 'back', iconSize: 17, tint: this.palette.ink }); }
+            Row() { BackArrow({ iconSize: 17, tint: this.palette.ink, onBack: (): void => { this.onClose?.(); } }); }
               .width(34).height(34).borderRadius(17).backgroundColor(this.palette.subtle)
               .justifyContent(FlexAlign.Center)
               .onClick((): void => { this.onClose?.(); });
@@ -506,7 +509,7 @@ export struct BrowserLivePage {
             Row() { Text('•••').fontSize(14).fontWeight(600).fontColor(this.palette.ink); }
               .width(34).height(34).borderRadius(17).backgroundColor(this.palette.subtle)
               .justifyContent(FlexAlign.Center)
-              .bindMenu(this.tabMenu(this.currentTab()!));
+              .bindMenu(PlainMenu({ items: this.tabMenu(this.currentTab()!), palette: this.palette, textSizeIndex: this.store.textSizeIndex }), popMenuOptions(this.palette));
           }
         }
         .width('100%')
@@ -640,7 +643,7 @@ export struct BrowserLivePage {
             Row() { Text('•••').fontSize(13).fontWeight(600).fontColor(this.palette.ink); }
               .width(30).height(30).borderRadius(15).backgroundColor(this.palette.subtle)
               .justifyContent(FlexAlign.Center)
-              .bindMenu(this.tabMenu(this.currentTab()!));
+              .bindMenu(PlainMenu({ items: this.tabMenu(this.currentTab()!), palette: this.palette, textSizeIndex: this.store.textSizeIndex }), popMenuOptions(this.palette));
           }
         }
         .width('100%')
@@ -844,6 +847,6 @@ export struct BrowserLivePage {
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.app)
-    .bindSheet($$this.allTabsOpen, this.AllTabsSheet, { height: SheetSize.LARGE, showClose: false });
+    .bindSheet($$this.allTabsOpen, this.AllTabsSheet, { radius: DrawerSize.corners, height: SheetSize.LARGE, showClose: false });
   }
 }

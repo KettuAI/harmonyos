@@ -104,6 +104,7 @@ import {
 import { showAppToast } from './ToastOverlay';
 import { TurnDots } from './TurnDots';
 import { GenUiCard, WorkflowSuggestionCard } from './WorkflowGenUiCards';
+import { MenuInk, popContextOptions } from './PopMenu';
 
 @Component
 export struct ThreadEntryView {
@@ -203,6 +204,7 @@ export struct ThreadEntryView {
           });
       }
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -269,7 +271,7 @@ export struct ThreadEntryView {
       }
     }.alignItems(HorizontalAlign.Start).padding({ left: 14, right: 14, top: 9, bottom: 9 })
       .backgroundColor(this.palette.messageUserBg).borderRadius(this.palette.radii.messageUser)
-      .bindContextMenu(this.UserBubbleMenu, ResponseType.LongPress);
+      .bindContextMenu(this.UserBubbleMenu, ResponseType.LongPress, popContextOptions(this.palette));
     if (this.row.entries[0].steered === true) {
       Text(sessionStrings(this.strings.language).steered).fontSize(scaledFont(12, this.textSizeIndex)).fontColor(this.palette.threadMuted);
     }

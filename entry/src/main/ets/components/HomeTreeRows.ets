@@ -12,6 +12,7 @@ import {
   startedTaskSteps,
   workflowLocaleName,
   workflowStepName,
+  ownSessionTitle,
 } from '@kettu/kit';
 import type {
   HomeChild,
@@ -26,17 +27,20 @@ import type {
 import type { AppStore } from '../state/AppStore';
 import type { SwarmSidebarMember } from '../state/SwarmProtocol';
 import { homeNewSessionStrings } from '../theme/HomeNewSessionStrings';
+import { Motion } from '../theme/Metrics';
 import type { ThemePalette } from '../theme/Palette';
 import { projectStrings } from '../theme/ProjectStrings';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
 import { KettuType, MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { AgentBubble } from './AgentMark';
+import { Drawer } from './Drawer';
+import { KettuButton } from './KettuControls';
 import { KettuIcon } from './KettuIcon';
 import { ProjectIconMark } from './ProjectIconMark';
 import { SwarmSidebarMemberRows } from './SwarmMarks';
 import { TaskMark } from './TaskRing';
 import { TurnDots } from './TurnDots';
-import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { Scrim } from './Scrim';
 
 // Tree layout metrics (vp) aligned with iOS TreeMetrics and HarmonyOS row padding.
 const PARENT_LEAD_PAD: number = 22;
@@ -1258,7 +1262,7 @@ export struct RenameSessionModal {
   @State private saving: boolean = false;
 
   aboutToAppear(): void {
-    this.titleDraft = this.summary.rawTitle ?? this.summary.title;
+    this.titleDraft = this.summary.rawTitle ?? ownSessionTitle(this.summary);
   }
 
   private async submit(): Promise<void> {
@@ -1275,13 +1279,11 @@ export struct RenameSessionModal {
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => {
+      Scrim({
+        onTap: (): void => {
           if (!this.saving) this.onDismiss();
-        });
+        },
+      });
 
       Column({ space: 12 }) {
         Text(homeNewSessionStrings(this.lang).renameSessionTitle)
@@ -1359,7 +1361,6 @@ export struct RenameSessionModal {
  */
 @Component
 export struct ArchiveWithChildrenSheet {
-  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop ask: ArchiveChildrenAsk;
   @Prop palette: ThemePalette;
@@ -1368,7 +1369,8 @@ export struct ArchiveWithChildrenSheet {
   onDismiss: () => void = () => {};
 
   @State private workByRawId: Record<string, RunningWork> = {};
-  @State private busy: boolean = false;
+  @State private open: boolean = true;
+  @State private pulledUp: boolean = false;
 
   aboutToAppear(): void {
     void this.loadRunningWork();
@@ -1409,179 +1411,159 @@ export struct ArchiveWithChildrenSheet {
     return w !== undefined && w.commands.length > 0;
   }
 
-  build() {
-    Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => {
-          if (!this.busy) this.onDismiss();
-        });
+  /** The drawer leaves with its motion before what asked for it drops it. */
+  private putAway(): void {
+    if (!this.open) return;
+    this.open = false;
+    setTimeout((): void => this.onDismiss(), this.store.reduceMotion ? Motion.reduced : Motion.drawerClose);
+  }
 
-      Column({ space: 0 }) {
-        Column()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.faint)
-          .margin({ top: 10, bottom: 14 });
-
-        Text(homeNewSessionStrings(this.lang()).archiveConfirmTitle.replace('{title}', this.ask.summary.title))
-          .fontSize(scaledFont(19, this.store.textSizeIndex))
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.ink)
-          .maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%')
-          .padding({ left: 20, right: 20 });
-
-        Text(this.ask.kids.length === 1
-          ? homeNewSessionStrings(this.lang()).archiveHasSubSessionsOne
-          : homeNewSessionStrings(this.lang()).archiveHasSubSessionsMany.replace('{n}', String(this.ask.kids.length)))
-          .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-          .fontColor(this.palette.ink2)
-          .width('100%')
-          .padding({ left: 20, right: 20, top: 10, bottom: 8 });
-
-        Scroll() {
-          Column({ space: 0 }) {
-            ForEach(this.ask.kids, (kid: SessionSummary, idx: number) => {
-              Column() {
-                if (idx > 0) Divider().color(this.palette.lineSubtle).margin({ left: 36 });
-                Row({ space: 10 }) {
-                  Stack({ alignContent: Alignment.BottomEnd }) {
-                    AgentBubble({
-                      agentId: kid.agentId,
-                      agentName: kid.agentName,
-                      isDark: this.isDark,
-                      bubbleColor: this.palette.card,
-                      ink: this.palette.ink,
-                      bubbleSize: 26,
-                    });
-                    if (kid.phase === 'running') {
-                      Row() {
-                        TurnDots({
-                          phase: 'chase',
-                          color: this.palette.fox,
-                          dotGridSize: 8,
-                          reduceMotion: this.store.reduceMotion,
-                        });
-                      }
-                      .padding({ left: 2.5, right: 2.5, top: 2, bottom: 2 })
-                      .borderRadius(999)
-                      .backgroundColor(this.palette.card)
-                      .border({ width: 0.5, color: this.palette.line })
-                      .offset({ x: 5, y: 3 });
-                    }
-                  }
-                  .width(26)
-                  .height(26);
-
-                  Column({ space: 2 }) {
-                    Text(kid.title)
-                      .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-                      .fontColor(this.palette.ink)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis });
-                    Text(this.kidStatusText(kid))
-                      .fontSize(scaledFont(12, this.store.textSizeIndex))
-                      .fontFamily(this.kidHasCommand(kid) ? MONO_FONT_FAMILY : '')
-                      .fontColor(this.palette.ink3)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis });
-                  }
-                  .layoutWeight(1)
-                  .alignItems(HorizontalAlign.Start);
-                }
-                .width('100%')
-                .constraintSize({ minHeight: 50 })
-                .padding({ left: 12, right: 12, top: 6, bottom: 6 });
-              }
-              .width('100%');
-            }, (kid: SessionSummary): string => `${kid.id}:${kid.phase}:${kid.updatedAt}`);
+  @Builder
+  private Kid(kid: SessionSummary, index: number) {
+    Column() {
+      if (index > 0) Divider().strokeWidth(0.5).color(this.palette.line);
+      Row({ space: 10 }) {
+        Stack({ alignContent: Alignment.BottomEnd }) {
+          AgentBubble({
+            agentId: kid.agentId,
+            agentName: kid.agentName,
+            isDark: this.isDark,
+            bubbleColor: this.palette.card,
+            ink: this.palette.ink,
+            bubbleSize: 24,
+          });
+          if (kid.phase === 'running') {
+            Row() {
+              TurnDots({
+                phase: 'chase',
+                color: this.palette.fox,
+                dotGridSize: 8,
+                reduceMotion: this.store.reduceMotion,
+              });
+            }
+            .padding({ left: 2.5, right: 2.5, top: 2, bottom: 2 })
+            .borderRadius(999)
+            .backgroundColor(this.palette.card)
+            .border({ width: 0.5, color: this.palette.line })
+            .offset({ x: 6, y: 4 });
           }
-          .width('100%')
-          .borderRadius(14)
-          .backgroundColor(this.palette.subtle)
-          .clip(true);
         }
-        .scrollBar(BarState.Off)
-        .constraintSize({ maxHeight: 200 })
-        .padding({ left: 20, right: 20 });
+        .width(24)
+        .height(24);
 
-        // Warning banner
-        Row({ space: 8 }) {
-          KettuIcon({ icon: 'alert', iconSize: 15, tint: this.palette.warning });
-          Text(homeNewSessionStrings(this.lang()).archiveStopsSubSessionsWarn)
+        Column({ space: 1 }) {
+          Text(kid.title)
+            .fontSize(scaledFont(15, this.store.textSizeIndex))
+            .fontColor(this.palette.ink)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .wordBreak(WordBreak.BREAK_ALL);
+          Text(this.kidStatusText(kid))
             .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-            .lineHeight(18)
-            .fontColor(this.palette.ink2)
+            .fontFamily(this.kidHasCommand(kid) ? MONO_FONT_FAMILY : '')
+            .fontColor(this.palette.ink3)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .wordBreak(WordBreak.BREAK_ALL);
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start);
+      }
+      .width('100%')
+      .constraintSize({ minHeight: 52 });
+    }
+    .width('100%');
+  }
+
+  @Builder
+  private Body() {
+    Column() {
+      Text(homeNewSessionStrings(this.lang()).archiveConfirmTitle.replace('{title}', this.ask.summary.title))
+        .fontSize(scaledFont(20, this.store.textSizeIndex))
+        .fontWeight(600)
+        .fontColor(this.palette.ink)
+        .maxLines(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .wordBreak(WordBreak.BREAK_ALL)
+        .width('100%')
+        .padding({ left: 20, right: 20, top: 28 });
+
+      Text(this.ask.kids.length === 1
+        ? homeNewSessionStrings(this.lang()).archiveHasSubSessionsOne
+        : homeNewSessionStrings(this.lang()).archiveHasSubSessionsMany.replace('{n}', String(this.ask.kids.length)))
+        .fontSize(scaledFont(15, this.store.textSizeIndex))
+        .fontColor(this.palette.ink2)
+        .width('100%')
+        .padding({ left: 20, right: 20, top: 14 });
+
+      Column() {
+        Column() {
+          ForEach(this.ask.kids, (kid: SessionSummary, index: number) => {
+            this.Kid(kid, index);
+          }, (kid: SessionSummary): string =>
+            `${kid.id}:${kid.phase}:${kid.updatedAt}:${this.kidStatusText(kid)}:${this.isDark}`);
+        }
+        .width('100%')
+        .padding({ left: 12, right: 12, top: 2, bottom: 2 })
+        .borderRadius(14)
+        .backgroundColor(this.palette.subtle);
+      }
+      .width('100%')
+      .padding({ left: 20, right: 20, top: 8 });
+
+      Column() {
+        Row({ space: 10 }) {
+          KettuIcon({ icon: 'alert', iconSize: 17, tint: this.palette.warning });
+          Text(homeNewSessionStrings(this.lang()).archiveStopsSubSessionsWarn)
+            .fontSize(scaledFont(14, this.store.textSizeIndex))
+            .fontColor(this.palette.warning)
             .layoutWeight(1);
         }
         .width('100%')
-        .padding(12)
-        .borderRadius(12)
-        .backgroundColor(this.palette.warningTint)
-        .margin({ left: 20, right: 20, top: 12 });
-
-        // Action buttons: Archive only this | Stop and archive all | Cancel
-        Column({ space: 8 }) {
-          Button(homeNewSessionStrings(this.lang()).archiveOnlyThisShort, { type: ButtonType.Normal })
-            .width('100%')
-            .height(44)
-            .borderRadius(13)
-            .fontSize(scaledFont(15, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink)
-            .backgroundColor(this.palette.subtle)
-            .enabled(!this.busy)
-            .onClick((): void => {
-              this.busy = true;
-              void archiveSessionOnly(this.store, this.ask.summary.id).finally((): void => {
-                this.busy = false;
-                this.onDismiss();
-              });
-            });
-
-          Button(homeNewSessionStrings(this.lang()).stopAndArchiveAll, { type: ButtonType.Normal })
-            .width('100%')
-            .height(44)
-            .borderRadius(13)
-            .fontSize(scaledFont(15, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor('#FFFFFF')
-            .backgroundColor(this.palette.dangerStrong)
-            .enabled(!this.busy)
-            .onClick((): void => {
-              this.busy = true;
-              void this.store.archiveSession(this.ask.summary.id).finally((): void => {
-                this.busy = false;
-                this.onDismiss();
-              });
-            });
-
-          Button(projectStrings(this.lang()).cancel, { type: ButtonType.Normal })
-            .width('100%')
-            .height(42)
-            .borderRadius(13)
-            .fontSize(scaledFont(15, this.store.textSizeIndex))
-            .fontColor(this.palette.ink2)
-            .backgroundColor(Color.Transparent)
-            .enabled(!this.busy)
-            .onClick((): void => this.onDismiss());
-        }
-        .width('100%')
-        .padding({ left: 18, right: 18, top: 14, bottom: 20 + this.bottomInset });
+        .alignItems(VerticalAlign.Top)
+        .padding({ left: 13, right: 13, top: 11, bottom: 11 })
+        .borderRadius(14)
+        .backgroundColor(this.palette.warningTint);
       }
       .width('100%')
-      .backgroundColor(this.palette.card)
-      .borderRadius({ topLeft: 24, topRight: 24 })
-      .border({ width: { top: 0.5 }, color: this.palette.line })
-      .shadow({ radius: 28, color: '#33000000', offsetY: -6 })
-      .onClick((): void => {});
+      .padding({ left: 20, right: 20, top: 12 });
+
+      Column({ space: 8 }) {
+        KettuButton({
+          text: homeNewSessionStrings(this.lang()).archiveOnlyThisShort, buttonStyle: 'raised', palette: this.palette,
+          textSizeIndex: this.store.textSizeIndex,
+          onTap: (): void => {
+            void archiveSessionOnly(this.store, this.ask.summary.id);
+            this.putAway();
+          },
+        });
+        KettuButton({
+          text: homeNewSessionStrings(this.lang()).stopAndArchiveAll, buttonStyle: 'danger', palette: this.palette,
+          textSizeIndex: this.store.textSizeIndex,
+          onTap: (): void => {
+            void this.store.archiveSession(this.ask.summary.id);
+            this.putAway();
+          },
+        });
+        KettuButton({
+          text: projectStrings(this.lang()).cancel, buttonStyle: 'ghost', palette: this.palette,
+          textSizeIndex: this.store.textSizeIndex, onTap: (): void => this.putAway(),
+        });
+      }
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 16, bottom: 8 });
     }
-    .width('100%')
-    .height('100%');
+    .width('100%');
+  }
+
+  build() {
+    Drawer({
+      open: this.open, pulledUp: this.pulledUp, palette: this.palette, isDark: this.isDark,
+      reduceMotion: this.store.reduceMotion, closeLabel: projectStrings(this.lang()).cancel,
+      onPutAway: (): void => this.putAway(),
+      content: (): void => {
+        this.Body();
+      },
+    });
   }
 }

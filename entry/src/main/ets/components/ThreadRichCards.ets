@@ -34,6 +34,7 @@ import { SiteIconBadge } from './SiteIconBadge';
 import { InlineVideoCard } from './ThreadMediaCards';
 import { showAppToast } from './ToastOverlay';
 import { TurnDots } from './TurnDots';
+import { MenuInk, popContextOptions } from './PopMenu';
 
 function daysLeftInTrash(deletedAt: number | undefined): number {
   if (deletedAt === undefined || deletedAt <= 0) return 30;
@@ -190,6 +191,7 @@ export struct ThreadArtifactCard {
           .onClick((): void => { void this.handleRestore(); });
       }
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   build() {
@@ -347,7 +349,7 @@ export struct ThreadArtifactCard {
       color: this.isWritingNow() ? this.palette.control : this.palette.line,
     })
     .alignItems(VerticalAlign.Center)
-    .bindContextMenu(this.ArtifactContextMenu(), ResponseType.LongPress)
+    .bindContextMenu(this.ArtifactContextMenu(), ResponseType.LongPress, popContextOptions(this.palette))
     .onClick((): void => {
       if (this.standing() !== 'erased') {
         this.onOpenArtifact(this.synthSummary());

@@ -19,6 +19,7 @@ import {
   isBotDefaultChat,
   isBotPermissionModeAllowed,
   utf8Encode,
+  ownSessionTitle,
 } from '@kettu/kit';
 import type {
   BotChat,
@@ -63,6 +64,10 @@ import { isFullAccessMode, modeIconOf } from '../components/ModeMenuCard';
 import { TurnDots } from '../components/TurnDots';
 import { SessionDetailPage } from './SessionDetailPage';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { DrawerSize } from '../theme/Metrics';
+import { Scrim } from '../components/Scrim';
+import { BackArrow } from '../components/BackStep';
+import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 let botChatScreenSeq: number = 0;
 const LONG_PASTE_THRESHOLD: number = 10000;
@@ -366,7 +371,7 @@ export struct BotChatPage {
   private chatDisplayTitle(bot: BotView): string {
     const chat = this.liveChat();
     if (chat !== undefined) {
-      return botChatDisplayTitle(chat, this.liveSessionSummary()?.title, this.lang());
+      return botChatDisplayTitle(chat, ownSessionTitle(this.liveSessionSummary()), this.lang());
     }
     return bot.name;
   }
@@ -528,7 +533,7 @@ export struct BotChatPage {
         : s.archivedToast.replace('{title}', title);
       this.store.showToast(msg, s.undo, (): void => {
         void this.store.restoreBotChat(this.hostId, bot.id, chat.id).catch(() => {});
-      }, 'archive');
+      }, 'archive-box');
       this.onBack();
     } catch (error) {
       this.store.showToast((error as Error).message, '', undefined, 'alert');
@@ -572,7 +577,7 @@ export struct BotChatPage {
   private confirmDeleteChat(bot: BotView, chat: BotChat, goBackAfter: boolean): void {
     const s = botV2Strings(this.lang());
     const sessTitle = chat.sessionId !== undefined
-      ? this.store.findSession(`${this.hostId}/${chat.sessionId}`)?.title
+      ? ownSessionTitle(this.store.findSession(`${this.hostId}/${chat.sessionId}`))
       : undefined;
     const title = botChatDisplayTitle(chat, sessTitle, this.lang());
     this.getUIContext().showAlertDialog({
@@ -645,6 +650,7 @@ export struct BotChatPage {
           .onClick((): void => { this.quickDispatchOpen = true; });
       }
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -678,6 +684,7 @@ export struct BotChatPage {
           ));
       }
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -729,6 +736,7 @@ export struct BotChatPage {
         }
       }
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -745,7 +753,7 @@ export struct BotChatPage {
               colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
               inactiveColor: this.palette.card,
             });
-          KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+          BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
         }
         .width(38)
         .height(38)
@@ -1054,7 +1062,7 @@ export struct BotChatPage {
             .height(32)
             .borderRadius(16)
             .backgroundColor(this.palette.subtle)
-            .bindMenu(this.FirstPlusMenu);
+            .bindMenu(this.FirstPlusMenu, popMenuOptions(this.palette));
 
             // Native Permission Mode picker
             if (this.modeConfig() !== undefined && this.modeConfig()!.choices.length > 0) {
@@ -1079,7 +1087,7 @@ export struct BotChatPage {
               .padding({ left: 8, right: 7 })
               .borderRadius(16)
               .backgroundColor(this.palette.subtle)
-              .bindMenu(this.FirstModeMenu);
+              .bindMenu(this.FirstModeMenu, popMenuOptions(this.palette));
             }
 
             Blank();
@@ -1098,7 +1106,7 @@ export struct BotChatPage {
             .padding({ left: 9, right: 8 })
             .borderRadius(16)
             .border({ width: 0.5, color: this.palette.line })
-            .bindMenu(this.FirstModelMenu);
+            .bindMenu(this.FirstModelMenu, popMenuOptions(this.palette));
 
             // Send button
             Stack({ alignContent: Alignment.Center }) {
@@ -1160,11 +1168,7 @@ export struct BotChatPage {
   private RenameModal() {
     if (this.renameOpen) {
       Stack({ alignContent: Alignment.Center }) {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor('#55000000')
-          .onClick((): void => { this.renameOpen = false; });
+        Scrim({ onTap: (): void => { this.renameOpen = false; } });
 
         Column({ space: 12 }) {
           Text(botV2Strings(this.lang()).renameChat)
@@ -1255,7 +1259,7 @@ export struct BotChatPage {
                     colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
                     inactiveColor: this.palette.card,
                   });
-                KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+                BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
               }
               .width(38)
               .height(38)
@@ -1445,6 +1449,7 @@ export struct BotChatPage {
     .height('100%')
     .backgroundColor(this.palette.app)
     .bindSheet($$this.quickDispatchOpen, this.QuickDispatchSheetBuilder, {
+      radius: DrawerSize.corners,
       detents: [SheetSize.LARGE],
       dragBar: true,
       backgroundColor: this.palette.app,

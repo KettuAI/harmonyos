@@ -32,6 +32,7 @@ import { PageTitleBar } from '../components/PageTitleBar';
 import { showAppToast } from '../components/ToastOverlay';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SettingSwitch } from '../components/SettingSwitch';
 
 @Component
 export struct HostReportPage {
@@ -218,12 +219,14 @@ export struct HostReportPage {
         .fontSize(scaledFont(14.5, this.store.textSizeIndex))
         .fontColor(this.palette.ink)
         .layoutWeight(1);
-      Toggle({ type: ToggleType.Switch, isOn: value })
-        .selectedColor(this.palette.switchOn)
-        .onChange((isOn: boolean): void => {
+      SettingSwitch({
+        on: value,
+        onColor: this.palette.switchOn, track: this.palette.track,
+        onSet: (isOn: boolean): void => {
           onChange(isOn);
           this.builtReport = null;
-        });
+        },
+      });
     }
     .padding({ left: 14, right: 14, top: 8, bottom: 8 })
     .width('100%');

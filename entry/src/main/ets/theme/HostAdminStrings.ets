@@ -450,8 +450,8 @@ export interface HostAdminStrings {
   remoteResetConfirm: string;
 
   notificationsTitle: string;
-  notificationsSignedOutNotice: string;
   notificationsEventsSection: string;
+  notificationsEventsNote: string;
   notificationsDeliverySection: string;
   notificationsMutedSection: string;
   notifPermission: string;
@@ -459,14 +459,9 @@ export interface HostAdminStrings {
   notifErrors: string;
   notifRoutines: string;
   notifTasks: string;
-  notifPlanLimits: string;
-  notifUpdates: string;
   notifDevice: string;
-  notifOnlyAway: string;
-  notifOnlyAwayHint: string;
   notifDetails: string;
   notifDetailsHint: string;
-  notifUnmute: string;
   notifNoMuted: string;
 
   // Folder Browser external volumes (iOS PR #35)
@@ -914,23 +909,18 @@ const EN: HostAdminStrings = {
   remoteResetConfirm: 'Reset remote access on this computer? All paired devices will be disconnected.',
 
   notificationsTitle: 'Notifications',
-  notificationsSignedOutNotice: 'Sign in on this computer to deliver push notifications.',
   notificationsEventsSection: 'Notify me about',
-  notificationsDeliverySection: 'Delivery',
+  notificationsEventsNote: 'These choices are for this device only, and apply to what Kettu notifies about while it is running. This device gets no push notifications, so the choices that only concern push are not here: plan limits, updates of this computer, and holding notifications while you are at it.',
+  notificationsDeliverySection: 'How they show',
   notificationsMutedSection: 'Muted sessions',
   notifPermission: 'Approvals & questions',
   notifTurnEnded: 'Turn finished',
   notifErrors: 'Errors & failures',
   notifRoutines: 'Routines',
   notifTasks: 'Workflow tasks',
-  notifPlanLimits: 'Plan limits',
-  notifUpdates: 'Host updates',
   notifDevice: 'Device pairing alerts',
-  notifOnlyAway: 'Only when away from computer',
-  notifOnlyAwayHint: 'Skip push alerts while you are actively using this computer.',
   notifDetails: 'Include titles and previews',
   notifDetailsHint: 'Hide details to show only which computer needs you.',
-  notifUnmute: 'Unmute',
   notifNoMuted: 'No muted sessions on this computer.',
 
   folderHome: 'Home',
@@ -1377,23 +1367,18 @@ const ZH: HostAdminStrings = {
   remoteResetConfirm: '重置此电脑的远程访问身份？所有已配对设备都将断开并需重新配对。',
 
   notificationsTitle: '通知设置',
-  notificationsSignedOutNotice: '请先在此电脑上登录 Kettu 账号以接收推送通知。',
   notificationsEventsSection: '通知事件',
-  notificationsDeliverySection: '送达策略',
+  notificationsEventsNote: '这里的选择只管这台设备，Kettu 运行时的通知照它们来。这台设备没有推送，所以只跟推送有关的几项不在这里：套餐限额、电脑端更新、人在电脑前时不推送。',
+  notificationsDeliverySection: '显示方式',
   notificationsMutedSection: '已静音会话',
   notifPermission: '审批与提问',
   notifTurnEnded: '回复完成',
   notifErrors: '错误与失败',
   notifRoutines: '定时任务',
   notifTasks: '工作流任务',
-  notifPlanLimits: '套餐限额提醒',
-  notifUpdates: '电脑端更新',
   notifDevice: '新设备配对提醒',
-  notifOnlyAway: '仅离开电脑时推送',
-  notifOnlyAwayHint: '正在电脑前使用时暂不发送手机推送。',
   notifDetails: '显示标题与内容预览',
   notifDetailsHint: '关闭后仅提示哪台电脑需要你处理。',
-  notifUnmute: '取消静音',
   notifNoMuted: '此电脑暂无已静音会话。',
 
   folderHome: '主目录',

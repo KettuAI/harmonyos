@@ -1,21 +1,8 @@
-import type { ArtifactSummary, SessionSummary } from '../../../../../kettu_kit/src/main/ets/model/DomainModels';
-import type { SearchRoutine } from './LiveSessions';
-
-export interface SearchGroups {
-  sessions: SessionSummary[];
-  artifacts: ArtifactSummary[];
-  routines: SearchRoutine[];
-}
+// What Search needs of the words typed: folding, matching and marking them.
 
 export interface SearchPart {
   text: string;
   marked: boolean;
-}
-
-interface SearchRow<T> {
-  item: T;
-  title: string;
-  metadata: string;
 }
 
 interface SearchRange {
@@ -32,43 +19,12 @@ function searchWords(query: string): string[] {
   return foldSearch(query).split(/\s+/).filter((word: string): boolean => word.length > 0);
 }
 
-function findRows<T>(rows: SearchRow<T>[], words: string[]): T[] {
-  const titles: T[] = [];
-  const metadata: T[] = [];
-  for (const row of rows) {
-    if (words.every((word: string): boolean => row.title.includes(word))) titles.push(row.item);
-    else if (words.every((word: string): boolean => row.title.includes(word) || row.metadata.includes(word))) {
-      metadata.push(row.item);
-    }
-  }
-  return titles.concat(metadata);
-}
-
-export class SearchCatalog {
-  private readonly sessions: SearchRow<SessionSummary>[];
-  private readonly artifacts: SearchRow<ArtifactSummary>[];
-  private readonly routines: SearchRow<SearchRoutine>[];
-
-  constructor(sessions: SessionSummary[], artifacts: ArtifactSummary[], routines: SearchRoutine[], hostId: string | null) {
-    this.sessions = sessions.filter((session: SessionSummary): boolean => !hostId || session.hostId === hostId)
-      .sort((a: SessionSummary, b: SessionSummary): number => b.updatedAt - a.updatedAt)
-      .map((session: SessionSummary): SearchRow<SessionSummary> => ({ item: session, title: foldSearch(session.title),
-        metadata: foldSearch([session.projectName, session.projectPath, session.branch ?? ''].join('\n')) }));
-    this.artifacts = artifacts.filter((artifact: ArtifactSummary): boolean => !hostId || artifact.hostId === hostId)
-      .sort((a: ArtifactSummary, b: ArtifactSummary): number => b.updatedAt - a.updatedAt)
-      .map((artifact: ArtifactSummary): SearchRow<ArtifactSummary> => ({ item: artifact, title: foldSearch(artifact.title),
-        metadata: foldSearch(artifact.project) }));
-    this.routines = routines.filter((routine: SearchRoutine): boolean => !hostId || routine.hostId === hostId)
-      .map((routine: SearchRoutine): SearchRow<SearchRoutine> => ({ item: routine, title: foldSearch(routine.name),
-        metadata: foldSearch(routine.prompt) }))
-      .sort((a: SearchRow<SearchRoutine>, b: SearchRow<SearchRoutine>): number => a.title.localeCompare(b.title));
-  }
-
-  find(query: string): SearchGroups {
-    const words = searchWords(query);
-    return { sessions: findRows(this.sessions, words), artifacts: findRows(this.artifacts, words),
-      routines: findRows(this.routines, words) };
-  }
+/** Whether the text holds every word typed, whatever its case and accents. */
+export function holdsWords(text: string, query: string): boolean {
+  const words = searchWords(query);
+  if (words.length === 0) return false;
+  const folded = foldSearch(text);
+  return words.every((word: string): boolean => folded.includes(word));
 }
 
 export function highlightSearch(text: string, query: string): SearchPart[] {

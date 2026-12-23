@@ -32,6 +32,7 @@ import { MarketplaceStrings, marketplaceStrings } from '../theme/MarketplaceStri
 import { DARK_PALETTE, ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { SettingSwitch } from './SettingSwitch';
 
 type AddGitHubKind = 'skill' | 'plugin' | 'workflow';
 type AddFolderKind = 'skill' | 'plugin' | 'bundle';
@@ -1278,19 +1279,17 @@ export struct MarketplaceBuiltInSheet {
                     .alignItems(HorizontalAlign.Start)
                     .layoutWeight(1);
 
-                    Toggle({ type: ToggleType.Switch, isOn: sk.enabled && !sk.disabledByGroup })
-                      .selectedColor(this.palette.switchOn)
-                      .enabled(!sk.disabledByGroup && this.savingName.length === 0)
-                      .onChange((isOn: boolean): void => {
-                        if (isOn !== sk.enabled) {
-                          void this.toggleBuiltinSkill(sk, isOn);
-                        }
-                      });
+                    SettingSwitch({
+                      on: sk.enabled && !sk.disabledByGroup,
+                      usable: !sk.disabledByGroup && this.savingName.length === 0,
+                      onColor: this.palette.switchOn, track: this.palette.track,
+                      onSet: (isOn: boolean) => this.toggleBuiltinSkill(sk, isOn),
+                    });
                   }
                   .width('100%')
                   .padding({ left: 16, right: 16, top: 12, bottom: 12 })
                   .alignItems(VerticalAlign.Center);
-                }, (sk: ParsedBuiltinSkillInfo): string => sk.name);
+                }, (sk: ParsedBuiltinSkillInfo): string => `${sk.name}:${sk.enabled}`);
               }
               .width('100%')
               .borderRadius(20)

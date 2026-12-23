@@ -40,6 +40,9 @@ import { McpToolReviewSheet } from './McpToolReviewSheet';
 import { SiteIconBadge } from './SiteIconBadge';
 import { TurnDots } from './TurnDots';
 import { UsageFormat, usageText } from './UsageFormat';
+import { DrawerSize } from '../theme/Metrics';
+import { BackArrow } from './BackStep';
+import { PlainMenu, popMenuOptions } from './PopMenu';
 
 interface ContextRpcParams {
   sessionId: string;
@@ -483,7 +486,7 @@ export struct ContextSheet {
     Column({ space: 0 }) {
       Row({ space: 10 }) {
         Button() {
-          KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+          BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => { this.selectedList = null; } });
         }
         .type(ButtonType.Circle)
         .width(32)
@@ -918,6 +921,7 @@ export struct ContextSheet {
                 .alignItems(VerticalAlign.Center)
                 .padding({ top: 14, bottom: 8 })
                 .bindSheet($$this.connectSheetOpen, this.McpConnectSheetBuilder, {
+                  radius: DrawerSize.corners,
                   height: SheetSize.MEDIUM,
                   showClose: true,
                   backgroundColor: this.palette.app,
@@ -1065,7 +1069,7 @@ export struct ContextSheet {
                       .backgroundColor(Color.Transparent)
                       .enabled(this.connected())
                       .accessibilityText(this.t(`More for ${server.name}`, `${server.name} 更多操作`))
-                      .bindMenu([
+                      .bindMenu(PlainMenu({ items: [
                         {
                           value: this.t('Open server page', '打开服务器详情'),
                           enabled: !server.project,
@@ -1085,7 +1089,7 @@ export struct ContextSheet {
                           enabled: server.routed,
                           action: (): void => { void this.actMcp(server, 'off'); },
                         },
-                      ]);
+                      ], palette: this.palette, textSizeIndex: this.store.textSizeIndex }), popMenuOptions(this.palette));
                     }
                   }
                   .width('100%')
@@ -1576,6 +1580,7 @@ export struct ContextSheet {
       .height('100%')
       .backgroundColor(this.palette.card)
       .bindSheet($$this.reviewSheetOpen, this.McpReviewSheetBuilder, {
+        radius: DrawerSize.corners,
         height: SheetSize.LARGE,
         showClose: true,
         backgroundColor: this.palette.app,

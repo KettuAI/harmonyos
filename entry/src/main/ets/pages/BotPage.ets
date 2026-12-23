@@ -19,6 +19,7 @@ import {
   isMemoryLayerDegraded,
   isMemoryLayerExternal,
   resolveMemoryLayerStatus,
+  ownSessionTitle,
 } from '@kettu/kit';
 import type {
   BotChannelView,
@@ -56,6 +57,10 @@ import { BotPausedCallsSheet } from '../components/BotV2Parts';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { DrawerSize } from '../theme/Metrics';
+import { Scrim } from '../components/Scrim';
+import { BackArrow } from '../components/BackStep';
+import { MenuInk, popContextOptions, popMenuOptions } from '../components/PopMenu';
 
 let botHubScreenSeq: number = 0;
 
@@ -204,7 +209,7 @@ export struct BotPage {
     const q = this.searchQuery.trim().toLowerCase();
     if (q.length === 0) return true;
     const session = this.sessionForChat(chat);
-    const title = botChatDisplayTitle(chat, session?.title, this.lang()).toLowerCase();
+    const title = botChatDisplayTitle(chat, ownSessionTitle(session), this.lang()).toLowerCase();
     if (title.includes(q)) return true;
     if (chat.channel !== undefined) {
       if (this.channelTitleFor(chat.channel.channelKey).toLowerCase().includes(q)) return true;
@@ -307,7 +312,7 @@ export struct BotPage {
   private async archiveChat(bot: BotView, chat: BotChat): Promise<void> {
     if (!this.hostOnline() || this.busyAction) return;
     const wasDefault = isBotDefaultChat(bot, chat);
-    const title = botChatDisplayTitle(chat, this.sessionForChat(chat)?.title, this.lang());
+    const title = botChatDisplayTitle(chat, ownSessionTitle(this.sessionForChat(chat)), this.lang());
     this.busyAction = true;
     try {
       const updated = await this.store.archiveBotChat(this.hostId, this.botId, chat.id);
@@ -316,11 +321,11 @@ export struct BotPage {
       const msg = (wasDefault && nextDefault !== undefined && nextDefault.id !== chat.id)
         ? s.archivedDefaultToast
             .replace('{title}', title)
-            .replace('{next}', botChatDisplayTitle(nextDefault, this.sessionForChat(nextDefault)?.title, this.lang()))
+            .replace('{next}', botChatDisplayTitle(nextDefault, ownSessionTitle(this.sessionForChat(nextDefault)), this.lang()))
         : s.archivedToast.replace('{title}', title);
       this.store.showToast(msg, s.undo, (): void => {
         void this.store.restoreBotChat(this.hostId, this.botId, chat.id).catch(() => {});
-      }, 'archive');
+      }, 'archive-box');
     } catch (error) {
       this.store.showToast((error as Error).message, '', undefined, 'alert');
     } finally {
@@ -343,7 +348,7 @@ export struct BotPage {
   private async setAsDefault(bot: BotView, chat: BotChat): Promise<void> {
     if (!this.hostOnline() || this.busyAction) return;
     this.busyAction = true;
-    const title = botChatDisplayTitle(chat, this.sessionForChat(chat)?.title, this.lang());
+    const title = botChatDisplayTitle(chat, ownSessionTitle(this.sessionForChat(chat)), this.lang());
     try {
       await this.store.setBotDefaultChat(this.hostId, this.botId, chat.id);
       this.store.showToast(botV2Strings(this.lang()).nowDefaultChatToast.replace('{title}', title), '', undefined, 'star-filled');
@@ -356,7 +361,7 @@ export struct BotPage {
 
   private confirmDeleteChat(bot: BotView, chat: BotChat): void {
     const s = botV2Strings(this.lang());
-    const title = botChatDisplayTitle(chat, this.sessionForChat(chat)?.title, this.lang());
+    const title = botChatDisplayTitle(chat, ownSessionTitle(this.sessionForChat(chat)), this.lang());
     this.getUIContext().showAlertDialog({
       title: s.deleteChatTitle.replace('{title}', title),
       message: s.deleteChatBody.replace('{name}', bot.name),
@@ -372,7 +377,7 @@ export struct BotPage {
   private async performDeleteChat(bot: BotView, chat: BotChat): Promise<void> {
     if (!this.hostOnline() || this.busyAction) return;
     const wasDefault = isBotDefaultChat(bot, chat);
-    const title = botChatDisplayTitle(chat, this.sessionForChat(chat)?.title, this.lang());
+    const title = botChatDisplayTitle(chat, ownSessionTitle(this.sessionForChat(chat)), this.lang());
     this.busyAction = true;
     try {
       const updated = await this.store.deleteBotChat(this.hostId, this.botId, chat.id);
@@ -381,7 +386,7 @@ export struct BotPage {
       const msg = (wasDefault && nextDefault !== undefined && nextDefault.id !== chat.id)
         ? s.deletedDefaultToast
             .replace('{title}', title)
-            .replace('{next}', botChatDisplayTitle(nextDefault, this.sessionForChat(nextDefault)?.title, this.lang()))
+            .replace('{next}', botChatDisplayTitle(nextDefault, ownSessionTitle(this.sessionForChat(nextDefault)), this.lang()))
         : s.deletedToast.replace('{title}', title);
       this.store.showToast(msg, '', undefined, 'trash');
     } catch (error) {
@@ -428,6 +433,7 @@ export struct BotPage {
           });
       }
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -437,7 +443,7 @@ export struct BotPage {
         MenuItem({ content: botV2Strings(this.lang()).rename })
           .enabled(this.hostOnline())
           .onClick((): void => {
-            this.renameDraft = botChatDisplayTitle(chat, this.sessionForChat(chat)?.title, this.lang());
+            this.renameDraft = botChatDisplayTitle(chat, ownSessionTitle(this.sessionForChat(chat)), this.lang());
             this.renamingChat = chat;
           });
         if (!isBotDefaultChat(bot, chat) && (chat.kind === 'user' || chat.kind === 'main')) {
@@ -461,6 +467,7 @@ export struct BotPage {
         .enabled(this.hostOnline())
         .onClick((): void => this.confirmDeleteChat(bot, chat));
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   @Builder
@@ -538,7 +545,7 @@ export struct BotPage {
               textSizeIndex: this.store.textSizeIndex,
             });
           }
-          Text(botChatDisplayTitle(chat, this.sessionForChat(chat)?.title, this.lang()))
+          Text(botChatDisplayTitle(chat, ownSessionTitle(this.sessionForChat(chat)), this.lang()))
             .fontSize(scaledFont(15, this.store.textSizeIndex))
             .fontWeight(this.chatIsUnread(chat) ? FontWeight.Bold : FontWeight.Medium)
             .fontColor(this.palette.ink)
@@ -597,7 +604,7 @@ export struct BotPage {
     })
     .alignItems(VerticalAlign.Center)
     .onClick((): void => this.onOpenChat(this.hostId, bot.id, chat.id))
-    .bindContextMenu((): void => { this.ChatContextMenu(bot, chat); }, ResponseType.LongPress);
+    .bindContextMenu(this.ChatContextMenu(bot, chat), ResponseType.LongPress, popContextOptions(this.palette));
   }
 
   @Builder
@@ -713,11 +720,7 @@ export struct BotPage {
   private RenameModal() {
     if (this.renamingChat !== null) {
       Stack({ alignContent: Alignment.Center }) {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor('#55000000')
-          .onClick((): void => { this.renamingChat = null; });
+        Scrim({ onTap: (): void => { this.renamingChat = null; } });
 
         Column({ space: 12 }) {
           Text(botV2Strings(this.lang()).renameChat)
@@ -811,7 +814,7 @@ export struct BotPage {
                   colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
                   inactiveColor: this.palette.card,
                 });
-              KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+              BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
             }
             .width(38)
             .height(38)
@@ -875,7 +878,7 @@ export struct BotPage {
             .borderRadius(18)
             .border({ width: 0.5, color: this.glassBorder() })
             .shadow(this.glassShadow())
-            .bindMenu(this.MoreMenu);
+            .bindMenu(this.MoreMenu, popMenuOptions(this.palette));
           }
         }
         .width('100%')
@@ -1128,7 +1131,7 @@ export struct BotPage {
             if (this.archivedChatsCount(this.liveBot()!) > 0) {
               ListItem() {
                 Row({ space: 8 }) {
-                  KettuIcon({ icon: 'archive', iconSize: 14, tint: this.palette.ink3 });
+                  KettuIcon({ icon: 'archive-box', iconSize: 14, tint: this.palette.ink3 });
                   Text(botV2Strings(this.lang()).archivedChats)
                     .fontSize(scaledFont(13.5, this.store.textSizeIndex))
                     .fontWeight(FontWeight.Medium)
@@ -1213,6 +1216,7 @@ export struct BotPage {
     .height('100%')
     .backgroundColor(this.palette.desk)
     .bindSheet($$this.quickDispatchOpen, this.QuickDispatchSheetBuilder, {
+      radius: DrawerSize.corners,
       detents: [SheetSize.LARGE],
       dragBar: true,
       backgroundColor: this.palette.app,

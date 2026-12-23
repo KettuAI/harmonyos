@@ -39,6 +39,7 @@ import { scaledFont } from '../theme/Typography';
 import { agentMarkMedia } from './AgentMark';
 import { KettuIcon } from './KettuIcon';
 import { UsageFormat } from './UsageFormat';
+import { BackArrow, BackStep } from './BackStep';
 
 export type SessionBarMenuKind = 'none' | 'session' | 'panel' | 'viewers';
 export type SessionSheetPanelKind = 'files' | 'changes' | 'artifacts' | 'surfaces' | 'board' | 'requests';
@@ -346,6 +347,7 @@ export struct SessionBarMenuLayer {
   build() {
     if (this.menu !== 'none') {
       Stack({ alignContent: Alignment.Top }) {
+        BackStep({ onBack: (): void => this.onClose() });
         if (this.menu === 'panel') {
           this.PanelMenuCard();
         } else if (this.menu === 'session' && this.summary !== undefined) {
@@ -902,7 +904,7 @@ export struct SessionBarMenuLayer {
               }
               if (!this.hasParent()) {
                 GlassMenuRow({
-                  icon: 'archive',
+                  icon: 'archive-box',
                   label: sessionStrings(this.strings.language).archiveAction,
                   isDark: this.isDark,
                   palette: this.palette,
@@ -947,7 +949,7 @@ export struct SessionBarMenuLayer {
   private SwitchAgentsSubMenu() {
     Column() {
       Row({ space: 8 }) {
-        KettuIcon({ icon: 'back', iconSize: 16, tint: this.palette.ink2 });
+        BackArrow({ iconSize: 16, tint: this.palette.ink2, onBack: (): void => { this.showingSwitchAgents = false; } });
         Text(sessionStrings(this.strings.language).switchAgentAction)
           .fontSize(scaledFont(15, this.textSizeIndex))
           .fontWeight(FontWeight.Medium)
@@ -982,7 +984,7 @@ export struct SessionBarMenuLayer {
   private PullRequestsSubMenu() {
     Column() {
       Row({ space: 8 }) {
-        KettuIcon({ icon: 'back', iconSize: 16, tint: this.palette.ink2 });
+        BackArrow({ iconSize: 16, tint: this.palette.ink2, onBack: (): void => { this.showingPullRequests = false; } });
         Text(sessionStrings(this.strings.language).pullRequests)
           .fontSize(scaledFont(15, this.textSizeIndex))
           .fontWeight(FontWeight.Medium)

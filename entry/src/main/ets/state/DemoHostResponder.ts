@@ -164,6 +164,18 @@ function okResponse(id: number, result: unknown): string {
   return JSON.stringify({ type: 'response', id, result });
 }
 
+/** `patch` over `base`, group by group, as a computer takes a change to its settings. */
+function mergeGroups(base: JsonObj, patch: JsonObj): JsonObj {
+  const next: JsonObj = { ...base };
+  for (const key of Object.keys(patch)) {
+    const old = next[key];
+    const change = patch[key];
+    const groups = [old, change].every((part: unknown): boolean => typeof part === 'object' && part !== null && !Array.isArray(part));
+    next[key] = groups ? { ...(old as JsonObj), ...(change as JsonObj) } : change;
+  }
+  return next;
+}
+
 export class DemoHostResponder {
   private readonly hostId: string;
   private readonly isMac: boolean;
@@ -180,10 +192,23 @@ export class DemoHostResponder {
   private memoryDefaultBackend: string = 'builtin';
   private memoryLayerOverrides: Record<string, string | null> = {};
   private fileTexts: Record<string, string> = {};
+  /** What the settings and each Bot were changed to, so that a switch stays where it was put. */
+  private settingsChanges: JsonObj = {};
+  private botChanges: Map<string, JsonObj> = new Map();
+  private noticeChoices: JsonObj = {
+    permission: true, turnEnded: true, errors: true, routines: true, tasks: true, planLimits: true, updates: true,
+    device: true, onlyAway: true, details: true, muted: [],
+  };
   private providers: JsonObj[] = [];
   private agentProviders: Record<string, JsonObj> = {};
 
-  constructor(hostId: string) {
+  /** `bare`: a computer with nothing on it yet; `calm`: nothing waits for an answer. */
+  private readonly scene: string;
+  private readonly patches: Map<string, JsonObj> = new Map();
+  private events: string[] = [];
+
+  constructor(hostId: string, scene: string = '') {
+    this.scene = scene;
     this.hostId = hostId;
     this.isMac = hostId === DEMO_MAC_HOST_ID;
     this.baseNow = Date.now();
@@ -198,8 +223,61 @@ export class DemoHostResponder {
   handle(rawJson: string): string | null {
     const env = parseEnvelope(rawJson);
     if (env === null) return null;
-    const result = this.dispatch(env.method, env.params);
+    const result = this.changeSession(env.method, env.params) ?? this.dispatch(env.method, env.params);
     return okResponse(env.id, result);
+  }
+
+  private notificationsState(): JsonObj {
+    return { choices: this.noticeChoices, target: null, signedIn: false, host: { id: this.hostId } };
+  }
+
+  /** The events the last call set off, in the order a computer sends them. */
+  takeEvents(): string[] {
+    const events = this.events;
+    this.events = [];
+    return events;
+  }
+
+  /** What the lists let the user do to a session, kept so that every read shows it. */
+  private changeSession(method: string, params: JsonObj): unknown {
+    const id = String(params['sessionId'] ?? '');
+    const patch: JsonObj = {};
+    if (method === 'sessions.archive') patch['archivedAt'] = Date.now();
+    else if (method === 'sessions.unarchive') patch['archivedAt'] = null;
+    else if (method === 'sessions.pin') patch['pinnedAt'] = params['pinned'] === true ? Date.now() : null;
+    else if (method === 'sessions.markUnread') patch['unread'] = params['unread'] === true;
+    else if (method === 'sessions.setBotWorkVisibility') patch['visibility'] = params['visibility'];
+    else if (method === 'sessions.delete') patch['deleted'] = true;
+    else return undefined;
+    this.patches.set(id, { ...(this.patches.get(id) ?? {}), ...patch });
+    const summary = this.everySession().find((row: JsonObj): boolean => row['id'] === id);
+    if (summary !== undefined) {
+      const event = method === 'sessions.delete' ? { type: 'session.removed', sessionId: id }
+        : { type: 'session.summary', summary: this.patched(summary) };
+      this.events.push(JSON.stringify({ type: 'event', event }));
+    }
+    return { ok: true };
+  }
+
+  private patched(row: JsonObj): JsonObj {
+    const next: JsonObj = { ...row, ...(this.patches.get(String(row['id'])) ?? {}) };
+    for (const key of ['archivedAt', 'pinnedAt']) {
+      if (next[key] === null) delete next[key];
+    }
+    if (next['visibility'] !== undefined) {
+      next['bot'] = { ...(next['bot'] as JsonObj | undefined ?? {}), visibility: next['visibility'] };
+      delete next['visibility'];
+    }
+    return next;
+  }
+
+  private everySession(): JsonObj[] {
+    return this.sceneSessions().concat(this.subSessionsList());
+  }
+
+  private changed(rows: JsonObj[]): JsonObj[] {
+    return rows.map((row: JsonObj): JsonObj => this.patched(row))
+      .filter((row: JsonObj): boolean => row['deleted'] !== true);
   }
 
   private dispatch(method: string, params: JsonObj): unknown {
@@ -209,6 +287,7 @@ export class DemoHostResponder {
       case 'settings.get':
         return this.hostSettings();
       case 'settings.update':
+        this.settingsChanges = mergeGroups(this.settingsChanges, params['patch'] as JsonObj | undefined ?? {});
         return this.hostSettings();
       case 'remote.status':
         return this.remoteStatus();
@@ -267,14 +346,10 @@ export class DemoHostResponder {
       case 'plugins.list':
         return this.installedPlugins();
       case 'notifications.get':
-        return {
-          enabled: true,
-          approval: true,
-          question: true,
-          finished: true,
-          error: true,
-          usage: { enabled: true, alert: true },
-        };
+        return this.notificationsState();
+      case 'notifications.set':
+        this.noticeChoices = { ...this.noticeChoices, ...(params['choices'] as JsonObj) };
+        return this.notificationsState();
       case 'sessions.idleRelease':
         return { enabled: true, minutes: 30, rules: [] };
       case 'agents.list':
@@ -303,15 +378,15 @@ export class DemoHostResponder {
       case 'agents.refreshAccount':
         return { ok: true };
       case 'projects.list':
-        return this.projectsList();
+        return this.scene === 'bare' ? [] : this.projectsList();
       case 'projects.noProject':
         return { count: this.isMac ? 1 : 0 };
       case 'sessions.list':
-        return this.sessionsList();
+        return this.changed(this.sceneSessions()).filter((row: JsonObj): boolean => row['archivedAt'] === undefined);
       case 'sessions.archived':
-        return [];
+        return this.changed(this.sceneSessions()).filter((row: JsonObj): boolean => row['archivedAt'] !== undefined);
       case 'sessions.subagents':
-        return this.subSessionsList();
+        return this.changed(this.subSessionsList());
       case 'sessions.requests':
         return this.sessionRequests(String(params['sessionId'] ?? ''));
       case 'sessions.open':
@@ -345,7 +420,9 @@ export class DemoHostResponder {
         this.decisionStatus = 'waiting';
         return { undone: true };
       case 'bots.list':
-        return this.botsList();
+        return this.sceneBots();
+      case 'bots.update':
+        return this.updateBot(String(params['botId']), params['changes'] as JsonObj | undefined ?? {});
       case 'bots.get':
         return this.botById(String(params['botId'] ?? DEMO_BOT_PRIMARY_ID));
       case 'bots.channelsList':
@@ -380,6 +457,8 @@ export class DemoHostResponder {
         return [];
       case 'artifacts.consents':
         return [];
+      case 'sessions.search':
+        return this.searchSaid(String(params['query'] ?? ''));
       case 'routines.list':
         return { problem: null, routines: this.routinesState };
       case 'routines.runs':
@@ -398,6 +477,8 @@ export class DemoHostResponder {
         return [];
       case 'tasks.list':
         return this.tasksList();
+      case 'tasks.get':
+        return this.taskView(String(params['taskId'] ?? ''));
       case 'usage.summary':
         return this.usageSummary(params);
       case 'usage.total':
@@ -643,7 +724,7 @@ export class DemoHostResponder {
   }
 
   private hostSettings(): JsonObj {
-    return {
+    return mergeGroups({
       general: {
         promptSuggestions: true,
         lightModel: { agentId: 'claude-code', model: 'claude-haiku-4-5' },
@@ -661,7 +742,7 @@ export class DemoHostResponder {
       proxy: { enabled: false },
       terminal: { shell: '/bin/zsh' },
       git: { autoFetch: true },
-    };
+    }, this.settingsChanges);
   }
 
   private relayRegionsList(): JsonObj[] {
@@ -728,21 +809,17 @@ export class DemoHostResponder {
   private hostLoad(): JsonObj {
     return {
       at: Date.now(),
-      cpuPercent: this.isMac ? 28.4 : 41.2,
+      cpu: { percent: this.isMac ? 28.4 : 91.2, cores: this.isMac ? 24 : 16 },
       memory: {
-        usedBytes: this.isMac ? 41800000000 : 12400000000,
-        totalBytes: this.isMac ? 68719476736 : 34359738368,
-        usedPercent: this.isMac ? 60.8 : 36.1,
+        used: this.isMac ? 41800000000 : 12400000000,
+        total: this.isMac ? 68719476736 : 34359738368,
+        state: 'plenty',
       },
-      disk: {
-        usedBytes: 420000000000,
-        totalBytes: 1000000000000,
-        usedPercent: 42.0,
-      },
-      network: { rxBytesPerSec: 184000, txBytesPerSec: 62000 },
-      io: { readBytesPerSec: 4200000, writeBytesPerSec: 1100000 },
-      uptimeSec: this.isMac ? 412800 : 1984200,
-      loadAvg: this.isMac ? [2.14, 1.88, 1.65] : [1.42, 1.35, 1.28],
+      disk: { name: 'Data', free: this.isMac ? 580000000000 : 41000000000, total: 1000000000000 },
+      network: { receivePerSecond: 184000, sendPerSecond: 62000 },
+      io: { readPerSecond: 4200000, writePerSecond: 1100000 },
+      battery: this.isMac ? { percent: 82, charging: true, onBattery: false } : null,
+      power: this.isMac ? { systemWatts: 46.5 } : null,
     };
   }
 
@@ -908,6 +985,7 @@ export class DemoHostResponder {
         },
         {
           name: 'relay-edge',
+          missing: this.scene === 'x',
           path: DEMO_PROJECT_RELAY,
           folders: [DEMO_PROJECT_RELAY],
           isRepository: true,
@@ -937,6 +1015,133 @@ export class DemoHostResponder {
         order: 1,
         icon: { kind: 'icon', value: 'terminal', color: 'slate' },
       },
+    ];
+  }
+
+  /** A list long enough to scroll, with a title of every length and one session with children. */
+  private manySessions(): JsonObj[] {
+    const now = this.baseNow;
+    const out: JsonObj[] = [];
+    const titles = [
+      '',
+      'Averyveryverylongsessiontitlewithoutanyspacesthatcannotwrapanywhereatall-0123456789',
+      '把所有页面的间距、字号、颜色和动画时长都逐项核对一遍，再把差异写进清单',
+    ];
+    for (let i = 0; i < 60; i++) {
+      out.push({
+        id: `x-${i}`,
+        title: i < titles.length ? titles[i] : `Long list session ${i}`,
+        agentId: i % 2 === 0 ? 'claude-code' : 'codex',
+        model: 'claude-opus-4-6',
+        projectPath: this.isMac ? DEMO_PROJECT_HARMONY : DEMO_PROJECT_CLOUD,
+        status: i % 9 === 3 ? 'running' : 'ready',
+        permissionCount: 0,
+        attention: 'none',
+        unread: i % 7 === 4,
+        createdAt: now - i * 3600000 - 100000,
+        updatedAt: now - i * 3600000,
+      });
+    }
+    if (!this.isMac) return out;
+    for (let i = 0; i < 2; i++) {
+      out.push({
+        id: `x-child-${i}`,
+        parentId: 'x-1',
+        origin: 'user',
+        title: `Child ${i} of the long one`,
+        agentId: 'codex',
+        model: 'gpt-5.5',
+        projectPath: DEMO_PROJECT_HARMONY,
+        status: i === 0 ? 'running' : 'ready',
+        permissionCount: 0,
+        attention: 'none',
+        unread: false,
+        createdAt: now - 900000,
+        updatedAt: now - 240000,
+      });
+    }
+    return out;
+  }
+
+  /** Bots nobody has written to for weeks, one of them paused. */
+  private idleBots(): JsonObj[] {
+    const old = this.baseNow - 45 * 86400000;
+    const names = ['Old Helper', 'A Bot whose name is far too long to fit on one line of a phone', 'Quiet One'];
+    return names.map((name: string, i: number): JsonObj => ({
+      id: `bot-idle-${i}`,
+      name,
+      handle: `idle-${i}`,
+      description: '',
+      avatar: { kind: 'preset', preset: 'owl', palette: 'indigo' },
+      agentId: 'codex',
+      model: 'gpt-5.5',
+      status: 'idle',
+      paused: i === 2,
+      activeCount: 0,
+      needsYouCount: 0,
+      todayCount: 0,
+      memoryCount: 0,
+      unread: false,
+      createdAt: old,
+      updatedAt: old,
+      lastActivityAt: old,
+      roleMarkdown: '',
+      chats: [],
+    }));
+  }
+
+  private sceneBots(): JsonObj {
+    if (this.scene === 'bare') return { bots: [], requests: [] };
+    const base = this.botsList();
+    const bots = (base['bots'] as JsonObj[]).concat(this.scene === 'x' && this.isMac ? this.idleBots() : []);
+    return { ...base, bots: bots.map((bot: JsonObj): JsonObj => ({ ...bot, ...(this.botChanges.get(String(bot['id'])) ?? {}) })) };
+  }
+
+  private updateBot(id: string, changes: JsonObj): JsonObj {
+    this.botChanges.set(id, { ...(this.botChanges.get(id) ?? {}), ...changes });
+    const bot = this.botById(id)['bot'];
+    this.events.push(JSON.stringify({ type: 'event', event: { type: 'bot.changed', bot } }));
+    return bot as JsonObj;
+  }
+
+  private sceneSessions(): JsonObj[] {
+    if (this.scene === 'bare') return [];
+    const all = (this.isMac ? this.sessionsList().concat(this.botWorkList()) : this.sessionsList())
+      .concat(this.scene === 'x' ? this.manySessions() : []);
+    if (this.scene !== 'calm') return all;
+    return all.map((row: JsonObj): JsonObj => {
+      const next: JsonObj = { ...row };
+      if (next['status'] === 'awaiting_permission') {
+        next['status'] = 'ready';
+        next['permissionCount'] = 0;
+        next['attention'] = 'none';
+      }
+      return next;
+    });
+  }
+
+  /** Work one Bot opened in the first project, enough of it to fold into one row. */
+  private botWorkList(): JsonObj[] {
+    const now = this.baseNow;
+    const work = (id: string, title: string, status: string, unread: boolean, ago: number): JsonObj => ({
+      id,
+      title,
+      agentId: 'claude-code',
+      model: 'claude-opus-4-6',
+      projectPath: DEMO_PROJECT_HARMONY,
+      status,
+      permissionCount: status === 'awaiting_permission' ? 1 : 0,
+      attention: status === 'awaiting_permission' ? 'permission' : 'none',
+      unread,
+      origin: 'bot_work',
+      bot: { botId: DEMO_BOT_PRIMARY_ID, role: 'work', visibility: 'project', botName: 'Kettu Ops' },
+      createdAt: now - ago - 600000,
+      updatedAt: now - ago,
+    });
+    return [
+      work('sess-ops-snapshots', 'Compare the home page snapshots in both themes', 'running', false, 70000),
+      work('sess-ops-lint', 'Fix the lint warnings from the last build', 'ready', true, 420000),
+      work('sess-ops-changelog', 'Draft the change log', 'ready', false, 5400000),
     ];
   }
 
@@ -1699,7 +1904,7 @@ export class DemoHostResponder {
             permission: {
               requestId: 'perm-verifier-suite',
               reason: 'pnpm vitest --project acp-integration opens a local port on 4319.',
-              risk: 'low',
+              risk: this.scene === 'x' ? 'risky' : 'safe',
               options: [
                 { id: 'allow_once', name: 'Approve', kind: 'allow_once' },
                 { id: 'reject_once', name: 'Reject', kind: 'reject_once' },
@@ -1727,10 +1932,10 @@ export class DemoHostResponder {
             rawInput: JSON.stringify({ command: 'npm test --prefix kettu_kit' }),
             permission: {
               requestId: 'perm-test-1',
-              risk: 'low',
+              risk: 'safe',
               options: [
-                { optionId: 'allow_once', name: 'Allow once', kind: 'allow_once' },
-                { optionId: 'reject_once', name: 'Deny', kind: 'reject_once' },
+                { id: 'allow_once', name: 'Allow once', kind: 'allow_once' },
+                { id: 'reject_once', name: 'Deny', kind: 'reject_once' },
               ],
             },
           },
@@ -1749,13 +1954,16 @@ export class DemoHostResponder {
             title: 'Bash',
             toolKind: 'execute',
             status: 'pending',
-            rawInput: JSON.stringify({ command: 'ssh prod-sg-01 "kettu-sync migrate --dry-run"' }),
+            rawInput: JSON.stringify({
+              command: this.scene === 'x' ? 'rm -rf ~/builds/cache/2026-1[01]-*'
+                : 'ssh prod-sg-01 "kettu-sync migrate --dry-run"',
+            }),
             permission: {
               requestId: 'perm-ssh-1',
-              risk: 'medium',
+              risk: this.scene === 'x' ? 'destructive' : 'risky',
               options: [
-                { optionId: 'allow_once', name: 'Allow once', kind: 'allow_once' },
-                { optionId: 'reject_once', name: 'Deny', kind: 'reject_once' },
+                { id: 'allow_once', name: 'Allow once', kind: 'allow_once' },
+                { id: 'reject_once', name: 'Deny', kind: 'reject_once' },
               ],
             },
           },
@@ -1772,11 +1980,15 @@ export class DemoHostResponder {
     const isHero = this.isMac && rawSessionId === DEMO_HERO_SESSION_RAW_ID;
     const isDoneSwarm = this.isMac && rawSessionId === DEMO_SWARM_DONE_SESSION_RAW_ID;
     const isCleanReply = this.isMac && rawSessionId === 'sess-usage-ranges';
+    const listed = this.changed(this.everySession()).find((row: JsonObj): boolean => row['id'] === rawSessionId);
+    const listedTitle = listed?.['title'];
     const summaryTitle = isHero
       ? 'Refactor ACP stream parser'
       : isDoneSwarm
         ? 'Ship ACP stream v2 migration'
-        : (isCleanReply ? 'Fix Usage 6-range bar & Plan Limits cards' : `Roll out E2EE Cloud Sync vault migration`);
+        : isCleanReply
+          ? 'Fix Usage 6-range bar & Plan Limits cards'
+          : (typeof listedTitle === 'string' ? listedTitle : 'Roll out E2EE Cloud Sync vault migration');
 
     const entries: JsonObj[] = isHero || isDoneSwarm
       ? [
@@ -1935,8 +2147,8 @@ export class DemoHostResponder {
         agentId: 'claude-code',
         agentName: 'Claude Code',
         model: 'claude-opus-4-6',
-        projectPath: this.isMac ? DEMO_PROJECT_HARMONY : DEMO_PROJECT_CLOUD,
-        projectName: this.isMac ? 'kettu-harmonyos' : 'cloud-api',
+        projectPath: listed?.['projectPath'] ?? (this.isMac ? DEMO_PROJECT_HARMONY : DEMO_PROJECT_CLOUD),
+        projectName: listed?.['projectName'] ?? (this.isMac ? 'kettu-harmonyos' : 'cloud-api'),
         status: 'idle',
         createdAt: now - 3600000,
         updatedAt: now - 45000,
@@ -1989,6 +2201,7 @@ export class DemoHostResponder {
             id: DEMO_BOT_PRIMARY_ID,
             name: 'Kettu Ops',
             handle: 'kettu-ops',
+            collab: { acceptHandoffs: true, private: this.scene === 'x', exceptions: [] },
             description: 'Coordinates PR checks, HAP builds, and visual QA across Apple & Huawei devices',
             avatar: { kind: 'preset', preset: 'fox', palette: 'fox' },
             agentId: 'claude-code',
@@ -2103,11 +2316,8 @@ export class DemoHostResponder {
   }
 
   private botById(botId: string): JsonObj {
-    const list = this.botsList()['bots'] as JsonObj[];
-    for (let i = 0; i < list.length; i++) {
-      if (String(list[i]['id']) === botId) return { bot: list[i] };
-    }
-    return { bot: list[0] };
+    const list = this.sceneBots()['bots'] as JsonObj[];
+    return { bot: list.find((bot: JsonObj): boolean => String(bot['id']) === botId) ?? (this.botsList()['bots'] as JsonObj[])[0] };
   }
 
   private botChannelsList(): JsonObj {
@@ -2302,6 +2512,22 @@ export class DemoHostResponder {
     ];
   }
 
+  /** What the sample conversations say, for the words asked. */
+  private searchSaid(query: string): Record<string, unknown> {
+    const said: string[] = [
+      'The relay keeps the session open while the phone changes networks.',
+      'Ran the memory tests again on both computers, all green.',
+    ];
+    const words = query.toLowerCase().split(/\s+/).filter((w: string): boolean => w.length > 0);
+    const hits: Record<string, unknown>[] = [];
+    said.forEach((snippet: string, index: number): void => {
+      const id = index === 0 ? 'bot-sess-pixel-main' : 'sess-theme-engine';
+      if (!this.isMac || !words.every((w: string): boolean => snippet.toLowerCase().includes(w))) return;
+      hits.push({ sessionId: id, entryId: `said-${index}`, pos: index, snippet, matches: 1 });
+    });
+    return { hits };
+  }
+
   private updateRoutine(params: JsonObj): JsonObj {
     const id = String(params['id'] ?? params['routineId'] ?? '');
     const changes = (params['changes'] as JsonObj | undefined) ?? params;
@@ -2344,7 +2570,7 @@ export class DemoHostResponder {
   }
 
   private tasksList(): JsonObj[] {
-    if (!this.isMac) return [];
+    if (!this.isMac || this.scene === 'bare') return [];
     const now = this.baseNow;
     return [
       {
@@ -2354,12 +2580,37 @@ export class DemoHostResponder {
         workflowName: 'HarmonyOS Hi-Fi Release Gate',
         projectPath: DEMO_PROJECT_HARMONY,
         status: 'running',
-        stepIndex: 2,
-        stepCount: 3,
+        needsYou: this.scene !== 'calm',
+        steps: [
+          { id: 'build', name: 'Build', state: 'done', agentId: 'claude-code' },
+          { id: 'check', name: 'Check', state: this.scene === 'calm' ? 'running' : 'needs_you', agentId: 'codex' },
+          { id: 'ship', name: 'Ship', state: 'not_reached', agentId: 'claude-code' },
+        ],
         createdAt: now - 7200000,
         updatedAt: now - 120000,
       },
+      ...(this.scene === 'x' ? [{
+        id: 'task-ended', title: 'Ended release task', workflowId: 'wf-hifi-gate', workflowName: 'HarmonyOS Hi-Fi Release Gate',
+        projectPath: DEMO_PROJECT_HARMONY, status: 'done', needsYou: false,
+        steps: [{ id: 'build', name: 'Build', state: 'done', agentId: 'claude-code' }],
+        createdAt: now - 7200000, updatedAt: now - 30000,
+      }] : []),
     ];
+  }
+
+  private taskView(id: string): JsonObj {
+    const task = this.tasksList().find((item) => item['id'] === id);
+    if (task === undefined) return {};
+    const now = this.baseNow;
+    const waits = task['needsYou'] === true;
+    return {
+      ...task,
+      rounds: [
+        { id: 'r-build', stepId: 'build', n: 1, state: 'done', queuedAt: now - 7200000, endedAt: now - 3600000 },
+        { id: 'r-check', stepId: 'check', n: 1, state: waits ? 'reviewing' : 'working', queuedAt: now - 3600000 },
+      ],
+      needs: waits ? [{ kind: 'review', stepId: 'check', roundId: 'r-check' }] : [],
+    };
   }
 
   private usageSummary(params: JsonObj): JsonObj {

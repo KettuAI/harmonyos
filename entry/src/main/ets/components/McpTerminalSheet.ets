@@ -18,8 +18,9 @@ import { mcpStrings, McpStrings } from '../theme/McpStrings';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
-import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { SettingSwitch } from './SettingSwitch';
+import { BackArrow } from './BackStep';
 
 export type McpTerminalSheetMode = 'manage' | 'on' | 'off' | 'drift' | 'restore';
 
@@ -287,14 +288,12 @@ export struct McpTerminalSheet {
               .alignItems(HorizontalAlign.Start)
               .layoutWeight(1);
 
-              Toggle({ type: ToggleType.Switch, isOn: row.on })
-                .selectedColor(this.palette.switchOn)
-                .enabled(!mcpTerminalSwitchDisabled(row))
-                .onChange((isOn: boolean): void => {
-                  if (isOn !== row.on) {
-                    this.openTargetMode(row.target, isOn ? 'on' : 'off');
-                  }
-                });
+              SettingSwitch({
+                on: row.on,
+                usable: !mcpTerminalSwitchDisabled(row),
+                onColor: this.palette.switchOn, track: this.palette.track,
+                onSet: (isOn: boolean): void => this.openTargetMode(row.target, isOn ? 'on' : 'off'),
+              });
             }
             .width('100%')
             .alignItems(VerticalAlign.Center);
@@ -515,7 +514,7 @@ export struct McpTerminalSheet {
       Row({ space: 8 }) {
         if (this.isSubViewFromManage()) {
           Button({ type: ButtonType.Circle }) {
-            KettuIcon({ icon: 'back', iconSize: 16, tint: this.palette.ink });
+            BackArrow({ iconSize: 16, tint: this.palette.ink, onBack: (): void => this.backToManage() });
           }
           .width(34)
           .height(34)

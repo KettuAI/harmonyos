@@ -80,6 +80,8 @@ import type { UnifiedReviewItem } from '../components/OverviewReviewTypes';
 import { QuestionCard } from '../components/QuestionCard';
 import { RequestDock } from '../components/RequestDock';
 import { GenUiCard } from '../components/WorkflowGenUiCards';
+import { DrawerSize } from '../theme/Metrics';
+import { BackArrow } from '../components/BackStep';
 
 function dockBlurOptions(dark: boolean, fallback: string): BackgroundBlurStyleOptions {
   return {
@@ -617,6 +619,7 @@ export struct OverviewDetailPage {
         .width(0)
         .height(0)
         .bindSheet($$this.contextSheetOpen, this.ContextSheetBuilder(this.activeItemIn(items)), {
+          radius: DrawerSize.corners,
           height: SheetSize.MEDIUM,
           dragBar: true,
           backgroundColor: this.palette.card,
@@ -677,7 +680,7 @@ export struct OverviewDetailPage {
     Row({ space: 8 }) {
       if (!this.embedded) {
         Stack({ alignContent: Alignment.Center }) {
-          KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+          BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
         }
         .width(34)
         .height(34)

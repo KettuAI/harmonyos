@@ -24,14 +24,7 @@ export interface RequestStrings {
   risky: string;
   destructive: string;
   itJustSaid: string;
-  inboxSelect: string;
-  selectAllSafePermissions: string;
-  allowAllOnceCount: string;
-  denyAllCount: string;
   filterAll: string;
-  filterPermissions: string;
-  filterQuestions: string;
-  filterPlans: string;
   kindPermission: string;
   kindQuestion: string;
   kindPlan: string;
@@ -49,16 +42,12 @@ export interface RequestStrings {
   kindPublish: string;
   kindReport: string;
   kindFileAccess: string;
-  noMatchingRequests: string;
-  batchOfflineError: string;
-  batchFailedError: string;
   waitingForYou: string;
   autoDenyIn: string;
   closesIn: string;
   requestOf: string;
   showFullDiff: string;
   showDetails: string;
-  hideDetails: string;
   details: string;
   copied: string;
   copy: string;
@@ -90,7 +79,6 @@ export interface RequestStrings {
   planTab: string;
   changesTab: string;
   showFullPlan: string;
-  fullPlanTitle: string;
   startBuilding: string;
   keepPlanning: string;
   keepPlanningPlaceholder: string;
@@ -216,7 +204,6 @@ export interface RequestStrings {
   memoryRememberTitle: string;
   memoryUpdateTitle: string;
   memoryForgetTitle: string;
-  memoryGlobalNote: string;
   rememberAction: string;
   updateAction: string;
   forgetAction: string;
@@ -226,7 +213,6 @@ export interface RequestStrings {
   memoryForgot: string;
   memoryDeclined: string;
   memoryUndone: string;
-  memoryProjectWritten: string;
 
   // Control Ask & Control Note
   controlSignIn: string;
@@ -262,7 +248,6 @@ export interface RequestStrings {
   useTabTitle: string;
   openedByYou: string;
   surfaceReadOnly: string;
-  surfaceReadWrite: string;
   surfaceRenameNote: string;
   surfaceRenameTitle: string;
   surfaceRenameAction: string;
@@ -374,7 +359,6 @@ export interface RequestStrings {
   decisionModeSwipe: string;
   decisionModeSide: string;
   decisionModeFlip: string;
-  decisionCurrent: string;
   decisionPickAndGo: string;
   decisionNoneOfThese: string;
   decisionAskAnother: string;
@@ -390,7 +374,6 @@ export interface RequestStrings {
   decisionPreviewFallback: string;
   decisionTapToFlip: string;
   decisionDragToCompare: string;
-  decisionComparePair: string;
 
   // Bot grant downgrade
   botGrantLevelLabel: string;
@@ -457,14 +440,7 @@ const EN: RequestStrings = {
   risky: 'Risky',
   destructive: 'Destructive',
   itJustSaid: 'It just said',
-  inboxSelect: 'Select',
-  selectAllSafePermissions: 'Select all safe permissions',
-  allowAllOnceCount: 'Allow all once ({n})',
-  denyAllCount: 'Deny all ({n})',
   filterAll: 'All',
-  filterPermissions: 'Permissions',
-  filterQuestions: 'Questions',
-  filterPlans: 'Plans',
   kindPermission: 'Permission',
   kindQuestion: 'Question',
   kindPlan: 'Plan',
@@ -482,16 +458,12 @@ const EN: RequestStrings = {
   kindPublish: 'Publish',
   kindReport: 'Report',
   kindFileAccess: 'File access',
-  noMatchingRequests: 'No waiting requests in this filter',
-  batchOfflineError: 'Computer is offline',
-  batchFailedError: 'Failed to send response',
   waitingForYou: 'Waiting for your answer',
   autoDenyIn: 'Auto-deny in {time}',
   closesIn: 'Closes in {time}',
   requestOf: '{index} of {total}',
   showFullDiff: 'Show full diff',
   showDetails: 'Show details',
-  hideDetails: 'Hide details',
   details: 'Details',
   copied: 'Copied',
   copy: 'Copy',
@@ -521,7 +493,6 @@ const EN: RequestStrings = {
   planTab: 'Plan',
   changesTab: 'Changes',
   showFullPlan: 'Show full plan',
-  fullPlanTitle: 'Full plan',
   startBuilding: 'Start building',
   keepPlanning: 'Keep planning…',
   keepPlanningPlaceholder: 'Keep planning: say what to change',
@@ -639,7 +610,6 @@ const EN: RequestStrings = {
   memoryRememberTitle: 'Remember "{title}" everywhere',
   memoryUpdateTitle: 'Update "{title}" everywhere',
   memoryForgetTitle: 'Forget "{title}" everywhere',
-  memoryGlobalNote: 'Applies to every project across all sessions.',
   rememberAction: 'Remember',
   updateAction: 'Update',
   forgetAction: 'Forget',
@@ -649,7 +619,6 @@ const EN: RequestStrings = {
   memoryForgot: 'Forgot "{title}"',
   memoryDeclined: 'Declined memory change "{title}"',
   memoryUndone: 'Undid memory change "{title}"',
-  memoryProjectWritten: 'Saved to project memory: {title}',
 
   controlSignIn: 'Sign in',
   controlCode: 'Enter a code',
@@ -682,7 +651,6 @@ const EN: RequestStrings = {
   useTabTitle: 'Use your tab {name}',
   openedByYou: 'Opened by you',
   surfaceReadOnly: 'Read-only access while in Plan mode.',
-  surfaceReadWrite: 'Allows reading and interacting with this session surface.',
   surfaceRenameNote: 'Also renames terminal to "{name}".',
   surfaceRenameTitle: 'Rename terminal {old} to {name}',
   surfaceRenameAction: 'Rename',
@@ -788,7 +756,6 @@ const EN: RequestStrings = {
   decisionModeSwipe: 'Swipe',
   decisionModeSide: 'Side by side',
   decisionModeFlip: 'Flip',
-  decisionCurrent: 'Current',
   decisionPickAndGo: 'Pick {label} and go',
   decisionNoneOfThese: 'None of these',
   decisionAskAnother: 'Ask for another version',
@@ -804,7 +771,6 @@ const EN: RequestStrings = {
   decisionPreviewFallback: 'Preview unavailable',
   decisionTapToFlip: 'Tap preview to flip',
   decisionDragToCompare: 'Drag handle to compare',
-  decisionComparePair: '{left} vs {right}',
 
   botGrantLevelLabel: 'Grant level',
 
@@ -850,7 +816,7 @@ const EN: RequestStrings = {
 };
 
 const ZH: RequestStrings = {
-  allowOnce: '仅允许一次',
+  allowOnce: '允许一次',
   alwaysAllow: '始终允许',
   alwaysAllowForBot: '为此 Bot 始终允许',
   allowForSession: '本次会话允许',
@@ -866,17 +832,10 @@ const ZH: RequestStrings = {
   notNow: '暂不',
   replyInstead: '改为回复',
   backToRequest: '返回请求',
-  risky: '高风险',
+  risky: '有风险',
   destructive: '破坏性',
   itJustSaid: '它刚才说',
-  inboxSelect: '选择',
-  selectAllSafePermissions: '选择所有安全的授权',
-  allowAllOnceCount: '全部允许一次 ({n})',
-  denyAllCount: '全部拒绝 ({n})',
   filterAll: '全部',
-  filterPermissions: '授权',
-  filterQuestions: '提问',
-  filterPlans: '计划',
   kindPermission: '授权',
   kindQuestion: '提问',
   kindPlan: '计划',
@@ -894,16 +853,12 @@ const ZH: RequestStrings = {
   kindPublish: '发布',
   kindReport: '问题报告',
   kindFileAccess: '文件访问',
-  noMatchingRequests: '当前筛选下没有待处理请求',
-  batchOfflineError: '电脑当前离线',
-  batchFailedError: '发送回复失败',
   waitingForYou: '等待你的确认',
   autoDenyIn: '{time} 后自动拒绝',
   closesIn: '{time} 后自动关闭',
-  requestOf: '第 {index} / {total} 项',
+  requestOf: '第 {index} 个，共 {total} 个',
   showFullDiff: '查看完整变更',
   showDetails: '展开详情',
-  hideDetails: '收起详情',
   details: '详情',
   copied: '已复制',
   copy: '复制',
@@ -933,7 +888,6 @@ const ZH: RequestStrings = {
   planTab: '计划',
   changesTab: '变更对比',
   showFullPlan: '查看完整计划',
-  fullPlanTitle: '完整计划',
   startBuilding: '开始执行',
   keepPlanning: '继续完善计划…',
   keepPlanningPlaceholder: '继续完善计划：说明要修改什么',
@@ -1051,7 +1005,6 @@ const ZH: RequestStrings = {
   memoryRememberTitle: '在全局记住「{title}」',
   memoryUpdateTitle: '更新全局记忆「{title}」',
   memoryForgetTitle: '忘掉全局记忆「{title}」',
-  memoryGlobalNote: '将对所有项目和会话生效。',
   rememberAction: '记住',
   updateAction: '更新',
   forgetAction: '忘掉',
@@ -1061,7 +1014,6 @@ const ZH: RequestStrings = {
   memoryForgot: '已忘掉「{title}」',
   memoryDeclined: '已拒绝记忆变更「{title}」',
   memoryUndone: '已撤销记忆变更「{title}」',
-  memoryProjectWritten: '已写入项目记忆：{title}',
 
   controlSignIn: '登录账号',
   controlCode: '输入验证码',
@@ -1094,7 +1046,6 @@ const ZH: RequestStrings = {
   useTabTitle: '使用你的标签页 {name}',
   openedByYou: '由你打开',
   surfaceReadOnly: '计划模式下仅允许只读访问。',
-  surfaceReadWrite: '允许代理读取并操作此窗口。',
   surfaceRenameNote: '同时将终端重命名为「{name}」。',
   surfaceRenameTitle: '将终端 {old} 重命名为 {name}',
   surfaceRenameAction: '重命名',
@@ -1200,7 +1151,6 @@ const ZH: RequestStrings = {
   decisionModeSwipe: '滑动对比',
   decisionModeSide: '并排对比',
   decisionModeFlip: '切换对比',
-  decisionCurrent: '当前',
   decisionPickAndGo: '选择 {label} 并继续',
   decisionNoneOfThese: '都不是',
   decisionAskAnother: '再来一版',
@@ -1216,7 +1166,6 @@ const ZH: RequestStrings = {
   decisionPreviewFallback: '暂无法预览',
   decisionTapToFlip: '点击画面切换对比',
   decisionDragToCompare: '左右拖动滑块对比',
-  decisionComparePair: '{left} 对比 {right}',
 
   botGrantLevelLabel: '授权级别',
 

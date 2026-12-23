@@ -122,6 +122,8 @@ test('AppStore wires pendingDiscovery on connect, live events, PairGroup batchin
     'ownRelayDiscoveryStore',
     'deviceInfo',
     'i18n',
+    'APPEARANCE_KEY_WELCOME_FINISHED',
+    'writeAppearancePref',
     source + '\nreturn AppStore;',
   )(
     ...Object.values(kit),
@@ -145,6 +147,8 @@ test('AppStore wires pendingDiscovery on connect, live events, PairGroup batchin
     },
     { marketName: 'Test Phone', osFullName: 'HarmonyOS' },
     { System: { getSystemLanguage: () => 'en' } },
+    'welcomeFinished',
+    () => {},
   );
 
   const store = new Store();

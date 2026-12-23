@@ -66,6 +66,10 @@ import {
 import { KettuIcon } from '../components/KettuIcon';
 import { askLinkConfirmation } from '../components/LinkConfirmationSheet';
 import { TurnDots } from '../components/TurnDots';
+import { DrawerSize } from '../theme/Metrics';
+import { Scrim } from '../components/Scrim';
+import { BackArrow } from '../components/BackStep';
+import { PlainMenu, popMenuOptions } from '../components/PopMenu';
 
 const NO_PEERS_SCRIPT: string =
   "for(const k of ['RTCPeerConnection','webkitRTCPeerConnection','RTCDataChannel','RTCIceCandidate'," +
@@ -682,10 +686,7 @@ export struct ArtifactViewerPage {
   @Builder
   private RenameModal() {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%').height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => { this.renaming = false; });
+      Scrim({ shade: this.palette.scrim, onTap: (): void => { this.renaming = false; } });
 
       Column({ space: 14 }) {
         Text(this.copy().renameArtifact)
@@ -724,7 +725,7 @@ export struct ArtifactViewerPage {
       Column({ space: 0 }) {
         // Top navigation bar with Liquid Glass chrome buttons
         Row({ space: 10 }) {
-          Row() { KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink }); }
+          Row() { BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onClose() }); }
             .width(36).height(36).borderRadius(18)
             .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
               policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
@@ -785,7 +786,7 @@ export struct ArtifactViewerPage {
             .border({ width: 0.5, color: this.isDark ? '#28FFFFFF' : this.palette.line })
             .clip(true)
             .justifyContent(FlexAlign.Center)
-            .bindMenu(this.moreMenu());
+            .bindMenu(PlainMenu({ items: this.moreMenu(), palette: this.palette, textSizeIndex: this.store.textSizeIndex }), popMenuOptions(this.palette));
         }
         .width('100%')
         .padding({ left: 14, right: 14, top: 12, bottom: 10 })
@@ -982,9 +983,9 @@ export struct ArtifactViewerPage {
       if (this.renaming) {
         this.RenameModal();
       }
-      Column().width(0).height(0).bindSheet($$this.commentsOpen, this.CommentsSheetBuilder, { height: SheetSize.MEDIUM, showClose: false });
-      Column().width(0).height(0).bindSheet($$this.versionsOpen, this.VersionsSheetBuilder, { height: SheetSize.MEDIUM, showClose: false });
-      Column().width(0).height(0).bindSheet($$this.shareOpen, this.ShareSheetBuilder, { height: SheetSize.LARGE, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.commentsOpen, this.CommentsSheetBuilder, { radius: DrawerSize.corners, height: SheetSize.MEDIUM, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.versionsOpen, this.VersionsSheetBuilder, { radius: DrawerSize.corners, height: SheetSize.MEDIUM, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.shareOpen, this.ShareSheetBuilder, { radius: DrawerSize.corners, height: SheetSize.LARGE, showClose: false });
     }
     .width('100%')
     .height('100%');

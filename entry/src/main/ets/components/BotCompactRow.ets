@@ -1,5 +1,5 @@
-// Compact 66vp flat Bot contact row shared by HomeBotsSection and BotsTabView —
-// 1:1 port of Kettu for iOS HomeBotsSection.swift BotCompactRow.
+// Compact 66vp flat Bot contact row in the Bots list —
+// 1:1 port of Kettu for iOS BotCompactRow.
 
 import {
   botActiveChannels,
@@ -13,11 +13,12 @@ import type { KettuStrings } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
 import { botV2Strings } from '../theme/BotV2Strings';
 import { scaledFont } from '../theme/Typography';
-import { formatRelativeClock } from '../pages/HomeSessionsTab';
+import { formatRelativeClock } from './ClockText';
 import { BotAvatarView } from './BotAvatarView';
 import { BotChannelMicroTag, botContactSubtitle } from './BotBadges';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { MenuInk, popContextOptions } from './PopMenu';
 
 @Component
 export struct BotCompactRow {
@@ -95,6 +96,7 @@ export struct BotCompactRow {
           .onClick((): void => this.onEdit());
       }
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   build() {
@@ -227,6 +229,6 @@ export struct BotCompactRow {
       },
     })
     .onClick((): void => this.onOpen())
-    .bindContextMenu(this.ContextMenu, ResponseType.LongPress);
+    .bindContextMenu(this.ContextMenu, ResponseType.LongPress, popContextOptions(this.palette));
   }
 }

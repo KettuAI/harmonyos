@@ -47,6 +47,7 @@ import {
   resolveSessionProviderModelLabel,
   sessionContinuesAtOf,
   waitingOpenRequests,
+  ownSessionTitle,
 } from '@kettu/kit';
 import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
@@ -114,6 +115,7 @@ import { WorkLine } from '../components/WorkLine';
 import { AudioClipView, LocalFilePreviewSheet, MediaViewerSheet } from '../components/MediaViewerSheet';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { DrawerSize } from '../theme/Metrics';
 
 const THREAD_HORIZONTAL_INSET_VP: number = 16;
 
@@ -960,7 +962,7 @@ export struct SessionDetailPage {
   }
 
   private startRename(): void {
-    this.renameDraft = this.store.activeSummary?.rawTitle ?? this.store.activeSummary?.title ?? '';
+    this.renameDraft = this.store.activeSummary?.rawTitle ?? ownSessionTitle(this.store.activeSummary);
     this.renaming = true;
   }
 
@@ -968,7 +970,7 @@ export struct SessionDetailPage {
     if (!this.renaming) return;
     this.renaming = false;
     const trimmed = this.renameDraft.trim();
-    const current = this.store.activeSummary?.rawTitle ?? this.store.activeSummary?.title ?? '';
+    const current = this.store.activeSummary?.rawTitle ?? ownSessionTitle(this.store.activeSummary);
     if (trimmed !== current) {
       void this.store.renameSession(this.sessionId, trimmed);
     }
@@ -2395,6 +2397,7 @@ export struct SessionDetailPage {
     .width('100%')
     .height('100%')
     .bindSheet($$this.sheetOpen, this.ActiveSheet, {
+      radius: DrawerSize.corners,
       height: this.activeSheetKind === 'threadRef' ? SheetSize.FIT_CONTENT : SheetSize.LARGE,
       dragBar: true,
       showClose: false,

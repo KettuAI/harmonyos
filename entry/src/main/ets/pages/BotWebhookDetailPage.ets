@@ -36,6 +36,10 @@ import { copyPlainText } from '../components/BotV2Parts';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SettingSwitch } from '../components/SettingSwitch';
+import { Scrim } from '../components/Scrim';
+import { BackArrow } from '../components/BackStep';
+import { MenuInk, popMenuOptions } from '../components/PopMenu';
 
 // MARK: One-Time Signing Secret Sheet
 
@@ -53,11 +57,7 @@ export struct BotWebhookSecretSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ onTap: (): void => this.onDismiss() });
 
       Column({ space: 12 }) {
         Column()
@@ -224,11 +224,7 @@ export struct BotNewWebhookSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => { if (!this.saving) this.onDismiss(); });
+      Scrim({ onTap: (): void => { if (!this.saving) this.onDismiss(); } });
 
       Column({ space: 12 }) {
         Column()
@@ -611,6 +607,7 @@ export struct BotWebhookDetailPage {
           });
       }, (p: BotChannelProject): string => `wp-${p.hostId ?? 'self'}-${p.path}`);
     }
+    .attributeModifier(new MenuInk(this.palette));
   }
 
   build() {
@@ -619,7 +616,7 @@ export struct BotWebhookDetailPage {
         // Top bar
         Row({ space: 10 }) {
           Button() {
-            KettuIcon({ icon: 'back', iconSize: 19, tint: this.palette.ink });
+            BackArrow({ iconSize: 19, tint: this.palette.ink, onBack: (): void => this.onBack() });
           }
           .type(ButtonType.Circle)
           .width(38)
@@ -657,12 +654,12 @@ export struct BotWebhookDetailPage {
                     .fontWeight(FontWeight.Medium)
                     .fontColor(this.palette.ink)
                     .layoutWeight(1);
-                  Toggle({ type: ToggleType.Switch, isOn: this.webhook()!.enabled })
-                    .selectedColor(this.palette.switchOn)
-                    .enabled(this.online())
-                    .onChange((val: boolean): void => {
-                      void this.store.updateBotWebhook(this.hostId, this.botId, this.webhookId, { enabled: val }).catch(() => {});
-                    });
+                  SettingSwitch({
+                    on: this.webhook()!.enabled,
+                    usable: this.online(),
+                    onColor: this.palette.switchOn, track: this.palette.track,
+                    onSet: (val: boolean) => this.store.updateBotWebhook(this.hostId, this.botId, this.webhookId, { enabled: val }),
+                  });
                 }
                 .width('100%');
 
@@ -887,7 +884,7 @@ export struct BotWebhookDetailPage {
                 }
                 .width('100%')
                 .padding({ top: 4, bottom: 4 })
-                .bindMenu(this.ProjectMenu);
+                .bindMenu(this.ProjectMenu, popMenuOptions(this.palette));
 
                 Button(botV2Strings(this.lang()).save, { type: ButtonType.Normal })
                   .width('100%')

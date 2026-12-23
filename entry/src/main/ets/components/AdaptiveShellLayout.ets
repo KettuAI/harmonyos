@@ -1,11 +1,11 @@
 // Adaptive multi-column shell for HarmonyOS tablets (MatePad Pro 13) & foldables (Mate X8),
 // ported 1:1 from g14-tablet hi-fi & iOS PR #222 + feat/ios-iphone-duo-adaptation:
 // - Compact (< 600 vp): phone / folded outer screen -> compact phone slot + BottomNavDock
-// - Compact Split (600..<820 vp): unfolded Mate X8 portrait / half split -> slide-over drawer sidebar + floating Workbench card
-// - Medium Split (820..<1100 vp): unfolded Mate X8 landscape / MatePad portrait -> 2-col docked (Sidebar + Detail; yields sidebar when Workbench docks)
+// - Compact Split (600..<850 vp): unfolded Mate X8 portrait / half split -> slide-over drawer sidebar + floating Workbench card
+// - Medium Split (850..<1100 vp): unfolded Mate X8 landscape / MatePad portrait -> 2-col docked (Sidebar + Detail; yields sidebar when Workbench docks)
 // - Wide Three-Column (>= 1100 vp): MatePad Pro 13 landscape -> 3-col docked (Sidebar 320/360 vp + Detail + Workbench 402 vp)
 // - Artifact Full-Screen mode: auto-hides Sidebar & Workbench, restoring state on exit
-// - Includes TabletNavigationRail, TabletWorkbenchColumn (3x3 Workbench grid + Bot Tasks/Memory/Files + Overview details),
+// - Includes TabletWorkbenchColumn (3x3 Workbench grid + Bot Tasks/Memory/Files + Overview details),
 //   Liquid Glass toggle chrome buttons, Hardware Keyboard Shortcuts reference sheet (`Ctrl+/`), and KeyEvent dispatcher.
 
 import { KeyCode } from '@kit.InputKit';
@@ -24,6 +24,8 @@ import { systemTabletStrings, SystemTabletStrings } from '../theme/SystemTabletS
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { ThemeBackgroundLayer } from './ThemeBackgroundLayer';
+import { Scrim } from './Scrim';
+import { BackArrow, BackStep } from './BackStep';
 
 export type AdaptiveWorkbenchContextKind = 'none' | 'session' | 'bot' | 'overview';
 export type AdaptiveWorkbenchPanelId =
@@ -74,11 +76,6 @@ interface WorkbenchTileSpec {
   attention: boolean;
 }
 
-interface RailSectionSpec {
-  index: number;
-  icon: string;
-  label: string;
-}
 
 function hasModifier(event: KeyEvent, name: string): boolean {
   try {
@@ -296,109 +293,6 @@ export struct TabletWorkbenchToggleButton {
 }
 
 /**
- * Compact 76 vp tablet navigation rail matching `g14-tablet` (top round New Session FAB,
- * 4 sections with labels, bottom keyboard-shortcuts trigger).
- */
-@Component
-export struct TabletNavigationRail {
-  @Prop currentTab: number = 0;
-  @Prop palette: ThemePalette;
-  @Prop strings: KettuStrings;
-  @Prop isDark: boolean = false;
-  @Prop textSizeIndex: number = 2;
-  @Prop bottomInset: number = 0;
-  onSelectTab: (index: number) => void = () => {};
-  onNewSession: () => void = () => {};
-  onOpenShortcuts: () => void = () => {};
-
-  private sections(): RailSectionSpec[] {
-    return [
-      { index: 0, icon: 'sessions', label: this.strings.tabSessions },
-      { index: 1, icon: 'artifacts', label: this.strings.tabArtifacts },
-      { index: 2, icon: 'routines', label: this.strings.tabRoutines },
-      { index: 3, icon: 'usage', label: this.strings.tabUsage },
-    ];
-  }
-
-  build() {
-    Column({ space: 10 }) {
-      // Round Liquid Glass New Session action at top of rail
-      Stack({ alignContent: Alignment.Center }) {
-        Column()
-          .width(46)
-          .height(46)
-          .borderRadius(23)
-          .clip(true)
-          .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
-            policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-            colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-            inactiveColor: this.palette.card,
-          });
-        KettuIcon({ icon: 'edit', iconSize: 21, tint: this.palette.ink });
-      }
-      .width(46)
-      .height(46)
-      .borderRadius(23)
-      .border({ width: 0.5, color: this.isDark ? '#30FFFFFF' : this.palette.line })
-      .shadow({ radius: 10, color: this.isDark ? '#40000000' : '#16000000', offsetY: 3 })
-      .accessibilityText(this.strings.newSession)
-      .onClick((): void => this.onNewSession());
-
-      Column({ space: 6 }) {
-        ForEach(this.sections(), (sec: RailSectionSpec) => {
-          Column({ space: 4 }) {
-            Stack({ alignContent: Alignment.Center }) {
-              KettuIcon({
-                icon: sec.icon,
-                iconSize: 21,
-                tint: this.currentTab === sec.index ? this.palette.ink : this.palette.ink3,
-              });
-            }
-            .width(52)
-            .height(32)
-            .borderRadius(16)
-            .backgroundColor(this.currentTab === sec.index ? this.palette.selected : Color.Transparent);
-
-            Text(sec.label)
-              .fontSize(scaledFont(11, this.textSizeIndex))
-              .fontWeight(this.currentTab === sec.index ? FontWeight.Medium : FontWeight.Regular)
-              .fontColor(this.currentTab === sec.index ? this.palette.ink : this.palette.ink3)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis });
-          }
-          .width('100%')
-          .padding({ top: 4, bottom: 4 })
-          .alignItems(HorizontalAlign.Center)
-          .onClick((): void => this.onSelectTab(sec.index));
-        }, (sec: RailSectionSpec): string =>
-          `rail-${sec.index}-${sec.label}-${this.currentTab === sec.index ? '1' : '0'}-${this.isDark ? 'd' : 'l'}-${this.textSizeIndex}`);
-      }
-      .width('100%')
-      .margin({ top: 8 });
-
-      Blank();
-
-      // Hardware keyboard shortcuts reference button
-      Stack({ alignContent: Alignment.Center }) {
-        KettuIcon({ icon: 'keyboard', iconSize: 19, tint: this.palette.ink3 });
-      }
-      .width(40)
-      .height(40)
-      .borderRadius(20)
-      .backgroundColor(this.palette.subtle)
-      .accessibilityText(systemTabletStrings(this.strings.language).shortcutsTitle)
-      .onClick((): void => this.onOpenShortcuts());
-    }
-    .width(76)
-    .height('100%')
-    .padding({ top: 12, bottom: Math.max(16, this.bottomInset + 12), left: 6, right: 6 })
-    .backgroundColor(this.palette.desk)
-    .border({ width: { right: 0.5 }, color: this.palette.line })
-    .alignItems(HorizontalAlign.Center);
-  }
-}
-
-/**
  * Tablet Column 3 (402 vp docked on MatePad Pro 13, or floating card on foldable/portrait):
  * - Session mode: 3x3 Workbench tile grid + quick action rows (Side chat, Outline, Find, Session info),
  *   or a drilled-in tool slot with `< Workbench` back header.
@@ -478,7 +372,7 @@ export struct TabletWorkbenchColumn {
     Row({ space: 10 }) {
       if (this.contextKind === 'session' && this.selectedPanel.length > 0) {
         Row({ space: 4 }) {
-          KettuIcon({ icon: 'chevron-left', iconSize: 15, tint: this.palette.control });
+          BackArrow({ icon: 'chevron-left', iconSize: 15, tint: this.palette.control, onBack: (): void => this.onBackToGrid() });
           Text(this.st().shellWorkbenchTitle)
             .fontSize(this.ts(14))
             .fontWeight(FontWeight.Medium)
@@ -875,11 +769,7 @@ export struct KeyboardShortcutsSheet {
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => this.onDismiss());
+      Scrim({ shade: this.palette.scrim, onTap: (): void => this.onDismiss() });
 
       Column({ space: 0 }) {
         Row({ space: 10 }) {
@@ -976,10 +866,11 @@ export struct AdaptiveShellLayout {
   @Prop sidebarOpenWide: boolean = true;
   @Prop sidebarOpenCompact: boolean = false;
   @Prop workbenchOpen: boolean = false;
+  /** Its button's distance from the edge, more where the page has a button of its own there. */
+  @Prop workbenchButtonRight: number = 12;
   @Prop canOpenWorkbench: boolean = false;
   @Prop workbenchHasAttention: boolean = false;
   @Prop artifactFullScreen: boolean = false;
-  @Prop showNavigationRail: boolean = false;
   @Prop showDetailSidebarToggle: boolean = true;
   @Prop currentTab: number = 0;
   @Prop bottomInset: number = 0;
@@ -998,7 +889,6 @@ export struct AdaptiveShellLayout {
   onToggleSidebar: () => void = () => {};
   onDismissDrawerSidebar: () => void = () => {};
   onToggleWorkbench: () => void = () => {};
-  onSelectTab: (index: number) => void = () => {};
   onNewSession: () => void = () => {};
   onToggleShortcuts: () => void = () => {};
   onDismissShortcuts: () => void = () => {};
@@ -1061,20 +951,6 @@ export struct AdaptiveShellLayout {
         .height('100%');
       } else {
         Row({ space: 0 }) {
-          if (this.showNavigationRail && !this.artifactFullScreen) {
-            TabletNavigationRail({
-              currentTab: this.currentTab,
-              palette: this.palette,
-              strings: this.strings,
-              isDark: this.isDark,
-              textSizeIndex: this.textSizeIndex,
-              bottomInset: this.bottomInset,
-              onSelectTab: (idx: number): void => this.onSelectTab(idx),
-              onNewSession: (): void => this.onNewSession(),
-              onOpenShortcuts: (): void => this.onToggleShortcuts(),
-            });
-          }
-
           if (this.showsDockedSidebar()) {
             Stack({ alignContent: Alignment.TopStart }) {
               ThemeBackgroundLayer({
@@ -1132,7 +1008,7 @@ export struct AdaptiveShellLayout {
                 });
               }
               .width('100%')
-              .padding({ right: 12, top: 8 })
+              .padding({ right: this.workbenchButtonRight, top: 8 })
               .hitTestBehavior(HitTestMode.Transparent);
             }
           }
@@ -1156,11 +1032,7 @@ export struct AdaptiveShellLayout {
         // Compact-split (unfolded portrait / half split) slide-over Sidebar Drawer
         if (this.showsDrawerSidebar()) {
           Stack({ alignContent: Alignment.TopStart }) {
-            Column()
-              .width('100%')
-              .height('100%')
-              .backgroundColor(this.palette.scrim)
-              .onClick((): void => this.onDismissDrawerSidebar());
+            Scrim({ shade: this.palette.scrim, onTap: (): void => this.onDismissDrawerSidebar() });
 
             Stack({ alignContent: Alignment.TopStart }) {
               ThemeBackgroundLayer({
@@ -1190,11 +1062,13 @@ export struct AdaptiveShellLayout {
         // Compact-split floating trailing Workbench card above the composer (g14-tablet/portrait.html)
         if (this.showsFloatingColumn3()) {
           Stack({ alignContent: Alignment.TopEnd }) {
-            Column()
-              .width('100%')
-              .height('100%')
-              .backgroundColor(this.isDark ? '#38000000' : '#18000000')
-              .onClick((): void => this.onToggleWorkbench());
+            Column() {
+              BackStep({ onBack: (): void => this.onToggleWorkbench() });
+            }
+            .width('100%')
+            .height('100%')
+            .backgroundColor(this.isDark ? '#38000000' : '#18000000')
+            .onClick((): void => this.onToggleWorkbench());
 
             Column() {
               Column() {

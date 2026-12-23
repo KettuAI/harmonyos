@@ -19,8 +19,6 @@ export const APPEARANCE_KEY_RUNNING_SEND_MODE: string = 'runningSendMode';
 export const APPEARANCE_KEY_STAR_RECORD: string = 'githubStar';
 export const APPEARANCE_KEY_HOST_FILTER: string = 'hostFilter';
 export const APPEARANCE_KEY_HOME_BOT_ORDER: string = 'homeBotOrder';
-/** 首页项目展示模式持久化键（`drilldown` 两层项目列表 / `tree` 桌面同款展开树）。 */
-export const APPEARANCE_KEY_HOME_PROJECT_STYLE: string = 'homeProjectStyle';
 export const APPEARANCE_KEY_OVERVIEW_MODE: string = 'overviewMode';
 export const APPEARANCE_KEY_READING_FONT: string = 'readingFont';
 export const APPEARANCE_KEY_APP_ICON: string = 'appIcon';
@@ -30,6 +28,7 @@ export const APPEARANCE_KEY_THEME_SOURCE_HOST: string = 'themeSourceHost';
 export const APPEARANCE_KEY_THEME_OVERRIDES: string = 'activeThemeOverridesJson';
 export const APPEARANCE_KEY_THEME_OPTIONS: string = 'themeOptionsJson';
 export const APPEARANCE_KEY_DEVICE_NAME: string = 'chosenDeviceName';
+export const APPEARANCE_KEY_WELCOME_FINISHED: string = 'welcomeFinished';
 export const APPEARANCE_KEY_UPDATE_LAST_CHECK_MS: string = 'appUpdateLastCheckMs';
 
 export interface AppearancePreferences {
@@ -93,21 +92,6 @@ export function loadStoredBooleanPref(key: string, fallback: boolean): boolean {
   return readBoolean(key, fallback);
 }
 
-/** 读取已持久化的可选布尔偏好值；未设置或读取异常时返回 null。 */
-export function loadStoredOptionalBooleanPref(key: string): boolean | null {
-  if (storage === undefined) {
-    return null;
-  }
-  try {
-    if (!storage.hasSync(key)) {
-      return null;
-    }
-    const value = storage.getSync(key, false);
-    return typeof value === 'boolean' ? value : null;
-  } catch {
-    return null;
-  }
-}
 
 /** 读取以 JSON 字符串数组形式持久化的顺序列表，解析异常时安全回退为空数组。 */
 export function loadStoredStringListPref(key: string): string[] {

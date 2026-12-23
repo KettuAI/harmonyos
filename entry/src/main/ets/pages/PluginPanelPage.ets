@@ -50,6 +50,10 @@ import { KettuIcon } from '../components/KettuIcon';
 import { MarkdownText } from '../components/MarkdownText';
 import { PluginPanelMark } from '../components/PluginPanelMark';
 import { TurnDots } from '../components/TurnDots';
+import { SettingSwitch } from '../components/SettingSwitch';
+import { DrawerSize } from '../theme/Metrics';
+import { BackArrow } from '../components/BackStep';
+import { PlainMenu, popMenuOptions } from '../components/PopMenu';
 
 interface PluginViewNavEntry {
   viewId: string;
@@ -452,7 +456,7 @@ export struct PluginPanelPage {
                 } else if (row.actions.length > 0) {
                   Text('•••')
                     .fontSize(13).fontColor(this.palette.ink3).padding(6)
-                    .bindMenu(this.rowMenuItems(row));
+                    .bindMenu(PlainMenu({ items: this.rowMenuItems(row), palette: this.palette, textSizeIndex: this.store.textSizeIndex }), popMenuOptions(this.palette));
                 }
               }
               .width('100%')
@@ -596,9 +600,11 @@ export struct PluginPanelPage {
                     Text(field.description!).fontSize(12).fontColor(this.palette.ink3);
                   }
                 }.alignItems(HorizontalAlign.Start).layoutWeight(1);
-                Toggle({ type: ToggleType.Switch, isOn: this.formBools[field.key] === true })
-                  .selectedColor(this.palette.switchOn)
-                  .onChange((isOn: boolean): void => this.setFormBool(field.key, isOn));
+                SettingSwitch({
+                  on: this.formBools[field.key] === true,
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (isOn: boolean): void => this.setFormBool(field.key, isOn),
+                });
               }
               .width('100%')
               .padding(12)
@@ -757,7 +763,7 @@ export struct PluginPanelPage {
       if (!this.embedded || this.navStack.length > 1) {
         Row({ space: 10 }) {
           if (this.navStack.length > 1 || this.onClose !== undefined) {
-            Row() { KettuIcon({ icon: 'back', iconSize: 17, tint: this.palette.ink }); }
+            Row() { BackArrow({ iconSize: 17, tint: this.palette.ink, onBack: (): void => this.popSubView() }); }
               .width(34).height(34).borderRadius(17).backgroundColor(this.palette.subtle)
               .justifyContent(FlexAlign.Center)
               .onClick((): void => this.popSubView());
@@ -852,7 +858,7 @@ export struct PluginPanelPage {
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.desk)
-    .bindSheet($$this.confirmOpen, this.ConfirmActionSheet, { height: SheetSize.FIT_CONTENT, showClose: false });
+    .bindSheet($$this.confirmOpen, this.ConfirmActionSheet, { radius: DrawerSize.corners, height: SheetSize.FIT_CONTENT, showClose: false });
   }
 }
 

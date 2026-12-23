@@ -26,6 +26,7 @@ import type { AppLanguage } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { SettingSwitch } from './SettingSwitch';
 
 function copyClipboardText(text: string): void {
   try {
@@ -261,9 +262,10 @@ export struct McpImportSheet {
                       .fontSize(scaledFont(12, this.textSizeIndex))
                       .fontColor(this.palette.warning)
                       .layoutWeight(1);
-                    Toggle({ type: ToggleType.Switch, isOn: this.draftAt(idx)?.another === true })
-                      .selectedColor(this.palette.switchOn)
-                      .onChange((isOn: boolean): void => {
+                    SettingSwitch({
+                      on: this.draftAt(idx)?.another === true,
+                      onColor: this.palette.switchOn, track: this.palette.track,
+                      onSet: (isOn: boolean): void => {
                         const cur = this.draftAt(idx);
                         if (cur === undefined) return;
                         this.updateDraft(idx, {
@@ -273,7 +275,8 @@ export struct McpImportSheet {
                           sourceId: cur.sourceId,
                           another: isOn,
                         });
-                      });
+                      },
+                    });
                   }
                   .width('100%');
                 }

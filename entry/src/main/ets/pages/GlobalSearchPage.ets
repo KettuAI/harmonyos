@@ -1,499 +1,547 @@
-import { sanitizeSessionText } from '@kettu/kit';
-import type { ArtifactSummary, HostSummary, SessionSummary } from '@kettu/kit';
-import { AgentBubble } from '../components/AgentMark';
-import { ArtifactPreview } from '../components/ArtifactPreview';
+// Search, opened with the keyboard up: the field and Cancel, what was opened and searched lately
+// until something is typed, then Bots, sessions, projects, library items and settings together,
+// each group under its title and the words marked. What was said is searched on each computer from
+// 2 characters. A computer that is away is named at the end as not searched.
+
+import type { ArtifactSummary, HostSummary } from '@kettu/kit';
+import { glassOptions } from '../components/GlassParts';
+import { HomeLook } from '../components/home/HomeLook';
 import { KettuIcon } from '../components/KettuIcon';
-import { ProjectIconMark } from '../components/ProjectIconMark';
+import { PopEntry, PopMenu, popContextOptions } from '../components/PopMenu';
+import { SearchReader, SearchResults, SearchSources, searchScopes } from '../components/search/SearchResults';
+import type { Found, SearchScope } from '../components/search/SearchResults';
+import { FoundRow, SearchTitle } from '../components/search/SearchRows';
+import type { SettingEntry } from '../components/search/SearchSettings';
+import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import type { AppStore } from '../state/AppStore';
 import { ConversationLookup } from '../state/ConversationLookup';
 import type { ConversationSearch, SearchHit, SearchRoutine } from '../state/LiveSessions';
-import { conversationQueryReady, highlightSearch, SearchCatalog } from '../state/SearchCatalog';
-import type { SearchGroups, SearchPart } from '../state/SearchCatalog';
-import { homeNewSessionStrings } from '../theme/HomeNewSessionStrings';
+import { conversationQueryReady } from '../state/SearchCatalog';
+import { fillIn } from '../theme/HomeWords';
+import { TypeSize } from '../theme/Metrics';
 import type { ThemePalette } from '../theme/Palette';
+import { searchWordsFor } from '../theme/SearchWords';
+import type { SearchWords } from '../theme/SearchWords';
 import type { KettuStrings } from '../theme/Strings';
-import { scaledFont } from '../theme/Typography';
-import type { YouSubPage } from './SettingsPage';
-import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 
 PersistentStorage.persistProp('globalSearch.history', '[]');
-const scopes: string[] = ['all', 'sessions', 'conversations', 'artifacts', 'routines', 'projects', 'settings'];
-const labelsZh: string[] = ['全部', '会话', '对话', '产物', '定时任务', '项目', '设置'];
-const labelsEn: string[] = ['All', 'Sessions', 'Conversations', 'Artifacts', 'Routines', 'Projects', 'Settings'];
-const pageSize: number = 24;
+PersistentStorage.persistProp('globalSearch.opened', '[]');
 
-interface Project {
-  key: string;
-  host: string;
-  path: string;
-  name: string;
-}
-interface Setting {
-  page: YouSubPage;
-  title: string;
-}
-interface ConversationRow {
-  session: SessionSummary;
-  hit: SearchHit;
+const FIELD_ID: string = 'global-search';
+/** How many of a group All shows before its own chip has the rest. */
+const SHOWN_IN_ALL: number = 5;
+const KEPT_SEARCHES: number = 8;
+const KEPT_OPENS: number = 12;
+
+interface Opened {
+  kind: string;
+  hostId: string;
+  id: string;
 }
 
-@Component
-struct SearchHeading {
-  @Prop label: string;
-  @Prop tint: string;
-
-  build() {
-    Text(this.label).fontSize(13).fontColor(this.tint).fontWeight(FontWeight.Medium)
-      .margin({ top: 15, bottom: 6 });
-  }
+interface Notice {
+  text: string;
+  retry: boolean;
 }
 
 @Component
 export struct GlobalSearchPage {
   @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
-  @ObjectLink @Watch('refreshCatalog') store: AppStore;
-  @Prop palette: ThemePalette;
-  @Prop strings: KettuStrings;
-  @Prop dark: boolean = false;
+  @ObjectLink @Watch('onStore') store: AppStore;
+  @Prop @Watch('onLook') palette: ThemePalette;
+  @Prop @Watch('onLook') strings: KettuStrings;
+  @Prop @Watch('onLook') dark: boolean = false;
   onCancel: () => void = () => {};
-  onCreate: () => void = () => {};
-  onMarket: (host: string) => void = () => {};
-  onSettings: (page: YouSubPage) => void = () => {};
   onSession: (id: string, entryId: string) => void = () => {};
-  onOpenRoutine?: (hostId: string, routineId: string) => void;
+  onBot: (hostId: string, botId: string, chatId: string) => void = () => {};
+  onProject: (hostId: string, path: string) => void = () => {};
+  onArtifact: (artifact: ArtifactSummary) => void = () => {};
+  onRoutine: (hostId: string, routineId: string) => void = () => {};
+  onSetting: (entry: SettingEntry) => void = () => {};
 
   @State private query: string = '';
-  @State private editing: boolean = false;
-  @State private scope: string = 'all';
-  @State private limit: number = pageSize;
-  @State private groups: SearchGroups = { sessions: [], artifacts: [], routines: [] };
-  @State private conversations: ConversationRow[] = [];
-  @State private projects: Project[] = [];
-  @State private project: Project | null = null;
-  @State private pending: number = 0;
+  @State private scope: SearchScope = 'all';
+  @State private results: SearchResults = new SearchResults();
+  @State private lately: Found[] = [];
+  /** Computers still being asked what was said. */
+  @State private asking: number = 0;
   @State private failed: string[] = [];
+  /** Computers too old to search what was said. */
+  @State private older: string[] = [];
   @State private indexing: boolean = false;
-  @State private routineErrors: string[] = [];
-  @State private detail: boolean = false;
-  @State private artifact: ArtifactSummary | null = null;
-  @State private routine: SearchRoutine | null = null;
-  @StorageLink('globalSearch.history') history: string = '[]';
-  private readonly editor: SearchController = new SearchController();
+  @State private look: HomeLook | null = null;
+  @StorageLink('globalSearch.history') private history: string = '[]';
+  @StorageLink('globalSearch.opened') private opened: string = '[]';
   private readonly lookup: ConversationLookup = new ConversationLookup();
-  private catalog: SearchCatalog | null = null;
-  private bodyHits: SearchHit[] = [];
-  private byId: Map<string, SessionSummary> = new Map();
-  private projectList: Project[] = [];
-  private hostsKey: string = '';
+  private sources: SearchSources = new SearchSources();
+  private read: Object[] = [];
+  private online: string = '';
   private generation: number = 0;
-  private sessionsRef?: SessionSummary[];
-  private artifactsRef?: ArtifactSummary[];
-  private routines: SearchRoutine[] = [];
+  private later: number = -1;
+  private settled: number = -1;
   private active: boolean = false;
 
   aboutToAppear(): void {
-    this.active = true;
-    this.refreshCatalog();
+    this.onLook();
+    this.later = setTimeout((): void => this.refresh(), 0);
+    // Once the page has come in: the computers' answers must not land while it is being drawn.
+    this.settled = setTimeout((): void => {
+      this.active = true;
+      this.onStore();
+      this.getUIContext().getFocusController().requestFocus(FIELD_ID);
+    }, 300);
   }
 
   aboutToDisappear(): void {
     this.active = false;
+    clearTimeout(this.later);
+    clearTimeout(this.settled);
     this.generation++;
     this.lookup.cancel();
   }
 
-  private word(zh: string, en: string): string { return this.strings.language === 'zh-CN' ? zh : en; }
-  private label(id: string): string { return this.word(labelsZh[scopes.indexOf(id)], labelsEn[scopes.indexOf(id)]); }
-  private hosts(): HostSummary[] {
-    return this.store.hosts.filter(h => this.store.selectedHostId === null || h.id === this.store.selectedHostId);
-  }
-  private online(host: HostSummary): boolean {
-    return host.signal ? host.signal === 'connected' : host.connection !== 'offline';
+  onLook(): void {
+    this.look = new HomeLook(this.palette, this.dark, this.strings.language, this.store.textSizeIndex,
+      this.store.reduceMotion);
   }
 
-  private refreshCatalog(): void {
+  private w(): SearchWords {
+    return searchWordsFor(this.strings.language);
+  }
+
+  private text(): string {
+    return this.query.trim();
+  }
+
+  private connected(): HostSummary[] {
+    return this.store.hosts.filter((h: HostSummary): boolean => this.store.isHostConnected(h.id));
+  }
+
+  /** Any change of the store comes here; only the lists Search reads make it look again. */
+  onStore(): void {
     if (!this.active) return;
-    const hosts = this.hosts();
-    const key = JSON.stringify([this.store.selectedHostId, hosts.map(h => [h.id, this.online(h)])]);
-    const changed = key !== this.hostsKey;
-    if (changed) {
-      this.hostsKey = key;
-      this.routines = [];
-      this.routineErrors = [];
-      const gen = ++this.generation;
-      for (const host of hosts.filter(h => this.online(h))) {
-        void this.loadRoutines(host, gen);
-        void this.store.refreshArtifacts(host.id);
-      }
-    }
-    if (changed || this.sessionsRef !== this.store.sessions || this.artifactsRef !== this.store.artifacts) {
-      this.rebuild();
-    }
-    if (changed) this.searchBodies();
+    const now: Object[] = [this.store.hosts, this.store.sessions, this.store.botSessions, this.store.bots,
+      this.store.artifacts, this.store.hostProjectsByHost];
+    const online = this.connected().map((h: HostSummary): string => h.id).join('\n');
+    const moved = online !== this.online || this.read.length === 0;
+    if (!moved && now.every((value: Object, index: number): boolean => value === this.read[index])) return;
+    this.read = now;
+    // The store may be changing while the page is drawn.
+    clearTimeout(this.later);
+    this.later = setTimeout((): void => {
+      this.refresh();
+      if (!moved) return;
+      this.online = online;
+      this.loadLists();
+      this.askComputers();
+    }, 0);
   }
 
-  private async loadRoutines(host: HostSummary, gen: number): Promise<void> {
-    try {
-      const rows = await this.store.searchRoutines(host.id);
-      if (gen !== this.generation) return;
-      this.routines = this.routines.concat(rows);
-      this.rebuild();
-    } catch {
-      if (gen === this.generation) this.routineErrors = this.routineErrors.concat(host.name);
+  private reader(): SearchReader {
+    return new SearchReader(this.store, this.strings.language);
+  }
+
+  private refresh(): void {
+    const reader = this.reader();
+    this.results = reader.find(this.text(), this.sources);
+    this.lately = this.recentItems(reader);
+  }
+
+  private loadLists(): void {
+    const generation = ++this.generation;
+    this.sources.routines = [];
+    for (const host of this.connected()) {
+      void this.store.refreshArtifacts(host.id);
+      this.store.searchRoutines(host.id).then((rows: SearchRoutine[]): void => {
+        if (generation !== this.generation) return;
+        this.sources.routines = this.sources.routines.concat(rows);
+        this.refresh();
+      }).catch((): void => {});
     }
   }
 
-  private rebuild(): void {
-    this.sessionsRef = this.store.sessions;
-    this.artifactsRef = this.store.artifacts;
-    this.catalog = new SearchCatalog(this.store.sessions, this.store.artifacts, this.routines, this.store.selectedHostId);
-    this.byId.clear();
-    const unique = new Map<string, Project>();
-    for (const s of this.store.sessions) {
-      if (this.store.selectedHostId !== null && s.hostId !== this.store.selectedHostId) continue;
-      this.byId.set(s.id, s);
-      if (s.projectPath && s.scratch !== true) {
-        const key = s.hostId + '\n' + s.projectPath;
-        if (!unique.has(key)) unique.set(key, { key, name: s.projectName, path: s.projectPath, host: s.hostId });
-      }
-    }
-    this.projectList = Array.from(unique.values());
-    this.joinBodies();
-    this.filterLocal();
-  }
-
-  private filterLocal(): void {
-    if (!this.catalog) return;
-    const result = this.catalog.find(this.query);
-    if (this.project) {
-      result.sessions = result.sessions.filter(s => s.hostId === this.project!.host && s.projectPath === this.project!.path);
-    }
-    this.groups = result;
-    const words = this.query.trim().toLowerCase().split(/\s+/);
-    this.projects = this.projectList.filter(p => words.every(w => p.path.toLowerCase().includes(w)));
-  }
-
-  private change(text: string): void {
-    this.query = text;
-    this.limit = pageSize;
-    this.filterLocal();
-    this.searchBodies();
-  }
-
-  private searchBodies(): void {
-    const hosts = this.hosts().filter(h => this.online(h));
-    const query = this.query.trim();
+  private askComputers(): void {
+    const hosts = this.connected();
+    const query = this.text();
     this.failed = [];
+    this.older = [];
     this.indexing = false;
-    this.bodyHits = [];
-    this.conversations = [];
-    this.pending = conversationQueryReady(query) ? hosts.length : 0;
-    this.lookup.run(query, hosts.map(h => h.id), (id: string, q: string) => this.store.searchConversations(id, q),
-      (host: string, result: ConversationSearch | null) => {
-        this.pending--;
-        if (!result) {
-          this.failed = this.failed.concat(hosts.find(h => h.id === host)?.name ?? host);
+    this.sources.said = new Map<string, SearchHit>();
+    this.asking = conversationQueryReady(query) ? hosts.length : 0;
+    this.lookup.run(query, hosts.map((h: HostSummary): string => h.id),
+      (id: string, words: string): Promise<ConversationSearch> => this.store.searchConversations(id, words),
+      (id: string, found: ConversationSearch | null): void => {
+        this.asking--;
+        if (found === null) {
+          this.failed = this.failed.concat(this.store.hostById(id)?.name ?? '');
           return;
         }
-        this.bodyHits = this.bodyHits.concat(result.hits);
-        this.joinBodies();
-        if (result.indexing) this.indexing = true;
+        for (const hit of found.hits) {
+          if (!this.sources.said.has(hit.sessionId)) this.sources.said.set(hit.sessionId, hit);
+        }
+        if (found.indexing) this.indexing = true;
+        if (found.unsupported === true) this.older = this.older.concat(this.store.hostById(id)?.name ?? '');
+        this.refresh();
       });
   }
 
-  private joinBodies(): void {
-    const rows: ConversationRow[] = [];
-    for (const hit of this.bodyHits) {
-      const session = this.byId.get(hit.sessionId);
-      if (session) rows.push({ session, hit });
-    }
-    this.conversations = rows.sort((a, b) => b.session.updatedAt - a.session.updatedAt);
+  private change(text: string): void {
+    if (text === this.query) return;
+    const before = this.text();
+    this.query = text;
+    if (this.text() === before) return;
+    if (this.text().length === 0) this.scope = 'all';
+    this.askComputers();
+    this.refresh();
   }
 
-  private recents(): string[] {
+  // What was opened and searched lately
+
+  private searches(): string[] {
     try {
-      const list: string[] = JSON.parse(this.history) as string[];
-      return Array.isArray(list) ? list.filter(s => typeof s === 'string' && s.trim().length > 0).slice(0, 8) : [];
-    } catch { return []; }
+      const list = JSON.parse(this.history) as string[];
+      return Array.isArray(list) ? list.filter((s: string): boolean => typeof s === 'string' && s.trim().length > 0)
+        .slice(0, KEPT_SEARCHES) : [];
+    } catch {
+      return [];
+    }
   }
 
   private remember(): void {
-    const text = this.query.trim();
-    if (text) this.history = JSON.stringify([text].concat(this.recents().filter(s => s !== text)).slice(0, 8));
+    const text = this.text();
+    if (text.length === 0) return;
+    this.history = JSON.stringify([text].concat(this.searches().filter((s: string): boolean => s !== text))
+      .slice(0, KEPT_SEARCHES));
   }
 
-  private settings(): Setting[] {
-    const items: Setting[] = [
-      { page: 'appearance', title: this.strings.settingsAppearance },
-      { page: 'themeLibrary', title: this.word('主题库', 'Theme library') },
-      { page: 'appIcon', title: this.word('应用图标', 'App icon') },
-      { page: 'notifications', title: this.word('通知', 'Notifications') },
-      { page: 'language', title: this.word('语言', 'Language') },
-      { page: 'security', title: this.strings.youSecurity },
-      { page: 'connection', title: this.word('连接', 'Connection') },
-      { page: 'storage', title: this.word('存储', 'Storage') },
-      { page: 'report', title: this.word('报告问题', 'Report a problem') },
-      { page: 'help', title: this.strings.helpTitle },
-      { page: 'about', title: this.strings.aboutTitle },
-    ];
-    return items.filter(s => s.title.toLowerCase().includes(this.query.trim().toLowerCase()));
+  private forget(text: string): void {
+    this.history = JSON.stringify(this.searches().filter((s: string): boolean => s !== text));
   }
 
-  private count(id: string): number {
-    switch (id) {
-      case 'sessions': return this.groups.sessions.length;
-      case 'conversations': return this.conversations.length;
-      case 'artifacts': return this.groups.artifacts.length;
-      case 'routines': return this.groups.routines.length;
-      case 'projects': return this.projects.length;
-      case 'settings': return this.settings().length;
-      default: return 0;
+  private opens(): Opened[] {
+    try {
+      const list = JSON.parse(this.opened) as Opened[];
+      return Array.isArray(list) ? list.filter((o: Opened): boolean => typeof o?.id === 'string') : [];
+    } catch {
+      return [];
     }
   }
-  private shown(id: string): boolean { return this.scope === 'all' || this.scope === id; }
-  private hasResults(): boolean { return scopes.some(id => this.shown(id) && this.count(id) > 0); }
-  private date(time: number): string {
-    const date = new Date(time);
-    return date.toDateString() === new Date().toDateString() ?
-      date.toTimeString().slice(0, 5) : date.toLocaleDateString(this.strings.language, { month: 'short', day: 'numeric' });
+
+  private keep(row: Found): void {
+    this.remember();
+    if (row.kind !== 'session' && row.kind !== 'artifact' && row.kind !== 'routine') return;
+    const item: Opened = { kind: row.kind, hostId: row.hostId, id: row.id };
+    this.opened = JSON.stringify([item].concat(this.opens().filter((o: Opened): boolean =>
+      o.kind !== item.kind || o.hostId !== item.hostId || o.id !== item.id)).slice(0, KEPT_OPENS));
+  }
+
+  /** What was opened from Search lately and is still there; the latest sessions before anything was. */
+  private recentItems(reader: SearchReader): Found[] {
+    const out: Found[] = [];
+    for (const kept of this.opens()) {
+      if (kept.kind === 'session') {
+        const session = this.store.findSession(kept.id);
+        if (session !== undefined && session.archivedAt === undefined) out.push(reader.session(session));
+      } else if (kept.kind === 'artifact') {
+        const artifact = this.store.artifacts.find((a: ArtifactSummary): boolean =>
+          a.hostId === kept.hostId && a.id === kept.id && a.deletedAt === undefined);
+        if (artifact !== undefined) out.push(reader.artifact(artifact));
+      } else {
+        const routine = this.sources.routines.find((r: SearchRoutine): boolean =>
+          r.hostId === kept.hostId && r.id === kept.id);
+        if (routine !== undefined) out.push(reader.routine(routine));
+      }
+    }
+    return (out.length > 0 ? out : reader.latest(4)).slice(0, 6);
+  }
+
+  private open(row: Found): void {
+    this.keep(row);
+    this.getUIContext().getFocusController().clearFocus();
+    if (row.kind === 'session') this.onSession(row.id, row.entryId);
+    else if (row.kind === 'bot') this.onBot(row.hostId, row.id, row.chatId);
+    else if (row.kind === 'project') this.onProject(row.hostId, row.path);
+    else if (row.kind === 'artifact' && row.artifact !== undefined) this.onArtifact(row.artifact);
+    else if (row.kind === 'routine') this.onRoutine(row.hostId, row.id);
+    else if (row.setting !== undefined) this.onSetting(row.setting);
+  }
+
+  private pick(scope: SearchScope): void {
+    this.getUIContext().animateTo({ duration: this.store.reduceMotion ? 0 : 200, curve: Curve.EaseOut }, (): void => {
+      this.scope = scope;
+    });
+  }
+
+  private label(scope: SearchScope): string {
+    const w = this.w();
+    switch (scope) {
+      case 'sessions': return w.sessions;
+      case 'bots': return w.bots;
+      case 'projects': return w.projects;
+      case 'library': return w.library;
+      case 'settings': return w.settings;
+      default: return w.all;
+    }
+  }
+
+  private chips(): SearchScope[] {
+    return searchScopes.filter((s: SearchScope): boolean =>
+      s === 'all' || s === this.scope || this.results.count(s) > 0);
+  }
+
+  /** The groups shown now, in the page's own order. */
+  private groups(): SearchScope[] {
+    const order: SearchScope[] = ['bots', 'sessions', 'projects', 'library', 'settings'];
+    return order.filter((s: SearchScope): boolean =>
+      (this.scope === 'all' || this.scope === s) && this.results.count(s) > 0);
+  }
+
+  private rows(scope: SearchScope): Found[] {
+    const all = this.results.of(scope);
+    return this.scope === 'all' ? all.slice(0, SHOWN_IN_ALL) : all;
+  }
+
+  private notices(): Notice[] {
+    const w = this.w();
+    const out: Notice[] = this.store.hosts.filter((h: HostSummary): boolean => !this.store.isHostConnected(h.id))
+      .map((h: HostSummary): Notice => {
+        const notice: Notice = { text: fillIn(w.offline, h.name), retry: false };
+        return notice;
+      });
+    for (const name of this.older) out.push({ text: fillIn(w.older, name), retry: false });
+    if (this.failed.length > 0) out.push({ text: fillIn(w.failed, this.failed.join(', ')), retry: true });
+    if (this.indexing) out.push({ text: w.indexing, retry: false });
+    return out;
+  }
+
+  // The page
+
+  @Builder
+  private Bar() {
+    Row({ space: 8 }) {
+      Row({ space: 7 }) {
+        KettuIcon({ icon: 'search', iconSize: 17, tint: this.palette.ink3 });
+        TextInput({ text: this.query, placeholder: this.w().search })
+          .id(FIELD_ID)
+          .layoutWeight(1)
+          .height(38)
+          .padding(0)
+          .maxLength(200)
+          .fontSize(this.look!.font(TypeSize.row))
+          .fontColor(this.palette.ink)
+          .placeholderColor(this.palette.faint)
+          .placeholderFont({ size: this.look!.font(TypeSize.row) })
+          .caretColor(this.palette.control)
+          .backgroundColor(Color.Transparent)
+          .borderRadius(0)
+          .enterKeyType(EnterKeyType.Search)
+          .enableKeyboardOnFocus(true)
+          .onChange((text: string): void => this.change(text))
+          .onSubmit((): void => this.remember());
+        if (this.query.length > 0) {
+          Row() {
+            KettuIcon({ icon: 'x-circle', iconSize: 16, tint: this.palette.faint });
+          }
+          .width(36)
+          .height(38)
+          .margin({ right: -11 })
+          .justifyContent(FlexAlign.Center)
+          .accessibilityText(this.w().clearText)
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
+          .onClick((): void => this.change(''));
+        }
+      }
+      .layoutWeight(1)
+      .height(38)
+      .padding({ left: 11, right: 11 })
+      .borderRadius(12)
+      .backgroundColor(this.palette.subtle);
+      Text(this.w().cancel)
+        .fontSize(this.look!.font(TypeSize.row))
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.palette.ink)
+        .maxLines(1)
+        .padding({ left: 15, right: 15 })
+        .height(42)
+        .borderRadius(21)
+        .clip(true)
+        .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, glassOptions(this.palette, this.dark))
+        .border({ width: 0.5, color: this.dark ? '#30FFFFFF' : this.palette.line })
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .onClick((): void => this.onCancel());
+    }
+    .width('100%')
+    .height(52)
+    .padding({ left: 16, right: 16 });
   }
 
   @Builder
-  private Marked(value: string, size: number, color: string) {
-    Text() {
-      ForEach(highlightSearch(value, this.query), (part: SearchPart) => {
-        Span(part.text).textBackgroundStyle({ color: part.marked ? (this.dark ? '#735D24' : '#FFE393') : Color.Transparent });
-      }, (part: SearchPart, i: number) => i + ':' + part.marked + part.text);
-    }.fontSize(scaledFont(size, this.store.textSizeIndex)).fontColor(color).maxLines(1)
-    .textOverflow({ overflow: TextOverflow.Ellipsis });
+  private Chips() {
+    Scroll() {
+      Row({ space: 8 }) {
+        ForEach(this.chips(), (scope: SearchScope) => {
+          Row() {
+            Text(scope === 'all' ? this.label(scope) : `${this.label(scope)} ${this.results.count(scope)}`)
+              .fontSize(this.look!.font(14))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.scope === scope ? this.palette.onFill : this.palette.ink2)
+              .backgroundColor(this.scope === scope ? this.palette.inkFill : this.palette.subtle)
+              .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+              .constraintSize({ minHeight: 32 })
+              .borderRadius(18);
+          }
+          .constraintSize({ minHeight: 44 })
+          .accessibilitySelected(this.scope === scope)
+          .onClick((): void => this.pick(scope));
+        }, (scope: SearchScope): string => `${scope}:${this.scope === scope}:${this.results.count(scope)}:${this.look!.id}`);
+      }
+      .padding({ left: 16, right: 16 });
+    }
+    .width('100%')
+    .align(Alignment.Start)
+    .scrollable(ScrollDirection.Horizontal)
+    .scrollBar(BarState.Off);
+  }
+
+  private rowKey(row: Found): string {
+    return [row.key(), this.query, this.look!.id, row.bot === undefined ? '' :
+      this.store.botAvatars[`${row.hostId}/${row.id}`] ?? ''].join('\n');
   }
 
   @Builder
-  private Session(s: SessionSummary, hit: SearchHit | null) {
-    Row({ space: 12 }) {
-      AgentBubble({ agentId: s.agentId, agentName: s.agentName, isDark: this.dark, bubbleColor: this.palette.subtle,
-        ink: this.palette.ink, bubbleSize: 29 });
-      Column({ space: 3 }) {
-        Row({ space: 8 }) {
-          Column() { this.Marked(s.title, 16, this.palette.ink); }.alignItems(HorizontalAlign.Start).layoutWeight(1);
-          Text((hit && hit.matches > 1 ? String(hit.matches) + this.word(' 条消息 · ', ' messages · ') : '') + this.date(s.updatedAt))
-            .fontSize(12).fontColor(this.palette.ink3);
-        }.width('100%');
-        this.Marked(hit ? sanitizeSessionText(hit.snippet) : [
-          s.scratch === true || s.projectName.length === 0 ? this.strings.homeNoProject : s.projectName,
-          s.branch,
-        ].filter((v: string | undefined) => !!v).join('  ·  '),
-          13, this.palette.ink3);
-      }.layoutWeight(1).alignItems(HorizontalAlign.Start);
-    }.width('100%').padding({ top: 8, bottom: 8 }).accessibilityGroup(true)
-    .onClick(() => { this.remember(); this.onSession(s.id, hit?.entryId ?? ''); });
+  private Row(row: Found) {
+    FoundRow({
+      row,
+      query: this.text(),
+      look: this.look!,
+      words: this.w(),
+      image: row.bot === undefined ? '' : this.store.botAvatars[`${row.hostId}/${row.id}`] ?? '',
+      projectIcon: row.kind === 'project' ? this.store.projectIconFor(row.hostId, row.path) : undefined,
+      repo: row.kind === 'project' && this.store.projectIsRepo(row.hostId, row.path),
+      onOpen: (): void => this.open(row),
+    });
   }
 
   @Builder
-  private Action(icon: string, title: string, action: () => void) {
-    Row({ space: 14 }) {
-      KettuIcon({ icon, iconSize: 17, tint: this.palette.ink3 });
-      this.Marked(title, 15.5, this.palette.ink);
-    }.padding({ left: 6, right: 6 }).constraintSize({ minHeight: 42 }).width('100%').accessibilityGroup(true).onClick(action);
+  private PastMenu(text: string) {
+    PopMenu({
+      entries: (): PopEntry[] => {
+        const remove = PopEntry.row(this.w().remove, 'trash', (): void => this.forget(text));
+        remove.danger = true;
+        return [remove];
+      },
+      palette: this.palette, isDark: this.dark, textSizeIndex: this.store.textSizeIndex,
+    });
   }
 
   @Builder
   private Start() {
-    if (this.groups.sessions.length) {
-      SearchHeading({ label: this.word('最近', 'Recent'), tint: this.palette.ink3 });
-      ForEach(this.groups.sessions.slice(0, 1), (s: SessionSummary) => {
-        Row({ space: 12 }) {
-          AgentBubble({ agentId: s.agentId, agentName: s.agentName, isDark: this.dark, bubbleColor: this.palette.subtle,
-            ink: this.palette.ink, bubbleSize: 25 });
-          Text(s.title).fontSize(scaledFont(15.5, this.store.textSizeIndex)).fontColor(this.palette.ink)
-            .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
-          Text(s.scratch === true || s.projectName.length === 0 ? this.strings.homeNoProject : s.projectName)
-            .fontSize(13).fontColor(this.palette.ink3).constraintSize({ maxWidth: '30%' })
-            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
-        }.width('100%').constraintSize({ minHeight: 44 }).accessibilityGroup(true).onClick(() => this.onSession(s.id, ''));
-      }, (s: SessionSummary) => JSON.stringify([s.id, s.title, s.projectName, s.agentId]));
+    if (this.lately.length > 0) {
+      SearchTitle({ label: this.w().recent, look: this.look!, first: true });
+      ForEach(this.lately, (row: Found) => { this.Row(row); }, (row: Found): string => this.rowKey(row));
     }
-    SearchHeading({ label: this.word('操作', 'Actions'), tint: this.palette.ink3 });
-    this.Action('edit', this.strings.newSession, this.onCreate);
-    if (this.hosts().length) {
-      this.Action('marketplace', this.word('市场', 'Marketplace'), () => {
-        const hosts = this.hosts();
-        const host = hosts.find(h => this.online(h)) ?? hosts[0];
-        if (host) this.onMarket(host.id);
+    if (this.searches().length > 0) {
+      SearchTitle({
+        label: this.w().recentSearches, action: this.w().clear, look: this.look!, first: this.lately.length === 0,
+        onAction: (): void => { this.history = '[]'; },
       });
-    }
-    this.Action('user', this.word('你', 'You'), () => this.onSettings('none'));
-    if (this.recents().length) {
-      Row() {
-        SearchHeading({ label: this.word('最近搜索', 'Recent searches'), tint: this.palette.ink3 })
-          .layoutWeight(1);
-        Text(homeNewSessionStrings(this.strings.language).clearRecent)
-          .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.control)
-          .padding({ left: 8, right: 4, top: 14, bottom: 6 })
-          .onClick((): void => {
-            this.history = '[]';
-          });
-      }
-      .width('100%')
-      .alignItems(VerticalAlign.Bottom);
-      ForEach(this.recents(), (q: string) => {
-        this.Action('activity', q, () => this.change(q));
-      }, (q: string) => q);
-    }
-  }
-
-  @Builder
-  private More(id: string) {
-    if (this.count(id) > this.limit) {
-      Text(this.word('显示更多', 'Show more') + ' ›').fontSize(14).fontColor(this.palette.control).padding(10)
-        .onClick(() => { this.scope = id; this.limit += pageSize; });
-    }
-  }
-
-  @Builder
-  private Results() {
-    if (this.shown('sessions') && this.groups.sessions.length) {
-      SearchHeading({ label: this.label('sessions') + '  ' + this.groups.sessions.length, tint: this.palette.ink3 });
-      ForEach(this.groups.sessions.slice(0, this.limit), (s: SessionSummary) => { this.Session(s, null); },
-        (s: SessionSummary) => JSON.stringify([s.id, s.title, s.updatedAt, s.branch, s.projectName, this.query]));
-      this.More('sessions');
-    }
-    if (this.shown('conversations') && this.conversations.length) {
-      SearchHeading({ label: this.word('对话中', 'In conversations') + '  ' + this.conversations.length, tint: this.palette.ink3 });
-      ForEach(this.conversations.slice(0, this.limit), (r: ConversationRow) => { this.Session(r.session, r.hit); },
-        (r: ConversationRow) => JSON.stringify([r.session.id, r.session.updatedAt, r.hit, this.query]));
-      this.More('conversations');
-    }
-    if (this.shown('artifacts') && this.groups.artifacts.length) {
-      SearchHeading({ label: this.label('artifacts') + '  ' + this.groups.artifacts.length, tint: this.palette.ink3 });
-      ForEach(this.groups.artifacts.slice(0, this.limit), (a: ArtifactSummary) => {
-        this.Action('artifacts', a.title, () => {
-          this.remember(); this.editor.stopEditing(); this.routine = null; this.artifact = a; this.detail = true;
-        });
-      }, (a: ArtifactSummary) => JSON.stringify([a.hostId, a.id, a.version, a.title, this.query]));
-      this.More('artifacts');
-    }
-    if (this.shown('routines') && this.groups.routines.length) {
-      SearchHeading({ label: this.label('routines') + '  ' + this.groups.routines.length, tint: this.palette.ink3 });
-      ForEach(this.groups.routines.slice(0, this.limit), (r: SearchRoutine) => {
-        this.Action('routines', r.name, () => {
-          this.remember(); this.editor.stopEditing();
-          if (this.onOpenRoutine !== undefined) {
-            this.onOpenRoutine(r.hostId, r.id);
-          } else {
-            this.artifact = null; this.routine = r; this.detail = true;
+      ForEach(this.searches(), (text: string) => {
+        Row({ space: 12 }) {
+          Row() {
+            KettuIcon({ icon: 'clock', iconSize: 18, tint: this.palette.ink3 });
           }
-        });
-      }, (r: SearchRoutine) => JSON.stringify([r.hostId, r.id, r.name, r.enabled, this.query]));
-      this.More('routines');
-    }
-    if (this.shown('projects') && this.projects.length) {
-      SearchHeading({ label: this.label('projects') + '  ' + this.projects.length, tint: this.palette.ink3 });
-      ForEach(this.projects.slice(0, this.limit), (p: Project) => {
-        Row({ space: 10 }) {
-          ProjectIconMark({
-            icon: this.store.projectIconFor(p.host, p.path),
-            markSize: 18,
-            fallbackKind: 'folder',
-            repo: this.store.projectIsRepo(p.host, p.path),
-            defaultIconTint: this.palette.ink2,
-            palette: this.palette,
-          });
-          this.Marked(p.name, 15, this.palette.ink);
+          .width(30)
+          .justifyContent(FlexAlign.Center);
+          Text(text)
+            .fontSize(this.look!.font(TypeSize.row))
+            .fontColor(this.palette.ink)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .wordBreak(WordBreak.BREAK_ALL)
+            .layoutWeight(1);
         }
         .width('100%')
-        .padding({ top: 10, bottom: 10 })
-        .alignItems(VerticalAlign.Center)
-        .onClick(() => { this.remember(); this.project = p; this.scope = 'sessions'; this.change(''); });
-      }, (p: Project) => p.key + this.query);
-      this.More('projects');
-    }
-    if (this.shown('settings') && this.settings().length) {
-      SearchHeading({ label: this.label('settings'), tint: this.palette.ink3 });
-      ForEach(this.settings(), (s: Setting) => {
-        this.Action('settings', s.title, () => { this.remember(); this.onSettings(s.page); });
-      }, (s: Setting) => s.page + this.query);
-    }
-    if (!this.pending && !this.hasResults()) {
-      SearchHeading({ label: this.word('没有匹配结果', 'No matches'), tint: this.palette.ink3 });
-    }
-    if (this.shown('conversations') && this.query.trim()) {
-      if (this.pending > 0) { SearchHeading({ label: this.word('正在搜索对话…', 'Searching conversations…'), tint: this.palette.ink3 }); }
-      if (!conversationQueryReady(this.query)) { SearchHeading({ label: this.word('输入至少两个字符可搜索对话', 'Enter two characters to search conversations'), tint: this.palette.ink3 }); }
-      if (this.indexing) { SearchHeading({ label: this.word('电脑正在建立索引，结果可能不完整', 'Indexing on computer · results may be incomplete'), tint: this.palette.ink3 }); }
-      ForEach(this.hosts().filter(h => !this.online(h)), (host: HostSummary) => {
-        SearchHeading({ label: host.name + this.word(' 已离线，无法搜索对话', ' is offline · conversations unavailable'), tint: this.palette.ink3 });
-      }, (host: HostSummary) => host.id);
-      if (this.failed.length) {
-        this.Action('search', this.failed.join(', ') + this.word(' · 对话查询失败，重试', ' · Search failed, retry'), () => this.searchBodies());
-      }
-    }
-    if (this.shown('routines') && this.routineErrors.length) {
-      SearchHeading({ label: this.routineErrors.join(', ') + this.word(' · 无法读取定时任务', ' · Routines unavailable'), tint: this.palette.ink3 });
-    }
-    if (this.shown('artifacts') && this.hosts().some(h => this.store.artifactFailures.includes(h.id))) {
-      SearchHeading({ label: this.word('部分电脑的产物未能载入', 'Artifacts unavailable on some computers'), tint: this.palette.ink3 });
+        .constraintSize({ minHeight: 44 })
+        .padding({ left: 20, right: 20 })
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .onClick((): void => {
+          this.change(text);
+          this.remember();
+        })
+        .bindContextMenu(this.PastMenu(text), ResponseType.LongPress, popContextOptions(this.palette));
+      }, (text: string): string => `${text}\n${this.look!.id}`);
     }
   }
 
   @Builder
-  private Detail() {
-    Column({ space: 12 }) {
-      if (this.artifact) {
-        Text(this.artifact.title).fontSize(20).fontWeight(FontWeight.Bold).fontColor(this.palette.ink);
-        ArtifactPreview({ store: this.store, art: this.artifact, palette: this.palette, dark: this.dark,
-          offline: !this.hosts().some(h => h.id === this.artifact!.hostId && this.online(h)),
-          zh: this.strings.language === 'zh-CN', detail: true }).layoutWeight(1);
-      } else if (this.routine) {
-        Text(this.routine.name).fontSize(20).fontWeight(FontWeight.Bold).fontColor(this.palette.ink);
-        Text(this.routine.enabled ? this.word('已启用', 'Enabled') : this.word('已暂停', 'Paused')).fontColor(this.palette.ink3);
-        Scroll() { Text(this.routine.prompt).fontSize(16).fontColor(this.palette.ink); }.layoutWeight(1);
+  private FoundGroups() {
+    if (this.results.count(this.scope) === 0) {
+      if (this.asking > 0) {
+        LoadingProgress().width(28).height(28).color(this.palette.ink3).margin({ top: 60 });
+      } else {
+        Column({ space: 14 }) {
+          KettuIcon({ icon: 'search', iconSize: 40, tint: this.palette.faint });
+          Text(fillIn(this.w().none, this.text()))
+            .fontSize(this.look!.font(20))
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.palette.ink)
+            .textAlign(TextAlign.Center);
+        }
+        .width('100%')
+        .padding({ top: 64, left: 32, right: 32, bottom: 24 });
       }
-    }.width('100%').height('100%').padding(18).backgroundColor(this.palette.app);
+    }
+    ForEach(this.groups(), (scope: SearchScope, index: number) => {
+      SearchTitle({
+        label: this.label(scope),
+        action: this.rows(scope).length < this.results.count(scope)
+          ? fillIn(this.w().allCount, this.results.count(scope)) : '',
+        look: this.look!,
+        first: index === 0,
+        onAction: (): void => this.pick(scope),
+      });
+      ForEach(this.rows(scope), (row: Found) => { this.Row(row); }, (row: Found): string => this.rowKey(row));
+    }, (scope: SearchScope, index: number): string =>
+      `${scope}:${index}:${this.scope}:${this.query}:${this.results.count(scope)}:${this.look!.id}:` +
+        this.rows(scope).map((r: Found): string => r.key()).join('\n'));
+    ForEach(this.notices(), (notice: Notice) => {
+      Text(notice.text)
+        .width('100%')
+        .fontSize(this.look!.font(TypeSize.facts))
+        .fontColor(this.palette.ink3)
+        .padding({ left: 20, right: 20, top: 14, bottom: notice.retry ? 14 : 0 })
+        .onClick((): void => {
+          if (notice.retry) this.askComputers();
+        });
+    }, (notice: Notice): string => `${notice.text}\n${this.look!.id}`);
   }
 
   build() {
     Column() {
-      Row({ space: 8 }) {
-        Search({ value: this.query, placeholder: this.word('搜索会话等', 'Search sessions and more'), controller: this.editor })
-          .id('global-search').layoutWeight(1).height(42).defaultFocus(true).maxLength(200)
-          .backgroundColor(this.palette.subtle).fontColor(this.palette.ink).placeholderColor(this.palette.faint)
-          .borderRadius(12).enterKeyType(EnterKeyType.Search).enableKeyboardOnFocus(true)
-          .onEditChange((editing: boolean) => { this.editing = editing; })
-          .border({ width: 1.3, color: this.editing ? this.palette.control : Color.Transparent })
-          .onAppear(() => { this.getUIContext().getFocusController().requestFocus('global-search'); })
-          .onChange((v: string) => this.change(v)).onSubmit(() => this.remember());
-        Text(this.word('取消', 'Cancel')).fontColor(this.palette.ink).fontSize(15)
-          .padding({ left: 15, right: 15 }).height(40).borderRadius(20).clip(true)
-          .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
-            policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-            colorMode: this.dark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-            inactiveColor: this.palette.card,
-          })
-          .border({ width: 0.5, color: this.dark ? '#30FFFFFF' : this.palette.line })
-          .onClick(this.onCancel);
-      }.width('100%').padding({ left: 14, right: 14, top: 8, bottom: 9 });
-      Scroll() {
-        Row({ space: 7 }) {
-          ForEach(scopes, (id: string) => {
-            Text(this.label(id) + (id === 'all' || (id === 'conversations' && !this.query.trim()) ? '' : '  ' + this.count(id)))
-              .fontSize(14).fontColor(this.scope === id ? this.palette.onFill : this.palette.ink2)
-              .backgroundColor(this.scope === id ? this.palette.inkFill : this.palette.subtle)
-              .borderRadius(16).height(32).padding({ left: 13, right: 13 })
-              .onClick(() => { this.scope = id; this.project = null; this.limit = pageSize; this.filterLocal(); });
-          }, (id: string) => id);
-        }.padding({ left: 14, right: 14 });
-      }.width('100%').scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off);
+      this.Bar();
+      if (this.text().length > 0) {
+        this.Chips();
+      }
       Scroll() {
         Column() {
-          if (this.project) { SearchHeading({ label: this.project.name, tint: this.palette.ink3 }); }
-          if (this.query.trim() === '' && this.scope === 'all') { this.Start(); }
-          else { this.Results(); }
-        }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 18, right: 18, bottom: 24 + this.bottomInset });
-      }.layoutWeight(1).width('100%').align(Alignment.Top);
-    }.width('100%').height('100%').backgroundColor(this.palette.app)
-    .bindSheet($$this.detail, this.Detail, { height: SheetSize.LARGE, showClose: true });
+          if (this.text().length === 0) {
+            this.Start();
+          } else {
+            this.FoundGroups();
+          }
+        }
+        .width('100%')
+        .padding({ bottom: 30 + this.bottomInset });
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .align(Alignment.Top)
+      .scrollBar(BarState.Auto)
+      .edgeEffect(EdgeEffect.Spring)
+      .onScrollStart((): void => this.getUIContext().getFocusController().clearFocus());
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.palette.app);
   }
 }

@@ -26,6 +26,7 @@ import { PageTitleBar } from '../components/PageTitleBar';
 import { showAppToast } from '../components/ToastOverlay';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SettingSwitch } from '../components/SettingSwitch';
 
 @Component
 export struct HostSharingSettingsPage {
@@ -174,13 +175,11 @@ export struct HostSharingSettingsPage {
                     Text(hostAdminStrings(this.strings.language).sharingAutoPublishHint)
                       .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
                   }.alignItems(HorizontalAlign.Start).layoutWeight(1);
-                  Toggle({ type: ToggleType.Switch, isOn: this.sharing()!.auto!.enabled })
-                    .selectedColor(this.palette.switchOn)
-                    .onChange((isOn: boolean): void => {
-                      if (isOn !== this.sharing()!.auto!.enabled) {
-                        void this.store.setHostAutoPublish(this.hostId, isOn);
-                      }
-                    });
+                  SettingSwitch({
+                    on: this.sharing()!.auto!.enabled,
+                    onColor: this.palette.switchOn, track: this.palette.track,
+                    onSet: (isOn: boolean) => this.store.setHostAutoPublish(this.hostId, isOn),
+                  });
                 }.width('100%');
               }
             }

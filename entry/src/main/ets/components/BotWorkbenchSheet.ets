@@ -28,7 +28,7 @@ import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
 import { botPermissionLabel, botPlural, botStrings } from '../theme/BotStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
-import { formatRelativeClock } from '../pages/HomeSessionsTab';
+import { formatRelativeClock } from './ClockText';
 import { BotAvatarView } from './BotAvatarView';
 import { BotMiniTag, botProjectsChipLabel, BotSourceBadge } from './BotBadges';
 import { BotChannelsGroupCard } from './BotChannelCardView';
@@ -39,6 +39,8 @@ import { BotQuickDispatchSheet } from './BotQuickDispatchSheet';
 import { KettuButton } from './KettuControls';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { SettingSwitch } from './SettingSwitch';
+import { DrawerSize } from '../theme/Metrics';
 
 export type BotWorkbenchTab = 'work' | 'files' | 'channels' | 'details';
 
@@ -1375,12 +1377,12 @@ export struct BotWorkbenchSheet {
                 .layoutWeight(1)
                 .alignItems(HorizontalAlign.Start);
 
-                Toggle({ type: ToggleType.Switch, isOn: routine.enabled })
-                  .selectedColor(this.palette.switchOn)
-                  .enabled(this.hostConnected())
-                  .onChange((isOn: boolean): void => {
-                    if (isOn !== routine.enabled) void this.toggleRoutine(routine, isOn);
-                  });
+                SettingSwitch({
+                  on: routine.enabled,
+                  usable: this.hostConnected(),
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (isOn: boolean) => this.toggleRoutine(routine, isOn),
+                });
               }
               .width('100%')
               .constraintSize({ minHeight: 56 })
@@ -1422,14 +1424,12 @@ export struct BotWorkbenchSheet {
             Text(botStrings(this.strings.language).active)
               .fontSize(scaledFont(14.5, this.store.textSizeIndex)).fontColor(this.palette.ink);
             Blank();
-            Toggle({ type: ToggleType.Switch, isOn: !this.liveBot().paused })
-              .selectedColor(this.palette.switchOn)
-              .enabled(this.hostConnected())
-              .onChange((isOn: boolean): void => {
-                if (isOn === this.liveBot().paused) {
-                  void this.store.setBotPaused(this.hostId, this.liveBot().id, !isOn).catch(() => {});
-                }
-              });
+            SettingSwitch({
+              on: !this.liveBot().paused,
+              usable: this.hostConnected(),
+              onColor: this.palette.switchOn, track: this.palette.track,
+              onSet: (isOn: boolean) => this.store.setBotPaused(this.hostId, this.liveBot().id, !isOn),
+            });
           }.width('100%').constraintSize({ minHeight: 46 }).padding({ left: 14, right: 14 });
           Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
           Row() {
@@ -1689,26 +1689,32 @@ export struct BotWorkbenchSheet {
       // Separate zero-size sheet anchors: ArkUI overwrites earlier .bindSheet() calls on the same node.
       Column().width(0).height(0).hitTestBehavior(HitTestMode.None)
         .bindSheet($$this.quickDispatchOpen, this.QuickDispatchSheetBuilder, {
+          radius: DrawerSize.corners,
           height: SheetSize.LARGE, dragBar: true, showClose: false, backgroundColor: this.palette.desk,
         });
       Column().width(0).height(0).hitTestBehavior(HitTestMode.None)
         .bindSheet($$this.projectsSheetOpen, this.ProjectsSheetBuilder, {
+          radius: DrawerSize.corners,
           height: SheetSize.LARGE, dragBar: true, showClose: false, backgroundColor: this.palette.desk,
         });
       Column().width(0).height(0).hitTestBehavior(HitTestMode.None)
         .bindSheet($$this.editorOpen, this.EditorSheetBuilder, {
+          radius: DrawerSize.corners,
           height: SheetSize.LARGE, dragBar: true, showClose: false, backgroundColor: this.palette.desk,
         });
       Column().width(0).height(0).hitTestBehavior(HitTestMode.None)
         .bindSheet($$this.channelSheetOpen, this.ChannelConfigSheetBuilder, {
+          radius: DrawerSize.corners,
           height: SheetSize.LARGE, dragBar: true, showClose: false, backgroundColor: this.palette.desk,
         });
       Column().width(0).height(0).hitTestBehavior(HitTestMode.None)
         .bindSheet($$this.roleEditorOpen, this.RoleEditorSheetBuilder, {
+          radius: DrawerSize.corners,
           height: SheetSize.LARGE, dragBar: true, showClose: false, backgroundColor: this.palette.desk,
         });
       Column().width(0).height(0).hitTestBehavior(HitTestMode.None)
         .bindSheet($$this.previewOpen, this.FilePreviewSheetBuilder, {
+          radius: DrawerSize.corners,
           height: SheetSize.LARGE, dragBar: true, showClose: false, backgroundColor: this.palette.desk,
         });
     }

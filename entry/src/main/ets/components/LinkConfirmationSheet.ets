@@ -12,6 +12,7 @@ import type { AppLanguage } from '../theme/Strings';
 import { systemTabletStrings, SystemTabletStrings } from '../theme/SystemTabletStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
+import { Scrim } from './Scrim';
 
 export const LINK_CONFIRM_KEY: string = 'kettu.pendingLinkUrl';
 
@@ -261,14 +262,12 @@ export struct LinkConfirmationOverlay {
   build() {
     if (this.pendingUrl.length > 0 && parseLinkConfirmation(this.pendingUrl).valid) {
       Stack({ alignContent: this.isWideDialog() ? Alignment.Center : Alignment.Bottom }) {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor('#55000000')
-          .onClick((): void => {
+        Scrim({
+          onTap: (): void => {
             this.copied = false;
             dismissLinkConfirmation();
-          });
+          },
+        });
         this.Card(parseLinkConfirmation(this.pendingUrl));
       }
       .width('100%')

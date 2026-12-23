@@ -1,325 +1,258 @@
-// Shared top navigation bar across all 4 tab roots (Sessions, Artifacts, Routines, Usage),
-// ported 1:1 from Kettu for iOS TabTopBar.swift: Account Avatar, ComputerScopeCapsule,
-// tab-specific Liquid Glass round action buttons, and scroll-reactive blur transition.
-// Also supports optional tablet/foldable sidebar toggle & inline New Session button for AdaptiveShellLayout.
+// A tab root's own top bar: the account at the left, which opens You, the computer switcher beside
+// it on Home, and at the right what the tab does and search, all on glass. Once content scrolls
+// under it the page's ground fades in behind. A tab other than Home names itself with a `TabTitle`
+// at the top of its page.
 
-import { resolveOverviewBadge } from '@kettu/kit';
-import type { OverviewBadgeState } from '@kettu/kit';
+import type { HostSummary } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { homeScopeFace } from '../state/HomeScope';
+import type { HomeScopeFace } from '../state/HomeScope';
+import { fillIn, homeWords } from '../theme/HomeWords';
+import type { HomeWords } from '../theme/HomeWords';
+import { BarSize, Motion, TypeSize } from '../theme/Metrics';
 import type { ThemePalette } from '../theme/Palette';
+import { withAlpha } from '../theme/PullColors';
 import type { AppLanguage } from '../theme/Strings';
-import { systemTabletStrings } from '../theme/SystemTabletStrings';
+import { scaledFont } from '../theme/Typography';
 import { AccountAvatar } from './AccountParts';
-import { ComputerScopeCapsule } from './ComputerPicker';
+import type { DrawerAnchor } from './Drawer';
+import { glassEdge, GlassGroup, GlassGroupIcon, glassOptions, glassShadow } from './GlassParts';
+import { HostIcon } from './HostIcon';
+import { SignalDot } from './HostWay';
 import { KettuIcon } from './KettuIcon';
-import { TurnDots } from './TurnDots';
+import { popContextOptions, PopEntry, PopMenu, popSections } from './PopMenu';
 
-/** Canonical height of TabTopBar excluding any external top safe-area inset. */
-export const TAB_TOP_BAR_HEIGHT_VP: number = 54;
+/** What the switcher holds beside a computer's name: the insets, its system, the dot, the arrows and the gaps. */
+const SCOPE_MARKS: number = 13 + 11 + 16 + 7 + 14 + 3 * 7;
+const SCOPE_ID: string = 'tab-top-bar-scope';
+
+/** A tab's name at the top of its page, with what the tab does most at the end. */
+@Component
+export struct TabTitle {
+  @Prop title: string = '';
+  @Prop palette: ThemePalette;
+  @Prop textSizeIndex: number = 2;
+  @BuilderParam trail: () => void = this.Nothing;
+
+  @Builder
+  Nothing() {
+  }
+
+  build() {
+    Row({ space: 10 }) {
+      Text(this.title)
+        .fontSize(scaledFont(TypeSize.tabTitle, this.textSizeIndex))
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.palette.ink)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .wordBreak(WordBreak.BREAK_ALL)
+        .layoutWeight(1);
+      this.trail();
+    }
+    .width('100%')
+    .constraintSize({ minHeight: 44 })
+    .padding({ left: 20, right: 20 });
+  }
+}
 
 @Component
 export struct TabTopBar {
   @ObjectLink store: AppStore;
-  @Prop currentTab: number = 0;
+  /** The computer switcher and Usage, which only Home carries. */
+  @Prop home: boolean = false;
   @Prop scrolled: boolean = false;
   @Prop accountInitial: string = '';
   @Prop accountAvatarUrl: string = '';
-  @Prop overviewCount: number = 0;
-  @Prop overviewReadyCount: number = 0;
-  @Prop usageBusy: boolean = false;
-  /** Caller passes 0 when root container already pads status bar topInset (single-applied contract). */
-  @Prop topInset: number = 0;
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
-  @Prop textSizeIndex: number = 2;
   @Prop isDark: boolean = false;
-  /** Compact density for 320 vp tablet sidebar header (g14-tablet). */
-  @Prop compact: boolean = false;
-  @Prop showSidebarToggle: boolean = false;
-  @Prop showNewSessionButton: boolean = false;
-  onOpenSettings: () => void = () => {};
-  onOpenComputerSheet: () => void = () => {};
-  onPickHost: (hostId: string | null) => void = () => {};
+  /** What the page is drawn on, which fades in behind the bar. */
+  @Prop ground: string = '';
+  onOpenYou: () => void = () => {};
+  /** Where the switcher stands in the window comes along, for the card of a wide window. */
+  onOpenComputers: (from: DrawerAnchor) => void = () => {};
+  onPick: (hostId: string | null) => void = () => {};
   onAddComputer: () => void = () => {};
-  onManageComputers: () => void = () => {};
-  onOpenOverview: () => void = () => {};
+  onOpenUsage: () => void = () => {};
   onOpenSearch: () => void = () => {};
-  onNewBot: () => void = () => {};
-  onNewRoutine: () => void = () => {};
-  onRefreshUsage: () => void = () => {};
-  onToggleSidebar: () => void = () => {};
-  onNewSession: () => void = () => {};
 
-  private buttonSize(): number {
-    return this.compact ? 32 : 36;
+  /** The width between the account and Usage. */
+  @State private scopeRoom: number = 200;
+
+  private w(): HomeWords {
+    return homeWords(this.lang);
   }
 
-  private glassBorder(): string {
-    return this.isDark ? '#30FFFFFF' : this.palette.line;
+  /** Read each time it is drawn, so no part of the switcher holds a computer that is gone. */
+  private face(): HomeScopeFace {
+    return homeScopeFace(this.store.hosts, this.store.selectedHostId);
   }
 
-  private glassShadow(): ShadowOptions {
-    return { radius: 8, color: this.isDark ? '#38000000' : '#14000000', offsetY: 2 };
+  private menu(): PopEntry[] {
+    const picked = this.store.selectedHostId;
+    const all: PopEntry[] = this.store.hosts.length > 1
+      ? [PopEntry.row(this.w().allComputers, 'layers', (): void => this.onPick(null)).checked(picked === null)] : [];
+    const hosts = this.store.hosts.map((h: HostSummary): PopEntry => {
+      const entry = PopEntry.host(h.name, h.platform, (): void => this.onPick(h.id)).checked(picked === h.id);
+      const needs = this.store.globalNeedItems([h.id]).length;
+      if (h.signal === 'offline') return entry.says(this.w().offline, false);
+      return needs > 0 ? entry.says(fillIn(this.w().needYou, needs), true) : entry;
+    });
+    return popSections([all, hosts, [PopEntry.row(this.w().addComputerMore, 'plus', this.onAddComputer)]]);
   }
 
-  private overviewBadge(): OverviewBadgeState {
-    // Orange Overview badge strictly reflects blocking waiting items only.
-    return resolveOverviewBadge(this.overviewCount, 0);
+  private openComputers(): void {
+    const rect = this.getUIContext().getComponentUtils().getRectangleById(SCOPE_ID);
+    const ui = this.getUIContext();
+    this.onOpenComputers({
+      x: ui.px2vp(rect.windowOffset.x), y: ui.px2vp(rect.windowOffset.y),
+      width: ui.px2vp(rect.size.width), height: ui.px2vp(rect.size.height),
+    });
   }
 
   @Builder
-  private RoundGlassButton(
-    icon: string,
-    badgeLabel: string,
-    badgeWaiting: boolean,
-    onTap: () => void,
-    busy: boolean = false,
-    accessibilityLabel: string = '',
-  ) {
-    Stack({ alignContent: Alignment.Center }) {
-      // Inner blurred circle uses clip(true) without backgroundColor per docs/architecture.md#liquid-glass-material.
-      Column()
-        .width(this.buttonSize())
-        .height(this.buttonSize())
-        .borderRadius(this.buttonSize() / 2)
-        .clip(true)
-        .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
-          policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-          colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-          inactiveColor: this.palette.card,
-        });
+  private ScopeMenu() {
+    PopMenu({
+      entries: (): PopEntry[] => this.menu(), palette: this.palette, isDark: this.isDark,
+      textSizeIndex: this.store.textSizeIndex,
+    });
+  }
 
-      if (busy) {
-        TurnDots({
-          phase: 'chase',
-          color: this.palette.ink2,
-          dotGridSize: 12,
-          reduceMotion: this.store.reduceMotion,
-        });
+  @Builder
+  private Scope() {
+    Row({ space: 7 }) {
+      if (this.face().hostId.length === 0) {
+        KettuIcon({ icon: 'layers', iconSize: 18, tint: this.palette.ink });
+        Text(this.w().all)
+          .fontSize(scaledFont(TypeSize.row, this.store.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink)
+          .maxLines(1);
       } else {
-        KettuIcon({ icon, iconSize: this.compact ? 16 : 17, tint: this.palette.ink2 });
-      }
-
-      if (badgeLabel.length > 0 && badgeWaiting) {
-        Text(badgeLabel)
-          .fontSize(10)
-          .fontWeight(FontWeight.Bold)
-          .fontColor('#FFFFFF')
-          .padding({ left: 4, right: 4 })
-          .height(15)
-          .constraintSize({ minWidth: 15 })
-          .textAlign(TextAlign.Center)
-          .borderRadius(999)
-          .backgroundColor(this.palette.attDot)
-          .position({ x: this.buttonSize() - 14, y: -2 });
-      } else if (badgeLabel.length > 0) {
-        Text(badgeLabel)
-          .fontSize(10)
+        Row() {
+          HostIcon({ platform: this.face().platform, iconSize: 16, tint: this.palette.ink });
+        }
+        .flexShrink(0)
+        .opacity(this.face().signal === 'offline' ? 0.45 : 1);
+        Text(this.face().name)
+          .fontSize(scaledFont(TypeSize.row, this.store.textSizeIndex))
           .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.ink2)
-          .padding({ left: 4, right: 4 })
-          .height(15)
-          .constraintSize({ minWidth: 15 })
-          .textAlign(TextAlign.Center)
-          .borderRadius(999)
-          .backgroundColor(this.isDark ? this.palette.raised : this.palette.subtle)
-          .border({ width: 0.5, color: this.palette.lineStrong })
-          .position({ x: this.buttonSize() - 14, y: -2 });
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .wordBreak(WordBreak.BREAK_ALL)
+          .constraintSize({ maxWidth: Math.max(40, this.scopeRoom - SCOPE_MARKS) });
+        Row() {
+          SignalDot({
+            signal: this.face().signal, needsUpdate: this.face().needsUpdate, palette: this.palette, dotSize: 7,
+          });
+        }
+        .flexShrink(0);
       }
+      Row() {
+        KettuIcon({ icon: 'unfold-more', iconSize: 14, tint: this.palette.ink3 });
+      }
+      .flexShrink(0);
     }
-    .width(this.buttonSize())
-    .height(this.buttonSize())
-    .borderRadius(this.buttonSize() / 2)
-    .clip(false)
-    .border({ width: 0.5, color: this.glassBorder() })
-    .shadow(this.glassShadow())
-    .accessibilityText(accessibilityLabel)
-    .onClick((): void => onTap());
+    .id(SCOPE_ID)
+    .height(BarSize.button)
+    .padding({ left: 13, right: 11 })
+    .borderRadius(BarSize.button / 2)
+    .clip(true)
+    .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, glassOptions(this.palette, this.isDark))
+    .border(glassEdge(this.palette, this.isDark))
+    .shadow(glassShadow(this.isDark))
+    .accessibilityText(`${this.w().computers}, ${this.face().hostId.length > 0 ? this.face().name : this.w().allComputers}`)
+    .accessibilityRole(AccessibilityRoleType.BUTTON)
+    .onClick((): void => this.openComputers())
+    .bindContextMenu(this.ScopeMenu, ResponseType.LongPress, popContextOptions(this.palette));
   }
 
   @Builder
-  private OverviewGlassButton() {
-    // Reads overviewCount/overviewReadyCount directly inside the builder so ArkUI V1 tracks
-    // dynamic badge updates cleanly (primitive @Builder parameters do not trigger re-renders).
-    Stack({ alignContent: Alignment.TopEnd }) {
-      Stack({ alignContent: Alignment.Center }) {
-        Column()
-          .width(this.buttonSize())
-          .height(this.buttonSize())
-          .borderRadius(this.buttonSize() / 2)
-          .clip(true)
-          .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
-            policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-            colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-            inactiveColor: this.palette.card,
-          });
-        KettuIcon({ icon: 'overview', iconSize: this.compact ? 16 : 17, tint: this.palette.ink2 });
-      }
-      .width(this.buttonSize())
-      .height(this.buttonSize())
-      .borderRadius(this.buttonSize() / 2)
-      .border({ width: 0.5, color: this.glassBorder() })
-      .shadow(this.glassShadow());
-
-      if (this.overviewBadge().label.length > 0 && this.overviewBadge().kind === 'waiting') {
-        Text(this.overviewBadge().label)
-          .fontSize(10)
-          .fontWeight(FontWeight.Bold)
-          .fontColor('#FFFFFF')
-          .padding({ left: 4.5, right: 4.5 })
-          .height(16)
-          .constraintSize({ minWidth: 16 })
-          .textAlign(TextAlign.Center)
-          .borderRadius(999)
-          .backgroundColor(this.palette.attDot)
-          .border({ width: 1.5, color: this.palette.app })
-          .offset({ x: 4, y: -4 });
-      } else if (this.overviewBadge().label.length > 0) {
-        Text(this.overviewBadge().label)
-          .fontSize(10)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.ink2)
-          .padding({ left: 4.5, right: 4.5 })
-          .height(16)
-          .constraintSize({ minWidth: 16 })
-          .textAlign(TextAlign.Center)
-          .borderRadius(999)
-          .backgroundColor(this.isDark ? this.palette.raised : this.palette.subtle)
-          .border({ width: 0.5, color: this.palette.lineStrong })
-          .offset({ x: 4, y: -4 });
-      }
+  private UsageAndSearch() {
+    Row() {
+      GlassGroupIcon({ icon: 'usage', label: this.w().usage, palette: this.palette });
     }
-    .width(this.buttonSize())
-    .height(this.buttonSize())
-    .clip(false)
-    .accessibilityText(systemTabletStrings(this.lang).shellOverview)
-    .onClick((): void => this.onOpenOverview());
+    .onClick((): void => this.onOpenUsage());
+    Row() {
+      GlassGroupIcon({ icon: 'search', label: this.w().search, palette: this.palette });
+    }
+    .onClick((): void => this.onOpenSearch());
+  }
+
+  @Builder
+  private SearchOnly() {
+    Row() {
+      GlassGroupIcon({ icon: 'search', label: this.w().search, palette: this.palette });
+    }
+    .onClick((): void => this.onOpenSearch());
   }
 
   build() {
-    Row({ space: this.compact ? 8 : 11 }) {
-      if (this.showSidebarToggle) {
-        this.RoundGlassButton(
-          'sidebar',
-          '',
-          false,
-          (): void => this.onToggleSidebar(),
-          false,
-          systemTabletStrings(this.lang).shellToggleSidebar,
-        );
-      }
-
-      // Account Avatar circle
-      Stack({ alignContent: Alignment.Center }) {
-        if (this.accountInitial.length > 0 || this.accountAvatarUrl.length > 0) {
-          AccountAvatar({
-            name: this.accountInitial,
-            url: this.accountAvatarUrl,
-            avatarSize: this.buttonSize(),
+    Stack({ alignContent: Alignment.Top }) {
+      Column()
+        .width('100%')
+        .height(BarSize.top + 16)
+        .linearGradient({
+          direction: GradientDirection.Bottom,
+          colors: [
+            [this.ground, 0], [this.ground, 0.62], [withAlpha(this.ground, 0.92), 0.68],
+            [withAlpha(this.ground, 0.7), 0.75], [withAlpha(this.ground, 0.4), 0.82],
+            [withAlpha(this.ground, 0.13), 0.91], [withAlpha(this.ground, 0), 1],
+          ],
+        })
+        .opacity(this.scrolled ? 1 : 0)
+        .animation({ duration: this.store.reduceMotion ? 0 : Motion.bar, curve: Curve.EaseOut })
+        .hitTestBehavior(HitTestMode.None);
+      Row({ space: BarSize.gap }) {
+        Stack({ alignContent: Alignment.Center }) {
+          if (this.accountInitial.length > 0 || this.accountAvatarUrl.length > 0) {
+            AccountAvatar({ name: this.accountInitial, url: this.accountAvatarUrl, avatarSize: BarSize.avatar });
+          } else {
+            Stack({ alignContent: Alignment.Center }) {
+              KettuIcon({ icon: 'user', iconSize: 18, tint: this.palette.ink2 });
+            }
+            .width(BarSize.avatar)
+            .height(BarSize.avatar)
+            .borderRadius(BarSize.avatar / 2)
+            .backgroundColor(this.palette.subtle);
+          }
+        }
+        .width(BarSize.button)
+        .height(BarSize.button)
+        .margin({ left: -4, right: -4 })
+        .accessibilityText(this.w().you)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .onClick((): void => this.onOpenYou());
+        Row() {
+          if (this.home && this.store.hosts.length > 0) {
+            this.Scope();
+          }
+        }
+        .layoutWeight(1)
+        .onSizeChange((_before: SizeOptions, size: SizeOptions): void => { this.scopeRoom = size.width as number; })
+        .justifyContent(FlexAlign.Start);
+        if (this.home) {
+          GlassGroup({
+            palette: this.palette, isDark: this.isDark, content: (): void => {
+              this.UsageAndSearch();
+            },
           });
         } else {
-          KettuIcon({ icon: 'user', iconSize: this.compact ? 16 : 17, tint: this.palette.ink2 });
+          GlassGroup({
+            palette: this.palette, isDark: this.isDark, content: (): void => {
+              this.SearchOnly();
+            },
+          });
         }
       }
-      .width(this.buttonSize())
-      .height(this.buttonSize())
-      .borderRadius(this.buttonSize() / 2)
-      .clip(true)
-      .backgroundColor(this.palette.subtle)
-      .border({ width: 0.5, color: this.glassBorder() })
-      .shadow(this.glassShadow())
-      .accessibilityText(systemTabletStrings(this.lang).shellYou)
-      .onClick((): void => this.onOpenSettings());
-
-      // Computer Scope Capsule beside Account avatar
-      ComputerScopeCapsule({
-        store: this.store,
-        palette: this.palette,
-        lang: this.lang,
-        textSizeIndex: this.textSizeIndex,
-        isDark: this.isDark,
-        onOpenSheet: (): void => this.onOpenComputerSheet(),
-        onPickHost: (id: string | null): void => this.onPickHost(id),
-        onAddComputer: (): void => this.onAddComputer(),
-        onManageComputers: (): void => this.onManageComputers(),
-      });
-
-      Blank();
-
-      // Tab-specific trailing glass action buttons (0: Sessions, 1: Artifacts, 2: Routines, 3: Usage)
-      if (this.currentTab === 0) {
-        this.OverviewGlassButton();
-        this.RoundGlassButton(
-          'search',
-          '',
-          false,
-          (): void => this.onOpenSearch(),
-          false,
-          systemTabletStrings(this.lang).shellSearch,
-        );
-      } else if (this.currentTab === 1) {
-        this.RoundGlassButton(
-          'search',
-          '',
-          false,
-          (): void => this.onOpenSearch(),
-          false,
-          systemTabletStrings(this.lang).shellSearch,
-        );
-      } else if (this.currentTab === 2) {
-        this.RoundGlassButton(
-          'plus',
-          '',
-          false,
-          (): void => this.onNewRoutine(),
-          false,
-          systemTabletStrings(this.lang).shellNewSession,
-        );
-        this.RoundGlassButton(
-          'search',
-          '',
-          false,
-          (): void => this.onOpenSearch(),
-          false,
-          systemTabletStrings(this.lang).shellSearch,
-        );
-      } else {
-        this.RoundGlassButton('refresh', '', false, (): void => this.onRefreshUsage(), this.usageBusy);
-        this.RoundGlassButton(
-          'search',
-          '',
-          false,
-          (): void => this.onOpenSearch(),
-          false,
-          systemTabletStrings(this.lang).shellSearch,
-        );
-      }
-
-      if (this.showNewSessionButton) {
-        this.RoundGlassButton(
-          'plus',
-          '',
-          false,
-          (): void => this.onNewSession(),
-          false,
-          systemTabletStrings(this.lang).shellNewSession,
-        );
-      }
+      .width('100%')
+      .height(BarSize.top)
+      .padding({ left: BarSize.edge, right: BarSize.edge })
+      .hitTestBehavior(HitTestMode.Transparent);
     }
     .width('100%')
-    .padding({
-      left: this.compact ? 12 : 16,
-      right: this.compact ? 12 : 16,
-      top: Math.max(0, this.topInset) + (this.compact ? 6 : 8),
-      bottom: this.compact ? 8 : 10,
-    })
-    .alignItems(VerticalAlign.Center)
-    .backgroundBlurStyle(this.scrolled ? BlurStyle.COMPONENT_ULTRA_THICK : BlurStyle.NONE, {
-      policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-      colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-      inactiveColor: this.palette.app,
-    })
-    .border({ width: { bottom: this.scrolled ? 0.5 : 0 }, color: this.palette.line })
-    .animation({ duration: this.store.reduceMotion ? 0 : 180, curve: Curve.EaseOut });
+    .hitTestBehavior(HitTestMode.Transparent);
   }
 }
