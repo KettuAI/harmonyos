@@ -868,6 +868,8 @@ export struct AdaptiveShellLayout {
   @Prop sidebarOpenWide: boolean = true;
   @Prop sidebarOpenCompact: boolean = false;
   @Prop workbenchOpen: boolean = false;
+  /** Its button's distance from the edge, more where the page has a button of its own there. */
+  @Prop workbenchButtonRight: number = 12;
   @Prop canOpenWorkbench: boolean = false;
   @Prop workbenchHasAttention: boolean = false;
   @Prop artifactFullScreen: boolean = false;
@@ -1008,7 +1010,7 @@ export struct AdaptiveShellLayout {
                 });
               }
               .width('100%')
-              .padding({ right: 12, top: 8 })
+              .padding({ right: this.workbenchButtonRight, top: 8 })
               .hitTestBehavior(HitTestMode.Transparent);
             }
           }

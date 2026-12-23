@@ -2776,6 +2776,7 @@ struct Index {
             sidebarOpenCompact: this.sidebarOpenCompact,
             workbenchOpen: this.workbenchOpen,
             canOpenWorkbench: this.canOpenWorkbenchInSplit(),
+            workbenchButtonRight: this.workbenchContextKind() === 'overview' ? 68 : 12,
             workbenchHasAttention: this.workbenchHasAttention(),
             artifactFullScreen: this.topRoute()?.kind === 'artifact_viewer',
             showDetailSidebarToggle: this.showsDetailSidebarToggleOverlay(),

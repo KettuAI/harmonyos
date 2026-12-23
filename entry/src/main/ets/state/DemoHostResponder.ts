@@ -1864,11 +1864,15 @@ export class DemoHostResponder {
     const isHero = this.isMac && rawSessionId === DEMO_HERO_SESSION_RAW_ID;
     const isDoneSwarm = this.isMac && rawSessionId === DEMO_SWARM_DONE_SESSION_RAW_ID;
     const isCleanReply = this.isMac && rawSessionId === 'sess-usage-ranges';
+    const listed = this.changed(this.everySession()).find((row: JsonObj): boolean => row['id'] === rawSessionId);
+    const listedTitle = listed?.['title'];
     const summaryTitle = isHero
       ? 'Refactor ACP stream parser'
       : isDoneSwarm
         ? 'Ship ACP stream v2 migration'
-        : (isCleanReply ? 'Fix Usage 6-range bar & Plan Limits cards' : `Roll out E2EE Cloud Sync vault migration`);
+        : isCleanReply
+          ? 'Fix Usage 6-range bar & Plan Limits cards'
+          : (typeof listedTitle === 'string' ? listedTitle : 'Roll out E2EE Cloud Sync vault migration');
 
     const entries: JsonObj[] = isHero || isDoneSwarm
       ? [
@@ -2027,8 +2031,8 @@ export class DemoHostResponder {
         agentId: 'claude-code',
         agentName: 'Claude Code',
         model: 'claude-opus-4-6',
-        projectPath: this.isMac ? DEMO_PROJECT_HARMONY : DEMO_PROJECT_CLOUD,
-        projectName: this.isMac ? 'kettu-harmonyos' : 'cloud-api',
+        projectPath: listed?.['projectPath'] ?? (this.isMac ? DEMO_PROJECT_HARMONY : DEMO_PROJECT_CLOUD),
+        projectName: listed?.['projectName'] ?? (this.isMac ? 'kettu-harmonyos' : 'cloud-api'),
         status: 'idle',
         createdAt: now - 3600000,
         updatedAt: now - 45000,
