@@ -14,6 +14,7 @@ import { scaledFont } from '../theme/Typography';
 import { KettuIcon } from '../components/KettuIcon';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
 import { DrawerSize } from '../theme/Metrics';
+import { Scrim } from '../components/Scrim';
 
 @Component
 export struct RecentlyDeletedArtifactsPage {
@@ -103,12 +104,12 @@ export struct RecentlyDeletedArtifactsPage {
   private PermanentDeleteModal() {
     if (this.permanentTarget !== null) {
       Stack({ alignContent: Alignment.Center }) {
-        Column()
-          .width('100%').height('100%')
-          .backgroundColor(this.palette.scrim)
-          .onClick((): void => {
+        Scrim({
+          shade: this.palette.scrim,
+          onTap: (): void => {
             if (!this.deletingPermanent) this.permanentTarget = null;
-          });
+          },
+        });
 
         Column({ space: 12 }) {
           Text(artifactDeletePermanentTitle(this.permanentTarget.title, this.language))

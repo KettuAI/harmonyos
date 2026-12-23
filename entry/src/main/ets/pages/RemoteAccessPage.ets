@@ -61,6 +61,7 @@ import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { SoftSwitch } from '../components/SoftSwitch';
 import { DrawerSize } from '../theme/Metrics';
+import { Scrim } from '../components/Scrim';
 
 function friendlyDeviceOs(platform: string, kind: string): string {
   const clean = platformDisplayName(platform);
@@ -2262,13 +2263,12 @@ export struct RemoteAccessPage {
   @Builder
   private MultiRelayWarningDialog(warning: MultiRelayDisableWarning) {
     Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick(() => {
+      Scrim({
+        shade: this.palette.scrim,
+        onTap: (): void => {
           this.pendingMultiWarning = null;
-        });
+        },
+      });
 
       Column({ space: 12 }) {
         Row({ space: 8 }) {
@@ -2549,15 +2549,14 @@ export struct RemoteAccessPage {
   @Builder
   private DisconnectGuardDialog(guard: RemoteDisconnectGuard, action: RemoteDisconnectAction) {
     Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick(() => {
+      Scrim({
+        shade: this.palette.scrim,
+        onTap: (): void => {
           this.pendingDisconnectGuard = null;
           this.pendingDisconnectAction = null;
           this.pendingPortValue = null;
-        });
+        },
+      });
 
       Column({ space: 12 }) {
         Row({ space: 8 }) {
@@ -2622,13 +2621,12 @@ export struct RemoteAccessPage {
   @Builder
   private RelayDisableWarningDialog(warning: RelayDisableWarning) {
     Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick(() => {
+      Scrim({
+        shade: this.palette.scrim,
+        onTap: (): void => {
           this.pendingDisableWarning = null;
-        });
+        },
+      });
 
       Column({ space: 12 }) {
         Row({ space: 8 }) {
@@ -2686,13 +2684,12 @@ export struct RemoteAccessPage {
   @Builder
   private RevokeConfirmDialog(device: RemotePairedDevice) {
     Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick(() => {
+      Scrim({
+        shade: this.palette.scrim,
+        onTap: (): void => {
           if (!this.revoking) this.revokeTarget = null;
-        });
+        },
+      });
 
       Column({ space: 10 }) {
         Text(this.strings.raRevokeConfirmTitle.replace('%s', device.name))
@@ -2752,13 +2749,12 @@ export struct RemoteAccessPage {
   @Builder
   private RenameHostDialog() {
     Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick(() => {
+      Scrim({
+        shade: this.palette.scrim,
+        onTap: (): void => {
           if (!this.savingHostName) this.editingHostName = false;
-        });
+        },
+      });
 
       Column({ space: 12 }) {
         Text(this.strings.raHostNameEditTitle)

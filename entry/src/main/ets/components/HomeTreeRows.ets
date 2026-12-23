@@ -40,6 +40,7 @@ import { ProjectIconMark } from './ProjectIconMark';
 import { SwarmSidebarMemberRows } from './SwarmMarks';
 import { TaskMark } from './TaskRing';
 import { TurnDots } from './TurnDots';
+import { Scrim } from './Scrim';
 
 // Tree layout metrics (vp) aligned with iOS TreeMetrics and HarmonyOS row padding.
 const PARENT_LEAD_PAD: number = 22;
@@ -1278,13 +1279,11 @@ export struct RenameSessionModal {
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => {
+      Scrim({
+        onTap: (): void => {
           if (!this.saving) this.onDismiss();
-        });
+        },
+      });
 
       Column({ space: 12 }) {
         Text(homeNewSessionStrings(this.lang).renameSessionTitle)

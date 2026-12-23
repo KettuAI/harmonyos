@@ -17,6 +17,7 @@ import type { AppLanguage } from '../theme/Strings';
 import { workflowCopy } from '../theme/WorkflowStrings';
 import { KettuIcon } from './KettuIcon';
 import { SoftSwitch } from './SoftSwitch';
+import { Scrim } from './Scrim';
 
 @Component
 export struct StepPickSheet {
@@ -104,11 +105,7 @@ export struct StepPickSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => this.onClose());
+      Scrim({ shade: this.palette.scrim, onTap: (): void => this.onClose() });
 
       Column({ space: 12 }) {
         // Header

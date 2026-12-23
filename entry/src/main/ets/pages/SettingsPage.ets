@@ -93,6 +93,7 @@ import { TurnDots } from '../components/TurnDots';
 import { showAppToast } from '../components/ToastOverlay';
 import type { PlanLimitDisplayMode } from '../state/UsageLimitsModel';
 import { SoftSwitch } from '../components/SoftSwitch';
+import { Scrim } from '../components/Scrim';
 
 export type YouSubPage =
   'none' | 'account' | 'appearance' | 'language' | 'about' | 'storage' | 'help' | 'connection' | 'security' | 'input' | 'whatsNew'
@@ -1878,13 +1879,12 @@ export struct SettingsPage {
   @Builder
   private DeviceNameDialog() {
     Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick(() => {
+      Scrim({
+        shade: this.palette.scrim,
+        onTap: (): void => {
           this.editingDeviceName = false;
-        });
+        },
+      });
       Column({ space: 10 }) {
         Text(this.strings.deviceNameDialogTitle)
           .fontSize(scaledFont(18, this.store.textSizeIndex))
@@ -1952,13 +1952,12 @@ export struct SettingsPage {
   @Builder
   private LicensesDialog() {
     Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick(() => {
+      Scrim({
+        shade: this.palette.scrim,
+        onTap: (): void => {
           this.showingLicenses = false;
-        });
+        },
+      });
       Column({ space: 9 }) {
         Text(this.strings.aboutLicenses)
           .fontSize(scaledFont(18, this.store.textSizeIndex))

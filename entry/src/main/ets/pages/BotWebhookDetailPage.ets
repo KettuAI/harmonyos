@@ -37,6 +37,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { SoftSwitch } from '../components/SoftSwitch';
+import { Scrim } from '../components/Scrim';
 
 // MARK: One-Time Signing Secret Sheet
 
@@ -54,11 +55,7 @@ export struct BotWebhookSecretSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ onTap: (): void => this.onDismiss() });
 
       Column({ space: 12 }) {
         Column()
@@ -225,11 +222,7 @@ export struct BotNewWebhookSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => { if (!this.saving) this.onDismiss(); });
+      Scrim({ onTap: (): void => { if (!this.saving) this.onDismiss(); } });
 
       Column({ space: 12 }) {
         Column()

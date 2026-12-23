@@ -65,6 +65,7 @@ import { TurnDots } from '../components/TurnDots';
 import { SessionDetailPage } from './SessionDetailPage';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { DrawerSize } from '../theme/Metrics';
+import { Scrim } from '../components/Scrim';
 
 let botChatScreenSeq: number = 0;
 const LONG_PASTE_THRESHOLD: number = 10000;
@@ -1162,11 +1163,7 @@ export struct BotChatPage {
   private RenameModal() {
     if (this.renameOpen) {
       Stack({ alignContent: Alignment.Center }) {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor('#55000000')
-          .onClick((): void => { this.renameOpen = false; });
+        Scrim({ onTap: (): void => { this.renameOpen = false; } });
 
         Column({ space: 12 }) {
           Text(botV2Strings(this.lang()).renameChat)

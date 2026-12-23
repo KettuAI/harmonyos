@@ -84,6 +84,7 @@ import { resolveNewWorktree } from '../components/WorktreeSheet';
 import type { WorktreeDraftChoice } from '../components/WorktreeSheet';
 import { WorktreeSettingsPage } from './WorktreeSettingsPage';
 import { DrawerSize } from '../theme/Metrics';
+import { Scrim } from '../components/Scrim';
 
 type NewSessionModeTab = 'session' | 'workflow';
 
@@ -1495,11 +1496,7 @@ export struct NewSessionPage {
       // Inline Artifact preview overlay when parent does not wire onOpenArtifact
       if (this.previewArtifact !== null) {
         Stack({ alignContent: Alignment.Bottom }) {
-          Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor('#55000000')
-            .onClick((): void => { this.previewArtifact = null; });
+          Scrim({ onTap: (): void => { this.previewArtifact = null; } });
           Column({ space: 10 }) {
             Row() {
               Text(this.previewArtifact.title)

@@ -58,6 +58,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { DrawerSize } from '../theme/Metrics';
+import { Scrim } from '../components/Scrim';
 
 let botHubScreenSeq: number = 0;
 
@@ -715,11 +716,7 @@ export struct BotPage {
   private RenameModal() {
     if (this.renamingChat !== null) {
       Stack({ alignContent: Alignment.Center }) {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor('#55000000')
-          .onClick((): void => { this.renamingChat = null; });
+        Scrim({ onTap: (): void => { this.renamingChat = null; } });
 
         Column({ space: 12 }) {
           Text(botV2Strings(this.lang()).renameChat)

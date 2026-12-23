@@ -203,6 +203,7 @@ import { HostsReadView } from '../components/HostsReadView';
 import { WorkflowDetailPage } from './WorkflowDetailPage';
 import { WorkflowLibraryPage } from './WorkflowLibraryPage';
 import { WorktreeSettingsPage } from './WorktreeSettingsPage';
+import { Scrim } from '../components/Scrim';
 
 type NavRouteKind =
   | 'project'
@@ -2844,11 +2845,7 @@ struct Index {
         // Phone Session Workbench modal sheet (13-tile grid + live panels)
         if (this.phoneWorkbenchOpen && !this.isSplitLayout() && this.store.activeSessionId !== null) {
           Stack({ alignContent: Alignment.Bottom }) {
-            Column()
-              .width('100%')
-              .height('100%')
-              .backgroundColor(this.palette().scrim)
-              .onClick((): void => { this.phoneWorkbenchOpen = false; });
+            Scrim({ shade: this.palette().scrim, onTap: (): void => { this.phoneWorkbenchOpen = false; } });
 
             Column() {
               SessionWorkbenchSheet({
@@ -2957,13 +2954,12 @@ struct Index {
         // Modal Pairing Sheet scrim + drawer (protected surface: always built-in Kettu palette)
         if (this.store.pairing.active) {
           Stack({ alignContent: Alignment.Bottom }) {
-            Column()
-              .width('100%')
-              .height('100%')
-              .backgroundColor(this.protectedPalette().scrim)
-              .onClick(() => {
+            Scrim({
+              shade: this.protectedPalette().scrim,
+              onTap: (): void => {
                 this.store.closePairingSheet();
-              });
+              },
+            });
 
             PairingSheet({
               store: this.store,
@@ -2979,11 +2975,7 @@ struct Index {
         // Post-pairing "Name this computer & notifications" setup sheet
         if (this.store.newlyPairedHostId.length > 0 && !this.store.showsOnboarding && !this.store.pairing.active) {
           Stack({ alignContent: Alignment.Bottom }) {
-            Column()
-              .width('100%')
-              .height('100%')
-              .backgroundColor(this.palette().scrim)
-              .onClick((): void => { this.store.dismissNewlyPairedSetup(); });
+            Scrim({ shade: this.palette().scrim, onTap: (): void => { this.store.dismissNewlyPairedSetup(); } });
 
             Column() {
               HostAddedSetupSheet({
@@ -3391,13 +3383,12 @@ struct Index {
   @Builder
   private PairingRequestOverlay(request: PendingPairingCard) {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.protectedPalette().scrim)
-        .onClick((): void => {
+      Scrim({
+        shade: this.protectedPalette().scrim,
+        onTap: (): void => {
           this.store.dismissPairingRequestSheet();
-        });
+        },
+      });
 
       PairingRequestSheet({
         store: this.store,

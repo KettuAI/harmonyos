@@ -56,6 +56,7 @@ import { KettuIcon } from './KettuIcon';
 import { showAppToast } from './ToastOverlay';
 import { TurnDots } from './TurnDots';
 import { SoftSwitch } from './SoftSwitch';
+import { Scrim } from './Scrim';
 
 function formatClockTime(epochMs: number): string {
   const dt = new Date(epochMs);
@@ -150,11 +151,7 @@ export struct SessionOutlineSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => this.onDismiss());
+      Scrim({ shade: this.palette.scrim, onTap: (): void => this.onDismiss() });
 
       Column({ space: 12 }) {
         Column()
@@ -358,11 +355,7 @@ export struct SessionBranchesSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => this.onDismiss());
+      Scrim({ shade: this.palette.scrim, onTap: (): void => this.onDismiss() });
 
       Column({ space: 12 }) {
         Column()
@@ -599,11 +592,7 @@ export struct SessionExportSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => this.onDismiss());
+      Scrim({ shade: this.palette.scrim, onTap: (): void => this.onDismiss() });
 
       Column({ space: 14 }) {
         Column()
@@ -922,11 +911,7 @@ export struct SessionDelegateSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => this.onDismiss());
+      Scrim({ shade: this.palette.scrim, onTap: (): void => this.onDismiss() });
 
       Column({ space: 12 }) {
         Column()
@@ -1211,11 +1196,7 @@ export struct ForkChoiceSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => { if (!this.busy) this.onDismiss(); });
+      Scrim({ shade: this.palette.scrim, onTap: (): void => { if (!this.busy) this.onDismiss(); } });
 
       Column({ space: 12 }) {
         Column()

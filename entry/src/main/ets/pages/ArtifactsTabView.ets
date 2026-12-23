@@ -35,6 +35,7 @@ import { ProjectIconMark } from '../components/ProjectIconMark';
 import { TurnDots } from '../components/TurnDots';
 import { agentMarkMedia } from '../components/AgentMark';
 import { DrawerSize } from '../theme/Metrics';
+import { Scrim } from '../components/Scrim';
 
 const KINDS: string[] = ['all', 'document', 'slides', 'sheet', 'page', 'canvas'];
 const ZH_KINDS: string[] = ['全部', '文档', '幻灯片', '表格', '页面', '画布'];
@@ -625,10 +626,7 @@ export struct ArtifactsTabView {
   @Builder
   private RenameModal() {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%').height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => { this.renaming = false; });
+      Scrim({ shade: this.palette.scrim, onTap: (): void => { this.renaming = false; } });
 
       Column({ space: 14 }) {
         Text(this.copy().renameArtifact)
@@ -665,10 +663,7 @@ export struct ArtifactsTabView {
   @Builder
   private BatchDeleteConfirmModal() {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%').height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => { this.confirmingBatchDelete = false; });
+      Scrim({ shade: this.palette.scrim, onTap: (): void => { this.confirmingBatchDelete = false; } });
 
       Column({ space: 12 }) {
         Text(artifactDeleteSelectedTitle(this.activeSelectedItems().length, this.strings.language))

@@ -58,6 +58,7 @@ import {
 } from './MemoryProviderParts';
 import { TurnDots } from './TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { Scrim } from './Scrim';
 
 const BOT_SEARCH_DEBOUNCE_MS: number = 250;
 
@@ -728,11 +729,7 @@ export struct BotMemoryView {
   private MemoryEditorModal() {
     if (this.editorOpen) {
       Stack({ alignContent: Alignment.Bottom }) {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor('#55000000')
-          .onClick((): void => { if (!this.saving) this.editorOpen = false; });
+        Scrim({ onTap: (): void => { if (!this.saving) this.editorOpen = false; } });
 
         Column({ space: 12 }) {
           Column()

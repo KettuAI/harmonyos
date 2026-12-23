@@ -38,6 +38,7 @@ import type { RoutineWhereSelection } from '../components/RoutineForm';
 import { ScheduleEditor } from '../components/ScheduleEditor';
 import { TurnDots } from '../components/TurnDots';
 import { SoftSwitch } from '../components/SoftSwitch';
+import { Scrim } from '../components/Scrim';
 
 /** Liquid-glass banner shown at the top of SessionDetailPage when viewing a routine run. */
 @Component
@@ -991,11 +992,7 @@ export struct RoutinePage {
   @Builder
   private ScheduleModal(rt: Routine) {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => { this.showScheduleModal = false; });
+      Scrim({ shade: this.palette.scrim, onTap: (): void => { this.showScheduleModal = false; } });
 
       Column({ space: 14 }) {
         Row() {
@@ -1046,11 +1043,7 @@ export struct RoutinePage {
   @Builder
   private RenameModal() {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => { this.renaming = false; });
+      Scrim({ shade: this.palette.scrim, onTap: (): void => { this.renaming = false; } });
 
       Column({ space: 14 }) {
         Text(routineCopy(this.lang).renameRoutineTitle)
@@ -1105,11 +1098,7 @@ export struct RoutinePage {
   @Builder
   private DeleteConfirmModal(rt: Routine) {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => { this.confirmDelete = false; });
+      Scrim({ shade: this.palette.scrim, onTap: (): void => { this.confirmDelete = false; } });
 
       Column({ space: 12 }) {
         Text(routineDeleteTitle(rt.name, this.lang))

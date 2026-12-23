@@ -34,6 +34,7 @@ import { ProjectIconMark } from '../components/ProjectIconMark';
 import { rowDustCoordinator } from '../components/RowDustOverlay';
 import type { DustDissolvePiece } from '../components/RowDustOverlay';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { Scrim } from '../components/Scrim';
 
 interface DeleteConfirmTarget {
   sessions: SessionSummary[];
@@ -355,11 +356,7 @@ export struct ArchivedSessionsPage {
   @Builder
   private DeleteConfirmModal(target: DeleteConfirmTarget) {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => { this.deleteTarget = null; });
+      Scrim({ onTap: (): void => { this.deleteTarget = null; } });
 
       Column({ space: 12 }) {
         Text(target.sessions.length === 1

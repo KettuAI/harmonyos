@@ -30,6 +30,7 @@ import { TaskDock } from '../components/TaskDock';
 import { TaskFlowchart } from '../components/TaskFlowchart';
 import { TaskTimeline } from '../components/TaskTimeline';
 import { TurnDots } from '../components/TurnDots';
+import { Scrim } from '../components/Scrim';
 
 type TaskViewTab = 'flowchart' | 'timeline';
 
@@ -563,11 +564,7 @@ export struct TaskScreen {
   @Builder
   private DocumentsSheet() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => { this.showDocsSheet = false; });
+      Scrim({ shade: this.palette.scrim, onTap: (): void => { this.showDocsSheet = false; } });
 
       Column({ space: 12 }) {
         Row() {
@@ -658,11 +655,7 @@ export struct TaskScreen {
   @Builder
   private RenameModal() {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => { this.showRenameModal = false; });
+      Scrim({ shade: this.palette.scrim, onTap: (): void => { this.showRenameModal = false; } });
 
       Column({ space: 12 }) {
         Text(workflowCopy(this.lang).renameTask)
@@ -718,11 +711,7 @@ export struct TaskScreen {
   @Builder
   private ConfirmModal() {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => { this.confirmAction = ''; });
+      Scrim({ shade: this.palette.scrim, onTap: (): void => { this.confirmAction = ''; } });
 
       Column({ space: 12 }) {
         Text(this.confirmAction === 'cancel' ? workflowCopy(this.lang).cancelTask : workflowCopy(this.lang).deleteTask)

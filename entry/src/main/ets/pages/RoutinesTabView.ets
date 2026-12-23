@@ -25,6 +25,7 @@ import {
 } from '../theme/RoutineStrings';
 import { KettuIcon } from '../components/KettuIcon';
 import { RoutineRow, RoutinesEmptyState } from '../components/RoutineRows';
+import { Scrim } from '../components/Scrim';
 
 @Component
 export struct RoutinesTabView {
@@ -177,13 +178,12 @@ export struct RoutinesTabView {
   private DeleteConfirmModal() {
     if (this.pendingDelete !== null) {
       Stack({ alignContent: Alignment.Center }) {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor(this.palette.scrim)
-          .onClick((): void => {
+        Scrim({
+          shade: this.palette.scrim,
+          onTap: (): void => {
             if (!this.deleting) this.pendingDelete = null;
-          });
+          },
+        });
 
         Column({ space: 12 }) {
           Text(routineDeleteTitle(this.pendingDelete.name, this.lang))
