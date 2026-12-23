@@ -2,7 +2,6 @@
 // work sessions, and what stands there while there is nothing yet. A row draws plain values and
 // is made again through its key; only what moves is watched.
 
-import { laidOver } from '../../theme/PullColors';
 import type { BotChat, BotView, HomeBotItem, HomeNode, HomeProjectRowModel, HomeRowEnd } from '@kettu/kit';
 import { homeNodeTitle } from '@kettu/kit';
 import { HomeSize, Motion, TypeSize } from '../../theme/Metrics';
@@ -25,6 +24,9 @@ function titleMost(place: string, others: number): string {
   return place.length > 0 ? `calc(100% - ${PLACE_LEAST + others}vp)` : '100%';
 }
 
+/** Shortly before the system lifts a row that is held. */
+const PRESS_ENDS_MS: number = 300;
+
 /** A row's ground: the wash of the one open beside the list, inset from the edges. */
 @Component
 export struct HomeRowGround {
@@ -33,8 +35,28 @@ export struct HomeRowGround {
   minHeight: number = HomeSize.row;
   dim: boolean = false;
   look: HomeLook | undefined = undefined;
+  /** A long press lifts it with a menu, by which time the press is over and leaves no fill on what is lifted. */
+  lifts: boolean = false;
   onTap: () => void = () => {};
   @BuilderParam content: () => void = this.Nothing;
+  @State private held: boolean = false;
+  private heldTimer: number = -1;
+
+  aboutToDisappear(): void {
+    clearTimeout(this.heldTimer);
+  }
+
+  private touched(event: TouchEvent): void {
+    if (!this.lifts) return;
+    if (event.type === TouchType.Down) {
+      clearTimeout(this.heldTimer);
+      this.held = false;
+      this.heldTimer = setTimeout((): void => { this.held = true; }, PRESS_ENDS_MS);
+    } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+      clearTimeout(this.heldTimer);
+      this.held = false;
+    }
+  }
 
   @Builder
   Nothing() {
@@ -60,10 +82,10 @@ export struct HomeRowGround {
         .backgroundColor(Color.Transparent)
       },
       pressed: {
-        // Solid, so a row lifted by a long press can be read over what is behind it.
-        .backgroundColor(laidOver(this.look!.palette.app, this.look!.palette.hover))
+        .backgroundColor(this.held ? Color.Transparent : this.look!.palette.hover)
       },
     })
+    .onTouch((event: TouchEvent): void => this.touched(event))
     .onClick((): void => this.onTap());
   }
 }
@@ -203,6 +225,7 @@ export struct HomeBotRow {
   build() {
     Stack({ alignContent: Alignment.BottomEnd }) {
       HomeRowGround({
+        lifts: true,
         selected: this.selected, minHeight: HomeSize.bot, dim: this.dim, look: this.look,
         onTap: (): void => this.onTap(),
         content: (): void => {
@@ -367,6 +390,7 @@ export struct HomeProjectRow {
 
   build() {
     HomeRowGround({
+      lifts: true,
       dim: this.dim, look: this.look, onTap: (): void => this.onTap(),
       content: (): void => {
         this.Content();
@@ -519,6 +543,7 @@ export struct HomeBotWorkRow {
 
   build() {
     HomeRowGround({
+      lifts: true,
       selected: this.selected, leading: this.leading, dim: this.dim, look: this.look,
       onTap: (): void => this.onTap(),
       content: (): void => {

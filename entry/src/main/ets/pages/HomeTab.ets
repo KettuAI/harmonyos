@@ -611,6 +611,7 @@ export struct HomeTab {
       Column() {
         Column() {
           HomeRowGround({
+            lifts: true,
             selected: this.selected(line),
             leading: line.top ? HomeSize.edge : line.underBot ? HomeSize.work : HomeSize.session,
             dim: hostIsAway(this.store, this.store.hostById(line.hostId)),

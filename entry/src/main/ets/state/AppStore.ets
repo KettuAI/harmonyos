@@ -1452,7 +1452,7 @@ export class AppStore {
   }
 
   /** Shows a global dark-pill toast lifted above the bottom bar and floating RequestBar. */
-  showToast(message: string, actionLabel: string = '', onAction?: () => void, icon: string = '', seconds: number = 4): void {
+  showToast(message: string, actionLabel: string = '', onAction?: () => void, icon: string = '', seconds: number = 5): void {
     showAppToast(message, actionLabel, onAction, icon, seconds);
   }
 

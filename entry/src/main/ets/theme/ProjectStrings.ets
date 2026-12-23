@@ -33,7 +33,6 @@ export interface ProjectStrings {
   kettuRelay: string;
   kettuRelayRegion: string;
   connectingDots: string;
-  reconnectingDots: string;
   needsKettuUpdate: string;
   cantConnect: string;
   offline: string;
@@ -91,7 +90,6 @@ export interface ProjectStrings {
   worktreeSettingsEllipsis: string;
   worktreeSettingsTitle: string;
   botsWorkingHere: string;
-  noBotsWorkingHere: string;
   viewWorkSession: string;
   moveUp: string;
   moveDown: string;
@@ -180,7 +178,6 @@ const EN_PROJECT_STRINGS: ProjectStrings = {
   kettuRelay: 'Official relay',
   kettuRelayRegion: 'Official relay · {region}',
   connectingDots: 'Connecting…',
-  reconnectingDots: 'Reconnecting…',
   needsKettuUpdate: 'Update Kettu to connect',
   cantConnect: 'Can’t connect',
   offline: 'Offline',
@@ -237,7 +234,6 @@ const EN_PROJECT_STRINGS: ProjectStrings = {
   worktreeSettingsEllipsis: 'Worktree settings…',
   worktreeSettingsTitle: 'Worktree settings',
   botsWorkingHere: 'Bots working here',
-  noBotsWorkingHere: 'No Bots working here',
   viewWorkSession: 'View work session',
   moveUp: 'Move up',
   moveDown: 'Move down',
@@ -324,7 +320,6 @@ const ZH_PROJECT_STRINGS: ProjectStrings = {
   kettuRelay: '官方中继',
   kettuRelayRegion: '官方中继 · {region}',
   connectingDots: '正在连接…',
-  reconnectingDots: '重新连接中…',
   needsKettuUpdate: '更新 Kettu 以连接',
   cantConnect: '无法连接',
   offline: '离线',
@@ -381,7 +376,6 @@ const ZH_PROJECT_STRINGS: ProjectStrings = {
   worktreeSettingsEllipsis: 'Worktree 设置…',
   worktreeSettingsTitle: 'Worktree 设置',
   botsWorkingHere: '在此工作的 Bot',
-  noBotsWorkingHere: '当前没有在此工作的 Bot',
   viewWorkSession: '查看工作会话',
   moveUp: '上移',
   moveDown: '下移',

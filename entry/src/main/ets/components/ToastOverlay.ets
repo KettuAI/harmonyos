@@ -38,7 +38,7 @@ export function showAppToast(
   actionLabel: string = '',
   onAction?: () => void,
   icon: string = '',
-  seconds: number = 4,
+  seconds: number = 5,
 ): void {
   clearTimeout(activeToastTimer);
   const id = ++toastSeq;

@@ -141,9 +141,8 @@ export struct PopMenu {
   @State private title: string = '';
   @State private pressed: number = -1;
   @State private round: number = 0;
-  /** The first page's size: a further page is no smaller, or the card would find itself another place. */
+  /** The first page's width: a further page is no narrower, so its rows stay under the finger. */
   @State private firstWidth: number = 0;
-  @State private firstHeight: number = 0;
 
   aboutToAppear(): void {
     this.read();
@@ -166,7 +165,6 @@ export struct PopMenu {
     this.shown = list;
     if (this.path.length === 0) {
       this.firstWidth = this.widest();
-      this.firstHeight = this.tall();
     }
     this.round++;
   }
@@ -301,7 +299,7 @@ export struct PopMenu {
       .alignItems(HorizontalAlign.Start);
     }
     .width(Math.max(this.widest(), this.firstWidth))
-    .height(Math.max(this.tall(), this.firstHeight))
+    .height(this.tall())
     .align(Alignment.Top)
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false });

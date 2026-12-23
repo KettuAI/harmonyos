@@ -317,7 +317,7 @@ interface DockTab {
 
 // Floating dock geometry (capsule + round compose button).
 const DOCK_HEIGHT: number = BOTTOM_DOCK_HEIGHT;
-/** The system's own space beside its floating bar, for what lines up with it. */
+/** The space beside the dock and what lines up with it. */
 const DOCK_MARGIN: number = 16;
 
 @Entry
@@ -3566,6 +3566,8 @@ struct Index {
           })
           .scrollable(false)
           .animationDuration(0)
+            // The system widens it by itself on a wide window, away from the bar that lines up with it.
+            barSideMargin: `${DOCK_MARGIN}vp`,
           .onChange((index: number) => {
             this.currentTab = index;
             this.tabChangedAt = Date.now();
