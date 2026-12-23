@@ -451,6 +451,8 @@ export class DemoHostResponder {
         return [];
       case 'tasks.list':
         return this.tasksList();
+      case 'tasks.get':
+        return this.taskView(String(params['taskId'] ?? ''));
       case 'usage.summary':
         return this.usageSummary(params);
       case 'usage.total':
@@ -2559,6 +2561,21 @@ export class DemoHostResponder {
         updatedAt: now - 120000,
       },
     ];
+  }
+
+  private taskView(id: string): JsonObj {
+    const task = this.tasksList().find((item) => item['id'] === id);
+    if (task === undefined) return {};
+    const now = this.baseNow;
+    const waits = task['needsYou'] === true;
+    return {
+      ...task,
+      rounds: [
+        { id: 'r-build', stepId: 'build', n: 1, state: 'done', queuedAt: now - 7200000, endedAt: now - 3600000 },
+        { id: 'r-check', stepId: 'check', n: 1, state: waits ? 'reviewing' : 'working', queuedAt: now - 3600000 },
+      ],
+      needs: waits ? [{ kind: 'review', stepId: 'check', roundId: 'r-check' }] : [],
+    };
   }
 
   private usageSummary(params: JsonObj): JsonObj {

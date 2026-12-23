@@ -2,6 +2,7 @@
 // text under a name. The one in use sits on a wash with its name in medium. A row that leads
 // further puts its own rows in the card's place.
 
+import { display } from '@kit.ArkUI';
 import { MenuSize, TypeSize } from '../theme/Metrics';
 import type { ThemePalette } from '../theme/Palette';
 import { withAlpha } from '../theme/PullColors';
@@ -335,6 +336,8 @@ export struct PopMenu {
         (entry.more !== undefined ? 22 : 0);
       widest = Math.max(widest, name + value + marks + 20 + 2 * MenuSize.padding + 10);
     }
-    return Math.min(widest, 320);
+    // The system holds a menu to less than a narrow screen's width and would cut off the rows' ends.
+    const screen = this.getUIContext().px2vp(display.getDefaultDisplaySync().width);
+    return Math.min(widest, 320, screen - 64);
   }
 }
