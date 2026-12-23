@@ -7,6 +7,7 @@
 // - SessionWorkbenchSheet: phone modal Workbench sheet ready for Integration to present from SessionDetailPage or ProjectPage.
 
 import {
+  changesTileText,
   directSubagentsOf,
   isSessionRunning,
   rawSessionIdOf,
@@ -40,6 +41,7 @@ import {
   parseSwarmFromSessionSnapshot,
 } from '../state/SwarmProtocol';
 import type { SwarmSnapshot } from '../state/SwarmProtocol';
+import { HOST_FOREGROUND_KEY } from '../entryability/EntryAbility';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { MONO_FONT_FAMILY } from '../theme/Typography';
@@ -130,10 +132,11 @@ export function workbenchPanelTitle(target: WorkbenchPanelTarget, copy: Workbenc
 
 @Component
 export struct SessionWorkbenchGrid {
-  @ObjectLink store: AppStore;
-  @Prop hostId: string = '';
-  @Prop sessionId: string = '';
-  @Prop projectPath: string = '';
+  @StorageProp(HOST_FOREGROUND_KEY) @Watch('foregroundChanged') hostForeground: boolean = true;
+  @ObjectLink @Watch('followOnline') store: AppStore;
+  @Prop @Watch('targetChanged') hostId: string = '';
+  @Prop @Watch('targetChanged') sessionId: string = '';
+  @Prop @Watch('targetChanged') projectPath: string = '';
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
   @Prop isDark: boolean = false;
@@ -149,18 +152,64 @@ export struct SessionWorkbenchGrid {
   @State private swarmSnapshot: SwarmSnapshot | null = null;
   @State private computerState: SessionComputerUseState | null = null;
   @State private addPanelOpen: boolean = false;
+  // How many files have changed in the folder; undefined until the computer has said.
+  @State private changedFiles: number | undefined = undefined;
+  private changesRead: number = 0;
+  private changesOf: string = '';
+  private online: boolean = false;
   private unsub: HostEventUnsubscribe | null = null;
 
   aboutToAppear(): void {
     this.unsub = this.store.onHostEvent((hId: string, ev: HostWireEvent): void => {
       if (hId !== this.resolvedHostId()) return;
+      if (ev.type === 'git.changed') void this.readChanges();
       const rawSid = this.rawSessionId();
       if (rawSid.length > 0) {
         const sw = extractSwarmFromHostEvent(ev.type, ev.raw, rawSid);
         if (sw !== null) this.swarmSnapshot = sw;
       }
     });
+    this.online = this.store.hostOnline(this.resolvedHostId());
+    void this.readChanges();
     void this.loadTelemetry();
+  }
+
+  foregroundChanged(): void {
+    if (this.hostForeground) void this.readChanges();
+  }
+
+  targetChanged(): void {
+    void this.readChanges();
+  }
+
+  followOnline(): void {
+    const online = this.store.hostOnline(this.resolvedHostId());
+    // The folder of a session that is still being opened comes later.
+    const folderCame = this.changesOf.endsWith('\n') && this.resolvedFolder().length > 0;
+    if (online === this.online && !folderCame) return;
+    this.online = online;
+    if (online) void this.readChanges();
+  }
+
+  async readChanges(): Promise<void> {
+    this.changesRead += 1;
+    const read = this.changesRead;
+    const hostId = this.resolvedHostId();
+    const folder = this.resolvedFolder();
+    const key = `${hostId}\n${folder}`;
+    if (key !== this.changesOf) {
+      this.changesOf = key;
+      this.changedFiles = undefined;
+    }
+    if (hostId.length === 0 || folder.length === 0) return;
+    let count: number | undefined = undefined;
+    try {
+      count = (await this.store.gitChangesDetailed(hostId, folder)).length;
+    } catch {
+      // Offline, or not a folder git knows: still not known.
+    }
+    // A later read has the last word.
+    if (read === this.changesRead) this.changedFiles = count;
   }
 
   aboutToDisappear(): void {
@@ -253,14 +302,8 @@ export struct SessionWorkbenchGrid {
   private changesSubtitle(): string {
     const c = this.copy();
     const summary = this.sessionSummary();
-    const stat = summary?.diffStat;
     const pr = summary?.prs !== undefined && summary.prs.length > 0 ? summary.prs[0] : undefined;
-    if (stat !== undefined && (stat.added > 0 || stat.removed > 0 || stat.files > 0)) {
-      const diffPart = `+${stat.added} −${stat.removed}`;
-      return pr !== undefined ? `${diffPart} · #${pr.number}` : diffPart;
-    }
-    if (pr !== undefined) return `PR #${pr.number}`;
-    return c.subNoChanges;
+    return changesTileText(this.changedFiles, pr?.number, c.subChangedCount, c.subNoChanges);
   }
 
   private tiles(): WorkbenchTileDescriptor[] {
@@ -293,7 +336,7 @@ export struct SessionWorkbenchGrid {
     }
 
     // 2. Files (works even without an active session!)
-    const changedFilesCount = this.sessionSummary()?.diffStat?.files ?? 0;
+    const changedFilesCount = this.changedFiles ?? 0;
     out.push({
       id: 'tile:files',
       kind: 'files',
@@ -656,7 +699,7 @@ export struct SessionWorkbenchGrid {
                 Blank().layoutWeight(1);
               }
             }.width('100%');
-          }, (row: WorkbenchTileDescriptor[], idx: number): string => `r:${idx}:${row.map((t: WorkbenchTileDescriptor): string => t.id).join(',')}`);
+          }, (row: WorkbenchTileDescriptor[], idx: number): string => `r:${idx}:${row.map((t: WorkbenchTileDescriptor): string => `${t.id}:${t.subtitle}:${t.badgeDot}:${t.agentRunning}`).join(',')}`);
         }.width('100%');
 
         // 4-row Session Actions Card (shown when inside a session and handler provided)
