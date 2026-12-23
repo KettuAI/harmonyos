@@ -110,6 +110,20 @@ interface ReleaseNoteEntry {
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
   {
+    version: '0.1.22',
+    date: '2026-12',
+    itemsEn: [
+      'Choose on a provider’s page which agents use it, one by one or all at once. Changes on the Model providers page are saved again (#201).',
+      'A session or Bot request named in a reply shows its title and status, and opens with a tap (#186).',
+      'The review card stays on its step when another step is answered elsewhere (#185).',
+    ],
+    itemsZh: [
+      '在供应商页面选择哪些智能体使用它，可以逐个开关，也可以一次全开或全关；「模型供应商」页的修改又能保存了（#201）。',
+      '回复里提到的会话或 Bot 请求会显示标题和状态，点一下就能打开（#186）。',
+      '在别处处理了其他步骤后，审阅卡片仍停在当前步骤（#185）。',
+    ],
+  },
+  {
     version: '0.1.21',
     date: '2026-12',
     itemsEn: [
