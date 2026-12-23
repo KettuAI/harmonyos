@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import * as kit from '../../../kettu_kit/src/main/ets/index.ts';
 import { LiveSessions } from '../main/ets/state/LiveSessions.ts';
+import * as drafts from '../main/ets/state/ComposerDrafts.ts';
 import { HostSessions } from '../main/ets/state/HostSessions.ts';
 import {
   encodeBotChanges,
@@ -589,11 +590,11 @@ test('AppStore coordinates BotScreens visibility, optimistic unread clearing, an
   const factory = new Function(...Object.keys(kit), 'HostSessions', 'AttachmentDraft', 'restoredTile', 'withSessionChanges', 'withThread',
     'buildGlobalNeedItems', 'isSessionPending', 'pendingAskReadKey', 'showAppToast', 'askLinkConfirmation', 'writeAppearancePref',
     'APPEARANCE_KEY_HOST_FILTER', 'APPEARANCE_KEY_HOME_BOT_ORDER',
-    'util', 'readDraft', 'writeDraft', source + '\nreturn AppStore;');
+    'util', ...Object.keys(drafts), 'PreferencesDraftStorage', source + '\nreturn AppStore;');
   const Store = factory(...Object.values(kit), HostSessions, AttachmentDraft, restoredTile, withSessionChanges, withThread,
     buildGlobalNeedItems, isSessionPending, pendingAskReadKey, () => {}, () => true, () => {},
     'hostFilter', 'homeBotOrder',
-    { generateRandomUUID: randomUUID }, () => ({ text: '', held: [] }), async () => {});
+    { generateRandomUUID: randomUUID }, ...Object.values(drafts), class { read() { return ''; } async write() {} });
   const store = new Store();
   const wire = new LiveSessions('h1', 'Mac');
   const calls = [];
@@ -800,11 +801,11 @@ test('AppStore handles bot_work direct approval and transparent restricted fallb
   const factory = new Function(...Object.keys(kit), 'HostSessions', 'AttachmentDraft', 'restoredTile', 'withSessionChanges', 'withThread',
     'buildGlobalNeedItems', 'isSessionPending', 'pendingAskReadKey', 'showAppToast', 'askLinkConfirmation', 'writeAppearancePref',
     'APPEARANCE_KEY_HOST_FILTER', 'APPEARANCE_KEY_HOME_BOT_ORDER',
-    'util', 'readDraft', 'writeDraft', source + '\nreturn AppStore;');
+    'util', ...Object.keys(drafts), 'PreferencesDraftStorage', source + '\nreturn AppStore;');
   const Store = factory(...Object.values(kit), HostSessions, AttachmentDraft, restoredTile, withSessionChanges, withThread,
     buildGlobalNeedItems, isSessionPending, pendingAskReadKey, () => {}, () => true, () => {},
     'hostFilter', 'homeBotOrder',
-    { generateRandomUUID: randomUUID }, () => ({ text: '', held: [] }), async () => {});
+    { generateRandomUUID: randomUUID }, ...Object.values(drafts), class { read() { return ''; } async write() {} });
   const store = new Store();
   const wire = new LiveSessions('h1', 'Mac');
   const calls = [];
