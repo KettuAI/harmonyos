@@ -184,6 +184,8 @@ export class DemoHostResponder {
     permission: true, turnEnded: true, errors: true, routines: true, tasks: true, planLimits: true, updates: true,
     device: true, onlyAway: true, details: true, muted: [],
   };
+  private providers: JsonObj[] = [];
+  private agentProviders: Record<string, JsonObj> = {};
 
   /** `bare`: a computer with nothing on it yet; `calm`: nothing waits for an answer. */
   private readonly scene: string;
@@ -199,6 +201,8 @@ export class DemoHostResponder {
     this.fileTexts['entry/src/main/ets/components/BottomNavDock.ets'] = DEMO_SOURCE_FILE_BOTTOM_DOCK;
     this.installedThemes = this.buildInitialThemes();
     this.routinesState = this.buildInitialRoutines();
+    this.providers = this.buildInitialProviders();
+    this.agentProviders = this.buildInitialAgentProviders();
   }
 
   handle(rawJson: string): string | null {
@@ -562,40 +566,37 @@ export class DemoHostResponder {
       case 'devices.allowed':
         return { allowed: true };
       case 'providers.list':
-        return this.providersList();
+        return this.providers;
       case 'providers.presets':
         return this.providerPresets();
       case 'providers.discover':
         return [
-          { id: 'disc-deepseek', name: 'DeepSeek (from ~/.env)', category: 'builtin', baseUrl: 'https://api.deepseek.com', alreadyImported: false },
+          {
+            id: 'env-deepseek', agentId: 'opencode', sourceFile: '/Users/demo/.config/opencode/opencode.json',
+            protocol: 'chat', baseUrl: 'https://api.deepseek.com/v1', hostLabel: 'api.deepseek.com/v1',
+            keyFound: true, keyLast4: '71BD', matchedPresetId: 'deepseek', matchedPresetName: 'DeepSeek',
+          },
         ];
+      case 'providers.create':
+        return this.createProvider(params);
+      case 'providers.update':
+        return this.updateProvider(String(params['providerId'] ?? ''), (params['patch'] as JsonObj | undefined) ?? {});
       case 'agentProviders.listAll':
-        return this.agentProvidersMap();
-      case 'agentProviders.get': {
-        const aid = String(params['agentId'] ?? '');
-        const all = this.agentProvidersMap();
-        return all[aid] ?? { bindings: [] };
+        return this.agentProviders;
+      case 'agentProviders.get':
+        return this.agentProvidersOf(params);
+      case 'agentProviders.setSelected':
+        return this.changeAgentProviders(params, { bindings: params['selections'] ?? [] });
+      case 'agentProviders.disconnect': {
+        const bindings = this.agentProvidersOf(params)['bindings'] as JsonObj[];
+        return this.changeAgentProviders(params, {
+          bindings: bindings.filter((b: JsonObj): boolean => b['providerId'] !== params['providerId']),
+        });
       }
-      case 'agentProviders.setDefault': {
-        const aid = String(params['agentId'] ?? '');
-        const all = this.agentProvidersMap();
-        const cur = (all[aid] as JsonObj | undefined) ?? { bindings: [] };
-        return {
-          bindings: cur['bindings'] ?? [],
-          defaultSelection: params['choice'] ?? null,
-          officialDisabled: cur['officialDisabled'] === true,
-        };
-      }
-      case 'agentProviders.setOfficialDisabled': {
-        const aid = String(params['agentId'] ?? '');
-        const all = this.agentProvidersMap();
-        const cur = (all[aid] as JsonObj | undefined) ?? { bindings: [] };
-        return {
-          bindings: cur['bindings'] ?? [],
-          defaultSelection: cur['defaultSelection'] ?? null,
-          officialDisabled: params['disabled'] === true,
-        };
-      }
+      case 'agentProviders.setDefault':
+        return this.changeAgentProviders(params, { defaultSelection: params['choice'] ?? null });
+      case 'agentProviders.setOfficialDisabled':
+        return this.changeAgentProviders(params, { officialDisabled: params['disabled'] === true });
       case 'sessions.setProvider':
         return {
           applied: params['sameProtocol'] === true ? 'next-turn' : 'in-place',
@@ -603,9 +604,9 @@ export class DemoHostResponder {
           pending: false,
         };
       case 'providers.test':
-        return { ok: true, latencyMs: 142, modelCount: 4 };
+        return { outcome: 'ok', isLocal: false, latencyMs: 142, models: [], message: null };
       case 'providers.refreshBalance':
-        return { amount: 42.8, remaining: 42.8, total: 100.0, used: 57.2, currency: 'USD', updatedAt: this.baseNow };
+        return { total: 42.8, currency: 'USD', fetchedAt: this.baseNow, error: null };
       case 'sshVault.get':
         return this.sshVaultSnapshot();
       case 'ssh.listLeases':
@@ -2738,77 +2739,85 @@ export class DemoHostResponder {
     };
   }
 
-  private providersList(): JsonObj[] {
+  private buildInitialProviders(): JsonObj[] {
+    const model = (id: string, name: string, contextWindow: number, input: number, output: number): JsonObj => ({
+      id, name, enabled: true, contextWindow, source: 'preset', reasoning: true,
+      price: input > 0 ? { input, output, currency: 'USD' } : null,
+    });
+    const key = (last4: string): JsonObj => ({ set: true, last4 });
+    const balance = (total: number, age: number): JsonObj =>
+      ({ total, currency: 'USD', fetchedAt: this.baseNow - age, error: null });
     return [
       {
-        id: 'prov-anthropic',
-        name: 'Anthropic Direct',
-        presetId: 'anthropic',
-        category: 'builtin',
-        enabled: true,
-        hasKey: true,
-        keyHint: 'sk-ant-•••94A2',
-        endpoints: { anthropic: 'https://api.anthropic.com' },
-        balance: { amount: 42.8, remaining: 42.8, total: 100.0, used: 57.2, currency: 'USD', updatedAt: this.baseNow - 300000 },
+        id: 'prov-anthropic', name: 'Anthropic Direct', icon: 'anthropic', kind: 'preset', presetId: 'anthropic',
+        key: key('94A2'), endpoints: { anthropic: 'https://api.anthropic.com' }, balance: balance(42.8, 300000),
         models: [
-          { id: 'claude-opus-4-6', name: 'Claude Opus 4.6', enabled: true, contextWindow: 200000, maxOutput: 32000, pricing: { input: 15, output: 75, currency: 'USD' }, capabilities: { vision: true, reasoning: true, tools: true, caching: true } },
-          { id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6', enabled: true, contextWindow: 200000, maxOutput: 16000, pricing: { input: 3, output: 15, currency: 'USD' }, capabilities: { vision: true, reasoning: true, tools: true, caching: true } },
+          model('claude-opus-4-6', 'Claude Opus 4.6', 200000, 15, 75),
+          model('claude-sonnet-4-6', 'Claude Sonnet 4.6', 200000, 3, 15),
         ],
       },
       {
-        id: 'prov-openai',
-        name: 'OpenAI',
-        presetId: 'openai',
-        category: 'builtin',
-        enabled: true,
-        hasKey: true,
-        keyHint: 'sk-proj-•••3C1F',
-        endpoints: { openaiChat: 'https://api.openai.com/v1', openaiResponses: 'https://api.openai.com/v1/responses' },
-        balance: { amount: 28.4, remaining: 28.4, total: 50.0, used: 21.6, currency: 'USD', updatedAt: this.baseNow - 600000 },
+        id: 'prov-openai', name: 'OpenAI', icon: 'openai', kind: 'preset', presetId: 'openai',
+        key: key('3C1F'),
+        endpoints: { chat: 'https://api.openai.com/v1', responses: 'https://api.openai.com/v1' },
+        balance: balance(28.4, 600000),
+        models: [model('gpt-5.3-codex', 'GPT-5.3 Codex', 256000, 2.5, 10)],
+      },
+      {
+        id: 'prov-openrouter', name: 'OpenRouter Gateway', icon: 'openrouter', kind: 'preset', presetId: 'openrouter',
+        key: key('7E8B'), endpoints: { chat: 'https://openrouter.ai/api/v1' }, balance: balance(18.9, 900000),
         models: [
-          { id: 'gpt-5.3-codex', name: 'GPT-5.3 Codex', enabled: true, contextWindow: 256000, maxOutput: 32000, pricing: { input: 2.5, output: 10, currency: 'USD' }, capabilities: { vision: true, reasoning: true, tools: true, caching: true } },
+          model('google/gemini-3-pro', 'Gemini 3 Pro', 1000000, 1.25, 5),
+          model('deepseek/deepseek-r2', 'DeepSeek R2', 128000, 0.55, 2.19),
         ],
       },
       {
-        id: 'prov-openrouter',
-        name: 'OpenRouter Gateway',
-        presetId: 'openrouter',
-        category: 'aggregator',
-        enabled: true,
-        hasKey: true,
-        keyHint: 'sk-or-•••7E8B',
-        endpoints: { openaiChat: 'https://openrouter.ai/api/v1' },
-        balance: { amount: 18.9, remaining: 18.9, currency: 'USD', updatedAt: this.baseNow - 900000 },
-        models: [
-          { id: 'google/gemini-3-pro', name: 'Gemini 3 Pro', enabled: true, contextWindow: 1000000, pricing: { input: 1.25, output: 5, currency: 'USD' }, capabilities: { vision: true, reasoning: true, tools: true } },
-          { id: 'deepseek/deepseek-r2', name: 'DeepSeek R2', enabled: true, contextWindow: 128000, pricing: { input: 0.55, output: 2.19, currency: 'USD' }, capabilities: { reasoning: true, tools: true } },
-        ],
-      },
-      {
-        id: 'prov-ollama',
-        name: 'Local Ollama (M4 Max)',
-        presetId: 'ollama',
-        category: 'local',
-        enabled: true,
-        hasKey: false,
-        endpoints: { openaiChat: 'http://127.0.0.1:11434/v1' },
-        models: [
-          { id: 'qwen3-coder:32b', name: 'Qwen3 Coder 32B', enabled: true, contextWindow: 128000, capabilities: { tools: true } },
-        ],
+        id: 'prov-ollama', name: 'Local Ollama (M4 Max)', icon: 'ollama', kind: 'preset', presetId: 'ollama',
+        isLocal: true, key: { set: false, last4: null }, endpoints: { chat: 'http://127.0.0.1:11434/v1' },
+        models: [model('qwen3-coder:32b', 'Qwen3 Coder 32B', 128000, 0, 0)],
       },
     ];
   }
 
-  private providerPresets(): JsonObj[] {
-    return [
-      { id: 'anthropic', name: 'Anthropic', category: 'builtin', endpoints: { anthropic: 'https://api.anthropic.com' } },
-      { id: 'openai', name: 'OpenAI', category: 'builtin', endpoints: { openaiChat: 'https://api.openai.com/v1' } },
-      { id: 'openrouter', name: 'OpenRouter', category: 'aggregator', endpoints: { openaiChat: 'https://openrouter.ai/api/v1' } },
-      { id: 'ollama', name: 'Ollama', category: 'local', endpoints: { openaiChat: 'http://127.0.0.1:11434/v1' } },
-    ];
+  private providerPresets(): JsonObj {
+    const preset = (id: string, name: string, category: string, endpoints: JsonObj, models: JsonObj[]): JsonObj =>
+      ({ id, name, icon: id, category, authKind: 'bearer', endpoints, models });
+    return {
+      sequence: 1, updatedAt: '2026-12-01', pricesAsOf: '2026-12-01', source: 'bundled',
+      presets: [
+        preset('anthropic', 'Anthropic', 'official', { anthropic: 'https://api.anthropic.com' }, [
+          { id: 'claude-opus-4-6', name: 'Claude Opus 4.6', contextWindow: 200000, price: { input: 15, output: 75, currency: 'USD' }, recommended: true },
+          { id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6', contextWindow: 200000, price: { input: 3, output: 15, currency: 'USD' }, recommended: true },
+        ]),
+        preset('deepseek', 'DeepSeek', 'official',
+          { anthropic: 'https://api.deepseek.com/anthropic', chat: 'https://api.deepseek.com/v1' }, [
+            { id: 'deepseek-r2', name: 'DeepSeek R2', contextWindow: 128000, price: { input: 0.55, output: 2.19, currency: 'USD' }, recommended: true },
+          ]),
+        preset('openrouter', 'OpenRouter', 'aggregator', { chat: 'https://openrouter.ai/api/v1' }, [
+          { id: 'google/gemini-3-pro', name: 'Gemini 3 Pro', contextWindow: 1000000, price: { input: 1.25, output: 5, currency: 'USD' }, recommended: true },
+        ]),
+        preset('ollama', 'Ollama', 'local', { chat: 'http://127.0.0.1:11434/v1' }, []),
+      ],
+    };
   }
 
-  private agentProvidersMap(): JsonObj {
+  private createProvider(input: JsonObj): JsonObj {
+    const apiKey = String(input['apiKey'] ?? '');
+    const created: JsonObj = {
+      ...input, id: `prov-${this.providers.length + 1}`, kind: input['presetId'] === undefined ? 'custom' : 'preset',
+      key: { set: apiKey.length > 0, last4: apiKey.length > 8 ? apiKey.slice(-4) : null },
+    };
+    delete created['apiKey'];
+    this.providers = this.providers.concat([created]);
+    return created;
+  }
+
+  private updateProvider(id: string, patch: JsonObj): JsonObj | null {
+    this.providers = this.providers.map((p: JsonObj): JsonObj => (p['id'] === id ? { ...p, ...patch } : p));
+    return this.providers.find((p: JsonObj): boolean => p['id'] === id) ?? null;
+  }
+
+  private buildInitialAgentProviders(): Record<string, JsonObj> {
     return {
       'claude-code': {
         bindings: [
@@ -2819,9 +2828,7 @@ export class DemoHostResponder {
         officialDisabled: false,
       },
       codex: {
-        bindings: [
-          { providerId: 'prov-openai', mainModel: 'gpt-5.3-codex' },
-        ],
+        bindings: [{ providerId: 'prov-openai', mainModel: 'gpt-5.3-codex' }],
         defaultSelection: { kind: 'official' },
         officialDisabled: false,
       },
@@ -2833,6 +2840,16 @@ export class DemoHostResponder {
         officialDisabled: false,
       },
     };
+  }
+
+  private agentProvidersOf(params: JsonObj): JsonObj {
+    return this.agentProviders[String(params['agentId'] ?? '')] ?? { bindings: [] };
+  }
+
+  private changeAgentProviders(params: JsonObj, change: JsonObj): JsonObj {
+    const next: JsonObj = { ...this.agentProvidersOf(params), ...change };
+    this.agentProviders[String(params['agentId'] ?? '')] = next;
+    return next;
   }
 
   private sshVaultSnapshot(): JsonObj {
