@@ -9412,16 +9412,27 @@ export class AppStore {
    * `bare` (one computer with nothing on it), `none` (no computer), and `connecting`, `reconnecting`, `offline`,
    * `unreachable` or `update` for the second one, with `_all` added for every computer. `nonet` is a phone
    * without a network, `pair` a computer asking to be paired, and `x` a long list with names of every length,
-   * a session with children, risky requests and Bots nobody uses.
+   * a session with children, risky requests, an ended task, a project whose folder is gone, a private Bot and Bots
+   * nobody uses. `drop` and `restart` are `x` with the second computer leaving after 15 s, the latter for an update.
+   * `slow` and `lost` are a start whose read of the paired computers takes long, or fails until it is tried again.
    */
   loadDemoHosts(state: string = ''): void {
     const every = state.endsWith('_all');
     const word = every ? state.substring(0, state.length - 4) : state;
-    const scene = word === 'bare' || word === 'calm' || word === 'x' ? word : (word === 'one' ? 'calm' : '');
+    if (word === 'slow' || word === 'lost') {
+      this.loadDemoRead(word);
+      return;
+    }
+    const scene = word === 'bare' || word === 'calm' || word === 'x' ? word
+      : word === 'drop' || word === 'restart' ? 'x' : word === 'one' ? 'calm' : '';
     const all = createDemoPairedHosts();
     const seeds = word === 'none' ? [] : (word === 'one' || word === 'bare' ? all.slice(0, 1) : all);
     if (word === 'nonet') AppStorage.setOrCreate<string>('kettu_host_network', '');
     if (word === 'pair') setTimeout((): void => this.askDemoPairing(), 1500);
+    if (word === 'drop' || word === 'restart') {
+      setTimeout((): void => this.leaveDemoHost(all[1].id, word === 'restart'), 15000);
+    }
+    this.hostsRead = 'ready';
     this.onboardingFinished = true;
     this.hostStorageError = false;
     if ((AppStorage.get<string>('globalSearch.history') ?? '[]') === '[]') {
@@ -9486,6 +9497,39 @@ export class AppStore {
     }
   }
 
+  /** A read of the paired computers that takes 8 s, or that fails until it is tried again. */
+  private loadDemoRead(word: string): void {
+    this.hostGeneration++;
+    this.hostsRead = 'reading';
+    this.onboardingFinished = false;
+    let tries = 0;
+    this.readHosts = async (): Promise<PairedHostsRead> => {
+      tries++;
+      const failed = word === 'lost' && tries === 1;
+      await new Promise<void>((resolve: () => void): void => { setTimeout(resolve, word === 'slow' ? 8000 : 1500); });
+      if (failed) throw new Error('Demo read failed');
+      this.loadDemoHosts();
+      const none: PairedHostsRead = { hosts: [], damaged: 0 };
+      this.readHosts = (): Promise<PairedHostsRead> => Promise.resolve(none);
+      return none;
+    };
+    void this.restoreHosts();
+  }
+
+  /** Takes a sample computer away while Home shows it, for good or to restart for an update. */
+  private leaveDemoHost(hostId: string, restarts: boolean): void {
+    const host = this.savedHosts.get(hostId);
+    if (host === undefined) return;
+    if (restarts) {
+      const tracker: HostUpdateTrackerState = {
+        restartSession: { fromVersion: '0.1.20', targetVersion: '0.1.21', startedAt: Date.now(), sawDisconnect: true },
+      };
+      this.hostUpdateTrackersByHost = recordSet(this.hostUpdateTrackersByHost, hostId, tracker);
+      this.hostUpdatesRevision++;
+    }
+    this.showHost(host, 'offline');
+  }
+
   /** A made-up request to pair, put off once so that Home has its notice. */
   private askDemoPairing(): void {
     const now = Date.now();
@@ -9517,6 +9561,7 @@ export class AppStore {
     this.agentInboxRevision++;
     this.overviewDeferredAt = {};
     this.overviewResolvedRecords = [];
+    this.hostsRead = 'ready';
     this.onboardingFinished = false;
     this.onboardingStep = 'welcome';
   }
@@ -9561,7 +9606,6 @@ export class AppStore {
       }).catch((err: Error): void => {
         if (err instanceof HostCallError && err.code === 'unknown_method') {
           this.hostUpdateSupportedByHost = recordSet(this.hostUpdateSupportedByHost, hostId, false);
-    this.hostsRead = 'ready';
         }
       }),
       this.refreshHostAgents(hostId).catch((): void => {}),

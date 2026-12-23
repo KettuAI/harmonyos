@@ -962,6 +962,7 @@ export class DemoHostResponder {
         },
         {
           name: 'relay-edge',
+          missing: this.scene === 'x',
           path: DEMO_PROJECT_RELAY,
           folders: [DEMO_PROJECT_RELAY],
           isRepository: true,
@@ -2170,6 +2171,7 @@ export class DemoHostResponder {
             id: DEMO_BOT_PRIMARY_ID,
             name: 'Kettu Ops',
             handle: 'kettu-ops',
+            collab: { acceptHandoffs: true, private: this.scene === 'x', exceptions: [] },
             description: 'Coordinates PR checks, HAP builds, and visual QA across Apple & Huawei devices',
             avatar: { kind: 'preset', preset: 'fox', palette: 'fox' },
             agentId: 'claude-code',
@@ -2560,6 +2562,12 @@ export class DemoHostResponder {
         createdAt: now - 7200000,
         updatedAt: now - 120000,
       },
+      ...(this.scene === 'x' ? [{
+        id: 'task-ended', title: 'Ended release task', workflowId: 'wf-hifi-gate', workflowName: 'HarmonyOS Hi-Fi Release Gate',
+        projectPath: DEMO_PROJECT_HARMONY, status: 'done', needsYou: false,
+        steps: [{ id: 'build', name: 'Build', state: 'done', agentId: 'claude-code' }],
+        createdAt: now - 7200000, updatedAt: now - 30000,
+      }] : []),
     ];
   }
 
