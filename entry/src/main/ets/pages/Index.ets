@@ -74,6 +74,7 @@ import { notificationController } from '../state/NotificationController';
 import type { NeedItem } from '../state/RequestStore';
 import { THEME_PINNED_MODE_KEY, THEME_REVISION_KEY, themeStore } from '../state/ThemeStore';
 import { MONO_FONT_FAMILY, scaledFont, SERIF_FONT_FAMILY } from '../theme/Typography';
+import { withAlpha } from '../theme/PullColors';
 import { resolvePalette, resolveProtectedPalette, ThemePalette } from '../theme/Palette';
 import { KettuStrings, stringsFor } from '../theme/Strings';
 import type { BotPanelTab, BotSettingsTab, NewBotPrefill } from '../theme/BotV2Strings';
@@ -1503,7 +1504,7 @@ struct Index {
     }
 
     this.demoOnboardingStep = '';
-    this.store.loadDemoHosts();
+    this.store.loadDemoHosts(cfg.state ?? '');
     const targetRoute = cfg.route ?? '';
     const targetThemeId = cfg.themeId ?? '';
 
@@ -3617,6 +3618,9 @@ struct Index {
   @Builder
   private DockItem(index: number) {
     Stack({ alignContent: Alignment.Center }) {
+      if (this.currentTab === index) {
+        Circle().width(DOCK_HEIGHT - 8).height(DOCK_HEIGHT - 8).fill(withAlpha(this.palette().ink, 0.08));
+      }
       KettuIcon({
         icon: this.dockTabs()[index].icon,
         iconSize: 21,

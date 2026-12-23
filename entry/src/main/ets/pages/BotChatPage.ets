@@ -528,7 +528,7 @@ export struct BotChatPage {
         : s.archivedToast.replace('{title}', title);
       this.store.showToast(msg, s.undo, (): void => {
         void this.store.restoreBotChat(this.hostId, bot.id, chat.id).catch(() => {});
-      }, 'archive');
+      }, 'archive-box');
       this.onBack();
     } catch (error) {
       this.store.showToast((error as Error).message, '', undefined, 'alert');

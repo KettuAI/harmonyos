@@ -134,9 +134,9 @@ export struct HomeComputerHeader {
   build() {
     Column() {
       if (!this.first) {
-        Row()
-          .height(0.5)
-          .backgroundColor(this.look!.palette.line)
+        Divider()
+          .strokeWidth(0.5)
+          .color(this.look!.palette.line)
           .margin({ left: HomeSize.edge, right: HomeSize.edge, bottom: 5.5 });
       }
       Row() {

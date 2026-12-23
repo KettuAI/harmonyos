@@ -101,7 +101,7 @@ export class HomeDeeds {
     const words = this.look.words;
     this.store.showToast(
       fillIn(words.archivedToast, summary.title.length > 0 ? summary.title : words.newSession), words.undo,
-      (): void => { void this.store.unarchiveSession(summary.id); }, 'archive');
+      (): void => { void this.store.unarchiveSession(summary.id); }, 'archive-box');
   }
 
   /** Archives several sessions at once, with one Undo for all. */
@@ -110,7 +110,7 @@ export class HomeDeeds {
     const words = this.look.words;
     this.store.showToast(fillIn(words.archivedSessionsToast, summaries.length), words.undo, (): void => {
       for (let i = 0; i < summaries.length; i++) void this.store.unarchiveSession(summaries[i].id);
-    }, 'archive');
+    }, 'archive-box');
   }
 
   deleteNode(node: HomeNode, componentId: string): void {
@@ -297,7 +297,7 @@ export class HomeDeeds {
       : sort === 'custom' ? words.sortCustom : sort === 'pin' ? words.sortPin : words.sortRecent;
     const archived = this.archivedCount(item);
     const showArchived = PopEntry.row(
-      archived > 0 ? fillIn(words.showArchivedCount, archived) : words.showArchived, 'archive',
+      archived > 0 ? fillIn(words.showArchivedCount, archived) : words.showArchived, 'archive-box',
       (): void => this.links.openArchived(hostId, path));
     const start: PopEntry[] = [
       PopEntry.row(words.openProject, 'folder-open', (): void => this.links.openProject(hostId, path)),
@@ -330,7 +330,7 @@ export class HomeDeeds {
         PopEntry.row(words.artifacts, 'artifacts', (): void => this.links.openPanel(hostId, path, 'artifacts')),
       ],
       [
-        PopEntry.row(words.archiveProject, 'archive', (): void => this.askArchiveProject(hostId, project))
+        PopEntry.row(words.archiveProject, 'archive-box', (): void => this.askArchiveProject(hostId, project))
           .enabled(live),
         PopEntry.row(words.removeProject, 'trash', (): void => { void this.askRemoveProject(hostId, project); })
           .dangerous().enabled(live),
@@ -350,7 +350,7 @@ export class HomeDeeds {
     const summary = node.session;
     if (summary === undefined) {
       return popSections([
-        [pin, read], [PopEntry.row(words.archive, 'archive', (): void => this.archiveNode(node)), erase],
+        [pin, read], [PopEntry.row(words.archive, 'archive-box', (): void => this.archiveNode(node)), erase],
       ]);
     }
     const botWork = summary.origin === 'bot_work';
@@ -391,7 +391,7 @@ export class HomeDeeds {
     const away: PopEntry[] = [];
     if (top) {
       const kids = node.children.length > 0;
-      away.push(PopEntry.row(kids ? words.archiveAll : words.archive, 'archive', (): void => this.archive(summary)));
+      away.push(PopEntry.row(kids ? words.archiveAll : words.archive, 'archive-box', (): void => this.archive(summary)));
       if (kids) away.push(PopEntry.row(words.archiveOnlyThis, 'doc', (): void => this.archiveAlone(summary)));
     }
     away.push(erase);
@@ -422,7 +422,7 @@ export class HomeDeeds {
     ];
     const finished = finishedBotWork(row, this.store.botRequests);
     if (finished.length > 0) {
-      all.push(PopEntry.row(fillIn(words.archiveFinished, finished.length), 'archive',
+      all.push(PopEntry.row(fillIn(words.archiveFinished, finished.length), 'archive-box',
         (): void => this.archiveMany(finished)).enabled(live));
     }
     // A computer that does not say where a session shows cannot move it either.

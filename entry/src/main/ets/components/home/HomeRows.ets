@@ -127,23 +127,25 @@ export struct HomeBotRow {
       });
       Column({ space: 2 }) {
         Row({ space: 6 }) {
-          Text(this.bot().name)
-            .fontSize(this.look!.font(TypeSize.title))
-            .fontWeight(600)
-            .fontColor(this.look!.palette.ink)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .flexShrink(1);
-          AgentGlyph({ agentId: this.bot().agentId, glyphSize: 15, look: this.look });
-          if (this.place.length > 0) {
-            Text(this.place)
-              .fontSize(this.look!.font(TypeSize.facts))
-              .fontColor(this.look!.palette.faint)
+          Row({ space: 6 }) {
+            Text(this.bot().name)
+              .fontSize(this.look!.font(TypeSize.title))
+              .fontWeight(600)
+              .fontColor(this.look!.palette.ink)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .flexShrink(2);
+              .flexShrink(1);
+            AgentGlyph({ agentId: this.bot().agentId, glyphSize: 15, look: this.look });
+            if (this.place.length > 0) {
+              Text(this.place)
+                .fontSize(this.look!.font(TypeSize.facts))
+                .fontColor(this.look!.palette.faint)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .flexShrink(2);
+            }
           }
-          Blank().layoutWeight(1);
+          .layoutWeight(1);
           HomeRowEndView({ end: this.end, text: this.endText, live: this.live, look: this.look });
         }
         .width('100%');
@@ -309,24 +311,26 @@ export struct HomeProjectRow {
   private Content() {
     Row({ space: 10 }) {
       HomeProjectMark({ item: this.item, repo: this.repo, look: this.look });
-      Text(this.item!.project !== undefined ? this.item!.project!.name : this.look!.words.noProject)
-        .fontSize(this.look!.font(TypeSize.title))
-        .fontColor(this.look!.palette.ink)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .flexShrink(1);
-      if (this.item!.project?.pinnedAt !== undefined) {
-        KettuIcon({ icon: 'pin', iconSize: 12, tint: this.look!.palette.faint });
-      }
-      if (this.place.length > 0) {
-        Text(this.place)
-          .fontSize(this.look!.font(TypeSize.detail))
-          .fontColor(this.look!.palette.faint)
+      Row({ space: 10 }) {
+        Text(this.item!.project !== undefined ? this.item!.project!.name : this.look!.words.noProject)
+          .fontSize(this.look!.font(TypeSize.title))
+          .fontColor(this.look!.palette.ink)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .flexShrink(2);
+          .flexShrink(1);
+        if (this.item!.project?.pinnedAt !== undefined) {
+          KettuIcon({ icon: 'pin', iconSize: 12, tint: this.look!.palette.faint });
+        }
+        if (this.place.length > 0) {
+          Text(this.place)
+            .fontSize(this.look!.font(TypeSize.detail))
+            .fontColor(this.look!.palette.faint)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .flexShrink(2);
+        }
       }
-      Blank().layoutWeight(1);
+      .layoutWeight(1);
       if (!this.open) {
         HomeRowEndView({ end: this.end, text: this.endText, live: this.live, look: this.look });
       }
@@ -403,27 +407,29 @@ export struct HomeNodeLabel {
       }
       .width(this.top ? HomeSize.mark : 18)
       .justifyContent(FlexAlign.Center);
-      Text(homeNodeTitle(this.node!).length > 0 ? homeNodeTitle(this.node!) : this.look!.words.newSession)
-        .fontSize(this.look!.font(TypeSize.row))
-        .fontColor(this.look!.palette.ink)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .flexShrink(1);
-      if (this.computer.length > 0) {
-        Text(this.computer)
-          .fontSize(this.look!.font(TypeSize.detail))
-          .fontColor(this.look!.palette.faint)
+      Row({ space: this.top ? 10 : 9 }) {
+        Text(homeNodeTitle(this.node!).length > 0 ? homeNodeTitle(this.node!) : this.look!.words.newSession)
+          .fontSize(this.look!.font(TypeSize.row))
+          .fontColor(this.look!.palette.ink)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .flexShrink(2)
-          .margin({ left: -3 });
+          .flexShrink(1);
+        if (this.computer.length > 0) {
+          Text(this.computer)
+            .fontSize(this.look!.font(TypeSize.detail))
+            .fontColor(this.look!.palette.faint)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .flexShrink(2)
+            .margin({ left: -3 });
+        }
+        if (this.muted) {
+          KettuIcon({ icon: 'bell-off', iconSize: 13, tint: this.look!.palette.faint })
+            .margin({ left: -3 })
+            .accessibilityText(this.look!.words.muted);
+        }
       }
-      if (this.muted) {
-        KettuIcon({ icon: 'bell-off', iconSize: 13, tint: this.look!.palette.faint })
-          .margin({ left: -3 })
-          .accessibilityText(this.look!.words.muted);
-      }
-      Blank().layoutWeight(1);
+      .layoutWeight(1);
       HomeRowEndView({ end: this.end, text: this.endText, live: this.live, look: this.look });
     }
     .width('100%');
@@ -458,18 +464,20 @@ export struct HomeBotWorkRow {
       }
       .width(18)
       .justifyContent(FlexAlign.Center);
-      Text(this.name)
-        .fontSize(this.look!.font(TypeSize.row))
-        .fontColor(this.look!.palette.ink)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .flexShrink(1);
-      Text(`${this.count}`)
-        .fontSize(this.look!.font(TypeSize.detail))
-        .fontColor(this.look!.palette.ink3)
-        .margin({ left: -3 })
-        .accessibilityText(fillIn(this.look!.words.sessionsCount, this.count));
-      Blank().layoutWeight(1);
+      Row({ space: 9 }) {
+        Text(this.name)
+          .fontSize(this.look!.font(TypeSize.row))
+          .fontColor(this.look!.palette.ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .flexShrink(1);
+        Text(`${this.count}`)
+          .fontSize(this.look!.font(TypeSize.detail))
+          .fontColor(this.look!.palette.ink3)
+          .margin({ left: -3 })
+          .accessibilityText(fillIn(this.look!.words.sessionsCount, this.count));
+      }
+      .layoutWeight(1);
       if (!this.open) {
         HomeRowEndView({ end: this.end, text: this.endText, live: this.live, look: this.look });
       }

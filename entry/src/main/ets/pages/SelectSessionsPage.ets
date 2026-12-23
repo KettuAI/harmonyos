@@ -326,7 +326,7 @@ export struct SelectSessionsPage {
           }),
         });
         SelectAct({
-          icon: 'archive', label: this.look().words.archive, on: this.picked().length > 0, palette: this.palette,
+          icon: 'archive-box', label: this.look().words.archive, on: this.picked().length > 0, palette: this.palette,
           act: (): void => this.archive(),
         });
         SelectAct({

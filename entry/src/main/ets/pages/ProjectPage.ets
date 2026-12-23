@@ -1315,7 +1315,7 @@ export struct ProjectPage {
           if (this.archivedCountInProject() > 0) {
             ListItem() {
               Row({ space: 10 }) {
-                KettuIcon({ icon: 'archive', iconSize: 16, tint: this.palette.ink3 });
+                KettuIcon({ icon: 'archive-box', iconSize: 16, tint: this.palette.ink3 });
                 Text(projectStrings(this.lang()).archivedSessions)
                   .fontSize(scaledFont(14.5, this.store.textSizeIndex))
                   .fontColor(this.palette.ink2)

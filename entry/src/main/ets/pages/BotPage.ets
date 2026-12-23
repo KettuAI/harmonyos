@@ -320,7 +320,7 @@ export struct BotPage {
         : s.archivedToast.replace('{title}', title);
       this.store.showToast(msg, s.undo, (): void => {
         void this.store.restoreBotChat(this.hostId, this.botId, chat.id).catch(() => {});
-      }, 'archive');
+      }, 'archive-box');
     } catch (error) {
       this.store.showToast((error as Error).message, '', undefined, 'alert');
     } finally {
@@ -1128,7 +1128,7 @@ export struct BotPage {
             if (this.archivedChatsCount(this.liveBot()!) > 0) {
               ListItem() {
                 Row({ space: 8 }) {
-                  KettuIcon({ icon: 'archive', iconSize: 14, tint: this.palette.ink3 });
+                  KettuIcon({ icon: 'archive-box', iconSize: 14, tint: this.palette.ink3 });
                   Text(botV2Strings(this.lang()).archivedChats)
                     .fontSize(scaledFont(13.5, this.store.textSizeIndex))
                     .fontWeight(FontWeight.Medium)

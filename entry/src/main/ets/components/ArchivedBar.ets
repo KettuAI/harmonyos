@@ -24,7 +24,7 @@ export struct ArchivedBar {
 
   build() {
     Row({ space: 10 }) {
-      KettuIcon({ icon: 'archive', iconSize: 16, tint: this.palette.ink3 });
+      KettuIcon({ icon: 'archive-box', iconSize: 16, tint: this.palette.ink3 });
       Text(projectStrings(this.lang).archivedReadOnlyBar)
         .fontSize(scaledFont(13.5, this.textSizeIndex))
         .fontColor(this.palette.ink2)

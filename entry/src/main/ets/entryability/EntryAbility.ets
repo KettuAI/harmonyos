@@ -57,6 +57,8 @@ export interface DemoLaunchConfig {
   theme?: string;
   onboarding?: string;
   route?: string;
+  /** Which state the sample computers are in, such as `offline` or `bare`; see `loadDemoHosts`. */
+  state?: string;
   themeId?: string;
 }
 
@@ -373,6 +375,7 @@ export default class EntryAbility extends UIAbility {
       theme: typeof params['kettu_demo_theme'] === 'string' ? (params['kettu_demo_theme'] as string) : undefined,
       onboarding: typeof params['kettu_demo_onboarding'] === 'string' ? (params['kettu_demo_onboarding'] as string) : undefined,
       route: typeof params['kettu_demo_route'] === 'string' ? (params['kettu_demo_route'] as string) : undefined,
+      state: typeof params['kettu_demo_state'] === 'string' ? (params['kettu_demo_state'] as string) : undefined,
       themeId: typeof params['kettu_demo_theme_id'] === 'string' ? (params['kettu_demo_theme_id'] as string) : undefined,
     };
     AppStorage.setOrCreate<string>(DEMO_LAUNCH_KEY, JSON.stringify(cfg));

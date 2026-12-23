@@ -464,7 +464,7 @@ export struct HomeTab {
   private Trailing(line: HomeLine) {
     Row() {
       if (this.isTopSession(line.node!)) {
-        this.SwipeButton('archive', this.palette.violet, this.l().words.archive,
+        this.SwipeButton('archive-box', this.palette.violet, this.l().words.archive,
           (): void => this.d().archiveNode(line.node!));
       }
       this.SwipeButton('trash', this.palette.dangerStrong, this.l().words.delete,

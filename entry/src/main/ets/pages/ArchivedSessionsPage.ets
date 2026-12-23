@@ -596,7 +596,7 @@ export struct ArchivedSessionsPage {
           if (this.groups().length === 0) {
             ListItem() {
               Column({ space: 10 }) {
-                KettuIcon({ icon: 'archive', iconSize: 28, tint: this.palette.faint });
+                KettuIcon({ icon: 'archive-box', iconSize: 28, tint: this.palette.faint });
                 Text(this.hasActiveFilters()
                   ? projectStrings(this.lang()).noMatchingArchived
                   : projectStrings(this.lang()).noArchivedSessions)

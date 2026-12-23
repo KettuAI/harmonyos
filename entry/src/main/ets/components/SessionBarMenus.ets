@@ -902,7 +902,7 @@ export struct SessionBarMenuLayer {
               }
               if (!this.hasParent()) {
                 GlassMenuRow({
-                  icon: 'archive',
+                  icon: 'archive-box',
                   label: sessionStrings(this.strings.language).archiveAction,
                   isDark: this.isDark,
                   palette: this.palette,

@@ -936,7 +936,7 @@ export struct HostViewPage {
                   'mobileDevices',
                 );
                 Divider().color(this.palette.lineSubtle).margin({ left: 44 });
-                this.ManageRow('archive', hostAdminStrings(this.strings.language).hostManageArchived, 'archived');
+                this.ManageRow('archive-box', hostAdminStrings(this.strings.language).hostManageArchived, 'archived');
               }
               .borderRadius(14)
               .backgroundColor(this.palette.card)

@@ -2,6 +2,7 @@
 
 import type { HostSignal, HostSummary } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
+import { homeWords } from '../theme/HomeWords';
 import { projectStrings } from '../theme/ProjectStrings';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
 import { ConnectionMark } from './ConnectionMark';
@@ -85,7 +86,7 @@ export function compactHeaderConnection(
   const sig = hostSignalOf(host);
   if (sig === 'connected') {
     if (host.connection === 'direct') {
-      return ps.sameNetwork;
+      return homeWords(strings.language).lan;
     }
     if (host.connection === 'relay') {
       // Rely solely on the connection-layer relay ownership flag so official bare-IP nodes are never misclassified.
@@ -94,7 +95,7 @@ export function compactHeaderConnection(
       }
       return strings.homeHeaderRelay;
     }
-    return ps.sameNetwork;
+    return homeWords(strings.language).lan;
   }
   if (sig === 'connecting') {
     return ps.connectingDots;

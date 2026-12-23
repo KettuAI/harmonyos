@@ -4,6 +4,7 @@ import type { AppLanguage } from './Strings';
 
 export interface HomeWords {
   bots: string;
+  lan: string;
   projects: string;
   pinned: string;
   needsYou: string;
@@ -167,6 +168,7 @@ export interface HomeWords {
 
 const EN: HomeWords = {
   bots: 'Bots',
+  lan: 'LAN',
   projects: 'Projects',
   pinned: 'Pinned',
   needsYou: 'Needs you',
@@ -330,6 +332,7 @@ const EN: HomeWords = {
 
 const ZH: HomeWords = {
   bots: 'Bots',
+  lan: '内网',
   projects: '项目',
   pinned: '已置顶',
   needsYou: '等你处理',

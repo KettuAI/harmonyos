@@ -63,9 +63,9 @@ export function homeViewMenu(
     links.openArchived(hostId, null);
   };
   if (hosts.length === 1) {
-    many.push(PopEntry.row(words.archivedSessions, 'archive', (): void => archived(hosts[0].id)));
+    many.push(PopEntry.row(words.archivedSessions, 'archive-box', (): void => archived(hosts[0].id)));
   } else if (hosts.length > 1) {
-    many.push(PopEntry.further(words.archivedSessions, 'archive', '', hosts.map((h: HostSummary): PopEntry =>
+    many.push(PopEntry.further(words.archivedSessions, 'archive-box', '', hosts.map((h: HostSummary): PopEntry =>
       PopEntry.host(h.name, h.platform, (): void => archived(h.id)))));
   }
   if (idleBots(store).length > 0) {

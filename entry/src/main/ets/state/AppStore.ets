@@ -9322,9 +9322,17 @@ export class AppStore {
   /**
    * Debug-only helper that mounts in-memory fixture hosts through the real HostSessions wire pipeline.
    * Never invoked unless BuildProfile.DEBUG && want.parameters['kettu_demo'] === true.
+   *
+   * `state` puts the sample computers in one state: `one` and `calm` (one or two computers, nothing waiting),
+   * `bare` (one computer with nothing on it), `none` (no computer), and `connecting`, `reconnecting`, `offline`,
+   * `unreachable` or `update` for the second one, with `_all` added for every computer.
    */
-  loadDemoHosts(): void {
-    const seeds = createDemoPairedHosts();
+  loadDemoHosts(state: string = ''): void {
+    const every = state.endsWith('_all');
+    const word = every ? state.substring(0, state.length - 4) : state;
+    const scene = word === 'bare' || word === 'calm' ? word : (word === 'one' ? 'calm' : '');
+    const all = createDemoPairedHosts();
+    const seeds = word === 'none' ? [] : (word === 'one' || word === 'bare' ? all.slice(0, 1) : all);
     this.onboardingFinished = true;
     this.hostStorageError = false;
     for (let i = 0; i < seeds.length; i++) {
@@ -9342,7 +9350,7 @@ export class AppStore {
       if (this.demoHosts.has(host.id) && this.clients.has(host.id)) {
         continue;
       }
-      const responder = new DemoHostResponder(host.id);
+      const responder = new DemoHostResponder(host.id, scene);
       this.demoHosts.add(host.id);
       this.demoResponders.set(host.id, responder);
       this.savedHosts.set(host.id, host);
@@ -9369,7 +9377,14 @@ export class AppStore {
         (update: LiveSessionUpdate): void => this.receiveUpdate(host.id, update),
       );
       this.clients.set(host.id, client);
-      this.connected(host, false, 'demo-harmony-phone');
+      const down: string[] = ['connecting', 'reconnecting', 'offline', 'unreachable', 'update'];
+      if (!down.includes(word) || (!every && i === 0)) {
+        this.connected(host, false, 'demo-harmony-phone');
+      } else if (word === 'update') {
+        this.showHost(host, 'unreachable', 'update_host');
+      } else {
+        this.showHost(host, word as HostSignal);
+      }
     }
   }
 

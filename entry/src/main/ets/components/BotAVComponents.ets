@@ -1382,7 +1382,7 @@ export struct BotChatSwitcherSheet {
               if (this.archivedCount() > 0) {
                 Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 37 });
                 Row({ space: 10 }) {
-                  KettuIcon({ icon: 'archive', iconSize: 15, tint: this.palette.ink2 });
+                  KettuIcon({ icon: 'archive-box', iconSize: 15, tint: this.palette.ink2 });
                   Text(botV2Strings(this.lang).archivedChats)
                     .fontSize(scaledFont(14, this.store.textSizeIndex))
                     .fontColor(this.palette.ink)
@@ -1456,7 +1456,7 @@ export struct BotChatSwitcherSheet {
                 if (!this.currentChat()!.archived) {
                   Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 37 });
                   Row({ space: 10 }) {
-                    KettuIcon({ icon: 'archive', iconSize: 15, tint: this.palette.ink2 });
+                    KettuIcon({ icon: 'archive-box', iconSize: 15, tint: this.palette.ink2 });
                     Text((this.currentChat()!.sessionId === undefined || this.currentChat()!.sessionId!.length === 0)
                       ? botV2Strings(this.lang).closeEmptyChat
                       : botV2Strings(this.lang).archiveThisChat)

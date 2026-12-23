@@ -140,7 +140,7 @@ export struct BotTaskDetailSheet {
       const s = botV2Strings(this.lang);
       this.store.showToast(s.dismissedOneToast, s.undo, (): void => {
         void this.store.unarchiveBotRequests(this.hostId, [reqId]).catch(() => {});
-      }, 'archive');
+      }, 'archive-box');
       this.onDismiss();
     } catch (error) {
       this.actionError = (error as Error).message;
@@ -1144,7 +1144,7 @@ export struct BotTasksView {
         : s.dismissedManyToast.replace('{n}', String(ids.length));
       this.store.showToast(msg, s.undo, (): void => {
         void this.store.unarchiveBotRequests(this.hostId, ids).catch(() => {});
-      }, 'archive');
+      }, 'archive-box');
     } catch (error) {
       this.store.showToast((error as Error).message, '', undefined, 'alert');
     }

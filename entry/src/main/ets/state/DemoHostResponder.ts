@@ -181,7 +181,11 @@ export class DemoHostResponder {
   private memoryLayerOverrides: Record<string, string | null> = {};
   private fileTexts: Record<string, string> = {};
 
-  constructor(hostId: string) {
+  /** `bare`: a computer with nothing on it yet; `calm`: nothing waits for an answer. */
+  private readonly scene: string;
+
+  constructor(hostId: string, scene: string = '') {
+    this.scene = scene;
     this.hostId = hostId;
     this.isMac = hostId === DEMO_MAC_HOST_ID;
     this.baseNow = Date.now();
@@ -299,11 +303,11 @@ export class DemoHostResponder {
       case 'agents.refreshAccount':
         return { ok: true };
       case 'projects.list':
-        return this.projectsList();
+        return this.scene === 'bare' ? [] : this.projectsList();
       case 'projects.noProject':
         return { count: this.isMac ? 1 : 0 };
       case 'sessions.list':
-        return this.sessionsList();
+        return this.sceneSessions();
       case 'sessions.archived':
         return [];
       case 'sessions.subagents':
@@ -341,7 +345,7 @@ export class DemoHostResponder {
         this.decisionStatus = 'waiting';
         return { undone: true };
       case 'bots.list':
-        return this.botsList();
+        return this.scene === 'bare' ? { bots: [], requests: [] } : this.botsList();
       case 'bots.get':
         return this.botById(String(params['botId'] ?? DEMO_BOT_PRIMARY_ID));
       case 'bots.channelsList':
@@ -727,21 +731,17 @@ export class DemoHostResponder {
   private hostLoad(): JsonObj {
     return {
       at: Date.now(),
-      cpuPercent: this.isMac ? 28.4 : 41.2,
+      cpu: { percent: this.isMac ? 28.4 : 91.2, cores: this.isMac ? 24 : 16 },
       memory: {
-        usedBytes: this.isMac ? 41800000000 : 12400000000,
-        totalBytes: this.isMac ? 68719476736 : 34359738368,
-        usedPercent: this.isMac ? 60.8 : 36.1,
+        used: this.isMac ? 41800000000 : 12400000000,
+        total: this.isMac ? 68719476736 : 34359738368,
+        state: 'plenty',
       },
-      disk: {
-        usedBytes: 420000000000,
-        totalBytes: 1000000000000,
-        usedPercent: 42.0,
-      },
-      network: { rxBytesPerSec: 184000, txBytesPerSec: 62000 },
-      io: { readBytesPerSec: 4200000, writeBytesPerSec: 1100000 },
-      uptimeSec: this.isMac ? 412800 : 1984200,
-      loadAvg: this.isMac ? [2.14, 1.88, 1.65] : [1.42, 1.35, 1.28],
+      disk: { name: 'Data', free: this.isMac ? 580000000000 : 41000000000, total: 1000000000000 },
+      network: { receivePerSecond: 184000, sendPerSecond: 62000 },
+      io: { readPerSecond: 4200000, writePerSecond: 1100000 },
+      battery: this.isMac ? { percent: 82, charging: true, onBattery: false } : null,
+      power: this.isMac ? { systemWatts: 46.5 } : null,
     };
   }
 
@@ -936,6 +936,46 @@ export class DemoHostResponder {
         order: 1,
         icon: { kind: 'icon', value: 'terminal', color: 'slate' },
       },
+    ];
+  }
+
+  private sceneSessions(): JsonObj[] {
+    if (this.scene === 'bare') return [];
+    const all = this.isMac ? this.sessionsList().concat(this.botWorkList()) : this.sessionsList();
+    if (this.scene !== 'calm') return all;
+    return all.map((row: JsonObj): JsonObj => {
+      const next: JsonObj = { ...row };
+      if (next['status'] === 'awaiting_permission') {
+        next['status'] = 'ready';
+        next['permissionCount'] = 0;
+        next['attention'] = 'none';
+      }
+      return next;
+    });
+  }
+
+  /** Work one Bot opened in the first project, enough of it to fold into one row. */
+  private botWorkList(): JsonObj[] {
+    const now = this.baseNow;
+    const work = (id: string, title: string, status: string, unread: boolean, ago: number): JsonObj => ({
+      id,
+      title,
+      agentId: 'claude-code',
+      model: 'claude-opus-4-6',
+      projectPath: DEMO_PROJECT_HARMONY,
+      status,
+      permissionCount: status === 'awaiting_permission' ? 1 : 0,
+      attention: status === 'awaiting_permission' ? 'permission' : 'none',
+      unread,
+      origin: 'bot_work',
+      bot: { botId: DEMO_BOT_PRIMARY_ID, role: 'work', visibility: 'project', botName: 'Kettu Ops' },
+      createdAt: now - ago - 600000,
+      updatedAt: now - ago,
+    });
+    return [
+      work('sess-ops-snapshots', 'Compare the home page snapshots in both themes', 'running', false, 70000),
+      work('sess-ops-lint', 'Fix the lint warnings from the last build', 'ready', true, 420000),
+      work('sess-ops-changelog', 'Draft the change log', 'ready', false, 5400000),
     ];
   }
 
@@ -2343,7 +2383,7 @@ export class DemoHostResponder {
   }
 
   private tasksList(): JsonObj[] {
-    if (!this.isMac) return [];
+    if (!this.isMac || this.scene === 'bare') return [];
     const now = this.baseNow;
     return [
       {
@@ -2353,8 +2393,12 @@ export class DemoHostResponder {
         workflowName: 'HarmonyOS Hi-Fi Release Gate',
         projectPath: DEMO_PROJECT_HARMONY,
         status: 'running',
-        stepIndex: 2,
-        stepCount: 3,
+        needsYou: this.scene !== 'calm',
+        steps: [
+          { id: 'build', name: 'Build', state: 'done', agentId: 'claude-code' },
+          { id: 'check', name: 'Check', state: this.scene === 'calm' ? 'running' : 'needs_you', agentId: 'codex' },
+          { id: 'ship', name: 'Ship', state: 'not_reached', agentId: 'claude-code' },
+        ],
         createdAt: now - 7200000,
         updatedAt: now - 120000,
       },
