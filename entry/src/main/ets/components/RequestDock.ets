@@ -79,17 +79,9 @@ import { McpChangeDock, ProjectSettingsDock } from './McpChangeCards';
 import { RoutineChangeDock } from './RoutineChangeCards';
 import { SshAccessDock, SshExecDock, SshRolloutDock } from './SshSessionCards';
 import { TurnDots } from './TurnDots';
+import { RequestAnswers, RiskTag } from './AnswerButtons';
+import type { AnswerSpec, AskRisk } from './AnswerButtons';
 import { RequestCountdown, RequestReasonBar } from './RequestCardParts';
-
-interface DockActionSpec {
-  id: string;
-  label: string;
-  icon: string;
-  role: 'main' | 'decline' | 'more' | 'extra';
-  dangerMain?: boolean;
-  destructiveOutline?: boolean;
-  tint?: string;
-}
 
 @Component
 export struct RequestDock {
@@ -437,16 +429,14 @@ export struct RequestDock {
     return opt.label;
   }
 
-  private standardActions(req: OpenRequest): DockActionSpec[] {
+  private standardActions(req: OpenRequest): AnswerSpec[] {
     const s = requestStrings(this.lang);
     const bs = botStrings(this.lang);
     const bv2 = botV2Strings(this.lang);
-    const main = (id: string, label: string, dangerMain: boolean = false): DockActionSpec =>
-      ({ id, label, icon: 'check', role: 'main', dangerMain });
-    const decline = (id: string, label: string): DockActionSpec =>
-      ({ id, label, icon: 'close', role: 'decline', tint: this.palette.dangerStrong });
-    const more = (id: string, label: string): DockActionSpec =>
-      ({ id, label, icon: 'check-double', role: 'more', tint: this.palette.ok });
+    const main = (id: string, title: string, outlined: boolean = false): AnswerSpec =>
+      ({ id, title, icon: 'check', role: 'main', outlined });
+    const decline = (id: string, title: string): AnswerSpec => ({ id, title, icon: 'close', role: 'decline' });
+    const more = (id: string, title: string): AnswerSpec => ({ id, title, icon: 'check-double', role: 'more' });
 
     switch (req.kind) {
       case 'permission': {
@@ -467,16 +457,16 @@ export struct RequestDock {
           : opts.find((o: PermissionOption): boolean =>
               o.kind === 'allow_always' && o.optionId !== KETTU_ALLOW_BOT_MCP_OPTION_ID) ?? botMcpOpt;
         const shown = new Set<string>();
-        const out: DockActionSpec[] = [];
+        const out: AnswerSpec[] = [];
         const first = onceOpt ?? alwaysOpt;
         if (first !== undefined) {
           shown.add(first.optionId);
           out.push({
             id: first.optionId,
-            label: this.permissionOptionLabel(first),
+            title: this.permissionOptionLabel(first),
             icon: first.optionId === KETTU_ALLOW_BOT_MCP_OPTION_ID ? 'bot' : 'check',
             role: 'main',
-            destructiveOutline: destructive && first === onceOpt,
+            outlined: destructive,
           });
         }
         if (denyOpt !== undefined) {
@@ -487,32 +477,29 @@ export struct RequestDock {
           shown.add(alwaysOpt.optionId);
           out.push({
             id: alwaysOpt.optionId,
-            label: this.permissionOptionLabel(alwaysOpt),
+            title: this.permissionOptionLabel(alwaysOpt),
             icon: alwaysOpt.optionId === KETTU_ALLOW_BOT_MCP_OPTION_ID ? 'bot' : 'check-double',
             role: 'more',
-            tint: alwaysOpt.optionId === KETTU_ALLOW_BOT_MCP_OPTION_ID ? this.palette.control : this.palette.ok,
           });
         }
         if (botMcpOpt !== undefined && !shown.has(botMcpOpt.optionId)) {
           shown.add(botMcpOpt.optionId);
           out.push({
             id: botMcpOpt.optionId,
-            label: this.permissionOptionLabel(botMcpOpt),
+            title: this.permissionOptionLabel(botMcpOpt),
             icon: 'bot',
             role: 'extra',
-            tint: this.palette.control,
           });
         }
         for (let i = 0; i < opts.length; i++) {
           if (!shown.has(opts[i].optionId)) {
             out.push({
               id: opts[i].optionId,
-              label: this.permissionOptionLabel(opts[i]),
+              title: this.permissionOptionLabel(opts[i]),
               icon: opts[i].optionId === KETTU_ALLOW_BOT_MCP_OPTION_ID
                 ? 'bot'
                 : (permissionAllows(opts[i].kind) ? 'check' : 'close'),
               role: 'extra',
-              tint: opts[i].optionId === KETTU_ALLOW_BOT_MCP_OPTION_ID ? this.palette.control : this.palette.ink3,
             });
           }
         }
@@ -522,8 +509,8 @@ export struct RequestDock {
         const opts = req.entry?.permission?.options ?? [];
         const allowOpt = opts.find((o: PermissionOption): boolean => permissionAllows(o.kind));
         const denyOpt = opts.find((o: PermissionOption): boolean => !permissionAllows(o.kind));
-        const out: DockActionSpec[] = [];
-        if (allowOpt !== undefined) out.push({ id: allowOpt.optionId, label: s.openPage, icon: 'external', role: 'main' });
+        const out: AnswerSpec[] = [];
+        if (allowOpt !== undefined) out.push({ id: allowOpt.optionId, title: s.openPage, icon: 'external', role: 'main' });
         if (denyOpt !== undefined) out.push(decline(denyOpt.optionId, s.decline));
         return out;
       }
@@ -539,7 +526,7 @@ export struct RequestDock {
         return [main('allow', s.allowForSession), decline('deny', s.dontAllow)];
       }
       case 'file_access': {
-        return [{ id: 'decline', label: s.notNow, icon: 'close', role: 'decline', tint: this.palette.ink3 }];
+        return [{ id: 'decline', title: s.notNow, icon: 'close', role: 'decline', neutral: true }];
       }
       case 'device': return [main('session', s.allowForSession), decline('deny', s.dontAllow), more('always', s.alwaysAllow)];
       case 'project_mcp': return [main('use', s.useAction), decline('skip', s.dontUseAction), more('all', s.useAllAction)];
@@ -559,7 +546,7 @@ export struct RequestDock {
         const e = req.entry?.botTargetAccess;
         if (e?.registerProjectOnly === true) {
           return [
-            { id: 'allow_permanent_register', label: bv2.addAsProjectAndAllow, icon: 'folder', role: 'main' },
+            { id: 'allow_permanent_register', title: bv2.addAsProjectAndAllow, icon: 'folder-add', role: 'main' },
             decline('decline', s.deny),
           ];
         }
@@ -568,7 +555,7 @@ export struct RequestDock {
           e.hostId === null &&
           e.requestedProjectPath !== undefined &&
           e.requestedProjectPath.length > 0;
-        const actions: DockActionSpec[] = [
+        const actions: AnswerSpec[] = [
           main('allow_once', s.allowOnce),
           decline('decline', s.deny),
           more('allow_permanent', canPromoteProject ? bv2.allowFolderPermanent : s.alwaysAllow),
@@ -576,10 +563,9 @@ export struct RequestDock {
         if (canPromoteProject) {
           actions.push({
             id: 'allow_permanent_register',
-            label: bv2.addAsProjectAndAllow,
-            icon: 'folder',
+            title: bv2.addAsProjectAndAllow,
+            icon: 'folder-add',
             role: 'extra',
-            tint: this.palette.control,
           });
         }
         return actions;
@@ -599,12 +585,12 @@ export struct RequestDock {
       }
       case 'control': return [
         main('done', s.done),
-        { id: 'skipped', label: s.skip, icon: 'skip', role: 'decline', tint: this.palette.ink3 },
+        { id: 'skipped', title: s.skip, icon: 'skip', role: 'decline', neutral: true },
       ];
       case 'host_request': {
         const sub = req.entry?.hostRequest?.subjectKind;
         if (sub === 'computer_setup') {
-          return [{ id: 'decline', label: s.notNow, icon: 'close', role: 'decline', tint: this.palette.ink3 }];
+          return [{ id: 'decline', title: s.notNow, icon: 'close', role: 'decline', neutral: true }];
         }
         return [
           main('session', s.allowForSession),
@@ -909,22 +895,9 @@ export struct RequestDock {
     return botGrantLevelsUpTo(botTargetAccessRequestedLevel(e));
   }
 
-  private secondaryActions(req: OpenRequest): DockActionSpec[] {
-    return this.standardActions(req).filter((a: DockActionSpec): boolean => a.role === 'decline' || a.role === 'more');
-  }
-
-  private extraActions(req: OpenRequest): DockActionSpec[] {
-    return this.standardActions(req).filter((a: DockActionSpec): boolean => a.role === 'extra');
-  }
-
-  private permissionRiskTag(req: OpenRequest): string {
-    if (req.kind !== 'permission') return '';
-    const perm = req.entry?.permission;
-    if (perm === undefined) return '';
-    const risk = permissionRiskOf(perm);
-    if (risk === 'destructive') return requestStrings(this.lang).destructive;
-    if (risk === 'risky') return requestStrings(this.lang).risky;
-    return '';
+  private riskOf(req: OpenRequest): AskRisk {
+    const perm = req.kind === 'permission' ? req.entry?.permission : undefined;
+    return perm !== undefined ? permissionRiskOf(perm) : 'safe';
   }
 
   private permissionDetailReason(perm: PermissionRequest): string {
@@ -933,10 +906,6 @@ export struct RequestDock {
     if (perm.description !== undefined && perm.description.length > 0 && perm.description !== subj) return perm.description;
     if (perm.summary.length > 0 && perm.summary !== subj) return perm.summary;
     return '';
-  }
-
-  private mainAction(req: OpenRequest): DockActionSpec | undefined {
-    return this.standardActions(req).find((a: DockActionSpec): boolean => a.role === 'main');
   }
 
   @Builder
@@ -1007,15 +976,9 @@ export struct RequestDock {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1);
 
-        if (this.permissionRiskTag(this.current()!).length > 0) {
-          Text(this.permissionRiskTag(this.current()!))
-            .fontSize(scaledFont(11.5, this.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.dangerStrong)
-            .padding({ left: 7, right: 7, top: 2, bottom: 2 })
-            .backgroundColor(this.palette.dangerTint)
-            .borderRadius(999);
-        }
+        RiskTag({
+          risk: this.riskOf(this.current()!), lang: this.lang, isDark: this.isDark, textSizeIndex: this.textSizeIndex,
+        });
 
         if (this.requests.length > 1) {
           Row({ space: 4 }) {
@@ -1509,126 +1472,16 @@ export struct RequestDock {
             .justifyContent(FlexAlign.Center)
             .padding({ top: 6, bottom: 6 });
           } else {
-            Column({ space: 7 }) {
-              if (this.mainAction(this.current()!) !== undefined) {
-                if (this.mainAction(this.current()!)!.destructiveOutline === true) {
-                  Button() {
-                    Row({ space: 6 }) {
-                      KettuIcon({
-                        icon: this.mainAction(this.current()!)!.icon,
-                        iconSize: 16,
-                        tint: this.palette.danger,
-                      });
-                      Text(this.mainAction(this.current()!)!.label)
-                        .fontSize(scaledFont(14.5, this.textSizeIndex))
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor(this.palette.danger)
-                        .maxLines(1);
-                    }
-                  }
-                  .width('100%')
-                  .height(44)
-                  .backgroundColor(this.palette.card)
-                  .border({ width: 0.5, color: this.palette.line })
-                  .stateStyles({
-                    normal: {
-                      .backgroundColor(this.palette.card)
-                    },
-                    pressed: {
-                      .backgroundColor(this.palette.dangerTint)
-                    },
-                  })
-                  .borderRadius(13)
-                  .enabled(this.online && !this.busy)
-                  .onClick((): void => { void this.runAction(this.current()!, this.mainAction(this.current()!)!.id); });
-                } else {
-                  Button() {
-                    Row({ space: 6 }) {
-                      KettuIcon({
-                        icon: this.mainAction(this.current()!)!.icon,
-                        iconSize: 16,
-                        tint: this.mainAction(this.current()!)!.dangerMain === true
-                          ? this.palette.dangerStrong : this.palette.primaryInk,
-                      });
-                      Text(this.mainAction(this.current()!)!.label)
-                        .fontSize(scaledFont(14.5, this.textSizeIndex))
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor(this.mainAction(this.current()!)!.dangerMain === true
-                          ? this.palette.dangerStrong : this.palette.primaryInk)
-                        .maxLines(1);
-                    }
-                  }
-                  .width('100%')
-                  .height(44)
-                  .backgroundColor(this.mainAction(this.current()!)!.dangerMain === true
-                    ? this.palette.dangerTint : this.palette.primaryBg)
-                  .borderRadius(13)
-                  .enabled(this.online && !this.busy)
-                  .onClick((): void => { void this.runAction(this.current()!, this.mainAction(this.current()!)!.id); });
-                }
-              }
-
-              if (this.secondaryActions(this.current()!).length > 0) {
-                Row({ space: 7 }) {
-                  ForEach(this.secondaryActions(this.current()!), (act: DockActionSpec) => {
-                    Button() {
-                      Row({ space: 5 }) {
-                        KettuIcon({ icon: act.icon, iconSize: 15, tint: act.tint ?? this.palette.ink2 });
-                        Text(act.label)
-                          .fontSize(scaledFont(13.5, this.textSizeIndex))
-                          .fontWeight(FontWeight.Medium)
-                          .fontColor(this.palette.ink)
-                          .maxLines(1)
-                          .textOverflow({ overflow: TextOverflow.Ellipsis });
-                      }
-                    }
-                    .layoutWeight(1)
-                    .height(38)
-                    .backgroundColor(this.palette.card)
-                    .border({ width: 0.5, color: this.palette.line })
-                    .borderRadius(12)
-                    .enabled(this.online && !this.busy)
-                    .onClick((): void => { void this.runAction(this.current()!, act.id); });
-                  }, (act: DockActionSpec): string => `${this.current()!.id}-${act.id}`);
-                }
-                .width('100%');
-              }
-
-              ForEach(this.extraActions(this.current()!), (act: DockActionSpec) => {
-                Button() {
-                  Row({ space: 6 }) {
-                    if (act.icon.length > 0) {
-                      KettuIcon({
-                        icon: act.icon,
-                        iconSize: 14,
-                        tint: act.tint ?? this.palette.ink2,
-                      });
-                    }
-                    Text(act.label)
-                      .fontSize(scaledFont(13, this.textSizeIndex))
-                      .fontWeight(act.id === KETTU_ALLOW_BOT_MCP_OPTION_ID || act.id === 'allow_permanent_register'
-                        ? FontWeight.Medium : FontWeight.Normal)
-                      .fontColor(act.id === KETTU_ALLOW_BOT_MCP_OPTION_ID || act.id === 'allow_permanent_register'
-                        ? this.palette.control : this.palette.ink)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis });
-                  }
-                }
-                .width('100%')
-                .height(36)
-                .backgroundColor(act.id === KETTU_ALLOW_BOT_MCP_OPTION_ID || act.id === 'allow_permanent_register'
-                  ? this.palette.controlTint : this.palette.card)
-                .border({
-                  width: 0.5,
-                  color: act.id === KETTU_ALLOW_BOT_MCP_OPTION_ID || act.id === 'allow_permanent_register'
-                    ? this.palette.control : this.palette.line,
-                })
-                .borderRadius(11)
-                .enabled(this.online && !this.busy)
-                .onClick((): void => { void this.runAction(this.current()!, act.id); });
-              }, (act: DockActionSpec): string => `${this.current()!.id}-ex-${act.id}`);
-            }
-            .width('100%');
+            RequestAnswers({
+              answers: this.standardActions(this.current()!),
+              askedEveryTime: this.riskOf(this.current()!) === 'destructive',
+              available: this.online && !this.busy,
+              palette: this.palette,
+              lang: this.lang,
+              isDark: this.isDark,
+              textSizeIndex: this.textSizeIndex,
+              onAnswer: (id: string): void => { void this.runAction(this.current()!, id); },
+            });
           }
         }
 

@@ -150,6 +150,7 @@ export interface HomeWords {
   search: string;
   you: string;
   overview: string;
+  nextRequest: string;
   toLookAt: string;
   close: string;
   back: string;
@@ -314,6 +315,7 @@ const EN: HomeWords = {
   search: 'Search',
   you: 'You',
   overview: 'Overview',
+  nextRequest: 'Shows the next request',
   toLookAt: '{n} to look at',
   close: 'Close',
   back: 'Back',
@@ -478,6 +480,7 @@ const ZH: HomeWords = {
   search: '搜索',
   you: '你',
   overview: '总览',
+  nextRequest: '显示下一个请求',
   toLookAt: '{n} 件可以看看',
   close: '关闭',
   back: '返回',

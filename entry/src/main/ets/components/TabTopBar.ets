@@ -119,8 +119,11 @@ export struct TabTopBar {
     this.readRing();
   }
 
+  /** After the build that asked for it, since reading changes the store at once. */
   readRing(): void {
-    if (this.home) this.store.readRingLimits();
+    setTimeout((): void => {
+      if (this.home) this.store.readRingLimits();
+    }, 0);
   }
 
   private w(): HomeWords {

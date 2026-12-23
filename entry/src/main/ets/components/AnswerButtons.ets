@@ -2,6 +2,7 @@
 // always in the same two places; how dangerous it is shows on the card and never changes what a
 // button's color means.
 
+import { LengthMetrics } from '@kit.ArkUI';
 import { answerColors } from '../theme/AnswerColors';
 import { Motion, TypeSize } from '../theme/Metrics';
 import type { ThemePalette } from '../theme/Palette';
@@ -111,6 +112,117 @@ export struct AnswerLine {
   }
 }
 
+/** One answer of a request. `main` lets it happen, `decline` stops it, the others are wider ones. */
+export interface AnswerSpec {
+  id: string;
+  title: string;
+  icon: string;
+  role: 'main' | 'decline' | 'more' | 'extra';
+  /** Neither lets it happen nor stops it, such as putting something off. */
+  neutral?: boolean;
+  /** Lets something destructive happen: green without its fill. */
+  outlined?: boolean;
+}
+
+const ANSWER_GAP: number = 10;
+
+/**
+ * A request's answers as every place shows them: the one that stops it on the left, the one that
+ * lets it happen on the right, and the wider ones as lines under them.
+ */
+@Component
+export struct RequestAnswers {
+  @Prop answers: AnswerSpec[] = [];
+  /** Says why nothing wider is offered. */
+  @Prop askedEveryTime: boolean = false;
+  @Prop available: boolean = true;
+  @Prop palette: ThemePalette;
+  @Prop lang: AppLanguage = 'en';
+  @Prop isDark: boolean = false;
+  @Prop textSizeIndex: number = 2;
+  @State private room: number = 0;
+  onAnswer: (id: string) => void = () => {};
+
+  private capsules(): AnswerSpec[] {
+    return this.answers.filter((a: AnswerSpec): boolean => a.role === 'decline')
+      .concat(this.answers.filter((a: AnswerSpec): boolean => a.role === 'main'));
+  }
+
+  private wider(): AnswerSpec[] {
+    return this.answers.filter((a: AnswerSpec): boolean => a.role === 'more' || a.role === 'extra');
+  }
+
+  private tone(answer: AnswerSpec): AnswerTone {
+    if (answer.neutral === true) return 'plain';
+    return answer.role === 'decline' ? 'deny' : 'allow';
+  }
+
+  /** Side by side while the words fit, one under the other where they would not. */
+  private stacked(): boolean {
+    const list = this.capsules();
+    if (this.room <= 0 || list.length < 2) return false;
+    const measure = this.getUIContext().getMeasureUtils();
+    let needed = ANSWER_GAP * (list.length - 1);
+    for (let i = 0; i < list.length; i++) {
+      const words = measure.measureText({
+        textContent: list[i].title, fontSize: scaledFont(TypeSize.title, this.textSizeIndex), fontWeight: 600,
+      });
+      needed += this.getUIContext().px2vp(words) + 24 + (list[i].icon.length > 0 ? 24 : 0);
+    }
+    return needed > this.room;
+  }
+
+  build() {
+    Column({ space: 2 }) {
+      Flex({
+        direction: this.stacked() ? FlexDirection.Column : FlexDirection.Row,
+        space: { main: LengthMetrics.vp(this.stacked() ? 8 : ANSWER_GAP) },
+      }) {
+        ForEach(this.capsules(), (answer: AnswerSpec) => {
+          Column() {
+            AnswerCapsule({
+              title: answer.title,
+              icon: answer.icon,
+              tone: this.tone(answer),
+              outlined: answer.outlined === true,
+              available: this.available,
+              palette: this.palette,
+              isDark: this.isDark,
+              textSizeIndex: this.textSizeIndex,
+              onAnswer: (): void => this.onAnswer(answer.id),
+            });
+          }
+          .flexGrow(1)
+          .flexBasis(this.stacked() ? 'auto' : 0);
+        }, (answer: AnswerSpec): string => `${answer.id}|${answer.title}|${answer.outlined === true}`);
+      }
+      .width('100%');
+      ForEach(this.wider(), (answer: AnswerSpec) => {
+        AnswerLine({
+          title: answer.title,
+          icon: answer.icon,
+          available: this.available,
+          palette: this.palette,
+          textSizeIndex: this.textSizeIndex,
+          onAnswer: (): void => this.onAnswer(answer.id),
+        });
+      }, (answer: AnswerSpec): string => `${answer.id}|${answer.title}`);
+      if (this.askedEveryTime && this.wider().length === 0) {
+        Text(this.lang === 'zh-CN' ? '每次都会询问，不能设为始终允许。' : 'Asked every time. It can’t be always allowed.')
+          .fontSize(scaledFont(TypeSize.detail, this.textSizeIndex))
+          .fontColor(this.palette.ink3)
+          .textAlign(TextAlign.Center)
+          .width('100%')
+          .constraintSize({ minHeight: 44 });
+      }
+    }
+    .width('100%')
+    .onAreaChange((_old: Area, next: Area): void => {
+      if (typeof next.width === 'number') this.room = next.width;
+    });
+  }
+}
+
 export type AskRisk = 'safe' | 'risky' | 'destructive';
 
 /** Nothing said when it is safe, a small amber tag when it is risky, red when it destroys. */
@@ -122,7 +234,7 @@ export struct RiskTag {
   @Prop textSizeIndex: number = 2;
 
   private words(): string {
-    if (this.risk === 'destructive') return this.lang === 'zh-CN' ? '会造成破坏' : 'Destructive';
+    if (this.risk === 'destructive') return this.lang === 'zh-CN' ? '破坏性' : 'Destructive';
     return this.lang === 'zh-CN' ? '有风险' : 'Risky';
   }
 

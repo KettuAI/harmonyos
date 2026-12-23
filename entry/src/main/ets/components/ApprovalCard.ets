@@ -16,6 +16,8 @@ import type { KettuStrings } from '../theme/Strings';
 import { requestStrings } from '../theme/RequestStrings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { RequestAnswers } from './AnswerButtons';
+import type { AnswerSpec } from './AnswerButtons';
 import { DiffBlock } from './DiffBlock';
 import { KettuIcon } from './KettuIcon';
 import { MarkdownText } from './MarkdownText';
@@ -119,34 +121,33 @@ export struct ApprovalCard {
     return result;
   }
 
-  private orderedInlineOptions(): PermissionOption[] {
-    const destructive = this.isDestructive();
-    const opts = destructive
-      ? this.request.options.filter((o: PermissionOption): boolean => o.kind !== 'allow_always')
-      : this.request.options;
-    const deny = opts.find((o: PermissionOption): boolean => !permissionAllows(o.kind));
-    const always = destructive ? undefined : opts.find((o: PermissionOption): boolean => o.kind === 'allow_always');
-    const once = opts.find((o: PermissionOption): boolean => o.kind === 'allow_once');
-    const out: PermissionOption[] = [];
-    const seen = new Set<string>();
-    const add = (opt: PermissionOption | undefined): void => {
-      if (opt !== undefined && !seen.has(opt.optionId)) {
-        seen.add(opt.optionId);
-        out.push(opt);
-      }
-    };
-    add(deny);
+  /** What stops it, what allows it this once, then the wider answers; nothing wider for what destroys. */
+  private answers(): AnswerSpec[] {
+    const opts = this.request.options;
+    const destroys = this.isDestructive();
+    const deny = opts.find((o: PermissionOption): boolean => o.kind === 'reject_once') ??
+      opts.find((o: PermissionOption): boolean => !permissionAllows(o.kind));
+    const once = opts.find((o: PermissionOption): boolean => o.kind === 'allow_once') ??
+      opts.find((o: PermissionOption): boolean => permissionAllows(o.kind));
+    const out: AnswerSpec[] = [];
+    if (deny !== undefined) out.push({ id: deny.optionId, title: this.optionLabel(deny), icon: 'close', role: 'decline' });
+    if (once !== undefined) {
+      out.push({ id: once.optionId, title: this.optionLabel(once), icon: 'check', role: 'main', outlined: destroys });
+    }
     for (let i = 0; i < opts.length; i++) {
       const o = opts[i];
-      if (o !== deny && o !== always && o !== once) add(o);
+      if (o.optionId === deny?.optionId || o.optionId === once?.optionId) continue;
+      if (destroys && permissionAllows(o.kind)) continue;
+      const wide = o.kind === 'allow_always';
+      out.push({
+        id: o.optionId,
+        title: this.optionLabel(o),
+        icon: o.optionId === KETTU_ALLOW_BOT_MCP_OPTION_ID ? 'bot'
+          : wide ? 'check-double' : permissionAllows(o.kind) ? 'check' : 'close',
+        role: wide ? 'more' : 'extra',
+      });
     }
-    add(always);
-    add(once);
     return out;
-  }
-
-  private isDestructiveAllowOnce(option: PermissionOption): boolean {
-    return this.isDestructive() && option.kind === 'allow_once';
   }
 
   private optionLabel(opt: PermissionOption): string {
@@ -325,7 +326,7 @@ export struct ApprovalCard {
             agentName: this.agentName,
             title: this.headingText(),
             badgeText: this.riskBadgeText(),
-            badgeDanger: true,
+            badgeDanger: this.isDestructive(),
             palette: this.palette,
             textSizeIndex: this.textSizeIndex,
             isDark: this.isDark,
@@ -424,75 +425,19 @@ export struct ApprovalCard {
                 .enabled(this.online && !this.submitting)
                 .onChange((text: string): void => { this.note = text; });
             }
-            Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
-              ForEach(this.orderedInlineOptions(), (option: PermissionOption) => {
-                if (this.isDestructiveAllowOnce(option)) {
-                  Button(this.optionLabel(option))
-                    .fontSize(scaledFont(13.5, this.textSizeIndex))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.danger)
-                    .backgroundColor(this.palette.card)
-                    .border({ width: 0.5, color: this.palette.line })
-                    .stateStyles({
-                      normal: {
-                        .backgroundColor(this.palette.card)
-                      },
-                      pressed: {
-                        .backgroundColor(this.palette.dangerTint)
-                      },
-                    })
-                    .borderRadius(10)
-                    .height(36)
-                    .enabled(this.online && !this.submitting)
-                    .padding({ left: 13, right: 13 })
-                    .margin({ right: 8, bottom: 6 })
-                    .onClick((): void => { void this.respond(option); });
-                } else if (option.optionId === KETTU_ALLOW_BOT_MCP_OPTION_ID) {
-                  Button() {
-                    Row({ space: 5 }) {
-                      KettuIcon({ icon: 'bot', iconSize: 14, tint: this.palette.control });
-                      Text(this.optionLabel(option))
-                        .fontSize(scaledFont(13.5, this.textSizeIndex))
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor(this.palette.control);
-                    }
-                  }
-                  .backgroundColor(this.palette.controlTint)
-                  .border({ width: 0.5, color: this.palette.control })
-                  .borderRadius(10)
-                  .height(36)
-                  .enabled(this.online && !this.submitting)
-                  .padding({ left: 12, right: 12 })
-                  .margin({ right: 8, bottom: 6 })
-                  .onClick((): void => { void this.respond(option); });
-                } else {
-                  Button(this.optionLabel(option))
-                    .fontSize(scaledFont(13.5, this.textSizeIndex))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(
-                      option.tone === 'primary'
-                        ? this.palette.primaryInk
-                        : option.tone === 'danger'
-                          ? this.palette.danger
-                          : this.palette.ink
-                    )
-                    .backgroundColor(
-                      option.tone === 'primary'
-                        ? this.palette.primaryBg
-                        : option.tone === 'danger'
-                          ? this.palette.dangerTint
-                          : this.palette.subtle
-                    )
-                    .borderRadius(10)
-                    .height(36)
-                    .enabled(this.online && !this.submitting)
-                    .padding({ left: 13, right: 13 })
-                    .margin({ right: 8, bottom: 6 })
-                    .onClick((): void => { void this.respond(option); });
-                }
-              }, (option: PermissionOption): string => `${option.optionId}:${this.isDestructive() ? 1 : 0}`);
-            }
-            .width('100%');
+            RequestAnswers({
+              answers: this.answers(),
+              askedEveryTime: this.isDestructive(),
+              available: this.online && !this.submitting,
+              palette: this.palette,
+              lang: this.strings.language,
+              isDark: this.isDark,
+              textSizeIndex: this.textSizeIndex,
+              onAnswer: (id: string): void => {
+                const option = this.request.options.find((o: PermissionOption): boolean => o.optionId === id);
+                if (option !== undefined) void this.respond(option);
+              },
+            });
           }
           .width('100%')
           .padding(10);

@@ -2917,6 +2917,7 @@ struct Index {
             scopeHostId: this.store.requestSheetScopeHostId,
             inboxFilter: this.store.requestSheetFilter,
             onDismiss: (): void => { this.store.closeRequestSheet(); },
+            onOpenOverview: (): void => this.openOverview(),
             onOpenItem: (item: NeedItem): void => this.openNeedItem(item),
             onOpenSession: (fullSessionId: string): void => this.openSessionWithExternalPlan(fullSessionId),
           });
@@ -3557,7 +3558,11 @@ struct Index {
               lang: this.strings().language,
               textSizeIndex: this.store.textSizeIndex,
               isDark: this.isDark(),
-              onOpenSheet: (): void => this.store.openRequestSheet(),
+              // Beside a page the requests have room on the page that lists them all.
+              onOpenSheet: (): void => {
+                if (this.isSplitLayout()) this.fromList((): void => this.openOverview());
+                else this.store.openRequestSheet();
+              },
               onOpenOverview: (): void => this.fromList((): void => this.openOverview()),
             });
           }

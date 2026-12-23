@@ -17,6 +17,8 @@ import type {
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { NeedItem, PendingSessionAskState } from '../state/RequestStore';
+import { fillIn, homeWords } from '../theme/HomeWords';
+import { Motion, TypeSize } from '../theme/Metrics';
 import type { ThemePalette } from '../theme/Palette';
 import { projectStrings } from '../theme/ProjectStrings';
 import { requestStrings } from '../theme/RequestStrings';
@@ -24,11 +26,14 @@ import { routineCopy } from '../theme/RoutineStrings';
 import { stringsFor } from '../theme/Strings';
 import type { AppLanguage } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
-import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { BotChannelReplyCard, BotDeliveryCard, BotWorkRequestCard } from './BotThreadCardsV2';
 import { DecisionCompareSheet } from './DecisionCards';
 import { ElicitationCard } from './ElicitationCards';
-import { HostIcon } from './HostIcon';
+import { Drawer, DrawerBar } from './Drawer';
+import { GlassButton } from './GlassParts';
+import { buildPanoramaLiveJobs } from './OverviewReviewTypes';
+import type { PanoramaLiveJob } from './OverviewReviewTypes';
+import { formatRelativeClock } from './ClockText';
 import { KettuIcon } from './KettuIcon';
 import { QuestionCard } from './QuestionCard';
 import { NeedSourceMark } from './RequestBar';
@@ -37,18 +42,6 @@ import { RequestDock } from './RequestDock';
 import { TurnDots } from './TurnDots';
 import { GenUiCard } from './WorkflowGenUiCards';
 
-function formatShortRelativeClock(ts: number, lang: AppLanguage): string {
-  if (ts <= 0) return '';
-  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-  if (diffSec < 60) return lang === 'zh-CN' ? '刚刚' : 'now';
-  const mins = Math.floor(diffSec / 60);
-  if (mins < 60) return lang === 'zh-CN' ? `${mins} 分钟前` : `${mins}m`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return lang === 'zh-CN' ? `${hrs} 小时前` : `${hrs}h`;
-  const days = Math.floor(hrs / 24);
-  return lang === 'zh-CN' ? `${days} 天前` : `${days}d`;
-}
-
 @Component
 export struct RequestSheet {
   @ObjectLink store: AppStore;
@@ -56,7 +49,6 @@ export struct RequestSheet {
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
   @Prop isDark: boolean = false;
-  @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @Prop initialItemId: string = '';
   @Prop scopeHostId: string | null = null;
   @Prop inboxFilter: InboxNeedFilter = 'all';
@@ -66,12 +58,21 @@ export struct RequestSheet {
   @State compareInitialOptionId: string = '';
   @State compareHostId: string = '';
   @State compareSessionId: string = '';
+  @State private shown: boolean = true;
+  /** Which way the last turn went, for the page's slide. */
+  private forward: boolean = true;
+  @State private pulledUp: boolean = false;
   onDismiss: () => void = () => {};
+  onOpenOverview: () => void = () => {};
   onOpenItem: (item: NeedItem) => void = () => {};
   onOpenSession: (sessionId: string) => void = () => {};
 
   aboutToAppear(): void {
-    this.store.refreshPendingAsks();
+    // After the build that opened it, since reading changes the store at once.
+    setTimeout((): void => {
+      this.store.refreshPendingAsks();
+      this.ensureJustSaidLoaded();
+    }, 0);
     const list = this.items();
     if (this.initialItemId.length > 0) {
       const found = list.findIndex((it: NeedItem): boolean => it.id === this.initialItemId);
@@ -79,7 +80,6 @@ export struct RequestSheet {
         this.activeIndex = found;
       }
     }
-    this.ensureJustSaidLoaded();
   }
 
   private items(): NeedItem[] {
@@ -106,6 +106,7 @@ export struct RequestSheet {
   private step(delta: number): void {
     const len = this.items().length;
     if (len <= 1) return;
+    this.forward = delta > 0;
     this.activeIndex = (this.safeIndex() + delta + len) % len;
     this.justSaidExpanded = false;
     this.ensureJustSaidLoaded();
@@ -158,7 +159,7 @@ export struct RequestSheet {
     this.justSaidExpanded = false;
     const remaining = this.items();
     if (remaining.length === 0) {
-      this.onDismiss();
+      this.putAway();
     } else {
       if (this.activeIndex >= remaining.length) {
         this.activeIndex = remaining.length - 1;
@@ -186,8 +187,6 @@ export struct RequestSheet {
     if (item.projectName.length > 0) parts.push(item.projectName);
     if (item.parentTitle !== undefined && item.parentTitle.length > 0) parts.push(item.parentTitle);
     parts.push(item.hostName);
-    const clock = formatShortRelativeClock(item.askedAt, this.lang);
-    if (clock.length > 0) parts.push(clock);
     return parts.join(' · ');
   }
 
@@ -414,10 +413,7 @@ export struct RequestSheet {
         if (this.activeRequestOf(item)!.kind === 'permission' && this.lastAgentMessageFor(item).length > 0) {
           this.JustSaidBlock(this.lastAgentMessageFor(item));
         }
-        // Key by item id so switching pages resets per-card input state cleanly.
-        ForEach([item.id], (_key: string) => {
-          this.ResolvedRequestBody(item, this.activeRequestOf(item)!);
-        }, (key: string): string => key);
+        this.ResolvedRequestBody(item, this.activeRequestOf(item)!);
       }
       .width('100%');
     } else if (this.askStateFor(item)?.loading === true) {
@@ -460,181 +456,181 @@ export struct RequestSheet {
     }
   }
 
+  /** What agents posted to look at and what runs now, on the page that lists them. */
+  private posted(): number {
+    return this.store.openAgentInboxItems(this.scopeHostId).length;
+  }
+
+  private running(): number {
+    return buildPanoramaLiveJobs(this.store, this.scopeHostId, this.lang)
+      .filter((job: PanoramaLiveJob): boolean => job.state === 'running').length;
+  }
+
+  private footWords(): string {
+    const words = homeWords(this.lang);
+    const parts: string[] = [];
+    if (this.posted() > 0) parts.push(fillIn(words.toLookAt, this.posted()));
+    if (this.running() > 0) parts.push(fillIn(words.runningCount, this.running()));
+    return parts.join(' · ');
+  }
+
+  private barTitle(): string {
+    const count = this.items().length;
+    return count > 1
+      ? requestStrings(this.lang).requestOf.replace('{index}', String(this.safeIndex() + 1)).replace('{total}', String(count))
+      : homeWords(this.lang).needsYou;
+  }
+
+  private open(item: NeedItem): void {
+    this.onDismiss();
+    this.onOpenItem(item);
+  }
+
+  /** The drawer leaves with its motion; its owner takes it out afterwards. */
+  private putAway(): void {
+    this.shown = false;
+    setTimeout((): void => this.onDismiss(), this.store.reduceMotion ? Motion.reduced : Motion.drawerClose);
+  }
+
+  @Builder
+  private NextButton() {
+    if (this.items().length > 1) {
+      GlassButton({
+        icon: 'chevron-right', label: homeWords(this.lang).nextRequest, palette: this.palette, isDark: this.isDark,
+        onTap: (): void => this.step(1),
+      });
+    }
+  }
+
+  /** Who asks, where, and how long it has waited; a tap opens it. */
+  @Builder
+  private Head(item: NeedItem) {
+    Row({ space: 10 }) {
+      NeedSourceMark({
+        store: this.store,
+        item,
+        markSize: 20,
+        palette: this.palette,
+        isDark: this.isDark,
+        ringColor: this.palette.card,
+        bare: true,
+      });
+      Column({ space: 1 }) {
+        Text(item.botName !== undefined && item.botName.length > 0 ? item.botName : item.title)
+          .fontSize(scaledFont(16, this.textSizeIndex))
+          .fontWeight(600)
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis });
+        Text(this.headerSubtitle(item))
+          .fontSize(scaledFont(TypeSize.detail, this.textSizeIndex))
+          .fontColor(this.palette.ink3)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis });
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1);
+      Text(formatRelativeClock(item.askedAt, stringsFor(this.lang)))
+        .fontSize(scaledFont(TypeSize.detail, this.textSizeIndex))
+        .fontColor(this.palette.ink3);
+      KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint });
+    }
+    .width('100%')
+    .constraintSize({ minHeight: 44 })
+    .accessibilityGroup(true)
+    .accessibilityRole(AccessibilityRoleType.BUTTON)
+    .accessibilityDescription(this.jumpLabel(item))
+    .onClick((): void => this.open(item));
+  }
+
+  @Builder
+  private Panel() {
+    Column() {
+      DrawerBar({
+        title: this.barTitle(),
+        closeLabel: homeWords(this.lang).close,
+        palette: this.palette,
+        isDark: this.isDark,
+        textSizeIndex: this.textSizeIndex,
+        trail: (): void => { this.NextButton(); },
+        onClose: (): void => this.putAway(),
+      });
+      Column() {
+        // One page for each request, so the next one never keeps what the last one showed.
+        ForEach(this.shownItems(), (item: NeedItem) => {
+          Column({ space: 8 }) {
+            this.Head(item);
+            this.NeedBody(item);
+          }
+          .width('100%')
+          .transition(TransitionEffect.asymmetric(
+            TransitionEffect.OPACITY.combine(TransitionEffect.translate({ x: this.forward ? 60 : -60 }))
+              .animation({ duration: this.store.reduceMotion ? 0 : 300, curve: Curve.EaseOut }),
+            TransitionEffect.IDENTITY,
+          ));
+        }, (item: NeedItem): string => this.pageKey(item));
+      }
+      .width('100%')
+      .padding({ left: 20, right: 20 })
+      .gesture(
+        PanGesture({ direction: PanDirection.Horizontal, distance: 24 })
+          .onActionEnd((event: GestureEvent): void => this.swiped(event.offsetX)),
+      );
+      if (this.footWords().length > 0) {
+        Row({ space: 4 }) {
+          Text(this.footWords())
+            .fontSize(scaledFont(TypeSize.detail, this.textSizeIndex))
+            .fontColor(this.palette.ink3)
+            .maxLines(1);
+          KettuIcon({ icon: 'chevron-right', iconSize: 11, tint: this.palette.ink3 });
+        }
+        .justifyContent(FlexAlign.Center)
+        .constraintSize({ minHeight: 44 })
+        .margin({ left: 20, right: 20, top: 14 })
+        .border({ width: { top: 0.5 }, color: this.palette.line })
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .onClick((): void => {
+          this.onDismiss();
+          this.onOpenOverview();
+        });
+      }
+    }
+    .width('100%')
+    .padding({ bottom: 6 });
+  }
+
+  private shownItems(): NeedItem[] {
+    const item = this.current();
+    return item === undefined ? [] : [item];
+  }
+
+  private pageKey(item: NeedItem): string {
+    const ask = this.askStateFor(item);
+    const task = this.taskViewFor(item);
+    return `${item.id}|${this.activeRequestOf(item)?.id ?? ''}|${item.hostOnline}|${ask?.loading === true}|` +
+      `${ask?.failure ?? ''}|${task?.needs.length ?? -1}`;
+  }
+
+  /** A sideways swipe looks at the request before or after; it never answers one. */
+  private swiped(offset: number): void {
+    const next = this.safeIndex() + (offset < 0 ? 1 : -1);
+    if (next >= 0 && next < this.items().length) this.step(offset < 0 ? 1 : -1);
+  }
+
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
-
-      if (this.current() === undefined) {
-        Column({ space: 10 }) {
-          KettuIcon({ icon: 'check', iconSize: 22, tint: this.palette.ok });
-          Text(projectStrings(this.lang).allClear)
-            .fontSize(scaledFont(15, this.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink);
-        }
-        .width('100%')
-        .padding({ top: 28, bottom: 36 + this.bottomInset })
-        .backgroundColor(this.palette.card)
-        .borderRadius({ topLeft: 24, topRight: 24 })
-        .onAppear((): void => {
-          setTimeout((): void => this.onDismiss(), 450);
-        });
-      } else {
-        Column({ space: 0 }) {
-          // Handle bar
-          Column()
-            .width(36)
-            .height(4)
-            .borderRadius(2)
-            .backgroundColor(this.palette.faint)
-            .margin({ top: 10, bottom: 10 });
-
-          // Top bar: "Needs you", 1/N pager controls, close button
-          Row({ space: 8 }) {
-            Text(projectStrings(this.lang).needsYouTitle)
-              .fontSize(scaledFont(17, this.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink)
-              .layoutWeight(1);
-
-            if (this.items().length > 1) {
-              Row({ space: 6 }) {
-                Stack({ alignContent: Alignment.Center }) {
-                  KettuIcon({ icon: 'chevron-left', iconSize: 13, tint: this.palette.ink2 });
-                }
-                .width(28)
-                .height(28)
-                .borderRadius(14)
-                .backgroundColor(this.palette.subtle)
-                .onClick((): void => this.step(-1));
-
-                Text(`${this.safeIndex() + 1} / ${this.items().length}`)
-                  .fontSize(scaledFont(12.5, this.textSizeIndex))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.ink2);
-
-                Stack({ alignContent: Alignment.Center }) {
-                  KettuIcon({ icon: 'chevron-right', iconSize: 13, tint: this.palette.ink2 });
-                }
-                .width(28)
-                .height(28)
-                .borderRadius(14)
-                .backgroundColor(this.palette.subtle)
-                .onClick((): void => this.step(1));
-              }
-              .alignItems(VerticalAlign.Center);
-            }
-
-            Stack({ alignContent: Alignment.Center }) {
-              KettuIcon({ icon: 'close', iconSize: 15, tint: this.palette.ink2 });
-            }
-            .width(30)
-            .height(30)
-            .borderRadius(15)
-            .backgroundColor(this.palette.subtle)
-            .onClick((): void => this.onDismiss());
-          }
-          .width('100%')
-          .padding({ left: 18, right: 16, bottom: 12 })
-          .alignItems(VerticalAlign.Center);
-
-          // NeedHead: source mark, title, project/host/clock subtitle
-          Row({ space: 10 }) {
-            NeedSourceMark({
-              store: this.store,
-              item: this.current()!,
-              markSize: 34,
-              palette: this.palette,
-              isDark: this.isDark,
-              showAskDot: true,
-              ringColor: this.palette.card,
-            });
-            Column({ space: 2 }) {
-              Text(this.current()!.title)
-                .fontSize(scaledFont(15, this.textSizeIndex))
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.ink)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis });
-              Row({ space: 5 }) {
-                HostIcon({
-                  platform: this.current()!.hostPlatform,
-                  iconSize: 11,
-                  tint: this.palette.ink3,
-                });
-                Text(this.headerSubtitle(this.current()!))
-                  .fontSize(scaledFont(12, this.textSizeIndex))
-                  .fontColor(this.palette.ink3)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .layoutWeight(1);
-              }
-              .width('100%')
-              .alignItems(VerticalAlign.Center);
-            }
-            .alignItems(HorizontalAlign.Start)
-            .layoutWeight(1);
-          }
-          .width('100%')
-          .padding({ left: 18, right: 18, bottom: 14 })
-          .alignItems(VerticalAlign.Center);
-
-          // Scrollable interactive body
-          Scroll() {
-            Column() {
-              this.NeedBody(this.current()!);
-            }
-            .width('100%')
-            .padding({ left: 16, right: 16, bottom: 12 });
-          }
-          .scrollBar(BarState.Off)
-          .constraintSize({ maxHeight: 460 })
-          .width('100%');
-
-          // Footer jump action: "Open session" / "Open <Bot>" / "Open task"
-          Row() {
-            Button({ type: ButtonType.Normal }) {
-              Row({ space: 6 }) {
-                Text(this.jumpLabel(this.current()!))
-                  .fontSize(scaledFont(14.5, this.textSizeIndex))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.ink);
-                KettuIcon({ icon: 'external', iconSize: 14, tint: this.palette.ink2 });
-              }
-              .alignItems(VerticalAlign.Center);
-            }
-            .width('100%')
-            .height(44)
-            .borderRadius(14)
-            .backgroundColor(this.palette.subtle)
-            .onClick((): void => {
-              const target = this.current()!;
-              this.onDismiss();
-              this.onOpenItem(target);
-            });
-          }
-          .width('100%')
-          .padding({ left: 16, right: 16, top: 8, bottom: 24 + this.bottomInset })
-          .border({ width: { top: 0.5 }, color: this.palette.line });
-        }
-        .width('100%')
-        .backgroundColor(this.palette.card)
-        .borderRadius({ topLeft: 24, topRight: 24 })
-        .border({ width: { top: 0.5 }, color: this.palette.line })
-        .shadow({ radius: 28, color: '#33000000', offsetY: -6 })
-        .gesture(
-          PanGesture({ direction: PanDirection.Horizontal, distance: 32 })
-            .onActionEnd((event: GestureEvent): void => {
-              if (this.items().length <= 1) return;
-              if (event.offsetX < -32) this.step(1);
-              else if (event.offsetX > 32) this.step(-1);
-            }),
-        );
-      }
+      Drawer({
+        open: this.shown,
+        pulledUp: $pulledUp,
+        ground: this.palette.card,
+        palette: this.palette,
+        isDark: this.isDark,
+        reduceMotion: this.store.reduceMotion,
+        closeLabel: homeWords(this.lang).close,
+        content: (): void => { this.Panel(); },
+        onPutAway: (): void => this.putAway(),
+      });
 
       if (this.compareDecision !== null) {
         DecisionCompareSheet({

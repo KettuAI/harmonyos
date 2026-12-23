@@ -850,7 +850,7 @@ const EN: RequestStrings = {
 };
 
 const ZH: RequestStrings = {
-  allowOnce: '仅允许一次',
+  allowOnce: '允许一次',
   alwaysAllow: '始终允许',
   alwaysAllowForBot: '为此 Bot 始终允许',
   allowForSession: '本次会话允许',
@@ -866,7 +866,7 @@ const ZH: RequestStrings = {
   notNow: '暂不',
   replyInstead: '改为回复',
   backToRequest: '返回请求',
-  risky: '高风险',
+  risky: '有风险',
   destructive: '破坏性',
   itJustSaid: '它刚才说',
   inboxSelect: '选择',
@@ -900,7 +900,7 @@ const ZH: RequestStrings = {
   waitingForYou: '等待你的确认',
   autoDenyIn: '{time} 后自动拒绝',
   closesIn: '{time} 后自动关闭',
-  requestOf: '第 {index} / {total} 项',
+  requestOf: '第 {index} 个，共 {total} 个',
   showFullDiff: '查看完整变更',
   showDetails: '展开详情',
   hideDetails: '收起详情',
