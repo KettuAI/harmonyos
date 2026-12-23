@@ -194,7 +194,7 @@ test('Model Providers parsers, formatters, and RPC wrappers', async () => {
 test('Model providers are read and written with the names the computer uses', async () => {
   const wireModel = {
     id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6', enabled: true, contextWindow: 200000,
-    price: { input: 3, output: 15 }, source: 'synced', edits: { price: true }, protocols: ['anthropic'],
+    price: { input: 3, output: 15, currency: 'USD' }, source: 'synced', edits: { price: true }, protocols: ['anthropic'],
   };
   const wireProvider = {
     id: 'relay', name: 'Relay', kind: 'custom', presetId: null, disabled: false,

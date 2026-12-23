@@ -2513,7 +2513,7 @@ export class DemoHostResponder {
   private buildInitialProviders(): JsonObj[] {
     const model = (id: string, name: string, contextWindow: number, input: number, output: number): JsonObj => ({
       id, name, enabled: true, contextWindow, source: 'preset', reasoning: true,
-      price: input > 0 ? { input, output } : null,
+      price: input > 0 ? { input, output, currency: 'USD' } : null,
     });
     const key = (last4: string): JsonObj => ({ set: true, last4 });
     const balance = (total: number, age: number): JsonObj =>
@@ -2557,15 +2557,15 @@ export class DemoHostResponder {
       sequence: 1, updatedAt: '2026-12-01', pricesAsOf: '2026-12-01', source: 'bundled',
       presets: [
         preset('anthropic', 'Anthropic', 'official', { anthropic: 'https://api.anthropic.com' }, [
-          { id: 'claude-opus-4-6', name: 'Claude Opus 4.6', contextWindow: 200000, price: { input: 15, output: 75 }, recommended: true },
-          { id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6', contextWindow: 200000, price: { input: 3, output: 15 }, recommended: true },
+          { id: 'claude-opus-4-6', name: 'Claude Opus 4.6', contextWindow: 200000, price: { input: 15, output: 75, currency: 'USD' }, recommended: true },
+          { id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6', contextWindow: 200000, price: { input: 3, output: 15, currency: 'USD' }, recommended: true },
         ]),
         preset('deepseek', 'DeepSeek', 'official',
           { anthropic: 'https://api.deepseek.com/anthropic', chat: 'https://api.deepseek.com/v1' }, [
-            { id: 'deepseek-r2', name: 'DeepSeek R2', contextWindow: 128000, price: { input: 0.55, output: 2.19 }, recommended: true },
+            { id: 'deepseek-r2', name: 'DeepSeek R2', contextWindow: 128000, price: { input: 0.55, output: 2.19, currency: 'USD' }, recommended: true },
           ]),
         preset('openrouter', 'OpenRouter', 'aggregator', { chat: 'https://openrouter.ai/api/v1' }, [
-          { id: 'google/gemini-3-pro', name: 'Gemini 3 Pro', contextWindow: 1000000, price: { input: 1.25, output: 5 }, recommended: true },
+          { id: 'google/gemini-3-pro', name: 'Gemini 3 Pro', contextWindow: 1000000, price: { input: 1.25, output: 5, currency: 'USD' }, recommended: true },
         ]),
         preset('ollama', 'Ollama', 'local', { chat: 'http://127.0.0.1:11434/v1' }, []),
       ],
