@@ -749,7 +749,6 @@ export struct ArchivedSessionsPage {
                   .borderRadius(15)
                   .backgroundColor(this.palette.card)
                   .border({ width: 0.5, color: this.palette.line })
-                  .margin({ left: 16, right: 16 })
                   .id(`arch-row-${session.id}`)
                   .opacity(this.store.dustVeil.indexOf(`arch-row-${session.id}`) >= 0 ? 0 : 1)
                   .onClick((): void => {
@@ -761,6 +760,7 @@ export struct ArchivedSessionsPage {
                   })
                   .bindContextMenu((): void => { this.RowContextMenu(session); }, ResponseType.LongPress);
                 }
+                .padding({ left: 16, right: 16 })
                 .swipeAction({
                   end: !this.selecting ? { builder: (): void => this.RowSwipeEnd(session) } : undefined,
                 });
