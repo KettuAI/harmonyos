@@ -456,7 +456,9 @@ export struct HomeTab {
           (): void => this.d().setUnread(line.node!, !this.nodeUnread(line.node!)));
       }
     }
+    // Beside the row itself when sub-agents stand under it.
     .height('100%')
+    .alignItems(VerticalAlign.Top)
     .padding({ left: 8, right: 2 });
   }
 
@@ -470,7 +472,9 @@ export struct HomeTab {
       this.SwipeButton('trash', this.palette.dangerStrong, this.l().words.delete,
         (): void => this.d().deleteNode(line.node!, homeNodeComponentId(line.node!)));
     }
+    // Beside the row itself when sub-agents stand under it.
     .height('100%')
+    .alignItems(VerticalAlign.Top)
     .padding({ left: 2, right: 8 });
   }
 

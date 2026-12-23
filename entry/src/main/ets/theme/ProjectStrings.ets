@@ -8,7 +8,6 @@ import type { AppLanguage } from './Strings';
 export interface ProjectStrings {
   // Project icon picker
   customizeIcon: string;
-  customizeIconAction: string;
   iconsTab: string;
   emojiTab: string;
   searchIcons: string;
@@ -28,7 +27,6 @@ export interface ProjectStrings {
   all: string;
   allComputers: string;
   computersTitle: string;
-  ofOnline: string;
   needsYouCount: string;
   runningCount: string;
   sameNetwork: string;
@@ -42,19 +40,11 @@ export interface ProjectStrings {
   cantConnect: string;
   offline: string;
   offlineSince: string;
-  pickerFooterMulti: string;
-  pickerFooterSingle: string;
-  addComputerEllipsis: string;
-  manageComputersEllipsis: string;
   addComputer: string;
-  manageComputers: string;
 
   // Global RequestBar & RequestSheet
-  needsYouTitle: string;
-  needYouCount: string;
   readingRequest: string;
   waitingForYou: string;
-  allClear: string;
   requestOfflineHost: string;
   suggestsWorkflow: string;
   openSession: string;
@@ -72,18 +62,10 @@ export interface ProjectStrings {
   documentLabel: string;
 
   // Home greeting, Bots strip, Projects list & Edit order
-  onHost: string;
   goodMorning: string;
   goodAfternoon: string;
   goodEvening: string;
   upLate: string;
-  noSessionsYet: string;
-  connectingToHost: string;
-  connectingToHosts: string;
-  noneConnected: string;
-  nothingNeedsYou: string;
-  readyCount: string;
-  offlineSyncedBanner: string;
   retry: string;
   botsTitle: string;
   newBot: string;
@@ -94,29 +76,11 @@ export interface ProjectStrings {
   resume: string;
   botSettings: string;
   pausedLabel: string;
-  projectsTitle: string;
   noProject: string;
-  editOrder: string;
   done: string;
   archivedSessions: string;
-  alwaysFirst: string;
-  offlineCantReorder: string;
-  updateToReorder: string;
-  noProjectsOnHost: string;
-  noComputersTitle: string;
-  noComputersBody: string;
-  offlineProjectsWait: string;
-  connectingHostLine: string;
-  hostIsOffline: string;
-  waitingSingle: string;
-  waitingMulti: string;
-  runningMulti: string;
-  unreadMulti: string;
-  failedRow: string;
-  limitRow: string;
   resetsAt: string;
   markAsRead: string;
-  markAllAsRead: string;
   newSession: string;
   files: string;
   changes: string;
@@ -236,7 +200,6 @@ export interface ProjectStrings {
 
 const EN_PROJECT_STRINGS: ProjectStrings = {
   customizeIcon: 'Customize icon',
-  customizeIconAction: 'Customize icon…',
   iconsTab: 'Icons',
   emojiTab: 'Emoji',
   searchIcons: 'Search icons…',
@@ -255,7 +218,6 @@ const EN_PROJECT_STRINGS: ProjectStrings = {
   all: 'All',
   allComputers: 'All computers',
   computersTitle: 'Computers',
-  ofOnline: '{online} of {total} online',
   needsYouCount: '{n} needs you',
   runningCount: '{n} running',
   sameNetwork: 'Local network',
@@ -269,18 +231,10 @@ const EN_PROJECT_STRINGS: ProjectStrings = {
   cantConnect: 'Can’t connect',
   offline: 'Offline',
   offlineSince: 'Offline since {when}',
-  pickerFooterMulti: 'Sessions, Bots, Artifacts and Usage show the computer you pick.',
-  pickerFooterSingle: 'Add another computer to see its sessions here too.',
-  addComputerEllipsis: 'Add a computer…',
-  manageComputersEllipsis: 'Manage computers…',
   addComputer: 'Add a computer',
-  manageComputers: 'Manage computers',
 
-  needsYouTitle: 'Needs you',
-  needYouCount: '{n} need you',
   readingRequest: 'Reading the request…',
   waitingForYou: 'Waiting for you',
-  allClear: 'All caught up',
   requestOfflineHost: '{host} is offline — reconnect to answer',
   suggestsWorkflow: 'Suggests a workflow: {title}',
   openSession: 'Open session',
@@ -297,18 +251,10 @@ const EN_PROJECT_STRINGS: ProjectStrings = {
   stepOf: 'Step {at} of {total} · {words}',
   documentLabel: 'Document',
 
-  onHost: 'On {host}',
   goodMorning: 'Good morning',
   goodAfternoon: 'Good afternoon',
   goodEvening: 'Good evening',
   upLate: 'Up late',
-  noSessionsYet: 'No sessions yet',
-  connectingToHost: 'Connecting to {host}…',
-  connectingToHosts: 'Connecting to {n} computers…',
-  noneConnected: 'None of your computers is connected',
-  nothingNeedsYou: 'Nothing needs you here',
-  readyCount: '{n} ready',
-  offlineSyncedBanner: 'Showing what it last synced. New sessions and requests appear once it’s back.',
   retry: 'Retry',
   botsTitle: 'Bots',
   newBot: 'New Bot',
@@ -319,29 +265,11 @@ const EN_PROJECT_STRINGS: ProjectStrings = {
   resume: 'Resume',
   botSettings: 'Bot settings',
   pausedLabel: 'Paused',
-  projectsTitle: 'Projects',
   noProject: 'No project',
-  editOrder: 'Edit order',
   done: 'Done',
   archivedSessions: 'Archived sessions',
-  alwaysFirst: 'Always first',
-  offlineCantReorder: 'offline, can’t reorder',
-  updateToReorder: 'update Kettu there to reorder',
-  noProjectsOnHost: 'No projects on {host} yet.',
-  noComputersTitle: 'No computers paired yet',
-  noComputersBody: 'Pair a computer running Kettu to see your projects, sessions, and bots here.',
-  offlineProjectsWait: '{host} is offline. Its projects show here once it is back.',
-  connectingHostLine: 'Connecting to {host}…',
-  hostIsOffline: '{host} is offline',
-  waitingSingle: 'Waiting · {title}',
-  waitingMulti: '{n} waiting · {title}',
-  runningMulti: '{n} running · {titles}',
-  unreadMulti: '{n} unread · {title}',
-  failedRow: 'Failed · {title}',
-  limitRow: '{label} limit',
   resetsAt: 'resets {time}',
   markAsRead: 'Mark as read',
-  markAllAsRead: 'Mark all as read',
   newSession: 'New session',
   files: 'Files',
   changes: 'Changes',
@@ -457,7 +385,6 @@ const EN_PROJECT_STRINGS: ProjectStrings = {
 
 const ZH_PROJECT_STRINGS: ProjectStrings = {
   customizeIcon: '自定义图标',
-  customizeIconAction: '自定义图标…',
   iconsTab: '图标',
   emojiTab: '表情',
   searchIcons: '搜索图标…',
@@ -476,7 +403,6 @@ const ZH_PROJECT_STRINGS: ProjectStrings = {
   all: '全部',
   allComputers: '全部电脑',
   computersTitle: '电脑',
-  ofOnline: '{online}/{total} 台在线',
   needsYouCount: '{n} 项待处理',
   runningCount: '{n} 运行中',
   sameNetwork: '局域网',
@@ -490,18 +416,10 @@ const ZH_PROJECT_STRINGS: ProjectStrings = {
   cantConnect: '无法连接',
   offline: '离线',
   offlineSince: '离线于 {when}',
-  pickerFooterMulti: '会话、Bot、作品与用量都会按所选电脑筛选。',
-  pickerFooterSingle: '添加另一台电脑即可在此查看它的会话。',
-  addComputerEllipsis: '添加电脑…',
-  manageComputersEllipsis: '管理电脑…',
   addComputer: '添加电脑',
-  manageComputers: '管理电脑',
 
-  needsYouTitle: '等你处理',
-  needYouCount: '{n} 项需要你',
   readingRequest: '正在读取请求…',
   waitingForYou: '等待你处理',
-  allClear: '已全部处理',
   requestOfflineHost: '{host} 当前离线，重新连接后可回复',
   suggestsWorkflow: '建议工作流：{title}',
   openSession: '打开会话',
@@ -518,18 +436,10 @@ const ZH_PROJECT_STRINGS: ProjectStrings = {
   stepOf: '第 {at}/{total} 步 · {words}',
   documentLabel: '文档',
 
-  onHost: '在 {host}',
   goodMorning: '早上好',
   goodAfternoon: '下午好',
   goodEvening: '晚上好',
   upLate: '夜深了',
-  noSessionsYet: '暂无会话',
-  connectingToHost: '正在连接 {host}…',
-  connectingToHosts: '正在连接 {n} 台电脑…',
-  noneConnected: '当前没有已连接的电脑',
-  nothingNeedsYou: '暂时没有待处理事项',
-  readyCount: '{n} 项已就绪',
-  offlineSyncedBanner: '当前显示上次同步内容，电脑重新上线后会同步新会话和请求。',
   retry: '重试',
   botsTitle: 'Bots',
   newBot: '新建 Bot',
@@ -540,29 +450,11 @@ const ZH_PROJECT_STRINGS: ProjectStrings = {
   resume: '恢复',
   botSettings: 'Bot 设置',
   pausedLabel: '已暂停',
-  projectsTitle: '项目',
   noProject: '无项目',
-  editOrder: '编辑排序',
   done: '完成',
   archivedSessions: '已归档会话',
-  alwaysFirst: '始终置顶',
-  offlineCantReorder: '离线，无法排序',
-  updateToReorder: '更新此电脑上的 Kettu 后可排序',
-  noProjectsOnHost: '{host} 上还没有项目。',
-  noComputersTitle: '还没有已配对的电脑',
-  noComputersBody: '配对一台运行 Kettu 的电脑后，这里会显示你的项目、会话和 Bot。',
-  offlineProjectsWait: '{host} 当前离线，重新连上后会显示其项目。',
-  connectingHostLine: '正在连接 {host}…',
-  hostIsOffline: '{host} 已离线',
-  waitingSingle: '待处理 · {title}',
-  waitingMulti: '{n} 项待处理 · {title}',
-  runningMulti: '{n} 运行中 · {titles}',
-  unreadMulti: '{n} 条未读 · {title}',
-  failedRow: '失败 · {title}',
-  limitRow: '{label}限额已满',
   resetsAt: '{time} 重置',
   markAsRead: '标为已读',
-  markAllAsRead: '全部标为已读',
   newSession: '新建会话',
   files: '文件',
   changes: '变更',

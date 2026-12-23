@@ -246,6 +246,8 @@ export struct PopMenu {
       .onTouch((event: TouchEvent): void => {
         if (event.type === TouchType.Down) this.pressed = index;
         else if (event.type === TouchType.Up || event.type === TouchType.Cancel) this.pressed = -1;
+        // The system puts a menu away for any touch it sees; these rows leave it open.
+        if (entry.more !== undefined || entry.stays || entry.disabled) event.stopPropagation();
       })
       .onClick((): void => this.pick(entry, index));
     }
@@ -271,6 +273,8 @@ export struct PopMenu {
           .width('100%')
           .height(40)
           .padding({ left: 10, right: 10 })
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
+          .onTouch((event: TouchEvent): void => event.stopPropagation())
           .onClick((): void => {
             this.path = this.path.slice(0, this.path.length - 1);
             this.read();

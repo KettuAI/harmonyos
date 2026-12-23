@@ -2,6 +2,7 @@
 // work sessions, and what stands there while there is nothing yet. A row draws plain values and
 // is made again through its key; only what moves is watched.
 
+import { laidOver } from '../../theme/PullColors';
 import type { BotChat, BotView, HomeBotItem, HomeNode, HomeProjectRowModel, HomeRowEnd } from '@kettu/kit';
 import { homeNodeTitle } from '@kettu/kit';
 import { HomeSize, Motion, TypeSize } from '../../theme/Metrics';
@@ -48,7 +49,8 @@ export struct HomeRowGround {
         .backgroundColor(Color.Transparent)
       },
       pressed: {
-        .backgroundColor(this.look!.palette.hover)
+        // Solid, so a row lifted by a long press can be read over what is behind it.
+        .backgroundColor(laidOver(this.look!.palette.app, this.look!.palette.hover))
       },
     })
     .onClick((): void => this.onTap());

@@ -1,5 +1,5 @@
-// Compact 66vp flat Bot contact row shared by HomeBotsSection and BotsTabView —
-// 1:1 port of Kettu for iOS HomeBotsSection.swift BotCompactRow.
+// Compact 66vp flat Bot contact row in the Bots list —
+// 1:1 port of Kettu for iOS BotCompactRow.
 
 import {
   botActiveChannels,

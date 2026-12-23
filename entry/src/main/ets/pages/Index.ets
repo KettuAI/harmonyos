@@ -352,7 +352,6 @@ struct Index {
   @State navStack: NavRoute[] = [];
   @State activeBotHostId: string = '';
   @State activeBotId: string = '';
-  @State botCreateTrigger: number = 0;
   @State viewportWidth: number = 0;
   @State viewportHeight: number = 0;
   @State sidebarOpenWide: boolean = true;
@@ -2439,7 +2438,6 @@ struct Index {
           strings: this.strings(),
           isDark: this.isDark(),
           bottomSpace: this.bottomInset + 24,
-          createTrigger: this.botCreateTrigger,
           onOpenBot: (hostId: string, botId: string): void => this.openBot(hostId, botId),
           onOpenBotSettings: (hostId: string, botId: string, tab: BotSettingsTab): void =>
             this.openBotSettings(hostId, botId, tab),
@@ -2773,7 +2771,6 @@ struct Index {
             canOpenWorkbench: this.canOpenWorkbenchInSplit(),
             workbenchHasAttention: this.workbenchHasAttention(),
             artifactFullScreen: this.topRoute()?.kind === 'artifact_viewer',
-            showNavigationRail: false,
             showDetailSidebarToggle: this.showsDetailSidebarToggleOverlay(),
             currentTab: this.currentTab,
             bottomInset: this.bottomInset,
@@ -2796,12 +2793,6 @@ struct Index {
             },
             onDismissDrawerSidebar: (): void => { this.sidebarOpenCompact = false; },
             onToggleWorkbench: (): void => { this.workbenchOpen = !this.workbenchOpen; },
-            onSelectTab: (idx: number): void => {
-              if (this.navStack.length > 0 && idx !== this.currentTab) {
-                this.navStack = [];
-              }
-              this.switchToTab(idx);
-            },
             onNewSession: (): void => this.openNewSession(),
             onToggleShortcuts: (): void => { this.showingShortcuts = !this.showingShortcuts; },
             onDismissShortcuts: (): void => { this.showingShortcuts = false; },

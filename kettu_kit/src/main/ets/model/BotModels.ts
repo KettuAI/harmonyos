@@ -892,10 +892,6 @@ export function botBindingFor(bot: BotView, channelKey: string): BotChannelBindi
   return bot.channels !== undefined ? bot.channels[channelKey] : undefined;
 }
 
-export function isBotPrivate(bot: BotView): boolean {
-  return bot.collab?.isPrivate === true;
-}
-
 /** Effective unified resource grants (derives from legacy authorizedHosts + scope when grants is absent). */
 export function effectiveBotGrants(bot: BotView): BotGrant[] {
   if (bot.grants !== undefined) return bot.grants;

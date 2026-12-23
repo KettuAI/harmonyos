@@ -892,16 +892,6 @@ export struct BotStatusCapsuleButton {
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      Row()
-        .width('100%')
-        .height(36)
-        .borderRadius(18)
-        .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
-          policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-          colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-          inactiveColor: this.palette.card,
-        });
-
       Row({ space: 5 }) {
         if (!this.online) {
           KettuIcon({ icon: 'wifi-off', iconSize: 13, tint: this.palette.warning });
@@ -947,6 +937,11 @@ export struct BotStatusCapsuleButton {
     .constraintSize({ minWidth: 36 })
     .height(36)
     .borderRadius(18)
+    .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
+      policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+      colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+      inactiveColor: this.palette.card,
+    })
     .border({ width: 0.5, color: this.waitingCount > 0 ? this.palette.attRing : this.glassBorder() })
     .shadow(this.glassShadow())
     .onClick((): void => this.onTap());

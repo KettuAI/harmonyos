@@ -159,7 +159,6 @@ export interface HomeWords {
   selectNone: string;
   deleteMany: string;
   deleteManyNote: string;
-  workflowTasks: string;
   marketplace: string;
   workflows: string;
   tryAgain: string;
@@ -324,7 +323,6 @@ const EN: HomeWords = {
   selectNone: 'Select none',
   deleteMany: 'Delete {n} sessions?',
   deleteManyNote: 'They are deleted from the computer with everything in them. This cannot be undone.',
-  workflowTasks: 'Workflow tasks',
   marketplace: 'Marketplace',
   workflows: 'Workflows',
   tryAgain: 'That did not work. Try again.',
@@ -489,7 +487,6 @@ const ZH: HomeWords = {
   selectNone: '全不选',
   deleteMany: '删除 {n} 个会话？',
   deleteManyNote: '会话和其中的全部内容会从电脑上删除，无法撤销。',
-  workflowTasks: '工作流需求',
   marketplace: '市场',
   workflows: '工作流',
   tryAgain: '没有改成，请重试。',

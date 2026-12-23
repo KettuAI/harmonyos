@@ -15,3 +15,16 @@ export function withAlpha(color: string, alpha: number): string {
   const a = Math.round(Math.max(0, Math.min(1, alpha)) * 255).toString(16).toUpperCase();
   return `#${a.length < 2 ? '0' + a : a}${rgb}`;
 }
+
+/** `ink` (#AARRGGBB) as it looks laid over the solid `ground` (#RRGGBB); `ink` itself over anything else. */
+export function laidOver(ground: string, ink: string): string {
+  if (ground.length !== 7 || ink.length !== 9) return ink;
+  const part = (color: string, at: number): number => parseInt(color.substring(at, at + 2), 16);
+  const alpha = part(ink, 1) / 255;
+  let out = '#';
+  for (let i = 0; i < 3; i++) {
+    const mixed = Math.round(part(ground, 1 + i * 2) * (1 - alpha) + part(ink, 3 + i * 2) * alpha);
+    out += mixed.toString(16).padStart(2, '0');
+  }
+  return out;
+}

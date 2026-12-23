@@ -45,7 +45,6 @@ export struct BotsTabView {
   @Prop strings: KettuStrings;
   @Prop isDark: boolean = false;
   @Prop bottomSpace: number = 96;
-  @Prop @Watch('onCreateTrigger') createTrigger: number = 0;
 
   @State refreshing: boolean = false;
   @State channelOpen: boolean = false;
@@ -91,12 +90,6 @@ export struct BotsTabView {
   private setSortMode(mode: BotListSortMode): void {
     this.sortMode = mode;
     writeAppearancePref(BOT_SORT_PREF_KEY, mode);
-  }
-
-  onCreateTrigger(): void {
-    if (this.createTrigger > 0) {
-      this.openNewBot('');
-    }
   }
 
   private targetHosts(): HostSummary[] {

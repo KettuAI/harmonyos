@@ -1,22 +1,12 @@
 // Bilingual EN + zh-Hans copy for Workstream H1 additions:
-// HomeBotsStrip, EditProjectSheet, HostFolderBrowser New Folder, complete Session menu &
+// EditProjectSheet, HostFolderBrowser New Folder, complete Session menu &
 // Archive-with-children confirmation, GlobalSearch Clear, and New Session v21 Block Layout.
 
 import type { AppLanguage } from './Strings';
 
 export interface HomeNewSessionStrings {
   // Home Bots strip
-  botsWaitingCount: string;
-  botIdleOne: string;
-  botIdleMany: string;
   reviewAction: string;
-  dismissAction: string;
-  botPeekWorking: string;
-  botPeekQueued: string;
-  botPeekDoneToday: string;
-  botPeekNothing: string;
-  botPeekWaitingSuffix: string;
-  botPeekPaused: string;
   botWorkReadOnlyNote: string;
 
   // Home & Project actions
@@ -32,22 +22,12 @@ export interface HomeNewSessionStrings {
   archiveProjectUnarchive: string;
   showArchivedCount: string;
   sortBy: string;
-  sortActivity: string;
   sortCreated: string;
   sortName: string;
   sortCustom: string;
-  hideEmptyProjects: string;
   showEmptyProjects: string;
-  showBots: string;
   collapseAll: string;
   expandAll: string;
-  viewList: string;
-  viewTree: string;
-  groupByComputer: string;
-  groupFlat: string;
-  allEmptyHidden: string;
-  showAllProjects: string;
-  holdDragHint: string;
 
   // EditProjectSheet
   displayNameLabel: string;
@@ -189,17 +169,7 @@ export interface HomeNewSessionStrings {
 }
 
 const EN_STRINGS: HomeNewSessionStrings = {
-  botsWaitingCount: '{n} waiting',
-  botIdleOne: '1 Bot has been idle for 30+ days',
-  botIdleMany: '{n} Bots have been idle for 30+ days',
   reviewAction: 'Review',
-  dismissAction: 'Dismiss',
-  botPeekWorking: 'Working',
-  botPeekQueued: 'Queued',
-  botPeekDoneToday: 'Done today',
-  botPeekNothing: 'Nothing to do right now',
-  botPeekWaitingSuffix: 'waiting',
-  botPeekPaused: 'Paused',
   botWorkReadOnlyNote: 'Bot work sessions are read-only.',
 
   openProject: 'Open project',
@@ -214,22 +184,12 @@ const EN_STRINGS: HomeNewSessionStrings = {
   archiveProjectUnarchive: 'Unarchive project',
   showArchivedCount: 'Show archived ({n})',
   sortBy: 'Sort by',
-  sortActivity: 'Activity',
   sortCreated: 'Created',
   sortName: 'Name',
   sortCustom: 'Custom',
-  hideEmptyProjects: 'Hide empty projects',
   showEmptyProjects: 'Show empty projects',
-  showBots: 'Show Bots',
   collapseAll: 'Collapse all',
   expandAll: 'Expand all',
-  viewList: 'Project list',
-  viewTree: 'Expanded tree',
-  groupByComputer: 'By computer',
-  groupFlat: 'Flat list',
-  allEmptyHidden: 'All {n} empty projects are hidden.',
-  showAllProjects: 'Show empty projects',
-  holdDragHint: 'Hold and drag to reorder',
 
   displayNameLabel: 'Display name',
   displayNamePlaceholder: 'Project name',
@@ -366,17 +326,7 @@ const EN_STRINGS: HomeNewSessionStrings = {
 };
 
 const ZH_STRINGS: HomeNewSessionStrings = {
-  botsWaitingCount: '{n} 项待处理',
-  botIdleOne: '1 个 Bot 已闲置超过 30 天',
-  botIdleMany: '{n} 个 Bot 已闲置超过 30 天',
   reviewAction: '查看',
-  dismissAction: '忽略',
-  botPeekWorking: '工作中',
-  botPeekQueued: '排队中',
-  botPeekDoneToday: '今日完成',
-  botPeekNothing: '当前暂无待办',
-  botPeekWaitingSuffix: '待处理',
-  botPeekPaused: '已暂停',
   botWorkReadOnlyNote: 'Bot 工作会话为只读。',
 
   openProject: '打开项目',
@@ -391,22 +341,12 @@ const ZH_STRINGS: HomeNewSessionStrings = {
   archiveProjectUnarchive: '取消归档项目',
   showArchivedCount: '查看已归档 ({n})',
   sortBy: '排序方式',
-  sortActivity: '最近活跃',
   sortCreated: '创建时间',
   sortName: '名称',
   sortCustom: '自定义',
-  hideEmptyProjects: '隐藏空项目',
   showEmptyProjects: '显示空项目',
-  showBots: '显示 Bots',
   collapseAll: '全部收起',
   expandAll: '全部展开',
-  viewList: '项目列表',
-  viewTree: '展开树',
-  groupByComputer: '按电脑分组',
-  groupFlat: '平铺列表',
-  allEmptyHidden: '已隐藏全部 {n} 个空项目。',
-  showAllProjects: '显示空项目',
-  holdDragHint: '长按拖动可调整顺序',
 
   displayNameLabel: '显示名称',
   displayNamePlaceholder: '项目名称',

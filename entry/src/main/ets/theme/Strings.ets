@@ -8,8 +8,6 @@ export interface KettuStrings {
   tabSessions: string;
   tabBots: string;
   tabArtifacts: string;
-  tabRoutines: string;
-  tabUsage: string;
   youWorkflows: string;
   navHosts: string;
   navSettings: string;
@@ -179,10 +177,6 @@ export interface KettuStrings {
   languageFooter: string;
 
   // Home shell & You screen (Kettu for Android HomeScreen / YouScreen)
-  greetMorning: string;
-  greetAfternoon: string;
-  greetEvening: string;
-  greetLate: string;
   homeNeedYou: string;
   homeRunning: string;
   homeReady: string;
@@ -588,56 +582,15 @@ export interface KettuStrings {
   hostCloudOffBadge: string;
   hostCloudOffNote: string;
   // 首页多机器分组、展示配置菜单与双模式自定义拖拽排序
-  homeStyleProjectList: string;
-  homeStyleExpandableTree: string;
-  homeLayoutByComputer: string;
-  homeLayoutFlatList: string;
-  homeSortBy: string;
-  homeSortCustom: string;
-  homeSortRecentActivity: string;
-  homeSortRecentShort: string;
-  homeSortName: string;
   homeShowEmptyProjects: string;
-  homeShowBots: string;
-  homeCollapseAll: string;
-  homeExpandAll: string;
-  homeCollapseAllProjects: string;
-  homeExpandAllProjects: string;
-  homeTreeOpenProject: string;
-  homeTreeAllCount: string;
-  homeTreeEmpty: string;
-  homeTreeWaiting: string;
-  homeTreeLimit: string;
-  homeTreeFailed: string;
-  homeSessionPin: string;
-  homeSessionUnpin: string;
-  homeSessionMarkUnread: string;
-  homeSessionArchive: string;
-  homeEmptyHiddenPill: string;
-  homeCollapseHost: string;
-  homeExpandHost: string;
-  homeShowOnlyHost: string;
-  homeComputerSettings: string;
-  homeWaitingCount: string;
-  homeRunningCount: string;
   homeUpdateNeeded: string;
   homeUpdating: string;
   homeHeaderRelay: string;
   homeHeaderOfflineSince: string;
-  homeNoProjectsYet: string;
-  homeEmptyProjectsOne: string;
-  homeEmptyProjectsMany: string;
-  homeShowAction: string;
-  homeProjectCountOne: string;
-  homeProjectCountMany: string;
-  homeSyncedWithDesktop: string;
   homeOrderTabProjects: string;
   homeOrderTabComputers: string;
   homeComputersOrderNote: string;
   homeFlatOrderNote: string;
-  homeDoubleTapExpand: string;
-  homeDoubleTapCollapse: string;
-  homeProjectOptions: string;
   // 自建中继免账号发现与配对文案
   ownDiscSectionTitle: string;
   ownDiscOnlineHint: string;
@@ -676,8 +629,6 @@ const EN_STRINGS: KettuStrings = {
   tabSessions: 'Sessions',
   tabBots: 'Bots',
   tabArtifacts: 'Artifacts',
-  tabRoutines: 'Routines',
-  tabUsage: 'Usage',
   youWorkflows: 'Workflows',
   navHosts: 'Computers',
   navSettings: 'Settings',
@@ -837,10 +788,6 @@ const EN_STRINGS: KettuStrings = {
   appIconUnsupported: 'Alternate icons are an AppGallery feature; they are not available in this build',
   languageFooter: 'Agents keep answering in the language you write to them.',
 
-  greetMorning: 'Good morning',
-  greetAfternoon: 'Good afternoon',
-  greetEvening: 'Good evening',
-  greetLate: 'Up late',
   homeNeedYou: '%d need you',
   homeRunning: '%d running',
   homeReady: '%d ready',
@@ -1240,56 +1187,15 @@ const EN_STRINGS: KettuStrings = {
   hostPromptSuggestionsSub: 'Suggest a likely follow-up in the empty composer after a turn.',
   hostCloudOffBadge: 'Cloud off',
   hostCloudOffNote: 'Kettu Cloud is turned off on this computer. Reports save locally and cloud sharing is disabled.',
-  homeStyleProjectList: 'Project list',
-  homeStyleExpandableTree: 'Expandable tree',
-  homeLayoutByComputer: 'By computer',
-  homeLayoutFlatList: 'Flat list',
-  homeSortBy: 'Sort by',
-  homeSortCustom: 'Custom',
-  homeSortRecentActivity: 'Recent activity',
-  homeSortRecentShort: 'Recent',
-  homeSortName: 'Name',
   homeShowEmptyProjects: 'Show empty projects',
-  homeShowBots: 'Show Bots',
-  homeCollapseAll: 'Collapse all',
-  homeExpandAll: 'Expand all',
-  homeCollapseAllProjects: 'Collapse all projects',
-  homeExpandAllProjects: 'Expand all projects',
-  homeTreeOpenProject: 'Open project',
-  homeTreeAllCount: 'All {n}',
-  homeTreeEmpty: 'Empty',
-  homeTreeWaiting: 'Waiting',
-  homeTreeLimit: 'Limit',
-  homeTreeFailed: 'Failed',
-  homeSessionPin: 'Pin',
-  homeSessionUnpin: 'Unpin',
-  homeSessionMarkUnread: 'Mark as unread',
-  homeSessionArchive: 'Archive',
-  homeEmptyHiddenPill: '{n} empty hidden',
-  homeCollapseHost: 'Collapse {host}',
-  homeExpandHost: 'Expand {host}',
-  homeShowOnlyHost: 'Show only {host}',
-  homeComputerSettings: 'Computer settings',
-  homeWaitingCount: '{n} waiting',
-  homeRunningCount: '{n} running',
   homeUpdateNeeded: 'Update needed',
   homeUpdating: 'Updating…',
   homeHeaderRelay: 'Relay',
   homeHeaderOfflineSince: 'Offline · {when}',
-  homeNoProjectsYet: 'No projects yet',
-  homeEmptyProjectsOne: '1 project with no sessions',
-  homeEmptyProjectsMany: '{n} projects with no sessions',
-  homeShowAction: 'Show',
-  homeProjectCountOne: '1 project',
-  homeProjectCountMany: '{n} projects',
-  homeSyncedWithDesktop: 'Synced with desktop',
   homeOrderTabProjects: 'Projects',
   homeOrderTabComputers: 'Computers',
   homeComputersOrderNote: 'Applies to Home and the computer switcher on this device. Offline computers can still be reordered.',
   homeFlatOrderNote: 'Flat order is saved on this device across computers, without changing desktop project order.',
-  homeDoubleTapExpand: 'Double-tap to expand',
-  homeDoubleTapCollapse: 'Double-tap to collapse',
-  homeProjectOptions: 'Project options',
   ownDiscSectionTitle: 'Computers on your own relay',
   ownDiscOnlineHint: 'Online · Own relay',
   ownDiscEmpty: 'No unpaired computers are online on this relay right now.',
@@ -1326,8 +1232,6 @@ const ZH_STRINGS: KettuStrings = {
   tabSessions: '会话',
   tabBots: 'Bots',
   tabArtifacts: '产物',
-  tabRoutines: '定时任务',
-  tabUsage: '用量',
   youWorkflows: '工作流',
   navHosts: '电脑',
   navSettings: '设置',
@@ -1487,10 +1391,6 @@ const ZH_STRINGS: KettuStrings = {
   appIconUnsupported: '自定义图标是应用市场特性，此安装方式不支持',
   languageFooter: '智能体仍会用你发消息的语言回复。',
 
-  greetMorning: '早上好',
-  greetAfternoon: '下午好',
-  greetEvening: '晚上好',
-  greetLate: '夜深了',
   homeNeedYou: '%d 个等你',
   homeRunning: '%d 个运行中',
   homeReady: '%d 个已就绪',
@@ -1887,56 +1787,15 @@ const ZH_STRINGS: KettuStrings = {
   hostPromptSuggestionsSub: '每轮结束后，在空输入框里给出可能要发的下一条消息。',
   hostCloudOffBadge: '云服务已关闭',
   hostCloudOffNote: '这台电脑关闭了 Kettu 云服务：问题报告仅保存在本地，不启用云端分享。',
-  homeStyleProjectList: '项目列表',
-  homeStyleExpandableTree: '展开树',
-  homeLayoutByComputer: '按电脑分组',
-  homeLayoutFlatList: '平铺列表',
-  homeSortBy: '排序方式',
-  homeSortCustom: '自定义',
-  homeSortRecentActivity: '最近活跃',
-  homeSortRecentShort: '最近',
-  homeSortName: '名称',
   homeShowEmptyProjects: '显示空项目',
-  homeShowBots: '显示 Bots',
-  homeCollapseAll: '全部折叠',
-  homeExpandAll: '全部展开',
-  homeCollapseAllProjects: '折叠全部项目',
-  homeExpandAllProjects: '展开全部项目',
-  homeTreeOpenProject: '打开项目',
-  homeTreeAllCount: '全部 {n}',
-  homeTreeEmpty: '空',
-  homeTreeWaiting: '待处理',
-  homeTreeLimit: '限额',
-  homeTreeFailed: '失败',
-  homeSessionPin: '置顶',
-  homeSessionUnpin: '取消置顶',
-  homeSessionMarkUnread: '标为未读',
-  homeSessionArchive: '归档',
-  homeEmptyHiddenPill: '已隐藏 {n} 个空项目',
-  homeCollapseHost: '折叠 {host}',
-  homeExpandHost: '展开 {host}',
-  homeShowOnlyHost: '仅显示 {host}',
-  homeComputerSettings: '电脑设置',
-  homeWaitingCount: '{n} 项待处理',
-  homeRunningCount: '{n} 运行中',
   homeUpdateNeeded: '需要更新',
   homeUpdating: '正在更新…',
   homeHeaderRelay: '中继',
   homeHeaderOfflineSince: '离线 · {when}',
-  homeNoProjectsYet: '暂无项目',
-  homeEmptyProjectsOne: '1 个项目暂无会话',
-  homeEmptyProjectsMany: '{n} 个项目暂无会话',
-  homeShowAction: '显示',
-  homeProjectCountOne: '1 个项目',
-  homeProjectCountMany: '{n} 个项目',
-  homeSyncedWithDesktop: '与桌面同步',
   homeOrderTabProjects: '项目',
   homeOrderTabComputers: '电脑',
   homeComputersOrderNote: '应用于此设备的首页与电脑切换器。离线的电脑同样可以调整顺序。',
   homeFlatOrderNote: '平铺顺序仅保存在此设备上，支持跨电脑排列，不会改动各电脑桌面端的项目顺序。',
-  homeDoubleTapExpand: '轻点两下以展开',
-  homeDoubleTapCollapse: '轻点两下以折叠',
-  homeProjectOptions: '项目选项',
   ownDiscSectionTitle: '自建中继上的电脑',
   ownDiscOnlineHint: '在线 · 自建中继',
   ownDiscEmpty: '此自建中继上暂无未配对的在线电脑。',

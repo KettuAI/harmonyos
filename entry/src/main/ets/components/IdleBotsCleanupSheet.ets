@@ -1,4 +1,4 @@
-// 30-day Idle Bots Cleanup Sheet — 1:1 port of Kettu for iOS IdleBotsCleanupSheet in HomeBotsSection.swift:
+// 30-day Idle Bots Cleanup Sheet — 1:1 port of Kettu for iOS IdleBotsCleanupSheet:
 // Lets the user dismiss (remind in 30 days via store.dismissIdleBots), Pause, Open, or Delete idle Bots.
 
 import { botLastWorkTimestamp } from '@kettu/kit';

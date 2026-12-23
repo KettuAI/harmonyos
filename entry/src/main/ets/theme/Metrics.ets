@@ -62,13 +62,6 @@ export class MenuSize {
   static readonly row: number = 44;
 }
 
-/** Window widths at which columns appear. */
-export class Breakpoint {
-  static readonly listColumn: number = 850;
-  static readonly threeColumns: number = 1100;
-  static readonly thread: number = 700;
-}
-
 /** Milliseconds. */
 export class Motion {
   static readonly fold: number = 220;
