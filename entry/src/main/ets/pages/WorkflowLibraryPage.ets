@@ -23,6 +23,7 @@ import {
 } from '../theme/WorkflowStrings';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
+import { BackArrow } from '../components/BackStep';
 
 const GROUP_ORDER: WorkflowGroupKind[] = ['official', 'community', 'added', 'yours'];
 
@@ -136,7 +137,7 @@ export struct WorkflowLibraryPage {
         // Header bar
         Row({ space: 10 }) {
           Stack({ alignContent: Alignment.Center }) {
-            KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+            BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
           }
           .width(36)
           .height(36)
@@ -284,6 +285,7 @@ export struct WorkflowLibraryPage {
             .padding({ left: 16, right: 16, top: 8, bottom: this.bottomInset + 32 })
             .alignItems(HorizontalAlign.Start);
           }
+          .align(Alignment.Top)
           .width('100%')
           .height('100%')
           .scrollBar(BarState.Off)

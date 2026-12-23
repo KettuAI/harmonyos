@@ -127,7 +127,9 @@ import { LaunchSplash } from '../components/LaunchSplash';
 import { PairingRequestSheet } from '../components/PairingRequestSheet';
 import { emptySecuritySnapshot, SECURITY_LOCK_STATE_KEY, SecurityLockSnapshot } from '../state/SecurityLockStore';
 import { appUpdateStore } from '../state/AppUpdateStore';
-import { settingsBack, SettingsScroll } from '../state/SettingsTrail';
+import { SettingsScroll } from '../state/SettingsScroll';
+import { settingsBack } from '../state/SettingsTrail';
+import { backSteps } from '../state/BackSteps';
 import { ArchivedSessionsPage } from './ArchivedSessionsPage';
 import { ArtifactsTabView } from './ArtifactsTabView';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
@@ -187,6 +189,7 @@ import { WelcomeView } from './WelcomeView';
 import { WorkflowDetailPage } from './WorkflowDetailPage';
 import { WorkflowLibraryPage } from './WorkflowLibraryPage';
 import { WorktreeSettingsPage } from './WorktreeSettingsPage';
+import { BackArrow } from '../components/BackStep';
 
 type NavRouteKind =
   | 'project'
@@ -359,7 +362,8 @@ struct Index {
   @State hostsRemoteAccessHostId: string = '';
   // Folds to one glass circle while scrolling down; unfolds at the top or when tapped.
   @State dockExpanded: boolean = true;
-  private routeSeq: number = 1;
+  // When the workbench opened, in the order of `backSteps`: what opened inside it since closes before it does.
+  private workbenchOpened: number = 0;
   private sessionActionSeq: number = 1;
   private themeEventUnsub: HostEventUnsubscribe | null = null;
 
@@ -555,11 +559,13 @@ struct Index {
       if (target === null && this.workbenchOpen && this.workbenchTarget === null) {
         this.workbenchOpen = false;
       } else {
+        if (!this.workbenchOpen) this.workbenchOpened = backSteps.tick();
         this.workbenchTarget = target;
         this.workbenchOpen = true;
       }
       return;
     }
+    if (!this.phoneWorkbenchOpen) this.workbenchOpened = backSteps.tick();
     this.phoneWorkbenchTarget = target;
     this.phoneWorkbenchOpen = true;
   }
@@ -600,6 +606,7 @@ struct Index {
 
   private switchToTab(index: number): void {
     this.currentTab = index;
+    backSteps.tab = index;
     this.tabScrolled = false;
     if (index === 1) {
       this.store.showArtifactLibrary(true);
@@ -617,7 +624,7 @@ struct Index {
   }
 
   private nextRouteId(): number {
-    return this.routeSeq++;
+    return backSteps.tick();
   }
 
   private pushRoute(route: NavRoute): void {
@@ -698,7 +705,7 @@ struct Index {
       return true;
     }
     if (this.phoneWorkbenchOpen) {
-      this.phoneWorkbenchOpen = false;
+      if (!backSteps.back(this.workbenchOpened)) this.phoneWorkbenchOpen = false;
       return true;
     }
     if (this.store.requestSheetOpen) {
@@ -717,6 +724,7 @@ struct Index {
       this.store.closePairingSheet();
       return true;
     }
+    if (this.store.showsOnboarding && backSteps.back()) return true;
     if (this.store.showsOnboarding && this.store.onboardingStep === 'pair') {
       this.store.onboardingStep = 'welcome';
       return true;
@@ -726,9 +734,11 @@ struct Index {
       return true;
     }
     if (this.isSplitLayout() && !this.layoutMetrics().canDockSidebar && this.workbenchOpen) {
-      this.workbenchOpen = false;
+      if (!backSteps.back(this.workbenchOpened)) this.workbenchOpen = false;
       return true;
     }
+    // The arrow of the page that shows, or what opened inside that page: back does what a tap on it does.
+    if (backSteps.back(this.topRoute()?.id)) return true;
     const top = this.topRoute();
     if (top?.kind === 'hosts' && this.hostsRemoteAccessHostId.length > 0) {
       this.hostsRemoteAccessHostId = '';
@@ -995,6 +1005,7 @@ struct Index {
     if (this.isSplitLayout()) {
       this.navStack = [];
       this.currentTab = 0;
+      backSteps.tab = 0;
     } else {
       this.pushRoute({ id: this.nextRouteId(), kind: 'bot_hub', hostId, botId });
     }
@@ -1112,6 +1123,7 @@ struct Index {
     if (this.isSplitLayout() && this.topRoute()?.kind !== 'subSessions') {
       this.navStack = [];
       this.currentTab = 0;
+      backSteps.tab = 0;
     } else {
       this.pushRoute({ id: this.nextRouteId(), kind: 'session', sessionId: fullSessionId, entryId });
     }
@@ -2336,7 +2348,7 @@ struct Index {
       Column() {
         Row({ space: 10 }) {
           Stack({ alignContent: Alignment.Center }) {
-            KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette().ink });
+            BackArrow({ iconSize: 18, tint: this.palette().ink, onBack: (): void => { this.popRoute(); } });
           }
           .width(36)
           .height(36)
@@ -2730,7 +2742,10 @@ struct Index {
               }
             },
             onDismissDrawerSidebar: (): void => { this.sidebarOpenCompact = false; },
-            onToggleWorkbench: (): void => { this.workbenchOpen = !this.workbenchOpen; },
+            onToggleWorkbench: (): void => {
+              this.workbenchOpen = !this.workbenchOpen;
+              if (this.workbenchOpen) this.workbenchOpened = backSteps.tick();
+            },
             onSelectTab: (idx: number): void => {
               if (this.navStack.length > 0 && idx !== this.currentTab) {
                 this.navStack = [];
@@ -3745,6 +3760,7 @@ struct Index {
           .animationDuration(0)
           .onChange((index: number) => {
             this.currentTab = index;
+            backSteps.tab = index;
             this.tabScrolled = false;
           })
           .width('100%')

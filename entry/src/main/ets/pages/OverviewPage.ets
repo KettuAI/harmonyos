@@ -850,6 +850,7 @@ export struct OverviewPage {
       .padding({ left: 14, right: 14, top: 10, bottom: this.bottomInset + 88 })
       .alignItems(HorizontalAlign.Start);
     }
+    .align(Alignment.Top)
     .width('100%')
     .layoutWeight(1)
     .scrollBar(BarState.Off)

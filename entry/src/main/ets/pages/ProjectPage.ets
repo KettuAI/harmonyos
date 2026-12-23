@@ -58,6 +58,7 @@ import { rowDustCoordinator } from '../components/RowDustOverlay';
 import { TurnDots } from '../components/TurnDots';
 import { NewSubSessionPage } from './NewSubSessionPage';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { BackArrow } from '../components/BackStep';
 
 interface ProjectPinWireParams {
   path: string | null;
@@ -937,7 +938,7 @@ export struct ProjectPage {
                 colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
                 inactiveColor: this.palette.card,
               });
-            KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+            BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
             if (this.waitingElsewhere() > 0) {
               Text(this.waitingElsewhere() > 99 ? '99+' : String(this.waitingElsewhere()))
                 .fontSize(10)

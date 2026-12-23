@@ -34,6 +34,7 @@ import { ProjectIconMark } from '../components/ProjectIconMark';
 import { rowDustCoordinator } from '../components/RowDustOverlay';
 import type { DustDissolvePiece } from '../components/RowDustOverlay';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { BackArrow } from '../components/BackStep';
 
 interface DeleteConfirmTarget {
   sessions: SessionSummary[];
@@ -439,7 +440,7 @@ export struct ArchivedSessionsPage {
                   colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
                   inactiveColor: this.palette.card,
                 });
-              KettuIcon({ icon: 'back', iconSize: 17, tint: this.palette.ink });
+              BackArrow({ iconSize: 17, tint: this.palette.ink, onBack: (): void => this.onBack() });
             }
             .width(36)
             .height(36)

@@ -31,6 +31,7 @@ import { DARK_PALETTE, ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { BackArrow } from '../components/BackStep';
 
 function setDraftMap(src: Record<string, string>, key: string, val: string): Record<string, string> {
   const next: Record<string, string> = {};
@@ -523,7 +524,7 @@ export struct MarketplacePluginPage {
     Column({ space: 0 }) {
       Row({ space: 10 }) {
         Button({ type: ButtonType.Circle }) {
-          KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+          BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
         }
         .width(40)
         .height(40)
@@ -561,6 +562,7 @@ export struct MarketplacePluginPage {
           .width('100%')
           .padding({ left: 16, right: 16, top: 4, bottom: 32 + this.bottomInset });
         }
+        .align(Alignment.Top)
         .layoutWeight(1)
         .scrollBar(BarState.Off);
       }

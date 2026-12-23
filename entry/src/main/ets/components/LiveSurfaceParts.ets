@@ -650,6 +650,7 @@ export struct DeviceSetupChecklistView {
       .width('100%')
       .padding(16);
     }
+    .align(Alignment.Top)
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.desk);

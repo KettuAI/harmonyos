@@ -179,6 +179,7 @@ export struct OverviewResolvedView {
       .width('100%')
       .alignItems(HorizontalAlign.Center);
     }
+    .align(Alignment.Top)
     .width('100%')
     .layoutWeight(1)
     .scrollBar(BarState.Off)

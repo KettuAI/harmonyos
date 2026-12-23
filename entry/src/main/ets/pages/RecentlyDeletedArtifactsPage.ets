@@ -13,6 +13,7 @@ import { artifactCopy, artifactDeletePermanentTitle } from '../theme/ArtifactStr
 import { scaledFont } from '../theme/Typography';
 import { KettuIcon } from '../components/KettuIcon';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
+import { BackArrow } from '../components/BackStep';
 
 @Component
 export struct RecentlyDeletedArtifactsPage {
@@ -158,7 +159,7 @@ export struct RecentlyDeletedArtifactsPage {
     Stack({ alignContent: Alignment.TopStart }) {
       Column({ space: 0 }) {
         Row({ space: 10 }) {
-          Row() { KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink }); }
+          Row() { BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() }); }
             .width(36).height(36).borderRadius(18)
             .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
               policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
@@ -222,7 +223,7 @@ export struct RecentlyDeletedArtifactsPage {
             Text(this.copy().trashFooter)
               .fontSize(12.5).fontColor(this.palette.ink3).padding({ top: 8, left: 4, right: 4 }).width('100%');
           }.padding(16);
-        }.layoutWeight(1).width('100%');
+        }.align(Alignment.Top).layoutWeight(1).width('100%');
       }
       .width('100%').height('100%').backgroundColor(this.palette.app);
 

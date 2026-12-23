@@ -390,6 +390,7 @@ export struct MarketplaceImportAllSheet {
           .width('100%')
           .padding({ left: 16, right: 16, top: 4, bottom: 16 });
         }
+        .align(Alignment.Top)
         .layoutWeight(1)
         .scrollBar(BarState.Off);
       }
@@ -655,6 +656,7 @@ export struct MarketplaceAddGitHubSheet {
         .width('100%')
         .padding({ left: 16, right: 16, top: 4, bottom: 16 });
       }
+      .align(Alignment.Top)
       .layoutWeight(1)
       .scrollBar(BarState.Off);
 
@@ -1043,6 +1045,7 @@ export struct MarketplaceAddFolderSheet {
           .width('100%')
           .padding({ left: 16, right: 16, top: 4, bottom: 16 });
         }
+        .align(Alignment.Top)
         .layoutWeight(1)
         .scrollBar(BarState.Off);
 
@@ -1304,6 +1307,7 @@ export struct MarketplaceBuiltInSheet {
         .width('100%')
         .padding({ left: 16, right: 16, top: 4, bottom: 28 });
       }
+      .align(Alignment.Top)
       .layoutWeight(1)
       .scrollBar(BarState.Off);
     }

@@ -171,6 +171,7 @@ export struct HarnessLogSheet {
         .padding(12)
         .width('100%');
       }
+      .align(Alignment.Top)
       .layoutWeight(1)
       .backgroundColor(this.palette.codeBlock)
       .borderRadius(12)

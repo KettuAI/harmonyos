@@ -57,6 +57,7 @@ import { PageTitleBar } from '../components/PageTitleBar';
 import { showAppToast } from '../components/ToastOverlay';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { BackArrow } from '../components/BackStep';
 
 function rawIdFromFullSession(fullSessionId: string): string {
   const idx = fullSessionId.indexOf('/');
@@ -284,7 +285,7 @@ export struct ComputerLiveView {
       if (!this.embedded) {
         Row({ space: 10 }) {
           if (this.onClose !== undefined) {
-            Row() { KettuIcon({ icon: 'back', iconSize: 17, tint: this.palette.ink }); }
+            Row() { BackArrow({ iconSize: 17, tint: this.palette.ink, onBack: (): void => { this.onClose?.(); } }); }
               .width(34).height(34).borderRadius(17).backgroundColor(this.palette.subtle)
               .justifyContent(FlexAlign.Center)
               .onClick((): void => { this.onClose?.(); });
@@ -525,6 +526,7 @@ export struct ComputerLiveView {
           .width('100%')
           .padding(16);
         }
+        .align(Alignment.Top)
         .layoutWeight(1)
         .width('100%')
         .backgroundColor(this.palette.desk);
@@ -960,6 +962,7 @@ export struct ComputerUsePage {
         .padding({ left: 16, right: 16, top: 12, bottom: 32 + this.bottomInset })
         .width('100%');
       }
+      .align(Alignment.Top)
       .layoutWeight(1)
       .scrollBar(BarState.Off);
     }

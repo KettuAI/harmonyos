@@ -83,6 +83,7 @@ import { TaskStepsCard, WorkflowSheet } from '../components/WorkflowSheet';
 import { resolveNewWorktree } from '../components/WorktreeSheet';
 import type { WorktreeDraftChoice } from '../components/WorktreeSheet';
 import { WorktreeSettingsPage } from './WorktreeSettingsPage';
+import { BackArrow } from '../components/BackStep';
 
 type NewSessionModeTab = 'session' | 'workflow';
 
@@ -919,7 +920,7 @@ export struct NewSessionPage {
             colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
             inactiveColor: this.palette.card,
           });
-        KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+        BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
       }
       .width(38)
       .height(38)

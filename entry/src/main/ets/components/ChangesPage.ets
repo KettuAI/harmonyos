@@ -40,6 +40,7 @@ import {
 import { KettuIcon } from './KettuIcon';
 import { askLinkConfirmation } from './LinkConfirmationSheet';
 import { TurnDots } from './TurnDots';
+import { BackArrow } from './BackStep';
 
 function buildMultiHunkDiff(result: GitFileDiffResult): DiffFile {
   const oldLines = result.oldText !== undefined ? result.oldText.split('\n') : [];
@@ -565,7 +566,7 @@ export struct ChangesPage {
       } else if (this.selectedDiff !== null) {
         Column({ space: 0 }) {
           Row({ space: 8 }) {
-            Row() { KettuIcon({ icon: 'back', iconSize: 16, tint: this.palette.ink }); }
+            Row() { BackArrow({ iconSize: 16, tint: this.palette.ink, onBack: (): void => { this.selectedDiff = null; } }); }
               .width(30).height(30).borderRadius(15).backgroundColor(this.palette.subtle)
               .justifyContent(FlexAlign.Center)
               .onClick((): void => { this.selectedDiff = null; });
@@ -594,12 +595,12 @@ export struct ChangesPage {
                 textSizeIndex: this.store.textSizeIndex,
               });
             }.padding(12);
-          }.layoutWeight(1).width('100%');
+          }.align(Alignment.Top).layoutWeight(1).width('100%');
         }.layoutWeight(1).width('100%');
       } else if (this.selectedCommit !== null) {
         Column({ space: 0 }) {
           Row({ space: 8 }) {
-            Row() { KettuIcon({ icon: 'back', iconSize: 16, tint: this.palette.ink }); }
+            Row() { BackArrow({ iconSize: 16, tint: this.palette.ink, onBack: (): void => { this.selectedCommit = null; } }); }
               .width(30).height(30).borderRadius(15).backgroundColor(this.palette.subtle)
               .justifyContent(FlexAlign.Center)
               .onClick((): void => { this.selectedCommit = null; });
@@ -630,7 +631,7 @@ export struct ChangesPage {
                 .onClick((): void => { void this.openDiffAt(idx, this.selectedCommit?.oid ?? null); });
               }, (f: GitChangedFileItem): string => f.path);
             }.padding(14);
-          }.layoutWeight(1).width('100%');
+          }.align(Alignment.Top).layoutWeight(1).width('100%');
         }.layoutWeight(1).width('100%');
       } else if (this.status === null || this.status.repo === null) {
         Column({ space: 8 }) {
@@ -875,6 +876,7 @@ export struct ChangesPage {
           .padding(14)
           .alignItems(HorizontalAlign.Start);
         }
+        .align(Alignment.Top)
         .layoutWeight(1).width('100%');
 
         // Sticky NextStepDock

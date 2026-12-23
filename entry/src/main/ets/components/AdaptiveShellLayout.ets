@@ -24,6 +24,7 @@ import { systemTabletStrings, SystemTabletStrings } from '../theme/SystemTabletS
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 import { ThemeBackgroundLayer } from './ThemeBackgroundLayer';
+import { BackArrow } from './BackStep';
 
 export type AdaptiveWorkbenchContextKind = 'none' | 'session' | 'bot' | 'overview';
 export type AdaptiveWorkbenchPanelId =
@@ -478,7 +479,7 @@ export struct TabletWorkbenchColumn {
     Row({ space: 10 }) {
       if (this.contextKind === 'session' && this.selectedPanel.length > 0) {
         Row({ space: 4 }) {
-          KettuIcon({ icon: 'chevron-left', iconSize: 15, tint: this.palette.control });
+          BackArrow({ icon: 'chevron-left', iconSize: 15, tint: this.palette.control, onBack: (): void => this.onBackToGrid() });
           Text(this.st().shellWorkbenchTitle)
             .fontSize(this.ts(14))
             .fontWeight(FontWeight.Medium)

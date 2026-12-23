@@ -199,6 +199,7 @@ export struct IdleBotsCleanupSheet {
         .width('100%')
         .padding({ left: 16, right: 16, bottom: 26 });
       }
+      .align(Alignment.Top)
       .layoutWeight(1)
       .scrollBar(BarState.Off);
     }

@@ -357,6 +357,7 @@ export struct TaskTimeline {
       .padding({ left: 16, right: 16, top: 12, bottom: this.bottomSpace })
       .alignItems(HorizontalAlign.Start);
     }
+    .align(Alignment.Top)
     .width('100%')
     .height('100%')
     .scrollBar(BarState.Off)

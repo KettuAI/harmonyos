@@ -95,6 +95,7 @@ import { MarkdownText } from '../components/MarkdownText';
 import { TurnDots } from '../components/TurnDots';
 import { BotNewWebhookSheet, BotWebhookSecretSheet } from './BotWebhookDetailPage';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { BackArrow, BackStep } from '../components/BackStep';
 
 type BotLimitField = 'concurrent' | 'daily' | 'time' | 'rounds';
 type BotSettingsSectionKey =
@@ -949,6 +950,7 @@ export struct BotSettingsPage {
         Row({ space: 10 }) {
           Stack({ alignContent: Alignment.Center }) {
             KettuIcon({ icon: 'close', iconSize: 16, tint: this.palette.ink });
+            BackStep({ over: false, onBack: (): void => { this.roleEditorOpen = false; } });
           }
           .width(36)
           .height(36)
@@ -1056,6 +1058,7 @@ export struct BotSettingsPage {
             .borderRadius(16)
             .border({ width: 0.5, color: this.palette.line });
           }
+          .align(Alignment.Top)
           .layoutWeight(1)
           .width('100%')
           .padding({ left: 14, right: 14, bottom: 12 })
@@ -2329,7 +2332,7 @@ export struct BotSettingsPage {
                 colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
                 inactiveColor: this.palette.card,
               });
-            KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+            BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
           }
           .width(38)
           .height(38)

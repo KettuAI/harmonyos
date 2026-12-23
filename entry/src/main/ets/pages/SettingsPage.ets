@@ -43,7 +43,8 @@ import { HostReportPage } from './HostReportPage';
 import { ThemeLibraryPage } from './ThemeLibraryPage';
 import { artifactCacheRoot, deviceCache, folderSize, linkIconCacheRoot, removeFolder } from '../state/DeviceCacheStore';
 import { formatBytes } from '../state/DeviceCache';
-import { settingsBack, settingsForward, SettingsScroll } from '../state/SettingsTrail';
+import { SettingsScroll } from '../state/SettingsScroll';
+import { settingsBack, settingsForward } from '../state/SettingsTrail';
 import { relayRegions, RELAY_REGION_STATE_KEY, RelayRegionSnapshot, emptyRelaySnapshot } from '../state/RelayRegionStore';
 import { SECURITY_LOCK_STATE_KEY, SecurityLockSnapshot, emptySecuritySnapshot } from '../state/SecurityLockStore';
 import {
