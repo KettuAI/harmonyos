@@ -39,7 +39,7 @@ import type { AppLanguage, KettuStrings } from '../theme/Strings';
 import { MONO_FONT_FAMILY, SERIF_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { workflowCopy } from '../theme/WorkflowStrings';
 import { AgentBubble, agentMarkMedia } from './AgentMark';
-import { ComputerDot, hostNeedsKettuUpdate, pickerConnectionText } from './ComputerPicker';
+import { ComputerDot, hostNeedsKettuUpdate, pickerConnectionText } from './HostWay';
 import { KettuSegmented } from './ComposerParts';
 import { HostIcon } from './HostIcon';
 import { KettuIcon } from './KettuIcon';

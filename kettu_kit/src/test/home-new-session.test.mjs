@@ -6,7 +6,6 @@ import {
   buildHomeProjectsSnapshot,
   computeHomeProjectReorder,
   formatUnifiedHostConnection,
-  HOME_BOTS_COLLAPSED_KEY,
   isBooleanOn,
   isValidNewFolderName,
   optionSpeed,
@@ -89,7 +88,6 @@ test('formatUnifiedHostConnection uses Local network, Official relay · Region, 
   assert.equal(formatUnifiedHostConnection(updateHost, [], [], caps, 'en').badge, 'Update Kettu to connect');
   assert.equal(formatUnifiedHostConnection(updateHost, [], [], caps, 'zh-CN').badge, '更新 Kettu 以连接');
   assert.equal(unifiedHostRouteCopy('en').direct, 'Local network');
-  assert.equal(HOME_BOTS_COLLAPSED_KEY, 'homeBotsCollapsed');
 });
 
 test('buildHomeProjectsForHost and buildHomeProjectsSnapshot keep No project first, then pinned by pinnedProjectOrder, then unpinned', () => {

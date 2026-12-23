@@ -49,6 +49,10 @@ import { FleetUpdateBanner, FleetUpdateSheet } from '../components/FleetUpdateSh
 import { HostMarkTile, platformDisplayName } from '../components/HostIcon';
 import { HostLoadLine } from '../components/HostLoadParts';
 import { KettuIcon } from '../components/KettuIcon';
+import { TitlePill } from '../components/GlassParts';
+import { TabTitle } from '../components/TabTopBar';
+import { homeWords } from '../theme/HomeWords';
+import { BarSize } from '../theme/Metrics';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { RemoteAccessPage } from './RemoteAccessPage';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
@@ -587,6 +591,10 @@ export struct HostsView {
   @Prop isDark: boolean = false;
   @Prop strings: KettuStrings;
   @Link remoteAccessHostId: string;
+  /** Stands as a tab: the page under the tabs' own bar, with room for what floats at the bottom. */
+  @Prop asTab: boolean = false;
+  @Prop bottomSpace: number = 0;
+  onDockScroll: (delta: number, atTop: boolean) => void = () => {};
   onBack: () => void = () => {};
   onOpenHost?: (hostId: string) => void;
 
@@ -596,6 +604,32 @@ export struct HostsView {
   @State confirmRemoveId: string = '';
   @State confirmRemoveName: string = '';
   private watchedLoadHosts: string[] = [];
+  private scroller: Scroller = new Scroller();
+
+  @Builder
+  private Title() {
+    Row() {
+      TabTitle({
+        title: homeWords(this.strings.language).computers, palette: this.palette,
+        textSizeIndex: this.store.textSizeIndex, trail: (): void => {
+          this.Add();
+        },
+      });
+    }
+    .margin({ left: -16, right: -16 });
+  }
+
+  @Builder
+  private Add() {
+    Row() {
+      TitlePill({
+        title: homeWords(this.strings.language).add, icon: 'plus', palette: this.palette, isDark: this.isDark,
+        textSizeIndex: this.store.textSizeIndex,
+      });
+    }
+    .accessibilityText(homeWords(this.strings.language).addComputer)
+    .onClick((): void => this.store.openPairingSheet());
+  }
 
   aboutToAppear(): void {
     void this.store.refreshDevices();
@@ -1466,26 +1500,31 @@ export struct HostsView {
     } else {
     Stack() {
       Column({ space: 0 }) {
-        PageTitleBar({
-          title: this.strings.hostsTitle,
-          backLabel: this.strings.back,
-          palette: this.palette,
-          isDark: this.isDark,
-          textStep: this.store.textSizeIndex,
-          menu: {
-            value: [{
-              content: {
-                icon: $r('sys.symbol.plus'),
-                label: this.strings.addComputer,
-                action: () => this.store.openPairingSheet(),
-              },
-            }],
-          },
-          onBack: () => this.onBack(),
-        });
+        if (!this.asTab) {
+          PageTitleBar({
+            title: this.strings.hostsTitle,
+            backLabel: this.strings.back,
+            palette: this.palette,
+            isDark: this.isDark,
+            textStep: this.store.textSizeIndex,
+            menu: {
+              value: [{
+                content: {
+                  icon: $r('sys.symbol.plus'),
+                  label: this.strings.addComputer,
+                  action: () => this.store.openPairingSheet(),
+                },
+              }],
+            },
+            onBack: () => this.onBack(),
+          });
+        }
 
-        Scroll() {
+        Scroll(this.scroller) {
           Column({ space: 20 }) {
+            if (this.asTab) {
+              this.Title();
+            }
             // Top pending pairing approval banner (reopens PairingRequestSheet when tapped)
             if (this.store.frontPairingRequest !== null) {
               Row({ space: 12 }) {
@@ -1709,13 +1748,18 @@ export struct HostsView {
             .width('100%');
           }
           .width('100%')
-          .padding({ left: 16, right: 16, top: 14, bottom: 36 + this.bottomInset });
+          .padding({
+            left: 16, right: 16, top: this.asTab ? BarSize.top : 14,
+            bottom: this.asTab ? this.bottomSpace : 36 + this.bottomInset,
+          });
         }
         .layoutWeight(1)
         .width('100%')
         .align(Alignment.Top)
         .scrollBar(BarState.Off)
-        .edgeEffect(EdgeEffect.Spring);
+        .edgeEffect(EdgeEffect.Spring)
+        .onDidScroll((_x: number, y: number): void =>
+          this.onDockScroll(y, this.scroller.currentOffset().yOffset <= 4));
       }
       .width('100%')
       .height('100%');

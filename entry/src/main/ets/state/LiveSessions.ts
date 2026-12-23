@@ -7,6 +7,7 @@ import type {
   BotDraft, BotExportResult, BotGrantLevel, BotHostProjectMode, BotHostTarget, BotList, BotMemoryProposal,
   BotNewChatResult, BotPairingCode, BotRequest, BotRoutineSummary, BotSendMainResult, BotSpaceList,
   BotSshAccessDecision, BotSshGrantLevel, BotTargetAccessDecision, BotView, BotWebhookInput, BotWebhookSecretResult,
+  BotWorkVisibility,
   BotWorkspaceEntry, BotWorkspaceFileContent, BotWorkspaceList, BranchList, BuiltReportResult, ClaudeSettings,
   CloudflareConnectionResult, ComputerAppChoice, ComputerUseStatus, ConfigChoice,
   ContentRefItem, ControlAskAnswer, DelegatedDaemon, DeviceAccessChoice, DeviceActivityEntry, DeviceReport,
@@ -2975,6 +2976,11 @@ export class LiveSessions {
 
   unarchiveSession(sessionId: string): LiveSessionRequest {
     return this.request('sessions.unarchive', { sessionId: identifier(sessionId) });
+  }
+
+  setBotWorkVisibility(sessionId: string, visibility: BotWorkVisibility): LiveSessionRequest {
+    const params: WireObject = { sessionId: identifier(sessionId), visibility };
+    return this.request('sessions.setBotWorkVisibility', params);
   }
 
   deleteSession(sessionId: string): LiveSessionRequest {

@@ -442,6 +442,8 @@ export interface BotView {
   memoryCount: number;
   lastActivityAt?: number;
   unread?: boolean;
+  /** Its work sessions show in their projects unless one says otherwise; absent means they do not. */
+  showWorkInProjects?: boolean;
   webhookBaseUrl?: string;
   webhookDeliveries?: BotWebhookDelivery[];
   channelReplies?: BotChannelReplyWait[];
@@ -668,6 +670,9 @@ export function botRequestGroupTaskId(req: BotRequest): string {
 
 export type BotSessionRole = 'main' | 'work';
 
+/** Under the project it works in, or only in its Bot's own pages. */
+export type BotWorkVisibility = 'bot_private' | 'project';
+
 export interface BotSessionRef {
   botId: string;
   role: BotSessionRole;
@@ -676,6 +681,8 @@ export interface BotSessionRef {
   botName?: string;
   botHandle?: string;
   sourceKind?: BotRequestSourceKind;
+  /** Where its work session shows; absent from computers that leave it to the Bot. */
+  visibility?: BotWorkVisibility;
 }
 
 export interface BotList {

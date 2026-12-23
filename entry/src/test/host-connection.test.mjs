@@ -885,31 +885,26 @@ test('AppStore sets authoritative relayIsOwn, preserves load metrics in refreshH
 });
 
 test('UI route labels and ArkUI ForEach keys never misclassify official bare-IP relays as own relays', () => {
-  const homeHostGroupsSrc = read('components/HomeHostGroups.ets');
-  const computerPickerSrc = read('components/ComputerPicker.ets');
+  const hostWaySrc = read('components/HostWay.ets');
+  const computerDrawerSrc = read('components/home/ComputerDrawer.ets');
   const hostViewSrc = read('pages/HostViewPage.ets');
-  const homeSessionsSrc = read('pages/HomeSessionsTab.ets');
   const hostsViewSrc = read('pages/HostsView.ets');
   const remoteActivitySrc = read('pages/HostRemoteActivityPage.ets');
 
-  // HomeHostGroups must not classify own relays via isOwnRelayOrigin or relayPreference === 'own'.
-  assert.doesNotMatch(homeHostGroupsSrc, /isOwnRelayOrigin/);
-  assert.doesNotMatch(homeHostGroupsSrc, /relayPreference\s*===\s*'own'/);
-  assert.match(homeHostGroupsSrc, /host\.relayIsOwn\s*===\s*true/);
+  // HostWay must not classify own relays via isOwnRelayOrigin or relayPreference === 'own'.
+  assert.doesNotMatch(hostWaySrc, /isOwnRelayOrigin/);
+  assert.doesNotMatch(hostWaySrc, /relayPreference\s*===\s*'own'/);
+  assert.match(hostWaySrc, /host\.relayIsOwn\s*===\s*true/);
 
-  // ComputerPicker must rely on host.relayIsOwn === true and include relay metadata in ForEach keys.
-  assert.doesNotMatch(computerPickerSrc, /relayPreference\s*===\s*'own'/);
-  assert.match(computerPickerSrc, /host\.relayIsOwn\s*===\s*true/);
-  assert.match(computerPickerSrc, /host\.relayOrigin[\s\S]*host\.relayRegion[\s\S]*host\.relayIsOwn/);
+  // The computer drawer makes a row again when how its computer is reached changes.
+  assert.match(computerDrawerSrc, /host\.relayOrigin[\s\S]*host\.relayRegion[\s\S]*host\.relayIsOwn/);
 
   // HostViewPage distinguishes own vs official relay via relayIsOwn and reacts to RelayRegionStore updates.
   assert.match(hostViewSrc, /h\.relayIsOwn\s*===\s*true/);
   assert.match(hostViewSrc, /RELAY_REGION_STATE_KEY/);
   assert.match(hostViewSrc, /sanitizeOfficialRegionLabel/);
 
-  // HomeSessionsTab and HostsView include relay ownership & origin fields in ForEach keys for live redraws.
-  assert.match(homeSessionsSrc, /group\.host\.relayOrigin[\s\S]*group\.host\.relayRegion[\s\S]*group\.host\.relayIsOwn/);
-  assert.match(homeSessionsSrc, /host\.relayOrigin[\s\S]*host\.relayRegion[\s\S]*host\.relayIsOwn/);
+  // HostsView includes relay ownership & origin fields in ForEach keys for live redraws.
   assert.match(hostsViewSrc, /host\.relayIsOwn[\s\S]*caps\.ownOrigin/);
 
   // HostRemoteActivityPage sanitizes relay measure samples and never renders raw sample.url/sample.id directly.
@@ -917,7 +912,7 @@ test('UI route labels and ArkUI ForEach keys never misclassify official bare-IP 
   assert.doesNotMatch(remoteActivitySrc, /Text\(sample\.label \?\? sample\.id\)/);
 
   // Execute compactHeaderConnection and pickerConnectionText directly for official bare-IP vs own relay.
-  const compactMatch = homeHostGroupsSrc.match(/export function compactHeaderConnection[\s\S]*?\n}/);
+  const compactMatch = hostWaySrc.match(/export function compactHeaderConnection[\s\S]*?\n}/);
   assert.ok(compactMatch);
   const compactFn = new Function(
     'projectStrings', 'hostNeedsKettuUpdate', 'hostSignalOf', 'formatCompactRelative',
@@ -940,7 +935,7 @@ test('UI route labels and ArkUI ForEach keys never misclassify official bare-IP 
   assert.equal(compactFn(officialBareIpHost, undefined, stringsEn), 'Relay');
   assert.equal(compactFn(ownHost, undefined, stringsEn), 'Your relay');
 
-  const pickerMatch = computerPickerSrc.match(/export function pickerConnectionText[\s\S]*?\n}/);
+  const pickerMatch = hostWaySrc.match(/export function pickerConnectionText[\s\S]*?\n}/);
   assert.ok(pickerMatch);
   const pickerFn = new Function(
     'projectStrings', 'hostNeedsKettuUpdate', 'hostSignalOf', 'formatOfflineDuration',

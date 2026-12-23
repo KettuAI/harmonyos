@@ -1267,6 +1267,7 @@ export function parseBotView(value: unknown, hostId: string): BotView | undefine
     memoryCount: Math.round(num(raw.memoryCount, 0)),
     lastActivityAt: optNum(raw.lastActivityAt),
     unread: bool(raw.unread, false),
+    showWorkInProjects: optBool(raw.showWorkInProjects),
     webhookBaseUrl: optStr(raw.webhookBaseUrl),
     webhookDeliveries,
     channelReplies,
@@ -1521,6 +1522,8 @@ export function parseBotSessionRef(value: unknown): BotSessionRef | undefined {
     botName: optStr(raw.botName),
     botHandle: optStr(raw.botHandle),
     sourceKind: optStr(raw.sourceKind),
+    visibility: raw.visibility === undefined || raw.visibility === null
+      ? undefined : (raw.visibility === 'project' ? 'project' : 'bot_private'),
   };
 }
 

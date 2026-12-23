@@ -705,6 +705,8 @@ export struct BotAvatarView {
   @Prop fallbackName: string = '';
   @Prop ground: string = '#FFFFFF';
   @Prop showReadyDot: boolean = false;
+  /** Off where the row says the state at its end instead. */
+  @Prop showStatus: boolean = true;
   @Prop customImageUrl: string = '';
   @Prop palette: ThemePalette;
   @Prop isDark: boolean = false;
@@ -736,6 +738,7 @@ export struct BotAvatarView {
   }
 
   private dotColor(): string {
+    if (!this.showStatus) return '';
     if (this.usesCornerMark()) {
       // Corner mark shows running / needs_you / paused; keep only the subtle ready channel dot on idle.
       if (this.status === 'idle' && this.showReadyDot) return this.palette.online;
@@ -790,7 +793,7 @@ export struct BotAvatarView {
             successColor: this.palette.success,
             foxColor: this.palette.fox,
             mutedInkColor: this.palette.ink3,
-            showMarks: !this.quiet && this.avatarSize >= 28,
+            showMarks: this.showStatus && !this.quiet && this.avatarSize >= 28,
             quiet: this.quiet,
             reduceMotion: this.reduceMotion,
             ownerTab: this.ownerTab,

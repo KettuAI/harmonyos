@@ -66,6 +66,7 @@ import {
   BotRequest,
   BotRoutineSummary,
   BotScreens,
+  BotSessionRef,
   BotSendMainResult,
   BotShowTransport,
   BotSpaceList,
@@ -78,6 +79,7 @@ import {
   BotWorkApprovalRoute,
   BotWorkApprovalRouteInput,
   BotWorkspaceEntry,
+  BotWorkVisibility,
   BotWorkspaceFileContent,
   BotWorkspaceList,
   defaultBotChat,
@@ -153,8 +155,8 @@ import {
   homeHostFoldKey,
   homeProjectFoldKey,
   HomeProjectLayout,
+  HomeOnly,
   HomeProjectSort,
-  HomeProjectStyle,
   HostDetails,
   HostDiagnosticsStatus,
   HostEnvironmentInfo,
@@ -203,7 +205,6 @@ import {
   ParentSubSessionStats,
   parseHomeProjectLayout,
   parseHomeProjectSort,
-  parseHomeProjectStyle,
   parseHostRemoteSettings,
   parseRelayOwnMessage,
   parseRemoteStatus,
@@ -597,7 +598,7 @@ import {
   APPEARANCE_KEY_PLAN_LIMIT_DISPLAY, APPEARANCE_KEY_REDUCE_MOTION, APPEARANCE_KEY_RETURN_TO_SEND,
   APPEARANCE_KEY_RUNNING_SEND_MODE, APPEARANCE_KEY_STAR_RECORD, APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM,
   APPEARANCE_KEY_TEXT_SIZE_INDEX, APPEARANCE_KEY_THEME, deleteAppearancePref, loadAppearancePrefs, loadHomeFolds,
-  loadStoredBooleanPref, loadStoredOptionalBooleanPref, loadStoredStringListPref, loadStoredStringPref,
+  loadStoredBooleanPref, loadStoredStringListPref, loadStoredStringPref,
   writeAppearancePref,
   writeHomeFolds, writeStoredStringListPref,
 } from './AppearancePrefs';
@@ -842,16 +843,14 @@ export class AppStore {
   homeBotOrder: string = '';
   /** 本机保存的主机自定义展示顺序（联动首页、顶栏电脑选择器与电脑管理页）。 */
   hostOrder: string[] = [];
-  /** 首页项目展示模式：两层项目列表（默认 `drilldown`）或桌面同款展开树（`tree`）。 */
-  homeProjectStyle: HomeProjectStyle = 'drilldown';
   /** 首页多机项目展示布局：按电脑分组（默认）或平铺列表。 */
   homeProjectLayout: HomeProjectLayout = 'computer';
   /** 首页项目排序方式：自定义拖拽（默认）、最近活跃或按名称。 */
   homeProjectSort: HomeProjectSort = 'custom';
   /** 首页是否展示暂无会话的空项目（默认开启）。 */
   homeShowEmptyProjects: boolean = true;
-  /** 首页是否显示顶部 Bots 区块的显式偏好：`null` 为默认自动态（有 Bot 显示、0 个 Bot 不占位）。 */
-  homeShowBots: boolean | null = null;
+  /** What Home's list is narrowed to, until the app quits. */
+  homeOnly: HomeOnly = 'all';
   /** 平铺模式下本机保存的跨主机项目自定义拖拽顺序（key 为 `hostId/projectPath` 或 `hostId/:none`）。 */
   homeFlatProjectOrder: string[] = [];
   pendingAsksBySession: Record<string, PendingSessionAskState> = {};
@@ -1251,6 +1250,16 @@ export class AppStore {
     }
   }
 
+  /** Reads what the usage ring on Home shows: the plan windows of the computers shown. */
+  readRingLimits(): void {
+    const feed = this.ensureUsageLimitsFeed();
+    const all = this.allUsageHosts();
+    feed.updateHosts(all, this.usageHosts().map((host: UsageHost): string => host.id));
+    for (const host of all) {
+      if (host.online) feed.ensureHostAgents(host.id);
+    }
+  }
+
   openUsage(hostId?: string): void {
     this.usageHostId = hostId;
     if (this.usageFeed === null) {
@@ -1365,9 +1374,6 @@ export class AppStore {
     this.selectedHostId = savedHostFilter.length > 0 ? savedHostFilter : null;
     this.homeBotOrder = loadStoredStringPref(APPEARANCE_KEY_HOME_BOT_ORDER, '');
     this.hostOrder = loadStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.hostOrder);
-    this.homeProjectStyle = parseHomeProjectStyle(
-      loadStoredStringPref(HOME_DISPLAY_STORAGE_KEYS.projectStyle, 'drilldown'),
-    );
     this.homeProjectLayout = parseHomeProjectLayout(
       loadStoredStringPref(HOME_DISPLAY_STORAGE_KEYS.projectLayout, 'computer'),
     );
@@ -1375,7 +1381,6 @@ export class AppStore {
       loadStoredStringPref(HOME_DISPLAY_STORAGE_KEYS.projectSort, 'custom'),
     );
     this.homeShowEmptyProjects = loadStoredBooleanPref(HOME_DISPLAY_STORAGE_KEYS.showEmptyProjects, true);
-    this.homeShowBots = loadStoredOptionalBooleanPref(HOME_DISPLAY_STORAGE_KEYS.showBots);
     this.homeFlatProjectOrder = loadStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.flatProjectOrder);
     if (this.hosts.length > 1) {
       this.hosts = this.applyHostOrder(this.hosts);
@@ -1385,13 +1390,6 @@ export class AppStore {
   /** 按本机自定义主机顺序稳定排布主机列表。 */
   private applyHostOrder(list: HostSummary[]): HostSummary[] {
     return orderedBySequence(list, this.hostOrder, (h: HostSummary): string => h.id);
-  }
-
-  /** 切换首页项目展示模式（两层项目列表 / 桌面同款展开树）并持久化。 */
-  setHomeProjectStyle(style: HomeProjectStyle): void {
-    if (this.homeProjectStyle === style) return;
-    this.homeProjectStyle = style;
-    writeAppearancePref(HOME_DISPLAY_STORAGE_KEYS.projectStyle, style);
   }
 
   /** 切换首页项目布局（按电脑分组 / 平铺列表）并持久化。 */
@@ -1413,13 +1411,6 @@ export class AppStore {
     if (this.homeShowEmptyProjects === show) return;
     this.homeShowEmptyProjects = show;
     writeAppearancePref(HOME_DISPLAY_STORAGE_KEYS.showEmptyProjects, show);
-  }
-
-  /** 切换首页是否显示顶部 Bots 区块并持久化。 */
-  setHomeShowBots(show: boolean): void {
-    if (this.homeShowBots === show) return;
-    this.homeShowBots = show;
-    writeAppearancePref(HOME_DISPLAY_STORAGE_KEYS.showBots, show);
   }
 
   /** 在首页编辑电脑顺序时重排当前可见主机，保留隐藏/其他账号主机槽位，并同步全 App 主机列表顺序。 */
@@ -2505,7 +2496,6 @@ export class AppStore {
 
   /** 在展开树模式下外部打开普通项目会话时，确保该项目在本机折叠表中处于展开态。 */
   ensureHomeProjectExpanded(hostId: string, projectPath: string | null): void {
-    if (this.homeProjectStyle !== 'tree') return;
     const key = homeProjectFoldKey(hostId, projectPath);
     if (this.homeFolds[key] === true) return;
     this.setHomeNodeFold(key, true);
@@ -3903,6 +3893,13 @@ export class AppStore {
       this.clearBotUnreadOptimistically(hostId, botId);
     }
     this.botScreensFor(hostId).appear(screenId, botId, chatSessionId);
+  }
+
+  /** Marks what a Bot did as seen, as opening and leaving its page does. */
+  markBotSeen(hostId: string, botId: string): void {
+    const screen = `seen-${Date.now()}`;
+    this.botAppear(hostId, screen, botId);
+    this.botDisappear(hostId, screen);
   }
 
   botDisappear(hostId: string, screenId: string): void {
@@ -7521,6 +7518,33 @@ export class AppStore {
     const target = this.target(fullSessionId);
     if (target === undefined) return false;
     return this.call(fullSessionId, target, target.client.wire.deleteSession(target.id));
+  }
+
+  /** Changes where Bot work sessions show, and returns those that changed. */
+  async setBotWorkVisibility(fullSessionIds: string[], visibility: BotWorkVisibility): Promise<string[]> {
+    const moved: string[] = [];
+    for (let i = 0; i < fullSessionIds.length; i++) {
+      const target = this.target(fullSessionIds[i]);
+      if (target === undefined) continue;
+      if (await this.call(fullSessionIds[i], target, target.client.wire.setBotWorkVisibility(target.id, visibility))) {
+        moved.push(fullSessionIds[i]);
+      }
+    }
+    return moved;
+  }
+
+  /** The Bots whose work sessions show in their projects unless one says otherwise. */
+  shownProjectBotIds(): string[] {
+    return this.bots.filter((b: BotView): boolean => b.showWorkInProjects === true).map((b: BotView): string => b.id);
+  }
+
+  /** The Bot a work session belongs to: on the computer it calls home, else where the session is. */
+  botOfSession(ref: BotSessionRef, hostId: string): BotView | undefined {
+    if (ref.homeHostId !== undefined) {
+      const home = this.botById(ref.homeHostId, ref.botId);
+      if (home !== undefined) return home;
+    }
+    return this.botById(hostId, ref.botId) ?? this.bots.find((b: BotView): boolean => b.id === ref.botId);
   }
 
   async setSessionMuted(fullSessionId: string, muted: boolean): Promise<boolean> {

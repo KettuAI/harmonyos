@@ -13,7 +13,7 @@ import type { KettuStrings } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
 import { botV2Strings } from '../theme/BotV2Strings';
 import { scaledFont } from '../theme/Typography';
-import { formatRelativeClock } from '../pages/HomeSessionsTab';
+import { formatRelativeClock } from './ClockText';
 import { BotAvatarView } from './BotAvatarView';
 import { BotChannelMicroTag, botContactSubtitle } from './BotBadges';
 import { KettuIcon } from './KettuIcon';

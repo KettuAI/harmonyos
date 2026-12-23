@@ -1,0 +1,312 @@
+// Every small menu: one line a row, the icon first, the value and the check at the end, and no
+// text under a name. The one in use sits on a wash with its name in medium. A row that leads
+// further puts its own rows in the card's place.
+
+import { MenuSize, TypeSize } from '../theme/Metrics';
+import type { ThemePalette } from '../theme/Palette';
+import { withAlpha } from '../theme/PullColors';
+import { scaledFont } from '../theme/Typography';
+import { glassOptions } from './GlassParts';
+import { HostIcon } from './HostIcon';
+import { KettuIcon } from './KettuIcon';
+
+export type PopEntryKind = 'row' | 'line' | 'head';
+
+export class PopEntry {
+  kind: PopEntryKind = 'row';
+  name: string = '';
+  icon: string = '';
+  /** A computer's own mark in place of the icon. */
+  platform: string | undefined = undefined;
+  value: string = '';
+  /** The value in the attention orange. */
+  warm: boolean = false;
+  on: boolean = false;
+  danger: boolean = false;
+  disabled: boolean = false;
+  /** The menu stays open after a tap, for switches. */
+  stays: boolean = false;
+  more: PopEntry[] | undefined = undefined;
+  action: () => void = () => {};
+
+  static line(): PopEntry {
+    const entry = new PopEntry();
+    entry.kind = 'line';
+    return entry;
+  }
+
+  static head(name: string): PopEntry {
+    const entry = new PopEntry();
+    entry.kind = 'head';
+    entry.name = name;
+    return entry;
+  }
+
+  static row(name: string, icon: string, action: () => void): PopEntry {
+    const entry = new PopEntry();
+    entry.name = name;
+    entry.icon = icon;
+    entry.action = action;
+    return entry;
+  }
+
+  static host(name: string, platform: string, action: () => void): PopEntry {
+    const entry = PopEntry.row(name, '', action);
+    entry.platform = platform;
+    return entry;
+  }
+
+  static further(name: string, icon: string, value: string, more: PopEntry[]): PopEntry {
+    const entry = PopEntry.row(name, icon, (): void => {});
+    entry.value = value;
+    entry.more = more;
+    return entry;
+  }
+
+  checked(on: boolean): PopEntry {
+    this.on = on;
+    return this;
+  }
+
+  says(value: string, warm: boolean = false): PopEntry {
+    this.value = value;
+    this.warm = warm;
+    return this;
+  }
+
+  dangerous(): PopEntry {
+    this.danger = true;
+    return this;
+  }
+
+  enabled(enabled: boolean): PopEntry {
+    this.disabled = !enabled;
+    return this;
+  }
+
+  staying(): PopEntry {
+    this.stays = true;
+    return this;
+  }
+}
+
+/** Joins sections with a line between, leaving out empty ones. */
+export function popSections(sections: PopEntry[][]): PopEntry[] {
+  const out: PopEntry[] = [];
+  for (let i = 0; i < sections.length; i++) {
+    if (sections[i].length === 0) continue;
+    if (out.length > 0) out.push(PopEntry.line());
+    for (let j = 0; j < sections[i].length; j++) out.push(sections[i][j]);
+  }
+  return out;
+}
+
+/** For `bindMenu`, whose card is the glass itself. */
+export function popMenuOptions(palette: ThemePalette, isDark: boolean): MenuOptions {
+  return {
+    backgroundColor: withAlpha(palette.raised, 0.72),
+    backgroundBlurStyle: BlurStyle.COMPONENT_REGULAR,
+    backgroundBlurStyleOptions: glassOptions(palette, isDark),
+    borderRadius: MenuSize.radius,
+    enableArrow: false,
+  };
+}
+
+/** For a long press on a list's row, which lifts the row. */
+export function popContextOptions(palette: ThemePalette, isDark: boolean): ContextMenuOptions {
+  return {
+    backgroundColor: withAlpha(palette.raised, 0.72),
+    backgroundBlurStyle: BlurStyle.COMPONENT_REGULAR,
+    backgroundBlurStyleOptions: glassOptions(palette, isDark),
+    borderRadius: MenuSize.radius,
+    enableArrow: false,
+    preview: MenuPreviewMode.IMAGE,
+  };
+}
+
+@Component
+export struct PopMenu {
+  /** Read again after a tap that leaves the menu open. */
+  entries: () => PopEntry[] = (): PopEntry[] => [];
+  palette: ThemePalette | undefined = undefined;
+  isDark: boolean = false;
+  textSizeIndex: number = 2;
+  @State private path: number[] = [];
+  @State private shown: PopEntry[] = [];
+  @State private title: string = '';
+  @State private pressed: number = -1;
+  @State private round: number = 0;
+
+  aboutToAppear(): void {
+    this.read();
+  }
+
+  private colors(): ThemePalette {
+    return this.palette!;
+  }
+
+  private read(): void {
+    let list = this.entries();
+    let title = '';
+    for (let i = 0; i < this.path.length; i++) {
+      const entry = list[this.path[i]];
+      if (entry === undefined || entry.more === undefined) break;
+      title = entry.name;
+      list = entry.more;
+    }
+    this.title = title;
+    this.shown = list;
+    this.round++;
+  }
+
+  private pick(entry: PopEntry, index: number): void {
+    if (entry.disabled) return;
+    if (entry.more !== undefined) {
+      this.path = this.path.concat([index]);
+      this.read();
+      return;
+    }
+    if (entry.stays) {
+      entry.action();
+      this.read();
+      return;
+    }
+    this.getUIContext().getContextMenuController().close();
+    entry.action();
+  }
+
+  private wash(entry: PopEntry, index: number): ResourceColor {
+    if (entry.on && !entry.stays) {
+      return entry.danger ? withAlpha(this.colors().dangerStrong, this.isDark ? 0.2 : 0.1) : this.colors().selected;
+    }
+    return this.pressed === index && !entry.disabled ? this.colors().hover : Color.Transparent;
+  }
+
+  @Builder
+  private Line(entry: PopEntry, index: number) {
+    if (entry.kind === 'line') {
+      Column()
+        .height(0.5)
+        .width(MenuSize.minWidth - 20)
+        .backgroundColor(this.colors().line)
+        .margin({ top: 5, bottom: 5, left: 10, right: 10 });
+    } else if (entry.kind === 'head') {
+      Text(entry.name)
+        .fontSize(scaledFont(TypeSize.facts, this.textSizeIndex))
+        .fontColor(this.colors().ink3)
+        .maxLines(1)
+        .constraintSize({ minHeight: 28 })
+        .padding({ left: 10, right: 10 });
+    } else {
+      Row({ space: 10 }) {
+        if (entry.platform !== undefined) {
+          Row() {
+            HostIcon({ platform: entry.platform, iconSize: 17, tint: this.colors().ink2 });
+          }
+          .width(20)
+          .justifyContent(FlexAlign.Center);
+        } else if (entry.icon.length > 0) {
+          Row() {
+            KettuIcon({
+              icon: entry.icon, iconSize: 17, tint: entry.danger ? this.colors().danger : this.colors().ink2,
+            });
+          }
+          .width(20)
+          .justifyContent(FlexAlign.Center);
+        }
+        Text(entry.name)
+          .fontSize(scaledFont(TypeSize.row, this.textSizeIndex))
+          .fontWeight(entry.on ? FontWeight.Medium : FontWeight.Normal)
+          .fontColor(entry.danger ? this.colors().danger : this.colors().ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1);
+        if (entry.value.length > 0) {
+          Text(entry.value)
+            .fontSize(scaledFont(TypeSize.detail, this.textSizeIndex))
+            .fontColor(entry.warm ? this.colors().att : this.colors().ink3)
+            .maxLines(1)
+            .margin({ left: 8 });
+        }
+        if (entry.on) {
+          KettuIcon({ icon: 'check', iconSize: 17, tint: entry.danger ? this.colors().danger : this.colors().ink });
+        }
+        if (entry.more !== undefined) {
+          KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.colors().faint });
+        }
+      }
+      .width('100%')
+      .constraintSize({ minHeight: MenuSize.row })
+      .padding({ left: 10, right: 10 })
+      .borderRadius(MenuSize.rowRadius)
+      .backgroundColor(this.wash(entry, index))
+      .opacity(entry.disabled ? 0.4 : 1)
+      .accessibilityRole(AccessibilityRoleType.BUTTON)
+      .accessibilitySelected(entry.on)
+      .onTouch((event: TouchEvent): void => {
+        if (event.type === TouchType.Down) this.pressed = index;
+        else if (event.type === TouchType.Up || event.type === TouchType.Cancel) this.pressed = -1;
+      })
+      .onClick((): void => this.pick(entry, index));
+    }
+  }
+
+  build() {
+    Scroll() {
+      Column() {
+        if (this.path.length > 0) {
+          Row({ space: 10 }) {
+            Row() {
+              KettuIcon({ icon: 'back', iconSize: 15, tint: this.colors().ink3 });
+            }
+            .width(20)
+            .justifyContent(FlexAlign.Center);
+            Text(this.title)
+              .fontSize(scaledFont(TypeSize.detail, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.colors().ink3)
+              .maxLines(1)
+              .layoutWeight(1);
+          }
+          .width('100%')
+          .height(40)
+          .padding({ left: 10, right: 10 })
+          .onClick((): void => {
+            this.path = this.path.slice(0, this.path.length - 1);
+            this.read();
+          });
+        }
+        ForEach(this.shown, (entry: PopEntry, index: number) => {
+          this.Line(entry, index);
+        }, (_entry: PopEntry, index: number): string => `${this.round}:${index}`);
+      }
+      .padding(MenuSize.padding)
+      .alignItems(HorizontalAlign.Start);
+    }
+    .width(this.menuWidth())
+    .scrollBar(BarState.Off)
+    .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false });
+  }
+
+  /** Wide enough for the longest row, so every row's end lines up. */
+  private menuWidth(): number {
+    let widest = MenuSize.minWidth;
+    const measure = this.getUIContext().getMeasureUtils();
+    const row = scaledFont(TypeSize.row, this.textSizeIndex);
+    const detail = scaledFont(TypeSize.detail, this.textSizeIndex);
+    for (let i = 0; i < this.shown.length; i++) {
+      const entry = this.shown[i];
+      if (entry.kind !== 'row') continue;
+      const name = this.getUIContext().px2vp(measure.measureTextSize({
+        textContent: entry.name, fontSize: `${row}fp`, fontWeight: FontWeight.Medium, maxLines: 1,
+      }).width as number);
+      const value = entry.value.length === 0 ? 0 : this.getUIContext().px2vp(measure.measureTextSize({
+        textContent: entry.value, fontSize: `${detail}fp`, maxLines: 1,
+      }).width as number) + 18;
+      const marks = (entry.icon.length > 0 || entry.platform !== undefined ? 30 : 0) + (entry.on ? 27 : 0) +
+        (entry.more !== undefined ? 22 : 0);
+      widest = Math.max(widest, name + value + marks + 20 + 2 * MenuSize.padding + 10);
+    }
+    return Math.min(widest, 320);
+  }
+}

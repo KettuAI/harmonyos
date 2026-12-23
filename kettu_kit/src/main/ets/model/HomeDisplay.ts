@@ -17,53 +17,20 @@ export type HomeProjectSort = 'custom' | 'recent' | 'name';
 /** 首页展示偏好在本地存储中的持久化键集合（与 iOS / Android 保持三端一致）。 */
 export interface HomeDisplayStorageKeySet {
   readonly hostOrder: string;
-  readonly projectStyle: string;
   readonly projectLayout: string;
   readonly projectSort: string;
   readonly showEmptyProjects: string;
-  readonly showBots: string;
   readonly flatProjectOrder: string;
 }
 
 /** 首页展示偏好的标准持久化键常量。 */
 export const HOME_DISPLAY_STORAGE_KEYS: HomeDisplayStorageKeySet = {
   hostOrder: 'homeHostOrder',
-  projectStyle: 'homeProjectStyle',
   projectLayout: 'homeProjectLayout',
   projectSort: 'homeProjectSort',
   showEmptyProjects: 'homeShowEmptyProjects',
-  showBots: 'homeShowBots',
   flatProjectOrder: 'homeFlatProjectOrder',
 };
-
-/** Local persistence key for whether the Home Bots strip is collapsed. */
-export const HOME_BOTS_COLLAPSED_KEY: string = 'homeBotsCollapsed';
-
-/**
- * 解析首页展示配置菜单中 `Show Bots` 开关的当前生效态（方案 A1，三端严格对齐）：
- * - 若用户曾显式切换（`preference` 非 `null`），始终遵循用户选择；
- * - 若未手动设置（`preference` 为 `null`），当前视野下有 Bot 时默认开启，0 个 Bot 时默认关闭。
- */
-export function resolveHomeShowBots(preference: boolean | null, hasBots: boolean): boolean {
-  return preference !== null ? preference : hasBots;
-}
-
-/**
- * 判定首页是否实际渲染顶部 Bots 区块：
- * 在 `resolveHomeShowBots` 为 `true` 且当前至少存在一个 Bot 或一台在线主机可新建时渲染，否则彻底 0 占位隐藏。
- */
-export function shouldShowHomeBotsSection(
-  preference: boolean | null,
-  hasBots: boolean,
-  hasOnlineHost: boolean,
-): boolean {
-  return resolveHomeShowBots(preference, hasBots) && (hasBots || hasOnlineHost);
-}
-
-/** 解析持久化首页项目展示模式字符串，非法值安全回退为两层项目列表。 */
-export function parseHomeProjectStyle(raw: string): HomeProjectStyle {
-  return raw === 'tree' ? 'tree' : 'drilldown';
-}
 
 /** 解析持久化布局偏好字符串，非法值安全回退为按电脑分组。 */
 export function parseHomeProjectLayout(raw: string): HomeProjectLayout {

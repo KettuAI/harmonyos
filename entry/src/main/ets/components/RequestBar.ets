@@ -1,17 +1,17 @@
-// Global floating Liquid Glass fox-orange-ringed RequestBar mounted above the bottom tab bar
-// across every tab root whenever >=1 request awaits input across any paired computer,
-// ported 1:1 from Kettu for iOS RequestBar.swift and NeedParts.swift.
+// The bar over the tabs while something waits for the user: whose requests, how many and their
+// names. With nothing waiting it says what agents posted to look at.
 
-import type { BotView, TaskStepSummary } from '@kettu/kit';
+import type { BotView, ScopedAgentInboxItem, TaskStepSummary } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { NeedItem } from '../state/RequestStore';
 import type { ThemePalette } from '../theme/Palette';
-import { projectStrings } from '../theme/ProjectStrings';
+import { fillIn, homeWords } from '../theme/HomeWords';
+import { TypeSize } from '../theme/Metrics';
 import type { AppLanguage } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
 import { AgentBubble } from './AgentMark';
 import { BotAvatarView } from './BotAvatarView';
-import { HostIcon } from './HostIcon';
+import { glassEdge, glassOptions, glassShadow } from './GlassParts';
 import { KettuIcon } from './KettuIcon';
 import { AskDot } from './ProjectIconMark';
 import { needItemSummary } from './RequestCopy';
@@ -27,6 +27,8 @@ export struct NeedSourceMark {
   @Prop isDark: boolean = false;
   @Prop showAskDot: boolean = false;
   @Prop ringColor: string = '';
+  /** Without the corner mark, where the words beside it say what waits. */
+  @Prop bare: boolean = false;
 
   private matchedBot(): BotView | undefined {
     if (this.item.botId === undefined) return undefined;
@@ -59,6 +61,7 @@ export struct NeedSourceMark {
           palette: this.palette,
           isDark: this.isDark,
           quiet: true,
+          showStatus: !this.bare,
           reduceMotion: this.store.reduceMotion,
         });
       } else if (this.item.kind === 'task' && this.item.task !== undefined) {
@@ -109,6 +112,9 @@ export struct NeedSourceMark {
   }
 }
 
+const FACE: number = 25;
+const MARK: number = 17;
+
 @Component
 export struct RequestBar {
   @ObjectLink store: AppStore;
@@ -117,6 +123,7 @@ export struct RequestBar {
   @Prop textSizeIndex: number = 2;
   @Prop isDark: boolean = false;
   onOpenSheet: () => void = () => {};
+  onOpenOverview: () => void = () => {};
 
   aboutToAppear(): void {
     this.store.refreshPendingAsks();
@@ -130,170 +137,106 @@ export struct RequestBar {
     return this.store.globalNeedItems();
   }
 
-  private singleOutsideFilter(item: NeedItem): boolean {
-    return this.store.selectedHostId !== null && this.store.selectedHostId !== item.hostId;
+  private posted(): ScopedAgentInboxItem[] {
+    return this.store.openAgentInboxItems().filter((m: ScopedAgentInboxItem): boolean => m.item.unread);
   }
 
-  private singleDisplayName(item: NeedItem): string {
-    if (item.botName !== undefined && item.botName.length > 0) {
-      return `${item.botName} · ${item.title}`;
+  /** Up to three of those who ask, each once. */
+  private faces(): NeedItem[] {
+    const seen = new Set<string>();
+    const out: NeedItem[] = [];
+    const items = this.items();
+    for (let i = 0; i < items.length && out.length < 3; i++) {
+      const who = items[i].botId ?? items[i].session?.agentId ?? items[i].agentIds[0] ?? items[i].id;
+      if (seen.has(who)) continue;
+      seen.add(who);
+      out.push(items[i]);
     }
-    return item.title;
+    return out;
   }
 
-  private singleSummary(item: NeedItem): string {
-    const askState = item.sessionId !== undefined ? this.store.pendingAsksBySession[item.sessionId] : undefined;
-    const taskView = item.task !== undefined ? this.store.taskViewFor(item.hostId, item.task.id) : undefined;
-    return needItemSummary(item, askState, taskView, this.lang);
+  private nameOf(item: NeedItem): string {
+    return item.botName !== undefined && item.botName.length > 0 ? item.botName : item.title;
   }
 
-  private joinedNames(list: NeedItem[]): string {
-    const names: string[] = [];
-    const limit = Math.min(list.length, 4);
-    for (let i = 0; i < limit; i++) {
-      const it = list[i];
-      const label = it.botName !== undefined && it.botName.length > 0 ? it.botName : it.title;
-      if (label.length > 0 && !names.includes(label)) names.push(label);
+  private second(): string {
+    const items = this.items();
+    const comma = this.lang === 'zh-CN' ? '、' : ', ';
+    if (items.length === 0) {
+      return this.posted().map((m: ScopedAgentInboxItem): string => m.item.title).join(comma);
     }
-    const sep = this.lang === 'zh-CN' ? '、' : ', ';
-    return names.join(sep);
+    if (items.length > 1) return items.map((i: NeedItem): string => this.nameOf(i)).join(comma);
+    const item = items[0];
+    const ask = item.sessionId !== undefined ? this.store.pendingAsksBySession[item.sessionId] : undefined;
+    const task = item.task !== undefined ? this.store.taskViewFor(item.hostId, item.task.id) : undefined;
+    return `${this.nameOf(item)} · ${needItemSummary(item, ask, task, this.lang)}`;
   }
 
-  private previewSlice(list: NeedItem[]): NeedItem[] {
-    return list.slice(0, 3);
+  private count(): string {
+    return this.items().length > 0 ? fillIn(homeWords(this.lang).needYou, this.items().length)
+      : fillIn(homeWords(this.lang).toLookAt, this.posted().length);
   }
 
   build() {
-    if (this.items().length > 0) {
-      Stack({ alignContent: Alignment.Center }) {
-        if (this.items().length === 1) {
-          Repeat<NeedItem>(this.items()).each((row: RepeatItem<NeedItem>) => {
-            Row({ space: 10 }) {
-              NeedSourceMark({
-                store: this.store,
-                item: row.item,
-                markSize: 32,
-                palette: this.palette,
-                isDark: this.isDark,
-                showAskDot: true,
-                ringColor: this.palette.card,
-              });
-
-              Column({ space: 2 }) {
-                Row({ space: 6 }) {
-                  Text(this.singleDisplayName(row.item))
-                    .fontSize(scaledFont(13.5, this.textSizeIndex))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.ink)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .layoutWeight(1);
-
-                  if (this.singleOutsideFilter(row.item)) {
-                    Row({ space: 3 }) {
-                      HostIcon({
-                        platform: row.item.hostPlatform,
-                        iconSize: 11,
-                        tint: this.palette.ink3,
-                      });
-                      Text(row.item.hostName)
-                        .fontSize(scaledFont(11, this.textSizeIndex))
-                        .fontColor(this.palette.ink3)
-                        .maxLines(1);
-                    }
-                    .alignItems(VerticalAlign.Center);
-                  }
-                }
-                .width('100%')
-                .alignItems(VerticalAlign.Center);
-
-                Text(this.singleSummary(row.item))
-                  .fontSize(scaledFont(12.5, this.textSizeIndex))
-                  .fontColor(this.palette.att)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .width('100%');
-              }
-              .alignItems(HorizontalAlign.Start)
-              .layoutWeight(1);
-
-              KettuIcon({ icon: 'chevron-up', iconSize: 15, tint: this.palette.att });
-            }
-            .width('100%')
-            .padding({ left: 12, right: 14, top: 10, bottom: 10 })
-            .alignItems(VerticalAlign.Center);
-          }).key((item: NeedItem): string => item.id);
+    if (this.items().length > 0 || this.posted().length > 0) {
+      Row({ space: 10 }) {
+        if (this.items().length === 0) {
+          KettuIcon({ icon: 'overview', iconSize: 17, tint: this.palette.ink2 });
         } else {
-          Row({ space: 10 }) {
-            // Up to 3 overlapping source marks + fox-orange AskDot
-            Stack({ alignContent: Alignment.Start }) {
-              ForEach(this.previewSlice(this.items()), (item: NeedItem, idx: number) => {
-                Stack({ alignContent: Alignment.Center }) {
-                  NeedSourceMark({
-                    store: this.store,
-                    item,
-                    markSize: 28,
-                    palette: this.palette,
-                    isDark: this.isDark,
-                    showAskDot: false,
-                    ringColor: this.palette.card,
-                  });
-                }
-                .width(30)
-                .height(30)
-                .borderRadius(15)
-                .border({ width: 1.5, color: this.palette.card })
-                .margin({ left: idx * 16 });
-              }, (item: NeedItem): string => item.id);
-
-              AskDot({
-                dotSize: 9,
-                ringColor: this.palette.card,
-                palette: this.palette,
-                reduceMotion: this.store.reduceMotion,
-              })
-                .position({ x: (this.previewSlice(this.items()).length - 1) * 16 + 22, y: -1 });
-            }
-            .width((this.previewSlice(this.items()).length - 1) * 16 + 32)
-            .height(30);
-
-            Column({ space: 2 }) {
-              Text(projectStrings(this.lang).needYouCount.replace('{n}', String(this.items().length)))
-                .fontSize(scaledFont(13.5, this.textSizeIndex))
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.att)
-                .maxLines(1);
-              Text(this.joinedNames(this.items()))
-                .fontSize(scaledFont(12, this.textSizeIndex))
-                .fontColor(this.palette.ink3)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis });
-            }
-            .alignItems(HorizontalAlign.Start)
-            .layoutWeight(1);
-
-            KettuIcon({ icon: 'chevron-up', iconSize: 15, tint: this.palette.att });
+          Row() {
+            ForEach(this.faces(), (item: NeedItem, index: number) => {
+              Stack({ alignContent: Alignment.Center }) {
+                NeedSourceMark({
+                  store: this.store, item, markSize: MARK, palette: this.palette, isDark: this.isDark, bare: true,
+                });
+              }
+              .width(FACE)
+              .height(FACE)
+              .borderRadius(FACE / 2)
+              .backgroundColor(this.palette.card)
+              .border({ width: 0.5, color: this.palette.line })
+              .margin({ left: index === 0 ? 0 : -7 });
+            }, (item: NeedItem, index: number): string => `${index}/${item.id}`);
           }
-          .width('100%')
-          .padding({ left: 12, right: 14, top: 10, bottom: 10 })
-          .alignItems(VerticalAlign.Center);
         }
+        Column() {
+          Text(this.count())
+            .fontSize(scaledFont(TypeSize.detail, this.textSizeIndex))
+            .fontWeight(600)
+            .fontColor(this.items().length > 0 ? this.palette.att : this.palette.ink)
+            .maxLines(1);
+          Text(this.second())
+            .fontSize(scaledFont(TypeSize.small, this.textSizeIndex))
+            .fontColor(this.palette.ink3)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis });
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1);
+        KettuIcon({
+          icon: this.items().length > 0 ? 'chevron-up' : 'chevron-right', iconSize: 13, tint: this.palette.faint,
+        });
       }
       .width('100%')
-      .borderRadius(22)
+      .constraintSize({ minHeight: 50, maxWidth: 560 })
+      .padding({ left: 14, right: 14, top: 4, bottom: 4 })
+      .borderRadius(25)
       .clip(true)
-      .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
-        policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-        colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-        inactiveColor: this.palette.card,
-      })
-      .border({ width: 1, color: this.palette.attRing })
-      .shadow({ radius: 16, color: this.isDark ? '#4D000000' : '#1F000000', offsetY: 5 })
-      .onAreaChange((_oldVal: Area, newVal: Area): void => {
-        const h = typeof newVal.height === 'number' ? newVal.height : 0;
-        this.store.setRequestBarHeight(h + 10);
+      .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, glassOptions(this.palette, this.isDark))
+      .border(glassEdge(this.palette, this.isDark))
+      .shadow(glassShadow(this.isDark))
+      .accessibilityGroup(true)
+      .accessibilityRole(AccessibilityRoleType.BUTTON)
+      .transition(TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: 24 }))
+        .animation({ duration: this.store.reduceMotion ? 0 : 220, curve: Curve.EaseOut }))
+      .onAreaChange((_old: Area, next: Area): void => {
+        this.store.setRequestBarHeight((typeof next.height === 'number' ? next.height : 0) + 8);
       })
       .onClick((): void => {
+        if (this.items().length === 0) {
+          this.onOpenOverview();
+          return;
+        }
         this.store.refreshPendingAsks();
         this.onOpenSheet();
       });
@@ -301,9 +244,7 @@ export struct RequestBar {
       Column()
         .width(0)
         .height(0)
-        .onAppear((): void => {
-          this.store.setRequestBarHeight(0);
-        });
+        .onAppear((): void => this.store.setRequestBarHeight(0));
     }
   }
 }

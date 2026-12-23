@@ -33,7 +33,13 @@ export struct RoutinesTabView {
   @Prop lang: AppLanguage = 'en';
   @Prop topSpace: number = 64;
   @Prop bottomSpace: number = 96;
+  @BuilderParam title: () => void = this.Nothing;
   onDockScroll: (delta: number, atTop: boolean) => void = () => {};
+
+  @Builder
+  Nothing() {
+  }
+
   onOpenRoutine: (routine: Routine) => void = () => {};
   onOpenSession: (sessionId: string) => void = () => {};
   onNewRoutine: (template?: RoutineExample) => void = () => {};
@@ -228,6 +234,7 @@ export struct RoutinesTabView {
     Refresh({ refreshing: $$this.refreshing }) {
       Scroll(this.scroller) {
         Column({ space: 14 }) {
+          this.title();
           if (this.activeProblemText().length > 0) {
             Row({ space: 8 }) {
               KettuIcon({ icon: 'alert-circle', iconSize: 16, tint: this.palette.danger });

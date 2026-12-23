@@ -28,7 +28,7 @@ import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
 import { botPermissionLabel, botPlural, botStrings } from '../theme/BotStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
-import { formatRelativeClock } from '../pages/HomeSessionsTab';
+import { formatRelativeClock } from './ClockText';
 import { BotAvatarView } from './BotAvatarView';
 import { BotMiniTag, botProjectsChipLabel, BotSourceBadge } from './BotBadges';
 import { BotChannelsGroupCard } from './BotChannelCardView';

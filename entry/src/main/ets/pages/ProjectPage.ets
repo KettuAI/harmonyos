@@ -8,16 +8,20 @@
 
 import { common } from '@kit.AbilityKit';
 import {
+  buildBotWorkNodes,
   buildHomeGroups,
   groupProjectSessions,
   homeNodeMatchesQuery,
   homeNodeTitle,
+  homeRowEnd,
+  homeRowUnread,
   resumeCommandOf,
   waitingPermissionCountElsewhere,
 } from '@kettu/kit';
 import type {
   BotView,
   HomeNode,
+  HomeRow,
   Project,
   ProjectSessionGroup,
   RunningWork,
@@ -28,6 +32,7 @@ import type {
 import type { AppStore } from '../state/AppStore';
 import type { LiveAgent } from '../state/LiveSessions';
 import { homeNewSessionStrings } from '../theme/HomeNewSessionStrings';
+import { HomeSize, Motion } from '../theme/Metrics';
 import type { ThemePalette } from '../theme/Palette';
 import { formatMonthHeading, projectStrings } from '../theme/ProjectStrings';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
@@ -48,9 +53,14 @@ import {
   userSubSessionsOf,
 } from '../components/HomeTreeRows';
 import type { ArchiveChildrenAsk } from '../components/HomeTreeRows';
+import { HomeDeeds, HomeLinks } from '../components/home/HomeLinks';
+import { endKey, endText, HomeLook } from '../components/home/HomeLook';
+import { HomeBotWorkRow } from '../components/home/HomeRows';
+import { HomeSheets } from '../components/home/HomeSheets';
 import { HostIcon } from '../components/HostIcon';
 import { ImportSessionsSheet } from '../components/ImportSessionsSheet';
 import { KettuIcon } from '../components/KettuIcon';
+import { popContextOptions, PopEntry, PopMenu } from '../components/PopMenu';
 import { ProjectIconMark } from '../components/ProjectIconMark';
 import { ProjectBotsAtWorkSheet } from '../components/ProjectBotsAtWorkSheet';
 import { openRequestHeadline } from '../components/RequestCopy';
@@ -73,6 +83,17 @@ function shortPathTail(path: string): string {
   const parts = clean.split(/[\\/]/).filter((p: string): boolean => p.length > 0);
   if (parts.length <= 2) return clean;
   return `…/${parts[parts.length - 2]}/${parts[parts.length - 1]}`;
+}
+
+/** One row of the list: a Bot's folded work sessions, or a session or task. */
+class ProjectLine {
+  readonly node: HomeNode;
+  readonly row: HomeRow | undefined;
+
+  constructor(node: HomeNode, row: HomeRow | undefined) {
+    this.node = node;
+    this.row = row;
+  }
 }
 
 @Component
@@ -183,7 +204,10 @@ export struct ProjectPage {
     const tasks = this.store.tasks
       .filter((t): boolean => t.hostId === this.hostId && !dustTasks.has(`${t.hostId}/task/${t.id}`));
     const groups = buildHomeGroups(sessions, tasks, this.store.taskSessions, this.hostId);
-    return groups.needsYou.concat(groups.running).concat(groups.recent);
+    const work = this.store.botSessions
+      .filter((s: SessionSummary): boolean => s.hostId === this.hostId && !dustSessions.has(s.id));
+    return groups.needsYou.concat(groups.running).concat(groups.recent)
+      .concat(buildBotWorkNodes(work, sessions, this.store.shownProjectBotIds()));
   }
 
   private projectNodes(): HomeNode[] {
@@ -211,7 +235,8 @@ export struct ProjectPage {
     const order: string[] | undefined = this.activePath === null
       ? noProj?.sessionOrder
       : project?.sessionOrder;
-    return groupProjectSessions(this.filteredNodes(), sort, order, 'pin', undefined, this.nowMs);
+    return groupProjectSessions(this.filteredNodes(), sort, order, 'pin', undefined, this.nowMs, undefined,
+      this.searchQuery.trim().length > 0 ? undefined : this.activePath ?? undefined);
   }
 
   private countForPath(path: string | null): number {
@@ -921,6 +946,150 @@ export struct ProjectPage {
     .height('100%');
   }
 
+  /** The rows of a group; the sessions of a Bot's unfolded row stand after it. */
+  private groupLines(group: ProjectSessionGroup): ProjectLine[] {
+    const out: ProjectLine[] = [];
+    const searching = this.searchQuery.trim().length > 0;
+    for (let i = 0; i < group.rows.length; i++) {
+      const row = group.rows[i];
+      if (row.botId !== undefined && !searching) {
+        out.push(new ProjectLine(row.nodes[0], row));
+        if (this.store.homeFolds[row.foldKey] !== true) continue;
+      }
+      for (let j = 0; j < row.nodes.length; j++) out.push(new ProjectLine(row.nodes[j], undefined));
+    }
+    return out;
+  }
+
+  private countOf(group: ProjectSessionGroup): number {
+    return group.rows.reduce((sum: number, row: HomeRow): number => sum + row.nodes.length, 0);
+  }
+
+  private look(): HomeLook {
+    return new HomeLook(this.palette, this.isDark, this.lang(), this.store.textSizeIndex, this.store.reduceMotion);
+  }
+
+  private workBot(row: HomeRow): BotView | undefined {
+    const ref = row.nodes[0].session?.bot;
+    return ref === undefined ? undefined : this.store.botOfSession(ref, this.hostId);
+  }
+
+  private workBotImage(row: HomeRow): string {
+    const bot = this.workBot(row);
+    return bot === undefined ? '' : this.store.botAvatars[`${bot.hostId}/${bot.id}`] ?? '';
+  }
+
+  private lineKey(line: ProjectLine): string {
+    const row = line.row;
+    if (row !== undefined) {
+      const look = this.look();
+      return ['work', row.foldKey, look.id, row.nodes.length, endKey(homeRowEnd(row), this.nowMs, look),
+        homeRowUnread(row).length, this.workBot(row)?.name ?? '', this.workBotImage(row),
+        this.store.isHostConnected(this.hostId) ? 'on' : ''].join('\u0001');
+    }
+    const node = line.node;
+    return `${homeNodeKey(node)}:${this.pendingAskPreview(node)}:${homeNodeTitle(node)}:${this.store.swarmRevision}`;
+  }
+
+  private workMenu(row: HomeRow): PopEntry[] {
+    const links = new HomeLinks();
+    links.openBot = (hostId: string, botId: string): void => this.onOpenBot(hostId, botId);
+    return new HomeDeeds(this.store, this.getUIContext(), this.look(), links, new HomeSheets()).workMenu(row);
+  }
+
+  @Builder
+  private WorkMenu(row: HomeRow) {
+    PopMenu({
+      entries: (): PopEntry[] => this.workMenu(row), palette: this.palette, isDark: this.isDark,
+      textSizeIndex: this.store.textSizeIndex,
+    });
+  }
+
+  @Builder
+  private WorkItem(row: HomeRow) {
+    ListItem() {
+      HomeBotWorkRow({
+        bot: this.workBot(row),
+        botImage: this.workBotImage(row),
+        name: this.workBot(row)?.name ?? row.nodes[0].session?.bot?.botName ?? 'Bot',
+        count: row.nodes.length,
+        end: homeRowEnd(row),
+        endText: endText(homeRowEnd(row), this.nowMs, this.look()),
+        live: this.store.isHostConnected(this.hostId),
+        leading: HomeSize.edge,
+        look: this.look(),
+        open: this.store.homeFolds[row.foldKey] === true,
+        onTap: (): void => {
+          const next = this.store.homeFolds[row.foldKey] !== true;
+          this.getUIContext().animateTo({
+            duration: this.store.reduceMotion ? 0 : Motion.fold, curve: Curve.EaseOut,
+          }, (): void => this.store.setHomeNodeFold(row.foldKey, next));
+        },
+      });
+    }
+    .bindContextMenu(this.WorkMenu(row), ResponseType.LongPress, popContextOptions(this.palette, this.isDark));
+  }
+
+  @Builder
+  private NodeItem(node: HomeNode) {
+    ListItem() {
+      Column({ space: 4 }) {
+        if (node.kind === 'task') {
+          HomeTaskNodeCard({
+            store: this.store,
+            node,
+            palette: this.palette,
+            strings: this.strings,
+            isDark: this.isDark,
+            nowMs: this.nowMs,
+            onSelectSession: (sid: string): void => this.onSelectSession(sid),
+            onOpenTask: this.onOpenTask,
+          });
+        } else {
+          HomeSessionNodeCard({
+            store: this.store,
+            node,
+            palette: this.palette,
+            strings: this.strings,
+            isDark: this.isDark,
+            nowMs: this.nowMs,
+            onSelectSession: (sid: string): void => this.onSelectSession(sid),
+          });
+        }
+
+        // Immediate pending ask preview line from app-wide RequestStore
+        if (this.pendingAskPreview(node).length > 0) {
+          Row({ space: 6 }) {
+            Column()
+              .width(6)
+              .height(6)
+              .borderRadius(3)
+              .backgroundColor(this.palette.attDot);
+            Text(this.pendingAskPreview(node))
+              .fontSize(scaledFont(12, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.att)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1);
+          }
+          .width('100%')
+          .padding({ left: 66, right: 20, bottom: 6 })
+          .alignItems(VerticalAlign.Center)
+          .onClick((): void => {
+            if (node.session !== undefined) this.onSelectSession(node.session.id);
+          });
+        }
+      }
+      .width('100%')
+      .id(`proj-node-${node.id}`)
+      .bindContextMenu((): void => { this.NodeContextMenu(node); }, ResponseType.LongPress);
+    }
+    .swipeAction({
+      end: { builder: (): void => this.NodeSwipeEnd(node) },
+    });
+  }
+
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
       Column({ space: 0 }) {
@@ -1123,7 +1292,7 @@ export struct ProjectPage {
                     .fontSize(scaledFont(12.5, this.store.textSizeIndex))
                     .fontWeight(FontWeight.Medium)
                     .fontColor(this.palette.ink3);
-                  Text(String(group.nodes.length))
+                  Text(String(this.countOf(group)))
                     .fontSize(scaledFont(12, this.store.textSizeIndex))
                     .fontColor(this.palette.faint);
                 }
@@ -1132,66 +1301,14 @@ export struct ProjectPage {
                 .alignItems(VerticalAlign.Center);
               }
 
-              ForEach(group.nodes, (node: HomeNode) => {
-                ListItem() {
-                  Column({ space: 4 }) {
-                    if (node.kind === 'task') {
-                      HomeTaskNodeCard({
-                        store: this.store,
-                        node,
-                        palette: this.palette,
-                        strings: this.strings,
-                        isDark: this.isDark,
-                        nowMs: this.nowMs,
-                        onSelectSession: (sid: string): void => this.onSelectSession(sid),
-                        onOpenTask: this.onOpenTask,
-                      });
-                    } else {
-                      HomeSessionNodeCard({
-                        store: this.store,
-                        node,
-                        palette: this.palette,
-                        strings: this.strings,
-                        isDark: this.isDark,
-                        nowMs: this.nowMs,
-                        onSelectSession: (sid: string): void => this.onSelectSession(sid),
-                      });
-                    }
-
-                    // Immediate pending ask preview line from app-wide RequestStore
-                    if (this.pendingAskPreview(node).length > 0) {
-                      Row({ space: 6 }) {
-                        Column()
-                          .width(6)
-                          .height(6)
-                          .borderRadius(3)
-                          .backgroundColor(this.palette.attDot);
-                        Text(this.pendingAskPreview(node))
-                          .fontSize(scaledFont(12, this.store.textSizeIndex))
-                          .fontWeight(FontWeight.Medium)
-                          .fontColor(this.palette.att)
-                          .maxLines(1)
-                          .textOverflow({ overflow: TextOverflow.Ellipsis })
-                          .layoutWeight(1);
-                      }
-                      .width('100%')
-                      .padding({ left: 66, right: 20, bottom: 6 })
-                      .alignItems(VerticalAlign.Center)
-                      .onClick((): void => {
-                        if (node.session !== undefined) this.onSelectSession(node.session.id);
-                      });
-                    }
-                  }
-                  .width('100%')
-                  .id(`proj-node-${node.id}`)
-                  .bindContextMenu((): void => { this.NodeContextMenu(node); }, ResponseType.LongPress);
+              ForEach(this.groupLines(group), (line: ProjectLine) => {
+                if (line.row !== undefined) {
+                  this.WorkItem(line.row);
+                } else {
+                  this.NodeItem(line.node);
                 }
-                .swipeAction({
-                  end: { builder: (): void => this.NodeSwipeEnd(node) },
-                });
-              }, (node: HomeNode): string =>
-                `${homeNodeKey(node)}:${this.pendingAskPreview(node)}:${homeNodeTitle(node)}:${this.store.swarmRevision}`);
-            }, (group: ProjectSessionGroup): string => `${group.key}:${group.nodes.length}`);
+              }, (line: ProjectLine): string => this.lineKey(line));
+            }, (group: ProjectSessionGroup): string => `${group.key}:${this.countOf(group)}`);
           }
 
           // Archived sessions count row at foot
