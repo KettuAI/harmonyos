@@ -83,6 +83,8 @@ export interface HomeBoardInput {
   showEmpty: boolean;
   flatOrder: ReadonlyArray<string>;
   only: HomeOnly;
+  /** Leaves the pinned sessions in their projects, for a list to choose from. */
+  pinnedInPlace?: boolean;
 }
 
 /** A node's end mark: what waits, runs or failed first, then its pull request, unread, or its time. */
@@ -91,7 +93,8 @@ export function homeNodeEnd(node: HomeNode): HomeRowEnd {
   const task = node.task;
   if (task !== undefined && task.status === 'running') {
     if (task.error) return { kind: 'failed' };
-    return { kind: 'time', step: task.at === undefined ? undefined : `${task.at}/${task.steps.length}` };
+    // A task about to start stands at no step yet.
+    return task.at === undefined ? { kind: 'none' } : { kind: 'time', step: `${task.at}/${task.steps.length}` };
   }
   if (node.group === 'running') {
     const plan = node.session?.plan;
@@ -139,7 +142,7 @@ export function homeRowEnd(row: HomeRow): HomeRowEnd {
   }
   if (row.nodes.some((n: HomeNode): boolean => n.group === 'running')) return { kind: 'runs' };
   if (homeRowUnread(row).length > 0) return { kind: 'unread' };
-  return { kind: 'time', at: row.updatedAt };
+  return row.updatedAt > 0 ? { kind: 'time', at: row.updatedAt } : { kind: 'none' };
 }
 
 /** The most pressing thing under a project while it is folded. */
@@ -273,13 +276,14 @@ export function buildHomeBoard(input: HomeBoardInput): HomeBoard {
   }
 
   // The pinned sessions stand in a part of their own, and No project comes last.
+  const inPlace = input.pinnedInPlace === true;
   const rowsOf = (items: ReadonlyArray<HomeProjectRowModel>): HomeProjectRowModel[] => {
     const named: HomeProjectRowModel[] = [];
     const loose: HomeProjectRowModel[] = [];
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
       const nodes = item.nodes.filter(
-        (n: HomeNode): boolean => n.pinnedAt === undefined && onlyHoldsNode(only, n),
+        (n: HomeNode): boolean => (inPlace || n.pinnedAt === undefined) && onlyHoldsNode(only, n),
       );
       if (nodes.length === 0 && (item.project === undefined || only !== 'all')) continue;
       const host = hostNames.get(item.hostId);
@@ -293,7 +297,7 @@ export function buildHomeBoard(input: HomeBoardInput): HomeBoard {
   for (let i = 0; i < snapshot.allFlatEditableItems.length; i++) {
     const nodes = snapshot.allFlatEditableItems[i].nodes;
     for (let j = 0; j < nodes.length; j++) {
-      if (nodes[j].pinnedAt !== undefined && onlyHoldsNode(only, nodes[j])) pinned.push(nodes[j]);
+      if (!inPlace && nodes[j].pinnedAt !== undefined && onlyHoldsNode(only, nodes[j])) pinned.push(nodes[j]);
     }
   }
   pinned.sort((a: HomeNode, b: HomeNode): number => {

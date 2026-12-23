@@ -5,6 +5,8 @@ import {
   buildHomeBoard,
   finishedBotWork,
   groupProjectSessions,
+  homeNodeEnd,
+  homeNodeTitle,
   homeRowEnd,
   isProjectListed,
 } from '../main/ets/index.ts';
@@ -105,4 +107,21 @@ test('the board puts pinned sessions first and No project last', () => {
   assert.deepEqual(board.projects.map((p) => p.project?.path), [PROJECT, '/b', undefined]);
   assert.deepEqual(board.projects[0].nodes.map((n) => n.id), ['h/a']);
   assert.equal(buildHomeBoard({ ...input, only: 'waiting' }).empty, true);
+  const choosing = buildHomeBoard({ ...input, pinnedInPlace: true });
+  assert.deepEqual(choosing.pinned, []);
+  assert.deepEqual(choosing.projects[0].nodes.map((n) => n.id).sort(), ['h/a', 'h/p']);
+});
+
+test('what has no time yet says none, not the first day of 1970', () => {
+  const task = { status: 'running', steps: [{}, {}], error: undefined, at: undefined };
+  const node = { id: 't', kind: 'task', task, children: [], swarmMembers: [], group: 'running' };
+  assert.equal(homeNodeEnd(node).kind, 'none');
+  assert.equal(homeNodeEnd({ ...node, task: { ...task, at: 1 } }).step, '1/2');
+  const row = { nodes: [{ group: 'earlier' }, { group: 'earlier' }], updatedAt: 0 };
+  assert.equal(homeRowEnd(row).kind, 'none');
+});
+
+test('a session without a title of its own has none, whatever it is filed under', () => {
+  assert.equal(homeNodeTitle({ session: session('s', { title: 'app', untitled: true }) }), '');
+  assert.equal(homeNodeTitle({ session: session('s', { title: 'app' }) }), 'app');
 });

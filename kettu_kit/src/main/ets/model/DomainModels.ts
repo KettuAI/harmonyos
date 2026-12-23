@@ -348,6 +348,8 @@ export interface SessionSummary {
   hostName: string;
   title: string;
   rawTitle?: string;
+  /** `title` is the project's or the agent's name for want of a title of its own. */
+  untitled?: boolean;
   projectName: string;
   projectPath: string;
   scratch?: boolean;
