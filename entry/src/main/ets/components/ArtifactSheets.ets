@@ -166,11 +166,13 @@ export struct ArtifactCommentsSheet {
         rawSid,
         pending.map((t: ArtifactCommentThreadFull): string => t.id),
         prompt,
+        buildArtifactCommentsPrompt(this.art.id, this.art.title, this.headVersion, pending, ''),
+        (): void => { void this.reload(); },
       );
       this.store.showToast(this.zh() ? '已将批注发送给智能体' : 'Sent comments to agent');
       await this.reload();
     } catch (err) {
-      this.store.showToast(err instanceof Error ? err.message : String(err));
+      this.store.showToast(this.store.sendFailureWords(this.art.hostId, err as Error, this.zh() ? 'zh-CN' : 'en'));
     } finally {
       this.busy = false;
     }

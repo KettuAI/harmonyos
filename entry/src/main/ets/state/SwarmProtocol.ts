@@ -773,9 +773,10 @@ export function buildSessionsSnapshotParams(rawSessionId: string): Object {
   return { sessionId: rawSessionId };
 }
 
-export function buildSwarmDirectMessageParams(rawMemberSessionId: string, text: string): Object {
+export function buildSwarmDirectMessageParams(rawMemberSessionId: string, text: string, requestId: string): Object {
   return {
     sessionId: rawMemberSessionId,
     content: [{ type: 'text', text: text.trim() }],
+    requestId,
   };
 }

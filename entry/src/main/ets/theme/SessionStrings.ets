@@ -70,6 +70,9 @@ interface SessionStrings {
   emptyReplyHostTooOld: string;
   draftFailed: string;
   deliveryUnknown: string;
+  sendUnsure: string;
+  maybeArrived: string;
+  notSureArrived: string;
   compacted: string;
   unsupported: string;
   subagent: string;
@@ -408,6 +411,9 @@ const EN: SessionStrings = {
   emptyReplyHostTooOld: 'Kettu on that computer is too old to send it again. Update it there.',
   actionFailed: 'The computer couldn’t complete this action.', draftFailed: 'Couldn’t save the draft on this device.',
   deliveryUnknown: 'A previous send could not be confirmed. Check the conversation before sending the restored draft.',
+  sendUnsure: '{host} didn’t answer, so this message may have arrived. It stays here for now.',
+  maybeArrived: '{host} didn’t answer, so the message may have arrived.',
+  notSureArrived: 'Not sure it arrived',
   compacted: 'Context compacted', unsupported: 'Available in Kettu on your computer', subagent: 'Sub-agent',
   subagentOf: 'Sub-agent of {parent}', subSessionOf: 'Sub-session of {parent}', itsSession: 'its session',
   subagentRunning: 'Running', subagentDone: 'Done', subagentNeedsApproval: 'Needs approval',
@@ -680,6 +686,9 @@ const ZH: SessionStrings = {
   emptyReplyHostTooOld: '那台电脑上的 Kettu 版本太旧，无法重新发送，请先在那边更新。',
   actionFailed: '电脑未能完成此操作。', draftFailed: '无法在此设备上保存草稿。',
   deliveryUnknown: '上次发送的结果尚未确认，请核对会话后再发送已恢复的草稿。',
+  sendUnsure: '{host} 没有回应，这条消息可能已经送到，先留在这里。',
+  maybeArrived: '{host} 没有回应，消息可能已经送到。',
+  notSureArrived: '还不知道有没有送到',
   compacted: '上下文已压缩', unsupported: '可在电脑版 Kettu 上查看', subagent: '子智能体',
   subagentOf: '{parent} 的子智能体', subSessionOf: '{parent} 的子会话', itsSession: '主对话',
   subagentRunning: '运行中', subagentDone: '已完成', subagentNeedsApproval: '等待批准',
