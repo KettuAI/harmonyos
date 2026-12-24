@@ -187,6 +187,14 @@ export function isBatchSafePermission(req: OpenRequest): boolean {
   return batchAllowOnceOption(perm) !== undefined && batchDenyOption(perm) !== undefined;
 }
 
+/** From this step of the text size on, a line that wraps needs the room of the button beside it. */
+const LARGE_TEXT_INDEX: number = 4;
+
+/** Whether "Reply instead" stands below the buttons of a session rather than beside the line above them. */
+export function replyStandsBelow(requests: number, expires: boolean, lineWraps: boolean, textSizeIndex: number): boolean {
+  return requests > 1 || expires || (lineWraps && textSizeIndex >= LARGE_TEXT_INDEX);
+}
+
 export function relativeDisplayPath(path: string, folder?: string): string {
   const trimmed = path.trim();
   if (trimmed.length === 0) return '';
@@ -202,6 +210,22 @@ export function relativeDisplayPath(path: string, folder?: string): string {
 export function permissionAllows(kind?: string): boolean {
   if (kind === undefined) return false;
   return kind === 'allow_once' || kind === 'allow_always';
+}
+
+/** How a request ended. An answer of a kind this app does not know is `unknown`, never `allowed`. */
+export type RequestVerdict = 'allowed' | 'denied' | 'cancelled' | 'withdrawn' | 'unknown';
+
+/**
+ * How an answered request ended, by the kind the computer sends with the answer. It sends no options any
+ * more by then; one that is still here is asked only when the answer came without its kind.
+ */
+export function requestVerdict(request: PermissionRequest): RequestVerdict {
+  const kind = request.resultKind ??
+    request.options.find((opt: PermissionOption): boolean => opt.optionId === request.resolvedOptionId)?.kind;
+  if (permissionAllows(kind)) return 'allowed';
+  if (kind === 'reject_once' || kind === 'reject_always') return 'denied';
+  if (kind === 'cancelled' || kind === 'withdrawn') return kind;
+  return 'unknown';
 }
 
 /** The options in the agent's order, except that one that rejects for good never comes before one that rejects once. */
@@ -680,4 +704,14 @@ export function threadHasGrantedSshLease(entries: ThreadEntry[]): boolean {
     }
   }
   return false;
+}
+
+/** Whether `sentTo`, the id an answer is sent with, belongs to this request. */
+export function requestTakes(request: OpenRequest, sentTo: string): boolean {
+  if (sentTo.length === 0) return false;
+  const entry = request.entry;
+  return [
+    request.id, request.entryId, entry?.permission?.requestId, entry?.question?.requestId,
+    entry?.botChannelReply?.replyId, entry?.botWorkRequest?.permission?.requestId, entry?.botDelivery?.requestId,
+  ].includes(sentTo);
 }

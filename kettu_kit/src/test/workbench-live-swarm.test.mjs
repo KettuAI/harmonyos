@@ -12,7 +12,6 @@ import {
   adjustEditorIndent,
   computeEditorLineChanges,
   parseSessionBrowserTabs,
-  computeBrowserViewportFit,
   parseSessionComputerUseState,
   resolveTerminalTabState,
   formatDurationMinuteSecond,
@@ -32,17 +31,9 @@ import {
 } from '../../../entry/src/main/ets/state/TerminalProtocol.ts';
 
 import {
-  buildBrowserSessionParams,
-  buildBrowserTabActionParams,
-  buildBrowserHandBackParams,
-  buildBrowserNavigateParams,
-  buildBrowserResizeParams,
-  buildControlAnswerAskParams,
   buildComputerSessionParams,
-  buildComputerTypeParams,
   buildComputerUseTogglePatch,
-  parseBrowserTabsRpcResult,
-  parseBrowserTabsWireEvent,
+  findComputerHolder,
 } from '../../../entry/src/main/ets/state/MobileDeviceProtocol.ts';
 
 import {
@@ -71,6 +62,8 @@ import {
   swarmRemoveMemberPrompt,
   buildSwarmDirectMessageParams,
 } from '../../../entry/src/main/ets/state/SwarmProtocol.ts';
+
+import { LiveSessions } from '../../../entry/src/main/ets/state/LiveSessions.ts';
 
 // MARK: - D3 File Editor & files.write Protocol
 
@@ -134,75 +127,58 @@ test('editor find, replace, indent/outdent, and git diff gutter line changes', (
 
 // MARK: - D4 Live Surfaces (Browser, Computer, Terminal, Device Setup)
 
-test('extended browser tab decoding, viewport fit, and browser/control/computer RPC builders', () => {
-  const tabs = parseSessionBrowserTabs([
-    {
-      id: 't1',
-      url: 'https://example.com/login',
-      title: 'Sign in',
-      active: true,
-      by: 'agent',
-      released: false,
-      control: 'asks',
-      asks: { entryId: 'ask-9', title: 'Sign in here' },
-      viewport: { width: 390, height: 844 },
-      canGoBack: true,
-      canGoForward: false,
-      loading: true,
-    },
-    {
-      id: 't2',
-      url: 'https://kettu.ai',
-      title: 'Kettu',
-      active: false,
-      by: 'user',
-      released: true,
-    },
-  ]);
-  assert.equal(tabs.length, 2);
-  assert.equal(tabs[0].control, 'asks');
-  assert.equal(tabs[0].asks?.entryId, 'ask-9');
-  assert.equal(tabs[0].asks?.title, 'Sign in here');
-  assert.equal(tabs[0].viewport?.width, 390);
-  assert.equal(tabs[0].canGoBack, true);
-  assert.equal(tabs[1].released, true);
+test('the pages a computer answers with are listed', () => {
+  const tab = { id: 'session:t1', url: 'https://kettu.ai/docs', title: null, active: true, by: 'agent', allowed: true };
+  const client = new LiveSessions();
+  const asked = client.browserTabs('s1');
+  assert.deepEqual(asked.params, { sessionId: 's1' });
+  const { browserTabs } = client.receive({ type: 'response', id: asked.id, result: { tabs: [tab] } });
+  assert.deepEqual(browserTabs, [{ ...tab, title: undefined }]);
+  assert.deepEqual(parseSessionBrowserTabs([{ url: 'https://kettu.ai' }]), []);
+});
 
-  const fit = computeBrowserViewportFit(768, 1024, 300, 400);
-  assert.ok(fit.scale < 1);
-  assert.ok(fit.width <= 300 && fit.height <= 400);
-  assert.equal(fit.percent, 39);
-
-  assert.deepEqual(buildBrowserSessionParams('s1'), { sessionId: 's1' });
-  assert.deepEqual(buildBrowserTabActionParams('s1', 't1'), { sessionId: 's1', tabId: 't1' });
-  assert.deepEqual(buildBrowserHandBackParams('s1', 1200.6), { sessionId: 's1', durationMs: 1201 });
-  assert.deepEqual(buildBrowserNavigateParams('s1', 't1', 'https://kettu.ai'), {
-    sessionId: 's1',
-    tabId: 't1',
-    url: 'https://kettu.ai',
+test('an open session follows who holds the computer', () => {
+  const client = new LiveSessions();
+  const [subscribed, opened] = client.openSession('s1');
+  client.receive({ type: 'response', id: subscribed.id, result: null });
+  const session = { id: 's1', agentId: 'codex', title: 'Export', status: 'running', queue: [], config: [], computer: null };
+  const update = client.receive({
+    type: 'response', id: opened.id, result: { session, entries: [], seq: 1 },
   });
-  assert.deepEqual(buildBrowserResizeParams('s1', 't1', 'phone'), { sessionId: 's1', tabId: 't1', size: 'phone' });
-  assert.deepEqual(buildControlAnswerAskParams('s1', 'ask-9', true), {
-    sessionId: 's1',
-    entryId: 'ask-9',
-    outcome: 'done',
-  });
-  assert.deepEqual(buildControlAnswerAskParams('s1', 'ask-9', false), {
-    sessionId: 's1',
-    entryId: 'ask-9',
-    outcome: 'skipped',
-  });
+  assert.equal(update.error, undefined);
+  assert.equal(update.thread.computer, undefined);
 
-  const wireEv = parseBrowserTabsWireEvent('browser.tabs', { sessionId: 's1', tabs: [{ id: 't1', url: 'https://a.com', title: 'A', active: true }] });
-  assert.equal(wireEv?.sessionId, 's1');
-  assert.equal(wireEv?.tabs.length, 1);
-  assert.equal(parseBrowserTabsRpcResult({ tabs: [{ id: 't1', url: 'https://a.com', title: 'A', active: true }] }).length, 1);
+  const patch = (seq, computer) => client.receive({
+    type: 'event',
+    event: { type: 'session.patches', batch: { sessionId: 's1', seq, patches: [{ op: 'session.update', changes: { computer } }] } },
+  }).thread.computer;
+  const held = { app: 'Notes', action: 'read', control: 'agent', window: { id: 4, title: 'Plan' } };
+  assert.deepEqual(patch(2, held), { app: 'Notes', action: 'read', heldByYou: false, windowTitle: 'Plan' });
+  assert.equal(patch(3, { ...held, control: 'you' }).heldByYou, true);
+  assert.equal(patch(4, null), undefined);
+});
 
-  const comp = parseSessionComputerUseState({ app: 'Safari', windowTitle: 'Docs', heldByYou: false, action: 'reading' });
-  assert.equal(comp?.app, 'Safari');
-  assert.equal(comp?.heldByYou, false);
-  assert.equal(comp?.action, 'reading');
+test('handing back and stopping go to the session that holds the computer', async () => {
+  const views = {
+    s1: { session: { id: 's1', computer: null } },
+    s3: { session: { id: 's3', computer: { app: 'Notes', control: 'you' } } },
+  };
+  const read = async (id) => {
+    if (views[id] === undefined) throw new Error('not found');
+    return views[id];
+  };
+  const holder = await findComputerHolder(['s1', 's2', 's3'], read);
+  assert.equal(holder.sessionId, 's3');
+  assert.equal(holder.state.heldByYou, true);
+  assert.equal(await findComputerHolder(['s1', 's2'], read), undefined);
+
+  const client = new LiveSessions();
+  for (const [asked, method] of [[client.computerHandBack('s3'), 'computer.handBack'], [client.computerStop('s3'), 'computer.stop']]) {
+    assert.equal(asked.method, method);
+    assert.deepEqual(asked.params, { sessionId: 's3' });
+  }
+  assert.throws(() => client.computerStop(''));
   assert.deepEqual(buildComputerSessionParams('s1'), { sessionId: 's1' });
-  assert.deepEqual(buildComputerTypeParams('s1', 'hello'), { sessionId: 's1', text: 'hello' });
   assert.deepEqual(buildComputerUseTogglePatch(true), { patch: { computerUse: { enabled: true } } });
 });
 
@@ -411,8 +387,9 @@ test('swarm snapshot parsing, activity counts, sidebar members, host events, and
 
   assert.ok(swarmSwitchModelPrompt('ui').includes('@ui'));
   assert.ok(swarmRemoveMemberPrompt('ui').includes('@ui'));
-  assert.deepEqual(buildSwarmDirectMessageParams('s1', '  hi there  '), {
+  assert.deepEqual(buildSwarmDirectMessageParams('s1', '  hi there  ', 'r1'), {
     sessionId: 's1',
     content: [{ type: 'text', text: 'hi there' }],
+    requestId: 'r1',
   });
 });

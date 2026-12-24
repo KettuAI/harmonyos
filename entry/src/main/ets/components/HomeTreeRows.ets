@@ -438,7 +438,7 @@ export struct HomeTreeChildRow {
       } else if (resolveChildState(this.child, this.node, this.taskView(), this.strings).kind === 'running') {
         if (resolveChildState(this.child, this.node, this.taskView(), this.strings).since !== undefined) {
           Text(formatElapsedUnits(
-            Math.max(0, (this.nowMs - (resolveChildState(this.child, this.node, this.taskView(), this.strings).since ?? this.nowMs)) / 1000),
+            Math.max(0, (this.nowMs - this.store.onPhoneClock(this.node.hostId, resolveChildState(this.child, this.node, this.taskView(), this.strings).since ?? this.nowMs)) / 1000),
             this.strings.localeCode
           ))
             .fontSize(scaledFont(13, this.store.textSizeIndex))
@@ -572,9 +572,9 @@ export struct HomeTaskNodeCard {
       return stepText;
     }
     if (this.node.group === 'needs_you') {
-      return `${stepText} · ${formatShortRelative(task.updatedAt, this.nowMs, this.strings)}`;
+      return `${stepText} · ${formatShortRelative(this.store.onPhoneClock(this.node.hostId, task.updatedAt), this.nowMs, this.strings)}`;
     }
-    const seconds = Math.max(0, Math.floor((this.nowMs - task.createdAt) / 1000));
+    const seconds = Math.max(0, Math.floor((this.nowMs - this.store.onPhoneClock(this.node.hostId, task.createdAt)) / 1000));
     const elapsed = seconds < 60
       ? fmt(this.strings.ovSecondsShort, seconds)
       : fmt(this.strings.homeMinutes, Math.floor(seconds / 60));
@@ -702,7 +702,7 @@ export struct HomeTaskNodeCard {
                       iconSize: 13,
                       tint: prColor(this.endedPullRequest()!, this.palette),
                     });
-                    Text(`#${this.endedPullRequest()!.number}`)
+                    Text(`#${this.endedPullRequest()?.number ?? ''}`)
                       .fontSize(scaledFont(KettuType.facts.size + 0.5, this.store.textSizeIndex))
                       .fontColor(this.palette.ink)
                       .maxLines(1);
@@ -1040,10 +1040,10 @@ export struct HomeSessionNodeCard {
 
                   if (this.session().diffStat !== undefined) {
                     Row({ space: 3 }) {
-                      Text(`+${this.session().diffStat!.added}`)
+                      Text(`+${this.session().diffStat?.added ?? 0}`)
                         .fontSize(scaledFont(12, this.store.textSizeIndex))
                         .fontColor(this.palette.added);
-                      Text(`-${this.session().diffStat!.removed}`)
+                      Text(`-${this.session().diffStat?.removed ?? 0}`)
                         .fontSize(scaledFont(12, this.store.textSizeIndex))
                         .fontColor(this.palette.removed);
                     }

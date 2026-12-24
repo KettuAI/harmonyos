@@ -1,5 +1,6 @@
 // Core domain models mirroring Kettu for iOS (Hosts, Sessions, Threads, Approvals, Questions, Diffs, Usage, Bots).
 
+import type { SessionComputerUseState } from './ComputerUseState';
 import type { EmptyReply } from './EmptyReply';
 import type { HostSignal } from '../protocol/HostLink';
 import type { HostRelayRoutePreference } from '../protocol/ProtocolTypes';
@@ -914,6 +915,8 @@ export interface SessionThread {
   subagentCanCancel?: boolean;
   subagentDescription?: string;
   startedAt?: number;
+  /** Whether `plan` was made in the latest turn: an unfinished plan of an earlier one is not its progress. */
+  planOwnTurn?: boolean;
   tokensUsed?: number;
   contextPercent?: number;
   usage?: SessionUsage;
@@ -923,6 +926,8 @@ export interface SessionThread {
   mcpChanged?: string[];
   sideChat?: SideChatView;
   background?: BackgroundTask[];
+  /** Set while the session holds the computer. */
+  computer?: SessionComputerUseState;
   queuePaused?: boolean;
   config?: SessionConfig[];
   commands?: SessionCommand[];

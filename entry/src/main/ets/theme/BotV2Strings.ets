@@ -763,6 +763,7 @@ export interface BotV2Strings {
   idleBannerMany: string;
   // Bots A·V Redesign (g8-bots)
   filesTab: string;
+  terminalTab: string;
   allChevron: string;
   nothingWaitingOrRunning: string;
   giveBotJobHint: string;
@@ -1555,6 +1556,7 @@ const EN_BOT_V2: BotV2Strings = {
   idleBannerMany: '{n} Bots have been idle for 30+ days',
   // Bots A·V Redesign (g8-bots)
   filesTab: 'Files',
+  terminalTab: 'Terminal',
   allChevron: 'All',
   nothingWaitingOrRunning: 'Nothing waiting or running',
   giveBotJobHint: 'Give {name} a job in the chat, or let a Routine start one.',
@@ -2340,6 +2342,7 @@ const ZH_BOT_V2: BotV2Strings = {
   idleBannerMany: '{n} 个 Bot 已闲置超过 30 天',
   // Bots A·V Redesign (g8-bots)
   filesTab: '文件',
+  terminalTab: '终端',
   allChevron: '全部',
   nothingWaitingOrRunning: '暂无待处理或运行中的任务',
   giveBotJobHint: '在对话里给 {name} 安排工作，或让定时任务自动触发。',

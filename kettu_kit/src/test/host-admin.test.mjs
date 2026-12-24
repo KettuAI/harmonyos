@@ -35,6 +35,8 @@ import {
   offeredNotificationKinds,
   ownRelayKeyTail,
   ownRelayUrlProblem,
+  compactLabel,
+  compactSteps,
   parseCompactInput,
   parseOwnRelayDiscoveryLink,
   parseOwnRelayLink,
@@ -199,8 +201,13 @@ test('HostAdminModels validates diagnostics, own relay, cloudflare, plugins, com
 
   assert.equal(isCloudflareToken('valid_cf_token_123'), true);
   assert.equal(isCloudflareToken('bad token with spaces'), false);
-  assert.equal(parseCompactInput('75%'), 75);
-  assert.equal(parseCompactInput('5%'), undefined);
+  assert.equal(parseCompactInput('percent', '75%'), 75);
+  assert.equal(parseCompactInput('percent', '272K'), undefined);
+  assert.equal(parseCompactInput('window', '272k'), 272000);
+  assert.equal(parseCompactInput('window', '1.5M'), 1500000);
+  assert.equal(parseCompactInput('window', 'lots'), undefined);
+  assert.deepEqual(compactSteps('percent', 50, 75), [50, 60, 70, 75]);
+  assert.deepEqual(['percent', 'window', 'window'].map((unit, i) => compactLabel(unit, [85, 272000, 128001][i])), ['85%', '272K', '128001']);
 
   assert.equal(pickPluginText({ 'zh-CN': '中文', en: 'English' }, 'Own', 'zh-CN'), '中文');
   assert.equal(pickPluginText({ zh: '简称' }, 'Own', 'zh-CN'), '简称');

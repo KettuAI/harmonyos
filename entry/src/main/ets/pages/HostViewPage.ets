@@ -55,6 +55,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { ProjectIconMark } from '../components/ProjectIconMark';
 import { ProjectIconPickerSheet } from '../components/ProjectIconPickerSheet';
+import { SettingSwitch } from '../components/SettingSwitch';
 import { showAppToast } from '../components/ToastOverlay';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
@@ -729,13 +730,11 @@ export struct HostViewPage {
                         .onClick((): void => this.onOpenAgent(agent.id));
 
                         if (this.online()) {
-                          Toggle({ type: ToggleType.Switch, isOn: agent.enabled })
-                            .selectedColor(this.palette.switchOn)
-                            .onChange((isOn: boolean): void => {
-                              if (isOn !== agent.enabled) {
-                                void this.store.setHostAgentEnabled(this.hostId, agent.id, isOn);
-                              }
-                            });
+                          SettingSwitch({
+                            on: agent.enabled,
+                            onColor: this.palette.switchOn, track: this.palette.track,
+                            onSet: (isOn: boolean) => this.store.setHostAgentEnabled(this.hostId, agent.id, isOn),
+                          });
                         }
                       }
                       .padding({ left: 14, right: 14, top: 10, bottom: 10 })

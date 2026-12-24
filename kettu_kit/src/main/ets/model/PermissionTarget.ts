@@ -46,8 +46,10 @@ export const TARGET_LINE_CHARS: number = 400;
 /** What an input may hold beside a command without saying more about what runs. */
 const COMMAND_FIELDS: string[] = ['command', 'cmd', 'description', 'command_description'];
 const LINE_MARK: string = ' ⏎ ';
-/** A line that shows all of a request wraps instead of being cut, and is no longer than this (wide characters count 2). */
-export const TARGET_LINE_UNITS: number = 120;
+/** Stands for a long run of blanks in a one-line preview, which ends there. `visibleText` never leaves it in a text. */
+const LINE_END: string = '\0';
+/** What is wider than this is not allowed from a line, as on the computer and the other phones (wide characters count 2). */
+export const TARGET_LINE_UNITS: number = 60;
 /** More blanks in a row than this are shown as a mark, so that what follows them stays in sight. */
 const LONGEST_BLANK_RUN: number = 16;
 const TAB_WIDTH: number = 4;
@@ -118,6 +120,11 @@ function hiddenMark(code: number, count: number): string {
  * joined letters are left as they are, and so are Arabic and Hebrew.
  */
 export function visibleText(text: string): string {
+  return drawnText(text, '');
+}
+
+/** `visibleText`, with a sign of the caller's own for a long run of blanks unless `blankRun` is empty. */
+function drawnText(text: string, blankRun: string): string {
   const source = text.replace(/\r\n/g, '\n');
   let out = '';
   let i = 0;
@@ -134,7 +141,8 @@ export function visibleText(text: string): string {
         width += source.charCodeAt(end) === 0x09 ? TAB_WIDTH : 1;
         end++;
       }
-      out += width > LONGEST_BLANK_RUN ? `[␣ ×${end - i}]` : source.substring(i, end);
+      const mark = blankRun.length > 0 ? blankRun : `[␣ ×${end - i}]`;
+      out += width > LONGEST_BLANK_RUN ? mark : source.substring(i, end);
       i = end;
     } else if (isHidden(code) && !joinsNeighbours(left, code, source.codePointAt(i + size) ?? 0)) {
       let count = 0;
@@ -358,14 +366,14 @@ export function previewText(
   return { text: cut ? `${shown}…` : shown, cut, lines: lines.length, characters: text.length };
 }
 
-/** The lines of a text that hold something, and how many comments stand before the first step of a command. */
+/** The lines of a drawn text that hold something, and how many comments stand before the first step of a command. */
 interface FilledLines {
   lines: string[];
   comments: number;
 }
 
-function filledLines(text: string, command: boolean): FilledLines {
-  const lines = visibleText(text).split('\n').map((line: string): string => line.trim())
+function filledLines(drawn: string, command: boolean): FilledLines {
+  const lines = drawn.split('\n').map((line: string): string => line.trim())
     .filter((line: string): boolean => line.length > 0);
   let comments = 0;
   if (command) {
@@ -375,26 +383,39 @@ function filledLines(text: string, command: boolean): FilledLines {
   return { lines, comments };
 }
 
+/** A text for one line. Blanks and line breaks around it, and blanks around its lines, hide nothing and are left out. */
+function lineSource(text: string): string {
+  return text.replace(/\r\n/g, '\n').replace(/^[ \t\u3000\n]+|[ \t\u3000\n]+$/g, '').replace(/[ \t\u3000]*\n[ \t\u3000]*/g, '\n');
+}
+
+/** A one-line preview. It ends before a long run of blanks, which would push the rest out of sight. */
+function linePreview(drawn: string): string {
+  const end = drawn.indexOf(LINE_END);
+  const shown = previewText(end < 0 ? drawn : drawn.substring(0, end), 1, TARGET_LINE_CHARS);
+  return end < 0 || shown.cut ? shown.text : `${shown.text.trim()} …`.trim();
+}
+
 /**
  * A text on one line. More than one line starts with their number and shows the line breaks. Comments
  * before the first step of a command are left to the whole text, with a sign that they are left out.
  */
 export function previewLine(text: string, zh: boolean, command: boolean = false): string {
-  const filled = filledLines(text, command);
+  const filled = filledLines(drawnText(lineSource(text), LINE_END), command);
   const lines = filled.lines;
   if (lines.length === 0) return '';
-  if (lines.length === 1) return previewText(lines[0], 1, TARGET_LINE_CHARS).text;
+  if (lines.length === 1) return linePreview(lines[0]);
   const count = zh ? `${lines.length} 行 · ` : `${lines.length} lines · `;
   const left = filled.comments > 0 ? `…${LINE_MARK}` : '';
-  return count + left + previewText(lines.slice(filled.comments).join(LINE_MARK), 1, TARGET_LINE_CHARS).text;
+  return count + left + linePreview(lines.slice(filled.comments).join(LINE_MARK));
 }
 
 /** A tool's input on one line. The line breaks of an object are only its layout; any others are shown. */
 function detailLine(detail: string): string {
-  const flat = parseInputObject(detail) !== null
-    ? detail.trim().replace(/\n\s*/g, ' ')
-    : filledLines(detail, false).lines.join(LINE_MARK);
-  return previewText(flat, 1, TARGET_LINE_CHARS).text;
+  return linePreview(filledLines(drawnText(detailSource(detail), LINE_END), false).lines.join(LINE_MARK));
+}
+
+function detailSource(detail: string): string {
+  return parseInputObject(detail) !== null ? detail.trim().replace(/\n\s*/g, ' ') : lineSource(detail);
 }
 
 /** Says that the command, file or address did not arrive, and how long it is when that is known. */
@@ -419,9 +440,9 @@ export function permissionTargetLine(target: PermissionTarget, zh: boolean): str
   if (target.missing) return missingTargetText(target, zh);
   if (target.kind === 'path') {
     const files = target.text.split('\n');
-    if (files.length === 1) return previewText(files[0], 1, TARGET_LINE_CHARS).text;
+    if (files.length === 1) return linePreview(drawnText(files[0], LINE_END));
     const count = zh ? `${files.length} 个文件 · ` : `${files.length} files · `;
-    return count + previewText(files.join(zh ? '、' : ', '), 1, TARGET_LINE_CHARS).text;
+    return count + linePreview(drawnText(files.join(zh ? '、' : ', '), LINE_END));
   }
   const line = previewLine(target.text, zh, target.kind === 'command');
   if (target.inputMissing) return `${line} · ${missingTargetText(target, zh)}`;
@@ -468,24 +489,40 @@ function widthUnits(text: string): number {
   return units;
 }
 
-/** The computer's own rule: a command of more than one step, or too long for a line, is not allowed from a notification. */
-const NOTICE_COMMAND_CHARS: number = 60;
+/**
+ * What is wider than this is not allowed from a notification. The system draws three rows, each 17
+ * full-width characters at its largest font, and breaks rows between words: 56 units stay within them
+ * however they break. The computer, which cannot know the phone's font, takes 60.
+ */
+const NOTICE_WIDTH_UNITS: number = 56;
+/** Letters and signs about as wide as a full-width character in the font of notifications. */
+const WIDE_LETTERS: RegExp = /[A-Zmw@%]/g;
 const SEVERAL_STEPS: RegExp = /&&|\|\||[;|\n]/;
 
 /**
+ * Whether the system draws all of a text in a notification. It cuts after a few lines, fewer words the
+ * larger its font, and the app is not told; so the text has to be short, and drawn as it was sent.
+ */
+function fitsNotice(text: string): boolean {
+  const units = widthUnits(text) + (text.match(WIDE_LETTERS)?.length ?? 0);
+  return units <= NOTICE_WIDTH_UNITS && visibleText(text) === text;
+}
+
+/**
  * Whether a notification the app posts itself offers Allow once. The app holds the request then, so its
- * command decides, by the rule the computer uses for the notifications it sends (`allowOnceOption`).
+ * command decides, by the rule the computer uses for the notifications it sends and by `fitsNotice`.
  */
 function noticeAllowsOnce(permission: PermissionRequest, target: PermissionTarget): boolean {
   if (target.missing || !permissionArrivedWhole(permission)) return false;
   switch (permission.toolKind) {
     case 'execute':
       return target.kind === 'command' && target.detail.length === 0 &&
-        target.text.length <= NOTICE_COMMAND_CHARS && !SEVERAL_STEPS.test(target.text);
+        fitsNotice(target.text) && !SEVERAL_STEPS.test(target.text);
     case 'edit':
     case 'delete':
     case 'move':
-      return true;
+      // One file: each stands on a line of its own.
+      return target.kind === 'path' && !target.text.includes('\n') && fitsNotice(target.text);
     default:
       return false;
   }
@@ -516,13 +553,23 @@ export function permissionArrivedWhole(permission: PermissionRequest): boolean {
   return !target.missing || target.detail.trim().length > 0;
 }
 
-/** Whether `permissionTargetLine` leaves nothing out, so that a line that wraps shows the whole request. */
+/** Whether a text stands on one line just as it was sent: no line breaks, nothing hidden and no long run of blanks. */
+function plainOnLine(text: string): boolean {
+  return !text.includes('\n') && visibleText(text) === text;
+}
+
+/**
+ * Whether a place with one line may allow the request: `permissionTargetLine` shows all of it, it is short,
+ * and it is one step or one file. The computer has the same rule for the notifications it sends.
+ */
 export function permissionFitsLine(permission: PermissionRequest, folder: string = ''): boolean {
   if (!permissionArrivedWhole(permission)) return false;
   const target = permissionTarget(permission, folder);
   if (target.missing || target.inputMissing) return false;
-  if (target.kind === 'command' && (filledLines(target.text, true).comments > 0 || target.detail.length > 0)) return false;
-  if (target.kind === 'url' && target.detail.length > 0) return false;
+  const text = lineSource(target.text);
+  if (target.kind === 'command' && SEVERAL_STEPS.test(text)) return false;
+  if (target.kind !== 'tool' && target.detail.length > 0) return false;
+  if (!plainOnLine(text) || !plainOnLine(detailSource(target.detail))) return false;
   return widthUnits(permissionTargetLine(target, true)) <= TARGET_LINE_UNITS;
 }
 
@@ -624,7 +671,7 @@ export function entryCommandText(entry: ThreadEntry | undefined): string {
 
 /** Words shown on one line, with their line breaks and hidden characters as marks. */
 function wordsLine(words: string): string {
-  return filledLines(words, false).lines.join(LINE_MARK);
+  return filledLines(visibleText(words), false).lines.join(LINE_MARK);
 }
 
 /** The title of a call that came without its command, file or address. */

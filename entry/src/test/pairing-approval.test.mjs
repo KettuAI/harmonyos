@@ -328,7 +328,7 @@ test('HarmonyOS ArkUI sheets, Index, SecurityLockStore, and Strings uphold desig
   assert.match(indexSrc, /this\.store\.dismissPairingRequestSheet\(\)/);
   assert.match(indexSrc, /PairingRequestSheet\(/);
   assert.ok(
-    indexSrc.indexOf('this.PairingRequestOverlay(this.store.frontPairingRequest)') <
+    indexSrc.indexOf('this.PairingRequestOverlay()') <
       indexSrc.indexOf('AppLockOverlay({'),
     'PairingRequestSheet must render beneath AppLockOverlay',
   );

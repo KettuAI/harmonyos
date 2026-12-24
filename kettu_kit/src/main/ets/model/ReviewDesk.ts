@@ -61,6 +61,46 @@ export async function sendAnswer<R>(sentTo: string, check: AnswerCheck | undefin
   return await send();
 }
 
+/** How long a request that took the place of another one by itself takes no answer. */
+export const SECOND_TAP_MS: number = 600;
+
+/**
+ * Keeps the second tap of a quick double tap from answering the request that came up in between,
+ * which nobody has read. One per place that goes on to the next request by itself.
+ */
+export class SecondTap {
+  private id: string | undefined = undefined;
+  private since: number = Number.NEGATIVE_INFINITY;
+
+  /** `id`, a request, is shown now. Another one than before came up by itself. */
+  show(id: string, now: number): void {
+    if (this.id === id) return;
+    if (this.id !== undefined) this.since = now;
+    this.id = id;
+  }
+
+  /** The user went to `id` themselves, so it can be answered at once. */
+  choose(id: string): void {
+    this.id = id;
+    this.since = Number.NEGATIVE_INFINITY;
+  }
+
+  /** Whether a tap that answers `id` now is dropped. */
+  drops(id: string, now: number): boolean {
+    this.show(id, now);
+    return now - this.since < SECOND_TAP_MS;
+  }
+}
+
+/**
+ * Where a pager stands once its list changed: still on the item shown, or, when that one is gone, on
+ * the item that took its place.
+ */
+export function pagerIndex(ids: string[], shownId: string, index: number): number {
+  const at = ids.indexOf(shownId);
+  return at >= 0 ? at : Math.max(0, Math.min(index, ids.length - 1));
+}
+
 export class ReviewDesk<T> {
   view: ReviewView<T> = { index: -1, count: 0, gone: false };
   /** The key of the item to show; empty for the first one. */

@@ -95,6 +95,8 @@ export interface RequestStrings {
   withdrawn: string;
   failed: string;
   timedOut: string;
+  requestGone: string;
+  requestsGone: string;
 
   // Plan approval
   planLabel: string;
@@ -541,6 +543,8 @@ const EN: RequestStrings = {
   withdrawn: 'Withdrawn',
   failed: 'Failed',
   timedOut: 'Timed out',
+  requestGone: 'This request was already answered or withdrawn.',
+  requestsGone: '{n} requests were already answered or withdrawn.',
 
   planLabel: 'Plan',
   planVersion: 'Plan {n}',
@@ -967,6 +971,8 @@ const ZH: RequestStrings = {
   withdrawn: '已撤回',
   failed: '失败',
   timedOut: '已超时',
+  requestGone: '这个请求已在别处处理，或已撤回。',
+  requestsGone: '{n} 个请求已在别处处理，或已撤回。',
 
   planLabel: '计划',
   planVersion: '计划 {n}',

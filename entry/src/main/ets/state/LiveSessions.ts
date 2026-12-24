@@ -1,13 +1,13 @@
 import type {
   AddOwnRelayInput, AgentCapabilities, AgentInboxAnswer, AgentInboxChangedEvent, AgentInboxItem, AgentInboxListStatus,
-  AgentQuestion, ArtifactCommentThread, ArtifactSummary, AttachmentRecord, AutoCompactSettings,
+  AgentQuestion, ArtifactCommentThread, ArtifactSummary, AttachmentRecord,
   BackgroundTask, BackgroundTaskStatus,
   BotAvatarCrop, BotChangeDecision, BotChanges, BotChannelBindingPatch, BotChannelConfigPatch, BotChannelTestResult,
   BotChannelView, BotChatStart, BotCheckFolderResult, BotCopiedSessionResult, BotDeliveryAction, BotDispatchParams,
   BotDraft, BotExportResult, BotGrantLevel, BotHostProjectMode, BotHostTarget, BotList, BotMemoryProposal,
   BotNewChatResult, BotPairingCode, BotRequest, BotRoutineSummary, BotSendMainResult, BotSpaceList,
   BotSshAccessDecision, BotSshGrantLevel, BotTargetAccessDecision, BotView, BotWebhookInput, BotWebhookSecretResult,
-  BotWorkspaceEntry, BotWorkspaceFileContent, BotWorkspaceList, BranchList, BuiltReportResult, ClaudeSettings,
+  BotWorkspaceEntry, BotWorkspaceFileContent, BotWorkspaceList, BranchList, BuiltReportResult,
   CloudflareConnectionResult, ComputerAppChoice, ComputerUseStatus, ConfigChoice,
   ContentRefItem, ControlAskAnswer, DelegatedDaemon, DeviceAccessChoice, DeviceActivityEntry, DeviceReport,
   DiagnosticsStopRecordingResult, DiffFile, DiffLine, DiscoveryAnswerResult,
@@ -43,7 +43,7 @@ import {
   DEFAULT_WORKTREE_BRANCH_TEMPLATE, emptyReplies, encodeProjectIcon, parseAgentInboxChangedEvent, parseAgentInboxCountResult,
   parseAgentInboxItemResult, parseAgentInboxListResult, parsePermissionRisk, parseProjectIcon,
   permissionCommandOf,
-  parseQuestionEnd, parseSessionBrowserTabs, parseSshBuiltInTool, parseSummarySavedCommits, parseWorktreeHolds,
+  parseQuestionEnd, parseSessionBrowserTabs, parseSessionComputerUseState, parseSshBuiltInTool, parseSummarySavedCommits, parseWorktreeHolds,
   parseWorktreeInspection, parseWorktreeKept, parseWorktreeSaved, questionFirstLine, registerDecisionEntry,
   registerKettuEvent, registerSessionContinuesAt,
   registerSessionSwarm, registerStepCheckData, registerSwarmReceiptEntry, registerUnknownEntryKind,
@@ -113,9 +113,11 @@ import {
   parseSharingStatus, parseSubmittedReport,
 } from './HostAdminProtocol';
 import {
-  parseAutoCompactSettings, parseClaudeSettings, parseHarnessUninstallPlan, parseHostEnvironment,
+  parseHarnessUninstallPlan, parseHostEnvironment,
   parseLightAgents, parseRichAgentList, parseRichAgentStatus,
 } from './HostAgentsProtocol';
+import { parseAutoCompactSettings } from './SessionInfoModel';
+import type { AutoCompactSettings } from './SessionInfoModel';
 import {
   buildMediaReadParams, parseArtifactThreadEntry, parseCarriedContentRefs, parseFromSessionEnded,
   parseGitThreadEntry, parseMediaFileMeta, parseMediaReadResult,
@@ -454,6 +456,8 @@ export interface TaskWorktreeRemoved {
 }
 
 export interface LiveSessionUpdate {
+  /** The computer's clock when it answered, as a snapshot of a session it holds says. */
+  hostNow?: number;
   result?: unknown;
   publishes?: boolean;
   publishedMarks?: PublishedArtifactMark[];
@@ -627,7 +631,6 @@ export interface LiveSessionUpdate {
   hostEnvironment?: HostEnvironmentInfo;
   harnessUninstallPlan?: HarnessUninstallPlan;
   lightAgents?: LightAgentChoice[];
-  claudeSettings?: ClaudeSettings;
   autoCompactSettings?: AutoCompactSettings;
   memoryChanged?: boolean;
   providersChanged?: boolean;
@@ -2274,6 +2277,24 @@ function wireEvent(event: WireObject): HostWireEvent {
   return { type: text(event.type), raw: event as Object };
 }
 
+/** Whether a request reads a session's thread, and not the computer's clock alone. */
+function readsThread(request: LiveSessionRequest): boolean {
+  return request.method === 'sessions.open' ||
+    (request.method === 'sessions.snapshot' && request.params?.from === undefined);
+}
+
+/**
+ * Whether the latest plan was made after the prompt that began the latest turn. A steered message
+ * joins the turn that runs. A plan from before the entries held here belongs to an earlier turn.
+ */
+function planIsOfLatestTurn(entries: WireObject[]): boolean {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    if (entries[i].kind === 'plan') return true;
+    if (entries[i].kind === 'user' && entries[i].steered !== true) return false;
+  }
+  return false;
+}
+
 export class LiveSessions {
   private readonly hostId: string;
   private hostName: string;
@@ -2551,8 +2572,10 @@ export class LiveSessions {
     attachments: AttachmentRecord[] = [],
     start?: BotChatStart,
     refs: ContentRefItem[] = [],
+    requestId?: string,
   ): LiveSessionRequest {
     const params: WireObject = { botId: identifier(botId), chatId: identifier(chatId), text: textValue };
+    if (requestId !== undefined) params.requestId = requestId;
     if (attachments.length > 0 || refs.length > 0) {
       params.content = messageContent(textValue, attachments, refs);
     }
@@ -3048,8 +3071,9 @@ export class LiveSessions {
     return this.request('sessions.find', { sessionId: identifier(sessionId), query });
   }
 
-  sideAsk(sessionId: string, question: string, quote?: string, agentId?: string): LiveSessionRequest {
+  sideAsk(sessionId: string, question: string, quote?: string, agentId?: string, requestId?: string): LiveSessionRequest {
     const params: WireObject = { sessionId: identifier(sessionId), question };
+    if (requestId !== undefined) params.requestId = requestId;
     if (quote !== undefined && quote.length > 0) params.quote = quote;
     if (agentId !== undefined && agentId.length > 0) params.agentId = agentId;
     return this.request('sessions.sideAsk', params);
@@ -3332,6 +3356,11 @@ export class LiveSessions {
     return this.request('sessions.snapshot', { sessionId });
   }
 
+  /** Asks for the computer's clock alone: a snapshot from past the end of a session, without its entries. */
+  readClock(sessionId: string): LiveSessionRequest {
+    return this.request('sessions.snapshot', { sessionId: identifier(sessionId), from: Number.MAX_SAFE_INTEGER });
+  }
+
   unwatchSession(sessionId: string): LiveSessionRequest {
     identifier(sessionId);
     this.buffered.delete(sessionId);
@@ -3343,8 +3372,9 @@ export class LiveSessions {
     message: string,
     attachments: AttachmentRecord[] = [],
     refs: ContentRefItem[] = [],
+    requestId?: string,
   ): LiveSessionRequest {
-    return this.textRequest('sessions.prompt', sessionId, message, attachments, refs);
+    return this.textRequest('sessions.prompt', sessionId, message, attachments, refs, requestId);
   }
 
   queueText(
@@ -3352,8 +3382,17 @@ export class LiveSessions {
     message: string,
     attachments: AttachmentRecord[] = [],
     refs: ContentRefItem[] = [],
+    requestId?: string,
   ): LiveSessionRequest {
-    return this.textRequest('sessions.queue', sessionId, message, attachments, refs);
+    return this.textRequest('sessions.queue', sessionId, message, attachments, refs, requestId);
+  }
+
+  /**
+   * Whether the message sent with this `requestId` to `scope`, a session or a Bot, arrived. Older
+   * computers answer `unknown_method`, and run a message sent again a second time.
+   */
+  checkSend(scope: string, requestId: string): LiveSessionRequest {
+    return this.request('sessions.checkSend', { scope: identifier(scope), requestId: identifier(requestId) });
   }
 
   rewindSession(
@@ -3392,10 +3431,12 @@ export class LiveSessions {
     attachments: AttachmentRecord[] = [],
     refs: ContentRefItem[] = [],
     provider?: SessionProviderView | null,
+    requestId?: string,
   ): LiveSessionRequest {
     const content = messageContent(message, attachments, refs);
     if (content.length === 0) throw new Error('Message text is empty');
     const params: WireObject = { sessionId: identifier(sessionId), agentId: identifier(agentId), content };
+    if (requestId !== undefined) params.requestId = requestId;
     if (Object.keys(options).length > 0) params.options = options;
     if (summarize) params.summarize = true;
     if (provider !== undefined) params.provider = encodeSessionProviderView(provider);
@@ -3609,10 +3650,9 @@ export class LiveSessions {
     return this.request('settings.setShellPath', { path: shellPath });
   }
 
-  addCustomAgent(name: string, command: string, args: string[] = [], env: Record<string, string> = {}, color?: string): LiveSessionRequest {
-    const params: WireObject = { name, command, args, env };
-    if (color !== undefined && color.length > 0) params.color = color;
-    return this.request('settings.addAgent', params);
+  /** Adds an agent to a harness, in a folder on the computer or a new one. */
+  addAgent(harnessId: string, name: string, folder: string | null): LiveSessionRequest {
+    return this.request('settings.addAgent', { harnessId: identifier(harnessId), name, folder });
   }
 
   removeCustomAgent(agentId: string): LiveSessionRequest {
@@ -3624,24 +3664,14 @@ export class LiveSessions {
     return this.request('settings.renameAgent', { agentId: identifier(agentId), name });
   }
 
-  setAgentBinary(agentId: string, binary: string | null): LiveSessionRequest {
-    return this.request('settings.setAgentBinary', { agentId: identifier(agentId), binary });
+  /** The program belongs to the harness, so every agent of it runs the one picked. */
+  setAgentBinary(harnessId: string, path: string): LiveSessionRequest {
+    return this.request('settings.setAgentBinary', { harnessId: identifier(harnessId), path });
   }
 
-  setAgentColor(agentId: string, color: string | null): LiveSessionRequest {
+  /** `color` is one of the names in `AGENT_DOT_COLORS`. */
+  setAgentColor(agentId: string, color: string): LiveSessionRequest {
     return this.request('settings.setAgentColor', { agentId: identifier(agentId), color });
-  }
-
-  setAgentEnabled(agentId: string, enabled: boolean): LiveSessionRequest {
-    return this.request('settings.setAgentEnabled', { agentId: identifier(agentId), enabled });
-  }
-
-  setAgentDefaultMode(agentId: string, mode: string | null): LiveSessionRequest {
-    return this.request('settings.setAgentMode', { agentId: identifier(agentId), mode });
-  }
-
-  setAgentDefaultModel(agentId: string, model: string | null): LiveSessionRequest {
-    return this.request('settings.setAgentModel', { agentId: identifier(agentId), model });
   }
 
   removeAllSessions(): LiveSessionRequest {
@@ -3674,16 +3704,12 @@ export class LiveSessions {
     return this.request('computer.status', null);
   }
 
-  computerHandBack(sessionId?: string): LiveSessionRequest {
-    const params: WireObject = {};
-    if (sessionId !== undefined && sessionId.length > 0) params.sessionId = sessionId;
-    return this.request('computer.handBack', params);
+  computerHandBack(sessionId: string): LiveSessionRequest {
+    return this.request('computer.handBack', { sessionId: identifier(sessionId) });
   }
 
-  computerStop(sessionId?: string): LiveSessionRequest {
-    const params: WireObject = {};
-    if (sessionId !== undefined && sessionId.length > 0) params.sessionId = sessionId;
-    return this.request('computer.stop', params);
+  computerStop(sessionId: string): LiveSessionRequest {
+    return this.request('computer.stop', { sessionId: identifier(sessionId) });
   }
 
   // Host Updates / Fleet Update (iOS PR #46)
@@ -3908,19 +3934,13 @@ export class LiveSessions {
     return this.request('agents.clearApiKey', { agentId: identifier(agentId) });
   }
 
-  claudeSettings(): LiveSessionRequest { return this.request('agents.claudeSettings', null); }
-
-  setClaudeSetting(key: string, value: boolean | number | string | null): LiveSessionRequest {
-    return this.request('agents.setClaudeSetting', { key, value });
+  autoCompactSettings(agentId: string): LiveSessionRequest {
+    return this.request('agents.autoCompact', { agentId: identifier(agentId) });
   }
 
-  autoCompactSettings(): LiveSessionRequest { return this.request('agents.autoCompact', null); }
-
-  setAutoCompact(enabled: boolean, agentId?: string, thresholdPercent?: number | null): LiveSessionRequest {
-    const params: WireObject = { enabled };
-    if (agentId !== undefined && agentId.length > 0) params.agentId = agentId;
-    if (thresholdPercent !== undefined) params.thresholdPercent = thresholdPercent;
-    return this.request('agents.setAutoCompact', params);
+  /** Sets it for every model without a value of its own; null lets the harness decide. */
+  setAutoCompact(agentId: string, value: number | null): LiveSessionRequest {
+    return this.request('agents.setAutoCompact', { agentId: identifier(agentId), change: { model: null, value } });
   }
 
   lightAgents(): LiveSessionRequest { return this.request('agents.lightAgents', null); }
@@ -4062,11 +4082,14 @@ export class LiveSessions {
     message: string,
     attachments: AttachmentRecord[],
     refs: ContentRefItem[] = [],
+    requestId?: string,
   ): LiveSessionRequest {
     identifier(sessionId);
     const content = messageContent(message, attachments, refs);
     if (content.length === 0) throw new Error('Message text is empty');
-    return this.request(method, { sessionId, content });
+    const params: WireObject = { sessionId, content };
+    if (requestId !== undefined) params.requestId = requestId;
+    return this.request(method, params);
   }
 
   // Clear pending requests on transport loss. Request IDs stay monotonic to reject late replies.
@@ -4090,11 +4113,10 @@ export class LiveSessions {
   }
 
   private releaseBuffer(request: LiveSessionRequest): void {
-    if (request.method !== 'sessions.open' && request.method !== 'sessions.snapshot') return;
+    if (!readsThread(request)) return;
     const sessionId = text(request.params?.sessionId);
     for (const pending of this.pending.values()) {
-      if (pending.request.params?.sessionId === sessionId &&
-        (pending.request.method === 'sessions.open' || pending.request.method === 'sessions.snapshot')) return;
+      if (pending.request.params?.sessionId === sessionId && readsThread(pending.request)) return;
     }
     this.buffered.delete(sessionId);
   }
@@ -4121,7 +4143,7 @@ export class LiveSessions {
             code: text(error.code) || 'internal', message: text(error.message) || 'Host request failed', reason: text(data.reason) || undefined } };
         }
         if (pending.removed) return { ack: { requestId: id, method: request.method, sessionId } };
-        if (request.method === 'sessions.open' || request.method === 'sessions.snapshot') resyncSessionId = sessionId;
+        if (readsThread(request)) resyncSessionId = sessionId;
         const update = this.response(pending, raw.result);
         update.result = raw.result;
         const ack: LiveSessionAck = { requestId: id, method: request.method, sessionId };
@@ -4657,11 +4679,8 @@ export class LiveSessions {
     if (request.method === 'agents.lightAgents') {
       return { lightAgents: parseLightAgents(result) };
     }
-    if (request.method === 'agents.claudeSettings' || request.method === 'agents.setClaudeSetting') {
-      return { claudeSettings: parseClaudeSettings(result) };
-    }
-    if (request.method === 'agents.autoCompact' || request.method === 'agents.setAutoCompact') {
-      return { autoCompactSettings: parseAutoCompactSettings(result) };
+    if (request.method === 'agents.autoCompact') {
+      return { autoCompactSettings: parseAutoCompactSettings(result as Object | null) ?? undefined };
     }
     if (request.method === 'star.state' || request.method === 'star.add') {
       const starState = parseStarState(result);
@@ -4715,7 +4734,7 @@ export class LiveSessions {
       return { pluginMentions: parsePluginMentionSearch(result) };
     }
     if (request.method === 'browser.tabs') {
-      return { browserTabs: parseSessionBrowserTabs(result) };
+      return { browserTabs: parseSessionBrowserTabs(optionalObject(result)?.tabs) };
     }
     if (request.method === 'host.report') {
       const raw = optionalObject(result);
@@ -5405,8 +5424,12 @@ export class LiveSessions {
     if (request.method === 'agents.listSessions') {
       return { importableSessions: mapImportableSessions(result) };
     }
-    if (request.method === 'sessions.open' || request.method === 'sessions.snapshot') {
+    if (request.method === 'sessions.snapshot' && !readsThread(request)) {
+      return { hostNow: optionalNumber(object(result).hostNow) };
+    }
+    if (readsThread(request)) {
       const raw = object(result);
+      const hostNow = optionalNumber(raw.hostNow);
       const sessionId = identifier(request.params?.sessionId);
       const session = object(raw.session);
       if (session.id !== sessionId) throw new Error('Snapshot session does not match request');
@@ -5421,12 +5444,13 @@ export class LiveSessions {
       const current = this.threads.get(sessionId);
       if (current !== undefined && current.seq > thread.seq) {
         this.releaseBuffer(request);
-        return {};
+        return { hostNow };
       }
       if (reset) this.optimistic.get(sessionId)?.reset();
       this.optimistic.get(sessionId)?.reconcile(thread.entries, this.deviceId);
       const update = this.publishThread(sessionId, thread);
       this.buffered.delete(sessionId);
+      update.hostNow = hostNow;
       return update;
     }
     if (request.method === 'sessions.page') {
@@ -5559,6 +5583,7 @@ export class LiveSessions {
       title: threadTitle, agentId: threadAgentId, projectPath: threadProjectPath,
       sideChat: mapSideChatView(raw.session.sideChat),
       background: mapBackgroundTasks(raw.session.background),
+      computer: parseSessionComputerUseState(raw.session.computer) ?? undefined,
       suggestion: queue?.waiting ? undefined : text(raw.session.suggestion).trim() || undefined,
       status: text(raw.session.status) as SessionStatus,
       waitingBackground: raw.session.waitingBackground === true ? true : undefined,
@@ -5569,7 +5594,7 @@ export class LiveSessions {
       rewound: parseSessionRewound(raw.session.rewound),
       heldOutside: raw.session.heldOutside === true,
       origin, parentId, subagentCanCancel, subagentDescription,
-      startedAt: number(raw.session.turnStartedAt) || undefined,
+      startedAt: number(raw.session.turnStartedAt) || undefined, planOwnTurn: planIsOfLatestTurn(raw.entries),
       tokensUsed: typeof turnStartUsed === 'number' && used >= turnStartUsed ? used - turnStartUsed : undefined,
       contextPercent: size > 0 ? Math.min(100, Math.max(0, used * 100 / size)) : undefined,
       usage: sessionUsage,

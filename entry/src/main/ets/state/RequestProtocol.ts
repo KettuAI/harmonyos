@@ -2531,6 +2531,7 @@ export function encodeDelegateSessionParams(
   mode?: string,
   title?: string,
   language?: string,
+  requestId?: string,
 ): WireObject {
   const textPart: WireObject = { type: 'text', text: promptText };
   const params: WireObject = {
@@ -2541,6 +2542,7 @@ export function encodeDelegateSessionParams(
   if (mode !== undefined && mode.length > 0) params.mode = mode;
   if (title !== undefined && title.length > 0) params.title = title;
   if (language !== undefined && language.length > 0) params.language = language;
+  if (requestId !== undefined) params.requestId = requestId;
   return params;
 }
 

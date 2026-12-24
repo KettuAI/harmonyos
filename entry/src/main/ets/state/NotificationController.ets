@@ -10,6 +10,7 @@
 
 import { common, Want, wantAgent, WantAgent } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
+import { util } from '@kit.ArkTS';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { notificationManager } from '@kit.NotificationKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -32,6 +33,10 @@ import type {
   PairingQueueNotificationSummary,
   TurnNoticeKind,
 } from '@kettu/kit';
+import { noticeActionOf, NoticeSubjects, typedReply } from './NotificationAnswers';
+import type { NoticePress, NoticeSubject } from './NotificationAnswers';
+import { PublishedNotices } from './PublishedNotices';
+import type { PublishedNotice } from './PublishedNotices';
 import type { NeedItem } from './RequestStore';
 import type { AppLanguage } from '../theme/Strings';
 import { systemTabletStrings, SystemTabletStrings } from '../theme/SystemTabletStrings';
@@ -48,6 +53,8 @@ const KEY_LIVE_UPDATES: string = 'notifLiveUpdates';
 const KEY_SHOW_DETAILS: string = 'notifShowDetails';
 const KEY_REQUIRE_AUTH_ALLOW: string = 'notifRequireAuthAllow';
 const KEY_REQUESTED_ONCE: string = 'notifRequestedOnce';
+const KEY_SUBJECTS: string = 'notifSubjects';
+const KEY_PUBLISHED: string = 'notifPublished';
 
 const GROUP_WAITING: string = 'kettu.waiting';
 const GROUP_EVENTS: string = 'kettu.events';
@@ -57,6 +64,10 @@ const DYNAMIC_ID_MIN: number = 100000;
 const DYNAMIC_ID_SPAN: number = 700000;
 const BUNDLE_NAME: string = 'sh.kettu.harmonyos';
 const ABILITY_NAME: string = 'EntryAbility';
+/** What a button carries besides the page it opens. */
+const PARAM_NOTICE: string = 'kettuNotice';
+const PARAM_ACTION: string = 'kettuNotifAction';
+const PARAM_OPTION: string = 'kettuOptionIndex';
 const LOG_DOMAIN: number = 0x0000;
 const LOG_TAG: string = 'KettuNotifs';
 
@@ -120,6 +131,13 @@ export function emptyNotificationSnapshot(): NotificationSnapshot {
   };
 }
 
+/** A button of a notification. */
+interface NoticeButton {
+  notice: string;
+  action: NotificationActionKind;
+  optionIndex?: number;
+}
+
 /** Deterministic positive 32-bit notification ID from a stable request/session key. */
 export function stableNotificationId(key: string): number {
   let hash = 2166136261;
@@ -141,9 +159,16 @@ class NotificationController {
   private activeWaitingCount: number = 0;
   private rev: number = 0;
   private publishedWaitingIds: Map<string, number> = new Map();
+  /** The same across restarts, so that what an earlier run left in the shade can be taken away. */
+  private notices: PublishedNotices = new PublishedNotices((text: string): void => this.writePref(KEY_PUBLISHED, text));
   private publishedSessionKeys: Map<string, Set<string>> = new Map();
-  private summaryPublished: boolean = false;
+  /** True at first: an earlier run may have left it in the shade. */
+  private summaryPublished: boolean = true;
   private lastPairingCardKey: string = '';
+  private subjects: NoticeSubjects = new NoticeSubjects(
+    (text: string): void => this.writePref(KEY_SUBJECTS, text),
+    (): string => util.generateRandomUUID(false),
+  );
 
   initialize(context: common.UIAbilityContext): void {
     this.context = context;
@@ -154,6 +179,8 @@ class NotificationController {
     }
     this.prefs = this.readPrefs();
     this.permissionRequested = this.readBoolean(KEY_REQUESTED_ONCE, false);
+    this.restoreSubjects();
+    this.restoreNotices();
     this.loaded = true;
     this.syncEnabledSync();
     this.publishState();
@@ -269,7 +296,8 @@ class NotificationController {
    * Reconciles active waiting NeedItems and pending pairing requests against HarmonyOS
    * local notifications and app icon badge count.
    * - Publishes new approval/question notifications (Deny first, then Allow once; inline reply on questions)
-   * - Withdraws resolved notifications immediately
+   * - Withdraws resolved notifications immediately, and those an earlier run left once `known` says that
+   *   what waits there has been read
    * - Updates unified waiting count badge & live summary notification
    */
   async syncWaitingItems(
@@ -278,6 +306,7 @@ class NotificationController {
     isForeground: boolean,
     language: AppLanguage,
     activeSessionId: string | null = null,
+    known: (notice: PublishedNotice) => boolean = (): boolean => false,
   ): Promise<void> {
     const totalWaiting = unifiedWaitingCount(items.length, pendingPairingCount);
     if (totalWaiting !== this.activeWaitingCount) {
@@ -296,6 +325,13 @@ class NotificationController {
       activeKeys.add(items[i].id);
     }
 
+    // Told before anything is awaited, as `items` and what is known go together.
+    const leftBehind = this.notices.gone(activeKeys, known);
+    for (const notice of leftBehind) {
+      this.notices.remove(notice.key);
+      await this.cancelById(notice.id);
+    }
+
     // Withdraw any notifications whose waiting request was already answered or dismissed.
     const existingEntries = Array.from(this.publishedWaitingIds.entries());
     for (let i = 0; i < existingEntries.length; i++) {
@@ -303,6 +339,7 @@ class NotificationController {
       const notifId = existingEntries[i][1];
       if (!activeKeys.has(key)) {
         this.publishedWaitingIds.delete(key);
+        this.notices.remove(key);
         this.untrackSessionNotification(key);
         await this.cancelById(notifId);
       }
@@ -377,20 +414,21 @@ class NotificationController {
       : (waitsOnTasks ? prefix : copy.notifHiddenBody);
 
     const openLink: NotificationDeepLinkParams = input.isRoutine === true
-      ? { kind: 'routine', hostId: input.hostId, routineId: input.routineId, sessionId: input.sessionId, notificationId: notifId }
-      : { kind: 'session', hostId: input.hostId, sessionId: input.sessionId, notificationId: notifId };
+      ? { kind: 'routine', hostId: input.hostId, routineId: input.routineId, sessionId: input.sessionId }
+      : { kind: 'session', hostId: input.hostId, sessionId: input.sessionId };
     const tapAgent = await this.createWantAgent(openLink, notifId);
     const buttons: notificationManager.NotificationActionButton[] = [];
     if (tapAgent !== undefined) {
       buttons.push({ title: copy.notifActionOpen, wantAgent: tapAgent });
     }
+    const notice = this.subjects.keep({
+      id: notifId, sessionId: input.sessionId, requestId: '', entryId: '', actions: ['mute'],
+    });
     const muteAgent = await this.createWantAgent({
-      kind: 'notification_action',
-      action: 'mute',
+      kind: 'session',
       hostId: input.hostId,
       sessionId: input.sessionId,
-      notificationId: notifId,
-    }, notifId + 1);
+    }, notifId + 1, { notice, action: 'mute' });
     if (muteAgent !== undefined) {
       buttons.push({ title: copy.notifActionMute, wantAgent: muteAgent });
     }
@@ -471,10 +509,7 @@ class NotificationController {
     const body = this.prefs.showDetails
       ? copy.notifPairingBody.replace('{device}', summary.deviceName).replace('{code}', codeText)
       : copy.notifHiddenBody;
-    const tapAgent = await this.createWantAgent({
-      kind: 'pairing_requests',
-      notificationId: PAIRING_NOTIFICATION_ID,
-    }, PAIRING_NOTIFICATION_ID);
+    const tapAgent = await this.createWantAgent({ kind: 'pairing_requests' }, PAIRING_NOTIFICATION_ID);
     const request: notificationManager.NotificationRequest = {
       id: PAIRING_NOTIFICATION_ID,
       notificationSlotType: notificationManager.SlotType.SOCIAL_COMMUNICATION,
@@ -505,18 +540,37 @@ class NotificationController {
       const id = this.publishedWaitingIds.get(list[i]);
       if (id !== undefined) {
         this.publishedWaitingIds.delete(list[i]);
+        this.notices.remove(list[i]);
         await this.cancelById(id);
       }
     }
   }
 
-  async cancelNotificationId(id: number): Promise<void> {
-    await this.cancelById(id);
+  /** The button that `params` come from, or null when it is not one of a notification that still waits for its answer. */
+  takePress(params: Record<string, string>): NoticePress | null {
+    const notice = params[PARAM_NOTICE];
+    const action = noticeActionOf(params[PARAM_ACTION]);
+    if (notice === undefined) return null;
+    const subject = this.subjects.take(notice, action);
+    if (subject === null || action === undefined) return null;
+    this.notices.removeId(subject.id);
+    void this.cancelById(subject.id);
+    const option = Number(params[PARAM_OPTION] ?? '');
+    return {
+      action,
+      sessionId: subject.sessionId,
+      requestId: subject.requestId,
+      entryId: subject.entryId,
+      replyText: typedReply(params, NOTIFICATION_INLINE_REPLY_KEY),
+      optionIndex: params[PARAM_OPTION] !== undefined && Number.isInteger(option) ? option : undefined,
+    };
   }
 
   async cancelAll(): Promise<void> {
     this.publishedWaitingIds.clear();
+    this.notices.clear();
     this.publishedSessionKeys.clear();
+    this.subjects.clear();
     this.summaryPublished = false;
     this.lastPairingCardKey = '';
     if (!canIUse('SystemCapability.Notification.Notification')) {
@@ -576,36 +630,29 @@ class NotificationController {
       }
     }
 
-    const tapParams = this.deepLinkForNeedItem(item, notifId);
+    const tapParams = this.deepLinkForNeedItem(item);
     const tapAgent = await this.createWantAgent(tapParams, notifId);
     const actionButtons: notificationManager.NotificationActionButton[] = [];
+    const sessionPage: NotificationDeepLinkParams = item.sessionId !== undefined && item.sessionId.length > 0
+      ? { kind: 'session', hostId: item.hostId, sessionId: item.sessionId, entryId: openReq?.entryId }
+      : tapParams;
+    const subject = (requestId: string, actions: NotificationActionKind[]): NoticeSubject => ({
+      id: notifId, sessionId: item.sessionId ?? '', requestId, entryId: openReq?.entryId ?? '', actions,
+    });
 
     if (isPermission && permission !== undefined) {
+      // Destructive commands, redacted notifications, or auth-before-allow omit Allow once.
+      // The app posts this one from the request itself, so its command decides, as it does on the computer.
+      const canAllowFromShade = showDetails && allowsOnce && !isDestructive && !this.prefs.requireAuthBeforeAllow;
+      const notice = this.subjects.keep(subject(permission.requestId, canAllowFromShade ? ['deny', 'allow'] : ['deny']));
       // System order per g13-system & harmonyos#64: Deny FIRST, then Allow once.
-      const denyAgent = await this.createWantAgent({
-        kind: 'notification_action',
-        action: 'deny',
-        hostId: item.hostId,
-        sessionId: item.sessionId,
-        requestId: permission.requestId,
-        notificationId: notifId,
-      }, notifId + 1);
+      const denyAgent = await this.createWantAgent(sessionPage, notifId + 1, { notice, action: 'deny' });
       if (denyAgent !== undefined) {
         actionButtons.push({ title: copy.notifActionDeny, wantAgent: denyAgent });
       }
 
-      // Destructive commands, redacted notifications, or auth-before-allow omit Allow once.
-      // The app posts this one from the request itself, so its command decides, as it does on the computer.
-      const canAllowFromShade = showDetails && allowsOnce && !isDestructive && !this.prefs.requireAuthBeforeAllow;
       if (canAllowFromShade) {
-        const allowAgent = await this.createWantAgent({
-          kind: 'notification_action',
-          action: 'allow',
-          hostId: item.hostId,
-          sessionId: item.sessionId,
-          requestId: permission.requestId,
-          notificationId: notifId,
-        }, notifId + 2);
+        const allowAgent = await this.createWantAgent(sessionPage, notifId + 2, { notice, action: 'allow' });
         if (allowAgent !== undefined) {
           actionButtons.push({ title: copy.notifActionAllowOnce, wantAgent: allowAgent });
         }
@@ -619,14 +666,8 @@ class NotificationController {
         (question.prompts === undefined || question.prompts.length <= 1);
       if (canInlineReply) {
         // Inline reply uses HarmonyOS NotificationUserInput (API 23+); requires no unlock like Deny.
-        const replyAgent = await this.createWantAgent({
-          kind: 'notification_action',
-          action: 'reply',
-          hostId: item.hostId,
-          sessionId: item.sessionId,
-          requestId: question.requestId,
-          notificationId: notifId,
-        }, notifId + 3);
+        const notice = this.subjects.keep(subject(question.requestId, ['reply']));
+        const replyAgent = await this.createWantAgent(sessionPage, notifId + 3, { notice, action: 'reply' });
         if (replyAgent !== undefined) {
           const userInput: notificationManager.NotificationUserInput = {
             inputKey: NOTIFICATION_INLINE_REPLY_KEY,
@@ -642,15 +683,9 @@ class NotificationController {
         for (let c = 0; c < quickChoices && actionButtons.length < 3; c++) {
           const choiceLabel = question.choices[c].label.trim();
           if (choiceLabel.length === 0 || choiceLabel.length > 24) continue;
-          const choiceAgent = await this.createWantAgent({
-            kind: 'notification_action',
-            action: 'reply',
-            hostId: item.hostId,
-            sessionId: item.sessionId,
-            requestId: question.requestId,
-            optionIndex: c,
-            notificationId: notifId,
-          }, notifId + 4 + c);
+          const choiceAgent = await this.createWantAgent(sessionPage, notifId + 4 + c, {
+            notice, action: 'reply', optionIndex: c,
+          });
           if (choiceAgent !== undefined) {
             actionButtons.push({ title: choiceLabel, wantAgent: choiceAgent });
           }
@@ -700,6 +735,9 @@ class NotificationController {
       const scenario = resolveWaitingItemSoundScenario(item.kind, item.session?.origin);
       void themeSoundPlayer.playScenario(scenario);
       this.publishedWaitingIds.set(item.id, notifId);
+      const hostIds: string[] = [item.hostId];
+      if (item.botHomeHostId !== undefined && item.botHomeHostId !== item.hostId) hostIds.push(item.botHomeHostId);
+      this.notices.add({ key: item.id, id: notifId, hostIds, sessionId: item.sessionId ?? '' });
       if (item.sessionId !== undefined && item.sessionId.length > 0) {
         let set = this.publishedSessionKeys.get(item.sessionId);
         if (set === undefined) {
@@ -727,10 +765,7 @@ class NotificationController {
         : first.request?.entry?.question?.prompt ?? '';
       body = permCmd.length > 0 ? `${first.title} · ${permCmd}` : `${first.title} · ${first.hostName}`;
     }
-    const overviewAgent = await this.createWantAgent({
-      kind: 'overview',
-      notificationId: SUMMARY_NOTIFICATION_ID,
-    }, SUMMARY_NOTIFICATION_ID);
+    const overviewAgent = await this.createWantAgent({ kind: 'overview' }, SUMMARY_NOTIFICATION_ID);
     const buttons: notificationManager.NotificationActionButton[] = [];
     if (overviewAgent !== undefined) {
       buttons.push({ title: copy.notifActionViewAll, wantAgent: overviewAgent });
@@ -759,9 +794,9 @@ class NotificationController {
     }
   }
 
-  private deepLinkForNeedItem(item: NeedItem, notifId: number): NotificationDeepLinkParams {
+  private deepLinkForNeedItem(item: NeedItem): NotificationDeepLinkParams {
     if (item.kind === 'task' && item.task !== undefined) {
-      return { kind: 'task', hostId: item.hostId, taskId: item.task.id, notificationId: notifId };
+      return { kind: 'task', hostId: item.hostId, taskId: item.task.id };
     }
     if (item.kind === 'routine_run') {
       return {
@@ -769,7 +804,6 @@ class NotificationController {
         hostId: item.hostId,
         routineId: item.routine?.id,
         sessionId: item.sessionId,
-        notificationId: notifId,
       };
     }
     if (item.kind === 'bot_work' && item.sessionId === undefined && item.botId !== undefined) {
@@ -777,7 +811,6 @@ class NotificationController {
         kind: 'bot',
         hostId: item.botHomeHostId ?? item.hostId,
         botId: item.botId,
-        notificationId: notifId,
       };
     }
     if (item.sessionId !== undefined && item.sessionId.length > 0) {
@@ -786,15 +819,15 @@ class NotificationController {
         hostId: item.hostId,
         sessionId: item.sessionId,
         entryId: item.request?.entryId,
-        notificationId: notifId,
       };
     }
-    return { kind: 'overview', notificationId: notifId };
+    return { kind: 'overview' };
   }
 
   private async createWantAgent(
     params: NotificationDeepLinkParams,
     requestCode: number,
+    button?: NoticeButton,
   ): Promise<WantAgent | undefined> {
     try {
       const uri = buildNotificationDeepLinkUri(params);
@@ -806,10 +839,11 @@ class NotificationController {
       if (params.botId !== undefined) wantParams['kettuBotId'] = params.botId;
       if (params.chatId !== undefined) wantParams['kettuChatId'] = params.chatId;
       if (params.routineId !== undefined) wantParams['kettuRoutineId'] = params.routineId;
-      if (params.requestId !== undefined) wantParams['kettuRequestId'] = params.requestId;
-      if (params.action !== undefined) wantParams['kettuNotifAction'] = params.action;
-      if (params.notificationId !== undefined) wantParams['kettuNotifId'] = String(params.notificationId);
-      if (params.optionIndex !== undefined) wantParams['kettuOptionIndex'] = String(params.optionIndex);
+      if (button !== undefined) {
+        wantParams[PARAM_NOTICE] = button.notice;
+        wantParams[PARAM_ACTION] = button.action;
+        if (button.optionIndex !== undefined) wantParams[PARAM_OPTION] = String(button.optionIndex);
+      }
 
       const targetWant: Want = {
         bundleName: this.context?.abilityInfo?.bundleName ?? BUNDLE_NAME,
@@ -951,7 +985,36 @@ class NotificationController {
     }
   }
 
-  private writePref(key: string, value: boolean): void {
+  private restoreSubjects(): void {
+    try {
+      const saved = this.prefsStore?.getSync(KEY_SUBJECTS, '');
+      if (typeof saved === 'string' && saved.length > 0) this.subjects.restore(saved);
+    } catch {
+      // The buttons of earlier notifications open their session then.
+    }
+  }
+
+  private restoreNotices(): void {
+    try {
+      const saved = this.prefsStore?.getSync(KEY_PUBLISHED, '');
+      if (typeof saved === 'string' && saved.length > 0) this.notices.restore(saved);
+    } catch {
+      return;
+    }
+    void this.forgetDismissed();
+  }
+
+  private async forgetDismissed(): Promise<void> {
+    if (!canIUse('SystemCapability.Notification.Notification')) return;
+    try {
+      const shown = await notificationManager.getActiveNotifications();
+      this.notices.keepShown(shown.map((request: notificationManager.NotificationRequest): number => request.id ?? 0));
+    } catch {
+      // They stay listed; taking one away that is not shown does nothing.
+    }
+  }
+
+  private writePref(key: string, value: boolean | string): void {
     if (this.prefsStore === undefined) {
       return;
     }
