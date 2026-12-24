@@ -26,6 +26,7 @@ export * from './model/ThreadRequestModels';
 export * from './model/SshSessionModels';
 export * from './model/PlanDiff';
 export * from './model/OpenRequests';
+export * from './model/RequestRounds';
 export * from './model/HostClock';
 export * from './model/PermissionTarget';
 export * from './model/TargetSight';
