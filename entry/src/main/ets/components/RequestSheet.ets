@@ -9,6 +9,7 @@ import {
   inboxNeedCategoryOf,
   pagerIndex,
   requestTakes,
+  SecondTap,
   sendAnswer,
 } from '@kettu/kit';
 import type {
@@ -82,6 +83,7 @@ export struct RequestSheet {
   @State compareSessionId: string = '';
   private compareItem: NeedItem | undefined = undefined;
   private compareCheck: AnswerCheck | undefined = undefined;
+  private secondTap: SecondTap = new SecondTap();
   onDismiss: () => void = () => {};
   onOpenItem: (item: NeedItem) => void = () => {};
   onOpenSession: (sessionId: string) => void = () => {};
@@ -96,6 +98,7 @@ export struct RequestSheet {
       }
     }
     this.shownId = this.current()?.id ?? '';
+    this.secondTap.choose(this.shownAnswerId());
     this.ensureJustSaidLoaded();
   }
 
@@ -106,6 +109,7 @@ export struct RequestSheet {
     if (this.activeIndex !== index) this.activeIndex = index;
     if (this.shownId === id) return;
     this.shownId = id;
+    this.secondTap.show(this.shownAnswerId(), Date.now());
     this.justSaidExpanded = false;
     this.ensureJustSaidLoaded();
   }
@@ -137,6 +141,7 @@ export struct RequestSheet {
     const next = (this.safeIndex() + delta + len) % len;
     this.activeIndex = next;
     this.shownId = this.items()[next].id;
+    this.secondTap.choose(this.shownAnswerId());
     this.justSaidExpanded = false;
     this.ensureJustSaidLoaded();
   }
@@ -166,6 +171,11 @@ export struct RequestSheet {
     return `${item.id}\u0001${req?.id ?? ''}\u0001${req?.entry?.permission?.requestId ?? ''}`;
   }
 
+  private shownAnswerId(): string {
+    const item = this.current();
+    return item === undefined ? '' : this.answerIdOf(item);
+  }
+
   /**
    * A builder keeps the item it was called with, so this is the `ForEach` key of all that is drawn
    * from it: another item is drawn anew as a whole, name, request and buttons.
@@ -176,6 +186,8 @@ export struct RequestSheet {
       `${this.redraws}`, this.answerIdOf(item), item.title, item.projectName, item.hostName, `${item.hostOnline}`,
       `${state?.loading === true}`, `${state?.failure !== undefined}`,
       needItemSummary(item, state, this.taskViewFor(item), this.lang),
+      // Its changes, plan and answers may change while the line that names it stays.
+      JSON.stringify(this.activeRequestOf(item)?.entry?.permission) ?? '',
     ].join('\u0001');
   }
 
@@ -187,6 +199,8 @@ export struct RequestSheet {
       const shown = this.current();
       if (shown !== undefined && this.answerIdOf(shown) === id && this.drawn.id === id &&
         req !== undefined && requestTakes(req, sentTo)) {
+        // Without a word: the first tap was sent.
+        if (this.secondTap.drops(id, Date.now())) throw new AnswerNotShown('');
         return;
       }
       this.redraws += 1;

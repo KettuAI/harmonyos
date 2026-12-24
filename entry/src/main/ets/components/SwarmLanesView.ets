@@ -833,7 +833,7 @@ export struct SwarmLanesView {
           .padding({ left: 12, right: 12, top: 2, bottom: 12 })
           .alignItems(task.status === 'waiting' ? HorizontalAlign.End : HorizontalAlign.Center);
         }, (task: SwarmLaneTask): string =>
-          `${task.id}:${task.status}:${task.title}:${this.decidingTaskId === task.id ? 1 : 0}`);
+          `${this.askKey(task)}:${task.approval?.requestId ?? ''}:${task.status}:${task.title}:${this.decidingTaskId === task.id ? 1 : 0}`);
       }
     }
     .id('swarm-lanes-card')
