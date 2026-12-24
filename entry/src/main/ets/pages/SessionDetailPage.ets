@@ -2031,6 +2031,7 @@ export struct SessionDetailPage {
               isDark: this.isDark,
               hideReplyInstead: this.isBotWorkSession(),
               onReplyInstead: (): void => { this.suppressedDockSignature = this.dockSignature(); },
+              onOpenRequest: (entryId: string): void => this.jumpToOutlineEntry(entryId),
               onOpenDecisionCompare: (decEntry: DecisionEntry, selectedOptionId: string): void => {
                 this.compareDecision = decEntry;
                 this.compareInitialOptionId = selectedOptionId;

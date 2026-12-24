@@ -7,8 +7,11 @@ import {
   permissionBlockedText,
   permissionNotes,
   permissionTarget,
+  permissionOpenKey,
   previewText,
   requestTitleText,
+  SIGHT_STEPS,
+  TargetSight,
   visibleText,
 } from '@kettu/kit';
 import type { PermissionNotes, PermissionRequest, PermissionTarget } from '@kettu/kit';
@@ -16,7 +19,30 @@ import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { requestStrings } from '../theme/RequestStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { copyPlainText } from './BotV2Parts';
 import { RequestReasonBar } from './RequestCardParts';
+
+/** Asks once more before allowing a request whose command, file or address the computer did not send. */
+export function confirmAllowUnseen(
+  context: UIContext,
+  permission: PermissionRequest,
+  lang: AppLanguage,
+  onAllow: () => void,
+): void {
+  const s = requestStrings(lang);
+  context.showAlertDialog({
+    title: missingTargetText(permissionTarget(permission), lang === 'zh-CN'),
+    message: s.allowUnseenBody,
+    primaryButton: {
+      value: s.cancel,
+      action: (): void => {},
+    },
+    secondaryButton: {
+      value: s.allowAnyway,
+      action: onAllow,
+    },
+  });
+}
 
 /**
  * A text the computer sent, cut to a preview until it is tapped. Whoever shows it keeps whether it is open,
@@ -35,6 +61,11 @@ export struct ExpandableCode {
     return previewText(this.content).cut;
   }
 
+  /** Marks stand in the drawn text, so it is copied as it was sent by a button and not by selecting it. */
+  private isMarked(): boolean {
+    return visibleText(this.content) !== this.content;
+  }
+
   private toggleLabel(): string {
     const s = requestStrings(this.lang);
     if (this.open) return s.hideDetails;
@@ -49,7 +80,7 @@ export struct ExpandableCode {
         .fontFamily(MONO_FONT_FAMILY)
         .fontColor(this.palette.ink)
         .wordBreak(WordBreak.BREAK_ALL)
-        .copyOption(this.open ? CopyOptions.LocalDevice : CopyOptions.None)
+        .copyOption(this.open && !this.isMarked() ? CopyOptions.LocalDevice : CopyOptions.None)
         .width('100%');
       if (this.isCut()) {
         Text(this.toggleLabel())
@@ -59,6 +90,14 @@ export struct ExpandableCode {
           .width('100%')
           .padding({ top: 3, bottom: 3 })
           .onClick((): void => this.onOpenChange(!this.open));
+      }
+      if (this.isMarked() && (this.open || !this.isCut())) {
+        Text(requestStrings(this.lang).copy)
+          .fontSize(scaledFont(12.5, this.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.control)
+          .padding({ top: 3, bottom: 3 })
+          .onClick((): void => copyPlainText(this.content, requestStrings(this.lang).copied));
       }
     }
     .width('100%')
@@ -78,7 +117,14 @@ export struct PermissionTargetBox {
   @Prop textSizeIndex: number = 2;
   /** The request still waits for its answer. */
   @Prop waiting: boolean = true;
+  /** The card in the thread, which the buttons at the bottom of the session need to know in sight. */
+  @Prop inThread: boolean = false;
+  private sight: TargetSight = new TargetSight();
   onOpenChange: (open: boolean) => void = () => {};
+
+  aboutToDisappear(): void {
+    this.sight.forget();
+  }
 
   private blockedText(): string {
     return this.waiting ? permissionBlockedText(this.request, this.isZh()) : '';
@@ -161,7 +207,10 @@ export struct PermissionTargetBox {
       .padding({ left: 12, right: 12, top: 9, bottom: 9 })
       .backgroundColor(this.palette.codeBlock)
       .borderRadius(11)
-      .border({ width: 0.5, color: this.palette.line });
+      .border({ width: 0.5, color: this.palette.line })
+      .onVisibleAreaChange(SIGHT_STEPS, (_visible: boolean, part: number): void => {
+        if (this.inThread) this.sight.report(permissionOpenKey(this.request), part);
+      });
 
       if (this.blockedText().length > 0) {
         Text(this.blockedText())

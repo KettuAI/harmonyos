@@ -62,6 +62,8 @@ export interface RequestStrings {
   targetShowAll: string;
   /** Stands where Allow would, while not all of a request is shown. */
   targetOpen: string;
+  allowUnseenBody: string;
+  allowAnyway: string;
   autoDenyIn: string;
   closesIn: string;
   requestOf: string;
@@ -505,6 +507,8 @@ const EN: RequestStrings = {
   targetTool: 'Tool',
   targetInput: 'Input',
   targetOpen: 'Open to read all of it',
+  allowUnseenBody: 'You can\'t see what it will do.',
+  allowAnyway: 'Allow anyway',
   targetShowAll: 'Not all of it is shown. Show all (lines: {lines}, characters: {n})',
   autoDenyIn: 'Auto-deny in {time}',
   closesIn: 'Closes in {time}',
@@ -928,6 +932,8 @@ const ZH: RequestStrings = {
   targetTool: '工具',
   targetInput: '输入',
   targetOpen: '打开看全文',
+  allowUnseenBody: '看不到会执行什么。',
+  allowAnyway: '仍然允许',
   targetShowAll: '没有显示完。查看全文（{lines} 行，{n} 个字符）',
   autoDenyIn: '{time} 后自动拒绝',
   closesIn: '{time} 后自动关闭',

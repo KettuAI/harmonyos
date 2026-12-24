@@ -9,9 +9,15 @@ import {
   sshExecNodePreview,
   sshExecRemainingCount,
   sshLeaseIsActive,
+  SIGHT_STEPS,
+  targetInSight,
+  TargetSight,
+  targetSightKey,
+  textAllowStep,
   textShownWhole,
 } from '@kettu/kit';
 import type {
+  AllowStep,
   SshAccessDecision,
   SshAccessEntry,
   SshAccessLease,
@@ -24,6 +30,7 @@ import type {
   SshHighRiskMatch,
   SshLeaseDurationMinutes,
   SshRolloutDecision,
+  ThreadEntry,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
@@ -199,6 +206,17 @@ struct SshTargetChip {
   }
 }
 
+/** Names the command of an SSH request for the buttons at the bottom of its session. */
+function sshSightKey(entry: SshExecEntry): string {
+  const row: ThreadEntry = { id: entry.id, kind: 'ssh_exec', createdAt: 0, sshExec: entry };
+  return targetSightKey(row);
+}
+
+/** What Run does at the bottom of a session: it always stands there, and a tap opens a cut command first. */
+function sshDockStep(entry: SshExecEntry, open: boolean, inSheet: boolean): AllowStep {
+  return textAllowStep(entry.command, open, !inSheet && targetInSight(sshSightKey(entry)));
+}
+
 @Component
 struct SshCommandBox {
   @Prop command: string = '';
@@ -207,7 +225,14 @@ struct SshCommandBox {
   @Prop textSizeIndex: number = 2;
   @Prop compact: boolean = false;
   @Prop open: boolean = false;
+  /** Set by the card in the thread, which the buttons at the bottom need to know in sight. */
+  @Prop sightKey: string = '';
+  private sight: TargetSight = new TargetSight();
   onOpenChange: (open: boolean) => void = () => {};
+
+  aboutToDisappear(): void {
+    this.sight.forget();
+  }
 
   private copy(): void {
     copyPlainText(this.command, sshSessionStrings(this.lang).execCopied);
@@ -246,7 +271,10 @@ struct SshCommandBox {
     .borderRadius(10)
     .backgroundColor(this.palette.codeBlock)
     .border({ width: 0.5, color: this.palette.lineSubtle })
-    .alignItems(VerticalAlign.Top);
+    .alignItems(VerticalAlign.Top)
+    .onVisibleAreaChange(SIGHT_STEPS, (_visible: boolean, part: number): void => {
+      if (this.sightKey.length > 0) this.sight.report(this.sightKey, part);
+    });
   }
 }
 
@@ -1057,6 +1085,7 @@ export struct SshExecCard {
             palette: this.palette,
             lang: this.lang,
             textSizeIndex: this.textSizeIndex,
+            sightKey: sshSightKey(this.entry),
             onOpenChange: (open: boolean): void => this.setCommandOpen(open),
           });
 
@@ -1891,6 +1920,8 @@ export struct SshAccessDock {
 @Component
 export struct SshExecDock {
   @Prop @Watch('onEntryChanged') entry: SshExecEntry;
+  /** In a panel, where the button says that it opens the command first. */
+  @Prop inSheet: boolean = false;
   @Prop online: boolean = true;
   @Prop busy: boolean = false;
   @Prop palette: ThemePalette;
@@ -1929,9 +1960,13 @@ export struct SshExecDock {
     this.openedCommand = open ? this.entry.command : '';
   }
 
-  /** Run is offered only while the whole command can be read. */
-  private commandShownWhole(): boolean {
-    return textShownWhole(this.entry.command, this.commandOpen());
+  private runs(): boolean {
+    return sshDockStep(this.entry, this.commandOpen(), this.inSheet) === 'now';
+  }
+
+  /** At the bottom of a session the button keeps its name. */
+  private saysRun(): boolean {
+    return !this.inSheet || this.runs();
   }
 
   private canCanary(): boolean {
@@ -2126,7 +2161,7 @@ export struct SshExecDock {
         .backgroundColor(this.palette.subtle);
       }
 
-      Button(this.commandShownWhole()
+      Button(this.saysRun()
         ? formatExecPrimaryLabel(this.entry, this.useCanary, this.canaryAlias, this.lang)
         : requestStrings(this.lang).targetOpen)
         .width('100%')
@@ -2138,7 +2173,7 @@ export struct SshExecDock {
         .borderRadius(13)
         .enabled(this.online && !this.busy)
         .onClick((): void => {
-          if (!this.commandShownWhole()) {
+          if (!this.runs()) {
             this.setCommandOpen(true);
             return;
           }
@@ -2168,6 +2203,8 @@ export struct SshExecDock {
 @Component
 export struct SshRolloutDock {
   @Prop entry: SshExecEntry;
+  /** In a panel, where the button says that it opens the command first. */
+  @Prop inSheet: boolean = false;
   @Prop online: boolean = true;
   @Prop busy: boolean = false;
   @Prop palette: ThemePalette;
@@ -2184,9 +2221,13 @@ export struct SshRolloutDock {
     this.openedCommand = open ? this.entry.command : '';
   }
 
-  /** Run is offered only while the whole command can be read. */
-  private commandShownWhole(): boolean {
-    return textShownWhole(this.entry.command, this.commandOpen());
+  private runs(): boolean {
+    return sshDockStep(this.entry, this.commandOpen(), this.inSheet) === 'now';
+  }
+
+  /** At the bottom of a session the button keeps its name. */
+  private saysRun(): boolean {
+    return !this.inSheet || this.runs();
   }
 
   private canaryPassed(): boolean {
@@ -2300,7 +2341,7 @@ export struct SshRolloutDock {
         Button() {
           Row({ space: 6 }) {
             KettuIcon({ icon: 'play', iconSize: 14, tint: this.palette.dangerStrong });
-            Text(this.commandShownWhole()
+            Text(this.saysRun()
               ? sshCanaryContinueText(this.remaining(), true, this.lang)
               : requestStrings(this.lang).targetOpen)
               .fontSize(scaledFont(13.5, this.textSizeIndex))
@@ -2316,11 +2357,11 @@ export struct SshRolloutDock {
           .borderRadius(12)
           .enabled(this.online && !this.busy)
           .onClick((): void => {
-            if (this.commandShownWhole()) this.onSubmit('continue');
+            if (this.runs()) this.onSubmit('continue');
             else this.setCommandOpen(true);
           });
       } else {
-        Button(this.commandShownWhole()
+        Button(this.saysRun()
           ? sshCanaryContinueText(this.remaining(), false, this.lang)
           : requestStrings(this.lang).targetOpen)
           .width('100%')
@@ -2332,7 +2373,7 @@ export struct SshRolloutDock {
           .borderRadius(13)
           .enabled(this.online && !this.busy)
           .onClick((): void => {
-            if (this.commandShownWhole()) this.onSubmit('continue');
+            if (this.runs()) this.onSubmit('continue');
             else this.setCommandOpen(true);
           });
 

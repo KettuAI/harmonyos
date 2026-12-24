@@ -2,19 +2,18 @@
 // ported from Kettu for iOS RequestCards.swift.
 
 import {
+  boxAllowStep,
   isDestructivePermission,
   KETTU_ALLOW_BOT_MCP_OPTION_ID,
   KETTU_ALLOW_SESSION_OPTION_ID,
-  mayAllowPermission,
   parseMarkdown,
   permissionAllows,
-  permissionArrivedWhole,
   permissionOpenKey,
   permissionRiskOf,
   permissionTarget,
   permissionTargetLine,
 } from '@kettu/kit';
-import type { DiffFile, PermissionOption, PermissionRequest, PermissionRisk } from '@kettu/kit';
+import type { AllowStep, DiffFile, PermissionOption, PermissionRequest, PermissionRisk } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { requestStrings } from '../theme/RequestStrings';
@@ -23,7 +22,7 @@ import { scaledFont } from '../theme/Typography';
 import { DiffBlock } from './DiffBlock';
 import { KettuIcon } from './KettuIcon';
 import { MarkdownText } from './MarkdownText';
-import { PermissionTargetBox } from './PermissionTargetBox';
+import { confirmAllowUnseen, PermissionTargetBox } from './PermissionTargetBox';
 import {
   RequestAgentHeading,
   RequestDoneLine,
@@ -133,13 +132,19 @@ export struct ApprovalCard {
     this.openedKey = open ? permissionOpenKey(this.request) : '';
   }
 
-  private mayAllow(): boolean {
-    return mayAllowPermission(this.request, this.targetOpen() ? 'open' : 'box', this.folder);
+  private allowStep(): AllowStep {
+    return boxAllowStep(this.request, this.targetOpen(), true, this.folder);
+  }
+
+  /** Without its command a request is answered here only, also while the buttons at the bottom stand in for the rest. */
+  private showsAnswers(): boolean {
+    return !this.answersInDock || this.allowStep() === 'warn';
   }
 
   private orderedInlineOptions(): PermissionOption[] {
     const destructive = this.isDestructive();
-    const mayAllow = this.mayAllow();
+    const step = this.allowStep();
+    const mayAllow = step === 'now' || step === 'warn';
     const opts = this.request.options.filter((o: PermissionOption): boolean =>
       permissionAllows(o.kind) ? mayAllow && !(destructive && o.kind === 'allow_always') : true);
     const deny = opts.find((o: PermissionOption): boolean => !permissionAllows(o.kind));
@@ -217,7 +222,23 @@ export struct ApprovalCard {
   }
 
   private async respond(option: PermissionOption): Promise<void> {
-    if (permissionAllows(option.kind) && !this.mayAllow()) return;
+    if (permissionAllows(option.kind)) {
+      const step = this.allowStep();
+      if (step === 'warn') {
+        const key = permissionOpenKey(this.request);
+        confirmAllowUnseen(this.getUIContext(), this.request, this.strings.language, (): void => {
+          // The request may be answered or changed while the question stands.
+          if (this.request.resolvedOptionId === undefined && permissionOpenKey(this.request) === key) void this.send(option);
+        });
+        return;
+      }
+      if (step !== 'now') return;
+    }
+    await this.send(option);
+  }
+
+  private async send(option: PermissionOption): Promise<void> {
+    if (!this.online || this.submitting) return;
     this.submitting = true;
     try {
       await this.onRespond(this.request.requestId, option.optionId, option.takesNote ? this.note : undefined);
@@ -351,6 +372,7 @@ export struct ApprovalCard {
             request: this.request,
             folder: this.folder,
             open: this.targetOpen(),
+            inThread: true,
             palette: this.palette,
             lang: this.strings.language,
             textSizeIndex: this.textSizeIndex,
@@ -389,7 +411,7 @@ export struct ApprovalCard {
         .alignItems(HorizontalAlign.Start)
         .padding(12);
 
-        if (!this.answersInDock) {
+        if (this.showsAnswers()) {
           Divider().color(this.palette.line).strokeWidth(0.5);
           Column({ space: 8 }) {
             if (this.request.options.some((option: PermissionOption): boolean => option.takesNote === true)) {
@@ -470,7 +492,7 @@ export struct ApprovalCard {
                 }
               }, (option: PermissionOption): string => `${option.optionId}:${this.isDestructive() ? 1 : 0}`);
 
-              if (!this.mayAllow() && permissionArrivedWhole(this.request)) {
+              if (this.allowStep() === 'open') {
                 Button(requestStrings(this.strings.language).targetOpen)
                   .fontSize(scaledFont(13.5, this.textSizeIndex))
                   .fontWeight(FontWeight.Medium)

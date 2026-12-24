@@ -15,7 +15,7 @@ export interface PermissionTarget {
   detail: string;
   /** The computer sent no command, file or address. */
   missing: boolean;
-  /** The computer sent nothing with the call of a tool, not even an empty input. */
+  /** The computer sent only how long the input of a tool is. A tool without any input is told by its name. */
   inputMissing: boolean;
   /** The computer sent only the start of the input. */
   cutShort: boolean;
@@ -72,6 +72,36 @@ function isHidden(code: number): boolean {
   return false;
 }
 
+function inRanges(code: number, ranges: number[][]): boolean {
+  return ranges.some((range: number[]): boolean => code >= range[0] && code <= range[1]);
+}
+
+/** The emoji and the characters that have an emoji form, without the digits. */
+const PICTURE_RANGES: number[][] = [
+  [0xa9, 0xa9], [0xae, 0xae], [0x203c, 0x203c], [0x2049, 0x2049], [0x2122, 0x2122], [0x2139, 0x2139],
+  [0x2194, 0x2199], [0x21a9, 0x21aa], [0x231a, 0x231b], [0x2328, 0x2328], [0x23cf, 0x23cf], [0x23e9, 0x23f3],
+  [0x23f8, 0x23fa], [0x24c2, 0x24c2], [0x25aa, 0x25ab], [0x25b6, 0x25b6], [0x25c0, 0x25c0], [0x25fb, 0x25fe],
+  [0x2600, 0x27bf], [0x2934, 0x2935], [0x2b05, 0x2b07], [0x2b1b, 0x2b1c], [0x2b50, 0x2b50], [0x2b55, 0x2b55],
+  [0x3030, 0x3030], [0x303d, 0x303d], [0x3297, 0x3297], [0x3299, 0x3299], [0x1f000, 0x1faff],
+];
+/** Chinese characters, which have variants. */
+const IDEOGRAPH_RANGES: number[][] = [
+  [0x3005, 0x3007], [0x3400, 0x4dbf], [0x4e00, 0x9fff], [0xf900, 0xfaff], [0x20000, 0x3ffff],
+];
+/** From Arabic to Sinhala: letters that join, or are kept from joining. */
+const JOINING_RANGES: number[][] = [[0x0620, 0x0dff]];
+
+/** Whether a hidden character is part of how the ones beside it are drawn; 0 stands for none beside it. */
+function joinsNeighbours(before: number, code: number, after: number): boolean {
+  if ((code >= 0xfe00 && code <= 0xfe0f) || (code >= 0xe0100 && code <= 0xe01ef)) {
+    // A digit has a variant only as a keycap.
+    return inRanges(before, PICTURE_RANGES) || inRanges(before, IDEOGRAPH_RANGES) || after === 0x20e3;
+  }
+  if (code !== 0x200c && code !== 0x200d) return false;
+  if (inRanges(before, JOINING_RANGES) && inRanges(after, JOINING_RANGES)) return true;
+  return code === 0x200d && (before === 0xfe0f || inRanges(before, PICTURE_RANGES)) && inRanges(after, PICTURE_RANGES);
+}
+
 function isBlank(code: number): boolean {
   return code === 0x20 || code === 0x09 || code === 0x3000;
 }
@@ -84,15 +114,19 @@ function hiddenMark(code: number, count: number): string {
 /**
  * A text as it is drawn: characters that cannot be seen, or that reorder what is seen, become marks such
  * as `[U+202E]`, and long runs of blanks or empty lines become `[␣ ×200]` and `[⏎ ×200]`. For showing
- * only; what is copied or sent to the computer is never changed.
+ * only; what is copied or sent to the computer is never changed. Joined emoji, variants of a character and
+ * joined letters are left as they are, and so are Arabic and Hebrew.
  */
 export function visibleText(text: string): string {
   const source = text.replace(/\r\n/g, '\n');
   let out = '';
   let i = 0;
+  let before = 0;
   while (i < source.length) {
     const code = source.codePointAt(i) ?? 0;
     const size = code > 0xffff ? 2 : 1;
+    const left = before;
+    before = code;
     if (isBlank(code)) {
       let end = i;
       let width = 0;
@@ -102,7 +136,7 @@ export function visibleText(text: string): string {
       }
       out += width > LONGEST_BLANK_RUN ? `[␣ ×${end - i}]` : source.substring(i, end);
       i = end;
-    } else if (isHidden(code)) {
+    } else if (isHidden(code) && !joinsNeighbours(left, code, source.codePointAt(i + size) ?? 0)) {
       let count = 0;
       while (i < source.length && source.codePointAt(i) === code) {
         count++;
@@ -256,7 +290,7 @@ export function permissionTarget(permission: PermissionRequest, folder?: string)
   const mcp = permission.mcpTool ?? mcpToolOfTitle(permission.title);
   if (mcp !== undefined) {
     const target = targetOf(permission, 'tool', `${mcp.server}: ${mcp.tool}`, raw);
-    target.inputMissing = raw.trim().length === 0;
+    target.inputMissing = raw.trim().length === 0 && permission.rawInputDigest !== undefined;
     return target;
   }
   const input = parseInputObject(raw);
@@ -376,9 +410,7 @@ export function missingTargetText(target: PermissionTarget, zh: boolean): string
     case 'command': return zh ? '电脑没有发来命令内容。' : 'The computer did not send the command.';
     case 'path': return zh ? '电脑没有发来文件路径。' : 'The computer did not send the file.';
     case 'url': return zh ? '电脑没有发来地址。' : 'The computer did not send the address.';
-    default:
-      if (target.inputMissing) return zh ? '电脑没有发来输入内容。' : 'The computer did not send the input.';
-      return zh ? '电脑没有发来工具名称。' : 'The computer did not name the tool.';
+    default: return zh ? '电脑没有发来工具名称。' : 'The computer did not name the tool.';
   }
 }
 
@@ -510,15 +542,63 @@ export function mayAllowPermission(permission: PermissionRequest, place: Permiss
   return textShownWhole(target.text, place === 'open') && textShownWhole(target.detail, place === 'open');
 }
 
+/** Whether the computer sent no command, file or address, which only the request's own card can still allow. */
+export function permissionLacksTarget(permission: PermissionRequest): boolean {
+  if (permission.plan !== undefined || permission.elicitation !== undefined) return false;
+  const target = permissionTarget(permission);
+  return target.missing && target.kind !== 'tool' && target.detail.trim().length === 0;
+}
+
+/**
+ * What a tap on an answer that allows does: allow, open the whole request first, or ask once more because
+ * the computer did not send what it asks for. With `elsewhere` the place offers to open the request where
+ * it can be answered, and with `never` not all of it arrived, so there is no such answer.
+ */
+export type AllowStep = 'now' | 'open' | 'warn' | 'elsewhere' | 'never';
+
+/** For a place that shows the box of a request. `ownCard` is the request's card in its session or Bot chat. */
+export function boxAllowStep(
+  permission: PermissionRequest,
+  open: boolean,
+  ownCard: boolean,
+  folder: string = '',
+): AllowStep {
+  if (permissionLacksTarget(permission)) return ownCard ? 'warn' : 'elsewhere';
+  if (!permissionArrivedWhole(permission)) return 'never';
+  return mayAllowPermission(permission, open ? 'open' : 'box', folder) ? 'now' : 'open';
+}
+
+/**
+ * For the buttons at the bottom of a session or Bot chat, which always stand there. `place` is what they
+ * show of the request while it is not opened, and `inSight` that its card is on the screen.
+ */
+export function dockAllowStep(
+  permission: PermissionRequest,
+  place: PermissionPlace,
+  open: boolean,
+  inSight: boolean,
+  folder: string = '',
+): AllowStep {
+  if (permissionLacksTarget(permission)) return 'elsewhere';
+  if (!permissionArrivedWhole(permission)) return 'never';
+  return inSight || mayAllowPermission(permission, open ? 'open' : place, folder) ? 'now' : 'open';
+}
+
+/** The same for the commands of hooks, MCP servers and SSH. */
+export function textAllowStep(text: string, open: boolean, inSight: boolean): AllowStep {
+  return inSight || textShownWhole(text, open) ? 'now' : 'open';
+}
+
 /** Names what was opened, so that another request, or other content of the same one, starts closed again. */
 export function permissionOpenKey(permission: PermissionRequest): string {
   const target = permissionTarget(permission);
   return `${permission.requestId}\n${target.text}\n${target.detail}`;
 }
 
-/** Why a request cannot be allowed from here at all; empty when it can. */
+/** Why a request cannot be allowed from the phone at all; empty when it can, or when its target is said to be missing. */
 export function permissionBlockedText(permission: PermissionRequest, zh: boolean): string {
-  if (permission.plan !== undefined || permission.elicitation !== undefined || permissionArrivedWhole(permission)) return '';
+  if (permission.plan !== undefined || permission.elicitation !== undefined || permissionArrivedWhole(permission) ||
+    permissionLacksTarget(permission)) return '';
   const start = permissionTarget(permission).cutShort
     ? (zh ? '内容太长，电脑只发来了开头。' : 'It is too long, so the computer sent only the start. ')
     : '';

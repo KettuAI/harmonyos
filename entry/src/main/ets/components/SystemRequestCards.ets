@@ -14,6 +14,9 @@ import {
   mcpChangeTurnsOn,
   projectMcpIsWhole,
   projectMcpWaits,
+  SIGHT_STEPS,
+  TargetSight,
+  targetSightKey,
   visibleText,
 } from '@kettu/kit';
 import type {
@@ -32,6 +35,7 @@ import type {
   SettingsChangeDecision,
   SettingsChangeEntry,
   SettingsChangeItem,
+  ThreadEntry,
 } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
@@ -59,6 +63,8 @@ export struct ProjectMcpCard {
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
   @Prop isDark: boolean = false;
+  /** How much of the commands is on the screen, for the buttons at the bottom of the session. */
+  private sight: TargetSight = new TargetSight();
   @State busy: boolean = false;
   onAnswer: (entryId: string, decision: ProjectMcpChoice) => Promise<void> = async () => {};
 
@@ -83,6 +89,15 @@ export struct ProjectMcpCard {
     if (this.entry.decision === 'all') return s.projectMcpUsedAll;
     if (this.entry.decision === 'timeout') return s.timedOut;
     return s.projectMcpSkipped;
+  }
+
+  aboutToDisappear(): void {
+    this.sight.forget();
+  }
+
+  private reportSight(part: number): void {
+    const row: ThreadEntry = { id: this.entry.id, kind: 'project_mcp', createdAt: 0, projectMcp: this.entry };
+    this.sight.report(targetSightKey(row), part);
   }
 
   build() {
@@ -181,7 +196,8 @@ export struct ProjectMcpCard {
             .width('100%')
             .padding(10)
             .backgroundColor(this.palette.subtle)
-            .borderRadius(11);
+            .borderRadius(11)
+            .onVisibleAreaChange(SIGHT_STEPS, (_visible: boolean, part: number): void => this.reportSight(part));
           }
 
           if ((this.entry.selfRun?.length ?? 0) > 0) {
@@ -252,6 +268,8 @@ export struct ProjectHooksCard {
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
   @Prop isDark: boolean = false;
+  /** How much of the commands is on the screen, for the buttons at the bottom of the session. */
+  private sight: TargetSight = new TargetSight();
   @State busy: boolean = false;
   onAnswer: (entryId: string, decision: ProjectHooksChoice) => Promise<void> = async () => {};
 
@@ -267,6 +285,15 @@ export struct ProjectHooksCard {
     if (this.entry.decision === 'all') return s.projectHooksAlways;
     if (this.entry.decision === 'timeout') return s.timedOut;
     return s.projectHooksSkipped;
+  }
+
+  aboutToDisappear(): void {
+    this.sight.forget();
+  }
+
+  private reportSight(part: number): void {
+    const row: ThreadEntry = { id: this.entry.id, kind: 'project_hooks', createdAt: 0, projectHooks: this.entry };
+    this.sight.report(targetSightKey(row), part);
   }
 
   build() {
@@ -317,7 +344,8 @@ export struct ProjectHooksCard {
           .width('100%')
           .padding(10)
           .backgroundColor(this.palette.subtle)
-          .borderRadius(11);
+          .borderRadius(11)
+          .onVisibleAreaChange(SIGHT_STEPS, (_visible: boolean, part: number): void => this.reportSight(part));
         }
         .width('100%')
         .padding(12);
@@ -381,6 +409,8 @@ export struct McpChangeCard {
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
   @Prop isDark: boolean = false;
+  /** How much of the commands is on the screen, for the buttons at the bottom of the session. */
+  private sight: TargetSight = new TargetSight();
   @State busy: boolean = false;
   @State expandedSettled: boolean = false;
   onAnswer: (entryId: string, decision: McpChangeDecision) => Promise<void> = async () => {};
@@ -442,6 +472,15 @@ export struct McpChangeCard {
     if (out.kind === 'expired') return s.timedOut;
     if (out.kind === 'ended') return mcpStrings(this.lang).endedLine;
     return s.mcpDeclinedLine;
+  }
+
+  aboutToDisappear(): void {
+    this.sight.forget();
+  }
+
+  private reportSight(part: number): void {
+    const row: ThreadEntry = { id: this.entry.id, kind: 'mcp_change', createdAt: 0, mcpChange: this.entry };
+    this.sight.report(targetSightKey(row), part);
   }
 
   build() {
@@ -576,7 +615,8 @@ export struct McpChangeCard {
             .width('100%')
             .padding(10)
             .backgroundColor(this.palette.subtle)
-            .borderRadius(11);
+            .borderRadius(11)
+            .onVisibleAreaChange(SIGHT_STEPS, (_visible: boolean, part: number): void => this.reportSight(part));
           } else if (this.entry.items.length > 0) {
             Column({ space: 5 }) {
               ForEach(this.entry.items, (sw: McpChangeSwitch, idx: number) => {

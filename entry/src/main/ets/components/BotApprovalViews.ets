@@ -1,8 +1,14 @@
 // Bot approval views & live work strip — 1:1 port of Kettu for iOS
 // BotNeedsApprovalCard (BotsListView.swift), BotWorkApprovalDock & BotLiveWorkStrip (BotChatView.swift).
 
-import { isExternalBotSource, mayAllowPermission, permissionOpenKey } from '@kettu/kit';
-import type { BotRequest, PermissionRequest } from '@kettu/kit';
+import {
+  dockAllowStep,
+  isExternalBotSource,
+  mayAllowPermission,
+  permissionOpenKey,
+  targetInSight,
+} from '@kettu/kit';
+import type { AllowStep, BotRequest, PermissionRequest } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { PendingBotAsk, WaitingBotWorkItem } from '../state/BotHelpers';
 import type { ThemePalette } from '../theme/Palette';
@@ -322,10 +328,15 @@ export struct BotWorkApprovalDock {
     this.openedKey = open && permission !== undefined ? permissionOpenKey(permission) : '';
   }
 
-  /** Until the whole request can be read here, the button opens the session instead. */
+  private allowStep(ask: PendingBotAsk): AllowStep {
+    if (ask.permission === undefined) return 'now';
+    return dockAllowStep(ask.permission, 'box', this.isOpen(ask.permission), targetInSight(permissionOpenKey(ask.permission)));
+  }
+
+  /** Without the whole request there is nothing to allow here, and the button opens the session instead. */
   private canDirectApprove(ask: PendingBotAsk): boolean {
-    if (ask.permission !== undefined &&
-      !mayAllowPermission(ask.permission, this.isOpen(ask.permission) ? 'open' : 'box')) return false;
+    const step = this.allowStep(ask);
+    if (step === 'elsewhere' || step === 'never') return false;
     return ask.kind === 'bot_change' || ask.kind === 'bot_target_access' || ask.approveOptionId !== undefined;
   }
 
@@ -342,6 +353,10 @@ export struct BotWorkApprovalDock {
 
   private async answer(ask: PendingBotAsk, approve: boolean, overrideOptionId?: string): Promise<void> {
     if (this.busy || (approve && !this.canDirectApprove(ask))) return;
+    if (approve && this.allowStep(ask) === 'open') {
+      this.setOpen(true);
+      return;
+    }
     this.busy = true;
     try {
       await this.store.answerPendingBotAsk(ask, approve, overrideOptionId);

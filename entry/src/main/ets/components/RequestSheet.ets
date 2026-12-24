@@ -256,6 +256,10 @@ export struct RequestSheet {
           isDark: this.isDark,
           hideReplyInstead: true,
           inSheet: true,
+          onOpenRequest: (): void => {
+            this.onDismiss();
+            this.onOpenSession(item.sessionId!);
+          },
           onAnswered: (): void => this.handleAnswered(item),
           onOpenDecisionCompare: (decEntry: DecisionEntry, selectedOptionId: string): void => {
             this.compareDecision = decEntry;

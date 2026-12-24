@@ -23,8 +23,7 @@ import {
   formatWaitingDuration,
   homeMessageViewModeOf,
   parseMarkdown,
-  mayAllowPermission,
-  permissionArrivedWhole,
+  boxAllowStep,
   permissionOpenKey,
   permissionRiskOf,
   planBuildOptions,
@@ -35,6 +34,7 @@ import {
 } from '@kettu/kit';
 import type {
   AgentInboxAnswer,
+  AllowStep,
   AgentInboxFact,
   AgentInboxItem,
   AgentInboxOption,
@@ -332,8 +332,8 @@ export struct OverviewDetailPage {
     return this.openedKey === permissionOpenKey(perm);
   }
 
-  private mayAllow(perm: PermissionRequest): boolean {
-    return mayAllowPermission(perm, this.targetOpen(perm) ? 'open' : 'box');
+  private allowStep(perm: PermissionRequest): AllowStep {
+    return boxAllowStep(perm, this.targetOpen(perm), false);
   }
 
   private findAllowAlwaysOption(perm: PermissionRequest): PermissionOption | undefined {
@@ -361,7 +361,7 @@ export struct OverviewDetailPage {
     const s = overviewStrings(this.lang);
     const note = this.noteText.trim();
     const isDeny = option.tone === 'danger' || option.kind === 'reject_once' || option.kind === 'reject_always';
-    if (option.optionId !== batchDenyOption(perm)?.optionId && !this.mayAllow(perm)) {
+    if (option.optionId !== batchDenyOption(perm)?.optionId && this.allowStep(perm) !== 'now') {
       this.submitting = false;
       this.openedKey = permissionOpenKey(perm);
       return;
@@ -1084,6 +1084,7 @@ export struct OverviewDetailPage {
         isDark: this.isDark,
         hideReplyInstead: true,
         inSheet: true,
+        onOpenRequest: (): void => { if (need.sessionId !== undefined) this.onOpenSession(need.sessionId); },
         onAnswered: (): void => {
           this.store.markRequestAnsweredOptimistically(need.sessionId!, req.id);
           this.store.recordOverviewResolved({
@@ -1705,10 +1706,11 @@ export struct OverviewDetailPage {
     if (batchDenyOption(perm) !== undefined) {
       actions.push({ id: 'deny', label: s.detailDeny, tone: 'danger' });
     }
-    if (!this.mayAllow(perm)) {
-      if (permissionArrivedWhole(perm)) {
-        actions.push({ id: 'open', label: requestStrings(this.lang).targetOpen, tone: 'main' });
-      }
+    const step = this.allowStep(perm);
+    if (step !== 'now') {
+      const rs = requestStrings(this.lang);
+      if (step === 'open') actions.push({ id: 'open', label: rs.targetOpen, tone: 'main' });
+      if (step === 'elsewhere') actions.push({ id: 'open', label: rs.open, tone: 'main' });
       return actions;
     }
     const always = this.findAllowAlwaysOption(perm);
@@ -1732,7 +1734,8 @@ export struct OverviewDetailPage {
       return;
     }
     if (id === 'open') {
-      this.openedKey = permissionOpenKey(perm);
+      if (this.allowStep(perm) !== 'elsewhere') this.openedKey = permissionOpenKey(perm);
+      else if (need.sessionId !== undefined) this.onOpenSession(need.sessionId);
       return;
     }
     let option: PermissionOption | undefined = undefined;

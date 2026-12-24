@@ -4,9 +4,11 @@
 // ported from Kettu for iOS RequestDock.swift, RequestChoices.swift, McpDocks.swift, and SheetParts.swift.
 
 import {
+  boxAllowStep,
   botGrantLevelsUpTo,
   botTargetAccessRequestedLevel,
   decisionEntryOf,
+  dockAllowStep,
   describeFileAccessPath,
   extractPlanSteps,
   inferFileAccessHomeDir,
@@ -20,12 +22,12 @@ import {
   parseMarkdown,
   permissionAllows,
   entryCommandText,
-  mayAllowPermission,
-  permissionArrivedWhole,
   permissionFitsLine,
   permissionOpenKey,
   permissionRiskOf,
-  textShownWhole,
+  targetInSight,
+  targetSightKey,
+  textAllowStep,
   permissionHeadline,
   planBuildOptions,
   planFeedbackOption,
@@ -33,6 +35,7 @@ import {
   projectMcpIsWhole,
 } from '@kettu/kit';
 import type {
+  AllowStep,
   BotChangeEntry,
   BotGrantLevel,
   BotHostProjectMode,
@@ -134,6 +137,8 @@ export struct RequestDock {
   @Prop hideReplyInstead: boolean = false;
   @Prop inSheet: boolean = false;
   onReplyInstead: () => void = () => {};
+  /** Shows a request where it can be answered: its card in the thread, or its session from a panel. */
+  onOpenRequest: (entryId: string) => void = () => {};
   onAnswered: () => void = () => {};
   onOpenDecisionCompare: (entry: DecisionEntry, selectedOptionId: string) => void = () => {};
 
@@ -196,13 +201,15 @@ export struct RequestDock {
     this.openedKey = open ? this.targetKey() : '';
   }
 
-  /** Whether everything the request would run can be read here now. */
-  private mayAllow(req: OpenRequest): boolean {
+  /** What an answer that allows does now. A panel has no card beside it that could be in sight. */
+  private allowStep(req: OpenRequest): AllowStep {
     const perm = req.kind === 'permission' ? req.entry?.permission : undefined;
-    if (perm !== undefined) {
-      return mayAllowPermission(perm, this.targetOpen() ? 'open' : (this.inSheet ? 'box' : 'line'), this.folder);
-    }
-    return textShownWhole(entryCommandText(req.entry), this.targetOpen());
+    const open = this.targetOpen();
+    const inSight = !this.inSheet && targetInSight(targetSightKey(req.entry));
+    if (perm === undefined) return textAllowStep(entryCommandText(req.entry), open, inSight);
+    return this.inSheet
+      ? boxAllowStep(perm, open, false, this.folder)
+      : dockAllowStep(perm, 'line', open, inSight, this.folder);
   }
 
   private isRefusal(req: OpenRequest, actionId: string): boolean {
@@ -213,14 +220,20 @@ export struct RequestDock {
     return actionId === 'skip' || actionId === 'decline' || actionId === 'deny';
   }
 
-  /** The actions of a request; while part of it is out of sight, the ones that allow give way to one that opens it. */
+  /**
+   * The actions of a request. At the bottom of a session the ones that allow always stand there, and a tap opens
+   * what cannot be read. They give way to one that opens the request in a panel, and where it cannot be allowed.
+   */
   private standardActions(req: OpenRequest): DockActionSpec[] {
     const actions = this.allActions(req);
-    if (this.mayAllow(req)) return actions;
+    const step = this.allowStep(req);
+    if (step === 'now' || (step === 'open' && !this.inSheet)) return actions;
     const left = actions.filter((a: DockActionSpec): boolean => this.isRefusal(req, a.id));
-    const perm = req.kind === 'permission' ? req.entry?.permission : undefined;
-    if (!this.targetOpen() && (perm === undefined || !this.inSheet || permissionArrivedWhole(perm))) {
-      left.unshift({ id: OPEN_TARGET, label: requestStrings(this.lang).targetOpen, icon: 'eye', role: 'main' });
+    const s = requestStrings(this.lang);
+    if (step === 'elsewhere') {
+      left.unshift({ id: OPEN_TARGET, label: s.open, icon: 'eye', role: 'main' });
+    } else if (!this.targetOpen() && (step === 'open' || !this.inSheet)) {
+      left.unshift({ id: OPEN_TARGET, label: s.targetOpen, icon: 'eye', role: 'main' });
     }
     return left;
   }
@@ -678,8 +691,9 @@ export struct RequestDock {
   }
 
   private async runAction(req: OpenRequest, actionId: string): Promise<void> {
-    if (actionId === OPEN_TARGET || (!this.isRefusal(req, actionId) && !this.mayAllow(req))) {
-      this.setTargetOpen(true);
+    if (actionId === OPEN_TARGET || (!this.isRefusal(req, actionId) && this.allowStep(req) !== 'now')) {
+      if (this.allowStep(req) === 'elsewhere') this.onOpenRequest(req.entry?.id ?? req.id);
+      else this.setTargetOpen(true);
       return;
     }
     if (!this.online || this.busy) return;
@@ -1410,6 +1424,7 @@ export struct RequestDock {
         } else if (this.current()!.kind === 'ssh_exec' && this.current()!.entry?.sshExec !== undefined) {
           SshExecDock({
             entry: this.current()!.entry!.sshExec!,
+            inSheet: this.inSheet,
             online: this.online,
             busy: this.busy,
             palette: this.palette,
@@ -1440,6 +1455,7 @@ export struct RequestDock {
         } else if (this.current()!.kind === 'ssh_rollout' && this.current()!.entry?.sshExec !== undefined) {
           SshRolloutDock({
             entry: this.current()!.entry!.sshExec!,
+            inSheet: this.inSheet,
             online: this.online,
             busy: this.busy,
             palette: this.palette,

@@ -23,13 +23,13 @@ import {
   KETTU_ALLOW_BOT_MCP_OPTION_ID,
   KETTU_ALLOW_SESSION_OPTION_ID,
   permissionAllows,
-  mayAllowPermission,
-  permissionArrivedWhole,
+  boxAllowStep,
   permissionOpenKey,
   permissionRiskOf,
   resolveBotWorkExecutionLevel,
 } from '@kettu/kit';
 import type {
+  AllowStep,
   BotChannelReplyEntry,
   BotDelivery,
   BotDeliveryAction,
@@ -50,6 +50,7 @@ import type {
   BotView,
   BotWorkRequestEntry,
   PermissionOption,
+  PermissionRequest,
   SessionSummary,
   SessionThread,
 } from '@kettu/kit';
@@ -76,7 +77,7 @@ import {
   BotSshLevelPill,
 } from './BotV2Parts';
 import { KettuIcon } from './KettuIcon';
-import { PermissionTargetBox } from './PermissionTargetBox';
+import { confirmAllowUnseen, PermissionTargetBox } from './PermissionTargetBox';
 import { TurnDots } from './TurnDots';
 import { askWorktreeRemoval } from './WorktreeRemovalSheet';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
@@ -1185,6 +1186,8 @@ export struct BotWorkRequestCard {
   @Prop entry: BotWorkRequestEntry;
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
+  /** Stands in the Bot's chat, and not in Overview or the Needs you panel. */
+  @Prop inThread: boolean = false;
   @State busy: boolean = false;
   @State actionError: string = '';
   @State openedKey: string = '';
@@ -1203,9 +1206,33 @@ export struct BotWorkRequestCard {
     this.openedKey = open && this.entry.permission !== undefined ? permissionOpenKey(this.entry.permission) : '';
   }
 
+  private allowStep(): AllowStep {
+    if (this.entry.permission === undefined) return 'never';
+    return boxAllowStep(this.entry.permission, this.targetOpen(), this.inThread);
+  }
+
   private mayAllow(): boolean {
-    return this.entry.permission !== undefined &&
-      mayAllowPermission(this.entry.permission, this.targetOpen() ? 'open' : 'box');
+    const step = this.allowStep();
+    return step === 'now' || step === 'warn';
+  }
+
+  private async choose(permission: PermissionRequest, option: PermissionOption): Promise<void> {
+    if (permissionAllows(option.kind)) {
+      const step = this.allowStep();
+      if (step === 'warn') {
+        const key = permissionOpenKey(permission);
+        confirmAllowUnseen(this.getUIContext(), permission, this.lang, (): void => {
+          // The request may be answered or changed while the question stands.
+          const now = this.entry.permission;
+          if (now !== undefined && botWorkRequestWaits(this.entry) && permissionOpenKey(now) === key) {
+            void this.respond(now.requestId, option.optionId);
+          }
+        });
+        return;
+      }
+      if (step !== 'now') return;
+    }
+    await this.respond(permission.requestId, option.optionId);
   }
 
   private workPermissionBadge(): string {
@@ -1336,6 +1363,7 @@ export struct BotWorkRequestCard {
           request: this.entry.permission,
           open: this.targetOpen(),
           waiting: botWorkRequestWaits(this.entry),
+          inThread: this.inThread,
           palette: this.palette,
           lang: this.lang,
           textSizeIndex: this.store.textSizeIndex,
@@ -1386,7 +1414,7 @@ export struct BotWorkRequestCard {
                   .enabled(!this.busy && this.store.isHostConnected(this.workHostId()))
                   .onClick((): void => {
                     if (this.entry.permission !== undefined) {
-                      void this.respond(this.entry.permission.requestId, opt.optionId);
+                      void this.choose(this.entry.permission, opt);
                     }
                   });
               } else {
@@ -1401,14 +1429,14 @@ export struct BotWorkRequestCard {
                   .enabled(!this.busy && this.store.isHostConnected(this.workHostId()))
                   .onClick((): void => {
                     if (this.entry.permission !== undefined) {
-                      void this.respond(this.entry.permission.requestId, opt.optionId);
+                      void this.choose(this.entry.permission, opt);
                     }
                   });
               }
             }, (opt: PermissionOption): string => `${opt.optionId}:${this.isDestructiveWorkPermission() ? 1 : 0}`);
 
-            if (!this.mayAllow() && permissionArrivedWhole(this.entry.permission)) {
-              Button(requestStrings(this.lang).targetOpen)
+            if (this.allowStep() === 'open' || this.allowStep() === 'elsewhere') {
+              Button(this.allowStep() === 'open' ? requestStrings(this.lang).targetOpen : requestStrings(this.lang).open)
                 .layoutWeight(1)
                 .height(36)
                 .fontSize(scaledFont(12.5, this.store.textSizeIndex))
@@ -1416,7 +1444,10 @@ export struct BotWorkRequestCard {
                 .fontColor(this.palette.primaryInk)
                 .backgroundColor(this.palette.primaryBg)
                 .borderRadius(10)
-                .onClick((): void => this.setTargetOpen(true));
+                .onClick((): void => {
+                  if (this.allowStep() === 'open') this.setTargetOpen(true);
+                  else this.onOpenSession(this.fullWorkSessionId());
+                });
             }
           }
           .width('100%');
@@ -1440,7 +1471,7 @@ export struct BotWorkRequestCard {
             .onClick((): void => {
               const mcpOpt = this.botMcpWorkOption();
               if (this.entry.permission !== undefined && mcpOpt !== undefined) {
-                void this.respond(this.entry.permission.requestId, mcpOpt.optionId);
+                void this.choose(this.entry.permission, mcpOpt);
               }
             });
           }

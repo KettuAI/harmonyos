@@ -413,8 +413,8 @@ export struct SwarmLanesView {
   }
 
   private approveLabel(task: SwarmLaneTask): string {
-    return !this.opensSession(task) && this.askShownWhole(task)
-      ? this.copy().swarmLanesApprove : requestStrings(this.language).targetOpen;
+    if (this.opensSession(task)) return requestStrings(this.language).open;
+    return this.askShownWhole(task) ? this.copy().swarmLanesApprove : requestStrings(this.language).targetOpen;
   }
 
   @Builder

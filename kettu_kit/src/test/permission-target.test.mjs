@@ -6,6 +6,7 @@ import {
   extractPermissionCommand, isBatchSafePermission, openRequestFromEntry, permissionHeadline, permissionNotes,
   permissionNotice, permissionRiskOf, permissionTarget, permissionTargetText, previewText,
   agentWordsText, entryCommandText, mayAllowPermission, permissionBlockedText, permissionFitsLine, permissionOpenKey,
+  boxAllowStep, dockAllowStep, permissionLacksTarget, targetInSight, targetSightKey, TargetSight, textAllowStep,
   textShownWhole, visibleText,
 } from '../main/ets/index.ts';
 import { LiveSessions } from '../../../entry/src/main/ets/state/LiveSessions.ts';
@@ -207,7 +208,16 @@ test('an MCP call shows its tool and its input, also when it is filed under comm
     assert.equal(permissionHeadline(perm, FOLDER, false), 'ops: run · { "command": "restart", "server": "prod" }');
   }
   const bare = permissionOf({ title: 'mcp__ops__run', toolKind: 'other', description: WORDS });
-  assert.equal(permissionHeadline(bare, FOLDER, false), 'ops: run · The computer did not send the input.');
+  // A tool without input is a normal one: its name is all there is.
+  assert.equal(permissionHeadline(bare, FOLDER, false), 'ops: run');
+  assert.equal(permissionTargetText(permissionTarget(bare), true), 'ops: run');
+  assert.equal(mayAllowPermission(bare, 'line'), true);
+  assert.equal(permissionLacksTarget(bare), false);
+  assert.equal(boxAllowStep(bare, false, true), 'now');
+  // One whose input was left out for its size is not.
+  const sized = permissionOf({ title: 'mcp__ops__run', toolKind: 'other', rawInputDigest: { size: 40960, lines: 812 } });
+  assert.match(permissionHeadline(sized, FOLDER, false), /^ops: run · Too long/);
+  for (const step of [boxAllowStep(sized, true, true), dockAllowStep(sized, 'line', true, true)]) assert.equal(step, 'never');
 });
 
 test('a Bot\'s work request carries the command as well', () => {
@@ -286,13 +296,13 @@ test('a request is allowed only where all of it can be read', () => {
   assert.deepEqual(may(fetch), [false, true, true]);
 });
 
-test('a request that did not arrive whole is not allowed anywhere, and says why', () => {
+test('a request that did not arrive whole is not allowed by any rule for whole requests', () => {
   const cut = permissionOf({ title: 'Query', toolKind: 'other', rawInput: `${'a'.repeat(64 * 1024)}\n…` });
   for (const perm of [permissionOf({ description: WORDS }), permissionOf({ rawInputDigest: { size: 9, lines: 1 } }), cut]) {
     for (const place of ['line', 'box', 'open']) assert.equal(mayAllowPermission(perm, place), false);
     assert.equal(permissionNotice(perm, FOLDER, false).allowOnce, false);
-    assert.match(permissionBlockedText(perm, false), /cannot be allowed here/);
   }
+  assert.match(permissionBlockedText(cut, false), /cannot be allowed here/);
   assert.match(permissionBlockedText(cut, false), /sent only the start/);
   assert.equal(permissionBlockedText(permissionOf({ rawInput: COMMAND }), false), '');
   assert.equal(permissionHeadline(permissionOf({}), FOLDER, true), '运行：电脑没有发来命令内容。');
@@ -302,6 +312,85 @@ test('a request that did not arrive whole is not allowed anywhere, and says why'
     requests: [{ id: 'e1', entryId: 'e1', kind: 'permission', entry }],
   }], 'Approval');
   assert.deepEqual([swarm[0].approveOptionId, swarm[0].rejectOptionId], [null, 'deny']);
+});
+
+test('without a command only the own card can allow, after a warning', () => {
+  const edit = { toolKind: 'edit', title: 'Edit' };
+  const fetch = { toolKind: 'fetch', title: 'Fetch' };
+  for (const over of [{ description: WORDS }, { rawInputDigest: { size: 9, lines: 1 } }, edit, fetch]) {
+    const perm = permissionOf(over);
+    assert.equal(permissionLacksTarget(perm), true);
+    for (const open of [false, true]) {
+      assert.equal(boxAllowStep(perm, open, true), 'warn');
+      assert.equal(boxAllowStep(perm, open, false), 'elsewhere');
+      for (const inSight of [false, true]) assert.equal(dockAllowStep(perm, 'line', open, inSight), 'elsewhere');
+    }
+    assert.equal(permissionBlockedText(perm, false), '');
+  }
+  // A request that says something else than a path still shows all it has.
+  assert.equal(permissionLacksTarget(permissionOf({ ...edit, rawInput: '{"old":"a"}' })), false);
+  const cut = permissionOf({ title: 'Query', toolKind: 'other', rawInput: `${'a'.repeat(64 * 1024)}\n…` });
+  assert.equal(boxAllowStep(cut, true, true), 'never');
+});
+
+test('the buttons at the bottom allow at once when the line, the opened text or the card shows the request', () => {
+  const steps = (perm, place) => [
+    dockAllowStep(perm, place, false, false), dockAllowStep(perm, place, true, false), dockAllowStep(perm, place, false, true),
+  ];
+  assert.deepEqual(steps(permissionOf({ rawInput: COMMAND }), 'line'), ['now', 'now', 'now']);
+  const commented = permissionOf({ rawInput: '# Runs the tests\nmake clean-cache' });
+  assert.deepEqual(steps(commented, 'line'), ['open', 'now', 'now']);
+  // The dock of a Bot chat draws the whole box.
+  assert.deepEqual(steps(commented, 'box'), ['now', 'now', 'now']);
+  const long = permissionOf({ rawInput: `echo ${'a'.repeat(900)}` });
+  assert.deepEqual(steps(long, 'box'), ['open', 'now', 'now']);
+  assert.deepEqual([boxAllowStep(long, false, true), boxAllowStep(long, true, true)], ['open', 'now']);
+  const text = 'a'.repeat(900);
+  assert.deepEqual([textAllowStep(text, false, false), textAllowStep(text, true, false), textAllowStep(text, false, true),
+    textAllowStep('uptime', false, false)], ['open', 'now', 'now', 'now']);
+});
+
+test('a card is in sight while more than half of its command is, and only for that command', () => {
+  const entry = entryOf({ rawInput: COMMAND });
+  const key = targetSightKey(entry);
+  const [card, other] = [new TargetSight(), new TargetSight()];
+  assert.equal(targetInSight(key), false);
+  card.report(key, 0.5);
+  assert.equal(targetInSight(key), false);
+  card.report(key, 0.6);
+  assert.equal(targetInSight(key), true);
+  assert.equal(targetInSight(targetSightKey(entryOf({ rawInput: `${COMMAND} --all` }))), false);
+  // A card drawn again reports before the old one goes.
+  other.report(key, 1);
+  card.forget();
+  assert.equal(targetInSight(key), true);
+  other.forget();
+  assert.equal(targetInSight(key), false);
+  // Without a command there is nothing to see.
+  card.report('', 1);
+  assert.equal(targetInSight(targetSightKey(undefined)), false);
+  card.forget();
+  const base = { id: 'row', createdAt: 1 };
+  assert.equal(targetSightKey({ ...base, sshExec: { id: 'x1', command: 'uptime' } }), 'x1\nuptime');
+  assert.equal(targetSightKey({ ...base, projectHooks: { id: 'h1', hooks: [{ event: 'start', target: 'one' }] } }), 'h1\nstart: one');
+  assert.equal(targetSightKey({ ...base }), '');
+});
+
+test('joined emoji, variants, Arabic and Hebrew are drawn as they are', () => {
+  const kept = [
+    'echo "👩‍💻 👨‍👩‍👧 🏳️‍🌈 ❤️‍🔥 🙂‍↔️ ❤️ 1️⃣ 👍🏽"', 'echo "葛\u{e0100} 禰\ufe00"', 'echo "مرحبا بالعالم"', 'echo "שלום עולם"',
+    'echo "می\u200cخواهم क\u094d\u200dष"',
+  ];
+  for (const command of kept) {
+    assert.equal(visibleText(command), command);
+    assert.equal(permissionHeadline(permissionOf({ rawInput: command }), FOLDER, false), `Run ${command}`);
+  }
+  // The same characters anywhere else hide something.
+  assert.equal(visibleText('rm\u200d -rf'), 'rm[U+200D] -rf');
+  assert.equal(visibleText('a\ufe0fb 1\ufe0f'), 'a[U+FE0F]b 1[U+FE0F]');
+  assert.equal(visibleText('❤\ufe0f\ufe0f\ufe0f'), '❤\ufe0f[U+FE0F ×2]');
+  assert.equal(visibleText('👩\u200d x'), '👩[U+200D] x');
+  assert.equal(visibleText('שלום\u202e x'), 'שלום[U+202E] x');
 });
 
 test('a list allows only a request its row shows whole, and a notification only what the computer would', () => {
@@ -359,10 +448,10 @@ test('the commands of hooks, MCP servers and SSH are all listed, and a cut one i
 test('every screen that answers a permission request asks the shared rule first', () => {
   const root = new URL('../../../entry/src/main/ets/', import.meta.url);
   const rules = {
-    'components/ApprovalCard.ets': 'mayAllowPermission(', 'components/RequestDock.ets': 'mayAllowPermission(',
-    'components/BotApprovalViews.ets': 'mayAllowPermission(', 'components/BotThreadCardsV2.ets': 'mayAllowPermission(',
-    'pages/OverviewDetailPage.ets': 'mayAllowPermission(', 'pages/OverviewPage.ets': 'resolveBatchPermissionTarget(',
-    'components/SwarmLanesView.ets': 'textShownWhole(', 'components/SshSessionCards.ets': 'textShownWhole(',
+    'components/ApprovalCard.ets': 'boxAllowStep(', 'components/RequestDock.ets': 'dockAllowStep(',
+    'components/BotApprovalViews.ets': 'dockAllowStep(', 'components/BotThreadCardsV2.ets': 'boxAllowStep(',
+    'pages/OverviewDetailPage.ets': 'boxAllowStep(', 'pages/OverviewPage.ets': 'resolveBatchPermissionTarget(',
+    'components/SwarmLanesView.ets': 'textShownWhole(', 'components/SshSessionCards.ets': 'textAllowStep(',
     'pages/Index.ets': 'permissionNotice(',
   };
   for (const [file, rule] of Object.entries(rules)) {
