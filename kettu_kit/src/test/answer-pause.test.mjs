@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  ANSWER_PAUSE_MS, AnswerPause, OWN_ANSWER_MS, OwnAnswers, answerNameOf, askedRequestOf, pagerIndex,
+  ANSWER_PAUSE_MS, AnswerPause, OWN_ANSWER_MS, OwnAnswers, answerNameOf, askedRequestOf,
 } from '../main/ets/index.ts';
 
 const ask = (id, more = {}) => ({ key: id, answers: [id], ...more });
@@ -197,12 +197,4 @@ test('an answer sent to the computer is found again under the request it answers
   assert.equal(answerNameOf('genui.saveState', { sessionId: 's1', entryId: 'e1' }), '');
   assert.equal(answerNameOf('sessions.open', { sessionId: 's1' }), '');
   assert.equal(answerNameOf('bots.answerChange', null), '');
-});
-
-test('a pager stays on the item shown, and else on the one that took its place', () => {
-  assert.equal(pagerIndex(['b', 'c'], 'b', 1), 0, 'one before it is gone');
-  assert.equal(pagerIndex(['x', 'a', 'b'], 'a', 0), 1, 'one came before it');
-  assert.equal(pagerIndex(['a', 'c'], 'b', 1), 1);
-  assert.equal(pagerIndex(['a'], 'b', 1), 0);
-  assert.equal(pagerIndex([], 'b', 1), 0);
 });

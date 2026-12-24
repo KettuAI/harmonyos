@@ -398,15 +398,25 @@ test('a list allows only a request its row shows whole, and a notification only 
   assert.equal(batch(COMMAND), true);
   assert.equal(batch(`echo ${'a'.repeat(150)}`), false);
   assert.equal(batch('# one\nmake clean-cache'), false);
-  // The same rule as the computer's: one step, and at most 60 characters.
+  // The same rule as the computer's: one step and nothing hidden, but narrower: it has to fit three rows of the largest font.
   const once = (over) => permissionNotice(permissionOf(over), FOLDER, false).allowOnce;
   assert.equal(once({ rawInput: COMMAND }), true);
-  assert.equal(once({ rawInput: 'a'.repeat(60) }), true);
-  assert.equal(once({ rawInput: 'a'.repeat(61) }), false);
+  assert.equal(once({ rawInput: 'a'.repeat(56) }), true);
+  assert.equal(once({ rawInput: 'a'.repeat(57) }), false);
+  assert.equal(once({ rawInput: '字'.repeat(28) }), true);
+  assert.equal(once({ rawInput: '字'.repeat(29) }), false);
+  assert.equal(once({ rawInput: 'W'.repeat(28) }), true);
+  assert.equal(once({ rawInput: 'W'.repeat(29) }), false);
+  for (const rawInput of ['echo ok \u202etxt.sh', 'echo a\u200bb', `echo a${' '.repeat(20)}b`]) {
+    assert.equal(once({ rawInput }), false, visibleText(rawInput));
+  }
   for (const rawInput of ['cd web\nnpm ci', 'a && b', 'a || b', 'a; b', 'a | b']) assert.equal(once({ rawInput }), false, rawInput);
   assert.equal(once({ title: 'Tidy up', description: WORDS }), false);
   assert.equal(once({ toolKind: 'edit', title: 'Edit', locations: [{ path: '/repo/app/a.ts' }] }), true);
   assert.equal(once({ toolKind: 'edit', title: 'Edit' }), false);
+  assert.equal(once({ toolKind: 'edit', title: 'Edit', locations: [{ path: `/repo/app/${'a'.repeat(61)}` }] }), false);
+  assert.equal(once({ toolKind: 'edit', title: 'Edit', locations: [{ path: '/repo/app/a\u202est.ts' }] }), false);
+  assert.equal(once({ toolKind: 'edit', title: 'Edit', locations: [{ path: '/repo/app/a.ts' }, { path: '/repo/app/b.ts' }] }), false);
   const many = Array.from({ length: 12 }, (_, i) => ({ path: `/repo/app/${i}.ts` }));
   assert.equal(once({ toolKind: 'edit', title: 'Edit', locations: many }), false);
   assert.equal(once({ toolKind: 'fetch', title: 'Fetch', rawInput: '{"url":"https://example.com/a"}' }), false);

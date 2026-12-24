@@ -468,24 +468,40 @@ function widthUnits(text: string): number {
   return units;
 }
 
-/** The computer's own rule: a command of more than one step, or too long for a line, is not allowed from a notification. */
-const NOTICE_COMMAND_CHARS: number = 60;
+/**
+ * What is wider than this is not allowed from a notification. The system draws three rows, each 17
+ * full-width characters at its largest font, and breaks rows between words: 56 units stay within them
+ * however they break. The computer, which cannot know the phone's font, takes 60.
+ */
+const NOTICE_WIDTH_UNITS: number = 56;
+/** Letters and signs about as wide as a full-width character in the font of notifications. */
+const WIDE_LETTERS: RegExp = /[A-Zmw@%]/g;
 const SEVERAL_STEPS: RegExp = /&&|\|\||[;|\n]/;
 
 /**
+ * Whether the system draws all of a text in a notification. It cuts after a few lines, fewer words the
+ * larger its font, and the app is not told; so the text has to be short, and drawn as it was sent.
+ */
+function fitsNotice(text: string): boolean {
+  const units = widthUnits(text) + (text.match(WIDE_LETTERS)?.length ?? 0);
+  return units <= NOTICE_WIDTH_UNITS && visibleText(text) === text;
+}
+
+/**
  * Whether a notification the app posts itself offers Allow once. The app holds the request then, so its
- * command decides, by the rule the computer uses for the notifications it sends (`allowOnceOption`).
+ * command decides, by the rule the computer uses for the notifications it sends and by `fitsNotice`.
  */
 function noticeAllowsOnce(permission: PermissionRequest, target: PermissionTarget): boolean {
   if (target.missing || !permissionArrivedWhole(permission)) return false;
   switch (permission.toolKind) {
     case 'execute':
       return target.kind === 'command' && target.detail.length === 0 &&
-        target.text.length <= NOTICE_COMMAND_CHARS && !SEVERAL_STEPS.test(target.text);
+        fitsNotice(target.text) && !SEVERAL_STEPS.test(target.text);
     case 'edit':
     case 'delete':
     case 'move':
-      return true;
+      // One file: each stands on a line of its own.
+      return target.kind === 'path' && !target.text.includes('\n') && fitsNotice(target.text);
     default:
       return false;
   }

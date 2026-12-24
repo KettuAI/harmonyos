@@ -17,6 +17,7 @@ import {
   isSessionAtWork,
   orderOverviewQueueItems,
   permissionRiskOf,
+  requestTakes,
   workflowLocaleName,
 } from '@kettu/kit';
 import type {
@@ -284,13 +285,7 @@ export function reviewItemAnswerId(item: UnifiedReviewItem): string {
 export function reviewItemTakes(item: UnifiedReviewItem, sentTo: string): boolean {
   if (sentTo.length === 0) return false;
   const request = item.needItem?.request;
-  if (request !== undefined) {
-    const entry = request.entry;
-    return [
-      request.id, request.entryId, entry?.permission?.requestId, entry?.question?.requestId,
-      entry?.botChannelReply?.replyId, entry?.botWorkRequest?.permission?.requestId,
-    ].includes(sentTo);
-  }
+  if (request !== undefined) return requestTakes(request, sentTo);
   return sentTo === (item.botRequest !== undefined ? item.botRequest.id : item.inboxItem?.id);
 }
 
