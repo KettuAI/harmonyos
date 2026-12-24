@@ -214,6 +214,15 @@ export function permissionAllows(kind?: string): boolean {
   return kind === 'allow_once' || kind === 'allow_always';
 }
 
+/** The options in the agent's order, except that one that rejects for good never comes before one that rejects once. */
+export function rejectOnceFirst(options: PermissionOption[]): PermissionOption[] {
+  const rejects = options.filter((opt: PermissionOption): boolean => !permissionAllows(opt.kind));
+  const ordered = rejects.filter((opt: PermissionOption): boolean => opt.kind !== 'reject_always')
+    .concat(rejects.filter((opt: PermissionOption): boolean => opt.kind === 'reject_always'));
+  let next = 0;
+  return options.map((opt: PermissionOption): PermissionOption => permissionAllows(opt.kind) ? opt : ordered[next++]);
+}
+
 export function isBypassModeOption(option: PermissionOption): boolean {
   const idLower = option.optionId.toLowerCase();
   const labelLower = option.label.toLowerCase();

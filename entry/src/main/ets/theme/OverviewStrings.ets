@@ -131,6 +131,7 @@ export interface OverviewStrings {
   detailAllowAlways: string;
   detailAllowSession: string;
   detailDeny: string;
+  detailDenyAlways: string;
   detailApprovePlan: string;
   detailRequestChanges: string;
   detailSend: string;
@@ -376,6 +377,7 @@ const OVERVIEW_EN: OverviewStrings = {
   detailAllowAlways: 'Always allow',
   detailAllowSession: 'Allow for session',
   detailDeny: 'Deny',
+  detailDenyAlways: 'Always deny',
   detailApprovePlan: 'Approve plan',
   detailRequestChanges: 'Request changes',
   detailSend: 'Send',
@@ -618,6 +620,7 @@ const OVERVIEW_ZH: OverviewStrings = {
   detailAllowAlways: '总是允许',
   detailAllowSession: '本会话允许',
   detailDeny: '拒绝',
+  detailDenyAlways: '始终拒绝',
   detailApprovePlan: '批准并执行计划',
   detailRequestChanges: '打回修改',
   detailSend: '发送',

@@ -453,6 +453,8 @@ export interface PermissionRequest {
   elicitation?: PendingElicitation;
   askedElicitation?: AskedElicitation;
   options: PermissionOption[];
+  /** The options are answers of their own, such as a question's choices or a plan's, not the four of a permission. */
+  ownAnswers?: boolean;
   resolvedOptionId?: string;
   resultKind?: string;
   resultLabel?: string;

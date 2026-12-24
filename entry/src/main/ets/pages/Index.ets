@@ -13,6 +13,7 @@ import {
   initialAccountState,
   isQuietTurnNotice,
   planExternalSession,
+  rejectOnceFirst,
   resolveAdaptiveLayout,
   resolvedColorModeIsDark,
 } from '@kettu/kit';
@@ -1707,8 +1708,9 @@ struct Index {
     options: PermissionOption[],
     allow: boolean,
   ): PermissionOption | undefined {
-    for (let i = 0; i < options.length; i++) {
-      const opt = options[i];
+    const ordered = rejectOnceFirst(options);
+    for (let i = 0; i < ordered.length; i++) {
+      const opt = ordered[i];
       const kind = (opt.kind ?? '').toLowerCase();
       if (allow && (kind === 'allow_once' || kind === 'allow' || opt.tone === 'primary')) {
         return opt;

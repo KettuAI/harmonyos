@@ -38,6 +38,7 @@ import {
   planBuildOptions,
   planDiffStats,
   planFeedbackOption,
+  rejectOnceFirst,
   preferredPlanOptionId,
   projectMcpIsWhole,
   projectMcpWaits,
@@ -724,4 +725,13 @@ test('a question that ended without an answer says why, and offers nothing to pi
   const { questionEnd: _absent, ...without } = ended(null, 'withdrawn');
   assert.deepEqual(read(ended('melted', 'withdrawn')), read(without));
   assert.deepEqual(read(ended(null, 'withdrawn')), read(without));
+});
+
+test('rejecting once comes before rejecting for good, whatever order the agent sends', () => {
+  const option = (kind) => ({ optionId: kind, label: kind, kind, tone: 'secondary' });
+  const ordered = (...kinds) => rejectOnceFirst(kinds.map(option)).map((opt) => opt.kind);
+  assert.deepEqual(ordered('reject_always', 'allow_always', 'reject_once', 'allow_once'),
+    ['reject_once', 'allow_always', 'reject_always', 'allow_once']);
+  assert.deepEqual(ordered('allow_once', 'reject_once', 'reject_always'), ['allow_once', 'reject_once', 'reject_always']);
+  assert.deepEqual(ordered('reject_always', 'allow_once'), ['reject_always', 'allow_once']);
 });

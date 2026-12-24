@@ -21,8 +21,8 @@ import {
   findBotWorkRequest,
   isDestructivePermission,
   KETTU_ALLOW_BOT_MCP_OPTION_ID,
-  KETTU_ALLOW_SESSION_OPTION_ID,
   permissionAllows,
+  rejectOnceFirst,
   permissionRiskOf,
   resolveBotWorkExecutionLevel,
 } from '@kettu/kit';
@@ -62,7 +62,7 @@ import {
   requestStatusBadge,
   sshLevelTitle,
 } from '../theme/BotV2Strings';
-import { requestStrings } from '../theme/RequestStrings';
+import { permissionOptionLabel, requestStrings } from '../theme/RequestStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { agentMarkMedia } from './AgentMark';
 import { BotAvatarView } from './BotAvatarView';
@@ -1199,14 +1199,11 @@ export struct BotWorkRequestCard {
   }
 
   private workOptionLabel(opt: PermissionOption): string {
-    const rs = requestStrings(this.lang);
-    if (opt.optionId === KETTU_ALLOW_BOT_MCP_OPTION_ID) return rs.alwaysAllowForBot;
-    if (opt.optionId === KETTU_ALLOW_SESSION_OPTION_ID) return rs.allowForSession;
-    return opt.label;
+    return this.entry.permission?.ownAnswers === true ? opt.label : permissionOptionLabel(opt, this.lang);
   }
 
   private visibleWorkOptions(): PermissionOption[] {
-    const opts = this.entry.permission?.options ?? [];
+    const opts = rejectOnceFirst(this.entry.permission?.options ?? []);
     const filtered = this.isDestructiveWorkPermission()
       ? opts.filter((o: PermissionOption): boolean => o.kind !== 'allow_always')
       : opts;
@@ -1352,6 +1349,22 @@ export struct BotWorkRequestCard {
                       .backgroundColor(this.palette.dangerTint)
                     },
                   })
+                  .borderRadius(10)
+                  .enabled(!this.busy && this.store.isHostConnected(this.workHostId()))
+                  .onClick((): void => {
+                    if (this.entry.permission !== undefined) {
+                      void this.respond(this.entry.permission.requestId, opt.optionId);
+                    }
+                  });
+              } else if (opt.kind === 'reject_always' && this.entry.permission?.ownAnswers !== true) {
+                Button(this.workOptionLabel(opt))
+                  .layoutWeight(1)
+                  .height(36)
+                  .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.dangerStrong)
+                  .backgroundColor(this.palette.card)
+                  .border({ width: 1, color: this.palette.dangerBorder })
                   .borderRadius(10)
                   .enabled(!this.busy && this.store.isHostConnected(this.workHostId()))
                   .onClick((): void => {

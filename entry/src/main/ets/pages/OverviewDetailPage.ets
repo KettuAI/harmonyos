@@ -1681,8 +1681,10 @@ export struct OverviewDetailPage {
   private permissionActions(perm: PermissionRequest): DockAction[] {
     const s = overviewStrings(this.lang);
     const actions: DockAction[] = [{ id: 'later', label: s.detailLater, tone: 'plain' }];
-    if (batchDenyOption(perm) !== undefined) {
-      actions.push({ id: 'deny', label: s.detailDeny, tone: 'danger' });
+    const deny = batchDenyOption(perm);
+    if (deny !== undefined) {
+      const label = deny.kind === 'reject_always' ? s.detailDenyAlways : s.detailDeny;
+      actions.push({ id: 'deny', label, tone: 'danger' });
     }
     const always = this.findAllowAlwaysOption(perm);
     if (always !== undefined) {
