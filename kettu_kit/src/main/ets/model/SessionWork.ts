@@ -94,7 +94,10 @@ export function turnNotice(prev: SessionSummary, next: SessionSummary): TurnNoti
     // A turn held open for its tasks has not replied for good yet.
     if (hasOpenTurn(next) || next.phase === 'needs_you') return null;
     if (next.lastTurnReason === 'cancelled' || next.lastTurnReason === 'stopped') return null;
-    if (next.phase === 'error' || next.lastTurnReason === 'error') return 'failed';
+    if (next.phase === 'error') return 'failed';
+    // Starting is no turn: one ended only when the last turn is another than before.
+    if (prev.status === 'starting' && next.lastTurn?.endedAt === prev.lastTurn?.endedAt) return null;
+    if (next.lastTurnReason === 'error') return 'failed';
     return next.phase === 'background' ? 'replied' : 'finished';
   }
   if (prev.phase !== 'background') return null;
