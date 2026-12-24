@@ -66,9 +66,10 @@ export struct SwarmPanelPage {
       if (extracted !== null) {
         registerSwarmFullSnapshot(coordRaw, extracted);
         registerSwarmFullSnapshot(coordFull, extracted);
-        this.clockMs = Date.now();
+        this.clockMs = this.hostClock();
       }
     });
+    this.clockMs = this.hostClock();
     void this.reloadSwarm();
     this.syncLiveTicker();
   }
@@ -85,9 +86,14 @@ export struct SwarmPanelPage {
   onSessionChanged(): void {
     this.openedTaskId = null;
     this.decidingTaskId = '';
-    this.clockMs = Date.now();
+    this.clockMs = this.hostClock();
     void this.reloadSwarm();
     this.syncLiveTicker();
+  }
+
+  /** The computer's own clock: every time in a swarm is written with it. */
+  private hostClock(): number {
+    return this.store.hostClockNow(splitFullSession(this.sessionId)[0]);
   }
 
   private copy(): WorkbenchSwarmCopy {
@@ -101,7 +107,7 @@ export struct SwarmPanelPage {
     try {
       await this.store.ensureSwarmSnapshot(this.sessionId, true);
       this.store.refreshSwarmMemberAsks(this.sessionId);
-      this.clockMs = Date.now();
+      this.clockMs = this.hostClock();
       this.consumePendingApprovalOpen();
       this.syncLiveTicker();
     } finally {
@@ -123,7 +129,7 @@ export struct SwarmPanelPage {
   private approvals(): SwarmPendingApproval[] {
     const rev = this.store.swarmRevision;
     if (rev < 0) return [];
-    return this.store.swarmApprovalsFor(this.sessionId, this.copy().swarmApprovalFallbackTitle);
+    return this.store.swarmApprovalsFor(this.sessionId, this.copy().swarmApprovalFallbackTitle, this.language === 'zh-CN');
   }
 
   private derivedLanes(snap: SwarmSnapshot, pending: SwarmPendingApproval[]): SwarmLanesResult {
@@ -164,7 +170,7 @@ export struct SwarmPanelPage {
     if (hasOpenBlock) {
       if (this.tickTimer === -1) {
         this.tickTimer = setInterval((): void => {
-          this.clockMs = Date.now();
+          this.clockMs = this.hostClock();
         }, LIVE_TICK_MS);
       }
     } else if (this.tickTimer !== -1) {
@@ -250,7 +256,7 @@ export struct SwarmPanelPage {
         this.store.clearOpenSwarmApproval();
         await this.store.ensureSwarmSnapshot(this.sessionId, true);
         this.store.refreshSwarmMemberAsks(this.sessionId);
-        this.clockMs = Date.now();
+        this.clockMs = this.hostClock();
         this.syncLiveTicker();
       }
     } finally {

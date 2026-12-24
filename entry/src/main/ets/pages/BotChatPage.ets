@@ -15,6 +15,7 @@ import {
   botChatCeiling,
   botTotalWaitingCount,
   defaultBotChat,
+  DockPlace,
   isBotChatOutsideGroup,
   isBotDefaultChat,
   isBotPermissionModeAllowed,
@@ -27,6 +28,7 @@ import type {
   BotRequest,
   BotView,
   ConfigChoice,
+  HostSummary,
   SessionConfig,
   SessionSummary,
 } from '@kettu/kit';
@@ -46,6 +48,7 @@ import {
   grantLevelTitle,
 } from '../theme/BotV2Strings';
 import type { BotPanelTab, BotSettingsTab, NewBotPrefill } from '../theme/BotV2Strings';
+import { sessionStrings } from '../theme/SessionStrings';
 import { scaledFont } from '../theme/Typography';
 import { AttachmentTray } from '../components/AttachmentTray';
 import { BotAvatarView } from '../components/BotAvatarView';
@@ -74,7 +77,7 @@ const LONG_PASTE_THRESHOLD: number = 10000;
 @Component
 export struct BotChatPage {
   @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
-  @ObjectLink store: AppStore;
+  @ObjectLink @Watch('syncDockPlace') store: AppStore;
   @Prop hostId: string;
   @Prop @Watch('onTargetChanged') botId: string;
   @Prop @Watch('onTargetChanged') chatId: string = 'main';
@@ -90,8 +93,13 @@ export struct BotChatPage {
   @State firstTiles: DraftTile[] = [];
   @State sendingFirst: boolean = false;
   @State sendError: string = '';
+  /** The first message went out and no answer came: it may have arrived. */
+  @State firstUnsure: boolean = false;
   @State activeSessionId: string = '';
   @State messageInstead: boolean = false;
+  /** Tells an approval that came up by itself while the composer stood there from one the user opened. */
+  private dockPlace: DockPlace = new DockPlace();
+  private writing: boolean = false;
   @State quickDispatchOpen: boolean = false;
   @State pausedCallsOpen: boolean = false;
   @State switcherOpen: boolean = false;
@@ -114,7 +122,9 @@ export struct BotChatPage {
   // Where an empty chat's draft is saved until its first message goes.
   private firstDraftId: string = '';
   private readonly firstTilesChanged: () => void = (): void => {
-    if (this.firstBox !== null) this.firstTiles = this.firstBox.items.slice();
+    if (this.firstBox === null) return;
+    this.firstTiles = this.firstBox.items.slice();
+    this.syncFirstSend();
   };
 
   onBack: () => void = () => {};
@@ -133,6 +143,7 @@ export struct BotChatPage {
     this.seedDefaultsFromBot();
     this.restoreFirstDraft();
     this.syncSessionAndVisibility();
+    this.openDockPlace();
     void this.store.refreshAgentOptions(this.hostId);
     const items = this.waitingWorkItems();
     if (items.length > 0) this.store.refreshPendingBotAsks(items);
@@ -159,6 +170,22 @@ export struct BotChatPage {
     this.seedDefaultsFromBot();
     this.restoreFirstDraft();
     this.syncSessionAndVisibility();
+    this.openDockPlace();
+  }
+
+  private openDockPlace(): void {
+    this.dockPlace.open();
+    this.syncDockPlace();
+  }
+
+  /** Before the change is drawn, so that the dock learns how it came up. */
+  syncDockPlace(): void {
+    this.dockPlace.update(this.shouldShowApprovalDock(), this.hostConnected(), this.writing);
+  }
+
+  private messageBotInstead(): void {
+    this.messageInstead = true;
+    this.syncDockPlace();
   }
 
   private firstDraftChatId(): string {
@@ -180,6 +207,16 @@ export struct BotChatPage {
     }
     this.firstBox = this.store.openDraftBox(id, this.hostId, this.firstTilesChanged);
     this.firstTiles = this.firstBox.items.slice();
+    this.firstUnsure = this.store.draftIsUnsure(id);
+    this.store.checkPendingSend(id);
+  }
+
+  /** The store empties the draft once the computer says its message had arrived. */
+  private syncFirstSend(): void {
+    if (this.firstDraftId.length === 0) return;
+    const unsure = this.store.draftIsUnsure(this.firstDraftId);
+    if (this.firstUnsure && !unsure) this.firstDraft = this.store.draftText(this.firstDraftId);
+    this.firstUnsure = unsure;
   }
 
   private closeFirstDraft(): void {
@@ -194,6 +231,7 @@ export struct BotChatPage {
     if (this.firstDraftId.length === 0) return;
     this.store.setDraft(this.firstDraftId, text);
     this.keepFirstOptions();
+    this.syncFirstSend();
   }
 
   private firstOptions(): DraftOptions {
@@ -488,6 +526,11 @@ export struct BotChatPage {
     this.setFirstDraft(this.firstDraft.length > 0 ? `${this.firstDraft}\n${text}` : text);
   }
 
+  private unsureWords(): string {
+    const name = this.store.hosts.find((host: HostSummary): boolean => host.id === this.hostId)?.name ?? '';
+    return sessionStrings(this.lang()).sendUnsure.replace('{host}', name);
+  }
+
   private async sendFirstMessage(text: string): Promise<void> {
     const bot = this.liveBot();
     const trimmed = text.trim();
@@ -501,6 +544,7 @@ export struct BotChatPage {
     const draftId = this.firstDraftId;
     const box = this.firstBox;
     const options = this.firstOptions();
+    const item = this.store.startSend(draftId, bot.id, trimmed, box !== null ? box.records() : [], [], JSON.stringify(options));
     this.setFirstDraft('');
     const taken: DraftTile[] = box !== null ? box.take() : [];
     const records: AttachmentRecord[] = [];
@@ -527,7 +571,10 @@ export struct BotChatPage {
           trimmed,
           records,
           start,
+          [],
+          item.send?.requestId,
         );
+      this.store.endSend(draftId, item);
       this.activeSessionId = res.sessionId;
       if (this.screenId.length > 0 && res.sessionId !== this.lastTrackedSessionId) {
         this.store.botAppear(this.hostId, this.screenId, bot.id, res.sessionId);
@@ -537,14 +584,18 @@ export struct BotChatPage {
     } catch (error) {
       // Saved under its own chat first: this one may have been left while the message was on its way.
       const kept = prevDraft.length > 0 ? prevDraft : text;
-      const written = this.store.draftText(draftId);
-      this.store.setDraft(draftId, written.length > 0 && kept.length > 0 ? `${kept}\n\n${written}` : kept || written);
+      const unsure = this.store.keepUnanswered(draftId, item, error as Error, kept, box, taken);
+      if (!unsure) {
+        const written = this.store.draftText(draftId);
+        this.store.setDraft(draftId, written.length > 0 && kept.length > 0 ? `${kept}\n\n${written}` : kept || written);
+        if (box !== null) box.putBack(taken);
+      }
       this.store.setDraftOptions(draftId, options);
-      if (box !== null) box.putBack(taken);
       this.store.flushDraft(draftId);
       if (this.firstDraftId === draftId) {
         this.firstDraft = this.store.draftText(draftId);
-        this.sendError = (error as Error).message;
+        this.firstUnsure = this.store.draftIsUnsure(draftId);
+        this.sendError = unsure ? '' : this.store.sendFailureWords(this.hostId, error as Error, this.lang());
       }
     } finally {
       this.sendingFirst = false;
@@ -988,8 +1039,9 @@ export struct BotChatPage {
             palette: this.palette,
             lang: this.lang(),
             isDark: this.isDark,
+            arrival: this.dockPlace.entry,
             onOpenSession: (fid: string): void => this.onOpenSession(fid),
-            onReplyInstead: (): void => { this.messageInstead = true; },
+            onReplyInstead: (): void => this.messageBotInstead(),
           });
         }
         .padding({ left: 8, right: 8, bottom: 8 + this.bottomInset });
@@ -1004,10 +1056,10 @@ export struct BotChatPage {
   @Builder
   private FirstComposer(bot: BotView) {
     Column({ space: 6 }) {
-      if (this.sendError.length > 0) {
-        Text(this.sendError)
+      if (this.sendError.length > 0 || this.firstUnsure) {
+        Text(this.sendError.length > 0 ? this.sendError : this.unsureWords())
           .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-          .fontColor(this.palette.danger)
+          .fontColor(this.sendError.length > 0 ? this.palette.danger : this.palette.warning)
           .padding({ left: 16, right: 16 })
           .width('100%');
       }
@@ -1091,6 +1143,9 @@ export struct BotChatPage {
             .backgroundColor(Color.Transparent)
             .padding({ left: 4, right: 4, top: 2, bottom: 2 })
             .constraintSize({ minHeight: 44, maxHeight: 120 })
+            .onFocus((): void => { this.writing = true; })
+            .onBlur((): void => { this.writing = false; })
+            .onDisAppear((): void => { this.writing = false; })
             .onChange((v: string): void => this.handleFirstDraftChange(v));
 
           Row({ space: 6 }) {
@@ -1343,6 +1398,7 @@ export struct BotChatPage {
                   showBackButton: false,
                   hideHeader: true,
                   hideComposer: this.shouldShowApprovalDock(),
+                  onWriting: (writing: boolean): void => { this.writing = writing; },
                   isDark: this.isDark,
                   topInset: this.topInset,
                   botChatCeiling: this.chatCeiling(),
@@ -1377,8 +1433,9 @@ export struct BotChatPage {
                     palette: this.palette,
                     lang: this.lang(),
                     isDark: this.isDark,
+                    arrival: this.dockPlace.entry,
                     onOpenSession: (fid: string): void => this.onOpenSession(fid),
-                    onReplyInstead: (): void => { this.messageInstead = true; },
+                    onReplyInstead: (): void => this.messageBotInstead(),
                   });
                 }
                 .padding({ left: 8, right: 8, bottom: 8 + this.bottomInset });
@@ -1399,7 +1456,9 @@ export struct BotChatPage {
               }
             }
             .layoutWeight(1)
-            .width('100%');
+            .width('100%')
+            // The chat may get its session while this page is open, such as after a first message with no answer.
+            .onAppear((): void => this.syncSessionAndVisibility());
           } else {
             this.BlankChatView(this.liveBot()!);
           }
