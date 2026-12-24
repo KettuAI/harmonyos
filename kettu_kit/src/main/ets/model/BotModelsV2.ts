@@ -732,14 +732,68 @@ export interface BotDelivery {
   reportedAt: number;
 }
 
-export function botDeliveryIsUnfinished(delivery: BotDelivery): boolean {
-  return delivery.stoppedAt !== undefined && delivery.cleanedAt === undefined &&
-    delivery.empty !== true && delivery.choice === undefined;
+/** Whether a delivery's change is merged, by its `merge` step. */
+export function isBotDeliveryMerged(delivery: BotDelivery | undefined): boolean {
+  if (delivery === undefined) return false;
+  for (let i = 0; i < delivery.steps.length; i++) {
+    const step = delivery.steps[i];
+    if (step.kind === 'merge' && step.state === 'done') return true;
+  }
+  return false;
 }
 
+export interface BotDeliveryStuckInfo {
+  step: BotDeliveryStep;
+  failed: boolean;
+}
+
+/**
+ * The step a delivery with steps did not get through: one that failed, or once its turn ended,
+ * the first non-cleanup step still unfinished (excluding a user-held merge).
+ * Mirrors `botDeliveryStuck` in Kettu desktop.
+ */
+export function findBotDeliveryStuck(delivery: BotDelivery | undefined): BotDeliveryStuckInfo | null {
+  if (delivery === undefined || delivery.empty === true || delivery.choice === 'discard') return null;
+  if (delivery.cleanedAt !== undefined || delivery.passedAt !== undefined || isBotDeliveryMerged(delivery)) {
+    return null;
+  }
+  for (let i = 0; i < delivery.steps.length; i++) {
+    const step = delivery.steps[i];
+    if (step.kind === 'cleanup') continue;
+    if (step.state === 'failed') return { step, failed: true };
+  }
+  if (delivery.stoppedAt === undefined) return null;
+  for (let i = 0; i < delivery.steps.length; i++) {
+    const step = delivery.steps[i];
+    if (step.kind === 'cleanup') continue;
+    if (step.state !== 'done' && !(delivery.held === true && step.kind === 'merge')) {
+      return { step, failed: false };
+    }
+  }
+  return null;
+}
+
+/** Whether a delivery stopped short, by its rule or by what the user chose, and waits for the user. */
+export function botDeliveryIsUnfinished(delivery: BotDelivery): boolean {
+  return findBotDeliveryStuck(delivery) !== null;
+}
+
+/** Whether nobody has said yet how to deliver a change that no rule delivers. */
 export function botDeliveryAwaitsChoice(delivery: BotDelivery): boolean {
-  return delivery.rule === undefined && delivery.choice === undefined &&
-    delivery.empty !== true && delivery.cleanedAt === undefined && delivery.stoppedAt === undefined;
+  if (delivery.choice !== undefined || delivery.empty === true || delivery.cleanedAt !== undefined ||
+    delivery.passedAt !== undefined) {
+    return false;
+  }
+  return !delivery.steps.some((step: BotDeliveryStep): boolean => step.kind !== 'cleanup');
+}
+
+/** What stopped short: the merge or the pull request the user chose, or the steps of a rule. */
+export type BotDeliveryStoppedKind = 'merge' | 'pr' | 'steps';
+
+export function botDeliveryStoppedKind(delivery: BotDelivery): BotDeliveryStoppedKind | null {
+  if (!botDeliveryIsUnfinished(delivery)) return null;
+  if (delivery.choice === 'merge') return 'merge';
+  return delivery.choice === 'push_pr' ? 'pr' : 'steps';
 }
 
 export function botDeliveryCanHold(delivery: BotDelivery): boolean {
@@ -754,6 +808,12 @@ export function botDeliveryCanHold(delivery: BotDelivery): boolean {
   return false;
 }
 
+/** Whether the user stopped it before the merge. The computer takes no other way to deliver it then. */
+export function botDeliveryHeldBack(delivery: BotDelivery): boolean {
+  return delivery.held === true && delivery.choice !== 'discard' && delivery.empty !== true &&
+    delivery.cleanedAt === undefined && delivery.passedAt === undefined && !isBotDeliveryMerged(delivery);
+}
+
 export function botDeliveryAwaitsAction(delivery: BotDelivery | undefined): boolean {
   if (delivery === undefined) return false;
   return botDeliveryAwaitsChoice(delivery) || botDeliveryIsUnfinished(delivery);
@@ -764,7 +824,12 @@ export function botDeliveryAvailableActions(delivery: BotDelivery): BotDeliveryA
     return ['push_pr', 'merge', 'discard'];
   }
   if (botDeliveryIsUnfinished(delivery)) {
-    return ['continue', 'push_pr', 'merge', 'discard'];
+    // Without a rule there is nothing to continue: the user chooses again.
+    return delivery.choice === undefined
+      ? ['continue', 'push_pr', 'merge', 'discard'] : ['push_pr', 'merge', 'discard'];
+  }
+  if (botDeliveryHeldBack(delivery)) {
+    return ['continue', 'discard'];
   }
   if (botDeliveryCanHold(delivery)) {
     return ['hold'];
