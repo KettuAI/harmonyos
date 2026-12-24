@@ -10193,9 +10193,9 @@ export class AppStore {
     await this.refreshHostAgents(hostId).catch((): void => {});
   }
 
-  async clearHostAgentApiKey(hostId: string, agentId: string, providerId?: string): Promise<void> {
+  async clearHostAgentApiKey(hostId: string, agentId: string): Promise<void> {
     const client = this.requireHostClient(hostId);
-    await client.call(client.wire.clearAgentApiKey(agentId, providerId));
+    await client.call(client.wire.clearAgentApiKey(agentId));
     await this.refreshHostAgents(hostId).catch((): void => {});
   }
 

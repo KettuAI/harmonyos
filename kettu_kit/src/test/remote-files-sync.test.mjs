@@ -149,4 +149,9 @@ test('Requests about plugins, agents and the shell use the names the computer re
   assert.deepEqual(sent(live.setShellPath('/bin/zsh')), ['settings.setShellPath', { path: '/bin/zsh' }]);
   assert.deepEqual(sent(live.removeCustomAgent('a1')), ['settings.removeAgent', { agentId: 'a1', trash: false }]);
   assert.deepEqual(sent(live.installAgentMethod('a1', 'npm')), ['agents.install', { agentId: 'a1', method: 'npm' }]);
+  assert.deepEqual(sent(live.setAgentApiKey('a1', 'k')), ['agents.setApiKey', { agentId: 'a1', key: 'k' }]);
+  // A key for one of the agent's providers must not become the key of the agent itself.
+  assert.deepEqual(sent(live.setAgentApiKey('a1', 'k', 'openrouter')), [
+    'agents.providerAction', { agentId: 'a1', providerId: 'openrouter', action: 'set-key', key: 'k' },
+  ]);
 });

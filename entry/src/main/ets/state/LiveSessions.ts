@@ -3844,16 +3844,16 @@ export class LiveSessions {
     return this.request('agents.refreshAccount', { agentId: identifier(agentId) });
   }
 
+  /** Saves a key for the agent, or for one of the providers it signs in to by itself. */
   setAgentApiKey(agentId: string, key: string, providerId?: string): LiveSessionRequest {
-    const params: WireObject = { agentId: identifier(agentId), key };
-    if (providerId !== undefined && providerId.length > 0) params.providerId = providerId;
-    return this.request('agents.setApiKey', params);
+    if (providerId !== undefined && providerId.length > 0) {
+      return this.request('agents.providerAction', { agentId: identifier(agentId), providerId, action: 'set-key', key });
+    }
+    return this.request('agents.setApiKey', { agentId: identifier(agentId), key });
   }
 
-  clearAgentApiKey(agentId: string, providerId?: string): LiveSessionRequest {
-    const params: WireObject = { agentId: identifier(agentId) };
-    if (providerId !== undefined && providerId.length > 0) params.providerId = providerId;
-    return this.request('agents.clearApiKey', params);
+  clearAgentApiKey(agentId: string): LiveSessionRequest {
+    return this.request('agents.clearApiKey', { agentId: identifier(agentId) });
   }
 
   claudeSettings(): LiveSessionRequest { return this.request('agents.claudeSettings', null); }
