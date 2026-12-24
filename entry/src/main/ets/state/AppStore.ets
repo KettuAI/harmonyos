@@ -616,6 +616,8 @@ import {
   resolveEffectiveDeviceName,
 } from './DeviceNameModel';
 import type { DeviceNameStorage } from './DeviceNameModel';
+import { AnswerNotShown, sendAnswer } from '@kettu/kit';
+import type { AnswerCheck } from '@kettu/kit';
 import { EmptyReplyRetries, hasOpenTurn, resolveRunningSendMode, turnNotice } from '@kettu/kit';
 import type { RunningSendMode, TurnNoticeKind } from '@kettu/kit';
 import { resolvePlanLimitDisplayMode } from './UsageLimitsModel';
@@ -1668,6 +1670,7 @@ export class AppStore {
     id: string,
     answer: AgentInboxAnswer,
     label?: string,
+    check?: AnswerCheck,
   ): Promise<AgentInboxItem> {
     const client = this.requireHostClient(hostId);
     const key = `${hostId}/${id}`;
@@ -1678,7 +1681,8 @@ export class AppStore {
       this.agentInboxRevision++;
     }
     try {
-      const res = await client.call(client.wire.answerAgentInbox(id, answer, label));
+      const res = await sendAnswer(id, check, (): Promise<LiveSessionUpdate> =>
+        client.call(client.wire.answerAgentInbox(id, answer, label)));
       if (res.agentInboxItem !== undefined) {
         this.agentInboxState = applyAgentInboxEvent(this.agentInboxState, hostId, { item: res.agentInboxItem });
         this.agentInboxRevision++;
@@ -1827,7 +1831,7 @@ export class AppStore {
     }
   }
 
-  async archiveAgentInbox(hostId: string, id: string): Promise<AgentInboxItem> {
+  async archiveAgentInbox(hostId: string, id: string, check?: AnswerCheck): Promise<AgentInboxItem> {
     const client = this.requireHostClient(hostId);
     const key = `${hostId}/${id}`;
     const prev = this.agentInboxState.byKey[key]?.item;
@@ -1838,7 +1842,8 @@ export class AppStore {
       this.agentInboxRevision++;
     }
     try {
-      const res = await client.call(client.wire.archiveAgentInbox(id));
+      const res = await sendAnswer(id, check, (): Promise<LiveSessionUpdate> =>
+        client.call(client.wire.archiveAgentInbox(id)));
       if (res.agentInboxItem !== undefined) {
         this.agentInboxState = applyAgentInboxEvent(this.agentInboxState, hostId, { item: res.agentInboxItem });
         this.agentInboxRevision++;
@@ -4720,9 +4725,10 @@ export class AppStore {
 
   /** `inspected` is what the user was shown before a discard that loses work. */
   async botDeliveryAction(hostId: string, requestId: string, action: BotDeliveryAction,
-    inspected?: WorktreeInspection): Promise<BotRequest> {
+    inspected?: WorktreeInspection, check?: AnswerCheck): Promise<BotRequest> {
     const client = this.requireBotClient(hostId);
-    const res = await client.call(client.wire.botDeliveryAction(requestId, action, inspected));
+    const res = await sendAnswer(requestId, check, (): Promise<LiveSessionUpdate> =>
+      client.call(client.wire.botDeliveryAction(requestId, action, inspected)));
     if (res.botRequest === undefined) throw new Error('Missing request in deliveryAction response');
     this.upsertBotRequest(res.botRequest);
     return res.botRequest;
@@ -5012,9 +5018,11 @@ export class AppStore {
     replyId: string,
     sendToChannel: boolean,
     replyText?: string,
+    check?: AnswerCheck,
   ): Promise<BotView> {
     const client = this.requireBotClient(hostId);
-    const res = await client.call(client.wire.answerBotChannelReply(botId, replyId, sendToChannel, replyText));
+    const res = await sendAnswer(replyId, check, (): Promise<LiveSessionUpdate> =>
+      client.call(client.wire.answerBotChannelReply(botId, replyId, sendToChannel, replyText)));
     if (res.botChanged === undefined) throw new Error('Missing bot in response');
     this.upsertBot(res.botChanged);
     return res.botChanged;
@@ -5563,6 +5571,8 @@ export class AppStore {
     sessionId: string,
     requestKind: OpenRequestKind,
     buildRequest: (wire: LiveSessions, rawSessionId: string) => LiveSessionRequest,
+    requestId: string,
+    check?: AnswerCheck,
   ): Promise<string | undefined> {
     const route = this.botWorkApprovalRouteFor(sessionId, requestKind);
     const primaryFullId = route !== undefined && route.kind === 'direct'
@@ -5576,10 +5586,12 @@ export class AppStore {
     }
     this.clearIssue(sessionId);
     try {
-      await primaryTarget.client.call(buildRequest(primaryTarget.client.wire, primaryTarget.id));
+      await sendAnswer(requestId, check, (): Promise<LiveSessionUpdate> =>
+        primaryTarget.client.call(buildRequest(primaryTarget.client.wire, primaryTarget.id)));
       this.clearBotWorkDirectRestricted(sessionId);
       return undefined;
     } catch (error) {
+      if (error instanceof AnswerNotShown) throw error as Error;
       const code = (error as HostCallError)?.code;
       if (code === 'not_found') return undefined;
       if (shouldFallbackFromBotWorkDirectError(code)) {
@@ -5613,11 +5625,14 @@ export class AppStore {
     }
   }
 
-  async resolvePermission(sessionId: string, requestId: string, optionId: string, note?: string): Promise<void> {
+  async resolvePermission(sessionId: string, requestId: string, optionId: string, note?: string,
+    check?: AnswerCheck): Promise<void> {
     await this.callSessionApprovalWithBotWorkFallback(
       sessionId,
       'permission',
       (wire: LiveSessions, rawSid: string): LiveSessionRequest => wire.respond(rawSid, requestId, optionId, note),
+      requestId,
+      check,
     );
   }
 
@@ -5627,11 +5642,14 @@ export class AppStore {
     requestId: string,
     optionId: string,
     note?: string,
+    check?: AnswerCheck,
   ): Promise<string | undefined> {
     const err = await this.callSessionApprovalWithBotWorkFallback(
       sessionId,
       'permission',
       (wire: LiveSessions, rawSid: string): LiveSessionRequest => wire.respond(rawSid, requestId, optionId, note),
+      requestId,
+      check,
     );
     if (err === undefined) {
       this.markRequestAnsweredOptimistically(sessionId);
@@ -5890,19 +5908,25 @@ export class AppStore {
     this.pendingSwarmApprovalOpen = null;
   }
 
-  async submitQuestion(sessionId: string, requestId: string, answers: QuestionAnswer[]): Promise<void> {
+  async submitQuestion(sessionId: string, requestId: string, answers: QuestionAnswer[],
+    check?: AnswerCheck): Promise<void> {
     await this.callSessionApprovalWithBotWorkFallback(
       sessionId,
       'questions',
       (wire: LiveSessions, rawSid: string): LiveSessionRequest => wire.answer(rawSid, requestId, answers),
+      requestId,
+      check,
     );
   }
 
-  async submitElicitationForm(sessionId: string, requestId: string, values: Record<string, ElicitationFormValue>): Promise<void> {
+  async submitElicitationForm(sessionId: string, requestId: string, values: Record<string, ElicitationFormValue>,
+    check?: AnswerCheck): Promise<void> {
     await this.callSessionApprovalWithBotWorkFallback(
       sessionId,
       'mcp_ask',
       (wire: LiveSessions, rawSid: string): LiveSessionRequest => wire.respondWithValues(rawSid, requestId, values),
+      requestId,
+      check,
     );
   }
 

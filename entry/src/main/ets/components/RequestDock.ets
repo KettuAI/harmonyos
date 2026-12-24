@@ -27,6 +27,7 @@ import {
   projectMcpIsWhole,
 } from '@kettu/kit';
 import type {
+  AnswerCheck,
   BotChangeEntry,
   BotGrantLevel,
   BotHostProjectMode,
@@ -122,6 +123,8 @@ export struct RequestDock {
   @Prop hideReplyInstead: boolean = false;
   @Prop inSheet: boolean = false;
   onReplyInstead: () => void = () => {};
+  /** Asked right before an answer is sent; throws to stop it. */
+  check: AnswerCheck | undefined = undefined;
   onAnswered: () => void = () => {};
   onOpenDecisionCompare: (entry: DecisionEntry, selectedOptionId: string) => void = () => {};
 
@@ -627,11 +630,17 @@ export struct RequestDock {
     }
   }
 
+  /** Every answer below is sent in the same step as this check. */
+  private confirmShown(req: OpenRequest): void {
+    if (this.check !== undefined) this.check(req.id);
+  }
+
   private async runAction(req: OpenRequest, actionId: string): Promise<void> {
     if (!this.online || this.busy) return;
     this.busy = true;
     this.dockError = '';
     try {
+      this.confirmShown(req);
       switch (req.kind) {
         case 'permission': {
           const perm = req.entry?.permission;
@@ -764,8 +773,11 @@ export struct RequestDock {
     if (optionId.length === 0) return;
     this.busy = true;
     try {
+      this.confirmShown(req);
       await this.store.resolvePermission(this.sessionId, perm.requestId, optionId);
       this.onAnswered();
+    } catch (err) {
+      this.dockError = (err as Error).message;
     } finally { this.busy = false; }
   }
 
@@ -776,10 +788,13 @@ export struct RequestDock {
     if (!this.online || this.busy || perm === undefined || fb === undefined || trimmed.length === 0) return;
     this.busy = true;
     try {
+      this.confirmShown(req);
       await this.store.resolvePermission(this.sessionId, perm.requestId, fb.optionId, trimmed);
       this.planKeepMode = false;
       this.planFeedback = '';
       this.onAnswered();
+    } catch (err) {
+      this.dockError = (err as Error).message;
     } finally {
       this.busy = false;
     }
@@ -796,6 +811,7 @@ export struct RequestDock {
     this.busy = true;
     this.dockError = '';
     try {
+      this.confirmShown(req);
       const vis = isNewMarketListing(pub) ? this.pubVisibility : undefined;
       const notes = isNewMarketVersion(pub) ? this.pubNotes : undefined;
       const handle = needsHandle ? this.pubHandle.trim().replace(/^@/, '') : undefined;
@@ -814,6 +830,7 @@ export struct RequestDock {
     this.busy = true;
     this.dockError = '';
     try {
+      this.confirmShown(req);
       if (send) {
         await this.store.submitProblemReport(this.sessionId, rep.id, rep.details || rep.title, rep.error);
       } else {
@@ -836,6 +853,7 @@ export struct RequestDock {
     this.busy = true;
     this.dockError = '';
     try {
+      this.confirmShown(req);
       await this.store.answerSshAccess(this.sessionId, req.entryId, decision, durationMinutes);
       this.onAnswered();
     } catch (err) {
@@ -855,6 +873,7 @@ export struct RequestDock {
     this.busy = true;
     this.dockError = '';
     try {
+      this.confirmShown(req);
       await this.store.answerSshExec(this.sessionId, req.entryId, decision, canary, canaryAlias);
       this.onAnswered();
     } catch (err) {
@@ -869,6 +888,7 @@ export struct RequestDock {
     this.busy = true;
     this.dockError = '';
     try {
+      this.confirmShown(req);
       await this.store.answerSshRollout(this.sessionId, req.entryId, decision);
       this.onAnswered();
     } catch (err) {
@@ -888,6 +908,7 @@ export struct RequestDock {
     this.busy = true;
     this.dockError = '';
     try {
+      this.confirmShown(req);
       await submitDecisionAnswer(this.store, this.hostId, this.sessionId, req.entryId, kind, optionId, note);
       this.onAnswered();
     } catch (err) {
