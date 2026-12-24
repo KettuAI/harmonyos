@@ -1500,6 +1500,7 @@ export struct RemoteAccessPage {
               }
             }
           }
+          .width('100%')
           .alignItems(VerticalAlign.Center);
 
           Text(this.entrySubtitle(entry))

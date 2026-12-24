@@ -1267,3 +1267,10 @@ test('pairings out of reach at first are read when the app is opened again', asy
   assert.equal(f.store.hostsUnread, false);
   assert.deepEqual(f.names().sort(), ['desk-linux', 'travel-mac']);
 });
+
+test('the name of a relay gives way to the badge beside it, which stays inside the card', () => {
+  const page = readFileSync(new URL('../main/ets/pages/RemoteAccessPage.ets', import.meta.url), 'utf8');
+  const row = page.slice(page.indexOf('Text(this.entryDisplayTitle(entry))'), page.indexOf('Text(this.entrySubtitle(entry))'));
+  assert.match(row, /\.flexShrink\(1\)/);
+  assert.match(row, /\}\s*\.width\('100%'\)\s*\.alignItems\(VerticalAlign\.Center\);\s*$/);
+});
