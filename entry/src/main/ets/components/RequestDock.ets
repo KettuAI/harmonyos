@@ -33,6 +33,8 @@ import {
   planFeedbackOption,
   preferredPlanOptionId,
   projectMcpIsWhole,
+  AnswerNotShown,
+  SecondTap,
 } from '@kettu/kit';
 import type {
   AllowStep,
@@ -135,6 +137,7 @@ export struct RequestDock {
   // Bot target access downgrade level state
   @State botGrantLevel: BotGrantLevel = 'read';
   private lastRequestId: string = '';
+  private secondTap: SecondTap = new SecondTap();
   @Prop hideReplyInstead: boolean = false;
   @Prop inSheet: boolean = false;
   onReplyInstead: () => void = () => {};
@@ -171,6 +174,7 @@ export struct RequestDock {
     const req = this.current();
     if (req === undefined || req.id === this.lastRequestId) return;
     this.lastRequestId = req.id;
+    this.secondTap.show(req.id, Date.now());
     this.dockError = '';
     this.planKeepMode = false;
     this.openedKey = '';
@@ -246,6 +250,7 @@ export struct RequestDock {
     const len = this.requests.length;
     this.activeIndex = (this.activeIndex + delta + len) % len;
     this.syncActiveRequestState();
+    this.secondTap.choose(this.lastRequestId);
   }
 
   private iconFor(req: OpenRequest): string {
@@ -696,6 +701,7 @@ export struct RequestDock {
   /** Every answer below is sent in the same step as this check. */
   private confirmShown(req: OpenRequest): void {
     if (this.check !== undefined) this.check(req.id);
+    if (this.secondTap.drops(req.id, Date.now())) throw new AnswerNotShown('');
   }
 
   private async runAction(req: OpenRequest, actionId: string): Promise<void> {
