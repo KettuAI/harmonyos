@@ -563,6 +563,8 @@ export interface UpdateModelProviderPatch {
   enabled?: boolean;
   endpoints?: ProviderEndpoints;
   models?: ProviderModel[];
+  /** Those of `models` that are new; the computer refuses one it has by then. */
+  addedModelIds?: string[];
   followPresetUpdates?: boolean;
 }
 
@@ -580,7 +582,10 @@ export function changedProviderModels(
 ): ProviderModel[] {
   return models.map((m: ProviderModel): ProviderModel => {
     if (m.id !== modelId) return m;
-    return { ...m, ...change, wire: { ...(obj(m.wire) ?? {}), userModified: true } as Object };
+    const wire: WireObject = { ...(obj(m.wire) ?? {}), userModified: true };
+    // Says the length is from public data; with it the computer would not keep the user's own.
+    if (change.contextWindow !== undefined) delete wire.contextFilled;
+    return { ...m, ...change, wire: wire as Object };
   });
 }
 
@@ -630,6 +635,7 @@ export function encodeUpdateProviderPatch(patch: UpdateModelProviderPatch): Wire
   if (patch.enabled !== undefined) out.disabled = !patch.enabled;
   if (patch.endpoints !== undefined) out.endpoints = encodeEndpoints(patch.endpoints);
   if (patch.models !== undefined) out.models = encodeModels(patch.models);
+  if (patch.addedModelIds !== undefined) out.addedModelIds = patch.addedModelIds;
   if (patch.followPresetUpdates !== undefined) out.followPresetUpdates = patch.followPresetUpdates;
   return out;
 }
@@ -674,14 +680,17 @@ export async function setModelProviderKey(
   rpc: ProvidersRpcCaller,
   id: string,
   apiKey: string,
-): Promise<void> {
+): Promise<HostModelProvider | undefined> {
   const params: WireObject = { providerId: id, apiKey };
-  await rpc('providers.setKey', params as Object);
+  return parseHostModelProvider(await rpc('providers.setKey', params as Object));
 }
 
-export async function clearModelProviderKey(rpc: ProvidersRpcCaller, id: string): Promise<void> {
+export async function clearModelProviderKey(
+  rpc: ProvidersRpcCaller,
+  id: string,
+): Promise<HostModelProvider | undefined> {
   const params: WireObject = { providerId: id };
-  await rpc('providers.clearKey', params as Object);
+  return parseHostModelProvider(await rpc('providers.clearKey', params as Object));
 }
 
 export async function removeModelProvider(rpc: ProvidersRpcCaller, id: string): Promise<void> {
