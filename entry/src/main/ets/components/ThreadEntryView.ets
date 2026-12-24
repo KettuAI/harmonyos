@@ -575,6 +575,7 @@ export struct StoreThreadEntryView {
       } else if (this.row.entries[0].kind === 'device_access' && this.row.entries[0].deviceAccess !== undefined) {
         DeviceAccessCard({
           entry: this.row.entries[0].deviceAccess,
+          clockOffset: this.store.onPhoneClock(this.hostId, 0),
           agentId: this.agentId,
           agentName: this.agentName,
           running: this.running,
@@ -592,6 +593,7 @@ export struct StoreThreadEntryView {
       } else if (this.row.entries[0].kind === 'surface_access' && this.row.entries[0].surfaceAccess !== undefined) {
         SurfaceAccessCard({
           entry: this.row.entries[0].surfaceAccess,
+          clockOffset: this.store.onPhoneClock(this.hostId, 0),
           agentName: this.agentName,
           running: this.running,
           online: this.online,
@@ -608,6 +610,7 @@ export struct StoreThreadEntryView {
       } else if (this.row.entries[0].kind === 'host_request' && this.row.entries[0].hostRequest !== undefined) {
         HostRequestCard({
           entry: this.row.entries[0].hostRequest,
+          clockOffset: this.store.onPhoneClock(this.hostId, 0),
           agentId: this.agentId,
           agentName: this.agentName,
           hostName: this.hostName,
@@ -665,6 +668,7 @@ export struct StoreThreadEntryView {
       } else if (this.row.entries[0].kind === 'mcp_change' && this.row.entries[0].mcpChange !== undefined) {
         McpChangeCard({
           entry: this.row.entries[0].mcpChange,
+          clockOffset: this.store.onPhoneClock(this.hostId, 0),
           hostName: this.hostName,
           online: this.online,
           answersInDock: this.answersInDock,
@@ -685,6 +689,7 @@ export struct StoreThreadEntryView {
       } else if (this.row.entries[0].kind === 'settings_change' && this.row.entries[0].settingsChange !== undefined) {
         SettingsChangeCard({
           entry: this.row.entries[0].settingsChange,
+          clockOffset: this.store.onPhoneClock(this.hostId, 0),
           hostName: this.hostName,
           online: this.online,
           answersInDock: this.answersInDock,
@@ -880,6 +885,7 @@ export struct StoreThreadEntryView {
           hostName: this.hostName,
           agentName: this.agentName,
           entry: this.row.entries[0].sshExec,
+          clockOffset: this.store.onPhoneClock(this.hostId, 0),
           online: this.online,
           answersInDock: this.answersInDock,
           palette: this.palette,

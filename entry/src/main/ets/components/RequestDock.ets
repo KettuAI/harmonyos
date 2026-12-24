@@ -1132,6 +1132,7 @@ export struct RequestDock {
         } else if ((this.current()!.expiresAt ?? 0) > 0) {
           RequestCountdown({
             expiresAt: this.current()!.expiresAt ?? 0,
+            clockOffset: this.store.onPhoneClock(this.hostId, 0),
             closes: this.current()!.closesOnExpire,
             palette: this.palette,
             lang: this.lang,

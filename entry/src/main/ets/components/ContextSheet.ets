@@ -189,7 +189,8 @@ export struct ContextSheet {
 
   private cacheSnapshot(): PromptCacheSnapshot {
     const reading = this.agentReading();
-    return resolvePromptCacheSnapshot(this.store.activeThread, this.store.activeSummary, reading.agent?.account);
+    return resolvePromptCacheSnapshot(this.store.activeThread, this.store.activeSummary, reading.agent?.account,
+      this.store.onPhoneClock(this.hostId(), 0));
   }
 
   private scheduleCacheTick(): void {

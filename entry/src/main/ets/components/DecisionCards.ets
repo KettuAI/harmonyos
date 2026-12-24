@@ -252,7 +252,8 @@ export struct DecisionDoneLine {
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
 
-  @State private nowMs: number = Date.now();
+  /** Now by the clock of the computer, which set the end of Undo. */
+  @State private nowMs: number = 0;
   @State private undoing: boolean = false;
   private undoTimer: number = -1;
 
@@ -268,10 +269,10 @@ export struct DecisionDoneLine {
   private syncTimer(): void {
     clearInterval(this.undoTimer);
     this.undoTimer = -1;
-    this.nowMs = Date.now();
+    this.nowMs = this.store.hostClockNow(this.hostId);
     if (decisionCanUndo(this.entry, this.nowMs)) {
       this.undoTimer = setInterval((): void => {
-        this.nowMs = Date.now();
+        this.nowMs = this.store.hostClockNow(this.hostId);
         if (!decisionCanUndo(this.entry, this.nowMs)) {
           clearInterval(this.undoTimer);
           this.undoTimer = -1;
@@ -611,6 +612,7 @@ export struct DecisionThreadCard {
         if (this.answersInDock) {
           RequestWaitingFooter({
             expiresAt: this.entry.expiresAt ?? 0,
+            clockOffset: this.store.onPhoneClock(this.hostId, 0),
             closes: true,
             palette: this.palette,
             lang: this.lang,

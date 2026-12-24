@@ -2155,6 +2155,7 @@ export struct SessionDetailPage {
             cardInset: this.splitDetail ? THREAD_HORIZONTAL_INSET_VP : 0,
             editor: this.editor,
             session: this.store.activeSummary, thread: this.store.activeThread, host: this.store.activeHost,
+            clockOffset: this.store.onPhoneClock(this.sessionId.split('/')[0], 0),
             projectIcon: this.store.activeSummary !== undefined
               ? this.store.projectIconFor(this.store.activeSummary.hostId, this.store.activeSummary.projectPath)
               : undefined,
@@ -2503,6 +2504,7 @@ export struct SessionDetailPage {
         agentId: this.resolvedAgentId(),
         modelName: this.store.activeSummary?.model ?? '',
         cache: this.store.activeThread.usage?.cache ?? this.store.activeSummary?.cache,
+        clockOffset: this.store.onPhoneClock(this.sessionId.split('/')[0], 0),
         busy: this.editFromBusy,
         errorText: this.editFromError,
         palette: this.palette,

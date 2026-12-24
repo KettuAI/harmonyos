@@ -30,14 +30,16 @@ export struct HostDiagnosticsBanners {
   onStopAndReport: (span?: RecordedSpan) => void = () => {};
   onOpenDiagnostics: () => void = () => {};
 
-  @State nowMs: number = Date.now();
+  /** Now by the clock of the computer, which set these times. */
+  @State nowMs: number = 0;
   @State stopping: boolean = false;
   private ticker: number = -1;
 
   aboutToAppear(): void {
+    this.nowMs = this.store.hostClockNow(this.hostId);
     this.ticker = setInterval((): void => {
       if (this.diag()?.recording !== undefined) {
-        this.nowMs = Date.now();
+        this.nowMs = this.store.hostClockNow(this.hostId);
       }
     }, 1000);
   }
@@ -142,17 +144,19 @@ export struct HostDiagnosticsSection {
   @Prop textSizeIndex: number = 2;
   onOpenReport: (span?: RecordedSpan) => void = () => {};
 
-  @State nowMs: number = Date.now();
+  /** Now by the clock of the computer, which set these times. */
+  @State nowMs: number = 0;
   @State busy: boolean = false;
   @State confirmDeleteVerbose: boolean = false;
   @State confirmRestartNormally: boolean = false;
   private ticker: number = -1;
 
   aboutToAppear(): void {
+    this.nowMs = this.store.hostClockNow(this.hostId);
     void this.store.refreshHostDiagnostics(this.hostId).catch((): void => {});
     this.ticker = setInterval((): void => {
       if (this.diag()?.recording !== undefined) {
-        this.nowMs = Date.now();
+        this.nowMs = this.store.hostClockNow(this.hostId);
       }
     }, 1000);
   }
@@ -194,7 +198,7 @@ export struct HostDiagnosticsSection {
         this.onOpenReport(res?.span);
       } else {
         await this.store.startDiagnosticsRecording(this.hostId);
-        this.nowMs = Date.now();
+        this.nowMs = this.store.hostClockNow(this.hostId);
       }
     } catch {
       // Host unavailable.
