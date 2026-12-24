@@ -702,7 +702,7 @@ export struct HomeTaskNodeCard {
                       iconSize: 13,
                       tint: prColor(this.endedPullRequest()!, this.palette),
                     });
-                    Text(`#${this.endedPullRequest()!.number}`)
+                    Text(`#${this.endedPullRequest()?.number ?? ''}`)
                       .fontSize(scaledFont(KettuType.facts.size + 0.5, this.store.textSizeIndex))
                       .fontColor(this.palette.ink)
                       .maxLines(1);
@@ -1040,10 +1040,10 @@ export struct HomeSessionNodeCard {
 
                   if (this.session().diffStat !== undefined) {
                     Row({ space: 3 }) {
-                      Text(`+${this.session().diffStat!.added}`)
+                      Text(`+${this.session().diffStat?.added ?? 0}`)
                         .fontSize(scaledFont(12, this.store.textSizeIndex))
                         .fontColor(this.palette.added);
-                      Text(`-${this.session().diffStat!.removed}`)
+                      Text(`-${this.session().diffStat?.removed ?? 0}`)
                         .fontSize(scaledFont(12, this.store.textSizeIndex))
                         .fontColor(this.palette.removed);
                     }
