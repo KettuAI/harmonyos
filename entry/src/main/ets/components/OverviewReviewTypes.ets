@@ -17,6 +17,8 @@ import {
   isSessionAtWork,
   orderOverviewQueueItems,
   permissionRiskOf,
+  requestAnswerId,
+  requestTakes,
   workflowLocaleName,
 } from '@kettu/kit';
 import type {
@@ -271,7 +273,7 @@ export function buildUnifiedReviewItems(
 /** What an answer on the item goes to; it differs once the computer asks something else there. */
 export function reviewItemAnswerId(item: UnifiedReviewItem): string {
   const request = item.needItem?.request;
-  if (request !== undefined) return `${request.id}/${request.entry?.permission?.requestId ?? ''}`;
+  if (request !== undefined) return requestAnswerId(request);
   const delivery = item.botRequest?.delivery;
   if (item.botRequest !== undefined && delivery !== undefined) {
     return `${item.botRequest.hostId}/${item.botRequest.id}/${delivery.reportedAt}/` +
@@ -284,13 +286,7 @@ export function reviewItemAnswerId(item: UnifiedReviewItem): string {
 export function reviewItemTakes(item: UnifiedReviewItem, sentTo: string): boolean {
   if (sentTo.length === 0) return false;
   const request = item.needItem?.request;
-  if (request !== undefined) {
-    const entry = request.entry;
-    return [
-      request.id, request.entryId, entry?.permission?.requestId, entry?.question?.requestId,
-      entry?.botChannelReply?.replyId, entry?.botWorkRequest?.permission?.requestId,
-    ].includes(sentTo);
-  }
+  if (request !== undefined) return requestTakes(request, sentTo);
   return sentTo === (item.botRequest !== undefined ? item.botRequest.id : item.inboxItem?.id);
 }
 
