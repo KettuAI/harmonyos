@@ -42,3 +42,8 @@ test('the count is read again when the git status in the store changed, and only
   page.followOnline();
   assert.equal(reads, 2);
 });
+
+test('the Sub-sessions tile fills in how many need you', () => {
+  assert.match(source, /fmtWb\(needsYou === 1 \? c\.subNeedsYouOne : c\.subNeedsYouOther, \[\['count', `\$\{needsYou\}`\]\]\)/);
+  assert.doesNotMatch(source, /[?:] c\.subNeedsYou\b/);
+});

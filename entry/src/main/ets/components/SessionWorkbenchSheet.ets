@@ -466,20 +466,20 @@ export struct SessionWorkbenchGrid {
     // 9. Sub-sessions (session-scoped)
     if (hasSession) {
       const subs = this.subSessions();
-      const needsYou = subs.some((s: SessionSummary): boolean => sessionNeedsAnswer(s));
+      const needsYou = subs.filter((s: SessionSummary): boolean => sessionNeedsAnswer(s)).length;
       const runningSubs = subs.some((s: SessionSummary): boolean => isSessionAtWork(s));
       out.push({
         id: 'tile:subSessions',
         kind: 'subSessions',
         icon: 'subsession',
         title: c.tileSubSessions,
-        subtitle: needsYou
-          ? c.subNeedsYou
+        subtitle: needsYou > 0
+          ? fmtWb(needsYou === 1 ? c.subNeedsYouOne : c.subNeedsYouOther, [['count', `${needsYou}`]])
           : (subs.length > 0 ? `${subs.length}` : c.subNone),
         agentRunning: runningSubs,
         highlight: false,
         dashed: false,
-        badgeDot: needsYou ? this.palette.attDot : '',
+        badgeDot: needsYou > 0 ? this.palette.attDot : '',
       });
     }
 
