@@ -178,6 +178,7 @@ export struct ArtifactDocumentViewer {
         .alignItems(HorizontalAlign.Center)
         .padding({ left: 12, right: 12, top: 12, bottom: 90 });
       }
+      .align(Alignment.Top)
       .width('100%')
       .height('100%')
       .backgroundColor(this.palette.desk)
@@ -1691,6 +1692,7 @@ export struct ArtifactSheetViewer {
           .scrollable(ScrollDirection.Horizontal)
           .scrollBar(BarState.Auto);
         }
+        .align(Alignment.Top)
         .scrollable(ScrollDirection.Vertical)
         .scrollBar(BarState.Auto)
         .layoutWeight(1)

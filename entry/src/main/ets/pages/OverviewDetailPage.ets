@@ -89,6 +89,7 @@ import { QuestionCard } from '../components/QuestionCard';
 import { RequestDock } from '../components/RequestDock';
 import { GenUiCard } from '../components/WorkflowGenUiCards';
 import { askWorktreeRemoval } from '../components/WorktreeRemovalSheet';
+import { BackArrow } from '../components/BackStep';
 
 function dockBlurOptions(dark: boolean, fallback: string): BackgroundBlurStyleOptions {
   return {
@@ -753,7 +754,7 @@ export struct OverviewDetailPage {
     Row({ space: 8 }) {
       if (!this.embedded) {
         Stack({ alignContent: Alignment.Center }) {
-          KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+          BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
         }
         .width(34)
         .height(34)
@@ -905,6 +906,7 @@ export struct OverviewDetailPage {
       })
       .alignItems(HorizontalAlign.Start);
     }
+    .align(Alignment.Top)
     .width('100%')
     .height('100%')
     .align(Alignment.Top)

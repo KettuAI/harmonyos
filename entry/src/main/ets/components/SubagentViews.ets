@@ -652,6 +652,7 @@ export struct SubSessionsPage {
           .width('100%')
           .padding({ bottom: 24 });
         }
+        .align(Alignment.Top)
         .layoutWeight(1)
         .width('100%');
       }

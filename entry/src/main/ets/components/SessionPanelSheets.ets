@@ -61,6 +61,7 @@ import { ArtifactViewerPage } from '../pages/ArtifactViewerPage';
 import { DeviceViewerPage } from '../pages/DeviceViewerPage';
 import { SurfacesPage } from '../pages/SurfacesPage';
 import { TerminalPage } from '../pages/TerminalPage';
+import { BackArrow } from './BackStep';
 
 function buildUnifiedDiff(result: GitFileDiffResult): DiffFile {
   const oldLines = result.oldText !== undefined ? result.oldText.split('\n') : [];
@@ -379,7 +380,7 @@ export struct SessionPanelSheet {
         Row({ space: 10 }) {
           if (this.hasSubView()) {
             Row() {
-              KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+              BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.closeSubView() });
             }
             .width(34)
             .height(34)
@@ -529,6 +530,7 @@ export struct SessionPanelSheet {
         .alignItems(HorizontalAlign.Start)
         .padding(16);
       }
+      .align(Alignment.Top)
       .layoutWeight(1)
       .width('100%');
     } else {
@@ -619,6 +621,7 @@ export struct SessionPanelSheet {
         .width('100%')
         .padding(16);
       }
+      .align(Alignment.Top)
       .layoutWeight(1)
       .width('100%');
     } else if (this.changedFiles.length === 0) {
@@ -859,6 +862,7 @@ export struct SessionPanelSheet {
         .width('100%')
         .padding(16);
       }
+      .align(Alignment.Top)
       .layoutWeight(1)
       .width('100%');
     } else {
@@ -992,6 +996,7 @@ export struct SessionPanelSheet {
         .alignItems(HorizontalAlign.Start)
         .padding(16);
       }
+      .align(Alignment.Top)
       .layoutWeight(1)
       .width('100%');
     }
@@ -1137,6 +1142,7 @@ export struct SessionPanelSheet {
       .alignItems(HorizontalAlign.Start)
       .padding(16);
     }
+    .align(Alignment.Top)
     .layoutWeight(1)
     .width('100%');
   }

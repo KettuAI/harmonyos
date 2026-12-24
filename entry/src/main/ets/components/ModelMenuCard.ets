@@ -1085,6 +1085,7 @@ export struct ModelMenuCard {
         .width('100%')
         .alignItems(HorizontalAlign.Start);
       }
+      .align(Alignment.Top)
       .scrollBar(BarState.Off)
       .layoutWeight(1)
       .width('100%');

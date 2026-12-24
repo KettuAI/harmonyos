@@ -42,6 +42,7 @@ import { KettuIcon } from './KettuIcon';
 import { showAppToast } from './ToastOverlay';
 import { TurnDots } from './TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { Scrim } from './Scrim';
 
 /** Copies plain text to the HarmonyOS pasteboard and optionally shows a toast. */
 export function copyPlainText(text: string, toastMessage: string = ''): void {
@@ -527,11 +528,7 @@ export struct BotPausedCallsSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => this.onDismiss());
+      Scrim({ tint: this.palette.scrim, onBack: (): void => this.onDismiss() });
 
       Column({ space: 0 }) {
         Row() {

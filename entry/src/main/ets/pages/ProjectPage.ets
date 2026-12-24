@@ -60,6 +60,8 @@ import { rowDustCoordinator } from '../components/RowDustOverlay';
 import { TurnDots } from '../components/TurnDots';
 import { NewSubSessionPage } from './NewSubSessionPage';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { BackArrow } from '../components/BackStep';
+import { Scrim } from '../components/Scrim';
 
 interface ProjectPinWireParams {
   path: string | null;
@@ -718,11 +720,7 @@ export struct ProjectPage {
   @Builder
   private BotsWorkingSheet() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => { this.showBotsWorkingSheet = false; });
+      Scrim({ tint: '#55000000', onBack: (): void => { this.showBotsWorkingSheet = false; } });
 
       Column({ space: 10 }) {
         Column()
@@ -796,13 +794,9 @@ export struct ProjectPage {
   @Builder
   private ArchiveProjectConfirmModal() {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => {
+      Scrim({ tint: '#55000000', onBack: (): void => {
           if (!this.archivingProject) this.showArchiveProjectConfirm = false;
-        });
+        } });
 
       Column({ space: 12 }) {
         Text(homeNewSessionStrings(this.lang()).archiveProjectTitle.replace('{name}', this.displayTitle()))
@@ -859,13 +853,9 @@ export struct ProjectPage {
   @Builder
   private RemoveConfirmModal() {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => {
+      Scrim({ tint: '#55000000', onBack: (): void => {
           if (!this.removingProject) this.showRemoveConfirm = false;
-        });
+        } });
 
       Column({ space: 12 }) {
         Text(projectStrings(this.lang()).removeProjectTitle.replace('{name}', this.displayTitle()))
@@ -948,7 +938,7 @@ export struct ProjectPage {
                 colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
                 inactiveColor: this.palette.card,
               });
-            KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+            BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
             if (this.waitingElsewhere() > 0) {
               Text(this.waitingElsewhere() > 99 ? '99+' : String(this.waitingElsewhere()))
                 .fontSize(10)
