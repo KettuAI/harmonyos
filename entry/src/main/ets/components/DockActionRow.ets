@@ -63,13 +63,13 @@ export struct DockActionRow {
     return this.actions.filter((action: DockAction): boolean => !isMain(action));
   }
 
-  private background(action: DockAction): string {
+  private fillOf(action: DockAction): string {
     if (action.tone === 'main') return this.palette.control;
     if (action.tone === 'main_danger') return this.palette.danger;
     return action.tone === 'danger' ? this.palette.dangerTint : this.palette.subtle;
   }
 
-  private foreground(action: DockAction): string {
+  private inkOf(action: DockAction): string {
     if (isMain(action)) return '#FFFFFF';
     return action.tone === 'danger' ? this.palette.dangerStrong : this.palette.ink;
   }
@@ -79,15 +79,15 @@ export struct DockActionRow {
     Text(action.label)
       .fontSize(scaledFont(BUTTON_FONT, this.textSizeIndex))
       .fontWeight(FontWeight.Medium)
-      .fontColor(this.foreground(action))
+      .fontColor(this.inkOf(action))
       .textAlign(TextAlign.Center)
       .maxLines(2)
       .textOverflow({ overflow: TextOverflow.Ellipsis })
       .flexGrow(grow)
       .padding({ left: BUTTON_PADDING, right: BUTTON_PADDING, top: 10, bottom: 10 })
       .borderRadius(11)
-      .backgroundColor(this.background(action))
-      .border({ width: 0.5, color: action.tone === 'plain' ? this.palette.line : this.background(action) })
+      .backgroundColor(this.fillOf(action))
+      .border({ width: 0.5, color: action.tone === 'plain' ? this.palette.line : this.fillOf(action) })
       .opacity(this.busy ? 0.5 : 1)
       .onClick((): void => this.onAction(action.id));
   }
