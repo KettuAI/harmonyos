@@ -305,7 +305,9 @@ export class DemoHostResponder {
       case 'projects.list':
         return this.projectsList();
       case 'projects.noProject':
-        return { count: this.isMac ? 1 : 0 };
+        return this.isMac ? { count: 1, sidebarPins: true } : { count: 0 };
+      case 'projects.pin':
+        return { ok: true };
       case 'sessions.list':
         return this.sessionsList();
       case 'sessions.archived':
@@ -321,6 +323,11 @@ export class DemoHostResponder {
       case 'sessions.queue':
       case 'sessions.config':
       case 'sessions.read':
+      case 'sessions.pin':
+      case 'sessions.archive':
+      case 'sessions.unarchive':
+        return { ok: true };
+      case 'tasks.update':
         return { ok: true };
       case 'permissions.respond':
         return this.respondPermission(params);
@@ -346,6 +353,10 @@ export class DemoHostResponder {
         return { undone: true };
       case 'bots.list':
         return this.botsList();
+      case 'bots.groups':
+        return { pins: {} };
+      case 'bots.pin':
+        return { pins: {} };
       case 'bots.get':
         return this.botById(String(params['botId'] ?? DEMO_BOT_PRIMARY_ID));
       case 'bots.channelsList':
@@ -3162,6 +3173,582 @@ export class DemoHostResponder {
       { id: 'mem-2', scope: 'project', title: 'HdsTabs Single-Applied Bottom Inset (#121)', description: 'Pass 4 vp barBottomMargin on gesture phones to prevent double-inset floating', body: 'Pass 4 vp barBottomMargin on gesture phones to prevent double-inset floating.', createdAt: this.baseNow - 3600000, updatedAt: this.baseNow - 3600000 },
       { id: 'mem-3', scope: 'global', title: 'Conventional Commits in English', description: 'Keep commit messages and code comments in English', body: 'Keep commit messages and code comments in English.', createdAt: this.baseNow - 172800000, updatedAt: this.baseNow - 172800000 },
       { id: 'mem-4', scope: 'bot', title: 'Daily Release Checklist', description: 'Summarize CI status before escalating failures', body: 'Always summarize failing CI jobs before escalating.', createdAt: this.baseNow - 7200000, updatedAt: this.baseNow - 7200000 },
+    ];
+  }
+}
+
+// Neutral, personal-data-free fixture for verifying three-place pinning across online, legacy, and offline computers.
+export const PIN_DEMO_MAC_ID: string = 'pin-mac';
+export const PIN_DEMO_WORKSTATION_ID: string = 'pin-workstation';
+export const PIN_DEMO_BUILD_ID: string = 'pin-build';
+export const PIN_DEMO_RELEASE_SESSION_ID: string = `${PIN_DEMO_MAC_ID}/sess-release-notes`;
+export const PIN_DEMO_LEGACY_SESSION_ID: string = `${PIN_DEMO_WORKSTATION_ID}/sess-tls-renew`;
+
+export function createGlobalPinDemoHosts(): DemoPairedHostSeed[] {
+  return [
+    {
+      id: PIN_DEMO_MAC_ID,
+      hostKey: 'CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC',
+      name: 'Mac Studio',
+      platform: 'darwin',
+      version: '0.2.0',
+      route: 'direct',
+      addresses: [{ host: '192.168.1.50', port: 9876 }],
+      relay: { id: 'pin-mac-relay', urls: ['https://relay.kettu.sh'] },
+    },
+    {
+      id: PIN_DEMO_WORKSTATION_ID,
+      hostKey: 'DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD',
+      name: 'Workstation',
+      platform: 'linux',
+      version: '0.1.24',
+      route: 'relay',
+      addresses: [{ host: '10.10.0.12', port: 9876 }],
+      relay: { id: 'pin-ws-relay', urls: ['https://relay.kettu.sh'] },
+    },
+    {
+      id: PIN_DEMO_BUILD_ID,
+      hostKey: 'EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE',
+      name: 'Build-01',
+      platform: 'linux',
+      version: '0.2.0',
+      route: 'relay',
+      addresses: [{ host: '10.10.0.21', port: 9876 }],
+      relay: { id: 'pin-build-relay', urls: ['https://relay.kettu.sh'] },
+    },
+  ];
+}
+
+export class GlobalPinDemoResponder {
+  private readonly hostId: string;
+  private readonly isMac: boolean;
+  private readonly supportsSidebarPins: boolean;
+  private readonly baseNow: number;
+  private projects: JsonObj[];
+  private noProject: JsonObj;
+  private sessions: JsonObj[];
+  private tasks: JsonObj[];
+  private bots: JsonObj[];
+  private botPins: Record<string, JsonObj>;
+
+  constructor(hostId: string) {
+    this.hostId = hostId;
+    this.isMac = hostId === PIN_DEMO_MAC_ID;
+    this.supportsSidebarPins = this.isMac;
+    this.baseNow = Date.now();
+    this.projects = this.seedProjects();
+    this.noProject = this.isMac
+      ? { count: 1, sidebarPins: true }
+      : { count: 0 };
+    this.sessions = this.seedSessions();
+    this.tasks = this.seedTasks();
+    this.bots = this.seedBots();
+    this.botPins = this.isMac
+      ? {
+        'bot-release': { pinnedAt: this.baseNow - 300000, pinScope: 'sidebar' },
+        'bot-digest': { pinnedAt: this.baseNow - 240000 },
+      }
+      : {};
+  }
+
+  handle(rawJson: string): string | null {
+    const env = parseEnvelope(rawJson);
+    if (env === null) return null;
+    const result = this.dispatch(env.method, env.params);
+    return okResponse(env.id, result);
+  }
+
+  private dispatch(method: string, params: JsonObj): unknown {
+    switch (method) {
+      case 'host.info':
+        return {
+          name: this.isMac ? 'Mac Studio' : 'Workstation',
+          system: this.isMac ? 'macOS 15.4' : 'Ubuntu 24.04 LTS',
+          platform: this.isMac ? 'darwin' : 'linux',
+          arch: 'arm64',
+          version: this.supportsSidebarPins ? '0.2.0' : '0.1.24',
+          kind: this.isMac ? 'desktop' : 'daemon',
+          deviceId: this.hostId,
+        };
+      case 'agents.list':
+        return [
+          { id: 'claude-code', name: 'Claude Code', state: 'ready', registered: true, cliInstalled: true, forkSession: true },
+          { id: 'codex', name: 'Codex', state: 'ready', registered: true, cliInstalled: true },
+          { id: 'gemini', name: 'Gemini CLI', state: 'ready', registered: true, cliInstalled: true },
+        ];
+      case 'projects.list':
+        return this.projects;
+      case 'projects.noProject':
+        return this.noProject;
+      case 'projects.pin':
+        return this.handleProjectPin(params);
+      case 'sessions.list':
+        return this.sessions.filter((s: JsonObj): boolean => s['archivedAt'] === undefined);
+      case 'sessions.archived':
+        return this.sessions.filter((s: JsonObj): boolean => s['archivedAt'] !== undefined);
+      case 'sessions.subagents':
+        return [];
+      case 'sessions.requests':
+        return [];
+      case 'sessions.pin':
+        return this.handleSessionPin(params);
+      case 'sessions.archive':
+        return this.handleSessionArchive(params, true);
+      case 'sessions.unarchive':
+        return this.handleSessionArchive(params, false);
+      case 'sessions.open':
+      case 'sessions.snapshot':
+        return this.sessionSnapshot(String(params['sessionId'] ?? 'sess-release-notes'));
+      case 'tasks.list':
+        return this.tasks.filter((t: JsonObj): boolean => t['archivedAt'] === undefined);
+      case 'tasks.update':
+        return this.handleTaskUpdate(params);
+      case 'bots.list':
+        return { bots: this.bots };
+      case 'bots.groups':
+        return { pins: this.botPins };
+      case 'bots.pin':
+        return this.handleBotPin(params);
+      case 'bots.channelsList':
+        return { channels: [] };
+      case 'bots.listTargets':
+        return { targets: [] };
+      case 'artifacts.list':
+        return [];
+      case 'routines.list':
+        return { problem: null, routines: [] };
+      case 'workflows.list':
+        return [];
+      case 'workflows.suggestions':
+        return [];
+      case 'sessions.send':
+      case 'sessions.read':
+      case 'sessions.config':
+        return { ok: true };
+      default:
+        return {};
+    }
+  }
+
+  private handleProjectPin(params: JsonObj): JsonObj {
+    const path = typeof params['path'] === 'string' ? params['path'] as string : null;
+    const pinned = params['pinned'] === true;
+    const scope = typeof params['scope'] === 'string' ? params['scope'] as string : undefined;
+    const now = Date.now();
+    if (path === null) {
+      if (pinned) {
+        this.noProject['pinnedAt'] = now;
+        if (scope === 'sidebar') this.noProject['pinScope'] = 'sidebar';
+        else delete this.noProject['pinScope'];
+      } else {
+        delete this.noProject['pinnedAt'];
+        delete this.noProject['pinScope'];
+      }
+      return { ok: true };
+    }
+    for (let i = 0; i < this.projects.length; i++) {
+      if (this.projects[i]['path'] === path) {
+        if (pinned) {
+          this.projects[i]['pinnedAt'] = now;
+          if (scope === 'sidebar') this.projects[i]['pinScope'] = 'sidebar';
+          else delete this.projects[i]['pinScope'];
+        } else {
+          delete this.projects[i]['pinnedAt'];
+          delete this.projects[i]['pinScope'];
+        }
+      }
+    }
+    return { ok: true };
+  }
+
+  private handleSessionPin(params: JsonObj): JsonObj {
+    const sessionId = String(params['sessionId'] ?? '');
+    const pinned = params['pinned'] === true;
+    const scope = typeof params['scope'] === 'string' ? params['scope'] as string : undefined;
+    const now = Date.now();
+    for (let i = 0; i < this.sessions.length; i++) {
+      if (this.sessions[i]['id'] === sessionId) {
+        if (pinned) {
+          this.sessions[i]['pinnedAt'] = now;
+          if (scope === 'project' || scope === 'global' || scope === 'sidebar') {
+            this.sessions[i]['pinScope'] = scope;
+          } else {
+            delete this.sessions[i]['pinScope'];
+          }
+        } else {
+          delete this.sessions[i]['pinnedAt'];
+          delete this.sessions[i]['pinScope'];
+        }
+      }
+    }
+    return { ok: true };
+  }
+
+  private handleSessionArchive(params: JsonObj, archive: boolean): JsonObj {
+    const sessionId = String(params['sessionId'] ?? '');
+    for (let i = 0; i < this.sessions.length; i++) {
+      if (this.sessions[i]['id'] === sessionId) {
+        if (archive) {
+          this.sessions[i]['archivedAt'] = Date.now();
+          delete this.sessions[i]['pinnedAt'];
+          delete this.sessions[i]['pinScope'];
+        } else {
+          delete this.sessions[i]['archivedAt'];
+        }
+      }
+    }
+    return { ok: true };
+  }
+
+  private handleTaskUpdate(params: JsonObj): JsonObj {
+    const taskId = String(params['taskId'] ?? '');
+    for (let i = 0; i < this.tasks.length; i++) {
+      if (this.tasks[i]['id'] === taskId) {
+        if (params['archived'] === true) {
+          this.tasks[i]['archivedAt'] = Date.now();
+          delete this.tasks[i]['pinnedAt'];
+          delete this.tasks[i]['pinScope'];
+        } else if (params['archived'] === false) {
+          delete this.tasks[i]['archivedAt'];
+        }
+        if (params['pinned'] === true) {
+          this.tasks[i]['pinnedAt'] = Date.now();
+          const scope = typeof params['pinScope'] === 'string' ? params['pinScope'] as string : undefined;
+          if (scope === 'project' || scope === 'global' || scope === 'sidebar') {
+            this.tasks[i]['pinScope'] = scope;
+          } else {
+            delete this.tasks[i]['pinScope'];
+          }
+        } else if (params['pinned'] === false) {
+          delete this.tasks[i]['pinnedAt'];
+          delete this.tasks[i]['pinScope'];
+        }
+      }
+    }
+    return { ok: true };
+  }
+
+  private handleBotPin(params: JsonObj): JsonObj {
+    const botId = String(params['botId'] ?? '');
+    const pinned = params['pinned'] === true;
+    const scope = typeof params['scope'] === 'string' ? params['scope'] as string : undefined;
+    if (!pinned) {
+      delete this.botPins[botId];
+    } else if (scope === 'sidebar') {
+      this.botPins[botId] = { pinnedAt: Date.now(), pinScope: 'sidebar' };
+    } else {
+      this.botPins[botId] = { pinnedAt: Date.now() };
+    }
+    return { pins: this.botPins };
+  }
+
+  private sessionSnapshot(sessionId: string): JsonObj {
+    const found = this.sessions.find((s: JsonObj): boolean => s['id'] === sessionId) ?? this.sessions[0];
+    const now = this.baseNow;
+    return {
+      seq: 2,
+      older: 0,
+      session: {
+        id: String(found?.['id'] ?? sessionId),
+        title: String(found?.['title'] ?? 'Write v2.3 release notes'),
+        agentId: String(found?.['agentId'] ?? 'claude-code'),
+        agentName: 'Claude Code',
+        model: 'claude-opus-4-6',
+        projectPath: String(found?.['projectPath'] ?? '/srv/demo/landing-page'),
+        projectName: 'landing-page',
+        branch: typeof found?.['branch'] === 'string' ? found['branch'] : 'release/v2.3',
+        status: 'idle',
+        createdAt: now - 3600000,
+        updatedAt: now - 120000,
+      },
+      entries: [
+        {
+          id: 'e-u1',
+          kind: 'user',
+          at: now - 480000,
+          content: [{ type: 'text', text: 'Summarize the highlights of v2.3 for the release notes.' }],
+        },
+        {
+          id: 'e-a1',
+          kind: 'agent',
+          at: now - 420000,
+          durationMs: 3200,
+          markdown: 'Here are the three highlights ready for the top of the changelog:\n\n- Pricing page updated to three tiers\n- Search API latency reduced by 4x\n- Fixed occasional stall when uploading large files',
+        },
+      ],
+    };
+  }
+
+  private seedProjects(): JsonObj[] {
+    const now = this.baseNow;
+    if (this.isMac) {
+      return [
+        {
+          name: 'api-server',
+          path: '/srv/demo/api-server',
+          folders: ['/srv/demo/api-server'],
+          isRepository: true,
+          lastOpenedAt: now - 120000,
+          pinnedAt: now - 280000,
+          pinScope: 'sidebar',
+          order: 0,
+          icon: { kind: 'icon', value: 'server', color: 'blue' },
+        },
+        {
+          name: 'design-notes',
+          path: '/srv/demo/design-notes',
+          folders: ['/srv/demo/design-notes'],
+          isRepository: false,
+          lastOpenedAt: now - 540000,
+          pinnedAt: now - 200000,
+          order: 1,
+          icon: { kind: 'icon', value: 'layers', color: 'purple' },
+        },
+        {
+          name: 'landing-page',
+          path: '/srv/demo/landing-page',
+          folders: ['/srv/demo/landing-page'],
+          isRepository: true,
+          lastOpenedAt: now - 180000,
+          order: 2,
+          icon: { kind: 'icon', value: 'globe', color: 'orange' },
+        },
+      ];
+    }
+    return [
+      {
+        name: 'infra',
+        path: '/srv/demo/infra',
+        folders: ['/srv/demo/infra'],
+        isRepository: true,
+        lastOpenedAt: now - 600000,
+        pinnedAt: now - 160000,
+        order: 0,
+        icon: { kind: 'icon', value: 'cloud', color: 'green' },
+      },
+      {
+        name: 'web-docs',
+        path: '/srv/demo/web-docs',
+        folders: ['/srv/demo/web-docs'],
+        isRepository: true,
+        lastOpenedAt: now - 2400000,
+        order: 1,
+        icon: { kind: 'icon', value: 'terminal', color: 'slate' },
+      },
+    ];
+  }
+
+  private seedSessions(): JsonObj[] {
+    const now = this.baseNow;
+    if (this.isMac) {
+      return [
+        {
+          id: 'sess-release-notes',
+          title: 'Write v2.3 release notes',
+          agentId: 'claude-code',
+          model: 'claude-opus-4-6',
+          projectPath: '/srv/demo/landing-page',
+          branch: 'release/v2.3',
+          status: 'ready',
+          attention: 'unread',
+          pinnedAt: now - 240000,
+          pinScope: 'sidebar',
+          createdAt: now - 3600000,
+          updatedAt: now - 120000,
+        },
+        {
+          id: 'sess-search-api',
+          title: 'Speed up search endpoint',
+          agentId: 'claude-code',
+          model: 'claude-sonnet-4-6',
+          projectPath: '/srv/demo/api-server',
+          branch: 'perf/search-index',
+          status: 'ready',
+          attention: 'none',
+          pinnedAt: now - 220000,
+          pinScope: 'project',
+          createdAt: now - 86400000,
+          updatedAt: now - 1800000,
+        },
+        {
+          id: 'sess-api-timeout',
+          title: 'Trace upstream timeout spikes',
+          agentId: 'codex',
+          model: 'gpt-5.3-codex',
+          projectPath: '/srv/demo/api-server',
+          branch: 'fix/upstream-timeout',
+          status: 'running',
+          turnStartedAt: now - 45000,
+          createdAt: now - 5400000,
+          updatedAt: now - 45000,
+        },
+        {
+          id: 'sess-pricing-tiers',
+          title: 'Update pricing to three tiers',
+          agentId: 'codex',
+          model: 'gpt-5.3-codex',
+          projectPath: '/srv/demo/landing-page',
+          branch: 'feat/pricing-v3',
+          status: 'ready',
+          pinnedAt: now - 180000,
+          pinScope: 'project',
+          createdAt: now - 10800000,
+          updatedAt: now - 7200000,
+        },
+        {
+          id: 'sess-passkey-login',
+          title: 'Add passkey sign-in flow',
+          agentId: 'gemini',
+          model: 'gemini-3-pro',
+          projectPath: '/srv/demo/landing-page',
+          branch: 'feat/passkey',
+          status: 'running',
+          turnStartedAt: now - 90000,
+          createdAt: now - 14400000,
+          updatedAt: now - 90000,
+        },
+        {
+          id: 'sess-weekly-todo',
+          title: 'Organize weekly checklist',
+          agentId: 'claude-code',
+          scratch: true,
+          projectPath: '',
+          status: 'ready',
+          createdAt: now - 10800000,
+          updatedAt: now - 10800000,
+        },
+      ];
+    }
+    return [
+      {
+        id: 'sess-tls-renew',
+        title: 'Automate TLS certificate renewal',
+        agentId: 'claude-code',
+        model: 'claude-sonnet-4-6',
+        projectPath: '/srv/demo/infra',
+        branch: 'ops/acme-auto',
+        status: 'ready',
+        pinnedAt: now - 150000,
+        createdAt: now - 18000000,
+        updatedAt: now - 14400000,
+      },
+      {
+        id: 'sess-docs-nav',
+        title: 'Simplify sidebar navigation guide',
+        agentId: 'codex',
+        model: 'gpt-5.3-codex',
+        projectPath: '/srv/demo/web-docs',
+        branch: 'docs/sidebar',
+        status: 'ready',
+        createdAt: now - 25200000,
+        updatedAt: now - 3600000,
+      },
+    ];
+  }
+
+  private seedTasks(): JsonObj[] {
+    if (!this.isMac) return [];
+    const now = this.baseNow;
+    return [
+      {
+        id: 'task-db-driver',
+        title: 'Upgrade database driver',
+        workflowId: 'wf-driver-upgrade',
+        workflowName: 'Driver Upgrade',
+        projectPath: '/srv/demo/api-server',
+        status: 'running',
+        running: true,
+        needsYou: false,
+        error: false,
+        unread: false,
+        pinnedAt: now - 190000,
+        pinScope: 'sidebar',
+        steps: [
+          { id: 'st-1', name: 'Audit', state: 'done', rounds: 1 },
+          { id: 'st-2', name: 'Migrate', state: 'running', rounds: 1 },
+          { id: 'st-3', name: 'Verify', state: 'waiting', rounds: 0 },
+        ],
+        createdAt: now - 7200000,
+        updatedAt: now - 7200000,
+      },
+    ];
+  }
+
+  private seedBots(): JsonObj[] {
+    const now = this.baseNow;
+    if (this.isMac) {
+      return [
+        {
+          id: 'bot-release',
+          name: 'Release Bot',
+          handle: 'release-bot',
+          description: 'Prepares changelogs and validates release builds',
+          avatar: { kind: 'preset', preset: 'fox', palette: 'fox' },
+          agentId: 'claude-code',
+          status: 'working',
+          paused: false,
+          activeCount: 1,
+          needsYouCount: 0,
+          todayCount: 4,
+          unread: true,
+          createdAt: now - 864000000,
+          updatedAt: now - 180000,
+          lastActivityAt: now - 180000,
+        },
+        {
+          id: 'bot-digest',
+          name: 'Weekly Digest',
+          handle: 'weekly-digest',
+          description: 'Drafts weekly engineering summaries',
+          avatar: { kind: 'preset', preset: 'owl', palette: 'indigo' },
+          agentId: 'gemini',
+          status: 'idle',
+          paused: false,
+          activeCount: 0,
+          needsYouCount: 0,
+          todayCount: 2,
+          unread: true,
+          createdAt: now - 604800000,
+          updatedAt: now - 900000,
+          lastActivityAt: now - 900000,
+        },
+        {
+          id: 'bot-audit',
+          name: 'Nightly Audit',
+          handle: 'nightly-audit',
+          description: 'Checks CI and dependency drift every night',
+          avatar: { kind: 'preset', preset: 'rabbit', palette: 'sage' },
+          agentId: 'codex',
+          status: 'idle',
+          paused: false,
+          activeCount: 0,
+          needsYouCount: 0,
+          todayCount: 3,
+          unread: false,
+          createdAt: now - 432000000,
+          updatedAt: now - 3600000,
+          lastActivityAt: now - 3600000,
+        },
+      ];
+    }
+    return [
+      {
+        id: 'bot-ci',
+        name: 'CI Watcher',
+        handle: 'ci-watcher',
+        description: 'Monitors build queues and flaky tests',
+        avatar: { kind: 'preset', preset: 'bear', palette: 'amber' },
+        agentId: 'codex',
+        status: 'idle',
+        paused: false,
+        activeCount: 0,
+        needsYouCount: 0,
+        todayCount: 1,
+        unread: false,
+        createdAt: now - 518400000,
+        updatedAt: now - 5400000,
+        lastActivityAt: now - 5400000,
+      },
     ];
   }
 }
