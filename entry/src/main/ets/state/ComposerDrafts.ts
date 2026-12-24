@@ -4,6 +4,8 @@
 import type { AttachmentRecord, ContentRefItem } from '../../../../../kettu_kit/src/main/ets/model/DomainModels';
 import type { ProviderProtocol, SessionProviderView } from '../../../../../kettu_kit/src/main/ets/model/HostAdminModels';
 import type { StepPick, WorkflowPace } from '../../../../../kettu_kit/src/main/ets/model/WorkflowModels';
+import { savedSend, sentMessage } from './PendingSend';
+import type { PendingSend } from './PendingSend';
 import { withSessionChanges } from './SessionUpdates';
 
 export interface HeldMessage {
@@ -12,6 +14,8 @@ export interface HeldMessage {
   sending?: boolean;
   attachments?: AttachmentRecord[];
   refs?: ContentRefItem[];
+  /** Absent for one no computer was sent yet, and for one an earlier version saved. */
+  send?: PendingSend;
 }
 
 export interface DraftWorktree {
@@ -49,6 +53,10 @@ export interface SessionDraft {
   attachmentHost?: string;
   refs?: ContentRefItem[];
   options?: DraftOptions;
+  /** The send of what is in the box, when no answer came to it. Dropped once the box is empty. */
+  pending?: PendingSend;
+  /** Messages on their way from the box, saved so that none is lost when the app is stopped now. */
+  outgoing?: HeldMessage[];
 }
 
 export interface DraftStorage {
@@ -76,8 +84,40 @@ export function withRefs(current: ContentRefItem[], added: ContentRefItem[]): Co
 
 /** Options alone are not a draft: nothing was written that could be lost. */
 export function draftHasContent(draft: SessionDraft): boolean {
-  return draft.text.length > 0 || draft.held.length > 0 ||
-    (draft.attachments?.length ?? 0) > 0 || (draft.refs?.length ?? 0) > 0;
+  return !boxIsEmpty(draft) || draft.held.length > 0 || (draft.outgoing?.length ?? 0) > 0;
+}
+
+export function boxIsEmpty(draft: SessionDraft): boolean {
+  return draft.text.length === 0 && (draft.attachments?.length ?? 0) === 0 && (draft.refs?.length ?? 0) === 0;
+}
+
+/** Whether the box still holds the message of its unanswered send, not edited since. */
+export function boxIsUnedited(draft: SessionDraft): boolean {
+  return draft.pending !== undefined &&
+    draft.pending.message === sentMessage(draft.text, draft.attachments, draft.refs);
+}
+
+/** Only a plain message can go again on its own: a held one does not keep what else was chosen for it. */
+export function canHold(item: HeldMessage): boolean {
+  return item.send !== undefined && item.send.options.length === 0;
+}
+
+// What was on its way when the app was stopped, or taken from the outbox, may have arrived.
+function withUnanswered(draft: SessionDraft): SessionDraft {
+  const unsure = (item: HeldMessage): HeldMessage => withSessionChanges(item, {
+    sending: false, send: item.send === undefined ? undefined : withSessionChanges(item.send, { unsure: true }) });
+  const outgoing = (draft.outgoing ?? []).map(unsure);
+  const next = withSessionChanges(draft, { outgoing: undefined,
+    held: draft.held.map((item: HeldMessage): HeldMessage =>
+      item.sending === true && item.send !== undefined ? unsure(item) : item) });
+  if (outgoing.length === 0) return next;
+  const first = outgoing[0];
+  if (outgoing.length === 1 && boxIsEmpty(next)) {
+    return withSessionChanges(next, { text: first.text, attachments: first.attachments, refs: first.refs, pending: first.send });
+  }
+  // The rest wait in the outbox. One that cannot is put back as text, which `load` reports.
+  return withSessionChanges(next, { held: outgoing.map((item: HeldMessage): HeldMessage => canHold(item) ? item
+    : withSessionChanges(item, { sending: true, send: undefined })).concat(next.held) });
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -157,16 +197,20 @@ export function decodeDraft(encoded: string): SessionDraft {
   if (!isObject(value) || typeof value.text !== 'string' || !Array.isArray(value.held) ||
     !validRecords(value.attachments) ||
     (value.attachmentHost !== undefined && typeof value.attachmentHost !== 'string') ||
-    value.held.some((message: HeldMessage): boolean => !isObject(message) || !validRecords(message.attachments) ||
-      typeof message.id !== 'string' || typeof message.text !== 'string' ||
+    (value.outgoing !== undefined && !Array.isArray(value.outgoing)) ||
+    value.held.concat(value.outgoing ?? []).some((message: HeldMessage): boolean => !isObject(message) ||
+      !validRecords(message.attachments) || typeof message.id !== 'string' || typeof message.text !== 'string' ||
       (message.sending !== undefined && typeof message.sending !== 'boolean'))) {
     throw new Error('Invalid session draft');
   }
+  const saved = (message: HeldMessage): HeldMessage => withSessionChanges(message, {
+    refs: message.refs === undefined ? undefined : savedRefs(message.refs), send: savedSend(message.send) });
   return withSessionChanges(value as SessionDraft, {
     refs: savedRefs(value.refs),
     options: savedOptions(value.options),
-    held: value.held.map((message: HeldMessage): HeldMessage =>
-      message.refs === undefined ? message : withSessionChanges(message, { refs: savedRefs(message.refs) })),
+    held: value.held.map(saved),
+    pending: savedSend(value.pending),
+    outgoing: value.outgoing?.map(saved),
   });
 }
 
@@ -188,7 +232,7 @@ export class ComposerDrafts {
     const cached = this.drafts.get(id);
     if (cached !== undefined) return cached;
     let draft: SessionDraft = { text: '', held: [] };
-    try { draft = decodeDraft(this.storage.read(id)); } catch { this.problem(id, 'draft'); }
+    try { draft = withUnanswered(decodeDraft(this.storage.read(id))); } catch { this.problem(id, 'draft'); }
     const uncertain = draft.held.filter((item: HeldMessage): boolean => item.sending === true);
     if (uncertain.length > 0) {
       draft = withSessionChanges(draft, {
@@ -232,7 +276,8 @@ export class ComposerDrafts {
   }
 
   change(id: string, changes: Partial<SessionDraft>): SessionDraft {
-    const next = withSessionChanges(this.load(id), changes);
+    let next = withSessionChanges(this.load(id), changes);
+    if (next.pending !== undefined && boxIsEmpty(next)) next = withSessionChanges(next, { pending: undefined });
     this.drafts.set(id, next);
     // Emptied or sent: gone at once, so that it does not come back when the app is stopped now.
     if (draftHasContent(next)) this.schedule(id);
