@@ -113,7 +113,7 @@ interface ReleaseNoteEntry {
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
   {
-    version: '0.1.22',
+    version: '0.1.23',
     date: '2026-12',
     itemsEn: [
       'Choose on a provider’s page which agents use it, one by one or all at once. Changes on the Model providers page are saved again (#201).',
