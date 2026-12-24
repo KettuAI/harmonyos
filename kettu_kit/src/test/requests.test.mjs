@@ -671,3 +671,57 @@ test('Batch eligibility selects only unflagged safe permissions and executes onc
   assert.deepEqual(denySent, [['h1/s1', 'req-p-safe', 'deny-p-safe']]);
   assert.deepEqual(denyOutcome.succeededIds, ['h1/s1::p-safe']);
 });
+
+test('a question that ended without an answer says why, and offers nothing to pick', () => {
+  const options = [{ label: 'Staging', description: '' }, { label: 'Production', description: '' }];
+  const asked = {
+    id: 'ask-1', kind: 'tool', toolKind: 'other', title: 'Question', status: 'in_progress',
+    question: '\n  Where should this go?  \nIt restarts the service.',
+    permission: { requestId: 'req-1', questions: [{ question: 'Where should this go?', options }], options: [] },
+    permissionResult: null,
+  };
+  const ended = (questionEnd, permissionResult) =>
+    ({ ...asked, status: 'cancelled', permission: null, permissionResult, questionEnd });
+  const client = new LiveSessions('h1', 'Mac');
+  let seq = 0;
+  const change = (changes) => {
+    seq += 1;
+    return client.receive({ type: 'event', event: { type: 'session.patches', batch: {
+      sessionId: 'session-1', seq, patches: [{ op: 'entry.update', id: 'ask-1', changes }],
+    } } }).thread.entries[0];
+  };
+
+  const open = openEntries(client, [asked]).thread.entries[0];
+  assert.equal(open.question.submitted, false);
+  assert.equal(waitingOpenRequests([open]).length, 1);
+
+  for (const [reason, result] of [['cancelled', 'cancelled'], ['interrupted', 'withdrawn'], ['replaced', 'withdrawn']]) {
+    // As the change arrives, and from the stored entry when the session is opened.
+    const live = change({ permission: null, permissionResult: result, questionEnd: reason });
+    const stored = openEntries(new LiveSessions('h1', 'Mac'), [ended(reason, result)]).thread.entries[0];
+    for (const entry of [live, stored]) {
+      assert.equal(entry.kind, 'question');
+      assert.equal(entry.question.questionEnd, reason);
+      assert.equal(entry.question.prompt, 'Where should this go?');
+      assert.equal(entry.question.submitted, true);
+      assert.deepEqual(entry.question.choices, []);
+      assert.equal(waitingOpenRequests([entry]).length, 0);
+    }
+  }
+
+  // Asked again, it is open as before.
+  const again = change({ permission: asked.permission, permissionResult: null, questionEnd: null });
+  assert.equal(again.question.submitted, false);
+  assert.equal(again.question.questionEnd, undefined);
+  assert.equal(again.question.choices.length, 2);
+
+  // An answer never carries a reason, and one this app does not know changes nothing.
+  const questions = [{ question: 'Where should this go?', answered: true, answer: 'Staging' }];
+  const answered = change({ permission: null, permissionResult: { kind: 'answered', questions }, questionEnd: null });
+  assert.equal(answered.question.questionEnd, undefined);
+  assert.equal(answered.question.answeredQuestions[0].answer, 'Staging');
+  const read = (entry) => openEntries(new LiveSessions('h1', 'Mac'), [entry]).thread.entries[0];
+  const { questionEnd: _absent, ...without } = ended(null, 'withdrawn');
+  assert.deepEqual(read(ended('melted', 'withdrawn')), read(without));
+  assert.deepEqual(read(ended(null, 'withdrawn')), read(without));
+});

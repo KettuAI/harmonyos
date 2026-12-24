@@ -117,6 +117,9 @@ export interface RequestStrings {
   showAnswers: string;
   hideAnswers: string;
   secretHidden: string;
+  questionCancelled: string;
+  questionInterrupted: string;
+  questionReplaced: string;
 
   // MCP Elicitation
   asksForInput: string;
@@ -547,6 +550,9 @@ const EN: RequestStrings = {
   showAnswers: 'Show answers',
   hideAnswers: 'Hide answers',
   secretHidden: 'Secret answer (not saved)',
+  questionCancelled: 'You cancelled this question',
+  questionInterrupted: 'Interrupted: the agent or Kettu stopped before an answer',
+  questionReplaced: 'Replaced by a new message',
 
   asksForInput: '{server} asks for input',
   openPage: 'Open page',
@@ -959,6 +965,9 @@ const ZH: RequestStrings = {
   showAnswers: '查看回答',
   hideAnswers: '收起回答',
   secretHidden: '私密回答（未保存）',
+  questionCancelled: '用户已取消提问',
+  questionInterrupted: '提问已中断：智能体或服务在回答前停止或重启',
+  questionReplaced: '提问已被新消息取代',
 
   asksForInput: '{server} 请求输入',
   openPage: '打开页面',
