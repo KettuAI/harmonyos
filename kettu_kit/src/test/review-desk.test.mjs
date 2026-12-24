@@ -2,12 +2,18 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { REVIEW_FILTER_MIN_ITEMS, ReviewDesk, activeReviewFilter } from '../main/ets/index.ts';
+import { LiveSessions } from '../../../entry/src/main/ets/state/LiveSessions.ts';
+import {
+  AnswerNotShown, DrawnItem, REVIEW_FILTER_MIN_ITEMS, ReviewDesk, SECOND_TAP_MS, SecondTap, activeReviewFilter,
+  pagerIndex, requestTakes, sendAnswer,
+} from '../main/ets/index.ts';
 
 const item = (key, ask = key) => ({ key, ask });
 const queue = (...keys) => keys.map((key) => item(key));
+/** A tap on a button of `it`, on a screen that shows what the desk says. */
+const answers = (desk, it, live) => desk.mayAnswer(it, desk.view.item && desk.idOf(desk.view.item), live);
 const deskOn = (key, items) => {
-  const desk = new ReviewDesk((it) => it.key, (it) => it.ask);
+  const desk = new ReviewDesk((it) => it.key, (it) => it.ask, (it, sentTo) => it.ask === sentTo);
   desk.open(key, items);
   return desk;
 };
@@ -38,8 +44,8 @@ test('after an answer the page shows the next item, and only its buttons may sen
   const rest = queue('a', 'c');
   assert.equal(desk.moveOn('b', rest), true);
   shows(desk, rest, 'c');
-  assert.equal(desk.mayAnswer(items[1], rest), false);
-  assert.equal(desk.mayAnswer(rest[1], rest), true);
+  assert.equal(answers(desk, items[1], rest), false);
+  assert.equal(answers(desk, rest[1], rest), true);
 
   // One put off stays in the queue, at its end.
   const later = queue('a', 'b', 'c');
@@ -76,10 +82,10 @@ test('an item handled elsewhere is not replaced by another one', () => {
   const items = queue('a', 'b', 'c');
   const desk = deskOn('b', items);
   const rest = queue('a', 'c');
-  assert.equal(desk.mayAnswer(items[1], rest), false, 'the queue read at the tap has it no longer');
+  assert.equal(answers(desk, items[1], rest), false, 'the queue read at the tap has it no longer');
   desk.refresh(rest);
   assert.deepEqual({ ...desk.view }, { index: -1, count: 2, gone: true });
-  assert.equal(desk.mayAnswer(items[1], items), false);
+  assert.equal(answers(desk, items[1], items), false);
   desk.step(1, rest);
   shows(desk, rest, 'c');
 
@@ -110,18 +116,18 @@ test('another filter shows an item of that filter', () => {
   const deliveries = queue('d1', 'd2');
   desk.open('', deliveries);
   shows(desk, deliveries, 'd1');
-  assert.equal(desk.mayAnswer(all[0], deliveries), false);
+  assert.equal(answers(desk, all[0], deliveries), false);
 });
 
 test('nothing is sent once the computer asks something else under the same key', () => {
   const before = [item('a', 'ask-1')];
   const after = [item('a', 'ask-2')];
   const desk = deskOn('a', before);
-  assert.equal(desk.mayAnswer(before[0], before), true);
-  assert.equal(desk.mayAnswer(before[0], after), false);
+  assert.equal(answers(desk, before[0], before), true);
+  assert.equal(answers(desk, before[0], after), false);
   desk.refresh(after);
-  assert.equal(desk.mayAnswer(before[0], after), false);
-  assert.equal(desk.mayAnswer(after[0], after), true);
+  assert.equal(answers(desk, before[0], after), false);
+  assert.equal(answers(desk, after[0], after), true);
 });
 
 test('a session row becomes its first request once the requests are read', () => {
@@ -139,12 +145,130 @@ test('a filter whose chip is gone no longer hides the rest', () => {
   assert.equal(activeReviewFilter('delivery', REVIEW_FILTER_MIN_ITEMS - 1, 2), 'all');
 });
 
+/** The page around the desk: what is drawn, and what reaches the computer. */
+function pageOn(key, items) {
+  const desk = deskOn(key, items);
+  const drawn = new DrawnItem();
+  const wire = new LiveSessions('host');
+  const sent = [];
+  let title = drawn.enter(desk.idOf(desk.view.item));
+  return {
+    desk, drawn, sent,
+    /** ArkUI draws the title of the item the desk shows. */
+    draw() {
+      const before = title;
+      title = drawn.enter(desk.idOf(desk.view.item));
+      drawn.leave(before);
+    },
+    /** Allow once on the buttons of `it`, for the request `sentTo`. */
+    allow(it, sentTo = it.ask) {
+      const check = (to) => {
+        if (!desk.maySend(it, drawn.id, to)) throw new AnswerNotShown('changed');
+      };
+      return sendAnswer(sentTo, check, async () => {
+        sent.push(wire.respond('s', sentTo, 'allow-once'));
+      });
+    },
+  };
+}
+
+test('nothing is sent while the screen still shows the item before', async () => {
+  const items = queue('question', 'rm -rf .cache');
+  const page = pageOn('question', items);
+  page.desk.step(1, items);
+  // The buttons are those of the second item, the title is still the first one's.
+  assert.equal(page.desk.mayAnswer(items[1], page.drawn.id, items), false);
+  await assert.rejects(page.allow(items[1]), AnswerNotShown);
+  assert.deepEqual(page.sent, []);
+
+  page.draw();
+  await page.allow(items[1]);
+  assert.equal(page.sent.length, 1);
+  assert.equal(page.sent[0].method, 'permissions.respond');
+  assert.equal(page.sent[0].params.requestId, 'rm -rf .cache');
+});
+
+test('nothing is sent from buttons left over from the item before, or to another request', async () => {
+  const items = queue('a', 'b');
+  const page = pageOn('a', items);
+  page.desk.step(1, items);
+  page.draw();
+  await assert.rejects(page.allow(items[0]), AnswerNotShown);
+  await assert.rejects(page.allow(items[1], 'a'), AnswerNotShown);
+  assert.deepEqual(page.sent, []);
+});
+
+test('nothing is sent while no title is on the screen', async () => {
+  const items = queue('a');
+  const page = pageOn('a', items);
+  page.drawn.leave(1);
+  await assert.rejects(page.allow(items[0]), AnswerNotShown);
+  assert.deepEqual(page.sent, []);
+});
+
+test('a title that goes away late does not take the next one with it', () => {
+  const drawn = new DrawnItem();
+  const first = drawn.enter('a');
+  const second = drawn.enter('b');
+  drawn.change(first, 'c');
+  drawn.leave(first);
+  assert.equal(drawn.id, 'b');
+  drawn.change(second, 'd');
+  assert.equal(drawn.id, 'd');
+  drawn.leave(second);
+  assert.equal(drawn.id, undefined);
+});
+
+const source = (path) => readFileSync(new URL(`../../../entry/src/main/ets/${path}`, import.meta.url), 'utf8');
+
+test('every answer given on the detail page is checked where it is sent', () => {
+  const store = source('state/AppStore.ets');
+  for (const [wire, id] of [
+    ['answerAgentInbox', 'id'], ['archiveAgentInbox', 'id'], ['botDeliveryAction', 'requestId'], ['answerBotChannelReply', 'replyId'],
+  ]) {
+    const calls = store.match(new RegExp(`[^\\n]*\\n[^\\n]*client\\.call\\(client\\.wire\\.${wire}\\(`, 'g'));
+    assert.equal(calls.length, 1, wire);
+    assert.ok(calls[0].includes(`sendAnswer(${id}, check, `), wire);
+  }
+  const approval = store.slice(store.indexOf('private async callSessionApprovalWithBotWorkFallback('));
+  assert.match(approval, /sendAnswer\(requestId, check, \(\): Promise<LiveSessionUpdate> =>\s*primaryTarget\.client\.call\(/);
+  assert.equal(store.match(/=> wire\.(respond|answer|respondWithValues)\(rawSid, requestId, [^\n]*\n\s*requestId,\n\s*check,\n/g).length, 4);
+
+  const page = source('pages/OverviewDetailPage.ets');
+  for (const send of ['resolvePermissionWithReason', 'archiveAgentInbox', 'answerAgentInbox', 'botDeliveryAction']) {
+    const calls = page.match(new RegExp(`store\\.${send}\\([^;]*;`, 'g'));
+    assert.ok(calls.length > 0 && calls.every((call) => call.includes('this.checkFor(item)')), send);
+  }
+  for (const send of ['submitQuestion', 'submitElicitationForm', 'resolvePermission']) {
+    const calls = page.match(new RegExp(`store\\.${send}\\([^;]*;`, 'g'));
+    assert.ok(calls.length > 0 && calls.every((call) => /, check\);$/.test(call)), send);
+  }
+  for (const card of ['RequestDock', 'BotChannelReplyCard', 'BotWorkRequestCard']) {
+    const at = page.indexOf(`      ${card}({`);
+    assert.ok(page.slice(at, page.indexOf('\n      });', at)).includes('check: this.checkFor(item),'), card);
+  }
+  assert.match(page, /discardQuestion\([\s\S]*?this\.lang, this\.checkFor\(item\)\)/);
+
+  const dock = source('components/RequestDock.ets');
+  const sends = dock.slice(dock.indexOf('private async runAction('), dock.indexOf('private currentDecisionEntry('));
+  assert.equal(sends.match(/this\.confirmShown\(req\);/g).length, sends.match(/private async /g).length);
+});
+
+test('the title on the screen names the item it draws', () => {
+  const title = source('components/ReviewItemTitle.ets');
+  assert.match(title, /@Prop @Watch\('onItemChanged'\) itemId: string;/);
+  assert.match(title, /this\.drawn\?\.enter\(this\.itemId\)/);
+  assert.match(title, /this\.drawn\?\.leave\(this\.token\)/);
+  const page = source('pages/OverviewDetailPage.ets');
+  assert.match(page, /ReviewItemTitle\(\{\s*title: reviewItemTitle\(item, this\.lang\),\s*itemId: this\.desk\.idOf\(item\),/);
+});
+
 // ArkUI builds the page once: a builder keeps the values it was called with. The queue or the item
 // handed down from build() is what left the first item, and its buttons, on the page.
 test('the Overview pages draw from their state, not from values handed to the root builder', () => {
   const page = (name) => readFileSync(new URL(`../../../entry/src/main/ets/pages/${name}.ets`, import.meta.url), 'utf8');
   const detail = page('OverviewDetailPage');
-  assert.match(detail, /ForEach\(\s*this\.stageItems\(\),\s*\(item: UnifiedReviewItem\) => \{ this\.Stage\(item\); \},\s*\(item: UnifiedReviewItem\): string => reviewItemRevision\(/);
+  assert.match(detail, /ForEach\(\s*this\.stageItems\(\),\s*\(item: UnifiedReviewItem\) => \{ this\.Stage\(item\); \},\s*\(item: UnifiedReviewItem\): string => `\$\{this\.redraws\}\/\$\{reviewItemRevision\(/);
   assert.equal(detail.match(/this\.(DetailStageScroll|StickyActionDock)\(/g).length, 2, 'text and buttons only inside the stage');
   for (const source of [detail, page('OverviewPage')]) {
     const root = source.slice(source.indexOf('\n  build() {'), source.indexOf('\n  @Builder', source.indexOf('\n  build() {')));
@@ -166,4 +290,69 @@ test('the dock buttons reach both edges, in one row and in several', () => {
   );
   assert.match(row, /this\.wrapOf\(line\) === FlexWrap\.Wrap && this\.rowWidth > 0 \? this\.rowWidth \+ BUTTON_GAP : '100%'/);
   assert.match(row, /\.width\(this\.lineWidth\(line\)\)/);
+});
+
+test('a pager stays on the item shown, and takes the one in its place once that is gone', () => {
+  assert.equal(pagerIndex(['new', 'a', 'b'], 'a', 0), 1);
+  assert.equal(pagerIndex(['a', 'c'], 'b', 1), 1);
+  assert.equal(pagerIndex(['a'], 'b', 1), 0);
+  assert.equal(pagerIndex([], 'b', 1), 0);
+});
+
+test('a request takes only the answers sent with one of its own ids', () => {
+  const request = { id: 'p-1', entryId: 'e-1', kind: 'permission', entry: { permission: { requestId: 'r-1' } } };
+  assert.ok(['p-1', 'e-1', 'r-1'].every((id) => requestTakes(request, id)));
+  assert.ok(!requestTakes(request, 'r-2'));
+  assert.ok(!requestTakes(request, ''));
+  const delivery = { id: 'd-1', entryId: 'e-2', kind: 'bot_delivery', entry: { botDelivery: { requestId: 'q-1' } } };
+  assert.ok(requestTakes(delivery, 'q-1'));
+});
+
+test('the panel of waiting requests draws one item as a whole and checks every answer', () => {
+  const sheet = source('components/RequestSheet.ets');
+  assert.match(sheet, /ForEach\(\[this\.current\(\)!\], \(item: NeedItem\) => \{\s*this\.ItemPage\(item\);\s*\}, \(item: NeedItem\): string => this\.revisionOf\(item\)\);/);
+  const revision = sheet.slice(sheet.indexOf('private revisionOf('), sheet.indexOf('private checkFor('));
+  assert.ok(['this.redraws', 'this.answerIdOf(item)', 'item.title', 'item.hostOnline'].every((part) => revision.includes(part)));
+  const drawn = sheet.slice(sheet.indexOf('private JustSaidBlock('), sheet.indexOf('  build() {'));
+  assert.ok(!drawn.includes('this.current()'), 'the page of an item reads only that item');
+  assert.match(drawn, /ReviewItemTitle\(\{\s*title: item\.title,\s*itemId: this\.answerIdOf\(item\),/);
+
+  for (const card of ['RequestDock', 'BotChannelReplyCard', 'BotWorkRequestCard', 'BotDeliveryCard']) {
+    const at = sheet.indexOf(`        ${card}({`);
+    assert.ok(at > 0 && sheet.slice(at, sheet.indexOf('\n        });', at)).includes('check: this.checkFor(item),'), card);
+  }
+  for (const send of ['submitQuestion', 'submitElicitationForm', 'resolvePermission']) {
+    const calls = sheet.match(new RegExp(`store\\.${send}\\([^;]*?\\)\\),`, 'g'));
+    assert.ok(calls.length > 0 && calls.every((call) => /, check\)\),$/.test(call)), send);
+  }
+  assert.equal(sheet.match(/sendAnswer\(entryId, check, /g).length, 2);
+  assert.match(sheet, /check: this\.compareCheck,/);
+  const delivery = source('components/BotThreadCardsV2.ets');
+  assert.match(delivery, /botDeliveryAction\(this\.hostId, this\.entry\.requestId, action, undefined, this\.check\)/);
+});
+
+test('the second tap of a double tap does not answer the request that came up in between', () => {
+  const tap = new SecondTap();
+  tap.choose('a');
+  assert.ok(!tap.drops('a', 1000), 'the first request is answered at once');
+  tap.show('b', 1100);
+  assert.ok(tap.drops('b', 1100) && tap.drops('b', 1100 + SECOND_TAP_MS - 1));
+  assert.ok(!tap.drops('b', 1100 + SECOND_TAP_MS));
+  tap.show('b', 5000);
+  assert.ok(!tap.drops('b', 5000), 'the same request shown again does not wait again');
+  assert.ok(tap.drops('c', 6000), 'also when nobody said that another one shows');
+  tap.choose('d');
+  assert.ok(!tap.drops('d', 6001), 'one the user went to is answered at once');
+});
+
+test('the panel and the bottom of a session drop the second tap where an answer is sent', () => {
+  const sheet = source('components/RequestSheet.ets');
+  const check = sheet.slice(sheet.indexOf('private checkFor('), sheet.indexOf('private async answerOnCard('));
+  assert.match(check, /if \(this\.secondTap\.drops\(id, Date\.now\(\)\)\) throw new AnswerNotShown\(''\);\s*return;/);
+  assert.match(sheet, /this\.shownId = id;\s*this\.secondTap\.show\(this\.shownAnswerId\(\), Date\.now\(\)\);/);
+  assert.match(sheet, /this\.shownId = this\.items\(\)\[next\]\.id;\s*this\.secondTap\.choose\(this\.shownAnswerId\(\)\);/);
+  const dock = source('components/RequestDock.ets');
+  assert.match(dock, /if \(this\.secondTap\.drops\(req\.id, Date\.now\(\)\)\) throw new AnswerNotShown\(''\);/);
+  assert.match(dock, /this\.lastRequestId = req\.id;\s*this\.secondTap\.show\(req\.id, Date\.now\(\)\);/);
+  assert.match(dock, /this\.syncActiveRequestState\(\);\s*this\.secondTap\.choose\(this\.lastRequestId\);/);
 });

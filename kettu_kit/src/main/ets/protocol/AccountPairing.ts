@@ -35,6 +35,8 @@ export type AccountPairingFailure =
   | 'update_client'
   | 'update_host'
   | 'other_account'
+  /** The pairing could not be stored on this device. */
+  | 'storage'
   | 'void';
 
 export type AccountPairingStep =
